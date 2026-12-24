@@ -18,7 +18,7 @@ use crate::game::area_scratch::AreaTargets;
 use crate::game::{
     CastCx, CastResult, HitEffect, IcePathZone, Landed, MAX_DOUBLE_TROUBLE_SHOTS,
     MAX_ICE_PATH_HITS, MAX_ICE_PATHS, MacropyreZone, Modifier, PendingDoubleTrouble,
-    PendingDualBreathFire, WENT_OFF, WaveSpell, World, plain, push_bounded,
+    PendingDualBreathFire, WENT_OFF, WaveSpell, World, plain, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::jakiro::data::{
     JAKIRO_DOUBLE_TROUBLE_V as DOUBLE_TROUBLE_V, JAKIRO_DUAL_BREATH_V as DUAL_BREATH_V,
@@ -316,7 +316,7 @@ impl World {
             let per_beat = (i64::from(dps) * i64::from(interval)
                 / i64::from(rules::TICKS_PER_SECOND))
             .max(1) as i32;
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 victim,
                 Mk::periodic(
                     Ef::LIQUID_FIRE_BURN,
@@ -331,9 +331,9 @@ impl World {
                     ),
                     ModFlags::NONE,
                 ),
-                Some(caster),
+                caster,
                 Ab::LIQUID_FIRE,
-                Some(dur_ticks),
+                dur_ticks,
             );
         }
     }
@@ -625,19 +625,13 @@ impl World {
     }
 
     fn tick_ice_paths(&mut self) {
-        if self.jakiro.ice_paths.is_empty() {
-            return;
-        }
-        let paths = std::mem::take(&mut self.jakiro.ice_paths);
-        let mut kept = Vec::with_capacity(paths.len());
-        for mut path in paths {
+        retain_state!(self.jakiro.ice_paths, |path| {
             if path.delay_ticks > 0 {
                 path.delay_ticks -= 1;
-                kept.push(path);
-                continue;
+                return true;
             }
             if path.remaining_ticks == 0 {
-                continue;
+                return false;
             }
             let reach = rules::units(path.radius);
             let candidates = self.take_entity_snapshot();
@@ -659,25 +653,22 @@ impl World {
                         self.magic_hit(path.owner, Ab::ICE_PATH, enemy, path.damage);
                     }
                     if path.stun_ticks > 0 {
-                        self.apply_ability_stat_mod(
+                        self.lay_stat_mod(
                             enemy,
                             Mk::Marker {
                                 effect: Ef::ICE_PATH_STUN,
                             },
-                            Some(path.owner),
+                            path.owner,
                             Ab::ICE_PATH,
-                            Some(path.stun_ticks.min(u32::from(path.remaining_ticks))),
+                            path.stun_ticks.min(u32::from(path.remaining_ticks)),
                         );
                     }
                 }
             }
             self.recycle_entity_snapshot(candidates);
             path.remaining_ticks -= 1;
-            if path.remaining_ticks > 0 {
-                kept.push(path);
-            }
-        }
-        self.jakiro.ice_paths = kept;
+            path.remaining_ticks > 0
+        });
     }
 
     fn tick_macropyres(&mut self) {
@@ -756,7 +747,7 @@ impl World {
     }
 
     fn apply_macropyre_ice_slow(&mut self, zone: &MacropyreZone, enemy: Entity) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             enemy,
             Mk::stat_mod(
                 Ef::MACROPYRE_ICE_SLOW,
@@ -766,9 +757,9 @@ impl World {
                 },
                 ModFlags::NONE,
             ),
-            Some(zone.owner),
+            zone.owner,
             Ab::MACROPYRE,
-            Some(zone.ice_edge_linger_ticks.max(1)),
+            zone.ice_edge_linger_ticks.max(1),
         );
     }
 

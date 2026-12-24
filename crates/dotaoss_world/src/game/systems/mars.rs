@@ -1,10 +1,11 @@
 //! Mars (`npc_dota_hero_mars`) abilities: Spear of Mars, God's Rebuke, Bulwark,
 //! Dauntless (innate), and Arena of Blood.
 
+use super::cast_helpers::unit_direction;
 use dotaoss_core::{
     Laying, ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards,
-    half_degrees_to_brads, isqrt64, kind_def, move_towards, per_tick, percent_to_bp, point_ahead,
-    rules, segment_distance_squared, tenths_to_hundredths,
+    half_degrees_to_brads, kind_def, move_towards, per_tick, percent_to_bp, rules,
+    segment_distance_squared, tenths_to_hundredths,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
@@ -17,7 +18,7 @@ use crate::game::carriers::Carrier;
 use crate::game::{
     ArenaOfBlood, ArenaSpearCooldown, CastCx, CastResult, GroundZone, InstantAttackSpec,
     MAX_ARENAS, MAX_ARENAS_PER_OWNER, MAX_MARS_SPEARS, MarsSpear, Purpose, RemovalReason, WENT_OFF,
-    World, push_bounded,
+    World, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::mars::data::{
     MARS_ARENA_OF_BLOOD_V as ARENA_OF_BLOOD_V, MARS_BULWARK_V as BULWARK_V,
@@ -56,20 +57,7 @@ impl World {
         let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let (from, to, side) = self.validate_point_cast(caster, Ab::MARS_SPEAR, target, Some(0))?;
         let fallback = self.facing_of(caster);
-        let dir = if to == from {
-            point_ahead(Vec2::ZERO, fallback, Fixed::ONE)
-        } else {
-            let delta = to - from;
-            let len = isqrt64(delta.length_squared()).max(1);
-            Vec2 {
-                x: Fixed {
-                    raw: (i64::from(delta.x.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
-                },
-                y: Fixed {
-                    raw: (i64::from(delta.y.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
-                },
-            }
-        };
+        let dir = unit_direction(from, to, fallback);
         let damage = self.lv_int(caster, &MARS_SPEAR_V.damage, level);
         let speed = self.lv_int(caster, &MARS_SPEAR_V.spear_speed, level).max(1);
         let width = self.lv_aoe(caster, &MARS_SPEAR_V.spear_width, level);
@@ -208,12 +196,12 @@ impl World {
                 ..InstantAttackSpec::with_procs(caster, victim)
             });
             if self.alive(victim) {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     victim,
                     Mk::stat_mod(Ef::MARS_GODS_REBUKE_SLOW, slow, ModFlags::NONE),
-                    Some(caster),
+                    caster,
                     Ab::GODS_REBUKE,
-                    Some(slow_ticks),
+                    slow_ticks,
                 );
                 if !self.blocks_instant_effect(victim, false) {
                     self.push_unit_away(caster, victim, Ab::GODS_REBUKE, from, kb_dist, kb_ticks);
@@ -436,15 +424,10 @@ impl World {
     }
 
     fn tick_mars_spears(&mut self) {
-        if self.mars.spears.is_empty() {
-            return;
-        }
-        let spears = std::mem::take(&mut self.mars.spears);
-        let mut kept = Vec::with_capacity(spears.len());
-        for mut sp in spears {
+        retain_state!(self.mars.spears, |sp| {
             if sp.distance_left <= Fixed::ZERO {
-                self.release_spear_skewered(&sp, false, sp.pos);
-                continue;
+                self.release_spear_skewered(sp, false, sp.pos);
+                return false;
             }
             let prev = sp.pos;
             let step = sp.speed_per_tick.min(sp.distance_left).max(Fixed::EPSILON);
@@ -585,18 +568,17 @@ impl World {
                 self.forget_walk(v);
             }
 
-            if !sp.skewered.is_empty() && self.spear_hits_obstacle(&sp, prev, next) {
+            if !sp.skewered.is_empty() && self.spear_hits_obstacle(sp, prev, next) {
                 // Pinned against the obstacle, at the last tip short of it.
-                self.release_spear_skewered(&sp, true, prev);
-                continue;
+                self.release_spear_skewered(sp, true, prev);
+                return false;
             }
             if sp.distance_left <= Fixed::ZERO {
-                self.release_spear_skewered(&sp, false, next);
-                continue;
+                self.release_spear_skewered(sp, false, next);
+                return false;
             }
-            kept.push(sp);
-        }
-        self.mars.spears = kept;
+            true
+        });
     }
 
     fn spear_hits_obstacle(&self, _sp: &MarsSpear, prev: Vec2, next: Vec2) -> bool {
@@ -656,14 +638,14 @@ impl World {
                 self.land_forced_move(v, at);
             }
             if impale && self.alive(v) {
-                self.apply_ability_mod(
+                self.lay_mod(
                     v,
                     Mk::Marker {
                         effect: Ef::MARS_SPEAR_STUN,
                     },
-                    Some(sp.owner),
+                    sp.owner,
                     Ab::MARS_SPEAR,
-                    Some(sp.stun_ticks),
+                    sp.stun_ticks,
                 );
             }
             self.ensure_stats(v);
@@ -720,7 +702,7 @@ impl World {
         self.mars.arenas = kept;
 
         for (ally, owner, regen_tenths) in regen_recipients {
-            self.apply_ability_mod(
+            self.lay_mod(
                 ally,
                 Mk::stat_mod(
                     Ef::MARS_ARENA_REGEN,
@@ -730,9 +712,9 @@ impl World {
                     },
                     ModFlags::NONE,
                 ),
-                Some(owner),
+                owner,
                 Ab::ARENA_OF_BLOOD,
-                Some(2),
+                2,
             );
         }
     }
@@ -944,7 +926,7 @@ impl World {
             let mana_restore = st.max_mana.scale_pct(heal_pct.into());
             self.restore_mana_from_ability(owner, ally, Ab::ARENA_OF_BLOOD, mana_restore);
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             ally,
             Mk::stat_mod_stackable(
                 Ef::MARS_ARENA_KILL_BUFF,
@@ -954,9 +936,9 @@ impl World {
                 },
                 ModFlags::NONE,
             ),
-            Some(owner),
+            owner,
             Ab::ARENA_OF_BLOOD,
-            Some(ticks),
+            ticks,
         );
     }
 

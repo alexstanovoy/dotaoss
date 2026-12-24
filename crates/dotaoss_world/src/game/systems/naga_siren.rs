@@ -111,12 +111,12 @@ impl World {
 
         self.remove_mirror_images(caster);
 
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::state(EffectId::MIRROR_IMAGE_INVULN, ModFlags::NONE),
-            Some(caster),
+            caster,
             AbilityId::MIRROR_IMAGE,
-            Some(invuln_ticks),
+            invuln_ticks,
         );
         self.naga_siren.splits.retain(|s| s.caster != caster);
         self.naga_siren.splits.push(MirrorImageSplit {
@@ -233,13 +233,7 @@ impl World {
             return;
         }
         // Build 6997: the net roots without interrupting the victim's channel.
-        self.apply_ability_stat_mod(
-            victim,
-            ensnare_mod,
-            Some(caster),
-            AbilityId::ENSNARE,
-            Some(dur),
-        );
+        self.lay_stat_mod(victim, ensnare_mod, caster, AbilityId::ENSNARE, dur);
         self.try_reel_in_autocast(caster);
     }
 
@@ -455,13 +449,7 @@ impl World {
         let debuff = self.laid_mod(EffectId::RIP_TIDE, carrier, idx);
         for enemy in victims {
             self.magic_hit(credit, AbilityId::RIP_TIDE, enemy, dmg);
-            self.apply_ability_stat_mod(
-                enemy,
-                debuff,
-                Some(credit),
-                AbilityId::RIP_TIDE,
-                Some(dur),
-            );
+            self.lay_stat_mod(enemy, debuff, credit, AbilityId::RIP_TIDE, dur);
         }
     }
 
@@ -578,12 +566,12 @@ impl World {
             allies.push(caster);
         }
         for ally in allies {
-            self.apply_ability_mod(
+            self.lay_mod(
                 ally,
                 heal_buff,
-                Some(caster),
+                caster,
                 AbilityId::SONG_OF_THE_SIREN,
-                Some(SONG_LINGER_TICKS),
+                SONG_LINGER_TICKS,
             );
             if !do_heal_beat {
                 continue;

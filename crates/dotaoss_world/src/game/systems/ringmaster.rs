@@ -16,7 +16,7 @@ use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Dispel as DispelTarget, DispelPower, GroundZone, IdleState, Purpose,
-    WENT_OFF, World, wire_id,
+    WENT_OFF, World, retain_state, wire_id,
 };
 use dotaoss_core::heroes::ringmaster::SPOTLIGHT_HEADINGS;
 use dotaoss_core::heroes::ringmaster::data::{
@@ -215,12 +215,12 @@ impl World {
             lvl,
         ) > 0
         {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 caster,
                 self.laid_mod(EffectId::RINGMASTER_WHIP_CHANNEL, caster, lvl),
-                Some(caster),
+                caster,
                 AbilityId::TAME_THE_BEASTS,
-                Some(u32::from(max_ticks) + 1),
+                u32::from(max_ticks) + 1,
             );
         }
         WENT_OFF
@@ -303,12 +303,12 @@ impl World {
             self.enemy_area_targets(caster, ch.center, crate::game::Radius::aoe(radius), true)
         {
             self.magic_hit(caster, AbilityId::TAME_THE_BEASTS, enemy, damage);
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 enemy,
                 ModifierKind::state(EffectId::RINGMASTER_WHIP_FEAR, ModFlags::NONE),
-                Some(caster),
+                caster,
                 AbilityId::TAME_THE_BEASTS,
-                Some(fear_ticks),
+                fear_ticks,
             );
         }
     }
@@ -355,7 +355,7 @@ impl World {
                 .and(ModFlags::FLYING_VISION)
                 .and(ModFlags::FREE_PATHING);
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             ally,
             ModifierKind::stat_mod(
                 EffectId::RINGMASTER_ESCAPE_ACT,
@@ -363,9 +363,9 @@ impl World {
                     .delta,
                 flags,
             ),
-            Some(caster),
+            caster,
             AbilityId::ESCAPE_ACT,
-            Some(dur),
+            dur,
         );
     }
 
@@ -466,12 +466,12 @@ impl World {
         let impact = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.damage_impact, level);
         self.magic_hit(caster, AbilityId::IMPALEMENT_ARTS, victim, impact);
         let slow_dur = self.lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.slow_duration, level);
-        self.apply_ability_mod(
+        self.lay_mod(
             victim,
             self.laid_mod(EffectId::RINGMASTER_IMPALEMENT_SLOW, caster, level),
-            Some(caster),
+            caster,
             AbilityId::IMPALEMENT_ARTS,
-            Some(slow_dur),
+            slow_dur,
         );
         let bleed_dur = self.lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.bleed_duration, level);
         let interval = self
@@ -484,7 +484,7 @@ impl World {
         } else {
             self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.bleed_creep_dps, level)
         };
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             ModifierKind::periodic(
                 EffectId::RINGMASTER_IMPALEMENT_BLEED,
@@ -497,9 +497,9 @@ impl World {
                 dotaoss_core::PeriodicStats::ZERO,
                 ModFlags::NONE,
             ),
-            Some(caster),
+            caster,
             AbilityId::IMPALEMENT_ARTS,
-            Some(bleed_dur),
+            bleed_dur,
         );
     }
 
@@ -575,16 +575,16 @@ impl World {
                 } else {
                     continue;
                 }
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     ModifierKind::stat_mod(
                         EffectId::RINGMASTER_SPOTLIGHT_DEBUFF,
                         blinding,
                         ModFlags::NONE,
                     ),
-                    Some(zone.caster),
+                    zone.caster,
                     AbilityId::SPOTLIGHT,
-                    Some(linger),
+                    linger,
                 );
             }
         }
@@ -923,12 +923,12 @@ impl World {
         let duration = self.lv_ticks(caster, &RINGMASTER_FUNHOUSE_MIRROR_V.invuln_duration, 0);
         self.disjoint(caster);
         self.call_off_aims_at(caster);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::MantaPhase,
-            Some(caster),
+            caster,
             AbilityId::FUNHOUSE_MIRROR,
-            Some(duration),
+            duration,
         );
         self.ringmaster.mirror_splits.push(MirrorSplit {
             caster,
@@ -1048,8 +1048,7 @@ impl World {
     }
 
     fn tick_strongman_tonics(&mut self) {
-        let mut tonics = std::mem::take(&mut self.ringmaster.tonics);
-        tonics.retain(|dose| {
+        retain_state!(self.ringmaster.tonics, |dose| {
             let mut keep = false;
             let mut updated = false;
             self.modifiers.edit_matching_with_delta(
@@ -1074,7 +1073,6 @@ impl World {
             );
             keep
         });
-        self.ringmaster.tonics = tonics;
     }
 
     fn remove_strongman_dose(&mut self, dose: StrongmanDose) {
@@ -1137,12 +1135,12 @@ impl World {
             .stats
             .get(caster)
             .map_or(310, |s| s.move_speed.to_int());
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::state(EffectId::RINGMASTER_UNICYCLE, ModFlags::UNBOUNDED_SPEED),
-            Some(caster),
+            caster,
             AbilityId::SUMMON_UNICYCLE,
-            Some(dur),
+            dur,
         );
         self.ringmaster.unicycles.retain(|u| u.unit != caster);
         if self.ringmaster.unicycles.len() == MAX_RINGMASTER_CHANNELS {
@@ -1222,20 +1220,17 @@ impl World {
     }
 
     fn tick_mirror_splits(&mut self) {
-        let mut splits = std::mem::take(&mut self.ringmaster.mirror_splits);
-        splits.retain(|split| {
+        retain_state!(self.ringmaster.mirror_splits, |split| {
             if self.tick < split.land_tick {
                 return true;
             }
             self.finish_mirror_split(split.caster);
             false
         });
-        self.ringmaster.mirror_splits = splits;
     }
 
     fn tick_ringmaster_unicycles(&mut self) {
-        let mut rides = std::mem::take(&mut self.ringmaster.unicycles);
-        rides.retain_mut(|ride| {
+        retain_state!(self.ringmaster.unicycles, |ride| {
             if !self.alive(ride.unit) || !self.has_effect(ride.unit, EffectId::RINGMASTER_UNICYCLE)
             {
                 return false;
@@ -1254,7 +1249,6 @@ impl World {
             ride.grace_ticks_left = ride.grace_ticks_left.saturating_sub(1);
             true
         });
-        self.ringmaster.unicycles = rides;
     }
 
     fn accelerate_unicycle(&mut self, ride: UnicycleRide) {
@@ -1390,8 +1384,7 @@ impl World {
     }
 
     fn tick_ringmaster_spotlights(&mut self) {
-        let mut zones = std::mem::take(&mut self.ringmaster.spotlights);
-        zones.retain_mut(|zone| {
+        retain_state!(self.ringmaster.spotlights, |zone| {
             zone.age += 1;
             if zone.ticks_left > 0 {
                 zone.ticks_left -= 1;
@@ -1400,7 +1393,6 @@ impl World {
             self.tick_spotlight_contacts(zone);
             zone.ticks_left > 0 || !zone.contacts.is_empty()
         });
-        self.ringmaster.spotlights = zones;
     }
 
     fn tick_ringmaster_wheels(&mut self) {
@@ -1669,15 +1661,13 @@ impl World {
                     self.ringmaster.spotlights.push(zone);
                 }
             }
-            let mut wheels = std::mem::take(&mut self.ringmaster.wheels);
-            wheels.retain(|wheel| {
+            retain_state!(self.ringmaster.wheels, |wheel| {
                 if wheel.caster != entity {
                     return true;
                 }
                 self.end_wheel(wheel);
                 false
             });
-            self.ringmaster.wheels = wheels;
             self.ringmaster.souvenirs.retain(|s| s.unit != entity);
             self.set_souvenir_slot(entity, AbilityId::EMPTY_SOUVENIR);
             self.remove_effect(

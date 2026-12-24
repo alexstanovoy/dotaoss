@@ -925,7 +925,7 @@ impl World {
             }
         }
         if dotaoss_core::kind_def(to).structure
-            && self.wears_effect(
+            && self.has_effect(
                 attacker,
                 dotaoss_proto::EffectId::BEX_COSMIC_HORROR_BEHAVIOR,
             )
@@ -1479,7 +1479,7 @@ impl World {
                     }
                     AbilityId::MOMENT_OF_COURAGE
                         if !illusion
-                            && self.wears_effect(attacker, Ef::MOMENT_OF_COURAGE_LIFESTEAL) =>
+                            && self.has_effect(attacker, Ef::MOMENT_OF_COURAGE_LIFESTEAL) =>
                     {
                         let m = self.lv_int(
                             attacker,
@@ -2604,16 +2604,16 @@ impl World {
             self.carried_level(source, OGRE_ICE_ARMOR),
         )
         .delta;
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             attacker,
             ModifierKind::stat_mod(
                 dotaoss_proto::EffectId::OGRE_MAGI_FROST_ARMOR_SLOW,
                 delta,
                 dotaoss_core::ModFlags::NONE,
             ),
-            Some(source),
+            source,
             OGRE_ICE_ARMOR,
-            Some(dotaoss_core::ogre_ice_armor_slow_ticks()),
+            dotaoss_core::ogre_ice_armor_slow_ticks(),
         );
     }
 

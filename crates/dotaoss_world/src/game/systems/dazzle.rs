@@ -2,6 +2,7 @@
 //! (Aghanim's Shard), Weave (`dazzle_innate_weave` innate), and Nothl Projection /
 //! End Projection.
 
+use super::cast_helpers::dist_units;
 use dotaoss_core::heroes::dazzle::data::{DAZZLE_POISON_TOUCH, DAZZLE_SHALLOW_GRAVE};
 use dotaoss_core::heroes::dazzle::stats::WeaveForm;
 use dotaoss_core::{
@@ -49,11 +50,6 @@ pub struct NothlProjectionLink {
 #[state_hash(ext = 0xa4)]
 pub struct DazzleState {
     pub projections: Vec<NothlProjectionLink>,
-}
-
-#[inline]
-fn dist_units(a: Vec2, b: Vec2) -> i32 {
-    (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32
 }
 
 impl World {
@@ -708,12 +704,12 @@ impl World {
             end.cooldown = least;
         }
         let longest = self.lv_ticks(body, &data.max_duration, rank);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             soul,
             ModifierKind::state(EffectId::NOTHL_PROJECTION_SOUL, ModFlags::FREE_PATHING),
-            Some(body),
+            body,
             AbilityId::NOTHL_PROJECTION,
-            Some(longest),
+            longest,
         );
         self.copy_current_pools(body, soul);
     }

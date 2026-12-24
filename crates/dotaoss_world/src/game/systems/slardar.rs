@@ -11,7 +11,7 @@ use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
     CastCx, CastResult, GroundWater, GroundZone, HazeTrail, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES,
-    Modifier, ModifierExtra, RemovalReason, WENT_OFF, World, push_bounded,
+    Modifier, ModifierExtra, RemovalReason, WENT_OFF, World, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::slardar::PUDDLE_LINGER;
 use dotaoss_core::heroes::slardar::data::{
@@ -63,13 +63,7 @@ impl World {
             self.laid_stat(Ef::SLARDAR_SPRINT, caster, lvl).delta,
             ModFlags::PHASED,
         );
-        self.apply_ability_mod(
-            caster,
-            buff,
-            Some(caster),
-            Ab::GUARDIAN_SPRINT,
-            Some(duration),
-        );
+        self.lay_mod(caster, buff, caster, Ab::GUARDIAN_SPRINT, duration);
         self.ensure_stats(caster);
         WENT_OFF
     }
@@ -138,23 +132,11 @@ impl World {
                 control: Control::Stun,
                 effect: Ef::STUNNED,
             };
-            self.apply_ability_mod(
-                enemy,
-                stun,
-                Some(caster),
-                Ab::SLITHEREEN_CRUSH,
-                Some(stun_ticks),
-            );
+            self.lay_mod(enemy, stun, caster, Ab::SLITHEREEN_CRUSH, stun_ticks);
         }
         if total_slow_ticks > 0 {
             let slow = self.laid_mod(Ef::SLITHEREEN_CRUSH_SLOW, caster, lvl);
-            self.apply_ability_mod(
-                enemy,
-                slow,
-                Some(caster),
-                Ab::SLITHEREEN_CRUSH,
-                Some(total_slow_ticks),
-            );
+            self.lay_mod(enemy, slow, caster, Ab::SLITHEREEN_CRUSH, total_slow_ticks);
         }
         self.ensure_stats(enemy);
     }
@@ -259,20 +241,7 @@ impl World {
         let required = self
             .lv_int(by, &BASH_OF_THE_DEEP_V.attack_count, idx)
             .clamp(1, 255) as u16;
-        let current = self
-            .modifiers
-            .get(by)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::Stacks {
-                        effect: Ef::SLARDAR_BASH_COUNTER,
-                        stacks,
-                        ..
-                    } => Some(stacks),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0);
+        let current = self.stacks_of(by, Ef::SLARDAR_BASH_COUNTER);
         if current < required {
             self.count_toward_bash(by, current.saturating_add(1), required);
             return;
@@ -323,7 +292,7 @@ impl World {
                 control: Control::Stun,
                 effect: Ef::BASHED,
             };
-            self.apply_ability_stat_mod(on, bash, Some(by), Ab::BASH_OF_THE_DEEP, Some(stun_ticks));
+            self.lay_stat_mod(on, bash, by, Ab::BASH_OF_THE_DEEP, stun_ticks);
         }
     }
 
@@ -331,12 +300,10 @@ impl World {
     #[inline(never)]
     pub(crate) fn tick_slardar(&mut self) {
         if !self.slardar.haze_trails.is_empty() {
-            let trails = std::mem::take(&mut self.slardar.haze_trails);
-            let mut kept = Vec::with_capacity(trails.len());
-            for mut tr in trails {
+            retain_state!(self.slardar.haze_trails, |tr| {
                 if !self.alive(tr.target) || !self.has_effect(tr.target, Ef::SLARDAR_AMPLIFY_DAMAGE)
                 {
-                    continue;
+                    return false;
                 }
                 if let Some(pos) = self.pos(tr.target)
                     && !pos.within(tr.last_pos, tr.puddle_radius)
@@ -350,9 +317,8 @@ impl World {
                     );
                     tr.last_pos = pos;
                 }
-                kept.push(tr);
-            }
-            self.slardar.haze_trails = kept;
+                true
+            });
         }
 
         self.tick_bash_counters();

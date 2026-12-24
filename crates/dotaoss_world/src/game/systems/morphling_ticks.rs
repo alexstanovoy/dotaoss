@@ -7,7 +7,7 @@ use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Inflictor};
 
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
-use crate::game::{MAX_WAVEFORM_HITS, World};
+use crate::game::{MAX_WAVEFORM_HITS, World, retain_growing_state};
 
 impl World {
     #[inline(never)]
@@ -20,8 +20,7 @@ impl World {
     }
 
     fn tick_waveforms(&mut self) {
-        let mut waves = std::mem::take(&mut self.morphling.waveforms);
-        waves.retain_mut(|wave| {
+        retain_growing_state!(self.morphling.waveforms, |wave| {
             let Some(at) = self.pos(wave.owner) else {
                 return false;
             };
@@ -66,13 +65,10 @@ impl World {
             }
             !arrived && self.alive(wave.owner)
         });
-        waves.append(&mut self.morphling.waveforms);
-        self.morphling.waveforms = waves;
     }
 
     fn tick_adaptive_strikes(&mut self) {
-        let mut strikes = std::mem::take(&mut self.morphling.strikes);
-        strikes.retain_mut(|strike| {
+        retain_growing_state!(self.morphling.strikes, |strike| {
             let in_flight = self.tracking.iter().any(|(_, proj)| {
                 proj.owner == strike.owner
                     && proj.target == strike.target
@@ -116,8 +112,6 @@ impl World {
             }
             false
         });
-        strikes.append(&mut self.morphling.strikes);
-        self.morphling.strikes = strikes;
     }
 
     /// A shift moves one point an interval while its toggle is on and Morphling pays its mana,

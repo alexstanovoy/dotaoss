@@ -15,8 +15,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use dotaoss_proto::EffectId;
+use syn::punctuated::Punctuated;
 use syn::visit_mut::{self, VisitMut};
-use syn::{Expr, ExprStruct, Member};
+use syn::{Expr, ExprStruct, Macro, Member, Token};
 
 /// The effects the world still lays with a stat change written in place, not yet on a table.
 const INLINE: &[&str] = &[];
@@ -209,6 +210,19 @@ impl VisitMut for Scan {
         }
         visit_mut::visit_expr_mut(self, expression);
     }
+
+    /// The step of a walk over a state's list is code as any other, which a macro call would hide.
+    fn visit_macro_mut(&mut self, call: &mut Macro) {
+        let walks = ["retain_state", "retain_growing_state"];
+        if walks.iter().any(|walk| call.path.is_ident(walk)) {
+            let mut arguments = call
+                .parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated)
+                .expect("a list and the step it is walked with");
+            for argument in &mut arguments {
+                self.visit_expr_mut(argument);
+            }
+        }
+    }
 }
 
 fn scan(source: &str) -> Scan {
@@ -378,6 +392,10 @@ fn the_scan_sees_table_calls_inline_layings_and_literals() {
             let e = Mk::Periodic { effect: Ef::Z, delta: PeriodicStats { attack_speed: 1, ..PeriodicStats::ZERO } };
             let g = Mk::Stacks { effect: Ef::W, per_stack: StatDelta::ZERO };
             let h = self.laid_mod(Ef::IMPALE_SLOW, c, 0);
+            retain_state!(self.lion.spikes, |spike| {
+                self.lay_mod(on, Mk::stat_mod(Ef::V, StatDelta { armor: 1, ..spike.delta }, F));
+                true
+            });
         }",
     );
     assert_eq!(
@@ -386,7 +404,11 @@ fn the_scan_sees_table_calls_inline_layings_and_literals() {
     );
     assert_eq!(
         scan.inline,
-        BTreeMap::from([("X".to_owned(), 1), ("Z".to_owned(), 0)])
+        BTreeMap::from([
+            ("V".to_owned(), 1),
+            ("X".to_owned(), 1),
+            ("Z".to_owned(), 0)
+        ])
     );
-    assert_eq!(scan.literals, 1);
+    assert_eq!(scan.literals, 2);
 }

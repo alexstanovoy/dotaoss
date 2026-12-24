@@ -291,7 +291,7 @@ impl World {
         } else {
             EffectId::PUGNA_DECREPIFY
         };
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             uc.target,
             ModifierKind::stat_mod(
                 effect,
@@ -302,9 +302,9 @@ impl World {
                     ModFlags::DISARMED
                 },
             ),
-            Some(caster),
+            caster,
             AbilityId::DECREPIFY,
-            Some(duration),
+            duration,
         );
         WENT_OFF
     }
@@ -492,13 +492,13 @@ impl World {
             (link.caster, EffectId::PUGNA_LIFE_DRAIN_CASTER),
             (link.target, EffectId::PUGNA_LIFE_DRAIN),
         ] {
-            self.apply_ability_mod(
+            self.lay_mod(
                 unit,
                 ModifierKind::state(effect, ModFlags::NONE),
-                Some(link.caster),
+                link.caster,
                 AbilityId::LIFE_DRAIN,
                 // Upkeep ends the marks before the drain beats, and its last beat is on its last tick.
-                Some(duration + 1),
+                duration + 1,
             );
         }
         self.pugna.drains.push(link);
@@ -724,12 +724,12 @@ impl World {
                 if self.kind.get(enemy) != Some(&UnitKind::Hero) {
                     continue;
                 }
-                self.apply_ability_mod(
+                self.lay_mod(
                     enemy,
                     ModifierKind::state(EffectId::PUGNA_NETHER_WARD_AURA, ModFlags::NONE),
-                    Some(ward.owner),
+                    ward.owner,
                     AbilityId::NETHER_WARD,
-                    Some(aura_linger),
+                    aura_linger,
                 );
             }
         }

@@ -15,6 +15,7 @@ use crate::game::carriers::Carrier;
 use crate::game::{
     CastCx, CastResult, FadeBoltChain, MAX_FADE_BOLT_HITS, MAX_FADE_BOLTS, MAX_TELEKINESIS_LIFTS,
     RemovalReason, TelekinesisLift, UnitCast, WENT_OFF, World, plain, push_bounded,
+    retain_growing_state,
 };
 
 const fn telekinesis_stun(effect: Ef) -> dotaoss_core::DeltaModifier {
@@ -62,12 +63,12 @@ impl World {
             friendly,
         };
         self.rubick.lifts.push(lift);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             on,
             telekinesis_stun(Ef::TELEKINESIS),
-            Some(caster),
+            caster,
             Ab::TELEKINESIS,
-            Some(lift_ticks),
+            lift_ticks,
         );
         WENT_OFF
     }
@@ -270,8 +271,7 @@ impl World {
     }
 
     fn tick_fade_bolts(&mut self) {
-        let mut chains = std::mem::take(&mut self.rubick.fade_bolts);
-        chains.retain_mut(|chain| {
+        retain_growing_state!(self.rubick.fade_bolts, |chain| {
             if chain.next_at > self.tick {
                 return true;
             }
@@ -282,8 +282,6 @@ impl World {
             chain.next_at = self.tick + chain.jump_ticks;
             chain.hit.len() < MAX_FADE_BOLT_HITS
         });
-        chains.append(&mut self.rubick.fade_bolts);
-        self.rubick.fade_bolts = chains;
     }
 
     fn next_fade_bolt_victim(&self, chain: &FadeBoltChain) -> Option<Entity> {

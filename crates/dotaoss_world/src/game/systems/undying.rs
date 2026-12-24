@@ -445,7 +445,7 @@ impl World {
         let lvl = usize::from(self.carried_level(by, Ab::UNDYING_BITE).max(1) - 1);
         let bite = self.laid_mod(Ef::UNDYING_BITE, by, lvl);
         let duration = self.lv_ticks(by, &UNDYING_BITE_V.zombie_duration, lvl);
-        self.apply_ability_stat_mod(on, bite, Some(by), Ab::UNDYING_BITE, Some(duration));
+        self.lay_stat_mod(on, bite, by, Ab::UNDYING_BITE, duration);
     }
 
     /// R — Flesh Golem: transforms Undying for 40s, granting percentage Strength, MS, and plague attacks.
@@ -457,7 +457,7 @@ impl World {
         let d = &UNDYING_FLESH_GOLEM_V;
         let dur = self.lv_ticks(u, &d.duration, lvl);
         let buff = self.laid_mod(Ef::FLESH_GOLEM, u, lvl);
-        self.apply_ability_stat_mod(u, buff, Some(u), Ab::FLESH_GOLEM, Some(dur));
+        self.lay_stat_mod(u, buff, u, Ab::FLESH_GOLEM, dur);
         WENT_OFF
     }
 
@@ -585,7 +585,7 @@ impl World {
                     .delta,
                     ModFlags::UNDISPELLABLE,
                 );
-                self.apply_ability_stat_mod(by, frenzy, Some(by), Ab::TOMBSTONE, Some(75));
+                self.lay_stat_mod(by, frenzy, by, Ab::TOMBSTONE, 75);
             }
         }
     }
@@ -595,7 +595,7 @@ impl World {
         let d = &UNDYING_FLESH_GOLEM_V;
         let dur = self.lv_ticks(by, &d.slow_duration, lvl);
         let plague = self.laid_mod(Ef::FLESH_GOLEM_PLAGUE, by, lvl);
-        self.apply_ability_stat_mod(on, plague, Some(by), Ab::FLESH_GOLEM, Some(dur));
+        self.lay_stat_mod(on, plague, by, Ab::FLESH_GOLEM, dur);
     }
 
     fn apply_flesh_golem_attack(&mut self, by: Entity, on: Entity) {
@@ -677,12 +677,12 @@ impl World {
         let buff = Mk::Marker {
             effect: Ef::CEASELESS_DIRGE_BUFF,
         };
-        self.apply_ability_mod(
+        self.lay_mod(
             entity,
             buff,
-            Some(entity),
+            entity,
             Ab::CEASELESS_DIRGE,
-            Some(wait.saturating_add(delay)),
+            wait.saturating_add(delay),
         );
     }
 
@@ -708,6 +708,6 @@ impl World {
         let buff = Mk::Marker {
             effect: Ef::CEASELESS_DIRGE_BUFF,
         };
-        self.apply_ability_stat_mod(hero, buff, Some(hero), Ab::CEASELESS_DIRGE, Some(dur));
+        self.lay_stat_mod(hero, buff, hero, Ab::CEASELESS_DIRGE, dur);
     }
 }

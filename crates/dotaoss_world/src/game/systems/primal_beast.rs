@@ -2,6 +2,7 @@
 //! Onslaught & Release, Trample, Uproar (with Scepter breaking waves), Rock Throw (Shard),
 //! and Pulverize.
 
+use super::cast_helpers::unit_direction;
 use dotaoss_core::heroes::primal_beast::{ROCK_FRAGMENT_HEADINGS, ROCK_THROW_DATA};
 use dotaoss_core::{
     Buff, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, Stat, StatDelta,
@@ -18,29 +19,13 @@ use crate::game::{
     Allegiance, CastCx, CastResult, CooldownAdjust, MAX_ONSLAUGHTS, MAX_PULVERIZES,
     MAX_ROCK_THROWS, MAX_TRAMPLES, MAX_UPROAR_WAVES, Modifier, OnslaughtPhase, OnslaughtState,
     Pierce, PulverizeChannel, Radius, RemovalReason, RockThrowFlight, TrampleState,
-    UproarScepterWave, WENT_OFF, WaveSpell, World, level_of, plain, push_bounded,
+    UproarScepterWave, WENT_OFF, WaveSpell, World, level_of, plain, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::primal_beast::data::{
     PRIMAL_BEAST_COLOSSAL_V as COLOSSAL_V, PRIMAL_BEAST_ONSLAUGHT_V as ONSLAUGHT_V,
     PRIMAL_BEAST_PULVERIZE_V as PULVERIZE_V, PRIMAL_BEAST_ROCK_THROW_V as ROCK_THROW_V,
     PRIMAL_BEAST_TRAMPLE_V as TRAMPLE_V, PRIMAL_BEAST_UPROAR_V as UPROAR_V,
 };
-
-fn unit_dir(from: Vec2, to: Vec2, facing: Angle) -> Vec2 {
-    if to == from {
-        return point_ahead(Vec2::ZERO, facing, Fixed::ONE);
-    }
-    let delta = to - from;
-    let len = isqrt64(delta.length_squared()).max(1);
-    Vec2 {
-        x: Fixed {
-            raw: (i64::from(delta.x.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
-        },
-        y: Fixed {
-            raw: (i64::from(delta.y.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
-        },
-    }
-}
 
 impl World {
     /// Whether `entity` is currently winding up or rushing with Onslaught.
@@ -86,7 +71,7 @@ impl World {
         if let Some(t) = self.transform.get_mut(caster) {
             t.facing = aim_facing;
         }
-        let dir = unit_dir(from, to, aim_facing);
+        let dir = unit_direction(from, to, aim_facing);
         let max_windup = self
             .lv_ticks(caster, &ONSLAUGHT_V.chargeup_time, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -132,12 +117,12 @@ impl World {
             let evicted = self.primal_beast.onslaughts.remove(0);
             self.clear_onslaught_mods(evicted.caster);
         }
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::state(Ef::ONSLAUGHT_WINDUP, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::ONSLAUGHT,
-            Some(u32::from(max_windup) + 2),
+            u32::from(max_windup) + 2,
         );
         self.forget_walk(caster);
         self.ensure_stats(caster);
@@ -234,16 +219,16 @@ impl World {
         } else {
             ModFlags::NONE
         };
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::TRAMPLE,
                 self.laid_stat(Ef::TRAMPLE, caster, level).delta,
                 flags,
             ),
-            Some(caster),
+            caster,
             Ab::TRAMPLE,
-            Some(u32::from(dur)),
+            u32::from(dur),
         );
 
         self.primal_beast.tramples.retain(|t| t.caster != caster);
@@ -270,7 +255,7 @@ impl World {
         if !self.alive(caster) {
             return None;
         }
-        let stacks = self.uproar_stacks(caster);
+        let stacks = self.stacks_of(caster, Ef::UPROAR_STACKS);
         if stacks == 0 {
             return None;
         }
@@ -287,16 +272,16 @@ impl World {
 
         let roar_ticks = self.lv_ticks(caster, &UPROAR_V.roar_duration, level).max(1);
 
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::UPROAR_ROAR,
                 self.uproar_stat(Ef::UPROAR_ROAR, caster, level, stacks),
                 ModFlags::NONE,
             ),
-            Some(caster),
+            caster,
             Ab::UPROAR,
-            Some(roar_ticks),
+            roar_ticks,
         );
 
         self.slow_with_uproar(caster, level, stacks);
@@ -322,12 +307,12 @@ impl World {
             let victims =
                 self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true);
             for victim in victims {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     victim,
                     Mk::stat_mod(Ef::UPROAR_SLOW, slow, ModFlags::NONE),
-                    Some(caster),
+                    caster,
                     Ab::UPROAR,
-                    Some(slow_ticks),
+                    slow_ticks,
                 );
             }
         }
@@ -377,22 +362,6 @@ impl World {
         }
     }
 
-    fn uproar_stacks(&self, unit: Entity) -> u16 {
-        self.modifiers
-            .get(unit)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::Stacks {
-                        effect: Ef::UPROAR_STACKS,
-                        stacks,
-                        ..
-                    } => Some(stacks),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0)
-    }
-
     fn grant_uproar_stacks(&mut self, unit: Entity, delta: u16) {
         if delta == 0
             || !self.alive(unit)
@@ -408,10 +377,10 @@ impl World {
         let idx = usize::from(lvl - 1);
         let max_stacks = self.lv_int(unit, &UPROAR_V.stack_limit, idx).clamp(1, 20) as u16;
         let dur = self.lv_ticks(unit, &UPROAR_V.stack_duration, idx).max(1);
-        let cur = self.uproar_stacks(unit);
+        let cur = self.stacks_of(unit, Ef::UPROAR_STACKS);
         let next = cur.saturating_add(delta).min(max_stacks);
         self.remove_effect(unit, RemovalReason::Replaced, Ef::UPROAR_STACKS);
-        self.apply_ability_mod(
+        self.lay_mod(
             unit,
             Mk::stacks_mod(
                 Ef::UPROAR_STACKS,
@@ -420,9 +389,9 @@ impl World {
                 max_stacks,
                 StatDelta::ZERO,
             ),
-            Some(unit),
+            unit,
             Ab::UPROAR,
-            Some(dur),
+            dur,
         );
     }
 
@@ -546,12 +515,12 @@ impl World {
             return plain(true);
         }
 
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::state(Ef::PULVERIZE_SELF, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::PULVERIZE,
-            Some(dur + 2),
+            dur + 2,
         );
         self.grab_for_pulverize(caster, victim, dur + 2);
         self.ensure_stats(caster);
@@ -674,13 +643,7 @@ impl World {
         for enemy in enemies {
             self.magic_hit(caster, Ab::PULVERIZE, enemy, dmg);
             if enemy != victim && self.alive(enemy) {
-                self.apply_ability_stat_mod(
-                    enemy,
-                    Mk::Stunned,
-                    Some(caster),
-                    Ab::PULVERIZE,
-                    Some(ministun),
-                );
+                self.lay_stat_mod(enemy, Mk::Stunned, caster, Ab::PULVERIZE, ministun);
             }
         }
     }
@@ -797,12 +760,12 @@ impl World {
                 continue;
             }
             if enemy {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     unit,
                     Mk::state(Ef::STUNNED, ModFlags::STUNNED),
-                    Some(o.caster),
+                    o.caster,
                     Ab::ONSLAUGHT,
-                    Some(o.stun_ticks),
+                    o.stun_ticks,
                 );
             }
             // Onslaught does not pierce debuff immunity: no knockback through it.
@@ -820,18 +783,13 @@ impl World {
     }
 
     fn tick_tramples(&mut self) {
-        if self.primal_beast.tramples.is_empty() {
-            return;
-        }
-        let tramples = std::mem::take(&mut self.primal_beast.tramples);
-        let mut kept = Vec::with_capacity(tramples.len());
-        for mut tr in tramples {
+        retain_state!(self.primal_beast.tramples, |tr| {
             if tr.remaining_ticks == 0 || !self.alive(tr.caster) {
-                continue;
+                return false;
             }
             tr.remaining_ticks -= 1;
             let Some(pos) = self.pos(tr.caster) else {
-                continue;
+                return false;
             };
             let d2 = (pos - tr.last_pos).length_squared();
             let moved = Fixed {
@@ -853,11 +811,8 @@ impl World {
                     self.trample_stomp(tr.caster, lvl, pos);
                 }
             }
-            if tr.remaining_ticks > 0 {
-                kept.push(tr);
-            }
-        }
-        self.primal_beast.tramples = kept;
+            tr.remaining_ticks > 0
+        });
     }
 
     fn trample_stomp(&mut self, caster: Entity, level: usize, pos: Vec2) {
@@ -873,14 +828,9 @@ impl World {
     }
 
     fn tick_uproar_waves(&mut self) {
-        if self.primal_beast.uproar_waves.is_empty() {
-            return;
-        }
-        let waves = std::mem::take(&mut self.primal_beast.uproar_waves);
-        let mut kept = Vec::with_capacity(waves.len());
-        for mut w in waves {
+        retain_state!(self.primal_beast.uproar_waves, |w| {
             if w.waves_left == 0 || !self.alive(w.owner) {
-                continue;
+                return false;
             }
             if w.next_wave_in <= 1 {
                 if let Some(origin) = self.pos(w.owner) {
@@ -950,11 +900,8 @@ impl World {
             } else {
                 w.next_wave_in -= 1;
             }
-            if w.waves_left > 0 {
-                kept.push(w);
-            }
-        }
-        self.primal_beast.uproar_waves = kept;
+            w.waves_left > 0
+        });
     }
 
     fn tick_rock_throws(&mut self) {
@@ -983,13 +930,7 @@ impl World {
                 }
                 self.push_spell_hit(Some(r.owner), Ab::ROCK_THROW, enemy, r.damage, Dk::Physical);
                 if self.alive(enemy) {
-                    self.apply_ability_stat_mod(
-                        enemy,
-                        Mk::Stunned,
-                        Some(r.owner),
-                        Ab::ROCK_THROW,
-                        Some(r.stun_ticks),
-                    );
+                    self.lay_stat_mod(enemy, Mk::Stunned, r.owner, Ab::ROCK_THROW, r.stun_ticks);
                 }
             }
             self.grant_uproar_stacks(r.owner, hero_hits);
@@ -1050,14 +991,14 @@ impl World {
             let hp_thresh = self.lv_int(unit, &COLOSSAL_V.hp_per_threshold, 0).max(1);
             let max_hp = self.stats.get(unit).map_or(0, |s| s.max_hp.to_int());
             let base_stacks = (max_hp / hp_thresh).clamp(0, i32::from(u16::MAX)) as u16;
-            let doubled = self.wears_effect(unit, Ef::TRAMPLE)
+            let doubled = self.has_effect(unit, Ef::TRAMPLE)
                 && self.lv_int(unit, &COLOSSAL_V.trample_bonus, 0) > 0;
             let stacks = if doubled {
                 base_stacks.saturating_mul(2)
             } else {
                 base_stacks
             };
-            self.apply_ability_mod(
+            self.lay_mod(
                 unit,
                 Mk::stacks_mod(
                     Ef::COLOSSAL,
@@ -1066,9 +1007,9 @@ impl World {
                     u16::MAX,
                     StatDelta::ZERO,
                 ),
-                Some(unit),
+                unit,
                 Ab::COLOSSAL,
-                Some(2),
+                2,
             );
             let had_extra = self.modifiers.get(unit).is_some_and(|m| {
                 m.active().any(|h| {
@@ -1102,7 +1043,7 @@ impl World {
                         buff: Buff::flat(&[(Stat::SlowResistPct, extra_pct)]),
                         undispellable: true,
                     };
-                    self.apply_ability_mod(unit, buff, Some(unit), Ab::COLOSSAL, Some(2));
+                    self.lay_mod(unit, buff, unit, Ab::COLOSSAL, 2);
                 }
             } else if had_extra {
                 self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {

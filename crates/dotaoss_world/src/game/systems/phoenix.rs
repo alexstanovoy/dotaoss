@@ -287,13 +287,7 @@ impl World {
             hit: Vec::new(),
         });
         let dive_mod = Mk::state(Ef::ICARUS_DIVE, ModFlags::NONE);
-        self.apply_ability_mod(
-            u,
-            dive_mod,
-            Some(u),
-            Ab::ICARUS_DIVE,
-            Some(u32::from(dur) + 2),
-        );
+        self.lay_mod(u, dive_mod, u, Ab::ICARUS_DIVE, u32::from(dur) + 2);
         self.forget_walk(u);
         self.ensure_stats(u);
         WENT_OFF
@@ -353,7 +347,7 @@ impl World {
             effect: Ef::FIRE_SPIRIT_COUNT,
             count: u32::from(count),
         };
-        self.apply_ability_mod(u, counter, Some(u), Ab::FIRE_SPIRITS, Some(u32::from(dur)));
+        self.lay_mod(u, counter, u, Ab::FIRE_SPIRITS, u32::from(dur));
         WENT_OFF
     }
 
@@ -379,13 +373,7 @@ impl World {
                 effect: Ef::FIRE_SPIRIT_COUNT,
                 count: u32::from(left),
             };
-            self.apply_ability_mod(
-                u,
-                counter,
-                Some(u),
-                Ab::FIRE_SPIRITS,
-                Some(u32::from(rem_ticks)),
-            );
+            self.lay_mod(u, counter, u, Ab::FIRE_SPIRITS, u32::from(rem_ticks));
         }
         if self.phoenix.projectiles.len() >= MAX_PHOENIX_SPIRIT_PROJS {
             let evicted = self.phoenix.projectiles.remove(0);
@@ -490,7 +478,7 @@ impl World {
             cd_end_tick: 0,
         });
         let ray_mod = Mk::state(Ef::SUN_RAY, ModFlags::NONE);
-        self.apply_ability_stat_mod(u, ray_mod, Some(u), Ab::SUN_RAY, Some(u32::from(dur) + 2));
+        self.lay_stat_mod(u, ray_mod, u, Ab::SUN_RAY, u32::from(dur) + 2);
         WENT_OFF
     }
 
@@ -632,7 +620,7 @@ impl World {
             RelocationCause::Forced
         };
         self.place_unit(p, pos, cause);
-        self.apply_ability_stat_mod(p, hiding, Some(caster), Ab::SUPERNOVA, Some(dur));
+        self.lay_stat_mod(p, hiding, caster, Ab::SUPERNOVA, dur);
     }
 
     /// R — Supernova: transforms Phoenix (and optionally a Scepter ally) into a hit-count Sun.
@@ -671,7 +659,7 @@ impl World {
             4,
         );
         let sun_mod = Mk::state(Ef::PHOENIX_SUN, ModFlags::NONE);
-        self.apply_ability_mod(sun, sun_mod, Some(u), Ab::SUPERNOVA, Some(life));
+        self.lay_mod(sun, sun_mod, u, Ab::SUPERNOVA, life);
         self.hide_in_supernova(u, u, pos, life);
         if let Some(a) = ally {
             self.hide_in_supernova(a, u, pos, life);
@@ -776,13 +764,7 @@ impl World {
         let damage = scale_hp(missing, percent, interval, r::TICKS_PER_SECOND);
         for victim in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
             let debuff = Mk::state(Ef::DYING_LIGHT_DEBUFF, ModFlags::NONE);
-            self.apply_ability_mod(
-                victim,
-                debuff,
-                Some(caster),
-                Ab::DYING_LIGHT,
-                Some(interval + 1),
-            );
+            self.lay_mod(victim, debuff, caster, Ab::DYING_LIGHT, interval + 1);
             if damage > Fixed::ZERO {
                 self.push_fractional_spell_hit(caster, Ab::DYING_LIGHT, victim, damage);
             }
@@ -817,7 +799,7 @@ impl World {
                 ),
                 ModFlags::NONE,
             );
-            self.apply_ability_mod(v, burn, Some(caster), Ab::ICARUS_DIVE, Some(burn_dur));
+            self.lay_mod(v, burn, caster, Ab::ICARUS_DIVE, burn_dur);
         }
     }
 
@@ -900,7 +882,7 @@ impl World {
                 ),
                 ModFlags::NONE,
             );
-            self.apply_ability_mod(v, burn, Some(p.caster), Ab::LAUNCH_FIRE_SPIRIT, Some(dur));
+            self.lay_mod(v, burn, p.caster, Ab::LAUNCH_FIRE_SPIRIT, dur);
         }
     }
 
@@ -1147,7 +1129,7 @@ impl World {
         );
         for v in enemies {
             let debuff = Mk::state(Ef::PHOENIX_SUN_DEBUFF, ModFlags::NONE);
-            self.apply_ability_mod(v, debuff, Some(nova.caster), Ab::SUPERNOVA, Some(15));
+            self.lay_mod(v, debuff, nova.caster, Ab::SUPERNOVA, 15);
             if beat_dmg > 0 {
                 self.magic_hit(nova.caster, Ab::SUPERNOVA, v, beat_dmg);
             }
@@ -1238,13 +1220,7 @@ impl World {
             crate::game::Radius::aoe(radius),
             true,
         ) {
-            self.apply_ability_mod(
-                victim,
-                Mk::Stunned,
-                Some(nova.caster),
-                Ab::SUPERNOVA,
-                Some(stun_ticks),
-            );
+            self.lay_mod(victim, Mk::Stunned, nova.caster, Ab::SUPERNOVA, stun_ticks);
         }
     }
 

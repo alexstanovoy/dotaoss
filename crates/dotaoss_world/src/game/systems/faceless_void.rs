@@ -16,7 +16,7 @@ use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Entity, GroundZone, IdleState, InstantAttackSpec, Landed, Modifier,
     ModifierExtra, ModifierRuntime, PseudoRandom, Purpose, RemovalReason, WENT_OFF, World,
-    push_bounded, wire_id,
+    push_bounded, retain_state, wire_id,
 };
 use dotaoss_core::heroes::faceless_void::data::{
     FACELESS_VOID_CHRONOSPHERE_V, FACELESS_VOID_DISTORTION_FIELD_V, FACELESS_VOID_TIME_DILATION_V,
@@ -217,7 +217,7 @@ impl World {
         self.cancel_action(fv);
         self.order_cast_off(fv);
         let invuln = Mk::state(Ef::TIME_WALK, ModFlags::NONE);
-        self.apply_ability_mod(fv, invuln, Some(fv), ability, Some(60));
+        self.lay_mod(fv, invuln, fv, ability, 60);
         self.faceless_void.dashes.retain(|d| d.unit != fv);
         push_bounded(
             &mut self.faceless_void.dashes,
@@ -264,7 +264,7 @@ impl World {
                 Self::effect_stat(Ef::TIME_DILATION_SELFBUFF, &laying).delta
             };
             let self_buff = Mk::stat_mod(Ef::TIME_DILATION_SELFBUFF, haste, ModFlags::NONE);
-            self.apply_ability_stat_mod(fv, self_buff, Some(fv), Ab::TIME_DILATION, Some(duration));
+            self.lay_stat_mod(fv, self_buff, fv, Ab::TIME_DILATION, duration);
         }
         WENT_OFF
     }
@@ -370,8 +370,7 @@ impl World {
     }
 
     pub(crate) fn update_time_dilation(&mut self) {
-        let mut clocks = std::mem::take(&mut self.faceless_void.dilations);
-        clocks.retain(|clock| {
+        retain_state!(self.faceless_void.dilations, |clock| {
             let unit = clock.unit;
             if !self.has_effect(unit, Ef::TIME_DILATION_SLOW) {
                 return false;
@@ -395,7 +394,6 @@ impl World {
             );
             true
         });
-        self.faceless_void.dilations = clocks;
     }
 
     /// R — Chronosphere: BKB-piercing dome freezing all non-exempt units, revealing invisible
@@ -465,7 +463,7 @@ impl World {
             } else {
                 freeze
             };
-            self.apply_ability_stat_mod(u, kind, Some(zone.owner), Ab::CHRONOSPHERE, Some(2));
+            self.lay_stat_mod(u, kind, zone.owner, Ab::CHRONOSPHERE, 2);
         }
     }
 
@@ -525,7 +523,7 @@ impl World {
         let delay_ticks = self.lv_ticks(by, &d.delay, idx).max(1);
 
         let stun = Mk::state(Ef::TIME_LOCK_FREEZE, ModFlags::NONE);
-        self.apply_ability_mod(on, stun, Some(by), Ab::TIME_LOCK, Some(stun_ticks));
+        self.lay_mod(on, stun, by, Ab::TIME_LOCK, stun_ticks);
         self.ensure_stats(on);
 
         if self.faceless_void.delayed_locks.len() >= MAX_DELAYED_TIME_LOCKS {
@@ -678,12 +676,12 @@ impl World {
                 },
             );
             let ready = Mk::state(Ef::TIME_WALK_REVERSE_READY, ModFlags::NONE);
-            self.apply_ability_mod(
+            self.lay_mod(
                 dash.unit,
                 ready,
-                Some(dash.unit),
+                dash.unit,
                 Ab::TIME_WALK_REVERSE,
-                Some(REVERSE_WINDOW_TICKS),
+                REVERSE_WINDOW_TICKS,
             );
         }
     }

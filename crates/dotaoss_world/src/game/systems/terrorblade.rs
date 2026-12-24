@@ -160,13 +160,7 @@ impl World {
             let old = self.terrorblade.reflections.remove(index);
             self.release_reflection(old);
         }
-        self.apply_ability_stat_mod(
-            link.victim,
-            slow,
-            Some(link.owner),
-            Ab::REFLECTION,
-            Some(duration),
-        );
+        self.lay_stat_mod(link.victim, slow, link.owner, Ab::REFLECTION, duration);
         link.illusion = self
             .reflection_slow_ticks(link)
             .and_then(|ticks| self.spawn_reflection(link, ticks));
@@ -437,13 +431,7 @@ impl World {
             })
             .collect();
         for recipient in recipients {
-            self.apply_ability_stat_mod(
-                recipient,
-                carried,
-                Some(caster),
-                Ab::DEMON_ZEAL,
-                Some(duration),
-            );
+            self.lay_stat_mod(recipient, carried, caster, Ab::DEMON_ZEAL, duration);
         }
     }
 
@@ -583,7 +571,7 @@ impl World {
                     && !self.wears_illusion(u)
                     && (self.active_metamorphosis_level(u).is_some()
                         || self.carried_level(u, Ab::DARK_UNITY) > 0
-                        || self.wears_effect(u, Ef::DEMON_ZEAL))
+                        || self.has_effect(u, Ef::DEMON_ZEAL))
             })
             .collect();
         for u in holders {
@@ -750,7 +738,7 @@ impl World {
             return;
         }
         let fear_mod = Mk::state(Ef::TERROR_WAVE_FEAR, ModFlags::FEARED);
-        self.apply_ability_stat_mod(victim, fear_mod, Some(owner), Ab::TERROR_WAVE, Some(fear));
+        self.lay_stat_mod(victim, fear_mod, owner, Ab::TERROR_WAVE, fear);
     }
 
     /// Cleans up Terrorblade runtime state on death, reincarnation, reset, or despawn.

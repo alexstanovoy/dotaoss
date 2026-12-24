@@ -12,7 +12,7 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
     CastCx, CastResult, Dispel, DispelPower, Hit, IdleState, MadBarrel, Modifier, RemovalReason,
-    WENT_OFF, World, plain,
+    WENT_OFF, World, plain, retain_state,
 };
 use dotaoss_core::heroes::techies::data::{
     TECHIES_LAND_MINES_V, TECHIES_MINEFIELD_SIGN_V, TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V,
@@ -285,12 +285,12 @@ impl World {
         self.magic_hit(caster, Ab::REACTIVE_TAZER, attacker, dmg);
 
         let disarm_ticks = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.disarm_duration, level);
-        self.apply_ability_mod(
+        self.lay_mod(
             attacker,
             Mk::state(Ef::REACTIVE_TAZER_DISARMED, ModFlags::DISARMED),
-            Some(caster),
+            caster,
             Ab::REACTIVE_TAZER,
-            Some(disarm_ticks),
+            disarm_ticks,
         );
         if !self.blocks_instant_effect(attacker, false) {
             self.dispel(attacker, Dispel::Buffs, DispelPower::Basic);
@@ -307,12 +307,12 @@ impl World {
         let disarm_ticks = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.disarm_duration, level);
         for enemy in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
             self.magic_hit(caster, Ab::REACTIVE_TAZER, enemy, dmg);
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 enemy,
                 Mk::state(Ef::REACTIVE_TAZER_DISARMED, ModFlags::DISARMED),
-                Some(caster),
+                caster,
                 Ab::REACTIVE_TAZER,
-                Some(disarm_ticks),
+                disarm_ticks,
             );
         }
     }
@@ -337,7 +337,7 @@ impl World {
             done_ticks: 0,
             level: level as u8,
         });
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::state(
                 Ef::BLAST_OFF_LEAP,
@@ -346,9 +346,9 @@ impl World {
                     .and(ModFlags::FLIES)
                     .and(ModFlags::FREE_PATHING),
             ),
-            Some(caster),
+            caster,
             Ab::BLAST_OFF,
-            Some(u32::from(total).saturating_add(2)),
+            u32::from(total).saturating_add(2),
         );
         self.forget_walk(caster);
         self.ensure_stats(caster);
@@ -635,15 +635,13 @@ impl World {
     }
 
     fn tick_sticky_bombs(&mut self) {
-        let mut bombs = std::mem::take(&mut self.techies.sticky_bombs);
-        bombs.retain_mut(|bomb| {
+        retain_state!(self.techies.sticky_bombs, |bomb| {
             if self.advance_sticky_bomb(bomb) {
                 return true;
             }
             self.detonate_sticky_bomb(*bomb);
             false
         });
-        self.techies.sticky_bombs = bombs;
     }
 
     fn advance_sticky_bomb(&mut self, bomb: &mut StickyBombFlight) -> bool {
@@ -714,12 +712,12 @@ impl World {
 
     fn latch_sticky_bomb(&mut self, b: &StickyBombFlight, victim: Entity) {
         let lvl = usize::from(b.level);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             self.laid_mod(Ef::STICKY_BOMB_SLOW, b.owner, lvl),
-            Some(b.owner),
+            b.owner,
             Ab::STICKY_BOMB,
-            Some(u32::from(b.countdown_ticks)),
+            u32::from(b.countdown_ticks),
         );
     }
 
@@ -745,21 +743,15 @@ impl World {
         for enemy in self.enemy_area_targets(b.owner, b.pos, crate::game::Radius::aoe(exp_r), true)
         {
             self.magic_hit(b.owner, Ab::STICKY_BOMB, enemy, dmg);
-            self.apply_ability_mod(
+            self.lay_mod(
                 enemy,
                 Mk::stat_mod(Ef::STICKY_BOMB_SLOW_SECONDARY, sec_slow, ModFlags::NONE),
-                Some(b.owner),
+                b.owner,
                 Ab::STICKY_BOMB,
-                Some(sec_dur),
+                sec_dur,
             );
             if do_stun && stun_ticks > 0 {
-                self.apply_ability_mod(
-                    enemy,
-                    Mk::Stunned,
-                    Some(b.owner),
-                    Ab::STICKY_BOMB,
-                    Some(stun_ticks),
-                );
+                self.lay_mod(enemy, Mk::Stunned, b.owner, Ab::STICKY_BOMB, stun_ticks);
             }
             self.ensure_stats(enemy);
         }
@@ -823,13 +815,7 @@ impl World {
             true,
         ) {
             self.magic_hit(l.caster, Ab::BLAST_OFF, enemy, dmg);
-            self.apply_ability_stat_mod(
-                enemy,
-                Mk::Stunned,
-                Some(l.caster),
-                Ab::BLAST_OFF,
-                Some(stun_ticks),
-            );
+            self.lay_stat_mod(enemy, Mk::Stunned, l.caster, Ab::BLAST_OFF, stun_ticks);
         }
     }
 
@@ -965,12 +951,12 @@ impl World {
             return;
         }
         self.magic_hit(owner, Ab::PROXIMITY_MINES, enemy, damage);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             enemy,
             Mk::stat_mod(Ef::PROXIMITY_MINE_BURN, burn, ModFlags::NONE),
-            Some(owner),
+            owner,
             Ab::PROXIMITY_MINES,
-            Some(burn_duration),
+            burn_duration,
         );
     }
 

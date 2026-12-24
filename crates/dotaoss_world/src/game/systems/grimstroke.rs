@@ -23,7 +23,7 @@ use super::modifiers::ApplyCtx;
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
     AbilityModifier, CastCx, CastOrigin, CastResult, DamageBasis, Dispel, DispelPower, Entity,
-    IdleState, Landed, RemovalReason, UnitCast, UnitOrder, WENT_OFF, World, wire_id,
+    IdleState, Landed, RemovalReason, UnitCast, UnitOrder, WENT_OFF, World, retain_state, wire_id,
 };
 use dotaoss_core::heroes::grimstroke::data::{
     GRIMSTROKE_DARK_ARTISTRY_V, GRIMSTROKE_DARK_PORTRAIT_V, GRIMSTROKE_INK_CREATURE_V,
@@ -185,7 +185,7 @@ impl World {
         }
         let dur = self.lv_ticks(caster, &GRIMSTROKE_INK_TRAIL_V.debuff_duration, 0);
         let trail = Mk::state(Ef::INK_TRAIL_DEBUFF, ModFlags::NONE);
-        self.apply_ability_mod(victim, trail, Some(caster), Ab::INK_TRAIL, Some(dur));
+        self.lay_mod(victim, trail, caster, Ab::INK_TRAIL, dur);
     }
 
     /// Q — Stroke of Fate: linear ink wave dealing escalating Magical damage per unit hit + slow.
@@ -324,13 +324,7 @@ impl World {
             self.dispel(uc.target, Dispel::Debuffs, DispelPower::Basic);
         }
         let buff = self.laid_mod(Ef::INK_SWELL_BUFF, grim, lvl);
-        self.apply_ability_stat_mod(
-            uc.target,
-            buff,
-            Some(grim),
-            Ab::INK_SWELL,
-            Some(dur.saturating_add(1)),
-        );
+        self.lay_stat_mod(uc.target, buff, grim, Ab::INK_SWELL, dur.saturating_add(1));
         self.grimstroke.swells.retain(|s| s.target != uc.target);
         if self.grimstroke.swells.len() >= MAX_GRIMSTROKE_WAVES {
             let removed = self.grimstroke.swells.remove(0);
@@ -380,7 +374,7 @@ impl World {
             self.laid_stat(Ef::DARK_PORTRAIT_BUFF, grim, 0).delta,
             ModFlags::DEBUFF_IMMUNE,
         );
-        self.apply_ability_mod(illusion, buff, Some(grim), Ab::DARK_PORTRAIT, Some(dur));
+        self.lay_mod(illusion, buff, grim, Ab::DARK_PORTRAIT, dur);
         if self.carried_level(grim, Ab::INK_TRAIL) > 0
             && self.carried_level(illusion, Ab::INK_TRAIL) == 0
             && let Some(book) = self.abilities.get_mut(illusion)
@@ -755,12 +749,10 @@ impl World {
     }
 
     fn tick_strokes(&mut self) {
-        let mut waves = std::mem::take(&mut self.grimstroke.strokes);
-        waves.retain_mut(|wave| {
+        retain_state!(self.grimstroke.strokes, |wave| {
             self.advance_stroke(wave);
             wave.distance_left > Fixed::ZERO
         });
-        self.grimstroke.strokes = waves;
     }
 
     fn advance_stroke(&mut self, wave: &mut StrokeWave) {
@@ -816,12 +808,12 @@ impl World {
             },
             ModFlags::NONE,
         );
-        self.apply_ability_mod(
+        self.lay_mod(
             victim,
             slow,
-            Some(wave.owner),
+            wave.owner,
             Ab::STROKE_OF_FATE,
-            Some(wave.slow_ticks),
+            wave.slow_ticks,
         );
         self.magic_hit(wave.owner, Ab::STROKE_OF_FATE, victim, damage);
         self.ensure_stats(victim);
@@ -874,9 +866,7 @@ impl World {
     }
 
     fn tick_phantoms(&mut self) {
-        let mut phantoms = std::mem::take(&mut self.grimstroke.phantoms);
-        phantoms.retain_mut(|ph| self.advance_phantom(ph));
-        self.grimstroke.phantoms = phantoms;
+        retain_state!(self.grimstroke.phantoms, |ph| self.advance_phantom(ph));
     }
 
     fn advance_phantom(&mut self, ph: &mut EmbracePhantom) -> bool {
@@ -1009,9 +999,7 @@ impl World {
     }
 
     fn tick_ink_swells(&mut self) {
-        let mut swells = std::mem::take(&mut self.grimstroke.swells);
-        swells.retain_mut(|sw| self.advance_ink_swell(sw));
-        self.grimstroke.swells = swells;
+        retain_state!(self.grimstroke.swells, |sw| self.advance_ink_swell(sw));
     }
 
     fn advance_ink_swell(&mut self, sw: &mut InkSwellState) -> bool {
@@ -1060,13 +1048,7 @@ impl World {
         let stun = self.lv_ticks(sw.caster, &d.max_stun, lvl) * sw.charge_ticks / threshold;
         for &victim in enemies {
             if stun > 0 {
-                self.apply_ability_stat_mod(
-                    victim,
-                    Mk::Stunned,
-                    Some(sw.caster),
-                    Ab::INK_SWELL,
-                    Some(stun),
-                );
+                self.lay_stat_mod(victim, Mk::Stunned, sw.caster, Ab::INK_SWELL, stun);
             }
             self.ink_swell_damage(sw, victim, damage);
         }

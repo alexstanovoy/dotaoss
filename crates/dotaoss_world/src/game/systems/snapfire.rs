@@ -24,7 +24,7 @@ use crate::game::{
     CastCx, CastOrigin, CastResult, CookieHop, GobbleBelly, GroundZone, Hit, HitEffect,
     LilShredderState, MAX_COOKIE_HOPS, MAX_GOBBLES, MAX_KISSES_CHANNELS, MAX_MAGMA_GLOBS,
     MAX_SCATTERBLASTS, MAX_SHREDDERS, MagmaGlob, Modifier, MortimerChannel, RemovalReason,
-    ScatterblastFront, Stats, WENT_OFF, World, push_bounded,
+    ScatterblastFront, Stats, WENT_OFF, World, push_bounded, retain_growing_state, retain_state,
 };
 use dotaoss_core::heroes::snapfire::data::{
     SNAPFIRE_BOOMSTICK_V as BOOMSTICK_V, SNAPFIRE_FIRESNAP_COOKIE_V as FIRESNAP_COOKIE_V,
@@ -198,8 +198,7 @@ impl World {
     }
 
     fn tick_scatterblasts(&mut self) {
-        let mut blasts = std::mem::take(&mut self.snapfire.blasts);
-        blasts.retain_mut(|blast| {
+        retain_growing_state!(self.snapfire.blasts, |blast| {
             let next = blast.traveled.saturating_add(blast.step).min(blast.length);
             let victims: Vec<Entity> = self
                 .entities
@@ -216,8 +215,6 @@ impl World {
             blast.traveled = next;
             next < blast.length
         });
-        blasts.append(&mut self.snapfire.blasts);
-        self.snapfire.blasts = blasts;
     }
 
     /// Whether the front of a Scatterblast touches `unit` on its way from where it is to `next`.
@@ -319,12 +316,12 @@ impl World {
         } else {
             debuff_ticks
         };
-        self.apply_ability_mod(
+        self.lay_mod(
             v,
             Mk::stat_mod(Ef::SNAPFIRE_SCATTERBLAST_SLOW, slow, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::SCATTERBLAST,
-            Some(slow_ticks),
+            slow_ticks,
         );
     }
 
@@ -425,12 +422,12 @@ impl World {
             self.clear_cookie_hop_stun(evicted.caster, evicted.jumper);
         }
         // Dota 7.42a build 6997: Firesnap Cookie stuns its jumper for the hop duration.
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             jumper,
             Mk::Stunned,
-            Some(caster),
+            caster,
             Ab::FIRESNAP_COOKIE,
-            Some(u32::from(jump_ticks) + 1),
+            u32::from(jump_ticks) + 1,
         );
         let mut hop = CookieHop {
             caster,
@@ -489,12 +486,12 @@ impl World {
             .lv_int(caster, &LIL_SHREDDER_V.extra_targets, level)
             .clamp(0, 8) as u8;
 
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             self.laid_mod(Ef::SNAPFIRE_LIL_SHREDDER_BUFF, caster, level),
-            Some(caster),
+            caster,
             Ab::LIL_SHREDDER,
-            Some(dur),
+            dur,
         );
 
         self.snapfire.shredders.retain(|s| s.owner != caster);
@@ -659,23 +656,23 @@ impl World {
             .max(1);
         self.handoff_forced_motion_to_owner(on);
 
-        self.apply_ability_mod(
+        self.lay_mod(
             on,
             Mk::Marker {
                 effect: Ef::SNAPFIRE_GOBBLE_UP_UNIT,
             },
-            Some(caster),
+            caster,
             Ab::GOBBLE_UP,
-            Some(belly_ticks + 5),
+            belly_ticks + 5,
         );
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::Marker {
                 effect: Ef::SNAPFIRE_GOBBLE_UP_BELLY,
             },
-            Some(caster),
+            caster,
             Ab::GOBBLE_UP,
-            Some(belly_ticks),
+            belly_ticks,
         );
         if let Some(t) = self.transform.get_mut(on) {
             t.step_to(uc.from);
@@ -790,14 +787,14 @@ impl World {
     }
 
     fn show_mortimer_channel(&mut self, caster: Entity, dur_ticks: u32) {
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::Marker {
                 effect: Ef::SNAPFIRE_MORTIMER_KISSES,
             },
-            Some(caster),
+            caster,
             Ab::MORTIMER_KISSES,
-            Some(dur_ticks),
+            dur_ticks,
         );
     }
 
@@ -943,11 +940,9 @@ impl World {
         self.tick_snapfire_gobbles();
         self.tick_snapfire_globs();
         if !self.snapfire.shredders.is_empty() {
-            let mut shredders = std::mem::take(&mut self.snapfire.shredders);
-            shredders.retain(|s| {
+            retain_state!(self.snapfire.shredders, |s| {
                 self.alive(s.owner) && self.has_effect(s.owner, Ef::SNAPFIRE_LIL_SHREDDER_BUFF)
             });
-            self.snapfire.shredders = shredders;
         }
     }
 
@@ -991,12 +986,7 @@ impl World {
     }
 
     fn tick_snapfire_hops(&mut self) {
-        if self.snapfire.hops.is_empty() {
-            return;
-        }
-        let mut hops = std::mem::take(&mut self.snapfire.hops);
-        hops.retain_mut(|hop| self.advance_cookie_hop(hop));
-        self.snapfire.hops = hops;
+        retain_state!(self.snapfire.hops, |hop| self.advance_cookie_hop(hop));
     }
 
     pub(super) fn is_cookie_hopping(&self, unit: Entity) -> bool {
@@ -1060,12 +1050,12 @@ impl World {
                     Dk::Magical,
                 );
                 if self.alive(v) {
-                    self.apply_ability_stat_mod(
+                    self.lay_stat_mod(
                         v,
                         Mk::Stunned,
-                        Some(hop.caster),
+                        hop.caster,
                         Ab::FIRESNAP_COOKIE,
-                        Some(hop.stun_ticks),
+                        hop.stun_ticks,
                     );
                 }
             }
@@ -1191,13 +1181,7 @@ impl World {
                 self.magic_hit(g.owner, ability, v, impact_dmg);
             }
             if g.stun_ticks > 0 && self.alive(v) {
-                self.apply_ability_stat_mod(
-                    v,
-                    Mk::Stunned,
-                    Some(g.owner),
-                    ability,
-                    Some(g.stun_ticks),
-                );
+                self.lay_stat_mod(v, Mk::Stunned, g.owner, ability, g.stun_ticks);
             }
         }
         let pulse_dmg = (i64::from(g.burn_dps) * i64::from(g.burn_interval)

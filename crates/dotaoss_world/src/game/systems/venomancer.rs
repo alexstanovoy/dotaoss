@@ -17,7 +17,7 @@ use crate::game::{
     Bounty, CarriedDebuff, CastCx, CastOrigin, CastResult, Hit, MAX_GALE_HITS, MAX_NOXIOUS_PLAGUES,
     MAX_PLAGUE_WARDS_PER_OWNER, MAX_VENOMOUS_GALES, Modifier, PlagueFlight, PlagueSpread,
     RemovalReason, StatBonus, TrackingPayload, TrackingProjectile, VenomousGaleWave, WENT_OFF,
-    World, push_bounded,
+    World, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::venomancer::data::{
     VENOMANCER_NOXIOUS_PLAGUE_V as NOXIOUS_PLAGUE_V, VENOMANCER_PLAGUE_WARD_V as PLAGUE_WARD_V,
@@ -109,7 +109,7 @@ impl World {
             .max(0) as i32;
         let undispellable = self.lv_int(caster, &SNAKEBITE_V.undispellable, level) > 0;
         if self.alive(on) {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 on,
                 Mk::periodic(
                     Ef::VENOMANCER_SNAKEBITE,
@@ -122,9 +122,9 @@ impl World {
                     dotaoss_core::PeriodicStats::ZERO,
                     ModFlags::UNDISPELLABLE.when(undispellable),
                 ),
-                Some(caster),
+                caster,
                 Ab::SNAKEBITE,
-                Some(dur),
+                dur,
             );
         }
         WENT_OFF
@@ -267,7 +267,7 @@ impl World {
         } else {
             Ef::VENOMANCER_POISON_STING
         };
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             on,
             Mk::periodic(
                 effect,
@@ -280,9 +280,9 @@ impl World {
                 dotaoss_core::PeriodicStats::of(self.laid_stat(effect, owner, 0).delta),
                 ModFlags::NONE,
             ),
-            Some(owner),
+            owner,
             Ab::POISON_STING,
-            Some(dur),
+            dur,
         );
     }
 
@@ -436,14 +436,9 @@ impl World {
 
     #[inline(never)]
     pub(crate) fn tick_venomous_gales(&mut self) {
-        if self.venomancer.gales.is_empty() {
-            return;
-        }
-        let waves = std::mem::take(&mut self.venomancer.gales);
-        let mut kept = Vec::with_capacity(waves.len());
-        for mut wave in waves {
+        retain_state!(self.venomancer.gales, |wave| {
             if wave.distance_left <= Fixed::ZERO || wave.speed_per_tick <= Fixed::ZERO {
-                continue;
+                return false;
             }
             let prev = wave.pos;
             let step = wave
@@ -478,7 +473,7 @@ impl World {
                     self.magic_hit(wave.owner, Ab::VENOMOUS_GALE, other, wave.strike_damage);
                 }
                 if self.alive(other) {
-                    self.apply_ability_mod(
+                    self.lay_mod(
                         other,
                         Mk::periodic(
                             Ef::VENOMANCER_VENOMOUS_GALE,
@@ -497,9 +492,9 @@ impl World {
                             ),
                             ModFlags::NONE,
                         ),
-                        Some(wave.owner),
+                        wave.owner,
                         Ab::VENOMOUS_GALE,
-                        Some(wave.duration),
+                        wave.duration,
                     );
                     self.ensure_stats(other);
                 }
@@ -521,11 +516,8 @@ impl World {
                 }
             }
             self.recycle_entity_snapshot(candidates);
-            if wave.distance_left > Fixed::ZERO {
-                kept.push(wave);
-            }
-        }
-        self.venomancer.gales = kept;
+            wave.distance_left > Fixed::ZERO
+        });
     }
 
     /// Lets the Plague out of a host that has lost its marker: it flies to every enemy around him
@@ -663,7 +655,7 @@ impl World {
             self.strike_with_plague(proj.owner, victim, plague.impact_damage);
         }
         // Whoever has a Plague already keeps it as it was.
-        if !self.wears_effect(victim, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY) {
+        if !self.has_effect(victim, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY) {
             self.infect_noxious_plague(plague);
         }
         for debuff in carried {

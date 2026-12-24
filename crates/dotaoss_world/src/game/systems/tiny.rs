@@ -1,11 +1,12 @@
 //! Tiny (`npc_dota_hero_tiny`) abilities: Avalanche, Toss, Tree Grab / Tree Throw,
 //! Tree Volley (Aghanim's Scepter), Grow, and Insurmountable (innate).
 
+use super::cast_helpers::dist_units;
 use dotaoss_core::heroes::tiny::TOSS_TARGETS;
 use dotaoss_core::heroes::tiny::data::{TINY_TREE_CHANNEL, TINY_TREE_GRAB};
 use dotaoss_core::{
     DeltaModifier, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, ReflectPolicy, StatDelta,
-    isqrt64, kind_def, move_towards, per_tick, rules,
+    kind_def, move_towards, per_tick, rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Team, Vec2,
@@ -16,7 +17,7 @@ use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Hit, IdleState, InstantAttackSpec, Landed, Modifier, ModifierAllegiance,
-    RemovalReason, WENT_OFF, World, push_bounded,
+    RemovalReason, WENT_OFF, World, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::tiny::data::{
     TINY_AVALANCHE_V, TINY_GROW_V, TINY_TOSS_TREE_V, TINY_TOSS_V, TINY_TREE_CHANNEL_V,
@@ -91,15 +92,10 @@ pub struct TinyState {
     pub tree_grab_held: Vec<Entity>,
 }
 
-#[inline]
-fn dist_units(a: Vec2, b: Vec2) -> i32 {
-    (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32
-}
-
 impl World {
     /// Whether `unit` is currently airborne from Tiny's Toss.
     pub(crate) fn is_tossed(&self, unit: Entity) -> bool {
-        self.wears_effect(unit, Ef::TINY_TOSS)
+        self.has_effect(unit, Ef::TINY_TOSS)
     }
 
     /// Q — Avalanche: launches a rockslide to target point dealing 5 waves of Magical damage
@@ -404,13 +400,7 @@ impl World {
                 Dk::Magical,
             ));
             if let Some((slow_mod, slow_ticks)) = slow {
-                self.apply_ability_mod(
-                    enemy,
-                    slow_mod,
-                    Some(caster),
-                    Ab::TINY_TOSS,
-                    Some(slow_ticks),
-                );
+                self.lay_mod(enemy, slow_mod, caster, Ab::TINY_TOSS, slow_ticks);
             }
         }
         self.toss_damage_buildings(caster, landing, radius, land_dmg);
@@ -725,13 +715,7 @@ impl World {
                 );
             }
             if let Some((slow_mod, slow_ticks)) = slow {
-                self.apply_ability_mod(
-                    enemy,
-                    slow_mod,
-                    Some(proj.caster),
-                    proj.ability,
-                    Some(slow_ticks),
-                );
+                self.lay_mod(enemy, slow_mod, proj.caster, proj.ability, slow_ticks);
             }
         }
     }
@@ -892,8 +876,7 @@ impl World {
         self.tiny.tree_grab_held.retain(|&u| u != entity);
         if full {
             self.tiny.avalanches.retain(|a| a.caster != entity);
-            let mut tosses = std::mem::take(&mut self.tiny.tosses);
-            tosses.retain(|toss| {
+            retain_state!(self.tiny.tosses, |toss| {
                 if toss.caster != entity {
                     return true;
                 }
@@ -901,7 +884,6 @@ impl World {
                 self.finish_toss_motion(toss.grabbed, at);
                 false
             });
-            self.tiny.tosses = tosses;
             self.tiny.tree_throws.retain(|t| t.caster != entity);
         }
     }

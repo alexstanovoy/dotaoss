@@ -163,7 +163,7 @@ impl World {
         for &kez in holders.iter().filter(|unit| within(unit)) {
             if self.carried_level(kez, Ab::SWITCH_DISCIPLINE) > 0 {
                 let sai = self.kez_in_sai(kez);
-                let swap_pct = if self.has_kez_effect(kez, Ef::KEZ_KATANA_SWAP) {
+                let swap_pct = if self.has_effect(kez, Ef::KEZ_KATANA_SWAP) {
                     self.lv_int(kez, &d::KEZ_SWITCH_WEAPONS_V.katana_swap_bonus_damage, 0)
                 } else {
                     0
@@ -245,14 +245,14 @@ impl World {
         self.apply_discipline(caster, to_sai);
         if self.has_scepter(caster) {
             let timer = self.lv_ticks(caster, &d::KEZ_SWITCH_WEAPONS_V.scepter_cooldown_timer, 0);
-            self.apply_ability_mod(
+            self.lay_mod(
                 caster,
                 ModifierKind::Marker {
                     effect: Ef::KEZ_SWITCH_AGHS,
                 },
-                Some(caster),
+                caster,
                 Ab::SWITCH_DISCIPLINE,
-                Some(timer),
+                timer,
             );
         }
         let base = self.lv_ticks(caster, &d::KEZ_SWITCH_WEAPONS_V.ability_cooldown, 0);
@@ -279,7 +279,7 @@ impl World {
                 .any(|held| held.id == alternate && held.cooldown > 0)
         });
         let consume_window =
-            scepter && !alternate_on_cd && self.wears_effect(caster, Ef::KEZ_SWITCH_AGHS);
+            scepter && !alternate_on_cd && self.has_effect(caster, Ef::KEZ_SWITCH_AGHS);
         let spare_alternate = scepter && (alternate_on_cd || consume_window);
         if consume_window {
             self.remove_effect(
@@ -572,12 +572,12 @@ impl World {
         let data = &d::KEZ_KAZURAI_KATANA_V;
         let impale = self.lv_ticks(caster, &data.impale_duration, level);
         if self.impales_from_behind(caster, uc.target, level) {
-            self.apply_ability_mod(
+            self.lay_mod(
                 uc.target,
                 ModifierKind::Stunned,
-                Some(caster),
+                caster,
                 Ab::KAZURAI_KATANA,
-                Some(impale),
+                impale,
             );
             self.ensure_stats(uc.target);
         }
@@ -631,12 +631,12 @@ impl World {
         }
         let invulnerable = self.lv_ticks(caster, &data.invuln_period, level);
         if invulnerable > 0 {
-            self.apply_ability_mod(
+            self.lay_mod(
                 caster,
                 ModifierKind::Shielded,
-                Some(caster),
+                caster,
                 Ab::RAPTOR_DANCE,
-                Some(invulnerable),
+                invulnerable,
             );
         }
         self.ensure_stats(caster);
@@ -763,7 +763,7 @@ impl World {
         let delta = self.laid_stat(Ef::SHODO_SAI_PARRY, caster, level).delta;
         let parry = kez_mod(Ef::SHODO_SAI_PARRY, delta, ModFlags::NONE);
         let duration = self.lv_ticks(caster, &data.parry_duration, level);
-        self.apply_ability_mod(caster, parry, Some(caster), Ab::SHODO_SAI, Some(duration));
+        self.lay_mod(caster, parry, caster, Ab::SHODO_SAI, duration);
         self.ensure_stats(caster);
         self.show_parry_cancel(caster, true);
         WENT_OFF
@@ -835,7 +835,7 @@ impl World {
             ModFlags::NONE,
         );
         let lasts = self.lv_ticks(caster, &data.buff_duration, level);
-        self.apply_ability_mod(caster, veil, Some(caster), Ab::RAVENS_VEIL, Some(lasts));
+        self.lay_mod(caster, veil, caster, Ab::RAVENS_VEIL, lasts);
         self.ensure_stats(caster);
         let radius = self.lv_radius(caster, &data.blast_radius, level);
         let speed = Self::invoker_step(self.lv_int(caster, &data.blast_speed, level));

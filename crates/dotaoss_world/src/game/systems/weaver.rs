@@ -16,7 +16,7 @@ use dotaoss_proto::{
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, CooldownAdjust, Dispel, DispelPower, HitEffect, IdleState,
-    InstantAttackSpec, Landed, Modifier, RemovalReason, WENT_OFF, World,
+    InstantAttackSpec, Landed, Modifier, RemovalReason, WENT_OFF, World, retain_state,
 };
 use dotaoss_core::heroes::weaver::data::{
     WEAVER_GEMINATE_ATTACK_V, WEAVER_SHUKUCHI_V, WEAVER_THE_SWARM_V, WEAVER_THREADS_OF_FATE_V,
@@ -619,8 +619,7 @@ impl World {
     }
 
     fn tick_shukuchi(&mut self) {
-        let mut active = std::mem::take(&mut self.weaver.shukuchi);
-        active.retain_mut(|cast| {
+        retain_state!(self.weaver.shukuchi, |cast| {
             let worn = self.modifiers.get(cast.caster).and_then(|mods| {
                 let held = mods
                     .active()
@@ -643,7 +642,6 @@ impl World {
             self.hit_shukuchi_targets(cast);
             true
         });
-        self.weaver.shukuchi = active;
     }
 
     fn hit_shukuchi_targets(&mut self, cast: &mut ShukuchiCast) {
@@ -667,20 +665,19 @@ impl World {
             cast.hit.push(enemy);
             self.magic_hit(cast.caster, Ab::SHUKUCHI, enemy, damage);
             if mark > 0 {
-                self.apply_ability_mod(
+                self.lay_mod(
                     enemy,
                     Mk::state(Ef::SHUKUCHI_GEMINATE_MARK, ModFlags::NONE),
-                    Some(cast.caster),
+                    cast.caster,
                     Ab::SHUKUCHI,
-                    Some(mark),
+                    mark,
                 );
             }
         }
     }
 
     fn tick_geminate_queue(&mut self) {
-        let mut strikes = std::mem::take(&mut self.weaver.geminate_queue);
-        strikes.retain(|strike| {
+        retain_state!(self.weaver.geminate_queue, |strike| {
             if strike.fire_tick > self.tick {
                 return true;
             }
@@ -689,7 +686,6 @@ impl World {
             }
             false
         });
-        self.weaver.geminate_queue = strikes;
     }
 
     fn launch_geminate_strike(&mut self, strike: GeminateStrike) {
@@ -789,15 +785,13 @@ impl World {
     }
 
     fn tick_threads_of_fate(&mut self) {
-        let mut threads = std::mem::take(&mut self.weaver.threads);
-        threads.retain_mut(|thread| {
+        retain_state!(self.weaver.threads, |thread| {
             if self.tick_fate_thread(thread) {
                 return true;
             }
             self.remove_fate_thread(*thread, RemovalReason::Expired);
             false
         });
-        self.weaver.threads = threads;
     }
 
     fn tick_fate_thread(&mut self, thread: &mut FateThread) -> bool {
@@ -860,24 +854,24 @@ impl World {
     fn mark_fate_thread(&mut self, thread: FateThread) {
         let data = &WEAVER_THREADS_OF_FATE_V;
         let duration = self.lv_ticks(thread.caster, &data.established_thread_duration, 0);
-        self.apply_ability_mod(
+        self.lay_mod(
             thread.target,
             Mk::state(Ef::THREADS_OF_FATE_ESTABLISHED, ModFlags::NONE),
-            Some(thread.caster),
+            thread.caster,
             Ab::THREADS_OF_FATE,
-            Some(duration),
+            duration,
         );
     }
 
     fn slow_fate_thread(&mut self, thread: FateThread) {
         let data = &WEAVER_THREADS_OF_FATE_V;
         let duration = self.lv_ticks(thread.caster, &data.slow_duration, 0);
-        self.apply_ability_mod(
+        self.lay_mod(
             thread.target,
             self.laid_mod(Ef::SHUKUCHI_SLOW, thread.caster, 0),
-            Some(thread.caster),
+            thread.caster,
             Ab::THREADS_OF_FATE,
-            Some(duration),
+            duration,
         );
     }
 

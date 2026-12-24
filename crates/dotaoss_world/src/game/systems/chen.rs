@@ -915,13 +915,7 @@ impl World {
             favored.extend(self.controlled_units(seat));
         }
         for unit in favored {
-            self.apply_ability_stat_mod(
-                unit,
-                kind,
-                Some(caster),
-                AbilityId::DIVINE_FAVOR,
-                Some(duration),
-            );
+            self.lay_stat_mod(unit, kind, caster, AbilityId::DIVINE_FAVOR, duration);
         }
         WENT_OFF
     }
@@ -982,13 +976,7 @@ impl World {
                 _ => Fixed::from_int(heal),
             };
             self.heal_from_ability(caster, unit, AbilityId::HAND_OF_GOD, amount);
-            self.apply_ability_stat_mod(
-                unit,
-                hot,
-                Some(caster),
-                AbilityId::HAND_OF_GOD,
-                Some(duration),
-            );
+            self.lay_stat_mod(unit, hot, caster, AbilityId::HAND_OF_GOD, duration);
         }
         self.chen
             .channels

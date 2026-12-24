@@ -14,7 +14,7 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
     Candidates, CastCx, CastResult, Hit, HitEffect, IdleState, InstantAttackSpec, Modifier,
-    Purpose, RemovalReason, UnitOrder, WENT_OFF, World, push_bounded,
+    Purpose, RemovalReason, UnitOrder, WENT_OFF, World, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::troll_warlord::data::{
     TROLL_WARLORD_BATTLE_TRANCE_V, TROLL_WARLORD_BERSERKERS_RAGE_V, TROLL_WARLORD_FERVOR_V,
@@ -429,12 +429,12 @@ impl World {
             let chance = self.lv_int(by, &data.ensnare_chance, idx).clamp(0, 100) as u32;
             if chance > 0 && self.rng.global(Purpose::Accuracy).below(100) < chance {
                 let dur = self.lv_ticks(by, &data.ensnare_duration, idx).max(1);
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     on,
                     ModifierKind::state(EffectId::BERSERKERS_RAGE_ENSNARE, Default::default()),
-                    Some(by),
+                    by,
                     AbilityId::BERSERKERS_RAGE,
-                    Some(dur),
+                    dur,
                 );
             }
             return;
@@ -454,7 +454,7 @@ impl World {
                 DamageKind::Physical,
             );
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             on,
             ModifierKind::stat_mod(
                 EffectId::BERSERKERS_RAGE_MAIM,
@@ -462,9 +462,9 @@ impl World {
                     .delta,
                 Default::default(),
             ),
-            Some(by),
+            by,
             AbilityId::BERSERKERS_RAGE,
-            Some(dur),
+            dur,
         );
     }
 
@@ -629,12 +629,12 @@ impl World {
             .laid_stat(EffectId::BATTLE_TRANCE_ALLY, caster, idx)
             .delta;
         for ally in allies {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 ally,
                 ModifierKind::stat_mod(EffectId::BATTLE_TRANCE_ALLY, shared, Default::default()),
-                Some(caster),
+                caster,
                 AbilityId::BATTLE_TRANCE,
-                Some(dur),
+                dur,
             );
         }
     }
@@ -655,16 +655,16 @@ impl World {
         self.dispel(caster, crate::game::Dispel::Debuffs, power);
 
         let dur = self.lv_ticks(caster, &data.trance_duration, idx).max(1);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             ModifierKind::stat_mod(
                 EffectId::BATTLE_TRANCE,
                 self.laid_stat(EffectId::BATTLE_TRANCE, caster, idx).delta,
                 Default::default(),
             ),
-            Some(caster),
+            caster,
             AbilityId::BATTLE_TRANCE,
-            Some(dur),
+            dur,
         );
 
         if !self
@@ -693,8 +693,7 @@ impl World {
     }
 
     fn tick_whirling_axes(&mut self, candidates: &Candidates) {
-        let mut axes = std::mem::take(&mut self.troll_warlord.axes);
-        axes.retain_mut(|cast| {
+        retain_state!(self.troll_warlord.axes, |cast| {
             if cast.ability == AbilityId::WHIRLING_AXES_MELEE && !self.alive(cast.owner) {
                 return false;
             }
@@ -702,7 +701,6 @@ impl World {
             self.pulse_whirling_axes(cast, candidates);
             cast.age < cast.duration
         });
-        self.troll_warlord.axes = axes;
     }
 
     pub(crate) fn trance_reveals(&self, team: Team, target: Entity) -> bool {
@@ -749,8 +747,7 @@ impl World {
     }
 
     fn tick_battle_trance_targets(&mut self, candidates: &Candidates) {
-        let mut locks = std::mem::take(&mut self.troll_warlord.trance_units);
-        locks.retain_mut(|lock| {
+        retain_state!(self.troll_warlord.trance_units, |lock| {
             let unit = lock.unit;
             if !self.alive(unit) || !self.has_effect(unit, EffectId::BATTLE_TRANCE) {
                 self.clear_trance_attack(unit, lock.target);
@@ -771,7 +768,6 @@ impl World {
             }
             true
         });
-        self.troll_warlord.trance_units = locks;
     }
 
     fn clear_trance_attack(&mut self, unit: Entity, target: Option<Entity>) {

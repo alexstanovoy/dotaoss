@@ -17,7 +17,7 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
     CastCx, CastResult, EchoStompSleep, IdleState, Landed, Modifier, RemovalReason, UnitOrder,
-    WENT_OFF, World,
+    WENT_OFF, World, retain_state,
 };
 use dotaoss_core::heroes::elder_titan::data::{
     ELDER_TITAN_ANCESTRAL_SPIRIT_V, ELDER_TITAN_EARTH_SPLITTER_V, ELDER_TITAN_ECHO_STOMP_V,
@@ -555,12 +555,12 @@ impl World {
         }
         let imm_ticks = scepter_per_hero.saturating_mul(u32::from(heroes_hit));
         let imm_mod = self.laid_mod(EffectId::ANCESTRAL_SPIRIT_IMMUNITY, caster, idx);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             imm_mod,
-            Some(caster),
+            caster,
             AbilityId::ANCESTRAL_SPIRIT,
-            Some(imm_ticks),
+            imm_ticks,
         );
     }
 
@@ -621,9 +621,8 @@ impl World {
     }
 
     fn tick_elder_titan_spirits(&mut self) {
-        let mut spirits = std::mem::take(&mut self.elder_titan.spirits);
-        spirits.retain_mut(|spirit| self.step_astral_spirit(spirit));
-        self.elder_titan.spirits = spirits;
+        retain_state!(self.elder_titan.spirits, |spirit| self
+            .step_astral_spirit(spirit));
     }
 
     fn step_astral_spirit(&mut self, spirit: &mut AstralSpirit) -> bool {
@@ -736,8 +735,7 @@ impl World {
     }
 
     fn tick_elder_titan_splitters(&mut self) {
-        let mut cracks = std::mem::take(&mut self.elder_titan.splitters);
-        cracks.retain_mut(|crack| {
+        retain_state!(self.elder_titan.splitters, |crack| {
             self.earth_splitter_vision(crack);
             crack.elapsed += 1;
             crack.ticks_left -= 1;
@@ -746,7 +744,6 @@ impl World {
             }
             crack.ticks_left > 0
         });
-        self.elder_titan.splitters = cracks;
     }
 
     /// Lights the next step of a crack: the first at once, and one every 0.22 s from there
@@ -789,12 +786,12 @@ impl World {
                 let landed = self.resolve_landing_for(enemy, center).at;
                 self.place_unit(enemy, landed, RelocationCause::Forced);
             }
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 enemy,
                 slow_mod,
-                Some(crack.caster),
+                crack.caster,
                 AbilityId::EARTH_SPLITTER,
-                Some(crack.slow_ticks),
+                crack.slow_ticks,
             );
             let max_hp = self
                 .stats

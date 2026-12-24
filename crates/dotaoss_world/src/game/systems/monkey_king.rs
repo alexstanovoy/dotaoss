@@ -303,14 +303,14 @@ impl World {
                 &MONKEY_KING_TREE_DANCE_V.unperched_stunned_duration,
                 0,
             );
-            self.apply_ability_mod(
+            self.lay_mod(
                 unit,
                 ModifierKind::Marker {
                     effect: EffectId::TREE_DANCE_UNPERCHED_STUN,
                 },
-                Some(unit),
+                unit,
                 AbilityId::TREE_DANCE,
-                Some(stun_ticks.max(1)),
+                stun_ticks.max(1),
             );
         }
         self.ensure_stats(unit);
@@ -465,14 +465,14 @@ impl World {
         crit_mult: u16,
         stun_ticks: u32,
     ) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             ModifierKind::Marker {
                 effect: EffectId::BOUNDLESS_STRIKE_STUN,
             },
-            Some(caster),
+            caster,
             AbilityId::BOUNDLESS_STRIKE,
-            Some(stun_ticks),
+            stun_ticks,
         );
         self.perform_instant_attack(InstantAttackSpec {
             true_strike: true,
@@ -679,12 +679,12 @@ impl World {
                 self.magic_hit(caster, AbilityId::PRIMAL_SPRING, enemy, dmg);
             }
             if slow.move_speed_bp < 0 {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     ModifierKind::stat_mod(EffectId::PRIMAL_SPRING_SLOW, slow, ModFlags::NONE),
-                    Some(caster),
+                    caster,
                     AbilityId::PRIMAL_SPRING,
-                    Some(slow_ticks),
+                    slow_ticks,
                 );
             }
         }
@@ -839,12 +839,12 @@ impl World {
         }
         let data = &MONKEY_KING_MISCHIEF_V;
         let invul_ticks = self.lv_ticks(caster, &data.invul_duration, 0).max(1);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::state(EffectId::SHIELDED, ModFlags::DAMAGE_IMMUNE),
-            Some(caster),
+            caster,
             AbilityId::MISCHIEF,
-            Some(invul_ticks),
+            invul_ticks,
         );
         self.apply_ability_stat_mod(
             caster,
@@ -899,14 +899,14 @@ impl World {
             &MONKEY_KING_TRANSFIGURATION_V.transfiguration_duration,
             0,
         );
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             ModifierKind::Marker {
                 effect: EffectId::TRANSFIGURATION_HIDDEN,
             },
-            Some(caster),
+            caster,
             AbilityId::TRANSFIGURATION,
-            Some(duration),
+            duration,
         );
         WENT_OFF
     }
@@ -998,12 +998,12 @@ impl World {
     }
 
     fn sync_wukong_armor_buff(&mut self, caster: Entity, idx: usize, ticks: u32) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             self.laid_mod(EffectId::WUKONGS_COMMAND_BUFF, caster, idx),
-            Some(caster),
+            caster,
             AbilityId::WUKONGS_COMMAND,
-            Some(ticks.max(1)),
+            ticks.max(1),
         );
     }
 

@@ -11,7 +11,7 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Team, Vec
 use crate::engine::{Specimen, StateHash, TeardownPolicy};
 use crate::game::{
     CastCx, CastResult, Entity, Hit, IdleState, InstantAttackSpec, OwnedEffect, OwnedLifetime,
-    RelocateSpec, RemovalReason, WENT_OFF, World, push_bounded,
+    RelocateSpec, RemovalReason, WENT_OFF, World, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::sand_king::data::{
     SANDKING_BURROWSTRIKE_V, SANDKING_CAUSTIC_FINALE_V, SANDKING_EPICENTER_V,
@@ -142,12 +142,12 @@ impl World {
             landing,
         );
         for e in victims {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 e,
                 ModifierKind::state(EffectId::BURROWSTRIKE_STUN, ModFlags::NONE),
-                Some(caster),
+                caster,
                 ab,
-                Some(stun_ticks),
+                stun_ticks,
             );
             // The impact clock belongs to the victim and is independent of stun resistance.
             let entity = self.spawn();
@@ -277,7 +277,7 @@ impl World {
     }
 
     fn apply_sand_storm_cover(&mut self, caster: Entity, ticks: u32, fade_left: u16) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             ModifierKind::ItemInvis {
                 effect: EffectId::SAND_STORM,
@@ -288,9 +288,9 @@ impl World {
                 magic_barrier_left: 0,
                 phased: false,
             },
-            Some(caster),
+            caster,
             AbilityId::SAND_STORM,
-            Some(ticks),
+            ticks,
         );
     }
 
@@ -396,12 +396,12 @@ impl World {
             .delta;
         let slow_ticks = self.lv_ticks(caster, &data.debuff_duration, idx);
         if self.alive(v) && slow.move_speed_bp < 0 && slow_ticks > 0 {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 v,
                 ModifierKind::stat_mod(EffectId::SCORPION_STRIKE_SLOW, slow, ModFlags::NONE),
-                Some(caster),
+                caster,
                 ab,
-                Some(slow_ticks),
+                slow_ticks,
             );
         }
     }
@@ -426,12 +426,12 @@ impl World {
         let dur = self
             .lv_ticks(atk, &SANDKING_CAUSTIC_FINALE_V.caustic_finale_duration, 0)
             .max(1);
-        self.apply_ability_mod(
+        self.lay_mod(
             def,
             ModifierKind::state(EffectId::CAUSTIC_FINALE_ORB, ModFlags::NONE),
-            Some(atk),
+            atk,
             AbilityId::CAUSTIC_FINALE,
-            Some(dur),
+            dur,
         );
     }
 
@@ -519,12 +519,12 @@ impl World {
                 slow_ticks,
             },
         );
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             ModifierKind::state(EffectId::EPICENTER, ModFlags::NONE),
-            Some(caster),
+            caster,
             AbilityId::EPICENTER,
-            Some(total_ticks),
+            total_ticks,
         );
         WENT_OFF
     }
@@ -553,7 +553,7 @@ impl World {
                     DamageKind::Magical,
                 ));
             }
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 e,
                 ModifierKind::stat_mod(
                     EffectId::EPICENTER_SLOW,
@@ -564,9 +564,9 @@ impl World {
                     },
                     ModFlags::NONE,
                 ),
-                Some(caster),
+                caster,
                 AbilityId::EPICENTER,
-                Some(slow_ticks),
+                slow_ticks,
             );
         }
     }
@@ -640,7 +640,7 @@ impl World {
                 );
             }
             if st.slow_pct > 0 || st.blind_pct > 0 {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     e,
                     ModifierKind::stat_mod(
                         EffectId::SAND_STORM_SLOW,
@@ -651,21 +651,16 @@ impl World {
                         },
                         ModFlags::NONE,
                     ),
-                    Some(st.owner),
+                    st.owner,
                     AbilityId::SAND_STORM,
-                    Some(15),
+                    15,
                 );
             }
         }
     }
 
     fn tick_epicenters(&mut self) {
-        if self.sand_king.epicenters.is_empty() {
-            return;
-        }
-        let epis = std::mem::take(&mut self.sand_king.epicenters);
-        let mut kept = Vec::with_capacity(epis.len());
-        for mut ep in epis {
+        retain_state!(self.sand_king.epicenters, |ep| {
             ep.elapsed_ticks = ep.elapsed_ticks.saturating_add(1);
             let target_done = ((u64::from(ep.elapsed_ticks) * u64::from(ep.pulses_total))
                 / u64::from(ep.total_ticks.max(1)))
@@ -688,11 +683,8 @@ impl World {
                 );
                 ep.pulses_done += 1;
             }
-            if ep.elapsed_ticks < ep.total_ticks && ep.pulses_done < ep.pulses_total {
-                kept.push(ep);
-            }
-        }
-        self.sand_king.epicenters = kept;
+            ep.elapsed_ticks < ep.total_ticks && ep.pulses_done < ep.pulses_total
+        });
     }
 
     /// Aghanim's Shard passive Epicenter pulse every `shard_interval` (3.0s) around any living

@@ -176,7 +176,7 @@ impl World {
                 control: Control::Stun,
                 effect: Ef::STUNNED,
             };
-            self.apply_ability_stat_mod(on, stun, Some(caster), ability, Some(stun_ticks));
+            self.lay_stat_mod(on, stun, caster, ability, stun_ticks);
         }
     }
 
@@ -374,7 +374,7 @@ impl World {
             Self::effect_stat(Ef::BLOODLUST, &laying).delta
         };
         let buff = Mk::stat_mod(Ef::BLOODLUST, bonus, ModFlags::NONE);
-        self.apply_ability_stat_mod(on, buff, Some(caster), Ab::BLOODLUST, Some(dur));
+        self.lay_stat_mod(on, buff, caster, Ab::BLOODLUST, dur);
     }
 
     /// E — Bloodlust: friendly-only (heroes, creeps, buildings) movement & attack speed buff.
@@ -419,7 +419,7 @@ impl World {
             attacks,
             StatDelta::ZERO,
         );
-        self.apply_ability_stat_mod(on, shield, Some(caster), Ab::FIRE_SHIELD, Some(dur));
+        self.lay_stat_mod(on, shield, caster, Ab::FIRE_SHIELD, dur);
     }
 
     /// F — Fire Shield (Shard): friendly-only layered attack-damage reduction shield firing

@@ -19,6 +19,7 @@ use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, HitEffect, IdleState, Prefer, RemovalReason, WENT_OFF, World, push_bounded,
+    retain_state,
 };
 
 const MAX_SACRED_ARROWS: usize = 24;
@@ -357,12 +358,12 @@ impl World {
                 distance_left: distance,
             },
         );
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::state(Ef::MIRANA_LEAP, ModFlags::FREE_PATHING),
-            Some(caster),
+            caster,
             Ab::LEAP,
-            Some(flight_ticks),
+            flight_ticks,
         );
     }
 
@@ -371,12 +372,12 @@ impl World {
         let duration = self
             .lv_ticks(caster, &MIRANA_LEAP_V.leap_bonus_duration, lvl)
             .max(1);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             self.laid_mod(Ef::MIRANA_LEAP_BUFF, caster, lvl),
-            Some(caster),
+            caster,
             Ab::LEAP,
-            Some(duration),
+            duration,
         );
         self.forget_walk(caster);
         self.ensure_stats(caster);
@@ -558,7 +559,7 @@ impl World {
         } else {
             ModFlags::NONE
         };
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             buff.unit,
             Mk::stat_mod(
                 Ef::MOONLIGHT_SHADOW,
@@ -570,9 +571,9 @@ impl World {
                 },
                 flags,
             ),
-            Some(buff.caster),
+            buff.caster,
             Ab::MOONLIGHT_SHADOW,
-            Some(u32::from(buff.remaining).max(1)),
+            u32::from(buff.remaining).max(1),
         );
     }
 
@@ -607,9 +608,7 @@ impl World {
     }
 
     fn tick_mirana_arrows(&mut self) {
-        let mut arrows = std::mem::take(&mut self.mirana.arrows);
-        arrows.retain_mut(|arrow| self.advance_sacred_arrow(arrow));
-        self.mirana.arrows = arrows;
+        retain_state!(self.mirana.arrows, |arrow| self.advance_sacred_arrow(arrow));
     }
 
     fn advance_sacred_arrow(&mut self, arrow: &mut SacredArrow) -> bool {
@@ -746,12 +745,12 @@ impl World {
                 total_dmg,
                 Dk::Magical,
             );
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 victim,
                 Mk::Stunned,
-                Some(arrow.caster),
+                arrow.caster,
                 Ab::SACRED_ARROW,
-                Some(stun_ticks),
+                stun_ticks,
             );
         }
 
@@ -817,26 +816,20 @@ impl World {
     }
 
     fn tick_mirana_moonlight(&mut self) {
-        if self.mirana.moonlight.is_empty() {
-            return;
-        }
-        let buffs = std::mem::take(&mut self.mirana.moonlight);
-        let mut kept = Vec::with_capacity(buffs.len());
-        for mut buff in buffs {
+        retain_state!(self.mirana.moonlight, |buff| {
             if !self.alive(buff.unit) || buff.remaining <= 1 {
                 self.remove_stat_effect(buff.unit, RemovalReason::Expired, Ef::MOONLIGHT_SHADOW);
-                continue;
+                return false;
             }
             buff.remaining -= 1;
             if buff.fade_left > 0 {
                 buff.fade_left -= 1;
                 if buff.fade_left == 0 {
-                    self.sync_moonlight_modifier(buff, true);
+                    self.sync_moonlight_modifier(*buff, true);
                 }
             }
-            kept.push(buff);
-        }
-        self.mirana.moonlight = kept;
+            true
+        });
     }
 
     /// Cleans all Mirana runtime state owned by or targeting `entity`.

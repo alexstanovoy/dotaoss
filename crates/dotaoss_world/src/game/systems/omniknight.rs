@@ -50,12 +50,12 @@ impl World {
                     origin,
                     fire_tick: self.tick.saturating_add(recast_delay),
                 });
-            self.apply_ability_mod(
+            self.lay_mod(
                 uc.target,
                 ModifierKind::state(EffectId::PURIFICATION_RECAST, ModFlags::NONE),
-                Some(caster),
+                caster,
                 AbilityId::PURIFICATION,
-                Some(recast_delay),
+                recast_delay,
             );
         }
         WENT_OFF
@@ -107,7 +107,7 @@ impl World {
             return None;
         }
         let duration = self.lv_ticks(caster, &REPEL_V.duration, level);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             uc.target,
             ModifierKind::stat_mod(
                 EffectId::OMNIKNIGHT_MARTYR,
@@ -115,9 +115,9 @@ impl World {
                     .delta,
                 ModFlags::DEBUFF_IMMUNE,
             ),
-            Some(caster),
+            caster,
             AbilityId::REPEL,
-            Some(duration),
+            duration,
         );
         WENT_OFF
     }
@@ -264,12 +264,12 @@ impl World {
 
         let slow_ticks = self.lv_ticks(caster, &HAMMER_OF_PURITY_V.duration, level);
         if slow_ticks > 0 {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 target,
                 self.laid_mod(EffectId::HAMMER_OF_PURITY_SLOW, caster, level),
-                Some(caster),
+                caster,
                 AbilityId::HAMMER_OF_PURITY,
-                Some(slow_ticks),
+                slow_ticks,
             );
         }
 
@@ -324,12 +324,12 @@ impl World {
             return None;
         }
         let duration = self.lv_ticks(caster, &GUARDIAN_ANGEL_V.duration, level);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::state(EffectId::GUARDIAN_ANGEL_SELF, ModFlags::NONE),
-            Some(caster),
+            caster,
             AbilityId::GUARDIAN_ANGEL,
-            Some(duration),
+            duration,
         );
         self.pulse_guardian_angel(caster);
         WENT_OFF
@@ -389,13 +389,7 @@ impl World {
             ModFlags::PHYSICAL_IMMUNE,
         );
         for ally in allies {
-            self.apply_ability_stat_mod(
-                ally,
-                kind,
-                Some(caster),
-                AbilityId::GUARDIAN_ANGEL,
-                Some(2),
-            );
+            self.lay_stat_mod(ally, kind, caster, AbilityId::GUARDIAN_ANGEL, 2);
         }
     }
 
@@ -435,12 +429,12 @@ impl World {
             let enemies =
                 self.enemy_area_targets(carrier, pos, crate::game::Radius::aoe(radius), false);
             for enemy in enemies {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     ModifierKind::stat_mod(EffectId::DEGEN_AURA_EFFECT, slow, ModFlags::NONE),
-                    Some(carrier),
+                    carrier,
                     AbilityId::DEGEN_AURA,
-                    Some(linger),
+                    linger,
                 );
             }
         }

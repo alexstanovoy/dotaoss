@@ -14,7 +14,7 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::specialist::AttackPrd;
 use crate::game::{
     CastCx, CastResult, Hit, IdleState, RemovalReason as Rm, TrackingProjectile, UnitOrder,
-    WENT_OFF, World, push_bounded,
+    WENT_OFF, World, push_bounded, retain_state,
 };
 
 use super::strike::InstantAttackSpec;
@@ -116,7 +116,7 @@ impl World {
                     ..Sd::ZERO
                 };
                 let kind = Mk::stat_mod(Ef::STIFLING_DAGGER_SLOW, d, Fl::NONE);
-                self.apply_ability_stat_mod(on, kind, Some(owner), Ab::STIFLING_DAGGER, Some(dur));
+                self.lay_stat_mod(on, kind, owner, Ab::STIFLING_DAGGER, dur);
             }
         }
         let factor = (100 + self.lv_int(owner, &DAGGER_V.attack_factor, lvl)).max(0);
@@ -175,7 +175,7 @@ impl World {
                 ..Sd::ZERO
             };
             let kind = Mk::stat_mod(Ef::PHANTOM_STRIKE, d, Fl::NONE);
-            self.apply_ability_stat_mod(c, kind, Some(c), Ab::PHANTOM_STRIKE, Some(dur));
+            self.lay_stat_mod(c, kind, c, Ab::PHANTOM_STRIKE, dur);
             self.set_order(
                 c,
                 UnitOrder::Attack {
@@ -207,7 +207,7 @@ impl World {
             Sd::ZERO,
             Fl::INVISIBLE.and(Fl::TRUE_SIGHT_IMMUNE),
         );
-        self.apply_ability_mod(c, active, Some(c), Ab::BLUR, Some(dur));
+        self.lay_mod(c, active, c, Ab::BLUR, dur);
         self.apply_ability_stat_mod(c, blurred, Some(c), Ab::BLUR, None);
         WENT_OFF
     }
@@ -269,12 +269,7 @@ impl World {
     }
 
     fn tick_fan_of_knives(&mut self) {
-        if self.phantom_assassin.rings.is_empty() {
-            return;
-        }
-        let rings = std::mem::take(&mut self.phantom_assassin.rings);
-        let mut active = Vec::with_capacity(rings.len());
-        for mut ring in rings {
+        retain_state!(self.phantom_assassin.rings, |ring| {
             ring.radius = (ring.radius + ring.speed_per_tick).min(ring.max_radius);
             let victims = self.area_targets(crate::game::AreaQuery::enemies(
                 ring.team,
@@ -305,20 +300,11 @@ impl World {
                 if ring.duration > 0 {
                     // 7.42a: Fan of Knives deals only initial burst + Break (no DoT or heal reduction).
                     let debuff = Mk::stat_mod(Ef::FAN_OF_KNIVES, Sd::ZERO, Fl::BROKEN);
-                    self.apply_ability_stat_mod(
-                        enemy,
-                        debuff,
-                        Some(ring.owner),
-                        Ab::FAN_OF_KNIVES,
-                        Some(ring.duration),
-                    );
+                    self.lay_stat_mod(enemy, debuff, ring.owner, Ab::FAN_OF_KNIVES, ring.duration);
                 }
             }
-            if ring.radius < ring.max_radius {
-                active.push(ring);
-            }
-        }
-        self.phantom_assassin.rings = active;
+            ring.radius < ring.max_radius
+        });
     }
 
     #[inline(never)]
@@ -366,7 +352,7 @@ impl World {
             let dur = self.lv_ticks(src, &COUP_V.duration, idx);
             if dur > 0 {
                 let mark = Mk::stat_mod(Ef::MARK_OF_DEATH, Sd::ZERO, Fl::NONE);
-                self.apply_ability_mod(atk, mark, Some(atk), Ab::COUP_DE_GRACE, Some(dur));
+                self.lay_mod(atk, mark, atk, Ab::COUP_DE_GRACE, dur);
             }
         }
     }

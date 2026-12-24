@@ -16,7 +16,7 @@ use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     Allegiance, CastCx, CastResult, IdleState, Pierce, Radius, RemovalReason, StatBonus,
-    TrackingPayload, TrackingProjectile, WENT_OFF, World, wire_id,
+    TrackingPayload, TrackingProjectile, WENT_OFF, World, retain_state, wire_id,
 };
 use dotaoss_core::heroes::tinker::data::{
     TINKER_DEPLOY_TURRETS_V, TINKER_EUREKA_V, TINKER_KEEN_TELEPORT_V, TINKER_LASER_V,
@@ -208,12 +208,12 @@ impl World {
         blind_ticks: u32,
     ) {
         self.push_spell_hit(Some(caster), Ab::LASER, victim, hit_dmg, Dk::Pure);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             Mk::stat_mod(Ef::TINKER_LASER_BLIND, blind, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::LASER,
-            Some(blind_ticks),
+            blind_ticks,
         );
     }
 
@@ -389,7 +389,7 @@ impl World {
     }
 
     fn apply_warp_debuff(&mut self, owner: Entity, target: Entity, warp: WarpFlare) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             target,
             Mk::stat_mod(
                 Ef::TINKER_WARP_GRENADE,
@@ -397,9 +397,9 @@ impl World {
                     .delta,
                 ModFlags::NONE,
             ),
-            Some(owner),
+            owner,
             Ab::WARP_GRENADE,
-            Some(warp.duration),
+            warp.duration,
         );
     }
 
@@ -780,22 +780,17 @@ impl World {
             dotaoss_core::PeriodicStats::ZERO,
             ModFlags::NONE,
         );
-        self.apply_ability_mod(
+        self.lay_mod(
             ally,
             hot,
-            Some(bot.owner),
+            bot.owner,
             Ab::MARCH_OF_THE_MACHINES,
-            Some(u32::from(bot.heal_ticks)),
+            u32::from(bot.heal_ticks),
         );
     }
 
     fn tick_march_bots(&mut self) {
-        if self.tinker.march_bots.is_empty() {
-            return;
-        }
-        let mut bots = std::mem::take(&mut self.tinker.march_bots);
-        bots.retain_mut(|b| self.fly_march_bot(b));
-        self.tinker.march_bots = bots;
+        retain_state!(self.tinker.march_bots, |b| self.fly_march_bot(b));
     }
 
     /// Flies a bot one tick on. It mends the allied heroes it passes and bursts on the first
@@ -1077,9 +1072,8 @@ impl World {
     }
 
     fn tick_turret_missiles(&mut self) {
-        let mut missiles = std::mem::take(&mut self.tinker.turret_missiles);
-        missiles.retain_mut(|missile| self.advance_turret_missile(missile));
-        self.tinker.turret_missiles = missiles;
+        retain_state!(self.tinker.turret_missiles, |missile| self
+            .advance_turret_missile(missile));
     }
 
     fn advance_turret_missile(&mut self, m: &mut TurretMissile) -> bool {

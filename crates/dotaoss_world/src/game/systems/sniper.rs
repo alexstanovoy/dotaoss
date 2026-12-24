@@ -413,7 +413,7 @@ impl World {
             control: Control::Stun,
             effect: E::STUNNED,
         };
-        self.apply_ability_stat_mod(t, stun, Some(o), A::ASSASSINATE, Some(stun_ticks));
+        self.lay_stat_mod(t, stun, o, A::ASSASSINATE, stun_ticks);
     }
 
     /// The attack Assassinate lands with the damage Sniper's attack had at the cast: it never

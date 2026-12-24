@@ -10,7 +10,7 @@ use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
     Bleed, Impale, Landed, MAX_BLEEDS, MAX_RIPOSTES, MAX_RUSHES, Purpose, Radius, Riposte, Rush,
-    World, push_bounded, wire_id,
+    World, push_bounded, retain_growing_state, wire_id,
 };
 
 /// A debuff of Kez's that a basic dispel removes.
@@ -120,7 +120,7 @@ impl World {
     fn tick_shodo_sai_parries(&mut self) {
         let carriers = self.snapshot_carrier(Carrier::Ability(Ab::SWITCH_DISCIPLINE), false);
         for &kez in carriers.iter() {
-            let parrying = self.has_kez_effect(kez, Ef::SHODO_SAI_PARRY);
+            let parrying = self.has_effect(kez, Ef::SHODO_SAI_PARRY);
             if !parrying {
                 self.kez.parries.retain(|parry| parry.owner != kez);
             }
@@ -141,15 +141,8 @@ impl World {
         self.recycle_entity_snapshot(carriers);
     }
 
-    pub(super) fn has_kez_effect(&self, unit: Entity, effect: Ef) -> bool {
-        self.modifiers
-            .get(unit)
-            .is_some_and(|on_it| on_it.active().any(|m| m.kind.effect_id() == effect))
-    }
-
     fn tick_echo_slashes(&mut self) {
-        let mut echoes = std::mem::take(&mut self.kez.echoes);
-        echoes.retain_mut(|echo| {
+        retain_growing_state!(self.kez.echoes, |echo| {
             echo.next_in = echo.next_in.saturating_sub(1);
             if echo.next_in > 0 {
                 return true;
@@ -161,16 +154,13 @@ impl World {
             echo.next_in = echo.interval;
             echo.strikes_left > 0
         });
-        echoes.append(&mut self.kez.echoes);
-        self.kez.echoes = echoes;
     }
 
     /// A bleed pays its pool off over what is left of it, a whole second at a time, and stops
     /// once its marker is dispelled.
     fn tick_bleeds(&mut self) {
-        let mut bleeds = std::mem::take(&mut self.kez.bleeds);
-        bleeds.retain_mut(|bleed| {
-            if !self.has_kez_effect(bleed.target, Ef::KAZURAI_BLEED) || !self.alive(bleed.target) {
+        retain_growing_state!(self.kez.bleeds, |bleed| {
+            if !self.has_effect(bleed.target, Ef::KAZURAI_BLEED) || !self.alive(bleed.target) {
                 return false;
             }
             bleed.ticks_left = bleed.ticks_left.saturating_sub(1);
@@ -187,13 +177,10 @@ impl World {
             }
             bleed.ticks_left > 0 && bleed.pool > Fixed::ZERO
         });
-        bleeds.append(&mut self.kez.bleeds);
-        self.kez.bleeds = bleeds;
     }
 
     fn tick_impales(&mut self) {
-        let mut impales = std::mem::take(&mut self.kez.impales);
-        impales.retain_mut(|impale| {
+        retain_growing_state!(self.kez.impales, |impale| {
             if impale.out || !self.alive(impale.owner) || !self.alive(impale.target) {
                 return false;
             }
@@ -204,8 +191,6 @@ impl World {
             }
             true
         });
-        impales.append(&mut self.kez.impales);
-        self.kez.impales = impales;
     }
 
     /// The katana comes out of its victim: a share of its bleed ruptures, no more than
@@ -256,21 +241,20 @@ impl World {
         damage: i32,
         milli_pct: i32,
     ) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             owner,
             ModifierKind::Marker {
                 effect: Ef::RAPTOR_DANCE,
             },
-            Some(owner),
+            owner,
             Ab::RAPTOR_DANCE,
-            Some(interval + 1),
+            interval + 1,
         );
         self.strike_raptor_dance(owner, radius, damage, milli_pct);
     }
 
     fn tick_raptor_dances(&mut self) {
-        let mut dances = std::mem::take(&mut self.kez.dances);
-        dances.retain_mut(|dance| {
+        retain_growing_state!(self.kez.dances, |dance| {
             if !self.alive(dance.owner) {
                 return false;
             }
@@ -289,8 +273,6 @@ impl World {
             dance.next_in = dance.interval;
             dance.strikes_left > 0 && self.alive(dance.owner)
         });
-        dances.append(&mut self.kez.dances);
-        self.kez.dances = dances;
     }
 
     /// One slash: a fixed damage attack on every enemy around Kez, its base damage plus a
@@ -325,8 +307,7 @@ impl World {
     }
 
     fn tick_veil_marks(&mut self) {
-        let mut marks = std::mem::take(&mut self.kez.veil_marks);
-        marks.retain_mut(|mark| {
+        retain_growing_state!(self.kez.veil_marks, |mark| {
             mark.land_in = mark.land_in.saturating_sub(1);
             if mark.land_in > 0 {
                 return true;
@@ -337,8 +318,6 @@ impl World {
             }
             false
         });
-        marks.append(&mut self.kez.veil_marks);
-        self.kez.veil_marks = marks;
     }
 
     /// Raven's Veil briefly takes away part of a marked hero's vision.
@@ -346,13 +325,13 @@ impl World {
         let level = usize::from(self.carried_level(owner, Ab::RAVENS_VEIL).max(1) - 1);
         let ticks = self.lv_ticks(owner, &d::KEZ_RAVENS_VEIL_V.blind_duration, level);
         let blind = kez_debuff(Ef::RAVENS_VEIL_BLIND, StatDelta::ZERO, ModFlags::NONE);
-        self.apply_ability_mod(target, blind, Some(owner), Ab::RAVENS_VEIL, Some(ticks));
+        self.lay_mod(target, blind, owner, Ab::RAVENS_VEIL, ticks);
         self.ensure_stats(target);
     }
 
     pub(crate) fn mark_for_shodo_sai(&mut self, owner: Entity, target: Entity, ticks: u32) {
         let mark = ModifierKind::state(Ef::SHODO_SAI_MARK, ModFlags::NONE);
-        self.apply_ability_mod(target, mark, Some(owner), Ab::SHODO_SAI, Some(ticks));
+        self.lay_mod(target, mark, owner, Ab::SHODO_SAI, ticks);
     }
 }
 
@@ -421,7 +400,7 @@ impl World {
         let falcon = Some(dotaoss_proto::Inflictor::Ability(Ab::FALCON_RUSH));
         if !illusion
             && blow.inflictor != falcon
-            && self.has_kez_effect(kez, Ef::FALCON_RUSH)
+            && self.has_effect(kez, Ef::FALCON_RUSH)
             && self.discipline_holds(kez, Ab::FALCON_RUSH)
         {
             let level = usize::from(self.carried_level(kez, Ab::FALCON_RUSH).max(1) - 1);
@@ -483,7 +462,7 @@ impl World {
             }
         }
         let marker = kez_debuff(Ef::KAZURAI_BLEED, StatDelta::ZERO, ModFlags::NONE);
-        self.apply_ability_mod(target, marker, Some(kez), Ab::KAZURAI_KATANA, Some(lasts));
+        self.lay_mod(target, marker, kez, Ab::KAZURAI_KATANA, lasts);
     }
 
     /// Shodo Sai: an attack on a marked target crits and stuns, spending the mark; others may
@@ -491,7 +470,7 @@ impl World {
     fn shodo_sai_strike(&mut self, kez: Entity, target: Entity, amount: Fixed) {
         let data = &d::KEZ_SHODO_SAI_V;
         let level = usize::from(self.carried_level(kez, Ab::SHODO_SAI).max(1) - 1);
-        if self.has_kez_effect(target, Ef::SHODO_SAI_MARK) {
+        if self.has_effect(target, Ef::SHODO_SAI_MARK) {
             self.remove_effect(
                 target,
                 crate::game::RemovalReason::Consumed,
@@ -506,13 +485,7 @@ impl World {
                 0
             };
             let stun = self.lv_ticks(kez, &data.stun_duration, level) + bonus_stun;
-            self.apply_ability_mod(
-                target,
-                ModifierKind::Stunned,
-                Some(kez),
-                Ab::SHODO_SAI,
-                Some(stun),
-            );
+            self.lay_mod(target, ModifierKind::Stunned, kez, Ab::SHODO_SAI, stun);
             self.ensure_stats(target);
             return;
         }
@@ -583,7 +556,7 @@ impl World {
         let toward = from - at;
         let dot = i64::from(ahead.x.raw) * i64::from(toward.x.raw)
             + i64::from(ahead.y.raw) * i64::from(toward.y.raw);
-        self.has_kez_effect(kez, Ef::SHODO_SAI_PARRY)
+        self.has_effect(kez, Ef::SHODO_SAI_PARRY)
             && self.is_non_illusion_hero(attacker)
             && self.foes(kez, attacker)
             && dot >= 0
@@ -595,13 +568,7 @@ impl World {
         let data = &d::KEZ_SHODO_SAI_V;
         let level = usize::from(self.carried_level(kez, Ab::SHODO_SAI).max(1) - 1);
         let stun = self.lv_ticks(kez, &data.parry_stun_duration, level);
-        self.apply_ability_mod(
-            attacker,
-            ModifierKind::Stunned,
-            Some(kez),
-            Ab::SHODO_SAI,
-            Some(stun),
-        );
+        self.lay_mod(attacker, ModifierKind::Stunned, kez, Ab::SHODO_SAI, stun);
         self.ensure_stats(attacker);
         let mark = self.lv_ticks(kez, &data.vuln_duration, level);
         self.mark_for_shodo_sai(kez, attacker, mark);

@@ -71,12 +71,12 @@ impl World {
         let dur = self.lv_ticks(caster, &VISAGE_GRAVE_CHILL_V.chill_duration, level);
         let rad = self.lv_aoe(caster, &VISAGE_GRAVE_CHILL_V.radius, level);
 
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             uc.target,
             self.laid_mod(EffectId::GRAVE_CHILL_DEBUFF, caster, level),
-            Some(caster),
+            caster,
             AbilityId::GRAVE_CHILL,
-            Some(dur),
+            dur,
         );
 
         let buff = self.laid_mod(EffectId::GRAVE_CHILL_BUFF, caster, level);
@@ -100,13 +100,7 @@ impl World {
         buff: dotaoss_core::DeltaModifier,
         duration: u32,
     ) {
-        self.apply_ability_stat_mod(
-            unit,
-            buff,
-            Some(caster),
-            AbilityId::GRAVE_CHILL,
-            Some(duration),
-        );
+        self.lay_stat_mod(unit, buff, caster, AbilityId::GRAVE_CHILL, duration);
     }
 
     /// W — Soul Assumption: consumes accumulated soul charges and launches homing Magical
@@ -306,13 +300,7 @@ impl World {
         duration: u32,
     ) {
         for unit in std::iter::once(caster).chain(self.visage_familiars_of(caster)) {
-            self.apply_ability_stat_mod(
-                unit,
-                kind,
-                Some(caster),
-                AbilityId::SILENT_AS_THE_GRAVE,
-                Some(duration),
-            );
+            self.lay_stat_mod(unit, kind, caster, AbilityId::SILENT_AS_THE_GRAVE, duration);
         }
     }
 
@@ -363,12 +351,12 @@ impl World {
         }
         let bonus_mod =
             ModifierKind::stat_mod(EffectId::SILENT_AS_THE_GRAVE_BONUS, bonus, ModFlags::NONE);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             unit,
             bonus_mod,
-            Some(caster),
+            caster,
             AbilityId::SILENT_AS_THE_GRAVE,
-            Some(bonus_dur),
+            bonus_dur,
         );
     }
 
@@ -782,21 +770,8 @@ impl World {
         if red <= 0 || dur == 0 {
             return;
         }
-        let cur = self
-            .modifiers
-            .get(on)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    ModifierKind::Stacks {
-                        effect: EffectId::VISAGE_ARMOR_REDUCTION,
-                        stacks,
-                        ..
-                    } => Some(stacks),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0);
-        self.apply_ability_stat_mod(
+        let cur = self.stacks_of(on, EffectId::VISAGE_ARMOR_REDUCTION);
+        self.lay_stat_mod(
             on,
             ModifierKind::stacks_mod(
                 EffectId::VISAGE_ARMOR_REDUCTION,
@@ -806,9 +781,9 @@ impl World {
                 self.laid_stat(EffectId::VISAGE_ARMOR_REDUCTION, owner, lvl)
                     .delta,
             ),
-            Some(owner),
+            owner,
             AbilityId::SUMMON_FAMILIARS,
-            Some(dur),
+            dur,
         );
     }
 
@@ -1011,17 +986,17 @@ impl World {
                         DamageKind::Magical,
                     );
                 }
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     ModifierKind::Stunned,
-                    Some(p.owner),
+                    p.owner,
                     p.ability,
-                    Some(p.stun_ticks),
+                    p.stun_ticks,
                 );
             }
         }
         let effect = Self::stone_form_effect(p.ability);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             p.unit,
             ModifierKind::stat_mod(
                 effect,
@@ -1032,9 +1007,9 @@ impl World {
                 .delta,
                 ModFlags::NONE,
             ),
-            Some(p.owner),
+            p.owner,
             p.ability,
-            Some(p.stone_ticks),
+            p.stone_ticks,
         );
     }
 }

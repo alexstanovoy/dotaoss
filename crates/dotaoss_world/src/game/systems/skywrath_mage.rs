@@ -310,13 +310,7 @@ impl World {
                 StatDelta::ZERO
             };
             let seal = ModifierKind::stat_mod(EffectId::ANCIENT_SEAL, delta, ModFlags::SILENCED);
-            self.apply_ability_stat_mod(
-                unit,
-                seal,
-                Some(caster),
-                AbilityId::ANCIENT_SEAL,
-                Some(duration),
-            );
+            self.lay_stat_mod(unit, seal, caster, AbilityId::ANCIENT_SEAL, duration);
         }
         WENT_OFF
     }
@@ -347,7 +341,7 @@ impl World {
                 / 1000;
             let barrier_ticks =
                 self.lv_ticks(by, &SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V.barrier_duration, 0);
-            self.apply_ability_mod(
+            self.lay_mod(
                 by,
                 ModifierKind::Barrier {
                     effect: EffectId::SHIELD_OF_THE_SCION_BARRIER,
@@ -355,14 +349,14 @@ impl World {
                     kind: BarrierKind::Magical,
                     remaining: barrier_add,
                 },
-                Some(by),
+                by,
                 AbilityId::SHIELD_OF_THE_SCION,
-                Some(barrier_ticks),
+                barrier_ticks,
             );
 
             let stack_ticks =
                 self.lv_ticks(by, &SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V.stack_duration, 0);
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 by,
                 ModifierKind::stacks_mod(
                     EffectId::SHIELD_OF_THE_SCION_STACK,
@@ -372,9 +366,9 @@ impl World {
                     self.laid_stat(EffectId::SHIELD_OF_THE_SCION_STACK, by, 0)
                         .delta,
                 ),
-                Some(by),
+                by,
                 AbilityId::SHIELD_OF_THE_SCION,
-                Some(stack_ticks),
+                stack_ticks,
             );
         }
     }

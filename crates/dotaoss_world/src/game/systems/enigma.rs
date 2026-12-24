@@ -137,7 +137,7 @@ impl World {
                 .clamp(0, i32::from(u8::MAX)) as u8,
         };
         let duration = (instances - 1) * interval + 1;
-        self.apply_ability_mod(uc.target, kind, Some(caster), Ab::MALEFICE, Some(duration));
+        self.lay_mod(uc.target, kind, caster, Ab::MALEFICE, duration);
         self.pulse_malefice(caster, uc.target, kind);
         WENT_OFF
     }
@@ -160,12 +160,12 @@ impl World {
         }
         // Build 6997: under debuff immunity the stun still lands with its
         // own timer and stays dormant; it takes hold if immunity ends first.
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             target,
             Mk::Stunned,
-            Some(caster),
+            caster,
             Ab::MALEFICE,
-            Some(u32::from(stun_ticks)),
+            u32::from(stun_ticks),
         );
         self.spawn_malefice_eidolons(caster, target, eidolon_spawns);
     }
@@ -532,7 +532,7 @@ impl World {
             true,
         );
         for &victim in &inner {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 victim,
                 Mk::state(
                     Ef::ENIGMA_BLACK_HOLE,
@@ -540,9 +540,9 @@ impl World {
                         .and(ModFlags::SILENCED)
                         .and(ModFlags::PHASED),
                 ),
-                Some(bh.caster),
+                bh.caster,
                 Ab::BLACK_HOLE,
-                Some(2),
+                2,
             );
             self.black_hole_pull(bh, victim, bh.pull_per_tick, &previously_pulled);
             if deal_dmg {
@@ -719,12 +719,12 @@ impl World {
                             * (x * x + y * y)
                             * EVENT_HORIZON_VISION_CONE.pow(2);
                 if !faces_bearer {
-                    self.apply_ability_stat_mod(
+                    self.lay_stat_mod(
                         enemy,
                         Mk::stat_mod(Ef::ENIGMA_EVENT_HORIZON, slow, ModFlags::NONE),
-                        Some(bearer),
+                        bearer,
                         Ab::EVENT_HORIZON,
-                        Some(15),
+                        15,
                     );
                 }
             }

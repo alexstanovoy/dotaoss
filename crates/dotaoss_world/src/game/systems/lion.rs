@@ -87,13 +87,7 @@ impl World {
     ) {
         let land_at = self.tick.saturating_add(rules::EARTH_SPIKE_AIR_TIME_TICKS);
         let kind = ModifierKind::EarthSpikeStun { damage, land_at };
-        self.apply_ability_mod(
-            victim,
-            kind,
-            Some(owner),
-            AbilityId::EARTH_SPIKE,
-            Some(stun_ticks),
-        );
+        self.lay_mod(victim, kind, owner, AbilityId::EARTH_SPIKE, stun_ticks);
     }
 
     /// Deals Earth Spike's landing damage after the 0.5s air time completes.
@@ -429,12 +423,12 @@ impl World {
             return;
         }
         let ab = AbilityId::FINGER_OF_DEATH;
-        self.apply_ability_mod(
+        self.lay_mod(
             victim,
             ModifierKind::FingerOfDeathGrace,
-            Some(source),
+            source,
             ab,
-            Some(grace_ticks),
+            grace_ticks,
         );
     }
 
@@ -467,7 +461,7 @@ impl World {
             level: level as u8,
             cleave_pct,
         };
-        self.apply_ability_stat_mod(caster, punch, Some(caster), ab, Some(ticks));
+        self.lay_stat_mod(caster, punch, caster, ab, ticks);
     }
 
     /// Casts Finger of Death: places 0.25s delay marker and grants built-in melee fist unless alt-cast ON.
@@ -497,7 +491,7 @@ impl World {
             splash_radius: t_val(rules::FINGER_SPLASH_RADIUS_VALUE).trunc(),
             grace_ticks: rules::FINGER_GRACE_TICKS,
         };
-        self.apply_ability_mod(on, delay, Some(caster), ab, Some(rules::FINGER_DELAY_TICKS));
+        self.lay_mod(on, delay, caster, ab, rules::FINGER_DELAY_TICKS);
         self.grant_finger_punch(caster, level);
         WENT_OFF
     }
@@ -690,13 +684,7 @@ impl World {
                 undispellable: false,
             };
             let ab = AbilityId::TO_HELL_AND_BACK;
-            self.apply_ability_stat_mod(
-                lion,
-                buff,
-                Some(lion),
-                ab,
-                Some(rules::TO_HELL_RESPAWN_TICKS),
-            );
+            self.lay_stat_mod(lion, buff, lion, ab, rules::TO_HELL_RESPAWN_TICKS);
         }
     }
 }

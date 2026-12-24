@@ -19,7 +19,7 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, T
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Entity, Hit, HitEffect, IdleState, Landed, Modifier, Prefer, UnitCast,
-    WENT_OFF, World,
+    WENT_OFF, World, retain_state,
 };
 
 /// Hard per-owner cap on active Scepter Thunderhides.
@@ -386,12 +386,12 @@ impl World {
         let damage = self.lv_int(caster, &BEASTMASTER_PRIMAL_ROAR_V.damage, level);
 
         // Primary target: BKB-piercing stun and Magical damage.
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             uc.target,
             ModifierKind::Stunned,
-            Some(caster),
+            caster,
             AbilityId::PRIMAL_ROAR,
-            Some(stun_ticks),
+            stun_ticks,
         );
         let primary_hit = Hit::spell_damage(
             Some(caster),
@@ -424,13 +424,7 @@ impl World {
                 continue;
             }
             self.magic_hit(caster, AbilityId::PRIMAL_ROAR, enemy, damage);
-            self.apply_ability_stat_mod(
-                enemy,
-                slow,
-                Some(caster),
-                AbilityId::PRIMAL_ROAR,
-                Some(slow_ticks),
-            );
+            self.lay_stat_mod(enemy, slow, caster, AbilityId::PRIMAL_ROAR, slow_ticks);
             self.primal_roar_shove(caster, cast, enemy, push_dist, push_ticks);
         }
     }
@@ -486,13 +480,7 @@ impl World {
             })
             .collect();
         for unit in owned {
-            self.apply_ability_stat_mod(
-                unit,
-                haste_mod,
-                Some(caster),
-                AbilityId::PRIMAL_ROAR,
-                Some(haste_ticks),
-            );
+            self.lay_stat_mod(unit, haste_mod, caster, AbilityId::PRIMAL_ROAR, haste_ticks);
         }
     }
 
@@ -550,12 +538,12 @@ impl World {
             &BEASTMASTER_SUMMON_RAZORBACK_V.boar_poison_duration_tooltip,
             lvl,
         );
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             on,
             self.laid_mod(EffectId::BOAR_POISON, owner, lvl),
-            Some(by),
+            by,
             AbilityId::SUMMON_RAZORBACK,
-            Some(dur),
+            dur,
         );
     }
 
@@ -666,13 +654,11 @@ impl World {
     }
 
     fn retire_ungranted_beasts(&mut self) {
-        let mut eggs = std::mem::take(&mut self.beastmaster.eggs);
-        eggs.retain(|egg| self.owns_beast_summon(egg.owner, AbilityId::SUMMON_RAPTOR));
-        self.beastmaster.eggs = eggs;
+        retain_state!(self.beastmaster.eggs, |egg| self
+            .owns_beast_summon(egg.owner, AbilityId::SUMMON_RAPTOR));
 
         let mut retired = Vec::new();
-        let mut summons = std::mem::take(&mut self.timed_summons.0);
-        summons.retain(|summon| {
+        retain_state!(self.timed_summons.0, |summon| {
             let beast = matches!(
                 summon.ability,
                 AbilityId::SUMMON_RAZORBACK
@@ -686,7 +672,6 @@ impl World {
                 true
             }
         });
-        self.timed_summons.0 = summons;
         for &(entity, ability) in &retired {
             self.beastmaster.raptors.retain(|r| r.entity != entity);
             self.beastmaster.thunderhides.retain(|t| t.entity != entity);
@@ -839,15 +824,13 @@ impl World {
     }
 
     fn tick_raptors(&mut self) {
-        let mut raptors = std::mem::take(&mut self.beastmaster.raptors);
-        raptors.retain_mut(|raptor| {
+        retain_state!(self.beastmaster.raptors, |raptor| {
             if !self.alive(raptor.entity) {
                 return false;
             }
             self.tick_raptor(raptor);
             true
         });
-        self.beastmaster.raptors = raptors;
     }
 
     fn tick_raptor(&mut self, raptor: &mut RaptorClock) {
@@ -987,18 +970,17 @@ impl World {
         let damage = self.lv_int(raptor.owner, &data.dive_damage, level);
         let root = self.lv_ticks(raptor.owner, &data.dive_root_duration, level);
         self.magic_hit(raptor.entity, HAWK_DIVE, victim, damage);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             ModifierKind::state(EffectId::RAPTOR_ROOT, ModFlags::ROOTED),
-            Some(raptor.entity),
+            raptor.entity,
             AbilityId::SUMMON_RAPTOR,
-            Some(root),
+            root,
         );
     }
 
     fn tick_thunderhides(&mut self) {
-        let mut hides = std::mem::take(&mut self.beastmaster.thunderhides);
-        hides.retain_mut(|hide| {
+        retain_state!(self.beastmaster.thunderhides, |hide| {
             if !self.alive(hide.entity) {
                 return false;
             }
@@ -1020,7 +1002,6 @@ impl World {
             }
             true
         });
-        self.beastmaster.thunderhides = hides;
     }
 
     fn thunderhide_slam_wave(&mut self, hide: ThunderhideClock, radius: i32) -> bool {
@@ -1044,12 +1025,12 @@ impl World {
                 175,
                 DamageKind::Magical,
             );
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 enemy,
                 self.laid_mod(EffectId::THUNDERHIDE_SLAM, hide.owner, 0),
-                Some(hide.entity),
+                hide.entity,
                 AbilityId::SUMMON_THUNDERHIDE,
-                Some(duration),
+                duration,
             );
         }
         hit_hero

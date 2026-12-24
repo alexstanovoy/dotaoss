@@ -3,7 +3,7 @@
 //! and Sanity's Eclipse.
 
 use dotaoss_core::heroes::obsidian_destroyer::stats::PrisonForm;
-use dotaoss_core::{BarrierKind, Dispel, Laying, ModFlags, ModifierKind, kind_def, rules};
+use dotaoss_core::{BarrierKind, Dispel, Laying, ModFlags, ModifierKind, rules};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use crate::engine::{Entity, Specimen, StateHash};
@@ -54,12 +54,6 @@ pub struct ObsidianDestroyerState {
 }
 
 impl World {
-    fn valid_arcane_orb_target(&self, on: Entity) -> bool {
-        self.kind
-            .get(on)
-            .is_some_and(|&k| kind_def(k).struck_by_area_spells)
-    }
-
     fn spend_arcane_orb_mana(&mut self, caster: Entity, lvl: usize) {
         let cost_pct = self
             .lv_int(
@@ -91,7 +85,7 @@ impl World {
             || !self.can_see_of(caster, on)
             || self.attack_immune(on)
             || !self.open_to_attack_from(caster, on)
-            || !self.valid_arcane_orb_target(on)
+            || !self.struck_by_area_spells(on)
         {
             return None;
         }
@@ -123,7 +117,7 @@ impl World {
             || self.silenced(by)
             || !self.foes(by, on)
             || !self.ability_auto_cast(by, ab)
-            || !self.valid_arcane_orb_target(on)
+            || !self.struck_by_area_spells(on)
             || self.attack_immune(on)
         {
             return HitEffect::None;
@@ -370,7 +364,7 @@ impl World {
             )
             .max(1);
         let amount = self.objurgation_barrier_amount(caster, lvl);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::Barrier {
                 effect: EffectId::OBJURGATION_BARRIER,
@@ -378,9 +372,9 @@ impl World {
                 kind: BarrierKind::All,
                 remaining: amount,
             },
-            Some(caster),
+            caster,
             AbilityId::OBJURGATION,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }

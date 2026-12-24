@@ -16,7 +16,7 @@ use crate::game::carriers::Carrier;
 use crate::game::{
     CastCx, CastResult, CentaurCart, Hit, HoofStompWindup, MAX_CENTAUR_CARTS, MAX_HOOF_STOMPS,
     MAX_STAMPEDES, Modifier, ModifierExtra, ModifierRuntime, RemovalReason, StampedeActive,
-    WENT_OFF, World, push_bounded,
+    WENT_OFF, World, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::centaur::data::{
     CENTAUR_DOUBLE_EDGE_V as DOUBLE_EDGE_V, CENTAUR_HOOF_STOMP_V as HOOF_STOMP_V, CENTAUR_MOUNT_V,
@@ -96,14 +96,14 @@ impl World {
             .max(1);
         let mana_cost = self.ability_mana_cost(caster, Ab::HOOF_STOMP, (level + 1) as u8);
 
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::Marker {
                 effect: Ef::HOOF_STOMP_WINDUP,
             },
-            Some(caster),
+            caster,
             Ab::HOOF_STOMP,
-            Some(u32::from(windup_ticks)),
+            u32::from(windup_ticks),
         );
 
         self.centaur.stomps.retain(|s| s.owner != caster);
@@ -257,12 +257,12 @@ impl World {
         for &enemy in victims {
             self.push_spell_damage(Some(caster), Ab::DOUBLE_EDGE, enemy, raw_dmg, Dk::Magical);
             if self.alive(enemy) && shard_slow.move_speed_bp < 0 && shard_slow_ticks > 0 {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     Mk::stat_mod(Ef::DOUBLE_EDGE_SLOW, shard_slow, ModFlags::NONE),
-                    Some(caster),
+                    caster,
                     Ab::DOUBLE_EDGE,
-                    Some(shard_slow_ticks),
+                    shard_slow_ticks,
                 );
             }
         }
@@ -355,18 +355,18 @@ impl World {
     /// [`Ef::CENTAUR_WORK_HORSE`] ends (Dota 7.42a build 6997).
     pub(crate) fn cast_work_horse(&mut self, cast: CastCx) -> CastResult {
         let caster = cast.caster;
-        if !self.alive(caster) || self.wears_effect(caster, Ef::CENTAUR_WORK_HORSE) {
+        if !self.alive(caster) || self.has_effect(caster, Ef::CENTAUR_WORK_HORSE) {
             return None;
         }
         let duration = self.lv_ticks(caster, &WORK_HORSE_V.duration, 0).max(1);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::Marker {
                 effect: Ef::CENTAUR_WORK_HORSE,
             },
-            Some(caster),
+            caster,
             Ab::WORK_HORSE,
-            Some(duration),
+            duration,
         );
         let stampede_lvl = usize::from(self.carried_level(caster, Ab::STAMPEDE).max(1) - 1);
         let stampede_dur = self
@@ -465,12 +465,12 @@ impl World {
     }
 
     fn run_with_stampede(&mut self, caster: Entity, runner: Entity, duration: u32) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             runner,
             Mk::state(Ef::CENTAUR_STAMPEDE, ModFlags::UNSLOWABLE),
-            Some(caster),
+            caster,
             Ab::STAMPEDE,
-            Some(duration),
+            duration,
         );
     }
 
@@ -511,12 +511,12 @@ impl World {
         self.release_cart_for(ally);
         self.handoff_forced_motion_to_owner(ally);
 
-        self.apply_ability_mod(
+        self.lay_mod(
             ally,
             Mk::stat_mod(Ef::CENTAUR_CART, ride, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::CENTAUR_MOUNT,
-            Some(duration),
+            duration,
         );
         self.forget_walk(ally);
         self.ensure_stats(ally);
@@ -580,25 +580,19 @@ impl World {
     }
 
     fn tick_hoof_stomps(&mut self) {
-        if self.centaur.stomps.is_empty() {
-            return;
-        }
-        let stomps = std::mem::take(&mut self.centaur.stomps);
-        let mut kept = Vec::with_capacity(stomps.len());
-        for mut s in stomps {
+        retain_state!(self.centaur.stomps, |s| {
             // A Centaur who falls in the wind-up still stomps, where he fell.
             let fallen = !self.alive(s.owner);
             if !fallen && (self.held(s.owner) || self.silenced(s.owner) || self.feared(s.owner)) {
                 self.remove_stat_effect(s.owner, RemovalReason::Teardown, Ef::HOOF_STOMP_WINDUP);
-                continue;
+                return false;
             }
             if let Some(at) = self.pos(s.owner).filter(|_| !fallen) {
                 s.at = at;
             }
             if s.remaining_ticks > 1 {
                 s.remaining_ticks -= 1;
-                kept.push(s);
-                continue;
+                return true;
             }
             self.remove_stat_effect(s.owner, RemovalReason::Consumed, Ef::HOOF_STOMP_WINDUP);
             if !fallen {
@@ -609,28 +603,17 @@ impl World {
             for enemy in victims {
                 self.magic_hit(s.owner, Ab::HOOF_STOMP, enemy, s.damage);
                 if self.alive(enemy) {
-                    self.apply_ability_stat_mod(
-                        enemy,
-                        Mk::Stunned,
-                        Some(s.owner),
-                        Ab::HOOF_STOMP,
-                        Some(s.stun_ticks),
-                    );
+                    self.lay_stat_mod(enemy, Mk::Stunned, s.owner, Ab::HOOF_STOMP, s.stun_ticks);
                 }
             }
-        }
-        self.centaur.stomps = kept;
+            false
+        });
     }
 
     fn tick_stampedes(&mut self) {
-        if self.centaur.stampedes.is_empty() {
-            return;
-        }
-        let stampedes = std::mem::take(&mut self.centaur.stampedes);
-        let mut kept = Vec::with_capacity(stampedes.len());
-        for mut st in stampedes {
+        retain_state!(self.centaur.stampedes, |st| {
             if st.remaining_ticks == 0 {
-                continue;
+                return false;
             }
             st.remaining_ticks -= 1;
             let runners: Vec<Entity> = self
@@ -647,12 +630,9 @@ impl World {
                         })
                 })
                 .collect();
-            self.trample_stampede_targets(&mut st, runners);
-            if st.remaining_ticks > 0 {
-                kept.push(st);
-            }
-        }
-        self.centaur.stampedes = kept;
+            self.trample_stampede_targets(st, runners);
+            st.remaining_ticks > 0
+        });
     }
 
     fn trample_stampede_targets(&mut self, st: &mut StampedeActive, runners: Vec<Entity>) {
@@ -669,7 +649,7 @@ impl World {
                 st.trampled.push(enemy);
                 self.magic_hit(st.owner, Ab::STAMPEDE, enemy, st.damage);
                 if self.alive(enemy) {
-                    self.apply_ability_stat_mod(
+                    self.lay_stat_mod(
                         enemy,
                         Mk::stat_mod(
                             Ef::CENTAUR_STAMPEDE_SLOW,
@@ -679,9 +659,9 @@ impl World {
                             },
                             ModFlags::NONE,
                         ),
-                        Some(st.owner),
+                        st.owner,
                         Ab::STAMPEDE,
-                        Some(st.slow_ticks),
+                        st.slow_ticks,
                     );
                 }
             }

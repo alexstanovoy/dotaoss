@@ -13,7 +13,7 @@ use crate::engine::Entity;
 use crate::game::{
     CastCx, CastResult, GoldPool, HitEffect, MAX_SHURIKEN_BOUNCES, MAX_WIND_WALKS, Projectile,
     RemovalReason, ShurikenFlight, TrackingPayload, TrackingProjectile, WENT_OFF, WindWalkState,
-    World, plain, push_bounded,
+    World, plain, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::bounty_hunter::data::{
     BOUNTY_HUNTER_BIG_GAME_HUNTER_V as BIG_GAME_HUNTER_V, BOUNTY_HUNTER_JINADA_V as JINADA_V,
@@ -278,12 +278,12 @@ impl World {
             .delta;
         let stun_ticks = self.lv_ticks(caster, &WIND_WALK_V.stun_duration, ww_level);
         let faded = fade_ticks == 0;
-        self.apply_ability_mod(
+        self.lay_mod(
             target,
             Mk::stat_mod(Ef::BOUNTY_HUNTER_WIND_WALK, walk, FADED_FLAGS.when(faded)),
-            Some(caster),
+            caster,
             ability,
-            Some(dur),
+            dur,
         );
         self.bounty_hunter.wind_walks.retain(|w| w.unit != target);
         push_bounded(
@@ -312,15 +312,15 @@ impl World {
             && self.alive(on)
             && !self.is_spell_blocked(on, false)
         {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 on,
                 Mk::Control {
                     control: Control::Stun,
                     effect: Ef::STUNNED,
                 },
-                Some(by),
+                by,
                 Ab::SHADOW_WALK,
-                Some(stun_ticks),
+                stun_ticks,
             );
         }
     }
@@ -354,15 +354,15 @@ impl World {
         let dmg_amp = self
             .lv_int(caster, &TRACK_V.target_damage_amp, level)
             .clamp(0, 200) as i16;
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             on,
             Mk::Track {
                 damage_amp_pct: dmg_amp,
                 full_vision: self.has_bonus_key(caster, "special_bonus_unique_bounty_hunter_8"),
             },
-            Some(caster),
+            caster,
             Ab::TRACK,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }
@@ -470,14 +470,9 @@ impl World {
     }
 
     fn tick_wind_walks(&mut self) {
-        if self.bounty_hunter.wind_walks.is_empty() {
-            return;
-        }
-        let states = std::mem::take(&mut self.bounty_hunter.wind_walks);
-        let mut kept = Vec::with_capacity(states.len());
-        for mut w in states {
+        retain_state!(self.bounty_hunter.wind_walks, |w| {
             if !self.alive(w.unit) || !self.has_effect(w.unit, Ef::BOUNTY_HUNTER_WIND_WALK) {
-                continue;
+                return false;
             }
             if !w.faded {
                 if w.fade_left <= 1 {
@@ -497,9 +492,8 @@ impl World {
                     w.fade_left -= 1;
                 }
             }
-            kept.push(w);
-        }
-        self.bounty_hunter.wind_walks = kept;
+            true
+        });
     }
 
     pub(super) fn land_shuriken(
@@ -532,7 +526,7 @@ impl World {
                 self.magic_hit(projectile.owner, Ab::SHURIKEN_TOSS, target, f.damage);
             }
             if f.slow_ticks > 0 && f.slow_pct > 0 && self.alive(target) {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     target,
                     Mk::stat_mod(
                         Ef::BOUNTY_HUNTER_WIND_WALK_SLOW,
@@ -542,9 +536,9 @@ impl World {
                         },
                         ModFlags::NONE,
                     ),
-                    Some(projectile.owner),
+                    projectile.owner,
                     Ab::SHURIKEN_TOSS,
-                    Some(f.slow_ticks),
+                    f.slow_ticks,
                 );
             }
             // The Scepter counts as the shuriken lands: one put away in its flight adds no Jinada.

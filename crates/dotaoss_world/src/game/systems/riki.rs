@@ -77,13 +77,7 @@ impl World {
         let kind = zone.modifier.expect("smoke screen debuff");
         let query = AreaQuery::enemies(zone.team, zone.center, units(zone.radius), Pierce::NoBkb);
         for enemy in self.area_targets(query) {
-            self.apply_ability_stat_mod(
-                enemy,
-                kind,
-                Some(zone.owner),
-                zone.ability,
-                Some(zone.modifier_ticks),
-            );
+            self.lay_stat_mod(enemy, kind, zone.owner, zone.ability, zone.modifier_ticks);
         }
     }
 
@@ -113,7 +107,7 @@ impl World {
                 buff,
                 undispellable: false,
             };
-            self.apply_ability_mod(on, slow, Some(caster), ab, Some(BLINK_STRIKE_SLOW_TICKS));
+            self.lay_mod(on, slow, caster, ab, BLINK_STRIKE_SLOW_TICKS);
             self.instant_riki_attack(
                 caster,
                 on,
@@ -150,13 +144,7 @@ impl World {
             };
         self.disjoint(caster);
         self.place_unit(caster, center, dotaoss_proto::RelocationCause::Blink);
-        self.apply_ability_mod(
-            caster,
-            Mk::TricksOfTheTradePhase,
-            Some(caster),
-            ab,
-            Some(dur),
-        );
+        self.lay_mod(caster, Mk::TricksOfTheTradePhase, caster, ab, dur);
         if let Some(host) = ally {
             let buff = Buff::flat(&[(Stat::MovePct, TRICKS_OF_THE_TRADE_SCEPTER_MS_PCT)]);
             let m = crate::game::StatBuff {
@@ -164,7 +152,7 @@ impl World {
                 buff,
                 undispellable: true,
             };
-            self.apply_ability_stat_mod(host, m, Some(caster), ab, Some(dur));
+            self.lay_stat_mod(host, m, caster, ab, dur);
         }
         self.ensure_stats(caster);
         let pct = self

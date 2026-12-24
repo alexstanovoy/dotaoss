@@ -28,7 +28,7 @@ use super::cadence::{beats, period_of_ms};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Hit, IdleState, Landed, Modifier, ModifierExtra, PushKind, RemovalReason,
-    StatBonus, Stats, UnitOrder, WENT_OFF, World, wire_id,
+    StatBonus, Stats, UnitOrder, WENT_OFF, World, push_bounded, wire_id,
 };
 
 const MAX_MADNESS: usize = 64;
@@ -50,13 +50,6 @@ fn deg_angle(deg: i32) -> Angle {
     Angle {
         brads: ((i64::from(deg) * 65_536 / 360) & 0xFFFF) as u16,
     }
-}
-
-fn push_capped<T>(list: &mut Vec<T>, cap: usize, item: T) {
-    if list.len() >= cap {
-        list.remove(0);
-    }
-    list.push(item);
 }
 
 fn take_where<T>(list: &mut Vec<T>, pred: impl Fn(&T) -> bool) -> Vec<T> {
@@ -405,7 +398,7 @@ impl World {
     ) -> u32 {
         let dm = kind.into();
         let dur = self.resisted_ticks_on(on, Some(by), dm.kind, base);
-        self.apply_ability_stat_mod(on, dm, Some(by), ab, Some(dur));
+        self.lay_stat_mod(on, dm, by, ab, dur);
         dur
     }
 
@@ -492,7 +485,7 @@ impl World {
             )
         } else {
             let capped = amt_milli.min(max_m);
-            push_capped(
+            push_bounded(
                 &mut self.bex.madness,
                 MAX_MADNESS,
                 MadnessRecord {
@@ -636,7 +629,7 @@ impl World {
             .lv_ticks(c, &HORRORS.projectile_travel_time, lvl)
             .max(1) as u16;
         let vision = self.lv_int(c, &HORRORS.projectile_vision, lvl);
-        push_capped(
+        push_bounded(
             &mut self.bex.pending,
             MAX_PENDING,
             BexPending {
@@ -725,7 +718,7 @@ impl World {
                 .below(max_t - min_t + 1)
                 + min_t
         } as u16;
-        push_capped(
+        push_bounded(
             &mut self.bex.pending,
             MAX_PENDING,
             BexPending {
@@ -798,7 +791,7 @@ impl World {
             l,
             None,
         );
-        push_capped(
+        push_bounded(
             &mut self.bex.horrors,
             MAX_HORRORS,
             CosmicHorrorUnit {
@@ -899,7 +892,7 @@ impl World {
         }
         self.bex.grasps.retain(|g| g.ally != ally);
         victims.sort_unstable();
-        push_capped(
+        push_bounded(
             &mut self.bex.grasps,
             MAX_GRASPS,
             EldritchGraspState {
@@ -940,7 +933,7 @@ impl World {
             Ef::BEX_SHRIEK
         };
         self.put_tag(c, c, Ab::BEX_SHRIEK, ef, Some(u32::from(total)));
-        push_capped(
+        push_bounded(
             &mut self.bex.shrieks,
             MAX_SHRIEKS,
             BexShriekState {
@@ -1019,7 +1012,7 @@ impl World {
             );
         }
         let drive_facing = self.aim_dir(c, pos, pos);
-        push_capped(
+        push_bounded(
             &mut self.bex.howling_masses,
             MAX_HOWLING_MASSES,
             HowlingMassState {
@@ -1103,7 +1096,7 @@ impl World {
             self.place_unit(v, pos, RelocationCause::Forced);
         }
         let move_dir = self.facing_of(c);
-        push_capped(
+        push_bounded(
             &mut self.bex.engorges,
             MAX_ENGORGES,
             EngorgeState {
@@ -1243,7 +1236,7 @@ impl World {
         let dist =
             (isqrt64((to - from).length_squared()) / i64::from(Fixed::from_int(1).raw)) as i32;
         let ticks = ((i64::from(dist) * TPS + i64::from(spd) - 1) / i64::from(spd)).max(1) as u16;
-        push_capped(
+        push_bounded(
             &mut self.bex.pending,
             MAX_PENDING,
             BexPending {
@@ -1297,7 +1290,7 @@ impl World {
         self.put_tag(u, c, Ab::BEX_TENDRIL, Ef::BEX_TENDRIL_BEHAVIOR, None);
         self.ensure_stats(u);
         self.fill_pools(u);
-        push_capped(
+        push_bounded(
             &mut self.bex.tendrils,
             MAX_TENDRILS,
             TendrilUnit {
@@ -1479,7 +1472,7 @@ impl World {
                 *cd = Self::mad_interval(&vs);
             }
         } else if *cd == 0 {
-            push_capped(
+            push_bounded(
                 &mut self.bex.pending,
                 MAX_PENDING,
                 BexPending {
@@ -1785,7 +1778,7 @@ impl World {
                 Ef::BEX_ELDRITCH_GRASP_PULL,
                 Some(u32::from(max_p)),
             );
-            push_capped(
+            push_bounded(
                 &mut self.bex.grasp_pulls,
                 MAX_GRASP_PULLS,
                 EldritchGraspPull {
@@ -1984,7 +1977,7 @@ impl World {
             )
             .to_int();
         let vision = self.lv_int(c, &SHRIEK.projectile_vision, l);
-        push_capped(
+        push_bounded(
             &mut self.bex.shriek_waves,
             MAX_SHRIEK_WAVES,
             BexShriekWave {

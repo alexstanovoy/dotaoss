@@ -13,7 +13,7 @@ use crate::engine::Entity;
 use crate::game::{
     CastCx, CastResult, GorgonGraspVolley, InstantAttackSpec, MAX_GORGON_GRASPS, MAX_MYSTIC_SNAKES,
     MAX_STONE_GAZES, MysticSnakeFlight, RemovalReason, Stats, StoneGazeActive, StoneGazeWatcher,
-    WENT_OFF, World, push_bounded,
+    WENT_OFF, World, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::medusa::data::{
     MEDUSA_GORGON_GRASP_V as GORGON_GRASP_V, MEDUSA_MYSTIC_SNAKE_V as MYSTIC_SNAKE_V,
@@ -360,12 +360,12 @@ impl World {
             .lv_ticks(caster, &STONE_GAZE_V.stone_duration, level)
             .max(1);
 
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             self.laid_mod(Ef::STONE_GAZE, caster, level),
-            Some(caster),
+            caster,
             Ab::STONE_GAZE,
-            Some(duration),
+            duration,
         );
 
         self.medusa.stone_gazes.retain(|g| g.owner != caster);
@@ -594,7 +594,7 @@ impl World {
                 newly_struck.push((g.owner, g.volleys_done, enemy));
                 self.magic_hit(g.owner, Ab::GORGON_GRASP, enemy, g.burst_damage);
                 if self.alive(enemy) {
-                    self.apply_ability_mod(
+                    self.lay_mod(
                         enemy,
                         Mk::periodic(
                             Ef::GORGON_GRASP_ROOT,
@@ -607,9 +607,9 @@ impl World {
                             dotaoss_core::PeriodicStats::ZERO,
                             ModFlags::ROOTED.and(ModFlags::REVEALED),
                         ),
-                        Some(g.owner),
+                        g.owner,
                         Ab::GORGON_GRASP,
-                        Some(g.root_ticks),
+                        g.root_ticks,
                     );
                     if !self.blocks_instant_effect(enemy, false) {
                         self.forget_walk(enemy);
@@ -635,11 +635,7 @@ impl World {
     }
 
     fn tick_stone_gazes(&mut self) {
-        if self.medusa.stone_gazes.is_empty() {
-            return;
-        }
-        let mut gazes = std::mem::take(&mut self.medusa.stone_gazes);
-        gazes.retain_mut(|g| {
+        retain_state!(self.medusa.stone_gazes, |g| {
             if g.remaining_ticks == 0 || !self.alive(g.owner) {
                 return false;
             }
@@ -662,7 +658,7 @@ impl World {
                 {
                     continue;
                 }
-                self.apply_ability_mod(
+                self.lay_mod(
                     enemy,
                     Mk::stat_mod(
                         Ef::STONE_GAZE_FACING,
@@ -673,9 +669,9 @@ impl World {
                         },
                         ModFlags::NONE,
                     ),
-                    Some(g.owner),
+                    g.owner,
                     Ab::STONE_GAZE,
-                    Some(2),
+                    2,
                 );
                 let ticks = if let Some(w) = g.watchers.iter_mut().find(|w| w.victim == enemy) {
                     w.face_ticks = w.face_ticks.saturating_add(1);
@@ -699,19 +695,18 @@ impl World {
             }
             g.remaining_ticks > 0
         });
-        self.medusa.stone_gazes = gazes;
     }
 
     fn apply_stone_gaze_petrify(&mut self, caster: Entity, target: Entity, stone_ticks: u32) {
         if !self.alive(target) {
             return;
         }
-        self.apply_ability_mod(
+        self.lay_mod(
             target,
             Mk::state(Ef::STONE_GAZE_STONE, ModFlags::STUNNED),
-            Some(caster),
+            caster,
             Ab::STONE_GAZE,
-            Some(stone_ticks),
+            stone_ticks,
         );
         self.forget_walk(target);
         self.ensure_stats(target);

@@ -138,13 +138,7 @@ impl World {
         }
         for v in victims {
             self.magic_hit(caster, AbilityId::FROST_BLAST, v, aoe_dmg);
-            self.apply_ability_stat_mod(
-                v,
-                slow_mod,
-                Some(caster),
-                AbilityId::FROST_BLAST,
-                Some(dur),
-            );
+            self.lay_stat_mod(v, slow_mod, caster, AbilityId::FROST_BLAST, dur);
         }
     }
 
@@ -213,13 +207,7 @@ impl World {
         let slow_mod = self.laid_mod(EffectId::LICH_FROST_SHIELD_SLOW, lich, lvl);
         for v in self.enemy_area_targets(lich, center, crate::game::Radius::aoe(rad), true) {
             self.magic_hit(lich, AbilityId::FROST_SHIELD, v, pulse_dmg);
-            self.apply_ability_mod(
-                v,
-                slow_mod,
-                Some(lich),
-                AbilityId::FROST_SHIELD,
-                Some(slow_dur),
-            );
+            self.lay_mod(v, slow_mod, lich, AbilityId::FROST_SHIELD, slow_dur);
         }
     }
 
@@ -414,12 +402,12 @@ impl World {
         }
         let debuff = self.laid_mod(EffectId::LICH_ICE_SPIRE_DEBUFF, lich, 0);
         for v in self.enemy_area_targets(lich, spos, crate::game::Radius::aoe(rad), true) {
-            self.apply_ability_mod(
+            self.lay_mod(
                 v,
                 debuff,
-                Some(lich),
+                lich,
                 AbilityId::ICE_SPIRE,
-                Some(rules::AURA_LINGER_TICKS),
+                rules::AURA_LINGER_TICKS,
             );
         }
     }
@@ -573,13 +561,7 @@ impl World {
             if let Some(kind) = modifier
                 && modifier_ticks > 0
             {
-                self.apply_ability_mod(
-                    proj.target,
-                    kind,
-                    Some(proj.owner),
-                    ab,
-                    Some(modifier_ticks),
-                );
+                self.lay_mod(proj.target, kind, proj.owner, ab, modifier_ticks);
             }
         }
         proj.last_pos = at;

@@ -13,7 +13,7 @@ use dotaoss_proto::{
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, CooldownAdjust, Entity, Hit, IdleState, InstantAttackSpec, Modifier,
-    RemovalReason, WENT_OFF, World, push_bounded,
+    RemovalReason, WENT_OFF, World, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::void_spirit::data::{
     VOID_SPIRIT_AETHER_REMNANT_V, VOID_SPIRIT_ASTRAL_STEP_V, VOID_SPIRIT_DISSIMILATE_V,
@@ -503,9 +503,8 @@ impl World {
         self.tick_aether_pulls();
         self.tick_dissimilates();
         self.tick_resonant_pulses();
-        let mut marks = std::mem::take(&mut self.void_spirit.astral_marks);
-        marks.retain(|mark| self.has_astral_mark(mark.victim, mark.caster));
-        self.void_spirit.astral_marks = marks;
+        retain_state!(self.void_spirit.astral_marks, |mark| self
+            .has_astral_mark(mark.victim, mark.caster));
     }
 
     fn aether_watch_ends(
@@ -624,14 +623,14 @@ impl World {
             self.end_aether_pull(victim, old.caster);
         }
         let start = self.pos(victim).unwrap_or(start);
-        self.apply_ability_mod(
+        self.lay_mod(
             victim,
             ModifierKind::Marker {
                 effect: EffectId::AETHER_REMNANT_PULL,
             },
-            Some(r.owner),
+            r.owner,
             AbilityId::AETHER_REMNANT,
-            Some(pull_ticks),
+            pull_ticks,
         );
         if self.aether_pull_time(victim, r.owner).is_some() {
             self.cancel_action(victim);
@@ -908,8 +907,7 @@ impl World {
     }
 
     fn tick_resonant_pulses(&mut self) {
-        let mut pulses = std::mem::take(&mut self.void_spirit.pulses);
-        pulses.retain_mut(|wave| {
+        retain_state!(self.void_spirit.pulses, |wave| {
             let Some(caster_pos) = self.pos(wave.caster).filter(|_| self.alive(wave.caster)) else {
                 return false;
             };
@@ -919,7 +917,6 @@ impl World {
             }
             wave.cur_radius < wave.max_radius || !wave.returns.is_empty()
         });
-        self.void_spirit.pulses = pulses;
     }
 
     fn advance_pulse_returns(&mut self, wave: &mut ResonantPulseWave, caster_pos: Vec2) {

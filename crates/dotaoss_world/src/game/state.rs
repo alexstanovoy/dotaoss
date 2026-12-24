@@ -56,6 +56,34 @@ impl IdleState for bool {
     }
 }
 
+/// Walks a list of a runtime state (`retain_state!(self.kunkka.torrents, |torrent| …)`) and keeps the
+/// entries the step answers `true` for. The list is out of the world meanwhile, so that the step may
+/// act on the world: what the step itself adds to the list is lost, which [`retain_growing_state!`]
+/// keeps.
+macro_rules! retain_state {
+    ($list:expr, $step:expr) => {
+        if !$list.is_empty() {
+            let mut held = std::mem::take(&mut $list);
+            held.retain_mut($step);
+            $list = held;
+        }
+    };
+}
+pub(crate) use retain_state;
+
+/// [`retain_state!`] of a list its own step may add to: the new entries stand behind what was kept.
+macro_rules! retain_growing_state {
+    ($list:expr, $step:expr) => {
+        if !$list.is_empty() {
+            let mut held = std::mem::take(&mut $list);
+            held.retain_mut($step);
+            held.append(&mut $list);
+            $list = held;
+        }
+    };
+}
+pub(crate) use retain_growing_state;
+
 /// Adds to a list that holds at most `cap`: a full one lets its oldest entry go.
 pub(crate) fn push_bounded<T>(list: &mut Vec<T>, cap: usize, entry: T) {
     if list.len() >= cap {

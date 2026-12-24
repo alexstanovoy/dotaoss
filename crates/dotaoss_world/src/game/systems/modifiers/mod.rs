@@ -132,6 +132,28 @@ impl World {
         self.remove_modifiers_where_with_extra(unit, reason, |held, _| pred(held))
     }
 
+    /// Whether `unit` wears `effect`, whoever laid it.
+    pub(crate) fn has_effect(&self, unit: Entity, effect: EffectId) -> bool {
+        self.modifiers
+            .get(unit)
+            .is_some_and(|on_it| on_it.active().any(|held| held.effect_id() == effect))
+    }
+
+    /// How many stacks of `effect` the first of it on `unit` holds.
+    pub(crate) fn stacks_of(&self, unit: Entity, effect: EffectId) -> u16 {
+        self.modifiers
+            .get(unit)
+            .and_then(|on_it| {
+                on_it.active().find_map(|held| match held.kind {
+                    ModifierKind::Stacks {
+                        effect: of, stacks, ..
+                    } if of == effect => Some(stacks),
+                    _ => None,
+                })
+            })
+            .unwrap_or(0)
+    }
+
     /// Takes `effect` off `unit`, whoever laid it; how many of it there were.
     pub(crate) fn remove_effect(
         &mut self,
@@ -1216,6 +1238,31 @@ impl World {
         ticks: Option<u32>,
     ) {
         self.put_modifier(on, kind.input(source, ability, ticks));
+    }
+
+    /// Lays an ability's modifier on `on` for `ticks`.
+    pub(crate) fn lay_mod(
+        &mut self,
+        on: Entity,
+        kind: impl crate::game::AbilityModifier,
+        source: Entity,
+        ability: AbilityId,
+        ticks: u32,
+    ) {
+        self.apply_ability_mod(on, kind, Some(source), ability, Some(ticks));
+    }
+
+    /// [`World::lay_mod`], settling its recipient in the current phase.
+    pub(super) fn lay_stat_mod(
+        &mut self,
+        on: Entity,
+        kind: impl crate::game::AbilityModifier,
+        source: Entity,
+        ability: AbilityId,
+        ticks: u32,
+    ) {
+        self.lay_mod(on, kind, source, ability, ticks);
+        self.ensure_stats(on);
     }
 
     /// Applies an ability modifier and settles its recipient in the current phase.

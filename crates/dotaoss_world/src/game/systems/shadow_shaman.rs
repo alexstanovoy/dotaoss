@@ -198,14 +198,14 @@ impl World {
         } else {
             ModFlags::NONE
         };
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             uc.target,
             Mk::state(Ef::SHADOW_SHAMAN_SHACKLES, flags),
-            Some(caster),
+            caster,
             Ab::SHACKLES,
             // One tick past the channel, so its last beat lands before the bind lifts: the
             // channel's end takes it off.
-            Some(channel_ticks + 1),
+            channel_ticks + 1,
         );
 
         if self.shadow_shaman.shackles.len() >= MAX_SHACKLES {
@@ -433,15 +433,15 @@ impl World {
         let dr_ticks = self
             .lv_ticks(hero, &FOWL_PLAY_V.damage_reduction_duration, 0)
             .max(1);
-        self.apply_ability_mod(
+        self.lay_mod(
             hero,
             self.laid_mod(Ef::FOWL_PLAY_DAMAGE_REDUCTION, hero, 0),
-            Some(hero),
+            hero,
             Ab::FOWL_PLAY,
-            Some(dr_ticks),
+            dr_ticks,
         );
         let chicken = self.laid_mod(Ef::FOWL_PLAY_CHICKEN, hero, 0);
-        self.apply_ability_stat_mod(hero, chicken, Some(hero), Ab::FOWL_PLAY, Some(hex_ticks));
+        self.lay_stat_mod(hero, chicken, hero, Ab::FOWL_PLAY, hex_ticks);
         self.raise_fowl_play_images(hero, chicken, hex_ticks);
     }
 
@@ -480,7 +480,7 @@ impl World {
             }) else {
                 continue;
             };
-            self.apply_ability_stat_mod(image, chicken, Some(hero), Ab::FOWL_PLAY, Some(ticks));
+            self.lay_stat_mod(image, chicken, hero, Ab::FOWL_PLAY, ticks);
         }
     }
 

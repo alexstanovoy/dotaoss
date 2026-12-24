@@ -18,7 +18,7 @@ use crate::game::{
     ArmageddonCharge, ArmageddonSpeed, CastCx, CastResult, Dispel as WorldDispel, DispelPower, Hit,
     Landed, MAX_ARMAGEDDON_HITS, MAX_ARMAGEDDON_UNITS, MAX_PHANTASM_SPLITS, Modifier,
     ModifierExtra, PhantasmSplit, PseudoRandom, Purpose, RemovalReason, TrackingPayload,
-    TrackingProjectile, UnitOrder, WENT_OFF, World, wire_id,
+    TrackingProjectile, UnitOrder, WENT_OFF, World, retain_state, wire_id,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -197,13 +197,7 @@ impl World {
                 control: Control::Stun,
                 effect: Ef::STUNNED,
             };
-            self.apply_ability_stat_mod(
-                target,
-                stun,
-                Some(owner),
-                Ab::CHAOS_BOLT,
-                Some(u32::from(stun_ticks)),
-            );
+            self.lay_stat_mod(target, stun, owner, Ab::CHAOS_BOLT, u32::from(stun_ticks));
         }
         let lvl = usize::from(self.carried_level(owner, Ab::CHAOS_BOLT).max(1) - 1);
         let ill_dur = self.lv_ticks(owner, &BOLT_V.illusion_duration, lvl);
@@ -579,12 +573,12 @@ impl World {
         }
         for unit in std::iter::once(caster).chain(charge.illusions.iter().copied()) {
             if self.alive(unit) {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     unit,
                     kind,
-                    Some(caster),
+                    caster,
                     Ab::ARMAGEDDON,
-                    Some(u32::from(charge.ticks_left)),
+                    u32::from(charge.ticks_left),
                 );
             }
         }
@@ -641,13 +635,7 @@ impl World {
             .lv_ticks(caster, &PHANTASM_V.invuln_duration, lvl)
             .max(1);
         let invuln = Mk::stat_mod(Ef::PHANTASM_INVULN, StatDelta::ZERO, ModFlags::NONE);
-        self.apply_ability_stat_mod(
-            caster,
-            invuln,
-            Some(caster),
-            Ab::PHANTASM,
-            Some(invuln_ticks),
-        );
+        self.lay_stat_mod(caster, invuln, caster, Ab::PHANTASM, invuln_ticks);
         self.wave5a.phantasm_splits.retain(|s| s.caster != caster);
         if self.wave5a.phantasm_splits.len() < MAX_PHANTASM_SPLITS {
             self.wave5a.phantasm_splits.push(PhantasmSplit {
@@ -731,9 +719,8 @@ impl World {
         self.tick_phantasm_splits();
         self.tick_scepter_phantasm_passive();
         self.tick_armageddon_speed();
-        let mut charges = std::mem::take(&mut self.wave5a.armageddon_charges);
-        charges.retain_mut(|charge| self.tick_armageddon_charge(charge));
-        self.wave5a.armageddon_charges = charges;
+        retain_state!(self.wave5a.armageddon_charges, |charge| self
+            .tick_armageddon_charge(charge));
     }
 
     /// Aghanim's Scepter Phantasm passive: whenever any non-Phantasm illusion of a Scepter
@@ -800,8 +787,7 @@ impl World {
     fn tick_phantasm_splits(&mut self) {
         // 1. Phantasm invulnerability split completion.
         let mut ready_splits = Vec::new();
-        let mut splits = std::mem::take(&mut self.wave5a.phantasm_splits);
-        splits.retain_mut(|s| {
+        retain_state!(self.wave5a.phantasm_splits, |s| {
             if !self.alive(s.caster) {
                 return false;
             }
@@ -813,7 +799,6 @@ impl World {
                 true
             }
         });
-        self.wave5a.phantasm_splits = splits;
         for (caster, lvl) in ready_splits {
             self.finish_phantasm_split(caster, lvl);
         }

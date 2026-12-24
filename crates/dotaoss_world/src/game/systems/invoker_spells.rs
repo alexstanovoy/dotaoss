@@ -37,7 +37,7 @@ impl World {
         let mark = ModifierKind::Marker {
             effect: Ef::COLD_SNAP,
         };
-        self.apply_ability_mod(uc.target, mark, Some(caster), Ab::COLD_SNAP, Some(duration));
+        self.lay_mod(uc.target, mark, caster, Ab::COLD_SNAP, duration);
         self.invoker
             .cold_snaps
             .retain(|held| held.target != uc.target);
@@ -80,7 +80,7 @@ impl World {
         let delta = self.invoked_stat(Ef::GHOST_WALK, caster).delta;
         let walk = ModifierKind::stat_mod(Ef::GHOST_WALK, delta, ModFlags::NONE);
         let duration = self.invoked_ticks(caster, &data.duration);
-        self.apply_ability_mod(caster, walk, Some(caster), Ab::GHOST_WALK, Some(duration));
+        self.lay_mod(caster, walk, caster, Ab::GHOST_WALK, duration);
         self.ensure_stats(caster);
         WENT_OFF
     }
@@ -154,7 +154,7 @@ impl World {
             ModFlags::NONE,
         );
         let duration = self.invoked_ticks(caster, &data.duration);
-        self.apply_ability_mod(uc.target, buff, Some(caster), Ab::ALACRITY, Some(duration));
+        self.lay_mod(uc.target, buff, caster, Ab::ALACRITY, duration);
         self.ensure_stats(uc.target);
         WENT_OFF
     }

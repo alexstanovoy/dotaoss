@@ -20,7 +20,7 @@ use crate::game::{
     AbilityBook, AbilityState, BRAWLER_STANCES, BrawlerStance, CastCx, CastResult, CinderBarrel,
     CourageWindow, HeroBodyRole, HudSlots, Landed, MAX_BREWMASTER_ENTRIES, MAX_WAVE_STRUCK,
     Modifier, PendingSplit, PrdKey, PrdScope, Radius, RemovalReason, SlotProvenance,
-    SubstitutionGroup, TrackingProjectile, WENT_OFF, World, level_of,
+    SubstitutionGroup, TrackingProjectile, WENT_OFF, World, level_of, retain_state,
 };
 
 /// Drunken Brawler's Fire stance: the stance that strikes critically.
@@ -47,7 +47,7 @@ impl World {
         for &victim in victims.iter() {
             let ability = AbilityId::THUNDER_CLAP;
             self.magic_hit(caster, ability, victim, damage);
-            self.apply_ability_mod(victim, slow, Some(caster), ability, Some(duration));
+            self.lay_mod(victim, slow, caster, ability, duration);
             self.ensure_stats(victim);
         }
         WENT_OFF
@@ -72,9 +72,8 @@ impl World {
     }
 
     pub(super) fn roll_cinder_barrels(&mut self) {
-        let mut barrels = std::mem::take(&mut self.brewmaster.barrels);
-        barrels.retain_mut(|barrel| self.roll_cinder_barrel(barrel));
-        self.brewmaster.barrels = barrels;
+        retain_state!(self.brewmaster.barrels, |barrel| self
+            .roll_cinder_barrel(barrel));
     }
 
     fn roll_cinder_barrel(&mut self, barrel: &mut CinderBarrel) -> bool {
@@ -127,13 +126,7 @@ impl World {
         let data = &BREWMASTER_CINDER_BREW_V;
         let duration = self.lv_ticks(caster, &data.duration, level);
         let doused = self.laid_mod(EffectId::CINDER_BREW, caster, level);
-        self.apply_ability_mod(
-            victim,
-            doused,
-            Some(caster),
-            AbilityId::CINDER_BREW,
-            Some(duration),
-        );
+        self.lay_mod(victim, doused, caster, AbilityId::CINDER_BREW, duration);
         self.ensure_stats(victim);
     }
 
@@ -209,7 +202,7 @@ impl World {
         let ticks = self.lv_ticks(brewer, &BREWMASTER_CINDER_BREW_V.fear_duration, level);
         if ticks > 0 {
             let ability = AbilityId::CINDER_BREW;
-            self.apply_ability_mod(on, ModifierKind::Feared, Some(brewer), ability, Some(ticks));
+            self.lay_mod(on, ModifierKind::Feared, brewer, ability, ticks);
             self.ensure_stats(on);
         }
     }
@@ -484,13 +477,7 @@ impl World {
                 let total = held.ticks_total.unwrap_or_default();
                 total.saturating_sub(held.ticks_left.unwrap_or_default())
             });
-        self.apply_ability_mod(
-            on,
-            window,
-            Some(source),
-            AbilityId::LIQUID_COURAGE,
-            Some(ticks),
-        );
+        self.lay_mod(on, window, source, AbilityId::LIQUID_COURAGE, ticks);
         if elapsed > 0
             && let Some(held) = self
                 .modifiers

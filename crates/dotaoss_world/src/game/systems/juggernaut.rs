@@ -100,7 +100,7 @@ impl World {
             .lv_int(jugg, &BLADE_FURY_V.scepter_attack_damage_pct, lvl)
             .clamp(0, 100) as u8;
 
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             jugg,
             Mk::BladeFury {
                 tick_damage,
@@ -109,9 +109,9 @@ impl World {
                 scepter_attack_pct: scepter_pct,
                 since: self.tick,
             },
-            Some(jugg),
+            jugg,
             Ab::BLADE_FURY,
-            Some(dur),
+            dur,
         );
         // Dota's spin strikes in the cast's own tick, then every beat: 25 blows in the 5 s.
         self.blade_fury_blow(jugg, tick_damage, radius);
@@ -184,22 +184,6 @@ impl World {
         self.juggernaut.bladeform.retain(|clock| clock.unit != unit);
     }
 
-    fn bladeform_stacks(&self, unit: Entity) -> u16 {
-        self.modifiers
-            .get(unit)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::Stacks {
-                        effect: Ef::BLADEFORM,
-                        stacks,
-                        ..
-                    } => Some(stacks),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0)
-    }
-
     /// Hostile non-HP-removal damage resets the Bladeform stack clock and moves any held stacks
     /// into a non-refreshing 2.0s linger preserving fractional agility.
     #[inline(never)]
@@ -219,14 +203,14 @@ impl World {
             if self.has_effect(u, Ef::BLADEFORM_LINGER) {
                 continue;
             }
-            let stacks = self.bladeform_stacks(u);
+            let stacks = self.stacks_of(u, Ef::BLADEFORM);
             if stacks == 0 {
                 continue;
             }
             self.remove_stat_effect(u, RemovalReason::Consumed, Ef::BLADEFORM);
             let dur = self.lv_ticks(u, &BLADEFORM_V.linger_duration, 0).max(1);
             let per_stack = self.laid_stat(Ef::BLADEFORM, u, 0).delta;
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 u,
                 Mk::stacks_mod(
                     Ef::BLADEFORM_LINGER,
@@ -235,9 +219,9 @@ impl World {
                     stacks,
                     per_stack,
                 ),
-                Some(u),
+                u,
                 Ab::BLADEFORM,
-                Some(dur),
+                dur,
             );
         }
     }
@@ -296,7 +280,7 @@ impl World {
             .lv(jugg, &OMNI_SLASH_V.attack_rate_multiplier, lvl)
             .0
             .max(1000) as u32;
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             jugg,
             Mk::Omnislash {
                 bonus_damage,
@@ -304,9 +288,9 @@ impl World {
                 radius,
                 next_slash_tick: self.tick,
             },
-            Some(jugg),
+            jugg,
             Ab::OMNISLASH,
-            Some(dur),
+            dur,
         );
         self.position_omnislash_on(jugg, target);
         if initial_slash {
@@ -504,7 +488,9 @@ impl World {
             return;
         }
         let max_stacks = self.lv_int(unit, &BLADEFORM_V.max_stacks, 0).clamp(1, 100) as u16;
-        if !self.passive_active(unit, Ab::BLADEFORM) || self.bladeform_stacks(unit) >= max_stacks {
+        if !self.passive_active(unit, Ab::BLADEFORM)
+            || self.stacks_of(unit, Ef::BLADEFORM) >= max_stacks
+        {
             self.reset_bladeform_clock(unit);
             return;
         }

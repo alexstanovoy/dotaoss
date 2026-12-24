@@ -242,7 +242,7 @@ impl World {
             next_strike_ticks: 0,
         });
         // Dota 7.42a build 6997: Swashbuckle stuns Pangolier throughout its dash and slashes.
-        self.apply_ability_stat_mod(u, Mk::Stunned, Some(u), Ab::SWASHBUCKLE, Some(stun_ticks));
+        self.lay_stat_mod(u, Mk::Stunned, u, Ab::SWASHBUCKLE, stun_ticks);
         self.forget_walk(u);
         WENT_OFF
     }
@@ -291,13 +291,7 @@ impl World {
         let slow = self.laid_stat(Ef::SWASHBUCKLE_SLOW, caster, lvl).delta;
         if slow_dur > 0 && slow.move_speed_bp < 0 {
             let slow_mod = Mk::stat_mod(Ef::SWASHBUCKLE_SLOW, slow, ModFlags::NONE);
-            self.apply_ability_mod(
-                enemy,
-                slow_mod,
-                Some(caster),
-                Ab::SWASHBUCKLE,
-                Some(slow_dur),
-            );
+            self.lay_mod(enemy, slow_mod, caster, Ab::SWASHBUCKLE, slow_dur);
         }
     }
 
@@ -363,13 +357,7 @@ impl World {
         let hop_mod = Mk::Marker {
             effect: Ef::SHIELD_CRASH_JUMP,
         };
-        self.apply_ability_mod(
-            u,
-            hop_mod,
-            Some(u),
-            Ab::SHIELD_CRASH,
-            Some(u32::from(total) + 2),
-        );
+        self.lay_mod(u, hop_mod, u, Ab::SHIELD_CRASH, u32::from(total) + 2);
         self.handoff_forced_motion_to_owner(u);
         self.forget_walk(u);
         self.ensure_stats(u);
@@ -419,7 +407,7 @@ impl World {
                 kind: BarrierKind::All,
                 remaining: total_barrier,
             };
-            self.apply_ability_mod(u, barrier, Some(u), Ab::SHIELD_CRASH, Some(dur));
+            self.lay_mod(u, barrier, u, Ab::SHIELD_CRASH, dur);
         }
         if self.has_scepter(u) {
             let swash_lvl = usize::from(self.carried_level(u, Ab::SWASHBUCKLE).max(1) - 1);
@@ -482,7 +470,7 @@ impl World {
         }
         let dur = self.lv_ticks(by, &d.duration, idx);
         let debuff = self.laid_mod(Ef::LUCKY_SHOT, by, idx);
-        self.apply_ability_stat_mod(on, debuff, Some(by), Ab::LUCKY_SHOT, Some(dur));
+        self.lay_stat_mod(on, debuff, by, Ab::LUCKY_SHOT, dur);
     }
 
     /// D (Shard) — Roll Up: curls into a stationary debuff-immune ball, pausing Rolling Thunder.
@@ -508,7 +496,7 @@ impl World {
         // Roll Up holds Pangolier still on its own (see [`World::pangolier_owns_movement`]),
         // not as a hostile root: Rolling Thunder and Shield Crash stay castable in it.
         let rollup_mod = self.laid_mod(Ef::ROLLUP, u, 0);
-        self.apply_ability_mod(u, rollup_mod, Some(u), Ab::ROLLUP, Some(u32::from(dur) + 2));
+        self.lay_mod(u, rollup_mod, u, Ab::ROLLUP, u32::from(dur) + 2);
         self.forget_walk(u);
         self.ensure_stats(u);
         WENT_OFF
@@ -557,12 +545,12 @@ impl World {
         }
         self.remove_effect(u, RemovalReason::Replaced, Ef::ROLLUP);
         if let Some(roll) = self.pangolier.rolls.iter().find(|roll| roll.caster == u) {
-            self.apply_ability_mod(
+            self.lay_mod(
                 u,
                 self.gyroshell_mod(u, roll.lvl),
-                Some(u),
+                u,
                 Ab::GYROSHELL,
-                Some(u32::from(roll.ticks_left) + 2),
+                u32::from(roll.ticks_left) + 2,
             );
         }
         self.ensure_stats(u);
@@ -597,12 +585,12 @@ impl World {
             swapped: false,
             cd_end_tick: 0,
         });
-        self.apply_ability_mod(
+        self.lay_mod(
             u,
             self.gyroshell_mod(u, lvl),
-            Some(u),
+            u,
             Ab::GYROSHELL,
-            Some(u32::from(dur) + 2),
+            u32::from(dur) + 2,
         );
         self.forget_walk(u);
         self.ensure_stats(u);
@@ -670,13 +658,7 @@ impl World {
                 let debuff = Mk::Marker {
                     effect: Ef::FORTUNE_FAVORS_THE_BOLD,
                 };
-                self.apply_ability_stat_mod(
-                    v,
-                    debuff,
-                    Some(u),
-                    Ab::FORTUNE_FAVORS_THE_BOLD,
-                    Some(15),
-                );
+                self.lay_stat_mod(v, debuff, u, Ab::FORTUNE_FAVORS_THE_BOLD, 15);
             }
         }
     }
@@ -944,7 +926,7 @@ impl World {
             let stun = Mk::Marker {
                 effect: Ef::GYROSHELL_STUNNED,
             };
-            self.apply_ability_mod(victim, stun, Some(caster), ability, Some(stun_ticks));
+            self.lay_mod(victim, stun, caster, ability, stun_ticks);
             if self.blocks_instant_effect(victim, false) {
                 continue;
             }

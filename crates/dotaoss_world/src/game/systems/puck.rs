@@ -18,7 +18,7 @@ use dotaoss_proto::{
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, GroundWave, IdleState, InstantAttackSpec, OrbFlight, RemovalReason,
-    WENT_OFF, WavePayload, WaveShape, World,
+    WENT_OFF, WavePayload, WaveShape, World, retain_state,
 };
 use dotaoss_core::heroes::puck::data::{
     PUCK_DREAM_COIL_V, PUCK_ILLUSORY_ORB_V, PUCK_PHASE_SHIFT_V, PUCK_PUCKISH_V, PUCK_WANING_RIFT_V,
@@ -223,15 +223,15 @@ impl World {
         };
 
         for v in self.enemy_area_targets(caster, landing, crate::game::Radius::aoe(radius), true) {
-            self.apply_ability_mod(
+            self.lay_mod(
                 v,
                 Mk::Control {
                     control: Control::Silence,
                     effect: Ef::SILENCED,
                 },
-                Some(caster),
+                caster,
                 Ab::WANING_RIFT,
-                Some(silence_ticks),
+                silence_ticks,
             );
             self.magic_hit(caster, Ab::WANING_RIFT, v, dmg);
             self.ensure_stats(v);
@@ -253,12 +253,12 @@ impl World {
         );
         self.disjoint(caster);
         self.phase_shift_attacks(caster);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::state(Ef::PHASE_SHIFT, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::PHASE_SHIFT,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }
@@ -378,12 +378,12 @@ impl World {
             let old = self.puck.coils.remove(0);
             self.remove_coil_modifier(old, RemovalReason::Consumed);
         }
-        self.apply_ability_mod(
+        self.lay_mod(
             coil.target,
             Mk::stat_mod_stackable(Ef::DREAM_COIL, StatDelta::ZERO, ModFlags::NONE),
-            Some(coil.owner),
+            coil.owner,
             Ab::DREAM_COIL,
-            Some(duration),
+            duration,
         );
         if self.has_coil_modifier(coil) {
             self.puck.coils.push(coil);
@@ -424,9 +424,7 @@ impl World {
 
     #[inline(never)]
     pub(crate) fn tick_puck(&mut self) {
-        let mut coils = std::mem::take(&mut self.puck.coils);
-        coils.retain_mut(|coil| self.advance_dream_coil(coil));
-        self.puck.coils = coils;
+        retain_state!(self.puck.coils, |coil| self.advance_dream_coil(coil));
     }
 
     fn advance_dream_coil(&mut self, coil: &mut DreamCoilTether) -> bool {
@@ -453,15 +451,15 @@ impl World {
     fn snap_dream_coil(&mut self, coil: &mut DreamCoilTether) {
         self.remove_coil_modifier(*coil, RemovalReason::Consumed);
         coil.snapped = true;
-        self.apply_ability_mod(
+        self.lay_mod(
             coil.target,
             Mk::Control {
                 control: Control::Stun,
                 effect: Ef::DREAM_COIL_BREAK_STUN,
             },
-            Some(coil.owner),
+            coil.owner,
             Ab::DREAM_COIL,
-            Some(u32::from(coil.break_stun_ticks)),
+            u32::from(coil.break_stun_ticks),
         );
         self.magic_hit(coil.owner, Ab::DREAM_COIL, coil.target, coil.break_damage);
         self.ensure_stats(coil.target);

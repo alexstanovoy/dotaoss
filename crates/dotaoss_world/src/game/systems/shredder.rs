@@ -2,9 +2,10 @@
 //! Reactive Armor (passive + Scepter barrier bomb), Flamethrower (Shard),
 //! Chakram / Return Chakram, and Exposure Therapy (innate).
 
+use super::cast_helpers::dist_units;
 use dotaoss_core::{
     BarrierKind, Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards,
-    isqrt64, kind_def, move_towards, percent_to_bp, point_along, rules, segment_distance_squared,
+    kind_def, move_towards, percent_to_bp, point_along, rules, segment_distance_squared,
     ticks_of_ms,
 };
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, Vec2};
@@ -13,6 +14,7 @@ use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Entity, IdleState, Modifier, RemovalReason, Tree, WENT_OFF, World,
+    retain_state,
 };
 use dotaoss_core::heroes::shredder::data::{
     SHREDDER_CHAKRAM_V, SHREDDER_EXPOSURE_THERAPY_V, SHREDDER_FLAMETHROWER_V,
@@ -106,11 +108,6 @@ pub struct ShredderState {
     pub chakrams: Vec<ChakramSaw>,
 }
 
-#[inline]
-fn dist_units(a: Vec2, b: Vec2) -> i32 {
-    (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32
-}
-
 fn step_per_tick(speed: i32) -> Fixed {
     let raw = (i64::from(speed) * i64::from(Fixed::ONE.raw) / i64::from(rules::TICKS_PER_SECOND))
         .max(1) as i32;
@@ -194,16 +191,16 @@ impl World {
         for enemy in enemies {
             if self.is_hero(enemy) {
                 let delta = self.whirling_death_stat_delta(caster, level, enemy);
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     ModifierKind::stat_mod_stackable(
                         EffectId::WHIRLING_DEATH_DEBUFF,
                         delta,
                         ModFlags::NONE,
                     ),
-                    Some(caster),
+                    caster,
                     AbilityId::WHIRLING_DEATH,
-                    Some(dur_ticks),
+                    dur_ticks,
                 );
             }
             self.push_spell_hit(
@@ -361,7 +358,7 @@ impl World {
         let base_explosion = self.lv_int(caster, &SHREDDER_REACTIVE_ARMOR_V.base_explosion, level);
         let dur_ticks = self.lv_ticks(caster, &SHREDDER_REACTIVE_ARMOR_V.duration, level);
 
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::Barrier {
                 effect: EffectId::REACTIVE_ARMOR_BOMB,
@@ -369,9 +366,9 @@ impl World {
                 kind: BarrierKind::All,
                 remaining: initial_shield.min(max_shield),
             },
-            Some(caster),
+            caster,
             AbilityId::REACTIVE_ARMOR,
-            Some(dur_ticks),
+            dur_ticks,
         );
         self.shredder.bombs.retain(|b| b.caster != caster);
         self.shredder.bombs.push(ReactiveArmorBomb {
@@ -407,12 +404,12 @@ impl World {
         let linger_ticks =
             self.lv_ticks(caster, &SHREDDER_FLAMETHROWER_V.debuff_linger_duration, 0);
 
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::state(EffectId::FLAMETHROWER, ModFlags::NONE),
-            Some(caster),
+            caster,
             AbilityId::FLAMETHROWER,
-            Some(dur_ticks),
+            dur_ticks,
         );
         self.shredder.flamethrowers.retain(|f| f.caster != caster);
         let mut cone = FlamethrowerCone {
@@ -518,8 +515,7 @@ impl World {
     }
 
     fn tick_timber_chains(&mut self) {
-        let mut chains = std::mem::take(&mut self.shredder.chains);
-        chains.retain_mut(|chain| {
+        retain_state!(self.shredder.chains, |chain| {
             if !self.alive(chain.caster) {
                 return false;
             }
@@ -530,7 +526,6 @@ impl World {
                 self.pull_timber_chain(chain, step)
             }
         });
-        self.shredder.chains = chains;
     }
 
     fn extend_timber_chain(&mut self, chain: &mut TimberChainFlight, step: Fixed) -> bool {
@@ -867,7 +862,7 @@ impl World {
             held.ticks_total = burn.ticks_left;
             return;
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             enemy,
             ModifierKind::periodic(
                 EffectId::FLAMETHROWER_DAMAGE,
@@ -883,9 +878,9 @@ impl World {
                 },
                 ModFlags::NONE,
             ),
-            Some(cone.caster),
+            cone.caster,
             AbilityId::FLAMETHROWER,
-            Some(cone.linger_ticks),
+            cone.linger_ticks,
         );
     }
 
@@ -907,9 +902,7 @@ impl World {
     }
 
     fn tick_chakrams(&mut self) {
-        let mut saws = std::mem::take(&mut self.shredder.chakrams);
-        saws.retain_mut(|saw| self.tick_chakram(saw));
-        self.shredder.chakrams = saws;
+        retain_state!(self.shredder.chakrams, |saw| self.tick_chakram(saw));
     }
 
     fn tick_chakram(&mut self, saw: &mut ChakramSaw) -> bool {
@@ -1091,12 +1084,12 @@ impl World {
                 .with_stacks(missing_pct as u16);
             Self::effect_stat(EffectId::CHAKRAM_DEBUFF, &laying).delta
         };
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             enemy,
             ModifierKind::stat_mod(EffectId::CHAKRAM_DEBUFF, slow, ModFlags::NONE),
-            Some(caster),
+            caster,
             AbilityId::CHAKRAM,
-            Some(dur_ticks),
+            dur_ticks,
         );
     }
 }

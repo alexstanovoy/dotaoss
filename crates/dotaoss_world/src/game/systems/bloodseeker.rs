@@ -10,6 +10,7 @@ use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
     BloodRite, CastCx, CastResult, Hit, MAX_RUPTURES, RemovalReason, RuptureTrack, WENT_OFF, World,
+    retain_state,
 };
 use dotaoss_core::heroes::bloodseeker::data::{
     BLOODSEEKER_BLOOD_BATH_V as BLOOD_RITE_V, BLOODSEEKER_BLOODRAGE_V as BLOODRAGE_V,
@@ -34,7 +35,7 @@ impl World {
         }
         let duration = self.lv_ticks(caster, &BLOODRAGE_V.duration, lvl).max(1);
         let kind = self.laid_mod(Ef::BLOODRAGE, caster, lvl);
-        self.apply_ability_stat_mod(caster, kind, Some(caster), Ab::BLOODRAGE, Some(duration));
+        self.lay_stat_mod(caster, kind, caster, Ab::BLOODRAGE, duration);
         WENT_OFF
     }
 
@@ -101,7 +102,7 @@ impl World {
 
         if self.alive(on) {
             let debuff = Mk::state(Ef::BLOODSEEKER_RUPTURE, ModFlags::NONE);
-            self.apply_ability_mod(on, debuff, Some(caster), Ab::RUPTURE, Some(duration));
+            self.lay_mod(on, debuff, caster, Ab::RUPTURE, duration);
             let pos = self.pos(on).unwrap_or(Vec2::ZERO);
             self.bloodseeker.ruptures.retain(|r| r.target != on);
             if self.bloodseeker.ruptures.len() >= MAX_RUPTURES {
@@ -297,29 +298,24 @@ impl World {
             }
             if rite.silence_ticks > 0 && self.alive(enemy) {
                 let silence = Mk::state(Ef::SILENCED, ModFlags::SILENCED);
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     silence,
-                    Some(rite.owner),
+                    rite.owner,
                     Ab::BLOOD_RITE,
-                    Some(rite.silence_ticks),
+                    rite.silence_ticks,
                 );
             }
         }
     }
 
     fn tick_ruptures(&mut self) {
-        if self.bloodseeker.ruptures.is_empty() {
-            return;
-        }
-        let tracks = std::mem::take(&mut self.bloodseeker.ruptures);
-        let mut kept = Vec::with_capacity(tracks.len());
-        for mut tr in tracks {
+        retain_state!(self.bloodseeker.ruptures, |tr| {
             if !self.alive(tr.target) || !self.has_effect(tr.target, Ef::BLOODSEEKER_RUPTURE) {
-                continue;
+                return false;
             }
             let Some(pos) = self.pos(tr.target) else {
-                continue;
+                return false;
             };
             if pos != tr.last_pos {
                 let dist_raw = isqrt64(pos.distance_squared(tr.last_pos));
@@ -352,9 +348,8 @@ impl World {
             } else {
                 tr.beat_in -= 1;
             }
-            kept.push(tr);
-        }
-        self.bloodseeker.ruptures = kept;
+            true
+        });
     }
 
     fn tick_thirst(&mut self) {
@@ -404,7 +399,7 @@ impl World {
             haste_bp += bonus_bp * missing / span_pct;
             if hp_pct <= vis_pct {
                 let vis_mod = Mk::state(Ef::BLOODSEEKER_THIRST_VISION, ModFlags::NONE);
-                self.apply_ability_stat_mod(enemy, vis_mod, Some(owner), Ab::THIRST, Some(2));
+                self.lay_stat_mod(enemy, vis_mod, owner, Ab::THIRST, 2);
             }
         }
 
@@ -416,7 +411,7 @@ impl World {
                 Self::effect_stat(Ef::BLOODSEEKER_THIRST_SPEED, &laying)
             };
             let speed_mod = Mk::stat_mod(Ef::BLOODSEEKER_THIRST_SPEED, haste.delta, ModFlags::NONE);
-            self.apply_ability_stat_mod(owner, speed_mod, Some(owner), Ab::THIRST, Some(2));
+            self.lay_stat_mod(owner, speed_mod, owner, Ab::THIRST, 2);
         } else {
             self.clear_thirst_speed(owner);
         }

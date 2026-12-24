@@ -19,12 +19,6 @@ use dotaoss_core::heroes::zeus::data::{
 };
 
 impl World {
-    pub(crate) fn wears_effect(&self, unit: Entity, effect: EffectId) -> bool {
-        self.modifiers
-            .get(unit)
-            .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == effect))
-    }
-
     /// Static Field innate: deals `damage_health_pct`% of target's current HP as Magical damage.
     pub(crate) fn apply_static_field(&mut self, caster: Entity, target: Entity) {
         self.apply_static_field_share(caster, target, 100);
@@ -196,12 +190,12 @@ impl World {
     fn stun_with_bolt(&mut self, caster: Entity, lvl: usize, victim: Entity) -> Hit {
         let bolt = &ZUUS_LIGHTNING_BOLT_V;
         let stun = self.lv_ticks(caster, &bolt.ministun_duration, lvl);
-        self.apply_ability_mod(
+        self.lay_mod(
             victim,
             ModifierKind::Stunned,
-            Some(caster),
+            caster,
             AbilityId::LIGHTNING_BOLT,
-            Some(stun),
+            stun,
         );
         Hit::spell_damage(
             Some(caster),
@@ -330,13 +324,7 @@ impl World {
         for v in cands.into_iter().take(max_targets) {
             self.apply_static_field(caster, v);
             self.magic_hit(caster, AbilityId::HEAVENLY_JUMP, v, dmg);
-            self.apply_ability_mod(
-                v,
-                slow_mod,
-                Some(caster),
-                AbilityId::HEAVENLY_JUMP,
-                Some(slow_dur),
-            );
+            self.lay_mod(v, slow_mod, caster, AbilityId::HEAVENLY_JUMP, slow_dur);
         }
     }
 
@@ -453,7 +441,7 @@ impl World {
         if !self.alive(caster) || !self.has_shard(caster) {
             return None;
         }
-        if self.wears_effect(caster, EffectId::ZEUS_LIGHTNING_HANDS) {
+        if self.has_effect(caster, EffectId::ZEUS_LIGHTNING_HANDS) {
             self.remove_effect(
                 caster,
                 crate::game::RemovalReason::Replaced,
@@ -501,7 +489,7 @@ impl World {
         {
             return;
         }
-        if !self.wears_effect(attacker, EffectId::ZEUS_LIGHTNING_HANDS)
+        if !self.has_effect(attacker, EffectId::ZEUS_LIGHTNING_HANDS)
             || !self.kind.get(target).is_some_and(|&k| {
                 !kind_def(k).structure && k != UnitKind::Ward && k != UnitKind::Courier
             })

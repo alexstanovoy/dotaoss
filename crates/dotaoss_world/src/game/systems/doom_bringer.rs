@@ -16,7 +16,7 @@ use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
     AbilityState, CastCx, CastResult, HitEffect, IdleState, Landed, Modifier, RemovalReason,
-    WENT_OFF, World, plain,
+    WENT_OFF, World, plain, retain_state,
 };
 use dotaoss_core::heroes::doom_bringer::data::{
     DOOM_BRINGER_DEVOUR_V, DOOM_BRINGER_DOOM_V, DOOM_BRINGER_INFERNAL_BLADE_V,
@@ -163,12 +163,12 @@ impl World {
         // Apply digestion buff (`modifier_doom_bringer_devour`, 66s = 1980 ticks) and schedule bonus gold.
         let digest_ticks = ticks_of_ms(66_000);
         let bonus_gold = self.lv_int(caster, &DOOM_BRINGER_DEVOUR_V.bonus_gold, idx);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::stat_mod_stackable(EffectId::DEVOUR, StatDelta::ZERO, ModFlags::NONE),
-            Some(caster),
+            caster,
             AbilityId::DEVOUR,
-            Some(digest_ticks),
+            digest_ticks,
         );
         self.doom_bringer.devour_payouts.push(DevourPayout {
             unit: caster,
@@ -426,12 +426,12 @@ impl World {
             let idx = usize::from(level).min(3);
             let data = &DOOM_BRINGER_INFERNAL_BLADE_V;
             let stun = self.lv_ticks(by, &data.ministun_duration, idx).max(1);
-            self.apply_ability_mod(
+            self.lay_mod(
                 on,
                 ModifierKind::Stunned,
-                Some(by),
+                by,
                 AbilityId::INFERNAL_BLADE,
-                Some(stun),
+                stun,
             );
             let max_hp = self.stats.get(on).map_or(Fixed::ZERO, |s| s.max_hp);
             let pct_milli = i64::from(self.lv(by, &data.burn_damage_pct, idx).0);
@@ -604,12 +604,12 @@ impl World {
         let does_break = self.lv_int(caster, &data.does_break, idx) > 0;
 
         if self_cast {
-            self.apply_ability_mod(
+            self.lay_mod(
                 caster,
                 ModifierKind::state(EffectId::DOOM_AURA_SELF, ModFlags::NONE),
-                Some(caster),
+                caster,
                 AbilityId::DOOM,
-                Some(dur),
+                dur,
             );
         } else {
             self.dispel(
@@ -653,7 +653,7 @@ impl World {
         if does_break {
             flags = flags.and(ModFlags::BROKEN);
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             ModifierKind::periodic(
                 EffectId::DOOM,
@@ -666,9 +666,9 @@ impl World {
                 dotaoss_core::PeriodicStats::ZERO,
                 flags,
             ),
-            Some(caster),
+            caster,
             AbilityId::DOOM,
-            Some(dur),
+            dur,
         );
     }
 
@@ -715,8 +715,7 @@ impl World {
     fn pay_devour_payouts(&mut self) {
         if !self.doom_bringer.devour_payouts.is_empty() {
             let mut due = Vec::new();
-            let mut payouts = std::mem::take(&mut self.doom_bringer.devour_payouts);
-            payouts.retain_mut(|p| {
+            retain_state!(self.doom_bringer.devour_payouts, |p| {
                 if p.ticks_left > 1 {
                     p.ticks_left -= 1;
                     true
@@ -725,7 +724,6 @@ impl World {
                     false
                 }
             });
-            self.doom_bringer.devour_payouts = payouts;
             for (unit, gold) in due {
                 if gold > 0
                     && let Some(seat) = self.seats.iter_mut().find(|s| s.unit == Some(unit))
@@ -764,8 +762,7 @@ impl World {
 
     fn tick_doom_auras(&mut self) {
         if !self.doom_bringer.doom_auras.is_empty() {
-            let mut auras = std::mem::take(&mut self.doom_bringer.doom_auras);
-            auras.retain_mut(|a| {
+            retain_state!(self.doom_bringer.doom_auras, |a| {
                 if a.ticks_left == 0 || !self.alive(a.carrier) {
                     return false;
                 }
@@ -809,7 +806,6 @@ impl World {
                 }
                 a.ticks_left > 0
             });
-            self.doom_bringer.doom_auras = auras;
         }
     }
 

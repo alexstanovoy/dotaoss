@@ -17,7 +17,7 @@ use dotaoss_proto::{
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Entity, Event, GroundZone, IdleState, StatBonus, Tree, WENT_OFF, World,
-    push_bounded, wire_id,
+    push_bounded, retain_state, wire_id,
 };
 use dotaoss_core::heroes::furion::data::{
     FURION_CURSE_OF_THE_FOREST_V, FURION_FORCE_OF_NATURE_V, FURION_SPIRIT_OF_THE_FOREST_V,
@@ -173,7 +173,7 @@ impl World {
                 kind: BarrierKind::All,
                 remaining: barrier,
             };
-            self.apply_ability_stat_mod(np, shield, Some(np), Ab::TELEPORTATION, Some(buff_dur));
+            self.lay_stat_mod(np, shield, np, Ab::TELEPORTATION, buff_dur);
         }
         WENT_OFF
     }
@@ -422,13 +422,7 @@ impl World {
             let root_ticks = chain.scepter_min_ticks + (span * bounce) / denom;
             if root_ticks > 0 {
                 let root = Mk::state(Ef::WRATH_OF_NATURE_ENTANGLE, ModFlags::ROOTED);
-                self.apply_ability_stat_mod(
-                    target,
-                    root,
-                    Some(chain.caster),
-                    Ab::WRATH_OF_NATURE,
-                    Some(root_ticks),
-                );
+                self.lay_stat_mod(target, root, chain.caster, Ab::WRATH_OF_NATURE, root_ticks);
             }
         }
     }
@@ -537,13 +531,7 @@ impl World {
             dotaoss_core::PeriodicStats::of(slow),
             ModFlags::NONE,
         );
-        self.apply_ability_stat_mod(
-            target,
-            curse,
-            Some(attacker),
-            Ab::CURSE_OF_THE_FOREST,
-            Some(dur),
-        );
+        self.lay_stat_mod(target, curse, attacker, Ab::CURSE_OF_THE_FOREST, dur);
     }
 
     #[inline(never)]
@@ -552,8 +540,7 @@ impl World {
             return;
         }
         let now = self.tick;
-        let mut chains = std::mem::take(&mut self.furion.wrath_chains);
-        chains.retain_mut(|chain| {
+        retain_state!(self.furion.wrath_chains, |chain| {
             if now < chain.next_bounce_tick {
                 return true;
             }
@@ -564,7 +551,6 @@ impl World {
             self.pass_wrath_target(chain, next);
             true
         });
-        self.furion.wrath_chains = chains;
     }
 
     /// The base attack damage bonus uses trees around the victim at attack launch.

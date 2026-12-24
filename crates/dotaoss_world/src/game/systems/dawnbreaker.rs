@@ -1,6 +1,7 @@
 //! Dawnbreaker (`npc_dota_hero_dawnbreaker`) abilities: Break of Dawn (innate),
 //! Starbreaker, Celestial Hammer & Converge, Luminosity, and Solar Guardian & Land.
 
+use super::cast_helpers::unit_direction;
 use dotaoss_core::heroes::dawnbreaker::FLARE_LINGER;
 use dotaoss_core::heroes::dawnbreaker::stats::StarbreakerForm;
 use dotaoss_core::{
@@ -26,23 +27,6 @@ use dotaoss_core::heroes::dawnbreaker::data::{
     DAWNBREAKER_FIRE_WREATH_V as STARBREAKER_V, DAWNBREAKER_LUMINOSITY_V as LUMINOSITY_V,
     DAWNBREAKER_SOLAR_GUARDIAN_V as SOLAR_GUARDIAN_V,
 };
-
-/// Normalizes `to - from` into a unit `Vec2` direction vector (falling back to `facing`).
-fn unit_dir(from: Vec2, to: Vec2, facing: dotaoss_proto::Angle) -> Vec2 {
-    if to == from {
-        return point_ahead(Vec2::ZERO, facing, Fixed::ONE);
-    }
-    let delta = to - from;
-    let len = isqrt64(delta.length_squared()).max(1);
-    Vec2 {
-        x: Fixed {
-            raw: (i64::from(delta.x.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
-        },
-        y: Fixed {
-            raw: (i64::from(delta.y.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
-        },
-    }
-}
 
 /// Whether what moved `from` one spot `to` another leaves a flare there: half a flare's radius
 /// from the last one, and the first at once.
@@ -94,7 +78,7 @@ impl World {
         if let Some(t) = self.transform.get_mut(caster) {
             t.facing = aim_facing;
         }
-        let dir = unit_dir(from, to, aim_facing);
+        let dir = unit_direction(from, to, aim_facing);
         let total_ticks = self
             .lv_ticks(caster, &STARBREAKER_V.duration, level)
             .clamp(3, u32::from(u16::MAX)) as u16;
@@ -136,16 +120,16 @@ impl World {
                 .max(0);
             let floor = min_ms.min(before_ms);
             let flags = ModFlags::DEBUFF_IMMUNE;
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 caster,
                 Mk::stat_mod(
                     Ef::STARBREAKER_CASTER,
                     self.laid_stat(Ef::STARBREAKER_CASTER, caster, level).delta,
                     flags,
                 ),
-                Some(caster),
+                caster,
                 Ab::STARBREAKER,
-                Some(u32::from(total_ticks) + 1),
+                u32::from(total_ticks) + 1,
             );
             self.ensure_stats(caster);
             let after_ms = self.stats.get(caster).map_or(0, |s| s.move_speed.to_int());
@@ -158,22 +142,22 @@ impl World {
                         .with_stacks(flat_cut);
                     Self::effect_stat(Ef::STARBREAKER_CASTER, &laying).delta
                 };
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     caster,
                     Mk::stat_mod(Ef::STARBREAKER_CASTER, floored, flags),
-                    Some(caster),
+                    caster,
                     Ab::STARBREAKER,
-                    Some(u32::from(total_ticks) + 1),
+                    u32::from(total_ticks) + 1,
                 );
                 self.ensure_stats(caster);
             }
         } else {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 caster,
                 Mk::stat_mod(Ef::STARBREAKER_CASTER, StatDelta::ZERO, ModFlags::NONE),
-                Some(caster),
+                caster,
                 Ab::STARBREAKER,
-                Some(u32::from(total_ticks) + 1),
+                u32::from(total_ticks) + 1,
             );
             self.forget_walk(caster);
         }
@@ -260,7 +244,7 @@ impl World {
         to: Vec2,
     ) -> Vec2 {
         let fallback = self.facing_of(caster);
-        let dir = unit_dir(from, to, fallback);
+        let dir = unit_direction(from, to, fallback);
         let max_range = rules::units(self.lv_int(caster, &CELESTIAL_HAMMER_V.range, level).max(1));
         if to == from {
             clamp_to_map(Vec2 {
@@ -337,7 +321,7 @@ impl World {
         let needed = self
             .lv_int(attacker, &LUMINOSITY_V.attack_count, idx)
             .max(1) as u16;
-        let stacks = self.luminosity_stacks(attacker);
+        let stacks = self.stacks_of(attacker, Ef::LUMINOSITY_BUFF);
         if stacks >= needed {
             let mult = self.lv_int(attacker, &LUMINOSITY_V.bonus_damage, idx);
             if mult > boost.crit_pct {
@@ -345,22 +329,6 @@ impl World {
             }
             boost.critical = true;
         }
-    }
-
-    fn luminosity_stacks(&self, unit: Entity) -> u16 {
-        self.modifiers
-            .get(unit)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::Stacks {
-                        effect: Ef::LUMINOSITY_BUFF,
-                        stacks,
-                        ..
-                    } => Some(stacks),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0)
     }
 
     /// E — Luminosity on-attack-landed: accumulates stacks or consumes empowered crit buff to heal
@@ -386,7 +354,7 @@ impl World {
         let needed = self
             .lv_int(attacker, &LUMINOSITY_V.attack_count, idx)
             .max(1) as u16;
-        let stacks = self.luminosity_stacks(attacker);
+        let stacks = self.stacks_of(attacker, Ef::LUMINOSITY_BUFF);
 
         if stacks >= needed {
             // Consume Luminosity buff and heal self + nearby allied heroes.
@@ -604,14 +572,14 @@ impl World {
         g.airborne = true;
         let dur = u32::from(g.airtime_left) + 2;
         self.handoff_forced_motion_to_owner(caster);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::Marker {
                 effect: Ef::SOLAR_GUARDIAN_AIR,
             },
-            Some(caster),
+            caster,
             Ab::SOLAR_GUARDIAN,
-            Some(dur),
+            dur,
         );
         self.forget_walk(caster);
         self.ensure_stats(caster);
@@ -669,14 +637,14 @@ impl World {
         for enemy in enemies {
             self.magic_hit(g.owner, Ab::SOLAR_GUARDIAN, enemy, g.land_damage);
             if self.alive(enemy) {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     Mk::Marker {
                         effect: Ef::SOLAR_GUARDIAN_STUN,
                     },
-                    Some(g.owner),
+                    g.owner,
                     Ab::SOLAR_GUARDIAN,
-                    Some(g.land_stun_ticks),
+                    g.land_stun_ticks,
                 );
             }
         }
@@ -1113,12 +1081,12 @@ impl World {
                 Self::effect_stat(Ef::BREAK_OF_DAWN, &laying).delta
             };
             let damage_bp = dawn.damage_bp;
-            self.apply_ability_mod(
+            self.lay_mod(
                 unit,
                 Mk::stat_mod(Ef::BREAK_OF_DAWN, dawn, ModFlags::NONE),
-                Some(unit),
+                unit,
                 Ab::BREAK_OF_DAWN,
-                Some(2),
+                2,
             );
             if held_bp != Some(damage_bp) {
                 self.ensure_stats(unit);

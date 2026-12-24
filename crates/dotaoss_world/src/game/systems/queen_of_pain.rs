@@ -160,13 +160,7 @@ impl World {
             since: self.tick,
             scepter_scream,
         };
-        self.apply_ability_stat_mod(
-            proj.target,
-            kind,
-            Some(proj.owner),
-            ab,
-            Some(duration_ticks),
-        );
+        self.lay_stat_mod(proj.target, kind, proj.owner, ab, duration_ticks);
     }
 
     /// Emits a Scream of Pain centered on `origin_hero` at Queen of Pain's current Scream of Pain
@@ -281,7 +275,7 @@ impl World {
         for victim in self.area_targets(AreaQuery::enemies(side, center, radius, Pierce::NoBkb)) {
             self.magic_hit(caster, ab, victim, damage);
             if silence_ticks > 0 {
-                self.apply_ability_mod(victim, sil, Some(caster), ab, Some(silence_ticks));
+                self.lay_mod(victim, sil, caster, ab, silence_ticks);
             }
         }
     }

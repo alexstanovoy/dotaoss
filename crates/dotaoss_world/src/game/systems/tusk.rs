@@ -243,13 +243,7 @@ impl World {
 
         let buff = self.laid_mod(Ef::TUSK_DRINKING_BUDDIES_BUFF, caster, 0);
         for recipient in [caster, on] {
-            self.apply_ability_stat_mod(
-                recipient,
-                buff,
-                Some(caster),
-                Ab::DRINKING_BUDDIES,
-                Some(buff_ticks),
-            );
+            self.lay_stat_mod(recipient, buff, caster, Ab::DRINKING_BUDDIES, buff_ticks);
         }
         WENT_OFF
     }
@@ -312,17 +306,17 @@ impl World {
             .map_or(uc.from, |(start, end)| uc.to - (end - start));
         // The slow outlasts the flight by its whole duration.
         let slow_ticks = air_ticks + self.lv_ticks(caster, &WALRUS_KICK_V.slow_duration, 0);
-        self.apply_ability_mod(
+        self.lay_mod(
             on,
             Mk::Marker {
                 effect: Ef::TUSK_WALRUS_KICK_AIR,
             },
-            Some(caster),
+            caster,
             Ab::WALRUS_KICK,
-            Some(air_ticks),
+            air_ticks,
         );
         let slow = self.laid_mod(Ef::TUSK_WALRUS_KICK_SLOW, caster, 0);
-        self.apply_ability_stat_mod(on, slow, Some(caster), Ab::WALRUS_KICK, Some(slow_ticks));
+        self.lay_stat_mod(on, slow, caster, Ab::WALRUS_KICK, slow_ticks);
         let facing = if from == uc.to {
             self.facing_of(caster)
         } else {
@@ -498,14 +492,14 @@ impl World {
         if !self.alive(target) {
             return;
         }
-        self.apply_ability_mod(
+        self.lay_mod(
             target,
             Mk::Marker {
                 effect: Ef::TUSK_WALRUS_PUNCH_AIR,
             },
-            Some(caster),
+            caster,
             Ab::WALRUS_PUNCH,
-            Some(air_ticks),
+            air_ticks,
         );
         self.ensure_stats(target);
     }
@@ -557,7 +551,7 @@ impl World {
             return;
         };
         if !self.blocks_instant_effect(on, false) {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 on,
                 Mk::stat_mod(
                     Ef::TUSK_TAG_TEAM_SLOW,
@@ -567,9 +561,9 @@ impl World {
                     },
                     ModFlags::NONE,
                 ),
-                Some(aura.owner),
+                aura.owner,
                 Ab::TAG_TEAM,
-                Some(aura.slow_ticks),
+                aura.slow_ticks,
             );
         }
     }
@@ -799,13 +793,7 @@ impl World {
                     .with_origin(ball.origin);
                     self.resolve_single_hit_now(hit);
                     if self.alive(other) && !self.is_spell_blocked(other, false) {
-                        self.apply_ability_stat_mod(
-                            other,
-                            Mk::Stunned,
-                            Some(ball.owner),
-                            Ab::SNOWBALL,
-                            Some(stun),
-                        );
+                        self.lay_stat_mod(other, Mk::Stunned, ball.owner, Ab::SNOWBALL, stun);
                     }
                 }
                 if let Some(reflection) = shield.reflection {
@@ -822,13 +810,7 @@ impl World {
             }
             self.magic_hit(ball.owner, Ab::SNOWBALL, other, dmg);
             if !self.is_spell_blocked(other, false) {
-                self.apply_ability_stat_mod(
-                    other,
-                    Mk::Stunned,
-                    Some(ball.owner),
-                    Ab::SNOWBALL,
-                    Some(stun),
-                );
+                self.lay_stat_mod(other, Mk::Stunned, ball.owner, Ab::SNOWBALL, stun);
             }
         }
         released
@@ -881,14 +863,14 @@ impl World {
     }
 
     fn apply_snowball_hide(&mut self, caster: Entity, unit: Entity, ticks: u32) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             unit,
             Mk::Marker {
                 effect: Ef::TUSK_SNOWBALL_MOVEMENT,
             },
-            Some(caster),
+            caster,
             Ab::SNOWBALL,
-            Some(ticks.max(1)),
+            ticks.max(1),
         );
     }
 
@@ -933,14 +915,14 @@ impl World {
                     true,
                 );
                 for v in victims {
-                    self.apply_ability_mod(
+                    self.lay_mod(
                         v,
                         Mk::Marker {
                             effect: Ef::TUSK_TAG_TEAM,
                         },
-                        Some(aura.owner),
+                        aura.owner,
                         Ab::TAG_TEAM,
-                        Some(2),
+                        2,
                     );
                 }
             }
@@ -975,12 +957,12 @@ impl World {
                 if !self.is_hero_or_creep_hero(enemy) || self.blocks_instant_effect(enemy, false) {
                     continue;
                 }
-                self.apply_ability_mod(
+                self.lay_mod(
                     enemy,
                     Mk::stat_mod(Ef::TUSK_BITTER_CHILL_SLOW, slow, ModFlags::NONE),
-                    Some(owner),
+                    owner,
                     Ab::BITTER_CHILL,
-                    Some(2),
+                    2,
                 );
             }
         }

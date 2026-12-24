@@ -11,7 +11,7 @@ use super::cadence::period_of;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Dispel as DispelTarget, DispelPower, IdleState, Modifier, WENT_OFF, World,
-    push_bounded,
+    push_bounded, retain_state,
 };
 use dotaoss_core::heroes::largo::data::{
     LARGO_AMPHIBIAN_RHAPSODY_V, LARGO_CATCHY_LICK_V, LARGO_CROAK_OF_GENIUS_V, LARGO_ENCORE_V,
@@ -296,19 +296,7 @@ impl World {
     }
 
     pub(crate) fn groovin_stacks(&self, entity: Entity) -> u16 {
-        self.modifiers
-            .get(entity)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    ModifierKind::Stacks {
-                        effect: EffectId::LARGO_GROOVIN,
-                        stacks,
-                        ..
-                    } => Some(stacks),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0)
+        self.stacks_of(entity, EffectId::LARGO_GROOVIN)
     }
 
     /// Mana a cast of `id` costs less than its rank's: Largo's Groovin' song discount, and Spell
@@ -347,7 +335,7 @@ impl World {
 
     pub(crate) fn cast_catchy_lick(&mut self, cast: CastCx) -> CastResult {
         let (caster, level, target) = (cast.caster, cast.level, cast.target);
-        if let Some(rune) = self.lick_rune_target(caster, target) {
+        if let Some(rune) = self.rune_target(caster, AbilityId::CATCHY_LICK, target) {
             let adjust = self.consume_ability_charge(caster, AbilityId::CATCHY_LICK)?;
             self.start_lick_rune_pull(caster, rune, level)?;
             return Some(adjust);
@@ -397,29 +385,31 @@ impl World {
         ability: AbilityId,
         target: Target,
     ) -> bool {
-        ability == AbilityId::CATCHY_LICK && self.lick_rune_target(caster, target).is_some()
+        ability == AbilityId::CATCHY_LICK
+            && self
+                .rune_target(caster, AbilityId::CATCHY_LICK, target)
+                .is_some()
     }
 
-    pub(super) fn lick_rune_target(&self, caster: Entity, target: Target) -> Option<Entity> {
+    /// The rune `target` names, when `caster` may take it with `ability`: seen, free and in reach.
+    pub(super) fn rune_target(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        target: Target,
+    ) -> Option<Entity> {
         let Target::Unit(id) = target else {
             return None;
         };
         let rune = self.of_wire(id)?;
         let side = *self.team.get(caster)?;
-        let range = self.ability_cast_range(
-            caster,
-            AbilityId::CATCHY_LICK,
-            self.carried_level(caster, AbilityId::CATCHY_LICK),
-            false,
-        );
+        let level = self.carried_level(caster, ability);
+        let range = self.ability_cast_range(caster, ability, level, false);
+        let reach = rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER);
         (self.rune.contains(rune)
             && self.shows(side, rune)
             && !self.rune_is_dragged(rune)
-            && self.within_reach(
-                caster,
-                rune,
-                rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
-            ))
+            && self.within_reach(caster, rune, reach))
         .then_some(rune)
     }
 
@@ -445,8 +435,7 @@ impl World {
     }
 
     fn tick_lick_runes(&mut self) {
-        let mut pulls = std::mem::take(&mut self.largo.rune_pulls);
-        pulls.retain(|pull| {
+        retain_state!(self.largo.rune_pulls, |pull| {
             if !self.entities.contains(pull.rune) {
                 return false;
             }
@@ -466,12 +455,11 @@ impl World {
             });
             age < duration
         });
-        self.largo.rune_pulls = pulls;
     }
 
     fn grant_catchy_lick_regen(&mut self, caster: Entity, level: usize) {
         let dur = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.buff_duration, level);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             ModifierKind::stat_mod(
                 EffectId::LARGO_CATCHY_LICK_BUFF,
@@ -479,9 +467,9 @@ impl World {
                     .delta,
                 Default::default(),
             ),
-            Some(caster),
+            caster,
             AbilityId::CATCHY_LICK,
-            Some(dur),
+            dur,
         );
     }
 
@@ -553,12 +541,12 @@ impl World {
             true,
         ) {
             self.magic_hit(zone.caster, AbilityId::FROGSTOMP, enemy, dmg);
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 enemy,
                 ModifierKind::Stunned,
-                Some(zone.caster),
+                zone.caster,
                 AbilityId::FROGSTOMP,
-                Some(stun_ticks),
+                stun_ticks,
             );
         }
     }
@@ -577,12 +565,12 @@ impl World {
             crate::game::Radius::aoe(zone.radius),
             true,
         ) {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 enemy,
                 ModifierKind::stat_mod(EffectId::LARGO_FROGSTOMP_SLOW, slow, Default::default()),
-                Some(zone.caster),
+                zone.caster,
                 AbilityId::FROGSTOMP,
-                Some(2),
+                2,
             );
         }
     }
@@ -815,7 +803,7 @@ impl World {
         }
         let max_stacks = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.max_stacks, level) as u16;
         let linger = self.lv_ticks(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.stack_duration, level);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             ModifierKind::stacks_mod(
                 EffectId::LARGO_GROOVIN,
@@ -824,9 +812,9 @@ impl World {
                 max_stacks.max(1),
                 self.laid_stat(EffectId::LARGO_GROOVIN, caster, level).delta,
             ),
-            Some(caster),
+            caster,
             AbilityId::AMPHIBIAN_RHAPSODY,
-            Some(linger),
+            linger,
         );
         if !self.largo.groovin_casters.contains(&caster)
             && self.largo.groovin_casters.len() < MAX_LARGO_RHAPSODIES
@@ -965,12 +953,12 @@ impl World {
             lvl,
         );
         for ally in self.allies_in_radius(caster, pos, radius, true) {
-            self.apply_ability_mod(
+            self.lay_mod(
                 ally,
                 ModifierKind::stat_mod(EffectId::LARGO_DOUBLE_TIME_BUFF, haste, Default::default()),
-                Some(caster),
+                caster,
                 AbilityId::LARGO_SONG_DOUBLE_TIME,
-                Some(dur),
+                dur,
             );
             self.put_stat_modifier(
                 ally,
@@ -1107,23 +1095,17 @@ impl World {
     }
 
     fn tick_groovin_ally_armors(&mut self) {
-        if self.largo.groovin_casters.is_empty() {
-            return;
-        }
-        let casters = std::mem::take(&mut self.largo.groovin_casters);
-        let mut kept = Vec::with_capacity(casters.len());
-        for caster in casters {
+        retain_state!(self.largo.groovin_casters, |&mut caster| {
             if !self.alive(caster) || self.groovin_stacks(caster) == 0 {
-                continue;
+                return false;
             }
             let lvl = usize::from(
                 self.carried_level(caster, AbilityId::AMPHIBIAN_RHAPSODY)
                     .saturating_sub(1),
             );
             self.pulse_groovin_ally_armor(caster, lvl);
-            kept.push(caster);
-        }
-        self.largo.groovin_casters = kept;
+            true
+        });
     }
 
     fn pulse_groovin_ally_armor(&mut self, caster: Entity, lvl: usize) {
@@ -1142,16 +1124,16 @@ impl World {
         };
         let radius = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.radius, lvl);
         for ally in self.allies_in_radius(caster, pos, radius, false) {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 ally,
                 ModifierKind::stat_mod(
                     EffectId::LARGO_GROOVIN_ALLY_ARMOR,
                     ally_armor,
                     Default::default(),
                 ),
-                Some(caster),
+                caster,
                 AbilityId::AMPHIBIAN_RHAPSODY,
-                Some(15),
+                15,
             );
         }
     }

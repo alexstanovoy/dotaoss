@@ -31,13 +31,7 @@ impl World {
     }
 
     fn es_stun(&mut self, by: Entity, id: AbilityId, effect: EffectId, on: Entity, ticks: u32) {
-        self.apply_ability_mod(
-            on,
-            ModifierKind::Marker { effect },
-            Some(by),
-            id,
-            Some(ticks),
-        );
+        self.lay_mod(on, ModifierKind::Marker { effect }, by, id, ticks);
     }
 
     /// Casts Fissure: spawns an impassable wall, triggers Aftershock, pushes blocking units aside,
@@ -126,15 +120,15 @@ impl World {
         } else {
             0
         };
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             ModifierKind::EnchantTotem {
                 damage_pct,
                 cleave_pct,
             },
-            Some(caster),
+            caster,
             AbilityId::ENCHANT_TOTEM,
-            Some(rules::ENCHANT_TOTEM_DURATION_TICKS),
+            rules::ENCHANT_TOTEM_DURATION_TICKS,
         );
 
         if let Target::Pos(spot) = target

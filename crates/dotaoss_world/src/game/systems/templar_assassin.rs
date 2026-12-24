@@ -155,7 +155,7 @@ impl World {
         self.remove_effect(caster, RemovalReason::Replaced, Ef::REFRACTION_ABSORB);
         if shield > 0 {
             for _ in 0..stacks {
-                self.apply_ability_mod(
+                self.lay_mod(
                     caster,
                     Mk::Barrier {
                         effect: Ef::REFRACTION_ABSORB,
@@ -163,13 +163,13 @@ impl World {
                         kind: BarrierKind::All,
                         remaining: shield,
                     },
-                    Some(caster),
+                    caster,
                     Ab::REFRACTION,
-                    Some(dur),
+                    dur,
                 );
             }
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::stacks_mod(
                 Ef::REFRACTION_DAMAGE,
@@ -178,9 +178,9 @@ impl World {
                 stacks,
                 StatDelta::ZERO,
             ),
-            Some(caster),
+            caster,
             Ab::REFRACTION,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }
@@ -385,23 +385,17 @@ impl World {
         for victim in
             self.enemy_area_targets(owner, trap.pos, crate::game::Radius::aoe(radius), true)
         {
-            self.apply_ability_mod(
-                victim,
-                slow_dot,
-                Some(owner),
-                Ab::PSIONIC_TRAP,
-                Some(duration),
-            );
+            self.lay_mod(victim, slow_dot, owner, Ab::PSIONIC_TRAP, duration);
             if silence > 0 {
-                self.apply_ability_mod(
+                self.lay_mod(
                     victim,
                     Mk::Control {
                         control: Control::Silence,
                         effect: Ef::SILENCED,
                     },
-                    Some(owner),
+                    owner,
                     Ab::PSIONIC_TRAP,
-                    Some(silence),
+                    silence,
                 );
             }
             if extra > 0 {
@@ -613,21 +607,15 @@ impl World {
                 ..
             } = meld
             {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     victim,
                     meld_armor(armor_reduction),
-                    Some(by),
+                    by,
                     Ab::MELD,
-                    Some(u32::from(debuff_ticks)),
+                    u32::from(debuff_ticks),
                 );
                 if bash_ticks > 0 {
-                    self.apply_ability_stat_mod(
-                        victim,
-                        Mk::Stunned,
-                        Some(by),
-                        Ab::MELD,
-                        Some(u32::from(bash_ticks)),
-                    );
+                    self.lay_stat_mod(victim, Mk::Stunned, by, Ab::MELD, u32::from(bash_ticks));
                 }
             }
             self.hits.push_back(

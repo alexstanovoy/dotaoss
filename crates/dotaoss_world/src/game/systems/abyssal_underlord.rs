@@ -5,17 +5,20 @@
 //! - R — Fiend's Gate (`abyssal_underlord_dark_portal`)
 //! - Innate — Invading Force / Raid Boss (`abyssal_underlord_raid_boss`)
 
+use super::cast_helpers::dist_units;
 use dotaoss_core::{
     BarrierKind, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, clamp_to_map,
-    facing_towards, isqrt64, kind_def, point_ahead, point_along, rules as r,
+    facing_towards, kind_def, point_ahead, point_along, rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Period, Target, Team, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Period, Target, Team, UnitKind, Vec2,
 };
 
 use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CastCx, CastResult, Entity, IdleState, RemovalReason, WENT_OFF, World};
+use crate::game::{
+    CastCx, CastResult, Entity, IdleState, RemovalReason, WENT_OFF, World, retain_state,
+};
 use dotaoss_core::heroes::abyssal_underlord::data::{
     ABYSSAL_UNDERLORD_ATROPHY_AURA_V, ABYSSAL_UNDERLORD_DARK_PORTAL_V,
     ABYSSAL_UNDERLORD_FIRESTORM_V, ABYSSAL_UNDERLORD_PIT_OF_MALICE_V,
@@ -108,11 +111,6 @@ pub struct UnderlordState {
     pub atrophy_stacks: Vec<AtrophyStack>,
     pub portals: Vec<DarkPortalPair>,
     pub pit_roots: Vec<PitRoot>,
-}
-
-#[inline]
-fn dist_units(a: Vec2, b: Vec2) -> i32 {
-    (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32
 }
 
 impl World {
@@ -231,7 +229,7 @@ impl World {
                         dotaoss_core::PeriodicStats::ZERO,
                         ModFlags::NONE,
                     );
-                    self.apply_ability_mod(enemy, burn, Some(owner), Ab::FIRESTORM, Some(burn_dur));
+                    self.lay_mod(enemy, burn, owner, Ab::FIRESTORM, burn_dur);
                 }
             }
         }
@@ -312,12 +310,12 @@ impl World {
             true,
         ) {
             if slow.delta.move_speed_bp < 0 {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     Mk::stat_mod(Ef::PIT_OF_MALICE_SLOW, slow.delta, ModFlags::NONE),
-                    Some(pit.owner),
+                    pit.owner,
                     Ab::PIT_OF_MALICE,
-                    Some(15),
+                    15,
                 );
             }
             // Dota 7.42a (build 7029): a unit one pit rooted waits for the others as well.
@@ -333,13 +331,7 @@ impl World {
                 until: self.tick + interval,
             });
             let root = Mk::state(Ef::PIT_OF_MALICE_ROOT, ModFlags::ROOTED);
-            self.apply_ability_mod(
-                enemy,
-                root,
-                Some(pit.owner),
-                Ab::PIT_OF_MALICE,
-                Some(root_dur),
-            );
+            self.lay_mod(enemy, root, pit.owner, Ab::PIT_OF_MALICE, root_dur);
             if dmg > 0 {
                 self.magic_hit(pit.owner, Ab::PIT_OF_MALICE, enemy, dmg);
             }
@@ -537,7 +529,7 @@ impl World {
             Self::effect_stat(Ef::RAID_BOSS_BUFF, &laying)
         };
         let ms_buff = Mk::stat_mod(Ef::RAID_BOSS_BUFF, haste.delta, ModFlags::NONE);
-        self.apply_ability_mod(hero, ms_buff, Some(owner), Ab::RAID_BOSS, Some(dur));
+        self.lay_mod(hero, ms_buff, owner, Ab::RAID_BOSS, dur);
         if barrier_hp > 0 {
             let barrier = Mk::Barrier {
                 effect: Ef::RAID_BOSS_BARRIER,
@@ -545,7 +537,7 @@ impl World {
                 kind: BarrierKind::Physical,
                 remaining: barrier_hp,
             };
-            self.apply_ability_mod(hero, barrier, Some(owner), Ab::RAID_BOSS, Some(dur));
+            self.lay_mod(hero, barrier, owner, Ab::RAID_BOSS, dur);
         }
         self.ensure_stats(hero);
     }
@@ -652,12 +644,12 @@ impl World {
                 Self::effect_stat(Ef::ATROPHY_AURA_DAMAGE, &laying)
             };
             let buff = Mk::stat_mod(Ef::ATROPHY_AURA_DAMAGE, damage.delta, ModFlags::NONE);
-            self.apply_ability_mod(
+            self.lay_mod(
                 owner,
                 buff,
-                Some(owner),
+                owner,
                 Ab::ATROPHY_AURA,
-                Some(max_exp.saturating_sub(self.tick).max(1)),
+                max_exp.saturating_sub(self.tick).max(1),
             );
         } else {
             self.remove_effect(owner, RemovalReason::Expired, Ef::ATROPHY_AURA_DAMAGE);
@@ -705,22 +697,20 @@ impl World {
             for enemy in
                 self.enemy_area_targets(owner, pos, crate::game::Radius::aoe(radius), false)
             {
-                self.apply_ability_stat_mod(enemy, debuff, Some(owner), Ab::ATROPHY_AURA, Some(15));
+                self.lay_stat_mod(enemy, debuff, owner, Ab::ATROPHY_AURA, 15);
             }
         }
     }
 
     fn tick_atrophy_stacks(&mut self) {
         let mut expired_owners = Vec::new();
-        let mut stacks = std::mem::take(&mut self.underlord.atrophy_stacks);
-        stacks.retain(|s| {
+        retain_state!(self.underlord.atrophy_stacks, |s| {
             let keep = s.expires_tick > self.tick;
             if !keep && !expired_owners.contains(&s.owner) {
                 expired_owners.push(s.owner);
             }
             keep
         });
-        self.underlord.atrophy_stacks = stacks;
         for owner in expired_owners {
             self.sync_atrophy_damage_buff(owner);
         }
@@ -755,9 +745,8 @@ impl World {
     }
 
     fn tick_pits_of_malice(&mut self) {
-        let mut roots = std::mem::take(&mut self.underlord.pit_roots);
-        roots.retain(|root| root.until > self.tick && self.alive(root.target));
-        self.underlord.pit_roots = roots;
+        retain_state!(self.underlord.pit_roots, |root| root.until > self.tick
+            && self.alive(root.target));
         let mut pits = std::mem::take(&mut self.underlord.pits);
         let mut kept_pits = Vec::with_capacity(pits.len());
         for mut pit in pits.drain(..) {
@@ -774,8 +763,7 @@ impl World {
     }
 
     fn tick_dark_portals(&mut self) {
-        let mut portals = std::mem::take(&mut self.underlord.portals);
-        portals.retain_mut(|portal| {
+        retain_state!(self.underlord.portals, |portal| {
             if portal.remaining_ticks == 0 || !portal.endpoints.iter().all(|&end| self.alive(end)) {
                 self.close_fiends_gate(*portal);
                 return false;
@@ -784,7 +772,6 @@ impl World {
             portal.remaining_ticks -= 1;
             true
         });
-        self.underlord.portals = portals;
     }
 
     fn pulse_dark_portal_dps(&mut self, portal: &mut DarkPortalPair) {

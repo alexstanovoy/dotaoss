@@ -303,13 +303,7 @@ impl World {
             self.laid_stat(effect, caster, idx).delta,
             ModFlags::NONE,
         );
-        self.apply_ability_stat_mod(
-            uc.target,
-            mod_kind,
-            Some(caster),
-            AbilityId::FATES_EDICT,
-            Some(dur),
-        );
+        self.lay_stat_mod(uc.target, mod_kind, caster, AbilityId::FATES_EDICT, dur);
         WENT_OFF
     }
 
@@ -343,7 +337,7 @@ impl World {
             )
         });
         let interval = self.lv_ticks(caster, &data.tick_rate, idx).max(1);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             on,
             ModifierKind::periodic(
                 EffectId::ORACLE_PURIFYING_FLAMES,
@@ -360,9 +354,9 @@ impl World {
                 dotaoss_core::PeriodicStats::ZERO,
                 ModFlags::NONE,
             ),
-            Some(caster),
+            caster,
             AbilityId::PURIFYING_FLAMES,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }
@@ -407,7 +401,7 @@ impl World {
         heal_amp: i16,
     ) {
         for ally in self.allies_in_radius(caster, center, radius, true) {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 ally,
                 ModifierKind::stat_mod(
                     EffectId::ORACLE_RAIN_OF_DESTINY,
@@ -417,14 +411,14 @@ impl World {
                     },
                     ModFlags::NONE,
                 ),
-                Some(caster),
+                caster,
                 AbilityId::RAIN_OF_DESTINY,
-                Some(rules::AURA_LINGER_TICKS),
+                rules::AURA_LINGER_TICKS,
             );
         }
         for enemy in self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
         {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 enemy,
                 ModifierKind::stat_mod(
                     EffectId::ORACLE_RAIN_OF_DESTINY,
@@ -434,9 +428,9 @@ impl World {
                     },
                     ModFlags::NONE,
                 ),
-                Some(caster),
+                caster,
                 AbilityId::RAIN_OF_DESTINY,
-                Some(rules::AURA_LINGER_TICKS),
+                rules::AURA_LINGER_TICKS,
             );
         }
     }
@@ -626,13 +620,7 @@ impl World {
                 .into()
             }
         };
-        self.apply_ability_stat_mod(
-            unit,
-            kind,
-            Some(unit),
-            AbilityId::DIVINERS_DECK,
-            Some(duration),
-        );
+        self.lay_stat_mod(unit, kind, unit, AbilityId::DIVINERS_DECK, duration);
     }
 
     /// Damage hook for Oracle: resets Diviner's Deck (The Tower) barrier restore timer.

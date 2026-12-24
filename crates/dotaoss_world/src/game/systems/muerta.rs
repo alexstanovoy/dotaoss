@@ -114,7 +114,7 @@ const VEIL_STATES: ModFlags = ModFlags::ETHEREAL.and(ModFlags::PHASED);
 
 impl World {
     pub(crate) fn blocked_from_attacking_structures(&self, attacker: Entity) -> bool {
-        self.wears_effect(attacker, Ef::PIERCE_THE_VEIL)
+        self.has_effect(attacker, Ef::PIERCE_THE_VEIL)
     }
 
     pub(crate) fn attack_form_allows_target(&self, attacker: Entity, on: Entity) -> bool {
@@ -124,7 +124,7 @@ impl World {
 
     /// Whether `attacker` can target and hit Ethereal units (active or learned Pierce the Veil).
     pub(crate) fn can_attack_ethereal(&self, attacker: Entity) -> bool {
-        self.wears_effect(attacker, Ef::PIERCE_THE_VEIL)
+        self.has_effect(attacker, Ef::PIERCE_THE_VEIL)
             || (self.carried_level(attacker, Ab::PIERCE_THE_VEIL) > 0
                 && self.passive_active(attacker, Ab::PIERCE_THE_VEIL)
                 && !self.wears_illusion(attacker))
@@ -136,8 +136,8 @@ impl World {
         if self.structure(target) {
             return false;
         }
-        self.wears_effect(attacker, Ef::PIERCE_THE_VEIL)
-            || self.wears_effect(attacker, Ef::BEX_COSMIC_HORROR_BEHAVIOR)
+        self.has_effect(attacker, Ef::PIERCE_THE_VEIL)
+            || self.has_effect(attacker, Ef::BEX_COSMIC_HORROR_BEHAVIOR)
             || ((self.attack_immune(target) || self.attack_immune(attacker))
                 && self.can_attack_ethereal(attacker))
     }
@@ -254,12 +254,12 @@ impl World {
             if let Some(mod_kind) = modifier
                 && modifier_ticks > 0
             {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     proj.target,
                     mod_kind,
-                    Some(proj.owner),
+                    proj.owner,
                     Ab::DEAD_SHOT,
-                    Some(modifier_ticks),
+                    modifier_ticks,
                 );
             }
         }
@@ -547,12 +547,12 @@ impl World {
         if let Some(mod_kind) = modifier
             && modifier_ticks > 0
         {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 proj.target,
                 mod_kind,
-                Some(proj.owner),
+                proj.owner,
                 Ab::SPECTRAL_SLUG,
-                Some(modifier_ticks),
+                modifier_ticks,
             );
         }
         self.spectral_slug_knockback(proj);
@@ -569,16 +569,16 @@ impl World {
         let dur = self.lv_ticks(caster, &MUERTA_PIERCE_THE_VEIL_V.duration, lvl);
         let transform = self.lv_ticks(caster, &MUERTA_PIERCE_THE_VEIL_V.transform_duration, lvl);
         let total_dur = dur.saturating_add(transform);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::PIERCE_THE_VEIL,
                 self.laid_stat(Ef::PIERCE_THE_VEIL, caster, lvl).delta,
                 VEIL_STATES.and(ModFlags::STUNNED),
             ),
-            Some(caster),
+            caster,
             Ab::PIERCE_THE_VEIL,
-            Some(total_dur),
+            total_dur,
         );
         let pct = self.sync_pierce_the_veil_lifesteal(caster, Some(total_dur), -1);
         self.muerta
@@ -652,20 +652,7 @@ impl World {
         let max_stacks = self
             .lv_int(bearer, &MUERTA_SUPERNATURAL_V.max_stacks, 0)
             .clamp(1, i32::from(u16::MAX)) as u16;
-        let prev = self
-            .modifiers
-            .get(bearer)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::Stacks {
-                        effect: Ef::SUPERNATURAL_STACKS,
-                        stacks,
-                        ..
-                    } => Some(stacks),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0);
+        let prev = self.stacks_of(bearer, Ef::SUPERNATURAL_STACKS);
         let next = prev.saturating_add(1).min(max_stacks);
         self.apply_ability_stat_mod(
             bearer,
@@ -892,13 +879,7 @@ impl World {
             let is_hero = self.kind.get(other) == Some(&UnitKind::Hero);
             if is_hero {
                 if r.fear_ticks > 0 {
-                    self.apply_ability_stat_mod(
-                        other,
-                        fear_mod,
-                        Some(r.owner),
-                        Ab::DEAD_SHOT,
-                        Some(r.fear_ticks),
-                    );
+                    self.lay_stat_mod(other, fear_mod, r.owner, Ab::DEAD_SHOT, r.fear_ticks);
                 }
                 if !r.pierces_heroes {
                     stopped = true;
@@ -979,12 +960,12 @@ impl World {
             let hull = self.hull.get(enemy).map_or(Fixed::ZERO, |h| h.bound);
             // Aura slow inside outer ring (attaches dormantly during Debuff Immunity).
             if epos.within(z.center, aura_r + hull) {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     slow_mod,
-                    Some(z.owner),
+                    z.owner,
                     Ab::THE_CALLING,
-                    Some(15), // 0.5s aura linger
+                    15, // 0.5s aura linger
                 );
             }
             self.hit_calling_revenants(
@@ -1025,12 +1006,12 @@ impl World {
             }
             self.magic_hit(z.owner, Ab::THE_CALLING, enemy, z.damage);
             if z.silence_ticks > 0 {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     silence_mod,
-                    Some(z.owner),
+                    z.owner,
                     Ab::THE_CALLING,
-                    Some(z.silence_ticks),
+                    z.silence_ticks,
                 );
             }
         }

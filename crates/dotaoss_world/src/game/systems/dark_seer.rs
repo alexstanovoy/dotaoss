@@ -17,7 +17,7 @@ use crate::game::{
     MAX_DARK_SEER_ILLUSIONS_PER_OWNER, MAX_PENDING_PUNCH_ILLUSIONS, MAX_PUNCH_SAMPLES,
     MAX_PUNCH_TRAILS, MAX_SURGE_TRAILS, MAX_VACUUM_PULLS, MAX_WALLS, MAX_WALLS_PER_OWNER,
     PendingPunchIllusion, PunchSample, PunchTrail, RemovalReason, ReplicaWall, SurgeTrail,
-    VacuumPull, WENT_OFF, World, ZoneDef, push_bounded,
+    VacuumPull, WENT_OFF, World, ZoneDef, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::dark_seer::data::{
     DARK_SEER_AGGRANDIZE_V as AGGRANDIZE_V, DARK_SEER_ION_SHELL_V as ION_SHELL_V,
@@ -79,12 +79,12 @@ impl World {
             let immune = self.is_debuff_immune(victim)
                 || self.stats.get(victim).is_some_and(|s| s.spell_immune);
             if !immune && self.alive(victim) {
-                self.apply_ability_mod(
+                self.lay_mod(
                     victim,
                     Mk::state(Ef::DARK_SEER_VACUUM, ModFlags::STUNNED),
-                    Some(caster),
+                    caster,
                     Ab::VACUUM,
-                    Some(duration.saturating_add(1)),
+                    duration.saturating_add(1),
                 );
                 self.dark_seer.pulls.retain(|p| p.victim != victim);
                 push_bounded(
@@ -121,7 +121,7 @@ impl World {
         let dur = self.lv_ticks(caster, &ION_SHELL_V.duration, level).max(1);
         let pulse_dmg = (i64::from(dps) * i64::from(interval) / i64::from(rules::TICKS_PER_SECOND))
             .max(1) as i32;
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             uc.target,
             Mk::periodic(
                 Ef::DARK_SEER_ION_SHELL,
@@ -134,9 +134,9 @@ impl World {
                 dotaoss_core::PeriodicStats::ZERO,
                 ModFlags::NONE,
             ),
-            Some(caster),
+            caster,
             Ab::ION_SHELL,
-            Some(dur),
+            dur,
         );
         Some(cd)
     }
@@ -240,15 +240,15 @@ impl World {
     }
 
     fn apply_surge_haste(&mut self, caster: Entity, ally: Entity, dur: u32) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             ally,
             Mk::state(
                 Ef::DARK_SEER_SURGE,
                 ModFlags::PHASED.and(ModFlags::UNSLOWABLE),
             ),
-            Some(caster),
+            caster,
             Ab::SURGE,
-            Some(dur),
+            dur,
         );
     }
 
@@ -370,12 +370,12 @@ impl World {
             && !self.is_debuff_immune(on)
             && !self.stats.get(on).is_some_and(|s| s.spell_immune)
         {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 on,
                 Mk::state(Ef::DARK_SEER_NORMAL_PUNCH_STUN, ModFlags::STUNNED),
-                Some(by),
+                by,
                 Ab::NORMAL_PUNCH,
-                Some(stun_ticks),
+                stun_ticks,
             );
             if let Some(from) = self.pos(by) {
                 // Normal Punch moves the victim at 350 units per second (7.42a).
@@ -622,16 +622,10 @@ impl World {
     }
 
     fn tick_pending_punch_illusions(&mut self) {
-        if self.dark_seer.pending_illusions.is_empty() {
-            return;
-        }
-        let pending = std::mem::take(&mut self.dark_seer.pending_illusions);
-        let mut kept = Vec::with_capacity(pending.len());
-        for mut item in pending {
+        retain_state!(self.dark_seer.pending_illusions, |item| {
             if item.delay_ticks > 1 {
                 item.delay_ticks -= 1;
-                kept.push(item);
-                continue;
+                return true;
             }
             if self.entities.contains(item.owner) && self.entities.contains(item.victim) {
                 self.spawn_dark_seer_replica(
@@ -644,8 +638,8 @@ impl World {
                     Ab::NORMAL_PUNCH,
                 );
             }
-        }
-        self.dark_seer.pending_illusions = kept;
+            false
+        });
     }
 
     fn tick_replica_walls(&mut self) {
@@ -685,7 +679,7 @@ impl World {
                 continue;
             }
             // Wall of Replica has SPELL_IMMUNITY_ENEMIES_YES: slow pierces Debuff Immunity.
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 e,
                 Mk::stat_mod(
                     Ef::DARK_SEER_WALL_SLOW,
@@ -695,9 +689,9 @@ impl World {
                     },
                     ModFlags::NONE,
                 ),
-                Some(wall.owner),
+                wall.owner,
                 Ab::WALL_OF_REPLICA,
-                Some(wall.slow_ticks),
+                wall.slow_ticks,
             );
             if !wall.replicas.iter().any(|&(v, _)| v == e) {
                 if wall.wall_damage > 0 {

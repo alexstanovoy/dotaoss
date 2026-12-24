@@ -57,14 +57,14 @@ impl World {
         };
         let dur = self.lv_ticks(caster, duration, level);
         let slow = self.laid_mod(EffectId::NIGHT_STALKER_VOID, caster, level);
-        self.apply_ability_mod(victim, slow, Some(caster), AbilityId::VOID, Some(dur));
+        self.lay_mod(victim, slow, caster, AbilityId::VOID, dur);
         if night {
-            self.apply_ability_mod(
+            self.lay_mod(
                 victim,
                 ModifierKind::Stunned,
-                Some(caster),
+                caster,
                 AbilityId::VOID,
-                Some(VOID_NIGHT_MINISTUN_TICKS),
+                VOID_NIGHT_MINISTUN_TICKS,
             );
         }
         self.ensure_stats(victim);
@@ -74,7 +74,7 @@ impl World {
     #[inline(never)]
     pub(crate) fn clear_dark_ascension_on_reset(&mut self, entity: Entity) {
         if self.has_ability_slot(entity, AbilityId::DARK_ASCENSION)
-            || self.wears_effect(entity, EffectId::DARK_ASCENSION)
+            || self.has_effect(entity, EffectId::DARK_ASCENSION)
         {
             self.dark_ascension_until = crate::game::DarkAscensionNight(0);
         }
@@ -246,7 +246,7 @@ impl World {
             .dark_ascension_until
             .0
             .max(self.tick.saturating_add(dur));
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::stat_mod(
                 EffectId::DARK_ASCENSION,
@@ -256,9 +256,9 @@ impl World {
                     .and(ModFlags::FLYING_VISION)
                     .and(ModFlags::FREE_PATHING),
             ),
-            Some(caster),
+            caster,
             AbilityId::DARK_ASCENSION,
-            Some(dur),
+            dur,
         );
         self.refresh_stats();
         WENT_OFF

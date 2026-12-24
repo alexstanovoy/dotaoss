@@ -41,7 +41,7 @@ impl World {
             buff,
             undispellable: false,
         };
-        self.apply_ability_mod(v, kind, Some(src), ab, Some(dt));
+        self.lay_mod(v, kind, src, ab, dt);
     }
 
     /// Casts Plasma Field: expanding/contracting ring (+ delayed L25 2nd ring at `-30%` damage).
@@ -450,12 +450,12 @@ impl World {
                             buff,
                             undispellable: true,
                         };
-                        self.apply_ability_stat_mod(
+                        self.lay_stat_mod(
                             other,
                             kind,
-                            Some(link.owner),
+                            link.owner,
                             AbilityId::STATIC_LINK,
-                            Some(link.drain_duration_ticks),
+                            link.drain_duration_ticks,
                         );
                     }
                 } else {

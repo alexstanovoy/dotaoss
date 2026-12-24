@@ -269,12 +269,12 @@ impl World {
             return;
         }
         let duration = self.lv_ticks(caster, &EARTH_SPIRIT_STONE_CALLER_V.buff_duration, 0);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             ModifierKind::state(EffectId::STONE_CALLER_BUFF, ModFlags::NONE),
-            Some(caster),
+            caster,
             AbilityId::STONE_CALLER,
-            Some(duration),
+            duration,
         );
     }
 
@@ -538,7 +538,7 @@ impl World {
             .filter(|&e| e != victim && self.alive(e) && self.is_magnetized_by(e, caster))
             .collect();
         for other in others {
-            self.apply_ability_stat_mod(other, kind, Some(caster), ability, Some(ticks));
+            self.lay_stat_mod(other, kind, caster, ability, ticks);
         }
     }
 
@@ -557,12 +557,12 @@ impl World {
             },
             ModFlags::NONE,
         );
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             slow_mod,
-            Some(caster),
+            caster,
             AbilityId::BOULDER_SMASH,
-            Some(slow_ticks),
+            slow_ticks,
         );
         self.propagate_to_magnetized(
             caster,
@@ -575,12 +575,12 @@ impl World {
 
     fn apply_geomagnetic_silence(&mut self, caster: Entity, victim: Entity, silence_ticks: u32) {
         let sil_mod = ModifierKind::state(EffectId::GEOMAGNETIC_GRIP_SILENCE, ModFlags::NONE);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             sil_mod,
-            Some(caster),
+            caster,
             AbilityId::GEOMAGNETIC_GRIP,
-            Some(silence_ticks),
+            silence_ticks,
         );
         self.propagate_to_magnetized(
             caster,
@@ -792,12 +792,12 @@ impl World {
         };
         let duration = self.lv_ticks(caster, &EARTH_SPIRIT_PETRIFY_V.duration, 0);
         let flags = ModFlags::REVEALED.when(!unit.allied);
-        self.apply_ability_mod(
+        self.lay_mod(
             unit.entity,
             ModifierKind::state(effect, flags),
-            Some(caster),
+            caster,
             AbilityId::PETRIFY,
-            Some(duration),
+            duration,
         );
         let shatter = self.petrify_shatter(caster, unit.entity);
         self.earth_spirit.petrifies.push(shatter);
@@ -1192,12 +1192,12 @@ impl World {
             }
             roll.hit.push(enemy);
             self.magic_hit(roll.caster, AbilityId::ROLLING_BOULDER, enemy, roll.damage);
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 enemy,
                 ModifierKind::Stunned,
-                Some(roll.caster),
+                roll.caster,
                 AbilityId::ROLLING_BOULDER,
-                Some(roll.stun_ticks),
+                roll.stun_ticks,
             );
             if self.is_hero(enemy) {
                 return Some(enemy);

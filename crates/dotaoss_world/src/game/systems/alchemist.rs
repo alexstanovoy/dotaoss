@@ -133,12 +133,12 @@ impl World {
                 explosion_ticks: explosion,
             },
         );
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             self.laid_mod(Ef::UNSTABLE_CONCOCTION_BREW, caster, lvl),
-            Some(caster),
+            caster,
             Ab::UNSTABLE_CONCOCTION,
-            Some(u32::from(explosion).saturating_add(1)),
+            u32::from(explosion).saturating_add(1),
         );
         WENT_OFF
     }
@@ -378,12 +378,12 @@ impl World {
                 Dk::Physical,
             );
             if stun_ticks > 0 {
-                self.apply_ability_mod(
+                self.lay_mod(
                     caster,
                     Mk::Stunned,
-                    Some(caster),
+                    caster,
                     Ab::UNSTABLE_CONCOCTION,
-                    Some(stun_ticks),
+                    stun_ticks,
                 );
             }
             self.ensure_stats(caster);
@@ -401,12 +401,12 @@ impl World {
                 Dk::Physical,
             );
             if stun_ticks > 0 {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     Mk::Stunned,
-                    Some(caster),
+                    caster,
                     Ab::UNSTABLE_CONCOCTION,
-                    Some(stun_ticks),
+                    stun_ticks,
                 );
             }
         }
@@ -489,28 +489,9 @@ impl World {
         else {
             return;
         };
-        let prev = self
-            .modifiers
-            .get(target)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::Stacks {
-                        effect: Ef::CORROSIVE_WEAPONRY,
-                        stacks,
-                        ..
-                    } => Some(stacks),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0);
+        let prev = self.stacks_of(target, Ef::CORROSIVE_WEAPONRY);
         *stacks = prev.saturating_add(*stacks).min(max_stacks);
-        self.apply_ability_stat_mod(
-            target,
-            kind,
-            Some(attacker),
-            Ab::CORROSIVE_WEAPONRY,
-            Some(ticks),
-        );
+        self.lay_stat_mod(target, kind, attacker, Ab::CORROSIVE_WEAPONRY, ticks);
     }
 
     /// D (Shard) — Berserk Potion: friendly-only projectile applying Basic Dispel, attack speed,
@@ -577,12 +558,12 @@ impl World {
         if let Some(mod_kind) = modifier
             && modifier_ticks > 0
         {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 proj.target,
                 mod_kind,
-                Some(proj.owner),
+                proj.owner,
                 Ab::BERSERK_POTION,
-                Some(modifier_ticks),
+                modifier_ticks,
             );
         }
     }
@@ -599,12 +580,12 @@ impl World {
         let transform_ticks =
             self.lv_ticks(caster, &ALCHEMIST_CHEMICAL_RAGE_V.transformation_time, lvl);
         if transform_ticks > 0 {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 caster,
                 Mk::Stunned,
-                Some(caster),
+                caster,
                 Ab::CHEMICAL_RAGE,
-                Some(transform_ticks),
+                transform_ticks,
             );
             self.alchemist.transforms.retain(|t| t.caster != caster);
             self.alchemist.transforms.push(ChemicalRageTransform {
@@ -620,12 +601,12 @@ impl World {
 
     fn grant_chemical_rage(&mut self, caster: Entity, lvl: usize) {
         let dur = self.lv_ticks(caster, &ALCHEMIST_CHEMICAL_RAGE_V.duration, lvl);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             self.laid_mod(Ef::CHEMICAL_RAGE, caster, lvl),
-            Some(caster),
+            caster,
             Ab::CHEMICAL_RAGE,
-            Some(dur),
+            dur,
         );
     }
 

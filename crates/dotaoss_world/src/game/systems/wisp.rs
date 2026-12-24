@@ -1,15 +1,16 @@
 //! Io (`npc_dota_hero_wisp`) abilities: Tether / Break Tether, Spirits / Spirits In /
 //! Spirits Out, Overcharge, Relocate, and Equilibrium (Innate).
 
+use super::cast_helpers::dist_units;
 use dotaoss_core::heroes::wisp::data::WISP_TETHER;
 use dotaoss_core::heroes::wisp::{SPIRIT_SPACING_BRADS, SPIRITS_START, spirit_turn_brads};
-use dotaoss_core::{ModFlags, ModifierKind, StatDelta, isqrt64, per_tick, point_ahead, rules};
+use dotaoss_core::{ModFlags, ModifierKind, StatDelta, per_tick, point_ahead, rules};
 use dotaoss_proto::{AbilityId, Angle, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     Candidates, CastCx, CastResult, Entity, IdleState, InstantAttackSpec, Landed, Modifier,
-    ModifierRuntime, RemovalReason, WENT_OFF, World, push_bounded,
+    ModifierRuntime, RemovalReason, WENT_OFF, World, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::wisp::data::{
     WISP_OVERCHARGE_V, WISP_RELOCATE_V, WISP_SPIRITS_V, WISP_TETHER_V,
@@ -23,11 +24,6 @@ pub const MAX_WISP_RELOCATES: usize = dotaoss_proto::game_limits::MAX_RELOCATE_W
 const TETHER_LATCH_STOP_DIST: i32 = 300;
 const SPIRIT_CREEP_TOUCH_COOLDOWN: u32 = 15;
 const MAX_SPIRIT_CREEP_TOUCHES: usize = 64;
-
-#[inline]
-fn dist_units(a: Vec2, b: Vec2) -> i32 {
-    (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32
-}
 
 fn point_to_segment_dist_sq(p: Vec2, a: Vec2, b: Vec2) -> i64 {
     let (ax, ay) = (i64::from(a.x.to_int()), i64::from(a.y.to_int()));
@@ -411,12 +407,12 @@ impl World {
             remaining_ticks: duration,
             ..SpiritOrbit::starting(caster, (index + 1) as u8, radius)
         });
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::state(EffectId::WISP_SPIRITS, ModFlags::NONE),
-            Some(caster),
+            caster,
             AbilityId::WISP_SPIRITS,
-            Some(duration),
+            duration,
         );
     }
 
@@ -461,12 +457,12 @@ impl World {
                 && self.is_hero_or_creep_hero(enemy)
                 && !self.wears_illusion(enemy)
             {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     ModifierKind::stat_mod(EffectId::WISP_SPIRITS_SLOW, slow, ModFlags::NONE),
-                    Some(caster),
+                    caster,
                     AbilityId::WISP_SPIRITS,
-                    Some(slow_dur),
+                    slow_dur,
                 );
             }
         }
@@ -761,12 +757,12 @@ impl World {
         slow: StatDelta,
         duration: u32,
     ) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             enemy,
             ModifierKind::stat_mod(EffectId::WISP_TETHER_SLOW, slow, ModFlags::NONE),
-            Some(caster),
+            caster,
             AbilityId::WISP_TETHER,
-            Some(duration),
+            duration,
         );
     }
 
@@ -839,9 +835,8 @@ impl World {
     }
 
     fn tick_wisp_spirits(&mut self, candidates: &Candidates) {
-        let mut orbits = std::mem::take(&mut self.wisp.spirits);
-        orbits.retain_mut(|orbit| self.step_spirit_orbit(orbit, candidates));
-        self.wisp.spirits = orbits;
+        retain_state!(self.wisp.spirits, |orbit| self
+            .step_spirit_orbit(orbit, candidates));
     }
 
     fn step_spirit_orbit(&mut self, orbit: &mut SpiritOrbit, candidates: &Candidates) -> bool {
@@ -971,9 +966,8 @@ impl World {
     }
 
     fn tick_wisp_relocates(&mut self) {
-        let mut relocates = std::mem::take(&mut self.wisp.relocates);
-        relocates.retain_mut(|relocate| self.step_wisp_relocate(relocate));
-        self.wisp.relocates = relocates;
+        retain_state!(self.wisp.relocates, |relocate| self
+            .step_wisp_relocate(relocate));
     }
 
     fn step_wisp_relocate(&mut self, relocate: &mut RelocateState) -> bool {
@@ -1007,12 +1001,12 @@ impl World {
             .lv_ticks(caster, &WISP_RELOCATE_V.return_time, level)
             .max(1);
         relocate.ticks_left = duration;
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::state(EffectId::WISP_RELOCATE_RETURN, ModFlags::NONE),
-            Some(caster),
+            caster,
             AbilityId::WISP_RELOCATE,
-            Some(duration),
+            duration,
         );
         true
     }

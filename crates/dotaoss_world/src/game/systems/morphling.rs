@@ -121,13 +121,7 @@ impl World {
         )
         .unwrap_or(0);
         let surge = own_mod(Ef::WAVEFORM);
-        self.apply_ability_mod(
-            caster,
-            surge,
-            Some(caster),
-            Ab::WAVEFORM,
-            Some(steps.max(1) + 1),
-        );
+        self.lay_mod(caster, surge, caster, Ab::WAVEFORM, steps.max(1) + 1);
         self.ensure_stats(caster);
         if self.morphling.waveforms.len() >= MAX_WAVEFORMS {
             self.morphling.waveforms.remove(0);
@@ -249,7 +243,7 @@ impl World {
         if stunned && self.lv_int(caster, castable_while_stunned, level) == 0 {
             return false;
         }
-        let was_on = self.has_morphling_effect(caster, effect);
+        let was_on = self.has_effect(caster, effect);
         self.remove_modifiers_where(
             caster,
             crate::game::RemovalReason::Replaced,
@@ -285,12 +279,6 @@ impl World {
     pub(crate) fn cast_shift_strength(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
         plain(self.cast_attribute_shift(caster, level, false))
-    }
-
-    pub(crate) fn has_morphling_effect(&self, unit: Entity, effect: Ef) -> bool {
-        self.modifiers
-            .get(unit)
-            .is_some_and(|on_it| on_it.active().any(|m| m.kind.effect_id() == effect))
     }
 }
 
@@ -336,7 +324,7 @@ impl World {
         self.adopt_kez_stance(caster, uc.target);
         let duration = self.lv_ticks(caster, &d::MORPHLING_REPLICATE_V.duration, level);
         let worn = own_mod(Ef::MORPH);
-        self.apply_ability_mod(caster, worn, Some(caster), Ab::MORPH, Some(duration));
+        self.lay_mod(caster, worn, caster, Ab::MORPH, duration);
         let expires_at = self.tick + duration;
         self.morphling.forms.push(MorphForm {
             owner: caster,

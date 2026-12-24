@@ -21,7 +21,7 @@ use crate::game::carriers::Carrier;
 use crate::game::{
     AbilityBook, AbilityState, CastCx, CastResult, HudSlots, MAX_STEAL_FLIGHTS, MAX_STEAL_SOURCES,
     MAX_STOLEN_HISTORY_PER_THIEF, SlotProvenance, SpellStealFlight, StealSource, StolenCooldown,
-    WENT_OFF, World,
+    WENT_OFF, World, retain_growing_state,
 };
 
 /// A spell about to enter a thief's book.
@@ -359,10 +359,8 @@ impl World {
         self.rubick
             .history
             .retain(|held| held.active_until() > now && world.contains(held.thief));
-        let mut flights = std::mem::take(&mut self.rubick.flights);
-        flights.retain_mut(|flight| self.advance_steal_flight(flight));
-        flights.append(&mut self.rubick.flights);
-        self.rubick.flights = flights;
+        retain_growing_state!(self.rubick.flights, |flight| self
+            .advance_steal_flight(flight));
         self.lay_out_spell_steal_holders();
     }
 

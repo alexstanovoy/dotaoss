@@ -10,7 +10,7 @@ use crate::engine::Entity;
 use crate::game::{
     AreaQuery, CastCx, CastOrigin, CastResult, DiabolicEdict, Dispel, DispelPower,
     LightningStormChain, MAX_EDICTS, MAX_LIGHTNING_CHAINS, MAX_PULSE_NOVAS, Pierce, PulseNovaState,
-    Purpose, RemovalReason, SplitEarthPulse, WENT_OFF, World, level_of, push_bounded,
+    Purpose, RemovalReason, SplitEarthPulse, WENT_OFF, World, level_of, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::leshrac::data::{
     LESHRAC_DIABOLIC_EDICT_V as DIABOLIC_EDICT_V,
@@ -79,12 +79,12 @@ impl World {
             .lv_int(caster, &DIABOLIC_EDICT_V.targets, level)
             .clamp(1, 8) as u8;
 
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::stat_mod_stackable(Ef::LESHRAC_DIABOLIC_EDICT, StatDelta::ZERO, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::DIABOLIC_EDICT,
-            Some(total_ticks),
+            total_ticks,
         );
 
         push_bounded(
@@ -196,7 +196,7 @@ impl World {
         // Dota 7.42: non-piercing slow attaches dormantly through BKB (only spell-immune couriers
         // are excluded) so any remaining duration activates if BKB expires early.
         if self.alive(victim) && !self.is_spell_blocked(victim, false) && slow_ticks > 0 {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 victim,
                 Mk::stat_mod(
                     Ef::LESHRAC_LIGHTNING_STORM_SLOW,
@@ -206,9 +206,9 @@ impl World {
                     },
                     ModFlags::NONE,
                 ),
-                Some(caster),
+                caster,
                 Ab::LIGHTNING_STORM,
-                Some(slow_ticks),
+                slow_ticks,
             );
         }
     }
@@ -225,12 +225,12 @@ impl World {
             .lv_ticks(caster, &GREATER_LIGHTNING_STORM_V.duration, 0)
             .max(1);
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             self.laid_mod(Ef::LESHRAC_NIHILISM, caster, 0),
-            Some(caster),
+            caster,
             Ab::GREATER_LIGHTNING_STORM,
-            Some(duration),
+            duration,
         );
         WENT_OFF
     }
@@ -355,24 +355,13 @@ impl World {
             self.magic_hit(owner, Ab::SPLIT_EARTH, victim, damage);
             // The stun attaches dormantly through Avatar.
             if self.alive(victim) && !self.is_spell_blocked(victim, false) {
-                self.apply_ability_mod(
-                    victim,
-                    Mk::Stunned,
-                    Some(owner),
-                    Ab::SPLIT_EARTH,
-                    Some(stun_ticks),
-                );
+                self.lay_mod(victim, Mk::Stunned, owner, Ab::SPLIT_EARTH, stun_ticks);
             }
         }
     }
 
     fn tick_diabolic_edicts(&mut self) {
-        if self.leshrac.edicts.is_empty() {
-            return;
-        }
-        let edicts = std::mem::take(&mut self.leshrac.edicts);
-        let mut kept = Vec::with_capacity(edicts.len());
-        for mut edict in edicts {
+        retain_state!(self.leshrac.edicts, |edict| {
             // Diabolic Edict persists at Leshrac's death position if he is killed.
             if self.alive(edict.owner)
                 && let Some(pos) = self.pos(edict.owner)
@@ -423,19 +412,12 @@ impl World {
                     self.hits.push_back(hit);
                 }
             }
-            if edict.elapsed < edict.total_ticks {
-                kept.push(edict);
-            }
-        }
-        self.leshrac.edicts = kept;
+            edict.elapsed < edict.total_ticks
+        });
     }
 
     fn tick_lightning_chains(&mut self) {
-        if self.leshrac.chains.is_empty() {
-            return;
-        }
-        let mut chains = std::mem::take(&mut self.leshrac.chains);
-        chains.retain_mut(|chain| {
+        retain_state!(self.leshrac.chains, |chain| {
             // Count from the cast so the 250 ms jumps fall at ticks 8, 15, 23, ...
             chain.wait += 1;
             let first = dotaoss_core::Ms(chain.jump_delay).ticks().max(1);
@@ -483,7 +465,6 @@ impl World {
             chain.jumps_left -= 1;
             chain.jumps_left > 0
         });
-        self.leshrac.chains = chains;
     }
 
     fn tick_nihilism_auras(&mut self) {
@@ -492,7 +473,7 @@ impl World {
         let previously_disarmed: Vec<Entity> = self
             .entities
             .iter()
-            .filter(|&e| self.wears_effect(e, Ef::LESHRAC_NIHILISM_DEBUFF))
+            .filter(|&e| self.has_effect(e, Ef::LESHRAC_NIHILISM_DEBUFF))
             .collect();
         for victim in &previously_disarmed {
             self.remove_modifiers_where(*victim, RemovalReason::Expired, |h| {
@@ -503,7 +484,7 @@ impl World {
         let carriers: Vec<(Entity, Vec2)> = self
             .entities
             .iter()
-            .filter(|&e| self.alive(e) && self.wears_effect(e, Ef::LESHRAC_NIHILISM))
+            .filter(|&e| self.alive(e) && self.has_effect(e, Ef::LESHRAC_NIHILISM))
             .filter_map(|e| self.pos(e).map(|p| (e, p)))
             .collect();
         let mut touched = previously_disarmed;
@@ -519,12 +500,12 @@ impl World {
                 if !self.blocks_instant_effect(victim, false) {
                     self.dispel(victim, Dispel::Buffs, DispelPower::Basic);
                 }
-                self.apply_ability_mod(
+                self.lay_mod(
                     victim,
                     Mk::state(Ef::LESHRAC_NIHILISM_DEBUFF, ModFlags::DISARMED),
-                    Some(caster),
+                    caster,
                     Ab::GREATER_LIGHTNING_STORM,
-                    Some(2),
+                    2,
                 );
                 if !touched.contains(&victim) {
                     touched.push(victim);
@@ -537,15 +518,10 @@ impl World {
     }
 
     fn tick_pulse_novas(&mut self) {
-        if self.leshrac.pulse_novas.is_empty() {
-            return;
-        }
-        let novas = std::mem::take(&mut self.leshrac.pulse_novas);
-        let mut kept = Vec::with_capacity(novas.len());
-        for mut nova in novas {
+        retain_state!(self.leshrac.pulse_novas, |nova| {
             if !self.alive(nova.owner) || !self.is_pulse_nova_on(nova.owner) {
                 self.remove_effect(nova.owner, RemovalReason::Teardown, Ef::LESHRAC_PULSE_NOVA);
-                continue;
+                return false;
             }
             // Its waves are read live, at the rank and with the talents he has now. The resistance
             // it holds him in stays what it was as it was toggled on.
@@ -567,16 +543,15 @@ impl World {
                         RemovalReason::Consumed,
                         Ef::LESHRAC_PULSE_NOVA,
                     );
-                    continue;
+                    return false;
                 }
                 self.spend_mana(nova.owner, Fixed::from_int(drain));
                 self.emit_pulse_nova_wave(nova.owner, lvl);
                 nova.next_pulse_tick = self.tick.saturating_add(rules::TICKS_PER_SECOND);
             }
-            self.tick_pulse_nova_lightning(&mut nova, lvl);
-            kept.push(nova);
-        }
-        self.leshrac.pulse_novas = kept;
+            self.tick_pulse_nova_lightning(nova, lvl);
+            true
+        });
     }
 
     fn tick_pulse_nova_lightning(&mut self, nova: &mut PulseNovaState, lvl: usize) {

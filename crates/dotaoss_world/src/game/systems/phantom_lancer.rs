@@ -396,23 +396,11 @@ impl World {
         let banish_mod = Mk::Marker {
             effect: Ef::DOPPELGANGER_PHASE,
         };
-        self.apply_ability_stat_mod(
-            caster,
-            banish_mod,
-            Some(caster),
-            Ab::DOPPELGANGER,
-            Some(delay),
-        );
+        self.lay_stat_mod(caster, banish_mod, caster, Ab::DOPPELGANGER, delay);
         for &ill in gathered {
             self.disjoint(ill);
             self.call_off_aims_at(ill);
-            self.apply_ability_stat_mod(
-                ill,
-                banish_mod,
-                Some(caster),
-                Ab::DOPPELGANGER,
-                Some(delay),
-            );
+            self.lay_stat_mod(ill, banish_mod, caster, Ab::DOPPELGANGER, delay);
         }
     }
 
@@ -607,7 +595,7 @@ impl World {
         }
         self.reveal(caster, false);
         let invis = self.laid_mod(Ef::JUXTAPOSE_INVIS, caster, lvl);
-        self.apply_ability_mod(caster, invis, Some(caster), Ab::JUXTAPOSE, Some(invis_dur));
+        self.lay_mod(caster, invis, caster, Ab::JUXTAPOSE, invis_dur);
         self.call_off_aims_at(caster);
         self.ensure_stats(caster);
         self.spawn_juxtapose_illusion(caster, pos, lvl, false, None);

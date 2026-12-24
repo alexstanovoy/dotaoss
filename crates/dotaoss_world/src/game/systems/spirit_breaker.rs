@@ -2,13 +2,14 @@
 //! Planar Pocket (Aghanim's Shard), Empowering Haste (`spirit_breaker_bull_rush` innate),
 //! and Nether Strike.
 
+use super::cast_helpers::dist_units;
 use dotaoss_core::heroes::spirit_breaker::data::{
     SPIRIT_BREAKER_NETHER_STRIKE, SPIRIT_BREAKER_PLANAR_POCKET,
 };
 use dotaoss_core::heroes::spirit_breaker::stats::BullRushForm;
 use dotaoss_core::{
     BarrierKind, Dispel as CoreDispel, Laying, ModFlags, ModifierKind, Odds, StatDelta,
-    clamp_to_map, facing_towards, isqrt64, kind_def, move_towards, per_tick, point_along, rules,
+    clamp_to_map, facing_towards, kind_def, move_towards, per_tick, point_along, rules,
 };
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, UnitKind, Vec2,
@@ -29,20 +30,9 @@ const CHARGE_ARRIVAL_RADIUS: i32 = 150;
 const CHARGE_RETARGET_RADIUS: i32 = 4_000;
 const NETHER_STRIKE_OFFSET: i32 = 64;
 
-#[inline]
-fn dist_units(a: Vec2, b: Vec2) -> i32 {
-    (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32
-}
-
 impl World {
     pub(crate) fn is_charging_of_darkness(&self, unit: Entity) -> bool {
-        self.has_sb_effect(unit, EffectId::CHARGE_OF_DARKNESS)
-    }
-
-    fn has_sb_effect(&self, unit: Entity, effect: EffectId) -> bool {
-        self.modifiers
-            .get(unit)
-            .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == effect))
+        self.has_effect(unit, EffectId::CHARGE_OF_DARKNESS)
     }
 
     /// Q — Charge of Darkness: fixes sight on an enemy unit anywhere on the map and charges
@@ -267,16 +257,16 @@ impl World {
         let dur = self.lv_ticks(caster, &data.duration, level);
         let barrier = self.lv_int(caster, &data.damage_barrier, level);
 
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             self.laid_mod(EffectId::BULLDOZE, caster, level),
-            Some(caster),
+            caster,
             AbilityId::BULLDOZE,
-            Some(dur),
+            dur,
         );
 
         if barrier > 0 {
-            self.apply_ability_mod(
+            self.lay_mod(
                 caster,
                 ModifierKind::Barrier {
                     effect: EffectId::BULLDOZE_BARRIER,
@@ -284,9 +274,9 @@ impl World {
                     kind: BarrierKind::All,
                     remaining: barrier,
                 },
-                Some(caster),
+                caster,
                 AbilityId::BULLDOZE,
-                Some(dur),
+                dur,
             );
         }
         self.ensure_stats(caster);
@@ -861,7 +851,7 @@ impl World {
                 true,
             );
             for enemy in near {
-                if enemy != target && !self.has_sb_effect(enemy, EffectId::GREATER_BASH_KNOCKBACK) {
+                if enemy != target && !self.has_effect(enemy, EffectId::GREATER_BASH_KNOCKBACK) {
                     self.apply_greater_bash(caster, enemy, gb_lvl, 1);
                 }
             }

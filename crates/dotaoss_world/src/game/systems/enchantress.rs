@@ -7,8 +7,9 @@
 //! - R — Untouchable (`enchantress_untouchable`)
 //! - Innate — Rabble-Rouser (`enchantress_rabblerouser`)
 
+use super::cast_helpers::dist_units;
 use dotaoss_core::{
-    ModFlags, ModifierKind as Mk, beats, clamp_to_map, isqrt64, kind_def, point_ahead, rules as r,
+    ModFlags, ModifierKind as Mk, beats, clamp_to_map, kind_def, point_ahead, rules as r,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind,
@@ -18,7 +19,7 @@ use dotaoss_proto::{
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     ActionPhase, ActionState, CastCx, CastResult, Dispel, DispelPower, Entity, HitEffect,
-    IdleState, RemovalReason, TimedSummon, UnitOrder, WENT_OFF, World,
+    IdleState, RemovalReason, TimedSummon, UnitOrder, WENT_OFF, World, retain_state,
 };
 use dotaoss_core::heroes::enchantress::data::{
     ENCHANTRESS_BUNNY_HOP_V, ENCHANTRESS_ENCHANT_V, ENCHANTRESS_IMPETUS_V,
@@ -76,11 +77,6 @@ pub struct EnchantressState {
     pub attendants: Vec<AttendantsCloud>,
     pub little_friends: Vec<LittleFriendOrder>,
     pub untouchable_windups: Vec<UntouchableWindup>,
-}
-
-#[inline]
-fn dist_units(a: Vec2, b: Vec2) -> i32 {
-    (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32
 }
 
 pub(crate) struct RabbleRouser {
@@ -302,7 +298,7 @@ impl World {
         let data = &ENCHANTRESS_ENCHANT_V;
         let duration = self.lv_ticks(caster, &data.slow_duration, level);
         let debuff = self.laid_mod(Ef::ENCHANT_SLOW, caster, level);
-        self.apply_ability_stat_mod(on, debuff, Some(caster), Ab::ENCHANT, Some(duration));
+        self.lay_stat_mod(on, debuff, caster, Ab::ENCHANT, duration);
     }
 
     fn evict_excess_enchanted_creeps(&mut self, c: Entity, creep: Entity, max_creeps: usize) {
@@ -373,8 +369,8 @@ impl World {
             bonus_hp,
         });
         let buff = self.laid_mod(Ef::ENCHANT_DOMINATE, c, lvl);
-        self.apply_ability_mod(creep, buff, Some(c), Ab::ENCHANT, Some(dom_dur));
-        self.apply_ability_stat_mod(creep, Mk::TimedLife, Some(c), Ab::ENCHANT, Some(dom_dur));
+        self.lay_mod(creep, buff, c, Ab::ENCHANT, dom_dur);
+        self.lay_stat_mod(creep, Mk::TimedLife, c, Ab::ENCHANT, dom_dur);
         if let (Some(h), Some(s)) = (self.health.get_mut(creep), self.stats.get(creep)) {
             h.hp = (hp_before + Fixed::from_int(bonus_hp - previous_bonus))
                 .clamp(Fixed::from_int(1), s.max_hp);
@@ -459,12 +455,12 @@ impl World {
         let interval = self.lv_ticks(c, &d.heal_interval, lvl).max(1);
         let buff = self.laid_mod(Ef::NATURES_ATTENDANTS, c, lvl);
         // Dota 7.42a: the buff lasts `heal_duration + heal_interval`, to the last pulse of the cloud.
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             c,
             buff,
-            Some(c),
+            c,
             Ab::NATURES_ATTENDANTS,
-            Some(dur.saturating_add(interval)),
+            dur.saturating_add(interval),
         );
 
         if self.enchantress.attendants.len() >= MAX_ATTENDANTS_CLOUDS {
@@ -615,13 +611,7 @@ impl World {
             dotaoss_core::ticks_of_ms((root_base + root_per * creeps.len() as i32).min(max_root))
                 .max(1);
         let root = Mk::state(Ef::LITTLE_FRIENDS_ROOT, ModFlags::NONE);
-        self.apply_ability_stat_mod(
-            uc.target,
-            root,
-            Some(c),
-            Ab::LITTLE_FRIENDS,
-            Some(root_ticks),
-        );
+        self.lay_stat_mod(uc.target, root, c, Ab::LITTLE_FRIENDS, root_ticks);
         self.frenzy_little_friends_creeps(c, uc.target, creeps);
         WENT_OFF
     }
@@ -637,7 +627,7 @@ impl World {
                 let evicted = self.enchantress.little_friends.remove(0);
                 self.end_little_friend(evicted);
             }
-            self.apply_ability_stat_mod(creep, frenzy, Some(c), Ab::LITTLE_FRIENDS, Some(dur));
+            self.lay_stat_mod(creep, frenzy, c, Ab::LITTLE_FRIENDS, dur);
             let last_seen = self
                 .can_see_of(creep, target)
                 .then(|| self.pos(target))
@@ -708,7 +698,7 @@ impl World {
         let idx = usize::from(lvl - 1).min(2);
         let dur = self.lv_ticks(target, &d.slow_duration, idx);
         let debuff = self.laid_mod(Ef::UNTOUCHABLE_SLOW, target, idx);
-        self.apply_ability_stat_mod(attacker, debuff, Some(target), Ab::UNTOUCHABLE, Some(dur));
+        self.lay_stat_mod(attacker, debuff, target, Ab::UNTOUCHABLE, dur);
         let windups = &mut self.enchantress.untouchable_windups;
         windups.retain(|windup| windup.attacker != attacker);
         windups.push(UntouchableWindup { attacker, target });
@@ -806,15 +796,13 @@ impl World {
         if self.enchantress.is_idle() {
             return;
         }
-        let mut enchanted = std::mem::take(&mut self.enchantress.enchanted);
-        enchanted.retain(|e| {
+        retain_state!(self.enchantress.enchanted, |e| {
             let alive = self.alive(e.creep) && self.entities.contains(e.owner);
             if !alive {
                 self.clear_caster_tornados(e.creep);
             }
             alive
         });
-        self.enchantress.enchanted = enchanted;
         self.tick_natures_attendants();
         self.tick_little_friends();
         self.tick_untouchable_windups();
@@ -874,8 +862,7 @@ impl World {
     }
 
     fn tick_little_friends(&mut self) {
-        let mut orders = std::mem::take(&mut self.enchantress.little_friends);
-        orders.retain_mut(|order| {
+        retain_state!(self.enchantress.little_friends, |order| {
             if self.tick >= order.until_tick
                 || !self.alive(order.creep)
                 || !self.alive(order.target)
@@ -888,7 +875,6 @@ impl World {
             }
             true
         });
-        self.enchantress.little_friends = orders;
     }
 
     #[inline(never)]
@@ -899,15 +885,13 @@ impl World {
         self.enchantress
             .untouchable_windups
             .retain(|windup| windup.attacker != entity && windup.target != entity);
-        let mut orders = std::mem::take(&mut self.enchantress.little_friends);
-        orders.retain(|order| {
+        retain_state!(self.enchantress.little_friends, |order| {
             let keep = order.owner != entity && order.creep != entity && order.target != entity;
             if !keep {
                 self.end_little_friend(*order);
             }
             keep
         });
-        self.enchantress.little_friends = orders;
         let mut creeps = std::mem::take(&mut self.enchantress.enchanted);
         let mut removed = Vec::new();
         creeps.retain(|e| {

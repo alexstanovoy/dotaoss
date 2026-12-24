@@ -18,7 +18,7 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Dispel, DispelPower, IdleState, Landed, Level, Modifier,
     ModifierAllegiance, ModifierExtra, Prefer, Radius, RemovalReason, StatBonus, UnitOrder,
-    WENT_OFF, World, plain, push_bounded, wire_id,
+    WENT_OFF, World, plain, push_bounded, retain_state, wire_id,
 };
 use dotaoss_core::heroes::wraith_king::data::{
     SKELETON_KING_BONE_GUARD_V as BONE_GUARD_V, SKELETON_KING_HELLFIRE_BLAST_V as HELLFIRE_BLAST_V,
@@ -94,13 +94,7 @@ impl World {
         let skel_buff = self.laid_mod(Ef::WRAITHFIRE_BLAST_SKELETON_BUFF, wk, lvl);
         let to = self.pos(on).unwrap_or(Vec2::ZERO);
         for skel in self.wk_skeletons_of(wk) {
-            self.apply_ability_mod(
-                skel,
-                skel_buff,
-                Some(wk),
-                Ab::WRAITHFIRE_BLAST,
-                Some(buff_ticks),
-            );
+            self.lay_mod(skel, skel_buff, wk, Ab::WRAITHFIRE_BLAST, buff_ticks);
             self.set_target(skel, on);
             self.set_order(
                 skel,
@@ -204,8 +198,7 @@ impl World {
 
     /// Raises the skeletons whose turn has come: a Bone Guard's rise one after another.
     fn raise_bone_guards(&mut self) {
-        let mut rising = std::mem::take(&mut self.wraith_king.rising);
-        rising.retain_mut(|guard| {
+        retain_state!(self.wraith_king.rising, |guard| {
             if guard.wait > 0 {
                 guard.wait -= 1;
             }
@@ -225,7 +218,6 @@ impl World {
             }
             guard.risen < guard.count
         });
-        self.wraith_king.rising = rising;
     }
 
     /// Spawns a skeleton of `wk`'s in its place of the ring round `center`: which one, of how many.
@@ -632,16 +624,16 @@ impl World {
             hp.hp = Fixed::ONE;
         }
         self.dispel(entity, Dispel::Debuffs, DispelPower::Basic);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             entity,
             Mk::WraithDelay {
                 killer: killer.map(wire_id),
                 attack_speed: bonus_as,
                 move_speed_pct: bonus_ms_pct,
             },
-            Some(wk),
+            wk,
             Ab::VAMPIRIC_SPIRIT,
-            Some(dur_ticks),
+            dur_ticks,
         );
         true
     }
@@ -723,13 +715,7 @@ impl World {
         let wraithfire = self.learned_rank(wk, Ab::WRAITHFIRE_BLAST);
         let slow_mod = self.laid_mod(Ef::REINCARNATE_SLOW, wk, lvl);
         for enemy in self.enemy_area_targets(wk, at, crate::game::Radius::aoe(radius), false) {
-            self.apply_ability_stat_mod(
-                enemy,
-                slow_mod,
-                Some(wk),
-                Ab::REINCARNATION,
-                Some(slow_ticks),
-            );
+            self.lay_stat_mod(enemy, slow_mod, wk, Ab::REINCARNATION, slow_ticks);
             if self.is_non_illusion_hero(enemy) {
                 if skel_per_hero > 0
                     && let (Some(bg_lvl), Some(epos)) = (bone_guard, self.pos(enemy))

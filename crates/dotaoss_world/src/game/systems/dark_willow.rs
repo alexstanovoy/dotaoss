@@ -14,6 +14,7 @@ use super::cadence::{beats, period_of, period_of_ms};
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Entity, IdleState, RemovalReason, WENT_OFF, World, push_bounded,
+    retain_state,
 };
 use dotaoss_core::heroes::dark_willow::data::{
     DARK_WILLOW_BEDLAM_V, DARK_WILLOW_BRAMBLE_MAZE_V, DARK_WILLOW_CURSED_CROWN_V,
@@ -290,7 +291,7 @@ impl World {
             .clamp(1, u32::from(u16::MAX)) as u16;
 
         self.disjoint(caster);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             ModifierKind::stat_mod(
                 EffectId::SHADOW_REALM_BUFF,
@@ -302,9 +303,9 @@ impl World {
                     ModFlags::NONE
                 },
             ),
-            Some(caster),
+            caster,
             AbilityId::SHADOW_REALM,
-            Some(duration),
+            duration,
         );
 
         self.dark_willow
@@ -370,14 +371,14 @@ impl World {
             .clamp(0, 16) as u8;
         let shard_radius = self.lv_int(caster, &DARK_WILLOW_CURSED_CROWN_V.shard_spawn_radius, idx);
 
-        self.apply_ability_mod(
+        self.lay_mod(
             uc.target,
             ModifierKind::Marker {
                 effect: EffectId::CURSED_CROWN,
             },
-            Some(caster),
+            caster,
             AbilityId::CURSED_CROWN,
-            Some(delay),
+            delay,
         );
         self.dark_willow
             .cursed_crowns
@@ -429,15 +430,15 @@ impl World {
                 true,
             );
             for e in enemies {
-                self.apply_ability_mod(
+                self.lay_mod(
                     e,
                     ModifierKind::Control {
                         control: Control::Stun,
                         effect: EffectId::STUNNED,
                     },
-                    Some(crown.caster),
+                    crown.caster,
                     AbilityId::CURSED_CROWN,
-                    Some(u32::from(crown.stun_ticks)),
+                    u32::from(crown.stun_ticks),
                 );
             }
         }
@@ -499,14 +500,14 @@ impl World {
             .lv_int(caster, &DARK_WILLOW_BEDLAM_V.target_count, idx)
             .clamp(1, 16) as u8;
 
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::Marker {
                 effect: EffectId::DARK_WILLOW_BEDLAM,
             },
-            Some(caster),
+            caster,
             AbilityId::BEDLAM,
-            Some(u32::from(duration)),
+            u32::from(duration),
         );
         self.dark_willow.bedlams.retain(|b| b.caster != caster);
         if self.dark_willow.bedlams.len() >= MAX_BEDLAMS {
@@ -646,7 +647,7 @@ impl World {
         }
         let bramble_interval = (rules::TICKS_PER_SECOND / 2).max(1) as u16;
         for (caster, victim, latch_ticks, dmg_per_tick) in bramble_hits {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 victim,
                 ModifierKind::periodic(
                     EffectId::BRAMBLE_MAZE_ROOT,
@@ -659,22 +660,20 @@ impl World {
                     dotaoss_core::PeriodicStats::ZERO,
                     ModFlags::NONE,
                 ),
-                Some(caster),
+                caster,
                 AbilityId::BRAMBLE_MAZE,
-                Some(u32::from(latch_ticks)),
+                u32::from(latch_ticks),
             );
         }
     }
 
     fn tick_shadow_realms(&mut self) {
         let mut phased = Vec::new();
-        let realms = std::mem::take(&mut self.dark_willow.shadow_realms);
-        let mut kept = Vec::with_capacity(realms.len());
-        for mut realm in realms {
+        retain_state!(self.dark_willow.shadow_realms, |realm| {
             if !self.alive(realm.caster)
                 || !self.has_effect(realm.caster, EffectId::SHADOW_REALM_BUFF)
             {
-                continue;
+                return false;
             }
             if realm.fade_left > 0 {
                 realm.fade_left -= 1;
@@ -682,9 +681,8 @@ impl World {
                     phased.push(realm.caster);
                 }
             }
-            kept.push(realm);
-        }
-        self.dark_willow.shadow_realms = kept;
+            true
+        });
         for caster in phased {
             if let Some(mods) = self.modifiers.get_mut(caster)
                 && let Some(held) = mods
@@ -797,14 +795,14 @@ impl World {
             if imp.impact_damage > 0 {
                 self.magic_hit(imp.caster, AbilityId::TERRORIZE, e, imp.impact_damage);
             }
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 e,
                 ModifierKind::Marker {
                     effect: EffectId::DARK_WILLOW_FEAR,
                 },
-                Some(imp.caster),
+                imp.caster,
                 AbilityId::TERRORIZE,
-                Some(u32::from(imp.fear_ticks)),
+                u32::from(imp.fear_ticks),
             );
         }
     }

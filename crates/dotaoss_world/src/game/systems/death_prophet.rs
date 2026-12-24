@@ -72,7 +72,7 @@ impl World {
                 buff,
                 undispellable: false,
             };
-            self.apply_ability_stat_mod(v, k, Some(o), ab, Some(u32::from(slow_ticks)));
+            self.lay_stat_mod(v, k, o, ab, u32::from(slow_ticks));
         }
     }
 
@@ -131,7 +131,7 @@ impl World {
         self.death_prophet
             .push_siphon(c, on, dps, pct, stolen, br, self.tick, dur as u16);
         let k = Mk::SpiritSiphon { attack_slow: slow };
-        self.apply_ability_stat_mod(on, k, Some(c), ab, Some(dur));
+        self.lay_stat_mod(on, k, c, ab, dur);
         self.sync_siphon_buff(c);
         Some(adjust)
     }
@@ -235,7 +235,7 @@ impl World {
             r::units(radius),
             Pierce::NoBkb,
         )) {
-            self.apply_ability_mod(unit, silence, Some(owner), Ab::SILENCE, Some(duration));
+            self.lay_mod(unit, silence, owner, Ab::SILENCE, duration);
         }
     }
 

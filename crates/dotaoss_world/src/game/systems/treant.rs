@@ -25,7 +25,7 @@ use super::hitting::DamageBasis;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     AreaQuery, CastCx, CastResult, Category, CooldownAdjust, IdleState, Landed, Pierce,
-    RemovalReason, Tree, WENT_OFF, World, push_bounded,
+    RemovalReason, Tree, WENT_OFF, World, push_bounded, retain_state,
 };
 
 const MAX_VINE_CASTS: usize = 512;
@@ -306,8 +306,7 @@ impl World {
     }
 
     fn tick_leech_heals(&mut self) {
-        let mut heals = std::mem::take(&mut self.treant.leech_heals);
-        heals.retain_mut(|heal| {
+        retain_state!(self.treant.leech_heals, |heal| {
             let Some(aim) = self.pos(heal.ally).filter(|_| self.alive(heal.ally)) else {
                 self.finish_linear_flight(heal.body, heal.at, None, FlightEnd::Expired);
                 return false;
@@ -321,7 +320,6 @@ impl World {
             self.heal_from_ability(heal.owner, heal.ally, Ab::LEECH_SEED, heal.amount);
             false
         });
-        self.treant.leech_heals = heals;
     }
 
     fn leech_allies_near(&self, caster: Entity, center: Vec2, radius: i32) -> Vec<Entity> {
@@ -362,13 +360,7 @@ impl World {
         let control = Mk::Marker {
             effect: Ef::LEECH_SEED,
         };
-        self.apply_ability_stat_mod(
-            victim,
-            control,
-            Some(caster),
-            Ab::LEECH_SEED,
-            Some(duration),
-        );
+        self.lay_stat_mod(victim, control, caster, Ab::LEECH_SEED, duration);
         let flat = self.lv_int(caster, &data.flat_heal, lvl);
         let pct = self.lv_int(caster, &data.leech_heal, lvl);
         let pulses = self
@@ -542,7 +534,7 @@ impl World {
         let threshold = self.lv_int(caster, &d.damage_block_threshold, lvl).max(0);
         let buff = self.laid_mod(Ef::LIVING_ARMOR, caster, lvl);
         for u in recipients {
-            self.apply_ability_stat_mod(u, buff, Some(caster), Ab::LIVING_ARMOR, Some(dur));
+            self.lay_stat_mod(u, buff, caster, Ab::LIVING_ARMOR, dur);
             self.put_living_armor_block(caster, u, block_base, block_loss, threshold);
         }
         WENT_OFF
@@ -683,26 +675,14 @@ impl World {
         );
         for victim in self.enemy_area_targets(caster, from, crate::game::Radius::aoe(radius), true)
         {
-            self.apply_ability_stat_mod(
-                victim,
-                debuff,
-                Some(caster),
-                Ab::OVERGROWTH,
-                Some(duration),
-            );
+            self.lay_stat_mod(victim, debuff, caster, Ab::OVERGROWTH, duration);
         }
         let bloom_duration = self.lv_ticks(caster, &data.bloom_duration, lvl);
         if bloom_duration > 0 {
             let bloom = Mk::Marker {
                 effect: Ef::SUPER_BLOOM,
             };
-            self.apply_ability_stat_mod(
-                caster,
-                bloom,
-                Some(caster),
-                Ab::OVERGROWTH,
-                Some(bloom_duration),
-            );
+            self.lay_stat_mod(caster, bloom, caster, Ab::OVERGROWTH, bloom_duration);
         }
         WENT_OFF
     }
@@ -814,7 +794,7 @@ impl World {
             let lockout = Mk::Marker {
                 effect: Ef::NATURES_GUISE_CD,
             };
-            self.apply_ability_mod(unit, lockout, Some(unit), Ab::NATURES_GUISE, Some(cd));
+            self.lay_mod(unit, lockout, unit, Ab::NATURES_GUISE, cd);
         }
     }
 
@@ -830,8 +810,7 @@ impl World {
     }
 
     fn tick_vine_casts(&mut self) {
-        let mut casts = std::mem::take(&mut self.treant.vine_casts);
-        casts.retain_mut(|cast| {
+        retain_state!(self.treant.vine_casts, |cast| {
             let age = self.tick.saturating_sub(cast.started);
             if age >= (cast.centers.len() - 1) as u32 * cast.creation + cast.duration {
                 return false;
@@ -841,7 +820,6 @@ impl World {
             }
             true
         });
-        self.treant.vine_casts = casts;
     }
 
     fn pulse_vine_cast(&mut self, cast: &mut VineCast, age: u32) {
@@ -878,12 +856,12 @@ impl World {
             ModFlags::NONE,
         );
         for victim in victims {
-            self.apply_ability_mod(
+            self.lay_mod(
                 victim,
                 slow,
-                Some(cast.owner),
+                cast.owner,
                 Ab::NATURES_GRASP,
-                Some(u32::from(interval.ticks_ceil()) + 1),
+                u32::from(interval.ticks_ceil()) + 1,
             );
             self.hits.push_back(crate::game::Hit::spell_damage(
                 Some(cast.owner),
@@ -901,12 +879,7 @@ impl World {
     }
 
     fn tick_leech_pulses(&mut self) {
-        if self.treant.leech_pulses.is_empty() {
-            return;
-        }
-        let pulses = std::mem::take(&mut self.treant.leech_pulses);
-        let mut keep = Vec::with_capacity(pulses.len());
-        for mut p in pulses {
+        retain_state!(self.treant.leech_pulses, |p| {
             if self.alive(p.target)
                 && let Some(tpos) = self.pos(p.target)
             {
@@ -914,15 +887,12 @@ impl World {
             }
             p.next_pulse_in = p.next_pulse_in.saturating_sub(1);
             if p.next_pulse_in == 0 {
-                self.launch_leech_heals(&p);
+                self.launch_leech_heals(p);
                 p.pulses_left = p.pulses_left.saturating_sub(1);
                 p.next_pulse_in = p.period.nearest_ticks();
             }
-            if p.pulses_left > 0 {
-                keep.push(p);
-            }
-        }
-        self.treant.leech_pulses = keep;
+            p.pulses_left > 0
+        });
     }
 
     fn near_guise_tree(&self, unit: Entity) -> bool {
@@ -951,7 +921,7 @@ impl World {
             },
             |index| self.treant.guise_grace[index],
         );
-        let locked = self.has_guise_effect(unit, Ef::NATURES_GUISE_CD);
+        let locked = self.has_effect(unit, Ef::NATURES_GUISE_CD);
         if near {
             state.walking |= !locked;
             state.ticks_left = self.lv_ticks(unit, &TREANT_NATURES_GUISE_V.grace_time, 0) as u16;
@@ -976,12 +946,6 @@ impl World {
         }
     }
 
-    fn has_guise_effect(&self, unit: Entity, effect: Ef) -> bool {
-        self.modifiers
-            .get(unit)
-            .is_some_and(|mods| mods.active().any(|held| held.kind.effect_id() == effect))
-    }
-
     fn set_guise_stats(&mut self, unit: Entity, near: bool, state: GuiseGrace) {
         let flags = if state.walking {
             ModFlags::TREE_WALKING
@@ -1000,7 +964,7 @@ impl World {
         };
         let modifier = Mk::stat_mod(Ef::NATURES_GUISE, delta, flags);
         if delta.move_speed_bp == 0 && flags == ModFlags::NONE {
-            if self.has_guise_effect(unit, Ef::NATURES_GUISE) {
+            if self.has_effect(unit, Ef::NATURES_GUISE) {
                 self.remove_stat_effect(unit, RemovalReason::Replaced, Ef::NATURES_GUISE);
             }
         } else if !self.wears(unit, modifier) {
@@ -1111,15 +1075,13 @@ impl World {
             self.treant.vine_casts.retain(|p| p.owner != entity);
             self.remove_eyes_where(|_, eye| eye.owner == entity);
             self.treant.leech_pulses.retain(|p| p.owner != entity);
-            let mut heals = std::mem::take(&mut self.treant.leech_heals);
-            heals.retain(|heal| {
+            retain_state!(self.treant.leech_heals, |heal| {
                 let ends = heal.owner == entity;
                 if ends {
                     self.finish_linear_flight(heal.body, heal.at, None, FlightEnd::Expired);
                 }
                 !ends
             });
-            self.treant.leech_heals = heals;
         }
     }
 }

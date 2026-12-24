@@ -21,7 +21,7 @@ use dotaoss_proto::{
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Def, IdleState, Purpose, RemovalReason, UnitOrder, WENT_OFF, WaveArrival,
-    World,
+    World, retain_state,
 };
 use dotaoss_core::heroes::rattletrap::data::{
     RATTLETRAP_BATTERY_ASSAULT_V, RATTLETRAP_HOOKSHOT_V, RATTLETRAP_JETPACK_V,
@@ -110,11 +110,11 @@ impl World {
     }
 
     pub(crate) fn has_overclocking(&self, unit: Entity) -> bool {
-        self.wears_effect(unit, Ef::OVERCLOCKING)
+        self.has_effect(unit, Ef::OVERCLOCKING)
     }
 
     pub(crate) fn jetpack_flying(&self, unit: Entity) -> bool {
-        self.wears_effect(unit, Ef::JETPACK)
+        self.has_effect(unit, Ef::JETPACK)
     }
 
     /// Whether `unit` has a Jetpack to switch on or off.
@@ -161,12 +161,12 @@ impl World {
         }
         let d = &RATTLETRAP_BATTERY_ASSAULT_V;
         let dur = self.lv_ticks(c, &d.duration, lvl);
-        self.apply_ability_mod(
+        self.lay_mod(
             c,
             Mk::state(Ef::BATTERY_ASSAULT, ModFlags::NONE),
-            Some(c),
+            c,
             Ab::BATTERY_ASSAULT,
-            Some(dur),
+            dur,
         );
         self.rattletrap.battery.retain(|b| b.unit != c);
         self.rattletrap.battery.push(BatteryAssaultState {
@@ -235,12 +235,12 @@ impl World {
             Some(hits),
             MAX_COGS_PER_OWNER,
         );
-        self.apply_ability_mod(
+        self.lay_mod(
             unit,
             Mk::state(Ef::POWER_COG, ModFlags::NONE),
-            Some(owner),
+            owner,
             Ab::POWER_COGS,
-            Some(duration),
+            duration,
         );
         Cog {
             unit,
@@ -343,12 +343,12 @@ impl World {
             return None;
         }
         let dur = self.lv_ticks(c, &RATTLETRAP_OVERCLOCKING_V.buff_duration, 0);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             c,
             Mk::state(Ef::OVERCLOCKING, ModFlags::NONE),
-            Some(c),
+            c,
             Ab::OVERCLOCKING,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }
@@ -360,12 +360,12 @@ impl World {
         }
         let dur = self.lv_ticks(unit, &RATTLETRAP_OVERCLOCKING_V.debuff_duration, 0);
         if dur > 0 {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 unit,
                 self.laid_mod(Ef::OVERCLOCKING_DEBUFF, unit, 0),
-                Some(unit),
+                unit,
                 Ab::OVERCLOCKING,
-                Some(dur),
+                dur,
             );
         }
     }
@@ -397,7 +397,7 @@ impl World {
 
     fn take_off(&mut self, unit: Entity, ticks: u32) {
         let flight = self.jetpack_flight(unit);
-        self.apply_ability_stat_mod(unit, flight, Some(unit), Ab::JETPACK, Some(ticks));
+        self.lay_stat_mod(unit, flight, unit, Ab::JETPACK, ticks);
     }
 
     fn jetpack_flight(&self, unit: Entity) -> dotaoss_core::DeltaModifier {
@@ -560,8 +560,7 @@ impl World {
     fn tick_jetpacks(&mut self) {
         // Dota 7.42a build 6997: Jetpack moves the flying hero forward along its facing even
         // without an active move order.
-        let mut jetpacks = std::mem::take(&mut self.rattletrap.jetpacks);
-        jetpacks.retain(|jetpack| {
+        retain_state!(self.rattletrap.jetpacks, |jetpack| {
             // A flight a dispel cut short takes the rest of the Jetpack with it.
             let unit = jetpack.unit;
             let cut_short = jetpack.flying && !self.jetpack_flying(unit);
@@ -602,13 +601,11 @@ impl World {
             }
             true
         });
-        self.rattletrap.jetpacks = jetpacks;
     }
 
     fn tick_battery_assault(&mut self) {
-        let mut battery = std::mem::take(&mut self.rattletrap.battery);
-        battery.retain_mut(|pulse| {
-            if !self.alive(pulse.unit) || !self.wears_effect(pulse.unit, Ef::BATTERY_ASSAULT) {
+        retain_state!(self.rattletrap.battery, |pulse| {
+            if !self.alive(pulse.unit) || !self.has_effect(pulse.unit, Ef::BATTERY_ASSAULT) {
                 return false;
             }
             pulse.next_pulse_in = pulse.next_pulse_in.saturating_sub(1);
@@ -622,7 +619,6 @@ impl World {
             }
             true
         });
-        self.rattletrap.battery = battery;
     }
 
     fn fire_battery_assault(&mut self, pulse: BatteryAssaultState) {
@@ -667,18 +663,17 @@ impl World {
                 .max(1)
         };
         self.magic_hit(caster, Ab::BATTERY_ASSAULT, target, base * multiplier);
-        self.apply_ability_mod(
+        self.lay_mod(
             target,
             Mk::Stunned,
-            Some(caster),
+            caster,
             Ab::BATTERY_ASSAULT,
-            Some(dotaoss_core::ticks_of_ms(100)),
+            dotaoss_core::ticks_of_ms(100),
         );
     }
 
     fn tick_power_cogs(&mut self) {
-        let mut rings = std::mem::take(&mut self.rattletrap.cog_rings);
-        rings.retain_mut(|ring| {
+        retain_state!(self.rattletrap.cog_rings, |ring| {
             let mut shocked = Vec::new();
             for index in 0..ring.cogs.len() {
                 self.tick_power_cog(ring, index, &mut shocked);
@@ -686,7 +681,6 @@ impl World {
             ring.cogs.retain(|cog| self.alive(cog.unit));
             !ring.cogs.is_empty()
         });
-        self.rattletrap.cog_rings = rings;
     }
 
     fn tick_power_cog(&mut self, ring: &mut CogRing, index: usize, shocked: &mut Vec<Entity>) {
@@ -761,7 +755,7 @@ impl World {
                 self.valid_area_enemy(side, enemy, false)
                     && !self.blocks_instant_effect(enemy, false)
                     && !shocked.contains(&enemy)
-                    && !self.wears_effect(enemy, Ef::POWER_COG_PUSH)
+                    && !self.has_effect(enemy, Ef::POWER_COG_PUSH)
                     && (cog.destination.is_some()
                         || self.pos(enemy).is_some_and(|pos| {
                             !pos.within(ring.center, r::units(ring.radius - 16))
@@ -784,16 +778,16 @@ impl World {
             .stats
             .get(enemy)
             .is_some_and(|stats| stats.forced_move_immune)
-            || self.wears_effect(enemy, Ef::POWER_COG_PUSH)
+            || self.has_effect(enemy, Ef::POWER_COG_PUSH)
         {
             return;
         }
-        self.apply_ability_mod(
+        self.lay_mod(
             enemy,
             Mk::state(Ef::POWER_COG_PUSH, ModFlags::NONE),
-            Some(ring.owner),
+            ring.owner,
             Ab::POWER_COGS,
-            Some(ring.push_ticks),
+            ring.push_ticks,
         );
         self.push_unit_away(
             ring.owner,
@@ -869,26 +863,18 @@ impl World {
             self.enemy_area_targets(owner, at, crate::game::Radius::aoe(rocket.radius), true)
         {
             self.magic_hit(owner, Ab::ROCKET_FLARE, enemy, rocket.damage);
-            self.apply_ability_stat_mod(
-                enemy,
-                slow,
-                Some(owner),
-                Ab::ROCKET_FLARE,
-                Some(rocket.slow_ticks),
-            );
+            self.lay_stat_mod(enemy, slow, owner, Ab::ROCKET_FLARE, rocket.slow_ticks);
         }
     }
 
     fn tick_hookshots(&mut self) {
-        let mut hooks = std::mem::take(&mut self.rattletrap.hooks);
-        hooks.retain_mut(|hook| {
+        retain_state!(self.rattletrap.hooks, |hook| {
             if !self.alive(hook.caster) || self.is_out_of_world(hook.caster) {
                 self.finish_hookshot(hook);
                 return false;
             }
             self.tick_hookshot_pull(hook, hook.latched)
         });
-        self.rattletrap.hooks = hooks;
     }
 
     pub(super) fn latch_hookshot(&mut self, wave: &crate::game::GroundWave, target: Entity) {
@@ -984,12 +970,12 @@ impl World {
             hook.damage,
             Dk::Magical,
         );
-        self.apply_ability_mod(
+        self.lay_mod(
             enemy,
             Mk::Stunned,
-            Some(hook.caster),
+            hook.caster,
             Ab::HOOKSHOT,
-            Some(hook.stun_ticks),
+            hook.stun_ticks,
         );
     }
 

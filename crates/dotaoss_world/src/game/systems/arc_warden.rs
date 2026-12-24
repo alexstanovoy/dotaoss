@@ -332,7 +332,7 @@ impl World {
                     && held.source == Some(field.owner)
             })
         });
-        self.apply_ability_mod(
+        self.lay_mod(
             ally,
             ModifierKind::stat_mod(
                 EffectId::MAGNETIC_FIELD_BUFF,
@@ -342,9 +342,9 @@ impl World {
                 },
                 ModFlags::NONE,
             ),
-            Some(field.owner),
+            field.owner,
             AbilityId::MAGNETIC_FIELD,
-            Some(FIELD_LINGER_TICKS),
+            FIELD_LINGER_TICKS,
         );
         if fresh {
             self.ensure_stats(ally);

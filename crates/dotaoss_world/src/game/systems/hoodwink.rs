@@ -2,6 +2,7 @@
 //! Decoy (Aghanim's Scepter), Hunter's Boomerang (Aghanim's Shard), Sharpshooter / Release,
 //! and Mistwoods Wayfarer (innate).
 
+use super::cast_helpers::dist_units;
 use dotaoss_core::{
     Buff, ItemPotency, ModFlags, ModifierKind as Mk, Stat, StatDelta, clamp_to_map,
     degrees_to_brads, facing_towards, isqrt64, move_towards, per_tick, percent_to_bp, point_ahead,
@@ -18,7 +19,7 @@ use super::modifiers::{ApplyCtx, BkbRule, SrRule};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Hit, IdleState, InstantAttackSpec, Landed, Missed, Modifier, Purpose,
-    RemovalReason, Transform, UnitOrder, WENT_OFF, World, push_bounded, wire_id,
+    RemovalReason, Transform, UnitOrder, WENT_OFF, World, push_bounded, retain_state, wire_id,
 };
 use dotaoss_core::heroes::hoodwink::data::{
     HOODWINK_ACORN_SHOT_V, HOODWINK_BUSHWHACK_V, HOODWINK_DECOY_V, HOODWINK_HUNTERS_BOOMERANG_V,
@@ -168,10 +169,6 @@ pub struct HoodwinkState {
 /// exactly: Bushwhack's trap.
 pub(super) fn pays_whole_total(modifier: &Modifier) -> bool {
     modifier.kind.effect_id() == Ef::HOODWINK_BUSHWHACK_TRAP
-}
-
-fn dist_units(a: Vec2, b: Vec2) -> i32 {
-    (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32
 }
 
 fn quad_bezier(p0: Vec2, p1: Vec2, p2: Vec2, num: i64, den: i64) -> Vec2 {
@@ -461,13 +458,7 @@ impl World {
 
         let dur = self.lv_ticks(caster, &HOODWINK_ACORN_SHOT_V.debuff_duration, lvl);
         let slow_mod = self.laid_mod(Ef::HOODWINK_ACORN_SHOT_SLOW, caster, lvl);
-        self.apply_ability_mod(
-            victim,
-            slow_mod,
-            Some(caster),
-            Ab::HOODWINK_ACORN_SHOT,
-            Some(dur),
-        );
+        self.lay_mod(victim, slow_mod, caster, Ab::HOODWINK_ACORN_SHOT, dur);
     }
 
     /// W — Bushwhack: throws a net to target point; if a tree stands in the radius, pulls enemies
@@ -682,7 +673,7 @@ impl World {
         let adjust = self.consume_ability_charge(caster, Ab::HOODWINK_SCURRY)?;
 
         let dur = self.lv_ticks(caster, &HOODWINK_SCURRY_V.duration, idx);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::HOODWINK_SCURRY_ACTIVE,
@@ -690,9 +681,9 @@ impl World {
                     .delta,
                 ModFlags::TREE_WALKING,
             ),
-            Some(caster),
+            caster,
             Ab::HOODWINK_SCURRY,
-            Some(dur.max(1)),
+            dur.max(1),
         );
         Some(adjust)
     }
@@ -713,12 +704,12 @@ impl World {
         let taken_pct = self.lv_int(caster, &HOODWINK_DECOY_V.images_take_damage_percent, 0);
         let taken_bp = ((i64::from(taken_pct) * i64::from(rules::NOMINAL_BP)) / 100) as i32;
 
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             self.laid_mod(Ef::HOODWINK_DECOY_INVIS, caster, 0),
-            Some(caster),
+            caster,
             Ab::HOODWINK_DECOY,
-            Some(dur),
+            dur,
         );
         if let Some(illusion) = self.spawn_illusion(IllusionSpec {
             owner: caster,
@@ -733,12 +724,12 @@ impl World {
             bounty_override: Some((0, 0)),
             copy_hp_mana: true,
         }) {
-            self.apply_ability_mod(
+            self.lay_mod(
                 illusion,
                 Mk::state(Ef::HOODWINK_DECOY_ILLUSION, ModFlags::NONE),
-                Some(caster),
+                caster,
                 Ab::HOODWINK_DECOY,
-                Some(dur),
+                dur,
             );
             push_bounded(
                 &mut self.hoodwink.decoys,
@@ -983,12 +974,12 @@ impl World {
                 damage,
                 Dk::Magical,
             ));
-            self.apply_ability_mod(
+            self.lay_mod(
                 enemy,
                 mark_mod,
-                Some(caster),
+                caster,
                 Ab::HOODWINK_HUNTERS_BOOMERANG,
-                Some(u32::from(mark_ticks)),
+                u32::from(mark_ticks),
             );
         }
     }
@@ -1079,12 +1070,12 @@ impl World {
             level: idx as u8,
             decoy_owner,
         });
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::state(Ef::HOODWINK_SHARPSHOOTER_WINDUP, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::HOODWINK_SHARPSHOOTER,
-            Some(u32::from(misfire).saturating_add(1)),
+            u32::from(misfire).saturating_add(1),
         );
         self.forget_walk(caster);
     }
@@ -1213,12 +1204,12 @@ impl World {
                     total_ticks: recoil_ticks,
                 },
             );
-            self.apply_ability_mod(
+            self.lay_mod(
                 charge.caster,
                 Mk::state(Ef::HOODWINK_SHARPSHOOTER_RECOIL, ModFlags::NONE),
-                Some(charge.caster),
+                charge.caster,
                 Ab::HOODWINK_SHARPSHOOTER,
-                Some(u32::from(recoil_ticks).saturating_add(1)),
+                u32::from(recoil_ticks).saturating_add(1),
             );
         }
     }
@@ -1277,9 +1268,8 @@ impl World {
     }
 
     fn tick_bolts(&mut self) {
-        let mut bolts = std::mem::take(&mut self.hoodwink.bolts);
-        bolts.retain_mut(|bolt| self.advance_sharpshooter_bolt(bolt));
-        self.hoodwink.bolts = bolts;
+        retain_state!(self.hoodwink.bolts, |bolt| self
+            .advance_sharpshooter_bolt(bolt));
     }
 
     fn advance_sharpshooter_bolt(&mut self, bolt: &mut SharpshooterBolt) -> bool {
@@ -1346,12 +1336,12 @@ impl World {
             },
             ModFlags::NONE,
         );
-        self.apply_ability_mod(
+        self.lay_mod(
             victim,
             debuff,
-            Some(credit),
+            credit,
             Ab::HOODWINK_SHARPSHOOTER,
-            Some(u32::from(bolt.debuff_ticks)),
+            u32::from(bolt.debuff_ticks),
         );
     }
 

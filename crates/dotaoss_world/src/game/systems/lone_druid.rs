@@ -745,7 +745,7 @@ impl World {
         }
         let bonus = if self.structure(blow.target) {
             &LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS
-        } else if self.wears_effect(blow.target, EffectId::LONE_DRUID_ENTANGLED) {
+        } else if self.has_effect(blow.target, EffectId::LONE_DRUID_ENTANGLED) {
             &LONE_DRUID_SPIRIT_BEAR_ENTANGLED_BONUS
         } else {
             return;
@@ -769,7 +769,7 @@ impl World {
     /// always does. Only heroes and Roshan gain stacks from attacks.
     fn apply_claws(&mut self, druid: Entity, source: Entity, target: Entity) {
         let empowered =
-            source != druid || self.wears_effect(source, EffectId::LONE_DRUID_ENTANGLE_BUFF);
+            source != druid || self.has_effect(source, EffectId::LONE_DRUID_ENTANGLE_BUFF);
         // The bear's claws are the druid's Entangle rank and are breakable.
         let silenced_claws = source != druid
             && (self.carried_level(druid, AbilityId::LONE_DRUID_ENTANGLE) == 0
@@ -799,7 +799,7 @@ impl World {
         );
         let data = &LONE_DRUID_ENTANGLE_V;
         let protected = self.lv_int(druid, &data.nostack_protection, level) > 0;
-        if protected && self.wears_effect(target, EffectId::LONE_DRUID_ENTANGLED) {
+        if protected && self.has_effect(target, EffectId::LONE_DRUID_ENTANGLED) {
             return;
         }
         let required = self.lv_int(druid, &data.hits_required, level).max(1);
@@ -855,7 +855,7 @@ impl World {
         } else {
             AbilityId::SPIRIT_BEAR_ENTANGLE
         };
-        self.apply_ability_stat_mod(target, kind, Some(source), ability, Some(duration));
+        self.lay_stat_mod(target, kind, source, ability, duration);
     }
 
     /// Entangle's active: stacks on the enemies in the area and the druid's empowered attacks.
@@ -891,13 +891,7 @@ impl World {
 
     fn empower_with_entangle(&mut self, caster: Entity, ticks: u32) {
         let buff = ModifierKind::state(EffectId::LONE_DRUID_ENTANGLE_BUFF, ModFlags::NONE);
-        self.apply_ability_mod(
-            caster,
-            buff,
-            Some(caster),
-            AbilityId::LONE_DRUID_ENTANGLE,
-            Some(ticks),
-        );
+        self.lay_mod(caster, buff, caster, AbilityId::LONE_DRUID_ENTANGLE, ticks);
     }
 
     /// Savage Roar: enemy player units around the caster run for their fountain, `bonus_speed`
@@ -970,13 +964,7 @@ impl World {
             }
         }
         for ally in buffed {
-            self.apply_ability_stat_mod(
-                ally,
-                buff,
-                Some(druid),
-                AbilityId::LONE_DRUID_SAVAGE_ROAR,
-                Some(dur),
-            );
+            self.lay_stat_mod(ally, buff, druid, AbilityId::LONE_DRUID_SAVAGE_ROAR, dur);
         }
         self.ensure_stats(druid);
     }
@@ -1021,12 +1009,12 @@ impl World {
             speed,
             ModFlags::FEARED,
         );
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             enemy,
             kind,
-            Some(roarer),
+            roarer,
             AbilityId::LONE_DRUID_SAVAGE_ROAR,
-            Some(ticks),
+            ticks,
         );
     }
 
@@ -1057,7 +1045,7 @@ impl World {
     pub(crate) fn cast_true_form(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster)
-            || self.wears_effect(caster, EffectId::LONE_DRUID_TRUE_FORM)
+            || self.has_effect(caster, EffectId::LONE_DRUID_TRUE_FORM)
             || self.lone_druid.forms.len() >= MAX_TRUE_FORMS
         {
             return None;
@@ -1072,15 +1060,15 @@ impl World {
             ends_at,
             added_hp: None,
         });
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             ModifierKind::Control {
                 control: dotaoss_core::Control::Stun,
                 effect: EffectId::LONE_DRUID_TRUE_FORM,
             },
-            Some(caster),
+            caster,
             AbilityId::LONE_DRUID_TRUE_FORM,
-            Some(ends_at - self.tick),
+            ends_at - self.tick,
         );
         WENT_OFF
     }
@@ -1183,17 +1171,17 @@ impl World {
         let break_distance =
             self.lv_int(bear, &LONE_DRUID_SPIRIT_BEAR_FETCH_V.break_distance, level);
 
-        if let Some(rune) = self.fetch_rune_target(bear, target) {
+        if let Some(rune) = self.rune_target(bear, AbilityId::SPIRIT_BEAR_FETCH, target) {
             self.end_bear_fetch_for(bear, false);
             if let Some(held) = self.rune.get_mut(rune) {
                 held.away = true;
             }
-            self.apply_ability_mod(
+            self.lay_mod(
                 bear,
                 ModifierKind::state(EffectId::SPIRIT_BEAR_FETCH_SELF, ModFlags::NONE),
-                Some(bear),
+                bear,
                 AbilityId::SPIRIT_BEAR_FETCH,
-                Some(duration),
+                duration,
             );
             if self.lone_druid.fetches.len() < MAX_BEAR_SLOTS {
                 self.lone_druid.fetches.push(BearFetch {
@@ -1228,22 +1216,22 @@ impl World {
         }
         let is_enemy = self.team.get(aimed.target) != Some(&aimed.side);
         self.end_bear_fetch_for(bear, false);
-        self.apply_ability_mod(
+        self.lay_mod(
             bear,
             ModifierKind::state(EffectId::SPIRIT_BEAR_FETCH_SELF, ModFlags::NONE),
-            Some(bear),
+            bear,
             AbilityId::SPIRIT_BEAR_FETCH,
-            Some(duration),
+            duration,
         );
         if is_enemy && self.blocks_instant_effect(aimed.target, false) {
             return WENT_OFF;
         }
-        self.apply_ability_mod(
+        self.lay_mod(
             aimed.target,
             ModifierKind::state(EffectId::SPIRIT_BEAR_FETCH, ModFlags::NONE),
-            Some(bear),
+            bear,
             AbilityId::SPIRIT_BEAR_FETCH,
-            Some(duration),
+            duration,
         );
 
         let tick_interval = self
@@ -1283,29 +1271,6 @@ impl World {
         WENT_OFF
     }
 
-    fn fetch_rune_target(&self, bear: Entity, target: Target) -> Option<Entity> {
-        let Target::Unit(id) = target else {
-            return None;
-        };
-        let rune = self.of_wire(id)?;
-        let side = *self.team.get(bear)?;
-        let range = self.ability_cast_range(
-            bear,
-            AbilityId::SPIRIT_BEAR_FETCH,
-            self.carried_level(bear, AbilityId::SPIRIT_BEAR_FETCH),
-            false,
-        );
-        (self.rune.contains(rune)
-            && self.shows(side, rune)
-            && !self.rune_is_dragged(rune)
-            && self.within_reach(
-                bear,
-                rune,
-                rules::units(self.reach_of(bear, range) + rules::CAST_RANGE_MOTION_BUFFER),
-            ))
-        .then_some(rune)
-    }
-
     /// Destination Lone Druid's position while Spirit Bear holds Fetch's self-modifier.
     pub(crate) fn fetch_destination(&self, bear: Entity) -> Option<Vec2> {
         if let Some(fetch) = self
@@ -1316,15 +1281,14 @@ impl World {
         {
             return self.pos(fetch.druid);
         }
-        if self.wears_effect(bear, EffectId::SPIRIT_BEAR_FETCH_SELF) {
+        if self.has_effect(bear, EffectId::SPIRIT_BEAR_FETCH_SELF) {
             return self.bear_druid(bear).and_then(|druid| self.pos(druid));
         }
         None
     }
 
     fn fetch_holds(&self, fetch: &BearFetch) -> bool {
-        if !self.alive(fetch.bear)
-            || !self.wears_effect(fetch.bear, EffectId::SPIRIT_BEAR_FETCH_SELF)
+        if !self.alive(fetch.bear) || !self.has_effect(fetch.bear, EffectId::SPIRIT_BEAR_FETCH_SELF)
         {
             return false;
         }
@@ -1608,7 +1572,7 @@ impl World {
             let run = self.lone_druid.forms[at];
             if !self.alive(run.druid)
                 || self.tick >= run.ends_at
-                || !self.wears_effect(run.druid, EffectId::LONE_DRUID_TRUE_FORM)
+                || !self.has_effect(run.druid, EffectId::LONE_DRUID_TRUE_FORM)
             {
                 self.end_true_form(at);
             } else if run.added_hp.is_none() && self.tick >= run.changes_at {

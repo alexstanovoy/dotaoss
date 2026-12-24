@@ -34,13 +34,6 @@ pub(super) struct ItemProjectile {
     pub reflected: bool,
 }
 
-pub(super) fn push_bounded<T>(entries: &mut Vec<T>, limit: usize, entry: T) {
-    if entries.len() >= limit {
-        entries.remove(0);
-    }
-    entries.push(entry);
-}
-
 impl World {
     /// Advances item records in insertion order. Records added by an effect during this pass
     /// follow the survivors and first run on the next pass.

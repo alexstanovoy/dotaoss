@@ -14,6 +14,7 @@ use crate::game::{
     BristlebackBarrage, BristlebackCounter, BristlebackHairball, CastCx, CastResult, Landed,
     MAX_BB_BARRAGES, MAX_BB_COUNTERS, MAX_HAIRBALLS, MAX_QUILL_WAVES, Modifier, QuillWave,
     RemovalReason, TrackingProjectile, WENT_OFF, WarpathStack, World, push_bounded,
+    retain_growing_state, retain_state,
 };
 use dotaoss_core::heroes::bristleback::data::{
     BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V, BRISTLEBACK_HAIRBALL_V as HAIRBALL_V,
@@ -197,8 +198,7 @@ impl World {
     /// Moves every ring of quills out at `projectile_speed` and strikes whoever it has come to,
     /// each enemy once: one that leaves the full radius before the ring gets there is missed.
     fn tick_quill_waves(&mut self) {
-        let mut waves = std::mem::take(&mut self.bristleback.waves);
-        waves.retain_mut(|wave| {
+        retain_growing_state!(self.bristleback.waves, |wave| {
             wave.elapsed += 1;
             let level = usize::from(wave.level);
             let radius = self.lv_aoe(wave.owner, &QUILL_SPRAY_V.radius, level);
@@ -226,8 +226,6 @@ impl World {
             }
             reached < radius
         });
-        waves.append(&mut self.bristleback.waves);
-        self.bristleback.waves = waves;
     }
 
     /// One spray's quills in `victim`: the damage, more by every stack it holds, and then a stack.
@@ -299,12 +297,12 @@ impl World {
             self.modifiers.remove_at(victim, oldest_idx);
         }
 
-        self.apply_ability_mod(
+        self.lay_mod(
             victim,
             Mk::stat_mod_stackable(Ef::BRISTLEBACK_QUILL_SPRAY, StatDelta::ZERO, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::QUILL_SPRAY,
-            Some(stack_ticks),
+            stack_ticks,
         );
     }
 
@@ -354,16 +352,16 @@ impl World {
     }
 
     fn begin_bristleback_barrage(&mut self, caster: Entity, level: usize, total_dur: u32) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::BRISTLEBACK_ACTIVE,
                 self.laid_stat(Ef::BRISTLEBACK_ACTIVE, caster, level).delta,
                 ModFlags::DISARMED,
             ),
-            Some(caster),
+            caster,
             Ab::BRISTLEBACK,
-            Some(total_dur),
+            total_dur,
         );
     }
 
@@ -703,17 +701,11 @@ impl World {
     }
 
     fn tick_hairballs(&mut self) {
-        if self.bristleback.hairballs.is_empty() {
-            return;
-        }
-        let balls = std::mem::take(&mut self.bristleback.hairballs);
-        let mut kept = Vec::with_capacity(balls.len());
-        for mut hb in balls {
+        retain_state!(self.bristleback.hairballs, |hb| {
             let next = move_towards(hb.pos, hb.target, hb.speed_per_tick);
             hb.pos = next;
             if next != hb.target {
-                kept.push(hb);
-                continue;
+                return true;
             }
             let victims = self.enemy_area_targets(
                 hb.owner,
@@ -735,8 +727,8 @@ impl World {
                     self.apply_nasal_goo_stacks(hb.owner, victim, level, u16::from(hb.goo_stacks));
                 }
             }
-        }
-        self.bristleback.hairballs = kept;
+            false
+        });
     }
 
     /// Cleans up all Bristleback state on death, reincarnation, or `ResetHero`.

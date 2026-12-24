@@ -129,13 +129,7 @@ impl World {
             level: level as u8,
             damage_per_hp_milli: per_hp.clamp(0, i32::from(u16::MAX)) as u16,
         };
-        self.apply_ability_mod(
-            on,
-            kind,
-            Some(caster),
-            ab,
-            Some(r::REAPERS_SCYTHE_DEBUFF_TICKS),
-        );
+        self.lay_mod(on, kind, caster, ab, r::REAPERS_SCYTHE_DEBUFF_TICKS);
         WENT_OFF
     }
 
@@ -225,7 +219,7 @@ impl World {
             regen_milli,
             stacks,
         };
-        self.apply_ability_mod(necro, kind, Some(necro), Ab::SADIST, Some(dur));
+        self.lay_mod(necro, kind, necro, Ab::SADIST, dur);
     }
 
     pub(crate) fn cast_death_seeker(&mut self, cast: CastCx) -> CastResult {
@@ -324,13 +318,7 @@ impl World {
                     undispellable: false,
                 };
                 for foe in self.enemy_area_targets(unit, at, Radius::aoe(rad), false) {
-                    self.apply_ability_mod(
-                        foe,
-                        kind,
-                        Some(unit),
-                        Ab::GHOST_SHROUD,
-                        Some(r::AURA_LINGER_TICKS),
-                    );
+                    self.lay_mod(foe, kind, unit, Ab::GHOST_SHROUD, r::AURA_LINGER_TICKS);
                 }
             }
             let hs = self.carried_level(unit, Ab::HEARTSTOPPER_AURA);

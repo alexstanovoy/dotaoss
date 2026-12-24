@@ -16,7 +16,7 @@ use dotaoss_proto::{
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, CooldownAdjust, Dispel, DispelPower, Entity, Errand, IdleState, Landed,
-    Landing, Push, PushPhase, RemovalReason, WENT_OFF, World, plain,
+    Landing, Push, PushPhase, RemovalReason, WENT_OFF, World, plain, retain_state,
 };
 use dotaoss_core::heroes::marci::data::{
     MARCI_BODYGUARD_V, MARCI_COMPANION_RUN_V, MARCI_GRAPPLE_V, MARCI_SPECIAL_DELIVERY_V,
@@ -285,20 +285,14 @@ impl World {
             Default::default(),
         );
         self.start_bodyguard_barrier(marci, uc.target, lvl, dur);
-        self.apply_ability_stat_mod(
-            uc.target,
-            guarded,
-            Some(marci),
-            Ab::MARCI_BODYGUARD,
-            Some(dur),
-        );
+        self.lay_stat_mod(uc.target, guarded, marci, Ab::MARCI_BODYGUARD, dur);
         // Marci wears it as well, for nothing more than her passive gives her already.
-        self.apply_ability_mod(
+        self.lay_mod(
             marci,
             Mk::state(Ef::MARCI_BODYGUARDED, Default::default()),
-            Some(marci),
+            marci,
             Ab::MARCI_BODYGUARD,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }
@@ -323,12 +317,12 @@ impl World {
             replenish_pct,
         });
         for on in [caster, ally] {
-            self.apply_ability_mod(
+            self.lay_mod(
                 on,
                 Mk::state(Ef::MARCI_BODYGUARD_BARRIER, Default::default()),
-                Some(caster),
+                caster,
                 Ab::MARCI_BODYGUARD,
-                Some(duration),
+                duration,
             );
         }
     }
@@ -390,13 +384,7 @@ impl World {
             Default::default(),
         );
         self.remove_effect(marci, RemovalReason::Replaced, Ef::MARCI_UNLEASH_FLURRY_CD);
-        self.apply_ability_mod(
-            marci,
-            unleash_mod,
-            Some(marci),
-            Ab::MARCI_UNLEASH,
-            Some(dur),
-        );
+        self.lay_mod(marci, unleash_mod, marci, Ab::MARCI_UNLEASH, dur);
         self.apply_unleash_flurry(marci, lvl, dur);
         self.marci.unleashes.retain(|u| u.unit != marci);
         if self.marci.unleashes.len() >= MAX_MARCI_RECORDS {
@@ -421,7 +409,7 @@ impl World {
             self.laid_stat(Ef::MARCI_UNLEASH_FLURRY, unit, level).delta,
             Default::default(),
         );
-        self.apply_ability_stat_mod(unit, flurry, Some(unit), Ab::MARCI_UNLEASH, Some(duration));
+        self.lay_stat_mod(unit, flurry, unit, Ab::MARCI_UNLEASH, duration);
     }
 
     fn emit_unleash_pulse(&mut self, marci: Entity, lvl: usize, center: Vec2) {
@@ -435,7 +423,7 @@ impl World {
         for v in self.enemy_area_targets(marci, center, crate::game::Radius::aoe(radius), true) {
             self.note_unleash_strike(marci, v);
             if let Some(sil) = silence_mod {
-                self.apply_ability_mod(v, sil, Some(marci), Ab::MARCI_UNLEASH, Some(silence_dur));
+                self.lay_mod(v, sil, marci, Ab::MARCI_UNLEASH, silence_dur);
             }
             self.magic_hit(marci, Ab::MARCI_UNLEASH, v, dmg);
             self.ensure_stats(v);
@@ -466,7 +454,7 @@ impl World {
         let cd_mod = Mk::Marker {
             effect: Ef::MARCI_UNLEASH_FLURRY_CD,
         };
-        self.apply_ability_stat_mod(unit, cd_mod, Some(unit), Ab::MARCI_UNLEASH, Some(cd_ticks));
+        self.lay_stat_mod(unit, cd_mod, unit, Ab::MARCI_UNLEASH, cd_ticks);
         cd_until
     }
 
@@ -534,7 +522,7 @@ impl World {
             targets.push(on);
         }
         for target in targets {
-            self.apply_ability_mod(target, effect, Some(push.source), ability, Some(duration));
+            self.lay_mod(target, effect, push.source, ability, duration);
             self.push_late_spell_hit(
                 data.origin,
                 Some(push.source),
@@ -556,29 +544,15 @@ impl World {
             Default::default(),
         );
         if self.team.get(caster) == self.team.get(anchor) {
-            self.apply_ability_stat_mod(
-                anchor,
-                ms_mod,
-                Some(caster),
-                Ab::MARCI_REBOUND,
-                Some(buff_dur),
-            );
+            self.lay_stat_mod(anchor, ms_mod, caster, Ab::MARCI_REBOUND, buff_dur);
         }
         if self.has_shard(caster) {
-            self.apply_ability_stat_mod(
-                caster,
-                ms_mod,
-                Some(caster),
-                Ab::MARCI_REBOUND,
-                Some(buff_dur),
-            );
+            self.lay_stat_mod(caster, ms_mod, caster, Ab::MARCI_REBOUND, buff_dur);
         }
     }
 
     fn tick_marci_unleashes(&mut self) {
-        let mut unleashes = std::mem::take(&mut self.marci.unleashes);
-        unleashes.retain_mut(|state| self.advance_unleash(state));
-        self.marci.unleashes = unleashes;
+        retain_state!(self.marci.unleashes, |state| self.advance_unleash(state));
     }
 
     fn advance_unleash(&mut self, state: &mut UnleashState) -> bool {
@@ -653,13 +627,7 @@ impl World {
                     .delta,
                 Default::default(),
             );
-            self.apply_ability_stat_mod(
-                on,
-                slow_mod,
-                Some(by),
-                Ab::MARCI_UNLEASH,
-                Some(debuff_dur),
-            );
+            self.lay_stat_mod(on, slow_mod, by, Ab::MARCI_UNLEASH, debuff_dur);
         }
         self.note_unleash_strike(by, on);
         let next_charges = st.charges_left - 1;

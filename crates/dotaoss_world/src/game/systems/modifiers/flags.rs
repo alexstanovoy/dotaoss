@@ -166,7 +166,7 @@ impl World {
     }
 
     fn has_hookshot_grip(&self, entity: Entity) -> bool {
-        self.wears_effect(entity, dotaoss_proto::EffectId::HOOKSHOT)
+        self.has_effect(entity, dotaoss_proto::EffectId::HOOKSHOT)
     }
 
     /// Whether `entity` is held in a way that also stops walking (every stun/push/grip except a

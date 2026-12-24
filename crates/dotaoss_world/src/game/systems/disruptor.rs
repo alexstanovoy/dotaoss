@@ -18,7 +18,7 @@ use super::cast_helpers::WallRun;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastOrigin, CastResult, IdleState, Landed, Modifier, WENT_OFF, World, push_bounded,
-    segment_segment_distance_squared,
+    retain_state, segment_segment_distance_squared,
 };
 
 use dotaoss_core::heroes::disruptor::data::{
@@ -235,7 +235,7 @@ impl World {
         self.fire_thunder_strike_pulse(pulse);
         if remaining > 0 && self.alive(on) {
             let duration = u32::from(remaining) * u32::from(interval) + 1;
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 on,
                 Mk::ThunderStrike {
                     strikes_left: remaining,
@@ -248,9 +248,9 @@ impl World {
                     slow_pct: pulse.slow_pct,
                     slow_ticks: pulse.slow_ticks,
                 },
-                Some(caster),
+                caster,
                 Ab::THUNDER_STRIKE,
-                Some(duration),
+                duration,
             );
         }
         WENT_OFF
@@ -304,7 +304,7 @@ impl World {
                 self.magic_hit(caster, Ab::THUNDER_STRIKE, victim, damage);
             }
             if self.alive(victim) && slow_pct > 0 {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     victim,
                     Mk::stat_mod(
                         Ef::THUNDER_STRIKE_SLOW,
@@ -315,9 +315,9 @@ impl World {
                         },
                         ModFlags::NONE,
                     ),
-                    Some(caster),
+                    caster,
                     Ab::THUNDER_STRIKE,
-                    Some(u32::from(slow_ticks)),
+                    u32::from(slow_ticks),
                 );
             }
         }
@@ -533,19 +533,13 @@ impl World {
     }
 
     fn tick_glimpses(&mut self) {
-        if self.disruptor.glimpses.is_empty() {
-            return;
-        }
-        let glimpses = std::mem::take(&mut self.disruptor.glimpses);
-        let mut kept = Vec::with_capacity(glimpses.len());
-        for mut g in glimpses {
+        retain_state!(self.disruptor.glimpses, |g| {
             if !self.alive(g.target) {
-                continue;
+                return false;
             }
             if g.remaining_ticks > 1 {
                 g.remaining_ticks -= 1;
-                kept.push(g);
-                continue;
+                return true;
             }
             if self.blocks_instant_effect(g.target, false)
                 || self
@@ -553,10 +547,10 @@ impl World {
                     .get(g.target)
                     .is_some_and(|s| s.invulnerable || s.out_of_world)
             {
-                continue;
+                return false;
             }
             let Some(cur_pos) = self.pos(g.target) else {
-                continue;
+                return false;
             };
             let spec = crate::game::RelocateSpec {
                 interrupt_channel: true,
@@ -569,7 +563,7 @@ impl World {
                 })
                 .landing()
             else {
-                continue;
+                return false;
             };
             let dist = (isqrt64(cur_pos.distance_squared(landing)) >> Fixed::FRAC_BITS) as i32;
             let dmg = (dist * g.dmg_pct / 100).clamp(g.min_damage, g.max_damage);
@@ -583,13 +577,12 @@ impl World {
                     Dk::Magical,
                 );
             }
-        }
-        self.disruptor.glimpses = kept;
+            false
+        });
     }
 
     fn tick_kinetic_barriers(&mut self) {
-        let mut fields = std::mem::take(&mut self.disruptor.fields);
-        fields.retain_mut(|field| {
+        retain_state!(self.disruptor.fields, |field| {
             let forming = field.formation_left > 0;
             let keep = tick_barrier(&mut field.formation_left, &mut field.remaining_ticks);
             if forming && field.formation_left == 0 {
@@ -606,7 +599,6 @@ impl World {
             }
             keep
         });
-        self.disruptor.fields = fields;
         self.disruptor.fences.retain_mut(|fence| {
             tick_barrier(&mut fence.formation_left, &mut fence.remaining_ticks)
         });
@@ -859,12 +851,12 @@ impl World {
                         Dk::Magical,
                     );
                 }
-                self.apply_ability_mod(
+                self.lay_mod(
                     victim,
                     Mk::state(Ef::STATIC_STORM, flags),
-                    Some(storm.owner),
+                    storm.owner,
                     Ab::STATIC_STORM,
-                    Some(2),
+                    2,
                 );
             }
             storm.remaining_ticks -= 1;
@@ -914,8 +906,7 @@ impl World {
     }
 
     fn tick_corpse_strikes(&mut self) {
-        let mut corpses = std::mem::take(&mut self.disruptor.corpse_strikes);
-        corpses.retain_mut(|corpse| {
+        retain_state!(self.disruptor.corpse_strikes, |corpse| {
             if let Some(strike) = next_thunder_strike(&mut corpse.strikes, corpse.caster, corpse.at)
             {
                 let queued = self.hits.len();
@@ -924,7 +915,6 @@ impl World {
             }
             matches!(corpse.strikes, Mk::ThunderStrike { strikes_left, .. } if strikes_left > 0)
         });
-        self.disruptor.corpse_strikes = corpses;
     }
 
     /// Has the Thunder Strikes on `fallen` go on where it fell.

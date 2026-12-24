@@ -21,12 +21,6 @@ use dotaoss_core::heroes::antimage::data::{
 pub(crate) const MAX_COUNTERSPELL_ILLUSIONS: usize = 8;
 
 impl World {
-    pub(crate) fn has_effect(&self, entity: Entity, effect: Ef) -> bool {
-        self.modifiers
-            .get(entity)
-            .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == effect))
-    }
-
     pub(crate) fn cast_antimage_blink(&mut self, cast: CastCx) -> CastResult {
         let (caster, lvl) = (cast.caster, cast.level);
         let (from, raw, _) = self.point_aimed(cast)?;
@@ -52,13 +46,7 @@ impl World {
         let emp_ticks = self.lv_ticks(caster, &BLINK_V.empowered_mana_break_duration, lvl);
         if emp_ticks > 0 {
             let kind = Mk::stat_mod(Ef::EMPOWERED_MANA_BREAK, StatDelta::ZERO, ModFlags::NONE);
-            self.apply_ability_mod(
-                caster,
-                kind,
-                Some(caster),
-                Ab::ANTIMAGE_BLINK,
-                Some(emp_ticks),
-            );
+            self.lay_mod(caster, kind, caster, Ab::ANTIMAGE_BLINK, emp_ticks);
         }
         WENT_OFF
     }
@@ -70,7 +58,7 @@ impl World {
         }
         let dur = self.lv_ticks(caster, &CS_V.duration, lvl);
         let kind = Mk::stat_mod(Ef::COUNTERSPELL, StatDelta::ZERO, ModFlags::NONE);
-        self.apply_ability_stat_mod(caster, kind, Some(caster), Ab::COUNTERSPELL, Some(dur));
+        self.lay_stat_mod(caster, kind, caster, Ab::COUNTERSPELL, dur);
         WENT_OFF
     }
 
@@ -152,13 +140,7 @@ impl World {
                     control: Control::Stun,
                     effect: Ef::STUNNED,
                 };
-                self.apply_ability_stat_mod(
-                    enemy,
-                    stun,
-                    Some(caster),
-                    Ab::MANA_VOID,
-                    Some(stun_ticks),
-                );
+                self.lay_stat_mod(enemy, stun, caster, Ab::MANA_VOID, stun_ticks);
             }
             if dmg > Fixed::ZERO {
                 self.hits.push_back(Hit::spell_damage(
@@ -208,7 +190,7 @@ impl World {
                         StatDelta::ZERO,
                         ModFlags::NONE,
                     );
-                    self.apply_ability_stat_mod(on, lock, Some(by), Ab::MANA_BREAK, Some(debuff_t));
+                    self.lay_stat_mod(on, lock, by, Ab::MANA_BREAK, debuff_t);
                 }
             }
             let pct_burn = Fixed {
@@ -255,7 +237,7 @@ impl World {
             let dur = self.lv_ticks(src, &PER_V.slow_duration, 0);
             if slow.delta.move_speed_bp < 0 && dur > 0 {
                 let slow = Mk::stat_mod(Ef::PERSECUTOR_SLOW, slow.delta, ModFlags::NONE);
-                self.apply_ability_stat_mod(on, slow, Some(by), Ab::PERSECUTOR, Some(dur));
+                self.lay_stat_mod(on, slow, by, Ab::PERSECUTOR, dur);
             }
         }
     }

@@ -345,12 +345,12 @@ impl World {
         stun_ticks: u32,
     ) {
         for enemy in self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(aoe), true) {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 enemy,
                 ModifierKind::Stunned,
-                Some(caster),
+                caster,
                 AbilityId::CHAOTIC_OFFERING,
-                Some(stun_ticks),
+                stun_ticks,
             );
         }
         let scepter_count = self.lv_int(
@@ -436,12 +436,12 @@ impl World {
         }
         let extra_speed = self.laid_stat(EffectId::WARLOCK_IMP_SPEED, owner, 0).delta;
         if extra_speed.move_speed != 0 {
-            self.apply_ability_mod(
+            self.lay_mod(
                 imp,
                 ModifierKind::stat_mod(EffectId::WARLOCK_IMP_SPEED, extra_speed, ModFlags::NONE),
-                Some(owner),
+                owner,
                 AbilityId::ELDRITCH_SUMMONING,
-                Some(dur),
+                dur,
             );
         }
         self.ensure_stats(imp);
@@ -633,26 +633,14 @@ impl World {
         let slow_mod = ModifierKind::stat_mod(EffectId::UPHEAVAL, slow, ModFlags::NONE);
         for enemy in self.enemy_area_targets(owner, center, crate::game::Radius::aoe(radius), true)
         {
-            self.apply_ability_mod(
-                enemy,
-                slow_mod,
-                Some(owner),
-                AbilityId::UPHEAVAL,
-                Some(linger),
-            );
+            self.lay_mod(enemy, slow_mod, owner, AbilityId::UPHEAVAL, linger);
         }
 
         let aspd_per_sec = self.lv_int(owner, &WARLOCK_UPHEAVAL_V.aspd_per_second, lvl);
         if aspd_per_sec > 0 {
             let ally_mod = ModifierKind::stat_mod(EffectId::UPHEAVAL_ALLY, haste, ModFlags::NONE);
             for ally in self.allies_in_radius(owner, center, radius, true) {
-                self.apply_ability_mod(
-                    ally,
-                    ally_mod,
-                    Some(owner),
-                    AbilityId::UPHEAVAL,
-                    Some(linger),
-                );
+                self.lay_mod(ally, ally_mod, owner, AbilityId::UPHEAVAL, linger);
             }
         }
     }

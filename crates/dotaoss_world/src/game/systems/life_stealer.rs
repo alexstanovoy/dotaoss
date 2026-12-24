@@ -104,12 +104,12 @@ impl World {
         }
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         let dur = self.lv_ticks(caster, &LIFE_STEALER_RAGE_V.duration, lvl);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             self.laid_mod(Ef::RAGE, caster, lvl),
-            Some(caster),
+            caster,
             Ab::RAGE,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }
@@ -127,12 +127,12 @@ impl World {
     }
 
     fn apply_open_wounds(&mut self, caster: Entity, target: Entity, dur: u32) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             target,
             self.laid_mod(Ef::OPEN_WOUNDS, caster, 0),
-            Some(caster),
+            caster,
             Ab::OPEN_WOUNDS,
-            Some(dur),
+            dur,
         );
     }
 

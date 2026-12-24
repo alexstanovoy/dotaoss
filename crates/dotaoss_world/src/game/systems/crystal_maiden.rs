@@ -56,7 +56,7 @@ impl World {
         ab: Ab,
         dur: u32,
     ) {
-        self.apply_ability_mod(on, kind, Some(cm), ab, Some(dur));
+        self.lay_mod(on, kind, cm, ab, dur);
     }
 
     fn blast(&mut self, cm: Entity, at: Vec2, rad: Fixed, ab: Ab, dmg: i32) -> AreaTargets {

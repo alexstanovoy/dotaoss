@@ -3,9 +3,8 @@
 use dotaoss_core::{HolyLocket, ModifierKind, SoulRelease, clamp_to_map, item_def, rules};
 use dotaoss_proto::{EffectId, Inflictor, ItemId, Target, Team, Vec2};
 
-use super::push_bounded;
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, IdleState, Landed, World};
+use crate::game::{Entity, IdleState, Landed, World, push_bounded};
 
 const MAX_GROUND_DISTILLERS: usize = 32;
 

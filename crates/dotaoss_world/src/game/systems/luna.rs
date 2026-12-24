@@ -15,7 +15,7 @@ use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Ta
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     AreaQuery, CastCx, CastResult, Category, GroundZone, Hit, IdleState, InstantAttackSpec, Landed,
-    Modifier, Pierce, Purpose, Radius, WENT_OFF, World, push_bounded, wire_id,
+    Modifier, Pierce, Purpose, Radius, WENT_OFF, World, push_bounded, retain_state, wire_id,
 };
 use dotaoss_core::heroes::luna::data::{
     LUNA_ECLIPSE_V, LUNA_LUCENT_BEAM_V, LUNA_LUNAR_BLESSING_V, LUNA_LUNAR_ORBIT_V,
@@ -123,12 +123,12 @@ impl World {
         );
         if stun {
             let stun_ticks = self.lv_ticks(caster, &LUNA_LUCENT_BEAM_V.stun_duration, beam_level);
-            self.apply_ability_mod(
+            self.lay_mod(
                 victim,
                 ModifierKind::Stunned,
-                Some(caster),
+                caster,
                 AbilityId::LUCENT_BEAM,
-                Some(stun_ticks),
+                stun_ticks,
             );
         }
     }
@@ -174,12 +174,12 @@ impl World {
             return None;
         }
         let duration = self.lv_ticks(caster, &LUNA_LUNAR_ORBIT_V.rotating_glaives_duration, level);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             self.laid_mod(EffectId::LUNAR_ORBIT, caster, level),
-            Some(caster),
+            caster,
             AbilityId::LUNAR_ORBIT,
-            Some(duration),
+            duration,
         );
         self.luna.orbits.retain(|orbit| orbit.luna != caster);
         self.luna.orbits.push(LunarOrbit {
@@ -193,9 +193,7 @@ impl World {
     }
 
     fn tick_lunar_orbits(&mut self) {
-        let mut orbits = std::mem::take(&mut self.luna.orbits);
-        orbits.retain_mut(|orbit| self.step_lunar_orbit(orbit));
-        self.luna.orbits = orbits;
+        retain_state!(self.luna.orbits, |orbit| self.step_lunar_orbit(orbit));
     }
 
     /// Turns the glaives; they strike once they have spread out to the whole orbit.
@@ -532,9 +530,7 @@ impl World {
     }
 
     fn tick_eclipses(&mut self) {
-        let mut eclipses = std::mem::take(&mut self.luna.eclipses);
-        eclipses.retain_mut(|eclipse| self.step_eclipse(eclipse));
-        self.luna.eclipses = eclipses;
+        retain_state!(self.luna.eclipses, |eclipse| self.step_eclipse(eclipse));
     }
 
     fn step_eclipse(&mut self, eclipse: &mut Eclipse) -> bool {

@@ -12,7 +12,7 @@ use dotaoss_proto::{
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastOrigin, CastResult, Hit, IdleState, Landed, Modifier, RemovalReason, UnitOrder,
-    WENT_OFF, World, plain,
+    WENT_OFF, World, plain, retain_state,
 };
 
 use super::cadence::period_of;
@@ -152,7 +152,7 @@ impl World {
             .max(1)
             .min(u32::from(u16::MAX)) as u16;
         let duration = self.lv_ticks(caster, &BANE_ENFEEBLE_V.duration, lvl).max(1);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             Mk::periodic(
                 Ef::BANE_ENFEEBLE,
@@ -167,9 +167,9 @@ impl World {
                 ),
                 ModFlags::NONE,
             ),
-            Some(caster),
+            caster,
             Ab::ENFEEBLE,
-            Some(duration),
+            duration,
         );
         WENT_OFF
     }
@@ -423,12 +423,12 @@ impl World {
         let duration = self
             .lv_ticks(caster, &spell.ability_channel_time, level)
             .max(1);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             Mk::state(Ef::BANE_FIENDS_GRIP, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::FIENDS_GRIP,
-            Some(duration),
+            duration,
         );
         let duration = self.grip_ticks(caster, victim).unwrap_or(0);
         if duration == 0 {
@@ -552,8 +552,7 @@ impl World {
     }
 
     fn teardown_grips(&mut self, mut ends: impl FnMut(&FiendsGripEntry) -> bool) {
-        let mut grips = std::mem::take(&mut self.bane.grips);
-        grips.retain_mut(|grip| {
+        retain_state!(self.bane.grips, |grip| {
             if ends(grip) {
                 self.release_grip(grip);
                 false
@@ -561,7 +560,6 @@ impl World {
                 true
             }
         });
-        self.bane.grips = grips;
     }
 
     fn release_grip(&mut self, grip: &FiendsGripEntry) {
@@ -585,9 +583,7 @@ impl World {
 
     #[inline(never)]
     pub(crate) fn tick_bane(&mut self) {
-        let mut grips = std::mem::take(&mut self.bane.grips);
-        grips.retain_mut(|grip| self.tick_fiends_grip(grip));
-        self.bane.grips = grips;
+        retain_state!(self.bane.grips, |grip| self.tick_fiends_grip(grip));
     }
 
     fn tick_fiends_grip(&mut self, grip: &mut FiendsGripEntry) -> bool {

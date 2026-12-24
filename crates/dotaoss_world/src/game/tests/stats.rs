@@ -785,7 +785,7 @@ fn modifier_admission_respects_pierces_and_waits_out_debuff_immunity() {
     };
 
     world.apply_modifier(ctx(BkbRule::Respect), stun);
-    assert!(!world.wears_effect(unit, dotaoss_proto::EffectId::STUNNED));
+    assert!(!world.has_effect(unit, dotaoss_proto::EffectId::STUNNED));
     world.apply_modifier(ctx(BkbRule::Dormant), stun);
     assert!(!world.held(unit));
     world.take_modifier(unit, immunity, None);

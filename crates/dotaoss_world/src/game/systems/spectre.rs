@@ -16,7 +16,7 @@ use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Specimen, StateHash, Table};
 use crate::game::{
     AbilityBook, CastCx, CastOrigin, CastResult, Hit, IdleState, Landed, Modifiers, UnitOrder,
-    WENT_OFF, World, push_bounded,
+    WENT_OFF, World, push_bounded, retain_state,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -404,12 +404,12 @@ impl World {
         for enemy in
             self.enemy_area_targets(caster, center, crate::game::Radius::aoe(fear_aoe), true)
         {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 enemy,
                 Mk::stat_mod(Ef::HAUNT_FEAR, slow, ModFlags::FEARED),
-                Some(caster),
+                caster,
                 Ab::HAUNT,
-                Some(fear_ticks),
+                fear_ticks,
             );
         }
     }
@@ -477,7 +477,7 @@ impl World {
             total_ticks: travel_ticks,
             elapsed_ticks: 0,
         });
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::state(
                 Ef::REALITY,
@@ -485,9 +485,9 @@ impl World {
                     .and(ModFlags::STUNNED)
                     .and(ModFlags::PHASED),
             ),
-            Some(caster),
+            caster,
             Ab::REALITY,
-            Some(u32::from(travel_ticks).saturating_add(1)),
+            u32::from(travel_ticks).saturating_add(1),
         );
         WENT_OFF
     }
@@ -631,12 +631,12 @@ impl World {
         let dur = self
             .lv_ticks(caster, &SPECTRE_DISPERSION_V.activation_duration, lvl)
             .max(1);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::state(Ef::DISPERSION_BOOST, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::DISPERSION,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }
@@ -721,12 +721,12 @@ impl World {
                 Dk::Magical,
             );
             if self.is_hero(enemy) {
-                self.apply_ability_mod(
+                self.lay_mod(
                     enemy,
                     Mk::state(Ef::SPECTRAL_DAGGER_TRACK, ModFlags::NONE),
-                    Some(d.caster),
+                    d.caster,
                     Ab::SPECTRAL_DAGGER,
-                    Some(d.hero_path_duration),
+                    d.hero_path_duration,
                 );
                 if !self.spectre.tracked.contains(&(enemy, d.caster)) {
                     push_bounded(
@@ -876,12 +876,12 @@ impl World {
         flags: ModFlags,
         ticks: u32,
     ) {
-        self.apply_ability_mod(
+        self.lay_mod(
             target,
             Mk::stat_mod(effect, delta, flags),
-            Some(caster),
+            caster,
             ability,
-            Some(ticks),
+            ticks,
         );
     }
 
@@ -899,8 +899,7 @@ impl World {
             return;
         }
         let mut to_despawn = Vec::new();
-        let mut ills = std::mem::take(&mut self.spectre.illusions);
-        ills.retain(|entry| {
+        retain_state!(self.spectre.illusions, |entry| {
             if !self.alive(entry.illusion) {
                 return false;
             }
@@ -910,7 +909,6 @@ impl World {
             }
             true
         });
-        self.spectre.illusions = ills;
         for ill in to_despawn {
             self.despawn(ill);
         }

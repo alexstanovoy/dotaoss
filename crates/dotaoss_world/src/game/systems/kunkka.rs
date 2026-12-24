@@ -1,18 +1,19 @@
 //! Kunkka's abilities: Torrent, Tidebringer, X Marks the Spot / Return,
 //! Admiral's Rum (innate), Tidal Wave (Aghanim's Shard), and Ghostship.
 
+use super::cast_helpers::unit_direction;
 use dotaoss_core::heroes::kunkka::TIDAL_WAVE_DEPTH;
 use dotaoss_core::heroes::kunkka::data::KUNKKA_TIDAL_WAVE;
 use dotaoss_core::{
-    Damage, Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, isqrt64,
-    per_tick, percent_to_bp, point_ahead, rules, segment_distance_squared,
+    Damage, Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, per_tick,
+    percent_to_bp, point_ahead, rules, segment_distance_squared,
 };
 use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, CooldownAdjust, Entity, Hit, IdleState, Landed, Modifier, Push, Radius,
-    RemovalReason, TidebringerStrike, WENT_OFF, World, push_bounded,
+    RemovalReason, TidebringerStrike, WENT_OFF, World, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::kunkka::data::{
     KUNKKA_ADMIRALS_RUM_V, KUNKKA_GHOSTSHIP_V, KUNKKA_TIDAL_WAVE_V, KUNKKA_TIDEBRINGER_V,
@@ -141,23 +142,6 @@ pub struct KunkkaState {
     pub ghostships: Vec<ActiveGhostship>,
     pub cannonballs: Vec<GhostshipCannonball>,
     pub rum_pools: Vec<RumPool>,
-}
-
-fn unit_dir(from: Vec2, to: Vec2, fallback: Angle) -> Vec2 {
-    if to == from {
-        point_ahead(Vec2::ZERO, fallback, Fixed::ONE)
-    } else {
-        let delta = to - from;
-        let len = isqrt64(delta.length_squared()).max(1);
-        Vec2 {
-            x: Fixed {
-                raw: (i64::from(delta.x.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
-            },
-            y: Fixed {
-                raw: (i64::from(delta.y.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
-            },
-        }
-    }
 }
 
 fn step_along(pos: Vec2, dir: Vec2, dist: Fixed) -> Vec2 {
@@ -320,12 +304,12 @@ impl World {
                 slow_targets.push(on);
             }
             for victim in slow_targets {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     victim,
                     ModifierKind::stat_mod(EffectId::TIDEBRINGER_SLOW, slow, ModFlags::NONE),
-                    Some(by),
+                    by,
                     ab,
-                    Some(slow_ticks),
+                    slow_ticks,
                 );
             }
         }
@@ -452,7 +436,7 @@ impl World {
         let ab = AbilityId::TIDAL_WAVE;
         let (from, to, side) = self.validate_point_cast(caster, ab, target, None)?;
         let fallback = self.facing_of(caster);
-        let dir = unit_dir(from, to, fallback);
+        let dir = unit_direction(from, to, fallback);
         let data = &KUNKKA_TIDAL_WAVE;
         let speed = self.lv_int(caster, &KUNKKA_TIDAL_WAVE_V.speed, 0).max(1);
         let radius = self.lv_int(caster, &KUNKKA_TIDAL_WAVE_V.radius, 0);
@@ -520,7 +504,7 @@ impl World {
         let ship = &KUNKKA_GHOSTSHIP_V;
         let int = |value: &Lv| self.lv_int(caster, value, idx);
         let ticks = |value: &Lv| self.lv_ticks(caster, value, idx);
-        let dir = unit_dir(from, to, self.facing_of(caster));
+        let dir = unit_direction(from, to, self.facing_of(caster));
         let ship_dist = int(&ship.ghostship_distance).max(1);
         let ship_speed = int(&ship.ghostship_speed).max(1);
         let width = int(&ship.ghostship_width);
@@ -628,7 +612,7 @@ impl World {
                 return;
             }
         }
-        self.apply_ability_mod(
+        self.lay_mod(
             target,
             ModifierKind::stat_mod(
                 EffectId::GHOSTSHIP_RUM_ABSORB,
@@ -639,9 +623,9 @@ impl World {
                 },
                 ModFlags::NONE,
             ),
-            Some(source),
+            source,
             ability,
-            Some(remaining),
+            remaining,
         );
         self.record_rum_absorption(source, target, absorb_pct);
         self.ensure_stats(target);
@@ -796,12 +780,12 @@ impl World {
         pool.beats_done = 0;
         pool.delay_total_damage = pool.stored_damage;
         self.kunkka.rum_pools.push(pool);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             unit,
             ModifierKind::state(EffectId::GHOSTSHIP_RUM_DELAY, ModFlags::NONE),
-            Some(pool.source),
+            pool.source,
             AbilityId::ADMIRALS_RUM,
-            Some(dur),
+            dur,
         );
     }
 
@@ -817,21 +801,15 @@ impl World {
     }
 
     fn tick_kunkka_torrents(&mut self) {
-        if self.kunkka.torrents.is_empty() {
-            return;
-        }
-        let torrents = std::mem::take(&mut self.kunkka.torrents);
-        let mut kept = Vec::with_capacity(torrents.len());
-        for mut tor in torrents {
+        retain_state!(self.kunkka.torrents, |tor| {
             if !tor.erupted {
                 if tor.delay_left > 1 {
                     tor.delay_left -= 1;
-                    kept.push(tor);
-                    continue;
+                    return true;
                 }
                 tor.erupted = true;
                 tor.delay_left = 0;
-                self.erupt_torrent(&mut tor);
+                self.erupt_torrent(tor);
             }
 
             if tor.next_beat_in <= 1 && tor.beats_done < tor.total_beats {
@@ -866,11 +844,8 @@ impl World {
             }
 
             tor.active_ticks_left = tor.active_ticks_left.saturating_sub(1);
-            if tor.active_ticks_left > 0 || tor.beats_done < tor.total_beats {
-                kept.push(tor);
-            }
-        }
-        self.kunkka.torrents = kept;
+            tor.active_ticks_left > 0 || tor.beats_done < tor.total_beats
+        });
     }
 
     fn erupt_torrent(&mut self, tor: &mut PendingTorrent) {
@@ -888,21 +863,21 @@ impl World {
                 continue;
             }
             if !self.blocks_instant_effect(e, false) {
-                self.apply_ability_mod(
+                self.lay_mod(
                     e,
                     // The torrent lifts its victim: a lifted unit passes through others.
                     ModifierKind::state(
                         EffectId::TORRENT_STUN,
                         ModFlags::STUNNED.and(ModFlags::PHASED),
                     ),
-                    Some(tor.owner),
+                    tor.owner,
                     AbilityId::TORRENT,
-                    Some(tor.stun_ticks),
+                    tor.stun_ticks,
                 );
             }
             // Debuff immunity holds the slow back as long as it lasts, but not off.
             if tor.slow_pct < 0 && tor.slow_ticks > 0 {
-                self.apply_ability_mod(
+                self.lay_mod(
                     e,
                     ModifierKind::stat_mod(
                         EffectId::TORRENT_SLOW,
@@ -912,9 +887,9 @@ impl World {
                         },
                         ModFlags::NONE,
                     ),
-                    Some(tor.owner),
+                    tor.owner,
                     AbilityId::TORRENT,
-                    Some(tor.stun_ticks.saturating_add(tor.slow_ticks)),
+                    tor.stun_ticks.saturating_add(tor.slow_ticks),
                 );
             }
             self.ensure_stats(e);
@@ -922,14 +897,9 @@ impl World {
     }
 
     fn tick_kunkka_tidal_waves(&mut self) {
-        if self.kunkka.tidal_waves.is_empty() {
-            return;
-        }
-        let waves = std::mem::take(&mut self.kunkka.tidal_waves);
-        let mut kept = Vec::with_capacity(waves.len());
-        for mut w in waves {
+        retain_state!(self.kunkka.tidal_waves, |w| {
             if w.distance_left <= Fixed::ZERO {
-                continue;
+                return false;
             }
             let prev = w.pos;
             let step = w.speed_per_tick.min(w.distance_left).max(Fixed::EPSILON);
@@ -959,14 +929,11 @@ impl World {
                     .is_some_and(|at| segment_distance_squared(at, front[0], front[1]) < depth)
                 {
                     w.hit.push(e);
-                    self.hit_tidal_wave_target(&w, e);
+                    self.hit_tidal_wave_target(w, e);
                 }
             }
-            if w.distance_left > Fixed::ZERO {
-                kept.push(w);
-            }
-        }
-        self.kunkka.tidal_waves = kept;
+            w.distance_left > Fixed::ZERO
+        });
     }
 
     fn hit_tidal_wave_target(&mut self, w: &ActiveTidalWave, e: Entity) {
@@ -1001,12 +968,12 @@ impl World {
                 )
             };
             self.start_forced_motion(e, push);
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 e,
                 ModifierKind::state(EffectId::TIDAL_WAVE_KNOCKBACK, ModFlags::DISARMED),
-                Some(w.owner),
+                w.owner,
                 AbilityId::TIDAL_WAVE,
-                Some(w.knockback_ticks.max(1)),
+                w.knockback_ticks.max(1),
             );
             self.forget_walk(e);
         }
@@ -1168,15 +1135,15 @@ impl World {
                     DamageKind::Magical,
                 ));
             }
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 e,
                 ModifierKind::Control {
                     control: dotaoss_core::Control::Stun,
                     effect: EffectId::STUNNED,
                 },
-                Some(ship.owner),
+                ship.owner,
                 AbilityId::GHOSTSHIP,
-                Some(ship.stun_ticks),
+                ship.stun_ticks,
             );
         }
     }
@@ -1242,18 +1209,12 @@ impl World {
     }
 
     fn tick_kunkka_rum_pools(&mut self) {
-        if self.kunkka.rum_pools.is_empty() {
-            return;
-        }
-        let pools = std::mem::take(&mut self.kunkka.rum_pools);
-        let mut kept = Vec::with_capacity(pools.len());
-        for mut pool in pools {
+        retain_state!(self.kunkka.rum_pools, |pool| {
             if !self.alive(pool.target) {
-                continue;
+                return false;
             }
             if !pool.delay_active {
-                kept.push(pool);
-                continue;
+                return true;
             }
             if pool.next_beat_in <= 1 && pool.beats_done < pool.total_beats {
                 let prev = i32::from(pool.beats_done);
@@ -1280,11 +1241,8 @@ impl World {
                 pool.next_beat_in = pool.next_beat_in.saturating_sub(1);
             }
             pool.delay_ticks_left = pool.delay_ticks_left.saturating_sub(1);
-            if pool.delay_ticks_left > 0 && pool.beats_done < pool.total_beats {
-                kept.push(pool);
-            }
-        }
-        self.kunkka.rum_pools = kept;
+            pool.delay_ticks_left > 0 && pool.beats_done < pool.total_beats
+        });
     }
 
     #[inline(never)]

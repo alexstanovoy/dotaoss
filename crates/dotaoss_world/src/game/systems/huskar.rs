@@ -3,7 +3,7 @@
 
 use dotaoss_core::{
     Dispel as CoreDispel, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64,
-    kind_def, move_towards, per_tick, rules,
+    move_towards, per_tick, rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -13,7 +13,7 @@ use crate::engine::Entity;
 use crate::game::{
     BerserkersShardPending, BurningSpearStack, CastCx, CastResult, CooldownAdjust, Dispel,
     DispelPower, Hit, HitEffect, LifeBreakLeap, MAX_BERSERKERS_SHARDS, MAX_BURNING_SPEARS,
-    MAX_LIFE_BREAK_LEAPS, RemovalReason, WENT_OFF, World, plain, push_bounded,
+    MAX_LIFE_BREAK_LEAPS, RemovalReason, WENT_OFF, World, plain, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::huskar::data::{
     HUSKAR_BERSERKERS_BLOOD_V as BERSERKERS_BLOOD_V, HUSKAR_BURNING_SPEAR_V as BURNING_SPEAR_V,
@@ -113,21 +113,15 @@ impl World {
     }
 
     fn silence_with_inner_fire(&mut self, caster: Entity, victim: Entity, disarm_ticks: u32) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             Mk::Marker {
                 effect: Ef::HUSKAR_INNER_FIRE_DISARM,
             },
-            Some(caster),
+            caster,
             Ab::INNER_FIRE,
-            Some(disarm_ticks),
+            disarm_ticks,
         );
-    }
-
-    fn valid_burning_spear_target(&self, on: Entity) -> bool {
-        self.kind
-            .get(on)
-            .is_some_and(|&k| kind_def(k).struck_by_area_spells)
     }
 
     fn pay_burning_spear_hp(&mut self, caster: Entity, level: usize) {
@@ -161,7 +155,7 @@ impl World {
             && self.foes(caster, on)
             && self.can_see_of(caster, on)
             && self.open_to_attack_from(caster, on)
-            && self.valid_burning_spear_target(on)
+            && self.struck_by_area_spells(on)
             && self.within_reach(caster, on, reach);
         if ok {
             let cycle = self.attack_cycle_beats(caster);
@@ -182,7 +176,7 @@ impl World {
             && !self.silenced(by)
             && self.foes(by, on)
             && self.ability_auto_cast(by, Ab::BURNING_SPEAR)
-            && self.valid_burning_spear_target(on);
+            && self.struck_by_area_spells(on);
         if !ok {
             return HitEffect::None;
         }
@@ -286,14 +280,14 @@ impl World {
             caster,
             self.lv_ticks(caster, &BERSERKERS_BLOOD_V.activation_cooldown, level),
         );
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::Marker {
                 effect: Ef::HUSKAR_BERSERKERS_BLOOD_SHARD,
             },
-            Some(caster),
+            caster,
             Ab::BERSERKERS_BLOOD,
-            Some(delay),
+            delay,
         );
         self.huskar.shard_cleanses.retain(|p| p.unit != caster);
         push_bounded(
@@ -348,7 +342,7 @@ impl World {
             .clamp(1, u32::from(u16::MAX)) as u16;
         // Basic dispel on self at cast start.
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::HUSKAR_LIFE_BREAK_CHARGE,
@@ -356,9 +350,9 @@ impl World {
                     .delta,
                 ModFlags::FREE_PATHING,
             ),
-            Some(caster),
+            caster,
             Ab::LIFE_BREAK,
-            Some(u32::from(LIFE_BREAK_MAX_TICKS)),
+            u32::from(LIFE_BREAK_MAX_TICKS),
         );
         self.huskar.leaps.retain(|l| l.caster != caster);
         if self.huskar.leaps.len() >= MAX_LIFE_BREAK_LEAPS {
@@ -430,19 +424,13 @@ impl World {
     }
 
     fn tick_berserkers_shard(&mut self) {
-        if self.huskar.shard_cleanses.is_empty() {
-            return;
-        }
-        let pending = std::mem::take(&mut self.huskar.shard_cleanses);
-        let mut kept = Vec::with_capacity(pending.len());
-        for mut item in pending {
+        retain_state!(self.huskar.shard_cleanses, |item| {
             if !self.alive(item.unit) {
-                continue;
+                return false;
             }
             if item.remaining_ticks > 1 {
                 item.remaining_ticks -= 1;
-                kept.push(item);
-                continue;
+                return true;
             }
             // Cauterize delayed heal: always restores consumed HP + 3% max HP per dispelled debuff.
             let max_hp = self.stats.get(item.unit).map_or(Fixed::ZERO, |s| s.max_hp);
@@ -456,8 +444,8 @@ impl World {
                 self.heal_from_ability(item.unit, item.unit, Ab::BERSERKERS_BLOOD, heal_amt);
             }
             self.ensure_stats(item.unit);
-        }
-        self.huskar.shard_cleanses = kept;
+            false
+        });
     }
 
     fn tick_life_break_leaps(&mut self) {
@@ -578,24 +566,24 @@ impl World {
 
         self.deal_life_break_damage(&leap);
 
-        self.apply_ability_mod(
+        self.lay_mod(
             leap.target,
             self.laid_mod(Ef::HUSKAR_LIFE_BREAK_SLOW, leap.caster, lvl),
-            Some(leap.caster),
+            leap.caster,
             Ab::LIFE_BREAK,
-            Some(u32::from(leap.slow_ticks).max(1)),
+            u32::from(leap.slow_ticks).max(1),
         );
         // The Scepter that taunts is the one he holds as he lands.
         let taunt_ticks = self.lv_ticks(leap.caster, &LIFE_BREAK_V.taunt_duration, lvl);
         if taunt_ticks > 0 {
-            self.apply_ability_mod(
+            self.lay_mod(
                 leap.target,
                 Mk::Taunted {
                     effect: Ef::HUSKAR_LIFE_BREAK_TAUNT,
                 },
-                Some(leap.caster),
+                leap.caster,
                 Ab::LIFE_BREAK,
-                Some(taunt_ticks),
+                taunt_ticks,
             );
         }
         self.ensure_stats(leap.target);

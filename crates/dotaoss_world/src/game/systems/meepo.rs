@@ -70,7 +70,7 @@ impl World {
                     continue;
                 }
                 let ability = AbilityId::EARTHBIND;
-                self.apply_ability_mod(victim, root, Some(net.caster), ability, Some(duration));
+                self.lay_mod(victim, root, net.caster, ability, duration);
                 self.earthbind_true_strike(net.caster, victim, level, duration);
                 if !self.blocks_instant_effect(victim, false) {
                     self.break_teleport(victim);
@@ -90,7 +90,7 @@ impl World {
             buff: Buff::flat(&[(Stat::TrueStrikeTaken, 1)]),
             undispellable: false,
         };
-        self.apply_ability_mod(on, kind, Some(caster), AbilityId::EARTHBIND, Some(ticks));
+        self.lay_mod(on, kind, caster, AbilityId::EARTHBIND, ticks);
     }
 
     /// Every living Meepo body of `unit`'s seat: the main hero first, then its clones.
@@ -225,12 +225,12 @@ impl World {
                     .scaled(water_stacks);
                 let slow =
                     ModifierKind::stat_mod(EffectId::GEOSTRIKE_DEBUFF, delta, ModFlags::NONE);
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     on,
                     slow,
-                    Some(by),
+                    by,
                     AbilityId::GEOMANCY,
-                    Some(MEEPO_GEOMANCY_V.water_slow_duration.at(0).secs().ticks()),
+                    MEEPO_GEOMANCY_V.water_slow_duration.at(0).secs().ticks(),
                 );
             }
         }
@@ -268,7 +268,7 @@ impl World {
             crate::game::Dispel::Debuffs,
             crate::game::DispelPower::Basic,
         );
-        self.apply_ability_mod(caster, kind, Some(caster), ability, Some(ticks));
+        self.lay_mod(caster, kind, caster, ability, ticks);
         self.ensure_stats(caster);
         WENT_OFF
     }
@@ -510,7 +510,7 @@ impl World {
         for &victim in victims.iter() {
             let ability = AbilityId::FLING_RELEASE;
             self.magic_hit(caster, ability, victim, damage);
-            self.apply_ability_mod(victim, slow, Some(caster), ability, Some(duration));
+            self.lay_mod(victim, slow, caster, ability, duration);
             self.ensure_stats(victim);
         }
     }

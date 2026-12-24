@@ -1,13 +1,14 @@
 //! Storm Spirit (`npc_dota_hero_storm_spirit`) abilities: Static Remnant, Electric Vortex,
 //! Overload (plus Aghanim's Shard Electric Rave), Ball Lightning, and Galvanized (innate).
 
+use super::cast_helpers::dist_units;
 use dotaoss_core::heroes::storm_spirit::OVERLOAD_BOUNCE_RANGE_BONUS;
 use dotaoss_core::heroes::storm_spirit::data::{
     NPC_DOTA_HERO_STORM_SPIRIT, STORM_SPIRIT_STATIC_REMNANT,
 };
 use dotaoss_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards,
-    isqrt64, move_towards, per_tick, rules,
+    move_towards, per_tick, rules,
 };
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, FlightEnd, Inflictor, Target, UnitKind, Vec2,
@@ -18,6 +19,7 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
     CastCx, CastResult, IdleState, Landed, Modifier, RemovalReason, UnitOrder, WENT_OFF, World,
+    retain_state,
 };
 use dotaoss_core::heroes::storm_spirit::data::{
     STORM_SPIRIT_BALL_LIGHTNING_V, STORM_SPIRIT_ELECTRIC_VORTEX_V, STORM_SPIRIT_GALVANIZED_V,
@@ -104,11 +106,6 @@ pub struct StormSpiritState {
     pub galvanized: Vec<GalvanizedRecord>,
     #[state_hash(ext = 0x9a)]
     pub overload_bounces: Vec<OverloadBounce>,
-}
-
-#[inline]
-fn dist_units(a: Vec2, b: Vec2) -> i32 {
-    (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32
 }
 
 impl World {
@@ -240,12 +237,12 @@ impl World {
             if self.kind.get(victim) == Some(&UnitKind::Courier) {
                 continue;
             }
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 victim,
                 vortex_kind,
-                Some(caster),
+                caster,
                 AbilityId::ELECTRIC_VORTEX,
-                Some(base_dur),
+                base_dur,
             );
             self.storm_spirit.pulls.retain(|p| p.target != victim);
             let duration = self
@@ -467,15 +464,13 @@ impl World {
     }
 
     fn end_overload_bounces_of(&mut self, attacker: Entity) {
-        let mut flying = std::mem::take(&mut self.storm_spirit.overload_bounces);
-        flying.retain(|bounce| {
+        retain_state!(self.storm_spirit.overload_bounces, |bounce| {
             let ends = bounce.attacker == attacker;
             if ends {
                 self.finish_linear_flight(bounce.body, bounce.at, None, FlightEnd::Expired);
             }
             !ends
         });
-        self.storm_spirit.overload_bounces = flying;
     }
 
     fn spend_overload_charge(&mut self, attacker: Entity) -> Option<Entity> {
@@ -527,13 +522,7 @@ impl World {
             if self.kind.get(enemy) != Some(&UnitKind::Courier) {
                 let slow_kind =
                     ModifierKind::stat_mod(EffectId::OVERLOAD_DEBUFF, slow, ModFlags::NONE);
-                self.apply_ability_stat_mod(
-                    enemy,
-                    slow_kind,
-                    Some(attacker),
-                    AbilityId::OVERLOAD,
-                    Some(slow_dur),
-                );
+                self.lay_stat_mod(enemy, slow_kind, attacker, AbilityId::OVERLOAD, slow_dur);
             }
         }
     }
@@ -971,9 +960,8 @@ impl World {
     }
 
     fn tick_electric_vortex(&mut self) {
-        let mut pulls = std::mem::take(&mut self.storm_spirit.pulls);
-        pulls.retain_mut(|pull| self.advance_electric_vortex(pull));
-        self.storm_spirit.pulls = pulls;
+        retain_state!(self.storm_spirit.pulls, |pull| self
+            .advance_electric_vortex(pull));
     }
 
     fn advance_electric_vortex(&mut self, pull: &mut ElectricVortexPull) -> bool {
@@ -1018,8 +1006,7 @@ impl World {
         if self.is_ball_lightning_active(entity) {
             self.end_ball_lightning(entity);
         }
-        let mut pulls = std::mem::take(&mut self.storm_spirit.pulls);
-        pulls.retain(|pull| {
+        retain_state!(self.storm_spirit.pulls, |pull| {
             if pull.target == entity {
                 return false;
             }
@@ -1033,7 +1020,6 @@ impl World {
             }
             false
         });
-        self.storm_spirit.pulls = pulls;
         if full {
             self.storm_spirit.remnants.retain(|r| r.owner != entity);
             self.storm_spirit.galvanized.retain(|g| g.unit != entity);

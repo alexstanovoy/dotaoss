@@ -10,7 +10,7 @@ use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Hit, IdleState, Landed, Modifier, RemovalReason, VendettaStrike, WENT_OFF,
-    World, push_bounded,
+    World, push_bounded, retain_state,
 };
 use dotaoss_core::heroes::nyx_assassin::data::{
     NYX_ASSASSIN_BURROW_V, NYX_ASSASSIN_IMPALE_V, NYX_ASSASSIN_JOLT_V,
@@ -187,12 +187,12 @@ impl World {
             )
             .max(1);
         self.nyx.carapace.retain(|t| t.wearer != caster);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::state(Ef::NYX_SPIKED_CARAPACE, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::SPIKED_CARAPACE,
-            Some(dur),
+            dur,
         );
         if self.is_burrowed(caster)
             && let Some(pos) = self.pos(caster)
@@ -205,13 +205,7 @@ impl World {
             let victims =
                 self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), false);
             for victim in victims {
-                self.apply_ability_stat_mod(
-                    victim,
-                    Mk::Stunned,
-                    Some(caster),
-                    Ab::SPIKED_CARAPACE,
-                    Some(stun_ticks),
-                );
+                self.lay_stat_mod(victim, Mk::Stunned, caster, Ab::SPIKED_CARAPACE, stun_ticks);
             }
         }
         WENT_OFF
@@ -249,12 +243,12 @@ impl World {
             hit.no_lifesteal = true;
             self.hits.push_back(hit);
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             trig.attacker,
             Mk::Stunned,
-            Some(trig.wearer),
+            trig.wearer,
             Ab::SPIKED_CARAPACE,
-            Some(stun_ticks),
+            stun_ticks,
         );
     }
 
@@ -301,12 +295,12 @@ impl World {
         let dur = self
             .lv_ticks(caster, &NYX_ASSASSIN_VENDETTA_V.duration, level)
             .max(1);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             self.laid_mod(Ef::NYX_VENDETTA, caster, level),
-            Some(caster),
+            caster,
             Ab::VENDETTA,
-            Some(dur),
+            dur,
         );
         let shard_dur = self.lv_ticks(
             caster,
@@ -402,14 +396,14 @@ impl World {
             );
         }
         if break_ticks > 0 {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 target,
                 Mk::Marker {
                     effect: Ef::NYX_VENDETTA_BREAK,
                 },
-                Some(attacker),
+                attacker,
                 Ab::VENDETTA,
-                Some(break_ticks),
+                break_ticks,
             );
         }
     }
@@ -537,12 +531,7 @@ impl World {
     }
 
     fn tick_nyx_impales(&mut self) {
-        if self.nyx.impales.is_empty() {
-            return;
-        }
-        let impales = std::mem::take(&mut self.nyx.impales);
-        let mut kept = Vec::with_capacity(impales.len());
-        for mut imp in impales {
+        retain_state!(self.nyx.impales, |imp| {
             let prev = imp.pos;
             let step = imp.speed_per_tick.min(imp.distance_left);
             let next = dotaoss_core::clamp_to_map(step_in_direction(prev, imp.dir, step));
@@ -572,21 +561,18 @@ impl World {
                     Dk::Magical,
                     Some(Inflictor::Ability(Ab::NYX_IMPALE)),
                 );
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     victim,
                     Mk::Marker {
                         effect: Ef::NYX_IMPALE,
                     },
-                    Some(imp.owner),
+                    imp.owner,
                     Ab::NYX_IMPALE,
-                    Some(imp.stun_ticks),
+                    imp.stun_ticks,
                 );
             }
-            if imp.distance_left > Fixed::ZERO {
-                kept.push(imp);
-            }
-        }
-        self.nyx.impales = kept;
+            imp.distance_left > Fixed::ZERO
+        });
     }
 
     #[inline(never)]

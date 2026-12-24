@@ -14,7 +14,7 @@ use crate::engine::{Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
     CastCx, CastResult, CooldownAdjust, Entity, IdleState, InstantAttackSpec, Modifier,
-    RemovalReason, WENT_OFF, World,
+    RemovalReason, WENT_OFF, World, retain_state,
 };
 use dotaoss_core::heroes::ember_spirit::data::{
     EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V, EMBER_SPIRIT_FIRE_REMNANT_V, EMBER_SPIRIT_FLAME_GUARD_V,
@@ -774,8 +774,7 @@ impl World {
             .secs()
             .ticks();
         let period = period_of(interval);
-        let mut guards = std::mem::take(&mut self.ember_spirit.guards);
-        guards.retain(|guard| {
+        retain_state!(self.ember_spirit.guards, |guard| {
             if !self.alive(guard.caster) || !self.has_flame_guard(guard.caster) {
                 return false;
             }
@@ -783,7 +782,6 @@ impl World {
             self.refresh_flame_burn(guard.caster, elapsed > 0 && beats(elapsed, period));
             true
         });
-        self.ember_spirit.guards = guards;
         let mut burns = std::mem::take(&mut self.ember_spirit.burns);
         burns.retain(|burn| self.tick < burn.until && self.alive(burn.victim));
         for burn in &burns {

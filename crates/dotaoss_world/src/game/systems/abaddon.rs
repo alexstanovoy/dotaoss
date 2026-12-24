@@ -208,12 +208,12 @@ impl World {
             Self::effect_stat(Ef::MIST_COIL_EFFECT, &laying)
         };
         if ticks > 0 && pace != EffectStat::ZERO {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 target,
                 Mk::stat_mod(Ef::MIST_COIL_EFFECT, pace.delta, ModFlags::NONE),
-                Some(caster),
+                caster,
                 Ab::MIST_COIL,
-                Some(ticks),
+                ticks,
             );
         }
     }
@@ -270,7 +270,7 @@ impl World {
             .clamp(0, 500) as u16;
         let absorb_aoe = self.lv_int(caster, &APHOTIC_SHIELD_V.absorb_damage_aoe, level);
 
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             on,
             Mk::Barrier {
                 effect: Ef::APHOTIC_SHIELD,
@@ -278,9 +278,9 @@ impl World {
                 kind: BarrierKind::All,
                 remaining: absorb,
             },
-            Some(caster),
+            caster,
             Ab::APHOTIC_SHIELD,
-            Some(dur),
+            dur,
         );
 
         push_bounded(
@@ -445,7 +445,7 @@ impl World {
                 dotaoss_core::PeriodicStats::of(slow.delta),
                 ModFlags::NONE,
             );
-            self.apply_ability_stat_mod(on, kind, Some(by), Ab::CURSE_OF_AVERNUS, Some(dur + 1));
+            self.lay_stat_mod(on, kind, by, Ab::CURSE_OF_AVERNUS, dur + 1);
         }
 
         // 2. Any allied unit attacking a cursed target gains Curse of Avernus bonus attack speed.
@@ -561,12 +561,12 @@ impl World {
         let dur = self
             .lv_ticks(caster, &BORROWED_TIME_V.duration, level)
             .max(1);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::state(Ef::BORROWED_TIME, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::BORROWED_TIME,
-            Some(dur),
+            dur,
         );
     }
 

@@ -28,7 +28,7 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::specialist::SummonMirror;
 use crate::game::{
     AbilityBook, CastCx, CastResult, Def, Hit, HitEffect, IdleState, ModifierTable, Modifiers,
-    Purpose, RemovalReason, StatBonus, Table, TimedSummons, WENT_OFF, World,
+    Purpose, RemovalReason, StatBonus, Table, TimedSummons, WENT_OFF, World, retain_state,
 };
 use dotaoss_core::heroes::clinkz::data::{
     CLINKZ_BURNING_ARMY_V, CLINKZ_BURNING_BARRAGE_V, CLINKZ_DEATH_PACT_V, CLINKZ_INFERNAL_SHRED_V,
@@ -202,12 +202,12 @@ impl World {
                 ..Default::default()
             },
         );
-        self.apply_ability_mod(
+        self.lay_mod(
             archer,
             Mk::state(Ef::CLINKZ_BURNING_ARMY, ModFlags::NONE),
-            Some(owner),
+            owner,
             Ab::SKELETON_WALK,
-            Some(duration.max(1)),
+            duration.max(1),
         );
         self.strafe_archer(owner, archer);
         self.ensure_stats(archer);
@@ -266,12 +266,12 @@ impl World {
     }
 
     fn apply_strafe(&mut self, owner: Entity, unit: Entity, strafe: StatDelta, ticks: u32) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             unit,
             Mk::stat_mod(Ef::CLINKZ_STRAFE, strafe, ModFlags::NONE),
-            Some(owner),
+            owner,
             Ab::STRAFE,
-            Some(ticks),
+            ticks,
         );
     }
 
@@ -367,12 +367,12 @@ impl World {
             unit: caster,
             bonus_hp: gain,
         });
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::state(Ef::CLINKZ_DEATH_PACT, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::DEATH_PACT,
-            Some(duration),
+            duration,
         );
         let new_hp = if self.has_effect(caster, Ef::ICE_BLAST) {
             before
@@ -443,12 +443,12 @@ impl World {
             damage_pct: dmg_pct,
             searing_bonus,
         });
-        self.apply_ability_mod(
+        self.lay_mod(
             c,
             Mk::state(Ef::CLINKZ_BURNING_BARRAGE, ModFlags::NONE),
-            Some(c),
+            c,
             Ab::BURNING_BARRAGE,
-            Some(chan_ticks),
+            chan_ticks,
         );
         WENT_OFF
     }
@@ -593,12 +593,12 @@ impl World {
         let fade = self.lv_ticks(c, &d.fade_time, lvl);
         self.clinkz.walk_fades.retain(|&(unit, _)| unit != c);
         self.clinkz.walk_fades.push((c, self.tick + fade));
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             c,
             self.laid_mod(Ef::CLINKZ_WIND_WALK, c, lvl),
-            Some(c),
+            c,
             Ab::SKELETON_WALK,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }
@@ -748,12 +748,8 @@ impl World {
     #[inline(never)]
     pub(crate) fn tick_clinkz(&mut self) {
         self.tick_skeleton_walk_fades();
-        let mut waves = std::mem::take(&mut self.clinkz.waves);
-        waves.retain_mut(|wave| self.tick_barrage_wave(wave));
-        self.clinkz.waves = waves;
-        let mut armies = std::mem::take(&mut self.clinkz.armies);
-        armies.retain_mut(|army| self.tick_burning_army(army));
-        self.clinkz.armies = armies;
+        retain_state!(self.clinkz.waves, |wave| self.tick_barrage_wave(wave));
+        retain_state!(self.clinkz.armies, |army| self.tick_burning_army(army));
     }
 
     fn tick_skeleton_walk_fades(&mut self) {

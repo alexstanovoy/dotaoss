@@ -13,6 +13,7 @@ use crate::engine::Entity;
 use crate::game::{
     BlastKind, BlastKnockback, DelayedBlast, Front, FrontKind, GroundZone, IceWall, Landed,
     MAX_BLAST_KNOCKBACKS, MAX_FRONT_HITS, MAX_WALL_CHILLS, Modifier, Radius, WallChill, World,
+    retain_growing_state, retain_state,
 };
 
 /// Ticks between Ghost Walk aura refreshes; its slow lingers `aura_fade_time` after each.
@@ -20,8 +21,7 @@ const GHOST_WALK_PULSE: u32 = 3;
 
 impl World {
     pub(super) fn tick_invoker_blasts(&mut self) {
-        let mut blasts = std::mem::take(&mut self.invoker.blasts);
-        blasts.retain_mut(|blast| {
+        retain_growing_state!(self.invoker.blasts, |blast| {
             if blast.drag_per_tick > Fixed::ZERO {
                 self.drag_toward_emp(blast);
             }
@@ -35,8 +35,6 @@ impl World {
             }
             false
         });
-        blasts.append(&mut self.invoker.blasts);
-        self.invoker.blasts = blasts;
     }
 
     fn drag_toward_emp(&mut self, blast: &DelayedBlast) {
@@ -140,8 +138,7 @@ impl World {
     }
 
     pub(super) fn tick_invoker_landings(&mut self) {
-        let mut landings = std::mem::take(&mut self.invoker.landings);
-        landings.retain_mut(|landing| {
+        retain_growing_state!(self.invoker.landings, |landing| {
             landing.land_in = landing.land_in.saturating_sub(1);
             if landing.land_in > 0 {
                 return true;
@@ -158,21 +155,16 @@ impl World {
             }
             false
         });
-        landings.append(&mut self.invoker.landings);
-        self.invoker.landings = landings;
     }
 
     pub(super) fn tick_cold_snaps(&mut self) {
-        let mut snaps = std::mem::take(&mut self.invoker.cold_snaps);
-        snaps.retain(|snap| {
+        retain_growing_state!(self.invoker.cold_snaps, |snap| {
             self.alive(snap.target)
                 && self
                     .modifiers
                     .get(snap.target)
                     .is_some_and(|mods| mods.active().any(|m| m.kind.effect_id() == Ef::COLD_SNAP))
         });
-        snaps.append(&mut self.invoker.cold_snaps);
-        self.invoker.cold_snaps = snaps;
     }
 
     /// Cold Snap freezes on damage; Melting Strike strips armor on a Forged Spirit's attack.
@@ -356,13 +348,7 @@ impl World {
                 drop_damage: front.damage,
                 movable_speed: 0,
             };
-            self.apply_ability_mod(
-                victim,
-                lift,
-                Some(front.owner),
-                Ab::TORNADO,
-                Some(front.effect_ticks),
-            );
+            self.lay_mod(victim, lift, front.owner, Ab::TORNADO, front.effect_ticks);
             self.ensure_stats(victim);
         }
     }
@@ -556,8 +542,7 @@ impl World {
     }
 
     pub(super) fn tick_ice_walls(&mut self) {
-        let mut walls = std::mem::take(&mut self.invoker.walls);
-        walls.retain_mut(|wall| {
+        retain_growing_state!(self.invoker.walls, |wall| {
             wall.remaining = wall.remaining.saturating_sub(1);
             if wall.next_pulse > 0 {
                 wall.next_pulse -= 1;
@@ -570,8 +555,6 @@ impl World {
             }
             wall.remaining > 0
         });
-        walls.append(&mut self.invoker.walls);
-        self.invoker.walls = walls;
     }
 
     fn pulse_ice_wall(&mut self, wall: &mut IceWall, interval: u32) {
@@ -606,13 +589,7 @@ impl World {
             ModFlags::NONE,
         );
         for &victim in victims.iter() {
-            self.apply_ability_mod(
-                victim,
-                slow,
-                Some(wall.owner),
-                Ab::ICE_WALL,
-                Some(wall.slow_ticks),
-            );
+            self.lay_mod(victim, slow, wall.owner, Ab::ICE_WALL, wall.slow_ticks);
             self.chill_in_ice_wall(wall, victim, interval);
             self.ensure_stats(victim);
             if wall.root_delay > 0 {
@@ -645,8 +622,7 @@ impl World {
     }
 
     pub(super) fn tick_wall_chills(&mut self) {
-        let mut chills = std::mem::take(&mut self.invoker.chills);
-        chills.retain_mut(|chill| {
+        retain_growing_state!(self.invoker.chills, |chill| {
             let slowed = self.alive(chill.target)
                 && self.modifiers.get(chill.target).is_some_and(|mods| {
                     mods.active().any(|held| {
@@ -664,14 +640,11 @@ impl World {
             }
             true
         });
-        chills.append(&mut self.invoker.chills);
-        self.invoker.chills = chills;
     }
 
     /// A Deafening Blast's knockback slows down once its steady part is over.
     pub(super) fn tick_blast_knockbacks(&mut self) {
-        let mut knockbacks = std::mem::take(&mut self.invoker.knockbacks);
-        knockbacks.retain_mut(|knock| {
+        retain_state!(self.invoker.knockbacks, |knock| {
             let Some(push) = self
                 .push
                 .get_mut(knock.target)
@@ -691,7 +664,6 @@ impl World {
             }
             true
         });
-        self.invoker.knockbacks = knockbacks;
     }
 
     /// Aghanim's Scepter: a unit that stays in the wall long enough is rooted and hurt once.
@@ -716,12 +688,12 @@ impl World {
         if let Some((_, stayed)) = wall.inside.iter_mut().find(|(unit, _)| *unit == victim) {
             *stayed = u32::MAX;
         }
-        self.apply_ability_mod(
+        self.lay_mod(
             victim,
             ModifierKind::Rooted,
-            Some(wall.owner),
+            wall.owner,
             Ab::ICE_WALL,
-            Some(wall.root_ticks),
+            wall.root_ticks,
         );
         self.magic_hit(wall.owner, Ab::ICE_WALL, victim, wall.root_damage);
     }
@@ -757,7 +729,7 @@ impl World {
         let shard = self.invoked_int(walker, &data.apply_ice_wall_debuff) > 0;
         let victims = self.enemy_area_targets(walker, at, radius, false);
         for &victim in victims.iter() {
-            self.apply_ability_mod(victim, slow, Some(walker), Ab::GHOST_WALK, Some(linger));
+            self.lay_mod(victim, slow, walker, Ab::GHOST_WALK, linger);
             if shard {
                 self.chill_from_ghost_walk(walker, victim, linger);
             }
@@ -772,7 +744,7 @@ impl World {
             self.invoked_stat(Ef::ICE_WALL_SLOW, walker).delta,
             ModFlags::NONE,
         );
-        self.apply_ability_mod(victim, slow, Some(walker), Ab::GHOST_WALK, Some(linger));
+        self.lay_mod(victim, slow, walker, Ab::GHOST_WALK, linger);
         let interval = self.invoked_ticks(walker, &wall.tick_interval).max(1);
         // 7.41f: the Shard's damage is for enemy heroes alone; the slow still chills the rest.
         if !beats(self.tick, period_of(interval)) || !self.is_hero(victim) {

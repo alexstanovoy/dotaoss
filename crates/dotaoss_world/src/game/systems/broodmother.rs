@@ -14,7 +14,7 @@ use super::cadence::{beats, period_of};
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, Entity, Hit, IdleState, Modifier, ModifierRuntime, StatBonus, Stats,
-    TrackingPayload, TrackingProjectile, WENT_OFF, World,
+    TrackingPayload, TrackingProjectile, WENT_OFF, World, retain_state,
 };
 use dotaoss_core::heroes::broodmother::data::{
     BROODMOTHER_INCAPACITATING_BITE_V, BROODMOTHER_INSATIABLE_HUNGER_V, BROODMOTHER_POISON_STING_V,
@@ -323,15 +323,15 @@ impl World {
                 owner,
                 payload,
             });
-            self.apply_ability_mod(
+            self.lay_mod(
                 victim,
                 brood_debuff(EffectId::SPAWN_SPIDERLINGS, StatDelta::ZERO),
-                Some(owner),
+                owner,
                 AbilityId::SPAWN_SPIDERLINGS,
-                Some(payload.mark_ticks),
+                payload.mark_ticks,
             );
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             ModifierKind::stat_mod(
                 EffectId::SPAWN_SPIDERLINGS_SLOW,
@@ -341,9 +341,9 @@ impl World {
                 },
                 ModFlags::NONE,
             ),
-            Some(owner),
+            owner,
             AbilityId::SPAWN_SPIDERLINGS,
-            Some(payload.slow_ticks),
+            payload.slow_ticks,
         );
         let mut hit = Hit::spell_damage(
             Some(owner),
@@ -430,13 +430,7 @@ impl World {
         } else {
             dotaoss_core::ticks_of_ms(BROODMOTHER_POISON_STING_V.duration.first().0)
         };
-        self.apply_ability_stat_mod(
-            on,
-            debuff,
-            Some(by),
-            AbilityId::SPAWN_SPIDERLINGS,
-            Some(duration),
-        );
+        self.lay_stat_mod(on, debuff, by, AbilityId::SPAWN_SPIDERLINGS, duration);
     }
 
     #[inline(never)]
@@ -725,16 +719,16 @@ impl World {
         if break_cap {
             flags = flags.and(ModFlags::UNBOUNDED_SPEED);
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             unit,
             ModifierKind::stat_mod(
                 EffectId::SPIN_WEB,
                 self.laid_stat(EffectId::SPIN_WEB, owner, idx).delta,
                 flags,
             ),
-            Some(owner),
+            owner,
             AbilityId::SPIN_WEB,
-            Some(2),
+            2,
         );
     }
 
@@ -819,8 +813,7 @@ impl World {
     }
 
     fn tick_sticky_snares(&mut self) {
-        let mut snares = std::mem::take(&mut self.broodmother.snares);
-        snares.retain_mut(|snare| {
+        retain_state!(self.broodmother.snares, |snare| {
             if snare.closing_at.is_some_and(|tick| self.tick >= tick) {
                 return false;
             }
@@ -831,7 +824,6 @@ impl World {
             }
             true
         });
-        self.broodmother.snares = snares;
     }
 
     fn catch_snare_victims(&mut self, snare: &mut StickySnareWire) {
@@ -866,7 +858,7 @@ impl World {
     }
 
     fn apply_snare(&mut self, snare: &StickySnareWire, victim: Entity) {
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             ModifierKind::periodic(
                 EffectId::STICKY_SNARE_ROOT,
@@ -879,9 +871,9 @@ impl World {
                 dotaoss_core::PeriodicStats::ZERO,
                 ModFlags::NONE,
             ),
-            Some(snare.owner),
+            snare.owner,
             AbilityId::STICKY_SNARE,
-            Some(snare.root_ticks),
+            snare.root_ticks,
         );
     }
 

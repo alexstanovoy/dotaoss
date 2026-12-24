@@ -145,13 +145,7 @@ impl World {
             }
             self.magic_hit(caster, Ab::OVERWHELMING_ODDS, victim, total_dmg);
             if slow_ticks > 0 && slow.delta.move_speed_bp < 0 {
-                self.apply_ability_stat_mod(
-                    victim,
-                    slow_mod,
-                    Some(caster),
-                    Ab::OVERWHELMING_ODDS,
-                    Some(slow_ticks),
-                );
+                self.lay_stat_mod(victim, slow_mod, caster, Ab::OVERWHELMING_ODDS, slow_ticks);
             }
         }
         eligible_post_mr
@@ -166,12 +160,12 @@ impl World {
         let haste = self.laid_stat(Ef::OVERWHELMING_ODDS, caster, lvl);
         let dur = self.lv_ticks(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS_V.duration, lvl);
         if haste.delta.attack_speed > 0 && dur > 0 {
-            self.apply_ability_mod(
+            self.lay_mod(
                 caster,
                 Mk::stat_mod(Ef::OVERWHELMING_ODDS, haste.delta, ModFlags::NONE),
-                Some(caster),
+                caster,
                 Ab::OVERWHELMING_ODDS,
-                Some(dur),
+                dur,
             );
         }
         let shield_pct = self.lv_int(
@@ -188,7 +182,7 @@ impl World {
             let barrier = (eligible_post_mr * i64::from(shield_pct) / 100)
                 .clamp(0, i64::from(i32::MAX)) as i32;
             if barrier > 0 {
-                self.apply_ability_mod(
+                self.lay_mod(
                     caster,
                     Mk::Barrier {
                         effect: Ef::OVERWHELMING_ODDS_SHIELD,
@@ -196,9 +190,9 @@ impl World {
                         kind: BarrierKind::All,
                         remaining: barrier,
                     },
-                    Some(caster),
+                    caster,
                     Ab::OVERWHELMING_ODDS,
-                    Some(shield_dur),
+                    shield_dur,
                 );
             }
         }
@@ -257,15 +251,9 @@ impl World {
         ));
         for ally in allies {
             self.dispel(ally, Dispel::Debuffs, DispelPower::Strong);
-            self.apply_ability_mod(ally, buff, Some(caster), Ab::PRESS_THE_ATTACK, Some(dur));
+            self.lay_mod(ally, buff, caster, Ab::PRESS_THE_ATTACK, dur);
             if let Some(imm) = immunity_mod {
-                self.apply_ability_mod(
-                    ally,
-                    imm,
-                    Some(caster),
-                    Ab::PRESS_THE_ATTACK,
-                    Some(immunity_dur),
-                );
+                self.lay_mod(ally, imm, caster, Ab::PRESS_THE_ATTACK, immunity_dur);
             }
             self.ensure_stats(ally);
         }
@@ -311,12 +299,12 @@ impl World {
             if armor.delta.armor_tenths <= 0 || dur == 0 {
                 continue;
             }
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 caster,
                 Mk::stat_mod_stackable(Ef::OUTFIGHT_THEM_BUFF, armor.delta, ModFlags::NONE),
-                Some(bearer),
+                bearer,
                 Ab::OUTFIGHT_THEM,
-                Some(dur),
+                dur,
             );
         }
     }
@@ -420,20 +408,7 @@ impl World {
                 lvl,
             )
             .max(1) as u16;
-        let cur = self
-            .modifiers
-            .get(defender)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::Stacks {
-                        effect: Ef::MOMENT_OF_COURAGE,
-                        stacks,
-                        ..
-                    } => Some(stacks),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0);
+        let cur = self.stacks_of(defender, Ef::MOMENT_OF_COURAGE);
         let next = cur.saturating_add(1);
         if next < trigger {
             self.apply_ability_mod(
@@ -463,12 +438,12 @@ impl World {
             &LEGION_COMMANDER_MOMENT_OF_COURAGE_V.buff_duration,
             lvl,
         );
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             defender,
             Mk::state(Ef::MOMENT_OF_COURAGE_LIFESTEAL, ModFlags::NONE),
-            Some(defender),
+            defender,
             Ab::MOMENT_OF_COURAGE,
-            Some(buff_dur),
+            buff_dur,
         );
         // She strikes whoever she is fighting, not whoever struck her.
         let quarry = self

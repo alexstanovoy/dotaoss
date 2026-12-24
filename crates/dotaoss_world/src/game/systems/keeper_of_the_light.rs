@@ -13,6 +13,7 @@ use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     AreaQuery, CastCx, CastResult, IdleState, MAX_WAVE_STRUCK, Pierce, WENT_OFF, World,
+    retain_state,
 };
 use dotaoss_core::heroes::keeper_of_the_light::data::{
     KEEPER_OF_THE_LIGHT_BLINDING_LIGHT_V, KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V,
@@ -140,8 +141,7 @@ impl World {
         }
         self.kotl.charges.retain(|c| c.caster != entity);
         self.kotl.waves.retain(|w| w.caster != entity);
-        let mut binds = std::mem::take(&mut self.kotl.solar_binds);
-        binds.retain(|bind| {
+        retain_state!(self.kotl.solar_binds, |bind| {
             if bind.caster != entity {
                 return true;
             }
@@ -152,25 +152,20 @@ impl World {
             );
             false
         });
-        self.kotl.solar_binds = binds;
-        let mut knockbacks = std::mem::take(&mut self.kotl.knockbacks);
-        knockbacks.retain(|knockback| {
+        retain_state!(self.kotl.knockbacks, |knockback| {
             if knockback.caster != entity {
                 return true;
             }
             self.stop_blinding_knockback(*knockback);
             false
         });
-        self.kotl.knockbacks = knockbacks;
-        let mut wisps = std::mem::take(&mut self.kotl.wisps);
-        wisps.retain_mut(|wisp| {
+        retain_state!(self.kotl.wisps, |wisp| {
             if wisp.caster != entity {
                 return true;
             }
             self.remove_wisp(wisp);
             false
         });
-        self.kotl.wisps = wisps;
     }
 
     #[inline(never)]
@@ -389,12 +384,12 @@ impl World {
         let blind_mod = self.laid_mod(EffectId::BLINDING_LIGHT, caster, idx);
         for enemy in self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), true) {
             self.magic_hit(caster, AbilityId::BLINDING_LIGHT, enemy, damage);
-            self.apply_ability_mod(
+            self.lay_mod(
                 enemy,
                 blind_mod,
-                Some(caster),
+                caster,
                 AbilityId::BLINDING_LIGHT,
-                Some(blind_ticks),
+                blind_ticks,
             );
             self.start_blinding_knockback(caster, enemy, aim, radius, kb_dist, kb_ticks);
             self.ensure_stats(enemy);
@@ -446,12 +441,12 @@ impl World {
             let old = self.kotl.knockbacks.remove(0);
             self.stop_blinding_knockback(old);
         }
-        self.apply_ability_mod(
+        self.lay_mod(
             victim,
             ModifierKind::Stunned,
-            Some(caster),
+            caster,
             AbilityId::BLINDING_LIGHT,
-            Some(u32::from(ticks_left)),
+            u32::from(ticks_left),
         );
         self.kotl.knockbacks.push(BlindingKnockback {
             caster,
@@ -572,13 +567,7 @@ impl World {
             self.take_modifier(old.victim, bind.kind, Some(old.caster));
             self.ensure_stats(old.victim);
         }
-        self.apply_ability_stat_mod(
-            victim,
-            bind,
-            Some(caster),
-            AbilityId::SOLAR_BIND,
-            Some(duration),
-        );
+        self.lay_stat_mod(victim, bind, caster, AbilityId::SOLAR_BIND, duration);
         self.kotl.solar_binds.push(SolarBindTrack {
             caster,
             victim,
@@ -642,12 +631,12 @@ impl World {
     }
 
     fn mark_wisp_beacon(&mut self, caster: Entity, beacon: Entity, ticks: u32) {
-        self.apply_ability_mod(
+        self.lay_mod(
             beacon,
             ModifierKind::state(EffectId::WILL_O_WISP_BEACON, ModFlags::NONE),
-            Some(caster),
+            caster,
             AbilityId::WILL_O_WISP,
-            Some(ticks),
+            ticks,
         );
     }
 
@@ -660,12 +649,12 @@ impl World {
         let idx = level.min(2);
         let data = &KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V;
         let dur = self.lv_ticks(caster, &data.duration, idx);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             self.laid_mod(EffectId::SPIRIT_FORM, caster, idx),
-            Some(caster),
+            caster,
             AbilityId::SPIRIT_FORM,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }
@@ -703,11 +692,7 @@ impl World {
     }
 
     fn tick_kotl_waves(&mut self) {
-        if self.kotl.waves.is_empty() {
-            return;
-        }
-        let mut waves = std::mem::take(&mut self.kotl.waves);
-        waves.retain_mut(|wave| {
+        retain_state!(self.kotl.waves, |wave| {
             let previous_distance = wave.traveled;
             let prev = offset_by_milli(
                 wave.origin,
@@ -749,7 +734,6 @@ impl World {
             }
             wave.traveled < wave.max_distance
         });
-        self.kotl.waves = waves;
     }
 
     fn apply_illuminate_wave_hit(
@@ -807,12 +791,8 @@ impl World {
     }
 
     fn tick_kotl_knockbacks(&mut self) {
-        if self.kotl.knockbacks.is_empty() {
-            return;
-        }
-        let mut knockbacks = std::mem::take(&mut self.kotl.knockbacks);
-        knockbacks.retain_mut(|knockback| self.step_blinding_knockback(knockback));
-        self.kotl.knockbacks = knockbacks;
+        retain_state!(self.kotl.knockbacks, |knockback| self
+            .step_blinding_knockback(knockback));
     }
 
     fn step_blinding_knockback(&mut self, knockback: &mut BlindingKnockback) -> bool {
@@ -855,9 +835,7 @@ impl World {
     }
 
     fn tick_kotl_solar_binds(&mut self) {
-        let mut binds = std::mem::take(&mut self.kotl.solar_binds);
-        binds.retain_mut(|track| self.step_solar_bind(track));
-        self.kotl.solar_binds = binds;
+        retain_state!(self.kotl.solar_binds, |track| self.step_solar_bind(track));
     }
 
     fn step_solar_bind(&mut self, track: &mut SolarBindTrack) -> bool {
@@ -893,12 +871,7 @@ impl World {
     }
 
     fn tick_kotl_wisps(&mut self) {
-        if self.kotl.wisps.is_empty() {
-            return;
-        }
-        let mut wisps = std::mem::take(&mut self.kotl.wisps);
-        wisps.retain_mut(|wisp| self.step_kotl_wisp(wisp));
-        self.kotl.wisps = wisps;
+        retain_state!(self.kotl.wisps, |wisp| self.step_kotl_wisp(wisp));
     }
 
     fn step_kotl_wisp(&mut self, wisp: &mut WillOWispBeacon) -> bool {
@@ -963,12 +936,12 @@ impl World {
 
     fn hit_wisp_target(&mut self, wisp: &WillOWispBeacon, enemy: Entity) {
         self.magic_hit(wisp.caster, AbilityId::WILL_O_WISP, enemy, wisp.damage);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             enemy,
             WISP_HYPNOSIS,
-            Some(wisp.beacon),
+            wisp.beacon,
             AbilityId::WILL_O_WISP,
-            Some(u32::from(wisp.phase_ticks)),
+            u32::from(wisp.phase_ticks),
         );
     }
 

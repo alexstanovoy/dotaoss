@@ -96,12 +96,12 @@ impl World {
                 ));
             }
             if stun_ticks > 0 {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     target,
                     Mk::Stunned,
-                    Some(proj.owner),
+                    proj.owner,
                     Ab::MAGIC_MISSILE,
-                    Some(u32::from(stun_ticks)),
+                    u32::from(stun_ticks),
                 );
             }
         }
@@ -256,13 +256,7 @@ impl World {
             remaining: amount,
         };
         if amount > 0 {
-            self.apply_ability_stat_mod(
-                caster,
-                shield,
-                Some(caster),
-                Ab::NETHER_SWAP,
-                Some(shield_ticks),
-            );
+            self.lay_stat_mod(caster, shield, caster, Ab::NETHER_SWAP, shield_ticks);
         }
         if is_enemy {
             self.cancel_action(uc.target);
@@ -279,13 +273,7 @@ impl World {
                 );
             }
         } else if amount > 0 {
-            self.apply_ability_stat_mod(
-                uc.target,
-                shield,
-                Some(caster),
-                Ab::NETHER_SWAP,
-                Some(shield_ticks),
-            );
+            self.lay_stat_mod(uc.target, shield, caster, Ab::NETHER_SWAP, shield_ticks);
         }
         WENT_OFF
     }
@@ -332,12 +320,12 @@ impl World {
                 .collect();
             for ally in allies {
                 let bonus = if ally == carrier { own } else { others };
-                self.apply_ability_mod(
+                self.lay_mod(
                     ally,
                     Mk::stat_mod(Ef::VENGEANCE_AURA, bonus, ModFlags::NONE),
-                    Some(carrier),
+                    carrier,
                     Ab::VENGEANCE_AURA,
-                    Some(rules::AURA_LINGER_TICKS),
+                    rules::AURA_LINGER_TICKS,
                 );
             }
         }

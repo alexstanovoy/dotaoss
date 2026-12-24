@@ -90,16 +90,16 @@ impl World {
             return None;
         }
         let duration = self.lv_ticks(caster, &FLAME_CLOAK_V.flame_cloak_duration, 0);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::stat_mod(
                 EffectId::LINA_FLAME_CLOAK,
                 self.laid_stat(EffectId::LINA_FLAME_CLOAK, caster, 0).delta,
                 ModFlags::FREE_PATHING,
             ),
-            Some(caster),
+            caster,
             AbilityId::FLAME_CLOAK,
-            Some(duration),
+            duration,
         );
         self.ensure_stats(caster);
         WENT_OFF
@@ -117,12 +117,12 @@ impl World {
         let delay = self
             .lv_ticks(caster, &LAGUNA_BLADE_V.damage_delay, level)
             .max(1);
-        self.apply_ability_mod(
+        self.lay_mod(
             on,
             ModifierKind::state(EffectId::LINA_LAGUNA_BLADE, ModFlags::NONE),
-            Some(caster),
+            caster,
             AbilityId::LAGUNA_BLADE,
-            Some(delay),
+            delay,
         );
         if self.lina.pending_laguna.len() >= MAX_PENDING_LAGUNA {
             self.lina.pending_laguna.remove(0);
@@ -139,12 +139,12 @@ impl World {
         let sc_dur = self.lv_ticks(caster, &LAGUNA_BLADE_V.supercharge_duration, level);
         let sc_stacks = self.lv_int(caster, &LAGUNA_BLADE_V.supercharge_stacks, level);
         if sc_dur > 0 && sc_stacks > 0 {
-            self.apply_ability_mod(
+            self.lay_mod(
                 caster,
                 ModifierKind::state(EffectId::LINA_SUPER_CHARGED, ModFlags::NONE),
-                Some(caster),
+                caster,
                 AbilityId::LAGUNA_BLADE,
-                Some(sc_dur),
+                sc_dur,
             );
             self.grant_fiery_soul_stacks(caster, sc_stacks as u16);
             self.ensure_stats(caster);
@@ -281,15 +281,15 @@ impl World {
                         DamageKind::Magical,
                     ));
                     if entry.stun_ticks > 0 {
-                        self.apply_ability_stat_mod(
+                        self.lay_stat_mod(
                             enemy,
                             ModifierKind::Control {
                                 control: Control::Stun,
                                 effect: EffectId::STUNNED,
                             },
-                            Some(entry.caster),
+                            entry.caster,
                             AbilityId::LIGHT_STRIKE_ARRAY,
-                            Some(entry.stun_ticks),
+                            entry.stun_ticks,
                         );
                     }
                 }

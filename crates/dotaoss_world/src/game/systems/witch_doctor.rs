@@ -415,12 +415,12 @@ impl World {
                 bounce_index,
             );
             self.magic_hit(proj.owner, ab, proj.target, dmg);
-            self.apply_ability_mod(
+            self.lay_mod(
                 proj.target,
                 ModifierKind::Stunned,
-                Some(proj.owner),
+                proj.owner,
                 ab,
-                Some(u32::from(stun_ticks)),
+                u32::from(stun_ticks),
             );
         }
         if bounces_left > 0 {
@@ -646,13 +646,7 @@ impl World {
                     spread_pct,
                     spread_radius: spread_radius as u16,
                 };
-                self.apply_ability_mod(
-                    victim,
-                    kind,
-                    Some(caster),
-                    AbilityId::MALEDICT,
-                    Some(dur + 1),
-                );
+                self.lay_mod(victim, kind, caster, AbilityId::MALEDICT, dur + 1);
                 if dps / 2 > 0 {
                     self.magic_hit(caster, AbilityId::MALEDICT, victim, dps / 2);
                 }
@@ -844,12 +838,12 @@ impl World {
         let dur = rules::VOODOO_SWITCHEROO_DURATION_TICKS;
         self.disjoint(caster);
         self.cancel_action(caster);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             ModifierKind::VoodooSwitcheroo,
-            Some(caster),
+            caster,
             AbilityId::VOODOO_SWITCHEROO,
-            Some(dur),
+            dur,
         );
         self.spawn_death_ward(
             caster,

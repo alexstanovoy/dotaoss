@@ -14,7 +14,7 @@ use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, CooldownAdjust, Dispel, DispelPower, Hit, IdleState, Landed, Modifier,
-    RemovalReason, WENT_OFF, WaveSpell, World,
+    RemovalReason, WENT_OFF, WaveSpell, World, retain_state,
 };
 use dotaoss_core::heroes::shadow_demon::data::{
     SHADOW_DEMON_DEMONIC_CLEANSE_V, SHADOW_DEMON_DEMONIC_PURGE_V, SHADOW_DEMON_DISRUPTION_V,
@@ -548,8 +548,7 @@ impl World {
     }
 
     fn tick_disruptions(&mut self) {
-        let mut entries = std::mem::take(&mut self.shadow_demon.disruptions);
-        entries.retain_mut(|entry| {
+        retain_state!(self.shadow_demon.disruptions, |entry| {
             if !self.has_shadow_demon_effect(
                 entry.target,
                 entry.caster,
@@ -564,7 +563,6 @@ impl World {
             }
             true
         });
-        self.shadow_demon.disruptions = entries;
     }
 
     fn remove_disruption(&mut self, entry: DisruptionEntry, reason: RemovalReason) {
@@ -640,8 +638,7 @@ impl World {
     }
 
     fn tick_demonic_purges(&mut self) {
-        let mut purges = std::mem::take(&mut self.shadow_demon.purges);
-        purges.retain_mut(|entry| {
+        retain_state!(self.shadow_demon.purges, |entry| {
             if !self.alive(entry.target) {
                 self.remove_demonic_purge(*entry, RemovalReason::Replaced);
                 return false;
@@ -661,7 +658,6 @@ impl World {
             }
             true
         });
-        self.shadow_demon.purges = purges;
     }
 
     /// The Shadow Poison a purge lays every second hurts as one that hits does.

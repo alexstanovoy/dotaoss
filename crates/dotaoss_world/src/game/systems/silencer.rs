@@ -104,7 +104,7 @@ impl World {
         if app_dmg > 0 {
             self.magic_hit(caster, AbilityId::ARCANE_CURSE, enemy, app_dmg);
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             enemy,
             ModifierKind::periodic(
                 EffectId::ARCANE_CURSE,
@@ -119,9 +119,9 @@ impl World {
                 ),
                 ModFlags::NONE,
             ),
-            Some(caster),
+            caster,
             origin,
-            Some(dur_ticks),
+            dur_ticks,
         );
     }
 
@@ -379,15 +379,15 @@ impl World {
             (aimed.side, self.area_targets_from([aimed.target]))
         };
         for enemy in targets {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 enemy,
                 ModifierKind::LastWord {
                     level: level as u8,
                     side,
                 },
-                Some(caster),
+                caster,
                 AbilityId::LAST_WORD,
-                Some(dur_ticks),
+                dur_ticks,
             );
         }
         WENT_OFF
@@ -420,12 +420,12 @@ impl World {
             total_damage,
             DamageKind::Magical,
         ));
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             target,
             ModifierKind::state(EffectId::LAST_WORD_SILENCE, ModFlags::SILENCED),
-            Some(caster),
+            caster,
             AbilityId::LAST_WORD,
-            Some(silence_ticks),
+            silence_ticks,
         );
     }
 
@@ -457,12 +457,12 @@ impl World {
             })
             .collect();
         for (enemy, is_hero) in enemies {
-            self.apply_ability_mod(
+            self.lay_mod(
                 enemy,
                 ModifierKind::state(EffectId::GLOBAL_SILENCE, ModFlags::SILENCED),
-                Some(caster),
+                caster,
                 AbilityId::GLOBAL_SILENCE,
-                Some(dur_ticks),
+                dur_ticks,
             );
             if let Some(curse_lvl) = curse_lvl.filter(|_| is_hero) {
                 self.apply_arcane_curse_to(

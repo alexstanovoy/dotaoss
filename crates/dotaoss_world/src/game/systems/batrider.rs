@@ -23,7 +23,7 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
     AreaQuery, CastCx, CastOrigin, CastResult, HitEffect, IdleState, Landed, Modifier, Pierce,
-    RemovalReason, WENT_OFF, World,
+    RemovalReason, WENT_OFF, World, retain_state,
 };
 
 const MAX_FIREFLY_CASTS: usize = 512;
@@ -353,7 +353,7 @@ impl World {
                     dotaoss_core::PeriodicStats::of(slow),
                     ModFlags::NONE,
                 );
-                self.apply_ability_mod(v, burn, Some(caster), Ab::FLAMEBREAK, Some(burn_dur));
+                self.lay_mod(v, burn, caster, Ab::FLAMEBREAK, burn_dur);
             }
             self.apply_flamebreak_knockback(caster, side, at, lvl, v);
             if napalm_stacks > 0 && self.carried_level(caster, Ab::STICKY_NAPALM) > 0 {
@@ -407,7 +407,7 @@ impl World {
             self.laid_stat(Ef::FIREFLY, caster, lvl).delta,
             ModFlags::FLIES.and(ModFlags::FREE_PATHING),
         );
-        self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::FIREFLY, Some(duration));
+        self.lay_stat_mod(caster, buff, caster, Ab::FIREFLY, duration);
         WENT_OFF
     }
 
@@ -513,13 +513,7 @@ impl World {
         duration: u32,
     ) {
         let modifier = Mk::state(effect, flags);
-        self.apply_ability_stat_mod(
-            unit,
-            modifier,
-            Some(caster),
-            Ab::FLAMING_LASSO,
-            Some(duration),
-        );
+        self.lay_stat_mod(unit, modifier, caster, Ab::FLAMING_LASSO, duration);
     }
 
     fn batrider_can_lasso(&self, unit: Entity) -> bool {
@@ -689,8 +683,7 @@ impl World {
     }
 
     fn tick_firefly_trails(&mut self) {
-        let mut trails = std::mem::take(&mut self.batrider.firefly_trails);
-        trails.retain_mut(|trail| {
+        retain_state!(self.batrider.firefly_trails, |trail| {
             let age = self.tick.saturating_sub(trail.started);
             if age > trail.duration {
                 return false;
@@ -714,7 +707,6 @@ impl World {
             }
             age < trail.duration
         });
-        self.batrider.firefly_trails = trails;
     }
 
     fn pulse_firefly(&mut self, trail: &FireflyTrail) {

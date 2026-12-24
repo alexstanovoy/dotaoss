@@ -1,13 +1,14 @@
 //! Drow Ranger (`npc_dota_hero_drow_ranger`) abilities: Frost Arrows, Gust, Multishot,
 //! Glacier (Shard), Precision Aura (innate), and Marksmanship.
 
+use super::cast_helpers::unit_direction;
 use dotaoss_core::heroes::drow_ranger::MULTISHOT_DATA;
 use dotaoss_core::heroes::drow_ranger::stats::{
     PrecisionAuraForm, precision_aura_ally_share, precision_aura_share,
 };
 use dotaoss_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, Odds, StatDelta, facing_towards,
-    isqrt64, kind_def, point_ahead, point_along, rules,
+    isqrt64, point_ahead, point_along, rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -19,7 +20,7 @@ use crate::game::{
     CastCx, CastResult, DrowGlacier, GroundWave, GustImpact, HitEffect, MAX_DROW_GLACIERS,
     MAX_DROW_GLACIERS_PER_OWNER, MAX_MULTISHOT_CHANNELS, Modifier, MultishotChannel, PseudoRandom,
     Purpose, RemovalReason, WENT_OFF, WavePayload, WaveShape, WaveSpell, World, plain,
-    push_bounded, wire_id,
+    push_bounded, retain_state, wire_id,
 };
 
 use super::strike::Boost;
@@ -38,12 +39,6 @@ struct AgilityGrant {
 }
 
 impl World {
-    fn valid_frost_arrow_target(&self, on: Entity) -> bool {
-        self.kind
-            .get(on)
-            .is_some_and(|&k| kind_def(k).struck_by_area_spells)
-    }
-
     /// Q — Manual cast of Frost Arrows (`drow_ranger_frost_arrows`): orb-empowered attack.
     pub(crate) fn cast_frost_arrows(&mut self, cast: CastCx) -> CastResult {
         let (c, lvl, tgt) = (cast.caster, cast.level, cast.target);
@@ -58,7 +53,7 @@ impl World {
             && !self.disarmed(c)
             && self.foes(c, on)
             && self.can_see_of(c, on)
-            && self.valid_frost_arrow_target(on)
+            && self.struck_by_area_spells(on)
             && self.open_to_attack_from(c, on)
             && !self.attack_immune(on)
             && self.within_reach(c, on, reach);
@@ -85,7 +80,7 @@ impl World {
             && !self.silenced(by)
             && self.foes(by, on)
             && self.ability_auto_cast(by, ab)
-            && self.valid_frost_arrow_target(on);
+            && self.struck_by_area_spells(on);
         if !ok || !self.pay_attack_modifier_cost(by, ab, lvl) {
             return HitEffect::None;
         }
@@ -153,12 +148,12 @@ impl World {
             let dur = self
                 .lv_ticks(caster, &FROST_ARROWS_V.ability_duration, lvl)
                 .max(1);
-            self.apply_ability_mod(
+            self.lay_mod(
                 on,
                 Mk::stat_mod(Ef::FROST_ARROWS_SLOW, slow, ModFlags::NONE),
-                Some(caster),
+                caster,
                 Ab::FROST_ARROWS,
-                Some(dur),
+                dur,
             );
         }
         // The arrow that kills leaves its stack too, before the body bursts.
@@ -213,12 +208,12 @@ impl World {
                 self.magic_hit(caster, Ab::FROST_ARROWS, enemy, burst_dmg);
             }
             if slow.move_speed_bp < 0 && slow_dur > 0 && self.alive(enemy) {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     Mk::stat_mod(Ef::FROST_ARROWS_HYPOTHERMIA_SLOW, slow, ModFlags::NONE),
-                    Some(caster),
+                    caster,
                     Ab::FROST_ARROWS,
-                    Some(slow_dur),
+                    slow_dur,
                 );
             }
         }
@@ -252,7 +247,7 @@ impl World {
     pub(crate) fn cast_gust(&mut self, cast: CastCx) -> CastResult {
         let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let (from, to, side) = self.validate_point_cast(caster, Ab::GUST, target, Some(0))?;
-        let dir = self.unit_dir(caster, from, to);
+        let dir = unit_direction(from, to, self.facing_of(caster));
         let speed = self.lv_int(caster, &GUST_V.wave_speed, level).max(1);
         let width = self.lv_int(caster, &GUST_V.wave_width, level);
         let length = self.lv_int(caster, &GUST_V.wave_length, level).max(1);
@@ -270,12 +265,12 @@ impl World {
         let haste = self.laid_stat(Ef::GUST_SELF_BUFF, caster, level).delta;
 
         if haste.move_speed_bp > 0 {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 caster,
                 Mk::stat_mod(Ef::GUST_SELF_BUFF, haste, ModFlags::NONE),
-                Some(caster),
+                caster,
                 Ab::GUST,
-                Some(silence_ticks),
+                silence_ticks,
             );
         }
 
@@ -355,12 +350,12 @@ impl World {
         let frost_level = self.carried_level(caster, Ab::FROST_ARROWS);
         let scepter = self.has_scepter(caster);
 
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::state(Ef::MULTISHOT_CHANNEL, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::MULTISHOT,
-            Some(channel_ticks),
+            channel_ticks,
         );
 
         let mut ch = MultishotChannel {
@@ -563,7 +558,7 @@ impl World {
     }
 
     fn apply_glacier_hilltop_buff(&mut self, unit: Entity, owner: Entity, attack_range: i16) {
-        self.apply_ability_mod(
+        self.lay_mod(
             unit,
             Mk::stat_mod(
                 Ef::GLACIER_HILLTOP,
@@ -573,9 +568,9 @@ impl World {
                 },
                 ModFlags::NONE,
             ),
-            Some(owner),
+            owner,
             Ab::GLACIER,
-            Some(2),
+            2,
         );
     }
 
@@ -672,12 +667,7 @@ impl World {
     }
 
     fn tick_multishots(&mut self) {
-        if self.drow_ranger.multishots.is_empty() {
-            return;
-        }
-        let channels = std::mem::take(&mut self.drow_ranger.multishots);
-        let mut kept = Vec::with_capacity(channels.len());
-        for mut ch in channels {
+        retain_state!(self.drow_ranger.multishots, |ch| {
             if !self.alive(ch.caster)
                 || self.held(ch.caster)
                 || self.silenced(ch.caster)
@@ -686,18 +676,15 @@ impl World {
                 self.remove_modifiers_where(ch.caster, RemovalReason::Teardown, |h| {
                     h.kind.effect_id() == Ef::MULTISHOT_CHANNEL && h.source == Some(ch.caster)
                 });
-                continue;
+                return false;
             }
             if ch.next_wave_in <= 1 {
-                self.fire_multishot_wave(&mut ch);
+                self.fire_multishot_wave(ch);
             } else {
                 ch.next_wave_in -= 1;
             }
-            if ch.waves_left > 0 {
-                kept.push(ch);
-            }
-        }
-        self.drow_ranger.multishots = kept;
+            ch.waves_left > 0
+        });
     }
 
     pub(super) fn hit_with_gust(&mut self, victim: Entity, wave: &GroundWave, gust: GustImpact) {
@@ -706,12 +693,12 @@ impl World {
         } else {
             ModFlags::SILENCED
         };
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             Mk::state(Ef::GUST_SILENCE, flags),
-            Some(wave.owner),
+            wave.owner,
             Ab::GUST,
-            Some(gust.silence_ticks),
+            gust.silence_ticks,
         );
 
         if self.blocks_instant_effect(victim, false) {
@@ -901,31 +888,13 @@ impl World {
             );
         }
         for hero in marks_active {
-            self.apply_ability_mod(
+            self.lay_mod(
                 hero,
                 Mk::state(Ef::MARKSMANSHIP_ACTIVE, ModFlags::NONE),
-                Some(hero),
+                hero,
                 Ab::MARKSMANSHIP,
-                Some(2),
+                2,
             );
-        }
-    }
-
-    fn unit_dir(&self, caster: Entity, from: Vec2, to: Vec2) -> Vec2 {
-        let fallback = self.facing_of(caster);
-        if to == from {
-            point_ahead(Vec2::ZERO, fallback, Fixed::ONE)
-        } else {
-            let delta = to - from;
-            let len = isqrt64(delta.length_squared()).max(1);
-            Vec2 {
-                x: Fixed {
-                    raw: (i64::from(delta.x.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
-                },
-                y: Fixed {
-                    raw: (i64::from(delta.y.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
-                },
-            }
         }
     }
 

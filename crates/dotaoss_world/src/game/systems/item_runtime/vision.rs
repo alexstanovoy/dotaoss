@@ -3,7 +3,7 @@
 use dotaoss_core::{InvisSpec, ModifierKind, item_def, rules};
 use dotaoss_proto::{EffectId, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2};
 
-use super::push_bounded;
+use crate::game::push_bounded;
 use crate::game::{BackstabBreak, Entity, Modifier, World};
 
 /// Glimmer keeps its wearer visible through the fade deadline. The countdown reaches

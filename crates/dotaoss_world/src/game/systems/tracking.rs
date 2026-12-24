@@ -602,12 +602,12 @@ impl World {
     ) {
         let on = projectile.target;
         if self.team.get(on) == Some(&side) && !self.is_spell_blocked(on, true) {
-            self.apply_ability_mod(
+            self.lay_mod(
                 on,
                 buff,
-                Some(projectile.owner),
+                projectile.owner,
                 dotaoss_proto::AbilityId::STRONGMAN_TONIC,
-                Some(duration),
+                duration,
             );
             self.track_strongman_tonic(projectile.owner, on, buff);
             self.ensure_stats(on);
@@ -869,12 +869,12 @@ impl World {
                         self.hits.push_back(hit);
                     }
                     if stun_ticks > 0 {
-                        self.apply_ability_mod(
+                        self.lay_mod(
                             victim,
                             dotaoss_core::ModifierKind::Stunned,
-                            Some(proj.owner),
+                            proj.owner,
                             ability,
-                            Some(u32::from(stun_ticks)),
+                            u32::from(stun_ticks),
                         );
                     }
                     if let Some(mut mod_kind) = modifier {

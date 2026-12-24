@@ -223,13 +223,7 @@ impl World {
                 (Mk::Stunned.into(), duration)
             };
         for on in std::iter::once(target).chain(secondary) {
-            self.apply_ability_stat_mod(
-                on,
-                modifier,
-                Some(caster),
-                Ab::SHACKLESHOT,
-                Some(duration),
-            );
+            self.lay_stat_mod(on, modifier, caster, Ab::SHACKLESHOT, duration);
         }
     }
 
@@ -436,16 +430,16 @@ impl World {
         }
         let undispellable = self.lv_int(caster, &WINDRUNNER_WINDRUN_V.cannot_be_dispelled, lvl) > 0;
         let dur = self.lv_ticks(caster, &WINDRUNNER_WINDRUN_V.ability_duration, lvl);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::WINDRUN,
                 self.laid_stat(Ef::WINDRUN, caster, lvl).delta,
                 ModFlags::UNDISPELLABLE.when(undispellable),
             ),
-            Some(caster),
+            caster,
             Ab::WINDRUN,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }
@@ -496,12 +490,12 @@ impl World {
             return None;
         }
         let dur = self.lv_ticks(caster, &WINDRUNNER_FOCUSFIRE_V.ability_duration, lvl);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::state(Ef::FOCUSFIRE, ModFlags::NONE),
-            Some(caster),
+            caster,
             Ab::FOCUSFIRE,
-            Some(dur),
+            dur,
         );
         self.windrunner.focus_fires.retain(|f| f.caster != caster);
         if self.windrunner.focus_fires.len() >= MAX_FOCUS_FIRES {
@@ -551,7 +545,7 @@ impl World {
         if let Some(at) = evicted {
             self.modifiers.remove_at(caster, at);
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::stacks_mod(
                 Ef::TAILWIND,
@@ -560,9 +554,9 @@ impl World {
                 1,
                 self.laid_stat(Ef::TAILWIND, caster, 0).delta,
             ),
-            Some(caster),
+            caster,
             Ab::TAILWIND,
-            Some(dur),
+            dur,
         );
     }
 
@@ -748,12 +742,12 @@ impl World {
         )
         .delta;
         if arrow.slow_ticks > 0 && slow_delta.move_speed_bp < 0 {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 target,
                 Mk::stat_mod(Ef::POWERSHOT_SLOW, slow_delta, ModFlags::NONE),
-                Some(arrow.caster),
+                arrow.caster,
                 Ab::POWERSHOT,
-                Some(arrow.slow_ticks),
+                arrow.slow_ticks,
             );
         }
     }

@@ -124,7 +124,7 @@ impl World {
             targets.rotate_right(1);
         }
         for v in targets {
-            self.apply_ability_mod(v, Mk::Stunned, Some(dk), Ab::DRAGON_TAIL, Some(stun));
+            self.lay_mod(v, Mk::Stunned, dk, Ab::DRAGON_TAIL, stun);
             self.magic_hit(dk, Ab::DRAGON_TAIL, v, dmg);
             self.ensure_stats(v);
         }
@@ -306,22 +306,10 @@ impl World {
                 .get(v)
                 .is_some_and(|&k| dotaoss_core::kind_def(k).structure);
             if let Some(dot) = corrosive {
-                self.apply_ability_mod(
-                    v,
-                    dot,
-                    Some(by),
-                    Ab::ELDER_DRAGON_FORM,
-                    Some(corrosive_dur),
-                );
+                self.lay_mod(v, dot, by, Ab::ELDER_DRAGON_FORM, corrosive_dur);
             }
             if !v_is_structure && let Some(slow) = frost {
-                self.apply_ability_stat_mod(
-                    v,
-                    slow,
-                    Some(by),
-                    Ab::ELDER_DRAGON_FORM,
-                    Some(frost_dur),
-                );
+                self.lay_stat_mod(v, slow, by, Ab::ELDER_DRAGON_FORM, frost_dur);
             }
         }
     }

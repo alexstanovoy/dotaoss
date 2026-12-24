@@ -137,7 +137,7 @@ impl World {
 
         // Attach unconditionally: `modifier_suppressed_by_immunity` keeps slow dormant under BKB
         // while Magical periodic ticks still deal BKB-mitigated damage.
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             on,
             ModifierKind::periodic(
                 EffectId::ARCTIC_BURN_SLOW,
@@ -152,9 +152,9 @@ impl World {
                 ),
                 ModFlags::NONE,
             ),
-            Some(by),
+            by,
             AbilityId::ARCTIC_BURN,
-            Some(dur),
+            dur,
         );
     }
 
@@ -448,12 +448,12 @@ impl World {
         let dmg_pct = self.lv_int(caster, &data.damage_buff_pct, 0);
         let dur = self.lv_ticks(caster, &data.damage_buff_duration, 0);
         if dmg_pct > 0 && dur > 0 {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 unit,
                 self.laid_mod(EffectId::COLD_EMBRACE_DAMAGE_BUFF, caster, 0),
-                Some(caster),
+                caster,
                 AbilityId::COLD_EMBRACE,
-                Some(dur),
+                dur,
             );
         }
     }

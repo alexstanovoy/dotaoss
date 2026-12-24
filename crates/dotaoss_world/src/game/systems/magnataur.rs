@@ -15,6 +15,7 @@ use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CastCx, CastResult, IdleState, Landed, Radius, RemovalReason, WENT_OFF, World, push_bounded,
+    retain_state,
 };
 use dotaoss_core::heroes::magnataur::data::{
     MAGNATAUR_EMPOWER_V, MAGNATAUR_HORN_TOSS_V, MAGNATAUR_REVERSE_POLARITY_V,
@@ -213,12 +214,12 @@ impl World {
         let dur = self
             .lv_ticks(caster, &MAGNATAUR_EMPOWER_V.empower_duration, level)
             .max(1);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             on,
             self.laid_mod(Ef::MAGNATAUR_EMPOWER, caster, level),
-            Some(caster),
+            caster,
             Ab::EMPOWER,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }
@@ -445,12 +446,12 @@ impl World {
         }
         self.magnataur.horn_tosses.retain(|ht| ht.target != victim);
         self.forget_walk(victim);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             Mk::state(Ef::MAGNATAUR_HORN_TOSS, ModFlags::UNDISPELLABLE),
-            Some(toss.owner),
+            toss.owner,
             Ab::HORN_TOSS,
-            Some(u32::from(toss.total_ticks) + 1),
+            u32::from(toss.total_ticks) + 1,
         );
         self.magnataur.horn_tosses.push(toss);
     }
@@ -506,14 +507,14 @@ impl World {
             self.place_unit(victim, landing, dotaoss_proto::RelocationCause::Forced);
             self.forget_walk(victim);
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             Mk::Marker {
                 effect: Ef::MAGNATAUR_RP_STUN,
             },
-            Some(caster),
+            caster,
             Ab::REVERSE_POLARITY,
-            Some(stun_ticks),
+            stun_ticks,
         );
     }
 
@@ -528,7 +529,7 @@ impl World {
         if heroes_hit == 0 || per_stack.str_tenths <= 0 || duration == 0 {
             return;
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::stacks_mod(
                 Ef::MAGNATAUR_RP_STATS,
@@ -537,9 +538,9 @@ impl World {
                 10,
                 per_stack,
             ),
-            Some(caster),
+            caster,
             Ab::REVERSE_POLARITY,
-            Some(duration),
+            duration,
         );
     }
 
@@ -555,9 +556,7 @@ impl World {
     }
 
     fn tick_magnus_shockwaves(&mut self) {
-        let mut waves = std::mem::take(&mut self.magnataur.waves);
-        waves.retain_mut(|wave| self.tick_shockwave(wave));
-        self.magnataur.waves = waves;
+        retain_state!(self.magnataur.waves, |wave| self.tick_shockwave(wave));
     }
 
     fn tick_shockwave(&mut self, wave: &mut Shockwave) -> bool {
@@ -627,7 +626,7 @@ impl World {
         if !self.alive(victim) {
             return;
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             Mk::stat_mod(
                 Ef::MAGNATAUR_SHOCKWAVE,
@@ -637,9 +636,9 @@ impl World {
                 },
                 ModFlags::NONE,
             ),
-            Some(wave.owner),
+            wave.owner,
             Ab::SHOCKWAVE,
-            Some(wave.slow_ticks),
+            wave.slow_ticks,
         );
         if !self.blocks_instant_effect(victim, false) {
             self.start_shockwave_pull(wave, victim);
@@ -676,26 +675,24 @@ impl World {
             speed_per_tick,
             ticks_left: wave.pull_ticks.min(u32::from(u16::MAX)) as u16,
         });
-        self.apply_ability_mod(
+        self.lay_mod(
             victim,
             Mk::Marker {
                 effect: Ef::MAGNATAUR_SHOCKWAVE_PULL,
             },
-            Some(wave.owner),
+            wave.owner,
             Ab::SHOCKWAVE,
-            Some(wave.pull_ticks),
+            wave.pull_ticks,
         );
     }
 
     fn tick_shockwave_pulls(&mut self) {
-        let pulls = std::mem::take(&mut self.magnataur.pulls);
-        let mut kept = Vec::with_capacity(pulls.len());
-        for mut pull in pulls {
+        retain_state!(self.magnataur.pulls, |pull| {
             if !self.alive(pull.target) || pull.ticks_left == 0 {
-                continue;
+                return false;
             }
             let Some(pos) = self.pos(pull.target) else {
-                continue;
+                return false;
             };
             let next = move_towards(pos, pull.aim, pull.speed_per_tick);
             pull.ticks_left = pull.ticks_left.saturating_sub(1);
@@ -708,23 +705,18 @@ impl World {
                 t.step_to(final_pos);
             }
             self.forget_walk(pull.target);
-            if pull.ticks_left > 0 && next != pull.aim {
-                kept.push(pull);
-            }
-        }
-        self.magnataur.pulls = kept;
+            pull.ticks_left > 0 && next != pull.aim
+        });
     }
 
     fn tick_skewers(&mut self) {
-        let mut skewers = std::mem::take(&mut self.magnataur.skewers);
-        skewers.retain_mut(|skewer| {
+        retain_state!(self.magnataur.skewers, |skewer| {
             if self.tick_skewer(skewer) {
                 return true;
             }
             self.finish_skewer(skewer, true);
             false
         });
-        self.magnataur.skewers = skewers;
     }
 
     fn tick_skewer(&mut self, skewer: &mut Skewer) -> bool {
@@ -805,14 +797,14 @@ impl World {
                 vt.step_to(drag_pos);
             }
             self.forget_walk(unit);
-            self.apply_ability_mod(
+            self.lay_mod(
                 unit,
                 Mk::Marker {
                     effect: Ef::MAGNATAUR_SKEWER_IMPACT,
                 },
-                Some(skewer.owner),
+                skewer.owner,
                 Ab::SKEWER,
-                Some(2),
+                2,
             );
         }
     }
@@ -889,7 +881,7 @@ impl World {
             self.remove_effect(unit, RemovalReason::Consumed, Ef::MAGNATAUR_SKEWER_IMPACT);
             if deal_damage {
                 self.hurt_with_skewer(sk, unit);
-                self.apply_ability_mod(
+                self.lay_mod(
                     unit,
                     Mk::stat_mod(
                         Ef::MAGNATAUR_SKEWER_SLOW,
@@ -899,9 +891,9 @@ impl World {
                         },
                         ModFlags::NONE,
                     ),
-                    Some(sk.owner),
+                    sk.owner,
                     Ab::SKEWER,
-                    Some(sk.slow_ticks),
+                    sk.slow_ticks,
                 );
             }
             self.ensure_stats(unit);
@@ -947,14 +939,14 @@ impl World {
             t.step_to(landed);
         }
         self.forget_walk(ht.target);
-        self.apply_ability_mod(
+        self.lay_mod(
             ht.target,
             Mk::Marker {
                 effect: Ef::MAGNATAUR_HORN_TOSS,
             },
-            Some(ht.owner),
+            ht.owner,
             Ab::HORN_TOSS,
-            Some(ht.stun_ticks),
+            ht.stun_ticks,
         );
     }
 

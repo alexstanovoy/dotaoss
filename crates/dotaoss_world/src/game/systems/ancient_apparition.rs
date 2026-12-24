@@ -2,8 +2,8 @@
 //! Cold Feet, Ice Vortex, Chilling Touch, Bone Chill (innate), Ice Blast, and Ice Blast Release.
 
 use dotaoss_core::{
-    Lv, ModFlags, ModifierKind as Mk, PeriodicStats, clamp_to_map, isqrt64, kind_def, move_towards,
-    per_tick, percent_to_bp, rules, segment_distance_squared,
+    Lv, ModFlags, ModifierKind as Mk, PeriodicStats, clamp_to_map, isqrt64, move_towards, per_tick,
+    percent_to_bp, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Team, Vec2,
@@ -311,12 +311,6 @@ impl World {
         WENT_OFF
     }
 
-    fn valid_chilling_touch_target(&self, on: Entity) -> bool {
-        self.kind
-            .get(on)
-            .is_some_and(|&k| kind_def(k).struck_by_area_spells)
-    }
-
     /// Whether `unit` can add Chilling Touch to its next attack.
     fn chilling_touch_autocast_ready(&self, unit: Entity) -> Option<(u8, i32)> {
         if self.wears_illusion(unit) || self.silenced(unit) {
@@ -343,7 +337,7 @@ impl World {
             || self.disarmed(caster)
             || !self.foes(caster, on)
             || !self.can_see_of(caster, on)
-            || !self.valid_chilling_touch_target(on)
+            || !self.struck_by_area_spells(on)
             || self.attack_immune(on)
             || self
                 .stats
@@ -368,7 +362,7 @@ impl World {
             return HitEffect::None;
         };
         if !self.foes(by, on)
-            || !self.valid_chilling_touch_target(on)
+            || !self.struck_by_area_spells(on)
             || !self.pay_attack_modifier_cost(by, Ab::CHILLING_TOUCH, lvl)
         {
             return HitEffect::None;
@@ -393,7 +387,7 @@ impl World {
         let HitEffect::ChillingTouch { level } = fx else {
             return;
         };
-        if !self.alive(on) || !self.valid_chilling_touch_target(on) {
+        if !self.alive(on) || !self.struck_by_area_spells(on) {
             return;
         }
         let lvl = usize::from(level);
@@ -405,12 +399,12 @@ impl World {
             let slow_ticks = self
                 .lv_ticks(by, &ANCIENT_APPARITION_CHILLING_TOUCH_V.slow_duration, lvl)
                 .max(1);
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 on,
                 self.laid_mod(Ef::CHILLING_TOUCH_SLOW, by, lvl),
-                Some(by),
+                by,
                 Ab::CHILLING_TOUCH,
-                Some(slow_ticks),
+                slow_ticks,
             );
         }
     }
@@ -614,16 +608,16 @@ impl World {
         if self.wears_illusion(victim) {
             return;
         }
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             Mk::IceBlast {
                 dps: hail.dps,
                 kill_pct: hail.kill_pct,
                 since: self.tick,
             },
-            Some(hail.owner),
+            hail.owner,
             Ab::ICE_BLAST,
-            Some(hail.frostbite_ticks),
+            hail.frostbite_ticks,
         );
     }
 
@@ -655,14 +649,14 @@ impl World {
                 );
             }
             if hail.shard_stun_ticks > 0 && self.alive(victim) {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     victim,
                     Mk::Marker {
                         effect: Ef::COLD_FEET_FREEZE,
                     },
-                    Some(hail.owner),
+                    hail.owner,
                     Ab::COLD_FEET,
-                    Some(hail.shard_stun_ticks),
+                    hail.shard_stun_ticks,
                 );
             }
         }
@@ -896,16 +890,16 @@ impl World {
             }) {
                 continue;
             }
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 blow.target,
                 Mk::BoneChill {
                     stacks: 1,
                     str_loss_milli,
                     slow_pct,
                 },
-                Some(caster),
+                caster,
                 Ab::BONE_CHILL,
-                Some(dur),
+                dur,
             );
         }
     }

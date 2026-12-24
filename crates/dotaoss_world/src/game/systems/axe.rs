@@ -70,16 +70,16 @@ impl World {
         let armor = self
             .talented(caster, rules::BERSERKERS_CALL_ARMOR_VALUE, level)
             .trunc();
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             crate::game::StatBuff {
                 effect: EffectId::BERSERKERS_CALL_ARMOR,
                 buff: dotaoss_core::Buff::flat(&[(dotaoss_core::Stat::Armor, armor)]),
                 undispellable: false,
             },
-            Some(caster),
+            caster,
             AbilityId::BERSERKERS_CALL,
-            Some(duration),
+            duration,
         );
         let shard = self.has_shard(caster);
         let bh_level = self.carried_level(caster, AbilityId::BATTLE_HUNGER);
@@ -129,7 +129,7 @@ impl World {
             dotaoss_core::ability_rank_value(&rules::BATTLE_HUNGER_SLOW_PCT, level) as u8;
         let facing_away = self.is_facing_away(victim, caster);
         let stacks_independently = self.has_shard(caster);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             victim,
             ModifierKind::BattleHunger {
                 tick_damage: dps / 2,
@@ -138,9 +138,9 @@ impl World {
                 facing_away,
                 stacks_independently,
             },
-            Some(caster),
+            caster,
             AbilityId::BATTLE_HUNGER,
-            Some(rules::BATTLE_HUNGER_DURATION_TICKS),
+            rules::BATTLE_HUNGER_DURATION_TICKS,
         );
         self.sync_battle_hunger_self_speed(caster);
     }
@@ -339,12 +339,12 @@ impl World {
                 let stacks = prev_stacks
                     .saturating_add(1)
                     .min(rules::COUNTER_HELIX_SCEPTER_MAX_STACKS);
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     enemy,
                     ModifierKind::CounterHelixDamageReduction { stacks },
-                    Some(axe),
+                    axe,
                     AbilityId::COUNTER_HELIX,
-                    Some(rules::COUNTER_HELIX_SCEPTER_DEBUFF_TICKS),
+                    rules::COUNTER_HELIX_SCEPTER_DEBUFF_TICKS,
                 );
             }
         }
@@ -463,7 +463,7 @@ impl World {
                 })
                 .collect();
             for ally in allies {
-                self.apply_ability_stat_mod(
+                self.lay_stat_mod(
                     ally,
                     crate::game::StatBuff {
                         effect: EffectId::CULLING_BLADE_BOOST,
@@ -473,9 +473,9 @@ impl World {
                         ]),
                         undispellable: false,
                     },
-                    Some(caster),
+                    caster,
                     AbilityId::CULLING_BLADE,
-                    Some(duration),
+                    duration,
                 );
             }
         }

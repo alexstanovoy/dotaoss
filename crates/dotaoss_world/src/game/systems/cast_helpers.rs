@@ -21,6 +21,11 @@ pub(super) fn unit_dir_or_facing(from: Vec2, to: Vec2, facing: Angle) -> Vec2 {
     }
 }
 
+/// How far apart two spots are, in whole units.
+pub(super) fn dist_units(a: Vec2, b: Vec2) -> i32 {
+    (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32
+}
+
 /// How a wall aimed by a drag lies to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WallRun {

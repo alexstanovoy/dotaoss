@@ -231,12 +231,12 @@ impl World {
     }
 
     fn configure_lycan_wolf(&mut self, caster: Entity, wolf: Entity, level: usize, duration: u32) {
-        self.apply_ability_mod(
+        self.lay_mod(
             wolf,
             ModifierKind::state(EffectId::LYCAN_WOLF, ModFlags::NONE),
-            Some(caster),
+            caster,
             AbilityId::SUMMON_WOLVES,
-            Some(duration),
+            duration,
         );
         let mut book = AbilityBook::default();
         if level >= 2 {
@@ -261,16 +261,16 @@ impl World {
     pub(crate) fn cast_wolf_hightail(&mut self, cast: CastCx) -> CastResult {
         let wolf = cast.caster;
         let data = &LYCAN_WOLF_HIGHTAIL_V;
-        self.apply_ability_mod(
+        self.lay_mod(
             wolf,
             ModifierKind::stat_mod(
                 EffectId::LYCAN_WOLF_HIGHTAIL,
                 self.laid_stat(EffectId::LYCAN_WOLF_HIGHTAIL, wolf, 0).delta,
                 ModFlags::UNBOUNDED_SPEED,
             ),
-            Some(wolf),
+            wolf,
             AbilityId::LYCAN_WOLF_HIGHTAIL,
-            Some(data.duration.first().secs().ticks()),
+            data.duration.first().secs().ticks(),
         );
         self.break_lycan_wolf_invisibility(wolf);
         self.ensure_stats(wolf);
@@ -338,7 +338,7 @@ impl World {
         let howl_mod = self.laid_mod(EffectId::HOWL, caster, level);
         let victims = self.howl_victims(caster, pos, radius, self.time_of_day().night);
         for victim in victims {
-            self.apply_ability_stat_mod(victim, howl_mod, Some(caster), AbilityId::HOWL, Some(dur));
+            self.lay_stat_mod(victim, howl_mod, caster, AbilityId::HOWL, dur);
         }
         WENT_OFF
     }
@@ -520,12 +520,12 @@ impl World {
             ),
             ModFlags::NONE,
         );
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             on,
             kind,
-            Some(by),
+            by,
             AbilityId::LYCAN_WOLF_CRIPPLE,
-            Some(data.maim_duration.first().secs().ticks()),
+            data.maim_duration.first().secs().ticks(),
         );
     }
 
@@ -549,15 +549,15 @@ impl World {
             .is_some_and(|(attacker, lycan)| attacker.within(lycan, range))
             && let Some(&side) = self.team.get(owner)
         {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 on,
                 ModifierKind::PackHunterMark {
                     owner: wire_id(owner),
                     side,
                 },
-                Some(by),
+                by,
                 AbilityId::PACK_HUNTER,
-                Some(self.lv_ticks(owner, &data.mark_duration, 0)),
+                self.lv_ticks(owner, &data.mark_duration, 0),
             );
         }
         let stacks = self
@@ -632,12 +632,12 @@ impl World {
     fn pulse_feral_impulse(&mut self, caster: Entity, level: usize) {
         let modifier = self.laid_mod(EffectId::FERAL_IMPULSE, caster, level);
         for unit in self.lycan_owned_units(caster) {
-            self.apply_ability_stat_mod(
+            self.lay_stat_mod(
                 unit,
                 modifier,
-                Some(caster),
+                caster,
                 AbilityId::FERAL_IMPULSE,
-                Some(rules::AURA_LINGER_TICKS),
+                rules::AURA_LINGER_TICKS,
             );
         }
     }

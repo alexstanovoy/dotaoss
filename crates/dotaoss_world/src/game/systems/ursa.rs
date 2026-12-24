@@ -38,7 +38,7 @@ impl World {
             .clamp(1, u32::from(u8::MAX)) as u8;
         let ahead = point_ahead(origin, facing, rules::units(1000));
         let (dir_x_milli, dir_y_milli, _) = unit_dir_milli(origin, ahead, facing);
-        self.apply_ability_mod(
+        self.lay_mod(
             caster,
             Mk::EarthshockHop {
                 dir_x_milli: dir_x_milli as i16,
@@ -48,9 +48,9 @@ impl World {
                 step_done: 0,
                 level: lvl as u8,
             },
-            Some(caster),
+            caster,
             Ab::EARTHSHOCK,
-            Some(u32::from(hop_ticks).saturating_add(1)),
+            u32::from(hop_ticks).saturating_add(1),
         );
         self.forget_walk(caster);
         Some(adjust)
@@ -71,13 +71,7 @@ impl World {
         {
             self.magic_hit(caster, Ab::EARTHSHOCK, enemy, damage);
             if slow_ticks > 0 {
-                self.apply_ability_stat_mod(
-                    enemy,
-                    slow_mod,
-                    Some(caster),
-                    Ab::EARTHSHOCK,
-                    Some(slow_ticks),
-                );
+                self.lay_stat_mod(enemy, slow_mod, caster, Ab::EARTHSHOCK, slow_ticks);
             }
             if shard_swipes > 0 && has_swipes && self.proc_target(caster, enemy) {
                 self.apply_fury_swipes_stacks(caster, enemy, shard_swipes as u16);
@@ -95,7 +89,7 @@ impl World {
             .lv_int(caster, &URSA_OVERPOWER_V.max_attacks, lvl)
             .clamp(1, i32::from(u16::MAX)) as u16;
         let dur = self.lv_ticks(caster, &URSA_OVERPOWER_V.ability_duration, lvl);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             Mk::stacks_mod(
                 Ef::OVERPOWER,
@@ -104,9 +98,9 @@ impl World {
                 max_attacks,
                 StatDelta::ZERO,
             ),
-            Some(caster),
+            caster,
             Ab::OVERPOWER,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }
@@ -150,20 +144,7 @@ impl World {
         if fs_level == 0 || self.wears_illusion(attacker) || !self.proc_target(attacker, target) {
             return 0;
         }
-        let prev = self
-            .modifiers
-            .get(target)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::Stacks {
-                        effect: Ef::FURY_SWIPES,
-                        stacks,
-                        ..
-                    } => Some(stacks),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0);
+        let prev = self.stacks_of(target, Ef::FURY_SWIPES);
         let effective = if !self.passive_active(attacker, Ab::FURY_SWIPES) {
             prev
         } else {
@@ -199,22 +180,9 @@ impl World {
         } else {
             self.lv_ticks(caster, &URSA_FURY_SWIPES_V.bonus_reset_time, lvl)
         };
-        let prev = self
-            .modifiers
-            .get(target)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::Stacks {
-                        effect: Ef::FURY_SWIPES,
-                        stacks,
-                        ..
-                    } => Some(stacks),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0);
+        let prev = self.stacks_of(target, Ef::FURY_SWIPES);
         let next = prev.saturating_add(add);
-        self.apply_ability_mod(
+        self.lay_mod(
             target,
             Mk::stacks_mod(
                 Ef::FURY_SWIPES,
@@ -223,9 +191,9 @@ impl World {
                 u16::MAX,
                 StatDelta::ZERO,
             ),
-            Some(caster),
+            caster,
             Ab::FURY_SWIPES,
-            Some(dur.max(1)),
+            dur.max(1),
         );
         next
     }
@@ -260,12 +228,12 @@ impl World {
             enrage.ticks_left.get()
         });
         let dur = self.lv_ticks(caster, &URSA_ENRAGE_V.duration, lvl) + left.unwrap_or(0);
-        self.apply_ability_stat_mod(
+        self.lay_stat_mod(
             caster,
             self.laid_mod(Ef::URSA_ENRAGE, caster, lvl),
-            Some(caster),
+            caster,
             Ab::URSA_ENRAGE,
-            Some(dur),
+            dur,
         );
         WENT_OFF
     }

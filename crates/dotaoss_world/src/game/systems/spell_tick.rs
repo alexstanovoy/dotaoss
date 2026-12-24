@@ -227,7 +227,7 @@ impl World {
             push.inflictor
                 == dotaoss_proto::Inflictor::Ability(dotaoss_proto::AbilityId::POWER_COGS)
         });
-        if self.wears_effect(on, dotaoss_proto::EffectId::POWER_COG_PUSH)
+        if self.has_effect(on, dotaoss_proto::EffectId::POWER_COG_PUSH)
             && (!cog_push || self.blocks_instant_effect(on, false))
         {
             self.clear_cog_push(on);
@@ -388,12 +388,12 @@ impl World {
             slow,
             dotaoss_core::ModFlags::NONE,
         );
-        self.apply_ability_mod(
+        self.lay_mod(
             pull.target,
             kind,
-            Some(owner),
+            owner,
             dotaoss_proto::AbilityId::GRAPPLING_CLAW,
-            Some(pull.slow_ticks),
+            pull.slow_ticks,
         );
         self.ensure_stats(pull.target);
         if !self.disarmed(owner) {
