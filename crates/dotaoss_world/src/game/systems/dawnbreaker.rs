@@ -544,7 +544,9 @@ impl World {
             match days.iter_mut().find(|day| day.owner == caster) {
                 Some(day) => day.until = day.until.max(until),
                 None => {
-                    assert!(days.len() < dotaoss_proto::limits::MAX_SEATS);
+                    if days.len() >= dotaoss_proto::limits::MAX_SEATS {
+                        days.remove(0);
+                    }
                     days.push(SolarDay {
                         owner: caster,
                         until,

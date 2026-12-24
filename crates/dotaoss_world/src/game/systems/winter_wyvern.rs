@@ -831,7 +831,12 @@ impl World {
         let Some(book) = self.abilities.get_mut(hero) else {
             return;
         };
-        let group = dotaoss_core::learn_group(book.slots[slot].id);
+        let Some(group) = book
+            .slot(slot)
+            .map(|held| dotaoss_core::learn_group(held.id))
+        else {
+            return;
+        };
         book.edda_skill = Some(group);
         for held in &mut book.slots {
             if dotaoss_core::learn_group(held.id) == group {
@@ -841,8 +846,8 @@ impl World {
         if let Some(bag) = self.inventory.get_mut(hero) {
             if item_slot == dotaoss_proto::NEUTRAL_SLOT {
                 bag.neutral = None;
-            } else {
-                bag.slots[item_slot] = None;
+            } else if let Some(held) = bag.slot_mut(item_slot) {
+                *held = None;
             }
         }
         self.apply_ability_mod(

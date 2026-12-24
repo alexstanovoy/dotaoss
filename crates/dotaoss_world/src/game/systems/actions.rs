@@ -994,7 +994,11 @@ impl World {
         let Some(mut action) = self.action.get(entity).copied() else {
             return;
         };
-        if let ActionState::CastAbility { slot, phase, .. } = action.state
+        if let ActionState::CastAbility {
+            slot,
+            target,
+            phase,
+        } = action.state
             && self.supernova_allows_cast(entity, self.ability_in(entity, slot))
         {
             let gain = if took { 0 } else { BEATS_PER_TICK };
@@ -1003,7 +1007,7 @@ impl World {
             let broken = self.carry_cast_on(
                 entity,
                 &mut action,
-                phase,
+                (PendingCast::Ability { slot, target }, phase),
                 gain,
                 interrupted || control.held || control.silenced,
                 interrupted,
@@ -1040,7 +1044,11 @@ impl World {
             ActionState::Attack { target, phase } => {
                 self.carry_swing_on(entity, &mut action, target, phase, &stats, held)
             }
-            ActionState::CastAbility { phase, slot, .. } => {
+            ActionState::CastAbility {
+                phase,
+                slot,
+                target,
+            } => {
                 let ab_id = self.ability_in(entity, slot);
                 let cast_gain = if !took && ab_id == AbilityId::TIDEBRINGER {
                     gain
@@ -1064,18 +1072,22 @@ impl World {
                 self.carry_cast_on(
                     entity,
                     &mut action,
-                    phase,
+                    (PendingCast::Ability { slot, target }, phase),
                     cast_gain,
                     held || interrupt_channel || silenced,
                     interrupt_channel,
                 )
             }
-            ActionState::UseItem { phase, .. } => {
+            ActionState::UseItem {
+                phase,
+                slot,
+                target,
+            } => {
                 let interrupt = self.channel_interrupted(entity);
                 self.carry_cast_on(
                     entity,
                     &mut action,
-                    phase,
+                    (PendingCast::Item { slot, target }, phase),
                     cast_gain,
                     held || interrupt,
                     interrupt,
@@ -1249,12 +1261,11 @@ impl World {
         &mut self,
         entity: Entity,
         action: &mut Action,
-        phase: ActionPhase,
+        (what, phase): (PendingCast, ActionPhase),
         cast_gain: u32,
         before_interrupt: bool,
         during_interrupt: bool,
     ) -> bool {
-        let what = what_of(action.state).expect("a cast names what it casts");
         let phase = match phase {
             ActionPhase::Before { progress } => {
                 if before_interrupt {
@@ -1302,10 +1313,16 @@ impl World {
     fn advance_cast_phases(&mut self, entity: Entity, action: &mut Action) {
         // At most cast point, completion and backswing can come due in one tick.
         for _ in 0..3 {
-            let ActionState::CastAbility { phase, .. } = action.state else {
+            let ActionState::CastAbility {
+                slot,
+                target,
+                phase,
+            } = action.state
+            else {
                 break;
             };
-            if !self.cast_due(entity, action, phase) {
+            let what = PendingCast::Ability { slot, target };
+            if !self.cast_due(entity, action, what, phase) {
                 break;
             }
         }
@@ -1365,8 +1382,23 @@ impl World {
                         return;
                     }
                 }
-                ActionState::CastAbility { phase, .. } | ActionState::UseItem { phase, .. } => {
-                    if !self.cast_due(entity, action, phase) {
+                ActionState::CastAbility {
+                    slot,
+                    target,
+                    phase,
+                } => {
+                    let what = PendingCast::Ability { slot, target };
+                    if !self.cast_due(entity, action, what, phase) {
+                        return;
+                    }
+                }
+                ActionState::UseItem {
+                    slot,
+                    target,
+                    phase,
+                } => {
+                    let what = PendingCast::Item { slot, target };
+                    if !self.cast_due(entity, action, what, phase) {
                         return;
                     }
                 }
@@ -1590,8 +1622,13 @@ impl World {
     /// its cast point, completing after its duration, readying after its
     /// recovery. One that has no timing, or fails to go off, is given up.
     /// Answers whether it moved on.
-    fn cast_due(&mut self, entity: Entity, action: &mut Action, phase: ActionPhase) -> bool {
-        let what = what_of(action.state).expect("a cast names what it casts");
+    fn cast_due(
+        &mut self,
+        entity: Entity,
+        action: &mut Action,
+        what: PendingCast,
+        phase: ActionPhase,
+    ) -> bool {
         let Some(timing) = self.timing_of(entity, what) else {
             action.state = ActionState::Ready;
             return true;
@@ -2091,14 +2128,14 @@ impl World {
             _ => None,
         };
         let went = self.begin_item_and_follow_up(entity, slot, target);
-        if went && duration > 0 {
+        if went
+            && duration > 0
+            && let Some(slot) = u8::try_from(slot).ok().and_then(ItemSlot::new)
+        {
             if let Some(prev) = prev_channel {
                 self.finish_channel(entity, prev, ChannelEnd::Interrupted);
             }
-            let what = PendingCast::Item {
-                slot: ItemSlot::new(slot as u8).expect("item cast slot is within ItemSlot bounds"),
-                target,
-            };
+            let what = PendingCast::Item { slot, target };
             self.occupy(
                 entity,
                 cast_state(what, ActionPhase::During { progress: 0 }),

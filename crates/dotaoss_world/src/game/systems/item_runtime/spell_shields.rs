@@ -6,7 +6,7 @@ use dotaoss_proto::{EffectId, ItemId, Target, Team, Vec2};
 
 use super::super::spell_block::{SpellReflection, SpellShield};
 use super::state::{CastInstance, CasterUpgrades, InstanceChannel};
-use crate::game::{Dispel, DispelPower, Entity, World, wire_id};
+use crate::game::{Dispel, DispelPower, Drift, Entity, World, wire_id};
 use dotaoss_core::CastRole;
 
 /// Whether an active Anti-Mage Counterspell shields its wearer.
@@ -725,11 +725,10 @@ impl World {
         let reflected = instance.role == CastRole::Reflected;
         let borrow_book = reflected || instance.caster != instance.executor;
         let debuff_amp_pct = instance.debuff_amp_pct;
-        assert!(
-            self.item_wave_c.executing.len() < MAX_RUNNING_CASTS,
-            "cast instances run {} deep",
-            self.item_wave_c.executing.len()
-        );
+        if self.item_wave_c.executing.len() >= MAX_RUNNING_CASTS {
+            self.note_drift(Drift::new("casts set one another off too deep"));
+            return None;
+        }
         let state = &mut self.item_wave_c;
         let flags = (
             state.reflecting,

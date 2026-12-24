@@ -171,7 +171,6 @@ impl World {
             taken = taken.saturating_add(souls);
             feast.fed.push(Fed { from: other, souls });
         }
-        assert!(feast.fed.len() <= rules::FEAST_TARGETS[level]);
         self.set_souls(caster, held);
         // 7.42's level-15 talent: "Feast of Souls Heals 25 HP Per Soul", for every soul taken.
         if taken > 0 && self.has_talent(caster, Talent::FeastHealPerSoul) {

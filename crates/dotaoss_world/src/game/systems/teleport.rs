@@ -693,7 +693,6 @@ impl World {
             {
                 return None;
             }
-            assert!(teleport.lands > teleport.started);
             Some(dotaoss_proto::TeleportView {
                 slot: seat.slot,
                 team: seat.team,
@@ -702,7 +701,9 @@ impl World {
                 ticks_left: dotaoss_proto::Ticks::new(
                     teleport.lands.saturating_sub(self.tick).max(1),
                 ),
-                ticks_total: dotaoss_proto::Ticks::new(teleport.lands - teleport.started),
+                ticks_total: dotaoss_proto::Ticks::new(
+                    teleport.lands.saturating_sub(teleport.started).max(1),
+                ),
             })
         })
     }

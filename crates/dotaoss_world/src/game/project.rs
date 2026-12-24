@@ -3651,7 +3651,8 @@ impl World {
             });
         }
         assert!(effects.len() <= dotaoss_core::rules::MAX_EFFECTS_PER_UNIT);
-        if viewer.is_none() || self.own_to(viewer, entity) {
+        let room = barriers.len() < dotaoss_proto::limits::MAX_BARRIERS_PER_UNIT;
+        if room && (viewer.is_none() || self.own_to(viewer, entity)) {
             barriers.extend(self.safety_bubble_barrier(entity));
         }
         assert!(barriers.len() <= dotaoss_proto::limits::MAX_BARRIERS_PER_UNIT);
