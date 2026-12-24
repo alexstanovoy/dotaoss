@@ -151,6 +151,7 @@ struct UnitKitAndModifiers<'a> {
     mod_flags: UnitModifierFlags,
     level: u8,
     abilities: Vec<AbilityView>,
+    hidden_abilities: Vec<AbilityView>,
     items: Vec<Option<ItemView>>,
     town_portal: Option<ItemView>,
     cast: Option<CastView>,
@@ -1224,6 +1225,7 @@ impl Converter {
         // couriers, Spirit Bear, summons, and dominated neutrals.
         let pid_lookup = |pid: i32| env.pid_lookup(pid);
         let mut abilities = Vec::new();
+        let mut hidden_abilities = Vec::new();
         let mut items = Vec::new();
         let mut town_portal = None;
         let mut cast = None;
@@ -1315,6 +1317,7 @@ impl Converter {
                     .insert((slot, it_ent), (it_slot, it_id));
             }
             abilities = kit_snap.abilities;
+            hidden_abilities = kit_snap.hidden_abilities;
             items = kit_snap.items;
             collected
                 .seats
@@ -1393,6 +1396,7 @@ impl Converter {
                     .insert((idx, it_ent), (it_slot, it_id));
             }
             abilities = kit_snap.abilities;
+            hidden_abilities = kit_snap.hidden_abilities;
             items = kit_snap.items;
             town_portal = kit_snap.town_portal;
             cast = kit_snap.active_cast;
@@ -1462,6 +1466,7 @@ impl Converter {
                     .insert((idx, it_ent), (it_slot, it_id));
             }
             abilities = ckit.abilities;
+            hidden_abilities = ckit.hidden_abilities;
             items = ckit.items;
         } else if should_read_controllable_unit_kit(
             layout.kind,
@@ -1514,6 +1519,7 @@ impl Converter {
                     .insert((idx, it_ent), (it_slot, it_id));
             }
             abilities = ukit.abilities;
+            hidden_abilities = ukit.hidden_abilities;
             items = ukit.items;
             town_portal = ukit.town_portal;
             hero_neutral_snap = ukit.neutral;
@@ -1639,6 +1645,7 @@ impl Converter {
             mod_flags,
             level,
             abilities,
+            hidden_abilities,
             items,
             town_portal,
             cast,
@@ -1691,6 +1698,7 @@ impl Converter {
             mod_flags,
             level,
             abilities,
+            hidden_abilities,
             items,
             town_portal,
             cast,
@@ -2274,7 +2282,7 @@ impl Converter {
             control_host: None,
             template,
             summoned_by,
-            hidden_abilities: Vec::new(),
+            hidden_abilities,
         });
     }
 

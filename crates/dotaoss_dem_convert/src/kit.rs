@@ -11,7 +11,7 @@ use dotaoss_core::{
 use dotaoss_proto::EffectView;
 use dotaoss_proto::limits::{
     BACKPACK_SLOTS, COURIER_ITEM_SLOTS, HERO_ITEM_SLOTS, INVENTORY_SLOTS, MAX_ABILITY_SLOTS,
-    STASH_SLOTS,
+    MAX_HIDDEN_ABILITIES, STASH_SLOTS,
 };
 use dotaoss_proto::{
     AbilityId, AbilityView, Attribute, Attributes, BackpackView, CastView, ChannelView,
@@ -271,6 +271,7 @@ impl KitFieldCache {
 /// Everything extracted from a hero's ability and item slots on one tick.
 pub(crate) struct HeroKitSnapshot {
     pub abilities: Vec<AbilityView>,
+    pub hidden_abilities: Vec<AbilityView>,
     pub items: Vec<Option<ItemView>>,
     pub stash: Vec<Option<ItemView>>,
     pub town_portal: Option<ItemView>,
@@ -295,6 +296,7 @@ pub(crate) struct HeroKitSnapshot {
 /// summons, dominated neutrals).
 pub(crate) struct UnitKitSnapshot {
     pub abilities: Vec<AbilityView>,
+    pub hidden_abilities: Vec<AbilityView>,
     pub items: Vec<Option<ItemView>>,
     pub town_portal: Option<ItemView>,
     pub neutral: Option<NeutralEquipmentView>,
@@ -896,6 +898,27 @@ fn should_keep_hero_ability_in_raw_visible(
         )
 }
 
+/// The abilities a unit holds that its bar does not show, as the live server tells them: each once,
+/// and no order addresses one.
+fn held_off_the_bar(held: &[AbilityView], shown: &[AbilityView]) -> Vec<AbilityView> {
+    let mut hidden: Vec<AbilityView> = Vec::new();
+    for ability in held {
+        if shown
+            .iter()
+            .chain(&hidden)
+            .all(|told| told.id != ability.id)
+            && hidden.len() < MAX_HIDDEN_ABILITIES
+        {
+            hidden.push(AbilityView {
+                visible: false,
+                learnable: Some(false),
+                ..*ability
+            });
+        }
+    }
+    hidden
+}
+
 /// Computes `AbilityView::learnable` matching `dotaoss_server::AbilityBook::can_raise`, resolving
 /// stance/replacement counterparts (e.g. Kez Sai discipline, Tiny Toss Tree) through
 /// `dotaoss_core::learn_group`.
@@ -1042,6 +1065,7 @@ pub(crate) fn read_hero_kit(
     let mut attribute_bonus = 0u8;
     let mut raw_visible: Vec<(u32, bool, AbilityView)> = Vec::with_capacity(MAX_ABILITY_SLOTS + 8);
     let mut hidden_sub_entities: Vec<(u32, bool, AbilityView, AbilityId)> = Vec::new();
+    let mut held: Vec<AbilityView> = Vec::with_capacity(MAX_ABILITY_SLOTS + 8);
     let mut replicated_entities: Vec<u32> = Vec::new();
     let mut stolen_entities: Vec<u32> = Vec::new();
     let mut active_cast: Option<CastView> = None;
@@ -1115,14 +1139,8 @@ pub(crate) fn read_hero_kit(
             is_stolen,
             is_replicated,
         );
-        let sub_parent = if shown_on_bar {
-            None
-        } else {
-            let Some(parent) = hidden_sub_ability_parent(ab_id) else {
-                continue;
-            };
-            Some(parent)
-        };
+        let sub_parent = hidden_sub_ability_parent(ab_id).filter(|_| !shown_on_bar);
+        let off_the_bar = !shown_on_bar && sub_parent.is_none();
 
         let ab_def = dotaoss_core::ability_def(ab_id);
         let base_max = ab_def.map_or(4, |d| d.max_level);
@@ -1188,7 +1206,10 @@ pub(crate) fn read_hero_kit(
         ));
 
         // Check active cast point and channel strictly within ClientSession bounds.
-        if active_cast.is_none() && read_bool(ab_ent, ab_paths.in_phase.as_ref()).unwrap_or(false) {
+        if active_cast.is_none()
+            && !off_the_bar
+            && read_bool(ab_ent, ab_paths.in_phase.as_ref()).unwrap_or(false)
+        {
             let max_view_ticks = dotaoss_core::ability_cast_view_ticks(ab_id).max(1);
             let cast_start = read_f32(ab_ent, ab_paths.cast_start.as_ref());
             let goes_off_in = cast_start
@@ -1222,6 +1243,7 @@ pub(crate) fn read_hero_kit(
         }
 
         if active_channel.is_none()
+            && !off_the_bar
             && let Some(ch_start) = read_f32(ab_ent, ab_paths.channel_start.as_ref())
             && ch_start > 0.0
             && now_secs >= ch_start
@@ -1258,8 +1280,11 @@ pub(crate) fn read_hero_kit(
             charges,
             charge_restore_left: Ticks::new(charge_restore_left),
         };
+        held.push(view);
         if let Some(parent) = sub_parent {
             hidden_sub_entities.push((ab_ent.index(), s2_hidden, view, parent));
+        }
+        if !shown_on_bar {
             continue;
         }
 
@@ -1544,6 +1569,7 @@ pub(crate) fn read_hero_kit(
     };
 
     HeroKitSnapshot {
+        hidden_abilities: held_off_the_bar(&held, &abilities),
         abilities,
         items,
         stash,
@@ -1745,6 +1771,7 @@ pub(crate) fn read_courier_kit(
     let (items, item_entity_to_slot) = pack_courier_items(raw_courier_slots);
 
     UnitKitSnapshot {
+        hidden_abilities: Vec::new(),
         abilities,
         items,
         town_portal: None,
@@ -1802,6 +1829,7 @@ pub(crate) fn read_controllable_unit_kit(
 ) -> UnitKitSnapshot {
     let cat = catalogue();
     let mut abilities = Vec::new();
+    let mut held = Vec::new();
     let mut ability_entity_to_slot = Vec::new();
     let mut abilities_mapped = 0u64;
     let mut abilities_unmapped = 0u64;
@@ -1832,9 +1860,7 @@ pub(crate) fn read_controllable_unit_kit(
             continue;
         };
         abilities_mapped += 1;
-        if read_bool(ab_ent, ab_paths.hidden.as_ref()).unwrap_or(false) {
-            continue;
-        }
+        let hidden = read_bool(ab_ent, ab_paths.hidden.as_ref()).unwrap_or(false);
         let level = read_u32(ab_ent, ab_paths.level.as_ref())
             .unwrap_or(1)
             .min(u32::from(u8::MAX)) as u8;
@@ -1860,9 +1886,7 @@ pub(crate) fn read_controllable_unit_kit(
             read_f32(ab_ent, ab_paths.charge_restore.as_ref()).map_or(0, secs_to_ticks);
 
         let s2_activated = read_bool(ab_ent, ab_paths.activated.as_ref()).unwrap_or(true);
-        let slot_idx = abilities.len() as u8;
-        ability_entity_to_slot.push((ab_ent.index(), slot_idx));
-        abilities.push(AbilityView {
+        let view = AbilityView {
             enabled: Some(level > 0 && !passive && s2_activated),
             visible: true,
             id: ab_id,
@@ -1877,7 +1901,12 @@ pub(crate) fn read_controllable_unit_kit(
             learnable: Some(false),
             charges,
             charge_restore_left: Ticks::new(charge_restore_left),
-        });
+        };
+        held.push(view);
+        if !hidden {
+            ability_entity_to_slot.push((ab_ent.index(), abilities.len() as u8));
+            abilities.push(view);
+        }
     }
 
     let mut items = Vec::new();
@@ -1951,6 +1980,7 @@ pub(crate) fn read_controllable_unit_kit(
     );
 
     UnitKitSnapshot {
+        hidden_abilities: held_off_the_bar(&held, &abilities),
         abilities,
         items,
         town_portal,
@@ -4754,6 +4784,28 @@ mod tests {
             observe_backpack_item(&mut seen, seat, new, INVENTORY_SLOTS, 101.0),
             (true, rules::BACKPACK_GRACE_TICKS as u8)
         );
+    }
+
+    #[test]
+    fn what_a_unit_holds_off_its_bar_is_told_once_and_as_not_shown() {
+        let shown = [stub_ability(AbilityId::ECHO_SLASH)];
+        let held = [
+            stub_ability(AbilityId::ECHO_SLASH),
+            stub_ability(AbilityId::FALCON_RUSH),
+            stub_ability(AbilityId::FALCON_RUSH),
+        ];
+        let hidden = held_off_the_bar(&held, &shown);
+        assert_eq!(
+            hidden
+                .iter()
+                .map(|ability| (ability.id, ability.visible, ability.learnable))
+                .collect::<Vec<_>>(),
+            [(AbilityId::FALCON_RUSH, false, Some(false))]
+        );
+        let many: Vec<_> = (1..=MAX_HIDDEN_ABILITIES as u16 + 9)
+            .map(|id| stub_ability(AbilityId(id)))
+            .collect();
+        assert_eq!(held_off_the_bar(&many, &[]).len(), MAX_HIDDEN_ABILITIES);
     }
 
     #[test]
