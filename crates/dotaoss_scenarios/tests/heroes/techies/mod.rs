@@ -116,7 +116,7 @@ fn techies_base_stats_every_level_1_to_30_talents_and_range() {
     s.observe(tech).attack_damage.assert_eq(393);
 }
 
-/// Live Dota 7029 RED: Hidden innate `techies_mutually_assured_destruction` (`B::HIDDEN`) is
+/// Live Dota 7029: Hidden innate `techies_mutually_assured_destruction` (`B::HIDDEN`) is
 /// level 1 at L1 on live Dota 7029; `dotaoss` omits `B::HIDDEN` innates (`0`).
 /// Control: unlearned active `techies_sticky_bomb` is level `0` in both engines.
 #[test]
@@ -235,7 +235,7 @@ fn techies_shard_mad_barrel_fuse_detonate_and_damage() {
     ));
 }
 
-/// Live Dota 7029 RED: Casting Shard-active M.A.D. puts `techies_mutually_assured_destruction`
+/// Live Dota 7029: Casting Shard-active M.A.D. puts `techies_mutually_assured_destruction`
 /// on its `30s` cooldown (`ability_cd == 29..30s` live); `dotaoss` reports `0ns` because the
 /// innate has `B::HIDDEN`.
 /// Control: Shard M.A.D. barrel plants and detonates via Focused Detonate in both engines.
@@ -249,7 +249,7 @@ fn techies_shard_mad_barrel_cooldown_exposed_on_cast() {
     s.hero(tech)
         .cast_on(Ab::MUTUALLY_ASSURED_DESTRUCTION, arena_east(300))
         .until_cast();
-    // RED: live Dota 7029 reports 30s cooldown; dotaoss reports 0ns!
+    // live Dota 7029 reports 30s cooldown; dotaoss reports 0ns!
     s.observe(tech)
         .ability(Ab::MUTUALLY_ASSURED_DESTRUCTION)
         .cooldown
@@ -267,7 +267,7 @@ fn techies_shard_mad_barrel_cooldown_exposed_on_cast() {
     ));
 }
 
-/// Live Dota 7029 RED: Shard M.A.D. barrel evaluates Techies's `max_mana` dynamically on
+/// Live Dota 7029: Shard M.A.D. barrel evaluates Techies's `max_mana` dynamically on
 /// detonation: backpacking 2 Soul Boosters (`-850` max mana) after planting drops damage from
 /// `533` (`50 + 45%*1513 = 731 * 0.73`) to `254` (`50 + 45%*663 = 348 * 0.73`) on live Dota 7029;
 /// `dotaoss` (`systems/techies.rs:480`) snapshots `max_mana_snapshot` at plant time (`533` -> `533`).
@@ -554,7 +554,7 @@ fn techies_reactive_tazer_ranks_retaliation_dispel_detonate_and_allies() {
         .until_effect(ld, Ef::REACTIVE_TAZER);
 }
 
-/// Live Dota 7029 RED: Reactive Tazer's cooldown (`26s` at R1) is visible immediately while
+/// Live Dota 7029: Reactive Tazer's cooldown (`26s` at R1) is visible immediately while
 /// Reactive Tazer is active (`ability_cd.techies_reactive_tazer in 25.5..=26s` live); `dotaoss`
 /// hides `REACTIVE_TAZER` while swapped to `REACTIVE_TAZER_STOP` and reports `0ns`!
 /// Control: `modifier_techies_reactive_tazer` is active in both engines.
@@ -574,7 +574,7 @@ fn techies_reactive_tazer_cooldown_exposed_while_active() {
         ));
 }
 
-/// Live Dota 7029 RED: `REACTIVE_TAZER_STOP` has a `0.5s` initial cooldown after casting Reactive
+/// Live Dota 7029: `REACTIVE_TAZER_STOP` has a `0.5s` initial cooldown after casting Reactive
 /// Tazer (`REACTIVE_TAZER_STOP.cooldown = 0.5s`): attempting to detonate at `+0.1s` is blocked
 /// (`REACTIVE_TAZER` stays active, `0` damage live), while `dotaoss` detonates immediately
 /// (`REACTIVE_TAZER == false`, `154` damage)!
@@ -601,7 +601,7 @@ fn techies_reactive_tazer_stop_has_0_5s_initial_cooldown() {
         149..=157,
     ));
 
-    // RED: at +0.1s (< 0.5s initial CD), REACTIVE_TAZER_STOP is blocked on live Dota 7029
+    // at +0.1s (< 0.5s initial CD), REACTIVE_TAZER_STOP is blocked on live Dota 7029
     // (buff stays active, 0 dmg); dotaoss detonates immediately for 154 dmg!
     s.hero(tech).refresh_hero(true, true);
     s.dispel(foe, true, false);
@@ -987,7 +987,7 @@ fn techies_l10r_mine_charges_bkb_and_blast_off_kaya_swap() {
     ));
 }
 
-/// Live Dota 7029 RED: Aghanim's Scepter does NOT increase Proximity Mines' `450` cast range
+/// Live Dota 7029: Aghanim's Scepter does NOT increase Proximity Mines' `450` cast range
 /// in Dota 7.42a (`cast_range_scepter_bonus = 300` is unused in live Dota 7029): casting at
 /// `east(700)` walks Scepter Techies `~258u` east into `450u` base range, whereas `dotaoss`
 /// applies `+300` range (`750`) and casts from `ARENA_WEST` (`0u` walked)!
@@ -1017,7 +1017,7 @@ fn techies_proximity_mines_scepter_does_not_increase_cast_range() {
             695..=716,
         ));
 
-    // RED: casting Proximity Mines at east(700) still uses base 450u range on live Dota 7029
+    // casting Proximity Mines at east(700) still uses base 450u range on live Dota 7029
     // (walks ~258u east to east(258)); dotaoss casts from ARENA_WEST (0u walked)!
     s.hero(foe).at(arena_east(1200)).hold();
     s.hero(tech).at(ARENA_WEST).hold().set_pools(100, 100);
@@ -1068,7 +1068,7 @@ fn techies_proximity_mine_scales_with_kaya_spell_amp() {
 #[test]
 fn techies_shard_mad_barrel_takes_three_hero_hits_and_grants_bounty() {
     // Dota 7.42a build 7029 (`npc_dota_techies_innate_mine`): 12 quarter-pips (3 hero attacks
-    // to destroy), 10 gold, 6 XP. VScript oracle exports hit-count/XP assertions; gold is Rust-only.
+    // to destroy) and 6 XP. Its 10 gold has a test in `dotaoss_only`.
     let (mut s, [techies, axe]) = TestServer::arena([
         me().level(12).shard().at(ARENA_WEST).disarmed(),
         Seat::dire(Hero::AXE)
@@ -1090,7 +1090,6 @@ fn techies_shard_mad_barrel_takes_three_hero_hits_and_grants_bounty() {
     );
     // Allow the planted barrel to finish arming before issuing the attack order.
     s.advance(1.2.s());
-    let gold0 = s.player(axe).gold();
     let xp0 = s.observe(axe).xp;
     let _ = s.hero(axe).attack(barrel);
     // Axe L1 + Moon Shard (~0.66s/hit): still alive after 1st hit, dead by 3rd hit.
@@ -1099,7 +1098,29 @@ fn techies_shard_mad_barrel_takes_three_hero_hits_and_grants_bounty() {
     s.wait_for_death(barrel, 2.5.s());
     s.observe(barrel).alive.assert_false();
     (s.observe(axe).xp - xp0).assert_eq(6);
-    assert_eq!(s.player(axe).gold() - gold0, 10);
 }
 
+/// Techies land on the very spot a foe stands on. Live 7029 sets them down in clear space beside it
+/// and leaves the foe where it was.
+#[test]
+#[ignore = "pv3 RED: Blast Off shoves the foe it lands on: live it stays at 500, dotaoss slides it to 526.7"]
+fn techies_blast_off_leaves_the_foe_it_lands_on_in_place() {
+    let (mut s, [tech, foe]) = arena_passive([
+        me().level(10).learn(Ab::BLAST_OFF, 4),
+        Seat::dire(Hero::LION).east(500).items(["item_heart"; 2]),
+    ]);
+    let mark = s.checkpoint();
+    s.hero(tech)
+        .cast_on(Ab::BLAST_OFF, arena_east(500))
+        .until_cast();
+    s.advance(1.4.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::BLAST_OFF)
+        .assert_in(Interval::data("Blast Off R4 on Lion", 363..=365));
+    s.observe(foe)
+        .pos
+        .assert_within(arena_east(500), Interval::data("unmoved", fx(0)..=fx(1)));
+}
+
+mod dotaoss_only;
 mod legacy_non_vscript;

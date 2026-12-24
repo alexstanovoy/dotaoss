@@ -1,5 +1,6 @@
 //! Lina (`npc_dota_hero_lina`, Dota 7.42a build 7029) oracle-verified scenario suite.
 
+mod dotaoss_only;
 mod dragon_slave_and_lsa;
 mod fiery_soul_and_flame_cloak;
 mod laguna_blade;

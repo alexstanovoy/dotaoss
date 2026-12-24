@@ -2,6 +2,7 @@
 
 use dotaoss_proto::Fixed;
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod smoke_blink_strike;
 mod stats_backstab_cloak;

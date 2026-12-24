@@ -4,6 +4,7 @@
 //! `dotaoss_testkit` and assert exclusively via `observe()` so every test exports cleanly to
 //! VScript (`DOTAOSS_EXPORT_VSCRIPT`) and cross-verifies against live Dota 7029.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod stats_rum;
 mod torrent_tidebringer;

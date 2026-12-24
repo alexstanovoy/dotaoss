@@ -6,6 +6,7 @@ pub(crate) fn fx(n: i32) -> Fixed {
     Fixed::from_int(n)
 }
 
+mod dotaoss_only;
 mod dream_coil;
 mod illusory_orb_jaunt;
 mod legacy_non_vscript;

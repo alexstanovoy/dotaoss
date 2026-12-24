@@ -2,6 +2,8 @@
 //!
 //! Verified against live Dota 7.42a (`build 7029`).
 
+mod dotaoss_only;
+
 use dotaoss_core::NeutralKind;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::{Interval, arena_offset, fixed};
@@ -1015,16 +1017,13 @@ fn treant_overgrowth_scepter_super_bloom_stats_splash_and_undispellable() {
 ///   its host tree destroys it; distant Overgrowth does NOT root enemies around Eyes in Dota 7.42a.
 /// - Sentry Ward reveals Eye and 2 hero attacks destroy it.
 #[test]
-fn treant_shard_eyes_in_the_forest_charges_host_tree_overgrowth_and_two_hits() {
+fn treant_shard_eyes_in_the_forest_charges_host_tree_and_overgrowth() {
     let (mut s, [hero, foe]) = arena_facing([
         me().level(18)
             .learn(Ab::OVERGROWTH, 3)
             .held()
             .no_auto_attack(),
-        lina_at(220)
-            .learn(Ab::LIGHT_STRIKE_ARRAY, 1)
-            .item("item_ward_sentry")
-            .passive(),
+        lina_at(220).learn(Ab::LIGHT_STRIKE_ARRAY, 1).passive(),
     ]);
 
     s.observe(hero)
@@ -1077,25 +1076,31 @@ fn treant_shard_eyes_in_the_forest_charges_host_tree_overgrowth_and_two_hits() {
         .until_cast();
     s.wait_death(eye);
     s.observe(eye).alive.assert_false();
+}
 
-    // Plant a new tree, enchant it, drop Sentry Ward, and destroy Eye with 2 hero attacks.
-    let tree_c = arena_east(100);
-    s.hero(hero).at(ARENA_WEST);
-    s.plant_tree(hero, tree_c);
+/// The Eye has 8 health and loses 4 to a hero's attack: the second one ends it.
+#[test]
+fn treant_eye_in_the_forest_falls_to_two_hero_attacks() {
+    let (mut s, [hero, foe]) = arena_facing([
+        me().level(18).shard().passive(),
+        lina_at(220).item("item_ward_sentry").passive(),
+    ]);
+    let tree = arena_east(100);
+    s.plant_tree(hero, tree);
     s.hero(hero)
-        .cast_on(Ab::EYES_IN_THE_FOREST, tree_c)
+        .cast_on(Ab::EYES_IN_THE_FOREST, tree)
         .until_cast();
-    let eye2 = s.summoned(hero, Ab::EYES_IN_THE_FOREST, "npc_dota_treant_eyes", 0);
+    let eye = s.summoned(hero, Ab::EYES_IN_THE_FOREST, "npc_dota_treant_eyes", 0);
     s.hero(foe)
         .use_item_on("item_ward_sentry", arena_offset(180, 80))
         .until_cast();
     s.advance(100.ms());
-    s.hero(foe).attack(eye2);
-    // Pip-based unit (2 hero hits): still alive after ~0.8s (1 hit), dead within 3.5s (2 hits).
-    s.advance(0.8.s());
-    s.observe(eye2).alive.assert_true();
-    s.wait_death(eye2);
-    s.observe(eye2).alive.assert_false();
+    s.observe(eye).hp.assert_eq(8);
+    s.hero(foe).attack(eye);
+    s.advance(1.s());
+    s.observe(eye).hp.assert_eq(4);
+    s.advance(1.5.s());
+    s.observe(eye).alive.assert_false();
 }
 
 /// Nature's Grasp damage cadence (R4 80 DPS on a Heart Lina, `0.715` magical): live Dota 7029 ticks
@@ -1155,7 +1160,7 @@ fn dotaoss_bug_bare_natures_grasp_does_not_grant_natures_guise_speed() {
     s.hero(treant)
         .cast_on(Ab::NATURES_GRASP, Vec2::from_ints(12048, 14948))
         .until_cast();
-    s.observe(treant).mana.assert_lt(279);
+    s.observe(treant).mana.assert_eq(189);
     s.advance(1.s());
     s.observe(treant).move_speed.assert_eq(fixed!(280));
 }

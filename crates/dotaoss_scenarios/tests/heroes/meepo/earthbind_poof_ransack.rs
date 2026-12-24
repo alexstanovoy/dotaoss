@@ -156,10 +156,11 @@ fn meepo_earthbind_l20r_true_strike_and_bkb_dormant_root() {
         .cast_on(Ab::EARTHBIND, arena_east(120))
         .until_effect(wr, Ef::EARTHBIND);
     let m_ts = s.checkpoint();
-    s.hero(meepo).attack(wr);
-    s.advance(1.5.s());
+    s.hero(meepo).attack(wr).until_hit_on(wr);
     s.hero(meepo).stop();
-    s.observe_damage_since(m_ts, wr).by_attack().assert_gt(0);
+    s.observe_damage_since(m_ts, wr)
+        .by_attack()
+        .assert_in(Interval::data("one attack of Meepo on Windranger", 72..=80));
 
     // Dormant Earthbind under BKB: BKB lasts 9.0s -> cast Earthbind at t=8.0s (lands ~8.1s):
     // at t=8.5s BKB still active (not rooted); at t=9.4s BKB expired -> rooted!

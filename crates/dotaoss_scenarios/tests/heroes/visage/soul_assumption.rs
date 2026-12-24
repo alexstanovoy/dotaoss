@@ -475,3 +475,33 @@ fn soul_assumption_lotus_reflection_inherits_charges() {
         .by(Ab::SOUL_ASSUMPTION)
         .assert_eq(154); // ceil(230 * 0.6673) on L18 Visage
 }
+
+/// The bolt flies and Linken's Sphere meets it as it lands: live 7029 blocks it 0.5 s after a cast
+/// from 550 units.
+#[test]
+#[ignore = "pv3 RED: Linken's Sphere blocks Soul Assumption at the cast, not as it lands: 0.3 s after a cast from 550 units live has it still ready, dotaoss 13.7 s from it"]
+fn linkens_sphere_blocks_soul_assumption_as_it_lands() {
+    let (mut s, [vis, sven]) = TestServer::arena([
+        vis_hero().level(18).learn(Ab::SOUL_ASSUMPTION, 4),
+        sven_foe(550).item(Item::HEART).item(Item::HEART),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    let hurt = |s: &TestServer| s.observe_damage_since(mark, sven).total();
+    s.hero(vis).cast_on(Ab::SOUL_ASSUMPTION, sven).until_cast();
+    s.advance(300.ms());
+    hurt(&s).assert_eq(0);
+    s.advance(400.ms());
+    hurt(&s).assert_eq(15);
+
+    s.hero(sven).item(Item::LINKENS_SPHERE);
+    s.hero(vis)
+        .refresh_hero(true, true)
+        .cast_on(Ab::SOUL_ASSUMPTION, sven)
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(sven)
+        .item(Item::LINKENS_SPHERE)
+        .cooldown
+        .assert_eq(0.s());
+}

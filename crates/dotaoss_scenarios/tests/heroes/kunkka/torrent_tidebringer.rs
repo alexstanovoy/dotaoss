@@ -7,7 +7,7 @@ use super::{fx, kk_passive_vs, kk_vs};
 
 #[test]
 fn torrent_all_four_ranks_timeline_delay_stun_slow_dispel_and_cast_cancel() {
-    // Ranks 1..=4: damage [110, 180, 250, 320] over 1.4s stun (live 8 rounded-up ticks, dotaoss 7: RED below),
+    // Ranks 1..=4: damage [110, 180, 250, 320] over 1.4s stun in 8 rounded-up ticks,
     // slow -40% for [1, 2, 3, 4]s (basic dispellable), delay 1.6s, CD [16, 14, 12, 10]s, mana 90, cast point 0.4s.
     let (mut s, [kunkka, foe]) = kk_passive_vs(HeroId::LION, 400, 18, &[(Ab::TORRENT, 1)]);
     s.hero(foe).item(ItemId::LOTUS_ORB).item(ItemId::HEART);
@@ -25,13 +25,8 @@ fn torrent_all_four_ranks_timeline_delay_stun_slow_dispel_and_cast_cancel() {
         .cooldown
         .assert_eq(0.s());
 
-    // 2. Ranks 1..=4 damage & CD on 0% MR melee creep: [dotaoss 7 ticks, live 8 rounded-up ticks] totals.
-    for (rank, oss_dmg, live_dmg, cd_s) in [
-        (1u8, 112, 112, 16u64),
-        (2, 182, 184, 14),
-        (3, 252, 256, 12),
-        (4, 322, 320, 10),
-    ] {
+    // 2. Ranks 1..=4 damage & CD on 0% MR melee creep: 8 rounded-up ticks each.
+    for (rank, damage, cd_s) in [(1u8, 112, 16u64), (2, 184, 14), (3, 256, 12), (4, 320, 10)] {
         if rank > 1 {
             s.hero(kunkka).learn(Ab::TORRENT, 1);
         }
@@ -49,10 +44,7 @@ fn torrent_all_four_ranks_timeline_delay_stun_slow_dispel_and_cast_cancel() {
         s.advance(3.4.s());
         s.observe_damage_since(m, creep)
             .by_ability(Ab::TORRENT)
-            .assert_in(Interval::data(
-                "Torrent rank total on 0% MR creep (dotaoss 7 ticks..=live 8 ticks: RED torrent_erupts_in_eight_rounded_up_ticks)",
-                oss_dmg.min(live_dmg)..=oss_dmg.max(live_dmg),
-            ));
+            .assert_eq(damage);
         s.hero(kunkka).destroy(creep);
     }
 
@@ -74,10 +66,7 @@ fn torrent_all_four_ranks_timeline_delay_stun_slow_dispel_and_cast_cancel() {
     s.observe(foe).phased.assert_true();
     s.observe_damage_since(m4, foe)
         .by_ability(Ab::TORRENT)
-        .assert_in(Interval::data(
-            "R4 Torrent mid-beat at 2.1s: 3 ticks (live 3 * 30 = 90, dotaoss 3 * 34 = 102: RED torrent_erupts_in_eight_rounded_up_ticks)",
-            90..=102,
-        ));
+        .assert_eq(90); // 3 of the 8 ticks
 
     s.advance(1.2.s()); // 3.3s: stun ended, slow active (-40% of 290 = 174), full damage ~232..=240!
     s.observe(foe).stunned.assert_false();
@@ -85,10 +74,7 @@ fn torrent_all_four_ranks_timeline_delay_stun_slow_dispel_and_cast_cancel() {
     s.observe(foe).move_speed.assert_eq(fx(174));
     s.observe_damage_since(m4, foe)
         .by_ability(Ab::TORRENT)
-        .assert_in(Interval::data(
-            "R4 Torrent full damage (320 raw vs Lion MR; live 8 * 30 = 240, dotaoss 238: RED torrent_erupts_in_eight_rounded_up_ticks)",
-            238..=240,
-        ));
+        .assert_eq(240);
 
     // Lotus Orb basic-dispels Torrent slow!
     s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
@@ -153,13 +139,10 @@ fn torrent_bkb_takes_magical_damage_without_stun_or_active_slow() {
     s.observe(foe).stunned.assert_false();
     s.observe(foe).move_speed.assert_eq(fx(290));
     s.advance(1.3.s());
-    // 320 * 0.2905 (BKB Lion MRED torrent_erupts_in_eight_rounded_up_ticks) = 93: live 8 rounded-up ticks of 11.6 = 96, dotaoss 7 ticks = 98.
+    // 8 ticks of 40 * 0.2905 (Lion under BKB), each rounded up to 12.
     s.observe_damage_since(m, foe)
         .by_ability(Ab::TORRENT)
-        .assert_in(Interval::data(
-            "R4 Torrent deals BKB-mitigated Magical damage (live 96, dotaoss 98: RED torrent_erupts_in_eight_rounded_up_ticks)",
-            96..=98,
-        ));
+        .assert_eq(96);
 }
 
 #[test]
@@ -215,7 +198,6 @@ fn torrent_talents_l15_dmg_stun_l20_cd_l25_aoe_and_gleipnir() {
         .talent(TalentSlot::of::<5>())
         .talent(TalentSlot::of::<7>())
         .refresh();
-    let m1 = s.checkpoint();
     s.hero(kunkka)
         .cast_on(Ab::TORRENT, arena_east(0))
         .until_cast();
@@ -227,17 +209,34 @@ fn torrent_talents_l15_dmg_stun_l20_cd_l25_aoe_and_gleipnir() {
     s.observe(foe).stunned.assert_true();
     s.advance(500.ms());
     s.observe(foe).stunned.assert_false();
-    s.observe_damage_since(m1, foe)
-        .by_ability(Ab::TORRENT)
-        .assert_in(Interval::data(
-            "L15R (+25%) + L25R + Gleipnir Torrent at 370u (400 raw vs Lion MR; live 300, dotaoss 296: RED torrent_erupts_in_eight_rounded_up_ticks)",
-            296..=300,
-        ));
+}
+
+/// Live 7029 beats 10 times over the talent's 1.75 s, each beat of 40 rounded up to 30 at Lion's
+/// resistance.
+#[test]
+#[ignore = "pv3 RED: Torrent's longer stun talent loses damage to its beat count: live 300 on Lion, dotaoss 297"]
+fn torrent_with_its_stun_talent_deals_300_to_lion() {
+    let (mut s, [kunkka, foe]) = kk_passive_vs(HeroId::LION, 370, 25, &[(Ab::TORRENT, 4)]);
+    s.hero(foe).item(ItemId::HEART);
+    let torrent = |s: &mut TestServer| {
+        s.hero(kunkka).refresh();
+        let mark = s.checkpoint();
+        s.hero(kunkka)
+            .cast_on(Ab::TORRENT, arena_east(370))
+            .until_cast();
+        s.advance(4.s());
+        let dealt = s.observe_damage_since(mark, foe);
+        dealt.by_ability(Ab::TORRENT).total()
+    };
+    torrent(&mut s).assert_eq(240);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(kunkka).talent(TalentSlot::of::<3>());
+    torrent(&mut s).assert_eq(300);
 }
 
 #[test]
 fn torrent_kaya_backpack_during_delay_spell_amp() {
-    // Control: Kaya kept carried throughout 1.6s delay + eruption (248 live / 252 dotaoss).
+    // Control: Kaya kept carried throughout 1.6s delay + eruption (248).
     // Backpacking Kaya right after cast: live Dota 7029 reads dynamically (240 unamped).
     let (mut s, [kunkka, foe]) = kk_passive_vs(HeroId::LION, 400, 7, &[(Ab::TORRENT, 4)]);
     s.hero(kunkka).item(ItemId::KAYA);
@@ -251,10 +250,7 @@ fn torrent_kaya_backpack_during_delay_spell_amp() {
     s.advance(3.4.s());
     s.observe_damage_since(m_ctrl, foe)
         .by_ability(Ab::TORRENT)
-        .assert_in(Interval::data(
-            "Control: R4 Torrent with Kaya carried (+6%; live 248, dotaoss 252: RED torrent_erupts_in_eight_rounded_up_ticks)",
-            248..=252,
-        ));
+        .assert_eq(248);
 
     s.hero(kunkka).refresh();
     let m_bp = s.checkpoint();

@@ -5,6 +5,7 @@
 //! assertion exports cleanly to VScript (`DOTAOSS_EXPORT_VSCRIPT=...`) and is cross-verified
 //! against live Dota 2 build 7029.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod sprout;
 mod teleportation_and_force_of_nature;

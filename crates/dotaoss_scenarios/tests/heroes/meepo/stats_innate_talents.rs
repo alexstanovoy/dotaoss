@@ -209,7 +209,6 @@ fn meepo_geomancy_water_attack_slow_stacks_across_bodies_and_respects_break() {
 /// speed 0.2 s after the spawn, before that first think.
 #[test]
 fn geomancy_gives_its_dirt_bonus_on_the_forest_floor() {
-    use dotaoss_proto::Fixed;
     use dotaoss_proto::HeroId;
     use dotaoss_proto::Vec2;
     use dotaoss_testkit::DurationExt;
@@ -231,11 +230,7 @@ fn geomancy_gives_its_dirt_bonus_on_the_forest_floor() {
     s.advance(2.s());
     s.observe(meepo)
         .move_speed
-        .assert_in(dotaoss_testkit::Interval::ratio(
-            Fixed::from_int(305),
-            102,
-            100,
-        ));
+        .assert_ratio(3111, 10, "305 * 102%");
 }
 
 /// Geomancy's bonuses stack: each Meepo grants its terrain bonus to the other Meepos (Dota 7.42a build 6997).
@@ -243,7 +238,6 @@ fn geomancy_gives_its_dirt_bonus_on_the_forest_floor() {
 #[test]
 fn skills_dotaoss_bug_geomancy_shares_each_clones_dirt_bonus() {
     use dotaoss_proto::AbilityId as Ab;
-    use dotaoss_proto::Fixed;
     use dotaoss_proto::HeroId;
     use dotaoss_testkit::DurationExt;
     use dotaoss_testkit::Seat;
@@ -262,12 +256,7 @@ fn skills_dotaoss_bug_geomancy_shares_each_clones_dirt_bonus() {
     .build();
     let _clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 0);
     s.advance(2.s());
-    // Exact Q16.16 ratio for 305 * 1.04 = 317.2.
     s.observe(meepo)
         .move_speed
-        .assert_in(dotaoss_testkit::Interval::ratio(
-            Fixed::from_int(305),
-            104,
-            100,
-        ));
+        .assert_ratio(1586, 5, "305 * 104%");
 }

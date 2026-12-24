@@ -101,26 +101,16 @@ fn dying_light_missing_hp_timeline_l10l_break_bkb_and_gleipnir() {
     s.observe(foe)
         .has_effect(Ef::DYING_LIGHT_DEBUFF)
         .assert_true();
-    s.observe_damage_since(m_base, foe)
-        .by_ability(Ab::DYING_LIGHT)
-        .assert_in(Interval::data(
-            "Dying Light 4-5 beats of 5 by 1s (live 20: its first beat is one 0.2s beat later)",
-            20..=25,
-        ));
+    let burnt = |s: &TestServer| {
+        let burnt = s.observe_damage_since(m_base, foe);
+        burnt.by_ability(Ab::DYING_LIGHT).total()
+    };
+    let first = burnt(&s);
     s.advance(1.0.s());
-    s.observe_damage_since(m_base, foe)
-        .by_ability(Ab::DYING_LIGHT)
-        .assert_in(Interval::data(
-            "Dying Light 9-10 beats by 2s (live 45)",
-            45..=50,
-        ));
+    let second = burnt(&s);
     s.advance(1.0.s());
-    s.observe_damage_since(m_base, foe)
-        .by_ability(Ab::DYING_LIGHT)
-        .assert_in(Interval::data(
-            "Dying Light 14-15 beats by 3s (live 70)",
-            70..=75,
-        ));
+    (second.clone() - first).assert_eq(25); // 5 beats of 5 a second
+    (burnt(&s) - second).assert_eq(25);
 
     // L10L (+1% missing HP -> 4.5%): ~1000 missing HP -> 45 raw DPS -> 6.37 -> ~64..70 over 2s (10 ticks).
     s.hero(phoenix).talent(TalentSlot::of::<0>());
@@ -213,4 +203,30 @@ fn phoenix_dying_light_innate_level_1_at_spawn() {
         .ability(Ab::DYING_LIGHT)
         .level
         .assert_eq(1);
+}
+
+/// Live 7029 lays the burn on a foe that walks in and beats for the first time 0.2 s later.
+#[test]
+#[ignore = "pv3 RED: Dying Light beats as it lands on a foe: 0.1 s after the debuff live has dealt 0, dotaoss 6"]
+fn dying_lights_first_beat_comes_an_interval_after_it_lands() {
+    let (mut s, [phoenix, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX).level(15).passive(),
+        Seat::dire(HeroId::LION)
+            .east(1500)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+    s.hero(phoenix).set_vitals(Some(580), None);
+    s.advance(500.ms());
+    let mark = s.checkpoint();
+    s.observe(foe)
+        .has_effect(Ef::DYING_LIGHT_DEBUFF)
+        .assert_false();
+    s.hero(foe).at(arena_east(300));
+    s.wait_effect(foe, Ef::DYING_LIGHT_DEBUFF);
+    s.advance(100.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::DYING_LIGHT)
+        .assert_eq(0);
 }

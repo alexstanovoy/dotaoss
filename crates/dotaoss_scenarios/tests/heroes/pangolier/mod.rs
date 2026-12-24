@@ -7,6 +7,8 @@
 //! - R — Rolling Thunder (`pangolier_gyroshell` + `pangolier_gyroshell_stop`, talents, Root, cancel)
 //! - Shard — Roll Up (`pangolier_rollup` + `pangolier_rollup_stop`, pauses Gyroshell, reactive roll-away)
 
+mod dotaoss_only;
+
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero, StatusFlags as Sf,
 };
@@ -876,4 +878,47 @@ fn dotaoss_bug_swashbuckle_stuns_pangolier_while_slashing() {
         .until_cast();
     s.advance(166.ms());
     s.observe(pangolier).stunned.assert_true();
+}
+
+/// A hop of 225 units ends on a foe standing at 200. Live 7029 sets Pangolier down in clear space
+/// beside it and leaves the foe where it was.
+#[test]
+#[ignore = "pv3 RED: Shield Crash shoves the foe it lands on: live it stays at 200, dotaoss pushes it to 185.5"]
+fn pangolier_shield_crash_leaves_the_foe_it_lands_on_in_place() {
+    let (mut s, [pango, foe]) = arena_facing([
+        me().level(10).learn(Ab::SHIELD_CRASH, 4).passive(),
+        Seat::dire(Hero::LION).east(200).passive(),
+    ]);
+    let mark = s.checkpoint();
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.advance(700.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::SHIELD_CRASH)
+        .assert_in(Interval::data("Shield Crash R4 at 3 armor", 202..=204));
+    s.observe(foe).pos.assert_within(
+        arena_east(200),
+        Interval::data("unmoved", fixed!(0)..=fixed!(1)),
+    );
+}
+
+/// Rolling Thunder carries a foe it hits over 0.67 s. Live 7029 moves it 7.7 units a tick, 153 in
+/// the end; the read, 0.4 s in, falls on its tenth to thirteenth step.
+#[test]
+#[ignore = "pv3 RED: Rolling Thunder throws its victim too fast: 0.4 s after the hit live has it 77 to 100 units along, dotaoss all of its way"]
+fn pangolier_rolling_thunder_carries_its_victim_over_two_thirds_of_a_second() {
+    let (mut s, [pango, foe]) = arena_facing([
+        me().level(10).learn(Ab::GYROSHELL, 1).passive(),
+        Seat::dire(Hero::LION)
+            .east(500)
+            .items(["item_heart"; 2])
+            .passive(),
+    ]);
+    s.hero(pango).cast(Ab::GYROSHELL).until_cast();
+    s.wait_for_damage_on(foe, foe, 4.s());
+    s.advance(400.ms());
+    s.observe(foe).stunned.assert_true();
+    s.observe(foe).pos.assert_within(
+        arena_east(588),
+        Interval::data("10 to 13 steps of 7.7", fixed!(0)..=fixed!(13)),
+    );
 }

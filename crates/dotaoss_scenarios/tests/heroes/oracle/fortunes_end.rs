@@ -363,7 +363,7 @@ fn fortunes_end_linkens_blocks_on_impact_not_cast() {
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_ge(10.s());
+        .assert_in(Interval::data("14 s from the block", 13.4.s()..=14.s()));
     s.observe(foe)
         .has_effect(Ef::ORACLE_FORTUNES_END)
         .assert_false();
@@ -419,7 +419,7 @@ fn fortunes_end_lotus_reflects_on_impact_channels_and_pops_casters_linkens() {
     s.observe(oracle)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_ge(10.s());
+        .assert_in(Interval::data("14 s from the block", 13.4.s()..=14.s()));
     s.observe(oracle)
         .has_effect(Ef::ORACLE_FORTUNES_END)
         .assert_false();

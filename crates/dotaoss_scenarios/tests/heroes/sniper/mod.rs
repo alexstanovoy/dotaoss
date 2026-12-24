@@ -2,6 +2,8 @@
 //!
 //! Verified against live Dota 7.42a (`build 7029`).
 
+mod dotaoss_only;
+
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::{Interval, fixed};
 

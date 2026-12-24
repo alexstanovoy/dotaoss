@@ -5,6 +5,7 @@
 //! VScript (`DOTAOSS_EXPORT_VSCRIPT`) and cross-verifies against live Dota 7029.
 
 mod bite_snare;
+mod dotaoss_only;
 mod hunger_web;
 mod spiderlings;
 mod stats_innate;

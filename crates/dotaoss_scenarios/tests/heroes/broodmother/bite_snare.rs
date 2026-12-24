@@ -114,9 +114,10 @@ fn broodmother_incapacitating_bite_bonus_damage_on_brood_spiderling_and_ally_plu
     s.unit(sp).stop();
     s.observe_damage_since(m_sp_bitten, foe)
         .by_attack()
+        // Live 27..=30: `incapacitating_bites_bonus_damage_is_magical` pins the kind of the bonus.
         .assert_in(Interval::data(
             "R1 Spiderling hit on bitten Lion (+17)",
-            29..=34,
+            27..=33,
         ));
 }
 
@@ -474,4 +475,42 @@ fn dotaoss_bug_sticky_snare_can_be_placed_without_a_web() {
         .ability(Ab::STICKY_SNARE)
         .charges
         .assert_eq(1);
+}
+
+/// The bonus is magical: live 7029 adds the same 8.7 at 3 and at 33 armor, 12 through Lion's
+/// resistance.
+#[test]
+#[ignore = "pv3 RED: Incapacitating Bite's bonus damage goes through armor, live through magic resistance: a hit of Sven on Lion at 33 armor grows from 22..23 to 31..32 live, to 26..27 in dotaoss"]
+fn incapacitating_bites_bonus_damage_is_magical() {
+    let (mut s, [b, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BROODMOTHER)
+            .level(10)
+            .learn(Ab::INCAPACITATING_BITE, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .at(arena_offset(130, 120))
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(130)
+            .items(["item_heart", "item_heart", "item_heart"])
+            .items(["item_platemail"; 3])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.observe(foe).armor.assert_eq(fx(33));
+    let unbitten = s.checkpoint();
+    land_hits(&mut s, ally, foe, 1);
+    s.observe_damage_since(unbitten, foe)
+        .by_attack()
+        .assert_in(Interval::data("63..67 at 33 armor", 22..=23));
+
+    land_hits(&mut s, b, foe, 1);
+    let bitten = s.checkpoint();
+    land_hits(&mut s, ally, foe, 1);
+    s.observe_damage_since(bitten, foe)
+        .by_attack()
+        .assert_in(Interval::data("and 12 at 27.4% resistance", 31..=32));
 }

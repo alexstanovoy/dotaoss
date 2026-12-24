@@ -4,6 +4,7 @@ use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId};
 use dotaoss_testkit::{Seat, SeatHandle, TestServer};
 
 mod clones_scepter_shard;
+mod dotaoss_only;
 mod earthbind_poof_ransack;
 mod legacy_non_vscript;
 mod stats_innate_talents;

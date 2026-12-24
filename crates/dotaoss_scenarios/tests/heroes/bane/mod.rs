@@ -6,6 +6,7 @@
 //! against live Dota 2 build 7029.
 
 mod brain_sap;
+mod dotaoss_only;
 mod enfeeble;
 mod fiends_grip;
 mod legacy_non_vscript;

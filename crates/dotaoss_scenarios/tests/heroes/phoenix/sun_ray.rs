@@ -103,7 +103,10 @@ fn sun_ray_ranks_1_to_4_ramping_damage_heal_timeline_l20r_toggle_move_stop_and_g
     s.observe(phoenix).has_effect(Ef::SUN_RAY).assert_false();
     s.observe_damage_since(m_tl, foe)
         .by_ability(Ab::SUN_RAY)
-        .assert_in(Interval::data("R4+L20R Sun Ray full 6s", 1530..=1860));
+        .assert_in(Interval::data(
+            "R4+L20R Sun Ray full 6s: 29 or 30 beats",
+            1611..=1685,
+        ));
     s.observe(ally).hp.assert_in(Interval::data(
         "Sun Ray heals BKB ally Axe over 6s (~930)",
         850..=1080,
@@ -219,7 +222,7 @@ fn sun_ray_bkb_undispellable_interrupts_and_kaya_drop() {
     s.observe(phoenix).has_effect(Ef::SUN_RAY).assert_false();
     s.dispel(phoenix, false, false);
 
-    // 4. Cyclone interrupts Sun Ray (advance 150ms for next beam tick).
+    // 4. Cyclone interrupts Sun Ray by the beam's next 0.2 s beat.
     s.hero(phoenix).refresh_hero(true, true);
     s.hero(phoenix)
         .cast_on(Ab::SUN_RAY, arena_east(500))
@@ -227,7 +230,7 @@ fn sun_ray_bkb_undispellable_interrupts_and_kaya_drop() {
     s.hero(phoenix)
         .use_item_on(ItemId::CYCLONE, phoenix)
         .until_effect(phoenix, Ef::CYCLONE);
-    s.advance(150.ms());
+    s.advance(250.ms());
     s.observe(phoenix).has_effect(Ef::SUN_RAY).assert_false();
     s.wait_effect_end(phoenix, Ef::CYCLONE);
 

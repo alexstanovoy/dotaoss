@@ -1,7 +1,7 @@
 //! Spawn Spiderlings (R), Spiderlings, Poison Sting, and Spiderites tests for Broodmother.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
-use dotaoss_testkit::{DurationExt, Interval, arena_east, arena_offset};
+use dotaoss_testkit::{DurationExt, Interval, TestServer, arena_east, arena_offset};
 
 use super::{SPIDERLING_KEY, brood_passive_vs, brood_vs, spawn_single_spiderling};
 use dotaoss_scenarios::helpers::fx;
@@ -237,6 +237,35 @@ fn broodmother_spawn_spiderlings_no_18_spider_cap_probe() {
     s.observe(sp0).alive.assert_true();
 }
 
+/// The brood flies at 1200 units a second and Linken's Sphere meets it as it lands, half a second
+/// after the cast from 600 units.
+#[test]
+#[ignore = "pv3 RED: Linken's Sphere blocks Spawn Spiderlings at the cast, not as it lands: 0.3 s after a cast from 600 units live has it still ready, dotaoss 13.7 s from it"]
+fn linkens_sphere_blocks_spawn_spiderlings_as_they_land() {
+    let (mut s, [b, foe]) = brood_passive_vs(HeroId::SVEN, 600, 18, &[(Ab::SPAWN_SPIDERLINGS, 3)]);
+    s.hero(foe).item(ItemId::HEART);
+    let mark = s.checkpoint();
+    let hurt = |s: &TestServer| s.observe_damage_since(mark, foe).total();
+    s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, foe).until_cast();
+    s.advance(300.ms());
+    hurt(&s).assert_eq(0);
+    s.advance(400.ms());
+    s.observe(foe)
+        .has_effect(Ef::SPAWN_SPIDERLINGS)
+        .assert_true();
+
+    s.hero(foe).item(ItemId::LINKENS_SPHERE);
+    s.hero(b)
+        .refresh_hero(true, true)
+        .cast_on(Ab::SPAWN_SPIDERLINGS, foe)
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_eq(0.s());
+}
+
 #[test]
 fn broodmother_spawn_spiderlings_disjoint_linkens_lotus_and_dispel() {
     let (mut s, [b, foe]) = brood_passive_vs(HeroId::SVEN, 600, 18, &[(Ab::SPAWN_SPIDERLINGS, 3)]);
@@ -256,10 +285,6 @@ fn broodmother_spawn_spiderlings_disjoint_linkens_lotus_and_dispel() {
     s.observe(foe)
         .has_effect(Ef::SPAWN_SPIDERLINGS)
         .assert_false();
-    s.observe(foe)
-        .item(ItemId::LINKENS_SPHERE)
-        .cooldown
-        .assert_gt(0.s());
 
     // 2. Blink Dagger disjoints projectile in flight.
     s.hero(b).refresh_hero(true, true);

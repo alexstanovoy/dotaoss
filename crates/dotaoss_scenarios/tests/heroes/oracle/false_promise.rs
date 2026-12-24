@@ -173,8 +173,9 @@ fn false_promise_settlement_amplified_by_oracles_holy_locket() {
     s.hero(oracle).cast_on(Ab::FALSE_PROMISE, sven).until_cast();
     s.hero(omni).cast_on(Ab::PURIFICATION, sven).until_cast();
     s.wait_for_effect_end(sven, Ef::ORACLE_FALSE_PROMISE, 9.s());
-    // Without Holy Locket: ~1238; with Holy Locket (+10%): ~1310 -> >= 1280.
-    s.observe(sven).hp.assert_ge(1280);
+    s.observe(sven)
+        .hp
+        .assert_in(Interval::data("~1238 and 10% more healing", 1302..=1304));
 }
 
 #[test]
@@ -243,9 +244,9 @@ fn false_promise_manta_and_astral_banish_delay_settlement() {
     s2.observe(od).hp.assert_eq(902);
     s2.wait_for_effect_end(od, Ef::ASTRAL_IMPRISONMENT_PRISON, 5.s());
     s2.advance(200.ms());
-    // 900 - 500 (+ ~130 banked double-regen) settles after Astral ends -> <= 580
-    // (live Dota 7029 settles at 514).
-    s2.observe(od).hp.assert_le(580);
+    s2.observe(od)
+        .hp
+        .assert_in(Interval::data("900 - 500 and the banked regen", 510..=514));
 }
 
 /// Live Dota 7.42a (build 7029): when False Promise's timer runs out inside a banish (here OD's own

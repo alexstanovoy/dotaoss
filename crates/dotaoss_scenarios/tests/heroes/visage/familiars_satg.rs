@@ -462,25 +462,35 @@ fn familiar_ancient_flag_frostbite_and_creep_spells() {
         .assert_eq(Duration::ZERO);
 }
 
+/// Both Familiars turn on an enemy in their reach on their own. Live 7029 lands their first hits on
+/// Lion on the same tick, 21.8 each.
 #[test]
-fn visage_familiars_attack_a_nearby_enemy() {
+#[ignore = "pv3 RED: only one of the two Familiars attacks a nearby enemy on its own: the first volley deals 44 to Lion live, 22 in dotaoss"]
+fn visage_familiars_both_attack_a_nearby_enemy() {
     use dotaoss_proto::AbilityId as Ab;
     use dotaoss_proto::HeroId;
     use dotaoss_testkit::DurationExt;
     use dotaoss_testkit::Seat;
     use dotaoss_testkit::TestServer;
 
-    let (mut s, [visage, sven]) = TestServer::arena([
+    let (mut s, [visage, lion]) = TestServer::arena([
         Seat::rad(HeroId::VISAGE)
             .level(6)
             .learn(Ab::SUMMON_FAMILIARS, 1)
             .disarmed()
             .held(),
-        Seat::dire(HeroId::SVEN).east(400).disarmed().held(),
+        Seat::dire(HeroId::LION).east(400).disarmed().held(),
     ])
     .build();
     s.hero(visage).cast(Ab::SUMMON_FAMILIARS).until_cast();
     let summoned = s.checkpoint();
-    s.advance(4.s());
-    s.observe_damage_since(summoned, sven).assert_gt(0);
+    s.advance(200.ms());
+    s.observe_damage_since(summoned, lion).assert_eq(0);
+    s.wait_for_damage_on(lion, lion, 3.s());
+    s.advance(100.ms());
+    s.observe_damage_since(summoned, lion)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "two hits of 25 at 3 armor",
+            43..=44,
+        ));
 }

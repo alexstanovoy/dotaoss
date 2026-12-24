@@ -1,5 +1,6 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified scenarios for Venomancer.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod noxious_plague;
 mod plague_ward;

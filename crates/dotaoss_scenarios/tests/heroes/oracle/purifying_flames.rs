@@ -370,7 +370,7 @@ fn purifying_flames_linkens_lotus_range_and_negative_controls() {
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_ge(10.s());
+        .assert_eq(14.s());
     s.observe_damage_since(m_link, foe)
         .by_ability(Ab::PURIFYING_FLAMES)
         .assert_eq(0);

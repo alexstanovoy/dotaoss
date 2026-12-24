@@ -384,6 +384,7 @@ fn supernova_scepter_egg_destruction_kills_both_phoenix_and_ally() {
     // Scepter R1 Egg takes 7 hero hits (~1.9s at 700 AS); destroying it kills BOTH Phoenix and ally!
     s.hero(phoenix).cast_on(Ab::SUPERNOVA, ally).until_cast();
     let sun = s.summoned(phoenix, Ab::SUPERNOVA, "npc_dota_phoenix_sun", 0);
+    s.advance(100.ms());
     s.hero(foe).attack(sun);
     s.advance(2.8.s());
     s.hero(foe).stop();
@@ -475,4 +476,29 @@ fn supernova_gleipnir_radius_check() {
     s.observe_damage_since(m1, foe)
         .total()
         .assert_in(Interval::data("Supernova with Gleipnir at 1240u", 35..=80));
+}
+
+/// Live 7029 readies Phoenix's basic abilities the moment it turns into the egg, not when it
+/// hatches.
+#[test]
+#[ignore = "pv3 RED: Supernova readies the other abilities only as it hatches: 0.5 s into the egg live has Icarus Dive at 0 s, dotaoss at 24 s"]
+fn supernova_readies_icarus_dive_as_the_egg_forms() {
+    let (mut s, [phoenix]) = TestServer::arena([Seat::rad(HeroId::PHOENIX)
+        .level(12)
+        .learn(Ab::ICARUS_DIVE, 4)
+        .learn(Ab::SUPERNOVA, 1)
+        .passive()])
+    .build();
+    s.hero(phoenix)
+        .cast_on(Ab::ICARUS_DIVE, arena_east(600))
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(phoenix).cast(Ab::ICARUS_DIVE_STOP);
+    s.advance(400.ms());
+    let dive = |s: &TestServer| s.observe(phoenix).ability(Ab::ICARUS_DIVE).cooldown;
+    dive(&s).assert_in(Interval::data("25 s at rank 4", 24.s()..=25.s()));
+
+    s.hero(phoenix).cast(Ab::SUPERNOVA).until_cast();
+    s.advance(500.ms());
+    dive(&s).assert_eq(0.s());
 }

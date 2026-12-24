@@ -391,7 +391,7 @@ fn chen_anointed_zealot_is_immune_to_creep_instakills_and_transfers_immunity() {
     s.observe(doom)
         .ability(Ab::DEVOUR)
         .cooldown
-        .assert_gt(0.s());
+        .assert_in(Interval::data("Devour R1 as it lands", 65.9.s()..=66.s()));
 
     s.hero(clinkz)
         .try_cast_on(Ab::DEATH_PACT, c2)
@@ -569,7 +569,7 @@ fn chen_martyrdom_ally_heal_divine_favor_linkens_bkb_and_disjoint() {
     s.observe(foe)
         .item(Item::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.s());
+        .assert_in(Interval::data("14 s from the block", 13.6.s()..=13.8.s()));
     s.observe_damage_since(m_linkens, foe)
         .by_ability(Ab::MARTYRDOM)
         .assert_eq(0);
@@ -801,7 +801,7 @@ fn chen_penitence_dispel_bkb_linkens_lotus_disjoint_and_creeps() {
     s.observe(foe)
         .item(Item::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.s());
+        .assert_in(Interval::data("14 s from the block", 13.6.s()..=13.8.s()));
     s.observe_damage_since(m_link, foe)
         .by_ability(Ab::PENITENCE)
         .assert_eq(0);
@@ -2034,4 +2034,5 @@ fn chen_holy_persuasion_chen_death_cancels_recall() {
     s.observe(k).pos.assert_outside(ARENA_WEST, fx(600));
 }
 
+mod dotaoss_only;
 mod legacy_non_vscript;

@@ -3,6 +3,7 @@
 
 mod acid_spray;
 mod concoction_weaponry;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod potion_rage;
 mod stats_greed;

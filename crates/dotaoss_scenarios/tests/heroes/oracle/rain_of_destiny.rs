@@ -64,17 +64,17 @@ fn rain_of_destiny_heals_allies_damages_enemies_and_shifts_heal_amp() {
     s.wait_effect(ally, Ef::ORACLE_RAIN_OF_DESTINY);
     s.wait_effect(foe, Ef::ORACLE_RAIN_OF_DESTINY);
     s.advance(1500.ms());
-    // 2 ticks, at the cast and a second later (live Dota 7029: ally 273, foe 44).
-    s.observe(ally).hp.assert_ge(265);
+    // 2 beats, at the cast and a second later.
     s.observe_damage_since(foe_mark, foe)
         .by_ability(Ab::RAIN_OF_DESTINY)
-        .assert_ge(42);
+        .assert_in(Interval::data("2 beats of ~21.45", 42..=44));
 
     // Measure exact +/-15% Mekansm heal shift.
     s.hero(ally).set_vitals(Some(100), None);
     s.hero(oracle).use_item("item_mekansm").until_cast();
-    // 100 + 287.5 = 387.5 (or +34.5 if a Rain tick overlaps during cast).
-    s.observe(ally).hp.assert_ge(385);
+    s.observe(ally)
+        .hp
+        .assert_in(Interval::data("100 + 250 * 1.15", 387..=388));
 
     s.hero(foe).set_vitals(Some(100), None);
     s.hero(foe).use_item("item_mekansm").until_cast();
@@ -143,8 +143,63 @@ fn rain_of_destiny_bkb_ally_receives_aura_and_heal() {
     s.observe(ally)
         .has_effect(Ef::ORACLE_RAIN_OF_DESTINY)
         .assert_true();
-    // 200 + 2 heal ticks (~34.5 each) + regen (live Dota 7029: 271; without Rain, ~204).
-    s.observe(ally).hp.assert_ge(265);
+    let before = s.observe(ally).hp;
+    s.advance(1.s());
+    // The bonus itself is `rain_of_destiny_raises_the_healing_of_a_debuff_immune_ally`'s.
+    (s.observe(ally).hp - before).assert_in(Interval::data(
+        "a beat of 30 (live 30 * 1.15) and 1 s of regen",
+        34..=39,
+    ));
+}
+
+/// A friendly aura works through the ally's own Black King Bar: live 7029 keeps the 15% healing
+/// bonus and each beat brings 34.5.
+#[test]
+#[ignore = "pv3 RED: Rain of Destiny's healing bonus is lost on an ally under Black King Bar: a beat and a second of regen bring 39 live, 34 in dotaoss"]
+fn rain_of_destiny_raises_the_healing_of_a_debuff_immune_ally() {
+    let (mut s, [oracle, ally, _]) = trio(
+        oracle_base(10).shard(),
+        sven_ally(250).item("item_black_king_bar"),
+        lina_foe(1500),
+    );
+    s.hero(ally).set_vitals(Some(200), None);
+    s.hero(oracle)
+        .cast_on(Ab::RAIN_OF_DESTINY, ARENA_WEST)
+        .until_cast();
+    let beat = |s: &mut TestServer| {
+        let before = s.observe(ally).hp;
+        s.advance(1.s());
+        (s.observe(ally).hp - before).assert_in(Interval::data(
+            "a beat of 30 * 1.15 and 1 s of regen",
+            38..=40,
+        ));
+    };
+    s.advance(500.ms());
+    beat(&mut s);
+    s.hero(ally).use_item("item_black_king_bar").until_cast();
+    beat(&mut s);
+}
+
+/// The first beat falls as the rain does, before its healing bonus holds: live 7029 heals 30 with it
+/// and 34.5 with each later one.
+#[test]
+#[ignore = "pv3 RED: Rain of Destiny's first beat is raised by its own 15% healing bonus: live brings an ally from 200 to 230, dotaoss to 235"]
+fn rain_of_destiny_first_beat_heals_without_its_own_bonus() {
+    let (mut s, [oracle, ally]) =
+        TestServer::arena([oracle_base(10).shard(), Seat::rad(HeroId::SVEN).east(250)])
+            .passive()
+            .build();
+    s.hero(ally).set_vitals(Some(200), None);
+    s.hero(oracle)
+        .cast_on(Ab::RAIN_OF_DESTINY, ARENA_WEST)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(ally)
+        .has_effect(Ef::ORACLE_RAIN_OF_DESTINY)
+        .assert_true();
+    s.observe(ally)
+        .hp
+        .assert_in(Interval::data("200 + 30 and a point of regen", 230..=231));
 }
 
 #[test]

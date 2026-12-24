@@ -4,7 +4,7 @@
 mod magnataur;
 #[path = "../heroes/marci/mod.rs"]
 mod marci;
-#[path = "../heroes/mars.rs"]
+#[path = "../heroes/mars/mod.rs"]
 mod mars;
 #[path = "../heroes/medusa/mod.rs"]
 mod medusa;
@@ -34,7 +34,7 @@ mod ogre_magi;
 mod omniknight;
 #[path = "../heroes/oracle/mod.rs"]
 mod oracle;
-#[path = "../heroes/pangolier.rs"]
+#[path = "../heroes/pangolier/mod.rs"]
 mod pangolier;
 #[path = "../heroes/phantom_assassin/mod.rs"]
 mod phantom_assassin;

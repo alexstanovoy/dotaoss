@@ -146,11 +146,10 @@ fn venomancer_plague_ward_poison_sting_suppressed_by_owner_break() {
     s.advance(100.ms());
     let m_brk = s.checkpoint();
     s.advance(2.5.s());
-    // Attack damage only: `.total()` also counted dotaoss's (RED) ward Poison Sting DoT (SOFT 49 vs live 35).
     s.observe_damage_since(m_brk, foe)
         .by_attack()
         .assert_in(Interval::data(
-            "Plague Ward still attacks Lion while Venomancer is Broken: 2 ward hits, equal in both engines (live act 35 in 2 runs, dotaoss 35)",
+            "Plague Ward still attacks Lion while Venomancer is Broken: 2 ward hits",
             30..=40,
         ));
     s.observe(foe)

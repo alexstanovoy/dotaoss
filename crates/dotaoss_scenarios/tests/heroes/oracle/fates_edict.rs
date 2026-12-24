@@ -129,7 +129,7 @@ fn fates_edict_bkb_ally_succeeds() {
     s.observe(oracle)
         .ability(Ab::FATES_EDICT)
         .cooldown
-        .assert_ge(7.s());
+        .assert_in(Interval::data("8 s at rank 4", 7.8.s()..=8.s()));
     s.observe(ally)
         .has_effect(Ef::ORACLE_FATES_EDICT)
         .assert_true();
@@ -177,7 +177,9 @@ fn fates_edict_basic_dispel_linkens_and_lotus() {
     let (mut s, [oracle, ally, foe]) = trio(
         oracle_base(10).skills(&[(Ab::FATES_EDICT, 4), (Ab::FORTUNES_END, 4)]),
         sven_ally(250),
-        lina_foe(400).items([ItemId::LINKENS_SPHERE, ItemId::LOTUS_ORB]),
+        lina_foe(400)
+            .items([ItemId::LINKENS_SPHERE, ItemId::LOTUS_ORB])
+            .item("item_nullifier"),
     );
 
     // Linken's blocks Fate's Edict on cast.
@@ -185,7 +187,7 @@ fn fates_edict_basic_dispel_linkens_and_lotus() {
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_ge(10.s());
+        .assert_eq(14.s());
     s.observe(foe).disarmed.assert_false();
 
     // Lotus reflects Fate's Edict onto Oracle AND applies it to foe.
@@ -204,7 +206,7 @@ fn fates_edict_basic_dispel_linkens_and_lotus() {
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_ge(10.s());
+        .assert_eq(14.s());
     s.hero(oracle).refresh_hero(true, true);
     s.hero(oracle).cast_on(Ab::FATES_EDICT, foe).until_cast();
     s.observe(foe).disarmed.assert_true();
@@ -213,10 +215,11 @@ fn fates_edict_basic_dispel_linkens_and_lotus() {
 
     // Basic Dispel (Nullifier) strips allied Fate's Edict.
     s.hero(oracle).refresh_hero(true, true);
-    s.hero(foe).item("item_nullifier");
     s.hero(oracle).cast_on(Ab::FATES_EDICT, ally).until_cast();
     s.observe(ally).disarmed.assert_true();
-    s.hero(foe).use_item_on("item_nullifier", ally).until_hit();
+    s.hero(foe)
+        .use_item_on("item_nullifier", ally)
+        .until_effect(ally, Ef::NULLIFIER_MUTE);
     s.advance(100.ms());
     s.observe(ally).disarmed.assert_false();
 }

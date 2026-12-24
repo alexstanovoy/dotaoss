@@ -2,6 +2,7 @@
 
 use dotaoss_proto::Fixed;
 
+mod dotaoss_only;
 mod katana_abilities;
 mod legacy_non_vscript;
 mod sai_abilities;

@@ -170,7 +170,7 @@ fn fire_spirits_ranks_1_to_4_hp_cost_charges_burn_timeline_refresh_as_slow_l15r_
     s.observe_damage_since(m_bkb, foe)
         .total()
         .assert_in(Interval::data(
-            "Fire Spirit burn vs BKB: 19-20 ticks (live 116, dotaoss 120)",
+            "Fire Spirit burn vs BKB: 19-20 beats of 6",
             114..=120,
         ));
     s.wait_status_end(foe, dotaoss_proto::StatusFlags::DEBUFF_IMMUNE);
@@ -204,7 +204,7 @@ fn fire_spirits_ranks_1_to_4_hp_cost_charges_burn_timeline_refresh_as_slow_l15r_
     s.observe_damage_since(m_kaya, foe)
         .total()
         .assert_in(Interval::data(
-            "Fire Spirit landing after the Kaya drop is unamped: 19-20 ticks of 15 (live 285, dotaoss 300)",
+            "Fire Spirit landing after the Kaya drop is unamped: 19-20 beats of 15",
             285..=300,
         ));
 }
@@ -369,4 +369,33 @@ fn fire_spirits_silenced_cast_rejected() {
     s.hero(phoenix)
         .try_cast(Ab::FIRE_SPIRITS)
         .expect_any_rejected();
+}
+
+/// The KV counts 5 spirits. Live 7029 lets Phoenix launch 4: the fourth launch ends the spirits and
+/// brings Fire Spirits back.
+#[test]
+#[ignore = "pv3 RED: Fire Spirits hands out one launch too many: after 4 launches live has none left, dotaoss a fifth"]
+fn fire_spirits_are_spent_after_four_launches() {
+    let (mut s, [phoenix]) = TestServer::arena([Seat::rad(HeroId::PHOENIX)
+        .level(15)
+        .learn(Ab::FIRE_SPIRITS, 4)
+        .passive()])
+    .build();
+    s.hero(phoenix)
+        .cast(Ab::FIRE_SPIRITS)
+        .until_effect(phoenix, Ef::FIRE_SPIRIT_COUNT);
+    let circling = |s: &TestServer| s.observe(phoenix).has_effect(Ef::FIRE_SPIRIT_COUNT);
+    // A launch waits for nothing the replay could: it has no cooldown and costs health alone.
+    let launch = |s: &mut TestServer| {
+        s.hero(phoenix)
+            .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(600));
+        s.advance(700.ms());
+    };
+    s.advance(500.ms());
+    for _ in 1..=3 {
+        launch(&mut s);
+        circling(&s).assert_true();
+    }
+    launch(&mut s);
+    circling(&s).assert_false();
 }

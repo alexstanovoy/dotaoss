@@ -352,7 +352,7 @@ fn lycan_pack_hunter_does_not_proc_from_living_wolves_when_lycan_is_dead() {
         .assert_true();
     s.observe_damage_since(m_alive, foe)
         .by_ability(Ab::PACK_HUNTER)
-        .assert_ge(1);
+        .assert_eq(2);
 
     // Clear mark, kill Lycan, let dominated creep (which survives in both engines!) attack foe:
     // Dead Lycan's owned unit does NOT apply or proc Pack Hunter!

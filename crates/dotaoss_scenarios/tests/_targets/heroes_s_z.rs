@@ -20,7 +20,7 @@ mod slardar;
 mod slark;
 #[path = "../heroes/snapfire/mod.rs"]
 mod snapfire;
-#[path = "../heroes/sniper.rs"]
+#[path = "../heroes/sniper/mod.rs"]
 mod sniper;
 #[path = "../heroes/spectre/mod.rs"]
 mod spectre;
@@ -42,7 +42,7 @@ mod tidehunter;
 mod tinker;
 #[path = "../heroes/tiny/mod.rs"]
 mod tiny;
-#[path = "../heroes/treant.rs"]
+#[path = "../heroes/treant/mod.rs"]
 mod treant;
 #[path = "../heroes/troll_warlord/mod.rs"]
 mod troll_warlord;

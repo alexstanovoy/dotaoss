@@ -204,9 +204,11 @@ fn broodmother_spiders_milk_stacks_independently_across_kills() {
     s.observe(b)
         .has_effect(Ef::SPIDERS_MILK_HEAL)
         .assert_false();
+    // Live reads 231, or 209 when the last beat does not come; the fraction that `dotaoss` drops is
+    // `broodmother_spiders_milk_beats_do_not_drop_their_fraction`'s.
     (s.observe(b).hp - hp0).assert_in(Interval::data(
         "stacked L10 Lion + creep Spider's Milk (~202..209) + ~4.5s regen (~21)",
-        215..=236,
+        209..=236,
     ));
 }
 
@@ -419,5 +421,28 @@ fn broodmother_spiders_milk_gleipnir_aoe_probe_and_skadi_anti_heal() {
     (s.observe(b).hp - hp0).assert_in(Interval::data(
         "L10 creep Spider's Milk under Skadi -40% restoration (~48..55) + reduced regen (~10)",
         52..=68,
+    ));
+}
+
+/// A beat heals 3.9% of the fallen hero's 560 health: 21.84. Live 7029 gives it whole and `dotaoss`
+/// 21 of it. The read falls between the fifth beat and the sixth.
+#[test]
+#[ignore = "pv3 RED: Spider's Milk drops the fraction of every beat: five beats and 2.8 s of regen give live 122, dotaoss 118"]
+fn broodmother_spiders_milk_beats_do_not_drop_their_fraction() {
+    let (mut s, [b, foe]) = brood_vs(HeroId::LION, 130, 10, &[]);
+    s.set_hp(b, 100);
+    s.set_hp(foe, 1);
+    s.hero(b).attack(foe);
+    s.wait_death(foe);
+    s.hero(b).stop();
+    let before = s.observe(b).hp;
+    s.advance(700.ms());
+    (s.observe(b).hp - before.clone())
+        .assert_in(Interval::data("one beat and 0.7 s of regen", 24..=25));
+    s.advance(2067.ms());
+    s.observe(b).has_effect(Ef::SPIDERS_MILK_HEAL).assert_true();
+    (s.observe(b).hp - before).assert_in(Interval::data(
+        "5 * 21.84 and 2.8 s of 4.65 regen",
+        122..=123,
     ));
 }

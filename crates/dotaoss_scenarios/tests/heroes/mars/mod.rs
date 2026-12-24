@@ -1,6 +1,8 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified black-box E2E tests for
 //! Mars (`npc_dota_hero_mars`).
 
+mod dotaoss_only;
+
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team, Vec2,
 };
@@ -254,7 +256,6 @@ fn spear_of_mars_ranks_impale_on_arena_wall_bkb_dispel_shard_double_trail_and_tp
         .cast_on(Ab::ARENA_OF_BLOOD, arena_east(0))
         .until_cast();
     s.advance(300.ms());
-    let ms = s.checkpoint();
     s.hero(mars)
         .cast_on(Ab::MARS_SPEAR, arena_east(700))
         .until_cast();
@@ -266,12 +267,6 @@ fn spear_of_mars_ranks_impale_on_arena_wall_bkb_dispel_shard_double_trail_and_tp
     s.observe(foe2)
         .has_effect(Ef::MARS_SPEAR_STUN)
         .assert_true();
-    s.observe_damage_since(ms, foe1)
-        .by_ability(Ab::MARS_SPEAR)
-        .assert_in(Interval::data(
-            "Shard L15L Spear impact + trail (dotaoss 311 / live 326, trail gap unpinned)",
-            311..=326,
-        ));
     // L20L stun lasts 2.7s -> still stunned at +2.4s!
     s.advance(1.9.s());
     s.observe(foe1)
@@ -443,7 +438,8 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_bkb_dispel_and_talents() {
         Seat::dire(HeroId::PUDGE)
             .east(-200) // behind Mars (180 deg > 70 deg half-angle)
             .item(ItemId::HEART),
-        Seat::dire(HeroId::SVEN)
+        // Ranged: a melee hero blocks 16 of the hit half the time.
+        Seat::dire(HeroId::LION)
             .offset(300, 140)
             .item("item_black_king_bar")
             .item(ItemId::HEART),
@@ -466,14 +462,14 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_bkb_dispel_and_talents() {
     s.advance(400.ms());
 
     s.observe_damage_since(m1, wr).assert_in(Interval::data(
-        "R4 Rebuke vs 9.77-armor WR: live (137..145 * 2.8 + 20) * 0.6305 = 254.5..268.6 / dotaoss 277 (gods_rebuke_hero_bonus_damage_is_added_after_the_crit)",
-        254..=277,
+        "R4 Rebuke vs 9.77-armor WR: (137..146 * 2.8 + 20) * 0.6305",
+        254..=270,
     ));
     s.observe_damage_since(m1, behind_foe).assert_eq(0);
     s.observe_damage_since(m1, bkb_foe)
         .assert_in(Interval::data(
-            "R4 Rebuke vs 3-armor BKB Sven: live (137..145 * 2.8 + 20) * 0.8475 = 342.0..361.0 / dotaoss 389",
-            342..=389,
+            "R4 Rebuke vs 3-armor BKB Lion: (137..146 * 2.8 + 20) * 0.8475",
+            342..=363,
         ));
     s.observe(wr)
         .has_effect(Ef::MARS_GODS_REBUKE_SLOW)
@@ -515,8 +511,8 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_bkb_dispel_and_talents() {
         ));
     s.advance(200.ms());
     s.observe_damage_since(m2, wr).assert_in(Interval::data(
-        "L25R Rebuke vs WR: live (137..145 * 3.45 + 20) * 0.6305 = 310.6..328.0 / dotaoss 346",
-        310..=346,
+        "L25R Rebuke vs WR: (137..146 * 3.45 + 20) * 0.6305",
+        310..=330,
     ));
 }
 
@@ -524,11 +520,11 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_bkb_dispel_and_talents() {
 fn gods_rebuke_hero_bonus_damage_is_added_after_the_crit() {
     // Mars L25 rolls 137..145 attack damage. The creep (2 armor, x0.8929) takes no hero bonus, so
     // both engines deal roll * 2.8 * 0.8929 = 342.5..362.5 to it.
-    let (mut s, [mars, sven]) = TestServer::arena([
+    let (mut s, [mars, lion]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
             .level(25)
             .skills(&[(Ab::GODS_REBUKE, 4)]),
-        Seat::dire(HeroId::SVEN)
+        Seat::dire(HeroId::LION)
             .offset(300, 120)
             .item(ItemId::HEART),
     ])
@@ -548,8 +544,8 @@ fn gods_rebuke_hero_bonus_damage_is_added_after_the_crit() {
         "creep: 137..145 * 2.8 crit * 0.8929 (2 armor) = 342.5..362.5",
         342..=363,
     ));
-    s.observe_damage_since(m, sven).assert_in(Interval::data(
-        "Sven: (137..145 * 2.8 crit + 20 hero bonus) * 0.8475 (3 armor) = 342.0..361.0",
+    s.observe_damage_since(m, lion).assert_in(Interval::data(
+        "Lion: (137..145 * 2.8 crit + 20 hero bonus) * 0.8475 (3 armor) = 342.0..361.0",
         342..=361,
     ));
 }
@@ -606,7 +602,7 @@ fn bulwark_directional_reduction_l10r_break_active_toggle_and_no_front_redirect(
     s.observe_damage_since(m_ally, mars).assert_eq(0);
     s.observe_damage_since(m_ally, ally_front)
         .assert_in(Interval::data(
-            "unreduced Rapier Drow attack on the ally (dotaoss 405 / live 389..402, attack roll)",
+            "unreduced Rapier Drow attack on the ally: the attack roll",
             380..=420,
         ));
 
@@ -1004,4 +1000,176 @@ fn spear_of_mars_carries_unobstructed_victim_full_kv_range() {
         ARENA_WEST,
         Interval::data("carried full 1200u KV range from Mars", fx(0)..=fx(1201)),
     );
+}
+
+/// A foe standing inside the wall's reach is speared as the arena closes and thrown toward its
+/// centre: live 7029 lays it 160 units further in (three runs, 200 ms after the hit).
+#[test]
+#[ignore = "pv3 RED: an Arena of Blood spear throws its victim too short: live 160 units toward the centre, dotaoss 91"]
+fn arena_of_blood_spear_throws_its_victim_160_units_back() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(6)
+            .learn(Ab::ARENA_OF_BLOOD, 1)
+            .passive(),
+        Seat::dire(HeroId::LION).east(620).passive(),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(mars)
+        .cast_on(Ab::ARENA_OF_BLOOD, arena_east(200))
+        .until_cast();
+    s.wait_for_damage_on(foe, foe, 2.s());
+    s.advance(400.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::ARENA_OF_BLOOD)
+        .assert_in(Interval::data(
+            "one R1 spear, 80 at Lion's resistance",
+            58..=59,
+        ));
+    s.observe(foe)
+        .pos
+        .assert_within(arena_east(460), Interval::data("620 - 160", fx(0)..=fx(1)));
+}
+
+/// The spears stand 160 units inside the 550 radius: 390 from the centre. Live 7029 counts the
+/// victim's hull, so one standing at 380 (edge at 404) is speared and one at 350 (edge at 374) is not.
+#[test]
+#[ignore = "pv3 RED: Arena of Blood's spears measure to the victim's middle: a foe 380 from the centre takes a spear live (58), none in dotaoss (0)"]
+fn arena_of_blood_spears_a_foe_whose_edge_is_in_reach() {
+    let (mut s, [mars, inner, edge]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(6)
+            .learn(Ab::ARENA_OF_BLOOD, 1)
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .at(arena_offset(200, 350))
+            .passive(),
+        Seat::dire(HeroId::LION).east(580).passive(),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(mars)
+        .cast_on(Ab::ARENA_OF_BLOOD, arena_east(200))
+        .until_cast();
+    s.advance(800.ms());
+    s.observe_damage_since(mark, inner).total().assert_eq(0);
+    s.observe_damage_since(mark, edge)
+        .by_ability(Ab::ARENA_OF_BLOOD)
+        .assert_in(Interval::data(
+            "one R1 spear, 80 at Lion's resistance",
+            58..=59,
+        ));
+}
+
+/// Live 7029 leaves a victim where it stands until the spear's tip has passed it, then carries it
+/// along; 33 ms after the hit it has not moved yet.
+#[test]
+#[ignore = "pv3 RED: Spear of Mars pulls its victim back to its tip as it hits: 33 ms after the hit a foe at 300 still stands at 300 live, at 233 in dotaoss"]
+fn spear_of_mars_does_not_pull_its_victim_toward_mars() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(6)
+            .learn(Ab::MARS_SPEAR, 1)
+            .passive(),
+        Seat::dire(HeroId::LION).east(300).passive(),
+    ])
+    .build();
+    s.hero(mars)
+        .cast_on(Ab::MARS_SPEAR, arena_east(600))
+        .until_cast();
+    s.wait_for_damage_on(foe, foe, 2.s());
+    s.advance(33.ms());
+    s.observe(foe).stunned.assert_true();
+    s.observe(foe)
+        .pos
+        .assert_within(arena_east(300), Interval::data("unmoved", fx(0)..=fx(1)));
+}
+
+/// The spear flies 46.67 units a tick over 900. Live 7029 drops the victim at the last whole step
+/// before the end of its flight (886.67), never at 900 itself.
+#[test]
+#[ignore = "pv3 RED: Spear of Mars carries its victim to the full 900 units: live lets it go at 886.67, dotaoss at 900.00"]
+fn spear_of_mars_drops_its_victim_at_the_last_whole_step() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(6)
+            .learn(Ab::MARS_SPEAR, 1)
+            .passive(),
+        Seat::dire(HeroId::LION).east(300).passive(),
+    ])
+    .build();
+    s.hero(mars)
+        .cast_on(Ab::MARS_SPEAR, arena_east(600))
+        .until_cast();
+    s.wait_for_damage_on(foe, foe, 2.s());
+    s.advance(1.5.s());
+    s.observe(foe).stunned.assert_false();
+    s.observe(foe).pos.assert_within(
+        arena_east(887),
+        Interval::data("19 steps of 1400/30 units", fx(0)..=fx(1)),
+    );
+}
+
+/// The Arena's wall stands 550 units from its centre. Live 7029 pins a speared foe against it 373
+/// units out, eight steps of the spear from the centre, and holds it there.
+#[test]
+#[ignore = "pv3 RED: a spear carries its victim too far into the Arena's wall: live pins it 373.33 units from the centre, dotaoss at 493 and then slides it to 453"]
+fn spear_of_mars_pins_its_victim_373_units_from_the_arenas_centre() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(18)
+            .skills(&[(Ab::MARS_SPEAR, 4), (Ab::ARENA_OF_BLOOD, 3)])
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(180)
+            .items([ItemId::HEART; 3])
+            .passive(),
+    ])
+    .build();
+    s.hero(mars)
+        .cast_on(Ab::ARENA_OF_BLOOD, arena_east(0))
+        .until_cast();
+    s.advance(500.ms());
+    s.hero(mars)
+        .cast_on(Ab::MARS_SPEAR, arena_east(700))
+        .until_cast();
+    s.advance(700.ms());
+    s.observe(foe).has_effect(Ef::MARS_SPEAR_STUN).assert_true();
+    s.observe(foe).pos.assert_within(
+        arena_east(373),
+        Interval::data("8 steps of 1400/30 units", fx(0)..=fx(1)),
+    );
+}
+
+/// The Shard's trail burns each 0.5 s, but not a foe the spear still carries: live 7029 first burns
+/// it some 0.3 s after the spear has let it go, 1.2 s after the cast.
+#[test]
+#[ignore = "pv3 RED: the Shard's trail burns the foe the spear still carries: 0.9 s after the cast live has dealt Sven the spear's 238 alone, dotaoss 253"]
+fn spear_of_mars_shard_trail_spares_the_foe_it_carries() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(15)
+            .learn(Ab::MARS_SPEAR, 4)
+            .shard()
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(180)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(mars)
+        .cast_on(Ab::MARS_SPEAR, arena_east(700))
+        .until_cast();
+    let burnt = |s: &TestServer| {
+        s.observe_damage_since(mark, foe)
+            .by_ability(Ab::MARS_SPEAR)
+            .total()
+    };
+    s.advance(500.ms());
+    burnt(&s).assert_eq(238);
+    s.advance(400.ms());
+    burnt(&s).assert_eq(238);
 }

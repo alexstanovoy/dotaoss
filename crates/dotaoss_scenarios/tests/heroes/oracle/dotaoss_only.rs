@@ -312,3 +312,17 @@ fn oracle_rain_of_destiny_published_in_world_view_zones() {
             .any(|z| z.ability == Ab::RAIN_OF_DESTINY)
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: False Promise's told reach stays at its first rank's: live 800/850/900 by rank, dotaoss 800 at every rank"]
+fn false_promise_reach_grows_with_its_rank() {
+    let (mut s, [oracle]) = TestServer::arena([Seat::rad(HeroId::ORACLE).level(20)]).build();
+    let mut told = Vec::new();
+    for _ in 0..3 {
+        s.hero(oracle).learn(Ab::FALSE_PROMISE, 1);
+        s.advance(100.ms());
+        told.push(s.view(oracle).ability(Ab::FALSE_PROMISE).range);
+    }
+    assert_eq!(told[0], Some(800), "rank 1 is told right");
+    assert_eq!(told, [800, 850, 900].map(Some));
+}

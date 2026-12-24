@@ -606,3 +606,59 @@ fn raptor_dance_ranks_windup_invuln_dispel_l10l_l15l_gleipnir_bkb_lifesteal_and_
         .by(Ab::RAPTOR_DANCE)
         .assert_eq(0);
 }
+
+/// The claw crosses 900 units at 3000 a second and Kez follows at 1800. Live 7029 slows the target
+/// when the claw bites (0.27 s after the cast), not when Kez arrives (0.7 s).
+#[test]
+#[ignore = "pv3 RED: Grappling Claw slows its target only when Kez arrives: 0.4 s after the cast live has it at 100 move speed, dotaoss at 290"]
+fn grappling_claw_slows_its_target_when_the_claw_bites() {
+    let (mut s, [kez, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(18)
+            .learn(Ab::GRAPPLING_CLAW, 4)
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .east(900)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+    s.hero(kez).cast_on(Ab::GRAPPLING_CLAW, foe).until_cast();
+    s.advance(1.s());
+    s.observe(foe).move_speed.assert_eq(fx(100));
+
+    s.hero(kez).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.advance(2.s());
+    s.observe(foe).move_speed.assert_eq(fx(290));
+    s.hero(kez).cast_on(Ab::GRAPPLING_CLAW, foe).until_cast();
+    s.advance(400.ms());
+    s.observe(foe).move_speed.assert_eq(fx(100));
+}
+
+/// Echo Slash steps 250 units onto a foe standing at 300. Live 7029 stops Kez in clear space
+/// before it.
+#[test]
+#[ignore = "pv3 RED: Echo Slash steps into the foe in its way: live stops Kez at 221, dotaoss at 248"]
+fn echo_slash_stops_in_clear_space_before_a_foe() {
+    let (mut s, [kez, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(18)
+            .learn(Ab::ECHO_SLASH, 4)
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+    s.hero(kez).cast(Ab::ECHO_SLASH).until_cast();
+    s.advance(500.ms());
+    s.observe(foe)
+        .pos
+        .assert_within(arena_east(300), Interval::data("unmoved", fx(0)..=fx(2)));
+    s.observe(kez).pos.assert_within(
+        arena_east(221),
+        Interval::data("before Lion", fx(0)..=fx(2)),
+    );
+}

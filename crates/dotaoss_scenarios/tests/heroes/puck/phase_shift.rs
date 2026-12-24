@@ -1,5 +1,7 @@
 //! Puck Phase Shift (E) & Shard instant attacks + bonus magic damage scenarios (build 7029).
 
+use std::time::Duration;
+
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
@@ -139,4 +141,37 @@ fn puck_phase_shift_shard_attack_bonus_persists_under_break() {
         "Broken Phase Shift cast still fires Shard instant attack (~97..=105)",
         95..=108,
     ));
+}
+
+/// The Shard's attack leaves Puck as a projectile. Live 7029 lands it on a foe 300 units away
+/// 0.27..0.30 s after the cast.
+#[test]
+#[ignore = "pv3 RED: Phase Shift's Shard attack lands without a flight: 0.1 s after the cast live has dealt 0 to a foe 300 units away, dotaoss a whole attack (97..111)"]
+fn puck_phase_shift_shard_attack_flies_to_its_target() {
+    let (mut s, [puck, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .level(10)
+            .learn(Ab::PHASE_SHIFT, 4)
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+    let volley = |s: &mut TestServer, wait: Duration| {
+        s.hero(puck).refresh_hero(true, true);
+        let mark = s.checkpoint();
+        s.hero(puck).cast(Ab::PHASE_SHIFT).until_cast();
+        s.advance(wait);
+        s.observe_damage_since(mark, foe).total()
+    };
+    volley(&mut s, 700.ms()).assert_in(Interval::data(
+        "79..87 at 3 armor and 20 magical at Lion's resistance",
+        81..=89,
+    ));
+    s.advance(3.s());
+    volley(&mut s, 100.ms()).assert_eq(0);
 }

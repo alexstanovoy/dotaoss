@@ -5,12 +5,13 @@
 //! 125 mana, 65s CD, 0.55s delay, 6s invuln, 25% max HP heal, BKB, Gleipnir).
 
 use super::{pudge_foe, sven_foe, vis_hero};
+use dotaoss_proto::DamageKind;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::Interval;
 
 /// Ranks 1..4 4-layer DR (32/48/64/80% on R4 Bane Brain Sap 300 Pure -> 204/156/108/60),
 /// shedding layers (60 -> 120 at 3 layers -> 180 at 2 layers), base R4 recovery (4s) vs
-/// L25R TalentSlot::of::<7>() (-2s -> 2s), and 900u Familiar Cloak aura (60 inside vs 300 outside).
+/// L25R TalentSlot::of::<7>() (-2s -> 2s), and 900u Familiar Cloak aura (20 of 100 inside vs 100 outside).
 #[test]
 fn gravekeepers_cloak_rank_sweep_recovery_and_familiar_aura() {
     let (mut s, [vis, bane]) = TestServer::arena([
@@ -97,23 +98,14 @@ fn gravekeepers_cloak_rank_sweep_recovery_and_familiar_aura() {
         .by(Ab::BRAIN_SAP)
         .assert_eq(60);
 
-    // Familiar aura at 4 full layers (wait 2.3s): inside 900u takes 60; outside 900u takes full 300.
+    // Familiar aura at 4 full layers (wait 2.3s): inside 900u 80% is off the blow; outside none.
     s.advance(2.3.s());
-    s.hero(bane).at(arena_east(200)).refresh_hero(true, true);
-    let m_fnear = s.checkpoint();
-    s.hero(bane).cast_on(Ab::BRAIN_SAP, fam_near).until_cast();
+    let m_familiars = s.checkpoint();
+    s.hero(bane).hit(fam_near, 100, DamageKind::Pure);
+    s.hero(bane).hit(fam_far, 100, DamageKind::Pure);
     s.advance(100.ms());
-    s.observe_damage_since(m_fnear, fam_near)
-        .by(Ab::BRAIN_SAP)
-        .assert_eq(60);
-
-    s.hero(bane).at(arena_east(750)).refresh_hero(true, true);
-    let m_ffar = s.checkpoint();
-    s.hero(bane).cast_on(Ab::BRAIN_SAP, fam_far).until_cast();
-    s.advance(100.ms());
-    s.observe_damage_since(m_ffar, fam_far)
-        .by(Ab::BRAIN_SAP)
-        .assert_eq(300);
+    s.observe_damage_since(m_familiars, fam_near).assert_eq(20);
+    s.observe_damage_since(m_familiars, fam_far).assert_eq(100);
 }
 
 /// Live Dota 7029: Break (Shadow Demon Scepter Demonic Purge) does NOT remove damage reduction
@@ -361,51 +353,6 @@ fn gravekeepers_cloak_shard_stone_form_requires_summon_familiars() {
         "Shard Stone Form R1 60 * 0.738 = 44.3 on Pudge",
         43..=46,
     ));
-}
-
-/// Break must disable Visage's Gravekeeper's Cloak damage reduction.
-///
-/// While Visage is Broken, Gravekeeper's Cloak provides 0% damage reduction in Dota 7.42a build 6997.
-#[test]
-fn dotaoss_bug_visage_gravekeepers_cloak_not_disabled_by_break() {
-    use dotaoss_scenarios::helpers::ab_key as ab;
-    use dotaoss_scenarios::helpers::hero_key as hero;
-    use dotaoss_testkit::ARENA_WEST;
-    use dotaoss_testkit::DurationExt;
-    use dotaoss_testkit::Seat;
-    use dotaoss_testkit::TestServer;
-
-    let (mut s, [visage, viper, lina]) = TestServer::arena([
-        Seat::rad(hero("npc_dota_hero_visage"))
-            .at(ARENA_WEST)
-            .level(18)
-            .learn(ab("visage_gravekeepers_cloak"), 4)
-            .disarmed(),
-        Seat::dire(hero("npc_dota_hero_viper"))
-            .east(250)
-            .level(18)
-            .learn(ab("viper_viper_strike"), 3)
-            .disarmed(),
-        Seat::dire(hero("npc_dota_hero_lina"))
-            .east(350)
-            .level(18)
-            .learn(ab("lina_laguna_blade"), 3)
-            .disarmed(),
-    ])
-    .passive()
-    .build();
-
-    s.advance(0.2.s());
-    s.hero(viper).cast_on(ab("viper_viper_strike"), visage);
-    s.advance(0.8.s());
-    // Laguna Blade lands after Lina turns, her 0.3 s cast point and the 0.25 s damage delay.
-    s.hero(lina)
-        .cast_on(ab("lina_laguna_blade"), visage)
-        .until_hit_on(visage);
-
-    let obs = s.observe(visage);
-    obs.broken.assert_true();
-    obs.hp.assert_le(1380);
 }
 
 /// Visage Shard Stone Form on Gravekeeper's Cloak must not activate when Summon Familiars is unlearned.

@@ -1,6 +1,7 @@
 //! Oracle-verified black-box E2E scenarios for Visage (`npc_dota_hero_visage`, Dota 7.42a build 7029).
 
 mod cloak_shard;
+mod dotaoss_only;
 mod familiars_satg;
 mod grave_chill;
 mod soul_assumption;

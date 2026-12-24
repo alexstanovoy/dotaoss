@@ -1,7 +1,7 @@
 //! Dragon Slave (Q) and Light Strike Array (W) scenarios for Lina.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, HeroId, ItemId, TalentSlot};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, arena_east, offset};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{lina_passive_vs_axe, lina_vs_axe, use_bkb};
 
@@ -366,4 +366,30 @@ fn lina_light_strike_array_kaya_drop_mid_delay_is_dynamic() {
             "LSA after dropping Kaya mid-delay (live ~157)",
             154..=159,
         ));
+}
+
+/// One wave passes a foe 500 units out and another 1000 units out. Live 7029 hits the second 10 ticks
+/// after the first, 1500 units a second for all the 1200 its KV names; a wave of 1200 needs 13.
+#[test]
+#[ignore = "pv3 RED: Dragon Slave flies too slowly: 0.53 s after the cast live has dealt 178 to a foe 1000 units away, dotaoss 0 (it lands at 0.63 s)"]
+fn lina_dragon_slave_reaches_a_foe_1000_units_away_in_half_a_second() {
+    let (mut s, [lina, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(10)
+            .learn(Ab::DRAGON_SLAVE, 4)
+            .passive(),
+        Seat::dire(HeroId::AXE).east(500).passive(),
+        Seat::dire(HeroId::AXE).east(1000).passive(),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(900))
+        .until_cast();
+    s.advance(533.ms());
+    for foe in [near, far] {
+        s.observe_damage_since(mark, foe)
+            .by_ability(Ab::DRAGON_SLAVE)
+            .assert_in(Interval::data("R4: 245 at 27.25% resistance", 178..=179));
+    }
 }

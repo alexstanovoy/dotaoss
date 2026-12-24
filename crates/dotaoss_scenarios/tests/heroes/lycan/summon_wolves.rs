@@ -234,7 +234,12 @@ fn lycan_summon_wolves_l15r_hp_shard_count_hightail_evasion_and_mkb_true_strike(
     let m_mkb = s.checkpoint();
     s.hero(foe).attack(w0).until_hit_on(w0);
     s.hero(foe).stop();
-    s.observe_damage_since(m_mkb, w0).by_attack().assert_ge(1);
+    s.observe_damage_since(m_mkb, w0)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Lion's 103..109 and Monkey King Bar's 70 at 60% resistance",
+            131..=137,
+        ));
 
     // Hightail expires at 6.0s total -> phased=false, MS returns to 460.
     s.wait_effect_end(w0, Ef::LYCAN_WOLF_HIGHTAIL);
@@ -338,28 +343,17 @@ fn lycan_summon_wolves_shard_hightail_does_not_apply_retroactively_to_living_wol
 }
 
 #[test]
-fn lycan_summon_wolves_r4_maledict_and_cripple_proc_slow_and_dispel() {
-    // 1. Enemy Witch Doctor Maledict curses and damages player-controlled Lycan wolves!
-    // 2. R4 wolf Cripple (20% proc, 4.0s dur, -15% MS, Basic dispellable): with L25L + Assault Cuirass
-    //    aura, 2 wolves attack ~22 times in 6.0s (guaranteed PRD proc!), verify WD slowed (300 -> 255)
-    //    and took Cripple DoT, and Basic dispel restores MS to 300!
-    // NOTE: EffectId::LYCAN_WOLF_CRIPPLE maps to `modifier_lycan_summon_wolves_critical_strike` (wolf
-    // passive) in ids.txt instead of live Dota's `modifier_lycan_summon_wolves_crit_maim`, so we
-    // assert Cripple DoT + WD move_speed directly.
+fn lycan_wolf_takes_the_damage_of_maledict() {
     let (mut s, [lycan, wd]) = TestServer::arena([
         Seat::rad(HeroId::LYCAN)
             .level(25)
             .learn(Ab::SUMMON_WOLVES, 4)
-            .talent(TalentSlot::of::<6>()) // L25L -25% wolf BAT (0.675s) for rapid deterministic PRD procs
-            .item("item_assault")
             .held()
             .no_auto_attack(),
         Seat::dire(HeroId::WITCH_DOCTOR)
             .east(200)
             .level(12)
             .learn(Ab::MALEDICT, 4)
-            .items([ItemId::HEART, ItemId::HEART, ItemId::HEART])
-            .item("item_gem")
             .held()
             .no_auto_attack(),
     ])
@@ -367,11 +361,8 @@ fn lycan_summon_wolves_r4_maledict_and_cripple_proc_slow_and_dispel() {
 
     s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
     let w0 = s.summoned(lycan, Ab::SUMMON_WOLVES, WOLF_KEYS[3], 0);
-    let w1 = s.summoned(lycan, Ab::SUMMON_WOLVES, WOLF_KEYS[3], 1);
-    s.unit(w1).hold();
     s.unit(w0).at(arena_east(120)).hold();
 
-    // Witch Doctor casts Maledict on wolf w0 -> curses & damages wolf!
     let m_mal = s.checkpoint();
     s.hero(wd)
         .cast_on(Ab::MALEDICT, arena_east(120))
@@ -379,27 +370,7 @@ fn lycan_summon_wolves_r4_maledict_and_cripple_proc_slow_and_dispel() {
     s.advance(1.5.s());
     s.observe_damage_since(m_mal, w0)
         .by_ability(Ab::MALEDICT)
-        .assert_ge(1);
-
-    // Let single wolf w0 attack WD for 9.0s (~17 hits -> guaranteed Cripple proc!),
-    // verify WD slowed (1..=4 concurrent -15% Cripple stacks -> 120..=255 MS) and Cripple DoT > 0,
-    // and Basic dispel removes all Cripple stacks (MS returns to 300)!
-    let m_crip = s.checkpoint();
-    s.unit(w0).attack(wd);
-    s.advance(9.0.s());
-    s.unit(w0).stop();
-    s.observe_damage_since(m_crip, wd)
-        .by_ability(Ab::LYCAN_WOLF_CRIPPLE)
-        .assert_ge(1);
-    s.observe(wd).move_speed.assert_in(Interval::data(
-        "1..=4 concurrent -15% Cripple stacks on 300 MS WD",
-        fx(120)..=fx(255),
-    ));
-
-    // Basic dispel removes Cripple immediately -> MS returns to 300.
-    s.hero(wd).dispel(false, false);
-    s.advance(100.ms());
-    s.observe(wd).move_speed.assert_eq(fx(300));
+        .assert_eq(24);
 }
 
 #[test]
@@ -408,6 +379,9 @@ fn lycan_summon_wolves_r4_cripple_stacks_independently_across_procs() {
     // instance! With 3 Shard wolves + L25L + AC attacking for 3.6s (< 4.0s duration, ~21 hits -> ~4 procs),
     // >= 2 procs overlap on WD (MS <= 210)!
     // dotaoss (StackPolicy::Replace) caps Cripple at 1 stack (always 255 MS).
+    // The slow is read and not the effect: `EffectId::LYCAN_WOLF_CRIPPLE` carries the live name of
+    // the wolf's passive, `modifier_lycan_summon_wolves_critical_strike`, not of the debuff,
+    // `modifier_lycan_summon_wolves_crit_maim`.
     let (mut s, [lycan, wd]) = TestServer::arena([
         Seat::rad(HeroId::LYCAN)
             .level(25)
@@ -448,6 +422,11 @@ fn lycan_summon_wolves_r4_cripple_stacks_independently_across_procs() {
         "2..=6 overlapping -15% Cripple procs within 3.6s (MS <= 210, dotaoss caps at 255)",
         fx(100)..=fx(210),
     ));
+
+    // Basic dispel removes every proc at once.
+    s.hero(wd).dispel(false, false);
+    s.advance(100.ms());
+    s.observe(wd).move_speed.assert_eq(fx(300));
 }
 
 #[test]

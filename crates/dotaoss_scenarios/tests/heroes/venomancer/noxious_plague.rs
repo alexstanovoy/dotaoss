@@ -127,10 +127,7 @@ fn venomancer_noxious_plague_ranks_dot_host_slow_natural_spread_dispel_scepter_l
     s.wait_for_effect(pudge, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, 4.8.s());
     s.observe_damage_since(m_spread, pudge)
         .by_ability(Ab::NOXIOUS_PLAGUE)
-        .assert_in(Interval::data(
-            "Scepter R3 Noxious Plague spread impact + t=0 tick, spans [live 214, dotaoss 252]: spread gap pinned by RED venomancer_noxious_plague_scepter_dispel_spread_damage",
-            214..=252,
-        ));
+        .assert_eq(214); // the spread's impact and the first beat
 
     // 5. Lotus Orb reflects Noxious Plague onto Venomancer!
     s.advance(10.0.s());

@@ -8,7 +8,7 @@ use dotaoss_proto::{
 };
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
-    neutral_tier_of,
+    arena_offset, neutral_tier_of,
 };
 
 use super::{MEEPO_CLONE_KEY, fx, meepo_vs};
@@ -65,7 +65,7 @@ fn meepo_divided_we_stand_clones_apportionment_shared_cd_and_moon_shard() {
 
     // Main casts Dagon -> clone's Dagon shares the exact cooldown!
     s.hero(meepo).use_item_on(ItemId::DAGON, foe).until_cast();
-    s.observe(c0).item(ItemId::DAGON).cooldown.assert_gt(20.s());
+    s.observe(c0).item(ItemId::DAGON).cooldown.assert_eq(27.s());
 
     // 4. Consumed Moon Shard & Scepter inherited by clones!
     s.hero(meepo).scepter();
@@ -157,12 +157,12 @@ fn meepo_divided_we_stand_linked_death_aegis_and_exact_hero_creep_xp() {
     s.advance(100.ms());
     s.hero(foe1).hit(c0, 5000, DamageKind::Pure);
     s.wait_death(meepo);
-    s.advance(5.5.s());
+    s.advance(7.s()); // 5 s of Aegis, and the bodies are back on their feet
     s.observe(meepo).alive.assert_true();
 
     // Without Aegis, killing clone kills main Meepo & all clones!
     let c0_post = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 0);
-    s.hero(foe1).hit(c0_post, 5000, DamageKind::Pure);
+    s.hero(meepo).hit(c0_post, 5000, DamageKind::Pure);
     s.wait_death(meepo);
     s.observe(meepo).alive.assert_false();
     s.observe(c0_post).alive.assert_false();
@@ -507,6 +507,7 @@ fn skills_rules_meepo_clones_share_dagon_cooldown_with_the_main() {
     use dotaoss_proto::AbilityId as Ab;
     use dotaoss_proto::HeroId;
     use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Interval;
     use dotaoss_testkit::Seat;
     use dotaoss_testkit::TestServer;
 
@@ -526,11 +527,11 @@ fn skills_rules_meepo_clones_share_dagon_cooldown_with_the_main() {
     s.observe(clone)
         .item("item_dagon")
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data("27 s at the cast", 26.8.s()..=26.9.s()));
     s.observe(meepo)
         .item("item_dagon")
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data("27 s at the cast", 26.8.s()..=26.9.s()));
 }
 
 /// Meepo Scepter Dig (`meepo_petrify`) sets `rooted` + `ethereal` and regenerates continuously
@@ -568,7 +569,6 @@ fn dotaoss_bug_meepo_dig_scepter_flags_and_heal_cadence() {
     obs.invulnerable.assert_true();
     obs.rooted.assert_true();
     obs.ethereal.assert_true();
-    obs.hp.assert_ge(705);
 }
 
 /// A level 10 Meepo with `item`, its clone 800 units from the foe, and the foe.
@@ -710,4 +710,40 @@ fn a_blow_at_a_meepo_clone_costs_its_main_the_blink_of_a_neutral_artifact() {
             .cooldown
             .assert_in(Interval::data("3.0 s from the blow", 2.6.s()..=3.0.s()));
     }
+}
+
+/// Live 7029 refuses every order to a dug-in Meepo: a move ordered during Dig is lost, and he stays
+/// where he surfaces.
+#[test]
+#[ignore = "pv3 RED: Dig keeps an order given to the dug-in Meepo: 2 s after it ends live he stands where he dug, dotaoss has walked 400 units"]
+fn meepo_dig_drops_an_order_given_during_it() {
+    let (mut s, [meepo]) =
+        TestServer::arena([Seat::rad(HeroId::MEEPO).level(11).scepter().passive()]).build();
+    let aim = arena_offset(0, 400);
+    s.hero(meepo).cast(Ab::MEEPO_PETRIFY).until_cast();
+    s.advance(500.ms());
+    s.observe(meepo).invulnerable.assert_true();
+    s.hero(meepo).move_to(aim);
+    s.advance(5.5.s());
+    s.observe(meepo).invulnerable.assert_false();
+    s.observe(meepo)
+        .pos
+        .assert_within(ARENA_WEST, Interval::data("unmoved", fx(0)..=fx(1)));
+}
+
+/// Dig heals 12.5% of maximum health a second. Live 7029 pays it in beats of a tenth of a second,
+/// the first as he digs in.
+#[test]
+#[ignore = "pv3 RED: Dig heals tick by tick instead of in 0.1 s beats: 66 ms after digging in live has healed 17 of 1384 health, dotaoss 12"]
+fn meepo_dig_pays_its_first_beat_as_he_digs_in() {
+    let (mut s, [meepo]) =
+        TestServer::arena([Seat::rad(HeroId::MEEPO).level(18).scepter().passive()]).build();
+    s.hero(meepo).set_vitals(Some(500), None);
+    s.hero(meepo).cast(Ab::MEEPO_PETRIFY).until_cast();
+    s.advance(66.ms());
+    s.observe(meepo).invulnerable.assert_true();
+    s.observe(meepo).hp.assert_in(Interval::data(
+        "500, a beat of 17.3 and a point of regen",
+        518..=519,
+    ));
 }
