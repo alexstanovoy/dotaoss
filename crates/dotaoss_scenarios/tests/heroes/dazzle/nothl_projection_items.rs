@@ -374,3 +374,29 @@ fn nothl_projection_souls_refresher_orb_readies_the_soul_and_not_its_body() {
             177.s()..=180.s(),
         ));
 }
+
+/// A soul stays out for the second of `min_duration`. Live Dota 7.42a (build 7029) is WRONG here:
+/// Refresher Orb readies End Projection with the rest, and the soul may turn back at once.
+#[test]
+fn nothl_projection_soul_stays_out_for_its_first_second_whatever_refresher_orb_readies() {
+    let (mut s, [dazzle, _]) = dazzle_with(&["item_refresher"], 1500);
+    s.hero(dazzle)
+        .cast_on(Ab::NOTHL_PROJECTION, arena_east(250))
+        .until_cast();
+    let soul = nothl_soul(&mut s, dazzle);
+    s.advance(200.ms());
+    s.unit(soul).use_item("item_refresher").until_cast();
+    s.observe(soul)
+        .ability(Ab::NOTHL_PROJECTION_END)
+        .cooldown
+        .expect_dota_bug(
+            "dota-742a-7029-nothl-soul-turns-back-early-with-refresher",
+            "live Dota 7029 has Refresher Orb ready End Projection within its first second",
+        )
+        .assert_gt(300.ms());
+    s.advance(1.s());
+    s.observe(soul)
+        .ability(Ab::NOTHL_PROJECTION_END)
+        .cooldown
+        .assert_eq(0.ms());
+}

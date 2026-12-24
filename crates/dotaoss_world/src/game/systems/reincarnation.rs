@@ -117,8 +117,9 @@ impl World {
         self.refresh_allowed_cooldowns(unit, items, |_| true)
     }
 
-    /// Resets the cooldowns `allowed` names, and the items' unless `items` is false. Ceaseless
-    /// Dirge is never refreshed, whatever the caller allows.
+    /// Resets the cooldowns `allowed` names, and the items' unless `items` is false. Whatever the
+    /// caller allows, Ceaseless Dirge is never refreshed, nor the least time a Nothl Projection
+    /// soul stays out, which End Projection waits for.
     pub(super) fn refresh_allowed_cooldowns(
         &mut self,
         unit: Entity,
@@ -126,7 +127,9 @@ impl World {
         allowed: impl Fn(dotaoss_proto::AbilityId) -> bool,
     ) -> bool {
         let allowed = |id: dotaoss_proto::AbilityId| {
-            id != dotaoss_proto::AbilityId::CEASELESS_DIRGE && allowed(id)
+            id != dotaoss_proto::AbilityId::CEASELESS_DIRGE
+                && id != dotaoss_proto::AbilityId::NOTHL_PROJECTION_END
+                && allowed(id)
         };
         if let Some(book) = self.abilities.get_mut(unit) {
             for state in &mut book.slots {
