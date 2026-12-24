@@ -5,9 +5,9 @@ pub const SPIRITS_START: Angle = Angle::from_brads(1 << 14);
 /// How far a Spirit is behind the one before it: a fifth of a turn, however many there are.
 pub const SPIRIT_SPACING_BRADS: u16 = u16::MAX / 5;
 
-/// How far `alive` Spirits turn in a tick. Dota 7.42a (build 7029): the first makes its turn in
-/// 1.85 s, and with others along every one of them adds 0.17 s; the script's `revolution_time` is
-/// read nowhere.
+/// How far `alive` Spirits turn in a tick. Dota 7.42a (build 7029): one alone makes its turn in
+/// 1.85 s, and `n` of them together in 1.85 s and 0.17 s for each of the `n`, two in 2.19 s; the
+/// script's `revolution_time` is read nowhere.
 #[must_use]
 #[expect(
     clippy::integer_division,
