@@ -186,8 +186,7 @@ fn has_active_modifier(
     modifiers
         .for_entity(entity.index(), entity.handle().raw())
         .any(|modifier| {
-            modifiers.modifier_name(modifier, tables) == Some(name)
-                && !modifier.is_expired(now_secs)
+            modifiers.modifier_name(modifier, tables) == Some(name) && modifier.holds(now_secs)
         })
 }
 
@@ -1770,7 +1769,7 @@ impl Converter {
                             .ability_handle
                             .and_then(|raw| env.resolve_inflictor(raw))
                             == Some(Inflictor::Ability(AbilityId::ANCESTRAL_SPIRIT))
-                        && modifier.contributes_stats(now_secs)
+                        && modifier.holds(now_secs)
                 })
                 // This Source carrier uses its move_slow field for the resolved walking pace.
                 .find_map(|modifier| {
@@ -1798,7 +1797,7 @@ impl Converter {
                     modifier.caster_handle == Some(ent.handle().raw())
                         && self.modifiers.modifier_name(modifier, env.tables)
                             == Some("modifier_roshan_grab_self")
-                        && modifier.contributes_stats(now_secs)
+                        && modifier.holds(now_secs)
                 })
                 .map(|modifier| modifier.serial_num);
             let slam = layout
@@ -1830,7 +1829,7 @@ impl Converter {
             let modifier_abilities = self
                 .modifiers
                 .for_entity(idx, ent.handle().raw())
-                .filter(|modifier| modifier.contributes_stats(now_secs))
+                .filter(|modifier| modifier.holds(now_secs))
                 .filter_map(|modifier| modifier.ability_handle.map(Handle::from_raw));
             for handle in layout
                 .abilities
@@ -2278,21 +2277,15 @@ impl Converter {
         let now_secs = env.clock.now_secs;
         let horn_time = env.clock.horn_time;
         self.modifiers
-            .for_entity_stats(idx, ent.handle().raw())
+            .for_entity(idx, ent.handle().raw())
             .filter_map(|modifier| {
                 let name = self.modifiers.modifier_name(modifier, env.tables)?;
-                if !modifier.contributes_stats(now_secs) {
+                if !modifier.holds(now_secs) {
                     return None;
                 }
                 let inflictor = modifier
                     .ability_handle
                     .and_then(|raw| env.resolve_inflictor(raw));
-                if modifier.stats_only
-                    && (name != "modifier_monkey_king_transform"
-                        || inflictor != Some(Inflictor::Ability(AbilityId::MISCHIEF)))
-                {
-                    return None;
-                }
                 let timing = (!modifier.aura
                     || name == "modifier_brewmaster_liquid_courage_passive")
                     .then(|| modifier_ticks(modifier.creation_time, modifier.duration, now_secs))

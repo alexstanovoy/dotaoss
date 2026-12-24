@@ -48,7 +48,6 @@ pub(crate) struct LiveModifier {
     pub custom_entity_handle: Option<u32>,
     pub v_end: Option<(f64, f64)>,
     pub subtle: bool,
-    pub stats_only: bool,
 }
 
 /// Extracted live `modifier_teleporting` record for `WorldView::teleports`.
@@ -80,7 +79,7 @@ fn select_illusion_birth<'a>(
         if !matches!(
             name,
             "modifier_illusion" | "modifier_terrorblade_conjureimage" | "modifier_manta"
-        ) || modifier.is_expired(now_secs)
+        ) || !modifier.holds(now_secs)
             || !modifier.creation_time.is_finite()
             || modifier.creation_time <= 0.0
         {
@@ -157,33 +156,55 @@ impl LiveModifier {
         std::str::from_utf8(bytes).ok()
     }
 
-    pub(crate) fn contributes_stats(&self, now_secs: f32) -> bool {
-        // The recorded duration of an aura is its linger after leaving. The
-        // live table removes the effect when the linger ends.
-        self.aura || !self.is_expired(now_secs)
-    }
-
-    /// Whether this modifier has expired according to `now_secs`.
+    /// Whether the modifier holds at `now_secs`.
     ///
-    /// Aura modifiers (`self.aura == true`) store their post-exit linger duration (typically 0.5 s)
-    /// in `duration` and stay live in `ActiveModifiers` for the entire time the unit remains inside
-    /// the aura, so only `ModifierEntryType::REMOVED` ends them.
-    pub(crate) fn is_expired(&self, now_secs: f32) -> bool {
-        if self.aura {
-            return false;
-        }
+    /// The live table says when one ends, by taking it out, and not its duration: counters and
+    /// auras outlive theirs. It does not say when one begins: the table a delayed broadcast opens
+    /// with is of a server minutes ahead, and lists what is still to come.
+    pub(crate) fn holds(&self, now_secs: f32) -> bool {
         #[allow(
             clippy::float_arithmetic,
-            reason = "checking Source 2 GameTime_t modifier expiry"
+            reason = "comparing Source 2 GameTime_t stamps"
         )]
-        {
-            self.duration.is_finite()
-                && self.duration > 0.0
-                && self.creation_time.is_finite()
-                && now_secs.is_finite()
-                && now_secs > self.creation_time + self.duration + 0.1
-        }
+        let latest_birth = now_secs + CLOCK_SLACK;
+        self.creation_time <= latest_birth || self.creation_time.is_nan()
     }
+
+    /// The ticks since it was laid.
+    #[allow(clippy::float_arithmetic, reason = "Source 2 timestamps are binary32")]
+    pub(crate) fn age(&self, now_secs: f32) -> u32 {
+        crate::fields::secs_to_ticks((now_secs - self.creation_time).max(0.0))
+    }
+
+    /// The ticks an effect has left and had in all, if it runs on a time: an aura's duration is how
+    /// long it lingers, and a counter that outlived its own has none left to tell.
+    fn timing(&self, now_secs: f32) -> Option<(u32, u32)> {
+        #[allow(
+            clippy::float_arithmetic,
+            reason = "comparing Source 2 GameTime_t stamps"
+        )]
+        let outlived = now_secs > self.creation_time + self.duration + CLOCK_SLACK;
+        modifier_ticks(self.creation_time, self.duration, now_secs)
+            .filter(|_| !self.aura && !outlived)
+    }
+}
+
+/// How far, in seconds, a modifier's birth may lie past the tick it is first seen on.
+const CLOCK_SLACK: f32 = 0.1;
+
+/// Whether an application of this modifier can lie on a unit before it works, told by its `active` bit being clear.
+///
+/// Any other modifier with the bit clear works all the same (a Tango's healing, a knockback, the life of an illusion): Dota
+/// only draws no icon for it.
+fn lies_dormant(name: &str) -> bool {
+    matches!(
+        name,
+        "modifier_grimstroke_soul_chain"
+            | "modifier_hoodwink_bushwhack_trap"
+            | "modifier_marci_unleash_flurry"
+            | "modifier_oracle_prognosticate"
+            | "modifier_terrorblade_dark_unity"
+    )
 }
 
 /// Ground zone radius, either fixed or scaled by `ability_level` via `dotaoss_core::Lv`.
@@ -214,6 +235,7 @@ struct CachedModClass {
     is_acorn: bool,
     ground_zone: Option<(AbilityId, ZoneRadius)>,
     tactical_thinker: bool,
+    lies_dormant: bool,
     flag_tag: ModFlagTag,
 }
 
@@ -373,6 +395,7 @@ impl CachedModClass {
             ),
             ground_zone: ground_zone_spec(name),
             tactical_thinker: is_tactical_thinker(name),
+            lies_dormant: lies_dormant(name),
             flag_tag,
         }
     }
@@ -450,20 +473,15 @@ impl ModifierTracker {
         let entry = ModifierEntry::decode(bytes).ok()?;
         match entry.entry_type.unwrap_or(ModifierEntryType::ACTIVE) {
             ModifierEntryType::ACTIVE => {
-                // Mischief's self modifier carries stats with the display-active bit clear.
-                // Stat consumers verify its name and inflictor before using it.
-                let stats_only = entry.active == Some(false);
-                let key = entry.key();
-                if stats_only
-                    && (key.is_none()
-                        || entry.caster != entry.parent
-                        || entry.ability.is_none()
-                        || entry.movement_speed.is_none())
+                if entry.active == Some(false)
+                    && self
+                        .cached_class(entry.modifier_class)
+                        .is_some_and(|class| class.lies_dormant)
                 {
                     self.remove_slot(index);
                     return None;
                 }
-                let key = key?;
+                let key = entry.key()?;
                 let parent_raw = key.parent_handle;
                 let parent_handle = Handle::from_raw(parent_raw);
                 if !parent_handle.is_valid() {
@@ -512,11 +530,10 @@ impl ModifierTracker {
                     custom_entity_handle: entry.custom_entity,
                     v_end,
                     subtle: entry.subtle.unwrap_or(false),
-                    stats_only,
                 };
                 self.slots[index] = Some(live);
                 self.by_parent.entry(parent_index).or_default().push(index);
-                if new_application && !stats_only {
+                if new_application {
                     let effect = self.cached_class(live.modifier_class)?.effect?;
                     return Some((effect, live));
                 }
@@ -542,15 +559,6 @@ impl ModifierTracker {
 
     /// Iterates live modifiers attached to `parent_index` matching `parent_handle`.
     pub(crate) fn for_entity(
-        &self,
-        parent_index: u32,
-        parent_handle: u32,
-    ) -> impl Iterator<Item = &LiveModifier> {
-        self.for_entity_stats(parent_index, parent_handle)
-            .filter(|modifier| !modifier.stats_only)
-    }
-
-    pub(crate) fn for_entity_stats(
         &self,
         parent_index: u32,
         parent_handle: u32,
@@ -601,7 +609,7 @@ impl ModifierTracker {
         team_of_handle: impl Fn(u32, bool) -> Option<Team>,
     ) -> bool {
         for m in self.for_entity(parent_index, parent_handle) {
-            if m.is_expired(now_secs) {
+            if !m.holds(now_secs) {
                 continue;
             }
             let (is_reveal, is_ts_aura) = if let Some(cached) = self.cached_class(m.modifier_class)
@@ -638,13 +646,8 @@ impl ModifierTracker {
         tables: &StringTables,
     ) -> Vec<ActiveTeleportMod> {
         let mut out = Vec::new();
-        for m in self
-            .slots
-            .iter()
-            .flatten()
-            .filter(|modifier| !modifier.stats_only)
-        {
-            if m.is_expired(now_secs) {
+        for m in self.slots.iter().flatten() {
+            if !m.holds(now_secs) {
                 continue;
             }
             if let Some(cached) = self.cached_class(m.modifier_class) {
@@ -684,16 +687,11 @@ impl ModifierTracker {
         pos_of_entity: impl Fn(u32) -> Option<(f64, f64)>,
     ) -> Vec<RelocateWarning> {
         let mut out = Vec::new();
-        for m in self
-            .slots
-            .iter()
-            .flatten()
-            .filter(|modifier| !modifier.stats_only)
-        {
+        for m in self.slots.iter().flatten() {
             if out.len() >= MAX_RELOCATE_WARNINGS {
                 break;
             }
-            if m.is_expired(now_secs) {
+            if !m.holds(now_secs) {
                 continue;
             }
             if let Some(cached) = self.cached_class(m.modifier_class) {
@@ -740,13 +738,8 @@ impl ModifierTracker {
         let mut seen = FxHashSet::default();
         let mut seen_pos = FxHashSet::default();
         let mut candidates: Vec<(bool, &LiveModifier, AbilityId, i32, bool)> = Vec::new();
-        for m in self
-            .slots
-            .iter()
-            .flatten()
-            .filter(|modifier| !modifier.stats_only)
-        {
-            if m.is_expired(now_secs) {
+        for m in self.slots.iter().flatten() {
+            if !m.holds(now_secs) {
                 continue;
             }
             let (ability, zone_radius, tactical) =
@@ -846,7 +839,7 @@ impl ModifierTracker {
             .iter()
             .flatten()
             .filter(|m| {
-                !m.is_expired(now_secs)
+                m.holds(now_secs)
                     && if let Some(cached) = self.cached_class(m.modifier_class) {
                         cached.is_acorn
                     } else {
@@ -875,7 +868,7 @@ impl ModifierTracker {
     ) -> UnitModifierFlags {
         let mut flags = UnitModifierFlags::default();
         for m in self.for_entity(parent_index, parent_handle) {
-            if m.is_expired(now_secs) {
+            if !m.holds(now_secs) {
                 continue;
             }
             let tag = if let Some(cached) = self.cached_class(m.modifier_class) {
@@ -990,8 +983,8 @@ impl ModifierTracker {
         // Deduplicate & sort deterministically by (EffectId, mod_index, serial_num).
         let mut ordered: BTreeMap<(u16, i32, i32), EffectView> = BTreeMap::new();
 
-        for m in self.for_entity_stats(parent_index, parent_handle) {
-            if m.is_expired(now_secs) {
+        for m in self.for_entity(parent_index, parent_handle) {
+            if !m.holds(now_secs) {
                 continue;
             }
             let effect_opt = if let Some(cached) = self.cached_class(m.modifier_class) {
@@ -1003,7 +996,7 @@ impl ModifierTracker {
                 cat.effect_by_key(name)
             };
             let Some(effect_id) = effect_opt else {
-                if !m.stats_only && !m.subtle {
+                if !m.subtle {
                     unmapped += 1;
                 }
                 continue;
@@ -1023,21 +1016,8 @@ impl ModifierTracker {
                     _ => None,
                 }
             });
-            if m.stats_only
-                && (effect_id != EffectId::MISCHIEF_TRANSFORM
-                    || inflictor.is_some_and(|inf| inf != Inflictor::Ability(AbilityId::MISCHIEF)))
-            {
-                continue;
-            }
             mapped += 1;
-            let (ticks_left, ticks_total) = if m.aura {
-                (None, None)
-            } else {
-                match modifier_ticks(m.creation_time, m.duration, now_secs) {
-                    Some((left, total)) => (Some(left), Some(total)),
-                    None => (None, None),
-                }
-            };
+            let (ticks_left, ticks_total) = m.timing(now_secs).unzip();
             let stacks = m.projected_stacks(effect_id, now_secs);
             let caster = m.caster_handle.and_then(&resolve_caster);
             ordered.insert(
@@ -1091,7 +1071,7 @@ impl ModifierTracker {
         let cat = catalogue();
         let mut out: Vec<BarrierView> = Vec::new();
         for m in self.for_entity(parent_index, parent_handle) {
-            if out.len() >= MAX_BARRIERS_PER_UNIT || m.is_expired(now_secs) {
+            if out.len() >= MAX_BARRIERS_PER_UNIT || !m.holds(now_secs) {
                 continue;
             }
             let Some(name) = self.modifier_name(m, tables) else {
@@ -1121,7 +1101,7 @@ impl ModifierTracker {
         tables: &StringTables,
     ) -> bool {
         self.for_entity(parent_index, parent_handle).any(|m| {
-            !m.is_expired(now_secs)
+            m.holds(now_secs)
                 && if let Some(cached) = self.cached_class(m.modifier_class) {
                     cached.flag_tag == ModFlagTag::MkHiddenSoldier
                 } else {
@@ -2191,7 +2171,6 @@ mod tests {
             mod_index: 1,
             serial_num: 1,
             subtle: false,
-            stats_only: false,
         };
         assert_eq!(
             modifier.projected_stacks(EffectId::UNHOLY_STRENGTH, 100.3),
@@ -2203,9 +2182,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn live_aura_contributes_after_its_linger_duration() {
-        let aura = LiveModifier {
+    fn blank_modifier() -> LiveModifier {
+        LiveModifier {
             parent_index: 10,
             parent_handle: 10,
             mod_index: 1,
@@ -2217,26 +2195,44 @@ mod tests {
             armor: None,
             bonus_health: None,
             move_slow: None,
-            creation_time: 100.0,
-            duration: 3.0,
+            creation_time: 0.0,
+            duration: 0.0,
             channel_time: 0.0,
             caster_handle: None,
             aura_owner_handle: None,
-            aura: true,
+            aura: false,
             ability_handle: None,
             custom_entity_handle: None,
             v_end: None,
             subtle: false,
-            stats_only: false,
+        }
+    }
+
+    #[test]
+    fn live_aura_holds_after_its_linger_duration() {
+        let aura = LiveModifier {
+            creation_time: 100.0,
+            duration: 3.0,
+            aura: true,
+            ..blank_modifier()
         };
-        assert!(aura.contributes_stats(200.0));
-        assert!(
-            !LiveModifier {
-                aura: false,
-                ..aura
-            }
-            .contributes_stats(200.0)
-        );
+        assert!(aura.holds(200.0));
+        assert_eq!(aura.timing(101.0), None, "a linger is not a time left");
+    }
+
+    #[test]
+    fn a_modifier_holds_from_its_birth_until_the_table_takes_it_out() {
+        let counter = LiveModifier {
+            creation_time: 100.0,
+            duration: 3.0,
+            ..blank_modifier()
+        };
+        assert!(!counter.holds(60.0), "a broadcast's opening table is ahead");
+        assert!(!counter.holds(99.8));
+        assert!(counter.holds(100.0));
+        assert_eq!(counter.timing(101.0), Some((60, 90)));
+        assert!(counter.holds(200.0), "the table still lists it");
+        assert_eq!(counter.timing(200.0), None);
     }
 
     #[test]
@@ -2264,7 +2260,6 @@ mod tests {
             custom_entity_handle: None,
             v_end: None,
             subtle: false,
-            stats_only: false,
         };
         let rune = LiveModifier {
             mod_index: 2,
@@ -2328,7 +2323,6 @@ mod tests {
             mod_index: 1,
             serial_num: 1,
             subtle: false,
-            stats_only: false,
         }));
         // Active `modifier_item_aghanims_shard` on entity 20.
         tracker.slots.push(Some(LiveModifier {
@@ -2353,7 +2347,6 @@ mod tests {
             mod_index: 2,
             serial_num: 2,
             subtle: false,
-            stats_only: false,
         }));
         tracker.by_parent.insert(10, vec![0]);
         tracker.by_parent.insert(20, vec![1]);
@@ -2361,9 +2354,9 @@ mod tests {
         assert!(is_reveal_modifier("modifier_truesight"));
         assert!(is_reveal_modifier("modifier_tower_truesight_aura"));
         assert!(!is_reveal_modifier("modifier_item_aghanims_shard"));
-        assert!(!tracker.slots[0].as_ref().unwrap().is_expired(102.0));
-        assert!(tracker.slots[0].as_ref().unwrap().is_expired(106.0));
-        assert!(!tracker.slots[1].as_ref().unwrap().is_expired(999.0));
+        assert!(!tracker.slots[0].as_ref().unwrap().holds(99.0));
+        assert!(tracker.slots[0].as_ref().unwrap().holds(102.0));
+        assert!(tracker.slots[1].as_ref().unwrap().holds(999.0));
     }
 
     #[test]
@@ -2397,12 +2390,12 @@ mod tests {
     }
 
     #[test]
-    fn inactive_stat_carrier_is_retained_for_its_full_handle_outside_display_effects() {
+    fn an_inactive_modifier_holds_unless_its_kind_lies_dormant_first() {
         use dotadem::{Limits, StringTables};
 
         // Construct an ActiveModifiers table entry whose protobuf payload has
         // entry_type = ACTIVE (1), parent = 0x0000_4005 (valid handle, idx=5),
-        // index = 0, serial_num = 1, active = false (field 32 = 0).
+        // index = 0, serial_num = 1 and the `active` bit.
         fn varint(mut v: u64, out: &mut Vec<u8>) {
             loop {
                 let mut b = (v & 0x7f) as u8;
@@ -2426,80 +2419,87 @@ mod tests {
             out.extend_from_slice(b);
         }
 
-        let mut mod_payload = Vec::new();
-        field_varint(1, 1, &mut mod_payload); // entry_type = ACTIVE (1)
-        field_varint(2, 0x0000_4005, &mut mod_payload); // parent handle (idx=5, serial=1)
-        field_varint(3, 0, &mut mod_payload); // index = 0
-        field_varint(4, 1, &mut mod_payload); // serial_num = 1
-        field_varint(10, 0x0000_4005, &mut mod_payload); // self-cast stat carrier
-        field_varint(11, 0x0000_4020, &mut mod_payload); // ability handle
-        field_varint(22, 8, &mut mod_payload); // movement-speed payload
-        field_varint(30, 0, &mut mod_payload); // active = false
+        for (name, active, holds) in [
+            ("modifier_tango_heal", false, true),
+            ("modifier_monkey_king_transform", false, true),
+            ("modifier_hoodwink_bushwhack_trap", false, false),
+            ("modifier_hoodwink_bushwhack_trap", true, true),
+        ] {
+            let mut mod_payload = Vec::new();
+            field_varint(1, 1, &mut mod_payload); // entry_type = ACTIVE (1)
+            field_varint(2, 0x0000_4005, &mut mod_payload); // parent handle (idx=5, serial=1)
+            field_varint(3, 0, &mut mod_payload); // index = 0
+            field_varint(4, 1, &mut mod_payload); // serial_num = 1
+            field_varint(5, 0, &mut mod_payload); // modifier_class = 0
+            field_varint(10, 0x0000_4005, &mut mod_payload); // self-cast stat carrier
+            field_varint(11, 0x0000_4020, &mut mod_payload); // ability handle
+            field_varint(22, 8, &mut mod_payload); // movement-speed payload
+            field_varint(30, u64::from(active), &mut mod_payload);
 
-        // Sanity-check that dotadem decodes active == Some(false).
-        let decoded = ModifierEntry::decode(&mod_payload).expect("decode modifier");
-        assert_eq!(decoded.active, Some(false));
+            let decoded = ModifierEntry::decode(&mod_payload).expect("decode modifier");
+            assert_eq!(decoded.active, Some(active));
 
-        // Build uncompressed CreateStringTable for "ActiveModifiers" with 1 entry holding `mod_payload`.
-        let mut bits: Vec<bool> = Vec::new();
-        let push_bits = |bits: &mut Vec<bool>, val: u32, count: u32| {
-            for i in 0..count {
-                bits.push(((val >> i) & 1) != 0);
+            // Build uncompressed CreateStringTable for "ActiveModifiers" with 1 entry holding `mod_payload`.
+            let mut bits: Vec<bool> = Vec::new();
+            let push_bits = |bits: &mut Vec<bool>, val: u32, count: u32| {
+                for i in 0..count {
+                    bits.push(((val >> i) & 1) != 0);
+                }
+            };
+            bits.push(true); // incremental index (0)
+            bits.push(true); // has key
+            bits.push(false); // no history reuse
+            push_bits(&mut bits, b'0' as u32, 8);
+            push_bits(&mut bits, 0, 8);
+            bits.push(true); // has value
+            push_bits(&mut bits, mod_payload.len() as u32, 17); // variable value byte len (17 bits in S2)
+            for &b in &mod_payload {
+                push_bits(&mut bits, u32::from(b), 8);
             }
-        };
-        bits.push(true); // incremental index (0)
-        bits.push(true); // has key
-        bits.push(false); // no history reuse
-        push_bits(&mut bits, b'0' as u32, 8);
-        push_bits(&mut bits, 0, 8);
-        bits.push(true); // has value
-        push_bits(&mut bits, mod_payload.len() as u32, 17); // variable value byte len (17 bits in S2)
-        for &b in &mod_payload {
-            push_bits(&mut bits, u32::from(b), 8);
-        }
-        let mut raw = Vec::new();
-        let mut cur = 0u8;
-        let total_bits = bits.len();
-        for (i, bit) in bits.into_iter().enumerate() {
-            if bit {
-                cur |= 1 << (i % 8);
+            let mut raw = Vec::new();
+            let mut cur = 0u8;
+            let total_bits = bits.len();
+            for (i, bit) in bits.into_iter().enumerate() {
+                if bit {
+                    cur |= 1 << (i % 8);
+                }
+                if i % 8 == 7 {
+                    raw.push(cur);
+                    cur = 0;
+                }
             }
-            if i % 8 == 7 {
+            if !total_bits.is_multiple_of(8) || raw.is_empty() {
                 raw.push(cur);
-                cur = 0;
             }
-        }
-        if !total_bits.is_multiple_of(8) || raw.is_empty() {
-            raw.push(cur);
-        }
-        let mut st_proto = Vec::new();
-        field_bytes(1, b"ActiveModifiers", &mut st_proto);
-        field_varint(2, 1, &mut st_proto); // num_entries
-        field_varint(3, 0, &mut st_proto); // user_data_fixed_size = false
-        field_varint(4, 0, &mut st_proto);
-        field_varint(5, 0, &mut st_proto);
-        field_varint(6, 0, &mut st_proto);
-        field_bytes(7, &raw, &mut st_proto);
-        field_varint(8, 0, &mut st_proto);
+            let mut st_proto = Vec::new();
+            field_bytes(1, b"ActiveModifiers", &mut st_proto);
+            field_varint(2, 1, &mut st_proto); // num_entries
+            field_varint(3, 0, &mut st_proto); // user_data_fixed_size = false
+            field_varint(4, 0, &mut st_proto);
+            field_varint(5, 0, &mut st_proto);
+            field_varint(6, 0, &mut st_proto);
+            field_bytes(7, &raw, &mut st_proto);
+            field_varint(8, 0, &mut st_proto);
 
-        let mut tables = StringTables::new(Limits::default());
-        let msg = dotadem::Message::CreateStringTable(
-            dotadem::message::net::CreateStringTable::decode(&st_proto).expect("decode table"),
-        );
-        let mut tracker = ModifierTracker::new();
-        tables
-            .apply_message(&msg, |tbl, idx| {
-                tracker.observe(tbl, idx);
-            })
-            .expect("apply table");
+            let mut tables = StringTables::new(Limits::default());
+            let msg = dotadem::Message::CreateStringTable(
+                dotadem::message::net::CreateStringTable::decode(&st_proto).expect("decode table"),
+            );
+            let mut tracker = ModifierTracker::new();
+            tracker.class_cache = vec![Some(CachedModClass::from_name(name))];
+            tables
+                .apply_message(&msg, |tbl, idx| {
+                    tracker.observe(tbl, idx);
+                })
+                .expect("apply table");
 
-        assert_eq!(
-            tracker.for_entity(5, 0x0000_4005).count(),
-            0,
-            "A stat-only carrier must stay out of the projected modifiers"
-        );
-        assert_eq!(tracker.for_entity_stats(5, 0x0000_4005).count(), 1);
-        assert_eq!(tracker.for_entity_stats(5, 0x0000_8005).count(), 0);
+            assert_eq!(
+                tracker.for_entity(5, 0x0000_4005).count(),
+                usize::from(holds),
+                "{name}, active {active}"
+            );
+            assert_eq!(tracker.for_entity(5, 0x0000_8005).count(), 0);
+        }
     }
 
     #[test]
@@ -2640,7 +2640,6 @@ mod tests {
                 custom_entity_handle: None,
                 v_end: None,
                 subtle: false,
-                stats_only: false,
             }));
         };
         // Fill past MAX_GROUND_ZONES_VIEW with Acid Spray first, then Arena and Split Earth.
@@ -2678,7 +2677,7 @@ mod tests {
     }
 
     #[test]
-    fn project_effects_retains_stats_only_mischief_transform_only() {
+    fn project_effects_tells_an_inactive_mischief_transform() {
         let tables = modifier_names_tables(&[
             "modifier_monkey_king_transform",
             "modifier_item_aghanims_shard",
@@ -2708,7 +2707,6 @@ mod tests {
                 custom_entity_handle: None,
                 v_end: None,
                 subtle: false,
-                stats_only: true,
             }));
             tracker
                 .by_parent
@@ -2717,9 +2715,6 @@ mod tests {
                 .push(slot);
         }
 
-        // `for_entity` keeps stat-only modifiers out of general display queries...
-        assert_eq!(tracker.for_entity(parent.index(), parent.raw()).count(), 0);
-        // ...while `project_effects` retains `MISCHIEF_TRANSFORM` and skips other stat-only rows.
         let (effects, _, _) = tracker.project_effects(
             parent.index(),
             parent.raw(),
@@ -2761,7 +2756,6 @@ mod tests {
             custom_entity_handle: None,
             v_end: None,
             subtle: false,
-            stats_only: false,
         }));
         tracker.by_parent.insert(ward.index(), vec![0]);
 
@@ -2815,7 +2809,6 @@ mod tests {
                 custom_entity_handle: None,
                 v_end: None,
                 subtle: false,
-                stats_only: false,
             }));
             tracker
                 .by_parent
@@ -2899,7 +2892,6 @@ mod tests {
             custom_entity_handle: None,
             v_end: None,
             subtle: false,
-            stats_only: false,
         };
 
         // Skywrath Mage Shield of the Scion uses fractional Dec ("13.5") at level 1.
