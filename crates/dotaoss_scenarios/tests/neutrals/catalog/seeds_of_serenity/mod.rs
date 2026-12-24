@@ -116,3 +116,31 @@ fn seeds_of_serenity_ground_zone_radius_aoe_bonus_caster_regen_snapshot_timeline
         .try_use_item_on("item_seeds_of_serenity", arena_east(200))
         .expect_any_rejected();
 }
+
+/// `items.txt` marks both `aura_health_regen = 3` and `aura_health_regen_pct = 25` with
+/// `apply_curio_bonus = 1`: Dormant Curio makes them 3.9 and 32.5%. Cut to whole numbers, 3 and
+/// 32%, they would mend 424 here.
+#[test]
+fn seeds_of_serenity_dormant_curio_mends_by_three_point_nine_and_thirty_two_and_a_half_percent() {
+    let (mut s, [caster, ally]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .items([ItemId::HEART; 4])
+            .neutral_curio(1, "item_seeds_of_serenity", None),
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .east(200)
+            .items(["item_vitality_booster"; 2]),
+    ])
+    .passive()
+    .build();
+    s.set_hp(ally, 100);
+    s.hero(caster).use_neutral_on(arena_east(200)).until_cast();
+    s.advance(500.ms());
+    let before = s.observe(ally).hp;
+    s.advance(7.s());
+    (s.observe(ally).hp - before).assert_in(Interval::data(
+        "7 s of 3.9 and 32.5% of the caster's regeneration, and Lion's own",
+        435..=437,
+    ));
+}

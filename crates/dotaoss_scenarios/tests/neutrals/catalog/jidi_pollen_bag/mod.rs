@@ -284,3 +284,29 @@ fn jidi_pollen_bag_hp_loss_ticks_ten_times_over_nine_seconds() {
         1651..=1657,
     ));
 }
+
+/// `items.txt` marks `hp_damage = 9` with `apply_curio_bonus = 1`: Dormant Curio makes it 11.7%
+/// of the health of whoever is dusted. Ten beats take 175.0 of Lion's 2060 where 11% would take
+/// 164.6; live takes whole points, 180. Some 8 regenerate meanwhile.
+#[test]
+fn jidi_pollen_bag_dormant_curio_takes_eleven_point_seven_percent_of_the_health() {
+    let (mut s, [axe, foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .at(ARENA_WEST)
+            .neutral_curio(2, "item_jidi_pollen_bag", None),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .at(arena_east(400))
+            .items(["item_vitality_booster"; 6]),
+    ])
+    .passive()
+    .build();
+    let full = s.observe(foe).hp;
+    s.hero(axe).use_item("item_jidi_pollen_bag").until_cast();
+    s.advance(9.5.s());
+    (s.observe(foe).hp - full).assert_in(Interval::data(
+        "ten beats of 1.17% through Lion's magic resistance, and 9.5 s of regeneration",
+        -173..=-166,
+    ));
+}

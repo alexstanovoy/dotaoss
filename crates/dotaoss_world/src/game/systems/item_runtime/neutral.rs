@@ -1032,9 +1032,12 @@ impl World {
     ) -> Option<()> {
         let (center, team) = self.neutral_point(user, target, reach)?;
         let caster_per_tick = self.stats.get(user).map_or(Fixed::ZERO, |s| s.hp_regen);
-        let bonus = self.neutral_value(user, def, "aura_health_regen_pct");
-        let total = Fixed::from_int(self.neutral_value(user, def, "aura_health_regen"))
-            + caster_per_tick.mul_ratio(rules::TICKS_PER_SECOND as i32 * bonus, 100);
+        let potency = self.neutral_potency_mult(user);
+        let flat = def.curio_value_bp("aura_health_regen", potency);
+        let share_bp = def.curio_value_bp("aura_health_regen_pct", potency);
+        let total = Fixed::from_ratio(flat, rules::NOMINAL_BP / 100)
+            + caster_per_tick
+                .mul_ratio(rules::TICKS_PER_SECOND as i32 * share_bp, rules::NOMINAL_BP);
         self.spawn_ground_zone(crate::game::GroundZone {
             affect_allies: true,
             pierces_bkb: true,
@@ -1127,7 +1130,7 @@ impl World {
         let radius = Radius::fixed(def.value_int("debuff_radius"));
         let duration = def.value_ticks("debuff_duration").max(1);
         let interval = def.value_ticks("damage_interval").max(1);
-        let hp_pct = self.neutral_value(user, def, "hp_damage");
+        let share_bp = def.curio_value_bp("hp_damage", self.neutral_potency_mult(user));
         let enemies = self.enemy_area_targets(user, at, radius, false);
         // One as it lands and one after each interval, the last as it ends.
         let pulses = duration / interval + 1;
@@ -1137,8 +1140,10 @@ impl World {
                 .stats
                 .get(enemy)
                 .map_or(Fixed::ZERO, |stats| stats.max_hp);
-            let damage = dotaoss_core::Damage::fixed(max_hp)
-                .ratio(i64::from(hp_pct), 100 * i64::from(pulses));
+            let damage = dotaoss_core::Damage::fixed(max_hp).ratio(
+                i64::from(share_bp),
+                i64::from(rules::NOMINAL_BP) * i64::from(pulses),
+            );
             self.put_neutral_dot(user, enemy, def, damage, cut_bp);
         }
         Some(())
