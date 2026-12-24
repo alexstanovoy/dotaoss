@@ -2266,6 +2266,8 @@ const HAND_LISTED: &[&str] = &[
     "modifier_item_ethereal_blade_ethereal",
     "modifier_item_crellas_crozier_active",
     "modifier_necrolyte_ghost_shroud_active",
+    "modifier_riki_smoke_screen",
+    "modifier_razor_eye_of_the_storm_armor",
     "modifier_underlord_portal_warp_channel",
     "modifier_tidehunter_leviathans_catch_stacks",
     "modifier_slark_saltwater_shiv_effect",
@@ -3142,6 +3144,7 @@ impl ActiveStats {
         };
         self.apply_range_passives(context, &wears);
         self.apply_slow_resistance_passives(context, attributes, source.health.1, &wears);
+        self.apply_resistance_passives(context, &wears);
         if context.broken {
             return;
         }
@@ -3264,6 +3267,48 @@ impl ActiveStats {
         }
     }
 
+    /// The armor and the magic resistance of passives whose modifiers tell nothing of them.
+    fn apply_resistance_passives(
+        &mut self,
+        context: &ModifierContext<'_>,
+        wears: &impl Fn(&str) -> bool,
+    ) {
+        use dotaoss_core::heroes::{
+            antimage::data::ANTIMAGE_COUNTERSPELL_V as COUNTERSPELL,
+            dragon_knight::data::DRAGON_KNIGHT_DRAGON_BLOOD_V as DRAGON_BLOOD,
+            viper::data::VIPER_CORROSIVE_SKIN_V as CORROSIVE_SKIN,
+        };
+        if context.broken || self.illusion {
+            return;
+        }
+        if (context.ability_rank)(AbilityId::DRAGON_BLOOD) > 0 {
+            let armor = at_hero_level(DRAGON_BLOOD.armor.value, context.level, context.learned);
+            let more = &DRAGON_BLOOD.regen_and_armor_multiplier_during_dragon_form;
+            let share = if wears("modifier_dragon_knight_dragon_form") {
+                100 + more.value.talented(0, context.learned).trunc()
+            } else {
+                100
+            };
+            self.armor += Fixed::from_ratio(armor * share, 100_000);
+        }
+        for (ability, resist) in [
+            (AbilityId::COUNTERSPELL, &COUNTERSPELL.magic_resistance),
+            (
+                AbilityId::CORROSIVE_SKIN,
+                &CORROSIVE_SKIN.bonus_magic_resistance,
+            ),
+        ] {
+            let rank = (context.ability_rank)(ability);
+            if rank > 0 {
+                let resist = resist
+                    .value
+                    .talented(usize::from(rank - 1), context.learned)
+                    .trunc();
+                self.magic_resist = dotaoss_core::resist_both(self.magic_resist, resist * 100);
+            }
+        }
+    }
+
     /// The attack speed, and with it the magic resistance, of passives whose modifiers tell nothing
     /// of it.
     fn apply_attack_speed_passives(
@@ -3320,7 +3365,10 @@ impl ActiveStats {
             necrophos::data::NECROLYTE_GHOST_SHROUD_V as GHOST_SHROUD,
             night_stalker::data::NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V as HUNTER_IN_THE_NIGHT,
             nyx_assassin::data::NYX_ASSASSIN_SCARAB_METABOLISM_V as SCARAB_METABOLISM,
-            razor::data::RAZOR_UNSTABLE_CURRENT_V as UNSTABLE_CURRENT,
+            razor::data::{
+                RAZOR_EYE_OF_THE_STORM_V as EYE, RAZOR_UNSTABLE_CURRENT_V as UNSTABLE_CURRENT,
+            },
+            riki::data::RIKI_SMOKE_SCREEN_V as SMOKE,
             shadow_fiend::data::NEVERMORE_DARK_LORD_V as DARK_LORD,
             shadow_shaman::data::SHADOW_SHAMAN_VOODOO_V as SHAMAN_VOODOO,
             slark::data::SLARK_SHADOW_DANCE_V as SHADOW_DANCE,
@@ -3346,22 +3394,11 @@ impl ActiveStats {
         let grants = modifier.grants(context);
         let value = |stat: &Lv, id| stat.value.talented(rank(id), |key| grants.learned(key));
         let hero_level_value = |stat: &Lv| {
-            let mut milli = stat
-                .value
-                .talented(0, |key| {
-                    grants.learned(key)
-                        || (key == "special_bonus_scepter" && grants.scepter)
-                        || (key == "special_bonus_shard" && grants.shard)
-                })
-                .0;
-            for &(_, bonus) in stat.value.bonuses {
-                if let dotaoss_core::Bonus::HeroLevels { add, every } = bonus
-                    && every > 0
-                {
-                    milli += add.0 * i32::from(grants.level / every);
-                }
-            }
-            milli
+            at_hero_level(stat.value, grants.level, |key| {
+                grants.learned(key)
+                    || (key == "special_bonus_scepter" && grants.scepter)
+                    || (key == "special_bonus_shard" && grants.shard)
+            })
         };
         let mut delta = StatDelta::ZERO;
         match modifier.name {
@@ -3730,6 +3767,13 @@ impl ActiveStats {
                 };
                 self.ethereal_pct = self.ethereal_pct.max(-taken.unwrap_or(0));
             }
+            "modifier_riki_smoke_screen" => {
+                self.armor -= Fixed::from_ratio(hero_level_value(&SMOKE.armor_reduction), 1_000);
+            }
+            "modifier_razor_eye_of_the_storm_armor" => {
+                let each = value(&EYE.armor_reduction, AbilityId::EYE_OF_THE_STORM).int();
+                self.armor -= Fixed::from_int(each * modifier.stacks.min(1_000) as i32);
+            }
             // While he walks to the gate. No script holds the number.
             "modifier_underlord_portal_warp_channel" => self.pace_share = Some(25),
             "modifier_kez_ravens_veil_blind" => self.ravens_blind = true,
@@ -3757,6 +3801,23 @@ impl ActiveStats {
         }
         self.add_delta(delta);
     }
+}
+
+/// What a value comes to at a hero's level, in thousandths.
+fn at_hero_level(
+    value: &dotaoss_core::AbilityValue,
+    level: u8,
+    learned: impl Fn(&str) -> bool,
+) -> i32 {
+    let mut milli = value.talented(0, learned).0;
+    for &(_, bonus) in value.bonuses {
+        if let dotaoss_core::Bonus::HeroLevels { add, every } = bonus
+            && every > 0
+        {
+            milli += add.0 * i32::from(level / every);
+        }
+    }
+    milli
 }
 
 /// How much of its health a unit misses, in whole percents.
@@ -4175,6 +4236,39 @@ pub(crate) fn compute_derived_stats(
         }
     }
 
+    // Elder Titan and Troll Warlord make armor of their speed and their attack speed.
+    let courier_growth = if kind == UnitKind::Courier {
+        i32::from(level.saturating_sub(1)) * rules::COURIER_MOVE_SPEED_PER_LEVEL
+    } else {
+        0
+    };
+    let base_ms = if hero_id.is_some() {
+        base_ms_s2.max(unit_def.map_or(0, |unit| unit.move_speed))
+    } else {
+        base_ms_s2
+    };
+    let base_ms = base_ms.saturating_add(courier_growth);
+    let mut move_speed = active.movement_speed(
+        base_ms,
+        &carried,
+        tal_ms,
+        tal_slow_resist,
+        unit_def.is_some_and(|unit| unit.unbounded_pace),
+    );
+    let momentum =
+        ability_rank(AbilityId::MOMENTUM) > 0 && !mod_flags.passives_disabled && !is_illusion;
+    let momentum = momentum.then(|| (move_speed - Fixed::from_int(base_ms)).max(Fixed::ZERO));
+    if let Some(gained) = momentum {
+        use dotaoss_core::heroes::elder_titan::data::ELDER_TITAN_MOMENTUM_V as MOMENTUM;
+        let share = at_hero_level(MOMENTUM.armor_from_movespeed.value, level, learned);
+        active.armor += gained.mul_ratio(share, 100_000);
+        let share = MOMENTUM
+            .attack_speed_from_movespeed
+            .value
+            .talented(0, learned);
+        active.attack_speed_fraction += gained.scale_pct(share.trunc());
+    }
+
     // 1. Armor: base + agility + items + talents + effects.
     let base_armor = base_armor_s2
         .map(f32_to_fixed)
@@ -4224,6 +4318,14 @@ pub(crate) fn compute_derived_stats(
         raw: scaled_as
             .raw
             .clamp(Fixed::from_int(rules::MIN_ATTACK_SPEED).raw, max_as_cap.raw),
+    };
+    let armor = if ability_rank(AbilityId::SWITCH_STANCE) > 0 {
+        use dotaoss_core::heroes::troll_warlord::data::TROLL_WARLORD_SWITCH_STANCE_V as STANCE;
+        let gained = (clamped_as - Fixed::from_int(base_as)).max(Fixed::ZERO);
+        let interval = STANCE.attack_speed_interval.first().int().max(1);
+        armor + gained.mul_ratio(STANCE.armor_per_interval.first().int(), interval)
+    } else {
+        armor
     };
     let attack_speed = clamped_as.to_int();
     let attack_speed_fraction = (clamped_as.raw & 0xffff) as u16;
@@ -4316,24 +4418,6 @@ pub(crate) fn compute_derived_stats(
         + Fixed::from_int(carried_range + tal_range + active.attack_range))
     .max(Fixed::from_int(active.least_range))
     .scale_pct(100 - active.range_cut_pct);
-    let courier_growth = if kind == UnitKind::Courier {
-        i32::from(level.saturating_sub(1)) * rules::COURIER_MOVE_SPEED_PER_LEVEL
-    } else {
-        0
-    };
-    let base_ms = if hero_id.is_some() {
-        base_ms_s2.max(unit_def.map_or(0, |unit| unit.move_speed))
-    } else {
-        base_ms_s2
-    };
-    let base_ms = base_ms.saturating_add(courier_growth);
-    let mut move_speed = active.movement_speed(
-        base_ms,
-        &carried,
-        tal_ms,
-        tal_slow_resist,
-        unit_def.is_some_and(|unit| unit.unbounded_pace),
-    );
     if !mod_flags.passives_disabled
         && (ability_rank(AbilityId::EBB_AND_FLOW) > 0
             || modifiers
@@ -6350,6 +6434,127 @@ mod tests {
         };
         assert_eq!(speed(false), Fixed::from_int(325).scale_pct(65));
         assert_eq!(speed(true), Fixed::from_int(325));
+    }
+
+    /// The stats of a hero of level 20 that holds `ability` at rank `rank`, under `modifiers`.
+    fn passive_of(
+        hero: HeroId,
+        ability: AbilityId,
+        rank: u8,
+        broken: bool,
+        modifiers: &[StatModifier<'_>],
+    ) -> DerivedStats {
+        let held = [AbilityView {
+            level: Some(rank),
+            ..stub_ability(ability)
+        }];
+        let inputs = StatInputs {
+            level: 20,
+            mod_flags: UnitModifierFlags {
+                passives_disabled: broken,
+                ..UnitModifierFlags::default()
+            },
+            ..holding(hero, &held)
+        };
+        compute_derived_stats(inputs, modifiers)
+    }
+
+    #[test]
+    fn dragon_blood_armors_by_level_and_half_again_in_the_form_of_a_dragon() {
+        let armor = |rank, broken, modifiers: &[StatModifier<'_>]| {
+            let (hero, ability) = (HeroId::DRAGON_KNIGHT, AbilityId::DRAGON_BLOOD);
+            passive_of(hero, ability, rank, broken, modifiers).armor
+        };
+        let form = StatModifier {
+            name: "modifier_dragon_knight_dragon_form",
+            level: 1,
+            self_cast: true,
+            ..StatModifier::default()
+        };
+        let none = armor(0, false, &[]);
+        assert_eq!(armor(1, false, &[]) - none, Fixed::from_int(12));
+        let in_form = armor(1, false, &[form]) - armor(0, false, &[form]);
+        assert_eq!(in_form, Fixed::from_int(18));
+        assert_eq!(armor(1, true, &[]), none);
+    }
+
+    #[test]
+    fn momentum_makes_armor_of_the_speed_elder_titan_gains() {
+        let armor = |rank, modifiers: &[StatModifier<'_>]| {
+            let (hero, ability) = (HeroId::ELDER_TITAN, AbilityId::MOMENTUM);
+            passive_of(hero, ability, rank, false, modifiers).armor
+        };
+        let hastened = StatModifier {
+            name: "modifier_smoke_of_deceit",
+            told_pace: Some(2_000),
+            level: 1,
+            ..StatModifier::default()
+        };
+        assert_eq!(armor(1, &[]), armor(0, &[]));
+        // A fifth more than 325, at 7% and half a percent a level.
+        assert_eq!(
+            armor(1, &[hastened]) - armor(0, &[hastened]),
+            Fixed::from_int(65).mul_ratio(17, 100)
+        );
+    }
+
+    #[test]
+    fn troll_warlord_makes_armor_of_his_attack_speed() {
+        let armor = |rank, modifiers: &[StatModifier<'_>]| {
+            let (hero, ability) = (HeroId::TROLL_WARLORD, AbilityId::SWITCH_STANCE);
+            passive_of(hero, ability, rank, false, modifiers).armor
+        };
+        let quick = StatModifier {
+            name: "modifier_item_assault_positive",
+            level: 1,
+            ..StatModifier::default()
+        };
+        let gained = |rank| armor(rank, &[quick]) - armor(rank, &[]);
+        assert_eq!(gained(1) - gained(0), Fixed::from_int(1));
+    }
+
+    #[test]
+    fn counterspell_and_corrosive_skin_resist_magic_by_rank() {
+        for (hero, ability, percent) in [
+            (HeroId::ANTIMAGE, AbilityId::COUNTERSPELL, 35),
+            (HeroId::VIPER, AbilityId::CORROSIVE_SKIN, 25),
+        ] {
+            let taken = |rank, broken| {
+                let stats = passive_of(hero, ability, rank, broken, &[]);
+                i64::from((Fixed::ONE - stats.magic_resist).raw)
+            };
+            let share = taken(4, false) * 1_000 / taken(0, false);
+            assert!((share - (1_000 - percent * 10)).abs() <= 1, "{share}");
+            assert_eq!(taken(4, true), taken(0, false));
+        }
+    }
+
+    #[test]
+    fn a_storm_and_a_shards_smoke_take_armor() {
+        let own = under_an_enemys(StatModifier::default()).armor;
+        let storm = under_an_enemys(StatModifier {
+            name: "modifier_razor_eye_of_the_storm_armor",
+            stacks: 6,
+            ..StatModifier::default()
+        });
+        assert_eq!(own - storm.armor, Fixed::from_int(6));
+        let smoke = |shard| {
+            let caster = CasterFacts {
+                hero: HeroId::RIKI,
+                talents: Talents::default(),
+                level: 15,
+                scepter: false,
+                shard,
+            };
+            under_an_enemys(StatModifier {
+                name: "modifier_riki_smoke_screen",
+                caster: Some(caster),
+                ..StatModifier::default()
+            })
+            .armor
+        };
+        assert_eq!(own - smoke(false), Fixed::ZERO);
+        assert_eq!(own - smoke(true), Fixed::from_int(5));
     }
 
     #[test]
