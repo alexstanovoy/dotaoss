@@ -1720,3 +1720,34 @@ fn roshan_respawn_prediction_survives_replay_for_oracles_team_only() {
     s.assert_replay_view_matches_at_current(Team::Radiant, |v| v.lairs[0].predicted_respawn_at);
     s.assert_replay_view_matches_at_current(Team::Dire, |v| v.lairs[0].predicted_respawn_at);
 }
+
+/// Riki strikes Roshan out of Tricks of the Trade, breaks it off with an attack order and fights on.
+/// Live 7029: Roshan keeps his place and his target and hits Riki once a second from 0.45 s on.
+#[test]
+#[ignore = "pv3 RED: Roshan runs from a Riki who struck him out of Tricks of the Trade: in the 3 s after Riki breaks it off live hits him 3 times, dotaoss 0"]
+fn roshan_fights_on_when_riki_breaks_off_tricks_of_the_trade() {
+    let (mut s, [riki, _]) = roshan_match_with([
+        Seat::rad(HeroId::RIKI)
+            .level(20)
+            .learn(AbilityId::TRICKS_OF_THE_TRADE, 4),
+        Seat::dire(HeroId::SVEN).at(ARENA_WEST),
+    ]);
+    let beside = rosh_at(&s) + pt(150, 0);
+    s.hero(riki).at(beside).stop();
+    let roshan = Target::Unit(s.roshan_id(riki).unwrap());
+    let hits_in = |s: &mut TestServer, span: Duration| {
+        let mark = s.checkpoint();
+        s.advance(span);
+        s.events_for(riki).since(mark).damaged(riki).count()
+    };
+    s.hero(riki).attack(roshan);
+    s.advance(2.s());
+    assert_eq!(hits_in(&mut s, 3.s()), 3, "he answers a plain attack");
+
+    s.hero(riki)
+        .cast_on(AbilityId::TRICKS_OF_THE_TRADE, beside)
+        .until_cast();
+    s.advance(300.ms());
+    s.hero(riki).attack(roshan);
+    assert_eq!(hits_in(&mut s, 3.s()), 3);
+}

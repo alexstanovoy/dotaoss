@@ -2,6 +2,7 @@
 //! leashing, sleep/aggro, upgrades, and safe-lane pulling.
 
 use std::cell::RefCell;
+use std::time::Duration;
 
 use dotaoss_core::{
     CAMPS, CampDef, CampKind, DOTA_ID, NeutralAbility, NeutralKind, ROSTERS, map_of, rules,
@@ -11,7 +12,7 @@ use dotaoss_proto::{
     ItemId, MapId, StatusFlags, Target, Team, UnitKind, UnitView, Vec2,
 };
 use dotaoss_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, item,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle, item,
 };
 
 use dotaoss_scenarios::helpers::{is_lane_creep, pt};
@@ -997,48 +998,141 @@ fn unstacked_flooded_camp_evolves_at_15_minutes() {
     );
 }
 
-#[test]
-fn smoked_attacker_causes_whole_neutral_camp_to_flee() {
-    let (mut s, [riki, _]) = TestServer::builder()
-        .map(DOTA_ID)
-        .no_creeps()
-        .with_fog()
-        .seats([
-            Seat::rad(HeroId::RIKI)
-                .level(6)
-                .learn(AbilityId::CLOAK_AND_DAGGER, 1)
-                .items([item("item_smoke_of_deceit"), item("item_dagon")]),
-            Seat::dire(HeroId::SVEN),
-        ])
-        .build();
-    s.start_game();
-    let small = map_of(DOTA_ID)
-        .camps
-        .iter()
-        .find(|c| c.kind == CampKind::Small && !c.flooded)
-        .unwrap();
+/// Where each creep of the camp stands, in the order the camp was filled. The spectator sees them
+/// through trees and fog.
+fn camp_places(s: &TestServer, creeps: &[EntityId]) -> Vec<Vec2> {
+    let seen = s.full_view();
+    let place = |id: &EntityId| seen.units.iter().find(|u| u.id == *id).unwrap().pos;
+    creeps.iter().map(place).collect()
+}
+
+/// The safe lane's small camp, struck once by a smoked Riki 450 units off: the creeps and where each
+/// of them stood.
+fn camp_struck_from_smoke() -> (TestServer, SeatHandle, Vec<EntityId>, Vec<Vec2>) {
+    let (mut s, [riki, _]) = all_vision_world([
+        Seat::rad(HeroId::RIKI)
+            .level(6)
+            .item(item("item_smoke_of_deceit")),
+        Seat::dire(HeroId::SVEN),
+    ]);
+    let camp = safe_lane_small_camp();
     s.spawn_neutrals();
-    s.hero(riki).at(small.pos + pt(450, 0));
+    s.hero(riki).at(camp.pos + pt(450, 0));
     s.advance(100.ms());
-    let creeps = s.find_units(riki, |u| {
-        u.kind == UnitKind::CreepNeutral && u.pos.within(small.pos, Fixed::from_int(500))
-    });
+    let of_camp = |u: &UnitView| u.team == Team::Neutral && camp.spawn_box.contains(u.pos);
+    let struck = s.find_units(riki, of_camp)[0];
+    let seen = s.full_view();
+    let creeps: Vec<_> = seen
+        .units
+        .iter()
+        .filter(|u| of_camp(u))
+        .map(|u| u.id)
+        .collect();
     assert!(creeps.len() >= 2);
-    let pos0: Vec<_> = creeps.iter().map(|&c| s.unit_view(c).pos).collect();
+    let homes = camp_places(&s, &creeps);
     s.hero(riki)
         .use_item(item("item_smoke_of_deceit"))
         .until_effect(riki, EffectId::RUNE_DISGUISE);
-    s.hero(riki).use_item_on(item("item_dagon"), creeps[0]);
+    s.hero(riki).hit(struck, 10, DamageKind::Pure);
+    (s, riki, creeps, homes)
+}
+
+/// How far each creep of the camp stands from its place, squared.
+fn strayed(s: &TestServer, creeps: &[EntityId], homes: &[Vec2]) -> Vec<i64> {
+    let off = |(at, home): (Vec2, &Vec2)| at.distance_squared(*home);
+    camp_places(s, creeps)
+        .into_iter()
+        .zip(homes)
+        .map(off)
+        .collect()
+}
+
+#[test]
+fn a_camp_struck_from_smoke_runs_and_never_answers() {
+    let (mut s, riki, creeps, homes) = camp_struck_from_smoke();
+    let mark = s.checkpoint();
     s.advance(1.s());
-    let moved = creeps
-        .iter()
-        .zip(pos0.iter())
-        .filter(|&(&c, &p0)| s.try_unit_view(c).is_some_and(|v| v.pos != p0))
-        .count();
-    assert!(
-        moved >= 2,
-        "whole camp flees when hit by Smoked attacker (moved={moved})"
-    );
+    let all_off = strayed(&s, &creeps, &homes).iter().all(|&off| off > 0);
+    assert!(all_off, "every creep of the camp runs");
+    s.advance(8.s());
+    let answers = s.events_for(riki).since(mark).damaged(riki).count();
+    assert_eq!(answers, 0);
+}
+
+/// Live 7029: the whole camp runs straight on for 3 s, some 800 to 900 units, before it turns.
+#[test]
+#[ignore = "pv3 RED: a camp struck from Smoke of Deceit runs 400 units instead of 3 s: 2.5 s after the blow live every creep still gains distance from its place, dotaoss has them walking back"]
+fn a_camp_struck_from_smoke_runs_for_three_seconds() {
+    let (mut s, _, creeps, homes) = camp_struck_from_smoke();
+    let still_running = |s: &mut TestServer| {
+        let before = strayed(s, &creeps, &homes);
+        s.advance(500.ms());
+        let after = strayed(s, &creeps, &homes);
+        after.iter().zip(&before).all(|(now, then)| now > then)
+    };
+    s.advance(300.ms());
+    assert!(still_running(&mut s), "0.3 to 0.8 s after the blow");
+    s.advance(1200.ms());
+    assert!(still_running(&mut s), "2.0 to 2.5 s after the blow");
+}
+
+/// Live 7029: they turn after 3 s and 6.3 s after the blow each is back within a unit of its spot.
+#[test]
+#[ignore = "pv3 RED: a camp that ran does not come all the way home: live every creep is back within a unit of its spot, dotaoss leaves them 91 units off"]
+fn a_camp_that_ran_comes_all_the_way_home() {
+    let (mut s, _, creeps, homes) = camp_struck_from_smoke();
+    let two_units = Fixed::from_int(2);
+    let at_home = |s: &TestServer| {
+        let places = camp_places(s, &creeps);
+        let back = |(at, home): &(&Vec2, &Vec2)| at.within(**home, two_units);
+        places.iter().zip(&homes).filter(back).count()
+    };
+    s.advance(1.s());
+    assert_eq!(at_home(&s), 0);
+    s.advance(11.s());
+    assert_eq!(at_home(&s), creeps.len());
+}
+
+/// Riki strikes a camp out of Tricks of the Trade, breaks it off with an attack order and fights on.
+/// Live 7029: the camp holds its place while he is gone and every creep of it is back at him within
+/// 0.5 s; after 3 s each has hit him.
+#[test]
+#[ignore = "pv3 RED: a camp runs from a Riki who struck it out of Tricks of the Trade: in the 3 s after he breaks it off live every creep hits him, dotaoss none"]
+fn a_camp_fights_on_when_riki_breaks_off_tricks_of_the_trade() {
+    let (mut s, [riki, _]) = all_vision_world([
+        Seat::rad(HeroId::RIKI)
+            .level(6)
+            .learn(AbilityId::TRICKS_OF_THE_TRADE, 1)
+            .items([item("item_heart"); 2]),
+        Seat::dire(HeroId::SVEN),
+    ]);
+    let camp = safe_lane_small_camp();
+    s.spawn_neutrals();
+    s.hero(riki).at(camp.pos + pt(0, 150)).hold();
+    s.advance(100.ms());
+    let beasts = s.find_units(riki, |u| {
+        u.team == Team::Neutral && camp.spawn_box.contains(u.pos)
+    });
+    let health = |b: &&UnitHandle| s.unit_view(**b).hp;
+    let sturdiest = *beasts.iter().max_by_key(health).expect("a camp");
+    let biters = |s: &mut TestServer, span: Duration| {
+        let mark = s.checkpoint();
+        s.advance(span);
+        let blows = |beast| s.events_for(riki).damaged(riki).by_source(beast);
+        let bit = |beast: &&UnitHandle| blows(beast.id()).since(mark).any();
+        beasts.iter().filter(bit).count()
+    };
+    s.hero(riki).hit(sturdiest, 1, DamageKind::Pure);
+    s.advance(1.s());
+    assert_eq!(biters(&mut s, 3.s()), beasts.len(), "all answer a blow");
+
+    let here = s.view(riki).pos;
+    s.hero(riki)
+        .cast_on(AbilityId::TRICKS_OF_THE_TRADE, here)
+        .until_cast();
+    s.advance(300.ms());
+    s.hero(riki).attack(sturdiest);
+    assert_eq!(biters(&mut s, 3.s()), beasts.len());
 }
 
 #[test]

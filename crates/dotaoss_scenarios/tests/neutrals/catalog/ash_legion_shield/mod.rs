@@ -5,6 +5,7 @@
 //! `IMMEDIATE | NO_TARGET`, `40 s` CD, `0` mana, `block_amount = 180` (physical-only barrier),
 //! `block_radius = 800`, `duration = 6`, `slow = 20` on carrier only.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId, ControlKind, DamageKind, HeroId, Target, Team};
