@@ -369,6 +369,15 @@ fn resolve_ability_key_in<'a>(
     entity_name_in(entity, paths.name_idx.as_ref(), entity_names)
 }
 
+/// What an item's entity alone does not tell.
+#[derive(Default)]
+pub(crate) struct ItemHistory {
+    /// The rune each Bottle, by its entity's index, was seen to hold and since when.
+    pub(crate) runes_bottled: FxHashMap<u32, (RuneKind, f32)>,
+    /// When the pregame began.
+    pub(crate) pregame_since: f32,
+}
+
 /// Builds an [`ItemView`] from a Source 2 item entity.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn read_item_view(
@@ -379,7 +388,7 @@ pub(crate) fn read_item_view(
     default_owner: SlotId,
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
-    bottle_rune_since: &mut FxHashMap<u32, (RuneKind, f32)>,
+    history: &mut ItemHistory,
 ) -> Option<ItemView> {
     read_item_view_in(
         item_entity,
@@ -389,7 +398,7 @@ pub(crate) fn read_item_view(
         default_owner,
         now_secs,
         player_id_to_slot,
-        bottle_rune_since,
+        history,
     )
 }
 
@@ -402,7 +411,7 @@ fn read_item_view_in(
     default_owner: SlotId,
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
-    bottle_rune_since: &mut FxHashMap<u32, (RuneKind, f32)>,
+    history: &mut ItemHistory,
 ) -> Option<ItemView> {
     let id = resolve_item_id_in(item_entity, item_paths, entities, entity_names)?;
     let def = dotaoss_core::item_def(id)?;
@@ -487,10 +496,10 @@ fn read_item_view_in(
             read_i32(item_entity, item_paths.stored_rune.as_ref()).and_then(rune_from_dota)
         {
             let ent_idx = item_entity.index();
-            let stored_at = match bottle_rune_since.get(&ent_idx).copied() {
+            let stored_at = match history.runes_bottled.get(&ent_idx).copied() {
                 Some((prev_kind, since)) if prev_kind == kind => since,
                 _ => {
-                    bottle_rune_since.insert(ent_idx, (kind, now_secs));
+                    history.runes_bottled.insert(ent_idx, (kind, now_secs));
                     now_secs
                 }
             };
@@ -499,7 +508,7 @@ fn read_item_view_in(
                 ticks_left: Some(Ticks::new(bottle_rune_ticks_left(stored_at, now_secs))),
             })
         } else {
-            bottle_rune_since.remove(&item_entity.index());
+            history.runes_bottled.remove(&item_entity.index());
             None
         }
     } else {
@@ -529,6 +538,7 @@ fn read_item_view_in(
         rune.is_some(),
         raw_charges,
         now_secs,
+        history.pregame_since,
     );
 
     Some(ItemView {
@@ -552,10 +562,22 @@ fn read_item_view_in(
     })
 }
 
+/// Whether an item bought at `bought` still sells for its full price. One bought as the pregame
+/// opens counts as bought when its free sales end: real matches refund a Tango bought in the
+/// first 20 seconds at the 37th, and only half a Branch bought in the 32nd at the 42nd.
 #[allow(
     clippy::float_arithmetic,
     reason = "comparing Source 2 item purchase timestamp against current game time for refund grace"
 )]
+fn refunds_in_full(bought: f32, now_secs: f32, pregame_since: f32) -> bool {
+    let seconds = |ticks: u32| ticks as f32 / rules::TICKS_PER_SECOND as f32;
+    let free_until = pregame_since + seconds(rules::PREGAME_SELL_REFUND_TICKS);
+    bought > 0.0
+        && now_secs >= bought
+        && now_secs - bought.max(free_until) <= seconds(rules::SELL_REFUND_TICKS)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn compute_item_sell_price(
     item_entity: &Entity,
     item_paths: &ItemPaths,
@@ -564,6 +586,7 @@ fn compute_item_sell_price(
     has_rune: bool,
     raw_charges: i32,
     now_secs: f32,
+    pregame_since: f32,
 ) -> Option<i32> {
     if has_rune {
         return None;
@@ -579,9 +602,8 @@ fn compute_item_sell_price(
     if valueless > 0 && raw_charges <= valueless {
         return None;
     }
-    let fresh_secs = rules::SELL_REFUND_TICKS as f32 / rules::TICKS_PER_SECOND as f32;
     let fresh = read_f32(item_entity, item_paths.purchase_time.as_ref())
-        .is_some_and(|pt| pt > 0.0 && now_secs >= pt && (now_secs - pt) <= fresh_secs);
+        .is_some_and(|bought| refunds_in_full(bought, now_secs, pregame_since));
     if !dotaoss_core::sellable_now(def.limits, fresh) {
         return None;
     }
@@ -591,16 +613,19 @@ fn compute_item_sell_price(
     let cost = if let Some(disp) = dispenser {
         let sentry_cost = dotaoss_core::item_def(ItemId::SENTRY_WARD).map_or(50, |d| d.cost);
         i32::from(disp.sentries).saturating_mul(sentry_cost)
-    } else if def.stack_limit > 0 && raw_charges > 0 {
+    } else if raw_charges > 0
+        && (def.stack_limit > 0 || (def.charges > 1 && def.max_charges == 0 && !def.kept_empty))
+    {
         let paid_charges = raw_charges.saturating_sub(valueless);
         let initial_charges = read_i32(item_entity, item_paths.initial_charges.as_ref())
             .filter(|&c| c > 0)
             .unwrap_or_else(|| i32::from(def.charges).max(1));
-        if purchased_price > 0 && paid_charges <= initial_charges {
+        let price = if purchased_price > 0 && paid_charges <= initial_charges {
             purchased_price
         } else {
-            def.cost.saturating_mul(paid_charges) / initial_charges.max(1)
-        }
+            def.cost
+        };
+        price.saturating_mul(paid_charges) / initial_charges.max(1)
     } else if purchased_price > 0 {
         purchased_price
     } else {
@@ -1049,7 +1074,7 @@ pub(crate) fn read_hero_kit(
     cache: &mut KitFieldCache,
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
-    bottle_rune_since: &mut FxHashMap<u32, (RuneKind, f32)>,
+    history: &mut ItemHistory,
     backpack_seen_items: &mut BackpackHistory,
 ) -> HeroKitSnapshot {
     let cat = catalogue();
@@ -1347,7 +1372,7 @@ pub(crate) fn read_hero_kit(
             slot,
             now_secs,
             player_id_to_slot,
-            bottle_rune_since,
+            history,
         ) else {
             items_unmapped += 1;
             continue;
@@ -1576,7 +1601,7 @@ pub(crate) fn read_courier_kit(
     cache: &mut KitFieldCache,
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
-    bottle_rune_since: &mut FxHashMap<u32, (RuneKind, f32)>,
+    history: &mut ItemHistory,
 ) -> UnitKitSnapshot {
     let cat = catalogue();
     let mut by_canonical: FxHashMap<AbilityId, (u32, AbilityView)> = FxHashMap::default();
@@ -1701,7 +1726,7 @@ pub(crate) fn read_courier_kit(
             owner,
             now_secs,
             player_id_to_slot,
-            bottle_rune_since,
+            history,
         ) {
             raw_courier_slots[slot_idx] = Some((item_ent.index(), view));
             items_mapped += 1;
@@ -1766,7 +1791,7 @@ pub(crate) fn read_controllable_unit_kit(
     cache: &mut KitFieldCache,
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
-    bottle_rune_since: &mut FxHashMap<u32, (RuneKind, f32)>,
+    history: &mut ItemHistory,
 ) -> UnitKitSnapshot {
     let cat = catalogue();
     let mut abilities = Vec::new();
@@ -1880,7 +1905,7 @@ pub(crate) fn read_controllable_unit_kit(
                 default_owner,
                 now_secs,
                 player_id_to_slot,
-                bottle_rune_since,
+                history,
             ) else {
                 items_unmapped += 1;
                 continue;
@@ -7982,6 +8007,27 @@ pub(crate) mod tests {
         let stats = compute_derived_stats(inputs, &[innate]);
         assert_eq!(stats.move_speed, Fixed::from_int(297));
         assert_eq!(stats.attack_range, Fixed::from_int(370));
+    }
+
+    #[test]
+    fn what_the_first_pregame_seconds_bought_refunds_in_full_until_the_fortieth() {
+        let pregame = 177.5;
+        for (bought, sold, full) in [
+            (0.1, 36.8, true),
+            (18.5, 40.0, true),
+            (18.5, 40.1, false),
+            (31.7, 41.7, true),
+            (31.7, 42.4, false),
+            (600.0, 610.0, true),
+            (600.0, 610.1, false),
+        ] {
+            assert_eq!(
+                refunds_in_full(pregame + bought, pregame + sold, pregame),
+                full,
+                "bought at {bought}, sold at {sold}"
+            );
+        }
+        assert!(!refunds_in_full(0.0, pregame, pregame));
     }
 
     pub(crate) fn equipped_stat_item(id: ItemId) -> ItemView {

@@ -711,6 +711,42 @@ fn shrine_and_lotus_pool_populate_gathering_progress() {
 }
 
 #[test]
+fn a_used_item_sells_for_the_charges_it_has_left() {
+    let mut m = SyntheticMatch::new(CLS_HERO_CLOCKWERK, CLS_HERO_LINA);
+    m.base_server_tick = 200 * 30;
+    m.game_start_time = 90.0;
+    let sold = [
+        ("item_tango", 1, 3, 15),
+        ("item_tango", 3, 3, 45),
+        ("item_infused_raindrop", 3, 6, 56),
+        ("item_clarity", 2, 1, 60),
+        ("item_magic_wand", 4, 0, 230),
+    ];
+    for (slot, (index, (name, charges, initial_charges, _))) in (40..).zip(sold).enumerate() {
+        let mut item = ItemSpec::new(index, m.add_entity_name(name), 0);
+        item.charges = charges;
+        item.initial_charges = initial_charges;
+        m.items.push(item);
+        m.rad_hero.items.push((slot, Handle::new(index, 1).raw()));
+    }
+
+    let replay = convert_and_validate(m.build());
+    let view = &replay.snapshots[0];
+    let hero = view
+        .units
+        .iter()
+        .find(|u| u.id.index() == 10)
+        .expect("hero");
+    let told: Vec<_> = hero
+        .items
+        .iter()
+        .flatten()
+        .map(|item| item.sell_price)
+        .collect();
+    assert_eq!(told, sold.map(|(.., price)| Some(price)));
+}
+
+#[test]
 fn a_lotus_pool_tells_its_countdown_though_its_entity_carries_no_lotuses() {
     let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
     // 7:10 game time: the pool has grown twice.

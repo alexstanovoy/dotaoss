@@ -61,8 +61,8 @@ use crate::ground_effects::GroundEffects;
 #[cfg(feature = "viewer")]
 use crate::highlights::{HighlightIndex, HighlightInput};
 use crate::kit::{
-    BackpackHistory, CasterFacts, DerivedUnit, KitFieldCache, SourceStatFacts, StatInputs,
-    StatModifier, compute_derived_stats, fights_with_sai, read_controllable_unit_kit,
+    BackpackHistory, CasterFacts, DerivedUnit, ItemHistory, KitFieldCache, SourceStatFacts,
+    StatInputs, StatModifier, compute_derived_stats, fights_with_sai, read_controllable_unit_kit,
     read_courier_kit, read_hero_kit, read_item_view, resolve_item_id, rune_from_dota,
 };
 use crate::map_data::{DotaMapData, build_match_info};
@@ -2140,8 +2140,7 @@ struct Converter {
     scepter_choices: FxHashMap<SlotId, ScepterChoiceWatch>,
     // Remember per-entity visible ability ID sequence for `UnitView::ability_layout_epoch`.
     prev_ability_layout: FxHashMap<u32, (Vec<AbilityId>, u32)>,
-    // Remember Bottle stored rune timestamps (`item_ent_idx -> (rune_kind, stored_at_secs)`).
-    bottle_rune_since: FxHashMap<u32, (RuneKind, f32)>,
+    item_history: ItemHistory,
     // Remember which items have passed through a hero's backpack (`(slot, item_ent_idx) -> true`).
     backpack_seen_items: BackpackHistory,
     // Remember active teleports from the previous tick to emit `EventKind::Teleported` diffs.
@@ -2289,7 +2288,7 @@ impl Converter {
             caster_facts: FxHashMap::default(),
             scepter_choices: FxHashMap::default(),
             prev_ability_layout: FxHashMap::default(),
-            bottle_rune_since: FxHashMap::default(),
+            item_history: ItemHistory::default(),
             backpack_seen_items: FxHashMap::default(),
             prev_teleports: BTreeMap::new(),
             hero_died_at_secs: FxHashMap::default(),
@@ -3164,6 +3163,8 @@ impl Converter {
             pregame_ticks,
         );
         let raw_dotaoss_tick = game_time_to_tick(now_secs, horn_time, pregame_ticks);
+        self.item_history.pregame_since =
+            horn_time - pregame_ticks as f32 / rules::TICKS_PER_SECOND as f32;
 
         // Ensure strictly increasing tick; emit pause views on both pause entry and unpause
         // exit (matching `dotaoss_server`'s pause protocol) while preserving pause-legal orders and
@@ -4270,7 +4271,7 @@ impl Converter {
         self.combat_units.clear();
         self.abandoned_slots.clear();
         self.leaves.clear();
-        self.bottle_rune_since.clear();
+        self.item_history = ItemHistory::default();
         self.backpack_seen_items.clear();
         self.projectiles = ProjectileTracker::new();
         self.orders.clear();
