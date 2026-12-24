@@ -355,6 +355,7 @@ enum ModFlagTag {
     BanishNodrawExempt,
     Ethereal,
     MkHiddenSoldier,
+    TrollMelee,
     VengeanceIllusion,
     SummonKill,
     ForcedPush,
@@ -473,6 +474,7 @@ impl CachedModClass {
             | "modifier_leshrac_decrepify"
             | "modifier_leshrac_greater_lightning_storm_debuff" => ModFlagTag::Ethereal,
             "modifier_monkey_king_fur_army_soldier_hidden" => ModFlagTag::MkHiddenSoldier,
+            "modifier_troll_warlord_melee" => ModFlagTag::TrollMelee,
             _ => {
                 let slow = is_slow_modifier_name(name);
                 let dot =
@@ -960,6 +962,23 @@ impl ModifierTracker {
         levels
     }
 
+    /// How fast Chaos Knight charges, for an illusion in the line this modifier forms up beside him.
+    pub(crate) fn pace_of_the_charge(
+        &self,
+        held: &LiveModifier,
+        name: &str,
+        tables: &StringTables,
+    ) -> Option<i32> {
+        const CHARGE: &str = "modifier_chaos_knight_armageddon_charge";
+        if name != "modifier_chaos_knight_armageddon_formation" {
+            return None;
+        }
+        let knight = held.caster_handle?;
+        self.for_entity(Handle::from_raw(knight).index(), knight)
+            .find(|charge| self.modifier_name(charge, tables) == Some(CHARGE))?
+            .told_pace(CHARGE)
+    }
+
     /// Whether the modifier with this serial number still lies on this unit.
     pub(crate) fn stands(&self, parent_handle: u32, serial_num: i32) -> bool {
         self.for_entity(Handle::from_raw(parent_handle).index(), parent_handle)
@@ -1086,6 +1105,7 @@ impl ModifierTracker {
                 ModFlagTag::BanishNodrawExempt => flags.banish_nodraw_exempt = true,
                 ModFlagTag::Ethereal => flags.is_ethereal = true,
                 ModFlagTag::MkHiddenSoldier => flags.mk_hidden_soldier = true,
+                ModFlagTag::TrollMelee => flags.troll_melee = true,
                 ModFlagTag::VengeanceIllusion => flags.is_vengeance_illusion = true,
                 ModFlagTag::SummonKill => {
                     if flags.summon_ability_handle.is_none() {
@@ -2046,6 +2066,8 @@ pub(crate) struct UnitModifierFlags {
     pub is_ethereal: bool,
     /// Pre-allocated dormant Monkey King Wukong's Command soldier (`modifier_monkey_king_fur_army_soldier_hidden`).
     pub mk_hidden_soldier: bool,
+    /// Troll Warlord fights in melee. His illusions' stance ability does not tell it.
+    pub troll_melee: bool,
     /// Vengeful Spirit Scepter illusion (`modifier_vengefulspirit_hybrid_special`), which may cast.
     pub is_vengeance_illusion: bool,
     /// Source 2 ability handle carried by `modifier_kill` on a timed summon or ward.
@@ -3491,6 +3513,33 @@ mod tests {
             &tables,
             team_of
         ));
+    }
+
+    #[test]
+    fn the_line_beside_chaos_knight_goes_at_the_pace_of_his_charge() {
+        const FORMATION: &str = "modifier_chaos_knight_armageddon_formation";
+        let tables = modifier_names_tables(&["modifier_chaos_knight_armageddon_charge", FORMATION]);
+        let [knight, illusion] = [Handle::new(50, 1), Handle::new(51, 1)];
+        let mut tracker = ModifierTracker::new();
+        let lined_up = LiveModifier {
+            parent_index: illusion.index(),
+            parent_handle: illusion.raw(),
+            caster_handle: Some(knight.raw()),
+            modifier_class: Some(1),
+            ..blank_modifier()
+        };
+        let pace =
+            |tracker: &ModifierTracker| tracker.pace_of_the_charge(&lined_up, FORMATION, &tables);
+        assert_eq!(pace(&tracker), None, "he has not set off yet");
+        tracker.slots.push(Some(LiveModifier {
+            parent_index: knight.index(),
+            parent_handle: knight.raw(),
+            modifier_class: Some(0),
+            movement_speed: Some(864),
+            ..blank_modifier()
+        }));
+        tracker.by_parent.insert(knight.index(), vec![0]);
+        assert_eq!(pace(&tracker), Some(86_400));
     }
 
     #[test]

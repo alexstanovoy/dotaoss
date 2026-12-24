@@ -1268,7 +1268,8 @@ pub(crate) fn read_hero_kit(
         ability_autocast.insert(ab_id, autocast_on);
         let on = read_bool(ab_ent, ab_paths.toggle_state.as_ref()).unwrap_or(false)
             || autocast_on
-            || read_bool(ab_ent, ab_paths.altcast_state.as_ref()).unwrap_or(false);
+            || read_bool(ab_ent, ab_paths.altcast_state.as_ref()).unwrap_or(false)
+            || runs_by_its_modifier(ab_id, mod_flags);
         let s2_activated = read_bool(ab_ent, ab_paths.activated.as_ref()).unwrap_or(true);
         let enabled = Some(
             level > 0
@@ -2235,6 +2236,11 @@ fn cast_point_ms(secs: f32) -> Option<u32> {
     (secs > 0.0).then_some((secs * 1000.0).round() as u32)
 }
 
+/// Whether a modifier tells that an ability is switched on: no illusion's ability tells it itself.
+fn runs_by_its_modifier(ability: AbilityId, flags: UnitModifierFlags) -> bool {
+    ability == AbilityId::SWITCH_STANCE && flags.troll_melee
+}
+
 /// The cast of an ability in its windup.
 fn cast_in_progress(
     entity: &Entity,
@@ -2414,6 +2420,8 @@ const HAND_LISTED: &[&str] = &[
     "modifier_kunkka_ghost_ship_damage_absorb",
     "modifier_path_movespeed",
     "modifier_chaos_knight_armageddon_charge",
+    "modifier_chaos_knight_armageddon_formation",
+    "modifier_monkey_king_fur_army_soldier",
     "modifier_silver_edge_debuff",
     "modifier_alchemist_corrosive_weaponry_debuff",
     "modifier_item_meteor_hammer_burn",
@@ -3233,6 +3241,8 @@ impl ActiveStats {
             // Its table gives one stack's worth beside what is left of all of them.
             EffectId::TAILWIND => stat.delta.move_speed_bp = 0,
             EffectId::MOONLIGHT_SHADOW if !context.faded => stat.delta.move_speed_bp = 0,
+            // Of Berserker's Sabatons an illusion gets no speed.
+            EffectId::UNHOLY_STRENGTH if self.illusion => stat.delta.move_speed_bp = 0,
             // Its table gives the first step.
             EffectId::OPEN_WOUNDS => {
                 use dotaoss_core::heroes::life_stealer::data::LIFE_STEALER_OPEN_WOUNDS_V as WOUNDS;
@@ -3581,6 +3591,7 @@ impl ActiveStats {
             lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL,
             lion::data::LION_MANA_DRAIN_V as MANA_DRAIN,
             lycan::data::{LYCAN_SHAPESHIFT_V as SHAPESHIFT, LYCAN_WOLF_BITE_V as WOLF_BITE},
+            monkey_king::data::MONKEY_KING_WUKONGS_COMMAND_V as WUKONGS_COMMAND,
             naga_siren::data::NAGA_SIREN_EELSKIN_V as EELSKIN,
             necrophos::data::NECROLYTE_GHOST_SHROUD_V as GHOST_SHROUD,
             night_stalker::data::NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V as HUNTER_IN_THE_NIGHT,
@@ -3814,7 +3825,7 @@ impl ActiveStats {
                 delta.move_speed_bp =
                     value(&SHADOW_DANCE.bonus_movement_speed, AbilityId::SHADOW_DANCE).0 / 10;
             }
-            "modifier_nyx_assassin_scarab_metabolism" if !context.broken && !self.illusion => {
+            "modifier_nyx_assassin_scarab_metabolism" if !context.broken => {
                 let multiplier = SCARAB_METABOLISM
                     .multiplier
                     .value
@@ -3916,6 +3927,10 @@ impl ActiveStats {
                 )
                 .trunc() as i16;
             }
+            "modifier_monkey_king_fur_army_soldier" => {
+                let speed = &WUKONGS_COMMAND.move_speed;
+                self.pace_override = Some(value(speed, AbilityId::WUKONGS_COMMAND).trunc());
+            }
             "modifier_treant_super_bloom" => {
                 let speed = OVERGROWTH
                     .movement_speed
@@ -3969,7 +3984,9 @@ impl ActiveStats {
             "modifier_path_movespeed" => {
                 self.stream = Fixed::from_ratio(modifier.told_pace.unwrap_or(0), 100);
             }
-            "modifier_chaos_knight_armageddon_charge" => {
+            // The illusions that charge in line with him go as fast as he does.
+            "modifier_chaos_knight_armageddon_charge"
+            | "modifier_chaos_knight_armageddon_formation" => {
                 self.pace_override = modifier.told_pace.map(|told| told / 100);
             }
             "modifier_silver_edge_debuff" => {
@@ -6509,17 +6526,78 @@ pub(crate) mod tests {
 
     #[test]
     fn a_charge_out_of_a_rift_goes_at_the_speed_it_tells() {
-        let charge = StatModifier {
-            name: "modifier_chaos_knight_armageddon_charge",
-            level: 1,
-            self_cast: true,
-            told_pace: Some(84_600),
-            ..StatModifier::default()
+        for name in [
+            "modifier_chaos_knight_armageddon_charge",
+            "modifier_chaos_knight_armageddon_formation",
+        ] {
+            let charge = StatModifier {
+                name,
+                level: 1,
+                self_cast: true,
+                told_pace: Some(84_600),
+                ..StatModifier::default()
+            };
+            assert_eq!(
+                stats_wearing(HeroId::CHAOS_KNIGHT, &[charge]).move_speed,
+                Fixed::from_int(846),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_soldier_of_wukong_runs_to_its_place_at_a_pace_of_its_own() {
+        let soldier = worn_by_itself("modifier_monkey_king_fur_army_soldier", 1, 0);
+        let slowed = worn_by_itself("modifier_drow_ranger_multishot", 1, 0);
+        let stats = stats_wearing(HeroId::MONKEY_KING, &[soldier, slowed]);
+        assert_eq!(stats.move_speed, Fixed::from_int(700));
+    }
+
+    /// How much faster a modifier makes a hero, and an illusion of his.
+    fn hastened(hero: HeroId, modifier: StatModifier<'_>) -> [Fixed; 2] {
+        [false, true].map(|is_illusion| {
+            let speed = |modifiers: &[_]| {
+                let inputs = StatInputs {
+                    is_illusion,
+                    ..stat_inputs(hero.into())
+                };
+                compute_derived_stats(inputs, modifiers).move_speed
+            };
+            speed(&[modifier]) - speed(&[])
+        })
+    }
+
+    #[test]
+    fn an_illusion_of_nyx_runs_as_fast_as_he_does() {
+        let scarab = worn_by_itself("modifier_nyx_assassin_scarab_metabolism", 1, 0);
+        let [hero, illusion] = hastened(HeroId::NYX_ASSASSIN, scarab);
+        assert!(hero > Fixed::ZERO);
+        assert_eq!(illusion, hero);
+    }
+
+    #[test]
+    fn berserkers_sabatons_hasten_a_hero_and_no_illusion_of_his() {
+        let active = StatModifier {
+            inflictor: Some(dotaoss_proto::Inflictor::Item(ItemId::BERSERKERS_SABATONS)),
+            ..worn_by_itself("modifier_item_berserkers_sabatons_active", 1, 0)
         };
-        assert_eq!(
-            compute_derived_stats(stat_inputs(HeroId::CHAOS_KNIGHT.into()), &[charge]).move_speed,
-            Fixed::from_int(846)
-        );
+        let [hero, illusion] = hastened(HeroId::CHAOS_KNIGHT, active);
+        assert!(hero > Fixed::ZERO);
+        assert_eq!(illusion, Fixed::ZERO);
+    }
+
+    #[test]
+    fn an_illusion_of_troll_fights_in_melee_when_its_modifier_says_so() {
+        let flags = |troll_melee| UnitModifierFlags {
+            troll_melee,
+            ..UnitModifierFlags::default()
+        };
+        assert!(runs_by_its_modifier(AbilityId::SWITCH_STANCE, flags(true)));
+        assert!(!runs_by_its_modifier(
+            AbilityId::SWITCH_STANCE,
+            flags(false)
+        ));
+        assert!(!runs_by_its_modifier(AbilityId::FERVOR, flags(true)));
     }
 
     #[test]

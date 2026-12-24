@@ -914,16 +914,15 @@ impl Converter {
         known(caster).or_else(|| {
             let body = entities.by_handle(Handle::from_raw(caster))?;
             let layout = self.layouts.get(&body.class_id())?;
-            if !matches!(layout.kind, ClassKind::Hero(_)) {
+            let ClassKind::Hero(hero) = layout.kind else {
                 let owner = owner_hero_body(&self.layouts, entities, body, layout)?;
                 return known(owner.handle().raw());
-            }
-            // A Tempest Double, a clone or an illusion keeps the player of the hero it copies.
+            };
             let player = [&layout.hero_player_id, &layout.player_owner]
                 .into_iter()
-                .find_map(|path| read_player_id(body, path.as_ref()))?;
-            let slot = self.player_id_to_slot.get(&player)?;
-            let seat = self.active_seats.iter().find(|seat| seat.slot == *slot)?;
+                .find_map(|path| read_player_id(body, path.as_ref()))
+                .and_then(|player| self.player_id_to_slot.get(&player).copied());
+            let seat = seat_of_body(&self.active_seats, hero, player)?;
             known(seat.hero_handle?.raw())
         })
     }
@@ -2444,7 +2443,10 @@ impl Converter {
                         .then_some(modifier.caster_handle)
                         .flatten()
                         .map(|invoker| self.modifiers.orb_levels(invoker, env.tables)),
-                    told_pace: modifier.told_pace(name),
+                    told_pace: modifier.told_pace(name).or_else(|| {
+                        self.modifiers
+                            .pace_of_the_charge(modifier, name, env.tables)
+                    }),
                     effectiveness: modifier.told_effectiveness(),
                     charged: modifier.charged_ticks(name),
                     faces_away: name == "modifier_axe_battle_hunger"
@@ -3293,9 +3295,41 @@ impl Converter {
     }
 }
 
+/// The seat whose hero a body is: the one it copies, for an illusion belongs to whoever made it,
+/// and by its player where nobody plays that hero.
+fn seat_of_body(
+    seats: &[SeatInfo],
+    hero: Option<HeroId>,
+    player: Option<SlotId>,
+) -> Option<&SeatInfo> {
+    let copied = seats.iter().find(|seat| Some(seat.hero) == hero);
+    copied.or_else(|| seats.iter().find(|seat| Some(seat.slot) == player))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_of_a_hero_knows_what_that_hero_does_whoever_made_it() {
+        let seat = |slot, hero| SeatInfo {
+            slot,
+            player_id: 0,
+            team: Team::Radiant,
+            team_slot: 0,
+            hero,
+            hero_handle: None,
+        };
+        let [demon, troll] = [SlotId::of::<2>(), SlotId::of::<7>()];
+        let seats = [
+            seat(demon, HeroId::SHADOW_DEMON),
+            seat(troll, HeroId::TROLL_WARLORD),
+        ];
+        let whose = |hero, player| seat_of_body(&seats, hero, player).map(|seat| seat.slot);
+        assert_eq!(whose(Some(HeroId::TROLL_WARLORD), Some(demon)), Some(troll));
+        assert_eq!(whose(Some(HeroId::AXE), Some(demon)), Some(demon));
+        assert_eq!(whose(None, None), None);
+    }
 
     #[test]
     fn a_hero_that_bought_back_stands_while_the_scoreboard_still_counts_down() {
