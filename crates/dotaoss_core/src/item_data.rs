@@ -521,9 +521,8 @@ impl ScriptData {
 }
 
 /// One number of an item's or a neutral ability's script, a number for each of its levels: what
-/// a rule reads in place of the number's key. `tools/import_items` writes one beside every row
-/// (`ITEM_X_V`, `ABILITY_V`), a field for each key, so a number is named by a field the compiler
-/// checks.
+/// a rule that reads it by level holds, `ScriptValue::of(ROW.value("key"))`. A key the row lacks
+/// fails the build.
 #[derive(Clone, Copy, Debug)]
 pub struct ScriptValue(&'static [Dec]);
 

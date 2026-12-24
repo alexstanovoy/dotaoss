@@ -942,9 +942,8 @@ pub const SENTRY_WARD: UnitDef = crate::unit_data::SENTRY_WARD_DEF
     .with_hit_count(Some(rules::WARD_HITS))
     .with_collision(0)
     .with_true_sight(
-        crate::data::ITEM_WARD_SENTRY_V
-            .true_sight_range
-            .first()
+        crate::data::ITEM_WARD_SENTRY
+            .first("true_sight_range")
             .int(),
     )
     .with_hides(true);

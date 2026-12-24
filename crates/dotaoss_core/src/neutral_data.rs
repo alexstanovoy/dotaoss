@@ -62,8 +62,8 @@
 //! - retired black_dragon_fireball, frozen: Fireball's former cast timing and cost. Searing Swoop uses a separate identity.
 
 use crate::{
-    AbilityData, Behavior as B, Dec as D, Ms, NeutralUnitData, ScriptData, ScriptValue,
-    TargetFlags as F, TargetTeam, UnitAttack, UnitHull, UnitMovement, UnitTargets as T,
+    AbilityData, Behavior as B, Dec as D, Ms, NeutralUnitData, ScriptData, TargetFlags as F,
+    TargetTeam, UnitAttack, UnitHull, UnitMovement, UnitTargets as T,
 };
 
 macro_rules! ability {
@@ -1263,24 +1263,6 @@ ability! { KOBOLD_TUNNELER_PROSPECTING = "kobold_tunneler_prospecting", B::PASSI
     ("radius", [1200000]),
 }
 
-/// The numbers of `kobold_tunneler_prospecting`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct KoboldTunnelerProspectingValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub gpm_aura: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const KOBOLD_TUNNELER_PROSPECTING_V: KoboldTunnelerProspectingValues =
-    KoboldTunnelerProspectingValues {
-        max_level: ScriptValue::of(KOBOLD_TUNNELER_PROSPECTING.value("MaxLevel")),
-        is_breakable: ScriptValue::of(KOBOLD_TUNNELER_PROSPECTING.value("IsBreakable")),
-        gpm_aura: ScriptValue::of(KOBOLD_TUNNELER_PROSPECTING.value("gpm_aura")),
-        radius: ScriptValue::of(KOBOLD_TUNNELER_PROSPECTING.value("radius")),
-    };
-
 ability! { NEUTRAL_UPGRADE = "neutral_upgrade", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
@@ -1294,37 +1276,6 @@ ability! { NEUTRAL_UPGRADE = "neutral_upgrade", B::PASSIVE;
     ("increase_xp", [4000]),
     ("IsBreakable", [0]),
 }
-
-/// The numbers of `neutral_upgrade`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct NeutralUpgradeValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub max_level_2: ScriptValue,
-    pub increase_time: ScriptValue,
-    pub increase_damage: ScriptValue,
-    pub increase_aspd: ScriptValue,
-    pub increase_health: ScriptValue,
-    pub increase_armor: ScriptValue,
-    pub increase_gold: ScriptValue,
-    pub increase_xp: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const NEUTRAL_UPGRADE_V: NeutralUpgradeValues = NeutralUpgradeValues {
-    max_level: ScriptValue::of(NEUTRAL_UPGRADE.value("MaxLevel")),
-    ability_cast_animation_slot: ScriptValue::of(NEUTRAL_UPGRADE.value("AbilityCastAnimationSlot")),
-    max_level_2: ScriptValue::of(NEUTRAL_UPGRADE.value("max_level")),
-    increase_time: ScriptValue::of(NEUTRAL_UPGRADE.value("increase_time")),
-    increase_damage: ScriptValue::of(NEUTRAL_UPGRADE.value("increase_damage")),
-    increase_aspd: ScriptValue::of(NEUTRAL_UPGRADE.value("increase_aspd")),
-    increase_health: ScriptValue::of(NEUTRAL_UPGRADE.value("increase_health")),
-    increase_armor: ScriptValue::of(NEUTRAL_UPGRADE.value("increase_armor")),
-    increase_gold: ScriptValue::of(NEUTRAL_UPGRADE.value("increase_gold")),
-    increase_xp: ScriptValue::of(NEUTRAL_UPGRADE.value("increase_xp")),
-    is_breakable: ScriptValue::of(NEUTRAL_UPGRADE.value("IsBreakable")),
-};
 
 ability! { BOTA_KOBOLD_STEAL_WEAPON = "bota_kobold_steal_weapon", B::POINT;
     ("MaxLevel", [1000]),
@@ -1343,52 +1294,6 @@ ability! { BOTA_KOBOLD_STEAL_WEAPON = "bota_kobold_steal_weapon", B::POINT;
     ("AbilityCastBackswing", [0]),
 }
 
-/// The numbers of `bota_kobold_steal_weapon`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct BotaKoboldStealWeaponValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub radius: ScriptValue,
-    pub speed: ScriptValue,
-    pub base_damage: ScriptValue,
-    pub break_duration: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const BOTA_KOBOLD_STEAL_WEAPON_V: BotaKoboldStealWeaponValues =
-    BotaKoboldStealWeaponValues {
-        max_level: ScriptValue::of(BOTA_KOBOLD_STEAL_WEAPON.value("MaxLevel")),
-        is_breakable: ScriptValue::of(BOTA_KOBOLD_STEAL_WEAPON.value("IsBreakable")),
-        ability_cast_range: ScriptValue::of(BOTA_KOBOLD_STEAL_WEAPON.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(BOTA_KOBOLD_STEAL_WEAPON.value("AbilityCastPoint")),
-        ability_mana_cost: ScriptValue::of(BOTA_KOBOLD_STEAL_WEAPON.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            BOTA_KOBOLD_STEAL_WEAPON.value("AbilityCastAnimationSlot"),
-        ),
-        ability_cooldown: ScriptValue::of(BOTA_KOBOLD_STEAL_WEAPON.value("AbilityCooldown")),
-        radius: ScriptValue::of(BOTA_KOBOLD_STEAL_WEAPON.value("radius")),
-        speed: ScriptValue::of(BOTA_KOBOLD_STEAL_WEAPON.value("speed")),
-        base_damage: ScriptValue::of(BOTA_KOBOLD_STEAL_WEAPON.value("base_damage")),
-        break_duration: ScriptValue::of(BOTA_KOBOLD_STEAL_WEAPON.value("break_duration")),
-        neutral_chance_to_cast: ScriptValue::of(
-            BOTA_KOBOLD_STEAL_WEAPON.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            BOTA_KOBOLD_STEAL_WEAPON.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            BOTA_KOBOLD_STEAL_WEAPON.value("AbilityCastBackswing"),
-        ),
-    };
-
 ability! { KOBOLD_TASKMASTER_SPEED_AURA = "kobold_taskmaster_speed_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
@@ -1397,30 +1302,6 @@ ability! { KOBOLD_TASKMASTER_SPEED_AURA = "kobold_taskmaster_speed_aura", B::PAS
     ("radius", [1200000]),
 }
 
-/// The numbers of `kobold_taskmaster_speed_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct KoboldTaskmasterSpeedAuraValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub bonus_movement_speed: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const KOBOLD_TASKMASTER_SPEED_AURA_V: KoboldTaskmasterSpeedAuraValues =
-    KoboldTaskmasterSpeedAuraValues {
-        max_level: ScriptValue::of(KOBOLD_TASKMASTER_SPEED_AURA.value("MaxLevel")),
-        ability_cast_animation_slot: ScriptValue::of(
-            KOBOLD_TASKMASTER_SPEED_AURA.value("AbilityCastAnimationSlot"),
-        ),
-        is_breakable: ScriptValue::of(KOBOLD_TASKMASTER_SPEED_AURA.value("IsBreakable")),
-        bonus_movement_speed: ScriptValue::of(
-            KOBOLD_TASKMASTER_SPEED_AURA.value("bonus_movement_speed"),
-        ),
-        radius: ScriptValue::of(KOBOLD_TASKMASTER_SPEED_AURA.value("radius")),
-    };
-
 ability! { CREEP_PIERCING = "creep_piercing", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("creep_damage_bonus", [50000]),
@@ -1428,25 +1309,6 @@ ability! { CREEP_PIERCING = "creep_piercing", B::PASSIVE;
     ("heavy_damage_penalty", [-50000]),
     ("IsBreakable", [0]),
 }
-
-/// The numbers of `creep_piercing`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct CreepPiercingValues {
-    pub max_level: ScriptValue,
-    pub creep_damage_bonus: ScriptValue,
-    pub hero_damage_penalty: ScriptValue,
-    pub heavy_damage_penalty: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const CREEP_PIERCING_V: CreepPiercingValues = CreepPiercingValues {
-    max_level: ScriptValue::of(CREEP_PIERCING.value("MaxLevel")),
-    creep_damage_bonus: ScriptValue::of(CREEP_PIERCING.value("creep_damage_bonus")),
-    hero_damage_penalty: ScriptValue::of(CREEP_PIERCING.value("hero_damage_penalty")),
-    heavy_damage_penalty: ScriptValue::of(CREEP_PIERCING.value("heavy_damage_penalty")),
-    is_breakable: ScriptValue::of(CREEP_PIERCING.value("IsBreakable")),
-};
 
 ability! { FOREST_TROLL_HIGH_PRIEST_HEAL = "forest_troll_high_priest_heal", B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK).and(B::AUTOCAST);
     ("MaxLevel", [1000]),
@@ -1462,74 +1324,12 @@ ability! { FOREST_TROLL_HIGH_PRIEST_HEAL = "forest_troll_high_priest_heal", B::U
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `forest_troll_high_priest_heal`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ForestTrollHighPriestHealValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub health: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FOREST_TROLL_HIGH_PRIEST_HEAL_V: ForestTrollHighPriestHealValues =
-    ForestTrollHighPriestHealValues {
-        max_level: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_HEAL.value("MaxLevel")),
-        ability_cast_range: ScriptValue::of(
-            FOREST_TROLL_HIGH_PRIEST_HEAL.value("AbilityCastRange"),
-        ),
-        ability_cast_point: ScriptValue::of(
-            FOREST_TROLL_HIGH_PRIEST_HEAL.value("AbilityCastPoint"),
-        ),
-        ability_cooldown: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_HEAL.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_HEAL.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            FOREST_TROLL_HIGH_PRIEST_HEAL.value("AbilityCastAnimationSlot"),
-        ),
-        health: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_HEAL.value("health")),
-        neutral_chance_to_cast: ScriptValue::of(
-            FOREST_TROLL_HIGH_PRIEST_HEAL.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            FOREST_TROLL_HIGH_PRIEST_HEAL.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            FOREST_TROLL_HIGH_PRIEST_HEAL.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_HEAL.value("IsBreakable")),
-    };
-
 ability! { FOREST_TROLL_HIGH_PRIEST_HEAL_AMP_AURA = "forest_troll_high_priest_heal_amp_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("heal_amp", [15000]),
     ("radius", [1200000]),
 }
-
-/// The numbers of `forest_troll_high_priest_heal_amp_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ForestTrollHighPriestHealAmpAuraValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub heal_amp: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FOREST_TROLL_HIGH_PRIEST_HEAL_AMP_AURA_V: ForestTrollHighPriestHealAmpAuraValues =
-    ForestTrollHighPriestHealAmpAuraValues {
-        max_level: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_HEAL_AMP_AURA.value("MaxLevel")),
-        is_breakable: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_HEAL_AMP_AURA.value("IsBreakable")),
-        heal_amp: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_HEAL_AMP_AURA.value("heal_amp")),
-        radius: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_HEAL_AMP_AURA.value("radius")),
-    };
 
 ability! { GNOLL_ASSASSIN_ENVENOMED_WEAPON = "gnoll_assassin_envenomed_weapon", B::PASSIVE;
     ("MaxLevel", [1000]),
@@ -1540,36 +1340,6 @@ ability! { GNOLL_ASSASSIN_ENVENOMED_WEAPON = "gnoll_assassin_envenomed_weapon", 
     ("hero_duration", [2000]),
     ("regen_reduction", [75000, 80000, 85000, 90000]),
 }
-
-/// The numbers of `gnoll_assassin_envenomed_weapon`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct GnollAssassinEnvenomedWeaponValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub damage_per_second: ScriptValue,
-    pub non_hero_duration: ScriptValue,
-    pub hero_duration: ScriptValue,
-    pub regen_reduction: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const GNOLL_ASSASSIN_ENVENOMED_WEAPON_V: GnollAssassinEnvenomedWeaponValues =
-    GnollAssassinEnvenomedWeaponValues {
-        max_level: ScriptValue::of(GNOLL_ASSASSIN_ENVENOMED_WEAPON.value("MaxLevel")),
-        ability_cast_animation_slot: ScriptValue::of(
-            GNOLL_ASSASSIN_ENVENOMED_WEAPON.value("AbilityCastAnimationSlot"),
-        ),
-        is_breakable: ScriptValue::of(GNOLL_ASSASSIN_ENVENOMED_WEAPON.value("IsBreakable")),
-        damage_per_second: ScriptValue::of(
-            GNOLL_ASSASSIN_ENVENOMED_WEAPON.value("damage_per_second"),
-        ),
-        non_hero_duration: ScriptValue::of(
-            GNOLL_ASSASSIN_ENVENOMED_WEAPON.value("non_hero_duration"),
-        ),
-        hero_duration: ScriptValue::of(GNOLL_ASSASSIN_ENVENOMED_WEAPON.value("hero_duration")),
-        regen_reduction: ScriptValue::of(GNOLL_ASSASSIN_ENVENOMED_WEAPON.value("regen_reduction")),
-    };
 
 ability! { FEL_BEAST_HAUNT = "fel_beast_haunt", B::UNIT_TARGET;
     ("MaxLevel", [1000]),
@@ -1584,35 +1354,6 @@ ability! { FEL_BEAST_HAUNT = "fel_beast_haunt", B::UNIT_TARGET;
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `fel_beast_haunt`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct FelBeastHauntValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub projectile_speed: ScriptValue,
-    pub duration: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FEL_BEAST_HAUNT_V: FelBeastHauntValues = FelBeastHauntValues {
-    max_level: ScriptValue::of(FEL_BEAST_HAUNT.value("MaxLevel")),
-    ability_cast_range: ScriptValue::of(FEL_BEAST_HAUNT.value("AbilityCastRange")),
-    ability_cooldown: ScriptValue::of(FEL_BEAST_HAUNT.value("AbilityCooldown")),
-    ability_mana_cost: ScriptValue::of(FEL_BEAST_HAUNT.value("AbilityManaCost")),
-    ability_cast_animation_slot: ScriptValue::of(FEL_BEAST_HAUNT.value("AbilityCastAnimationSlot")),
-    projectile_speed: ScriptValue::of(FEL_BEAST_HAUNT.value("projectile_speed")),
-    duration: ScriptValue::of(FEL_BEAST_HAUNT.value("duration")),
-    ability_cast_backswing: ScriptValue::of(FEL_BEAST_HAUNT.value("AbilityCastBackswing")),
-    ability_cast_point: ScriptValue::of(FEL_BEAST_HAUNT.value("AbilityCastPoint")),
-    is_breakable: ScriptValue::of(FEL_BEAST_HAUNT.value("IsBreakable")),
-};
-
 ability! { GHOST_FROST_ATTACK = "ghost_frost_attack", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
@@ -1621,29 +1362,6 @@ ability! { GHOST_FROST_ATTACK = "ghost_frost_attack", B::PASSIVE;
     ("attackspeed_slow", [-25000, -28000, -31000, -37000]),
     ("duration", [1500]),
 }
-
-/// The numbers of `ghost_frost_attack`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct GhostFrostAttackValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub movespeed_slow: ScriptValue,
-    pub attackspeed_slow: ScriptValue,
-    pub duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const GHOST_FROST_ATTACK_V: GhostFrostAttackValues = GhostFrostAttackValues {
-    max_level: ScriptValue::of(GHOST_FROST_ATTACK.value("MaxLevel")),
-    ability_cast_animation_slot: ScriptValue::of(
-        GHOST_FROST_ATTACK.value("AbilityCastAnimationSlot"),
-    ),
-    is_breakable: ScriptValue::of(GHOST_FROST_ATTACK.value("IsBreakable")),
-    movespeed_slow: ScriptValue::of(GHOST_FROST_ATTACK.value("movespeed_slow")),
-    attackspeed_slow: ScriptValue::of(GHOST_FROST_ATTACK.value("attackspeed_slow")),
-    duration: ScriptValue::of(GHOST_FROST_ATTACK.value("duration")),
-};
 
 ability! { HARPY_SCOUT_TAKE_OFF = "harpy_scout_take_off", B::NO_TARGET.and(B::TOGGLE).and(B::IGNORE_CHANNEL);
     ("MaxLevel", [1000]),
@@ -1657,37 +1375,6 @@ ability! { HARPY_SCOUT_TAKE_OFF = "harpy_scout_take_off", B::NO_TARGET.and(B::TO
     ("AbilityCastRange", [0]),
     ("IsBreakable", [0]),
 }
-
-/// The numbers of `harpy_scout_take_off`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct HarpyScoutTakeOffValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub move_speed_penalty: ScriptValue,
-    pub cost_per_second: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const HARPY_SCOUT_TAKE_OFF_V: HarpyScoutTakeOffValues = HarpyScoutTakeOffValues {
-    max_level: ScriptValue::of(HARPY_SCOUT_TAKE_OFF.value("MaxLevel")),
-    ability_cast_point: ScriptValue::of(HARPY_SCOUT_TAKE_OFF.value("AbilityCastPoint")),
-    ability_cooldown: ScriptValue::of(HARPY_SCOUT_TAKE_OFF.value("AbilityCooldown")),
-    ability_mana_cost: ScriptValue::of(HARPY_SCOUT_TAKE_OFF.value("AbilityManaCost")),
-    ability_cast_animation_slot: ScriptValue::of(
-        HARPY_SCOUT_TAKE_OFF.value("AbilityCastAnimationSlot"),
-    ),
-    move_speed_penalty: ScriptValue::of(HARPY_SCOUT_TAKE_OFF.value("move_speed_penalty")),
-    cost_per_second: ScriptValue::of(HARPY_SCOUT_TAKE_OFF.value("cost_per_second")),
-    ability_cast_backswing: ScriptValue::of(HARPY_SCOUT_TAKE_OFF.value("AbilityCastBackswing")),
-    ability_cast_range: ScriptValue::of(HARPY_SCOUT_TAKE_OFF.value("AbilityCastRange")),
-    is_breakable: ScriptValue::of(HARPY_SCOUT_TAKE_OFF.value("IsBreakable")),
-};
 
 ability! { HARPY_STORM_CHAIN_LIGHTNING = "harpy_storm_chain_lightning", B::UNIT_TARGET;
     ("MaxLevel", [1000]),
@@ -1707,56 +1394,6 @@ ability! { HARPY_STORM_CHAIN_LIGHTNING = "harpy_storm_chain_lightning", B::UNIT_
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `harpy_storm_chain_lightning`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct HarpyStormChainLightningValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub initial_damage: ScriptValue,
-    pub jump_range: ScriptValue,
-    pub jump_delay: ScriptValue,
-    pub damage_percent_loss: ScriptValue,
-    pub max_targets: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const HARPY_STORM_CHAIN_LIGHTNING_V: HarpyStormChainLightningValues =
-    HarpyStormChainLightningValues {
-        max_level: ScriptValue::of(HARPY_STORM_CHAIN_LIGHTNING.value("MaxLevel")),
-        ability_cast_range: ScriptValue::of(HARPY_STORM_CHAIN_LIGHTNING.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(HARPY_STORM_CHAIN_LIGHTNING.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(HARPY_STORM_CHAIN_LIGHTNING.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(HARPY_STORM_CHAIN_LIGHTNING.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            HARPY_STORM_CHAIN_LIGHTNING.value("AbilityCastAnimationSlot"),
-        ),
-        initial_damage: ScriptValue::of(HARPY_STORM_CHAIN_LIGHTNING.value("initial_damage")),
-        jump_range: ScriptValue::of(HARPY_STORM_CHAIN_LIGHTNING.value("jump_range")),
-        jump_delay: ScriptValue::of(HARPY_STORM_CHAIN_LIGHTNING.value("jump_delay")),
-        damage_percent_loss: ScriptValue::of(
-            HARPY_STORM_CHAIN_LIGHTNING.value("damage_percent_loss"),
-        ),
-        max_targets: ScriptValue::of(HARPY_STORM_CHAIN_LIGHTNING.value("max_targets")),
-        neutral_chance_to_cast: ScriptValue::of(
-            HARPY_STORM_CHAIN_LIGHTNING.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            HARPY_STORM_CHAIN_LIGHTNING.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            HARPY_STORM_CHAIN_LIGHTNING.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(HARPY_STORM_CHAIN_LIGHTNING.value("IsBreakable")),
-    };
-
 ability! { MUDGOLEM_CLOAK_AURA = "mudgolem_cloak_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
@@ -1765,31 +1402,6 @@ ability! { MUDGOLEM_CLOAK_AURA = "mudgolem_cloak_aura", B::PASSIVE;
     ("bonus_magical_armor_creeps", [20000, 24000, 28000, 32000]),
     ("radius", [1200000]),
 }
-
-/// The numbers of `mudgolem_cloak_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct MudgolemCloakAuraValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub bonus_magical_armor: ScriptValue,
-    pub bonus_magical_armor_creeps: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const MUDGOLEM_CLOAK_AURA_V: MudgolemCloakAuraValues = MudgolemCloakAuraValues {
-    max_level: ScriptValue::of(MUDGOLEM_CLOAK_AURA.value("MaxLevel")),
-    ability_cast_animation_slot: ScriptValue::of(
-        MUDGOLEM_CLOAK_AURA.value("AbilityCastAnimationSlot"),
-    ),
-    is_breakable: ScriptValue::of(MUDGOLEM_CLOAK_AURA.value("IsBreakable")),
-    bonus_magical_armor: ScriptValue::of(MUDGOLEM_CLOAK_AURA.value("bonus_magical_armor")),
-    bonus_magical_armor_creeps: ScriptValue::of(
-        MUDGOLEM_CLOAK_AURA.value("bonus_magical_armor_creeps"),
-    ),
-    radius: ScriptValue::of(MUDGOLEM_CLOAK_AURA.value("radius")),
-};
 
 ability! { CENTAUR_KHAN_WAR_STOMP = "centaur_khan_war_stomp", B::NO_TARGET;
     ("MaxLevel", [1000]),
@@ -1808,47 +1420,6 @@ ability! { CENTAUR_KHAN_WAR_STOMP = "centaur_khan_war_stomp", B::NO_TARGET;
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `centaur_khan_war_stomp`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct CentaurKhanWarStompValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_damage: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub radius: ScriptValue,
-    pub non_hero_stun_duration: ScriptValue,
-    pub hero_stun_duration: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const CENTAUR_KHAN_WAR_STOMP_V: CentaurKhanWarStompValues = CentaurKhanWarStompValues {
-    max_level: ScriptValue::of(CENTAUR_KHAN_WAR_STOMP.value("MaxLevel")),
-    ability_cast_point: ScriptValue::of(CENTAUR_KHAN_WAR_STOMP.value("AbilityCastPoint")),
-    ability_cooldown: ScriptValue::of(CENTAUR_KHAN_WAR_STOMP.value("AbilityCooldown")),
-    ability_damage: ScriptValue::of(CENTAUR_KHAN_WAR_STOMP.value("AbilityDamage")),
-    ability_mana_cost: ScriptValue::of(CENTAUR_KHAN_WAR_STOMP.value("AbilityManaCost")),
-    ability_cast_animation_slot: ScriptValue::of(
-        CENTAUR_KHAN_WAR_STOMP.value("AbilityCastAnimationSlot"),
-    ),
-    radius: ScriptValue::of(CENTAUR_KHAN_WAR_STOMP.value("radius")),
-    non_hero_stun_duration: ScriptValue::of(CENTAUR_KHAN_WAR_STOMP.value("non_hero_stun_duration")),
-    hero_stun_duration: ScriptValue::of(CENTAUR_KHAN_WAR_STOMP.value("hero_stun_duration")),
-    neutral_chance_to_cast: ScriptValue::of(CENTAUR_KHAN_WAR_STOMP.value("neutral_chance_to_cast")),
-    neutral_cast_attempt_cooldown: ScriptValue::of(
-        CENTAUR_KHAN_WAR_STOMP.value("neutral_cast_attempt_cooldown"),
-    ),
-    ability_cast_backswing: ScriptValue::of(CENTAUR_KHAN_WAR_STOMP.value("AbilityCastBackswing")),
-    ability_cast_range: ScriptValue::of(CENTAUR_KHAN_WAR_STOMP.value("AbilityCastRange")),
-    is_breakable: ScriptValue::of(CENTAUR_KHAN_WAR_STOMP.value("IsBreakable")),
-};
-
 ability! { GIANT_WOLF_INTIMIDATE = "giant_wolf_intimidate", B::NO_TARGET;
     ("MaxLevel", [1000]),
     ("AbilityCastPoint", [200]),
@@ -1865,45 +1436,6 @@ ability! { GIANT_WOLF_INTIMIDATE = "giant_wolf_intimidate", B::NO_TARGET;
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `giant_wolf_intimidate`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct GiantWolfIntimidateValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub radius: ScriptValue,
-    pub damage_reduction: ScriptValue,
-    pub duration: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const GIANT_WOLF_INTIMIDATE_V: GiantWolfIntimidateValues = GiantWolfIntimidateValues {
-    max_level: ScriptValue::of(GIANT_WOLF_INTIMIDATE.value("MaxLevel")),
-    ability_cast_point: ScriptValue::of(GIANT_WOLF_INTIMIDATE.value("AbilityCastPoint")),
-    ability_cooldown: ScriptValue::of(GIANT_WOLF_INTIMIDATE.value("AbilityCooldown")),
-    ability_mana_cost: ScriptValue::of(GIANT_WOLF_INTIMIDATE.value("AbilityManaCost")),
-    ability_cast_animation_slot: ScriptValue::of(
-        GIANT_WOLF_INTIMIDATE.value("AbilityCastAnimationSlot"),
-    ),
-    radius: ScriptValue::of(GIANT_WOLF_INTIMIDATE.value("radius")),
-    damage_reduction: ScriptValue::of(GIANT_WOLF_INTIMIDATE.value("damage_reduction")),
-    duration: ScriptValue::of(GIANT_WOLF_INTIMIDATE.value("duration")),
-    neutral_chance_to_cast: ScriptValue::of(GIANT_WOLF_INTIMIDATE.value("neutral_chance_to_cast")),
-    neutral_cast_attempt_cooldown: ScriptValue::of(
-        GIANT_WOLF_INTIMIDATE.value("neutral_cast_attempt_cooldown"),
-    ),
-    ability_cast_backswing: ScriptValue::of(GIANT_WOLF_INTIMIDATE.value("AbilityCastBackswing")),
-    ability_cast_range: ScriptValue::of(GIANT_WOLF_INTIMIDATE.value("AbilityCastRange")),
-    is_breakable: ScriptValue::of(GIANT_WOLF_INTIMIDATE.value("IsBreakable")),
-};
-
 ability! { ALPHA_WOLF_CRITICAL_STRIKE = "alpha_wolf_critical_strike", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
@@ -1912,28 +1444,6 @@ ability! { ALPHA_WOLF_CRITICAL_STRIKE = "alpha_wolf_critical_strike", B::PASSIVE
     ("crit_mult", [200000, 225000, 250000, 300000]),
 }
 
-/// The numbers of `alpha_wolf_critical_strike`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct AlphaWolfCriticalStrikeValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub crit_chance: ScriptValue,
-    pub crit_mult: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ALPHA_WOLF_CRITICAL_STRIKE_V: AlphaWolfCriticalStrikeValues =
-    AlphaWolfCriticalStrikeValues {
-        max_level: ScriptValue::of(ALPHA_WOLF_CRITICAL_STRIKE.value("MaxLevel")),
-        ability_cast_animation_slot: ScriptValue::of(
-            ALPHA_WOLF_CRITICAL_STRIKE.value("AbilityCastAnimationSlot"),
-        ),
-        is_breakable: ScriptValue::of(ALPHA_WOLF_CRITICAL_STRIKE.value("IsBreakable")),
-        crit_chance: ScriptValue::of(ALPHA_WOLF_CRITICAL_STRIKE.value("crit_chance")),
-        crit_mult: ScriptValue::of(ALPHA_WOLF_CRITICAL_STRIKE.value("crit_mult")),
-    };
-
 ability! { ALPHA_WOLF_COMMAND_AURA = "alpha_wolf_command_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
@@ -1941,28 +1451,6 @@ ability! { ALPHA_WOLF_COMMAND_AURA = "alpha_wolf_command_aura", B::PASSIVE;
     ("bonus_damage_pct", [20000]),
     ("radius", [1200000]),
 }
-
-/// The numbers of `alpha_wolf_command_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct AlphaWolfCommandAuraValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub bonus_damage_pct: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ALPHA_WOLF_COMMAND_AURA_V: AlphaWolfCommandAuraValues =
-    AlphaWolfCommandAuraValues {
-        max_level: ScriptValue::of(ALPHA_WOLF_COMMAND_AURA.value("MaxLevel")),
-        is_breakable: ScriptValue::of(ALPHA_WOLF_COMMAND_AURA.value("IsBreakable")),
-        ability_cast_animation_slot: ScriptValue::of(
-            ALPHA_WOLF_COMMAND_AURA.value("AbilityCastAnimationSlot"),
-        ),
-        bonus_damage_pct: ScriptValue::of(ALPHA_WOLF_COMMAND_AURA.value("bonus_damage_pct")),
-        radius: ScriptValue::of(ALPHA_WOLF_COMMAND_AURA.value("radius")),
-    };
 
 ability! { SATYR_TRICKSTER_PURGE = "satyr_trickster_purge", B::UNIT_TARGET;
     ("MaxLevel", [1000]),
@@ -1981,47 +1469,6 @@ ability! { SATYR_TRICKSTER_PURGE = "satyr_trickster_purge", B::UNIT_TARGET;
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `satyr_trickster_purge`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct SatyrTricksterPurgeValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub purge_rate: ScriptValue,
-    pub duration: ScriptValue,
-    pub base_slow: ScriptValue,
-    pub summon_damage: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const SATYR_TRICKSTER_PURGE_V: SatyrTricksterPurgeValues = SatyrTricksterPurgeValues {
-    max_level: ScriptValue::of(SATYR_TRICKSTER_PURGE.value("MaxLevel")),
-    ability_cast_range: ScriptValue::of(SATYR_TRICKSTER_PURGE.value("AbilityCastRange")),
-    ability_cast_point: ScriptValue::of(SATYR_TRICKSTER_PURGE.value("AbilityCastPoint")),
-    ability_cooldown: ScriptValue::of(SATYR_TRICKSTER_PURGE.value("AbilityCooldown")),
-    ability_mana_cost: ScriptValue::of(SATYR_TRICKSTER_PURGE.value("AbilityManaCost")),
-    ability_cast_animation_slot: ScriptValue::of(
-        SATYR_TRICKSTER_PURGE.value("AbilityCastAnimationSlot"),
-    ),
-    purge_rate: ScriptValue::of(SATYR_TRICKSTER_PURGE.value("purge_rate")),
-    duration: ScriptValue::of(SATYR_TRICKSTER_PURGE.value("duration")),
-    base_slow: ScriptValue::of(SATYR_TRICKSTER_PURGE.value("base_slow")),
-    summon_damage: ScriptValue::of(SATYR_TRICKSTER_PURGE.value("summon_damage")),
-    neutral_chance_to_cast: ScriptValue::of(SATYR_TRICKSTER_PURGE.value("neutral_chance_to_cast")),
-    neutral_cast_attempt_cooldown: ScriptValue::of(
-        SATYR_TRICKSTER_PURGE.value("neutral_cast_attempt_cooldown"),
-    ),
-    ability_cast_backswing: ScriptValue::of(SATYR_TRICKSTER_PURGE.value("AbilityCastBackswing")),
-    is_breakable: ScriptValue::of(SATYR_TRICKSTER_PURGE.value("IsBreakable")),
-};
-
 ability! { SATYR_SOULSTEALER_MANA_BURN = "satyr_soulstealer_mana_burn", B::UNIT_TARGET;
     ("MaxLevel", [1000]),
     ("AbilityCastRange", [600000]),
@@ -2035,40 +1482,6 @@ ability! { SATYR_SOULSTEALER_MANA_BURN = "satyr_soulstealer_mana_burn", B::UNIT_
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `satyr_soulstealer_mana_burn`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct SatyrSoulstealerManaBurnValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub burn_amount: ScriptValue,
-    pub int_multiplier: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const SATYR_SOULSTEALER_MANA_BURN_V: SatyrSoulstealerManaBurnValues =
-    SatyrSoulstealerManaBurnValues {
-        max_level: ScriptValue::of(SATYR_SOULSTEALER_MANA_BURN.value("MaxLevel")),
-        ability_cast_range: ScriptValue::of(SATYR_SOULSTEALER_MANA_BURN.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(SATYR_SOULSTEALER_MANA_BURN.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(SATYR_SOULSTEALER_MANA_BURN.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(SATYR_SOULSTEALER_MANA_BURN.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            SATYR_SOULSTEALER_MANA_BURN.value("AbilityCastAnimationSlot"),
-        ),
-        burn_amount: ScriptValue::of(SATYR_SOULSTEALER_MANA_BURN.value("burn_amount")),
-        int_multiplier: ScriptValue::of(SATYR_SOULSTEALER_MANA_BURN.value("int_multiplier")),
-        ability_cast_backswing: ScriptValue::of(
-            SATYR_SOULSTEALER_MANA_BURN.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(SATYR_SOULSTEALER_MANA_BURN.value("IsBreakable")),
-    };
-
 ability! { FOREST_TROLL_HIGH_PRIEST_MANA_AURA = "forest_troll_high_priest_mana_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
@@ -2077,30 +1490,6 @@ ability! { FOREST_TROLL_HIGH_PRIEST_MANA_AURA = "forest_troll_high_priest_mana_a
     ("radius", [1200000]),
     ("allow_multiple", [0]),
 }
-
-/// The numbers of `forest_troll_high_priest_mana_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ForestTrollHighPriestManaAuraValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub mana_regen: ScriptValue,
-    pub radius: ScriptValue,
-    pub allow_multiple: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FOREST_TROLL_HIGH_PRIEST_MANA_AURA_V: ForestTrollHighPriestManaAuraValues =
-    ForestTrollHighPriestManaAuraValues {
-        max_level: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_MANA_AURA.value("MaxLevel")),
-        ability_cast_animation_slot: ScriptValue::of(
-            FOREST_TROLL_HIGH_PRIEST_MANA_AURA.value("AbilityCastAnimationSlot"),
-        ),
-        is_breakable: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_MANA_AURA.value("IsBreakable")),
-        mana_regen: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_MANA_AURA.value("mana_regen")),
-        radius: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_MANA_AURA.value("radius")),
-        allow_multiple: ScriptValue::of(FOREST_TROLL_HIGH_PRIEST_MANA_AURA.value("allow_multiple")),
-    };
 
 ability! { SATYR_HELLCALLER_SHOCKWAVE = "satyr_hellcaller_shockwave", B::UNIT_TARGET.and(B::POINT);
     ("MaxLevel", [1000]),
@@ -2120,54 +1509,6 @@ ability! { SATYR_HELLCALLER_SHOCKWAVE = "satyr_hellcaller_shockwave", B::UNIT_TA
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `satyr_hellcaller_shockwave`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct SatyrHellcallerShockwaveValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_damage: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub speed: ScriptValue,
-    pub radius_start: ScriptValue,
-    pub radius_end: ScriptValue,
-    pub distance: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const SATYR_HELLCALLER_SHOCKWAVE_V: SatyrHellcallerShockwaveValues =
-    SatyrHellcallerShockwaveValues {
-        max_level: ScriptValue::of(SATYR_HELLCALLER_SHOCKWAVE.value("MaxLevel")),
-        ability_cast_range: ScriptValue::of(SATYR_HELLCALLER_SHOCKWAVE.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(SATYR_HELLCALLER_SHOCKWAVE.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(SATYR_HELLCALLER_SHOCKWAVE.value("AbilityCooldown")),
-        ability_damage: ScriptValue::of(SATYR_HELLCALLER_SHOCKWAVE.value("AbilityDamage")),
-        ability_mana_cost: ScriptValue::of(SATYR_HELLCALLER_SHOCKWAVE.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            SATYR_HELLCALLER_SHOCKWAVE.value("AbilityCastAnimationSlot"),
-        ),
-        speed: ScriptValue::of(SATYR_HELLCALLER_SHOCKWAVE.value("speed")),
-        radius_start: ScriptValue::of(SATYR_HELLCALLER_SHOCKWAVE.value("radius_start")),
-        radius_end: ScriptValue::of(SATYR_HELLCALLER_SHOCKWAVE.value("radius_end")),
-        distance: ScriptValue::of(SATYR_HELLCALLER_SHOCKWAVE.value("distance")),
-        neutral_chance_to_cast: ScriptValue::of(
-            SATYR_HELLCALLER_SHOCKWAVE.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            SATYR_HELLCALLER_SHOCKWAVE.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            SATYR_HELLCALLER_SHOCKWAVE.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(SATYR_HELLCALLER_SHOCKWAVE.value("IsBreakable")),
-    };
-
 ability! { SATYR_HELLCALLER_UNHOLY_AURA = "satyr_hellcaller_unholy_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
@@ -2175,28 +1516,6 @@ ability! { SATYR_HELLCALLER_UNHOLY_AURA = "satyr_hellcaller_unholy_aura", B::PAS
     ("health_regen", [3000, 5000, 7000, 11000]),
     ("radius", [1200000]),
 }
-
-/// The numbers of `satyr_hellcaller_unholy_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct SatyrHellcallerUnholyAuraValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub health_regen: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const SATYR_HELLCALLER_UNHOLY_AURA_V: SatyrHellcallerUnholyAuraValues =
-    SatyrHellcallerUnholyAuraValues {
-        max_level: ScriptValue::of(SATYR_HELLCALLER_UNHOLY_AURA.value("MaxLevel")),
-        ability_cast_animation_slot: ScriptValue::of(
-            SATYR_HELLCALLER_UNHOLY_AURA.value("AbilityCastAnimationSlot"),
-        ),
-        is_breakable: ScriptValue::of(SATYR_HELLCALLER_UNHOLY_AURA.value("IsBreakable")),
-        health_regen: ScriptValue::of(SATYR_HELLCALLER_UNHOLY_AURA.value("health_regen")),
-        radius: ScriptValue::of(SATYR_HELLCALLER_UNHOLY_AURA.value("radius")),
-    };
 
 ability! { OGRE_BRUISER_OGRE_SMASH = "ogre_bruiser_ogre_smash", B::POINT.and(B::CAN_SELF_CAST).and(B::DONT_RESUME_MOVEMENT);
     ("MaxLevel", [1000]),
@@ -2217,56 +1536,6 @@ ability! { OGRE_BRUISER_OGRE_SMASH = "ogre_bruiser_ogre_smash", B::POINT.and(B::
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `ogre_bruiser_ogre_smash`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct OgreBruiserOgreSmashValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub radius: ScriptValue,
-    pub damage: ScriptValue,
-    pub damage_pct: ScriptValue,
-    pub hero_stun_duration: ScriptValue,
-    pub player_cast_point: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub reach: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const OGRE_BRUISER_OGRE_SMASH_V: OgreBruiserOgreSmashValues =
-    OgreBruiserOgreSmashValues {
-        max_level: ScriptValue::of(OGRE_BRUISER_OGRE_SMASH.value("MaxLevel")),
-        ability_cast_point: ScriptValue::of(OGRE_BRUISER_OGRE_SMASH.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(OGRE_BRUISER_OGRE_SMASH.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(OGRE_BRUISER_OGRE_SMASH.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            OGRE_BRUISER_OGRE_SMASH.value("AbilityCastAnimationSlot"),
-        ),
-        radius: ScriptValue::of(OGRE_BRUISER_OGRE_SMASH.value("radius")),
-        damage: ScriptValue::of(OGRE_BRUISER_OGRE_SMASH.value("damage")),
-        damage_pct: ScriptValue::of(OGRE_BRUISER_OGRE_SMASH.value("damage_pct")),
-        hero_stun_duration: ScriptValue::of(OGRE_BRUISER_OGRE_SMASH.value("hero_stun_duration")),
-        player_cast_point: ScriptValue::of(OGRE_BRUISER_OGRE_SMASH.value("player_cast_point")),
-        neutral_chance_to_cast: ScriptValue::of(
-            OGRE_BRUISER_OGRE_SMASH.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            OGRE_BRUISER_OGRE_SMASH.value("neutral_cast_attempt_cooldown"),
-        ),
-        reach: ScriptValue::of(OGRE_BRUISER_OGRE_SMASH.value("reach")),
-        ability_cast_backswing: ScriptValue::of(
-            OGRE_BRUISER_OGRE_SMASH.value("AbilityCastBackswing"),
-        ),
-        ability_cast_range: ScriptValue::of(OGRE_BRUISER_OGRE_SMASH.value("AbilityCastRange")),
-        is_breakable: ScriptValue::of(OGRE_BRUISER_OGRE_SMASH.value("IsBreakable")),
-    };
-
 ability! { OGRE_MAGI_FROST_ARMOR = "ogre_magi_frost_armor", B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK);
     ("MaxLevel", [1000]),
     ("AbilityCastRange", [800000]),
@@ -2282,43 +1551,6 @@ ability! { OGRE_MAGI_FROST_ARMOR = "ogre_magi_frost_armor", B::UNIT_TARGET.and(B
     ("AbilityCastBackswing", [500]),
     ("IsBreakable", [0]),
 }
-
-/// The numbers of `ogre_magi_frost_armor`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct OgreMagiFrostArmorValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub armor_bonus: ScriptValue,
-    pub duration: ScriptValue,
-    pub movespeed_slow: ScriptValue,
-    pub attackspeed_slow: ScriptValue,
-    pub slow_duration: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const OGRE_MAGI_FROST_ARMOR_V: OgreMagiFrostArmorValues = OgreMagiFrostArmorValues {
-    max_level: ScriptValue::of(OGRE_MAGI_FROST_ARMOR.value("MaxLevel")),
-    ability_cast_range: ScriptValue::of(OGRE_MAGI_FROST_ARMOR.value("AbilityCastRange")),
-    ability_cast_point: ScriptValue::of(OGRE_MAGI_FROST_ARMOR.value("AbilityCastPoint")),
-    ability_cooldown: ScriptValue::of(OGRE_MAGI_FROST_ARMOR.value("AbilityCooldown")),
-    ability_mana_cost: ScriptValue::of(OGRE_MAGI_FROST_ARMOR.value("AbilityManaCost")),
-    ability_cast_animation_slot: ScriptValue::of(
-        OGRE_MAGI_FROST_ARMOR.value("AbilityCastAnimationSlot"),
-    ),
-    armor_bonus: ScriptValue::of(OGRE_MAGI_FROST_ARMOR.value("armor_bonus")),
-    duration: ScriptValue::of(OGRE_MAGI_FROST_ARMOR.value("duration")),
-    movespeed_slow: ScriptValue::of(OGRE_MAGI_FROST_ARMOR.value("movespeed_slow")),
-    attackspeed_slow: ScriptValue::of(OGRE_MAGI_FROST_ARMOR.value("attackspeed_slow")),
-    slow_duration: ScriptValue::of(OGRE_MAGI_FROST_ARMOR.value("slow_duration")),
-    ability_cast_backswing: ScriptValue::of(OGRE_MAGI_FROST_ARMOR.value("AbilityCastBackswing")),
-    is_breakable: ScriptValue::of(OGRE_MAGI_FROST_ARMOR.value("IsBreakable")),
-};
 
 ability! { MUD_GOLEM_HURL_BIG_BOULDER = "mud_golem_hurl_big_boulder", B::POINT.and(B::AOE);
     ("AbilityCooldown", [15000]),
@@ -2338,54 +1570,6 @@ ability! { MUD_GOLEM_HURL_BIG_BOULDER = "mud_golem_hurl_big_boulder", B::POINT.a
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `mud_golem_hurl_big_boulder`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct MudGolemHurlBigBoulderValues {
-    pub ability_cooldown: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub base_damage: ScriptValue,
-    pub impact_radius: ScriptValue,
-    pub stun_duration: ScriptValue,
-    pub min_travel_time: ScriptValue,
-    pub max_travel_time: ScriptValue,
-    pub duration: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const MUD_GOLEM_HURL_BIG_BOULDER_V: MudGolemHurlBigBoulderValues =
-    MudGolemHurlBigBoulderValues {
-        ability_cooldown: ScriptValue::of(MUD_GOLEM_HURL_BIG_BOULDER.value("AbilityCooldown")),
-        ability_cast_range: ScriptValue::of(MUD_GOLEM_HURL_BIG_BOULDER.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(MUD_GOLEM_HURL_BIG_BOULDER.value("AbilityCastPoint")),
-        ability_mana_cost: ScriptValue::of(MUD_GOLEM_HURL_BIG_BOULDER.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            MUD_GOLEM_HURL_BIG_BOULDER.value("AbilityCastAnimationSlot"),
-        ),
-        base_damage: ScriptValue::of(MUD_GOLEM_HURL_BIG_BOULDER.value("base_damage")),
-        impact_radius: ScriptValue::of(MUD_GOLEM_HURL_BIG_BOULDER.value("impact_radius")),
-        stun_duration: ScriptValue::of(MUD_GOLEM_HURL_BIG_BOULDER.value("stun_duration")),
-        min_travel_time: ScriptValue::of(MUD_GOLEM_HURL_BIG_BOULDER.value("min_travel_time")),
-        max_travel_time: ScriptValue::of(MUD_GOLEM_HURL_BIG_BOULDER.value("max_travel_time")),
-        duration: ScriptValue::of(MUD_GOLEM_HURL_BIG_BOULDER.value("duration")),
-        neutral_chance_to_cast: ScriptValue::of(
-            MUD_GOLEM_HURL_BIG_BOULDER.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            MUD_GOLEM_HURL_BIG_BOULDER.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            MUD_GOLEM_HURL_BIG_BOULDER.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(MUD_GOLEM_HURL_BIG_BOULDER.value("IsBreakable")),
-    };
-
 ability! { MUD_GOLEM_ROCK_DESTROY = "mud_golem_rock_destroy", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
@@ -2398,37 +1582,6 @@ ability! { MUD_GOLEM_ROCK_DESTROY = "mud_golem_rock_destroy", B::PASSIVE;
     ("shard_duration", [60000]),
     ("shard_amount", [2000, 2000, 3000, 3000]),
 }
-
-/// The numbers of `mud_golem_rock_destroy`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct MudGolemRockDestroyValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub radius: ScriptValue,
-    pub duration: ScriptValue,
-    pub movespeed: ScriptValue,
-    pub shard_health: ScriptValue,
-    pub shard_damage: ScriptValue,
-    pub shard_duration: ScriptValue,
-    pub shard_amount: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const MUD_GOLEM_ROCK_DESTROY_V: MudGolemRockDestroyValues = MudGolemRockDestroyValues {
-    max_level: ScriptValue::of(MUD_GOLEM_ROCK_DESTROY.value("MaxLevel")),
-    is_breakable: ScriptValue::of(MUD_GOLEM_ROCK_DESTROY.value("IsBreakable")),
-    ability_cast_animation_slot: ScriptValue::of(
-        MUD_GOLEM_ROCK_DESTROY.value("AbilityCastAnimationSlot"),
-    ),
-    radius: ScriptValue::of(MUD_GOLEM_ROCK_DESTROY.value("radius")),
-    duration: ScriptValue::of(MUD_GOLEM_ROCK_DESTROY.value("duration")),
-    movespeed: ScriptValue::of(MUD_GOLEM_ROCK_DESTROY.value("movespeed")),
-    shard_health: ScriptValue::of(MUD_GOLEM_ROCK_DESTROY.value("shard_health")),
-    shard_damage: ScriptValue::of(MUD_GOLEM_ROCK_DESTROY.value("shard_damage")),
-    shard_duration: ScriptValue::of(MUD_GOLEM_ROCK_DESTROY.value("shard_duration")),
-    shard_amount: ScriptValue::of(MUD_GOLEM_ROCK_DESTROY.value("shard_amount")),
-};
 
 ability! { MUD_GOLEM_HURL_BOULDER = "mud_golem_hurl_boulder", B::UNIT_TARGET;
     ("MaxLevel", [1000]),
@@ -2445,41 +1598,6 @@ ability! { MUD_GOLEM_HURL_BOULDER = "mud_golem_hurl_boulder", B::UNIT_TARGET;
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `mud_golem_hurl_boulder`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct MudGolemHurlBoulderValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub damage: ScriptValue,
-    pub damage_creeps: ScriptValue,
-    pub duration: ScriptValue,
-    pub speed: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const MUD_GOLEM_HURL_BOULDER_V: MudGolemHurlBoulderValues = MudGolemHurlBoulderValues {
-    max_level: ScriptValue::of(MUD_GOLEM_HURL_BOULDER.value("MaxLevel")),
-    ability_cast_range: ScriptValue::of(MUD_GOLEM_HURL_BOULDER.value("AbilityCastRange")),
-    ability_cooldown: ScriptValue::of(MUD_GOLEM_HURL_BOULDER.value("AbilityCooldown")),
-    ability_cast_point: ScriptValue::of(MUD_GOLEM_HURL_BOULDER.value("AbilityCastPoint")),
-    ability_mana_cost: ScriptValue::of(MUD_GOLEM_HURL_BOULDER.value("AbilityManaCost")),
-    ability_cast_animation_slot: ScriptValue::of(
-        MUD_GOLEM_HURL_BOULDER.value("AbilityCastAnimationSlot"),
-    ),
-    damage: ScriptValue::of(MUD_GOLEM_HURL_BOULDER.value("damage")),
-    damage_creeps: ScriptValue::of(MUD_GOLEM_HURL_BOULDER.value("damage_creeps")),
-    duration: ScriptValue::of(MUD_GOLEM_HURL_BOULDER.value("duration")),
-    speed: ScriptValue::of(MUD_GOLEM_HURL_BOULDER.value("speed")),
-    ability_cast_backswing: ScriptValue::of(MUD_GOLEM_HURL_BOULDER.value("AbilityCastBackswing")),
-    is_breakable: ScriptValue::of(MUD_GOLEM_HURL_BOULDER.value("IsBreakable")),
-};
-
 ability! { CENTAUR_KHAN_ENDURANCE_AURA = "centaur_khan_endurance_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
@@ -2488,30 +1606,6 @@ ability! { CENTAUR_KHAN_ENDURANCE_AURA = "centaur_khan_endurance_aura", B::PASSI
     ("radius", [1200000]),
 }
 
-/// The numbers of `centaur_khan_endurance_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct CentaurKhanEnduranceAuraValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const CENTAUR_KHAN_ENDURANCE_AURA_V: CentaurKhanEnduranceAuraValues =
-    CentaurKhanEnduranceAuraValues {
-        max_level: ScriptValue::of(CENTAUR_KHAN_ENDURANCE_AURA.value("MaxLevel")),
-        ability_cast_animation_slot: ScriptValue::of(
-            CENTAUR_KHAN_ENDURANCE_AURA.value("AbilityCastAnimationSlot"),
-        ),
-        is_breakable: ScriptValue::of(CENTAUR_KHAN_ENDURANCE_AURA.value("IsBreakable")),
-        bonus_attack_speed: ScriptValue::of(
-            CENTAUR_KHAN_ENDURANCE_AURA.value("bonus_attack_speed"),
-        ),
-        radius: ScriptValue::of(CENTAUR_KHAN_ENDURANCE_AURA.value("radius")),
-    };
-
 ability! { FURBOLG_ENRAGE_ATTACK_SPEED = "furbolg_enrage_attack_speed", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
@@ -2519,26 +1613,6 @@ ability! { FURBOLG_ENRAGE_ATTACK_SPEED = "furbolg_enrage_attack_speed", B::PASSI
     ("duration", [5000]),
     ("radius", [700000]),
 }
-
-/// The numbers of `furbolg_enrage_attack_speed`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct FurbolgEnrageAttackSpeedValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub bonus_aspd: ScriptValue,
-    pub duration: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FURBOLG_ENRAGE_ATTACK_SPEED_V: FurbolgEnrageAttackSpeedValues =
-    FurbolgEnrageAttackSpeedValues {
-        max_level: ScriptValue::of(FURBOLG_ENRAGE_ATTACK_SPEED.value("MaxLevel")),
-        is_breakable: ScriptValue::of(FURBOLG_ENRAGE_ATTACK_SPEED.value("IsBreakable")),
-        bonus_aspd: ScriptValue::of(FURBOLG_ENRAGE_ATTACK_SPEED.value("bonus_aspd")),
-        duration: ScriptValue::of(FURBOLG_ENRAGE_ATTACK_SPEED.value("duration")),
-        radius: ScriptValue::of(FURBOLG_ENRAGE_ATTACK_SPEED.value("radius")),
-    };
 
 ability! { POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP = "polar_furbolg_ursa_warrior_thunder_clap", B::NO_TARGET;
     ("MaxLevel", [1000]),
@@ -2558,66 +1632,6 @@ ability! { POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP = "polar_furbolg_ursa_warrior
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `polar_furbolg_ursa_warrior_thunder_clap`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct PolarFurbolgUrsaWarriorThunderClapValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_damage: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub radius: ScriptValue,
-    pub movespeed_slow: ScriptValue,
-    pub attackspeed_slow: ScriptValue,
-    pub duration: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP_V:
-    PolarFurbolgUrsaWarriorThunderClapValues = PolarFurbolgUrsaWarriorThunderClapValues {
-    max_level: ScriptValue::of(POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("MaxLevel")),
-    ability_cast_point: ScriptValue::of(
-        POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("AbilityCastPoint"),
-    ),
-    ability_cooldown: ScriptValue::of(
-        POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("AbilityCooldown"),
-    ),
-    ability_damage: ScriptValue::of(POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("AbilityDamage")),
-    ability_mana_cost: ScriptValue::of(
-        POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("AbilityManaCost"),
-    ),
-    ability_cast_animation_slot: ScriptValue::of(
-        POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("AbilityCastAnimationSlot"),
-    ),
-    radius: ScriptValue::of(POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("radius")),
-    movespeed_slow: ScriptValue::of(
-        POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("movespeed_slow"),
-    ),
-    attackspeed_slow: ScriptValue::of(
-        POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("attackspeed_slow"),
-    ),
-    duration: ScriptValue::of(POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("duration")),
-    neutral_chance_to_cast: ScriptValue::of(
-        POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("neutral_chance_to_cast"),
-    ),
-    neutral_cast_attempt_cooldown: ScriptValue::of(
-        POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("neutral_cast_attempt_cooldown"),
-    ),
-    ability_cast_backswing: ScriptValue::of(
-        POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("AbilityCastBackswing"),
-    ),
-    ability_cast_range: ScriptValue::of(
-        POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("AbilityCastRange"),
-    ),
-    is_breakable: ScriptValue::of(POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP.value("IsBreakable")),
-};
-
 ability! { FURBOLG_ENRAGE_DAMAGE = "furbolg_enrage_damage", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
@@ -2625,25 +1639,6 @@ ability! { FURBOLG_ENRAGE_DAMAGE = "furbolg_enrage_damage", B::PASSIVE;
     ("duration", [5000]),
     ("radius", [700000]),
 }
-
-/// The numbers of `furbolg_enrage_damage`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct FurbolgEnrageDamageValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub bonus_dmg_pct: ScriptValue,
-    pub duration: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FURBOLG_ENRAGE_DAMAGE_V: FurbolgEnrageDamageValues = FurbolgEnrageDamageValues {
-    max_level: ScriptValue::of(FURBOLG_ENRAGE_DAMAGE.value("MaxLevel")),
-    is_breakable: ScriptValue::of(FURBOLG_ENRAGE_DAMAGE.value("IsBreakable")),
-    bonus_dmg_pct: ScriptValue::of(FURBOLG_ENRAGE_DAMAGE.value("bonus_dmg_pct")),
-    duration: ScriptValue::of(FURBOLG_ENRAGE_DAMAGE.value("duration")),
-    radius: ScriptValue::of(FURBOLG_ENRAGE_DAMAGE.value("radius")),
-};
 
 ability! { ENRAGED_WILDKIN_TORNADO = "enraged_wildkin_tornado", B::POINT.and(B::CHANNELLED).and(B::UNIT_TARGET);
     ("MaxLevel", [1000]),
@@ -2662,54 +1657,6 @@ ability! { ENRAGED_WILDKIN_TORNADO = "enraged_wildkin_tornado", B::POINT.and(B::
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `enraged_wildkin_tornado`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct EnragedWildkinTornadoValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_channel_time: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub duration: ScriptValue,
-    pub linger_duration: ScriptValue,
-    pub tornado_base_movespeed: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ENRAGED_WILDKIN_TORNADO_V: EnragedWildkinTornadoValues =
-    EnragedWildkinTornadoValues {
-        max_level: ScriptValue::of(ENRAGED_WILDKIN_TORNADO.value("MaxLevel")),
-        ability_cast_range: ScriptValue::of(ENRAGED_WILDKIN_TORNADO.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(ENRAGED_WILDKIN_TORNADO.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(ENRAGED_WILDKIN_TORNADO.value("AbilityCooldown")),
-        ability_channel_time: ScriptValue::of(ENRAGED_WILDKIN_TORNADO.value("AbilityChannelTime")),
-        ability_mana_cost: ScriptValue::of(ENRAGED_WILDKIN_TORNADO.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            ENRAGED_WILDKIN_TORNADO.value("AbilityCastAnimationSlot"),
-        ),
-        duration: ScriptValue::of(ENRAGED_WILDKIN_TORNADO.value("duration")),
-        linger_duration: ScriptValue::of(ENRAGED_WILDKIN_TORNADO.value("linger_duration")),
-        tornado_base_movespeed: ScriptValue::of(
-            ENRAGED_WILDKIN_TORNADO.value("tornado_base_movespeed"),
-        ),
-        neutral_chance_to_cast: ScriptValue::of(
-            ENRAGED_WILDKIN_TORNADO.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            ENRAGED_WILDKIN_TORNADO.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            ENRAGED_WILDKIN_TORNADO.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(ENRAGED_WILDKIN_TORNADO.value("IsBreakable")),
-    };
-
 ability! { ENRAGED_WILDKIN_HURRICANE = "enraged_wildkin_hurricane", B::UNIT_TARGET.and(B::VECTOR_TARGETING).and(B::DONT_RESUME_MOVEMENT).and(B::ROOT_DISABLES);
     ("MaxLevel", [1000]),
     ("AbilityCastRange", [400000, 500000, 600000, 750000]),
@@ -2725,48 +1672,6 @@ ability! { ENRAGED_WILDKIN_HURRICANE = "enraged_wildkin_hurricane", B::UNIT_TARG
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `enraged_wildkin_hurricane`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct EnragedWildkinHurricaneValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub distance: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub speed: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ENRAGED_WILDKIN_HURRICANE_V: EnragedWildkinHurricaneValues =
-    EnragedWildkinHurricaneValues {
-        max_level: ScriptValue::of(ENRAGED_WILDKIN_HURRICANE.value("MaxLevel")),
-        ability_cast_range: ScriptValue::of(ENRAGED_WILDKIN_HURRICANE.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(ENRAGED_WILDKIN_HURRICANE.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(ENRAGED_WILDKIN_HURRICANE.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(ENRAGED_WILDKIN_HURRICANE.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            ENRAGED_WILDKIN_HURRICANE.value("AbilityCastAnimationSlot"),
-        ),
-        distance: ScriptValue::of(ENRAGED_WILDKIN_HURRICANE.value("distance")),
-        neutral_chance_to_cast: ScriptValue::of(
-            ENRAGED_WILDKIN_HURRICANE.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            ENRAGED_WILDKIN_HURRICANE.value("neutral_cast_attempt_cooldown"),
-        ),
-        speed: ScriptValue::of(ENRAGED_WILDKIN_HURRICANE.value("speed")),
-        ability_cast_backswing: ScriptValue::of(
-            ENRAGED_WILDKIN_HURRICANE.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(ENRAGED_WILDKIN_HURRICANE.value("IsBreakable")),
-    };
-
 ability! { ENRAGED_WILDKIN_TOUGHNESS_AURA = "enraged_wildkin_toughness_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
@@ -2774,28 +1679,6 @@ ability! { ENRAGED_WILDKIN_TOUGHNESS_AURA = "enraged_wildkin_toughness_aura", B:
     ("bonus_armor", [3000]),
     ("radius", [1200000]),
 }
-
-/// The numbers of `enraged_wildkin_toughness_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct EnragedWildkinToughnessAuraValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ENRAGED_WILDKIN_TOUGHNESS_AURA_V: EnragedWildkinToughnessAuraValues =
-    EnragedWildkinToughnessAuraValues {
-        max_level: ScriptValue::of(ENRAGED_WILDKIN_TOUGHNESS_AURA.value("MaxLevel")),
-        ability_cast_animation_slot: ScriptValue::of(
-            ENRAGED_WILDKIN_TOUGHNESS_AURA.value("AbilityCastAnimationSlot"),
-        ),
-        is_breakable: ScriptValue::of(ENRAGED_WILDKIN_TOUGHNESS_AURA.value("IsBreakable")),
-        bonus_armor: ScriptValue::of(ENRAGED_WILDKIN_TOUGHNESS_AURA.value("bonus_armor")),
-        radius: ScriptValue::of(ENRAGED_WILDKIN_TOUGHNESS_AURA.value("radius")),
-    };
 
 ability! { DARK_TROLL_WARLORD_ENSNARE = "dark_troll_warlord_ensnare", B::UNIT_TARGET;
     ("MaxLevel", [1000]),
@@ -2811,48 +1694,6 @@ ability! { DARK_TROLL_WARLORD_ENSNARE = "dark_troll_warlord_ensnare", B::UNIT_TA
     ("AbilityCastBackswing", [360]),
     ("IsBreakable", [0]),
 }
-
-/// The numbers of `dark_troll_warlord_ensnare`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct DarkTrollWarlordEnsnareValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub duration: ScriptValue,
-    pub net_speed: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const DARK_TROLL_WARLORD_ENSNARE_V: DarkTrollWarlordEnsnareValues =
-    DarkTrollWarlordEnsnareValues {
-        max_level: ScriptValue::of(DARK_TROLL_WARLORD_ENSNARE.value("MaxLevel")),
-        ability_cast_range: ScriptValue::of(DARK_TROLL_WARLORD_ENSNARE.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(DARK_TROLL_WARLORD_ENSNARE.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(DARK_TROLL_WARLORD_ENSNARE.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(DARK_TROLL_WARLORD_ENSNARE.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            DARK_TROLL_WARLORD_ENSNARE.value("AbilityCastAnimationSlot"),
-        ),
-        duration: ScriptValue::of(DARK_TROLL_WARLORD_ENSNARE.value("duration")),
-        net_speed: ScriptValue::of(DARK_TROLL_WARLORD_ENSNARE.value("net_speed")),
-        neutral_chance_to_cast: ScriptValue::of(
-            DARK_TROLL_WARLORD_ENSNARE.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            DARK_TROLL_WARLORD_ENSNARE.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            DARK_TROLL_WARLORD_ENSNARE.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(DARK_TROLL_WARLORD_ENSNARE.value("IsBreakable")),
-    };
 
 ability! { DARK_TROLL_WARLORD_RAISE_DEAD = "dark_troll_warlord_raise_dead", B::NO_TARGET;
     ("MaxLevel", [1000]),
@@ -2870,58 +1711,6 @@ ability! { DARK_TROLL_WARLORD_RAISE_DEAD = "dark_troll_warlord_raise_dead", B::N
     ("AbilityCastRange", [0]),
     ("IsBreakable", [0]),
 }
-
-/// The numbers of `dark_troll_warlord_raise_dead`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct DarkTrollWarlordRaiseDeadValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub duration: ScriptValue,
-    pub skeletons_created: ScriptValue,
-    pub skeletons_health: ScriptValue,
-    pub skeletons_damage: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const DARK_TROLL_WARLORD_RAISE_DEAD_V: DarkTrollWarlordRaiseDeadValues =
-    DarkTrollWarlordRaiseDeadValues {
-        max_level: ScriptValue::of(DARK_TROLL_WARLORD_RAISE_DEAD.value("MaxLevel")),
-        ability_cast_point: ScriptValue::of(
-            DARK_TROLL_WARLORD_RAISE_DEAD.value("AbilityCastPoint"),
-        ),
-        ability_cooldown: ScriptValue::of(DARK_TROLL_WARLORD_RAISE_DEAD.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(DARK_TROLL_WARLORD_RAISE_DEAD.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            DARK_TROLL_WARLORD_RAISE_DEAD.value("AbilityCastAnimationSlot"),
-        ),
-        duration: ScriptValue::of(DARK_TROLL_WARLORD_RAISE_DEAD.value("duration")),
-        skeletons_created: ScriptValue::of(
-            DARK_TROLL_WARLORD_RAISE_DEAD.value("skeletons_created"),
-        ),
-        skeletons_health: ScriptValue::of(DARK_TROLL_WARLORD_RAISE_DEAD.value("skeletons_health")),
-        skeletons_damage: ScriptValue::of(DARK_TROLL_WARLORD_RAISE_DEAD.value("skeletons_damage")),
-        neutral_chance_to_cast: ScriptValue::of(
-            DARK_TROLL_WARLORD_RAISE_DEAD.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            DARK_TROLL_WARLORD_RAISE_DEAD.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            DARK_TROLL_WARLORD_RAISE_DEAD.value("AbilityCastBackswing"),
-        ),
-        ability_cast_range: ScriptValue::of(
-            DARK_TROLL_WARLORD_RAISE_DEAD.value("AbilityCastRange"),
-        ),
-        is_breakable: ScriptValue::of(DARK_TROLL_WARLORD_RAISE_DEAD.value("IsBreakable")),
-    };
 
 ability! { BOTA_ODOBENUS_SNOWBALL_SHOT = "bota_odobenus_snowball_shot", B::UNIT_TARGET.and(B::IGNORE_BACKSWING);
     ("AbilityCooldown", [15000]),
@@ -2941,54 +1730,6 @@ ability! { BOTA_ODOBENUS_SNOWBALL_SHOT = "bota_odobenus_snowball_shot", B::UNIT_
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `bota_odobenus_snowball_shot`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct BotaOdobenusSnowballShotValues {
-    pub ability_cooldown: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub damage: ScriptValue,
-    pub bounces: ScriptValue,
-    pub bounce_range: ScriptValue,
-    pub duration: ScriptValue,
-    pub slow: ScriptValue,
-    pub bounce_delay: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const BOTA_ODOBENUS_SNOWBALL_SHOT_V: BotaOdobenusSnowballShotValues =
-    BotaOdobenusSnowballShotValues {
-        ability_cooldown: ScriptValue::of(BOTA_ODOBENUS_SNOWBALL_SHOT.value("AbilityCooldown")),
-        ability_cast_range: ScriptValue::of(BOTA_ODOBENUS_SNOWBALL_SHOT.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(BOTA_ODOBENUS_SNOWBALL_SHOT.value("AbilityCastPoint")),
-        ability_mana_cost: ScriptValue::of(BOTA_ODOBENUS_SNOWBALL_SHOT.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            BOTA_ODOBENUS_SNOWBALL_SHOT.value("AbilityCastAnimationSlot"),
-        ),
-        damage: ScriptValue::of(BOTA_ODOBENUS_SNOWBALL_SHOT.value("damage")),
-        bounces: ScriptValue::of(BOTA_ODOBENUS_SNOWBALL_SHOT.value("bounces")),
-        bounce_range: ScriptValue::of(BOTA_ODOBENUS_SNOWBALL_SHOT.value("bounce_range")),
-        duration: ScriptValue::of(BOTA_ODOBENUS_SNOWBALL_SHOT.value("duration")),
-        slow: ScriptValue::of(BOTA_ODOBENUS_SNOWBALL_SHOT.value("slow")),
-        bounce_delay: ScriptValue::of(BOTA_ODOBENUS_SNOWBALL_SHOT.value("bounce_delay")),
-        neutral_chance_to_cast: ScriptValue::of(
-            BOTA_ODOBENUS_SNOWBALL_SHOT.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            BOTA_ODOBENUS_SNOWBALL_SHOT.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            BOTA_ODOBENUS_SNOWBALL_SHOT.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(BOTA_ODOBENUS_SNOWBALL_SHOT.value("IsBreakable")),
-    };
-
 ability! { BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA = "black_drake_magic_amplification_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
@@ -2996,28 +1737,6 @@ ability! { BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA = "black_drake_magic_amplificati
     ("spell_amp", [5000, 6000, 7000, 9000]),
     ("radius", [1200000]),
 }
-
-/// The numbers of `black_drake_magic_amplification_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct BlackDrakeMagicAmplificationAuraValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub spell_amp: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA_V: BlackDrakeMagicAmplificationAuraValues =
-    BlackDrakeMagicAmplificationAuraValues {
-        max_level: ScriptValue::of(BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA.value("MaxLevel")),
-        is_breakable: ScriptValue::of(BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA.value("IsBreakable")),
-        ability_cast_animation_slot: ScriptValue::of(
-            BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA.value("AbilityCastAnimationSlot"),
-        ),
-        spell_amp: ScriptValue::of(BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA.value("spell_amp")),
-        radius: ScriptValue::of(BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA.value("radius")),
-    };
 
 ability! { BOTA_BLACK_DRAGON_SEARING_SWOOP = "bota_black_dragon_searing_swoop", B::POINT.and(B::AOE);
     ("MaxLevel", [1000]),
@@ -3042,76 +1761,6 @@ ability! { BOTA_BLACK_DRAGON_SEARING_SWOOP = "bota_black_dragon_searing_swoop", 
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `bota_black_dragon_searing_swoop`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct BotaBlackDragonSearingSwoopValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub radius: ScriptValue,
-    pub damage: ScriptValue,
-    pub duration: ScriptValue,
-    pub burn_interval: ScriptValue,
-    pub dive_length: ScriptValue,
-    pub dive_width: ScriptValue,
-    pub dive_duration: ScriptValue,
-    pub fireball_spacing: ScriptValue,
-    pub fireball_forward_offset: ScriptValue,
-    pub player_cast_point: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const BOTA_BLACK_DRAGON_SEARING_SWOOP_V: BotaBlackDragonSearingSwoopValues =
-    BotaBlackDragonSearingSwoopValues {
-        max_level: ScriptValue::of(BOTA_BLACK_DRAGON_SEARING_SWOOP.value("MaxLevel")),
-        ability_cast_range: ScriptValue::of(
-            BOTA_BLACK_DRAGON_SEARING_SWOOP.value("AbilityCastRange"),
-        ),
-        ability_cast_point: ScriptValue::of(
-            BOTA_BLACK_DRAGON_SEARING_SWOOP.value("AbilityCastPoint"),
-        ),
-        ability_cooldown: ScriptValue::of(BOTA_BLACK_DRAGON_SEARING_SWOOP.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(
-            BOTA_BLACK_DRAGON_SEARING_SWOOP.value("AbilityManaCost"),
-        ),
-        ability_cast_animation_slot: ScriptValue::of(
-            BOTA_BLACK_DRAGON_SEARING_SWOOP.value("AbilityCastAnimationSlot"),
-        ),
-        radius: ScriptValue::of(BOTA_BLACK_DRAGON_SEARING_SWOOP.value("radius")),
-        damage: ScriptValue::of(BOTA_BLACK_DRAGON_SEARING_SWOOP.value("damage")),
-        duration: ScriptValue::of(BOTA_BLACK_DRAGON_SEARING_SWOOP.value("duration")),
-        burn_interval: ScriptValue::of(BOTA_BLACK_DRAGON_SEARING_SWOOP.value("burn_interval")),
-        dive_length: ScriptValue::of(BOTA_BLACK_DRAGON_SEARING_SWOOP.value("dive_length")),
-        dive_width: ScriptValue::of(BOTA_BLACK_DRAGON_SEARING_SWOOP.value("dive_width")),
-        dive_duration: ScriptValue::of(BOTA_BLACK_DRAGON_SEARING_SWOOP.value("dive_duration")),
-        fireball_spacing: ScriptValue::of(
-            BOTA_BLACK_DRAGON_SEARING_SWOOP.value("fireball_spacing"),
-        ),
-        fireball_forward_offset: ScriptValue::of(
-            BOTA_BLACK_DRAGON_SEARING_SWOOP.value("fireball_forward_offset"),
-        ),
-        player_cast_point: ScriptValue::of(
-            BOTA_BLACK_DRAGON_SEARING_SWOOP.value("player_cast_point"),
-        ),
-        neutral_chance_to_cast: ScriptValue::of(
-            BOTA_BLACK_DRAGON_SEARING_SWOOP.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            BOTA_BLACK_DRAGON_SEARING_SWOOP.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            BOTA_BLACK_DRAGON_SEARING_SWOOP.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(BOTA_BLACK_DRAGON_SEARING_SWOOP.value("IsBreakable")),
-    };
-
 ability! { BLACK_DRAGON_SPLASH_ATTACK = "black_dragon_splash_attack", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
@@ -3119,28 +1768,6 @@ ability! { BLACK_DRAGON_SPLASH_ATTACK = "black_dragon_splash_attack", B::PASSIVE
     ("range", [250000]),
     ("damage_percent", [100000]),
 }
-
-/// The numbers of `black_dragon_splash_attack`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct BlackDragonSplashAttackValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub range: ScriptValue,
-    pub damage_percent: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const BLACK_DRAGON_SPLASH_ATTACK_V: BlackDragonSplashAttackValues =
-    BlackDragonSplashAttackValues {
-        max_level: ScriptValue::of(BLACK_DRAGON_SPLASH_ATTACK.value("MaxLevel")),
-        is_breakable: ScriptValue::of(BLACK_DRAGON_SPLASH_ATTACK.value("IsBreakable")),
-        ability_cast_animation_slot: ScriptValue::of(
-            BLACK_DRAGON_SPLASH_ATTACK.value("AbilityCastAnimationSlot"),
-        ),
-        range: ScriptValue::of(BLACK_DRAGON_SPLASH_ATTACK.value("range")),
-        damage_percent: ScriptValue::of(BLACK_DRAGON_SPLASH_ATTACK.value("damage_percent")),
-    };
 
 ability! { BLACK_DRAGON_DRAGONHIDE_AURA = "black_dragon_dragonhide_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
@@ -3150,28 +1777,6 @@ ability! { BLACK_DRAGON_DRAGONHIDE_AURA = "black_dragon_dragonhide_aura", B::PAS
     ("radius", [1200000]),
 }
 
-/// The numbers of `black_dragon_dragonhide_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct BlackDragonDragonhideAuraValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const BLACK_DRAGON_DRAGONHIDE_AURA_V: BlackDragonDragonhideAuraValues =
-    BlackDragonDragonhideAuraValues {
-        max_level: ScriptValue::of(BLACK_DRAGON_DRAGONHIDE_AURA.value("MaxLevel")),
-        ability_cast_animation_slot: ScriptValue::of(
-            BLACK_DRAGON_DRAGONHIDE_AURA.value("AbilityCastAnimationSlot"),
-        ),
-        is_breakable: ScriptValue::of(BLACK_DRAGON_DRAGONHIDE_AURA.value("IsBreakable")),
-        bonus_armor: ScriptValue::of(BLACK_DRAGON_DRAGONHIDE_AURA.value("bonus_armor")),
-        radius: ScriptValue::of(BLACK_DRAGON_DRAGONHIDE_AURA.value("radius")),
-    };
-
 ability! { ANCIENT_ROCK_GOLEM_WEAKENING_AURA = "ancient_rock_golem_weakening_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
@@ -3179,30 +1784,6 @@ ability! { ANCIENT_ROCK_GOLEM_WEAKENING_AURA = "ancient_rock_golem_weakening_aur
     ("armor_reduction", [3000, 4000, 5000, 6000]),
     ("radius", [1200000]),
 }
-
-/// The numbers of `ancient_rock_golem_weakening_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct AncientRockGolemWeakeningAuraValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub armor_reduction: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ANCIENT_ROCK_GOLEM_WEAKENING_AURA_V: AncientRockGolemWeakeningAuraValues =
-    AncientRockGolemWeakeningAuraValues {
-        max_level: ScriptValue::of(ANCIENT_ROCK_GOLEM_WEAKENING_AURA.value("MaxLevel")),
-        is_breakable: ScriptValue::of(ANCIENT_ROCK_GOLEM_WEAKENING_AURA.value("IsBreakable")),
-        ability_cast_animation_slot: ScriptValue::of(
-            ANCIENT_ROCK_GOLEM_WEAKENING_AURA.value("AbilityCastAnimationSlot"),
-        ),
-        armor_reduction: ScriptValue::of(
-            ANCIENT_ROCK_GOLEM_WEAKENING_AURA.value("armor_reduction"),
-        ),
-        radius: ScriptValue::of(ANCIENT_ROCK_GOLEM_WEAKENING_AURA.value("radius")),
-    };
 
 ability! { GRANITE_GOLEM_HP_AURA = "granite_golem_hp_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
@@ -3212,27 +1793,6 @@ ability! { GRANITE_GOLEM_HP_AURA = "granite_golem_hp_aura", B::PASSIVE;
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `granite_golem_hp_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct GraniteGolemHpAuraValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub bonus_hp: ScriptValue,
-    pub radius: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const GRANITE_GOLEM_HP_AURA_V: GraniteGolemHpAuraValues = GraniteGolemHpAuraValues {
-    max_level: ScriptValue::of(GRANITE_GOLEM_HP_AURA.value("MaxLevel")),
-    ability_cast_animation_slot: ScriptValue::of(
-        GRANITE_GOLEM_HP_AURA.value("AbilityCastAnimationSlot"),
-    ),
-    bonus_hp: ScriptValue::of(GRANITE_GOLEM_HP_AURA.value("bonus_hp")),
-    radius: ScriptValue::of(GRANITE_GOLEM_HP_AURA.value("radius")),
-    is_breakable: ScriptValue::of(GRANITE_GOLEM_HP_AURA.value("IsBreakable")),
-};
-
 ability! { BIG_THUNDER_LIZARD_WARDRUMS_AURA = "big_thunder_lizard_wardrums_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
@@ -3241,30 +1801,6 @@ ability! { BIG_THUNDER_LIZARD_WARDRUMS_AURA = "big_thunder_lizard_wardrums_aura"
     ("accuracy", [40000, 43000, 46000, 51000]),
     ("radius", [1200000]),
 }
-
-/// The numbers of `big_thunder_lizard_wardrums_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct BigThunderLizardWardrumsAuraValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub speed_bonus: ScriptValue,
-    pub accuracy: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const BIG_THUNDER_LIZARD_WARDRUMS_AURA_V: BigThunderLizardWardrumsAuraValues =
-    BigThunderLizardWardrumsAuraValues {
-        max_level: ScriptValue::of(BIG_THUNDER_LIZARD_WARDRUMS_AURA.value("MaxLevel")),
-        ability_cast_animation_slot: ScriptValue::of(
-            BIG_THUNDER_LIZARD_WARDRUMS_AURA.value("AbilityCastAnimationSlot"),
-        ),
-        is_breakable: ScriptValue::of(BIG_THUNDER_LIZARD_WARDRUMS_AURA.value("IsBreakable")),
-        speed_bonus: ScriptValue::of(BIG_THUNDER_LIZARD_WARDRUMS_AURA.value("speed_bonus")),
-        accuracy: ScriptValue::of(BIG_THUNDER_LIZARD_WARDRUMS_AURA.value("accuracy")),
-        radius: ScriptValue::of(BIG_THUNDER_LIZARD_WARDRUMS_AURA.value("radius")),
-    };
 
 ability! { BIG_THUNDER_LIZARD_SLAM = "big_thunder_lizard_slam", B::NO_TARGET;
     ("MaxLevel", [1000]),
@@ -3286,56 +1822,6 @@ ability! { BIG_THUNDER_LIZARD_SLAM = "big_thunder_lizard_slam", B::NO_TARGET;
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `big_thunder_lizard_slam`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct BigThunderLizardSlamValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_damage: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub radius: ScriptValue,
-    pub base_radius: ScriptValue,
-    pub radius_increment_per_pulse: ScriptValue,
-    pub pulse_count: ScriptValue,
-    pub pulse_interval: ScriptValue,
-    pub movespeed_slow: ScriptValue,
-    pub attack_slow_tooltip: ScriptValue,
-    pub duration: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const BIG_THUNDER_LIZARD_SLAM_V: BigThunderLizardSlamValues =
-    BigThunderLizardSlamValues {
-        max_level: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("MaxLevel")),
-        ability_cast_point: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("AbilityCooldown")),
-        ability_damage: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("AbilityDamage")),
-        ability_mana_cost: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            BIG_THUNDER_LIZARD_SLAM.value("AbilityCastAnimationSlot"),
-        ),
-        radius: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("radius")),
-        base_radius: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("base_radius")),
-        radius_increment_per_pulse: ScriptValue::of(
-            BIG_THUNDER_LIZARD_SLAM.value("radius_increment_per_pulse"),
-        ),
-        pulse_count: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("pulse_count")),
-        pulse_interval: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("pulse_interval")),
-        movespeed_slow: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("movespeed_slow")),
-        attack_slow_tooltip: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("attack_slow_tooltip")),
-        duration: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("duration")),
-        ability_cast_backswing: ScriptValue::of(
-            BIG_THUNDER_LIZARD_SLAM.value("AbilityCastBackswing"),
-        ),
-        ability_cast_range: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("AbilityCastRange")),
-        is_breakable: ScriptValue::of(BIG_THUNDER_LIZARD_SLAM.value("IsBreakable")),
-    };
-
 ability! { BIG_THUNDER_LIZARD_FRENZY = "big_thunder_lizard_frenzy", B::UNIT_TARGET;
     ("MaxLevel", [1000]),
     ("AbilityCastRange", [900000]),
@@ -3349,40 +1835,6 @@ ability! { BIG_THUNDER_LIZARD_FRENZY = "big_thunder_lizard_frenzy", B::UNIT_TARG
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `big_thunder_lizard_frenzy`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct BigThunderLizardFrenzyValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub attackspeed_bonus: ScriptValue,
-    pub duration: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const BIG_THUNDER_LIZARD_FRENZY_V: BigThunderLizardFrenzyValues =
-    BigThunderLizardFrenzyValues {
-        max_level: ScriptValue::of(BIG_THUNDER_LIZARD_FRENZY.value("MaxLevel")),
-        ability_cast_range: ScriptValue::of(BIG_THUNDER_LIZARD_FRENZY.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(BIG_THUNDER_LIZARD_FRENZY.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(BIG_THUNDER_LIZARD_FRENZY.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(BIG_THUNDER_LIZARD_FRENZY.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            BIG_THUNDER_LIZARD_FRENZY.value("AbilityCastAnimationSlot"),
-        ),
-        attackspeed_bonus: ScriptValue::of(BIG_THUNDER_LIZARD_FRENZY.value("attackspeed_bonus")),
-        duration: ScriptValue::of(BIG_THUNDER_LIZARD_FRENZY.value("duration")),
-        ability_cast_backswing: ScriptValue::of(
-            BIG_THUNDER_LIZARD_FRENZY.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(BIG_THUNDER_LIZARD_FRENZY.value("IsBreakable")),
-    };
-
 ability! { FROSTBITTEN_GOLEM_TIME_WARP_AURA = "frostbitten_golem_time_warp_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
@@ -3390,28 +1842,6 @@ ability! { FROSTBITTEN_GOLEM_TIME_WARP_AURA = "frostbitten_golem_time_warp_aura"
     ("bonus_cdr", [8000, 9000, 10000, 11000]),
     ("radius", [1200000]),
 }
-
-/// The numbers of `frostbitten_golem_time_warp_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct FrostbittenGolemTimeWarpAuraValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub bonus_cdr: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FROSTBITTEN_GOLEM_TIME_WARP_AURA_V: FrostbittenGolemTimeWarpAuraValues =
-    FrostbittenGolemTimeWarpAuraValues {
-        max_level: ScriptValue::of(FROSTBITTEN_GOLEM_TIME_WARP_AURA.value("MaxLevel")),
-        is_breakable: ScriptValue::of(FROSTBITTEN_GOLEM_TIME_WARP_AURA.value("IsBreakable")),
-        ability_cast_animation_slot: ScriptValue::of(
-            FROSTBITTEN_GOLEM_TIME_WARP_AURA.value("AbilityCastAnimationSlot"),
-        ),
-        bonus_cdr: ScriptValue::of(FROSTBITTEN_GOLEM_TIME_WARP_AURA.value("bonus_cdr")),
-        radius: ScriptValue::of(FROSTBITTEN_GOLEM_TIME_WARP_AURA.value("radius")),
-    };
 
 ability! { ICE_SHAMAN_INCENDIARY_BOMB = "ice_shaman_incendiary_bomb", B::UNIT_TARGET;
     ("AbilityCastRange", [700000, 725000, 750000, 800000]),
@@ -3429,54 +1859,6 @@ ability! { ICE_SHAMAN_INCENDIARY_BOMB = "ice_shaman_incendiary_bomb", B::UNIT_TA
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `ice_shaman_incendiary_bomb`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct IceShamanIncendiaryBombValues {
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub duration: ScriptValue,
-    pub burn_damage: ScriptValue,
-    pub building_damage_pct: ScriptValue,
-    pub health_threshold_pct: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ICE_SHAMAN_INCENDIARY_BOMB_V: IceShamanIncendiaryBombValues =
-    IceShamanIncendiaryBombValues {
-        ability_cast_range: ScriptValue::of(ICE_SHAMAN_INCENDIARY_BOMB.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(ICE_SHAMAN_INCENDIARY_BOMB.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(ICE_SHAMAN_INCENDIARY_BOMB.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(ICE_SHAMAN_INCENDIARY_BOMB.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            ICE_SHAMAN_INCENDIARY_BOMB.value("AbilityCastAnimationSlot"),
-        ),
-        duration: ScriptValue::of(ICE_SHAMAN_INCENDIARY_BOMB.value("duration")),
-        burn_damage: ScriptValue::of(ICE_SHAMAN_INCENDIARY_BOMB.value("burn_damage")),
-        building_damage_pct: ScriptValue::of(
-            ICE_SHAMAN_INCENDIARY_BOMB.value("building_damage_pct"),
-        ),
-        health_threshold_pct: ScriptValue::of(
-            ICE_SHAMAN_INCENDIARY_BOMB.value("health_threshold_pct"),
-        ),
-        neutral_chance_to_cast: ScriptValue::of(
-            ICE_SHAMAN_INCENDIARY_BOMB.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            ICE_SHAMAN_INCENDIARY_BOMB.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            ICE_SHAMAN_INCENDIARY_BOMB.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(ICE_SHAMAN_INCENDIARY_BOMB.value("IsBreakable")),
-    };
-
 ability! { SPAWNLORD_AURA = "spawnlord_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
@@ -3485,27 +1867,6 @@ ability! { SPAWNLORD_AURA = "spawnlord_aura", B::PASSIVE;
     ("hp_regen", [9000, 10000, 11000, 12000]),
     ("radius", [1200000]),
 }
-
-/// The numbers of `spawnlord_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct SpawnlordAuraValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub lifesteal: ScriptValue,
-    pub hp_regen: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const SPAWNLORD_AURA_V: SpawnlordAuraValues = SpawnlordAuraValues {
-    max_level: ScriptValue::of(SPAWNLORD_AURA.value("MaxLevel")),
-    ability_cast_animation_slot: ScriptValue::of(SPAWNLORD_AURA.value("AbilityCastAnimationSlot")),
-    is_breakable: ScriptValue::of(SPAWNLORD_AURA.value("IsBreakable")),
-    lifesteal: ScriptValue::of(SPAWNLORD_AURA.value("lifesteal")),
-    hp_regen: ScriptValue::of(SPAWNLORD_AURA.value("hp_regen")),
-    radius: ScriptValue::of(SPAWNLORD_AURA.value("radius")),
-};
 
 ability! { SPAWNLORD_MASTER_STOMP = "spawnlord_master_stomp", B::NO_TARGET;
     ("MaxLevel", [1000]),
@@ -3524,52 +1885,6 @@ ability! { SPAWNLORD_MASTER_STOMP = "spawnlord_master_stomp", B::NO_TARGET;
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `spawnlord_master_stomp`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct SpawnlordMasterStompValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub radius: ScriptValue,
-    pub damage: ScriptValue,
-    pub duration: ScriptValue,
-    pub armor_reduction_pct: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const SPAWNLORD_MASTER_STOMP_V: SpawnlordMasterStompValues =
-    SpawnlordMasterStompValues {
-        max_level: ScriptValue::of(SPAWNLORD_MASTER_STOMP.value("MaxLevel")),
-        ability_cast_point: ScriptValue::of(SPAWNLORD_MASTER_STOMP.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(SPAWNLORD_MASTER_STOMP.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(SPAWNLORD_MASTER_STOMP.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            SPAWNLORD_MASTER_STOMP.value("AbilityCastAnimationSlot"),
-        ),
-        radius: ScriptValue::of(SPAWNLORD_MASTER_STOMP.value("radius")),
-        damage: ScriptValue::of(SPAWNLORD_MASTER_STOMP.value("damage")),
-        duration: ScriptValue::of(SPAWNLORD_MASTER_STOMP.value("duration")),
-        armor_reduction_pct: ScriptValue::of(SPAWNLORD_MASTER_STOMP.value("armor_reduction_pct")),
-        neutral_chance_to_cast: ScriptValue::of(
-            SPAWNLORD_MASTER_STOMP.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            SPAWNLORD_MASTER_STOMP.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            SPAWNLORD_MASTER_STOMP.value("AbilityCastBackswing"),
-        ),
-        ability_cast_range: ScriptValue::of(SPAWNLORD_MASTER_STOMP.value("AbilityCastRange")),
-        is_breakable: ScriptValue::of(SPAWNLORD_MASTER_STOMP.value("IsBreakable")),
-    };
-
 ability! { SPAWNLORD_MASTER_FREEZE = "spawnlord_master_freeze", B::UNIT_TARGET.and(B::AUTOCAST).and(B::ATTACK);
     ("MaxLevel", [1000]),
     ("AbilityCooldown", [15000]),
@@ -3582,38 +1897,6 @@ ability! { SPAWNLORD_MASTER_FREEZE = "spawnlord_master_freeze", B::UNIT_TARGET.a
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `spawnlord_master_freeze`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct SpawnlordMasterFreezeValues {
-    pub max_level: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub duration: ScriptValue,
-    pub damage: ScriptValue,
-    pub tick_interval: ScriptValue,
-    pub health_threshold_pct: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const SPAWNLORD_MASTER_FREEZE_V: SpawnlordMasterFreezeValues =
-    SpawnlordMasterFreezeValues {
-        max_level: ScriptValue::of(SPAWNLORD_MASTER_FREEZE.value("MaxLevel")),
-        ability_cooldown: ScriptValue::of(SPAWNLORD_MASTER_FREEZE.value("AbilityCooldown")),
-        ability_cast_range: ScriptValue::of(SPAWNLORD_MASTER_FREEZE.value("AbilityCastRange")),
-        ability_cast_animation_slot: ScriptValue::of(
-            SPAWNLORD_MASTER_FREEZE.value("AbilityCastAnimationSlot"),
-        ),
-        duration: ScriptValue::of(SPAWNLORD_MASTER_FREEZE.value("duration")),
-        damage: ScriptValue::of(SPAWNLORD_MASTER_FREEZE.value("damage")),
-        tick_interval: ScriptValue::of(SPAWNLORD_MASTER_FREEZE.value("tick_interval")),
-        health_threshold_pct: ScriptValue::of(
-            SPAWNLORD_MASTER_FREEZE.value("health_threshold_pct"),
-        ),
-        is_breakable: ScriptValue::of(SPAWNLORD_MASTER_FREEZE.value("IsBreakable")),
-    };
-
 ability! { FROGMEN_RIVERBORN_AURA = "frogmen_riverborn_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
@@ -3622,32 +1905,6 @@ ability! { FROGMEN_RIVERBORN_AURA = "frogmen_riverborn_aura", B::PASSIVE;
     ("bonus_outgoing_damage", [10000, 12000, 14000, 16000]),
     ("radius", [1200000]),
 }
-
-/// The numbers of `frogmen_riverborn_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct FrogmenRiverbornAuraValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub bonus_movement_speed: ScriptValue,
-    pub bonus_outgoing_damage: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FROGMEN_RIVERBORN_AURA_V: FrogmenRiverbornAuraValues =
-    FrogmenRiverbornAuraValues {
-        max_level: ScriptValue::of(FROGMEN_RIVERBORN_AURA.value("MaxLevel")),
-        ability_cast_animation_slot: ScriptValue::of(
-            FROGMEN_RIVERBORN_AURA.value("AbilityCastAnimationSlot"),
-        ),
-        is_breakable: ScriptValue::of(FROGMEN_RIVERBORN_AURA.value("IsBreakable")),
-        bonus_movement_speed: ScriptValue::of(FROGMEN_RIVERBORN_AURA.value("bonus_movement_speed")),
-        bonus_outgoing_damage: ScriptValue::of(
-            FROGMEN_RIVERBORN_AURA.value("bonus_outgoing_damage"),
-        ),
-        radius: ScriptValue::of(FROGMEN_RIVERBORN_AURA.value("radius")),
-    };
 
 ability! { FROGMEN_ARM_OF_THE_DEEP = "frogmen_arm_of_the_deep", B::POINT.and(B::IGNORE_BACKSWING);
     ("AbilityCastRange", [275000]),
@@ -3668,55 +1925,6 @@ ability! { FROGMEN_ARM_OF_THE_DEEP = "frogmen_arm_of_the_deep", B::POINT.and(B::
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `frogmen_arm_of_the_deep`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct FrogmenArmOfTheDeepValues {
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub projectile_width: ScriptValue,
-    pub damage: ScriptValue,
-    pub duration: ScriptValue,
-    pub range: ScriptValue,
-    pub speed: ScriptValue,
-    pub neutral_shared_cooldown: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub neutral_shared_radius: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FROGMEN_ARM_OF_THE_DEEP_V: FrogmenArmOfTheDeepValues = FrogmenArmOfTheDeepValues {
-    ability_cast_range: ScriptValue::of(FROGMEN_ARM_OF_THE_DEEP.value("AbilityCastRange")),
-    ability_cast_point: ScriptValue::of(FROGMEN_ARM_OF_THE_DEEP.value("AbilityCastPoint")),
-    ability_cast_animation_slot: ScriptValue::of(
-        FROGMEN_ARM_OF_THE_DEEP.value("AbilityCastAnimationSlot"),
-    ),
-    ability_cooldown: ScriptValue::of(FROGMEN_ARM_OF_THE_DEEP.value("AbilityCooldown")),
-    ability_mana_cost: ScriptValue::of(FROGMEN_ARM_OF_THE_DEEP.value("AbilityManaCost")),
-    projectile_width: ScriptValue::of(FROGMEN_ARM_OF_THE_DEEP.value("projectile_width")),
-    damage: ScriptValue::of(FROGMEN_ARM_OF_THE_DEEP.value("damage")),
-    duration: ScriptValue::of(FROGMEN_ARM_OF_THE_DEEP.value("duration")),
-    range: ScriptValue::of(FROGMEN_ARM_OF_THE_DEEP.value("range")),
-    speed: ScriptValue::of(FROGMEN_ARM_OF_THE_DEEP.value("speed")),
-    neutral_shared_cooldown: ScriptValue::of(
-        FROGMEN_ARM_OF_THE_DEEP.value("neutral_shared_cooldown"),
-    ),
-    neutral_chance_to_cast: ScriptValue::of(
-        FROGMEN_ARM_OF_THE_DEEP.value("neutral_chance_to_cast"),
-    ),
-    neutral_cast_attempt_cooldown: ScriptValue::of(
-        FROGMEN_ARM_OF_THE_DEEP.value("neutral_cast_attempt_cooldown"),
-    ),
-    neutral_shared_radius: ScriptValue::of(FROGMEN_ARM_OF_THE_DEEP.value("neutral_shared_radius")),
-    ability_cast_backswing: ScriptValue::of(FROGMEN_ARM_OF_THE_DEEP.value("AbilityCastBackswing")),
-    is_breakable: ScriptValue::of(FROGMEN_ARM_OF_THE_DEEP.value("IsBreakable")),
-};
-
 ability! { FROGMEN_TENDRILS_OF_THE_DEEP = "frogmen_tendrils_of_the_deep", B::POINT.and(B::IGNORE_BACKSWING);
     ("AbilityCastRange", [300000]),
     ("AbilityCastPoint", [300]),
@@ -3735,58 +1943,6 @@ ability! { FROGMEN_TENDRILS_OF_THE_DEEP = "frogmen_tendrils_of_the_deep", B::POI
     ("AbilityCastBackswing", [0]),
     ("IsBreakable", [0]),
 }
-
-/// The numbers of `frogmen_tendrils_of_the_deep`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct FrogmenTendrilsOfTheDeepValues {
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub projectile_width: ScriptValue,
-    pub damage: ScriptValue,
-    pub duration: ScriptValue,
-    pub range: ScriptValue,
-    pub speed: ScriptValue,
-    pub yaw_offset: ScriptValue,
-    pub neutral_shared_cooldown: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FROGMEN_TENDRILS_OF_THE_DEEP_V: FrogmenTendrilsOfTheDeepValues =
-    FrogmenTendrilsOfTheDeepValues {
-        ability_cast_range: ScriptValue::of(FROGMEN_TENDRILS_OF_THE_DEEP.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(FROGMEN_TENDRILS_OF_THE_DEEP.value("AbilityCastPoint")),
-        ability_cast_animation_slot: ScriptValue::of(
-            FROGMEN_TENDRILS_OF_THE_DEEP.value("AbilityCastAnimationSlot"),
-        ),
-        ability_cooldown: ScriptValue::of(FROGMEN_TENDRILS_OF_THE_DEEP.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(FROGMEN_TENDRILS_OF_THE_DEEP.value("AbilityManaCost")),
-        projectile_width: ScriptValue::of(FROGMEN_TENDRILS_OF_THE_DEEP.value("projectile_width")),
-        damage: ScriptValue::of(FROGMEN_TENDRILS_OF_THE_DEEP.value("damage")),
-        duration: ScriptValue::of(FROGMEN_TENDRILS_OF_THE_DEEP.value("duration")),
-        range: ScriptValue::of(FROGMEN_TENDRILS_OF_THE_DEEP.value("range")),
-        speed: ScriptValue::of(FROGMEN_TENDRILS_OF_THE_DEEP.value("speed")),
-        yaw_offset: ScriptValue::of(FROGMEN_TENDRILS_OF_THE_DEEP.value("yaw_offset")),
-        neutral_shared_cooldown: ScriptValue::of(
-            FROGMEN_TENDRILS_OF_THE_DEEP.value("neutral_shared_cooldown"),
-        ),
-        neutral_chance_to_cast: ScriptValue::of(
-            FROGMEN_TENDRILS_OF_THE_DEEP.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            FROGMEN_TENDRILS_OF_THE_DEEP.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            FROGMEN_TENDRILS_OF_THE_DEEP.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(FROGMEN_TENDRILS_OF_THE_DEEP.value("IsBreakable")),
-    };
 
 ability! { FROGMEN_CONGREGATION_OF_THE_DEEP = "frogmen_congregation_of_the_deep", B::NO_TARGET;
     ("AbilityCastRange", [0]),
@@ -3808,72 +1964,6 @@ ability! { FROGMEN_CONGREGATION_OF_THE_DEEP = "frogmen_congregation_of_the_deep"
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `frogmen_congregation_of_the_deep`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct FrogmenCongregationOfTheDeepValues {
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub projectile_width: ScriptValue,
-    pub damage: ScriptValue,
-    pub duration: ScriptValue,
-    pub range: ScriptValue,
-    pub speed: ScriptValue,
-    pub projectile_count: ScriptValue,
-    pub neutral_shared_cooldown: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub spread_angle: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FROGMEN_CONGREGATION_OF_THE_DEEP_V: FrogmenCongregationOfTheDeepValues =
-    FrogmenCongregationOfTheDeepValues {
-        ability_cast_range: ScriptValue::of(
-            FROGMEN_CONGREGATION_OF_THE_DEEP.value("AbilityCastRange"),
-        ),
-        ability_cast_point: ScriptValue::of(
-            FROGMEN_CONGREGATION_OF_THE_DEEP.value("AbilityCastPoint"),
-        ),
-        ability_cast_animation_slot: ScriptValue::of(
-            FROGMEN_CONGREGATION_OF_THE_DEEP.value("AbilityCastAnimationSlot"),
-        ),
-        ability_cooldown: ScriptValue::of(
-            FROGMEN_CONGREGATION_OF_THE_DEEP.value("AbilityCooldown"),
-        ),
-        ability_mana_cost: ScriptValue::of(
-            FROGMEN_CONGREGATION_OF_THE_DEEP.value("AbilityManaCost"),
-        ),
-        projectile_width: ScriptValue::of(
-            FROGMEN_CONGREGATION_OF_THE_DEEP.value("projectile_width"),
-        ),
-        damage: ScriptValue::of(FROGMEN_CONGREGATION_OF_THE_DEEP.value("damage")),
-        duration: ScriptValue::of(FROGMEN_CONGREGATION_OF_THE_DEEP.value("duration")),
-        range: ScriptValue::of(FROGMEN_CONGREGATION_OF_THE_DEEP.value("range")),
-        speed: ScriptValue::of(FROGMEN_CONGREGATION_OF_THE_DEEP.value("speed")),
-        projectile_count: ScriptValue::of(
-            FROGMEN_CONGREGATION_OF_THE_DEEP.value("projectile_count"),
-        ),
-        neutral_shared_cooldown: ScriptValue::of(
-            FROGMEN_CONGREGATION_OF_THE_DEEP.value("neutral_shared_cooldown"),
-        ),
-        neutral_chance_to_cast: ScriptValue::of(
-            FROGMEN_CONGREGATION_OF_THE_DEEP.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            FROGMEN_CONGREGATION_OF_THE_DEEP.value("neutral_cast_attempt_cooldown"),
-        ),
-        spread_angle: ScriptValue::of(FROGMEN_CONGREGATION_OF_THE_DEEP.value("spread_angle")),
-        ability_cast_backswing: ScriptValue::of(
-            FROGMEN_CONGREGATION_OF_THE_DEEP.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(FROGMEN_CONGREGATION_OF_THE_DEEP.value("IsBreakable")),
-    };
-
 ability! { FROGMEN_WATER_BUBBLE_SMALL = "frogmen_water_bubble_small", B::UNIT_TARGET;
     ("AbilityCastRange", [550000]),
     ("AbilityCastPoint", [300]),
@@ -3887,46 +1977,6 @@ ability! { FROGMEN_WATER_BUBBLE_SMALL = "frogmen_water_bubble_small", B::UNIT_TA
     ("AbilityCastBackswing", [1100]),
     ("IsBreakable", [0]),
 }
-
-/// The numbers of `frogmen_water_bubble_small`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct FrogmenWaterBubbleSmallValues {
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub duration: ScriptValue,
-    pub damage_absorb: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FROGMEN_WATER_BUBBLE_SMALL_V: FrogmenWaterBubbleSmallValues =
-    FrogmenWaterBubbleSmallValues {
-        ability_cast_range: ScriptValue::of(FROGMEN_WATER_BUBBLE_SMALL.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(FROGMEN_WATER_BUBBLE_SMALL.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(FROGMEN_WATER_BUBBLE_SMALL.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(FROGMEN_WATER_BUBBLE_SMALL.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            FROGMEN_WATER_BUBBLE_SMALL.value("AbilityCastAnimationSlot"),
-        ),
-        duration: ScriptValue::of(FROGMEN_WATER_BUBBLE_SMALL.value("duration")),
-        damage_absorb: ScriptValue::of(FROGMEN_WATER_BUBBLE_SMALL.value("damage_absorb")),
-        neutral_chance_to_cast: ScriptValue::of(
-            FROGMEN_WATER_BUBBLE_SMALL.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            FROGMEN_WATER_BUBBLE_SMALL.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            FROGMEN_WATER_BUBBLE_SMALL.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(FROGMEN_WATER_BUBBLE_SMALL.value("IsBreakable")),
-    };
 
 ability! { FROGMEN_WATER_BUBBLE_MEDIUM = "frogmen_water_bubble_medium", B::UNIT_TARGET;
     ("AbilityCastRange", [550000]),
@@ -3942,48 +1992,6 @@ ability! { FROGMEN_WATER_BUBBLE_MEDIUM = "frogmen_water_bubble_medium", B::UNIT_
     ("AbilityCastBackswing", [1100]),
     ("IsBreakable", [0]),
 }
-
-/// The numbers of `frogmen_water_bubble_medium`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct FrogmenWaterBubbleMediumValues {
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub duration: ScriptValue,
-    pub heal_pct: ScriptValue,
-    pub damage_absorb: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FROGMEN_WATER_BUBBLE_MEDIUM_V: FrogmenWaterBubbleMediumValues =
-    FrogmenWaterBubbleMediumValues {
-        ability_cast_range: ScriptValue::of(FROGMEN_WATER_BUBBLE_MEDIUM.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(FROGMEN_WATER_BUBBLE_MEDIUM.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(FROGMEN_WATER_BUBBLE_MEDIUM.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(FROGMEN_WATER_BUBBLE_MEDIUM.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            FROGMEN_WATER_BUBBLE_MEDIUM.value("AbilityCastAnimationSlot"),
-        ),
-        duration: ScriptValue::of(FROGMEN_WATER_BUBBLE_MEDIUM.value("duration")),
-        heal_pct: ScriptValue::of(FROGMEN_WATER_BUBBLE_MEDIUM.value("heal_pct")),
-        damage_absorb: ScriptValue::of(FROGMEN_WATER_BUBBLE_MEDIUM.value("damage_absorb")),
-        neutral_chance_to_cast: ScriptValue::of(
-            FROGMEN_WATER_BUBBLE_MEDIUM.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            FROGMEN_WATER_BUBBLE_MEDIUM.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            FROGMEN_WATER_BUBBLE_MEDIUM.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(FROGMEN_WATER_BUBBLE_MEDIUM.value("IsBreakable")),
-    };
 
 ability! { FROGMEN_WATER_BUBBLE_LARGE = "frogmen_water_bubble_large", B::UNIT_TARGET;
     ("AbilityCastRange", [550000]),
@@ -4001,73 +2009,12 @@ ability! { FROGMEN_WATER_BUBBLE_LARGE = "frogmen_water_bubble_large", B::UNIT_TA
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `frogmen_water_bubble_large`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct FrogmenWaterBubbleLargeValues {
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub duration: ScriptValue,
-    pub radius: ScriptValue,
-    pub heal_pct: ScriptValue,
-    pub damage_absorb: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const FROGMEN_WATER_BUBBLE_LARGE_V: FrogmenWaterBubbleLargeValues =
-    FrogmenWaterBubbleLargeValues {
-        ability_cast_range: ScriptValue::of(FROGMEN_WATER_BUBBLE_LARGE.value("AbilityCastRange")),
-        ability_cast_point: ScriptValue::of(FROGMEN_WATER_BUBBLE_LARGE.value("AbilityCastPoint")),
-        ability_cooldown: ScriptValue::of(FROGMEN_WATER_BUBBLE_LARGE.value("AbilityCooldown")),
-        ability_mana_cost: ScriptValue::of(FROGMEN_WATER_BUBBLE_LARGE.value("AbilityManaCost")),
-        ability_cast_animation_slot: ScriptValue::of(
-            FROGMEN_WATER_BUBBLE_LARGE.value("AbilityCastAnimationSlot"),
-        ),
-        duration: ScriptValue::of(FROGMEN_WATER_BUBBLE_LARGE.value("duration")),
-        radius: ScriptValue::of(FROGMEN_WATER_BUBBLE_LARGE.value("radius")),
-        heal_pct: ScriptValue::of(FROGMEN_WATER_BUBBLE_LARGE.value("heal_pct")),
-        damage_absorb: ScriptValue::of(FROGMEN_WATER_BUBBLE_LARGE.value("damage_absorb")),
-        neutral_chance_to_cast: ScriptValue::of(
-            FROGMEN_WATER_BUBBLE_LARGE.value("neutral_chance_to_cast"),
-        ),
-        neutral_cast_attempt_cooldown: ScriptValue::of(
-            FROGMEN_WATER_BUBBLE_LARGE.value("neutral_cast_attempt_cooldown"),
-        ),
-        ability_cast_backswing: ScriptValue::of(
-            FROGMEN_WATER_BUBBLE_LARGE.value("AbilityCastBackswing"),
-        ),
-        is_breakable: ScriptValue::of(FROGMEN_WATER_BUBBLE_LARGE.value("IsBreakable")),
-    };
-
 ability! { HILL_TROLL_RALLY = "hill_troll_rally", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("radius", [1200000]),
     ("damage_bonus", [2000]),
 }
-
-/// The numbers of `hill_troll_rally`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct HillTrollRallyValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub radius: ScriptValue,
-    pub damage_bonus: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const HILL_TROLL_RALLY_V: HillTrollRallyValues = HillTrollRallyValues {
-    max_level: ScriptValue::of(HILL_TROLL_RALLY.value("MaxLevel")),
-    is_breakable: ScriptValue::of(HILL_TROLL_RALLY.value("IsBreakable")),
-    radius: ScriptValue::of(HILL_TROLL_RALLY.value("radius")),
-    damage_bonus: ScriptValue::of(HILL_TROLL_RALLY.value("damage_bonus")),
-};
 
 ability! { TORNADO_TEMPEST = "tornado_tempest", B::PASSIVE;
     ("MaxLevel", [1000]),
@@ -4081,35 +2028,6 @@ ability! { TORNADO_TEMPEST = "tornado_tempest", B::PASSIVE;
     ("tick_rate", [250]),
     ("IsBreakable", [0]),
 }
-
-/// The numbers of `tornado_tempest`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct TornadoTempestValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub far_radius: ScriptValue,
-    pub movespeed_slow: ScriptValue,
-    pub attackspeed_slow: ScriptValue,
-    pub near_radius: ScriptValue,
-    pub near_damage: ScriptValue,
-    pub far_damage: ScriptValue,
-    pub tick_rate: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const TORNADO_TEMPEST_V: TornadoTempestValues = TornadoTempestValues {
-    max_level: ScriptValue::of(TORNADO_TEMPEST.value("MaxLevel")),
-    ability_cast_animation_slot: ScriptValue::of(TORNADO_TEMPEST.value("AbilityCastAnimationSlot")),
-    far_radius: ScriptValue::of(TORNADO_TEMPEST.value("far_radius")),
-    movespeed_slow: ScriptValue::of(TORNADO_TEMPEST.value("movespeed_slow")),
-    attackspeed_slow: ScriptValue::of(TORNADO_TEMPEST.value("attackspeed_slow")),
-    near_radius: ScriptValue::of(TORNADO_TEMPEST.value("near_radius")),
-    near_damage: ScriptValue::of(TORNADO_TEMPEST.value("near_damage")),
-    far_damage: ScriptValue::of(TORNADO_TEMPEST.value("far_damage")),
-    tick_rate: ScriptValue::of(TORNADO_TEMPEST.value("tick_rate")),
-    is_breakable: ScriptValue::of(TORNADO_TEMPEST.value("IsBreakable")),
-};
 
 ability! { RADIGULL_EGGSTREMISM = "radigull_eggstremism", B::POINT.and(B::UNIT_TARGET);
     ("AbilityCastRange", [400000]),
@@ -4134,82 +2052,12 @@ ability! { RADIGULL_EGGSTREMISM = "radigull_eggstremism", B::POINT.and(B::UNIT_T
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `radigull_eggstremism`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct RadigullEggstremismValues {
-    pub ability_cast_range: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub egg_count: ScriptValue,
-    pub egg_distance: ScriptValue,
-    pub egg_spread_angle: ScriptValue,
-    pub fuse_duration: ScriptValue,
-    pub damage: ScriptValue,
-    pub radius: ScriptValue,
-    pub slow: ScriptValue,
-    pub slow_duration: ScriptValue,
-    pub health_threshold_pct: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub tooltip_egg_health: ScriptValue,
-    pub egg_reveal_delay: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const RADIGULL_EGGSTREMISM_V: RadigullEggstremismValues = RadigullEggstremismValues {
-    ability_cast_range: ScriptValue::of(RADIGULL_EGGSTREMISM.value("AbilityCastRange")),
-    ability_cast_point: ScriptValue::of(RADIGULL_EGGSTREMISM.value("AbilityCastPoint")),
-    ability_mana_cost: ScriptValue::of(RADIGULL_EGGSTREMISM.value("AbilityManaCost")),
-    ability_cooldown: ScriptValue::of(RADIGULL_EGGSTREMISM.value("AbilityCooldown")),
-    ability_cast_animation_slot: ScriptValue::of(
-        RADIGULL_EGGSTREMISM.value("AbilityCastAnimationSlot"),
-    ),
-    egg_count: ScriptValue::of(RADIGULL_EGGSTREMISM.value("egg_count")),
-    egg_distance: ScriptValue::of(RADIGULL_EGGSTREMISM.value("egg_distance")),
-    egg_spread_angle: ScriptValue::of(RADIGULL_EGGSTREMISM.value("egg_spread_angle")),
-    fuse_duration: ScriptValue::of(RADIGULL_EGGSTREMISM.value("fuse_duration")),
-    damage: ScriptValue::of(RADIGULL_EGGSTREMISM.value("damage")),
-    radius: ScriptValue::of(RADIGULL_EGGSTREMISM.value("radius")),
-    slow: ScriptValue::of(RADIGULL_EGGSTREMISM.value("slow")),
-    slow_duration: ScriptValue::of(RADIGULL_EGGSTREMISM.value("slow_duration")),
-    health_threshold_pct: ScriptValue::of(RADIGULL_EGGSTREMISM.value("health_threshold_pct")),
-    neutral_chance_to_cast: ScriptValue::of(RADIGULL_EGGSTREMISM.value("neutral_chance_to_cast")),
-    neutral_cast_attempt_cooldown: ScriptValue::of(
-        RADIGULL_EGGSTREMISM.value("neutral_cast_attempt_cooldown"),
-    ),
-    tooltip_egg_health: ScriptValue::of(RADIGULL_EGGSTREMISM.value("tooltip_egg_health")),
-    egg_reveal_delay: ScriptValue::of(RADIGULL_EGGSTREMISM.value("egg_reveal_delay")),
-    ability_cast_backswing: ScriptValue::of(RADIGULL_EGGSTREMISM.value("AbilityCastBackswing")),
-    is_breakable: ScriptValue::of(RADIGULL_EGGSTREMISM.value("IsBreakable")),
-};
-
 ability! { ODOBENUS_BLIGHT = "odobenus_blight", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("armor_reduction", [2000, 3000, 4000, 5000]),
     ("armor_reduction_duration", [4000]),
 }
-
-/// The numbers of `odobenus_blight`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct OdobenusBlightValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub armor_reduction: ScriptValue,
-    pub armor_reduction_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ODOBENUS_BLIGHT_V: OdobenusBlightValues = OdobenusBlightValues {
-    max_level: ScriptValue::of(ODOBENUS_BLIGHT.value("MaxLevel")),
-    is_breakable: ScriptValue::of(ODOBENUS_BLIGHT.value("IsBreakable")),
-    armor_reduction: ScriptValue::of(ODOBENUS_BLIGHT.value("armor_reduction")),
-    armor_reduction_duration: ScriptValue::of(ODOBENUS_BLIGHT.value("armor_reduction_duration")),
-};
 
 ability! { EIMERMOLE_MINERS_AURA = "eimermole_miners_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
@@ -4218,27 +2066,6 @@ ability! { EIMERMOLE_MINERS_AURA = "eimermole_miners_aura", B::PASSIVE;
     ("restoration_reduction", [20000]),
     ("radius", [1000000]),
 }
-
-/// The numbers of `eimermole_miners_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct EimermoleMinersAuraValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub restoration_reduction: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const EIMERMOLE_MINERS_AURA_V: EimermoleMinersAuraValues = EimermoleMinersAuraValues {
-    max_level: ScriptValue::of(EIMERMOLE_MINERS_AURA.value("MaxLevel")),
-    is_breakable: ScriptValue::of(EIMERMOLE_MINERS_AURA.value("IsBreakable")),
-    ability_cast_animation_slot: ScriptValue::of(
-        EIMERMOLE_MINERS_AURA.value("AbilityCastAnimationSlot"),
-    ),
-    restoration_reduction: ScriptValue::of(EIMERMOLE_MINERS_AURA.value("restoration_reduction")),
-    radius: ScriptValue::of(EIMERMOLE_MINERS_AURA.value("radius")),
-};
 
 ability! { EIMERMOLE_MINERS_SLAM = "eimermole_miners_slam", B::POINT.and(B::CAN_SELF_CAST).and(B::DONT_RESUME_MOVEMENT);
     ("MaxLevel", [1000]),
@@ -4258,51 +2085,6 @@ ability! { EIMERMOLE_MINERS_SLAM = "eimermole_miners_slam", B::POINT.and(B::CAN_
     ("AbilityCastRange", [0]),
     ("IsBreakable", [0]),
 }
-
-/// The numbers of `eimermole_miners_slam`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct EimermoleMinersSlamValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub radius: ScriptValue,
-    pub damage: ScriptValue,
-    pub slow_pct: ScriptValue,
-    pub slow_duration: ScriptValue,
-    pub pulse_count: ScriptValue,
-    pub pulse_interval: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const EIMERMOLE_MINERS_SLAM_V: EimermoleMinersSlamValues = EimermoleMinersSlamValues {
-    max_level: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("MaxLevel")),
-    ability_cast_point: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("AbilityCastPoint")),
-    ability_cooldown: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("AbilityCooldown")),
-    ability_mana_cost: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("AbilityManaCost")),
-    ability_cast_animation_slot: ScriptValue::of(
-        EIMERMOLE_MINERS_SLAM.value("AbilityCastAnimationSlot"),
-    ),
-    radius: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("radius")),
-    damage: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("damage")),
-    slow_pct: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("slow_pct")),
-    slow_duration: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("slow_duration")),
-    pulse_count: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("pulse_count")),
-    pulse_interval: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("pulse_interval")),
-    neutral_chance_to_cast: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("neutral_chance_to_cast")),
-    neutral_cast_attempt_cooldown: ScriptValue::of(
-        EIMERMOLE_MINERS_SLAM.value("neutral_cast_attempt_cooldown"),
-    ),
-    ability_cast_backswing: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("AbilityCastBackswing")),
-    ability_cast_range: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("AbilityCastRange")),
-    is_breakable: ScriptValue::of(EIMERMOLE_MINERS_SLAM.value("IsBreakable")),
-};
 
 ability! { OGRE_SEAL_FLOP = "ogre_seal_flop", B::NO_TARGET.and(B::ROOT_DISABLES);
     ("MaxLevel", [1000]),
@@ -4327,81 +2109,12 @@ ability! { OGRE_SEAL_FLOP = "ogre_seal_flop", B::NO_TARGET.and(B::ROOT_DISABLES)
     ("IsBreakable", [0]),
 }
 
-/// The numbers of `ogre_seal_flop`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct OgreSealFlopValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_point: ScriptValue,
-    pub ability_cooldown: ScriptValue,
-    pub ability_mana_cost: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub movement_turn_rate: ScriptValue,
-    pub leap_distance: ScriptValue,
-    pub leap_speed: ScriptValue,
-    pub leap_acceleration: ScriptValue,
-    pub radius: ScriptValue,
-    pub flop_damage: ScriptValue,
-    pub slow_duration: ScriptValue,
-    pub slow: ScriptValue,
-    pub max_bounces: ScriptValue,
-    pub player_cast_point: ScriptValue,
-    pub neutral_chance_to_cast: ScriptValue,
-    pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub ability_cast_backswing: ScriptValue,
-    pub ability_cast_range: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const OGRE_SEAL_FLOP_V: OgreSealFlopValues = OgreSealFlopValues {
-    max_level: ScriptValue::of(OGRE_SEAL_FLOP.value("MaxLevel")),
-    ability_cast_point: ScriptValue::of(OGRE_SEAL_FLOP.value("AbilityCastPoint")),
-    ability_cooldown: ScriptValue::of(OGRE_SEAL_FLOP.value("AbilityCooldown")),
-    ability_mana_cost: ScriptValue::of(OGRE_SEAL_FLOP.value("AbilityManaCost")),
-    ability_cast_animation_slot: ScriptValue::of(OGRE_SEAL_FLOP.value("AbilityCastAnimationSlot")),
-    movement_turn_rate: ScriptValue::of(OGRE_SEAL_FLOP.value("movement_turn_rate")),
-    leap_distance: ScriptValue::of(OGRE_SEAL_FLOP.value("leap_distance")),
-    leap_speed: ScriptValue::of(OGRE_SEAL_FLOP.value("leap_speed")),
-    leap_acceleration: ScriptValue::of(OGRE_SEAL_FLOP.value("leap_acceleration")),
-    radius: ScriptValue::of(OGRE_SEAL_FLOP.value("radius")),
-    flop_damage: ScriptValue::of(OGRE_SEAL_FLOP.value("flop_damage")),
-    slow_duration: ScriptValue::of(OGRE_SEAL_FLOP.value("slow_duration")),
-    slow: ScriptValue::of(OGRE_SEAL_FLOP.value("slow")),
-    max_bounces: ScriptValue::of(OGRE_SEAL_FLOP.value("max_bounces")),
-    player_cast_point: ScriptValue::of(OGRE_SEAL_FLOP.value("player_cast_point")),
-    neutral_chance_to_cast: ScriptValue::of(OGRE_SEAL_FLOP.value("neutral_chance_to_cast")),
-    neutral_cast_attempt_cooldown: ScriptValue::of(
-        OGRE_SEAL_FLOP.value("neutral_cast_attempt_cooldown"),
-    ),
-    ability_cast_backswing: ScriptValue::of(OGRE_SEAL_FLOP.value("AbilityCastBackswing")),
-    ability_cast_range: ScriptValue::of(OGRE_SEAL_FLOP.value("AbilityCastRange")),
-    is_breakable: ScriptValue::of(OGRE_SEAL_FLOP.value("IsBreakable")),
-};
-
 ability! { OGRE_SEAL_PUP_DISAPPROVAL_AURA = "ogre_seal_pup_disapproval_aura", B::PASSIVE;
     ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("movespeed_slow", [15000, 17000, 19000, 21000]),
     ("radius", [1200000]),
 }
-
-/// The numbers of `ogre_seal_pup_disapproval_aura`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct OgreSealPupDisapprovalAuraValues {
-    pub max_level: ScriptValue,
-    pub is_breakable: ScriptValue,
-    pub movespeed_slow: ScriptValue,
-    pub radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const OGRE_SEAL_PUP_DISAPPROVAL_AURA_V: OgreSealPupDisapprovalAuraValues =
-    OgreSealPupDisapprovalAuraValues {
-        max_level: ScriptValue::of(OGRE_SEAL_PUP_DISAPPROVAL_AURA.value("MaxLevel")),
-        is_breakable: ScriptValue::of(OGRE_SEAL_PUP_DISAPPROVAL_AURA.value("IsBreakable")),
-        movespeed_slow: ScriptValue::of(OGRE_SEAL_PUP_DISAPPROVAL_AURA.value("movespeed_slow")),
-        radius: ScriptValue::of(OGRE_SEAL_PUP_DISAPPROVAL_AURA.value("radius")),
-    };
 
 ability! { NEUTRAL_GOLD_UPGRADE_ABILITY = "neutral_gold_upgrade_ability", B::PASSIVE;
     ("MaxLevel", [1000]),
@@ -4413,34 +2126,6 @@ ability! { NEUTRAL_GOLD_UPGRADE_ABILITY = "neutral_gold_upgrade_ability", B::PAS
     ("model_scale", [1400]),
     ("IsBreakable", [0]),
 }
-
-/// The numbers of `neutral_gold_upgrade_ability`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct NeutralGoldUpgradeAbilityValues {
-    pub max_level: ScriptValue,
-    pub ability_cast_animation_slot: ScriptValue,
-    pub damage_pct: ScriptValue,
-    pub hp_pct: ScriptValue,
-    pub xp_bounty_pct: ScriptValue,
-    pub gold_bounty_pct: ScriptValue,
-    pub model_scale: ScriptValue,
-    pub is_breakable: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const NEUTRAL_GOLD_UPGRADE_ABILITY_V: NeutralGoldUpgradeAbilityValues =
-    NeutralGoldUpgradeAbilityValues {
-        max_level: ScriptValue::of(NEUTRAL_GOLD_UPGRADE_ABILITY.value("MaxLevel")),
-        ability_cast_animation_slot: ScriptValue::of(
-            NEUTRAL_GOLD_UPGRADE_ABILITY.value("AbilityCastAnimationSlot"),
-        ),
-        damage_pct: ScriptValue::of(NEUTRAL_GOLD_UPGRADE_ABILITY.value("damage_pct")),
-        hp_pct: ScriptValue::of(NEUTRAL_GOLD_UPGRADE_ABILITY.value("hp_pct")),
-        xp_bounty_pct: ScriptValue::of(NEUTRAL_GOLD_UPGRADE_ABILITY.value("xp_bounty_pct")),
-        gold_bounty_pct: ScriptValue::of(NEUTRAL_GOLD_UPGRADE_ABILITY.value("gold_bounty_pct")),
-        model_scale: ScriptValue::of(NEUTRAL_GOLD_UPGRADE_ABILITY.value("model_scale")),
-        is_breakable: ScriptValue::of(NEUTRAL_GOLD_UPGRADE_ABILITY.value("IsBreakable")),
-    };
 
 ability! { RETIRED_BERSERKER_TROLL_BREAK = "berserker_troll_break", B::PASSIVE;
     ("MaxLevel", [1000]),

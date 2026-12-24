@@ -50,22 +50,6 @@ pub fn field_name(key: &str) -> String {
     out
 }
 
-/// The fields of a row's values, one a key: [`field_name`] of each, a second key that comes to
-/// the name of an earlier one (`MaxLevel` beside `max_level`) taking `_2` after it.
-pub fn field_names<'a>(keys: impl Iterator<Item = &'a str>) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
-    for key in keys {
-        let mut name = field_name(key);
-        let mut count = 1;
-        while names.contains(&name) {
-            count += 1;
-            name = format!("{}_{count}", field_name(key));
-        }
-        names.push(name);
-    }
-    names
-}
-
 /// The struct of a row's values: its key in camel case with `Values` after it.
 pub fn struct_name(row_key: &str) -> String {
     let mut out: String = row_key

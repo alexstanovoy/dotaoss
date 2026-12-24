@@ -5,7 +5,6 @@ use std::fmt::Write;
 use heatel::keyvalues::Kv;
 
 use crate::dec::Milli;
-use crate::emit_values;
 use crate::install::Source;
 use crate::item::{self, Item};
 use crate::overrides::{self, OVERRIDES, PATCH};
@@ -127,7 +126,7 @@ fn header(build: &str) -> String {
         }
     }
     out.push_str(
-        "\nuse dotaoss_proto::ItemId;\n\nuse crate::{Behavior as B, Dec as D, DisassembleRule, Dispel, Immunity, ItemData, ItemLimits, Ms, ScriptValue, StockData, TargetFlags as F, TargetTeam, UnitTargets as T};\n",
+        "\nuse dotaoss_proto::ItemId;\n\nuse crate::{Behavior as B, Dec as D, DisassembleRule, Dispel, Immunity, ItemData, ItemLimits, Ms, StockData, TargetFlags as F, TargetTeam, UnitTargets as T};\n",
     );
     out
 }
@@ -231,52 +230,6 @@ fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Build])
     write_rules(out, row);
     write_lists(out, row, builds);
     out.push_str("    ..ItemData::DEFAULT\n};\n");
-    write_typed_values(out, row);
-}
-
-/// The row's numbers as typed values: one struct an item with one field a number, named for its
-/// key, so a rule names a number by a field the compiler checks rather than by a key matched
-/// while the game runs.
-fn write_typed_values(out: &mut String, row: &Item) {
-    let keys: Vec<String> = row
-        .values
-        .iter()
-        .map(|(name, _)| name.clone())
-        .chain(
-            row.curio
-                .iter()
-                .map(|(key, _)| format!("apply_curio_bonus_{key}")),
-        )
-        .collect();
-    let names: Vec<(String, String)> = emit_values::field_names(keys.iter().map(String::as_str))
-        .into_iter()
-        .zip(keys)
-        .collect();
-    if names.is_empty() {
-        return;
-    }
-    let structure = emit_values::struct_name(&row.key);
-    let _ = writeln!(
-        out,
-        "\n/// The numbers of `{}`, one field a key of its script.\n#[allow(dead_code)]\npub(crate) struct {structure} {{",
-        row.key
-    );
-    for (field, _) in &names {
-        let _ = writeln!(out, "    pub {field}: ScriptValue,");
-    }
-    let constant = row.key.to_uppercase();
-    let _ = writeln!(
-        out,
-        "}}\n\n#[allow(dead_code)]\npub(crate) const {}: {structure} = {structure} {{",
-        emit_values::const_name(&row.key)
-    );
-    for (field, name) in &names {
-        let _ = writeln!(
-            out,
-            "    {field}: ScriptValue::of({constant}.value(\"{name}\")),"
-        );
-    }
-    out.push_str("};\n");
 }
 
 /// How the item is used: its behaviour, cast and channel times, cooldown and costs.

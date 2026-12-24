@@ -5,16 +5,16 @@
 //! Read from client 7029 (Dec 11 2026).
 //!
 //! Where 7.42a is not the install (`tools/import_items/src/overrides.rs`):
-//! - `item_refresher` SharedCooldown refresher: Build 7029: Refresher Orb shares cooldown with Refresher Shard (absent from items.txt)
-//! - `item_refresher_shard` SharedCooldown refresher: Build 7029: Refresher Shard shares cooldown with Refresher Orb (absent from items.txt)
-//! - `item_ward_dispenser` Cooldown 0.5: Build 7029: Ward Dispenser enforces 0.5 s plant cooldown (items.txt omits AbilityCooldown on dispenser and holds 1.0 on individual wards)
+//! - `item_refresher` SharedCooldown refresher: Build 7029 vscript_oracle: casting Refresher Orb puts Refresher Shard on shared cooldown (absent from items.txt)
+//! - `item_refresher_shard` SharedCooldown refresher: Build 7029: Refresher Shard shares cooldown group with Refresher Orb (absent from items.txt)
+//! - `item_ward_dispenser` Cooldown 0.5: Build 7029 vscript_oracle: Ward Dispenser enforces 0.5 s plant cooldown (items.txt sets AbilityCooldown "0" on dispenser and "1.0" on individual wards)
 //! - `item_ward_dispenser` Value("bonus_health") : Dota 7.42a: Ward Dispenser grants no bonus health (items.txt retains a legacy 75)
 
 use dotaoss_proto::ItemId;
 
 use crate::{
     Behavior as B, Dec as D, DisassembleRule, Dispel, Immunity, ItemData, ItemLimits, Ms,
-    ScriptValue, StockData, TargetFlags as F, TargetTeam, UnitTargets as T,
+    StockData, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub(crate) const ITEM_BOOTS: ItemData = ItemData {
@@ -23,17 +23,6 @@ pub(crate) const ITEM_BOOTS: ItemData = ItemData {
     cost: 500,
     values: &[("bonus_movement_speed", &[D::of("45")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_boots`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBootsValues {
-    pub bonus_movement_speed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BOOTS_V: ItemBootsValues = ItemBootsValues {
-    bonus_movement_speed: ScriptValue::of(ITEM_BOOTS.value("bonus_movement_speed")),
 };
 
 pub(crate) const ITEM_CLARITY: ItemData = ItemData {
@@ -62,19 +51,6 @@ pub(crate) const ITEM_CLARITY: ItemData = ItemData {
         ("buff_duration", &[D::of("25")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_clarity`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemClarityValues {
-    pub mana_regen: ScriptValue,
-    pub buff_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CLARITY_V: ItemClarityValues = ItemClarityValues {
-    mana_regen: ScriptValue::of(ITEM_CLARITY.value("mana_regen")),
-    buff_duration: ScriptValue::of(ITEM_CLARITY.value("buff_duration")),
 };
 
 pub(crate) const ITEM_FLASK: ItemData = ItemData {
@@ -106,21 +82,6 @@ pub(crate) const ITEM_FLASK: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_flask`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemFlaskValues {
-    pub buff_duration: ScriptValue,
-    pub health_regen: ScriptValue,
-    pub break_on_hero_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_FLASK_V: ItemFlaskValues = ItemFlaskValues {
-    buff_duration: ScriptValue::of(ITEM_FLASK.value("buff_duration")),
-    health_regen: ScriptValue::of(ITEM_FLASK.value("health_regen")),
-    break_on_hero_damage: ScriptValue::of(ITEM_FLASK.value("break_on_hero_damage")),
-};
-
 pub(crate) const ITEM_BRANCHES: ItemData = ItemData {
     id: ItemId(3),
     key: "item_branches",
@@ -132,19 +93,6 @@ pub(crate) const ITEM_BRANCHES: ItemData = ItemData {
         ("tree_duration", &[D::of("20")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_branches`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBranchesValues {
-    pub bonus_all_stats: ScriptValue,
-    pub tree_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BRANCHES_V: ItemBranchesValues = ItemBranchesValues {
-    bonus_all_stats: ScriptValue::of(ITEM_BRANCHES.value("bonus_all_stats")),
-    tree_duration: ScriptValue::of(ITEM_BRANCHES.value("tree_duration")),
 };
 
 pub(crate) const ITEM_WARD_OBSERVER: ItemData = ItemData {
@@ -177,23 +125,6 @@ pub(crate) const ITEM_WARD_OBSERVER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_ward_observer`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemWardObserverValues {
-    pub lifetime: ScriptValue,
-    pub vision_range_tooltip: ScriptValue,
-    pub health: ScriptValue,
-    pub duration_minutes_tooltip: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_WARD_OBSERVER_V: ItemWardObserverValues = ItemWardObserverValues {
-    lifetime: ScriptValue::of(ITEM_WARD_OBSERVER.value("lifetime")),
-    vision_range_tooltip: ScriptValue::of(ITEM_WARD_OBSERVER.value("vision_range_tooltip")),
-    health: ScriptValue::of(ITEM_WARD_OBSERVER.value("health")),
-    duration_minutes_tooltip: ScriptValue::of(ITEM_WARD_OBSERVER.value("duration_minutes_tooltip")),
-};
-
 pub(crate) const ITEM_QUELLING_BLADE: ItemData = ItemData {
     id: ItemId(5),
     key: "item_quelling_blade",
@@ -209,21 +140,6 @@ pub(crate) const ITEM_QUELLING_BLADE: ItemData = ItemData {
         ("quelling_range_tooltip", &[D::of("350")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_quelling_blade`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemQuellingBladeValues {
-    pub damage_bonus: ScriptValue,
-    pub damage_bonus_ranged: ScriptValue,
-    pub quelling_range_tooltip: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_QUELLING_BLADE_V: ItemQuellingBladeValues = ItemQuellingBladeValues {
-    damage_bonus: ScriptValue::of(ITEM_QUELLING_BLADE.value("damage_bonus")),
-    damage_bonus_ranged: ScriptValue::of(ITEM_QUELLING_BLADE.value("damage_bonus_ranged")),
-    quelling_range_tooltip: ScriptValue::of(ITEM_QUELLING_BLADE.value("quelling_range_tooltip")),
 };
 
 pub(crate) const ITEM_WARD_SENTRY: ItemData = ItemData {
@@ -258,25 +174,6 @@ pub(crate) const ITEM_WARD_SENTRY: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_ward_sentry`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemWardSentryValues {
-    pub lifetime: ScriptValue,
-    pub vision_range: ScriptValue,
-    pub true_sight_range: ScriptValue,
-    pub health: ScriptValue,
-    pub duration_minutes_tooltip: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_WARD_SENTRY_V: ItemWardSentryValues = ItemWardSentryValues {
-    lifetime: ScriptValue::of(ITEM_WARD_SENTRY.value("lifetime")),
-    vision_range: ScriptValue::of(ITEM_WARD_SENTRY.value("vision_range")),
-    true_sight_range: ScriptValue::of(ITEM_WARD_SENTRY.value("true_sight_range")),
-    health: ScriptValue::of(ITEM_WARD_SENTRY.value("health")),
-    duration_minutes_tooltip: ScriptValue::of(ITEM_WARD_SENTRY.value("duration_minutes_tooltip")),
-};
-
 pub(crate) const ITEM_TANGO: ItemData = ItemData {
     id: ItemId(7),
     key: "item_tango",
@@ -300,21 +197,6 @@ pub(crate) const ITEM_TANGO: ItemData = ItemData {
         ("tooltip_charges", &[D::of("3")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_tango`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemTangoValues {
-    pub health_regen: ScriptValue,
-    pub buff_duration: ScriptValue,
-    pub tooltip_charges: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_TANGO_V: ItemTangoValues = ItemTangoValues {
-    health_regen: ScriptValue::of(ITEM_TANGO.value("health_regen")),
-    buff_duration: ScriptValue::of(ITEM_TANGO.value("buff_duration")),
-    tooltip_charges: ScriptValue::of(ITEM_TANGO.value("tooltip_charges")),
 };
 
 pub(crate) const ITEM_TPSCROLL: ItemData = ItemData {
@@ -344,40 +226,12 @@ pub(crate) const ITEM_TPSCROLL: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_tpscroll`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemTpscrollValues {
-    pub minimum_distance: ScriptValue,
-    pub maximum_distance: ScriptValue,
-    pub vision_radius: ScriptValue,
-    pub tooltip_channel_time: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_TPSCROLL_V: ItemTpscrollValues = ItemTpscrollValues {
-    minimum_distance: ScriptValue::of(ITEM_TPSCROLL.value("minimum_distance")),
-    maximum_distance: ScriptValue::of(ITEM_TPSCROLL.value("maximum_distance")),
-    vision_radius: ScriptValue::of(ITEM_TPSCROLL.value("vision_radius")),
-    tooltip_channel_time: ScriptValue::of(ITEM_TPSCROLL.value("tooltip_channel_time")),
-};
-
 pub(crate) const ITEM_CIRCLET: ItemData = ItemData {
     id: ItemId(9),
     key: "item_circlet",
     cost: 155,
     values: &[("bonus_all_stats", &[D::of("2")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_circlet`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemCircletValues {
-    pub bonus_all_stats: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CIRCLET_V: ItemCircletValues = ItemCircletValues {
-    bonus_all_stats: ScriptValue::of(ITEM_CIRCLET.value("bonus_all_stats")),
 };
 
 pub(crate) const ITEM_GAUNTLETS: ItemData = ItemData {
@@ -388,34 +242,12 @@ pub(crate) const ITEM_GAUNTLETS: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_gauntlets`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemGauntletsValues {
-    pub bonus_strength: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_GAUNTLETS_V: ItemGauntletsValues = ItemGauntletsValues {
-    bonus_strength: ScriptValue::of(ITEM_GAUNTLETS.value("bonus_strength")),
-};
-
 pub(crate) const ITEM_SLIPPERS: ItemData = ItemData {
     id: ItemId(11),
     key: "item_slippers",
     cost: 140,
     values: &[("bonus_agility", &[D::of("3")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_slippers`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSlippersValues {
-    pub bonus_agility: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SLIPPERS_V: ItemSlippersValues = ItemSlippersValues {
-    bonus_agility: ScriptValue::of(ITEM_SLIPPERS.value("bonus_agility")),
 };
 
 pub(crate) const ITEM_MANTLE: ItemData = ItemData {
@@ -426,34 +258,12 @@ pub(crate) const ITEM_MANTLE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_mantle`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMantleValues {
-    pub bonus_intellect: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MANTLE_V: ItemMantleValues = ItemMantleValues {
-    bonus_intellect: ScriptValue::of(ITEM_MANTLE.value("bonus_intellect")),
-};
-
 pub(crate) const ITEM_BELT_OF_STRENGTH: ItemData = ItemData {
     id: ItemId(13),
     key: "item_belt_of_strength",
     cost: 450,
     values: &[("bonus_strength", &[D::of("6")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_belt_of_strength`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBeltOfStrengthValues {
-    pub bonus_strength: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BELT_OF_STRENGTH_V: ItemBeltOfStrengthValues = ItemBeltOfStrengthValues {
-    bonus_strength: ScriptValue::of(ITEM_BELT_OF_STRENGTH.value("bonus_strength")),
 };
 
 pub(crate) const ITEM_BOOTS_OF_ELVES: ItemData = ItemData {
@@ -464,34 +274,12 @@ pub(crate) const ITEM_BOOTS_OF_ELVES: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_boots_of_elves`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBootsOfElvesValues {
-    pub bonus_agility: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BOOTS_OF_ELVES_V: ItemBootsOfElvesValues = ItemBootsOfElvesValues {
-    bonus_agility: ScriptValue::of(ITEM_BOOTS_OF_ELVES.value("bonus_agility")),
-};
-
 pub(crate) const ITEM_ROBE: ItemData = ItemData {
     id: ItemId(15),
     key: "item_robe",
     cost: 450,
     values: &[("bonus_intellect", &[D::of("6")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_robe`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRobeValues {
-    pub bonus_intellect: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ROBE_V: ItemRobeValues = ItemRobeValues {
-    bonus_intellect: ScriptValue::of(ITEM_ROBE.value("bonus_intellect")),
 };
 
 pub(crate) const ITEM_OGRE_AXE: ItemData = ItemData {
@@ -502,34 +290,12 @@ pub(crate) const ITEM_OGRE_AXE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_ogre_axe`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemOgreAxeValues {
-    pub bonus_strength: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_OGRE_AXE_V: ItemOgreAxeValues = ItemOgreAxeValues {
-    bonus_strength: ScriptValue::of(ITEM_OGRE_AXE.value("bonus_strength")),
-};
-
 pub(crate) const ITEM_BLADE_OF_ALACRITY: ItemData = ItemData {
     id: ItemId(17),
     key: "item_blade_of_alacrity",
     cost: 1000,
     values: &[("bonus_agility", &[D::of("10")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_blade_of_alacrity`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBladeOfAlacrityValues {
-    pub bonus_agility: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BLADE_OF_ALACRITY_V: ItemBladeOfAlacrityValues = ItemBladeOfAlacrityValues {
-    bonus_agility: ScriptValue::of(ITEM_BLADE_OF_ALACRITY.value("bonus_agility")),
 };
 
 pub(crate) const ITEM_STAFF_OF_WIZARDRY: ItemData = ItemData {
@@ -540,34 +306,12 @@ pub(crate) const ITEM_STAFF_OF_WIZARDRY: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_staff_of_wizardry`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemStaffOfWizardryValues {
-    pub bonus_intellect: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_STAFF_OF_WIZARDRY_V: ItemStaffOfWizardryValues = ItemStaffOfWizardryValues {
-    bonus_intellect: ScriptValue::of(ITEM_STAFF_OF_WIZARDRY.value("bonus_intellect")),
-};
-
 pub(crate) const ITEM_GLOVES: ItemData = ItemData {
     id: ItemId(19),
     key: "item_gloves",
     cost: 450,
     values: &[("bonus_attack_speed", &[D::of("20")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_gloves`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemGlovesValues {
-    pub bonus_attack_speed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_GLOVES_V: ItemGlovesValues = ItemGlovesValues {
-    bonus_attack_speed: ScriptValue::of(ITEM_GLOVES.value("bonus_attack_speed")),
 };
 
 pub(crate) const ITEM_BLADES_OF_ATTACK: ItemData = ItemData {
@@ -578,34 +322,12 @@ pub(crate) const ITEM_BLADES_OF_ATTACK: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_blades_of_attack`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBladesOfAttackValues {
-    pub bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BLADES_OF_ATTACK_V: ItemBladesOfAttackValues = ItemBladesOfAttackValues {
-    bonus_damage: ScriptValue::of(ITEM_BLADES_OF_ATTACK.value("bonus_damage")),
-};
-
 pub(crate) const ITEM_BROADSWORD: ItemData = ItemData {
     id: ItemId(21),
     key: "item_broadsword",
     cost: 1000,
     values: &[("bonus_damage", &[D::of("15")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_broadsword`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBroadswordValues {
-    pub bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BROADSWORD_V: ItemBroadswordValues = ItemBroadswordValues {
-    bonus_damage: ScriptValue::of(ITEM_BROADSWORD.value("bonus_damage")),
 };
 
 pub(crate) const ITEM_QUARTERSTAFF: ItemData = ItemData {
@@ -619,19 +341,6 @@ pub(crate) const ITEM_QUARTERSTAFF: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_quarterstaff`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemQuarterstaffValues {
-    pub bonus_speed: ScriptValue,
-    pub bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_QUARTERSTAFF_V: ItemQuarterstaffValues = ItemQuarterstaffValues {
-    bonus_speed: ScriptValue::of(ITEM_QUARTERSTAFF.value("bonus_speed")),
-    bonus_damage: ScriptValue::of(ITEM_QUARTERSTAFF.value("bonus_damage")),
-};
-
 pub(crate) const ITEM_RING_OF_PROTECTION: ItemData = ItemData {
     id: ItemId(23),
     key: "item_ring_of_protection",
@@ -639,18 +348,6 @@ pub(crate) const ITEM_RING_OF_PROTECTION: ItemData = ItemData {
     values: &[("bonus_armor", &[D::of("2")])],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_ring_of_protection`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRingOfProtectionValues {
-    pub bonus_armor: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_RING_OF_PROTECTION_V: ItemRingOfProtectionValues =
-    ItemRingOfProtectionValues {
-        bonus_armor: ScriptValue::of(ITEM_RING_OF_PROTECTION.value("bonus_armor")),
-    };
 
 pub(crate) const ITEM_CHAINMAIL: ItemData = ItemData {
     id: ItemId(24),
@@ -663,17 +360,6 @@ pub(crate) const ITEM_CHAINMAIL: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_chainmail`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemChainmailValues {
-    pub bonus_armor: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CHAINMAIL_V: ItemChainmailValues = ItemChainmailValues {
-    bonus_armor: ScriptValue::of(ITEM_CHAINMAIL.value("bonus_armor")),
-};
-
 pub(crate) const ITEM_RING_OF_REGEN: ItemData = ItemData {
     id: ItemId(25),
     key: "item_ring_of_regen",
@@ -682,34 +368,12 @@ pub(crate) const ITEM_RING_OF_REGEN: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_ring_of_regen`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRingOfRegenValues {
-    pub bonus_health_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_RING_OF_REGEN_V: ItemRingOfRegenValues = ItemRingOfRegenValues {
-    bonus_health_regen: ScriptValue::of(ITEM_RING_OF_REGEN.value("bonus_health_regen")),
-};
-
 pub(crate) const ITEM_SOBI_MASK: ItemData = ItemData {
     id: ItemId(26),
     key: "item_sobi_mask",
     cost: 175,
     values: &[("bonus_mana_regen", &[D::of("0.7")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_sobi_mask`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSobiMaskValues {
-    pub bonus_mana_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SOBI_MASK_V: ItemSobiMaskValues = ItemSobiMaskValues {
-    bonus_mana_regen: ScriptValue::of(ITEM_SOBI_MASK.value("bonus_mana_regen")),
 };
 
 pub(crate) const ITEM_VITALITY_BOOSTER: ItemData = ItemData {
@@ -721,17 +385,6 @@ pub(crate) const ITEM_VITALITY_BOOSTER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_vitality_booster`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemVitalityBoosterValues {
-    pub bonus_health: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_VITALITY_BOOSTER_V: ItemVitalityBoosterValues = ItemVitalityBoosterValues {
-    bonus_health: ScriptValue::of(ITEM_VITALITY_BOOSTER.value("bonus_health")),
-};
-
 pub(crate) const ITEM_ENERGY_BOOSTER: ItemData = ItemData {
     id: ItemId(28),
     key: "item_energy_booster",
@@ -739,17 +392,6 @@ pub(crate) const ITEM_ENERGY_BOOSTER: ItemData = ItemData {
     secret_shop: true,
     values: &[("bonus_mana", &[D::of("250")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_energy_booster`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnergyBoosterValues {
-    pub bonus_mana: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENERGY_BOOSTER_V: ItemEnergyBoosterValues = ItemEnergyBoosterValues {
-    bonus_mana: ScriptValue::of(ITEM_ENERGY_BOOSTER.value("bonus_mana")),
 };
 
 pub(crate) const ITEM_POWER_TREADS: ItemData = ItemData {
@@ -773,29 +415,6 @@ pub(crate) const ITEM_POWER_TREADS: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_power_treads`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemPowerTreadsValues {
-    pub bonus_movement_speed_ranged: ScriptValue,
-    pub bonus_movement_speed_melee: ScriptValue,
-    pub bonus_stat: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_POWER_TREADS_V: ItemPowerTreadsValues = ItemPowerTreadsValues {
-    bonus_movement_speed_ranged: ScriptValue::of(
-        ITEM_POWER_TREADS.value("bonus_movement_speed_ranged"),
-    ),
-    bonus_movement_speed_melee: ScriptValue::of(
-        ITEM_POWER_TREADS.value("bonus_movement_speed_melee"),
-    ),
-    bonus_stat: ScriptValue::of(ITEM_POWER_TREADS.value("bonus_stat")),
-    bonus_attack_speed: ScriptValue::of(ITEM_POWER_TREADS.value("bonus_attack_speed")),
-    bonus_damage: ScriptValue::of(ITEM_POWER_TREADS.value("bonus_damage")),
-};
-
 pub(crate) const ITEM_PHASE_BOOTS: ItemData = ItemData {
     id: ItemId(30),
     key: "item_phase_boots",
@@ -817,37 +436,6 @@ pub(crate) const ITEM_PHASE_BOOTS: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_phase_boots`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemPhaseBootsValues {
-    pub bonus_movement_speed_ranged: ScriptValue,
-    pub bonus_movement_speed_melee: ScriptValue,
-    pub bonus_damage: ScriptValue,
-    pub phase_movement_speed: ScriptValue,
-    pub phase_movement_speed_range: ScriptValue,
-    pub phase_duration: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_armor: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_PHASE_BOOTS_V: ItemPhaseBootsValues = ItemPhaseBootsValues {
-    bonus_movement_speed_ranged: ScriptValue::of(
-        ITEM_PHASE_BOOTS.value("bonus_movement_speed_ranged"),
-    ),
-    bonus_movement_speed_melee: ScriptValue::of(
-        ITEM_PHASE_BOOTS.value("bonus_movement_speed_melee"),
-    ),
-    bonus_damage: ScriptValue::of(ITEM_PHASE_BOOTS.value("bonus_damage")),
-    phase_movement_speed: ScriptValue::of(ITEM_PHASE_BOOTS.value("phase_movement_speed")),
-    phase_movement_speed_range: ScriptValue::of(
-        ITEM_PHASE_BOOTS.value("phase_movement_speed_range"),
-    ),
-    phase_duration: ScriptValue::of(ITEM_PHASE_BOOTS.value("phase_duration")),
-    bonus_attack_speed: ScriptValue::of(ITEM_PHASE_BOOTS.value("bonus_attack_speed")),
-    bonus_armor: ScriptValue::of(ITEM_PHASE_BOOTS.value("bonus_armor")),
-};
-
 pub(crate) const ITEM_BLINK: ItemData = ItemData {
     id: ItemId(31),
     key: "item_blink",
@@ -867,21 +455,6 @@ pub(crate) const ITEM_BLINK: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_blink`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBlinkValues {
-    pub blink_range: ScriptValue,
-    pub blink_damage_cooldown: ScriptValue,
-    pub blink_range_clamp: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BLINK_V: ItemBlinkValues = ItemBlinkValues {
-    blink_range: ScriptValue::of(ITEM_BLINK.value("blink_range")),
-    blink_damage_cooldown: ScriptValue::of(ITEM_BLINK.value("blink_damage_cooldown")),
-    blink_range_clamp: ScriptValue::of(ITEM_BLINK.value("blink_range_clamp")),
-};
-
 pub(crate) const ITEM_BRACER: ItemData = ItemData {
     id: ItemId(32),
     key: "item_bracer",
@@ -896,27 +469,6 @@ pub(crate) const ITEM_BRACER: ItemData = ItemData {
         ("bonus_health", &[D::of("50")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_bracer`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBracerValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_agility: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub bonus_damage: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub bonus_health: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BRACER_V: ItemBracerValues = ItemBracerValues {
-    bonus_strength: ScriptValue::of(ITEM_BRACER.value("bonus_strength")),
-    bonus_agility: ScriptValue::of(ITEM_BRACER.value("bonus_agility")),
-    bonus_intellect: ScriptValue::of(ITEM_BRACER.value("bonus_intellect")),
-    bonus_damage: ScriptValue::of(ITEM_BRACER.value("bonus_damage")),
-    bonus_health_regen: ScriptValue::of(ITEM_BRACER.value("bonus_health_regen")),
-    bonus_health: ScriptValue::of(ITEM_BRACER.value("bonus_health")),
 };
 
 pub(crate) const ITEM_WRAITH_BAND: ItemData = ItemData {
@@ -934,25 +486,6 @@ pub(crate) const ITEM_WRAITH_BAND: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_wraith_band`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemWraithBandValues {
-    pub bonus_agility: ScriptValue,
-    pub bonus_strength: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_armor: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_WRAITH_BAND_V: ItemWraithBandValues = ItemWraithBandValues {
-    bonus_agility: ScriptValue::of(ITEM_WRAITH_BAND.value("bonus_agility")),
-    bonus_strength: ScriptValue::of(ITEM_WRAITH_BAND.value("bonus_strength")),
-    bonus_intellect: ScriptValue::of(ITEM_WRAITH_BAND.value("bonus_intellect")),
-    bonus_attack_speed: ScriptValue::of(ITEM_WRAITH_BAND.value("bonus_attack_speed")),
-    bonus_armor: ScriptValue::of(ITEM_WRAITH_BAND.value("bonus_armor")),
-};
-
 pub(crate) const ITEM_NULL_TALISMAN: ItemData = ItemData {
     id: ItemId(34),
     key: "item_null_talisman",
@@ -966,25 +499,6 @@ pub(crate) const ITEM_NULL_TALISMAN: ItemData = ItemData {
         ("bonus_mana_regen", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_null_talisman`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemNullTalismanValues {
-    pub bonus_intellect: ScriptValue,
-    pub bonus_strength: ScriptValue,
-    pub bonus_agility: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_NULL_TALISMAN_V: ItemNullTalismanValues = ItemNullTalismanValues {
-    bonus_intellect: ScriptValue::of(ITEM_NULL_TALISMAN.value("bonus_intellect")),
-    bonus_strength: ScriptValue::of(ITEM_NULL_TALISMAN.value("bonus_strength")),
-    bonus_agility: ScriptValue::of(ITEM_NULL_TALISMAN.value("bonus_agility")),
-    bonus_mana: ScriptValue::of(ITEM_NULL_TALISMAN.value("bonus_mana")),
-    bonus_mana_regen: ScriptValue::of(ITEM_NULL_TALISMAN.value("bonus_mana_regen")),
 };
 
 pub(crate) const ITEM_MAGIC_STICK: ItemData = ItemData {
@@ -1001,21 +515,6 @@ pub(crate) const ITEM_MAGIC_STICK: ItemData = ItemData {
         ("restore_per_charge", &[D::of("15")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_magic_stick`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMagicStickValues {
-    pub max_charges: ScriptValue,
-    pub charge_radius: ScriptValue,
-    pub restore_per_charge: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MAGIC_STICK_V: ItemMagicStickValues = ItemMagicStickValues {
-    max_charges: ScriptValue::of(ITEM_MAGIC_STICK.value("max_charges")),
-    charge_radius: ScriptValue::of(ITEM_MAGIC_STICK.value("charge_radius")),
-    restore_per_charge: ScriptValue::of(ITEM_MAGIC_STICK.value("restore_per_charge")),
 };
 
 pub(crate) const ITEM_MAGIC_WAND: ItemData = ItemData {
@@ -1035,23 +534,6 @@ pub(crate) const ITEM_MAGIC_WAND: ItemData = ItemData {
         ("restore_per_charge", &[D::of("15")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_magic_wand`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMagicWandValues {
-    pub max_charges: ScriptValue,
-    pub charge_radius: ScriptValue,
-    pub bonus_all_stats: ScriptValue,
-    pub restore_per_charge: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MAGIC_WAND_V: ItemMagicWandValues = ItemMagicWandValues {
-    max_charges: ScriptValue::of(ITEM_MAGIC_WAND.value("max_charges")),
-    charge_radius: ScriptValue::of(ITEM_MAGIC_WAND.value("charge_radius")),
-    bonus_all_stats: ScriptValue::of(ITEM_MAGIC_WAND.value("bonus_all_stats")),
-    restore_per_charge: ScriptValue::of(ITEM_MAGIC_WAND.value("restore_per_charge")),
 };
 
 pub(crate) const ITEM_RECIPE_PHASE_BOOTS: ItemData = ItemData {
@@ -1122,19 +604,6 @@ pub(crate) const ITEM_ENCHANTED_MANGO: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_enchanted_mango`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnchantedMangoValues {
-    pub hp_regen: ScriptValue,
-    pub replenish_amount: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENCHANTED_MANGO_V: ItemEnchantedMangoValues = ItemEnchantedMangoValues {
-    hp_regen: ScriptValue::of(ITEM_ENCHANTED_MANGO.value("hp_regen")),
-    replenish_amount: ScriptValue::of(ITEM_ENCHANTED_MANGO.value("replenish_amount")),
-};
-
 pub(crate) const ITEM_EAGLE: ItemData = ItemData {
     id: ItemId(43),
     key: "item_eagle",
@@ -1142,17 +611,6 @@ pub(crate) const ITEM_EAGLE: ItemData = ItemData {
     secret_shop: true,
     values: &[("bonus_agility", &[D::of("25")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_eagle`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEagleValues {
-    pub bonus_agility: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_EAGLE_V: ItemEagleValues = ItemEagleValues {
-    bonus_agility: ScriptValue::of(ITEM_EAGLE.value("bonus_agility")),
 };
 
 pub(crate) const ITEM_CLAYMORE: ItemData = ItemData {
@@ -1163,17 +621,6 @@ pub(crate) const ITEM_CLAYMORE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_claymore`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemClaymoreValues {
-    pub bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CLAYMORE_V: ItemClaymoreValues = ItemClaymoreValues {
-    bonus_damage: ScriptValue::of(ITEM_CLAYMORE.value("bonus_damage")),
-};
-
 pub(crate) const ITEM_TALISMAN_OF_EVASION: ItemData = ItemData {
     id: ItemId(45),
     key: "item_talisman_of_evasion",
@@ -1182,18 +629,6 @@ pub(crate) const ITEM_TALISMAN_OF_EVASION: ItemData = ItemData {
     values: &[("bonus_evasion", &[D::of("15")])],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_talisman_of_evasion`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemTalismanOfEvasionValues {
-    pub bonus_evasion: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_TALISMAN_OF_EVASION_V: ItemTalismanOfEvasionValues =
-    ItemTalismanOfEvasionValues {
-        bonus_evasion: ScriptValue::of(ITEM_TALISMAN_OF_EVASION.value("bonus_evasion")),
-    };
 
 pub(crate) const ITEM_BUTTERFLY: ItemData = ItemData {
     id: ItemId(46),
@@ -1209,23 +644,6 @@ pub(crate) const ITEM_BUTTERFLY: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_butterfly`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemButterflyValues {
-    pub bonus_agility: ScriptValue,
-    pub bonus_evasion: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BUTTERFLY_V: ItemButterflyValues = ItemButterflyValues {
-    bonus_agility: ScriptValue::of(ITEM_BUTTERFLY.value("bonus_agility")),
-    bonus_evasion: ScriptValue::of(ITEM_BUTTERFLY.value("bonus_evasion")),
-    bonus_attack_speed: ScriptValue::of(ITEM_BUTTERFLY.value("bonus_attack_speed")),
-    bonus_damage: ScriptValue::of(ITEM_BUTTERFLY.value("bonus_damage")),
-};
-
 pub(crate) const ITEM_JAVELIN: ItemData = ItemData {
     id: ItemId(47),
     key: "item_javelin",
@@ -1239,19 +657,6 @@ pub(crate) const ITEM_JAVELIN: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_javelin`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemJavelinValues {
-    pub bonus_chance: ScriptValue,
-    pub bonus_chance_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_JAVELIN_V: ItemJavelinValues = ItemJavelinValues {
-    bonus_chance: ScriptValue::of(ITEM_JAVELIN.value("bonus_chance")),
-    bonus_chance_damage: ScriptValue::of(ITEM_JAVELIN.value("bonus_chance_damage")),
-};
-
 pub(crate) const ITEM_DEMON_EDGE: ItemData = ItemData {
     id: ItemId(48),
     key: "item_demon_edge",
@@ -1261,34 +666,12 @@ pub(crate) const ITEM_DEMON_EDGE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_demon_edge`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDemonEdgeValues {
-    pub bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DEMON_EDGE_V: ItemDemonEdgeValues = ItemDemonEdgeValues {
-    bonus_damage: ScriptValue::of(ITEM_DEMON_EDGE.value("bonus_damage")),
-};
-
 pub(crate) const ITEM_BLITZ_KNUCKLES: ItemData = ItemData {
     id: ItemId(49),
     key: "item_blitz_knuckles",
     cost: 1000,
     values: &[("bonus_attack_speed", &[D::of("35")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_blitz_knuckles`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBlitzKnucklesValues {
-    pub bonus_attack_speed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BLITZ_KNUCKLES_V: ItemBlitzKnucklesValues = ItemBlitzKnucklesValues {
-    bonus_attack_speed: ScriptValue::of(ITEM_BLITZ_KNUCKLES.value("bonus_attack_speed")),
 };
 
 pub(crate) const ITEM_RECIPE_MONKEY_KING_BAR: ItemData = ItemData {
@@ -1315,44 +698,12 @@ pub(crate) const ITEM_MONKEY_KING_BAR: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_monkey_king_bar`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMonkeyKingBarValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_chance: ScriptValue,
-    pub bonus_chance_damage: ScriptValue,
-    pub bonus_chance_damage_illu: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MONKEY_KING_BAR_V: ItemMonkeyKingBarValues = ItemMonkeyKingBarValues {
-    bonus_damage: ScriptValue::of(ITEM_MONKEY_KING_BAR.value("bonus_damage")),
-    bonus_attack_speed: ScriptValue::of(ITEM_MONKEY_KING_BAR.value("bonus_attack_speed")),
-    bonus_chance: ScriptValue::of(ITEM_MONKEY_KING_BAR.value("bonus_chance")),
-    bonus_chance_damage: ScriptValue::of(ITEM_MONKEY_KING_BAR.value("bonus_chance_damage")),
-    bonus_chance_damage_illu: ScriptValue::of(
-        ITEM_MONKEY_KING_BAR.value("bonus_chance_damage_illu"),
-    ),
-};
-
 pub(crate) const ITEM_WIND_LACE: ItemData = ItemData {
     id: ItemId(52),
     key: "item_wind_lace",
     cost: 225,
     values: &[("movement_speed", &[D::of("15")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_wind_lace`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemWindLaceValues {
-    pub movement_speed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_WIND_LACE_V: ItemWindLaceValues = ItemWindLaceValues {
-    movement_speed: ScriptValue::of(ITEM_WIND_LACE.value("movement_speed")),
 };
 
 pub(crate) const ITEM_BLOOD_GRENADE: ItemData = ItemData {
@@ -1393,31 +744,6 @@ pub(crate) const ITEM_BLOOD_GRENADE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_blood_grenade`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBloodGrenadeValues {
-    pub speed: ScriptValue,
-    pub radius: ScriptValue,
-    pub movespeed_slow: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub damage_over_time: ScriptValue,
-    pub impact_damage: ScriptValue,
-    pub tick_rate: ScriptValue,
-    pub debuff_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BLOOD_GRENADE_V: ItemBloodGrenadeValues = ItemBloodGrenadeValues {
-    speed: ScriptValue::of(ITEM_BLOOD_GRENADE.value("speed")),
-    radius: ScriptValue::of(ITEM_BLOOD_GRENADE.value("radius")),
-    movespeed_slow: ScriptValue::of(ITEM_BLOOD_GRENADE.value("movespeed_slow")),
-    bonus_health: ScriptValue::of(ITEM_BLOOD_GRENADE.value("bonus_health")),
-    damage_over_time: ScriptValue::of(ITEM_BLOOD_GRENADE.value("damage_over_time")),
-    impact_damage: ScriptValue::of(ITEM_BLOOD_GRENADE.value("impact_damage")),
-    tick_rate: ScriptValue::of(ITEM_BLOOD_GRENADE.value("tick_rate")),
-    debuff_duration: ScriptValue::of(ITEM_BLOOD_GRENADE.value("debuff_duration")),
-};
-
 pub(crate) const ITEM_WARD_DISPENSER: ItemData = ItemData {
     id: ItemId(54),
     key: "item_ward_dispenser",
@@ -1456,41 +782,6 @@ pub(crate) const ITEM_WARD_DISPENSER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_ward_dispenser`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemWardDispenserValues {
-    pub observer_cost: ScriptValue,
-    pub sentry_cost: ScriptValue,
-    pub lifetime_observer: ScriptValue,
-    pub lifetime_sentry: ScriptValue,
-    pub observer_vision_range_tooltip: ScriptValue,
-    pub observer_duration_minutes_tooltip: ScriptValue,
-    pub sentry_duration_minutes_tooltip: ScriptValue,
-    pub true_sight_range: ScriptValue,
-    pub cast_range_observer: ScriptValue,
-    pub cast_range_sentry: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_WARD_DISPENSER_V: ItemWardDispenserValues = ItemWardDispenserValues {
-    observer_cost: ScriptValue::of(ITEM_WARD_DISPENSER.value("observer_cost")),
-    sentry_cost: ScriptValue::of(ITEM_WARD_DISPENSER.value("sentry_cost")),
-    lifetime_observer: ScriptValue::of(ITEM_WARD_DISPENSER.value("lifetime_observer")),
-    lifetime_sentry: ScriptValue::of(ITEM_WARD_DISPENSER.value("lifetime_sentry")),
-    observer_vision_range_tooltip: ScriptValue::of(
-        ITEM_WARD_DISPENSER.value("observer_vision_range_tooltip"),
-    ),
-    observer_duration_minutes_tooltip: ScriptValue::of(
-        ITEM_WARD_DISPENSER.value("observer_duration_minutes_tooltip"),
-    ),
-    sentry_duration_minutes_tooltip: ScriptValue::of(
-        ITEM_WARD_DISPENSER.value("sentry_duration_minutes_tooltip"),
-    ),
-    true_sight_range: ScriptValue::of(ITEM_WARD_DISPENSER.value("true_sight_range")),
-    cast_range_observer: ScriptValue::of(ITEM_WARD_DISPENSER.value("cast_range_observer")),
-    cast_range_sentry: ScriptValue::of(ITEM_WARD_DISPENSER.value("cast_range_sentry")),
-};
-
 pub(crate) const ITEM_TANGO_SINGLE: ItemData = ItemData {
     id: ItemId(55),
     key: "item_tango_single",
@@ -1509,21 +800,6 @@ pub(crate) const ITEM_TANGO_SINGLE: ItemData = ItemData {
         ("duration_to_use", &[D::of("40")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_tango_single`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemTangoSingleValues {
-    pub health_regen: ScriptValue,
-    pub buff_duration: ScriptValue,
-    pub duration_to_use: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_TANGO_SINGLE_V: ItemTangoSingleValues = ItemTangoSingleValues {
-    health_regen: ScriptValue::of(ITEM_TANGO_SINGLE.value("health_regen")),
-    buff_duration: ScriptValue::of(ITEM_TANGO_SINGLE.value("buff_duration")),
-    duration_to_use: ScriptValue::of(ITEM_TANGO_SINGLE.value("duration_to_use")),
 };
 
 pub(crate) const ITEM_BOTTLE: ItemData = ItemData {
@@ -1553,31 +829,6 @@ pub(crate) const ITEM_BOTTLE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_bottle`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBottleValues {
-    pub health_restore: ScriptValue,
-    pub mana_restore: ScriptValue,
-    pub health_restore_pct: ScriptValue,
-    pub mana_restore_pct: ScriptValue,
-    pub restore_time: ScriptValue,
-    pub max_charges: ScriptValue,
-    pub break_on_hero_damage: ScriptValue,
-    pub rune_expire_time: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BOTTLE_V: ItemBottleValues = ItemBottleValues {
-    health_restore: ScriptValue::of(ITEM_BOTTLE.value("health_restore")),
-    mana_restore: ScriptValue::of(ITEM_BOTTLE.value("mana_restore")),
-    health_restore_pct: ScriptValue::of(ITEM_BOTTLE.value("health_restore_pct")),
-    mana_restore_pct: ScriptValue::of(ITEM_BOTTLE.value("mana_restore_pct")),
-    restore_time: ScriptValue::of(ITEM_BOTTLE.value("restore_time")),
-    max_charges: ScriptValue::of(ITEM_BOTTLE.value("max_charges")),
-    break_on_hero_damage: ScriptValue::of(ITEM_BOTTLE.value("break_on_hero_damage")),
-    rune_expire_time: ScriptValue::of(ITEM_BOTTLE.value("rune_expire_time")),
-};
-
 pub(crate) const ITEM_FAMANGO: ItemData = ItemData {
     id: ItemId(57),
     key: "item_famango",
@@ -1597,17 +848,6 @@ pub(crate) const ITEM_FAMANGO: ItemData = ItemData {
     target_types: T::HERO,
     values: &[("replenish_amount", &[D::of("125")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_famango`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemFamangoValues {
-    pub replenish_amount: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_FAMANGO_V: ItemFamangoValues = ItemFamangoValues {
-    replenish_amount: ScriptValue::of(ITEM_FAMANGO.value("replenish_amount")),
 };
 
 pub(crate) const ITEM_GREAT_FAMANGO: ItemData = ItemData {
@@ -1632,17 +872,6 @@ pub(crate) const ITEM_GREAT_FAMANGO: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_great_famango`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemGreatFamangoValues {
-    pub replenish_amount: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_GREAT_FAMANGO_V: ItemGreatFamangoValues = ItemGreatFamangoValues {
-    replenish_amount: ScriptValue::of(ITEM_GREAT_FAMANGO.value("replenish_amount")),
-};
-
 pub(crate) const ITEM_GREATER_FAMANGO: ItemData = ItemData {
     id: ItemId(59),
     key: "item_greater_famango",
@@ -1665,17 +894,6 @@ pub(crate) const ITEM_GREATER_FAMANGO: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_greater_famango`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemGreaterFamangoValues {
-    pub replenish_amount: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_GREATER_FAMANGO_V: ItemGreaterFamangoValues = ItemGreaterFamangoValues {
-    replenish_amount: ScriptValue::of(ITEM_GREATER_FAMANGO.value("replenish_amount")),
-};
-
 pub(crate) const ITEM_CHEESE: ItemData = ItemData {
     id: ItemId(60),
     key: "item_cheese",
@@ -1691,19 +909,6 @@ pub(crate) const ITEM_CHEESE: ItemData = ItemData {
         ("mana_restore", &[D::of("1500")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_cheese`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemCheeseValues {
-    pub health_restore: ScriptValue,
-    pub mana_restore: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CHEESE_V: ItemCheeseValues = ItemCheeseValues {
-    health_restore: ScriptValue::of(ITEM_CHEESE.value("health_restore")),
-    mana_restore: ScriptValue::of(ITEM_CHEESE.value("mana_restore")),
 };
 
 pub(crate) const ITEM_ROYALE_WITH_CHEESE: ItemData = ItemData {
@@ -1730,45 +935,12 @@ pub(crate) const ITEM_ROYALE_WITH_CHEESE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_royale_with_cheese`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRoyaleWithCheeseValues {
-    pub shield: ScriptValue,
-    pub regen: ScriptValue,
-    pub idle: ScriptValue,
-    pub duration: ScriptValue,
-    pub health_restore: ScriptValue,
-    pub mana_restore: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ROYALE_WITH_CHEESE_V: ItemRoyaleWithCheeseValues =
-    ItemRoyaleWithCheeseValues {
-        shield: ScriptValue::of(ITEM_ROYALE_WITH_CHEESE.value("shield")),
-        regen: ScriptValue::of(ITEM_ROYALE_WITH_CHEESE.value("regen")),
-        idle: ScriptValue::of(ITEM_ROYALE_WITH_CHEESE.value("idle")),
-        duration: ScriptValue::of(ITEM_ROYALE_WITH_CHEESE.value("duration")),
-        health_restore: ScriptValue::of(ITEM_ROYALE_WITH_CHEESE.value("health_restore")),
-        mana_restore: ScriptValue::of(ITEM_ROYALE_WITH_CHEESE.value("mana_restore")),
-    };
-
 pub(crate) const ITEM_CROWN: ItemData = ItemData {
     id: ItemId(62),
     key: "item_crown",
     cost: 450,
     values: &[("bonus_all_stats", &[D::of("4")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_crown`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemCrownValues {
-    pub bonus_all_stats: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CROWN_V: ItemCrownValues = ItemCrownValues {
-    bonus_all_stats: ScriptValue::of(ITEM_CROWN.value("bonus_all_stats")),
 };
 
 pub(crate) const ITEM_DIADEM: ItemData = ItemData {
@@ -1779,34 +951,12 @@ pub(crate) const ITEM_DIADEM: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_diadem`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDiademValues {
-    pub bonus_all_stats: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DIADEM_V: ItemDiademValues = ItemDiademValues {
-    bonus_all_stats: ScriptValue::of(ITEM_DIADEM.value("bonus_all_stats")),
-};
-
 pub(crate) const ITEM_SPLINTMAIL: ItemData = ItemData {
     id: ItemId(64),
     key: "item_splintmail",
     cost: 950,
     values: &[("bonus_armor", &[D::of("7")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_splintmail`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSplintmailValues {
-    pub bonus_armor: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SPLINTMAIL_V: ItemSplintmailValues = ItemSplintmailValues {
-    bonus_armor: ScriptValue::of(ITEM_SPLINTMAIL.value("bonus_armor")),
 };
 
 pub(crate) const ITEM_HELM_OF_IRON_WILL: ItemData = ItemData {
@@ -1820,36 +970,12 @@ pub(crate) const ITEM_HELM_OF_IRON_WILL: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_helm_of_iron_will`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHelmOfIronWillValues {
-    pub bonus_armor: ScriptValue,
-    pub bonus_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HELM_OF_IRON_WILL_V: ItemHelmOfIronWillValues = ItemHelmOfIronWillValues {
-    bonus_armor: ScriptValue::of(ITEM_HELM_OF_IRON_WILL.value("bonus_armor")),
-    bonus_regen: ScriptValue::of(ITEM_HELM_OF_IRON_WILL.value("bonus_regen")),
-};
-
 pub(crate) const ITEM_MITHRIL_HAMMER: ItemData = ItemData {
     id: ItemId(66),
     key: "item_mithril_hammer",
     cost: 1600,
     values: &[("bonus_damage", &[D::of("24")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_mithril_hammer`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMithrilHammerValues {
-    pub bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MITHRIL_HAMMER_V: ItemMithrilHammerValues = ItemMithrilHammerValues {
-    bonus_damage: ScriptValue::of(ITEM_MITHRIL_HAMMER.value("bonus_damage")),
 };
 
 pub(crate) const ITEM_FLUFFY_HAT: ItemData = ItemData {
@@ -1860,34 +986,12 @@ pub(crate) const ITEM_FLUFFY_HAT: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_fluffy_hat`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemFluffyHatValues {
-    pub bonus_health: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_FLUFFY_HAT_V: ItemFluffyHatValues = ItemFluffyHatValues {
-    bonus_health: ScriptValue::of(ITEM_FLUFFY_HAT.value("bonus_health")),
-};
-
 pub(crate) const ITEM_WIZARD_HAT: ItemData = ItemData {
     id: ItemId(68),
     key: "item_wizard_hat",
     cost: 250,
     values: &[("bonus_mana", &[D::of("125")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_wizard_hat`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemWizardHatValues {
-    pub bonus_mana: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_WIZARD_HAT_V: ItemWizardHatValues = ItemWizardHatValues {
-    bonus_mana: ScriptValue::of(ITEM_WIZARD_HAT.value("bonus_mana")),
 };
 
 pub(crate) const ITEM_RING_OF_HEALTH: ItemData = ItemData {
@@ -1899,17 +1003,6 @@ pub(crate) const ITEM_RING_OF_HEALTH: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_ring_of_health`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRingOfHealthValues {
-    pub bonus_health_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_RING_OF_HEALTH_V: ItemRingOfHealthValues = ItemRingOfHealthValues {
-    bonus_health_regen: ScriptValue::of(ITEM_RING_OF_HEALTH.value("bonus_health_regen")),
-};
-
 pub(crate) const ITEM_VOID_STONE: ItemData = ItemData {
     id: ItemId(70),
     key: "item_void_stone",
@@ -1917,17 +1010,6 @@ pub(crate) const ITEM_VOID_STONE: ItemData = ItemData {
     secret_shop: true,
     values: &[("bonus_mana_regen", &[D::of("1.75")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_void_stone`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemVoidStoneValues {
-    pub bonus_mana_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_VOID_STONE_V: ItemVoidStoneValues = ItemVoidStoneValues {
-    bonus_mana_regen: ScriptValue::of(ITEM_VOID_STONE.value("bonus_mana_regen")),
 };
 
 pub(crate) const ITEM_PLATEMAIL: ItemData = ItemData {
@@ -1939,17 +1021,6 @@ pub(crate) const ITEM_PLATEMAIL: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_platemail`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemPlatemailValues {
-    pub bonus_armor: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_PLATEMAIL_V: ItemPlatemailValues = ItemPlatemailValues {
-    bonus_armor: ScriptValue::of(ITEM_PLATEMAIL.value("bonus_armor")),
-};
-
 pub(crate) const ITEM_RING_OF_TARRASQUE: ItemData = ItemData {
     id: ItemId(72),
     key: "item_ring_of_tarrasque",
@@ -1957,17 +1028,6 @@ pub(crate) const ITEM_RING_OF_TARRASQUE: ItemData = ItemData {
     secret_shop: true,
     values: &[("bonus_health_regen", &[D::of("12")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_ring_of_tarrasque`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRingOfTarrasqueValues {
-    pub bonus_health_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_RING_OF_TARRASQUE_V: ItemRingOfTarrasqueValues = ItemRingOfTarrasqueValues {
-    bonus_health_regen: ScriptValue::of(ITEM_RING_OF_TARRASQUE.value("bonus_health_regen")),
 };
 
 pub(crate) const ITEM_TIARA_OF_SELEMENE: ItemData = ItemData {
@@ -1979,17 +1039,6 @@ pub(crate) const ITEM_TIARA_OF_SELEMENE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_tiara_of_selemene`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemTiaraOfSelemeneValues {
-    pub bonus_mana_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_TIARA_OF_SELEMENE_V: ItemTiaraOfSelemeneValues = ItemTiaraOfSelemeneValues {
-    bonus_mana_regen: ScriptValue::of(ITEM_TIARA_OF_SELEMENE.value("bonus_mana_regen")),
-};
-
 pub(crate) const ITEM_HYPERSTONE: ItemData = ItemData {
     id: ItemId(74),
     key: "item_hyperstone",
@@ -1997,17 +1046,6 @@ pub(crate) const ITEM_HYPERSTONE: ItemData = ItemData {
     secret_shop: true,
     values: &[("bonus_attack_speed", &[D::of("60")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_hyperstone`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHyperstoneValues {
-    pub bonus_attack_speed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HYPERSTONE_V: ItemHyperstoneValues = ItemHyperstoneValues {
-    bonus_attack_speed: ScriptValue::of(ITEM_HYPERSTONE.value("bonus_attack_speed")),
 };
 
 pub(crate) const ITEM_POINT_BOOSTER: ItemData = ItemData {
@@ -2022,19 +1060,6 @@ pub(crate) const ITEM_POINT_BOOSTER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_point_booster`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemPointBoosterValues {
-    pub bonus_mana: ScriptValue,
-    pub bonus_health: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_POINT_BOOSTER_V: ItemPointBoosterValues = ItemPointBoosterValues {
-    bonus_mana: ScriptValue::of(ITEM_POINT_BOOSTER.value("bonus_mana")),
-    bonus_health: ScriptValue::of(ITEM_POINT_BOOSTER.value("bonus_health")),
-};
-
 pub(crate) const ITEM_RELIC: ItemData = ItemData {
     id: ItemId(76),
     key: "item_relic",
@@ -2042,17 +1067,6 @@ pub(crate) const ITEM_RELIC: ItemData = ItemData {
     secret_shop: true,
     values: &[("bonus_damage", &[D::of("55")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_relic`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRelicValues {
-    pub bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_RELIC_V: ItemRelicValues = ItemRelicValues {
-    bonus_damage: ScriptValue::of(ITEM_RELIC.value("bonus_damage")),
 };
 
 pub(crate) const ITEM_REAVER: ItemData = ItemData {
@@ -2064,17 +1078,6 @@ pub(crate) const ITEM_REAVER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_reaver`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemReaverValues {
-    pub bonus_strength: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_REAVER_V: ItemReaverValues = ItemReaverValues {
-    bonus_strength: ScriptValue::of(ITEM_REAVER.value("bonus_strength")),
-};
-
 pub(crate) const ITEM_MYSTIC_STAFF: ItemData = ItemData {
     id: ItemId(78),
     key: "item_mystic_staff",
@@ -2084,17 +1087,6 @@ pub(crate) const ITEM_MYSTIC_STAFF: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_mystic_staff`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMysticStaffValues {
-    pub bonus_intellect: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MYSTIC_STAFF_V: ItemMysticStaffValues = ItemMysticStaffValues {
-    bonus_intellect: ScriptValue::of(ITEM_MYSTIC_STAFF.value("bonus_intellect")),
-};
-
 pub(crate) const ITEM_ULTIMATE_ORB: ItemData = ItemData {
     id: ItemId(79),
     key: "item_ultimate_orb",
@@ -2102,17 +1094,6 @@ pub(crate) const ITEM_ULTIMATE_ORB: ItemData = ItemData {
     secret_shop: true,
     values: &[("bonus_all_stats", &[D::of("15")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_ultimate_orb`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemUltimateOrbValues {
-    pub bonus_all_stats: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ULTIMATE_ORB_V: ItemUltimateOrbValues = ItemUltimateOrbValues {
-    bonus_all_stats: ScriptValue::of(ITEM_ULTIMATE_ORB.value("bonus_all_stats")),
 };
 
 pub(crate) const ITEM_SHAWL: ItemData = ItemData {
@@ -2126,19 +1107,6 @@ pub(crate) const ITEM_SHAWL: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_shawl`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemShawlValues {
-    pub bonus_magical_armor: ScriptValue,
-    pub tooltip_resist: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SHAWL_V: ItemShawlValues = ItemShawlValues {
-    bonus_magical_armor: ScriptValue::of(ITEM_SHAWL.value("bonus_magical_armor")),
-    tooltip_resist: ScriptValue::of(ITEM_SHAWL.value("tooltip_resist")),
-};
-
 pub(crate) const ITEM_CLOAK: ItemData = ItemData {
     id: ItemId(81),
     key: "item_cloak",
@@ -2150,19 +1118,6 @@ pub(crate) const ITEM_CLOAK: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_cloak`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemCloakValues {
-    pub bonus_magical_armor: ScriptValue,
-    pub tooltip_resist: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CLOAK_V: ItemCloakValues = ItemCloakValues {
-    bonus_magical_armor: ScriptValue::of(ITEM_CLOAK.value("bonus_magical_armor")),
-    tooltip_resist: ScriptValue::of(ITEM_CLOAK.value("tooltip_resist")),
-};
-
 pub(crate) const ITEM_LIFESTEAL: ItemData = ItemData {
     id: ItemId(82),
     key: "item_lifesteal",
@@ -2171,34 +1126,12 @@ pub(crate) const ITEM_LIFESTEAL: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_lifesteal`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemLifestealValues {
-    pub lifesteal_percent: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_LIFESTEAL_V: ItemLifestealValues = ItemLifestealValues {
-    lifesteal_percent: ScriptValue::of(ITEM_LIFESTEAL.value("lifesteal_percent")),
-};
-
 pub(crate) const ITEM_VOODOO_MASK: ItemData = ItemData {
     id: ItemId(83),
     key: "item_voodoo_mask",
     cost: 650,
     values: &[("spell_lifesteal", &[D::of("15")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_voodoo_mask`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemVoodooMaskValues {
-    pub spell_lifesteal: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_VOODOO_MASK_V: ItemVoodooMaskValues = ItemVoodooMaskValues {
-    spell_lifesteal: ScriptValue::of(ITEM_VOODOO_MASK.value("spell_lifesteal")),
 };
 
 pub(crate) const ITEM_FAERIE_FIRE: ItemData = ItemData {
@@ -2218,19 +1151,6 @@ pub(crate) const ITEM_FAERIE_FIRE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_faerie_fire`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemFaerieFireValues {
-    pub bonus_damage: ScriptValue,
-    pub hp_restore: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_FAERIE_FIRE_V: ItemFaerieFireValues = ItemFaerieFireValues {
-    bonus_damage: ScriptValue::of(ITEM_FAERIE_FIRE.value("bonus_damage")),
-    hp_restore: ScriptValue::of(ITEM_FAERIE_FIRE.value("hp_restore")),
-};
-
 pub(crate) const ITEM_BLIGHT_STONE: ItemData = ItemData {
     id: ItemId(85),
     key: "item_blight_stone",
@@ -2243,19 +1163,6 @@ pub(crate) const ITEM_BLIGHT_STONE: ItemData = ItemData {
         ("corruption_duration", &[D::of("3")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_blight_stone`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBlightStoneValues {
-    pub corruption_armor: ScriptValue,
-    pub corruption_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BLIGHT_STONE_V: ItemBlightStoneValues = ItemBlightStoneValues {
-    corruption_armor: ScriptValue::of(ITEM_BLIGHT_STONE.value("corruption_armor")),
-    corruption_duration: ScriptValue::of(ITEM_BLIGHT_STONE.value("corruption_duration")),
 };
 
 pub(crate) const ITEM_ORB_OF_VENOM: ItemData = ItemData {
@@ -2274,21 +1181,6 @@ pub(crate) const ITEM_ORB_OF_VENOM: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_orb_of_venom`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemOrbOfVenomValues {
-    pub damage: ScriptValue,
-    pub tick_interval: ScriptValue,
-    pub poison_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ORB_OF_VENOM_V: ItemOrbOfVenomValues = ItemOrbOfVenomValues {
-    damage: ScriptValue::of(ITEM_ORB_OF_VENOM.value("damage")),
-    tick_interval: ScriptValue::of(ITEM_ORB_OF_VENOM.value("tick_interval")),
-    poison_duration: ScriptValue::of(ITEM_ORB_OF_VENOM.value("poison_duration")),
-};
-
 pub(crate) const ITEM_ORB_OF_FROST: ItemData = ItemData {
     id: ItemId(87),
     key: "item_orb_of_frost",
@@ -2302,23 +1194,6 @@ pub(crate) const ITEM_ORB_OF_FROST: ItemData = ItemData {
         ("heal_reduction", &[D::of("15")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_orb_of_frost`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemOrbOfFrostValues {
-    pub slow_melee: ScriptValue,
-    pub slow_ranged: ScriptValue,
-    pub duration: ScriptValue,
-    pub heal_reduction: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ORB_OF_FROST_V: ItemOrbOfFrostValues = ItemOrbOfFrostValues {
-    slow_melee: ScriptValue::of(ITEM_ORB_OF_FROST.value("slow_melee")),
-    slow_ranged: ScriptValue::of(ITEM_ORB_OF_FROST.value("slow_ranged")),
-    duration: ScriptValue::of(ITEM_ORB_OF_FROST.value("duration")),
-    heal_reduction: ScriptValue::of(ITEM_ORB_OF_FROST.value("heal_reduction")),
 };
 
 pub(crate) const ITEM_AEGIS: ItemData = ItemData {
@@ -2341,25 +1216,6 @@ pub(crate) const ITEM_AEGIS: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_aegis`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemAegisValues {
-    pub reincarnate_time: ScriptValue,
-    pub disappear_time: ScriptValue,
-    pub disappear_time_minutes_tooltip: ScriptValue,
-    pub disappear_time_turbo: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_AEGIS_V: ItemAegisValues = ItemAegisValues {
-    reincarnate_time: ScriptValue::of(ITEM_AEGIS.value("reincarnate_time")),
-    disappear_time: ScriptValue::of(ITEM_AEGIS.value("disappear_time")),
-    disappear_time_minutes_tooltip: ScriptValue::of(
-        ITEM_AEGIS.value("disappear_time_minutes_tooltip"),
-    ),
-    disappear_time_turbo: ScriptValue::of(ITEM_AEGIS.value("disappear_time_turbo")),
-};
-
 pub(crate) const ITEM_REFRESHER_SHARD: ItemData = ItemData {
     id: ItemId(89),
     key: "item_refresher_shard",
@@ -2379,23 +1235,6 @@ pub(crate) const ITEM_REFRESHER_SHARD: ItemData = ItemData {
         ("refresh_items", &[D::of("0")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_refresher_shard`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRefresherShardValues {
-    pub bonus_health_regen: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub bonus_damage: ScriptValue,
-    pub refresh_items: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_REFRESHER_SHARD_V: ItemRefresherShardValues = ItemRefresherShardValues {
-    bonus_health_regen: ScriptValue::of(ITEM_REFRESHER_SHARD.value("bonus_health_regen")),
-    bonus_mana_regen: ScriptValue::of(ITEM_REFRESHER_SHARD.value("bonus_mana_regen")),
-    bonus_damage: ScriptValue::of(ITEM_REFRESHER_SHARD.value("bonus_damage")),
-    refresh_items: ScriptValue::of(ITEM_REFRESHER_SHARD.value("refresh_items")),
 };
 
 pub(crate) const ITEM_ROSHANS_BANNER: ItemData = ItemData {
@@ -2425,33 +1264,6 @@ pub(crate) const ITEM_ROSHANS_BANNER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_roshans_banner`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRoshansBannerValues {
-    pub duration: ScriptValue,
-    pub radius: ScriptValue,
-    pub health: ScriptValue,
-    pub health_tooltip: ScriptValue,
-    pub hp_bonus: ScriptValue,
-    pub damage_bonus: ScriptValue,
-    pub model_scale: ScriptValue,
-    pub buff_linger_duration: ScriptValue,
-    pub max_level: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ROSHANS_BANNER_V: ItemRoshansBannerValues = ItemRoshansBannerValues {
-    duration: ScriptValue::of(ITEM_ROSHANS_BANNER.value("duration")),
-    radius: ScriptValue::of(ITEM_ROSHANS_BANNER.value("radius")),
-    health: ScriptValue::of(ITEM_ROSHANS_BANNER.value("health")),
-    health_tooltip: ScriptValue::of(ITEM_ROSHANS_BANNER.value("health_tooltip")),
-    hp_bonus: ScriptValue::of(ITEM_ROSHANS_BANNER.value("hp_bonus")),
-    damage_bonus: ScriptValue::of(ITEM_ROSHANS_BANNER.value("damage_bonus")),
-    model_scale: ScriptValue::of(ITEM_ROSHANS_BANNER.value("model_scale")),
-    buff_linger_duration: ScriptValue::of(ITEM_ROSHANS_BANNER.value("buff_linger_duration")),
-    max_level: ScriptValue::of(ITEM_ROSHANS_BANNER.value("max_level")),
-};
-
 pub(crate) const ITEM_INFUSED_RAINDROP: ItemData = ItemData {
     id: ItemId(91),
     key: "item_infused_raindrop",
@@ -2473,23 +1285,6 @@ pub(crate) const ITEM_INFUSED_RAINDROP: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_infused_raindrop`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemInfusedRaindropValues {
-    pub mana_regen: ScriptValue,
-    pub magic_damage_block: ScriptValue,
-    pub min_damage: ScriptValue,
-    pub initial_charges: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_INFUSED_RAINDROP_V: ItemInfusedRaindropValues = ItemInfusedRaindropValues {
-    mana_regen: ScriptValue::of(ITEM_INFUSED_RAINDROP.value("mana_regen")),
-    magic_damage_block: ScriptValue::of(ITEM_INFUSED_RAINDROP.value("magic_damage_block")),
-    min_damage: ScriptValue::of(ITEM_INFUSED_RAINDROP.value("min_damage")),
-    initial_charges: ScriptValue::of(ITEM_INFUSED_RAINDROP.value("initial_charges")),
-};
-
 pub(crate) const ITEM_GHOST: ItemData = ItemData {
     id: ItemId(92),
     key: "item_ghost",
@@ -2506,21 +1301,6 @@ pub(crate) const ITEM_GHOST: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_ghost`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemGhostValues {
-    pub bonus_all_stats: ScriptValue,
-    pub duration: ScriptValue,
-    pub extra_spell_damage_percent: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_GHOST_V: ItemGhostValues = ItemGhostValues {
-    bonus_all_stats: ScriptValue::of(ITEM_GHOST.value("bonus_all_stats")),
-    duration: ScriptValue::of(ITEM_GHOST.value("duration")),
-    extra_spell_damage_percent: ScriptValue::of(ITEM_GHOST.value("extra_spell_damage_percent")),
-};
-
 pub(crate) const ITEM_CHASM_STONE: ItemData = ItemData {
     id: ItemId(93),
     key: "item_chasm_stone",
@@ -2530,19 +1310,6 @@ pub(crate) const ITEM_CHASM_STONE: ItemData = ItemData {
         ("aoe_bonus", &[D::of("40")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_chasm_stone`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemChasmStoneValues {
-    pub bonus_health: ScriptValue,
-    pub aoe_bonus: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CHASM_STONE_V: ItemChasmStoneValues = ItemChasmStoneValues {
-    bonus_health: ScriptValue::of(ITEM_CHASM_STONE.value("bonus_health")),
-    aoe_bonus: ScriptValue::of(ITEM_CHASM_STONE.value("aoe_bonus")),
 };
 
 pub(crate) const ITEM_OBLIVION_STAFF: ItemData = ItemData {
@@ -2558,21 +1325,6 @@ pub(crate) const ITEM_OBLIVION_STAFF: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_oblivion_staff`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemOblivionStaffValues {
-    pub bonus_intellect: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_OBLIVION_STAFF_V: ItemOblivionStaffValues = ItemOblivionStaffValues {
-    bonus_intellect: ScriptValue::of(ITEM_OBLIVION_STAFF.value("bonus_intellect")),
-    bonus_attack_speed: ScriptValue::of(ITEM_OBLIVION_STAFF.value("bonus_attack_speed")),
-    bonus_mana_regen: ScriptValue::of(ITEM_OBLIVION_STAFF.value("bonus_mana_regen")),
-};
-
 pub(crate) const ITEM_PERS: ItemData = ItemData {
     id: ItemId(95),
     key: "item_pers",
@@ -2584,19 +1336,6 @@ pub(crate) const ITEM_PERS: ItemData = ItemData {
         ("bonus_mana_regen", &[D::of("2.25")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_pers`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemPersValues {
-    pub bonus_health_regen: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_PERS_V: ItemPersValues = ItemPersValues {
-    bonus_health_regen: ScriptValue::of(ITEM_PERS.value("bonus_health_regen")),
-    bonus_mana_regen: ScriptValue::of(ITEM_PERS.value("bonus_mana_regen")),
 };
 
 pub(crate) const ITEM_SOUL_BOOSTER: ItemData = ItemData {
@@ -2611,19 +1350,6 @@ pub(crate) const ITEM_SOUL_BOOSTER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_soul_booster`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSoulBoosterValues {
-    pub bonus_health: ScriptValue,
-    pub bonus_mana: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SOUL_BOOSTER_V: ItemSoulBoosterValues = ItemSoulBoosterValues {
-    bonus_health: ScriptValue::of(ITEM_SOUL_BOOSTER.value("bonus_health")),
-    bonus_mana: ScriptValue::of(ITEM_SOUL_BOOSTER.value("bonus_mana")),
-};
-
 pub(crate) const ITEM_FALCON_BLADE: ItemData = ItemData {
     id: ItemId(97),
     key: "item_falcon_blade",
@@ -2635,21 +1361,6 @@ pub(crate) const ITEM_FALCON_BLADE: ItemData = ItemData {
         ("bonus_damage", &[D::of("14")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_falcon_blade`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemFalconBladeValues {
-    pub bonus_health: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_FALCON_BLADE_V: ItemFalconBladeValues = ItemFalconBladeValues {
-    bonus_health: ScriptValue::of(ITEM_FALCON_BLADE.value("bonus_health")),
-    bonus_mana_regen: ScriptValue::of(ITEM_FALCON_BLADE.value("bonus_mana_regen")),
-    bonus_damage: ScriptValue::of(ITEM_FALCON_BLADE.value("bonus_damage")),
 };
 
 pub(crate) const ITEM_RECIPE_FALCON_BLADE: ItemData = ItemData {
@@ -2673,21 +1384,6 @@ pub(crate) const ITEM_YASHA: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_yasha`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemYashaValues {
-    pub bonus_agility: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub movement_speed_percent_bonus: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_YASHA_V: ItemYashaValues = ItemYashaValues {
-    bonus_agility: ScriptValue::of(ITEM_YASHA.value("bonus_agility")),
-    bonus_attack_speed: ScriptValue::of(ITEM_YASHA.value("bonus_attack_speed")),
-    movement_speed_percent_bonus: ScriptValue::of(ITEM_YASHA.value("movement_speed_percent_bonus")),
-};
-
 pub(crate) const ITEM_RECIPE_YASHA: ItemData = ItemData {
     id: ItemId(100),
     key: "item_recipe_yasha",
@@ -2709,21 +1405,6 @@ pub(crate) const ITEM_SANGE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_sange`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSangeValues {
-    pub bonus_strength: ScriptValue,
-    pub slow_resistance: ScriptValue,
-    pub hp_regen_amp: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SANGE_V: ItemSangeValues = ItemSangeValues {
-    bonus_strength: ScriptValue::of(ITEM_SANGE.value("bonus_strength")),
-    slow_resistance: ScriptValue::of(ITEM_SANGE.value("slow_resistance")),
-    hp_regen_amp: ScriptValue::of(ITEM_SANGE.value("hp_regen_amp")),
-};
-
 pub(crate) const ITEM_RECIPE_SANGE: ItemData = ItemData {
     id: ItemId(102),
     key: "item_recipe_sange",
@@ -2743,21 +1424,6 @@ pub(crate) const ITEM_KAYA: ItemData = ItemData {
         ("mana_regen_multiplier", &[D::of("20")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_kaya`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemKayaValues {
-    pub bonus_intellect: ScriptValue,
-    pub spell_amp: ScriptValue,
-    pub mana_regen_multiplier: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_KAYA_V: ItemKayaValues = ItemKayaValues {
-    bonus_intellect: ScriptValue::of(ITEM_KAYA.value("bonus_intellect")),
-    spell_amp: ScriptValue::of(ITEM_KAYA.value("spell_amp")),
-    mana_regen_multiplier: ScriptValue::of(ITEM_KAYA.value("mana_regen_multiplier")),
 };
 
 pub(crate) const ITEM_RECIPE_KAYA: ItemData = ItemData {
@@ -2787,35 +1453,6 @@ pub(crate) const ITEM_SANGE_AND_YASHA: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_sange_and_yasha`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSangeAndYashaValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_agility: ScriptValue,
-    pub status_resistance: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub movement_speed_percent_bonus_melee: ScriptValue,
-    pub movement_speed_percent_bonus: ScriptValue,
-    pub hp_regen_amp: ScriptValue,
-    pub slow_resistance: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SANGE_AND_YASHA_V: ItemSangeAndYashaValues = ItemSangeAndYashaValues {
-    bonus_strength: ScriptValue::of(ITEM_SANGE_AND_YASHA.value("bonus_strength")),
-    bonus_agility: ScriptValue::of(ITEM_SANGE_AND_YASHA.value("bonus_agility")),
-    status_resistance: ScriptValue::of(ITEM_SANGE_AND_YASHA.value("status_resistance")),
-    bonus_attack_speed: ScriptValue::of(ITEM_SANGE_AND_YASHA.value("bonus_attack_speed")),
-    movement_speed_percent_bonus_melee: ScriptValue::of(
-        ITEM_SANGE_AND_YASHA.value("movement_speed_percent_bonus_melee"),
-    ),
-    movement_speed_percent_bonus: ScriptValue::of(
-        ITEM_SANGE_AND_YASHA.value("movement_speed_percent_bonus"),
-    ),
-    hp_regen_amp: ScriptValue::of(ITEM_SANGE_AND_YASHA.value("hp_regen_amp")),
-    slow_resistance: ScriptValue::of(ITEM_SANGE_AND_YASHA.value("slow_resistance")),
-};
-
 pub(crate) const ITEM_KAYA_AND_SANGE: ItemData = ItemData {
     id: ItemId(106),
     key: "item_kaya_and_sange",
@@ -2832,29 +1469,6 @@ pub(crate) const ITEM_KAYA_AND_SANGE: ItemData = ItemData {
         ("manacost_reduction", &[D::of("25")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_kaya_and_sange`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemKayaAndSangeValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub slow_resistance: ScriptValue,
-    pub mana_regen_multiplier: ScriptValue,
-    pub spell_amp: ScriptValue,
-    pub hp_regen_amp: ScriptValue,
-    pub manacost_reduction: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_KAYA_AND_SANGE_V: ItemKayaAndSangeValues = ItemKayaAndSangeValues {
-    bonus_strength: ScriptValue::of(ITEM_KAYA_AND_SANGE.value("bonus_strength")),
-    bonus_intellect: ScriptValue::of(ITEM_KAYA_AND_SANGE.value("bonus_intellect")),
-    slow_resistance: ScriptValue::of(ITEM_KAYA_AND_SANGE.value("slow_resistance")),
-    mana_regen_multiplier: ScriptValue::of(ITEM_KAYA_AND_SANGE.value("mana_regen_multiplier")),
-    spell_amp: ScriptValue::of(ITEM_KAYA_AND_SANGE.value("spell_amp")),
-    hp_regen_amp: ScriptValue::of(ITEM_KAYA_AND_SANGE.value("hp_regen_amp")),
-    manacost_reduction: ScriptValue::of(ITEM_KAYA_AND_SANGE.value("manacost_reduction")),
 };
 
 pub(crate) const ITEM_YASHA_AND_KAYA: ItemData = ItemData {
@@ -2876,35 +1490,6 @@ pub(crate) const ITEM_YASHA_AND_KAYA: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_yasha_and_kaya`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemYashaAndKayaValues {
-    pub bonus_agility: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub mana_regen_multiplier: ScriptValue,
-    pub movement_speed_percent_bonus_melee: ScriptValue,
-    pub movement_speed_percent_bonus: ScriptValue,
-    pub spell_amp: ScriptValue,
-    pub cast_speed_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_YASHA_AND_KAYA_V: ItemYashaAndKayaValues = ItemYashaAndKayaValues {
-    bonus_agility: ScriptValue::of(ITEM_YASHA_AND_KAYA.value("bonus_agility")),
-    bonus_intellect: ScriptValue::of(ITEM_YASHA_AND_KAYA.value("bonus_intellect")),
-    bonus_attack_speed: ScriptValue::of(ITEM_YASHA_AND_KAYA.value("bonus_attack_speed")),
-    mana_regen_multiplier: ScriptValue::of(ITEM_YASHA_AND_KAYA.value("mana_regen_multiplier")),
-    movement_speed_percent_bonus_melee: ScriptValue::of(
-        ITEM_YASHA_AND_KAYA.value("movement_speed_percent_bonus_melee"),
-    ),
-    movement_speed_percent_bonus: ScriptValue::of(
-        ITEM_YASHA_AND_KAYA.value("movement_speed_percent_bonus"),
-    ),
-    spell_amp: ScriptValue::of(ITEM_YASHA_AND_KAYA.value("spell_amp")),
-    cast_speed_pct: ScriptValue::of(ITEM_YASHA_AND_KAYA.value("cast_speed_pct")),
-};
-
 pub(crate) const ITEM_AETHER_LENS: ItemData = ItemData {
     id: ItemId(108),
     key: "item_aether_lens",
@@ -2916,21 +1501,6 @@ pub(crate) const ITEM_AETHER_LENS: ItemData = ItemData {
         ("cast_range_bonus", &[D::of("200")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_aether_lens`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemAetherLensValues {
-    pub bonus_mana: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub cast_range_bonus: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_AETHER_LENS_V: ItemAetherLensValues = ItemAetherLensValues {
-    bonus_mana: ScriptValue::of(ITEM_AETHER_LENS.value("bonus_mana")),
-    bonus_mana_regen: ScriptValue::of(ITEM_AETHER_LENS.value("bonus_mana_regen")),
-    cast_range_bonus: ScriptValue::of(ITEM_AETHER_LENS.value("cast_range_bonus")),
 };
 
 pub(crate) const ITEM_RECIPE_AETHER_LENS: ItemData = ItemData {
@@ -2955,23 +1525,6 @@ pub(crate) const ITEM_OCTARINE_CORE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_octarine_core`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemOctarineCoreValues {
-    pub bonus_health: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub bonus_cooldown: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_OCTARINE_CORE_V: ItemOctarineCoreValues = ItemOctarineCoreValues {
-    bonus_health: ScriptValue::of(ITEM_OCTARINE_CORE.value("bonus_health")),
-    bonus_mana: ScriptValue::of(ITEM_OCTARINE_CORE.value("bonus_mana")),
-    bonus_cooldown: ScriptValue::of(ITEM_OCTARINE_CORE.value("bonus_cooldown")),
-    bonus_mana_regen: ScriptValue::of(ITEM_OCTARINE_CORE.value("bonus_mana_regen")),
-};
-
 pub(crate) const ITEM_RECIPE_OCTARINE_CORE: ItemData = ItemData {
     id: ItemId(111),
     key: "item_recipe_octarine_core",
@@ -2994,23 +1547,6 @@ pub(crate) const ITEM_DRAGON_LANCE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_dragon_lance`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDragonLanceValues {
-    pub bonus_agility: ScriptValue,
-    pub bonus_strength: ScriptValue,
-    pub base_attack_range: ScriptValue,
-    pub base_attack_range_melee: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DRAGON_LANCE_V: ItemDragonLanceValues = ItemDragonLanceValues {
-    bonus_agility: ScriptValue::of(ITEM_DRAGON_LANCE.value("bonus_agility")),
-    bonus_strength: ScriptValue::of(ITEM_DRAGON_LANCE.value("bonus_strength")),
-    base_attack_range: ScriptValue::of(ITEM_DRAGON_LANCE.value("base_attack_range")),
-    base_attack_range_melee: ScriptValue::of(ITEM_DRAGON_LANCE.value("base_attack_range_melee")),
-};
-
 pub(crate) const ITEM_RECIPE_DRAGON_LANCE: ItemData = ItemData {
     id: ItemId(113),
     key: "item_recipe_dragon_lance",
@@ -3030,21 +1566,6 @@ pub(crate) const ITEM_HEART: ItemData = ItemData {
         ("missing_health_regen", &[D::of("1.5")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_heart`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHeartValues {
-    pub bonus_strength: ScriptValue,
-    pub hp_regen: ScriptValue,
-    pub missing_health_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HEART_V: ItemHeartValues = ItemHeartValues {
-    bonus_strength: ScriptValue::of(ITEM_HEART.value("bonus_strength")),
-    hp_regen: ScriptValue::of(ITEM_HEART.value("hp_regen")),
-    missing_health_regen: ScriptValue::of(ITEM_HEART.value("missing_health_regen")),
 };
 
 pub(crate) const ITEM_RECIPE_HEART: ItemData = ItemData {
@@ -3077,23 +1598,6 @@ pub(crate) const ITEM_LESSER_CRIT: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_lesser_crit`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemLesserCritValues {
-    pub bonus_damage: ScriptValue,
-    pub crit_chance: ScriptValue,
-    pub crit_multiplier: ScriptValue,
-    pub tooltip_crit_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_LESSER_CRIT_V: ItemLesserCritValues = ItemLesserCritValues {
-    bonus_damage: ScriptValue::of(ITEM_LESSER_CRIT.value("bonus_damage")),
-    crit_chance: ScriptValue::of(ITEM_LESSER_CRIT.value("crit_chance")),
-    crit_multiplier: ScriptValue::of(ITEM_LESSER_CRIT.value("crit_multiplier")),
-    tooltip_crit_damage: ScriptValue::of(ITEM_LESSER_CRIT.value("tooltip_crit_damage")),
-};
-
 pub(crate) const ITEM_RECIPE_GREATER_CRIT: ItemData = ItemData {
     id: ItemId(118),
     key: "item_recipe_greater_crit",
@@ -3113,21 +1617,6 @@ pub(crate) const ITEM_GREATER_CRIT: ItemData = ItemData {
         ("crit_multiplier", &[D::of("225")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_greater_crit`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemGreaterCritValues {
-    pub bonus_damage: ScriptValue,
-    pub crit_chance: ScriptValue,
-    pub crit_multiplier: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_GREATER_CRIT_V: ItemGreaterCritValues = ItemGreaterCritValues {
-    bonus_damage: ScriptValue::of(ITEM_GREATER_CRIT.value("bonus_damage")),
-    crit_chance: ScriptValue::of(ITEM_GREATER_CRIT.value("crit_chance")),
-    crit_multiplier: ScriptValue::of(ITEM_GREATER_CRIT.value("crit_multiplier")),
 };
 
 pub(crate) const ITEM_RECIPE_REVENANTS_BROOCH: ItemData = ItemData {
@@ -3150,23 +1639,6 @@ pub(crate) const ITEM_REVENANTS_BROOCH: ItemData = ItemData {
         ("apply_curio_bonus_crit_multiplier", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_revenants_brooch`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRevenantsBroochValues {
-    pub crit_chance: ScriptValue,
-    pub crit_multiplier: ScriptValue,
-    pub apply_curio_bonus_crit_multiplier: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_REVENANTS_BROOCH_V: ItemRevenantsBroochValues = ItemRevenantsBroochValues {
-    crit_chance: ScriptValue::of(ITEM_REVENANTS_BROOCH.value("crit_chance")),
-    crit_multiplier: ScriptValue::of(ITEM_REVENANTS_BROOCH.value("crit_multiplier")),
-    apply_curio_bonus_crit_multiplier: ScriptValue::of(
-        ITEM_REVENANTS_BROOCH.value("apply_curio_bonus_crit_multiplier"),
-    ),
 };
 
 pub(crate) const ITEM_RECIPE_BASHER: ItemData = ItemData {
@@ -3196,29 +1668,6 @@ pub(crate) const ITEM_BASHER: ItemData = ItemData {
         ("bonus_chance_damage", &[D::of("100")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_basher`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBasherValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_strength: ScriptValue,
-    pub bash_chance_melee: ScriptValue,
-    pub bash_chance_ranged: ScriptValue,
-    pub bash_duration: ScriptValue,
-    pub bash_cooldown: ScriptValue,
-    pub bonus_chance_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BASHER_V: ItemBasherValues = ItemBasherValues {
-    bonus_damage: ScriptValue::of(ITEM_BASHER.value("bonus_damage")),
-    bonus_strength: ScriptValue::of(ITEM_BASHER.value("bonus_strength")),
-    bash_chance_melee: ScriptValue::of(ITEM_BASHER.value("bash_chance_melee")),
-    bash_chance_ranged: ScriptValue::of(ITEM_BASHER.value("bash_chance_ranged")),
-    bash_duration: ScriptValue::of(ITEM_BASHER.value("bash_duration")),
-    bash_cooldown: ScriptValue::of(ITEM_BASHER.value("bash_cooldown")),
-    bonus_chance_damage: ScriptValue::of(ITEM_BASHER.value("bonus_chance_damage")),
 };
 
 pub(crate) const ITEM_RECIPE_BFURY: ItemData = ItemData {
@@ -3257,39 +1706,6 @@ pub(crate) const ITEM_BFURY: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_bfury`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBfuryValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub cleave_damage_percent: ScriptValue,
-    pub cleave_damage_percent_creep: ScriptValue,
-    pub quelling_bonus: ScriptValue,
-    pub quelling_bonus_ranged: ScriptValue,
-    pub cleave_starting_width: ScriptValue,
-    pub cleave_ending_width: ScriptValue,
-    pub cleave_distance: ScriptValue,
-    pub upgraded_cleave_bonus: ScriptValue,
-    pub upgraded_damage_bonus: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BFURY_V: ItemBfuryValues = ItemBfuryValues {
-    bonus_damage: ScriptValue::of(ITEM_BFURY.value("bonus_damage")),
-    bonus_health_regen: ScriptValue::of(ITEM_BFURY.value("bonus_health_regen")),
-    bonus_mana_regen: ScriptValue::of(ITEM_BFURY.value("bonus_mana_regen")),
-    cleave_damage_percent: ScriptValue::of(ITEM_BFURY.value("cleave_damage_percent")),
-    cleave_damage_percent_creep: ScriptValue::of(ITEM_BFURY.value("cleave_damage_percent_creep")),
-    quelling_bonus: ScriptValue::of(ITEM_BFURY.value("quelling_bonus")),
-    quelling_bonus_ranged: ScriptValue::of(ITEM_BFURY.value("quelling_bonus_ranged")),
-    cleave_starting_width: ScriptValue::of(ITEM_BFURY.value("cleave_starting_width")),
-    cleave_ending_width: ScriptValue::of(ITEM_BFURY.value("cleave_ending_width")),
-    cleave_distance: ScriptValue::of(ITEM_BFURY.value("cleave_distance")),
-    upgraded_cleave_bonus: ScriptValue::of(ITEM_BFURY.value("upgraded_cleave_bonus")),
-    upgraded_damage_bonus: ScriptValue::of(ITEM_BFURY.value("upgraded_damage_bonus")),
-};
-
 pub(crate) const ITEM_MAELSTROM: ItemData = ItemData {
     id: ItemId(126),
     key: "item_maelstrom",
@@ -3308,33 +1724,6 @@ pub(crate) const ITEM_MAELSTROM: ItemData = ItemData {
         ("illusion_multiplier_pct", &[D::of("100")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_maelstrom`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMaelstromValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub chain_chance: ScriptValue,
-    pub chain_damage: ScriptValue,
-    pub chain_strikes: ScriptValue,
-    pub chain_radius: ScriptValue,
-    pub chain_delay: ScriptValue,
-    pub chain_cooldown: ScriptValue,
-    pub illusion_multiplier_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MAELSTROM_V: ItemMaelstromValues = ItemMaelstromValues {
-    bonus_damage: ScriptValue::of(ITEM_MAELSTROM.value("bonus_damage")),
-    bonus_attack_speed: ScriptValue::of(ITEM_MAELSTROM.value("bonus_attack_speed")),
-    chain_chance: ScriptValue::of(ITEM_MAELSTROM.value("chain_chance")),
-    chain_damage: ScriptValue::of(ITEM_MAELSTROM.value("chain_damage")),
-    chain_strikes: ScriptValue::of(ITEM_MAELSTROM.value("chain_strikes")),
-    chain_radius: ScriptValue::of(ITEM_MAELSTROM.value("chain_radius")),
-    chain_delay: ScriptValue::of(ITEM_MAELSTROM.value("chain_delay")),
-    chain_cooldown: ScriptValue::of(ITEM_MAELSTROM.value("chain_cooldown")),
-    illusion_multiplier_pct: ScriptValue::of(ITEM_MAELSTROM.value("illusion_multiplier_pct")),
 };
 
 pub(crate) const ITEM_RECIPE_SPECIALISTS_ARRAY: ItemData = ItemData {
@@ -3365,42 +1754,6 @@ pub(crate) const ITEM_SPECIALISTS_ARRAY: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_specialists_array`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSpecialistsArrayValues {
-    pub all_stats: ScriptValue,
-    pub agility: ScriptValue,
-    pub damage: ScriptValue,
-    pub count: ScriptValue,
-    pub secondary_target_range_bonus: ScriptValue,
-    pub secondary_target_angle: ScriptValue,
-    pub proc_chance: ScriptValue,
-    pub base_proc_dmg: ScriptValue,
-    pub proc_dmg_pct: ScriptValue,
-    pub proc_dmg_pct_primary_tooltip: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SPECIALISTS_ARRAY_V: ItemSpecialistsArrayValues =
-    ItemSpecialistsArrayValues {
-        all_stats: ScriptValue::of(ITEM_SPECIALISTS_ARRAY.value("all_stats")),
-        agility: ScriptValue::of(ITEM_SPECIALISTS_ARRAY.value("agility")),
-        damage: ScriptValue::of(ITEM_SPECIALISTS_ARRAY.value("damage")),
-        count: ScriptValue::of(ITEM_SPECIALISTS_ARRAY.value("count")),
-        secondary_target_range_bonus: ScriptValue::of(
-            ITEM_SPECIALISTS_ARRAY.value("secondary_target_range_bonus"),
-        ),
-        secondary_target_angle: ScriptValue::of(
-            ITEM_SPECIALISTS_ARRAY.value("secondary_target_angle"),
-        ),
-        proc_chance: ScriptValue::of(ITEM_SPECIALISTS_ARRAY.value("proc_chance")),
-        base_proc_dmg: ScriptValue::of(ITEM_SPECIALISTS_ARRAY.value("base_proc_dmg")),
-        proc_dmg_pct: ScriptValue::of(ITEM_SPECIALISTS_ARRAY.value("proc_dmg_pct")),
-        proc_dmg_pct_primary_tooltip: ScriptValue::of(
-            ITEM_SPECIALISTS_ARRAY.value("proc_dmg_pct_primary_tooltip"),
-        ),
-    };
-
 pub(crate) const ITEM_VANGUARD: ItemData = ItemData {
     id: ItemId(129),
     key: "item_vanguard",
@@ -3417,25 +1770,6 @@ pub(crate) const ITEM_VANGUARD: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_vanguard`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemVanguardValues {
-    pub bonus_health: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub block_damage_melee: ScriptValue,
-    pub block_damage_ranged: ScriptValue,
-    pub block_chance: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_VANGUARD_V: ItemVanguardValues = ItemVanguardValues {
-    bonus_health: ScriptValue::of(ITEM_VANGUARD.value("bonus_health")),
-    bonus_health_regen: ScriptValue::of(ITEM_VANGUARD.value("bonus_health_regen")),
-    block_damage_melee: ScriptValue::of(ITEM_VANGUARD.value("block_damage_melee")),
-    block_damage_ranged: ScriptValue::of(ITEM_VANGUARD.value("block_damage_ranged")),
-    block_chance: ScriptValue::of(ITEM_VANGUARD.value("block_chance")),
-};
-
 pub(crate) const ITEM_HEADDRESS: ItemData = ItemData {
     id: ItemId(130),
     key: "item_headdress",
@@ -3449,21 +1783,6 @@ pub(crate) const ITEM_HEADDRESS: ItemData = ItemData {
         ("aura_radius", &[D::of("1200")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_headdress`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHeaddressValues {
-    pub health_regen: ScriptValue,
-    pub aura_health_regen: ScriptValue,
-    pub aura_radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HEADDRESS_V: ItemHeaddressValues = ItemHeaddressValues {
-    health_regen: ScriptValue::of(ITEM_HEADDRESS.value("health_regen")),
-    aura_health_regen: ScriptValue::of(ITEM_HEADDRESS.value("aura_health_regen")),
-    aura_radius: ScriptValue::of(ITEM_HEADDRESS.value("aura_radius")),
 };
 
 pub(crate) const ITEM_RECIPE_HEADDRESS: ItemData = ItemData {
@@ -3489,21 +1808,6 @@ pub(crate) const ITEM_RING_OF_BASILIUS: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_ring_of_basilius`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRingOfBasiliusValues {
-    pub mana_regen: ScriptValue,
-    pub aura_mana_regen: ScriptValue,
-    pub aura_radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_RING_OF_BASILIUS_V: ItemRingOfBasiliusValues = ItemRingOfBasiliusValues {
-    mana_regen: ScriptValue::of(ITEM_RING_OF_BASILIUS.value("mana_regen")),
-    aura_mana_regen: ScriptValue::of(ITEM_RING_OF_BASILIUS.value("aura_mana_regen")),
-    aura_radius: ScriptValue::of(ITEM_RING_OF_BASILIUS.value("aura_radius")),
-};
-
 pub(crate) const ITEM_RECIPE_RING_OF_BASILIUS: ItemData = ItemData {
     id: ItemId(133),
     key: "item_recipe_ring_of_basilius",
@@ -3525,21 +1829,6 @@ pub(crate) const ITEM_BUCKLER: ItemData = ItemData {
         ("bonus_aoe_radius", &[D::of("1200")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_buckler`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBucklerValues {
-    pub armor: ScriptValue,
-    pub bonus_aoe_armor: ScriptValue,
-    pub bonus_aoe_radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BUCKLER_V: ItemBucklerValues = ItemBucklerValues {
-    armor: ScriptValue::of(ITEM_BUCKLER.value("armor")),
-    bonus_aoe_armor: ScriptValue::of(ITEM_BUCKLER.value("bonus_aoe_armor")),
-    bonus_aoe_radius: ScriptValue::of(ITEM_BUCKLER.value("bonus_aoe_radius")),
 };
 
 pub(crate) const ITEM_RECIPE_BUCKLER: ItemData = ItemData {
@@ -3572,27 +1861,6 @@ pub(crate) const ITEM_MEKANSM: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_mekansm`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMekansmValues {
-    pub bonus_armor: ScriptValue,
-    pub aura_radius: ScriptValue,
-    pub aura_health_regen: ScriptValue,
-    pub heal_amount: ScriptValue,
-    pub heal_radius: ScriptValue,
-    pub add_nostack_debuff: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MEKANSM_V: ItemMekansmValues = ItemMekansmValues {
-    bonus_armor: ScriptValue::of(ITEM_MEKANSM.value("bonus_armor")),
-    aura_radius: ScriptValue::of(ITEM_MEKANSM.value("aura_radius")),
-    aura_health_regen: ScriptValue::of(ITEM_MEKANSM.value("aura_health_regen")),
-    heal_amount: ScriptValue::of(ITEM_MEKANSM.value("heal_amount")),
-    heal_radius: ScriptValue::of(ITEM_MEKANSM.value("heal_radius")),
-    add_nostack_debuff: ScriptValue::of(ITEM_MEKANSM.value("add_nostack_debuff")),
-};
-
 pub(crate) const ITEM_RECIPE_MEKANSM: ItemData = ItemData {
     id: ItemId(137),
     key: "item_recipe_mekansm",
@@ -3620,29 +1888,6 @@ pub(crate) const ITEM_ARCANE_BOOTS: ItemData = ItemData {
         ("replenish_radius", &[D::of("1200")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_arcane_boots`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemArcaneBootsValues {
-    pub bonus_movement: ScriptValue,
-    pub mana_regen: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub aura_mana_regen: ScriptValue,
-    pub aura_radius: ScriptValue,
-    pub replenish_amount: ScriptValue,
-    pub replenish_radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ARCANE_BOOTS_V: ItemArcaneBootsValues = ItemArcaneBootsValues {
-    bonus_movement: ScriptValue::of(ITEM_ARCANE_BOOTS.value("bonus_movement")),
-    mana_regen: ScriptValue::of(ITEM_ARCANE_BOOTS.value("mana_regen")),
-    bonus_mana: ScriptValue::of(ITEM_ARCANE_BOOTS.value("bonus_mana")),
-    aura_mana_regen: ScriptValue::of(ITEM_ARCANE_BOOTS.value("aura_mana_regen")),
-    aura_radius: ScriptValue::of(ITEM_ARCANE_BOOTS.value("aura_radius")),
-    replenish_amount: ScriptValue::of(ITEM_ARCANE_BOOTS.value("replenish_amount")),
-    replenish_radius: ScriptValue::of(ITEM_ARCANE_BOOTS.value("replenish_radius")),
 };
 
 pub(crate) const ITEM_RECIPE_ARCANE_BOOTS: ItemData = ItemData {
@@ -3674,35 +1919,6 @@ pub(crate) const ITEM_ANCIENT_JANGGO: ItemData = ItemData {
         ("charges_tooltip", &[D::of("8")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_ancient_janggo`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemAncientJanggoValues {
-    pub aura_movement_speed: ScriptValue,
-    pub aura_health_regen: ScriptValue,
-    pub bonus_str: ScriptValue,
-    pub bonus_int: ScriptValue,
-    pub bonus_attack_speed_pct: ScriptValue,
-    pub bonus_movement_speed_pct: ScriptValue,
-    pub duration: ScriptValue,
-    pub radius: ScriptValue,
-    pub charges_tooltip: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ANCIENT_JANGGO_V: ItemAncientJanggoValues = ItemAncientJanggoValues {
-    aura_movement_speed: ScriptValue::of(ITEM_ANCIENT_JANGGO.value("aura_movement_speed")),
-    aura_health_regen: ScriptValue::of(ITEM_ANCIENT_JANGGO.value("aura_health_regen")),
-    bonus_str: ScriptValue::of(ITEM_ANCIENT_JANGGO.value("bonus_str")),
-    bonus_int: ScriptValue::of(ITEM_ANCIENT_JANGGO.value("bonus_int")),
-    bonus_attack_speed_pct: ScriptValue::of(ITEM_ANCIENT_JANGGO.value("bonus_attack_speed_pct")),
-    bonus_movement_speed_pct: ScriptValue::of(
-        ITEM_ANCIENT_JANGGO.value("bonus_movement_speed_pct"),
-    ),
-    duration: ScriptValue::of(ITEM_ANCIENT_JANGGO.value("duration")),
-    radius: ScriptValue::of(ITEM_ANCIENT_JANGGO.value("radius")),
-    charges_tooltip: ScriptValue::of(ITEM_ANCIENT_JANGGO.value("charges_tooltip")),
 };
 
 pub(crate) const ITEM_RECIPE_ANCIENT_JANGGO: ItemData = ItemData {
@@ -3741,37 +1957,6 @@ pub(crate) const ITEM_PIPE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_pipe`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemPipeValues {
-    pub health_regen: ScriptValue,
-    pub magic_resistance: ScriptValue,
-    pub add_nostack_debuff: ScriptValue,
-    pub aura_health_regen: ScriptValue,
-    pub magic_resistance_aura: ScriptValue,
-    pub aura_radius: ScriptValue,
-    pub barrier_block: ScriptValue,
-    pub barrier_duration: ScriptValue,
-    pub barrier_radius: ScriptValue,
-    pub bonus_all_stats: ScriptValue,
-    pub barrier_block_creep: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_PIPE_V: ItemPipeValues = ItemPipeValues {
-    health_regen: ScriptValue::of(ITEM_PIPE.value("health_regen")),
-    magic_resistance: ScriptValue::of(ITEM_PIPE.value("magic_resistance")),
-    add_nostack_debuff: ScriptValue::of(ITEM_PIPE.value("add_nostack_debuff")),
-    aura_health_regen: ScriptValue::of(ITEM_PIPE.value("aura_health_regen")),
-    magic_resistance_aura: ScriptValue::of(ITEM_PIPE.value("magic_resistance_aura")),
-    aura_radius: ScriptValue::of(ITEM_PIPE.value("aura_radius")),
-    barrier_block: ScriptValue::of(ITEM_PIPE.value("barrier_block")),
-    barrier_duration: ScriptValue::of(ITEM_PIPE.value("barrier_duration")),
-    barrier_radius: ScriptValue::of(ITEM_PIPE.value("barrier_radius")),
-    bonus_all_stats: ScriptValue::of(ITEM_PIPE.value("bonus_all_stats")),
-    barrier_block_creep: ScriptValue::of(ITEM_PIPE.value("barrier_block_creep")),
-};
-
 pub(crate) const ITEM_RECIPE_PIPE: ItemData = ItemData {
     id: ItemId(143),
     key: "item_recipe_pipe",
@@ -3805,41 +1990,6 @@ pub(crate) const ITEM_GUARDIAN_GREAVES: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_guardian_greaves`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemGuardianGreavesValues {
-    pub bonus_movement: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub mana_regen: ScriptValue,
-    pub aura_health_regen: ScriptValue,
-    pub aura_mana_regen: ScriptValue,
-    pub aura_radius: ScriptValue,
-    pub replenish_health: ScriptValue,
-    pub replenish_mana: ScriptValue,
-    pub replenish_radius: ScriptValue,
-    pub max_health_pct_heal_amount: ScriptValue,
-    pub add_nostack_debuff: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_GUARDIAN_GREAVES_V: ItemGuardianGreavesValues = ItemGuardianGreavesValues {
-    bonus_movement: ScriptValue::of(ITEM_GUARDIAN_GREAVES.value("bonus_movement")),
-    bonus_armor: ScriptValue::of(ITEM_GUARDIAN_GREAVES.value("bonus_armor")),
-    bonus_mana: ScriptValue::of(ITEM_GUARDIAN_GREAVES.value("bonus_mana")),
-    mana_regen: ScriptValue::of(ITEM_GUARDIAN_GREAVES.value("mana_regen")),
-    aura_health_regen: ScriptValue::of(ITEM_GUARDIAN_GREAVES.value("aura_health_regen")),
-    aura_mana_regen: ScriptValue::of(ITEM_GUARDIAN_GREAVES.value("aura_mana_regen")),
-    aura_radius: ScriptValue::of(ITEM_GUARDIAN_GREAVES.value("aura_radius")),
-    replenish_health: ScriptValue::of(ITEM_GUARDIAN_GREAVES.value("replenish_health")),
-    replenish_mana: ScriptValue::of(ITEM_GUARDIAN_GREAVES.value("replenish_mana")),
-    replenish_radius: ScriptValue::of(ITEM_GUARDIAN_GREAVES.value("replenish_radius")),
-    max_health_pct_heal_amount: ScriptValue::of(
-        ITEM_GUARDIAN_GREAVES.value("max_health_pct_heal_amount"),
-    ),
-    add_nostack_debuff: ScriptValue::of(ITEM_GUARDIAN_GREAVES.value("add_nostack_debuff")),
-};
-
 pub(crate) const ITEM_RECIPE_GUARDIAN_GREAVES: ItemData = ItemData {
     id: ItemId(145),
     key: "item_recipe_guardian_greaves",
@@ -3865,27 +2015,6 @@ pub(crate) const ITEM_ASSAULT: ItemData = ItemData {
         ("aura_negative_armor", &[D::of("-5")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_assault`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemAssaultValues {
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub aura_radius: ScriptValue,
-    pub aura_attack_speed: ScriptValue,
-    pub aura_positive_armor: ScriptValue,
-    pub aura_negative_armor: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ASSAULT_V: ItemAssaultValues = ItemAssaultValues {
-    bonus_attack_speed: ScriptValue::of(ITEM_ASSAULT.value("bonus_attack_speed")),
-    bonus_armor: ScriptValue::of(ITEM_ASSAULT.value("bonus_armor")),
-    aura_radius: ScriptValue::of(ITEM_ASSAULT.value("aura_radius")),
-    aura_attack_speed: ScriptValue::of(ITEM_ASSAULT.value("aura_attack_speed")),
-    aura_positive_armor: ScriptValue::of(ITEM_ASSAULT.value("aura_positive_armor")),
-    aura_negative_armor: ScriptValue::of(ITEM_ASSAULT.value("aura_negative_armor")),
 };
 
 pub(crate) const ITEM_RECIPE_ASSAULT: ItemData = ItemData {
@@ -3917,31 +2046,6 @@ pub(crate) const ITEM_VLADMIR: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_vladmir`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemVladmirValues {
-    pub armor: ScriptValue,
-    pub mana_regen: ScriptValue,
-    pub armor_aura: ScriptValue,
-    pub mana_regen_aura: ScriptValue,
-    pub lifesteal_aura: ScriptValue,
-    pub damage_aura: ScriptValue,
-    pub aura_radius: ScriptValue,
-    pub lifesteal_creeps_tooltip: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_VLADMIR_V: ItemVladmirValues = ItemVladmirValues {
-    armor: ScriptValue::of(ITEM_VLADMIR.value("armor")),
-    mana_regen: ScriptValue::of(ITEM_VLADMIR.value("mana_regen")),
-    armor_aura: ScriptValue::of(ITEM_VLADMIR.value("armor_aura")),
-    mana_regen_aura: ScriptValue::of(ITEM_VLADMIR.value("mana_regen_aura")),
-    lifesteal_aura: ScriptValue::of(ITEM_VLADMIR.value("lifesteal_aura")),
-    damage_aura: ScriptValue::of(ITEM_VLADMIR.value("damage_aura")),
-    aura_radius: ScriptValue::of(ITEM_VLADMIR.value("aura_radius")),
-    lifesteal_creeps_tooltip: ScriptValue::of(ITEM_VLADMIR.value("lifesteal_creeps_tooltip")),
-};
-
 pub(crate) const ITEM_RADIANCE: ItemData = ItemData {
     id: ItemId(149),
     key: "item_radiance",
@@ -3967,31 +2071,6 @@ pub(crate) const ITEM_RADIANCE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_radiance`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRadianceValues {
-    pub bonus_damage: ScriptValue,
-    pub aura_damage: ScriptValue,
-    pub aura_damage_illusions: ScriptValue,
-    pub upgrade_day_vision: ScriptValue,
-    pub evasion: ScriptValue,
-    pub blind_pct: ScriptValue,
-    pub aura_radius: ScriptValue,
-    pub illusion_multiplier_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_RADIANCE_V: ItemRadianceValues = ItemRadianceValues {
-    bonus_damage: ScriptValue::of(ITEM_RADIANCE.value("bonus_damage")),
-    aura_damage: ScriptValue::of(ITEM_RADIANCE.value("aura_damage")),
-    aura_damage_illusions: ScriptValue::of(ITEM_RADIANCE.value("aura_damage_illusions")),
-    upgrade_day_vision: ScriptValue::of(ITEM_RADIANCE.value("upgrade_day_vision")),
-    evasion: ScriptValue::of(ITEM_RADIANCE.value("evasion")),
-    blind_pct: ScriptValue::of(ITEM_RADIANCE.value("blind_pct")),
-    aura_radius: ScriptValue::of(ITEM_RADIANCE.value("aura_radius")),
-    illusion_multiplier_pct: ScriptValue::of(ITEM_RADIANCE.value("illusion_multiplier_pct")),
-};
-
 pub(crate) const ITEM_SHIVAS_GUARD: ItemData = ItemData {
     id: ItemId(150),
     key: "item_shivas_guard",
@@ -4015,35 +2094,6 @@ pub(crate) const ITEM_SHIVAS_GUARD: ItemData = ItemData {
         ("blast_speed", &[D::of("400")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_shivas_guard`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemShivasGuardValues {
-    pub bonus_hp_regen: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_aoe: ScriptValue,
-    pub aura_radius: ScriptValue,
-    pub aura_attack_speed: ScriptValue,
-    pub blast_damage: ScriptValue,
-    pub blast_movement_speed: ScriptValue,
-    pub blast_debuff_duration: ScriptValue,
-    pub blast_radius: ScriptValue,
-    pub blast_speed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SHIVAS_GUARD_V: ItemShivasGuardValues = ItemShivasGuardValues {
-    bonus_hp_regen: ScriptValue::of(ITEM_SHIVAS_GUARD.value("bonus_hp_regen")),
-    bonus_armor: ScriptValue::of(ITEM_SHIVAS_GUARD.value("bonus_armor")),
-    bonus_aoe: ScriptValue::of(ITEM_SHIVAS_GUARD.value("bonus_aoe")),
-    aura_radius: ScriptValue::of(ITEM_SHIVAS_GUARD.value("aura_radius")),
-    aura_attack_speed: ScriptValue::of(ITEM_SHIVAS_GUARD.value("aura_attack_speed")),
-    blast_damage: ScriptValue::of(ITEM_SHIVAS_GUARD.value("blast_damage")),
-    blast_movement_speed: ScriptValue::of(ITEM_SHIVAS_GUARD.value("blast_movement_speed")),
-    blast_debuff_duration: ScriptValue::of(ITEM_SHIVAS_GUARD.value("blast_debuff_duration")),
-    blast_radius: ScriptValue::of(ITEM_SHIVAS_GUARD.value("blast_radius")),
-    blast_speed: ScriptValue::of(ITEM_SHIVAS_GUARD.value("blast_speed")),
 };
 
 pub(crate) const ITEM_RECIPE_SHIVAS_GUARD: ItemData = ItemData {
@@ -4076,37 +2126,6 @@ pub(crate) const ITEM_TRANQUIL_BOOTS: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_tranquil_boots`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemTranquilBootsValues {
-    pub bonus_movement_speed: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub heal_duration: ScriptValue,
-    pub heal_amount: ScriptValue,
-    pub heal_interval: ScriptValue,
-    pub break_time: ScriptValue,
-    pub break_count: ScriptValue,
-    pub break_threshold: ScriptValue,
-    pub broken_movement_speed: ScriptValue,
-    pub broken_health_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_TRANQUIL_BOOTS_V: ItemTranquilBootsValues = ItemTranquilBootsValues {
-    bonus_movement_speed: ScriptValue::of(ITEM_TRANQUIL_BOOTS.value("bonus_movement_speed")),
-    bonus_armor: ScriptValue::of(ITEM_TRANQUIL_BOOTS.value("bonus_armor")),
-    bonus_health_regen: ScriptValue::of(ITEM_TRANQUIL_BOOTS.value("bonus_health_regen")),
-    heal_duration: ScriptValue::of(ITEM_TRANQUIL_BOOTS.value("heal_duration")),
-    heal_amount: ScriptValue::of(ITEM_TRANQUIL_BOOTS.value("heal_amount")),
-    heal_interval: ScriptValue::of(ITEM_TRANQUIL_BOOTS.value("heal_interval")),
-    break_time: ScriptValue::of(ITEM_TRANQUIL_BOOTS.value("break_time")),
-    break_count: ScriptValue::of(ITEM_TRANQUIL_BOOTS.value("break_count")),
-    break_threshold: ScriptValue::of(ITEM_TRANQUIL_BOOTS.value("break_threshold")),
-    broken_movement_speed: ScriptValue::of(ITEM_TRANQUIL_BOOTS.value("broken_movement_speed")),
-    broken_health_regen: ScriptValue::of(ITEM_TRANQUIL_BOOTS.value("broken_health_regen")),
-};
-
 pub(crate) const ITEM_BOOTS_OF_BEARING: ItemData = ItemData {
     id: ItemId(153),
     key: "item_boots_of_bearing",
@@ -4130,39 +2149,6 @@ pub(crate) const ITEM_BOOTS_OF_BEARING: ItemData = ItemData {
         ("bonus_ms_duration", &[D::of("1.5")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_boots_of_bearing`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBootsOfBearingValues {
-    pub aura_movement_speed: ScriptValue,
-    pub aura_health_regen: ScriptValue,
-    pub bonus_str: ScriptValue,
-    pub bonus_int: ScriptValue,
-    pub bonus_attack_speed_pct: ScriptValue,
-    pub bonus_movement_speed_pct: ScriptValue,
-    pub duration: ScriptValue,
-    pub radius: ScriptValue,
-    pub bonus_movement_speed: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub bonus_ms_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BOOTS_OF_BEARING_V: ItemBootsOfBearingValues = ItemBootsOfBearingValues {
-    aura_movement_speed: ScriptValue::of(ITEM_BOOTS_OF_BEARING.value("aura_movement_speed")),
-    aura_health_regen: ScriptValue::of(ITEM_BOOTS_OF_BEARING.value("aura_health_regen")),
-    bonus_str: ScriptValue::of(ITEM_BOOTS_OF_BEARING.value("bonus_str")),
-    bonus_int: ScriptValue::of(ITEM_BOOTS_OF_BEARING.value("bonus_int")),
-    bonus_attack_speed_pct: ScriptValue::of(ITEM_BOOTS_OF_BEARING.value("bonus_attack_speed_pct")),
-    bonus_movement_speed_pct: ScriptValue::of(
-        ITEM_BOOTS_OF_BEARING.value("bonus_movement_speed_pct"),
-    ),
-    duration: ScriptValue::of(ITEM_BOOTS_OF_BEARING.value("duration")),
-    radius: ScriptValue::of(ITEM_BOOTS_OF_BEARING.value("radius")),
-    bonus_movement_speed: ScriptValue::of(ITEM_BOOTS_OF_BEARING.value("bonus_movement_speed")),
-    bonus_health_regen: ScriptValue::of(ITEM_BOOTS_OF_BEARING.value("bonus_health_regen")),
-    bonus_ms_duration: ScriptValue::of(ITEM_BOOTS_OF_BEARING.value("bonus_ms_duration")),
 };
 
 pub(crate) const ITEM_CRELLAS_CROZIER: ItemData = ItemData {
@@ -4191,41 +2177,6 @@ pub(crate) const ITEM_CRELLAS_CROZIER: ItemData = ItemData {
         ("stack_duration", &[D::of("2")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_crellas_crozier`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemCrellasCrozierValues {
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub duration: ScriptValue,
-    pub extra_spell_damage_percent: ScriptValue,
-    pub radius: ScriptValue,
-    pub health_steal: ScriptValue,
-    pub interval: ScriptValue,
-    pub active_radius: ScriptValue,
-    pub movespeed_steal_pct: ScriptValue,
-    pub active_health_steal: ScriptValue,
-    pub stack_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CRELLAS_CROZIER_V: ItemCrellasCrozierValues = ItemCrellasCrozierValues {
-    bonus_all_stats: ScriptValue::of(ITEM_CRELLAS_CROZIER.value("bonus_all_stats")),
-    bonus_health: ScriptValue::of(ITEM_CRELLAS_CROZIER.value("bonus_health")),
-    bonus_mana: ScriptValue::of(ITEM_CRELLAS_CROZIER.value("bonus_mana")),
-    duration: ScriptValue::of(ITEM_CRELLAS_CROZIER.value("duration")),
-    extra_spell_damage_percent: ScriptValue::of(
-        ITEM_CRELLAS_CROZIER.value("extra_spell_damage_percent"),
-    ),
-    radius: ScriptValue::of(ITEM_CRELLAS_CROZIER.value("radius")),
-    health_steal: ScriptValue::of(ITEM_CRELLAS_CROZIER.value("health_steal")),
-    interval: ScriptValue::of(ITEM_CRELLAS_CROZIER.value("interval")),
-    active_radius: ScriptValue::of(ITEM_CRELLAS_CROZIER.value("active_radius")),
-    movespeed_steal_pct: ScriptValue::of(ITEM_CRELLAS_CROZIER.value("movespeed_steal_pct")),
-    active_health_steal: ScriptValue::of(ITEM_CRELLAS_CROZIER.value("active_health_steal")),
-    stack_duration: ScriptValue::of(ITEM_CRELLAS_CROZIER.value("stack_duration")),
 };
 
 pub(crate) const ITEM_RECIPE_CRELLAS_CROZIER: ItemData = ItemData {
@@ -4290,21 +2241,6 @@ pub(crate) const ITEM_ULTIMATE_SCEPTER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_ultimate_scepter`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemUltimateScepterValues {
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub bonus_mana: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ULTIMATE_SCEPTER_V: ItemUltimateScepterValues = ItemUltimateScepterValues {
-    bonus_all_stats: ScriptValue::of(ITEM_ULTIMATE_SCEPTER.value("bonus_all_stats")),
-    bonus_health: ScriptValue::of(ITEM_ULTIMATE_SCEPTER.value("bonus_health")),
-    bonus_mana: ScriptValue::of(ITEM_ULTIMATE_SCEPTER.value("bonus_mana")),
-};
-
 pub(crate) const ITEM_RECIPE_ULTIMATE_SCEPTER_2: ItemData = ItemData {
     id: ItemId(161),
     key: "item_recipe_ultimate_scepter_2",
@@ -4345,21 +2281,6 @@ pub(crate) const ITEM_CHIPPED_VEST: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_chipped_vest`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemChippedVestValues {
-    pub hp_regen: ScriptValue,
-    pub damage_return_hero: ScriptValue,
-    pub damage_return_creep: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CHIPPED_VEST_V: ItemChippedVestValues = ItemChippedVestValues {
-    hp_regen: ScriptValue::of(ITEM_CHIPPED_VEST.value("hp_regen")),
-    damage_return_hero: ScriptValue::of(ITEM_CHIPPED_VEST.value("damage_return_hero")),
-    damage_return_creep: ScriptValue::of(ITEM_CHIPPED_VEST.value("damage_return_creep")),
-};
-
 pub(crate) const ITEM_ASH_LEGION_SHIELD: ItemData = ItemData {
     id: ItemId(165),
     key: "item_ash_legion_shield",
@@ -4376,23 +2297,6 @@ pub(crate) const ITEM_ASH_LEGION_SHIELD: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_ash_legion_shield`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemAshLegionShieldValues {
-    pub slow: ScriptValue,
-    pub block_amount: ScriptValue,
-    pub block_radius: ScriptValue,
-    pub duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ASH_LEGION_SHIELD_V: ItemAshLegionShieldValues = ItemAshLegionShieldValues {
-    slow: ScriptValue::of(ITEM_ASH_LEGION_SHIELD.value("slow")),
-    block_amount: ScriptValue::of(ITEM_ASH_LEGION_SHIELD.value("block_amount")),
-    block_radius: ScriptValue::of(ITEM_ASH_LEGION_SHIELD.value("block_radius")),
-    duration: ScriptValue::of(ITEM_ASH_LEGION_SHIELD.value("duration")),
-};
-
 pub(crate) const ITEM_POSSESSED_MASK: ItemData = ItemData {
     id: ItemId(166),
     key: "item_possessed_mask",
@@ -4405,19 +2309,6 @@ pub(crate) const ITEM_POSSESSED_MASK: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_possessed_mask`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemPossessedMaskValues {
-    pub primary_attribute: ScriptValue,
-    pub lifesteal: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_POSSESSED_MASK_V: ItemPossessedMaskValues = ItemPossessedMaskValues {
-    primary_attribute: ScriptValue::of(ITEM_POSSESSED_MASK.value("primary_attribute")),
-    lifesteal: ScriptValue::of(ITEM_POSSESSED_MASK.value("lifesteal")),
-};
-
 pub(crate) const ITEM_DORMANT_CURIO: ItemData = ItemData {
     id: ItemId(167),
     key: "item_dormant_curio",
@@ -4425,17 +2316,6 @@ pub(crate) const ITEM_DORMANT_CURIO: ItemData = ItemData {
     limits: ItemLimits::UNSELLABLE,
     values: &[("item_potency", &[D::of("30")])],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_dormant_curio`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDormantCurioValues {
-    pub item_potency: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DORMANT_CURIO_V: ItemDormantCurioValues = ItemDormantCurioValues {
-    item_potency: ScriptValue::of(ITEM_DORMANT_CURIO.value("item_potency")),
 };
 
 pub(crate) const ITEM_RED_LEDGER: ItemData = ItemData {
@@ -4458,31 +2338,6 @@ pub(crate) const ITEM_RED_LEDGER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_red_ledger`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRedLedgerValues {
-    pub base_gold: ScriptValue,
-    pub gold_per_level_difference: ScriptValue,
-    pub assist_gold_pct: ScriptValue,
-    pub min_hit_list_size: ScriptValue,
-    pub apply_curio_bonus_base_gold: ScriptValue,
-    pub apply_curio_bonus_gold_per_level_difference: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_RED_LEDGER_V: ItemRedLedgerValues = ItemRedLedgerValues {
-    base_gold: ScriptValue::of(ITEM_RED_LEDGER.value("base_gold")),
-    gold_per_level_difference: ScriptValue::of(ITEM_RED_LEDGER.value("gold_per_level_difference")),
-    assist_gold_pct: ScriptValue::of(ITEM_RED_LEDGER.value("assist_gold_pct")),
-    min_hit_list_size: ScriptValue::of(ITEM_RED_LEDGER.value("min_hit_list_size")),
-    apply_curio_bonus_base_gold: ScriptValue::of(
-        ITEM_RED_LEDGER.value("apply_curio_bonus_base_gold"),
-    ),
-    apply_curio_bonus_gold_per_level_difference: ScriptValue::of(
-        ITEM_RED_LEDGER.value("apply_curio_bonus_gold_per_level_difference"),
-    ),
-};
-
 pub(crate) const ITEM_WEIGHTED_DICE: ItemData = ItemData {
     id: ItemId(169),
     key: "item_weighted_dice",
@@ -4493,19 +2348,6 @@ pub(crate) const ITEM_WEIGHTED_DICE: ItemData = ItemData {
         ("bonus_max_damage", &[D::of("8")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_weighted_dice`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemWeightedDiceValues {
-    pub roll_count: ScriptValue,
-    pub bonus_max_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_WEIGHTED_DICE_V: ItemWeightedDiceValues = ItemWeightedDiceValues {
-    roll_count: ScriptValue::of(ITEM_WEIGHTED_DICE.value("roll_count")),
-    bonus_max_damage: ScriptValue::of(ITEM_WEIGHTED_DICE.value("bonus_max_damage")),
 };
 
 pub(crate) const ITEM_POLLIWOG_CHARM: ItemData = ItemData {
@@ -4524,21 +2366,6 @@ pub(crate) const ITEM_POLLIWOG_CHARM: ItemData = ItemData {
         ("duration", &[D::of("14")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_polliwog_charm`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemPolliwogCharmValues {
-    pub regen_boost: ScriptValue,
-    pub water_movespeed: ScriptValue,
-    pub duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_POLLIWOG_CHARM_V: ItemPolliwogCharmValues = ItemPolliwogCharmValues {
-    regen_boost: ScriptValue::of(ITEM_POLLIWOG_CHARM.value("regen_boost")),
-    water_movespeed: ScriptValue::of(ITEM_POLLIWOG_CHARM.value("water_movespeed")),
-    duration: ScriptValue::of(ITEM_POLLIWOG_CHARM.value("duration")),
 };
 
 pub(crate) const ITEM_SEEDS_OF_SERENITY: ItemData = ItemData {
@@ -4563,35 +2390,6 @@ pub(crate) const ITEM_SEEDS_OF_SERENITY: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_seeds_of_serenity`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSeedsOfSerenityValues {
-    pub bonus_health: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub aura_health_regen: ScriptValue,
-    pub aura_health_regen_pct: ScriptValue,
-    pub radius: ScriptValue,
-    pub duration: ScriptValue,
-    pub apply_curio_bonus_aura_health_regen: ScriptValue,
-    pub apply_curio_bonus_aura_health_regen_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SEEDS_OF_SERENITY_V: ItemSeedsOfSerenityValues = ItemSeedsOfSerenityValues {
-    bonus_health: ScriptValue::of(ITEM_SEEDS_OF_SERENITY.value("bonus_health")),
-    bonus_health_regen: ScriptValue::of(ITEM_SEEDS_OF_SERENITY.value("bonus_health_regen")),
-    aura_health_regen: ScriptValue::of(ITEM_SEEDS_OF_SERENITY.value("aura_health_regen")),
-    aura_health_regen_pct: ScriptValue::of(ITEM_SEEDS_OF_SERENITY.value("aura_health_regen_pct")),
-    radius: ScriptValue::of(ITEM_SEEDS_OF_SERENITY.value("radius")),
-    duration: ScriptValue::of(ITEM_SEEDS_OF_SERENITY.value("duration")),
-    apply_curio_bonus_aura_health_regen: ScriptValue::of(
-        ITEM_SEEDS_OF_SERENITY.value("apply_curio_bonus_aura_health_regen"),
-    ),
-    apply_curio_bonus_aura_health_regen_pct: ScriptValue::of(
-        ITEM_SEEDS_OF_SERENITY.value("apply_curio_bonus_aura_health_regen_pct"),
-    ),
-};
-
 pub(crate) const ITEM_FORAGERS_KIT: ItemData = ItemData {
     id: ItemId(172),
     key: "item_foragers_kit",
@@ -4610,27 +2408,6 @@ pub(crate) const ITEM_FORAGERS_KIT: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_foragers_kit`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemForagersKitValues {
-    pub gold_amount: ScriptValue,
-    pub radius: ScriptValue,
-    pub tree_radius: ScriptValue,
-    pub tree_creation_interval: ScriptValue,
-    pub max_trees: ScriptValue,
-    pub old_destroy_radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_FORAGERS_KIT_V: ItemForagersKitValues = ItemForagersKitValues {
-    gold_amount: ScriptValue::of(ITEM_FORAGERS_KIT.value("gold_amount")),
-    radius: ScriptValue::of(ITEM_FORAGERS_KIT.value("radius")),
-    tree_radius: ScriptValue::of(ITEM_FORAGERS_KIT.value("tree_radius")),
-    tree_creation_interval: ScriptValue::of(ITEM_FORAGERS_KIT.value("tree_creation_interval")),
-    max_trees: ScriptValue::of(ITEM_FORAGERS_KIT.value("max_trees")),
-    old_destroy_radius: ScriptValue::of(ITEM_FORAGERS_KIT.value("old_destroy_radius")),
-};
-
 pub(crate) const ITEM_KOBOLD_CUP: ItemData = ItemData {
     id: ItemId(173),
     key: "item_kobold_cup",
@@ -4645,21 +2422,6 @@ pub(crate) const ITEM_KOBOLD_CUP: ItemData = ItemData {
         ("buff_duration", &[D::of("8")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_kobold_cup`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemKoboldCupValues {
-    pub movespeed_pct: ScriptValue,
-    pub buff_radius: ScriptValue,
-    pub buff_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_KOBOLD_CUP_V: ItemKoboldCupValues = ItemKoboldCupValues {
-    movespeed_pct: ScriptValue::of(ITEM_KOBOLD_CUP.value("movespeed_pct")),
-    buff_radius: ScriptValue::of(ITEM_KOBOLD_CUP.value("buff_radius")),
-    buff_duration: ScriptValue::of(ITEM_KOBOLD_CUP.value("buff_duration")),
 };
 
 pub(crate) const ITEM_STONEFEATHER_SATCHEL: ItemData = ItemData {
@@ -4678,28 +2440,6 @@ pub(crate) const ITEM_STONEFEATHER_SATCHEL: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_stonefeather_satchel`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemStonefeatherSatchelValues {
-    pub knockback_resistance: ScriptValue,
-    pub feather_movespeed: ScriptValue,
-    pub rocks_armor: ScriptValue,
-    pub apply_curio_bonus_knockback_resistance: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_STONEFEATHER_SATCHEL_V: ItemStonefeatherSatchelValues =
-    ItemStonefeatherSatchelValues {
-        knockback_resistance: ScriptValue::of(
-            ITEM_STONEFEATHER_SATCHEL.value("knockback_resistance"),
-        ),
-        feather_movespeed: ScriptValue::of(ITEM_STONEFEATHER_SATCHEL.value("feather_movespeed")),
-        rocks_armor: ScriptValue::of(ITEM_STONEFEATHER_SATCHEL.value("rocks_armor")),
-        apply_curio_bonus_knockback_resistance: ScriptValue::of(
-            ITEM_STONEFEATHER_SATCHEL.value("apply_curio_bonus_knockback_resistance"),
-        ),
-    };
-
 pub(crate) const ITEM_POGO_STICK: ItemData = ItemData {
     id: ItemId(175),
     key: "item_pogo_stick",
@@ -4717,27 +2457,6 @@ pub(crate) const ITEM_POGO_STICK: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_pogo_stick`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemPogoStickValues {
-    pub leap_distance: ScriptValue,
-    pub leap_speed: ScriptValue,
-    pub leap_acceleration: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub apply_curio_bonus_leap_distance: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_POGO_STICK_V: ItemPogoStickValues = ItemPogoStickValues {
-    leap_distance: ScriptValue::of(ITEM_POGO_STICK.value("leap_distance")),
-    leap_speed: ScriptValue::of(ITEM_POGO_STICK.value("leap_speed")),
-    leap_acceleration: ScriptValue::of(ITEM_POGO_STICK.value("leap_acceleration")),
-    bonus_mana: ScriptValue::of(ITEM_POGO_STICK.value("bonus_mana")),
-    apply_curio_bonus_leap_distance: ScriptValue::of(
-        ITEM_POGO_STICK.value("apply_curio_bonus_leap_distance"),
-    ),
-};
-
 pub(crate) const ITEM_ENHANCEMENT_QUICKENED: ItemData = ItemData {
     id: ItemId(176),
     key: "item_enhancement_quickened",
@@ -4751,22 +2470,6 @@ pub(crate) const ITEM_ENHANCEMENT_QUICKENED: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_enhancement_quickened`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementQuickenedValues {
-    pub movement_speed: ScriptValue,
-    pub max_mana: ScriptValue,
-    pub evasion: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_QUICKENED_V: ItemEnhancementQuickenedValues =
-    ItemEnhancementQuickenedValues {
-        movement_speed: ScriptValue::of(ITEM_ENHANCEMENT_QUICKENED.value("movement_speed")),
-        max_mana: ScriptValue::of(ITEM_ENHANCEMENT_QUICKENED.value("max_mana")),
-        evasion: ScriptValue::of(ITEM_ENHANCEMENT_QUICKENED.value("evasion")),
-    };
-
 pub(crate) const ITEM_ENHANCEMENT_VITAL: ItemData = ItemData {
     id: ItemId(177),
     key: "item_enhancement_vital",
@@ -4778,20 +2481,6 @@ pub(crate) const ITEM_ENHANCEMENT_VITAL: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_enhancement_vital`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementVitalValues {
-    pub health_regen: ScriptValue,
-    pub mana_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_VITAL_V: ItemEnhancementVitalValues =
-    ItemEnhancementVitalValues {
-        health_regen: ScriptValue::of(ITEM_ENHANCEMENT_VITAL.value("health_regen")),
-        mana_regen: ScriptValue::of(ITEM_ENHANCEMENT_VITAL.value("mana_regen")),
-    };
 
 pub(crate) const ITEM_ENHANCEMENT_BRAWNY: ItemData = ItemData {
     id: ItemId(178),
@@ -4806,22 +2495,6 @@ pub(crate) const ITEM_ENHANCEMENT_BRAWNY: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_enhancement_brawny`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementBrawnyValues {
-    pub health_bonus: ScriptValue,
-    pub health_regen: ScriptValue,
-    pub lifesteal: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_BRAWNY_V: ItemEnhancementBrawnyValues =
-    ItemEnhancementBrawnyValues {
-        health_bonus: ScriptValue::of(ITEM_ENHANCEMENT_BRAWNY.value("health_bonus")),
-        health_regen: ScriptValue::of(ITEM_ENHANCEMENT_BRAWNY.value("health_regen")),
-        lifesteal: ScriptValue::of(ITEM_ENHANCEMENT_BRAWNY.value("lifesteal")),
-    };
-
 pub(crate) const ITEM_ENHANCEMENT_TOUGH: ItemData = ItemData {
     id: ItemId(179),
     key: "item_enhancement_tough",
@@ -4834,22 +2507,6 @@ pub(crate) const ITEM_ENHANCEMENT_TOUGH: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_enhancement_tough`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementToughValues {
-    pub bonus_damage: ScriptValue,
-    pub armor: ScriptValue,
-    pub knockback_resist: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_TOUGH_V: ItemEnhancementToughValues =
-    ItemEnhancementToughValues {
-        bonus_damage: ScriptValue::of(ITEM_ENHANCEMENT_TOUGH.value("bonus_damage")),
-        armor: ScriptValue::of(ITEM_ENHANCEMENT_TOUGH.value("armor")),
-        knockback_resist: ScriptValue::of(ITEM_ENHANCEMENT_TOUGH.value("knockback_resist")),
-    };
 
 pub(crate) const ITEM_ENHANCEMENT_ALERT: ItemData = ItemData {
     id: ItemId(180),
@@ -4874,26 +2531,6 @@ pub(crate) const ITEM_ENHANCEMENT_ALERT: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_enhancement_alert`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementAlertValues {
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_night_vision: ScriptValue,
-    pub bonus_attack_range: ScriptValue,
-    pub bonus_attack_range_melee: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_ALERT_V: ItemEnhancementAlertValues =
-    ItemEnhancementAlertValues {
-        bonus_attack_speed: ScriptValue::of(ITEM_ENHANCEMENT_ALERT.value("bonus_attack_speed")),
-        bonus_night_vision: ScriptValue::of(ITEM_ENHANCEMENT_ALERT.value("bonus_night_vision")),
-        bonus_attack_range: ScriptValue::of(ITEM_ENHANCEMENT_ALERT.value("bonus_attack_range")),
-        bonus_attack_range_melee: ScriptValue::of(
-            ITEM_ENHANCEMENT_ALERT.value("bonus_attack_range_melee"),
-        ),
-    };
-
 pub(crate) const ITEM_ENHANCEMENT_MYSTICAL: ItemData = ItemData {
     id: ItemId(181),
     key: "item_enhancement_mystical",
@@ -4906,22 +2543,6 @@ pub(crate) const ITEM_ENHANCEMENT_MYSTICAL: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_enhancement_mystical`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementMysticalValues {
-    pub mana_regen: ScriptValue,
-    pub magic_res: ScriptValue,
-    pub manacost_reduction: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_MYSTICAL_V: ItemEnhancementMysticalValues =
-    ItemEnhancementMysticalValues {
-        mana_regen: ScriptValue::of(ITEM_ENHANCEMENT_MYSTICAL.value("mana_regen")),
-        magic_res: ScriptValue::of(ITEM_ENHANCEMENT_MYSTICAL.value("magic_res")),
-        manacost_reduction: ScriptValue::of(ITEM_ENHANCEMENT_MYSTICAL.value("manacost_reduction")),
-    };
 
 pub(crate) const ITEM_PSYCHIC_HEADBAND: ItemData = ItemData {
     id: ItemId(182),
@@ -4943,27 +2564,6 @@ pub(crate) const ITEM_PSYCHIC_HEADBAND: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_psychic_headband`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemPsychicHeadbandValues {
-    pub intelligence_pct: ScriptValue,
-    pub cast_range: ScriptValue,
-    pub push_length: ScriptValue,
-    pub push_duration: ScriptValue,
-    pub apply_curio_bonus_push_length: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_PSYCHIC_HEADBAND_V: ItemPsychicHeadbandValues = ItemPsychicHeadbandValues {
-    intelligence_pct: ScriptValue::of(ITEM_PSYCHIC_HEADBAND.value("intelligence_pct")),
-    cast_range: ScriptValue::of(ITEM_PSYCHIC_HEADBAND.value("cast_range")),
-    push_length: ScriptValue::of(ITEM_PSYCHIC_HEADBAND.value("push_length")),
-    push_duration: ScriptValue::of(ITEM_PSYCHIC_HEADBAND.value("push_duration")),
-    apply_curio_bonus_push_length: ScriptValue::of(
-        ITEM_PSYCHIC_HEADBAND.value("apply_curio_bonus_push_length"),
-    ),
-};
-
 pub(crate) const ITEM_SAFETY_BUBBLE: ItemData = ItemData {
     id: ItemId(183),
     key: "item_safety_bubble",
@@ -4976,23 +2576,6 @@ pub(crate) const ITEM_SAFETY_BUBBLE: ItemData = ItemData {
         ("apply_curio_bonus_shield", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_safety_bubble`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSafetyBubbleValues {
-    pub shield: ScriptValue,
-    pub restore_time: ScriptValue,
-    pub bonus_hp_regen: ScriptValue,
-    pub apply_curio_bonus_shield: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SAFETY_BUBBLE_V: ItemSafetyBubbleValues = ItemSafetyBubbleValues {
-    shield: ScriptValue::of(ITEM_SAFETY_BUBBLE.value("shield")),
-    restore_time: ScriptValue::of(ITEM_SAFETY_BUBBLE.value("restore_time")),
-    bonus_hp_regen: ScriptValue::of(ITEM_SAFETY_BUBBLE.value("bonus_hp_regen")),
-    apply_curio_bonus_shield: ScriptValue::of(ITEM_SAFETY_BUBBLE.value("apply_curio_bonus_shield")),
 };
 
 pub(crate) const ITEM_METAMORPHIC_MANDIBLE: ItemData = ItemData {
@@ -5014,32 +2597,6 @@ pub(crate) const ITEM_METAMORPHIC_MANDIBLE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_metamorphic_mandible`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMetamorphicMandibleValues {
-    pub duration: ScriptValue,
-    pub bonus_magic_resistance: ScriptValue,
-    pub bonus_movespeed: ScriptValue,
-    pub size_decrease: ScriptValue,
-    pub armor_decrease: ScriptValue,
-    pub apply_curio_bonus_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_METAMORPHIC_MANDIBLE_V: ItemMetamorphicMandibleValues =
-    ItemMetamorphicMandibleValues {
-        duration: ScriptValue::of(ITEM_METAMORPHIC_MANDIBLE.value("duration")),
-        bonus_magic_resistance: ScriptValue::of(
-            ITEM_METAMORPHIC_MANDIBLE.value("bonus_magic_resistance"),
-        ),
-        bonus_movespeed: ScriptValue::of(ITEM_METAMORPHIC_MANDIBLE.value("bonus_movespeed")),
-        size_decrease: ScriptValue::of(ITEM_METAMORPHIC_MANDIBLE.value("size_decrease")),
-        armor_decrease: ScriptValue::of(ITEM_METAMORPHIC_MANDIBLE.value("armor_decrease")),
-        apply_curio_bonus_duration: ScriptValue::of(
-            ITEM_METAMORPHIC_MANDIBLE.value("apply_curio_bonus_duration"),
-        ),
-    };
-
 pub(crate) const ITEM_JIDI_POLLEN_BAG: ItemData = ItemData {
     id: ItemId(185),
     key: "item_jidi_pollen_bag",
@@ -5056,29 +2613,6 @@ pub(crate) const ITEM_JIDI_POLLEN_BAG: ItemData = ItemData {
         ("apply_curio_bonus_hp_damage", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_jidi_pollen_bag`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemJidiPollenBagValues {
-    pub health_regen_loss: ScriptValue,
-    pub hp_damage: ScriptValue,
-    pub debuff_radius: ScriptValue,
-    pub debuff_duration: ScriptValue,
-    pub damage_interval: ScriptValue,
-    pub apply_curio_bonus_hp_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_JIDI_POLLEN_BAG_V: ItemJidiPollenBagValues = ItemJidiPollenBagValues {
-    health_regen_loss: ScriptValue::of(ITEM_JIDI_POLLEN_BAG.value("health_regen_loss")),
-    hp_damage: ScriptValue::of(ITEM_JIDI_POLLEN_BAG.value("hp_damage")),
-    debuff_radius: ScriptValue::of(ITEM_JIDI_POLLEN_BAG.value("debuff_radius")),
-    debuff_duration: ScriptValue::of(ITEM_JIDI_POLLEN_BAG.value("debuff_duration")),
-    damage_interval: ScriptValue::of(ITEM_JIDI_POLLEN_BAG.value("damage_interval")),
-    apply_curio_bonus_hp_damage: ScriptValue::of(
-        ITEM_JIDI_POLLEN_BAG.value("apply_curio_bonus_hp_damage"),
-    ),
 };
 
 pub(crate) const ITEM_BRICK: ItemData = ItemData {
@@ -5099,27 +2633,6 @@ pub(crate) const ITEM_BRICK: ItemData = ItemData {
         ("apply_curio_bonus_damage", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_brick`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBrickValues {
-    pub barrier_damage: ScriptValue,
-    pub damage: ScriptValue,
-    pub projectile_speed: ScriptValue,
-    pub apply_curio_bonus_barrier_damage: ScriptValue,
-    pub apply_curio_bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BRICK_V: ItemBrickValues = ItemBrickValues {
-    barrier_damage: ScriptValue::of(ITEM_BRICK.value("barrier_damage")),
-    damage: ScriptValue::of(ITEM_BRICK.value("damage")),
-    projectile_speed: ScriptValue::of(ITEM_BRICK.value("projectile_speed")),
-    apply_curio_bonus_barrier_damage: ScriptValue::of(
-        ITEM_BRICK.value("apply_curio_bonus_barrier_damage"),
-    ),
-    apply_curio_bonus_damage: ScriptValue::of(ITEM_BRICK.value("apply_curio_bonus_damage")),
 };
 
 pub(crate) const ITEM_CRIPPLING_CROSSBOW: ItemData = ItemData {
@@ -5144,30 +2657,6 @@ pub(crate) const ITEM_CRIPPLING_CROSSBOW: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_crippling_crossbow`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemCripplingCrossbowValues {
-    pub slow_pct: ScriptValue,
-    pub heal_reduce: ScriptValue,
-    pub duration: ScriptValue,
-    pub damage: ScriptValue,
-    pub projectile_speed: ScriptValue,
-    pub apply_curio_bonus_heal_reduce: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CRIPPLING_CROSSBOW_V: ItemCripplingCrossbowValues =
-    ItemCripplingCrossbowValues {
-        slow_pct: ScriptValue::of(ITEM_CRIPPLING_CROSSBOW.value("slow_pct")),
-        heal_reduce: ScriptValue::of(ITEM_CRIPPLING_CROSSBOW.value("heal_reduce")),
-        duration: ScriptValue::of(ITEM_CRIPPLING_CROSSBOW.value("duration")),
-        damage: ScriptValue::of(ITEM_CRIPPLING_CROSSBOW.value("damage")),
-        projectile_speed: ScriptValue::of(ITEM_CRIPPLING_CROSSBOW.value("projectile_speed")),
-        apply_curio_bonus_heal_reduce: ScriptValue::of(
-            ITEM_CRIPPLING_CROSSBOW.value("apply_curio_bonus_heal_reduce"),
-        ),
-    };
-
 pub(crate) const ITEM_IMP_CLAW: ItemData = ItemData {
     id: ItemId(188),
     key: "item_imp_claw",
@@ -5180,23 +2669,6 @@ pub(crate) const ITEM_IMP_CLAW: ItemData = ItemData {
         ("apply_curio_bonus_crit_multiplier", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_imp_claw`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemImpClawValues {
-    pub crit_multiplier: ScriptValue,
-    pub bonus_damage: ScriptValue,
-    pub apply_curio_bonus_crit_multiplier: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_IMP_CLAW_V: ItemImpClawValues = ItemImpClawValues {
-    crit_multiplier: ScriptValue::of(ITEM_IMP_CLAW.value("crit_multiplier")),
-    bonus_damage: ScriptValue::of(ITEM_IMP_CLAW.value("bonus_damage")),
-    apply_curio_bonus_crit_multiplier: ScriptValue::of(
-        ITEM_IMP_CLAW.value("apply_curio_bonus_crit_multiplier"),
-    ),
 };
 
 pub(crate) const ITEM_GUNPOWDER_GAUNTLETS: ItemData = ItemData {
@@ -5215,26 +2687,6 @@ pub(crate) const ITEM_GUNPOWDER_GAUNTLETS: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_gunpowder_gauntlets`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemGunpowderGauntletsValues {
-    pub bonus_damage: ScriptValue,
-    pub splash_radius: ScriptValue,
-    pub splash_pct: ScriptValue,
-    pub apply_curio_bonus_bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_GUNPOWDER_GAUNTLETS_V: ItemGunpowderGauntletsValues =
-    ItemGunpowderGauntletsValues {
-        bonus_damage: ScriptValue::of(ITEM_GUNPOWDER_GAUNTLETS.value("bonus_damage")),
-        splash_radius: ScriptValue::of(ITEM_GUNPOWDER_GAUNTLETS.value("splash_radius")),
-        splash_pct: ScriptValue::of(ITEM_GUNPOWDER_GAUNTLETS.value("splash_pct")),
-        apply_curio_bonus_bonus_damage: ScriptValue::of(
-            ITEM_GUNPOWDER_GAUNTLETS.value("apply_curio_bonus_bonus_damage"),
-        ),
-    };
-
 pub(crate) const ITEM_DEFIANT_SHELL: ItemData = ItemData {
     id: ItemId(190),
     key: "item_defiant_shell",
@@ -5246,21 +2698,6 @@ pub(crate) const ITEM_DEFIANT_SHELL: ItemData = ItemData {
         ("apply_curio_bonus_counter_damage", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_defiant_shell`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDefiantShellValues {
-    pub counter_damage: ScriptValue,
-    pub apply_curio_bonus_counter_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DEFIANT_SHELL_V: ItemDefiantShellValues = ItemDefiantShellValues {
-    counter_damage: ScriptValue::of(ITEM_DEFIANT_SHELL.value("counter_damage")),
-    apply_curio_bonus_counter_damage: ScriptValue::of(
-        ITEM_DEFIANT_SHELL.value("apply_curio_bonus_counter_damage"),
-    ),
 };
 
 pub(crate) const ITEM_PARTISANS_BRAND: ItemData = ItemData {
@@ -5275,21 +2712,6 @@ pub(crate) const ITEM_PARTISANS_BRAND: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_partisans_brand`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemPartisansBrandValues {
-    pub bonus_damage_pct: ScriptValue,
-    pub apply_curio_bonus_bonus_damage_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_PARTISANS_BRAND_V: ItemPartisansBrandValues = ItemPartisansBrandValues {
-    bonus_damage_pct: ScriptValue::of(ITEM_PARTISANS_BRAND.value("bonus_damage_pct")),
-    apply_curio_bonus_bonus_damage_pct: ScriptValue::of(
-        ITEM_PARTISANS_BRAND.value("apply_curio_bonus_bonus_damage_pct"),
-    ),
-};
-
 pub(crate) const ITEM_SPELLSLINGER: ItemData = ItemData {
     id: ItemId(192),
     key: "item_spellslinger",
@@ -5302,25 +2724,6 @@ pub(crate) const ITEM_SPELLSLINGER: ItemData = ItemData {
         ("apply_curio_bonus_mana_pct", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_spellslinger`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSpellslingerValues {
-    pub mana_pct: ScriptValue,
-    pub duration: ScriptValue,
-    pub restore_tickrate: ScriptValue,
-    pub apply_curio_bonus_mana_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SPELLSLINGER_V: ItemSpellslingerValues = ItemSpellslingerValues {
-    mana_pct: ScriptValue::of(ITEM_SPELLSLINGER.value("mana_pct")),
-    duration: ScriptValue::of(ITEM_SPELLSLINGER.value("duration")),
-    restore_tickrate: ScriptValue::of(ITEM_SPELLSLINGER.value("restore_tickrate")),
-    apply_curio_bonus_mana_pct: ScriptValue::of(
-        ITEM_SPELLSLINGER.value("apply_curio_bonus_mana_pct"),
-    ),
 };
 
 pub(crate) const ITEM_MANA_DRAUGHT: ItemData = ItemData {
@@ -5346,27 +2749,6 @@ pub(crate) const ITEM_MANA_DRAUGHT: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_mana_draught`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemManaDraughtValues {
-    pub mana_restore: ScriptValue,
-    pub mana_restore_pct: ScriptValue,
-    pub heal_duration: ScriptValue,
-    pub water_acceleration: ScriptValue,
-    pub apply_curio_bonus_mana_restore_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MANA_DRAUGHT_V: ItemManaDraughtValues = ItemManaDraughtValues {
-    mana_restore: ScriptValue::of(ITEM_MANA_DRAUGHT.value("mana_restore")),
-    mana_restore_pct: ScriptValue::of(ITEM_MANA_DRAUGHT.value("mana_restore_pct")),
-    heal_duration: ScriptValue::of(ITEM_MANA_DRAUGHT.value("heal_duration")),
-    water_acceleration: ScriptValue::of(ITEM_MANA_DRAUGHT.value("water_acceleration")),
-    apply_curio_bonus_mana_restore_pct: ScriptValue::of(
-        ITEM_MANA_DRAUGHT.value("apply_curio_bonus_mana_restore_pct"),
-    ),
-};
-
 pub(crate) const ITEM_ENHANCEMENT_CRUDE: ItemData = ItemData {
     id: ItemId(194),
     key: "item_enhancement_crude",
@@ -5379,22 +2761,6 @@ pub(crate) const ITEM_ENHANCEMENT_CRUDE: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_enhancement_crude`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementCrudeValues {
-    pub health_restoration: ScriptValue,
-    pub bat_reduce: ScriptValue,
-    pub intelligence_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_CRUDE_V: ItemEnhancementCrudeValues =
-    ItemEnhancementCrudeValues {
-        health_restoration: ScriptValue::of(ITEM_ENHANCEMENT_CRUDE.value("health_restoration")),
-        bat_reduce: ScriptValue::of(ITEM_ENHANCEMENT_CRUDE.value("bat_reduce")),
-        intelligence_pct: ScriptValue::of(ITEM_ENHANCEMENT_CRUDE.value("intelligence_pct")),
-    };
 
 pub(crate) const ITEM_ENHANCEMENT_NIMBLE: ItemData = ItemData {
     id: ItemId(195),
@@ -5409,22 +2775,6 @@ pub(crate) const ITEM_ENHANCEMENT_NIMBLE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_enhancement_nimble`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementNimbleValues {
-    pub movespeed_pct: ScriptValue,
-    pub bonus_damage: ScriptValue,
-    pub hp_regen_reduce: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_NIMBLE_V: ItemEnhancementNimbleValues =
-    ItemEnhancementNimbleValues {
-        movespeed_pct: ScriptValue::of(ITEM_ENHANCEMENT_NIMBLE.value("movespeed_pct")),
-        bonus_damage: ScriptValue::of(ITEM_ENHANCEMENT_NIMBLE.value("bonus_damage")),
-        hp_regen_reduce: ScriptValue::of(ITEM_ENHANCEMENT_NIMBLE.value("hp_regen_reduce")),
-    };
-
 pub(crate) const ITEM_ENHANCEMENT_KEEN_EYED: ItemData = ItemData {
     id: ItemId(196),
     key: "item_enhancement_keen_eyed",
@@ -5438,22 +2788,6 @@ pub(crate) const ITEM_ENHANCEMENT_KEEN_EYED: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_enhancement_keen_eyed`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementKeenEyedValues {
-    pub cast_range_bonus: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub mana_reduction_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_KEEN_EYED_V: ItemEnhancementKeenEyedValues =
-    ItemEnhancementKeenEyedValues {
-        cast_range_bonus: ScriptValue::of(ITEM_ENHANCEMENT_KEEN_EYED.value("cast_range_bonus")),
-        bonus_mana_regen: ScriptValue::of(ITEM_ENHANCEMENT_KEEN_EYED.value("bonus_mana_regen")),
-        mana_reduction_pct: ScriptValue::of(ITEM_ENHANCEMENT_KEEN_EYED.value("mana_reduction_pct")),
-    };
-
 pub(crate) const ITEM_ENHANCEMENT_TITANIC: ItemData = ItemData {
     id: ItemId(197),
     key: "item_enhancement_titanic",
@@ -5466,22 +2800,6 @@ pub(crate) const ITEM_ENHANCEMENT_TITANIC: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_enhancement_titanic`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementTitanicValues {
-    pub base_attack_damage: ScriptValue,
-    pub status_resistance: ScriptValue,
-    pub attack_speed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_TITANIC_V: ItemEnhancementTitanicValues =
-    ItemEnhancementTitanicValues {
-        base_attack_damage: ScriptValue::of(ITEM_ENHANCEMENT_TITANIC.value("base_attack_damage")),
-        status_resistance: ScriptValue::of(ITEM_ENHANCEMENT_TITANIC.value("status_resistance")),
-        attack_speed: ScriptValue::of(ITEM_ENHANCEMENT_TITANIC.value("attack_speed")),
-    };
 
 pub(crate) const ITEM_PROPHETS_PENDULUM: ItemData = ItemData {
     id: ItemId(198),
@@ -5497,26 +2815,6 @@ pub(crate) const ITEM_PROPHETS_PENDULUM: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_prophets_pendulum`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemProphetsPendulumValues {
-    pub delay_pct: ScriptValue,
-    pub delay_time: ScriptValue,
-    pub damage_interval: ScriptValue,
-    pub apply_curio_bonus_delay_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_PROPHETS_PENDULUM_V: ItemProphetsPendulumValues =
-    ItemProphetsPendulumValues {
-        delay_pct: ScriptValue::of(ITEM_PROPHETS_PENDULUM.value("delay_pct")),
-        delay_time: ScriptValue::of(ITEM_PROPHETS_PENDULUM.value("delay_time")),
-        damage_interval: ScriptValue::of(ITEM_PROPHETS_PENDULUM.value("damage_interval")),
-        apply_curio_bonus_delay_pct: ScriptValue::of(
-            ITEM_PROPHETS_PENDULUM.value("apply_curio_bonus_delay_pct"),
-        ),
-    };
-
 pub(crate) const ITEM_DANDELION_AMULET: ItemData = ItemData {
     id: ItemId(199),
     key: "item_dandelion_amulet",
@@ -5531,27 +2829,6 @@ pub(crate) const ITEM_DANDELION_AMULET: ItemData = ItemData {
         ("apply_curio_bonus_magic_block", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_dandelion_amulet`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDandelionAmuletValues {
-    pub move_speed: ScriptValue,
-    pub mana: ScriptValue,
-    pub magic_block: ScriptValue,
-    pub min_damage: ScriptValue,
-    pub apply_curio_bonus_magic_block: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DANDELION_AMULET_V: ItemDandelionAmuletValues = ItemDandelionAmuletValues {
-    move_speed: ScriptValue::of(ITEM_DANDELION_AMULET.value("move_speed")),
-    mana: ScriptValue::of(ITEM_DANDELION_AMULET.value("mana")),
-    magic_block: ScriptValue::of(ITEM_DANDELION_AMULET.value("magic_block")),
-    min_damage: ScriptValue::of(ITEM_DANDELION_AMULET.value("min_damage")),
-    apply_curio_bonus_magic_block: ScriptValue::of(
-        ITEM_DANDELION_AMULET.value("apply_curio_bonus_magic_block"),
-    ),
 };
 
 pub(crate) const ITEM_IDOL_OF_SCREEAUK: ItemData = ItemData {
@@ -5571,25 +2848,6 @@ pub(crate) const ITEM_IDOL_OF_SCREEAUK: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_idol_of_screeauk`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemIdolOfScreeaukValues {
-    pub duration: ScriptValue,
-    pub slow_resist: ScriptValue,
-    pub evasion: ScriptValue,
-    pub apply_curio_bonus_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_IDOL_OF_SCREEAUK_V: ItemIdolOfScreeaukValues = ItemIdolOfScreeaukValues {
-    duration: ScriptValue::of(ITEM_IDOL_OF_SCREEAUK.value("duration")),
-    slow_resist: ScriptValue::of(ITEM_IDOL_OF_SCREEAUK.value("slow_resist")),
-    evasion: ScriptValue::of(ITEM_IDOL_OF_SCREEAUK.value("evasion")),
-    apply_curio_bonus_duration: ScriptValue::of(
-        ITEM_IDOL_OF_SCREEAUK.value("apply_curio_bonus_duration"),
-    ),
-};
-
 pub(crate) const ITEM_BALMHOOK: ItemData = ItemData {
     id: ItemId(201),
     key: "item_balmhook",
@@ -5601,23 +2859,6 @@ pub(crate) const ITEM_BALMHOOK: ItemData = ItemData {
         ("apply_curio_bonus_bonus_health_regen", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_balmhook`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBalmhookValues {
-    pub bonus_health_regen: ScriptValue,
-    pub buff_duration: ScriptValue,
-    pub apply_curio_bonus_bonus_health_regen: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BALMHOOK_V: ItemBalmhookValues = ItemBalmhookValues {
-    bonus_health_regen: ScriptValue::of(ITEM_BALMHOOK.value("bonus_health_regen")),
-    buff_duration: ScriptValue::of(ITEM_BALMHOOK.value("buff_duration")),
-    apply_curio_bonus_bonus_health_regen: ScriptValue::of(
-        ITEM_BALMHOOK.value("apply_curio_bonus_bonus_health_regen"),
-    ),
 };
 
 pub(crate) const ITEM_RATTLECAGE: ItemData = ItemData {
@@ -5641,37 +2882,6 @@ pub(crate) const ITEM_RATTLECAGE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_rattlecage`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRattlecageValues {
-    pub radius: ScriptValue,
-    pub slow_duration: ScriptValue,
-    pub damage_reset_interval: ScriptValue,
-    pub damage_threshold: ScriptValue,
-    pub slow: ScriptValue,
-    pub projectile_speed: ScriptValue,
-    pub projectile_damage: ScriptValue,
-    pub target_count: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub apply_curio_bonus_projectile_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_RATTLECAGE_V: ItemRattlecageValues = ItemRattlecageValues {
-    radius: ScriptValue::of(ITEM_RATTLECAGE.value("radius")),
-    slow_duration: ScriptValue::of(ITEM_RATTLECAGE.value("slow_duration")),
-    damage_reset_interval: ScriptValue::of(ITEM_RATTLECAGE.value("damage_reset_interval")),
-    damage_threshold: ScriptValue::of(ITEM_RATTLECAGE.value("damage_threshold")),
-    slow: ScriptValue::of(ITEM_RATTLECAGE.value("slow")),
-    projectile_speed: ScriptValue::of(ITEM_RATTLECAGE.value("projectile_speed")),
-    projectile_damage: ScriptValue::of(ITEM_RATTLECAGE.value("projectile_damage")),
-    target_count: ScriptValue::of(ITEM_RATTLECAGE.value("target_count")),
-    bonus_armor: ScriptValue::of(ITEM_RATTLECAGE.value("bonus_armor")),
-    apply_curio_bonus_projectile_damage: ScriptValue::of(
-        ITEM_RATTLECAGE.value("apply_curio_bonus_projectile_damage"),
-    ),
-};
-
 pub(crate) const ITEM_STORMCRAFTER: ItemData = ItemData {
     id: ItemId(203),
     key: "item_stormcrafter",
@@ -5692,31 +2902,6 @@ pub(crate) const ITEM_STORMCRAFTER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_stormcrafter`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemStormcrafterValues {
-    pub range: ScriptValue,
-    pub damage: ScriptValue,
-    pub slow: ScriptValue,
-    pub slow_duration: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub max_targets: ScriptValue,
-    pub passive_movement_bonus: ScriptValue,
-    pub apply_curio_bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_STORMCRAFTER_V: ItemStormcrafterValues = ItemStormcrafterValues {
-    range: ScriptValue::of(ITEM_STORMCRAFTER.value("range")),
-    damage: ScriptValue::of(ITEM_STORMCRAFTER.value("damage")),
-    slow: ScriptValue::of(ITEM_STORMCRAFTER.value("slow")),
-    slow_duration: ScriptValue::of(ITEM_STORMCRAFTER.value("slow_duration")),
-    bonus_mana_regen: ScriptValue::of(ITEM_STORMCRAFTER.value("bonus_mana_regen")),
-    max_targets: ScriptValue::of(ITEM_STORMCRAFTER.value("max_targets")),
-    passive_movement_bonus: ScriptValue::of(ITEM_STORMCRAFTER.value("passive_movement_bonus")),
-    apply_curio_bonus_damage: ScriptValue::of(ITEM_STORMCRAFTER.value("apply_curio_bonus_damage")),
-};
-
 pub(crate) const ITEM_ENCHANTERS_BAUBLE: ItemData = ItemData {
     id: ItemId(204),
     key: "item_enchanters_bauble",
@@ -5730,30 +2915,6 @@ pub(crate) const ITEM_ENCHANTERS_BAUBLE: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_enchanters_bauble`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnchantersBaubleValues {
-    pub enchantment_bonus_base: ScriptValue,
-    pub enchantment_bonus_growth: ScriptValue,
-    pub current_bonus: ScriptValue,
-    pub apply_curio_bonus_enchantment_bonus_growth: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENCHANTERS_BAUBLE_V: ItemEnchantersBaubleValues =
-    ItemEnchantersBaubleValues {
-        enchantment_bonus_base: ScriptValue::of(
-            ITEM_ENCHANTERS_BAUBLE.value("enchantment_bonus_base"),
-        ),
-        enchantment_bonus_growth: ScriptValue::of(
-            ITEM_ENCHANTERS_BAUBLE.value("enchantment_bonus_growth"),
-        ),
-        current_bonus: ScriptValue::of(ITEM_ENCHANTERS_BAUBLE.value("current_bonus")),
-        apply_curio_bonus_enchantment_bonus_growth: ScriptValue::of(
-            ITEM_ENCHANTERS_BAUBLE.value("apply_curio_bonus_enchantment_bonus_growth"),
-        ),
-    };
 
 pub(crate) const ITEM_CEREMONIAL_ROBE: ItemData = ItemData {
     id: ItemId(205),
@@ -5772,31 +2933,6 @@ pub(crate) const ITEM_CEREMONIAL_ROBE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_ceremonial_robe`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemCeremonialRobeValues {
-    pub bonus_mana: ScriptValue,
-    pub aura_radius: ScriptValue,
-    pub status_resistance: ScriptValue,
-    pub magic_resistance: ScriptValue,
-    pub apply_curio_bonus_status_resistance: ScriptValue,
-    pub apply_curio_bonus_magic_resistance: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CEREMONIAL_ROBE_V: ItemCeremonialRobeValues = ItemCeremonialRobeValues {
-    bonus_mana: ScriptValue::of(ITEM_CEREMONIAL_ROBE.value("bonus_mana")),
-    aura_radius: ScriptValue::of(ITEM_CEREMONIAL_ROBE.value("aura_radius")),
-    status_resistance: ScriptValue::of(ITEM_CEREMONIAL_ROBE.value("status_resistance")),
-    magic_resistance: ScriptValue::of(ITEM_CEREMONIAL_ROBE.value("magic_resistance")),
-    apply_curio_bonus_status_resistance: ScriptValue::of(
-        ITEM_CEREMONIAL_ROBE.value("apply_curio_bonus_status_resistance"),
-    ),
-    apply_curio_bonus_magic_resistance: ScriptValue::of(
-        ITEM_CEREMONIAL_ROBE.value("apply_curio_bonus_magic_resistance"),
-    ),
-};
-
 pub(crate) const ITEM_HARMONIZER: ItemData = ItemData {
     id: ItemId(206),
     key: "item_harmonizer",
@@ -5809,27 +2945,6 @@ pub(crate) const ITEM_HARMONIZER: ItemData = ItemData {
         ("apply_curio_bonus_spell_lifesteal", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_harmonizer`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHarmonizerValues {
-    pub manacost_reduction: ScriptValue,
-    pub spell_lifesteal: ScriptValue,
-    pub apply_curio_bonus_manacost_reduction: ScriptValue,
-    pub apply_curio_bonus_spell_lifesteal: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HARMONIZER_V: ItemHarmonizerValues = ItemHarmonizerValues {
-    manacost_reduction: ScriptValue::of(ITEM_HARMONIZER.value("manacost_reduction")),
-    spell_lifesteal: ScriptValue::of(ITEM_HARMONIZER.value("spell_lifesteal")),
-    apply_curio_bonus_manacost_reduction: ScriptValue::of(
-        ITEM_HARMONIZER.value("apply_curio_bonus_manacost_reduction"),
-    ),
-    apply_curio_bonus_spell_lifesteal: ScriptValue::of(
-        ITEM_HARMONIZER.value("apply_curio_bonus_spell_lifesteal"),
-    ),
 };
 
 pub(crate) const ITEM_VILE_PHIAL: ItemData = ItemData {
@@ -5852,33 +2967,6 @@ pub(crate) const ITEM_VILE_PHIAL: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_vile_phial`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemVilePhialValues {
-    pub required_hits: ScriptValue,
-    pub counter_duration: ScriptValue,
-    pub poison_duration: ScriptValue,
-    pub damage_per_second: ScriptValue,
-    pub heal_reduce: ScriptValue,
-    pub apply_curio_bonus_damage_per_second: ScriptValue,
-    pub apply_curio_bonus_heal_reduce: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_VILE_PHIAL_V: ItemVilePhialValues = ItemVilePhialValues {
-    required_hits: ScriptValue::of(ITEM_VILE_PHIAL.value("required_hits")),
-    counter_duration: ScriptValue::of(ITEM_VILE_PHIAL.value("counter_duration")),
-    poison_duration: ScriptValue::of(ITEM_VILE_PHIAL.value("poison_duration")),
-    damage_per_second: ScriptValue::of(ITEM_VILE_PHIAL.value("damage_per_second")),
-    heal_reduce: ScriptValue::of(ITEM_VILE_PHIAL.value("heal_reduce")),
-    apply_curio_bonus_damage_per_second: ScriptValue::of(
-        ITEM_VILE_PHIAL.value("apply_curio_bonus_damage_per_second"),
-    ),
-    apply_curio_bonus_heal_reduce: ScriptValue::of(
-        ITEM_VILE_PHIAL.value("apply_curio_bonus_heal_reduce"),
-    ),
-};
-
 pub(crate) const ITEM_SERRATED_SHIV: ItemData = ItemData {
     id: ItemId(208),
     key: "item_serrated_shiv",
@@ -5896,27 +2984,6 @@ pub(crate) const ITEM_SERRATED_SHIV: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_serrated_shiv`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSerratedShivValues {
-    pub proc_chance: ScriptValue,
-    pub hp_dmg: ScriptValue,
-    pub hp_dmg_rosh: ScriptValue,
-    pub apply_curio_bonus_hp_dmg: ScriptValue,
-    pub apply_curio_bonus_hp_dmg_rosh: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SERRATED_SHIV_V: ItemSerratedShivValues = ItemSerratedShivValues {
-    proc_chance: ScriptValue::of(ITEM_SERRATED_SHIV.value("proc_chance")),
-    hp_dmg: ScriptValue::of(ITEM_SERRATED_SHIV.value("hp_dmg")),
-    hp_dmg_rosh: ScriptValue::of(ITEM_SERRATED_SHIV.value("hp_dmg_rosh")),
-    apply_curio_bonus_hp_dmg: ScriptValue::of(ITEM_SERRATED_SHIV.value("apply_curio_bonus_hp_dmg")),
-    apply_curio_bonus_hp_dmg_rosh: ScriptValue::of(
-        ITEM_SERRATED_SHIV.value("apply_curio_bonus_hp_dmg_rosh"),
-    ),
-};
-
 pub(crate) const ITEM_ENHANCEMENT_GREEDY: ItemData = ItemData {
     id: ItemId(209),
     key: "item_enhancement_greedy",
@@ -5930,22 +2997,6 @@ pub(crate) const ITEM_ENHANCEMENT_GREEDY: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_enhancement_greedy`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementGreedyValues {
-    pub bonus_gpm: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_GREEDY_V: ItemEnhancementGreedyValues =
-    ItemEnhancementGreedyValues {
-        bonus_gpm: ScriptValue::of(ITEM_ENHANCEMENT_GREEDY.value("bonus_gpm")),
-        bonus_mana: ScriptValue::of(ITEM_ENHANCEMENT_GREEDY.value("bonus_mana")),
-        bonus_damage: ScriptValue::of(ITEM_ENHANCEMENT_GREEDY.value("bonus_damage")),
-    };
 
 pub(crate) const ITEM_FALLEN_SKY: ItemData = ItemData {
     id: ItemId(210),
@@ -5980,61 +3031,6 @@ pub(crate) const ITEM_FALLEN_SKY: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_fallen_sky`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemFallenSkyValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub burn_dps_buildings: ScriptValue,
-    pub burn_dps_units: ScriptValue,
-    pub burn_duration: ScriptValue,
-    pub stun_duration: ScriptValue,
-    pub burn_interval: ScriptValue,
-    pub land_time: ScriptValue,
-    pub impact_radius: ScriptValue,
-    pub max_duration: ScriptValue,
-    pub impact_damage_buildings: ScriptValue,
-    pub impact_damage_units: ScriptValue,
-    pub blink_damage_cooldown: ScriptValue,
-    pub apply_curio_bonus_burn_dps_buildings: ScriptValue,
-    pub apply_curio_bonus_burn_dps_units: ScriptValue,
-    pub apply_curio_bonus_impact_damage_buildings: ScriptValue,
-    pub apply_curio_bonus_impact_damage_units: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_FALLEN_SKY_V: ItemFallenSkyValues = ItemFallenSkyValues {
-    bonus_strength: ScriptValue::of(ITEM_FALLEN_SKY.value("bonus_strength")),
-    bonus_intellect: ScriptValue::of(ITEM_FALLEN_SKY.value("bonus_intellect")),
-    bonus_health_regen: ScriptValue::of(ITEM_FALLEN_SKY.value("bonus_health_regen")),
-    bonus_mana_regen: ScriptValue::of(ITEM_FALLEN_SKY.value("bonus_mana_regen")),
-    burn_dps_buildings: ScriptValue::of(ITEM_FALLEN_SKY.value("burn_dps_buildings")),
-    burn_dps_units: ScriptValue::of(ITEM_FALLEN_SKY.value("burn_dps_units")),
-    burn_duration: ScriptValue::of(ITEM_FALLEN_SKY.value("burn_duration")),
-    stun_duration: ScriptValue::of(ITEM_FALLEN_SKY.value("stun_duration")),
-    burn_interval: ScriptValue::of(ITEM_FALLEN_SKY.value("burn_interval")),
-    land_time: ScriptValue::of(ITEM_FALLEN_SKY.value("land_time")),
-    impact_radius: ScriptValue::of(ITEM_FALLEN_SKY.value("impact_radius")),
-    max_duration: ScriptValue::of(ITEM_FALLEN_SKY.value("max_duration")),
-    impact_damage_buildings: ScriptValue::of(ITEM_FALLEN_SKY.value("impact_damage_buildings")),
-    impact_damage_units: ScriptValue::of(ITEM_FALLEN_SKY.value("impact_damage_units")),
-    blink_damage_cooldown: ScriptValue::of(ITEM_FALLEN_SKY.value("blink_damage_cooldown")),
-    apply_curio_bonus_burn_dps_buildings: ScriptValue::of(
-        ITEM_FALLEN_SKY.value("apply_curio_bonus_burn_dps_buildings"),
-    ),
-    apply_curio_bonus_burn_dps_units: ScriptValue::of(
-        ITEM_FALLEN_SKY.value("apply_curio_bonus_burn_dps_units"),
-    ),
-    apply_curio_bonus_impact_damage_buildings: ScriptValue::of(
-        ITEM_FALLEN_SKY.value("apply_curio_bonus_impact_damage_buildings"),
-    ),
-    apply_curio_bonus_impact_damage_units: ScriptValue::of(
-        ITEM_FALLEN_SKY.value("apply_curio_bonus_impact_damage_units"),
-    ),
-};
-
 pub(crate) const ITEM_FLICKER: ItemData = ItemData {
     id: ItemId(211),
     key: "item_flicker",
@@ -6050,25 +3046,6 @@ pub(crate) const ITEM_FLICKER: ItemData = ItemData {
         ("apply_curio_bonus_min_range", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_flicker`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemFlickerValues {
-    pub max_range: ScriptValue,
-    pub min_range: ScriptValue,
-    pub bonus_movement_speed: ScriptValue,
-    pub apply_curio_bonus_max_range: ScriptValue,
-    pub apply_curio_bonus_min_range: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_FLICKER_V: ItemFlickerValues = ItemFlickerValues {
-    max_range: ScriptValue::of(ITEM_FLICKER.value("max_range")),
-    min_range: ScriptValue::of(ITEM_FLICKER.value("min_range")),
-    bonus_movement_speed: ScriptValue::of(ITEM_FLICKER.value("bonus_movement_speed")),
-    apply_curio_bonus_max_range: ScriptValue::of(ITEM_FLICKER.value("apply_curio_bonus_max_range")),
-    apply_curio_bonus_min_range: ScriptValue::of(ITEM_FLICKER.value("apply_curio_bonus_min_range")),
 };
 
 pub(crate) const ITEM_MINOTAUR_HORN: ItemData = ItemData {
@@ -6087,25 +3064,6 @@ pub(crate) const ITEM_MINOTAUR_HORN: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_minotaur_horn`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMinotaurHornValues {
-    pub duration: ScriptValue,
-    pub magic_resist: ScriptValue,
-    pub model_scale: ScriptValue,
-    pub apply_curio_bonus_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MINOTAUR_HORN_V: ItemMinotaurHornValues = ItemMinotaurHornValues {
-    duration: ScriptValue::of(ITEM_MINOTAUR_HORN.value("duration")),
-    magic_resist: ScriptValue::of(ITEM_MINOTAUR_HORN.value("magic_resist")),
-    model_scale: ScriptValue::of(ITEM_MINOTAUR_HORN.value("model_scale")),
-    apply_curio_bonus_duration: ScriptValue::of(
-        ITEM_MINOTAUR_HORN.value("apply_curio_bonus_duration"),
-    ),
-};
-
 pub(crate) const ITEM_MIND_BREAKER: ItemData = ItemData {
     id: ItemId(213),
     key: "item_mind_breaker",
@@ -6122,25 +3080,6 @@ pub(crate) const ITEM_MIND_BREAKER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_mind_breaker`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMindBreakerValues {
-    pub magic_damage: ScriptValue,
-    pub attack_speed: ScriptValue,
-    pub duration: ScriptValue,
-    pub apply_curio_bonus_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MIND_BREAKER_V: ItemMindBreakerValues = ItemMindBreakerValues {
-    magic_damage: ScriptValue::of(ITEM_MIND_BREAKER.value("magic_damage")),
-    attack_speed: ScriptValue::of(ITEM_MIND_BREAKER.value("attack_speed")),
-    duration: ScriptValue::of(ITEM_MIND_BREAKER.value("duration")),
-    apply_curio_bonus_duration: ScriptValue::of(
-        ITEM_MIND_BREAKER.value("apply_curio_bonus_duration"),
-    ),
-};
-
 pub(crate) const ITEM_DIVINE_REGALIA: ItemData = ItemData {
     id: ItemId(214),
     key: "item_divine_regalia",
@@ -6151,21 +3090,6 @@ pub(crate) const ITEM_DIVINE_REGALIA: ItemData = ItemData {
         ("apply_curio_bonus_outgoing_damage", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_divine_regalia`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDivineRegaliaValues {
-    pub outgoing_damage: ScriptValue,
-    pub apply_curio_bonus_outgoing_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DIVINE_REGALIA_V: ItemDivineRegaliaValues = ItemDivineRegaliaValues {
-    outgoing_damage: ScriptValue::of(ITEM_DIVINE_REGALIA.value("outgoing_damage")),
-    apply_curio_bonus_outgoing_damage: ScriptValue::of(
-        ITEM_DIVINE_REGALIA.value("apply_curio_bonus_outgoing_damage"),
-    ),
 };
 
 pub(crate) const ITEM_HEAVY_BLADE: ItemData = ItemData {
@@ -6190,23 +3114,6 @@ pub(crate) const ITEM_HEAVY_BLADE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_heavy_blade`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHeavyBladeValues {
-    pub radius: ScriptValue,
-    pub damage: ScriptValue,
-    pub attack_speed: ScriptValue,
-    pub apply_curio_bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HEAVY_BLADE_V: ItemHeavyBladeValues = ItemHeavyBladeValues {
-    radius: ScriptValue::of(ITEM_HEAVY_BLADE.value("radius")),
-    damage: ScriptValue::of(ITEM_HEAVY_BLADE.value("damage")),
-    attack_speed: ScriptValue::of(ITEM_HEAVY_BLADE.value("attack_speed")),
-    apply_curio_bonus_damage: ScriptValue::of(ITEM_HEAVY_BLADE.value("apply_curio_bonus_damage")),
-};
-
 pub(crate) const ITEM_HELM_OF_THE_HIVEMIND: ItemData = ItemData {
     id: ItemId(216),
     key: "item_helm_of_the_hivemind",
@@ -6222,30 +3129,6 @@ pub(crate) const ITEM_HELM_OF_THE_HIVEMIND: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_helm_of_the_hivemind`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHelmOfTheHivemindValues {
-    pub bonus_cast_range: ScriptValue,
-    pub cast_range: ScriptValue,
-    pub hp_loss_pct: ScriptValue,
-    pub apply_curio_bonus_bonus_cast_range: ScriptValue,
-    pub apply_curio_bonus_cast_range: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HELM_OF_THE_HIVEMIND_V: ItemHelmOfTheHivemindValues =
-    ItemHelmOfTheHivemindValues {
-        bonus_cast_range: ScriptValue::of(ITEM_HELM_OF_THE_HIVEMIND.value("bonus_cast_range")),
-        cast_range: ScriptValue::of(ITEM_HELM_OF_THE_HIVEMIND.value("cast_range")),
-        hp_loss_pct: ScriptValue::of(ITEM_HELM_OF_THE_HIVEMIND.value("hp_loss_pct")),
-        apply_curio_bonus_bonus_cast_range: ScriptValue::of(
-            ITEM_HELM_OF_THE_HIVEMIND.value("apply_curio_bonus_bonus_cast_range"),
-        ),
-        apply_curio_bonus_cast_range: ScriptValue::of(
-            ITEM_HELM_OF_THE_HIVEMIND.value("apply_curio_bonus_cast_range"),
-        ),
-    };
-
 pub(crate) const ITEM_DEZUN_BLOODRITE: ItemData = ItemData {
     id: ItemId(217),
     key: "item_dezun_bloodrite",
@@ -6257,23 +3140,6 @@ pub(crate) const ITEM_DEZUN_BLOODRITE: ItemData = ItemData {
         ("apply_curio_bonus_aoe_pct", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_dezun_bloodrite`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDezunBloodriteValues {
-    pub health_pct: ScriptValue,
-    pub aoe_pct: ScriptValue,
-    pub apply_curio_bonus_aoe_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DEZUN_BLOODRITE_V: ItemDezunBloodriteValues = ItemDezunBloodriteValues {
-    health_pct: ScriptValue::of(ITEM_DEZUN_BLOODRITE.value("health_pct")),
-    aoe_pct: ScriptValue::of(ITEM_DEZUN_BLOODRITE.value("aoe_pct")),
-    apply_curio_bonus_aoe_pct: ScriptValue::of(
-        ITEM_DEZUN_BLOODRITE.value("apply_curio_bonus_aoe_pct"),
-    ),
 };
 
 pub(crate) const ITEM_CONJURERS_CATALYST: ItemData = ItemData {
@@ -6296,36 +3162,6 @@ pub(crate) const ITEM_CONJURERS_CATALYST: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_conjurers_catalyst`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemConjurersCatalystValues {
-    pub duration: ScriptValue,
-    pub damage_threshold: ScriptValue,
-    pub damage_aoe: ScriptValue,
-    pub damage: ScriptValue,
-    pub damage_creep: ScriptValue,
-    pub cooldown: ScriptValue,
-    pub apply_curio_bonus_damage: ScriptValue,
-    pub apply_curio_bonus_damage_creep: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CONJURERS_CATALYST_V: ItemConjurersCatalystValues =
-    ItemConjurersCatalystValues {
-        duration: ScriptValue::of(ITEM_CONJURERS_CATALYST.value("duration")),
-        damage_threshold: ScriptValue::of(ITEM_CONJURERS_CATALYST.value("damage_threshold")),
-        damage_aoe: ScriptValue::of(ITEM_CONJURERS_CATALYST.value("damage_aoe")),
-        damage: ScriptValue::of(ITEM_CONJURERS_CATALYST.value("damage")),
-        damage_creep: ScriptValue::of(ITEM_CONJURERS_CATALYST.value("damage_creep")),
-        cooldown: ScriptValue::of(ITEM_CONJURERS_CATALYST.value("cooldown")),
-        apply_curio_bonus_damage: ScriptValue::of(
-            ITEM_CONJURERS_CATALYST.value("apply_curio_bonus_damage"),
-        ),
-        apply_curio_bonus_damage_creep: ScriptValue::of(
-            ITEM_CONJURERS_CATALYST.value("apply_curio_bonus_damage_creep"),
-        ),
-    };
-
 pub(crate) const ITEM_GIANTS_RING: ItemData = ItemData {
     id: ItemId(219),
     key: "item_giants_ring",
@@ -6345,29 +3181,6 @@ pub(crate) const ITEM_GIANTS_RING: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_giants_ring`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemGiantsRingValues {
-    pub bonus_strength: ScriptValue,
-    pub movement_speed: ScriptValue,
-    pub model_scale: ScriptValue,
-    pub pct_str_damage_per_second: ScriptValue,
-    pub damage_radius: ScriptValue,
-    pub apply_curio_bonus_pct_str_damage_per_second: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_GIANTS_RING_V: ItemGiantsRingValues = ItemGiantsRingValues {
-    bonus_strength: ScriptValue::of(ITEM_GIANTS_RING.value("bonus_strength")),
-    movement_speed: ScriptValue::of(ITEM_GIANTS_RING.value("movement_speed")),
-    model_scale: ScriptValue::of(ITEM_GIANTS_RING.value("model_scale")),
-    pct_str_damage_per_second: ScriptValue::of(ITEM_GIANTS_RING.value("pct_str_damage_per_second")),
-    damage_radius: ScriptValue::of(ITEM_GIANTS_RING.value("damage_radius")),
-    apply_curio_bonus_pct_str_damage_per_second: ScriptValue::of(
-        ITEM_GIANTS_RING.value("apply_curio_bonus_pct_str_damage_per_second"),
-    ),
-};
-
 pub(crate) const ITEM_DEMONICON: ItemData = ItemData {
     id: ItemId(220),
     key: "item_demonicon",
@@ -6382,25 +3195,6 @@ pub(crate) const ITEM_DEMONICON: ItemData = ItemData {
         ("apply_curio_bonus_summon_duration", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_demonicon`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDemoniconValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub summon_duration: ScriptValue,
-    pub apply_curio_bonus_summon_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DEMONICON_V: ItemDemoniconValues = ItemDemoniconValues {
-    bonus_strength: ScriptValue::of(ITEM_DEMONICON.value("bonus_strength")),
-    bonus_intellect: ScriptValue::of(ITEM_DEMONICON.value("bonus_intellect")),
-    summon_duration: ScriptValue::of(ITEM_DEMONICON.value("summon_duration")),
-    apply_curio_bonus_summon_duration: ScriptValue::of(
-        ITEM_DEMONICON.value("apply_curio_bonus_summon_duration"),
-    ),
 };
 
 pub(crate) const ITEM_RIFTSHADOW_PRISM: ItemData = ItemData {
@@ -6421,29 +3215,6 @@ pub(crate) const ITEM_RIFTSHADOW_PRISM: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_riftshadow_prism`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRiftshadowPrismValues {
-    pub outgoing_damage: ScriptValue,
-    pub incoming_damage: ScriptValue,
-    pub duration: ScriptValue,
-    pub health_cost: ScriptValue,
-    pub illusion_effectiveness: ScriptValue,
-    pub apply_curio_bonus_outgoing_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_RIFTSHADOW_PRISM_V: ItemRiftshadowPrismValues = ItemRiftshadowPrismValues {
-    outgoing_damage: ScriptValue::of(ITEM_RIFTSHADOW_PRISM.value("outgoing_damage")),
-    incoming_damage: ScriptValue::of(ITEM_RIFTSHADOW_PRISM.value("incoming_damage")),
-    duration: ScriptValue::of(ITEM_RIFTSHADOW_PRISM.value("duration")),
-    health_cost: ScriptValue::of(ITEM_RIFTSHADOW_PRISM.value("health_cost")),
-    illusion_effectiveness: ScriptValue::of(ITEM_RIFTSHADOW_PRISM.value("illusion_effectiveness")),
-    apply_curio_bonus_outgoing_damage: ScriptValue::of(
-        ITEM_RIFTSHADOW_PRISM.value("apply_curio_bonus_outgoing_damage"),
-    ),
-};
-
 pub(crate) const ITEM_ENHANCEMENT_TIMELESS: ItemData = ItemData {
     id: ItemId(222),
     key: "item_enhancement_timeless",
@@ -6455,20 +3226,6 @@ pub(crate) const ITEM_ENHANCEMENT_TIMELESS: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_enhancement_timeless`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementTimelessValues {
-    pub debuff_amp: ScriptValue,
-    pub spell_amp: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_TIMELESS_V: ItemEnhancementTimelessValues =
-    ItemEnhancementTimelessValues {
-        debuff_amp: ScriptValue::of(ITEM_ENHANCEMENT_TIMELESS.value("debuff_amp")),
-        spell_amp: ScriptValue::of(ITEM_ENHANCEMENT_TIMELESS.value("spell_amp")),
-    };
 
 pub(crate) const ITEM_ENHANCEMENT_EVOLVED: ItemData = ItemData {
     id: ItemId(223),
@@ -6483,24 +3240,6 @@ pub(crate) const ITEM_ENHANCEMENT_EVOLVED: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_enhancement_evolved`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementEvolvedValues {
-    pub bonus_potency: ScriptValue,
-    pub primary_stat: ScriptValue,
-    pub primary_stat_universal: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_EVOLVED_V: ItemEnhancementEvolvedValues =
-    ItemEnhancementEvolvedValues {
-        bonus_potency: ScriptValue::of(ITEM_ENHANCEMENT_EVOLVED.value("bonus_potency")),
-        primary_stat: ScriptValue::of(ITEM_ENHANCEMENT_EVOLVED.value("primary_stat")),
-        primary_stat_universal: ScriptValue::of(
-            ITEM_ENHANCEMENT_EVOLVED.value("primary_stat_universal"),
-        ),
-    };
-
 pub(crate) const ITEM_ENHANCEMENT_FLEETFOOTED: ItemData = ItemData {
     id: ItemId(224),
     key: "item_enhancement_fleetfooted",
@@ -6509,18 +3248,6 @@ pub(crate) const ITEM_ENHANCEMENT_FLEETFOOTED: ItemData = ItemData {
     values: &[("movespeed", &[D::of("115")])],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_enhancement_fleetfooted`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementFleetfootedValues {
-    pub movespeed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_FLEETFOOTED_V: ItemEnhancementFleetfootedValues =
-    ItemEnhancementFleetfootedValues {
-        movespeed: ScriptValue::of(ITEM_ENHANCEMENT_FLEETFOOTED.value("movespeed")),
-    };
 
 pub(crate) const ITEM_ENHANCEMENT_VAMPIRIC: ItemData = ItemData {
     id: ItemId(225),
@@ -6535,22 +3262,6 @@ pub(crate) const ITEM_ENHANCEMENT_VAMPIRIC: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_enhancement_vampiric`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementVampiricValues {
-    pub attack_lifesteal: ScriptValue,
-    pub spell_lifesteal: ScriptValue,
-    pub bonus_night_vision: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_VAMPIRIC_V: ItemEnhancementVampiricValues =
-    ItemEnhancementVampiricValues {
-        attack_lifesteal: ScriptValue::of(ITEM_ENHANCEMENT_VAMPIRIC.value("attack_lifesteal")),
-        spell_lifesteal: ScriptValue::of(ITEM_ENHANCEMENT_VAMPIRIC.value("spell_lifesteal")),
-        bonus_night_vision: ScriptValue::of(ITEM_ENHANCEMENT_VAMPIRIC.value("bonus_night_vision")),
-    };
-
 pub(crate) const ITEM_ENHANCEMENT_HULKING: ItemData = ItemData {
     id: ItemId(226),
     key: "item_enhancement_hulking",
@@ -6563,22 +3274,6 @@ pub(crate) const ITEM_ENHANCEMENT_HULKING: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_enhancement_hulking`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementHulkingValues {
-    pub max_health: ScriptValue,
-    pub max_health_regen: ScriptValue,
-    pub attack_speed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_HULKING_V: ItemEnhancementHulkingValues =
-    ItemEnhancementHulkingValues {
-        max_health: ScriptValue::of(ITEM_ENHANCEMENT_HULKING.value("max_health")),
-        max_health_regen: ScriptValue::of(ITEM_ENHANCEMENT_HULKING.value("max_health_regen")),
-        attack_speed: ScriptValue::of(ITEM_ENHANCEMENT_HULKING.value("attack_speed")),
-    };
 
 pub(crate) const ITEM_ENHANCEMENT_AUDACIOUS: ItemData = ItemData {
     id: ItemId(227),
@@ -6593,22 +3288,6 @@ pub(crate) const ITEM_ENHANCEMENT_AUDACIOUS: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_enhancement_audacious`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementAudaciousValues {
-    pub attack_speed: ScriptValue,
-    pub magic_damage: ScriptValue,
-    pub incoming_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_AUDACIOUS_V: ItemEnhancementAudaciousValues =
-    ItemEnhancementAudaciousValues {
-        attack_speed: ScriptValue::of(ITEM_ENHANCEMENT_AUDACIOUS.value("attack_speed")),
-        magic_damage: ScriptValue::of(ITEM_ENHANCEMENT_AUDACIOUS.value("magic_damage")),
-        incoming_damage: ScriptValue::of(ITEM_ENHANCEMENT_AUDACIOUS.value("incoming_damage")),
-    };
-
 pub(crate) const ITEM_ENHANCEMENT_FEVERISH: ItemData = ItemData {
     id: ItemId(228),
     key: "item_enhancement_feverish",
@@ -6620,20 +3299,6 @@ pub(crate) const ITEM_ENHANCEMENT_FEVERISH: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_enhancement_feverish`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementFeverishValues {
-    pub cooldown_reduction: ScriptValue,
-    pub max_mana: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_FEVERISH_V: ItemEnhancementFeverishValues =
-    ItemEnhancementFeverishValues {
-        cooldown_reduction: ScriptValue::of(ITEM_ENHANCEMENT_FEVERISH.value("cooldown_reduction")),
-        max_mana: ScriptValue::of(ITEM_ENHANCEMENT_FEVERISH.value("max_mana")),
-    };
 
 pub(crate) const ITEM_ENHANCEMENT_MANIC: ItemData = ItemData {
     id: ItemId(229),
@@ -6647,22 +3312,6 @@ pub(crate) const ITEM_ENHANCEMENT_MANIC: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_enhancement_manic`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEnhancementManicValues {
-    pub bat_reduce: ScriptValue,
-    pub cast_speed: ScriptValue,
-    pub vision_reduce: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ENHANCEMENT_MANIC_V: ItemEnhancementManicValues =
-    ItemEnhancementManicValues {
-        bat_reduce: ScriptValue::of(ITEM_ENHANCEMENT_MANIC.value("bat_reduce")),
-        cast_speed: ScriptValue::of(ITEM_ENHANCEMENT_MANIC.value("cast_speed")),
-        vision_reduce: ScriptValue::of(ITEM_ENHANCEMENT_MANIC.value("vision_reduce")),
-    };
 
 pub(crate) const ITEM_GRISGRIS: ItemData = ItemData {
     id: ItemId(230),
@@ -6682,21 +3331,6 @@ pub(crate) const ITEM_GRISGRIS: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_grisgris`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemGrisgrisValues {
-    pub death_gold_lost_reduction_pct: ScriptValue,
-    pub gold_tick_interval: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_GRISGRIS_V: ItemGrisgrisValues = ItemGrisgrisValues {
-    death_gold_lost_reduction_pct: ScriptValue::of(
-        ITEM_GRISGRIS.value("death_gold_lost_reduction_pct"),
-    ),
-    gold_tick_interval: ScriptValue::of(ITEM_GRISGRIS.value("gold_tick_interval")),
-};
-
 pub(crate) const ITEM_STOUT_SHIELD: ItemData = ItemData {
     id: ItemId(231),
     key: "item_stout_shield",
@@ -6708,21 +3342,6 @@ pub(crate) const ITEM_STOUT_SHIELD: ItemData = ItemData {
         ("block_chance", &[D::of("50")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_stout_shield`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemStoutShieldValues {
-    pub damage_block_melee: ScriptValue,
-    pub damage_block_ranged: ScriptValue,
-    pub block_chance: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_STOUT_SHIELD_V: ItemStoutShieldValues = ItemStoutShieldValues {
-    damage_block_melee: ScriptValue::of(ITEM_STOUT_SHIELD.value("damage_block_melee")),
-    damage_block_ranged: ScriptValue::of(ITEM_STOUT_SHIELD.value("damage_block_ranged")),
-    block_chance: ScriptValue::of(ITEM_STOUT_SHIELD.value("block_chance")),
 };
 
 pub(crate) const ITEM_ORB_OF_CORROSION: ItemData = ItemData {
@@ -6749,27 +3368,6 @@ pub(crate) const ITEM_ORB_OF_CORROSION: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_orb_of_corrosion`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemOrbOfCorrosionValues {
-    pub corruption_armor: ScriptValue,
-    pub slow_melee: ScriptValue,
-    pub slow_ranged: ScriptValue,
-    pub heal_reduction: ScriptValue,
-    pub duration: ScriptValue,
-    pub bonus_agility: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ORB_OF_CORROSION_V: ItemOrbOfCorrosionValues = ItemOrbOfCorrosionValues {
-    corruption_armor: ScriptValue::of(ITEM_ORB_OF_CORROSION.value("corruption_armor")),
-    slow_melee: ScriptValue::of(ITEM_ORB_OF_CORROSION.value("slow_melee")),
-    slow_ranged: ScriptValue::of(ITEM_ORB_OF_CORROSION.value("slow_ranged")),
-    heal_reduction: ScriptValue::of(ITEM_ORB_OF_CORROSION.value("heal_reduction")),
-    duration: ScriptValue::of(ITEM_ORB_OF_CORROSION.value("duration")),
-    bonus_agility: ScriptValue::of(ITEM_ORB_OF_CORROSION.value("bonus_agility")),
-};
-
 pub(crate) const ITEM_SATANIC: ItemData = ItemData {
     id: ItemId(233),
     key: "item_satanic",
@@ -6787,29 +3385,6 @@ pub(crate) const ITEM_SATANIC: ItemData = ItemData {
         ("unholy_duration", &[D::of("6")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_satanic`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSatanicValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_damage: ScriptValue,
-    pub lifesteal_percent: ScriptValue,
-    pub unholy_lifesteal_percent: ScriptValue,
-    pub unholy_lifesteal_total_tooltip: ScriptValue,
-    pub unholy_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SATANIC_V: ItemSatanicValues = ItemSatanicValues {
-    bonus_strength: ScriptValue::of(ITEM_SATANIC.value("bonus_strength")),
-    bonus_damage: ScriptValue::of(ITEM_SATANIC.value("bonus_damage")),
-    lifesteal_percent: ScriptValue::of(ITEM_SATANIC.value("lifesteal_percent")),
-    unholy_lifesteal_percent: ScriptValue::of(ITEM_SATANIC.value("unholy_lifesteal_percent")),
-    unholy_lifesteal_total_tooltip: ScriptValue::of(
-        ITEM_SATANIC.value("unholy_lifesteal_total_tooltip"),
-    ),
-    unholy_duration: ScriptValue::of(ITEM_SATANIC.value("unholy_duration")),
 };
 
 pub(crate) const ITEM_RECIPE_REFRESHER: ItemData = ItemData {
@@ -6841,27 +3416,6 @@ pub(crate) const ITEM_REFRESHER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_refresher`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRefresherValues {
-    pub bonus_health_regen: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub bonus_damage: ScriptValue,
-    pub max_level: ScriptValue,
-    pub cooldown_duration: ScriptValue,
-    pub refresh_items: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_REFRESHER_V: ItemRefresherValues = ItemRefresherValues {
-    bonus_health_regen: ScriptValue::of(ITEM_REFRESHER.value("bonus_health_regen")),
-    bonus_mana_regen: ScriptValue::of(ITEM_REFRESHER.value("bonus_mana_regen")),
-    bonus_damage: ScriptValue::of(ITEM_REFRESHER.value("bonus_damage")),
-    max_level: ScriptValue::of(ITEM_REFRESHER.value("max_level")),
-    cooldown_duration: ScriptValue::of(ITEM_REFRESHER.value("cooldown_duration")),
-    refresh_items: ScriptValue::of(ITEM_REFRESHER.value("refresh_items")),
-};
-
 pub(crate) const ITEM_RECIPE_BLACK_KING_BAR: ItemData = ItemData {
     id: ItemId(236),
     key: "item_recipe_black_king_bar",
@@ -6887,27 +3441,6 @@ pub(crate) const ITEM_BLACK_KING_BAR: ItemData = ItemData {
         ("spell_reduce", &[D::of("60")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_black_king_bar`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBlackKingBarValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_damage: ScriptValue,
-    pub duration: ScriptValue,
-    pub max_level: ScriptValue,
-    pub model_scale: ScriptValue,
-    pub spell_reduce: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BLACK_KING_BAR_V: ItemBlackKingBarValues = ItemBlackKingBarValues {
-    bonus_strength: ScriptValue::of(ITEM_BLACK_KING_BAR.value("bonus_strength")),
-    bonus_damage: ScriptValue::of(ITEM_BLACK_KING_BAR.value("bonus_damage")),
-    duration: ScriptValue::of(ITEM_BLACK_KING_BAR.value("duration")),
-    max_level: ScriptValue::of(ITEM_BLACK_KING_BAR.value("max_level")),
-    model_scale: ScriptValue::of(ITEM_BLACK_KING_BAR.value("model_scale")),
-    spell_reduce: ScriptValue::of(ITEM_BLACK_KING_BAR.value("spell_reduce")),
 };
 
 pub(crate) const ITEM_RECIPE_BLADE_MAIL: ItemData = ItemData {
@@ -6938,31 +3471,6 @@ pub(crate) const ITEM_BLADE_MAIL: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_blade_mail`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBladeMailValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub duration: ScriptValue,
-    pub passive_reflection_constant: ScriptValue,
-    pub passive_reflection_pct: ScriptValue,
-    pub active_reflection_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BLADE_MAIL_V: ItemBladeMailValues = ItemBladeMailValues {
-    bonus_damage: ScriptValue::of(ITEM_BLADE_MAIL.value("bonus_damage")),
-    bonus_armor: ScriptValue::of(ITEM_BLADE_MAIL.value("bonus_armor")),
-    bonus_intellect: ScriptValue::of(ITEM_BLADE_MAIL.value("bonus_intellect")),
-    duration: ScriptValue::of(ITEM_BLADE_MAIL.value("duration")),
-    passive_reflection_constant: ScriptValue::of(
-        ITEM_BLADE_MAIL.value("passive_reflection_constant"),
-    ),
-    passive_reflection_pct: ScriptValue::of(ITEM_BLADE_MAIL.value("passive_reflection_pct")),
-    active_reflection_pct: ScriptValue::of(ITEM_BLADE_MAIL.value("active_reflection_pct")),
-};
-
 pub(crate) const ITEM_BLOODSTONE: ItemData = ItemData {
     id: ItemId(240),
     key: "item_bloodstone",
@@ -6987,39 +3495,6 @@ pub(crate) const ITEM_BLOODSTONE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_bloodstone`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBloodstoneValues {
-    pub bonus_health: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub bonus_mp_regen: ScriptValue,
-    pub bonus_hp_regen: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub spell_lifesteal: ScriptValue,
-    pub buff_duration: ScriptValue,
-    pub spell_lifesteal_while_active: ScriptValue,
-    pub hp_cost: ScriptValue,
-    pub aura_spell_vulnerability: ScriptValue,
-    pub aura_radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BLOODSTONE_V: ItemBloodstoneValues = ItemBloodstoneValues {
-    bonus_health: ScriptValue::of(ITEM_BLOODSTONE.value("bonus_health")),
-    bonus_mana: ScriptValue::of(ITEM_BLOODSTONE.value("bonus_mana")),
-    bonus_mp_regen: ScriptValue::of(ITEM_BLOODSTONE.value("bonus_mp_regen")),
-    bonus_hp_regen: ScriptValue::of(ITEM_BLOODSTONE.value("bonus_hp_regen")),
-    bonus_intellect: ScriptValue::of(ITEM_BLOODSTONE.value("bonus_intellect")),
-    spell_lifesteal: ScriptValue::of(ITEM_BLOODSTONE.value("spell_lifesteal")),
-    buff_duration: ScriptValue::of(ITEM_BLOODSTONE.value("buff_duration")),
-    spell_lifesteal_while_active: ScriptValue::of(
-        ITEM_BLOODSTONE.value("spell_lifesteal_while_active"),
-    ),
-    hp_cost: ScriptValue::of(ITEM_BLOODSTONE.value("hp_cost")),
-    aura_spell_vulnerability: ScriptValue::of(ITEM_BLOODSTONE.value("aura_spell_vulnerability")),
-    aura_radius: ScriptValue::of(ITEM_BLOODSTONE.value("aura_radius")),
-};
-
 pub(crate) const ITEM_RISTULS_DEVOTION: ItemData = ItemData {
     id: ItemId(241),
     key: "item_ristuls_devotion",
@@ -7040,35 +3515,6 @@ pub(crate) const ITEM_RISTULS_DEVOTION: ItemData = ItemData {
         ("lifesteal_creeps_tooltip", &[D::of("12")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_ristuls_devotion`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRistulsDevotionValues {
-    pub armor: ScriptValue,
-    pub mana_regen: ScriptValue,
-    pub armor_aura: ScriptValue,
-    pub mana_regen_aura: ScriptValue,
-    pub lifesteal_aura: ScriptValue,
-    pub spell_lifesteal_aura: ScriptValue,
-    pub damage_aura: ScriptValue,
-    pub aura_radius: ScriptValue,
-    pub lifesteal_creeps_tooltip: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_RISTULS_DEVOTION_V: ItemRistulsDevotionValues = ItemRistulsDevotionValues {
-    armor: ScriptValue::of(ITEM_RISTULS_DEVOTION.value("armor")),
-    mana_regen: ScriptValue::of(ITEM_RISTULS_DEVOTION.value("mana_regen")),
-    armor_aura: ScriptValue::of(ITEM_RISTULS_DEVOTION.value("armor_aura")),
-    mana_regen_aura: ScriptValue::of(ITEM_RISTULS_DEVOTION.value("mana_regen_aura")),
-    lifesteal_aura: ScriptValue::of(ITEM_RISTULS_DEVOTION.value("lifesteal_aura")),
-    spell_lifesteal_aura: ScriptValue::of(ITEM_RISTULS_DEVOTION.value("spell_lifesteal_aura")),
-    damage_aura: ScriptValue::of(ITEM_RISTULS_DEVOTION.value("damage_aura")),
-    aura_radius: ScriptValue::of(ITEM_RISTULS_DEVOTION.value("aura_radius")),
-    lifesteal_creeps_tooltip: ScriptValue::of(
-        ITEM_RISTULS_DEVOTION.value("lifesteal_creeps_tooltip"),
-    ),
 };
 
 pub(crate) const ITEM_RECIPE_VEIL_OF_DISCORD: ItemData = ItemData {
@@ -7105,27 +3551,6 @@ pub(crate) const ITEM_VEIL_OF_DISCORD: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_veil_of_discord`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemVeilOfDiscordValues {
-    pub bonus_health: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub spell_lifesteal: ScriptValue,
-    pub spell_amp: ScriptValue,
-    pub debuff_radius: ScriptValue,
-    pub resist_debuff_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_VEIL_OF_DISCORD_V: ItemVeilOfDiscordValues = ItemVeilOfDiscordValues {
-    bonus_health: ScriptValue::of(ITEM_VEIL_OF_DISCORD.value("bonus_health")),
-    bonus_intellect: ScriptValue::of(ITEM_VEIL_OF_DISCORD.value("bonus_intellect")),
-    spell_lifesteal: ScriptValue::of(ITEM_VEIL_OF_DISCORD.value("spell_lifesteal")),
-    spell_amp: ScriptValue::of(ITEM_VEIL_OF_DISCORD.value("spell_amp")),
-    debuff_radius: ScriptValue::of(ITEM_VEIL_OF_DISCORD.value("debuff_radius")),
-    resist_debuff_duration: ScriptValue::of(ITEM_VEIL_OF_DISCORD.value("resist_debuff_duration")),
-};
-
 pub(crate) const ITEM_MASK_OF_MADNESS: ItemData = ItemData {
     id: ItemId(244),
     key: "item_mask_of_madness",
@@ -7149,43 +3574,6 @@ pub(crate) const ITEM_MASK_OF_MADNESS: ItemData = ItemData {
         ("berserk_duration", &[D::of("6")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_mask_of_madness`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMaskOfMadnessValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub lifesteal_percent: ScriptValue,
-    pub berserk_bonus_attack_speed: ScriptValue,
-    pub berserk_bonus_movement_speed_melee: ScriptValue,
-    pub berserk_bonus_movement_speed: ScriptValue,
-    pub berserk_armor_reduction: ScriptValue,
-    pub berserk_slow_resist_melee: ScriptValue,
-    pub berserk_slow_resist: ScriptValue,
-    pub berserk_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MASK_OF_MADNESS_V: ItemMaskOfMadnessValues = ItemMaskOfMadnessValues {
-    bonus_damage: ScriptValue::of(ITEM_MASK_OF_MADNESS.value("bonus_damage")),
-    bonus_attack_speed: ScriptValue::of(ITEM_MASK_OF_MADNESS.value("bonus_attack_speed")),
-    lifesteal_percent: ScriptValue::of(ITEM_MASK_OF_MADNESS.value("lifesteal_percent")),
-    berserk_bonus_attack_speed: ScriptValue::of(
-        ITEM_MASK_OF_MADNESS.value("berserk_bonus_attack_speed"),
-    ),
-    berserk_bonus_movement_speed_melee: ScriptValue::of(
-        ITEM_MASK_OF_MADNESS.value("berserk_bonus_movement_speed_melee"),
-    ),
-    berserk_bonus_movement_speed: ScriptValue::of(
-        ITEM_MASK_OF_MADNESS.value("berserk_bonus_movement_speed"),
-    ),
-    berserk_armor_reduction: ScriptValue::of(ITEM_MASK_OF_MADNESS.value("berserk_armor_reduction")),
-    berserk_slow_resist_melee: ScriptValue::of(
-        ITEM_MASK_OF_MADNESS.value("berserk_slow_resist_melee"),
-    ),
-    berserk_slow_resist: ScriptValue::of(ITEM_MASK_OF_MADNESS.value("berserk_slow_resist")),
-    berserk_duration: ScriptValue::of(ITEM_MASK_OF_MADNESS.value("berserk_duration")),
 };
 
 pub(crate) const ITEM_RECIPE_CRIMSON_GUARD: ItemData = ItemData {
@@ -7227,45 +3615,6 @@ pub(crate) const ITEM_CRIMSON_GUARD: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_crimson_guard`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemCrimsonGuardValues {
-    pub bonus_health: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub block_damage_melee: ScriptValue,
-    pub block_damage_ranged: ScriptValue,
-    pub block_chance: ScriptValue,
-    pub duration: ScriptValue,
-    pub bonus_aoe_radius: ScriptValue,
-    pub block_damage_active: ScriptValue,
-    pub block_chance_active: ScriptValue,
-    pub block_penalty_ranged: ScriptValue,
-    pub max_hp_pct: ScriptValue,
-    pub add_nostack_debuff: ScriptValue,
-    pub aura_radius: ScriptValue,
-    pub bonus_aoe_armor: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CRIMSON_GUARD_V: ItemCrimsonGuardValues = ItemCrimsonGuardValues {
-    bonus_health: ScriptValue::of(ITEM_CRIMSON_GUARD.value("bonus_health")),
-    bonus_health_regen: ScriptValue::of(ITEM_CRIMSON_GUARD.value("bonus_health_regen")),
-    bonus_armor: ScriptValue::of(ITEM_CRIMSON_GUARD.value("bonus_armor")),
-    block_damage_melee: ScriptValue::of(ITEM_CRIMSON_GUARD.value("block_damage_melee")),
-    block_damage_ranged: ScriptValue::of(ITEM_CRIMSON_GUARD.value("block_damage_ranged")),
-    block_chance: ScriptValue::of(ITEM_CRIMSON_GUARD.value("block_chance")),
-    duration: ScriptValue::of(ITEM_CRIMSON_GUARD.value("duration")),
-    bonus_aoe_radius: ScriptValue::of(ITEM_CRIMSON_GUARD.value("bonus_aoe_radius")),
-    block_damage_active: ScriptValue::of(ITEM_CRIMSON_GUARD.value("block_damage_active")),
-    block_chance_active: ScriptValue::of(ITEM_CRIMSON_GUARD.value("block_chance_active")),
-    block_penalty_ranged: ScriptValue::of(ITEM_CRIMSON_GUARD.value("block_penalty_ranged")),
-    max_hp_pct: ScriptValue::of(ITEM_CRIMSON_GUARD.value("max_hp_pct")),
-    add_nostack_debuff: ScriptValue::of(ITEM_CRIMSON_GUARD.value("add_nostack_debuff")),
-    aura_radius: ScriptValue::of(ITEM_CRIMSON_GUARD.value("aura_radius")),
-    bonus_aoe_armor: ScriptValue::of(ITEM_CRIMSON_GUARD.value("bonus_aoe_armor")),
-};
-
 pub(crate) const ITEM_RECIPE_PAVISE: ItemData = ItemData {
     id: ItemId(247),
     key: "item_recipe_pavise",
@@ -7296,25 +3645,6 @@ pub(crate) const ITEM_PAVISE: ItemData = ItemData {
         ("absorb_amount", &[D::of("250")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_pavise`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemPaviseValues {
-    pub bonus_armor: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub duration: ScriptValue,
-    pub absorb_amount: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_PAVISE_V: ItemPaviseValues = ItemPaviseValues {
-    bonus_armor: ScriptValue::of(ITEM_PAVISE.value("bonus_armor")),
-    bonus_mana: ScriptValue::of(ITEM_PAVISE.value("bonus_mana")),
-    bonus_health: ScriptValue::of(ITEM_PAVISE.value("bonus_health")),
-    duration: ScriptValue::of(ITEM_PAVISE.value("duration")),
-    absorb_amount: ScriptValue::of(ITEM_PAVISE.value("absorb_amount")),
 };
 
 pub(crate) const ITEM_RECIPE_SOLAR_CREST: ItemData = ItemData {
@@ -7356,37 +3686,6 @@ pub(crate) const ITEM_SOLAR_CREST: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_solar_crest`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSolarCrestValues {
-    pub bonus_armor: ScriptValue,
-    pub bonus_all_stats: ScriptValue,
-    pub self_movement_speed: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub target_movement_speed: ScriptValue,
-    pub target_attack_speed: ScriptValue,
-    pub target_armor: ScriptValue,
-    pub self_efficacy: ScriptValue,
-    pub duration: ScriptValue,
-    pub absorb_amount: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SOLAR_CREST_V: ItemSolarCrestValues = ItemSolarCrestValues {
-    bonus_armor: ScriptValue::of(ITEM_SOLAR_CREST.value("bonus_armor")),
-    bonus_all_stats: ScriptValue::of(ITEM_SOLAR_CREST.value("bonus_all_stats")),
-    self_movement_speed: ScriptValue::of(ITEM_SOLAR_CREST.value("self_movement_speed")),
-    bonus_mana: ScriptValue::of(ITEM_SOLAR_CREST.value("bonus_mana")),
-    bonus_health: ScriptValue::of(ITEM_SOLAR_CREST.value("bonus_health")),
-    target_movement_speed: ScriptValue::of(ITEM_SOLAR_CREST.value("target_movement_speed")),
-    target_attack_speed: ScriptValue::of(ITEM_SOLAR_CREST.value("target_attack_speed")),
-    target_armor: ScriptValue::of(ITEM_SOLAR_CREST.value("target_armor")),
-    self_efficacy: ScriptValue::of(ITEM_SOLAR_CREST.value("self_efficacy")),
-    duration: ScriptValue::of(ITEM_SOLAR_CREST.value("duration")),
-    absorb_amount: ScriptValue::of(ITEM_SOLAR_CREST.value("absorb_amount")),
-};
-
 pub(crate) const ITEM_RECIPE_HEAVENS_HALBERD: ItemData = ItemData {
     id: ItemId(251),
     key: "item_recipe_heavens_halberd",
@@ -7416,25 +3715,6 @@ pub(crate) const ITEM_HEAVENS_HALBERD: ItemData = ItemData {
         ("disarm_melee", &[D::of("3")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_heavens_halberd`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHeavensHalberdValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub disarm_range: ScriptValue,
-    pub disarm_melee: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HEAVENS_HALBERD_V: ItemHeavensHalberdValues = ItemHeavensHalberdValues {
-    bonus_strength: ScriptValue::of(ITEM_HEAVENS_HALBERD.value("bonus_strength")),
-    bonus_armor: ScriptValue::of(ITEM_HEAVENS_HALBERD.value("bonus_armor")),
-    bonus_health_regen: ScriptValue::of(ITEM_HEAVENS_HALBERD.value("bonus_health_regen")),
-    disarm_range: ScriptValue::of(ITEM_HEAVENS_HALBERD.value("disarm_range")),
-    disarm_melee: ScriptValue::of(ITEM_HEAVENS_HALBERD.value("disarm_melee")),
 };
 
 pub(crate) const ITEM_RECIPE_SKYPIERCER: ItemData = ItemData {
@@ -7472,35 +3752,6 @@ pub(crate) const ITEM_SKYPIERCER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_skypiercer`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSkypiercerValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub slow_resistance: ScriptValue,
-    pub hp_regen_amp: ScriptValue,
-    pub bonus_evasion: ScriptValue,
-    pub disarm_duration: ScriptValue,
-    pub close_radius: ScriptValue,
-    pub buff_cooldown_acceleration_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SKYPIERCER_V: ItemSkypiercerValues = ItemSkypiercerValues {
-    bonus_strength: ScriptValue::of(ITEM_SKYPIERCER.value("bonus_strength")),
-    bonus_armor: ScriptValue::of(ITEM_SKYPIERCER.value("bonus_armor")),
-    bonus_health_regen: ScriptValue::of(ITEM_SKYPIERCER.value("bonus_health_regen")),
-    slow_resistance: ScriptValue::of(ITEM_SKYPIERCER.value("slow_resistance")),
-    hp_regen_amp: ScriptValue::of(ITEM_SKYPIERCER.value("hp_regen_amp")),
-    bonus_evasion: ScriptValue::of(ITEM_SKYPIERCER.value("bonus_evasion")),
-    disarm_duration: ScriptValue::of(ITEM_SKYPIERCER.value("disarm_duration")),
-    close_radius: ScriptValue::of(ITEM_SKYPIERCER.value("close_radius")),
-    buff_cooldown_acceleration_pct: ScriptValue::of(
-        ITEM_SKYPIERCER.value("buff_cooldown_acceleration_pct"),
-    ),
-};
-
 pub(crate) const ITEM_RECIPE_ROD_OF_ATOS: ItemData = ItemData {
     id: ItemId(255),
     key: "item_recipe_rod_of_atos",
@@ -7528,21 +3779,6 @@ pub(crate) const ITEM_ROD_OF_ATOS: ItemData = ItemData {
         ("duration", &[D::of("2")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_rod_of_atos`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRodOfAtosValues {
-    pub bonus_intellect: ScriptValue,
-    pub bonus_hp: ScriptValue,
-    pub duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ROD_OF_ATOS_V: ItemRodOfAtosValues = ItemRodOfAtosValues {
-    bonus_intellect: ScriptValue::of(ITEM_ROD_OF_ATOS.value("bonus_intellect")),
-    bonus_hp: ScriptValue::of(ITEM_ROD_OF_ATOS.value("bonus_hp")),
-    duration: ScriptValue::of(ITEM_ROD_OF_ATOS.value("duration")),
 };
 
 pub(crate) const ITEM_RECIPE_GUNGIR: ItemData = ItemData {
@@ -7580,29 +3816,6 @@ pub(crate) const ITEM_GUNGIR: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_gungir`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemGungirValues {
-    pub bonus_hp: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub bonus_aoe: ScriptValue,
-    pub radius: ScriptValue,
-    pub radius_tooltip: ScriptValue,
-    pub duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_GUNGIR_V: ItemGungirValues = ItemGungirValues {
-    bonus_hp: ScriptValue::of(ITEM_GUNGIR.value("bonus_hp")),
-    bonus_mana: ScriptValue::of(ITEM_GUNGIR.value("bonus_mana")),
-    bonus_intellect: ScriptValue::of(ITEM_GUNGIR.value("bonus_intellect")),
-    bonus_aoe: ScriptValue::of(ITEM_GUNGIR.value("bonus_aoe")),
-    radius: ScriptValue::of(ITEM_GUNGIR.value("radius")),
-    radius_tooltip: ScriptValue::of(ITEM_GUNGIR.value("radius_tooltip")),
-    duration: ScriptValue::of(ITEM_GUNGIR.value("duration")),
-};
-
 pub(crate) const ITEM_RECIPE_SHEEPSTICK: ItemData = ItemData {
     id: ItemId(259),
     key: "item_recipe_sheepstick",
@@ -7631,25 +3844,6 @@ pub(crate) const ITEM_SHEEPSTICK: ItemData = ItemData {
         ("upgrade_radius", &[D::of("200")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_sheepstick`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSheepstickValues {
-    pub bonus_intellect: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub sheep_duration: ScriptValue,
-    pub sheep_movement_speed: ScriptValue,
-    pub upgrade_radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SHEEPSTICK_V: ItemSheepstickValues = ItemSheepstickValues {
-    bonus_intellect: ScriptValue::of(ITEM_SHEEPSTICK.value("bonus_intellect")),
-    bonus_mana_regen: ScriptValue::of(ITEM_SHEEPSTICK.value("bonus_mana_regen")),
-    sheep_duration: ScriptValue::of(ITEM_SHEEPSTICK.value("sheep_duration")),
-    sheep_movement_speed: ScriptValue::of(ITEM_SHEEPSTICK.value("sheep_movement_speed")),
-    upgrade_radius: ScriptValue::of(ITEM_SHEEPSTICK.value("upgrade_radius")),
 };
 
 pub(crate) const ITEM_RECIPE_ABYSSAL_BLADE: ItemData = ItemData {
@@ -7689,35 +3883,6 @@ pub(crate) const ITEM_ABYSSAL_BLADE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_abyssal_blade`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemAbyssalBladeValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_strength: ScriptValue,
-    pub bonus_agility: ScriptValue,
-    pub base_attack_range_melee: ScriptValue,
-    pub bash_chance_melee: ScriptValue,
-    pub bash_chance_ranged: ScriptValue,
-    pub bash_duration: ScriptValue,
-    pub bash_cooldown: ScriptValue,
-    pub bonus_chance_damage: ScriptValue,
-    pub stun_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ABYSSAL_BLADE_V: ItemAbyssalBladeValues = ItemAbyssalBladeValues {
-    bonus_damage: ScriptValue::of(ITEM_ABYSSAL_BLADE.value("bonus_damage")),
-    bonus_strength: ScriptValue::of(ITEM_ABYSSAL_BLADE.value("bonus_strength")),
-    bonus_agility: ScriptValue::of(ITEM_ABYSSAL_BLADE.value("bonus_agility")),
-    base_attack_range_melee: ScriptValue::of(ITEM_ABYSSAL_BLADE.value("base_attack_range_melee")),
-    bash_chance_melee: ScriptValue::of(ITEM_ABYSSAL_BLADE.value("bash_chance_melee")),
-    bash_chance_ranged: ScriptValue::of(ITEM_ABYSSAL_BLADE.value("bash_chance_ranged")),
-    bash_duration: ScriptValue::of(ITEM_ABYSSAL_BLADE.value("bash_duration")),
-    bash_cooldown: ScriptValue::of(ITEM_ABYSSAL_BLADE.value("bash_cooldown")),
-    bonus_chance_damage: ScriptValue::of(ITEM_ABYSSAL_BLADE.value("bonus_chance_damage")),
-    stun_duration: ScriptValue::of(ITEM_ABYSSAL_BLADE.value("stun_duration")),
-};
-
 pub(crate) const ITEM_RECIPE_ORCHID: ItemData = ItemData {
     id: ItemId(263),
     key: "item_recipe_orchid",
@@ -7748,27 +3913,6 @@ pub(crate) const ITEM_ORCHID: ItemData = ItemData {
         ("silence_duration", &[D::of("5")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_orchid`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemOrchidValues {
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_damage: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub silence_damage_percent: ScriptValue,
-    pub silence_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ORCHID_V: ItemOrchidValues = ItemOrchidValues {
-    bonus_attack_speed: ScriptValue::of(ITEM_ORCHID.value("bonus_attack_speed")),
-    bonus_damage: ScriptValue::of(ITEM_ORCHID.value("bonus_damage")),
-    bonus_mana_regen: ScriptValue::of(ITEM_ORCHID.value("bonus_mana_regen")),
-    bonus_intellect: ScriptValue::of(ITEM_ORCHID.value("bonus_intellect")),
-    silence_damage_percent: ScriptValue::of(ITEM_ORCHID.value("silence_damage_percent")),
-    silence_duration: ScriptValue::of(ITEM_ORCHID.value("silence_duration")),
 };
 
 pub(crate) const ITEM_RECIPE_BLOODTHORN: ItemData = ItemData {
@@ -7808,35 +3952,6 @@ pub(crate) const ITEM_BLOODTHORN: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_bloodthorn`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBloodthornValues {
-    pub bonus_intellect: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub silence_duration: ScriptValue,
-    pub silence_damage_percent: ScriptValue,
-    pub bonus_damage: ScriptValue,
-    pub duration: ScriptValue,
-    pub spell_amp_debuff: ScriptValue,
-    pub proc_damage_heroes: ScriptValue,
-    pub proc_damage_creeps: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BLOODTHORN_V: ItemBloodthornValues = ItemBloodthornValues {
-    bonus_intellect: ScriptValue::of(ITEM_BLOODTHORN.value("bonus_intellect")),
-    bonus_attack_speed: ScriptValue::of(ITEM_BLOODTHORN.value("bonus_attack_speed")),
-    bonus_mana_regen: ScriptValue::of(ITEM_BLOODTHORN.value("bonus_mana_regen")),
-    silence_duration: ScriptValue::of(ITEM_BLOODTHORN.value("silence_duration")),
-    silence_damage_percent: ScriptValue::of(ITEM_BLOODTHORN.value("silence_damage_percent")),
-    bonus_damage: ScriptValue::of(ITEM_BLOODTHORN.value("bonus_damage")),
-    duration: ScriptValue::of(ITEM_BLOODTHORN.value("duration")),
-    spell_amp_debuff: ScriptValue::of(ITEM_BLOODTHORN.value("spell_amp_debuff")),
-    proc_damage_heroes: ScriptValue::of(ITEM_BLOODTHORN.value("proc_damage_heroes")),
-    proc_damage_creeps: ScriptValue::of(ITEM_BLOODTHORN.value("proc_damage_creeps")),
-};
-
 pub(crate) const ITEM_RECIPE_ETHEREAL_BLADE: ItemData = ItemData {
     id: ItemId(267),
     key: "item_recipe_ethereal_blade",
@@ -7874,35 +3989,6 @@ pub(crate) const ITEM_ETHEREAL_BLADE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_ethereal_blade`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEtherealBladeValues {
-    pub bonus_agility: ScriptValue,
-    pub bonus_strength: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub blast_movement_slow: ScriptValue,
-    pub duration: ScriptValue,
-    pub blast_stat_multiplier: ScriptValue,
-    pub blast_damage_base: ScriptValue,
-    pub duration_ally: ScriptValue,
-    pub ethereal_damage_bonus: ScriptValue,
-    pub projectile_speed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ETHEREAL_BLADE_V: ItemEtherealBladeValues = ItemEtherealBladeValues {
-    bonus_agility: ScriptValue::of(ITEM_ETHEREAL_BLADE.value("bonus_agility")),
-    bonus_strength: ScriptValue::of(ITEM_ETHEREAL_BLADE.value("bonus_strength")),
-    bonus_intellect: ScriptValue::of(ITEM_ETHEREAL_BLADE.value("bonus_intellect")),
-    blast_movement_slow: ScriptValue::of(ITEM_ETHEREAL_BLADE.value("blast_movement_slow")),
-    duration: ScriptValue::of(ITEM_ETHEREAL_BLADE.value("duration")),
-    blast_stat_multiplier: ScriptValue::of(ITEM_ETHEREAL_BLADE.value("blast_stat_multiplier")),
-    blast_damage_base: ScriptValue::of(ITEM_ETHEREAL_BLADE.value("blast_damage_base")),
-    duration_ally: ScriptValue::of(ITEM_ETHEREAL_BLADE.value("duration_ally")),
-    ethereal_damage_bonus: ScriptValue::of(ITEM_ETHEREAL_BLADE.value("ethereal_damage_bonus")),
-    projectile_speed: ScriptValue::of(ITEM_ETHEREAL_BLADE.value("projectile_speed")),
-};
-
 pub(crate) const ITEM_NULLIFIER: ItemData = ItemData {
     id: ItemId(269),
     key: "item_nullifier",
@@ -7924,29 +4010,6 @@ pub(crate) const ITEM_NULLIFIER: ItemData = ItemData {
         ("knockback_reduction", &[D::of("60")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_nullifier`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemNullifierValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_regen: ScriptValue,
-    pub mute_duration: ScriptValue,
-    pub projectile_speed: ScriptValue,
-    pub slow_pct: ScriptValue,
-    pub knockback_reduction: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_NULLIFIER_V: ItemNullifierValues = ItemNullifierValues {
-    bonus_damage: ScriptValue::of(ITEM_NULLIFIER.value("bonus_damage")),
-    bonus_armor: ScriptValue::of(ITEM_NULLIFIER.value("bonus_armor")),
-    bonus_regen: ScriptValue::of(ITEM_NULLIFIER.value("bonus_regen")),
-    mute_duration: ScriptValue::of(ITEM_NULLIFIER.value("mute_duration")),
-    projectile_speed: ScriptValue::of(ITEM_NULLIFIER.value("projectile_speed")),
-    slow_pct: ScriptValue::of(ITEM_NULLIFIER.value("slow_pct")),
-    knockback_reduction: ScriptValue::of(ITEM_NULLIFIER.value("knockback_reduction")),
 };
 
 pub(crate) const ITEM_RECIPE_SOUL_RING: ItemData = ItemData {
@@ -7974,23 +4037,6 @@ pub(crate) const ITEM_SOUL_RING: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_soul_ring`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSoulRingValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub mana_gain: ScriptValue,
-    pub duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SOUL_RING_V: ItemSoulRingValues = ItemSoulRingValues {
-    bonus_strength: ScriptValue::of(ITEM_SOUL_RING.value("bonus_strength")),
-    bonus_armor: ScriptValue::of(ITEM_SOUL_RING.value("bonus_armor")),
-    mana_gain: ScriptValue::of(ITEM_SOUL_RING.value("mana_gain")),
-    duration: ScriptValue::of(ITEM_SOUL_RING.value("duration")),
-};
-
 pub(crate) const ITEM_MOON_SHARD: ItemData = ItemData {
     id: ItemId(272),
     key: "item_moon_shard",
@@ -8007,25 +4053,6 @@ pub(crate) const ITEM_MOON_SHARD: ItemData = ItemData {
         ("consumed_bonus_night_vision", &[D::of("200")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_moon_shard`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMoonShardValues {
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_night_vision: ScriptValue,
-    pub consumed_bonus: ScriptValue,
-    pub consumed_bonus_night_vision: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MOON_SHARD_V: ItemMoonShardValues = ItemMoonShardValues {
-    bonus_attack_speed: ScriptValue::of(ITEM_MOON_SHARD.value("bonus_attack_speed")),
-    bonus_night_vision: ScriptValue::of(ITEM_MOON_SHARD.value("bonus_night_vision")),
-    consumed_bonus: ScriptValue::of(ITEM_MOON_SHARD.value("consumed_bonus")),
-    consumed_bonus_night_vision: ScriptValue::of(
-        ITEM_MOON_SHARD.value("consumed_bonus_night_vision"),
-    ),
 };
 
 pub(crate) const ITEM_RECIPE_DAGON: ItemData = ItemData {
@@ -8115,29 +4142,6 @@ pub(crate) const ITEM_DAGON: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_dagon`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDagonValues {
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub damage: ScriptValue,
-    pub damage_delay: ScriptValue,
-    pub mana_cost_tooltip: ScriptValue,
-    pub cast_range_bonus: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DAGON_V: ItemDagonValues = ItemDagonValues {
-    bonus_all_stats: ScriptValue::of(ITEM_DAGON.value("bonus_all_stats")),
-    bonus_health: ScriptValue::of(ITEM_DAGON.value("bonus_health")),
-    bonus_mana: ScriptValue::of(ITEM_DAGON.value("bonus_mana")),
-    damage: ScriptValue::of(ITEM_DAGON.value("damage")),
-    damage_delay: ScriptValue::of(ITEM_DAGON.value("damage_delay")),
-    mana_cost_tooltip: ScriptValue::of(ITEM_DAGON.value("mana_cost_tooltip")),
-    cast_range_bonus: ScriptValue::of(ITEM_DAGON.value("cast_range_bonus")),
-};
-
 pub(crate) const ITEM_DAGON_2: ItemData = ItemData {
     id: ItemId(275),
     key: "item_dagon_2",
@@ -8215,29 +4219,6 @@ pub(crate) const ITEM_DAGON_2: ItemData = ItemData {
         ),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_dagon_2`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDagon2Values {
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub damage: ScriptValue,
-    pub damage_delay: ScriptValue,
-    pub mana_cost_tooltip: ScriptValue,
-    pub cast_range_bonus: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DAGON_2_V: ItemDagon2Values = ItemDagon2Values {
-    bonus_all_stats: ScriptValue::of(ITEM_DAGON_2.value("bonus_all_stats")),
-    bonus_health: ScriptValue::of(ITEM_DAGON_2.value("bonus_health")),
-    bonus_mana: ScriptValue::of(ITEM_DAGON_2.value("bonus_mana")),
-    damage: ScriptValue::of(ITEM_DAGON_2.value("damage")),
-    damage_delay: ScriptValue::of(ITEM_DAGON_2.value("damage_delay")),
-    mana_cost_tooltip: ScriptValue::of(ITEM_DAGON_2.value("mana_cost_tooltip")),
-    cast_range_bonus: ScriptValue::of(ITEM_DAGON_2.value("cast_range_bonus")),
 };
 
 pub(crate) const ITEM_DAGON_3: ItemData = ItemData {
@@ -8319,29 +4300,6 @@ pub(crate) const ITEM_DAGON_3: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_dagon_3`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDagon3Values {
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub damage: ScriptValue,
-    pub damage_delay: ScriptValue,
-    pub mana_cost_tooltip: ScriptValue,
-    pub cast_range_bonus: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DAGON_3_V: ItemDagon3Values = ItemDagon3Values {
-    bonus_all_stats: ScriptValue::of(ITEM_DAGON_3.value("bonus_all_stats")),
-    bonus_health: ScriptValue::of(ITEM_DAGON_3.value("bonus_health")),
-    bonus_mana: ScriptValue::of(ITEM_DAGON_3.value("bonus_mana")),
-    damage: ScriptValue::of(ITEM_DAGON_3.value("damage")),
-    damage_delay: ScriptValue::of(ITEM_DAGON_3.value("damage_delay")),
-    mana_cost_tooltip: ScriptValue::of(ITEM_DAGON_3.value("mana_cost_tooltip")),
-    cast_range_bonus: ScriptValue::of(ITEM_DAGON_3.value("cast_range_bonus")),
-};
-
 pub(crate) const ITEM_DAGON_4: ItemData = ItemData {
     id: ItemId(277),
     key: "item_dagon_4",
@@ -8419,29 +4377,6 @@ pub(crate) const ITEM_DAGON_4: ItemData = ItemData {
         ),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_dagon_4`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDagon4Values {
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub damage: ScriptValue,
-    pub damage_delay: ScriptValue,
-    pub mana_cost_tooltip: ScriptValue,
-    pub cast_range_bonus: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DAGON_4_V: ItemDagon4Values = ItemDagon4Values {
-    bonus_all_stats: ScriptValue::of(ITEM_DAGON_4.value("bonus_all_stats")),
-    bonus_health: ScriptValue::of(ITEM_DAGON_4.value("bonus_health")),
-    bonus_mana: ScriptValue::of(ITEM_DAGON_4.value("bonus_mana")),
-    damage: ScriptValue::of(ITEM_DAGON_4.value("damage")),
-    damage_delay: ScriptValue::of(ITEM_DAGON_4.value("damage_delay")),
-    mana_cost_tooltip: ScriptValue::of(ITEM_DAGON_4.value("mana_cost_tooltip")),
-    cast_range_bonus: ScriptValue::of(ITEM_DAGON_4.value("cast_range_bonus")),
 };
 
 pub(crate) const ITEM_DAGON_5: ItemData = ItemData {
@@ -8523,29 +4458,6 @@ pub(crate) const ITEM_DAGON_5: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_dagon_5`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDagon5Values {
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub damage: ScriptValue,
-    pub damage_delay: ScriptValue,
-    pub mana_cost_tooltip: ScriptValue,
-    pub cast_range_bonus: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DAGON_5_V: ItemDagon5Values = ItemDagon5Values {
-    bonus_all_stats: ScriptValue::of(ITEM_DAGON_5.value("bonus_all_stats")),
-    bonus_health: ScriptValue::of(ITEM_DAGON_5.value("bonus_health")),
-    bonus_mana: ScriptValue::of(ITEM_DAGON_5.value("bonus_mana")),
-    damage: ScriptValue::of(ITEM_DAGON_5.value("damage")),
-    damage_delay: ScriptValue::of(ITEM_DAGON_5.value("damage_delay")),
-    mana_cost_tooltip: ScriptValue::of(ITEM_DAGON_5.value("mana_cost_tooltip")),
-    cast_range_bonus: ScriptValue::of(ITEM_DAGON_5.value("cast_range_bonus")),
-};
-
 pub(crate) const ITEM_SKADI: ItemData = ItemData {
     id: ItemId(279),
     key: "item_skadi",
@@ -8573,33 +4485,6 @@ pub(crate) const ITEM_SKADI: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_skadi`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSkadiValues {
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub cold_slow_melee: ScriptValue,
-    pub cold_attack_slow_melee: ScriptValue,
-    pub cold_slow_ranged: ScriptValue,
-    pub cold_attack_slow_ranged: ScriptValue,
-    pub cold_duration: ScriptValue,
-    pub restoration_reduction: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SKADI_V: ItemSkadiValues = ItemSkadiValues {
-    bonus_all_stats: ScriptValue::of(ITEM_SKADI.value("bonus_all_stats")),
-    bonus_health: ScriptValue::of(ITEM_SKADI.value("bonus_health")),
-    bonus_mana: ScriptValue::of(ITEM_SKADI.value("bonus_mana")),
-    cold_slow_melee: ScriptValue::of(ITEM_SKADI.value("cold_slow_melee")),
-    cold_attack_slow_melee: ScriptValue::of(ITEM_SKADI.value("cold_attack_slow_melee")),
-    cold_slow_ranged: ScriptValue::of(ITEM_SKADI.value("cold_slow_ranged")),
-    cold_attack_slow_ranged: ScriptValue::of(ITEM_SKADI.value("cold_attack_slow_ranged")),
-    cold_duration: ScriptValue::of(ITEM_SKADI.value("cold_duration")),
-    restoration_reduction: ScriptValue::of(ITEM_SKADI.value("restoration_reduction")),
-};
-
 pub(crate) const ITEM_DESOLATOR: ItemData = ItemData {
     id: ItemId(280),
     key: "item_desolator",
@@ -8617,27 +4502,6 @@ pub(crate) const ITEM_DESOLATOR: ItemData = ItemData {
         ("max_damage", &[D::of("30")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_desolator`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDesolatorValues {
-    pub bonus_damage: ScriptValue,
-    pub corruption_armor: ScriptValue,
-    pub corruption_duration: ScriptValue,
-    pub bonus_damage_per_kill: ScriptValue,
-    pub bonus_damage_per_assist: ScriptValue,
-    pub max_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DESOLATOR_V: ItemDesolatorValues = ItemDesolatorValues {
-    bonus_damage: ScriptValue::of(ITEM_DESOLATOR.value("bonus_damage")),
-    corruption_armor: ScriptValue::of(ITEM_DESOLATOR.value("corruption_armor")),
-    corruption_duration: ScriptValue::of(ITEM_DESOLATOR.value("corruption_duration")),
-    bonus_damage_per_kill: ScriptValue::of(ITEM_DESOLATOR.value("bonus_damage_per_kill")),
-    bonus_damage_per_assist: ScriptValue::of(ITEM_DESOLATOR.value("bonus_damage_per_assist")),
-    max_damage: ScriptValue::of(ITEM_DESOLATOR.value("max_damage")),
 };
 
 pub(crate) const ITEM_MAGE_SLAYER: ItemData = ItemData {
@@ -8660,29 +4524,6 @@ pub(crate) const ITEM_MAGE_SLAYER: ItemData = ItemData {
         ("dps", &[D::of("35")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_mage_slayer`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMageSlayerValues {
-    pub bonus_magical_armor: ScriptValue,
-    pub spell_amp_debuff: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub bonus_damage: ScriptValue,
-    pub duration: ScriptValue,
-    pub dps: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MAGE_SLAYER_V: ItemMageSlayerValues = ItemMageSlayerValues {
-    bonus_magical_armor: ScriptValue::of(ITEM_MAGE_SLAYER.value("bonus_magical_armor")),
-    spell_amp_debuff: ScriptValue::of(ITEM_MAGE_SLAYER.value("spell_amp_debuff")),
-    bonus_health_regen: ScriptValue::of(ITEM_MAGE_SLAYER.value("bonus_health_regen")),
-    bonus_mana_regen: ScriptValue::of(ITEM_MAGE_SLAYER.value("bonus_mana_regen")),
-    bonus_damage: ScriptValue::of(ITEM_MAGE_SLAYER.value("bonus_damage")),
-    duration: ScriptValue::of(ITEM_MAGE_SLAYER.value("duration")),
-    dps: ScriptValue::of(ITEM_MAGE_SLAYER.value("dps")),
 };
 
 pub(crate) const ITEM_RECIPE_WITCH_BLADE: ItemData = ItemData {
@@ -8711,31 +4552,6 @@ pub(crate) const ITEM_WITCH_BLADE: ItemData = ItemData {
         ("projectile_speed", &[D::of("300")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_witch_blade`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemWitchBladeValues {
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub int_damage_multiplier: ScriptValue,
-    pub slow: ScriptValue,
-    pub slow_duration: ScriptValue,
-    pub projectile_speed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_WITCH_BLADE_V: ItemWitchBladeValues = ItemWitchBladeValues {
-    bonus_attack_speed: ScriptValue::of(ITEM_WITCH_BLADE.value("bonus_attack_speed")),
-    bonus_intellect: ScriptValue::of(ITEM_WITCH_BLADE.value("bonus_intellect")),
-    bonus_mana_regen: ScriptValue::of(ITEM_WITCH_BLADE.value("bonus_mana_regen")),
-    bonus_armor: ScriptValue::of(ITEM_WITCH_BLADE.value("bonus_armor")),
-    int_damage_multiplier: ScriptValue::of(ITEM_WITCH_BLADE.value("int_damage_multiplier")),
-    slow: ScriptValue::of(ITEM_WITCH_BLADE.value("slow")),
-    slow_duration: ScriptValue::of(ITEM_WITCH_BLADE.value("slow_duration")),
-    projectile_speed: ScriptValue::of(ITEM_WITCH_BLADE.value("projectile_speed")),
 };
 
 pub(crate) const ITEM_RECIPE_DEVASTATOR: ItemData = ItemData {
@@ -8771,41 +4587,6 @@ pub(crate) const ITEM_DEVASTATOR: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_devastator`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDevastatorValues {
-    pub bonus_intellect: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub projectile_speed: ScriptValue,
-    pub int_damage_multiplier: ScriptValue,
-    pub slow: ScriptValue,
-    pub slow_duration: ScriptValue,
-    pub active_mres_reduction: ScriptValue,
-    pub reduction_duration: ScriptValue,
-    pub passive_cooldown: ScriptValue,
-    pub building_effectiveness_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DEVASTATOR_V: ItemDevastatorValues = ItemDevastatorValues {
-    bonus_intellect: ScriptValue::of(ITEM_DEVASTATOR.value("bonus_intellect")),
-    bonus_attack_speed: ScriptValue::of(ITEM_DEVASTATOR.value("bonus_attack_speed")),
-    bonus_armor: ScriptValue::of(ITEM_DEVASTATOR.value("bonus_armor")),
-    bonus_mana_regen: ScriptValue::of(ITEM_DEVASTATOR.value("bonus_mana_regen")),
-    projectile_speed: ScriptValue::of(ITEM_DEVASTATOR.value("projectile_speed")),
-    int_damage_multiplier: ScriptValue::of(ITEM_DEVASTATOR.value("int_damage_multiplier")),
-    slow: ScriptValue::of(ITEM_DEVASTATOR.value("slow")),
-    slow_duration: ScriptValue::of(ITEM_DEVASTATOR.value("slow_duration")),
-    active_mres_reduction: ScriptValue::of(ITEM_DEVASTATOR.value("active_mres_reduction")),
-    reduction_duration: ScriptValue::of(ITEM_DEVASTATOR.value("reduction_duration")),
-    passive_cooldown: ScriptValue::of(ITEM_DEVASTATOR.value("passive_cooldown")),
-    building_effectiveness_pct: ScriptValue::of(
-        ITEM_DEVASTATOR.value("building_effectiveness_pct"),
-    ),
-};
-
 pub(crate) const ITEM_RECIPE_HYDRAS_BREATH: ItemData = ItemData {
     id: ItemId(286),
     key: "item_recipe_hydras_breath",
@@ -8837,49 +4618,6 @@ pub(crate) const ITEM_HYDRAS_BREATH: ItemData = ItemData {
         ("poison_damage_per_second", &[D::of("2.5")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_hydras_breath`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHydrasBreathValues {
-    pub strength: ScriptValue,
-    pub agility: ScriptValue,
-    pub damage: ScriptValue,
-    pub base_count: ScriptValue,
-    pub count: ScriptValue,
-    pub secondary_target_range_bonus: ScriptValue,
-    pub secondary_target_angle: ScriptValue,
-    pub proc_chance: ScriptValue,
-    pub proc_dmg_pct: ScriptValue,
-    pub proc_dmg_pct_primary_tooltip: ScriptValue,
-    pub base_proc_dmg: ScriptValue,
-    pub base_attack_range: ScriptValue,
-    pub poison_duration: ScriptValue,
-    pub poison_base_damage: ScriptValue,
-    pub poison_damage_per_second: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HYDRAS_BREATH_V: ItemHydrasBreathValues = ItemHydrasBreathValues {
-    strength: ScriptValue::of(ITEM_HYDRAS_BREATH.value("strength")),
-    agility: ScriptValue::of(ITEM_HYDRAS_BREATH.value("agility")),
-    damage: ScriptValue::of(ITEM_HYDRAS_BREATH.value("damage")),
-    base_count: ScriptValue::of(ITEM_HYDRAS_BREATH.value("base_count")),
-    count: ScriptValue::of(ITEM_HYDRAS_BREATH.value("count")),
-    secondary_target_range_bonus: ScriptValue::of(
-        ITEM_HYDRAS_BREATH.value("secondary_target_range_bonus"),
-    ),
-    secondary_target_angle: ScriptValue::of(ITEM_HYDRAS_BREATH.value("secondary_target_angle")),
-    proc_chance: ScriptValue::of(ITEM_HYDRAS_BREATH.value("proc_chance")),
-    proc_dmg_pct: ScriptValue::of(ITEM_HYDRAS_BREATH.value("proc_dmg_pct")),
-    proc_dmg_pct_primary_tooltip: ScriptValue::of(
-        ITEM_HYDRAS_BREATH.value("proc_dmg_pct_primary_tooltip"),
-    ),
-    base_proc_dmg: ScriptValue::of(ITEM_HYDRAS_BREATH.value("base_proc_dmg")),
-    base_attack_range: ScriptValue::of(ITEM_HYDRAS_BREATH.value("base_attack_range")),
-    poison_duration: ScriptValue::of(ITEM_HYDRAS_BREATH.value("poison_duration")),
-    poison_base_damage: ScriptValue::of(ITEM_HYDRAS_BREATH.value("poison_base_damage")),
-    poison_damage_per_second: ScriptValue::of(ITEM_HYDRAS_BREATH.value("poison_damage_per_second")),
 };
 
 pub(crate) const ITEM_RECIPE_DIFFUSAL_BLADE: ItemData = ItemData {
@@ -8914,29 +4652,6 @@ pub(crate) const ITEM_DIFFUSAL_BLADE: ItemData = ItemData {
         ("damage_per_burn", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_diffusal_blade`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDiffusalBladeValues {
-    pub bonus_agility: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub feedback_mana_burn: ScriptValue,
-    pub purge_rate: ScriptValue,
-    pub purge_root_duration: ScriptValue,
-    pub purge_slow_duration: ScriptValue,
-    pub damage_per_burn: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DIFFUSAL_BLADE_V: ItemDiffusalBladeValues = ItemDiffusalBladeValues {
-    bonus_agility: ScriptValue::of(ITEM_DIFFUSAL_BLADE.value("bonus_agility")),
-    bonus_intellect: ScriptValue::of(ITEM_DIFFUSAL_BLADE.value("bonus_intellect")),
-    feedback_mana_burn: ScriptValue::of(ITEM_DIFFUSAL_BLADE.value("feedback_mana_burn")),
-    purge_rate: ScriptValue::of(ITEM_DIFFUSAL_BLADE.value("purge_rate")),
-    purge_root_duration: ScriptValue::of(ITEM_DIFFUSAL_BLADE.value("purge_root_duration")),
-    purge_slow_duration: ScriptValue::of(ITEM_DIFFUSAL_BLADE.value("purge_slow_duration")),
-    damage_per_burn: ScriptValue::of(ITEM_DIFFUSAL_BLADE.value("damage_per_burn")),
 };
 
 pub(crate) const ITEM_RECIPE_DISPERSER: ItemData = ItemData {
@@ -8977,37 +4692,6 @@ pub(crate) const ITEM_DISPERSER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_disperser`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDisperserValues {
-    pub bonus_agility: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub feedback_mana_burn: ScriptValue,
-    pub purge_rate: ScriptValue,
-    pub purge_root_duration: ScriptValue,
-    pub damage_per_burn: ScriptValue,
-    pub enemy_effect_duration: ScriptValue,
-    pub ally_effect_duration: ScriptValue,
-    pub movement_speed_buff_rate: ScriptValue,
-    pub phase_movement_speed: ScriptValue,
-    pub slow_resist: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DISPERSER_V: ItemDisperserValues = ItemDisperserValues {
-    bonus_agility: ScriptValue::of(ITEM_DISPERSER.value("bonus_agility")),
-    bonus_intellect: ScriptValue::of(ITEM_DISPERSER.value("bonus_intellect")),
-    feedback_mana_burn: ScriptValue::of(ITEM_DISPERSER.value("feedback_mana_burn")),
-    purge_rate: ScriptValue::of(ITEM_DISPERSER.value("purge_rate")),
-    purge_root_duration: ScriptValue::of(ITEM_DISPERSER.value("purge_root_duration")),
-    damage_per_burn: ScriptValue::of(ITEM_DISPERSER.value("damage_per_burn")),
-    enemy_effect_duration: ScriptValue::of(ITEM_DISPERSER.value("enemy_effect_duration")),
-    ally_effect_duration: ScriptValue::of(ITEM_DISPERSER.value("ally_effect_duration")),
-    movement_speed_buff_rate: ScriptValue::of(ITEM_DISPERSER.value("movement_speed_buff_rate")),
-    phase_movement_speed: ScriptValue::of(ITEM_DISPERSER.value("phase_movement_speed")),
-    slow_resist: ScriptValue::of(ITEM_DISPERSER.value("slow_resist")),
-};
-
 pub(crate) const ITEM_ECHO_SABRE: ItemData = ItemData {
     id: ItemId(292),
     key: "item_echo_sabre",
@@ -9025,25 +4709,6 @@ pub(crate) const ITEM_ECHO_SABRE: ItemData = ItemData {
         ("slow_duration", &[D::of("0.8")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_echo_sabre`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEchoSabreValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_strength: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub movement_slow: ScriptValue,
-    pub slow_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ECHO_SABRE_V: ItemEchoSabreValues = ItemEchoSabreValues {
-    bonus_damage: ScriptValue::of(ITEM_ECHO_SABRE.value("bonus_damage")),
-    bonus_strength: ScriptValue::of(ITEM_ECHO_SABRE.value("bonus_strength")),
-    bonus_mana_regen: ScriptValue::of(ITEM_ECHO_SABRE.value("bonus_mana_regen")),
-    movement_slow: ScriptValue::of(ITEM_ECHO_SABRE.value("movement_slow")),
-    slow_duration: ScriptValue::of(ITEM_ECHO_SABRE.value("slow_duration")),
 };
 
 pub(crate) const ITEM_ARCANE_BLINK: ItemData = ItemData {
@@ -9072,31 +4737,6 @@ pub(crate) const ITEM_ARCANE_BLINK: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_arcane_blink`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemArcaneBlinkValues {
-    pub blink_range: ScriptValue,
-    pub blink_damage_cooldown: ScriptValue,
-    pub blink_range_clamp: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub heal_amount: ScriptValue,
-    pub mana_amount: ScriptValue,
-    pub debuff_amp: ScriptValue,
-    pub duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ARCANE_BLINK_V: ItemArcaneBlinkValues = ItemArcaneBlinkValues {
-    blink_range: ScriptValue::of(ITEM_ARCANE_BLINK.value("blink_range")),
-    blink_damage_cooldown: ScriptValue::of(ITEM_ARCANE_BLINK.value("blink_damage_cooldown")),
-    blink_range_clamp: ScriptValue::of(ITEM_ARCANE_BLINK.value("blink_range_clamp")),
-    bonus_intellect: ScriptValue::of(ITEM_ARCANE_BLINK.value("bonus_intellect")),
-    heal_amount: ScriptValue::of(ITEM_ARCANE_BLINK.value("heal_amount")),
-    mana_amount: ScriptValue::of(ITEM_ARCANE_BLINK.value("mana_amount")),
-    debuff_amp: ScriptValue::of(ITEM_ARCANE_BLINK.value("debuff_amp")),
-    duration: ScriptValue::of(ITEM_ARCANE_BLINK.value("duration")),
-};
-
 pub(crate) const ITEM_SWIFT_BLINK: ItemData = ItemData {
     id: ItemId(294),
     key: "item_swift_blink",
@@ -9120,29 +4760,6 @@ pub(crate) const ITEM_SWIFT_BLINK: ItemData = ItemData {
         ("duration", &[D::of("6")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_swift_blink`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSwiftBlinkValues {
-    pub blink_range: ScriptValue,
-    pub blink_damage_cooldown: ScriptValue,
-    pub blink_range_clamp: ScriptValue,
-    pub bonus_agility: ScriptValue,
-    pub bonus_movement: ScriptValue,
-    pub bonus_agi_active: ScriptValue,
-    pub duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SWIFT_BLINK_V: ItemSwiftBlinkValues = ItemSwiftBlinkValues {
-    blink_range: ScriptValue::of(ITEM_SWIFT_BLINK.value("blink_range")),
-    blink_damage_cooldown: ScriptValue::of(ITEM_SWIFT_BLINK.value("blink_damage_cooldown")),
-    blink_range_clamp: ScriptValue::of(ITEM_SWIFT_BLINK.value("blink_range_clamp")),
-    bonus_agility: ScriptValue::of(ITEM_SWIFT_BLINK.value("bonus_agility")),
-    bonus_movement: ScriptValue::of(ITEM_SWIFT_BLINK.value("bonus_movement")),
-    bonus_agi_active: ScriptValue::of(ITEM_SWIFT_BLINK.value("bonus_agi_active")),
-    duration: ScriptValue::of(ITEM_SWIFT_BLINK.value("duration")),
 };
 
 pub(crate) const ITEM_OVERWHELMING_BLINK: ItemData = ItemData {
@@ -9175,42 +4792,6 @@ pub(crate) const ITEM_OVERWHELMING_BLINK: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_overwhelming_blink`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemOverwhelmingBlinkValues {
-    pub blink_range: ScriptValue,
-    pub blink_damage_cooldown: ScriptValue,
-    pub blink_range_clamp: ScriptValue,
-    pub bonus_strength: ScriptValue,
-    pub radius: ScriptValue,
-    pub movement_slow: ScriptValue,
-    pub attack_slow: ScriptValue,
-    pub duration: ScriptValue,
-    pub damage_base: ScriptValue,
-    pub damage_pct_instant: ScriptValue,
-    pub damage_pct_over_time: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_OVERWHELMING_BLINK_V: ItemOverwhelmingBlinkValues =
-    ItemOverwhelmingBlinkValues {
-        blink_range: ScriptValue::of(ITEM_OVERWHELMING_BLINK.value("blink_range")),
-        blink_damage_cooldown: ScriptValue::of(
-            ITEM_OVERWHELMING_BLINK.value("blink_damage_cooldown"),
-        ),
-        blink_range_clamp: ScriptValue::of(ITEM_OVERWHELMING_BLINK.value("blink_range_clamp")),
-        bonus_strength: ScriptValue::of(ITEM_OVERWHELMING_BLINK.value("bonus_strength")),
-        radius: ScriptValue::of(ITEM_OVERWHELMING_BLINK.value("radius")),
-        movement_slow: ScriptValue::of(ITEM_OVERWHELMING_BLINK.value("movement_slow")),
-        attack_slow: ScriptValue::of(ITEM_OVERWHELMING_BLINK.value("attack_slow")),
-        duration: ScriptValue::of(ITEM_OVERWHELMING_BLINK.value("duration")),
-        damage_base: ScriptValue::of(ITEM_OVERWHELMING_BLINK.value("damage_base")),
-        damage_pct_instant: ScriptValue::of(ITEM_OVERWHELMING_BLINK.value("damage_pct_instant")),
-        damage_pct_over_time: ScriptValue::of(
-            ITEM_OVERWHELMING_BLINK.value("damage_pct_over_time"),
-        ),
-    };
-
 pub(crate) const ITEM_FORCE_STAFF: ItemData = ItemData {
     id: ItemId(296),
     key: "item_force_staff",
@@ -9231,25 +4812,6 @@ pub(crate) const ITEM_FORCE_STAFF: ItemData = ItemData {
         ("push_time", &[D::of("0.5")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_force_staff`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemForceStaffValues {
-    pub bonus_intellect: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub push_length: ScriptValue,
-    pub enemy_cast_range: ScriptValue,
-    pub push_time: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_FORCE_STAFF_V: ItemForceStaffValues = ItemForceStaffValues {
-    bonus_intellect: ScriptValue::of(ITEM_FORCE_STAFF.value("bonus_intellect")),
-    bonus_health: ScriptValue::of(ITEM_FORCE_STAFF.value("bonus_health")),
-    push_length: ScriptValue::of(ITEM_FORCE_STAFF.value("push_length")),
-    enemy_cast_range: ScriptValue::of(ITEM_FORCE_STAFF.value("enemy_cast_range")),
-    push_time: ScriptValue::of(ITEM_FORCE_STAFF.value("push_time")),
 };
 
 pub(crate) const ITEM_HURRICANE_PIKE: ItemData = ItemData {
@@ -9284,43 +4846,6 @@ pub(crate) const ITEM_HURRICANE_PIKE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_hurricane_pike`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHurricanePikeValues {
-    pub bonus_intellect: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub bonus_agility: ScriptValue,
-    pub bonus_strength: ScriptValue,
-    pub base_attack_range: ScriptValue,
-    pub push_length: ScriptValue,
-    pub enemy_length: ScriptValue,
-    pub range_duration: ScriptValue,
-    pub cast_range_enemy: ScriptValue,
-    pub max_attacks: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub push_time: ScriptValue,
-    pub dizzy_duration: ScriptValue,
-    pub dizzy_distance_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HURRICANE_PIKE_V: ItemHurricanePikeValues = ItemHurricanePikeValues {
-    bonus_intellect: ScriptValue::of(ITEM_HURRICANE_PIKE.value("bonus_intellect")),
-    bonus_health: ScriptValue::of(ITEM_HURRICANE_PIKE.value("bonus_health")),
-    bonus_agility: ScriptValue::of(ITEM_HURRICANE_PIKE.value("bonus_agility")),
-    bonus_strength: ScriptValue::of(ITEM_HURRICANE_PIKE.value("bonus_strength")),
-    base_attack_range: ScriptValue::of(ITEM_HURRICANE_PIKE.value("base_attack_range")),
-    push_length: ScriptValue::of(ITEM_HURRICANE_PIKE.value("push_length")),
-    enemy_length: ScriptValue::of(ITEM_HURRICANE_PIKE.value("enemy_length")),
-    range_duration: ScriptValue::of(ITEM_HURRICANE_PIKE.value("range_duration")),
-    cast_range_enemy: ScriptValue::of(ITEM_HURRICANE_PIKE.value("cast_range_enemy")),
-    max_attacks: ScriptValue::of(ITEM_HURRICANE_PIKE.value("max_attacks")),
-    bonus_attack_speed: ScriptValue::of(ITEM_HURRICANE_PIKE.value("bonus_attack_speed")),
-    push_time: ScriptValue::of(ITEM_HURRICANE_PIKE.value("push_time")),
-    dizzy_duration: ScriptValue::of(ITEM_HURRICANE_PIKE.value("dizzy_duration")),
-    dizzy_distance_pct: ScriptValue::of(ITEM_HURRICANE_PIKE.value("dizzy_distance_pct")),
-};
-
 pub(crate) const ITEM_HARPOON: ItemData = ItemData {
     id: ItemId(298),
     key: "item_harpoon",
@@ -9350,45 +4875,6 @@ pub(crate) const ITEM_HARPOON: ItemData = ItemData {
         ("projectile_speed", &[D::of("2000")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_harpoon`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHarpoonValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_strength: ScriptValue,
-    pub bonus_agility: ScriptValue,
-    pub base_attack_range_melee: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub passive_cooldown: ScriptValue,
-    pub movement_slow: ScriptValue,
-    pub slow_duration: ScriptValue,
-    pub pull_duration: ScriptValue,
-    pub pull_distance_pct: ScriptValue,
-    pub min_distance: ScriptValue,
-    pub max_distance: ScriptValue,
-    pub cast_range_enemy: ScriptValue,
-    pub push_length: ScriptValue,
-    pub projectile_speed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HARPOON_V: ItemHarpoonValues = ItemHarpoonValues {
-    bonus_damage: ScriptValue::of(ITEM_HARPOON.value("bonus_damage")),
-    bonus_strength: ScriptValue::of(ITEM_HARPOON.value("bonus_strength")),
-    bonus_agility: ScriptValue::of(ITEM_HARPOON.value("bonus_agility")),
-    base_attack_range_melee: ScriptValue::of(ITEM_HARPOON.value("base_attack_range_melee")),
-    bonus_mana_regen: ScriptValue::of(ITEM_HARPOON.value("bonus_mana_regen")),
-    passive_cooldown: ScriptValue::of(ITEM_HARPOON.value("passive_cooldown")),
-    movement_slow: ScriptValue::of(ITEM_HARPOON.value("movement_slow")),
-    slow_duration: ScriptValue::of(ITEM_HARPOON.value("slow_duration")),
-    pull_duration: ScriptValue::of(ITEM_HARPOON.value("pull_duration")),
-    pull_distance_pct: ScriptValue::of(ITEM_HARPOON.value("pull_distance_pct")),
-    min_distance: ScriptValue::of(ITEM_HARPOON.value("min_distance")),
-    max_distance: ScriptValue::of(ITEM_HARPOON.value("max_distance")),
-    cast_range_enemy: ScriptValue::of(ITEM_HARPOON.value("cast_range_enemy")),
-    push_length: ScriptValue::of(ITEM_HARPOON.value("push_length")),
-    projectile_speed: ScriptValue::of(ITEM_HARPOON.value("projectile_speed")),
 };
 
 pub(crate) const ITEM_CADUCEUS: ItemData = ItemData {
@@ -9425,49 +4911,6 @@ pub(crate) const ITEM_CADUCEUS: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_caduceus`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemCaduceusValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_agility: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub bonus_spell_damage: ScriptValue,
-    pub slow: ScriptValue,
-    pub slow_duration: ScriptValue,
-    pub bonus_heal: ScriptValue,
-    pub haste: ScriptValue,
-    pub haste_duration: ScriptValue,
-    pub enemy_proc_cooldown: ScriptValue,
-    pub ally_proc_cooldown: ScriptValue,
-    pub push_length: ScriptValue,
-    pub push_time: ScriptValue,
-    pub enemy_cast_range: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CADUCEUS_V: ItemCaduceusValues = ItemCaduceusValues {
-    bonus_strength: ScriptValue::of(ITEM_CADUCEUS.value("bonus_strength")),
-    bonus_agility: ScriptValue::of(ITEM_CADUCEUS.value("bonus_agility")),
-    bonus_intellect: ScriptValue::of(ITEM_CADUCEUS.value("bonus_intellect")),
-    bonus_health: ScriptValue::of(ITEM_CADUCEUS.value("bonus_health")),
-    bonus_health_regen: ScriptValue::of(ITEM_CADUCEUS.value("bonus_health_regen")),
-    bonus_mana_regen: ScriptValue::of(ITEM_CADUCEUS.value("bonus_mana_regen")),
-    bonus_spell_damage: ScriptValue::of(ITEM_CADUCEUS.value("bonus_spell_damage")),
-    slow: ScriptValue::of(ITEM_CADUCEUS.value("slow")),
-    slow_duration: ScriptValue::of(ITEM_CADUCEUS.value("slow_duration")),
-    bonus_heal: ScriptValue::of(ITEM_CADUCEUS.value("bonus_heal")),
-    haste: ScriptValue::of(ITEM_CADUCEUS.value("haste")),
-    haste_duration: ScriptValue::of(ITEM_CADUCEUS.value("haste_duration")),
-    enemy_proc_cooldown: ScriptValue::of(ITEM_CADUCEUS.value("enemy_proc_cooldown")),
-    ally_proc_cooldown: ScriptValue::of(ITEM_CADUCEUS.value("ally_proc_cooldown")),
-    push_length: ScriptValue::of(ITEM_CADUCEUS.value("push_length")),
-    push_time: ScriptValue::of(ITEM_CADUCEUS.value("push_time")),
-    enemy_cast_range: ScriptValue::of(ITEM_CADUCEUS.value("enemy_cast_range")),
-};
-
 pub(crate) const ITEM_CYCLONE: ItemData = ItemData {
     id: ItemId(300),
     key: "item_cyclone",
@@ -9489,25 +4932,6 @@ pub(crate) const ITEM_CYCLONE: ItemData = ItemData {
         ("tooltip_drop_damage", &[D::of("50")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_cyclone`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemCycloneValues {
-    pub bonus_intellect: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub bonus_movement_speed: ScriptValue,
-    pub cyclone_duration: ScriptValue,
-    pub tooltip_drop_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CYCLONE_V: ItemCycloneValues = ItemCycloneValues {
-    bonus_intellect: ScriptValue::of(ITEM_CYCLONE.value("bonus_intellect")),
-    bonus_mana_regen: ScriptValue::of(ITEM_CYCLONE.value("bonus_mana_regen")),
-    bonus_movement_speed: ScriptValue::of(ITEM_CYCLONE.value("bonus_movement_speed")),
-    cyclone_duration: ScriptValue::of(ITEM_CYCLONE.value("cyclone_duration")),
-    tooltip_drop_damage: ScriptValue::of(ITEM_CYCLONE.value("tooltip_drop_damage")),
 };
 
 pub(crate) const ITEM_WIND_WAKER: ItemData = ItemData {
@@ -9535,27 +4959,6 @@ pub(crate) const ITEM_WIND_WAKER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_wind_waker`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemWindWakerValues {
-    pub bonus_movement_speed: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub cyclone_duration: ScriptValue,
-    pub tooltip_drop_damage: ScriptValue,
-    pub tornado_speed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_WIND_WAKER_V: ItemWindWakerValues = ItemWindWakerValues {
-    bonus_movement_speed: ScriptValue::of(ITEM_WIND_WAKER.value("bonus_movement_speed")),
-    bonus_mana_regen: ScriptValue::of(ITEM_WIND_WAKER.value("bonus_mana_regen")),
-    bonus_intellect: ScriptValue::of(ITEM_WIND_WAKER.value("bonus_intellect")),
-    cyclone_duration: ScriptValue::of(ITEM_WIND_WAKER.value("cyclone_duration")),
-    tooltip_drop_damage: ScriptValue::of(ITEM_WIND_WAKER.value("tooltip_drop_damage")),
-    tornado_speed: ScriptValue::of(ITEM_WIND_WAKER.value("tornado_speed")),
-};
-
 pub(crate) const ITEM_SPHERE: ItemData = ItemData {
     id: ItemId(302),
     key: "item_sphere",
@@ -9575,27 +4978,6 @@ pub(crate) const ITEM_SPHERE: ItemData = ItemData {
         ("damage_absorb", &[D::of("300")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_sphere`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSphereValues {
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub block_cooldown: ScriptValue,
-    pub upgrade_absorb_duration: ScriptValue,
-    pub damage_absorb: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SPHERE_V: ItemSphereValues = ItemSphereValues {
-    bonus_all_stats: ScriptValue::of(ITEM_SPHERE.value("bonus_all_stats")),
-    bonus_health_regen: ScriptValue::of(ITEM_SPHERE.value("bonus_health_regen")),
-    bonus_mana_regen: ScriptValue::of(ITEM_SPHERE.value("bonus_mana_regen")),
-    block_cooldown: ScriptValue::of(ITEM_SPHERE.value("block_cooldown")),
-    upgrade_absorb_duration: ScriptValue::of(ITEM_SPHERE.value("upgrade_absorb_duration")),
-    damage_absorb: ScriptValue::of(ITEM_SPHERE.value("damage_absorb")),
 };
 
 pub(crate) const ITEM_LOTUS_ORB: ItemData = ItemData {
@@ -9619,25 +5001,6 @@ pub(crate) const ITEM_LOTUS_ORB: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_lotus_orb`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemLotusOrbValues {
-    pub bonus_armor: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub active_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_LOTUS_ORB_V: ItemLotusOrbValues = ItemLotusOrbValues {
-    bonus_armor: ScriptValue::of(ITEM_LOTUS_ORB.value("bonus_armor")),
-    bonus_health_regen: ScriptValue::of(ITEM_LOTUS_ORB.value("bonus_health_regen")),
-    bonus_mana_regen: ScriptValue::of(ITEM_LOTUS_ORB.value("bonus_mana_regen")),
-    bonus_mana: ScriptValue::of(ITEM_LOTUS_ORB.value("bonus_mana")),
-    active_duration: ScriptValue::of(ITEM_LOTUS_ORB.value("active_duration")),
-};
-
 pub(crate) const ITEM_SHADOW_AMULET: ItemData = ItemData {
     id: ItemId(304),
     key: "item_shadow_amulet",
@@ -9657,21 +5020,6 @@ pub(crate) const ITEM_SHADOW_AMULET: ItemData = ItemData {
         ("fade_duration", &[D::of("3.5")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_shadow_amulet`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemShadowAmuletValues {
-    pub fade_time: ScriptValue,
-    pub movement_speed_reduction: ScriptValue,
-    pub fade_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SHADOW_AMULET_V: ItemShadowAmuletValues = ItemShadowAmuletValues {
-    fade_time: ScriptValue::of(ITEM_SHADOW_AMULET.value("fade_time")),
-    movement_speed_reduction: ScriptValue::of(ITEM_SHADOW_AMULET.value("movement_speed_reduction")),
-    fade_duration: ScriptValue::of(ITEM_SHADOW_AMULET.value("fade_duration")),
 };
 
 pub(crate) const ITEM_GLIMMER_CAPE: ItemData = ItemData {
@@ -9701,27 +5049,6 @@ pub(crate) const ITEM_GLIMMER_CAPE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_glimmer_cape`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemGlimmerCapeValues {
-    pub initial_fade_delay: ScriptValue,
-    pub secondary_fade_delay: ScriptValue,
-    pub active_movement_speed: ScriptValue,
-    pub duration: ScriptValue,
-    pub bonus_magical_armor: ScriptValue,
-    pub barrier_block: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_GLIMMER_CAPE_V: ItemGlimmerCapeValues = ItemGlimmerCapeValues {
-    initial_fade_delay: ScriptValue::of(ITEM_GLIMMER_CAPE.value("initial_fade_delay")),
-    secondary_fade_delay: ScriptValue::of(ITEM_GLIMMER_CAPE.value("secondary_fade_delay")),
-    active_movement_speed: ScriptValue::of(ITEM_GLIMMER_CAPE.value("active_movement_speed")),
-    duration: ScriptValue::of(ITEM_GLIMMER_CAPE.value("duration")),
-    bonus_magical_armor: ScriptValue::of(ITEM_GLIMMER_CAPE.value("bonus_magical_armor")),
-    barrier_block: ScriptValue::of(ITEM_GLIMMER_CAPE.value("barrier_block")),
-};
-
 pub(crate) const ITEM_INVIS_SWORD: ItemData = ItemData {
     id: ItemId(306),
     key: "item_invis_sword",
@@ -9741,27 +5068,6 @@ pub(crate) const ITEM_INVIS_SWORD: ItemData = ItemData {
         ("windwalk_bonus_damage", &[D::of("175")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_invis_sword`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemInvisSwordValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub windwalk_duration: ScriptValue,
-    pub windwalk_movement_speed: ScriptValue,
-    pub windwalk_fade_time: ScriptValue,
-    pub windwalk_bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_INVIS_SWORD_V: ItemInvisSwordValues = ItemInvisSwordValues {
-    bonus_damage: ScriptValue::of(ITEM_INVIS_SWORD.value("bonus_damage")),
-    bonus_attack_speed: ScriptValue::of(ITEM_INVIS_SWORD.value("bonus_attack_speed")),
-    windwalk_duration: ScriptValue::of(ITEM_INVIS_SWORD.value("windwalk_duration")),
-    windwalk_movement_speed: ScriptValue::of(ITEM_INVIS_SWORD.value("windwalk_movement_speed")),
-    windwalk_fade_time: ScriptValue::of(ITEM_INVIS_SWORD.value("windwalk_fade_time")),
-    windwalk_bonus_damage: ScriptValue::of(ITEM_INVIS_SWORD.value("windwalk_bonus_damage")),
 };
 
 pub(crate) const ITEM_SILVER_EDGE: ItemData = ItemData {
@@ -9792,39 +5098,6 @@ pub(crate) const ITEM_SILVER_EDGE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_silver_edge`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSilverEdgeValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_strength: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub windwalk_duration: ScriptValue,
-    pub windwalk_movement_speed: ScriptValue,
-    pub windwalk_fade_time: ScriptValue,
-    pub windwalk_bonus_damage: ScriptValue,
-    pub backstab_duration: ScriptValue,
-    pub max_movement_speed: ScriptValue,
-    pub visibility_radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SILVER_EDGE_V: ItemSilverEdgeValues = ItemSilverEdgeValues {
-    bonus_damage: ScriptValue::of(ITEM_SILVER_EDGE.value("bonus_damage")),
-    bonus_attack_speed: ScriptValue::of(ITEM_SILVER_EDGE.value("bonus_attack_speed")),
-    bonus_strength: ScriptValue::of(ITEM_SILVER_EDGE.value("bonus_strength")),
-    bonus_intellect: ScriptValue::of(ITEM_SILVER_EDGE.value("bonus_intellect")),
-    bonus_mana_regen: ScriptValue::of(ITEM_SILVER_EDGE.value("bonus_mana_regen")),
-    windwalk_duration: ScriptValue::of(ITEM_SILVER_EDGE.value("windwalk_duration")),
-    windwalk_movement_speed: ScriptValue::of(ITEM_SILVER_EDGE.value("windwalk_movement_speed")),
-    windwalk_fade_time: ScriptValue::of(ITEM_SILVER_EDGE.value("windwalk_fade_time")),
-    windwalk_bonus_damage: ScriptValue::of(ITEM_SILVER_EDGE.value("windwalk_bonus_damage")),
-    backstab_duration: ScriptValue::of(ITEM_SILVER_EDGE.value("backstab_duration")),
-    max_movement_speed: ScriptValue::of(ITEM_SILVER_EDGE.value("max_movement_speed")),
-    visibility_radius: ScriptValue::of(ITEM_SILVER_EDGE.value("visibility_radius")),
-};
-
 pub(crate) const ITEM_DUST: ItemData = ItemData {
     id: ItemId(308),
     key: "item_dust",
@@ -9845,25 +5118,6 @@ pub(crate) const ITEM_DUST: ItemData = ItemData {
         ("linger_duration", &[D::of("8")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_dust`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemDustValues {
-    pub duration: ScriptValue,
-    pub radius: ScriptValue,
-    pub movespeed: ScriptValue,
-    pub damage: ScriptValue,
-    pub linger_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_DUST_V: ItemDustValues = ItemDustValues {
-    duration: ScriptValue::of(ITEM_DUST.value("duration")),
-    radius: ScriptValue::of(ITEM_DUST.value("radius")),
-    movespeed: ScriptValue::of(ITEM_DUST.value("movespeed")),
-    damage: ScriptValue::of(ITEM_DUST.value("damage")),
-    linger_duration: ScriptValue::of(ITEM_DUST.value("linger_duration")),
 };
 
 pub(crate) const ITEM_GEM: ItemData = ItemData {
@@ -9896,21 +5150,6 @@ pub(crate) const ITEM_GEM: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_gem`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemGemValues {
-    pub radius: ScriptValue,
-    pub active_radius: ScriptValue,
-    pub duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_GEM_V: ItemGemValues = ItemGemValues {
-    radius: ScriptValue::of(ITEM_GEM.value("radius")),
-    active_radius: ScriptValue::of(ITEM_GEM.value("active_radius")),
-    duration: ScriptValue::of(ITEM_GEM.value("duration")),
-};
-
 pub(crate) const ITEM_SMOKE_OF_DECEIT: ItemData = ItemData {
     id: ItemId(310),
     key: "item_smoke_of_deceit",
@@ -9941,29 +5180,6 @@ pub(crate) const ITEM_SMOKE_OF_DECEIT: ItemData = ItemData {
         ("secondary_application_radius", &[D::of("300")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_smoke_of_deceit`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSmokeOfDeceitValues {
-    pub application_radius: ScriptValue,
-    pub visibility_radius: ScriptValue,
-    pub bonus_movement_speed: ScriptValue,
-    pub duration: ScriptValue,
-    pub second_cast_cooldown: ScriptValue,
-    pub secondary_application_radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SMOKE_OF_DECEIT_V: ItemSmokeOfDeceitValues = ItemSmokeOfDeceitValues {
-    application_radius: ScriptValue::of(ITEM_SMOKE_OF_DECEIT.value("application_radius")),
-    visibility_radius: ScriptValue::of(ITEM_SMOKE_OF_DECEIT.value("visibility_radius")),
-    bonus_movement_speed: ScriptValue::of(ITEM_SMOKE_OF_DECEIT.value("bonus_movement_speed")),
-    duration: ScriptValue::of(ITEM_SMOKE_OF_DECEIT.value("duration")),
-    second_cast_cooldown: ScriptValue::of(ITEM_SMOKE_OF_DECEIT.value("second_cast_cooldown")),
-    secondary_application_radius: ScriptValue::of(
-        ITEM_SMOKE_OF_DECEIT.value("secondary_application_radius"),
-    ),
 };
 
 pub(crate) const ITEM_RECIPE_ARCANE_BLINK: ItemData = ItemData {
@@ -10078,39 +5294,6 @@ pub(crate) const ITEM_PHYLACTERY: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_phylactery`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemPhylacteryValues {
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub slow: ScriptValue,
-    pub bonus_spell_damage: ScriptValue,
-    pub slow_duration: ScriptValue,
-    pub kill_bonus_window: ScriptValue,
-    pub bonus_per_kill: ScriptValue,
-    pub max_kill_bonus: ScriptValue,
-    pub haste: ScriptValue,
-    pub haste_duration: ScriptValue,
-    pub bonus_heal: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_PHYLACTERY_V: ItemPhylacteryValues = ItemPhylacteryValues {
-    bonus_all_stats: ScriptValue::of(ITEM_PHYLACTERY.value("bonus_all_stats")),
-    bonus_health_regen: ScriptValue::of(ITEM_PHYLACTERY.value("bonus_health_regen")),
-    bonus_mana_regen: ScriptValue::of(ITEM_PHYLACTERY.value("bonus_mana_regen")),
-    slow: ScriptValue::of(ITEM_PHYLACTERY.value("slow")),
-    bonus_spell_damage: ScriptValue::of(ITEM_PHYLACTERY.value("bonus_spell_damage")),
-    slow_duration: ScriptValue::of(ITEM_PHYLACTERY.value("slow_duration")),
-    kill_bonus_window: ScriptValue::of(ITEM_PHYLACTERY.value("kill_bonus_window")),
-    bonus_per_kill: ScriptValue::of(ITEM_PHYLACTERY.value("bonus_per_kill")),
-    max_kill_bonus: ScriptValue::of(ITEM_PHYLACTERY.value("max_kill_bonus")),
-    haste: ScriptValue::of(ITEM_PHYLACTERY.value("haste")),
-    haste_duration: ScriptValue::of(ITEM_PHYLACTERY.value("haste_duration")),
-    bonus_heal: ScriptValue::of(ITEM_PHYLACTERY.value("bonus_heal")),
-};
-
 pub(crate) const ITEM_RECIPE_PHYLACTERY: ItemData = ItemData {
     id: ItemId(323),
     key: "item_recipe_phylactery",
@@ -10154,33 +5337,6 @@ pub(crate) const ITEM_URN_OF_SHADOWS: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_urn_of_shadows`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemUrnOfShadowsValues {
-    pub mana_regen: ScriptValue,
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub soul_radius: ScriptValue,
-    pub soul_initial_charge: ScriptValue,
-    pub soul_additional_charges: ScriptValue,
-    pub soul_heal_amount: ScriptValue,
-    pub soul_damage_amount: ScriptValue,
-    pub duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_URN_OF_SHADOWS_V: ItemUrnOfShadowsValues = ItemUrnOfShadowsValues {
-    mana_regen: ScriptValue::of(ITEM_URN_OF_SHADOWS.value("mana_regen")),
-    bonus_all_stats: ScriptValue::of(ITEM_URN_OF_SHADOWS.value("bonus_all_stats")),
-    bonus_armor: ScriptValue::of(ITEM_URN_OF_SHADOWS.value("bonus_armor")),
-    soul_radius: ScriptValue::of(ITEM_URN_OF_SHADOWS.value("soul_radius")),
-    soul_initial_charge: ScriptValue::of(ITEM_URN_OF_SHADOWS.value("soul_initial_charge")),
-    soul_additional_charges: ScriptValue::of(ITEM_URN_OF_SHADOWS.value("soul_additional_charges")),
-    soul_heal_amount: ScriptValue::of(ITEM_URN_OF_SHADOWS.value("soul_heal_amount")),
-    soul_damage_amount: ScriptValue::of(ITEM_URN_OF_SHADOWS.value("soul_damage_amount")),
-    duration: ScriptValue::of(ITEM_URN_OF_SHADOWS.value("duration")),
-};
-
 pub(crate) const ITEM_RECIPE_URN_OF_SHADOWS: ItemData = ItemData {
     id: ItemId(326),
     key: "item_recipe_urn_of_shadows",
@@ -10218,43 +5374,6 @@ pub(crate) const ITEM_SPIRIT_VESSEL: ItemData = ItemData {
         ("enemy_slow_pct", &[D::of("0")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_spirit_vessel`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemSpiritVesselValues {
-    pub bonus_mana_regen: ScriptValue,
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub soul_radius: ScriptValue,
-    pub soul_initial_charge: ScriptValue,
-    pub soul_additional_charges: ScriptValue,
-    pub soul_heal_amount: ScriptValue,
-    pub soul_damage_amount: ScriptValue,
-    pub duration: ScriptValue,
-    pub restoration_reduction_enemy: ScriptValue,
-    pub enemy_hp_drain: ScriptValue,
-    pub enemy_slow_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_SPIRIT_VESSEL_V: ItemSpiritVesselValues = ItemSpiritVesselValues {
-    bonus_mana_regen: ScriptValue::of(ITEM_SPIRIT_VESSEL.value("bonus_mana_regen")),
-    bonus_all_stats: ScriptValue::of(ITEM_SPIRIT_VESSEL.value("bonus_all_stats")),
-    bonus_armor: ScriptValue::of(ITEM_SPIRIT_VESSEL.value("bonus_armor")),
-    bonus_health: ScriptValue::of(ITEM_SPIRIT_VESSEL.value("bonus_health")),
-    soul_radius: ScriptValue::of(ITEM_SPIRIT_VESSEL.value("soul_radius")),
-    soul_initial_charge: ScriptValue::of(ITEM_SPIRIT_VESSEL.value("soul_initial_charge")),
-    soul_additional_charges: ScriptValue::of(ITEM_SPIRIT_VESSEL.value("soul_additional_charges")),
-    soul_heal_amount: ScriptValue::of(ITEM_SPIRIT_VESSEL.value("soul_heal_amount")),
-    soul_damage_amount: ScriptValue::of(ITEM_SPIRIT_VESSEL.value("soul_damage_amount")),
-    duration: ScriptValue::of(ITEM_SPIRIT_VESSEL.value("duration")),
-    restoration_reduction_enemy: ScriptValue::of(
-        ITEM_SPIRIT_VESSEL.value("restoration_reduction_enemy"),
-    ),
-    enemy_hp_drain: ScriptValue::of(ITEM_SPIRIT_VESSEL.value("enemy_hp_drain")),
-    enemy_slow_pct: ScriptValue::of(ITEM_SPIRIT_VESSEL.value("enemy_slow_pct")),
 };
 
 pub(crate) const ITEM_RECIPE_SPIRIT_VESSEL: ItemData = ItemData {
@@ -10296,41 +5415,6 @@ pub(crate) const ITEM_HOLY_LOCKET: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_holy_locket`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHolyLocketValues {
-    pub bonus_health: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub heal_increase_passive: ScriptValue,
-    pub max_charges: ScriptValue,
-    pub charge_radius: ScriptValue,
-    pub bonus_all_stats: ScriptValue,
-    pub health_restore_per_charge: ScriptValue,
-    pub mana_restore_per_charge: ScriptValue,
-    pub incoming_heal_increase_active: ScriptValue,
-    pub active_buff_duration: ScriptValue,
-    pub charge_gain_timer: ScriptValue,
-    pub use_cooldown: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HOLY_LOCKET_V: ItemHolyLocketValues = ItemHolyLocketValues {
-    bonus_health: ScriptValue::of(ITEM_HOLY_LOCKET.value("bonus_health")),
-    bonus_mana: ScriptValue::of(ITEM_HOLY_LOCKET.value("bonus_mana")),
-    heal_increase_passive: ScriptValue::of(ITEM_HOLY_LOCKET.value("heal_increase_passive")),
-    max_charges: ScriptValue::of(ITEM_HOLY_LOCKET.value("max_charges")),
-    charge_radius: ScriptValue::of(ITEM_HOLY_LOCKET.value("charge_radius")),
-    bonus_all_stats: ScriptValue::of(ITEM_HOLY_LOCKET.value("bonus_all_stats")),
-    health_restore_per_charge: ScriptValue::of(ITEM_HOLY_LOCKET.value("health_restore_per_charge")),
-    mana_restore_per_charge: ScriptValue::of(ITEM_HOLY_LOCKET.value("mana_restore_per_charge")),
-    incoming_heal_increase_active: ScriptValue::of(
-        ITEM_HOLY_LOCKET.value("incoming_heal_increase_active"),
-    ),
-    active_buff_duration: ScriptValue::of(ITEM_HOLY_LOCKET.value("active_buff_duration")),
-    charge_gain_timer: ScriptValue::of(ITEM_HOLY_LOCKET.value("charge_gain_timer")),
-    use_cooldown: ScriptValue::of(ITEM_HOLY_LOCKET.value("use_cooldown")),
-};
-
 pub(crate) const ITEM_RECIPE_HOLY_LOCKET: ItemData = ItemData {
     id: ItemId(330),
     key: "item_recipe_holy_locket",
@@ -10370,37 +5454,6 @@ pub(crate) const ITEM_BLOODSLINGER: ItemData = ItemData {
         ("debuff_duration", &[D::of("5")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_bloodslinger`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBloodslingerValues {
-    pub speed: ScriptValue,
-    pub radius: ScriptValue,
-    pub movespeed_slow_min: ScriptValue,
-    pub movespeed_slow_max: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub bonus_mana_regen: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub damage_over_time: ScriptValue,
-    pub impact_damage: ScriptValue,
-    pub tick_rate: ScriptValue,
-    pub debuff_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BLOODSLINGER_V: ItemBloodslingerValues = ItemBloodslingerValues {
-    speed: ScriptValue::of(ITEM_BLOODSLINGER.value("speed")),
-    radius: ScriptValue::of(ITEM_BLOODSLINGER.value("radius")),
-    movespeed_slow_min: ScriptValue::of(ITEM_BLOODSLINGER.value("movespeed_slow_min")),
-    movespeed_slow_max: ScriptValue::of(ITEM_BLOODSLINGER.value("movespeed_slow_max")),
-    bonus_health: ScriptValue::of(ITEM_BLOODSLINGER.value("bonus_health")),
-    bonus_mana_regen: ScriptValue::of(ITEM_BLOODSLINGER.value("bonus_mana_regen")),
-    bonus_intellect: ScriptValue::of(ITEM_BLOODSLINGER.value("bonus_intellect")),
-    damage_over_time: ScriptValue::of(ITEM_BLOODSLINGER.value("damage_over_time")),
-    impact_damage: ScriptValue::of(ITEM_BLOODSLINGER.value("impact_damage")),
-    tick_rate: ScriptValue::of(ITEM_BLOODSLINGER.value("tick_rate")),
-    debuff_duration: ScriptValue::of(ITEM_BLOODSLINGER.value("debuff_duration")),
 };
 
 pub(crate) const ITEM_RECIPE_BLOODSLINGER: ItemData = ItemData {
@@ -10446,48 +5499,6 @@ pub(crate) const ITEM_ESSENCE_DISTILLER: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_essence_distiller`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEssenceDistillerValues {
-    pub mana_regen: ScriptValue,
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub soul_radius: ScriptValue,
-    pub soul_initial_charge: ScriptValue,
-    pub soul_additional_charges: ScriptValue,
-    pub soul_heal_amount: ScriptValue,
-    pub soul_damage_amount: ScriptValue,
-    pub duration: ScriptValue,
-    pub ground_duration: ScriptValue,
-    pub latch_range: ScriptValue,
-    pub latch_vision: ScriptValue,
-    pub linger_after_latch_duration: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ESSENCE_DISTILLER_V: ItemEssenceDistillerValues =
-    ItemEssenceDistillerValues {
-        mana_regen: ScriptValue::of(ITEM_ESSENCE_DISTILLER.value("mana_regen")),
-        bonus_all_stats: ScriptValue::of(ITEM_ESSENCE_DISTILLER.value("bonus_all_stats")),
-        bonus_armor: ScriptValue::of(ITEM_ESSENCE_DISTILLER.value("bonus_armor")),
-        bonus_mana: ScriptValue::of(ITEM_ESSENCE_DISTILLER.value("bonus_mana")),
-        soul_radius: ScriptValue::of(ITEM_ESSENCE_DISTILLER.value("soul_radius")),
-        soul_initial_charge: ScriptValue::of(ITEM_ESSENCE_DISTILLER.value("soul_initial_charge")),
-        soul_additional_charges: ScriptValue::of(
-            ITEM_ESSENCE_DISTILLER.value("soul_additional_charges"),
-        ),
-        soul_heal_amount: ScriptValue::of(ITEM_ESSENCE_DISTILLER.value("soul_heal_amount")),
-        soul_damage_amount: ScriptValue::of(ITEM_ESSENCE_DISTILLER.value("soul_damage_amount")),
-        duration: ScriptValue::of(ITEM_ESSENCE_DISTILLER.value("duration")),
-        ground_duration: ScriptValue::of(ITEM_ESSENCE_DISTILLER.value("ground_duration")),
-        latch_range: ScriptValue::of(ITEM_ESSENCE_DISTILLER.value("latch_range")),
-        latch_vision: ScriptValue::of(ITEM_ESSENCE_DISTILLER.value("latch_vision")),
-        linger_after_latch_duration: ScriptValue::of(
-            ITEM_ESSENCE_DISTILLER.value("linger_after_latch_duration"),
-        ),
-    };
-
 pub(crate) const ITEM_RECIPE_ESSENCE_DISTILLER: ItemData = ItemData {
     id: ItemId(334),
     key: "item_recipe_essence_distiller",
@@ -10519,40 +5530,6 @@ pub(crate) const ITEM_CONSECRATED_WRAPS: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_consecrated_wraps`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemConsecratedWrapsValues {
-    pub bonus_spell_resist: ScriptValue,
-    pub bonus_all_stats: ScriptValue,
-    pub bonus_health: ScriptValue,
-    pub movement_speed_pct_on_stack_gain: ScriptValue,
-    pub stack_threshold_damage: ScriptValue,
-    pub duration: ScriptValue,
-    pub barrier_per_stack: ScriptValue,
-    pub max_barrier_tooltip: ScriptValue,
-    pub damage_must_be_player_owned_or_roshan: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_CONSECRATED_WRAPS_V: ItemConsecratedWrapsValues =
-    ItemConsecratedWrapsValues {
-        bonus_spell_resist: ScriptValue::of(ITEM_CONSECRATED_WRAPS.value("bonus_spell_resist")),
-        bonus_all_stats: ScriptValue::of(ITEM_CONSECRATED_WRAPS.value("bonus_all_stats")),
-        bonus_health: ScriptValue::of(ITEM_CONSECRATED_WRAPS.value("bonus_health")),
-        movement_speed_pct_on_stack_gain: ScriptValue::of(
-            ITEM_CONSECRATED_WRAPS.value("movement_speed_pct_on_stack_gain"),
-        ),
-        stack_threshold_damage: ScriptValue::of(
-            ITEM_CONSECRATED_WRAPS.value("stack_threshold_damage"),
-        ),
-        duration: ScriptValue::of(ITEM_CONSECRATED_WRAPS.value("duration")),
-        barrier_per_stack: ScriptValue::of(ITEM_CONSECRATED_WRAPS.value("barrier_per_stack")),
-        max_barrier_tooltip: ScriptValue::of(ITEM_CONSECRATED_WRAPS.value("max_barrier_tooltip")),
-        damage_must_be_player_owned_or_roshan: ScriptValue::of(
-            ITEM_CONSECRATED_WRAPS.value("damage_must_be_player_owned_or_roshan"),
-        ),
-    };
 
 pub(crate) const ITEM_RECIPE_CONSECRATED_WRAPS: ItemData = ItemData {
     id: ItemId(336),
@@ -10591,57 +5568,6 @@ pub(crate) const ITEM_MANTA: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_manta`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMantaValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_agility: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_movement_speed: ScriptValue,
-    pub images_count: ScriptValue,
-    pub illusion_effectiveness: ScriptValue,
-    pub illusion_duration: ScriptValue,
-    pub images_do_damage_percent_melee: ScriptValue,
-    pub tooltip_damage_outgoing_melee: ScriptValue,
-    pub images_take_damage_percent: ScriptValue,
-    pub tooltip_damage_incoming_total_pct: ScriptValue,
-    pub images_do_damage_percent_ranged: ScriptValue,
-    pub tooltip_damage_outgoing_ranged: ScriptValue,
-    pub invuln_duration: ScriptValue,
-    pub vision_radius: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MANTA_V: ItemMantaValues = ItemMantaValues {
-    bonus_strength: ScriptValue::of(ITEM_MANTA.value("bonus_strength")),
-    bonus_agility: ScriptValue::of(ITEM_MANTA.value("bonus_agility")),
-    bonus_intellect: ScriptValue::of(ITEM_MANTA.value("bonus_intellect")),
-    bonus_attack_speed: ScriptValue::of(ITEM_MANTA.value("bonus_attack_speed")),
-    bonus_movement_speed: ScriptValue::of(ITEM_MANTA.value("bonus_movement_speed")),
-    images_count: ScriptValue::of(ITEM_MANTA.value("images_count")),
-    illusion_effectiveness: ScriptValue::of(ITEM_MANTA.value("illusion_effectiveness")),
-    illusion_duration: ScriptValue::of(ITEM_MANTA.value("illusion_duration")),
-    images_do_damage_percent_melee: ScriptValue::of(
-        ITEM_MANTA.value("images_do_damage_percent_melee"),
-    ),
-    tooltip_damage_outgoing_melee: ScriptValue::of(
-        ITEM_MANTA.value("tooltip_damage_outgoing_melee"),
-    ),
-    images_take_damage_percent: ScriptValue::of(ITEM_MANTA.value("images_take_damage_percent")),
-    tooltip_damage_incoming_total_pct: ScriptValue::of(
-        ITEM_MANTA.value("tooltip_damage_incoming_total_pct"),
-    ),
-    images_do_damage_percent_ranged: ScriptValue::of(
-        ITEM_MANTA.value("images_do_damage_percent_ranged"),
-    ),
-    tooltip_damage_outgoing_ranged: ScriptValue::of(
-        ITEM_MANTA.value("tooltip_damage_outgoing_ranged"),
-    ),
-    invuln_duration: ScriptValue::of(ITEM_MANTA.value("invuln_duration")),
-    vision_radius: ScriptValue::of(ITEM_MANTA.value("vision_radius")),
-};
-
 pub(crate) const ITEM_ARMLET: ItemData = ItemData {
     id: ItemId(338),
     key: "item_armlet",
@@ -10664,39 +5590,6 @@ pub(crate) const ITEM_ARMLET: ItemData = ItemData {
         ("toggle_cooldown", &[D::of("0.036")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_armlet`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemArmletValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub unholy_bonus_damage: ScriptValue,
-    pub unholy_bonus_strength: ScriptValue,
-    pub unholy_bonus_armor: ScriptValue,
-    pub unholy_bonus_slow_resistance: ScriptValue,
-    pub unholy_health_drain_per_second: ScriptValue,
-    pub toggle_cooldown: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ARMLET_V: ItemArmletValues = ItemArmletValues {
-    bonus_damage: ScriptValue::of(ITEM_ARMLET.value("bonus_damage")),
-    bonus_attack_speed: ScriptValue::of(ITEM_ARMLET.value("bonus_attack_speed")),
-    bonus_armor: ScriptValue::of(ITEM_ARMLET.value("bonus_armor")),
-    bonus_health_regen: ScriptValue::of(ITEM_ARMLET.value("bonus_health_regen")),
-    unholy_bonus_damage: ScriptValue::of(ITEM_ARMLET.value("unholy_bonus_damage")),
-    unholy_bonus_strength: ScriptValue::of(ITEM_ARMLET.value("unholy_bonus_strength")),
-    unholy_bonus_armor: ScriptValue::of(ITEM_ARMLET.value("unholy_bonus_armor")),
-    unholy_bonus_slow_resistance: ScriptValue::of(
-        ITEM_ARMLET.value("unholy_bonus_slow_resistance"),
-    ),
-    unholy_health_drain_per_second: ScriptValue::of(
-        ITEM_ARMLET.value("unholy_health_drain_per_second"),
-    ),
-    toggle_cooldown: ScriptValue::of(ITEM_ARMLET.value("toggle_cooldown")),
 };
 
 pub(crate) const ITEM_BERSERKERS_SABATONS: ItemData = ItemData {
@@ -10730,62 +5623,6 @@ pub(crate) const ITEM_BERSERKERS_SABATONS: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_berserkers_sabatons`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemBerserkersSabatonsValues {
-    pub bonus_movement_speed_ranged: ScriptValue,
-    pub bonus_movement_speed_melee: ScriptValue,
-    pub bonus_damage: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_health_regen: ScriptValue,
-    pub phase_movement_speed: ScriptValue,
-    pub phase_movement_speed_range: ScriptValue,
-    pub unholy_bonus_damage: ScriptValue,
-    pub unholy_bonus_strength: ScriptValue,
-    pub unholy_bonus_armor: ScriptValue,
-    pub unholy_bonus_slow_resistance: ScriptValue,
-    pub unholy_health_drain_per_second: ScriptValue,
-    pub unholy_health_drain_pct_per_second: ScriptValue,
-    pub toggle_cooldown: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_BERSERKERS_SABATONS_V: ItemBerserkersSabatonsValues =
-    ItemBerserkersSabatonsValues {
-        bonus_movement_speed_ranged: ScriptValue::of(
-            ITEM_BERSERKERS_SABATONS.value("bonus_movement_speed_ranged"),
-        ),
-        bonus_movement_speed_melee: ScriptValue::of(
-            ITEM_BERSERKERS_SABATONS.value("bonus_movement_speed_melee"),
-        ),
-        bonus_damage: ScriptValue::of(ITEM_BERSERKERS_SABATONS.value("bonus_damage")),
-        bonus_attack_speed: ScriptValue::of(ITEM_BERSERKERS_SABATONS.value("bonus_attack_speed")),
-        bonus_armor: ScriptValue::of(ITEM_BERSERKERS_SABATONS.value("bonus_armor")),
-        bonus_health_regen: ScriptValue::of(ITEM_BERSERKERS_SABATONS.value("bonus_health_regen")),
-        phase_movement_speed: ScriptValue::of(
-            ITEM_BERSERKERS_SABATONS.value("phase_movement_speed"),
-        ),
-        phase_movement_speed_range: ScriptValue::of(
-            ITEM_BERSERKERS_SABATONS.value("phase_movement_speed_range"),
-        ),
-        unholy_bonus_damage: ScriptValue::of(ITEM_BERSERKERS_SABATONS.value("unholy_bonus_damage")),
-        unholy_bonus_strength: ScriptValue::of(
-            ITEM_BERSERKERS_SABATONS.value("unholy_bonus_strength"),
-        ),
-        unholy_bonus_armor: ScriptValue::of(ITEM_BERSERKERS_SABATONS.value("unholy_bonus_armor")),
-        unholy_bonus_slow_resistance: ScriptValue::of(
-            ITEM_BERSERKERS_SABATONS.value("unholy_bonus_slow_resistance"),
-        ),
-        unholy_health_drain_per_second: ScriptValue::of(
-            ITEM_BERSERKERS_SABATONS.value("unholy_health_drain_per_second"),
-        ),
-        unholy_health_drain_pct_per_second: ScriptValue::of(
-            ITEM_BERSERKERS_SABATONS.value("unholy_health_drain_pct_per_second"),
-        ),
-        toggle_cooldown: ScriptValue::of(ITEM_BERSERKERS_SABATONS.value("toggle_cooldown")),
-    };
-
 pub(crate) const ITEM_AEON_DISK: ItemData = ItemData {
     id: ItemId(340),
     key: "item_aeon_disk",
@@ -10814,31 +5651,6 @@ pub(crate) const ITEM_AEON_DISK: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_aeon_disk`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemAeonDiskValues {
-    pub bonus_health: ScriptValue,
-    pub bonus_mana: ScriptValue,
-    pub health_threshold_pct: ScriptValue,
-    pub status_resistance: ScriptValue,
-    pub buff_duration: ScriptValue,
-    pub max_level: ScriptValue,
-    pub cooldown_duration: ScriptValue,
-    pub initial_cooldown: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_AEON_DISK_V: ItemAeonDiskValues = ItemAeonDiskValues {
-    bonus_health: ScriptValue::of(ITEM_AEON_DISK.value("bonus_health")),
-    bonus_mana: ScriptValue::of(ITEM_AEON_DISK.value("bonus_mana")),
-    health_threshold_pct: ScriptValue::of(ITEM_AEON_DISK.value("health_threshold_pct")),
-    status_resistance: ScriptValue::of(ITEM_AEON_DISK.value("status_resistance")),
-    buff_duration: ScriptValue::of(ITEM_AEON_DISK.value("buff_duration")),
-    max_level: ScriptValue::of(ITEM_AEON_DISK.value("max_level")),
-    cooldown_duration: ScriptValue::of(ITEM_AEON_DISK.value("cooldown_duration")),
-    initial_cooldown: ScriptValue::of(ITEM_AEON_DISK.value("initial_cooldown")),
-};
-
 pub(crate) const ITEM_HAND_OF_MIDAS: ItemData = ItemData {
     id: ItemId(341),
     key: "item_hand_of_midas",
@@ -10859,19 +5671,6 @@ pub(crate) const ITEM_HAND_OF_MIDAS: ItemData = ItemData {
         ("bonus_gold", &[D::of("160")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_hand_of_midas`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHandOfMidasValues {
-    pub bonus_attack_speed: ScriptValue,
-    pub bonus_gold: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HAND_OF_MIDAS_V: ItemHandOfMidasValues = ItemHandOfMidasValues {
-    bonus_attack_speed: ScriptValue::of(ITEM_HAND_OF_MIDAS.value("bonus_attack_speed")),
-    bonus_gold: ScriptValue::of(ITEM_HAND_OF_MIDAS.value("bonus_gold")),
 };
 
 pub(crate) const ITEM_HELM_OF_THE_DOMINATOR: ItemData = ItemData {
@@ -10906,54 +5705,6 @@ pub(crate) const ITEM_HELM_OF_THE_DOMINATOR: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_helm_of_the_dominator`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHelmOfTheDominatorValues {
-    pub bonus_stats: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_regen: ScriptValue,
-    pub health_min: ScriptValue,
-    pub speed_base: ScriptValue,
-    pub bounty_gold: ScriptValue,
-    pub creep_bonus_damage: ScriptValue,
-    pub creep_bonus_hp_regen: ScriptValue,
-    pub creep_bonus_mp_regen: ScriptValue,
-    pub creep_bonus_armor: ScriptValue,
-    pub model_scale: ScriptValue,
-    pub count_limit: ScriptValue,
-    pub creep_ability_level_increase: ScriptValue,
-    pub creep_damage_taken_cooldown: ScriptValue,
-    pub bounty_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HELM_OF_THE_DOMINATOR_V: ItemHelmOfTheDominatorValues =
-    ItemHelmOfTheDominatorValues {
-        bonus_stats: ScriptValue::of(ITEM_HELM_OF_THE_DOMINATOR.value("bonus_stats")),
-        bonus_armor: ScriptValue::of(ITEM_HELM_OF_THE_DOMINATOR.value("bonus_armor")),
-        bonus_regen: ScriptValue::of(ITEM_HELM_OF_THE_DOMINATOR.value("bonus_regen")),
-        health_min: ScriptValue::of(ITEM_HELM_OF_THE_DOMINATOR.value("health_min")),
-        speed_base: ScriptValue::of(ITEM_HELM_OF_THE_DOMINATOR.value("speed_base")),
-        bounty_gold: ScriptValue::of(ITEM_HELM_OF_THE_DOMINATOR.value("bounty_gold")),
-        creep_bonus_damage: ScriptValue::of(ITEM_HELM_OF_THE_DOMINATOR.value("creep_bonus_damage")),
-        creep_bonus_hp_regen: ScriptValue::of(
-            ITEM_HELM_OF_THE_DOMINATOR.value("creep_bonus_hp_regen"),
-        ),
-        creep_bonus_mp_regen: ScriptValue::of(
-            ITEM_HELM_OF_THE_DOMINATOR.value("creep_bonus_mp_regen"),
-        ),
-        creep_bonus_armor: ScriptValue::of(ITEM_HELM_OF_THE_DOMINATOR.value("creep_bonus_armor")),
-        model_scale: ScriptValue::of(ITEM_HELM_OF_THE_DOMINATOR.value("model_scale")),
-        count_limit: ScriptValue::of(ITEM_HELM_OF_THE_DOMINATOR.value("count_limit")),
-        creep_ability_level_increase: ScriptValue::of(
-            ITEM_HELM_OF_THE_DOMINATOR.value("creep_ability_level_increase"),
-        ),
-        creep_damage_taken_cooldown: ScriptValue::of(
-            ITEM_HELM_OF_THE_DOMINATOR.value("creep_damage_taken_cooldown"),
-        ),
-        bounty_pct: ScriptValue::of(ITEM_HELM_OF_THE_DOMINATOR.value("bounty_pct")),
-    };
-
 pub(crate) const ITEM_HELM_OF_THE_OVERLORD: ItemData = ItemData {
     id: ItemId(343),
     key: "item_helm_of_the_overlord",
@@ -10987,56 +5738,6 @@ pub(crate) const ITEM_HELM_OF_THE_OVERLORD: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_helm_of_the_overlord`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHelmOfTheOverlordValues {
-    pub bonus_stats: ScriptValue,
-    pub bonus_armor: ScriptValue,
-    pub bonus_regen: ScriptValue,
-    pub health_min: ScriptValue,
-    pub speed_base: ScriptValue,
-    pub bounty_gold: ScriptValue,
-    pub creep_bonus_damage: ScriptValue,
-    pub creep_bonus_hp_regen: ScriptValue,
-    pub creep_bonus_mp_regen: ScriptValue,
-    pub creep_bonus_armor: ScriptValue,
-    pub model_scale: ScriptValue,
-    pub count_limit: ScriptValue,
-    pub creep_ability_level_increase: ScriptValue,
-    pub is_overlord: ScriptValue,
-    pub creep_damage_taken_cooldown: ScriptValue,
-    pub bounty_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HELM_OF_THE_OVERLORD_V: ItemHelmOfTheOverlordValues =
-    ItemHelmOfTheOverlordValues {
-        bonus_stats: ScriptValue::of(ITEM_HELM_OF_THE_OVERLORD.value("bonus_stats")),
-        bonus_armor: ScriptValue::of(ITEM_HELM_OF_THE_OVERLORD.value("bonus_armor")),
-        bonus_regen: ScriptValue::of(ITEM_HELM_OF_THE_OVERLORD.value("bonus_regen")),
-        health_min: ScriptValue::of(ITEM_HELM_OF_THE_OVERLORD.value("health_min")),
-        speed_base: ScriptValue::of(ITEM_HELM_OF_THE_OVERLORD.value("speed_base")),
-        bounty_gold: ScriptValue::of(ITEM_HELM_OF_THE_OVERLORD.value("bounty_gold")),
-        creep_bonus_damage: ScriptValue::of(ITEM_HELM_OF_THE_OVERLORD.value("creep_bonus_damage")),
-        creep_bonus_hp_regen: ScriptValue::of(
-            ITEM_HELM_OF_THE_OVERLORD.value("creep_bonus_hp_regen"),
-        ),
-        creep_bonus_mp_regen: ScriptValue::of(
-            ITEM_HELM_OF_THE_OVERLORD.value("creep_bonus_mp_regen"),
-        ),
-        creep_bonus_armor: ScriptValue::of(ITEM_HELM_OF_THE_OVERLORD.value("creep_bonus_armor")),
-        model_scale: ScriptValue::of(ITEM_HELM_OF_THE_OVERLORD.value("model_scale")),
-        count_limit: ScriptValue::of(ITEM_HELM_OF_THE_OVERLORD.value("count_limit")),
-        creep_ability_level_increase: ScriptValue::of(
-            ITEM_HELM_OF_THE_OVERLORD.value("creep_ability_level_increase"),
-        ),
-        is_overlord: ScriptValue::of(ITEM_HELM_OF_THE_OVERLORD.value("is_overlord")),
-        creep_damage_taken_cooldown: ScriptValue::of(
-            ITEM_HELM_OF_THE_OVERLORD.value("creep_damage_taken_cooldown"),
-        ),
-        bounty_pct: ScriptValue::of(ITEM_HELM_OF_THE_OVERLORD.value("bounty_pct")),
-    };
-
 pub(crate) const ITEM_TRAVEL_BOOTS: ItemData = ItemData {
     id: ItemId(344),
     key: "item_travel_boots",
@@ -11053,23 +5754,6 @@ pub(crate) const ITEM_TRAVEL_BOOTS: ItemData = ItemData {
         ("tp_cooldown", &[D::of("40")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_travel_boots`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemTravelBootsValues {
-    pub bonus_movement_speed: ScriptValue,
-    pub maximum_distance: ScriptValue,
-    pub vision_radius: ScriptValue,
-    pub tp_cooldown: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_TRAVEL_BOOTS_V: ItemTravelBootsValues = ItemTravelBootsValues {
-    bonus_movement_speed: ScriptValue::of(ITEM_TRAVEL_BOOTS.value("bonus_movement_speed")),
-    maximum_distance: ScriptValue::of(ITEM_TRAVEL_BOOTS.value("maximum_distance")),
-    vision_radius: ScriptValue::of(ITEM_TRAVEL_BOOTS.value("vision_radius")),
-    tp_cooldown: ScriptValue::of(ITEM_TRAVEL_BOOTS.value("tp_cooldown")),
 };
 
 pub(crate) const ITEM_TRAVEL_BOOTS_2: ItemData = ItemData {
@@ -11089,25 +5773,6 @@ pub(crate) const ITEM_TRAVEL_BOOTS_2: ItemData = ItemData {
         ("tp_channel_time", &[D::of("2")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_travel_boots_2`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemTravelBoots2Values {
-    pub bonus_movement_speed: ScriptValue,
-    pub maximum_distance: ScriptValue,
-    pub vision_radius: ScriptValue,
-    pub tp_cooldown: ScriptValue,
-    pub tp_channel_time: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_TRAVEL_BOOTS_2_V: ItemTravelBoots2Values = ItemTravelBoots2Values {
-    bonus_movement_speed: ScriptValue::of(ITEM_TRAVEL_BOOTS_2.value("bonus_movement_speed")),
-    maximum_distance: ScriptValue::of(ITEM_TRAVEL_BOOTS_2.value("maximum_distance")),
-    vision_radius: ScriptValue::of(ITEM_TRAVEL_BOOTS_2.value("vision_radius")),
-    tp_cooldown: ScriptValue::of(ITEM_TRAVEL_BOOTS_2.value("tp_cooldown")),
-    tp_channel_time: ScriptValue::of(ITEM_TRAVEL_BOOTS_2.value("tp_channel_time")),
 };
 
 pub(crate) const ITEM_METEOR_HAMMER: ItemData = ItemData {
@@ -11142,47 +5807,6 @@ pub(crate) const ITEM_METEOR_HAMMER: ItemData = ItemData {
         ("enemy_particles_visible", &[D::of("0")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_meteor_hammer`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMeteorHammerValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_agility: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub spell_amp: ScriptValue,
-    pub mana_regen_multiplier: ScriptValue,
-    pub burn_dps_units: ScriptValue,
-    pub burn_slow: ScriptValue,
-    pub burn_duration: ScriptValue,
-    pub stun_duration: ScriptValue,
-    pub burn_interval: ScriptValue,
-    pub land_time: ScriptValue,
-    pub impact_radius: ScriptValue,
-    pub max_duration: ScriptValue,
-    pub building_damage_pct: ScriptValue,
-    pub impact_damage_units: ScriptValue,
-    pub enemy_particles_visible: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_METEOR_HAMMER_V: ItemMeteorHammerValues = ItemMeteorHammerValues {
-    bonus_strength: ScriptValue::of(ITEM_METEOR_HAMMER.value("bonus_strength")),
-    bonus_agility: ScriptValue::of(ITEM_METEOR_HAMMER.value("bonus_agility")),
-    bonus_intellect: ScriptValue::of(ITEM_METEOR_HAMMER.value("bonus_intellect")),
-    spell_amp: ScriptValue::of(ITEM_METEOR_HAMMER.value("spell_amp")),
-    mana_regen_multiplier: ScriptValue::of(ITEM_METEOR_HAMMER.value("mana_regen_multiplier")),
-    burn_dps_units: ScriptValue::of(ITEM_METEOR_HAMMER.value("burn_dps_units")),
-    burn_slow: ScriptValue::of(ITEM_METEOR_HAMMER.value("burn_slow")),
-    burn_duration: ScriptValue::of(ITEM_METEOR_HAMMER.value("burn_duration")),
-    stun_duration: ScriptValue::of(ITEM_METEOR_HAMMER.value("stun_duration")),
-    burn_interval: ScriptValue::of(ITEM_METEOR_HAMMER.value("burn_interval")),
-    land_time: ScriptValue::of(ITEM_METEOR_HAMMER.value("land_time")),
-    impact_radius: ScriptValue::of(ITEM_METEOR_HAMMER.value("impact_radius")),
-    max_duration: ScriptValue::of(ITEM_METEOR_HAMMER.value("max_duration")),
-    building_damage_pct: ScriptValue::of(ITEM_METEOR_HAMMER.value("building_damage_pct")),
-    impact_damage_units: ScriptValue::of(ITEM_METEOR_HAMMER.value("impact_damage_units")),
-    enemy_particles_visible: ScriptValue::of(ITEM_METEOR_HAMMER.value("enemy_particles_visible")),
 };
 
 pub(crate) const ITEM_STARFORGE: ItemData = ItemData {
@@ -11224,59 +5848,6 @@ pub(crate) const ITEM_STARFORGE: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_starforge`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemStarforgeValues {
-    pub bonus_strength: ScriptValue,
-    pub bonus_agility: ScriptValue,
-    pub bonus_intellect: ScriptValue,
-    pub spell_amp: ScriptValue,
-    pub mana_regen_multiplier: ScriptValue,
-    pub burn_dps_units: ScriptValue,
-    pub burn_slow: ScriptValue,
-    pub burn_duration: ScriptValue,
-    pub stun_duration: ScriptValue,
-    pub burn_interval: ScriptValue,
-    pub land_time: ScriptValue,
-    pub impact_radius: ScriptValue,
-    pub max_duration: ScriptValue,
-    pub impact_damage_units: ScriptValue,
-    pub impact_damage_units_pct_health: ScriptValue,
-    pub building_damage_pct: ScriptValue,
-    pub enemy_particles_visible: ScriptValue,
-    pub passive_debuff_duration: ScriptValue,
-    pub slow_pct: ScriptValue,
-    pub burn_per_second: ScriptValue,
-    pub passive_burn_interval: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_STARFORGE_V: ItemStarforgeValues = ItemStarforgeValues {
-    bonus_strength: ScriptValue::of(ITEM_STARFORGE.value("bonus_strength")),
-    bonus_agility: ScriptValue::of(ITEM_STARFORGE.value("bonus_agility")),
-    bonus_intellect: ScriptValue::of(ITEM_STARFORGE.value("bonus_intellect")),
-    spell_amp: ScriptValue::of(ITEM_STARFORGE.value("spell_amp")),
-    mana_regen_multiplier: ScriptValue::of(ITEM_STARFORGE.value("mana_regen_multiplier")),
-    burn_dps_units: ScriptValue::of(ITEM_STARFORGE.value("burn_dps_units")),
-    burn_slow: ScriptValue::of(ITEM_STARFORGE.value("burn_slow")),
-    burn_duration: ScriptValue::of(ITEM_STARFORGE.value("burn_duration")),
-    stun_duration: ScriptValue::of(ITEM_STARFORGE.value("stun_duration")),
-    burn_interval: ScriptValue::of(ITEM_STARFORGE.value("burn_interval")),
-    land_time: ScriptValue::of(ITEM_STARFORGE.value("land_time")),
-    impact_radius: ScriptValue::of(ITEM_STARFORGE.value("impact_radius")),
-    max_duration: ScriptValue::of(ITEM_STARFORGE.value("max_duration")),
-    impact_damage_units: ScriptValue::of(ITEM_STARFORGE.value("impact_damage_units")),
-    impact_damage_units_pct_health: ScriptValue::of(
-        ITEM_STARFORGE.value("impact_damage_units_pct_health"),
-    ),
-    building_damage_pct: ScriptValue::of(ITEM_STARFORGE.value("building_damage_pct")),
-    enemy_particles_visible: ScriptValue::of(ITEM_STARFORGE.value("enemy_particles_visible")),
-    passive_debuff_duration: ScriptValue::of(ITEM_STARFORGE.value("passive_debuff_duration")),
-    slow_pct: ScriptValue::of(ITEM_STARFORGE.value("slow_pct")),
-    burn_per_second: ScriptValue::of(ITEM_STARFORGE.value("burn_per_second")),
-    passive_burn_interval: ScriptValue::of(ITEM_STARFORGE.value("passive_burn_interval")),
-};
-
 pub(crate) const ITEM_MJOLLNIR: ItemData = ItemData {
     id: ItemId(348),
     key: "item_mjollnir",
@@ -11314,51 +5885,6 @@ pub(crate) const ITEM_MJOLLNIR: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_mjollnir`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemMjollnirValues {
-    pub bonus_damage: ScriptValue,
-    pub bonus_attack_speed: ScriptValue,
-    pub static_duration: ScriptValue,
-    pub static_chance: ScriptValue,
-    pub static_strikes: ScriptValue,
-    pub static_damage: ScriptValue,
-    pub static_primary_radius: ScriptValue,
-    pub static_seconary_radius: ScriptValue,
-    pub static_radius: ScriptValue,
-    pub static_cooldown: ScriptValue,
-    pub chain_chance: ScriptValue,
-    pub chain_damage: ScriptValue,
-    pub chain_strikes: ScriptValue,
-    pub chain_radius: ScriptValue,
-    pub chain_delay: ScriptValue,
-    pub chain_cooldown: ScriptValue,
-    pub max_charges: ScriptValue,
-    pub illusion_multiplier_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_MJOLLNIR_V: ItemMjollnirValues = ItemMjollnirValues {
-    bonus_damage: ScriptValue::of(ITEM_MJOLLNIR.value("bonus_damage")),
-    bonus_attack_speed: ScriptValue::of(ITEM_MJOLLNIR.value("bonus_attack_speed")),
-    static_duration: ScriptValue::of(ITEM_MJOLLNIR.value("static_duration")),
-    static_chance: ScriptValue::of(ITEM_MJOLLNIR.value("static_chance")),
-    static_strikes: ScriptValue::of(ITEM_MJOLLNIR.value("static_strikes")),
-    static_damage: ScriptValue::of(ITEM_MJOLLNIR.value("static_damage")),
-    static_primary_radius: ScriptValue::of(ITEM_MJOLLNIR.value("static_primary_radius")),
-    static_seconary_radius: ScriptValue::of(ITEM_MJOLLNIR.value("static_seconary_radius")),
-    static_radius: ScriptValue::of(ITEM_MJOLLNIR.value("static_radius")),
-    static_cooldown: ScriptValue::of(ITEM_MJOLLNIR.value("static_cooldown")),
-    chain_chance: ScriptValue::of(ITEM_MJOLLNIR.value("chain_chance")),
-    chain_damage: ScriptValue::of(ITEM_MJOLLNIR.value("chain_damage")),
-    chain_strikes: ScriptValue::of(ITEM_MJOLLNIR.value("chain_strikes")),
-    chain_radius: ScriptValue::of(ITEM_MJOLLNIR.value("chain_radius")),
-    chain_delay: ScriptValue::of(ITEM_MJOLLNIR.value("chain_delay")),
-    chain_cooldown: ScriptValue::of(ITEM_MJOLLNIR.value("chain_cooldown")),
-    max_charges: ScriptValue::of(ITEM_MJOLLNIR.value("max_charges")),
-    illusion_multiplier_pct: ScriptValue::of(ITEM_MJOLLNIR.value("illusion_multiplier_pct")),
-};
-
 pub(crate) const ITEM_RAPIER: ItemData = ItemData {
     id: ItemId(349),
     key: "item_rapier",
@@ -11380,21 +5906,6 @@ pub(crate) const ITEM_RAPIER: ItemData = ItemData {
         ("bonus_damage_base", &[D::of("100")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_rapier`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemRapierValues {
-    pub bonus_spell_amp: ScriptValue,
-    pub bonus_damage: ScriptValue,
-    pub bonus_damage_base: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_RAPIER_V: ItemRapierValues = ItemRapierValues {
-    bonus_spell_amp: ScriptValue::of(ITEM_RAPIER.value("bonus_spell_amp")),
-    bonus_damage: ScriptValue::of(ITEM_RAPIER.value("bonus_damage")),
-    bonus_damage_base: ScriptValue::of(ITEM_RAPIER.value("bonus_damage_base")),
 };
 
 pub(crate) const ITEM_RECIPE_MANTA: ItemData = ItemData {
@@ -11502,17 +6013,6 @@ pub(crate) const ITEM_ELDWURMS_EDDA: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_eldwurms_edda`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemEldwurmsEddaValues {
-    pub intellect_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_ELDWURMS_EDDA_V: ItemEldwurmsEddaValues = ItemEldwurmsEddaValues {
-    intellect_pct: ScriptValue::of(ITEM_ELDWURMS_EDDA.value("intellect_pct")),
-};
-
 pub(crate) const ITEM_HORN_OF_BATTLE_GREATER: ItemData = ItemData {
     id: ItemId(362),
     key: "item_horn_of_battle_greater",
@@ -11529,18 +6029,6 @@ pub(crate) const ITEM_HORN_OF_BATTLE_GREATER: ItemData = ItemData {
     values: &[("mega_waves", &[D::of("1")])],
     ..ItemData::DEFAULT
 };
-
-/// The numbers of `item_horn_of_battle_greater`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemHornOfBattleGreaterValues {
-    pub mega_waves: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_HORN_OF_BATTLE_GREATER_V: ItemHornOfBattleGreaterValues =
-    ItemHornOfBattleGreaterValues {
-        mega_waves: ScriptValue::of(ITEM_HORN_OF_BATTLE_GREATER.value("mega_waves")),
-    };
 
 pub(crate) const ITEM_MADSTONE_BUNDLE: ItemData = ItemData {
     id: ItemId(363),
@@ -11576,23 +6064,6 @@ pub(crate) const ITEM_FORAGERS_HEALTH: ItemData = ItemData {
     ..ItemData::DEFAULT
 };
 
-/// The numbers of `item_foragers_health`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemForagersHealthValues {
-    pub buff_duration: ScriptValue,
-    pub health_regen_pct: ScriptValue,
-    pub break_on_hero_damage: ScriptValue,
-    pub bonus_damage: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_FORAGERS_HEALTH_V: ItemForagersHealthValues = ItemForagersHealthValues {
-    buff_duration: ScriptValue::of(ITEM_FORAGERS_HEALTH.value("buff_duration")),
-    health_regen_pct: ScriptValue::of(ITEM_FORAGERS_HEALTH.value("health_regen_pct")),
-    break_on_hero_damage: ScriptValue::of(ITEM_FORAGERS_HEALTH.value("break_on_hero_damage")),
-    bonus_damage: ScriptValue::of(ITEM_FORAGERS_HEALTH.value("bonus_damage")),
-};
-
 pub(crate) const ITEM_FORAGERS_STATS: ItemData = ItemData {
     id: ItemId(365),
     key: "item_foragers_stats",
@@ -11614,21 +6085,6 @@ pub(crate) const ITEM_FORAGERS_STATS: ItemData = ItemData {
         ("bonus_move_speed", &[D::of("3")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_foragers_stats`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemForagersStatsValues {
-    pub bonus_stat: ScriptValue,
-    pub bonus_stat_uni: ScriptValue,
-    pub bonus_move_speed: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_FORAGERS_STATS_V: ItemForagersStatsValues = ItemForagersStatsValues {
-    bonus_stat: ScriptValue::of(ITEM_FORAGERS_STATS.value("bonus_stat")),
-    bonus_stat_uni: ScriptValue::of(ITEM_FORAGERS_STATS.value("bonus_stat_uni")),
-    bonus_move_speed: ScriptValue::of(ITEM_FORAGERS_STATS.value("bonus_move_speed")),
 };
 
 pub(crate) const ITEM_FORAGERS_MANA: ItemData = ItemData {
@@ -11653,19 +6109,4 @@ pub(crate) const ITEM_FORAGERS_MANA: ItemData = ItemData {
         ("mana_pct", &[D::of("5")]),
     ],
     ..ItemData::DEFAULT
-};
-
-/// The numbers of `item_foragers_mana`, one field a key of its script.
-#[allow(dead_code)]
-pub(crate) struct ItemForagersManaValues {
-    pub bonus_int: ScriptValue,
-    pub replenish_amount: ScriptValue,
-    pub mana_pct: ScriptValue,
-}
-
-#[allow(dead_code)]
-pub(crate) const ITEM_FORAGERS_MANA_V: ItemForagersManaValues = ItemForagersManaValues {
-    bonus_int: ScriptValue::of(ITEM_FORAGERS_MANA.value("bonus_int")),
-    replenish_amount: ScriptValue::of(ITEM_FORAGERS_MANA.value("replenish_amount")),
-    mana_pct: ScriptValue::of(ITEM_FORAGERS_MANA.value("mana_pct")),
 };

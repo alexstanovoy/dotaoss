@@ -14,9 +14,9 @@ use crate::{
     ItemModifier, ItemTargetTeam, LOTUS_TAKE_RANGE, MagicBlock, Mend, ModFlags, MovementSteal,
     NOTHING, NeutralActive, NeutralAttack, NeutralCast, NeutralPassive, Odds, OnAttack, PLAIN,
     PermanentItem, Pool, ProcTargets, ProximityCooldown, PurgeSpec, Reach, Recipe, RestorationAura,
-    Scroll, SoulRelease, SpellCastProc, SpellShieldSpec, Spends, Stat, StatDelta, Stock, Strike,
-    TargetEffectSpec, UpgradeOn, UseSpec, hundredths_per_second, percent_to_bp, points,
-    points_with, rules,
+    ScriptValue, Scroll, SoulRelease, SpellCastProc, SpellShieldSpec, Spends, Stat, StatDelta,
+    Stock, Strike, TargetEffectSpec, UpgradeOn, UseSpec, hundredths_per_second, percent_to_bp,
+    points, points_with, rules,
 };
 
 const ASSAULT_ARMOR_AURA: EffectId = EffectId::ASSAULT_POSITIVE_ARMOR;
@@ -1910,11 +1910,11 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         NeutralPassive::OnCast(NeutralCast::HealOnRestoration),
     ),
     ItemDef {
-        slow_pct: Some(ITEM_RATTLECAGE_V.slow),
+        slow_pct: Some(ScriptValue::of(ITEM_RATTLECAGE.value("slow"))),
         ..neutral_from(&ITEM_RATTLECAGE)
     },
     ItemDef {
-        slow_pct: Some(ITEM_STORMCRAFTER_V.slow),
+        slow_pct: Some(ScriptValue::of(ITEM_STORMCRAFTER.value("slow"))),
         ..neutral_passive(&ITEM_STORMCRAFTER, NeutralPassive::Lightning)
     },
     neutral_from(&ITEM_ENCHANTERS_BAUBLE),
@@ -3580,8 +3580,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ),
     ItemDef {
         foraged_stats: Some(ForagedStats {
-            primary: ITEM_FORAGERS_STATS_V.bonus_stat,
-            universal: ITEM_FORAGERS_STATS_V.bonus_stat_uni,
+            primary: ScriptValue::of(ITEM_FORAGERS_STATS.value("bonus_stat")),
+            universal: ScriptValue::of(ITEM_FORAGERS_STATS.value("bonus_stat_uni")),
         }),
         ..foraged_food(
             &ITEM_FORAGERS_STATS,

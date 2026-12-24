@@ -24,7 +24,7 @@ use dotaoss_proto::{AbilityId, Aim, DamageKind, EffectId};
 use crate::neutral_data as script;
 use crate::{
     ABILITY_COUNT, AbilityDef, Among, Aura, AuraModifier, BARE_ABILITY, CastRule, Dec, Mark, Need,
-    NeutralKind, Pick, Reach, ScriptData, When, Whom, Within, rules,
+    NeutralKind, Pick, Reach, ScriptData, ScriptValue, When, Whom, Within, rules,
 };
 
 include!(concat!(env!("OUT_DIR"), "/neutral_ability_kind.rs"));
@@ -74,22 +74,29 @@ impl NeutralAbility {
     }
 }
 
+/// The movement speed and the attack speed an Ogre Magi's Ice Armor takes from whoever strikes
+/// its bearer: negative percents, by level.
+pub(crate) const ICE_ARMOR_MOVE_SLOW: ScriptValue =
+    ScriptValue::of(script::OGRE_MAGI_FROST_ARMOR.value("movespeed_slow"));
+pub(crate) const ICE_ARMOR_ATTACK_SLOW: ScriptValue =
+    ScriptValue::of(script::OGRE_MAGI_FROST_ARMOR.value("attackspeed_slow"));
+const ICE_ARMOR_SLOW_DURATION: Dec = script::OGRE_MAGI_FROST_ARMOR.first("slow_duration");
+
 /// The slow an Ogre Magi's Ice Armor lays on whoever strikes its bearer at `level`: the
 /// movement speed and the attack speed it takes (negative percents of the script), and how many
 /// ticks it lasts.
 pub fn ogre_ice_armor_slow(level: u8) -> (i32, i32, u32) {
-    let data = script::OGRE_MAGI_FROST_ARMOR_V;
     let level = usize::from(level);
     (
-        data.movespeed_slow.at(level).trunc(),
-        data.attackspeed_slow.at(level).trunc(),
+        ICE_ARMOR_MOVE_SLOW.at(level).trunc(),
+        ICE_ARMOR_ATTACK_SLOW.at(level).trunc(),
         ogre_ice_armor_slow_ticks(),
     )
 }
 
 /// How many ticks the slow of an Ogre Magi's Ice Armor lasts.
 pub fn ogre_ice_armor_slow_ticks() -> u32 {
-    ticks_of_ms(script::OGRE_MAGI_FROST_ARMOR_V.slow_duration.first().0)
+    ticks_of_ms(ICE_ARMOR_SLOW_DURATION.0)
 }
 
 /// A value by ability level, one to four.
