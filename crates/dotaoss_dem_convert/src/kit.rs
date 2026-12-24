@@ -2284,6 +2284,9 @@ pub(crate) struct StatModifier<'a> {
 /// speed, a base range), a number the replay holds otherwise than the table reads it, or has no
 /// effect of its own to name.
 const HAND_LISTED: &[&str] = &[
+    "modifier_death_prophet_spirit_siphon",
+    "modifier_death_prophet_spirit_siphon_slow",
+    "modifier_queenofpain_shadow_strike_buff",
     "modifier_invisible",
     "modifier_chen_zealot_creep",
     "modifier_bloodseeker_thirst",
@@ -3435,7 +3438,10 @@ impl ActiveStats {
             chaos_knight::data::CHAOS_KNIGHT_ARMAGEDDON_V as ARMAGEDDON,
             chen::data::CHEN_ZEALOT_V as ZEALOT,
             dark_seer::data::DARK_SEER_SURGE_V as SURGE,
-            death_prophet::data::DEATH_PROPHET_WITCHCRAFT_V as WITCHCRAFT,
+            death_prophet::data::{
+                DEATH_PROPHET_SPIRIT_SIPHON_V as SPIRIT_SIPHON,
+                DEATH_PROPHET_WITCHCRAFT_V as WITCHCRAFT,
+            },
             drow_ranger::data::DROW_RANGER_MULTISHOT_V as MULTISHOT,
             elder_titan::data::ELDER_TITAN_NATURAL_ORDER_V as NATURAL_ORDER,
             enchantress::data::ENCHANTRESS_ENCHANT_V as ENCHANT,
@@ -3448,6 +3454,7 @@ impl ActiveStats {
             necrophos::data::NECROLYTE_GHOST_SHROUD_V as GHOST_SHROUD,
             night_stalker::data::NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V as HUNTER_IN_THE_NIGHT,
             nyx_assassin::data::NYX_ASSASSIN_SCARAB_METABOLISM_V as SCARAB_METABOLISM,
+            queen_of_pain::data::QUEENOFPAIN_SHADOW_STRIKE_V as SHADOW_STRIKE,
             razor::data::{
                 RAZOR_EYE_OF_THE_STORM_V as EYE, RAZOR_UNSTABLE_CURRENT_V as UNSTABLE_CURRENT,
             },
@@ -3477,14 +3484,13 @@ impl ActiveStats {
             )
         };
         let grants = modifier.grants(context);
-        let value = |stat: &Lv, id| stat.value.talented(rank(id), |key| grants.learned(key));
-        let hero_level_value = |stat: &Lv| {
-            at_hero_level(stat.value, grants.level, |key| {
-                grants.learned(key)
-                    || (key == "special_bonus_scepter" && grants.scepter)
-                    || (key == "special_bonus_shard" && grants.shard)
-            })
+        let grown = |key: &str| {
+            grants.learned(key)
+                || (key == "special_bonus_scepter" && grants.scepter)
+                || (key == "special_bonus_shard" && grants.shard)
         };
+        let value = |stat: &Lv, id| stat.value.talented(rank(id), grown);
+        let hero_level_value = |stat: &Lv| at_hero_level(stat.value, grants.level, grown);
         let mut delta = StatDelta::ZERO;
         match modifier.name {
             "modifier_invisible"
@@ -3647,6 +3653,19 @@ impl ActiveStats {
                 )
                 .trunc()
                     * stacks as i32) as i16;
+            }
+            // With a Scepter she steals from each she siphons, one modifier a victim.
+            "modifier_death_prophet_spirit_siphon" => {
+                delta.attack_speed =
+                    value(&SPIRIT_SIPHON.attack_slow, AbilityId::SPIRIT_SIPHON).trunc() as i16;
+            }
+            "modifier_death_prophet_spirit_siphon_slow" => {
+                delta.attack_speed =
+                    -value(&SPIRIT_SIPHON.attack_slow, AbilityId::SPIRIT_SIPHON).trunc() as i16;
+            }
+            "modifier_queenofpain_shadow_strike_buff" => {
+                delta.attack_speed =
+                    value(&SHADOW_STRIKE.attack_speed, AbilityId::SHADOW_STRIKE).trunc() as i16;
             }
             // Its table holds whole percents, and a talent makes this one a fraction.
             "modifier_largo_song_speed_burst" => {
@@ -7700,6 +7719,54 @@ mod tests {
         let derived = compute_derived_stats(inputs, &[fiery_soul]);
         assert_eq!(derived.move_speed, Fixed::from_ratio(32_045, 100));
         assert_eq!(derived.attack_speed, 198);
+    }
+
+    /// The attack speed a hero gains from one modifier that `caster` laid.
+    fn attack_speed_gained(name: &str, caster: CasterFacts) -> i32 {
+        let modifier = StatModifier {
+            name,
+            level: 4,
+            caster: Some(caster),
+            ..StatModifier::default()
+        };
+        let speed = |modifiers: &[StatModifier<'_>]| {
+            compute_derived_stats(stat_inputs(HeroId::LINA.into()), modifiers).attack_speed
+        };
+        speed(&[modifier]) - speed(&[])
+    }
+
+    #[test]
+    fn a_siphon_of_a_death_prophet_with_a_scepter_steals_attack_speed() {
+        let death_prophet = |scepter| CasterFacts {
+            hero: HeroId::DEATH_PROPHET,
+            talents: Talents::default(),
+            level: 25,
+            scepter,
+            shard: false,
+        };
+        let own = "modifier_death_prophet_spirit_siphon";
+        assert_eq!(attack_speed_gained(own, death_prophet(true)), 120);
+        assert_eq!(attack_speed_gained(own, death_prophet(false)), 0);
+        // Its victim loses as much, down to the least an attack speed may be.
+        let slow = "modifier_death_prophet_spirit_siphon_slow";
+        assert!(attack_speed_gained(slow, death_prophet(true)) <= -80);
+        assert_eq!(attack_speed_gained(slow, death_prophet(false)), 0);
+    }
+
+    #[test]
+    fn a_shadow_strike_hastens_the_attacks_of_a_queen_with_the_talent() {
+        let queen = |talents| CasterFacts {
+            hero: HeroId::QUEEN_OF_PAIN,
+            talents,
+            level: 25,
+            scepter: false,
+            shard: false,
+        };
+        let buff = "modifier_queenofpain_shadow_strike_buff";
+        let talent = "special_bonus_unique_queen_of_pain_1";
+        let talents = talent_named(HeroId::QUEEN_OF_PAIN, talent);
+        assert_eq!(attack_speed_gained(buff, queen(talents)), 35);
+        assert_eq!(attack_speed_gained(buff, queen(Talents::default())), 0);
     }
 
     #[test]

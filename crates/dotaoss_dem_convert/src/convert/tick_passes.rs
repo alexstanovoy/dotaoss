@@ -908,15 +908,24 @@ impl Converter {
         }
     }
 
-    /// What the hero behind a modifier's caster brings to its values: the caster, or the one that
-    /// summoned it.
+    /// What the hero behind a modifier's caster brings to its values: the caster, the one that
+    /// summoned it, or the one it is a second body of.
     fn facts_of_caster(&self, entities: &Entities, caster: u32) -> Option<CasterFacts> {
         let known = |handle: u32| self.caster_facts.get(&handle).copied();
         known(caster).or_else(|| {
-            let summon = entities.by_handle(Handle::from_raw(caster))?;
-            let layout = self.layouts.get(&summon.class_id())?;
-            let owner = owner_hero_body(&self.layouts, entities, summon, layout)?;
-            known(owner.handle().raw())
+            let body = entities.by_handle(Handle::from_raw(caster))?;
+            let layout = self.layouts.get(&body.class_id())?;
+            if !matches!(layout.kind, ClassKind::Hero(_)) {
+                let owner = owner_hero_body(&self.layouts, entities, body, layout)?;
+                return known(owner.handle().raw());
+            }
+            // A Tempest Double, a clone or an illusion keeps the player of the hero it copies.
+            let player = [&layout.hero_player_id, &layout.player_owner]
+                .into_iter()
+                .find_map(|path| read_player_id(body, path.as_ref()))?;
+            let slot = self.player_id_to_slot.get(&player)?;
+            let seat = self.active_seats.iter().find(|seat| seat.slot == *slot)?;
+            known(seat.hero_handle?.raw())
         })
     }
 

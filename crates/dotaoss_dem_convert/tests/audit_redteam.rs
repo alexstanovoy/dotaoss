@@ -3168,3 +3168,41 @@ fn red_bug25_leshrac_nihilism_ethereal_and_final_control_effects() {
         StatusFlags::ROOTED | StatusFlags::SILENCED | StatusFlags::DISARMED | StatusFlags::MUTED
     );
 }
+
+/// A Tempest Double and a Meepo clone lay their spells as strong as their hero would.
+#[test]
+fn a_spell_of_a_double_goes_by_the_scepter_of_its_hero() {
+    let attack_speed = |scepter: bool| {
+        let mut m = SyntheticMatch::new(CLS_HERO_RUBICK, CLS_HERO_ABADDON);
+        m.extra_heroes
+            .push(HeroConfig::alive(15, CLS_HERO_RUBICK, TEAM_RADIANT, 0));
+        let siphon = m.add_modifier_name("modifier_death_prophet_spirit_siphon");
+        let upgrade = m.add_modifier_name("modifier_item_ultimate_scepter_consumed");
+        let [hero, double] = [10, 15].map(|entity| Handle::new(entity, 1).raw());
+        let mut lay = |modifier_class, on| {
+            let index = m.initial_modifiers.len() as i32;
+            m.initial_modifiers.push(ModSpec {
+                parent_handle: on,
+                index,
+                serial_num: index + 1,
+                modifier_class,
+                ability_level: 1,
+                creation_time: 99.0,
+                duration: -1.0,
+                caster_handle: Some(on),
+                ability_handle: None,
+                aura: false,
+                active: None,
+            });
+        };
+        lay(siphon, double);
+        if scepter {
+            lay(upgrade, hero);
+        }
+        let replay = convert_and_decode(m.build());
+        let units = &replay.snapshots[0].units;
+        let double = units.iter().find(|unit| unit.id.index() == 15);
+        double.expect("the double").attack_speed
+    };
+    assert_eq!(attack_speed(true) - attack_speed(false), 120);
+}
