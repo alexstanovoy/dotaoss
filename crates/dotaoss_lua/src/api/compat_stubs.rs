@@ -1,4 +1,4 @@
-//! Compatibility stubs for shrines, teleports, debug draw, and pings.
+//! Compatibility stubs for shrines, teleports, debug draw and debugger calls, and pings.
 
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
@@ -33,6 +33,9 @@ pub(super) fn install_workshop_extensions(
             ("DebugDrawCircle", Stub::Noop),
             ("DebugDrawLine", Stub::Noop),
             ("DebugDrawText", Stub::Noop),
+            // The call stack goes to a console, which the host has none of, and a break to a debugger.
+            ("printstack", Stub::Noop),
+            ("DebuggerBreak", Stub::Noop),
         ],
         stub,
     )?;

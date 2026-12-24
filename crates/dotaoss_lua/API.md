@@ -908,7 +908,7 @@ strict checks. Each row is a Dota observation, not a design choice.
 | `Vector(...)`, `Clamp`, `RemapValClamped`, `Min`, `Max`, `RandomVector`, `RollPercentage` with NaN or infinity | the float result of the arithmetic | the same; the host's numbers are `f64`, Dota's `f32`, so a value past the `f32` range stays finite here |
 | `Min(a, b)`, `Max(a, b)` | `a < b ? a : b`, `a > b ? a : b`; three arguments raise `Min called with 3 arguments - expected 2`; text raises | the same |
 | `RandomInt(low, high)` | `low` when `high <= low`; floats truncate; NaN reads as the lowest `int`; a span of `2^31` or more answers `low` | the same; a bound past the `int` range saturates (unverified: Dota's answers for `2^32` and `2^40` disagree with each other) |
-| `RandomFloat` | not defined in a bot script | not defined |
+| `RandomFloat`, `RemapVal`, `GetModifierSourceAbility`, `GetAttackCombatProficiency`, `GetDefendCombatProficiency`, `IsAttributeBonus` | not defined in a bot script, though lists of the bot API name them | not defined |
 | `GetLaneFrontLocation`, `GetLaneFrontAmount`, `GetLocationAlongLane`, `GetAmountAlongLane` with a lane that is not 1 to 3 | the lane number is truncated (`1.5` is lane 1); `(0, 0, 0)` and `0` for a number that is no lane; `GetAmountAlongLane` answers `{amount = 0, distance = 0}` for lane 0 and `{amount = NaN, distance = 100000}` for another | the same |
 | `GetLocationAlongLane(lane, amount)` | an amount above `1` or NaN is the end of the lane, below `0` the start | the same |
 | `GetLocationAlongLane`, `GetAmountAlongLane`, `GetLaneFrontAmount`, `GetLaneFrontLocation` with a lane of `2^31` or more in size | undefined in the engine's float-to-`int` cut | raises `lane within the engine's integer range expected`; NaN and infinity raise as before |
@@ -932,13 +932,13 @@ host has no knowledge and answers as Dota does for a unit with nothing of the ki
 | `GetBountyGoldMin`, `GetBountyGoldMax`, `GetBountyXP` | a hero pays by its level (`110` gold and `100` experience at level 1: the host is not told a hero's experience); a creep pays its definition's range; a tower, the ancient and a barracks `0` (Dota's unit data holds no bounty for a structure; the barracks were not read). Creep upgrades over time are not modelled. |
 | `GetGroundHeight` | `128` units per ground tier of the published map (the fountain `384`). |
 | `GetVelocity` | the observed displacement of a visible unit per second; `(0, 0, 0)` for a unit standing still or without two observations. |
-| `GetModifierList`, `GetModifierAuxiliaryUnits(n)` | the names of the unit's effects; `{}` for the auxiliary units (the views do not tie a body to its modifier). Effect names are the host's, not Dota's `modifier_*`. |
+| `GetModifierList`, `GetModifierAuxiliaryUnits(n)` | the names of the unit's effects; `{}` for the auxiliary units (Dota: `{}` for every modifier the audit asked about, Fire Remnant's included). Effect names are the host's, not Dota's `modifier_*`. |
 | `GetRemainingLifespan` | seconds left of the shortest effect that ends its wearer; `-1` when the unit lives on. |
 | `IsFort`, `IsBlockDisabled`, `IsEvadeDisabled`, `IsUnableToMiss`, `IsSpeciallyDeniable`, `IsSpeciallyUndeniable`, `HasMinistunOnAttack`, `UsingItemBreaksInvisibility` | from statuses, items and learned abilities (`Broken` disables block and evasion; a bash item or a bash ability gives the ministun). The two "specially" flags are `false`. |
 | `GetStunDuration(onlyCastable)`, `GetSlowDuration(onlyCastable)` | the sum of the `stun_duration` / `slow_duration` values of the learned abilities (ready ones only with `true`); `0` for a hero with none, `-1` for a unit that is not a hero (Dota). |
 | `HasBlink(onlyCastable)`, `HasSilence(onlyCastable)` | by ability or item key. |
 | `TimeSinceDamagedByAnyHero`, `...ByCreep`, `...ByTower`, `...ByHero(unit)`, `...ByPlayer(id)` | seconds since the last such damage, `GameTime()` when there never was one, `-1` for a unit that is not a hero, `0` for a missing hero or an unknown player; a `nil` player id raises. |
-| `GetAbilityTarget` | `nil` (the views carry no cast target). |
+| `GetAbilityTarget` | the unit the receiver uses an ability or item on, from the order to the end of the cast, for the asking bot and its allies; `nil` for an enemy, for a cast at a point or at nothing, and during a channel, as in Dota. The views carry no cast target: for an ally this team's scripts do not play the host answers `nil`. |
 | `GetNearbyShrines(radius, onlyHealing)`, `GetShrineCooldown`, `IsShrineHealing` | `{}`, `0`, `false`: matches the host plays have no shrine. |
 | `GetTalent(tier, side)` | the talent of the tier (1 to 4) and side (0 or 1) of the hero's tree. Dota's second talent of each tier is the host's; its first talent of a tier is the previous tier's first one (`GetTalent(1, 0)` is `nil`, `(2, 0)` is tier 1's first), which the host does not copy. |
 | Ability and item: `CanBeDisassembled`, `IsCombineLocked`, `GetInitialCharges`, `GetSecondaryCharges`, `IsOwnersManaEnough`, `IsStealable`, `ProcsMagicStick`, `GetChannelledManaCostPerSecond` (`0`), `IsStolen` (`false`), `GetCaster` | from the published item rows and the definitions; abilities hold `-1` charges. `IsStealable` is `true` for innates (Dota's answer; Spell Steal in the match does not take them), and `false` for the four abilities the audit saw Dota refuse; `ProcsMagicStick` is `false` for items and for the three abilities Dota refused. |
@@ -949,7 +949,7 @@ host has no knowledge and answers as Dota does for a unit with nothing of the ki
 | `GetAllTrees()` | the standing trees as Vectors, in the order of `GetTreeLocation(i)` (index `i + 1`). |
 | `GetOutpost(i)` | the outpost unit `i` (`0` the southern); `nil` past the last; `nil` as the index raises. |
 | `GetTowerAttackTarget(team, tower)` | the tower's visible attack target; `nil` when it has none. |
-| `GetUnitPotentialValue(unit, location, radius)` | `0` (the host keeps no such rating; Dota said `0` everywhere in the audit). |
+| `GetUnitPotentialValue(unit, location, radius)` | `0` (Dota said `0` everywhere in the audit, for heroes in sight and out of it). |
 | `GetGameStateTimeRemaining()` | Seconds until the end of hero selection during the draft, then seconds until the horn, and `0` in play. |
 | `AddAvoidanceZone(center, radius)`, `AddConditionalAvoidanceZone(center, test)` | the lowest number not in use, from `0`; at most 256 zones. `RemoveAvoidanceZone(n)` frees it; `GetAvoidanceZones()` is `{}`. A zone has no effect on bot movement. |
 | `GeneratePath(from, to, zones, callback)` | The lowest available request number from `0`. The callback receives `(0, request_id, {})` on a later bot turn while Workshop navigation is unavailable. |
@@ -957,9 +957,10 @@ host has no knowledge and answers as Dota does for a unit with nothing of the ki
 | `InstallDamageCallback(player, f)`, `InstallCastCallback(player, f)`, `InstallCourierDeathCallback(f)`, `InstallRoshanDeathCallback(f)` | Register one callback per team and event key. Each receives a table derived from events disclosed to the team. Passing `nil` clears the registration. |
 | `GetOffensivePower()`, `GetRawOffensivePower()` | Workshop attack damage over four seconds, smoothed three times per second. Both queries use the same estimate. |
 | `DebugPause()` | Pauses the match after the issuing bot's turn. Returns no values. A player can resume with the match's ordinary pause controls. |
-| `GetBotByHandle`, `GetBotAbilityByHandle`, `GetLinearProjectileByHandle` | `nil`: no handle of the engine's world dump names anything here. |
+| `GetBotByHandle`, `GetBotAbilityByHandle`, `GetLinearProjectileByHandle` | `nil`: the numbers are the engine's own, told only in the world state it sends to programs outside the game. Dota answers `nil` for a number it did not give out. |
 | `QAngle(pitch, yaw, roll)` | userdata with `x`, `y`, `z`; `tostring` as Dota's. |
 | `Msg(text)`, `Warning(text)` | the text is checked and dropped. |
+| `printstack(...)`, `DebuggerBreak()` | nothing happens and nothing is returned, whatever the arguments. Dota writes the call stack and the arguments to its console, and does nothing at a break without a debugger. |
 
 ### What is still different
 

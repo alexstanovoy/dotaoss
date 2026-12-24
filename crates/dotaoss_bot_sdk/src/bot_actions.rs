@@ -181,14 +181,28 @@ impl BotActions {
     pub fn running(&self) -> Option<RunningBotAction> {
         self.current.clone()
     }
-    /// O(1). Effective current includes the first waiting entry before the controller steps.
-    pub fn current_type(&self) -> BotActionType {
+    /// The running action, or the first waiting entry before the controller steps.
+    fn effective(&self) -> Option<&BotAction> {
         self.current
             .as_ref()
-            .map(|current| current.action.kind)
-            .or_else(|| self.waiting[0].as_ref().map(|waiting| waiting.action.kind))
-            .unwrap_or(BotActionType::Idle)
+            .map(|current| &current.action)
+            .or_else(|| self.waiting[0].as_ref().map(|waiting| &waiting.action))
+    }
+    /// O(1). Effective current includes the first waiting entry before the controller steps.
+    pub fn current_type(&self) -> BotActionType {
+        self.effective()
+            .map_or(BotActionType::Idle, |action| action.kind)
             .reported()
+    }
+    /// The unit the current ability or item use is aimed at: none for one at a point or at nothing.
+    pub fn use_target(&self) -> Option<EntityId> {
+        match self.effective()?.order {
+            Order::Cast { target, .. } | Order::Use { target, .. } => match target {
+                Target::Unit(unit) | Target::VectorUnit { unit, .. } => Some(unit),
+                Target::None | Target::Pos(_) | Target::Vector { .. } => None,
+            },
+            _ => None,
+        }
     }
     /// Waiting entries only, excluding the running action.
     pub const fn queued_len(&self) -> usize {
@@ -207,17 +221,13 @@ impl BotActions {
         action: BotAction,
         mode: BotActionMode,
     ) -> Result<bool, BotActionQueueFull> {
-        if mode == BotActionMode::Replace && action.kind == BotActionType::Attack {
-            let effective = self
-                .current
-                .as_ref()
-                .map(|entry| &entry.action)
-                .or_else(|| self.waiting[0].as_ref().map(|waiting| &waiting.action));
-            if effective
-                .is_some_and(|old| old.kind == BotActionType::Attack && old.order == action.order)
-            {
-                return Ok(false);
-            }
+        if mode == BotActionMode::Replace
+            && action.kind == BotActionType::Attack
+            && self
+                .effective()
+                .is_some_and(|old| old.kind == action.kind && old.order == action.order)
+        {
+            return Ok(false);
         }
         let needed = 1 + usize::from(mode == BotActionMode::Push && self.current.is_some());
         if mode != BotActionMode::Replace && self.len + needed > BOT_ACTION_CAPACITY {

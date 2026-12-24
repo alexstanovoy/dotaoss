@@ -4,7 +4,8 @@ use crate::{
     dota_conformance::{assert_body_completes, workshop_team},
     support,
 };
-use dotaoss_proto::{HeroId, SlotId, Team};
+use dotaoss_lua::{BotSeat, LuaTeam, ModuleBank, SCRIPT_LIMITS};
+use dotaoss_proto::{Cheat, HeroId, ItemId, SlotId, Team, Vec2};
 
 /// One `Think` of `body` for the Radiant Dazzle at the opening, against a Dire Dazzle.
 #[track_caller]
@@ -121,6 +122,178 @@ fn nearby_shrines_are_none_whatever_the_radius() {
 #[test]
 fn ability_target_of_an_idle_hero_is_nil() {
     assert_dazzle_body_completes("assert(bot:GetAbilityTarget() == nil)");
+}
+
+/// A team of `heroes` that all think by `source`, seated from `first`.
+fn pack_team(side: Team, first: u8, heroes: &[HeroId], source: &str) -> LuaTeam {
+    let seats: Vec<_> = (first..)
+        .zip(heroes)
+        .map(|(slot, &hero)| BotSeat {
+            slot: SlotId::new(slot).expect("a slot"),
+            hero,
+        })
+        .collect();
+    let mut modules = ModuleBank::new(SCRIPT_LIMITS);
+    modules.prepare_workshop();
+    modules
+        .insert("bot_generic", source.as_bytes())
+        .expect("bot_generic");
+    let mut lua = LuaTeam::new(side, &seats, SCRIPT_LIMITS, support::DEFAULT_KEYS).expect("a team");
+    lua.set_modules(modules).expect("modules");
+    lua.load_pack().expect("pack");
+    lua
+}
+
+/// Two Radiant heroes and Axe, `distance` away from them in open mid at level ten with a Force Staff each, play
+/// `ticks` ticks: the Radiant by `source`, Axe by one that must read `nil` for every enemy.
+fn play_casts(radiant: [HeroId; 2], distance: i32, ticks: usize, source: &str) {
+    let heroes = [
+        (Team::Radiant, radiant[0]),
+        (Team::Radiant, radiant[1]),
+        (Team::Dire, HeroId::AXE),
+    ];
+    let (mut local, mut sessions) = support::local_with_modifiers(&heroes, Vec::new());
+    support::apply_cheats(&mut local, &mut sessions, 0, &[Cheat::StartGame]);
+    for (seat, offset) in [(0, 0), (1, -150), (2, distance)] {
+        let outfit = [
+            Cheat::Levels { count: 9 },
+            Cheat::Item {
+                item: ItemId::FORCE_STAFF,
+            },
+        ];
+        support::apply_cheats(&mut local, &mut sessions, seat, &outfit);
+        let at = support::OPEN_MID + Vec2::from_ints(offset, 0);
+        support::teleport(&mut local, &mut sessions, seat, at);
+    }
+    support::advance_sessions(&mut local, &mut sessions, 3);
+    let watcher = format!(
+        "local ticks, casts = 0, 0
+        function Think()
+            ticks = ticks + 1
+            for _, enemy in ipairs(GetUnitList(UNIT_LIST_ENEMY_HEROES)) do
+                if enemy:IsCastingAbility() then casts = casts + 1 end
+                assert(enemy:GetAbilityTarget() == nil, 'an enemy tells no target')
+            end
+            if ticks == {ticks} then assert(casts > 0, 'Axe saw a cast') end
+        end"
+    );
+    let mut teams = [
+        pack_team(Team::Radiant, 0, &radiant, source),
+        pack_team(Team::Dire, 2, &[HeroId::AXE], &watcher),
+    ];
+    for _ in 0..ticks {
+        support::play_tick(&mut local, &mut sessions, &mut teams);
+    }
+}
+
+#[test]
+fn ability_target_is_the_unit_a_bot_walks_up_to_and_casts_at_for_itself_and_its_allies() {
+    // Dota 7.42a, build 7029: from the order to the end of the cast the caster and every ally of it read the target,
+    // and nil for a cast at a point. Of the two casts the enemy here sees only the one at a point; the test of a
+    // channel has one watch a cast at a unit.
+    play_casts(
+        [HeroId::LINA, HeroId::DAZZLE],
+        1_100,
+        150,
+        r#"local ticks, walked, cast, pointed, idle = 0, false, false, false, false
+        function Think()
+            local bot, enemy = GetBot(), GetUnitList(UNIT_LIST_ENEMY_HEROES)[1]
+            local lina = GetTeamMember(1)
+            ticks = ticks + 1
+            if bot == lina then
+                if ticks == 1 then bot:ActionImmediate_LevelAbility('lina_laguna_blade') end
+                if ticks == 3 then bot:ActionImmediate_LevelAbility('lina_light_strike_array') end
+                if ticks == 5 then
+                    bot:Action_UseAbilityOnEntity(bot:GetAbilityByName('lina_laguna_blade'), enemy)
+                    return
+                end
+                if ticks == 90 then
+                    local place = bot:GetLocation() + Vector(200, 0, 0)
+                    bot:Action_UseAbilityOnLocation(bot:GetAbilityByName('lina_light_strike_array'), place)
+                    return
+                end
+            end
+            local target = lina:GetAbilityTarget()
+            if lina:GetCurrentActionType() ~= BOT_ACTION_TYPE_USE_ABILITY then
+                assert(target == nil, 'no cast, no target')
+                idle = idle or cast
+            elseif ticks < 90 then
+                assert(target == enemy, 'the target of the cast on tick ' .. ticks)
+                if lina:IsCastingAbility() then cast = true else walked = true end
+            else
+                assert(target == nil, 'a cast at a point has no target')
+                pointed = pointed or lina:IsCastingAbility()
+            end
+            if ticks == 150 then
+                assert(walked, 'walked up') assert(cast, 'cast') assert(idle, 'ended') assert(pointed, 'cast at a point')
+            end
+        end"#,
+    );
+}
+
+#[test]
+fn ability_target_of_an_item_is_its_unit_and_a_channel_has_none() {
+    // Dota 7.42a, build 7029: a Force Staff names the ally it is used on; Shackles name their target until they
+    // hold it, and nothing while the caster channels.
+    play_casts(
+        [HeroId::SHADOW_SHAMAN, HeroId::DAZZLE],
+        350,
+        90,
+        r#"local ticks, forced, shackled, channelled = 0, false, false, false
+        function Think()
+            local bot, enemy = GetBot(), GetUnitList(UNIT_LIST_ENEMY_HEROES)[1]
+            local shaman, ally = GetTeamMember(1), GetTeamMember(2)
+            ticks = ticks + 1
+            if bot == shaman then
+                if ticks == 1 then bot:ActionImmediate_LevelAbility('shadow_shaman_shackles') end
+                if ticks == 3 then
+                    bot:Action_UseAbilityOnEntity(bot:GetItemInSlot(bot:FindItemSlot('item_force_staff')), ally)
+                    return
+                end
+                if ticks == 20 then
+                    bot:Action_UseAbilityOnEntity(bot:GetAbilityByName('shadow_shaman_shackles'), enemy)
+                    return
+                end
+            end
+            local target = shaman:GetAbilityTarget()
+            if ticks < 20 and shaman:GetCurrentActionType() == BOT_ACTION_TYPE_USE_ABILITY then
+                assert(target == ally, 'the target of the item')
+                forced = true
+            elseif shaman:IsChanneling() then
+                assert(target == nil, 'a channel has no target')
+                channelled = true
+            elseif shaman:IsCastingAbility() and ticks > 20 then
+                assert(target == enemy, 'the target of the cast')
+                shackled = true
+            end
+            if ticks == 90 then
+                assert(forced, 'used the item') assert(shackled, 'cast Shackles') assert(channelled, 'channelled')
+            end
+        end"#,
+    );
+}
+
+#[test]
+fn printstack_and_debugger_break_take_anything_and_answer_nothing() {
+    // Dota 7.42a, build 7029: the first writes the call stack and its arguments to the console, the second does
+    // nothing without a debugger. A pack that left one in keeps running.
+    assert_dazzle_body_completes(
+        "for _, call in ipairs({printstack, DebuggerBreak}) do \
+         assert(select('#', call()) == 0) assert(select('#', call('hi', 7, nil)) == 0) end \
+         assert(printstack and DebuggerBreak)",
+    );
+}
+
+#[test]
+fn functions_no_bot_script_of_dota_has_are_not_defined() {
+    // Dota 7.42a, build 7029: nil in the bot scripts, though lists of the bot API name them.
+    assert_dazzle_body_completes(
+        "local ability = bot:GetAbilityInSlot(0) \
+         for _, name in ipairs({'RandomFloat', 'RemapVal'}) do assert(_G[name] == nil, name) end \
+         for _, name in ipairs({'GetModifierSourceAbility', 'GetAttackCombatProficiency', \
+         'GetDefendCombatProficiency'}) do assert(bot[name] == nil, name) end \
+         assert(ability.IsAttributeBonus == nil)",
+    );
 }
 
 #[test]

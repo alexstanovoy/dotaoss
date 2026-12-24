@@ -343,12 +343,21 @@ fn modifier_auxiliary_units(
     vm.results(&[Value::Table(table)])
 }
 
-/// The unit an ability aims at. The host's views do not carry the target of a cast in progress, and Dota answered
-/// `nil` to every ask the audit made, a casting hero's included.
+/// The unit the receiver uses an ability or item on, from the order to the end of the cast. Dota tells it of the
+/// asking bot and its allies, never of an enemy, and none for a cast at a point or during a channel. The views do
+/// not carry it: the host knows it of the units this team's scripts order.
 fn ability_target(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let _ = context.receiver(vm, args)?;
+    let id = context.receiver(vm, args)?;
+    let mut state = context.state.borrow_mut();
     vm.charge_fuel(CALL_FUEL)?;
-    vm.results(&[Value::Nil])
+    let target = state
+        .visible_unit(id)
+        .filter(|known| known.unit.team == state.team && known.unit.channel.is_none())
+        .and_then(|known| state.seat_index(known.unit.owner?))
+        .and_then(|index| state.bots[index].actions.for_unit(id)?.use_target())
+        .filter(|&target| state.askable(target));
+    let value = state.handle(vm, target)?;
+    vm.results(&[value])
 }
 
 /// Shrines of the map around the receiver: Dota 7.42a has none, and the host builds none.
