@@ -1600,8 +1600,18 @@ impl Converter {
                 resolve_caster,
             );
         }
-        // Both of Kez's weapons lie on him throughout as passives: the stance is of the one held.
-        if hero_opt == Some(HeroId::KEZ) && !fights_with_sai(&abilities) {
+        // Once he has learned both, both of Kez's weapons lie on him throughout as passives: the
+        // stance is of the one held.
+        if hero_opt == Some(HeroId::KEZ)
+            && !fights_with_sai(&abilities)
+            && has_active_modifier(
+                &self.modifiers,
+                ent,
+                "modifier_kez_katana",
+                now_secs,
+                env.tables,
+            )
+        {
             effects.retain(|effect| effect.id != EffectId::KEZ_SAI_STANCE);
         }
         self.stats.effects_mapped += eff_mapped;
@@ -1913,6 +1923,7 @@ impl Converter {
                 neutral: hero_neutral_snap,
                 talents: hero_learned_talents,
                 abilities: &abilities,
+                hidden_abilities: &hidden_abilities,
                 mod_flags,
                 stream_speed,
                 source: SourceStatFacts {
@@ -2369,6 +2380,11 @@ impl Converter {
                         .caster_handle
                         .and_then(|caster| self.caster_facts.get(&caster).copied()),
                     brew_stance,
+                    orb_levels: name
+                        .starts_with("modifier_invoker_")
+                        .then_some(modifier.caster_handle)
+                        .flatten()
+                        .map(|invoker| self.modifiers.orb_levels(invoker, env.tables)),
                     told_pace_pct: modifier.told_pace_pct(name),
                     faces_away: name == "modifier_axe_battle_hunger"
                         && modifier

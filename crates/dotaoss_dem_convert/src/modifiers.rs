@@ -889,6 +889,21 @@ impl ModifierTracker {
         out
     }
 
+    /// The levels of the Quas, Wex and Exort a unit has learned: each lies on it as a modifier.
+    pub(crate) fn orb_levels(&self, unit: u32, tables: &StringTables) -> [u8; 3] {
+        let mut levels = [0; 3];
+        for modifier in self.for_entity(Handle::from_raw(unit).index(), unit) {
+            let orb = match self.modifier_name(modifier, tables) {
+                Some("modifier_invoker_quas_intrinsic") => 0,
+                Some("modifier_invoker_wex_intrinsic") => 1,
+                Some("modifier_invoker_exort_intrinsic") => 2,
+                _ => continue,
+            };
+            levels[orb] = modifier.ability_level.clamp(0, i32::from(u8::MAX)) as u8;
+        }
+        levels
+    }
+
     /// Whether the modifier with this serial number still lies on this unit.
     pub(crate) fn stands(&self, parent_handle: u32, serial_num: i32) -> bool {
         self.for_entity(Handle::from_raw(parent_handle).index(), parent_handle)
@@ -1086,6 +1101,14 @@ impl ModifierTracker {
             if m.awaits_its_trigger(effect_id) {
                 continue;
             }
+            // One modifier in Dota for both sides of the theft.
+            let effect_id = if effect_id == EffectId::SALTWATER_SHIV_DEBUFF
+                && m.caster_handle == Some(parent_handle)
+            {
+                EffectId::SALTWATER_SHIV_BUFF
+            } else {
+                effect_id
+            };
             let inflictor = m.ability_handle.and_then(&resolve_inflictor).or_else(|| {
                 use dotaoss_proto::MapRuleSource;
                 match effect_id {

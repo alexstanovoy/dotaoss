@@ -328,6 +328,24 @@ const NAMESAKE_MODIFIERS: &[&str] = &[
 
 /// Source 2 modifier keys whose Dota 7.42a runtime names differ from `dotaoss_core::EFFECTS` keys.
 const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
+    // He walks through trees before he hides by one. The server wears one effect for both.
+    (
+        "modifier_treant_natures_guise_tree_walking",
+        "modifier_treant_natures_guise_invis",
+    ),
+    // The server wears one for each orb learned, however many of it circle him.
+    (
+        "modifier_invoker_quas_intrinsic",
+        "modifier_invoker_quas_instance",
+    ),
+    (
+        "modifier_invoker_wex_intrinsic",
+        "modifier_invoker_wex_instance",
+    ),
+    (
+        "modifier_invoker_exort_intrinsic",
+        "modifier_invoker_exort_instance",
+    ),
     // Dauntless refreshes this for half a second at a time while enemy heroes outnumber Mars
     // nearby, the span the server wears `MARS_DAUNTLESS` for.
     ("modifier_mars_dauntless_effect", "modifier_mars_dauntless"),

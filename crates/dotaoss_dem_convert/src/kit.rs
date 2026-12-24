@@ -2231,6 +2231,8 @@ pub(crate) struct StatModifier<'a> {
     pub told_pace_pct: Option<i32>,
     /// Whether its wearer faces away from Axe, for a Battle Hunger.
     pub faces_away: bool,
+    /// The levels of the caster's Quas, Wex and Exort, for what Invoker lays.
+    pub orb_levels: Option<[u8; 3]>,
 }
 
 /// The Source modifiers the hand list below still works out itself, not from an effect's stat
@@ -2242,7 +2244,8 @@ const HAND_LISTED: &[&str] = &[
     "modifier_chen_zealot_creep",
     "modifier_bloodseeker_thirst",
     "modifier_necronomicon_archer_aura",
-    "modifier_treant_natures_guise_tree_walking",
+    "modifier_gyrocopter_afterburner",
+    "modifier_slark_saltwater_shiv_effect",
     "modifier_neutral_upgrade",
     "modifier_elder_titan_ancestral_spirit_buff",
     "modifier_elder_titan_natural_order_armor",
@@ -2402,9 +2405,26 @@ fn stat_effect(modifier: &StatModifier<'_>) -> Option<EffectId> {
         "modifier_medusa_stone_gaze_slow" => "modifier_medusa_stone_gaze_facing",
         // The intrinsic one tells what all of its hastes come to.
         "modifier_spirit_breaker_bull_rush" => return None,
+        // The orb learned, not one of those that circle him.
+        "modifier_invoker_quas_intrinsic"
+        | "modifier_invoker_wex_intrinsic"
+        | "modifier_invoker_exort_intrinsic" => return None,
+        // It hides him by a tree from its first stack on, and speeds him up with the second.
+        "modifier_treant_natures_guise_tree_walking" if modifier.stacks < 2 => return None,
         name => name,
     };
     catalogue().effects_by_key.get(name).copied()
+}
+
+/// Whether an effect is of one of Invoker's orbs. Dota has a modifier for each that circles him, and
+/// DotaOSS one that counts them.
+fn is_an_orb(effect: EffectId) -> bool {
+    matches!(
+        effect,
+        EffectId::INVOKER_QUAS_INSTANCE
+            | EffectId::INVOKER_WEX_INSTANCE
+            | EffectId::INVOKER_EXORT_INSTANCE
+    )
 }
 
 /// Whether a modifier lies on its wearer and does nothing: a passive's own while the wearer is
@@ -2719,7 +2739,7 @@ impl ActiveStats {
             let alone = !matches!(
                 row.stack_policy(),
                 StackPolicy::Multiple | StackPolicy::PerSource | StackPolicy::PerInflictor
-            );
+            ) && !is_an_orb(row.id);
             if alone && self.applied.contains(&row.id) {
                 return;
             }
@@ -2881,6 +2901,12 @@ impl ActiveStats {
         };
         let grants = modifier.grants(context);
         let values = |value: &Lv, at: usize| {
+            use dotaoss_core::heroes::invoker;
+            // An invoked spell has no level of its own: each of its numbers goes by an orb's.
+            let at = invoker::orb_of(value.value.level_key)
+                .and_then(|orb| invoker::ORBS.iter().position(|&other| other == orb))
+                .zip(modifier.orb_levels)
+                .map_or(at, |(orb, levels)| usize::from(levels[orb].max(1) - 1));
             value.held_at_hero_level(at, grants.level, |grantor| match grantor {
                 dotaoss_core::BonusRef::Talent { key, .. } => grants.learned(key),
                 dotaoss_core::BonusRef::Scepter => grants.scepter,
@@ -2914,6 +2940,7 @@ impl ActiveStats {
         // first stack.
         if modifier.stacks == 0
             && effect != EffectId::CLINKZ_STRAFE
+            && !is_an_orb(effect)
             && row.stack_policy() != StackPolicy::Multiple
             && dotaoss_core::effect_stat(effect, &laying)
                 != dotaoss_core::effect_stat(effect, &laying.with_stacks(2))
@@ -3118,7 +3145,6 @@ impl ActiveStats {
             shadow_shaman::data::SHADOW_SHAMAN_VOODOO_V as SHAMAN_VOODOO,
             slark::data::SLARK_SHADOW_DANCE_V as SHADOW_DANCE,
             terrorblade::data::TERRORBLADE_METAMORPHOSIS_V as METAMORPHOSIS,
-            treant::data::TREANT_NATURES_GUISE_V as NATURES_GUISE,
             troll_warlord::data::{
                 TROLL_WARLORD_BERSERKERS_RAGE_V as BERSERKERS_RAGE,
                 TROLL_WARLORD_SWITCH_STANCE_V as SWITCH_STANCE,
@@ -3201,11 +3227,13 @@ impl ActiveStats {
                     modifier.caster_ability_rank.unwrap_or(modifier.level),
                 );
             }
-            "modifier_treant_natures_guise_tree_walking"
-                if modifier.stacks == 2 && !context.broken =>
-            {
-                delta.move_speed_bp =
-                    value(&NATURES_GUISE.movement_bonus, AbilityId::NATURES_GUISE).0 / 10;
+            "modifier_gyrocopter_afterburner" => self.pace_flat += modifier.stacks as i32,
+            // On Slark himself, what it has stolen.
+            "modifier_slark_saltwater_shiv_effect" => {
+                let level = usize::from(modifier.level.max(1) - 1);
+                let steals = rules::SALTWATER_SHIV_MS_STEAL;
+                let stolen = steals[level.min(steals.len() - 1)];
+                self.pace_flat += if modifier.self_cast { stolen } else { -stolen };
             }
             "modifier_neutral_upgrade" if modifier.self_cast => {
                 let steps = modifier.stacks.min(rules::NEUTRAL_UPGRADE_CAP as u32) as i32;
@@ -3590,6 +3618,8 @@ pub(crate) struct StatInputs<'a> {
     pub neutral: Option<NeutralEquipmentView>,
     pub talents: Option<Talents>,
     pub abilities: &'a [AbilityView],
+    /// Those it holds that its bar does not show, innate ones among them.
+    pub hidden_abilities: &'a [AbilityView],
     pub mod_flags: UnitModifierFlags,
     pub stream_speed: i32,
     pub source: SourceStatFacts,
@@ -3629,6 +3659,7 @@ pub(crate) fn compute_derived_stats(
         neutral,
         talents,
         abilities,
+        hidden_abilities,
         mod_flags,
         stream_speed,
         source,
@@ -3652,6 +3683,7 @@ pub(crate) fn compute_derived_stats(
     let ability_rank = |id| {
         abilities
             .iter()
+            .chain(hidden_abilities)
             .find(|ability| ability.id == id)
             .and_then(|a| a.level)
             .unwrap_or(0)
@@ -3902,13 +3934,17 @@ pub(crate) fn compute_derived_stats(
         })
         .filter(|&ms| ms >= 100)
         .unwrap_or_else(|| unit_def.map_or(1_700, |u| u.attack_time));
-    let sai = fights_with_sai(abilities);
+    let worn = |name: &str| modifiers.iter().any(|modifier| modifier.name == name);
+    // A drafted Kez has none of the abilities that would tell, and then wears one stance alone.
+    let sai =
+        fights_with_sai(abilities) || (worn("modifier_kez_sai") && !worn("modifier_kez_katana"));
     let bat_ms = if sai {
         KEZ_WEAPONS.sai_base_attack_time.first().secs().0
     } else {
         bat_ms
     };
-    let bat_ms = active.bat.unwrap_or(bat_ms);
+    let bat_ms =
+        active.bat.unwrap_or(bat_ms) * (100 - carried.bat_reduce_pct).clamp(1, 200) as u32 / 100;
     let base_pt_ms = unit_def.map_or(350, |u| u.attack_point);
     let attack_time = dotaoss_core::attack_duration(bat_ms, clamped_as).max(1);
     let attack_point = dotaoss_core::attack_duration(base_pt_ms, clamped_as).clamp(1, attack_time);
@@ -4780,6 +4816,7 @@ pub(crate) fn compute_hero_derived_stats(
             neutral,
             talents,
             abilities: &[],
+            hidden_abilities: &[],
             mod_flags,
             stream_speed: 0,
             source: SourceStatFacts::default(),
@@ -5322,6 +5359,7 @@ mod tests {
             neutral: None,
             talents: None,
             abilities: &[],
+            hidden_abilities: &[],
             mod_flags: UnitModifierFlags::default(),
             stream_speed: 0,
             source: SourceStatFacts::default(),
@@ -5914,6 +5952,144 @@ mod tests {
         };
         let stats = compute_derived_stats(inputs, &[aura]);
         assert_eq!(stats.magic_resist, Fixed::from_ratio(31, 100));
+    }
+
+    /// The stats of a level 1 hero who wears these.
+    fn stats_wearing(hero: HeroId, modifiers: &[StatModifier<'_>]) -> DerivedStats {
+        compute_derived_stats(stat_inputs(hero.into()), modifiers)
+    }
+
+    fn worn_by_itself(name: &str, level: u8, stacks: u32) -> StatModifier<'_> {
+        StatModifier {
+            name,
+            level,
+            stacks,
+            self_cast: true,
+            ..StatModifier::default()
+        }
+    }
+
+    #[test]
+    fn natures_guise_speeds_treant_up_once_and_only_by_a_tree() {
+        let learned = worn_by_itself("modifier_treant_natures_guise", 1, 0);
+        let walking =
+            |stacks| worn_by_itself("modifier_treant_natures_guise_tree_walking", 1, stacks);
+        let speed = |modifiers: &[_]| stats_wearing(HeroId::TREANT, modifiers).move_speed;
+        let bare = speed(&[]);
+        assert_eq!(speed(&[learned]), bare);
+        assert_eq!(speed(&[learned, walking(1)]), bare);
+        assert_eq!(speed(&[learned, walking(2)]), bare.scale_pct(110));
+    }
+
+    #[test]
+    fn afterburner_adds_a_point_of_speed_for_each_stack() {
+        let speed = |stacks| {
+            let afterburner = worn_by_itself("modifier_gyrocopter_afterburner", 1, stacks);
+            stats_wearing(HeroId::GYROCOPTER, &[afterburner]).move_speed
+        };
+        assert_eq!(speed(17), speed(0) + Fixed::from_int(17));
+    }
+
+    #[test]
+    fn saltwater_shiv_takes_from_its_victim_what_it_gives_slark() {
+        let shiv = |self_cast| StatModifier {
+            self_cast,
+            ..worn_by_itself("modifier_slark_saltwater_shiv_effect", 4, 0)
+        };
+        let speed = |modifiers: &[_]| stats_wearing(HeroId::SLARK, modifiers).move_speed;
+        let bare = speed(&[]);
+        assert_eq!(speed(&[shiv(true)]), bare + Fixed::from_int(16));
+        assert_eq!(speed(&[shiv(false)]), bare - Fixed::from_int(16));
+    }
+
+    #[test]
+    fn each_wex_orb_quickens_invoker_and_the_learned_orb_itself_does_not() {
+        let orb = worn_by_itself("modifier_invoker_wex_instance", 7, 0);
+        let learned = worn_by_itself("modifier_invoker_wex_intrinsic", 7, 0);
+        let attack_speed = |modifiers: &[_]| stats_wearing(HeroId::INVOKER, modifiers).attack_speed;
+        let bare = attack_speed(&[]);
+        assert_eq!(attack_speed(&[learned]), bare);
+        let one = attack_speed(&[learned, orb]) - bare;
+        assert!(one > 0);
+        assert_eq!(attack_speed(&[learned, orb, orb, orb]) - bare, 3 * one);
+    }
+
+    #[test]
+    fn alacrity_is_as_strong_as_the_wex_it_was_invoked_with() {
+        let gain = |wex| {
+            let alacrity = StatModifier {
+                orb_levels: Some([1, wex, 1]),
+                ..worn_by_itself("modifier_invoker_alacrity", 1, 0)
+            };
+            stats_wearing(HeroId::INVOKER, &[alacrity]).attack_speed
+                - stats_wearing(HeroId::INVOKER, &[]).attack_speed
+        };
+        assert_eq!(gain(1), 10);
+        assert_eq!(gain(4), 46);
+    }
+
+    #[test]
+    fn crude_shortens_the_time_between_attacks() {
+        let crude = crate::catalogue::catalogue()
+            .item_by_key("item_enhancement_crude")
+            .expect("Crude is an enhancement");
+        let time = |enchantment| {
+            let mut inputs = stat_inputs(HeroId::SVEN.into());
+            inputs.neutral = Some(NeutralEquipmentView {
+                artifact: dotaoss_core::STONEFEATHER_SATCHEL,
+                enchantment,
+                cooldown_left: Ticks::ZERO,
+                mana_cost: None,
+                active: false,
+            });
+            compute_derived_stats(inputs, &[]).attack_time
+        };
+        let crude = dotaoss_proto::NeutralEnchantmentView {
+            item: crude,
+            level: 1,
+        };
+        let attack_speed = stats_wearing(HeroId::SVEN, &[]).attack_speed;
+        let at_base = |ms| dotaoss_core::attack_duration(ms, Fixed::from_int(attack_speed));
+        assert_eq!(time(None), at_base(1_700));
+        assert_eq!(time(Some(crude)), at_base(1_581));
+    }
+
+    #[test]
+    fn a_drafted_kez_in_his_sai_alone_attacks_at_their_pace() {
+        let stance = |name| stats_wearing(HeroId::KEZ, &[worn_by_itself(name, 1, 0)]).attack_time;
+        assert!(stance("modifier_kez_sai") < stance("modifier_kez_katana"));
+    }
+
+    #[test]
+    fn an_innate_off_the_bar_still_lifts_windrangers_speed_limit() {
+        let tailwind = AbilityView {
+            level: Some(1),
+            ..stub_ability(AbilityId::TAILWIND)
+        };
+        let mut inputs = stat_inputs(HeroId::WINDRUNNER.into());
+        inputs.base_ms_s2 = 900;
+        inputs.hidden_abilities = std::slice::from_ref(&tailwind);
+        assert_eq!(
+            compute_derived_stats(inputs, &[]).move_speed,
+            Fixed::from_int(600)
+        );
+    }
+
+    #[test]
+    fn intelligence_adds_to_the_base_magic_resistance_that_others_multiply() {
+        let resist_under = |auras: &[StatModifier<'_>]| {
+            let mut inputs = stat_inputs(HeroId::PUCK.into());
+            inputs.base_mr_pct_s2 = Some(25.0);
+            inputs.attributes.intelligence = Fixed::from_int(80);
+            compute_derived_stats(inputs, auras).magic_resist
+        };
+        assert_eq!(resist_under(&[]), Fixed::from_ratio(35, 100));
+        let pipe = StatModifier {
+            name: "modifier_item_pipe_aura",
+            ..StatModifier::default()
+        };
+        // 1 - (1 - 0.35) * (1 - 0.08)
+        assert_eq!(resist_under(&[pipe]), Fixed::from_ratio(402, 1000));
     }
 
     #[test]
