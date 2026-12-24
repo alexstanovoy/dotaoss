@@ -713,7 +713,7 @@ impl World {
             return None;
         };
         let at = proj.last_pos;
-        let reach = self.widened_of(proj.owner, jump_range);
+        let reach = self.ability_reach(proj.owner, AbilityId::CHAIN_FROST, jump_range);
         let mut enemies = self.area_targets(
             AreaQuery::enemies(source_team, at, reach, Pierce::NoBkb).seen_by(source_team),
         );

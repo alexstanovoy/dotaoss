@@ -627,7 +627,7 @@ impl World {
             return true;
         }
         let d = &ENCHANTRESS_LITTLE_FRIENDS_V;
-        let radius = self.widened_of(c, self.lv_int(c, &d.radius, 0));
+        let radius = self.ability_reach(c, Ab::LITTLE_FRIENDS, self.lv_int(c, &d.radius, 0));
         let creeps: Vec<Entity> = self
             .entities
             .iter()

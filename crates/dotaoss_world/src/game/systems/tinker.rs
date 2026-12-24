@@ -987,7 +987,7 @@ impl World {
         if self.alive(d.owner)
             && let Some(cp) = self.pos(d.owner)
         {
-            let widened = self.widened_of(d.owner, aoe);
+            let widened = self.ability_reach(d.owner, Ab::DEPLOY_TURRETS, aoe);
             if cp.distance_squared(d.pos) <= i64::from(widened.raw).pow(2) {
                 self.knockback_from_turret_drop(d, d.owner, kb_self, self_duration);
             }

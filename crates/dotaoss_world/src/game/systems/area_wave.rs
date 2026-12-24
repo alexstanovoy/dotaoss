@@ -27,7 +27,7 @@ impl World {
             side,
             at,
             elapsed: 0,
-            max_radius: self.widened_of(owner, spec.radius),
+            max_radius: self.item_reach(owner, spec.radius),
             struck: Default::default(),
         };
         self.strike_wave(&mut wave, spec, Fixed::ZERO);

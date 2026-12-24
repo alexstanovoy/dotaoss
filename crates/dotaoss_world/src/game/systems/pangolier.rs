@@ -271,7 +271,11 @@ impl World {
         };
         let d = &PANGOLIER_SWASHBUCKLE_V;
         let range = self.lv_int(caster, &d.range, lvl);
-        let radius = self.widened_of(caster, self.lv_int(caster, &d.start_radius, lvl));
+        let radius = self.ability_reach(
+            caster,
+            Ab::SWASHBUCKLE,
+            self.lv_int(caster, &d.start_radius, lvl),
+        );
         let end = point_ahead(origin, dir, Fixed::from_int(range));
         let targets = self.enemy_area_targets(
             caster,
@@ -718,7 +722,11 @@ impl World {
             return odds;
         }
         let data = &PANGOLIER_FORTUNE_FAVORS_THE_BOLD_V;
-        let radius = self.widened_of(on, self.lv_int(on, &data.aura_radius, 0));
+        let radius = self.ability_reach(
+            on,
+            Ab::FORTUNE_FAVORS_THE_BOLD,
+            self.lv_int(on, &data.aura_radius, 0),
+        );
         let hull = self.hull.get(by).map_or(Fixed::ZERO, |hull| hull.bound);
         if !self
             .pos(by)

@@ -227,7 +227,7 @@ impl World {
             UseSpec::Bloodslinger(spec) => (spec.radius, spec.impact_damage, spec.debuff_ticks),
             _ => return,
         };
-        let reach = self.widened_of(shot.owner, radius);
+        let reach = self.item_reach(shot.owner, radius);
         let struck: Vec<Entity> = self
             .item_foes_at(side, shot.aim, reach)
             .filter(|&unit| {

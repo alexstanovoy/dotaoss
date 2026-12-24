@@ -978,7 +978,7 @@ impl World {
     fn proximity_mine_enemies(&self, owner: Entity, mpos: Vec2, radius: i32) -> AreaTargets {
         let mut enemies =
             self.enemy_area_targets(owner, mpos, crate::game::Radius::aoe(radius), true);
-        let reach = self.widened_of(owner, radius);
+        let reach = self.ability_reach(owner, Ab::PROXIMITY_MINES, radius);
         self.bodies.near(mpos, reach, |body| {
             let unit = body.entity;
             if self.alive(unit)

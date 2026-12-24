@@ -256,8 +256,9 @@ impl World {
         let strafe = self.laid_stat(Ef::CLINKZ_STRAFE, caster, level).delta;
         let duration = self.lv_ticks(caster, &data.duration, level);
         self.apply_strafe(caster, caster, strafe, duration);
-        let radius = self.widened_of(
+        let radius = self.ability_reach(
             caster,
+            Ab::STRAFE,
             self.lv_int(caster, &data.strafe_skeleton_radius, level),
         );
         for archer in self.skeleton_archers(caster) {
@@ -552,7 +553,7 @@ impl World {
             .and_then(|stats| stats.projectile_speed)
             .unwrap_or(r::units(900));
         let next = move_towards(wave.position, wave.end, per_tick(speed));
-        let width = self.widened_of(channel.caster, channel.width);
+        let width = self.ability_reach(channel.caster, Ab::BURNING_BARRAGE, channel.width);
         let targets: Vec<_> = self
             .entities
             .iter()

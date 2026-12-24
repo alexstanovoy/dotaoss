@@ -459,7 +459,7 @@ impl World {
     fn toss_damage_buildings(&mut self, caster: Entity, landing: Vec2, radius: i32, dmg: i32) {
         // 33% Magical damage to enemy buildings in radius.
         if let Some(side) = self.team.get(caster).copied() {
-            let reach = self.widened_of(caster, radius);
+            let reach = self.ability_reach(caster, Ab::TINY_TOSS, radius);
             let bldg_dmg = (dmg / 3).max(1);
             let buildings: Vec<Entity> = self
                 .entities

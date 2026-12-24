@@ -1069,8 +1069,9 @@ impl World {
             );
         }
         let beam_len = PHOENIX_SUN_RAY.cast_range.first().copied().unwrap_or(1200);
-        let radius = self.widened_of(
+        let radius = self.ability_reach(
             ray.caster,
+            Ab::SUN_RAY,
             self.lv_int(ray.caster, &PHOENIX_SUN_RAY_V.radius, ray.lvl),
         );
         let end = point_ahead(origin, ray.facing, Fixed::from_int(beam_len));

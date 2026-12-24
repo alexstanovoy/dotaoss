@@ -253,7 +253,10 @@ impl World {
                 aura: *aura,
                 inflictor: None,
                 level: 1,
-                reach: self.widened_of(carrier, self.own_aura_radius(carrier, aura)),
+                reach: self.resolve_radius(
+                    carrier,
+                    crate::game::Radius::aoe(self.own_aura_radius(carrier, aura)),
+                ),
                 yields_to: &[],
             });
         }
@@ -311,7 +314,7 @@ impl World {
                             ),
                             inflictor: Some(Inflictor::Item(item)),
                             level: 1,
-                            reach: self.widened_of(carrier, emitter.radius),
+                            reach: self.item_reach(carrier, emitter.radius),
                             yields_to: emitter.yields_to,
                         });
                     }
@@ -328,7 +331,7 @@ impl World {
                         aura: spec.aura,
                         inflictor: Some(Inflictor::Ability(ability.id())),
                         level,
-                        reach: self.widened_of(carrier, radius),
+                        reach: self.ability_reach(carrier, ability.id(), radius),
                         yields_to: &[],
                     });
                 }

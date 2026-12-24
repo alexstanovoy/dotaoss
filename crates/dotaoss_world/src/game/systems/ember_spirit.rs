@@ -581,9 +581,12 @@ impl World {
             let radius = self.lv_int(owner, &EMBER_SPIRIT_FIRE_REMNANT_V.shard_charge_radius, 0);
             if radius > 0
                 && (killer == Some(owner)
-                    || self
-                        .pos(owner)
-                        .is_some_and(|p| p.within(at, self.widened_of(owner, radius))))
+                    || self.pos(owner).is_some_and(|p| {
+                        p.within(
+                            at,
+                            self.ability_reach(owner, AbilityId::FIRE_REMNANT, radius),
+                        )
+                    }))
             {
                 self.refund_ability_charge(owner, AbilityId::FIRE_REMNANT);
             }
@@ -685,7 +688,8 @@ impl World {
             let dmg = self.lv_int(caster, &data.damage, lvl);
             // Dota 7.20+: Activate Fire Remnant deals damage along the dash path at half radius
             // (225 base) and at full radius (450 base) upon reaching each remnant, once per leg.
-            let path_reach = self.widened_of(caster, radius / 2);
+            let path_reach =
+                self.ability_reach(caster, AbilityId::ACTIVATE_FIRE_REMNANT, radius / 2);
             let path_hits =
                 self.fire_remnant_dash_path_enemies(caster, cur_pos, next_pos, path_reach);
             for victim in path_hits {

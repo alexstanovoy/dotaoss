@@ -559,7 +559,7 @@ impl World {
     }
 
     fn song_targets(&self, caster: Entity, pos: dotaoss_proto::Vec2, radius: i32) -> Vec<Entity> {
-        let reach = self.widened_of(caster, radius);
+        let reach = self.ability_reach(caster, AbilityId::SONG_OF_THE_SIREN, radius);
         self.near(caster, pos, reach, &self.candidates)
             .filter(|&target| {
                 let hull = self.hull.get(target).map_or(Fixed::ZERO, |h| h.bound);

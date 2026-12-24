@@ -231,7 +231,7 @@ impl World {
     ) -> Vec<Entity> {
         let mut reached = vec![on];
         let center = self.pos(on);
-        let aoe = (params.radius > 0).then(|| self.widened_of(user, params.radius));
+        let aoe = (params.radius > 0).then(|| self.item_reach(user, params.radius));
         let (Some(center), Some(radius)) = (center, aoe) else {
             return reached;
         };

@@ -536,7 +536,8 @@ impl World {
     pub fn lv_aoe(&self, unit: Entity, value: &Lv, level: usize) -> i32 {
         let base = self.lv_int(unit, value, level);
         if value.aoe() {
-            self.widened_of(unit, base).to_int()
+            self.resolve_radius(unit, crate::game::Radius::aoe(base))
+                .to_int()
         } else {
             base
         }

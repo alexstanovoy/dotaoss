@@ -389,7 +389,11 @@ impl World {
         let duration = self
             .lv_ticks(caster, &ARENA_OF_BLOOD_V.duration, level)
             .max(1);
-        let radius = self.widened_of(caster, self.lv_int(caster, &ARENA_OF_BLOOD_V.radius, level));
+        let radius = self.ability_reach(
+            caster,
+            Ab::ARENA_OF_BLOOD,
+            self.lv_int(caster, &ARENA_OF_BLOOD_V.radius, level),
+        );
         let spear_damage = self.lv_int(caster, &ARENA_OF_BLOOD_V.spear_damage, level);
         let formation = self
             .lv_ticks(caster, &ARENA_OF_BLOOD_V.formation_time, level)
@@ -487,7 +491,9 @@ impl World {
             self.move_linear_flight(sp.body, next);
             sp.distance_left = (sp.distance_left - step).max(Fixed::ZERO);
 
-            let vis_r = self.widened_of(sp.owner, sp.vision_radius).to_int();
+            let vis_r = self
+                .ability_reach(sp.owner, Ab::MARS_SPEAR, sp.vision_radius)
+                .to_int();
             if vis_r > 0 {
                 self.add_fow_viewer(sp.team, next, vis_r, 2);
             }

@@ -162,7 +162,7 @@ impl World {
         if max_leaps > 0 {
             let delay = delay_ticks.max(1);
             let marker = self.spawn_placed(at, dotaoss_proto::Angle::default(), side);
-            let reach = self.widened_of(source, radius);
+            let reach = self.ability_reach(source, ability, radius);
             self.chain.insert(
                 marker,
                 Chain {

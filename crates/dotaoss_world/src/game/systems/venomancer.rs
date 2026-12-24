@@ -474,7 +474,7 @@ impl World {
             wave.pos = next;
             wave.distance_left = (wave.distance_left - step).max(Fixed::ZERO);
 
-            let reach = self.widened_of(wave.owner, wave.radius);
+            let reach = self.ability_reach(wave.owner, Ab::VENOMOUS_GALE, wave.radius);
             let candidates = self.take_entity_snapshot();
             for other in candidates.iter().copied() {
                 if wave.hit.len() >= MAX_GALE_HITS {

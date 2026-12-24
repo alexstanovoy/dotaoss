@@ -641,7 +641,12 @@ impl World {
     fn within_drum_range(&self, hide: Entity, unit: Entity) -> bool {
         self.pos(hide)
             .zip(self.pos(unit))
-            .is_some_and(|(center, at)| center.within(at, self.widened_of(hide, drum_radius())))
+            .is_some_and(|(center, at)| {
+                center.within(
+                    at,
+                    self.resolve_radius(hide, crate::game::Radius::aoe(drum_radius())),
+                )
+            })
     }
 
     fn refresh_drum_aura(&mut self, hide: ThunderhideClock) {

@@ -327,7 +327,9 @@ impl World {
         } = pulse;
         let radius = i32::from(radius);
         if let Some(side) = self.team.get(caster).copied() {
-            let vis = self.widened_of(caster, radius).to_int();
+            let vis = self
+                .ability_reach(caster, Ab::THUNDER_STRIKE, radius)
+                .to_int();
             if vis > 0 {
                 self.add_fow_viewer(side, center, vis, 60);
             }
@@ -433,8 +435,9 @@ impl World {
         else {
             return false;
         };
-        let radius = self.widened_of(
+        let radius = self.ability_reach(
             caster,
+            Ab::KINETIC_FIELD,
             self.lv_int(caster, &DISRUPTOR_KINETIC_FIELD_V.radius, lvl),
         );
         let formation = self
@@ -469,8 +472,9 @@ impl World {
         else {
             return false;
         };
-        let width = self.widened_of(
+        let width = self.ability_reach(
             caster,
+            Ab::KINETIC_FENCE,
             self.lv_int(caster, &DISRUPTOR_KINETIC_FENCE_V.wall_width, 0),
         );
         let (a, b) = super::cast_helpers::wall_endpoints(to, normal, width);
@@ -1040,7 +1044,11 @@ impl World {
             return;
         }
         let repulsion = &DISRUPTOR_ELECTROMAGNETIC_REPULSION_V;
-        let radius = self.widened_of(owner, self.lv_int(owner, &repulsion.effect_radius, 0));
+        let radius = self.ability_reach(
+            owner,
+            Ab::ELECTROMAGNETIC_REPULSION,
+            self.lv_int(owner, &repulsion.effect_radius, 0),
+        );
         let duration = self
             .lv_ticks(owner, &repulsion.knockback_duration, 0)
             .max(1);
@@ -1081,8 +1089,9 @@ impl World {
             let Some(src) = blow.source.filter(|&src| self.foes(src, target)) else {
                 continue;
             };
-            let effect_r = self.widened_of(
+            let effect_r = self.ability_reach(
                 target,
+                Ab::ELECTROMAGNETIC_REPULSION,
                 self.lv_int(
                     target,
                     &DISRUPTOR_ELECTROMAGNETIC_REPULSION_V.effect_radius,

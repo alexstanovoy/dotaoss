@@ -588,7 +588,7 @@ impl World {
             return false;
         }
         self.break_meteor(user);
-        let radius = self.widened_units_of(user, radius);
+        let radius = self.item_reach_units(user, radius);
         self.item_wave_e.channeling_meteors.push(ChannelingMeteor {
             caster: user,
             item,

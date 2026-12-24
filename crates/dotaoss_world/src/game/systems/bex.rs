@@ -688,7 +688,11 @@ impl World {
         let Some(side) = self.team.get(c).copied() else {
             return;
         };
-        let r = self.widened_of(c, self.lv_int(c, &HORRORS.impact_radius, lvl));
+        let r = self.ability_reach(
+            c,
+            Ab::BEX_COSMIC_HORRORS,
+            self.lv_int(c, &HORRORS.impact_radius, lvl),
+        );
         let (dmg, mad) = (
             self.lv_int(c, &HORRORS.impact_damage, lvl),
             self.lv_int(c, &HORRORS.impact_madness, lvl),
@@ -902,7 +906,11 @@ impl World {
         }
 
         let total = self.lv_ticks(c, &GRASP.duration, lvl).max(1) as u16;
-        let range = self.widened_of(c, self.lv_int(c, &GRASP.tentacle_range, lvl));
+        let range = self.ability_reach(
+            c,
+            Ab::BEX_ELDRITCH_GRASP,
+            self.lv_int(c, &GRASP.tentacle_range, lvl),
+        );
         let mut victims = self.enemies_in(side, pos, range, false);
         victims.truncate(MAX_GRASP_VICTIMS);
         if victims.is_empty() {
@@ -1112,7 +1120,7 @@ impl World {
             return false;
         }
 
-        let radius = self.widened_of(c, self.lv_int(c, &ENGORGE.radius, lvl));
+        let radius = self.ability_reach(c, Ab::BEX_ENGORGE, self.lv_int(c, &ENGORGE.radius, lvl));
         let dur = self.lv_ticks(c, &ENGORGE.engorge_duration, lvl).max(1) as u16;
         let shield_per = self.lv_int(c, &ENGORGE.shield_per_hero, lvl);
         let _kb_red = self.lv_int(c, &ENGORGE.knockback_reduction, lvl);
@@ -1352,8 +1360,12 @@ impl World {
         };
         let range = self.lv_int(owner, &TENDRIL_STRIKE.strike_cast_range, 0);
         let r_raw = i64::from(
-            self.widened_of(owner, self.lv_int(owner, &TENDRIL_STRIKE.strike_radius, 0))
-                .raw,
+            self.ability_reach(
+                owner,
+                Ab::BEX_TENDRIL_STRIKE,
+                self.lv_int(owner, &TENDRIL_STRIKE.strike_radius, 0),
+            )
+            .raw,
         );
         let (dmg, mad) = (
             self.lv_int(owner, &TENDRIL.damage, 0),
@@ -1754,7 +1766,11 @@ impl World {
             return;
         }
         g.think_acc = 0;
-        let latch_r = self.widened_of(g.caster, self.lv_int(g.caster, &GRASP.latch_range, g.lvl));
+        let latch_r = self.ability_reach(
+            g.caster,
+            Ab::BEX_ELDRITCH_GRASP,
+            self.lv_int(g.caster, &GRASP.latch_range, g.lvl),
+        );
         let mut still = Vec::with_capacity(g.victims.len());
         for v in g.victims.drain(..) {
             let ok = self.alive(v)
@@ -1988,7 +2004,11 @@ impl World {
             };
             let _spd = self.lv_int(c, &SHRIEK.radial_blast_speed, l);
             let _thick = self.lv_int(c, &SHRIEK.radial_blast_wave_thickness, l);
-            let radius = self.widened_of(c, self.lv_int(c, &SHRIEK.radial_blast_radius, l));
+            let radius = self.ability_reach(
+                c,
+                Ab::BEX_SHRIEK,
+                self.lv_int(c, &SHRIEK.radial_blast_radius, l),
+            );
             let damage = base * (100 - pen) / 100;
             for v in self.enemies_in(side, origin, radius, false) {
                 self.magic_hit(c, Ab::BEX_SHRIEK, v, damage);
@@ -2000,7 +2020,11 @@ impl World {
         let speed = self.lv_int(c, &SHRIEK.projectile_speed, l).max(1);
         let start_w = self.lv_int(c, &SHRIEK.projectile_width_start, l);
         let end_w = self
-            .widened_of(c, self.lv_int(c, &SHRIEK.projectile_width_end, l))
+            .ability_reach(
+                c,
+                Ab::BEX_SHRIEK,
+                self.lv_int(c, &SHRIEK.projectile_width_end, l),
+            )
             .to_int();
         let vision = self.lv_int(c, &SHRIEK.projectile_vision, l);
         push_capped(
@@ -2249,7 +2273,11 @@ impl World {
         let Some(side) = self.team.get(c).copied() else {
             return;
         };
-        let radius = self.widened_of(c, self.lv_int(c, &MASS.damage_radius, l));
+        let radius = self.ability_reach(
+            c,
+            Ab::BEX_HOWLING_MASS,
+            self.lv_int(c, &MASS.damage_radius, l),
+        );
         let dmg = (i64::from(self.lv_int(c, &MASS.damage_per_second, l)) * i64::from(rate_ms)
             / 1000) as i32;
         let mad =

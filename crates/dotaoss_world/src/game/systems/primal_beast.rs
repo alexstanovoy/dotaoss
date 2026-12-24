@@ -921,7 +921,7 @@ impl World {
                     let can_split =
                         split_amount >= 2 && splinter_deg > 0 && split_dist < w.distance;
                     let angle_brads = ((splinter_deg.max(0) as u32 * 65_536) / 360) as u16;
-                    let radius = self.widened_units_of(w.owner, w.width);
+                    let radius = self.ability_reach_units(w.owner, Ab::UPROAR, w.width);
                     let rem_dist = (w.distance - split_dist).max(1);
                     let launch_at = self.tick.saturating_add(u32::from(w.delay_ticks));
                     for i in 0..count {

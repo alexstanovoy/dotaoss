@@ -966,7 +966,7 @@ impl World {
             w.pos = next;
             w.distance_left = (w.distance_left - step).max(Fixed::ZERO);
 
-            let half_width = self.widened_of(w.owner, w.radius / 2);
+            let half_width = self.ability_reach(w.owner, AbilityId::TIDAL_WAVE, w.radius / 2);
             let across = Vec2 {
                 x: Fixed { raw: -w.dir.y.raw },
                 y: w.dir.x,

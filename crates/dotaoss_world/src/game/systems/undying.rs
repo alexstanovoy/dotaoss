@@ -200,7 +200,7 @@ impl World {
         lvl: usize,
     ) -> i32 {
         let d = &UNDYING_SOUL_RIP_V;
-        let radius = self.widened_of(u, self.lv_int(u, &d.radius, lvl));
+        let radius = self.ability_reach(u, Ab::SOUL_RIP, self.lv_int(u, &d.radius, lvl));
         let max_units = self.lv_int(u, &d.max_units, lvl).max(0) as usize;
         let dmg_per_unit = self.lv_int(u, &d.damage_per_unit, lvl).max(0);
         if dmg_per_unit == 0 {

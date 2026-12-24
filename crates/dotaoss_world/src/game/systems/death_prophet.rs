@@ -50,8 +50,8 @@ impl World {
         };
         let dmg = self.dp_int(c, r::CRYPT_SWARM_DAMAGE_VALUE, lvl);
         let radii = (
-            self.widened_units_of(c, r::CRYPT_SWARM_START_RADIUS),
-            self.widened_units_of(c, r::CRYPT_SWARM_END_RADIUS),
+            self.ability_reach_units(c, Ab::CRYPT_SWARM, r::CRYPT_SWARM_START_RADIUS),
+            self.ability_reach_units(c, Ab::CRYPT_SWARM, r::CRYPT_SWARM_END_RADIUS),
         );
         let wave = crypt_swarm_wave(c, from, (dx, dy), radii, dmg, sp, st);
         self.spawn_ground_wave(facing, side, wave);
@@ -86,7 +86,11 @@ impl World {
         let Some((pos, spot, team)) = self.validate_point_cast(c, Ab::SILENCE, target, None) else {
             return false;
         };
-        let rad = self.widened_units_of(c, self.dp_int(c, r::DP_SILENCE_RADIUS_VALUE, lvl));
+        let rad = self.ability_reach_units(
+            c,
+            Ab::SILENCE,
+            self.dp_int(c, r::DP_SILENCE_RADIUS_VALUE, lvl),
+        );
         let dur = dotaoss_core::ability_rank_value(&r::DP_SILENCE_DURATION_TICKS, lvl);
         self.spawn_point_tracking(
             c,
@@ -450,7 +454,7 @@ impl World {
     }
 
     fn pick_exorcism_target(&self, own: Entity, team: Team, opos: Vec2) -> Option<Entity> {
-        let rad = self.widened_units_of(own, r::EXORCISM_RADIUS);
+        let rad = self.ability_reach_units(own, Ab::EXORCISM, r::EXORCISM_RADIUS);
         if let Some(f) = self.target_of(own)
             && self.valid_spirit_target(f, team, opos, rad)
         {

@@ -52,8 +52,9 @@ impl World {
         };
         let caster = source.unwrap_or(on);
         let reach = if radius > 0 {
-            self.widened_of(
+            self.ability_reach(
                 caster,
+                ability.id(),
                 self.devour_ability_radius(
                     caster,
                     Some(dotaoss_proto::Inflictor::Ability(ability.id())),

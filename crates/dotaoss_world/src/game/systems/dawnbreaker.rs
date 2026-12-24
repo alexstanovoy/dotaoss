@@ -990,7 +990,7 @@ impl World {
         next: Vec2,
         outbound: bool,
     ) {
-        let reach = self.widened_of(h.owner, h.radius);
+        let reach = self.ability_reach(h.owner, Ab::CELESTIAL_HAMMER, h.radius);
         let hit_list = if outbound {
             &mut h.hit_out
         } else {

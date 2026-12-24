@@ -471,7 +471,7 @@ impl World {
         let Some(at) = self.pos(victim) else {
             return;
         };
-        let radius = self.widened_of(caster, radius);
+        let radius = self.ability_reach(caster, AbilityId::BLINDING_LIGHT, radius);
         let distance = (radius - distance(center, at)).max(rules::units(minimum));
         let resist = self.knockback_resist_bp(caster, victim);
         let scale = (rules::NOMINAL_BP - resist).max(0);
@@ -1008,7 +1008,7 @@ impl World {
     }
 
     fn pull_wisp_targets(&mut self, wisp: &mut WillOWispBeacon) {
-        let radius = self.widened_of(wisp.caster, wisp.radius);
+        let radius = self.ability_reach(wisp.caster, AbilityId::WILL_O_WISP, wisp.radius);
         let query = AreaQuery::enemies(wisp.side, wisp.pos, radius, Pierce::NoBkb)
             .of_kinds(dotaoss_core::UnitTargets::HERO.and(dotaoss_core::UnitTargets::CREEP));
         for enemy in self.area_targets(query) {

@@ -227,7 +227,7 @@ impl World {
             owner: c,
             team,
             pos,
-            radius: self.widened_units_of(c, r::NETHERTOXIN_RADIUS),
+            radius: self.ability_reach_units(c, AbilityId::NETHERTOXIN, r::NETHERTOXIN_RADIUS),
             expand_step: t(r::NETHERTOXIN_RADIUS_INCREASE_VALUE).trunc(),
             expand_interval: t(r::NETHERTOXIN_EXPAND_INTERVAL_VALUE).secs().ticks() as u16,
             expand_elapsed: 0,
@@ -326,7 +326,8 @@ impl World {
             return false;
         };
         let target = self.clamp_cast(c, from, pos, r::NOSE_DIVE_RANGE);
-        let radius = self.widened_units_of(c, r::NOSE_DIVE_CORROSIVE_RADIUS);
+        let radius =
+            self.ability_reach_units(c, AbilityId::NOSE_DIVE, r::NOSE_DIVE_CORROSIVE_RADIUS);
         self.viper.dives.retain(|d| d.owner != c);
         self.viper.dives.push(NoseDiveFlight {
             owner: c,
@@ -358,7 +359,8 @@ impl World {
                 && !self.wears_illusion(v)
                 && self.passive_active(v, AbilityId::CORROSIVE_SKIN)
                 && unit_ok;
-            let max_r = self.widened_of(v, r::CORROSIVE_SKIN_MAX_RANGE);
+            let max_r =
+                self.ability_reach(v, AbilityId::CORROSIVE_SKIN, r::CORROSIVE_SKIN_MAX_RANGE);
             if ok
                 && let (Some(vp), Some(ap)) = (self.pos(v), self.pos(by))
                 && vp.within(ap, max_r)
@@ -386,7 +388,7 @@ impl World {
         let sr = t(r::CORROSIVE_SKIN_SCEPTER_RADIUS_VALUE).trunc();
         if sr > 0
             && let (Some(vp), Some(ap)) = (self.pos(viper), self.pos(on))
-            && vp.within(ap, self.widened_of(viper, sr))
+            && vp.within(ap, self.ability_reach(viper, AbilityId::CORROSIVE_SKIN, sr))
         {
             slow *= t(r::CORROSIVE_SKIN_SCEPTER_MULT_VALUE).trunc().max(1);
         }

@@ -189,7 +189,9 @@ impl World {
             return false;
         };
         let radius = self.lv_int(caster, &SHREDDER_WHIRLING_DEATH_V.whirling_radius, level);
-        let widened_r = self.widened_of(caster, radius).to_int();
+        let widened_r = self
+            .ability_reach(caster, AbilityId::WHIRLING_DEATH, radius)
+            .to_int();
         let trees_felled = self.fell_trees_along(origin, origin, widened_r, caster);
 
         let base_dmg = self.lv_int(caster, &SHREDDER_WHIRLING_DEATH_V.whirling_damage, level);
@@ -828,8 +830,11 @@ impl World {
         let Some(tr) = self.transform.get(cone.caster).copied() else {
             return Vec::new();
         };
-        let len = self.widened_of(cone.caster, cone.length);
-        let half_w = self.widened_of(cone.caster, cone.width).to_int() / 2;
+        let len = self.ability_reach(cone.caster, AbilityId::FLAMETHROWER, cone.length);
+        let half_w = self
+            .ability_reach(cone.caster, AbilityId::FLAMETHROWER, cone.width)
+            .to_int()
+            / 2;
         let end = dotaoss_core::point_ahead(tr.pos, tr.facing, len);
         let pad = i64::from(rules::units(half_w).raw);
         let forward_x = i128::from(end.x.raw) - i128::from(tr.pos.x.raw);
@@ -982,13 +987,17 @@ impl World {
         let previous = saw.pos;
         let next = move_towards(previous, toward, step_per_tick(saw.speed));
         saw.pos = next;
-        let radius = self.widened_of(saw.caster, saw.radius).to_int();
+        let radius = self
+            .ability_reach(saw.caster, AbilityId::CHAKRAM, saw.radius)
+            .to_int();
         self.fell_trees_along(previous, next, radius, saw.caster);
         self.chakram_pass_hits(saw, previous, next, radius);
     }
 
     fn tick_stationary_chakram(&mut self, saw: &mut ChakramSaw) {
-        let break_radius = self.widened_of(saw.caster, saw.break_distance).to_int();
+        let break_radius = self
+            .ability_reach(saw.caster, AbilityId::CHAKRAM, saw.break_distance)
+            .to_int();
         let too_far = self
             .pos(saw.caster)
             .is_some_and(|pos| dist_units(pos, saw.pos) > break_radius);
@@ -1022,7 +1031,7 @@ impl World {
         self.fell_trees_along(
             saw.pos,
             saw.pos,
-            self.widened_units_of(saw.caster, saw.radius),
+            self.ability_reach_units(saw.caster, AbilityId::CHAKRAM, saw.radius),
             saw.caster,
         );
         let damage = saw.dps * i32::from(interval) / rules::TICKS_PER_SECOND as i32;

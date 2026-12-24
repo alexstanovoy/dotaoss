@@ -755,7 +755,8 @@ impl World {
                             .enumerate()
                             .any(|(i, s)| s.unit == Some(u) && (assists & (1u16 << i)) != 0)
                         || self.pos(u).is_some_and(|p| {
-                            dist_units(p, fallen_pos) <= self.widened_of(u, aoe).to_int()
+                            dist_units(p, fallen_pos)
+                                <= self.ability_reach(u, AbilityId::GALVANIZED, aoe).to_int()
                         }))
             })
             .collect();
@@ -867,7 +868,9 @@ impl World {
         } else {
             self.lv_int(caster, &data.static_remnant_vision_radius_day, lvl)
         };
-        self.widened_of(caster, base).to_int().max(1)
+        self.ability_reach(caster, AbilityId::STATIC_REMNANT, base)
+            .to_int()
+            .max(1)
     }
 
     fn ball_lightning_vision_radius(&self, caster: Entity, idx: usize) -> i32 {
@@ -876,7 +879,9 @@ impl World {
             &STORM_SPIRIT_BALL_LIGHTNING_V.ball_lightning_vision_radius,
             idx,
         );
-        self.widened_of(caster, base).to_int().max(1)
+        self.ability_reach(caster, AbilityId::BALL_LIGHTNING, base)
+            .to_int()
+            .max(1)
     }
 
     fn tick_static_remnants(&mut self) {
@@ -958,7 +963,9 @@ impl World {
                         self.ball_lightning_vision_radius(zip.caster, usize::from(zip.level));
                     self.add_fow_viewer(side, next, vis_r, 1);
                 }
-                let tree_radius = self.widened_of(zip.caster, zip.aoe).to_int();
+                let tree_radius = self
+                    .ability_reach(zip.caster, AbilityId::BALL_LIGHTNING, zip.aoe)
+                    .to_int();
                 self.fell_trees_along(from, next, tree_radius, zip.caster);
 
                 zip.distance_traveled = zip.distance_traveled.saturating_add(step);

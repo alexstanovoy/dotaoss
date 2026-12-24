@@ -1429,7 +1429,7 @@ impl World {
                 triggered.push(stone.pos);
             }
         }
-        let reach = self.widened_of(clock.source, radius);
+        let reach = self.ability_reach(clock.source, AbilityId::MAGNETIZE, radius);
         let self_hull = self.hull.get(clock.source).map_or(Fixed::ZERO, |h| h.bound);
         for at in triggered {
             self.grant_stone_used_buff(clock.source);

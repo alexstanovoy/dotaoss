@@ -1603,7 +1603,7 @@ impl World {
             return false;
         };
         let damage = self.neutral_value(source, def, "damage");
-        let reach = self.widened_of(source, def.value_int("range"));
+        let reach = self.item_reach(source, def.value_int("range"));
         let count = def.value_int("max_targets").max(1) as usize;
         let slow = ModifierKind::stat_mod(
             EffectId::STORMCRAFTER_SLOW,
@@ -1748,7 +1748,7 @@ impl World {
             .pos(caster)
             .and_then(|from| self.land_neutral_relocation(caster, from, at))
             .unwrap_or(at);
-        let reach = self.widened_of(caster, def.value_int("impact_radius"));
+        let reach = self.item_reach(caster, def.value_int("impact_radius"));
         let stun_ticks = def.value_ticks("stun_duration").max(1);
         let burn_ticks = def.value_ticks("burn_duration").max(1);
         let impact = [

@@ -1263,8 +1263,9 @@ impl World {
             ability,
             level: leap.level,
         };
-        let reach = self.widened_of(
+        let reach = self.ability_reach(
             caster,
+            cast.ability.id(),
             self.devour_ability_radius(caster, cast.inflictor(), radius),
         );
         for foe in self.foes_within(caster, at, reach) {

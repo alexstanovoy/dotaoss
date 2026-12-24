@@ -234,7 +234,7 @@ impl World {
         {
             return;
         }
-        let reach = self.widened_of(proj.owner, impact.radius);
+        let reach = self.ability_reach(proj.owner, AbilityId::FORTUNES_END, impact.radius);
         let candidates = self.candidates();
         let mut targets: Vec<_> = self
             .near(proj.owner, impact_pos, reach, &candidates)

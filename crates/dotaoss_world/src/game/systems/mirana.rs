@@ -324,7 +324,9 @@ impl World {
                 as u16,
             base_damage: value(&arrow.ability_damage),
             bonus_damage: value(&arrow.arrow_bonus_damage),
-            vision_radius: self.widened_of(caster, value(&arrow.arrow_vision)).to_int(),
+            vision_radius: self
+                .ability_reach(caster, Ab::SACRED_ARROW, value(&arrow.arrow_vision))
+                .to_int(),
             impact_vision_ticks: ticks(&arrow.ability_duration),
             scepter_radius,
             scepter_starstorm_pct,

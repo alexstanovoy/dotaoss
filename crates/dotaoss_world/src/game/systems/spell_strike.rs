@@ -143,8 +143,9 @@ impl World {
         let Some(spot) = self.spot_towards(cast.caster, aim, reach) else {
             return false;
         };
-        let area = self.widened_of(
+        let area = self.ability_reach(
             cast.caster,
+            cast.ability.id(),
             self.devour_ability_radius(
                 cast.caster,
                 cast.inflictor(),
@@ -312,8 +313,9 @@ impl World {
             -step * (i32::from(lines) - 1) / 2
         };
         let width = self
-            .widened_of(
+            .ability_reach(
                 cast.caster,
+                cast.ability.id(),
                 self.devour_ability_radius(cast.caster, cast.inflictor(), width),
             )
             .to_int();
@@ -323,8 +325,9 @@ impl World {
                 | NeutralAbility::TendrilsOfTheDeep
                 | NeutralAbility::CongregationsOfTheDeep
         ) {
-            self.widened_of(
+            self.ability_reach(
                 cast.caster,
+                cast.ability.id(),
                 self.devour_ability_radius(cast.caster, cast.inflictor(), length),
             )
             .to_int()
@@ -514,12 +517,14 @@ impl World {
                 distance,
                 speed: rules::units(speed),
                 travelled: Fixed::ZERO,
-                start_radius: self.widened_of(
+                start_radius: self.ability_reach(
                     cast.caster,
+                    cast.ability.id(),
                     self.devour_ability_radius(cast.caster, cast.inflictor(), start_radius),
                 ),
-                end_radius: self.widened_of(
+                end_radius: self.ability_reach(
                     cast.caster,
+                    cast.ability.id(),
                     self.devour_ability_radius(cast.caster, cast.inflictor(), end_radius),
                 ),
                 damage: at_level(&damage, cast.level),

@@ -85,7 +85,7 @@ impl World {
             self.spawn_tracking_projectile(from, side, make(on, target_pos, true));
         }
         if base_aoe > 0 {
-            let radius = self.widened_of(caster, base_aoe);
+            let radius = self.ability_reach(caster, AbilityId::SHADOW_STRIKE, base_aoe);
             for other in self.area_targets(
                 AreaQuery::enemies(side, target_pos, radius, Pierce::Bkb).seen_by(side),
             ) {
@@ -291,7 +291,7 @@ impl World {
         let Some(side) = self.team.get(caster).copied() else {
             return;
         };
-        let radius = self.widened_of(caster, base_aoe);
+        let radius = self.ability_reach(caster, AbilityId::QOP_BLINK, base_aoe);
         let ab = AbilityId::QOP_BLINK;
         let sil = ModifierKind::Control {
             control: Control::Silence,
@@ -327,7 +327,11 @@ impl World {
         let Some(side) = self.team.get(caster).copied() else {
             return;
         };
-        let radius = self.widened_of(caster, rules::SCREAM_OF_PAIN_RADIUS);
+        let radius = self.ability_reach(
+            caster,
+            AbilityId::SCREAM_OF_PAIN,
+            rules::SCREAM_OF_PAIN_RADIUS,
+        );
         let damage = self
             .talented(caster, rules::SCREAM_OF_PAIN_DAMAGE_VALUE, level)
             .int();
@@ -417,14 +421,21 @@ impl World {
             rules::SONIC_WAVE_SPEED,
             WaveShape::ExpandingCone {
                 start_radius: rules::SONIC_WAVE_STARTING_AOE,
-                end_radius: self.widened_units_of(caster, rules::SONIC_WAVE_FINAL_AOE),
+                end_radius: self.ability_reach_units(
+                    caster,
+                    AbilityId::SONIC_WAVE,
+                    rules::SONIC_WAVE_FINAL_AOE,
+                ),
             },
             WavePayload::SonicWave {
                 total_damage: self
                     .talented(caster, rules::SONIC_WAVE_DAMAGE_VALUE, level)
                     .int(),
-                knockback_distance: self
-                    .widened_units_of(caster, rules::SONIC_WAVE_KNOCKBACK_DISTANCE),
+                knockback_distance: self.ability_reach_units(
+                    caster,
+                    AbilityId::SONIC_WAVE,
+                    rules::SONIC_WAVE_KNOCKBACK_DISTANCE,
+                ),
                 knockback_ticks: kb_ticks,
                 tick_rate_ticks: rate,
             },
@@ -546,8 +557,8 @@ impl World {
             return (i64::from(rules::SUCCUBUS_FAR_LIFESTEAL_PCT), 1);
         };
         let distance = from.distance_squared(to).isqrt();
-        let close = self.widened_of(caster, rules::SUCCUBUS_CLOSE_RADIUS);
-        let far = self.widened_of(caster, rules::SUCCUBUS_MAX_RADIUS);
+        let close = self.ability_reach(caster, AbilityId::SUCCUBUS, rules::SUCCUBUS_CLOSE_RADIUS);
+        let far = self.ability_reach(caster, AbilityId::SUCCUBUS, rules::SUCCUBUS_MAX_RADIUS);
         dotaoss_core::heroes::queen_of_pain::formulas::succubus_lifesteal_pct_ratio(
             distance,
             i64::from(close.raw),

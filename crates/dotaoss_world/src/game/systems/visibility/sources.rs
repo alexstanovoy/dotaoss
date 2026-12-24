@@ -175,7 +175,8 @@ impl World {
                         return Some((
                             side,
                             at,
-                            self.widened_units_of(proj.owner, rules::STORM_BOLT_VISION_RADIUS),
+                            self.aoe_bonus(proj.owner)
+                                .widen_units(rules::STORM_BOLT_VISION_RADIUS),
                             true,
                         ));
                     }

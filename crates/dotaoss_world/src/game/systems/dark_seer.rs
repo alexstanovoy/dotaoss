@@ -412,7 +412,11 @@ impl World {
         else {
             return false;
         };
-        let width = self.widened_of(caster, self.lv_int(caster, &WALL_OF_REPLICA_V.width, level));
+        let width = self.ability_reach(
+            caster,
+            Ab::WALL_OF_REPLICA,
+            self.lv_int(caster, &WALL_OF_REPLICA_V.width, level),
+        );
         let (start, end) = super::cast_helpers::wall_endpoints(center, normal, width);
         let duration = self
             .lv_ticks(caster, &WALL_OF_REPLICA_V.duration, level)

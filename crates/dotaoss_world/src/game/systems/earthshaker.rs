@@ -212,7 +212,7 @@ impl World {
             return;
         };
         let idx = usize::from(lvl - 1);
-        let radius = self.widened_of(caster, rules::AFTERSHOCK_RANGE);
+        let radius = self.ability_reach(caster, AbilityId::AFTERSHOCK, rules::AFTERSHOCK_RANGE);
         let dmg = self
             .talented(caster, rules::AFTERSHOCK_DAMAGE_VALUE, idx)
             .trunc();
@@ -352,8 +352,8 @@ impl World {
         let damage = slugger_body_damage(lvl, vkind == UnitKind::Hero, max_hp);
         let (dx, dy, facing) = unit_dir_milli(kpos, vpos, self.facing_of(killer));
         let geom = (
-            self.widened_units_of(killer, rules::SLUGGER_WIDTH),
-            self.widened_units_of(killer, rules::SLUGGER_VISION),
+            self.ability_reach_units(killer, AbilityId::SLUGGER, rules::SLUGGER_WIDTH),
+            self.ability_reach_units(killer, AbilityId::SLUGGER, rules::SLUGGER_VISION),
         );
 
         let mut struck = Vec::new();

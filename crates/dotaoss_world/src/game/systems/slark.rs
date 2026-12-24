@@ -17,7 +17,10 @@ impl World {
             return false;
         }
         let total = self.tal_i32(c, rules::DARK_PACT_TOTAL_DAMAGE_VALUE, lvl);
-        let rad = self.widened_of(c, rules::DARK_PACT_RADIUS).to_int().max(0) as u16;
+        let rad = self
+            .ability_reach(c, AbilityId::DARK_PACT, rules::DARK_PACT_RADIUS)
+            .to_int()
+            .max(0) as u16;
         let kind = SlarkState::dark_pact_mod(total, rad);
         self.put_mod(c, kind, c, AbilityId::DARK_PACT, None);
         true
@@ -191,7 +194,11 @@ impl World {
             .get(fallen)
             .map_or_else(Vec::new, SlarkState::essence_sources);
         for s in slarks {
-            let rad = self.widened_of(s, rules::ESSENCE_SHIFT_STEAL_RADIUS);
+            let rad = self.ability_reach(
+                s,
+                AbilityId::ESSENCE_SHIFT,
+                rules::ESSENCE_SHIFT_STEAL_RADIUS,
+            );
             let near =
                 self.alive(s) && fpos.zip(self.pos(s)).is_some_and(|(a, b)| a.within(b, rad));
             if killer != Some(s) && !near {
@@ -252,7 +259,9 @@ impl World {
             owner: c,
             team,
             pos: at,
-            radius: self.widened_of(c, rules::DEPTH_SHROUD_RADIUS).to_int(),
+            radius: self
+                .ability_reach(c, AbilityId::DEPTH_SHROUD, rules::DEPTH_SHROUD_RADIUS)
+                .to_int(),
             ticks_left: rules::DEPTH_SHROUD_DURATION_TICKS,
             bonus_as: self
                 .tal_i32(c, rules::SHADOW_DANCE_ATTACK_SPEED_VALUE, 0)

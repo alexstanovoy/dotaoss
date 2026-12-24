@@ -96,8 +96,8 @@ impl World {
             (fire.origin, fire.origin + fire.dir, fire.team),
             (fire.distance, speed),
             (
-                self.widened_units_of(fire.owner, fire.start_radius),
-                self.widened_units_of(fire.owner, fire.end_radius),
+                self.ability_reach_units(fire.owner, Ab::DUAL_BREATH, fire.start_radius),
+                self.ability_reach_units(fire.owner, Ab::DUAL_BREATH, fire.end_radius),
             ),
             spell,
             true,
@@ -117,7 +117,7 @@ impl World {
         let dir = direction_or_facing(self, caster, from, to);
         let end = clamp_to_map(advance_along(from, dir, rules::units(range.max(1))));
         let path_radius = self.lv_int(caster, &ICE_PATH_V.path_radius, level);
-        let radius = self.widened_units_of(caster, path_radius);
+        let radius = self.ability_reach_units(caster, Ab::ICE_PATH, path_radius);
         let delay_ticks = self
             .lv_ticks(caster, &ICE_PATH_V.path_delay, level)
             .min(u32::from(u16::MAX)) as u16;
@@ -370,7 +370,7 @@ impl World {
             victims.push(primary);
         }
         // Also hit enemy buildings within radius.
-        let reach = self.widened_of(caster, radius);
+        let reach = self.ability_reach(caster, Ab::LIQUID_FIRE, radius);
         for entity in self.entities.iter() {
             let hull = self.hull.get(entity).map_or(Fixed::ZERO, |h| h.bound);
             if !victims.contains(&entity)
@@ -512,7 +512,7 @@ impl World {
         let dir = direction_or_facing(self, caster, from, to);
         let end = clamp_to_map(advance_along(from, dir, rules::units(range.max(1))));
         let path_width = self.lv_int(caster, &MACROPYRE_V.path_width, level);
-        let half_width = self.widened_units_of(caster, (path_width / 2).max(1));
+        let half_width = self.ability_reach_units(caster, Ab::MACROPYRE, (path_width / 2).max(1));
 
         let dur_ticks = self
             .lv_ticks(caster, &MACROPYRE_V.duration, level)
@@ -597,8 +597,8 @@ impl World {
             (f.origin, f.origin + f.dir, f.team),
             (f.distance, f.speed),
             (
-                self.widened_units_of(f.owner, f.start_radius),
-                self.widened_units_of(f.owner, f.end_radius),
+                self.ability_reach_units(f.owner, Ab::DUAL_BREATH, f.start_radius),
+                self.ability_reach_units(f.owner, Ab::DUAL_BREATH, f.end_radius),
             ),
             spell,
             true,

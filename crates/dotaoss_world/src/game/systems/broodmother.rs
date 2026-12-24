@@ -606,7 +606,10 @@ impl World {
                 .pos(holder)
                 .zip(self.pos(killer))
                 .is_some_and(|(at, killer_pos)| {
-                    at.within(killer_pos, self.widened_of(holder, radius))
+                    at.within(
+                        killer_pos,
+                        self.ability_reach(holder, AbilityId::SPIDERS_MILK, radius),
+                    )
                 });
         if !killer_near {
             return;
@@ -813,9 +816,12 @@ impl World {
             .filter_map(|&Spiderling { unit, owner, .. }| {
                 (owner == caster
                     && self.alive(unit)
-                    && self
-                        .pos(unit)
-                        .is_some_and(|at| at.within(pos, self.widened_of(caster, radius))))
+                    && self.pos(unit).is_some_and(|at| {
+                        at.within(
+                            pos,
+                            self.ability_reach(caster, AbilityId::INSATIABLE_HUNGER, radius),
+                        )
+                    }))
                 .then_some(unit)
             })
             .collect();

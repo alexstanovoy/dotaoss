@@ -302,7 +302,7 @@ impl World {
 
     pub(crate) fn resolve_radius(&self, caster: Entity, radius: Radius) -> Fixed {
         match radius {
-            Radius::Raw(raw) => self.widened_of(caster, raw),
+            Radius::Raw(raw) => self.aoe_bonus(caster).widen(raw),
             Radius::Widened(widened) => dotaoss_core::rules::units(widened),
         }
     }

@@ -135,7 +135,7 @@ impl World {
             return;
         }
         let marker = self.spawn_placed(at, dotaoss_proto::Angle::default(), side);
-        let reach = self.widened_of(caster, rad);
+        let reach = self.ability_reach(caster, AbilityId::ARC_LIGHTNING, rad);
         self.chain.insert(
             marker,
             crate::game::Chain {

@@ -281,7 +281,11 @@ impl World {
             team,
             centers,
             next_hits: Vec::new(),
-            radius: self.widened_of(caster, self.lv_int(caster, &data.latch_range, lvl)),
+            radius: self.ability_reach(
+                caster,
+                Ab::NATURES_GRASP,
+                self.lv_int(caster, &data.latch_range, lvl),
+            ),
             vision: self.lv_aoe(caster, &data.latch_vision, lvl),
             damage: Fixed::from_ratio(
                 self.lv_int(caster, &data.damage_per_second, lvl) * NATURES_GRASP_INTERVAL.0 as i32,
@@ -371,7 +375,7 @@ impl World {
 
     fn leech_allies_near(&self, caster: Entity, center: Vec2, radius: i32) -> Vec<Entity> {
         let mut allies = Vec::new();
-        let reach = self.widened_of(caster, radius);
+        let reach = self.ability_reach(caster, Ab::LEECH_SEED, radius);
         self.bodies.near(center, reach, |body| {
             let unit = body.entity;
             if self.alive(unit)
@@ -526,7 +530,7 @@ impl World {
             }
             _ => return out,
         };
-        let reach = self.widened_of(caster, aoe_r);
+        let reach = self.ability_reach(caster, Ab::LIVING_ARMOR, aoe_r);
         for u in self.entities.iter() {
             if !self.is_living_armor_target(side, u) {
                 continue;
@@ -986,7 +990,11 @@ impl World {
     }
 
     fn near_guise_tree(&self, unit: Entity) -> bool {
-        let reach = self.widened_of(unit, self.lv_int(unit, &TREANT_NATURES_GUISE_V.radius, 0));
+        let reach = self.ability_reach(
+            unit,
+            Ab::NATURES_GUISE,
+            self.lv_int(unit, &TREANT_NATURES_GUISE_V.radius, 0),
+        );
         self.pos(unit)
             .is_some_and(|at| self.has_standing_tree_within(at, reach))
     }

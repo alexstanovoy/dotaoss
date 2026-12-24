@@ -623,7 +623,7 @@ impl World {
             let next = move_towards(prev, sh.target_pos, sh.speed_per_tick);
             sh.pos = next;
 
-            let reach = self.widened_of(sh.owner, sh.width);
+            let reach = self.ability_reach(sh.owner, Ab::ICE_SHARDS, sh.width);
             let candidates = self.take_entity_snapshot();
             for other in candidates.iter().copied() {
                 if sh.hit.contains(&other) || !self.valid_area_enemy(sh.team, other, true) {
@@ -764,7 +764,7 @@ impl World {
 
             let grown = (i64::from(ball.grow_rate_per_sec) * i64::from(ball.rolled_ticks)
                 / i64::from(rules::TICKS_PER_SECOND)) as i32;
-            let cur_radius = self.widened_of(ball.owner, ball.radius + grown);
+            let cur_radius = self.ability_reach(ball.owner, Ab::SNOWBALL, ball.radius + grown);
             let dmg = ball.base_damage + ball.damage_bonus * ally_count;
             let stun = ball.base_stun_ticks + ball.stun_bonus_ticks * (ally_count as u32);
 
@@ -884,8 +884,8 @@ impl World {
                     } else {
                         return None;
                     };
-                    let reach =
-                        self.widened_of(ball.owner, ball.grab_radius) + self.area_bound(ally);
+                    let reach = self.ability_reach(ball.owner, Ab::SNOWBALL, ball.grab_radius)
+                        + self.area_bound(ally);
                     (ball.passengers.len() < MAX_SNOWBALL_PASSENGERS
                         && self.pos(ally).is_some_and(|at| at.within(ball.pos, reach)))
                     .then_some((

@@ -73,8 +73,8 @@ impl World {
             (from, to, side),
             (range, speed),
             (
-                self.widened_units_of(dk, start_r),
-                self.widened_units_of(dk, end_r),
+                self.ability_reach_units(dk, Ab::BREATHE_FIRE, start_r),
+                self.ability_reach_units(dk, Ab::BREATHE_FIRE, end_r),
             ),
             spell,
             true,

@@ -55,7 +55,7 @@ impl World {
         let dur = self.lv_ticks(caster, &WARLOCK_FATAL_BONDS_V.duration, level);
         let search_aoe = self.lv_int(caster, &WARLOCK_FATAL_BONDS_V.search_aoe, level);
 
-        let reach = self.widened_of(caster, search_aoe);
+        let reach = self.ability_reach(caster, AbilityId::FATAL_BONDS, search_aoe);
         let linked = self.units_to_bond(uc.side, uc.target, reach, max_count);
         let group_id = self
             .modifiers

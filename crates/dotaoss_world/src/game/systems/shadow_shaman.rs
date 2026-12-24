@@ -77,12 +77,14 @@ impl World {
             return;
         }
         let max_targets = self.lv_int(caster, &ETHER_SHOCK_V.targets, level).max(1) as usize;
-        let start_r = self.widened_of(
+        let start_r = self.ability_reach(
             caster,
+            Ab::ETHER_SHOCK,
             self.lv_int(caster, &ETHER_SHOCK_V.start_radius, level),
         );
-        let end_r = self.widened_of(
+        let end_r = self.ability_reach(
             caster,
+            Ab::ETHER_SHOCK,
             self.lv_int(caster, &ETHER_SHOCK_V.end_radius, level),
         );
         let end_dist = rules::units(self.lv_int(caster, &ETHER_SHOCK_V.end_distance, level));
@@ -708,7 +710,7 @@ impl World {
             for mut f in flights {
                 f.pos = move_towards(f.pos, f.target_pos, f.speed_per_tick);
                 if f.pos == f.target_pos {
-                    let reach = self.widened_of(f.owner, f.impact_radius);
+                    let reach = self.ability_reach(f.owner, Ab::URNACONDA, f.impact_radius);
                     let victims: Vec<Entity> = self
                         .entities
                         .iter()

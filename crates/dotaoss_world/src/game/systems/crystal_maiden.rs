@@ -80,7 +80,7 @@ impl World {
         if !self.alive(cm) {
             return false;
         }
-        let ru = self.widened_units_of(cm, r::CRYSTAL_NOVA_RADIUS);
+        let ru = self.ability_reach_units(cm, Ab::CRYSTAL_NOVA, r::CRYSTAL_NOVA_RADIUS);
         let dmg = self.talented(cm, r::CRYSTAL_NOVA_DAMAGE_VALUE, lvl).trunc();
         let ms = dotaoss_core::ability_rank_value(&r::CRYSTAL_NOVA_MOVE_SLOW_PCT, lvl);
         let atk = dotaoss_core::ability_rank_value(&r::CRYSTAL_NOVA_ATTACK_SLOW, lvl);
@@ -300,9 +300,9 @@ impl World {
         if due <= done {
             return;
         }
-        let exp_r = self.widened_of(cm, r::FREEZING_FIELD_EXPLOSION_RADIUS);
+        let exp_r = self.ability_reach(cm, Ab::FREEZING_FIELD, r::FREEZING_FIELD_EXPLOSION_RADIUS);
         let min_d = r::FREEZING_FIELD_MIN_DIST;
-        let max_d = self.widened_units_of(cm, r::FREEZING_FIELD_MAX_DIST);
+        let max_d = self.ability_reach_units(cm, Ab::FREEZING_FIELD, r::FREEZING_FIELD_MAX_DIST);
         let span = (max_d - min_d).max(1) as u32;
         let mut choice = self.spell_choice(cm, 0);
         while done < due {
@@ -336,7 +336,7 @@ impl World {
         let enemies = self.area_targets(AreaQuery::enemies(
             side,
             at,
-            self.widened_of(cm, r::FREEZING_FIELD_RADIUS),
+            self.ability_reach(cm, Ab::FREEZING_FIELD, r::FREEZING_FIELD_RADIUS),
             Pierce::NoBkb,
         ));
         let slow = [
@@ -403,7 +403,8 @@ impl World {
         self.disjoint(cm);
         let clone = self.spawn_body(&dotaoss_core::CRYSTAL_CLONE_UNIT, side, from);
         self.give_hull(clone, &dotaoss_core::CRYSTAL_CLONE_UNIT);
-        let radius = self.widened_units_of(cm, r::CRYSTAL_CLONE_FROSTBITE_RADIUS);
+        let radius =
+            self.ability_reach_units(cm, Ab::CRYSTAL_CLONE, r::CRYSTAL_CLONE_FROSTBITE_RADIUS);
         let dur = r::CRYSTAL_CLONE_DURATION_TICKS;
         let statue = Mk::CrystalCloneStatue {
             radius,
@@ -525,7 +526,8 @@ impl World {
                     return None;
                 }
                 let (at, side) = (self.pos(cm)?, self.team.get(cm).copied()?);
-                let prox = self.widened_of(cm, r::BRILLIANCE_AURA_PROX_RADIUS);
+                let prox =
+                    self.ability_reach(cm, Ab::BRILLIANCE_AURA, r::BRILLIANCE_AURA_PROX_RADIUS);
                 Some((cm, lvl, at, side, prox))
             })
             .collect();

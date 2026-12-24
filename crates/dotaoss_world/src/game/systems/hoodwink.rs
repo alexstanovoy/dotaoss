@@ -566,7 +566,7 @@ impl World {
         lvl: usize,
         stun_override: Option<u32>,
     ) {
-        let widened_r = self.widened_of(caster, radius);
+        let widened_r = self.ability_reach(caster, Ab::HOODWINK_BUSHWHACK, radius);
         if self.trees.nearest(center, widened_r).is_none() {
             return;
         }

@@ -268,7 +268,7 @@ impl World {
         radius: i32,
         out: &mut AreaTargets,
     ) {
-        let reach = self.widened_of(caster, radius);
+        let reach = self.ability_reach(caster, Ab::FLAMEBREAK, radius);
         for other in self.entities.iter() {
             if !self.alive(other)
                 || self.team.get(other).is_none_or(|&t| t == side)
@@ -365,7 +365,7 @@ impl World {
         for v in self.walking_area_targets(AreaQuery::enemies(
             side,
             at,
-            self.widened_of(caster, radius),
+            self.ability_reach(caster, Ab::FLAMEBREAK, radius),
             Pierce::Bkb,
         )) {
             if dmg_impact > 0 {
@@ -419,7 +419,7 @@ impl World {
             owner: caster,
             team,
             path: drawn.unwrap_or_default(),
-            radius: self.widened_of(caster, self.lv_int(caster, &data.radius, lvl)),
+            radius: self.ability_reach(caster, Ab::FIREFLY, self.lv_int(caster, &data.radius, lvl)),
             tree_radius,
             damage: self.lv_int(caster, &data.damage_per_second, lvl) * interval as i32
                 / r::TICKS_PER_SECOND as i32,

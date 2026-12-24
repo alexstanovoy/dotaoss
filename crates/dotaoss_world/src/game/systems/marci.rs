@@ -539,7 +539,7 @@ impl World {
             self.fell_trees_along(
                 landing,
                 landing,
-                self.widened_units_of(push.source, radius),
+                self.ability_reach_units(push.source, Ab::MARCI_DISPOSE, radius),
                 push.source,
             );
             Mk::stat_mod(

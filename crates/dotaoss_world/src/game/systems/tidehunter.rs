@@ -94,7 +94,7 @@ impl World {
                 return false;
             };
             let (dx, dy, wf) = unit_dir_milli(orig, spot, face);
-            let aoe = self.widened_units_of(c, r::GUSH_SCEPTER_AOE);
+            let aoe = self.ability_reach_units(c, Ab::GUSH, r::GUSH_SCEPTER_AOE);
             let pay = WavePayload::GushWave { gush };
             let sh = WaveShape::Line { half_width: aoe };
             let (dist, spd) = (r::GUSH_SCEPTER_RANGE, r::GUSH_SCEPTER_SPEED);
@@ -309,7 +309,7 @@ impl World {
                 .secs()
                 .ticks(),
         };
-        let max_d = self.widened_units_of(c, r::RAVAGE_RADIUS);
+        let max_d = self.ability_reach_units(c, Ab::RAVAGE, r::RAVAGE_RADIUS);
         let sh = WaveShape::ExpandingRing;
         let w = GroundWave::new(c, orig, (1000, 0), max_d, r::RAVAGE_SPEED, sh, pay);
         self.spawn_ground_wave(face, side, w);

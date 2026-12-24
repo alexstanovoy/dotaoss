@@ -689,8 +689,9 @@ impl World {
         if debuffed_by_stealer {
             return true;
         }
-        let range = self.widened_of(
+        let range = self.ability_reach(
             stealer,
+            AbilityId::BRAIN_DRAIN,
             self.lv_int(
                 stealer,
                 &SILENCER_BRAIN_DRAIN_V.permanent_int_steal_range,

@@ -573,7 +573,9 @@ impl World {
             let clamped = clamp_to_map(raw_next);
             tr.pos = clamped;
             tr.ticks_traveled = tr.ticks_traveled.saturating_add(1);
-            let vis_r = self.widened_of(tr.owner, tr.sight_radius).to_int();
+            let vis_r = self
+                .ability_reach(tr.owner, Ab::ICE_BLAST, tr.sight_radius)
+                .to_int();
             if vis_r > 0 {
                 self.add_fow_viewer(tr.team, clamped, vis_r, 2);
             }
@@ -599,12 +601,14 @@ impl World {
             let prev = hail.pos;
             let next = move_towards(prev, hail.target_pos, hail.speed_per_tick);
             hail.pos = next;
-            let vis_r = self.widened_of(hail.owner, hail.sight_radius).to_int();
+            let vis_r = self
+                .ability_reach(hail.owner, Ab::ICE_BLAST, hail.sight_radius)
+                .to_int();
             if vis_r > 0 {
                 self.add_fow_viewer(hail.team, next, vis_r, 2);
             }
             // Apply Frostbitten to enemies along the hail's flight path (pierces BKB).
-            let path_reach = self.widened_of(hail.owner, hail.path_radius);
+            let path_reach = self.ability_reach(hail.owner, Ab::ICE_BLAST, hail.path_radius);
             let candidates = self.take_entity_snapshot();
             for other in candidates.iter().copied() {
                 if hail.path_hit.contains(&other) || !self.valid_area_enemy(hail.team, other, true)
@@ -650,7 +654,9 @@ impl World {
     }
 
     fn detonate_ice_blast(&mut self, hail: &IceBlastHail) {
-        let vis_r = self.widened_of(hail.owner, hail.sight_radius).to_int();
+        let vis_r = self
+            .ability_reach(hail.owner, Ab::ICE_BLAST, hail.sight_radius)
+            .to_int();
         if vis_r > 0 {
             self.add_fow_viewer(hail.team, hail.target_pos, vis_r, 120);
         }
@@ -696,7 +702,9 @@ impl World {
         if vz.remaining_ticks == 0 {
             return false;
         }
-        let vis_r = self.widened_of(vz.owner, vz.vision_radius).to_int();
+        let vis_r = self
+            .ability_reach(vz.owner, Ab::ICE_VORTEX, vz.vision_radius)
+            .to_int();
         if vis_r > 0 {
             self.add_fow_viewer(vz.team, vz.center, vis_r, 2);
         }

@@ -426,7 +426,11 @@ impl World {
         };
         let facing = dotaoss_core::facing_towards(from, to);
         let count = eggs.count.clamp(1, 2);
-        let radius = self.widened_of(cast.caster, at_level(&eggs.radius, cast.level));
+        let radius = self.ability_reach(
+            cast.caster,
+            cast.ability.id(),
+            at_level(&eggs.radius, cast.level),
+        );
         for index in 0..count {
             let offset = (2 * index + 1 - count) * eggs.spread_degrees * 65_536 / 720;
             let direction = Angle {

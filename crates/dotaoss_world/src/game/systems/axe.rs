@@ -440,7 +440,11 @@ impl World {
 
     fn share_culling_blade_boost(&mut self, caster: Entity, level: usize) {
         if let (Some(at), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) {
-            let reach = self.widened_of(caster, rules::CULLING_BLADE_SPEED_AOE);
+            let reach = self.ability_reach(
+                caster,
+                AbilityId::CULLING_BLADE,
+                rules::CULLING_BLADE_SPEED_AOE,
+            );
             let armor = rules::CULLING_BLADE_ARMOR_BONUS[level];
             let move_pct = rules::CULLING_BLADE_SPEED_BONUS_PCT as u8;
             let duration = self

@@ -184,7 +184,10 @@ impl World {
         if self.snapfire.blasts.len() >= MAX_SCATTERBLASTS {
             self.snapfire.blasts.remove(0);
         }
-        let end_radius = self.widened_of(caster, end_width).to_int() / 2;
+        let end_radius = self
+            .ability_reach(caster, Ab::SCATTERBLAST, end_width)
+            .to_int()
+            / 2;
         self.snapfire.blasts.push(ScatterblastFront {
             caster,
             team: side,

@@ -342,7 +342,7 @@ impl World {
                 let laying = Laying::new(lvl, &values).with_on_caster(on_caster);
                 Self::effect_stat(Ef::VENGEANCE_AURA, &laying).delta
             });
-            let reach = self.widened_of(carrier, radius);
+            let reach = self.ability_reach(carrier, Ab::VENGEANCE_AURA, radius);
             let allies: Vec<Entity> = self
                 .entities
                 .iter()

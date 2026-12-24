@@ -1004,8 +1004,8 @@ impl World {
         z: &mut CallingZone,
         silence_mod: dotaoss_core::DeltaModifier,
     ) {
-        let orbit_r = self.widened_of(z.owner, z.orbit_radius);
-        let hit_r = self.widened_of(z.owner, z.hit_radius);
+        let orbit_r = self.ability_reach(z.owner, Ab::THE_CALLING, z.orbit_radius);
+        let hit_r = self.ability_reach(z.owner, Ab::THE_CALLING, z.hit_radius);
         let aura_r = orbit_r + hit_r;
         let slow_mod = Mk::stat_mod(
             Ef::THE_CALLING_SLOW,

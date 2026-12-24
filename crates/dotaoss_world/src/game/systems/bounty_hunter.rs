@@ -444,8 +444,9 @@ impl World {
             .lv_int(tracker, &TRACK_V.bonus_gold_self, track_lvl)
             .max(0);
         let gold_ally = self.lv_int(tracker, &TRACK_V.bonus_gold, track_lvl).max(0);
-        let radius = self.widened_of(
+        let radius = self.ability_reach(
             tracker,
+            Ab::TRACK,
             self.lv_int(tracker, &TRACK_V.bonus_gold_radius, track_lvl),
         );
         let tracker_seat = self.seat_of(tracker);

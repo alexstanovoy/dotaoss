@@ -362,7 +362,7 @@ impl World {
         let lvl = self.carried_level(caster, AbilityId::GUARDIAN_ANGEL);
         let idx = usize::from(lvl.max(1) - 1);
         let radius = self.lv_int(caster, &GUARDIAN_ANGEL_V.radius, idx);
-        let reach = self.widened_of(caster, radius);
+        let reach = self.ability_reach(caster, AbilityId::GUARDIAN_ANGEL, radius);
         let global = self.lv_int(caster, &GUARDIAN_ANGEL_V.is_global, idx) > 0;
         let affects_buildings = self.lv_int(caster, &GUARDIAN_ANGEL_V.affects_buildings, idx) > 0;
 

@@ -112,7 +112,7 @@ impl World {
 
     fn fell_ground_zone_trees(&mut self, zone: &GroundZone) {
         if zone.fells_trees {
-            let reach = self.widened_units_of(zone.owner, zone.radius);
+            let reach = self.ability_reach_units(zone.owner, zone.ability, zone.radius);
             self.fell_trees_along(zone.center, zone.center, reach, zone.owner);
         }
     }
@@ -147,7 +147,7 @@ impl World {
     }
 
     fn ground_zone_reach(&self, zone: &GroundZone) -> Fixed {
-        self.widened_of(zone.owner, zone.radius)
+        self.ability_reach(zone.owner, zone.ability, zone.radius)
     }
 
     /// Does `act` to everything the zone affects within `reach` of its centre.

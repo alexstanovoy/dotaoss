@@ -22,7 +22,7 @@ impl World {
             self.ensure_stats(user);
         }
         let reach = if support.widens_radius {
-            self.widened_of(user, support.radius)
+            self.item_reach(user, support.radius)
         } else {
             rules::units(support.radius)
         };
@@ -344,7 +344,7 @@ impl World {
         let mut query = AreaQuery::enemies(
             side,
             center,
-            self.widened_of(user, spec.radius),
+            self.item_reach(user, spec.radius),
             spec.pierces_immunity.into(),
         );
         if spec.include_invulnerable {

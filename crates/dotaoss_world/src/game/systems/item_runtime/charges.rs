@@ -230,7 +230,7 @@ impl World {
                 continue;
             };
             let in_radius = |spec: dotaoss_core::DeathCharge| {
-                pos.within(at, self.widened_of(holder, spec.radius))
+                pos.within(at, self.item_reach(holder, spec.radius))
             };
             if let Some((slot, nonempty, spec)) = self.death_charge_candidate(holder, |id, spec| {
                 id != ItemId::URN_OF_SHADOWS && in_radius(spec)

@@ -558,7 +558,7 @@ impl World {
         };
         let data = &WINTER_WYVERN_WINTERS_CURSE_V;
         let radius = self.lv_int(caster, &data.radius, idx);
-        let wide_r = self.widened_of(caster, radius);
+        let wide_r = self.ability_reach(caster, AbilityId::WINTERS_CURSE, radius);
         let taunt = self
             .laid_stat(EffectId::WINTERS_CURSE_TAUNT, caster, idx)
             .delta;

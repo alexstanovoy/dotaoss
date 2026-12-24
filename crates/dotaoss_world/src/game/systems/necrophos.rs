@@ -24,7 +24,7 @@ impl World {
         let heal = self
             .talented(caster, r::DEATH_PULSE_HEAL_VALUE, level)
             .trunc();
-        let reach = self.widened_of(caster, r::DEATH_PULSE_RADIUS);
+        let reach = self.ability_reach(caster, Ab::DEATH_PULSE, r::DEATH_PULSE_RADIUS);
         self.heal_from_ability(caster, caster, Ab::DEATH_PULSE, Fixed::from_int(heal));
 
         let enemies =

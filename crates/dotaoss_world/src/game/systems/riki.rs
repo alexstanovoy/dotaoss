@@ -59,7 +59,7 @@ impl World {
                 team,
                 Ab::SMOKE_SCREEN,
                 spot,
-                self.widened_units_of(caster, val(SMOKE_SCREEN_RADIUS_VALUE)),
+                self.ability_reach_units(caster, Ab::SMOKE_SCREEN, val(SMOKE_SCREEN_RADIUS_VALUE)),
                 dotaoss_core::ability_rank_value(&SMOKE_SCREEN_DURATION_TICKS, lvl),
             )
         };
@@ -182,7 +182,8 @@ impl World {
             .talented(caster, TRICKS_OF_THE_TRADE_BASE_DMG_PCT_VALUE, lvl)
             .trunc();
         self.riki.tricks.retain(|c| c.caster != caster);
-        let radius = self.widened_of(caster, TRICKS_OF_THE_TRADE_RADIUS);
+        let radius =
+            self.ability_reach(caster, Ab::TRICKS_OF_THE_TRADE, TRICKS_OF_THE_TRADE_RADIUS);
         self.riki.tricks.push(TricksChannel {
             caster,
             team,

@@ -245,7 +245,7 @@ impl World {
             return false;
         };
         let radius = self.lv_int(c, &FAN_V.radius, 0).max(1);
-        let max_radius = self.widened_of(c, radius);
+        let max_radius = self.ability_reach(c, Ab::FAN_OF_KNIVES, radius);
         let speed = self.lv_int(c, &FAN_V.projectile_speed, 0).max(1);
         let speed_per_tick = Fixed {
             raw: (units(speed).raw

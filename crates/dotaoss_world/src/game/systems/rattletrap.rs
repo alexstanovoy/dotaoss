@@ -878,7 +878,7 @@ impl World {
         at: Vec2,
         rocket: RocketImpact,
     ) {
-        let vision_radius = self.widened_units_of(owner, rocket.radius);
+        let vision_radius = self.ability_reach_units(owner, Ab::ROCKET_FLARE, rocket.radius);
         self.rocket_vision(
             side,
             at,
@@ -991,7 +991,7 @@ impl World {
         self.forget_walk(hook.caster);
         let arrived = next.within(to, r::units(96));
         let swept_to = if arrived { to } else { next };
-        let stun_radius = self.widened_of(hook.caster, hook.stun_radius);
+        let stun_radius = self.ability_reach(hook.caster, Ab::HOOKSHOT, hook.stun_radius);
         let enemies: Vec<_> = self
             .entities
             .iter()

@@ -100,7 +100,7 @@ impl World {
             .map_or(0, |s| s.attributes.strength.to_int().max(0));
         let instant = damage_base + str_val * pct_instant / 100;
         let total_dot = str_val * pct_dot / 100;
-        let reach = self.widened_of(user, radius);
+        let reach = self.item_reach(user, radius);
         let foes = self.foes_within(user, at, reach);
         for foe in foes {
             if self.is_spell_blocked(foe, false) {

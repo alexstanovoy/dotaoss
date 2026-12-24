@@ -51,7 +51,8 @@ impl World {
             .get(caster)
             .map_or(Angle::default(), |t| t.facing);
         let (dir_x_milli, dir_y_milli, facing) = unit_dir_milli(from, spot, fallback);
-        let half_width = self.widened_units_of(caster, rules::EARTH_SPIKE_WIDTH);
+        let half_width =
+            self.ability_reach_units(caster, AbilityId::EARTH_SPIKE, rules::EARTH_SPIKE_WIDTH);
         let cone = self
             .talented(caster, rules::EARTH_SPIKE_CONE_VALUE, level)
             .trunc()
@@ -163,7 +164,7 @@ impl World {
             self.area_targets(AreaQuery::enemies(
                 side,
                 center,
-                self.widened_of(caster, aoe),
+                self.ability_reach(caster, AbilityId::HEX, aoe),
                 Pierce::NoBkb,
             ))
         } else if let Some(on) = primary {
@@ -544,7 +545,7 @@ impl World {
         }
         if splash_radius > 0 {
             let r = source.map_or(rules::units(splash_radius), |s| {
-                self.widened_of(s, splash_radius)
+                self.ability_reach(s, AbilityId::FINGER_OF_DEATH, splash_radius)
             });
             for e in self.area_targets(AreaQuery::enemies(side, center, r, Pierce::NoBkb)) {
                 if e != primary {

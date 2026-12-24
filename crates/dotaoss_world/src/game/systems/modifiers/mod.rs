@@ -1134,7 +1134,7 @@ impl World {
             checked_item_modifier(modifier.kind).and_then(|template| template.movement_steal)
         {
             input.extra.cached_radius = Some(
-                self.widened_of(modifier.source.unwrap_or(on), steal.radius)
+                self.item_reach(modifier.source.unwrap_or(on), steal.radius)
                     .to_int(),
             );
         }
@@ -2188,7 +2188,7 @@ impl World {
             } else {
                 0
             };
-        let reach = self.widened_of(owner, base_radius);
+        let reach = self.resolve_radius(owner, crate::game::Radius::aoe(base_radius));
         let mut targets = self.area_scratch.take();
         self.for_each_area_candidate(at, reach, |other| {
             if other != owner

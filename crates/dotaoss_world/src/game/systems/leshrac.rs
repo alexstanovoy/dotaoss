@@ -329,7 +329,7 @@ impl World {
             pulse.delay_left -= 1;
             return true;
         }
-        let tree_r = self.widened_units_of(pulse.owner, pulse.radius);
+        let tree_r = self.ability_reach_units(pulse.owner, Ab::SPLIT_EARTH, pulse.radius);
         self.fell_trees_along(pulse.center, pulse.center, tree_r, pulse.owner);
         self.land_split_earth(
             pulse.owner,
@@ -409,7 +409,7 @@ impl World {
             while edict.fired < due {
                 edict.fired += 1;
                 let center = edict.last_pos;
-                let reach = self.widened_of(edict.owner, edict.radius);
+                let reach = self.ability_reach(edict.owner, Ab::DIABOLIC_EDICT, edict.radius);
                 let mut pool: Vec<Entity> = self
                     .entities
                     .iter()
@@ -477,7 +477,7 @@ impl World {
                 if chain.wait < dotaoss_core::Ms(chain.jump_delay * jump).ticks() {
                     return true;
                 }
-                let reach = self.widened_of(chain.owner, chain.radius);
+                let reach = self.ability_reach(chain.owner, Ab::LIGHTNING_STORM, chain.radius);
                 let query = AreaQuery::enemies(chain.team, chain.at, reach, Pierce::Bkb)
                     .seen_by(chain.team)
                     .nearest();

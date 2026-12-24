@@ -1,7 +1,7 @@
 //! How far a unit's effects reach: the radii its AoE bonuses widen, the moment each of them takes
 //! the bonus ([`AoeRead`]), and the hull of whoever is reached.
 
-use dotaoss_core::{AoeBonus, AoeRead, AoeValue, ItemDef, Strike, item_def, rules};
+use dotaoss_core::{AoeBonus, AoeRead, ItemDef, Strike, item_def, rules};
 use dotaoss_proto::{AbilityId, Fixed, ItemId, SlotId, Vec2};
 
 use crate::game::{Entity, Inventory, ItemStack, KeptAoe, World};
@@ -45,6 +45,15 @@ fn kept_holds(kept: &KeptAoe, ability: AbilityId, level: u8) -> bool {
         && (kept.level == level || dotaoss_core::ability_read(ability) == AoeRead::OnAttach)
 }
 
+/// The bonus a value read this way goes by if its carrier `kept` one: none for one read as it is
+/// used.
+fn kept_for(read: AoeRead, kept: impl FnOnce() -> Option<AoeBonus>) -> Option<AoeBonus> {
+    match read {
+        AoeRead::AtCast | AoeRead::Live => None,
+        AoeRead::OnAttach | AoeRead::OnUpgrade => kept(),
+    }
+}
+
 fn ability_keeps_aoe(ability: AbilityId) -> bool {
     matches!(
         dotaoss_core::ability_read(ability),
@@ -69,17 +78,16 @@ impl World {
         self.aoe_bonus(entity).units
     }
 
-    /// One of an entity's radii, `radius` world units, widened by both flat `aoe_bonus` and
-    /// percentage `aoe_pct`, in integer world units.
-    pub(crate) fn widened_units_of(&self, entity: Entity, radius: i32) -> i32 {
-        self.aoe_bonus(entity).widen_units(radius)
+    /// One of an item's radii its script marks `affected_by_aoe_increase`
+    /// ([`ItemData::aoe`](dotaoss_core::ItemData::aoe)), `units` as the script has it, for what the
+    /// item does as it is used: with the bonus `user` has now.
+    pub(crate) fn item_reach(&self, user: Entity, units: i32) -> Fixed {
+        self.aoe_bonus(user).widen(units)
     }
 
-    /// One of an entity's radii, `radius` world units, as its AoE bonus widens it: a radius its
-    /// script marks `affected_by_aoe_increase` ([`dotaoss_core::is_aoe_value`], an item's
-    /// [`ItemData::aoe`](dotaoss_core::ItemData::aoe)).
-    pub(crate) fn widened_of(&self, entity: Entity, radius: i32) -> Fixed {
-        self.aoe_bonus(entity).widen(radius)
+    /// [`World::item_reach`] in whole world units.
+    pub(crate) fn item_reach_units(&self, user: Entity, units: i32) -> i32 {
+        self.aoe_bonus(user).widen_units(units)
     }
 
     /// How far an item reaches by being carried, `units` as its script has them, with the bonus it
@@ -90,35 +98,38 @@ impl World {
         stack: &ItemStack,
         units: i32,
     ) -> Fixed {
-        let value = AoeValue {
-            units,
-            read: dotaoss_core::item_passive_read(stack.id),
-        };
-        self.aoe_reach(holder, value, stack.attached_aoe)
+        kept_for(dotaoss_core::item_passive_read(stack.id), || {
+            stack.attached_aoe
+        })
+        .unwrap_or_else(|| self.aoe_bonus(holder))
+        .widen(units)
     }
 
-    /// One of an ability's radii or widths, `units` as its script has them, with the bonus the
-    /// ability took ([`dotaoss_core::ability_read`]). A copy of a spell its caster does not hold
-    /// takes the caster's bonus as it is.
+    /// One of an ability's radii or widths its script marks `affected_by_aoe_increase`
+    /// ([`dotaoss_core::is_aoe_value`]), `units` as the script has it, with the bonus the ability
+    /// took ([`dotaoss_core::ability_read`]). A copy of a spell its caster does not hold takes the
+    /// caster's bonus as it is.
     pub(crate) fn ability_reach(&self, caster: Entity, ability: AbilityId, units: i32) -> Fixed {
-        let value = AoeValue {
-            units,
-            read: dotaoss_core::ability_read(ability),
-        };
-        let kept = self.abilities.get(caster).and_then(|book| {
+        self.ability_aoe(caster, ability).widen(units)
+    }
+
+    /// [`World::ability_reach`] in whole world units.
+    pub(crate) fn ability_reach_units(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        units: i32,
+    ) -> i32 {
+        self.ability_aoe(caster, ability).widen_units(units)
+    }
+
+    fn ability_aoe(&self, caster: Entity, ability: AbilityId) -> AoeBonus {
+        kept_for(dotaoss_core::ability_read(ability), || {
+            let book = self.abilities.get(caster)?;
             let kept = book.aoe_kept.iter().find(|kept| kept.ability == ability)?;
             Some(kept.bonus)
-        });
-        self.aoe_reach(caster, value, kept)
-    }
-
-    fn aoe_reach(&self, holder: Entity, value: AoeValue, kept: Option<AoeBonus>) -> Fixed {
-        match value.read {
-            AoeRead::AtCast | AoeRead::Live => None,
-            AoeRead::OnAttach | AoeRead::OnUpgrade => kept,
-        }
-        .unwrap_or_else(|| self.aoe_bonus(holder))
-        .widen(value.units)
+        })
+        .unwrap_or_else(|| self.aoe_bonus(caster))
     }
 
     /// Whether `target` stands within `reach` of `from`: any part of its hull does.

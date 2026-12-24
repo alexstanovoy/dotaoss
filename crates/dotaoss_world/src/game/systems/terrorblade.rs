@@ -392,7 +392,7 @@ impl World {
             &TERRORBLADE_METAMORPHOSIS_V.metamorph_aura_tooltip,
             lvl,
         );
-        let reach = self.widened_of(caster, radius);
+        let reach = self.ability_reach(caster, Ab::METAMORPHOSIS, radius);
         let illusions: Vec<Entity> = self
             .owned_illusions(caster)
             .filter(|&e| {
@@ -426,7 +426,7 @@ impl World {
             ModFlags::NONE,
         );
         // The aura reaches as far as it did when it was cast.
-        let reach = self.widened_of(caster, self.lv_int(caster, &d.radius, 0));
+        let reach = self.ability_reach(caster, Ab::DEMON_ZEAL, self.lv_int(caster, &d.radius, 0));
         let with = Some(Inflictor::Ability(Ab::DEMON_ZEAL));
         self.put_stat_modifier(
             caster,
@@ -626,7 +626,7 @@ impl World {
             return;
         };
         let d = &TERRORBLADE_DARK_UNITY_V;
-        let reach = self.widened_of(caster, self.lv_int(caster, &d.radius, 0));
+        let reach = self.ability_reach(caster, Ab::DARK_UNITY, self.lv_int(caster, &d.radius, 0));
         let [inside, outside] = [DarkUnityForm::Near, DarkUnityForm::Far].map(|form| {
             let values = self.caster_values(caster);
             let laying = Laying::new(0, &values).with_form(form);
@@ -740,7 +740,7 @@ impl World {
                 w.fear_ticks,
             )
         };
-        let widened_max = self.widened_of(owner, max_r);
+        let widened_max = self.ability_reach(owner, Ab::TERROR_WAVE, max_r);
         let cur_r = Fixed {
             raw: (i64::from(r::units(speed).raw) * i64::from(elapsed)
                 / i64::from(r::TICKS_PER_SECOND))

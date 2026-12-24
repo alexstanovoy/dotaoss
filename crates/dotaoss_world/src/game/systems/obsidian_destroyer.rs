@@ -474,7 +474,7 @@ impl World {
         victims.retain(|&e| self.kind.get(e) == Some(&UnitKind::Hero));
 
         // Sanity's Eclipse also hits enemy heroes currently banished in Astral Imprisonment.
-        let wide_r = self.widened_of(caster, radius);
+        let wide_r = self.ability_reach(caster, AbilityId::SANITY_ECLIPSE, radius);
         let imprisoned: Vec<Entity> = self
             .obsidian_destroyer
             .prisons

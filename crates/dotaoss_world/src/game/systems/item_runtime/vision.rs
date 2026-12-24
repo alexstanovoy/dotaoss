@@ -223,7 +223,7 @@ impl World {
             source: user,
             item,
             at,
-            radius: self.widened_units_of(user, radius),
+            radius: self.item_reach_units(user, radius),
             slow_pct,
             damage,
             linger,
@@ -276,7 +276,7 @@ impl World {
         if !from.within(at, rules::units(reach)) {
             return false;
         }
-        let radius = self.widened_units_of(user, active_radius);
+        let radius = self.item_reach_units(user, active_radius);
         // Live Dota 7.42a: Gem active (`modifier_truesight_fow`) reveals units without lighting terrain FoW.
         self.add_fow_viewer_with_truesight(team, at, 0, rules::units(radius), duration);
         if let Some((&owner, &viewer)) = self.owner.get(user).zip(self.fow_viewers.last()) {
@@ -372,7 +372,7 @@ impl World {
         let Some((at, team)) = self.item_origin(user) else {
             return false;
         };
-        let reach = self.widened_of(user, radius);
+        let reach = self.item_reach(user, radius);
         let break_range = rules::units(break_radius);
         let allies: Vec<Entity> = self
             .entities

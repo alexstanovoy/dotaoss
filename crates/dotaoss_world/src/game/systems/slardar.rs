@@ -82,8 +82,9 @@ impl World {
         let radius = self.lv_int(caster, &SLITHEREEN_CRUSH_V.crush_radius, lvl);
         let damage = self.lv_int(caster, &SLITHEREEN_CRUSH_V.crush_damage, lvl);
         let puddle_ticks = self.lv_ticks(caster, &SLITHEREEN_CRUSH_V.puddle_duration, lvl);
-        let puddle_radius = self.widened_of(
+        let puddle_radius = self.ability_reach(
             caster,
+            Ab::SLITHEREEN_CRUSH,
             self.lv_int(caster, &SLITHEREEN_CRUSH_V.puddle_radius, lvl),
         );
         let shard_amp_ticks = self.lv_ticks(caster, &SLITHEREEN_CRUSH_V.shard_amp_duration, lvl);
@@ -225,8 +226,9 @@ impl World {
         self.apply_modifier(ApplyCtx::fixed(on), incoming);
         self.ensure_stats(on);
 
-        let puddle_radius = self.widened_of(
+        let puddle_radius = self.ability_reach(
             caster,
+            Ab::CORROSIVE_HAZE,
             self.lv_int(caster, &CORROSIVE_HAZE_V.puddle_radius, lvl),
         );
         let puddle_ticks = self.lv_ticks(caster, &CORROSIVE_HAZE_V.puddle_duration, lvl);

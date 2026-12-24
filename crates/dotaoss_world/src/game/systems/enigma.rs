@@ -436,7 +436,9 @@ impl World {
             .clamp(1, u32::from(u16::MAX)) as u16;
 
         // Destroy all trees in widened radius.
-        let widened_r = self.widened_of(caster, radius).to_int();
+        let widened_r = self
+            .ability_reach(caster, Ab::MIDNIGHT_PULSE, radius)
+            .to_int();
         self.fell_trees_along(to, to, widened_r, caster);
 
         self.spawn_ground_zone(GroundZone {
@@ -476,8 +478,9 @@ impl World {
         let tick_interval = rules::TICKS_PER_SECOND as u16;
         let dps = self.lv_int(caster, &ENIGMA_BLACK_HOLE_V.damage, lvl);
         let vision_radius = self
-            .widened_of(
+            .ability_reach(
                 caster,
+                Ab::BLACK_HOLE,
                 self.lv_int(caster, &ENIGMA_BLACK_HOLE_V.vision_radius, lvl),
             )
             .to_int();
@@ -487,7 +490,7 @@ impl World {
             .lv_int(caster, &ENIGMA_BLACK_HOLE_V.scepter_drag_speed, lvl)
             .max(0);
 
-        let widened_r = self.widened_of(caster, radius).to_int();
+        let widened_r = self.ability_reach(caster, Ab::BLACK_HOLE, radius).to_int();
         self.fell_trees_along(center, center, widened_r, caster);
 
         if self.enigma.black_holes.len() >= MAX_BLACK_HOLES {

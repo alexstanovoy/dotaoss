@@ -154,7 +154,7 @@ impl World {
         let stun_ticks = self.lv_ticks(caster, &data.burrow_duration, idx).max(1);
         let air_ticks = self.lv_ticks(caster, &data.burrow_anim_time, idx);
         let damage = self.lv_int(caster, &data.ability_damage, idx);
-        let widened_w = self.widened_of(caster, width);
+        let widened_w = self.ability_reach(caster, AbilityId::BURROWSTRIKE, width);
 
         let victims = self.area_targets_along(
             crate::game::AreaQuery::enemies(side, from, widened_w, crate::game::Pierce::Bkb),
@@ -230,7 +230,7 @@ impl World {
                 continue;
             }
             self.sand_king.trails.remove(index);
-            let radius = self.widened_of(trail.caster, trail.radius);
+            let radius = self.ability_reach(trail.caster, AbilityId::BURROWSTRIKE, trail.radius);
             let level = usize::from(trail.stinger_level - 1).min(3);
             for target in self.area_targets_along(
                 crate::game::AreaQuery::enemies(
@@ -317,7 +317,10 @@ impl World {
             return;
         };
         let storm = self.sand_king.storms[index];
-        if !landing.within(storm.center, self.widened_of(caster, storm.radius)) {
+        if !landing.within(
+            storm.center,
+            self.ability_reach(caster, AbilityId::SAND_STORM, storm.radius),
+        ) {
             self.end_sand_storm(caster);
             return;
         }
@@ -379,7 +382,7 @@ impl World {
         let data = &SANDKING_SCORPION_STRIKE_V;
         let radius = self.lv_int(caster, &data.radius, idx);
         let inner_radius = self.lv_int(caster, &data.inner_radius, idx);
-        let widened_inner = self.widened_of(caster, inner_radius);
+        let widened_inner = self.ability_reach(caster, AbilityId::SCORPION_STRIKE, inner_radius);
         for target in self.enemy_area_targets(caster, to, crate::game::Radius::aoe(radius), true) {
             let hull = self.hull.get(target).map_or(Fixed::ZERO, |h| h.bound);
             let in_inner = self
@@ -612,7 +615,7 @@ impl World {
                 self.remove_sand_storm_mod(st.owner);
                 continue;
             }
-            let widened_rad = self.widened_of(st.owner, st.radius);
+            let widened_rad = self.ability_reach(st.owner, AbilityId::SAND_STORM, st.radius);
             let inside = self
                 .pos(st.owner)
                 .is_some_and(|p| p.within(st.center, widened_rad));

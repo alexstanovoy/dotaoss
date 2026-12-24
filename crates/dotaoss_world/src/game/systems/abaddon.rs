@@ -337,7 +337,7 @@ impl World {
         center: Vec2,
         radius: i32,
     ) -> Vec<Entity> {
-        let reach = self.widened_of(caster, radius);
+        let reach = self.ability_reach(caster, Ab::APHOTIC_SHIELD, radius);
         self.entities
             .iter()
             .filter(|&e| {

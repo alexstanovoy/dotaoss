@@ -336,7 +336,11 @@ impl World {
             .talented(caster, rules::PARALYZING_CASK_BOUNCES_VALUE, level)
             .trunc()
             .clamp(0, 255) as u8;
-        let bounce_range = self.widened_units_of(caster, rules::PARALYZING_CASK_BOUNCE_RANGE);
+        let bounce_range = self.ability_reach_units(
+            caster,
+            AbilityId::PARALYZING_CASK,
+            rules::PARALYZING_CASK_BOUNCE_RANGE,
+        );
         let proj = TrackingProjectile {
             owner: caster,
             target: on,
@@ -504,7 +508,11 @@ impl World {
             return;
         };
         let idx = usize::from(level);
-        let radius = self.widened_of(caster, rules::VOODOO_RESTORATION_RADIUS);
+        let radius = self.ability_reach(
+            caster,
+            AbilityId::VOODOO_RESTORATION,
+            rules::VOODOO_RESTORATION_RADIUS,
+        );
         let heal_per_sec =
             dotaoss_core::ability_rank_value(&rules::VOODOO_RESTORATION_HEAL_PER_SEC, idx);
         let bonus_pct = self
@@ -600,7 +608,7 @@ impl World {
         else {
             return false;
         };
-        let radius = self.widened_of(caster, rules::MALEDICT_RADIUS);
+        let radius = self.ability_reach(caster, AbilityId::MALEDICT, rules::MALEDICT_RADIUS);
         let dur = self
             .talented(caster, rules::MALEDICT_DURATION_VALUE, level)
             .secs()
@@ -900,7 +908,7 @@ impl World {
                 // It shoots the tick after it comes, and the wait for the next shot starts there.
                 accumulated_third_ms: interval_third_ms - 2 * THIRD_MS_PER_TICK,
                 bounce_radius: if bounce > 0 {
-                    self.widened_units_of(caster, bounce)
+                    self.ability_reach_units(caster, AbilityId::DEATH_WARD, bounce)
                 } else {
                     0
                 },

@@ -285,7 +285,7 @@ impl World {
             );
         }
 
-        let radius = self.widened_of(caster, width);
+        let radius = self.ability_reach(caster, Ab::GUST, width);
         let aim = dotaoss_core::clamp_to_map(dotaoss_core::point_along(
             from,
             from + dir,

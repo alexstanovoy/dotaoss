@@ -442,7 +442,7 @@ impl World {
         if self.has_scepter(caster) {
             let scepter_r =
                 self.lv_int(caster, &SKYWRATH_MAGE_MYSTIC_FLARE_V.scepter_radius, level);
-            let primary_r = self.widened_of(caster, radius);
+            let primary_r = self.ability_reach(caster, AbilityId::MYSTIC_FLARE, radius);
             let candidates =
                 self.skywrath_secondary_targets(caster, aim, scepter_r, None, false, false, 8);
             if let Some(second_pos) = candidates

@@ -1392,9 +1392,12 @@ impl World {
                     m.active()
                         .any(|h| h.kind.effect_id() == EffectId::RINGMASTER_ESCAPE_ACT)
                 });
-            let out = self
-                .pos(bx.target)
-                .is_none_or(|p| !p.within(bx.origin, self.widened_of(bx.caster, bx.leash_radius)));
+            let out = self.pos(bx.target).is_none_or(|p| {
+                !p.within(
+                    bx.origin,
+                    self.ability_reach(bx.caster, AbilityId::ESCAPE_ACT, bx.leash_radius),
+                )
+            });
             if !has_buff || out {
                 popped.push(self.ringmaster.boxes.remove(i));
             } else {
@@ -1474,7 +1477,7 @@ impl World {
         let along = (dx * x + dy * y) / distance;
         let across = (dx * y - dy * x) / distance;
         let radius = i64::from(
-            (self.widened_of(caster, width)
+            (self.ability_reach(caster, AbilityId::IMPALEMENT_ARTS, width)
                 + self.hull.get(victim).map_or(Fixed::ZERO, |hull| hull.bound))
             .raw,
         );

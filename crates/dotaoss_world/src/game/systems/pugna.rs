@@ -247,7 +247,7 @@ impl World {
     }
 
     fn detonate_nether_blast(&mut self, blast: NetherBlastPending) {
-        let widened_r = self.widened_of(blast.caster, blast.radius);
+        let widened_r = self.ability_reach(blast.caster, AbilityId::NETHER_BLAST, blast.radius);
         // Magical damage hits BKB'd enemies in 7.42.
         let unit_targets = self.enemy_area_targets(
             blast.caster,
@@ -403,9 +403,12 @@ impl World {
         self.pugna.wards.iter().any(|w| {
             w.side != c_side
                 && self.alive(w.ward)
-                && self
-                    .pos(w.ward)
-                    .is_some_and(|w_pos| c_pos.within(w_pos, self.widened_of(w.owner, w.radius)))
+                && self.pos(w.ward).is_some_and(|w_pos| {
+                    c_pos.within(
+                        w_pos,
+                        self.ability_reach(w.owner, AbilityId::NETHER_WARD, w.radius),
+                    )
+                })
         })
     }
 
@@ -436,7 +439,7 @@ impl World {
             let Some(w_pos) = self.pos(w.ward) else {
                 continue;
             };
-            let reach = self.widened_of(w.owner, w.radius);
+            let reach = self.ability_reach(w.owner, AbilityId::NETHER_WARD, w.radius);
             if !c_pos.within(w_pos, reach) {
                 continue;
             }

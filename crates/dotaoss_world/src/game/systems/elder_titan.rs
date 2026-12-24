@@ -487,7 +487,7 @@ impl World {
         let Some(side) = self.team.get(caster).copied() else {
             return Vec::new();
         };
-        let reach = self.widened_of(caster, radius);
+        let reach = self.resolve_radius(caster, crate::game::Radius::aoe(radius));
         let mut enemies = Vec::new();
         self.bodies.near(at, reach, |body| {
             if self.valid_area_enemy(side, body.entity, pierces)

@@ -288,7 +288,7 @@ impl World {
             return;
         }
 
-        let reach = self.widened_of(proj.owner, aoe);
+        let reach = self.ability_reach(proj.owner, AbilityId::STORM_BOLT, aoe);
         let query =
             AreaQuery::enemies(side, proj.last_pos, reach, Pierce::Bkb).including_invulnerable();
         for other in self.area_targets(query) {
@@ -332,8 +332,9 @@ impl World {
             return false;
         };
         let shard = self.has_shard(caster);
-        let reach = self.widened_of(
+        let reach = self.ability_reach(
             caster,
+            AbilityId::WARCRY,
             self.talented(caster, rules::WARCRY_RADIUS_VALUE, level)
                 .trunc(),
         );

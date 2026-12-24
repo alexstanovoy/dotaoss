@@ -711,7 +711,7 @@ impl World {
         let Some(side) = self.team.get(caster).copied() else {
             return Vec::new();
         };
-        let reach = self.widened_of(caster, radius);
+        let reach = self.resolve_radius(caster, crate::game::Radius::aoe(radius));
         let mut targets = Vec::new();
         self.bodies.near(center, reach, |body| {
             if self.valid_area_enemy(side, body.entity, true)
@@ -812,7 +812,7 @@ impl World {
         let mut beneficiaries = Vec::new();
         let mut enemies = Vec::new();
         for path in &self.spectre.paths {
-            let reach = self.widened_of(path.caster, path.radius);
+            let reach = self.ability_reach(path.caster, Ab::SPECTRAL_DAGGER, path.radius);
             if self.alive(path.caster)
                 && self
                     .pos(path.caster)
@@ -1014,8 +1014,8 @@ impl World {
         let lvl = usize::from(self.carried_level(victim, Ab::DISPERSION).max(1) - 1);
         let min_radius = self.lv_int(victim, &SPECTRE_DISPERSION_V.min_radius, lvl);
         let max_radius = self.lv_int(victim, &SPECTRE_DISPERSION_V.max_radius, lvl);
-        let inner = self.widened_of(victim, min_radius);
-        let outer = self.widened_of(victim, max_radius);
+        let inner = self.ability_reach(victim, Ab::DISPERSION, min_radius);
+        let outer = self.ability_reach(victim, Ab::DISPERSION, max_radius);
         for enemy in
             self.enemy_area_targets(victim, blow.at, crate::game::Radius::aoe(max_radius), true)
         {

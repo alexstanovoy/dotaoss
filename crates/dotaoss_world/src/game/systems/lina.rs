@@ -37,8 +37,8 @@ impl World {
         let distance = self.lv_int(caster, &DRAGON_SLAVE_V.dragon_slave_distance, level);
 
         let radii = (
-            self.widened_units_of(caster, start_r),
-            self.widened_units_of(caster, end_r),
+            self.ability_reach_units(caster, AbilityId::DRAGON_SLAVE, start_r),
+            self.ability_reach_units(caster, AbilityId::DRAGON_SLAVE, end_r),
         );
         self.spawn_spell_wave(
             caster,
@@ -284,7 +284,9 @@ impl World {
                     kept.push(entry);
                     continue;
                 }
-                let widened = self.widened_of(entry.caster, entry.radius).to_int();
+                let widened = self
+                    .ability_reach(entry.caster, AbilityId::LIGHT_STRIKE_ARRAY, entry.radius)
+                    .to_int();
                 self.fell_trees_along(entry.center, entry.center, widened, entry.caster);
                 let enemies = self.enemy_area_targets(
                     entry.caster,

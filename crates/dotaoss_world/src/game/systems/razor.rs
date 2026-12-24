@@ -53,7 +53,7 @@ impl World {
             return false;
         };
         let slow_dt = self.rz_ticks(caster, r::PLASMA_FIELD_SLOW_DURATION_VALUE, lvl);
-        let rad = self.widened_units_of(caster, r::PLASMA_FIELD_RADIUS);
+        let rad = self.ability_reach_units(caster, AbilityId::PLASMA_FIELD, r::PLASMA_FIELD_RADIUS);
         let base = DelayedPlasmaField::primary(caster, side, at, lvl as u8, rad, slow_dt);
         self.register_owned_record(PlasmaFieldRing::from_delayed(base));
         let delay = self.rz_ticks(caster, r::PLASMA_FIELD_SECOND_RING_DELAY_VALUE, lvl);
@@ -114,7 +114,11 @@ impl World {
             period: period_of(step),
             next_strike_tick: self.tick.saturating_add(u32::from(step)),
         };
-        let radius = self.widened_units_of(caster, r::EYE_OF_THE_STORM_RADIUS);
+        let radius = self.ability_reach_units(
+            caster,
+            AbilityId::EYE_OF_THE_STORM,
+            r::EYE_OF_THE_STORM_RADIUS,
+        );
         self.put_modifier(
             caster,
             Modifier::new(
@@ -195,7 +199,7 @@ impl World {
             AreaQuery::enemies(
                 side,
                 around,
-                self.widened_of(rz, r::STORM_SURGE_RADIUS),
+                self.ability_reach(rz, AbilityId::STORM_SURGE, r::STORM_SURGE_RADIUS),
                 Pierce::NoBkb,
             )
             .prefer_heroes()

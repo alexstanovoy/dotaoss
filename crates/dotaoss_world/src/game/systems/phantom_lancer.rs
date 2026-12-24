@@ -361,7 +361,11 @@ impl World {
         };
         let d = &PHANTOM_LANCER_DOPPELWALK_V;
         let search_r = self.lv_int(caster, &d.search_radius, lvl);
-        let target_aoe = self.widened_of(caster, self.lv_int(caster, &d.target_aoe, lvl));
+        let target_aoe = self.ability_reach(
+            caster,
+            Ab::DOPPELGANGER,
+            self.lv_int(caster, &d.target_aoe, lvl),
+        );
         let delay = self.lv_ticks(caster, &d.delay, lvl).max(1);
         let ext_dur = self.lv_ticks(caster, &d.illusion_extended_duration, lvl);
 
@@ -369,7 +373,7 @@ impl World {
         self.disjoint(caster);
         self.call_off_aims_at(caster);
 
-        let reach = self.widened_of(caster, search_r);
+        let reach = self.ability_reach(caster, Ab::DOPPELGANGER, search_r);
         let evicted = self
             .phantom_lancer
             .doppel_banishes

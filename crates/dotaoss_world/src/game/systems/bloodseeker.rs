@@ -53,7 +53,7 @@ impl World {
         let silence_ticks = self.lv_ticks(caster, &BLOOD_RITE_V.silence_duration, lvl);
         let delay_ticks = self.lv_ticks(caster, &BLOOD_RITE_V.delay, lvl).max(1);
 
-        let vision_radius = self.widened_of(caster, radius).to_int();
+        let vision_radius = self.ability_reach(caster, Ab::BLOOD_RITE, radius).to_int();
         self.add_fow_viewer(side, to, vision_radius, delay_ticks + 1);
         self.register_owned_record(BloodRite {
             owner: caster,
@@ -199,7 +199,11 @@ impl World {
                 && self.has_ability_or_innate(u, Ab::SANGUIVORE)
                 && let (Some(upos), Some(fpos)) = (self.pos(u), fallen_pos)
             {
-                let aoe = self.widened_of(u, self.lv_int(u, &SANGUIVORE_V.half_bonus_aoe, 0));
+                let aoe = self.ability_reach(
+                    u,
+                    Ab::SANGUIVORE,
+                    self.lv_int(u, &SANGUIVORE_V.half_bonus_aoe, 0),
+                );
                 if upos.within(fpos, aoe) {
                     let half = self
                         .sanguivore_heal_amount(u, fallen_max_hp, true)

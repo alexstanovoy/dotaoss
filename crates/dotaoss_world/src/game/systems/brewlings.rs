@@ -109,7 +109,7 @@ impl World {
         };
         let radius = self.lv_int(caster, &BREWMASTER_STORM_DISPEL_MAGIC_V.radius, level);
         let damage = self.lv_int(caster, &BREWMASTER_STORM_DISPEL_MAGIC_V.damage, level);
-        let reach = self.widened_of(caster, radius);
+        let reach = self.ability_reach(caster, AbilityId::DISPEL_MAGIC, radius);
         let mut enemies =
             self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), false);
         // Storm Dispel Magic affects invulnerable units (e.g. Storm Cyclone / Eul's Cyclone).

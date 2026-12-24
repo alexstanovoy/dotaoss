@@ -73,7 +73,7 @@ impl World {
             brads: facing.brads.wrapping_add(QUARTER_TURN),
         };
         let half_width = Fixed {
-            raw: self.widened_of(cast.caster, width).raw / 2,
+            raw: self.ability_reach(cast.caster, ability, width).raw / 2,
         };
         self.register_owned_record(SearingSwoop {
             caster: cast.caster,
@@ -88,7 +88,7 @@ impl World {
             flying: true,
             last: from,
             flown: Fixed::ZERO,
-            fire_radius: self.widened_of(cast.caster, radius),
+            fire_radius: self.ability_reach(cast.caster, ability, radius),
             next_burn: self.tick + ticks_of_ms(interval_ms).max(1),
             fires: Vec::with_capacity(MAX_SWOOP_FIRES),
         });

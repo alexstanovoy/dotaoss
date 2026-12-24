@@ -153,7 +153,8 @@ impl World {
     pub(super) fn invoked_aoe(&self, unit: Entity, value: &Lv) -> i32 {
         let base = self.invoked_int(unit, value);
         if value.aoe() {
-            self.widened_of(unit, base).to_int()
+            self.resolve_radius(unit, crate::game::Radius::aoe(base))
+                .to_int()
         } else {
             base
         }

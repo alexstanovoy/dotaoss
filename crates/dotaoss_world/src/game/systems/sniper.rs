@@ -106,8 +106,9 @@ impl World {
             c,
             team,
             center,
-            self.widened_units_of(
+            self.ability_reach_units(
                 c,
+                A::SHRAPNEL,
                 dotaoss_core::ability_rank_value(&r::SHRAPNEL_RADIUS, lvl),
             ),
             self.tv(c, r::SHRAPNEL_DAMAGE_VALUE, lvl).0 / 1000,
@@ -223,8 +224,16 @@ impl World {
             disjointable: false,
             payload: TP::ConcussiveGrenade {
                 damage: r::CONCUSSIVE_GRENADE_DAMAGE,
-                radius: self.widened_units_of(c, r::CONCUSSIVE_GRENADE_RADIUS),
-                kb_dist: self.widened_units_of(c, r::CONCUSSIVE_GRENADE_KNOCKBACK_DISTANCE),
+                radius: self.ability_reach_units(
+                    c,
+                    A::CONCUSSIVE_GRENADE,
+                    r::CONCUSSIVE_GRENADE_RADIUS,
+                ),
+                kb_dist: self.ability_reach_units(
+                    c,
+                    A::CONCUSSIVE_GRENADE,
+                    r::CONCUSSIVE_GRENADE_KNOCKBACK_DISTANCE,
+                ),
                 source_team: side,
             },
         };

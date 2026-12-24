@@ -111,7 +111,8 @@ impl World {
         let shard = self.has_shard(src);
         let mut srad = 0;
         if shard {
-            srad = self.widened_units_of(src, r::HOMING_MISSILE_SHARD_RADIUS);
+            srad =
+                self.ability_reach_units(src, Ab::HOMING_MISSILE, r::HOMING_MISSILE_SHARD_RADIUS);
         }
         let at = self.pos(on).map_or(from, |to| {
             point_along(from, to, r::units(r::HOMING_MISSILE_START))
@@ -192,7 +193,7 @@ impl World {
         else {
             return;
         };
-        let rad = self.widened_of(atk, r::FLAK_CANNON_RADIUS);
+        let rad = self.ability_reach(atk, Ab::FLAK_CANNON, r::FLAK_CANNON_RADIUS);
         let mut targets =
             self.area_targets(AreaQuery::enemies(side, at, rad, Pierce::Bkb).seen_by(side));
         targets.retain(|&e| e != pri && !self.attack_immune(e));
@@ -218,7 +219,7 @@ impl World {
         else {
             return false;
         };
-        let radius = self.widened_units_of(src, r::CALL_DOWN_RADIUS);
+        let radius = self.ability_reach_units(src, Ab::CALL_DOWN, r::CALL_DOWN_RADIUS);
         let damage = r::CALL_DOWN_DAMAGE[lvl.min(r::CALL_DOWN_DAMAGE.len() - 1)];
         for index in 0..r::CALL_DOWN_TOTAL_STRIKES {
             self.register_owned_record(CallDownStrike {

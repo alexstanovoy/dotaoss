@@ -5,7 +5,7 @@
 use dotaoss_proto::{AbilityId, Fixed, ItemId};
 
 use crate::heroes::REGISTERED_HEROES;
-use crate::{ability_data, ability_def, rules};
+use crate::{ABILITIES, ABILITY_COUNT, ability_data, rules};
 
 /// When a value an AoE bonus widens takes the bonus of its carrier. Dota honours the mark on
 /// every value that has it; what differs is the moment it reads the bonus (Dota 7.42a, build
@@ -21,14 +21,6 @@ pub enum AoeRead {
     OnAttach,
     /// Once, as the ability is learned and again at every level of it.
     OnUpgrade,
-}
-
-/// A value an AoE bonus widens: its world units as the script has them, and when it takes the
-/// bonus.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AoeValue {
-    pub units: i32,
-    pub read: AoeRead,
 }
 
 /// The items whose auras follow the bonus tick by tick rather than keep the one they came on with:
@@ -63,15 +55,32 @@ pub fn item_passive_read(item: ItemId) -> AoeRead {
 
 /// When an ability's values take their carrier's AoE bonus: as it comes on for one that is an
 /// aura, at the cast for any other, but for those of [`ABILITY_READS`].
+#[inline]
 pub fn ability_read(ability: AbilityId) -> AoeRead {
-    if let Some(&(_, read)) = ABILITY_READS.iter().find(|(id, _)| *id == ability) {
-        read
-    } else if ability_def(ability).is_some_and(|def| def.aura.is_some()) {
-        AoeRead::OnAttach
-    } else {
-        AoeRead::AtCast
-    }
+    READS
+        .get(usize::from(ability.0))
+        .copied()
+        .unwrap_or(AoeRead::AtCast)
 }
+
+/// [`ability_read`] of every ability, by its id: asked for every aura on every tick.
+static READS: [AoeRead; ABILITY_COUNT] = {
+    let mut every = [AoeRead::AtCast; ABILITY_COUNT];
+    let mut id = 0;
+    while id < ABILITY_COUNT {
+        if ABILITIES[id].aura.is_some() && !ABILITIES[id].retired {
+            every[id] = AoeRead::OnAttach;
+        }
+        id += 1;
+    }
+    let mut at = 0;
+    while at < ABILITY_READS.len() {
+        let (ability, read) = ABILITY_READS[at];
+        every[ability.0 as usize] = read;
+        at += 1;
+    }
+    every
+};
 
 /// What widens a carrier's radii: world units added first, then a percentage of the sum.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -164,7 +173,7 @@ mod tests {
     #[test]
     fn every_value_with_a_read_of_its_own_is_marked_in_the_scripts() {
         for &(ability, _) in ABILITY_READS {
-            let key = ability_def(ability).expect("a listed ability").key;
+            let key = crate::ability_def(ability).expect("a listed ability").key;
             assert!(
                 aoe_ability_values().any(|(of, _)| of == key),
                 "{key} has no value an AoE bonus widens"

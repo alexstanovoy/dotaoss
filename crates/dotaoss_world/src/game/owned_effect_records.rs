@@ -403,7 +403,7 @@ fn publish_macropyre(
     views: &mut Vec<GroundZoneView>,
 ) {
     let radius = world
-        .widened_of(zone.owner, zone.half_width)
+        .ability_reach(zone.owner, AbilityId::MACROPYRE, zone.half_width)
         .to_int()
         .max(1);
     let dx = i64::from(zone.end.x.raw) - i64::from(zone.start.x.raw);

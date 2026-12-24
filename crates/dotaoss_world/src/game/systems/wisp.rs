@@ -492,7 +492,7 @@ impl World {
         for enemy in self.wisp_enemies_near(
             caster,
             pos,
-            self.widened_of(caster, explode_r),
+            self.ability_reach(caster, AbilityId::WISP_SPIRITS, explode_r),
             candidates,
             true,
         ) {
@@ -983,7 +983,7 @@ impl World {
         for enemy in self.wisp_enemies_near(
             caster,
             pos,
-            self.widened_of(caster, radius),
+            self.ability_reach(caster, AbilityId::WISP_SPIRITS, radius),
             candidates,
             true,
         ) {

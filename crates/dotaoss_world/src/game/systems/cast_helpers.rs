@@ -422,8 +422,12 @@ impl World {
             .get(caster)
             .map_or(Angle::default(), |t| t.facing);
         let (dx_milli, dy_milli, _) = unit_dir_milli(origin, origin + dir, fallback);
-        let start_r = self.widened_of(caster, start_radius).to_int();
-        let end_r = self.widened_of(caster, end_radius).to_int();
+        let start_r = self
+            .resolve_radius(caster, crate::game::Radius::aoe(start_radius))
+            .to_int();
+        let end_r = self
+            .resolve_radius(caster, crate::game::Radius::aoe(end_radius))
+            .to_int();
         let len = i64::from(length.max(1));
 
         self.entities
@@ -475,7 +479,7 @@ impl World {
         let Some(side) = self.team.get(caster).copied() else {
             return Vec::new();
         };
-        let reach = self.widened_of(caster, width);
+        let reach = self.resolve_radius(caster, crate::game::Radius::aoe(width));
         self.entities
             .iter()
             .filter(|&other| {

@@ -126,7 +126,7 @@ impl World {
         let dmg = self.lv_int(np, &d.sprout_damage, lvl);
         let dmg_radius = self.lv_int(np, &d.sprout_damage_radius, lvl);
         let vision_r = self
-            .widened_of(np, self.lv_int(np, &d.vision_range, lvl))
+            .ability_reach(np, Ab::SPROUT, self.lv_int(np, &d.vision_range, lvl))
             .to_int();
 
         self.plant_sprout_ring(np, side, center, dur, vision_r);
@@ -202,7 +202,11 @@ impl World {
             return false;
         };
         let d = &FURION_FORCE_OF_NATURE_V;
-        let reach = self.widened_of(np, self.lv_int(np, &d.area_of_effect, lvl));
+        let reach = self.ability_reach(
+            np,
+            Ab::FORCE_OF_NATURE,
+            self.lv_int(np, &d.area_of_effect, lvl),
+        );
         let max_treants = self.lv_int(np, &d.max_treants, lvl).max(1) as usize;
         let (chosen_planted, chosen_rooted, spots) =
             self.collect_trees_in_aoe(to, reach, max_treants);
@@ -610,7 +614,11 @@ impl World {
             return 0;
         };
         let data = &FURION_SPIRIT_OF_THE_FOREST_V;
-        let reach = self.widened_of(owner, self.lv_int(owner, &data.radius_base, 0));
+        let reach = self.ability_reach(
+            owner,
+            Ab::SPIRIT_OF_THE_FOREST,
+            self.lv_int(owner, &data.radius_base, 0),
+        );
         let rooted = self
             .trees
             .rooted_near(pos, i64::from(reach.raw))

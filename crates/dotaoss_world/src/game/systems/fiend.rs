@@ -53,7 +53,7 @@ impl World {
         }
         let from = self.transform.get(caster).copied()?;
         let at = raze_landing(from.pos, from.facing, reach);
-        let radius = self.widened_of(caster, rules::RAZE_RADIUS);
+        let radius = self.resolve_radius(caster, crate::game::Radius::aoe(rules::RAZE_RADIUS));
         let struck: Vec<Entity> = self
             .entities
             .iter()
@@ -194,7 +194,7 @@ impl World {
         };
         // How far the lines fly and how wide they catch both take the caster's AoE bonus.
         let aoe_bonus = self.aoe_bonus_of(caster);
-        let distance = self.widened_of(caster, rules::REQUIEM_LINE_DISTANCE);
+        let distance = self.ability_reach(caster, AbilityId::REQUIEM, rules::REQUIEM_LINE_DISTANCE);
         let scepter = self.has_scepter(caster);
         let speed = if scepter {
             rules::REQUIEM_SCEPTER_LINE_SPEED

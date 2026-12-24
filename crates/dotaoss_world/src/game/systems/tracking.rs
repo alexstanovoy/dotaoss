@@ -923,7 +923,7 @@ impl World {
         pierces_bkb: bool,
     ) -> Vec<Entity> {
         if aoe_radius > 0 {
-            let reach = self.widened_of(proj.owner, aoe_radius);
+            let reach = self.resolve_radius(proj.owner, crate::game::Radius::aoe(aoe_radius));
             self.entities
                 .iter()
                 .filter(|&other| {

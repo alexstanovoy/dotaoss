@@ -442,10 +442,10 @@ impl World {
         };
         let d = &FACELESS_VOID_CHRONOSPHERE_V;
         let radius = self
-            .widened_of(fv, self.lv_int(fv, &d.radius, lvl))
+            .ability_reach(fv, Ab::CHRONOSPHERE, self.lv_int(fv, &d.radius, lvl))
             .to_int();
         let vision_r = self
-            .widened_of(fv, self.lv_int(fv, &d.vision_radius, lvl))
+            .ability_reach(fv, Ab::CHRONOSPHERE, self.lv_int(fv, &d.vision_radius, lvl))
             .to_int();
         let dur = self.lv_ticks(fv, &d.duration, lvl);
         self.owned_effects
@@ -626,7 +626,11 @@ impl World {
                 center: pos,
                 team,
                 ally_radius: r::units(self.lv_int(e, &d.friendly_hero_distance, 0)),
-                target_radius: self.widened_of(e, self.lv_int(e, &d.slow_distance_max, 0)),
+                target_radius: self.ability_reach(
+                    e,
+                    Ab::DISTORTION_FIELD,
+                    self.lv_int(e, &d.slow_distance_max, 0),
+                ),
                 speed_pct: 100 - self.lv_int(e, &d.attack_projectile_slow, 0),
             });
         }
