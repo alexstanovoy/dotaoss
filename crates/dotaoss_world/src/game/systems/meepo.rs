@@ -403,7 +403,7 @@ impl World {
                 dotaoss_core::heroes::meepo::data::MEEPO_FLING_RELEASE.value("fling_movespeed"),
                 level,
             )
-            .int()
+            .trunc()
             .max(1);
         let flight_ticks = u32::try_from(
             (i64::from(clamped_gap.raw) * i64::from(rules::TICKS_PER_SECOND))

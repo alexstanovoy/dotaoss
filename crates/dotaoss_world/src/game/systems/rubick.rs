@@ -45,7 +45,7 @@ impl World {
         let lift_ticks = self.lv_ticks(caster, lift, level).max(1);
         let farther_pct = if friendly {
             self.talented(caster, TELEKINESIS_FRIENDLY_THROW_PCT, level)
-                .int()
+                .trunc()
         } else {
             0
         };

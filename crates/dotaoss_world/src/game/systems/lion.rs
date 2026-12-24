@@ -476,7 +476,7 @@ impl World {
         }
         let t_val = |v| self.talented(caster, v, level);
         let ticks = t_val(rules::FINGER_PUNCH_DURATION_VALUE).secs().ticks();
-        let cleave_pct = t_val(rules::FINGER_CLEAVE_PCT_VALUE).int().clamp(0, 100) as u8;
+        let cleave_pct = t_val(rules::FINGER_CLEAVE_PCT_VALUE).trunc().clamp(0, 100) as u8;
         let punch = ModifierKind::FingerPunch {
             level: level as u8,
             cleave_pct,
@@ -506,13 +506,13 @@ impl World {
             .map_or(0, |m| m.count_of(ModifierKind::finger_kills));
         let t_val = |v| self.talented(caster, v, level);
         let damage = dotaoss_core::finger_of_death_damage(
-            t_val(rules::FINGER_DAMAGE_VALUE).int(),
+            t_val(rules::FINGER_DAMAGE_VALUE).trunc(),
             kills,
-            t_val(rules::FINGER_DAMAGE_PER_KILL_VALUE).int(),
+            t_val(rules::FINGER_DAMAGE_PER_KILL_VALUE).trunc(),
         );
         let delay = ModifierKind::FingerOfDeathDelay {
             damage,
-            splash_radius: t_val(rules::FINGER_SPLASH_RADIUS_VALUE).int(),
+            splash_radius: t_val(rules::FINGER_SPLASH_RADIUS_VALUE).trunc(),
             grace_ticks: rules::FINGER_GRACE_TICKS,
         };
         self.apply_ability_mod(on, delay, Some(caster), ab, Some(rules::FINGER_DELAY_TICKS));

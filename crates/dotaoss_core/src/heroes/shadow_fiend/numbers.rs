@@ -98,9 +98,10 @@ const _: () = {
     assert!(RAZE_STACK_DAMAGE.len() == RAZE_DAMAGE.len());
     assert!(RAZE_MAX_STACKS == u8::MAX);
     assert!(
-        RAZE_DAMAGE[3]
+        at_edda_rank(RAZE_DAMAGE)
             + RAZE_DAMAGE_PER_SOUL * SOULS_HELD_MAX as i32
-            + (RAZE_STACK_DAMAGE[3] + TALENT_RAZE_STACK_DAMAGE) * (RAZE_MAX_STACKS as i32)
+            + (at_edda_rank(RAZE_STACK_DAMAGE) + TALENT_RAZE_STACK_DAMAGE)
+                * (RAZE_MAX_STACKS as i32)
             < 32768
     );
 };
@@ -271,15 +272,7 @@ pub const FEAST_SOULS_PER_UNIT: u32 = NEVERMORE_FRENZY
     .first()
     .int() as u32;
 /// Enemies one feast takes souls from in all, by level: `max_collection_count`.
-pub const FEAST_TARGETS: [usize; 4] = {
-    let counts = NEVERMORE_FRENZY.value("max_collection_count").ints::<4>();
-    [
-        counts[0] as usize,
-        counts[1] as usize,
-        counts[2] as usize,
-        counts[3] as usize,
-    ]
-};
+pub const FEAST_TARGETS: [i32; 4] = NEVERMORE_FRENZY.value("max_collection_count").ints::<4>();
 /// Ticks the souls of the enemies that died during a feast are kept past
 /// the cap once the feast is over: `linger_duration`.
 pub const FEAST_LINGER_TICKS: u32 = NEVERMORE_FRENZY.value("linger_duration").ticks::<1>()[0];
@@ -358,10 +351,15 @@ pub const TALENT_FEAST_CAST_POINT_PCT: u32 = {
     (100 - faster) as u32
 };
 /// Souls a Shadow Fiend can hold at once: the cap and every soul the
-/// largest feast can take on top of it, talents included.
+/// largest feast can take on top of it, talents and Eldwurm's Edda included.
 pub const SOULS_HELD_MAX: u32 = NECRO_SOUL_CAP
     + TALENT_NECRO_SOUL_CAP
-    + FEAST_TARGETS[3] as u32 * (FEAST_SOULS_PER_HERO + TALENT_FEAST_SOULS_PER_HERO);
+    + at_edda_rank(FEAST_TARGETS) as u32 * (FEAST_SOULS_PER_HERO + TALENT_FEAST_SOULS_PER_HERO);
+
+/// What a table comes to at the rank Eldwurm's Edda adds: [`crate::edda_value`] as it compiles.
+const fn at_edda_rank(values: [i32; 4]) -> i32 {
+    values[3] + (values[3] - values[2]) / 2
+}
 
 /// Every number of a list, negated: the script writes reductions as negative values.
 const fn negated<const N: usize>(values: [i32; N]) -> [i32; N] {

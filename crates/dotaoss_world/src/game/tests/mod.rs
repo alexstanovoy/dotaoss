@@ -17,6 +17,7 @@ mod death_recap;
 mod delay;
 mod determinism;
 mod drift;
+mod edda_rank;
 mod effect_stat_tables;
 mod event_envelope;
 mod fillers;

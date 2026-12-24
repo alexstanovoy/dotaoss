@@ -49,7 +49,9 @@ impl World {
                 speed: Fixed::from_int(rules::HOOK_SPEED),
                 reach_left: reach,
                 radius: rules::units(rules::HOOK_RADIUS),
-                damage: self.talented(caster, rules::HOOK_DAMAGE_VALUE, level).int(),
+                damage: self
+                    .talented(caster, rules::HOOK_DAMAGE_VALUE, level)
+                    .trunc(),
                 mana: self.ability_mana_cost(caster, AbilityId::MEAT_HOOK, level as u8 + 1),
                 impact: None,
                 caught: None,

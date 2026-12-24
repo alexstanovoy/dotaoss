@@ -280,7 +280,7 @@ impl World {
                             r::ROCKET_BARRAGE_DAMAGE_VALUE,
                             usize::from(lvl - 1),
                         )
-                        .int();
+                        .trunc();
                     self.fire_rocket(m.owner, pos, m.shard_radius, dmg, Some(m.target));
                 }
             }

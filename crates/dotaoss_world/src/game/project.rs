@@ -3816,7 +3816,7 @@ impl World {
                         dotaoss_core::rules::POUNCE_SCEPTER_DISTANCE_VALUE,
                         0,
                     )
-                    .int()
+                    .trunc()
                 } else {
                     dotaoss_core::rules::POUNCE_DISTANCE
                 })

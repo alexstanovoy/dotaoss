@@ -894,7 +894,7 @@ impl World {
         let lvl = usize::from(self.carried_level(caster, AbilityId::DEATH_WARD).max(1) - 1).min(2);
         let bounce = self
             .talented(caster, rules::DEATH_WARD_BOUNCE_RADIUS_VALUE, lvl)
-            .int();
+            .trunc();
         let entity = self.spawn_timed_summon(
             caster,
             ability,
@@ -911,7 +911,7 @@ impl World {
                 caster,
                 damage: self
                     .talented(caster, rules::DEATH_WARD_DAMAGE_VALUE, lvl)
-                    .int(),
+                    .trunc(),
                 range: rules::DEATH_WARD_ATTACK_RANGE[lvl],
                 interval_third_ms,
                 // It shoots the tick after it comes, and the wait for the next shot starts there.

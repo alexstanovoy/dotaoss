@@ -111,7 +111,7 @@ impl World {
             return 0;
         }
         let bonus = self.lv_talented(unit, ORB_SCEPTER_LEVELS[at], 0);
-        u8::try_from(bonus.int().max(0)).unwrap_or(0)
+        u8::try_from(bonus.trunc().max(0)).unwrap_or(0)
     }
 
     /// The level of orb `at` the stolen invoked spells `unit` holds keep from their donors (the
@@ -143,7 +143,7 @@ impl World {
     }
 
     pub(super) fn invoked_int(&self, unit: Entity, value: &Lv) -> i32 {
-        self.invoked_value(unit, value).int()
+        self.invoked_value(unit, value).trunc()
     }
 
     pub(super) fn invoked_ticks(&self, unit: Entity, value: &Lv) -> u32 {

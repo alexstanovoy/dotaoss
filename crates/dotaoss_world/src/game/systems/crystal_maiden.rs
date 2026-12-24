@@ -207,7 +207,9 @@ impl World {
             return None;
         }
         let lvl = self.learned_rank(cm, Ab::FREEZING_FIELD)?.min(2);
-        let dmg = self.talented(cm, r::FREEZING_FIELD_DAMAGE_VALUE, lvl).int();
+        let dmg = self
+            .talented(cm, r::FREEZING_FIELD_DAMAGE_VALUE, lvl)
+            .trunc();
         let scepter = self.has_scepter(cm);
         let kind = freezing_field_mod(lvl as u8, self.tick, scepter, dmg);
         self.crystal_maiden
@@ -291,7 +293,7 @@ impl World {
         }
         let val = r::FREEZING_FIELD_SCEPTER_BONUS_EXPLOSIONS_VALUE;
         let bonus = if scepter {
-            self.talented(cm, val, idx).int()
+            self.talented(cm, val, idx).trunc()
         } else {
             0
         };

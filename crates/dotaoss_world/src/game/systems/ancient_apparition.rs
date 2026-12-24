@@ -116,7 +116,7 @@ pub(super) fn chilling_touch_bonus_range(book: Option<&AbilityBook>, level: u8) 
     let value = ANCIENT_APPARITION_CHILLING_TOUCH_V.attack_range_bonus.value;
     let index = usize::from(level.saturating_sub(1));
     book.map_or_else(|| value.at(index), |book| book.talented(value, index))
-        .int()
+        .trunc()
 }
 
 pub(super) fn chilling_touch_autocast_ready(

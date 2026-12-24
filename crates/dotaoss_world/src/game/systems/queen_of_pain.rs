@@ -229,7 +229,7 @@ impl World {
             });
         if struck {
             self.talented(attacker, rules::SHADOW_STRIKE_ATTACK_SPEED_VALUE, 0)
-                .int()
+                .trunc()
         } else {
             0
         }
@@ -334,7 +334,7 @@ impl World {
         );
         let damage = self
             .talented(caster, rules::SCREAM_OF_PAIN_DAMAGE_VALUE, level)
-            .int();
+            .trunc();
         for target in self.area_targets(AreaQuery::enemies(side, center, radius, Pierce::Bkb)) {
             if let Some(last_pos) = self.pos(target) {
                 let proj = TrackingProjectile {
@@ -430,7 +430,7 @@ impl World {
             WavePayload::SonicWave {
                 total_damage: self
                     .talented(caster, rules::SONIC_WAVE_DAMAGE_VALUE, level)
-                    .int(),
+                    .trunc(),
                 knockback_distance: self.ability_reach_units(
                     caster,
                     AbilityId::SONIC_WAVE,

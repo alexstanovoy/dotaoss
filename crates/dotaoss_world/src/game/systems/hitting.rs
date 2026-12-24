@@ -2583,7 +2583,7 @@ impl HitCx<'_> {
         {
             let lvl = usize::from(book.slots[slot_idx].level - 1);
             let value = |base: &dotaoss_core::Lv| book.lv_talented(base, lvl);
-            let threshold = Fixed::from_int(value(&BORROWED_TIME_V.hp_threshold).int());
+            let threshold = Fixed::from_int(value(&BORROWED_TIME_V.hp_threshold).trunc());
             if after_hp < threshold {
                 let base_cd = value(&BORROWED_TIME_V.ability_cooldown).secs().ticks();
                 let bt_ticks = value(&BORROWED_TIME_V.duration).secs().ticks().max(1);
@@ -4284,7 +4284,9 @@ fn raw_stacked_damage(blow: Hit, on_it: Option<&Modifiers>) -> Damage {
         HitEffect::Shadowraze { stack_damage, .. } => {
             assert_eq!(blow.kind, DamageKind::Magical);
             assert!(stack_damage > 0);
-            assert!(stack_damage <= rules::RAZE_STACK_DAMAGE[3] + rules::TALENT_RAZE_STACK_DAMAGE);
+            assert!(
+                stack_damage <= dotaoss_core::raze_stack_damage(dotaoss_core::EDDA_RANKS, true)
+            );
             let caster = blow.source.expect("a Shadowraze hit has a caster");
             let stacks = on_it.map_or(0, |on_it| on_it.working_raze_stacks(caster));
             i32::from(stacks) * stack_damage

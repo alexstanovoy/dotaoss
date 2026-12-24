@@ -352,7 +352,7 @@ impl World {
                 .talented(caster, rules::MEAT_SHIELD_BLOCK_VALUE, level)
                 .trunc(),
         };
-        let ticks = rules::MEAT_SHIELD_TICKS[level];
+        let ticks = dotaoss_core::ability_rank_value(&rules::MEAT_SHIELD_TICKS, level);
         let with = Some(Inflictor::Ability(AbilityId::MEAT_SHIELD));
         self.put_modifier(
             caster,

@@ -59,8 +59,9 @@ use dotaoss_core::heroes::wraith_king::data::SKELETON_KING_VAMPIRIC_SPIRIT_V as 
 use dotaoss_core::passive_policy::{IllusionPolicy, illusion_policy, is_breakable};
 use dotaoss_core::{
     ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff, Carried, Growth, MagicResist, ModifierKind,
-    Odds, Regen, Stat, StatTalent, Talent, UnitDef, agility_armor, agility_attack_speed, cut_rate,
-    fixed, item_def, rules, scaled_primary_damage, soul_damage, stat_talent,
+    Odds, Regen, Stat, StatTalent, Talent, UnitDef, ability_rank_value, agility_armor,
+    agility_attack_speed, cut_rate, fixed, item_def, rules, scaled_primary_damage, soul_damage,
+    stat_talent,
 };
 use dotaoss_proto::{AbilityId, Attributes, EffectId, Fixed, ItemId, TalentSlot};
 
@@ -1029,7 +1030,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     .ranks
                     .learned(AbilityId::FLESH_GOLEM)
                     .map_or(0, |s| usize::from(s.level - 1).min(2));
-                book.lv_talented(&fg_data.str_percentage, idx).int()
+                book.lv_talented(&fg_data.str_percentage, idx).trunc()
             } else {
                 fg_data.str_percentage.value.levels[0].int()
             };
@@ -1318,7 +1319,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 self.now.lifesteal_pct += kept(
                     wearer.illusion,
                     book.lv_talented(&MARCI_BODYGUARD_V.lifesteal_pct, idx)
-                        .int(),
+                        .trunc(),
                 );
                 self.sums.damage_bp +=
                     book.lv_talented(&MARCI_BODYGUARD_V.bonus_damage, idx).0 / 10;
@@ -1329,7 +1330,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             {
                 let mr_pct = book
                     .lv_talented(&CS_V.magic_resistance, usize::from(slot.level - 1))
-                    .int();
+                    .trunc();
                 add_magic_resist_pct(&mut self.now, mr_pct, false);
             }
         }
@@ -1346,7 +1347,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             let idx = usize::from(slot.level - 1).min(3);
             let ls = m_book
                 .lv_talented(&MARCI_BODYGUARD_V.lifesteal_pct, idx)
-                .int();
+                .trunc();
             let share = MARCI_BODYGUARD_V.max_partner_penalty.at(0).int().max(0);
             self.now.lifesteal_pct += (ls * share) / 100;
         }
@@ -1370,7 +1371,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         {
             let ev_pct = book
                 .lv_talented(&IMMAT_V.evasion, usize::from(slot.level - 1))
-                .int();
+                .trunc();
             self.now.evasion = self.now.evasion.or(Odds::percent(
                 u8::try_from(ev_pct.clamp(0, 100)).unwrap_or(0),
             ));
@@ -1383,7 +1384,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             let idx = usize::from(slot.level - 1).min(3);
             self.now.aoe_bonus += book
                 .talented(DRAGON_KNIGHT_WYRMS_WRATH_V.bonus_aoe.value, idx)
-                .int();
+                .trunc();
         }
         if !wearer.broken && !wearer.illusion {
             if self.ranks.learned(AbilityId::DEFILEMENT).is_some() {
@@ -1404,7 +1405,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 let mult_pct = if self.in_dragon_form {
                     100 + book
                         .lv_talented(&db.regen_and_armor_multiplier_during_dragon_form, 0)
-                        .int()
+                        .trunc()
                 } else {
                     100
                 };
@@ -1445,7 +1446,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 });
             let thresh_pct = book
                 .lv_talented(&bb.hp_threshold_max, idx)
-                .int()
+                .trunc()
                 .clamp(0, 99);
             let missing_raw = (self.now.max_hp.raw - hp_now.raw).max(0);
             let denom_raw =
@@ -1454,19 +1455,19 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 i64::from(missing_raw),
                 denom_raw,
             );
-            let max_as = book.lv_talented(&bb.maximum_attack_speed, idx).int();
+            let max_as = book.lv_talented(&bb.maximum_attack_speed, idx).trunc();
             self.now.attack_speed += Fixed::from_ratio(
                 (i64::from(max_as) * ratio_bp).clamp(0, i64::from(i32::MAX)) as i32,
                 10_000,
             );
-            let max_mr_pct = book.lv_talented(&bb.maximum_magic_resist, idx).int();
+            let max_mr_pct = book.lv_talented(&bb.maximum_magic_resist, idx).trunc();
             let mr_bp = (i64::from(max_mr_pct) * i64::from(rules::NOMINAL_BP) / 100 * ratio_bp
                 / 10_000)
                 .clamp(0, i64::from(rules::NOMINAL_BP)) as i32;
             if mr_bp > 0 {
                 add_magic_resistance(&mut self.now, mr_bp, false);
             }
-            let max_regen_pct = book.lv_talented(&bb.maximum_health_regen, idx).int();
+            let max_regen_pct = book.lv_talented(&bb.maximum_health_regen, idx).trunc();
             let per_sec_raw =
                 i64::from(self.now.attributes.strength.raw) * i64::from(max_regen_pct) / 100
                     * ratio_bp
@@ -1579,7 +1580,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             let lvl = usize::from(slot.level - 1);
             let as_per = book
                 .lv_talented(&FIERY_SOUL_V.fiery_soul_attack_speed_bonus, lvl)
-                .int();
+                .trunc();
             self.now.attack_speed += Fixed::from_int(as_per * i32::from(stacks));
             let ms_milli = book
                 .lv_talented(&FIERY_SOUL_V.fiery_soul_move_speed_bonus, lvl)
@@ -1686,7 +1687,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             let idx = usize::from(slot.level - 1).min(3);
             self.now.attack_range += Fixed::from_int(
                 book.lv_talented(&TEMPLAR_ASSASSIN_PSI_BLADES_V.bonus_attack_range, idx)
-                    .int(),
+                    .trunc(),
             );
         }
         if !wearer.illusion
@@ -1717,7 +1718,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             let idx = usize::from(slot.level - 1).min(3);
             self.now.move_speed += Fixed::from_int(
                 book.lv_talented(&TROLL_WARLORD_BERSERKERS_RAGE_V.bonus_move_speed, idx)
-                    .int(),
+                    .trunc(),
             );
         }
         if self.working.has(EffectId::BATTLE_TRANCE) {
@@ -1867,7 +1868,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             {
                 let idx = usize::from(slot.level - 1).min(3);
                 let tg = &TINY_TREE_GRAB_V;
-                self.sums.bonus_damage += book.lv_talented(&tg.bonus_damage, idx).int();
+                self.sums.bonus_damage += book.lv_talented(&tg.bonus_damage, idx).trunc();
                 if self.kind.projectile_speed.is_none() {
                     self.now.attack_range = self
                         .now
@@ -2066,7 +2067,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
                         self.now.armor_for_damage() + share * Stats::ARMOR_SUBUNITS / 100_000,
                     );
                 }
-                let as_pct = book.lv_talented(&data.attack_speed_from_movespeed, 0).int();
+                let as_pct = book
+                    .lv_talented(&data.attack_speed_from_movespeed, 0)
+                    .trunc();
                 if as_pct > 0 {
                     self.now.attack_speed += bonus_ms.scale_pct(as_pct);
                 }
@@ -2991,7 +2994,7 @@ fn beastmaster_talents(
     if can_attack && wearer.hero && !wearer.illusion {
         sums.bonus_damage += book
             .lv_talented(&BEASTMASTER_INNER_BEAST_V.bonus_damage, 0)
-            .int();
+            .trunc();
     }
 }
 
@@ -3254,11 +3257,11 @@ fn add_feast(now: &mut Stats, pace: &mut Pace, on_it: &Modifiers, book: Option<&
     }) else {
         return;
     };
-    now.attack_speed += Fixed::from_int(rules::FEAST_ATTACK_SPEED[level]);
+    now.attack_speed += Fixed::from_int(ability_rank_value(&rules::FEAST_ATTACK_SPEED, level));
     if book.is_some_and(|book| book.has_talent(Talent::FeastAttackSpeed)) {
         now.attack_speed += Fixed::from_int(rules::TALENT_FEAST_ATTACK_SPEED);
     }
-    pace.change(rules::FEAST_MOVE_PCT[level]);
+    pace.change(ability_rank_value(&rules::FEAST_MOVE_PCT, level));
 }
 
 /// Adds what the inventory proper carries as shares of what the attributes
@@ -3413,7 +3416,7 @@ fn visage_damage_bonus(
     };
     let data = &VISAGE_SUMMON_FAMILIARS_V;
     if let Some(level) = level(book, AbilityId::SUMMON_FAMILIARS) {
-        return book.lv_talented(&data.visage_base_damage, level).int();
+        return book.lv_talented(&data.visage_base_damage, level).trunc();
     }
     let Some(level) = level(book, AbilityId::SUMMON_FAMILIARS_STONE_FORM) else {
         return 0;
@@ -3425,7 +3428,7 @@ fn visage_damage_bonus(
         .and_then(|s| abilities.get(s.owner));
     let damage = data.familiar_attack_damage.value;
     owner.map_or(0, |book| {
-        book.talented(damage, level).int() - damage.at(level).int()
+        book.talented(damage, level).trunc() - damage.at(level).int()
     })
 }
 
@@ -3684,7 +3687,7 @@ fn bright_speed_bonus(
     if spirit_form {
         let amp = book
             .lv_talented(&KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V.movement_speed, 0)
-            .int();
+            .trunc();
         bonus * Fixed::from_ratio(100 + amp, 100)
     } else {
         bonus

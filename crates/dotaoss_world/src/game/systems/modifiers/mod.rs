@@ -2167,7 +2167,7 @@ impl World {
         // writes it: a change of speed.
         let slow = -self
             .talented(owner, rules::ROT_SLOW_VALUE, usize::from(level))
-            .int();
+            .trunc();
         let slow_pct = u8::try_from(slow.clamp(0, 100)).expect("a percent");
         let scepter = self.has_scepter(owner);
         let beat = rot_beat(level, scepter);

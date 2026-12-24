@@ -392,11 +392,11 @@ impl World {
         }
 
         let value = |key| self.talented(caster, d::MORPHLING_REPLICATE.value(key), 0);
-        let count = value("scepter_echo_count").int().clamp(0, 2);
+        let count = value("scepter_echo_count").trunc().clamp(0, 2);
         let delay = value("scepter_echo_cast_delay").secs().ticks();
-        let first = value("scepter_echo_damage_outgoing_pct").int();
-        let falloff = value("scepter_echo_damage_falloff_pct").int();
-        let retarget_radius = rules::units(value("scepter_echo_retarget_radius").int());
+        let first = value("scepter_echo_damage_outgoing_pct").trunc();
+        let falloff = value("scepter_echo_damage_falloff_pct").trunc();
+        let retarget_radius = rules::units(value("scepter_echo_retarget_radius").trunc());
         let Some((center, side)) = self.pos(target).zip(self.team.get(target).copied()) else {
             return;
         };

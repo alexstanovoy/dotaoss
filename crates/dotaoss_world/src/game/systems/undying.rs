@@ -244,7 +244,7 @@ impl World {
         let tomb = self.spawn_timed_summon(
             u,
             Ab::TOMBSTONE,
-            &TOMBSTONE_UNITS[lvl],
+            &TOMBSTONE_UNITS[lvl.min(TOMBSTONE_UNITS.len() - 1)],
             at,
             dur,
             Some(hits),

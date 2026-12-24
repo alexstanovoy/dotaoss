@@ -253,7 +253,7 @@ impl World {
         let idx = lvl.min(r::VIPER_STRIKE_MOVE_SLOW_PCT.len() - 1);
         let t = |v| self.talented(c, v, idx);
         let payload = TrackingPayload::ViperStrike {
-            dps: t(r::VIPER_STRIKE_DAMAGE_VALUE).int(),
+            dps: t(r::VIPER_STRIKE_DAMAGE_VALUE).trunc(),
             move_slow_pct: r::VIPER_STRIKE_MOVE_SLOW_PCT[idx] as u8,
             attack_slow: r::VIPER_STRIKE_ATTACK_SLOW[idx] as u16,
             duration_ticks: t(r::VIPER_STRIKE_DURATION_VALUE).secs().ticks(),

@@ -176,7 +176,7 @@ impl World {
             let away = Fixed {
                 raw: dotaoss_core::isqrt64(from.distance_squared(to)) as i32,
             };
-            let max_kb = self.tv(atk, r::HEADSHOT_KNOCKBACK_VALUE, 0).int();
+            let max_kb = self.tv(atk, r::HEADSHOT_KNOCKBACK_VALUE, 0).trunc();
             let kb = headshot_knockback_distance(away, range, max_kb);
             self.sniper_kb((atk, A::HEADSHOT), def, from, kb, false);
         }
@@ -380,7 +380,7 @@ impl World {
             speed: r::ASSASSINATE_SPEED,
             disjointable: true,
             payload: TP::Assassinate {
-                bonus_damage: self.tv(c, r::ASSASSINATE_DAMAGE_VALUE, i).int(),
+                bonus_damage: self.tv(c, r::ASSASSINATE_DAMAGE_VALUE, i).trunc(),
                 attack_damage,
                 stun_ticks,
                 source_team: side,

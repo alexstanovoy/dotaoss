@@ -395,10 +395,10 @@ impl World {
         }
         let damage_pct = self
             .talented(caster, rules::GODS_STRENGTH_DAMAGE_VALUE, level)
-            .int();
+            .trunc();
         let slow_resist_pct = self
             .talented(caster, rules::GODS_STRENGTH_SLOW_RESIST_VALUE, level)
-            .int();
+            .trunc();
         self.put_stat_modifier(
             caster,
             crate::game::StatBuff {

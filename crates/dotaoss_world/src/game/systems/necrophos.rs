@@ -336,10 +336,10 @@ impl World {
         let decay = dotaoss_core::ability_rank_value(&r::HEARTSTOPPER_DECAY_MILLI_PCT, idx);
         let cut = self
             .talented(unit, r::HEARTSTOPPER_HEAL_REDUCTION_VALUE, idx)
-            .int();
+            .trunc();
         let scepter = self
             .talented(unit, r::HEARTSTOPPER_REGEN_TO_DAMAGE_VALUE, idx)
-            .int();
+            .trunc();
         let raw = self.stats.get(unit).map_or(0, |s| s.hp_regen.raw);
         let bonus = dotaoss_core::heartstopper_scepter_dps_milli(raw, scepter);
         let inf = Some(Inflictor::Ability(Ab::HEARTSTOPPER_AURA));

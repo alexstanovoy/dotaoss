@@ -417,7 +417,7 @@ impl World {
             let idx = usize::from(lvl - 1).min(2);
             let ms = self
                 .talented(hero, CLOAK_AND_DAGGER_INVIS_MS_VALUE, idx)
-                .int()
+                .trunc()
                 .max(0) as u8;
             let broken = !self.passive_active(hero, Ab::CLOAK_AND_DAGGER);
             let mut changed = false;

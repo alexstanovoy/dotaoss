@@ -17,11 +17,15 @@ use crate::engine::Entity;
 /// What the feast's modifiers name as their inflictor.
 const FEAST: Option<Inflictor> = Some(Inflictor::Ability(AbilityId::FEAST_OF_SOULS));
 
+/// Enemies a feast at a level counted from zero takes souls from in all.
+fn feast_targets(level: usize) -> usize {
+    dotaoss_core::ability_rank_value(&rules::FEAST_TARGETS, level) as usize
+}
+
 impl World {
     /// Starts a feast on the caster at a level counted from zero. A feast
     /// still running or lingering on him ends first.
     pub fn cast_feast(&mut self, caster: Entity, level: usize) -> bool {
-        assert!(level < rules::FEAST_TARGETS.len());
         if !self.alive(caster) {
             return false;
         }
@@ -38,7 +42,7 @@ impl World {
             caster,
             Feast {
                 phase: FeastPhase::Feasting,
-                fed: Vec::with_capacity(rules::FEAST_TARGETS[level]),
+                fed: Vec::with_capacity(feast_targets(level)),
             },
         );
         true
@@ -129,7 +133,7 @@ impl World {
     /// has room for more. As in Dota, only what the fiend's side sees feeds
     /// it, and never an illusion.
     fn gather_feast(&mut self, caster: Entity, mut feast: Feast, level: usize) {
-        let room = rules::FEAST_TARGETS[level].saturating_sub(feast.fed.len());
+        let room = feast_targets(level).saturating_sub(feast.fed.len());
         let Some(at) = self.pos(caster) else {
             return;
         };

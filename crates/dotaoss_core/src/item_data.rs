@@ -46,7 +46,8 @@ impl Dec {
         Dec(if negative { -value } else { value })
     }
 
-    /// The whole number it is. Fails the build for one with a fraction.
+    /// The whole number it is. Fails the build for one with a fraction. A value read at a rank while a match runs may have
+    /// one, at the rank Eldwurm's Edda adds: [`Self::trunc`] reads that.
     pub const fn int(self) -> i32 {
         assert!(self.0 % 1000 == 0, "not a whole number");
         self.0 / 1000
