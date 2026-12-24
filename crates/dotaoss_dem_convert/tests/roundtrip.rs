@@ -36,6 +36,24 @@ fn projected_snapshot(projector: &mut SideProjector, view: &WorldView) -> WorldV
     }
 }
 
+/// Whether a record holds what the replay stream itself does not, so that only the demo's own
+/// trailer has it.
+fn only_a_demo_tells(record: &dotaoss_replay::meta::MetaRecord) -> bool {
+    use dotaoss_replay::meta::MetaRecord as M;
+    matches!(
+        record,
+        M::Origin(_)
+            | M::DotaHighlight { .. }
+            | M::DotaShowcase(_)
+            | M::DotaShowcaseWearable { .. }
+            | M::DotaTeamName { .. }
+            | M::DotaGameMode { .. }
+            | M::DotaBan { .. }
+            | M::DotaPick { .. }
+            | M::DotaAbilityPick { .. }
+    )
+}
+
 /// Validates a converted `.drp` file end-to-end against every `DotaOSS` consumer:
 /// 1. `UnpackedReplay` (pure-Rust `ruzstd` decompression) + `FrameReader` framing
 /// 2. Snapshot and event validation in the full and team spectator sessions and every seat
@@ -727,22 +745,29 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
         dotaoss_replay::meta::Origin::LiveServer,
         "stream-only meta_of_replay defaults to Origin::LiveServer"
     );
-    let strip_origin = |records: &[dotaoss_replay::meta::MetaRecord]| -> Vec<_> {
-        records
-            .iter()
-            .filter(|r| !matches!(r, dotaoss_replay::meta::MetaRecord::Origin(_)))
-            .cloned()
-            .collect()
-    };
     assert_eq!(
         decoded_trailer.header, decoded_recomputed.header,
         "embedded trailer header must match meta_of_replay"
     );
+    let (demo_facts, match_facts): (Vec<_>, Vec<_>) = decoded_trailer
+        .records
+        .into_iter()
+        .partition(only_a_demo_tells);
+    let (_, streamed_facts): (Vec<_>, Vec<_>) = decoded_recomputed
+        .records
+        .into_iter()
+        .partition(only_a_demo_tells);
     assert_eq!(
-        strip_origin(&decoded_trailer.records),
-        strip_origin(&decoded_recomputed.records),
+        match_facts, streamed_facts,
         "embedded trailer must match meta_of_replay on every match-fact record"
     );
+    let modes = demo_facts.iter().filter(|record| {
+        matches!(
+            record,
+            dotaoss_replay::meta::MetaRecord::DotaGameMode { .. }
+        )
+    });
+    assert_eq!(modes.count(), 1, "a demo tells the mode it was played in");
     if let Some(meta_path) = standalone_meta {
         let standalone = std::fs::read(meta_path).expect("read standalone meta");
         assert_eq!(
