@@ -633,13 +633,8 @@ mod tests {
         );
         // Attack speed = base(100) + agi(30) + moon_shard(60) = 190.
         assert_eq!(stats.attack_speed, 190);
-        // Magic resist = 1 - (1 - 0.25) * (1 - 20 intelligence * 0.125%) = 26.875%.
-        // Basis points truncate the last half basis point: epsilon for that rounding only.
-        assert!(
-            (stats.magic_resist.to_f32() - 0.26875).abs() < 1e-3,
-            "{:?}",
-            stats.magic_resist
-        );
+        // Magic resist = base(25%) + 20 intelligence * 0.125% = 27.5%.
+        assert_eq!(stats.magic_resist, Fixed::from_ratio(275, 1000));
         // Move speed includes Anti-Mage base (315) + Boots of Speed (+45).
         assert_eq!(stats.move_speed, Fixed::from_int(360));
         // Night vision includes consumed Moon Shard (+200).

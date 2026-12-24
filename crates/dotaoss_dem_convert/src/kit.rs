@@ -5,9 +5,9 @@
 use dotadem::{Entities, Entity, FieldPath, Handle, StringTables};
 use dotaoss_core::heroes::kez::data::KEZ_SWITCH_WEAPONS_V as KEZ_WEAPONS;
 use dotaoss_core::{
-    BreakPolicy, Buff, CarriedItem, DisassembleRule, ImmunityPolicy, Lv, ModFlags, ModifierKind,
-    MoveFold, MoveRule, NeutralAbility, Odds, StackPolicy, Stat, StatDelta, StatTalent, UnitDef,
-    percent_to_bp, rules,
+    BreakPolicy, Buff, CarriedItem, DisassembleRule, ImmunityPolicy, Lv, MagicResist, ModFlags,
+    ModifierKind, MoveFold, MoveRule, NeutralAbility, Odds, StackPolicy, Stat, StatDelta,
+    StatTalent, UnitDef, percent_to_bp, rules,
 };
 #[cfg(test)]
 use dotaoss_proto::EffectView;
@@ -3913,39 +3913,27 @@ pub(crate) fn compute_derived_stats(
     let attack_time = dotaoss_core::attack_duration(bat_ms, clamped_as).max(1);
     let attack_point = dotaoss_core::attack_duration(base_pt_ms, clamped_as).clamp(1, attack_time);
 
-    // 3. Magic Resist: base * INT * carried items * talents * effects.
+    // 3. Magic Resist: (base + INT) * carried items * talents * effects.
     let base_mr_bp = base_mr_pct_s2
         .map(|p| f32_to_fixed(p).mul_ratio(100, 1).to_int())
         .unwrap_or_else(|| unit_def.map_or(0, |u| u.magic_resist_pct * 100))
         .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
-    let base_mr_bp = base_mr_bp * (100 - active.base_magic_resist_cut.clamp(0, 100)) / 100;
-    let int_mr_bp = dotaoss_core::MagicResist::of_intelligence(attributes.intelligence)
-        .to_basis_points()
-        .clamp(0, rules::NOMINAL_BP);
-    let mut mr_bp = dotaoss_core::resist_both(base_mr_bp, int_mr_bp);
-    if carried.magic_resist_bp != 0 && (!is_illusion || carried.magic_resist_bp < 0) {
-        mr_bp = dotaoss_core::resist_both(
-            mr_bp,
-            carried
-                .magic_resist_bp
-                .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP),
-        );
-    }
-    if tal_mr_pct != 0 && (!is_illusion || tal_mr_pct < 0) {
-        mr_bp = dotaoss_core::resist_both(
-            mr_bp,
-            (tal_mr_pct * 100).clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP),
-        );
-    }
-    if active.magic_resist != 0 {
-        mr_bp = dotaoss_core::resist_both(
-            mr_bp,
-            active
-                .magic_resist
-                .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP),
-        );
-    }
-    let magic_resist = Fixed::from_ratio(mr_bp, rules::NOMINAL_BP);
+    let base_mr = MagicResist::basis_points(base_mr_bp)
+        .plus(MagicResist::of_intelligence(attributes.intelligence))
+        .scaled(100 - active.base_magic_resist_cut.clamp(0, 100));
+    let kept = |bp: i32| if is_illusion { bp.min(0) } else { bp };
+    let magic_resist = [
+        kept(carried.magic_resist_bp),
+        kept(tal_mr_pct * 100),
+        active.magic_resist,
+    ]
+    .into_iter()
+    .filter(|&bp| bp != 0)
+    .map(|bp| bp.clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP))
+    .fold(base_mr, |resist, bp| {
+        resist.both(MagicResist::basis_points(bp))
+    })
+    .shown();
 
     // 4. Status Resist: diminishing stacking from items + talents + effects.
     let mut sr_bp = carried.status_resist_bp;
