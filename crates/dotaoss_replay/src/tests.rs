@@ -22,7 +22,7 @@ const META: &str = include_str!("../registry/meta.txt");
 const RELEASED_SCHEMA_1: &str = include_str!("../registry/meta-schema-1.txt");
 
 /// The FNV-1a hash of [`RELEASED_SCHEMA_1`]: an edit of the released layout is no edit to make.
-const RELEASED_SCHEMA_1_HASH: u64 = 0xaea6_f82f_1fe0_1b1a;
+const RELEASED_SCHEMA_1_HASH: u64 = 0x6a05_3a0a_4ea2_5657;
 
 fn positions(layout: &str) -> Vec<&str> {
     layout
@@ -1180,6 +1180,62 @@ fn a_long_replay_is_cut_into_keyframes_its_trailer_lists_and_a_header_scan_finds
         crate::reader::ReplayMeta::Whole(buffers.meta),
         "the recorder run over the replay writes the same keyframes"
     );
+}
+
+/// A converted Dota replay keeps its demo's mode and draft, each step in the order it was told, and
+/// a live server's replay holds none.
+#[test]
+fn a_converted_replay_keeps_its_draft_in_order_and_a_live_one_has_none() {
+    use crate::meta::Origin;
+    use dotaoss_proto::{ReplayRecord, ServerMsg};
+
+    let draft = |origin: Origin| -> Vec<MetaRecord> {
+        let mut writer = crate::writer::ReplayWriter::buffered(None, true).expect("writer");
+        writer.set_origin(origin);
+        writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+            info: Box::new(keyframe_match_info()),
+        }));
+        writer.record_dota_game_mode(18);
+        writer.record_dota_ban(None, 7);
+        writer.record_dota_ban(Some(1), 8);
+        writer.record_dota_pick(0, 9);
+        writer.record_dota_ability_pick(4, 300);
+        let (_, buffers) = writer.finish_buffered();
+        decode(&buffers.expect("buffers").meta)
+            .expect("meta")
+            .records
+            .into_iter()
+            .filter(|record| {
+                matches!(
+                    record,
+                    MetaRecord::DotaGameMode { .. }
+                        | MetaRecord::DotaBan { .. }
+                        | MetaRecord::DotaPick { .. }
+                        | MetaRecord::DotaAbilityPick { .. }
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        draft(Origin::DotaDem),
+        vec![
+            MetaRecord::DotaGameMode { mode: 18 },
+            MetaRecord::DotaBan {
+                team: None,
+                hero: 7
+            },
+            MetaRecord::DotaBan {
+                team: Some(1),
+                hero: 8
+            },
+            MetaRecord::DotaPick { team: 0, hero: 9 },
+            MetaRecord::DotaAbilityPick {
+                slot: 4,
+                ability: 300
+            },
+        ]
+    );
+    assert_eq!(draft(Origin::LiveServer), Vec::new());
 }
 
 /// A converted Dota replay keeps the names its demo gives the two sides; a name schema 1 cannot

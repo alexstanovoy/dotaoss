@@ -407,6 +407,32 @@ impl ReplayWriter {
         }
     }
 
+    /// Records the mode a Dota demo's match was played in, by its `DOTA_GameMode` number.
+    pub fn record_dota_game_mode(&mut self, mode: u32) {
+        self.record_dota_draft(crate::meta::MetaRecord::DotaGameMode { mode });
+    }
+
+    /// Records a hero banned in a Dota demo's draft, by one side or by none.
+    pub fn record_dota_ban(&mut self, team: Option<u8>, hero: u16) {
+        self.record_dota_draft(crate::meta::MetaRecord::DotaBan { team, hero });
+    }
+
+    /// Records a hero one side picked in a Dota demo's draft.
+    pub fn record_dota_pick(&mut self, team: u8, hero: u16) {
+        self.record_dota_draft(crate::meta::MetaRecord::DotaPick { team, hero });
+    }
+
+    /// Records an ability a seat took in a Dota demo's Ability Draft.
+    pub fn record_dota_ability_pick(&mut self, slot: u8, ability: u16) {
+        self.record_dota_draft(crate::meta::MetaRecord::DotaAbilityPick { slot, ability });
+    }
+
+    fn record_dota_draft(&mut self, record: crate::meta::MetaRecord) {
+        if let Some(meta) = self.meta.as_mut() {
+            meta.recorder.dota_draft(record);
+        }
+    }
+
     /// Records the demo's team showcase facts after the converted `MatchStart`.
     pub fn record_dota_showcase(&mut self, showcase: crate::meta::DotaShowcase) {
         if let Some(meta) = self.meta.as_mut() {

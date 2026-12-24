@@ -194,6 +194,28 @@ pub enum MetaRecord {
         #[serde(deserialize_with = "read_team_name")]
         name: String,
     },
+    /// The mode a Dota demo's match was played in: its number in Dota's `DOTA_GameMode`.
+    DotaGameMode {
+        mode: u32,
+    },
+    /// A hero banned in a Dota demo's draft. The bans, picks and drafted abilities of a file are in
+    /// the order the demo tells them.
+    DotaBan {
+        /// 0 Radiant, 1 Dire; none where the ban is of no side.
+        team: Option<u8>,
+        hero: u16,
+    },
+    /// A hero picked in a Dota demo's draft.
+    DotaPick {
+        /// 0 Radiant, 1 Dire.
+        team: u8,
+        hero: u16,
+    },
+    /// An ability a seat took in a Dota demo's Ability Draft.
+    DotaAbilityPick {
+        slot: u8,
+        ability: u16,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -376,7 +398,7 @@ fn read_version<'de, D: serde::Deserializer<'de>>(
 
 impl MetaRecord {
     /// Kept in step with the append-only registry by the layout contract.
-    pub(crate) const LAST_KIND: u32 = 21;
+    pub(crate) const LAST_KIND: u32 = 25;
     /// Wire discriminant of [`MetaRecord::Origin`], checked for forward-compatible future origins.
     pub(crate) const ORIGIN_KIND: u32 = 16;
 }

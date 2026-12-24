@@ -450,6 +450,13 @@ impl Recorder {
     }
 
     #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    pub(crate) fn dota_draft(&mut self, record: MetaRecord) {
+        if self.running() && self.origin == Origin::DotaDem {
+            self.out.push(&record, false);
+        }
+    }
+
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
     pub(crate) fn dota_showcase(&mut self, showcase: record::DotaShowcase) {
         if self.running()
             && self.origin == Origin::DotaDem

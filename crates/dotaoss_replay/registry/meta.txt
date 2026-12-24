@@ -118,3 +118,14 @@ field MetaRecord::Keyframe 1 offset: u64
 variant MetaRecord 21 DotaTeamName {}
 field MetaRecord::DotaTeamName 0 team: u8
 field MetaRecord::DotaTeamName 1 name: String
+variant MetaRecord 22 DotaGameMode {}
+field MetaRecord::DotaGameMode 0 mode: u32
+variant MetaRecord 23 DotaBan {}
+field MetaRecord::DotaBan 0 team: Option<u8>
+field MetaRecord::DotaBan 1 hero: u16
+variant MetaRecord 24 DotaPick {}
+field MetaRecord::DotaPick 0 team: u8
+field MetaRecord::DotaPick 1 hero: u16
+variant MetaRecord 25 DotaAbilityPick {}
+field MetaRecord::DotaAbilityPick 0 slot: u8
+field MetaRecord::DotaAbilityPick 1 ability: u16
