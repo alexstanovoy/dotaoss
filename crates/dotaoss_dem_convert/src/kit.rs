@@ -991,6 +991,28 @@ fn observe_backpack_item(
     (true, grace)
 }
 
+/// What the keys of the talents begin with that Ability Draft puts in place of those about abilities a hero did not draft.
+const DRAFTED_GOLD_TALENT: &str = "ad_special_bonus_gold_lvl";
+
+/// The slot of the talent `key` in a hero's tree.
+fn talent_slot(key: &str, tree: Option<&[&str; TalentSlot::COUNT as usize]>) -> Option<TalentSlot> {
+    if let Some(place) = key.strip_prefix(DRAFTED_GOLD_TALENT) {
+        let (level, side) = place.split_once('_')?;
+        let tier = ["10", "15", "20", "25"]
+            .iter()
+            .position(|&tier| tier == level)?;
+        // They are named after the order Dota lists a tier in, and it lists the right one first.
+        let right = match side {
+            "l" => 1,
+            "r" => 0,
+            _ => return None,
+        };
+        return TalentSlot::new(tier as u8 * 2 + right);
+    }
+    let index = tree?.iter().position(|&talent| talent == key)?;
+    TalentSlot::new(u8::try_from(index).ok()?)
+}
+
 /// Reads a hero's complete ability list (aligned to `dotaoss_core::hero_def(hero_id).abilities`),
 /// talent tree, inventory, backpack, stash, TP, and neutral item state.
 #[allow(clippy::too_many_arguments)]
@@ -1054,11 +1076,9 @@ pub(crate) fn read_hero_kit(
             attribute_bonus = level.min(rules::ATTRIBUTE_BONUS_MAX_LEVEL);
             continue;
         }
-        if key.starts_with("special_bonus_") {
+        if key.starts_with("special_bonus_") || key.starts_with(DRAFTED_GOLD_TALENT) {
             if level > 0
-                && let Some(keys) = talent_keys
-                && let Some(idx) = keys.iter().position(|&tk| tk == key)
-                && let Some(slot) = u8::try_from(idx).ok().and_then(TalentSlot::new)
+                && let Some(slot) = talent_slot(key, talent_keys)
                 && let Some(updated) = learned_talents.with(slot)
             {
                 learned_talents = updated;
@@ -5264,6 +5284,28 @@ mod tests {
         inputs.level = 5;
         let derived = compute_derived_stats(inputs, &[]);
         assert_eq!(derived.move_speed, Fixed::from_int(330));
+    }
+
+    #[test]
+    fn drafted_gold_talents_take_the_slots_of_the_talents_they_replace() {
+        // Dota lists Snapfire's tree from its level 10 talents up, the right one of each tier first.
+        let tree = dotaoss_core::hero_talent_keys(HeroId::SNAPFIRE);
+        for (gold, replaced) in [
+            ("10_l", "special_bonus_unique_snapfire_7"),
+            ("10_r", "special_bonus_unique_snapfire_5"),
+            ("15_l", "special_bonus_unique_snapfire_2"),
+            (
+                "20_r",
+                "special_bonus_unique_snapfire_scatterblast_knockback",
+            ),
+            ("25_r", "special_bonus_unique_snapfire_1"),
+        ] {
+            let slot = talent_slot(&format!("{DRAFTED_GOLD_TALENT}{gold}"), tree);
+            assert!(slot.is_some(), "{gold}");
+            assert_eq!(slot, talent_slot(replaced, tree), "{gold}");
+        }
+        assert_eq!(talent_slot("ad_special_bonus_gold_lvl30_l", tree), None);
+        assert_eq!(talent_slot("special_bonus_unique_axe", tree), None);
     }
 
     #[test]
