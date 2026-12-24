@@ -1,6 +1,8 @@
 //! Cross-entity N×M interaction engines: spell block/reflection, status resistance,
-//! debuff immunity/dispels, death prevention/restoration, and two-hero collisions.
+//! debuff immunity/dispels, death prevention/restoration, two-hero collisions, the damage
+//! pipeline, forced motion, orders through control, channels and inventory.
 
+mod damage_pipeline;
 mod death_prevention_and_restoration;
 mod debuff_immunity_and_dispels;
 mod hero_vs_hero;
