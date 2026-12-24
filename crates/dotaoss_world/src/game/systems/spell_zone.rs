@@ -188,7 +188,8 @@ impl World {
 
     /// Keeps on `unit` what a zone or an aura lays on whoever stands in it, for as long as `fresh`
     /// lasts: one instance however many overlap, beating by the clock it has. Tells whether `unit`
-    /// did not wear it before.
+    /// has come to wear it just now. One that refuses it has not, nor has one with no room left:
+    /// what makes room for it there comes back for its place, and the two would take turns.
     pub(super) fn keep_worn(&mut self, unit: Entity, mut fresh: ModifierWithExtra) -> bool {
         if let ModifierKind::Periodic { ref mut since, .. } = fresh.modifier.kind {
             *since = self.tick;
@@ -201,12 +202,22 @@ impl World {
             newcomer = !on_it.is_replaced_by(&fresh.modifier);
             on_it.go_on_beating(&mut fresh.modifier);
         }
+        let has_room = self
+            .modifiers
+            .get(unit)
+            .is_some_and(|on_it| on_it.len() < dotaoss_core::rules::MAX_MODIFIERS_PER_UNIT);
+        let laid = fresh.modifier;
         let ctx = ApplyCtx::fixed(unit);
         if !self.renew_modifier_input(ctx, &fresh) {
             self.apply_modifier(ctx, fresh);
             self.ensure_stats(unit);
         }
         newcomer
+            && has_room
+            && self
+                .modifiers
+                .get(unit)
+                .is_some_and(|on_it| on_it.is_replaced_by(&laid))
     }
 
     fn valid_ground_zone_target(&self, zone: &GroundZone, unit: Entity, reach: Fixed) -> bool {

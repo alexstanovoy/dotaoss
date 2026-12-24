@@ -1424,6 +1424,50 @@ fn demo_swap_tinker_keeps_warp_grenade_stats_active_on_enemy() {
     );
 }
 
+/// Fills `unit` with as many untimed modifiers as one may hold, so that it takes on no more.
+fn fill_with_modifiers(world: &mut crate::game::World, unit: crate::game::Entity) {
+    for _ in 0..rules::MAX_MODIFIERS_PER_UNIT {
+        let source = world.spawn();
+        world.put_modifier(
+            unit,
+            Modifier::new(
+                ModifierKind::BonusArmor {
+                    armor: dotaoss_proto::Fixed::ZERO,
+                    effect: EffectId::FORTIFIED,
+                },
+                Some(source),
+                None,
+                None,
+            ),
+        );
+    }
+    assert_eq!(
+        world.modifiers.get(unit).expect("modifiers").len(),
+        rules::MAX_MODIFIERS_PER_UNIT
+    );
+}
+
+#[test]
+fn a_unit_with_no_room_for_a_fireballs_burn_does_not_step_into_it_every_tick() {
+    let mut fx = HeroTestFixture::new(HeroId::DRAGON_KNIGHT, 350);
+    grant_shard(&mut fx.world, fx.hero);
+    fx.world.refresh_stats();
+    fill_with_modifiers(&mut fx.world, fx.foe);
+    fx.world.put_modifier(
+        fx.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(500)),
+    );
+    let (at, whole) = (fx.pos(fx.foe), fx.hp(fx.foe));
+    fx.cast_hero_projected(AbilityId::FIREBALL, Target::Pos(at));
+    fx.step(60);
+    assert!(
+        !fx.world.owned_effects.records.ground_zones.is_empty(),
+        "the fire burns where the unit stands"
+    );
+    assert!(!fx.has_effect(fx.foe, EffectId::FIREBALL_BURN));
+    assert_eq!(fx.hp(fx.foe), whole);
+}
+
 #[test]
 fn pits_of_malice_root_nobody_they_have_no_room_to_remember() {
     use crate::game::{MAX_PIT_ROOTS, PitRoot};
