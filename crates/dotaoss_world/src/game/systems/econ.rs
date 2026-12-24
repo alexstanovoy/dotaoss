@@ -173,39 +173,6 @@ impl World {
         }
     }
 
-    /// Pays for one entity brought down, and says how much gold that paid.
-    ///
-    /// Gold goes to the credited killer: the last hero to strike, or the sole
-    /// recent hero damager when a hostile creep or tower finishes it. It is
-    /// drawn evenly from the
-    /// fallen's [`GoldRange`] at that moment; experience is shared
-    /// among the killer side's living heroes within [`rules::XP_RADIUS`], and
-    /// the killer of a hero shares wherever it stands. Bringing down one of
-    /// your own is a deny: it pays no gold, and only a denied lane creep
-    /// gives the other side [`rules::DENIED_XP_PCT`] of its experience.
-    /// A flagbearer not denied also pays its bonus, see
-    /// [`World::pledge_flag_bonus`], and a tower its team bounty, see
-    /// [`World::pay_team_bounty`].
-    ///
-    /// A hero's head is priced by its level and its streak, which ends with
-    /// it, and First Blood; a hero brought down by an enemy hero also pays
-    /// assist gold, see [`World::pay_assist_gold`]. Its death costs it its
-    /// net worth over [`rules::DEATH_GOLD_LOSS_SHARE`], whoever struck the
-    /// blow, and never more than it holds.
-    ///
-    /// The killing unit's gold income modifier scales the bounty once, after
-    /// the bounty is composed and before it is credited.
-    pub fn pay_for(
-        &mut self,
-        fallen: Entity,
-        killer: Option<Entity>,
-        events: &mut Vec<Event>,
-    ) -> i32 {
-        let killer = killer.map(|unit| self.killer(unit));
-        let fallen = self.fallen_body(fallen, fallen, None, crate::game::DeathCause::Killed);
-        self.pay_for_report(&fallen, killer, events).0.paid
-    }
-
     /// The same credits, with the factual components to attach to the death event: the fall's
     /// root is priced, and its experience and assist gold are shared around where its body fell.
     pub(super) fn pay_for_report(

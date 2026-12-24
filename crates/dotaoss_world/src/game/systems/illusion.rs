@@ -197,9 +197,8 @@ impl World {
         }
     }
 
-    /// Marks an illusion to retain full hero day/night vision (Stage-4 hook for Dark Portrait
-    /// and Vengeful Spirit Scepter Vengeance illusion).
-    #[allow(dead_code)]
+    /// Marks an illusion to retain full hero day/night vision (Dark Portrait, and the Vengeance
+    /// illusion of a Vengeful Spirit with a Scepter).
     pub(crate) fn set_illusion_full_vision(&mut self, illusion: Entity) {
         if let Some(entry) = self.illusion.get_mut(illusion) {
             entry.full_vision = true;

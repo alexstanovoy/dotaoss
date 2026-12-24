@@ -653,16 +653,6 @@ impl World {
         }
     }
 
-    /// Returns the currently active and next Tarot Card for `unit` if Diviner's Deck is active.
-    #[must_use]
-    pub fn oracle_diviners_deck_cards(&self, unit: Entity) -> Option<(u8, u8)> {
-        self.oracle
-            .decks
-            .iter()
-            .find(|d| d.unit == unit)
-            .map(|d| (d.current_card, d.next_card))
-    }
-
     fn apply_diviners_card(&mut self, unit: Entity, card: u8, duration: u32) {
         self.remove_modifiers_where(unit, RemovalReason::Teardown, |h| {
             is_diviners_deck_effect(h.kind.effect_id())

@@ -260,11 +260,6 @@ impl MatchRng {
     pub fn seed(&self) -> &[u8; 32] {
         &self.seed
     }
-
-    /// Draw counts of match-global streams in purpose order.
-    pub fn global_draws(&self) -> impl Iterator<Item = u64> + '_ {
-        self.global.iter().map(|stream| stream.draws)
-    }
 }
 
 fn open_stream(seed: [u8; 32], stream_id: u64) -> Stream {

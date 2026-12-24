@@ -1,5 +1,5 @@
 //! World-level deterministic state for Death Prophet's spirits (Exorcism + Witchcraft),
-//! Silence projectiles, and charge-based ability slots (Spirit Siphon + Shard Crypt Swarm).
+//! and charge-based ability slots (Spirit Siphon + Shard Crypt Swarm).
 //! Contributes zero bytes to `World`'s state hash when empty.
 
 use dotaoss_core::Damage;
@@ -37,17 +37,6 @@ pub struct DpSpirit {
     pub pending_heal: Fixed,
     /// Remaining lifetime in ticks (used for Witchcraft spirits; 0 = unbounded for Exorcism).
     pub ticks_left: u16,
-}
-
-/// A point-targeted Silence projectile traveling to `target_pos`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct SilenceOrb {
-    pub owner: Entity,
-    pub team: Team,
-    pub pos: Vec2,
-    pub target_pos: Vec2,
-    pub radius: i32,
-    pub duration_ticks: u32,
 }
 
 /// Charge tracker for a hero ability (Spirit Siphon or Shard Crypt Swarm).
@@ -90,7 +79,6 @@ pub struct ExorcismState {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct DeathProphetState {
     pub spirits: Vec<DpSpirit>,
-    pub silence_orbs: Vec<SilenceOrb>,
     pub charges: Vec<AbilityChargeSlot>,
     pub siphons: Vec<SiphonLink>,
     pub exorcisms: Vec<ExorcismState>,
@@ -100,12 +88,11 @@ impl DeathProphetState {
     pub fn is_idle(&self) -> bool {
         let Self {
             spirits,
-            silence_orbs,
             siphons,
             exorcisms,
             ..
         } = self;
-        spirits.is_empty() && silence_orbs.is_empty() && siphons.is_empty() && exorcisms.is_empty()
+        spirits.is_empty() && siphons.is_empty() && exorcisms.is_empty()
     }
 
     /// Cleans up Exorcism, spirits, and Spirit Siphon links involving `fallen` on death.
@@ -126,22 +113,6 @@ impl DeathProphetState {
             }
         });
         (victims, casters)
-    }
-
-    pub fn advance_silence_orbs(&mut self, step: dotaoss_proto::Fixed) -> Vec<SilenceOrb> {
-        if self.silence_orbs.is_empty() {
-            return Vec::new();
-        }
-        let mut arrived = Vec::new();
-        for mut orb in std::mem::take(&mut self.silence_orbs) {
-            orb.pos = dotaoss_core::move_towards(orb.pos, orb.target_pos, step);
-            if orb.pos == orb.target_pos {
-                arrived.push(orb);
-            } else {
-                self.silence_orbs.push(orb);
-            }
-        }
-        arrived
     }
 
     /// Spawns a new Exorcism spirit if below [`MAX_DP_SPIRITS`].
@@ -321,28 +292,6 @@ impl DpSpirit {
 }
 
 impl DeathProphetState {
-    pub fn push_silence_orb(
-        &mut self,
-        owner: Entity,
-        team: Team,
-        pos: Vec2,
-        target_pos: Vec2,
-        radius: i32,
-        duration_ticks: u32,
-    ) {
-        if self.silence_orbs.len() >= MAX_SILENCE_ORBS {
-            self.silence_orbs.remove(0);
-        }
-        self.silence_orbs.push(SilenceOrb {
-            owner,
-            team,
-            pos,
-            target_pos,
-            radius,
-            duration_ticks,
-        });
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn push_siphon(
         &mut self,
@@ -561,10 +510,6 @@ impl StateHash for DeathProphetState {
         if !self.spirits.is_empty() {
             fnv.u8(0xec);
             self.spirits.state_hash(fnv);
-        }
-        if !self.silence_orbs.is_empty() {
-            fnv.u8(0xd5);
-            self.silence_orbs.state_hash(fnv);
         }
         if !self.charges.is_empty() {
             fnv.u8(0xd6);

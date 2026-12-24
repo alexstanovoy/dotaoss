@@ -867,7 +867,7 @@ impl World {
 
     /// How near two bodies' centres are when the bodies touch: a hair
     /// further apart than the hulls themselves, so what stops here is not
-    /// overlapping and is not eased away again by [`World::push_apart`].
+    /// overlapping and is not eased away again by [`World::push_apart_after_walk`].
     fn touching_distance(&self, one: Entity, other: Entity) -> Fixed {
         self.collision(one) + self.collision(other) + rules::units(rules::STEER_MARGIN)
     }

@@ -200,15 +200,8 @@ impl Hit {
     }
 
     /// Marks this blow so it does not break Blink Dagger or breakable consumables.
-    #[allow(dead_code)]
     pub const fn with_no_cancel(self) -> Self {
         self.with_flags(DamageFlags::NO_CANCEL)
-    }
-
-    /// Marks this blow so incoming damage amplification on the target does not scale it.
-    #[allow(dead_code)]
-    pub const fn with_ignore_incoming_amp(self) -> Self {
-        self.with_flags(DamageFlags::IGNORE_INCOMING_AMP)
     }
 
     /// What an item sends back of a blow at its wearer (Blade Mail, Chipped Vest): a reflection a

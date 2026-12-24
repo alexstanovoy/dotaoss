@@ -220,15 +220,6 @@ impl World {
             .map(|s| s.radius.to_int())
     }
 
-    #[must_use]
-    pub fn wisp_spirits_count(&self, caster: Entity) -> usize {
-        self.wisp
-            .spirits
-            .iter()
-            .find(|s| s.caster == caster)
-            .map_or(0, |s| s.wisps.iter().filter(|w| w.is_some()).count())
-    }
-
     pub(crate) fn wisp_spirits_offer_outward(&self, caster: Entity) -> bool {
         self.wisp
             .spirits

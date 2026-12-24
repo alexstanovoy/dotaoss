@@ -715,7 +715,6 @@ impl Modifier {
 
     #[inline]
     #[must_use]
-    #[allow(dead_code)]
     pub const fn with_independent_stack(mut self, on: bool) -> Self {
         self.flags = self.flags.with_set(ModifierFlags::INDEPENDENT_STACK, on);
         self
@@ -723,7 +722,6 @@ impl Modifier {
 
     #[inline]
     #[must_use]
-    #[allow(dead_code)]
     pub const fn with_hasted(mut self, on: bool) -> Self {
         self.flags = self.flags.with_set(ModifierFlags::HASTED, on);
         self
@@ -1990,18 +1988,6 @@ impl Modifiers {
                 _ => None,
             })
             .unwrap_or(0)
-    }
-
-    /// Adds one landed shot of a fountain to its stacks and refreshes them
-    /// all to [`rules::FOUNTAIN_STACK_TICKS`].
-    pub fn stack_fountain_damage(&mut self, fountain: Option<Entity>) {
-        let stacks = self.fountain_damage_stacks().saturating_add(1);
-        self.put(Modifier::new(
-            ModifierKind::FountainDamage { stacks },
-            fountain,
-            None,
-            Some(rules::FOUNTAIN_STACK_TICKS),
-        ));
     }
 
     /// Adds one successful hit of the raze `inflictor` names and refreshes

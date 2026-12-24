@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 /// something that is not an entity's own live `Transform`: a saved copy of a transform, a flight's
 /// own point, a wave, a ball, a projectile. Every other file has none.
 const CEILINGS: [(&str, usize); 38] = [
-    ("components/death_prophet.rs", 3),
+    ("components/death_prophet.rs", 2),
     ("components/transform.rs", 2),
     ("owned_effect.rs", 1),
     ("specialist.rs", 2),

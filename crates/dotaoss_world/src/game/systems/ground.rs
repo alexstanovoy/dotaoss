@@ -14,7 +14,7 @@ impl World {
         let _profile = self.scope(Phase::BodyIndex);
         let mut extras = std::mem::take(&mut self.bodies.area_extras);
         extras.clear();
-        self.gather_bodies(Some(&mut extras));
+        self.gather_bodies(&mut extras);
         self.bodies.lay(&self.body_scratch);
         self.bodies.area_extras = extras;
         self.transform.clear_changes();
@@ -23,8 +23,9 @@ impl World {
 
     /// Every entity with a hull as a body where it stands now, in entity
     /// order, in the reused body buffer, but what is walked through
-    /// ([`World::walked_through`]: a Shrine of Wisdom).
-    fn gather_bodies(&mut self, mut area_extras: Option<&mut Vec<Entity>>) {
+    /// ([`World::walked_through`]: a Shrine of Wisdom), which `area_extras` takes.
+    #[inline(never)]
+    fn gather_bodies(&mut self, area_extras: &mut Vec<Entity>) {
         self.body_scratch.clear();
         for entity in self.entities.iter() {
             let Some(at) = self.transform.get(entity) else {
@@ -37,9 +38,7 @@ impl World {
                     && (!banished || stats.is_some_and(|stats| stats.banished_hull))
                     && self.health.get(entity).is_none_or(|h| h.hp > Fixed::ZERO)
             }) else {
-                if let Some(extras) = &mut area_extras {
-                    extras.push(entity);
-                }
+                area_extras.push(entity);
                 continue;
             };
             let fixed = banished || stats.is_none_or(|stats| stats.move_speed == Fixed::ZERO);
@@ -131,17 +130,6 @@ impl World {
             || self.landing_hold.binary_search(&entity).is_ok()
     }
 
-    /// Eases apart every pair of bodies whose hulls overlap.
-    ///
-    /// A body moves at most [`rules::SEPARATION_STEP`] in a tick and never
-    /// from open ground onto closed. A body with no move speed never moves:
-    /// the whole correction falls on whatever overlaps it.
-    pub fn push_apart(&mut self) {
-        let _profile = self.scope(Phase::Separation);
-        self.gather_bodies(None);
-        self.push_gathered_bodies();
-    }
-
     /// Separates the body roster laid this tick by [`World::walk_bodies`].
     /// Walking must leave the entity set and its hulls unchanged.
     pub(crate) fn push_apart_after_walk(&mut self) {
@@ -160,6 +148,7 @@ impl World {
         self.push_gathered_bodies();
     }
 
+    #[inline(never)]
     fn push_gathered_bodies(&mut self) {
         let bodies = std::mem::take(&mut self.body_scratch);
         let mut push = std::mem::take(&mut self.separation_scratch);

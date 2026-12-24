@@ -1313,13 +1313,6 @@ impl OnAttack {
             .scale(self.magic_resist_cut_pct)
     }
 
-    /// Mana burned by this attack.
-    pub fn mana_burn_at(self, potency: ItemPotency) -> i32 {
-        potency
-            .for_value(self.mana_burn_uses_potency)
-            .scale(self.mana_burn)
-    }
-
     /// Whether this debuff deals periodic damage over time.
     pub const fn has_periodic_damage(self) -> bool {
         self.dps > 0 || self.max_hp_dps_milli > 0 || self.int_dps_milli > 0
@@ -1729,13 +1722,6 @@ impl ItemDef {
             UseSpec::Grenade(grenade) => Some(grenade),
             _ => None,
         }
-    }
-
-    /// Sources of Corruption share the strongest armor reduction on the target.
-    pub fn armor_corruption_group(&self) -> Option<ItemId> {
-        (matches!(self.id, ItemId::BLIGHT_STONE | ItemId::DESOLATOR)
-            || matches!(self.key, "item_orb_of_corrosion" | "item_stygian_desolator"))
-        .then_some(ItemId::BLIGHT_STONE)
     }
 
     /// Identifies shared attack-proc waits independently of an item's active cooldown.

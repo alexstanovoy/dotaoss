@@ -1,6 +1,6 @@
 //! Every hero that may be picked, and what each one carries.
 
-use dotaoss_proto::{AbilityId, Attribute, Attributes, EffectId, Fixed, HeroId};
+use dotaoss_proto::{AbilityId, Attribute, Attributes, Fixed, HeroId};
 
 use crate::heroes::{HeroEntry, REGISTERED_HEROES};
 use crate::{HeroData, TalentTree, UnitDef, rules};
@@ -249,43 +249,12 @@ pub static ABILITY_KIT_MASKS: [KitMask; crate::ABILITY_COUNT] = {
     table
 };
 
-/// Compile-time lookup from wire [`EffectId`] to the registered hero kit(s) owning it.
-pub static EFFECT_KIT_MASKS: [KitMask; crate::EFFECT_COUNT] = {
-    let mut table = [KitMask::EMPTY; crate::EFFECT_COUNT];
-    let mut h = 0;
-    while h < REGISTERED_HEROES.len() {
-        let entry = &REGISTERED_HEROES[h];
-        let bit = KitMask::of(entry);
-        let mut e = 0;
-        while e < entry.effects.len() {
-            let idx = entry.effects[e].id.0 as usize;
-            if idx < table.len() {
-                table[idx] = table[idx].union(bit);
-            }
-            e += 1;
-        }
-        h += 1;
-    }
-    table
-};
-
 /// Returns the registered hero kit bitmask owning `ability` (empty for neutral/shared abilities).
 #[inline]
 pub fn ability_kit_mask(ability: AbilityId) -> KitMask {
     let idx = ability.0 as usize;
     if idx < ABILITY_KIT_MASKS.len() {
         ABILITY_KIT_MASKS[idx]
-    } else {
-        KitMask::EMPTY
-    }
-}
-
-/// Returns the registered hero kit bitmask owning `effect` (empty for generic/item effects).
-#[inline]
-pub fn effect_kit_mask(effect: EffectId) -> KitMask {
-    let idx = effect.0 as usize;
-    if idx < EFFECT_KIT_MASKS.len() {
-        EFFECT_KIT_MASKS[idx]
     } else {
         KitMask::EMPTY
     }

@@ -89,7 +89,6 @@ impl World {
 
     /// Installs an independent timed modifier instance with deterministic FIFO eviction when
     /// matching instances of the same effect reach `max_instances`.
-    #[allow(dead_code)]
     pub(crate) fn put_independent_modifier(
         &mut self,
         unit: Entity,
@@ -1302,7 +1301,6 @@ impl World {
     /// Applies a basic enemy dispel (`Dispel::Buffs`, `DispelPower::Basic`) to `target`
     /// unless dead or non-cyclone-invulnerable, refreshing stats immediately.
     /// Allows enemy basic dispels to land on Cycloned targets (Dota 7.42).
-    #[allow(dead_code)]
     pub(crate) fn dispel_enemy(&mut self, target: Entity) -> bool {
         if self.is_spell_blocked_ext(target, true, true) {
             return false;

@@ -67,16 +67,6 @@ impl World {
         standing.all_down(side, id)
     }
 
-    /// Whether a structure may be struck yet.
-    ///
-    /// Every rule naming it must be satisfied; one no rule names is open
-    /// from the first tick.
-    pub fn structure_open(&self, entity: Entity) -> bool {
-        let mut standing = StandingStructures::default();
-        self.gather_standing(&mut standing);
-        self.structure_open_among(&standing, entity)
-    }
-
     fn structure_open_among(&self, standing: &StandingStructures, entity: Entity) -> bool {
         let (Some(side), Some(id)) = (self.team.get(entity).copied(), self.structure_id(entity))
         else {

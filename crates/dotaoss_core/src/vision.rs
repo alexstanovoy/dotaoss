@@ -479,11 +479,6 @@ impl SightCache {
         self.forest.as_ref().map(|forest| &forest.block)
     }
 
-    #[inline]
-    pub fn lines_mut(&mut self) -> &mut SightLines {
-        &mut self.lines
-    }
-
     /// Ensure the cached [`SightBlock`] matches `felled` and `planted` over `map`, using
     /// incremental [`SightBlock::relay_trees`] when at most 32 trees changed and performing zero
     /// work when the forest is unchanged.

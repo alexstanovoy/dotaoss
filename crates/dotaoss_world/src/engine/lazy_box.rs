@@ -52,18 +52,6 @@ impl<T> LazyBox<T> {
         self.0.is_some()
     }
 
-    /// Returns the inner reference only if already allocated.
-    #[inline]
-    pub fn as_option(&self) -> Option<&T> {
-        self.0.as_deref()
-    }
-
-    /// Returns a mutable reference only if already allocated, avoiding allocation on no-op cleanup.
-    #[inline]
-    pub fn get_if_init(&mut self) -> Option<&mut T> {
-        self.0.as_deref_mut()
-    }
-
     /// Releases the backing allocation, returning the slot to its default state.
     #[inline]
     pub fn reset(&mut self) {

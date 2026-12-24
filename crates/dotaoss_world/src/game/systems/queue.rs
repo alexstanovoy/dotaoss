@@ -8,12 +8,6 @@ use crate::game::{
 };
 
 impl World {
-    /// Whether a unit would take a queued order up at once: nothing queued,
-    /// and done with the order in hand.
-    pub fn free_to_take_up(&self, unit: Entity) -> bool {
-        self.queue.get(unit).is_none_or(|queue| queue.is_empty()) && self.order_done(unit)
-    }
-
     /// Whether a unit is done with the order in hand: no cast waiting, going
     /// off, channelled or in its backswing, no order owed it by a cast point, no item or courier errand under
     /// way, and an order that has nothing left to do. A hold, a walk in a direction, and an

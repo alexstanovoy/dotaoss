@@ -295,7 +295,6 @@ pub(crate) fn seat_seat_order(world: &mut World, order: dotaoss_proto::SeatOrder
 }
 
 /// Seat 0 executes a cheat, and the world advances one tick.
-#[allow(dead_code)]
 pub(crate) fn seat_cheat(world: &mut World, cheat: dotaoss_proto::Cheat) -> Vec<Event> {
     world.advance_trusted(&[Command::cheat(SlotId::of::<0>(), None, cheat, 0)])
 }

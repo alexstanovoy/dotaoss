@@ -218,11 +218,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Decode a little-endian `DMAP` v1 binary terrain blob with zero lane-clear radius.
-pub fn decode_map(bytes: &[u8]) -> Result<Terrain, MapError> {
-    decode_map_blob(bytes, 0)
-}
-
 /// Decode a little-endian `DMAP` v1 binary terrain blob with an explicit `lane_clear` radius.
 pub fn decode_map_blob(bytes: &[u8], lane_clear: i32) -> Result<Terrain, MapError> {
     let mut reader = Reader::new(bytes);

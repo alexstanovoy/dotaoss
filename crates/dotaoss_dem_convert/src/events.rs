@@ -5,8 +5,8 @@ use dotadem::kinds::combat_log;
 use dotadem::message::dota::{ChatEvent, ChatEventType};
 use dotaoss_proto::limits::MAX_EVENTS_PER_BATCH;
 use dotaoss_proto::{
-    DamageKind, EntityId, EventKind, GoldAward, GoldAwardKind, HeroId, Inflictor, ObjectiveKind,
-    RuneKind, SlotId, Team, UnitKind, Vec2,
+    DamageKind, EntityId, EventKind, GoldAward, GoldAwardKind, Inflictor, ObjectiveKind, RuneKind,
+    SlotId, Team, UnitKind, Vec2,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -1211,12 +1211,6 @@ fn project_combat_log_entry_inner(
         }
         _ => {}
     }
-}
-
-/// Checks if a hero key matches any hero in `dotaoss_core::HEROES`.
-#[allow(dead_code)]
-pub(crate) fn hero_key_of(id: HeroId) -> Option<&'static str> {
-    dotaoss_core::hero_def(id).map(|def| def.key)
 }
 
 #[cfg(test)]

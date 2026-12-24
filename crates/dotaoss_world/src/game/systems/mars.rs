@@ -772,7 +772,7 @@ impl World {
 
     /// Enforces Arena of Blood dynamic wall containment (both inside->outside and outside->inside,
     /// including units entering post-formation or whose BKB expires inside) and inner wall spear
-    /// knockback + damage. Called every tick in `step_movement` right after `walk_bodies` / `push_apart`.
+    /// knockback + damage. Called every tick in `step_movement` right after `walk_bodies` / `push_apart_after_walk`.
     pub(crate) fn enforce_arena_of_blood(&mut self) {
         if self.mars.arenas.is_empty() {
             return;

@@ -7,8 +7,8 @@ use crate::engine::{Specimen, StateHash};
 
 const MAX_SUBSTITUTION_TICKS: u32 = 60 * rules::TICKS_PER_SECOND;
 use crate::game::{
-    BAG_SLOTS, DeathCause, Entity, Event, FallenBody, Inventory, ItemStack, PseudoRandom, Purpose,
-    Seat, TeardownReason, Transform, World, wire_id,
+    BAG_SLOTS, DeathCause, Entity, FallenBody, Inventory, ItemStack, PseudoRandom, Purpose, Seat,
+    TeardownReason, Transform, World, wire_id,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -702,27 +702,6 @@ impl World {
             return false;
         }
         self.specialist.death_groups.push((id, group));
-        true
-    }
-
-    /// Settles one linked death through the ordinary bounty and respawn path.
-    pub fn resolve_linked_death(
-        &mut self,
-        victim: Entity,
-        killer: Option<Entity>,
-        events: &mut Vec<Event>,
-    ) -> bool {
-        if !self.entities.contains(victim)
-            || !self
-                .specialist
-                .death_groups
-                .iter()
-                .any(|(_, group)| group.main == victim || group.members.contains(&victim))
-        {
-            return false;
-        }
-        self.mark_specialist_fallen(victim);
-        self.bury(vec![(victim, killer)], events);
         true
     }
 

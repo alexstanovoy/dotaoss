@@ -1007,25 +1007,6 @@ impl World {
             .saturating_add(stolen)
     }
 
-    /// Queues a non-lethal ability health cost on `caster` that ignores incoming damage
-    /// amplification (`S10-24` shared hook).
-    #[allow(dead_code)]
-    pub(crate) fn push_health_cost(
-        &mut self,
-        caster: Entity,
-        inflictor: Option<Inflictor>,
-        amount: i32,
-        kind: dotaoss_proto::DamageKind,
-    ) {
-        let mut hit = Hit::spell_damage(Some(caster), inflictor, caster, amount, kind)
-            .with_removal(true)
-            .with_ignore_incoming_amp()
-            .unamplified();
-        hit.spell = false;
-        hit.spares = true;
-        self.hits.push_back(hit);
-    }
-
     /// Leaves reflected damage on the queue (Dota's `DOTA_DAMAGE_FLAG_REFLECTION` +
     /// `NO_SPELL_AMPLIFICATION` + `NO_SPELL_LIFESTEAL`): unamplified, neither an attack nor a
     /// spell, so it respects armor and barriers without granting lifesteal, spell lifesteal, or
@@ -2045,11 +2026,6 @@ impl World {
         }
         if !self.witch_doctor.cask_bounces.is_empty() {
             self.witch_doctor.cask_bounces.retain(|b| b.owner != entity);
-        }
-        if !self.death_prophet.silence_orbs.is_empty() {
-            self.death_prophet
-                .silence_orbs
-                .retain(|o| o.owner != entity);
         }
         if !self.slark.is_idle() {
             self.slark.barracudas.retain(|b| b.unit != entity);

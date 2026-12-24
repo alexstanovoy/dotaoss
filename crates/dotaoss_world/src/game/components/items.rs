@@ -618,17 +618,6 @@ impl Inventory {
         }
     }
 
-    /// Swaps what two of its own slots hold, as an order to swap them does: a
-    /// stack moved onto a like one merges into it as far as it fits, a scroll
-    /// moved to the town portal slot merges there whole or not at all, and a
-    /// stack brought out of the backpack waits [`rules::BACKPACK_MUTE_TICKS`]
-    /// before granting bonuses or being used. This bag-only entry assumes
-    /// no shop exemption; the world supplies that context in `move_item`.
-    /// False when nothing moved.
-    pub fn swap_slots(&mut self, from: usize, to: usize) -> bool {
-        self.swap_slots_with_backpack_mute(from, to, rules::BACKPACK_MUTE_TICKS, 0)
-    }
-
     /// The world supplies zero beside either shop, clearing any
     /// residual inactivity on a stack landing from the backpack.
     pub(crate) fn swap_slots_with_backpack_mute(

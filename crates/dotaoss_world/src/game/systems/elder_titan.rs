@@ -131,11 +131,6 @@ impl World {
         self.elder_titan.spirits.iter().any(|s| s.caster == unit)
     }
 
-    pub fn astral_spirit_pos(&self, caster: Entity) -> Option<Vec2> {
-        self.astral_spirit_unit(caster)
-            .and_then(|unit| self.pos(unit))
-    }
-
     pub(crate) fn astral_spirit_unit(&self, caster: Entity) -> Option<Entity> {
         self.elder_titan
             .spirits
