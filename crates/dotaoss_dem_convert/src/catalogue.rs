@@ -328,6 +328,10 @@ const NAMESAKE_MODIFIERS: &[&str] = &[
 
 /// Source 2 modifier keys whose Dota 7.42a runtime names differ from `dotaoss_core::EFFECTS` keys.
 const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
+    (
+        "modifier_alchemist_scepter_bonus_damage",
+        "modifier_alchemist_scepter_synth",
+    ),
     // He walks through trees before he hides by one. The server wears one effect for both.
     (
         "modifier_treant_natures_guise_tree_walking",

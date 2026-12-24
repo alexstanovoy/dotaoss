@@ -1101,13 +1101,9 @@ impl ModifierTracker {
             if m.awaits_its_trigger(effect_id) {
                 continue;
             }
-            // One modifier in Dota for both sides of the theft.
-            let effect_id = if effect_id == EffectId::SALTWATER_SHIV_DEBUFF
-                && m.caster_handle == Some(parent_handle)
-            {
-                EffectId::SALTWATER_SHIV_BUFF
-            } else {
-                effect_id
+            let by_its_caster = m.caster_handle == Some(parent_handle);
+            let Some(effect_id) = worn_as(effect_id, by_its_caster) else {
+                continue;
             };
             let inflictor = m.ability_handle.and_then(&resolve_inflictor).or_else(|| {
                 use dotaoss_proto::MapRuleSource;
@@ -2226,6 +2222,17 @@ fn ground_zone_spec(name: &str) -> Option<(AbilityId, ZoneRadius)> {
     })
 }
 
+/// The effect a modifier is on the unit that wears it. Dota lays one modifier on both sides of some
+/// spells, and DotaOSS an effect of its own on each, or none on one of them.
+fn worn_as(effect: EffectId, by_its_caster: bool) -> Option<EffectId> {
+    match (effect, by_its_caster) {
+        (EffectId::SALTWATER_SHIV_DEBUFF, true) => Some(EffectId::SALTWATER_SHIV_BUFF),
+        (EffectId::SPECTRAL_DAGGER_PATH, true) => Some(EffectId::SPECTRAL_DAGGER_HASTE),
+        (EffectId::SCORCHED_EARTH, false) => None,
+        _ => Some(effect),
+    }
+}
+
 /// Dota holds some effects in parts, each a modifier of its own name: the effect and a counter of
 /// it, say, or its armor and its speed. DotaOSS lays one, so the parts of an effect that its own
 /// rule of stacking keeps to one become one, with the most stacks any of them tells and the time of
@@ -3086,6 +3093,25 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn a_modifier_laid_on_both_sides_of_a_spell_is_an_effect_of_each() {
+        let own = |name| effects_of(&[(name, 0, 5.0)])[0].0;
+        assert_eq!(
+            own("modifier_slark_saltwater_shiv_effect"),
+            EffectId::SALTWATER_SHIV_BUFF
+        );
+        assert_eq!(
+            own("modifier_spectre_spectral_dagger_in_path"),
+            EffectId::SPECTRAL_DAGGER_HASTE
+        );
+        let on_enemies = |effect| worn_as(effect, false);
+        assert_eq!(
+            on_enemies(EffectId::SALTWATER_SHIV_DEBUFF),
+            Some(EffectId::SALTWATER_SHIV_DEBUFF)
+        );
+        assert_eq!(on_enemies(EffectId::SCORCHED_EARTH), None);
     }
 
     #[test]
