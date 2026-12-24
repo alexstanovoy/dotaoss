@@ -259,7 +259,10 @@ impl World {
     }
 
     fn ability_specific_refusal(&self, entity: Entity, ability: AbilityId) -> Option<RejectReason> {
-        if let Some(reason) = self.summon_druid_refusal(entity, ability) {
+        if let Some(reason) = self
+            .summon_druid_refusal(entity, ability)
+            .or_else(|| self.nothl_soul_refusal(entity, ability))
+        {
             return Some(reason);
         }
         if self.drafted_kits.enabled

@@ -162,3 +162,66 @@ fn spell_steal_l25l_30pct_spell_amp_applies_to_stolen_dragon_slave() {
         220..=220,
     ));
 }
+
+/// Dota 7.42a (build 7029): a soul's Spell Steal never goes off, while its Fade Bolt does, so what
+/// sent the soul out and what calls it home stay with it.
+#[test]
+fn spell_steal_does_not_go_off_for_the_soul_of_a_rubick_in_a_stolen_nothl_projection() {
+    use dotaoss_proto::EffectId as Ef;
+
+    let (mut s, [rubick, dazzle, lion]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(25)
+            .skills(&[(Ab::SPELL_STEAL, 3), (Ab::FADE_BOLT, 4)]),
+        Seat::dire(HeroId::DAZZLE)
+            .level(18)
+            .east(400)
+            .learn(Ab::NOTHL_PROJECTION, 3),
+        Seat::dire(HeroId::LION)
+            .level(18)
+            .offset(400, 200)
+            .learn(Ab::EARTH_SPIKE, 4),
+    ])
+    .passive()
+    .build();
+    s.hero(dazzle)
+        .cast_on(Ab::NOTHL_PROJECTION, arena_east(600))
+        .until_cast();
+    s.advance(1.5.s());
+    s.hero(rubick).cast_on(Ab::SPELL_STEAL, dazzle).until_cast();
+    s.advance(1.s());
+    s.hero(rubick).refresh_hero(true, true);
+    s.hero(rubick)
+        .cast_on(Ab::NOTHL_PROJECTION, arena_east(-200))
+        .until_effect(rubick, Ef::NOTHL_PROJECTION_BODY);
+    let soul = s.summoned(rubick, Ab::NOTHL_PROJECTION, "npc_dota_hero_rubick", 0);
+    s.advance(1.2.s());
+    s.hero(lion)
+        .cast_on(Ab::EARTH_SPIKE, arena_east(900))
+        .until_cast();
+    s.advance(1.s());
+
+    s.unit(soul).cast_on(Ab::FADE_BOLT, lion).until_cast();
+    s.advance(300.ms());
+    s.unit(soul)
+        .try_cast_on(Ab::SPELL_STEAL, lion)
+        .allow_rejected();
+    s.advance(1.5.s());
+    s.observe(soul)
+        .ability(Ab::SPELL_STEAL)
+        .cooldown
+        .assert_eq(0.ms());
+    s.observe(soul).assert_lacks_ability(Ab::EARTH_SPIKE);
+    s.observe(soul)
+        .ability(Ab::NOTHL_PROJECTION_END)
+        .level
+        .assert_eq(3);
+
+    s.unit(soul).cast(Ab::NOTHL_PROJECTION_END);
+    s.wait_effect_end(rubick, Ef::NOTHL_PROJECTION_BODY);
+    s.observe(rubick).stunned.assert_false();
+    s.observe(rubick)
+        .ability(Ab::NOTHL_PROJECTION)
+        .level
+        .assert_eq(3);
+}

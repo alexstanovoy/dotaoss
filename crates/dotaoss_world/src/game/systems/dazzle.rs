@@ -9,8 +9,8 @@ use dotaoss_core::{
     item_def, kind_def, move_towards, per_tick, percent_to_bp, point_along, rules,
 };
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, Period, RelocationCause, Target,
-    UnitKind, Vec2,
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, Period, RejectReason,
+    RelocationCause, Target, UnitKind, Vec2,
 };
 
 use crate::engine::{Specimen, StateHash};
@@ -75,6 +75,17 @@ impl World {
             .iter()
             .find(|link| link.soul == unit)
             .map_or(unit, |link| link.body)
+    }
+
+    /// Why `unit` does not cast `ability` as a soul. Dota 7.42a (build 7029): the Spell Steal of a
+    /// Rubick's soul never goes off, so the spell that calls it home cannot be stolen over.
+    pub(super) fn nothl_soul_refusal(
+        &self,
+        unit: Entity,
+        ability: AbilityId,
+    ) -> Option<RejectReason> {
+        (ability == AbilityId::SPELL_STEAL && self.is_in_nothl_projection(unit))
+            .then_some(RejectReason::NotCastable)
     }
 
     /// The other of the two bodies of a hero out in Nothl Projection: a soul's body, a body's soul.
@@ -676,12 +687,13 @@ impl World {
             charges: Vec::new(),
         });
         self.dress_nothl_soul(soul, caster, idx);
+        // The soul's doing: a stolen spell that runs out meanwhile lets go of no body.
         self.apply_ability_stat_mod(
             caster,
             ModifierKind::Marker {
                 effect: EffectId::NOTHL_PROJECTION_BODY,
             },
-            Some(caster),
+            Some(soul),
             AbilityId::NOTHL_PROJECTION,
             None,
         );

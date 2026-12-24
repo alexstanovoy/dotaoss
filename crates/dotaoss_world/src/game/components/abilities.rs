@@ -901,12 +901,17 @@ impl crate::game::World {
         }
     }
 
+    /// Lets every grant go whose time is up. Dota 7.42a (build 7029): a soul keeps the stolen spell
+    /// that sent it out for as long as it is out, and with it its way back.
     pub(crate) fn tick_ability_grants(&mut self) {
         let due: Vec<_> = self
             .abilities
             .iter()
             .filter_map(|(unit, book)| {
-                (self.entities.contains(unit) && book.has_expired_grants(self.tick)).then_some(unit)
+                (self.entities.contains(unit)
+                    && book.has_expired_grants(self.tick)
+                    && !self.is_in_nothl_projection(unit))
+                .then_some(unit)
             })
             .collect();
         let tick = self.tick;

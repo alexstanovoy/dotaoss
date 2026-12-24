@@ -350,3 +350,42 @@ fn ad_sync_does_not_inject_permanent_extras_from_stolen_spells() {
     assert!(book_entry(&f.world, f.hero, Ab::MISCHIEF).is_none());
     assert!(book_entry(&f.world, f.hero, Ab::UNTRANSFORM).is_none());
 }
+
+/// Live Dota 7.42a (build 7029): a stolen Nothl Projection whose time is up while it is out leaves
+/// its thief, and not the soul, which calls itself home with it. The thief stays bound till then.
+#[test]
+fn a_stolen_nothl_projection_that_runs_out_leaves_the_soul_its_way_home() {
+    let mut f = rubick(6000);
+    let hero = f.hero;
+    assert!(
+        f.world
+            .grant_stolen_spell(hero, Ab::NOTHL_PROJECTION, 3, [0; 3])
+    );
+    let entry = book_entry(&f.world, hero, Ab::NOTHL_PROJECTION).expect("stolen");
+    let to = f.pos(hero) + Vec2::from_ints(0, 200);
+    let entry = u8::try_from(entry).expect("a book entry fits in a byte");
+    cast(&mut f.world, hero, entry, Target::Pos(to));
+    f.step(60);
+    let soul = f.world.dazzle.projections[0].soul;
+    let source = f
+        .world
+        .abilities
+        .get(hero)
+        .expect("book")
+        .provenance(usize::from(entry));
+    let SlotProvenance::Stolen { expires_at, .. } = source else {
+        panic!("a stolen spell, not {source:?}");
+    };
+
+    f.world.tick = expires_at - 1;
+    f.step(5);
+    assert_eq!(book_entry(&f.world, hero, Ab::NOTHL_PROJECTION), None);
+    assert!(f.has_effect(hero, Ef::NOTHL_PROJECTION_BODY));
+
+    let end = book_entry(&f.world, soul, Ab::NOTHL_PROJECTION_END).expect("the way home");
+    let end = u8::try_from(end).expect("a book entry fits in a byte");
+    cast(&mut f.world, soul, end, Target::None);
+    f.step(20);
+    assert!(f.world.dazzle.projections.is_empty());
+    assert!(!f.has_effect(hero, Ef::NOTHL_PROJECTION_BODY));
+}
