@@ -33,8 +33,10 @@ impl World {
         };
         let cost = self.buyback_cost_of(&self.seats[index]);
         let now = self.tick;
-        self.seats[index].spend_gold(cost);
-        assert!(self.seats[index].gold >= 0, "a buyback is paid in full");
+        let paid = self.seats[index].spend_gold(cost);
+        if self.heed(paid).is_none() {
+            return;
+        }
         self.respawn(index);
         let ledger = &mut self.seats[index].buyback;
         ledger.ready_at = now + rules::BUYBACK_COOLDOWN_TICKS;

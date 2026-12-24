@@ -13,8 +13,8 @@ use dotaoss_proto::{
 };
 
 use crate::game::{
-    AbilityBook, AbilityState, BAG_SLOTS, Entity, Event, EventVisibility, Inventory, ItemStack,
-    Modifier, Tree, World, in_backpack, in_stash, in_town_portal, wire_id,
+    AbilityBook, AbilityState, BAG_SLOTS, Drift, Entity, Event, EventVisibility, Inventory,
+    ItemStack, Modifier, Tree, World, in_backpack, in_stash, in_town_portal, wire_id,
 };
 
 /// Missing parts, their total price and an atomic placement or refusal.
@@ -82,8 +82,15 @@ fn parts_in(
     Some(taken)
 }
 
-fn pool_slot<'a>(pool: &'a mut [&mut Inventory], at: usize) -> &'a mut Option<ItemStack> {
-    &mut pool[at / POOL_STRIDE].slots[at % POOL_STRIDE]
+fn pool_slot<'a>(pool: &'a mut [&mut Inventory], at: usize) -> Option<&'a mut Option<ItemStack>> {
+    pool.get_mut(at / POOL_STRIDE)?
+        .slots
+        .get_mut(at % POOL_STRIDE)
+}
+
+/// The first empty slot of `bag` that a pool reaches.
+fn first_empty(bag: &Inventory) -> Option<usize> {
+    bag.slots.iter().take(POOL_STRIDE).position(Option::is_none)
 }
 
 /// Charge recipes join a compatible stack, then prefer a freed slot, then
@@ -98,7 +105,9 @@ fn build_by_charges(
         let Some(taken) = parts_in(held, parts, true) else {
             continue;
         };
-        let lowest = taken.lowest().expect("a build takes a part");
+        let Some(lowest) = taken.lowest() else {
+            continue;
+        };
         let joins = held.iter().find(|(at, stack)| {
             stack.id == def.id && stack.charges < def.stack_limit && taken.count(*at) == 0
         });
@@ -107,13 +116,10 @@ fn build_by_charges(
             count != 0 && stack.charges == count
         });
         let bag = lowest / POOL_STRIDE;
-        let landing = joins.or(freed).map(|(at, _)| *at).or_else(|| {
-            pool[bag]
-                .slots
-                .iter()
-                .position(Option::is_none)
-                .map(|at| bag * POOL_STRIDE + at)
-        });
+        let landing = joins
+            .or(freed)
+            .map(|(at, _)| *at)
+            .or_else(|| Some(bag * POOL_STRIDE + first_empty(pool.get(bag)?)?));
         let Some(landing) = landing else { continue };
         let parts = || {
             held.iter()
@@ -125,30 +131,36 @@ fn build_by_charges(
             ..recipe_stack(def, owner, 0, None, parts)
         };
         for (at, count) in taken.iter() {
-            let cell = pool_slot(pool, at);
-            if let Some(stack) = cell {
-                stack.charges -= count;
+            if let Some(cell) = pool_slot(pool, at)
+                && let Some(stack) = cell
+            {
+                stack.charges = stack.charges.saturating_sub(count);
                 if stack.charges == 0 {
                     *cell = None;
                 }
             }
         }
-        let cell = pool_slot(pool, landing);
-        if let Some(stack) = cell {
-            stack.charges += 1;
-            stack.settle(&built);
-        } else {
-            *cell = Some(built);
+        match pool_slot(pool, landing) {
+            Some(Some(stack)) => {
+                stack.charges = stack.charges.saturating_add(1);
+                stack.settle(&built);
+            }
+            Some(cell) => *cell = Some(built),
+            None => {}
         }
         return true;
     }
     false
 }
 
-/// Largest slot count a container of an assembly pool may have.
+/// The slots of one container that an assembly pool reaches: more than any holds.
 const POOL_STRIDE: usize = 16;
-/// Sentinel slot index for an overflow newly-bought item assembling directly into a full pool.
+/// Sentinel slot index for an overflow newly-bought item assembling directly into a full pool: the first past the two
+/// containers of one, a carrier's bag and a stash.
 const INCOMING_SLOT: usize = 2 * POOL_STRIDE;
+/// The containers of an assembly pool.
+const POOL_BAGS: usize = INCOMING_SLOT / POOL_STRIDE;
+const _: () = assert!(BAG_SLOTS <= POOL_STRIDE && rules::STASH_SLOTS <= POOL_STRIDE);
 
 /// Builds whatever a pool of containers holds the parts of, again for as long
 /// as a build hands the next its last part: the first item of the match's
@@ -169,8 +181,6 @@ fn assemble_pool(
     mut receiver: Option<&mut dotaoss_proto::HeroUpgrades>,
     held: &mut Vec<(usize, ItemStack)>,
 ) -> bool {
-    assert!(pool.len() <= 2);
-    assert!(pool.iter().all(|bag| bag.slots.len() <= POOL_STRIDE));
     // Each build leaves fewer stacks than it took, so the run ends.
     let mut changed = false;
     for _ in 0..pool.iter().map(|bag| bag.slots.len()).sum::<usize>() {
@@ -210,10 +220,12 @@ fn assemble_once(
     }
     held.extend(
         pool.iter()
+            .take(POOL_BAGS)
             .enumerate()
             .flat_map(|(at, bag)| {
                 bag.slots
                     .iter()
+                    .take(POOL_STRIDE)
                     .enumerate()
                     .filter_map(move |(slot, held)| {
                         held.map(|stack| (at * POOL_STRIDE + slot, stack))
@@ -256,8 +268,10 @@ fn assemble_once(
                 continue;
             }
             for (at, _) in spent.iter() {
-                if at != INCOMING_SLOT {
-                    *pool_slot(pool, at) = None;
+                if at != INCOMING_SLOT
+                    && let Some(cell) = pool_slot(pool, at)
+                {
+                    *cell = None;
                 }
             }
             return true;
@@ -278,13 +292,13 @@ fn assemble_once(
 }
 
 fn slot_vacated_by_recipe(pool: &[&mut Inventory], at: usize) -> bool {
-    if at == INCOMING_SLOT {
-        return false;
-    }
-    let bag = at / POOL_STRIDE;
-    let slot = at % POOL_STRIDE;
-    !pool[bag].slots[slot].is_some_and(|stack| {
-        item_def(stack.id).is_some_and(|part| part.stack_limit > 0) && stack.charges > 1
+    let slot = pool
+        .get(at / POOL_STRIDE)
+        .and_then(|bag| bag.slots.get(at % POOL_STRIDE));
+    slot.is_some_and(|held| {
+        !held.is_some_and(|stack| {
+            item_def(stack.id).is_some_and(|part| part.stack_limit > 0) && stack.charges > 1
+        })
     })
 }
 
@@ -310,16 +324,17 @@ fn resolve_recipe_landing(
     }
     if !def.limits.backpack {
         // Non-backpackable items (e.g. Divine Rapier) need a main-inventory slot to assemble.
-        return pool[0].slots[..rules::INVENTORY_SLOTS]
+        return pool
+            .first()?
+            .slots
             .iter()
+            .take(rules::INVENTORY_SLOTS)
             .position(Option::is_none);
     }
-    pool.iter().enumerate().find_map(|(bag_idx, bag)| {
-        bag.slots
-            .iter()
-            .position(Option::is_none)
-            .map(|slot| bag_idx * POOL_STRIDE + slot)
-    })
+    pool.iter()
+        .take(POOL_BAGS)
+        .enumerate()
+        .find_map(|(at, bag)| first_empty(bag).map(|slot| at * POOL_STRIDE + slot))
 }
 
 fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
@@ -387,7 +402,9 @@ fn land_recipe(pool: &mut [&mut Inventory], spent: &RecipeParts, landing: usize,
         if at == INCOMING_SLOT {
             continue;
         }
-        let slot = pool_slot(pool, at);
+        let Some(slot) = pool_slot(pool, at) else {
+            continue;
+        };
         if let Some(stack) = slot
             && item_def(stack.id).is_some_and(|part| part.stack_limit > 0)
             && stack.charges > 1
@@ -398,7 +415,9 @@ fn land_recipe(pool: &mut [&mut Inventory], spent: &RecipeParts, landing: usize,
             *slot = None;
         }
     }
-    *pool_slot(pool, landing) = Some(built);
+    if let Some(slot) = pool_slot(pool, landing) {
+        *slot = Some(built);
+    }
 }
 
 /// The slots a hero of this kind carries, all unlearned.
@@ -918,7 +937,7 @@ impl World {
         let Ok(berths) = plan.berths else {
             return false;
         };
-        if !self.purchase_in_stock(self.seats[index].team, &plan.parts) {
+        if plan.parts.is_empty() || !self.purchase_in_stock(self.seats[index].team, &plan.parts) {
             return false;
         }
         if self.seats[index].gold < plan.cost {
@@ -932,53 +951,82 @@ impl World {
         else {
             return false;
         };
-        for (bought, berth) in stacks.into_iter().zip(berths) {
-            self.place_purchase(index, berth, bought);
+        // Paid for before it is handed over, so that no drift hands out what nobody paid for.
+        let delivered = self
+            .pay_for_purchase(index, plan.cost, &plan.parts)
+            .and_then(|()| {
+                stacks
+                    .into_iter()
+                    .zip(berths)
+                    .try_for_each(|(bought, berth)| self.place_purchase(index, berth, bought))
+            });
+        if self.heed(delivered).is_none() {
+            return false;
         }
-        self.finish_purchase(index, item, plan.cost, &plan.parts, events);
+        let seat = &self.seats[index];
+        events.push(Event::Fact {
+            kind: EventKind::ItemBought { slot, item },
+            visible_to: EventVisibility::OneTeam(seat.team),
+            gold_hidden_from: None,
+            source_told_to: EventVisibility::Everyone,
+        });
         true
     }
 
-    fn place_purchase(&mut self, index: usize, berth: Berth, bought: ItemStack) {
+    /// Puts a part of a purchase where its plan has it.
+    pub(crate) fn place_purchase(
+        &mut self,
+        index: usize,
+        berth: Berth,
+        bought: ItemStack,
+    ) -> Result<(), Drift> {
         let can_put = |held: Option<ItemStack>, combine: bool| {
             held.is_none_or(|h| {
                 bought.charges > 0 && h.merge_room(&bought, combine) >= bought.charges
             })
         };
-        match berth {
+        let seat = &mut self.seats[index];
+        let carrier = match berth {
             Berth::Consumed => {
-                let grant = item_def(bought.id)
+                let granted = item_def(bought.id)
                     .and_then(|def| def.permanent)
-                    .expect("an immediately consumed purchase has an upgrade");
-                assert!(grant.upgrade.grant(&mut self.seats[index].upgrades));
+                    .is_some_and(|grant| grant.upgrade.grant(&mut seat.upgrades));
+                return granted
+                    .then_some(())
+                    .ok_or(Drift::new("a purchase consumed at once granted nothing"));
             }
-            Berth::Stash(at)
-                if self.seats[index]
+            Berth::Stash(at) => {
+                if seat
                     .stash
                     .slot(at)
-                    .is_some_and(|&h| can_put(h, false)) =>
-            {
-                self.seats[index].stash.put_in(at, bought);
+                    .is_some_and(|&held| can_put(held, false))
+                {
+                    return Self::berthed(seat.stash.put_in(at, bought));
+                }
+                None
             }
-            Berth::Bag(at) | Berth::Courier(at)
-                if matches!(berth, Berth::Bag(_))
-                    .then_some(self.seats[index].unit)
-                    .unwrap_or(self.seats[index].courier)
-                    .and_then(|u| self.inventory.get(u))
-                    .and_then(|b| b.slot(at))
-                    .is_some_and(|&h| can_put(h, true)) =>
-            {
-                let unit = if matches!(berth, Berth::Bag(_)) {
-                    self.seats[index].unit
-                } else {
-                    self.seats[index].courier
-                };
-                unit.and_then(|u| self.inventory.get_mut(u))
-                    .expect("a carrier berth has a bag")
-                    .put_in(at, bought);
-            }
-            _ => self.combine_purchased_overflow(index, berth, bought),
+            Berth::Bag(at) => seat.unit.zip(Some(at)),
+            Berth::Courier(at) => seat.courier.zip(Some(at)),
+        };
+        if let Some((unit, at)) = carrier
+            && self
+                .inventory
+                .get(unit)
+                .and_then(|bag| bag.slot(at))
+                .is_some_and(|&held| can_put(held, true))
+        {
+            let put = self
+                .inventory
+                .get_mut(unit)
+                .is_some_and(|bag| bag.put_in(at, bought));
+            return Self::berthed(put);
         }
+        self.combine_purchased_overflow(index, berth, bought)
+    }
+
+    fn berthed(put: bool) -> Result<(), Drift> {
+        put.then_some(())
+            .ok_or(Drift::new("a purchase found its planned berth taken"))
     }
 
     /// Auto-combines an incoming stack from courier delivery into a full hero bag (`COUR-04`).
@@ -991,7 +1039,12 @@ impl World {
         self.combine_incoming(seat, Some(hero), false, incoming)
     }
 
-    fn combine_purchased_overflow(&mut self, seat: usize, berth: Berth, bought: ItemStack) {
+    fn combine_purchased_overflow(
+        &mut self,
+        seat: usize,
+        berth: Berth,
+        bought: ItemStack,
+    ) -> Result<(), Drift> {
         let dead = self.seats[seat].dead();
         let (unit, courier) = (self.seats[seat].unit, self.seats[seat].courier);
         let at_base = unit.is_some_and(|u| self.at_shop(u)) || dead;
@@ -1001,7 +1054,9 @@ impl World {
             let hero = unit.filter(|_| at_base || matches!(berth, Berth::Bag(_)));
             self.combine_incoming(seat, hero, at_base || hero.is_none(), bought)
         };
-        debug_assert!(combined, "planned overflow purchase must auto-combine");
+        combined.then_some(()).ok_or(Drift::new(
+            "a purchase planned into a full bag built nothing there",
+        ))
     }
 
     fn combine_incoming(
@@ -1119,31 +1174,13 @@ impl World {
         })
     }
 
-    /// Pays for a completed purchase, takes it off the shelf, and emits its
-    /// team-visible event.
-    fn finish_purchase(
-        &mut self,
-        seat: usize,
-        item: ItemId,
-        price: i32,
-        parts: &[ItemId],
-        events: &mut Vec<Event>,
-    ) {
-        assert!(!parts.is_empty(), "a purchase must place at least one part");
-        debug_assert!(price >= 0 && self.seats[seat].gold >= price);
-        self.seats[seat].spend_gold(price);
-        for part in parts {
-            self.take_from_stock(self.seats[seat].team, *part);
-        }
-        events.push(Event::Fact {
-            kind: EventKind::ItemBought {
-                slot: self.seats[seat].slot,
-                item,
-            },
-            visible_to: EventVisibility::OneTeam(self.seats[seat].team),
-            gold_hidden_from: None,
-            source_told_to: EventVisibility::Everyone,
-        });
+    /// Pays for the parts of a planned purchase and takes them off the shelf.
+    fn pay_for_purchase(&mut self, seat: usize, price: i32, parts: &[ItemId]) -> Result<(), Drift> {
+        self.seats[seat].spend_gold(price)?;
+        let team = self.seats[seat].team;
+        parts
+            .iter()
+            .try_for_each(|part| self.take_from_stock(team, *part))
     }
 
     /// What a seat still has to buy for one item to be had.
@@ -1520,16 +1557,15 @@ impl World {
     /// Whether an instant mana restoration has a live user and a live receiver with a positive
     /// deficit.
     pub fn can_replenish_mana(&self, user: Entity, target: Target) -> bool {
-        let Some(on) = self.mana_receiver(user, target) else {
-            return false;
-        };
-        if !self.alive(user) || !self.alive(on) {
-            return false;
-        }
-        let (Some(stats), Some(pool)) = (self.stats.get(on), self.mana.get(on)) else {
-            return false;
-        };
-        stats.max_mana > Fixed::ZERO && pool.mana >= Fixed::ZERO
+        self.replenished_by(user, target).is_some()
+    }
+
+    fn replenished_by(&self, user: Entity, target: Target) -> Option<Entity> {
+        let on = self
+            .mana_receiver(user, target)
+            .filter(|&on| self.alive(user) && self.alive(on))?;
+        let (stats, pool) = self.stats.get(on).zip(self.mana.get(on))?;
+        (stats.max_mana > Fixed::ZERO && pool.mana >= Fixed::ZERO).then_some(on)
     }
 
     /// Restores up to `amount` mana immediately, to the user or, `reach` away at most, the
@@ -1541,12 +1577,12 @@ impl World {
         amount: i32,
         (with, reach): (Inflictor, i32),
     ) -> bool {
-        if amount <= 0 || !self.can_replenish_mana(user, target) {
+        if amount <= 0 {
             return false;
         }
-        let on = self
-            .mana_receiver(user, target)
-            .expect("validated mana receiver");
+        let Some(on) = self.replenished_by(user, target) else {
+            return false;
+        };
         if on != user && !self.within_reach(user, on, rules::units(reach)) {
             return false;
         }
@@ -2041,7 +2077,11 @@ impl World {
         let Some(mut moved) = self.take_slot(unit, seat, from) else {
             return false;
         };
-        assert!(moved.is_scroll());
+        if !moved.is_scroll() {
+            self.put_slot(unit, seat, from, Some(moved));
+            self.note_drift(Drift::new("a stack for the town portal slot is no scroll"));
+            return false;
+        }
         let residence = moved.backpack;
         moved.backpack.leave();
         let taken = self
@@ -2544,8 +2584,9 @@ impl World {
         if !book.can_raise(slot, hero_level) {
             return false;
         }
-        let learned = book.slots[slot].id;
-        book.raise_slot(slot);
+        let Some(learned) = book.raise_slot(slot) else {
+            return false;
+        };
         self.sync_shard_abilities();
         self.after_learning(entity, learned);
         true

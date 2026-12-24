@@ -194,7 +194,10 @@ impl World {
         };
         let stolen = total_steal.min(self.seats[victim_seat].unreliable_gold());
         if stolen > 0 {
-            self.seats[victim_seat].spend_gold(stolen);
+            let lost = self.seats[victim_seat].spend_gold(stolen);
+            if self.heed(lost).is_none() {
+                return;
+            }
             self.seats[victim_seat].net_worth -= stolen;
             self.seats[thief_seat].earn_gold(stolen, GoldPool::Unreliable);
         }

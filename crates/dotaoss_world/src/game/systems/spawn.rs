@@ -14,10 +14,10 @@ use dotaoss_proto::{
 use crate::game::specialist::{SummonMirror, SummonOverlay, SummonRule};
 use crate::game::{
     AbilityBook, AbilityState, Action, ActionState, AppliedModifier, AppliedOrigin, Bounty,
-    CampHome, Def, Entity, Errand, Event, EventVisibility, Expiry, Health, Hull, Inventory, Lane,
-    LaneAi, Level, MAX_SPAWN_MODIFIERS, Mana, March, Mark, Modifier, Modifiers, Motion, NeutralAi,
-    Orders, Plan, Rax, Route, Tier, Transform, UnitOrder, Upgrades, World, check_spawn_modifier,
-    hero_kit, wire_id,
+    CampHome, Def, Drift, Entity, Errand, Event, EventVisibility, Expiry, Health, Hull, Inventory,
+    Lane, LaneAi, Level, MAX_SPAWN_MODIFIERS, Mana, March, Mark, Modifier, Modifiers, Motion,
+    NeutralAi, Orders, Plan, Rax, Route, Tier, Transform, UnitOrder, Upgrades, World,
+    check_spawn_modifier, hero_kit, wire_id,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -143,17 +143,23 @@ impl World {
         let team = self.team.get(entity).copied();
         let mut applied = self.applied.remove(entity).unwrap_or_default();
         applied.retain(|held| held.origin != AppliedOrigin::Setup);
+        let mut fits = true;
         for (at, rule) in self.spawn_modifiers.iter().enumerate() {
             if let Err(error) = check_spawn_modifier(rule) {
                 panic!("spawn modifier {at} was applied without being checked: {error}");
             }
             if rule.select.takes(def.kind, team) {
-                applied.push(AppliedModifier {
+                fits &= applied.push(AppliedModifier {
                     spec: rule.spec,
                     ticks_left: rule.duration.ticks_left(),
                     origin: AppliedOrigin::Setup,
                 });
             }
+        }
+        if !fits {
+            self.note_drift(Drift::new(
+                "a unit carries more applied modifiers than it may",
+            ));
         }
         if applied.is_empty() {
             return;

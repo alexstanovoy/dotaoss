@@ -204,12 +204,12 @@ impl World {
             return;
         };
         let entity = match unit {
-            DemoUnit::Neutral { id } => self.spawn_neutral_home(
-                NeutralKind::of(id).expect("validated neutral"),
-                at,
-                None,
-                0,
-            ),
+            DemoUnit::Neutral { id } => {
+                let Some(kind) = NeutralKind::of(id) else {
+                    return;
+                };
+                self.spawn_neutral_home(kind, at, None, 0)
+            }
             DemoUnit::LaneCreep { .. } => self.spawn_unit(def, team, at),
         };
         self.team.insert(entity, team);

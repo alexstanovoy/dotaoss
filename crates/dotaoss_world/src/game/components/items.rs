@@ -4,6 +4,7 @@ use dotaoss_core::{AoeBonus, item_def, rules};
 use dotaoss_proto::{Attribute, ItemId, SlotId};
 
 use crate::engine::{Specimen, StateHash};
+use crate::game::Drift;
 
 /// What a stack remembers of the heroes that held it, for the grace of an item new to one: the
 /// five seconds (7.38, extended in 7.38b) in which it leaves the backpack it arrived in without
@@ -248,10 +249,9 @@ impl ItemStack {
 
     /// Spends one charge, one that came for nothing first.
     pub fn spend_one(&mut self) {
-        assert!(self.free_charges <= self.charges);
+        debug_assert!(self.free_charges <= self.charges);
         self.charges = self.charges.saturating_sub(1);
-        self.free_charges = self.free_charges.saturating_sub(1);
-        assert!(self.free_charges <= self.charges);
+        self.free_charges = self.free_charges.saturating_sub(1).min(self.charges);
     }
 
     /// How many Observer Wards and Sentry Wards a stack of the ward family
@@ -280,31 +280,37 @@ impl ItemStack {
         }
     }
 
-    /// Switches the kind of ward a Ward Dispenser plants next.
+    /// Switches the kind of ward a Ward Dispenser plants next. Nothing for any other item.
     pub fn switch_ward(&mut self) {
-        assert_eq!(self.id, ItemId::WARD_DISPENSER);
-        self.sentry_active = !self.sentry_active;
+        self.sentry_active = self.id == ItemId::WARD_DISPENSER && !self.sentry_active;
     }
 
     /// Plants one ward out of a Ward Dispenser. A kind that runs out leaves
-    /// the other as the plain ward it is, as Dota's dispenser does.
-    pub fn spend_ward(&mut self) {
-        assert_eq!(self.id, ItemId::WARD_DISPENSER);
-        if self.sentry_active {
-            self.sentries -= 1;
-        } else {
-            self.charges -= 1;
+    /// the other as the plain ward it is, as Dota's dispenser does. A stack
+    /// with no ward to plant drifted and stays as it is.
+    pub fn spend_ward(&mut self) -> Result<(), Drift> {
+        if self.id != ItemId::WARD_DISPENSER {
+            return Err(Drift::new("a stack to plant wards of is no Ward Dispenser"));
         }
+        let planted = if self.sentry_active {
+            &mut self.sentries
+        } else {
+            &mut self.charges
+        };
+        *planted = planted.checked_sub(1).ok_or(Drift::new(
+            "a Ward Dispenser holds none of the ward it plants",
+        ))?;
         let (observers, sentries) = (self.charges, self.sentries);
         let (id, charges) = match (observers, sentries) {
             (0, sentries) => (ItemId::SENTRY_WARD, sentries),
             (observers, 0) => (ItemId::OBSERVER_WARD, observers),
-            _ => return,
+            _ => return Ok(()),
         };
         self.id = id;
         self.charges = charges;
         self.sentries = 0;
         self.sentry_active = false;
+        Ok(())
     }
 
     /// Parts one charge off the stack as a stack of its own, the stack keeping the rest (which may
@@ -313,7 +319,7 @@ impl ItemStack {
     /// which is made fresh and given for nothing, so no shop buys it back. Nothing when the stack
     /// holds no charge.
     pub fn part_one(&mut self, into: Option<ItemId>) -> Option<Self> {
-        if self.charges == 0 {
+        if self.active_charges() == 0 {
             return None;
         }
         let mut one = Self {
@@ -330,7 +336,7 @@ impl ItemStack {
         };
         if self.id == ItemId::WARD_DISPENSER {
             one.id = self.active_ward();
-            self.spend_ward();
+            self.spend_ward().ok()?;
         } else {
             self.spend_one();
         }
@@ -371,9 +377,10 @@ impl ItemStack {
             source.charges = left.charges;
             // Free charges travel with the charges that carry them, and stay
             // within the charges either side holds.
+            debug_assert!(source.free_charges <= source.charges + moved);
             let free = moved.min(source.free_charges);
-            self.free_charges += free;
-            source.free_charges -= free;
+            self.free_charges = self.free_charges.saturating_add(free).min(self.charges);
+            source.free_charges = (source.free_charges - free).min(source.charges);
             let keep_bought = self.bought_tick;
             let keep_touched = self.touched;
             self.settle(source);
@@ -384,8 +391,6 @@ impl ItemStack {
                 self.bought_tick = keep_bought;
                 self.touched = keep_touched;
             }
-            assert!(self.free_charges <= self.charges);
-            assert!(source.free_charges <= source.charges);
             return true;
         }
         if self.id != ItemId::WARD_DISPENSER {
@@ -598,23 +603,36 @@ impl Inventory {
 
     /// Receives one whole stack or changes nothing; merges only when the entire stack fits.
     pub fn receive(&mut self, incoming: ItemStack) -> bool {
-        let Some(at) = self.receiving_slot(&incoming) else {
+        self.receiving_slot(&incoming)
+            .is_some_and(|at| self.put_in(at, incoming))
+    }
+
+    /// Puts a whole stack into slot `at`, merged into what is there or in an empty slot, or
+    /// changes nothing when the bag has no such slot or the stack does not fit it whole.
+    /// [`Inventory::receiving_slot`] names a slot that takes it.
+    #[must_use]
+    pub fn put_in(&mut self, at: usize, mut incoming: ItemStack) -> bool {
+        let combine = !self.stash;
+        let Some(slot) = self.slot_mut(at) else {
             return false;
         };
-        self.put_in(at, incoming);
+        let landed = match *slot {
+            None => incoming,
+            Some(mut held) => {
+                if !held.merge_from(&mut incoming, combine) || incoming.charges > 0 {
+                    return false;
+                }
+                held
+            }
+        };
+        *slot = Some(landed);
         true
     }
 
-    /// Puts a stack into slot `at`, which [`Inventory::receiving_slot`] named for it: merged into
-    /// what is there, or in an empty slot.
-    pub fn put_in(&mut self, at: usize, mut incoming: ItemStack) {
-        let combine = !self.stash;
-        let slot = self.slot_mut(at).expect("a receiving slot exists");
-        if let Some(held) = slot.as_mut() {
-            assert!(held.merge_from(&mut incoming, combine));
-            assert_eq!(incoming.charges, 0);
-        } else {
-            *slot = Some(incoming);
+    /// Lays `stack` in slot `at` over whatever is there, or clears it.
+    fn lay(&mut self, at: usize, stack: Option<ItemStack>) {
+        if let Some(slot) = self.slot_mut(at) {
+            *slot = stack;
         }
     }
 
@@ -637,7 +655,7 @@ impl Inventory {
             if self.receiving_slot(&moved) != Some(rules::TOWN_PORTAL_SLOT) {
                 return false;
             }
-            *self.slot_mut(from).expect("a slot") = None;
+            self.lay(from, None);
             return self.receive(moved);
         }
         let mute = |stack: &mut ItemStack, origin: usize, landed: usize, grace: bool| {
@@ -659,8 +677,8 @@ impl Inventory {
             && target.merge_from(&mut moved, !self.stash)
         {
             mute(&mut target, from, to, moved_grace);
-            *self.slot_mut(to).expect("a slot") = Some(target);
-            *self.slot_mut(from).expect("a slot") = (moved.charges > 0).then_some(moved);
+            self.lay(to, Some(target));
+            self.lay(from, (moved.charges > 0).then_some(moved));
             return true;
         }
         let mut displaced = displaced;
@@ -669,8 +687,8 @@ impl Inventory {
             let grace = stack.backpack.left(now) > 0;
             mute(stack, to, from, grace);
         }
-        *self.slot_mut(to).expect("a slot") = Some(moved);
-        *self.slot_mut(from).expect("a slot") = displaced;
+        self.lay(to, Some(moved));
+        self.lay(from, displaced);
         true
     }
 

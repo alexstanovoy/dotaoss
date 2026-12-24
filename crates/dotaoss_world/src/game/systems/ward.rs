@@ -3,7 +3,7 @@
 use dotaoss_core::{ModifierKind, UnitDef, UseSpec, item_def, rules};
 use dotaoss_proto::{Inflictor, ItemId, Target, Team, UnitKind, Vec2};
 
-use crate::game::{Entity, World};
+use crate::game::{Entity, ItemStack, World};
 
 /// Patch 7.40: allied ward double-click protection radius (units) and window (1.0s).
 const WARD_DOUBLE_CLICK_RADIUS: i32 = 300;
@@ -117,7 +117,10 @@ impl World {
     /// Plants the kind of ward a Ward Dispenser in a slot is switched to, by
     /// the entry of that ward, and takes one out of the dispenser.
     pub fn dispense_ward(&mut self, user: Entity, slot: usize, target: Target) -> bool {
-        let Some(stack) = self.held_in_bag(user, slot) else {
+        let Some(stack) = self
+            .held_in_bag(user, slot)
+            .filter(|stack| stack.active_charges() > 0)
+        else {
             return false;
         };
         let ward = stack.active_ward();
@@ -130,14 +133,13 @@ impl World {
             return false;
         }
         let holder = self.item_charge_holder(user, slot);
-        if let Some(held) = self
+        let spent = self
             .inventory
             .get_mut(holder)
             .and_then(|bag| bag.slot_mut(slot))
             .and_then(Option::as_mut)
-        {
-            held.spend_ward();
-        }
+            .map_or(Ok(()), ItemStack::spend_ward);
+        self.heed(spent);
         self.sync_mirrored_inventories();
         true
     }

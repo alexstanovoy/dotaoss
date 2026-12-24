@@ -3,7 +3,7 @@
 use dotaoss_proto::{HeroId, ItemId, SlotId, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::{Buyback, DamageLedger, Entity, Inventory};
+use crate::game::{Buyback, DamageLedger, Drift, Entity, Inventory};
 
 /// Hard cap on tracked recent teleport entries to bound memory and state-hash work.
 pub const MAX_RECENT_TELEPORTS: usize = 32;
@@ -241,27 +241,22 @@ pub const KILL_CREDIT_WINDOW_TICKS: u32 = 20 * dotaoss_core::rules::TICKS_PER_SE
 impl Seat {
     /// Notes that the enemy seat `by` hurt this seat's hero on `tick`.
     pub fn note_hurt_by(&mut self, by: SlotId, tick: u32) {
-        match self.hurt_by.iter_mut().find(|held| held.by == by) {
-            Some(held) => held.at = tick,
-            None => {
-                assert!(self.hurt_by.len() < dotaoss_proto::limits::MAX_SEATS);
-                self.hurt_by.push(HeroContribution {
-                    by,
-                    at: tick,
-                    damage_at: None,
-                });
-            }
-        }
+        self.note_contribution(by, tick, None);
     }
 
     /// Records damage without allowing a later debuff to renew it.
     pub fn note_damage_by(&mut self, by: SlotId, tick: u32) {
-        self.note_hurt_by(by, tick);
-        self.hurt_by
-            .iter_mut()
-            .find(|held| held.by == by)
-            .expect("participation was recorded")
-            .damage_at = Some(tick);
+        self.note_contribution(by, tick, Some(tick));
+    }
+
+    /// One entry a seat, so no more than a match has seats.
+    fn note_contribution(&mut self, by: SlotId, at: u32, damage_at: Option<u32>) {
+        if let Some(held) = self.hurt_by.iter_mut().find(|held| held.by == by) {
+            held.at = at;
+            held.damage_at = damage_at.or(held.damage_at);
+        } else {
+            self.hurt_by.push(HeroContribution { by, at, damage_at });
+        }
     }
 
     /// The enemy seat slots that hurt this seat's hero within [`KILL_CREDIT_WINDOW_TICKS`] of
@@ -347,7 +342,7 @@ impl Seat {
         if amount < 0 {
             return 0;
         }
-        assert!(
+        debug_assert!(
             (0..=self.gold).contains(&self.reliable_gold),
             "reliable gold must fit the purse"
         );
@@ -364,18 +359,18 @@ impl Seat {
         paid
     }
 
-    /// Pays a validated cost from unreliable gold first.
-    pub(crate) fn spend_gold(&mut self, amount: i32) {
-        assert!(
-            (0..=self.gold).contains(&amount),
-            "a gold debit must fit the purse"
-        );
-        assert!(
-            (0..=self.gold).contains(&self.reliable_gold),
-            "reliable gold must fit the purse"
-        );
+    /// Pays a cost from unreliable gold first. One the purse does not hold drifted, and nothing
+    /// is paid.
+    pub(crate) fn spend_gold(&mut self, amount: i32) -> Result<(), Drift> {
+        if !(0..=self.gold).contains(&amount) {
+            return Err(Drift::new("a gold debit does not fit the purse"));
+        }
+        if !(0..=self.gold).contains(&self.reliable_gold) {
+            return Err(Drift::new("reliable gold does not fit the purse"));
+        }
         self.reliable_gold -= amount.saturating_sub(self.unreliable_gold()).max(0);
         self.gold -= amount;
+        Ok(())
     }
 
     fn gold_headroom(&self) -> i32 {

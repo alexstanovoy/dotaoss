@@ -5,7 +5,7 @@ use dotaoss_core::{AcquireMode, rules};
 use dotaoss_proto::{EntityId, EventKind, Team, Vec2};
 
 use crate::game::{
-    AreaQuery, BAG_SLOTS, Entity, Event, EventVisibility, Handling, ItemStack, Loot, Pierce,
+    AreaQuery, BAG_SLOTS, Drift, Entity, Event, EventVisibility, Handling, ItemStack, Loot, Pierce,
     UnitOrder, Visibility, World, wire_id,
 };
 
@@ -89,9 +89,14 @@ impl World {
         let landing = hero
             .and_then(|unit| self.open_landing_for(unit, home))
             .unwrap_or(home);
-        let stack = self.seats[seat].stash.slots[at - BAG_SLOTS]
-            .take()
-            .expect("the checked stack still occupies its stash slot");
+        let taken = self.seats[seat]
+            .stash
+            .slot_mut(at - BAG_SLOTS)
+            .and_then(Option::take)
+            .ok_or(Drift::new("the stack to eject left the stash"));
+        let Some(stack) = self.heed(taken) else {
+            return;
+        };
         if let Some(hero) = hero {
             self.lay_loot_from(hero, stack, landing);
         } else {
@@ -284,16 +289,22 @@ impl World {
         {
             return true;
         }
-        // Nothing changes in the recipient between checking room and receipt.
-        // A refused give must not end the sender's current backpack residence.
-        self.take_from_bag(unit, slot)
-            .expect("the preflight item still occupies its slot");
-        assert!(
-            self.inventory
-                .get_mut(to)
-                .expect("the preflight recipient has a bag")
-                .receive(handed)
-        );
+        // A refused give must not end the sender's current backpack residence, so
+        // the stack leaves the sender's bag once the recipient's has it.
+        let received = self
+            .inventory
+            .get_mut(to)
+            .is_some_and(|bag| bag.receive(handed));
+        let given = if received {
+            self.take_from_bag(unit, slot)
+                .map(drop)
+                .ok_or(Drift::new("the stack handed over left its slot"))
+        } else {
+            Err(Drift::new(
+                "a bag with room for a stack handed over refused it",
+            ))
+        };
+        self.heed(given);
         true
     }
 

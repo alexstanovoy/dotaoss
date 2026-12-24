@@ -11,7 +11,7 @@ use dotaoss_proto::{
 };
 
 use crate::game::{
-    AppliedModifier, AppliedOrigin, Entity, Event, EventVisibility, Inventory, ItemStack,
+    AppliedModifier, AppliedOrigin, Drift, Entity, Event, EventVisibility, Inventory, ItemStack,
     LandingBody, Level, Modifiers, Seat, UnitOrder, World,
 };
 
@@ -128,12 +128,17 @@ impl World {
                     // Replaces only what a cheat put there before.
                     let mut applied = self.applied.remove(mark).unwrap_or_default();
                     applied.retain(|held| held.origin != AppliedOrigin::Cheat);
-                    applied.push(AppliedModifier {
+                    let fits = applied.push(AppliedModifier {
                         spec: spec.get(),
                         ticks_left: Some(ticks.count()),
                         origin: AppliedOrigin::Cheat,
                     });
                     self.applied.insert(mark, applied);
+                    if !fits {
+                        self.note_drift(Drift::new(
+                            "a unit carries more applied modifiers than it may",
+                        ));
+                    }
                 }
             }
             Cheat::ClearModifiers { target } => {
@@ -943,13 +948,16 @@ impl World {
     /// A hero no player drives, on a seat of its own made for it: it stands
     /// where it is put, at level one, and earns as a seat does. It has no
     /// courier.
-    fn create_hero(&mut self, hero: dotaoss_proto::HeroId, team: Team, at: Vec2) {
+    pub(crate) fn create_hero(&mut self, hero: dotaoss_proto::HeroId, team: Team, at: Vec2) {
         // The lowest place no seat holds: one a removed hero left is taken again, so the
         // places stay within the seats a match may hold.
         let free = (0..dotaoss_proto::MAX_SEATS as u8)
-            .find(|slot| !self.seats.iter().any(|seat| seat.slot.index() == *slot))
-            .expect("a place below the bound on seats");
-        let slot = SlotId::new(free).expect("a place below MAX_SEATS");
+            .filter_map(SlotId::new)
+            .find(|slot| !self.seats.iter().any(|seat| seat.slot == *slot))
+            .ok_or(Drift::new("a hero is created with every seat taken"));
+        let Some(slot) = self.heed(free) else {
+            return;
+        };
         let mut seat = Seat::new(slot, team, hero, 0, rules::STASH_SLOTS);
         seat.created = true;
         let unit = self.spawn_hero(team, at, slot, hero);
@@ -958,9 +966,11 @@ impl World {
         let at_index = self.seats.partition_point(|held| held.slot < slot);
         self.seats.insert(at_index, seat);
         if self.neutral_crafting.enabled {
-            self.neutral_crafting
-                .seats
-                .insert(at_index, crate::game::NeutralCraftingSeat::default());
+            let crafting = &mut self.neutral_crafting.seats;
+            crafting.insert(
+                at_index.min(crafting.len()),
+                crate::game::NeutralCraftingSeat::default(),
+            );
             self.ensure_neutral_offers();
         }
         debug_assert!(
@@ -1162,8 +1172,11 @@ impl World {
     /// Dota's Hero Demo's Remove: a seat a cheat created leaves the match, its hero and every
     /// unit it drives taken off the map with nothing done on their death. The seats after it
     /// close up, and what remembered it by place forgets it.
-    fn remove_created_seat(&mut self, index: usize) {
-        assert!(self.seats[index].created, "only a created seat is removed");
+    pub(crate) fn remove_created_seat(&mut self, index: usize) {
+        if !self.seats[index].created {
+            self.note_drift(Drift::new("a seat no cheat created is to be removed"));
+            return;
+        }
         let slot = self.seats[index].slot;
         let mut driven: Vec<Entity> = self
             .entities
@@ -1266,9 +1279,10 @@ impl World {
         if !book.can_raise_slot(slot) {
             return;
         }
-        let learned = book.slots[slot].id;
-        book.raise_slot(slot);
-        book.free_levels += 1;
+        let Some(learned) = book.raise_slot(slot) else {
+            return;
+        };
+        book.free_levels = book.free_levels.saturating_add(1);
         self.sync_shard_abilities();
         self.after_learning(hero, learned);
         self.settle();

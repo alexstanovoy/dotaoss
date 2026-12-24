@@ -6,7 +6,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{DamageKind, Inflictor, ItemId, Target, Team, UnitKind};
 
-use crate::game::{Entity, Grenade, ShopStock, World};
+use crate::game::{Drift, Entity, Grenade, ShopStock, World};
 
 /// Every side's shop as a match on `catalogue` starts: each item sold from
 /// a limited stock at its starting count, by side, then in catalog order. A
@@ -53,23 +53,26 @@ impl World {
         dotaoss_core::purchase_stock_available(parts, |item| self.stock_left(team, item))
     }
 
-    /// Takes one of an item off a side's shelf. One sold without limit is
-    /// left alone. A shelf that was full starts refilling.
-    pub fn take_from_stock(&mut self, team: Team, item: ItemId) {
-        let Some(rule) = item_def(item).and_then(|def| def.stock) else {
-            return;
-        };
-        let held = self
+    /// Takes one of an item off a side's shelf. One sold without limit, which
+    /// [`World::in_stock`] finds no shelf of, is left alone. A shelf that was
+    /// full starts refilling. An empty one drifted: nothing is taken.
+    pub fn take_from_stock(&mut self, team: Team, item: ItemId) -> Result<(), Drift> {
+        let shelf = self
             .shop_stock
             .iter_mut()
-            .find(|held| held.team == team && held.item == item)
-            .expect("every stocked item has a shelf on every side");
-        assert!(held.left > 0);
+            .find(|held| held.team == team && held.item == item);
+        let Some((rule, held)) = item_def(item).and_then(|def| def.stock).zip(shelf) else {
+            return Ok(());
+        };
+        let left = held
+            .left
+            .checked_sub(1)
+            .ok_or(Drift::new("a purchase takes from an empty shelf"))?;
         if held.left == rule.max {
-            assert_eq!(held.restock_left, 0);
             held.restock_left = rule.restock_ticks;
         }
-        held.left -= 1;
+        held.left = left;
+        Ok(())
     }
 
     /// Returns `count` units of a limited-stock item to a side's shop shelf (up to `rule.max`).
@@ -108,9 +111,9 @@ impl World {
     /// Advances every non-full shelf by `delta` game-clock ticks.
     pub(crate) fn advance_shop_stock(&mut self, delta: u32) {
         for held in self.shop_stock.iter_mut() {
-            let rule = item_def(held.item)
-                .and_then(|def| def.stock)
-                .expect("a shelf holds a stocked item");
+            let Some(rule) = item_def(held.item).and_then(|def| def.stock) else {
+                continue;
+            };
             let mut rem = delta;
             while rem > 0 && held.left < rule.max {
                 if rem >= held.restock_left {

@@ -747,14 +747,18 @@ impl AbilityBook {
         })
     }
 
-    pub(crate) fn raise_slot(&mut self, slot: usize) {
-        let group = learn_group(self.slots[slot].id);
+    /// Raises the ability in `slot` and those that learn with it by a level, and answers which it is: nothing for a slot
+    /// the book does not have.
+    pub(crate) fn raise_slot(&mut self, slot: usize) -> Option<AbilityId> {
+        let learned = self.slot(slot)?.id;
+        let group = learn_group(learned);
         for held in &mut self.slots {
             if learn_group(held.id) == group {
                 held.set_level(held.level + 1);
             }
         }
         self.sync_linked_levels();
+        Some(learned)
     }
 
     pub(crate) fn sync_linked_levels(&mut self) {

@@ -8,7 +8,7 @@ use dotaoss_proto::{EventKind, GoldAward, GoldAwardKind, Team, UnitKind, Vec2};
 
 use super::cadence::{beats, period_of};
 use crate::game::{
-    Bounty, Def, Entity, Event, EventVisibility, GoldPool, KILL_CREDIT_WINDOW_TICKS, Landed,
+    Bounty, Def, Drift, Entity, Event, EventVisibility, GoldPool, KILL_CREDIT_WINDOW_TICKS, Landed,
     LandingBody, Level, Modifier, Purpose, RespawnSpot, World, wire_id,
 };
 
@@ -137,7 +137,10 @@ impl World {
             if share <= 0 {
                 continue;
             }
-            self.seats[index].spend_gold(share * count as i32);
+            let given = self.seats[index].spend_gold(share * count as i32);
+            if self.heed(given).is_none() {
+                continue;
+            }
             for &ally in &allies[..count] {
                 self.seats[ally].earn_gold(share, GoldPool::Reliable);
             }
@@ -327,7 +330,9 @@ impl World {
         credit: Option<&HeroCredit>,
         worths: Option<Worths>,
     ) -> (Payout, Option<Vec<GoldAward>>) {
-        let side = *self.team.get(fallen).expect("a priced fall has a side");
+        let Some(&side) = self.team.get(fallen) else {
+            return (Payout::default(), None);
+        };
         let denied = killer.and_then(|killer| killer.team) == Some(side);
         let striker_seat = killer.and_then(|killer| self.attributed_combat_seat(killer));
         let detailed = !denied && (credit.is_some() || bounty.bonus > 0);
@@ -349,7 +354,7 @@ impl World {
             && !credit.earners.is_empty()
         {
             let share = self.roll_gold(bounty.gold)
-                / i32::try_from(credit.earners.len()).expect("seats are few");
+                / i32::try_from(credit.earners.len()).unwrap_or(i32::MAX);
             self.pay_seats(credit.earners.iter().copied(), share, None);
         }
         let mut awards =
@@ -456,7 +461,9 @@ impl World {
         let fallen_team = seat.team;
         let seat = &mut self.seats[index];
         let loss = Self::death_gold_loss(worth, seat);
-        seat.spend_gold(loss);
+        let lost = seat.spend_gold(loss);
+        let loss = self.heed(lost).map_or(0, |()| loss);
+        let seat = &mut self.seats[index];
         seat.net_worth -= loss;
         if counts_as_kill {
             seat.streak = 0;
@@ -778,14 +785,16 @@ impl World {
 
     fn append_gold_awards(awards: &mut Option<Vec<GoldAward>>, more: Vec<GoldAward>) {
         let awards = awards.get_or_insert_with(Vec::new);
-        assert!(awards.len() + more.len() <= dotaoss_proto::MAX_DEATH_GOLD_AWARDS);
         awards.extend(more);
+        // A stage names a seat once and there are three, which is as many as a client takes.
+        debug_assert!(awards.len() <= dotaoss_proto::MAX_DEATH_GOLD_AWARDS);
+        awards.truncate(dotaoss_proto::MAX_DEATH_GOLD_AWARDS);
     }
 
     /// Reports each stage's actual income-scaled credits, once per recipient.
     fn gold_awards_since(&self, before: &GoldMarks, kind: GoldAwardKind) -> Vec<GoldAward> {
-        assert_eq!(before.gold.len(), self.seats.len());
-        assert_eq!(before.gross.len(), self.seats.len());
+        debug_assert_eq!(before.gold.len(), self.seats.len());
+        debug_assert_eq!(before.gross.len(), self.seats.len());
         self.seats
             .iter()
             .zip(before.gold.iter().zip(&before.gross))
@@ -810,10 +819,13 @@ impl World {
 
     /// As [`World::roll_gold`], drawn `rolls` times with the highest kept.
     pub(crate) fn roll_gold_times(&mut self, range: GoldRange, rolls: i32) -> i32 {
-        if range.min == range.max {
+        if range.min >= range.max {
+            if range.min > range.max {
+                self.note_drift(Drift::new("a bounty range runs backwards"));
+            }
             return range.min;
         }
-        let span = u32::try_from(range.max - range.min + 1).expect("a bounty range is ordered");
+        let span = range.max.abs_diff(range.min).saturating_add(1);
         let rolled = (0..rolls.max(1))
             .map(|_| range.min + self.rng.global(Purpose::Bounty).below(span) as i32)
             .max()

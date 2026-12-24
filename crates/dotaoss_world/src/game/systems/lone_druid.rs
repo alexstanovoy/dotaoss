@@ -26,8 +26,8 @@ use dotaoss_proto::{
 };
 
 use crate::game::{
-    AbilityBook, AbilityState, BAG_SLOTS, BearFetch, BearSlot, EntangleCounter, Entity, Event,
-    EventVisibility, HeroBodyRole, Inventory, InventoryRole, ItemStack, Landed, Level,
+    AbilityBook, AbilityState, BAG_SLOTS, BearFetch, BearSlot, Drift, EntangleCounter, Entity,
+    Event, EventVisibility, HeroBodyRole, Inventory, InventoryRole, ItemStack, Landed, Level,
     MAX_BEAR_SLOTS, MAX_ENTANGLE_COUNTERS, MAX_TRUE_FORMS, Radius, RemovalReason, Seat, Stats,
     TrueFormRun, UnitOrder, World,
 };
@@ -170,14 +170,18 @@ impl World {
         let Some(talents) = held.talents.with(slot) else {
             return false;
         };
+        let Some(book) = self
+            .abilities
+            .get_mut(bear)
+            .filter(|book| book.talent_keys == Some(&SPIRIT_BEAR_TALENTS))
+        else {
+            self.note_drift(Drift::new(
+                "a Spirit Bear that learns wears no tree of its own",
+            ));
+            return false;
+        };
         held.talents = talents;
-        let learned = held.talents;
-        let book = self.abilities.get_mut(bear);
-        let worn = book.is_some_and(|book| {
-            book.talents = learned;
-            book.talent_keys == Some(&SPIRIT_BEAR_TALENTS)
-        });
-        assert!(worn, "a Spirit Bear body wears its own tree");
+        book.talents = talents;
         self.ensure_stats(bear);
         true
     }
@@ -269,8 +273,12 @@ impl World {
             return false;
         };
         let team = self.seats[index].team;
-        self.seats[index].spend_gold(cost);
-        self.take_from_stock(team, dotaoss_core::SHARD_ITEM);
+        let paid = self.seats[index]
+            .spend_gold(cost)
+            .and_then(|()| self.take_from_stock(team, dotaoss_core::SHARD_ITEM));
+        if self.heed(paid).is_none() {
+            return false;
+        }
         if let Some(held) = self
             .lone_druid
             .bears
@@ -506,7 +514,10 @@ impl World {
         let waited = self.tick.saturating_sub(stashed_at);
         advance_stashed_bear_bag(&mut bag, waited);
         self.inventory.insert(bear, bag);
-        assert!(self.set_inventory_role(bear, InventoryRole::BearWealth));
+        if !self.set_inventory_role(bear, InventoryRole::BearWealth) {
+            self.note_drift(Drift::new("a Spirit Bear called has no body"));
+            return false;
+        }
         let learned = match self.lone_druid.bears.iter_mut().find(|s| s.druid == druid) {
             Some(slot) => {
                 slot.bear = Some(bear);

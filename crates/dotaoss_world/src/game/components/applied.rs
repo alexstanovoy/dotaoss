@@ -46,13 +46,17 @@ pub struct AppliedModifiers(Vec<AppliedModifier>);
 
 impl AppliedModifiers {
     /// Adds one entry. A unit can carry every setup rule and one cheat, no
-    /// more.
-    pub fn push(&mut self, applied: AppliedModifier) {
-        assert!(
-            self.0.len() < MAX_APPLIED_MODIFIERS_PER_UNIT,
+    /// more: another is left out, and the answer is `false`.
+    pub fn push(&mut self, applied: AppliedModifier) -> bool {
+        let room = self.0.len() < MAX_APPLIED_MODIFIERS_PER_UNIT;
+        debug_assert!(
+            room,
             "a unit may carry at most {MAX_APPLIED_MODIFIERS_PER_UNIT} applied modifiers"
         );
-        self.0.push(applied);
+        if room {
+            self.0.push(applied);
+        }
+        room
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &AppliedModifier> {
