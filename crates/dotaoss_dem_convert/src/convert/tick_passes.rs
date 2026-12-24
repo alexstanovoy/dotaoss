@@ -203,6 +203,12 @@ fn has_active_modifier(
         })
 }
 
+/// Whether a seat's hero lies dead: its body tells, and the respawn time on the scoreboard, a frame
+/// late when one comes back, stands in only for a body that tells nothing.
+fn hero_lies_dead(life_state: Option<u32>, respawn_secs: i32) -> bool {
+    life_state.map_or(respawn_secs > 0, |state| state != 0)
+}
+
 fn owner_hero_body<'a>(
     layouts: &FxHashMap<u32, UnitClassLayout>,
     entities: &'a Entities,
@@ -486,7 +492,8 @@ impl Converter {
                 ClassKind::Additive if !live_unit_ids.contains_key(&idx) => continue,
                 _ => {}
             }
-            let life_state = read_u32(ent, layout.life_state.as_ref()).unwrap_or(0);
+            let told_life_state = read_u32(ent, layout.life_state.as_ref());
+            let life_state = told_life_state.unwrap_or(0);
             let effects_bits = read_u32(ent, layout.effects.as_ref()).unwrap_or(0);
             let state64 = layout
                 .unit_state64
@@ -515,7 +522,7 @@ impl Converter {
                         )
                     })
                     .unwrap_or(0);
-                let dead = life_state != 0 || respawn_secs > 0;
+                let dead = hero_lies_dead(told_life_state, respawn_secs);
                 seats.hero_is_dead.insert(seat.slot, dead);
                 if dead {
                     if let Some(level) = read_u32(ent, layout.level.as_ref())
@@ -3225,6 +3232,14 @@ impl Converter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hero_that_bought_back_stands_while_the_scoreboard_still_counts_down() {
+        assert!(!hero_lies_dead(Some(0), 48));
+        assert!(hero_lies_dead(Some(1), 0));
+        assert!(hero_lies_dead(None, 48));
+        assert!(!hero_lies_dead(None, 0));
+    }
 
     #[test]
     fn siege_engines_march_in_the_tier_their_name_tells_like_the_creeps_beside_them() {
