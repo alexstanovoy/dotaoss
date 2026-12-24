@@ -675,7 +675,11 @@ impl GateChannel {
             return None;
         }
         let unit = view.unit(self.actor).filter(|u| u.hp > 0)?;
-        let mut gates = view.units.iter().filter(|u| u.kind == UnitKind::TwinGate);
+        // Underlord's portals are gates too, of his side.
+        let mut gates = view
+            .units
+            .iter()
+            .filter(|u| u.kind == UnitKind::TwinGate && u.team == Team::Neutral);
         let (first, second) = (gates.next()?, gates.next()?);
         if gates.next().is_some() {
             return None;
@@ -853,6 +857,38 @@ mod tests {
             })
         );
         assert!(channel.arrival(&view, 43.0, 2).is_none());
+    }
+
+    #[test]
+    fn a_warp_between_the_maps_gates_is_told_with_an_underlords_portals_standing() {
+        let origin = Vec2::from_ints(1000, 18000);
+        let destination = Vec2::from_ints(17000, 1000);
+        let landing = destination + Vec2::from_ints(58, -dotaoss_core::WARP_EXIT_SOUTH);
+        let mut portal = unit(20, UnitKind::TwinGate, Vec2::from_ints(9000, 9000));
+        portal.team = Team::Dire;
+        let mut bear = unit(11, UnitKind::CreepHero, landing);
+        bear.owner = Some(SlotId::of::<0>());
+        bear.team = Team::Radiant;
+        let view = WorldView {
+            units: vec![
+                bear,
+                portal,
+                unit(21, UnitKind::TwinGate, origin),
+                unit(22, UnitKind::TwinGate, destination),
+            ],
+            players: vec![druid()],
+            ..Default::default()
+        };
+        let channel = GateChannel {
+            actor: id(11),
+            at: origin + Vec2::from_ints(0, -100),
+            started: 40.0,
+            ability: Handle::new(23, 1),
+        };
+        assert!(matches!(
+            channel.arrival(&view, 44.0, 2),
+            Some(EventKind::GateWarped { .. })
+        ));
     }
 
     #[test]

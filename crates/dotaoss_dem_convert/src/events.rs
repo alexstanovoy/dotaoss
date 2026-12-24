@@ -696,6 +696,16 @@ pub(crate) fn project_combat_log_entry(
     project_combat_log_entry_inner(entry, names, ctx, false, out);
 }
 
+/// The spell a summon's own attack ability counts for, as the live server credits its damage.
+fn summoning_spell(ability: &str) -> Option<&'static str> {
+    match ability {
+        "warlock_golem_flaming_fists" | "warlock_golem_permanent_immolation" => {
+            Some("warlock_rain_of_chaos")
+        }
+        _ => None,
+    }
+}
+
 fn is_hp_removal_damage(name: &str, entry: &CombatLogEntry<'_>) -> bool {
     match name {
         "necrolyte_heartstopper_aura" | "oracle_false_promise" | "terrorblade_sunder" => true,
@@ -910,7 +920,8 @@ fn project_combat_log_entry_inner(
         if let Some(item) = cat.item_by_key(name) {
             Some(Inflictor::Item(item))
         } else {
-            cat.ability_by_key(name).map(Inflictor::Ability)
+            cat.ability_by_key(summoning_spell(name).unwrap_or(name))
+                .map(Inflictor::Ability)
         }
     });
 
@@ -1616,6 +1627,21 @@ mod tests {
         let mut entry = CombatLogEntry::decode(&[]).unwrap();
         entry.kind = Some(dotadem::combat_log::CombatLogKind::from(kind));
         entry
+    }
+
+    #[test]
+    fn what_a_golem_burns_counts_for_the_spell_that_called_it() {
+        for ability in [
+            "warlock_golem_flaming_fists",
+            "warlock_golem_permanent_immolation",
+        ] {
+            let spell = summoning_spell(ability).expect("a golem's ability");
+            assert_eq!(
+                catalogue().ability_by_key(spell),
+                Some(dotaoss_proto::AbilityId::CHAOTIC_OFFERING)
+            );
+        }
+        assert_eq!(summoning_spell("lion_impale"), None);
     }
 
     #[test]

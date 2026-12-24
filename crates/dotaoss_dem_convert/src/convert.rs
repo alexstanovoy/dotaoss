@@ -1066,9 +1066,15 @@ fn classify_class_name(class: &str) -> ClassKind {
     }
 }
 
+/// The kind the live server tells a unit of this name as: a body that never walks, and stands as a
+/// ward does, is a ward.
 fn summoned_kind(class: &str, npc: Option<&str>) -> UnitKind {
     let npc = npc.unwrap_or_default();
-    if matches!(
+    if npc == "npc_dota_unit_underlord_portal" {
+        UnitKind::TwinGate
+    } else if npc == "npc_dota_witch_doctor_death_ward" {
+        UnitKind::Summon
+    } else if matches!(
         class,
         "CDOTA_Unit_VisageFamiliar" | "CDOTA_BaseNPC_Warlock_Golem"
     ) || class.starts_with("CDOTA_Unit_Brewmaster_Primal")
@@ -1091,6 +1097,8 @@ fn summoned_kind(class: &str, npc: Option<&str>) -> UnitKind {
                 | "CDOTA_BaseNPC_Clinkz_Skeleton_Army"
                 | "CDOTA_Unit_IngisFatuus"
                 | "CDOTA_Unit_IgnisFatuus"
+                | "CDOTA_Unit_Broodmother_Web"
+                | "CDOTA_Unit_Earth_Spirit_Stone"
         )
         || npc.contains("_ward")
         || matches!(
@@ -1101,6 +1109,11 @@ fn summoned_kind(class: &str, npc: Option<&str>) -> UnitKind {
                 | "npc_dota_weaver_swarm"
                 | "npc_dota_grimstroke_ink_creature"
                 | "npc_dota_clinkz_skeleton_archer"
+                | "npc_dota_bex_tendril"
+                | "npc_dota_radigull_egg"
+                | "npc_dota_treant_eyes"
+                | "npc_dota_unit_tidehunter_anchor"
+                | "npc_dota_ember_spirit_remnant"
         )
     {
         UnitKind::WardCombat
@@ -1123,6 +1136,7 @@ fn is_known_summon_class(class: &str) -> bool {
             | "CDOTA_Unit_Brewmaster_PrimalFire"
             | "CDOTA_Unit_Brewmaster_PrimalVoid"
             | "CDOTA_Unit_Broodmother_Spiderling"
+            | "CDOTA_Unit_Bex_CosmicHorror"
             | "CDOTA_Unit_Broodmother_Web"
             | "CDOTA_Unit_Earth_Spirit_Stone"
             | "CDOTA_NPC_Techies_Minefield_Sign"
@@ -7049,6 +7063,65 @@ mod tests {
         );
         assert!(is_known_summon_class("CDOTA_Unit_IngisFatuus"));
         assert!(is_known_summon_class("CDOTA_Unit_IgnisFatuus"));
+    }
+
+    #[test]
+    fn a_summon_is_of_the_kind_the_live_server_tells() {
+        for (class, npc, kind) in [
+            (
+                "CDOTA_Unit_Broodmother_Web",
+                "npc_dota_broodmother_web",
+                UnitKind::WardCombat,
+            ),
+            (
+                "CDOTA_Unit_Earth_Spirit_Stone",
+                "npc_dota_earth_spirit_stone",
+                UnitKind::WardCombat,
+            ),
+            (
+                "CDOTA_BaseNPC_Additive",
+                "npc_dota_radigull_egg",
+                UnitKind::WardCombat,
+            ),
+            (
+                "CDOTA_Unit_Tidehunter_Anchor",
+                "npc_dota_unit_tidehunter_anchor",
+                UnitKind::WardCombat,
+            ),
+            (
+                "CDOTA_BaseNPC_Additive",
+                "npc_dota_bex_tendril",
+                UnitKind::WardCombat,
+            ),
+            (
+                "CDOTA_BaseNPC_Additive",
+                "npc_dota_treant_eyes",
+                UnitKind::WardCombat,
+            ),
+            (
+                "CDOTA_Unit_Underlord_Portal",
+                "npc_dota_unit_underlord_portal",
+                UnitKind::TwinGate,
+            ),
+            (
+                "CDOTA_NPC_WitchDoctor_Ward",
+                "npc_dota_witch_doctor_death_ward",
+                UnitKind::Summon,
+            ),
+            (
+                "CDOTA_BaseNPC_Venomancer_PlagueWard",
+                "npc_dota_venomancer_plague_ward",
+                UnitKind::WardCombat,
+            ),
+            (
+                "CDOTA_Unit_Bex_CosmicHorror",
+                "npc_dota_bex_cosmic_horror",
+                UnitKind::Summon,
+            ),
+        ] {
+            assert_eq!(summoned_kind(class, Some(npc)), kind, "{npc}");
+        }
+        assert!(is_known_summon_class("CDOTA_Unit_Bex_CosmicHorror"));
     }
 
     #[test]
