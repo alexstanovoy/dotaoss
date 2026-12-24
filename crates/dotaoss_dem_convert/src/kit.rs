@@ -2292,6 +2292,7 @@ pub(crate) struct StatModifier<'a> {
 /// effect of its own to name.
 const HAND_LISTED: &[&str] = &[
     "modifier_muerta_dead_shot_fear",
+    "modifier_naga_siren_eelskin",
     "modifier_death_prophet_spirit_siphon",
     "modifier_death_prophet_spirit_siphon_slow",
     "modifier_queenofpain_shadow_strike_buff",
@@ -3463,6 +3464,7 @@ impl ActiveStats {
             lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL,
             lion::data::LION_MANA_DRAIN_V as MANA_DRAIN,
             lycan::data::{LYCAN_SHAPESHIFT_V as SHAPESHIFT, LYCAN_WOLF_BITE_V as WOLF_BITE},
+            naga_siren::data::NAGA_SIREN_EELSKIN_V as EELSKIN,
             necrophos::data::NECROLYTE_GHOST_SHROUD_V as GHOST_SHROUD,
             night_stalker::data::NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V as HUNTER_IN_THE_NIGHT,
             nyx_assassin::data::NYX_ASSASSIN_SCARAB_METABOLISM_V as SCARAB_METABOLISM,
@@ -3745,6 +3747,14 @@ impl ActiveStats {
                 self.floor = self.floor.max(rules::COURIER_FOUNTAIN_SPEED)
             }
             "modifier_muerta_dead_shot_fear" => self.unslowable = true,
+            // It counts her and those of her illusions that are near.
+            "modifier_naga_siren_eelskin" if !context.broken => {
+                let each = i64::from(hero_level_value(&EELSKIN.evasion_per_naga));
+                let of_whole = i64::from(Odds::WHOLE) / 100_000;
+                let parts = each.max(0) * i64::from(modifier.stacks) * of_whole;
+                let evasion = Odds::parts(parts.min(i64::from(Odds::WHOLE)) as u32);
+                self.evasion = self.evasion.or(evasion);
+            }
             "modifier_rune_haste" | "modifier_centaur_stampede" => {
                 self.floor = self.floor.max(dotaoss_core::HASTE_RUNE_SPEED);
                 self.unslowable = true;
@@ -8174,6 +8184,35 @@ mod tests {
         inputs.abilities = &abilities;
         let derived = compute_derived_stats(inputs, &[]);
         assert_eq!(derived.evasion, Odds::percent(30).fraction());
+    }
+
+    #[test]
+    fn a_naga_evades_the_more_the_more_of_her_stand_near() {
+        let evasion = |nagas, key: Option<&str>| {
+            let eelskin = StatModifier {
+                name: "modifier_naga_siren_eelskin",
+                level: 1,
+                // Dota counts her and the illusions near her.
+                stacks: nagas,
+                caster: Some(CasterFacts {
+                    hero: HeroId::NAGA_SIREN,
+                    talents: key.map_or_else(Talents::default, |key| {
+                        talent_named(HeroId::NAGA_SIREN, key)
+                    }),
+                    level: 20,
+                    scepter: false,
+                    shard: false,
+                }),
+                ..StatModifier::default()
+            };
+            let inputs = stat_inputs(HeroId::NAGA_SIREN.into());
+            compute_derived_stats(inputs, &[eelskin]).evasion
+        };
+        // Each is worth 5%, and a tenth of one more for a level of hers.
+        assert_eq!(evasion(1, None), Odds::percent(7).fraction());
+        assert_eq!(evasion(4, None), Odds::percent(28).fraction());
+        let talent = "special_bonus_unique_naga_siren_eelskin_evasion";
+        assert_eq!(evasion(4, Some(talent)), Odds::percent(40).fraction());
     }
 
     #[test]
