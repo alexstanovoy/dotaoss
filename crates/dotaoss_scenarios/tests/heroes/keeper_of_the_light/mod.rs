@@ -8,6 +8,7 @@
 //! Linken's/Lotus/dispel/BKB), Will-O-Wisp Scepter (5-pulse timeline, pull, 8-hit destroy, creeps, BKB,
 //! owner death), and preserved legacy fog/tree/reset tests.
 
+mod dotaoss_only;
 mod illuminate_blinding;
 mod legacy_non_vscript;
 mod spirit_form_solar_wisp;

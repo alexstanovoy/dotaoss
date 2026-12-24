@@ -6,6 +6,7 @@
 
 mod bodyguard;
 mod dispose;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod rebound;
 mod stats_delivery;

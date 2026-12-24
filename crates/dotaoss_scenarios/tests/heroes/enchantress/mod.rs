@@ -5,6 +5,7 @@
 //! VScript (`DOTAOSS_EXPORT_VSCRIPT`) and cross-verifies against live Dota 7029.
 
 mod attendants_sproink_ult;
+mod dotaoss_only;
 mod enchant;
 mod impetus;
 mod legacy_non_vscript;

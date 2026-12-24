@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) parity tests for Aether Lens (`item_aether_lens`)
 //! and its paid recipe (`item_recipe_aether_lens`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{EffectId, Fixed, HeroId};

@@ -8,6 +8,7 @@ mod battle_hunger;
 mod berserkers_call;
 mod counter_helix;
 mod culling_blade;
+mod dotaoss_only;
 mod one_man_army;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, TalentSlot};

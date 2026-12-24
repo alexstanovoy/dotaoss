@@ -7,6 +7,7 @@
 //! - Note: `dotaoss_core::effect` uses key `"modifier_item_ring_of_basilius_aura"` while live
 //!   Dota 7029 uses `"modifier_item_ring_of_basilius_effect"`; tests verify gameplay mana regen.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;

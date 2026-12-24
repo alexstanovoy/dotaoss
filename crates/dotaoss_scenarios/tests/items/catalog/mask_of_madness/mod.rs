@@ -9,6 +9,7 @@
 //! - Does NOT cancel TP Scroll channel (`IGNORE_CHANNEL`); allowed under Silence, blocked by Mute
 //!   and insufficient mana (`<25`); dispellable by enemy Nullifier.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;

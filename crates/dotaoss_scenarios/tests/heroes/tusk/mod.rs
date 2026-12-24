@@ -5,6 +5,7 @@
 
 pub(crate) use dotaoss_scenarios::helpers::prelude::*;
 
+mod dotaoss_only;
 mod drinking_buddies;
 mod ice_shards;
 mod snowball;

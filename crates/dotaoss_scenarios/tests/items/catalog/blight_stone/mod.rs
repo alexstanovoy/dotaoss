@@ -6,6 +6,7 @@
 //! dispel, missed attack non-application, Manta illusion `apply_effectiveness` scaling (`-0.7`),
 //! backpack/drop/Break/Mute lifecycle, and lane creep application.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;

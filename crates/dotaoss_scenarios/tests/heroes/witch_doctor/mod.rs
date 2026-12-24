@@ -4,6 +4,7 @@
 use dotaoss_proto::Fixed;
 
 mod cask_voodoo;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod maledict_ward;
 mod stats_grisgris;

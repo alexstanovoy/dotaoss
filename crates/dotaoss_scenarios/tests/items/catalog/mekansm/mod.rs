@@ -7,6 +7,7 @@
 //! - Active: `100` mana, `50s` CD, heals self & allies within `1200u` for `250` HP, applies
 //!   `modifier_item_mekansm_noheal` lockout preventing double-heal from a second Mekansm.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;

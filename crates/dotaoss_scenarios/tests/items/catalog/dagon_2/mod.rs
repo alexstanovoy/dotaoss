@@ -1,5 +1,6 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified parity tests for Dagon 2 (`item_dagon_2`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{HeroId, ItemSlot};

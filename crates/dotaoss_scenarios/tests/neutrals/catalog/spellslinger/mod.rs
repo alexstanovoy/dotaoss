@@ -7,6 +7,7 @@
 //! restoring 20% of the Kaya & Sange-reduced cost, Break invariance, ignoring active-item mana
 //! (`item_dagon`), and non-VScript Tier 2 Madstone + Dormant Curio (26% restore) checks.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};

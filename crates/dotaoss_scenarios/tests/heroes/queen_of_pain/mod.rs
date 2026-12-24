@@ -2,6 +2,7 @@
 
 use dotaoss_proto::Fixed;
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod scream_sonic_wave;
 mod shadow_strike_blink;

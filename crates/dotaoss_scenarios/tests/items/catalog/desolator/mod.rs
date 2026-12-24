@@ -3,6 +3,7 @@
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, ItemSlot};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 #[test]
