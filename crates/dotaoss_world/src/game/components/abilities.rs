@@ -852,10 +852,11 @@ impl crate::game::World {
         let mut next = old.clone();
         if !edit(&mut next)
             || next.slots.len() > MAX_BOOK_ENTRIES
-            || next.explicit_hud().map_or_else(
-                || !next.layout.provenance.is_empty(),
-                |hud| !next.valid_hud_slots(hud),
-            )
+            || next
+                .explicit_hud()
+                .map_or(!next.layout.provenance.is_empty(), |hud| {
+                    !next.valid_hud_slots(hud)
+                })
         {
             return false;
         }

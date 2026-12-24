@@ -2830,8 +2830,8 @@ impl World {
             .modifiers
             .get(given.on)
             .and_then(|on_it| on_it.spell(given.ability, Some(given.by)))
-            .map_or_else(
-                || (self.tick % rules::TICKS_PER_SECOND) as u16,
+            .map_or(
+                (self.tick % rules::TICKS_PER_SECOND) as u16,
                 |held| match held.kind {
                     ModifierKind::Spell { amount, .. } => amount,
                     _ => 0,

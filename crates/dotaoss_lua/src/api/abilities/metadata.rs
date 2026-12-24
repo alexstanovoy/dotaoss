@@ -352,7 +352,7 @@ fn read_metadata(
         "IsPassive" => Value::Boolean(if state.workshop_layout {
             behavior_bits & 2 != 0
         } else {
-            active.map_or_else(|| behavior_bits & 2 != 0, |ability| ability.passive)
+            active.map_or(behavior_bits & 2 != 0, |ability| ability.passive)
         }),
         "IsHidden" => Value::Boolean(view.hidden),
         "IsChanneling" => Value::Boolean(is_channeling(&state, identity)),

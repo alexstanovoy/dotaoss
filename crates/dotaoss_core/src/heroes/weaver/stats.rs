@@ -27,7 +27,7 @@ pub fn shukuchi_slow(laying: &Laying<'_>) -> EffectStat {
 pub fn swarm_debuff(laying: &Laying<'_>) -> EffectStat {
     let tenths = laying
         .kept(0)
-        .unwrap_or_else(|| laying.value(&THE_SWARM.armor_reduction).0 / 100);
+        .unwrap_or(laying.value(&THE_SWARM.armor_reduction).0 / 100);
     EffectStat::of(StatDelta {
         armor_tenths: -(tenths as i16),
         ..StatDelta::ZERO
