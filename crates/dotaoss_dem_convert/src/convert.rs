@@ -3386,10 +3386,10 @@ impl Converter {
             &mut view,
             &last_attack_times,
             skipped_tick,
-            self.projectiles.landed_attacks(),
             &self.aggro,
             &mut events,
         );
+        self.projectiles.land_attacks(&mut view, &mut events);
         self.aggro.observe_strikes(dotaoss_tick, &view, &events);
         view.aggro = self.aggro.project(dotaoss_tick, &view, &tower_targets);
         #[cfg(feature = "viewer")]
@@ -5681,7 +5681,7 @@ fn neutral_enchantment_level(tier_idx: usize, item: ItemId) -> u8 {
 }
 
 #[inline]
-fn dist_sq_vec2(a: Vec2, b: Vec2) -> u128 {
+pub(crate) fn dist_sq_vec2(a: Vec2, b: Vec2) -> u128 {
     let dx = (i128::from(a.x.raw) - i128::from(b.x.raw)).unsigned_abs();
     let dy = (i128::from(a.y.raw) - i128::from(b.y.raw)).unsigned_abs();
     dx * dx + dy * dy

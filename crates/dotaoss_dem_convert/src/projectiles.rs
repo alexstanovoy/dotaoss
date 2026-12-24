@@ -15,7 +15,7 @@ use dotadem::message::dota::{
 use dotaoss_proto::limits::MAX_PROJECTILES;
 use dotaoss_proto::{
     EntityId, EventKind, Fixed, FlightEnd, Inflictor, ProjectileModel, ProjectileView,
-    SceneAudience, SeenBy, Team, UnitView, Vec2,
+    SceneAudience, SeenBy, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 
 type LaunchHint<'a> = dyn Fn(Handle, bool, Option<Handle>) -> Option<Inflictor> + 'a;
@@ -51,6 +51,34 @@ struct ActiveProjectile {
     inflictor: Option<Inflictor>,
     model: Option<ProjectileModel>,
     disjointable: bool,
+    /// How far ahead of its shooter it left, until it is first moved.
+    head_start: f64,
+    /// The server tick it came to its target at, if its blow is still to come.
+    waits_since: Option<u32>,
+}
+
+/// How long the missile of an attack may wait at its target for the blow it deals, in ticks. A
+/// missile that leaves its archer's bow behind the archer flies further than from the archer.
+const BLOW_WAIT_TICKS: u32 = 4;
+/// How far from its target the missile of a blow just dealt may be told: it leaves some archers well
+/// ahead of them.
+const BLOW_GAP: i32 = 400;
+
+/// How far ahead of the one that shoots an attack's missile leaves, in world units, measured by how
+/// soon its blows land. Of others the replay tells the blow itself.
+fn muzzle_ahead(shooter: &UnitView) -> f64 {
+    match shooter.kind {
+        UnitKind::CreepRanged => 125.0,
+        UnitKind::CreepNeutral if shooter.owner.is_none() => 80.0,
+        _ => 0.0,
+    }
+}
+
+/// Whether the replay tells the blows `source` deals `target`: those of heroes, of what is a
+/// player's, and on buildings.
+fn tells_blows(source: &UnitView, target: &UnitView) -> bool {
+    let of_player = |unit: &UnitView| unit.kind == UnitKind::Hero || unit.owner.is_some();
+    of_player(source) || of_player(target) || dotaoss_core::kind_def(target.kind).structure
 }
 
 pub(crate) struct ProjectileScene<'a> {
@@ -104,6 +132,7 @@ impl ActiveProjectile {
             if self.is_attack
                 && let Some((source, _)) = scene.unit(self.source_handle)
             {
+                self.head_start = muzzle_ahead(source);
                 self.model = attack_model(source).filter(|model| {
                     self.team != Team::Neutral || matches!(model, ProjectileModel::Neutral(_))
                 });
@@ -126,10 +155,22 @@ impl ActiveProjectile {
         let Some((tx, ty)) = self.target_pos else {
             return Some(FlightEnd::Expired);
         };
-        let (nx, ny, arrived) = step_tracking_pos(self.x, self.y, tx, ty, self.speed, dt_secs);
+        let ahead = std::mem::take(&mut self.head_start) / self.speed;
+        let (nx, ny, arrived) =
+            step_tracking_pos(self.x, self.y, tx, ty, self.speed, dt_secs + ahead);
         self.x = nx;
         self.y = ny;
-        arrived.then_some(FlightEnd::Impact)
+        if !arrived {
+            return None;
+        }
+        let blow_to_come = self.is_attack
+            && scene
+                .unit(self.source_handle)
+                .zip(scene.unit(self.target_handle))
+                .is_some_and(|((source, _), (target, _))| tells_blows(source, target));
+        let since = *self.waits_since.get_or_insert(server_tick);
+        let waits = blow_to_come && server_tick.saturating_sub(since) < BLOW_WAIT_TICKS;
+        (!waits).then_some(FlightEnd::Impact)
     }
 
     #[allow(
@@ -179,6 +220,30 @@ impl ActiveProjectile {
     }
 }
 
+/// Where in `view` the missile is of an attack that came in at `struck`: the oldest of `shooter`'s,
+/// or with nobody named, the nearest.
+fn missile_at(view: &WorldView, shooter: Option<EntityId>, struck: EntityId) -> Option<usize> {
+    let target = view.unit(struck);
+    let gap = |missile: &ProjectileView| {
+        target.map_or(0, |target| {
+            crate::convert::dist_sq_vec2(missile.pos, target.pos)
+        })
+    };
+    let missiles = view.projectiles.iter().enumerate().filter(|(_, missile)| {
+        missile.inflictor.is_none()
+            && missile.target == target.map(|unit| unit.id)
+            && missile.homing
+            && missile.source.is_some()
+            && (shooter.is_none() || missile.source == shooter)
+            && target.is_none_or(|target| missile.pos.within(target.pos, Fixed::from_int(BLOW_GAP)))
+    });
+    let first = match shooter {
+        Some(_) => missiles.min_by_key(|(_, missile)| missile.id),
+        None => missiles.min_by_key(|(_, missile)| (gap(missile), missile.id)),
+    };
+    first.map(|(at, _)| at)
+}
+
 fn attack_model(unit: &UnitView) -> Option<ProjectileModel> {
     dotaoss_core::projectile_model(unit.kind, unit.hero, unit.neutral_creep)
 }
@@ -212,17 +277,13 @@ pub(crate) struct ProjectileTracker {
     unhandled: Vec<ActiveProjectile>,
     pending_launched: Vec<ActiveProjectile>,
     pending_ended: Vec<EndedProjectile>,
-    /// Who shot whom with the attacks' missiles that came in since the last view.
-    landed_attacks: Vec<(EntityId, EntityId)>,
+    /// The attacks' missiles that ended since the last view, and who shot them.
+    ended_attacks: Vec<(EntityId, EntityId)>,
 }
 
 impl ProjectileTracker {
     pub(crate) fn new() -> Self {
         Self::default()
-    }
-
-    pub(crate) fn landed_attacks(&self) -> &[(EntityId, EntityId)] {
-        &self.landed_attacks
     }
 
     fn active_len(&self) -> usize {
@@ -317,6 +378,8 @@ impl ProjectileTracker {
             inflictor,
             model: None,
             disjointable: p.dodgeable.unwrap_or(false),
+            head_start: 0.0,
+            waits_since: None,
         };
         self.record_launched(&proj);
         if let Some(handle) = p.handle.filter(|&h| h != 0) {
@@ -381,6 +444,8 @@ impl ProjectileTracker {
             inflictor,
             model: None,
             disjointable: p.dodgeable.unwrap_or(false),
+            head_start: 0.0,
+            waits_since: None,
         };
         self.record_launched(&proj);
         if let Some(handle) = p.handle.filter(|&h| h != 0) {
@@ -534,6 +599,8 @@ impl ProjectileTracker {
             inflictor,
             model: None,
             disjointable: false,
+            head_start: 0.0,
+            waits_since: None,
         };
         self.record_launched(&proj);
         if let Some(handle) = c.handle.filter(|&h| h != 0) {
@@ -609,6 +676,68 @@ impl ProjectileTracker {
         out
     }
 
+    /// Ends the missiles of the blows and misses `events` tell: a replay tells when an attack was
+    /// launched, and of its blow, but nothing of the flight between. A miss that names nobody was
+    /// that of the missile nearest to the one it missed.
+    pub(crate) fn land_attacks(&mut self, view: &mut WorldView, events: &mut Vec<EventKind>) {
+        let mut landed = Vec::new();
+        for index in 0..events.len() {
+            let (shooter, struck) = match events[index] {
+                EventKind::Damaged {
+                    source: Some(source),
+                    target,
+                    inflictor: None,
+                    ..
+                } => (Some(source), target),
+                EventKind::Missed { source, target } => (source, target),
+                _ => continue,
+            };
+            let Some(at) = missile_at(view, shooter, struck) else {
+                // Whom it killed is in the view no longer, and it was told to expire with that one.
+                self.strike_with_ended(shooter, events);
+                continue;
+            };
+            let missile = view.projectiles.remove(at);
+            if let EventKind::Missed { source, .. } = &mut events[index] {
+                *source = missile.source;
+            }
+            self.tracking_by_handle.retain(|_, p| p.id != missile.id);
+            self.unhandled.retain(|p| p.id != missile.id);
+            let target = view.unit(struck);
+            landed.push(EventKind::ProjectileEnded {
+                missile: missile.id,
+                team: missile.team,
+                at: missile.pos,
+                target: target.map(|unit| unit.id),
+                reason: FlightEnd::Impact,
+                audience: Some(SceneAudience {
+                    event: missile.seen_by.unwrap_or_default(),
+                    source: SeenBy::default(),
+                    target: target.and_then(|unit| unit.seen_by).unwrap_or_default(),
+                    point: SeenBy::default(),
+                    level: SeenBy::default(),
+                }),
+            });
+        }
+        events.append(&mut landed);
+    }
+
+    fn strike_with_ended(&self, shooter: Option<EntityId>, events: &mut [EventKind]) {
+        let mut ended = self.ended_attacks.iter();
+        let Some(&(struck_with, _)) = ended.find(|&&(_, by)| Some(by) == shooter) else {
+            return;
+        };
+        for event in events {
+            if let EventKind::ProjectileEnded {
+                missile, reason, ..
+            } = event
+                && *missile == struck_with
+            {
+                *reason = FlightEnd::Impact;
+            }
+        }
+    }
+
     /// Drains pending flight lifecycle events with visibility-scoped audiences.
     pub(crate) fn drain_events(
         &mut self,
@@ -616,7 +745,6 @@ impl ProjectileTracker {
         point_seen: &dyn Fn(Vec2) -> SeenBy,
         events: &mut Vec<EventKind>,
     ) {
-        self.landed_attacks.clear();
         let resolve_unit = |handle| -> Option<(EntityId, SeenBy)> {
             let (unit, _) = scene.unit(handle)?;
             Some((
@@ -667,8 +795,14 @@ impl ProjectileTracker {
             });
         }
 
+        self.ended_attacks.clear();
         for EndedProjectile { proj: p, reason } in self.pending_ended.drain(..) {
             let at = source2_to_projectile_vec2(p.x, p.y);
+            if p.is_attack
+                && let Some((shooter, _)) = resolve_unit(p.source_handle)
+            {
+                self.ended_attacks.push((p.id, shooter));
+            }
             let tgt = resolve_target(p.target_handle, p.is_attack);
             events.push(EventKind::ProjectileEnded {
                 missile: p.id,
@@ -684,13 +818,6 @@ impl ProjectileTracker {
                     level: SeenBy::default(),
                 }),
             });
-            if reason == FlightEnd::Impact
-                && p.is_attack
-                && let Some((shooter, _)) = resolve_unit(p.source_handle)
-                && let Some((target, _)) = tgt
-            {
-                self.landed_attacks.push((shooter, target));
-            }
             if reason == FlightEnd::Impact
                 && p.target_handle.is_none()
                 && p.target_pos == Some((p.x, p.y))
@@ -716,7 +843,7 @@ impl ProjectileTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_proto::{Angle, Attributes, Fixed, NeutralId, StatusFlags, UnitKind};
+    use dotaoss_proto::{Angle, Attributes, Fixed, NeutralId, StatusFlags};
 
     fn dummy_neutral_unit(id: EntityId, team: Team) -> UnitView {
         UnitView {
@@ -818,6 +945,8 @@ mod tests {
                 inflictor: None,
                 model: None,
                 disjointable: true,
+                head_start: 0.0,
+                waits_since: None,
             },
         );
         let eid = EntityId::new(77, 1);
@@ -865,6 +994,8 @@ mod tests {
                 inflictor: None,
                 model: None,
                 disjointable: false,
+                head_start: 0.0,
+                waits_since: None,
             },
         );
         let units = Vec::new();
@@ -933,6 +1064,8 @@ mod tests {
                 inflictor: None,
                 model: None,
                 disjointable: true,
+                head_start: 0.0,
+                waits_since: None,
             },
         );
         tracker.linear_by_handle.insert(
@@ -958,6 +1091,8 @@ mod tests {
                 inflictor: None,
                 model: None,
                 disjointable: false,
+                head_start: 0.0,
+                waits_since: None,
             },
         );
 
@@ -1038,6 +1173,172 @@ mod tests {
         assert_eq!(proj.inflictor, Some(Inflictor::Ability(liquid_courage)));
     }
 
+    const SHOOTER: EntityId = EntityId::new(10, 1);
+    const TARGET: EntityId = EntityId::new(11, 1);
+
+    fn shot(index: u32, x: f64) -> ActiveProjectile {
+        ActiveProjectile {
+            id: EntityId::new(PROJECTILE_IDX_BASE + index, 1),
+            x,
+            y: 0.0,
+            vx: 0.0,
+            vy: 0.0,
+            ax: 0.0,
+            ay: 0.0,
+            speed: 900.0,
+            linear: false,
+            is_attack: true,
+            remaining_dist: 0.0,
+            launch_tick: Some(100),
+            expire_secs: None,
+            team: Team::Radiant,
+            source_handle: Some(Handle::new(10, 1)),
+            target_handle: Some(Handle::new(11, 1)),
+            target_pos: None,
+            inflictor: None,
+            model: None,
+            disjointable: true,
+            head_start: 0.0,
+            waits_since: None,
+        }
+    }
+
+    fn unit(id: EntityId, kind: UnitKind, team: Team) -> UnitView {
+        UnitView {
+            kind,
+            ..dummy_neutral_unit(id, team)
+        }
+    }
+
+    /// The tracker and the view of a tick with these shots in flight, the shooter at the middle of
+    /// the map and its target 600 units away.
+    fn in_flight(shots: Vec<ActiveProjectile>) -> (ProjectileTracker, WorldView) {
+        let mut target = unit(TARGET, UnitKind::Hero, Team::Dire);
+        target.pos = source2_to_projectile_vec2(600.0, 0.0);
+        let told = |shot: &ActiveProjectile| ProjectileView {
+            id: shot.id,
+            pos: source2_to_projectile_vec2(shot.x, shot.y),
+            facing: Angle::default(),
+            team: shot.team,
+            source: Some(SHOOTER),
+            target: Some(TARGET),
+            inflictor: None,
+            seen_by: None,
+            model: None,
+            disjointable: true,
+            homing: true,
+        };
+        let view = WorldView {
+            units: vec![unit(SHOOTER, UnitKind::Hero, Team::Radiant), target],
+            projectiles: shots.iter().map(told).collect(),
+            ..WorldView::default()
+        };
+        let tracker = ProjectileTracker {
+            unhandled: shots,
+            ..ProjectileTracker::new()
+        };
+        (tracker, view)
+    }
+
+    fn told_to_end(events: &[EventKind]) -> Vec<(EntityId, FlightEnd)> {
+        let ends = events.iter().filter_map(|event| match event {
+            EventKind::ProjectileEnded {
+                missile, reason, ..
+            } => Some((*missile, *reason)),
+            _ => None,
+        });
+        ends.collect()
+    }
+
+    #[test]
+    fn a_blow_ends_the_missile_that_was_launched_first() {
+        let (first, second) = (shot(1, 450.0), shot(2, 300.0));
+        let ids = (first.id, second.id);
+        let (mut tracker, mut view) = in_flight(vec![first, second]);
+        let mut events = vec![EventKind::Damaged {
+            source: Some(SHOOTER),
+            target: TARGET,
+            amount: 50,
+            kind: dotaoss_proto::DamageKind::Physical,
+            inflictor: None,
+            removal: false,
+            critical: false,
+        }];
+        tracker.land_attacks(&mut view, &mut events);
+        assert_eq!(told_to_end(&events), [(ids.0, FlightEnd::Impact)]);
+        let left: Vec<EntityId> = view.projectiles.iter().map(|missile| missile.id).collect();
+        assert_eq!(left, [ids.1]);
+        assert_eq!(tracker.unhandled.len(), 1);
+    }
+
+    #[test]
+    fn a_miss_is_of_who_shot_the_missile_that_came_in() {
+        let near = shot(1, 550.0);
+        let id = near.id;
+        let (mut tracker, mut view) = in_flight(vec![near]);
+        let miss = |source| EventKind::Missed {
+            source,
+            target: TARGET,
+        };
+        let mut events = vec![miss(None)];
+        tracker.land_attacks(&mut view, &mut events);
+        assert_eq!(events[0], miss(Some(SHOOTER)));
+        assert_eq!(told_to_end(&events), [(id, FlightEnd::Impact)]);
+        // One that has far to fly yet was not it.
+        let (mut tracker, mut view) = in_flight(vec![shot(2, 0.0)]);
+        let mut events = vec![miss(None)];
+        tracker.land_attacks(&mut view, &mut events);
+        assert_eq!(events, [miss(None)]);
+    }
+
+    /// The ticks a shot of `source` takes to end, `distance` from the target it flies at.
+    #[allow(clippy::float_arithmetic, reason = "a tick of the clock of the match")]
+    fn ticks_of_flight(source: UnitKind, target: UnitKind, distance: f64) -> u32 {
+        let units = [
+            unit(SHOOTER, source, Team::Radiant),
+            unit(TARGET, target, Team::Dire),
+        ];
+        let by_index = FxHashMap::from_iter([
+            (10, (SHOOTER, (0.0, 0.0), 0)),
+            (11, (TARGET, (distance, 0.0), 1)),
+        ]);
+        let scene = ProjectileScene {
+            units_by_src_idx: &by_index,
+            units: &units,
+            loot_by_src_idx: &FxHashMap::default(),
+            is_active: &|_| true,
+        };
+        let mut shot = shot(1, 0.0);
+        let mut tick = 100;
+        while shot
+            .advance(tick, tick as f32 / 30.0, 1.0 / 30.0, &scene)
+            .is_none()
+        {
+            tick += 1;
+            assert!(tick < 200, "the shot never ends");
+        }
+        tick - 100
+    }
+
+    #[test]
+    fn a_missile_waits_at_its_target_for_a_blow_the_replay_tells() {
+        // At 900 a second it takes 20 ticks.
+        let (creep, hero) = (UnitKind::CreepMelee, UnitKind::Hero);
+        assert_eq!(ticks_of_flight(creep, creep, 600.0), 20);
+        assert_eq!(ticks_of_flight(hero, creep, 600.0), 20 + BLOW_WAIT_TICKS);
+        assert_eq!(
+            ticks_of_flight(creep, UnitKind::Tower, 600.0),
+            20 + BLOW_WAIT_TICKS
+        );
+    }
+
+    #[test]
+    fn a_ranged_creeps_missile_leaves_ahead_of_it() {
+        let (ranged, melee) = (UnitKind::CreepRanged, UnitKind::CreepMelee);
+        assert_eq!(ticks_of_flight(ranged, melee, 125.0 + 600.0), 20);
+        assert_eq!(ticks_of_flight(ranged, melee, 100.0), 0);
+    }
+
     #[test]
     fn projectile_projection_and_expiry_events_emit_in_deterministic_handle_order() {
         let make_linear = |id_idx: u32, expire_secs: f32| ActiveProjectile {
@@ -1061,6 +1362,8 @@ mod tests {
             inflictor: None,
             model: None,
             disjointable: false,
+            head_start: 0.0,
+            waits_since: None,
         };
 
         let make_tracking = |id_idx: u32, expire_secs: f32| ActiveProjectile {
@@ -1084,6 +1387,8 @@ mod tests {
             inflictor: None,
             model: None,
             disjointable: true,
+            head_start: 0.0,
+            waits_since: None,
         };
 
         let run = |tracking_order: &[(i32, u32, f32)], linear_order: &[(i32, u32, f32)]| {
