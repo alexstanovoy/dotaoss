@@ -20,6 +20,12 @@ const FACED_GAP: u16 = degrees_to_brads(20);
 /// How much nearer to the way it faces another must be for a unit to have turned to that one.
 const TURNED_GAP: u16 = degrees_to_brads(3);
 
+/// How near its camp a neutral is home.
+const HOME_GAP: i32 = 50;
+/// How long a neutral that fights walks towards its camp before it is taken to go home: a chase may
+/// turn that way for less.
+const HOMEWARD_TICKS: u32 = 4;
+
 /// Whom a unit fights, and since when it has been seen to.
 #[derive(Clone, Copy)]
 struct Fight {
@@ -38,6 +44,14 @@ struct Drawn {
     until: u32,
 }
 
+/// A neutral of the jungle's place in its camp, where it was first seen, and since when it has been
+/// walking there.
+#[derive(Clone, Copy)]
+struct Home {
+    at: Vec2,
+    homeward: Option<u32>,
+}
+
 /// Reconstructs `WorldView::aggro`.
 #[derive(Default)]
 pub(super) struct AggroTracker {
@@ -45,8 +59,9 @@ pub(super) struct AggroTracker {
     drawn: FxHashMap<EntityId, Drawn>,
     /// When an attack order may next draw lane creeps onto a hero, or a tower onto one.
     draws_from: FxHashMap<EntityId, u32>,
-    /// Where each hero stood in the view before.
+    /// Where each hero and each neutral of the jungle stood in the view before.
     stood: FxHashMap<EntityId, Vec2>,
+    homes: FxHashMap<EntityId, Home>,
 }
 
 impl AggroTracker {
@@ -186,7 +201,12 @@ impl AggroTracker {
     ) -> Vec<AggroView> {
         self.forget(tick, view);
         for unit in &view.units {
-            if unit.kind == UnitKind::Tower {
+            if of_the_jungle(unit) {
+                self.see_homeward(tick, view, unit);
+            }
+            if self.goes_home(tick, unit.id) {
+                self.fights.remove(&unit.id);
+            } else if unit.kind == UnitKind::Tower {
                 self.fights.remove(&unit.id);
                 if let Some(&target) = tower_targets.get(&unit.id)
                     && target != unit.id
@@ -212,9 +232,40 @@ impl AggroTracker {
             .filter_map(|unit| self.told(tick, view, unit))
             .collect();
         self.stood.clear();
-        let heroes = view.units.iter().filter(|unit| unit.kind == UnitKind::Hero);
-        self.stood.extend(heroes.map(|hero| (hero.id, hero.pos)));
+        for unit in &view.units {
+            if unit.kind == UnitKind::Hero || of_the_jungle(unit) {
+                self.stood.insert(unit.id, unit.pos);
+            }
+        }
         told
+    }
+
+    /// Whether a neutral walks back to its camp. It walks for nothing else but to go after whom it
+    /// fights.
+    fn goes_home(&self, tick: u32, unit: EntityId) -> bool {
+        let since = self.homes.get(&unit).and_then(|home| home.homeward);
+        since.is_some_and(|since| {
+            !self.fights.contains_key(&unit) || tick.saturating_sub(since) >= HOMEWARD_TICKS
+        })
+    }
+
+    fn see_homeward(&mut self, tick: u32, view: &WorldView, unit: &UnitView) {
+        let first_seen = Home {
+            at: unit.pos,
+            homeward: None,
+        };
+        let home = *self.homes.entry(unit.id).or_insert(first_seen);
+        let ahead = |at| facing_gap(unit.facing, facing_towards(unit.pos, at)) <= FACED_GAP;
+        let fight = self.fights.get(&unit.id);
+        let chases = fight
+            .and_then(|fight| view.unit(fight.target))
+            .is_some_and(|prey| ahead(prey.pos));
+        let homeward = self.walks(unit)
+            && ahead(home.at)
+            && !unit.pos.within(home.at, rules::units(HOME_GAP))
+            && !chases;
+        let homeward = homeward.then(|| home.homeward.unwrap_or(tick));
+        self.homes.insert(unit.id, Home { homeward, ..home });
     }
 
     /// Drops what no longer holds: the dead, the gone, and the fights long out of sight.
@@ -232,6 +283,7 @@ impl AggroTracker {
         });
         self.drawn.retain(|_, drawn| tick < drawn.until);
         self.draws_from.retain(|_, from| tick < *from);
+        self.homes.retain(|&id, _| view.unit(id).is_some());
     }
 
     /// A unit that winds up swings at whom it faces: whom it fights already, unless another is
@@ -275,7 +327,8 @@ impl AggroTracker {
             .draws_from
             .get(&unit.id)
             .map_or(Ticks::ZERO, |from| Ticks::new(from.saturating_sub(tick)));
-        if fight.is_none() && !aggressive && !chasing && draw_wait == Ticks::ZERO {
+        let returning = self.goes_home(tick, unit.id);
+        if fight.is_none() && !aggressive && !chasing && !returning && draw_wait == Ticks::ZERO {
             return None;
         }
         let held_for = fight.map(|fight| {
@@ -292,7 +345,7 @@ impl AggroTracker {
             swing: fight
                 .filter(|_| winds_up(unit))
                 .and_then(|fight| swing_at(unit, fight.target)),
-            returning: false,
+            returning,
             held_for,
             draw_wait: Some(draw_wait),
             engaged: fight.is_some_and(|fight| {
@@ -309,13 +362,17 @@ impl AggroTracker {
         })
     }
 
-    /// Whether a hero goes on foot: it attacks nobody, is not thrown, and stands where it did not.
-    fn walks(&self, hero: &UnitView) -> bool {
-        hero.action_phase
+    /// Whether a unit goes on foot: it attacks nobody, is not thrown, and stands where it did not.
+    fn walks(&self, unit: &UnitView) -> bool {
+        unit.action_phase
             .is_none_or(|phase| phase.phase == UnitActionPhase::IdleMove)
-            && hero.forced.is_none()
-            && self.stood.get(&hero.id).is_some_and(|&at| at != hero.pos)
+            && unit.forced.is_none()
+            && self.stood.get(&unit.id).is_some_and(|&at| at != unit.pos)
     }
+}
+
+fn of_the_jungle(unit: &UnitView) -> bool {
+    unit.kind == UnitKind::CreepNeutral && unit.team == Team::Neutral && unit.hp > 0
 }
 
 fn winds_up(unit: &UnitView) -> bool {
@@ -553,6 +610,39 @@ mod tests {
             told(&mut tracker, 100, &view, HERO).unwrap().target,
             Some(AHEAD)
         );
+    }
+
+    #[test]
+    fn a_neutral_that_walks_to_its_camp_and_not_at_its_prey_returns() {
+        let mut view = standoff();
+        view.units[0].team = Team::Radiant;
+        let neutral = &mut view.units[1];
+        neutral.kind = UnitKind::CreepNeutral;
+        neutral.team = Team::Neutral;
+        neutral.pos = Vec2::from_ints(6000, 5000);
+        let mut tracker = AggroTracker::default();
+        let mut step = |tick, x, faces: i32| {
+            let neutral = &mut view.units[1];
+            neutral.pos = Vec2::from_ints(x, 5000);
+            neutral.facing = facing_towards(neutral.pos, Vec2::from_ints(faces, 5000));
+            let blow = EventKind::AttackLaunched {
+                attacker: AHEAD,
+                target: Some(HERO),
+            };
+            if tick == 2 {
+                tracker.observe_strikes(tick, &view, &[blow]);
+            }
+            told(&mut tracker, tick, &view, AHEAD).map(|told| (told.target, told.returning))
+        };
+        assert_eq!(step(0, 6000, 5000), None);
+        assert_eq!(step(2, 5900, 5000), Some((Some(HERO), false)), "after it");
+        assert_eq!(step(4, 5800, 5000), Some((Some(HERO), false)));
+        let turned = Some((Some(HERO), false));
+        assert_eq!(step(6, 5820, 6000), turned, "it may only turn about");
+        assert_eq!(step(8, 5840, 6000), turned);
+        assert_eq!(step(10, 5860, 6000), Some((None, true)), "back again");
+        assert_eq!(step(12, 5990, 6000), None, "home");
+        assert_eq!(step(14, 5990, 6000), None);
     }
 
     #[test]
