@@ -52,7 +52,7 @@ mod pudge;
 mod pugna;
 #[path = "../heroes/queen_of_pain/mod.rs"]
 mod queen_of_pain;
-#[path = "../heroes/rattletrap.rs"]
+#[path = "../heroes/rattletrap/mod.rs"]
 mod rattletrap;
 #[path = "../heroes/razor/mod.rs"]
 mod razor;

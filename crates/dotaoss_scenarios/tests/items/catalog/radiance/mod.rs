@@ -7,6 +7,7 @@
 //! `650` radius (`affected_by_aoe_increase = 1`), `60` magic DPS hero / `35` magic DPS illusion,
 //! non-stacking across multiple holders, amplified by Spell Amp.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, HeroId, ItemId, Target, Team};

@@ -1,5 +1,6 @@
 //! Comprehensive Dota 7.42a (`build 7029`) parity tests for Polliwog Charm (`item_polliwog_charm`, Tier 1).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use std::time::Duration;

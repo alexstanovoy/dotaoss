@@ -6,6 +6,7 @@ pub(crate) fn fx(n: i32) -> Fixed {
     Fixed::from_int(n)
 }
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod onslaught;
 mod pulverize;

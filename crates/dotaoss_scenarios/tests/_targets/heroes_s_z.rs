@@ -6,7 +6,7 @@ mod sand_king;
 mod shadow_demon;
 #[path = "../heroes/shadow_fiend/mod.rs"]
 mod shadow_fiend;
-#[path = "../heroes/shadow_shaman.rs"]
+#[path = "../heroes/shadow_shaman/mod.rs"]
 mod shadow_shaman;
 #[path = "../heroes/shredder/mod.rs"]
 mod shredder;
@@ -64,7 +64,7 @@ mod visage;
 mod void_spirit;
 #[path = "../heroes/warlock/mod.rs"]
 mod warlock;
-#[path = "../heroes/weaver.rs"]
+#[path = "../heroes/weaver/mod.rs"]
 mod weaver;
 #[path = "../heroes/windrunner/mod.rs"]
 mod windrunner;

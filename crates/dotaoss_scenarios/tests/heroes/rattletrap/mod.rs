@@ -2,6 +2,8 @@
 //!
 //! Verified against live Dota 7.42a (`build 7029`).
 
+mod dotaoss_only;
+
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId as Hero, StatusFlags as Sf};
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,

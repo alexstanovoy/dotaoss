@@ -10,6 +10,7 @@
 //!   (`modifier_holy_locket_active_buff` — note `dotaoss_core::effect` uses wrong key
 //!   `"modifier_item_holy_locket_buff"`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;

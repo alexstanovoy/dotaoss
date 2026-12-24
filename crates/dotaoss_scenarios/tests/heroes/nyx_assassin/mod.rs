@@ -16,6 +16,7 @@
 //!   L15R +50 dmg, pierces BKB, Shard -10s CD & 550 MS under slow/Hex, spell/item cast breaks without proc.
 
 mod carapace_burrow;
+mod dotaoss_only;
 mod impale;
 mod mind_flare;
 mod vendetta;

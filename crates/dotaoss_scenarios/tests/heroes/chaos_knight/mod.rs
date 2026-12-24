@@ -7,6 +7,7 @@
 
 mod chaos_bolt;
 mod chaos_strike;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod phantasm;
 mod reality_rift;

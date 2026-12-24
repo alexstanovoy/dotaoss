@@ -6,6 +6,7 @@
 //!   `bonus_aoe_armor = 1`, `bonus_aoe_radius = 1200` (`affected_by_aoe_increase = 1`).
 //! - `item_recipe_buckler`: cost `250`, requires `item_ring_of_protection` (`175`; total `425`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{EffectId as Ef, Fixed, HeroId, ItemId, Team};

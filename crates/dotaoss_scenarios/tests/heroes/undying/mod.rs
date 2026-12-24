@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified scenarios for Undying.
 
 mod decay_and_soul_rip;
+mod dotaoss_only;
 mod flesh_golem;
 mod legacy_non_vscript;
 mod stats_and_dirge;

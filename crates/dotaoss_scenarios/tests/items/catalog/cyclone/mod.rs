@@ -7,6 +7,7 @@
 //! `bonus_intellect = 10`, `bonus_mana_regen = 2.5`, `bonus_movement_speed = 20`,
 //! `cyclone_duration = 2.5`, `tooltip_drop_damage = 50`.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, HeroId, ItemId};

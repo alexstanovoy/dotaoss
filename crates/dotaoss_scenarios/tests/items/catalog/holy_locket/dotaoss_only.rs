@@ -1,0 +1,43 @@
+//! What the client is told about Holy Locket. `observe()` does not see it, so every value below
+//! was read off live Dota 7029.
+
+use dotaoss_scenarios::helpers::prelude::*;
+
+#[test]
+#[ignore = "pv3 RED: nothing tells when the next charge comes: live runs a 10 s clock around the \
+            charges, Rust tells the same item 5 s apart"]
+fn holy_locket_tells_how_long_its_next_charge_takes() {
+    let (mut s, [sven, _]) = duel(
+        Seat::rad(Hero::SVEN).item("item_holy_locket"),
+        dire(Hero::LINA, 900),
+    );
+    // Past the refund window, so that only the clock can differ.
+    s.advance(12.s());
+    let early = *s.view(sven).item("item_holy_locket");
+    s.advance(5.s());
+    let late = *s.view(sven).item("item_holy_locket");
+    // Control: no charge has come between the two.
+    assert_eq!((early.charges, late.charges), (Some(2), Some(2)));
+    assert_ne!(early, late, "5 s of the clock are gone");
+}
+
+#[test]
+#[ignore = "pv3 RED: the row of the heal amplification has a key without a name or tooltip: live \
+            modifier_holy_locket_active_buff, Rust modifier_item_holy_locket_buff"]
+fn holy_locket_amplification_is_told_under_its_own_name() {
+    let (mut s, [sven, ally, _]) = arena_passive([
+        Seat::rad(Hero::SVEN).item("item_holy_locket"),
+        Seat::rad(Hero::LION).east(200),
+        dire(Hero::LINA, 900),
+    ]);
+    s.hero(sven)
+        .use_item_on("item_holy_locket", ally)
+        .until_cast();
+    let row = s.view(ally).effect(Ef::HOLY_LOCKET_BUFF).expect("on");
+    // Control: the row lasts its 4 seconds.
+    assert_eq!(
+        s.view(ally).effect_duration(Ef::HOLY_LOCKET_BUFF),
+        Some(4.s())
+    );
+    assert_eq!(row.id.key(), Some("modifier_holy_locket_active_buff"));
+}

@@ -17,6 +17,7 @@
 
 mod blur_fan_of_knives;
 mod coup_de_grace;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod phantom_strike;
 mod stats_immaterial;

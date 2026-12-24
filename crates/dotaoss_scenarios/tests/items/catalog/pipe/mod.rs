@@ -6,6 +6,7 @@ use dotaoss_proto::{
 };
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 #[test]

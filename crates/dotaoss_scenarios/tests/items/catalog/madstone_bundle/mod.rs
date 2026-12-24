@@ -7,6 +7,7 @@
 //!   currency counter, 20s ground expiration) require neutral-camp & economy queries outside
 //!   `dotaoss_testkit`'s VScript exporter and live in `legacy_non_vscript.rs`.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;

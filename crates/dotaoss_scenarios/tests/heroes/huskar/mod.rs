@@ -6,6 +6,7 @@
 
 mod berserkers_blood;
 mod burning_spear;
+mod dotaoss_only;
 mod inner_fire;
 mod legacy_non_vscript;
 mod life_break;

@@ -2,6 +2,7 @@
 //! (`npc_dota_hero_antimage`).
 
 mod counterspell_void;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod mana_break_blink;
 mod stats_persecutor;

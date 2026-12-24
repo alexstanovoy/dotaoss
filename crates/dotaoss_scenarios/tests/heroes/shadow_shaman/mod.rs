@@ -8,6 +8,8 @@
 //! - Shard — Urnaconda (`shadow_shaman_urnaconda`)
 //! - R — Mass Serpent Ward (`shadow_shaman_mass_serpent_ward`, L15R/L20L/L25L talents)
 
+mod dotaoss_only;
+
 use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero};
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,

@@ -2,6 +2,7 @@
 
 use dotaoss_proto::Fixed;
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod meat_hook;
 mod rot_dismember;

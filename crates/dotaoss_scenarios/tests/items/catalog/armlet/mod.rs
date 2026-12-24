@@ -7,6 +7,7 @@
 //! IGNORE_INVISIBLE`, `0` mana): `+25` STR (`+500` HP), `+35` bonus dmg, `+4` armor,
 //! `-45` HP/s non-lethal drain (floor 1 HP), `0.6s` strength ramp.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, HeroId, ItemId, Team};

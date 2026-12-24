@@ -5,6 +5,7 @@
 //! `dotaoss_proto::Cheat` via `dotaoss_testkit`'s `observe()` API and cross-verifies against
 //! live headless Dota 2 build 7029 (`tools/vscript_oracle.py`).
 
+mod dotaoss_only;
 mod double_edge;
 mod hoof_stomp;
 mod interactions;

@@ -6,6 +6,7 @@
 //! against live Dota 2 build 7029.
 
 mod burrowstrike;
+mod dotaoss_only;
 mod epicenter;
 mod legacy_non_vscript;
 mod sand_storm;

@@ -8,6 +8,7 @@
 //! `90 s` charge restore time, `UNIT_TARGET | DONT_RESUME_ATTACK`, enemy non-ancient creeps
 //! (pierces magic immunity). Grants `160` unreliable gold + creep XP, kills via HP removal.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_core::NeutralKind;

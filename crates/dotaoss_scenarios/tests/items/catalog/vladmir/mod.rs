@@ -7,6 +7,7 @@
 //! invariance, the exact +18% of base damage, an aura that Chasm Stone does NOT widen, and
 //! non-VScript `DisassembleRule::Always` checks.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{EffectId as Ef, HeroId, ItemId, ItemSlot, Team};

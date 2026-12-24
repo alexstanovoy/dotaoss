@@ -15,6 +15,7 @@
 //!   disguise + replay fog projection, 15:00 Tormentor clock, raw `Order::Cast` slot checks).
 
 mod boundless_strike;
+mod dotaoss_only;
 mod jingu_mastery;
 mod legacy_non_vscript;
 mod stats_mischief;

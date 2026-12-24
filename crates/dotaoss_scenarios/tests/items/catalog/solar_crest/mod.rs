@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified parity tests for Solar Crest
 //! (`item_solar_crest`) and its paid recipe (`item_recipe_solar_crest`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, DamageKind, EffectId as Ef, Fixed, HeroId, ItemSlot, Team, Vec2};

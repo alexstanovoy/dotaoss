@@ -5,6 +5,7 @@
 //! VScript (`DOTAOSS_EXPORT_VSCRIPT`) and cross-verifies against live Dota 7029.
 
 mod call_down;
+mod dotaoss_only;
 mod flak_side_gunner;
 mod homing_missile;
 mod legacy_non_vscript;
