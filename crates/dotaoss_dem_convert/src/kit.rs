@@ -2181,12 +2181,16 @@ pub(crate) struct Pace {
     parts: MoveFold,
     share_pct: Option<i32>,
     most: Option<Fixed>,
+    settled: Option<Fixed>,
 }
 
 impl Pace {
     fn speed(&self) -> Fixed {
         if !self.moves {
             return Fixed::ZERO;
+        }
+        if let Some(speed) = self.settled {
+            return speed;
         }
         let speed = dotaoss_core::move_speed::fold(&self.parts);
         let speed = self.share_pct.map_or(speed, |share| speed.scale_pct(share));
@@ -2293,7 +2297,12 @@ const HAND_LISTED: &[&str] = &[
     "modifier_item_meteor_hammer_burn",
     "modifier_satyr_trickster_purge",
     "modifier_troll_warlord_berserkers_rage",
+    "modifier_enchantress_enchant_intrinsic_aura",
     "modifier_drow_ranger_multishot",
+    "modifier_treant_super_bloom",
+    "modifier_phoenix_sun_ray",
+    "modifier_pangolier_gyroshell",
+    "modifier_primal_beast_onslaught_movement_adjustable",
     "modifier_razor_plasma_field_slow",
     "modifier_venomancer_noxious_plague_secondary",
     "modifier_life_stealer_open_wounds_attack_speed_bonus",
@@ -2389,6 +2398,8 @@ struct ActiveStats {
     /// The share of its attack range it goes without, in percent.
     range_cut_pct: i32,
     pace_flat: i32,
+    /// The speed a spell sets, whatever else would change it.
+    settled_pace: Option<Fixed>,
     pace_bonus: i32,
     pace_slow: i32,
     /// Percent changes finer than a basis point: what is left of a haste or a slow that fades.
@@ -2807,6 +2818,7 @@ impl ActiveStats {
             parts,
             share_pct: self.pace_share,
             most: self.most_pace.map(Fixed::from_int),
+            settled: self.settled_pace,
         }
     }
 
@@ -2913,9 +2925,13 @@ impl ActiveStats {
                         i32::from(potency.for_value(hit.armor_uses_potency).basis_points()),
                         rules::NOMINAL_BP,
                     );
+                    let attack_slow = hit.attack_slow_at(context.ranged, potency);
+                    // Eye of Skadi alone takes a share of the attack speed.
+                    let share = item == ItemId::SKADI;
+                    self.attack_speed_pct -= if share { attack_slow } else { 0 };
                     self.add_delta(StatDelta {
                         move_speed_bp: -hit.slow_bp_at(context.ranged, potency),
-                        attack_speed: -hit.attack_slow_at(context.ranged, potency) as i16,
+                        attack_speed: if share { 0 } else { -attack_slow as i16 },
                         ..StatDelta::ZERO
                     });
                 }
@@ -3088,6 +3104,9 @@ impl ActiveStats {
             // Its aura lays it anew every moment, and it tells how much it has grown to.
             EffectId::UPHEAVAL => {
                 stat.delta.move_speed_bp = modifier.source_damage.unwrap_or(0) * -100;
+            }
+            EffectId::UPHEAVAL_ALLY => {
+                stat.delta.attack_speed = modifier.source_damage.unwrap_or(0) as i16;
             }
             // The passive lies on Brewmaster with no time of its own until damage triggers it.
             EffectId::LIQUID_COURAGE => {
@@ -3414,6 +3433,7 @@ impl ActiveStats {
             death_prophet::data::DEATH_PROPHET_WITCHCRAFT_V as WITCHCRAFT,
             drow_ranger::data::DROW_RANGER_MULTISHOT_V as MULTISHOT,
             elder_titan::data::ELDER_TITAN_NATURAL_ORDER_V as NATURAL_ORDER,
+            enchantress::data::ENCHANTRESS_ENCHANT_V as ENCHANT,
             largo::data::LARGO_SONG_DOUBLE_TIME_V as DOUBLE_TIME,
             life_stealer::data::LIFE_STEALER_OPEN_WOUNDS_V as OPEN_WOUNDS,
             lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL,
@@ -3430,6 +3450,7 @@ impl ActiveStats {
             shadow_shaman::data::SHADOW_SHAMAN_VOODOO_V as SHAMAN_VOODOO,
             slark::data::SLARK_SHADOW_DANCE_V as SHADOW_DANCE,
             terrorblade::data::TERRORBLADE_METAMORPHOSIS_V as METAMORPHOSIS,
+            treant::data::TREANT_OVERGROWTH_V as OVERGROWTH,
             troll_warlord::data::{
                 TROLL_WARLORD_BERSERKERS_RAGE_V as BERSERKERS_RAGE,
                 TROLL_WARLORD_SWITCH_STANCE_V as SWITCH_STANCE,
@@ -3724,6 +3745,25 @@ impl ActiveStats {
                     AbilityId::BERSERKERS_RAGE,
                 )
                 .trunc() as i16;
+            }
+            "modifier_treant_super_bloom" => {
+                let speed = OVERGROWTH
+                    .movement_speed
+                    .value
+                    .talented(0, |bonus| bonus == "special_bonus_scepter");
+                self.settled_pace = Some(Fixed::from_int(speed.trunc()));
+            }
+            // Each carries its hero along at a speed of its own.
+            "modifier_phoenix_sun_ray" => self.settled_pace = Some(Fixed::ZERO),
+            "modifier_pangolier_gyroshell"
+            | "modifier_primal_beast_onslaught_movement_adjustable" => {
+                self.settled_pace = Some(Fixed::from_ratio(1, 1_000));
+            }
+            "modifier_enchantress_enchant_intrinsic_aura" => {
+                delta.attack_speed =
+                    value(&ENCHANT.bonus_attackspeed, AbilityId::ENCHANT).trunc() as i16;
+                delta.armor_tenths =
+                    (value(&ENCHANT.bonus_armor, AbilityId::ENCHANT).trunc() * 10) as i16;
             }
             "modifier_drow_ranger_multishot" => {
                 delta.move_speed_bp =
@@ -7292,6 +7332,88 @@ mod tests {
         assert_eq!(hold(200, &[]), Fixed::from_int(200));
         assert_eq!(hold(400, &[haste]), Fixed::from_int(460));
         assert_eq!(hold(520, &[haste]), Fixed::from_int(rules::MAX_MOVE_SPEED));
+    }
+
+    #[test]
+    fn some_spells_set_a_speed_whatever_else_would_change_it() {
+        let haste = StatModifier {
+            told_pace: Some(2_500),
+            ..worn_by_itself("modifier_smoke_of_deceit", 1, 0)
+        };
+        for (name, speed) in [
+            ("modifier_treant_super_bloom", Fixed::from_int(345)),
+            ("modifier_phoenix_sun_ray", Fixed::ZERO),
+            ("modifier_pangolier_gyroshell", Fixed::from_ratio(1, 1_000)),
+            (
+                "modifier_primal_beast_onslaught_movement_adjustable",
+                Fixed::from_ratio(1, 1_000),
+            ),
+        ] {
+            let spell = worn_by_itself(name, 1, 0);
+            let told = stats_wearing(HeroId::TREANT, &[haste, spell]).move_speed;
+            assert_eq!(told, speed, "{name}");
+        }
+    }
+
+    #[test]
+    fn skadi_takes_a_share_of_attack_speed() {
+        let quick = |modifiers: &[_]| {
+            let inputs = StatInputs {
+                attributes: Attributes {
+                    agility: Fixed::from_int(300),
+                    ..Attributes::ZERO
+                },
+                ..stat_inputs(HeroId::LUNA.into())
+            };
+            compute_derived_stats(inputs, modifiers).attack_speed
+        };
+        let skadi = StatModifier {
+            name: "modifier_item_skadi_slow",
+            inflictor: Some(dotaoss_proto::Inflictor::Item(ItemId::SKADI)),
+            caster_team_is_enemy: true,
+            ..StatModifier::default()
+        };
+        assert_eq!(quick(&[skadi]), quick(&[]) * 3 / 4);
+        let of_an_illusion = StatModifier {
+            effectiveness: Some(5_000),
+            ..skadi
+        };
+        assert_eq!(quick(&[of_an_illusion]), quick(&[]) * 88 / 100);
+    }
+
+    #[test]
+    fn upheaval_quickens_allies_by_what_it_tells() {
+        let upheaval = StatModifier {
+            source_damage: Some(48),
+            self_cast: false,
+            ..worn_by_itself("modifier_warlock_upheaval_ally", 4, 0)
+        };
+        let attack_speed = |modifiers: &[_]| stats_wearing(HeroId::SLARK, modifiers).attack_speed;
+        assert_eq!(attack_speed(&[upheaval]) - attack_speed(&[]), 48);
+    }
+
+    #[test]
+    fn enchantress_and_hers_attack_quicker_with_her_talent() {
+        let aura = |learned| StatModifier {
+            caster: Some(CasterFacts {
+                hero: HeroId::ENCHANTRESS,
+                talents: if learned {
+                    talent_named(
+                        HeroId::ENCHANTRESS,
+                        "special_bonus_unique_enchantress_enchant_attackspeed",
+                    )
+                } else {
+                    Talents { bits: 0 }
+                },
+                level: 15,
+                scepter: false,
+                shard: false,
+            }),
+            ..worn_by_itself("modifier_enchantress_enchant_intrinsic_aura", 1, 0)
+        };
+        let attack_speed =
+            |learned| stats_wearing(HeroId::ENCHANTRESS, &[aura(learned)]).attack_speed;
+        assert_eq!(attack_speed(true) - attack_speed(false), 30);
     }
 
     #[test]
