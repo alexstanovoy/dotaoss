@@ -491,6 +491,55 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_nevermore_requiem_fear",
     ),
     ("modifier_fear", "modifier_nevermore_requiem_fear"),
+    (
+        "modifier_troll_warlord_fervor",
+        "modifier_troll_warlord_fervor_stacks",
+    ),
+    (
+        "modifier_kez_switch_weapons_flutter_sai",
+        "modifier_kez_switch_weapons_sai_bonus",
+    ),
+    (
+        "modifier_chaos_knight_armageddon",
+        "modifier_chaos_knight_armageddon_speed",
+    ),
+    (
+        "modifier_visage_gravekeepers_cloak_secondary",
+        "modifier_visage_gravekeepers_cloak_aura",
+    ),
+    (
+        "modifier_shadow_shaman_ally_voodoo_invuln",
+        "modifier_shadow_shaman_fowl_play_invuln",
+    ),
+    // The Shard's roar hastens allies with an effect of its own in Dota.
+    (
+        "modifier_lone_druid_rabid",
+        "modifier_lone_druid_savage_roar",
+    ),
+    (
+        "modifier_lycan_summon_wolves_crit_maim",
+        "modifier_lycan_summon_wolves_critical_strike",
+    ),
+    (
+        "modifier_undying_tombstone_zombie_deathstrike_slow",
+        "modifier_undying_tombstone_zombie_modifier",
+    ),
+    (
+        "modifier_undying_tombstone_zombie_deathlust",
+        "modifier_undying_tombstone_zombie_modifier",
+    ),
+    (
+        "modifier_mana_draught_regeneration",
+        "modifier_item_mana_draught_regeneration",
+    ),
+    (
+        "modifier_item_berserkers_sabatons_active",
+        "modifier_item_armlet_unholy_strength",
+    ),
+    (
+        "modifier_devastator_debuff",
+        "modifier_item_devastator_reduce_magic_resistance",
+    ),
     // Leshrac Aghs Nihilism ethereal debuff (`EffectId::LESHRAC_NIHILISM_DEBUFF`).
     (
         "modifier_leshrac_decrepify",
@@ -533,6 +582,14 @@ mod tests {
             cat.effect_by_key("modifier_miniboss_radiance_debuff"),
             cat.effect_by_key("modifier_item_radiance_debuff")
         );
+    }
+
+    #[test]
+    fn every_effect_alias_leads_to_an_effect() {
+        for &(alias, key) in EFFECT_KEY_ALIASES {
+            let mut live = dotaoss_core::EFFECTS.iter().filter(|row| !row.retired);
+            assert!(live.any(|row| row.key == key), "{alias} -> {key}");
+        }
     }
 
     #[test]

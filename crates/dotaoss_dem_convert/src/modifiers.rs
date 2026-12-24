@@ -38,6 +38,10 @@ pub(crate) struct LiveModifier {
     pub armor: Option<i32>,
     pub bonus_health: Option<i32>,
     pub move_slow: Option<f32>,
+    /// What Liquid Courage tells its present change of speed with, in percent.
+    pub activity: Option<i32>,
+    /// What several others tell theirs with.
+    pub movement_speed: Option<i32>,
     pub creation_time: f32,
     pub duration: f32,
     pub channel_time: f32,
@@ -48,6 +52,8 @@ pub(crate) struct LiveModifier {
     pub custom_entity_handle: Option<u32>,
     pub v_end: Option<(f64, f64)>,
     pub subtle: bool,
+    /// How long the unit takes to fade, for a modifier that hides it.
+    pub fade: Option<f32>,
 }
 
 /// Extracted live `modifier_teleporting` record for `WorldView::teleports`.
@@ -139,6 +145,11 @@ pub(crate) fn attribute_terrorblade_illusion(
     }
 }
 
+#[allow(clippy::float_arithmetic, reason = "Source 2 values are binary32")]
+fn whole_percent(told: f32) -> i32 {
+    told.clamp(-1_000.0, 1_000.0).round() as i32
+}
+
 impl LiveModifier {
     fn projected_stacks(&self, effect: EffectId, now_secs: f32) -> Option<u32> {
         if effect == EffectId::UNHOLY_STRENGTH && self.creation_time.is_finite() {
@@ -149,11 +160,47 @@ impl LiveModifier {
         (self.stack_count > 0).then_some(self.stack_count as u32)
     }
 
+    /// Whether the modifier lies on its unit from the start and its effect is yet to come: Dota has
+    /// one modifier for the passive and for what it gives.
+    fn awaits_its_trigger(&self, effect: EffectId) -> bool {
+        match effect {
+            EffectId::FERVOR_STACKS | EffectId::ARMAGEDDON_SPEED => self.stack_count <= 0,
+            EffectId::LIQUID_COURAGE => self.duration <= 0.0,
+            _ => false,
+        }
+    }
+
+    /// The change of speed, in percent, that a modifier of this name tells itself, as it is now.
+    pub(crate) fn told_pace_pct(&self, name: &str) -> Option<i32> {
+        match name {
+            "modifier_brewmaster_liquid_courage_passive" => self.activity,
+            "modifier_spirit_breaker_bull_rush_intrinsic" => Some(self.stack_count),
+            "modifier_meepo_geostrike_debuff" => self.move_slow.map(|slow| -whole_percent(slow)),
+            // What all his bodies on dry land give each.
+            "modifier_meepo_geomancy" => Some(whole_percent(self.channel_time)),
+            // Told as none by a smoke of the item's too, whose speed is the item's own.
+            "modifier_smoke_of_deceit" => self
+                .movement_speed
+                .filter(|&pct| pct != 0 || self.ability_level <= 0),
+            "modifier_monkey_king_spring_slow"
+            | "modifier_underlord_portal_buff"
+            | "modifier_vengefulspirit_wave_of_terror_buff" => self.movement_speed,
+            _ => None,
+        }
+    }
+
     /// Resolves the modifier name from `"ModifierNames"`.
     pub(crate) fn name<'a>(&self, tables: &'a StringTables) -> Option<&'a str> {
         let idx = usize::try_from(self.modifier_class?).ok()?;
         let bytes = tables.by_name("ModifierNames")?.get(idx)?.key;
         std::str::from_utf8(bytes).ok()
+    }
+
+    /// Whether the modifier hides its unit at `now_secs`, revealed or not.
+    #[allow(clippy::float_arithmetic, reason = "Source 2 timestamps are binary32")]
+    pub(crate) fn hides(&self, now_secs: f32) -> bool {
+        self.fade
+            .is_some_and(|fade| now_secs >= self.creation_time + fade)
     }
 
     /// Whether the modifier holds at `now_secs`.
@@ -520,6 +567,8 @@ impl ModifierTracker {
                     armor: entry.armor,
                     bonus_health: entry.bonus_health,
                     move_slow: entry.move_slow,
+                    activity: entry.activity,
+                    movement_speed: entry.movement_speed,
                     creation_time: entry.creation_time.unwrap_or(0.0),
                     duration: entry.duration.unwrap_or(-1.0),
                     channel_time: entry.channel_time.unwrap_or(0.0),
@@ -530,12 +579,13 @@ impl ModifierTracker {
                     custom_entity_handle: entry.custom_entity,
                     v_end,
                     subtle: entry.subtle.unwrap_or(false),
+                    fade: entry.subtle.and(entry.fade_time),
                 };
                 self.slots[index] = Some(live);
                 self.by_parent.entry(parent_index).or_default().push(index);
                 if new_application {
                     let effect = self.cached_class(live.modifier_class)?.effect?;
-                    return Some((effect, live));
+                    return (!live.awaits_its_trigger(effect)).then_some((effect, live));
                 }
             }
             ModifierEntryType::REMOVED => {
@@ -1001,6 +1051,9 @@ impl ModifierTracker {
                 }
                 continue;
             };
+            if m.awaits_its_trigger(effect_id) {
+                continue;
+            }
             let inflictor = m.ability_handle.and_then(&resolve_inflictor).or_else(|| {
                 use dotaoss_proto::MapRuleSource;
                 match effect_id {
@@ -2161,6 +2214,8 @@ mod tests {
             armor: None,
             bonus_health: None,
             move_slow: None,
+            activity: None,
+            movement_speed: None,
             caster_handle: None,
             ability_handle: None,
             aura_owner_handle: None,
@@ -2171,6 +2226,7 @@ mod tests {
             mod_index: 1,
             serial_num: 1,
             subtle: false,
+            fade: None,
         };
         assert_eq!(
             modifier.projected_stacks(EffectId::UNHOLY_STRENGTH, 100.3),
@@ -2195,6 +2251,8 @@ mod tests {
             armor: None,
             bonus_health: None,
             move_slow: None,
+            activity: None,
+            movement_speed: None,
             creation_time: 0.0,
             duration: 0.0,
             channel_time: 0.0,
@@ -2205,6 +2263,7 @@ mod tests {
             custom_entity_handle: None,
             v_end: None,
             subtle: false,
+            fade: None,
         }
     }
 
@@ -2250,6 +2309,8 @@ mod tests {
             armor: None,
             bonus_health: None,
             move_slow: None,
+            activity: None,
+            movement_speed: None,
             creation_time: 100.0,
             duration: 34.0,
             channel_time: 0.0,
@@ -2260,6 +2321,7 @@ mod tests {
             custom_entity_handle: None,
             v_end: None,
             subtle: false,
+            fade: None,
         };
         let rune = LiveModifier {
             mod_index: 2,
@@ -2313,6 +2375,8 @@ mod tests {
             armor: None,
             bonus_health: None,
             move_slow: None,
+            activity: None,
+            movement_speed: None,
             caster_handle: Some(20),
             ability_handle: None,
             aura_owner_handle: None,
@@ -2323,6 +2387,7 @@ mod tests {
             mod_index: 1,
             serial_num: 1,
             subtle: false,
+            fade: None,
         }));
         // Active `modifier_item_aghanims_shard` on entity 20.
         tracker.slots.push(Some(LiveModifier {
@@ -2337,6 +2402,8 @@ mod tests {
             armor: None,
             bonus_health: None,
             move_slow: None,
+            activity: None,
+            movement_speed: None,
             caster_handle: Some(20),
             ability_handle: None,
             aura_owner_handle: None,
@@ -2347,6 +2414,7 @@ mod tests {
             mod_index: 2,
             serial_num: 2,
             subtle: false,
+            fade: None,
         }));
         tracker.by_parent.insert(10, vec![0]);
         tracker.by_parent.insert(20, vec![1]);
@@ -2630,6 +2698,8 @@ mod tests {
                 armor: None,
                 bonus_health: None,
                 move_slow: None,
+                activity: None,
+                movement_speed: None,
                 creation_time: 100.0,
                 duration: dur,
                 channel_time: 0.0,
@@ -2640,6 +2710,7 @@ mod tests {
                 custom_entity_handle: None,
                 v_end: None,
                 subtle: false,
+                fade: None,
             }));
         };
         // Fill past MAX_GROUND_ZONES_VIEW with Acid Spray first, then Arena and Split Earth.
@@ -2697,6 +2768,8 @@ mod tests {
                 armor: None,
                 bonus_health: None,
                 move_slow: None,
+                activity: None,
+                movement_speed: None,
                 creation_time: 100.0,
                 duration: 0.0,
                 channel_time: 0.0,
@@ -2707,6 +2780,7 @@ mod tests {
                 custom_entity_handle: None,
                 v_end: None,
                 subtle: false,
+                fade: None,
             }));
             tracker
                 .by_parent
@@ -2746,6 +2820,8 @@ mod tests {
             armor: None,
             bonus_health: None,
             move_slow: None,
+            activity: None,
+            movement_speed: None,
             creation_time: 100.0,
             duration: 0.5,
             channel_time: 0.0,
@@ -2756,6 +2832,7 @@ mod tests {
             custom_entity_handle: None,
             v_end: None,
             subtle: false,
+            fade: None,
         }));
         tracker.by_parent.insert(ward.index(), vec![0]);
 
@@ -2799,6 +2876,8 @@ mod tests {
                 armor: None,
                 bonus_health: None,
                 move_slow: None,
+                activity: None,
+                movement_speed: None,
                 creation_time: 100.0,
                 duration: 0.5,
                 channel_time: 0.0,
@@ -2809,6 +2888,7 @@ mod tests {
                 custom_entity_handle: None,
                 v_end: None,
                 subtle: false,
+                fade: None,
             }));
             tracker
                 .by_parent
@@ -2882,6 +2962,8 @@ mod tests {
             armor,
             bonus_health,
             move_slow: None,
+            activity: None,
+            movement_speed: None,
             creation_time: 10.0,
             duration: 10.0,
             channel_time: 0.0,
@@ -2892,6 +2974,7 @@ mod tests {
             custom_entity_handle: None,
             v_end: None,
             subtle: false,
+            fade: None,
         };
 
         // Skywrath Mage Shield of the Scion uses fractional Dec ("13.5") at level 1.

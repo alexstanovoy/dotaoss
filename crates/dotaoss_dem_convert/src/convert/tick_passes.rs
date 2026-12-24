@@ -122,7 +122,6 @@ pub(super) struct CollectedEntities<'a> {
     visible_unit_set: FxHashMap<u32, EntityId>,
     visible_handle_set: FxHashMap<u32, EntityId>,
     seats: SeatTickState,
-    geomancy_groups: FxHashMap<SlotId, u8>,
 }
 
 /// Intermediate per-unit output from Pass 2 (`read_unit_kit_and_modifiers`) consumed by Pass 3.
@@ -616,13 +615,6 @@ impl Converter {
 
         self.read_dead_seat_kits(env, &courier_by_handle, &visible_handle_set, &mut seats);
 
-        let geomancy_groups = self.count_geomancy_groups(
-            env,
-            &candidate_units,
-            &primary_hero_by_handle,
-            &handle_to_team,
-        );
-
         CollectedEntities {
             active_entities,
             handle_to_team,
@@ -636,7 +628,6 @@ impl Converter {
             visible_unit_set,
             visible_handle_set,
             seats,
-            geomancy_groups,
         }
     }
 
@@ -758,7 +749,8 @@ impl Converter {
                     seats.seat_backpack.insert(seat.slot, bp);
                 }
                 seats.hero_talents.insert(seat.slot, kit_snap.talents);
-                if let Some(ns) = kit_snap.neutral {
+                let neutral = self.switched_neutral(kit_snap.neutral, ent, env);
+                if let Some(ns) = neutral {
                     seats.seat_current_neutral.insert(seat.slot, ns);
                 }
                 seats.dead_hero_kits.insert(
@@ -769,7 +761,7 @@ impl Converter {
                         town_portal: kit_snap.town_portal,
                         sellable_slots: kit_snap.sellable_slots,
                         reincarnating: mod_flags.reincarnating || s2_reincarnating,
-                        neutral: kit_snap.neutral,
+                        neutral,
                         max_hp: read_i32(ent, layout.max_hp.as_ref()).unwrap_or(0).max(0),
                         max_mana: read_f32(ent, layout.max_mana.as_ref())
                             .unwrap_or(0.0)
@@ -812,58 +804,6 @@ impl Converter {
         }
     }
 
-    fn count_geomancy_groups(
-        &self,
-        env: &SnapshotEnv<'_>,
-        candidate_units: &[CandidateUnit<'_>],
-        primary_hero_by_handle: &FxHashMap<Handle, SeatInfo>,
-        handle_to_team: &FxHashMap<u32, Team>,
-    ) -> FxHashMap<SlotId, u8> {
-        let mut geomancy_groups = FxHashMap::<SlotId, u8>::default();
-        for &(meepo, (x, y), _, state, _) in candidate_units {
-            let Some(layout) = self.layouts.get(&meepo.class_id()) else {
-                continue;
-            };
-            if layout.kind != ClassKind::Hero(Some(HeroId::MEEPO))
-                || state & (unit_state::PASSIVES_DISABLED | unit_state::OUT_OF_GAME) != 0
-                || !has_active_modifier(
-                    &self.modifiers,
-                    meepo,
-                    "modifier_meepo_geomancy",
-                    env.clock.now_secs,
-                    env.tables,
-                )
-                || has_active_modifier(
-                    &self.modifiers,
-                    meepo,
-                    "modifier_illusion",
-                    env.clock.now_secs,
-                    env.tables,
-                )
-                || env.map_data.in_water(source2_to_vec2(x, y))
-            {
-                continue;
-            }
-            if let Some(slot) = self
-                .resolve_unit_owner(
-                    meepo,
-                    layout,
-                    primary_hero_by_handle,
-                    handle_to_team[&meepo.handle().raw()],
-                )
-                .or_else(|| {
-                    primary_hero_by_handle
-                        .get(&meepo.handle())
-                        .map(|seat| seat.slot)
-                })
-            {
-                let count = geomancy_groups.entry(slot).or_default();
-                *count = count.saturating_add(1);
-            }
-        }
-        geomancy_groups
-    }
-
     /// Passes 2 & 3: build `UnitView` rows for every live standing unit and run post-loop
     /// resolution (tethers, Roshan movement, Astral Spirits, shrines, gathering, control hosts).
     pub(super) fn build_units<'a>(
@@ -887,6 +827,7 @@ impl Converter {
             meat_hook_caught: Vec::new(),
         };
 
+        self.observe_casters(env, collected);
         for candidate in candidate_units {
             if built.units.len() >= MAX_VIEW_UNITS {
                 break;
@@ -921,6 +862,40 @@ impl Converter {
             &mut built,
         );
         built
+    }
+
+    /// Takes note of what every seat's hero brings to the values of the modifiers it lays. Its
+    /// talents are those of the tick before: a hero is read only as its own unit is built.
+    fn observe_casters(&mut self, env: &SnapshotEnv<'_>, collected: &CollectedEntities<'_>) {
+        self.caster_facts.clear();
+        for (&handle, seat) in &collected.primary_hero_by_handle {
+            let Some(hero) = env.entities.by_handle(handle) else {
+                continue;
+            };
+            let level = self
+                .layouts
+                .get(&hero.class_id())
+                .and_then(|layout| read_u32(hero, layout.level.as_ref()))
+                .and_then(|level| u8::try_from(level).ok())
+                .unwrap_or(1);
+            let flags = self.modifiers.unit_flags(
+                hero.index(),
+                handle.raw(),
+                env.clock.now_secs,
+                env.tables,
+            );
+            let talents = self.prev_talents.get(&seat.slot).map(|before| before.0);
+            self.caster_facts.insert(
+                handle.raw(),
+                CasterFacts {
+                    hero: seat.hero,
+                    talents: talents.unwrap_or_default(),
+                    level,
+                    scepter: flags.scepter_active,
+                    shard: flags.upgrades.shard,
+                },
+            );
+        }
     }
 
     /// Pass 2: classify one unit, update structure/summon indices, read its kit and modifier
@@ -1345,8 +1320,8 @@ impl Converter {
             channel = kit_snap.active_channel;
             active_item = kit_snap.active_item;
             item_channel_elapsed = kit_snap.active_item_channel_elapsed;
-            hero_neutral_snap = kit_snap.neutral;
-            if let Some(ns) = kit_snap.neutral {
+            hero_neutral_snap = self.switched_neutral(kit_snap.neutral, ent, env);
+            if let Some(ns) = hero_neutral_snap {
                 collected.seats.seat_current_neutral.insert(slot, ns);
             }
             hero_learned_talents = Some(kit_snap.talents.learned);
@@ -1411,7 +1386,7 @@ impl Converter {
             channel = kit_snap.active_channel;
             active_item = kit_snap.active_item;
             item_channel_elapsed = kit_snap.active_item_channel_elapsed;
-            hero_neutral_snap = kit_snap.neutral;
+            hero_neutral_snap = self.switched_neutral(kit_snap.neutral, ent, env);
             hero_learned_talents = Some(kit_snap.talents.learned);
 
             let is_clone_body = (hero_is_clone_flag || mod_flags.is_clone_modifier)
@@ -1529,7 +1504,7 @@ impl Converter {
             hidden_abilities = ukit.hidden_abilities;
             items = ukit.items;
             town_portal = ukit.town_portal;
-            hero_neutral_snap = ukit.neutral;
+            hero_neutral_snap = self.switched_neutral(ukit.neutral, ent, env);
         } else if layout.kind == ClassKind::Roshan && !layout.items.is_empty() {
             // Read Roshan's carried drops (Aegis, Cheese, Refresher Shard, Aghanim's Blessing,
             // Roshan's Banner) from `m_hItems.0000..0006`.
@@ -1623,6 +1598,10 @@ impl Converter {
                 collected.illusion_origins.get(&idx).copied(),
                 resolve_caster,
             );
+        }
+        // Both of Kez's weapons lie on him throughout as passives: the stance is of the one held.
+        if hero_opt == Some(HeroId::KEZ) && !fights_with_sai(&abilities) {
+            effects.retain(|effect| effect.id != EffectId::KEZ_SAI_STANCE);
         }
         self.stats.effects_mapped += eff_mapped;
         self.stats.effects_unmapped += eff_unmapped;
@@ -1886,7 +1865,8 @@ impl Converter {
             || def.is_some_and(|unit| unit.projectile_speed.is_some()),
             |cap| cap == 2,
         );
-        let stat_modifiers = self.collect_stat_modifiers(env, collected, ent, idx, team);
+        let stat_modifiers =
+            self.collect_stat_modifiers(env, collected, ent, idx, team, (pos, facing));
         let in_water = stat_modifiers
             .iter()
             .any(|modifier| modifier.name == "modifier_path_movespeed");
@@ -1936,24 +1916,22 @@ impl Converter {
                 stream_speed,
                 source: SourceStatFacts {
                     current_mana: base.mana_fixed,
+                    health: (Fixed::from_int(hp), Fixed::from_int(max_hp)),
                     debuff_immune: state64 & (unit_state::DEBUFF_IMMUNE | unit_state::MAGIC_IMMUNE)
                         != 0,
-                    geomancy_dry_bodies: if hero_opt == Some(HeroId::MEEPO)
-                        && !is_illusion_body
-                        && !mod_flags.passives_disabled
-                        && has_active_modifier(
+                    hides: state64 & unit_state::INVISIBLE != 0
+                        || self
+                            .modifiers
+                            .for_entity(idx, ent.handle().raw())
+                            .any(|held| held.hides(now_secs)),
+                    in_water: env.map_data.in_water(pos)
+                        || has_active_modifier(
                             &self.modifiers,
                             ent,
-                            "modifier_meepo_geomancy",
+                            "modifier_slardar_puddle",
                             now_secs,
                             env.tables,
-                        ) {
-                        owner_opt
-                            .and_then(|owner| collected.geomancy_groups.get(&owner).copied())
-                            .unwrap_or(0)
-                    } else {
-                        0
-                    },
+                        ),
                     roshan_stops,
                 },
             },
@@ -2293,6 +2271,28 @@ impl Converter {
         });
     }
 
+    /// The neutral item in the mode its wearer switched it to, which only the modifier it puts on
+    /// the wearer tells: the `m_bToggleState` of a Stonefeather Satchel never changes.
+    fn switched_neutral(
+        &self,
+        neutral: Option<NeutralEquipmentView>,
+        wearer: &Entity,
+        env: &SnapshotEnv<'_>,
+    ) -> Option<NeutralEquipmentView> {
+        let mut neutral = neutral?;
+        if neutral.artifact == dotaoss_core::STONEFEATHER_SATCHEL {
+            let mut worn = self
+                .modifiers
+                .for_entity(wearer.index(), wearer.handle().raw());
+            neutral.active = !worn.any(|modifier| {
+                modifier.damage == Some(0)
+                    && self.modifiers.modifier_name(modifier, env.tables)
+                        == Some("modifier_item_stonefeather_satchel")
+            });
+        }
+        Some(neutral)
+    }
+
     fn collect_stat_modifiers<'s>(
         &'s self,
         env: &'s SnapshotEnv<'s>,
@@ -2300,6 +2300,7 @@ impl Converter {
         ent: &Entity,
         idx: u32,
         team: Team,
+        stance: (Vec2, Angle),
     ) -> Vec<StatModifier<'s>> {
         let now_secs = env.clock.now_secs;
         let horn_time = env.clock.horn_time;
@@ -2317,41 +2318,15 @@ impl Converter {
                     || name == "modifier_brewmaster_liquid_courage_passive")
                     .then(|| modifier_ticks(modifier.creation_time, modifier.duration, now_secs))
                     .flatten();
-                let speed_talent = match name {
-                    "modifier_largo_song_speed_burst" => {
-                        Some("modifier_special_bonus_unique_largo_7")
-                    }
-                    "modifier_wisp_tether_haste" => Some("modifier_special_bonus_unique_wisp_3"),
-                    _ => None,
-                };
-                let caster_level = (name == "modifier_chen_zealot_creep")
+                let caster_ability_rank = (modifier.ability_level <= 0)
                     .then(|| {
-                        let caster = env
+                        let ability = env
                             .entities
-                            .by_handle(Handle::from_raw(modifier.caster_handle?))?;
-                        let layout = self.layouts.get(&caster.class_id())?;
-                        if layout.kind != ClassKind::Hero(Some(HeroId::CHEN)) {
-                            return None;
-                        }
-                        u8::try_from(read_u32(caster, layout.level.as_ref())?).ok()
+                            .by_handle(Handle::from_raw(modifier.ability_handle?))?;
+                        let path = env.entities.path(ability.class_id(), "m_iLevel").ok()?;
+                        u8::try_from(read_u32(ability, Some(&path))?).ok()
                     })
                     .flatten();
-                let caster_ability_rank = matches!(
-                    name,
-                    "modifier_visage_grave_chill_buff"
-                        | "modifier_visage_grave_chill_debuff"
-                        | "modifier_elder_titan_natural_order_armor"
-                        | "modifier_elder_titan_natural_order_magic_resistance"
-                        | "modifier_necronomicon_archer_aura"
-                )
-                .then(|| {
-                    let ability = env
-                        .entities
-                        .by_handle(Handle::from_raw(modifier.ability_handle?))?;
-                    let path = env.entities.path(ability.class_id(), "m_iLevel").ok()?;
-                    u8::try_from(read_u32(ability, Some(&path))?).ok()
-                })
-                .flatten();
                 let brew_stance = (name == "modifier_brewmaster_drunken_brawler_passive")
                     .then(|| {
                         let ability = env
@@ -2389,22 +2364,26 @@ impl Converter {
                 };
                 Some(StatModifier {
                     name,
-                    caster_level,
-                    caster_scepter: name == "modifier_visage_silent_as_the_grave"
+                    caster: modifier
+                        .caster_handle
+                        .and_then(|caster| self.caster_facts.get(&caster).copied()),
+                    brew_stance,
+                    told_pace_pct: modifier.told_pace_pct(name),
+                    faces_away: name == "modifier_axe_battle_hunger"
                         && modifier
                             .caster_handle
-                            .and_then(|raw| env.entities.by_handle(Handle::from_raw(raw)))
-                            .is_some_and(|caster| {
-                                self.modifiers
-                                    .unit_flags(
-                                        caster.index(),
-                                        caster.handle().raw(),
-                                        now_secs,
-                                        env.tables,
-                                    )
-                                    .scepter_active
+                            .and_then(|axe| {
+                                let axe = Handle::from_raw(axe);
+                                projectile_body_position(env.entities, &self.layouts, axe)
+                            })
+                            .is_some_and(|((x, y), _)| {
+                                let (at, facing) = stance;
+                                dotaoss_core::heroes::axe::faces_away(
+                                    at,
+                                    facing,
+                                    source2_to_vec2(x, y),
+                                )
                             }),
-                    brew_stance,
                     caster_ability_rank,
                     caster_team_is_enemy: modifier
                         .caster_handle
@@ -2413,24 +2392,11 @@ impl Converter {
                     level: modifier.ability_level.clamp(0, i32::from(u8::MAX)) as u8,
                     stacks,
                     source_damage: modifier.damage,
+                    elapsed: modifier.age(now_secs),
                     ticks_left: timing.map(|(left, _)| left),
                     ticks_total: timing.map(|(_, total)| total),
                     inflictor,
                     self_cast: modifier.caster_handle == Some(ent.handle().raw()),
-                    caster_speed_talent: speed_talent.is_some_and(|talent| {
-                        modifier
-                            .caster_handle
-                            .and_then(|raw| env.entities.by_handle(Handle::from_raw(raw)))
-                            .is_some_and(|caster| {
-                                has_active_modifier(
-                                    &self.modifiers,
-                                    caster,
-                                    talent,
-                                    now_secs,
-                                    env.tables,
-                                )
-                            })
-                    }),
                     tether_caster: (name == "modifier_wisp_tether_haste")
                         .then(|| {
                             collected

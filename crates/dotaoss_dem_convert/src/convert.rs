@@ -60,9 +60,9 @@ use crate::fields::{
 #[cfg(feature = "viewer")]
 use crate::highlights::{HighlightIndex, HighlightInput};
 use crate::kit::{
-    BackpackHistory, DerivedUnit, KitFieldCache, SourceStatFacts, StatInputs, StatModifier,
-    compute_derived_stats, read_controllable_unit_kit, read_courier_kit, read_hero_kit,
-    read_item_view, resolve_item_id, rune_from_dota,
+    BackpackHistory, CasterFacts, DerivedUnit, KitFieldCache, SourceStatFacts, StatInputs,
+    StatModifier, compute_derived_stats, fights_with_sai, read_controllable_unit_kit,
+    read_courier_kit, read_hero_kit, read_item_view, resolve_item_id, rune_from_dota,
 };
 use crate::map_data::{DotaMapData, build_match_info};
 use crate::modifiers::{ModifierTracker, attribute_terrorblade_illusion};
@@ -2131,6 +2131,8 @@ struct Converter {
     // to synthesize `Order::LearnTalent` and `Order::LearnAttributeBonus` (which Source 2 7.42a
     // omits from `SpectatorUnitOrders`).
     prev_talents: FxHashMap<SlotId, (Talents, u8, bool)>,
+    /// By raw entity handle, as modifiers name whoever laid them.
+    caster_facts: FxHashMap<u32, CasterFacts>,
     // Follows each Invoker's orbs until the numbered Scepter option it chose shows (the replay has
     // no order for it): see `upgrade_choice`.
     scepter_choices: FxHashMap<SlotId, ScepterChoiceWatch>,
@@ -2282,6 +2284,7 @@ impl Converter {
             prev_hero_level: FxHashMap::default(),
             emitted_hero_levels: FxHashMap::default(),
             prev_talents: FxHashMap::default(),
+            caster_facts: FxHashMap::default(),
             scepter_choices: FxHashMap::default(),
             prev_ability_layout: FxHashMap::default(),
             bottle_rune_since: FxHashMap::default(),
