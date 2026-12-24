@@ -180,3 +180,31 @@ fn pugna_oblivion_savant_break_interaction_probe() {
         .has_effect(Ef::PUGNA_LIFE_DRAIN)
         .assert_true();
 }
+
+#[test]
+fn oblivion_savant_scepter_recasts_while_broken() {
+    // Live Dota 7029: Break leaves Oblivion Savant alone, the charges of its Scepter included: a
+    // broken Pugna casts Nether Blast three times in a row, and the third starts its cooldown.
+    let (mut s, [pugna, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .level(18)
+            .learn(Ab::NETHER_BLAST, 4)
+            .scepter(),
+        Seat::dire(HeroId::SVEN).east(900).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(pugna).break_passives(10.s());
+    s.advance(300.ms());
+    s.observe(pugna).broken.assert_true();
+    for _ in 0..3 {
+        s.hero(pugna)
+            .cast_on(Ab::NETHER_BLAST, arena_east(350))
+            .until_cast();
+        s.advance(600.ms());
+    }
+    s.observe(pugna)
+        .ability(Ab::NETHER_BLAST)
+        .cooldown
+        .assert_gt(1.s());
+}

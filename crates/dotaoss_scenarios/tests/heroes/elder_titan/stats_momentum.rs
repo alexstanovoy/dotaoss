@@ -361,3 +361,28 @@ fn elder_titan_l10r_cleave_damage_block_interaction_with_crimson_guard() {
         0..=5,
     ));
 }
+
+#[test]
+fn elder_titan_l10r_cleave_talent_is_not_breakable() {
+    // Live Dota 7029: Break takes nothing of a talent: +40% Cleave deals 45 to the one behind while
+    // he is broken, 43..=45 while he is not.
+    let (mut s, [et, front, behind]) = TestServer::arena([
+        Seat::rad(HeroId::ELDER_TITAN)
+            .level(25)
+            .talent(TalentSlot::of::<1>()),
+        Seat::dire(HeroId::LION).east(120).item(ItemId::HEART),
+        Seat::dire(HeroId::LION).east(260).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(et).break_passives(5.s());
+    s.advance(100.ms());
+    s.observe(et).broken.assert_true();
+    let m = s.checkpoint();
+    s.hero(et).attack(front).until_hit_on(front);
+    s.hero(et).stop();
+    s.observe_damage_since(m, behind).assert_in(Interval::data(
+        "40% cleave of a broken L25 ET (121..=131) vs L1 Lion (3.0 armor)",
+        40..=46,
+    ));
+}

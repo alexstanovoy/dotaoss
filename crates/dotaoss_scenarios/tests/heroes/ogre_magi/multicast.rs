@@ -133,3 +133,37 @@ fn multicast_l25r_attack_fireblast_proc_and_break() {
             150..=4500,
         ));
 }
+
+#[test]
+fn multicast_l25r_attack_fireblast_proc_is_not_breakable() {
+    // Live Dota 7029: Break takes nothing of a talent: 13 Fireblasts in 76 swings, broken or not.
+    // 14 s of four Moon Shards are ~45 swings at 17%: none at all once in 4000 runs.
+    let (mut s, [ogre, foe]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(25)
+            .learn(Ab::FIREBLAST, 4)
+            .talent(TalentSlot::of::<7>())
+            .items(["item_moon_shard"; 4])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(140)
+            .level(30)
+            .items([ItemId::HEART; 6])
+            .passive(),
+    ])
+    .build();
+    s.hero(ogre).break_passives(20.s());
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(ogre).attack(foe);
+    s.advance(14.0.s());
+    s.observe(ogre).broken.assert_true();
+    s.hero(ogre).stop();
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::FIREBLAST)
+        .assert_in(Interval::data(
+            "17% Fireblast attack procs of a broken Ogre over ~45 attacks",
+            150..=4500,
+        ));
+}

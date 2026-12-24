@@ -1074,6 +1074,7 @@ const fn entry(
                 .behavior
                 .and(def.behavior)
                 .and(crate::Behavior::from_aim(def.aim).when(!def.passive)),
+            breakable: data.find("IsBreakable").is_some() && data.breakable(),
             aura: spell.aura(ability),
             block: if matches!(
                 spell,

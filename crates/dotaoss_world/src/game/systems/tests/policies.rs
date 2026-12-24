@@ -1,7 +1,10 @@
 //! What an effect's row says of dispels, debuff immunity and instances laid beside each other.
 
-use dotaoss_core::{ModFlags, ModifierKind};
-use dotaoss_proto::{AbilityId, Cheat, DamageKind, EffectId, HeroId, Inflictor, Period};
+use dotaoss_core::{Control, ModFlags, ModifierKind};
+use dotaoss_proto::{
+    AbilityId, Cheat, DamageKind, EffectId, HeroId, Inflictor, Period, RelocationCause, Target,
+    Vec2,
+};
 
 use crate::game::tests::support::{HeroTestFixture, blows_on};
 use crate::game::{Dispel, DispelPower, Entity, Modifier};
@@ -154,4 +157,41 @@ fn refraction_cast_again_takes_the_place_of_the_barriers_it_laid() {
     }
     assert!(worn[0] > 0);
     assert_eq!(worn[0], worn[1]);
+}
+
+/// Hawk Dive is a spell of the raptor's, and Break stops no spell: a broken raptor dives as any
+/// other does (Dota 7.42a, build 7029).
+#[test]
+fn a_broken_raptor_still_dives() {
+    let mut f = HeroTestFixture::new(HeroId::BEASTMASTER, 2000);
+    f.set_level_and_skills(f.hero, 18, [4, 4, 4, 4, 4, 3]);
+    f.cast_hero_projected(AbilityId::SUMMON_RAPTOR, Target::None);
+    for _ in 0..60 {
+        f.world.step();
+    }
+    let summons = f.world.timed_summons.iter();
+    let raptors: Vec<Entity> = summons
+        .filter(|summon| summon.ability == AbilityId::SUMMON_RAPTOR)
+        .map(|summon| summon.entity)
+        .collect();
+    assert_eq!(raptors.len(), 2);
+    let broken = ModifierKind::Control {
+        control: Control::Break,
+        effect: EffectId::BROKEN,
+    };
+    for &raptor in &raptors {
+        let laid = Modifier::new(broken, None, None, Some(300));
+        f.world.put_modifier(raptor, laid);
+        assert!(f.world.broken(raptor));
+    }
+
+    let near = f.mid + Vec2::from_ints(260, 0);
+    f.world.place_unit(f.foe, near, RelocationCause::Forced);
+    let mut dives = 0;
+    for _ in 0..90 {
+        let events = f.world.step();
+        dives += blows_on(&events, f.foe, DamageKind::Magical).len();
+    }
+    assert!(raptors.iter().all(|&raptor| f.world.broken(raptor)));
+    assert!(dives >= raptors.len(), "{dives} dives");
 }

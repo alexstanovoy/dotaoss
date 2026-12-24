@@ -535,8 +535,7 @@ impl World {
     /// L25 talent (`special_bonus_unique_ogre_magi_3`): 17% chance on attack to cast Fireblast on
     /// the attacked enemy.
     pub(crate) fn on_attack_landed_ogre_magi(&mut self, by: Entity, on: Entity) {
-        if self.broken(by)
-            || self.wears_illusion(by)
+        if self.wears_illusion(by)
             || !self.foes(by, on)
             || self.structure(on)
             || matches!(self.kind.get(on), Some(UnitKind::Ward | UnitKind::Courier))

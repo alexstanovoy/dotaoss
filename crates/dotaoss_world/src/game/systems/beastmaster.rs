@@ -905,8 +905,7 @@ impl World {
             raptor.diving = None;
             return;
         }
-        if self.broken(raptor.entity)
-            || self.disarmed(raptor.entity)
+        if self.disarmed(raptor.entity)
             || self
                 .stats
                 .get(raptor.entity)

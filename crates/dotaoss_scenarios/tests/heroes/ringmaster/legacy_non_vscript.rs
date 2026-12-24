@@ -85,3 +85,16 @@ fn dark_carnival_souvenirs_reset_hero_teardown() {
     s.advance(100.ms());
     s.expect_no_effect(rm, Ef::RINGMASTER_SOUVENIR_CHARGES);
 }
+
+/// Live Dota 7029: Break leaves Dark Carnival Souvenirs alone: a broken Ringmaster earns one for a
+/// death beside him.
+#[test]
+fn dark_carnival_souvenirs_are_earned_while_broken() {
+    let (mut s, [rm, foe]) = passive_arena([rm().level(6), pudge(500)]);
+    s.break_passives(rm, 5.s());
+    s.advance(100.ms());
+    s.hero(foe).suicide();
+    s.wait_death(foe);
+    s.advance(100.ms());
+    s.expect_effect(rm, Ef::RINGMASTER_SOUVENIR_CHARGES);
+}

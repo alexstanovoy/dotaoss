@@ -54,9 +54,9 @@
     ],
     "final_tick": 36000,
     "winner": "none",
-    "final_world_hash": "0xf425672f22d4d1e0",
-    "final_orders_hash": "0x7ba56fb2dc707365",
-    "total_orders": 51115,
+    "final_world_hash": "0xd0a5afadc7c975c2",
+    "final_orders_hash": "0xbe5ac59650e389c1",
+    "total_orders": 51232,
     "checkpoint_interval": 300,
     "checkpoints": [
       {
@@ -646,18 +646,18 @@
       },
       {
         "tick": 35400,
-        "world_hash": "0x94f8a3f174bf7197",
-        "orders_hash": "0x2ce4609fc5abb174"
+        "world_hash": "0x04a41b881d7c4228",
+        "orders_hash": "0xbdbcdd028d969263"
       },
       {
         "tick": 35700,
-        "world_hash": "0xe971590d40d4fe40",
-        "orders_hash": "0xb4739a19980d0c11"
+        "world_hash": "0x09f88465c2e7e1e0",
+        "orders_hash": "0x6f51cb8ab1342bd7"
       },
       {
         "tick": 36000,
-        "world_hash": "0xf425672f22d4d1e0",
-        "orders_hash": "0x7ba56fb2dc707365"
+        "world_hash": "0xd0a5afadc7c975c2",
+        "orders_hash": "0xbe5ac59650e389c1"
       }
     ]
   }

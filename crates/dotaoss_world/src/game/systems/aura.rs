@@ -424,7 +424,8 @@ impl World {
         let kind = aura
             .modifier
             .modifier(level, |talent| self.has_talent(carrier, talent), steps);
-        let storm = storm_of(&aura).filter(|_| !(aura.breakable && self.broken(carrier)));
+        let storm =
+            storm_of(&aura).filter(|storm| self.passive_active(carrier, storm.ability.id()));
         for target in near.iter().copied() {
             if !self.reaches_hull(from, target, reach)
                 || !self.reaches(&aura, side, carrier, target)

@@ -729,7 +729,7 @@ impl World {
             .iter()
             .filter(|&unit| {
                 self.is_non_illusion_hero(unit)
-                    && !self.broken(unit)
+                    && self.passive_active(unit, AbilityId::ELDWURMS_EDDA)
                     && self.has_ability_or_innate(unit, AbilityId::ELDWURMS_EDDA)
                     && !self.winter_wyvern.edda_granted.contains(&unit)
                     && self

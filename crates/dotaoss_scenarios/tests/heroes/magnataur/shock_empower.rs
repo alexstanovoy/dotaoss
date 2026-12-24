@@ -452,3 +452,28 @@ fn reverse_polarity_l15r_ignores_enemy_illusions_and_is_basic_dispellable() {
         .has_effect(Ef::MAGNATAUR_RP_STATS)
         .assert_false();
 }
+
+#[test]
+fn empower_cleave_is_not_breakable() {
+    // Live Dota 7029: Magnus cleaves with his passive Empower while broken as he does unbroken
+    // (61 and 59 on the one behind), just as he keeps its damage.
+    let (mut s, [magnus, front, behind]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR).level(10).learn(Ab::EMPOWER, 4),
+        Seat::dire(HeroId::LION).east(120).item(ItemId::HEART),
+        Seat::dire(HeroId::LION).east(260).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(magnus).break_passives(5.s());
+    s.advance(100.ms());
+    s.observe(magnus).broken.assert_true();
+    let m = s.checkpoint();
+    s.hero(magnus).attack(front).until_damage_on(front);
+    s.hero(magnus).stop();
+    s.observe_damage_since(m, behind)
+        .by_ability(Ab::EMPOWER)
+        .assert_in(Interval::data(
+            "52% cleave of a broken Magnus on L1 Lion (live 59..63)",
+            55..=66,
+        ));
+}

@@ -995,19 +995,19 @@ impl World {
             .map(|summon| summon.ability)
     }
 
-    /// The strikes a unit holds, by place: its own passives (a neutral's, unless broken), then
+    /// The strikes a unit holds, by place: its own passives (a neutral's, unless Break stops it), then
     /// those of the items it carries ([`carried_strikes`]), a ranged attacker's as an item gives
     /// them to one, and an illusion's only those it goes through ([`Strike::by_illusions`]) that no
     /// item waits after.
     fn sources(&self, entity: Entity) -> SourceList {
         let mut sources = SourceList::new();
         if self.neutral.get(entity).is_some()
-            && !self.broken(entity)
             && let Some(book) = self.abilities.get(entity)
         {
             for (slot, state) in book.active_entries() {
                 if let Some(ability) = NeutralAbility::of(state.id)
                     && let Spell::Strike(strike) = *ability.spell()
+                    && self.passive_active(entity, state.id)
                 {
                     sources.push(Source {
                         origin: Origin::Ability {
@@ -2079,9 +2079,9 @@ impl World {
                     self.let_loose_chain(by, item, blow.target, blow.at);
                 }
             }
-            if allow_cleave && !self.broken(by) && !self.wears_illusion(by) {
-                let cleave_level = self.carried_level(by, dotaoss_proto::AbilityId::GREAT_CLEAVE);
-                if cleave_level > 0 {
+            if allow_cleave && !self.wears_illusion(by) {
+                let cleave_level = self.carried_level(by, AbilityId::GREAT_CLEAVE);
+                if cleave_level > 0 && self.passive_active(by, AbilityId::GREAT_CLEAVE) {
                     let at = usize::from(cleave_level - 1);
                     let pct = self
                         .talented(by, rules::GREAT_CLEAVE_DAMAGE_VALUE, at)

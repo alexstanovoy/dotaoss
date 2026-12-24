@@ -844,7 +844,7 @@ impl World {
             return;
         };
         if self.has_ability_or_innate(dead, AbilityId::DARK_CARNIVAL_SOUVENIRS)
-            && !self.broken(dead)
+            && self.passive_active(dead, AbilityId::DARK_CARNIVAL_SOUVENIRS)
             && self
                 .ringmaster
                 .souvenirs
@@ -859,7 +859,7 @@ impl World {
             if u == dead
                 || !self.alive(u)
                 || self.wears_illusion(u)
-                || self.broken(u)
+                || !self.passive_active(u, AbilityId::DARK_CARNIVAL_SOUVENIRS)
                 || self.team.get(u) == Some(&dead_side)
                 || !self.has_ability_or_innate(u, AbilityId::DARK_CARNIVAL_SOUVENIRS)
             {

@@ -173,7 +173,7 @@ impl World {
     }
 
     pub(crate) fn oblivion_recast_wait(&self, caster: Entity, ability: AbilityId) -> Option<u32> {
-        if self.broken(caster)
+        if !self.passive_active(caster, AbilityId::OBLIVION_SAVANT)
             || self.wears_illusion(caster)
             || self.oblivion_savant_charges(caster) == 0
         {

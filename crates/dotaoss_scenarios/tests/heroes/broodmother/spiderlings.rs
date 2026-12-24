@@ -372,3 +372,19 @@ fn broodmother_spawn_spiderlings_owner_dead_still_spawns_and_mark_expires_at_20s
     s.observe(sp).alive.assert_true();
     s.observe(sp).max_hp.assert_eq(325);
 }
+
+#[test]
+fn broodmother_spiderling_poison_sting_is_not_breakable() {
+    // Live Dota 7029: a broken Spiderling's attack lays Poison Sting as any other's does.
+    let (mut s, [b, foe]) = brood_vs(HeroId::SVEN, 400, 18, &[(Ab::SPAWN_SPIDERLINGS, 3)]);
+    s.hero(foe).item(ItemId::HEART);
+    let sp = spawn_single_spiderling(&mut s, b, arena_east(200), 3, 0);
+    s.unit(sp).at(arena_east(320)).hold();
+    s.break_passives(sp, 5.s());
+    s.advance(100.ms());
+    s.unit(sp).attack(foe).until_hit_on(foe);
+    s.unit(sp).stop();
+    s.observe(foe)
+        .has_effect(Ef::SPIDERLING_POISON_STING)
+        .assert_true();
+}

@@ -264,7 +264,7 @@ impl World {
                 .find(|h| h.kind.effect_id() == Ef::MAGNATAUR_EMPOWER)
                 .and_then(|h| h.source)
         });
-        let passive_lvl = if !self.broken(by) {
+        let passive_lvl = if self.passive_active(by, Ab::EMPOWER) {
             self.carried_level(by, Ab::EMPOWER)
         } else {
             0

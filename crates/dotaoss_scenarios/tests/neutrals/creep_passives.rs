@@ -577,6 +577,20 @@ fn a_tempest_burns_harder_at_its_centre_and_slows() {
     assert!(rim > 0 && outside == 0, "rim={rim}, outside={outside}");
 }
 
+/// Live build 7029: a broken Prowler Shaman still petrifies whoever it strikes.
+#[test]
+fn a_broken_prowler_shaman_still_petrifies() {
+    let (mut s, [rad, dire]) = passive_arena();
+    s.hero(dire).at(arena_east(350)).stop();
+    let shaman = s.dominate_neutral(dire, NeutralKind::ProwlerShaman, arena_east(220));
+    s.actor(shaman).break_passives(20.s());
+    s.advance(100.ms());
+    s.expect_status(shaman, StatusFlags::BROKEN);
+    s.unit(shaman).attack(rad);
+    s.wait_status(rad, StatusFlags::ROOTED);
+    s.expect_status(shaman, StatusFlags::BROKEN);
+}
+
 #[test]
 fn a_prowler_shaman_below_ninety_percent_roots_and_burns_its_target() {
     // 1. Wild Team::Neutral Prowler Shaman below 90% HP roots and burns target.

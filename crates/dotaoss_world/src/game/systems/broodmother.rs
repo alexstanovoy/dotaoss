@@ -373,15 +373,12 @@ impl World {
     }
 
     pub(crate) fn on_attack_landed_broodmother(&mut self, by: Entity, on: Entity) {
-        if !self.alive(on)
-            || !self.foes(by, on)
-            || self.structure(on)
-            || self.broken(by)
-            || self.wears_illusion(by)
-        {
+        if !self.alive(on) || !self.foes(by, on) || self.structure(on) || self.wears_illusion(by) {
             return;
         }
-        self.apply_incapacitating_bite(by, on);
+        if self.passive_active(by, AbilityId::INCAPACITATING_BITE) {
+            self.apply_incapacitating_bite(by, on);
+        }
         self.apply_spiderling_sting(by, on);
     }
 
