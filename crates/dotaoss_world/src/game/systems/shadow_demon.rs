@@ -9,6 +9,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target};
 
+use super::cadence::{beats, period_of};
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
@@ -691,7 +692,7 @@ impl World {
             }
             self.dispel(entry.target, entry.dispel(), DispelPower::Basic);
             let elapsed = u32::from(entry.total_ticks - entry.ticks_left);
-            if entry.apply_poison && elapsed.is_multiple_of(rules::TICKS_PER_SECOND) {
+            if entry.apply_poison && beats(elapsed, period_of(rules::TICKS_PER_SECOND)) {
                 self.poison_by_purge(entry.caster, entry.target);
             }
             entry.ticks_left -= 1;

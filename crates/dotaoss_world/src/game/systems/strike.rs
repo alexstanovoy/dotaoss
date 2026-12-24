@@ -8,6 +8,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, UnitKind, Vec2};
 
+use super::cadence::{beats, period_of};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::specialist::AttackPrd;
 use crate::game::{
@@ -3004,7 +3005,7 @@ impl World {
             }
             Strike::Petrify { dps, .. } => {
                 let elapsed = u32::from(amount).saturating_sub(left);
-                if elapsed > 0 && elapsed.is_multiple_of(PETRIFY_BEAT) && self.alive(on) {
+                if elapsed > 0 && beats(elapsed, period_of(PETRIFY_BEAT)) && self.alive(on) {
                     let damage = dps * PETRIFY_BEAT as i32 / rules::TICKS_PER_SECOND as i32;
                     self.push_hit(
                         modifier.source,

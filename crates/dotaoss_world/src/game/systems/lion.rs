@@ -5,6 +5,7 @@ use dotaoss_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, SlotId, Target, Team, UnitKind,
 };
 
+use super::cadence::{beats, period_of};
 use super::ground_wave::unit_dir_milli;
 use crate::engine::Entity;
 use crate::game::{AreaQuery, GroundWave, ManaDrainChannel, Pierce, WavePayload, WaveShape, World};
@@ -331,10 +332,10 @@ impl World {
             self.put_mana_drain_channel(caster, channel);
             return false;
         }
-        if channel
-            .ticks_elapsed
-            .is_multiple_of(rules::MANA_DRAIN_TICK_TICKS)
-        {
+        if beats(
+            channel.ticks_elapsed,
+            period_of(rules::MANA_DRAIN_TICK_TICKS),
+        ) {
             let num = channel.mana_per_sec * rules::MANA_DRAIN_TICK_TICKS as i32;
             let tps = rules::TICKS_PER_SECOND as i32;
             let pulse = if channel.ally {

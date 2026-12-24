@@ -11,6 +11,7 @@ use dotaoss_core::heroes::brewmaster::data::{
 use dotaoss_core::{ModFlags, ModifierKind, kind_def, rules};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 
+use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{DispelPower, Modifier, ModifierExtra, World, level_of};
 
@@ -313,7 +314,7 @@ impl World {
 
     /// Fire: burns the enemies around every unbroken holder once a second.
     fn tick_permanent_immolation(&mut self) {
-        if !self.tick.is_multiple_of(rules::TICKS_PER_SECOND) {
+        if !beats(self.tick, period_of(rules::TICKS_PER_SECOND)) {
             return;
         }
         let burners: Vec<Entity> = self

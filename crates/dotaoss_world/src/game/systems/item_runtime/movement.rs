@@ -3,6 +3,7 @@
 use dotaoss_core::{BlinkLand, ForceKind, ModifierKind, UseSpec, item_def, rules};
 use dotaoss_proto::{EffectId, Fixed, Inflictor, ItemId, Target, Team, UnitKind, Vec2};
 
+use super::super::cadence::{beats, period_of};
 use crate::game::{Dispel, DispelPower, Entity, World, wire_id};
 
 /// Beat interval in ticks for Overwhelming Blink's Strength-scaled DoT (0.5s).
@@ -14,13 +15,13 @@ pub(in crate::game::systems) fn overwhelming_blink_beat(
     elapsed: u16,
 ) -> i32 {
     let beat = OVERWHELMING_DOT_BEAT_TICKS;
-    let beats = duration.max(1) / beat;
-    if beats == 0 || !elapsed.is_multiple_of(beat) {
+    let count = duration.max(1) / beat;
+    if count == 0 || !beats(u32::from(elapsed), period_of(beat)) {
         return 0;
     }
     let index = elapsed / beat;
-    let previous = total_damage * i32::from(index - 1) / i32::from(beats);
-    let current = total_damage * i32::from(index.min(beats)) / i32::from(beats);
+    let previous = total_damage * i32::from(index - 1) / i32::from(count);
+    let current = total_damage * i32::from(index.min(count)) / i32::from(count);
     current - previous
 }
 

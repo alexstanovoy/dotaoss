@@ -7,6 +7,7 @@
 use dotaoss_core::projection::{DisguiseGroup, ProjectionKey, SWEEP_TICKS, Side, SideHandles};
 use dotaoss_proto::{EntityId, EventKind, Order, SlotOrder, Team, WorldView};
 
+use crate::game::systems::cadence::{beats, period_of};
 use crate::game::{MatchConfig, World};
 
 /// The names of every side that has seats.
@@ -94,7 +95,7 @@ impl Handles {
         };
         let side = &mut self.sides[side_idx];
         let view_tick = view.tick.index();
-        if view_tick.is_multiple_of(SWEEP_TICKS) {
+        if beats(view_tick, period_of(SWEEP_TICKS)) {
             side.sweep(view_tick, |entity| world.of_wire(entity).is_some());
         }
         side.unmask(&self.disguised, |id| {

@@ -16,6 +16,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
+use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{
     AreaQuery, Def, Hit, InstantAttackSpec, Landed, Modifier, Pierce, StatBonus, World,
@@ -524,7 +525,7 @@ impl World {
                 let interval = self
                     .lv_ticks(s.owner, &UNDYING_TOMBSTONE_V.zombie_interval, lvl)
                     .max(1);
-                if elapsed > 0 && elapsed.is_multiple_of(interval) {
+                if elapsed > 0 && beats(elapsed, period_of(interval)) {
                     waves.push((s.owner, s.entity, lvl));
                 }
             }

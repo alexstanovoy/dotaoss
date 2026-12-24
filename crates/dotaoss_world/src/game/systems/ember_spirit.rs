@@ -917,7 +917,7 @@ impl World {
             .first()
             .secs()
             .ticks();
-        if !self.tick.is_multiple_of(interval) {
+        if !beats(self.tick, period_of(interval)) {
             return;
         }
         let mut bearers: Vec<Entity> = self

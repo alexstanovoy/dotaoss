@@ -10,7 +10,7 @@ use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Inflictor, Period, Target, Team, UnitKind, Vec2,
 };
 
-use super::cadence::period_of;
+use super::cadence::{beats, period_of};
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Entity, Hit, Modifier, ModifierRuntime, StatBonus, Stats, TrackingPayload,
@@ -790,7 +790,7 @@ impl World {
         let lifesteal = extra.cached_radius.unwrap_or(0);
         if interval > 0
             && self.tick > clock.started
-            && (self.tick - clock.started).is_multiple_of(interval)
+            && beats(self.tick - clock.started, period_of(interval))
         {
             let next = hunger_kind(delta.damage_bp.saturating_add(percent_to_bp(step)));
             let mut carried = self.modifiers.input_from(held).with_delta(next.delta);

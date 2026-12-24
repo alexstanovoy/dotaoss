@@ -5,6 +5,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
 };
 
+use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{
     AreaQuery, Hit, Modifier, Pierce, Radius, TrackingPayload as Tp, TrackingProjectile as Proj,
@@ -383,7 +384,7 @@ impl World {
         if disabled_in(&self.modifiers, &m)
             || !self.alive(entity)
             || dt == 0
-            || !dt.is_multiple_of(r::HEARTSTOPPER_TICK_TICKS)
+            || !beats(dt, period_of(r::HEARTSTOPPER_TICK_TICKS))
         {
             return;
         }

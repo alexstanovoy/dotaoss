@@ -10,7 +10,7 @@ use dotaoss_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
 };
 
-use super::cadence::period_of;
+use super::cadence::{beats, period_of};
 use super::ground_wave::unit_dir_milli;
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
@@ -668,7 +668,7 @@ impl World {
         let interval = self
             .lv_ticks(zone.caster, &RINGMASTER_SPOTLIGHT_V.pulse_interval, 0)
             .max(1);
-        if !u32::from(zone.age).is_multiple_of(interval) {
+        if !beats(u32::from(zone.age), period_of(interval)) {
             return;
         }
         let pct = self.lv_int(

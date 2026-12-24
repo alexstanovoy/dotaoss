@@ -6,6 +6,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{DamageKind, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind};
 
+use super::super::cadence::{beats, period_of};
 use crate::game::{
     AeonProcCount, AreaQuery, ChannelingMeteor, Entity, GoldPool, ItemStack, Landed, MantaIllusion,
     MantaSplit, MeteorPayload, Modifier, PendingMeteor, Pierce, StaticChargeDraws, UnitOrder,
@@ -732,7 +733,7 @@ impl World {
             return;
         }
         let elapsed = self.tick.saturating_sub(since);
-        if elapsed == 0 || !elapsed.is_multiple_of(rules::TICKS_PER_SECOND) {
+        if elapsed == 0 || !beats(elapsed, period_of(rules::TICKS_PER_SECOND)) {
             return;
         }
         let dmg = Damage::whole(dps).percent(i32::from(building_pct));
@@ -981,7 +982,7 @@ impl World {
             return;
         };
         let since_then = self.tick.saturating_sub(since);
-        if since_then == 0 || !since_then.is_multiple_of(rules::TICKS_PER_SECOND) {
+        if since_then == 0 || !beats(since_then, period_of(rules::TICKS_PER_SECOND)) {
             return;
         }
         if !self.alive(entity) || dps <= 0 {

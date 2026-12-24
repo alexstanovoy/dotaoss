@@ -10,6 +10,7 @@ use dotaoss_proto::{
     RelocationCause, Target,
 };
 
+use super::cadence::{self, period_of};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{Dispel, DispelPower, InstantAttackSpec, Landed, RemovalReason, World};
 use dotaoss_core::heroes::juggernaut::data::{
@@ -471,7 +472,7 @@ impl World {
         let beat = self
             .lv_ticks(unit, &BLADE_FURY_V.blade_fury_damage_tick, level)
             .max(1);
-        if elapsed > 0 && elapsed.is_multiple_of(beat) {
+        if elapsed > 0 && cadence::beats(elapsed, period_of(beat)) {
             self.blade_fury_blow(unit, tick_damage, radius);
         }
     }

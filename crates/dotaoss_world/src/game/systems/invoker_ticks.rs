@@ -8,7 +8,7 @@ use dotaoss_core::heroes::invoker::{
 use dotaoss_core::{Dispel, Laying, ModFlags, ModifierKind, rules, segment_distance_squared};
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Period, Vec2};
 
-use super::cadence::period_of;
+use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{
     BlastKind, BlastKnockback, DelayedBlast, Front, FrontKind, GroundZone, IceWall, Landed,
@@ -751,7 +751,7 @@ impl World {
     /// Ghost Walk's walkers slow the enemies around them; with Aghanim's Shard they also take
     /// Ice Wall's slow and its damage, raised by `ice_wall_damage_multiplier`.
     pub(super) fn tick_ghost_walk_auras(&mut self) {
-        if !self.tick.is_multiple_of(GHOST_WALK_PULSE) {
+        if !beats(self.tick, period_of(GHOST_WALK_PULSE)) {
             return;
         }
         let walkers = self.snapshot_carrier(
@@ -797,7 +797,7 @@ impl World {
         self.apply_ability_mod(victim, slow, Some(walker), Ab::GHOST_WALK, Some(linger));
         let interval = self.invoked_ticks(walker, &wall.tick_interval).max(1);
         // 7.41f: the Shard's damage is for enemy heroes alone; the slow still chills the rest.
-        if !self.tick.is_multiple_of(interval) || !self.is_hero(victim) {
+        if !beats(self.tick, period_of(interval)) || !self.is_hero(victim) {
             return;
         }
         let factor =

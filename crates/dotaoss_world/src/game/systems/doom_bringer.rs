@@ -11,6 +11,7 @@ use dotaoss_core::{
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind};
 
+use super::cadence::{self, period_of};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
@@ -780,7 +781,7 @@ impl World {
                         .then_some(self.modifiers.cached_radius(h))
                 })??;
                 let elapsed = self.tick.saturating_sub(since as u32);
-                if elapsed == 0 || !elapsed.is_multiple_of(rules::TICKS_PER_SECOND) {
+                if elapsed == 0 || !cadence::beats(elapsed, period_of(rules::TICKS_PER_SECOND)) {
                     return None;
                 }
                 let lvl =

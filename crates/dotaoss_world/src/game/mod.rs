@@ -29,7 +29,7 @@ mod specialist;
 mod spots;
 mod stat_overlays;
 mod stretch;
-mod systems;
+pub(crate) mod systems;
 mod vision;
 mod world;
 mod world_tables;

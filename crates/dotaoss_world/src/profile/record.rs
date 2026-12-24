@@ -5,6 +5,7 @@
     reason = "phase-profile measures wall-clock tick timings"
 )]
 
+use crate::game::systems::cadence::{beats, period_of};
 use crate::profile::Phase;
 
 use std::cell::RefCell;
@@ -122,7 +123,7 @@ impl Drop for Recorder {
 
 /// Whether a simulation tick contributes to phase timing and query counts.
 pub fn sampled(tick: u32) -> bool {
-    tick != 0 && tick.is_multiple_of(SAMPLE_STRIDE)
+    tick != 0 && beats(tick, period_of(SAMPLE_STRIDE))
 }
 
 /// Drains this thread's samples in Phase order as [calls, nanoseconds, live-entity rows].

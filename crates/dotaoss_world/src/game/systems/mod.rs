@@ -26,7 +26,7 @@ mod broodmother;
 mod bubble;
 pub(crate) use bubble::is_bubble;
 mod buyback;
-mod cadence;
+pub(crate) mod cadence;
 pub(crate) mod cast;
 mod cast_admission;
 mod cast_helpers;

@@ -11,7 +11,7 @@ use crate::game::{
     cooldown_after, disabled_in,
 };
 
-use super::cadence::{beats, beats_on};
+use super::cadence::{beats, beats_on, period_of};
 use super::grenade::grenade_of;
 
 mod duration;
@@ -555,7 +555,7 @@ impl World {
             return;
         };
         let since_then = self.tick.saturating_sub(since);
-        if since_then > 0 && since_then.is_multiple_of(rules::TICKS_PER_SECOND) {
+        if since_then > 0 && beats(since_then, period_of(rules::TICKS_PER_SECOND)) {
             self.deal_periodic_spell_damage(
                 modifier.source,
                 modifier.inflictor,
@@ -576,7 +576,7 @@ impl World {
         };
         let since_then = self.tick.saturating_sub(since);
         if since_then > 0
-            && since_then.is_multiple_of(rules::TICKS_PER_SECOND)
+            && beats(since_then, period_of(rules::TICKS_PER_SECOND))
             && self.alive(entity)
         {
             self.push_hit(
@@ -1663,7 +1663,7 @@ impl World {
             return;
         }
         if let Some(period) = template.collection_period
-            && elapsed.is_multiple_of(period)
+            && beats(elapsed, period_of(period))
             && amount > 0
         {
             if let Some(on_it) = self.modifiers.get_mut(entity) {
@@ -1684,13 +1684,13 @@ impl World {
             self.collect_restoration(entity, item, amount);
         }
         if let Some(steal) = template.movement_steal
-            && elapsed.is_multiple_of(steal.period)
+            && beats(elapsed, period_of(steal.period))
             && let Some(radius) = radius
         {
             self.steal_movement(entity, item, steal, radius);
         }
         if template.continuous_dispel
-            && elapsed.is_multiple_of(6)
+            && beats(elapsed, period_of(6_u32))
             && !self.blocks_instant_effect(entity, template.pierces_immunity)
         {
             self.dispel(
@@ -1704,7 +1704,7 @@ impl World {
             self.tick_item_burn_end(entity, item, index, amount, modifier, template);
         }
         if let Some(pulse) = template.pulse
-            && elapsed.is_multiple_of(pulse.period)
+            && beats(elapsed, period_of(pulse.period))
         {
             self.tick_item_pulse(entity, amount, modifier, pulse);
         }
@@ -1782,7 +1782,7 @@ impl World {
     ///
     /// A burn that is not lethal stops one short of the last point.
     pub fn tick_modifiers(&mut self) {
-        let on_beat = self.tick.is_multiple_of(rules::BURN_PERIOD_TICKS);
+        let on_beat = beats(self.tick, period_of(rules::BURN_PERIOD_TICKS));
         let entities = self.take_entity_snapshot();
         // One buffer for every entity this tick: `active()` borrows the
         // modifier table while the effects below edit other tables.
@@ -2178,7 +2178,8 @@ impl World {
         } else {
             0
         };
-        if (self.tick - since).is_multiple_of(rules::ROT_TICK_TICKS) && self.above_last_point(owner)
+        if beats(self.tick - since, period_of(rules::ROT_TICK_TICKS))
+            && self.above_last_point(owner)
         {
             self.push_sparing(None, owner, beat, DamageKind::Magical, with);
         }

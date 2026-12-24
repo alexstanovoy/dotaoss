@@ -15,6 +15,7 @@ use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, Team, Vec2,
 };
 
+use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{
     AbilityState, AnointedZealot, ChenRecall, CooldownAdjust, DispelPower, GoldPool, HudSlots,
@@ -1100,7 +1101,10 @@ impl World {
                 .delta,
             ModFlags::DEBUFF_IMMUNE,
         );
-        let pulse = (self.tick - channel.started_at).is_multiple_of(rules::TICKS_PER_SECOND);
+        let pulse = beats(
+            self.tick - channel.started_at,
+            period_of(rules::TICKS_PER_SECOND),
+        );
         let boost = self.lv_int(caster, &CHEN_HAND_OF_GOD_V.nearby_hot_boost, level);
         let extra = self
             .lv_int(caster, &CHEN_HAND_OF_GOD_V.heal_per_second, level)

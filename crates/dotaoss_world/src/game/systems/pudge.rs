@@ -5,6 +5,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 
+use super::cadence::{beats, period_of};
 use crate::game::{ContactClock, HitEffect, MAX_CONTACT_SOURCES, Modifier, World};
 
 use super::modifiers::rot_beat;
@@ -61,7 +62,8 @@ impl World {
         let Some(owner) = owner.filter(|_| held_for > 0) else {
             return;
         };
-        if held_for.is_multiple_of(rules::ROT_TICK_TICKS) && self.spell_reaches(AbilityId::ROT, on)
+        if beats(held_for, period_of(rules::ROT_TICK_TICKS))
+            && self.spell_reaches(AbilityId::ROT, on)
         {
             let beat = rot_beat(level, self.has_scepter(owner));
             let with = Some(Inflictor::Ability(AbilityId::ROT));

@@ -9,6 +9,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Team, Vec2,
 };
 
+use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{AbilityBook, Hit, HitEffect, Landed, Modifier, RemovalReason, World};
 
@@ -31,7 +32,7 @@ const COLD_FEET_OUTLASTS_DURATION_TICKS: u32 = 2;
 /// modifier needs to begin), then every half second: Dota's server dealt 12 or 13 damage at 0, 16,
 /// 31, 46, ... 106 ticks (`wsb_per1`), then froze at 121 with no beat of its own.
 fn beats_cold_feet(elapsed: u32) -> bool {
-    elapsed > 1 && (elapsed - 1).is_multiple_of(COLD_FEET_TICK_INTERVAL)
+    elapsed > 1 && beats(elapsed - 1, period_of(COLD_FEET_TICK_INTERVAL))
 }
 
 /// What each beat of Cold Feet deals: the half second's share of its damage, in whole points (Dota
@@ -39,7 +40,6 @@ fn beats_cold_feet(elapsed: u32) -> bool {
 fn cold_feet_beat_damage(dps: u16) -> i32 {
     (u32::from(dps) * COLD_FEET_TICK_INTERVAL / rules::TICKS_PER_SECOND) as i32
 }
-const ICE_BLAST_DOT_INTERVAL: u32 = 30; // 1.0s
 const BONE_CHILL_MAX_STACKS: u16 = 200;
 
 /// Active Ice Blast tracer travelling globally until released or hitting the map edge.
@@ -838,7 +838,7 @@ impl World {
                     return;
                 }
                 let elapsed = self.tick.saturating_sub(since);
-                if elapsed > 0 && elapsed.is_multiple_of(ICE_BLAST_DOT_INTERVAL) && dps > 0 {
+                if elapsed > 0 && beats(elapsed, period_of(rules::TICKS_PER_SECOND)) && dps > 0 {
                     let hit = Hit::spell_damage(
                         held.source,
                         Some(Inflictor::Ability(Ab::ICE_BLAST)),

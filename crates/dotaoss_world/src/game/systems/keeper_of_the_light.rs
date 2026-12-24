@@ -10,6 +10,7 @@ use dotaoss_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
 };
 
+use super::cadence::{beats, period_of};
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{AreaQuery, MAX_WAVE_STRUCK, Pierce, World};
@@ -310,7 +311,7 @@ impl World {
             .lv_ticks(charge.caster, &data.channel_vision_interval, level)
             .max(1);
         let elapsed = u32::from(charge.elapsed_ticks);
-        if elapsed != 1 && !elapsed.is_multiple_of(interval) {
+        if elapsed != 1 && !beats(elapsed, period_of(interval)) {
             return;
         }
         let step = self.lv_int(charge.caster, &data.channel_vision_step, level);

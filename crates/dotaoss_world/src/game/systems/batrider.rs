@@ -18,7 +18,7 @@ use dotaoss_proto::{
     Team, UnitKind, Vec2,
 };
 
-use super::cadence::period_of;
+use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
@@ -742,7 +742,7 @@ impl World {
             }
             if age
                 .checked_sub(FIREFLY_FIRST_PULSE_TICKS)
-                .is_some_and(|since_first| since_first.is_multiple_of(trail.interval))
+                .is_some_and(|since_first| beats(since_first, period_of(trail.interval)))
             {
                 self.pulse_firefly(trail);
             }

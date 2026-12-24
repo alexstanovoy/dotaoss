@@ -5,7 +5,7 @@
 use dotaoss_core::{BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, rules};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
-use super::cadence::period_of;
+use super::cadence::{beats, period_of};
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     Dispel, DispelPower, Entity, FortunesEndImpact, Hit, Landed, Modifier, Purpose, RemovalReason,
@@ -766,7 +766,7 @@ impl World {
             }
             zone.remaining_ticks -= 1;
             zone.elapsed_ticks += 1;
-            pulses.push((*zone, zone.elapsed_ticks.is_multiple_of(zone.tick_rate)));
+            pulses.push((*zone, beats(zone.elapsed_ticks, period_of(zone.tick_rate))));
             zone.remaining_ticks > 0
         });
         for (z, do_dmg) in pulses {

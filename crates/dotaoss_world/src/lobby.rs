@@ -95,10 +95,10 @@ impl Roster {
             seats: (0..players)
                 .map(|i| RosterSeat {
                     slot: SlotId::new(i).expect("roster player count fits MAX_SEATS"),
-                    team: if i.is_multiple_of(2) {
-                        Team::Radiant
-                    } else {
+                    team: if i % 2 == 1 {
                         Team::Dire
+                    } else {
+                        Team::Radiant
                     },
                     player: None,
                     name: String::new(),

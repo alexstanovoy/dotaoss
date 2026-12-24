@@ -9,6 +9,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
+use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{AreaQuery, CallDownStrike, HomingMissile, Landed, Pierce, Stats, World};
 
@@ -64,7 +65,7 @@ impl World {
         let dt = self.tick.saturating_sub(since);
         if dt > 0
             && dt <= r::ROCKET_BARRAGE_DURATION_TICKS
-            && dt.is_multiple_of(r::ROCKET_BARRAGE_INTERVAL_TICKS)
+            && beats(dt, period_of(r::ROCKET_BARRAGE_INTERVAL_TICKS))
             && self.alive(src)
             && let Some(pos) = self.pos(src)
         {
@@ -272,7 +273,7 @@ impl World {
             } else if m.shard {
                 let lvl = self.carried_level(m.owner, Ab::ROCKET_BARRAGE);
                 let dt = self.tick.saturating_sub(m.since);
-                if lvl > 0 && dt.is_multiple_of(r::ROCKET_BARRAGE_INTERVAL_TICKS) {
+                if lvl > 0 && beats(dt, period_of(r::ROCKET_BARRAGE_INTERVAL_TICKS)) {
                     let dmg = self
                         .talented(
                             m.owner,

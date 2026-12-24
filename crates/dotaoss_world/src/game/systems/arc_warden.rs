@@ -15,6 +15,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, RuneKind, Target, Vec2};
 
+use super::cadence::{beats, period_of};
 use super::fight::other_side;
 use crate::engine::Entity;
 use crate::game::{
@@ -469,7 +470,8 @@ impl World {
 
     fn wraith_is_thinking(&self, wraith: &SparkWraith) -> bool {
         let think = self.lv_ticks(wraith.owner, &ARC_WARDEN_SPARK_WRAITH_V.think_interval, 0);
-        self.tick >= wraith.active_at && (self.tick - wraith.active_at).is_multiple_of(think.max(1))
+        self.tick >= wraith.active_at
+            && beats(self.tick - wraith.active_at, period_of(think.max(1)))
     }
 
     /// One look of an active wraith: it takes the nearest visible enemy and leaves at once.

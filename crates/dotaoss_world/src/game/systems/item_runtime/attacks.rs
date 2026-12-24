@@ -6,6 +6,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{DamageKind, EffectId, Fixed, Inflictor, ItemId, Target, UnitKind};
 
+use super::super::cadence::{beats, period_of};
 use super::movement::overwhelming_blink_beat;
 use crate::game::{Dispel, DispelPower, Entity, Hit, Landed, Mana, Modifier, Table, World};
 
@@ -309,7 +310,7 @@ impl World {
             return;
         }
         let since_then = self.tick.saturating_sub(since);
-        if since_then == 0 || !since_then.is_multiple_of(laid.beat_ticks) {
+        if since_then == 0 || !beats(since_then, period_of(laid.beat_ticks)) {
             return;
         }
         let second = i64::from(rules::TICKS_PER_SECOND);

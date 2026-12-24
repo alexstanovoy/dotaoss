@@ -9,6 +9,7 @@
 use dotaoss_core::{ModifierKind, Talent, kind_def, rules};
 use dotaoss_proto::{AbilityId, Fixed, Inflictor, UnitKind};
 
+use super::cadence::{beats, period_of};
 use crate::game::{Feast, FeastPhase, Fed, Modifier, World};
 
 use crate::engine::Entity;
@@ -96,7 +97,7 @@ impl World {
                     None => self.stop_feasting(entity, feast),
                     Some((level, left)) => {
                         let ran = rules::FEAST_TICKS.saturating_sub(left);
-                        if ran.is_multiple_of(rules::FEAST_PERIOD_TICKS) {
+                        if beats(ran, period_of(rules::FEAST_PERIOD_TICKS)) {
                             self.gather_feast(entity, feast, usize::from(level));
                         }
                     }

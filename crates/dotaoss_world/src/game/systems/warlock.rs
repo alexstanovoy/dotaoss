@@ -16,7 +16,7 @@ use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
 };
 
-use super::cadence::period_of;
+use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{
     CooldownAdjust, GroundZone, Hit, Landed, Modifier, Prefer, StatBonus, UnitOrder, World,
@@ -709,7 +709,7 @@ impl World {
         let dmg_interval = self
             .lv_ticks(owner, &WARLOCK_UPHEAVAL_V.damage_tick_interval, lvl)
             .max(1);
-        if elapsed.is_multiple_of(dmg_interval) {
+        if beats(elapsed, period_of(dmg_interval)) {
             let elapsed_secs = (elapsed / rules::TICKS_PER_SECOND) as i32;
             let base_dmg = self.lv_int(owner, &WARLOCK_UPHEAVAL_V.base_damage, lvl);
             let dps = self.lv_int(owner, &WARLOCK_UPHEAVAL_V.damage_per_second, lvl);
@@ -733,7 +733,7 @@ impl World {
         let imps_interval = self
             .lv_ticks(owner, &WARLOCK_UPHEAVAL_V.imps_interval, lvl)
             .max(1);
-        if self.has_shard(owner) && elapsed.is_multiple_of(imps_interval) {
+        if self.has_shard(owner) && beats(elapsed, period_of(imps_interval)) {
             self.spawn_warlock_imp(owner, center);
         }
     }
@@ -747,7 +747,7 @@ impl World {
             .secs()
             .ticks()
             .max(1);
-        if self.tick.is_multiple_of(interval_ticks) {
+        if beats(self.tick, period_of(interval_ticks)) {
             let golems: Vec<(Entity, usize, Vec2)> = self
                 .entities
                 .iter()

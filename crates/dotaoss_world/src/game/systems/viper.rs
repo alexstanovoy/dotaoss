@@ -7,6 +7,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{AbilityId, DamageKind, Fixed, Inflictor, Target, Team, Vec2};
 
+use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{
     AreaQuery, HitEffect, Landed, Modifier, NethertoxinPool, NethertoxinShot, NoseDiveFlight,
@@ -16,7 +17,7 @@ use crate::game::{
 /// Whether a burn laid `elapsed` ticks ago beats now: every `interval` ticks, the first of them a
 /// whole interval in.
 fn burn_beats(elapsed: u32, interval: u32) -> bool {
-    elapsed > 0 && elapsed.is_multiple_of(interval)
+    elapsed > 0 && beats(elapsed, period_of(interval))
 }
 
 impl World {

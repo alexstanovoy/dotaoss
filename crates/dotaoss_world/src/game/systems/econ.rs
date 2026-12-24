@@ -6,6 +6,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{EventKind, GoldAward, GoldAwardKind, Team, UnitKind, Vec2};
 
+use super::cadence::{beats, period_of};
 use crate::game::{
     Bounty, Def, Entity, Event, EventVisibility, GoldPool, KILL_CREDIT_WINDOW_TICKS, Landed,
     LandingBody, Level, Modifier, Purpose, RespawnSpot, World, wire_id,
@@ -110,7 +111,7 @@ impl World {
                 self.award_gold(index, gain, GoldPool::Reliable);
             }
         }
-        if since.is_multiple_of(rules::TICKS_PER_SECOND) {
+        if beats(since, period_of(rules::TICKS_PER_SECOND)) {
             self.redistribute_abandoned_gold();
         }
     }
@@ -158,7 +159,10 @@ impl World {
     pub(crate) fn passive_experience(&mut self, events: &mut Vec<Event>) {
         let since = self.clock().saturating_sub(self.schedule().horn);
         if since < rules::PASSIVE_XP_FIRST
-            || !(since - rules::PASSIVE_XP_FIRST).is_multiple_of(rules::PASSIVE_XP_INTERVAL)
+            || !beats(
+                since - rules::PASSIVE_XP_FIRST,
+                period_of(rules::PASSIVE_XP_INTERVAL),
+            )
         {
             return;
         }

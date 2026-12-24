@@ -11,6 +11,7 @@ use dotaoss_proto::{
     QueueMode, RulePreset, SlotId, Target, Team, TickMode, Vec2, WorldView,
 };
 
+use crate::game::systems::cadence::{beats, period_of};
 use crate::game::{
     Candidates, Clearance, Command, Entity, Fnv, LocalAsk, LocalScratch, MatchConfig, Obstacles,
     World, plan_local,
@@ -131,7 +132,7 @@ impl DummyBench {
     pub fn step(&mut self) {
         let now = self.world.tick;
         let mut cmds = Vec::new();
-        if now.is_multiple_of(PATROL_TICKS) {
+        if beats(now, period_of(PATROL_TICKS)) {
             let at = (now / PATROL_TICKS) as usize;
             for (index, slot) in [SlotId::of::<0>(), SlotId::of::<1>()]
                 .into_iter()
@@ -220,7 +221,7 @@ impl SkirmishBench {
     /// both sides' views and events taken.
     pub fn step(&mut self) {
         let mut commands = Vec::new();
-        if self.world.tick.is_multiple_of(DECISION_TICKS) {
+        if beats(self.world.tick, period_of(DECISION_TICKS)) {
             for (slot, front) in [SlotId::of::<0>(), SlotId::of::<1>()]
                 .into_iter()
                 .zip(self.fronts)

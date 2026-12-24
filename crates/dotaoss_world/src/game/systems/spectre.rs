@@ -12,6 +12,7 @@ use dotaoss_proto::{
     UnitKind, Vec2,
 };
 
+use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Specimen, StateHash, Table};
 use crate::game::{AbilityBook, CastOrigin, Hit, Landed, Modifiers, UnitOrder, World};
 
@@ -772,7 +773,7 @@ impl World {
         tracked.retain(|&(victim, _)| {
             self.alive(victim) && self.has_effect(victim, Ef::SPECTRAL_DAGGER_TRACK)
         });
-        if self.tick.is_multiple_of(10) {
+        if beats(self.tick, period_of(10_u32)) {
             for &(victim, caster) in &tracked {
                 let (Some(pos), Some(team)) = (self.pos(victim), self.team.get(caster).copied())
                 else {

@@ -404,11 +404,8 @@ impl AbilityDraftSession {
         }
         let round = turn_index / n;
         let offset = turn_index % n;
-        let idx = if round.is_multiple_of(2) {
-            offset
-        } else {
-            n - 1 - offset
-        };
+        let reversed = round % 2 == 1;
+        let idx = if reversed { n - 1 - offset } else { offset };
         Some(self.base_order[idx])
     }
 

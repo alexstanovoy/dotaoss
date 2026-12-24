@@ -12,6 +12,7 @@ use dotaoss_proto::{
     UnitKind, Vec2,
 };
 
+use super::cadence::{beats, period_of};
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::game::carriers::Carrier;
 use crate::game::{
@@ -590,7 +591,7 @@ impl World {
     /// Advances physical hero and bear Bottles. A held rune expires on its
     /// own clock; empty Bottles refill on the fountain aura's whole-second beat.
     pub(crate) fn tick_bottles(&mut self) {
-        let beat = self.clock().is_multiple_of(BOTTLE_REFILL_PERIOD_TICKS);
+        let beat = beats(self.clock(), period_of(BOTTLE_REFILL_PERIOD_TICKS));
         let holders = self.take_entity_snapshot();
         for holder in holders.iter().copied() {
             if !self.has_hero_inventory(holder) || !self.physical_inventory(holder) {

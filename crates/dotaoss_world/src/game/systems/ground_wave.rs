@@ -6,6 +6,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{AbilityId, Angle, DamageKind, Fixed, Inflictor, Team, Vec2};
 
+use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{
     GroundWave, Hit, MAX_GROUND_WAVES, MAX_WAVE_STRUCK, WaveArrival, WavePayload, WaveShape,
@@ -277,7 +278,7 @@ impl World {
             self.on_wave_of_terror_step(wave.owner, side, at);
         }
         if let WavePayload::Orb(orb) = &mut wave.payload
-            && (arrived || self.tick.is_multiple_of(3))
+            && (arrived || beats(self.tick, period_of(3_u32)))
         {
             self.add_fow_viewer(side, at, wave.vision_radius, orb.vision_ticks);
         }

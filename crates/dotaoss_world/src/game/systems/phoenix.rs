@@ -17,7 +17,7 @@ use dotaoss_proto::{
     Vec2,
 };
 
-use super::cadence::period_of;
+use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{Dispel, DispelPower, RemovalReason, UnitOrder, World};
 use dotaoss_core::heroes::phoenix::data::{
@@ -766,7 +766,7 @@ impl World {
             .secs()
             .ticks()
             .max(1);
-        if !self.tick.is_multiple_of(interval) {
+        if !beats(self.tick, period_of(interval)) {
             return;
         }
         for caster in self.kit_carrying_heroes() {

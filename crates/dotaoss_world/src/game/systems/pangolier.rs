@@ -14,6 +14,7 @@ use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
 };
 
+use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::specialist::AttackPrd;
 use crate::game::{
@@ -672,7 +673,7 @@ impl World {
     }
 
     fn tick_pangolier_fortune_aura(&mut self) {
-        if !self.tick.is_multiple_of(6) {
+        if !beats(self.tick, period_of(6_u32)) {
             return;
         }
         let d = &PANGOLIER_FORTUNE_FAVORS_THE_BOLD_V;

@@ -64,6 +64,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{AbilityId, Attributes, EffectId, Fixed, ItemId, TalentSlot};
 
+use super::cadence::{beats, period_of};
 use crate::game::{
     AbilityBook, AppliedModifiers, Def, Entity, EntityAllocator, Health, Illusion, Inventory,
     Level, Mana, Modifier, Modifiers, Restoration, StatBonus, Stats, Table, Upgrades, disabled_in,
@@ -160,7 +161,7 @@ impl StatCurve {
             }
             Self::Alternating { phase_ticks, .. } => {
                 let elapsed = held_elapsed(held);
-                elapsed > 0 && elapsed.is_multiple_of(phase_ticks)
+                elapsed > 0 && beats(elapsed, period_of(phase_ticks))
             }
             _ => false,
         }

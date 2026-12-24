@@ -510,10 +510,9 @@ fn goal_gap(ask: &LocalAsk, at: Vec2) -> (i64, u32) {
 /// Which of the headings a facing is, or [`ANY_HEADING`] for none of them.
 fn heading_number(facing: Angle) -> u32 {
     let brads = u32::from(facing.brads);
-    if brads.is_multiple_of(HEADING_BRADS) {
-        brads / HEADING_BRADS
-    } else {
-        ANY_HEADING
+    match brads % HEADING_BRADS {
+        0 => brads / HEADING_BRADS,
+        _ => ANY_HEADING,
     }
 }
 

@@ -13,7 +13,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Team, Vec2,
 };
 
-use super::cadence::period_of;
+use super::cadence::{beats, period_of};
 use super::cast_helpers::WallRun;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
@@ -557,7 +557,7 @@ impl World {
     }
 
     fn record_glimpse_positions(&mut self) {
-        if !self.tick.is_multiple_of(GLIMPSE_SAMPLE_INTERVAL)
+        if !beats(self.tick, period_of(GLIMPSE_SAMPLE_INTERVAL))
             || !self.has_carriers(&[crate::game::carriers::Carrier::Ability(Ab::GLIMPSE)])
         {
             return;

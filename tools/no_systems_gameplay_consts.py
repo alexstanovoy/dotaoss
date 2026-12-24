@@ -133,7 +133,6 @@ LEGACY_UNVERIFIED_CONSTS: frozenset[tuple[str, str]] = frozenset(
         ("crates/dotaoss_world/src/game/systems/ancient_apparition.rs", "BONE_CHILL_MAX_STACKS"),
         ("crates/dotaoss_world/src/game/systems/ancient_apparition.rs", "COLD_FEET_OUTLASTS_DURATION_TICKS"),
         ("crates/dotaoss_world/src/game/systems/ancient_apparition.rs", "COLD_FEET_TICK_INTERVAL"),
-        ("crates/dotaoss_world/src/game/systems/ancient_apparition.rs", "ICE_BLAST_DOT_INTERVAL"),
         ("crates/dotaoss_world/src/game/systems/ancient_apparition.rs", "MAX_ICE_BLASTS"),
         ("crates/dotaoss_world/src/game/systems/ancient_apparition.rs", "MAX_ICE_VORTICES"),
         ("crates/dotaoss_world/src/game/systems/antimage.rs", "MAX_COUNTERSPELL_ILLUSIONS"),
