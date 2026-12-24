@@ -181,26 +181,48 @@ fn warlock_chaotic_offering_rank_sweep_delay_bkb_stun_gleipnir_golem_immolation_
     s.advance(700.ms());
     // Gleipnir +60 AoE (660u) stuns edge_foe at 630u from center east(400)!
     s.observe(edge_foe).stunned.assert_true();
-    // Permanent Immolation from golems damages foe over 2.2s!
-    let m_imm = s.checkpoint();
+    // Once her stun is over a Ghost Scepter keeps the golems' blows off, and leaves their burn:
+    // two golems of R3 and the one of R1.
+    s.advance(900.ms());
+    s.hero(foe)
+        .item("item_ghost")
+        .use_item("item_ghost")
+        .until_cast();
+    s.advance(500.ms());
+    let burning = s.checkpoint();
     s.advance(2.2.s());
-    s.observe_damage_since(m_imm, foe).assert_gt(120);
+    s.observe_damage_since(burning, foe)
+        .assert_in(Interval::data(
+            "4 or 5 beats of each: (30 + 30 + 15) * 1.3 * 0.73 = 71.2, by whole HP 70..=73",
+            280..=365,
+        ));
+}
 
-    // 3. L25R (`TalentSlot::of::<7>()` Golem on death): move foe to ARENA_WEST+200, kill Warlock -> spawns Golem at ARENA_WEST
-    //    whose Permanent Immolation immediately damages foe!
-    s.hero(warlock)
-        .at(ARENA_WEST)
-        .hold()
-        .talent(TalentSlot::of::<7>())
-        .talent(TalentSlot::of::<5>());
-    s.hero(foe).at(arena_east(120)).hold();
+#[test]
+fn warlock_l25r_golem_of_his_death_burns_at_the_rank_of_chaotic_offering() {
+    // R3 burns 60 a second in beats of half a second, which a Ghost Scepter lets through.
+    let (mut s, [warlock, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(25)
+            .skills(&[(Ab::CHAOTIC_OFFERING, 3)])
+            .talent(TalentSlot::of::<7>()),
+        Seat::dire(HeroId::SVEN)
+            .east(200)
+            .item(ItemId::HEART)
+            .item("item_ghost"),
+    ])
+    .passive()
+    .build();
     s.advance(100.ms());
-    let m_death = s.checkpoint();
+    s.hero(foe).use_item("item_ghost").until_cast();
+    let death = s.checkpoint();
     s.kill_credited(foe, warlock);
     s.wait_death(warlock);
-    s.advance(2.5.s());
-    // Newly spawned death-Golem's Permanent Immolation damages foe at ARENA_WEST+120 (well > 40 dmg over 2s)!
-    s.observe_damage_since(m_death, foe).assert_gt(40);
+    s.advance(2.2.s());
+    s.observe_damage_since(death, foe).assert_in(Interval::data(
+        "4 beats of 30 * 1.3 * 0.73 = 28.5, by whole HP",
+        112..=116,
+    ));
 }
 
 #[test]
@@ -341,6 +363,7 @@ fn warlock_golem_permanent_immolation_ticks_every_half_second() {
     for _ in 0..3 {
         let m = s.checkpoint();
         s.advance(600.ms());
-        s.observe_damage_since(m, foe).assert_gt(0);
+        s.observe_damage_since(m, foe)
+            .assert_in(Interval::data("one or two beats of 15", 15..=30));
     }
 }

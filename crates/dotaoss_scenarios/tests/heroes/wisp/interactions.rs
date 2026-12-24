@@ -6,7 +6,9 @@
 use dotaoss_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, HeroId, ItemId, Team,
 };
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
 use super::fx;
 
@@ -267,4 +269,37 @@ fn wisp_tp_scroll_keeps_tether_when_tether_break_ordered_mid_channel() {
             fx(0)..=fx(600),
         ),
     );
+}
+
+/// Io's innate: it casts and uses items without turning, and so blinks behind its back at once.
+/// Told apart by the address of a constant, it holds only where the build keeps that address one:
+/// in an unoptimised build Io turns first.
+#[test]
+fn wisp_blinks_behind_its_back_without_turning() {
+    // Both look to the east, and blink to the west.
+    let (mut s, [io, sven]) = TestServer::arena([
+        Seat::rad(HeroId::WISP)
+            .east(1000)
+            .facing(arena_east(2000))
+            .item(ItemId::BLINK_DAGGER),
+        Seat::dire(HeroId::SVEN)
+            .offset(1000, 300)
+            .facing(arena_offset(2000, 300))
+            .item(ItemId::BLINK_DAGGER),
+    ])
+    .passive()
+    .build();
+    s.advance(1.6.s());
+    s.hero(io)
+        .use_item_on(ItemId::BLINK_DAGGER, arena_east(500));
+    s.hero(sven)
+        .use_item_on(ItemId::BLINK_DAGGER, arena_offset(500, 300));
+    // Half a turn takes Io about 4 ticks.
+    s.advance(33.ms());
+    s.observe(io).pos.assert_eq(arena_east(500));
+    // Control: Sven is still at his.
+    s.advance(66.ms());
+    s.observe(sven).pos.assert_eq(arena_offset(1000, 300));
+    s.advance(300.ms());
+    s.observe(sven).pos.assert_eq(arena_offset(500, 300));
 }

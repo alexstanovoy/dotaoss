@@ -127,7 +127,7 @@ fn dark_pact_talents_kaya_bkb_gleipnir_death_cancel_and_mid_delay_amp_probe() {
         .by_ability(Ab::DARK_PACT)
         .assert_in(Interval::data(
             "BKB reduces L15R+Kaya Dark Pact by 60% (~114)",
-            105..=128,
+            120..=120,
         ));
 
     // 2. Caster dying during the 1.5s delay cancels Dark Pact completely (0 damage to enemy)!

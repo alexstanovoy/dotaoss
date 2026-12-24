@@ -243,6 +243,36 @@ fn dotaoss_bug_pounce_starts_attacking_the_leashed_hero() {
     .build();
     s.hero(slark).face_toward(arena_east(300));
     s.hero(slark).cast(Ab::POUNCE).until_cast();
-    s.advance(2.s());
-    s.observe_damage(sven).by_attack().assert_gt(0);
+    s.wait_for_damage_on(slark, sven, 2.s());
+    s.observe_damage(sven).by_attack().assert_in(Interval::data(
+        "one hit of 56..=62 and the 3 of a stack, past 2.5 armor, with or without his block of 16",
+        37..=57,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: the leash of Pounce lets a teleport through that has begun, live Dota 7029 breaks it: 3.5 s later Lina is still at east(300) live, in dotaoss at her fountain"]
+fn pounce_leash_breaks_a_teleport() {
+    let (mut s, [slark, lina]) = TestServer::arena([
+        Seat::rad(HeroId::SLARK).level(12).learn(Ab::POUNCE, 4),
+        Seat::dire(HeroId::LINA).east(300).item("item_tpscroll"),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    let fountain = s.fountain_pos(lina.team());
+    s.hero(lina)
+        .refresh_hero(true, true)
+        .use_item_on("item_tpscroll", fountain);
+    s.advance(300.ms());
+    s.hero(slark).cast(Ab::POUNCE).until_cast();
+    s.advance(700.ms());
+    // Control: he has caught her.
+    s.observe(lina).has_effect(Ef::POUNCE_LEASH).assert_true();
+    s.advance(4.s());
+    s.observe(lina).pos.assert_within(
+        arena_east(300),
+        Interval::data("where she stood", fx(0)..=fx(50)),
+    );
 }

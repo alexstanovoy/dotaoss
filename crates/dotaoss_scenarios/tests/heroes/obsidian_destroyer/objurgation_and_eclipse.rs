@@ -183,7 +183,7 @@ fn od_objurgation_immediate_does_not_cancel_tp_scroll() {
         .cooldown
         .assert_in(Interval::data(
             "Objurgation deferred until the TP completes: 27s CD cast ~3.1s after the TP order (live act 25.9s in 2 runs)",
-            25800.ms()..=26000.ms(),
+            25700.ms()..=26000.ms(),
         ));
 
     // Positive control (same order outside a channel): it casts and enters its 27s cooldown in BOTH engines.

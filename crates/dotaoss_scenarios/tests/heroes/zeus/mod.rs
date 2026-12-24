@@ -2,6 +2,7 @@
 
 mod arc_lightning;
 mod heavenly_jump;
+mod legacy_non_vscript;
 mod lightning_bolt;
 mod lightning_hands;
 mod nimbus;

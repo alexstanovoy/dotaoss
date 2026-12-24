@@ -47,7 +47,7 @@ fn lightning_bolt_rank_sweep_damage_mana_cooldown_and_cast_range() {
     s2.observe(z2)
         .ability(Ab::LIGHTNING_BOLT)
         .cooldown
-        .assert_gt(5.s());
+        .assert_eq(6.s());
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn lightning_bolt_unit_cast_triggers_linkens_and_lotus() {
     s.observe(foe)
         .item(Item::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(10.s());
+        .assert_eq(14.s());
     s.observe_damage_since(mark, foe)
         .by_ability(Ab::LIGHTNING_BOLT)
         .assert_eq(0);
@@ -133,7 +133,7 @@ fn lightning_bolt_ground_cast_snapping_to_hero_triggers_linkens_and_lotus() {
     s.observe(foe)
         .item(Item::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(10.s());
+        .assert_eq(14.s());
     s.observe_damage_since(mark, foe)
         .by_ability(Ab::LIGHTNING_BOLT)
         .assert_eq(0);

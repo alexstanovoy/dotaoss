@@ -48,7 +48,7 @@ fn warlock_fatal_bonds_rank_sweep_l10r_dispel_sr_linkens_lotus_gleipnir_bkb_and_
     s.observe(foe1)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_eq(14.s());
     s.hero(foe1)
         .drop_item(ItemId::LINKENS_SPHERE, arena_east(350));
     s.advance(100.ms());
@@ -84,7 +84,7 @@ fn warlock_fatal_bonds_rank_sweep_l10r_dispel_sr_linkens_lotus_gleipnir_bkb_and_
         .by_ability(Ab::FATAL_BONDS)
         .assert_in(Interval::data(
             "R1 Fatal Bonds 15% of 250 Magical on Sven (0.73x) = 27.4",
-            25..=30,
+            28..=28,
         ));
 
     // Wait out Ogre's 1.5s Fireblast stun, then Basic dispel (Lotus self-cast) removes Fatal Bonds from foe1!
@@ -187,7 +187,7 @@ fn warlock_shadow_word_rank_sweep_timeline_aoe_gleipnir_l10l_l15l_kaya_dispel_li
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_eq(14.s());
     s.hero(foe)
         .drop_item(ItemId::LINKENS_SPHERE, arena_east(350));
     s.advance(100.ms());
@@ -282,18 +282,21 @@ fn warlock_shadow_word_rank_sweep_timeline_aoe_gleipnir_l10l_l15l_kaya_dispel_li
         .by_ability(Ab::SHADOW_WORD)
         .assert_in(Interval::data(
             "R4 + L15L + Kaya 4 ticks over 2.2s (~93 dmg)",
-            85..=105,
+            96..=96,
         ));
     s.observe_damage_since(m4, near_foe)
         .by_ability(Ab::SHADOW_WORD)
         .assert_in(Interval::data(
             "Gleipnir +60 AoE (310u) hits near_foe at 280u (~93 dmg)",
-            85..=105,
+            96..=96,
         ));
     // Lotus reflected Shadow Word onto Warlock too!
     s.observe_damage_since(m4, warlock)
         .by_ability(Ab::SHADOW_WORD)
-        .assert_gt(40);
+        .assert_in(Interval::data(
+            "4 reflected beats, the Kaya left out: 4 * 19",
+            76..=76,
+        ));
 
     // 4. Direct ally cast with L10L speeds ally (+8% -> 351); BKB enemy in AoE takes reduced DoT, no slow!
     s.advance(8.5.s());
@@ -312,7 +315,7 @@ fn warlock_shadow_word_rank_sweep_timeline_aoe_gleipnir_l10l_l15l_kaya_dispel_li
         .by_ability(Ab::SHADOW_WORD)
         .assert_in(Interval::data(
             "Shadow Word AoE DoT vs BKB over 2.2s (~37 dmg)",
-            30..=45,
+            40..=40,
         ));
 }
 
@@ -381,8 +384,44 @@ fn warlock_shadow_word_l10l_aoe_secondary_units_do_not_get_ms_modifier() {
     ));
     s.observe_damage_since(m, near_foe)
         .by_ability(Ab::SHADOW_WORD)
-        .assert_gt(10);
+        .assert_in(Interval::data("one beat", 17..=17));
     // Secondary units inside 250u AoE: Dota 7029 keeps ally & near_foe at 325 MS; dotaoss modifies them to 351 / 299!
     s.observe(ally).move_speed.assert_eq(fx(325));
     s.observe(near_foe).move_speed.assert_eq(fx(325));
+}
+
+#[test]
+#[ignore = "pv3 RED: a Shadow Word cast again on its victim takes the place of the first, where in live Dota 7029 both run on: 2.2 s after the second cast live has dealt 136 and 153 in two runs (eight or nine beats of 17), dotaoss 85 (five)"]
+fn warlock_shadow_word_cast_again_on_its_victim_runs_beside_the_first() {
+    let (mut s, [warlock, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(12)
+            .learn(Ab::SHADOW_WORD, 4)
+            .item("item_refresher"),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    let first = s.checkpoint();
+    s.hero(warlock).cast_on(Ab::SHADOW_WORD, axe).until_cast();
+    s.advance(2.2.s());
+    // Control: the first one alone.
+    s.observe_damage_since(first, axe)
+        .by_ability(Ab::SHADOW_WORD)
+        .assert_in(Interval::data("four beats of 17", 68..=68));
+    s.hero(warlock)
+        .use_item("item_refresher")
+        .until_cast()
+        .cast_on(Ab::SHADOW_WORD, axe)
+        .until_cast();
+    let second = s.checkpoint();
+    s.advance(2.2.s());
+    s.observe_damage_since(second, axe)
+        .by_ability(Ab::SHADOW_WORD)
+        .assert_in(Interval::data("eight or nine beats of 17", 136..=153));
 }

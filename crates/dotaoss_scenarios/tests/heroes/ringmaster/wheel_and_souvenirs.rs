@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot, Vec2};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::fx;
 
@@ -120,7 +120,7 @@ fn wheel_of_wonder_rank_sweep_mana_cd_sideways_knockback_mesmerize_phased_aura_e
         .by_ability(Ab::WHEEL_OF_WONDER)
         .assert_in(Interval::data(
             "L25R 650u Wheel deals R3 aura dmg at 580u (2 ticks = ~66)",
-            55..=76,
+            66..=66,
         ));
 }
 
@@ -156,4 +156,38 @@ fn wheel_of_wonder_full_aura_and_explosion_damage_matches_live_dota() {
             "R1 Wheel full aura+explosion = 315 (live 315 in 2 runs)",
             315..=315,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: whom the Wheel of Wonder draws in it draws to 24 units from itself, in live Dota 7029 no nearer than 175: from 350 units north of it Lina comes to rest 176 from it live and 21 in dotaoss"]
+fn wheel_of_wonder_draws_its_victim_no_nearer_than_a_hundred_seventy_five_units() {
+    let (mut s, [rm, lina]) = TestServer::arena([
+        Seat::rad(HeroId::RINGMASTER)
+            .level(12)
+            .learn(Ab::WHEEL_OF_WONDER, 2)
+            .passive(),
+        // Not held: a held hero turns back to the east on live, and then does not look at it.
+        Seat::dire(HeroId::LINA)
+            .offset(700, 350)
+            .facing(arena_east(700))
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+    s.hero(rm)
+        .cast_on(Ab::WHEEL_OF_WONDER, arena_east(700))
+        .until_cast();
+    s.advance(3.4.s());
+    // Controls: still under its spell, and drawn in.
+    s.observe(lina).silenced.assert_true();
+    s.observe(lina)
+        .pos
+        .assert_outside(arena_offset(700, 350), fx(150));
+    s.observe(lina).pos.assert_within(
+        arena_offset(700, 176),
+        Interval::data("175 units away, a frame of her walk", fx(0)..=fx(6)),
+    );
 }

@@ -298,8 +298,8 @@ fn surge_shard_trail_damage_slow_and_non_stacking() {
     s.observe_damage_since(m1, creep)
         .by_ability(Ab::SURGE)
         .assert_in(Interval::data(
-            "Non-stacking Shard Surge trail: 3..=4 beats of 20 by 1.8s (live 80, dotaoss 60; beat count pinned by surge_shard_trail_total_beats_on_crossed_creep)",
-            60..=80,
+            "Non-stacking Shard Surge trail: 4 beats of 20 by 1.8s",
+            80..=80,
         ));
 }
 

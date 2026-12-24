@@ -12,11 +12,13 @@ fn multishot_rank_sweep_mana_cd_waves_timeline_and_base_damage_only() {
     // Ranks 1..4 (Dota 7.42a build 7029):
     // Mana = 70 / 85 / 100 / 115, CD = 24 / 21 / 18 / 15s, 3 waves over 1.75s,
     // arrow_damage_pct = 80 / 100 / 120 / 140% of base attack damage (ignores Sacred Relic +55 bonus!).
-    for (rank, mana_cost, cd_s, pct) in [
-        (1u8, 70, 24u64, 80),
-        (2, 85, 21, 100),
-        (3, 100, 18, 120),
-        (4, 115, 15, 140),
+    // One arrow past Sven's 3 armor, of the least base damage (74) here and of the average (77.5)
+    // live: `multishot_arrows_deal_the_average_of_the_base_damage`.
+    for (rank, mana_cost, cd_s, least, average) in [
+        (1u8, 70, 24u64, 50, 53),
+        (2, 85, 21, 63, 66),
+        (3, 100, 18, 75, 79),
+        (4, 115, 15, 88, 92),
     ] {
         let (mut s, [drow, sven]) = drow_passive_vs_sven(7, &[(Ab::MULTISHOT, rank)], 400);
         s.hero(drow).item("item_relic").set_vitals(None, Some(200));
@@ -40,25 +42,23 @@ fn multishot_rank_sweep_mana_cd_waves_timeline_and_base_damage_only() {
             ));
 
         // 3-wave timeline: wave 1 hits by 0.55s, wave 2 by 1.2s, wave 3 by 2.2s!
-        let one_lo = 70 * pct * 82 / 10_000;
-        let one_hi = 82 * pct * 87 / 10_000;
         s.advance(0.55.s());
         s.observe_damage_since(m, sven)
             .by_ability(Ab::MULTISHOT)
-            .assert_in(Interval::data("Multishot wave 1 damage", one_lo..=one_hi));
+            .assert_in(Interval::data("Multishot wave 1 damage", least..=average));
         s.advance(0.65.s());
         s.observe_damage_since(m, sven)
             .by_ability(Ab::MULTISHOT)
             .assert_in(Interval::data(
                 "Multishot waves 1+2 damage",
-                (one_lo * 2)..=(one_hi * 2),
+                (least * 2)..=(average * 2),
             ));
         s.advance(1.1.s());
         s.observe_damage_since(m, sven)
             .by_ability(Ab::MULTISHOT)
             .assert_in(Interval::data(
                 "Multishot all 3 waves damage (Sacred Relic ignored)",
-                (one_lo * 3)..=(one_hi * 3),
+                (least * 3)..=(average * 3),
             ));
     }
 }
@@ -96,8 +96,8 @@ fn multishot_movespeed_talents_and_bypass_block() {
     s.observe_damage_since(m, sven)
         .by_ability(Ab::MULTISHOT)
         .assert_in(Interval::data(
-            "L20L+L25L 5 waves at 165% Multishot dmg (~1070)",
-            940..=1200,
+            "L20L+L25L: 5 waves at 165% of the least (1050) or the average (1075) base damage",
+            1050..=1075,
         ));
 
     // 2. Multishot bypasses physical damage block (Crimson Guard active blocks 75/hit, ignored by Multishot)!
@@ -115,10 +115,7 @@ fn multishot_movespeed_talents_and_bypass_block() {
     s2.advance(2.3.s());
     s2.observe_damage_since(m2, sven2)
         .by_ability(Ab::MULTISHOT)
-        .assert_in(Interval::data(
-            "Multishot bypasses Crimson Guard damage block (~214)",
-            180..=260,
-        ));
+        .assert_in(Interval::data("3 waves past Crimson Guard's block, of the least (195) or the average (204) base damage", 195..=204));
 }
 
 #[test]
@@ -159,8 +156,8 @@ fn multishot_frost_arrows_bonus_damage_pierces_bkb() {
     s.observe_damage_since(m, bkb_lina)
         .by_ability(Ab::MULTISHOT)
         .assert_in(Interval::data(
-            "BKB Lina: 3 arrows * 140% * (93..100.86 base + 30 Frost) * 100/123",
-            420..=447,
+            "BKB Lina: 3 arrows of the least (429) or the average (441) base damage, + 30 Frost",
+            429..=441,
         ));
 }
 
@@ -189,16 +186,16 @@ fn multishot_fan_arrow_bypasses_already_hit_front_target() {
     s.observe_damage_since(m, front)
         .by_ability(Ab::MULTISHOT)
         .assert_in(Interval::data(
-            "Front Sven: 3 arrows * 140% * (74..81.74) * 100/118",
-            263..=291,
+            "Front Sven: 3 arrows of the least (264) or the average (276) base damage",
+            264..=276,
         ));
     // Live Dota 7029: Pudge (13/6 armor) behind also takes one arrow per wave:
     // 3 * 1.4 * (74..81.74) * 100/113 = 275.0..303.8.
     s.observe_damage_since(m, behind)
         .by_ability(Ab::MULTISHOT)
         .assert_in(Interval::data(
-            "Behind Pudge: 3 arrows * 140% * (74..81.74) * 100/113",
-            275..=304,
+            "Behind Pudge: 3 arrows of the least (276) or the average (291) base damage",
+            276..=291,
         ));
 }
 
@@ -231,7 +228,7 @@ fn multishot_channels_and_lands_arrows_without_attacks() {
     s.advance(1.s());
     s.observe_damage_since(cast, sven)
         .by_ability(Ab::MULTISHOT)
-        .assert_gt(0);
+        .assert_in(Interval::data("3 arrows of R1: 129 of the least base damage, live 138 of the average (`multishot_arrows_deal_the_average_of_the_base_damage`)", 129..=138));
     s.observe_damage_since(cast, sven).by_attack().assert_eq(0);
 }
 
@@ -254,15 +251,20 @@ fn drow_multishot_allows_movement_at_sixty_five_percent_speed() {
             .learn(AbilityId::MULTISHOT, 1),
         Seat::dire(HeroId::AXE).at(ARENA_EAST),
     ]);
-    let (origin, base_speed) = (s.view(drow).pos, s.view(drow).move_speed);
+    // Control: her speed at rest.
+    s.observe(drow).move_speed.assert_eq(fx(310));
     s.hero(drow).cast_on(AbilityId::MULTISHOT, east(300));
     s.wait_for_effect(drow, EffectId::MULTISHOT_CHANNEL, 1.5.s());
     s.hero(drow).move_to(offset(0, 350));
     s.advance(200.ms());
 
-    let snap = s.view(drow);
-    assert!(snap.has_effect(EffectId::MULTISHOT_CHANNEL) && snap.pos != origin);
-    assert_eq!(snap.move_speed, base_speed.scale_pct(65));
+    s.observe(drow)
+        .has_effect(EffectId::MULTISHOT_CHANNEL)
+        .assert_true();
+    s.observe(drow).pos.assert_outside(ARENA, fx(1));
+    s.observe(drow)
+        .move_speed
+        .assert_ratio(310 * 65, 100, "65% of 310");
 }
 
 #[test]
@@ -276,16 +278,41 @@ fn drow_multishot_allows_dust_without_canceling_later_waves() {
     use dotaoss_testkit::DurationExt;
     use dotaoss_testkit::Seat;
 
-    let (mut s, [drow, axe]) = arena_all([
+    let (mut s, [drow, _]) = arena_all([
         Seat::rad(HeroId::DROW_RANGER)
             .at(ARENA)
             .learn(AbilityId::MULTISHOT, 1)
             .item("item_dust"),
         Seat::dire(HeroId::AXE).at(ARENA_EAST),
     ]);
-    let aim = s.view(axe).pos;
-    s.hero(drow).cast_on(AbilityId::MULTISHOT, aim);
+    s.hero(drow).cast_on(AbilityId::MULTISHOT, ARENA_EAST);
     s.wait_for_effect(drow, EffectId::MULTISHOT_CHANNEL, 1.5.s());
     s.hero(drow).use_item("item_dust").until_cast_within(1.s());
     s.expect_effect(drow, EffectId::MULTISHOT_CHANNEL);
+}
+
+#[test]
+#[ignore = "pv3 RED: Multishot takes the least base damage of Drow Ranger, live Dota 7029 its average: one arrow of 140% of 77.5 + 12 past 3 armor takes 107 HP live and 102 (140% of 74 + 12) in dotaoss"]
+fn multishot_arrows_deal_the_average_of_the_base_damage() {
+    // L7 Drow has 74..=81 base damage, 77.5 on average. An arrow of R4 deals 140% of that and of the
+    // 12 of R1 Frost Arrows, and 125.3 * 100 / 118 = 106.2 past Sven's 3 armor: 107 whole HP.
+    let (mut s, [drow, sven]) =
+        drow_passive_vs_sven(7, &[(Ab::MULTISHOT, 4), (Ab::FROST_ARROWS, 1)], 400);
+    s.hero(sven).item(ItemId::HEART);
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(drow)
+        .cast_on(Ab::MULTISHOT, arena_east(400))
+        .until_cast();
+    s.advance(0.55.s());
+    // Control: the first arrow has landed.
+    s.observe(sven)
+        .has_effect(Ef::FROST_ARROWS_SLOW)
+        .assert_true();
+    s.observe_damage_since(mark, sven)
+        .by_ability(Ab::MULTISHOT)
+        .assert_in(Interval::data(
+            "one arrow: 140% of 77.5 + 12, past 3 armor, in whole HP",
+            106..=107,
+        ));
 }

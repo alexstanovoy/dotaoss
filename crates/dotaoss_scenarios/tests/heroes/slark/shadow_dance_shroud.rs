@@ -212,7 +212,10 @@ fn dotaoss_bug_depth_shroud_leaves_invisible_status_clear() {
     s.observe(slark)
         .ability(Ab::DEPTH_SHROUD)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data(
+            "75 s cooldown, 0.2 s in",
+            74.7.s()..=74.9.s(),
+        ));
     s.observe(slark).invisible.assert_false();
 }
 

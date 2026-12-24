@@ -335,8 +335,8 @@ fn scepter_tree_volley_full_channel_throws_five_trees_not_six() {
 #[test]
 fn scepter_tree_volley_with_shard_adds_shard_50_bonus_damage() {
     // In-test control passing in both engines: Shard Tree Volley applies -35% MS slow (188.5 MS).
-    // Test: With Shard + R3 Grow + R4 Tree Grab, 1 Volley tree deals ~335 dmg live (+50 Shard bonus)
-    // vs ~291 dmg in dotaoss (omits Shard +50 bonus).
+    // With Shard + R3 Grow + R4 Tree Grab, 1 Volley tree deals ~335, 50 of it the Shard's (~291 without).
+    // The first tree lands anywhere in a third of a second on live, so it is waited for.
     let (mut s, [hero, lina]) = TestServer::arena([
         tiny()
             .level(18)
@@ -358,13 +358,13 @@ fn scepter_tree_volley_with_shard_adds_shard_50_bonus_damage() {
     s.hero(hero)
         .cast_on(Ab::TINY_TREE_CHANNEL, arena_east(500))
         .until_cast();
-    s.advance(900.ms());
+    s.wait_for_damage_on(hero, lina, 2.s());
     s.observe(lina).move_speed.assert_in(Interval::data(
         "Shard Tree Volley -35% MS slow (188.5 MS)",
         fx(187)..=fx(190),
     ));
     s.observe_damage_since(mk, lina).assert_in(Interval::data(
-        "single Shard Tree Volley tree impact (~335 live vs ~291 dotaoss)",
+        "single Shard Tree Volley tree impact, live 333..=338 in 4 runs",
         325..=355,
     ));
 }

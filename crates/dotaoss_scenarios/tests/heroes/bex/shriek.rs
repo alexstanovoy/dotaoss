@@ -199,7 +199,7 @@ fn bex_shriek_radial_mode_360_radius_gleipnir_and_travel_timeline() {
     s.advance(200.ms());
     s.observe_damage_since(m1, axe_east)
         .by_ability(Ab::BEX_SHRIEK)
-        .assert_in(Interval::data("Radial Shriek 1st wave at +200ms", 28..=32));
+        .assert_in(Interval::data("Radial Shriek 1st wave at +200ms", 30..=30));
 
     // By +1.5s total: both East & West take 8 radial waves (240); axe_edge at 590u (> 550u) takes 0!
     s.advance(1.3.s());

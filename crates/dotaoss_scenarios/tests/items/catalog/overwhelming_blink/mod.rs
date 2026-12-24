@@ -213,7 +213,7 @@ fn overwhelming_blink_damage_lockout_bkb_dispel_root_mute_and_illusion() {
         .by_item("item_overwhelming_blink")
         .assert_in(Interval::data(
             "OB instant magic damage reduced by BKB +60% MR (~36..40)",
-            35..=41,
+            38..=38,
         ));
 
     // 3. Wait past BKB, blink under Silence -> hits Zeus, then Lotus Orb basic-dispels debuff!
@@ -283,4 +283,39 @@ fn overwhelming_blink_hero_damage_sets_three_second_item_cooldown() {
             "Hero damage puts Overwhelming Blink on 3s CD",
             2.5.s()..=3.1.s(),
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Overwhelming Blink burns every half a second, live Dota 7029 once a second: 0.75 s after the landing live has dealt the 90 of the landing alone, dotaoss 94"]
+fn overwhelming_blink_burns_once_a_second() {
+    // L1 Pudge, 50 STR: 100 + 50% of it at once and 100% of it over 4.5 s, Magical, on L1 Lina.
+    let (mut s, [pudge, lina]) = arena_facing([
+        Seat::rad(Hero::PUDGE)
+            .item("item_overwhelming_blink")
+            .passive(),
+        Seat::dire(Hero::LINA)
+            .east(500)
+            .item("item_heart")
+            .passive(),
+    ]);
+    s.advance(1.6.s());
+    let mark = s.checkpoint();
+    s.hero(pudge)
+        .use_item_on("item_overwhelming_blink", arena_east(300))
+        .until_cast();
+    s.advance(100.ms());
+    let landing = || Interval::data("125 * 0.715 = 89.4", 89..=90);
+    // Control: the landing.
+    s.observe_damage_since(mark, lina)
+        .by_item("item_overwhelming_blink")
+        .assert_in(landing());
+    s.advance(650.ms());
+    s.observe_damage_since(mark, lina)
+        .by_item("item_overwhelming_blink")
+        .assert_in(landing());
+    // Control: a second's worth, 50 / 4.5 * 0.715 = 7.9, after a second.
+    s.advance(0.5.s());
+    s.observe_damage_since(mark, lina)
+        .by_item("item_overwhelming_blink")
+        .assert_in(Interval::data("89.4 + 7.9, each hit in whole HP", 97..=99));
 }

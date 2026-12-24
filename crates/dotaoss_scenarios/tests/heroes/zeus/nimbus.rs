@@ -333,9 +333,9 @@ fn nimbus_melee_destroys_in_4_hits_and_ranged_destroys_in_8_hits() {
 }
 
 #[test]
-fn nimbus_kill_grants_125_gold_and_zero_xp() {
-    // Dota 7.42a build 7029 (`npc_dota_zeus_cloud`): BountyGoldMin/Max = 125, BountyXP = 0.
-    // VScript oracle exports the XP assertion; gold is Rust-only.
+fn nimbus_kill_grants_zero_xp() {
+    // Dota 7.42a build 7029 (`npc_dota_zeus_cloud`): BountyXP = 0; its gold is beside this in
+    // `legacy_non_vscript.rs`.
     let (mut s, [z, axe]) = duel(
         me().level(12).scepter().east(-800),
         target_axe(200)
@@ -344,9 +344,7 @@ fn nimbus_kill_grants_125_gold_and_zero_xp() {
     );
     s.hero(z).cast_on(Ab::NIMBUS, arena_east(300)).until_cast();
     let cloud = s.summoned(z, Ab::NIMBUS, "npc_dota_zeus_cloud", 0);
-    let gold0 = s.player(axe).gold();
     let _ = s.hero(axe).attack(cloud);
     s.wait_for_death(cloud, 3.s());
     s.observe(axe).xp.assert_eq(0);
-    assert_eq!(s.player(axe).gold() - gold0, 125);
 }

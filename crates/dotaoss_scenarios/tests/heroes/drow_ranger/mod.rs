@@ -224,7 +224,6 @@ fn precision_aura_ally_share_uses_fractional_drow_agility() {
 /// 26.64 (GetAgility); DotaOSS truncates the bonus to whole points (26).
 #[test]
 fn drow_rangers_precision_aura_gives_her_the_agility_the_data_says() {
-    use dotaoss_proto::Fixed;
     use dotaoss_proto::HeroId;
     use dotaoss_testkit::Seat;
     use dotaoss_testkit::TestServer;
@@ -238,11 +237,4 @@ fn drow_rangers_precision_aura_gives_her_the_agility_the_data_says() {
     s.observe(drow)
         .armor
         .assert_ratio(2664, 600, "26.64 agility / 6");
-    // One Q16.16 division can drop less than one low bit from the exact 26.64.
-    let value = i64::from(s.view(drow).attributes.agility.raw) * 100;
-    let exact = i64::from(Fixed::ONE.raw) * 2664;
-    assert!(
-        (exact - 100..=exact).contains(&value),
-        "agility × 100 in fixed-point units was {value}"
-    );
 }

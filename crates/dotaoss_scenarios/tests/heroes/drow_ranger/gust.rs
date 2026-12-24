@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, offset,
+};
 
 use super::{drow_passive_vs_sven, fx};
 
@@ -198,4 +200,102 @@ fn drow_does_not_resume_her_attack_order_after_gust() {
     let gust = s.checkpoint();
     s.advance(3.s());
     s.observe_damage_since(gust, sven).by_attack().assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Gust interpolates the time of its push between 0.4 and 0.9 s, 0.68 s at 400 units, where live Dota 7029 pushes at 500 units a second (250 units in 0.5 s): 0.6 s after the cast live has Lina at rest at east(650), dotaoss still at east(611)"]
+fn gust_push_of_a_target_400_away_is_over_in_half_a_second() {
+    // KV: `knockback_distance_max` 450, `knockback_duration` 0.9 at R4. The push covers
+    // 450 * (1 - 400/900) = 250 units, and takes the same share of 0.9 s: 500 units a second.
+    let (mut s, [drow, lina]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER).level(12).learn(Ab::GUST, 4),
+        Seat::dire(HeroId::LINA).east(400),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    s.hero(drow).cast_on(Ab::GUST, arena_east(800)).until_cast();
+    s.advance(1.5.s());
+    // Controls: where the push ends, and the silence it brings.
+    s.observe(lina).silenced.assert_true();
+    s.observe(lina).pos.assert_within(
+        arena_east(650),
+        Interval::data(
+            "450 * (1 - 400/900) = 250 units, whole frames",
+            fx(0)..=fx(1),
+        ),
+    );
+
+    s.hero(lina).at(arena_east(400));
+    s.hero(drow).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(drow).cast_on(Ab::GUST, arena_east(800)).until_cast();
+    s.advance(0.6.s());
+    s.observe(lina).pos.assert_within(
+        arena_east(650),
+        Interval::data("250 units in 0.5 s, whole frames", fx(0)..=fx(1)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: a push over the ground ends where it is aimed and not when its time is up, and its target walks against it all along: 1.5 s after Gust live Dota 7029 has a Lina who walks against it back at (390, 45), dotaoss still at (520, 101)"]
+fn gust_push_holds_a_walking_target_and_lets_go_on_time() {
+    let (mut s, [drow, lina, walker]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER).level(12).learn(Ab::GUST, 4),
+        Seat::dire(HeroId::LINA).east(400),
+        Seat::dire(HeroId::LINA)
+            .offset(400, 100)
+            .facing(arena_offset(0, 100)),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    s.hero(drow).cast_on(Ab::GUST, arena_east(800)).until_cast();
+    s.hero(walker).move_to(arena_offset(-1500, 100));
+    s.advance(1.5.s());
+    // Control: the one who stands ends where the push is aimed.
+    s.observe(lina).pos.assert_within(
+        arena_east(650),
+        Interval::data(
+            "450 * (1 - 400/900) = 250 units, whole frames",
+            fx(0)..=fx(1),
+        ),
+    );
+    // The same 250 units, then 0.8 s of her walk of 290 units a second.
+    s.observe(walker).pos.assert_within(
+        arena_offset(390, 45),
+        Interval::data("live (390.3, 44.8), two frames of her walk", fx(0)..=fx(20)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: the push of Gust breaks a teleport, which in live Dota 7029 goes through: 3 s after it began Lina is home live, in dotaoss still at east(649)"]
+fn gust_push_does_not_break_a_teleport() {
+    let (mut s, [drow, lina]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER).level(12).learn(Ab::GUST, 4),
+        Seat::dire(HeroId::LINA).east(400).item("item_tpscroll"),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    let fountain = s.fountain_pos(lina.team());
+    s.hero(lina)
+        .refresh_hero(true, true)
+        .use_item_on("item_tpscroll", fountain);
+    s.advance(300.ms());
+    s.hero(drow).cast_on(Ab::GUST, arena_east(800)).until_cast();
+    s.advance(1.s());
+    // Control: the wave caught her.
+    s.observe(lina).silenced.assert_true();
+    s.observe(lina).pos.assert_within(
+        arena_east(650),
+        Interval::data("the end of the push", fx(0)..=fx(2)),
+    );
+    s.advance(3.s());
+    s.observe(lina)
+        .pos
+        .assert_outside(arena_east(650), fx(5000));
 }

@@ -139,7 +139,7 @@ fn avalanche_five_wave_timeline_boundary_and_l10r_range() {
     s.advance(600.ms());
     s.observe(inside).stunned.assert_true();
     s.observe_damage_since(mk, inside)
-        .assert_in(Interval::data("3 waves R1 Avalanche ~38.6", 36..=42));
+        .assert_in(Interval::data("3 waves R1 Avalanche ~38.6", 39..=39));
 
     s.advance(950.ms());
     s.observe(inside).stunned.assert_false();

@@ -234,7 +234,7 @@ fn cold_feet_lotus_dispel_sny_bkb_kaya_tp_interrupt_and_death_persist() {
         .by_ability(Ab::COLD_FEET)
         .assert_in(Interval::data(
             "Cold Feet + Kaya 2 beats through real BKB (2 * 42.5 * 1.08 * 0.291 = 26.7)",
-            25..=30,
+            26..=27,
         ));
 
     // 4. SnY (16% SR) shortens R4 3.0s freeze to 2.52s, survives AA death, AND freeze interrupts TP Scroll!
@@ -409,15 +409,15 @@ fn ice_vortex_gleipnir_no_drag_bkb_undispellable_and_death_persist() {
     s.observe_damage_since(m, sven)
         .by_ability(Ab::ICE_VORTEX)
         .assert_in(Interval::data(
-            "2 Ice Vortex pulses at +2.5s (2 * 40 * 0.876 = 70.1; live 72, dotaoss 70)",
-            68..=74,
+            "2 Ice Vortex pulses at +2.5s of 40 * 0.876 = 35.04, 36 each",
+            72..=72,
         ));
     s.observe(sven).pos.assert_eq(arena_east(400));
     s.observe_damage_since(m, bkb_foe)
         .by_ability(Ab::ICE_VORTEX)
         .assert_in(Interval::data(
             "2 Ice Vortex pulses on BKB Axe (2 * 40 * 0.291 = 23.3)",
-            22..=26,
+            24..=24,
         ));
 
     // Undispellable by Strong Dispel!
@@ -444,7 +444,7 @@ fn ice_vortex_gleipnir_no_drag_bkb_undispellable_and_death_persist() {
         .by_ability(Ab::ICE_VORTEX)
         .assert_in(Interval::data(
             "Single Gleipnir vortex keeps pulsing on outside_foe after AA death (40 * 0.876 = 35)",
-            33..=38,
+            36..=36,
         ));
 }
 
@@ -565,7 +565,7 @@ fn ice_vortex_overlapping_vortices_do_not_stack_dps() {
         .by_ability(Ab::ICE_VORTEX)
         .assert_in(Interval::data(
             "Single R4 Ice Vortex control (1 pulse = 40 * 0.876 = 35.04)",
-            33..=38,
+            36..=36,
         ));
 
     // Cast a second overlapping R4 Ice Vortex at the exact same spot; over the next 1.0s, live Dota
@@ -580,23 +580,21 @@ fn ice_vortex_overlapping_vortices_do_not_stack_dps() {
     s.observe_damage_since(m2, sven)
         .by_ability(Ab::ICE_VORTEX)
         .assert_in(Interval::data(
-            "Overlapping R4 Ice Vortices do not stack DPS (1 pulse = 35..36 in 1.0s)",
-            33..=40,
+            "Overlapping R4 Ice Vortices do not stack DPS (1 pulse in 1.0s)",
+            36..=36,
         ));
 }
 
 #[test]
 fn cold_feet_odd_dps_on_zero_mr_creep_and_ice_blast_gleipnir_radius() {
-    // 1. R1 Cold Feet (25 DPS over 4.0s = 8 half-second beats on 0% MR melee creep:
-    //    live Dota 7029 deals 96 = 8*12, dotaoss deals 100 = 4*12 + 4*13).
-    // 2. Gleipnir (+60 AoE) widens Ice Blast explosion radius_min (300 -> 360):
-    //    tracer flies 0.3s (~450..500u east) -> bare radius ~315+24=339, Gleipnir ~375+24=399.
-    //    outside_foe at east(870) is 370..420u east of detonation -> misses bare, hits with Gleipnir!
+    // 1. R1 Cold Feet: 25 a second for 4 s, 8 beats of 12 on a melee creep of 0% MR.
+    // 2. Gleipnir (+60 AoE) widens Ice Blast: one let go 0.3 s in reaches a hero 760 units away
+    //    without it and one 880 away with it, so one at 850 tells the two apart.
     let (mut s, [aa, outside_foe]) = TestServer::arena([
         Seat::rad(HeroId::ANCIENT_APPARITION)
             .level(18)
             .skills(&[(Ab::COLD_FEET, 1), (Ab::ICE_BLAST, 1)]),
-        Seat::dire(HeroId::SVEN).east(870).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).east(850).item(ItemId::HEART),
     ])
     .passive()
     .build();
@@ -613,11 +611,11 @@ fn cold_feet_odd_dps_on_zero_mr_creep_and_ice_blast_gleipnir_radius() {
     s.observe_damage_since(m, creep)
         .by_ability(Ab::COLD_FEET)
         .assert_in(Interval::data(
-            "R1 Cold Feet 8 beats on 0% MR creep: live 8 * 12 = 96 / dotaoss 4 * 12 + 4 * 13 = 100 (pinned RED)",
-            96..=100,
+            "R1 Cold Feet: 8 beats of 12 on a creep of 0% MR",
+            96..=96,
         ));
 
-    // Bare Ice Blast released after 0.3s (~450..500u east, radius ~315 + 24 = 339): misses east(870)!
+    // Control: without Gleipnir it misses.
     s.hero(aa)
         .cast_on(Ab::ICE_BLAST, arena_east(600))
         .until_cast();
@@ -628,8 +626,8 @@ fn cold_feet_odd_dps_on_zero_mr_creep_and_ice_blast_gleipnir_radius() {
         .has_effect(Ef::ICE_BLAST)
         .assert_false();
 
-    // With Gleipnir (+60 AoE -> ~375 + 24 = 399): hits east(870)!
     s.hero(aa).item("item_gungir").refresh_hero(true, true);
+    s.advance(200.ms());
     s.hero(aa)
         .cast_on(Ab::ICE_BLAST, arena_east(600))
         .until_cast();
@@ -638,5 +636,46 @@ fn cold_feet_odd_dps_on_zero_mr_creep_and_ice_blast_gleipnir_radius() {
     s.advance(1.1.s());
     s.observe(outside_foe)
         .has_effect(Ef::ICE_BLAST)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: a Cold Feet cast again on its victim starts over, where live Dota 7029 lets the first run on: 4.3 s after the first cast live has frozen him (true), dotaoss has not (false)"]
+fn cold_feet_cast_again_on_its_victim_does_not_start_it_over() {
+    // R4: 85 a second for 4 s, then the freeze.
+    let (mut s, [aa, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ANCIENT_APPARITION)
+            .level(12)
+            .learn(Ab::COLD_FEET, 4)
+            .item("item_refresher"),
+        Seat::dire(HeroId::SVEN).east(400).item(ItemId::HEART),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    s.hero(aa).cast_on(Ab::COLD_FEET, sven).until_cast();
+    s.advance(1.5.s());
+    s.hero(aa)
+        .use_item("item_refresher")
+        .until_cast()
+        .cast_on(Ab::COLD_FEET, sven)
+        .until_cast();
+    s.advance(1.5.s());
+    // Controls: the second cast went off, and he is not frozen yet.
+    s.observe(aa)
+        .ability(Ab::COLD_FEET)
+        .cooldown
+        .assert_in(Interval::data(
+            "R4 9 s cooldown, begun again 1.5 s ago, live in steps of 0.1 s",
+            7.4.s()..=7.7.s(),
+        ));
+    s.observe(sven)
+        .has_effect(Ef::COLD_FEET_FREEZE)
+        .assert_false();
+    // 4 s after the first cast, at most 3 s after the second.
+    s.advance(1.3.s());
+    s.observe(sven)
+        .has_effect(Ef::COLD_FEET_FREEZE)
         .assert_true();
 }

@@ -63,15 +63,15 @@ fn malefice_rank_sweep_mana_cd_range_damage_stun_and_timeline() {
                 (2 * post_mr_dmg - 2)..=(2 * post_mr_dmg + 2),
             ));
 
-        // Proc 3 (t=4.15s): 3 * post_mr_dmg; expired by t=5.25s!
-        s.advance(2.0.s());
+        // Proc 3 (t=4s, late by a few ticks in one live run of 8): 3 * post_mr_dmg; expired by t=5.25s!
+        s.advance(2.3.s());
         s.observe_damage_since(m, pudge)
             .by_ability(Ab::MALEFICE)
             .assert_in(Interval::data(
                 "Malefice procs 1..3",
                 (3 * post_mr_dmg - 2)..=(3 * post_mr_dmg + 2),
             ));
-        s.advance(1.1.s());
+        s.advance(800.ms());
         s.observe(pudge)
             .has_effect(Ef::ENIGMA_MALEFICE)
             .assert_false();
@@ -260,4 +260,38 @@ fn malefice_keeps_ticking_after_enigma_dies() {
             "2 Malefice instances after Enigma's death = 2 * 73",
             146..=146,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: a Malefice cast again on its victim starts over with a beat of its own, where live Dota 7029 only makes it last longer: 0.2 s after the second cast live has dealt 73, dotaoss 146"]
+fn malefice_cast_again_on_its_victim_keeps_its_beat() {
+    // R4: 100 Magical on L1 Pudge (27% MR) = 73, at once and every 2 s.
+    let (mut s, [enigma, pudge]) = enigma_passive_vs_pudge(12, &[(Ab::MALEFICE, 4)], 400);
+    s.hero(pudge).item(ItemId::HEART);
+    s.hero(enigma).item("item_refresher");
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(enigma).cast_on(Ab::MALEFICE, pudge).until_cast();
+    s.advance(500.ms());
+    // Control: the first beat comes with the first cast.
+    s.observe_damage_since(mark, pudge)
+        .by_ability(Ab::MALEFICE)
+        .assert_eq(73);
+    s.hero(enigma)
+        .use_item("item_refresher")
+        .until_cast()
+        .cast_on(Ab::MALEFICE, pudge)
+        .until_cast();
+    s.advance(200.ms());
+    // Control: the second cast went off.
+    s.observe(enigma)
+        .ability(Ab::MALEFICE)
+        .cooldown
+        .assert_in(Interval::data(
+            "R4 14 s cooldown, begun again 0.2 s ago",
+            13.6.s()..=13.9.s(),
+        ));
+    s.observe_damage_since(mark, pudge)
+        .by_ability(Ab::MALEFICE)
+        .assert_eq(73);
 }

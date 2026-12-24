@@ -532,8 +532,8 @@ fn bex_madness_debuff_states_ms_melee_range_min_and_as_cadence() {
     s.observe_damage_since(m, lina)
         .by_ability(Ab::BEX_MADNESS)
         .assert_in(Interval::data(
-            "2.5s Mad window 3-4 hits on Lina",
-            260..=450,
+            "3 blows of 112 live and 4 in dotaoss (`bex_madness_takes_a_second_to_strike`)",
+            336..=445,
         ));
 }
 
@@ -1034,4 +1034,35 @@ fn bex_madness_ethereal_ally_is_skipped_for_self_attack() {
             "Mad Axe self-attacks while Lina Ethereal: 2..=3 self-hits x 114 (hit-count jitter seen live: 228/342/342)",
             228..=342,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: whom Madness takes strikes 6 ticks later in dotaoss, in live Dota 7029 only 29 or 30: half a second in Axe has dealt Lina 0 live and 112 in dotaoss"]
+fn bex_madness_takes_a_second_to_strike() {
+    let (mut s, [bex, axe, lina]) = TestServer::arena([
+        Seat::rad(HeroId::BEX).level(10).item("item_moon_shard"),
+        Seat::dire(HeroId::AXE)
+            .east(220)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LINA).east(770).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    land_hits(&mut s, bex, axe, 13);
+    let mad = s.checkpoint();
+    s.observe(axe)
+        .has_effect(Ef::BEX_MADNESS_DEBUFF)
+        .assert_true();
+    s.advance(500.ms());
+    s.observe_damage_since(mad, lina)
+        .by_ability(Ab::BEX_MADNESS)
+        .assert_eq(0);
+    // Control: from then on both strike every 19 ticks, one blow in this window.
+    s.advance(800.ms());
+    let later = s.checkpoint();
+    s.advance(600.ms());
+    s.observe_damage_since(later, lina)
+        .by_ability(Ab::BEX_MADNESS)
+        .assert_in(Interval::data("one blow", 111..=112));
 }

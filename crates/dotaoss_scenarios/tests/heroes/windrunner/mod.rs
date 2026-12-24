@@ -1106,7 +1106,7 @@ fn windrunner_focusfire_cancel_stays_hidden_and_does_not_stop_focusfire() {
     s.advance(0.7.s());
     s.observe(wr).has_effect(Ef::FOCUSFIRE).assert_true();
     s.observe_damage_since(m_on, foe).assert_in(Interval::data(
-        "1..2 Focus Fire hits in 0.7 s (first hit 0.4..0.7 s after cast), 74..84 per hit",
+        "one Focus Fire hit in 0.7 s live and two in dotaoss (`windrunner_focusfire_draws_its_first_arrow`), 74..84 each",
         74..=168,
     ));
 
@@ -1301,3 +1301,55 @@ fn windrunner_focusfire_attack_interval_keeps_fractional_ticks() {
 }
 
 mod legacy_non_vscript;
+
+#[test]
+#[ignore = "pv3 RED: the draw of a Powershot scales the time of its slow, which live Dota 7029 keeps whole (3 s): 2.4 s after an arrow drawn for half a second live still slows (true), dotaoss does not (false)"]
+fn windrunner_powershot_slows_for_its_whole_time_however_short_the_draw() {
+    // KV: `slow_duration` 3; the draw scales the damage and the slow, not its time.
+    let (mut s, [wr, sven]) = arena_passive([
+        me().level(12).learn(Ab::POWERSHOT, 4),
+        Seat::dire(Hero::SVEN).east(600).item(Item::HEART),
+    ]);
+    s.advance(100.ms());
+    s.hero(wr)
+        .cast_on(Ab::POWERSHOT, arena_east(600))
+        .until_cast();
+    s.advance(0.5.s());
+    s.hero(wr).stop().hold();
+    s.wait_for_damage_on(wr, sven, 1.s());
+    s.advance(0.1.s());
+    // Control: it slows.
+    s.observe(sven).has_effect(Ef::POWERSHOT_SLOW).assert_true();
+    s.advance(2.3.s());
+    s.observe(sven).has_effect(Ef::POWERSHOT_SLOW).assert_true();
+    s.advance(1.s());
+    // Control: and ends.
+    s.observe(sven)
+        .has_effect(Ef::POWERSHOT_SLOW)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: the first arrow of Focus Fire leaves without a draw, in live Dota 7029 it is drawn like any other: at 450 units it lands 11 ticks after the cast in dotaoss (74 taken half a second in) and 18 to 20 live (0)"]
+fn windrunner_focusfire_draws_its_first_arrow() {
+    let (mut s, [wr, foe]) = duel(
+        me().level(18).learn(Ab::FOCUSFIRE, 3),
+        lina_at(450).items([Item::HEART; 4]),
+    );
+    let mark = s.checkpoint();
+    s.hero(wr)
+        .cast_on(Ab::FOCUSFIRE, foe)
+        .until_effect(wr, Ef::FOCUSFIRE);
+    s.advance(466.ms());
+    s.observe(wr).has_effect(Ef::FOCUSFIRE).assert_true();
+    s.observe_damage_since(mark, foe).assert_eq(0);
+    // Control: from the second arrow on both keep the same pace.
+    s.advance(534.ms());
+    let steady = s.checkpoint();
+    s.advance(1.s());
+    s.observe_damage_since(steady, foe)
+        .assert_in(Interval::data(
+            "4 or 5 arrows of 74..84 in a second",
+            296..=420,
+        ));
+}

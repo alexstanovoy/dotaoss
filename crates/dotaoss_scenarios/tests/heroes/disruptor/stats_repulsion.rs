@@ -353,3 +353,56 @@ fn disruptor_electromagnetic_repulsion_post_barrier_blade_mail_heartstopper_self
             4.0.s()..=5.0.s(),
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Electromagnetic Repulsion throws its victim to the rim of its radius, live Dota 7029 50 units past it: Lina comes to rest at east(450) live and at east(400) in dotaoss"]
+fn disruptor_electromagnetic_repulsion_carries_its_victim_fifty_past_its_radius() {
+    let (mut s, [disr, lina]) = TestServer::arena([
+        Seat::rad(HeroId::DISRUPTOR).level(12).item(ItemId::HEART),
+        Seat::dire(HeroId::LINA).east(200),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    s.hit(lina, disr, 400, DamageKind::Pure);
+    s.advance(500.ms());
+    // Control: it fires.
+    s.observe(disr)
+        .ability(Ab::ELECTROMAGNETIC_REPULSION)
+        .cooldown
+        .assert_in(Interval::data(
+            "5 s cooldown, half a second in, live in steps of 0.1 s",
+            4.5.s()..=4.7.s(),
+        ));
+    s.observe(lina).pos.assert_within(
+        arena_east(450),
+        Interval::data("400 radius + 50, whole frames", fx(0)..=fx(1)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: the push of Electromagnetic Repulsion breaks a teleport, which in live Dota 7029 goes through: 3 s after it began Lina is home live, in dotaoss still at east(400)"]
+fn disruptor_electromagnetic_repulsion_does_not_break_a_teleport() {
+    let (mut s, [disr, lina]) = TestServer::arena([
+        Seat::rad(HeroId::DISRUPTOR).level(12).item(ItemId::HEART),
+        Seat::dire(HeroId::LINA).east(200).item("item_tpscroll"),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    let fountain = s.fountain_pos(lina.team());
+    s.hero(lina)
+        .refresh_hero(true, true)
+        .use_item_on("item_tpscroll", fountain);
+    s.advance(300.ms());
+    s.hit(lina, disr, 400, DamageKind::Pure);
+    s.advance(500.ms());
+    // Control: it has thrown her back.
+    s.observe(lina).pos.assert_outside(arena_east(200), fx(150));
+    s.advance(3.5.s());
+    s.observe(lina)
+        .pos
+        .assert_outside(arena_east(200), fx(5000));
+}

@@ -39,7 +39,7 @@ fn warlock_base_stats_and_eldritch_summoning_l1_imp_explosion() {
     ));
     s.observe(warlock)
         .attack_damage
-        .assert_in(Interval::data("L1 Warlock avg dmg 32 + 25 = 57", 52..=62));
+        .assert_in(Interval::data("L1 Warlock avg dmg 32 + 25 = 57", 57..=57));
     s.observe(warlock)
         .ability(Ab::ELDRITCH_SUMMONING)
         .level

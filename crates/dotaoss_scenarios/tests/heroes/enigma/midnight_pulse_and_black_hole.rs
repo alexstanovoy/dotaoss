@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, offset,
+};
 
 use super::{enigma_passive_vs_pudge, fx};
 
@@ -355,4 +357,33 @@ fn midnight_pulse_keeps_pulsing_after_enigma_dies() {
             "4 Midnight Pulse ticks after Enigma's death = 4 * 88",
             352..=352,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Black Hole draws its victims in without the turn of pull_rotate_speed: 2 s in live Dota 7029 has a Lina drawn in from east(450) at (373, 56), dotaoss at (389, 0)"]
+fn black_hole_swirls_its_victims_around_its_centre() {
+    // KV: `pull_speed` 30, `pull_rotate_speed` 0.25.
+    let (mut s, [enigma, lina]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA).level(12).learn(Ab::BLACK_HOLE, 2),
+        Seat::dire(HeroId::LINA).east(450),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    s.hero(enigma)
+        .cast_on(Ab::BLACK_HOLE, arena_east(275))
+        .until_cast();
+    s.advance(2.s());
+    s.observe(lina).stunned.assert_true();
+    // Control: the pull towards the centre.
+    s.observe(lina).pos.assert_outside(arena_east(275), fx(108));
+    s.observe(lina).pos.assert_within(
+        arena_east(275),
+        Interval::data("175 - 30 a second", fx(0)..=fx(118)),
+    );
+    s.observe(lina).pos.assert_within(
+        arena_offset(375, 55),
+        Interval::data("the swirl", fx(0)..=fx(6)),
+    );
 }

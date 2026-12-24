@@ -101,7 +101,7 @@ fn bex_howling_mass_all_ranks_barrier_duration_cd_l15l_and_undispellable() {
 #[test]
 fn bex_howling_mass_chew_aura_ranks_mid_beat_timeline_radius_and_gleipnir() {
     // Chew aura: damage_tick_rate = 0.25s, DPS 100/140/180 (25/35/45 per tick), damage_radius = 250 (+60 Gleipnir = 310).
-    // Measure at STRICTLY MID-BEAT times (never near 0.25s multiples!): 0.37s (1-2 ticks), 0.87s (3-4 ticks), 1.37s (5-6 ticks).
+    // Read between the beats: 2 ticks by 0.37s (at 0 and 0.25s), 4 by 0.87s, 6 by 1.37s.
     let (mut s, [bex, axe_in, axe_edge]) = TestServer::arena([
         Seat::rad(HeroId::BEX)
             .level(18)
@@ -115,31 +115,31 @@ fn bex_howling_mass_chew_aura_ranks_mid_beat_timeline_radius_and_gleipnir() {
     .passive()
     .build();
 
-    // R1 (25/tick -> ~18.4/tick on Axe): over 1.37s after transform -> 5 ticks = ~92 (or 6 ticks if t=0 = ~110)
+    // R1 (25/tick -> ~18.4/tick on Axe): 19 each: 38, 76, 114
+    let m1 = s.checkpoint();
     s.hero(bex).cast(Ab::BEX_HOWLING_MASS).until_cast();
     s.wait_for_effect_end(bex, Ef::BEX_HOWLING_MASS_TRANSFORM, 1.5.s());
     s.hero(bex).root_self(3.s());
-    let m1 = s.checkpoint();
     s.advance(0.37.s());
     s.observe_damage_since(m1, axe_in)
         .by_ability(Ab::BEX_HOWLING_MASS)
         .assert_in(Interval::data(
-            "R1 chew aura at 0.37s spans [dotaoss 19 = 1 tick, live 38 = 2 ticks]: t=0 tick pinned by RED bex_howling_mass_chew_aura_ticks_at_transform_end",
-            19..=38,
+            "R1 chew aura at 0.37s: 2 ticks of 19",
+            38..=38,
         ));
     s.advance(0.50.s()); // 0.87s total
     s.observe_damage_since(m1, axe_in)
         .by_ability(Ab::BEX_HOWLING_MASS)
         .assert_in(Interval::data(
-            "R1 chew aura at 0.87s spans [dotaoss 57 = 3 ticks, live 76 = 4 ticks]: t=0 tick pinned by RED bex_howling_mass_chew_aura_ticks_at_transform_end",
-            57..=76,
+            "R1 chew aura at 0.87s: 4 ticks of 19",
+            76..=76,
         ));
     s.advance(0.50.s()); // 1.37s total
     s.observe_damage_since(m1, axe_in)
         .by_ability(Ab::BEX_HOWLING_MASS)
         .assert_in(Interval::data(
-            "R1 chew aura at 1.37s spans [dotaoss 95 = 5 ticks, live 114 = 6 ticks]: t=0 tick pinned by RED bex_howling_mass_chew_aura_ticks_at_transform_end",
-            95..=114,
+            "R1 chew aura at 1.37s: 6 ticks of 19",
+            114..=114,
         ));
     // axe_edge at 290u (> 250+24 hull = 274u) takes 0 bare!
     s.observe_damage_since(m1, axe_edge).assert_eq(0);
@@ -152,22 +152,22 @@ fn bex_howling_mass_chew_aura_ranks_mid_beat_timeline_radius_and_gleipnir() {
         .item("item_gungir")
         .refresh_hero(true, true);
     s.advance(100.ms());
+    let m3 = s.checkpoint();
     s.hero(bex).cast(Ab::BEX_HOWLING_MASS).until_cast();
     s.wait_for_effect_end(bex, Ef::BEX_HOWLING_MASS_TRANSFORM, 1.5.s());
     s.hero(bex).root_self(2.s());
-    let m3 = s.checkpoint();
     s.advance(1.37.s());
     s.observe_damage_since(m3, axe_in)
         .by_ability(Ab::BEX_HOWLING_MASS)
         .assert_in(Interval::data(
-            "R3 chew aura at 1.37s spans [dotaoss 165 = 5 ticks, live 198 = 6 ticks]: t=0 tick pinned by RED bex_howling_mass_chew_aura_ticks_at_transform_end",
-            165..=198,
+            "R3 chew aura at 1.37s: 6 ticks of 33",
+            198..=198,
         ));
     s.observe_damage_since(m3, axe_edge)
         .by_ability(Ab::BEX_HOWLING_MASS)
         .assert_in(Interval::data(
-            "R3 chew aura + Gleipnir hits 290u, spans [dotaoss 165, live 198]: t=0 tick pinned by RED bex_howling_mass_chew_aura_ticks_at_transform_end",
-            165..=198,
+            "R3 chew aura + Gleipnir reaches 290u: 6 ticks of 33",
+            198..=198,
         ));
 }
 
@@ -189,10 +189,10 @@ fn bex_howling_mass_chew_aura_ticks_at_transform_end() {
     .passive()
     .build();
 
+    // The window opens before the first beat, which falls on the tick the transform ends.
+    let m0 = s.checkpoint();
     s.hero(bex).cast(Ab::BEX_HOWLING_MASS).until_cast();
     s.wait_for_effect_end(bex, Ef::BEX_HOWLING_MASS_TRANSFORM, 1.5.s());
-    // The window opens before the root, which takes a tick of its own.
-    let m0 = s.checkpoint();
     s.hero(bex).root_self(3.s());
     s.advance(0.37.s());
     let m1 = s.checkpoint();
@@ -425,8 +425,8 @@ fn bex_howling_mass_shard_retaliation_does_not_carry_over_excess_damage() {
     let m0 = s.checkpoint();
     s.advance(3.s());
     s.observe_damage_since(m0, axe).assert_in(Interval::data(
-        "Control (proxy validity): Horror #0 reaches and hits Axe within 3.0s, 1..=2 hits x 26..27 (live 54 = 2 hits in 2 runs)",
-        26..=54,
+        "Control (proxy validity): Horror #0 reaches and hits Axe within 3.0s, 1..=3 hits x 26..27 (live 54 and 81 in 3 runs)",
+        26..=81,
     ));
     s.hero(bex).stun(h0, 10.s());
     s.advance(200.ms());
@@ -651,4 +651,30 @@ fn bex_engorge_force_staff_pushes_full_600_with_swallowed_victim() {
     s.observe(axe)
         .has_effect(Ef::BEX_ENGORGE_VICTIM)
         .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: a Howling Mass that nobody steers is pushed straight on for all of its time, where in live Dota 7029 it comes to rest about 500 units away: 12 s after the cast live has Bex at east(503), dotaoss at east(2512)"]
+fn bex_howling_mass_without_an_order_comes_to_rest() {
+    let (mut s, [bex, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BEX)
+            .level(18)
+            .learn(Ab::BEX_HOWLING_MASS, 3),
+        Seat::dire(HeroId::AXE).east(3000),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    s.hero(bex).cast(Ab::BEX_HOWLING_MASS).until_cast();
+    s.advance(12.s());
+    s.observe(bex).phased.assert_true();
+    s.observe(axe).alive.assert_true();
+    s.observe(bex).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "the 500 units it swings about, live 487..=506 in 3 runs",
+            fx(0)..=fx(520),
+        ),
+    );
 }

@@ -131,7 +131,7 @@ fn ion_shell_enemy_bearer_two_shells_stack_and_summon_bearer() {
         .by_ability(Ab::ION_SHELL)
         .assert_in(Interval::data(
             "Two Ion Shells stacking: ~10 beats * 18 = 180",
-            162..=198,
+            180..=180,
         ));
     s.hero(d).destroy(creep2);
 
@@ -366,7 +366,7 @@ fn ion_shell_bkb_ally_and_bkb_enemy_behavior() {
         .by_ability(Ab::ION_SHELL)
         .assert_in(Interval::data(
             "5 Ion Shell beats vs BKB L10 Pudge (~5/beat)",
-            23..=30,
+            30..=30,
         ));
 
     // Casting Ion Shell directly on BKB'd enemy Pudge IS accepted in 7.42a: verify whether the

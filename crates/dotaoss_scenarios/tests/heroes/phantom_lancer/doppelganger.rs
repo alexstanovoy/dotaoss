@@ -52,7 +52,10 @@ fn pl_doppelganger_all_ranks_cd_vanish_dispel_illusions_and_talents() {
     s.observe(pl).invulnerable.assert_false();
     s.observe(pl).pos.assert_within(
         dest,
-        Interval::data("Doppelganger 325u target_aoe", fx(0)..=fx(325)),
+        Interval::data(
+            "325 target_aoe and a step to a free cell",
+            fx(0)..=fx(325 + 24),
+        ),
     );
 
     // Verify both Doppelganger illusions spawn alive! (100% vs 600% dmg-taken pair verified in legacy_non_vscript.)
@@ -104,7 +107,10 @@ fn pl_doppelganger_all_ranks_cd_vanish_dispel_illusions_and_talents() {
     s.advance(1.3.s());
     s.observe(pl).pos.assert_within(
         target_680,
-        Interval::data("L10L 700u Doppelganger landing", fx(0)..=fx(325)),
+        Interval::data(
+            "325 target_aoe and a step to a free cell, live up to 342",
+            fx(0)..=fx(325 + 24),
+        ),
     );
     let _ = (ItemId::HEART, arena_east(0));
 }

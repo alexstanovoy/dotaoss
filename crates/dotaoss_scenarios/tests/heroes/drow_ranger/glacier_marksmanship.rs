@@ -318,5 +318,37 @@ fn dotaoss_bug_glacier_waits_for_its_cast_point() {
     s.observe(drow)
         .ability(Ab::GLACIER)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data(
+            "25 s cooldown, 0.1 s after the cast point",
+            24.8.s()..=24.9.s(),
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: the push of Glacier breaks a teleport, which in live Dota 7029 goes through: 3 s after it began Lina is home live, in dotaoss still at east(375)"]
+fn glacier_push_does_not_break_a_teleport() {
+    let (mut s, [drow, lina]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER).level(12).shard(),
+        Seat::dire(HeroId::LINA).east(150).item("item_tpscroll"),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    let fountain = s.fountain_pos(lina.team());
+    s.hero(lina)
+        .refresh_hero(true, true)
+        .use_item_on("item_tpscroll", fountain);
+    s.advance(300.ms());
+    s.hero(drow).cast(Ab::GLACIER).until_cast();
+    s.advance(500.ms());
+    // Control: it has thrown her 225 units back.
+    s.observe(lina).pos.assert_within(
+        arena_east(375),
+        Interval::data("the end of the push", fx(0)..=fx(2)),
+    );
+    s.advance(3.5.s());
+    s.observe(lina)
+        .pos
+        .assert_outside(arena_east(375), fx(5000));
 }

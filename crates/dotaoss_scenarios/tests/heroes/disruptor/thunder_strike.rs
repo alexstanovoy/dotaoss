@@ -365,3 +365,38 @@ fn disruptor_thunder_strike_refresher_recast_refreshes_not_stacks() {
             85..=91,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: a Thunder Strike cast again on its victim starts over with a strike of its own, where live Dota 7029 only makes it last longer: 0.2 s after the second cast live has dealt 88, dotaoss 176"]
+fn disruptor_thunder_strike_cast_again_on_its_victim_keeps_its_beat() {
+    // R4: 120 Magical on L1 Axe, at once and every 2 s.
+    let (mut s, [disr, foe]) = disruptor_passive_vs_axe(10, &[(Ab::THUNDER_STRIKE, 4)], 350);
+    s.hero(disr).item("item_refresher");
+    s.hero(foe).item(ItemId::HEART);
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(disr).cast_on(Ab::THUNDER_STRIKE, foe).until_cast();
+    s.advance(500.ms());
+    let one = || Interval::data("120 past Axe's 26.75% MR", 87..=89);
+    // Control: the first strike comes with the first cast.
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::THUNDER_STRIKE)
+        .assert_in(one());
+    s.hero(disr)
+        .use_item("item_refresher")
+        .until_cast()
+        .cast_on(Ab::THUNDER_STRIKE, foe)
+        .until_cast();
+    s.advance(200.ms());
+    // Control: the second cast went off.
+    s.observe(disr)
+        .ability(Ab::THUNDER_STRIKE)
+        .cooldown
+        .assert_in(Interval::data(
+            "R4 9 s cooldown, begun again 0.2 s ago",
+            8.6.s()..=8.9.s(),
+        ));
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::THUNDER_STRIKE)
+        .assert_in(one());
+}

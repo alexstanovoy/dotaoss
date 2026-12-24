@@ -39,7 +39,7 @@ fn spirits_ranks_1_to_4_damage_mana_cd_l15r_creep_touches_and_bkb() {
         .by_ability(Ab::WISP_SPIRITS)
         .assert_in(Interval::data(
             "R1 5 Spirits explode on Pudge (~119)",
-            105..=130,
+            120..=120,
         ));
 
     // Bring Pudge back (at east(425)) & verify R2 (100 mana, 50 hero dmg), R3 (110 mana, 70 hero dmg),
@@ -108,7 +108,7 @@ fn spirits_ranks_1_to_4_damage_mana_cd_l15r_creep_touches_and_bkb() {
         .by_ability(Ab::WISP_SPIRITS)
         .assert_in(Interval::data(
             "R4+L15R 5 Spirits vs BKB Pudge (40% Magical ~200)",
-            180..=220,
+            200..=200,
         ));
 }
 
@@ -205,7 +205,7 @@ fn spirits_retain_selected_orbit_radius_across_expiry_and_recast() {
         .by_ability(Ab::WISP_SPIRITS)
         .assert_in(Interval::data(
             "Recast Spirits retain 200u orbit -> hit Axe at 200u",
-            250..=420,
+            360..=360,
         ));
     s.observe_damage_since(m_recast, far)
         .by_ability(Ab::WISP_SPIRITS)
@@ -280,7 +280,7 @@ fn spirits_scepter_passive_spawn_50pct_cdr_detonation_spirit_bear_vs_manta_illus
     s.observe_damage_since(m_ill, ill)
         .by_ability(Ab::WISP_SPIRITS)
         .assert_in(Interval::data(
-            "Scepter Spirits creep touches (70 each) on Manta illusion over 4.5s: dotaoss 5 / live 6 (spirits_scepter_first_creep_touch_lands_within_a_quarter_second RED)",
+            "touches of 70 on the illusion in 4.5s, 6 live and 5 in dotaoss (`spirits_scepter_touch_an_illusion_six_times_after_going_off`)",
             350..=420,
         ));
     s.observe_unit(ill)
@@ -363,4 +363,47 @@ fn spirits_scepter_first_creep_touch_lands_within_a_quarter_second() {
             "control: 6 touches (420) by t=3.05s in both engines",
             420..=420,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: once a Scepter cast has set all the Spirits off, those that come after touch a creep once too few: in 4.5 s a Manta illusion on their path takes 420 live on Dota 7029 (6 touches of 70, in each of 4 runs), 350 in dotaoss (5)"]
+fn spirits_scepter_touch_an_illusion_six_times_after_going_off() {
+    let (mut s, [io, druid]) = TestServer::arena([
+        Seat::rad(HeroId::WISP)
+            .level(10)
+            .learn(Ab::WISP_SPIRITS, 4)
+            .scepter(),
+        Seat::dire(HeroId::LONE_DRUID)
+            .east(900)
+            .level(2)
+            .item(ItemId::MANTA),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned_by_template(druid, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(425)).hold();
+    // Control: the Spirits that come of themselves, on a hero-like unit.
+    let mark = s.checkpoint();
+    s.advance(5.s());
+    s.observe_damage_since(mark, bear)
+        .by_ability(Ab::WISP_SPIRITS)
+        .assert_in(Interval::data("5 of 73", 364..=366));
+    s.unit(bear).at(arena_east(1150)).hold();
+    s.advance(5.5.s());
+    s.unit(bear).at(arena_east(650)).hold();
+    s.advance(50.ms());
+    s.hero(io).cast(Ab::WISP_SPIRITS).until_cast();
+    s.advance(150.ms());
+    s.unit(bear).at(arena_east(1150)).hold();
+    s.hero(druid).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let illusion = s.illusion(druid, 0);
+    s.unit(illusion).at(arena_east(425)).hold();
+    let mark = s.checkpoint();
+    s.advance(4.5.s());
+    s.observe_damage_since(mark, illusion)
+        .by_ability(Ab::WISP_SPIRITS)
+        .assert_eq(420);
 }

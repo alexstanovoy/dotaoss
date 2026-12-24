@@ -518,13 +518,13 @@ fn hoodwink_invisibility_skips_acorn_and_bushwhack() {
         .until_cast();
     s.wait_for_damage_on(hw, vis, 2.s());
     s.observe_damage_since(m1, vis).assert_in(Interval::data(
-        "Control: first R4 Acorn hit on Pudge, 180 + 80% * (108..114) through 2.17 armor = 235.8..240.0",
-        235..=241,
+        "Control: first R4 Acorn hit on Pudge, 180 + 80% * (108..114) through 2.17 armor = 235.8..240.0, with or without his block of 16",
+        221..=241,
     ));
     s.advance(1.2.s());
     s.observe_damage_since(m1, vis).assert_in(Interval::data(
         "No visible bounce partner: Pudge keeps the single Acorn hit",
-        235..=241,
+        221..=241,
     ));
     s.observe_damage_since(m1, inv).assert_eq(0);
 
@@ -735,31 +735,28 @@ fn hoodwink_bushwhack_rank_sweep_tree_fell_and_dispel() {
 #[test]
 fn hoodwink_bushwhack_pulls_each_enemy_to_nearest_tree() {
     let (mut s, [hw, axe, sven]) = TestServer::arena([
-        me().at(arena_offset(250, -230))
-            .level(7)
-            .learn(Ab::HOODWINK_BUSHWHACK, 4)
-            .passive(),
-        Seat::dire(Hero::AXE).at(arena_offset(155, -100)).passive(),
-        Seat::dire(Hero::SVEN).at(arena_offset(425, -100)).passive(),
+        me().level(7).learn(Ab::HOODWINK_BUSHWHACK, 4).passive(),
+        Seat::dire(Hero::AXE).at(arena_offset(155, -220)).passive(),
+        Seat::dire(Hero::SVEN).at(arena_offset(425, 180)).passive(),
     ])
     .build();
-    let west_tree = arena_offset(155, 0);
-    let east_tree = arena_offset(425, 0);
-    s.plant_tree(hw, west_tree);
-    s.plant_tree(hw, east_tree);
+    s.plant_tree(hw, arena_offset(155, 0));
+    s.plant_tree(hw, arena_offset(425, 0));
     s.hero(hw)
         .cast_on(Ab::HOODWINK_BUSHWHACK, arena_offset(250, 0))
         .until_effect(axe, Ef::HOODWINK_BUSHWHACK_TRAP);
     s.observe(sven)
         .has_effect(Ef::HOODWINK_BUSHWHACK_TRAP)
         .assert_true();
+    // Each to the tree beside them, 124 units short of it.
+    s.advance(300.ms());
     s.observe(axe).pos.assert_within(
-        west_tree,
-        Interval::data("Axe pulled to west tree", fx(0)..=fx(120)),
+        arena_offset(155, -124),
+        Interval::data("Axe pulled to west tree", fx(0)..=fx(1)),
     );
     s.observe(sven).pos.assert_within(
-        east_tree,
-        Interval::data("Sven pulled to east tree", fx(0)..=fx(120)),
+        arena_offset(425, 124),
+        Interval::data("Sven pulled to east tree", fx(0)..=fx(1)),
     );
 }
 
@@ -1159,7 +1156,7 @@ fn hoodwink_decoy_fires_level_1_bolt_when_sharpshooter_unlearned() {
     s.observe_damage_since(m_unlearned, foe)
         .assert_in(Interval::data(
             "Decoy fires L1 Sharpshooter (60% of 550 -> ~241) even with R=0",
-            225..=258,
+            241..=241,
         ));
 
     // In-test control: at L6 with R1 Sharpshooter learned, Decoy deals ~241 in both engines.
@@ -1174,7 +1171,7 @@ fn hoodwink_decoy_fires_level_1_bolt_when_sharpshooter_unlearned() {
     s.observe_damage_since(m_ctrl, foe)
         .assert_in(Interval::data(
             "Control: L6 R1 Decoy Sharpshooter deals ~241 on L1 Pudge",
-            225..=258,
+            241..=241,
         ));
 }
 
@@ -1338,7 +1335,7 @@ fn hoodwink_hunters_boomerang_shard_damage_mark_dispel_bkb_and_self_reject() {
     s.observe(foe).move_speed.assert_eq(fx(280));
     s.observe_damage_since(m_bkb, foe).assert_in(Interval::data(
         "Boomerang mitigated Magical dmg through BKB (~58)",
-        52..=66,
+        59..=59,
     ));
 }
 
@@ -1568,7 +1565,7 @@ fn hoodwink_sharpshooter_stops_on_spirit_bear_for_full_damage() {
     s.advance(0.8.s());
     s.observe_damage_since(m, bear).assert_in(Interval::data(
         "Sharpshooter R1 deals full hero damage to Spirit Bear",
-        400..=565,
+        411..=412,
     ));
     s.observe_damage_since(m, ld).assert_eq(0);
 }
@@ -1858,3 +1855,55 @@ fn hoodwink_scurry_mid_tp_scroll_is_dropped_and_tp_completes() {
 }
 
 mod legacy_non_vscript;
+
+#[test]
+#[ignore = "pv3 RED: the damage of Acorn Shot is told and counted as that of an attack, in live Dota 7029 as that of hoodwink_acorn_shot: of one acorn of 205..211 live counts all as Acorn Shot, dotaoss 0"]
+fn hoodwink_acorn_shot_deals_its_damage_as_its_own() {
+    // 180 + 80% of an attack of 86..=93 at L12, past the 3.5 armor of L1 Lina (0.8264). She is
+    // ranged, so that no chance of a melee hero's damage block is in it.
+    let one_acorn = || Interval::data("(180 + 0.8 * (86..=93)) * 0.8264", 205..=211);
+    let (mut s, [hood, lina]) = duel(
+        me().level(12).learn(Ab::HOODWINK_ACORN_SHOT, 4),
+        lina_at(400).item(Item::HEART),
+    );
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(hood)
+        .cast_on(Ab::HOODWINK_ACORN_SHOT, lina)
+        .until_cast();
+    s.advance(1.5.s());
+    // Control: the acorn itself.
+    s.observe_damage_since(mark, lina).assert_in(one_acorn());
+    s.observe_damage_since(mark, lina)
+        .by_ability(Ab::HOODWINK_ACORN_SHOT)
+        .assert_in(one_acorn());
+}
+
+#[test]
+#[ignore = "pv3 RED: Bushwhack deals its damage by the time that has gone by, live Dota 7029 in equal beats: the first two of R4 deal 88 live (60 Magical each) and 80 in dotaoss (54 each)"]
+fn hoodwink_bushwhack_deals_its_damage_in_equal_beats() {
+    // R4: 360 Magical over 2 s, a beat every 0.3 s: 6 of 60, 43.8 on L1 Pudge (27% MR), 44 whole HP.
+    let (mut s, [hood, pudge]) = duel(
+        me().level(12).learn(Ab::HOODWINK_BUSHWHACK, 4),
+        pudge_at(400).item(Item::HEART),
+    );
+    s.plant_tree(hood, arena_east(480));
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(hood)
+        .cast_on(Ab::HOODWINK_BUSHWHACK, arena_east(400))
+        .until_cast();
+    s.wait_for_status(pudge, dotaoss_proto::StatusFlags::STUNNED, 1.s());
+    s.advance(0.75.s());
+    s.observe_damage_since(mark, pudge)
+        .by_ability(Ab::HOODWINK_BUSHWHACK)
+        .assert_in(Interval::data("two beats of 60 * 0.73", 88..=88));
+    s.advance(1.5.s());
+    // Control: all of it.
+    s.observe_damage_since(mark, pudge)
+        .by_ability(Ab::HOODWINK_BUSHWHACK)
+        .assert_in(Interval::data(
+            "360 * 0.73, each beat in whole HP",
+            263..=267,
+        ));
+}

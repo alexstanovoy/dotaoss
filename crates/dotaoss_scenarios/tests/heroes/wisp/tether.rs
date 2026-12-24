@@ -101,7 +101,7 @@ fn tether_ranks_ms_l15l_hp_mana_transfer_shard_beam_bkb_and_break() {
     // And Arcane Boots direct mana + 115% Tether transfer fills Sven's max_mana (267)!
     (s.observe(ally).hp - ally_hp0).assert_in(Interval::data(
         "Mekansm + 115% Tether heal transfer (~480..540 capped at max_hp 660)",
-        450..=560,
+        540..=542,
     ));
     s.observe(ally).mana.assert_in(Interval::data(
         "Arcane Boots + 115% Tether mana transfer fills Sven max_mana (267)",
@@ -134,8 +134,8 @@ fn tether_ranks_ms_l15l_hp_mana_transfer_shard_beam_bkb_and_break() {
     s.observe_damage_since(m_bkb, pudge)
         .by_ability(Ab::WISP_TETHER)
         .assert_in(Interval::data(
-            "Shard Tether beam damages BKB'd Pudge (40% Magical)",
-            14..=45,
+            "one beat of 19 live and two in dotaoss (`tether_beam_burns_half_a_second_after_it_touches`), whose beat a Black King Bar does not start over",
+            19..=38,
         ));
     s.observe(pudge).move_speed.assert_eq(fx(280));
     (s.observe(io).hp - io_hp_before).assert_in(Interval::data(
@@ -347,4 +347,42 @@ fn tether_l25r_ally_attack_triggers_io_50pct_instant_attack() {
             "L25R: Sven hit (~49) + Io 50% Rapier instant attack (~202) = ~250",
             220..=285,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: the beam of Tether burns by a beat of its own, in live Dota 7029 by one that starts as it touches: 0.3 s after Pudge steps into it live has dealt 0, dotaoss 48"]
+fn tether_beam_burns_half_a_second_after_it_touches() {
+    // Shard: 60 Magical every half a second on whom the beam touches.
+    let (mut s, [io, sven, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::WISP)
+            .level(15)
+            .learn(Ab::WISP_TETHER, 4)
+            .shard(),
+        Seat::rad(HeroId::SVEN).east(240),
+        Seat::dire(HeroId::PUDGE)
+            .east(1200)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(io).cast_on(Ab::WISP_TETHER, sven);
+    s.advance(150.ms());
+    let touched = s.checkpoint();
+    s.hero(pudge).at(arena_east(120)).hold();
+    s.advance(300.ms());
+    s.observe(pudge)
+        .has_effect(Ef::WISP_TETHER_SLOW)
+        .assert_true();
+    s.observe_damage_since(touched, pudge)
+        .by_ability(Ab::WISP_TETHER)
+        .assert_eq(0);
+    // Control: from then on one beat in every half a second.
+    s.advance(333.ms());
+    let steady = s.checkpoint();
+    s.advance(500.ms());
+    s.observe_damage_since(steady, pudge)
+        .by_ability(Ab::WISP_TETHER)
+        .assert_eq(48);
 }

@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified black-box E2E tests for
 //! Silencer (`npc_dota_hero_silencer`).
 
+
 use std::time::Duration;
 
 use dotaoss_proto::{
@@ -319,7 +320,7 @@ fn arcane_curse_app_dmg_dot_kaya_dynamic_bkb_dormant_pause_extend_l15l_gleipnir_
         .by_ability(Ab::ARCANE_CURSE)
         .assert_in(Interval::data(
             "R4 Arcane Curse app dmg vs BKB (80*0.292=23)",
-            21..=26,
+            24..=24,
         ));
     s.observe(bkb_foe).move_speed.assert_eq(fx(325));
     // Pudge casts Meat Hook -> extends 8s L15L Arcane Curse by +3s to 11s!
@@ -705,7 +706,7 @@ fn global_silence_bkb_cyclone_phase_shift_dispel_l15r_l25l_and_scepter_overlap()
         .by_ability(Ab::ARCANE_CURSE)
         .assert_in(Interval::data(
             "Overlapping direct + Scepter Arcane Curse ticks 1x (~67..68, not 136)",
-            60..=76,
+            68..=68,
         ));
 
     // At +6.8s (> 6s base, < 8s L25L!), Global Silence is STILL active on foe_cyc!
@@ -758,5 +759,49 @@ fn scepter_global_silence_with_unlearned_arcane_curse_deals_zero_damage() {
         .assert_in(Interval::data(
             "R1 Arcane Curse ticks over 2.5s of Global Silence (45 in both engines)",
             45..=45,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: an Arcane Curse cast again on its victim takes the place of the first, where in live Dota 7029 both run on: 2.3 s after the second cast live has dealt 150 (three beats of its own and two of the first), dotaoss 90"]
+fn arcane_curse_cast_again_on_its_victim_runs_beside_the_first() {
+    let (mut s, [sil, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(12)
+            .learn(Ab::ARCANE_CURSE, 4)
+            .item("item_refresher"),
+        Seat::dire(HeroId::PUDGE)
+            .east(400)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    let first = s.checkpoint();
+    s.hero(sil)
+        .cast_on(Ab::ARCANE_CURSE, arena_east(400))
+        .until_cast();
+    s.advance(2.5.s());
+    // Control: 80 + 2 * 40 Magical on L1 Pudge (27% MR), 58.4 + 2 * 29.2, each in whole HP.
+    s.observe_damage_since(first, foe)
+        .by_ability(Ab::ARCANE_CURSE)
+        .assert_in(Interval::data(
+            "80 and two beats of 40 in whole HP",
+            119..=119,
+        ));
+    s.hero(sil)
+        .use_item("item_refresher")
+        .until_cast()
+        .cast_on(Ab::ARCANE_CURSE, arena_east(400))
+        .until_cast();
+    let second = s.checkpoint();
+    s.advance(2.3.s());
+    s.observe_damage_since(second, foe)
+        .by_ability(Ab::ARCANE_CURSE)
+        .assert_in(Interval::data(
+            "five beats of 40, 30 whole HP each",
+            150..=150,
         ));
 }

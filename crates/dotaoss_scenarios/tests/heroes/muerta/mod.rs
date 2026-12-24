@@ -871,7 +871,7 @@ fn muerta_spectral_slug_shard_charges_ethereal_dispel_bkb_linkens_and_lotus() {
     s.advance(0.5.s());
     s.observe_damage_since(m_bkb, foe).assert_in(Interval::data(
         "Spectral Slug mitigated Magical dmg through BKB (~36)",
-        33..=40,
+        36..=36,
     ));
     s.observe(foe).ethereal.assert_false();
     s.observe(foe).pos.assert_eq(arena_east(300));
@@ -1125,7 +1125,7 @@ fn muerta_pierce_the_veil_does_not_disjoint_storm_bolt() {
     s.observe_damage_since(m_bolt, muerta)
         .assert_in(Interval::data(
             "Storm Bolt R1 hits Muerta through Pierce the Veil (~51)",
-            48..=56,
+            51..=51,
         ));
     s.observe(muerta).stunned.assert_true();
 }
@@ -1294,18 +1294,50 @@ fn muerta_pierce_the_veil_shot_reads_spell_amp_as_it_lands() {
         .cast(Ab::PIERCE_THE_VEIL)
         .until_effect(muerta, Ef::PIERCE_THE_VEIL);
     s.advance(0.45.s());
-    let kept = {
-        let m = s.checkpoint();
-        land_one_attack(&mut s, muerta, foe);
-        s.observe_damage_since(m, foe).total()
-    };
-    let m = s.checkpoint();
+    let kept = s.checkpoint();
+    land_one_attack(&mut s, muerta, foe);
+    // Control: a shot with her Kaya on.
+    s.observe_damage_since(kept, foe).assert_in(Interval::data(
+        "live 189, dotaoss 192: the 4 her roll of 3 comes to",
+        188..=193,
+    ));
+    let dropped = s.checkpoint();
     s.hero(muerta).attack(foe).until_launched();
     s.hero(muerta).backpack("item_kaya_and_sange", 0);
     s.wait_for_damage_on(muerta, foe, 2.s());
-    let dropped = s.observe_damage_since(m, foe).total();
-    (kept - dropped).assert_in(Interval::data(
-        "the +10% of a Kaya backpacked in flight (~200 at launch)",
-        10..=30,
-    ));
+    s.observe_damage_since(dropped, foe)
+        .assert_in(Interval::data(
+            "without its +10%: live 175, dotaoss 173, the same roll",
+            171..=177,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: the damage of the second shot of Gunslinger is told and counted as that of an attack, in live Dota 7029 as that of muerta_gunslinger: of one shot of 74..77 live counts all as Gunslinger, dotaoss 0"]
+fn muerta_gunslinger_deals_the_damage_of_its_second_shot() {
+    // An attack of 90..=93 at L12, past the 3.5 armor of L1 Lina (0.8264).
+    let one_shot = || Interval::data("(90..=93) * 0.8264", 74..=77);
+    let (mut s, [muerta, pri, sec]) = TestServer::arena([
+        me().level(12)
+            .learn(Ab::GUNSLINGER, 4)
+            .item("item_moon_shard")
+            .passive(),
+        lina_at(350).items([Item::HEART; 5]).passive(),
+        Seat::dire(Hero::LINA)
+            .offset(400, 200)
+            .items([Item::HEART; 5])
+            .passive(),
+    ])
+    .build();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(muerta).attack(pri);
+    s.wait_for_damage_on(muerta, sec, 10.s());
+    s.hero(muerta).hold();
+    s.advance(0.5.s());
+    // Control: the shot itself.
+    s.observe_damage_since(mark, sec).assert_in(one_shot());
+    s.observe_damage_since(mark, sec)
+        .by_ability(Ab::GUNSLINGER)
+        .assert_in(one_shot());
 }

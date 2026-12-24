@@ -140,3 +140,24 @@ fn ringmaster_impalement_during_tp_scroll_completes_tp() {
     s.advance(3.2.s());
     s.observe(rm).pos.assert_outside(ARENA_WEST, fx(1000));
 }
+
+#[test]
+#[ignore = "pv3 RED: the whip of Tame the Beasts lands with the end of its channel, in live Dota 7029 only crack_duration (0.2 s) later: 1.1 s after the cast the fear is on its victim in dotaoss (true), not live (false)"]
+fn tame_the_beasts_whip_lands_a_fifth_of_a_second_after_the_channel() {
+    // KV: `AbilityChannelTime` 1, `crack_duration` 0.2.
+    let (mut s, [rm, pudge]) = rm_passive_vs_pudge(12, &[(Ab::TAME_THE_BEASTS, 4)], 350);
+    s.hero(pudge).item(ItemId::HEART);
+    s.advance(100.ms());
+    s.hero(rm)
+        .cast_on(Ab::TAME_THE_BEASTS, arena_east(350))
+        .until_cast();
+    s.advance(1.1.s());
+    s.observe(pudge)
+        .has_effect(Ef::RINGMASTER_WHIP_FEAR)
+        .assert_false();
+    // Control: it lands.
+    s.advance(200.ms());
+    s.observe(pudge)
+        .has_effect(Ef::RINGMASTER_WHIP_FEAR)
+        .assert_true();
+}

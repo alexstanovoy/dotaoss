@@ -13,9 +13,10 @@ fn base_stats_l1_growth_and_l10_hp_talent() {
     s.observe(z).max_mana.assert_eq(351);
     s.observe(z).move_speed.assert_eq(fixed!(305));
     s.observe(z).armor.assert_ratio(17, 6, "1 + 11 AGI / 6");
-    s.observe(z)
-        .attack_damage
-        .assert_in(Interval::data("29..=45 base + 23 INT", 52..=68));
+    s.observe(z).attack_damage.assert_in(Interval::data(
+        "29..=45 base, 37 on average, + 23 INT",
+        60..=60,
+    ));
 
     // L10 (+9 levels): STR = 21 + floor(18.9) = 39 -> 200 + 39*20 = 980 HP;
     // INT = 23 + floor(29.7) = 52 -> 75 + 52*12 = 699 mana;
@@ -25,7 +26,7 @@ fn base_stats_l1_growth_and_l10_hp_talent() {
     s.observe(z).max_mana.assert_eq(699);
     s.observe(z)
         .armor
-        .assert_gt(dotaoss_proto::Fixed::try_from_ratio(9, 2).expect("4.5"));
+        .assert_ratio(139, 30, "L10 Zeus: 1 + 21.8 / 6");
 
     // L10L talent (`special_bonus_hp_200`): +200 max HP -> 1180.
     s.hero(z).talent("special_bonus_hp_200");

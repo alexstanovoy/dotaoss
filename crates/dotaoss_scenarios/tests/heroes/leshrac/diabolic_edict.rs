@@ -201,8 +201,8 @@ fn leshrac_diabolic_edict_death_persistence_undispellable_and_refresher_stack() 
     s.observe_damage_since(m_dead, foe)
         .by_ability(Ab::DIABOLIC_EDICT)
         .assert_in(Interval::data(
-            "Edict keeps exploding after Leshrac dies, spans [live 1110 = 37 x 30, dotaoss 1140 = 38 x 30]: explosion phase pinned by RED leshrac_diabolic_edict_first_explosion_at_cast",
-            1110..=1140,
+            "Edict keeps exploding after Leshrac dies: 37 x 30",
+            1110..=1110,
         ));
 }
 
@@ -263,4 +263,30 @@ fn leshrac_diabolic_edict_kaya_drop_mid_duration_is_dynamic() {
             "Edict after dropping Kaya at cast: 39..40 explosions x 30 + 0..1 amped x 32 Pure (live act 1202 in 2 runs)",
             1200..=1202,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Diabolic Edict spaces its 40 explosions by a 40th of its 8 s, live Dota 7029 by a 39th: 7.7 s in live has dealt 1140 (38 of 30), dotaoss 1170 (39)"]
+fn leshrac_diabolic_edict_spreads_its_explosions_to_the_end_of_its_time() {
+    // The first of the 40 explosions goes off with the cast and the last as the 8 s end, so they
+    // are 8 / 39 = 0.205 s apart. 7.7 s in, 38 have gone off (the 38th at 7.59 s, the 39th at 7.79 s).
+    let (mut s, [lesh, foe]) = leshrac_passive_vs_axe(10, &[(Ab::DIABOLIC_EDICT, 4)], 200);
+    s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(lesh).cast(Ab::DIABOLIC_EDICT).until_cast();
+    s.advance(100.ms());
+    // Control: the first explosion.
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::DIABOLIC_EDICT)
+        .assert_eq(30);
+    s.advance(7.6.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::DIABOLIC_EDICT)
+        .assert_eq(38 * 30);
+    s.advance(0.8.s());
+    // Control: all 40 of them.
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::DIABOLIC_EDICT)
+        .assert_eq(40 * 30);
 }

@@ -301,7 +301,7 @@ fn leshrac_pulse_nova_l25l_lightning_bkb_silence_kaya_drop_and_manta() {
     s.advance(1.05.s());
     s.observe_damage_since(m_bkb, foe)
         .by_ability(Ab::PULSE_NOVA)
-        .assert_in(Interval::data("Pulse Nova R3 vs BKB 60% MR (~52)", 49..=56));
+        .assert_in(Interval::data("Pulse Nova R3 vs BKB 60% MR (~52)", 52..=52));
 
     // 5. Manta illusions do NOT pulse damage when Leshrac himself is far away!
     s.hero(lesh).use_item(ItemId::MANTA).until_cast();

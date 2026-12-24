@@ -156,7 +156,7 @@ fn arc_lightning_cast_range_aether_lens_and_cast_point_cancel() {
     s.observe(z)
         .ability(Ab::ARC_LIGHTNING)
         .cooldown
-        .assert_gt(1.s());
+        .assert_eq(1.6.s());
 
     // Cancelling during the 0.2s cast point spends 0 mana and triggers 0 cooldown.
     // L7 Zeus: INT = 23 + floor(6*3.3 = 19.8) = 42 -> 75 + 42*12 = 579 + Aether Lens (+300) = 879.
@@ -221,7 +221,10 @@ fn arc_lightning_linkens_blocks_primary_still_bounces_and_ignores_secondary_link
     s.observe(axe)
         .item(Item::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(10.s());
+        .assert_in(Interval::data(
+            "14 s less the flight to Sven, live in steps of 0.1 s",
+            13.7.s()..=13.8.s(),
+        ));
     s.observe_damage_since(mark, axe)
         .by_ability(Ab::ARC_LIGHTNING)
         .assert_eq(0);

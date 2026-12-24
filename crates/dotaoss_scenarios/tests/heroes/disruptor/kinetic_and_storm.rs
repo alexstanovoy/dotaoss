@@ -3,7 +3,9 @@
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot,
 };
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, offset,
+};
 
 use super::{disruptor_passive_vs_axe, fx, use_bkb};
 
@@ -330,10 +332,10 @@ fn disruptor_static_storm_ranks_mana_cd_silence_and_radius_talents() {
 
 #[test]
 fn disruptor_static_storm_ramping_damage_all_ranks_and_l15l() {
-    // Live Dota 7029 ramping totals on L1 Axe (27.25% MR), 20 pulses over 6.0s (0.3s grid):
-    // full totals: R1 (200) 355..392 (dotaoss 469); R2 (275) 489..540 (632); R3 (350) 615..679 (807);
-    // R3 + L15L (+60 -> 410) 718..793 (944). Live's last pulse races the 6.0s expiry (19 or 20 pulses per run),
-    // so totals span both counts; mid-beat reads at 1.05s / 3.15s stay off the 0.3s pulse grid and are stable.
+    // Ramping totals on L1 Axe (27.25% MR), a pulse every 0.3s. Live's last pulse races the end of the
+    // storm: 19 pulses in 33 of 34 storms and 20 in one, as in dotaoss. R1 (200) 355 or 392, R2 (275) 489
+    // or 540, R3 (350) 615 or 679, R3 + L15L (410) 718 or 793. The reads at 1.05s and 3.15s stay off the
+    // pulses.
     let (mut s, [disr, foe]) = disruptor_passive_vs_axe(20, &[], 350);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
     s.advance(100.ms());
@@ -384,12 +386,12 @@ fn disruptor_static_storm_ramping_damage_all_ranks_and_l15l() {
         s.observe_damage_since(m, foe)
             .by_ability(Ab::STATIC_STORM)
             .assert_in(Interval::data(
-                "t=7.5s full Static Storm damage: 19..=20 live pulses, the last races the 6.0s expiry (act 355/392, 489/540, 615/679 across 6 runs)",
+                "the whole storm, 19 pulses or 20: the last races its end",
                 tot_lo..=tot_hi,
             ));
     }
 
-    // L15L (+60 -> 410 damage_max): full damage = 718 on live vs ~941 in dotaoss!
+    // L15L (+60 -> 410 damage_max).
     s.hero(disr)
         .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true);
@@ -403,7 +405,7 @@ fn disruptor_static_storm_ramping_damage_all_ranks_and_l15l() {
     s.observe_damage_since(m_l15, foe)
         .by_ability(Ab::STATIC_STORM)
         .assert_in(Interval::data(
-            "R3+L15L (410 max_dmg) full Static Storm damage at 7.5s: 19..=20 live pulses (act 718/793 across 6 runs)",
+            "the whole storm of 410, 19 pulses or 20: the last races its end",
             718..=793,
         ));
 }
@@ -447,8 +449,8 @@ fn disruptor_static_storm_scepter_mute_bkb_and_death() {
     s.observe_damage_since(m_bkb, foe1)
         .by_ability(Ab::STATIC_STORM)
         .assert_in(Interval::data(
-            "BKB'd foe takes reduced Static Storm damage, spans [live 28, dotaoss 41]: ramp gap pinned by RED disruptor_static_storm_ramping_damage_all_ranks_and_l15l",
-            28..=41,
+            "BKB'd foe takes reduced Static Storm damage",
+            28..=28,
         ));
 
     // 2. Scepter Static Storm on fresh foe2 (moved to east(350) after storm ends): silenced AND muted!
@@ -485,8 +487,8 @@ fn disruptor_static_storm_scepter_mute_bkb_and_death() {
     s.observe_damage_since(m_death, foe2)
         .by_ability(Ab::STATIC_STORM)
         .assert_in(Interval::data(
-            "Static Storm keeps dealing damage after Disruptor dies, spans [live 169, dotaoss 231]: ramp gap pinned by RED disruptor_static_storm_ramping_damage_all_ranks_and_l15l",
-            169..=231,
+            "Static Storm keeps dealing damage after Disruptor dies",
+            169..=169,
         ));
 }
 
@@ -538,4 +540,35 @@ fn disruptor_static_storm_ends_immediately_on_leaving_radius() {
     s.advance(350.ms());
     s.observe(foe).pos.assert_outside(arena_east(350), fx(700));
     s.observe(foe).silenced.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: the wall of Kinetic Field stands 16 units inside its rim, in live Dota 7029 at the rim: a Lina who walks out of its 350 units is stopped 345 from the centre live, 334 in dotaoss"]
+fn disruptor_kinetic_field_stops_a_walker_at_its_rim() {
+    let (mut s, [disr, lina]) = TestServer::arena([
+        Seat::rad(HeroId::DISRUPTOR)
+            .level(12)
+            .learn(Ab::KINETIC_FIELD, 4),
+        Seat::dire(HeroId::LINA).east(400),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    s.hero(disr)
+        .cast_on(Ab::KINETIC_FIELD, arena_east(400))
+        .until_cast();
+    s.advance(1.2.s());
+    s.hero(lina).move_to(arena_offset(400, -1500));
+    s.advance(2.5.s());
+    // Control: she is still held.
+    s.observe(lina).pos.assert_outside(arena_east(400), fx(300));
+    s.observe(lina).pos.assert_within(
+        arena_east(400),
+        Interval::data("inside the radius of 350", fx(0)..=fx(350)),
+    );
+    s.observe(lina).pos.assert_within(
+        arena_offset(400, -345),
+        Interval::data("the rim", fx(0)..=fx(5)),
+    );
 }

@@ -83,7 +83,7 @@ fn voodoo_mask_15pct_magic_hero_3pct_creep_0pct_pure_and_0pct_right_click() {
     s.advance(100.ms());
     s.observe_damage_since(m_pure, foe)
         .by_ability(Ab::LASER)
-        .assert_in(Interval::data("R4 Laser pure damage", 285..=325));
+        .assert_in(Interval::data("R4 Laser pure damage", 300..=300));
     (s.observe(tinker).hp - hp_t0).assert_in(Interval::data(
         "0% spell lifesteal on pure Laser (regen only)",
         0..=4,

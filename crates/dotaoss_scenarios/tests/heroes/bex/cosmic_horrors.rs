@@ -197,8 +197,8 @@ fn bex_cosmic_horrors_summon_all_ranks_and_l15r_l25r_talents() {
     s.advance(3.2.s());
     // At 200 AS (BAT 1.5s -> 0.75s/hit): 4-5 hits * ~26.5 post-MR = 104..=170!
     s.observe_damage_since(mt, axe).assert_in(Interval::data(
-        "L25R +100 AS Horror 3.2s attacks",
-        104..=175,
+        "L25R +100 AS Horror in 3.2s: 4 to 7 hits of 26..27",
+        104..=189,
     ));
 }
 
@@ -283,7 +283,7 @@ fn bex_cosmic_horrors_bkb_empty_ground_and_creep_only_spawn() {
         .by_ability(Ab::BEX_COSMIC_HORRORS)
         .assert_in(Interval::data(
             "R4 Q 125 magic vs BKB 60% MR (~36)",
-            34..=39,
+            37..=37,
         ));
     s.hero(bex).destroy(hb);
 
