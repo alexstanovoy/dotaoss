@@ -1050,8 +1050,8 @@ impl World {
         sources
     }
 
-    /// Passive Bash item exclusions (Dota 7.42a: Tempest Double plus Faceless Void, Slardar, and
-    /// Spirit Breaker; Patch 7.41 removed Kez's Sai-mode Shodo Sai restriction).
+    /// Passive Bash item exclusions (Dota 7.42a: a Tempest Double and a Nothl Projection soul, plus
+    /// Faceless Void, Slardar, and Spirit Breaker; Patch 7.41 removed Kez's Sai-mode Shodo Sai restriction).
     fn cannot_proc_item_bash(&self, entity: Entity) -> bool {
         self.is_tempest_double(entity)
             || (!self.drafted_kits.enabled

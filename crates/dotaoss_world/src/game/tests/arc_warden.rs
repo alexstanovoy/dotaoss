@@ -2,7 +2,7 @@
 //! and forced-bag copy guards). Behavioral tests live in `crates/dotaoss_scenarios/tests/heroes_a_d/arc_warden.rs`.
 
 use dotaoss_core::{ModFlags, ModifierKind, rules};
-use dotaoss_proto::{EffectId, HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{EffectId, HeroId, Inflictor, Order, SlotId, Target, Team, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{Modifier, kit_ticks, wire_id};
@@ -195,4 +195,34 @@ fn a_ward_dispenser_in_the_doubles_bag_cannot_be_switched() {
             .validate_order(SlotId::of::<0>(), Some(wire_id(body)), &switch),
         Err(dotaoss_proto::RejectReason::ItemRestricted)
     );
+}
+
+/// Live Dota 7.42a (build 7029): the double's bar lasts 9, 8 and 7 s as it is used over and over,
+/// and the hero's own, used after it, 9 s and 8 s.
+#[test]
+fn tempest_double_wears_down_a_copy_of_the_black_king_bar_and_not_its_heros() {
+    let mut fx = fixture(1, 1, 1, 3);
+    let bar = give_item_key(&mut fx.world, fx.hero, 0, "item_black_king_bar");
+    let hero = fx.hero;
+    cast_pos(&mut fx, TEMPEST_DOUBLE, (200, 0));
+    step_until(&mut fx, |fx| !fx.world.arc_warden.doubles.is_empty());
+    let double = fx.world.arc_warden.doubles[0].body;
+    let mut seconds_of_a_use = |unit: Entity| {
+        fx.world.refresh_cooldowns(unit, true);
+        assert!(fx.world.begin_item(unit, 0, Target::None));
+        let from_the_bar = |held: &Modifier| {
+            held.inflictor == Some(Inflictor::Item(bar)) && held.ticks_left.is_some()
+        };
+        let worn = fx.world.modifiers.get(unit).expect("modifiers");
+        let left = worn
+            .active()
+            .find(|&held| from_the_bar(held))
+            .and_then(|held| held.ticks_left.get());
+        fx.world
+            .remove_modifiers_where(unit, crate::game::RemovalReason::Teardown, from_the_bar);
+        left.expect("debuff immunity") / rules::TICKS_PER_SECOND
+    };
+    assert_eq!([double; 3].map(&mut seconds_of_a_use), [9, 8, 7]);
+    assert_eq!([hero; 2].map(&mut seconds_of_a_use), [9, 8]);
+    assert_eq!(seconds_of_a_use(double), 7);
 }

@@ -642,7 +642,8 @@ impl World {
     /// Fields a second body of `main`'s hero at `at`, under its player's command: its level, its
     /// abilities as they stand and a copy of its bag.
     pub(super) fn field_double(&mut self, main: Entity, at: Vec2) -> Option<Entity> {
-        let slot = self.seats[self.seat_of(main)?].slot;
+        let seat = &self.seats[self.seat_of(main)?];
+        let (slot, bkb_uses) = (seat.slot, seat.bkb_uses);
         let hero = *self.hero.get(main)?;
         let team = *self.team.get(main)?;
         let body = self.spawn_hero(team, at, slot, hero);
@@ -650,6 +651,7 @@ impl World {
         let role = HeroBodyRole::TempestDouble {
             main,
             spawned_at: self.tick,
+            bkb_uses,
         };
         if !self.set_hero_body_role(body, role)
             || !self.set_inventory_role(body, InventoryRole::DoubleClonedCDs)
@@ -659,8 +661,9 @@ impl World {
         }
         if let (Some(book), Some(&hero_level)) = (self.abilities.get(main), self.level.get(main)) {
             let mut book = book.clone();
-            // Dota 7.42a: leveling the newly created Tempest Double up to the caster's level
-            // auto-levels `special_bonus_attributes` on the empty levels (15..=17, 19..=22).
+            // Dota 7.42a (build 7029): leveling a new body up to its hero's level auto-levels
+            // `special_bonus_attributes` on the empty levels (15..=17, 19..=22), a Tempest Double's
+            // and a Nothl Projection soul's alike, whatever the hero itself has learned of them.
             book.attribute_bonus = book
                 .attribute_bonus
                 .max(rules::auto_attribute_bonus_ranks(hero_level.0));

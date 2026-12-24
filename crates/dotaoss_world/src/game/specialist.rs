@@ -17,7 +17,13 @@ pub enum HeroBodyRole {
     #[state_hash(tag = 0)]
     MainHero,
     #[state_hash(tag = 1)]
-    TempestDouble { main: Entity, spawned_at: u32 },
+    TempestDouble {
+        main: Entity,
+        spawned_at: u32,
+        /// How often the Black King Bar it carries a copy of has been used, by its main before it
+        /// came to be and by itself since.
+        bkb_uses: u8,
+    },
     #[state_hash(tag = 2)]
     SpiritBear { main: Entity },
     #[state_hash(tag = 3)]

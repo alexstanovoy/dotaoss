@@ -116,20 +116,22 @@ impl World {
     }
 
     /// How long a granted template lasts: by its user's count of uses for tiered durations
-    /// (Tempest Double reads its main hero's tier without incrementing; Spirit Bear tracks its
-    /// own counter; main hero reads and increments its seat counter), lengthened by artifact
-    /// potency where its mark says so.
+    /// (a Tempest Double and a Nothl Projection soul go on from their hero's count on one of their
+    /// own, a Spirit Bear has its own, a hero its seat's), lengthened by artifact potency where its
+    /// mark says so.
     fn granted_ticks(&mut self, user: Entity, template: dotaoss_core::ItemModifier) -> u32 {
         if !template.duration_tiers.is_empty() {
-            let uses = match self.hero_body_role.get(user).copied() {
-                Some(crate::game::HeroBodyRole::TempestDouble { main, .. }) => {
-                    self.seat_of(main).map_or(0, |idx| self.seats[idx].bkb_uses)
+            let uses = match self.hero_body_role.get_mut(user) {
+                Some(crate::game::HeroBodyRole::TempestDouble { bkb_uses, .. }) => {
+                    let uses = *bkb_uses;
+                    *bkb_uses = uses.saturating_add(1);
+                    uses
                 }
                 Some(crate::game::HeroBodyRole::SpiritBear { main, .. }) => self
                     .lone_druid
                     .bears
                     .iter_mut()
-                    .find(|slot| slot.druid == main)
+                    .find(|slot| slot.druid == *main)
                     .map_or(0, |slot| {
                         let uses = slot.bkb_uses;
                         slot.bkb_uses = uses.saturating_add(1);

@@ -606,7 +606,8 @@ fn double_starts_refresher_on_cooldown_and_midas_pays_the_main() {
         double,
         HeroBodyRole::TempestDouble {
             main: f.hero,
-            spawned_at: 0
+            spawned_at: 0,
+            bkb_uses: 0,
         }
     ));
     f.world.inventory.remove(double);

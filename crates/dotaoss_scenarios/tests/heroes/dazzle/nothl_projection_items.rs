@@ -1,7 +1,7 @@
 //! What a soul out in Nothl Projection takes along of its body's items and attributes, and what
 //! its body takes back: cooldowns, charges, the Town Portal Scroll, Refresher Orb, Black King Bar.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Vec2};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Vec2};
 use dotaoss_testkit::{
     DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
 };
@@ -11,6 +11,7 @@ use super::nothl_soul;
 const WAND: &str = "item_magic_wand";
 const URN: &str = "item_urn_of_shadows";
 const SCROLL: &str = "item_tpscroll";
+const BKB: &str = "item_black_king_bar";
 const FOUNTAIN: Vec2 = Vec2::from_ints(2200, 2200);
 
 /// A Dazzle of level 18 who knows everything and carries `items`, with a Lina `lina_x` to his east.
@@ -399,4 +400,90 @@ fn nothl_projection_soul_stays_out_for_its_first_second_whatever_refresher_orb_r
         .ability(Ab::NOTHL_PROJECTION_END)
         .cooldown
         .assert_eq(0.ms());
+}
+
+/// Making the soul's body raises it to its hero's level, and with that come the attribute points
+/// the levels without an ability give by themselves: three by level 18, whatever the hero learned.
+#[test]
+fn nothl_projection_soul_has_the_attribute_points_of_its_level() {
+    let (mut s, [dazzle, _]) = dazzle_with(&[], 1500);
+    let soul = project(&mut s, dazzle);
+    s.observe(dazzle).max_hp.assert_eq(1360);
+    s.observe(dazzle).max_mana.assert_eq(1059);
+    s.observe(soul).max_hp.assert_eq(1360 + 6 * 20);
+    s.observe(soul).max_mana.assert_eq(1059 + 6 * 12);
+}
+
+/// The soul's Black King Bar is a copy of its body's, as worn as that was when the soul went out:
+/// after the hero's first use, of 9 s, the soul's lasts 8 s. It wears down the copy alone, and the
+/// hero's next lasts 8 s as well.
+#[test]
+fn nothl_projection_souls_black_king_bar_wears_down_a_copy_of_its_bodys() {
+    let (mut s, [dazzle, _]) = dazzle_with(&[BKB], 1500);
+    s.hero(dazzle).use_item(BKB).until_cast();
+    s.advance(8.6.s());
+    s.observe(dazzle).debuff_immune.assert_true();
+    s.advance(0.8.s());
+    s.observe(dazzle).debuff_immune.assert_false();
+    s.hero(dazzle).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    let soul = project(&mut s, dazzle);
+    s.unit(soul).use_item(BKB).until_cast();
+    s.advance(7.6.s());
+    s.observe(soul).debuff_immune.assert_true();
+    s.observe(dazzle).debuff_immune.assert_false();
+    s.advance(0.8.s());
+    s.observe(soul).debuff_immune.assert_false();
+    s.wait_effect_end(dazzle, Ef::NOTHL_PROJECTION_BODY);
+
+    s.hero(dazzle).refresh_hero(true, true);
+    s.advance(500.ms());
+    s.hero(dazzle).use_item(BKB).until_cast();
+    s.advance(7.6.s());
+    s.observe(dazzle).debuff_immune.assert_true();
+    s.advance(0.8.s());
+    s.observe(dazzle).debuff_immune.assert_false();
+}
+
+/// Over a hundred attacks at one in ten: a soul's Skull Basher never stuns, as a Tempest Double's
+/// does not.
+#[test]
+fn nothl_projection_souls_skull_basher_never_stuns() {
+    let (mut s, [dazzle, axe]) = TestServer::arena([
+        Seat::rad(HeroId::DAZZLE)
+            .level(25)
+            .learn(Ab::NOTHL_PROJECTION, 3)
+            .items([
+                "item_basher",
+                "item_hyperstone",
+                "item_hyperstone",
+                "item_moon_shard",
+                "item_moon_shard",
+            ]),
+        Seat::dire(HeroId::AXE)
+            .east(500)
+            .level(30)
+            .items([ItemId::HEART; 4])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    for _ in 0..3 {
+        s.hero(dazzle).refresh_hero(true, true);
+        s.hero(axe).refresh_hero(true, true);
+        s.advance(100.ms());
+        let soul = project(&mut s, dazzle);
+        let mark = s.checkpoint();
+        s.unit(soul).attack(axe);
+        for _ in 0..40 {
+            s.advance(250.ms());
+            s.observe(axe).stunned.assert_false();
+        }
+        s.observe_damage_since(mark, axe)
+            .by_attack()
+            .assert_gt(1000);
+        s.unit(soul).stop();
+        call_back(&mut s, soul, dazzle);
+    }
 }
