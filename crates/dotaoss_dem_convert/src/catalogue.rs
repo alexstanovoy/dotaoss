@@ -86,8 +86,8 @@ impl CatalogueIndex {
                 effects_by_key.entry(alias).or_insert(id);
             }
         }
-        for carrier in PASSIVE_CARRIER_MODIFIERS {
-            effects_by_key.remove(carrier);
+        for namesake in NAMESAKE_MODIFIERS {
+            effects_by_key.remove(namesake);
         }
 
         let mut neutrals_by_key = FxHashMap::default();
@@ -318,10 +318,13 @@ const RENAMED_NEUTRAL_SPELLS: &[(&str, &str)] = &[
     ("warpine_raider_seed_shot", "bota_odobenus_snowball_shot"),
 ];
 
-/// Permanent passives that carry an ability a unit owns, while the effect DotaOSS shows is only the
-/// state the ability puts the unit in: the server wears the effect only while that state lasts,
-/// so the carrier is never shown.
-const PASSIVE_CARRIER_MODIFIERS: &[&str] = &["modifier_mars_dauntless"];
+/// Modifiers of an effect's name that are not what the server wears by that name.
+const NAMESAKE_MODIFIERS: &[&str] = &[
+    // The passive itself, worn for good. The server wears the effect only while it holds.
+    "modifier_mars_dauntless",
+    // The count of the stacks. The server wears each stack for itself and counts none.
+    "modifier_skywrath_mage_shard_bonus_counter",
+];
 
 /// Source 2 modifier keys whose Dota 7.42a runtime names differ from `dotaoss_core::EFFECTS` keys.
 const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[

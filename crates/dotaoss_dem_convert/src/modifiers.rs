@@ -158,6 +158,9 @@ impl LiveModifier {
             let age = crate::fields::secs_to_ticks(now_secs - self.creation_time);
             return Some(age.min(u32::from(dotaoss_core::UNHOLY_RAMP_TICKS)));
         }
+        if effect == EffectId::SHIELD_OF_THE_SCION_STACK {
+            return Some(1);
+        }
         (self.stack_count > 0).then_some(self.stack_count as u32)
     }
 
@@ -1060,7 +1063,7 @@ impl ModifierTracker {
         let mut mapped = 0u64;
         let mut unmapped = 0u64;
         // Deduplicate & sort deterministically by (EffectId, mod_index, serial_num).
-        let mut ordered: BTreeMap<(u16, i32, i32), EffectView> = BTreeMap::new();
+        let mut ordered: BTreeMap<(u16, i32, i32), (Option<i32>, EffectView)> = BTreeMap::new();
 
         for m in self.for_entity(parent_index, parent_handle) {
             if !m.holds(now_secs) {
@@ -1102,21 +1105,23 @@ impl ModifierTracker {
             let (ticks_left, ticks_total) = m.timing(now_secs).unzip();
             let stacks = m.projected_stacks(effect_id, now_secs);
             let caster = m.caster_handle.and_then(&resolve_caster);
+            let effect = EffectView {
+                effective_controls: 0,
+                id: effect_id,
+                ticks_left: ticks_left.map(dotaoss_proto::Ticks::new),
+                stacks,
+                caster,
+                inflictor,
+                ticks_total: ticks_total.map(dotaoss_proto::Ticks::new),
+            };
             ordered.insert(
                 (effect_id.0, m.mod_index, m.serial_num),
-                EffectView {
-                    effective_controls: 0,
-                    id: effect_id,
-                    ticks_left: ticks_left.map(dotaoss_proto::Ticks::new),
-                    stacks,
-                    caster,
-                    inflictor,
-                    ticks_total: ticks_total.map(dotaoss_proto::Ticks::new),
-                },
+                (m.modifier_class, effect),
             );
         }
 
-        let mut out: Vec<EffectView> = ordered.into_values().take(MAX_EFFECTS_PER_UNIT).collect();
+        let mut out = one_of_each_held_in_parts(ordered.into_values().collect());
+        out.truncate(MAX_EFFECTS_PER_UNIT);
 
         // Ensure illusion bodies always carry `EffectId::ILLUSION` (even if the real modifier was
         // truncated past `MAX_EFFECTS_PER_UNIT`) so client validation distinguishes them from the
@@ -2198,6 +2203,50 @@ fn ground_zone_spec(name: &str) -> Option<(AbilityId, ZoneRadius)> {
     })
 }
 
+/// Dota holds some effects in parts, each a modifier of its own name: the effect and a counter of
+/// it, say, or its armor and its speed. DotaOSS lays one, so the parts of an effect that its own
+/// rule of stacking keeps to one become one, with the most stacks any of them tells and the time of
+/// the last to go. An effect that is one modifier in Dota too is left as it is, however many lie.
+fn one_of_each_held_in_parts(effects: Vec<(Option<i32>, EffectView)>) -> Vec<EffectView> {
+    let in_parts = |id: EffectId| {
+        let mut parts = effects.iter().filter(|(_, effect)| effect.id == id);
+        let first = parts.next().map(|(name, _)| name);
+        parts.any(|(name, _)| Some(name) != first)
+    };
+    let mut kept: Vec<EffectView> = Vec::with_capacity(effects.len());
+    for (_, effect) in &effects {
+        let whole = kept
+            .iter_mut()
+            .find(|other| keeps_to_one(other, effect) && in_parts(effect.id));
+        let Some(whole) = whole else {
+            kept.push(*effect);
+            continue;
+        };
+        whole.stacks = whole.stacks.max(effect.stacks);
+        let forever = dotaoss_proto::Ticks::new(u32::MAX);
+        if effect.ticks_left.unwrap_or(forever) > whole.ticks_left.unwrap_or(forever) {
+            whole.ticks_left = effect.ticks_left;
+            whole.ticks_total = effect.ticks_total;
+        }
+    }
+    kept
+}
+
+/// Whether one of two instances of an effect would take the other's place.
+fn keeps_to_one(one: &EffectView, other: &EffectView) -> bool {
+    use dotaoss_core::StackPolicy;
+    let policy = dotaoss_core::effect_def(one.id).map(dotaoss_core::EffectDef::stack_policy);
+    one.id == other.id
+        && match policy {
+            Some(StackPolicy::Multiple) => false,
+            Some(StackPolicy::PerSource) => one.caster == other.caster,
+            Some(StackPolicy::PerInflictor) => {
+                one.caster == other.caster && one.inflictor == other.inflictor
+            }
+            _ => true,
+        }
+}
+
 /// How long a zone lasts whose thinker does not tell it.
 fn untold_zone_secs(ability: AbilityId) -> Option<f32> {
     (ability == AbilityId::CHAOTIC_OFFERING)
@@ -2953,6 +3002,114 @@ mod tests {
             panic!("{modifier} makes one zone");
         };
         zone
+    }
+
+    /// The effects that modifiers told as `(name, stacks, seconds)`, all by one caster, make.
+    fn effects_of(modifiers: &[(&str, i32, f32)]) -> Vec<(EffectId, Option<u32>, Option<u32>)> {
+        let names: Vec<&str> = modifiers.iter().map(|&(name, ..)| name).collect();
+        let tables = modifier_names_tables(&names);
+        let wearer = Handle::new(12, 1);
+        let mut tracker = ModifierTracker::new();
+        for (slot, &(name, stack_count, duration)) in modifiers.iter().enumerate() {
+            let class = names.iter().position(|&other| other == name).unwrap() as i32;
+            tracker.slots.push(Some(LiveModifier {
+                parent_index: wearer.index(),
+                parent_handle: wearer.raw(),
+                mod_index: slot as i32,
+                serial_num: slot as i32 + 1,
+                modifier_class: Some(class),
+                ability_level: 1,
+                stack_count,
+                damage: None,
+                armor: None,
+                bonus_health: None,
+                move_slow: None,
+                activity: None,
+                movement_speed: None,
+                creation_time: 100.0,
+                duration,
+                channel_time: 0.0,
+                caster_handle: Some(wearer.raw()),
+                aura_owner_handle: None,
+                aura: false,
+                ability_handle: None,
+                custom_entity_handle: None,
+                v_end: None,
+                subtle: false,
+                fade: None,
+            }));
+            tracker
+                .by_parent
+                .entry(wearer.index())
+                .or_default()
+                .push(slot);
+        }
+        let (effects, ..) = tracker.project_effects(
+            wearer.index(),
+            wearer.raw(),
+            100.0,
+            &tables,
+            |_| None,
+            |_| None,
+            false,
+        );
+        effects
+            .iter()
+            .map(|effect| {
+                (
+                    effect.id,
+                    effect.stacks,
+                    effect.ticks_left.map(|t| t.count()),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_effect_held_in_parts_is_told_once() {
+        assert_eq!(
+            effects_of(&[
+                ("modifier_item_assault_positive_aura", 0, -1.0),
+                ("modifier_item_assault_positive", 0, 0.5),
+            ]),
+            [(EffectId::ASSAULT_POSITIVE_ARMOR, None, None)]
+        );
+    }
+
+    #[test]
+    fn a_counter_gives_its_stacks_to_the_effect_it_counts() {
+        let rally = "modifier_hill_troll_rally";
+        let effects = effects_of(&[
+            (rally, 0, 0.5),
+            (rally, 0, 0.4),
+            ("modifier_hill_troll_rally_stack", 2, -1.0),
+        ]);
+        let [(_, stacks, _)] = effects[..] else {
+            panic!("one rally, not {effects:?}");
+        };
+        assert_eq!(stacks, Some(2));
+    }
+
+    #[test]
+    fn two_modifiers_of_one_name_stay_two_effects() {
+        let burn = "modifier_techies_land_mine_burn";
+        assert_eq!(effects_of(&[(burn, 0, 3.0), (burn, 0, 4.0)]).len(), 2);
+    }
+
+    #[test]
+    fn effects_that_stack_on_their_own_are_told_without_their_counter() {
+        let bonus = "modifier_skywrath_mage_shard_bonus";
+        assert_eq!(
+            effects_of(&[
+                (bonus, 0, 24.0),
+                (bonus, 0, 25.0),
+                ("modifier_skywrath_mage_shard_bonus_counter", 2, 25.0),
+            ]),
+            [
+                (EffectId::SHIELD_OF_THE_SCION_STACK, Some(1), Some(720)),
+                (EffectId::SHIELD_OF_THE_SCION_STACK, Some(1), Some(750)),
+            ]
+        );
     }
 
     #[test]
