@@ -29,6 +29,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
+use sha2::{Digest, Sha256};
+
 use crate::coverage::{self, Policy};
 use crate::repo;
 
@@ -183,114 +186,90 @@ enum Token {
     Punct(char),
 }
 
-/// The identifiers, strings and punctuation of Rust source, its comments (nested ones too) and
-/// char literals left out.
+/// The identifiers, strings and punctuation of Rust source, its comments, char literals and
+/// lifetimes left out.
 fn tokens(source: &str) -> Vec<Token> {
-    let chars: Vec<char> = source.chars().collect();
+    let stream: TokenStream = source
+        .parse()
+        .unwrap_or_else(|error| panic!("a source that is no Rust: {error}"));
     let mut out = Vec::new();
-    let mut at = 0;
-    while at < chars.len() {
-        let c = chars[at];
-        let next = chars.get(at + 1).copied();
-        if c == '/' && next == Some('/') {
-            while at < chars.len() && chars[at] != '\n' {
-                at += 1;
-            }
-        } else if c == '/' && next == Some('*') {
-            at = after_block_comment(&chars, at);
-        } else if c == '"' {
-            let (text, end) = string_at(&chars, at + 1, 0);
-            out.push(Token::Str(text));
-            at = end;
-        } else if c == 'r'
-            && matches!(next, Some('"' | '#'))
-            && raw_hashes(&chars, at + 1).is_some()
-        {
-            let hashes = raw_hashes(&chars, at + 1).unwrap_or(0);
-            let (text, end) = string_at(&chars, at + 2 + hashes, hashes);
-            out.push(Token::Str(text));
-            at = end;
-        } else if c == '\'' {
-            at = after_quote(&chars, at);
-        } else if c.is_alphanumeric() || c == '_' {
-            let start = at;
-            while at < chars.len() && (chars[at].is_alphanumeric() || chars[at] == '_') {
-                at += 1;
-            }
-            out.push(Token::Ident(chars[start..at].iter().collect()));
-        } else {
-            if !c.is_whitespace() {
-                out.push(Token::Punct(c));
-            }
-            at += 1;
-        }
-    }
+    flatten(stream, &mut out);
     out
 }
 
-/// The `#`s of a raw string opening at `at` (after its `r`), if one opens there.
-fn raw_hashes(chars: &[char], at: usize) -> Option<usize> {
-    let hashes = chars[at..].iter().take_while(|&&c| c == '#').count();
-    (chars.get(at + hashes) == Some(&'"')).then_some(hashes)
-}
-
-/// The text of a string whose body starts at `at`, closed by `"` and `hashes` `#`s (a plain
-/// string's escapes kept as written), and where its closing ends.
-fn string_at(chars: &[char], mut at: usize, hashes: usize) -> (String, usize) {
-    let start = at;
-    while at < chars.len() {
-        if hashes == 0 && chars[at] == '\\' {
-            at += 2;
-            continue;
-        }
-        if chars[at] == '"' && chars[at + 1..].iter().take(hashes).all(|&c| c == '#') {
-            return (chars[start..at].iter().collect(), at + 1 + hashes);
-        }
-        at += 1;
-    }
-    (chars[start..].iter().collect(), chars.len())
-}
-
-/// Where a char literal or a lifetime (`'static`, its name too) starting with the `'` at `at`
-/// ends.
-fn after_quote(chars: &[char], at: usize) -> usize {
-    match (chars.get(at + 1), chars.get(at + 2)) {
-        (Some('\\'), _) => {
-            let mut end = at + 2;
-            while end < chars.len() && chars[end] != '\'' {
-                end += 1;
+fn flatten(stream: TokenStream, out: &mut Vec<Token>) {
+    let mut trees = stream.into_iter().peekable();
+    while let Some(tree) = trees.next() {
+        match tree {
+            // A doc comment comes as the attribute it stands for.
+            TokenTree::Punct(mark) if mark.as_char() == '#' => {
+                let inner =
+                    trees.next_if(|next| matches!(next, TokenTree::Punct(p) if p.as_char() == '!'));
+                if trees.next_if(is_doc).is_none() {
+                    out.push(Token::Punct('#'));
+                    out.extend(inner.map(|_| Token::Punct('!')));
+                }
             }
-            end + 1
-        }
-        (Some(_), Some('\'')) => at + 3,
-        _ => {
-            let mut end = at + 1;
-            while end < chars.len() && (chars[end].is_alphanumeric() || chars[end] == '_') {
-                end += 1;
+            TokenTree::Punct(mark) if mark.as_char() == '\'' => {
+                trees.next();
             }
-            end
+            TokenTree::Punct(mark) => out.push(Token::Punct(mark.as_char())),
+            TokenTree::Ident(name) => out.push(Token::Ident(name.to_string())),
+            TokenTree::Literal(literal) => push_literal(&literal.to_string(), out),
+            TokenTree::Group(group) => {
+                let (open, close) = match group.delimiter() {
+                    Delimiter::Parenthesis => ('(', ')'),
+                    Delimiter::Brace => ('{', '}'),
+                    Delimiter::Bracket => ('[', ']'),
+                    Delimiter::None => panic!("a source has no invisible groups"),
+                };
+                out.push(Token::Punct(open));
+                flatten(group.stream(), out);
+                out.push(Token::Punct(close));
+            }
         }
     }
 }
 
-/// Where a block comment opening at `at` ends, the comments nested in it closed first.
-fn after_block_comment(chars: &[char], mut at: usize) -> usize {
-    let mut depth = 0usize;
-    while at + 1 < chars.len() {
-        if chars[at] == '/' && chars[at + 1] == '*' {
-            depth += 1;
-            at += 2;
-        } else if chars[at] == '*' && chars[at + 1] == '/' {
-            depth -= 1;
-            at += 2;
-            if depth == 0 {
-                return at;
-            }
-        } else {
-            at += 1;
+/// Whether the group after a `#` is a doc comment's, `[doc = "…"]`.
+fn is_doc(attribute: &TokenTree) -> bool {
+    let TokenTree::Group(group) = attribute else {
+        return false;
+    };
+    let mut inner = group.stream().into_iter();
+    matches!(
+        (inner.next(), inner.next()),
+        (Some(TokenTree::Ident(name)), Some(TokenTree::Punct(mark)))
+            if name == "doc" && mark.as_char() == '='
+    )
+}
+
+/// A string by its text, its escapes as written, behind the prefix of a byte string; a number by
+/// its digits, split where its point or its sign stands.
+fn push_literal(literal: &str, out: &mut Vec<Token>) {
+    let (prefix, quoted) = literal.split_at(literal.find(['"', '\'']).unwrap_or(literal.len()));
+    let prefix = prefix.trim_end_matches('#');
+    if quoted.is_empty() {
+        let mut rest = prefix;
+        while let Some(mark) = rest.find(['.', '-', '+']) {
+            out.push(Token::Ident(rest[..mark].to_owned()));
+            out.extend(rest[mark..].chars().next().map(Token::Punct));
+            rest = &rest[mark + 1..];
         }
+        if !rest.is_empty() {
+            out.push(Token::Ident(rest.to_owned()));
+        }
+        return;
     }
-    chars.len()
+    if !matches!(prefix, "" | "r") {
+        out.push(Token::Ident(prefix.to_owned()));
+    }
+    if let Some(text) = quoted.strip_prefix('"') {
+        let text = text.trim_end_matches('#');
+        out.push(Token::Str(
+            text.strip_suffix('"').unwrap_or(text).to_owned(),
+        ));
+    }
 }
 
 /// One name a `use` brings in: what the file calls it, and the path it names, its own name last.
@@ -2252,66 +2231,8 @@ fn baseline_digest(entries: &BTreeSet<String>) -> String {
         .collect()
 }
 
-/// The SHA-256 of `message` (FIPS 180-4).
 fn sha256(message: &[u8]) -> [u8; 32] {
-    const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
-        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
-        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
-        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
-        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
-        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
-        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
-        0xc67178f2,
-    ];
-    let mut state: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-        0x5be0cd19,
-    ];
-    let mut padded = message.to_vec();
-    padded.push(0x80);
-    while padded.len() % 64 != 56 {
-        padded.push(0);
-    }
-    padded.extend_from_slice(&((message.len() as u64) * 8).to_be_bytes());
-    for block in padded.as_chunks::<64>().0 {
-        let mut w = [0u32; 64];
-        for (at, word) in block.as_chunks::<4>().0.iter().enumerate() {
-            w[at] = u32::from_be_bytes(*word);
-        }
-        for at in 16..64 {
-            let s0 = w[at - 15].rotate_right(7) ^ w[at - 15].rotate_right(18) ^ (w[at - 15] >> 3);
-            let s1 = w[at - 2].rotate_right(17) ^ w[at - 2].rotate_right(19) ^ (w[at - 2] >> 10);
-            w[at] = w[at - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[at - 7])
-                .wrapping_add(s1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
-        for at in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let choice = (e & f) ^ (!e & g);
-            let t1 = h
-                .wrapping_add(s1)
-                .wrapping_add(choice)
-                .wrapping_add(K[at])
-                .wrapping_add(w[at]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let majority = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(majority);
-            (h, g, f, e, d, c, b, a) = (g, f, e, d.wrapping_add(t1), c, b, a, t1.wrapping_add(t2));
-        }
-        for (held, add) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-            *held = held.wrapping_add(add);
-        }
-    }
-    let mut out = [0u8; 32];
-    for (at, word) in state.iter().enumerate() {
-        out[at * 4..at * 4 + 4].copy_from_slice(&word.to_be_bytes());
-    }
-    out
+    Sha256::digest(message).into()
 }
 
 /// Whether `baseline` is the reviewed bootstrap baseline while the reviewed base has none
@@ -2772,6 +2693,23 @@ fn a_renamed_import_in_a_block_stays_in_that_block() {
     assert_eq!(reads_of(source), read("A"));
     let top = "use x::B_V as VALUES;\nfn f() { lv(&VALUES.speed); }";
     assert_eq!(reads_of(top), read("B"));
+}
+
+#[test]
+fn a_source_reads_as_its_names_strings_and_marks_alone() {
+    let source = "/// A doc.\n#[doc(hidden)] fn f<'a>(x: &'a u8) { //! Inner.\n g('\\'', b'x', b\"y\", \
+                  r#\"z\"#, \"\\\"q\", 1.5e-3, 0x1F_u8, r#type); /* a /* b */ c */ }";
+    let read: Vec<String> = tokens(source)
+        .into_iter()
+        .map(|token| match token {
+            Token::Ident(name) => name,
+            Token::Str(text) => format!("\"{text}\""),
+            Token::Punct(mark) => mark.to_string(),
+        })
+        .collect();
+    let expected = r##"# [ doc ( hidden ) ] fn f < > ( x : & u8 ) { g ( , b , b "y" , "z" , "\"q" ,
+        1 . 5e - 3 , 0x1F_u8 , r#type ) ; }"##;
+    assert_eq!(read, expected.split_whitespace().collect::<Vec<_>>());
 }
 
 #[test]

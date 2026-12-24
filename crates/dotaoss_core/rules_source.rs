@@ -576,7 +576,8 @@ impl<'a> Generation<'a> {
         Ok(())
     }
 
-    /// Expands the imported table `path` in the inline module `module` that includes it.
+    /// Expands the imported table `path` in the inline module `module` that includes it. A table
+    /// that stands there and is not included so is an error: it would be neither built nor hashed.
     fn expand_rows(
         &mut self,
         file: &mut syn::File,
@@ -599,7 +600,12 @@ impl<'a> Generation<'a> {
             _ => None,
         });
         let Some(items) = included else {
-            return Ok(());
+            return match input_path(self.root, Path::new(&path))? {
+                Some(_) => Err(format!(
+                    "{path}: expected `mod {module} {{ include!(concat!(env!(\"OUT_DIR\"), \"/{output}\")); }}` beside it"
+                )),
+                None => Ok(()),
+            };
         };
         let text = self.input(path.clone())?;
         let expanded = hero_codegen::rows::Table::read(&text)

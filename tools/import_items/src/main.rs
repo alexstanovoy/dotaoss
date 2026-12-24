@@ -428,6 +428,7 @@ fn run_items_and_heroes(
     let table = rustfmt(&emit::table(&source, &registered)?)?;
     let hero_keys = hero_keys();
     let hero_source = install::read_heroes_from(package, &hero_keys)?;
+    emit_heroes::check_zero_reads(&hero_source)?;
     let courier_modifiers = units::courier_move_speed_modifiers(package)?;
     let hero_tables = emit_heroes::tables(&hero_source, &courier_modifiers)?;
     let neutral = rustfmt(&neutral_crafting::table(

@@ -9,6 +9,7 @@ use crate::emit_rows;
 use crate::hero::{self, Hero};
 use crate::install::HeroSource;
 use crate::overrides::PATCH;
+use crate::value_policy;
 
 /// Per-hero generated data files plus the deduplicated shared generic talent table
 /// and sparse small-hull hero table.
@@ -23,16 +24,28 @@ pub struct HeroTables {
     pub hero_activity: String,
 }
 
+fn read(source: &HeroSource) -> Result<Vec<Hero>, String> {
+    source.keys().map(|key| hero::read(source, key)).collect()
+}
+
+/// Refuses a value that is listed as read at zero and that no hero of `source`, every hero the
+/// importer reads, has.
+pub fn check_zero_reads(source: &HeroSource) -> Result<(), String> {
+    let heroes = read(source)?;
+    value_policy::every_zero_read_stands(
+        heroes
+            .iter()
+            .flat_map(|hero| hero.abilities.iter().chain(&hero.data_abilities)),
+    )
+}
+
 /// Generates each hero's `data.rs`, the shared generic talents file, the sparse small-hull table,
 /// and the sparse movement-speed activity-modifier table for `source`.
 pub fn tables(
     source: &HeroSource,
     courier_modifiers: &[(String, i32)],
 ) -> Result<HeroTables, String> {
-    let mut heroes: Vec<Hero> = source
-        .keys()
-        .map(|key| hero::read(source, key))
-        .collect::<Result<_, _>>()?;
+    let mut heroes = read(source)?;
     if source.build.starts_with("client 6989 ") {
         apply_largo_patch(&mut heroes)?;
     }

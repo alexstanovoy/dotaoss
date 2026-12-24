@@ -9,9 +9,10 @@
 //! out by itself, and typed again by itself once a patch gives it a number, for the coverage
 //! gate to hold to a rule.
 
-use crate::ability::{Ability, Bonus, HERO_LEVELUP, Value};
+use std::collections::BTreeSet;
+
+use crate::ability::{Ability, Bonus, Value};
 use crate::coverage::{self, Fate, Policy, Reason};
-use crate::emit_rows::{SCEPTER, SHARD, upgrade_option};
 
 const UNMODELLED: Fate = Fate::LeftOut(Reason::Unmodelled);
 const ELSEWHERE: Fate = Fate::LeftOut(Reason::ModelledElsewhere);
@@ -340,8 +341,8 @@ pub const POLICY: Policy = Policy {
 
 /// Values that are zero whatever a hero holds, and that a rule (or the replay converter, of
 /// Crystal Nova's barrier) reads all the same: typed, so the reader has the number once a patch
-/// gives it one. One no rule reads any longer fails the coverage gate, and one no longer zero
-/// the import.
+/// gives it one. One no rule reads any longer fails the coverage gate, and one no longer zero, or
+/// no longer in the scripts, the import.
 const READ_AT_ZERO: [&str; 39] = [
     "alchemist_unstable_concoction.min_damage",
     "alchemist_unstable_concoction_throw.min_damage",
@@ -384,6 +385,9 @@ const READ_AT_ZERO: [&str; 39] = [
     "wisp_overcharge.unslowable",
 ];
 
+/// What the key of a talent of one hero's tree begins with.
+const UNIQUE_TALENT: &str = "special_bonus_unique_";
+
 /// Leaves out each value of `ability` that is zero whatever a hero whose tree is `talents`
 /// holds, unless a rule reads it ([`READ_AT_ZERO`]).
 pub fn leave_out_inert(ability: &mut Ability, talents: &[String]) -> Result<(), String> {
@@ -409,6 +413,25 @@ pub fn leave_out_inert(ability: &mut Ability, talents: &[String]) -> Result<(), 
     Ok(())
 }
 
+/// Refuses an entry of [`READ_AT_ZERO`] that names no value of `abilities`, all that were read: a
+/// renamed one would otherwise linger there and type nothing.
+pub fn every_zero_read_stands<'a>(
+    abilities: impl IntoIterator<Item = &'a Ability>,
+) -> Result<(), String> {
+    let mut missing: BTreeSet<&str> = READ_AT_ZERO.into_iter().collect();
+    for ability in abilities {
+        for value in &ability.values {
+            missing.remove(format!("{}.{}", ability.key, value.name).as_str());
+        }
+    }
+    match missing.first() {
+        None => Ok(()),
+        Some(known) => Err(format!(
+            "{known} is no value of the scripts any longer: drop it from READ_AT_ZERO"
+        )),
+    }
+}
+
 /// Whether `value` is zero at every level, and nothing a hero whose tree is `talents` can hold
 /// makes it anything else.
 fn inert(value: &Value, talents: &[String]) -> bool {
@@ -419,12 +442,12 @@ fn inert(value: &Value, talents: &[String]) -> bool {
             .all(|(key, bonus)| !held(key, talents) || leaves_zero(bonus))
 }
 
-/// Whether a hero whose tree is `talents` can come to hold what the bonus key `key` names.
+/// Whether a hero whose tree is `talents` can come to hold what the bonus key `key` names. Only a
+/// talent made for one tree is out of the others' reach: Aghanim's upgrades and levels come to any
+/// hero, and a generic talent (`special_bonus_attack_speed_20`) stands in many trees, where a hero
+/// that drafts or steals the ability may have it.
 fn held(key: &str, talents: &[String]) -> bool {
-    key == HERO_LEVELUP
-        || upgrade_option(key, SCEPTER).is_some()
-        || upgrade_option(key, SHARD).is_some()
-        || talents.iter().any(|talent| talent == key)
+    !key.starts_with(UNIQUE_TALENT) || talents.iter().any(|talent| talent == key)
 }
 
 /// Whether zero with `bonus` applied is zero.
@@ -1236,6 +1259,11 @@ mod tests {
                 &[("special_bonus_scepter", Bonus::Set(vec![0, 7_000]))],
             ),
             value(&[0], &[("special_bonus_shard_2", Bonus::Add(vec![1_000]))]),
+            // A generic talent outside this tree may stand in a drafter's.
+            value(
+                &[0],
+                &[("special_bonus_attack_speed_20", Bonus::Add(vec![1_000]))],
+            ),
             value(
                 &[0],
                 &[(HERO_LEVELUP, Bonus::HeroLevels { add: 500, every: 1 })],
@@ -1272,6 +1300,28 @@ mod tests {
                 "broodmother_spin_web.health_regen is no longer zero: drop it from READ_AT_ZERO"
                     .to_owned()
             )
+        );
+    }
+
+    #[test]
+    fn an_entry_read_at_zero_that_names_no_value_is_refused() {
+        let ability = |key: &str, name: &str| {
+            let text = format!(r#""x" {{ "AbilityValues" {{ "{name}" "0" }} }}"#);
+            let block = heatel::keyvalues::parse_kv(&text).expect("KV");
+            crate::ability::read(key, block.get("x").expect("its block"), &[]).expect("an ability")
+        };
+        let read: Vec<_> = super::READ_AT_ZERO
+            .iter()
+            .filter_map(|known| known.split_once('.'))
+            .map(|(key, name)| ability(key, name))
+            .collect();
+        assert_eq!(super::every_zero_read_stands(&read), Ok(()));
+        assert_eq!(
+            super::every_zero_read_stands(&read[1..]),
+            Err(format!(
+                "{} is no value of the scripts any longer: drop it from READ_AT_ZERO",
+                super::READ_AT_ZERO[0]
+            ))
         );
     }
 

@@ -459,6 +459,9 @@ fn ident(expression: &Expr) -> Result<&Ident, String> {
 /// marks a value an AoE bonus widens, and `quas`, `wex` or `exort` one read at that orb's level.
 ///
 /// The build writes every number out in thousandths: the notation costs the compiler nothing.
+///
+/// A row that says what the values could not hold is refused: one key twice, every zeroth level of
+/// a hero, or a talent in a slot where the hero's tree holds none or another.
 pub mod rows {
     use proc_macro2::{Literal, TokenStream};
     use quote::{ToTokens, format_ident, quote};
@@ -466,6 +469,9 @@ pub mod rows {
     use syn::punctuated::Punctuated;
     use syn::token::{Bracket, Paren};
     use syn::{Ident, Item, Lit, LitBool, LitStr, Token, braced, bracketed, parenthesized};
+
+    /// The talents of a hero's tree, as `TalentSlot` counts them.
+    const TALENT_SLOTS: u8 = 8;
 
     /// The rows of one table, and the items that stand beside them as they are.
     #[derive(Default)]
@@ -589,8 +595,8 @@ pub mod rows {
                 .abilities
                 .iter()
                 .map(|ability| {
-                    ability
-                        .items()
+                    self.check(ability)
+                        .and_then(|()| ability.items())
                         .map_err(|error| format!("{}: {error}", ability.key))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
@@ -608,6 +614,37 @@ pub mod rows {
                 #(#beside)*
             })
             .map_err(|error| error.to_string())
+        }
+
+        /// Refuses a key given twice, whose second value no lookup by key would find, and a talent
+        /// that does not stand where the hero's tree has it.
+        fn check(&self, ability: &Ability) -> Result<(), String> {
+            for (at, value) in ability.values.iter().enumerate() {
+                let key = &value.key;
+                if ability.values[..at].iter().any(|held| held.key == *key) {
+                    return Err(format!("duplicate value {key}"));
+                }
+                let Some(hero) = &self.hero else {
+                    continue;
+                };
+                for bonus in &value.bonuses {
+                    let Grantor::Talent {
+                        slot: Some(slot),
+                        key: talent,
+                    } = &bonus.grantor
+                    else {
+                        continue;
+                    };
+                    let held = hero.talents.get(usize::from(*slot)).map(LitStr::value);
+                    if held.as_ref() != Some(talent) {
+                        return Err(format!(
+                            "{key}: slot {slot} of the tree holds {}, not {talent}",
+                            held.as_deref().unwrap_or("nothing")
+                        ));
+                    }
+                }
+            }
+            Ok(())
         }
 
         fn hero_items(&self, hero: &Hero) -> Result<TokenStream, String> {
@@ -1089,9 +1126,15 @@ pub mod rows {
             match (name.to_string().as_str(), of.as_slice()) {
                 ("scepter", of) => Ok(Grantor::Scepter(option(of)?)),
                 ("shard", of) => Ok(Grantor::Shard(option(of)?)),
-                ("hero_levels", [every]) => Ok(Grantor::HeroLevels(number(every)?)),
+                ("hero_levels", [every]) => match number(every)? {
+                    0 => Err(error()),
+                    every => Ok(Grantor::HeroLevels(every)),
+                },
                 ("talent", [Lit::Str(key)]) => talent(None, key),
-                ("talent", [slot, Lit::Str(key)]) => talent(Some(number(slot)?), key),
+                ("talent", [slot, Lit::Str(key)]) => match number(slot)? {
+                    slot if slot < TALENT_SLOTS => talent(Some(slot), key),
+                    _ => Err(error()),
+                },
                 _ => Err(error()),
             }
         }
@@ -1338,6 +1381,35 @@ pub mod rows {
         }
 
         #[test]
+        fn a_talent_stands_only_where_the_heros_tree_has_it() {
+            let table = |talent: &str| {
+                format!(
+                    r#"hero_row! {{
+                        H = "npc_dota_hero_x" {{}}
+                        abilities: [X],
+                        script_slots: ["x"],
+                        talents: ["a", "b"],
+                    }}
+                    ability_row! {{ X = "x" {{}} X_V: XValues {{ speed = [5; {talent} add 1], }} }}"#
+                )
+            };
+            assert!(expanded(&table(r#"talent(1, "b")"#)).contains("slot: 1"));
+            assert!(expanded(&table(r#"talent("c")"#)).contains("NO_SLOT"));
+            for (talent, reason) in [
+                (
+                    r#"talent(0, "b")"#,
+                    "x: speed: slot 0 of the tree holds a, not b",
+                ),
+                (
+                    r#"talent(2, "b")"#,
+                    "x: speed: slot 2 of the tree holds nothing, not b",
+                ),
+            ] {
+                assert_eq!(refusal(&table(talent)), reason);
+            }
+        }
+
+        #[test]
         fn a_line_that_says_nothing_known_is_refused_by_name() {
             let value = |line: &str| {
                 refusal(&format!(
@@ -1351,6 +1423,9 @@ pub mod rows {
                 ("5; scepter times 1, 2", "times takes one number"),
                 ("5; scepter(0) add 1", "scepter grants no bonus so"),
                 ("5; hero_levels(5) set 1", "a hero's levels only add"),
+                ("5; hero_levels(0) add 1", "hero_levels grants no bonus so"),
+                (r#"5; talent(8, "a") add 1"#, "talent grants no bonus so"),
+                (r#"5; talent(255, "a") add 1"#, "talent grants no bonus so"),
                 (
                     r#"5; talent(1, "special_bonus_shard") add 1"#,
                     "talent grants no bonus so",
@@ -1384,6 +1459,10 @@ pub mod rows {
                 (
                     r#"ability_row! { X = "x" {} values { speed = [1], } }"#,
                     "a field without its struct",
+                ),
+                (
+                    r#"ability_row! { X = "x" {} X_V: XValues { a = ["k": 1], b = ["k": 2], } }"#,
+                    "x: duplicate value k",
                 ),
                 (
                     r#"abilty_row! { X = "x" {} }"#,

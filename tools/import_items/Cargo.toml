@@ -19,6 +19,7 @@ syn = { version = "=2.0.119", default-features = false, features = ["full", "par
 proc-macro2 = { version = "=1.0.107", default-features = false }
 quote = { version = "1.0.47", default-features = false }
 prettyplease = { version = "=0.2.37", default-features = false }
+sha2 = { version = "0.11.1", default-features = false }
 
 # The repository's test profile (its root `Cargo.toml` says why): release's optimisation with
 # debug assertions and overflow checks.

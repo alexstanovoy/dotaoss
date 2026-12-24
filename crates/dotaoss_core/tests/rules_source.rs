@@ -213,7 +213,8 @@ fn hero_slots_follow_the_imported_row_through_comments_and_layout_changes() {
     sources.write("crates/dotaoss_core/src/heroes/mod.rs", "mod axe;");
     sources.write(
         "crates/dotaoss_core/src/heroes/axe/mod.rs",
-        r#"mod data; include!(concat!(env!("OUT_DIR"), "/hero_axe.rs"));"#,
+        r#"pub mod data { include!(concat!(env!("OUT_DIR"), "/axe_data.rs")); }
+include!(concat!(env!("OUT_DIR"), "/hero_axe.rs"));"#,
     );
     sources.write(
         "crates/dotaoss_core/src/heroes/axe/definition.rs",
@@ -267,9 +268,18 @@ fn an_imported_hero_number_moves_the_identity_and_its_layout_does_not() {
         r#"pub mod data { include!(concat!(env!("OUT_DIR"), "/axe_data.rs")); }"#,
     );
     let path = "crates/dotaoss_core/src/heroes/axe/data.rs";
-    let row = r#"ability_row! {
+    let row = r#"hero_row! {
+    AXE = "npc_dota_hero_axe" { strength: 25, melee: true, }
+    abilities: [AXE_HUNGER],
+    script_slots: ["axe_hunger"],
+    talents: ["special_bonus_axe", "special_bonus_axe"],
+}
+ability_row! {
     AXE_HUNGER = "axe_hunger" { mana: [50, 60], }
-    AXE_HUNGER_V: AxeHungerValues { slow = [16, 19; shard add 1], }
+    AXE_HUNGER_V: AxeHungerValues {
+        slow = [16, 19; shard add 1],
+        damage = [7; talent(0, "special_bonus_axe") add 3],
+    }
 }"#;
     sources.write(path, row);
     let original = rules_source::identity(&sources.0).unwrap();
@@ -285,6 +295,11 @@ fn an_imported_hero_number_moves_the_identity_and_its_layout_does_not() {
         ("19", "19.5"),
         ("add 1", "add 2"),
         ("shard", "scepter"),
+        ("strength: 25", "strength: 25.5"),
+        ("melee: true", "melee: false"),
+        ("talent(0, ", "talent(1, "),
+        ("talent(0, ", "talent("),
+        ("damage = [7", "blow = [\"damage\": 7"),
     ] {
         sources.write(path, &row.replacen(number, edited, 1));
         assert_ne!(
@@ -297,6 +312,33 @@ fn an_imported_hero_number_moves_the_identity_and_its_layout_does_not() {
     sources.write(path, &row.replace("slow = [16", "slow = [sixteen"));
     let refused = rules_source::identity(&sources.0).err().expect("refused");
     assert!(refused.starts_with(path), "{refused}");
+}
+
+#[test]
+fn an_imported_table_its_module_does_not_include_is_refused() {
+    let sources = Sources::new();
+    sources.write("crates/dotaoss_core/src/lib.rs", "mod heroes;");
+    sources.write("crates/dotaoss_core/src/heroes/mod.rs", "mod axe;");
+    let module = "crates/dotaoss_core/src/heroes/axe/mod.rs";
+    sources.write(module, "pub const NO_TABLE: u8 = 1;");
+    assert!(rules_source::identity(&sources.0).is_ok(), "no table yet");
+
+    let table = "crates/dotaoss_core/src/heroes/axe/data.rs";
+    sources.write(table, r#"ability_row! { AXE_HUNGER = "axe_hunger" {} }"#);
+    for not_included in [
+        "pub const NO_TABLE: u8 = 1;",
+        r#"pub mod data { include!(concat!(env!("OUT_DIR"), "/bane_data.rs")); }"#,
+        r#"pub mod rows { include!(concat!(env!("OUT_DIR"), "/axe_data.rs")); }"#,
+    ] {
+        sources.write(module, not_included);
+        let refused = rules_source::identity(&sources.0).err().expect("refused");
+        assert!(refused.starts_with(table), "{not_included}: {refused}");
+    }
+    sources.write(
+        module,
+        r#"pub mod data { include!(concat!(env!("OUT_DIR"), "/axe_data.rs")); }"#,
+    );
+    assert!(rules_source::identity(&sources.0).is_ok());
 }
 
 #[test]
