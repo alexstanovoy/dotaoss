@@ -22,7 +22,7 @@ mod muerta;
 mod naga_siren;
 #[path = "../heroes/necrophos/mod.rs"]
 mod necrophos;
-#[path = "../heroes/night_stalker.rs"]
+#[path = "../heroes/night_stalker/mod.rs"]
 mod night_stalker;
 #[path = "../heroes/nyx_assassin/mod.rs"]
 mod nyx_assassin;

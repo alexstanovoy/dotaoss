@@ -240,7 +240,7 @@ fn inner_beast_level_scaling_raises_attack_cadence_and_break_slows_it() {
     s.observe_damage_since(m1, lion)
         .by_attack()
         .assert_in(Interval::data(
-            "3 follow-up hits in 2.40s at 243 AS on 3-armor ranged Lion (spans L25 universal dmg RED)",
+            "three blows in 2.40 s: 3 * (105..=112)",
             315..=336,
         ));
 

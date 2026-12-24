@@ -194,8 +194,8 @@ fn death_prophet_witchcraft_attack_damage_scales_with_hero_level() {
     s.observe_damage_since(m10, lion)
         .by_ability(Ab::WITCHCRAFT)
         .assert_in(Interval::data(
-            "L10 Witchcraft + Rapier vs 3 armor (25%; live 92 from average, dotaoss 91 from minimum: RED death_prophet_witchcraft_spirit_scales_from_average_attack_damage)",
-            91..=92,
+            "L10 Witchcraft + Rapier: 25 % of the average, through 3 armor",
+            92..=92,
         ));
 
     s.hero(d).level(25);
@@ -207,8 +207,8 @@ fn death_prophet_witchcraft_attack_damage_scales_with_hero_level() {
     s.observe_damage_since(m25, lion)
         .by_ability(Ab::WITCHCRAFT)
         .assert_in(Interval::data(
-            "L25 Witchcraft 1 spirit vs 3 armor (40%; live 166 from average, dotaoss 164 from minimum: RED death_prophet_witchcraft_spirit_scales_from_average_attack_damage)",
-            164..=166,
+            "L25 Witchcraft: 40 % of the average, through 3 armor",
+            166..=166,
         ));
 }
 
@@ -228,8 +228,8 @@ fn death_prophet_witchcraft_l25_talent_launches_two_spirits_per_attack() {
     s.observe_damage_since(m_ctrl, lion)
         .by_ability(Ab::WITCHCRAFT)
         .assert_in(Interval::data(
-            "Control: L25 Witchcraft 1 spirit vs 3 armor (40%; live 166 from average, dotaoss 164 from minimum: RED death_prophet_witchcraft_spirit_scales_from_average_attack_damage)",
-            164..=166,
+            "Control: one L25 spirit, 40 % of the average through 3 armor",
+            166..=166,
         ));
 
     // Learn L25 +1 Witchcraft Spirit talent: 2 spirits per attack (~332).
@@ -242,8 +242,8 @@ fn death_prophet_witchcraft_l25_talent_launches_two_spirits_per_attack() {
     s.observe_damage_since(m_tal, lion)
         .by_ability(Ab::WITCHCRAFT)
         .assert_in(Interval::data(
-            "L25 +1 talent 2 Witchcraft spirits vs 3 armor (live 332 from average, dotaoss 328 from minimum: RED death_prophet_witchcraft_spirit_scales_from_average_attack_damage)",
-            328..=332,
+            "two L25 spirits, 40 % of the average each through 3 armor",
+            332..=332,
         ));
 }
 
@@ -438,8 +438,8 @@ fn death_prophet_witchcraft_procs_on_creeps_and_pierces_bkb() {
     s.observe_damage_since(mc, creep)
         .by_ability(Ab::WITCHCRAFT)
         .assert_in(Interval::data(
-            "L10 Witchcraft spirit on melee creep (2 armor; live 19 from average, dotaoss 17 from minimum: RED death_prophet_witchcraft_spirit_scales_from_average_attack_damage)",
-            17..=19,
+            "L10 Witchcraft spirit on a melee creep, from the average through 2 armor",
+            19..=19,
         ));
 
     // 2. BKB hero target: Physical Witchcraft spirit pierces BKB.
@@ -452,8 +452,8 @@ fn death_prophet_witchcraft_procs_on_creeps_and_pierces_bkb() {
     s.observe_damage_since(mb, lion)
         .by_ability(Ab::WITCHCRAFT)
         .assert_in(Interval::data(
-            "L10 Witchcraft spirit pierces BKB on L1 Lion (3 armor; live 18 from average, dotaoss 17 from minimum: RED death_prophet_witchcraft_spirit_scales_from_average_attack_damage)",
-            17..=18,
+            "L10 Witchcraft spirit through BKB, from the average through 3 armor",
+            18..=18,
         ));
 }
 

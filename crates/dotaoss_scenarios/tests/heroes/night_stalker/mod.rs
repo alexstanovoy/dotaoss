@@ -10,18 +10,16 @@
 //! L15R/L25L, forced Night synergy, flying movement, dispel, death/Aegis persistence), and legacy
 //! non-VScript checks (Ability Draft, vision_radius, reset_hero, item_aghanims_shard_roshan).
 
+mod legacy_non_vscript;
+
 use std::time::Duration;
 
-use dotaoss_core::{NeutralKind, rules};
+use dotaoss_core::NeutralKind;
 use dotaoss_proto::{
-    AbilityId as Ab, ControlKind, DraftedKit, EffectId as Ef, Fixed, HeroId, Inflictor, SlotId,
-    StatusFlags as Sf, TalentSlot, Team, UnitKind,
+    AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, StatusFlags as Sf, TalentSlot,
+    Team,
 };
-use dotaoss_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
-};
-
-use dotaoss_scenarios::helpers::{cast_dmg, pudge_kit, rad};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 fn fx(n: i32) -> Fixed {
     Fixed::from_int(n)
@@ -1172,128 +1170,4 @@ fn dark_ascension_ranks_forced_night_damage_flying_talents_dispel_and_death_aegi
         .cast_on(Ab::VOID, foe)
         .until_cast();
     s.observe(foe).stunned.assert_true();
-}
-
-#[test]
-fn night_stalker_legacy_ability_draft_vision_reset_and_roshan_shard() {
-    // Preserves non-VScript legacy coverage: vision_radius (800 Day / 1800 Night), Ability Draft
-    // on Axe, reset_hero clearing Dark Ascension night, dark ascension night surviving real death,
-    // item_aghanims_shard_roshan, and Midnight Feast Inflictor::Ability heal accounting.
-    let (mut s, [ns, foe]) = TestServer::arena([
-        rad(HeroId::NIGHT_STALKER, 12, &[(Ab::DARK_ASCENSION, 2)]),
-        Seat::dire(HeroId::PUDGE).east(250),
-    ])
-    .day()
-    .passive()
-    .build();
-
-    assert!(!s.is_night());
-    assert_eq!(s.view(ns).vision_radius, Some(Fixed::from_int(800)));
-    s.time_of_day(true);
-    assert_eq!(s.view(ns).vision_radius, Some(Fixed::from_int(1800)));
-
-    // Dark Ascension forces night from Day, night survives death, and reset_hero clears night.
-    s.time_of_day(false);
-    assert!(!s.is_night());
-    s.hero(ns).cast(Ab::DARK_ASCENSION).until_cast();
-    assert!(s.is_night());
-    s.expect_status(ns, Sf::FLYING_MOVEMENT);
-    s.hero(ns).suicide();
-    s.wait_death(ns);
-    s.advance(200.ms());
-    assert!(s.is_night());
-    s.hero(ns).respawn().reset_hero();
-    assert!(!s.is_night());
-    let _ = foe;
-
-    // Ability Draft: Hunter in the Night + Void on Axe.
-    let kits = vec![
-        DraftedKit::new(
-            SlotId::of::<0>(),
-            vec![
-                Ab::VOID,
-                Ab::HUNTER_IN_THE_NIGHT,
-                Ab::CRIPPLING_FEAR,
-                Ab::DARK_ASCENSION,
-            ],
-        ),
-        pudge_kit(1),
-    ];
-    let (mut s_ad, [axe, pudge]) = TestServer::builder()
-        .arena_defaults()
-        .day()
-        .ability_draft(kits)
-        .facing_each_other()
-        .seats([
-            rad(HeroId::AXE, 7, &[(Ab::VOID, 4)]).at(ARENA_WEST),
-            Seat::dire(HeroId::PUDGE).east(250),
-        ])
-        .passive()
-        .build();
-    assert_eq!(s_ad.view(axe).move_speed, Fixed::from_int(315));
-    s_ad.time_of_day(true);
-    assert_eq!(s_ad.view(axe).move_speed, Fixed::from_ratio(4032, 10));
-    assert_eq!(cast_dmg(&mut s_ad, axe, Ab::VOID, pudge, pudge), [234]);
-    s_ad.expect_effect(pudge, Ef::STUNNED);
-
-    // Midnight Feast heal inflictor + creep penalty check in dotaoss.
-    let (mut s_mf, [ns_mf, axe_mf]) = TestServer::arena([
-        Seat::rad(HeroId::NIGHT_STALKER).learn(Ab::MIDNIGHT_FEAST, 1),
-        Seat::dire(HeroId::AXE).east(130),
-    ])
-    .night()
-    .build();
-    let inf = Inflictor::Ability(Ab::MIDNIGHT_FEAST);
-    s_mf.hero(ns_mf).set_pools(60, 100);
-    let hero_heal = s_mf
-        .measure(ns_mf, |s| {
-            s.hero(ns_mf).attack(axe_mf).until_hit_within(2.s());
-            s.hero(ns_mf).stop();
-        })
-        .heals()
-        .by(inf)
-        .amounts()[0];
-    s_mf.hero(ns_mf).at(ARENA_WEST).set_pools(60, 100);
-    s_mf.hero(axe_mf).at(ARENA_EAST);
-    s_mf.create_creeps(ns_mf, true, arena_east(130));
-    let ns_pos = s_mf.view(ns_mf).pos;
-    let creep = s_mf
-        .find_units(ns_mf, |u| {
-            u.team == Team::Dire && u.kind == UnitKind::CreepMelee
-        })
-        .into_iter()
-        .min_by_key(|&u| s_mf.unit_view(u).pos.distance_squared(ns_pos))
-        .expect("Dire melee creep");
-    let creep_heal = s_mf
-        .measure(ns_mf, |s| {
-            s.hero(ns_mf).attack(creep).until_hit_within(2.s());
-        })
-        .heals()
-        .by(inf)
-        .amounts()[0];
-    assert_eq!(
-        (hero_heal, creep_heal),
-        (
-            12,
-            Fixed::from_int(12)
-                .scale_pct(rules::LIFESTEAL_CREEP_PCT)
-                .to_int()
-        )
-    );
-
-    // Roshan Aghanim's Shard consumable grants shard flag.
-    let (mut s_sh, [ns_sh, _]) = TestServer::arena([
-        Seat::rad(HeroId::NIGHT_STALKER)
-            .level(18)
-            .max_abilities()
-            .item("item_aghanims_shard_roshan")
-            .refresh(),
-        Seat::dire(HeroId::AXE).east(600),
-    ])
-    .passive()
-    .build();
-    s_sh.hero(ns_sh)
-        .use_item("item_aghanims_shard_roshan")
-        .until_cast_within(1.s());
-    assert!(s_sh.player(ns_sh).has_shard());
 }

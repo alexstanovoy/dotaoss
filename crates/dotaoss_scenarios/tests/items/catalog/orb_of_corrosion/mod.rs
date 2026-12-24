@@ -182,9 +182,11 @@ fn orb_of_corrosion_dispel_stacking_illusion_backpack_break_mute_and_passive() {
     s.advance(200.ms());
     let ill = s.illusion(attacker, 0);
     let ill1 = s.illusion(attacker, 1);
-    s.hero(attacker).at(offset(ARENA_WEST, -200, 0));
-    s.unit(ill).at(ARENA_WEST).stop();
+    // The spot has to be free before the illusion is set down on it.
     s.unit(ill1).at(offset(ARENA_WEST, 0, -300)).stop();
+    s.hero(attacker).at(offset(ARENA_WEST, -200, 0));
+    s.advance(100.ms());
+    s.unit(ill).at(ARENA_WEST).stop();
     s.observe(ill).armor.assert_eq(fixed!(9));
     s.unit(ill).attack(foe).until_hit_on(foe);
     s.unit(ill).stop();

@@ -215,8 +215,8 @@ fn nethertoxin_ranks_ramp_timeline_gleipnir_bkb_l15r_and_l25r_expanding_radius()
     s.observe_damage_since(m_early, foe)
         .by_ability(Ab::NETHERTOXIN)
         .assert_in(Interval::data(
-            "R4 Nethertoxin early 1.5s ramp: 3 ticks (live 17 + 21 + 24 = 62 from min DPS, dotaoss 20 + 24 + 27 = 71: RED nethertoxin_first_tick_deals_min_dps)",
-            62..=71,
+            "R4 Nethertoxin early 1.5s ramp: 3 ticks, 17 + 21 + 24",
+            62..=62,
         ));
 
     s.advance(2.5.s());
@@ -251,8 +251,8 @@ fn nethertoxin_ranks_ramp_timeline_gleipnir_bkb_l15r_and_l25r_expanding_radius()
     s.observe_damage_since(m_bkb, foe)
         .by_ability(Ab::NETHERTOXIN)
         .assert_in(Interval::data(
-            "Nethertoxin Magical damage reduced by BKB 60% MR (26 live / 29 dotaoss over 2s: RED nethertoxin_first_tick_deals_min_dps)",
-            26..=29,
+            "Nethertoxin over 2 s through the 60 % of a BKB",
+            26..=26,
         ));
     s.advance(8.5.s());
 
@@ -276,12 +276,13 @@ fn nethertoxin_ranks_ramp_timeline_gleipnir_bkb_l15r_and_l25r_expanding_radius()
         .has_effect(Ef::VIPER_NETHERTOXIN)
         .assert_false();
     s.wait_for_effect(foe, Ef::VIPER_NETHERTOXIN, 3.5.s());
-    s.advance(2.s());
+    // Four ticks, read clear of the one that falls on the second second.
+    s.advance(2.2.s());
     s.observe_damage_since(m_exp, foe)
         .by_ability(Ab::NETHERTOXIN)
         .assert_in(Interval::data(
-            "L15R+L25R expanding Nethertoxin hits foe at 480u for 2s (live 126, dotaoss 146: RED nethertoxin_first_tick_deals_min_dps)",
-            126..=146,
+            "L15R+L25R expanding Nethertoxin hits foe at 480u for four ticks",
+            126..=126,
         ));
 }
 

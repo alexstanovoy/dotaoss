@@ -5,15 +5,14 @@
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
-use super::{axe_l1_bkb_magic, axe_l1_magic, bm_passive_vs_axe, land_one_hit, pudge_l1_magic};
+use super::{axe_l1_bkb_magic, axe_l1_magic, bm_passive_vs_axe, land_one_hit};
 
 #[test]
 fn wild_axes_ranks_1_to_4_mana_cooldown_and_debuff() {
     // Wild Axes KV (7029): mana = 65, CD = 8.0s, cast point = 0.3s, cast range = 1500,
     // axe_damage = 45 / 85 / 125 / 165, damage_amp = 4% / 5% / 6% / 7%, duration = 10 / 11 / 12 / 13s.
     // L7 BM INT = 16 + 6*1.9 = 27.4 -> 27 INT -> max_mana = 75 + 27*12 = 399.
-    // Note: axe-1 amp-before-damage ordering is pinned in its own RED below, so this rank sweep
-    // pins exact mana (399 - 65 = 334), CD (8.0s), debuff application, and damage span [dotaoss, live].
+    // Mana 399 - 65 = 334, CD 8.0s, the debuff, and damage where each axe lays its own stack first.
     let (mut s, [bm, axe]) = bm_passive_vs_axe(7, &[(Ab::WILD_AXES, 1)], 450);
     s.hero(axe)
         .item(ItemId::HEART)
@@ -53,15 +52,13 @@ fn wild_axes_ranks_1_to_4_mana_cooldown_and_debuff() {
         s.advance(1.6.s());
         s.observe(axe).has_effect(Ef::WILD_AXES_AMP).assert_true();
 
-        // Span [dotaoss (0% + 1*amp), live (1*amp + 2*amp)] citing the ordering RED below.
-        let hit0 = axe_l1_magic(raw);
         let hit1 = axe_l1_magic((raw * (100 + amp_pct) + 50) / 100);
         let hit2 = axe_l1_magic((raw * (100 + 2 * amp_pct) + 50) / 100);
         s.observe_damage_since(m, axe)
             .by_ability(Ab::WILD_AXES)
             .assert_in(Interval::data(
-                "2 Wild Axes hits spanning [dotaoss post-hit amp, live pre-hit amp] RED",
-                (hit0 + hit1 - 1)..=(hit1 + hit2 + 1),
+                "both axes, each amplified by its own stack, to a point of rounding a hit",
+                (hit1 + hit2 - 1)..=(hit1 + hit2 + 1),
             ));
     }
 }
@@ -281,6 +278,7 @@ fn wild_axes_shard_attack_debuff_status_resist_illusions_and_creeps() {
     s.hero(bm).use_item(ItemId::MANTA).until_cast();
     s.advance(200.ms());
     let ill = s.illusion(bm, 0);
+    s.unit(ill).stop();
     s.unit(ill).attack(ursa).until_hit_on(ursa);
     s.unit(ill).stop();
     s.unit(ill).at(arena_east(-350)).hold();
@@ -296,7 +294,7 @@ fn wild_axes_shard_attack_debuff_status_resist_illusions_and_creeps() {
     s.observe(ursa).has_effect(Ef::WILD_AXES_AMP).assert_false();
 
     // Dire melee creep under Shard attack does NOT receive WILD_AXES_AMP (heroes only in both engines).
-    s.hero(bm).at(arena_east(400)).hold();
+    s.hero(bm).at(arena_east(400)).stop();
     let creep = s.spawn_demo_melee_creep(bm, Team::Dire, arena_east(520));
     s.advance(100.ms());
     s.unit(creep).hold();
@@ -347,13 +345,10 @@ fn wild_axes_l25r_zero_cd_recast_lock_while_in_flight_and_linkens_lotus_unaffect
         .by_ability(Ab::WILD_AXES)
         .assert_eq(0);
     // Axe has Linken's (+16 INT -> 29.25% MR -> keep 0.7075):
-    // dotaoss post-hit amp = 117 + 125 = 242; live pre-hit amp = 125 + 133 = 258 (pinned in ordering RED).
+    // 125 + 133 = 258, each axe amplified by its own stack.
     s.observe_damage_since(m1, axe)
         .by_ability(Ab::WILD_AXES)
-        .assert_in(Interval::data(
-            "single volley of 2 Wild Axes spanning [dotaoss 242, live 258] ordering RED",
-            241..=259,
-        ));
+        .assert_in(Interval::data("a volley of two axes: 125 + 133", 258..=258));
 
     // After return, immediate recast works (0s CD).
     s.dispel(axe, false, false);
@@ -364,10 +359,7 @@ fn wild_axes_l25r_zero_cd_recast_lock_while_in_flight_and_linkens_lotus_unaffect
     s.advance(2.4.s());
     s.observe_damage_since(m2, axe)
         .by_ability(Ab::WILD_AXES)
-        .assert_in(Interval::data(
-            "immediate recast after return spanning [dotaoss 242, live 258] ordering RED",
-            241..=259,
-        ));
+        .assert_in(Interval::data("a volley of two axes: 125 + 133", 258..=258));
 }
 
 #[test]
@@ -421,8 +413,8 @@ fn wild_axes_gleipnir_widens_aoe_radius_and_spread() {
     s.observe_damage_since(m1, side_out)
         .by_ability(Ab::WILD_AXES)
         .assert_in(Interval::data(
-            "both Gleipnir-widened R1 axes hit lateral Pudge: [dotaoss post-hit amp 33 + 35 = 68, live pre-hit amp 35 + 36 = 71] (wild_axes_applies_amp_stack_before_each_axe_deals_damage RED)",
-            (pudge_l1_magic(45) + amped(104))..=(amped(104) + amped(108)),
+            "both Gleipnir-widened R1 axes hit lateral Pudge: 35 + 36",
+            (amped(104) + amped(108))..=(amped(104) + amped(108)),
         ));
 }
 
@@ -444,12 +436,11 @@ fn wild_axes_completes_flight_after_caster_dies() {
     s.hero(axe).hit(bm, 5000, dotaoss_proto::DamageKind::Pure);
     s.wait_death(bm);
     s.advance(2.2.s());
-    // Spans [dotaoss 250, live 266] citing wild_axes_applies_amp_stack_before_each_axe_deals_damage RED.
     s.observe_damage_since(m, axe)
         .by_ability(Ab::WILD_AXES)
         .assert_in(Interval::data(
-            "R4 Wild Axes completes flight after caster death (dotaoss 250, live 266)",
-            249..=267,
+            "R4 Wild Axes completes its flight after the death of its caster",
+            266..=266,
         ));
 }
 

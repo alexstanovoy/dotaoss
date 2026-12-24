@@ -355,9 +355,9 @@ fn invoker_invoke_slot_rotation_free_reinvoke_and_hidden_cooldown_tick() {
         ));
 }
 
-/// Dota 7.42a build 6997 starts Invoke's cooldown when Invoker casts with no active orbs.
+/// Invoke goes off with no orb about Invoker: 7 s of cooldown, nothing invoked, nothing shortened.
 #[test]
-fn dotaoss_bug_invoke_starts_cooldown_with_no_orbs() {
+fn invoke_starts_cooldown_with_no_orbs() {
     use dotaoss_proto::AbilityId as Ab;
     use dotaoss_proto::HeroId;
     use dotaoss_testkit::DurationExt;
@@ -374,5 +374,8 @@ fn dotaoss_bug_invoke_starts_cooldown_with_no_orbs() {
     s.observe(invoker)
         .ability(Ab::INVOKE)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data(
+            "7 s of cooldown, less the time since",
+            6.7.s()..=6.9.s(),
+        ));
 }

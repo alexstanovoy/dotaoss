@@ -46,7 +46,10 @@ fn necrophos_reapers_scythe_rank_sweep_l25r_kaya_linkens_lotus_sr_and_permanent_
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data(
+            "Linken's Sphere: 14 s of cooldown, less the time since",
+            13.8.s()..=14.0.s(),
+        ));
     s.hero(foe)
         .drop_item(ItemId::LINKENS_SPHERE, arena_east(400));
     s.advance(100.ms());
@@ -104,7 +107,10 @@ fn necrophos_reapers_scythe_rank_sweep_l25r_kaya_linkens_lotus_sr_and_permanent_
     s.advance(1.7.s());
     s.observe_damage_since(m_lot, necro)
         .by_ability(Ab::REAPERS_SCYTHE)
-        .assert_gt(200);
+        .assert_in(Interval::data(
+            "90 % of the health he lacks, to a tick of regeneration, through his resistance",
+            429..=431,
+        ));
     s.advance(5.0.s());
 
     // 4. L25R (`TalentSlot::of::<7>()` +0.3 -> 1.2) + Kaya (+6%) executes Sven & grants permanent +3 HP/s & +3 Mana/s

@@ -248,8 +248,8 @@ fn bristleback_passive_excess_rear_damage_multi_release_and_warpath() {
     s.observe_damage_since(m0, foe)
         .by(Ab::QUILL_SPRAY)
         .assert_in(Interval::data(
-            "2 L18 Prickly-amped passive Quill Sprays (live 195; dotaoss 194 until RED bristleback_prickly_amp_is_not_truncated_before_armor)",
-            194..=195,
+            "2 L18 Prickly-amped passive Quill Sprays",
+            195..=195,
         ));
     s.observe(b).attack_damage.assert_eq(226);
 }
@@ -443,19 +443,13 @@ fn bristleback_scepter_barrage_timeline_cone_disarm_and_cost() {
     s.advance(500.ms());
     s.observe_damage_since(m0, behind_foe)
         .by(Ab::QUILL_SPRAY)
-        .assert_in(Interval::data(
-            "Scepter spray 1 on rear Pudge (live 70; dotaoss 69 until RED bristleback_prickly_amp_is_not_truncated_before_armor)",
-            69..=70,
-        ));
+        .assert_in(Interval::data("Scepter spray 1 on rear Pudge", 70..=70));
 
     // t=1.55s (after sprays 1..=3).
     s.advance(800.ms());
     s.observe_damage_since(m0, behind_foe)
         .by(Ab::QUILL_SPRAY)
-        .assert_in(Interval::data(
-            "Scepter sprays 1..=3 cumulative (live 283; dotaoss 282 until RED bristleback_prickly_amp_is_not_truncated_before_armor)",
-            282..=283,
-        ));
+        .assert_in(Interval::data("Scepter sprays 1..=3 cumulative", 283..=283));
 
     // t=2.6s (after all 5 sprays): Disarm cleared, side & front took 0.
     s.advance(1.05.s());
@@ -463,10 +457,7 @@ fn bristleback_scepter_barrage_timeline_cone_disarm_and_cost() {
     s.observe(b).move_speed.assert_eq(fx(295));
     s.observe_damage_since(m0, behind_foe)
         .by(Ab::QUILL_SPRAY)
-        .assert_in(Interval::data(
-            "Scepter all 5 sprays cumulative (live 594; dotaoss 592 until RED bristleback_prickly_amp_is_not_truncated_before_armor)",
-            592..=594,
-        ));
+        .assert_in(Interval::data("Scepter all 5 sprays cumulative", 594..=594));
     s.observe_damage_since(m0, side_foe)
         .by(Ab::QUILL_SPRAY)
         .assert_eq(0);
@@ -542,8 +533,8 @@ fn bristleback_scepter_barrage_stun_dispel_death_and_backpack_swap() {
     s.observe_damage_since(m1, foe)
         .by(Ab::QUILL_SPRAY)
         .assert_in(Interval::data(
-            "Scepter barrage 5 sprays persist through stun + basic dispel (live 594; dotaoss 592 until RED bristleback_prickly_amp_is_not_truncated_before_armor)",
-            592..=594,
+            "Scepter barrage 5 sprays persist through stun + basic dispel",
+            594..=594,
         ));
 
     // 2. Backpacking Scepter prevents casting Bristleback active.
@@ -571,7 +562,7 @@ fn bristleback_scepter_barrage_stun_dispel_death_and_backpack_swap() {
     s.observe_damage_since(m2, foe)
         .by(Ab::QUILL_SPRAY)
         .assert_in(Interval::data(
-            "Death after spray 1 cancels sprays 2..=5 (live 70; dotaoss 69 until RED bristleback_prickly_amp_is_not_truncated_before_armor)",
-            69..=70,
+            "Death after spray 1 cancels sprays 2..=5",
+            70..=70,
         ));
 }

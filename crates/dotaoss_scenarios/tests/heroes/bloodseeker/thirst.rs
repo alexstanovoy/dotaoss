@@ -1,7 +1,7 @@
 //! Section E: E — Thirst (`bloodseeker_thirst`).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, offset};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, offset};
 
 use super::bs_passive_vs_axe;
 use dotaoss_scenarios::helpers::fx;
@@ -162,4 +162,31 @@ fn thirst_does_not_linger_after_enemy_hero_death() {
     s.wait_death(axe);
     s.advance(0.5.s());
     s.observe(bs).move_speed.assert_eq(fx(290));
+}
+
+#[test]
+fn thirst_lets_bloodseeker_strike_an_invisible_enemy_below_25_pct_health() {
+    // Stock `invis_threshold_pct` 25: an enemy hero below it is seen through invisibility too.
+    let (mut s, [bs, lina]) = TestServer::arena([
+        Seat::rad(HeroId::BLOODSEEKER).level(7).learn(Ab::THIRST, 4),
+        Seat::dire(HeroId::LINA).east(130).item("item_invis_sword"),
+    ])
+    .no_auto_attack()
+    .build();
+    s.set_hp(lina, 120);
+    s.hero(lina).use_item("item_invis_sword").until_cast();
+    s.advance(600.ms());
+    s.observe(lina)
+        .has_effect(Ef::SHADOW_BLADE_INVIS)
+        .assert_true();
+
+    // Without the sight there is nobody to give the order against.
+    let blow = s.checkpoint();
+    s.hero(bs).attack(lina).until_hit_on(lina);
+    s.observe_damage_since(blow, lina)
+        .total()
+        .assert_in(Interval::data(
+            "a blow of 77..=83 through 3.5 armor",
+            63..=69,
+        ));
 }

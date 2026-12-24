@@ -185,7 +185,7 @@ fn bristleback_kit_combo_goo_armor_amplifies_quill_and_prickly_stacking() {
     s.observe_damage_since(m0, foe)
         .by(Ab::QUILL_SPRAY)
         .assert_in(Interval::data(
-            "Goo(-9 armor) * Quill(85) * Prickly(L25) * Kaya(8%): live Dota 7029 143; dotaoss 142 until RED bristleback_prickly_amp_is_not_truncated_before_armor",
-            142..=143,
+            "Goo(-9 armor) * Quill(85) * Prickly(L25) * Kaya(8%)",
+            143..=143,
         ));
 }
