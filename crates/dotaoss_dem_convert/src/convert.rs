@@ -37,7 +37,7 @@ use dotaoss_proto::{
     UnitKind, UnitView, Vec2, WorldView,
 };
 use dotaoss_proto::{
-    Audience, Body, Heard, Line, NeutralEquipmentView, Ping, PingAt, PingKind, Speaker,
+    Audience, Body, Heard, Line, NeutralEquipmentView, Ping, PingAt, PingKind, Speaker, TeamCall,
     TimeOfDayOverride,
 };
 use dotaoss_replay::limits::DEFAULT_REPLAY_MAX_BYTES;
@@ -45,6 +45,7 @@ use dotaoss_replay::writer::{ReplayBuffers, ReplayWriteStats, ReplayWriter};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::catalogue::catalogue;
+use crate::chat::{SaidLine, Says, nearest_lane};
 use crate::combat_units::{CombatUnit, CombatUnits, UnitRole};
 use crate::events::{
     EventContext, RuneActivation, RunePickup, RuneReport, RuneReports, project_combat_log_batch,
@@ -2107,6 +2108,10 @@ struct Converter {
     rune_pickups: Vec<RunePickup>,
     rune_reports: RuneReports,
     pings: Vec<PendingPing>,
+    // What was said since the last tick, in order; a pause and the pick phase hold it back.
+    said: Vec<SaidLine>,
+    // Where each hero's enemies last saw it.
+    last_seen: FxHashMap<HeroId, Vec2>,
     // Diff trackers for world events (RuneSpawned, LotusGrown/Plucked, Captured, MegaCreeps).
     prev_rune_ids: BTreeSet<EntityId>,
     prev_lotus_growth_cycles: u32,
@@ -2244,6 +2249,8 @@ impl Converter {
             rune_pickups: Vec::new(),
             rune_reports: RuneReports::default(),
             pings: Vec::new(),
+            said: Vec::new(),
+            last_seen: FxHashMap::default(),
             prev_rune_ids: BTreeSet::new(),
             prev_lotus_growth_cycles: 0,
             pool_lotus_count: FxHashMap::default(),
@@ -2552,6 +2559,8 @@ impl Converter {
                     self.pings.push(ping);
                 }
             }
+            Message::ChatMessage(message) => self.hear(SaidLine::typed(message)),
+            Message::ChatWheel(message) => self.hear(SaidLine::picked(message)),
             Message::TrackingProjectile(tp) => {
                 self.source_events.attack(tp);
                 if let Some(ents) = entities.as_deref() {
@@ -3434,7 +3443,7 @@ impl Converter {
             orders: tick_orders,
             quickbuys: self.changed_quickbuys(entities),
             side_facts,
-            heard: self.project_pings(entities, &view),
+            heard: self.project_heard(entities, &view),
             view,
             events,
             leaves: new_leaves,
@@ -3507,6 +3516,58 @@ impl Converter {
         } else {
             self.pregame_buffer.push(PregameItem::Tick(Box::new(tick)));
         }
+    }
+
+    fn hear(&mut self, said: Option<SaidLine>) {
+        if self.said.len() < MAX_EVENTS_PER_BATCH {
+            self.said.extend(said);
+        }
+    }
+
+    fn project_heard(&mut self, entities: &Entities, view: &WorldView) -> Vec<Heard> {
+        self.remember_sightings(view);
+        let mut heard = self.project_pings(entities, view);
+        heard.extend(self.project_said(view));
+        heard
+    }
+
+    fn remember_sightings(&mut self, view: &WorldView) {
+        for unit in &view.units {
+            if let Some(hero) = unit.hero
+                && !unit.is_illusion
+                && unit.seen_by.is_some_and(|seen| seen.by(unit.team.enemy()))
+            {
+                self.last_seen.insert(hero, unit.pos);
+            }
+        }
+    }
+
+    fn project_said(&mut self, view: &WorldView) -> Vec<Heard> {
+        std::mem::take(&mut self.said)
+            .into_iter()
+            .filter_map(|said| {
+                let &slot = self.player_id_to_slot.get(&said.player_id)?;
+                let line = match said.says {
+                    Says::Line(line) => line,
+                    Says::Missing { hero, returned } => Line {
+                        to: Audience::Team,
+                        body: Body::Call(TeamCall::Missing {
+                            lane: nearest_lane(
+                                dotaoss_core::map_of(dotaoss_core::DOTA_ID),
+                                *self.last_seen.get(&hero)?,
+                            ),
+                            hero: Some(hero),
+                            returned,
+                        }),
+                    },
+                };
+                Some(Heard {
+                    tick: Some(view.tick),
+                    from: Speaker::Seat(slot),
+                    line,
+                })
+            })
+            .collect()
     }
 
     fn project_pings(&mut self, entities: &Entities, view: &WorldView) -> Vec<Heard> {
@@ -4098,6 +4159,8 @@ impl Converter {
         self.rune_pickups.clear();
         self.rune_reports = RuneReports::default();
         self.pings.clear();
+        self.said.clear();
+        self.last_seen.clear();
         self.prev_rune_ids.clear();
         self.prev_lotus_growth_cycles = 0;
         self.pool_lotus_count.clear();
@@ -6651,6 +6714,67 @@ mod tests {
                 (PingKind::Regular, PingAt::Spot(Vec2::from_ints(3000, 3000))),
             ]
         );
+    }
+
+    #[test]
+    fn a_missing_call_names_the_lane_where_the_callers_side_last_saw_the_hero() {
+        let mut converter = Converter::new(&ConvertOptions::default());
+        converter.player_id_to_slot.insert(0, SlotId::of::<0>());
+        let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
+        let tower_in = |lane: u8| {
+            let mut towers = map.radiant_towers.iter();
+            towers
+                .find(|at| (at.0, at.1) == (lane, 1))
+                .expect("tower")
+                .2
+        };
+        let mut view = WorldView {
+            tick: Tick::new(100),
+            ..Default::default()
+        };
+        view.players
+            .push(test_player_view(SlotId::of::<0>(), Team::Radiant));
+        let mut enemy = test_unit_view(EntityId::new(10, 1), Team::Dire, SeenBy::default());
+        let hero = enemy.hero.insert(HeroId::PUDGE).to_owned();
+        for (lane, radiant) in [(2, true), (0, false)] {
+            enemy.pos = tower_in(lane);
+            enemy.seen_by = Some(SeenBy {
+                radiant,
+                dire: true,
+            });
+            view.units = vec![enemy.clone()];
+            converter.remember_sightings(&view);
+        }
+        let missing = Says::Missing {
+            hero,
+            returned: false,
+        };
+        converter.hear(Some(SaidLine {
+            player_id: 0,
+            says: missing.clone(),
+        }));
+        // Nobody sits on this player's seat.
+        converter.hear(Some(SaidLine {
+            player_id: 7,
+            says: missing,
+        }));
+        let heard = converter.project_said(&view);
+        assert_eq!(
+            heard,
+            [Heard {
+                tick: Some(view.tick),
+                from: Speaker::Seat(SlotId::of::<0>()),
+                line: Line {
+                    to: Audience::Team,
+                    body: Body::Call(TeamCall::Missing {
+                        lane: dotaoss_proto::LaneId::Bot,
+                        hero: Some(HeroId::PUDGE),
+                        returned: false,
+                    }),
+                },
+            }]
+        );
+        assert_eq!(converter.project_said(&view), [], "a line is told once");
     }
 
     #[test]

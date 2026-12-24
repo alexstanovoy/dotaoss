@@ -14,6 +14,7 @@
 #[cfg(feature = "viewer")]
 mod camera;
 mod catalogue;
+mod chat;
 mod combat_units;
 mod convert;
 mod events;
