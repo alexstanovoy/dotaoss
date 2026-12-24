@@ -2177,6 +2177,7 @@ pub(crate) struct DerivedStats {
 /// All that a unit's speed comes of.
 #[derive(Clone, Copy)]
 pub(crate) struct Pace {
+    base: Fixed,
     moves: bool,
     parts: MoveFold,
     share_pct: Option<i32>,
@@ -2197,12 +2198,12 @@ impl Pace {
         self.most.map_or(speed, |most| speed.min(most))
     }
 
-    /// The speed of whoever holds another by a Tether: the other's, slower or faster, in the place
-    /// of his own with its flat bonuses, and what hastes and slows him on it.
+    /// The speed of whoever holds another by a Tether: the other's in the place of his own with its
+    /// flat bonuses, unless he starts out faster, and what hastes and slows him on it.
     pub(crate) fn tethered_to(&self, other: Fixed) -> Fixed {
         Self {
             parts: MoveFold {
-                flat: other,
+                flat: other.max(self.base),
                 ..self.parts
             },
             ..*self
@@ -2376,6 +2377,8 @@ struct ModifierContext<'a> {
     brewed_up: bool,
     overclocked: bool,
     hides: bool,
+    /// Whether something that makes it invisible once it has faded has done so, revealed or not.
+    faded: bool,
     unseen: bool,
     in_water: bool,
     missing_health_pct: u16,
@@ -2814,6 +2817,7 @@ impl ActiveStats {
         };
         parts.add_rule(self.move_rule, rules::NOMINAL_BP);
         Pace {
+            base: Fixed::from_int(base),
             moves: base != 0 || self.pace_override.is_some(),
             parts,
             share_pct: self.pace_share,
@@ -3094,7 +3098,7 @@ impl ActiveStats {
         match effect {
             // Its table gives one stack's worth beside what is left of all of them.
             EffectId::TAILWIND => stat.delta.move_speed_bp = 0,
-            EffectId::MOONLIGHT_SHADOW if !context.unseen => stat.delta.move_speed_bp = 0,
+            EffectId::MOONLIGHT_SHADOW if !context.faded => stat.delta.move_speed_bp = 0,
             // Its table gives the first step.
             EffectId::OPEN_WOUNDS => {
                 use dotaoss_core::heroes::life_stealer::data::LIFE_STEALER_OPEN_WOUNDS_V as WOUNDS;
@@ -3802,7 +3806,7 @@ impl ActiveStats {
                 self.most_pace = dotaoss_core::item_def(ItemId::SILVER_EDGE)
                     .map(|edge| edge.value_int("max_movement_speed"));
             }
-            "modifier_alchemist_corrosive_weaponry_debuff" => {
+            "modifier_alchemist_corrosive_weaponry_debuff" if !context.debuff_immune => {
                 let slow = value(&CORROSION.slow_per_stack, AbilityId::CORROSIVE_WEAPONRY);
                 delta.move_speed_bp = -(slow.0 / 10 * modifier.stacks as i32);
             }
@@ -3988,15 +3992,15 @@ impl CataloguedModifier {
         let Self::Item(item, index) = self else {
             return true;
         };
-        let Some(dotaoss_core::UseSpec::Support(support)) =
-            dotaoss_core::item_def(item).map(|def| def.effect)
-        else {
-            return true;
+        let (grants, self_grants) = match dotaoss_core::item_def(item).map(|def| def.effect) {
+            Some(dotaoss_core::UseSpec::Support(spec)) => (spec.grants, spec.self_grants),
+            Some(dotaoss_core::UseSpec::TargetEffect(spec)) => (spec.ally_grants, spec.self_grants),
+            _ => return true,
         };
-        let (laid, spared) = if user && !support.self_grants.is_empty() {
-            (support.self_grants, support.grants)
+        let (laid, spared) = if user && !self_grants.is_empty() {
+            (self_grants, grants)
         } else {
-            (support.grants, support.self_grants)
+            (grants, self_grants)
         };
         laid.contains(&index) || !spared.contains(&index)
     }
@@ -4222,6 +4226,9 @@ pub(crate) fn compute_derived_stats(
             .iter()
             .any(|modifier| modifier.name == "modifier_rattletrap_overclocking"),
         hides: source.hides,
+        faded: modifiers
+            .iter()
+            .any(|modifier| modifier.name == "modifier_invisible"),
         unseen: source.unseen,
         in_water: source.in_water,
         missing_health_pct: missing_health_pct(source.health),
@@ -7149,7 +7156,21 @@ mod tests {
     }
 
     #[test]
-    fn moonlight_shadow_and_cloak_and_dagger_speed_up_only_who_is_unseen() {
+    fn moonlight_shadow_speeds_up_who_has_faded_revealed_or_not() {
+        let shadow = worn_by_itself("modifier_mirana_moonlight_shadow", 2, 0);
+        let faded = StatModifier {
+            inflictor: Some(dotaoss_proto::Inflictor::Ability(
+                AbilityId::MOONLIGHT_SHADOW,
+            )),
+            ..worn_by_itself("modifier_invisible", 1, 0)
+        };
+        let speed = |modifiers: &[_]| stats_wearing(HeroId::MIRANA, modifiers).move_speed;
+        assert_eq!(speed(&[shadow]), speed(&[]));
+        assert_eq!(speed(&[shadow, faded]), speed(&[]).scale_pct(112));
+    }
+
+    #[test]
+    fn cloak_and_dagger_speeds_up_only_who_is_unseen() {
         let speed = |hero: HeroId, unseen, modifier| {
             let inputs = StatInputs {
                 talents: Some(Talents { bits: 1 }),
@@ -7163,9 +7184,6 @@ mod tests {
             compute_derived_stats(inputs, &[modifier]).move_speed
         };
         let base = Fixed::from_int(325);
-        let shadow = worn_by_itself("modifier_mirana_moonlight_shadow", 2, 0);
-        assert_eq!(speed(HeroId::MIRANA, true, shadow), base.scale_pct(112));
-        assert_eq!(speed(HeroId::MIRANA, false, shadow), base);
         let cloak = StatModifier {
             inflictor: Some(dotaoss_proto::Inflictor::Ability(
                 AbilityId::CLOAK_AND_DAGGER,
@@ -7327,9 +7345,9 @@ mod tests {
             let pace = stats_wearing(HeroId::WISP, modifiers).pace;
             pace.tethered_to(Fixed::from_int(speed))
         };
-        // The other's speed takes the place of his own, higher or lower, with his boots in it.
         assert_eq!(hold(400, &[]), Fixed::from_int(400));
-        assert_eq!(hold(200, &[]), Fixed::from_int(200));
+        // Not slower than he is without a boot on.
+        assert_eq!(hold(200, &[]), Fixed::from_int(325));
         assert_eq!(hold(400, &[haste]), Fixed::from_int(460));
         assert_eq!(hold(520, &[haste]), Fixed::from_int(rules::MAX_MOVE_SPEED));
     }
@@ -7353,6 +7371,51 @@ mod tests {
             let told = stats_wearing(HeroId::TREANT, &[haste, spell]).move_speed;
             assert_eq!(told, speed, "{name}");
         }
+    }
+
+    #[test]
+    fn a_solar_crest_does_half_as_much_for_who_used_it() {
+        let crest = |self_cast| StatModifier {
+            name: "modifier_item_solar_crest_armor_addition",
+            inflictor: Some(dotaoss_proto::Inflictor::Item(
+                dotaoss_core::item_by_key("item_solar_crest").expect("the item"),
+            )),
+            self_cast,
+            ..StatModifier::default()
+        };
+        let bare = stats_wearing(HeroId::LION, &[]);
+        let on = |self_cast| {
+            let stats = stats_wearing(HeroId::LION, &[crest(self_cast)]);
+            (
+                stats.move_speed,
+                stats.attack_speed - bare.attack_speed,
+                stats.armor - bare.armor,
+            )
+        };
+        let speed = |tenths| bare.move_speed.mul_ratio(tenths, 1_000);
+        assert_eq!(on(false), (speed(1_150), 60, Fixed::from_int(5)));
+        assert_eq!(on(true), (speed(1_075), 30, Fixed::from_ratio(5, 2)));
+    }
+
+    #[test]
+    fn corrosive_weaponry_does_not_slow_who_is_immune() {
+        let speed = |debuff_immune| {
+            let inputs = StatInputs {
+                source: SourceStatFacts {
+                    debuff_immune,
+                    ..SourceStatFacts::default()
+                },
+                ..stat_inputs(HeroId::AXE.into())
+            };
+            let corroded = StatModifier {
+                caster_team_is_enemy: true,
+                self_cast: false,
+                ..worn_by_itself("modifier_alchemist_corrosive_weaponry_debuff", 4, 2)
+            };
+            compute_derived_stats(inputs, &[corroded]).move_speed
+        };
+        assert!(speed(false) < Fixed::from_int(325));
+        assert_eq!(speed(true), Fixed::from_int(325));
     }
 
     #[test]
