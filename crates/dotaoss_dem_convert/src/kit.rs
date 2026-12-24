@@ -3936,8 +3936,10 @@ pub(crate) fn compute_derived_stats(
         .unwrap_or_else(|| unit_def.map_or(1_700, |u| u.attack_time));
     let worn = |name: &str| modifiers.iter().any(|modifier| modifier.name == name);
     // A drafted Kez has none of the abilities that would tell, and then wears one stance alone.
-    let sai =
-        fights_with_sai(abilities) || (worn("modifier_kez_sai") && !worn("modifier_kez_katana"));
+    // Another hero may draft an ability of the sai, and fights with his own weapon all the same.
+    let sai = hero_id == Some(HeroId::KEZ)
+        && (fights_with_sai(abilities)
+            || (worn("modifier_kez_sai") && !worn("modifier_kez_katana")));
     let bat_ms = if sai {
         KEZ_WEAPONS.sai_base_attack_time.first().secs().0
     } else {
@@ -4688,9 +4690,6 @@ fn layout_invoker_hud(
     (abilities, ability_entity_to_slot)
 }
 
-/// Projects Kez's 6-slot discipline HUD (`[Q, W, E, SWITCH_DISCIPLINE, EMPTY, R]`) matching
-/// `dotaoss_server`, including replacing slot 2 (`SHODO_SAI`) with `SHODO_SAI_PARRY_CANCEL` while
-/// Shodo Sai Parry is active.
 /// Whether these are the abilities of a Kez who holds his sai: the replay tells the range and the
 /// attack time of his katana whichever he fights with.
 pub(crate) fn fights_with_sai(abilities: &[AbilityView]) -> bool {
@@ -4699,6 +4698,9 @@ pub(crate) fn fights_with_sai(abilities: &[AbilityView]) -> bool {
         .any(|ability| dotaoss_core::heroes::kez::SAI.contains(&ability.id))
 }
 
+/// Projects Kez's 6-slot discipline HUD (`[Q, W, E, SWITCH_DISCIPLINE, EMPTY, R]`) matching
+/// `dotaoss_server`, including replacing slot 2 (`SHODO_SAI`) with `SHODO_SAI_PARRY_CANCEL` while
+/// Shodo Sai Parry is active.
 fn layout_kez_hud(
     raw_visible: &[(u32, bool, AbilityView)],
     hidden_sub_entities: &[(u32, AbilityId)],
@@ -6052,6 +6054,29 @@ mod tests {
         let at_base = |ms| dotaoss_core::attack_duration(ms, Fixed::from_int(attack_speed));
         assert_eq!(time(None), at_base(1_700));
         assert_eq!(time(Some(crude)), at_base(1_581));
+    }
+
+    #[test]
+    fn a_hero_that_drafts_an_ability_of_the_sai_keeps_his_own_attack_time_and_range() {
+        let falcon_rush = [stub_ability(AbilityId::FALCON_RUSH)];
+        let stance = StatModifier {
+            name: "modifier_kez_sai",
+            ..StatModifier::default()
+        };
+        let stats = |abilities, modifiers: &[StatModifier<'_>]| {
+            let inputs = StatInputs {
+                abilities,
+                bat_s2: Some(1.8),
+                base_range: Fixed::from_int(425),
+                is_ranged: true,
+                ..stat_inputs(HeroId::WEAVER.into())
+            };
+            let stats = compute_derived_stats(inputs, modifiers);
+            (stats.attack_time, stats.attack_range)
+        };
+        let own = stats(&[], &[]);
+        assert_eq!(stats(&falcon_rush, &[]), own);
+        assert_eq!(stats(&[], &[stance]), own);
     }
 
     #[test]
