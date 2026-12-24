@@ -310,3 +310,32 @@ fn undying_bite_amplified_by_flesh_golem() {
             348..=360,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: zombies push their target aside: live at 13548 where he stood, Rust 13509"]
+fn undying_zombies_do_not_push_a_target_that_holds_its_ground() {
+    let (mut s, [und, foe]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING)
+            .level(10)
+            .learn(Ab::TOMBSTONE, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(300)
+            .level(20)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    let m = s.checkpoint();
+    s.hero(und)
+        .cast_on(Ab::TOMBSTONE, arena_east(-200))
+        .until_cast();
+    s.advance(6.s());
+    // Control: zombies have been at him.
+    s.observe_damage_since(m, foe)
+        .total()
+        .assert_in(Interval::data("hit at least once", 1..=1500));
+    s.observe(foe).pos.assert_eq(arena_east(300));
+}

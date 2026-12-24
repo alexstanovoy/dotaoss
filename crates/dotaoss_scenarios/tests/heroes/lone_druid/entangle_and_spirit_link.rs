@@ -277,3 +277,22 @@ fn spirit_link_breaking_druid_leaves_bears_ms_intact() {
     s.observe(ld).move_speed.assert_eq(fx(300));
     s.observe(bear).move_speed.assert_eq(fx(390));
 }
+
+#[test]
+#[ignore = "pv3 RED: Spirit Link hastes the druid only with a bear out: move speed at rank 4 live \
+            360, Rust 300"]
+fn spirit_link_hastes_the_druid_without_a_bear() {
+    // `bonus_movement_speed_druid` 15 / 30 / 45 / 60 is the Druid's own: he has it from the moment he
+    // learns the ability, before he ever calls a bear.
+    let (mut s, [ld, _]) = ld_passive_vs_pudge(12, &[], 1200);
+    s.observe(ld).move_speed.assert_eq(fx(300));
+    s.hero(ld).learn(Ab::LONE_DRUID_SPIRIT_LINK, 4);
+    s.advance(100.ms());
+    // Control: learned to rank 4, and with a bear out the same rank gives 360 in both engines
+    // (`entangle_and_spirit_link`).
+    s.observe(ld)
+        .ability(Ab::LONE_DRUID_SPIRIT_LINK)
+        .level
+        .assert_eq(4);
+    s.observe(ld).move_speed.assert_eq(fx(360));
+}

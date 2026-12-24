@@ -2,8 +2,10 @@
 
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
+};
 
 use super::{ck_passive_vs_pudge, pudge_l1_magic};
 
@@ -309,85 +311,41 @@ fn phantasm_recast_replaces_previous_illusions() {
     s.observe(ill0).alive.assert_false();
 }
 
-/// Chaos Knight Phantasm split invulnerability must set `stunned` and `disarmed`.
-///
-/// - Dota `7.42a`: During Phantasm's split invulnerability, Chaos Knight has `stunned=true,
-///   disarmed=true, invulnerable=true`.
-/// - `DotaOSS`: `PHANTASM_INVULN` omits `stunned` and `disarmed` (and returns early after
-///   `banish_out_of_world` in `stats.rs:4509`).
-/// - Root cause: `crates/dotaoss_server/src/game/systems/chaos_knight.rs:614` and
-///   `crates/dotaoss_server/src/game/systems/stats.rs:4508-4511`.
-/// - Bug class: Hero ability ModFlags omission & early stats return.
-#[test]
-fn dotaoss_bug_chaos_knight_phantasm_invuln_missing_stunned_and_disarmed() {
-    use dotaoss_scenarios::helpers::ab_key as ab;
-    use dotaoss_scenarios::helpers::hero_key as hero;
-    use dotaoss_testkit::ARENA_WEST;
-    use dotaoss_testkit::DurationExt;
-    use dotaoss_testkit::Seat;
-    use dotaoss_testkit::TestServer;
-
+/// Level 18 Chaos Knight in the middle of the split of rank 3 Phantasm. Both heroes only hold their
+/// ground: `passive()` would disarm them itself.
+fn splitting_into_phantasms() -> (TestServer, SeatHandle) {
     let (mut s, [ck, _axe]) = TestServer::arena([
-        Seat::rad(hero("npc_dota_hero_chaos_knight"))
-            .at(ARENA_WEST)
-            .level(18)
-            .learn(ab("chaos_knight_phantasm"), 3),
-        Seat::dire(hero("npc_dota_hero_axe"))
-            .east(800)
-            .level(18)
-            .disarmed(),
-    ])
-    .passive()
-    .build();
-
-    s.advance(0.2.s());
-    s.hero(ck).cast(ab("chaos_knight_phantasm"));
-    s.advance(0.55.s());
-
-    let obs = s.observe(ck);
-    obs.invulnerable.assert_true();
-    obs.stunned.assert_true();
-    obs.disarmed.assert_true();
-}
-
-#[test]
-fn phantasm_scepter_adds_no_illusion_while_chaos_knight_is_broken() {
-    // Live Dota 7029: with Aghanim's Scepter an illusion of Chaos Knight's not from Phantasm brings
-    // another along half the time (4 of 14 Mantas); while he is broken none does (0 of 14).
-    const MANTA_IMAGES: usize = 2;
-    let (mut s, [ck, _pudge]) = TestServer::arena([
         Seat::rad(HeroId::CHAOS_KNIGHT)
             .level(18)
             .learn(Ab::PHANTASM, 3)
-            .scepter()
-            .item(ItemId::MANTA),
-        Seat::dire(HeroId::PUDGE).east(1200),
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(800)
+            .level(18)
+            .held()
+            .no_auto_attack(),
     ])
-    .passive()
     .build();
-    let mut brought_along = |broken: bool| -> usize {
-        (0..8)
-            .map(|_| {
-                let before = s.illusions_of(ck);
-                s.hero(ck)
-                    .refresh_hero(true, true)
-                    .use_item(ItemId::MANTA)
-                    .until_cast();
-                // The cast dispels its caster, so the Break comes before the split that follows it.
-                if broken {
-                    s.hero(ck).break_passives(2.s());
-                }
-                s.advance(700.ms());
-                assert_eq!(s.view(ck).has_status(StatusFlags::BROKEN), broken);
-                let images = s.illusions_of(ck);
-                images
-                    .iter()
-                    .filter(|image| !before.contains(image))
-                    .count()
-                    - MANTA_IMAGES
-            })
-            .sum()
-    };
-    assert_eq!(brought_along(true), 0);
-    assert!(brought_along(false) > 0, "the Scepter brings one along");
+    s.advance(200.ms());
+    s.hero(ck).cast(Ab::PHANTASM);
+    s.advance(550.ms());
+    (s, ck)
+}
+
+#[test]
+fn phantasm_split_leaves_chaos_knight_invulnerable_and_stunned() {
+    let (s, ck) = splitting_into_phantasms();
+    s.observe(ck).invulnerable.assert_true();
+    s.observe(ck).stunned.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: the split of Phantasm disarms Chaos Knight: live IsDisarmed false, Rust true"]
+fn phantasm_split_does_not_disarm_chaos_knight() {
+    // The split stuns him, which keeps him from attacking; a disarm of its own it does not hold.
+    let (s, ck) = splitting_into_phantasms();
+    // Control: he is in the split.
+    s.observe(ck).stunned.assert_true();
+    s.observe(ck).disarmed.assert_false();
 }

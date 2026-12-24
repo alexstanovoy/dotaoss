@@ -339,3 +339,32 @@ fn savage_roar_reaches_forty_further_with_a_chasm_stone() {
             .assert_eq(with_stone);
     }
 }
+
+#[test]
+#[ignore = "pv3 RED: True Form reaches 150 units instead of 225, so the druid walks up: east live \
+            13248, Rust 13318"]
+fn true_form_strikes_an_enemy_215_units_away_from_where_it_stands() {
+    // The bear's attack range is 225 as the Druid wears its form, not the 150 of a melee hero.
+    let (mut s, [ld, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID)
+            .level(18)
+            .learn(Ab::LONE_DRUID_TRUE_FORM, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(215)
+            .level(18)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(ld).cast(Ab::LONE_DRUID_TRUE_FORM);
+    s.advance(2.5.s());
+    let m = s.checkpoint();
+    s.hero(ld).attack(foe).until_hit_on(foe);
+    // Control: one attack has landed.
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data("one hit of a level 18 bear", 1..=300));
+    s.observe(ld).pos.assert_eq(ARENA_WEST);
+}

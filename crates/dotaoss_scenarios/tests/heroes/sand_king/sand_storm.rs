@@ -131,8 +131,8 @@ fn sand_storm_disjoints_incoming_attack_projectile() {
 fn sand_storm_kaya_drop_snapshots_spell_amp() {
     // R4 Sand Storm deals 90 DPS as 18 raw per 0.2s tick; with Kaya (+6% spell amp) on Heart Pudge
     // (27% MR) both engines deal 14 per tick, unamped 18 * 0.73 = 13.1. Live Dota 7029 runs the storm's
-    // interval think on 6- or 7-tick intervals depending on game time, so every window starts on a
-    // landed tick and spans 29 ticks: exactly 4 more ticks for any mix of 6- and 7-tick intervals.
+    // interval think on 6- or 7-tick intervals depending on game time, so ticks are counted, not timed,
+    // from one that has just landed.
     let (mut s, [sk, pudge]) = TestServer::arena([
         Seat::rad(HeroId::SAND_KING)
             .level(7)
@@ -146,14 +146,13 @@ fn sand_storm_kaya_drop_snapshots_spell_amp() {
     s.observe(sk).max_mana.assert_eq(615);
     s.hero(sk).cast(Ab::SAND_STORM).until_cast();
     s.wait_for_damage_on(sk, pudge, 1.s());
-    let m_pre = s.checkpoint();
-    s.advance(966.ms());
-    s.observe_damage_since(m_pre, pudge)
+    let amped = s.checkpoint();
+    for _ in 0..4 {
+        s.wait_for_damage_on(sk, pudge, 1.s());
+    }
+    s.observe_damage_since(amped, pudge)
         .total()
-        .assert_in(Interval::data(
-            "Control: 4 Kaya-amped Sand Storm ticks = 4 * 14",
-            56..=56,
-        ));
+        .assert_eq(4 * 14);
 
     s.hero(sk).drop_item("item_kaya", offset(ARENA_WEST, 40, 0));
     s.advance(250.ms());
@@ -161,14 +160,13 @@ fn sand_storm_kaya_drop_snapshots_spell_amp() {
 
     // Kaya is gone, yet the storm keeps its cast-time amp in both engines (dynamic would give 4 * 13.1 = 52..=53).
     s.wait_for_damage_on(sk, pudge, 1.s());
-    let m_post = s.checkpoint();
-    s.advance(966.ms());
-    s.observe_damage_since(m_post, pudge)
+    let dropped = s.checkpoint();
+    for _ in 0..4 {
+        s.wait_for_damage_on(sk, pudge, 1.s());
+    }
+    s.observe_damage_since(dropped, pudge)
         .total()
-        .assert_in(Interval::data(
-            "4 post-drop Sand Storm ticks keep the snapshotted amp = 4 * 14",
-            56..=56,
-        ));
+        .assert_eq(4 * 14);
 }
 
 #[test]

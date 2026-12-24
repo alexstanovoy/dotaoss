@@ -275,3 +275,27 @@ fn fury_swipes_escalation_l10r_duration_l20l_bkb_undispellable_lifesteal_break_a
         .assert_in(Interval::data("Control: Ursa illusion hits foe2", 15..=400));
     s.observe(foe2).has_effect(Ef::FURY_SWIPES).assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: the talent gives 1.7 instead of 1.75: mana after 40 s live 129, Rust 127"]
+fn ursa_mana_regeneration_talent_gives_its_whole_1_75() {
+    // Level 10 Ursa has 16 + 9 * 1.5 = 29.5 intelligence, 1.475 mana a second, and the talent
+    // (`special_bonus_mp_regen_175`) adds 1.75: 3.225 a second, 129 in 40 seconds.
+    let (mut s, [ursa, _]) = TestServer::arena([
+        Seat::rad(HeroId::URSA).level(10).held().no_auto_attack(),
+        Seat::dire(HeroId::LION).east(1500).held().no_auto_attack(),
+    ])
+    .build();
+    // Control: 59 in 40 seconds without it.
+    s.set_mana(ursa, 0);
+    s.advance(40.s());
+    s.observe(ursa)
+        .mana
+        .assert_in(Interval::data("40 s of 1.475, within one point", 58..=60));
+    s.hero(ursa).talent("special_bonus_mp_regen_175");
+    s.set_mana(ursa, 0);
+    s.advance(40.s());
+    s.observe(ursa)
+        .mana
+        .assert_in(Interval::data("40 s of 3.225, within one point", 128..=130));
+}

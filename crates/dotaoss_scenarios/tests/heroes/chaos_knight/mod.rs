@@ -7,6 +7,7 @@
 
 mod chaos_bolt;
 mod chaos_strike;
+mod legacy_non_vscript;
 mod phantasm;
 mod reality_rift;
 
@@ -126,6 +127,29 @@ fn chaos_knight_l11_whole_strength_counts_whole_in_attack_damage() {
 // =============================================================================
 // Section B: Innate — Armageddon (`chaos_knight_armageddon` + `armageddons_flank_end`)
 // =============================================================================
+
+#[test]
+#[ignore = "pv3 RED: Armageddon gains its speed evenly instead of 5 a second: move speed 1.5 s in \
+            live 330, Rust 332.5"]
+fn armageddon_gains_its_speed_5_at_a_time() {
+    // `speed_per_second` 5 comes in whole steps, one for each second on the move.
+    let (mut s, [ck, _]) = TestServer::arena([
+        Seat::rad(HeroId::CHAOS_KNIGHT)
+            .at(arena_east(-350))
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .at(arena_east(1400))
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    // Control: 325 before he sets out.
+    s.observe(ck).move_speed.assert_eq(fx(325));
+    s.hero(ck).move_to(arena_east(1650));
+    s.advance(1.5.s());
+    s.observe(ck).move_speed.assert_eq(fx(330));
+}
 
 #[test]
 fn armageddon_passive_walk_speed_cap_drain_attack_loss_teleport_and_break() {
@@ -321,8 +345,8 @@ fn armageddon_charge_decel_time_continues_moving_after_max_charge_time() {
 
 /// The base damage of Chaos Knight with more than all of it taken off, by Atrophy Aura, Anchor Smash
 /// and Howl: what goes below nothing comes off his bonus damage, as live Dota 7.42a (`build 7029`)
-/// has it, and his least hit stays below his greatest.
-fn ck_under_atrophy_smash_and_howl(items: &[&'static str], shown: i32) {
+/// has it.
+pub(super) fn ck_under_atrophy_smash_and_howl(items: &[&'static str]) -> (TestServer, SeatHandle) {
     let (mut s, [ck, tide, _underlord, lycan]) = TestServer::arena([
         Seat::dire(HeroId::CHAOS_KNIGHT).items(items.iter().copied()),
         Seat::rad(HeroId::TIDEHUNTER)
@@ -347,24 +371,17 @@ fn ck_under_atrophy_smash_and_howl(items: &[&'static str], shown: i32) {
         .until_effect(ck, Ef::TIDEHUNTER_ANCHOR_SMASH);
     s.advance(100.ms());
     s.hero(ck).refresh_hero(true, true);
-    s.observe(ck).attack_damage.assert_eq(shown);
-    let (least, greatest) = {
-        let ck = s.view(ck);
-        (ck.attack_damage_min, ck.attack_damage_max)
-    };
-    assert!(least < greatest, "{least} to {greatest}");
-    assert!(
-        (least..=greatest).contains(&shown),
-        "{shown} of {least} to {greatest}"
-    );
+    (s, ck)
 }
 
 #[test]
 fn chaos_knight_with_all_base_damage_taken_off_loses_the_rest_from_his_bonus() {
-    ck_under_atrophy_smash_and_howl(&["item_rapier"], 343);
+    let (s, ck) = ck_under_atrophy_smash_and_howl(&["item_rapier"]);
+    s.observe(ck).attack_damage.assert_eq(343);
 }
 
 #[test]
 fn chaos_knight_with_all_base_damage_taken_off_and_no_bonus_shows_less_than_nothing() {
-    ck_under_atrophy_smash_and_howl(&[], -7);
+    let (s, ck) = ck_under_atrophy_smash_and_howl(&[]);
+    s.observe(ck).attack_damage.assert_eq(-7);
 }

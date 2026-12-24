@@ -237,3 +237,27 @@ fn epicenter_continues_pulsing_after_sand_king_dies() {
             952..=952,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: the slow of the Shard pulse lasts 3 s instead of 1.5: move speed after that \
+            live 280, Rust 196"]
+fn epicenter_shard_pulse_slows_for_a_second_and_a_half() {
+    // The Shard pulses every `shard_interval` of 3 seconds without a cast, and such a pulse slows for
+    // half of it: the enemy walks at full speed for the other half.
+    let (mut s, [_sk, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::SAND_KING)
+            .level(12)
+            .learn(Ab::EPICENTER, 1)
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE).east(300).held().no_auto_attack(),
+    ])
+    .build();
+    s.wait_effect(pudge, Ef::EPICENTER_SLOW);
+    s.advance(1.s());
+    // Control: the pulse slows by the 30% of rank 1.
+    s.observe(pudge).move_speed.assert_eq(fx(196));
+    s.advance(1.s());
+    s.observe(pudge).move_speed.assert_eq(fx(280));
+}

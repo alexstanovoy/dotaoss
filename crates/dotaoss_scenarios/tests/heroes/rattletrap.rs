@@ -892,3 +892,173 @@ fn dotaoss_bug_jetpack_moves_forward_without_a_move_order() {
         .pos
         .assert_outside(ARENA_WEST, fixed!(1));
 }
+
+// =============================================================================
+// What a script of build 7029 does that numbers alone do not say
+// =============================================================================
+
+/// Level 10 Clockwerk with rank 4 Power Cogs and a Pudge `dx` units east, both told to hold.
+fn cogs_against(dx: i32) -> (TestServer, [SeatHandle; 2]) {
+    arena_facing([
+        me().level(10)
+            .learn(Ab::POWER_COGS, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::PUDGE).east(dx).held().no_auto_attack(),
+    ])
+}
+
+/// A cog's shock is dealt as its push of 0.7 seconds ends, not as it begins.
+#[test]
+#[ignore = "pv3 RED: Power Cogs deal their damage as the push starts instead of as it ends: \
+            damage during the push live 0, Rust 222"]
+fn rattletrap_power_cogs_deal_their_damage_when_the_push_ends() {
+    let (mut s, [cw, foe]) = cogs_against(360);
+    let m = s.checkpoint();
+    s.hero(cw)
+        .cast(Ab::POWER_COGS)
+        .until_effect(foe, Ef::POWER_COG_PUSH);
+    s.advance(400.ms());
+    // Control: Pudge is being pushed away.
+    s.observe(foe).has_effect(Ef::POWER_COG_PUSH).assert_true();
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::POWER_COGS)
+        .assert_eq(0);
+}
+
+/// The mana a cog burns is burnt with that damage, as the push ends.
+#[test]
+#[ignore = "pv3 RED: Power Cogs burn mana as the push starts instead of as it ends: mana during \
+            the push live 267, Rust 122"]
+fn rattletrap_power_cogs_burn_mana_when_the_push_ends() {
+    let (mut s, [cw, foe]) = cogs_against(360);
+    // Pudge at level 1 holds 75 + 16 * 12 = 267 mana, and rank 4 burns 145 of it.
+    s.observe(foe).mana.assert_eq(267);
+    s.hero(cw)
+        .cast(Ab::POWER_COGS)
+        .until_effect(foe, Ef::POWER_COG_PUSH);
+    s.advance(400.ms());
+    // Control: Pudge is being pushed away.
+    s.observe(foe).has_effect(Ef::POWER_COG_PUSH).assert_true();
+    s.observe(foe).mana.assert_eq(267);
+}
+
+/// Hookshot stuns whom it catches at once and deals its damage when Clockwerk arrives.
+#[test]
+#[ignore = "pv3 RED: Hookshot deals its damage as it latches on instead of as Clockwerk arrives: \
+            damage at the latch live 0, Rust 212"]
+fn rattletrap_hookshot_deals_its_damage_as_clockwerk_arrives() {
+    let (mut s, [cw, foe]) = arena_facing([
+        me().level(18)
+            .learn(Ab::HOOKSHOT, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::PUDGE).east(1400).held().no_auto_attack(),
+    ]);
+    let m = s.checkpoint();
+    s.hero(cw).cast_on(Ab::HOOKSHOT, arena_east(1400));
+    s.wait_status(foe, Sf::STUNNED);
+    // The pull of 1400 units takes 7 frames at 6000 units per second.
+    s.advance(100.ms());
+    // Control: caught and stunned.
+    s.observe(foe).stunned.assert_true();
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::HOOKSHOT)
+        .assert_eq(0);
+}
+
+/// Hookshot stuns for 1.6 seconds as it latches on, and for another 1.6 as Clockwerk arrives.
+#[test]
+#[ignore = "pv3 RED: Hookshot stuns once, as it latches on, and not again as Clockwerk arrives: \
+            1.8 s in, stunned live true, Rust false"]
+fn rattletrap_hookshot_stuns_anew_as_clockwerk_arrives() {
+    let (mut s, [cw, foe]) = arena_facing([
+        me().level(18)
+            .learn(Ab::HOOKSHOT, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::PUDGE).east(2500).held().no_auto_attack(),
+    ]);
+    s.hero(cw).cast_on(Ab::HOOKSHOT, arena_east(2500));
+    s.wait_status(foe, Sf::STUNNED);
+    // Control: still stunned by the latch.
+    s.advance(1.5.s());
+    s.observe(foe).stunned.assert_true();
+    // The pull of 2500 units takes about 0.4 seconds, so the second stun ends 2 seconds in.
+    s.advance(0.3.s());
+    s.observe(foe).stunned.assert_true();
+}
+
+/// Hookshot carries Clockwerk to 59 units from whom it caught.
+#[test]
+#[ignore = "pv3 RED: Hookshot sets Clockwerk down too near his victim: live 59 units away, Rust 27"]
+fn rattletrap_hookshot_sets_clockwerk_down_59_units_from_his_victim() {
+    let (mut s, [cw, foe]) = arena_facing([
+        me().level(18)
+            .learn(Ab::HOOKSHOT, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::PUDGE).east(1400).held().no_auto_attack(),
+    ]);
+    s.hero(cw).cast_on(Ab::HOOKSHOT, arena_east(1400));
+    s.wait_status(foe, Sf::STUNNED);
+    s.advance(0.7.s());
+    // Control: he has arrived, and his victim is still stunned.
+    s.observe(foe).stunned.assert_true();
+    s.observe(cw).pos.assert_eq(arena_east(1400 - 59));
+}
+
+/// Overclocking switched on in mid-flight doubles Jetpack's haste from that moment: 310 * 1.2 = 372
+/// becomes 310 * 1.4 = 434.
+#[test]
+#[ignore = "pv3 RED: Overclocking cast in flight leaves the speed of Jetpack as it was: move \
+            speed live 434, Rust 372"]
+fn rattletrap_overclocking_cast_in_flight_doubles_the_jetpack_speed() {
+    let (mut s, [cw, _foe]) = arena_facing([
+        me().level(18).shard().scepter().held().no_auto_attack(),
+        lina_at(1400).held().no_auto_attack(),
+    ]);
+    s.advance(200.ms());
+    s.hero(cw).cast(Ab::JETPACK).until_effect(cw, Ef::JETPACK);
+    s.advance(200.ms());
+    // Control: 20% from Jetpack alone.
+    s.observe(cw).move_speed.assert_eq(fixed!(372));
+    s.hero(cw)
+        .cast(Ab::OVERCLOCKING)
+        .until_effect(cw, Ef::OVERCLOCKING);
+    s.advance(200.ms());
+    s.observe(cw).move_speed.assert_eq(fixed!(434));
+}
+
+/// An enemy inside the ring as it rises is brought to Clockwerk's side: 58 units from him, wherever in
+/// the ring it stood.
+#[test]
+#[ignore = "pv3 RED: an enemy inside the ring stays where he was: live 58 units from Clockwerk, \
+            Rust 173"]
+fn rattletrap_power_cogs_bring_an_enemy_inside_the_ring_to_clockwerk() {
+    let (mut s, [cw, foe]) = cogs_against(185);
+    s.hero(cw).cast(Ab::POWER_COGS).until_cast();
+    s.advance(100.ms());
+    // Control: inside the ring he is not pushed.
+    s.observe(foe).has_effect(Ef::POWER_COG_PUSH).assert_false();
+    s.observe(foe).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "58 units from Clockwerk, within a tenth",
+            fixed!(0)..=fixed!(58.1),
+        ),
+    );
+}
+
+/// A cog that rises under a unit's feet moves it clear at once: from 85 units off the cog's middle to
+/// 114, which are the cog's 80 and the unit's own size.
+#[test]
+#[ignore = "pv3 RED: the unit stays inside the cog that rises under it: east live 13577, Rust \
+            13548"]
+fn rattletrap_power_cogs_move_a_unit_clear_of_the_cog_that_rises_under_it() {
+    let (mut s, [cw, foe]) = cogs_against(300);
+    s.hero(cw).cast(Ab::POWER_COGS).until_cast();
+    // Control: the push has not begun to hurt.
+    s.observe_damage(foe).assert_eq(0);
+    s.observe(foe).pos.assert_eq(arena_east(329));
+}

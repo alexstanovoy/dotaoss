@@ -327,3 +327,34 @@ fn undying_decay_deals_double_damage_to_creeps() {
         .by_ability(Ab::DECAY)
         .assert_eq(280);
 }
+
+#[test]
+#[ignore = "pv3 RED: a blocked Soul Rip draws nothing: health taken from Undying himself live 50, \
+            Rust 0"]
+fn undying_soul_rip_blocked_by_linkens_still_draws_health_from_the_units_around() {
+    // The Sphere spares its bearer; what Soul Rip took from the caster for him is gone all the same.
+    let (mut s, [und, foe]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING)
+            .level(10)
+            .learn(Ab::SOUL_RIP, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .item("item_sphere")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    let before = s.observe(und).hp;
+    s.hero(und).cast_on(Ab::SOUL_RIP, foe).until_cast();
+    s.advance(100.ms());
+    // Control: blocked, and the Sphere is spent.
+    s.observe_damage(foe).assert_eq(0);
+    s.observe(foe)
+        .item("item_sphere")
+        .cooldown
+        .assert_in(Interval::data("14 s, just spent", 13.7.s()..=14.s()));
+    // `damage_per_unit` 50, less a frame or two of his own regeneration.
+    (before - s.observe(und).hp).assert_in(Interval::data("50 drawn from himself", 49..=50));
+}

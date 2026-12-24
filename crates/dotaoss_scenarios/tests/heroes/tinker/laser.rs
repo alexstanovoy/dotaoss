@@ -183,3 +183,35 @@ fn laser_talents_l15l_l25r_splash_scepter_shrink_ray_dispel_linkens_lotus_and_bk
         .has_effect(Ef::TINKER_LASER_BLIND)
         .assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: two Shrink Rays take 18% of the whole instead of 9% twice: max HP live 1424, \
+            Rust 1410"]
+fn second_shrink_ray_takes_9_percent_of_what_the_first_left() {
+    let (mut s, [tinker, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::TINKER)
+            .level(7)
+            .learn(Ab::LASER, 1)
+            .scepter(),
+        Seat::dire(HeroId::PUDGE).level(18).east(300),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.observe(pudge).max_hp.assert_eq(1720);
+    s.hero(tinker).cast_on(Ab::LASER, pudge).until_cast();
+    s.advance(100.ms());
+    // Control: 1720 * 0.91 = 1565.2 after the first.
+    s.observe(pudge)
+        .max_hp
+        .assert_in(Interval::data("1720 * 0.91, whole", 1565..=1566));
+    s.hero(tinker)
+        .refresh_hero(true, true)
+        .cast_on(Ab::LASER, pudge)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(pudge).max_hp.assert_in(Interval::data(
+        "1720 * 0.91 * 0.91 = 1424.3, whole",
+        1424..=1425,
+    ));
+}

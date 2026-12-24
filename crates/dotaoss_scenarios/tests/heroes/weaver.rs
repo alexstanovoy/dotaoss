@@ -608,6 +608,91 @@ fn weaver_the_swarm_shard_does_not_reduce_cooldown_on_beetle_death() {
         ));
 }
 
+/// Weaver and a Pudge 400 units east of him, both told to hold, with a rank 4 beetle on Pudge.
+/// Pudge faces east, away from Weaver, and his Hearts let him outlast the whole ride.
+fn swarmed_and_holding() -> (TestServer, SeatHandle, SeatHandle, UnitHandle) {
+    let (mut s, [w, foe]) = arena_of([
+        me().level(7)
+            .learn(Ab::THE_SWARM, 4)
+            .held()
+            .no_auto_attack(),
+        pudge_at(400)
+            .items([Item::HEART, Item::HEART, Item::HEART])
+            .held()
+            .no_auto_attack(),
+    ]);
+    s.hero(w)
+        .cast_on(Ab::THE_SWARM, arena_east(400))
+        .until_effect(foe, Ef::WEAVER_SWARM_DEBUFF);
+    let beetle = s.summoned(w, Ab::THE_SWARM, "npc_dota_weaver_swarm", 0);
+    (s, w, foe, beetle)
+}
+
+/// A beetle rides its host without shoving it: a host told to hold stands on its spot for the whole
+/// ride.
+#[test]
+#[ignore = "pv3 RED: the beetle pushes its host along: after 3 s live at 13648 where he stood, \
+            Rust 13291"]
+fn weaver_the_swarm_beetle_does_not_push_a_host_that_holds_its_ground() {
+    let (mut s, _w, foe, beetle) = swarmed_and_holding();
+    s.advance(3.s());
+    // Control: the beetle is riding and has bitten, so it has been on the host all along.
+    s.observe(beetle).alive.assert_true();
+    s.observe(foe)
+        .has_effect(Ef::WEAVER_SWARM_DEBUFF)
+        .assert_true();
+    s.observe(foe).pos.assert_eq(arena_east(400));
+}
+
+/// A latched beetle stands 64 units in front of its host, in the direction the host faces.
+#[test]
+#[ignore = "pv3 RED: the beetle stands where it caught its host: east live 13712, Rust 13624"]
+fn weaver_the_swarm_beetle_stands_64_units_in_front_of_its_host() {
+    let (mut s, _w, foe, beetle) = swarmed_and_holding();
+    s.advance(200.ms());
+    // Control: the same latch has bitten once.
+    s.observe(foe)
+        .armor
+        .assert_eq(pudge_base_armor() - fixed!(1));
+    s.observe(beetle).pos.assert_eq(arena_east(464));
+}
+
+/// Rank 4 beetles bite every 0.75 seconds (`attack_rate`), which is 22.5 frames: a frame lost at
+/// every bite costs the host's attacker one bite in every 45. Fifteen seconds hold bites 0 to 20.
+#[test]
+#[ignore = "pv3 RED: a beetle bites every 23 ticks instead of every 0.75 s: armor after 15 s live \
+            -18.8333, Rust -17.8333"]
+fn weaver_the_swarm_rank_4_beetle_bites_21_times_in_15_seconds() {
+    let (mut s, _w, foe, _beetle) = swarmed_and_holding();
+    // Control: the first bite lands with the latch and the second within a frame of 0.75 seconds.
+    s.advance(900.ms());
+    s.observe(foe)
+        .armor
+        .assert_eq(pudge_base_armor() - fixed!(2));
+    s.advance(14.267.s());
+    s.observe(foe)
+        .armor
+        .assert_eq(pudge_base_armor() - fixed!(21));
+}
+
+/// The host may turn on its own beetle: a hero's five attacks destroy a rank 4 one.
+#[test]
+#[ignore = "pv3 RED: the host does not hurt its own beetle: still on him after five attacks live \
+            false, Rust true"]
+fn weaver_the_swarm_host_destroys_its_own_beetle_with_five_attacks() {
+    let (mut s, _w, foe, beetle) = swarmed_and_holding();
+    s.advance(500.ms());
+    s.hero(foe).attack(beetle);
+    s.advance(1.s());
+    // Control: one attack does not destroy it.
+    s.observe(beetle).alive.assert_true();
+    // Four more at Pudge's 1.5 seconds an attack.
+    s.advance(9.s());
+    s.observe(foe)
+        .has_effect(Ef::WEAVER_SWARM_DEBUFF)
+        .assert_false();
+}
+
 // =============================================================================
 // 3. Shukuchi (W)
 // =============================================================================
@@ -1339,17 +1424,23 @@ fn weaver_time_lapse_scepter_ally_rewind_strong_dispel_range_and_shared_cd() {
     (ally_hp0 - s.observe(ally).hp).assert_in(Interval::data("ally HP rewound to full", -5..=5));
     s.observe(ally).stunned.assert_false();
     s.observe(w).mana.assert_eq(435 - 150);
+    // Dota hands the shared cooldown on to the other spell with its next think of 0.1 seconds, so both
+    // are read half a second after the cast.
+    s.advance(400.ms());
     s.observe(w)
         .ability(Ab::TIME_LAPSE)
         .cooldown
         .assert_in(Interval::data(
-            "Shared R1 Scepter CD 60s",
-            59.7.s()..=60.s(),
+            "Shared R1 Scepter CD 60s, 0.5 s in, one think late",
+            59.4.s()..=59.7.s(),
         ));
     s.observe(w)
         .ability(Ab::TIME_LAPSE_ALLY)
         .cooldown
-        .assert_in(Interval::data("Ally R1 Scepter CD 60s", 59.7.s()..=60.s()));
+        .assert_in(Interval::data(
+            "Ally R1 Scepter CD 60s, 0.5 s in, one think late",
+            59.4.s()..=59.7.s(),
+        ));
 
     // Aether Lens (+200 cast range -> 700u) lets Weaver cast Ally Time Lapse from 650u without walking.
     s.hero(w).item("item_aether_lens").refresh_hero(true, true);

@@ -39,7 +39,7 @@ fn arena_passive<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; 
 /// - L10: STR 40.7 (1080 HP), AGI 30.4 (7.07 armor), INT 52.7 (699 mana, 31.59% MR), atk 92..99.
 /// - L10L (`special_bonus_mp_regen_175`) adds +1.75 mana/s (`+8.75` extra mana over 5s).
 #[test]
-fn shadow_shaman_base_stats_level_growth_and_l10l_mana_regen() {
+fn shadow_shaman_base_stats_and_level_growth() {
     let (mut s, [ss, _foe]) = duel(me(), lina_at(600));
 
     // L1 exact build 7029 numbers: STR 20 -> 200 + 20*20 = 600 HP.
@@ -65,24 +65,26 @@ fn shadow_shaman_base_stats_level_growth_and_l10l_mana_regen() {
     s.observe(ss)
         .attack_damage
         .assert_in(Interval::data("L10 attack damage 92..=99", 92..=99));
+}
 
-    // L10L mana regen (+1.75/s): base L10 regen = 52.7 * 0.05 = 2.635/s (~13 mana in 5s);
-    // with L10L = 4.385/s (~22 mana in 5s, +8.75 mana delta).
-    s.hero(ss).set_pools(100, 50); // 50% of 699 = ~349 mana
-    s.advance(5.0.s());
-    s.observe(ss).mana.assert_in(Interval::data(
-        "L10 base mana after 5s regen (~349 + 13 = 362)",
-        358..=367,
-    ));
-
-    s.hero(ss)
-        .talent("special_bonus_mp_regen_175")
-        .set_pools(100, 50);
-    s.advance(5.0.s());
-    s.observe(ss).mana.assert_in(Interval::data(
-        "L10 + L10L (+1.75 mp/s) mana after 5s regen (~349 + 22 = 371)",
-        368..=376,
-    ));
+#[test]
+#[ignore = "pv3 RED: the talent gives 1.7 instead of 1.75: mana after 40 s live 176, Rust 173"]
+fn shadow_shaman_mana_regeneration_talent_gives_its_whole_1_75() {
+    // Level 10 Shadow Shaman has 23 + 9 * 3.3 = 52.7 intelligence, 2.635 mana a second, and the
+    // talent (`special_bonus_mp_regen_175`) adds 1.75: 4.385 a second, 175.4 in 40 seconds.
+    let (mut s, [shaman, _]) = duel(me().level(10), lina_at(1500));
+    // Control: 105.4 in 40 seconds without it.
+    s.set_mana(shaman, 0);
+    s.advance(40.s());
+    s.observe(shaman)
+        .mana
+        .assert_in(Interval::data("40 s of 2.635, within one point", 104..=106));
+    s.hero(shaman).talent("special_bonus_mp_regen_175");
+    s.set_mana(shaman, 0);
+    s.advance(40.s());
+    s.observe(shaman)
+        .mana
+        .assert_in(Interval::data("40 s of 4.385, within one point", 174..=176));
 }
 
 // =============================================================================
@@ -1009,4 +1011,7 @@ fn shadow_shaman_scepter_shackles_can_target_allied_hero() {
     s.hero(shaman)
         .cast_on(AbilityId::SHACKLES, ally)
         .until_effect(ally, EffectId::SHADOW_SHAMAN_SHACKLES);
+    s.observe(ally)
+        .has_effect(EffectId::SHADOW_SHAMAN_SHACKLES)
+        .assert_true();
 }

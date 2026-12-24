@@ -1,7 +1,9 @@
 //! Life Break (R) ranks, CD/L20L, damage/L25L, self-cost MR vs 80% immunity_resist, slow/L10L, Scepter range/taunt, BKB, Linken's, Lotus, interrupts (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, ItemSlot};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_offset, item};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_offset, item,
+};
 
 use super::fx;
 
@@ -419,4 +421,90 @@ fn life_break_scepter_backpack_mid_leap_cancels_taunt() {
     s.wait_effect(foe, Ef::HUSKAR_LIFE_BREAK_SLOW);
     s.hero(h).hold();
     s.observe(foe).taunted.assert_false();
+}
+
+/// Level 18 Huskar with rank 3 Life Break and a Scepter who has just broken a level 20 Sven, whose
+/// Aeon Disk it set off.
+fn life_broken_under_aeon_disk() -> (TestServer, SeatHandle) {
+    let (mut s, [huskar, foe]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR)
+            .level(18)
+            .learn(Ab::LIFE_BREAK, 3)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .level(20)
+            .item("item_aeon_disk")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    // The disk is ready 6 seconds after it is picked up, and goes off below 70% of 2250 health.
+    s.advance(6.5.s());
+    s.set_hp(foe, 1600);
+    s.hero(huskar)
+        .cast_on(Ab::LIFE_BREAK, foe)
+        .until_effect(foe, Ef::AEON_DISK_BUFF);
+    s.advance(100.ms());
+    (s, foe)
+}
+
+#[test]
+#[ignore = "pv3 RED: the slow of Life Break is lost when its damage sets off Aeon Disk: move \
+            speed live 130, Rust 325"]
+fn life_break_slows_the_enemy_whose_aeon_disk_it_sets_off() {
+    let (s, foe) = life_broken_under_aeon_disk();
+    // Control: the disk is shielding him.
+    s.observe(foe).has_effect(Ef::AEON_DISK_BUFF).assert_true();
+    // 60% off Sven's 325.
+    s.observe(foe).move_speed.assert_eq(fx(130));
+}
+
+#[test]
+#[ignore = "pv3 RED: the taunt runs its whole 3 seconds under the 75% status resistance of Aeon \
+            Disk: 1 s in, taunted live false, Rust true"]
+fn life_break_scepter_taunt_is_shortened_by_the_status_resistance_of_aeon_disk() {
+    // 3 seconds under 75% status resistance are 0.75.
+    let (mut s, foe) = life_broken_under_aeon_disk();
+    // Control: taunted by the hit.
+    s.observe(foe).taunted.assert_true();
+    s.advance(1.s());
+    s.observe(foe).taunted.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: an item ordered under a taunt is refused instead of used as the taunt ends: \
+            3.3 s in, debuff immune live true, Rust false"]
+fn black_king_bar_ordered_under_the_taunt_of_life_break_is_used_as_the_taunt_ends() {
+    let (mut s, [huskar, foe]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR)
+            .level(18)
+            .learn(Ab::LIFE_BREAK, 3)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .level(20)
+            .item("item_black_king_bar")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+    s.hero(huskar)
+        .cast_on(Ab::LIFE_BREAK, foe)
+        .until_effect(foe, Ef::HUSKAR_LIFE_BREAK_TAUNT);
+    s.advance(1.s());
+    s.hero(foe)
+        .try_use_item("item_black_king_bar")
+        .allow_rejected();
+    s.advance(100.ms());
+    // Control: the order waits while the 3 seconds of the taunt run.
+    s.observe(foe).taunted.assert_true();
+    s.observe(foe).debuff_immune.assert_false();
+    s.advance(2.2.s());
+    s.observe(foe).debuff_immune.assert_true();
 }

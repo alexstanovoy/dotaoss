@@ -394,3 +394,36 @@ fn primal_beast_rock_throw_fragments_land_in_forward_30_deg_cone_not_90_deg() {
         .by_ability(Ab::ROCK_THROW)
         .assert_eq(0);
 }
+
+#[test]
+#[ignore = "pv3 RED: Trample adds the lowest attack damage instead of the average: one stomp live \
+            71, Rust 69"]
+fn primal_beast_trample_stomps_with_his_average_attack_damage() {
+    // Level 10: 36..=48 at level 1 and 60 strength over the levels make 100..=112, shown as 106.
+    // Rank 4: 60 + 35% of 106 = 97.1, and Lion's 27.2% magic resistance leaves 70.7. With the least
+    // roll of 100 it would be 95 and 69.
+    let (mut s, [pb, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST)
+            .level(10)
+            .learn(Ab::TRAMPLE, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .offset(150, 100)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.observe(pb).attack_damage.assert_eq(106);
+    s.hero(pb).cast(Ab::TRAMPLE).until_cast();
+    let m = s.checkpoint();
+    s.hero(pb).move_to(arena_east(600));
+    s.advance(300.ms());
+    // Control: no stomp before the first 140 units.
+    s.observe_damage_since(m, foe).assert_eq(0);
+    s.advance(350.ms());
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::TRAMPLE)
+        .assert_eq(71);
+}

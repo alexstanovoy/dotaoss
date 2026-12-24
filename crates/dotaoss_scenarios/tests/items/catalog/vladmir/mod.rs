@@ -138,7 +138,7 @@ fn vladmir_aura_lifesteals_20pct_on_heroes_and_12pct_on_creeps_for_ranged_ally()
     s.advance(200.ms());
 
     // 1. Hit enemy hero Lina (3.5 armor -> 0.82645 mult): Sniper + 2x Demon Edge (+80) + Vladmir (+18% base)
-    //    deals ~108..116 post-armor -> 20% lifesteal = ~22..24 HP healed!
+    //    deals 111..118 post-armor -> 20% lifesteal = ~22..24 HP healed!
     s.hero(sniper).set_vitals(Some(200), None);
     s.advance(100.ms());
     let hp_h0 = s.observe(sniper).hp;
@@ -149,8 +149,8 @@ fn vladmir_aura_lifesteals_20pct_on_heroes_and_12pct_on_creeps_for_ranged_ally()
     s.observe_damage_since(mh, foe)
         .by_attack()
         .assert_in(Interval::data(
-            "Sniper + 2x Demon Edge + Vladmir vs L1 Lina",
-            104..=117,
+            "(40..=46 * 1.18 + 80) * 1.059 of Keen Scope at 381 units, by 3.5 armor",
+            111..=118,
         ));
     (s.observe(sniper).hp - hp_h0)
         .assert_in(Interval::data("20% hero lifesteal + ~0.7s regen", 20..=26));

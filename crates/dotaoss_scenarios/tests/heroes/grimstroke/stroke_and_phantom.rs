@@ -3,7 +3,7 @@
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
-use super::{fx, grim_passive_vs};
+use super::{fx, grim_passive_vs, grim_vs};
 
 #[test]
 fn stroke_of_fate_all_four_ranks_damage_slow_cd_and_cast_cancel() {
@@ -609,4 +609,136 @@ fn phantoms_embrace_death_return_refresh_and_status_resist() {
     s.observe(foe_sny).silenced.assert_true();
     s.advance(900.ms()); // 4.5s: past 4.0s shortened latch, rend done & silence ended!
     s.observe(foe_sny).silenced.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: the phantom hangs behind its host: live (13878, 5000), 130 units in front, \
+            Rust (13839.92, 5091.92)"]
+fn phantoms_embrace_phantom_hangs_130_units_in_front_of_its_host() {
+    // `latched_unit_offset` 130, ahead of the host in the direction it faces: east here.
+    let (mut s, [grim, foe]) = grim_vs(HeroId::LION, 500, 10, &[(Ab::PHANTOMS_EMBRACE, 4)]);
+    s.hero(grim)
+        .cast_on(Ab::PHANTOMS_EMBRACE, foe)
+        .until_effect(foe, Ef::PHANTOMS_EMBRACE_DEBUFF);
+    let phantom = s.summoned(
+        grim,
+        Ab::PHANTOMS_EMBRACE,
+        "npc_dota_grimstroke_ink_creature",
+        0,
+    );
+    s.advance(200.ms());
+    // Control: latched on, it silences.
+    s.observe(foe).silenced.assert_true();
+    s.observe(phantom).pos.assert_eq(arena_east(630));
+}
+
+#[test]
+#[ignore = "pv3 RED: the phantom does not latch onto a debuff immune enemy: on him live true, \
+            Rust false"]
+fn phantoms_embrace_latches_onto_a_debuff_immune_enemy() {
+    // The phantom sent at an enemy under Black King Bar still latches on, and its damage goes on.
+    let (mut s, [grim, foe]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(10)
+            .learn(Ab::PHANTOMS_EMBRACE, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(500)
+            .item("item_black_king_bar")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(grim).cast_on(Ab::PHANTOMS_EMBRACE, foe).until_cast();
+    s.advance(1.s());
+    // Control: he is immune all the while, and not silenced.
+    s.observe(foe).debuff_immune.assert_true();
+    s.observe(foe).silenced.assert_false();
+    s.observe(foe)
+        .has_effect(Ef::PHANTOMS_EMBRACE_DEBUFF)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: the slow of Stroke of Fate is lost when its damage sets off Aeon Disk: move \
+            speed live 100, Rust 325"]
+fn stroke_of_fate_slows_the_enemy_whose_aeon_disk_it_sets_off() {
+    // The damage lands first: it sets the disk off, whose dispel comes before the slow. The slow of
+    // 1.75 seconds then lasts a quarter of it under the disk's 75% status resistance.
+    let (mut s, [grim, foe]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(10)
+            .learn(Ab::STROKE_OF_FATE, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .level(20)
+            .item("item_aeon_disk")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    // The disk is ready 6 seconds after it is picked up, and goes off below 70% of 2250 health.
+    s.advance(6.5.s());
+    s.set_hp(foe, 1600);
+    s.hero(grim)
+        .cast_on(Ab::STROKE_OF_FATE, arena_east(400))
+        .until_effect(foe, Ef::AEON_DISK_BUFF);
+    s.advance(100.ms());
+    // Control: the disk is shielding him.
+    s.observe(foe).has_effect(Ef::AEON_DISK_BUFF).assert_true();
+    // 80% off is more than the floor of 100 allows.
+    s.observe(foe).move_speed.assert_eq(fx(100));
+}
+
+#[test]
+#[ignore = "pv3 RED: Stroke of Fate cast on a point starts past the near enemy: slowed live true, \
+            Rust false"]
+fn stroke_of_fate_cast_on_a_point_strikes_an_enemy_a_third_of_the_way_there() {
+    // Without a direction drawn for it the stroke leaves straight for its point: it passes over whoever
+    // stands 400 units along a cast of 1200, and bends only further on.
+    let (mut s, [grim, near, middle]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(10)
+            .learn(Ab::STROKE_OF_FATE, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN).east(400).held().no_auto_attack(),
+        Seat::dire(HeroId::SVEN).east(800).held().no_auto_attack(),
+    ])
+    .build();
+    s.hero(grim)
+        .cast_on(Ab::STROKE_OF_FATE, arena_east(1200))
+        .until_cast();
+    s.advance(800.ms());
+    // Control: it strikes an enemy two thirds of the way there.
+    s.observe(middle)
+        .has_effect(Ef::STROKE_OF_FATE_SLOW)
+        .assert_true();
+    s.observe(near)
+        .has_effect(Ef::STROKE_OF_FATE_SLOW)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: the phantom has another unit's health: live 100, Rust 12"]
+fn phantoms_embrace_phantom_has_100_health() {
+    let (mut s, [grim, foe]) = grim_vs(HeroId::LION, 500, 10, &[(Ab::PHANTOMS_EMBRACE, 4)]);
+    s.hero(grim)
+        .cast_on(Ab::PHANTOMS_EMBRACE, foe)
+        .until_effect(foe, Ef::PHANTOMS_EMBRACE_DEBUFF);
+    let phantom = s.summoned(
+        grim,
+        Ab::PHANTOMS_EMBRACE,
+        "npc_dota_grimstroke_ink_creature",
+        0,
+    );
+    // Control: the phantom is there.
+    s.observe(phantom).alive.assert_true();
+    s.observe(phantom)
+        .hp
+        .assert_in(Interval::data("full health", 100..=100));
 }

@@ -352,3 +352,39 @@ fn reflection_ignores_enemy_manta_illusions_in_the_area() {
             Fixed::from_ratio(2967, 10)..=Fixed::from_ratio(2969, 10),
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: the hit of the Reflection illusion does not set off Aeon Disk: buff live \
+            true, Rust false"]
+fn reflection_illusion_sets_off_the_aeon_disk_of_the_hero_it_attacks() {
+    let (mut s, [tb, sven]) = TestServer::arena([
+        Seat::rad(HeroId::TERRORBLADE)
+            .level(7)
+            .learn(Ab::REFLECTION, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .level(20)
+            .east(300)
+            .item("item_aeon_disk")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    // Aeon Disk rests for its first 6 seconds.
+    s.advance(6.5.s());
+    s.set_hp(sven, 1000);
+    s.hero(tb)
+        .cast_on(Ab::REFLECTION, arena_east(300))
+        .until_cast();
+    s.advance(100.ms());
+    // Control: Reflection is on him, and its illusion has not hit him yet.
+    s.observe(sven)
+        .has_effect(Ef::REFLECTION_SLOW)
+        .assert_true();
+    s.observe(sven)
+        .has_effect(Ef::AEON_DISK_BUFF)
+        .assert_false();
+    s.advance(1.4.s());
+    s.observe(sven).has_effect(Ef::AEON_DISK_BUFF).assert_true();
+}

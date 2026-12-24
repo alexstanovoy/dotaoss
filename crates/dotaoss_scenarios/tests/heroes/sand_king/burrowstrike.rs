@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, UnitKind};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, offset,
+};
 
 use super::{fx, sk_passive_vs_pudge};
 
@@ -153,4 +155,52 @@ fn sand_king_burrowstrike_during_tp_scroll_completes_tp() {
         .ability(Ab::BURROWSTRIKE)
         .cooldown
         .assert_eq(0.s());
+}
+
+/// Level 10 Sand King at the west mark, a Pudge 250 units ahead of him and a Sven 600 units ahead,
+/// all told to hold, just after rank 4 Burrowstrike was cast on Sven's spot.
+fn burrowed_through_two() -> (TestServer, [SeatHandle; 3]) {
+    let (mut s, seats) = TestServer::arena([
+        Seat::rad(HeroId::SAND_KING)
+            .level(10)
+            .learn(Ab::BURROWSTRIKE, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE).east(250).held().no_auto_attack(),
+        Seat::dire(HeroId::SVEN).east(600).held().no_auto_attack(),
+    ])
+    .build();
+    s.hero(seats[0])
+        .cast_on(Ab::BURROWSTRIKE, arena_east(600))
+        .until_cast();
+    s.advance(100.ms());
+    (s, seats)
+}
+
+#[test]
+#[ignore = "pv3 RED: Sand King surfaces at once instead of tunnelling at 2000 units a second: \
+            east as the near enemy is hit live 13248, Rust 13836"]
+fn burrowstrike_surfaces_after_tunnelling_at_2000_units_per_second() {
+    // `burrow_speed` 2000: the 600 units take 0.3 seconds, and until then he is where he dug in.
+    let (s, [sk, near, _far]) = burrowed_through_two();
+    // Control: the tunnel has reached the first enemy.
+    s.observe(near)
+        .has_effect(Ef::BURROWSTRIKE_STUN)
+        .assert_true();
+    s.observe(sk).pos.assert_eq(ARENA_WEST);
+}
+
+#[test]
+#[ignore = "pv3 RED: Burrowstrike hits the whole line at once: the far enemy, as the near one is \
+            hit, live false, Rust true"]
+fn burrowstrike_impales_a_far_enemy_once_the_tunnel_reaches_him() {
+    // The tunnel is 150 wide on either side, so it reaches Sven 450 units on, after 0.2 seconds.
+    let (s, [_sk, near, far]) = burrowed_through_two();
+    // Control: the tunnel has reached the first enemy.
+    s.observe(near)
+        .has_effect(Ef::BURROWSTRIKE_STUN)
+        .assert_true();
+    s.observe(far)
+        .has_effect(Ef::BURROWSTRIKE_STUN)
+        .assert_false();
 }

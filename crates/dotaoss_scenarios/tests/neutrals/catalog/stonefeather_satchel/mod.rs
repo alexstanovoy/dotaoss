@@ -14,7 +14,7 @@
 
 mod legacy_non_vscript;
 
-use dotaoss_proto::{ControlKind, HeroId, ItemId};
+use dotaoss_proto::{AbilityId, ControlKind, EffectId, HeroId, ItemId, StatusFlags};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, fixed, item};
 
 /// Stonefeather Satchel defaults to Feathers mode (`+15` MS -> `325`, `+0` armor -> `3.0`,
@@ -57,6 +57,81 @@ fn stonefeather_satchel_feathers_mode_ms_force_staff_scaling_and_ignores_break()
         Interval::data(
             "Feathers mode scales Force Staff 600 -> 780u (+30%)",
             fixed!(0)..=fixed!(25),
+        ),
+    );
+}
+
+/// Feathers mode lengthens the push of a Power Cog by its 30% as it does Force Staff's: 300 becomes
+/// 390.
+#[test]
+#[ignore = "pv3 RED: Feathers mode leaves the push of Power Cogs as it is: pushed live 390 units, \
+            Rust 299.6"]
+fn stonefeather_satchel_feathers_mode_lengthens_the_push_of_power_cogs() {
+    let (mut s, [cw, foe]) = TestServer::arena([
+        Seat::rad(HeroId::RATTLETRAP)
+            .level(10)
+            .learn(AbilityId::POWER_COGS, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(360)
+            .neutral(
+                1,
+                "item_stonefeather_satchel",
+                Some(item("item_enhancement_mystical")),
+            )
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    // Control: Feathers mode is on, with its 15 movement speed on Pudge's 280.
+    s.observe(foe).move_speed.assert_eq(fixed!(295));
+    s.hero(cw)
+        .cast(AbilityId::POWER_COGS)
+        .until_effect(foe, EffectId::POWER_COG_PUSH);
+    s.advance(1.s());
+    s.observe(foe).pos.assert_within(
+        arena_east(750),
+        Interval::data("300 * 1.3 from 360, within a unit", fixed!(0)..=fixed!(1)),
+    );
+}
+
+/// The knockback of Onslaught is no push of that kind: 200 units with the Satchel as without it.
+#[test]
+#[ignore = "pv3 RED: Feathers mode lengthens the knockback of Onslaught: victim live within 3.986 \
+            of 804 east, Rust at 860"]
+fn stonefeather_satchel_feathers_mode_does_not_lengthen_the_knockback_of_onslaught() {
+    let (mut s, [pb, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST)
+            .level(10)
+            .learn(AbilityId::ONSLAUGHT, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(600)
+            .neutral(
+                1,
+                "item_stonefeather_satchel",
+                Some(item("item_enhancement_mystical")),
+            )
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(pb)
+        .cast_on(AbilityId::ONSLAUGHT, arena_east(1200))
+        .until_effect(pb, EffectId::ONSLAUGHT_RUSH);
+    s.wait_status(foe, StatusFlags::STUNNED);
+    s.advance(1.s());
+    // Control: knocked away along the charge.
+    s.observe(foe)
+        .pos
+        .assert_outside(arena_east(600), fixed!(190));
+    s.observe(foe).pos.assert_within(
+        arena_east(800),
+        Interval::data(
+            "200 from 600, or the 204 of Dota's whole frames",
+            fixed!(0)..=fixed!(5),
         ),
     );
 }

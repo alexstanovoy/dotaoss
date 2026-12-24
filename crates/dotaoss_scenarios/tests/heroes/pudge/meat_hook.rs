@@ -260,3 +260,68 @@ fn meat_hook_followthrough_states_latch_release_drag_phasing_and_first_tick_drag
     s.observe(foe).stunned.assert_true();
     s.observe(foe).phased.assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: Meat Hook sets its victim down too near: east of Pudge live 79, Rust 52"]
+fn meat_hook_sets_its_victim_down_79_units_from_pudge() {
+    let (mut s, [pudge, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE)
+            .level(7)
+            .learn(Ab::MEAT_HOOK, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .level(10)
+            .east(500)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(500))
+        .until_damage_on(foe);
+    // Control: hooked where he stood.
+    s.observe(foe).pos.assert_eq(arena_east(500));
+    s.advance(1.s());
+    s.observe(foe).pos.assert_eq(arena_east(79));
+}
+
+#[test]
+#[ignore = "pv3 RED: the Shard bonus counts 950 units for an enemy 1000 away instead of 880: \
+            damage live 536, Rust 550"]
+fn meat_hook_shard_bonus_is_20_percent_of_880_units_for_an_enemy_1000_away() {
+    let (mut s, [pudge, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).level(10).learn(Ab::MEAT_HOOK, 4),
+        Seat::dire(HeroId::LINA).east(1000).items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+        ]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    // Control: 360 without the Shard, at the same distance.
+    let plain = s.checkpoint();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(1000))
+        .until_damage_on(foe);
+    s.advance(1.s());
+    s.observe_damage_since(plain, foe).assert_eq(360);
+
+    s.hero(pudge).shard().refresh_hero(true, true);
+    s.hero(foe)
+        .refresh_hero(true, true)
+        .at(arena_east(1000))
+        .hold();
+    s.advance(100.ms());
+    let cast = s.checkpoint();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(1000))
+        .until_damage_on(foe);
+    s.advance(1.s());
+    // 360 of the hook and 20% of the way it flew until it touched her.
+    s.observe_damage_since(cast, foe)
+        .assert_in(Interval::data("360 + 0.2 * 880", 536..=536));
+}

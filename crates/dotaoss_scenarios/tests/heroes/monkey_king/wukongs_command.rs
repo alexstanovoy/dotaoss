@@ -295,6 +295,65 @@ fn monkey_king_wukongs_command_scepter_periodic_soldier_rank0_guard_and_backpack
 }
 
 #[test]
+#[ignore = "pv3 RED: the first Scepter soldier comes after 4 s instead of at once: damage in the \
+            first 3 s live 196, Rust 0"]
+fn wukongs_command_scepter_soldier_comes_at_once() {
+    // The first soldier stands up as soon as Monkey King has both the Scepter and the ability, the
+    // next ones every 4 seconds. Its place around him is random, so Lion stands close to him, where
+    // each of them reaches him.
+    let (mut s, [mk, lion]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(18)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(60)
+            .items([ItemId::HEART, ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    // Control: nobody strikes Lion before the ability is learned.
+    let unlearned = s.checkpoint();
+    s.advance(1.s());
+    s.observe_damage_since(unlearned, lion).assert_eq(0);
+    s.hero(mk).learn(Ab::WUKONGS_COMMAND, 3);
+    let learned = s.checkpoint();
+    s.advance(3.s());
+    s.observe_damage_since(learned, lion)
+        .assert_in(Interval::data("one to three hits", 60..=400));
+}
+
+#[test]
+#[ignore = "pv3 RED: Wukong's Command ends at once when Monkey King leaves it in its first \
+            second: buff 0.5 s later live true, Rust false"]
+fn wukongs_command_does_not_end_in_its_first_second() {
+    // Monkey King who leaves the ring at once keeps the buff until the ring is a second old.
+    let (mut s, [mk, _]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(18)
+            .learn(Ab::WUKONGS_COMMAND, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(900).held().no_auto_attack(),
+    ])
+    .build();
+    s.hero(mk)
+        .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
+        .until_cast();
+    // Control: the buff is on in the ring.
+    s.observe(mk)
+        .has_effect(Ef::WUKONGS_COMMAND_BUFF)
+        .assert_true();
+    s.hero(mk).at(arena_east(1050)).stop();
+    s.advance(500.ms());
+    s.observe(mk)
+        .has_effect(Ef::WUKONGS_COMMAND_BUFF)
+        .assert_true();
+}
+
+#[test]
 fn monkey_king_transfiguration_disjoints_invuln_timeline_and_root_disables() {
     // Build 7029 Transfiguration:
     //   - 1.0s initial CD after casting Wukong's Command; 5.0s CD after cast.

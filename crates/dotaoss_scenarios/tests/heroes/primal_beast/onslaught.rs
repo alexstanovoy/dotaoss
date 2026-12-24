@@ -1,7 +1,9 @@
 //! Primal Beast Onslaught (Q) & Onslaught Release (F) scenarios (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags, Vec2};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+};
 
 use super::fx;
 
@@ -212,5 +214,126 @@ fn primal_beast_onslaught_interrupts_enemy_tp_scroll() {
             "TP Scroll cancelled by Onslaught — foe remains in arena",
             fx(0)..=fx(300),
         ),
+    );
+}
+
+/// Level 15 Primal Beast with rank 4 Onslaught and a level 1 Lion with a Heart `dx` units east.
+fn onslaught_at(dx: i32) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST)
+            .level(15)
+            .learn(Ab::ONSLAUGHT, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(dx)
+            .level(1)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build()
+}
+
+#[test]
+#[ignore = "pv3 RED: the wind-up ignores move orders: the charge ends live at (13248, 7000), Rust \
+            (15248, 5000)"]
+fn primal_beast_onslaught_winding_up_turns_to_a_move_order_and_charges_that_way() {
+    // `turn_rate` 70: the wind-up of 2.2 seconds turns up to 154 degrees, more than the quarter turn
+    // from east to north, and the full charge then runs its `max_distance` of 2000 due north.
+    let (mut s, [pb, _]) = onslaught_at(2600);
+    s.hero(pb)
+        .cast_on(Ab::ONSLAUGHT, arena_east(1500))
+        .until_effect(pb, Ef::ONSLAUGHT_WINDUP);
+    s.hero(pb).move_to(arena_offset(0, 1500));
+    s.advance(1.s());
+    // Control: the order neither moves him off his spot nor ends the wind-up.
+    s.observe(pb).pos.assert_eq(ARENA_WEST);
+    s.observe(pb).has_effect(Ef::ONSLAUGHT_WINDUP).assert_true();
+    s.wait_effect(pb, Ef::ONSLAUGHT_RUSH);
+    s.wait_effect_end(pb, Ef::ONSLAUGHT_RUSH);
+    s.observe(pb).pos.assert_within(
+        arena_offset(0, 2000),
+        Interval::data(
+            "a full charge of 2000 due north, within one frame of 40",
+            fx(0)..=fx(40),
+        ),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: the rush ignores move orders: live it leaves the line, Rust runs on along it \
+            to (13888, 5000)"]
+fn primal_beast_onslaught_rush_bends_towards_a_move_order() {
+    // `movement_turn_rate` 50: half a second into the rush he has turned 25 degrees off due east,
+    // 600 units on: a bend of about 130 units to the side.
+    let (mut s, [pb, _]) = onslaught_at(2600);
+    s.hero(pb)
+        .cast_on(Ab::ONSLAUGHT, arena_east(1500))
+        .until_effect(pb, Ef::ONSLAUGHT_RUSH);
+    s.hero(pb).move_to(arena_offset(300, 1500));
+    s.advance(500.ms());
+    // Control: the order does not end the rush.
+    s.observe(pb).has_effect(Ef::ONSLAUGHT_RUSH).assert_true();
+    s.observe(pb).pos.assert_outside(arena_east(600), fx(100));
+}
+
+#[test]
+#[ignore = "pv3 RED: Onslaught released early deals a share of its damage: live 306, Rust 185"]
+fn primal_beast_onslaught_released_early_deals_its_full_damage() {
+    // Released after 1.0 of the 2.2 seconds the charge runs shorter, and hits as hard: 360 against
+    // 3 armor is 360 / 1.18 = 305.
+    let (mut s, [pb, foe]) = onslaught_at(450);
+    let m = s.checkpoint();
+    s.hero(pb)
+        .cast_on(Ab::ONSLAUGHT, arena_east(1500))
+        .until_effect(pb, Ef::ONSLAUGHT_WINDUP);
+    s.advance(1.s());
+    s.hero(pb).cast(Ab::ONSLAUGHT_RELEASE);
+    s.wait_status(foe, StatusFlags::STUNNED);
+    // Control: the early release reaches him and knocks him away.
+    s.advance(500.ms());
+    s.observe(foe).pos.assert_outside(arena_east(450), fx(150));
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::ONSLAUGHT)
+        .assert_eq(305);
+}
+
+#[test]
+#[ignore = "pv3 RED: Onslaught released early stuns for a share of its duration: still stunned \
+            live true, Rust false"]
+fn primal_beast_onslaught_released_early_stuns_for_its_full_duration() {
+    // The rank 4 stun of 1.6 seconds is as long after 1.0 of the 2.2 seconds of charging up.
+    let (mut s, [pb, foe]) = onslaught_at(450);
+    s.hero(pb)
+        .cast_on(Ab::ONSLAUGHT, arena_east(1500))
+        .until_effect(pb, Ef::ONSLAUGHT_WINDUP);
+    s.advance(1.s());
+    s.hero(pb).cast(Ab::ONSLAUGHT_RELEASE);
+    s.wait_status(foe, StatusFlags::STUNNED);
+    // Control: stunned right after the hit.
+    s.advance(500.ms());
+    s.observe(foe).stunned.assert_true();
+    s.advance(900.ms());
+    s.observe(foe).stunned.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: the victim of Onslaught lands early: 0.2 s in live 143 to 163 units from \
+            where it was hit, Rust already 200"]
+fn primal_beast_onslaught_throws_its_victim_for_a_third_of_a_second() {
+    // The 200 units of the knockback take 10 frames at 20.4 units each, so 0.2 seconds after the hit
+    // the victim has gone 6 to 8 frames of it.
+    let (mut s, [pb, foe]) = onslaught_at(700);
+    s.hero(pb)
+        .cast_on(Ab::ONSLAUGHT, arena_east(1500))
+        .until_effect(pb, Ef::ONSLAUGHT_RUSH);
+    s.wait_status(foe, StatusFlags::STUNNED);
+    // Control: it is thrown along the charge.
+    s.advance(200.ms());
+    s.observe(foe).pos.assert_outside(arena_east(700), fx(100));
+    s.observe(foe).pos.assert_within(
+        arena_east(843),
+        Interval::data("7 frames of 20.4 units, one more or less", fx(0)..=fx(21)),
     );
 }

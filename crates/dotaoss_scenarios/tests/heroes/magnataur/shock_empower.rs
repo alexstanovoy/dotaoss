@@ -477,3 +477,32 @@ fn empower_cleave_is_not_breakable() {
             55..=66,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Shockwave flies too slowly: 22 frames in, hit at 1150 units live true, Rust \
+            false"]
+fn shockwave_reaches_an_enemy_1150_units_away_within_22_frames() {
+    // The wave crosses the 600 units between two enemies in 13 frames, so it is 200 units short of
+    // one at 1150 after about 20; at `shock_speed` 1200 it would need 24.
+    let (mut s, [magnus, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR)
+            .level(10)
+            .learn(Ab::SHOCKWAVE, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN).east(550).held().no_auto_attack(),
+        Seat::dire(HeroId::SVEN).east(1150).held().no_auto_attack(),
+    ])
+    .build();
+    s.hero(magnus)
+        .cast_on(Ab::SHOCKWAVE, arena_east(1150))
+        .until_cast();
+    s.advance(733.ms());
+    // Control: the wave has hit the enemy on its way.
+    s.observe(near)
+        .has_effect(Ef::MAGNATAUR_SHOCKWAVE)
+        .assert_true();
+    s.observe(far)
+        .has_effect(Ef::MAGNATAUR_SHOCKWAVE)
+        .assert_true();
+}

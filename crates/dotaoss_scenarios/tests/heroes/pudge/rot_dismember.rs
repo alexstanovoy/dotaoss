@@ -180,7 +180,11 @@ fn rot_linger_continues_dealing_burn_damage_outside_radius() {
     s.hero(foe).at(arena_east(650)).hold();
     s.advance(0.75.s());
     s.observe(foe).has_effect(Ef::ROT).assert_false();
-    s.observe_damage_since(mk_out, foe).assert_eq(36);
+    s.observe_damage_since(mk_out, foe)
+        .assert_in(Interval::data(
+            "2 ticks of 18, or 3 when one falls on the edge of the linger (live 36 and 54)",
+            36..=54,
+        ));
 }
 
 #[test]

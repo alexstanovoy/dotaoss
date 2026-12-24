@@ -93,14 +93,15 @@ fn chaos_strike_l10r_lifesteal_l25r_chance_creep_penalty_and_skadi_anti_heal() {
     s.hero(ck).set_vitals(Some(200), None);
     s.advance(100.ms());
 
-    // Without Skadi: 3.0s of 90% lifesteal on 43.33% crit heals massively (~500..1500 HP)!
+    // Without Skadi: 8 s of 90% lifesteal. At least 14 attacks at 43.33% all miss their crit 1 time
+    // in 2800; one crit of 120% gives 130 HP and the regeneration 92, his 2300 max HP is the top.
     let hp0 = s.observe(ck).hp;
     s.hero(ck).attack(pudge);
-    s.advance(3.s());
+    s.advance(8.s());
     s.hero(ck).stop();
     (s.observe(ck).hp - hp0).assert_in(Interval::data(
-        "L10R+L25R 90% lifesteal over 3s",
-        350..=1800,
+        "L10R+L25R 90% lifesteal over 8 s, one crit at least",
+        200..=2300,
     ));
 
     // With Eye of Skadi (-50% restoration reduction) applied by Sven: still heals, clearly reduced!
@@ -111,12 +112,12 @@ fn chaos_strike_l10r_lifesteal_l25r_chance_creep_penalty_and_skadi_anti_heal() {
     s.hero(sven).stop();
     let hp_sk = s.observe(ck).hp;
     s.hero(ck).attack(pudge);
-    s.advance(2.5.s());
+    s.advance(8.s());
     s.hero(ck).stop();
-    // Base regen under Skadi over 2.5s is ~14 HP; 1+ crits at 45% effective lifesteal heal 60..800 HP.
+    // Half of the regeneration (46 HP) and of one crit at least (65 HP).
     (s.observe(ck).hp - hp_sk).assert_in(Interval::data(
         "Skadi -50% reduces Chaos Strike lifesteal",
-        60..=800,
+        100..=2300,
     ));
 
     // 2. Chaos Strike lifesteals on enemy lane creeps (at 60% creep efficacy -> still heals > regen)!

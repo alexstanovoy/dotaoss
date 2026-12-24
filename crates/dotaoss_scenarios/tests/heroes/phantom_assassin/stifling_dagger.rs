@@ -1,7 +1,7 @@
 //! Phantom Assassin Stifling Dagger (Q) exact ranks, talents (L10L/L15L/L25L), evasion,
 //! Ethereal, disjoint, Linken's, Lotus, and BKB dormancy (build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;
@@ -279,4 +279,39 @@ fn phantom_assassin_stifling_dagger_slow_applies_dormant_under_bkb() {
     s.observe(lion)
         .has_effect(Ef::STIFLING_DAGGER_SLOW)
         .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: the slow of Stifling Dagger is lost when its damage sets off Aeon Disk: move \
+            speed live 162.5, Rust 325"]
+fn stifling_dagger_slows_the_enemy_whose_aeon_disk_it_sets_off() {
+    // The hit lands first: it sets the disk off, whose dispel comes before the slow, so the slow is on
+    // him, shortened by the disk's status resistance.
+    let (mut s, [pa, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_ASSASSIN)
+            .level(10)
+            .learn(Ab::STIFLING_DAGGER, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .level(20)
+            .item("item_aeon_disk")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    // The disk is ready 6 seconds after it is picked up, and goes off below 70% of 2250 health.
+    s.advance(6.5.s());
+    s.set_hp(foe, 1600);
+    s.hero(pa)
+        .cast_on(Ab::STIFLING_DAGGER, foe)
+        .until_effect(foe, Ef::AEON_DISK_BUFF);
+    s.advance(100.ms());
+    // Control: the disk is shielding him.
+    s.observe(foe).has_effect(Ef::AEON_DISK_BUFF).assert_true();
+    // Half of Sven's 325.
+    s.observe(foe)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(325, 2));
 }

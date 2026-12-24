@@ -2,7 +2,7 @@
 //! and Soulbind (`grimstroke_soul_chain`) tests (7.42a build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{fx, grim_passive_vs};
 
@@ -801,4 +801,35 @@ fn soulbind_does_not_apply_ink_trail() {
     s.observe(foe_a)
         .has_effect(Ef::INK_TRAIL_DEBUFF)
         .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: the leash of Soulbind does not slow: move speed at its end live 0.1218, Rust \
+            280"]
+fn soulbind_takes_the_speed_of_two_who_pull_apart_at_the_end_of_the_leash() {
+    // At `chain_break_distance` the pair is held by its movement speed, which falls to nearly nothing,
+    // not by a wall: what the client shows and what slows and hastes work on is that speed.
+    let (mut s, [grim, foe, other]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(18)
+            .learn(Ab::SOULBIND, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE).east(500).no_auto_attack(),
+        Seat::dire(HeroId::SVEN).east(800).no_auto_attack(),
+    ])
+    .build();
+    s.hero(grim)
+        .cast_on(Ab::SOULBIND, foe)
+        .until_effect(other, Ef::SOULBIND);
+    s.observe(foe).move_speed.assert_eq(fx(280));
+    s.hero(foe).move_to(offset(arena_east(500), 0, 1500));
+    s.hero(other).move_to(offset(arena_east(800), 0, -1500));
+    s.advance(3.s());
+    // Control: still bound, and held.
+    s.observe(foe).has_effect(Ef::SOULBIND).assert_true();
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "held by the leash: 0.12 units a second",
+        fx(0)..=fx(1),
+    ));
 }

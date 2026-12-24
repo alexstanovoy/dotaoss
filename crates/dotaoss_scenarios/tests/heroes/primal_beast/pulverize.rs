@@ -209,3 +209,34 @@ fn primal_beast_pulverize_channel_not_shortened_by_status_resistance() {
             655..=700,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: a Pulverize cut short drops its victim on Primal Beast: east live 13448, \
+            Rust 13264"]
+fn primal_beast_pulverize_cut_short_sets_its_victim_down_200_units_in_front() {
+    let (mut s, [pb, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST)
+            .level(18)
+            .learn(Ab::PULVERIZE, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(150)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(pb)
+        .cast_on(Ab::PULVERIZE, foe)
+        .until_effect(foe, Ef::PULVERIZE_TARGET);
+    s.advance(300.ms());
+    // Control: the victim is held where Primal Beast stands.
+    s.observe(foe).pos.assert_eq(ARENA_WEST);
+    s.hero(pb).stop();
+    s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::PULVERIZE_TARGET)
+        .assert_false();
+    s.observe(foe).pos.assert_eq(arena_east(200));
+}

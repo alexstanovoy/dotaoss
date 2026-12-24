@@ -501,3 +501,64 @@ fn reverse_polarity_ranks_bkb_tp_interrupt_gleipnir_l15r_recast_and_l25l() {
         .has_effect(Ef::MAGNATAUR_RP_STUN)
         .assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: a unit tossed by Horn Toss keeps its speed: move speed live 100, Rust 280"]
+fn horn_toss_slows_its_victim_to_the_minimum_while_it_is_in_the_air() {
+    // `horn_toss_slow_pct` 100: from the toss to the landing 0.6 seconds later the victim's movement
+    // speed is the floor of 100.
+    let (mut s, [magnus, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR)
+            .level(10)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE).east(200).held().no_auto_attack(),
+    ])
+    .facing_each_other()
+    .build();
+    s.observe(foe).move_speed.assert_eq(fx(280));
+    s.hero(magnus)
+        .cast(Ab::HORN_TOSS)
+        .until_effect(foe, Ef::MAGNATAUR_HORN_TOSS);
+    s.advance(200.ms());
+    // Control: the victim is being tossed.
+    s.observe(foe)
+        .has_effect(Ef::MAGNATAUR_HORN_TOSS)
+        .assert_true();
+    s.observe(foe).move_speed.assert_eq(fx(100));
+}
+
+#[test]
+#[ignore = "pv3 RED: Skewer puts no slow on a debuff immune enemy: on him live true, Rust false"]
+fn skewer_slow_lies_on_a_debuff_immune_enemy_it_passes() {
+    // Black King Bar keeps the slow without force, but not off.
+    let (mut s, [magnus, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR)
+            .level(7)
+            .learn(Ab::SKEWER, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .item("item_black_king_bar")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let cast = s.checkpoint();
+    s.hero(magnus)
+        .cast_on(Ab::SKEWER, arena_east(600))
+        .until_cast();
+    s.advance(1.s());
+    // Control: Skewer went through him while he was immune.
+    s.observe(foe).debuff_immune.assert_true();
+    s.observe_damage_since(cast, foe)
+        .by_ability(Ab::SKEWER)
+        .assert_in(Interval::data("hurt by Skewer", 1..=600));
+    s.observe(foe)
+        .has_effect(Ef::MAGNATAUR_SKEWER_SLOW)
+        .assert_true();
+}

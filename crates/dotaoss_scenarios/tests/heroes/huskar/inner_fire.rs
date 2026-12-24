@@ -192,3 +192,35 @@ fn inner_fire_knockback_distances_gleipnir_bkb_and_tp_scroll_interrupt() {
     s.observe(near_foe).silenced.assert_false();
     s.observe(near_foe).pos.assert_eq(arena_east(200));
 }
+
+#[test]
+#[ignore = "pv3 RED: the knockback of Inner Fire is too slow: 0.6 s in, thrown live to 400 units, \
+            Rust to 380"]
+fn inner_fire_throws_an_enemy_200_units_away_back_in_half_a_second() {
+    // `knockback_duration` 1 is for the whole `knockback_distance` 400: he goes the 200 units left
+    // to it at 400 units per second.
+    let (mut s, [huskar, foe]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR)
+            .level(7)
+            .learn(Ab::INNER_FIRE, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(200)
+            .level(20)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+    s.hero(huskar).cast(Ab::INNER_FIRE).until_cast();
+    s.advance(600.ms());
+    // Control: struck by it.
+    s.observe(foe)
+        .has_effect(Ef::HUSKAR_INNER_FIRE_DISARM)
+        .assert_true();
+    s.observe(foe).pos.assert_within(
+        arena_east(400),
+        Interval::data("at the whole 400, within a unit", fx(0)..=fx(1)),
+    );
+}
