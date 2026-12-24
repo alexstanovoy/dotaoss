@@ -7,8 +7,8 @@ use dotaoss_proto::{AbilityId, DamageKind, Inflictor, Target, Team, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, Hit, HitEffect, Modifier, Pierce, TrackingPayload, TrackingProjectile, UnitOrder,
-    World,
+    AreaQuery, CastCx, CastResult, Hit, HitEffect, Modifier, Pierce, TrackingPayload,
+    TrackingProjectile, UnitOrder, WENT_OFF, World,
 };
 
 impl World {
@@ -57,7 +57,12 @@ impl World {
             let id = held.id;
             let now_on = held.auto_cast;
             if id == AbilityId::SHADOW_POISON && !now_on {
-                self.cast_shadow_poison_release(unit);
+                self.cast_shadow_poison_release(CastCx::at_level(
+                    unit,
+                    AbilityId::SHADOW_POISON_RELEASE,
+                    0,
+                    Target::None,
+                ));
             } else if id == AbilityId::COURIER_AUTODELIVER && now_on {
                 self.on_courier_autodeliver_enabled(unit);
             }
@@ -70,17 +75,16 @@ impl World {
     }
 
     /// Casts Storm Hammer at an enemy hero or basic unit.
-    pub(crate) fn cast_storm_bolt(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_storm_bolt(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         assert!(level <= rules::STORM_BOLT_DAMAGE.len());
         let Target::Unit(id) = target else {
-            return false;
+            return None;
         };
-        let Some(on) = self.of_wire(id).filter(|on| self.alive(*on)) else {
-            return false;
-        };
+        let on = self.of_wire(id).filter(|on| self.alive(*on))?;
         if !self.alive(caster) || (!self.unrestricted_cast_target() && !self.can_see_of(caster, on))
         {
-            return false;
+            return None;
         }
         let (Some(from), Some(to), Some(side), Some(target_kind), Some(def)) = (
             self.pos(caster),
@@ -89,15 +93,15 @@ impl World {
             self.kind.get(on).copied(),
             ability_def(AbilityId::STORM_BOLT),
         ) else {
-            return false;
+            return None;
         };
         let own = self.team.get(on) == Some(&side);
         if own || !def.targets.takes(target_kind, own) {
-            return false;
+            return None;
         }
         let scepter = self.has_scepter(caster);
         if self.stats.get(on).is_some_and(|s| s.invulnerable) {
-            return false;
+            return None;
         }
         let range = dotaoss_core::storm_bolt_range(scepter);
         if !self.unrestricted_cast_target()
@@ -107,7 +111,7 @@ impl World {
                 rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
             )
         {
-            return false;
+            return None;
         }
         // The alt-cast is what sends Sven along with the hammer.
         let scepter_charge = scepter && self.ability_auto_cast(caster, AbilityId::STORM_BOLT);
@@ -124,7 +128,7 @@ impl World {
                 self.item_wave_c.reflecting,
             )
         {
-            return true;
+            return WENT_OFF;
         }
         let damage = dotaoss_core::ability_rank_value(&rules::STORM_BOLT_DAMAGE, level)
             + if scepter_charge {
@@ -175,7 +179,7 @@ impl World {
             self.forget_walk(caster);
             self.ensure_stats(caster);
         }
-        true
+        WENT_OFF
     }
 
     /// Releases Sven from any Storm Hammer carrying him (used on detach/death/reset).
@@ -323,13 +327,14 @@ impl World {
 
     /// Casts Warcry: immediate armor and movement speed buff to Sven and nearby allies.
     /// With Aghanim's Shard: +200 radius, +3% MS, undispellable, and 350 physical damage barrier.
-    pub(crate) fn cast_warcry(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_warcry(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         assert!(level <= rules::WARCRY_ARMOR.len());
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let (Some(at), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
-            return false;
+            return None;
         };
         let shard = self.has_shard(caster);
         let reach = self.ability_reach(
@@ -384,14 +389,15 @@ impl World {
             }
             self.ensure_stats(ally);
         }
-        true
+        WENT_OFF
     }
 
     /// Casts God's Strength: boosts white attack damage and grants slow resistance.
-    pub(crate) fn cast_gods_strength(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_gods_strength(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level.min(2));
         assert!(level < rules::GODS_STRENGTH_DAMAGE_PCT.len());
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let damage_pct = self
             .talented(caster, rules::GODS_STRENGTH_DAMAGE_VALUE, level)
@@ -415,6 +421,6 @@ impl World {
                 Some(rules::GODS_STRENGTH_DURATION_TICKS),
             ),
         );
-        true
+        WENT_OFF
     }
 }

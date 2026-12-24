@@ -8,9 +8,9 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, T
 use super::cadence::{beats, period_of};
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    Dispel, DispelPower, Entity, FortunesEndImpact, Hit, IdleState, Landed, Modifier,
-    ModifierRuntime, PromiseLedger, Purpose, RemovalReason, Stream, TrackingPayload,
-    TrackingProjectile, World, wire_id,
+    CastCx, CastResult, Dispel, DispelPower, Entity, FortunesEndImpact, Hit, IdleState, Landed,
+    Modifier, ModifierRuntime, PromiseLedger, Purpose, RemovalReason, Stream, TrackingPayload,
+    TrackingProjectile, WENT_OFF, World, push_bounded, wire_id,
 };
 use dotaoss_core::heroes::oracle::data::{
     ORACLE_DIVINERS_DECK_V, ORACLE_FALSE_PROMISE_V, ORACLE_FATES_EDICT_V, ORACLE_FORTUNES_END_V,
@@ -103,12 +103,9 @@ fn is_diviners_deck_effect(effect: EffectId) -> bool {
 
 impl World {
     /// Q — Fortune's End: starts channeling on an ally or enemy unit.
-    pub(crate) fn fortunes_end_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<crate::game::CooldownAdjust> {
-        let uc = self.validate_unit_cast(caster, AbilityId::FORTUNES_END, target, None, false)?;
+    pub(crate) fn fortunes_end_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let uc = self.unit_aimed(cast)?;
         let level = self.carried_level(caster, AbilityId::FORTUNES_END).max(1);
         let instance = self.current_cast_instance();
         self.oracle
@@ -123,7 +120,7 @@ impl World {
                 started_tick: self.tick,
             });
         }
-        Some(crate::game::CooldownAdjust::None)
+        WENT_OFF
     }
 
     /// Q — Fortune's End: per-tick channel maintenance.
@@ -295,16 +292,9 @@ impl World {
     }
 
     /// W — Fate's Edict: disarms and grants 100% Magic Resistance to either an ally or an enemy.
-    pub(crate) fn cast_fates_edict(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::FATES_EDICT, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_fates_edict(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let idx = level.min(3);
         let dur = self.lv_ticks(caster, &ORACLE_FATES_EDICT_V.duration, idx);
         let effect = EffectId::ORACLE_FATES_EDICT;
@@ -320,22 +310,14 @@ impl World {
             AbilityId::FATES_EDICT,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// E — Purifying Flames: instant Magical nuke (non-lethal on allies, +25% enemy damage with
     /// L15L talent) followed by stackable healing every 0.1 seconds.
-    pub(crate) fn cast_purifying_flames(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::PURIFYING_FLAMES, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_purifying_flames(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         let ally = !self.foes(caster, on);
         let idx = level.min(3);
@@ -382,17 +364,14 @@ impl World {
             AbilityId::PURIFYING_FLAMES,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// D — Rain of Destiny (Aghanim's Shard): ground zone healing allies (+15% heal amp) and
     /// damaging enemies (-15% heal amp) every second.
-    pub(crate) fn cast_rain_of_destiny(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((_, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::RAIN_OF_DESTINY, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_rain_of_destiny(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (_, aim, _) = self.point_aimed(cast)?;
         let data = &ORACLE_RAIN_OF_DESTINY_V;
         let radius = self.lv_int(caster, &data.radius, 0);
         let duration = self.lv_ticks(caster, &data.duration, 0);
@@ -417,7 +396,7 @@ impl World {
         self.register_owned_record(zone);
         self.pulse_rain_of_destiny_auras(caster, aim, radius, heal_amp);
         self.beat_rain_of_destiny(zone);
-        true
+        WENT_OFF
     }
 
     fn pulse_rain_of_destiny_auras(
@@ -464,22 +443,14 @@ impl World {
 
     /// R — False Promise: friendly-hero-only Strong Dispel + delays all incoming damage and
     /// doubles all delayed healing until expiry.
-    pub(crate) fn cast_false_promise(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::FALSE_PROMISE, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_false_promise(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         let idx = level.min(2);
         self.dispel(on, Dispel::Debuffs, DispelPower::Strong);
         self.apply_false_promise_buff(caster, on, idx);
-        true
+        WENT_OFF
     }
 
     fn apply_false_promise_buff(&mut self, caster: Entity, on: Entity, idx: usize) {
@@ -495,12 +466,7 @@ impl World {
         self.put_modifier(
             on,
             Modifier::from_delta(
-                ModifierKind::stat_mod(
-                    EffectId::ORACLE_FALSE_PROMISE,
-                    self.laid_stat(EffectId::ORACLE_FALSE_PROMISE, caster, idx)
-                        .delta,
-                    ModFlags::NONE,
-                ),
+                self.laid_mod(EffectId::ORACLE_FALSE_PROMISE, caster, idx),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::FALSE_PROMISE)),
                 Some(dur),
@@ -645,19 +611,10 @@ impl World {
         });
         let data = &ORACLE_DIVINERS_DECK_V;
         let kind = match card {
-            CARD_DEATH => ModifierKind::stat_mod(
-                EffectId::ORACLE_DECK_DEATH,
-                self.laid_stat(EffectId::ORACLE_DECK_DEATH, unit, 0).delta,
-                ModFlags::NONE,
-            ),
+            CARD_DEATH => self.laid_mod(EffectId::ORACLE_DECK_DEATH, unit, 0),
             CARD_THE_FOOL => ModifierKind::state(EffectId::ORACLE_DECK_THE_FOOL, ModFlags::NONE),
             CARD_THE_WORLD => ModifierKind::state(EffectId::ORACLE_DECK_THE_WORLD, ModFlags::NONE),
-            CARD_THE_LOVERS => ModifierKind::stat_mod(
-                EffectId::ORACLE_DECK_THE_LOVERS,
-                self.laid_stat(EffectId::ORACLE_DECK_THE_LOVERS, unit, 0)
-                    .delta,
-                ModFlags::NONE,
-            ),
+            CARD_THE_LOVERS => self.laid_mod(EffectId::ORACLE_DECK_THE_LOVERS, unit, 0),
             _ => {
                 let barrier = self.lv_int(unit, &data.barrier_amount, 0).max(1);
                 ModifierKind::Barrier {
@@ -761,13 +718,7 @@ impl World {
         for enemy in
             self.enemy_area_targets(z.caster, z.center, crate::game::Radius::aoe(z.radius), true)
         {
-            self.push_spell_hit(
-                Some(z.caster),
-                AbilityId::RAIN_OF_DESTINY,
-                enemy,
-                z.dmg_per_sec,
-                DamageKind::Magical,
-            );
+            self.magic_hit(z.caster, AbilityId::RAIN_OF_DESTINY, enemy, z.dmg_per_sec);
         }
         for ally in self.allies_in_radius(z.caster, z.center, z.radius, true) {
             let healed = super::restoration::heal_from(
@@ -844,16 +795,17 @@ impl World {
             let mut cards = self.diviners_deck_stream(hero);
             let cur = cards.below(CARD_COUNT) as u8;
             let next = roll_next_tarot_card(&mut cards, cur);
-            if self.oracle.decks.len() >= MAX_DIVINERS_DECKS {
-                self.oracle.decks.remove(0);
-            }
-            self.oracle.decks.push(DivinersDeckState {
-                unit: hero,
-                current_card: cur,
-                next_card: next,
-                ticks_left: dur,
-                tower_cd_ticks: 0,
-            });
+            push_bounded(
+                &mut self.oracle.decks,
+                MAX_DIVINERS_DECKS,
+                DivinersDeckState {
+                    unit: hero,
+                    current_card: cur,
+                    next_card: next,
+                    ticks_left: dur,
+                    tower_cd_ticks: 0,
+                },
+            );
             self.apply_diviners_card(hero, cur, dur);
             return;
         };

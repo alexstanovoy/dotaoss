@@ -56,6 +56,14 @@ impl IdleState for bool {
     }
 }
 
+/// Adds to a list that holds at most `cap`: a full one lets its oldest entry go.
+pub(crate) fn push_bounded<T>(list: &mut Vec<T>, cap: usize, entry: T) {
+    if list.len() >= cap {
+        list.remove(0);
+    }
+    list.push(entry);
+}
+
 macro_rules! idle_at_zero {
     ($($number:ty),*) => {
         $(impl IdleState for $number {

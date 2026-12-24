@@ -15,7 +15,8 @@ use super::cadence::{self, period_of};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
-    AbilityState, CooldownAdjust, HitEffect, IdleState, Landed, Modifier, RemovalReason, World,
+    AbilityState, CastCx, CastResult, HitEffect, IdleState, Landed, Modifier, RemovalReason,
+    WENT_OFF, World, plain,
 };
 use dotaoss_core::heroes::doom_bringer::data::{
     DOOM_BRINGER_DEVOUR_V, DOOM_BRINGER_DOOM_V, DOOM_BRINGER_INFERNAL_BLADE_V,
@@ -115,12 +116,8 @@ impl World {
     /// Q — Devour: consumes a valid enemy or neutral creep, starting digestion (`modifier_doom_bringer_devour`)
     /// for bonus gold on completion and (unless alt-cast toggled on) stealing up to 2 of a neutral
     /// creep's abilities into the caster's `AbilityBook`.
-    pub(crate) fn cast_devour(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_devour(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let idx = level.min(3);
         let Target::Unit(id) = target else {
             return None;
@@ -266,27 +263,26 @@ impl World {
     /// W — Scorched Earth: buffs movement speed and HP regen around the caster and deals periodic
     /// AoE Magical damage to nearby enemies. With L25L talent (`is_permanent = 1`) it is on from the
     /// moment the talent is learned, and a cast toggles it off and on again.
-    pub(crate) fn cast_scorched_earth(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_scorched_earth(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let idx = level.min(3);
         let data = &DOOM_BRINGER_SCORCHED_EARTH_V;
         let is_perm = self.lv_int(caster, &data.is_permanent, idx) > 0;
         let already_on = self.has_effect(caster, EffectId::SCORCHED_EARTH);
         if is_perm && already_on {
-            self.remove_stat_modifiers_where(caster, RemovalReason::Replaced, |m| {
-                m.kind.effect_id() == EffectId::SCORCHED_EARTH
-            });
+            self.remove_stat_effect(caster, RemovalReason::Replaced, EffectId::SCORCHED_EARTH);
             self.doom_bringer.scorched_earth_off.push(caster);
-            return true;
+            return WENT_OFF;
         }
         self.doom_bringer
             .scorched_earth_off
             .retain(|&unit| unit != caster);
         let dur = (!is_perm).then(|| self.lv_ticks(caster, &data.duration, idx).max(1));
         self.light_scorched_earth(caster, idx, dur);
-        true
+        WENT_OFF
     }
 
     /// Keeps the permanent Scorched Earth burning on whoever has it and has not switched it off.
@@ -314,11 +310,7 @@ impl World {
 
     fn light_scorched_earth(&mut self, caster: Entity, idx: usize, duration: Option<u32>) {
         let m = Modifier::from_delta(
-            ModifierKind::stat_mod(
-                EffectId::SCORCHED_EARTH,
-                self.laid_stat(EffectId::SCORCHED_EARTH, caster, idx).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(EffectId::SCORCHED_EARTH, caster, idx),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::SCORCHED_EARTH)),
             duration,
@@ -339,29 +331,17 @@ impl World {
             if self.structure(enemy) || self.kind.get(enemy) == Some(&UnitKind::Ward) {
                 continue;
             }
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::SCORCHED_EARTH,
-                enemy,
-                dps,
-                DamageKind::Magical,
-            );
+            self.magic_hit(caster, AbilityId::SCORCHED_EARTH, enemy, dps);
         }
     }
 
     /// E — Infernal Blade (manual cast): launches an orb-empowered melee attack on target enemy.
-    pub(crate) fn cast_infernal_blade(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_infernal_blade(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let Target::Unit(id) = target else {
-            return false;
+            return None;
         };
-        let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
-            return false;
-        };
+        let on = self.of_wire(id).filter(|&u| self.alive(u))?;
         let is_enemy = self
             .team
             .get(caster)
@@ -397,7 +377,7 @@ impl World {
                 action.attack_cooldown = cycle;
             }
         }
-        ok
+        plain(ok)
     }
 
     /// Autocast hook for Infernal Blade on normal melee swings.
@@ -587,19 +567,18 @@ impl World {
     /// R — Doom: pierces Debuff Immunity, silences, prevents all healing (`restoration_bp = 0`),
     /// deals heavy Pure DoT, mutes with L25R talent, breaks & emits an AoE aura with Scepter
     /// (and can be self-cast with Scepter).
-    pub(crate) fn cast_doom(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_doom(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let Target::Unit(id) = target else {
-            return false;
+            return None;
         };
-        let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
-            return false;
-        };
+        let on = self.of_wire(id).filter(|&u| self.alive(u))?;
         let idx = level.min(2);
         let data = &DOOM_BRINGER_DOOM_V;
         let scepter_r = self.lv_int(caster, &data.scepter_aura_radius, idx);
         let self_cast = on == caster;
         if self_cast && scepter_r <= 0 {
-            return false;
+            return None;
         }
         if !self_cast {
             let is_enemy = self
@@ -607,7 +586,7 @@ impl World {
                 .get(caster)
                 .is_some_and(|t| self.team.get(on) != Some(t));
             if !is_enemy || self.structure(on) || self.def.get(on).is_some_and(|d| d.0.ancient) {
-                return false;
+                return None;
             }
         }
         let cast_r = self.reach_of(caster, DOOM_BRINGER_DOOM.cast_range[0]);
@@ -618,7 +597,7 @@ impl World {
                 rules::units(cast_r + rules::CAST_RANGE_MOTION_BUFFER),
             )
         {
-            return false;
+            return None;
         }
         let dur = self.lv_ticks(caster, &data.duration, idx).max(1);
         let does_mute = self.lv_int(caster, &data.does_mute, idx) > 0;
@@ -654,7 +633,7 @@ impl World {
                 ticks_left: dur.min(u32::from(u16::MAX)) as u16,
             });
         }
-        true
+        WENT_OFF
     }
 
     fn apply_doom_debuff(

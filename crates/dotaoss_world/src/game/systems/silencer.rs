@@ -6,8 +6,8 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, T
 
 use crate::game::carriers::Carrier;
 use crate::game::{
-    Entity, HitEffect, InstantAttackSpec, Modifier, Modifiers, RemovalReason, Table, World,
-    has_debuff_immunity, wire_id,
+    CastCx, CastResult, Entity, HitEffect, InstantAttackSpec, Modifier, Modifiers, RemovalReason,
+    Table, WENT_OFF, World, has_debuff_immunity, wire_id,
 };
 use dotaoss_core::heroes::silencer::data::{
     SILENCER_BRAIN_DRAIN_V, SILENCER_CURSE_OF_THE_SILENT_V, SILENCER_GLAIVES_OF_WISDOM_V,
@@ -74,24 +74,16 @@ impl World {
 
     /// Casts Arcane Curse (`silencer_curse_of_the_silent`): AoE instant Magical damage + DoT
     /// and movement slow whose duration pauses while silenced and extends on spell cast.
-    pub(crate) fn cast_arcane_curse(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::ARCANE_CURSE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_arcane_curse(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, aim, _) = self.point_aimed(cast)?;
         let radius = self.lv_int(caster, &SILENCER_CURSE_OF_THE_SILENT_V.radius, level);
         let dur_ticks = self.lv_ticks(caster, &SILENCER_CURSE_OF_THE_SILENT_V.duration, level);
         let enemies = self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
             self.apply_arcane_curse_to(caster, enemy, level, dur_ticks, AbilityId::ARCANE_CURSE);
         }
-        true
+        WENT_OFF
     }
 
     fn apply_arcane_curse_to(
@@ -110,13 +102,7 @@ impl World {
         let dps = self.lv_int(caster, &SILENCER_CURSE_OF_THE_SILENT_V.damage, level);
 
         if app_dmg > 0 {
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::ARCANE_CURSE,
-                enemy,
-                app_dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(caster, AbilityId::ARCANE_CURSE, enemy, app_dmg);
         }
         self.apply_ability_stat_mod(
             enemy,
@@ -141,18 +127,12 @@ impl World {
 
     /// Manual cast of Glaives of Wisdom (`silencer_glaives_of_wisdom`): orb-empowered attack
     /// obeying `action.attack_cooldown` and attack legality.
-    pub(crate) fn cast_glaives_of_wisdom(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_glaives_of_wisdom(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let Target::Unit(id) = target else {
-            return false;
+            return None;
         };
-        let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
-            return false;
-        };
+        let on = self.of_wire(id).filter(|&u| self.alive(u))?;
         if !self.alive(caster)
             || self.disarmed(caster)
             || !self.foes(caster, on)
@@ -161,14 +141,14 @@ impl World {
             || !self.open_to_attack_from(caster, on)
             || !self.struck_by_area_spells(on)
         {
-            return false;
+            return None;
         }
         if self
             .action
             .get(caster)
             .is_some_and(|a| a.attack_cooldown > 0)
         {
-            return false;
+            return None;
         }
         let reach = self
             .stats
@@ -176,7 +156,7 @@ impl World {
             .map_or(Fixed::ZERO, |s| s.attack_range)
             + rules::units(rules::CAST_RANGE_MOTION_BUFFER);
         if !self.within_reach(caster, on, reach) {
-            return false;
+            return None;
         }
         let bounce_left = self
             .lv_int(caster, &SILENCER_GLAIVES_OF_WISDOM_V.bounce_count, level)
@@ -187,7 +167,7 @@ impl World {
         };
         self.launch_orb_attack(caster, on, fx);
         self.set_orb_attack_cooldown(caster);
-        true
+        WENT_OFF
     }
 
     /// Autocast Glaives of Wisdom hook on a normal swing.
@@ -239,13 +219,7 @@ impl World {
                 .map_or(0, |s| s.attributes.intelligence.to_int());
             let bonus = caster_int * int_pct / 100;
             if bonus > 0 {
-                self.push_spell_hit(
-                    Some(by),
-                    AbilityId::GLAIVES_OF_WISDOM,
-                    on,
-                    bonus,
-                    DamageKind::Magical,
-                );
+                self.magic_hit(by, AbilityId::GLAIVES_OF_WISDOM, on, bonus);
             }
         }
         if bounce_left > 0 {
@@ -385,31 +359,24 @@ impl World {
     /// Casts Last Word (`silencer_last_word`): enchants the target (or 250 AoE with L20L talent)
     /// for 4s, dealing INT-difference Magical damage and silencing when they cast a spell or when
     /// the timer expires.
-    pub(crate) fn cast_last_word(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_last_word(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         let dur_ticks = self.lv_ticks(caster, &SILENCER_LAST_WORD_V.debuff_duration, level);
         let aoe = self.lv_int(caster, &SILENCER_LAST_WORD_V.radius, level);
         let (side, targets) = if aoe > 0 {
-            let Some((_, at, side)) =
-                self.validate_point_cast(caster, AbilityId::LAST_WORD, target, None)
-            else {
-                return false;
-            };
+            let (_, at, side) = self.point_aimed(cast)?;
             (
                 side,
                 self.enemy_area_targets(caster, at, crate::game::Radius::aoe(aoe), true),
             )
         } else {
-            let Some(cast) =
-                self.validate_unit_cast(caster, AbilityId::LAST_WORD, target, None, false)
-            else {
-                return false;
-            };
+            let aimed = self.unit_aimed(cast)?;
             if self.item_wave_c.reflecting
-                && !self.resolve_unit_spell_target(caster, cast.target, AbilityId::LAST_WORD, true)
+                && !self.resolve_unit_spell_target(caster, aimed.target, AbilityId::LAST_WORD, true)
             {
-                return true;
+                return WENT_OFF;
             }
-            (cast.side, self.area_targets_from([cast.target]))
+            (aimed.side, self.area_targets_from([aimed.target]))
         };
         for enemy in targets {
             self.apply_ability_stat_mod(
@@ -423,7 +390,7 @@ impl World {
                 Some(dur_ticks),
             );
         }
-        true
+        WENT_OFF
     }
 
     /// Triggers Last Word's damage and silence on `target` (called on spell cast or expiry).
@@ -464,9 +431,10 @@ impl World {
 
     /// Casts Global Silence (`silencer_global_silence`): globally silences all enemy heroes
     /// (and units) piercing Debuff Immunity; with Scepter also applies Arcane Curse to enemy heroes.
-    pub(crate) fn cast_global_silence(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_global_silence(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let dur_ticks = self.lv_ticks(caster, &SILENCER_GLOBAL_SILENCE_V.ability_duration, level);
         let applies_curse =
@@ -506,7 +474,7 @@ impl World {
                 );
             }
         }
-        true
+        WENT_OFF
     }
 
     /// Direct Arcane Curse gains a penalty duration when its target casts.

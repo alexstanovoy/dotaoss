@@ -9,6 +9,7 @@ use dotaoss_proto::{
     EventKind, Fixed, HeroId, MapId, Order, Pick, SlotId, Target, Team, UnitKind, Vec2,
 };
 
+use crate::game::CastCx;
 use crate::game::{Command, Entity, Event, UnitOrder, World, wire_id};
 
 use super::support::*;
@@ -200,7 +201,16 @@ fn a_warp_begins_for_no_caster_that_has_fallen() {
     let killer = hero(&world, 1);
     world.kill_by_hp_removal(killer, caster);
     let at = gate(&world, 1);
-    assert!(!world.warp_begins(caster, Target::Unit(wire_id(at))));
+    assert!(
+        world
+            .warp_begins(CastCx::at_level(
+                caster,
+                dotaoss_proto::AbilityId::TWIN_GATE_WARP,
+                0,
+                Target::Unit(wire_id(at))
+            ))
+            .is_none()
+    );
     assert!(world.warp.get(caster).is_none());
 }
 

@@ -9,6 +9,7 @@ use dotaoss_proto::{
 };
 
 use super::support::HeroTestFixture;
+use crate::game::CastCx;
 use crate::game::{Entity, wire_id};
 
 const WAVEFORM: u8 = 0;
@@ -127,7 +128,11 @@ fn a_morph_past_the_form_cap_changes_nothing() {
     fx.world.morphling.forms = vec![form; crate::game::MAX_MORPHLINGS];
     let book = fx.world.abilities.get(fx.hero).unwrap().clone();
     let aim = Target::Unit(wire_id(target));
-    assert!(!fx.world.cast_morph(fx.hero, 0, aim));
+    assert!(
+        fx.world
+            .cast_morph(CastCx::at_level(fx.hero, Ab::MORPH, 0, aim))
+            .is_none()
+    );
     assert_eq!(fx.world.abilities.get(fx.hero), Some(&book));
     assert!(!fx.has_effect(fx.hero, Ef::MORPH));
 }

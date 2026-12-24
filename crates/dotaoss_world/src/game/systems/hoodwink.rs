@@ -8,7 +8,7 @@ use dotaoss_core::{
     point_along, rules, turn_towards,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
 };
 
 use super::cadence::period_of;
@@ -17,8 +17,8 @@ use super::illusion::{IllusionLifetime, IllusionSpec};
 use super::modifiers::{ApplyCtx, BkbRule, SrRule};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Hit, IdleState, InstantAttackSpec, Landed, Missed, Modifier, Purpose,
-    RemovalReason, Transform, UnitOrder, World, wire_id,
+    CastCx, CastResult, Hit, IdleState, InstantAttackSpec, Landed, Missed, Modifier, Purpose,
+    RemovalReason, Transform, UnitOrder, WENT_OFF, World, push_bounded, wire_id,
 };
 use dotaoss_core::heroes::hoodwink::data::{
     HOODWINK_ACORN_SHOT_V, HOODWINK_BUSHWHACK_V, HOODWINK_DECOY_V, HOODWINK_HUNTERS_BOOMERANG_V,
@@ -297,15 +297,10 @@ impl World {
 
     /// Q — Acorn Shot: unit- or point-targeted bouncing instant attack. Point casts plant a
     /// temporary tree at the landing spot and bounce from it.
-    pub(crate) fn cast_acorn_shot(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_acorn_shot(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let idx = lvl.min(3);
-        let (from, to, _side) =
-            self.validate_point_cast(caster, Ab::HOODWINK_ACORN_SHOT, target, None)?;
+        let (from, to, _side) = self.point_aimed(cast)?;
         let target_unit = match target {
             Target::Unit(id) if !self.ability_auto_cast(caster, Ab::HOODWINK_ACORN_SHOT) => {
                 Some(self.of_wire(id).filter(|&u| self.alive(u))?)
@@ -333,22 +328,23 @@ impl World {
         let bounces = self
             .lv_int(caster, &HOODWINK_ACORN_SHOT_V.bounce_count, idx)
             .clamp(0, i32::from(u8::MAX)) as u8;
-        if self.hoodwink.acorns.len() >= MAX_ACORNS {
-            self.hoodwink.acorns.remove(0);
-        }
-        self.hoodwink.acorns.push(AcornProj {
-            caster,
-            target_unit,
-            pos: from,
-            dest: to,
-            speed,
-            bounces_left: bounces,
-            level: idx as u8,
-            delay_ticks: 0,
-            plant_tree: target_unit.is_none(),
-            last_hit: None,
-            ticks_left: 90,
-        });
+        push_bounded(
+            &mut self.hoodwink.acorns,
+            MAX_ACORNS,
+            AcornProj {
+                caster,
+                target_unit,
+                pos: from,
+                dest: to,
+                speed,
+                bounces_left: bounces,
+                level: idx as u8,
+                delay_ticks: 0,
+                plant_tree: target_unit.is_none(),
+                last_hit: None,
+                ticks_left: 90,
+            },
+        );
         Some(adjust)
     }
 
@@ -464,12 +460,7 @@ impl World {
         self.perform_instant_attack(spec);
 
         let dur = self.lv_ticks(caster, &HOODWINK_ACORN_SHOT_V.debuff_duration, lvl);
-        let slow_mod = Mk::stat_mod(
-            Ef::HOODWINK_ACORN_SHOT_SLOW,
-            self.laid_stat(Ef::HOODWINK_ACORN_SHOT_SLOW, caster, lvl)
-                .delta,
-            ModFlags::NONE,
-        );
+        let slow_mod = self.laid_mod(Ef::HOODWINK_ACORN_SHOT_SLOW, caster, lvl);
         self.apply_ability_mod(
             victim,
             slow_mod,
@@ -481,31 +472,29 @@ impl World {
 
     /// W — Bushwhack: throws a net to target point; if a tree stands in the radius, pulls enemies
     /// to the nearest tree, stunning and dealing Magical DoT.
-    pub(crate) fn cast_bushwhack(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_bushwhack(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         let idx = lvl.min(3);
-        let Some((from, to, _)) =
-            self.validate_point_cast(caster, Ab::HOODWINK_BUSHWHACK, target, None)
-        else {
-            return false;
-        };
+        let (from, to, _) = self.point_aimed(cast)?;
         let speed = self
             .lv_int(caster, &HOODWINK_BUSHWHACK_V.projectile_speed, idx)
             .max(1);
         let radius = self.lv_int(caster, &HOODWINK_BUSHWHACK_V.trap_radius, idx);
-        if self.hoodwink.nets.len() >= MAX_NETS {
-            self.hoodwink.nets.remove(0);
-        }
-        self.hoodwink.nets.push(BushwhackNet {
-            caster,
-            pos: from,
-            dest: to,
-            speed,
-            radius,
-            level: idx as u8,
-            ticks_left: 90,
-            decoy_stun_ticks: None,
-        });
-        true
+        push_bounded(
+            &mut self.hoodwink.nets,
+            MAX_NETS,
+            BushwhackNet {
+                caster,
+                pos: from,
+                dest: to,
+                speed,
+                radius,
+                level: idx as u8,
+                ticks_left: 90,
+                decoy_stun_ticks: None,
+            },
+        );
+        WENT_OFF
     }
 
     fn tick_nets(&mut self) {
@@ -613,14 +602,15 @@ impl World {
             trap,
         );
         self.hoodwink.traps.retain(|t| t.victim != enemy);
-        if self.hoodwink.traps.len() >= MAX_TRAPS {
-            self.hoodwink.traps.remove(0);
-        }
-        self.hoodwink.traps.push(BushwhackTrap {
-            victim: enemy,
-            tree_pos,
-            dragged_by: Some(caster),
-        });
+        push_bounded(
+            &mut self.hoodwink.traps,
+            MAX_TRAPS,
+            BushwhackTrap {
+                victim: enemy,
+                tree_pos,
+                dragged_by: Some(caster),
+            },
+        );
     }
 
     /// Drags a trapped unit until it hangs [`BUSHWHACK_STANDOFF`] from its tree, on the side it
@@ -667,9 +657,11 @@ impl World {
                 .nearest(trap.tree_pos, rules::units(rules::TREE_RADIUS))
                 .is_some();
             if !still_stands {
-                self.remove_modifiers_where(trap.victim, RemovalReason::Removed, |h| {
-                    h.kind.effect_id() == Ef::HOODWINK_BUSHWHACK_TRAP
-                });
+                self.remove_effect(
+                    trap.victim,
+                    RemovalReason::Removed,
+                    Ef::HOODWINK_BUSHWHACK_TRAP,
+                );
                 self.hoodwink.traps.remove(idx);
             } else {
                 if let Some(caster) = self.hoodwink.traps[idx].dragged_by.take() {
@@ -681,7 +673,8 @@ impl World {
     }
 
     /// E — Scurry: spends a charge to grant bonus movement speed and tree-walking (`FREE_PATHING`).
-    pub(crate) fn cast_scurry(&mut self, caster: Entity, lvl: usize) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_scurry(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
             return None;
         }
@@ -706,13 +699,12 @@ impl World {
 
     /// Scepter — Decoy: turns caster invisible with bonus movement speed and spawns a decoy
     /// illusion that counter-Bushwhacks attackers when damaged.
-    pub(crate) fn cast_decoy(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_decoy(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(tr) = self.transform.get(caster).copied() else {
-            return false;
-        };
+        let tr = self.transform.get(caster).copied()?;
         let dur = self.lv_ticks(caster, &HOODWINK_DECOY_V.duration, 0).max(1);
         let radius = self.lv_int(caster, &HOODWINK_DECOY_V.decoy_detonate_radius, 0);
         let stun_ticks = self
@@ -723,11 +715,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            Mk::stat_mod(
-                Ef::HOODWINK_DECOY_INVIS,
-                self.laid_stat(Ef::HOODWINK_DECOY_INVIS, caster, 0).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::HOODWINK_DECOY_INVIS, caster, 0),
             Some(caster),
             Ab::HOODWINK_DECOY,
             Some(dur),
@@ -752,18 +740,19 @@ impl World {
                 Ab::HOODWINK_DECOY,
                 Some(dur),
             );
-            if self.hoodwink.decoys.len() >= MAX_DECOYS {
-                self.hoodwink.decoys.remove(0);
-            }
-            self.hoodwink.decoys.push(DecoyEntry {
-                owner: caster,
-                illusion,
-                detonate_radius: radius,
-                stun_ticks,
-            });
+            push_bounded(
+                &mut self.hoodwink.decoys,
+                MAX_DECOYS,
+                DecoyEntry {
+                    owner: caster,
+                    illusion,
+                    detonate_radius: radius,
+                    stun_ticks,
+                },
+            );
             self.aim_decoy_sharpshooter(caster, illusion);
         }
-        true
+        WENT_OFF
     }
 
     fn aim_decoy_sharpshooter(&mut self, caster: Entity, decoy: Entity) {
@@ -842,29 +831,27 @@ impl World {
         let level = self
             .carried_level(decoy.owner, Ab::HOODWINK_BUSHWHACK)
             .saturating_sub(1);
-        if self.hoodwink.nets.len() >= MAX_NETS {
-            self.hoodwink.nets.remove(0);
-        }
-        self.hoodwink.nets.push(BushwhackNet {
-            caster: decoy.owner,
-            pos,
-            dest: point_along(pos, aim, reach),
-            speed,
-            radius: decoy.detonate_radius,
-            level,
-            ticks_left: ticks.clamp(1, u64::from(u16::MAX)) as u16,
-            decoy_stun_ticks: Some(decoy.stun_ticks),
-        });
+        push_bounded(
+            &mut self.hoodwink.nets,
+            MAX_NETS,
+            BushwhackNet {
+                caster: decoy.owner,
+                pos,
+                dest: point_along(pos, aim, reach),
+                speed,
+                radius: decoy.detonate_radius,
+                level,
+                ticks_left: ticks.clamp(1, u64::from(u16::MAX)) as u16,
+                decoy_stun_ticks: Some(decoy.stun_ticks),
+            },
+        );
     }
 
     /// Shard — Hunter's Boomerang: throws a curved returning boomerang dealing Magical damage
     /// and applying slow + incoming spell damage vulnerability mark.
-    pub(crate) fn cast_hunters_boomerang(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((from, to, _)) =
-            self.validate_point_cast(caster, Ab::HOODWINK_HUNTERS_BOOMERANG, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_hunters_boomerang(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (from, to, _) = self.point_aimed(cast)?;
         let speed = self
             .lv_int(caster, &HOODWINK_HUNTERS_BOOMERANG_V.speed, 0)
             .max(1);
@@ -887,10 +874,7 @@ impl World {
             ((i64::from(dist) * i64::from(rules::TICKS_PER_SECOND)) / i64::from(speed)) as u32;
         let leg_ticks = raw_t.clamp(min_t, max_t).min(u32::from(u16::MAX)) as u16;
 
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(caster);
         let (dx, dy, _) = unit_dir_milli(from, to, fallback);
         let mid = Vec2 {
             x: Fixed {
@@ -909,25 +893,26 @@ impl World {
                 raw: (i64::from(mid.y.raw) + i64::from(dx) * off / 1000) as i32,
             },
         };
-        if self.hoodwink.boomerangs.len() >= MAX_BOOMERANGS {
-            self.hoodwink.boomerangs.remove(0);
-        }
-        self.hoodwink.boomerangs.push(BoomerangProj {
-            caster,
-            start: from,
-            apex: to,
-            control,
-            returning: false,
-            elapsed: 0,
-            leg_ticks,
-            radius,
-            damage,
-            slow_pct,
-            spell_amp,
-            mark_ticks,
-            hit: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.hoodwink.boomerangs,
+            MAX_BOOMERANGS,
+            BoomerangProj {
+                caster,
+                start: from,
+                apex: to,
+                control,
+                returning: false,
+                elapsed: 0,
+                leg_ticks,
+                radius,
+                damage,
+                slow_pct,
+                spell_amp,
+                mark_ticks,
+                hit: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     fn tick_boomerangs(&mut self) {
@@ -1036,22 +1021,19 @@ impl World {
     }
 
     /// R — Sharpshooter: begins charging a high-speed bolt along the aimed direction.
-    pub(crate) fn cast_sharpshooter(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some((from, to, _)) =
-            self.validate_point_cast(caster, Ab::HOODWINK_SHARPSHOOTER, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_sharpshooter(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (from, to, _) = self.point_aimed(cast)?;
         if self
             .hoodwink
             .sharpshooters
             .iter()
             .any(|s| s.caster == caster)
         {
-            return false;
+            return None;
         }
         self.begin_sharpshooter(caster, lvl.min(2), from, to, None);
-        true
+        WENT_OFF
     }
 
     fn begin_sharpshooter(
@@ -1062,10 +1044,7 @@ impl World {
         to: Vec2,
         decoy_owner: Option<Entity>,
     ) {
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(caster);
         let (dx, dy, facing) = unit_dir_milli(from, to, fallback);
         if let Some(transform) = self.transform.get_mut(caster) {
             transform.facing = facing;
@@ -1117,24 +1096,24 @@ impl World {
     }
 
     /// Sub-ability — Sharpshooter Release: fires the charged Sharpshooter bolt immediately.
-    pub(crate) fn cast_sharpshooter_release(&mut self, caster: Entity) -> bool {
-        let Some(pos) = self
+    pub(crate) fn cast_sharpshooter_release(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let pos = self
             .hoodwink
             .sharpshooters
             .iter()
-            .position(|s| s.caster == caster)
-        else {
-            return false;
-        };
+            .position(|s| s.caster == caster)?;
         let charge = self.hoodwink.sharpshooters.remove(pos);
         self.fire_sharpshooter_bolt(charge);
-        true
+        WENT_OFF
     }
 
     fn fire_sharpshooter_bolt(&mut self, charge: SharpshooterCharge) {
-        self.remove_modifiers_where(charge.caster, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::HOODWINK_SHARPSHOOTER_WINDUP
-        });
+        self.remove_effect(
+            charge.caster,
+            RemovalReason::Replaced,
+            Ef::HOODWINK_SHARPSHOOTER_WINDUP,
+        );
         let Some(from) = self.pos(charge.caster) else {
             return;
         };
@@ -1179,25 +1158,26 @@ impl World {
             .delta
             .move_speed_pct();
 
-        if self.hoodwink.bolts.len() >= MAX_BOLTS {
-            self.hoodwink.bolts.remove(0);
-        }
-        self.hoodwink.bolts.push(SharpshooterBolt {
-            caster: charge.caster,
-            team,
-            pos: from,
-            dir_x_milli: charge.dir_x_milli,
-            dir_y_milli: charge.dir_y_milli,
-            speed,
-            width,
-            vision,
-            remaining_dist: range,
-            damage,
-            slow_pct,
-            debuff_ticks,
-            hit_creeps: Vec::new(),
-            decoy_owner: charge.decoy_owner,
-        });
+        push_bounded(
+            &mut self.hoodwink.bolts,
+            MAX_BOLTS,
+            SharpshooterBolt {
+                caster: charge.caster,
+                team,
+                pos: from,
+                dir_x_milli: charge.dir_x_milli,
+                dir_y_milli: charge.dir_y_milli,
+                speed,
+                width,
+                vision,
+                remaining_dist: range,
+                damage,
+                slow_pct,
+                debuff_ticks,
+                hit_creeps: Vec::new(),
+                decoy_owner: charge.decoy_owner,
+            },
+        );
 
         self.recoil_from_sharpshooter(charge, from, lvl);
     }
@@ -1222,16 +1202,17 @@ impl World {
                 },
             });
             self.hoodwink.recoils.retain(|r| r.caster != charge.caster);
-            if self.hoodwink.recoils.len() >= MAX_RECOILS {
-                self.hoodwink.recoils.remove(0);
-            }
-            self.hoodwink.recoils.push(SharpshooterRecoil {
-                caster: charge.caster,
-                from,
-                dest,
-                elapsed: 0,
-                total_ticks: recoil_ticks,
-            });
+            push_bounded(
+                &mut self.hoodwink.recoils,
+                MAX_RECOILS,
+                SharpshooterRecoil {
+                    caster: charge.caster,
+                    from,
+                    dest,
+                    elapsed: 0,
+                    total_ticks: recoil_ticks,
+                },
+            );
             self.apply_ability_mod(
                 charge.caster,
                 Mk::state(Ef::HOODWINK_SHARPSHOOTER_RECOIL, ModFlags::NONE),
@@ -1401,9 +1382,11 @@ impl World {
             self.fell_trees_along(before, next, 100, r.caster);
             if r.elapsed >= r.total_ticks {
                 self.hoodwink.recoils.remove(idx);
-                self.remove_modifiers_where(r.caster, RemovalReason::Replaced, |h| {
-                    h.kind.effect_id() == Ef::HOODWINK_SHARPSHOOTER_RECOIL
-                });
+                self.remove_effect(
+                    r.caster,
+                    RemovalReason::Replaced,
+                    Ef::HOODWINK_SHARPSHOOTER_RECOIL,
+                );
                 let landed = self.resolve_landing_for(r.caster, r.dest).at;
                 if let Some(tr) = self.transform.get_mut(r.caster) {
                     tr.step_to(landed);

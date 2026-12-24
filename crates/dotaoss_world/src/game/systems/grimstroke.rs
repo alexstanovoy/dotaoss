@@ -22,8 +22,8 @@ use super::illusion::{IllusionLifetime, IllusionSpec};
 use super::modifiers::ApplyCtx;
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
-    AbilityModifier, CastOrigin, DamageBasis, Dispel, DispelPower, Entity, IdleState, Landed,
-    RemovalReason, UnitCast, UnitOrder, World, wire_id,
+    AbilityModifier, CastCx, CastOrigin, CastResult, DamageBasis, Dispel, DispelPower, Entity,
+    IdleState, Landed, RemovalReason, UnitCast, UnitOrder, WENT_OFF, World, wire_id,
 };
 use dotaoss_core::heroes::grimstroke::data::{
     GRIMSTROKE_DARK_ARTISTRY_V, GRIMSTROKE_DARK_PORTRAIT_V, GRIMSTROKE_INK_CREATURE_V,
@@ -189,12 +189,9 @@ impl World {
     }
 
     /// Q — Stroke of Fate: linear ink wave dealing escalating Magical damage per unit hit + slow.
-    pub(crate) fn cast_stroke_of_fate(&mut self, grim: Entity, lvl: usize, target: Target) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(grim, Ab::STROKE_OF_FATE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_stroke_of_fate(&mut self, cast: CastCx) -> CastResult {
+        let (grim, lvl) = (cast.caster, cast.level);
+        let (from, to, side) = self.point_aimed(cast)?;
         let d = &GRIMSTROKE_DARK_ARTISTRY_V;
         let range = self.lv_int(grim, &d.ability_cast_range, lvl).max(1);
         let speed = self.lv_int(grim, &d.projectile_speed, lvl).max(1);
@@ -210,10 +207,7 @@ impl World {
         );
         let slow_ticks = self.lv_ticks(grim, &d.slow_duration, lvl);
         let dir = if to == from {
-            let facing = self
-                .transform
-                .get(grim)
-                .map_or(Angle::default(), |t| t.facing);
+            let facing = self.facing_of(grim);
             point_ahead(from, facing, Fixed::ONE) - from
         } else {
             to - from
@@ -252,7 +246,7 @@ impl World {
             hit: Vec::new(),
         };
         self.grimstroke.strokes.push(stroke);
-        true
+        WENT_OFF
     }
 
     fn enforce_phantom_cap(&mut self, grim: Entity) {
@@ -278,23 +272,14 @@ impl World {
 
     /// W — Phantom's Embrace: launches a destroyable hit-count phantom that latches, silences,
     /// deals Magical DoT, and rends + refreshes cooldown if unbroken.
-    pub(crate) fn cast_phantoms_embrace(
-        &mut self,
-        grim: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(grim, Ab::PHANTOMS_EMBRACE, target, None, false)
-        else {
-            return false;
-        };
-        let Some(&t_kind) = self.kind.get(uc.target) else {
-            return false;
-        };
+    pub(crate) fn cast_phantoms_embrace(&mut self, cast: CastCx) -> CastResult {
+        let (grim, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
+        let &t_kind = self.kind.get(uc.target)?;
         if dotaoss_core::kind_def(t_kind).structure
             || matches!(t_kind, UnitKind::Ward | UnitKind::Courier)
         {
-            return false;
+            return None;
         }
         self.enforce_phantom_cap(grim);
         let d = &GRIMSTROKE_INK_CREATURE_V;
@@ -321,17 +306,16 @@ impl World {
             next_tick_in: 1,
             origin,
         });
-        true
+        WENT_OFF
     }
 
     /// E — Ink Swell: friendly-only MS + periodic AoE Magical tendrils that explode on expiry
     /// for scaling AoE Magical damage + Stun (Shard: Basic Dispel on cast, +40% damage, heal).
-    pub(crate) fn cast_ink_swell(&mut self, grim: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(grim, Ab::INK_SWELL, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_ink_swell(&mut self, cast: CastCx) -> CastResult {
+        let (grim, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.team.get(uc.target) != Some(&uc.side) {
-            return false;
+            return None;
         }
         let d = &GRIMSTROKE_SPIRIT_WALK_V;
         let dur = self.lv_ticks(grim, &d.buff_duration, lvl).max(1);
@@ -339,11 +323,7 @@ impl World {
         if self.has_shard(grim) {
             self.dispel(uc.target, Dispel::Debuffs, DispelPower::Basic);
         }
-        let buff = Mk::stat_mod(
-            Ef::INK_SWELL_BUFF,
-            self.laid_stat(Ef::INK_SWELL_BUFF, grim, lvl).delta,
-            ModFlags::NONE,
-        );
+        let buff = self.laid_mod(Ef::INK_SWELL_BUFF, grim, lvl);
         self.apply_ability_stat_mod(
             uc.target,
             buff,
@@ -354,9 +334,7 @@ impl World {
         self.grimstroke.swells.retain(|s| s.target != uc.target);
         if self.grimstroke.swells.len() >= MAX_GRIMSTROKE_WAVES {
             let removed = self.grimstroke.swells.remove(0);
-            self.remove_stat_modifiers_where(removed.target, RemovalReason::Expired, |held| {
-                held.kind.effect_id() == Ef::INK_SWELL_BUFF
-            });
+            self.remove_stat_effect(removed.target, RemovalReason::Expired, Ef::INK_SWELL_BUFF);
         }
         let origin = self.running_cast_origin(Some(grim));
         self.grimstroke.swells.push(InkSwellState {
@@ -368,7 +346,7 @@ impl World {
             charge_ticks: 0,
             origin,
         });
-        true
+        WENT_OFF
     }
 
     fn enforce_portrait_cap(&mut self, grim: Entity) {
@@ -432,15 +410,14 @@ impl World {
 
     /// D (Scepter) — Dark Portrait: spawns a Debuff-Immune illusion of target enemy hero with
     /// 125% outgoing damage, 275% incoming damage, +25% MS, and 90% magic resistance.
-    pub(crate) fn cast_dark_portrait(&mut self, grim: Entity, _lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_dark_portrait(&mut self, cast: CastCx) -> CastResult {
+        let grim = cast.caster;
         if !self.has_scepter(grim) && !self.grimstroke.reflected_dark_portrait {
-            return false;
+            return None;
         }
-        let Some(uc) = self.validate_unit_cast(grim, Ab::DARK_PORTRAIT, target, None, false) else {
-            return false;
-        };
+        let uc = self.unit_aimed(cast)?;
         if self.team.get(uc.target) == Some(&uc.side) || !self.is_hero(uc.target) {
-            return false;
+            return None;
         }
         self.enforce_portrait_cap(grim);
         let d = &GRIMSTROKE_DARK_PORTRAIT_V;
@@ -448,11 +425,8 @@ impl World {
         let dealt_bp = (100 + self.lv_int(grim, &d.images_do_damage_percent, 0)) * 100;
         let taken_bp = (100 + self.lv_int(grim, &d.images_take_damage_percent, 0)) * 100;
         let spawn_pos = self.resolve_landing_for(uc.target, uc.to).at;
-        let facing = self
-            .transform
-            .get(uc.target)
-            .map_or(Angle::default(), |t| t.facing);
-        let Some(illusion) = self.spawn_illusion(IllusionSpec {
+        let facing = self.facing_of(uc.target);
+        let illusion = self.spawn_illusion(IllusionSpec {
             owner: grim,
             template_unit: uc.target,
             pos: spawn_pos,
@@ -466,11 +440,9 @@ impl World {
             lifetime: IllusionLifetime::OnIllusion(dur),
             bounty_override: None,
             copy_hp_mana: false,
-        }) else {
-            return false;
-        };
+        })?;
         self.finish_dark_portrait(grim, illusion, uc, dur);
-        true
+        WENT_OFF
     }
 
     /// R — Soulbind: BKB-piercing leash binding target enemy hero to nearest other enemy hero;
@@ -479,12 +451,11 @@ impl World {
     }
 
     /// single-target spells cast on either hero duplicate onto the other.
-    pub(crate) fn cast_soulbind(&mut self, grim: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(grim, Ab::SOULBIND, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_soulbind(&mut self, cast: CastCx) -> CastResult {
+        let (grim, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.team.get(uc.target) == Some(&uc.side) || !self.is_hero(uc.target) {
-            return false;
+            return None;
         }
         let d = &GRIMSTROKE_SOUL_CHAIN_V;
         let base_dur = self.lv_ticks(grim, &d.chain_duration, lvl).max(1);
@@ -516,7 +487,7 @@ impl World {
         self.chain_soulbound(&pair, pair.primary);
         self.bind_soulbind_partner(&mut pair, uc.to, latch_r);
         self.grimstroke.soulbinds.push(pair);
-        true
+        WENT_OFF
     }
 
     fn replace_soulbinds_touching(&mut self, target: Entity) {
@@ -852,13 +823,7 @@ impl World {
             Ab::STROKE_OF_FATE,
             Some(wave.slow_ticks),
         );
-        self.push_spell_hit(
-            Some(wave.owner),
-            Ab::STROKE_OF_FATE,
-            victim,
-            damage,
-            Dk::Magical,
-        );
+        self.magic_hit(wave.owner, Ab::STROKE_OF_FATE, victim, damage);
         self.ensure_stats(victim);
     }
 
@@ -1080,9 +1045,7 @@ impl World {
             }
         }
         if sw.remaining_ticks == 0 {
-            self.remove_modifiers_where(sw.target, RemovalReason::Expired, |h| {
-                h.kind.effect_id() == Ef::INK_SWELL_BUFF
-            });
+            self.remove_effect(sw.target, RemovalReason::Expired, Ef::INK_SWELL_BUFF);
             self.explode_ink_swell(*sw, &enemies, threshold);
             return false;
         }

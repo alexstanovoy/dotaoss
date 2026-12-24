@@ -1513,10 +1513,7 @@ impl World {
         let ob = self.walking_obstacles(leg.entity, stationary);
         let ask = LocalAsk {
             from: leg.from,
-            facing: self
-                .transform
-                .get(leg.entity)
-                .map_or(Angle::default(), |t| t.facing),
+            facing: self.facing_of(leg.entity),
             goal: leg.aim,
             arrive: leg.aim_arrive(),
             radius: leg.collision,

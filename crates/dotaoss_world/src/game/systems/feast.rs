@@ -10,7 +10,7 @@ use dotaoss_core::{ModifierKind, Talent, kind_def, rules};
 use dotaoss_proto::{AbilityId, Fixed, Inflictor, UnitKind};
 
 use super::cadence::{beats, period_of};
-use crate::game::{Feast, FeastPhase, Fed, Modifier, World};
+use crate::game::{CastCx, CastResult, Feast, FeastPhase, Fed, Modifier, WENT_OFF, World};
 
 use crate::engine::Entity;
 
@@ -25,9 +25,10 @@ fn feast_targets(level: usize) -> usize {
 impl World {
     /// Starts a feast on the caster at a level counted from zero. A feast
     /// still running or lingering on him ends first.
-    pub fn cast_feast(&mut self, caster: Entity, level: usize) -> bool {
+    pub fn cast_feast(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         self.end_feast(caster);
         let running = ModifierKind::Feasting {
@@ -45,7 +46,7 @@ impl World {
                 fed: Vec::with_capacity(feast_targets(level)),
             },
         );
-        true
+        WENT_OFF
     }
 
     /// The level and the ticks left of the feast running on an entity, while

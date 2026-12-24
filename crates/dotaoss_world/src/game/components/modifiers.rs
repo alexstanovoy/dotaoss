@@ -2310,7 +2310,16 @@ mod payload_tests {
         crate::game::tests::support::grant_shard(world, tb);
         assert!(world.has_shard(tb));
 
-        assert!(world.cast_conjure_image(tb, 3));
+        assert!(
+            world
+                .cast_conjure_image(crate::game::CastCx::at_level(
+                    tb,
+                    AbilityId::CONJURE_IMAGE,
+                    3,
+                    dotaoss_proto::Target::None
+                ))
+                .is_some()
+        );
         world.settle();
         let owned_illusions = |w: &crate::game::World| -> Vec<Entity> {
             w.entities
@@ -2321,7 +2330,16 @@ mod payload_tests {
         let ill1 = owned_illusions(world)[0];
         let base_stats = crate::game::tests::support::stats_of(world, ill1);
 
-        assert!(world.cast_demon_zeal(tb));
+        assert!(
+            world
+                .cast_demon_zeal(crate::game::CastCx::at_level(
+                    tb,
+                    AbilityId::DEMON_ZEAL,
+                    0,
+                    dotaoss_proto::Target::None
+                ))
+                .is_some()
+        );
         let zeal_on = |w: &crate::game::World, unit: Entity| -> Option<Modifier> {
             w.modifiers
                 .get(unit)?
@@ -2381,7 +2399,16 @@ mod payload_tests {
         );
 
         // Second illusion whose modifier row is cloned while Demon Zeal is active.
-        assert!(world.cast_conjure_image(tb, 3));
+        assert!(
+            world
+                .cast_conjure_image(crate::game::CastCx::at_level(
+                    tb,
+                    AbilityId::CONJURE_IMAGE,
+                    3,
+                    dotaoss_proto::Target::None
+                ))
+                .is_some()
+        );
         let ill2 = owned_illusions(world)
             .into_iter()
             .find(|&e| e != ill1)

@@ -13,17 +13,17 @@ use dotaoss_core::heroes::arc_warden::data::{
 use dotaoss_core::{
     GoldRange, Laying, ModFlags, ModifierKind, StatDelta, UnitTargets, percent_to_bp, rules,
 };
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, RuneKind, Target, Vec2};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, RuneKind, Vec2};
 
 use super::cadence::{beats, period_of};
 use super::fight::other_side;
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, Bounty, CooldownAdjust, FluxBurn, GroundZone, HeroBodyRole, Hit, Infusion,
-    InventoryRole, MAX_FLUXES, MAX_INFUSED_BODIES, MAX_INFUSION_STACKS, MAX_MAGNETIC_FIELDS,
-    MAX_SPARK_WRAITHS, MAX_TEMPEST_DOUBLES, MagneticField, Missed, Modifier, ModifierRuntime,
-    Pierce, Prefer, RemovalReason, SparkWraith, TempestDouble, TrackingPayload, TrackingProjectile,
-    World,
+    AreaQuery, Bounty, CastCx, CastResult, CooldownAdjust, FluxBurn, GroundZone, HeroBodyRole, Hit,
+    Infusion, InventoryRole, MAX_FLUXES, MAX_INFUSED_BODIES, MAX_INFUSION_STACKS,
+    MAX_MAGNETIC_FIELDS, MAX_SPARK_WRAITHS, MAX_TEMPEST_DOUBLES, MagneticField, Missed, Modifier,
+    ModifierRuntime, Pierce, Prefer, RemovalReason, SparkWraith, TempestDouble, TrackingPayload,
+    TrackingProjectile, WENT_OFF, World,
 };
 
 /// Ticks a Magnetic Field's bonus outlasts the last pass that renewed it.
@@ -38,26 +38,24 @@ const FIELD_TARGETS: UnitTargets = UnitTargets::HERO
 
 impl World {
     /// Q: Flux. Slows its target, and burns it for as long as no unit of its side stands near it.
-    pub(crate) fn cast_flux(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(cast) = self.validate_unit_cast(caster, AbilityId::FLUX, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_flux(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let aimed = self.unit_aimed(cast)?;
         if self.item_wave_c.reflecting
-            && !self.resolve_unit_spell_target(caster, cast.target, AbilityId::FLUX, true)
+            && !self.resolve_unit_spell_target(caster, aimed.target, AbilityId::FLUX, true)
         {
-            return true;
+            return WENT_OFF;
         }
         let beat_ticks = self.lv_ticks(caster, &ARC_WARDEN_FLUX_V.think_interval, level);
         let burn = FluxBurn {
             caster,
-            target: cast.target,
+            target: aimed.target,
             // It burns as it lands.
             next_beat: self.tick,
             ends_at: self.tick + self.lv_ticks(caster, &ARC_WARDEN_FLUX_V.duration, level),
             beat_ticks: beat_ticks.max(1) as u16,
             beats: 0,
-            alone: self.flux_target_alone(caster, cast.target),
+            alone: self.flux_target_alone(caster, aimed.target),
             damage_per_second: self.lv_int(caster, &ARC_WARDEN_FLUX_V.damage_per_second, level),
             slow_pct: -self
                 .laid_stat(EffectId::FLUX_DEBUFF, caster, level)
@@ -68,14 +66,14 @@ impl World {
         };
         let fluxes = &mut self.arc_warden.fluxes;
         fluxes.retain(|held| {
-            held.handed_from.is_some() || (held.caster, held.target) != (caster, cast.target)
+            held.handed_from.is_some() || (held.caster, held.target) != (caster, aimed.target)
         });
         if fluxes.len() >= MAX_FLUXES {
             fluxes.remove(0);
         }
         fluxes.push(burn);
         self.wear_flux(burn);
-        true
+        WENT_OFF
     }
 
     /// Whether no other unit of the target's side stands within the search radius of it.
@@ -182,14 +180,9 @@ impl World {
 
     /// W: Magnetic Field. Raises a zone that speeds up allies inside and shields them from
     /// attackers outside.
-    pub(crate) fn cast_magnetic_field(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let (_, center, team) =
-            self.validate_point_cast(caster, AbilityId::MAGNETIC_FIELD, target, None)?;
+    pub(crate) fn cast_magnetic_field(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, center, team) = self.point_aimed(cast)?;
         let data = &ARC_WARDEN_MAGNETIC_FIELD_V;
         let field = MagneticField {
             owner: caster,
@@ -408,17 +401,9 @@ impl World {
     }
 
     /// E: Spark Wraith. A zone that wakes after its delay and sends one wraith at an enemy.
-    pub(crate) fn cast_spark_wraith(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, center, team)) =
-            self.validate_point_cast(caster, AbilityId::SPARK_WRAITH, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_spark_wraith(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, center, team) = self.point_aimed(cast)?;
         let data = &ARC_WARDEN_SPARK_WRAITH_V;
         let lifetime = self.lv_ticks(caster, &data.duration, level);
         let wraith = SparkWraith {
@@ -445,7 +430,7 @@ impl World {
         self.arc_warden.wraiths.push(wraith);
         let vision = self.lv_aoe(caster, &data.wraith_vision_radius, level);
         self.spawn_ground_zone(wraith_vision_zone(&wraith, vision, lifetime));
-        true
+        WENT_OFF
     }
 
     fn remove_wraith_vision(&mut self, wraith: &SparkWraith) {
@@ -612,33 +597,23 @@ impl World {
 
     /// R: Tempest Double. A controllable copy of the caster that lasts a while and weakens as
     /// it ages. Casting again replaces the old copy.
-    pub(crate) fn cast_tempest_double(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, at, _)) =
-            self.validate_point_cast(caster, AbilityId::TEMPEST_DOUBLE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_tempest_double(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, at, _) = self.point_aimed(cast)?;
         if let Some(old) = self.double_of(caster) {
             self.despawn(old);
         }
-        let Some(body) = self.field_double(caster, at) else {
-            return false;
-        };
+        let body = self.field_double(caster, at)?;
         if !self.dress_double(caster, body, level) {
             self.despawn(body);
-            return false;
+            return None;
         }
         self.tell_unit_spawned(
             body,
             Some(caster),
             Some(Inflictor::Ability(AbilityId::TEMPEST_DOUBLE)),
         );
-        true
+        WENT_OFF
     }
 
     /// Fields a second body of `main`'s hero at `at`, under its player's command: its level, its

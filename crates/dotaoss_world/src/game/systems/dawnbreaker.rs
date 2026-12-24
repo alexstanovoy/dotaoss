@@ -17,9 +17,9 @@ use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    CelestialHammerFlight, CooldownAdjust, GroundZone, HammerPhase, InstantAttackSpec,
+    CastCx, CastResult, CelestialHammerFlight, GroundZone, HammerPhase, InstantAttackSpec,
     MAX_CELESTIAL_HAMMERS, MAX_SOLAR_GUARDIANS, MAX_STARBREAKERS, Modifier, RemovalReason,
-    SolarDay, SolarGuardianFlight, StarbreakerCombo, World, ZoneDef, level_of, plain,
+    SolarDay, SolarGuardianFlight, StarbreakerCombo, WENT_OFF, World, ZoneDef, level_of, plain,
 };
 use dotaoss_core::heroes::dawnbreaker::data::{
     DAWNBREAKER_CELESTIAL_HAMMER_V as CELESTIAL_HAMMER_V,
@@ -79,24 +79,13 @@ impl World {
 
     /// Q — Starbreaker: 3-stage melee combo (2 swipes + 1 overhead smash with bonus damage &
     /// stun). Shard grants Debuff Immunity, +50% MR, and free movement at -35% speed.
-    pub(crate) fn cast_starbreaker(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_starbreaker(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if self.dawnbreaker.hammers.iter().any(|h| h.owner == caster) {
-            return false;
+            return None;
         }
-        let Some((from, to, _)) =
-            self.validate_point_cast(caster, Ab::STARBREAKER, target, Some(0))
-        else {
-            return false;
-        };
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(dotaoss_proto::Angle::default(), |t| t.facing);
+        let (from, to, _) = self.validate_point_cast(caster, Ab::STARBREAKER, target, Some(0))?;
+        let fallback = self.facing_of(caster);
         let aim_facing = if to == from {
             fallback
         } else {
@@ -129,7 +118,7 @@ impl World {
             total_ticks,
             hits_done: 0,
         });
-        true
+        WENT_OFF
     }
 
     fn begin_starbreaker_mod(
@@ -191,33 +180,24 @@ impl World {
     }
 
     fn end_starbreaker_mod(&mut self, caster: Entity) {
-        self.remove_stat_modifiers_where(caster, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == Ef::STARBREAKER_CASTER
-        });
+        self.remove_stat_effect(caster, RemovalReason::Teardown, Ef::STARBREAKER_CASTER);
     }
 
     /// W — Celestial Hammer: throws hammer toward target up to `range`, dealing Magical damage
     /// outbound, pausing, and returning. Casting Converge pulls caster and hammer together leaving
     /// a burning slow trail.
-    pub(crate) fn cast_celestial_hammer(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_celestial_hammer(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if self
             .dawnbreaker
             .starbreakers
             .iter()
             .any(|s| s.caster == caster)
         {
-            return false;
+            return None;
         }
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::CELESTIAL_HAMMER, target, Some(0))
-        else {
-            return false;
-        };
+        let (from, to, side) =
+            self.validate_point_cast(caster, Ab::CELESTIAL_HAMMER, target, Some(0))?;
         let dest = self.celestial_hammer_destination(caster, level, from, to);
         let speed = self
             .lv_int(caster, &CELESTIAL_HAMMER_V.projectile_speed, level)
@@ -269,7 +249,7 @@ impl World {
             hammer_trail: rules::units(flare_radius),
             pull_trail: rules::units(flare_radius),
         });
-        true
+        WENT_OFF
     }
 
     fn celestial_hammer_destination(
@@ -279,10 +259,7 @@ impl World {
         from: Vec2,
         to: Vec2,
     ) -> Vec2 {
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(dotaoss_proto::Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(caster);
         let dir = unit_dir(from, to, fallback);
         let max_range = rules::units(self.lv_int(caster, &CELESTIAL_HAMMER_V.range, level).max(1));
         if to == from {
@@ -307,18 +284,15 @@ impl World {
 
     /// D — Converge: pulls Dawnbreaker and her active Celestial Hammer together, leaving a
     /// burning slow fire trail along Dawnbreaker's path.
-    pub(crate) fn cast_converge(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_converge(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || self.rooted(caster) || self.leashed(caster) {
-            return false;
+            return None;
         }
-        let Some(cpos) = self.pos(caster) else {
-            return false;
-        };
-        let Some(idx) = self.dawnbreaker.hammers.iter().position(|h| {
+        let cpos = self.pos(caster)?;
+        let idx = self.dawnbreaker.hammers.iter().position(|h| {
             h.owner == caster && matches!(h.phase, HammerPhase::Outbound | HammerPhase::Paused)
-        }) else {
-            return false;
-        };
+        })?;
         let level = usize::from(self.dawnbreaker.hammers[idx].level);
         let hammer_pos = self.dawnbreaker.hammers[idx].pos;
         let raw_mid = Vec2 {
@@ -339,7 +313,7 @@ impl World {
         h.midpoint = capped_mid;
         h.phase = HammerPhase::Converging;
         self.forget_walk(caster);
-        true
+        WENT_OFF
     }
 
     /// E — Luminosity crit multiplier lookup for `strike.rs` highest-crit resolution.
@@ -416,15 +390,11 @@ impl World {
 
         if stacks >= needed {
             // Consume Luminosity buff and heal self + nearby allied heroes.
-            self.remove_modifiers_where(attacker, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::LUMINOSITY_BUFF
-            });
+            self.remove_effect(attacker, RemovalReason::Consumed, Ef::LUMINOSITY_BUFF);
             self.heal_with_luminosity(attacker, target, dealt, idx);
         } else {
             let next = (stacks + 1).min(needed);
-            self.remove_modifiers_where(attacker, RemovalReason::Replaced, |h| {
-                h.kind.effect_id() == Ef::LUMINOSITY_BUFF
-            });
+            self.remove_effect(attacker, RemovalReason::Replaced, Ef::LUMINOSITY_BUFF);
             self.apply_ability_mod(
                 attacker,
                 Mk::stacks_mod(
@@ -479,11 +449,8 @@ impl World {
 
     /// R — Solar Guardian channel start: anchors on nearest living allied hero (within
     /// `max_offset_distance` of target point), forces daytime, and begins pulsing damage & heal.
-    pub(crate) fn solar_guardian_start(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn solar_guardian_start(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let level = level_of(self, caster, Ab::SOLAR_GUARDIAN);
         let (_, to, side) =
             self.validate_point_cast(caster, Ab::SOLAR_GUARDIAN, target, Some(0))?;
@@ -651,15 +618,13 @@ impl World {
     }
 
     /// F — Land (`dawnbreaker_land`): lands immediately while airborne during Solar Guardian.
-    pub(crate) fn cast_dawnbreaker_land(&mut self, caster: Entity) -> bool {
-        let Some(idx) = self
+    pub(crate) fn cast_dawnbreaker_land(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let idx = self
             .dawnbreaker
             .guardians
             .iter()
-            .position(|g| g.owner == caster && g.airborne)
-        else {
-            return false;
-        };
+            .position(|g| g.owner == caster && g.airborne)?;
         let mut flight = self.dawnbreaker.guardians.remove(idx);
         self.finish_solar_guardian_landing(&flight);
         if flight.scepter_aura_ticks > 0 {
@@ -668,20 +633,14 @@ impl World {
             flight.next_pulse_in = flight.pulse_interval;
             self.dawnbreaker.guardians.push(flight);
         }
-        true
+        WENT_OFF
     }
 
     fn pulse_solar_guardian(&mut self, g: &SolarGuardianFlight) {
         let enemies =
             self.enemy_area_targets(g.owner, g.center, crate::game::Radius::aoe(g.radius), true);
         for enemy in enemies {
-            self.push_spell_hit(
-                Some(g.owner),
-                Ab::SOLAR_GUARDIAN,
-                enemy,
-                g.pulse_damage,
-                Dk::Magical,
-            );
+            self.magic_hit(g.owner, Ab::SOLAR_GUARDIAN, enemy, g.pulse_damage);
         }
         let allies = self.allies_in_radius(g.owner, g.center, g.radius, true);
         for ally in allies {
@@ -698,9 +657,7 @@ impl World {
     }
 
     fn finish_solar_guardian_landing(&mut self, g: &SolarGuardianFlight) {
-        self.remove_modifiers_where(g.owner, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == Ef::SOLAR_GUARDIAN_AIR
-        });
+        self.remove_effect(g.owner, RemovalReason::Teardown, Ef::SOLAR_GUARDIAN_AIR);
         if self.alive(g.owner) {
             let landed = self.resolve_landing_for(g.owner, clamp_to_map(g.center)).at;
             self.place_unit(g.owner, landed, RelocationCause::Teleport);
@@ -710,13 +667,7 @@ impl World {
         let enemies =
             self.enemy_area_targets(g.owner, g.center, crate::game::Radius::aoe(g.radius), true);
         for enemy in enemies {
-            self.push_spell_hit(
-                Some(g.owner),
-                Ab::SOLAR_GUARDIAN,
-                enemy,
-                g.land_damage,
-                Dk::Magical,
-            );
+            self.magic_hit(g.owner, Ab::SOLAR_GUARDIAN, enemy, g.land_damage);
             if self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
@@ -1009,13 +960,7 @@ impl World {
             let hull = self.hull.get(other).map_or(Fixed::ZERO, |hl| hl.bound);
             if segment_distance_squared(vpos, prev, next) <= (reach + hull).squared_raw() {
                 hit_list.push(other);
-                self.push_spell_hit(
-                    Some(h.owner),
-                    Ab::CELESTIAL_HAMMER,
-                    other,
-                    h.damage,
-                    Dk::Magical,
-                );
+                self.magic_hit(h.owner, Ab::CELESTIAL_HAMMER, other, h.damage);
             }
         }
         self.recycle_entity_snapshot(candidates);
@@ -1091,9 +1036,7 @@ impl World {
         let mut kept = Vec::with_capacity(guardians.len());
         for mut g in guardians {
             if !self.alive(g.owner) {
-                self.remove_modifiers_where(g.owner, RemovalReason::Teardown, |h| {
-                    h.kind.effect_id() == Ef::SOLAR_GUARDIAN_AIR
-                });
+                self.remove_effect(g.owner, RemovalReason::Teardown, Ef::SOLAR_GUARDIAN_AIR);
                 continue;
             }
             if !g.airborne {
@@ -1159,9 +1102,7 @@ impl World {
             });
             let Some(day_share) = self.break_of_dawn_day_share(unit) else {
                 if held_bp.is_some() {
-                    self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |h| {
-                        h.kind.effect_id() == Ef::BREAK_OF_DAWN
-                    });
+                    self.remove_stat_effect(unit, RemovalReason::Expired, Ef::BREAK_OF_DAWN);
                 }
                 continue;
             };

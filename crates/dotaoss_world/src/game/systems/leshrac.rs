@@ -8,9 +8,9 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, CastOrigin, CooldownAdjust, DiabolicEdict, Dispel, DispelPower, LightningStormChain,
-    MAX_EDICTS, MAX_LIGHTNING_CHAINS, MAX_PULSE_NOVAS, Pierce, PulseNovaState, Purpose,
-    RemovalReason, SplitEarthPulse, World, level_of,
+    AreaQuery, CastCx, CastOrigin, CastResult, DiabolicEdict, Dispel, DispelPower,
+    LightningStormChain, MAX_EDICTS, MAX_LIGHTNING_CHAINS, MAX_PULSE_NOVAS, Pierce, PulseNovaState,
+    Purpose, RemovalReason, SplitEarthPulse, WENT_OFF, World, level_of, push_bounded,
 };
 use dotaoss_core::heroes::leshrac::data::{
     LESHRAC_DIABOLIC_EDICT_V as DIABOLIC_EDICT_V,
@@ -31,16 +31,9 @@ impl World {
     /// Q — Split Earth: delayed AoE tree destruction, Magical damage (hits BKB), and Stun
     /// (attaches dormantly through BKB per Dota 7.42). Aghanim's Shard repeats 2 expanding
     /// pulses at 5s intervals.
-    pub(crate) fn cast_split_earth(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, to, side)) = self.validate_point_cast(caster, Ab::SPLIT_EARTH, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_split_earth(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, to, side) = self.point_aimed(cast)?;
         let delay = self.lv_ticks(caster, &SPLIT_EARTH_V.delay, level).max(1);
         let radius = self.lv_int(caster, &SPLIT_EARTH_V.radius, level);
         let damage = self.lv_int(caster, &SPLIT_EARTH_V.ability_damage, level);
@@ -63,19 +56,17 @@ impl World {
             repeat_delay,
             radius_increase,
         });
-        true
+        WENT_OFF
     }
 
     /// W — Diabolic Edict: periodic Pure-damage explosions around the caster that pierce BKB,
     /// damage enemy structures, and persist at Leshrac's death position if he is killed.
-    pub(crate) fn cast_diabolic_edict(&mut self, caster: Entity, level: usize) -> bool {
-        let Some((pos, side)) = self
+    pub(crate) fn cast_diabolic_edict(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (pos, side) = self
             .alive(caster)
             .then(|| self.pos(caster).zip(self.team.get(caster).copied()))
-            .flatten()
-        else {
-            return false;
-        };
+            .flatten()?;
         let total_ticks = self
             .lv_ticks(caster, &DIABOLIC_EDICT_V.ability_duration, level)
             .max(1);
@@ -96,22 +87,23 @@ impl World {
             Some(total_ticks),
         );
 
-        if self.leshrac.edicts.len() >= MAX_EDICTS {
-            self.leshrac.edicts.remove(0);
-        }
-        self.leshrac.edicts.push(DiabolicEdict {
-            owner: caster,
-            team: side,
-            last_pos: pos,
-            radius,
-            damage,
-            targets,
-            num_explosions,
-            total_ticks,
-            elapsed: 0,
-            fired: 0,
-        });
-        true
+        push_bounded(
+            &mut self.leshrac.edicts,
+            MAX_EDICTS,
+            DiabolicEdict {
+                owner: caster,
+                team: side,
+                last_pos: pos,
+                radius,
+                damage,
+                targets,
+                num_explosions,
+                total_ticks,
+                elapsed: 0,
+                fired: 0,
+            },
+        );
+        WENT_OFF
     }
 
     /// E — Lightning Storm: chain-jumping Magical damage (hits BKB) + 75% movement slow
@@ -126,17 +118,15 @@ impl World {
         self.start_lightning_storm(caster, level, target, false)
     }
 
-    pub(crate) fn on_cast_lightning_storm(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<crate::game::CooldownAdjust> {
+    pub(crate) fn on_cast_lightning_storm(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let level = level_of(self, caster, Ab::LIGHTNING_STORM);
         crate::game::plain(self.cast_lightning_storm(caster, level, target))
     }
 
     /// A Lightning Storm its first target blocked still jumps on to the others.
-    pub(crate) fn on_blocked_lightning_storm(&mut self, caster: Entity, target: Target) {
+    pub(crate) fn on_blocked_lightning_storm(&mut self, cast: CastCx) {
+        let (caster, target) = (cast.caster, cast.target);
         let level = level_of(self, caster, Ab::LIGHTNING_STORM);
         self.start_lightning_storm(caster, level, target, true);
     }
@@ -226,9 +216,10 @@ impl World {
     /// D (Scepter) — Nihilism (Dota 7.42 rework): 4s aura around Leshrac that continuously
     /// Basic-Dispels Leshrac and nearby enemy units while Disarming non-Debuff-Immune enemies
     /// inside the radius (with zero linger duration on exit or expiry).
-    pub(crate) fn cast_nihilism(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_nihilism(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let duration = self
             .lv_ticks(caster, &GREATER_LIGHTNING_STORM_V.duration, 0)
@@ -236,37 +227,26 @@ impl World {
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         self.apply_ability_stat_mod(
             caster,
-            Mk::stat_mod(
-                Ef::LESHRAC_NIHILISM,
-                self.laid_stat(Ef::LESHRAC_NIHILISM, caster, 0).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::LESHRAC_NIHILISM, caster, 0),
             Some(caster),
             Ab::GREATER_LIGHTNING_STORM,
             Some(duration),
         );
-        true
+        WENT_OFF
     }
 
     /// R — Pulse Nova toggle: turning OFF costs 0 mana and triggers the VPK 1.0s cooldown;
     /// turning ON immediately emits an AoE Magical pulse around the caster.
-    pub(crate) fn toggle_pulse_nova(
-        &mut self,
-        caster: Entity,
-        level: usize,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn toggle_pulse_nova(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
             return None;
         }
         if self.is_pulse_nova_on(caster) {
             self.turn_off_pulse_nova(caster);
-            return Some(CooldownAdjust::None);
+            return WENT_OFF;
         }
-        let resistance = Mk::stat_mod(
-            Ef::LESHRAC_PULSE_NOVA,
-            self.laid_stat(Ef::LESHRAC_PULSE_NOVA, caster, level).delta,
-            ModFlags::NONE,
-        );
+        let resistance = self.laid_mod(Ef::LESHRAC_PULSE_NOVA, caster, level);
         self.apply_ability_stat_mod(caster, resistance, Some(caster), Ab::PULSE_NOVA, None);
         self.emit_pulse_nova_wave(caster, level);
 
@@ -287,13 +267,11 @@ impl World {
             next_pulse_tick: self.tick.saturating_add(rules::TICKS_PER_SECOND),
             next_lightning_tick: next_lightning,
         });
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     fn turn_off_pulse_nova(&mut self, caster: Entity) {
-        self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::LESHRAC_PULSE_NOVA
-        });
+        self.remove_effect(caster, RemovalReason::Consumed, Ef::LESHRAC_PULSE_NOVA);
         self.leshrac.pulse_novas.retain(|p| p.owner != caster);
         self.ensure_stats(caster);
     }
@@ -305,7 +283,7 @@ impl World {
         let radius = self.lv_int(caster, &PULSE_NOVA_V.radius, level);
         let damage = self.lv_int(caster, &PULSE_NOVA_V.damage, level);
         for victim in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
-            self.push_spell_hit(Some(caster), Ab::PULSE_NOVA, victim, damage, Dk::Magical);
+            self.magic_hit(caster, Ab::PULSE_NOVA, victim, damage);
         }
     }
 
@@ -374,7 +352,7 @@ impl World {
     ) {
         for victim in self.enemy_area_targets(owner, center, crate::game::Radius::aoe(radius), true)
         {
-            self.push_spell_hit(Some(owner), Ab::SPLIT_EARTH, victim, damage, Dk::Magical);
+            self.magic_hit(owner, Ab::SPLIT_EARTH, victim, damage);
             // The stun attaches dormantly through Avatar.
             if self.alive(victim) && !self.is_spell_blocked(victim, false) {
                 self.apply_ability_mod(
@@ -566,9 +544,7 @@ impl World {
         let mut kept = Vec::with_capacity(novas.len());
         for mut nova in novas {
             if !self.alive(nova.owner) || !self.is_pulse_nova_on(nova.owner) {
-                self.remove_modifiers_where(nova.owner, RemovalReason::Teardown, |h| {
-                    h.kind.effect_id() == Ef::LESHRAC_PULSE_NOVA
-                });
+                self.remove_effect(nova.owner, RemovalReason::Teardown, Ef::LESHRAC_PULSE_NOVA);
                 continue;
             }
             // Its waves are read live, at the rank and with the talents he has now. The resistance
@@ -586,9 +562,11 @@ impl World {
                 };
                 let cur_mana = self.mana.get(nova.owner).map_or(0, |m| m.mana.to_int());
                 if cur_mana < drain {
-                    self.remove_stat_modifiers_where(nova.owner, RemovalReason::Consumed, |h| {
-                        h.kind.effect_id() == Ef::LESHRAC_PULSE_NOVA
-                    });
+                    self.remove_stat_effect(
+                        nova.owner,
+                        RemovalReason::Consumed,
+                        Ef::LESHRAC_PULSE_NOVA,
+                    );
                     continue;
                 }
                 self.spend_mana(nova.owner, Fixed::from_int(drain));
@@ -668,9 +646,7 @@ impl World {
             )
         });
         if full {
-            self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == Ef::LESHRAC_DIABOLIC_EDICT
-            });
+            self.remove_effect(entity, RemovalReason::Teardown, Ef::LESHRAC_DIABOLIC_EDICT);
             self.leshrac.edicts.retain(|e| e.owner != entity);
             self.leshrac.chains.retain(|c| c.owner != entity);
         }

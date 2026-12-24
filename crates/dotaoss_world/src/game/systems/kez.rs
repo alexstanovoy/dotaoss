@@ -11,9 +11,10 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AbilityBook, CooldownAdjust, EchoSlash, Grapple, HudSlots, Impale, MAX_DANCES, MAX_ECHOES,
-    MAX_GRAPPLES, MAX_IMPALES, MAX_PARRIES, MAX_VEIL_MARKS, Modifiers, Parry, Radius, RaptorDance,
-    SlotProvenance, StatOverlay, Stats, Table, VeilMark, World, in_batch,
+    AbilityBook, CastCx, CastResult, CooldownAdjust, EchoSlash, Grapple, HudSlots, Impale,
+    MAX_DANCES, MAX_ECHOES, MAX_GRAPPLES, MAX_IMPALES, MAX_PARRIES, MAX_VEIL_MARKS, Modifiers,
+    Parry, Radius, RaptorDance, SlotProvenance, StatOverlay, Stats, Table, VeilMark, WENT_OFF,
+    World, in_batch, plain, push_bounded,
 };
 
 /// An ability's cast range at a zero-based `level`: the claw and the talon reach farther with
@@ -200,9 +201,11 @@ impl World {
 
     /// Takes off the stance a body adopted with another's abilities.
     pub(crate) fn drop_kez_stance(&mut self, body: Entity) {
-        self.remove_modifiers_where(body, crate::game::RemovalReason::Replaced, |m| {
-            m.kind.effect_id() == Ef::KEZ_SAI_STANCE
-        });
+        self.remove_effect(
+            body,
+            crate::game::RemovalReason::Replaced,
+            Ef::KEZ_SAI_STANCE,
+        );
     }
 
     /// Whether `ability` is usable now: shown in its discipline's HUD, or held outside any.
@@ -228,11 +231,8 @@ impl World {
 
     /// Switch Discipline: trades the disciplines on the HUD and grants the incoming one's
     /// swap bonus. Its cooldown falls with the hero's level and the caster's cooldown rate.
-    pub(crate) fn cast_switch_discipline(
-        &mut self,
-        caster: Entity,
-        _level: usize,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_switch_discipline(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         let to_sai = !self.kez_in_sai(caster);
         let discipline = u8::from(to_sai);
         let hud = self
@@ -282,9 +282,11 @@ impl World {
             scepter && !alternate_on_cd && self.wears_effect(caster, Ef::KEZ_SWITCH_AGHS);
         let spare_alternate = scepter && (alternate_on_cd || consume_window);
         if consume_window {
-            self.remove_modifiers_where(caster, crate::game::RemovalReason::Consumed, |held| {
-                held.kind.effect_id() == Ef::KEZ_SWITCH_AGHS
-            });
+            self.remove_effect(
+                caster,
+                crate::game::RemovalReason::Consumed,
+                Ef::KEZ_SWITCH_AGHS,
+            );
         }
         if let Some(book) = self.abilities.get_mut(caster) {
             let mut shared = cooldown;
@@ -314,18 +316,22 @@ impl World {
             .and_then(shown_discipline)
             .is_some();
         let effect = if to_sai {
-            self.remove_modifiers_where(caster, crate::game::RemovalReason::Replaced, |m| {
-                m.kind.effect_id() == Ef::KEZ_KATANA_SWAP
-            });
+            self.remove_effect(
+                caster,
+                crate::game::RemovalReason::Replaced,
+                Ef::KEZ_KATANA_SWAP,
+            );
             if !laid_out {
                 let stance = kez_mod(Ef::KEZ_SAI_STANCE, StatDelta::ZERO, ModFlags::NONE);
                 self.apply_ability_mod(caster, stance, Some(caster), Ab::SWITCH_DISCIPLINE, None);
             }
             Ef::KEZ_SAI_SWAP
         } else {
-            self.remove_modifiers_where(caster, crate::game::RemovalReason::Replaced, |m| {
-                m.kind.effect_id() == Ef::KEZ_SAI_STANCE
-            });
+            self.remove_effect(
+                caster,
+                crate::game::RemovalReason::Replaced,
+                Ef::KEZ_SAI_STANCE,
+            );
             Ef::KEZ_KATANA_SWAP
         };
         let bonus = kez_mod(
@@ -339,12 +345,13 @@ impl World {
 
     /// Echo Slash: Kez steps forward and slashes along a line; the line strikes again after
     /// each interval.
-    pub(crate) fn cast_echo_slash(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_echo_slash(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         let (Some(from), Some(facing)) = (
             self.pos(caster),
             self.transform.get(caster).map(|t| t.facing),
         ) else {
-            return false;
+            return None;
         };
         let data = &d::KEZ_ECHO_SLASH_V;
         let dir = Self::facing_dir(facing);
@@ -372,12 +379,9 @@ impl World {
         let base_damage = self.lv_int(caster, &data.echo_base_damage, level);
         self.strike_echo_line(&slash, base_damage);
         if slash.strikes_left > 0 {
-            if self.kez.echoes.len() >= MAX_ECHOES {
-                self.kez.echoes.remove(0);
-            }
-            self.kez.echoes.push(slash);
+            push_bounded(&mut self.kez.echoes, MAX_ECHOES, slash);
         }
-        true
+        WENT_OFF
     }
 
     /// Whether a Kez effect locks `unit`'s facing: its own Shodo Sai parry, or a Kazurai Katana
@@ -468,23 +472,15 @@ impl World {
     }
 
     /// Grappling Claw: Kez flies to an enemy or tree; on an enemy he slows and attacks on arrival.
-    pub(crate) fn cast_grappling_claw(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_grappling_claw(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if let Some(tree_at) = self.grappling_claw_tree_target(caster, target) {
-            return self.cast_grappling_claw_tree(caster, level, tree_at);
+            return plain(self.cast_grappling_claw_tree(caster, level, tree_at));
         }
         let range = ranked_cast_range(&d::KEZ_GRAPPLING_CLAW, level);
-        let Some(uc) =
-            self.validate_unit_cast(caster, Ab::GRAPPLING_CLAW, target, Some(range), false)
-        else {
-            return false;
-        };
+        let uc = self.validate_unit_cast(caster, Ab::GRAPPLING_CLAW, target, Some(range), false)?;
         let speed = self.lv_int(caster, &d::KEZ_GRAPPLING_CLAW_V.projectile_speed, level);
-        self.spawn_unit_tracking(
+        plain(self.spawn_unit_tracking(
             caster,
             uc.target,
             speed,
@@ -492,7 +488,7 @@ impl World {
                 level: level as u8,
                 reflected: self.item_wave_c.reflecting,
             },
-        )
+        ))
     }
 
     pub(super) fn grappling_claw_impact(
@@ -549,38 +545,29 @@ impl World {
             ),
             slow_ticks: self.lv_ticks(caster, &data.debuff_duration, level),
         };
-        if self.item_wave_c.grapple_pulls.len() >= MAX_GRAPPLES {
-            self.item_wave_c.grapple_pulls.remove(0);
-        }
-        self.item_wave_c.grapple_pulls.push(pull);
-        if self.kez.grapples.len() >= MAX_GRAPPLES {
-            self.kez.grapples.remove(0);
-        }
-        self.kez.grapples.push(Grapple {
-            owner: caster,
-            target,
-        });
+        push_bounded(&mut self.item_wave_c.grapple_pulls, MAX_GRAPPLES, pull);
+        push_bounded(
+            &mut self.kez.grapples,
+            MAX_GRAPPLES,
+            Grapple {
+                owner: caster,
+                target,
+            },
+        );
     }
 
     /// Kazurai Katana's active: impales the target, holding it from walking (with Aghanim's Shard,
     /// from behind, stunning it); the attack and the rupture of its bleed come as the katana does
     /// out of it.
-    pub(crate) fn cast_kazurai_katana(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_kazurai_katana(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         // Kazurai Katana active has DOTA_ABILITY_BEHAVIOR_ATTACK and cannot be cast while disarmed.
         if self.disarmed(caster) {
-            return false;
+            return None;
         }
-        let Some(uc) = self.validate_unit_cast(caster, Ab::KAZURAI_KATANA, target, None, false)
-        else {
-            return false;
-        };
+        let uc = self.unit_aimed(cast)?;
         if !self.resolve_unit_spell_target(caster, uc.target, Ab::KAZURAI_KATANA, true) {
-            return true;
+            return WENT_OFF;
         }
         let data = &d::KEZ_KAZURAI_KATANA_V;
         let impale = self.lv_ticks(caster, &data.impale_duration, level);
@@ -594,18 +581,19 @@ impl World {
             );
             self.ensure_stats(uc.target);
         }
-        if self.kez.impales.len() >= MAX_IMPALES {
-            self.kez.impales.remove(0);
-        }
-        self.kez.impales.push(Impale {
-            owner: caster,
-            target: uc.target,
-            level: level as u8,
-            ticks_left: impale.max(1),
-            out: false,
-        });
+        push_bounded(
+            &mut self.kez.impales,
+            MAX_IMPALES,
+            Impale {
+                owner: caster,
+                target: uc.target,
+                level: level as u8,
+                ticks_left: impale.max(1),
+                out: false,
+            },
+        );
         self.set_orb_attack_cooldown(caster);
-        true
+        WENT_OFF
     }
 
     /// Whether Kez's impale comes from within Aghanim's Shard's `backstab_angle` of the
@@ -620,11 +608,8 @@ impl World {
         degrees > 0 && i64::from(dotaoss_core::facing_gap(toward, on.facing)) <= brads
     }
 
-    pub(crate) fn on_cast_raptor_dance(
-        &mut self,
-        caster: Entity,
-        _target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn on_cast_raptor_dance(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         let level = crate::game::level_of(self, caster, Ab::RAPTOR_DANCE);
         crate::game::plain(self.cast_raptor_dance(caster, level))
     }
@@ -682,18 +667,19 @@ impl World {
         let max_health_milli_pct = self.lv(caster, &data.max_health_damage_pct, level).0;
         self.run_raptor_dance_slash(caster, interval, radius, damage, max_health_milli_pct);
         if strikes > 1 && self.alive(caster) {
-            if self.kez.dances.len() >= MAX_DANCES {
-                self.kez.dances.remove(0);
-            }
-            self.kez.dances.push(RaptorDance {
-                owner: caster,
-                strikes_left: strikes - 1,
-                next_in: interval,
-                interval,
-                radius,
-                damage,
-                max_health_milli_pct,
-            });
+            push_bounded(
+                &mut self.kez.dances,
+                MAX_DANCES,
+                RaptorDance {
+                    owner: caster,
+                    strikes_left: strikes - 1,
+                    next_in: interval,
+                    interval,
+                    radius,
+                    damage,
+                    max_health_milli_pct,
+                },
+            );
         }
         true
     }
@@ -701,9 +687,10 @@ impl World {
 
 impl World {
     /// Falcon Rush: for its duration Kez's attacks echo for extra damage and he resists slows.
-    pub(crate) fn cast_falcon_rush(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_falcon_rush(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let data = &d::KEZ_FALCON_RUSH_V;
         let stat = self.laid_stat(Ef::FALCON_RUSH, caster, level);
@@ -718,16 +705,14 @@ impl World {
         input.extra.slow_resist_bp = i16::try_from(stat.slow_resist_bp).unwrap_or(0);
         self.put_modifier(caster, input);
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     /// Talon Toss: a talon that damages and silences its target.
-    pub(crate) fn cast_talon_toss(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_talon_toss(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let range = ranked_cast_range(&d::KEZ_TALON_TOSS, level);
-        let Some(uc) = self.validate_unit_cast(caster, Ab::TALON_TOSS, target, Some(range), false)
-        else {
-            return false;
-        };
+        let uc = self.validate_unit_cast(caster, Ab::TALON_TOSS, target, Some(range), false)?;
         let data = &d::KEZ_TALON_TOSS_V;
         let silence = ModifierKind::Marker {
             effect: Ef::TALON_TOSS_SILENCE,
@@ -748,15 +733,14 @@ impl World {
             false,
             true,
         );
-        true
+        WENT_OFF
     }
 
     /// Shodo Sai's active: Kez parries attacks from the heroes in front of him, moving slower.
     /// Parry Cancel takes Shodo Sai's slot while he parries.
-    pub(crate) fn cast_shodo_sai(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(from) = self.pos(caster).filter(|_| self.alive(caster)) else {
-            return false;
-        };
+    pub(crate) fn cast_shodo_sai(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let from = self.pos(caster).filter(|_| self.alive(caster))?;
         // The parry locks the direction it faces: toward the aimed point, else Kez's facing.
         let facing = match target {
             Target::Pos(toward) if toward != from => dotaoss_core::facing_towards(from, toward),
@@ -782,20 +766,23 @@ impl World {
         self.apply_ability_mod(caster, parry, Some(caster), Ab::SHODO_SAI, Some(duration));
         self.ensure_stats(caster);
         self.show_parry_cancel(caster, true);
-        true
+        WENT_OFF
     }
 
     /// Parry Cancel: ends the parry early.
-    pub(crate) fn cast_parry_cancel(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_parry_cancel(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         self.end_parry(caster);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn end_parry(&mut self, unit: Entity) {
         self.kez.parries.retain(|parry| parry.owner != unit);
-        self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |m| {
-            m.kind.effect_id() == Ef::SHODO_SAI_PARRY
-        });
+        self.remove_effect(
+            unit,
+            crate::game::RemovalReason::Consumed,
+            Ef::SHODO_SAI_PARRY,
+        );
         self.ensure_stats(unit);
         self.show_parry_cancel(unit, false);
     }
@@ -831,10 +818,9 @@ impl World {
 
     /// Raven's Veil: Kez is dispelled and turns invisible and fast; its blast marks every enemy
     /// hero it reaches with Shodo Sai's mark.
-    pub(crate) fn cast_ravens_veil(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(from) = self.pos(caster) else {
-            return false;
-        };
+    pub(crate) fn cast_ravens_veil(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let from = self.pos(caster)?;
         let data = &d::KEZ_RAVENS_VEIL_V;
         if self.lv_int(caster, &data.basic_dispel, level) > 0 {
             self.dispel(
@@ -874,15 +860,12 @@ impl World {
             };
             self.kez.veil_marks.push(mark);
         }
-        true
+        WENT_OFF
     }
 
     /// Ends Raven's Veil's invisibility when Kez attacks or casts.
     pub(crate) fn break_ravens_veil(&mut self, unit: Entity) {
-        if self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |m| {
-            m.kind.effect_id() == Ef::RAVENS_VEIL
-        }) > 0
-        {
+        if self.remove_effect(unit, crate::game::RemovalReason::Consumed, Ef::RAVENS_VEIL) > 0 {
             self.ensure_stats(unit);
         }
     }
@@ -931,11 +914,7 @@ impl World {
             return;
         };
         let victims = self.area_targets_along(query, slash.end);
-        let slow = ModifierKind::stat_mod(
-            Ef::ECHO_SLASH_SLOW,
-            self.laid_stat(Ef::ECHO_SLASH_SLOW, slash.owner, 0).delta,
-            ModFlags::NONE,
-        );
+        let slow = self.laid_mod(Ef::ECHO_SLASH_SLOW, slash.owner, 0);
         let echo_scale_bp =
             (slash.attack_pct * rules::NOMINAL_BP / 100).clamp(0, i32::from(u16::MAX));
         for &victim in victims.iter() {

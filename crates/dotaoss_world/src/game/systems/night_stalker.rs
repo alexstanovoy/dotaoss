@@ -2,11 +2,11 @@
 //! Midnight Feast, Hunter in the Night (innate), and Dark Ascension.
 
 use dotaoss_core::{Damage, ModFlags, ModifierKind, Ms, PeriodicStats, ability_def, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, UnitKind};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Inflictor, UnitKind};
 
 use super::cadence::period_of_ms;
 use crate::engine::Entity;
-use crate::game::{Landed, Modifier, World};
+use crate::game::{CastCx, CastResult, Landed, Modifier, WENT_OFF, World};
 use dotaoss_core::heroes::night_stalker::data::{
     NIGHT_STALKER_CRIPPLING_FEAR_V, NIGHT_STALKER_DARKNESS_V, NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V,
     NIGHT_STALKER_MIDNIGHT_FEAST_V, NIGHT_STALKER_VOID_V,
@@ -48,13 +48,7 @@ pub(crate) fn reset_scepter_basic_cooldowns(book: &mut crate::game::AbilityBook,
 impl World {
     fn apply_void_to(&mut self, caster: Entity, victim: Entity, level: usize, night: bool) {
         let dmg = self.lv_int(caster, &NIGHT_STALKER_VOID_V.damage, level);
-        self.push_spell_hit(
-            Some(caster),
-            AbilityId::VOID,
-            victim,
-            dmg,
-            DamageKind::Magical,
-        );
+        self.magic_hit(caster, AbilityId::VOID, victim, dmg);
 
         let duration = if night {
             &NIGHT_STALKER_VOID_V.duration_night
@@ -62,12 +56,7 @@ impl World {
             &NIGHT_STALKER_VOID_V.duration_day
         };
         let dur = self.lv_ticks(caster, duration, level);
-        let slow = ModifierKind::stat_mod(
-            EffectId::NIGHT_STALKER_VOID,
-            self.laid_stat(EffectId::NIGHT_STALKER_VOID, caster, level)
-                .delta,
-            ModFlags::NONE,
-        );
+        let slow = self.laid_mod(EffectId::NIGHT_STALKER_VOID, caster, level);
         self.apply_ability_mod(victim, slow, Some(caster), AbilityId::VOID, Some(dur));
         if night {
             self.apply_ability_mod(
@@ -93,18 +82,18 @@ impl World {
 
     /// Q — Void: Magical nuke + MS/AS slow (longer duration and 0.1s ministun at Night).
     /// With Aghanim's Shard (`cast_radius > 0`), strikes all the enemies around its target too.
-    pub(crate) fn cast_void(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_void(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         let night = self.time_of_day().night;
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::VOID, target, None, false) else {
-            return false;
-        };
+        let uc = self.unit_aimed(cast)?;
         self.apply_void_to(caster, uc.target, level, night);
         self.apply_void_around(caster, uc.target, level, night);
-        true
+        WENT_OFF
     }
 
     /// A spell block saves the target of a Void and none of the enemies around it.
-    pub(crate) fn void_past_block(&mut self, caster: Entity, level: usize, target: Target) {
+    pub(crate) fn void_past_block(&mut self, cast: CastCx) {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if let Some(on) = self.unit_aimed_at(target) {
             let night = self.time_of_day().night;
             self.apply_void_around(caster, on, level, night);
@@ -126,9 +115,10 @@ impl World {
 
     /// W — Crippling Fear: undispellable aura around caster silencing and dealing Magical DPS
     /// to nearby enemies (longer duration at Night).
-    pub(crate) fn cast_crippling_fear(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_crippling_fear(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let night = self.time_of_day().night;
         let duration = if night {
@@ -148,7 +138,7 @@ impl World {
             .with_cached_radius(Some(level as i32)),
         );
         self.keep_crippling_fear(caster, level);
-        true
+        WENT_OFF
     }
 
     /// Lays on the enemies around `caster` the fear that silences and burns them, on their own
@@ -193,20 +183,12 @@ impl World {
 
     /// E — Midnight Feast active: devours an enemy or neutral non-ancient creep during Night,
     /// killing it instantly and restoring a percentage of the caster's max HP and max Mana.
-    pub(crate) fn cast_midnight_feast(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_midnight_feast(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.time_of_day().night {
-            return false;
+            return None;
         }
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::MIDNIGHT_FEAST, target, None, false)
-        else {
-            return false;
-        };
+        let uc = self.unit_aimed(cast)?;
         let is_creep = matches!(
             self.kind.get(uc.target).copied(),
             Some(
@@ -219,7 +201,7 @@ impl World {
         );
         let is_ancient = self.def.get(uc.target).is_some_and(|d| d.0.ancient);
         if !is_creep || is_ancient {
-            return false;
+            return None;
         }
         self.kill_by_hp_removal(caster, uc.target);
         let hp_pct = self.lv_int(caster, &NIGHT_STALKER_MIDNIGHT_FEAST_V.hp_restore, level);
@@ -230,7 +212,7 @@ impl World {
             let mana_add = st.max_mana.scale_pct(mp_pct);
             self.restore_mana_from_ability(caster, caster, AbilityId::MIDNIGHT_FEAST, mana_add);
         }
-        true
+        WENT_OFF
     }
 
     /// E — Midnight Feast passive: heals the attacker on attack landed (breakable, AD-ready).
@@ -254,9 +236,10 @@ impl World {
 
     /// R — Dark Ascension: forces artificial Night, grants flying movement/vision and bonus
     /// attack damage.
-    pub(crate) fn cast_dark_ascension(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_dark_ascension(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let dur = self.lv_ticks(caster, &NIGHT_STALKER_DARKNESS_V.duration, level);
         self.dark_ascension_until.0 = self
@@ -278,7 +261,7 @@ impl World {
             Some(dur),
         );
         self.refresh_stats();
-        true
+        WENT_OFF
     }
 
     /// Per-tick pass for Night Stalker: renews what the active Crippling Fear auras lay.

@@ -16,8 +16,8 @@ use dotaoss_proto::{
 
 use crate::game::specialist::AttackPrd;
 use crate::game::{
-    ContactClock, CooldownAdjust, Entity, Hit, MAX_CONTACT_SOURCES, Modifier, RemovalReason,
-    UnitOrder, World, wire_id,
+    CastCx, CastResult, ContactClock, Entity, Hit, MAX_CONTACT_SOURCES, Modifier, RemovalReason,
+    UnitOrder, WENT_OFF, World, wire_id,
 };
 use dotaoss_core::heroes::spirit_breaker::data::{
     SPIRIT_BREAKER_BULL_RUSH_V, SPIRIT_BREAKER_BULLDOZE_V, SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V,
@@ -48,12 +48,8 @@ impl World {
     /// Q — Charge of Darkness: fixes sight on an enemy unit anywhere on the map and charges
     /// through all obstacles, bashing enemies along the path and stunning the target on arrival.
     /// Its cooldown, full from the cast, runs once the charge ends.
-    pub(crate) fn cast_charge_of_darkness(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_charge_of_darkness(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let ab = AbilityId::CHARGE_OF_DARKNESS;
         let Some((on, false)) =
             self.resolve_ability_unit_target(caster, ab, target, Some(25_000), false)
@@ -115,7 +111,7 @@ impl World {
         }
         self.ensure_stats(caster);
         self.ensure_stats(on);
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     pub(crate) fn end_charge_of_darkness(&mut self, caster: Entity) {
@@ -124,9 +120,11 @@ impl World {
                 .find(|h| h.kind.effect_id() == EffectId::CHARGE_OF_DARKNESS)
                 .and_then(|h| h.source)
         });
-        let removed = self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == EffectId::CHARGE_OF_DARKNESS
-        });
+        let removed = self.remove_effect(
+            caster,
+            RemovalReason::Replaced,
+            EffectId::CHARGE_OF_DARKNESS,
+        );
         if removed > 0 {
             if let Some(mods) = self.modifiers.get_mut(caster) {
                 for h in mods.iter_mut() {
@@ -260,9 +258,10 @@ impl World {
 
     /// W — Bulldoze: grants bonus movement speed, status resistance, and (with L20 talent)
     /// an all-damage barrier without interrupting Charge of Darkness.
-    pub(crate) fn cast_bulldoze(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_bulldoze(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let data = &SPIRIT_BREAKER_BULLDOZE_V;
         let dur = self.lv_ticks(caster, &data.duration, level);
@@ -270,11 +269,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            ModifierKind::stat_mod(
-                EffectId::BULLDOZE,
-                self.laid_stat(EffectId::BULLDOZE, caster, level).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(EffectId::BULLDOZE, caster, level),
             Some(caster),
             AbilityId::BULLDOZE,
             Some(dur),
@@ -295,7 +290,7 @@ impl World {
             );
         }
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     /// E — Greater Bash passive attack proc (17% PRD chance, 1.2s cooldown, breakable).
@@ -458,37 +453,26 @@ impl World {
 
     /// D (Aghanim's Shard) — Planar Pocket: grants Spirit Breaker +50% magic resistance and
     /// redirects enemy hero unit-targeted spells cast on the pocketed hero onto Spirit Breaker.
-    pub(crate) fn cast_planar_pocket(
-        &mut self,
-        caster: Entity,
-        _level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_planar_pocket(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let range = SPIRIT_BREAKER_PLANAR_POCKET
             .cast_range
             .first()
             .copied()
             .unwrap_or(700);
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::PLANAR_POCKET, target, Some(range), false)
-        else {
-            return false;
-        };
+        let uc =
+            self.validate_unit_cast(caster, AbilityId::PLANAR_POCKET, target, Some(range), false)?;
         let on = uc.target;
         let own = self.team.get(on) == Some(&uc.side);
         if on == caster {
-            return false;
+            return None;
         }
         let dur = self.lv_ticks(caster, &SPIRIT_BREAKER_PLANAR_POCKET_V.duration, 0);
 
         self.put_modifier(
             caster,
             Modifier::from_delta(
-                ModifierKind::stat_mod(
-                    EffectId::PLANAR_POCKET,
-                    self.laid_stat(EffectId::PLANAR_POCKET, caster, 0).delta,
-                    ModFlags::NONE,
-                ),
+                self.laid_mod(EffectId::PLANAR_POCKET, caster, 0),
                 Some(on),
                 Some(Inflictor::Ability(AbilityId::PLANAR_POCKET)),
                 Some(dur),
@@ -507,7 +491,7 @@ impl World {
         }
         self.ensure_stats(caster);
         self.ensure_stats(on);
-        true
+        WENT_OFF
     }
 
     /// Returns the enemy Spirit Breaker holding an active Planar Pocket on `orig` within break range.
@@ -640,12 +624,8 @@ impl World {
 
     /// R — Nether Strike: teleports to the opposite side of the target, delivers a Greater Bash
     /// with 2x (3x with Scepter) knockback distance, and deals bonus Magical damage piercing BKB.
-    pub(crate) fn cast_nether_strike(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_nether_strike(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let ab = AbilityId::NETHER_STRIKE;
         let range = SPIRIT_BREAKER_NETHER_STRIKE
             .cast_range
@@ -655,13 +635,13 @@ impl World {
         let Some((on, false)) =
             self.resolve_ability_unit_target(caster, ab, target, Some(range), true)
         else {
-            return false;
+            return None;
         };
         if !self.foes(caster, on) {
-            return false;
+            return None;
         };
         let (Some(caster_pos), Some(target_pos)) = (self.pos(caster), self.pos(on)) else {
-            return false;
+            return None;
         };
         self.end_charge_of_darkness(caster);
 
@@ -708,7 +688,7 @@ impl World {
                 last_seen: target_pos,
             };
         }
-        true
+        WENT_OFF
     }
 
     /// Ticks Charge of Darkness movement, pass-through/arrival Greater Bashes, Planar Pocket
@@ -950,9 +930,7 @@ impl World {
                 .zip(self.pos(anchor))
                 .is_some_and(|(a, b)| a.within(b, rules::units(break_dist)));
         if broken_tether {
-            self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
-                h.kind.effect_id() == EffectId::PLANAR_POCKET
-            });
+            self.remove_effect(caster, RemovalReason::Replaced, EffectId::PLANAR_POCKET);
             if self.entities.contains(anchor) {
                 self.remove_stat_modifiers_where(anchor, RemovalReason::Replaced, |h| {
                     h.kind.effect_id() == EffectId::PLANAR_POCKET_AURA && h.source == Some(caster)

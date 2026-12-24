@@ -7,12 +7,12 @@ use dotaoss_core::{
     Damage, Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, isqrt64,
     per_tick, percent_to_bp, point_ahead, rules, segment_distance_squared,
 };
-use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
+use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Entity, Hit, IdleState, Landed, Modifier, Push, Radius, RemovalReason,
-    TidebringerStrike, World,
+    CastCx, CastResult, CooldownAdjust, Entity, Hit, IdleState, Landed, Modifier, Push, Radius,
+    RemovalReason, TidebringerStrike, WENT_OFF, World, push_bounded,
 };
 use dotaoss_core::heroes::kunkka::data::{
     KUNKKA_ADMIRALS_RUM_V, KUNKKA_GHOSTSHIP_V, KUNKKA_TIDAL_WAVE_V, KUNKKA_TIDEBRINGER_V,
@@ -179,12 +179,9 @@ impl World {
 
     /// Q — Torrent: after a 1.6s delay, erupts at the target point dealing Magical damage over
     /// the stun duration (hits BKB), launching non-BKB enemies airborne (Stun) and slowing them.
-    pub(crate) fn cast_torrent(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((_, to, side)) =
-            self.validate_point_cast(caster, AbilityId::TORRENT, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_torrent(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, to, side) = self.point_aimed(cast)?;
         let idx = level.min(3);
         let data = &KUNKKA_TORRENT_V;
         let radius = self.lv_int(caster, &data.radius, idx);
@@ -208,37 +205,34 @@ impl World {
             self.lv_aoe(caster, &data.radius, idx),
             delay + stun_ticks,
         );
-        if self.kunkka.torrents.len() >= MAX_TORRENTS {
-            self.kunkka.torrents.remove(0);
-        }
-        self.kunkka.torrents.push(PendingTorrent {
-            owner: caster,
-            team: side,
-            center: to,
-            radius,
-            delay_left: delay,
-            total_damage,
-            stun_ticks,
-            slow_ticks,
-            slow_pct,
-            tick_interval,
-            erupted: false,
-            active_ticks_left: stun_ticks,
-            next_beat_in: 1,
-            total_beats,
-            beats_done: 0,
-            victims: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.kunkka.torrents,
+            MAX_TORRENTS,
+            PendingTorrent {
+                owner: caster,
+                team: side,
+                center: to,
+                radius,
+                delay_left: delay,
+                total_damage,
+                stun_ticks,
+                slow_ticks,
+                slow_pct,
+                tick_interval,
+                erupted: false,
+                active_ticks_left: stun_ticks,
+                next_beat_in: 1,
+                total_beats,
+                beats_done: 0,
+                victims: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     /// W — Tidebringer (manual cast): launches a melee attack empowered with Tidebringer.
-    pub(crate) fn cast_tidebringer(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_tidebringer(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let stats = self.stats.get(caster).copied()?;
         let ab = AbilityId::TIDEBRINGER;
         let range = self.ability_cast_range(caster, ab, (level + 1) as u8, false);
@@ -339,16 +333,10 @@ impl World {
 
     /// E — X Marks the Spot: marks an allied (6s) or enemy (3s) hero and snaps them back to the
     /// marked position on expiry or manual Return. Linken's/Lotus handled by `BlockTiming::Cast`.
-    pub(crate) fn cast_x_marks_the_spot(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_x_marks_the_spot(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let ab = AbilityId::X_MARKS_THE_SPOT;
-        let Some(uc) = self.validate_unit_cast(caster, ab, target, None, false) else {
-            return false;
-        };
+        let uc = self.validate_unit_cast(caster, ab, target, None, false)?;
         let on = uc.target;
         let is_ally = self.team.get(caster) == self.team.get(on);
         let idx = level.min(3);
@@ -366,15 +354,16 @@ impl World {
 
         // Replace any previous X Mark from this caster.
         self.kunkka.x_marks.retain(|m| m.caster != caster);
-        if self.kunkka.x_marks.len() >= MAX_X_MARKS {
-            self.kunkka.x_marks.remove(0);
-        }
-        self.kunkka.x_marks.push(XMarkRecord {
-            caster,
-            target: on,
-            mark_pos: uc.to,
-            is_ally,
-        });
+        push_bounded(
+            &mut self.kunkka.x_marks,
+            MAX_X_MARKS,
+            XMarkRecord {
+                caster,
+                target: on,
+                mark_pos: uc.to,
+                is_ally,
+            },
+        );
         let allegiance = if is_ally {
             crate::game::ModifierAllegiance::Friendly
         } else {
@@ -391,17 +380,20 @@ impl World {
             allegiance,
         );
         self.ensure_stats(on);
-        true
+        WENT_OFF
     }
 
     /// Sub-ability — Return: immediately returns the hero marked by `caster`'s X Marks the Spot.
-    pub(crate) fn cast_kunkka_return(&mut self, caster: Entity) -> bool {
-        let Some(pos) = self.kunkka.x_marks.iter().position(|m| m.caster == caster) else {
-            return false;
-        };
+    pub(crate) fn cast_kunkka_return(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let pos = self
+            .kunkka
+            .x_marks
+            .iter()
+            .position(|m| m.caster == caster)?;
         let rec = self.kunkka.x_marks.remove(pos);
         self.execute_x_mark_return(rec);
-        true
+        WENT_OFF
     }
 
     /// Called when `EffectId::X_MARKS_THE_SPOT` expires naturally on `unit`.
@@ -455,15 +447,11 @@ impl World {
 
     /// Shard — Tidal Wave: releases a linear wave that deals Magical damage (hits BKB) and pushes
     /// non-BKB enemies along its path.
-    pub(crate) fn cast_tidal_wave(&mut self, caster: Entity, target: Target) -> bool {
+    pub(crate) fn cast_tidal_wave(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let ab = AbilityId::TIDAL_WAVE;
-        let Some((from, to, side)) = self.validate_point_cast(caster, ab, target, None) else {
-            return false;
-        };
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let (from, to, side) = self.validate_point_cast(caster, ab, target, None)?;
+        let fallback = self.facing_of(caster);
         let dir = unit_dir(from, to, fallback);
         let data = &KUNKKA_TIDAL_WAVE;
         let speed = self.lv_int(caster, &KUNKKA_TIDAL_WAVE_V.speed, 0).max(1);
@@ -477,33 +465,33 @@ impl World {
             .max(1);
         let kb_dist = self.lv_int(caster, &KUNKKA_TIDAL_WAVE_V.knockback_distance, 0);
 
-        if self.kunkka.tidal_waves.len() >= MAX_TIDAL_WAVES {
-            self.kunkka.tidal_waves.remove(0);
-        }
-        self.kunkka.tidal_waves.push(ActiveTidalWave {
-            owner: caster,
-            team: side,
-            pos: step_along(from, dir, rules::units(data.cast_range[0] - wave_dist)),
-            dir,
-            distance_left: rules::units(wave_dist),
-            speed_per_tick: per_tick(rules::units(speed)),
-            radius,
-            damage,
-            knockback_dist: kb_dist,
-            knockback_ticks: duration,
-            hit: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.kunkka.tidal_waves,
+            MAX_TIDAL_WAVES,
+            ActiveTidalWave {
+                owner: caster,
+                team: side,
+                pos: step_along(from, dir, rules::units(data.cast_range[0] - wave_dist)),
+                dir,
+                distance_left: rules::units(wave_dist),
+                speed_per_tick: per_tick(rules::units(speed)),
+                radius,
+                damage,
+                knockback_dist: kb_dist,
+                knockback_ticks: duration,
+                hit: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     /// R — Ghostship: summons a phantom ship sailing toward the target crash point, granting
     /// allies Rum along the way and crashing for AoE Magical damage (hits BKB) + stun.
     /// Aghanim's Scepter launches a fleet of ships that fire cannonball volleys.
-    pub(crate) fn cast_ghostship(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_ghostship(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let ab = AbilityId::GHOSTSHIP;
-        let Some((from, to, side)) = self.validate_point_cast(caster, ab, target, None) else {
-            return false;
-        };
+        let (from, to, side) = self.validate_point_cast(caster, ab, target, None)?;
         let idx = level.min(2);
         let ship = self.ghostship_for_cast(caster, side, from, to, idx);
         let fleet_count = self
@@ -518,7 +506,7 @@ impl World {
             launched.delay_left = i.saturating_mul(fleet_interval);
             self.kunkka.ghostships.push(launched);
         }
-        true
+        WENT_OFF
     }
 
     fn ghostship_for_cast(
@@ -669,21 +657,22 @@ impl World {
             pool.absorb_pct = absorb_pct;
             pool.source = source;
         } else {
-            if self.kunkka.rum_pools.len() >= MAX_RUM_POOLS {
-                self.kunkka.rum_pools.remove(0);
-            }
-            self.kunkka.rum_pools.push(RumPool {
-                target,
-                source,
-                absorb_pct,
-                stored_damage: Fixed::ZERO,
-                delay_active: false,
-                delay_ticks_left: 0,
-                next_beat_in: 0,
-                total_beats: 0,
-                beats_done: 0,
-                delay_total_damage: Fixed::ZERO,
-            });
+            push_bounded(
+                &mut self.kunkka.rum_pools,
+                MAX_RUM_POOLS,
+                RumPool {
+                    target,
+                    source,
+                    absorb_pct,
+                    stored_damage: Fixed::ZERO,
+                    delay_active: false,
+                    delay_ticks_left: 0,
+                    next_beat_in: 0,
+                    total_beats: 0,
+                    beats_done: 0,
+                    delay_total_damage: Fixed::ZERO,
+                },
+            );
         }
     }
 

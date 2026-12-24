@@ -8,14 +8,14 @@
 use dotaoss_core::{ItemPotency, ModFlags, ModifierKind as Mk, isqrt64, point_ahead, rules as r};
 use dotaoss_proto::RelocationCause;
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
-    Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, UnitKind, Vec2,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
-    Dispel, DispelPower, IdleState, Modifier, RemovalReason, Stream, UnitOrder, World,
+    CastCx, CastResult, Dispel, DispelPower, IdleState, Modifier, RemovalReason, Stream, UnitOrder,
+    WENT_OFF, World,
 };
 use dotaoss_core::heroes::phantom_lancer::data::{
     PHANTOM_LANCER_DOPPELWALK_V, PHANTOM_LANCER_ILLUSORY_ARMAMENTS_V, PHANTOM_LANCER_JUXTAPOSE_V,
@@ -152,10 +152,7 @@ impl World {
             ))
         .max(0)
             * 100;
-        let facing = self
-            .transform
-            .get(owner)
-            .map_or(Angle::default(), |t| t.facing);
+        let facing = self.facing_of(owner);
         let ill = self.spawn_illusion(IllusionSpec {
             owner,
             template_unit: owner,
@@ -187,20 +184,14 @@ impl World {
     }
 
     /// Q — Spirit Lance: homing magical projectile that slows and spawns an illusion.
-    pub(crate) fn cast_spirit_lance(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::SPIRIT_LANCE, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_spirit_lance(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let d = &PHANTOM_LANCER_SPIRIT_LANCE_V;
         let dmg = self.lv_int(caster, &d.lance_damage, lvl);
         let speed = self.lv_int(caster, &d.lance_speed, lvl).max(1);
         let slow_dur = self.lv_ticks(caster, &d.duration, lvl);
-        let slow_mod = Mk::stat_mod(
-            Ef::SPIRIT_LANCE_SLOW,
-            self.laid_stat(Ef::SPIRIT_LANCE_SLOW, caster, lvl).delta,
-            ModFlags::NONE,
-        );
+        let slow_mod = self.laid_mod(Ef::SPIRIT_LANCE_SLOW, caster, lvl);
         let missile = self.spawn_spell_projectile(
             caster,
             uc.target,
@@ -224,7 +215,7 @@ impl World {
             *lance_summon = Some(summon);
         }
         self.spawn_illusion_lances(caster, uc.from, uc.target, lvl, dmg, speed);
-        true
+        WENT_OFF
     }
 
     /// The share of its hero's damage a lance of `illusion` deals: an illusion's own, or the floor
@@ -315,10 +306,7 @@ impl World {
         {
             return;
         }
-        let facing = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let facing = self.facing_of(caster);
         let pos = self.resolve_landing_for(caster, at).at;
         if let Some(ill) = self.spawn_illusion(IllusionSpec {
             owner: caster,
@@ -346,11 +334,9 @@ impl World {
     }
 
     /// W — Doppelganger: basic dispel + disjoint + 1s vanish, then shuffles with 2 new illusions.
-    pub(crate) fn cast_doppelganger(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some((from, to, _)) = self.validate_point_cast(caster, Ab::DOPPELGANGER, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_doppelganger(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (from, to, _) = self.point_aimed(cast)?;
         let d = &PHANTOM_LANCER_DOPPELWALK_V;
         let search_r = self.lv_int(caster, &d.search_radius, lvl);
         let target_aoe = self.ability_reach(
@@ -403,7 +389,7 @@ impl World {
             level: lvl,
             gathered,
         });
-        true
+        WENT_OFF
     }
 
     fn banish_doppel_units(&mut self, caster: Entity, gathered: &[Entity], delay: u32) {
@@ -492,10 +478,7 @@ impl World {
     ) {
         let d = &PHANTOM_LANCER_DOPPELWALK_V;
         let dur = self.lv_ticks(caster, &d.illusion_duration, lvl).max(1);
-        let facing = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let facing = self.facing_of(caster);
         let ill1_dealt =
             (100 + self.lv_int(caster, &d.illusion_1_damage_out_pct, lvl)).max(0) * 100;
         let ill1_taken = (100 + self.lv_int(caster, &d.illusion_1_damage_in_pct, lvl)).max(0) * 100;
@@ -581,13 +564,14 @@ impl World {
     }
 
     /// E — Phantom Rush toggle: flips whether Phantom Rush auto-triggers on attack orders.
-    pub(crate) fn toggle_phantom_rush(&mut self, caster: Entity) -> bool {
+    pub(crate) fn toggle_phantom_rush(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         let has_slot = self
             .abilities
             .get(caster)
             .is_some_and(|book| book.slots.iter().any(|s| s.id == Ab::PHANTOM_RUSH));
         if !has_slot {
-            return false;
+            return None;
         }
         let enabled = if let Some(pos) = self
             .phantom_lancer
@@ -606,33 +590,28 @@ impl World {
         {
             slot.auto_cast = enabled;
         }
-        true
+        WENT_OFF
     }
 
     /// R (Shard active) — Juxtapose active: turns caster invisible with bonus MS and decoy.
-    pub(crate) fn cast_juxtapose(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_juxtapose(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.has_shard(caster) || !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(pos) = self.pos(caster) else {
-            return false;
-        };
+        let pos = self.pos(caster)?;
         let d = &PHANTOM_LANCER_JUXTAPOSE_V;
         let invis_dur = self.lv_ticks(caster, &d.invis_duration, lvl);
         if invis_dur == 0 {
-            return false;
+            return None;
         }
         self.reveal(caster, false);
-        let invis = Mk::stat_mod(
-            Ef::JUXTAPOSE_INVIS,
-            self.laid_stat(Ef::JUXTAPOSE_INVIS, caster, lvl).delta,
-            ModFlags::NONE,
-        );
+        let invis = self.laid_mod(Ef::JUXTAPOSE_INVIS, caster, lvl);
         self.apply_ability_mod(caster, invis, Some(caster), Ab::JUXTAPOSE, Some(invis_dur));
         self.call_off_aims_at(caster);
         self.ensure_stats(caster);
         self.spawn_juxtapose_illusion(caster, pos, lvl, false, None);
-        true
+        WENT_OFF
     }
 
     /// Attack-landed hook for Juxtapose illusion procs.
@@ -792,10 +771,7 @@ impl World {
     }
 
     fn release_phantom_rush(&mut self, unit: Entity, reason: RemovalReason) {
-        if self.remove_modifiers_where(unit, reason, |held| {
-            held.kind.effect_id() == Ef::PHANTOM_RUSH_BOOST
-        }) > 0
-        {
+        if self.remove_effect(unit, reason, Ef::PHANTOM_RUSH_BOOST) > 0 {
             self.ensure_stats(unit);
         }
     }
@@ -888,11 +864,7 @@ impl World {
             s.cooldown = cd;
         }
         let d = &PHANTOM_LANCER_PHANTOM_EDGE_V;
-        let boost = Mk::stat_mod(
-            Ef::PHANTOM_RUSH_BOOST,
-            self.laid_stat(Ef::PHANTOM_RUSH_BOOST, owner, lvl).delta,
-            ModFlags::NONE,
-        );
+        let boost = self.laid_mod(Ef::PHANTOM_RUSH_BOOST, owner, lvl);
         self.put_stat_modifier(
             u,
             Modifier::from_delta(

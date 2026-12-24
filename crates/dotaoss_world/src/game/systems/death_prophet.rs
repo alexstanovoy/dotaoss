@@ -5,15 +5,14 @@ use dotaoss_core::{
     witchcraft_attack_damage_pct,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId, Fixed, Inflictor, Target, Team, UnitKind,
-    Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId, Fixed, Inflictor, Team, UnitKind, Vec2,
 };
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, CooldownAdjust, DpSpirit, GroundWave, Hit, Landed, Pierce, Purpose, WavePayload,
-    World, crypt_swarm_wave,
+    AreaQuery, CastCx, CastResult, DpSpirit, GroundWave, Hit, Landed, Pierce, Purpose, WENT_OFF,
+    WavePayload, World, crypt_swarm_wave,
 };
 
 const HIT_DIST: Fixed = r::units(48);
@@ -26,19 +25,15 @@ fn is_spirit_kind(k: UnitKind) -> bool {
 
 impl World {
     /// Casts Crypt Swarm towards a point or unit target (`GroundWave` expanding cone).
-    pub(crate) fn cast_crypt_swarm(
-        &mut self,
-        c: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_crypt_swarm(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, target) = (cast.caster, cast.level, cast.target);
         let ab = Ab::CRYPT_SWARM;
         if lvl > r::CRYPT_SWARM_MANA.len() {
             return None;
         }
         let (from, spot, side) = self.validate_point_cast(c, ab, target, None)?;
         let cd = self.consume_ability_charge(c, ab)?;
-        let fb = self.transform.get(c).map_or(Angle::default(), |t| t.facing);
+        let fb = self.facing_of(c);
         let (dx, dy, facing) = unit_dir_milli(from, spot, fb);
         let (sp, st) = if self.dp_int(c, r::CRYPT_SWARM_SHARD_DEBUFF_VALUE, lvl) > 0 {
             let pv = r::CRYPT_SWARM_SHARD_SLOW_PCT_VALUE;
@@ -69,7 +64,7 @@ impl World {
             return;
         };
         let (o, ab) = (wave.owner, Ab::CRYPT_SWARM);
-        self.push_spell_hit(Some(o), ab, v, damage, Dk::Magical);
+        self.magic_hit(o, ab, v, damage);
         if slow_pct > 0 && slow_ticks > 0 {
             let buff = Buff::flat(&[(Stat::MovePct, -i32::from(slow_pct))]);
             let k = crate::game::StatBuff {
@@ -82,10 +77,9 @@ impl World {
     }
 
     /// Casts Silence: launches a point-targeted projectile (`1750` u/s) that silences in AoE.
-    pub(crate) fn cast_silence(&mut self, c: Entity, lvl: usize, target: Target) -> bool {
-        let Some((pos, spot, team)) = self.validate_point_cast(c, Ab::SILENCE, target, None) else {
-            return false;
-        };
+    pub(crate) fn cast_silence(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level);
+        let (pos, spot, team) = self.point_aimed(cast)?;
         let rad = self.ability_reach_units(
             c,
             Ab::SILENCE,
@@ -102,16 +96,12 @@ impl World {
                 duration: dur,
             },
         );
-        true
+        WENT_OFF
     }
 
     /// Casts Spirit Siphon on an enemy hero or basic unit (charge-based, pierces immunity).
-    pub(crate) fn cast_spirit_siphon(
-        &mut self,
-        c: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_spirit_siphon(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, target) = (cast.caster, cast.level, cast.target);
         let ab = Ab::SPIRIT_SIPHON;
         if lvl > r::SPIRIT_SIPHON_DPS.len() || !self.alive(c) {
             return None;
@@ -175,9 +165,10 @@ impl World {
     }
 
     /// Casts Exorcism: starts a 40s spirit swarm around Death Prophet.
-    pub(crate) fn cast_exorcism(&mut self, c: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_exorcism(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level.min(2));
         if lvl >= r::EXORCISM_MIN_DAMAGE.len() || !self.alive(c) {
-            return false;
+            return None;
         }
         if let Some(heal) = self.death_prophet.take_exorcism(c) {
             self.dp_clear(c, |k| matches!(k, Mk::Exorcism { .. }));
@@ -190,7 +181,7 @@ impl World {
             .push_exorcism(c, lvl as u8, spirits, dur as u16);
         let k = Mk::Exorcism { unslowable };
         self.apply_ability_stat_mod(c, k, Some(c), Ab::EXORCISM, None);
-        true
+        WENT_OFF
     }
 
     /// Launches Witchcraft ghost(s) when Death Prophet lands an attack on an enemy.

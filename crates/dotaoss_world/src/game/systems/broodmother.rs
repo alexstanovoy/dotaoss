@@ -13,8 +13,8 @@ use dotaoss_proto::{
 use super::cadence::{beats, period_of};
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Entity, Hit, IdleState, Modifier, ModifierRuntime, StatBonus, Stats,
-    TrackingPayload, TrackingProjectile, World,
+    CastCx, CastResult, Entity, Hit, IdleState, Modifier, ModifierRuntime, StatBonus, Stats,
+    TrackingPayload, TrackingProjectile, WENT_OFF, World,
 };
 use dotaoss_core::heroes::broodmother::data::{
     BROODMOTHER_INCAPACITATING_BITE_V, BROODMOTHER_INSATIABLE_HUNGER_V, BROODMOTHER_POISON_STING_V,
@@ -105,7 +105,8 @@ pub struct BroodmotherState {
 }
 
 impl World {
-    pub(crate) fn cast_insatiable_hunger(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_insatiable_hunger(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         let data = &BROODMOTHER_INSATIABLE_HUNGER_V;
         let damage_bp = self
             .laid_stat(EffectId::INSATIABLE_HUNGER, caster, level)
@@ -134,7 +135,7 @@ impl World {
             ends_at: self.tick + duration,
         });
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     pub(super) fn touches_spin_web(&self, caster: Entity, at: Vec2) -> bool {
@@ -151,12 +152,8 @@ impl World {
 
     /// W — Spin Web: charge-based permanent web zone granting unobstructed movement and
     /// movement speed to Broodmother and her spiders; evicts oldest past `count`.
-    pub(crate) fn cast_spin_web(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_spin_web(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let Target::Pos(aim) = target else {
             return None;
         };
@@ -191,17 +188,15 @@ impl World {
         Some(cd)
     }
 
-    pub(crate) fn cast_destroy_spin_web(&mut self, caster: Entity, _level: usize) -> bool {
-        let Some(web) = self
+    pub(crate) fn cast_destroy_spin_web(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let web = self
             .broodmother
             .webs
             .iter_mut()
-            .find(|w| w.entity == caster && !w.destroyed)
-        else {
-            return false;
-        };
+            .find(|w| w.entity == caster && !w.destroyed)?;
         web.destroyed = true;
-        true
+        WENT_OFF
     }
 
     pub(crate) fn snare_touches_spin_web(&self, caster: Entity, start: Vec2, end: Vec2) -> bool {
@@ -232,12 +227,8 @@ impl World {
 
     /// Scepter — Spinner's Snare: charge-based tripwire line that arms after `formation_delay`
     /// and roots, reveals, and deals Magical DoT to enemy heroes crossing it.
-    pub(crate) fn cast_sticky_snare(
-        &mut self,
-        caster: Entity,
-        _level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_sticky_snare(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let (a, b, team) = self.snare_placement(caster, target)?;
         let cd = self.consume_ability_charge(caster, AbilityId::STICKY_SNARE)?;
         let max_snares = self
@@ -280,17 +271,9 @@ impl World {
 
     /// R — Spawn Spiderlings: launches a tracking projectile that deals Magical damage,
     /// slows the target, and marks it so dying spawns controllable Spiderlings.
-    pub(crate) fn cast_spawn_spiderlings(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::SPAWN_SPIDERLINGS, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_spawn_spiderlings(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let data = &BROODMOTHER_SPAWN_SPIDERLINGS_V;
         let speed = self.lv_int(caster, &data.projectile_speed, level).max(1);
         let payload = SpiderlingPayload {
@@ -319,7 +302,7 @@ impl World {
                 payload: TrackingPayload::Spiderlings(payload),
             },
         );
-        true
+        WENT_OFF
     }
 
     pub(super) fn on_spawn_spiderlings_impact(

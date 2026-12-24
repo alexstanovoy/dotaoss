@@ -3,15 +3,15 @@
 
 use dotaoss_core::{Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, UnitKind, Vec2,
 };
 
 use super::modifiers::ApplyCtx;
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    GroundWater, GroundZone, HazeTrail, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES, Modifier,
-    ModifierExtra, RemovalReason, World,
+    CastCx, CastResult, GroundWater, GroundZone, HazeTrail, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES,
+    Modifier, ModifierExtra, RemovalReason, WENT_OFF, World, push_bounded,
 };
 use dotaoss_core::heroes::slardar::PUDDLE_LINGER;
 use dotaoss_core::heroes::slardar::data::{
@@ -50,9 +50,10 @@ impl World {
 
     /// Q — Guardian Sprint (`slardar_sprint`): phased bonus movement speed with an initial
     /// 2.5s unslowable speed-burst window.
-    pub(crate) fn cast_guardian_sprint(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_guardian_sprint(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let duration = self
             .lv_ticks(caster, &GUARDIAN_SPRINT_V.duration, lvl)
@@ -70,15 +71,14 @@ impl World {
             Some(duration),
         );
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     /// W — Slithereen Crush (`slardar_slithereen_crush`): AoE Physical damage + stun +
     /// move/attack speed slow + Water Puddle (+ Shard Corrosive Haze application).
-    pub(crate) fn cast_slithereen_crush(&mut self, caster: Entity, lvl: usize) -> bool {
-        let Some(pos) = self.alive(caster).then(|| self.pos(caster)).flatten() else {
-            return false;
-        };
+    pub(crate) fn cast_slithereen_crush(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let pos = self.alive(caster).then(|| self.pos(caster)).flatten()?;
         let radius = self.lv_int(caster, &SLITHEREEN_CRUSH_V.crush_radius, lvl);
         let damage = self.lv_int(caster, &SLITHEREEN_CRUSH_V.crush_damage, lvl);
         let puddle_ticks = self.lv_ticks(caster, &SLITHEREEN_CRUSH_V.puddle_duration, lvl);
@@ -125,7 +125,7 @@ impl World {
                 }
             }
         }
-        true
+        WENT_OFF
     }
 
     fn stun_with_slithereen_crush(&mut self, caster: Entity, enemy: Entity, lvl: usize) {
@@ -147,11 +147,7 @@ impl World {
             );
         }
         if total_slow_ticks > 0 {
-            let slow = Mk::stat_mod(
-                Ef::SLITHEREEN_CRUSH_SLOW,
-                self.laid_stat(Ef::SLITHEREEN_CRUSH_SLOW, caster, lvl).delta,
-                ModFlags::NONE,
-            );
+            let slow = self.laid_mod(Ef::SLITHEREEN_CRUSH_SLOW, caster, lvl);
             self.apply_ability_mod(
                 enemy,
                 slow,
@@ -165,29 +161,22 @@ impl World {
 
     /// R — Corrosive Haze (`slardar_amplify_damage`): pierces BKB, Linken's/Lotus blockable,
     /// heavy armor reduction + vision/True Sight + Water Puddle trail (L25L undispellable).
-    pub(crate) fn cast_corrosive_haze(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::CORROSIVE_HAZE, target, None, true)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_corrosive_haze(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
+        let uc = self.validate_unit_cast(caster, Ab::CORROSIVE_HAZE, target, None, true)?;
         let on = uc.target;
         // Initial casts already handled Linken's pre-cast and Lotus post-cast in `cast.rs`.
         // Only reflected casts need to check the original caster's Linken's Sphere here.
         if self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(caster, on, Ab::CORROSIVE_HAZE, true)
         {
-            return true;
+            return WENT_OFF;
         }
         let duration = self
             .lv_ticks(caster, &CORROSIVE_HAZE_V.duration, lvl)
             .max(1);
         self.apply_corrosive_haze(caster, on, lvl, duration);
-        true
+        WENT_OFF
     }
 
     fn apply_corrosive_haze(&mut self, caster: Entity, on: Entity, lvl: usize, duration: u32) {
@@ -235,16 +224,17 @@ impl World {
         if let Some(pos) = self.pos(on) {
             self.spawn_water_puddle(caster, Ab::CORROSIVE_HAZE, pos, puddle_radius, puddle_ticks);
             self.slardar.haze_trails.retain(|t| t.target != on);
-            if self.slardar.haze_trails.len() >= MAX_HAZE_TRAILS {
-                self.slardar.haze_trails.remove(0);
-            }
-            self.slardar.haze_trails.push(HazeTrail {
-                caster,
-                target: on,
-                last_pos: pos,
-                puddle_radius,
-                puddle_ticks,
-            });
+            push_bounded(
+                &mut self.slardar.haze_trails,
+                MAX_HAZE_TRAILS,
+                HazeTrail {
+                    caster,
+                    target: on,
+                    last_pos: pos,
+                    puddle_radius,
+                    puddle_ticks,
+                },
+            );
         }
     }
 
@@ -406,9 +396,11 @@ impl World {
                 });
                 self.put_modifier(u, modifier);
             } else if broken && self.has_effect(u, Ef::SLARDAR_SEABORN_SENTINEL_RIVER) {
-                self.remove_modifiers_where(u, RemovalReason::Teardown, |h| {
-                    h.kind.effect_id() == Ef::SLARDAR_SEABORN_SENTINEL_RIVER
-                });
+                self.remove_effect(
+                    u,
+                    RemovalReason::Teardown,
+                    Ef::SLARDAR_SEABORN_SENTINEL_RIVER,
+                );
             }
         }
         self.recycle_entity_snapshot(candidates);

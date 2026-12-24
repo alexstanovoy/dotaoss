@@ -9,10 +9,10 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, DeadInTheWaterLink, Dispel, DispelPower, GroundWave, GushPayload, Hit,
-    InstantAttackSpec, Landed, LeviathanFish, Modifier, Pierce, TrackingPayload,
-    TrackingProjectile, WavePayload, WaveShape, World, accumulate_kraken_damage,
-    is_tide_debuff_inflictor, set_anchor_dragging,
+    AreaQuery, CastCx, CastResult, DeadInTheWaterLink, Dispel, DispelPower, GroundWave,
+    GushPayload, Hit, InstantAttackSpec, Landed, LeviathanFish, Modifier, Pierce, TrackingPayload,
+    TrackingProjectile, WENT_OFF, WavePayload, WaveShape, World, accumulate_kraken_damage,
+    is_tide_debuff_inflictor, plain, set_anchor_dragging,
 };
 
 use super::ground_wave::unit_dir_milli;
@@ -76,7 +76,8 @@ impl World {
     }
 
     /// Casts Gush: unit-target projectile without Scepter, or ground-targeted line wave with Scepter.
-    pub(crate) fn cast_gush(&mut self, c: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_gush(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, target) = (cast.caster, cast.level, cast.target);
         assert!(lvl <= r::GUSH_DAMAGE.len());
         let gush = GushPayload {
             damage: self.talented(c, r::GUSH_DAMAGE_VALUE, lvl).trunc(),
@@ -91,7 +92,7 @@ impl World {
                 Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
             };
             let (Some(spot), Some((orig, face, side))) = (spot, self.tide_frame(c)) else {
-                return false;
+                return None;
             };
             let (dx, dy, wf) = unit_dir_milli(orig, spot, face);
             let aoe = self.ability_reach_units(c, Ab::GUSH, r::GUSH_SCEPTER_AOE);
@@ -101,15 +102,15 @@ impl World {
             let mut w = GroundWave::new(c, orig, (dx, dy), dist, spd, sh, pay);
             w.vision_radius = aoe;
             self.spawn_ground_wave(wf, side, w);
-            return true;
+            return WENT_OFF;
         }
         let rng = Some(r::GUSH_RANGE);
         let Some((on, false)) = self.resolve_ability_unit_target(c, Ab::GUSH, target, rng, false)
         else {
-            return false;
+            return None;
         };
         let pay = TrackingPayload::Gush(gush);
-        self.tide_proj(c, on, r::GUSH_PROJECTILE_SPEED, true, pay)
+        plain(self.tide_proj(c, on, r::GUSH_PROJECTILE_SPEED, true, pay))
     }
 
     pub(crate) fn gush_impact(&mut self, missile: Entity, p: TrackingProjectile) {
@@ -145,15 +146,16 @@ impl World {
     }
 
     /// Casts Kraken Shell active: doubles passive damage block for 4.0s at the cost of -40% MS.
-    pub(crate) fn cast_kraken_shell(&mut self, c: Entity) -> bool {
+    pub(crate) fn cast_kraken_shell(&mut self, cast: CastCx) -> CastResult {
+        let c = cast.caster;
         if !self.alive(c) {
-            return false;
+            return None;
         }
         let st = [(Stat::MovePct, -r::KRAKEN_SHELL_ACTIVE_SLOW_PCT)];
         let k = sb(Eff::TIDEHUNTER_KRAKEN_SHELL_BOOST, &st, true);
         let dur = Some(r::KRAKEN_SHELL_ACTIVE_DURATION_TICKS);
         self.tide_mod(c, k, c, Ab::KRAKEN_SHELL, dur);
-        true
+        WENT_OFF
     }
 
     /// Tracks damage from player units toward Kraken Shell's Strong Dispel.
@@ -198,9 +200,10 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_anchor_smash(&mut self, c: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_anchor_smash(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level);
         assert!(lvl <= r::ANCHOR_SMASH_BONUS_DAMAGE.len());
-        self.execute_anchor_smash(c, lvl, 100, false)
+        plain(self.execute_anchor_smash(c, lvl, 100, false))
     }
 
     fn push_anchor_hit(&mut self, c: Entity, t: Entity, dmg: i32, reactive: bool) {
@@ -297,11 +300,10 @@ impl World {
     }
 
     /// Casts Ravage: spawns an expanding tentacle ring that stuns and deals delayed Magical damage.
-    pub(crate) fn cast_ravage(&mut self, c: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_ravage(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level.min(2));
         assert!(lvl < r::RAVAGE_DAMAGE.len());
-        let Some((orig, face, side)) = self.tide_frame(c) else {
-            return false;
-        };
+        let (orig, face, side) = self.tide_frame(c)?;
         let pay = WavePayload::Ravage {
             damage: r::RAVAGE_DAMAGE[lvl],
             stun_ticks: self
@@ -313,7 +315,7 @@ impl World {
         let sh = WaveShape::ExpandingRing;
         let w = GroundWave::new(c, orig, (1000, 0), max_d, r::RAVAGE_SPEED, sh, pay);
         self.spawn_ground_wave(face, side, w);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn apply_ravage_hit(&mut self, v: Entity, w: &GroundWave) {
@@ -365,17 +367,18 @@ impl World {
     }
 
     /// Casts Dead in the Water (Shard): throws a heavy anchor at an enemy hero.
-    pub(crate) fn cast_dead_in_the_water(&mut self, c: Entity, target: Target) -> bool {
+    pub(crate) fn cast_dead_in_the_water(&mut self, cast: CastCx) -> CastResult {
+        let (c, target) = (cast.caster, cast.target);
         let rng = Some(r::DEAD_IN_THE_WATER_RANGE);
         let Some((on, false)) =
             self.resolve_ability_unit_target(c, Ab::DEAD_IN_THE_WATER, target, rng, false)
         else {
-            return false;
+            return None;
         };
         let pay = TrackingPayload::DeadInTheWater {
             duration_ticks: r::DEAD_IN_THE_WATER_DURATION_TICKS,
         };
-        self.tide_proj(c, on, r::DEAD_IN_THE_WATER_PROJECTILE_SPEED, true, pay)
+        plain(self.tide_proj(c, on, r::DEAD_IN_THE_WATER_PROJECTILE_SPEED, true, pay))
     }
 
     pub(crate) fn dead_in_the_water_impact(&mut self, missile: Entity, p: TrackingProjectile) {

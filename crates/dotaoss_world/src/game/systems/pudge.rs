@@ -6,7 +6,9 @@ use dotaoss_core::{
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 
 use super::cadence::{beats, period_of};
-use crate::game::{ContactClock, HitEffect, MAX_CONTACT_SOURCES, Modifier, World};
+use crate::game::{
+    CastCx, CastResult, ContactClock, HitEffect, MAX_CONTACT_SOURCES, Modifier, WENT_OFF, World,
+};
 
 use super::modifiers::rot_beat;
 use crate::engine::Entity;
@@ -14,20 +16,17 @@ use crate::engine::Entity;
 impl World {
     /// Switches the rot on, or off if it already burns. On, its cloud shows
     /// where its owner stands.
-    pub fn toggle_rot(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(on_it) = self.modifiers.get(caster) else {
-            return false;
-        };
+    pub fn toggle_rot(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let on_it = self.modifiers.get(caster)?;
         let running = on_it
             .iter()
             .any(|held| matches!(held.kind, ModifierKind::Rot { .. }));
         if running {
             self.rot_goes_out(caster);
-            return true;
+            return WENT_OFF;
         }
-        let Some((since, first_beat)) = self.start_rot_cadence(caster) else {
-            return false;
-        };
+        let (since, first_beat) = self.start_rot_cadence(caster)?;
         self.put_modifier(
             caster,
             Modifier::new(
@@ -46,7 +45,7 @@ impl World {
         if let Some(at) = self.pos(caster) {
             self.spawn_mark(AbilityId::ROT, caster, at, 0);
         }
-        true
+        WENT_OFF
     }
 
     /// One tick of what a rot laid on `on` at `since`: it burns every [`rules::ROT_TICK_TICKS`]
@@ -136,11 +135,8 @@ impl World {
     /// Takes hold of one unit within reach: it stands stunned, bitten as it
     /// is taken and at every beat of the channel after, and the one holding
     /// it mends by as much as the bites take.
-    pub(crate) fn dismember_takes_hold(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<crate::game::CooldownAdjust> {
+    pub(crate) fn dismember_takes_hold(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let on = self.dismember_mark(target)?;
         let level = usize::from(self.carried_level(caster, AbilityId::DISMEMBER).max(1) - 1);
         let with = Some(Inflictor::Ability(AbilityId::DISMEMBER));
@@ -198,14 +194,14 @@ impl World {
         if self.in_dismember_of(caster, on) {
             self.cancel_instance_channels_except(on, self.current_cast_instance());
             self.dismember_lets_go(caster, target);
-            return Some(crate::game::CooldownAdjust::None);
+            return WENT_OFF;
         }
         if self.current_cast_instance() == 0
             && let Some(at) = self.pos(on)
         {
             self.spawn_mark(AbilityId::DISMEMBER, caster, at, 0);
         }
-        Some(crate::game::CooldownAdjust::None)
+        WENT_OFF
     }
 
     /// Whether `holder` has `unit` in a dismember.
@@ -346,7 +342,8 @@ impl World {
 
     /// Puts a meat shield on its caster for the level's time, blocking what
     /// the caster's talents make of the level's block.
-    pub fn cast_meat_shield(&mut self, caster: Entity, level: usize) -> bool {
+    pub fn cast_meat_shield(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         let block = ModifierKind::MeatShield {
             amount: self
                 .talented(caster, rules::MEAT_SHIELD_BLOCK_VALUE, level)
@@ -358,7 +355,7 @@ impl World {
             caster,
             Modifier::new(block, Some(caster), with, Some(ticks)),
         );
-        true
+        WENT_OFF
     }
 
     /// Whether a dismember still has something to hold: its mark stands, is

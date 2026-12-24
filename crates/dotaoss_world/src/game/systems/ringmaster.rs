@@ -15,8 +15,8 @@ use super::ground_wave::unit_dir_milli;
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel as DispelTarget, DispelPower, GroundZone, IdleState, Purpose, World,
-    wire_id,
+    CastCx, CastResult, Dispel as DispelTarget, DispelPower, GroundZone, IdleState, Purpose,
+    WENT_OFF, World, wire_id,
 };
 use dotaoss_core::heroes::ringmaster::SPOTLIGHT_HEADINGS;
 use dotaoss_core::heroes::ringmaster::data::{
@@ -179,13 +179,9 @@ impl World {
     // Q — Tame the Beasts & Crack
     // -------------------------------------------------------------------------
 
-    pub(crate) fn tame_the_beasts_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let (_, center, _) =
-            self.validate_point_cast(caster, AbilityId::TAME_THE_BEASTS, target, None)?;
+    pub(crate) fn tame_the_beasts_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (_, center, _) = self.point_aimed(cast)?;
         let level = self
             .carried_level(caster, AbilityId::TAME_THE_BEASTS)
             .clamp(1, 4)
@@ -196,10 +192,10 @@ impl World {
         self.ringmaster.channels.retain(|c| c.caster != caster);
         if self.ringmaster.channels.len() == MAX_RINGMASTER_CHANNELS {
             let evicted = self.ringmaster.channels.remove(0);
-            self.remove_modifiers_where(
+            self.remove_effect(
                 evicted.caster,
                 crate::game::RemovalReason::Expired,
-                |held| held.kind.effect_id() == EffectId::RINGMASTER_WHIP_CHANNEL,
+                EffectId::RINGMASTER_WHIP_CHANNEL,
             );
             self.cancel_action(evicted.caster);
             self.ensure_stats(evicted.caster);
@@ -221,18 +217,13 @@ impl World {
         {
             self.apply_ability_stat_mod(
                 caster,
-                ModifierKind::stat_mod(
-                    EffectId::RINGMASTER_WHIP_CHANNEL,
-                    self.laid_stat(EffectId::RINGMASTER_WHIP_CHANNEL, caster, lvl)
-                        .delta,
-                    ModFlags::NONE,
-                ),
+                self.laid_mod(EffectId::RINGMASTER_WHIP_CHANNEL, caster, lvl),
                 Some(caster),
                 AbilityId::TAME_THE_BEASTS,
                 Some(u32::from(max_ticks) + 1),
             );
         }
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     pub(crate) fn tame_the_beasts_holds(&mut self, caster: Entity, _target: Target) -> bool {
@@ -267,13 +258,14 @@ impl World {
         self.crack_tame_the_beasts(caster);
     }
 
-    pub(crate) fn cast_tame_the_beasts_crack(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_tame_the_beasts_crack(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.is_channeling_tame_the_beasts(caster) {
-            return false;
+            return None;
         }
         self.crack_tame_the_beasts(caster);
         self.cancel_action(caster);
-        true
+        WENT_OFF
     }
 
     fn crack_tame_the_beasts(&mut self, caster: Entity) {
@@ -286,9 +278,11 @@ impl World {
             return;
         };
         let ch = self.ringmaster.channels.remove(idx);
-        self.remove_modifiers_where(caster, crate::game::RemovalReason::Expired, |h| {
-            h.kind.effect_id() == EffectId::RINGMASTER_WHIP_CHANNEL
-        });
+        self.remove_effect(
+            caster,
+            crate::game::RemovalReason::Expired,
+            EffectId::RINGMASTER_WHIP_CHANNEL,
+        );
         if ch.cracked || !self.alive(caster) {
             return;
         }
@@ -308,13 +302,7 @@ impl World {
         for enemy in
             self.enemy_area_targets(caster, ch.center, crate::game::Radius::aoe(radius), true)
         {
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::TAME_THE_BEASTS,
-                enemy,
-                damage,
-                DamageKind::Magical,
-            );
+            self.magic_hit(caster, AbilityId::TAME_THE_BEASTS, enemy, damage);
             self.apply_ability_stat_mod(
                 enemy,
                 ModifierKind::state(EffectId::RINGMASTER_WHIP_FEAR, ModFlags::NONE),
@@ -329,13 +317,9 @@ impl World {
     // W — Escape Act
     // -------------------------------------------------------------------------
 
-    pub(crate) fn cast_escape_act(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let uc = self.validate_unit_cast(caster, AbilityId::ESCAPE_ACT, target, None, false)?;
+    pub(crate) fn cast_escape_act(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.team.get(uc.target) != self.team.get(caster) {
             return None;
         }
@@ -420,13 +404,7 @@ impl World {
         for enemy in
             self.enemy_area_targets(bx.caster, pos, crate::game::Radius::aoe(exp_radius), true)
         {
-            self.push_spell_hit(
-                Some(bx.caster),
-                AbilityId::ESCAPE_ACT,
-                enemy,
-                exp_dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(bx.caster, AbilityId::ESCAPE_ACT, enemy, exp_dmg);
         }
         let count = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.launch_daggers_count, lvl);
         let range = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.launch_daggers_range, lvl);
@@ -443,19 +421,11 @@ impl World {
     // E — Impalement Arts
     // -------------------------------------------------------------------------
 
-    pub(crate) fn cast_impalement_arts(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let (from, to, _) =
-            self.validate_point_cast(caster, AbilityId::IMPALEMENT_ARTS, target, None)?;
+    pub(crate) fn cast_impalement_arts(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, to, _) = self.point_aimed(cast)?;
         let adj = self.consume_ability_charge(caster, AbilityId::IMPALEMENT_ARTS)?;
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(caster);
         let (dx, dy, _) = unit_dir_milli(from, to, fallback);
         let range =
             self.ability_cast_range(caster, AbilityId::IMPALEMENT_ARTS, (level + 1) as u8, false);
@@ -494,22 +464,11 @@ impl World {
 
     fn apply_impalement_hit(&mut self, caster: Entity, victim: Entity, level: usize) {
         let impact = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.damage_impact, level);
-        self.push_spell_hit(
-            Some(caster),
-            AbilityId::IMPALEMENT_ARTS,
-            victim,
-            impact,
-            DamageKind::Magical,
-        );
+        self.magic_hit(caster, AbilityId::IMPALEMENT_ARTS, victim, impact);
         let slow_dur = self.lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.slow_duration, level);
         self.apply_ability_mod(
             victim,
-            ModifierKind::stat_mod(
-                EffectId::RINGMASTER_IMPALEMENT_SLOW,
-                self.laid_stat(EffectId::RINGMASTER_IMPALEMENT_SLOW, caster, level)
-                    .delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(EffectId::RINGMASTER_IMPALEMENT_SLOW, caster, level),
             Some(caster),
             AbilityId::IMPALEMENT_ARTS,
             Some(slow_dur),
@@ -548,12 +507,9 @@ impl World {
     // Shard — Spotlight
     // -------------------------------------------------------------------------
 
-    pub(crate) fn cast_spotlight(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((origin, center, side)) =
-            self.validate_point_cast(caster, AbilityId::SPOTLIGHT, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_spotlight(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (origin, center, side) = self.point_aimed(cast)?;
         let duration = self.lv_ticks(caster, &RINGMASTER_SPOTLIGHT_V.duration, 0);
         if self.ringmaster.spotlights.len() == MAX_SPOTLIGHTS {
             let evicted = self.ringmaster.spotlights.remove(0);
@@ -568,7 +524,7 @@ impl World {
             age: 0,
             contacts: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     /// The beams run to the zone's centre together, then sweep it in the shape of a rose: each
@@ -688,23 +644,13 @@ impl World {
     // R — Wheel of Wonder
     // -------------------------------------------------------------------------
 
-    pub(crate) fn cast_wheel_of_wonder(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, mut to, _)) =
-            self.validate_point_cast(caster, AbilityId::WHEEL_OF_WONDER, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_wheel_of_wonder(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, mut to, _) = self.point_aimed(cast)?;
         let minimum = rules::units(self.lv_int(caster, &RINGMASTER_WHEEL_V.min_range, level));
         if from.within(to, minimum) {
             let facing = if from == to {
-                self.transform
-                    .get(caster)
-                    .map_or(Angle::default(), |transform| transform.facing)
+                self.facing_of(caster)
             } else {
                 facing_towards(from, to)
             };
@@ -742,7 +688,7 @@ impl World {
             aura_targets: Vec::new(),
             knocked: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     fn explode_wheel(&mut self, wheel: &WheelBeacon) {
@@ -754,13 +700,7 @@ impl World {
             crate::game::Radius::aoe(wheel.radius),
             true,
         ) {
-            self.push_spell_hit(
-                Some(wheel.caster),
-                AbilityId::WHEEL_OF_WONDER,
-                enemy,
-                dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(wheel.caster, AbilityId::WHEEL_OF_WONDER, enemy, dmg);
         }
         self.end_wheel(wheel);
     }
@@ -924,9 +864,11 @@ impl World {
     }
 
     fn sync_souvenir_stack_modifier(&mut self, unit: Entity, charges: u8) {
-        self.remove_modifiers_where(unit, crate::game::RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == EffectId::RINGMASTER_SOUVENIR_CHARGES
-        });
+        self.remove_effect(
+            unit,
+            crate::game::RemovalReason::Replaced,
+            EffectId::RINGMASTER_SOUVENIR_CHARGES,
+        );
         if charges > 0 {
             self.apply_ability_mod(
                 unit,
@@ -964,10 +906,11 @@ impl World {
         true
     }
 
-    pub(crate) fn cast_funhouse_mirror(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_funhouse_mirror(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || !self.consume_souvenir_charge(caster, AbilityId::FUNHOUSE_MIRROR)
         {
-            return false;
+            return None;
         }
         if self.ringmaster.mirror_splits.len() == MAX_RINGMASTER_CHANNELS {
             let evicted = self.ringmaster.mirror_splits.remove(0);
@@ -992,7 +935,7 @@ impl World {
             land_tick: self.tick + duration,
         });
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     fn finish_mirror_split(&mut self, caster: Entity) {
@@ -1025,10 +968,7 @@ impl World {
             owner: caster,
             template_unit: caster,
             pos: spawn_pos,
-            facing: self
-                .transform
-                .get(caster)
-                .map_or(Angle::default(), |t| t.facing),
+            facing: self.facing_of(caster),
             dealt_bp: dealt_pct * 100,
             taken_bp: taken_pct * 100,
             item_potency: ItemPotency::from_percent(25),
@@ -1039,16 +979,13 @@ impl World {
         });
     }
 
-    pub(crate) fn cast_strongman_tonic(&mut self, caster: Entity, target: Target) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::STRONGMAN_TONIC, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_strongman_tonic(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let uc = self.unit_aimed(cast)?;
         if self.team.get(uc.target) != self.team.get(caster)
             || !self.consume_souvenir_charge(caster, AbilityId::STRONGMAN_TONIC)
         {
-            return false;
+            return None;
         }
         let hero_level = i32::from(self.level.get(caster).map_or(1, |l| l.0));
         let strength = {
@@ -1078,7 +1015,7 @@ impl World {
             false,
             false,
         );
-        true
+        WENT_OFF
     }
 
     pub(super) fn track_strongman_tonic(
@@ -1148,18 +1085,16 @@ impl World {
         );
     }
 
-    pub(crate) fn cast_whoopee_cushion(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_whoopee_cushion(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || !self.consume_souvenir_charge(caster, AbilityId::WHOOPEE_CUSHION)
         {
-            return false;
+            return None;
         }
         let (Some(origin), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
-            return false;
+            return None;
         };
-        let facing = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let facing = self.facing_of(caster);
         let dist = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.leap_distance, 0);
         let aim = point_ahead(origin, facing, rules::units(dist));
         let landed = self.resolve_landing_for(caster, aim).at;
@@ -1174,12 +1109,7 @@ impl World {
         self.spawn_ground_zone(GroundZone {
             period: Some(Period::of_ticks::<3>()),
             affect_enemies: true,
-            modifier: Some(ModifierKind::stat_mod(
-                EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW,
-                self.laid_stat(EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW, caster, 0)
-                    .delta,
-                ModFlags::NONE,
-            )),
+            modifier: Some(self.laid_mod(EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW, caster, 0)),
             modifier_ticks: linger,
             ..GroundZone::new(
                 caster,
@@ -1190,13 +1120,14 @@ impl World {
                 cloud_dur,
             )
         });
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn cast_summon_unicycle(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_summon_unicycle(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || !self.consume_souvenir_charge(caster, AbilityId::SUMMON_UNICYCLE)
         {
-            return false;
+            return None;
         }
         let dur = self.lv_ticks(caster, &RINGMASTER_SUMMON_UNICYCLE_V.mount_duration, 0);
         let grace =
@@ -1225,7 +1156,7 @@ impl World {
             mounted_tick: self.tick,
         });
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     #[inline(never)]
@@ -1262,9 +1193,11 @@ impl World {
     }
 
     fn clear_unicycle_modifier(&mut self, unit: Entity) {
-        if self.remove_modifiers_where(unit, crate::game::RemovalReason::Expired, |held| {
-            held.kind.effect_id() == EffectId::RINGMASTER_UNICYCLE
-        }) > 0
+        if self.remove_effect(
+            unit,
+            crate::game::RemovalReason::Expired,
+            EffectId::RINGMASTER_UNICYCLE,
+        ) > 0
         {
             self.ensure_stats(unit);
         }
@@ -1628,13 +1561,7 @@ impl World {
             );
         }
         if beat_dmg > 0 {
-            self.push_spell_hit(
-                Some(w.caster),
-                AbilityId::WHEEL_OF_WONDER,
-                enemy,
-                beat_dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(w.caster, AbilityId::WHEEL_OF_WONDER, enemy, beat_dmg);
         }
     }
 
@@ -1753,9 +1680,11 @@ impl World {
             self.ringmaster.wheels = wheels;
             self.ringmaster.souvenirs.retain(|s| s.unit != entity);
             self.set_souvenir_slot(entity, AbilityId::EMPTY_SOUVENIR);
-            self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == EffectId::RINGMASTER_SOUVENIR_CHARGES
-            });
+            self.remove_effect(
+                entity,
+                crate::game::RemovalReason::Teardown,
+                EffectId::RINGMASTER_SOUVENIR_CHARGES,
+            );
         }
     }
 }

@@ -4,14 +4,12 @@
 use dotaoss_core::heroes::wisp::data::WISP_TETHER;
 use dotaoss_core::heroes::wisp::{SPIRIT_SPACING_BRADS, SPIRITS_START, spirit_turn_brads};
 use dotaoss_core::{ModFlags, ModifierKind, StatDelta, isqrt64, per_tick, point_ahead, rules};
-use dotaoss_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2,
-};
+use dotaoss_proto::{AbilityId, Angle, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    Candidates, Entity, IdleState, InstantAttackSpec, Landed, Modifier, ModifierRuntime,
-    RemovalReason, World,
+    Candidates, CastCx, CastResult, Entity, IdleState, InstantAttackSpec, Landed, Modifier,
+    ModifierRuntime, RemovalReason, WENT_OFF, World, push_bounded,
 };
 use dotaoss_core::heroes::wisp::data::{
     WISP_OVERCHARGE_V, WISP_RELOCATE_V, WISP_SPIRITS_V, WISP_TETHER_V,
@@ -219,18 +217,12 @@ impl World {
     }
 
     /// Q — Tether: latches onto a friendly hero or creep.
-    pub(crate) fn cast_wisp_tether(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_wisp_tether(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let Target::Unit(id) = target else {
-            return false;
+            return None;
         };
-        let Some(ally) = self.of_wire(id) else {
-            return false;
-        };
+        let ally = self.of_wire(id)?;
         let valid_kind = self
             .kind
             .get(ally)
@@ -243,7 +235,7 @@ impl World {
             || !self.can_see_of(caster, ally)
             || self.blocks_ally_targeting(ally)
         {
-            return false;
+            return None;
         }
         let idx = level.min(3);
         let range = WISP_TETHER.cast_range.first().copied().unwrap_or(1600);
@@ -252,10 +244,10 @@ impl World {
             ally,
             rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
         ) {
-            return false;
+            return None;
         }
         self.apply_wisp_tether(caster, ally, idx);
-        true
+        WENT_OFF
     }
 
     fn apply_wisp_tether(&mut self, caster: Entity, ally: Entity, idx: usize) {
@@ -294,12 +286,7 @@ impl World {
         );
         self.apply_ability_mod(
             ally,
-            ModifierKind::stat_mod(
-                EffectId::WISP_TETHER_HASTE,
-                self.laid_stat(EffectId::WISP_TETHER_HASTE, caster, idx)
-                    .delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(EffectId::WISP_TETHER_HASTE, caster, idx),
             Some(caster),
             AbilityId::WISP_TETHER,
             None,
@@ -338,12 +325,13 @@ impl World {
     }
 
     /// Break Tether sub-ability.
-    pub(crate) fn cast_wisp_tether_break(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_wisp_tether_break(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.is_wisp_tethered(caster) {
-            return false;
+            return None;
         }
         self.break_wisp_tether(caster);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn break_wisp_tether(&mut self, caster: Entity) {
@@ -355,9 +343,7 @@ impl World {
         if let Some(pool) = self.mana.get_mut(caster) {
             pool.tether_restoration = None;
         }
-        self.remove_modifiers_where(caster, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == EffectId::WISP_TETHER
-        });
+        self.remove_effect(caster, RemovalReason::Teardown, EffectId::WISP_TETHER);
         if self.entities.contains(link.ally) {
             self.remove_stat_modifiers_where(link.ally, RemovalReason::Teardown, |h| {
                 h.source == Some(caster)
@@ -385,9 +371,10 @@ impl World {
     }
 
     /// Spirits summons a timed wave, or detonates the current passive orbit with Scepter.
-    pub(crate) fn cast_wisp_spirits(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_wisp_spirits(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let index = level.min(3);
         let passive = self.lv_int(caster, &WISP_SPIRITS_V.scepter_slow_pct, index) > 0;
@@ -407,7 +394,7 @@ impl World {
         if !passive {
             self.start_timed_spirits(caster, index);
         }
-        true
+        WENT_OFF
     }
 
     fn start_timed_spirits(&mut self, caster: Entity, index: usize) {
@@ -417,9 +404,7 @@ impl World {
         let count = self.lv_int(caster, &data.spirit_amount, index).clamp(1, 5) as u8;
         if self.wisp.spirits.len() >= MAX_WISP_SPIRITS {
             let old = self.wisp.spirits.remove(0);
-            self.remove_modifiers_where(old.caster, RemovalReason::Teardown, |held| {
-                held.kind.effect_id() == EffectId::WISP_SPIRITS
-            });
+            self.remove_effect(old.caster, RemovalReason::Teardown, EffectId::WISP_SPIRITS);
         }
         self.wisp.spirits.push(SpiritOrbit {
             pending_spawns: count - 1,
@@ -435,20 +420,18 @@ impl World {
         );
     }
 
-    pub(crate) fn toggle_wisp_spirits_in(&mut self, caster: Entity) -> bool {
-        let Some(orbit) = self.wisp.spirits.iter_mut().find(|s| s.caster == caster) else {
-            return false;
-        };
+    pub(crate) fn toggle_wisp_spirits_in(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let orbit = self.wisp.spirits.iter_mut().find(|s| s.caster == caster)?;
         orbit.direction = if orbit.direction == -1 { 0 } else { -1 };
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn toggle_wisp_spirits_out(&mut self, caster: Entity) -> bool {
-        let Some(orbit) = self.wisp.spirits.iter_mut().find(|s| s.caster == caster) else {
-            return false;
-        };
+    pub(crate) fn toggle_wisp_spirits_out(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let orbit = self.wisp.spirits.iter_mut().find(|s| s.caster == caster)?;
         orbit.direction = if orbit.direction == 1 { 0 } else { 1 };
-        true
+        WENT_OFF
     }
 
     fn explode_spirit_at(
@@ -472,13 +455,7 @@ impl World {
             candidates,
             true,
         ) {
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::WISP_SPIRITS,
-                enemy,
-                hero_dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(caster, AbilityId::WISP_SPIRITS, enemy, hero_dmg);
             if slow.move_speed_bp < 0
                 && slow_dur > 0
                 && self.is_hero_or_creep_hero(enemy)
@@ -536,9 +513,10 @@ impl World {
     }
 
     /// E — Overcharge: attack speed, spell amp, and % max-HP regen on Io and tethered ally.
-    pub(crate) fn cast_wisp_overcharge(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_wisp_overcharge(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let idx = level.min(3);
         let data = &WISP_OVERCHARGE_V;
@@ -569,53 +547,44 @@ impl World {
         if let Some(ally) = self.wisp_tether_ally(caster) {
             self.mirror_overcharge_to_ally(caster, ally);
         }
-        true
+        WENT_OFF
     }
 
     /// R — Relocate: global delayed teleport for Io and tethered allied hero with auto-return.
-    pub(crate) fn cast_wisp_relocate(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(origin) = self.pos(caster).filter(|_| !self.is_out_of_world(caster)) else {
-            return false;
-        };
+    pub(crate) fn cast_wisp_relocate(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let origin = self.pos(caster).filter(|_| !self.is_out_of_world(caster))?;
         let dest = if dotaoss_core::relocate_fountain_target(
             AbilityId::WISP_RELOCATE,
             &target,
             crate::game::wire_id(caster),
         ) {
-            let Some(side) = self.team.get(caster).copied() else {
-                return false;
-            };
+            let side = self.team.get(caster).copied()?;
             dotaoss_core::fountain_landing_aim(self.map, side)
         } else if let Target::Pos(pos) = target {
             pos
         } else {
-            return false;
+            return None;
         };
-        let Some(dest) = self.open_landing_for(caster, dest) else {
-            return false;
-        };
+        let dest = self.open_landing_for(caster, dest)?;
         let idx = level.min(2);
         let delay = self
             .lv_ticks(caster, &WISP_RELOCATE_V.cast_delay, idx)
             .max(1);
         self.wisp.relocates.retain(|r| r.caster != caster);
-        if self.wisp.relocates.len() >= MAX_WISP_RELOCATES {
-            self.wisp.relocates.remove(0);
-        }
-        self.wisp.relocates.push(RelocateState {
-            caster,
-            level: (idx + 1) as u8,
-            origin,
-            dest,
-            phase: 0,
-            ticks_left: delay,
-        });
-        true
+        push_bounded(
+            &mut self.wisp.relocates,
+            MAX_WISP_RELOCATES,
+            RelocateState {
+                caster,
+                level: (idx + 1) as u8,
+                origin,
+                dest,
+                phase: 0,
+                ticks_left: delay,
+            },
+        );
+        WENT_OFF
     }
 
     /// L25L talent (`special_bonus_unique_wisp_4`): Io attacks tethered ally's target at 50% dmg.
@@ -780,13 +749,7 @@ impl World {
             self.slow_tether_beam_enemy(link.caster, enemy, slow, slow_ticks);
             if beat > 0 {
                 link.last_beam_dmg_tick = self.tick;
-                self.push_spell_hit(
-                    Some(link.caster),
-                    AbilityId::WISP_TETHER,
-                    enemy,
-                    beat,
-                    DamageKind::Magical,
-                );
+                self.magic_hit(link.caster, AbilityId::WISP_TETHER, enemy, beat);
             }
         }
     }
@@ -976,13 +939,7 @@ impl World {
                 victim: enemy,
                 ready_at: self.tick.saturating_add(SPIRIT_CREEP_TOUCH_COOLDOWN),
             });
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::WISP_SPIRITS,
-                enemy,
-                damage,
-                DamageKind::Magical,
-            );
+            self.magic_hit(caster, AbilityId::WISP_SPIRITS, enemy, damage);
         }
     }
 

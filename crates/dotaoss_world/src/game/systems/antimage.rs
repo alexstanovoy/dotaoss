@@ -6,11 +6,11 @@ use dotaoss_core::{
     facing_towards, move_towards, point_ahead, rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+    AbilityId as Ab, Angle, DamageKind, EffectId as Ef, Fixed, Inflictor, UnitKind,
 };
 
 use crate::engine::Entity;
-use crate::game::{Hit, RemovalReason, UnitOrder, World};
+use crate::game::{CastCx, CastResult, Hit, RemovalReason, UnitOrder, WENT_OFF, World};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use dotaoss_core::heroes::antimage::data::{
@@ -27,11 +27,9 @@ impl World {
             .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == effect))
     }
 
-    pub(crate) fn cast_antimage_blink(&mut self, caster: Entity, lvl: usize, t: Target) -> bool {
-        let Some((from, raw, _)) = self.validate_point_cast(caster, Ab::ANTIMAGE_BLINK, t, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_antimage_blink(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (from, raw, _) = self.point_aimed(cast)?;
         let min_r = units(self.lv_int(caster, &BLINK_V.min_blink_range, lvl));
         let max_r = units(self.reach_of(
             caster,
@@ -50,9 +48,7 @@ impl World {
         } else {
             raw
         });
-        if self.blink_on_line(caster, from, aim).is_none() {
-            return false;
-        }
+        self.blink_on_line(caster, from, aim)?;
         let emp_ticks = self.lv_ticks(caster, &BLINK_V.empowered_mana_break_duration, lvl);
         if emp_ticks > 0 {
             let kind = Mk::stat_mod(Ef::EMPOWERED_MANA_BREAK, StatDelta::ZERO, ModFlags::NONE);
@@ -64,17 +60,18 @@ impl World {
                 Some(emp_ticks),
             );
         }
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn cast_counterspell(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_counterspell(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let dur = self.lv_ticks(caster, &CS_V.duration, lvl);
         let kind = Mk::stat_mod(Ef::COUNTERSPELL, StatDelta::ZERO, ModFlags::NONE);
         self.apply_ability_stat_mod(caster, kind, Some(caster), Ab::COUNTERSPELL, Some(dur));
-        true
+        WENT_OFF
     }
 
     pub(crate) fn on_counterspell_reflect(&mut self, am: Entity, attacker: Entity) {
@@ -135,10 +132,9 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_mana_void(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::MANA_VOID, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_mana_void(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         let stun_ticks = self.lv_ticks(caster, &MV_V.mana_void_ministun, lvl);
         let radius = self.lv_int(caster, &MV_V.mana_void_aoe_radius, lvl);
@@ -174,7 +170,7 @@ impl World {
                 ));
             }
         }
-        true
+        WENT_OFF
     }
 
     pub(crate) fn on_attack_landed_antimage(&mut self, by: Entity, on: Entity) {
@@ -204,9 +200,7 @@ impl World {
             let mut pct_milli = self.lv(src, &MB_V.mana_per_hit_pct, idx).0;
             if self.has_effect(by, Ef::EMPOWERED_MANA_BREAK) {
                 pct_milli += self.lv(src, &MB_V.empowered_max_burn_pct, idx).0;
-                self.remove_modifiers_where(by, RemovalReason::Consumed, |h| {
-                    h.kind.effect_id() == Ef::EMPOWERED_MANA_BREAK
-                });
+                self.remove_effect(by, RemovalReason::Consumed, Ef::EMPOWERED_MANA_BREAK);
                 let debuff_t = self.lv_ticks(src, &MB_V.empowered_mana_break_debuff_duration, idx);
                 if debuff_t > 0 && self.alive(on) {
                     let lock = Mk::stat_mod(

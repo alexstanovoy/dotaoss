@@ -5,6 +5,7 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{OwnerBoundedVec, Specimen, StateHash, TeardownPolicy};
+use crate::game::CastCx;
 use crate::game::owned_effect::MAX_CONTACTS;
 use crate::game::{
     Command, DeathGroup, Entity, Fnv, HeroBodyRole, Hit, Modifier, OwnedEffect, OwnedEffectRuntime,
@@ -461,7 +462,17 @@ fn blood_rite_survives_death_and_aegis_until_reset_or_despawn() {
         if has_aegis {
             hand_item(&mut fixture.world, owner, ItemId::AEGIS, 1);
         }
-        assert!(fixture.world.cast_blood_rite(owner, 0, Target::Pos(at)));
+        assert!(
+            fixture
+                .world
+                .cast_blood_rite(CastCx::at_level(
+                    owner,
+                    AbilityId::BLOOD_RITE,
+                    0,
+                    Target::Pos(at)
+                ))
+                .is_some()
+        );
         assert_eq!(fixture.world.owned_effects.records.blood_rites.len(), 1);
 
         fixture

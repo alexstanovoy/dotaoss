@@ -15,8 +15,8 @@ use super::cadence::period_of;
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Hit, IdleState, InstantAttackSpec, Landed, Modifier, ModifierAllegiance,
-    RemovalReason, World,
+    CastCx, CastResult, Hit, IdleState, InstantAttackSpec, Landed, Modifier, ModifierAllegiance,
+    RemovalReason, WENT_OFF, World, push_bounded,
 };
 use dotaoss_core::heroes::tiny::data::{
     TINY_AVALANCHE_V, TINY_GROW_V, TINY_TOSS_TREE_V, TINY_TOSS_V, TINY_TREE_CHANNEL_V,
@@ -104,18 +104,10 @@ impl World {
 
     /// Q — Avalanche: launches a rockslide to target point dealing 5 waves of Magical damage
     /// and micro-stunning non-debuff-immune enemies.
-    pub(crate) fn cast_tiny_avalanche(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_tiny_avalanche(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         let idx = lvl.min(3);
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::TINY_AVALANCHE, target, None)
-        else {
-            return false;
-        };
+        let (from, to, side) = self.point_aimed(cast)?;
         let radius = self.lv_int(caster, &TINY_AVALANCHE_V.radius, idx);
         let total_dmg = self.lv_int(caster, &TINY_AVALANCHE_V.avalanche_damage, idx);
         let tick_count = self
@@ -151,7 +143,7 @@ impl World {
         if travel_ticks == 0 {
             self.tick_tiny_avalanches();
         }
-        true
+        WENT_OFF
     }
 
     fn tick_tiny_avalanches(&mut self) {
@@ -206,12 +198,8 @@ impl World {
     /// W — Toss: grabs the nearest living unit within `grab_radius` and throws it to the target
     /// unit (or ground point with L20L `special_bonus_unique_tiny_5`), dealing landing AoE
     /// Magical damage (+ Grow bonus, + Shard bonus & slow) and 33% damage to buildings.
-    pub(crate) fn cast_tiny_toss(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_tiny_toss(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         if !self.alive(caster) {
             return None;
         }
@@ -373,9 +361,7 @@ impl World {
     }
 
     fn finish_toss_motion(&mut self, grabbed: Entity, at: Vec2) -> Vec2 {
-        self.remove_stat_modifiers_where(grabbed, RemovalReason::Removed, |held| {
-            held.kind.effect_id() == Ef::TINY_TOSS
-        });
+        self.remove_stat_effect(grabbed, RemovalReason::Removed, Ef::TINY_TOSS);
         let spec = crate::game::RelocateSpec {
             ends_motion: true,
             ..Default::default()
@@ -434,11 +420,7 @@ impl World {
     fn grow_land_slow(&self, caster: Entity) -> Option<(DeltaModifier, u32)> {
         let rank = usize::from(self.carried_level(caster, Ab::TINY_GROW).checked_sub(1)?);
         let ticks = self.lv_ticks(caster, &TINY_GROW_V.land_debuff_duration, rank);
-        let slow = Mk::stat_mod(
-            Ef::TINY_GROW_LAND_SLOW,
-            self.laid_stat(Ef::TINY_GROW_LAND_SLOW, caster, rank).delta,
-            ModFlags::NONE,
-        );
+        let slow = self.laid_mod(Ef::TINY_GROW_LAND_SLOW, caster, rank);
         (ticks > 0).then_some((slow, ticks))
     }
 
@@ -475,25 +457,19 @@ impl World {
 
     /// E — Tree Grab: fells a targeted standing tree within cast range and grants `attack_count`
     /// charges of `Ef::TINY_TREE_GRAB` (bonus damage, bonus attack range, cleave, building damage).
-    pub(crate) fn cast_tiny_tree_grab(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_tiny_tree_grab(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         if !self.alive(caster) || self.has_effect(caster, Ef::TINY_TREE_GRAB) {
-            return false;
+            return None;
         }
         let idx = lvl.min(3);
-        let Some(from) = self.pos(caster) else {
-            return false;
-        };
+        let from = self.pos(caster)?;
         let range = self.reach_of(caster, TINY_TREE_GRAB.cast_range[0]);
         let search_at = match target {
             Target::Pos(p) => p,
             Target::Unit(id) => self.of_wire(id).and_then(|u| self.pos(u)).unwrap_or(from),
             Target::None => from,
-            Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+            Target::Vector { .. } | Target::VectorUnit { .. } => return None,
         };
         let tree = self
             .trees
@@ -504,16 +480,12 @@ impl World {
                     .is_some_and(|spot| from.within(spot, rules::units(range)))
             })
             .or_else(|| self.trees.nearest(from, rules::units(range)));
-        let Some(tree) = tree else {
-            return false;
-        };
+        let tree = tree?;
         self.fell_tree(tree, caster);
         let count = self
             .lv_int(caster, &TINY_TREE_GRAB_V.attack_count, idx)
             .clamp(1, 20) as u16;
-        self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::TINY_TREE_GRAB
-        });
+        self.remove_effect(caster, RemovalReason::Replaced, Ef::TINY_TREE_GRAB);
         self.put_stat_modifier(
             caster,
             Modifier::from_delta(
@@ -532,33 +504,23 @@ impl World {
         if !self.tiny.tree_grab_held.contains(&caster) {
             self.tiny.tree_grab_held.push(caster);
         }
-        true
+        WENT_OFF
     }
 
     /// Sub-ability — Tree Throw (`tiny_toss_tree`): hurls the held tree at a target unit or point,
     /// consuming `Ef::TINY_TREE_GRAB` and splashing attack damage + bonus damage on impact.
-    pub(crate) fn cast_tiny_toss_tree(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_tiny_toss_tree(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         if !self.alive(caster) || !self.has_effect(caster, Ef::TINY_TREE_GRAB) {
-            return false;
+            return None;
         }
         let idx = lvl.min(3);
-        let Some((from, to, _)) =
-            self.validate_point_cast(caster, Ab::TINY_TOSS_TREE, target, None)
-        else {
-            return false;
-        };
+        let (from, to, _) = self.point_aimed(cast)?;
         let target_unit = match target {
             Target::Unit(id) => self.of_wire(id).filter(|&u| self.alive(u)),
             _ => None,
         };
-        self.remove_stat_modifiers_where(caster, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::TINY_TREE_GRAB
-        });
+        self.remove_stat_effect(caster, RemovalReason::Replaced, Ef::TINY_TREE_GRAB);
         self.start_tree_grab_cooldown(caster);
 
         let speed = self.lv_int(caster, &TINY_TOSS_TREE_V.speed, idx).max(1);
@@ -576,7 +538,7 @@ impl World {
             Ab::TINY_TOSS_TREE,
             has_shard,
         );
-        true
+        WENT_OFF
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -592,31 +554,29 @@ impl World {
         ability: Ab,
         apply_shard_slow: bool,
     ) {
-        if self.tiny.tree_throws.len() >= MAX_TREE_THROWS {
-            self.tiny.tree_throws.remove(0);
-        }
-        self.tiny.tree_throws.push(TreeThrowProj {
-            caster,
-            target_unit,
-            pos: from,
-            dest,
-            speed,
-            splash_radius,
-            bonus_damage,
-            ability,
-            apply_shard_slow,
-            ticks_left: 90,
-        });
+        push_bounded(
+            &mut self.tiny.tree_throws,
+            MAX_TREE_THROWS,
+            TreeThrowProj {
+                caster,
+                target_unit,
+                pos: from,
+                dest,
+                speed,
+                splash_radius,
+                bonus_damage,
+                ability,
+                apply_shard_slow,
+                ticks_left: 90,
+            },
+        );
     }
 
     /// Scepter — Tree Volley (`tiny_tree_channel`): channels up to 2.5s throwing nearby trees
     /// every 0.5s toward the target area, the first at once and none as the channel runs out.
-    pub(crate) fn tiny_tree_channel_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let (_, to, _) = self.validate_point_cast(caster, Ab::TINY_TREE_CHANNEL, target, None)?;
+    pub(crate) fn tiny_tree_channel_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (_, to, _) = self.point_aimed(cast)?;
         if !self.throw_one_volley_tree(caster, to) {
             return None;
         }
@@ -634,7 +594,7 @@ impl World {
             next_throw_tick: self.tick.saturating_add(interval),
             ends_at: self.tick.saturating_add(channel),
         });
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     pub(crate) fn tiny_tree_channel_holds(&mut self, caster: Entity, _target: Target) -> bool {
@@ -818,10 +778,7 @@ impl World {
             let splash_width = self.lv_int(attacker, &TINY_TREE_GRAB_V.splash_width, idx);
             let splash_dmg = dealt.percent(splash_pct).health();
             if splash_dmg > Fixed::ZERO {
-                let fallback = self
-                    .transform
-                    .get(attacker)
-                    .map_or(dotaoss_proto::Angle::default(), |t| t.facing);
+                let fallback = self.facing_of(attacker);
                 let (dx, dy, _) = unit_dir_milli(from, vpos, fallback);
                 let dir = Vec2::from_ints(dx, dy);
                 for other in self.enemies_in_cone(
@@ -874,9 +831,7 @@ impl World {
             }
         }
         if depleted {
-            self.remove_stat_modifiers_where(attacker, RemovalReason::Replaced, |h| {
-                h.kind.effect_id() == Ef::TINY_TREE_GRAB
-            });
+            self.remove_stat_effect(attacker, RemovalReason::Replaced, Ef::TINY_TREE_GRAB);
             self.start_tree_grab_cooldown(attacker);
         }
     }

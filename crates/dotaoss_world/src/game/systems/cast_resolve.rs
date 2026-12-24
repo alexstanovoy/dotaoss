@@ -253,7 +253,8 @@ impl World {
             self.planar_redirect = Some((caster, ability));
             self.planar_item_redirect = true;
         }
-        (hooks.on_blocked)(self, caster, target);
+        let cast = crate::game::CastCx::of(self, caster, ability, target);
+        (hooks.on_blocked)(self, cast);
         (self.planar_redirect, self.planar_item_redirect) = outer;
     }
 

@@ -2,19 +2,20 @@
 //! Depth Shroud (Shard), Essence Shift (Innate), and Shadow Dance (Barracuda + Active).
 
 use dotaoss_core::{AbilityValue, ModifierKind, UnitTargets, kind_def, move_towards, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Team, Vec2};
 
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    AreaQuery, CooldownAdjust, DepthShroudCloud, Dispel, DispelPower, Landed, Pierce, SlarkState,
-    UnitOrder, World,
+    AreaQuery, CastCx, CastResult, DepthShroudCloud, Dispel, DispelPower, Landed, Pierce,
+    SlarkState, UnitOrder, WENT_OFF, World,
 };
 
 impl World {
-    pub(crate) fn cast_dark_pact(&mut self, c: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_dark_pact(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level);
         if !self.alive(c) {
-            return false;
+            return None;
         }
         let total = self.tal_i32(c, rules::DARK_PACT_TOTAL_DAMAGE_VALUE, lvl);
         let rad = self
@@ -23,10 +24,11 @@ impl World {
             .max(0) as u16;
         let kind = SlarkState::dark_pact_mod(total, rad);
         self.put_mod(c, kind, c, AbilityId::DARK_PACT, None);
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn cast_pounce(&mut self, c: Entity, lvl: usize) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_pounce(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level);
         let (at, facing, scepter) = (
             self.pos(c)?,
             self.transform.get(c)?.facing,
@@ -49,10 +51,9 @@ impl World {
         Some(adjust)
     }
 
-    pub(crate) fn cast_saltwater_shiv(&mut self, c: Entity, lvl: usize, target: Target) -> bool {
-        let Some(st) = self.stats.get(c).copied() else {
-            return false;
-        };
+    pub(crate) fn cast_saltwater_shiv(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, target) = (cast.caster, cast.level, cast.target);
+        let st = self.stats.get(c).copied()?;
         let range = self.ability_cast_range(c, AbilityId::SALTWATER_SHIV, (lvl + 1) as u8, false);
         let Some((on, false)) = self.resolve_ability_unit_target(
             c,
@@ -61,7 +62,7 @@ impl World {
             Some(range),
             false,
         ) else {
-            return false;
+            return None;
         };
         if lvl > rules::SALTWATER_SHIV_MS_STEAL.len()
             || !self.attack_ready(c)
@@ -69,7 +70,7 @@ impl World {
             || self.disarmed(c)
             || !self.open_to_attack_from(c, on)
         {
-            return false;
+            return None;
         }
         self.set_orb_attack_cooldown(c);
         let hits_before = self.hits.len();
@@ -99,7 +100,7 @@ impl World {
                 proj.inflictor = Some(Inflictor::Ability(AbilityId::SALTWATER_SHIV));
             }
         }
-        true
+        WENT_OFF
     }
 
     pub(crate) fn apply_saltwater_shiv(&mut self, c: Entity, v: Entity, lvl: usize) {
@@ -230,9 +231,10 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_shadow_dance(&mut self, c: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_shadow_dance(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level);
         if !self.alive(c) {
-            return false;
+            return None;
         }
         let dur = self.tal_ticks(c, rules::SHADOW_DANCE_DURATION_VALUE, lvl);
         let bonus_as = self
@@ -246,15 +248,12 @@ impl World {
             Some(dur),
         );
         self.ensure_stats(c);
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn cast_depth_shroud(&mut self, c: Entity, target: Target) -> bool {
-        let Some((_, at, team)) =
-            self.validate_point_cast(c, AbilityId::DEPTH_SHROUD, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_depth_shroud(&mut self, cast: CastCx) -> CastResult {
+        let c = cast.caster;
+        let (_, at, team) = self.point_aimed(cast)?;
         let cloud = DepthShroudCloud {
             owner: c,
             team,
@@ -269,7 +268,7 @@ impl World {
         };
         self.register_owned_record(cloud);
         self.apply_shroud_aura(cloud);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn on_neutral_damage_slark(&mut self, felt: &[Landed]) {
@@ -386,7 +385,7 @@ impl World {
                     Pierce::NoBkb,
                 )) {
                     if self.spell_can_hit(ab, v) {
-                        self.push_spell_hit(Some(c), ab, v, i32::from(edmg), DamageKind::Magical);
+                        self.magic_hit(c, ab, v, i32::from(edmg));
                     }
                 }
             }

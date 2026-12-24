@@ -15,7 +15,7 @@ use dotaoss_proto::{
 
 use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, IdleState, RemovalReason, World};
+use crate::game::{CastCx, CastResult, Entity, IdleState, RemovalReason, WENT_OFF, World};
 use dotaoss_core::heroes::abyssal_underlord::data::{
     ABYSSAL_UNDERLORD_ATROPHY_AURA_V, ABYSSAL_UNDERLORD_DARK_PORTAL_V,
     ABYSSAL_UNDERLORD_FIRESTORM_V, ABYSSAL_UNDERLORD_PIT_OF_MALICE_V,
@@ -117,33 +117,29 @@ fn dist_units(a: Vec2, b: Vec2) -> i32 {
 
 impl World {
     /// Q — Firestorm: multi-wave Magical AoE + max-HP% Magical burn (Shard allows allied unit target).
-    pub(crate) fn cast_firestorm(&mut self, ul: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_firestorm(&mut self, cast: CastCx) -> CastResult {
+        let (ul, lvl, target) = (cast.caster, cast.level, cast.target);
         let d = &ABYSSAL_UNDERLORD_FIRESTORM_V;
         let can_target_units = self.lv_int(ul, &d.can_target_units, lvl) > 0;
         let follow = match target {
             Target::Unit(id) => {
                 if !can_target_units {
-                    return false;
+                    return None;
                 }
-                let Some(ally) = self.of_wire(id).filter(|&u| self.alive(u)) else {
-                    return false;
-                };
+                let ally = self.of_wire(id).filter(|&u| self.alive(u))?;
                 let follows = self
                     .kind
                     .get(ally)
                     .is_some_and(|&kind| kind_def(kind).struck_by_area_spells);
                 if self.team.get(ally) != self.team.get(ul) || !follows {
-                    return false;
+                    return None;
                 }
                 Some(ally)
             }
             Target::Pos(_) => None,
-            _ => return false,
+            _ => return None,
         };
-        let Some((_from, to, side)) = self.validate_point_cast(ul, Ab::FIRESTORM, target, None)
-        else {
-            return false;
-        };
+        let (_from, to, side) = self.point_aimed(cast)?;
 
         let total_waves = (self.lv_int(ul, &d.wave_count, lvl).max(1)
             + self.lv_int(ul, &d.shard_wave_count_bonus, lvl).max(0))
@@ -170,7 +166,7 @@ impl World {
                 next_wave_in: interval,
             });
         }
-        true
+        WENT_OFF
     }
 
     fn evict_excess_firestorms(&mut self, owner: Entity) {
@@ -217,7 +213,7 @@ impl World {
         for enemy in self.enemy_area_targets(owner, center, crate::game::Radius::aoe(radius), true)
         {
             if wave_dmg > 0 {
-                self.push_spell_hit(Some(owner), Ab::FIRESTORM, enemy, wave_dmg, Dk::Magical);
+                self.magic_hit(owner, Ab::FIRESTORM, enemy, wave_dmg);
             }
             if burn_milli > 0 && burn_dur > 0 && self.kind.get(enemy) != Some(&UnitKind::Roshan) {
                 let max_hp = self.stats.get(enemy).map_or(0, |s| s.max_hp.to_int());
@@ -258,13 +254,11 @@ impl World {
     }
 
     /// W — Pit of Malice: conjures a ground zone repeatedly rooting and damaging enemies.
-    pub(crate) fn cast_pit_of_malice(&mut self, ul: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_from, to, side)) = self.validate_point_cast(ul, Ab::PIT_OF_MALICE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_pit_of_malice(&mut self, cast: CastCx) -> CastResult {
+        let (ul, lvl) = (cast.caster, cast.level);
+        let (_from, to, side) = self.point_aimed(cast)?;
         self.spawn_pit_of_malice(ul, side, lvl, to);
-        true
+        WENT_OFF
     }
 
     fn spawn_pit_of_malice(&mut self, owner: Entity, team: Team, lvl: usize, center: Vec2) {
@@ -347,19 +341,20 @@ impl World {
                 Some(root_dur),
             );
             if dmg > 0 {
-                self.push_spell_hit(Some(pit.owner), Ab::PIT_OF_MALICE, enemy, dmg, Dk::Magical);
+                self.magic_hit(pit.owner, Ab::PIT_OF_MALICE, enemy, dmg);
             }
             self.ensure_stats(enemy);
         }
     }
 
     /// R — Fiend's Gate: opens a two-way global portal pair for allied heroes.
-    pub(crate) fn cast_dark_portal(&mut self, ul: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_dark_portal(&mut self, cast: CastCx) -> CastResult {
+        let (ul, lvl, target) = (cast.caster, cast.level, cast.target);
         let (Some(from), Some(side)) = (self.pos(ul), self.team.get(ul).copied()) else {
-            return false;
+            return None;
         };
         if !self.alive(ul) {
-            return false;
+            return None;
         }
         let d = &ABYSSAL_UNDERLORD_DARK_PORTAL_V;
         let min_dist = self.lv_int(ul, &d.minimum_distance, lvl);
@@ -369,7 +364,7 @@ impl World {
             Target::Unit(id) if self.of_wire(id) == Some(ul) => {
                 self.fiends_gate_fountain(ul, side, lvl)
             }
-            _ => return false,
+            _ => return None,
         };
         let dest = clamp_to_map(raw_to);
         let entry = clamp_to_map(point_ahead(from, facing_towards(from, dest), r::units(120)));
@@ -377,10 +372,10 @@ impl World {
             self.open_landing_for(ul, entry),
             self.open_landing_for(ul, dest),
         ) else {
-            return false;
+            return None;
         };
         if dist_units(entry, exit) < min_dist {
-            return false;
+            return None;
         }
         self.open_fiends_gate(ul, side, lvl, entry, exit);
         if self.lv_int(ul, &d.spawn_pit_on_cast, lvl) > 0
@@ -388,7 +383,7 @@ impl World {
         {
             self.spawn_pit_of_malice(ul, side, usize::from(pit_rank), exit);
         }
-        true
+        WENT_OFF
     }
 
     fn fiends_gate_fountain(&self, caster: Entity, side: Team, level: usize) -> Vec2 {
@@ -665,9 +660,7 @@ impl World {
                 Some(max_exp.saturating_sub(self.tick).max(1)),
             );
         } else {
-            self.remove_modifiers_where(owner, RemovalReason::Expired, |m| {
-                m.kind.effect_id() == Ef::ATROPHY_AURA_DAMAGE
-            });
+            self.remove_effect(owner, RemovalReason::Expired, Ef::ATROPHY_AURA_DAMAGE);
         }
         self.ensure_stats(owner);
     }
@@ -708,11 +701,7 @@ impl World {
         for (owner, lvl, pos) in aura_holders {
             let idx = usize::from(lvl - 1).min(3);
             let radius = self.lv_int(owner, &aura_data.radius, idx);
-            let debuff = Mk::stat_mod(
-                Ef::ATROPHY_AURA_DEBUFF,
-                self.laid_stat(Ef::ATROPHY_AURA_DEBUFF, owner, idx).delta,
-                ModFlags::NONE,
-            );
+            let debuff = self.laid_mod(Ef::ATROPHY_AURA_DEBUFF, owner, idx);
             for enemy in
                 self.enemy_area_targets(owner, pos, crate::game::Radius::aoe(radius), false)
             {
@@ -820,13 +809,7 @@ impl World {
             ) {
                 if !hit_units.contains(&enemy) {
                     hit_units.push(enemy);
-                    self.push_spell_hit(
-                        Some(portal.owner),
-                        Ab::DARK_PORTAL,
-                        enemy,
-                        dps,
-                        Dk::Magical,
-                    );
+                    self.magic_hit(portal.owner, Ab::DARK_PORTAL, enemy, dps);
                 }
             }
         }

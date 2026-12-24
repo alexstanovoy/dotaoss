@@ -2,19 +2,26 @@
 
 use dotaoss_core::{Buff, ModifierKind as Mk, Stat, rules as r};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind, EffectId, Fixed, Inflictor, Team, UnitKind, Vec2,
 };
 
 use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, Hit, Modifier, Pierce, Radius, TrackingPayload as Tp, TrackingProjectile as Proj,
-    World, disabled_in,
+    AreaQuery, CastCx, CastResult, Hit, Modifier, Pierce, Radius, TrackingPayload as Tp,
+    TrackingProjectile as Proj, WENT_OFF, World, disabled_in, plain,
 };
 
 impl World {
     pub(crate) fn is_death_seeker_hidden(&self, unit: Entity) -> bool {
         self.wears(unit, Mk::DeathSeekerHide)
+    }
+
+    /// Q: Death Pulse, from where he stands.
+    pub(crate) fn cast_death_pulse(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let origin = self.pos(caster).filter(|_| self.alive(caster))?;
+        plain(self.emit_death_pulse(caster, cast.level, origin))
     }
 
     pub(crate) fn emit_death_pulse(&mut self, caster: Entity, level: usize, origin: Vec2) -> bool {
@@ -76,14 +83,15 @@ impl World {
         if ally {
             self.heal_from_ability(proj.owner, t, ab, Fixed::from_int(heal));
         } else if !self.is_spell_blocked(t, false) && damage > 0 {
-            self.push_spell_hit(Some(proj.owner), ab, t, damage, DamageKind::Magical);
+            self.magic_hit(proj.owner, ab, t, damage);
         }
     }
 
-    pub(crate) fn cast_ghost_shroud(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_ghost_shroud(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         assert!(level <= r::GHOST_SHROUD_DURATION.len());
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let slow = self
             .talented(caster, r::GHOST_SHROUD_SLOW_VALUE, level)
@@ -101,14 +109,15 @@ impl World {
             level,
         ));
         self.apply_ability_stat_mod(caster, kind, Some(caster), Ab::GHOST_SHROUD, dur);
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn cast_reapers_scythe(&mut self, caster: Entity, level: usize, t: Target) -> bool {
+    pub(crate) fn cast_reapers_scythe(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, t) = (cast.caster, cast.level.min(2), cast.target);
         assert!(level < r::REAPERS_SCYTHE_HP_PER_KILL.len());
         let (ab, rng) = (Ab::REAPERS_SCYTHE, Some(r::REAPERS_SCYTHE_RANGE));
         let Some((on, false)) = self.resolve_ability_unit_target(caster, ab, t, rng, false) else {
-            return false;
+            return None;
         };
         let per_hp = self
             .talented(caster, r::REAPERS_SCYTHE_DAMAGE_PER_HP_VALUE, level)
@@ -127,7 +136,7 @@ impl World {
             ab,
             Some(r::REAPERS_SCYTHE_DEBUFF_TICKS),
         );
-        true
+        WENT_OFF
     }
 
     pub(crate) fn tick_reapers_scythe(&mut self, entity: Entity, m: Modifier) {
@@ -219,24 +228,23 @@ impl World {
         self.apply_ability_mod(necro, kind, Some(necro), Ab::SADIST, Some(dur));
     }
 
-    pub(crate) fn cast_death_seeker(&mut self, caster: Entity, target: Target) -> bool {
+    pub(crate) fn cast_death_seeker(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let ab = Ab::DEATH_SEEKER;
-        let Some(cast) = self.validate_unit_cast(caster, ab, target, None, false) else {
-            return false;
-        };
+        let aimed = self.validate_unit_cast(caster, ab, target, None, false)?;
         // The Shard grants a cast even at rank zero. Only a learned Pulse can carry the caster.
         let level = self.carried_level(caster, Ab::DEATH_PULSE);
         if level == 0 {
-            return true;
+            return WENT_OFF;
         }
         let arrival = crate::game::WaveArrival::DeathSeeker {
-            target: cast.target,
+            target: aimed.target,
             level,
             reflected: self.item_wave_c.reflecting,
         };
         self.spawn_ground_missile(
             caster,
-            (cast.from, cast.to, cast.side),
+            (aimed.from, aimed.to, aimed.side),
             ab,
             r::DEATH_SEEKER_SPEED,
             self.tick,
@@ -245,7 +253,7 @@ impl World {
         self.apply_ability_mod(caster, Mk::DeathSeekerHide, Some(caster), ab, None);
         self.forget_walk(caster);
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn release_death_seeker(&mut self, necro: Entity, at: Vec2) {

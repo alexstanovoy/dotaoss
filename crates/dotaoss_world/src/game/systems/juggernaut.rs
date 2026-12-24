@@ -6,14 +6,14 @@ use dotaoss_core::{
     rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RejectReason,
-    RelocationCause, Target,
+    AbilityId as Ab, Angle, EffectId as Ef, Fixed, Inflictor, RejectReason, RelocationCause, Target,
 };
 
 use super::cadence::{self, period_of};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    Dispel, DispelPower, IdleState, InstantAttackSpec, Landed, RemovalReason, World,
+    CastCx, CastResult, Dispel, DispelPower, IdleState, InstantAttackSpec, Landed, RemovalReason,
+    WENT_OFF, World,
 };
 use dotaoss_core::heroes::juggernaut::data::{
     JUGGERNAUT_BLADE_DANCE_V as BLADE_DANCE_V, JUGGERNAUT_BLADE_FURY_V as BLADE_FURY_V,
@@ -75,9 +75,10 @@ impl World {
     /// Q — Blade Fury: applies a Basic Dispel, grants Debuff Immunity + 80% magic resistance,
     /// deals Magical damage every 0.2s in a 260 radius, and applies a Basic Dispel when it ends.
     /// With Scepter he may attack during the spin, at 75% damage and Item Potency.
-    pub(crate) fn cast_blade_fury(&mut self, jugg: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_blade_fury(&mut self, cast: CastCx) -> CastResult {
+        let (jugg, lvl) = (cast.caster, cast.level);
         if !self.alive(jugg) || self.has_omnislash(jugg) {
-            return false;
+            return None;
         }
         if let Some(action) = self.action.get_mut(jugg)
             && matches!(action.state, crate::game::ActionState::Attack { .. })
@@ -114,16 +115,14 @@ impl World {
         );
         // Dota's spin strikes in the cast's own tick, then every beat: 25 blows in the 5 s.
         self.blade_fury_blow(jugg, tick_damage, radius);
-        true
+        WENT_OFF
     }
 
     /// W — Healing Ward: summons a movable Healing Ward for 25s (1 hero hit to kill, 2 with Shard)
     /// emitting a 400-radius percentage max-HP heal aura that lingers for 2.5s.
-    pub(crate) fn cast_healing_ward(&mut self, jugg: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_, to, _)) = self.validate_point_cast(jugg, Ab::HEALING_WARD, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_healing_ward(&mut self, cast: CastCx) -> CastResult {
+        let (jugg, lvl) = (cast.caster, cast.level);
+        let (_, to, _) = self.point_aimed(cast)?;
         let hits = self
             .lv_int(jugg, &HEALING_WARD_V.healing_ward_hits_to_kill_tooltip, lvl)
             .max(1) as u16;
@@ -137,7 +136,7 @@ impl World {
             Some(hits),
             1,
         );
-        true
+        WENT_OFF
     }
 
     /// E — Blade Dance L25 talent (`+40% Blade Dance Lifesteal`): heals Juggernaut on critical hits.
@@ -224,9 +223,7 @@ impl World {
             if stacks == 0 {
                 continue;
             }
-            self.remove_stat_modifiers_where(u, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::BLADEFORM
-            });
+            self.remove_stat_effect(u, RemovalReason::Consumed, Ef::BLADEFORM);
             let dur = self.lv_ticks(u, &BLADEFORM_V.linger_duration, 0).max(1);
             let per_stack = self.laid_stat(Ef::BLADEFORM, u, 0).delta;
             self.apply_ability_stat_mod(
@@ -245,18 +242,16 @@ impl World {
         }
     }
 
-    pub(crate) fn on_cast_omnislash(
-        &mut self,
-        jugg: Entity,
-        target: Target,
-    ) -> Option<crate::game::CooldownAdjust> {
+    pub(crate) fn on_cast_omnislash(&mut self, cast: CastCx) -> CastResult {
+        let (jugg, target) = (cast.caster, cast.target);
         let lvl = crate::game::level_of(self, jugg, Ab::OMNISLASH);
         crate::game::plain(self.cast_omnislash(jugg, lvl, target))
     }
 
     /// Linken's Sphere blocks Omnislash's initial slash on cast, while Juggernaut still enters
     /// Omnislash and continues slashing after one attack interval (Dota 7.42a build 6997).
-    pub(crate) fn on_blocked_omnislash(&mut self, jugg: Entity, target: Target) {
+    pub(crate) fn on_blocked_omnislash(&mut self, cast: CastCx) {
+        let (jugg, target) = (cast.caster, cast.target);
         if !self.alive(jugg) || self.has_blade_fury(jugg) {
             return;
         }
@@ -452,13 +447,7 @@ impl World {
         for enemy in
             self.enemy_area_targets(unit, at, crate::game::Radius::aoe(i32::from(radius)), false)
         {
-            self.push_spell_hit(
-                Some(unit),
-                Ab::BLADE_FURY,
-                enemy,
-                i32::from(tick_damage),
-                Dk::Magical,
-            );
+            self.magic_hit(unit, Ab::BLADE_FURY, enemy, i32::from(tick_damage));
         }
     }
 

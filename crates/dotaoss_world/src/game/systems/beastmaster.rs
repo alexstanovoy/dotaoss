@@ -17,7 +17,10 @@ use dotaoss_core::{
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, Hit, HitEffect, IdleState, Landed, Modifier, Prefer, UnitCast, World};
+use crate::game::{
+    CastCx, CastResult, Entity, Hit, HitEffect, IdleState, Landed, Modifier, Prefer, UnitCast,
+    WENT_OFF, World,
+};
 
 /// Hard per-owner cap on active Scepter Thunderhides.
 pub(crate) const MAX_THUNDERHIDES_PER_OWNER: usize = 1;
@@ -153,19 +156,16 @@ impl World {
     /// Q — Wild Axes: throws 2 curving boomerang axes felling trees, dealing Magical damage
     /// (hits BKB'd enemies mitigated by MR) and stacking `WILD_AXES_AMP` incoming damage amp
     /// from Beastmaster and his units.
-    pub(crate) fn cast_wild_axes(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_wild_axes(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if self.beastmaster.axes.len() + 2 > MAX_WILD_AXES
             || (self
                 .has_talent_key_for(caster, "special_bonus_unique_beastmaster_wild_axe_cooldown")
                 && self.beastmaster.axes.iter().any(|axe| axe.owner == caster))
         {
-            return false;
+            return None;
         }
-        let Some((origin, aim, team)) =
-            self.validate_point_cast(caster, AbilityId::WILD_AXES, target, None)
-        else {
-            return false;
-        };
+        let (origin, aim, team) = self.point_aimed(cast)?;
         let radius = self.lv_int(caster, &BEASTMASTER_WILD_AXES_V.radius, level);
         let spread = self.lv_int(caster, &BEASTMASTER_WILD_AXES_V.spread, level);
         let max_range = self
@@ -207,14 +207,13 @@ impl World {
                 hit: Vec::new(),
             });
         }
-        true
+        WENT_OFF
     }
 
     /// W — Call of the Wild: Razorback: summons a controllable Boar with Poison attack slow.
-    pub(crate) fn cast_summon_razorback(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(origin) = self.pos(caster) else {
-            return false;
-        };
+    pub(crate) fn cast_summon_razorback(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let origin = self.pos(caster)?;
         let lvl = level.min(RAZORBACK_UNITS.len() - 1);
         let dur = self.lv_ticks(caster, &BEASTMASTER_SUMMON_RAZORBACK_V.duration, lvl);
         let pos = clamp_to_map(Vec2 {
@@ -237,7 +236,7 @@ impl World {
             lvl,
         );
         self.raise_beast_damage(boar, damage);
-        true
+        WENT_OFF
     }
 
     /// Damage a talent gives a beast as it is summoned. Dota 7.42a (build 7029): a beast already
@@ -252,10 +251,9 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_summon_raptor(&mut self, caster: Entity, level: usize) -> bool {
-        if self.pos(caster).is_none() {
-            return false;
-        }
+    pub(crate) fn cast_summon_raptor(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        self.pos(caster)?;
         let data = &BEASTMASTER_SUMMON_RAPTOR_V;
         let level = level.min(RAPTOR_UNITS.len() - 1);
         let count = self
@@ -275,7 +273,7 @@ impl World {
                 self.beastmaster.eggs.push(egg);
             }
         }
-        true
+        WENT_OFF
     }
 
     fn hatch_raptor(&mut self, egg: RaptorEgg) {
@@ -320,13 +318,11 @@ impl World {
         })
     }
 
-    pub(crate) fn cast_summon_thunderhide(&mut self, caster: Entity, _level: usize) -> bool {
-        let Some(origin) = self
+    pub(crate) fn cast_summon_thunderhide(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let origin = self
             .pos(caster)
-            .filter(|_| self.castable_thunderhide(caster))
-        else {
-            return false;
-        };
+            .filter(|_| self.castable_thunderhide(caster))?;
         let cooldown = self.lv_ticks(
             caster,
             &BEASTMASTER_SUMMON_THUNDERHIDE_V.thunderhide_slam_spawn_cooldown,
@@ -363,7 +359,7 @@ impl World {
         });
         self.ensure_stats(entity);
         self.fill_pools(entity);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn cast_thunderhide_slam(&mut self, caster: Entity, target: Target) -> Option<bool> {
@@ -383,16 +379,9 @@ impl World {
     /// R — Primal Roar: BKB-piercing stun + Magical damage on primary target, knocking aside
     /// and slowing secondary enemies along the path (`resolve_landing_for`), and hasting
     /// Beastmaster and all his controlled units.
-    pub(crate) fn cast_primal_roar(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::PRIMAL_ROAR, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_primal_roar(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let stun_ticks = self.lv_ticks(caster, &BEASTMASTER_PRIMAL_ROAR_V.duration, level);
         let damage = self.lv_int(caster, &BEASTMASTER_PRIMAL_ROAR_V.damage, level);
 
@@ -415,19 +404,14 @@ impl World {
 
         self.primal_roar_push_secondaries(caster, level, uc);
         self.primal_roar_haste_allies(caster, level);
-        true
+        WENT_OFF
     }
 
     fn primal_roar_push_secondaries(&mut self, caster: Entity, level: usize, cast: UnitCast) {
         let data = &BEASTMASTER_PRIMAL_ROAR_V;
         let damage = self.lv_int(caster, &data.side_damage, level);
         let radius = self.lv_int(caster, &data.damage_radius, level);
-        let slow = ModifierKind::stat_mod(
-            EffectId::PRIMAL_ROAR_SLOW,
-            self.laid_stat(EffectId::PRIMAL_ROAR_SLOW, caster, level)
-                .delta,
-            ModFlags::NONE,
-        );
+        let slow = self.laid_mod(EffectId::PRIMAL_ROAR_SLOW, caster, level);
         let push_dist = self.lv_aoe(caster, &data.push_distance, level);
         let slow_ticks = self.lv_ticks(caster, &data.slow_duration, level);
         let push_ticks = self.lv_ticks(caster, &data.push_duration, level);
@@ -439,13 +423,7 @@ impl World {
             if enemy == cast.target || !self.reaches_hull(cast.from, enemy, distance) {
                 continue;
             }
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::PRIMAL_ROAR,
-                enemy,
-                damage,
-                DamageKind::Magical,
-            );
+            self.magic_hit(caster, AbilityId::PRIMAL_ROAR, enemy, damage);
             self.apply_ability_stat_mod(
                 enemy,
                 slow,
@@ -497,12 +475,7 @@ impl World {
             &BEASTMASTER_PRIMAL_ROAR_V.movement_speed_duration,
             level,
         );
-        let haste_mod = ModifierKind::stat_mod(
-            EffectId::PRIMAL_ROAR_SPEED,
-            self.laid_stat(EffectId::PRIMAL_ROAR_SPEED, caster, level)
-                .delta,
-            ModFlags::NONE,
-        );
+        let haste_mod = self.laid_mod(EffectId::PRIMAL_ROAR_SPEED, caster, level);
         let seat = self.owner.get(caster).copied();
         let owned: Vec<Entity> = self
             .entities
@@ -579,11 +552,7 @@ impl World {
         );
         self.apply_ability_stat_mod(
             on,
-            ModifierKind::stat_mod(
-                EffectId::BOAR_POISON,
-                self.laid_stat(EffectId::BOAR_POISON, owner, lvl).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(EffectId::BOAR_POISON, owner, lvl),
             Some(by),
             AbilityId::SUMMON_RAZORBACK,
             Some(dur),
@@ -1017,13 +986,7 @@ impl World {
         let data = &BEASTMASTER_SUMMON_RAPTOR_V;
         let damage = self.lv_int(raptor.owner, &data.dive_damage, level);
         let root = self.lv_ticks(raptor.owner, &data.dive_root_duration, level);
-        self.push_spell_hit(
-            Some(raptor.entity),
-            HAWK_DIVE,
-            victim,
-            damage,
-            DamageKind::Magical,
-        );
+        self.magic_hit(raptor.entity, HAWK_DIVE, victim, damage);
         self.apply_ability_stat_mod(
             victim,
             ModifierKind::state(EffectId::RAPTOR_ROOT, ModFlags::ROOTED),
@@ -1083,12 +1046,7 @@ impl World {
             );
             self.apply_ability_stat_mod(
                 enemy,
-                ModifierKind::stat_mod(
-                    EffectId::THUNDERHIDE_SLAM,
-                    self.laid_stat(EffectId::THUNDERHIDE_SLAM, hide.owner, 0)
-                        .delta,
-                    ModFlags::NONE,
-                ),
+                self.laid_mod(EffectId::THUNDERHIDE_SLAM, hide.owner, 0),
                 Some(hide.entity),
                 AbilityId::SUMMON_THUNDERHIDE,
                 Some(duration),

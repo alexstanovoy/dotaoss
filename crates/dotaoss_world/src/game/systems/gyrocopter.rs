@@ -5,13 +5,14 @@ use dotaoss_core::{
     Buff, ItemPotency, ModifierKind as Mk, Stat, kind_def, move_towards, per_tick, point_along,
     rules as r,
 };
-use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
-};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Inflictor, UnitKind, Vec2};
 
 use super::cadence::{beats, period_of};
 use crate::engine::Entity;
-use crate::game::{AreaQuery, CallDownStrike, HomingMissile, Landed, Pierce, Stats, World};
+use crate::game::{
+    AreaQuery, CallDownStrike, CastCx, CastResult, HomingMissile, Landed, Pierce, Stats, WENT_OFF,
+    World,
+};
 
 const MAX_AFTERBURNER: usize = 256;
 const MISSILE_HIT_RAD: i32 = 32;
@@ -27,7 +28,7 @@ fn dist_sq(a: Vec2, b: Vec2) -> i64 {
 
 impl World {
     fn ghit(&mut self, src: Entity, ab: Ab, on: Entity, dmg: i32) {
-        self.push_spell_hit(Some(src), ab, on, dmg, Dk::Magical);
+        self.magic_hit(src, ab, on, dmg);
     }
 
     fn gmod(
@@ -42,9 +43,10 @@ impl World {
     }
 
     /// Casts Rocket Barrage (immediate, 3.0s duration, 10 rockets/s = 30 rockets on dt=3..=90).
-    pub(crate) fn cast_rocket_barrage(&mut self, src: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_rocket_barrage(&mut self, cast: CastCx) -> CastResult {
+        let (src, lvl) = (cast.caster, cast.level);
         if !self.alive(src) {
-            return false;
+            return None;
         }
         let damage = self
             .talented(src, r::ROCKET_BARRAGE_DAMAGE_VALUE, lvl)
@@ -57,7 +59,7 @@ impl World {
         // +1 tick so the final 30th rocket fires at exact dt = 90 before expiry in tick_gear.
         let dur = Some(r::ROCKET_BARRAGE_DURATION_TICKS + 1);
         self.gmod(src, mk, src, Ab::ROCKET_BARRAGE, dur);
-        true
+        WENT_OFF
     }
 
     /// Ticks an active Rocket Barrage modifier every `0.1s` (`3` ticks) on `dt = 3, 6, ..., 90`.
@@ -92,15 +94,16 @@ impl World {
     }
 
     /// Casts Homing Missile: spawns a destroyable tracking missile unit (`3` hero hits).
-    pub(crate) fn cast_homing_missile(&mut self, src: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_homing_missile(&mut self, cast: CastCx) -> CastResult {
+        let (src, lvl, target) = (cast.caster, cast.level, cast.target);
         let ab = Ab::HOMING_MISSILE;
         let max_r = Some(r::HOMING_MISSILE_RANGE);
         let Some((on, false)) = self.resolve_ability_unit_target(src, ab, target, max_r, false)
         else {
-            return false;
+            return None;
         };
         let (Some(from), Some(side)) = (self.pos(src), self.team.get(src).copied()) else {
-            return false;
+            return None;
         };
         let dmg = self
             .talented(src, r::HOMING_MISSILE_DAMAGE_VALUE, lvl)
@@ -144,13 +147,14 @@ impl World {
             entity, src, side, on, cast_level, reflected, dmg, stun_ticks, shard, srad, self.tick,
         ));
         self.tell_unit_spawned(entity, Some(src), Some(Inflictor::Ability(ab)));
-        true
+        WENT_OFF
     }
 
     /// Casts Flak Cannon: grants `4/5/6/7` (+`3` L20R) split-attack charges for `12s` (undispellable).
-    pub(crate) fn cast_flak_cannon(&mut self, src: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_flak_cannon(&mut self, cast: CastCx) -> CastResult {
+        let (src, lvl) = (cast.caster, cast.level);
         if !self.alive(src) {
-            return false;
+            return None;
         }
         let n = self
             .talented(src, r::FLAK_CANNON_MAX_ATTACKS_VALUE, lvl)
@@ -165,7 +169,7 @@ impl World {
             Ab::FLAK_CANNON,
             Some(r::FLAK_CANNON_DURATION_TICKS),
         );
-        true
+        WENT_OFF
     }
 
     /// Consumes one Flak Cannon charge on a ranged attack and launches split projectiles.
@@ -215,11 +219,9 @@ impl World {
     }
 
     /// Casts Call Down: schedules `3` delayed aerial strikes (`2.0s`, `3.0s`, `4.0s`) spaced `500` apart.
-    pub(crate) fn cast_call_down(&mut self, src: Entity, lvl: usize, target: Target) -> bool {
-        let Some((from, c, side)) = self.validate_point_cast(src, Ab::CALL_DOWN, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_call_down(&mut self, cast: CastCx) -> CastResult {
+        let (src, lvl) = (cast.caster, cast.level.min(2));
+        let (from, c, side) = self.point_aimed(cast)?;
         let radius = self.ability_reach_units(src, Ab::CALL_DOWN, r::CALL_DOWN_RADIUS);
         let damage = r::CALL_DOWN_DAMAGE[lvl.min(r::CALL_DOWN_DAMAGE.len() - 1)];
         for index in 0..r::CALL_DOWN_TOTAL_STRIKES {
@@ -238,7 +240,7 @@ impl World {
                     + u16::from(index) * r::CALL_DOWN_STRIKE_DELAY_TICKS,
             });
         }
-        true
+        WENT_OFF
     }
 
     /// Advances all active Gyrocopter world state each tick.

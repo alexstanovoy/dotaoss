@@ -2,12 +2,13 @@
 //! and innate Unstable Current.
 
 use dotaoss_core::{AbilityValue, Buff, ModifierKind, Stat, isqrt64, kind_def, rules as r};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, UnitKind};
 
 use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, DelayedPlasmaField, Hit, Modifier, Pierce, PlasmaFieldRing, StaticLink, World,
+    AreaQuery, CastCx, CastResult, DelayedPlasmaField, Hit, Modifier, Pierce, PlasmaFieldRing,
+    StaticLink, WENT_OFF, World,
 };
 
 impl World {
@@ -44,13 +45,14 @@ impl World {
     }
 
     /// Casts Plasma Field: expanding/contracting ring (+ delayed L25 2nd ring at `-30%` damage).
-    pub(crate) fn cast_plasma_field(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_plasma_field(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         assert!(lvl <= r::PLASMA_FIELD_DAMAGE_MIN.len());
         let (Some(at), Some(side)) = (
             self.alive(caster).then(|| self.pos(caster)).flatten(),
             self.team.get(caster).copied(),
         ) else {
-            return false;
+            return None;
         };
         let slow_dt = self.rz_ticks(caster, r::PLASMA_FIELD_SLOW_DURATION_VALUE, lvl);
         let rad = self.ability_reach_units(caster, AbilityId::PLASMA_FIELD, r::PLASMA_FIELD_RADIUS);
@@ -61,20 +63,21 @@ impl World {
             let cut = self.rz_int(caster, r::PLASMA_FIELD_SECOND_RING_REDUCTION_VALUE, lvl);
             self.register_owned_record(base.second_ring(cut, delay));
         }
-        true
+        WENT_OFF
     }
 
     /// Casts Static Link on an enemy hero (pierces debuff immunity, undispellable).
-    pub(crate) fn cast_static_link(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_static_link(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         assert!(lvl <= r::STATIC_LINK_DRAIN_DURATION_TICKS.len());
         let ab = AbilityId::STATIC_LINK;
         let Some((on, false)) =
             self.resolve_ability_unit_target(caster, ab, target, Some(r::STATIC_LINK_RANGE), true)
         else {
-            return false;
+            return None;
         };
         if self.static_link_target(caster) == Some(on) {
-            return false;
+            return None;
         }
         for old in self.razor.take_links_of(caster) {
             self.finish_static_link(old);
@@ -96,15 +99,16 @@ impl World {
         );
         self.apply_static_link_mods(&link, None);
         self.razor.links.push(link);
-        true
+        WENT_OFF
     }
 
     /// Casts Eye of the Storm: 30s stacking storm cloud striking every `strike_interval`
     /// (first strike occurs after one full interval, not at `dt = 0`).
-    pub(crate) fn cast_eye_of_the_storm(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_eye_of_the_storm(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level.min(2));
         assert!(lvl < r::EYE_OF_THE_STORM_DAMAGE.len());
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let step = self
             .rz_ticks(caster, r::EYE_OF_THE_STORM_INTERVAL_VALUE, lvl)
@@ -129,7 +133,7 @@ impl World {
             )
             .with_cached_radius(Some(radius)),
         );
-        true
+        WENT_OFF
     }
 
     pub(crate) fn on_attack_landed_storm_surge(&mut self, by: Entity, on: Entity) {
@@ -298,7 +302,7 @@ impl World {
                 );
                 let pct = dotaoss_core::plasma_field_slow_pct(lvl, cur, ring.max_radius);
                 let ab = AbilityId::PLASMA_FIELD;
-                world.push_spell_hit(Some(ring.owner), ab, foe, dmg, DamageKind::Magical);
+                world.magic_hit(ring.owner, ab, foe, dmg);
                 world.slow(
                     foe,
                     ring.owner,

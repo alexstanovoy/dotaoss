@@ -8,7 +8,10 @@ use dotaoss_core::{
 use dotaoss_proto::{AbilityId, EventKind, Fixed, Target, Team};
 
 use super::teleport::TeleportKind;
-use crate::game::{Entity, Event, EventVisibility, Modifier, TwinGate, Warp, World, wire_id};
+use crate::game::{
+    CastCx, CastResult, Entity, Event, EventVisibility, Modifier, TwinGate, WENT_OFF, Warp, World,
+    wire_id,
+};
 
 impl World {
     /// Stands up a map's pair of Twin Gates, each facing as the map has it
@@ -57,29 +60,28 @@ impl World {
     /// `twin_gate_portal_warp` goes off: the channel begins at a gate whose
     /// pair stands, both gates glow, and what it cost is kept to be given
     /// back. A rooted caster never gets here (`ROOT_DISABLES`).
-    pub(crate) fn warp_begins(&mut self, caster: Entity, target: Target) -> bool {
+    pub(crate) fn warp_begins(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         if !self.can_teleport(caster) {
-            return false;
+            return None;
         }
         if let Some(gate) = self.unit_aimed_at(target)
             && self.fiends_gate_at(gate).is_some()
         {
             if !self.alive(caster) || !self.fiends_gate_in_reach(caster, gate) {
-                return false;
+                return None;
             }
             self.warp.insert(caster, Warp { gate, paid: 0 });
-            return true;
+            return WENT_OFF;
         }
-        let Some((gate, _)) = self.warp_gates(target) else {
-            return false;
-        };
+        let (gate, _) = self.warp_gates(target)?;
         let within = self.within_reach(caster, gate, rules::units(WARP_RANGE));
         if !self.alive(caster) || !within {
-            return false;
+            return None;
         }
         self.warp.insert(caster, Warp { gate, paid: 0 });
         self.light_gates(gate);
-        true
+        WENT_OFF
     }
 
     /// The mana a warp's cast actually took, once its cost is paid after the channel began:

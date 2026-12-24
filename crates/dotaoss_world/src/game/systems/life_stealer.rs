@@ -4,15 +4,16 @@
 use dotaoss_core::{Damage, ModFlags, ModifierKind as Mk, percent_to_bp, rules};
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, RelocationCause,
-    SlotId, Target, Team, UnitKind, Vec2,
+    SlotId, Team, UnitKind, Vec2,
 };
 
 use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
-    AbilityState, ActionState, Dispel, DispelPower, Errand, HudSlots, IdleState, InstantAttackSpec,
-    Landed, LaneAi, March, Modifier, NeutralAi, RemovalReason, SlotProvenance, UnitOrder, World,
+    AbilityState, ActionState, CastCx, CastResult, Dispel, DispelPower, Errand, HudSlots,
+    IdleState, InstantAttackSpec, Landed, LaneAi, March, Modifier, NeutralAi, RemovalReason,
+    SlotProvenance, UnitOrder, WENT_OFF, World,
 };
 use dotaoss_core::heroes::life_stealer::INFEST_DRAIN_PERIOD;
 use dotaoss_core::heroes::life_stealer::data::{
@@ -96,47 +97,39 @@ impl World {
     }
 
     /// Q — Rage: Basic Dispel + Debuff Immunity + +80% Magic Resistance + bonus move speed.
-    pub(crate) fn cast_rage(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_rage(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         let dur = self.lv_ticks(caster, &LIFE_STEALER_RAGE_V.duration, lvl);
         self.apply_ability_stat_mod(
             caster,
-            Mk::stat_mod(
-                Ef::RAGE,
-                self.laid_stat(Ef::RAGE, caster, lvl).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::RAGE, caster, lvl),
             Some(caster),
             Ab::RAGE,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// W — Open Wounds: decaying slow and allied attack/spell lifesteal against target.
-    pub(crate) fn cast_open_wounds(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::OPEN_WOUNDS, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_open_wounds(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if !self.hostile(caster, uc.target) {
-            return false;
+            return None;
         }
         let dur = self.lv_ticks(caster, &LIFE_STEALER_OPEN_WOUNDS_V.duration, lvl);
         self.apply_open_wounds(caster, uc.target, dur);
-        true
+        WENT_OFF
     }
 
     fn apply_open_wounds(&mut self, caster: Entity, target: Entity, dur: u32) {
         self.apply_ability_stat_mod(
             target,
-            Mk::stat_mod(
-                Ef::OPEN_WOUNDS,
-                self.laid_stat(Ef::OPEN_WOUNDS, caster, 0).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::OPEN_WOUNDS, caster, 0),
             Some(caster),
             Ab::OPEN_WOUNDS,
             Some(dur),
@@ -270,16 +263,15 @@ impl World {
     }
 
     /// R — Infest: enters an allied hero/creep, enemy/neutral creep, or (with Scepter) enemy hero.
-    pub(crate) fn cast_infest(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_infest(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         if self.is_infesting(caster) || self.life_stealer.infests.len() >= MAX_INFESTS {
-            return false;
+            return None;
         }
-        let Some(uc) = self.validate_unit_cast(caster, Ab::INFEST, target, None, true) else {
-            return false;
-        };
+        let uc = self.validate_unit_cast(caster, Ab::INFEST, target, None, true)?;
         let host = uc.target;
         if host == caster || self.is_infesting(host) || self.infest_controls_host(host) {
-            return false;
+            return None;
         }
         let hero_host = self.is_hero_or_creep_hero(host);
         let ordinary_creep = !hero_host
@@ -288,16 +280,14 @@ impl World {
                 .get(host)
                 .is_some_and(|&kind| is_creep_unit(kind) || kind == UnitKind::Summon);
         if !hero_host && !ordinary_creep {
-            return false;
+            return None;
         }
-        let Some(&host_team) = self.team.get(host) else {
-            return false;
-        };
+        let &host_team = self.team.get(host)?;
         let same_team = host_team == uc.side;
         let is_enemy_hero = !same_team && hero_host;
         let enemy_dur = self.lv_ticks(caster, &LIFE_STEALER_INFEST_V.infest_duration_enemy, lvl);
         if is_enemy_hero && (enemy_dur == 0 || self.is_debuff_immune(host)) {
-            return false;
+            return None;
         }
         if is_enemy_hero
             && !self.resolve_unit_spell_target(
@@ -307,7 +297,7 @@ impl World {
                 self.item_wave_c.reflecting,
             )
         {
-            return true;
+            return WENT_OFF;
         }
 
         let control = if ordinary_creep {
@@ -340,7 +330,7 @@ impl World {
             self.ensure_stats(host);
             self.drain_infested_creep(&link);
         }
-        true
+        WENT_OFF
     }
 
     fn begin_infest_host_control(
@@ -455,11 +445,7 @@ impl World {
         let level = usize::from(level);
         self.apply_ability_stat_mod(
             caster,
-            Mk::stat_mod(
-                Ef::INFEST,
-                self.laid_stat(Ef::INFEST, caster, level).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::INFEST, caster, level),
             Some(caster),
             Ab::INFEST,
             None,
@@ -518,8 +504,9 @@ impl World {
     }
 
     /// Sub-ability — Consume: emerges with an area damage burst and kills a controlled creep host.
-    pub(crate) fn cast_consume(&mut self, caster: Entity) -> bool {
-        let Some(rider) = self.life_stealer.infests.iter().find_map(|link| {
+    pub(crate) fn cast_consume(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let rider = self.life_stealer.infests.iter().find_map(|link| {
             if link.caster == caster
                 || (link.host == caster
                     && link.control.is_some_and(|control| {
@@ -531,11 +518,9 @@ impl World {
             } else {
                 None
             }
-        }) else {
-            return false;
-        };
+        })?;
         self.exit_infest(rider, true);
-        true
+        WENT_OFF
     }
 
     fn exit_infest(&mut self, caster: Entity, explode: bool) {
@@ -560,9 +545,7 @@ impl World {
             .then(|| self.health.get(link.host).map(|h| h.hp))
             .flatten();
 
-        self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::INFEST
-        });
+        self.remove_effect(caster, RemovalReason::Consumed, Ef::INFEST);
         self.remove_modifiers_where(link.host, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::INFEST_EFFECT && h.source == Some(caster)
         });
@@ -635,7 +618,7 @@ impl World {
         );
 
         for enemy in self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), true) {
-            self.push_spell_hit(Some(caster), Ab::INFEST, enemy, damage, Dk::Magical);
+            self.magic_hit(caster, Ab::INFEST, enemy, damage);
             if dot_duration > 0 {
                 self.apply_open_wounds(caster, enemy, dot_duration);
             }
@@ -736,9 +719,7 @@ impl World {
             self.exit_infest(caster, false);
         }
         if reset {
-            self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == Ef::FEAST
-            });
+            self.remove_effect(entity, RemovalReason::Teardown, Ef::FEAST);
         }
     }
 

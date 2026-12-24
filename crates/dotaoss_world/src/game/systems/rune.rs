@@ -826,9 +826,11 @@ impl World {
         self.end_disguise(unit);
         self.break_cloak_and_dagger(unit);
         self.break_blur_on_attack(unit, target);
-        if self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
-            held.kind.effect_id() == dotaoss_proto::EffectId::HOODWINK_DECOY_INVIS
-        }) > 0
+        if self.remove_effect(
+            unit,
+            crate::game::RemovalReason::Consumed,
+            dotaoss_proto::EffectId::HOODWINK_DECOY_INVIS,
+        ) > 0
         {
             self.ensure_stats(unit);
         }
@@ -848,9 +850,11 @@ impl World {
     /// What an attack ends as it is let go. Shadow Walk is no part of it: only the hit ends that
     /// ([`World::end_wind_walk_on_hit`]).
     fn reveal_all_but_wind_walk(&mut self, unit: Entity, preserves_walk: bool) {
-        if self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
-            held.kind.effect_id() == dotaoss_proto::EffectId::JUXTAPOSE_INVIS
-        }) > 0
+        if self.remove_effect(
+            unit,
+            crate::game::RemovalReason::Consumed,
+            dotaoss_proto::EffectId::JUXTAPOSE_INVIS,
+        ) > 0
         {
             self.ensure_stats(unit);
         }

@@ -2,6 +2,7 @@ use dotaoss_core::{ModifierKind, rules};
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, Target};
 
 use super::support::{HeroTestFixture, grant_shard, grant_talent};
+use crate::game::CastCx;
 use crate::game::kit_ticks::{with_kit_gate_batch, with_kit_gate_checks};
 use crate::game::{
     AstralManaSteal, DarkPortraitRecord, DevourPayout, Modifier, RemovalReason, UnitOrder, wire_id,
@@ -105,7 +106,16 @@ fn sniper_prunes_old_shrapnel_contacts() {
 fn slardar_puddle_expires_on_drafted_body_without_seaborn_sentinel() {
     let mut f = drafted_lina();
     assert!(!f.world.has_ability_or_innate(f.hero, Ab::SEABORN_SENTINEL));
-    assert!(f.world.cast_slithereen_crush(f.hero, 0));
+    assert!(
+        f.world
+            .cast_slithereen_crush(CastCx::at_level(
+                f.hero,
+                Ab::SLITHEREEN_CRUSH,
+                0,
+                Target::None
+            ))
+            .is_some()
+    );
     let puddle = f
         .world
         .owned_effects
@@ -182,7 +192,13 @@ fn broodmother_prunes_spiderling_marks_after_the_debuff_expires() {
     let mut f = HeroTestFixture::new(HeroId::BROODMOTHER, 150);
     assert!(
         f.world
-            .cast_spawn_spiderlings(f.hero, 0, Target::Unit(wire_id(f.foe)))
+            .cast_spawn_spiderlings(CastCx::at_level(
+                f.hero,
+                Ab::SPAWN_SPIDERLINGS,
+                0,
+                Target::Unit(wire_id(f.foe))
+            ))
+            .is_some()
     );
     f.step(15);
     assert_eq!(f.world.broodmother.spiderling_marks.len(), 1);
@@ -212,7 +228,16 @@ fn beastmaster_retires_a_razorback_on_drafted_body_after_its_grant_ends() {
     let mut f = drafted_lina();
     assert!(!f.world.has_ability_or_innate(f.hero, Ab::INNER_BEAST));
     assert_eq!(f.world.carried_level(f.hero, Ab::SUMMON_RAZORBACK), 0);
-    assert!(f.world.cast_summon_razorback(f.hero, 0));
+    assert!(
+        f.world
+            .cast_summon_razorback(CastCx::at_level(
+                f.hero,
+                Ab::SUMMON_RAZORBACK,
+                0,
+                Target::None
+            ))
+            .is_some()
+    );
     let beast = f
         .world
         .timed_summons

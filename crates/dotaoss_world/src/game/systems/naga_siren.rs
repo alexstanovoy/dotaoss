@@ -6,7 +6,10 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, U
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, IdleState, Modifier, RemovalReason, UnitOrder, World};
+use crate::game::{
+    CastCx, CastResult, CooldownAdjust, IdleState, Modifier, RemovalReason, UnitOrder, WENT_OFF,
+    World, plain,
+};
 use dotaoss_core::heroes::naga_siren::data::{
     NAGA_SIREN_EELSKIN_V, NAGA_SIREN_ENSNARE_V, NAGA_SIREN_MIRROR_IMAGE_V, NAGA_SIREN_REEL_IN_V,
     NAGA_SIREN_RIP_TIDE_V, NAGA_SIREN_SONG_OF_THE_SIREN_V,
@@ -94,9 +97,10 @@ impl World {
 
     /// Q — Mirror Image: disjoint + brief invulnerable split, which ends in a Basic Dispel and Naga
     /// illusions.
-    pub(crate) fn cast_mirror_image(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_mirror_image(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) || self.hero.get(caster).is_none() {
-            return false;
+            return None;
         }
         let invuln_ticks = self
             .lv_ticks(caster, &NAGA_SIREN_MIRROR_IMAGE_V.invuln_duration, level)
@@ -121,7 +125,7 @@ impl World {
             land_tick: self.tick + invuln_ticks,
         });
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     fn finish_mirror_image_split(&mut self, caster: Entity, level: usize) {
@@ -177,11 +181,9 @@ impl World {
     }
 
     /// W — Ensnare: homing disjointable projectile applying Root (and Break + BKB pierce with Scepter).
-    pub(crate) fn cast_ensnare(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::ENSNARE, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_ensnare(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let dur = self.lv_ticks(caster, &NAGA_SIREN_ENSNARE_V.duration, level);
         let speed = self
             .lv_int(caster, &NAGA_SIREN_ENSNARE_V.net_speed, level)
@@ -206,7 +208,7 @@ impl World {
             pierces_bkb,
             true,
         );
-        true
+        WENT_OFF
     }
 
     pub(crate) fn ensnare_excludes_target(&self, target: Entity) -> bool {
@@ -282,11 +284,8 @@ impl World {
             .position(|slot| slot.id == AbilityId::REEL_IN_AD)
     }
 
-    pub(crate) fn reel_in_begins(
-        &mut self,
-        caster: Entity,
-        _target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn reel_in_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         (!self.reel_in_steps(caster).is_empty()).then_some(CooldownAdjust::None)
     }
 
@@ -453,19 +452,9 @@ impl World {
         } else {
             carrier
         };
-        let debuff = ModifierKind::stat_mod(
-            EffectId::RIP_TIDE,
-            self.laid_stat(EffectId::RIP_TIDE, carrier, idx).delta,
-            ModFlags::NONE,
-        );
+        let debuff = self.laid_mod(EffectId::RIP_TIDE, carrier, idx);
         for enemy in victims {
-            self.push_spell_hit(
-                Some(credit),
-                AbilityId::RIP_TIDE,
-                enemy,
-                dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(credit, AbilityId::RIP_TIDE, enemy, dmg);
             self.apply_ability_stat_mod(
                 enemy,
                 debuff,
@@ -478,9 +467,10 @@ impl World {
 
     /// R — Song of the Siren: puts nearby non-BKB enemies to Sleep (stunned + invulnerable)
     /// and heals nearby allies (% max HP/s, plus Shard % max mana/s).
-    pub(crate) fn cast_song_of_the_siren(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_song_of_the_siren(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let dur = self.lv_ticks(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.duration, level);
         self.put_modifier(
@@ -494,7 +484,7 @@ impl World {
             .with_cached_radius(Some(level as i32)),
         );
         self.pulse_song_of_the_siren(caster, level, false);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn song_cancel_slot(
@@ -513,12 +503,15 @@ impl World {
     }
 
     /// Song of the Siren Cancel: stops emitting the aura.
-    pub(crate) fn cast_song_of_the_siren_cancel(&mut self, caster: Entity) -> bool {
-        let ended = self.remove_modifiers_where(caster, RemovalReason::Removed, |held| {
-            held.kind.effect_id() == EffectId::SONG_OF_THE_SIREN_AURA
-        }) > 0;
+    pub(crate) fn cast_song_of_the_siren_cancel(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let ended = self.remove_effect(
+            caster,
+            RemovalReason::Removed,
+            EffectId::SONG_OF_THE_SIREN_AURA,
+        ) > 0;
         self.ensure_stats(caster);
-        ended
+        plain(ended)
     }
 
     fn pulse_song_of_the_siren(&mut self, caster: Entity, level: usize, do_heal_beat: bool) {
@@ -706,7 +699,12 @@ impl World {
 
     pub(super) fn tick_song(&mut self, caster: Entity, aura: &Modifier, level: usize) {
         if self.is_swallowed(caster) {
-            self.cast_song_of_the_siren_cancel(caster);
+            self.cast_song_of_the_siren_cancel(CastCx::at_level(
+                caster,
+                AbilityId::SONG_OF_THE_SIREN_CANCEL,
+                0,
+                Target::None,
+            ));
         } else if let (Some(left), Some(total)) = (aura.ticks_left.get(), aura.ticks_total.get()) {
             let elapsed = total.saturating_sub(left);
             self.pulse_song_of_the_siren(caster, level, song_heals_at(elapsed));

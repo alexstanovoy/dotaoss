@@ -15,8 +15,8 @@ use dotaoss_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, Entity, Errand, IdleState, Landed, Landing, Push,
-    PushPhase, RemovalReason, World,
+    CastCx, CastResult, CooldownAdjust, Dispel, DispelPower, Entity, Errand, IdleState, Landed,
+    Landing, Push, PushPhase, RemovalReason, WENT_OFF, World, plain,
 };
 use dotaoss_core::heroes::marci::data::{
     MARCI_BODYGUARD_V, MARCI_COMPANION_RUN_V, MARCI_GRAPPLE_V, MARCI_SPECIAL_DELIVERY_V,
@@ -117,13 +117,11 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_marci_dispose(&mut self, marci: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(marci, Ab::MARCI_DISPOSE, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_marci_dispose(&mut self, cast: CastCx) -> CastResult {
+        let (marci, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.foes(marci, uc.target) && self.blocks_instant_effect(uc.target, false) {
-            return true;
+            return WENT_OFF;
         }
         let d = &MARCI_GRAPPLE_V;
         let dist = self.lv_int(marci, &d.throw_distance_behind, lvl).max(0);
@@ -132,22 +130,20 @@ impl World {
         let mut push = self.marci_arc(marci, Ab::MARCI_DISPOSE, uc.to, aim, duration, Some(lvl));
         push.effect = Some(Ef::MARCI_DISPOSE_MOTION);
         if !self.start_forced_motion(uc.target, push) {
-            return false;
+            return None;
         }
         self.cancel_action(uc.target);
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn cast_marci_rebound(&mut self, marci: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(marci, Ab::MARCI_REBOUND, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_marci_rebound(&mut self, cast: CastCx) -> CastResult {
+        let (marci, lvl, target) = (cast.caster, cast.level, cast.target);
+        let uc = self.unit_aimed(cast)?;
         if self.foes(marci, uc.target)
             && (self.blocks_instant_effect(uc.target, false)
                 || self.try_spell_block(uc.target, uc.side))
         {
-            return true;
+            return WENT_OFF;
         }
         let max_jump = r::units(self.lv_int(marci, &MARCI_COMPANION_RUN_V.max_jump_distance, lvl));
         let aim = match target {
@@ -157,7 +153,7 @@ impl World {
         };
         let carry = self.ability_auto_cast(marci, Ab::MARCI_REBOUND)
             && self.team.get(marci) == self.team.get(uc.target);
-        self.start_forced_motion(
+        plain(self.start_forced_motion(
             marci,
             Push {
                 phase: PushPhase::ReboundDash {
@@ -174,7 +170,7 @@ impl World {
                     r::units(self.lv_int(marci, &MARCI_COMPANION_RUN_V.move_speed, lvl)),
                 )
             },
-        )
+        ))
     }
 
     fn marci_arc(
@@ -274,16 +270,9 @@ impl World {
 
     /// E — Bodyguard: shares 75% of passive lifesteal & damage with an allied hero, grants a
     /// shared all-damage barrier, and enables counter-attacks against enemies attacking the ally.
-    pub(crate) fn cast_marci_bodyguard(
-        &mut self,
-        marci: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(marci, Ab::MARCI_BODYGUARD, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_marci_bodyguard(&mut self, cast: CastCx) -> CastResult {
+        let (marci, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let d = &MARCI_BODYGUARD_V;
         let dur = self.lv_ticks(marci, &d.bodyguard_duration, lvl);
         if self.lv_int(marci, &d.strong_dispel, lvl) > 0 {
@@ -311,7 +300,7 @@ impl World {
             Ab::MARCI_BODYGUARD,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     fn start_bodyguard_barrier(&mut self, caster: Entity, ally: Entity, lvl: usize, duration: u32) {
@@ -359,11 +348,8 @@ impl World {
 
     /// Innate — Special Delivery: instantly summons Marci's living courier to her position,
     /// pulling items from stash first if the courier started in the fountain.
-    pub(crate) fn cast_marci_special_delivery(
-        &mut self,
-        marci: Entity,
-        _lvl: usize,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_marci_special_delivery(&mut self, cast: CastCx) -> CastResult {
+        let marci = cast.caster;
         let pos = self.alive(marci).then(|| self.pos(marci)).flatten()?;
         let seat_idx = self.seats.iter().position(|s| s.unit == Some(marci))?;
         let courier = self.seats[seat_idx].courier.filter(|&c| self.alive(c))?;
@@ -387,9 +373,10 @@ impl World {
 
     /// R — Unleash: grants Fury attack speed bursts, bonus MS, and AoE slowing pulses on each
     /// combo's final strike (plus Basic Dispel, CD reduction, and Silence pulses with Scepter).
-    pub(crate) fn cast_marci_unleash(&mut self, marci: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_marci_unleash(&mut self, cast: CastCx) -> CastResult {
+        let (marci, lvl) = (cast.caster, cast.level);
         if !self.alive(marci) {
-            return false;
+            return None;
         }
         let d = &MARCI_UNLEASH_V;
         let dur = self.lv_ticks(marci, &d.duration, lvl);
@@ -402,9 +389,7 @@ impl World {
             self.laid_stat(Ef::MARCI_UNLEASH, marci, lvl).delta,
             Default::default(),
         );
-        self.remove_modifiers_where(marci, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::MARCI_UNLEASH_FLURRY_CD
-        });
+        self.remove_effect(marci, RemovalReason::Replaced, Ef::MARCI_UNLEASH_FLURRY_CD);
         self.apply_ability_mod(
             marci,
             unleash_mod,
@@ -427,7 +412,7 @@ impl World {
             struck: 0,
         });
         self.ensure_stats(marci);
-        true
+        WENT_OFF
     }
 
     fn apply_unleash_flurry(&mut self, unit: Entity, level: usize, duration: u32) {
@@ -452,7 +437,7 @@ impl World {
             if let Some(sil) = silence_mod {
                 self.apply_ability_mod(v, sil, Some(marci), Ab::MARCI_UNLEASH, Some(silence_dur));
             }
-            self.push_spell_hit(Some(marci), Ab::MARCI_UNLEASH, v, dmg, Dk::Magical);
+            self.magic_hit(marci, Ab::MARCI_UNLEASH, v, dmg);
             self.ensure_stats(v);
         }
     }
@@ -477,9 +462,7 @@ impl World {
             .lv_ticks(unit, &MARCI_UNLEASH_V.time_between_flurries, lvl)
             .max(1);
         let cd_until = self.tick.saturating_add(cd_ticks);
-        self.remove_modifiers_where(unit, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::MARCI_UNLEASH_FLURRY
-        });
+        self.remove_effect(unit, RemovalReason::Replaced, Ef::MARCI_UNLEASH_FLURRY);
         let cd_mod = Mk::Marker {
             effect: Ef::MARCI_UNLEASH_FLURRY_CD,
         };

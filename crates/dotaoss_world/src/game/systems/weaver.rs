@@ -10,14 +10,13 @@ use dotaoss_core::{
     clamp_to_map, move_towards, per_tick, point_along, rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target,
-    Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause, Vec2,
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, HitEffect, IdleState, InstantAttackSpec, Landed, Modifier,
-    RemovalReason, World,
+    CastCx, CastResult, CooldownAdjust, Dispel, DispelPower, HitEffect, IdleState,
+    InstantAttackSpec, Landed, Modifier, RemovalReason, WENT_OFF, World,
 };
 use dotaoss_core::heroes::weaver::data::{
     WEAVER_GEMINATE_ATTACK_V, WEAVER_SHUKUCHI_V, WEAVER_THE_SWARM_V, WEAVER_THREADS_OF_FATE_V,
@@ -126,14 +125,12 @@ pub struct WeaverState {
 
 impl World {
     /// Launches twelve beetles in a spread across the cast direction.
-    pub(crate) fn cast_the_swarm(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_the_swarm(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         let idx = level.min(3);
         let data = &WEAVER_THE_SWARM;
         let range = data.cast_range[0];
-        let Some((from, to, _)) = self.validate_point_cast(caster, Ab::THE_SWARM, target, None)
-        else {
-            return false;
-        };
+        let (from, to, _) = self.point_aimed(cast)?;
         let facing = self
             .transform
             .get(caster)
@@ -165,7 +162,7 @@ impl World {
                 ..beetle
             });
         }
-        true
+        WENT_OFF
     }
 
     fn swarm_beetle(&self, caster: Entity, idx: usize) -> SwarmBeetle {
@@ -192,9 +189,10 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_shukuchi(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_shukuchi(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         self.break_shukuchi(caster);
         let idx = level.min(3);
@@ -213,7 +211,7 @@ impl World {
             fade_left: fade,
             hit: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     /// Lays the speed `caster` gains and the least speed it has, both as they were at the cast.
@@ -242,11 +240,8 @@ impl World {
 
     /// R — Time Lapse: snaps caster back 5 seconds in position, HP, and mana, applying
     /// a Strong Dispel and disjointing incoming projectiles.
-    pub(crate) fn cast_time_lapse(
-        &mut self,
-        caster: Entity,
-        level: usize,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_time_lapse(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
             return None;
         }
@@ -256,12 +251,8 @@ impl World {
     }
 
     /// Scepter R — Time Lapse Ally: casts Time Lapse on a friendly hero within 500 range.
-    pub(crate) fn cast_time_lapse_ally(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_time_lapse_ally(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if !self.has_scepter(caster) {
             return None;
         }
@@ -274,9 +265,9 @@ impl World {
             .first()
             .copied()
             .unwrap_or(500);
-        let cast =
+        let aimed =
             self.validate_unit_cast(caster, Ab::TIME_LAPSE_ALLY, target, Some(range), false)?;
-        if self.team.get(caster) != self.team.get(cast.target) {
+        if self.team.get(caster) != self.team.get(aimed.target) {
             return None;
         }
         let effective_lvl = tl_level.max((level + 1) as u8);
@@ -339,9 +330,7 @@ impl World {
 
     fn exit_shukuchi(&mut self, cast: &ShukuchiCast, strike_marks: bool) {
         let caster = cast.caster;
-        self.remove_modifiers_where(caster, RemovalReason::Replaced, |held| {
-            held.kind.effect_id() == Ef::WEAVER_SHUKUCHI
-        });
+        self.remove_effect(caster, RemovalReason::Replaced, Ef::WEAVER_SHUKUCHI);
         if strike_marks && self.alive(caster) {
             self.strike_shukuchi_marks(caster, usize::from(cast.level));
         }
@@ -372,26 +361,19 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_geminate_attack(
-        &mut self,
-        caster: Entity,
-        _level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(cast) = self.validate_unit_cast(caster, Ab::GEMINATE_ATTACK, target, None, false)
-        else {
-            return false;
-        };
-        let on = cast.target;
+    pub(crate) fn cast_geminate_attack(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let aimed = self.unit_aimed(cast)?;
+        let on = aimed.target;
         if self.disarmed(caster)
             || self.attack_immune(on)
             || !self.open_to_attack_from(caster, on)
             || !self.trigger_geminate(caster, on)
         {
-            return false;
+            return None;
         }
         self.launch_orb_attack(caster, on, HitEffect::None);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn on_attack_launched_weaver(&mut self, caster: Entity, target: Entity) {
@@ -683,7 +665,7 @@ impl World {
                 continue;
             }
             cast.hit.push(enemy);
-            self.push_spell_hit(Some(cast.caster), Ab::SHUKUCHI, enemy, damage, Dk::Magical);
+            self.magic_hit(cast.caster, Ab::SHUKUCHI, enemy, damage);
             if mark > 0 {
                 self.apply_ability_mod(
                     enemy,
@@ -892,11 +874,7 @@ impl World {
         let duration = self.lv_ticks(thread.caster, &data.slow_duration, 0);
         self.apply_ability_mod(
             thread.target,
-            Mk::stat_mod(
-                Ef::SHUKUCHI_SLOW,
-                self.laid_stat(Ef::SHUKUCHI_SLOW, thread.caster, 0).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::SHUKUCHI_SLOW, thread.caster, 0),
             Some(thread.caster),
             Ab::THREADS_OF_FATE,
             Some(duration),

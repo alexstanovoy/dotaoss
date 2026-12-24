@@ -11,9 +11,9 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    BerserkersShardPending, BurningSpearStack, CooldownAdjust, Dispel, DispelPower, Hit, HitEffect,
-    LifeBreakLeap, MAX_BERSERKERS_SHARDS, MAX_BURNING_SPEARS, MAX_LIFE_BREAK_LEAPS, RemovalReason,
-    World,
+    BerserkersShardPending, BurningSpearStack, CastCx, CastResult, CooldownAdjust, Dispel,
+    DispelPower, Hit, HitEffect, LifeBreakLeap, MAX_BERSERKERS_SHARDS, MAX_BURNING_SPEARS,
+    MAX_LIFE_BREAK_LEAPS, RemovalReason, WENT_OFF, World, plain, push_bounded,
 };
 use dotaoss_core::heroes::huskar::data::{
     HUSKAR_BERSERKERS_BLOOD_V as BERSERKERS_BLOOD_V, HUSKAR_BURNING_SPEAR_V as BURNING_SPEAR_V,
@@ -64,10 +64,9 @@ impl World {
     /// Q — Inner Fire: pays flat HP cost (non-lethal Magical self-damage, reduced by Magic Resist,
     /// not amplified by Spell Amp), deals AoE Magical damage (hits BKB'd enemies mitigated by MR),
     /// and silences & knocks back non-BKB enemies.
-    pub(crate) fn cast_inner_fire(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(origin) = self.alive(caster).then(|| self.pos(caster)).flatten() else {
-            return false;
-        };
+    pub(crate) fn cast_inner_fire(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let origin = self.alive(caster).then(|| self.pos(caster)).flatten()?;
         let hp_cost = self.lv_int(caster, &INNER_FIRE_V.health_cost, level);
         self.pay_huskar_health_cost(caster, Ab::INNER_FIRE, hp_cost);
         let radius = self.lv_int(caster, &INNER_FIRE_V.radius, level);
@@ -84,7 +83,7 @@ impl World {
         for victim in
             self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true)
         {
-            self.push_spell_hit(Some(caster), Ab::INNER_FIRE, victim, damage, Dk::Magical);
+            self.magic_hit(caster, Ab::INNER_FIRE, victim, damage);
             if self.alive(victim) {
                 self.silence_with_inner_fire(caster, victim, disarm_ticks);
                 if !self.blocks_instant_effect(victim, false)
@@ -110,7 +109,7 @@ impl World {
                 }
             }
         }
-        true
+        WENT_OFF
     }
 
     fn silence_with_inner_fire(&mut self, caster: Entity, victim: Entity, disarm_ticks: u32) {
@@ -140,18 +139,12 @@ impl World {
 
     /// W — Manual cast of Burning Spear: obeys attack cooldown and target attackability, then
     /// launches an orb-empowered attack at cast_range (450).
-    pub(crate) fn cast_burning_spear(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_burning_spear(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let Target::Unit(id) = target else {
-            return false;
+            return None;
         };
-        let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
-            return false;
-        };
+        let on = self.of_wire(id).filter(|&u| self.alive(u))?;
         let ready = self
             .action
             .get(caster)
@@ -178,7 +171,7 @@ impl World {
             self.pay_burning_spear_hp(caster, level);
             self.launch_orb_attack(caster, on, HitEffect::BurningSpear { level: level as u8 });
         }
-        ok
+        plain(ok)
     }
 
     /// Consumes autocast Burning Spear HP cost on a normal attack when enabled and legal.
@@ -221,16 +214,17 @@ impl World {
             .lv_ticks(by, &BURNING_SPEAR_V.duration, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
 
-        if self.huskar.burning_spears.len() >= MAX_BURNING_SPEARS {
-            self.huskar.burning_spears.remove(0);
-        }
-        self.huskar.burning_spears.push(BurningSpearStack {
-            source: by,
-            target: on,
-            tick_damage,
-            remaining_ticks: dur,
-            next_tick_in: rules::TICKS_PER_SECOND as u16,
-        });
+        push_bounded(
+            &mut self.huskar.burning_spears,
+            MAX_BURNING_SPEARS,
+            BurningSpearStack {
+                source: by,
+                target: on,
+                tick_damage,
+                remaining_ticks: dur,
+                next_tick_in: rules::TICKS_PER_SECOND as u16,
+            },
+        );
         self.sync_burning_spear_indicator(on, Some(by));
     }
 
@@ -248,9 +242,7 @@ impl World {
                 )
             });
         if count == 0 {
-            self.remove_modifiers_where(target, RemovalReason::Expired, |h| {
-                h.kind.effect_id() == Ef::HUSKAR_BURNING_SPEAR
-            });
+            self.remove_effect(target, RemovalReason::Expired, Ef::HUSKAR_BURNING_SPEAR);
             return;
         }
         self.apply_ability_mod(
@@ -271,11 +263,8 @@ impl World {
     /// E — Berserker's Blood active (Aghanim's Shard — Cauterize): pays 30% current HP
     /// (non-lethal), immediately applies a Basic Dispel (counting dispelled debuffs), and after
     /// `activation_delay` (3s) heals the consumed HP plus `3%` max HP per dispelled debuff.
-    pub(crate) fn cast_berserkers_blood(
-        &mut self,
-        caster: Entity,
-        level: usize,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_berserkers_blood(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) || self.lv_int(caster, &BERSERKERS_BLOOD_V.activatable, level) <= 0 {
             return None;
         }
@@ -307,16 +296,17 @@ impl World {
             Some(delay),
         );
         self.huskar.shard_cleanses.retain(|p| p.unit != caster);
-        if self.huskar.shard_cleanses.len() >= MAX_BERSERKERS_SHARDS {
-            self.huskar.shard_cleanses.remove(0);
-        }
-        self.huskar.shard_cleanses.push(BerserkersShardPending {
-            unit: caster,
-            remaining_ticks: delay as u16,
-            consumed_hp,
-            dispelled_debuffs,
-            heal_pct_per_debuff: heal_pct,
-        });
+        push_bounded(
+            &mut self.huskar.shard_cleanses,
+            MAX_BERSERKERS_SHARDS,
+            BerserkersShardPending {
+                unit: caster,
+                remaining_ticks: delay as u16,
+                consumed_hp,
+                dispelled_debuffs,
+                heal_pct_per_debuff: heal_pct,
+            },
+        );
         self.ensure_stats(caster);
         Some(CooldownAdjust::Set(cd_ticks))
     }
@@ -345,10 +335,9 @@ impl World {
 
     /// R — Life Break: applies a Basic Dispel to caster, grants Debuff Immunity + free pathing,
     /// and leaps toward the enemy target at `charge_speed` (1200 u/s).
-    pub(crate) fn cast_life_break(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::LIFE_BREAK, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_life_break(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let speed = self
             .lv_int(caster, &LIFE_BREAK_V.charge_speed, level)
             .max(1);
@@ -388,7 +377,7 @@ impl World {
             slow_ticks,
         });
         self.forget_walk(caster);
-        true
+        WENT_OFF
     }
 
     /// Per-tick Huskar update: ticks Burning Spear stacks, Shard delayed cleanses, and Life Break
@@ -547,9 +536,11 @@ impl World {
 
     fn end_life_break_charge(&mut self, caster: Entity) {
         if self.entities.contains(caster) {
-            self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::HUSKAR_LIFE_BREAK_CHARGE
-            });
+            self.remove_stat_effect(
+                caster,
+                RemovalReason::Consumed,
+                Ef::HUSKAR_LIFE_BREAK_CHARGE,
+            );
             if self.alive(caster)
                 && !self.is_cycloned(caster)
                 && !self.is_out_of_world(caster)
@@ -589,12 +580,7 @@ impl World {
 
         self.apply_ability_mod(
             leap.target,
-            Mk::stat_mod(
-                Ef::HUSKAR_LIFE_BREAK_SLOW,
-                self.laid_stat(Ef::HUSKAR_LIFE_BREAK_SLOW, leap.caster, lvl)
-                    .delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::HUSKAR_LIFE_BREAK_SLOW, leap.caster, lvl),
             Some(leap.caster),
             Ab::LIFE_BREAK,
             Some(u32::from(leap.slow_ticks).max(1)),
@@ -666,9 +652,11 @@ impl World {
         });
         for caster in ended_casters {
             if self.entities.contains(caster) {
-                self.remove_modifiers_where(caster, RemovalReason::Teardown, |h| {
-                    h.kind.effect_id() == Ef::HUSKAR_LIFE_BREAK_CHARGE
-                });
+                self.remove_effect(
+                    caster,
+                    RemovalReason::Teardown,
+                    Ef::HUSKAR_LIFE_BREAK_CHARGE,
+                );
             }
         }
         let mut affected: Vec<Entity> = Vec::new();

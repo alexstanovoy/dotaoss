@@ -18,9 +18,10 @@ use dotaoss_proto::{
 use super::cadence::period_of_ms;
 use crate::engine::Entity;
 use crate::game::{
-    CooldownAdjust, Fissure, GroundZone, Hit, HitEffect, IceShardsFlight, InstantAttackSpec,
-    Landed, Landing, MAX_ACTIVE_FISSURES, MAX_ICE_SHARDS, MAX_SNOWBALL_PASSENGERS, MAX_SNOWBALLS,
-    MAX_TAG_TEAMS, Purpose, RemovalReason, SnowballFlight, TagTeamAura, World, ZoneDef,
+    CastCx, CastResult, CooldownAdjust, Fissure, GroundZone, Hit, HitEffect, IceShardsFlight,
+    InstantAttackSpec, Landed, Landing, MAX_ACTIVE_FISSURES, MAX_ICE_SHARDS,
+    MAX_SNOWBALL_PASSENGERS, MAX_SNOWBALLS, MAX_TAG_TEAMS, Purpose, RemovalReason, SnowballFlight,
+    TagTeamAura, WENT_OFF, World, ZoneDef, push_bounded,
 };
 use dotaoss_core::heroes::tusk::data::{
     TUSK_BITTER_CHILL_V as BITTER_CHILL_V, TUSK_DRINKING_BUDDIES_V as DRINKING_BUDDIES_V,
@@ -36,18 +37,13 @@ impl World {
     /// Q — Ice Shards: launches a linear projectile that damages enemies along its path (Magical,
     /// hits BKB in 7.42) and forms an impassable semicircular ice barrier at the target point.
     /// With the L25 talent, also spawns a burning/slowing ground zone inside the shards.
-    pub(crate) fn cast_ice_shards(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((from, raw_to, side)) =
-            self.validate_point_cast(caster, Ab::ICE_SHARDS, target, Some(0))
-        else {
-            return false;
-        };
+    pub(crate) fn cast_ice_shards(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, raw_to, side) =
+            self.validate_point_cast(caster, Ab::ICE_SHARDS, target, Some(0))?;
         let cast_range = self.reach_of(caster, ICE_SHARDS_DATA.cast_range[0]);
         let max_dist = rules::units(cast_range);
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(caster);
         let to = if raw_to == from {
             clamp_to_map(point_ahead(from, fallback, rules::units(400)))
         } else if !from.within(raw_to, max_dist) {
@@ -77,38 +73,38 @@ impl World {
             .delta
             .move_speed_pct();
 
-        if self.tusk.ice_shards.len() >= MAX_ICE_SHARDS {
-            self.tusk.ice_shards.remove(0);
-        }
-        self.tusk.ice_shards.push(IceShardsFlight {
-            owner: caster,
-            team: side,
-            pos: from,
-            target_pos: to,
-            dir,
-            speed_per_tick: per_tick(rules::units(speed)),
-            width,
-            damage,
-            wall_duration,
-            shard_count,
-            shard_distance,
-            shard_angle_step,
-            dps_damage,
-            dps_slow_pct,
-            hit: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.tusk.ice_shards,
+            MAX_ICE_SHARDS,
+            IceShardsFlight {
+                owner: caster,
+                team: side,
+                pos: from,
+                target_pos: to,
+                dir,
+                speed_per_tick: per_tick(rules::units(speed)),
+                width,
+                damage,
+                wall_duration,
+                shard_count,
+                shard_distance,
+                shard_angle_step,
+                dps_damage,
+                dps_slow_pct,
+                hit: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     /// W — Snowball: turns caster invulnerable & hidden, gathers nearby allied heroes during
     /// windup (or until `LAUNCH_SNOWBALL` is cast), then rolls toward the target dealing Magical
     /// damage + Stun scaled by allied passengers.
-    pub(crate) fn cast_snowball(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::SNOWBALL, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_snowball(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.tusk.snowballs.iter().any(|s| s.owner == caster) {
-            return false;
+            return None;
         }
         let windup = self
             .lv_ticks(caster, &SNOWBALL_V.snowball_windup, level)
@@ -170,33 +166,30 @@ impl World {
             passengers: Vec::new(),
             hit: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     /// Sub-ability — Launch Snowball: immediately launches an active Snowball windup.
-    pub(crate) fn cast_launch_snowball(&mut self, caster: Entity) -> bool {
-        let Some(ball) = self
+    pub(crate) fn cast_launch_snowball(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let ball = self
             .tusk
             .snowballs
             .iter_mut()
-            .find(|s| s.owner == caster && !s.launched)
-        else {
-            return false;
-        };
+            .find(|s| s.owner == caster && !s.launched)?;
         ball.launched = true;
         ball.windup_left = 0;
-        true
+        WENT_OFF
     }
 
     /// E — Tag Team: activates an aura around caster for `debuff_duration` (6s, +2s with L10
     /// talent) that causes attacks against nearby enemies to deal bonus Physical damage and apply
     /// a 75% movement slow for 0.5s.
-    pub(crate) fn cast_tag_team(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(side) = self.team.get(caster).copied() else {
-            return false;
-        };
+    pub(crate) fn cast_tag_team(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let side = self.team.get(caster).copied()?;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let dur = self
             .lv_ticks(caster, &TAG_TEAM_V.debuff_duration, level)
@@ -212,32 +205,31 @@ impl World {
             .max(1);
 
         self.tusk.tag_teams.retain(|t| t.owner != caster);
-        if self.tusk.tag_teams.len() >= MAX_TAG_TEAMS {
-            self.tusk.tag_teams.remove(0);
-        }
-        self.tusk.tag_teams.push(TagTeamAura {
-            owner: caster,
-            team: side,
-            remaining_ticks: dur,
-            radius,
-            bonus_damage,
-            slow_pct,
-            slow_ticks,
-        });
-        true
+        push_bounded(
+            &mut self.tusk.tag_teams,
+            MAX_TAG_TEAMS,
+            TagTeamAura {
+                owner: caster,
+                team: side,
+                remaining_ticks: dur,
+                radius,
+                bonus_damage,
+                slow_pct,
+                slow_ticks,
+            },
+        );
+        WENT_OFF
     }
 
     /// D — Drinking Buddies (Shard-granted): friendly-only cast pulling caster and target ally
     /// together, unless they are within `min_distance` already, and granting bonus MS + armor for
     /// 7s.
-    pub(crate) fn cast_drinking_buddies(&mut self, caster: Entity, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::DRINKING_BUDDIES, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_drinking_buddies(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         if on == caster || self.team.get(on) != Some(&uc.side) {
-            return false;
+            return None;
         }
         let buff_ticks = self
             .lv_ticks(caster, &DRINKING_BUDDIES_V.buff_duration, 0)
@@ -249,12 +241,7 @@ impl World {
 
         self.pull_drinking_buddies(caster, on, uc.from, uc.to, min_dist, pull_ticks);
 
-        let buff = Mk::stat_mod(
-            Ef::TUSK_DRINKING_BUDDIES_BUFF,
-            self.laid_stat(Ef::TUSK_DRINKING_BUDDIES_BUFF, caster, 0)
-                .delta,
-            ModFlags::NONE,
-        );
+        let buff = self.laid_mod(Ef::TUSK_DRINKING_BUDDIES_BUFF, caster, 0);
         for recipient in [caster, on] {
             self.apply_ability_stat_mod(
                 recipient,
@@ -264,7 +251,7 @@ impl World {
                 Some(buff_ticks),
             );
         }
-        true
+        WENT_OFF
     }
 
     fn pull_drinking_buddies(
@@ -308,13 +295,9 @@ impl World {
     /// F — Walrus Kick (Scepter-granted): kicks target enemy 1200 units away dealing 550 Magical
     /// damage, 1.0s airborne stun, and 2.0s 40% slow (pierces Debuff Immunity; halves cooldown
     /// when cast on a creep).
-    pub(crate) fn cast_walrus_kick(
-        &mut self,
-        caster: Entity,
-        _level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let uc = self.validate_unit_cast(caster, Ab::WALRUS_KICK, target, None, false)?;
+    pub(crate) fn cast_walrus_kick(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         let damage = self.lv_int(caster, &WALRUS_KICK_V.damage, 0);
         let air_ticks = self.lv_ticks(caster, &WALRUS_KICK_V.air_time, 0).max(1);
@@ -338,11 +321,7 @@ impl World {
             Ab::WALRUS_KICK,
             Some(air_ticks),
         );
-        let slow = Mk::stat_mod(
-            Ef::TUSK_WALRUS_KICK_SLOW,
-            self.laid_stat(Ef::TUSK_WALRUS_KICK_SLOW, caster, 0).delta,
-            ModFlags::NONE,
-        );
+        let slow = self.laid_mod(Ef::TUSK_WALRUS_KICK_SLOW, caster, 0);
         self.apply_ability_stat_mod(on, slow, Some(caster), Ab::WALRUS_KICK, Some(slow_ticks));
         let facing = if from == uc.to {
             self.facing_of(caster)
@@ -371,16 +350,9 @@ impl World {
 
     /// R — Walrus PUNCH! manual cast: guaranteed critical strike with True Strike, bonus flat
     /// damage, airborne stun, and slow piercing Debuff Immunity.
-    pub(crate) fn cast_walrus_punch(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::WALRUS_PUNCH, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_walrus_punch(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         if self.disarmed(caster)
             || self.structure(on)
@@ -392,7 +364,7 @@ impl World {
                 .get(caster)
                 .is_some_and(|a| a.attack_cooldown > 0)
         {
-            return false;
+            return None;
         }
         let bonus_dmg = self.lv_int(caster, &WALRUS_PUNCH_V.bonus_damage, level);
         let crit_mult = self
@@ -413,7 +385,7 @@ impl World {
         });
         self.set_orb_attack_cooldown(caster);
         self.apply_walrus_punch_control(caster, on, air_ticks);
-        true
+        WENT_OFF
     }
 
     /// The level of the Walrus PUNCH! an attack by `attacker` on `target` can carry.
@@ -635,13 +607,7 @@ impl World {
                 let hull = self.hull.get(other).map_or(Fixed::ZERO, |h| h.bound);
                 if segment_distance_squared(vpos, prev, next) <= (reach + hull).squared_raw() {
                     sh.hit.push(other);
-                    self.push_spell_hit(
-                        Some(sh.owner),
-                        Ab::ICE_SHARDS,
-                        other,
-                        sh.damage,
-                        Dk::Magical,
-                    );
+                    self.magic_hit(sh.owner, Ab::ICE_SHARDS, other, sh.damage);
                 }
             }
             self.recycle_entity_snapshot(candidates);
@@ -672,18 +638,19 @@ impl World {
             pts.push(clamp_to_map(point_ahead(sh.target_pos, angle, r)));
         }
         for pair in pts.windows(2) {
-            if self.fissures.len() >= MAX_ACTIVE_FISSURES {
-                self.fissures.remove(0);
-            }
-            self.fissures.push(Fissure {
-                caster: sh.owner,
-                team: sh.team,
-                start: pair[0],
-                end: pair[1],
-                wall_radius: ICE_SHARD_WALL_RADIUS,
-                expires_at,
-                shard: false,
-            });
+            push_bounded(
+                &mut self.fissures,
+                MAX_ACTIVE_FISSURES,
+                Fissure {
+                    caster: sh.owner,
+                    team: sh.team,
+                    start: pair[0],
+                    end: pair[1],
+                    wall_radius: ICE_SHARD_WALL_RADIUS,
+                    expires_at,
+                    shard: false,
+                },
+            );
         }
 
         if sh.dps_damage > 0 {
@@ -853,7 +820,7 @@ impl World {
                 }
                 continue;
             }
-            self.push_spell_hit(Some(ball.owner), Ab::SNOWBALL, other, dmg, Dk::Magical);
+            self.magic_hit(ball.owner, Ab::SNOWBALL, other, dmg);
             if !self.is_spell_blocked(other, false) {
                 self.apply_ability_stat_mod(
                     other,
@@ -940,9 +907,7 @@ impl World {
 
     fn release_snowball(&mut self, ball: &SnowballFlight) {
         for u in std::iter::once(ball.owner).chain(ball.passengers.iter().copied()) {
-            self.remove_modifiers_where(u, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == Ef::TUSK_SNOWBALL_MOVEMENT
-            });
+            self.remove_effect(u, RemovalReason::Teardown, Ef::TUSK_SNOWBALL_MOVEMENT);
             if self.alive(u) {
                 self.ensure_stats(u);
             }
@@ -1038,9 +1003,7 @@ impl World {
             }
         });
         if was_passenger {
-            self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == Ef::TUSK_SNOWBALL_MOVEMENT
-            });
+            self.remove_effect(entity, RemovalReason::Teardown, Ef::TUSK_SNOWBALL_MOVEMENT);
             if self.alive(entity) {
                 self.ensure_stats(entity);
             }

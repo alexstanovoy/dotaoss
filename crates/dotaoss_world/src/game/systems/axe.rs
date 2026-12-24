@@ -2,10 +2,10 @@
 //! and innate One Man Army.
 
 use dotaoss_core::{ModifierKind, Talent, facing_gap, facing_towards, kind_def, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, UnitKind};
 
 use crate::engine::Entity;
-use crate::game::{CooldownAdjust, Radius, World};
+use crate::game::{CastCx, CastResult, CooldownAdjust, Radius, WENT_OFF, World};
 
 /// Quarter-turn in brads (`90°` out of `65536 = 360°`).
 const QUARTER_TURN_BRADS: u16 = 16_384;
@@ -54,14 +54,13 @@ impl HeroPositions {
 impl World {
     /// Casts Berserker's Call: grants Axe bonus armor and taunts nearby enemies.
     /// With Aghanim's Shard, applies current-level Battle Hunger to affected enemies if learned.
-    pub(crate) fn cast_berserkers_call(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_berserkers_call(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         assert!(level <= rules::BERSERKERS_CALL_ARMOR.len());
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(at) = self.pos(caster) else {
-            return false;
-        };
+        let at = self.pos(caster)?;
         let radius = Radius::aoe(
             self.talented(caster, rules::BERSERKERS_CALL_RADIUS_VALUE, level)
                 .trunc(),
@@ -97,16 +96,12 @@ impl World {
             }
         }
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     /// Casts Battle Hunger on an enemy hero or basic unit.
-    pub(crate) fn cast_battle_hunger(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_battle_hunger(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         assert!(level <= rules::BATTLE_HUNGER_DPS.len());
         let range = dotaoss_core::ability_rank_value(&rules::BATTLE_HUNGER_RANGE, level);
         let Some((on, false)) = self.resolve_ability_unit_target(
@@ -116,10 +111,10 @@ impl World {
             Some(range),
             false,
         ) else {
-            return false;
+            return None;
         };
         self.apply_battle_hunger(caster, on, level);
-        true
+        WENT_OFF
     }
 
     /// Applies Battle Hunger at 0-based `level` to `victim` (respecting spell immunity).
@@ -229,9 +224,11 @@ impl World {
                 None,
             );
         } else {
-            self.remove_modifiers_where(axe, crate::game::RemovalReason::Replaced, |held| {
-                held.kind.effect_id() == EffectId::BATTLE_HUNGER_SELF_MOVESPEED
-            });
+            self.remove_effect(
+                axe,
+                crate::game::RemovalReason::Replaced,
+                EffectId::BATTLE_HUNGER_SELF_MOVESPEED,
+            );
         }
         self.ensure_stats(axe);
     }
@@ -357,12 +354,8 @@ impl World {
     /// or deals normal Pure damage above threshold. Every kill boosts allies, that of any hero's
     /// body resets the cooldown, and that of a hero, though it rises again, grants Axe armor for
     /// good.
-    pub(crate) fn cast_culling_blade(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_culling_blade(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level.min(2), cast.target);
         assert!(level < rules::CULLING_BLADE_DAMAGE.len());
         let (on, false) = self.resolve_ability_unit_target(
             caster,
@@ -386,7 +379,7 @@ impl World {
                 threshold,
                 DamageKind::Pure,
             );
-            return Some(CooldownAdjust::None);
+            return WENT_OFF;
         }
         let root = self.linked_root(on).unwrap_or(on);
         let bear = self.is_spirit_bear(on);
@@ -394,7 +387,7 @@ impl World {
         let hero_kill = self.is_primary_hero(root) || bear;
         self.kill_by_hp_removal(caster, on);
         if self.alive(on) {
-            return Some(CooldownAdjust::None);
+            return WENT_OFF;
         }
         self.share_culling_blade_boost(caster, level);
         if hero_kill && !self.alive(root) {

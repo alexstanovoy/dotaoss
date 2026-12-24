@@ -2,11 +2,12 @@
 //! Flame Cloak (Scepter), Slow Burn (innate), and Laguna Blade (with Shard Supercharged).
 
 use dotaoss_core::{Control, Dispel, ModFlags, ModifierKind, StatDelta};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Inflictor, Period, Target};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Inflictor, Period};
 
 use crate::engine::Entity;
 use crate::game::{
-    Hit, Landed, MAX_PENDING_LAGUNA, MAX_PENDING_LSA, PendingLaguna, PendingLsa, WaveSpell, World,
+    CastCx, CastResult, Hit, Landed, MAX_PENDING_LAGUNA, MAX_PENDING_LSA, PendingLaguna,
+    PendingLsa, WENT_OFF, WaveSpell, World,
 };
 use dotaoss_core::heroes::lina::data::{
     LINA_DRAGON_SLAVE_V as DRAGON_SLAVE_V, LINA_FIERY_SOUL_V as FIERY_SOUL_V,
@@ -19,17 +20,9 @@ const MAX_SLOW_BURN_PER_TARGET: usize = 16;
 
 impl World {
     /// Casts Dragon Slave: launches a linear magical flame wave along the cast direction.
-    pub(crate) fn cast_dragon_slave(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, to, team)) =
-            self.validate_point_cast(caster, AbilityId::DRAGON_SLAVE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_dragon_slave(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, to, team) = self.point_aimed(cast)?;
         let damage = self.lv_int(caster, &DRAGON_SLAVE_V.dragon_slave_damage, level);
         let speed = self.lv_int(caster, &DRAGON_SLAVE_V.dragon_slave_speed, level);
         let start_r = self.lv_int(caster, &DRAGON_SLAVE_V.dragon_slave_width_initial, level);
@@ -48,22 +41,14 @@ impl World {
             WaveSpell::magical(AbilityId::DRAGON_SLAVE, damage),
             true,
         );
-        true
+        WENT_OFF
     }
 
     /// Casts Light Strike Array: schedules a delayed ground AoE that fells trees, deals Magical
     /// damage (hitting BKB'd enemies), and stuns non-debuff-immune enemies.
-    pub(crate) fn cast_light_strike_array(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, center, team)) =
-            self.validate_point_cast(caster, AbilityId::LIGHT_STRIKE_ARRAY, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_light_strike_array(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, center, team) = self.point_aimed(cast)?;
         let radius = self.lv_int(caster, &LIGHT_STRIKE_ARRAY_V.light_strike_array_aoe, level);
         let delay = self
             .lv_ticks(
@@ -95,13 +80,14 @@ impl World {
             stun_ticks,
             fire_tick: self.tick.saturating_add(delay),
         });
-        true
+        WENT_OFF
     }
 
     /// Casts Flame Cloak (Scepter): grants unobstructed movement, Magic Resistance, and Spell Amp.
-    pub(crate) fn cast_flame_cloak(&mut self, caster: Entity, _level: usize) -> bool {
+    pub(crate) fn cast_flame_cloak(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let duration = self.lv_ticks(caster, &FLAME_CLOAK_V.flame_cloak_duration, 0);
         self.apply_ability_mod(
@@ -116,24 +102,16 @@ impl World {
             Some(duration),
         );
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     /// Casts Laguna Blade: marks the target for `damage_delay`, deals delayed Magical damage,
     /// and with Aghanim's Shard grants Supercharged (raised Fiery Soul stack cap and immediate
     /// max stacks). Linken's Sphere and Lotus Orb are handled once by `cast.rs` via
     /// `BlockTiming::Cast`.
-    pub(crate) fn cast_laguna_blade(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::LAGUNA_BLADE, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_laguna_blade(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         let damage = self.lv_int(caster, &LAGUNA_BLADE_V.damage, level);
         let delay = self
@@ -171,7 +149,7 @@ impl World {
             self.grant_fiery_soul_stacks(caster, sc_stacks as u16);
             self.ensure_stats(caster);
         }
-        true
+        WENT_OFF
     }
 
     /// Base Fiery Soul max stacks for `caster` (without Supercharged).

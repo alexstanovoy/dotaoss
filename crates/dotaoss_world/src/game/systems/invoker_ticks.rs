@@ -112,13 +112,7 @@ impl World {
                 burned_total += burned;
             }
             let damage = burned.scale_pct(blast.damage_pct).to_int();
-            self.push_spell_hit(
-                Some(blast.owner),
-                Ab::EMP,
-                victim,
-                damage,
-                DamageKind::Magical,
-            );
+            self.magic_hit(blast.owner, Ab::EMP, victim, damage);
         }
         let pct = self.invoked_int(blast.owner, &d::INVOKER_EMP_V.self_mana_restore_pct);
         let restored = burned_total.scale_pct(pct);
@@ -241,9 +235,11 @@ impl World {
                 _ => None,
             })
         });
-        self.remove_modifiers_where(target, crate::game::RemovalReason::Replaced, |m| {
-            m.kind.effect_id() == Ef::MELTING_STRIKE
-        });
+        self.remove_effect(
+            target,
+            crate::game::RemovalReason::Replaced,
+            Ef::MELTING_STRIKE,
+        );
         let each = melting_strike_milli(&Laying::new(rank, &self.caster_values(owner)));
         let kind = ModifierKind::stacks_mod(
             Ef::MELTING_STRIKE,
@@ -645,13 +641,7 @@ impl World {
             interval,
             next_in: interval,
         });
-        self.push_spell_hit(
-            Some(wall.owner),
-            Ab::ICE_WALL,
-            victim,
-            wall.damage,
-            DamageKind::Magical,
-        );
+        self.magic_hit(wall.owner, Ab::ICE_WALL, victim, wall.damage);
     }
 
     pub(super) fn tick_wall_chills(&mut self) {
@@ -670,13 +660,7 @@ impl World {
             chill.next_in = chill.next_in.saturating_sub(1);
             if chill.next_in == 0 {
                 chill.next_in = chill.interval;
-                self.push_spell_hit(
-                    Some(chill.owner),
-                    Ab::ICE_WALL,
-                    chill.target,
-                    chill.damage,
-                    DamageKind::Magical,
-                );
+                self.magic_hit(chill.owner, Ab::ICE_WALL, chill.target, chill.damage);
             }
             true
         });
@@ -739,13 +723,7 @@ impl World {
             Ab::ICE_WALL,
             Some(wall.root_ticks),
         );
-        self.push_spell_hit(
-            Some(wall.owner),
-            Ab::ICE_WALL,
-            victim,
-            wall.root_damage,
-            DamageKind::Magical,
-        );
+        self.magic_hit(wall.owner, Ab::ICE_WALL, victim, wall.root_damage);
     }
 
     /// Ghost Walk's walkers slow the enemies around them; with Aghanim's Shard they also take
@@ -805,12 +783,6 @@ impl World {
         let per_second = self.invoked_int(walker, &wall.damage_per_second);
         let damage = per_second * factor.0 / 1000 * i32::try_from(interval).unwrap_or(1)
             / i32::try_from(rules::TICKS_PER_SECOND).unwrap_or(30);
-        self.push_spell_hit(
-            Some(walker),
-            Ab::GHOST_WALK,
-            victim,
-            damage,
-            DamageKind::Magical,
-        );
+        self.magic_hit(walker, Ab::GHOST_WALK, victim, damage);
     }
 }

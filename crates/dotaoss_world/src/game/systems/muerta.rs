@@ -14,8 +14,8 @@ use super::ground_wave::unit_dir_milli;
 use super::strike::InstantAttackSpec;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, IdleState, Purpose, Push, PushKind, RemovalReason,
-    TrackingProjectile, World, wire_id,
+    CastCx, CastResult, Dispel, DispelPower, IdleState, Purpose, Push, PushKind, RemovalReason,
+    TrackingProjectile, WENT_OFF, World, push_bounded, wire_id,
 };
 use dotaoss_core::heroes::muerta::data::{
     MUERTA_DEAD_SHOT_V, MUERTA_GUNSLINGER_V, MUERTA_PIERCE_THE_VEIL_V, MUERTA_SPECTRAL_SLUG_V,
@@ -145,12 +145,8 @@ impl World {
     /// Q — Dead Shot: fires a Magical shot at an enemy unit (or a standing tree via `Target::Pos`),
     /// slowing the primary unit and ricocheting behind it to damage enemies and fear heroes.
     /// Supports L25L 2-charge talent and Scepter.
-    pub(crate) fn cast_dead_shot(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_dead_shot(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let range = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.ability_cast_range, lvl);
         // Proto-compatible tree ricochet: Target::Pos near a standing tree within 150u.
         if let Target::Pos(spot) = target {
@@ -164,19 +160,15 @@ impl World {
             self.spawn_dead_shot_ricochet(caster, side, caster, from, tree_pos, lvl, damage);
             return Some(adjust);
         }
-        let cast = self.validate_unit_cast(caster, Ab::DEAD_SHOT, target, Some(range), false)?;
+        let aimed = self.validate_unit_cast(caster, Ab::DEAD_SHOT, target, Some(range), false)?;
         let adjust = self.consume_ability_charge(caster, Ab::DEAD_SHOT)?;
         let speed = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.speed, lvl);
         let damage = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.damage, lvl);
         let slow_ticks = self.lv_ticks(caster, &MUERTA_DEAD_SHOT_V.impact_slow_duration, lvl);
-        let slow_mod = Mk::stat_mod(
-            Ef::DEAD_SHOT_SLOW,
-            self.laid_stat(Ef::DEAD_SHOT_SLOW, caster, lvl).delta,
-            ModFlags::NONE,
-        );
+        let slow_mod = self.laid_mod(Ef::DEAD_SHOT_SLOW, caster, lvl);
         let missile = self.spawn_spell_projectile(
             caster,
-            cast.target,
+            aimed.target,
             Ab::DEAD_SHOT,
             speed,
             false,
@@ -189,7 +181,7 @@ impl World {
             false,
             true,
         );
-        let direction = dotaoss_core::resolve_vector_cast(target, |_| Some(cast.to))
+        let direction = dotaoss_core::resolve_vector_cast(target, |_| Some(aimed.to))
             .map(|(start, end)| end - start);
         self.record_dead_shot_aim(missile, lvl as u8, direction);
         Some(adjust)
@@ -258,13 +250,7 @@ impl World {
             return;
         };
         if self.valid_area_enemy(source_team, proj.target, true) {
-            self.push_spell_hit(
-                Some(proj.owner),
-                Ab::DEAD_SHOT,
-                proj.target,
-                damage,
-                Dk::Magical,
-            );
+            self.magic_hit(proj.owner, Ab::DEAD_SHOT, proj.target, damage);
             if let Some(mod_kind) = modifier
                 && modifier_ticks > 0
             {
@@ -303,10 +289,7 @@ impl World {
         lvl: usize,
         damage: i32,
     ) {
-        let fallback = self
-            .transform
-            .get(owner)
-            .map_or(Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(owner);
         let (dx, dy, _) = unit_dir_milli(from, impact_pos, fallback);
         let cast_range = self.lv_int(owner, &MUERTA_DEAD_SHOT_V.ability_cast_range, lvl);
         let mult = self.lv(owner, &MUERTA_DEAD_SHOT_V.ricochet_distance_multiplier, lvl);
@@ -325,35 +308,34 @@ impl World {
         let pierces = self.lv_int(owner, &MUERTA_DEAD_SHOT_V.scepter_pierces, lvl) > 0;
         let total_dist = rules::units(dist_int);
         let speed_per_tick = dotaoss_core::per_tick(rules::units(speed));
-        if self.muerta.ricochets.len() >= MAX_RICOCHETS {
-            self.muerta.ricochets.remove(0);
-        }
-        self.muerta.ricochets.push(DeadShotRicochet {
-            owner,
-            team: source_team,
-            primary,
-            pos: impact_pos,
-            dir_x_milli: dx as i16,
-            dir_y_milli: dy as i16,
-            speed_per_tick,
-            distance_left: total_dist,
-            total_distance: total_dist,
-            start_radius: start_r,
-            end_radius: end_r,
-            damage,
-            fear_ticks,
-            pierces_heroes: pierces,
-            hit: Vec::new(),
-        });
+        push_bounded(
+            &mut self.muerta.ricochets,
+            MAX_RICOCHETS,
+            DeadShotRicochet {
+                owner,
+                team: source_team,
+                primary,
+                pos: impact_pos,
+                dir_x_milli: dx as i16,
+                dir_y_milli: dy as i16,
+                speed_per_tick,
+                distance_left: total_dist,
+                total_distance: total_dist,
+                start_radius: start_r,
+                end_radius: end_r,
+                damage,
+                fear_ticks,
+                pierces_heroes: pierces,
+                hit: Vec::new(),
+            },
+        );
     }
 
     /// W — The Calling: summons a slowing ground zone with orbiting revenants that deal
     /// Magical damage and Silence on contact.
-    pub(crate) fn cast_the_calling(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_, to, side)) = self.validate_point_cast(caster, Ab::THE_CALLING, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_the_calling(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (_, to, side) = self.point_aimed(cast)?;
         let duration = self.lv_ticks(caster, &MUERTA_THE_CALLING_V.duration, lvl);
         let damage = self.lv_int(caster, &MUERTA_THE_CALLING_V.damage, lvl);
         let orbit_radius = self.lv_int(caster, &MUERTA_THE_CALLING_V.dead_zone_distance, lvl);
@@ -378,42 +360,44 @@ impl World {
         let omega_max = rad_milli_to_milli_brads_per_tick(v_max).max(omega_init);
         let accel_per_tick =
             (rad_milli_to_milli_brads_per_tick(accel) / rules::TICKS_PER_SECOND as i32).max(1);
-        if self.muerta.calling_zones.len() >= MAX_CALLING_ZONES {
-            self.muerta.calling_zones.remove(0);
-        }
-        self.muerta.calling_zones.push(CallingZone {
-            owner: caster,
-            team: side,
-            center: to,
-            orbit_radius,
-            hit_radius,
-            num_revenants: num_rev,
-            damage,
-            slow_pct,
-            silence_ticks,
-            remaining_ticks: duration.max(1),
-            angle_brads: 0,
-            omega_milli_brads: omega_init,
-            omega_max_milli_brads: omega_max,
-            accel_milli_brads: accel_per_tick,
-            hit_cd: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.muerta.calling_zones,
+            MAX_CALLING_ZONES,
+            CallingZone {
+                owner: caster,
+                team: side,
+                center: to,
+                orbit_radius,
+                hit_radius,
+                num_revenants: num_rev,
+                damage,
+                slow_pct,
+                silence_ticks,
+                remaining_ticks: duration.max(1),
+                angle_brads: 0,
+                omega_milli_brads: omega_init,
+                omega_max_milli_brads: omega_max,
+                accel_milli_brads: accel_per_tick,
+                hit_cd: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     /// E — Gunslinger: toggles the double-shot passive on or off. `auto_cast` is the toggle as
     /// the snapshot shows it (`true` is on), and it starts on (7.36: "toggled on by default").
-    pub(crate) fn toggle_gunslinger(&mut self, caster: Entity) -> bool {
+    pub(crate) fn toggle_gunslinger(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         if let Some(book) = self.abilities.get_mut(caster)
             && let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::GUNSLINGER)
         {
             slot.auto_cast = !slot.auto_cast;
-            return true;
+            return WENT_OFF;
         }
-        false
+        None
     }
 
     /// Whether Gunslinger is learned and toggled on for `unit`.
@@ -510,15 +494,12 @@ impl World {
 
     /// D (Shard) — Spectral Slug: 2-charge projectile dealing Magical damage, knocking back,
     /// slowing, and turning the target Ethereal.
-    pub(crate) fn cast_spectral_slug(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_spectral_slug(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.has_shard(caster) {
             return None;
         }
-        let cast = self.validate_unit_cast(caster, Ab::SPECTRAL_SLUG, target, None, false)?;
+        let aimed = self.unit_aimed(cast)?;
         let adjust = self.consume_ability_charge(caster, Ab::SPECTRAL_SLUG)?;
         let speed = self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.projectile_speed, 0);
         let damage = self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.damage, 0);
@@ -530,7 +511,7 @@ impl World {
         );
         self.spawn_spell_projectile(
             caster,
-            cast.target,
+            aimed.target,
             Ab::SPECTRAL_SLUG,
             speed,
             true,
@@ -562,13 +543,7 @@ impl World {
         if !self.valid_area_enemy(source_team, proj.target, true) {
             return;
         }
-        self.push_spell_hit(
-            Some(proj.owner),
-            Ab::SPECTRAL_SLUG,
-            proj.target,
-            damage,
-            Dk::Magical,
-        );
+        self.magic_hit(proj.owner, Ab::SPECTRAL_SLUG, proj.target, damage);
         if let Some(mod_kind) = modifier
             && modifier_ticks > 0
         {
@@ -585,9 +560,10 @@ impl World {
 
     /// R — Pierce the Veil: Basic Dispel, attack immunity, phased movement, bonus base attack
     /// damage %, and Magical attack conversion.
-    pub(crate) fn cast_pierce_the_veil(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_pierce_the_veil(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         let dur = self.lv_ticks(caster, &MUERTA_PIERCE_THE_VEIL_V.duration, lvl);
@@ -613,7 +589,7 @@ impl World {
             pct,
             formed_at: self.tick + transform,
         });
-        true
+        WENT_OFF
     }
 
     /// Innate — Supernatural: awards permanent spell amp stacks when an enemy hero falls
@@ -912,7 +888,7 @@ impl World {
                 continue;
             }
             r.hit.push(other);
-            self.push_spell_hit(Some(r.owner), Ab::DEAD_SHOT, other, r.damage, Dk::Magical);
+            self.magic_hit(r.owner, Ab::DEAD_SHOT, other, r.damage);
             let is_hero = self.kind.get(other) == Some(&UnitKind::Hero);
             if is_hero {
                 if r.fear_ticks > 0 {
@@ -1047,7 +1023,7 @@ impl World {
                     ticks: REVENANT_HIT_COOLDOWN_TICKS,
                 });
             }
-            self.push_spell_hit(Some(z.owner), Ab::THE_CALLING, enemy, z.damage, Dk::Magical);
+            self.magic_hit(z.owner, Ab::THE_CALLING, enemy, z.damage);
             if z.silence_ticks > 0 {
                 self.apply_ability_stat_mod(
                     enemy,
@@ -1073,9 +1049,7 @@ impl World {
                 .retain(|e| self.entities.contains(e.missile));
         }
         if reset {
-            self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == Ef::SUPERNATURAL_STACKS
-            });
+            self.remove_effect(entity, RemovalReason::Teardown, Ef::SUPERNATURAL_STACKS);
         }
     }
 }

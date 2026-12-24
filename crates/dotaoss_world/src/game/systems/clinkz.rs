@@ -27,8 +27,8 @@ use super::strike::InstantAttackSpec;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::specialist::SummonMirror;
 use crate::game::{
-    AbilityBook, CooldownAdjust, Def, Hit, HitEffect, IdleState, ModifierTable, Modifiers, Purpose,
-    RemovalReason, StatBonus, Table, TimedSummons, World,
+    AbilityBook, CastCx, CastResult, Def, Hit, HitEffect, IdleState, ModifierTable, Modifiers,
+    Purpose, RemovalReason, StatBonus, Table, TimedSummons, WENT_OFF, World,
 };
 use dotaoss_core::heroes::clinkz::data::{
     CLINKZ_BURNING_ARMY_V, CLINKZ_BURNING_BARRAGE_V, CLINKZ_DEATH_PACT_V, CLINKZ_INFERNAL_SHRED_V,
@@ -214,11 +214,10 @@ impl World {
         archer
     }
 
-    pub(crate) fn cast_strafe(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_strafe(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         let data = &CLINKZ_STRAFE_V;
-        let Some(origin) = self.pos(caster).filter(|_| self.alive(caster)) else {
-            return false;
-        };
+        let origin = self.pos(caster).filter(|_| self.alive(caster))?;
         let strafe = self.laid_stat(Ef::CLINKZ_STRAFE, caster, level).delta;
         let duration = self.lv_ticks(caster, &data.duration, level);
         self.apply_strafe(caster, caster, strafe, duration);
@@ -235,7 +234,7 @@ impl World {
                 self.strafe_archer(caster, archer);
             }
         }
-        true
+        WENT_OFF
     }
 
     fn skeleton_archers(&self, owner: Entity) -> Vec<Entity> {
@@ -276,21 +275,15 @@ impl World {
         );
     }
 
-    pub(crate) fn cast_searing_arrows(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(on) = self.unit_aimed_at(target) else {
-            return false;
-        };
+    pub(crate) fn cast_searing_arrows(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let on = self.unit_aimed_at(target)?;
         if !self.alive(caster) || self.disarmed(caster) || !self.searing_arrow_target(caster, on) {
-            return false;
+            return None;
         }
         let effect = self.searing_arrow_effect(caster, level);
         self.launch_orb_attack(caster, on, effect);
-        true
+        WENT_OFF
     }
 
     pub(super) fn searing_arrow_target(&self, caster: Entity, target: Entity) -> bool {
@@ -350,19 +343,15 @@ impl World {
         })
     }
 
-    pub(crate) fn cast_death_pact(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_death_pact(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         let data = &CLINKZ_DEATH_PACT_V;
-        let cast = self.validate_unit_cast(caster, Ab::DEATH_PACT, target, None, false)?;
-        if !self.valid_death_pact_target(caster, cast.target, level) {
+        let aimed = self.unit_aimed(cast)?;
+        if !self.valid_death_pact_target(caster, aimed.target, level) {
             return None;
         }
         let adjust = self.consume_ability_charge(caster, Ab::DEATH_PACT)?;
-        self.kill_by_hp_removal(caster, cast.target);
+        self.kill_by_hp_removal(caster, aimed.target);
         let gain = self.lv_int(caster, &data.health_gain, level);
         let duration = self.lv_ticks(caster, &data.duration, level);
         self.apply_death_pact_health(caster, gain, duration);
@@ -407,14 +396,12 @@ impl World {
     }
 
     /// D (Shard) — Burning Barrage: channeled volley of 6 piercing arrows applying attack modifiers.
-    pub(crate) fn cast_burning_barrage(&mut self, c: Entity, _lvl: usize, tgt: Target) -> bool {
+    pub(crate) fn cast_burning_barrage(&mut self, cast: CastCx) -> CastResult {
+        let c = cast.caster;
         if !self.has_shard(c) {
-            return false;
+            return None;
         }
-        let Some((from, to, _side)) = self.validate_point_cast(c, Ab::BURNING_BARRAGE, tgt, None)
-        else {
-            return false;
-        };
+        let (from, to, _side) = self.point_aimed(cast)?;
         let d = &CLINKZ_BURNING_BARRAGE;
         let values = &CLINKZ_BURNING_BARRAGE_V;
         let waves = self.lv_int(c, &values.wave_count, 0).clamp(1, 20) as u8;
@@ -431,7 +418,7 @@ impl World {
         let chan_ticks = dotaoss_core::ticks_of_ms(d.channel[0].0 as i32);
         let interval = (chan_ticks / u32::from(waves)).max(1) as u16;
         let dir = if to == from {
-            let facing = self.transform.get(c).map_or(Angle::default(), |t| t.facing);
+            let facing = self.facing_of(c);
             point_ahead(from, facing, Fixed::ONE) - from
         } else {
             to - from
@@ -463,7 +450,7 @@ impl World {
             Ab::BURNING_BARRAGE,
             Some(chan_ticks),
         );
-        true
+        WENT_OFF
     }
 
     pub(crate) fn burning_barrage_holds(&mut self, c: Entity, _tgt: Target) -> bool {
@@ -487,9 +474,7 @@ impl World {
 
     pub(crate) fn burning_barrage_ends(&mut self, c: Entity, _tgt: Target) {
         self.clinkz.barrages.retain(|b| b.caster != c);
-        self.remove_modifiers_where(c, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::CLINKZ_BURNING_BARRAGE
-        });
+        self.remove_effect(c, RemovalReason::Replaced, Ef::CLINKZ_BURNING_BARRAGE);
     }
 
     fn fire_barrage_wave(&mut self, channel: BarrageChannel) {
@@ -551,25 +536,23 @@ impl World {
     }
 
     /// F (Scepter) — Burning Army: spawns a line of 6 fiery Skeleton Archers.
-    pub(crate) fn cast_burning_army(&mut self, c: Entity, _lvl: usize, tgt: Target) -> bool {
+    pub(crate) fn cast_burning_army(&mut self, cast: CastCx) -> CastResult {
+        let (c, tgt) = (cast.caster, cast.target);
         if !self.has_scepter(c) || self.clinkz.armies.len() >= MAX_BURNING_ARMIES {
-            return false;
+            return None;
         }
         let aim = match tgt {
             Target::Vector { start, .. } => Target::Pos(start),
             _ => tgt,
         };
-        let Some((from, to, _side)) = self.validate_point_cast(c, Ab::BURNING_ARMY, aim, None)
-        else {
-            return false;
-        };
+        let (from, to, _side) = self.validate_point_cast(c, Ab::BURNING_ARMY, aim, None)?;
         let d = &CLINKZ_BURNING_ARMY_V;
         let count = self.lv_int(c, &d.count, 0).clamp(1, 12) as u8;
         let range = self.lv_int(c, &d.range, 0).max(100);
         let interval = self.lv_ticks(c, &d.spawn_interval, 0).max(1) as u16;
         let rank = self.carried_level(c, Ab::SKELETON_WALK).checked_sub(1);
         if self.drafted_kits.enabled && rank.is_none() {
-            return false;
+            return None;
         }
         let ww_lvl = rank.map_or(0, usize::from).min(2);
         let dur = self.lv_ticks(c, &CLINKZ_WIND_WALK_V.skeleton_duration, ww_lvl);
@@ -580,7 +563,7 @@ impl World {
             Target::Vector { end, .. } if end != to => end - to,
             _ if to != from => to - from,
             _ => {
-                let facing = self.transform.get(c).map_or(Angle::default(), |t| t.facing);
+                let facing = self.facing_of(c);
                 point_ahead(to, facing, Fixed::ONE) - to
             }
         };
@@ -596,13 +579,14 @@ impl World {
             duration: dur,
             hits,
         });
-        true
+        WENT_OFF
     }
 
     /// R — Skeleton Walk: grants invisibility and movement speed, spawning Skeleton Archers on break.
-    pub(crate) fn cast_skeleton_walk(&mut self, c: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_skeleton_walk(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level);
         if !self.alive(c) {
-            return false;
+            return None;
         }
         let d = &CLINKZ_WIND_WALK_V;
         let dur = self.lv_ticks(c, &d.duration, lvl);
@@ -611,23 +595,17 @@ impl World {
         self.clinkz.walk_fades.push((c, self.tick + fade));
         self.apply_ability_stat_mod(
             c,
-            Mk::stat_mod(
-                Ef::CLINKZ_WIND_WALK,
-                self.laid_stat(Ef::CLINKZ_WIND_WALK, c, lvl).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::CLINKZ_WIND_WALK, c, lvl),
             Some(c),
             Ab::SKELETON_WALK,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// Breaks Skeleton Walk invisibility (on attack or cast) and spawns Skeleton Archers around `c`.
     pub(crate) fn break_skeleton_walk(&mut self, c: Entity) {
-        let had = self.remove_modifiers_where(c, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::CLINKZ_WIND_WALK
-        });
+        let had = self.remove_effect(c, RemovalReason::Consumed, Ef::CLINKZ_WIND_WALK);
         if had == 0 || !self.alive(c) {
             return;
         }

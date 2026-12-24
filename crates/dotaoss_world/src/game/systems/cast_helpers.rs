@@ -7,7 +7,7 @@ use dotaoss_proto::{AbilityId, Angle, Fixed, Target, Team, Vec2};
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::Entity;
-use crate::game::World;
+use crate::game::{CastCx, World};
 use dotaoss_core::heroes::chaos_knight::data::CHAOS_KNIGHT_REALITY_RIFT_V as RIFT_V;
 use dotaoss_core::heroes::naga_siren::data::NAGA_SIREN_ENSNARE_V;
 use dotaoss_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT_V;
@@ -181,6 +181,16 @@ impl World {
             to,
             side,
         })
+    }
+
+    /// [`World::validate_unit_cast`] of a cast at its own target.
+    pub(crate) fn unit_aimed(&self, cast: CastCx) -> Option<UnitCast> {
+        self.validate_unit_cast(cast.caster, cast.ability, cast.target, None, false)
+    }
+
+    /// [`World::validate_point_cast`] of a cast at its own target.
+    pub(crate) fn point_aimed(&self, cast: CastCx) -> Option<(Vec2, Vec2, Team)> {
+        self.validate_point_cast(cast.caster, cast.ability, cast.target, None)
     }
 
     fn has_courier_piercing_upgrade(&self, caster: Entity, ability: AbilityId) -> bool {
@@ -417,10 +427,7 @@ impl World {
         let Some(side) = self.team.get(caster).copied() else {
             return Vec::new();
         };
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(caster);
         let (dx_milli, dy_milli, _) = unit_dir_milli(origin, origin + dir, fallback);
         let start_r = self
             .resolve_radius(caster, crate::game::Radius::aoe(start_radius))

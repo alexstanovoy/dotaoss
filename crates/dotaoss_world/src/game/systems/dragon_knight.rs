@@ -11,12 +11,14 @@ use std::num::NonZeroU32;
 use dotaoss_core::heroes::dragon_knight::FIREBALL_ENTRY_BEATS;
 use dotaoss_core::{ModFlags, ModifierKind as Mk, rules as r};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, UnitKind,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, UnitKind,
 };
 
 use super::cadence::period_of;
 use crate::engine::Entity;
-use crate::game::{Category, GroundZone, Landed, Modifier, WaveSpell, World, ZoneDef};
+use crate::game::{
+    CastCx, CastResult, Category, GroundZone, Landed, Modifier, WENT_OFF, WaveSpell, World, ZoneDef,
+};
 use dotaoss_core::heroes::dragon_knight::data::{
     DRAGON_KNIGHT_BREATHE_FIRE_V, DRAGON_KNIGHT_DRAGON_TAIL_V, DRAGON_KNIGHT_ELDER_DRAGON_FORM_V,
     DRAGON_KNIGHT_FIREBALL_V, DRAGON_KNIGHT_WYRMS_WRATH_V,
@@ -49,11 +51,9 @@ impl World {
     }
 
     /// Q — Breathe Fire: expanding cone Magical wave that reduces enemy total attack damage.
-    pub(crate) fn cast_breathe_fire(&mut self, dk: Entity, lvl: usize, target: Target) -> bool {
-        let Some((from, to, side)) = self.validate_point_cast(dk, Ab::BREATHE_FIRE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_breathe_fire(&mut self, cast: CastCx) -> CastResult {
+        let (dk, lvl) = (cast.caster, cast.level);
+        let (from, to, side) = self.point_aimed(cast)?;
         let d = &DRAGON_KNIGHT_BREATHE_FIRE_V;
         let start_r = self.lv_int(dk, &d.start_radius, lvl);
         let end_r = self.lv_int(dk, &d.end_radius, lvl);
@@ -61,11 +61,7 @@ impl World {
         let speed = self.lv_int(dk, &d.speed, lvl).max(1);
         let dmg = self.lv_int(dk, &d.damage, lvl);
         let dur = self.lv_ticks(dk, &d.duration, lvl);
-        let debuff = Mk::stat_mod(
-            Ef::BREATHE_FIRE_REDUCTION,
-            self.laid_stat(Ef::BREATHE_FIRE_REDUCTION, dk, lvl).delta,
-            ModFlags::NONE,
-        );
+        let debuff = self.laid_mod(Ef::BREATHE_FIRE_REDUCTION, dk, lvl);
         let mut spell = WaveSpell::magical(Ab::BREATHE_FIRE, dmg);
         spell.modifier = Some((debuff, dur));
         self.spawn_spell_wave(
@@ -79,17 +75,15 @@ impl World {
             spell,
             true,
         );
-        true
+        WENT_OFF
     }
 
     /// W — Dragon Tail: instant melee Magical stun, or 500-range homing projectile in Elder Dragon Form.
-    pub(crate) fn cast_dragon_tail(&mut self, dk: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_dragon_tail(&mut self, cast: CastCx) -> CastResult {
+        let (dk, lvl, target) = (cast.caster, cast.level, cast.target);
         let d = &DRAGON_KNIGHT_DRAGON_TAIL_V;
         let range = self.ability_cast_range(dk, Ab::DRAGON_TAIL, (lvl + 1) as u8, false);
-        let Some(uc) = self.validate_unit_cast(dk, Ab::DRAGON_TAIL, target, Some(range), false)
-        else {
-            return false;
-        };
+        let uc = self.validate_unit_cast(dk, Ab::DRAGON_TAIL, target, Some(range), false)?;
         let dmg = self.lv_int(dk, &d.damage, lvl);
         let stun = self.lv_ticks(dk, &d.stun_duration, lvl);
         let aoe = self.lv_int(dk, &d.aoe, lvl);
@@ -110,7 +104,7 @@ impl World {
                 true, // Immunity admission only. The resolved hit uses the spell’s resistance rule.
                 true,
             );
-            return true;
+            return WENT_OFF;
         }
         if !self.resolve_unit_spell_target(
             dk,
@@ -118,7 +112,7 @@ impl World {
             Ab::DRAGON_TAIL,
             self.item_wave_c.reflecting,
         ) {
-            return true;
+            return WENT_OFF;
         }
         let mut targets = if aoe > 0 {
             self.enemy_area_targets(dk, uc.to, crate::game::Radius::aoe(aoe), true)
@@ -131,21 +125,19 @@ impl World {
         }
         for v in targets {
             self.apply_ability_mod(v, Mk::Stunned, Some(dk), Ab::DRAGON_TAIL, Some(stun));
-            self.push_spell_hit(Some(dk), Ab::DRAGON_TAIL, v, dmg, Dk::Magical);
+            self.magic_hit(dk, Ab::DRAGON_TAIL, v, dmg);
             self.ensure_stats(v);
         }
-        true
+        WENT_OFF
     }
 
     /// D (Shard) — Fireball: spawns a burning ground zone with lingering Magical DoT.
-    pub(crate) fn cast_fireball(&mut self, dk: Entity, _lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_fireball(&mut self, cast: CastCx) -> CastResult {
+        let dk = cast.caster;
         if !self.has_shard(dk) {
-            return false;
+            return None;
         }
-        let Some((_from, to, side)) = self.validate_point_cast(dk, Ab::FIREBALL, target, None)
-        else {
-            return false;
-        };
+        let (_from, to, side) = self.point_aimed(cast)?;
         let d = &DRAGON_KNIGHT_FIREBALL_V;
         let radius = self.lv_int(dk, &d.radius, 0);
         let dps = self.lv_int(dk, &d.damage, 0);
@@ -176,13 +168,14 @@ impl World {
             debuff: burn,
             linger,
         }));
-        true
+        WENT_OFF
     }
 
     /// R — Elder Dragon Form: transforms Dragon Knight into a ranged Elder Dragon for 60s.
-    pub(crate) fn cast_elder_dragon_form(&mut self, dk: Entity, _lvl: usize) -> bool {
+    pub(crate) fn cast_elder_dragon_form(&mut self, cast: CastCx) -> CastResult {
+        let dk = cast.caster;
         if !self.alive(dk) {
-            return false;
+            return None;
         }
         let d = &DRAGON_KNIGHT_ELDER_DRAGON_FORM_V;
         let eff_lvl = self.elder_dragon_form_rank(dk);
@@ -208,7 +201,7 @@ impl World {
             )
             .with_cached_radius(Some(eff_lvl as i32)),
         );
-        true
+        WENT_OFF
     }
 
     /// Applies Wyrm's Wrath bonus Magical attack damage and Elder Dragon Form Corrosive Breath,
@@ -233,7 +226,7 @@ impl World {
             0
         };
         if wyrm_dmg > 0 && self.alive(on) {
-            self.push_spell_hit(Some(by), Ab::WYRMS_WRATH, on, wyrm_dmg, Dk::Magical);
+            self.magic_hit(by, Ab::WYRMS_WRATH, on, wyrm_dmg);
         }
 
         if !self.has_elder_dragon_form(by) || is_ward_or_courier {

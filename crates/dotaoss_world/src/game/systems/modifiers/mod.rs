@@ -132,6 +132,16 @@ impl World {
         self.remove_modifiers_where_with_extra(unit, reason, |held, _| pred(held))
     }
 
+    /// Takes `effect` off `unit`, whoever laid it; how many of it there were.
+    pub(crate) fn remove_effect(
+        &mut self,
+        unit: Entity,
+        reason: RemovalReason,
+        effect: EffectId,
+    ) -> usize {
+        self.remove_modifiers_where(unit, reason, |held| held.effect_id() == effect)
+    }
+
     pub(super) fn remove_modifiers_where_with_extra(
         &mut self,
         unit: Entity,
@@ -1221,6 +1231,17 @@ impl World {
         self.ensure_stats(target);
     }
 
+    /// [`World::remove_effect`], settling its recipient in the current phase.
+    pub(super) fn remove_stat_effect(
+        &mut self,
+        unit: Entity,
+        reason: RemovalReason,
+        effect: EffectId,
+    ) {
+        self.remove_effect(unit, reason, effect);
+        self.ensure_stats(unit);
+    }
+
     /// Removes matching modifiers and settles their recipient in the current phase.
     pub(super) fn remove_stat_modifiers_where(
         &mut self,
@@ -1357,6 +1378,17 @@ impl World {
             kind,
             Some(Inflictor::Ability(ability)),
         );
+    }
+
+    /// [`World::push_spell_hit`] of Magical damage.
+    pub(crate) fn magic_hit(
+        &mut self,
+        source: Entity,
+        ability: AbilityId,
+        target: Entity,
+        amount: i32,
+    ) {
+        self.push_spell_hit(Some(source), ability, target, amount, DamageKind::Magical);
     }
 
     /// [`World::push_spell_hit`] for a spell that lands after its cast, of what `origin` the cast

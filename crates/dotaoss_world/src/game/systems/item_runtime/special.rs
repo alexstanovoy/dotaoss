@@ -657,12 +657,11 @@ impl World {
             } => (item, at, radius, impact_hp_pct),
             MeteorPayload::Starfall { target, damage } => {
                 if self.valid_spell_hit_enemy(meteor.team, target, true) {
-                    self.push_spell_hit(
-                        Some(meteor.caster),
+                    self.magic_hit(
+                        meteor.caster,
                         dotaoss_proto::AbilityId::STARFALL,
                         target,
                         damage,
-                        DamageKind::Magical,
                     );
                 }
                 return;

@@ -15,10 +15,10 @@ use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    Allegiance, CooldownAdjust, MAX_ONSLAUGHTS, MAX_PULVERIZES, MAX_ROCK_THROWS, MAX_TRAMPLES,
-    MAX_UPROAR_WAVES, Modifier, OnslaughtPhase, OnslaughtState, Pierce, PulverizeChannel, Radius,
-    RemovalReason, RockThrowFlight, TrampleState, UproarScepterWave, WaveSpell, World, level_of,
-    plain,
+    Allegiance, CastCx, CastResult, CooldownAdjust, MAX_ONSLAUGHTS, MAX_PULVERIZES,
+    MAX_ROCK_THROWS, MAX_TRAMPLES, MAX_UPROAR_WAVES, Modifier, OnslaughtPhase, OnslaughtState,
+    Pierce, PulverizeChannel, Radius, RemovalReason, RockThrowFlight, TrampleState,
+    UproarScepterWave, WENT_OFF, WaveSpell, World, level_of, plain, push_bounded,
 };
 use dotaoss_core::heroes::primal_beast::data::{
     PRIMAL_BEAST_COLOSSAL_V as COLOSSAL_V, PRIMAL_BEAST_ONSLAUGHT_V as ONSLAUGHT_V,
@@ -71,19 +71,13 @@ impl World {
 
     /// Q — Onslaught: channels charge-up up to `chargeup_time`, then rushes forward destroying
     /// trees, dealing Physical damage, knocking back, and stunning enemies along the path.
-    pub(crate) fn cast_onslaught(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::ONSLAUGHT, target, Some(0))
-        else {
-            return false;
-        };
+    pub(crate) fn cast_onslaught(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, side) = self.validate_point_cast(caster, Ab::ONSLAUGHT, target, Some(0))?;
         if self.rooted(caster) || self.leashed(caster) {
-            return false;
+            return None;
         }
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(caster);
         let aim_facing = if to == from {
             fallback
         } else {
@@ -129,7 +123,7 @@ impl World {
             stun_ticks,
             hit: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     fn begin_onslaught_windup(&mut self, caster: Entity, max_windup: u16) {
@@ -151,26 +145,24 @@ impl World {
 
     /// F — Onslaught Release (`primal_beast_onslaught_release`): launches the rush early during
     /// windup, or stops an active rush.
-    pub(crate) fn cast_onslaught_release(&mut self, caster: Entity) -> bool {
-        let Some(idx) = self
+    pub(crate) fn cast_onslaught_release(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let idx = self
             .primal_beast
             .onslaughts
             .iter()
-            .position(|o| o.caster == caster)
-        else {
-            return false;
-        };
+            .position(|o| o.caster == caster)?;
         let phase = self.primal_beast.onslaughts[idx].phase;
         match phase {
             OnslaughtPhase::Windup => {
                 self.launch_onslaught_rush(idx);
-                true
+                WENT_OFF
             }
             OnslaughtPhase::Rush => {
                 let removed = self.primal_beast.onslaughts.remove(idx);
                 self.settle_onslaught_landing(removed.caster);
                 self.clear_onslaught_mods(removed.caster);
-                true
+                WENT_OFF
             }
         }
     }
@@ -200,9 +192,7 @@ impl World {
         o.damage = ((i64::from(o.damage) * i64::from(frac_bp)) / 10_000).max(1) as i32;
         o.stun_ticks = ((i64::from(o.stun_ticks) * i64::from(frac_bp)) / 10_000).max(1) as u32;
 
-        self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::ONSLAUGHT_WINDUP
-        });
+        self.remove_effect(caster, RemovalReason::Consumed, Ef::ONSLAUGHT_WINDUP);
         self.set_order(caster, crate::game::UnitOrder::Idle);
         self.apply_ability_stat_mod(
             caster,
@@ -229,13 +219,12 @@ impl World {
 
     /// W — Trample: disarms Primal Beast and deals AoE Magical damage every `step_distance`
     /// traveled (scaling with attack damage + Colossal L25 talent).
-    pub(crate) fn cast_trample(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_trample(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(pos) = self.pos(caster) else {
-            return false;
-        };
+        let pos = self.pos(caster)?;
         let dur = self
             .lv_ticks(caster, &TRAMPLE_V.duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -258,24 +247,26 @@ impl World {
         );
 
         self.primal_beast.tramples.retain(|t| t.caster != caster);
-        if self.primal_beast.tramples.len() >= MAX_TRAMPLES {
-            self.primal_beast.tramples.remove(0);
-        }
-        self.primal_beast.tramples.push(TrampleState {
-            caster,
-            level: level as u8,
-            last_pos: pos,
-            distance_accum: Fixed::ZERO,
-            remaining_ticks: dur,
-        });
+        push_bounded(
+            &mut self.primal_beast.tramples,
+            MAX_TRAMPLES,
+            TrampleState {
+                caster,
+                level: level as u8,
+                last_pos: pos,
+                distance_accum: Fixed::ZERO,
+                remaining_ticks: dur,
+            },
+        );
         // The first stomp comes with the cast, before a step is taken.
         self.trample_stomp(caster, level, pos);
-        true
+        WENT_OFF
     }
 
     /// E — Uproar active roar: consumes accumulated Uproar stacks for bonus attack damage, armor,
     /// AoE enemy slow, optional L20 basic dispel, and Scepter breaking projectile waves.
-    pub(crate) fn cast_uproar(&mut self, caster: Entity, level: usize) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_uproar(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
             return None;
         }
@@ -283,9 +274,7 @@ impl World {
         if stacks == 0 {
             return None;
         }
-        self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::UPROAR_STACKS
-        });
+        self.remove_effect(caster, RemovalReason::Consumed, Ef::UPROAR_STACKS);
 
         let should_dispel = self.lv_int(caster, &UPROAR_V.should_dispell, level) > 0;
         if should_dispel {
@@ -367,23 +356,24 @@ impl World {
                 .lv_ticks(caster, &UPROAR_V.projectile_break_duration, level)
                 .max(1);
 
-            if self.primal_beast.uproar_waves.len() >= MAX_UPROAR_WAVES {
-                self.primal_beast.uproar_waves.remove(0);
-            }
-            self.primal_beast.uproar_waves.push(UproarScepterWave {
-                owner: caster,
-                team,
-                stacks: stacks.min(u16::from(u8::MAX)) as u8,
-                waves_left: waves.clamp(1, 8) as u8,
-                next_wave_in: 1,
-                delay_ticks: delay,
-                projectiles_per_stack: per_stack.clamp(1, 6) as u8,
-                distance,
-                width,
-                speed,
-                damage,
-                break_ticks,
-            });
+            push_bounded(
+                &mut self.primal_beast.uproar_waves,
+                MAX_UPROAR_WAVES,
+                UproarScepterWave {
+                    owner: caster,
+                    team,
+                    stacks: stacks.min(u16::from(u8::MAX)) as u8,
+                    waves_left: waves.clamp(1, 8) as u8,
+                    next_wave_in: 1,
+                    delay_ticks: delay,
+                    projectiles_per_stack: per_stack.clamp(1, 6) as u8,
+                    distance,
+                    width,
+                    speed,
+                    damage,
+                    break_ticks,
+                },
+            );
         }
     }
 
@@ -420,9 +410,7 @@ impl World {
         let dur = self.lv_ticks(unit, &UPROAR_V.stack_duration, idx).max(1);
         let cur = self.uproar_stacks(unit);
         let next = cur.saturating_add(delta).min(max_stacks);
-        self.remove_modifiers_where(unit, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::UPROAR_STACKS
-        });
+        self.remove_effect(unit, RemovalReason::Replaced, Ef::UPROAR_STACKS);
         self.apply_ability_mod(
             unit,
             Mk::stacks_mod(
@@ -473,20 +461,14 @@ impl World {
     /// D — Rock Throw (Shard): throws boulder to target point (min range 550, max 1800) dealing
     /// Physical AoE damage (`base_damage + str * damage_str_pct%`) + Stun, then splits into 2
     /// secondary rock fragments.
-    pub(crate) fn cast_rock_throw(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((from, raw_to, side)) =
-            self.validate_point_cast(caster, Ab::ROCK_THROW, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_rock_throw(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (from, raw_to, side) = self.point_aimed(cast)?;
         let min_range = self.lv_int(caster, &ROCK_THROW_V.min_range, 0);
         let min_fixed = rules::units(min_range);
         // Dota 7.42a clamps short aim points outward to `min_range` rather than aborting.
         let to = if raw_to == from {
-            let facing = self
-                .transform
-                .get(caster)
-                .map_or(Angle::default(), |t| t.facing);
+            let facing = self.facing_of(caster);
             point_ahead(from, facing, min_fixed)
         } else if from.within(raw_to, min_fixed) {
             point_along(from, raw_to, min_fixed)
@@ -520,37 +502,33 @@ impl World {
             .lv_ticks(caster, &ROCK_THROW_V.bounce_travel_time, 0)
             .clamp(1, u32::from(u16::MAX)) as u16;
 
-        if self.primal_beast.rocks.len() >= MAX_ROCK_THROWS {
-            self.primal_beast.rocks.remove(0);
-        }
-        self.primal_beast.rocks.push(RockThrowFlight {
-            owner: caster,
-            team: side,
-            origin: from,
-            target: clamp_to_map(to),
-            ticks_left: travel_ticks,
-            radius,
-            damage,
-            stun_ticks,
-            is_primary: true,
-            fragment_dist: frag_dist,
-            fragment_radius: frag_radius,
-            bounce_ticks,
-        });
-        true
+        push_bounded(
+            &mut self.primal_beast.rocks,
+            MAX_ROCK_THROWS,
+            RockThrowFlight {
+                owner: caster,
+                team: side,
+                origin: from,
+                target: clamp_to_map(to),
+                ticks_left: travel_ticks,
+                radius,
+                damage,
+                stun_ticks,
+                is_primary: true,
+                fragment_dist: frag_dist,
+                fragment_radius: frag_radius,
+                bounce_ticks,
+            },
+        );
+        WENT_OFF
     }
 
     /// R — Pulverize channel start: grabs enemy unit (Linken's/Lotus, pierces BKB!) and slams
     /// them repeatedly for AoE Magical damage + mini-stuns + stacking bonus damage per hit.
-    pub(crate) fn pulverize_start(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn pulverize_start(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         let level = level_of(self, caster, Ab::PULVERIZE);
-        let victim = self
-            .validate_unit_cast(caster, Ab::PULVERIZE, target, None, false)?
-            .target;
+        let victim = self.unit_aimed(cast)?.target;
         let dur = self
             .ability_duration(caster, Ab::PULVERIZE, (level + 1) as u8)
             .max(1);
@@ -673,9 +651,7 @@ impl World {
     }
 
     fn clear_pulverize_mods(&mut self, caster: Entity, victim: Entity) {
-        self.remove_modifiers_where(caster, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == Ef::PULVERIZE_SELF
-        });
+        self.remove_effect(caster, RemovalReason::Teardown, Ef::PULVERIZE_SELF);
         self.remove_modifiers_where(victim, RemovalReason::Teardown, |h| {
             h.kind.effect_id() == Ef::PULVERIZE_TARGET && h.source == Some(caster)
         });
@@ -696,7 +672,7 @@ impl World {
         let enemies =
             self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
-            self.push_spell_hit(Some(caster), Ab::PULVERIZE, enemy, dmg, Dk::Magical);
+            self.magic_hit(caster, Ab::PULVERIZE, enemy, dmg);
             if enemy != victim && self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
@@ -892,7 +868,7 @@ impl World {
         let dmg = base_dmg + (total_atk * atk_pct) / 100;
         let enemies = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
-            self.push_spell_hit(Some(caster), Ab::TRAMPLE, enemy, dmg, Dk::Magical);
+            self.magic_hit(caster, Ab::TRAMPLE, enemy, dmg);
         }
     }
 

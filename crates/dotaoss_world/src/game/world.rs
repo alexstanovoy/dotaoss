@@ -1379,9 +1379,11 @@ impl World {
                 )
             });
             if reset {
-                self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {
-                    h.effect_id() == dotaoss_proto::EffectId::DUEL_DAMAGE_BOOST
-                });
+                self.remove_effect(
+                    entity,
+                    crate::game::RemovalReason::Teardown,
+                    dotaoss_proto::EffectId::DUEL_DAMAGE_BOOST,
+                );
             }
         }
     }

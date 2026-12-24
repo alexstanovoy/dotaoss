@@ -11,7 +11,9 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, T
 
 use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, IdleState, Modifier, RemovalReason, Tree, World};
+use crate::game::{
+    CastCx, CastResult, Entity, IdleState, Modifier, RemovalReason, Tree, WENT_OFF, World,
+};
 use dotaoss_core::heroes::shredder::data::{
     SHREDDER_CHAKRAM_V, SHREDDER_EXPOSURE_THERAPY_V, SHREDDER_FLAMETHROWER_V,
     SHREDDER_REACTIVE_ARMOR_V, SHREDDER_TIMBER_CHAIN_V, SHREDDER_WHIRLING_DEATH_V,
@@ -173,10 +175,9 @@ impl World {
 
     /// Casts Whirling Death (`shredder_whirling_death`): destroys trees in AoE, deals Pure
     /// damage + bonus per tree destroyed, and reduces enemy heroes' primary attribute.
-    pub(crate) fn cast_whirling_death(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(origin) = self.alive(caster).then(|| self.pos(caster)).flatten() else {
-            return false;
-        };
+    pub(crate) fn cast_whirling_death(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let origin = self.alive(caster).then(|| self.pos(caster)).flatten()?;
         let radius = self.lv_int(caster, &SHREDDER_WHIRLING_DEATH_V.whirling_radius, level);
         let widened_r = self
             .ability_reach(caster, AbilityId::WHIRLING_DEATH, radius)
@@ -213,7 +214,7 @@ impl World {
                 DamageKind::Pure,
             );
         }
-        true
+        WENT_OFF
     }
 
     fn whirling_death_stat_delta(&self, caster: Entity, level: usize, enemy: Entity) -> StatDelta {
@@ -233,12 +234,8 @@ impl World {
     /// Casts Timber Chain (`shredder_timber_chain`): fires a chain along the cast direction that
     /// latches onto the first tree hit, pulls Timbersaw there, destroys the tree, and deals Pure
     /// damage along the pull path.
-    pub(crate) fn cast_timber_chain(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_timber_chain(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let aim = match target {
             Target::Pos(p) => Some(p),
             // A unit aim is only as good as the caster's sight of it.
@@ -248,15 +245,12 @@ impl World {
                 .and_then(|u| self.pos(u)),
             Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
         };
-        let Some((origin, aim)) = self
+        let (origin, aim) = self
             .alive(caster)
             .then(|| self.pos(caster).zip(aim))
-            .flatten()
-        else {
-            return false;
-        };
+            .flatten()?;
         if self.shredder.chains.len() >= MAX_TIMBER_CHAINS {
-            return false;
+            return None;
         }
         let max_range = self.reach_of(
             caster,
@@ -287,7 +281,7 @@ impl World {
             latched_at: Vec2::ZERO,
             hit: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     /// Reactive Armor passive (`shredder_reactive_armor`): grants stacking armor and HP regen
@@ -342,12 +336,13 @@ impl World {
     /// Casts Reactive Armor Scepter active: grants max Reactive Armor stacks and an escalating
     /// all-damage barrier that grows back when it is spent, and explodes for Magical AoE damage
     /// when it ends.
-    pub(crate) fn cast_reactive_armor(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_reactive_armor(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) || !self.has_scepter(caster) {
-            return false;
+            return None;
         }
         if self.shredder.bombs.len() >= MAX_REACTIVE_BOMBS {
-            return false;
+            return None;
         }
         let cap = self.lv_int(caster, &SHREDDER_REACTIVE_ARMOR_V.stack_limit, level);
         self.grant_reactive_armor_stacks(caster, level, cap);
@@ -389,14 +384,15 @@ impl World {
             explosion_radius,
             base_explosion,
         });
-        true
+        WENT_OFF
     }
 
     /// Casts Flamethrower (`shredder_flamethrower`, Shard): emits a directional flame cone
     /// following the caster's facing for `duration` seconds.
-    pub(crate) fn cast_flamethrower(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_flamethrower(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || self.shredder.flamethrowers.len() >= MAX_FLAMETHROWERS {
-            return false;
+            return None;
         }
         let dps = self.lv_int(caster, &SHREDDER_FLAMETHROWER_V.damage_per_second, 0);
         let dur_ticks = self.lv_ticks(caster, &SHREDDER_FLAMETHROWER_V.duration, 0);
@@ -433,20 +429,17 @@ impl World {
         };
         self.pulse_flamethrower(&mut cone);
         self.shredder.flamethrowers.push(cone);
-        true
+        WENT_OFF
     }
 
     /// Casts Chakram (`shredder_chakram`): throws a spinning saw blade to the target point,
     /// disarming the caster until it returns.
-    pub(crate) fn cast_chakram(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_chakram(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if self.has_active_chakram(caster) || self.shredder.chakrams.len() >= MAX_CHAKRAMS {
-            return false;
+            return None;
         }
-        let Some((origin, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::CHAKRAM, target, None)
-        else {
-            return false;
-        };
+        let (origin, aim, _) = self.point_aimed(cast)?;
         let speed = self.lv_int(caster, &SHREDDER_CHAKRAM_V.speed, level);
         let radius = self.lv_int(caster, &SHREDDER_CHAKRAM_V.radius, level);
         let pass_damage = self.lv_int(caster, &SHREDDER_CHAKRAM_V.pass_damage, level);
@@ -485,7 +478,7 @@ impl World {
             pass_slow_ticks,
             hit: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     /// Casts Return Chakram (`shredder_return_chakram`): recalls the caster's active saw blade.
@@ -496,18 +489,16 @@ impl World {
             .any(|saw| saw.caster == caster && saw.phase < 2)
     }
 
-    pub(crate) fn cast_return_chakram(&mut self, caster: Entity) -> bool {
-        let Some(saw) = self
+    pub(crate) fn cast_return_chakram(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let saw = self
             .shredder
             .chakrams
             .iter_mut()
-            .find(|c| c.caster == caster && c.phase < 2)
-        else {
-            return false;
-        };
+            .find(|c| c.caster == caster && c.phase < 2)?;
         saw.phase = 2;
         saw.hit.clear();
-        true
+        WENT_OFF
     }
 
     /// Advances all active Timbersaw abilities by one tick.
@@ -609,9 +600,7 @@ impl World {
     }
 
     fn clear_timber_pull(&mut self, caster: Entity, reason: RemovalReason) -> bool {
-        self.remove_modifiers_where(caster, reason, |held| {
-            held.kind.effect_id() == EffectId::TIMBER_CHAIN
-        }) != 0
+        self.remove_effect(caster, reason, EffectId::TIMBER_CHAIN) != 0
     }
 
     fn timber_chain_hits(&mut self, chain: &mut TimberChainFlight, from: Vec2, to: Vec2) {
@@ -780,9 +769,7 @@ impl World {
         let mut kept = Vec::with_capacity(cones.len());
         for mut cone in cones.drain(..) {
             if !self.alive(cone.caster) || cone.ticks_left == 0 {
-                self.remove_modifiers_where(cone.caster, RemovalReason::Expired, |h| {
-                    h.kind.effect_id() == EffectId::FLAMETHROWER
-                });
+                self.remove_effect(cone.caster, RemovalReason::Expired, EffectId::FLAMETHROWER);
                 continue;
             }
             cone.ticks_left -= 1;
@@ -794,9 +781,7 @@ impl World {
             if cone.ticks_left > 0 {
                 kept.push(cone);
             } else {
-                self.remove_modifiers_where(cone.caster, RemovalReason::Expired, |h| {
-                    h.kind.effect_id() == EffectId::FLAMETHROWER
-                });
+                self.remove_effect(cone.caster, RemovalReason::Expired, EffectId::FLAMETHROWER);
             }
         }
         self.shredder.flamethrowers = kept;
@@ -917,13 +902,7 @@ impl World {
             remainders.push((building, damage % 200));
         }
         if damage >= 200 {
-            self.push_spell_hit(
-                Some(cone.caster),
-                AbilityId::FLAMETHROWER,
-                building,
-                damage / 200,
-                DamageKind::Magical,
-            );
+            self.magic_hit(cone.caster, AbilityId::FLAMETHROWER, building, damage / 200);
         }
     }
 
@@ -967,9 +946,7 @@ impl World {
     }
 
     fn clear_chakram_disarm(&mut self, caster: Entity, reason: RemovalReason) {
-        self.remove_modifiers_where(caster, reason, |held| {
-            held.kind.effect_id() == EffectId::CHAKRAM_DISARM
-        });
+        self.remove_effect(caster, reason, EffectId::CHAKRAM_DISARM);
     }
 
     fn move_chakram(&mut self, saw: &mut ChakramSaw, toward: Vec2) {

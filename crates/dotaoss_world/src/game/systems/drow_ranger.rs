@@ -16,9 +16,10 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    CooldownAdjust, DrowGlacier, GroundWave, GustImpact, HitEffect, MAX_DROW_GLACIERS,
+    CastCx, CastResult, DrowGlacier, GroundWave, GustImpact, HitEffect, MAX_DROW_GLACIERS,
     MAX_DROW_GLACIERS_PER_OWNER, MAX_MULTISHOT_CHANNELS, Modifier, MultishotChannel, PseudoRandom,
-    Purpose, RemovalReason, WavePayload, WaveShape, WaveSpell, World, wire_id,
+    Purpose, RemovalReason, WENT_OFF, WavePayload, WaveShape, WaveSpell, World, plain,
+    push_bounded, wire_id,
 };
 
 use super::strike::Boost;
@@ -44,13 +45,12 @@ impl World {
     }
 
     /// Q — Manual cast of Frost Arrows (`drow_ranger_frost_arrows`): orb-empowered attack.
-    pub(crate) fn cast_frost_arrows(&mut self, c: Entity, lvl: usize, tgt: Target) -> bool {
+    pub(crate) fn cast_frost_arrows(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, tgt) = (cast.caster, cast.level, cast.target);
         let Target::Unit(id) = tgt else {
-            return false;
+            return None;
         };
-        let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
-            return false;
-        };
+        let on = self.of_wire(id).filter(|&u| self.alive(u))?;
         let reach = self.stats.get(c).map_or(Fixed::ZERO, |s| s.attack_range)
             + rules::units(rules::CAST_RANGE_MOTION_BUFFER);
         let ok = self.attack_ready(c)
@@ -71,7 +71,7 @@ impl World {
             self.set_orb_attack_cooldown(c);
             self.launch_orb_attack(c, on, fx);
         }
-        ok
+        plain(ok)
     }
 
     /// Consumes autocast Frost Arrows mana on a normal attack if enabled, ready, and legal.
@@ -210,13 +210,7 @@ impl World {
         for enemy in self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
         {
             if burst_dmg > 0 {
-                self.push_spell_hit(
-                    Some(caster),
-                    Ab::FROST_ARROWS,
-                    enemy,
-                    burst_dmg,
-                    Dk::Magical,
-                );
+                self.magic_hit(caster, Ab::FROST_ARROWS, enemy, burst_dmg);
             }
             if slow.move_speed_bp < 0 && slow_dur > 0 && self.alive(enemy) {
                 self.apply_ability_stat_mod(
@@ -244,20 +238,20 @@ impl World {
             })
         });
         if let Some((Some(caster), stacks)) = hypo {
-            self.remove_modifiers_where(fallen, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == Ef::FROST_ARROWS_HYPOTHERMIA
-            });
+            self.remove_effect(
+                fallen,
+                RemovalReason::Teardown,
+                Ef::FROST_ARROWS_HYPOTHERMIA,
+            );
             self.burst_hypothermia(fallen, caster, stacks);
         }
     }
 
     /// W — Gust (`drow_ranger_wave_of_silence`): linear wave silencing, revealing, and knocking
     /// back non-BKB enemies; grants self move speed bonus with L20R talent.
-    pub(crate) fn cast_gust(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((from, to, side)) = self.validate_point_cast(caster, Ab::GUST, target, Some(0))
-        else {
-            return false;
-        };
+    pub(crate) fn cast_gust(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, side) = self.validate_point_cast(caster, Ab::GUST, target, Some(0))?;
         let dir = self.unit_dir(caster, from, to);
         let speed = self.lv_int(caster, &GUST_V.wave_speed, level).max(1);
         let width = self.lv_int(caster, &GUST_V.wave_width, level);
@@ -308,15 +302,12 @@ impl World {
         );
         wave.destination = Some(aim);
         self.spawn_ground_wave(facing_towards(from, aim), side, wave);
-        true
+        WENT_OFF
     }
 
     /// E — Multishot (`drow_ranger_multishot`): channeled cone volley of Frost-Arrow-enhanced arrows.
-    pub(crate) fn multishot_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn multishot_begins(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let level_1 = self.carried_level(caster, Ab::MULTISHOT);
         if level_1 == 0 {
             return None;
@@ -324,9 +315,7 @@ impl World {
         let level = usize::from(level_1 - 1);
         let (from, to, side) = self.validate_point_cast(caster, Ab::MULTISHOT, target, Some(0))?;
         let aim_facing = if to == from {
-            self.transform
-                .get(caster)
-                .map_or(Angle::default(), |t| t.facing)
+            self.facing_of(caster)
         } else {
             facing_towards(from, to)
         };
@@ -394,12 +383,9 @@ impl World {
         // Fire the first wave immediately on cast.
         self.fire_multishot_wave(&mut ch);
         if ch.waves_left > 0 {
-            if self.drow_ranger.multishots.len() >= MAX_MULTISHOT_CHANNELS {
-                self.drow_ranger.multishots.remove(0);
-            }
-            self.drow_ranger.multishots.push(ch);
+            push_bounded(&mut self.drow_ranger.multishots, MAX_MULTISHOT_CHANNELS, ch);
         }
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     pub(crate) fn multishot_during(&mut self, caster: Entity, _target: Target) -> bool {
@@ -497,16 +483,13 @@ impl World {
     /// D — Glacier (`drow_ranger_glacier`, Aghanim's Shard): raises a temporary ice hill granting
     /// bonus attack range, bonus attack damage, true high-ground vision & uphill-miss advantage,
     /// knocking back nearby enemies, and blocking pathing in front of Drow.
-    pub(crate) fn cast_glacier(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_glacier(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || !self.has_shard(caster) {
-            return false;
+            return None;
         }
-        let Some(tf) = self.transform.get(caster).copied() else {
-            return false;
-        };
-        let Some(side) = self.team.get(caster).copied() else {
-            return false;
-        };
+        let tf = self.transform.get(caster).copied()?;
+        let side = self.team.get(caster).copied()?;
         let dur = self.lv_ticks(caster, &GLACIER_V.shard_duration, 0).max(1);
         let ramp_r = self.lv_int(caster, &GLACIER_V.ramp_radius, 0);
         let atk_range_bonus = self
@@ -557,7 +540,7 @@ impl World {
             if caster_ranged { atk_range_bonus } else { 0 },
         );
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     fn track_drow_glacier(&mut self, glacier: DrowGlacier) {
@@ -576,10 +559,7 @@ impl World {
         {
             self.drow_ranger.glaciers.remove(pos);
         }
-        if self.drow_ranger.glaciers.len() >= MAX_DROW_GLACIERS {
-            self.drow_ranger.glaciers.remove(0);
-        }
-        self.drow_ranger.glaciers.push(glacier);
+        push_bounded(&mut self.drow_ranger.glaciers, MAX_DROW_GLACIERS, glacier);
     }
 
     fn apply_glacier_hilltop_buff(&mut self, unit: Entity, owner: Entity, attack_range: i16) {
@@ -932,10 +912,7 @@ impl World {
     }
 
     fn unit_dir(&self, caster: Entity, from: Vec2, to: Vec2) -> Vec2 {
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(caster);
         if to == from {
             point_ahead(Vec2::ZERO, fallback, Fixed::ONE)
         } else {

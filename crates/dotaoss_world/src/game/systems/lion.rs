@@ -2,30 +2,29 @@
 
 use dotaoss_core::{ModifierKind, rules};
 use dotaoss_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, SlotId, Target, Team, UnitKind,
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, SlotId, Target, Team, UnitKind,
 };
 
 use super::cadence::{beats, period_of};
 use super::ground_wave::unit_dir_milli;
 use crate::engine::Entity;
-use crate::game::{AreaQuery, GroundWave, ManaDrainChannel, Pierce, WavePayload, WaveShape, World};
+use crate::game::{
+    AreaQuery, CastCx, CastResult, GroundWave, ManaDrainChannel, Pierce, WENT_OFF, WavePayload,
+    WaveShape, World,
+};
 
 /// Tan(15°) in milli-units for Lion's L20 30° Earth Spike cone (`±15°`).
 const EARTH_SPIKE_CONE_TAN_MILLI: i32 = 268;
 
 impl World {
     /// Casts Earth Spike towards a point or unit target.
-    pub(crate) fn cast_earth_spike(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_earth_spike(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if level > rules::EARTH_SPIKE_DAMAGE.len() || !self.alive(caster) {
-            return false;
+            return None;
         }
         let (Some(from), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
-            return false;
+            return None;
         };
         let spot = match target {
             Target::Pos(p) => p,
@@ -37,20 +36,16 @@ impl World {
                     None,
                     true,
                 ) else {
-                    return false;
+                    return None;
                 };
-                let Some(p) = self.pos(on) else { return false };
-                p
+                self.pos(on)?
             }
-            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return None,
         };
         let lvl = u8::try_from(level + 1).unwrap_or(4);
         let range = self.ability_cast_range(caster, AbilityId::EARTH_SPIKE, lvl, false);
         let max_distance = dotaoss_core::earth_spike_travel_distance(self.reach_of(caster, range));
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(caster);
         let (dir_x_milli, dir_y_milli, facing) = unit_dir_milli(from, spot, fallback);
         let half_width =
             self.ability_reach_units(caster, AbilityId::EARTH_SPIKE, rules::EARTH_SPIKE_WIDTH);
@@ -79,7 +74,7 @@ impl World {
             },
         );
         self.spawn_ground_wave(facing, side, wave);
-        true
+        WENT_OFF
     }
 
     /// Applies Earth Spike stun immediately; damage fires when the 0.5s knock-up lands.
@@ -131,9 +126,10 @@ impl World {
     }
 
     /// Casts Hex (`lion_voodoo`), instantly transforming the target (and AoE enemies with L25 talent).
-    pub(crate) fn cast_hex(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_hex(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if level > rules::HEX_DURATION_TICKS.len() || !self.alive(caster) {
-            return false;
+            return None;
         }
         let range = Some(dotaoss_core::ability_rank_value(&rules::HEX_RANGE, level));
         let aoe = self
@@ -141,22 +137,19 @@ impl World {
             .trunc();
         let (side, center, primary) = match target {
             Target::Pos(_) if aoe > 0 => {
-                let Some((_, to, side)) =
-                    self.validate_point_cast(caster, AbilityId::HEX, target, range)
-                else {
-                    return false;
-                };
+                let (_, to, side) =
+                    self.validate_point_cast(caster, AbilityId::HEX, target, range)?;
                 (side, to, None)
             }
             _ => {
                 let Some((on, false)) =
                     self.resolve_ability_unit_target(caster, AbilityId::HEX, target, range, false)
                 else {
-                    return false;
+                    return None;
                 };
                 let (Some(side), Some(center)) = (self.team.get(caster).copied(), self.pos(on))
                 else {
-                    return false;
+                    return None;
                 };
                 (side, center, Some(on))
             }
@@ -168,10 +161,8 @@ impl World {
                 self.ability_reach(caster, AbilityId::HEX, aoe),
                 Pierce::NoBkb,
             ))
-        } else if let Some(on) = primary {
-            self.area_targets_from([on])
         } else {
-            return false;
+            self.area_targets_from([primary?])
         };
         if let Some(on) = primary
             && !victims.contains(&on)
@@ -190,29 +181,25 @@ impl World {
                 dur,
             );
         }
-        true
+        WENT_OFF
     }
 
     /// Starts channeling Mana Drain on an enemy or allied unit.
-    pub(crate) fn cast_mana_drain(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_mana_drain(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if level > 4 || !self.alive(caster) {
-            return false;
+            return None;
         }
         let range = Some(rules::MANA_DRAIN_RANGE);
-        let Some((on, ally)) =
-            self.resolve_ability_unit_target(caster, AbilityId::MANA_DRAIN, target, range, false)
-        else {
-            return false;
-        };
+        let (on, ally) =
+            self.resolve_ability_unit_target(caster, AbilityId::MANA_DRAIN, target, range, false)?;
         if on == caster
             || (!ally && self.stats.get(on).is_some_and(|s| s.hides))
             || self.stats.get(on).is_none_or(|s| s.max_mana <= Fixed::ZERO)
         {
-            return false;
+            return None;
         }
-        let Some(side) = self.team.get(caster).copied() else {
-            return false;
-        };
+        let side = self.team.get(caster).copied()?;
 
         let instance = self.current_cast_instance();
         self.mana_drain_ends_instance(caster, instance);
@@ -227,9 +214,7 @@ impl World {
         if !ally && extra > 0 {
             // Dota 7.42a (build 7029): the Shard's further targets come from all of the cast range.
             let search = rules::units(self.reach_of(caster, rules::MANA_DRAIN_RANGE));
-            let Some(center) = self.pos(caster) else {
-                return false;
-            };
+            let center = self.pos(caster)?;
             let mut extras: Vec<_> = self
                 .area_targets(AreaQuery::enemies(side, center, search, Pierce::NoBkb).seen_by(side))
                 .into_iter()
@@ -284,7 +269,7 @@ impl World {
         let mut state = self.mana_drain.remove(caster).unwrap_or_default();
         state.channels.push(channel);
         self.mana_drain.insert(caster, state);
-        true
+        WENT_OFF
     }
 
     fn mana_drain_move_pct(&self, target: Entity, slow_pct: i32, ally: bool) -> i32 {
@@ -453,7 +438,8 @@ impl World {
         );
     }
 
-    pub(crate) fn on_blocked_finger_of_death(&mut self, caster: Entity, _target: Target) {
+    pub(crate) fn on_blocked_finger_of_death(&mut self, cast: CastCx) {
+        let caster = cast.caster;
         let level = usize::from(
             self.carried_level(caster, AbilityId::FINGER_OF_DEATH)
                 .saturating_sub(1),
@@ -485,20 +471,16 @@ impl World {
     }
 
     /// Casts Finger of Death: places 0.25s delay marker and grants built-in melee fist unless alt-cast ON.
-    pub(crate) fn cast_finger_of_death(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_finger_of_death(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level.min(2), cast.target);
         if level >= 3 || !self.alive(caster) {
-            return false;
+            return None;
         }
         let ab = AbilityId::FINGER_OF_DEATH;
         let Some((on, false)) =
             self.resolve_ability_unit_target(caster, ab, target, Some(rules::FINGER_RANGE), false)
         else {
-            return false;
+            return None;
         };
         let kills = self
             .modifiers
@@ -517,7 +499,7 @@ impl World {
         };
         self.apply_ability_mod(on, delay, Some(caster), ab, Some(rules::FINGER_DELAY_TICKS));
         self.grant_finger_punch(caster, level);
-        true
+        WENT_OFF
     }
 
     /// Resolves Finger of Death after its 0.25s delay expires.

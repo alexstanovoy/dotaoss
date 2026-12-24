@@ -7,8 +7,9 @@ use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Target, 
 
 use crate::engine::Entity;
 use crate::game::{
-    BlastKind, ColdSnap, DelayedBlast, Front, FrontKind, IceWall, MAX_COLD_SNAPS, MAX_ICE_WALLS,
-    MAX_INVOKER_BLASTS, MAX_INVOKER_FRONTS, World,
+    BlastKind, CastCx, CastResult, ColdSnap, DelayedBlast, Front, FrontKind, IceWall,
+    MAX_COLD_SNAPS, MAX_ICE_WALLS, MAX_INVOKER_BLASTS, MAX_INVOKER_FRONTS, WENT_OFF, World,
+    push_bounded,
 };
 
 /// Forged Spirits a cast keeps at most (`extra_spirit_count_*` tops out at three).
@@ -16,12 +17,11 @@ pub(crate) const MAX_FORGED_SPIRITS: usize = 3;
 
 impl World {
     /// QQQ Cold Snap: freezes the target now and whenever it takes enough damage again.
-    pub(crate) fn cast_cold_snap(&mut self, caster: Entity, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::COLD_SNAP, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_cold_snap(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let uc = self.unit_aimed(cast)?;
         if !self.resolve_unit_spell_target(caster, uc.target, Ab::COLD_SNAP, true) {
-            return true;
+            return WENT_OFF;
         }
         let data = &d::INVOKER_COLD_SNAP_V;
         let snap = ColdSnap {
@@ -41,12 +41,9 @@ impl World {
         self.invoker
             .cold_snaps
             .retain(|held| held.target != uc.target);
-        if self.invoker.cold_snaps.len() >= MAX_COLD_SNAPS {
-            self.invoker.cold_snaps.remove(0);
-        }
-        self.invoker.cold_snaps.push(snap);
+        push_bounded(&mut self.invoker.cold_snaps, MAX_COLD_SNAPS, snap);
         self.freeze_cold_snapped(self.invoker.cold_snaps.len() - 1);
-        true
+        WENT_OFF
     }
 
     /// Freezes the unit of the Cold Snap at `at` and starts its freeze cooldown.
@@ -74,9 +71,10 @@ impl World {
 
     /// QQW Ghost Walk: invisibility that changes the caster's speed, regenerates, and slows the
     /// enemies around it.
-    pub(crate) fn cast_ghost_walk(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_ghost_walk(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let data = &d::INVOKER_GHOST_WALK_V;
         let delta = self.invoked_stat(Ef::GHOST_WALK, caster).delta;
@@ -84,25 +82,20 @@ impl World {
         let duration = self.invoked_ticks(caster, &data.duration);
         self.apply_ability_mod(caster, walk, Some(caster), Ab::GHOST_WALK, Some(duration));
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     /// Ends Ghost Walk when its walker attacks or casts.
     pub(crate) fn break_ghost_walk(&mut self, unit: Entity) {
-        if self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
-            held.kind.effect_id() == Ef::GHOST_WALK
-        }) > 0
-        {
+        if self.remove_effect(unit, crate::game::RemovalReason::Consumed, Ef::GHOST_WALK) > 0 {
             self.ensure_stats(unit);
         }
     }
 
     /// WWQ Tornado: a cyclone travelling along the line, lifting each enemy it reaches.
-    pub(crate) fn cast_tornado(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((from, to, _)) = self.validate_point_cast(caster, Ab::TORNADO, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_tornado(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (from, to, _) = self.point_aimed(cast)?;
         let data = &d::INVOKER_TORNADO_V;
         let distance = self.invoked_int(caster, &data.travel_distance);
         let radius = self.invoked_aoe(caster, &data.area_of_effect);
@@ -128,14 +121,13 @@ impl World {
             cast_group: None,
         };
         self.push_invoker_front(front);
-        true
+        WENT_OFF
     }
 
     /// WWW E.M.P.: after a delay, burns mana around a point and deals a share of it as damage.
-    pub(crate) fn cast_emp(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((_, at, _)) = self.validate_point_cast(caster, Ab::EMP, target, None) else {
-            return false;
-        };
+    pub(crate) fn cast_emp(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (_, at, _) = self.point_aimed(cast)?;
         let data = &d::INVOKER_EMP_V;
         let blast = DelayedBlast {
             owner: caster,
@@ -148,14 +140,13 @@ impl World {
             drag_per_tick: Self::invoker_step(self.invoked_int(caster, &data.drag_speed)),
         };
         self.push_invoker_blast(blast);
-        true
+        WENT_OFF
     }
 
     /// WWE Alacrity: attack speed and damage on an ally or the caster.
-    pub(crate) fn cast_alacrity(&mut self, caster: Entity, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::ALACRITY, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_alacrity(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let uc = self.unit_aimed(cast)?;
         let data = &d::INVOKER_ALACRITY_V;
         let buff = ModifierKind::stat_mod(
             Ef::ALACRITY,
@@ -165,16 +156,14 @@ impl World {
         let duration = self.invoked_ticks(caster, &data.duration);
         self.apply_ability_mod(uc.target, buff, Some(caster), Ab::ALACRITY, Some(duration));
         self.ensure_stats(uc.target);
-        true
+        WENT_OFF
     }
 
     /// EEW Chaos Meteor: lands at the point and rolls on, burning what it passes. The L25
     /// talent's extra meteors roll beside it, one radius to either side.
-    pub(crate) fn cast_chaos_meteor(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((from, to, _)) = self.validate_point_cast(caster, Ab::CHAOS_METEOR, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_chaos_meteor(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (from, to, _) = self.point_aimed(cast)?;
         let data = &d::INVOKER_CHAOS_METEOR_V;
         let dir = self.invoker_heading(caster, from, to);
         let distance = self.invoked_int(caster, &data.travel_distance);
@@ -210,21 +199,15 @@ impl World {
                 ..meteor.clone()
             });
         }
-        true
+        WENT_OFF
     }
 
     fn push_invoker_front(&mut self, front: Front) {
-        if self.invoker.fronts.len() >= MAX_INVOKER_FRONTS {
-            self.invoker.fronts.remove(0);
-        }
-        self.invoker.fronts.push(front);
+        push_bounded(&mut self.invoker.fronts, MAX_INVOKER_FRONTS, front);
     }
 
     fn push_invoker_blast(&mut self, blast: DelayedBlast) {
-        if self.invoker.blasts.len() >= MAX_INVOKER_BLASTS {
-            self.invoker.blasts.remove(0);
-        }
-        self.invoker.blasts.push(blast);
+        push_bounded(&mut self.invoker.blasts, MAX_INVOKER_BLASTS, blast);
     }
 }
 
@@ -232,12 +215,8 @@ impl World {
     /// EEE Sun Strike: a delayed pure blast anywhere on the map, split among the heroes it
     /// catches. Cast on the caster with Aghanim's Scepter it is Cataclysm: two strikes beside
     /// every enemy hero, for a share of the damage and a longer cooldown.
-    pub(crate) fn cast_sun_strike(
-        &mut self,
-        caster: Entity,
-        _level: usize,
-        target: Target,
-    ) -> Option<crate::game::CooldownAdjust> {
+    pub(crate) fn cast_sun_strike(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let data = &d::INVOKER_SUN_STRIKE_V;
         let cataclysm = self.invoked_int(caster, &data.cataclysm_count);
         if matches!(target, Target::Unit(id) if self.of_wire(id) == Some(caster)) && cataclysm > 0 {
@@ -246,10 +225,10 @@ impl World {
             let cooldown = self.cooldown_after_rate(caster, cooldown);
             return Some(crate::game::CooldownAdjust::Set(cooldown));
         }
-        let (_, at, _) = self.validate_point_cast(caster, Ab::SUN_STRIKE, target, None)?;
+        let (_, at, _) = self.point_aimed(cast)?;
         let damage = self.invoked_int(caster, &data.damage);
         self.push_sun_strike(caster, at, damage);
-        Some(crate::game::CooldownAdjust::None)
+        WENT_OFF
     }
 
     fn push_sun_strike(&mut self, caster: Entity, at: Vec2, damage: i32) {
@@ -307,10 +286,9 @@ impl World {
     }
 
     /// EEQ Forge Spirit: replaces the caster's Forged Spirits with fresh ones.
-    pub(crate) fn cast_forge_spirit(&mut self, caster: Entity) -> bool {
-        let Some(from) = self.pos(caster) else {
-            return false;
-        };
+    pub(crate) fn cast_forge_spirit(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let from = self.pos(caster)?;
         let data = &d::INVOKER_FORGE_SPIRIT_V;
         let count = self
             .invoked_int(caster, &data.extra_spirit_count_quas)
@@ -329,7 +307,7 @@ impl World {
         for _ in 0..count {
             self.spawn_forged_spirit(caster, from);
         }
-        true
+        WENT_OFF
     }
 
     /// One Forged Spirit at `at`, made at the caster's Quas and Exort levels.
@@ -358,7 +336,8 @@ impl World {
 
     /// QQE Ice Wall: a wall across the caster's facing, slowing and burning enemies on it.
     /// With Aghanim's Scepter Quas option 1 (Ice Floe), accepts vector targeting within 600 range.
-    pub(crate) fn cast_ice_wall(&mut self, caster: Entity, target: Target) -> bool {
+    pub(crate) fn cast_ice_wall(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let data = &d::INVOKER_ICE_WALL_V;
         let total_length = self.invoked_aoe(caster, &data.wall_total_length);
         let (start, end) = match target {
@@ -370,13 +349,10 @@ impl World {
                         .map(core::num::NonZeroU8::get)
                         != Some(1)
                 {
-                    return false;
+                    return None;
                 }
-                let Some((_, origin, _)) =
-                    self.validate_point_cast(caster, Ab::ICE_WALL, Target::Pos(start), None)
-                else {
-                    return false;
-                };
+                let (_, origin, _) =
+                    self.validate_point_cast(caster, Ab::ICE_WALL, Target::Pos(start), None)?;
                 let along = self.invoker_heading(caster, origin, end);
                 (origin, Self::invoker_ahead(origin, along, total_length))
             }
@@ -385,7 +361,7 @@ impl World {
                     self.pos(caster),
                     self.transform.get(caster).map(|t| t.facing),
                 ) else {
-                    return false;
+                    return None;
                 };
                 let ahead = Self::facing_dir(facing);
                 let center = Self::invoker_ahead(
@@ -403,7 +379,7 @@ impl World {
                     Self::invoker_ahead(center, across, -half),
                 )
             }
-            _ => return false,
+            _ => return None,
         };
         let interval = self.invoked_ticks(caster, &data.tick_interval).max(1);
         let per_second = self.invoked_int(caster, &data.damage_per_second);
@@ -428,21 +404,15 @@ impl World {
             root_damage: self.invoked_int(caster, &data.root_damage),
             inside: Vec::new(),
         };
-        if self.invoker.walls.len() >= MAX_ICE_WALLS {
-            self.invoker.walls.remove(0);
-        }
-        self.invoker.walls.push(wall);
-        true
+        push_bounded(&mut self.invoker.walls, MAX_ICE_WALLS, wall);
+        WENT_OFF
     }
 
     /// QWE Deafening Blast: a widening wave that damages, knocks back and disarms. The L25
     /// talent sends it all around the caster.
-    pub(crate) fn cast_deafening_blast(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((from, to, _)) =
-            self.validate_point_cast(caster, Ab::DEAFENING_BLAST, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_deafening_blast(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (from, to, _) = self.point_aimed(cast)?;
         let data = &d::INVOKER_DEAFENING_BLAST_V;
         let distance = self.invoked_aoe(caster, &data.travel_distance);
         let wave = Front {
@@ -491,6 +461,6 @@ impl World {
                 ..wave.clone()
             });
         }
-        true
+        WENT_OFF
     }
 }

@@ -22,8 +22,8 @@ use super::hitting::DamageBasis;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
-    AbilityBook, AbilityState, Dispel, DispelPower, HitEffect, IdleState, Landed, RemovalReason,
-    World,
+    AbilityBook, AbilityState, CastCx, CastResult, Dispel, DispelPower, HitEffect, IdleState,
+    Landed, RemovalReason, WENT_OFF, World, plain,
 };
 use dotaoss_core::heroes::templar_assassin::data::{
     TEMPLAR_ASSASSIN_INNER_PEACE_V, TEMPLAR_ASSASSIN_MELD_V, TEMPLAR_ASSASSIN_PSI_BLADES_V,
@@ -138,9 +138,10 @@ impl World {
     }
 
     /// Refraction grants separate damage barriers and bonus attack damage charges.
-    pub(crate) fn cast_refraction(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_refraction(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let d = &TEMPLAR_ASSASSIN_REFRACTION_V;
         let stacks = self
@@ -151,9 +152,7 @@ impl World {
         if self.lv_int(caster, &d.dispels, lvl) > 0 {
             self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         }
-        self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::REFRACTION_ABSORB
-        });
+        self.remove_effect(caster, RemovalReason::Replaced, Ef::REFRACTION_ABSORB);
         if shield > 0 {
             for _ in 0..stacks {
                 self.apply_ability_mod(
@@ -183,26 +182,21 @@ impl World {
             Ab::REFRACTION,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// W — Meld: stationary invisibility that breaks on movement, cast, or attack.
-    pub(crate) fn cast_meld(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_meld(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(pos) = self.pos(caster) else {
-            return false;
-        };
+        let pos = self.pos(caster)?;
         // Meld stops movement and attack orders (`DONT_RESUME_MOVEMENT | DONT_RESUME_ATTACK`).
         self.set_order(caster, crate::game::UnitOrder::Idle);
         self.apply_ability_mod(
             caster,
-            Mk::stat_mod(
-                Ef::MELD,
-                self.laid_stat(Ef::MELD, caster, lvl).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::MELD, caster, lvl),
             Some(caster),
             Ab::MELD,
             None,
@@ -220,7 +214,7 @@ impl World {
                 .push(MeldAnchor { unit: caster, pos });
         }
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     /// Removes active Meld buff and anchor when broken by movement, cast, or death.
@@ -230,9 +224,7 @@ impl World {
             .get(unit)
             .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == Ef::MELD));
         if had {
-            self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::MELD
-            });
+            self.remove_effect(unit, crate::game::RemovalReason::Consumed, Ef::MELD);
             self.templar_assassin
                 .meld_anchors
                 .retain(|a| a.unit != unit);
@@ -269,13 +261,11 @@ impl World {
     }
 
     /// R — Psionic Trap: spawns a charging invisible trap ward at target point, enforcing per-owner cap.
-    pub(crate) fn cast_psionic_trap(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_psionic_trap(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let range = self.ability_cast_range(caster, Ab::PSIONIC_TRAP, (lvl + 1) as u8, false);
-        let Some((_from, to, _side)) =
-            self.validate_point_cast(caster, Ab::PSIONIC_TRAP, target, Some(range))
-        else {
-            return false;
-        };
+        let (_from, to, _side) =
+            self.validate_point_cast(caster, Ab::PSIONIC_TRAP, target, Some(range))?;
         let d = &TEMPLAR_ASSASSIN_PSIONIC_TRAP_V;
         let max_traps = self.lv_int(caster, &d.max_traps, lvl).max(1) as usize;
 
@@ -313,7 +303,7 @@ impl World {
             age_ticks: 0,
             faded: false,
         });
-        true
+        WENT_OFF
     }
 
     fn set_trap_faded(&mut self, unit: Entity, owner: Entity, faded: bool) {
@@ -350,7 +340,8 @@ impl World {
     }
 
     /// Springs the selected trap or the closest owned trap to the aim point.
-    pub(crate) fn cast_psionic_trap_spring(&mut self, caster: Entity, target: Target) -> bool {
+    pub(crate) fn cast_psionic_trap_spring(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let trap = self
             .templar_assassin
             .traps
@@ -368,7 +359,7 @@ impl World {
         if let Some(trap) = trap {
             self.spring_psionic_trap(trap, false);
         }
-        trap.is_some()
+        plain(trap.is_some())
     }
 
     fn psionic_trap_alt_cast(&self, caster: Entity) -> bool {
@@ -414,13 +405,7 @@ impl World {
                 );
             }
             if extra > 0 {
-                self.push_spell_hit(
-                    Some(owner),
-                    Ab::PSIONIC_PROJECTION,
-                    victim,
-                    extra,
-                    Dk::Magical,
-                );
+                self.magic_hit(owner, Ab::PSIONIC_PROJECTION, victim, extra);
             }
             self.ensure_stats(victim);
         }
@@ -472,11 +457,8 @@ impl World {
     }
 
     /// F (Scepter) — Psionic Projection: begins channeling to teleport to the closest trap to `target`.
-    pub(crate) fn psionic_projection_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<crate::game::CooldownAdjust> {
+    pub(crate) fn psionic_projection_begins(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         if !self.alive(caster)
             || !self.has_scepter(caster)
             || self.rooted(caster)
@@ -497,7 +479,7 @@ impl World {
         self.templar_assassin
             .projections
             .push(ProjectionChannel { caster, trap });
-        Some(crate::game::CooldownAdjust::None)
+        WENT_OFF
     }
 
     /// Per-tick channel check for Psionic Projection: aborts if rooted, leashed, or target trap is gone.
@@ -843,9 +825,7 @@ impl World {
     fn clear_inner_peace(&mut self, unit: Entity) {
         // Removing marks the unit's stats changed even when nothing goes.
         if self.has_effect(unit, Ef::INNER_PEACE)
-            && self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::INNER_PEACE
-            }) > 0
+            && self.remove_effect(unit, RemovalReason::Consumed, Ef::INNER_PEACE) > 0
         {
             self.ensure_stats(unit);
         }

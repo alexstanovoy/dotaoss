@@ -11,7 +11,10 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{Angle, DamageKind, EffectId, Inflictor, Target, Team};
 
-use crate::game::{Entity, Level, Modifier, TrackingPayload, TrackingProjectile, World};
+use crate::game::{
+    CastCx, CastResult, Entity, Level, Modifier, TrackingPayload, TrackingProjectile, WENT_OFF,
+    World,
+};
 
 /// Who casts what, at which level.
 #[derive(Clone, Copy)]
@@ -313,7 +316,7 @@ impl World {
                 } else {
                     other_damage
                 };
-                self.push_spell_hit(Some(proj.owner), ability, on, damage, DamageKind::Magical);
+                self.magic_hit(proj.owner, ability, on, damage);
                 (
                     if root {
                         ModifierKind::Rooted
@@ -645,26 +648,21 @@ impl World {
 
     /// Book of the Dead Demonic Archer Purge (build 6997: basic enemy dispel + 100% decaying slow
     /// over 5s; does not pierce debuff immunity).
-    pub(crate) fn cast_necronomicon_archer_purge(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> bool {
-        let Some(cast) = self.validate_unit_cast(
+    pub(crate) fn cast_necronomicon_archer_purge(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
+        let aimed = self.validate_unit_cast(
             caster,
             dotaoss_core::NECRONOMICON_ARCHER_PURGE,
             target,
             None,
             false,
-        ) else {
-            return false;
-        };
-        if !self.spell_reaches(dotaoss_core::NECRONOMICON_ARCHER_PURGE, cast.target) {
-            return true;
+        )?;
+        if !self.spell_reaches(dotaoss_core::NECRONOMICON_ARCHER_PURGE, aimed.target) {
+            return WENT_OFF;
         }
-        self.dispel_enemy(cast.target);
+        self.dispel_enemy(aimed.target);
         self.put_modifier(
-            cast.target,
+            aimed.target,
             Modifier::new(
                 ModifierKind::Spell {
                     ability: NeutralAbility::Purge,
@@ -676,7 +674,7 @@ impl World {
                 Some(ticks_of_ms(5000)),
             ),
         );
-        true
+        WENT_OFF
     }
 
     /// Puts every other wild neutral within a hold's radius

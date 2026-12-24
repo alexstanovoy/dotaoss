@@ -14,8 +14,8 @@ use dotaoss_proto::{
 };
 
 use crate::game::{
-    ActionPhase, ActionState, BookSlot, Capture, Entity, Event, EventVisibility, LotusPool,
-    Modifier, Outpost, World, Zone, wire_id,
+    ActionPhase, ActionState, BookSlot, Capture, CastCx, CastResult, Entity, Event,
+    EventVisibility, LotusPool, Modifier, Outpost, WENT_OFF, World, Zone, plain, wire_id,
 };
 
 pub(crate) const FIENDS_GATE_SLOT: BookSlot = BookSlot::FIENDS_GATE;
@@ -187,16 +187,13 @@ impl World {
     /// the horn or the Outpost is the caster's side's own, guarded, or being
     /// captured by the other side ("Outpost already being captured by enemy
     /// team.").
-    pub(crate) fn capture_begins(&mut self, caster: Entity, target: Target) -> bool {
-        let Some(outpost) = self.channel_mark(target) else {
-            return false;
-        };
+    pub(crate) fn capture_begins(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
+        let outpost = self.channel_mark(target)?;
         if !self.may_capture(caster, outpost) {
-            return false;
+            return None;
         }
-        let Some(side) = self.team.get(caster).copied() else {
-            return false;
-        };
+        let side = self.team.get(caster).copied()?;
         if self.capture.get(outpost).is_none() {
             self.capture.insert(
                 outpost,
@@ -206,7 +203,7 @@ impl World {
                 },
             );
         }
-        true
+        WENT_OFF
     }
 
     /// One tick of a capture's channel: a tick more towards it, and the
@@ -280,14 +277,15 @@ impl World {
 
     /// `ability_lamp_use` goes off: the channel begins, from the horn on, at
     /// a Watcher that is not out and not already lit for the caster's side.
-    pub(crate) fn lamp_begins(&mut self, caster: Entity, target: Target) -> bool {
-        let Some(watcher) = self.channel_mark(target) else {
-            return false;
-        };
-        self.clock() >= self.schedule().horn + OBJECTIVES_OPEN_AFTER_HORN
-            && self.kind.get(watcher) == Some(&UnitKind::Watcher)
-            && !self.wears(watcher, ModifierKind::LampOff)
-            && self.lit_for(watcher) != self.team.get(caster).copied()
+    pub(crate) fn lamp_begins(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
+        let watcher = self.channel_mark(target)?;
+        plain(
+            self.clock() >= self.schedule().horn + OBJECTIVES_OPEN_AFTER_HORN
+                && self.kind.get(watcher) == Some(&UnitKind::Watcher)
+                && !self.wears(watcher, ModifierKind::LampOff)
+                && self.lit_for(watcher) != self.team.get(caster).copied(),
+        )
     }
 
     /// One tick of a lamp's channel: breaks off if the Watcher goes out or is already lit

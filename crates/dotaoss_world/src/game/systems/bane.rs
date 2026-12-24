@@ -11,7 +11,8 @@ use dotaoss_proto::{
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CastOrigin, CooldownAdjust, Hit, IdleState, Landed, Modifier, RemovalReason, UnitOrder, World,
+    CastCx, CastOrigin, CastResult, Hit, IdleState, Landed, Modifier, RemovalReason, UnitOrder,
+    WENT_OFF, World, plain,
 };
 
 use super::cadence::period_of;
@@ -139,12 +140,10 @@ impl World {
     }
 
     /// Q — Enfeeble: reduces attack damage and cast range and deals Pure DoT.
-    pub(crate) fn cast_enfeeble(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_enfeeble(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let range = self.ability_cast_range(caster, Ab::ENFEEBLE, (lvl + 1) as u8, false);
-        let Some(uc) = self.validate_unit_cast(caster, Ab::ENFEEBLE, target, Some(range), false)
-        else {
-            return false;
-        };
+        let uc = self.validate_unit_cast(caster, Ab::ENFEEBLE, target, Some(range), false)?;
         let victim = uc.target;
 
         let tick_dmg = self.lv_int(caster, &BANE_ENFEEBLE_V.enfeeble_tick_damage, lvl);
@@ -172,17 +171,15 @@ impl World {
             Ab::ENFEEBLE,
             Some(duration),
         );
-        true
+        WENT_OFF
     }
 
     /// W — Brain Sap: deals Pure BKB-piercing damage and heals caster for damage dealt.
     /// With Aghanim's Shard, becomes an AoE around the target with reduced secondary heal.
-    pub(crate) fn cast_brain_sap(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_brain_sap(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let range = self.ability_cast_range(caster, Ab::BRAIN_SAP, (lvl + 1) as u8, false);
-        let Some(uc) = self.validate_unit_cast(caster, Ab::BRAIN_SAP, target, Some(range), false)
-        else {
-            return false;
-        };
+        let uc = self.validate_unit_cast(caster, Ab::BRAIN_SAP, target, Some(range), false)?;
         let primary = uc.target;
         let dmg = self.lv_int(caster, &BANE_BRAIN_SAP_V.brain_sap_damage, lvl);
 
@@ -219,18 +216,17 @@ impl World {
                 self.hits.push_back(sec);
             }
         }
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn cast_nightmare(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(cast) = self.validate_unit_cast(caster, Ab::NIGHTMARE, target, None, false) else {
-            return false;
-        };
-        let (from, to) = dotaoss_core::resolve_vector_cast(target, |_| Some(cast.to))
-            .unwrap_or((cast.from, cast.to));
+    pub(crate) fn cast_nightmare(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
+        let aimed = self.unit_aimed(cast)?;
+        let (from, to) = dotaoss_core::resolve_vector_cast(target, |_| Some(aimed.to))
+            .unwrap_or((aimed.from, aimed.to));
         let direction = self.nightmare_direction(caster, from, to);
-        self.begin_nightmare(caster, cast.target, lvl, direction);
-        true
+        self.begin_nightmare(caster, aimed.target, lvl, direction);
+        WENT_OFF
     }
 
     pub(super) fn reflect_nightmare(
@@ -338,8 +334,9 @@ impl World {
             })
     }
 
-    pub(crate) fn cast_nightmare_end(&mut self, caster: Entity) -> bool {
-        self.end_nightmares(caster, true)
+    pub(crate) fn cast_nightmare_end(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        plain(self.end_nightmares(caster, true))
     }
 
     fn end_nightmares(&mut self, caster: Entity, include_target: bool) -> bool {
@@ -362,9 +359,7 @@ impl World {
     }
 
     fn remove_nightmare(&mut self, victim: Entity) {
-        self.remove_modifiers_where(victim, RemovalReason::Removed, |held| {
-            held.kind.effect_id() == Ef::BANE_NIGHTMARE
-        });
+        self.remove_effect(victim, RemovalReason::Removed, Ef::BANE_NIGHTMARE);
     }
 
     pub(super) fn remove_nightmare_invulnerability(
@@ -409,15 +404,12 @@ impl World {
         }
     }
 
-    pub(crate) fn fiends_grip_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn fiends_grip_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         let level = self.carried_level(caster, Ab::FIENDS_GRIP).checked_sub(1)?;
-        let cast = self.validate_unit_cast(caster, Ab::FIENDS_GRIP, target, None, false)?;
-        self.start_fiends_grip(caster, cast.target, usize::from(level));
-        Some(CooldownAdjust::None)
+        let aimed = self.unit_aimed(cast)?;
+        self.start_fiends_grip(caster, aimed.target, usize::from(level));
+        WENT_OFF
     }
 
     fn start_fiends_grip(&mut self, caster: Entity, victim: Entity, level: usize) {

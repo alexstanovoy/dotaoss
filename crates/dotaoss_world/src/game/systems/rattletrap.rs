@@ -14,13 +14,14 @@ use dotaoss_core::{
     facing_towards, move_towards, per_tick, percent_to_bp, point_ahead, point_along, rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, ItemId, Target,
-    Team, UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, ItemId, Team,
+    UnitKind, Vec2,
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Def, IdleState, Purpose, RemovalReason, UnitOrder, WaveArrival, World,
+    CastCx, CastResult, Def, IdleState, Purpose, RemovalReason, UnitOrder, WENT_OFF, WaveArrival,
+    World,
 };
 use dotaoss_core::heroes::rattletrap::data::{
     RATTLETRAP_BATTERY_ASSAULT_V, RATTLETRAP_HOOKSHOT_V, RATTLETRAP_JETPACK_V,
@@ -153,9 +154,10 @@ impl World {
     }
 
     /// Q — Battery Assault: periodic random-target shrapnel dealing Magical damage + 0.1s ministun.
-    pub(crate) fn cast_battery_assault(&mut self, c: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_battery_assault(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level);
         if !self.alive(c) {
-            return false;
+            return None;
         }
         let d = &RATTLETRAP_BATTERY_ASSAULT_V;
         let dur = self.lv_ticks(c, &d.duration, lvl);
@@ -172,13 +174,12 @@ impl World {
             level: lvl as u8,
             next_pulse_in: 1,
         });
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn cast_power_cogs(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(center) = self.pos(caster).filter(|_| self.alive(caster)) else {
-            return false;
-        };
+    pub(crate) fn cast_power_cogs(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let center = self.pos(caster).filter(|_| self.alive(caster))?;
         let d = &RATTLETRAP_POWER_COGS_V;
         let (radius_value, trigger_value, push_value) = if self.has_overclocking(caster) {
             (
@@ -221,7 +222,7 @@ impl World {
         };
         self.rattletrap.cog_rings.push(ring);
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     fn spawn_power_cog(&mut self, owner: Entity, pos: Vec2, duration: u32, hits: u16) -> Cog {
@@ -261,13 +262,9 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_rocket_flare(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let (from, to, team) = self.validate_point_cast(caster, Ab::ROCKET_FLARE, target, None)?;
+    pub(crate) fn cast_rocket_flare(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, to, team) = self.point_aimed(cast)?;
         let overclocked = self.has_overclocking(caster);
         let rocket_count = if overclocked {
             1 + OVERCLOCKED_ROCKET_OFFSETS.len()
@@ -340,9 +337,10 @@ impl World {
     }
 
     /// D (Scepter) — Overclocking supercharges the caster’s Clockwerk abilities.
-    pub(crate) fn cast_overclocking(&mut self, c: Entity) -> bool {
+    pub(crate) fn cast_overclocking(&mut self, cast: CastCx) -> CastResult {
+        let c = cast.caster;
         if !self.alive(c) || !self.has_scepter(c) {
-            return false;
+            return None;
         }
         let dur = self.lv_ticks(c, &RATTLETRAP_OVERCLOCKING_V.buff_duration, 0);
         self.apply_ability_stat_mod(
@@ -352,7 +350,7 @@ impl World {
             Ab::OVERCLOCKING,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// The three-second recovery slows movement and attacks.
@@ -364,11 +362,7 @@ impl World {
         if dur > 0 {
             self.apply_ability_stat_mod(
                 unit,
-                Mk::stat_mod(
-                    Ef::OVERCLOCKING_DEBUFF,
-                    self.laid_stat(Ef::OVERCLOCKING_DEBUFF, unit, 0).delta,
-                    ModFlags::NONE,
-                ),
+                self.laid_mod(Ef::OVERCLOCKING_DEBUFF, unit, 0),
                 Some(unit),
                 Ab::OVERCLOCKING,
                 Some(dur),
@@ -376,9 +370,10 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_jetpack(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_jetpack(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || !self.has_shard(caster) {
-            return false;
+            return None;
         }
         let duration = self.lv_ticks(caster, &RATTLETRAP_JETPACK_V.duration, 0);
         self.rattletrap.jetpacks.retain(|it| it.unit != caster);
@@ -397,7 +392,7 @@ impl World {
         {
             toggle.cooldown = wait;
         }
-        true
+        WENT_OFF
     }
 
     fn take_off(&mut self, unit: Entity, ticks: u32) {
@@ -424,22 +419,19 @@ impl World {
 
     /// Lands Clockwerk, or takes him off again for what is left of the Jetpack's time, which runs
     /// on while it is switched off.
-    pub(crate) fn cast_jetpack_toggle(&mut self, unit: Entity) -> bool {
+    pub(crate) fn cast_jetpack_toggle(&mut self, cast: CastCx) -> CastResult {
+        let unit = cast.caster;
         let now = self.tick;
         let mut jetpacks = self.rattletrap.jetpacks.iter_mut();
-        let Some(jetpack) = jetpacks.find(|it| it.unit == unit && it.until > now) else {
-            return false;
-        };
+        let jetpack = jetpacks.find(|it| it.unit == unit && it.until > now)?;
         jetpack.flying = !jetpack.flying;
         let Jetpack { until, flying, .. } = *jetpack;
         if flying {
             self.take_off(unit, until - now);
         } else {
-            self.remove_modifiers_where(unit, RemovalReason::Removed, |held| {
-                held.kind.effect_id() == Ef::JETPACK
-            });
+            self.remove_effect(unit, RemovalReason::Removed, Ef::JETPACK);
         }
-        true
+        WENT_OFF
     }
 
     pub(super) fn land_jetpack(&mut self, unit: Entity) {
@@ -458,12 +450,10 @@ impl World {
     }
 
     /// R — Hookshot: long-range grappling hook latching onto first unit (ally or enemy) with BKB-piercing stun.
-    pub(crate) fn cast_hookshot(&mut self, c: Entity, lvl: usize, tgt: Target) -> bool {
+    pub(crate) fn cast_hookshot(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, tgt) = (cast.caster, cast.level, cast.target);
         let range = self.ability_cast_range(c, Ab::HOOKSHOT, (lvl + 1) as u8, false);
-        let Some((from, to, team)) = self.validate_point_cast(c, Ab::HOOKSHOT, tgt, Some(range))
-        else {
-            return false;
-        };
+        let (from, to, team) = self.validate_point_cast(c, Ab::HOOKSHOT, tgt, Some(range))?;
         let d = &RATTLETRAP_HOOKSHOT_V;
         let speed = self.lv_int(c, &d.speed, lvl).max(100);
         let latch_radius = self.lv_int(c, &d.latch_radius, lvl);
@@ -478,7 +468,7 @@ impl World {
             stun_ticks = (u64::from(stun_ticks) * (100 + d_pct) as u64 / 100) as u32;
         }
         let dir = if to == from {
-            let facing = self.transform.get(c).map_or(Angle::default(), |t| t.facing);
+            let facing = self.facing_of(c);
             point_ahead(from, facing, Fixed::ONE) - from
         } else {
             to - from
@@ -510,7 +500,7 @@ impl World {
         )));
         wave.stop_on_first_hit = true;
         self.spawn_ground_wave(facing, team, wave);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn owns_power_cog(&self, owner: Entity, unit: Entity) -> bool {
@@ -542,9 +532,7 @@ impl World {
             usize::from(ring.level),
         );
         let direction = if pos == from {
-            self.transform
-                .get(attacker)
-                .map_or(Angle::default(), |at| at.facing)
+            self.facing_of(attacker)
         } else {
             facing_towards(from, pos)
         };
@@ -678,13 +666,7 @@ impl World {
             self.lv_int(caster, &data.creep_damage_multiplier, level)
                 .max(1)
         };
-        self.push_spell_hit(
-            Some(caster),
-            Ab::BATTERY_ASSAULT,
-            target,
-            base * multiplier,
-            Dk::Magical,
-        );
+        self.magic_hit(caster, Ab::BATTERY_ASSAULT, target, base * multiplier);
         self.apply_ability_mod(
             target,
             Mk::Stunned,
@@ -824,9 +806,7 @@ impl World {
     }
 
     pub(super) fn clear_cog_push(&mut self, unit: Entity) {
-        self.remove_modifiers_where(unit, RemovalReason::Consumed, |held| {
-            held.kind.effect_id() == Ef::POWER_COG_PUSH
-        });
+        self.remove_effect(unit, RemovalReason::Consumed, Ef::POWER_COG_PUSH);
     }
 
     pub(super) fn end_cog_push(&mut self, unit: Entity) {
@@ -888,13 +868,7 @@ impl World {
         for enemy in
             self.enemy_area_targets(owner, at, crate::game::Radius::aoe(rocket.radius), true)
         {
-            self.push_spell_hit(
-                Some(owner),
-                Ab::ROCKET_FLARE,
-                enemy,
-                rocket.damage,
-                Dk::Magical,
-            );
+            self.magic_hit(owner, Ab::ROCKET_FLARE, enemy, rocket.damage);
             self.apply_ability_stat_mod(
                 enemy,
                 slow,
@@ -1020,9 +994,7 @@ impl World {
     }
 
     fn finish_hookshot(&mut self, hook: &HookshotState) {
-        self.remove_stat_modifiers_where(hook.caster, RemovalReason::Replaced, |held| {
-            held.kind.effect_id() == Ef::HOOKSHOT
-        });
+        self.remove_stat_effect(hook.caster, RemovalReason::Replaced, Ef::HOOKSHOT);
         self.land_clockwerk_movement(hook.caster);
     }
 

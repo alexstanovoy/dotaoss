@@ -9,11 +9,13 @@ use dotaoss_core::heroes::brewmaster::data::{
     BREWMASTER_STORM_WIND_WALK_V,
 };
 use dotaoss_core::{ModFlags, ModifierKind, kind_def, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor};
 
 use super::cadence::{beats, period_of};
 use crate::engine::Entity;
-use crate::game::{DispelPower, Modifier, ModifierExtra, World, level_of};
+use crate::game::{
+    CastCx, CastResult, DispelPower, Modifier, ModifierExtra, WENT_OFF, World, level_of, plain,
+};
 
 impl World {
     /// Earth Element and Permanent Phase hold from the moment a Brewling steps out.
@@ -43,21 +45,13 @@ impl World {
     }
 
     /// Earth: a stunning boulder.
-    pub(crate) fn cast_hurl_boulder(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(cast) =
-            self.validate_unit_cast(caster, AbilityId::HURL_BOULDER, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_hurl_boulder(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let aimed = self.unit_aimed(cast)?;
         let stun = self.lv_ticks(caster, &BREWMASTER_EARTH_HURL_BOULDER_V.duration, level);
         self.spawn_spell_projectile(
             caster,
-            cast.target,
+            aimed.target,
             AbilityId::HURL_BOULDER,
             self.lv_int(caster, &BREWMASTER_EARTH_HURL_BOULDER_V.speed, level),
             true,
@@ -70,7 +64,7 @@ impl World {
             false,
             true,
         );
-        true
+        WENT_OFF
     }
 
     /// Earth's Demolish: its attacks hit buildings harder.
@@ -97,17 +91,9 @@ impl World {
     }
 
     /// Storm: an area dispel; enemy summons and illusions in it take its damage.
-    pub(crate) fn cast_dispel_magic(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::DISPEL_MAGIC, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_dispel_magic(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, aim, _) = self.point_aimed(cast)?;
         let radius = self.lv_int(caster, &BREWMASTER_STORM_DISPEL_MAGIC_V.radius, level);
         let damage = self.lv_int(caster, &BREWMASTER_STORM_DISPEL_MAGIC_V.damage, level);
         let reach = self.ability_reach(caster, AbilityId::DISPEL_MAGIC, radius);
@@ -149,7 +135,7 @@ impl World {
                     || self.timed_summons.0.iter().any(|s| s.entity == enemy))
             {
                 let ability = AbilityId::DISPEL_MAGIC;
-                self.push_spell_hit(Some(caster), ability, enemy, damage, DamageKind::Magical);
+                self.magic_hit(caster, ability, enemy, damage);
             }
             self.ensure_stats(enemy);
         }
@@ -176,22 +162,14 @@ impl World {
             self.dispel(ally, crate::game::Dispel::Debuffs, DispelPower::Basic);
             self.ensure_stats(ally);
         }
-        true
+        WENT_OFF
     }
 
     /// Storm: lifts an enemy out of the fight, longer for a unit than for a hero.
-    pub(crate) fn cast_storm_cyclone(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(cast) =
-            self.validate_unit_cast(caster, AbilityId::STORM_CYCLONE, target, None, false)
-        else {
-            return false;
-        };
-        let duration = if self.is_hero(cast.target) {
+    pub(crate) fn cast_storm_cyclone(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let aimed = self.unit_aimed(cast)?;
+        let duration = if self.is_hero(aimed.target) {
             &BREWMASTER_STORM_CYCLONE_V.duration_hero
         } else {
             &BREWMASTER_STORM_CYCLONE_V.duration_unit
@@ -203,14 +181,14 @@ impl World {
             movable_speed: 0,
         };
         let inflictor = Some(Inflictor::Ability(AbilityId::STORM_CYCLONE));
-        self.cancel_action(cast.target);
-        self.disjoint(cast.target);
+        self.cancel_action(aimed.target);
+        self.disjoint(aimed.target);
         self.put_modifier(
-            cast.target,
+            aimed.target,
             Modifier::new(kind, Some(caster), inflictor, Some(ticks)),
         );
-        self.ensure_stats(cast.target);
-        true
+        self.ensure_stats(aimed.target);
+        WENT_OFF
     }
 
     /// Storm Brewling's Wind Walk grants invisibility itself, so completing the cast must not
@@ -220,7 +198,8 @@ impl World {
     }
 
     /// Storm: fades into invisibility; the attack that breaks it strikes harder.
-    pub(crate) fn cast_wind_walk(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_wind_walk(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         let kind = ModifierKind::ItemInvis {
             effect: EffectId::WIND_WALK,
             fade_left: u16::try_from(self.lv_ticks(
@@ -246,21 +225,13 @@ impl World {
             Modifier::new(kind, Some(caster), inflictor, Some(ticks)),
         );
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     /// Fire: carries both units along the vector and burns an enemy on arrival.
-    pub(crate) fn cast_cinder_dash(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(cast) =
-            self.validate_unit_cast(caster, AbilityId::CINDER_DASH, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_cinder_dash(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let aimed = self.unit_aimed(cast)?;
         let data = &BREWMASTER_FIRE_PULL_V;
         let distance = rules::units(self.lv_int(caster, &data.pull_distance, level));
         let duration = self
@@ -270,16 +241,16 @@ impl World {
         let end = self
             .cast_commit(caster, AbilityId::CINDER_DASH, target)
             .vector_end
-            .unwrap_or(cast.from);
+            .unwrap_or(aimed.from);
         let direction =
-            super::cast_helpers::unit_dir_or_facing(cast.to, end, self.facing_of(caster));
+            super::cast_helpers::unit_dir_or_facing(aimed.to, end, self.facing_of(caster));
         let delta = dotaoss_proto::Vec2 {
             x: direction.x * distance,
             y: direction.y * distance,
         };
         let inflictor = Inflictor::Ability(AbilityId::CINDER_DASH);
         let landing =
-            (self.team.get(cast.target) != Some(&cast.side)).then(|| crate::game::Landing {
+            (self.team.get(aimed.target) != Some(&aimed.side)).then(|| crate::game::Landing {
                 damage: self.lv_int(caster, &data.damage, level),
                 health_growth: None,
                 level: level as u8 + 1,
@@ -298,18 +269,18 @@ impl World {
             )
             .in_arc(self.tick, duration, 0, 0, landing)
         };
-        let brewling = leg(cast.from, None);
-        let victim = leg(cast.to, landing);
+        let brewling = leg(aimed.from, None);
+        let victim = leg(aimed.to, landing);
         if !self.can_start_forced_motion(caster, &brewling)
-            || !self.can_start_forced_motion(cast.target, &victim)
+            || !self.can_start_forced_motion(aimed.target, &victim)
         {
-            return false;
+            return None;
         }
         self.start_forced_motion(caster, brewling);
-        if cast.target != caster {
-            self.start_forced_motion(cast.target, victim);
+        if aimed.target != caster {
+            self.start_forced_motion(aimed.target, victim);
         }
-        true
+        WENT_OFF
     }
 
     /// Fire: burns the enemies around every unbroken holder once a second.
@@ -345,19 +316,18 @@ impl World {
                 self.enemy_area_targets(burner, from, crate::game::Radius::aoe(radius), false);
             for &victim in victims.iter() {
                 let ability = AbilityId::PERMANENT_IMMOLATION;
-                self.push_spell_hit(Some(burner), ability, victim, damage, DamageKind::Magical);
+                self.magic_hit(burner, ability, victim, damage);
             }
         }
     }
 
     /// The Scepter's Cancel: the split ends now, returning Brewmaster as at its expiry.
-    pub(crate) fn cast_primal_split_cancel(&mut self, unit: Entity, _level: usize) -> bool {
-        let Some(hero) = self.main_hero_of(unit).filter(|&hero| hero != unit) else {
-            return false;
-        };
+    pub(crate) fn cast_primal_split_cancel(&mut self, cast: CastCx) -> CastResult {
+        let unit = cast.caster;
+        let hero = self.main_hero_of(unit).filter(|&hero| hero != unit)?;
         let level = level_of(self, hero, AbilityId::PRIMAL_SPLIT);
         let enabled = self.lv_int(hero, &BREWMASTER_PRIMAL_SPLIT_V.primal_split_cancel, level) > 0;
-        enabled && self.expire_substitution(hero)
+        plain(enabled && self.expire_substitution(hero))
     }
 
     #[inline(never)]

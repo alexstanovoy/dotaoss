@@ -7,15 +7,18 @@ use dotaoss_core::{
     Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, percent_to_bp, rules,
 };
 use dotaoss_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Period, RelocationCause, Target,
-    Team, UnitKind, Vec2,
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, RelocationCause, Target, Team,
+    UnitKind, Vec2,
 };
 
 use super::cadence::{beats, period_of_ms};
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
-use crate::game::{EchoStompSleep, IdleState, Landed, Modifier, RemovalReason, UnitOrder, World};
+use crate::game::{
+    CastCx, CastResult, EchoStompSleep, IdleState, Landed, Modifier, RemovalReason, UnitOrder,
+    WENT_OFF, World,
+};
 use dotaoss_core::heroes::elder_titan::data::{
     ELDER_TITAN_ANCESTRAL_SPIRIT_V, ELDER_TITAN_EARTH_SPLITTER_V, ELDER_TITAN_ECHO_STOMP_V,
     ELDER_TITAN_NATURAL_ORDER_V,
@@ -165,15 +168,16 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_echo_stomp(&mut self, caster: Entity, _level: usize) -> bool {
+    pub(crate) fn cast_echo_stomp(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         if let Some(spirit) = self.set_spirit_stomping(caster, true) {
             self.forget_walk(spirit);
             self.set_order(spirit, UnitOrder::Idle);
         }
-        true
+        WENT_OFF
     }
 
     fn set_spirit_stomping(&mut self, caster: Entity, stomping: bool) -> Option<Entity> {
@@ -335,20 +339,12 @@ impl World {
 
     /// W — Astral Spirit: launches a controllable invulnerable spirit that deals Magical pass
     /// damage and grants Elder Titan damage, MS%, armor (+Scepter Debuff Immunity) on return.
-    pub(crate) fn cast_ancestral_spirit(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_ancestral_spirit(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if self.has_active_astral_spirit(caster) {
-            return false;
+            return None;
         }
-        let Some((_, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::ANCESTRAL_SPIRIT, target, None)
-        else {
-            return false;
-        };
+        let (_, aim, _) = self.point_aimed(cast)?;
         let idx = level.min(3);
         let data = &ELDER_TITAN_ANCESTRAL_SPIRIT_V;
         let radius = self.lv_int(caster, &data.radius, idx);
@@ -407,24 +403,23 @@ impl World {
             touched: Vec::new(),
         });
 
-        true
+        WENT_OFF
     }
 
     /// Sub-ability — Move Astral Spirit (`MOVE_SPIRIT`): directs active spirit to a point.
-    pub(crate) fn cast_move_spirit(&mut self, caster: Entity, target: Target) -> bool {
+    pub(crate) fn cast_move_spirit(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let Target::Pos(aim) = target else {
-            return false;
+            return None;
         };
-        let Some(unit) = self.astral_spirit_to_move(caster) else {
-            return false;
-        };
+        let unit = self.astral_spirit_to_move(caster)?;
         self.set_order(
             unit,
             UnitOrder::Move {
                 pos: clamp_to_map(aim),
             },
         );
-        true
+        WENT_OFF
     }
 
     pub(crate) fn can_move_astral_spirit(&self, controller: Entity) -> bool {
@@ -443,21 +438,19 @@ impl World {
             .map(|spirit| spirit.unit)
     }
 
-    pub(crate) fn cast_return_spirit(&mut self, caster: Entity) -> bool {
-        let Some(spirit) = self
+    pub(crate) fn cast_return_spirit(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let spirit = self
             .elder_titan
             .spirits
             .iter_mut()
-            .find(|spirit| spirit.caster == caster && !spirit.returning)
-        else {
-            return false;
-        };
+            .find(|spirit| spirit.caster == caster && !spirit.returning)?;
         spirit.returning = true;
         spirit.stomping = false;
         let unit = spirit.unit;
         self.forget_walk(unit);
         self.set_order(unit, UnitOrder::Idle);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn astral_spirit_busy(&self, unit: Entity) -> bool {
@@ -506,12 +499,11 @@ impl World {
             } else if !self.wears_illusion(enemy) {
                 spirit.creeps_hit += 1;
             }
-            self.push_spell_hit(
-                Some(spirit.caster),
+            self.magic_hit(
+                spirit.caster,
                 AbilityId::ANCESTRAL_SPIRIT,
                 enemy,
                 spirit.pass_damage,
-                DamageKind::Magical,
             );
         }
     }
@@ -562,12 +554,7 @@ impl World {
             return;
         }
         let imm_ticks = scepter_per_hero.saturating_mul(u32::from(heroes_hit));
-        let imm_mod = ModifierKind::stat_mod(
-            EffectId::ANCESTRAL_SPIRIT_IMMUNITY,
-            self.laid_stat(EffectId::ANCESTRAL_SPIRIT_IMMUNITY, caster, idx)
-                .delta,
-            ModFlags::NONE,
-        );
+        let imm_mod = self.laid_mod(EffectId::ANCESTRAL_SPIRIT_IMMUNITY, caster, idx);
         self.apply_ability_mod(
             caster,
             imm_mod,
@@ -579,20 +566,10 @@ impl World {
 
     /// R — Earth Splitter: spawns a delayed BKB-piercing crack pulling enemies to center,
     /// slowing them, and dealing half Physical + half Magical % max-HP damage.
-    pub(crate) fn cast_earth_splitter(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::EARTH_SPLITTER, target, None)
-        else {
-            return false;
-        };
-        let Some(origin) = self.pos(caster) else {
-            return false;
-        };
+    pub(crate) fn cast_earth_splitter(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, aim, _) = self.point_aimed(cast)?;
+        let origin = self.pos(caster)?;
         let idx = level.min(2);
         let data = &ELDER_TITAN_EARTH_SPLITTER_V;
         let dist = self.lv_int(caster, &data.crack_distance, idx).max(1);
@@ -606,10 +583,7 @@ impl World {
             .delta
             .move_speed_pct();
         let slow_ticks = self.lv_ticks(caster, &data.slow_duration, idx);
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(caster);
         let (dx, dy, _) = unit_dir_milli(origin, aim, fallback);
         let end = offset_by_milli(origin, dx, dy, dist);
         let side = self.team.get(caster).copied().unwrap_or(Team::Neutral);
@@ -636,7 +610,7 @@ impl World {
             slow_ticks,
         };
         self.elder_titan.splitters.push(crack);
-        true
+        WENT_OFF
     }
 
     #[inline(never)]
@@ -839,13 +813,7 @@ impl World {
                 );
             }
             if half_mag > 0 {
-                self.push_spell_hit(
-                    Some(crack.caster),
-                    AbilityId::EARTH_SPLITTER,
-                    enemy,
-                    half_mag,
-                    DamageKind::Magical,
-                );
+                self.magic_hit(crack.caster, AbilityId::EARTH_SPLITTER, enemy, half_mag);
             }
         }
     }

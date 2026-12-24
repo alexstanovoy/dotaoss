@@ -6,12 +6,12 @@ use dotaoss_core::{
     percent_to_bp, rules,
 };
 use dotaoss_proto::RelocationCause;
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash, TeardownPolicy};
 use crate::game::{
-    Entity, Hit, IdleState, InstantAttackSpec, OwnedEffect, OwnedLifetime, RelocateSpec,
-    RemovalReason, World,
+    CastCx, CastResult, Entity, Hit, IdleState, InstantAttackSpec, OwnedEffect, OwnedLifetime,
+    RelocateSpec, RemovalReason, WENT_OFF, World, push_bounded,
 };
 use dotaoss_core::heroes::sand_king::data::{
     SANDKING_BURROWSTRIKE_V, SANDKING_CAUSTIC_FINALE_V, SANDKING_EPICENTER_V,
@@ -92,17 +92,10 @@ pub struct SandKingState {
 impl World {
     /// Q — Burrowstrike: burrows to target point/unit along a line, dealing Magical damage
     /// (hits BKB), stunning non-BKB enemies, and applying Caustic Finale.
-    pub(crate) fn cast_burrowstrike(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_burrowstrike(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let ab = AbilityId::BURROWSTRIKE;
-        let Some((from, raw_to, side)) = self.validate_point_cast(caster, ab, target, Some(0))
-        else {
-            return false;
-        };
+        let (from, raw_to, side) = self.validate_point_cast(caster, ab, target, Some(0))?;
         let idx = level.min(3);
         let data = &SANDKING_BURROWSTRIKE_V;
         let max_range = self.reach_of(caster, self.lv_int(caster, &data.ability_cast_range, idx));
@@ -115,9 +108,7 @@ impl World {
             cause: RelocationCause::Blink,
             ..Default::default()
         };
-        let Some(landing) = self.relocate_unit(caster, clamped_to, blink).landing() else {
-            return false;
-        };
+        let landing = self.relocate_unit(caster, clamped_to, blink).landing()?;
         if let Some(tr) = self.transform.get_mut(caster)
             && landing != from
         {
@@ -127,7 +118,7 @@ impl World {
 
         self.hit_burrowstrike_targets(caster, side, idx, from, landing);
         self.schedule_burrowstrike_trail(caster, side, idx, from, landing);
-        true
+        WENT_OFF
     }
 
     fn hit_burrowstrike_targets(
@@ -237,12 +228,13 @@ impl World {
     }
 
     /// Sand Storm conceals on cast. Only a subsequent reveal starts its fade delay.
-    pub(crate) fn cast_sand_storm(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_sand_storm(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let (Some(center), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
-            return false;
+            return None;
         };
         let idx = level.min(3);
         let data = &SANDKING_SAND_STORM_V;
@@ -281,7 +273,7 @@ impl World {
             keep_invis_tick: Some(self.tick),
         });
         self.apply_sand_storm_cover(caster, duration, 0);
-        true
+        WENT_OFF
     }
 
     fn apply_sand_storm_cover(&mut self, caster: Entity, ticks: u32, fade_left: u16) {
@@ -335,9 +327,7 @@ impl World {
 
     fn remove_sand_storm_mod(&mut self, caster: Entity) {
         if self.entities.contains(caster) {
-            self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == EffectId::SAND_STORM
-            });
+            self.remove_stat_effect(caster, RemovalReason::Consumed, EffectId::SAND_STORM);
         }
     }
 
@@ -351,16 +341,10 @@ impl World {
 
     /// E — Stinger (`sandking_scorpion_strike`): strikes all enemies in AoE around target point
     /// with an instant attack + bonus attack damage (+40% in inner radius) and movement slow.
-    pub(crate) fn cast_scorpion_strike(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_scorpion_strike(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let ab = AbilityId::SCORPION_STRIKE;
-        let Some((from, to, _)) = self.validate_point_cast(caster, ab, target, None) else {
-            return false;
-        };
+        let (from, to, _) = self.validate_point_cast(caster, ab, target, None)?;
         if to != from
             && let Some(tr) = self.transform.get_mut(caster)
         {
@@ -380,7 +364,7 @@ impl World {
                 .is_some_and(|p| p.within(to, widened_inner + hull));
             self.stinger_attack(caster, target, idx, in_inner, 100);
         }
-        true
+        WENT_OFF
     }
 
     fn stinger_attack(
@@ -491,13 +475,14 @@ impl World {
 
     /// R — Epicenter: after the 2.0s cast point, emits expanding seismic pulses around the caster
     /// dealing Magical damage (hits BKB) and slowing move/attack speed.
-    pub(crate) fn cast_epicenter(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_epicenter(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let (Some(side), Some(last_pos)) = (self.team.get(caster).copied(), self.pos(caster))
         else {
-            return false;
+            return None;
         };
         self.reset_sand_storm_fade(caster);
 
@@ -514,25 +499,26 @@ impl World {
         let slow_ticks = self.lv_ticks(caster, &data.linger_duration, idx).max(1);
         let total_ticks = self.lv_ticks(caster, &data.ability_duration, idx).max(1);
 
-        if self.sand_king.epicenters.len() >= MAX_EPICENTERS {
-            self.sand_king.epicenters.remove(0);
-        }
-        self.sand_king.epicenters.push(ActiveEpicenter {
-            owner: caster,
-            last_pos,
-            team: side,
-            level_idx: idx as u8,
-            pulses_total: pulses,
-            pulses_done: 0,
-            total_ticks,
-            elapsed_ticks: 0,
-            damage,
-            base_radius,
-            radius_inc,
-            slow_ms,
-            slow_as,
-            slow_ticks,
-        });
+        push_bounded(
+            &mut self.sand_king.epicenters,
+            MAX_EPICENTERS,
+            ActiveEpicenter {
+                owner: caster,
+                last_pos,
+                team: side,
+                level_idx: idx as u8,
+                pulses_total: pulses,
+                pulses_done: 0,
+                total_ticks,
+                elapsed_ticks: 0,
+                damage,
+                base_radius,
+                radius_inc,
+                slow_ms,
+                slow_as,
+                slow_ticks,
+            },
+        );
         self.apply_ability_stat_mod(
             caster,
             ModifierKind::state(EffectId::EPICENTER, ModFlags::NONE),
@@ -540,7 +526,7 @@ impl World {
             AbilityId::EPICENTER,
             Some(total_ticks),
         );
-        true
+        WENT_OFF
     }
 
     #[allow(clippy::too_many_arguments)]

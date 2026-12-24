@@ -13,14 +13,14 @@ use dotaoss_core::{
     move_towards, rules, segment_distance_squared,
 };
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
-    AbilityBook, AbilityState, BRAWLER_STANCES, BrawlerStance, CinderBarrel, CourageWindow,
-    HeroBodyRole, HudSlots, Landed, MAX_BREWMASTER_ENTRIES, MAX_WAVE_STRUCK, Modifier,
-    PendingSplit, PrdKey, PrdScope, Radius, RemovalReason, SlotProvenance, SubstitutionGroup,
-    TrackingProjectile, World, level_of,
+    AbilityBook, AbilityState, BRAWLER_STANCES, BrawlerStance, CastCx, CastResult, CinderBarrel,
+    CourageWindow, HeroBodyRole, HudSlots, Landed, MAX_BREWMASTER_ENTRIES, MAX_WAVE_STRUCK,
+    Modifier, PendingSplit, PrdKey, PrdScope, Radius, RemovalReason, SlotProvenance,
+    SubstitutionGroup, TrackingProjectile, WENT_OFF, World, level_of,
 };
 
 /// Drunken Brawler's Fire stance: the stance that strikes critically.
@@ -35,43 +35,30 @@ const BREWLING_OFFSETS: [(i32, i32); 3] = [(0, 120), (-110, -60), (110, -60)];
 
 impl World {
     /// Q: magical damage around Brewmaster, slowing movement and attacks.
-    pub(crate) fn cast_thunder_clap(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(from) = self.pos(caster) else {
-            return false;
-        };
+    pub(crate) fn cast_thunder_clap(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let from = self.pos(caster)?;
         let radius = self.lv_int(caster, &BREWMASTER_THUNDER_CLAP_V.radius, level);
         let damage = self.lv_int(caster, &BREWMASTER_THUNDER_CLAP_V.damage, level);
-        let slow = ModifierKind::stat_mod(
-            EffectId::THUNDER_CLAP,
-            self.laid_stat(EffectId::THUNDER_CLAP, caster, level).delta,
-            ModFlags::NONE,
-        );
+        let slow = self.laid_mod(EffectId::THUNDER_CLAP, caster, level);
         let duration = self.lv_ticks(caster, &BREWMASTER_THUNDER_CLAP_V.duration, level);
         let victims =
             self.enemy_area_targets(caster, from, crate::game::Radius::aoe(radius), false);
         for &victim in victims.iter() {
             let ability = AbilityId::THUNDER_CLAP;
-            self.push_spell_hit(Some(caster), ability, victim, damage, DamageKind::Magical);
+            self.magic_hit(caster, ability, victim, damage);
             self.apply_ability_mod(victim, slow, Some(caster), ability, Some(duration));
             self.ensure_stats(victim);
         }
-        true
+        WENT_OFF
     }
 
     /// W: rolls a barrel that damages and drenches along its path before spilling.
-    pub(crate) fn cast_cinder_brew(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::CINDER_BREW, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_cinder_brew(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, aim, _) = self.point_aimed(cast)?;
         if self.brewmaster.barrels.len() >= MAX_BREWMASTER_ENTRIES {
-            return false;
+            return None;
         }
         self.brewmaster.barrels.push(CinderBarrel {
             caster,
@@ -81,7 +68,7 @@ impl World {
             doused: Vec::new(),
             struck: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     pub(super) fn roll_cinder_barrels(&mut self) {
@@ -139,11 +126,7 @@ impl World {
     fn douse_with_cinder_brew(&mut self, caster: Entity, victim: Entity, level: usize) {
         let data = &BREWMASTER_CINDER_BREW_V;
         let duration = self.lv_ticks(caster, &data.duration, level);
-        let doused = ModifierKind::stat_mod(
-            EffectId::CINDER_BREW,
-            self.laid_stat(EffectId::CINDER_BREW, caster, level).delta,
-            ModFlags::NONE,
-        );
+        let doused = self.laid_mod(EffectId::CINDER_BREW, caster, level);
         self.apply_ability_mod(
             victim,
             doused,
@@ -232,14 +215,13 @@ impl World {
     }
 
     /// E: steps to the next stance, brewing up when the hangover has passed.
-    pub(crate) fn cast_drunken_brawler(&mut self, caster: Entity, _level: usize) -> bool {
-        let Some(at) = self.brawler_entry(caster) else {
-            return false;
-        };
+    pub(crate) fn cast_drunken_brawler(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let at = self.brawler_entry(caster)?;
         let stance = &mut self.brewmaster.stances[at].stance;
         *stance = (*stance + 1) % BRAWLER_STANCES;
         self.sync_brawler(caster);
-        true
+        WENT_OFF
     }
 
     fn brawler_entry(&mut self, caster: Entity) -> Option<usize> {
@@ -358,9 +340,7 @@ impl World {
         if held == wanted {
             return;
         }
-        self.remove_modifiers_where(unit, RemovalReason::Replaced, |held| {
-            held.kind.effect_id() == EffectId::DRUNKEN_BRAWLER
-        });
+        self.remove_effect(unit, RemovalReason::Replaced, EffectId::DRUNKEN_BRAWLER);
         if let Some(delta) = wanted {
             let kind = ModifierKind::stat_mod(EffectId::DRUNKEN_BRAWLER, delta, ModFlags::NONE);
             let inflictor = Some(Inflictor::Ability(AbilityId::DRUNKEN_BRAWLER));
@@ -526,24 +506,23 @@ impl World {
 
     /// Shard: Liquid Courage drunk to an allied hero, or to oneself. A drink at another sends
     /// a missile; at oneself it lands at once.
-    pub(crate) fn cast_liquid_courage(&mut self, caster: Entity, target: Target) -> bool {
+    pub(crate) fn cast_liquid_courage(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         if !self.has_shard(caster) {
-            return false;
+            return None;
         }
         let ability = AbilityId::LIQUID_COURAGE;
-        let Some(cast) = self.validate_unit_cast(caster, ability, target, None, false) else {
-            return false;
-        };
+        let aimed = self.validate_unit_cast(caster, ability, target, None, false)?;
         let window = self.courage_window(caster, true);
         let duration = self.lv_ticks(caster, &BREWMASTER_LIQUID_COURAGE_V.drink_duration, 0);
-        if cast.target == caster {
+        if aimed.target == caster {
             self.open_courage_window(caster, caster, window, duration);
-            return true;
+            return WENT_OFF;
         }
         let speed = self.lv_int(caster, &BREWMASTER_LIQUID_COURAGE_V.projectile_speed, 0);
         self.spawn_spell_projectile(
             caster,
-            cast.target,
+            aimed.target,
             ability,
             speed,
             false,
@@ -556,7 +535,7 @@ impl World {
             true,
             false,
         );
-        true
+        WENT_OFF
     }
 
     /// The missile of a drink lands on its ally.
@@ -582,7 +561,8 @@ impl World {
     }
 
     /// R: Brewmaster leaves the world after the split delay, and his Brewlings take his place.
-    pub(crate) fn cast_primal_split(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_primal_split(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if self.brewmaster.splits.len() >= MAX_BREWMASTER_ENTRIES
             || self
                 .brewmaster
@@ -591,7 +571,7 @@ impl World {
                 .any(|split| split.hero == caster)
             || self.specialist_substituted(caster)
         {
-            return false;
+            return None;
         }
         let delay = self.lv_ticks(caster, &BREWMASTER_PRIMAL_SPLIT_V.split_duration, level);
         self.brewmaster.splits.push(PendingSplit {
@@ -599,7 +579,7 @@ impl World {
             at_tick: self.tick.saturating_add(delay.max(1)),
             level: u8::try_from(level).unwrap_or(0),
         });
-        true
+        WENT_OFF
     }
 
     pub(super) fn tick_pending_splits(&mut self) {

@@ -15,10 +15,10 @@ use dotaoss_proto::{
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    ArmageddonCharge, ArmageddonSpeed, Dispel as WorldDispel, DispelPower, Hit, Landed,
-    MAX_ARMAGEDDON_HITS, MAX_ARMAGEDDON_UNITS, MAX_PHANTASM_SPLITS, Modifier, ModifierExtra,
-    PhantasmSplit, PseudoRandom, Purpose, RemovalReason, TrackingPayload, TrackingProjectile,
-    UnitOrder, World, wire_id,
+    ArmageddonCharge, ArmageddonSpeed, CastCx, CastResult, Dispel as WorldDispel, DispelPower, Hit,
+    Landed, MAX_ARMAGEDDON_HITS, MAX_ARMAGEDDON_UNITS, MAX_PHANTASM_SPLITS, Modifier,
+    ModifierExtra, PhantasmSplit, PseudoRandom, Purpose, RemovalReason, TrackingPayload,
+    TrackingProjectile, UnitOrder, WENT_OFF, World, wire_id,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -133,10 +133,9 @@ impl World {
 
     /// Q — Chaos Bolt: launches a tracking projectile with inverse-proportional random stun and
     /// Magical damage. With Shard, spawns a Phantasm illusion attacking the target on impact.
-    pub(crate) fn cast_chaos_bolt(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::CHAOS_BOLT, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_chaos_bolt(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let speed = self.lv_int(caster, &BOLT_V.chaos_bolt_speed, lvl);
         let stun_min = self.lv_ticks(caster, &BOLT_V.stun_min, lvl);
         let stun_max = self.lv_ticks(caster, &BOLT_V.stun_max, lvl);
@@ -160,7 +159,7 @@ impl World {
             false,
             true,
         );
-        true
+        WENT_OFF
     }
 
     /// Resolves Chaos Bolt impact: 7.42 Magical damage (hits BKB mitigated by MR), non-piercing
@@ -238,11 +237,9 @@ impl World {
     /// towards the caster, puts the target just beyond it and nearby owned illusions around, applies
     /// armor reduction, and orders attacks. The pull does not move a debuff-immune target towards
     /// the caster: the rift opens where it stands.
-    pub(crate) fn cast_reality_rift(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::REALITY_RIFT, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_reality_rift(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         let pierces_bkb = self.lv_int(caster, &RIFT_V.pierces_immunity, lvl) > 0;
         let pull = if self.blocks_instant_effect(on, pierces_bkb) {
@@ -319,7 +316,7 @@ impl World {
             },
         );
         self.set_target(caster, on);
-        true
+        WENT_OFF
     }
 
     /// E — Chaos Strike: passive chance-based critical strike (33.33% + talent) with random
@@ -435,11 +432,9 @@ impl World {
 
     /// Innate active — Armageddon: directional charge forward with nearby illusions, performing
     /// instant attacks against enemies within `hit_radius`.
-    pub(crate) fn cast_armageddon(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some((from, to, _)) = self.validate_point_cast(caster, Ab::ARMAGEDDON, target, Some(0))
-        else {
-            return false;
-        };
+    pub(crate) fn cast_armageddon(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, _) = self.validate_point_cast(caster, Ab::ARMAGEDDON, target, Some(0))?;
         let dir = if to == from {
             let facing = self
                 .transform
@@ -452,7 +447,7 @@ impl World {
         if !self.armageddon_available(caster)
             || self.wave5a.armageddon_charges.len() >= MAX_ARMAGEDDON_UNITS
         {
-            return false;
+            return None;
         }
         self.wave5a.armageddon_ready.retain(|&unit| unit != caster);
         let ill_r = units(self.lv_int(caster, &ARMA_V.illusion_radius, lvl));
@@ -491,22 +486,20 @@ impl World {
             windup_started: Some(self.tick),
             speed_bonus: Fixed::ZERO,
         });
-        true
+        WENT_OFF
     }
 
     /// Cancels an active Armageddon charge early (`chaos_knight_armageddons_flank_end`).
-    pub(crate) fn cast_armageddon_end(&mut self, caster: Entity) -> bool {
-        let Some(pos) = self
+    pub(crate) fn cast_armageddon_end(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let pos = self
             .wave5a
             .armageddon_charges
             .iter()
-            .position(|c| c.caster == caster)
-        else {
-            return false;
-        };
+            .position(|c| c.caster == caster)?;
         let charge = self.wave5a.armageddon_charges.remove(pos);
         self.finish_armageddon_charge(&charge);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn armageddon_owns_movement(&self, unit: Entity) -> bool {
@@ -560,9 +553,7 @@ impl World {
             .mul_ratio(elapsed as i32, windup as i32);
         charge.ticks_left = self.armageddon_run(charge, speed + charge.speed_bonus);
         charge.run_ticks = charge.ticks_left;
-        self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |held| {
-            held.kind.effect_id() == Ef::ARMAGEDDON_WINDUP
-        });
+        self.remove_stat_effect(caster, RemovalReason::Consumed, Ef::ARMAGEDDON_WINDUP);
         let kind = Mk::state(Ef::ARMAGEDDON_CHARGE, ModFlags::NONE);
         let caster_pos = self.pos(caster);
         let facing = self
@@ -619,11 +610,17 @@ impl World {
     /// R — Phantasm: Basic Dispel, disjoint, brief invulnerability (`invuln_duration`), then
     /// spawns `images_count` illusions (+ Scepter bonus illusion & global allied hero illusions) in
     /// place of those an earlier cast left.
-    pub(crate) fn cast_phantasm(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_phantasm(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        self.cast_armageddon_end(caster);
+        self.cast_armageddon_end(CastCx::at_level(
+            caster,
+            Ab::ARMAGEDDON_END,
+            0,
+            Target::None,
+        ));
         if let Some(armageddon) = self
             .abilities
             .get_mut(caster)
@@ -659,7 +656,7 @@ impl World {
                 ticks_left: invuln_ticks.min(u32::from(u16::MAX)) as u16,
             });
         }
-        true
+        WENT_OFF
     }
 
     fn finish_phantasm_split(&mut self, caster: Entity, lvl: usize) {
@@ -840,9 +837,7 @@ impl World {
             if !self.passive_active(unit, Ab::ARMAGEDDON) {
                 self.wave5a.armageddon_speeds.retain(|s| s.unit != unit);
                 if self.has_effect(unit, Ef::ARMAGEDDON_SPEED) {
-                    self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |h| {
-                        h.kind.effect_id() == Ef::ARMAGEDDON_SPEED
-                    });
+                    self.remove_stat_effect(unit, RemovalReason::Expired, Ef::ARMAGEDDON_SPEED);
                 }
                 continue;
             }
@@ -892,9 +887,7 @@ impl World {
                     });
                     self.put_modifier(unit, modifier);
                 } else {
-                    self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
-                        h.kind.effect_id() == Ef::ARMAGEDDON_SPEED
-                    });
+                    self.remove_effect(unit, RemovalReason::Expired, Ef::ARMAGEDDON_SPEED);
                 }
                 self.ensure_stats(unit);
             }
@@ -913,9 +906,7 @@ impl World {
             return;
         };
         entry.bonus_steps = 0;
-        self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
-            h.kind.effect_id() == Ef::ARMAGEDDON_SPEED
-        });
+        self.remove_effect(unit, RemovalReason::Expired, Ef::ARMAGEDDON_SPEED);
         self.ensure_stats(unit);
     }
 
@@ -1011,9 +1002,7 @@ impl World {
             )
         });
         for &ill in &charge.illusions {
-            self.remove_stat_modifiers_where(ill, RemovalReason::Expired, |h| {
-                h.kind.effect_id() == Ef::ARMAGEDDON_CHARGE
-            });
+            self.remove_stat_effect(ill, RemovalReason::Expired, Ef::ARMAGEDDON_CHARGE);
         }
     }
 }

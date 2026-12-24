@@ -11,10 +11,10 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, U
 use super::hitting::DamageBasis;
 use crate::engine::Entity;
 use crate::game::{
-    AbilityBook, AbilityState, CloakRecovery, CooldownAdjust, FamiliarRecall, Landed,
-    MAX_CLOAK_RECOVERIES_PER_OWNER, MAX_FAMILIARS_PER_OWNER, MAX_PENDING_STONE_FORMS,
+    AbilityBook, AbilityState, CastCx, CastResult, CloakRecovery, CooldownAdjust, FamiliarRecall,
+    Landed, MAX_CLOAK_RECOVERIES_PER_OWNER, MAX_FAMILIARS_PER_OWNER, MAX_PENDING_STONE_FORMS,
     MAX_SOUL_ENTRIES_PER_OWNER, Modifier, PendingStoneForm, Purpose, RemovalReason,
-    SoulDamageEntry, World, wire_id,
+    SoulDamageEntry, WENT_OFF, World, plain, push_bounded, wire_id,
 };
 use dotaoss_core::heroes::visage::data::{
     VISAGE_GRAVE_CHILL_V, VISAGE_GRAVEKEEPERS_CLOAK_V, VISAGE_SILENT_AS_THE_GRAVE_V,
@@ -60,43 +60,26 @@ impl World {
 
     /// Q — Grave Chill: steals enemy MS% & AS, granting them to Visage and nearby Familiars
     /// within `radius` (900u).
-    pub(crate) fn cast_grave_chill(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::GRAVE_CHILL, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_grave_chill(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(caster, uc.target, AbilityId::GRAVE_CHILL, true)
         {
-            return true;
+            return WENT_OFF;
         }
         let dur = self.lv_ticks(caster, &VISAGE_GRAVE_CHILL_V.chill_duration, level);
         let rad = self.lv_aoe(caster, &VISAGE_GRAVE_CHILL_V.radius, level);
 
         self.apply_ability_stat_mod(
             uc.target,
-            ModifierKind::stat_mod(
-                EffectId::GRAVE_CHILL_DEBUFF,
-                self.laid_stat(EffectId::GRAVE_CHILL_DEBUFF, caster, level)
-                    .delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(EffectId::GRAVE_CHILL_DEBUFF, caster, level),
             Some(caster),
             AbilityId::GRAVE_CHILL,
             Some(dur),
         );
 
-        let buff = ModifierKind::stat_mod(
-            EffectId::GRAVE_CHILL_BUFF,
-            self.laid_stat(EffectId::GRAVE_CHILL_BUFF, caster, level)
-                .delta,
-            ModFlags::NONE,
-        );
+        let buff = self.laid_mod(EffectId::GRAVE_CHILL_BUFF, caster, level);
         self.apply_grave_chill_buff(caster, caster, buff, dur);
         let reach = rules::units(rad);
         for familiar in self.visage_familiars_of(caster) {
@@ -107,7 +90,7 @@ impl World {
                 self.apply_grave_chill_buff(caster, familiar, buff, dur);
             }
         }
-        true
+        WENT_OFF
     }
 
     fn apply_grave_chill_buff(
@@ -128,21 +111,13 @@ impl World {
 
     /// W — Soul Assumption: consumes accumulated soul charges and launches homing Magical
     /// projectile(s) (1 target, or 3 targets with L15L talent).
-    pub(crate) fn cast_soul_assumption(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::SOUL_ASSUMPTION, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_soul_assumption(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(caster, uc.target, AbilityId::SOUL_ASSUMPTION, true)
         {
-            return true;
+            return WENT_OFF;
         }
         // A bolt sent back is as strong as the one it answers, whose souls stay its caster's.
         let charges = if self.running_reflected_cast() && self.planar_redirect.is_none() {
@@ -179,7 +154,7 @@ impl World {
                 false,
             );
         }
-        true
+        WENT_OFF
     }
 
     fn soul_assumption_targets(
@@ -217,17 +192,15 @@ impl World {
         targets
     }
 
-    pub(crate) fn cast_cloak_stone_form(&mut self, caster: Entity, _level: usize) -> bool {
+    pub(crate) fn cast_cloak_stone_form(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || !self.has_shard(caster) {
-            return false;
+            return None;
         }
         // Dota 7.42a build 6997: Shard Stone Form requires Summon Familiars to be learned.
-        let Some(level) = self
+        let level = self
             .carried_level(caster, AbilityId::SUMMON_FAMILIARS)
-            .checked_sub(1)
-        else {
-            return false;
-        };
+            .checked_sub(1)?;
         let level = usize::from(level).min(2);
         let mut form = self.stone_form(caster, caster, AbilityId::CLOAK_STONE_FORM, level);
         let heal_pct = self.lv_int(
@@ -241,7 +214,7 @@ impl World {
                 / (100 * i64::from(form.stone_ticks.max(1)));
         form.hp_regen_tenths = regen.clamp(0, i64::from(i16::MAX)) as i16;
         self.queue_stone_form(form);
-        true
+        WENT_OFF
     }
 
     /// The effect a Stone Form of `ability` wears: Visage's own, or a familiar's.
@@ -299,17 +272,19 @@ impl World {
         self.visage
             .pending_stone_forms
             .retain(|p| p.unit != entry.unit);
-        if self.visage.pending_stone_forms.len() >= MAX_PENDING_STONE_FORMS {
-            self.visage.pending_stone_forms.remove(0);
-        }
-        self.visage.pending_stone_forms.push(entry);
+        push_bounded(
+            &mut self.visage.pending_stone_forms,
+            MAX_PENDING_STONE_FORMS,
+            entry,
+        );
     }
 
     /// F (Innate, Scepter-upgraded) — Silent as the Grave: grants Visage and Familiars flying
     /// movement + bonus MS (and Invisibility with Aghanim's Scepter), plus bonus attack damage.
-    pub(crate) fn cast_silent_as_the_grave(&mut self, caster: Entity, _level: usize) -> bool {
+    pub(crate) fn cast_silent_as_the_grave(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let dur = self.lv_ticks(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.flight_duration, 0);
         let invis = self.lv_int(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.invis, 0) > 0;
@@ -321,7 +296,7 @@ impl World {
             flags,
         );
         self.apply_silent_as_the_grave(caster, buff, dur);
-        true
+        WENT_OFF
     }
 
     fn apply_silent_as_the_grave(
@@ -416,11 +391,8 @@ impl World {
         true
     }
 
-    pub(crate) fn cast_summon_or_recall_familiars(
-        &mut self,
-        caster: Entity,
-        level: usize,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_summon_or_recall_familiars(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.ability_auto_cast(caster, AbilityId::SUMMON_FAMILIARS) {
             return self
                 .cast_summon_familiars(caster, level)
@@ -493,15 +465,9 @@ impl World {
         self.apply_familiar_cloak(familiar, caster, StatDelta::ZERO);
     }
 
-    pub(crate) fn cast_stone_form_self_cast(
-        &mut self,
-        caster: Entity,
-        _level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(aim) = self.familiar_stone_form_aim(caster, target) else {
-            return false;
-        };
+    pub(crate) fn cast_stone_form_self_cast(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
+        let aim = self.familiar_stone_form_aim(caster, target)?;
         let nearest = self
             .visage_familiars_of(caster)
             .into_iter()
@@ -524,7 +490,7 @@ impl World {
                 Some((position.distance_squared(aim), unit, slot))
             })
             .min();
-        nearest.is_some_and(|(_, unit, slot)| self.begin_ability(unit, slot, Target::None))
+        plain(nearest.is_some_and(|(_, unit, slot)| self.begin_ability(unit, slot, Target::None)))
     }
 
     pub(crate) fn familiar_stone_form_aim(&self, caster: Entity, target: Target) -> Option<Vec2> {
@@ -575,29 +541,29 @@ impl World {
             .map(|s| s.owner)
     }
 
-    pub(crate) fn cast_summon_familiars_stone_form(&mut self, unit: Entity, level: usize) -> bool {
-        let Some(owner) = self.familiar_owner(unit) else {
-            return false;
-        };
+    pub(crate) fn cast_summon_familiars_stone_form(&mut self, cast: CastCx) -> CastResult {
+        let (unit, level) = (cast.caster, cast.level);
+        let owner = self.familiar_owner(unit)?;
         if self
             .visage
             .pending_stone_forms
             .iter()
             .any(|p| p.unit == unit)
         {
-            return false;
+            return None;
         }
         let form = self.stone_form(owner, unit, AbilityId::SUMMON_FAMILIARS_STONE_FORM, level);
         self.queue_stone_form(form);
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn cast_familiar_recall(&mut self, unit: Entity, _level: usize) -> bool {
-        let Some(owner) = self.familiar_owner(unit).filter(|&owner| self.alive(owner)) else {
-            return false;
-        };
+    pub(crate) fn cast_familiar_recall(&mut self, cast: CastCx) -> CastResult {
+        let unit = cast.caster;
+        let owner = self
+            .familiar_owner(unit)
+            .filter(|&owner| self.alive(owner))?;
         if self.visage.recalls.iter().any(|r| r.unit == unit) {
-            return false;
+            return None;
         }
         let delay = self.lv_ticks(unit, &VISAGE_SUMMON_FAMILIARS_RECALL_DURATION, 0);
         self.visage.recalls.push(FamiliarRecall {
@@ -605,7 +571,7 @@ impl World {
             unit,
             at_tick: self.tick.saturating_add(delay),
         });
-        true
+        WENT_OFF
     }
 
     fn tick_visage_recalls(&mut self) {
@@ -966,9 +932,11 @@ impl World {
                 .with_cached_radius(Some(desired)),
             );
         } else if layers == 0 && cur_cached.is_some() {
-            self.remove_stat_modifiers_where(owner, crate::game::RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == EffectId::GRAVEKEEPERS_CLOAK
-            });
+            self.remove_stat_effect(
+                owner,
+                crate::game::RemovalReason::Teardown,
+                EffectId::GRAVEKEEPERS_CLOAK,
+            );
         }
     }
 

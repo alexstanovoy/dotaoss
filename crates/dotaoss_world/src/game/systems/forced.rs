@@ -288,9 +288,7 @@ impl World {
             return;
         };
         let facing = if vpos == from {
-            self.transform
-                .get(source)
-                .map_or(dotaoss_proto::Angle::default(), |t| t.facing)
+            self.facing_of(source)
         } else {
             dotaoss_core::facing_towards(from, vpos)
         };
@@ -727,9 +725,11 @@ impl World {
         let had_mirana_leap = self.mirana.leaps.iter().any(|leap| leap.unit == on);
         if had_mirana_leap {
             self.mirana.leaps.retain(|leap| leap.unit != on);
-            self.remove_stat_modifiers_where(on, crate::game::RemovalReason::Removed, |m| {
-                m.kind.effect_id() == EffectId::MIRANA_LEAP
-            });
+            self.remove_stat_effect(
+                on,
+                crate::game::RemovalReason::Removed,
+                EffectId::MIRANA_LEAP,
+            );
         }
         if settle
             && (existing.is_some()

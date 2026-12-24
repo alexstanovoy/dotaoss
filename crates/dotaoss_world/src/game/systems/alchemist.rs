@@ -12,8 +12,8 @@ use super::cadence::period_of;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    Dispel, DispelPower, GoldPool, GroundZone, IdleState, Modifier, RemovalReason,
-    TrackingProjectile, World,
+    CastCx, CastResult, Dispel, DispelPower, GoldPool, GroundZone, IdleState, Modifier,
+    RemovalReason, TrackingProjectile, WENT_OFF, World, push_bounded,
 };
 use dotaoss_core::heroes::alchemist::data::{
     ALCHEMIST_ACID_SPRAY_V, ALCHEMIST_BERSERK_POTION_V, ALCHEMIST_CHEMICAL_RAGE_V,
@@ -71,11 +71,9 @@ impl World {
     }
 
     /// Q — Acid Spray: spawns a Physical DoT and non-piercing armor reduction GroundZone.
-    pub(crate) fn cast_acid_spray(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_, to, side)) = self.validate_point_cast(caster, Ab::ACID_SPRAY, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_acid_spray(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (_, to, side) = self.point_aimed(cast)?;
         let script_radius = self.lv_int(caster, &ALCHEMIST_ACID_SPRAY_V.radius, lvl);
         let duration = self.lv_ticks(caster, &ALCHEMIST_ACID_SPRAY_V.duration, lvl);
         let damage = self.lv_int(caster, &ALCHEMIST_ACID_SPRAY_V.damage, lvl);
@@ -109,13 +107,14 @@ impl World {
             self.pulse_acid_spray(spray);
             self.alchemist.acid_sprays.push(spray);
         }
-        true
+        WENT_OFF
     }
 
     /// W — Unstable Concoction: starts brewing for up to 5.0s (self-detonates at 5.5s).
-    pub(crate) fn cast_unstable_concoction(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_unstable_concoction(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) || self.is_brewing_concoction(caster) {
-            return false;
+            return None;
         }
         let brew_time = self
             .lv_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.brew_time, lvl)
@@ -123,52 +122,46 @@ impl World {
         let explosion = self
             .lv_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.brew_explosion, lvl)
             .clamp(u32::from(brew_time), u32::from(u16::MAX)) as u16;
-        if self.alchemist.brews.len() >= MAX_BREWS {
-            self.alchemist.brews.remove(0);
-        }
-        self.alchemist.brews.push(ConcoctionBrew {
-            caster,
-            level: lvl as u8,
-            elapsed_ticks: 0,
-            brew_time_ticks: brew_time,
-            explosion_ticks: explosion,
-        });
+        push_bounded(
+            &mut self.alchemist.brews,
+            MAX_BREWS,
+            ConcoctionBrew {
+                caster,
+                level: lvl as u8,
+                elapsed_ticks: 0,
+                brew_time_ticks: brew_time,
+                explosion_ticks: explosion,
+            },
+        );
         self.apply_ability_stat_mod(
             caster,
-            Mk::stat_mod(
-                Ef::UNSTABLE_CONCOCTION_BREW,
-                self.laid_stat(Ef::UNSTABLE_CONCOCTION_BREW, caster, lvl)
-                    .delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::UNSTABLE_CONCOCTION_BREW, caster, lvl),
             Some(caster),
             Ab::UNSTABLE_CONCOCTION,
             Some(u32::from(explosion).saturating_add(1)),
         );
-        true
+        WENT_OFF
     }
 
     /// W sub-ability — Unstable Concoction Throw: launches the brewed flask at an enemy hero.
-    pub(crate) fn cast_unstable_concoction_throw(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> bool {
-        let Some(idx) = self.alchemist.brews.iter().position(|b| b.caster == caster) else {
-            return false;
-        };
-        let cast =
-            self.validate_unit_cast(caster, Ab::UNSTABLE_CONCOCTION_THROW, target, None, false);
-        let Some(cast) = cast else {
-            return false;
-        };
-        if self.kind.get(cast.target) != Some(&UnitKind::Hero) {
-            return false;
+    pub(crate) fn cast_unstable_concoction_throw(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let idx = self
+            .alchemist
+            .brews
+            .iter()
+            .position(|b| b.caster == caster)?;
+        let aimed = self.unit_aimed(cast);
+        let aimed = aimed?;
+        if self.kind.get(aimed.target) != Some(&UnitKind::Hero) {
+            return None;
         }
         let brew = self.alchemist.brews.remove(idx);
-        self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::UNSTABLE_CONCOCTION_BREW
-        });
+        self.remove_stat_effect(
+            caster,
+            RemovalReason::Consumed,
+            Ef::UNSTABLE_CONCOCTION_BREW,
+        );
 
         let lvl = usize::from(brew.level);
         // Dota 7.42a (build 7029): a thrown flask goes by its own numbers, not by those of the brew.
@@ -197,7 +190,7 @@ impl World {
         let (modifier, ticks) = self.concoction_corrosion(caster, brew);
         self.spawn_spell_projectile(
             caster,
-            cast.target,
+            aimed.target,
             Ab::UNSTABLE_CONCOCTION_THROW,
             speed,
             false,
@@ -210,7 +203,7 @@ impl World {
             false,
             true,
         );
-        true
+        WENT_OFF
     }
 
     /// The damage and the stun of a brew as long as it has been brewed, each between its least and
@@ -353,9 +346,7 @@ impl World {
 
     fn detonate_concoction_on_self(&mut self, brew: ConcoctionBrew) {
         let caster = brew.caster;
-        self.remove_modifiers_where(caster, RemovalReason::Expired, |h| {
-            h.kind.effect_id() == Ef::UNSTABLE_CONCOCTION_BREW
-        });
+        self.remove_effect(caster, RemovalReason::Expired, Ef::UNSTABLE_CONCOCTION_BREW);
         if !self.alive(caster) {
             return;
         }
@@ -524,35 +515,29 @@ impl World {
 
     /// D (Shard) — Berserk Potion: friendly-only projectile applying Basic Dispel, attack speed,
     /// move speed, and HP regen.
-    pub(crate) fn cast_berserk_potion(&mut self, caster: Entity, target: Target) -> bool {
+    pub(crate) fn cast_berserk_potion(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.has_shard(caster) {
-            return false;
+            return None;
         }
-        let Some(cast) = self.validate_unit_cast(caster, Ab::BERSERK_POTION, target, None, false)
-        else {
-            return false;
-        };
+        let aimed = self.unit_aimed(cast)?;
         // Explicit friendly-only check (excluding wards, couriers, structures).
-        if self.team.get(cast.target) != self.team.get(caster) {
-            return false;
+        if self.team.get(aimed.target) != self.team.get(caster) {
+            return None;
         }
-        let valid_kind = self.kind.get(cast.target).is_some_and(|&k| {
+        let valid_kind = self.kind.get(aimed.target).is_some_and(|&k| {
             k == UnitKind::Hero
                 || (!kind_def(k).structure && k != UnitKind::Ward && k != UnitKind::Courier)
         });
         if !valid_kind {
-            return false;
+            return None;
         }
         let speed = self.lv_int(caster, &ALCHEMIST_BERSERK_POTION_V.projectile_speed, 0);
         let dur = self.lv_ticks(caster, &ALCHEMIST_BERSERK_POTION_V.duration, 0);
-        let buff = Mk::stat_mod(
-            Ef::BERSERK_POTION,
-            self.laid_stat(Ef::BERSERK_POTION, caster, 0).delta,
-            ModFlags::NONE,
-        );
+        let buff = self.laid_mod(Ef::BERSERK_POTION, caster, 0);
         self.spawn_spell_projectile(
             caster,
-            cast.target,
+            aimed.target,
             Ab::BERSERK_POTION,
             speed,
             false,
@@ -565,7 +550,7 @@ impl World {
             true,
             false,
         );
-        true
+        WENT_OFF
     }
 
     /// Resolves Berserk Potion impact on an allied unit: Basic Dispel + stat buff.
@@ -604,9 +589,10 @@ impl World {
 
     /// R — Chemical Rage: Basic Dispel + disjoint + transformation stun (`transformation_time`),
     /// then grants reduced BAT (`1.2/1.1/1.0s`, L20R `-0.1s`) + massive HP regen + bonus move speed.
-    pub(crate) fn cast_chemical_rage(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_chemical_rage(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         self.disjoint(caster);
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
@@ -629,18 +615,14 @@ impl World {
         } else {
             self.grant_chemical_rage(caster, lvl);
         }
-        true
+        WENT_OFF
     }
 
     fn grant_chemical_rage(&mut self, caster: Entity, lvl: usize) {
         let dur = self.lv_ticks(caster, &ALCHEMIST_CHEMICAL_RAGE_V.duration, lvl);
         self.apply_ability_stat_mod(
             caster,
-            Mk::stat_mod(
-                Ef::CHEMICAL_RAGE,
-                self.laid_stat(Ef::CHEMICAL_RAGE, caster, lvl).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::CHEMICAL_RAGE, caster, lvl),
             Some(caster),
             Ab::CHEMICAL_RAGE,
             Some(dur),
@@ -890,9 +872,11 @@ impl World {
     pub(crate) fn teardown_alchemist(&mut self, entity: Entity, reset: bool) {
         self.alchemist.brews.retain(|b| b.caster != entity);
         self.alchemist.transforms.retain(|t| t.caster != entity);
-        self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == Ef::UNSTABLE_CONCOCTION_BREW
-        });
+        self.remove_effect(
+            entity,
+            RemovalReason::Teardown,
+            Ef::UNSTABLE_CONCOCTION_BREW,
+        );
         if reset {
             self.alchemist.acid_sprays.retain(|s| s.owner != entity);
             self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {

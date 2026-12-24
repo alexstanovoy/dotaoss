@@ -9,8 +9,8 @@ use dotaoss_proto::{
 use super::cadence::{beats, period_of, period_of_ms};
 use crate::engine::Entity;
 use crate::game::{
-    AbilityBook, AbilityState, AreaQuery, CaskBounce, CooldownAdjust, DeathWardAttack, GoldPool,
-    Hit, Missed, Modifier, Pierce, TrackingPayload, TrackingProjectile, World,
+    AbilityBook, AbilityState, AreaQuery, CaskBounce, CastCx, CastResult, DeathWardAttack,
+    GoldPool, Hit, Missed, Modifier, Pierce, TrackingPayload, TrackingProjectile, WENT_OFF, World,
 };
 
 const THIRD_MS_PER_TICK: u16 = 100;
@@ -314,12 +314,8 @@ impl World {
     }
 
     /// Casts Paralyzing Cask at an enemy hero or basic unit (non-disjointable bouncing projectile).
-    pub(crate) fn cast_paralyzing_cask(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_paralyzing_cask(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         assert!(level <= rules::PARALYZING_CASK_BASE_DAMAGE.len());
         let ab = AbilityId::PARALYZING_CASK;
         let Some((on, false)) = self.resolve_ability_unit_target(
@@ -329,14 +325,14 @@ impl World {
             Some(rules::PARALYZING_CASK_RANGE),
             false,
         ) else {
-            return false;
+            return None;
         };
         let (Some(from), Some(to), Some(side)) = (
             self.pos(caster),
             self.pos(on),
             self.team.get(caster).copied(),
         ) else {
-            return false;
+            return None;
         };
         let bounces = self
             .talented(caster, rules::PARALYZING_CASK_BOUNCES_VALUE, level)
@@ -371,7 +367,7 @@ impl World {
             },
         };
         self.spawn_tracking_projectile(from, side, proj);
-        true
+        WENT_OFF
     }
 
     /// Resolves a Paralyzing Cask impact and schedules its delayed bounce if bounces remain.
@@ -418,7 +414,7 @@ impl World {
                 bounce_bonus_damage,
                 bounce_index,
             );
-            self.push_spell_hit(Some(proj.owner), ab, proj.target, dmg, DamageKind::Magical);
+            self.magic_hit(proj.owner, ab, proj.target, dmg);
             self.apply_ability_mod(
                 proj.target,
                 ModifierKind::Stunned,
@@ -456,13 +452,14 @@ impl World {
     }
 
     /// Toggles Voodoo Restoration ON/OFF (`IGNORE_CHANNEL` — never interrupts Death Ward).
-    pub(crate) fn toggle_voodoo_restoration(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn toggle_voodoo_restoration(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         if self.is_voodoo_restoration_on(caster) {
             self.voodoo_restoration_off(caster);
-            return true;
+            return WENT_OFF;
         }
         let kind = ModifierKind::VoodooRestorationAura {
             level: level as u8,
@@ -476,7 +473,7 @@ impl World {
             None,
         );
         self.refresh_voodoo_restoration_aura(caster, level as u8);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn voodoo_restoration_off(&mut self, owner: Entity) {
@@ -605,18 +602,16 @@ impl World {
     }
 
     /// Casts Maledict in a `200`-radius AoE (widened by AoE), affecting enemy real heroes only.
-    pub(crate) fn cast_maledict(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_maledict(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         assert!(level <= rules::MALEDICT_DPS.len());
         let Target::Pos(center) = target else {
-            return false;
+            return None;
         };
-        let Some(side) = self
+        let side = self
             .alive(caster)
             .then(|| self.team.get(caster).copied())
-            .flatten()
-        else {
-            return false;
-        };
+            .flatten()?;
         let radius = self.ability_reach(caster, AbilityId::MALEDICT, rules::MALEDICT_RADIUS);
         let dur = self
             .talented(caster, rules::MALEDICT_DURATION_VALUE, level)
@@ -659,17 +654,11 @@ impl World {
                     Some(dur + 1),
                 );
                 if dps / 2 > 0 {
-                    self.push_spell_hit(
-                        Some(caster),
-                        AbilityId::MALEDICT,
-                        victim,
-                        dps / 2,
-                        DamageKind::Magical,
-                    );
+                    self.magic_hit(caster, AbilityId::MALEDICT, victim, dps / 2);
                 }
             }
         }
-        true
+        WENT_OFF
     }
 
     /// Ticks Maledict: `0.5s` base Magical DoT + periodic lost-HP bursts.
@@ -789,21 +778,12 @@ impl World {
             proj.last_pos,
         );
         if self.alive(proj.target) && !self.is_spell_blocked(proj.target, false) {
-            self.push_spell_hit(
-                Some(proj.owner),
-                ab,
-                proj.target,
-                damage,
-                DamageKind::Magical,
-            );
+            self.magic_hit(proj.owner, ab, proj.target, damage);
         }
     }
 
-    pub(crate) fn death_ward_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn death_ward_begins(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let Target::Pos(pos) = target else {
             return None;
         };
@@ -817,7 +797,7 @@ impl World {
             dotaoss_core::death_ward_interval_third_ms(0),
             AbilityId::DEATH_WARD,
         );
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     pub(crate) fn death_ward_holds(&mut self, caster: Entity, _target: Target) -> bool {
@@ -852,16 +832,15 @@ impl World {
     /// Casts Shard-granted Voodoo Switcheroo: hides & makes WD invulnerable for `2.5s` while
     /// spawning a `-45` AS Death Ward at his position. Without Death Ward learned, Dota 7.42a
     /// build 6997 still settles mana and cooldown without hiding Witch Doctor or spawning a ward.
-    pub(crate) fn cast_voodoo_switcheroo(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_voodoo_switcheroo(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || !self.has_shard(caster) {
-            return false;
+            return None;
         }
         if self.learned_index(caster, AbilityId::DEATH_WARD).is_none() {
-            return true;
+            return WENT_OFF;
         }
-        let Some(pos) = self.pos(caster) else {
-            return false;
-        };
+        let pos = self.pos(caster)?;
         let dur = rules::VOODOO_SWITCHEROO_DURATION_TICKS;
         self.disjoint(caster);
         self.cancel_action(caster);
@@ -880,7 +859,7 @@ impl World {
             AbilityId::VOODOO_SWITCHEROO,
         );
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     fn spawn_death_ward(

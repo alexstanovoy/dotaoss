@@ -14,14 +14,14 @@ use dotaoss_core::{
     ability_def, companion_actions, draft_bundle, is_hero_innate, is_linked_sub_ability, rules,
 };
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
-use dotaoss_proto::{AbilityId as Ab, Fixed, Target};
+use dotaoss_proto::{AbilityId as Ab, Fixed};
 
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    AbilityBook, AbilityState, HudSlots, MAX_STEAL_FLIGHTS, MAX_STEAL_SOURCES,
+    AbilityBook, AbilityState, CastCx, CastResult, HudSlots, MAX_STEAL_FLIGHTS, MAX_STEAL_SOURCES,
     MAX_STOLEN_HISTORY_PER_THIEF, SlotProvenance, SpellStealFlight, StealSource, StolenCooldown,
-    World,
+    WENT_OFF, World,
 };
 
 /// A spell about to enter a thief's book.
@@ -237,29 +237,21 @@ fn to_entry(at: usize) -> u8 {
 
 impl World {
     /// R — Spell Steal: the target's last stealable spell flies back to the caster.
-    pub(crate) fn cast_spell_steal(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::SPELL_STEAL, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_spell_steal(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(caster, uc.target, Ab::SPELL_STEAL, true)
         {
-            return true;
+            return WENT_OFF;
         }
-        let Some(source) = self.rubick.source_of(uc.target) else {
-            return false;
-        };
+        let source = self.rubick.source_of(uc.target)?;
         let room = self
             .abilities
             .get(caster)
             .is_some_and(|book| can_grant(book, source.ability));
         if !room || self.rubick.flights.len() >= MAX_STEAL_FLIGHTS {
-            return false;
+            return None;
         }
         let held = self.carried_level(uc.target, source.ability);
         let donor_orbs = self.donor_orbs(uc.target, source.ability);
@@ -275,7 +267,7 @@ impl World {
             level: if held > 0 { held } else { source.level },
             donor_orbs,
         });
-        true
+        WENT_OFF
     }
 
     /// The orb levels a stolen invoked spell keeps from its donor: zeros for any other spell.

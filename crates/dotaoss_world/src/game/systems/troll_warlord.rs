@@ -7,14 +7,14 @@ use dotaoss_core::{
     segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
+    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Team, UnitKind, Vec2,
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
-    Candidates, Hit, HitEffect, IdleState, InstantAttackSpec, Modifier, Purpose, RemovalReason,
-    UnitOrder, World,
+    Candidates, CastCx, CastResult, Hit, HitEffect, IdleState, InstantAttackSpec, Modifier,
+    Purpose, RemovalReason, UnitOrder, WENT_OFF, World, push_bounded,
 };
 use dotaoss_core::heroes::troll_warlord::data::{
     TROLL_WARLORD_BATTLE_TRANCE_V, TROLL_WARLORD_BERSERKERS_RAGE_V, TROLL_WARLORD_FERVOR_V,
@@ -191,19 +191,22 @@ impl World {
     }
 
     /// Innate — Switch Stance: toggles between Ranged (default) and Melee stance.
-    pub(crate) fn cast_switch_stance(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_switch_stance(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         if self.is_troll_melee(caster) {
-            self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == EffectId::TROLL_MELEE_STANCE
-            });
+            self.remove_effect(
+                caster,
+                RemovalReason::Consumed,
+                EffectId::TROLL_MELEE_STANCE,
+            );
             self.ensure_stats(caster);
         } else {
             self.take_melee_stance(caster);
         }
-        true
+        WENT_OFF
     }
 
     fn take_melee_stance(&mut self, unit: Entity) {
@@ -231,17 +234,10 @@ impl World {
         self.troll_warlord.fallen_in_melee = fallen;
     }
 
-    pub(crate) fn cast_whirling_axes_ranged(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((origin, to, team)) =
-            self.validate_point_cast(caster, AbilityId::WHIRLING_AXES_RANGED, target, Some(0))
-        else {
-            return false;
-        };
+    pub(crate) fn cast_whirling_axes_ranged(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (origin, to, team) =
+            self.validate_point_cast(caster, AbilityId::WHIRLING_AXES_RANGED, target, Some(0))?;
         let data = &TROLL_WARLORD_WHIRLING_AXES_RANGED_V;
         let index = level.min(3);
         let ability = AbilityId::WHIRLING_AXES_RANGED;
@@ -278,15 +274,16 @@ impl World {
             dispel_enemy: self.has_scepter(caster),
             hit: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn cast_whirling_axes_melee(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_whirling_axes_melee(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         let (Some(origin), Some(team)) = (self.pos(caster), self.team.get(caster).copied()) else {
-            return false;
+            return None;
         };
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         if self.has_scepter(caster) {
             self.dispel(
@@ -329,7 +326,7 @@ impl World {
             dispel_enemy: false,
             hit: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     fn whirling_axes_debuff(
@@ -359,10 +356,7 @@ impl World {
     }
 
     fn store_whirling_axes(&mut self, cast: WhirlingAxes) {
-        if self.troll_warlord.axes.len() >= MAX_AXE_CASTS {
-            self.troll_warlord.axes.remove(0);
-        }
-        self.troll_warlord.axes.push(cast);
+        push_bounded(&mut self.troll_warlord.axes, MAX_AXE_CASTS, cast);
     }
 
     fn pulse_whirling_axes(&mut self, cast: &mut WhirlingAxes, candidates: &Candidates) {
@@ -483,16 +477,15 @@ impl World {
             .is_some_and(|f| f.target == on);
         if !same_target {
             self.troll_warlord.fervor_targets.retain(|f| f.owner != by);
-            if self.troll_warlord.fervor_targets.len() >= MAX_FERVOR_TRACKERS {
-                self.troll_warlord.fervor_targets.remove(0);
-            }
-            self.troll_warlord.fervor_targets.push(FervorTarget {
-                owner: by,
-                target: on,
-            });
-            self.remove_modifiers_where(by, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == EffectId::FERVOR_STACKS
-            });
+            push_bounded(
+                &mut self.troll_warlord.fervor_targets,
+                MAX_FERVOR_TRACKERS,
+                FervorTarget {
+                    owner: by,
+                    target: on,
+                },
+            );
+            self.remove_effect(by, RemovalReason::Consumed, EffectId::FERVOR_STACKS);
             self.ensure_stats(by);
             if self.has_shard(by) {
                 self.fire_fervor_shard(by, on, idx, 0);
@@ -647,9 +640,10 @@ impl World {
     }
 
     /// R — Battle Trance: dispels self, grants AS/MS/SR/Lifesteal, HP >= 1 floor, forced attack.
-    pub(crate) fn cast_battle_trance(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_battle_trance(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let idx = level.min(2);
         let data = &TROLL_WARLORD_BATTLE_TRANCE_V;
@@ -679,13 +673,14 @@ impl World {
             .iter()
             .any(|lock| lock.unit == caster)
         {
-            if self.troll_warlord.trance_units.len() >= MAX_TRANCE_UNITS {
-                self.troll_warlord.trance_units.remove(0);
-            }
-            self.troll_warlord.trance_units.push(BattleTranceLock {
-                unit: caster,
-                target: None,
-            });
+            push_bounded(
+                &mut self.troll_warlord.trance_units,
+                MAX_TRANCE_UNITS,
+                BattleTranceLock {
+                    unit: caster,
+                    target: None,
+                },
+            );
         }
         self.queue.remove(caster);
         self.waiting.remove(caster);
@@ -694,7 +689,7 @@ impl World {
         if share_pct > 0 {
             self.share_battle_trance_with_allies(caster, idx, dur);
         }
-        true
+        WENT_OFF
     }
 
     fn tick_whirling_axes(&mut self, candidates: &Candidates) {

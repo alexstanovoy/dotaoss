@@ -1,9 +1,9 @@
 //! Applied stat changes: their countdown and the rates they leave.
 
 use dotaoss_core::{
-    AbilityValue, BonusRef, BonusSet, Dec, EffectStat, Laying, Lv, ability_cooldown,
-    ability_cooldown_ranks, ability_data, ability_def, ability_mana_cost, edda_value, item_def,
-    rules,
+    AbilityValue, BonusRef, BonusSet, Dec, DeltaModifier, EffectStat, Laying, Lv, ModFlags,
+    ModifierKind, ability_cooldown, ability_cooldown_ranks, ability_data, ability_def,
+    ability_mana_cost, edda_value, item_def, rules,
 };
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, ItemId, TalentSlot};
 
@@ -490,6 +490,12 @@ impl World {
     pub(crate) fn laid_stat(&self, effect: EffectId, caster: Entity, rank: usize) -> EffectStat {
         let values = self.caster_values(caster);
         Self::effect_stat(effect, &Laying::new(rank, &values))
+    }
+
+    /// [`World::laid_stat`] as the modifier that carries it.
+    pub(crate) fn laid_mod(&self, effect: EffectId, caster: Entity, rank: usize) -> DeltaModifier {
+        let delta = self.laid_stat(effect, caster, rank).delta;
+        ModifierKind::stat_mod(effect, delta, ModFlags::NONE)
     }
 
     /// What `effect`, laid by `item` (at its first level, holding the charges it is bought with),

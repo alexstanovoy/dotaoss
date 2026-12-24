@@ -8,14 +8,12 @@ use dotaoss_core::heroes::lycan::data::{
     LYCAN_SUMMON_WOLVES_INVISIBILITY_V as LYCAN_WOLF_INVISIBILITY_V,
 };
 use dotaoss_core::{ModFlags, ModifierKind, Odds, rules};
-use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
-};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, UnitKind, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
-    AbilityBook, AbilityState, CooldownAdjust, Hit, Modifier, Purpose, RemovalReason, StatBonus,
-    Stats, World, wire_id,
+    AbilityBook, AbilityState, CastCx, CastResult, CooldownAdjust, Hit, Modifier, Purpose,
+    RemovalReason, StatBonus, Stats, WENT_OFF, World, wire_id,
 };
 use dotaoss_core::heroes::lycan::data::{
     LYCAN_HOWL_V, LYCAN_PACK_HUNTER_V, LYCAN_SHAPESHIFT_V, LYCAN_SUMMON_WOLVES_V,
@@ -177,10 +175,9 @@ impl World {
 
     /// Q — Summon Wolves: replaces previous wolves and spawns bounded controllable Wolf summons
     /// (scaling HP, damage and BAT by rank; Shard grants an extra wolf and Hightail).
-    pub(crate) fn cast_summon_wolves(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(from) = self.pos(caster).filter(|_| self.alive(caster)) else {
-            return false;
-        };
+    pub(crate) fn cast_summon_wolves(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let from = self.pos(caster).filter(|_| self.alive(caster))?;
         let lvl = level.min(3);
         self.despawn_lycan_wolves(caster);
         let count = self
@@ -195,7 +192,7 @@ impl World {
             let pos = self.resolve_landing_for(caster, raw).at;
             self.spawn_single_wolf(caster, lvl, pos);
         }
-        true
+        WENT_OFF
     }
 
     fn spawn_single_wolf(&mut self, caster: Entity, lvl: usize, pos: Vec2) {
@@ -261,7 +258,8 @@ impl World {
         self.break_lycan_wolf_invisibility(wolf);
     }
 
-    pub(crate) fn cast_wolf_hightail(&mut self, wolf: Entity, _level: usize) -> bool {
+    pub(crate) fn cast_wolf_hightail(&mut self, cast: CastCx) -> CastResult {
+        let wolf = cast.caster;
         let data = &LYCAN_WOLF_HIGHTAIL_V;
         self.apply_ability_mod(
             wolf,
@@ -276,7 +274,7 @@ impl World {
         );
         self.break_lycan_wolf_invisibility(wolf);
         self.ensure_stats(wolf);
-        true
+        WENT_OFF
     }
 
     fn restore_lycan_wolf_invisibility(&mut self, wolf: Entity) {
@@ -295,9 +293,7 @@ impl World {
         if self.carried_level(wolf, AbilityId::LYCAN_WOLF_INVISIBILITY) == 0 {
             return;
         }
-        self.remove_modifiers_where(wolf, RemovalReason::Consumed, |held| {
-            held.kind.effect_id() == EffectId::LYCAN_WOLF_INVIS
-        });
+        self.remove_effect(wolf, RemovalReason::Consumed, EffectId::LYCAN_WOLF_INVIS);
         let fade = LYCAN_WOLF_INVISIBILITY_V.fade_delay.first().secs().ticks();
         let at = self.tick + fade;
         if let Some(summon) = self.timed_summons.0.iter_mut().find(|s| s.entity == wolf) {
@@ -334,22 +330,17 @@ impl World {
 
     /// W — Howl: reduces enemy armor and attack damage (global at Night; within 2000u of Lycan
     /// and his wolves during Day). Debuff attaches unconditionally (dormant under BKB in 7.42).
-    pub(crate) fn cast_howl(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(pos) = self.pos(caster).filter(|_| self.alive(caster)) else {
-            return false;
-        };
+    pub(crate) fn cast_howl(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let pos = self.pos(caster).filter(|_| self.alive(caster))?;
         let dur = self.lv_ticks(caster, &LYCAN_HOWL_V.howl_duration, level);
         let radius = self.lv_int(caster, &LYCAN_HOWL_V.radius, level);
-        let howl_mod = ModifierKind::stat_mod(
-            EffectId::HOWL,
-            self.laid_stat(EffectId::HOWL, caster, level).delta,
-            ModFlags::NONE,
-        );
+        let howl_mod = self.laid_mod(EffectId::HOWL, caster, level);
         let victims = self.howl_victims(caster, pos, radius, self.time_of_day().night);
         for victim in victims {
             self.apply_ability_stat_mod(victim, howl_mod, Some(caster), AbilityId::HOWL, Some(dur));
         }
-        true
+        WENT_OFF
     }
 
     fn howl_victims(&self, caster: Entity, pos: Vec2, radius: i32, night: bool) -> Vec<Entity> {
@@ -394,20 +385,16 @@ impl World {
 
     /// D (Scepter) — Wolf Bite: puts a friendly hero (not self) through Shapeshift, transformation
     /// and all, and has it hunt with Lycan's pack while it lasts.
-    pub(crate) fn cast_wolf_bite(
-        &mut self,
-        caster: Entity,
-        _level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let uc = self.validate_unit_cast(caster, AbilityId::WOLF_BITE, target, None, false)?;
+    pub(crate) fn cast_wolf_bite(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let uc = self.unit_aimed(cast)?;
         if uc.target == caster {
             return None;
         }
         let rank = self.carried_level(caster, AbilityId::SHAPESHIFT);
         let Some(level) = rank.checked_sub(1) else {
             // The cast still costs mana and starts Wolf Bite's own cooldown.
-            return Some(CooldownAdjust::None);
+            return WENT_OFF;
         };
         self.begin_shapeshift(uc.target, caster, AbilityId::WOLF_BITE, usize::from(level));
         Some(CooldownAdjust::Set(self.ability_cooldown(
@@ -419,12 +406,13 @@ impl World {
 
     /// R — Shapeshift: transforms Lycan and grants all Lycan-controlled units unslowable 550 MS
     /// and 40% Critical Strike (160/200/240%), plus bonus HP and +1000 night vision on Lycan.
-    pub(crate) fn cast_shapeshift(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_shapeshift(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         self.begin_shapeshift(caster, caster, AbilityId::SHAPESHIFT, level.min(2));
-        true
+        WENT_OFF
     }
 
     /// Starts the transformation of `unit` by `lycan`, himself or one he bit.
@@ -642,11 +630,7 @@ impl World {
     }
 
     fn pulse_feral_impulse(&mut self, caster: Entity, level: usize) {
-        let modifier = ModifierKind::stat_mod(
-            EffectId::FERAL_IMPULSE,
-            self.laid_stat(EffectId::FERAL_IMPULSE, caster, level).delta,
-            ModFlags::NONE,
-        );
+        let modifier = self.laid_mod(EffectId::FERAL_IMPULSE, caster, level);
         for unit in self.lycan_owned_units(caster) {
             self.apply_ability_stat_mod(
                 unit,

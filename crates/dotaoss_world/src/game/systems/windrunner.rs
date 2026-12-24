@@ -13,8 +13,8 @@ use dotaoss_proto::{
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    Hit, HitEffect, IdleState, InstantAttackSpec, RemovalReason, TrackingPayload,
-    TrackingProjectile, World,
+    CastCx, CastResult, Hit, HitEffect, IdleState, InstantAttackSpec, RemovalReason,
+    TrackingPayload, TrackingProjectile, WENT_OFF, World,
 };
 use dotaoss_core::heroes::windrunner::data::{
     WINDRUNNER_FOCUSFIRE_V, WINDRUNNER_GALE_FORCE_V, WINDRUNNER_POWERSHOT_V,
@@ -108,13 +108,12 @@ pub struct WindrunnerState {
 impl World {
     /// Q — Shackleshot: launches a homing projectile that latches the target to an enemy unit
     /// or tree directly behind them for a long stun (or brief ministun on miss).
-    pub(crate) fn cast_shackleshot(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::SHACKLESHOT, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_shackleshot(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if !self.hostile(caster, uc.target) || self.windrunner.shackles.len() >= MAX_SHACKLE_ORIGINS
         {
-            return false;
+            return None;
         }
         let speed = self.lv_int(caster, &WINDRUNNER_SHACKLESHOT_V.arrow_speed, lvl);
         let missile = self.spawn_spell_projectile(
@@ -138,7 +137,7 @@ impl World {
             origin: uc.from,
             level: lvl as u8,
         });
-        true
+        WENT_OFF
     }
 
     /// Resolves Shackleshot projectile impact (including Linken's/Lotus reflection and latch search).
@@ -204,10 +203,7 @@ impl World {
         };
         let caster = entry.caster;
         let level = usize::from(entry.level);
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(dotaoss_proto::Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(caster);
         let (dx, dy, _) = unit_dir_milli(entry.origin, target_pos, fallback);
         let distance = self.lv_int(caster, &WINDRUNNER_SHACKLESHOT_V.shackle_distance, level);
         let secondary =
@@ -302,10 +298,9 @@ impl World {
     }
 
     /// W — Powershot channel start.
-    pub(crate) fn powershot_begins(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(origin) = self.pos(caster).filter(|_| self.alive(caster)) else {
-            return false;
-        };
+    pub(crate) fn powershot_begins(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
+        let origin = self.pos(caster).filter(|_| self.alive(caster))?;
         let target_pos = match target {
             Target::Pos(p) => p,
             Target::Unit(id) => self
@@ -313,7 +308,7 @@ impl World {
                 .and_then(|unit| self.pos(unit))
                 .unwrap_or(origin),
             Target::None => origin,
-            Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+            Target::Vector { .. } | Target::VectorUnit { .. } => return None,
         };
         let max_ticks = self
             .ability_duration(caster, Ab::POWERSHOT, (lvl + 1) as u8)
@@ -328,7 +323,7 @@ impl World {
             elapsed_ticks: 0,
             max_ticks,
         });
-        true
+        WENT_OFF
     }
 
     /// W — Powershot channel tick.
@@ -364,10 +359,7 @@ impl World {
         let Some(mut arrow) = self.charged_powershot_arrow(channel) else {
             return;
         };
-        let fallback = self
-            .transform
-            .get(arrow.caster)
-            .map_or(dotaoss_proto::Angle::default(), |body| body.facing);
+        let fallback = self.facing_of(arrow.caster);
         let (_, _, facing) = unit_dir_milli(arrow.origin, channel.target_pos, fallback);
         arrow.body = Some(self.launch_linear_flight(
             arrow.caster,
@@ -387,10 +379,7 @@ impl World {
         let origin = self.pos(caster)?;
         let team = *self.team.get(caster)?;
         let level = usize::from(channel.level);
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(dotaoss_proto::Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(caster);
         let (dir_x_milli, dir_y_milli, _) = unit_dir_milli(origin, channel.target_pos, fallback);
 
         let nominal = i64::from(rules::NOMINAL_BP);
@@ -440,9 +429,10 @@ impl World {
     }
 
     /// E — Windrun: grants 100% evasion, +50% movement speed, and phased movement.
-    pub(crate) fn cast_windrun(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_windrun(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let undispellable = self.lv_int(caster, &WINDRUNNER_WINDRUN_V.cannot_be_dispelled, lvl) > 0;
         let dur = self.lv_ticks(caster, &WINDRUNNER_WINDRUN_V.ability_duration, lvl);
@@ -457,23 +447,20 @@ impl World {
             Ab::WINDRUN,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// D — Gale Force (Shard): creates a directional wind zone continuously pushing enemies.
-    pub(crate) fn cast_gale_force(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_gale_force(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         if !self.has_shard(caster) {
-            return false;
+            return None;
         }
         let aim = match target {
             Target::Vector { start, .. } => Target::Pos(start),
             _ => target,
         };
-        let Some((origin, center, team)) =
-            self.validate_point_cast(caster, Ab::GALE_FORCE, aim, None)
-        else {
-            return false;
-        };
+        let (origin, center, team) = self.validate_point_cast(caster, Ab::GALE_FORCE, aim, None)?;
         let fallback = self
             .transform
             .get(caster)
@@ -498,16 +485,15 @@ impl World {
             push_per_tick,
             ticks_left,
         });
-        true
+        WENT_OFF
     }
 
     /// R — Focus Fire: rapidly attacks the target unit with bonus attack speed while moving.
-    pub(crate) fn cast_focusfire(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::FOCUSFIRE, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_focusfire(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if !self.hostile(caster, uc.target) {
-            return false;
+            return None;
         }
         let dur = self.lv_ticks(caster, &WINDRUNNER_FOCUSFIRE_V.ability_duration, lvl);
         self.apply_ability_mod(
@@ -529,11 +515,11 @@ impl World {
             next_attack_at: u64::from(self.tick) * TICK_PARTS,
         });
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     fn remove_focus_fire_effect(&mut self, caster: Entity, reason: RemovalReason) {
-        self.remove_modifiers_where(caster, reason, |h| h.kind.effect_id() == Ef::FOCUSFIRE);
+        self.remove_effect(caster, reason, Ef::FOCUSFIRE);
     }
 
     /// Innate — Tailwind: grants a stack of bonus movement speed on ability cast (and on attack

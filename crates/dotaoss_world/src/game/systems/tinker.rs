@@ -15,8 +15,8 @@ use dotaoss_proto::{
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    Allegiance, IdleState, Pierce, Radius, RemovalReason, StatBonus, TrackingPayload,
-    TrackingProjectile, World, wire_id,
+    Allegiance, CastCx, CastResult, IdleState, Pierce, Radius, RemovalReason, StatBonus,
+    TrackingPayload, TrackingProjectile, WENT_OFF, World, wire_id,
 };
 use dotaoss_core::heroes::tinker::data::{
     TINKER_DEPLOY_TURRETS_V, TINKER_EUREKA_V, TINKER_KEEN_TELEPORT_V, TINKER_LASER_V,
@@ -170,14 +170,13 @@ impl World {
 
     /// Q — Laser: Pure damage + 100% Blind; Scepter adds stacking Shrink Ray (-9% max/current HP);
     /// L25R adds 300 AoE splash. Single Linken's/Lotus reflection via `BlockTiming::Cast`.
-    pub(crate) fn cast_laser(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::LASER, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_laser(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(caster, uc.target, Ab::LASER, true)
         {
-            return true;
+            return WENT_OFF;
         }
         let dmg = self.lv_int(caster, &TINKER_LASER_V.laser_damage, level);
         let blind_ticks = self.lv_ticks(caster, &TINKER_LASER_V.duration, level);
@@ -197,7 +196,7 @@ impl World {
                 }
             }
         }
-        true
+        WENT_OFF
     }
 
     fn apply_laser_hit(
@@ -243,17 +242,9 @@ impl World {
 
     /// W — March of the Machines: spawns bounded waves of clockwork bots dealing Magical damage
     /// (and with Scepter, applying Repair Bots HoT to allied heroes).
-    pub(crate) fn cast_march_of_the_machines(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((origin, aim, _)) =
-            self.validate_point_cast(caster, Ab::MARCH_OF_THE_MACHINES, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_march_of_the_machines(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (origin, aim, _) = self.point_aimed(cast)?;
         let owned = self
             .tinker
             .march_zones
@@ -269,10 +260,7 @@ impl World {
         {
             self.tinker.march_zones.remove(idx);
         }
-        let facing = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let facing = self.facing_of(caster);
         let (dx, dy, _) = unit_dir_milli(origin, aim, facing);
         let dur = self
             .lv_ticks(caster, &TINKER_MARCH_OF_THE_MACHINES_V.duration, level)
@@ -288,22 +276,14 @@ impl World {
             level: level as u8,
             scepter,
         });
-        true
+        WENT_OFF
     }
 
     /// E — Deploy Turrets: after `drop_delay`, impacts AoE (Magical damage + knockback, pushing
     /// caster further if hit) and deploys 3 missile-firing turrets.
-    pub(crate) fn cast_deploy_turrets(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, aim, side)) =
-            self.validate_point_cast(caster, Ab::DEPLOY_TURRETS, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_deploy_turrets(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, aim, side) = self.point_aimed(cast)?;
         self.owned_effects.records.ground_zones.trim_matches(
             MAX_TURRET_DROPS_PER_OWNER - 1,
             |zone| {
@@ -333,21 +313,14 @@ impl World {
                 },
             )
         });
-        true
+        WENT_OFF
     }
 
     /// D (Shard) — Warp Flare: deals Magical damage, teleports target away (further when closer),
     /// slows MS, and reduces target's cast & attack range by 40% for 3s.
-    pub(crate) fn cast_warp_grenade(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::WARP_GRENADE, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_warp_grenade(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let range = self.ability_cast_range(caster, Ab::WARP_GRENADE, (level + 1) as u8, false);
         let warp = WarpFlare {
             origin: uc.from,
@@ -369,7 +342,7 @@ impl World {
                 payload: TrackingPayload::WarpFlare(warp),
             },
         );
-        true
+        WENT_OFF
     }
 
     pub(super) fn warp_flare_impact(
@@ -402,13 +375,7 @@ impl World {
             target,
             last_pos,
         );
-        self.push_spell_hit(
-            Some(owner),
-            Ab::WARP_GRENADE,
-            target,
-            warp.damage,
-            Dk::Magical,
-        );
+        self.magic_hit(owner, Ab::WARP_GRENADE, target, warp.damage);
         if !self.blocks_instant_effect(target, false)
             && !self.is_spell_blocked(target, false)
             && !self
@@ -520,21 +487,13 @@ impl World {
         Some((side, anchor, aim))
     }
 
-    pub(crate) fn keen_teleport_begins(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn keen_teleport_begins(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if !self.alive(caster) || self.rooted(caster) || self.leashed(caster) {
-            return false;
+            return None;
         }
-        let Some((anchor, landing)) = self.keen_destination(caster, level, target) else {
-            return false;
-        };
-        let Some(at) = self.pos(anchor) else {
-            return false;
-        };
+        let (anchor, landing) = self.keen_destination(caster, level, target)?;
+        let at = self.pos(anchor)?;
         let duration = self.keen_channel_ticks_for(caster, anchor, level);
         if !self.begin_teleport_at(
             caster,
@@ -543,7 +502,7 @@ impl World {
             duration,
             keen_scroll().sight_radius,
         ) {
-            return false;
+            return None;
         }
         self.tinker
             .keen_teleports
@@ -553,7 +512,7 @@ impl World {
             target_unit: anchor,
             offset: matches!(target, Target::Unit(_)).then_some(landing - at),
         });
-        true
+        WENT_OFF
     }
 
     fn keen_channel_ticks_for(&self, caster: Entity, anchor: Entity, level: usize) -> u32 {
@@ -619,9 +578,10 @@ impl World {
     }
 
     /// R — Rearm: channels and on full completion refreshes all other ability cooldowns (NOT items).
-    pub(crate) fn rearm_begins(&mut self, caster: Entity, _level: usize) -> bool {
+    pub(crate) fn rearm_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         self.apply_ability_mod(
             caster,
@@ -630,7 +590,7 @@ impl World {
             Ab::REARM,
             None,
         );
-        true
+        WENT_OFF
     }
 
     pub(crate) fn rearm_holds(&mut self, caster: Entity, _target: Target) -> bool {
@@ -638,15 +598,11 @@ impl World {
     }
 
     pub(crate) fn rearm_cancels(&mut self, caster: Entity, _target: Target) {
-        self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::TINKER_REARM
-        });
+        self.remove_effect(caster, RemovalReason::Replaced, Ef::TINKER_REARM);
     }
 
     pub(crate) fn rearm_completes(&mut self, caster: Entity, _target: Target) {
-        self.remove_modifiers_where(caster, RemovalReason::Expired, |h| {
-            h.kind.effect_id() == Ef::TINKER_REARM
-        });
+        self.remove_effect(caster, RemovalReason::Expired, Ef::TINKER_REARM);
         if !self.alive(caster) {
             return;
         }
@@ -659,9 +615,7 @@ impl World {
     #[inline(never)]
     pub(crate) fn teardown_tinker(&mut self, entity: Entity, full: bool) {
         self.tinker.keen_teleports.retain(|ch| ch.caster != entity);
-        self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == Ef::TINKER_REARM
-        });
+        self.remove_effect(entity, RemovalReason::Teardown, Ef::TINKER_REARM);
         if full {
             self.tinker.march_zones.retain(|z| z.owner != entity);
             self.tinker.march_bots.retain(|b| b.owner != entity);
@@ -864,13 +818,7 @@ impl World {
             return b.dist_left > Fixed::ZERO;
         }
         for enemy in self.enemy_area_targets(b.owner, b.pos, Radius::fixed(b.splash_r), true) {
-            self.push_spell_hit(
-                Some(b.owner),
-                Ab::MARCH_OF_THE_MACHINES,
-                enemy,
-                b.damage,
-                Dk::Magical,
-            );
+            self.magic_hit(b.owner, Ab::MARCH_OF_THE_MACHINES, enemy, b.damage);
         }
         false
     }
@@ -942,7 +890,7 @@ impl World {
         );
 
         for enemy in self.enemy_area_targets(d.owner, d.pos, crate::game::Radius::aoe(aoe), true) {
-            self.push_spell_hit(Some(d.owner), Ab::DEPLOY_TURRETS, enemy, dmg, Dk::Magical);
+            self.magic_hit(d.owner, Ab::DEPLOY_TURRETS, enemy, dmg);
             if !self.blocks_instant_effect(enemy, false) {
                 self.knockback_from_turret_drop(d, enemy, kb_enemy, foe_duration);
             }
@@ -1154,13 +1102,7 @@ impl World {
             self.pos(e).map_or(i64::MAX, |p| p.distance_squared(m.pos))
         });
         if let Some(primary) = hit {
-            self.push_spell_hit(
-                Some(m.owner),
-                Ab::DEPLOY_TURRETS,
-                primary,
-                m.damage,
-                Dk::Magical,
-            );
+            self.magic_hit(m.owner, Ab::DEPLOY_TURRETS, primary, m.damage);
             let splash_dmg = m.damage * m.splash_pct / 100;
             if splash_dmg > 0 {
                 let center = self.pos(primary).unwrap_or(m.pos);
@@ -1171,13 +1113,7 @@ impl World {
                     true,
                 ) {
                     if enemy != primary {
-                        self.push_spell_hit(
-                            Some(m.owner),
-                            Ab::DEPLOY_TURRETS,
-                            enemy,
-                            splash_dmg,
-                            Dk::Magical,
-                        );
+                        self.magic_hit(m.owner, Ab::DEPLOY_TURRETS, enemy, splash_dmg);
                     }
                 }
             }

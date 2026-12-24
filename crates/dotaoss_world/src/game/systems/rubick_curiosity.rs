@@ -187,9 +187,7 @@ impl World {
         if held == kind {
             return;
         }
-        self.remove_modifiers_where(unit, RemovalReason::Teardown, |held| {
-            held.kind.effect_id() == Ef::CURIOSITY
-        });
+        self.remove_effect(unit, RemovalReason::Teardown, Ef::CURIOSITY);
         if let Some(kind) = kind {
             self.apply_ability_mod(unit, kind, Some(unit), Ab::CURIOSITY, None);
         }

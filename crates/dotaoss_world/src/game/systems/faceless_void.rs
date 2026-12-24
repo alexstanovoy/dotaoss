@@ -9,14 +9,14 @@ use dotaoss_core::{
     Laying, ModFlags, ModifierKind as Mk, Odds, move_towards, point_ahead, point_along, rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
-    UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, UnitKind, Vec2,
 };
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    Entity, GroundZone, IdleState, InstantAttackSpec, Landed, Modifier, ModifierExtra,
-    ModifierRuntime, PseudoRandom, Purpose, RemovalReason, World, wire_id,
+    CastCx, CastResult, Entity, GroundZone, IdleState, InstantAttackSpec, Landed, Modifier,
+    ModifierExtra, ModifierRuntime, PseudoRandom, Purpose, RemovalReason, WENT_OFF, World,
+    push_bounded, wire_id,
 };
 use dotaoss_core::heroes::faceless_void::data::{
     FACELESS_VOID_CHRONOSPHERE_V, FACELESS_VOID_DISTORTION_FIELD_V, FACELESS_VOID_TIME_DILATION_V,
@@ -122,11 +122,9 @@ impl World {
     /// Q — Time Walk: invulnerable directional dash backtracking damage taken in the last 2.0s
     /// (+0.5s with L10L talent). Aghanim's Scepter applies Time Lock in 325 AoE on landing and
     /// opens a 1.5s window to cast Reverse Time Walk.
-    pub(crate) fn cast_time_walk(&mut self, fv: Entity, lvl: usize, target: Target) -> bool {
-        let Some((from, to, _side)) = self.validate_point_cast(fv, Ab::TIME_WALK, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_time_walk(&mut self, cast: CastCx) -> CastResult {
+        let (fv, lvl) = (cast.caster, cast.level);
+        let (from, to, _side) = self.point_aimed(cast)?;
         let d = &FACELESS_VOID_TIME_WALK_V;
         let max_range = self.reach_of(fv, self.lv_int(fv, &d.range, lvl));
         let speed = self.lv_int(fv, &d.speed, lvl).max(1);
@@ -134,10 +132,7 @@ impl World {
         let scepter_aoe = self.lv_int(fv, &d.radius, lvl);
 
         let aim = if to == from {
-            let facing = self
-                .transform
-                .get(fv)
-                .map_or(Angle::default(), |t| t.facing);
+            let facing = self.facing_of(fv);
             point_ahead(from, facing, Fixed::from_int(max_range))
         } else if from.within(to, r::units(max_range)) {
             to
@@ -146,7 +141,7 @@ impl World {
         };
         self.backtrack_time_walk_damage(fv, backtrack_ticks);
         self.start_time_walk_dash(fv, from, aim, speed, scepter_aoe, Ab::TIME_WALK);
-        true
+        WENT_OFF
     }
 
     fn backtrack_time_walk_damage(&mut self, fv: Entity, backtrack_ticks: u32) {
@@ -177,30 +172,24 @@ impl World {
 
     /// D (Scepter) — Reverse Time Walk: dashes back to the previous Time Walk origin while
     /// invulnerable. Requires an active Reverse Time Walk window.
-    pub(crate) fn cast_time_walk_reverse(&mut self, fv: Entity) -> bool {
+    pub(crate) fn cast_time_walk_reverse(&mut self, cast: CastCx) -> CastResult {
+        let fv = cast.caster;
         if !self.alive(fv) || !self.has_scepter(fv) {
-            return false;
+            return None;
         }
-        let Some(pos) = self
+        let pos = self
             .faceless_void
             .reverse_anchors
             .iter()
-            .position(|a| a.unit == fv && a.expires_tick >= self.tick)
-        else {
-            return false;
-        };
+            .position(|a| a.unit == fv && a.expires_tick >= self.tick)?;
         let anchor = self.faceless_void.reverse_anchors.remove(pos);
-        self.remove_modifiers_where(fv, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::TIME_WALK_REVERSE_READY
-        });
-        let Some(from) = self.pos(fv) else {
-            return false;
-        };
+        self.remove_effect(fv, RemovalReason::Replaced, Ef::TIME_WALK_REVERSE_READY);
+        let from = self.pos(fv)?;
         let speed = self
             .lv_int(fv, &FACELESS_VOID_TIME_WALK_REVERSE_V.speed, 0)
             .max(1);
         self.start_time_walk_dash(fv, from, anchor.origin, speed, 0, Ab::TIME_WALK_REVERSE);
-        true
+        WENT_OFF
     }
 
     pub(super) fn drop_reverse_time_walk(&mut self, unit: Entity) {
@@ -211,9 +200,7 @@ impl World {
             .position(|anchor| anchor.unit == unit)
         {
             self.faceless_void.reverse_anchors.remove(index);
-            self.remove_modifiers_where(unit, RemovalReason::Expired, |held| {
-                held.kind.effect_id() == Ef::TIME_WALK_REVERSE_READY
-            });
+            self.remove_effect(unit, RemovalReason::Expired, Ef::TIME_WALK_REVERSE_READY);
         }
     }
 
@@ -232,28 +219,28 @@ impl World {
         let invuln = Mk::state(Ef::TIME_WALK, ModFlags::NONE);
         self.apply_ability_mod(fv, invuln, Some(fv), ability, Some(60));
         self.faceless_void.dashes.retain(|d| d.unit != fv);
-        if self.faceless_void.dashes.len() >= MAX_TIME_WALK_DASHES {
-            self.faceless_void.dashes.remove(0);
-        }
-        self.faceless_void.dashes.push(TimeWalkDash {
-            unit: fv,
-            origin,
-            dest,
-            speed_per_tick: Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32),
-            scepter_aoe,
-        });
+        push_bounded(
+            &mut self.faceless_void.dashes,
+            MAX_TIME_WALK_DASHES,
+            TimeWalkDash {
+                unit: fv,
+                origin,
+                dest,
+                speed_per_tick: Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32),
+                scepter_aoe,
+            },
+        );
         self.ensure_stats(fv);
     }
 
     /// W — Time Dilation: slows enemy ability cooldown recovery and deals Magical DoT + MS/AS
     /// slow scaling with each ability currently on cooldown. Aghanim's Shard grants the caster
     /// a self MS/AS buff for affected cooldowns.
-    pub(crate) fn cast_time_dilation(&mut self, fv: Entity, lvl: usize) -> bool {
-        let Some(origin) = self.pos(fv) else {
-            return false;
-        };
+    pub(crate) fn cast_time_dilation(&mut self, cast: CastCx) -> CastResult {
+        let (fv, lvl) = (cast.caster, cast.level);
+        let origin = self.pos(fv)?;
         if !self.alive(fv) {
-            return false;
+            return None;
         }
         let d = &FACELESS_VOID_TIME_DILATION_V;
         let radius = self.lv_int(fv, &d.radius, lvl);
@@ -279,7 +266,7 @@ impl World {
             let self_buff = Mk::stat_mod(Ef::TIME_DILATION_SELFBUFF, haste, ModFlags::NONE);
             self.apply_ability_stat_mod(fv, self_buff, Some(fv), Ab::TIME_DILATION, Some(duration));
         }
-        true
+        WENT_OFF
     }
 
     fn time_dilation_stacks(&self, target: Entity) -> i32 {
@@ -414,11 +401,9 @@ impl World {
     /// R — Chronosphere: BKB-piercing dome freezing all non-exempt units, revealing invisible
     /// units, granting dome vision, and giving the caster + caster-owned units phased uncapped
     /// high move speed (plus L20R attack speed).
-    pub(crate) fn cast_chronosphere(&mut self, fv: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_from, to, side)) = self.validate_point_cast(fv, Ab::CHRONOSPHERE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_chronosphere(&mut self, cast: CastCx) -> CastResult {
+        let (fv, lvl) = (cast.caster, cast.level);
+        let (_from, to, side) = self.point_aimed(cast)?;
         let d = &FACELESS_VOID_CHRONOSPHERE_V;
         let radius = self
             .ability_reach(fv, Ab::CHRONOSPHERE, self.lv_int(fv, &d.radius, lvl))
@@ -445,7 +430,7 @@ impl World {
         };
         self.apply_chronosphere(&zone);
         self.spawn_ground_zone(zone);
-        true
+        WENT_OFF
     }
 
     // Chronosphere includes wards and buildings as well as ordinary spell targets.
@@ -664,9 +649,7 @@ impl World {
             ..Default::default()
         };
         let landing = self.relocate_unit(dash.unit, dash.dest, spec).landing();
-        self.remove_stat_modifiers_where(dash.unit, RemovalReason::Expired, |h| {
-            h.kind.effect_id() == Ef::TIME_WALK
-        });
+        self.remove_stat_effect(dash.unit, RemovalReason::Expired, Ef::TIME_WALK);
         // Only a forward walk with Scepter has a landing radius and a return window.
         let Some(land) = landing.filter(|_| dash.scepter_aoe > 0) else {
             return;
@@ -685,16 +668,15 @@ impl World {
             self.faceless_void
                 .reverse_anchors
                 .retain(|a| a.unit != dash.unit);
-            if self.faceless_void.reverse_anchors.len() >= MAX_REVERSE_ANCHORS {
-                self.faceless_void.reverse_anchors.remove(0);
-            }
-            self.faceless_void
-                .reverse_anchors
-                .push(ReverseTimeWalkAnchor {
+            push_bounded(
+                &mut self.faceless_void.reverse_anchors,
+                MAX_REVERSE_ANCHORS,
+                ReverseTimeWalkAnchor {
                     unit: dash.unit,
                     origin: dash.origin,
                     expires_tick: now.saturating_add(REVERSE_WINDOW_TICKS),
-                });
+                },
+            );
             let ready = Mk::state(Ef::TIME_WALK_REVERSE_READY, ModFlags::NONE);
             self.apply_ability_mod(
                 dash.unit,

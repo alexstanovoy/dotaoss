@@ -8,14 +8,15 @@ use dotaoss_core::{
 };
 use dotaoss_proto::RelocationCause;
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, UnitKind,
 };
 
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    CentaurCart, Hit, HoofStompWindup, MAX_CENTAUR_CARTS, MAX_HOOF_STOMPS, MAX_STAMPEDES, Modifier,
-    ModifierExtra, ModifierRuntime, RemovalReason, StampedeActive, World,
+    CastCx, CastResult, CentaurCart, Hit, HoofStompWindup, MAX_CENTAUR_CARTS, MAX_HOOF_STOMPS,
+    MAX_STAMPEDES, Modifier, ModifierExtra, ModifierRuntime, RemovalReason, StampedeActive,
+    WENT_OFF, World, push_bounded,
 };
 use dotaoss_core::heroes::centaur::data::{
     CENTAUR_DOUBLE_EDGE_V as DOUBLE_EDGE_V, CENTAUR_HOOF_STOMP_V as HOOF_STOMP_V, CENTAUR_MOUNT_V,
@@ -77,12 +78,13 @@ impl World {
 
     /// Q — Hoof Stomp: begins a 0.5s wind-up (allowing movement without disarming; Dota 7.42a
     /// build 6997) that pays its mana and detonates at the caster's position when the stomp lands.
-    pub(crate) fn cast_hoof_stomp(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_hoof_stomp(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         let (Some(side), Some(at)) = (self.team.get(caster).copied(), self.pos(caster)) else {
-            return false;
+            return None;
         };
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let windup_ticks = self
             .lv_ticks(caster, &HOOF_STOMP_V.windup_time, level)
@@ -105,20 +107,21 @@ impl World {
         );
 
         self.centaur.stomps.retain(|s| s.owner != caster);
-        if self.centaur.stomps.len() >= MAX_HOOF_STOMPS {
-            self.centaur.stomps.remove(0);
-        }
-        self.centaur.stomps.push(HoofStompWindup {
-            owner: caster,
-            team: side,
-            at,
-            remaining_ticks: windup_ticks,
-            radius,
-            damage,
-            stun_ticks,
-            mana_cost,
-        });
-        true
+        push_bounded(
+            &mut self.centaur.stomps,
+            MAX_HOOF_STOMPS,
+            HoofStompWindup {
+                owner: caster,
+                team: side,
+                at,
+                remaining_ticks: windup_ticks,
+                radius,
+                damage,
+                stun_ticks,
+                mana_cost,
+            },
+        );
+        WENT_OFF
     }
 
     /// Cancels an active Hoof Stomp wind-up on Stop/Hold order (Dota 7.34+).
@@ -126,27 +129,17 @@ impl World {
         let had = self.centaur.stomps.iter().any(|s| s.owner == caster);
         if had {
             self.centaur.stomps.retain(|s| s.owner != caster);
-            self.remove_stat_modifiers_where(caster, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == Ef::HOOF_STOMP_WINDUP
-            });
+            self.remove_stat_effect(caster, RemovalReason::Teardown, Ef::HOOF_STOMP_WINDUP);
         }
     }
 
     /// W — Double Edge: melee AoE Strength-scaled Magical nuke dealing non-lethal Magical
     /// self-damage. With Shard, slows enemies and grants stacking Strength per enemy hero hit
     /// before computing damage, scaling linearly off base (pre-buff) Strength.
-    pub(crate) fn cast_double_edge(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::DOUBLE_EDGE, target, None, false) else {
-            return false;
-        };
-        let Some(tpos) = self.pos(uc.target) else {
-            return false;
-        };
+    pub(crate) fn cast_double_edge(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
+        let tpos = self.pos(uc.target)?;
         let radius = self.lv_int(caster, &DOUBLE_EDGE_V.radius, level);
         let victims = self.enemy_area_targets(caster, tpos, crate::game::Radius::aoe(radius), true);
         let heroes_hit = victims
@@ -172,7 +165,7 @@ impl World {
         );
         self_hit.spares = true;
         self.hits.push_back(self_hit);
-        true
+        WENT_OFF
     }
 
     fn strength_of(&self, unit: Entity) -> Fixed {
@@ -344,26 +337,26 @@ impl World {
 
     /// R — Stampede: grants all allied heroes max-speed phased movement that tramples each enemy
     /// once for Strength-scaled Magical damage and 100% movement slow.
-    pub(crate) fn cast_stampede(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(side) = self.team.get(caster).copied() else {
-            return false;
-        };
+    pub(crate) fn cast_stampede(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let side = self.team.get(caster).copied()?;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let base_dur = self.lv_ticks(caster, &STAMPEDE_V.duration, level).max(1);
         let scepter_bonus = self.lv_ticks(caster, &STAMPEDE_V.scepter_bonus_duration, level);
         let duration = base_dur.saturating_add(scepter_bonus);
         self.start_stampede(caster, side, level, duration);
-        true
+        WENT_OFF
     }
 
     /// Scepter — Work Horse: grants Centaur alone the movement of Stampede for Stampede's duration;
     /// it tramples nobody (Dota 7.42a build 7029). Its cooldown starts when
     /// [`Ef::CENTAUR_WORK_HORSE`] ends (Dota 7.42a build 6997).
-    pub(crate) fn cast_work_horse(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_work_horse(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || self.wears_effect(caster, Ef::CENTAUR_WORK_HORSE) {
-            return false;
+            return None;
         }
         let duration = self.lv_ticks(caster, &WORK_HORSE_V.duration, 0).max(1);
         self.apply_ability_mod(
@@ -380,7 +373,7 @@ impl World {
             .lv_ticks(caster, &STAMPEDE_V.duration, stampede_lvl)
             .max(1);
         self.run_with_stampede(caster, caster, stampede_dur);
-        true
+        WENT_OFF
     }
 
     /// Starts Work Horse's cooldown once its cart buff ends (except on hero reset/teardown).
@@ -431,19 +424,20 @@ impl World {
             .max(1);
 
         self.apply_stampede_movement(caster, side, duration);
-        if self.centaur.stampedes.len() >= MAX_STAMPEDES {
-            self.centaur.stampedes.remove(0);
-        }
-        self.centaur.stampedes.push(StampedeActive {
-            owner: caster,
-            team: side,
-            remaining_ticks: duration,
-            radius,
-            damage: dmg,
-            slow_pct,
-            slow_ticks,
-            trampled: Vec::new(),
-        });
+        push_bounded(
+            &mut self.centaur.stampedes,
+            MAX_STAMPEDES,
+            StampedeActive {
+                owner: caster,
+                team: side,
+                remaining_ticks: duration,
+                radius,
+                damage: dmg,
+                slow_pct,
+                slow_ticks,
+                trampled: Vec::new(),
+            },
+        );
     }
 
     fn apply_stampede_movement(
@@ -482,11 +476,9 @@ impl World {
 
     /// Scepter — Hitch a Ride (`centaur_mount`): pulls target allied hero into Centaur's cart
     /// where they are untargetable and follow Centaur while still able to cast and attack.
-    pub(crate) fn cast_centaur_mount(&mut self, caster: Entity, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::CENTAUR_MOUNT, target, None, true)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_centaur_mount(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
+        let uc = self.validate_unit_cast(caster, Ab::CENTAUR_MOUNT, target, None, true)?;
         let ally = uc.target;
         if ally == caster
             || !self.is_non_illusion_hero(ally)
@@ -495,11 +487,9 @@ impl World {
             || self.is_swallowed(ally)
             || self.is_infesting(ally)
         {
-            return false;
+            return None;
         }
-        let Some(driver_pos) = self.pos(caster) else {
-            return false;
-        };
+        let driver_pos = self.pos(caster)?;
         let duration = self.lv_ticks(caster, &CENTAUR_MOUNT_V.duration, 0).max(1);
         let break_dist = rules::units(self.lv_int(caster, &CENTAUR_MOUNT_V.break_distance, 0));
         let is_melee = self
@@ -543,7 +533,7 @@ impl World {
             last_driver_pos: driver_pos,
         });
         self.snap_cart_passenger(caster, ally, true);
-        true
+        WENT_OFF
     }
 
     fn snap_cart_passenger(&mut self, driver: Entity, passenger: Entity, joining: bool) {
@@ -563,9 +553,7 @@ impl World {
     }
 
     fn clear_cart_mod(&mut self, passenger: Entity) {
-        self.remove_stat_modifiers_where(passenger, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == Ef::CENTAUR_CART
-        });
+        self.remove_stat_effect(passenger, RemovalReason::Teardown, Ef::CENTAUR_CART);
     }
 
     fn release_cart_for(&mut self, entity: Entity) {
@@ -601,9 +589,7 @@ impl World {
             // A Centaur who falls in the wind-up still stomps, where he fell.
             let fallen = !self.alive(s.owner);
             if !fallen && (self.held(s.owner) || self.silenced(s.owner) || self.feared(s.owner)) {
-                self.remove_stat_modifiers_where(s.owner, RemovalReason::Teardown, |h| {
-                    h.kind.effect_id() == Ef::HOOF_STOMP_WINDUP
-                });
+                self.remove_stat_effect(s.owner, RemovalReason::Teardown, Ef::HOOF_STOMP_WINDUP);
                 continue;
             }
             if let Some(at) = self.pos(s.owner).filter(|_| !fallen) {
@@ -614,16 +600,14 @@ impl World {
                 kept.push(s);
                 continue;
             }
-            self.remove_stat_modifiers_where(s.owner, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::HOOF_STOMP_WINDUP
-            });
+            self.remove_stat_effect(s.owner, RemovalReason::Consumed, Ef::HOOF_STOMP_WINDUP);
             if !fallen {
                 self.pay_deferred_cast_mana(s.owner, s.mana_cost);
             }
             let victims =
                 self.enemy_area_targets(s.owner, s.at, crate::game::Radius::aoe(s.radius), true);
             for enemy in victims {
-                self.push_spell_hit(Some(s.owner), Ab::HOOF_STOMP, enemy, s.damage, Dk::Magical);
+                self.magic_hit(s.owner, Ab::HOOF_STOMP, enemy, s.damage);
                 if self.alive(enemy) {
                     self.apply_ability_stat_mod(
                         enemy,
@@ -683,7 +667,7 @@ impl World {
                     continue;
                 }
                 st.trampled.push(enemy);
-                self.push_spell_hit(Some(st.owner), Ab::STAMPEDE, enemy, st.damage, Dk::Magical);
+                self.magic_hit(st.owner, Ab::STAMPEDE, enemy, st.damage);
                 if self.alive(enemy) {
                     self.apply_ability_stat_mod(
                         enemy,

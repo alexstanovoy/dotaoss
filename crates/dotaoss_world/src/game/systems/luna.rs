@@ -14,8 +14,8 @@ use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Ta
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    AreaQuery, Category, GroundZone, Hit, IdleState, InstantAttackSpec, Landed, Modifier, Pierce,
-    Purpose, Radius, World, wire_id,
+    AreaQuery, CastCx, CastResult, Category, GroundZone, Hit, IdleState, InstantAttackSpec, Landed,
+    Modifier, Pierce, Purpose, Radius, WENT_OFF, World, push_bounded, wire_id,
 };
 use dotaoss_core::heroes::luna::data::{
     LUNA_ECLIPSE_V, LUNA_LUCENT_BEAM_V, LUNA_LUNAR_BLESSING_V, LUNA_LUNAR_ORBIT_V,
@@ -135,16 +135,9 @@ impl World {
 
     /// Casts Lucent Beam: Magical damage and mini-stun on the target (with L25 Left talent,
     /// bounces to the closest 2 additional enemies within `lucent_beam_bounce_range`).
-    pub(crate) fn cast_lucent_beam(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::LUCENT_BEAM, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_lucent_beam(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         self.strike_lucent_beam(caster, uc.target, level, true);
 
         let extra = self
@@ -170,23 +163,20 @@ impl World {
                 self.strike_lucent_beam(caster, extra_victim, level, true);
             }
         }
-        true
+        WENT_OFF
     }
 
     /// Casts Lunar Orbit: grants incoming damage reduction (plus Shard extra reduction and MS)
     /// and revolves collision-damaging glaives around Luna for `rotating_glaives_duration`.
-    pub(crate) fn cast_lunar_orbit(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_lunar_orbit(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let duration = self.lv_ticks(caster, &LUNA_LUNAR_ORBIT_V.rotating_glaives_duration, level);
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::stat_mod(
-                EffectId::LUNAR_ORBIT,
-                self.laid_stat(EffectId::LUNAR_ORBIT, caster, level).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(EffectId::LUNAR_ORBIT, caster, level),
             Some(caster),
             AbilityId::LUNAR_ORBIT,
             Some(duration),
@@ -199,7 +189,7 @@ impl World {
             radius: Fixed::ZERO,
             touches: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     fn tick_lunar_orbits(&mut self) {
@@ -455,31 +445,27 @@ impl World {
     /// Casts Eclipse: turns day into temporary night for 10s and
     /// calls down `beams` Lucent Beams (no stun) on random nearby enemies, each taking no more
     /// than `hit_count` of one cast's. With Scepter, can target an allied unit or ground spot within 2500u.
-    pub(crate) fn cast_eclipse(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_eclipse(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(team) = self.team.get(caster).copied() else {
-            return false;
-        };
+        let team = self.team.get(caster).copied()?;
         let scepter = self.has_scepter(caster);
         let (host, ground_pos) = match target {
             Target::None => (caster, None),
             Target::Unit(wid) if scepter => {
-                let Some(ally) = self
+                let ally = self
                     .of_wire(wid)
-                    .filter(|&u| self.alive(u) && self.team.get(u) == Some(&team))
-                else {
-                    return false;
-                };
+                    .filter(|&u| self.alive(u) && self.team.get(u) == Some(&team))?;
                 (ally, None)
             }
             Target::Pos(spot) if scepter => (caster, Some(dotaoss_core::clamp_to_map(spot))),
-            _ => return false,
+            _ => return None,
         };
 
         self.start_eclipse(caster, team, host, ground_pos, level);
-        true
+        WENT_OFF
     }
 
     fn start_eclipse(
@@ -534,10 +520,7 @@ impl World {
             struck: Vec::new(),
         };
         self.call_eclipse_beam(&mut eclipse);
-        if self.luna.eclipses.len() >= MAX_ECLIPSES {
-            self.luna.eclipses.remove(0);
-        }
-        self.luna.eclipses.push(eclipse);
+        push_bounded(&mut self.luna.eclipses, MAX_ECLIPSES, eclipse);
     }
 
     pub(in crate::game) fn has_eclipse_night(&self) -> bool {

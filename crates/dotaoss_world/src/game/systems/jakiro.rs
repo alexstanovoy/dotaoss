@@ -16,8 +16,9 @@ use super::vengefulspirit::direction_or_facing;
 use crate::engine::Entity;
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    HitEffect, IcePathZone, Landed, MAX_DOUBLE_TROUBLE_SHOTS, MAX_ICE_PATH_HITS, MAX_ICE_PATHS,
-    MacropyreZone, Modifier, PendingDoubleTrouble, PendingDualBreathFire, WaveSpell, World,
+    CastCx, CastResult, HitEffect, IcePathZone, Landed, MAX_DOUBLE_TROUBLE_SHOTS,
+    MAX_ICE_PATH_HITS, MAX_ICE_PATHS, MacropyreZone, Modifier, PendingDoubleTrouble,
+    PendingDualBreathFire, WENT_OFF, WaveSpell, World, plain, push_bounded,
 };
 use dotaoss_core::heroes::jakiro::data::{
     JAKIRO_DOUBLE_TROUBLE_V as DOUBLE_TROUBLE_V, JAKIRO_DUAL_BREATH_V as DUAL_BREATH_V,
@@ -45,17 +46,10 @@ pub(super) fn double_trouble_reduction_pct(
 impl World {
     /// Q — Dual Breath: launches an immediate Ice wave (slowing move & attack speed) followed
     /// after `fire_delay` by a Fire wave (applying Magical burn DoT).
-    pub(crate) fn cast_dual_breath(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::DUAL_BREATH, target, Some(0))
-        else {
-            return false;
-        };
+    pub(crate) fn cast_dual_breath(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, side) =
+            self.validate_point_cast(caster, Ab::DUAL_BREATH, target, Some(0))?;
         let cast_range = self.lv_int(caster, &DUAL_BREATH_V.ability_cast_range, level);
         let fire = PendingDualBreathFire {
             owner: caster,
@@ -76,7 +70,7 @@ impl World {
         };
         self.launch_dual_breath_ice(&fire, level);
         self.register_owned_record(fire);
-        true
+        WENT_OFF
     }
 
     fn launch_dual_breath_ice(&mut self, fire: &PendingDualBreathFire, level: usize) {
@@ -84,11 +78,7 @@ impl World {
         let speed = self.lv_int(caster, &DUAL_BREATH_V.speed, level).max(1);
         let mut spell = WaveSpell::magical(Ab::DUAL_BREATH, 0);
         spell.modifier = Some((
-            Mk::stat_mod(
-                Ef::DUAL_BREATH_SLOW,
-                self.laid_stat(Ef::DUAL_BREATH_SLOW, caster, level).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::DUAL_BREATH_SLOW, caster, level),
             fire.duration_ticks,
         ));
         self.spawn_spell_wave(
@@ -106,12 +96,9 @@ impl World {
 
     /// W — Ice Path: creates a delayed linear ice wall that damages (hitting BKB) and stuns
     /// (non-piercing) every enemy touching it once for the path's duration.
-    pub(crate) fn cast_ice_path(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::ICE_PATH, target, Some(0))
-        else {
-            return false;
-        };
+    pub(crate) fn cast_ice_path(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, side) = self.validate_point_cast(caster, Ab::ICE_PATH, target, Some(0))?;
         let base_range = ICE_PATH_DATA.cast_range.first().copied().unwrap_or(1100);
         let range = self.reach_of(caster, base_range);
         let dir = direction_or_facing(self, caster, from, to);
@@ -127,37 +114,35 @@ impl World {
         let stun_ticks = self.lv_ticks(caster, &ICE_PATH_V.stun_duration, level);
         let damage = self.lv_int(caster, &ICE_PATH_V.damage, level);
 
-        if self.jakiro.ice_paths.len() >= MAX_ICE_PATHS {
-            self.jakiro.ice_paths.remove(0);
-        }
-        self.jakiro.ice_paths.push(IcePathZone {
-            owner: caster,
-            team: side,
-            start: from,
-            end,
-            radius,
-            delay_ticks,
-            remaining_ticks: path_ticks,
-            damage,
-            stun_ticks,
-            hit: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.jakiro.ice_paths,
+            MAX_ICE_PATHS,
+            IcePathZone {
+                owner: caster,
+                team: side,
+                start: from,
+                end,
+                radius,
+                delay_ticks,
+                remaining_ticks: path_ticks,
+                damage,
+                stun_ticks,
+                hit: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     /// E1 — Liquid Fire manual cast: launches an orb-empowered attack (works on buildings).
-    pub(crate) fn cast_liquid_fire(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        self.cast_jakiro_orb(caster, Ab::LIQUID_FIRE, level, target, true)
+    pub(crate) fn cast_liquid_fire(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        plain(self.cast_jakiro_orb(caster, Ab::LIQUID_FIRE, level, target, true))
     }
 
     /// E2 — Liquid Ice manual cast: launches an orb-empowered attack (heroes & basic units).
-    pub(crate) fn cast_liquid_ice(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        self.cast_jakiro_orb(caster, Ab::LIQUID_ICE, level, target, false)
+    pub(crate) fn cast_liquid_ice(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        plain(self.cast_jakiro_orb(caster, Ab::LIQUID_ICE, level, target, false))
     }
 
     fn cast_jakiro_orb(
@@ -398,7 +383,7 @@ impl World {
         // Its damage lands once, with it. Only the talent's share of health burns on, and that is
         // so much a second.
         let damage = self.lv_int(caster, &LIQUID_ICE_V.damage, level);
-        self.push_spell_hit(Some(caster), Ab::LIQUID_ICE, target, damage, Dk::Magical);
+        self.magic_hit(caster, Ab::LIQUID_ICE, target, damage);
         let interval = self.lv_ticks(caster, &LIQUID_ICE_V.tick_rate, level).max(1) as u16;
         let pct_hp_milli = self.lv(caster, &LIQUID_ICE_V.pct_health_damage, level).0;
         let max_hp = self
@@ -473,7 +458,7 @@ impl World {
                 usize::from(lvl - 1),
             );
             if bonus > 0 {
-                self.push_spell_hit(Some(src), Ab::LIQUID_ICE, blow.target, bonus, Dk::Magical);
+                self.magic_hit(src, Ab::LIQUID_ICE, blow.target, bonus);
             }
         }
     }
@@ -488,25 +473,23 @@ impl World {
         let delay = self
             .lv_ticks(attacker, &DOUBLE_TROUBLE_V.second_attack_delay, 0)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        if self.jakiro.double_troubles.len() >= MAX_DOUBLE_TROUBLE_SHOTS {
-            self.jakiro.double_troubles.remove(0);
-        }
-        self.jakiro.double_troubles.push(PendingDoubleTrouble {
-            attacker,
-            target,
-            ticks_left: delay,
-        });
+        push_bounded(
+            &mut self.jakiro.double_troubles,
+            MAX_DOUBLE_TROUBLE_SHOTS,
+            PendingDoubleTrouble {
+                attacker,
+                target,
+                ticks_left: delay,
+            },
+        );
     }
 
     /// R — Macropyre: creates a linear burning ground zone.
     /// With Scepter, converts to Pure damage piercing Debuff Immunity, extends duration, and
     /// adds slowing ice borders along both lateral edges.
-    pub(crate) fn cast_macropyre(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::MACROPYRE, target, Some(0))
-        else {
-            return false;
-        };
+    pub(crate) fn cast_macropyre(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, side) = self.validate_point_cast(caster, Ab::MACROPYRE, target, Some(0))?;
         let base_range = MACROPYRE_DATA.cast_range.first().copied().unwrap_or(1400);
         let range = self.reach_of(caster, base_range);
         let dir = direction_or_facing(self, caster, from, to);
@@ -555,7 +538,7 @@ impl World {
             ice_edge_linger_ticks,
             ice_edge_slow_pct,
         });
-        true
+        WENT_OFF
     }
 
     /// Per-tick Jakiro update: delayed Dual Breath fire waves, Double Trouble shots,
@@ -673,13 +656,7 @@ impl World {
                 {
                     path.hit.push(enemy);
                     if path.damage > 0 {
-                        self.push_spell_hit(
-                            Some(path.owner),
-                            Ab::ICE_PATH,
-                            enemy,
-                            path.damage,
-                            Dk::Magical,
-                        );
+                        self.magic_hit(path.owner, Ab::ICE_PATH, enemy, path.damage);
                     }
                     if path.stun_ticks > 0 {
                         self.apply_ability_stat_mod(

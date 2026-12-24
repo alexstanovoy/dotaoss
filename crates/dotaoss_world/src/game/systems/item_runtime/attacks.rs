@@ -484,9 +484,11 @@ impl World {
         target: Entity,
     ) -> Option<ItemId> {
         if self.has_effect(attacker, EffectId::ECHO_SABRE_HASTE) {
-            self.remove_modifiers_where(attacker, crate::game::RemovalReason::Consumed, |held| {
-                held.kind.effect_id() == EffectId::ECHO_SABRE_HASTE
-            });
+            self.remove_effect(
+                attacker,
+                crate::game::RemovalReason::Consumed,
+                EffectId::ECHO_SABRE_HASTE,
+            );
             return None;
         }
         if !self.is_real_hero(attacker)

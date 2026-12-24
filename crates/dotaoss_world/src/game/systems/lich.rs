@@ -12,8 +12,8 @@ use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::owned_effect_records::ChainFrostLinger;
 use crate::game::{
-    ActionPhase, ActionState, AreaQuery, CooldownAdjust, Def, Event, Modifier, ModifierExtra,
-    Pierce, TrackingPayload, TrackingProjectile, World, wire_id,
+    ActionPhase, ActionState, AreaQuery, CastCx, CastResult, Def, Event, Modifier, ModifierExtra,
+    Pierce, TrackingPayload, TrackingProjectile, WENT_OFF, World, plain, wire_id,
 };
 use dotaoss_core::heroes::lich::SINISTER_GAZE_DRAIN_PERIOD;
 use dotaoss_core::heroes::lich::data::{
@@ -101,18 +101,16 @@ impl World {
     }
 
     /// Q — Frost Blast (`lich_frost_nova`): primary + AoE Magical damage and MS/AS slow.
-    pub(crate) fn cast_frost_blast(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::FROST_BLAST, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_frost_blast(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(caster, uc.target, AbilityId::FROST_BLAST, true)
         {
-            return true;
+            return WENT_OFF;
         }
         self.frost_blast_at(caster, lvl, uc.to, Some(uc.target));
-        true
+        WENT_OFF
     }
 
     pub(super) fn frost_blast_at(
@@ -126,22 +124,11 @@ impl World {
         let aoe_dmg = self.lv_int(caster, &LICH_FROST_NOVA_V.aoe_damage, lvl);
         let rad = self.lv_int(caster, &LICH_FROST_NOVA_V.radius, lvl);
         let dur = self.lv_ticks(caster, &LICH_FROST_NOVA_V.ability_duration, lvl);
-        let slow_mod = ModifierKind::stat_mod(
-            EffectId::LICH_FROSTNOVA_SLOW,
-            self.laid_stat(EffectId::LICH_FROSTNOVA_SLOW, caster, lvl)
-                .delta,
-            ModFlags::NONE,
-        );
+        let slow_mod = self.laid_mod(EffectId::LICH_FROSTNOVA_SLOW, caster, lvl);
         let mut victims =
             self.enemy_area_targets(caster, center, crate::game::Radius::aoe(rad), true);
         if let Some(primary) = primary {
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::FROST_BLAST,
-                primary,
-                dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(caster, AbilityId::FROST_BLAST, primary, dmg);
             if !victims.contains(&primary)
                 && self.alive(primary)
                 && !self.is_spell_blocked(primary, false)
@@ -150,13 +137,7 @@ impl World {
             }
         }
         for v in victims {
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::FROST_BLAST,
-                v,
-                aoe_dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(caster, AbilityId::FROST_BLAST, v, aoe_dmg);
             self.apply_ability_stat_mod(
                 v,
                 slow_mod,
@@ -168,12 +149,8 @@ impl World {
     }
 
     /// W — Frost Shield: allied attack damage reduction, optional L25 HP regen, and 1s AoE pulses.
-    pub(crate) fn cast_frost_shield(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_frost_shield(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let uc = self.validate_unit_cast(caster, AbilityId::FROST_SHIELD, target, None, true)?;
         let on = uc.target;
         let cd = self.consume_ability_charge(caster, AbilityId::FROST_SHIELD)?;
@@ -233,20 +210,9 @@ impl World {
         let lvl = usize::from(self.carried_level(lich, AbilityId::FROST_SHIELD).max(1) - 1);
         let rad = self.lv_int(lich, &LICH_FROST_SHIELD_V.radius, lvl);
         let slow_dur = self.lv_ticks(lich, &LICH_FROST_SHIELD_V.slow_duration, lvl);
-        let slow_mod = ModifierKind::stat_mod(
-            EffectId::LICH_FROST_SHIELD_SLOW,
-            self.laid_stat(EffectId::LICH_FROST_SHIELD_SLOW, lich, lvl)
-                .delta,
-            ModFlags::NONE,
-        );
+        let slow_mod = self.laid_mod(EffectId::LICH_FROST_SHIELD_SLOW, lich, lvl);
         for v in self.enemy_area_targets(lich, center, crate::game::Radius::aoe(rad), true) {
-            self.push_spell_hit(
-                Some(lich),
-                AbilityId::FROST_SHIELD,
-                v,
-                pulse_dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(lich, AbilityId::FROST_SHIELD, v, pulse_dmg);
             self.apply_ability_mod(
                 v,
                 slow_mod,
@@ -258,24 +224,19 @@ impl World {
     }
 
     /// E — Sinister Gaze: channeled hypnotic pull toward Lich and current-mana drain (+Scepter AoE).
-    pub(crate) fn sinister_gaze_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn sinister_gaze_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
             return None;
         }
         let cpos = self.pos(caster)?;
         let lvl = usize::from(self.carried_level(caster, AbilityId::SINISTER_GAZE).max(1) - 1);
         let victims = if self.has_scepter(caster) {
-            let (_, spot, _) =
-                self.validate_point_cast(caster, AbilityId::SINISTER_GAZE, target, None)?;
+            let (_, spot, _) = self.point_aimed(cast)?;
             let aoe = self.lv_int(caster, &LICH_SINISTER_GAZE_V.aoe_scepter, lvl);
             self.enemy_area_targets(caster, spot, crate::game::Radius::aoe(aoe), true)
         } else {
-            let uc =
-                self.validate_unit_cast(caster, AbilityId::SINISTER_GAZE, target, None, false)?;
+            let uc = self.unit_aimed(cast)?;
             if !self.item_wave_c.reflecting
                 || self.resolve_unit_spell_target(caster, uc.target, AbilityId::SINISTER_GAZE, true)
             {
@@ -290,7 +251,7 @@ impl World {
         let dest_pct = self.lv_int(caster, &LICH_SINISTER_GAZE_V.destination, lvl);
         // A gaze sent back holds Lich before his own takes hold of anyone, and he lets go at once.
         if self.gazed_by_sinister_gaze(caster) {
-            return Some(CooldownAdjust::None);
+            return WENT_OFF;
         }
         for v in victims {
             if !self.alive(v) || self.is_spell_blocked(v, false) {
@@ -322,7 +283,7 @@ impl World {
                 self.drain_mana_of_gazed(caster, lvl, v);
             }
         }
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     /// One beat of the mana that `caster` drains from a unit his Sinister Gaze holds.
@@ -404,15 +365,12 @@ impl World {
     }
 
     /// D (Shard) — Ice Spire: spawns a `4`-hero-hit icicle with `-25%` MS aura and Chain Frost bounce anchor.
-    pub(crate) fn cast_ice_spire(&mut self, caster: Entity, _lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_ice_spire(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || !self.has_shard(caster) {
-            return false;
+            return None;
         }
-        let Some((_, spot, _)) =
-            self.validate_point_cast(caster, AbilityId::ICE_SPIRE, target, None)
-        else {
-            return false;
-        };
+        let (_, spot, _) = self.point_aimed(cast)?;
         let dur = self.lv_ticks(caster, &LICH_ICE_SPIRE_V.duration, 0);
         let hits = self
             .lv_int(caster, &LICH_ICE_SPIRE_V.max_hero_attacks, 0)
@@ -444,7 +402,7 @@ impl World {
         );
         self.apply_ability_mod(spire, kind, Some(caster), AbilityId::ICE_SPIRE, None);
         self.pulse_ice_spire(spire, Some(caster), rad);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn pulse_ice_spire(&mut self, spire: Entity, owner: Option<Entity>, rad: i32) {
@@ -454,12 +412,7 @@ impl World {
         if !self.alive(spire) {
             return;
         }
-        let debuff = ModifierKind::stat_mod(
-            EffectId::LICH_ICE_SPIRE_DEBUFF,
-            self.laid_stat(EffectId::LICH_ICE_SPIRE_DEBUFF, lich, 0)
-                .delta,
-            ModFlags::NONE,
-        );
+        let debuff = self.laid_mod(EffectId::LICH_ICE_SPIRE_DEBUFF, lich, 0);
         for v in self.enemy_area_targets(lich, spos, crate::game::Radius::aoe(rad), true) {
             self.apply_ability_mod(
                 v,
@@ -474,13 +427,9 @@ impl World {
     /// Innate active — Sacrifice (`lich_death_charge`): kills an allied basic creep as a deny,
     /// turning its current health into mana and its experience bounty into Lich's own XP, apart
     /// from the deny experience its enemies earn.
-    pub(crate) fn cast_death_charge(
-        &mut self,
-        caster: Entity,
-        _lvl: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let uc = self.validate_unit_cast(caster, AbilityId::DEATH_CHARGE, target, None, false)?;
+    pub(crate) fn cast_death_charge(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         if !self.valid_lich_friendly_target(caster, AbilityId::DEATH_CHARGE, on) {
             return None;
@@ -514,17 +463,15 @@ impl World {
     }
 
     /// R — Chain Frost: launches a bouncing frost orb at an enemy unit or Lich's Ice Spire.
-    pub(crate) fn cast_chain_frost(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::CHAIN_FROST, target, None, false)
-        else {
-            return false;
-        };
-        self.launch_chain_frost(
+    pub(crate) fn cast_chain_frost(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
+        plain(self.launch_chain_frost(
             caster,
             lvl,
             uc.target,
             !self.is_own_ice_spire(caster, uc.target),
-        )
+        ))
     }
 
     pub(crate) fn launch_chain_frost(
@@ -550,12 +497,7 @@ impl World {
             .lv_int(caster, &LICH_CHAIN_FROST_V.initial_projectile_speed, lvl)
             .max(100);
         let slow_dur = self.lv_ticks(caster, &LICH_CHAIN_FROST_V.slow_duration, lvl);
-        let slow_mod = ModifierKind::stat_mod(
-            EffectId::LICH_CHAINFROST_SLOW,
-            self.laid_stat(EffectId::LICH_CHAINFROST_SLOW, caster, lvl)
-                .delta,
-            ModFlags::NONE,
-        );
+        let slow_mod = self.laid_mod(EffectId::LICH_CHAINFROST_SLOW, caster, lvl);
         let proj = TrackingProjectile {
             owner: caster,
             target: on,

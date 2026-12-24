@@ -95,7 +95,7 @@ fn rust_files(directory: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 /// What one file says about effects and their stat changes.
 #[derive(Default)]
 struct Scan {
-    /// The effects named by a stat-table call (`laid_stat`, `effect_stat`).
+    /// The effects named by a stat-table call (`laid_stat`, `laid_mod`, `effect_stat`).
     tabled: BTreeSet<String>,
     /// The effects laid with a stat change written in place, each with how many `StatDelta`
     /// literals are its changes.
@@ -148,7 +148,9 @@ fn field<'a>(literal: &'a ExprStruct, name: &str) -> Option<&'a Expr> {
 impl VisitMut for Scan {
     fn visit_expr_mut(&mut self, expression: &mut Expr) {
         match &*expression {
-            Expr::MethodCall(call) if matches!(call.method.to_string().as_str(), "laid_stat") => {
+            Expr::MethodCall(call)
+                if matches!(call.method.to_string().as_str(), "laid_stat" | "laid_mod") =>
+            {
                 self.tabled.extend(call.args.first().and_then(effect_name));
             }
             Expr::Call(call) => {
@@ -158,7 +160,9 @@ impl VisitMut for Scan {
                 };
                 let mut args = call.args.iter();
                 match callee.as_deref() {
-                    Some("effect_stat" | "laid_stat" | "item_stat" | "neutral_stat") => {
+                    Some(
+                        "effect_stat" | "laid_stat" | "laid_mod" | "item_stat" | "neutral_stat",
+                    ) => {
                         self.tabled.extend(args.next().and_then(effect_name));
                     }
                     Some("stat_mod" | "stat_mod_stackable") => {
@@ -373,11 +377,12 @@ fn the_scan_sees_table_calls_inline_layings_and_literals() {
             let d = Mk::stat_mod(Ef::Y, StatDelta::ZERO, F);
             let e = Mk::Periodic { effect: Ef::Z, delta: PeriodicStats { attack_speed: 1, ..PeriodicStats::ZERO } };
             let g = Mk::Stacks { effect: Ef::W, per_stack: StatDelta::ZERO };
+            let h = self.laid_mod(Ef::IMPALE_SLOW, c, 0);
         }",
     );
     assert_eq!(
         scan.tabled,
-        BTreeSet::from(["EARTHSHOCK_SLOW".to_owned(), "OVERPOWER".to_owned()])
+        BTreeSet::from(["EARTHSHOCK_SLOW", "IMPALE_SLOW", "OVERPOWER"].map(str::to_owned))
     );
     assert_eq!(
         scan.inline,

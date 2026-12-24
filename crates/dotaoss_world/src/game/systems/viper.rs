@@ -10,8 +10,9 @@ use dotaoss_proto::{AbilityId, DamageKind, Fixed, Inflictor, Target, Team, Vec2}
 use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, HitEffect, Landed, Modifier, NethertoxinPool, NethertoxinShot, NoseDiveFlight,
-    Pierce, TrackingPayload, TrackingProjectile, ViperState, World,
+    AreaQuery, CastCx, CastResult, HitEffect, Landed, Modifier, NethertoxinPool, NethertoxinShot,
+    NoseDiveFlight, Pierce, TrackingPayload, TrackingProjectile, ViperState, WENT_OFF, World,
+    plain,
 };
 
 /// Whether a burn laid `elapsed` ticks ago beats now: every `interval` ticks, the first of them a
@@ -51,11 +52,10 @@ impl World {
     }
 
     /// Manual cast of Poison Attack (`Q`): orb-empowered attack at `+25` bonus range.
-    pub(crate) fn cast_poison_attack(&mut self, c: Entity, lvl: usize, tgt: Target) -> bool {
-        let Target::Unit(id) = tgt else { return false };
-        let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
-            return false;
-        };
+    pub(crate) fn cast_poison_attack(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, tgt) = (cast.caster, cast.level, cast.target);
+        let Target::Unit(id) = tgt else { return None };
+        let on = self.of_wire(id).filter(|&u| self.alive(u))?;
         let shard = self.has_shard(c);
         let reach = self.stats.get(c).map_or(Fixed::ZERO, |s| s.attack_range)
             + r::units(r::POISON_ATTACK_BONUS_RANGE + r::CAST_RANGE_MOTION_BUFFER);
@@ -74,7 +74,7 @@ impl World {
             self.set_orb_attack_cooldown(c);
             self.launch_orb_attack(c, on, fx);
         }
-        ok
+        plain(ok)
     }
 
     /// Consumes autocast Poison Attack mana on a normal swing if enabled, ready, and legal.
@@ -171,11 +171,10 @@ impl World {
     }
 
     /// Casts Nethertoxin (`W`): launches a projectile to `target` that creates a toxin pool.
-    pub(crate) fn cast_nethertoxin(&mut self, c: Entity, lvl: usize, tgt: Target) -> bool {
-        let Target::Pos(pos) = tgt else { return false };
-        let Some((from, side)) = self.pos_team(c) else {
-            return false;
-        };
+    pub(crate) fn cast_nethertoxin(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, tgt) = (cast.caster, cast.level, cast.target);
+        let Target::Pos(pos) = tgt else { return None };
+        let (from, side) = self.pos_team(c)?;
         let aim = self.clamp_cast(c, from, pos, r::NETHERTOXIN_RANGE);
         let pool = self.build_nethertoxin_pool(c, side, aim, lvl);
         let facing = if aim == from {
@@ -203,7 +202,7 @@ impl World {
         {
             self.end_nethertoxin_flight(&oldest, dotaoss_proto::FlightEnd::Expired);
         }
-        true
+        WENT_OFF
     }
 
     pub(in crate::game) fn end_nethertoxin_flight(
@@ -241,14 +240,15 @@ impl World {
     }
 
     /// Casts Viper Strike (`R`): launches a tracking projectile piercing debuff immunity.
-    pub(crate) fn cast_viper_strike(&mut self, c: Entity, lvl: usize, tgt: Target) -> bool {
+    pub(crate) fn cast_viper_strike(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, tgt) = (cast.caster, cast.level.min(2), cast.target);
         let ab = AbilityId::VIPER_STRIKE;
         let rng = Some(r::VIPER_STRIKE_RANGE);
         let Some((on, false)) = self.resolve_ability_unit_target(c, ab, tgt, rng, true) else {
-            return false;
+            return None;
         };
         let (Some((from, side)), Some(last_pos)) = (self.pos_team(c), self.pos(on)) else {
-            return false;
+            return None;
         };
         let idx = lvl.min(r::VIPER_STRIKE_MOVE_SLOW_PCT.len() - 1);
         let t = |v| self.talented(c, v, idx);
@@ -268,7 +268,7 @@ impl World {
             payload,
         };
         self.spawn_tracking_projectile(from, side, proj);
-        true
+        WENT_OFF
     }
 
     /// Resolves a Viper Strike projectile landing on its target.
@@ -313,19 +313,18 @@ impl World {
         self.put_viper_mod(p.target, kind, p.owner, ab, Some(duration_ticks));
         // TickSchedule::ImmediateNoFinal: immediate beat at t=0, followed by beats at 1..N-1s.
         if dps > 0 {
-            self.push_spell_hit(Some(p.owner), ab, p.target, dps, DamageKind::Magical);
+            self.magic_hit(p.owner, ab, p.target, dps);
         }
     }
 
     /// Casts Scepter Nose Dive (`D`): dives to point, releasing Nethertoxin & Corrosive Skin.
-    pub(crate) fn cast_nose_dive(&mut self, c: Entity, tgt: Target) -> bool {
-        let Target::Pos(pos) = tgt else { return false };
+    pub(crate) fn cast_nose_dive(&mut self, cast: CastCx) -> CastResult {
+        let (c, tgt) = (cast.caster, cast.target);
+        let Target::Pos(pos) = tgt else { return None };
         if !self.alive(c) || self.rooted(c) || !self.has_scepter(c) {
-            return false;
+            return None;
         }
-        let Some((from, team)) = self.pos_team(c) else {
-            return false;
-        };
+        let (from, team) = self.pos_team(c)?;
         let target = self.clamp_cast(c, from, pos, r::NOSE_DIVE_RANGE);
         let radius =
             self.ability_reach_units(c, AbilityId::NOSE_DIVE, r::NOSE_DIVE_CORROSIVE_RADIUS);
@@ -337,7 +336,7 @@ impl World {
             radius,
         });
         self.apply_ability_mod(c, Mk::ViperNoseDive, Some(c), AbilityId::NOSE_DIVE, None);
-        true
+        WENT_OFF
     }
 
     /// Hooks into `step_damage`: retaliates with Corrosive Skin against enemies damaging Viper.

@@ -6,6 +6,7 @@ use dotaoss_proto::{
     AbilityId, Cheat, DamageKind, EffectId, EventKind, HeroId, Inflictor, Period, Target, Team,
 };
 
+use crate::game::CastCx;
 use crate::game::systems::modifiers::ApplyCtx;
 use crate::game::tests::support::HeroTestFixture;
 use crate::game::{
@@ -40,7 +41,11 @@ fn infect(f: &mut HeroTestFixture, unit: Entity, origin: CastOrigin) {
     let (hero, aim) = (f.hero, Target::Unit(wire_id(unit)));
     let with = Inflictor::Ability(AbilityId::NOXIOUS_PLAGUE);
     f.world.within_cast_of(hero, with, origin, |world| {
-        assert!(world.cast_noxious_plague(hero, 2, aim));
+        assert!(
+            world
+                .cast_noxious_plague(CastCx::at_level(hero, AbilityId::NOXIOUS_PLAGUE, 2, aim))
+                .is_some()
+        );
     });
     for _ in 0..60 {
         if !f.has_effect(unit, PLAGUE) {

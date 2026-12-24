@@ -14,8 +14,8 @@ use dotaoss_proto::{
 use crate::engine::Entity;
 use crate::game::specialist::AttackPrd;
 use crate::game::{
-    ActionPhase, ActionState, AreaQuery, CooldownAdjust, Hit, Pierce, ShrapnelZone,
-    TrackingPayload as TP, TrackingProjectile, World, sniper_push,
+    ActionPhase, ActionState, AreaQuery, CastCx, CastResult, Hit, Pierce, ShrapnelZone,
+    TrackingPayload as TP, TrackingProjectile, WENT_OFF, World, sniper_push,
 };
 
 /// Headshot's chance stream, kept from when its PRD source sat at a fixed far place.
@@ -93,12 +93,8 @@ impl World {
     }
 
     /// Q — Shrapnel: spends one charge and schedules a 1.2s-delayed 10s vision/slow/DoT zone.
-    pub(crate) fn cast_shrapnel(
-        &mut self,
-        c: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_shrapnel(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, target) = (cast.caster, cast.level, cast.target);
         let (_, center, team) = self.validate_point_cast(c, A::SHRAPNEL, target, None)?;
         let adjust = self.consume_ability_charge(c, A::SHRAPNEL)?;
         let at = self.tick.saturating_add(r::SHRAPNEL_DELAY_TICKS);
@@ -184,9 +180,10 @@ impl World {
     }
 
     /// E — Take Aim: active 100% Headshot, bonus range/vision, L15 AS, -65% self slow.
-    pub(crate) fn cast_take_aim(&mut self, c: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_take_aim(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level);
         if !self.alive(c) {
-            return false;
+            return None;
         }
         let dur = self.tv(c, r::TAKE_AIM_DURATION_VALUE, lvl).secs().ticks();
         let st = [
@@ -206,16 +203,14 @@ impl World {
         ];
         self.put_sb(c, (c, A::TAKE_AIM), E::TAKE_AIM_BONUS, &st, Some(dur));
         self.ensure_stats(c);
-        true
+        WENT_OFF
     }
 
     /// D (Shard) — Concussive Grenade: point AoE projectile with damage, slow, disarm, self-push.
-    pub(crate) fn cast_concussive_grenade(&mut self, c: Entity, target: Target) -> bool {
-        let Some((from, last_pos, side)) =
-            self.validate_point_cast(c, A::CONCUSSIVE_GRENADE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_concussive_grenade(&mut self, cast: CastCx) -> CastResult {
+        let (c, target) = (cast.caster, cast.target);
+        let (from, last_pos, side) =
+            self.validate_point_cast(c, A::CONCUSSIVE_GRENADE, target, None)?;
         let p = TrackingProjectile {
             owner: c,
             target: c,
@@ -238,7 +233,7 @@ impl World {
             },
         };
         self.spawn_tracking_projectile(from, side, p);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn concussive_grenade_impact(&mut self, _m: Entity, p: TrackingProjectile) {
@@ -346,7 +341,8 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_assassinate(&mut self, c: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_assassinate(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, target) = (cast.caster, cast.level, cast.target);
         let range = Some(r::ASSASSINATE_RANGE);
         let Some((on, false)) =
             self.resolve_ability_unit_target(c, A::ASSASSINATE, target, range, false)
@@ -354,12 +350,12 @@ impl World {
             if let Some(on) = self.unit_aimed_at(target) {
                 self.clear_assassinate_mark(c, on);
             }
-            return false;
+            return None;
         };
         let (Some(from), Some(to), Some(side)) =
             (self.pos(c), self.pos(on), self.team.get(c).copied())
         else {
-            return false;
+            return None;
         };
         let i = lvl.min(r::ASSASSINATE_COOLDOWN.len() - 1);
         let attack_damage = self.stats.get(c).copied().map_or(0, |s| {
@@ -387,7 +383,7 @@ impl World {
             },
         };
         self.spawn_tracking_projectile(from, side, p);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn assassinate_impact(&mut self, m: Entity, p: TrackingProjectile) {

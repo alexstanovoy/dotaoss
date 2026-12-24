@@ -10,6 +10,7 @@ use dotaoss_proto::{
     SlotId, TalentSlot, Target, Team, Vec2,
 };
 
+use crate::game::CastCx;
 use crate::game::systems::hitting::{DamageBasis, PARTISANS_BRAND};
 use crate::game::systems::illusion::{IllusionLifetime, IllusionSpec};
 use crate::game::systems::item_runtime::neutral::{
@@ -365,7 +366,11 @@ fn soul_rip_drains_the_same_through_amplification_and_resistance() {
         assert!(f.world.stats.get(drained).expect("stats").magic_resist > MagicResist::NONE);
         lay_veil(&mut f.world, drained);
         let aim = Target::Unit(wire_id(f.foe));
-        assert!(f.world.cast_soul_rip(f.hero, 3, aim));
+        assert!(
+            f.world
+                .cast_soul_rip(CastCx::at_level(f.hero, AbilityId::SOUL_RIP, 3, aim))
+                .is_some()
+        );
         let landed = land_waiting(&mut f.world);
         let drain = landed
             .iter()
@@ -555,7 +560,16 @@ fn a_soulbound_thunder_strike_keeps_its_bonus_in_every_strike() {
         let aim = Target::Unit(wire_id(f.foe));
         f.world
             .within_cast_of(hero, Inflictor::Ability(ability), origin, |world| {
-                assert!(world.cast_thunder_strike(hero, 3, aim));
+                assert!(
+                    world
+                        .cast_thunder_strike(CastCx::at_level(
+                            hero,
+                            AbilityId::THUNDER_STRIKE,
+                            3,
+                            aim
+                        ))
+                        .is_some()
+                );
             });
         let mut taken = Vec::new();
         for _ in 0..8 * rules::TICKS_PER_SECOND {
@@ -586,7 +600,16 @@ fn a_raptors_dive_takes_no_amplification_of_its_masters() {
             give_item(&mut f.world, f.hero, SlotId::of::<0>(), ItemId::KAYA);
         }
         f.set_level_and_skills(f.hero, 20, [0, 0, 4, 0]);
-        assert!(f.world.cast_summon_raptor(f.hero, 3));
+        assert!(
+            f.world
+                .cast_summon_raptor(CastCx::at_level(
+                    f.hero,
+                    AbilityId::SUMMON_RAPTOR,
+                    3,
+                    Target::None
+                ))
+                .is_some()
+        );
         for _ in 0..240 {
             let events = f.world.step();
             if let Some(&dive) = told(&events, f.foe, HAWK_DIVE).first() {
@@ -841,7 +864,13 @@ fn promised(hp: i32) -> (HeroTestFixture, Entity) {
     give_item(&mut f.world, ally, SlotId::of::<2>(), ItemId::AEON_DISK);
     assert!(
         f.world
-            .cast_false_promise(f.hero, 0, Target::Unit(wire_id(ally)))
+            .cast_false_promise(CastCx::at_level(
+                f.hero,
+                AbilityId::FALSE_PROMISE,
+                0,
+                Target::Unit(wire_id(ally))
+            ))
+            .is_some()
     );
     toughen(&mut f.world, ally);
     f.world.health.get_mut(ally).expect("health").hp = Fixed::from_int(hp);
@@ -1035,10 +1064,13 @@ fn a_returning_requiem_line_heals_by_its_raw_damage_through_a_shield() {
 fn noxious_plague_beats_every_quarter_of_a_second_for_its_exact_share() {
     let mut f = HeroTestFixture::new(HeroId::VENOMANCER, 200);
     f.set_level_and_skills(f.hero, 18, [0, 0, 0, 3]);
-    let missile = f
-        .world
-        .cast_noxious_plague(f.hero, 2, Target::Unit(wire_id(f.foe)));
-    assert!(missile);
+    let missile = f.world.cast_noxious_plague(CastCx::at_level(
+        f.hero,
+        AbilityId::NOXIOUS_PLAGUE,
+        2,
+        Target::Unit(wire_id(f.foe)),
+    ));
+    assert!(missile.is_some());
     let plague = EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY;
     let mut landed = None;
     let mut beats = Vec::new();
@@ -1083,7 +1115,16 @@ fn a_copied_noxious_plague_spreads_at_the_strength_of_its_copy() {
         let aim = Target::Unit(wire_id(f.foe));
         f.world
             .within_cast_of(hero, Inflictor::Ability(ability), origin, |world| {
-                assert!(world.cast_noxious_plague(hero, 2, aim));
+                assert!(
+                    world
+                        .cast_noxious_plague(CastCx::at_level(
+                            hero,
+                            AbilityId::NOXIOUS_PLAGUE,
+                            2,
+                            aim
+                        ))
+                        .is_some()
+                );
             });
         for _ in 0..200 {
             let events = f.world.step();
@@ -1119,7 +1160,13 @@ fn a_dispelled_noxious_plague_flies_to_its_next_victim() {
         }
         assert!(
             f.world
-                .cast_noxious_plague(f.hero, 2, Target::Unit(wire_id(f.foe)))
+                .cast_noxious_plague(CastCx::at_level(
+                    f.hero,
+                    AbilityId::NOXIOUS_PLAGUE,
+                    2,
+                    Target::Unit(wire_id(f.foe))
+                ))
+                .is_some()
         );
         let plague = EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY;
         while !f.has_effect(f.foe, plague) {
@@ -1145,7 +1192,16 @@ fn nethertoxin_burns_on_for_half_a_second_past_the_pool() {
     let mut f = HeroTestFixture::new(HeroId::VIPER, 350);
     f.set_level_and_skills(f.hero, 15, [0, 4, 0, 0]);
     let foe_at = f.pos(f.foe);
-    assert!(f.world.cast_nethertoxin(f.hero, 3, Target::Pos(foe_at)));
+    assert!(
+        f.world
+            .cast_nethertoxin(CastCx::at_level(
+                f.hero,
+                AbilityId::NETHERTOXIN,
+                3,
+                Target::Pos(foe_at)
+            ))
+            .is_some()
+    );
     let toxin = EffectId::VIPER_NETHERTOXIN;
     let mut stood = 0;
     while !f.has_effect(f.foe, toxin) {

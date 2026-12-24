@@ -15,8 +15,9 @@ use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    ArenaOfBlood, ArenaSpearCooldown, GroundZone, InstantAttackSpec, MAX_ARENAS,
-    MAX_ARENAS_PER_OWNER, MAX_MARS_SPEARS, MarsSpear, Purpose, RemovalReason, World,
+    ArenaOfBlood, ArenaSpearCooldown, CastCx, CastResult, GroundZone, InstantAttackSpec,
+    MAX_ARENAS, MAX_ARENAS_PER_OWNER, MAX_MARS_SPEARS, MarsSpear, Purpose, RemovalReason, WENT_OFF,
+    World, push_bounded,
 };
 use dotaoss_core::heroes::mars::data::{
     MARS_ARENA_OF_BLOOD_V as ARENA_OF_BLOOD_V, MARS_BULWARK_V as BULWARK_V,
@@ -51,16 +52,10 @@ impl World {
     /// skewers up to `max_impale_targets` enemy heroes (1 base, 2 with Shard), and impales &
     /// stuns them if the spear hits a tree, cliff, building, or Arena of Blood wall. With Shard,
     /// leaves a burning slow trail along the spear's path.
-    pub(crate) fn cast_mars_spear(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::MARS_SPEAR, target, Some(0))
-        else {
-            return false;
-        };
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(dotaoss_proto::Angle::default(), |t| t.facing);
+    pub(crate) fn cast_mars_spear(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, side) = self.validate_point_cast(caster, Ab::MARS_SPEAR, target, Some(0))?;
+        let fallback = self.facing_of(caster);
         let dir = if to == from {
             point_ahead(Vec2::ZERO, fallback, Fixed::ONE)
         } else {
@@ -147,26 +142,16 @@ impl World {
             trail_accum: Fixed::ZERO,
             launch_tier: self.ground.tier(from),
         });
-        true
+        WENT_OFF
     }
 
     /// W — God's Rebuke: directional 140° cone instant critical strike with True Strike,
     /// bonus hero damage, knockback, and 40% movement slow.
-    pub(crate) fn cast_gods_rebuke(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, to, _)) =
-            self.validate_point_cast(caster, Ab::GODS_REBUKE, target, Some(0))
-        else {
-            return false;
-        };
+    pub(crate) fn cast_gods_rebuke(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, _) = self.validate_point_cast(caster, Ab::GODS_REBUKE, target, Some(0))?;
         let aim_facing = if to == from {
-            self.transform
-                .get(caster)
-                .map_or(dotaoss_proto::Angle::default(), |t| t.facing)
+            self.facing_of(caster)
         } else {
             facing_towards(from, to)
         };
@@ -174,7 +159,7 @@ impl World {
             t.facing = aim_facing;
         }
         self.strike_gods_rebuke(caster, level, from, aim_facing);
-        true
+        WENT_OFF
     }
 
     fn strike_gods_rebuke(
@@ -241,16 +226,15 @@ impl World {
     /// 18%, and redirects 70% of enemy ranged attack projectiles targeting nearby allies onto Mars.
     /// Aimed at a point it faces there, the shield raised already or not; without one it lowers a
     /// raised shield.
-    pub(crate) fn toggle_bulwark(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn toggle_bulwark(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let raised = self.is_bulwark_active(caster);
         if raised && !matches!(target, Target::Pos(_)) {
-            self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::MARS_BULWARK_ACTIVE
-            });
-            return true;
+            self.remove_stat_effect(caster, RemovalReason::Consumed, Ef::MARS_BULWARK_ACTIVE);
+            return WENT_OFF;
         }
         if let Target::Pos(to) = target
             && let Some(from) = self.pos(caster)
@@ -260,20 +244,16 @@ impl World {
             t.facing = facing_towards(from, to);
         }
         if raised {
-            return true;
+            return WENT_OFF;
         }
         self.apply_ability_stat_mod(
             caster,
-            Mk::stat_mod(
-                Ef::MARS_BULWARK_ACTIVE,
-                self.laid_stat(Ef::MARS_BULWARK_ACTIVE, caster, level).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::MARS_BULWARK_ACTIVE, caster, level),
             Some(caster),
             Ab::BULWARK,
             None,
         );
-        true
+        WENT_OFF
     }
 
     /// Checks if any allied hero with active Bulwark redirects an incoming enemy ranged attack
@@ -375,17 +355,9 @@ impl World {
     /// R — Arena of Blood: creates a circular barrier wall after 0.1s formation time that traps
     /// non-BKB enemies, spears wall contacts for Magical damage, and blocks enemy ranged attack
     /// projectiles crossing the wall.
-    pub(crate) fn cast_arena_of_blood(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, to, side)) =
-            self.validate_point_cast(caster, Ab::ARENA_OF_BLOOD, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_arena_of_blood(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, to, side) = self.point_aimed(cast)?;
         let duration = self
             .lv_ticks(caster, &ARENA_OF_BLOOD_V.duration, level)
             .max(1);
@@ -429,28 +401,29 @@ impl World {
         {
             self.mars.arenas.remove(pos);
         }
-        if self.mars.arenas.len() >= MAX_ARENAS {
-            self.mars.arenas.remove(0);
-        }
-        self.mars.arenas.push(ArenaOfBlood {
-            owner: caster,
-            team: side,
-            center: to,
-            radius,
-            formation_left: formation,
-            remaining_ticks: duration,
-            spear_damage,
-            spear_wall_dist: wall_dist,
-            spear_interval,
-            health_regen_tenths,
-            scepter,
-            kill_buff_ticks,
-            kill_buff_damage_bp,
-            kill_buff_heal_pct,
-            trapped: Vec::new(),
-            spear_cooldowns: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.mars.arenas,
+            MAX_ARENAS,
+            ArenaOfBlood {
+                owner: caster,
+                team: side,
+                center: to,
+                radius,
+                formation_left: formation,
+                remaining_ticks: duration,
+                spear_damage,
+                spear_wall_dist: wall_dist,
+                spear_interval,
+                health_regen_tenths,
+                scepter,
+                kill_buff_ticks,
+                kill_buff_damage_bp,
+                kill_buff_heal_pct,
+                trapped: Vec::new(),
+                spear_cooldowns: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     /// Per-tick Mars update: advances Spear of Mars projectiles, ticks Arena of Blood timers &
@@ -554,13 +527,7 @@ impl World {
                     continue;
                 }
                 sp.hit.push(other);
-                self.push_spell_hit(
-                    Some(sp.owner),
-                    Ab::MARS_SPEAR,
-                    other,
-                    sp.damage,
-                    Dk::Magical,
-                );
+                self.magic_hit(sp.owner, Ab::MARS_SPEAR, other, sp.damage);
                 if self.blocks_instant_effect(other, false) || !self.alive(other) {
                     continue;
                 }
@@ -867,7 +834,7 @@ impl World {
                 5,
                 None,
             );
-            self.push_spell_hit(Some(owner), Ab::ARENA_OF_BLOOD, victim, dmg, Dk::Magical);
+            self.magic_hit(owner, Ab::ARENA_OF_BLOOD, victim, dmg);
         }
     }
 
@@ -1019,9 +986,7 @@ impl World {
                     enemies.saturating_sub(1)
                 });
             if excess == 0 {
-                self.remove_stat_modifiers_where(unit, RemovalReason::Teardown, |h| {
-                    h.kind.effect_id() == Ef::MARS_DAUNTLESS
-                });
+                self.remove_stat_effect(unit, RemovalReason::Teardown, Ef::MARS_DAUNTLESS);
                 continue;
             }
             let amplified = {
@@ -1053,9 +1018,7 @@ impl World {
 
     #[inline(never)]
     pub(crate) fn teardown_mars(&mut self, entity: Entity, full: bool) {
-        self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == Ef::MARS_BULWARK_ACTIVE
-        });
+        self.remove_effect(entity, RemovalReason::Teardown, Ef::MARS_BULWARK_ACTIVE);
         for sp in &mut self.mars.spears {
             sp.skewered.retain(|&v| v != entity);
         }
@@ -1073,9 +1036,7 @@ impl World {
                 self.release_spear_skewered(&sp, false, sp.pos);
             }
             self.mars.arenas.retain(|a| a.owner != entity);
-            self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == Ef::MARS_ARENA_REGEN
-            });
+            self.remove_effect(entity, RemovalReason::Teardown, Ef::MARS_ARENA_REGEN);
         }
     }
 }

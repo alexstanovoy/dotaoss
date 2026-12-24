@@ -13,13 +13,14 @@ use dotaoss_core::{
     UnitTargets, move_towards, rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, UnitKind, Vec2,
 };
 
 use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, Def, Hit, InstantAttackSpec, Landed, Modifier, Pierce, StatBonus, World,
+    AreaQuery, CastCx, CastResult, Def, Hit, InstantAttackSpec, Landed, Modifier, Pierce,
+    StatBonus, WENT_OFF, World,
 };
 use dotaoss_core::heroes::undying::data::{
     UNDYING_BITE_V, UNDYING_CEASELESS_DIRGE_V, UNDYING_DECAY_V, UNDYING_FLESH_GOLEM_V,
@@ -59,10 +60,9 @@ impl World {
     }
 
     /// Q — Decay: AoE Magical damage (2x vs creeps) and temporary Strength steal from enemy heroes.
-    pub(crate) fn cast_decay(&mut self, u: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_from, to, _side)) = self.validate_point_cast(u, Ab::DECAY, target, None) else {
-            return false;
-        };
+    pub(crate) fn cast_decay(&mut self, cast: CastCx) -> CastResult {
+        let (u, lvl) = (cast.caster, cast.level);
+        let (_from, to, _side) = self.point_aimed(cast)?;
         let d = &UNDYING_DECAY_V;
         let radius = self.lv_int(u, &d.radius, lvl);
         let base_dmg = self.lv_int(u, &d.decay_damage, lvl);
@@ -95,9 +95,9 @@ impl World {
             } else {
                 base_dmg * creep_mult
             };
-            self.push_spell_hit(Some(u), Ab::DECAY, v, dmg, Dk::Magical);
+            self.magic_hit(u, Ab::DECAY, v, dmg);
         }
-        true
+        WENT_OFF
     }
 
     /// One Decay's Strength steal on `unit`, the change `delta` for `ticks`. Every cast's steal
@@ -130,21 +130,18 @@ impl World {
 
     /// W — Soul Rip: draws non-lethal Magical HP Removal from up to `max_units` units around
     /// the target to heal an allied unit (or restore pip health on Tombstone) or damage an enemy unit.
-    pub(crate) fn cast_soul_rip(&mut self, u: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_soul_rip(&mut self, cast: CastCx) -> CastResult {
+        let (u, lvl) = (cast.caster, cast.level);
         let d = &UNDYING_SOUL_RIP_V;
-        let Some(uc) = self.validate_unit_cast(u, Ab::SOUL_RIP, target, None, false) else {
-            return false;
-        };
-        let Some(&t_kind) = self.kind.get(uc.target) else {
-            return false;
-        };
+        let uc = self.unit_aimed(cast)?;
+        let &t_kind = self.kind.get(uc.target)?;
         let is_ally = self.team.get(uc.target) == Some(&uc.side);
         let is_tomb = self.is_tombstone_unit(uc.target);
         if dotaoss_core::kind_def(t_kind).structure
             || t_kind == UnitKind::Courier
             || (t_kind == UnitKind::Ward && !(is_ally && is_tomb))
         {
-            return false;
+            return None;
         }
         if !is_ally
             && !self.resolve_unit_spell_target(
@@ -154,7 +151,7 @@ impl World {
                 self.item_wave_c.reflecting,
             )
         {
-            return true;
+            return WENT_OFF;
         }
         let inf = Inflictor::Ability(Ab::SOUL_RIP);
         let total = self.rip_soul_sources(u, uc.target, uc.side, uc.to, lvl);
@@ -187,9 +184,9 @@ impl World {
                 }
             }
         } else if total > 0 {
-            self.push_spell_hit(Some(u), Ab::SOUL_RIP, uc.target, total, Dk::Magical);
+            self.magic_hit(u, Ab::SOUL_RIP, uc.target, total);
         }
-        true
+        WENT_OFF
     }
 
     fn rip_soul_sources(
@@ -228,13 +225,11 @@ impl World {
     }
 
     /// E — Tombstone: summons a Tombstone at target point (7.42+: Shard ally-bunker removed).
-    pub(crate) fn cast_tombstone(&mut self, u: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_from, to, _side)) = self.validate_point_cast(u, Ab::TOMBSTONE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_tombstone(&mut self, cast: CastCx) -> CastResult {
+        let (u, lvl) = (cast.caster, cast.level);
+        let (_from, to, _side) = self.point_aimed(cast)?;
         self.spawn_tombstone_at(u, lvl, to);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn spawn_tombstone_at(&mut self, u: Entity, lvl: usize, at: Vec2) -> Entity {
@@ -332,14 +327,13 @@ impl World {
 
     /// D (Shard) — Undying Bite: lunges toward the target over `lunge_duration`, then turns
     /// bitten heroes into zombies temporarily or converts non-Ancient creeps into zombies.
-    pub(crate) fn cast_undying_bite(&mut self, u: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_undying_bite(&mut self, cast: CastCx) -> CastResult {
+        let (u, lvl) = (cast.caster, cast.level);
         if !self.has_shard(u) {
-            return false;
+            return None;
         }
         let d = &UNDYING_BITE_V;
-        let Some(uc) = self.validate_unit_cast(u, Ab::UNDYING_BITE, target, None, false) else {
-            return false;
-        };
+        let uc = self.unit_aimed(cast)?;
         let dist = self.lv_int(u, &d.lunge_distance, lvl).max(0);
         let to = if dist > 0 {
             dotaoss_core::clamp_to_map(move_towards(uc.from, uc.to, r::units(dist)))
@@ -354,7 +348,7 @@ impl World {
                 self.forget_walk(u);
             }
             self.resolve_undying_bite(u, uc.target, lvl);
-            return true;
+            return WENT_OFF;
         }
         self.forget_walk(u);
         self.register_owned_record(crate::game::owned_effect_records::UndyingBiteLunge {
@@ -367,7 +361,7 @@ impl World {
             total_ticks: lunge_ticks.min(u32::from(u16::MAX)) as u16,
             elapsed: 0,
         });
-        true
+        WENT_OFF
     }
 
     fn resolve_undying_bite(&mut self, u: Entity, target: Entity, lvl: usize) {
@@ -449,29 +443,22 @@ impl World {
 
     fn lay_undying_bite(&mut self, by: Entity, on: Entity) {
         let lvl = usize::from(self.carried_level(by, Ab::UNDYING_BITE).max(1) - 1);
-        let bite = Mk::stat_mod(
-            Ef::UNDYING_BITE,
-            self.laid_stat(Ef::UNDYING_BITE, by, lvl).delta,
-            ModFlags::NONE,
-        );
+        let bite = self.laid_mod(Ef::UNDYING_BITE, by, lvl);
         let duration = self.lv_ticks(by, &UNDYING_BITE_V.zombie_duration, lvl);
         self.apply_ability_stat_mod(on, bite, Some(by), Ab::UNDYING_BITE, Some(duration));
     }
 
     /// R — Flesh Golem: transforms Undying for 40s, granting percentage Strength, MS, and plague attacks.
-    pub(crate) fn cast_flesh_golem(&mut self, u: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_flesh_golem(&mut self, cast: CastCx) -> CastResult {
+        let (u, lvl) = (cast.caster, cast.level);
         if !self.alive(u) {
-            return false;
+            return None;
         }
         let d = &UNDYING_FLESH_GOLEM_V;
         let dur = self.lv_ticks(u, &d.duration, lvl);
-        let buff = Mk::stat_mod(
-            Ef::FLESH_GOLEM,
-            self.laid_stat(Ef::FLESH_GOLEM, u, lvl).delta,
-            ModFlags::NONE,
-        );
+        let buff = self.laid_mod(Ef::FLESH_GOLEM, u, lvl);
         self.apply_ability_stat_mod(u, buff, Some(u), Ab::FLESH_GOLEM, Some(dur));
-        true
+        WENT_OFF
     }
 
     /// Per-tick Undying update: Undying Bite lunges and periodic Tombstone zombie waves.
@@ -607,11 +594,7 @@ impl World {
         let lvl = usize::from(self.carried_level(by, Ab::FLESH_GOLEM).max(1) - 1).min(2);
         let d = &UNDYING_FLESH_GOLEM_V;
         let dur = self.lv_ticks(by, &d.slow_duration, lvl);
-        let plague = Mk::stat_mod(
-            Ef::FLESH_GOLEM_PLAGUE,
-            self.laid_stat(Ef::FLESH_GOLEM_PLAGUE, by, lvl).delta,
-            ModFlags::NONE,
-        );
+        let plague = self.laid_mod(Ef::FLESH_GOLEM_PLAGUE, by, lvl);
         self.apply_ability_stat_mod(on, plague, Some(by), Ab::FLESH_GOLEM, Some(dur));
     }
 

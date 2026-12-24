@@ -5,13 +5,14 @@
 use dotaoss_core::heroes::techies::{MAD_BARREL_UNIT, PROXIMITY_MINE_UNIT};
 use dotaoss_core::{ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, move_towards, rules};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, UnitKind, Vec2,
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, Hit, IdleState, MadBarrel, Modifier, RemovalReason, World,
+    CastCx, CastResult, Dispel, DispelPower, Hit, IdleState, MadBarrel, Modifier, RemovalReason,
+    WENT_OFF, World, plain,
 };
 use dotaoss_core::heroes::techies::data::{
     TECHIES_LAND_MINES_V, TECHIES_MINEFIELD_SIGN_V, TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V,
@@ -115,16 +116,9 @@ impl World {
     /// Q — Sticky Bomb: lobs a bomb to target point; latches onto nearest enemy hero in
     /// `radius`, slows during `countdown`, then explodes for AoE Magical damage + secondary slow
     /// (+ L25L stun).
-    pub(crate) fn cast_sticky_bomb(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, aim, _)) = self.validate_point_cast(caster, Ab::STICKY_BOMB, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_sticky_bomb(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, aim, _) = self.point_aimed(cast)?;
         let owned = self
             .techies
             .sticky_bombs
@@ -160,26 +154,19 @@ impl World {
             countdown_ticks: countdown,
             level: level as u8,
         });
-        true
+        WENT_OFF
     }
 
     /// W — Reactive Tazer: buffs self or allied hero with bonus MS; enemies attacking bearer
     /// take Magical damage, are disarmed, and receive a Basic Dispel. Explodes on expiry or
     /// Detonate.
-    pub(crate) fn cast_reactive_tazer(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::REACTIVE_TAZER, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_reactive_tazer(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.team.get(uc.target) != Some(&uc.side)
             || (self.kind.get(uc.target) != Some(&UnitKind::Hero) && !self.is_creep_hero(uc.target))
         {
-            return false;
+            return None;
         }
         let dur = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.duration, level);
         if let Some(old) = self
@@ -194,11 +181,7 @@ impl World {
         self.put_modifier(
             uc.target,
             Modifier::from_delta(
-                Mk::stat_mod(
-                    Ef::REACTIVE_TAZER,
-                    self.laid_stat(Ef::REACTIVE_TAZER, caster, level).delta,
-                    ModFlags::NONE,
-                ),
+                self.laid_mod(Ef::REACTIVE_TAZER, caster, level),
                 Some(caster),
                 Some(Inflictor::Ability(Ab::REACTIVE_TAZER)),
                 Some(dur),
@@ -211,7 +194,7 @@ impl World {
         });
         self.ensure_stats(uc.target);
         self.start_reactive_tazer_stop_cooldown(caster);
-        true
+        WENT_OFF
     }
 
     /// The button that sets the Tazer off comes up with its own cooldown running.
@@ -231,17 +214,15 @@ impl World {
     }
 
     /// W sub-ability — Detonate Reactive Tazer immediately.
-    pub(crate) fn cast_reactive_tazer_stop(&mut self, caster: Entity) -> bool {
-        let Some(tracker) = self
+    pub(crate) fn cast_reactive_tazer_stop(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let tracker = self
             .techies
             .tazer_trackers
             .iter()
             .find(|t| t.caster == caster)
-            .copied()
-        else {
-            return false;
-        };
-        self.remove_tazer(tracker, RemovalReason::Consumed)
+            .copied()?;
+        plain(self.remove_tazer(tracker, RemovalReason::Consumed))
     }
 
     fn remove_tazer(&mut self, tracker: TazerTracker, reason: RemovalReason) -> bool {
@@ -301,7 +282,7 @@ impl World {
 
     fn retaliate_with_tazer(&mut self, attacker: Entity, caster: Entity, level: usize) {
         let dmg = self.lv_int(caster, &TECHIES_REACTIVE_TAZER_V.damage, level);
-        self.push_spell_hit(Some(caster), Ab::REACTIVE_TAZER, attacker, dmg, Dk::Magical);
+        self.magic_hit(caster, Ab::REACTIVE_TAZER, attacker, dmg);
 
         let disarm_ticks = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.disarm_duration, level);
         self.apply_ability_mod(
@@ -325,7 +306,7 @@ impl World {
         let dmg = self.lv_int(caster, &TECHIES_REACTIVE_TAZER_V.damage, level);
         let disarm_ticks = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.disarm_duration, level);
         for enemy in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
-            self.push_spell_hit(Some(caster), Ab::REACTIVE_TAZER, enemy, dmg, Dk::Magical);
+            self.magic_hit(caster, Ab::REACTIVE_TAZER, enemy, dmg);
             self.apply_ability_stat_mod(
                 enemy,
                 Mk::state(Ef::REACTIVE_TAZER_DISARMED, ModFlags::DISARMED),
@@ -338,14 +319,12 @@ impl World {
 
     /// E — Blast Off!: leaps to target point over `duration`, taking non-lethal % current HP
     /// self-damage and dealing heavy AoE Magical damage + Stun on landing.
-    pub(crate) fn cast_blast_off(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_blast_off(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if self.rooted(caster) || self.leashed(caster) {
-            return false;
+            return None;
         }
-        let Some((origin, aim, _)) = self.validate_point_cast(caster, Ab::BLAST_OFF, target, None)
-        else {
-            return false;
-        };
+        let (origin, aim, _) = self.point_aimed(cast)?;
         let total = self
             .lv_ticks(caster, &TECHIES_SUICIDE_V.duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -373,17 +352,13 @@ impl World {
         );
         self.forget_walk(caster);
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     /// R — Proximity Mines: charge-based invisible destroyable mines with minimum spacing.
-    pub(crate) fn cast_proximity_mines(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let (_, aim, _) = self.validate_point_cast(caster, Ab::PROXIMITY_MINES, target, None)?;
+    pub(crate) fn cast_proximity_mines(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, aim, _) = self.point_aimed(cast)?;
         let spacing = self.lv_int(caster, &TECHIES_LAND_MINES_V.placement_radius, level);
         let spacing_sq = i64::from(rules::units(spacing).raw).pow(2);
         let too_close = self.techies.proximity_mines.iter().any(|m| {
@@ -427,14 +402,12 @@ impl World {
     /// D (Scepter) — Minefield Sign: protects mines in `aura_radius` (+15% dmg, invulnerable)
     /// and turns into a deadly moving-enemy minefield when an enemy hero walks within
     /// `trigger_radius`. Hard cap: 1 sign per owner.
-    pub(crate) fn cast_minefield_sign(&mut self, caster: Entity, target: Target) -> bool {
+    pub(crate) fn cast_minefield_sign(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.has_scepter(caster) {
-            return false;
+            return None;
         }
-        let Some((_, aim, _)) = self.validate_point_cast(caster, Ab::MINEFIELD_SIGN, target, None)
-        else {
-            return false;
-        };
+        let (_, aim, _) = self.point_aimed(cast)?;
         self.techies.minefield_signs.retain(|s| s.owner != caster);
         let lifetime = self.lv_ticks(caster, &TECHIES_MINEFIELD_SIGN_V.lifetime, 0);
         self.techies.minefield_signs.push(MinefieldSign {
@@ -444,24 +417,17 @@ impl World {
             active_ticks: None,
             tracked: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     /// Innate (Shard active) — Mutually Assured Destruction: plants a destroyable M.A.D. barrel
     /// (3 hero-attack pips; hard cap 1 planted barrel per owner).
-    pub(crate) fn cast_mutually_assured_destruction(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_mutually_assured_destruction(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.has_shard(caster) {
-            return false;
+            return None;
         }
-        let Some((_, aim, _)) =
-            self.validate_point_cast(caster, Ab::MUTUALLY_ASSURED_DESTRUCTION, target, None)
-        else {
-            return false;
-        };
+        let (_, aim, _) = self.point_aimed(cast)?;
         // Replace any previously planted Shard barrel of this owner.
         let mut old_units = Vec::new();
         self.techies.mad_barrels.retain(|b| {
@@ -494,12 +460,13 @@ impl World {
             pos: clamp_to_map(aim),
             shard: true,
         });
-        true
+        WENT_OFF
     }
 
     /// Reveals the planted barrel and arms its M.A.D. explosion fuse.
-    pub(crate) fn cast_focused_detonate(&mut self, caster: Entity) -> bool {
-        let Some((index, unit)) =
+    pub(crate) fn cast_focused_detonate(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (index, unit) =
             self.techies
                 .mad_barrels
                 .iter()
@@ -510,16 +477,13 @@ impl World {
                         .flatten()
                         .filter(|&unit| self.alive(unit))
                         .map(|unit| (i, unit))
-                })
-        else {
-            return false;
-        };
+                })?;
         let barrel = self.techies.mad_barrels.remove(index);
         self.def
             .insert(unit, crate::game::Def::new(&MAD_BARREL_UNIT));
         self.ensure_stats(unit);
         self.arm_mad_barrel(barrel);
-        true
+        WENT_OFF
     }
 
     fn mad_fuse(&self, owner: Entity) -> u16 {
@@ -612,13 +576,7 @@ impl World {
             crate::game::Radius::aoe(radius),
             true,
         ) {
-            self.push_spell_hit(
-                Some(barrel.owner),
-                Ab::MUTUALLY_ASSURED_DESTRUCTION,
-                enemy,
-                dmg,
-                Dk::Magical,
-            );
+            self.magic_hit(barrel.owner, Ab::MUTUALLY_ASSURED_DESTRUCTION, enemy, dmg);
         }
     }
 
@@ -758,11 +716,7 @@ impl World {
         let lvl = usize::from(b.level);
         self.apply_ability_stat_mod(
             victim,
-            Mk::stat_mod(
-                Ef::STICKY_BOMB_SLOW,
-                self.laid_stat(Ef::STICKY_BOMB_SLOW, b.owner, lvl).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::STICKY_BOMB_SLOW, b.owner, lvl),
             Some(b.owner),
             Ab::STICKY_BOMB,
             Some(u32::from(b.countdown_ticks)),
@@ -790,7 +744,7 @@ impl World {
             self.lv_ticks(b.owner, &TECHIES_STICKY_BOMB_V.explosion_stun_duration, lvl);
         for enemy in self.enemy_area_targets(b.owner, b.pos, crate::game::Radius::aoe(exp_r), true)
         {
-            self.push_spell_hit(Some(b.owner), Ab::STICKY_BOMB, enemy, dmg, Dk::Magical);
+            self.magic_hit(b.owner, Ab::STICKY_BOMB, enemy, dmg);
             self.apply_ability_mod(
                 enemy,
                 Mk::stat_mod(Ef::STICKY_BOMB_SLOW_SECONDARY, sec_slow, ModFlags::NONE),
@@ -844,9 +798,7 @@ impl World {
     }
 
     fn land_blast_off(&mut self, l: BlastOffLeap) {
-        self.remove_stat_modifiers_where(l.caster, RemovalReason::Expired, |h| {
-            h.kind.effect_id() == Ef::BLAST_OFF_LEAP
-        });
+        self.remove_stat_effect(l.caster, RemovalReason::Expired, Ef::BLAST_OFF_LEAP);
         let radius = self.lv_aoe(l.caster, &TECHIES_SUICIDE_V.radius, usize::from(l.level));
         self.fell_trees_along(l.dest, l.dest, radius, l.caster);
         let landed = self.resolve_landing_for(l.caster, l.dest).at;
@@ -870,7 +822,7 @@ impl World {
             crate::game::Radius::aoe(self.lv_int(l.caster, &TECHIES_SUICIDE_V.radius, lvl)),
             true,
         ) {
-            self.push_spell_hit(Some(l.caster), Ab::BLAST_OFF, enemy, dmg, Dk::Magical);
+            self.magic_hit(l.caster, Ab::BLAST_OFF, enemy, dmg);
             self.apply_ability_stat_mod(
                 enemy,
                 Mk::Stunned,
@@ -1012,7 +964,7 @@ impl World {
             self.hits.push_back(hit);
             return;
         }
-        self.push_spell_hit(Some(owner), Ab::PROXIMITY_MINES, enemy, damage, Dk::Magical);
+        self.magic_hit(owner, Ab::PROXIMITY_MINES, enemy, damage);
         self.apply_ability_stat_mod(
             enemy,
             Mk::stat_mod(Ef::PROXIMITY_MINE_BURN, burn, ModFlags::NONE),
@@ -1106,13 +1058,7 @@ impl World {
                 let triggers = tr.accum_dist / move_amt;
                 tr.accum_dist %= move_amt;
                 for _ in 0..triggers {
-                    self.push_spell_hit(
-                        Some(s.owner),
-                        Ab::MINEFIELD_SIGN,
-                        hero,
-                        move_dmg,
-                        Dk::Magical,
-                    );
+                    self.magic_hit(s.owner, Ab::MINEFIELD_SIGN, hero, move_dmg);
                 }
             } else {
                 s.tracked.push(SignMoveTrack {

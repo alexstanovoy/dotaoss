@@ -14,14 +14,14 @@ use dotaoss_core::{
     rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Team, Vec2,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::Entity;
 use crate::game::{
-    Hit, Modifier, ModifierTable, Prefer, TrackingPayload, TrackingProjectile, UnitOrder,
-    WaveSpell, World,
+    CastCx, CastResult, Hit, Modifier, ModifierTable, Prefer, TrackingPayload, TrackingProjectile,
+    UnitOrder, WENT_OFF, WaveSpell, World,
 };
 
 /// Tree destruction radius at Nether Swap destinations (matches Dota 7.42).
@@ -36,16 +36,9 @@ impl World {
     /// Q — Magic Missile: launches a tracking projectile that deals Magical damage and stuns
     /// on impact. With Aghanim's Shard, bounces once to a nearby enemy (prioritizing heroes)
     /// within `bounce_range_pct`% of cast range.
-    pub(crate) fn cast_magic_missile(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::MAGIC_MISSILE, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_magic_missile(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let speed = self.lv_int(caster, &MAGIC_MISSILE_V.magic_missile_speed, level);
         let damage = self.lv_int(caster, &MAGIC_MISSILE_V.magic_missile_damage, level);
         let stun_ticks = self
@@ -66,7 +59,7 @@ impl World {
             true,
             true,
         );
-        true
+        WENT_OFF
     }
 
     /// Resolves a Magic Missile impact (called from `spell_hit_impact` after Linken's/Lotus):
@@ -153,17 +146,10 @@ impl World {
 
     /// W — Wave of Terror: sends a linear wave dealing Magical damage, reducing armor and base
     /// attack damage, and granting ground vision along its path.
-    pub(crate) fn cast_wave_of_terror(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::WAVE_OF_TERROR, target, Some(0))
-        else {
-            return false;
-        };
+    pub(crate) fn cast_wave_of_terror(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, side) =
+            self.validate_point_cast(caster, Ab::WAVE_OF_TERROR, target, Some(0))?;
         let speed = self
             .lv_int(caster, &WAVE_OF_TERROR_V.wave_speed, level)
             .max(1);
@@ -179,11 +165,7 @@ impl World {
             .unwrap_or(1400);
         let range = self.reach_of(caster, base_range);
 
-        let debuff = Mk::stat_mod(
-            Ef::WAVE_OF_TERROR,
-            self.laid_stat(Ef::WAVE_OF_TERROR, caster, level).delta,
-            ModFlags::NONE,
-        );
+        let debuff = self.laid_mod(Ef::WAVE_OF_TERROR, caster, level);
         let mut spell = WaveSpell::magical(Ab::WAVE_OF_TERROR, damage);
         spell.modifier = Some((debuff, dur_ticks));
         let radius = self
@@ -197,7 +179,7 @@ impl World {
             spell,
             true,
         );
-        true
+        WENT_OFF
     }
 
     /// Grants vision along a moving Wave of Terror projectile.
@@ -252,21 +234,15 @@ impl World {
     /// R — Nether Swap: swaps positions with target hero (ally or enemy, not self), destroys
     /// trees at both destinations, grants a universal damage barrier (`damage` value for 10s)
     /// to caster (and ally if cast on ally), and deals Magical damage piercing BKB to enemy.
-    pub(crate) fn cast_nether_swap(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::NETHER_SWAP, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_nether_swap(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if uc.target == caster {
-            return false;
+            return None;
         }
         let is_enemy = self.team.get(uc.target) != Some(&uc.side);
         if !self.swap_positions(caster, uc.target, NETHER_SWAP_TREE_RADIUS) {
-            return false;
+            return None;
         }
 
         let amount = self.lv_int(caster, &NETHER_SWAP_V.damage, level);
@@ -311,7 +287,7 @@ impl World {
                 Some(shield_ticks),
             );
         }
-        true
+        WENT_OFF
     }
 
     /// Per-tick Vengeance Aura distribution for any carrier with `VENGEANCE_AURA` learned

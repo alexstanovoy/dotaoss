@@ -12,8 +12,9 @@ use dotaoss_proto::{
 use super::hitting::DamageBasis;
 use crate::engine::Entity;
 use crate::game::{
-    Dispel, DispelPower, Landed, MAX_SERPENT_WARDS_PER_OWNER, MAX_SHACKLES, MAX_URNACONDAS,
-    RemovalReason, ShacklesLink, StatBonus, UrnacondaFlight, World,
+    CastCx, CastResult, Dispel, DispelPower, Landed, MAX_SERPENT_WARDS_PER_OWNER, MAX_SHACKLES,
+    MAX_URNACONDAS, RemovalReason, ShacklesLink, StatBonus, UrnacondaFlight, WENT_OFF, World,
+    push_bounded,
 };
 use dotaoss_core::heroes::shadow_shaman::data::{
     SHADOW_SHAMAN_ETHER_SHOCK_V as ETHER_SHOCK_V, SHADOW_SHAMAN_FOWL_PLAY_V as FOWL_PLAY_V,
@@ -44,17 +45,11 @@ fn beat_share(total: i32, beats: i32, beat: i32) -> dotaoss_core::Damage {
 impl World {
     /// Q — Ether Shock: strikes the primary target and up to `targets - 1` additional enemies
     /// inside an expanding cone (`start_radius`..`end_radius` over `end_distance`) with Magical damage.
-    pub(crate) fn cast_ether_shock(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::ETHER_SHOCK, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_ether_shock(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         self.fire_ether_shock_at(caster, uc.target, level, 100);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn fire_ether_shock_at(
@@ -89,7 +84,7 @@ impl World {
         );
         let end_dist = rules::units(self.lv_int(caster, &ETHER_SHOCK_V.end_distance, level));
 
-        self.push_spell_hit(Some(caster), Ab::ETHER_SHOCK, primary, dmg, Dk::Magical);
+        self.magic_hit(caster, Ab::ETHER_SHOCK, primary, dmg);
 
         if max_targets <= 1 || end_dist <= Fixed::ZERO {
             return;
@@ -100,10 +95,7 @@ impl World {
             if len > 0 {
                 (raw_axis, len)
             } else {
-                let facing = self
-                    .transform
-                    .get(caster)
-                    .map_or(Angle::default(), |t| t.facing);
+                let facing = self.facing_of(caster);
                 let fallback = point_ahead(Vec2::ZERO, facing, Fixed::ONE);
                 (fallback, isqrt64(fallback.length_squared()).max(1))
             }
@@ -137,23 +129,15 @@ impl World {
             .collect();
         extras.sort_by_key(|&(d2, idx, _)| (d2, idx));
         for (_, _, e) in extras.into_iter().take(max_targets - 1) {
-            self.push_spell_hit(Some(caster), Ab::ETHER_SHOCK, e, dmg, Dk::Magical);
+            self.magic_hit(caster, Ab::ETHER_SHOCK, e, dmg);
         }
     }
 
     /// W — Hex (`shadow_shaman_voodoo`): transforms target into a harmless critter (100 MS,
     /// silenced, disarmed, muted, strong-dispellable; instantly destroys illusions).
-    pub(crate) fn cast_shadow_shaman_voodoo(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, Ab::SHADOW_SHAMAN_VOODOO, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_shadow_shaman_voodoo(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let ms = self.lv_int(caster, &VOODOO_V.movespeed, level);
         let dur = self.lv_ticks(caster, &VOODOO_V.duration, level);
         let breaks = self
@@ -171,23 +155,20 @@ impl World {
             },
             dur,
         );
-        true
+        WENT_OFF
     }
 
     /// E — Shackles: channels a strong-dispellable disable that deals periodic Magical damage,
     /// heals Shadow Shaman for as much, and with Scepter zaps nearby enemies with Ether Shock
     /// every 0.9s. Both begin with the channel.
-    pub(crate) fn shackles_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<crate::game::CooldownAdjust> {
+    pub(crate) fn shackles_begins(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let level_1 = self.carried_level(caster, Ab::SHACKLES);
         if level_1 == 0 {
             return None;
         }
         let level = usize::from(level_1 - 1);
-        let uc = self.validate_unit_cast(caster, Ab::SHACKLES, target, None, false)?;
+        let uc = self.unit_aimed(cast)?;
         let instance = self.current_cast_instance();
         self.shackles_ends(caster, target);
 
@@ -247,7 +228,7 @@ impl World {
             scepter_shock_pct,
             origin,
         });
-        Some(crate::game::CooldownAdjust::None)
+        WENT_OFF
     }
 
     pub(crate) fn shackles_during(&mut self, caster: Entity, _target: Target) -> bool {
@@ -454,21 +435,12 @@ impl World {
             .max(1);
         self.apply_ability_mod(
             hero,
-            Mk::stat_mod(
-                Ef::FOWL_PLAY_DAMAGE_REDUCTION,
-                self.laid_stat(Ef::FOWL_PLAY_DAMAGE_REDUCTION, hero, 0)
-                    .delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::FOWL_PLAY_DAMAGE_REDUCTION, hero, 0),
             Some(hero),
             Ab::FOWL_PLAY,
             Some(dr_ticks),
         );
-        let chicken = Mk::stat_mod(
-            Ef::FOWL_PLAY_CHICKEN,
-            self.laid_stat(Ef::FOWL_PLAY_CHICKEN, hero, 0).delta,
-            ModFlags::NONE,
-        );
+        let chicken = self.laid_mod(Ef::FOWL_PLAY_CHICKEN, hero, 0);
         self.apply_ability_stat_mod(hero, chicken, Some(hero), Ab::FOWL_PLAY, Some(hex_ticks));
         self.raise_fowl_play_images(hero, chicken, hex_ticks);
     }
@@ -514,46 +486,37 @@ impl World {
 
     /// Shard — Urnaconda: launches an urn projectile toward `target` that deals 275 Magical AoE
     /// damage on impact and spawns a 4x Mega Serpent Ward for 15s.
-    pub(crate) fn cast_urnaconda(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((from, to, side)) = self.validate_point_cast(caster, Ab::URNACONDA, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_urnaconda(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (from, to, side) = self.point_aimed(cast)?;
         let speed = self.lv_int(caster, &URNACONDA_V.speed, 0).max(1);
         let impact_radius = self.lv_int(caster, &URNACONDA_V.impact_radius, 0);
         let impact_damage = self.lv_int(caster, &URNACONDA_V.impact_damage, 0);
         let ward_duration = self.lv_ticks(caster, &URNACONDA_V.ward_duration, 0).max(1);
         let ward_level = self.carried_level(caster, Ab::MASS_SERPENT_WARD).max(1) - 1;
-        if self.shadow_shaman.urnacondas.len() >= MAX_URNACONDAS {
-            self.shadow_shaman.urnacondas.remove(0);
-        }
-        self.shadow_shaman.urnacondas.push(UrnacondaFlight {
-            owner: caster,
-            team: side,
-            pos: from,
-            target_pos: to,
-            speed_per_tick: per_tick(rules::units(speed)),
-            impact_radius,
-            impact_damage,
-            ward_duration,
-            ward_level,
-        });
-        true
+        push_bounded(
+            &mut self.shadow_shaman.urnacondas,
+            MAX_URNACONDAS,
+            UrnacondaFlight {
+                owner: caster,
+                team: side,
+                pos: from,
+                target_pos: to,
+                speed_per_tick: per_tick(rules::units(speed)),
+                impact_radius,
+                impact_damage,
+                ward_duration,
+                ward_level,
+            },
+        );
+        WENT_OFF
     }
 
     /// R — Mass Serpent Ward: summons a ring of 10 immobile attackable Serpent Wards with
     /// hit-count HP (`ward_health`), level-scaled damage, L15 attack range, and L25 split-shot.
-    pub(crate) fn cast_mass_serpent_ward(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, to, _)) =
-            self.validate_point_cast(caster, Ab::MASS_SERPENT_WARD, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_mass_serpent_ward(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, to, _) = self.point_aimed(cast)?;
         let count = self
             .lv_int(caster, &MASS_SERPENT_WARD_V.ward_count, level)
             .max(1) as usize;
@@ -568,7 +531,7 @@ impl World {
             self.pos(caster),
             self.transform.get(caster).map(|t| t.facing),
         ) else {
-            return false;
+            return None;
         };
         let cast_direction = if at == to {
             facing
@@ -586,7 +549,7 @@ impl World {
                 transform.facing = facing;
             }
         }
-        true
+        WENT_OFF
     }
 
     fn spawn_serpent_ward(
@@ -628,11 +591,7 @@ impl World {
         }
         self.apply_ability_stat_mod(
             ward,
-            Mk::stat_mod(
-                Ef::SERPENT_WARD,
-                self.laid_stat(Ef::SERPENT_WARD, owner, level).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::SERPENT_WARD, owner, level),
             Some(owner),
             ability,
             None,
@@ -723,13 +682,7 @@ impl World {
                         })
                         .collect();
                     for enemy in victims {
-                        self.push_spell_hit(
-                            Some(f.owner),
-                            Ab::URNACONDA,
-                            enemy,
-                            f.impact_damage,
-                            Dk::Magical,
-                        );
+                        self.magic_hit(f.owner, Ab::URNACONDA, enemy, f.impact_damage);
                     }
                     if self.entities.contains(f.owner) {
                         let mult = self

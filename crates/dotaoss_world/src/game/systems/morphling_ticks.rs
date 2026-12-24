@@ -3,7 +3,7 @@
 
 use dotaoss_core::heroes::morphling::data as d;
 use dotaoss_core::{ModFlags, ModifierKind, rules};
-use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Inflictor};
 
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
@@ -52,20 +52,16 @@ impl World {
                     };
                     self.perform_instant_attack(attack);
                 }
-                self.push_spell_hit(
-                    Some(wave.owner),
-                    Ab::WAVEFORM,
-                    victim,
-                    wave.damage,
-                    DamageKind::Magical,
-                );
+                self.magic_hit(wave.owner, Ab::WAVEFORM, victim, wave.damage);
             }
             if arrived {
                 // The wave flows over trees and cliffs; Morphling must step out onto ground.
                 self.land_forced_move(wave.owner, dotaoss_core::clamp_to_map(next));
-                self.remove_modifiers_where(wave.owner, crate::game::RemovalReason::Expired, |m| {
-                    m.kind.effect_id() == Ef::WAVEFORM
-                });
+                self.remove_effect(
+                    wave.owner,
+                    crate::game::RemovalReason::Expired,
+                    Ef::WAVEFORM,
+                );
                 self.ensure_stats(wave.owner);
             }
             !arrived && self.alive(wave.owner)
@@ -233,9 +229,11 @@ impl World {
 
     /// Re-lays the shifted points as one modifier; `follow_pools` applies flat 1:1 HP per STR.
     pub(crate) fn lay_shifted_points(&mut self, unit: Entity, agility: Fixed) {
-        self.remove_modifiers_where(unit, crate::game::RemovalReason::Replaced, |m| {
-            m.kind.effect_id() == Ef::ATTRIBUTE_SHIFT
-        });
+        self.remove_effect(
+            unit,
+            crate::game::RemovalReason::Replaced,
+            Ef::ATTRIBUTE_SHIFT,
+        );
         let shifted = ModifierKind::state(Ef::ATTRIBUTE_SHIFT, ModFlags::NONE);
         self.put_modifier(
             unit,

@@ -12,8 +12,8 @@ use dotaoss_core::{
     ticks_of_ms,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind,
+    Vec2,
 };
 
 use super::cadence::period_of;
@@ -21,10 +21,10 @@ use super::hitting::{HitCx, apply_hit_armor_cut};
 use super::modifiers::resisted_with_amp;
 use crate::engine::Entity;
 use crate::game::{
-    CastOrigin, CookieHop, CooldownAdjust, GobbleBelly, GroundZone, Hit, HitEffect,
+    CastCx, CastOrigin, CastResult, CookieHop, GobbleBelly, GroundZone, Hit, HitEffect,
     LilShredderState, MAX_COOKIE_HOPS, MAX_GOBBLES, MAX_KISSES_CHANNELS, MAX_MAGMA_GLOBS,
     MAX_SCATTERBLASTS, MAX_SHREDDERS, MagmaGlob, Modifier, MortimerChannel, RemovalReason,
-    ScatterblastFront, Stats, World,
+    ScatterblastFront, Stats, WENT_OFF, World, push_bounded,
 };
 use dotaoss_core::heroes::snapfire::data::{
     SNAPFIRE_BOOMSTICK_V as BOOMSTICK_V, SNAPFIRE_FIRESNAP_COOKIE_V as FIRESNAP_COOKIE_V,
@@ -159,21 +159,11 @@ impl World {
     /// Q — Scatterblast: a blast that spreads as it flies, dealing Magical damage (hits BKB in 7.42) + 100% MS/AS slow.
     /// Enemies within `point_blank_range` (450) take bonus damage (+25%, +85% with Shard) and
     /// +50% slow duration; Shard adds point-blank knockback + 1.4s stun; L20 talent adds knockback.
-    pub(crate) fn cast_scatterblast(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, raw_to, side)) =
-            self.validate_point_cast(caster, Ab::SCATTERBLAST, target, Some(0))
-        else {
-            return false;
-        };
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+    pub(crate) fn cast_scatterblast(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, raw_to, side) =
+            self.validate_point_cast(caster, Ab::SCATTERBLAST, target, Some(0))?;
+        let fallback = self.facing_of(caster);
         let dir = super::cast_helpers::unit_dir_or_facing(from, raw_to, fallback);
         let cast_range = self.reach_of(caster, SCATTERBLAST_DATA.cast_range[0]);
         let start_width = self.lv_int(caster, &SCATTERBLAST_V.blast_width_initial, level);
@@ -204,7 +194,7 @@ impl World {
             level: level as u8,
             hit: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     fn tick_scatterblasts(&mut self) {
@@ -273,7 +263,7 @@ impl World {
                 base_dmg
             };
             let dmg = dmg + self.boomstick_bonus_damage(caster, v, dmg);
-            self.push_spell_hit(Some(caster), Ab::SCATTERBLAST, v, dmg, Dk::Magical);
+            self.magic_hit(caster, Ab::SCATTERBLAST, v, dmg);
 
             if self.alive(v) && !self.is_debuff_immune(v) {
                 self.slow_with_scatterblast(caster, v, level, point_blank);
@@ -341,19 +331,12 @@ impl World {
     /// W — Firesnap Cookie: friendly-only cast (supports self & allies!) that hops the target
     /// forward 425u and deals AoE Magical damage (hits BKB in 7.42) + Stun on landing. Shard
     /// heals the target by `target_heal` (175).
-    pub(crate) fn cast_firesnap_cookie(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::FIRESNAP_COOKIE, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_firesnap_cookie(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let jumper = uc.target;
         if self.team.get(jumper) != Some(&uc.side) {
-            return false;
+            return None;
         }
         let shard = self.has_shard(caster);
         if jumper == caster {
@@ -377,7 +360,7 @@ impl World {
                 },
             );
         }
-        true
+        WENT_OFF
     }
 
     pub(super) fn land_cookie_projectile(
@@ -422,10 +405,7 @@ impl World {
         advance_now: bool,
     ) {
         self.heal_with_cookie(caster, jumper, level);
-        let facing = self
-            .transform
-            .get(jumper)
-            .map_or(Angle::default(), |t| t.facing);
+        let facing = self.facing_of(jumper);
         let raw_dist = self.lv_int(caster, &FIRESNAP_COOKIE_V.jump_horizontal_distance, level);
         let jump_dist = self.scale_allied_forced_distance(caster, jumper, raw_dist);
         let jump_ticks = self
@@ -485,9 +465,10 @@ impl World {
 
     /// E — Lil' Shredder: grants +300 AS, +160..400 attack range, 1.0 BAT, and 5 (or 7 with L15
     /// talent) rapid-fire attacks that deal fixed + scaled damage and stack -0.5 armor debuffs.
-    pub(crate) fn cast_lil_shredder(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_lil_shredder(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let dur = self
             .lv_ticks(caster, &LIL_SHREDDER_V.ability_duration, level)
@@ -510,31 +491,27 @@ impl World {
 
         self.apply_ability_stat_mod(
             caster,
-            Mk::stat_mod(
-                Ef::SNAPFIRE_LIL_SHREDDER_BUFF,
-                self.laid_stat(Ef::SNAPFIRE_LIL_SHREDDER_BUFF, caster, level)
-                    .delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::SNAPFIRE_LIL_SHREDDER_BUFF, caster, level),
             Some(caster),
             Ab::LIL_SHREDDER,
             Some(dur),
         );
 
         self.snapfire.shredders.retain(|s| s.owner != caster);
-        if self.snapfire.shredders.len() >= MAX_SHREDDERS {
-            self.snapfire.shredders.remove(0);
-        }
-        self.snapfire.shredders.push(LilShredderState {
-            owner: caster,
-            attacks_left: attacks,
-            base_damage,
-            damage_pct,
-            armor_tenths,
-            armor_ticks,
-            extra_targets,
-        });
-        true
+        push_bounded(
+            &mut self.snapfire.shredders,
+            MAX_SHREDDERS,
+            LilShredderState {
+                owner: caster,
+                attacks_left: attacks,
+                base_damage,
+                damage_pct,
+                armor_tenths,
+                armor_ticks,
+                extra_targets,
+            },
+        );
+        WENT_OFF
     }
 
     /// Consumes one Lil' Shredder shot on attack launch if the buff is active.
@@ -592,9 +569,11 @@ impl World {
             return;
         }
         self.snapfire.shredders.retain(|shredder| !spent(shredder));
-        self.remove_stat_modifiers_where(owner, RemovalReason::Consumed, |held| {
-            held.kind.effect_id() == Ef::SNAPFIRE_LIL_SHREDDER_BUFF
-        });
+        self.remove_stat_effect(
+            owner,
+            RemovalReason::Consumed,
+            Ef::SNAPFIRE_LIL_SHREDDER_BUFF,
+        );
     }
 
     /// Throws at the nearest visible enemies in attack range (supports melee Ability Draft carriers
@@ -665,16 +644,15 @@ impl World {
     }
 
     /// 150u for up to 3.0s until Spit Out is cast.
-    pub(crate) fn cast_gobble_up(&mut self, caster: Entity, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::GOBBLE_UP, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_gobble_up(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         if on == caster
             || self.snapfire.gobbles.iter().any(|g| g.owner == caster)
             || !self.can_gobble_unit(uc.side, on)
         {
-            return false;
+            return None;
         }
         let belly_ticks = self
             .lv_ticks(caster, &GOBBLE_UP_V.max_time_in_belly, 0)
@@ -715,23 +693,25 @@ impl World {
             passenger: on,
             remaining_ticks: belly_ticks,
         });
-        true
+        WENT_OFF
     }
 
     /// F — Spit Out (Scepter-granted): spits the gobbled unit to `target`, dealing Magical AoE
     /// damage + 1.2s stun + magma burn zone on impact.
-    pub(crate) fn cast_spit_creep(&mut self, caster: Entity, target: Target) -> bool {
-        let Some(idx) = self.snapfire.gobbles.iter().position(|g| g.owner == caster) else {
-            return false;
-        };
-        let Some((from, to, side)) = self.validate_point_cast(caster, Ab::SPIT_CREEP, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_spit_creep(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let idx = self
+            .snapfire
+            .gobbles
+            .iter()
+            .position(|g| g.owner == caster)?;
+        let (from, to, side) = self.point_aimed(cast)?;
         let belly = self.snapfire.gobbles.remove(idx);
-        self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::SNAPFIRE_GOBBLE_UP_BELLY
-        });
+        self.remove_effect(
+            caster,
+            RemovalReason::Consumed,
+            Ef::SNAPFIRE_GOBBLE_UP_BELLY,
+        );
 
         let travel_ticks = self.magma_travel_ticks(caster, &SPIT_CREEP_TRAVEL, 0, from, to);
         let glob = MagmaGlob {
@@ -750,17 +730,14 @@ impl World {
             ..self.magma_glob(caster, (side, to), self.kisses_rank(caster))
         };
         self.push_magma_glob(glob);
-        true
+        WENT_OFF
     }
 
     /// R — Mortimer Kisses: channeled artillery barrage launching 8 (or 14 with L25 talent)
     /// flaming globs over 5.5s that deal AoE Magical impact damage (hits BKB) and leave burning
     /// ground zones.
-    pub(crate) fn mortimer_kisses_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn mortimer_kisses_begins(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let lvl_1 = self.carried_level(caster, Ab::MORTIMER_KISSES);
         if lvl_1 == 0 {
             return None;
@@ -773,10 +750,7 @@ impl World {
         let min_r = rules::units(self.lv_int(caster, &MORTIMER_KISSES_V.min_range, level));
         let max_r = rules::units(self.reach_of(caster, MORTIMER_KISSES_DATA.cast_range[0]));
         let aim = clamp_to_map(if raw_to == from {
-            let facing = self
-                .transform
-                .get(caster)
-                .map_or(Angle::default(), |t| t.facing);
+            let facing = self.facing_of(caster);
             point_ahead(from, facing, min_r)
         } else if from.within(raw_to, min_r) {
             point_ahead(from, facing_towards(from, raw_to), min_r)
@@ -810,12 +784,9 @@ impl World {
         // Fire the first glob immediately at channel start.
         self.launch_mortimer_glob(&chan);
         if chan.globs_left > 0 {
-            if self.snapfire.channels.len() >= MAX_KISSES_CHANNELS {
-                self.snapfire.channels.remove(0);
-            }
-            self.snapfire.channels.push(chan);
+            push_bounded(&mut self.snapfire.channels, MAX_KISSES_CHANNELS, chan);
         }
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     fn show_mortimer_channel(&mut self, caster: Entity, dur_ticks: u32) {
@@ -857,9 +828,11 @@ impl World {
 
     pub(crate) fn mortimer_kisses_ends(&mut self, caster: Entity, _target: Target) {
         self.snapfire.channels.retain(|c| c.caster != caster);
-        self.remove_modifiers_where(caster, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == Ef::SNAPFIRE_MORTIMER_KISSES
-        });
+        self.remove_effect(
+            caster,
+            RemovalReason::Teardown,
+            Ef::SNAPFIRE_MORTIMER_KISSES,
+        );
     }
 
     fn magma_travel_ticks(
@@ -994,10 +967,7 @@ impl World {
             });
             if let Some(raw_to) = desired {
                 let aim = clamp_to_map(if raw_to == from {
-                    let facing = self
-                        .transform
-                        .get(caster)
-                        .map_or(Angle::default(), |t| t.facing);
+                    let facing = self.facing_of(caster);
                     point_ahead(from, facing, min_r)
                 } else if from.within(raw_to, min_r) {
                     point_ahead(from, facing_towards(from, raw_to), min_r)
@@ -1149,16 +1119,16 @@ impl World {
 
     fn release_gobble(&mut self, belly: &GobbleBelly) {
         let spot = self.pos(belly.owner).unwrap_or(Vec2::ZERO);
-        self.remove_modifiers_where(belly.owner, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == Ef::SNAPFIRE_GOBBLE_UP_BELLY
-        });
+        self.remove_effect(
+            belly.owner,
+            RemovalReason::Teardown,
+            Ef::SNAPFIRE_GOBBLE_UP_BELLY,
+        );
         self.release_gobble_unit(belly.passenger, spot);
     }
 
     fn release_gobble_unit(&mut self, unit: Entity, at: Vec2) {
-        self.remove_modifiers_where(unit, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == Ef::SNAPFIRE_GOBBLE_UP_UNIT
-        });
+        self.remove_effect(unit, RemovalReason::Teardown, Ef::SNAPFIRE_GOBBLE_UP_UNIT);
         if self.alive(unit) {
             self.place_unit(
                 unit,
@@ -1218,7 +1188,7 @@ impl World {
             if g.impact_damage > 0 {
                 let impact_dmg =
                     g.impact_damage + self.boomstick_bonus_damage(g.owner, v, g.impact_damage);
-                self.push_spell_hit(Some(g.owner), ability, v, impact_dmg, Dk::Magical);
+                self.magic_hit(g.owner, ability, v, impact_dmg);
             }
             if g.stun_ticks > 0 && self.alive(v) {
                 self.apply_ability_stat_mod(

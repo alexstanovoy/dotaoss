@@ -7,16 +7,17 @@ use dotaoss_core::{
     rules, segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
-    UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, UnitKind,
+    Vec2,
 };
 
 use super::cadence::{period_of, period_of_ms};
 use crate::engine::Entity;
 use crate::game::{
-    Bounty, CarriedDebuff, CastOrigin, Hit, MAX_GALE_HITS, MAX_NOXIOUS_PLAGUES,
+    Bounty, CarriedDebuff, CastCx, CastOrigin, CastResult, Hit, MAX_GALE_HITS, MAX_NOXIOUS_PLAGUES,
     MAX_PLAGUE_WARDS_PER_OWNER, MAX_VENOMOUS_GALES, Modifier, PlagueFlight, PlagueSpread,
-    RemovalReason, StatBonus, TrackingPayload, TrackingProjectile, VenomousGaleWave, World,
+    RemovalReason, StatBonus, TrackingPayload, TrackingProjectile, VenomousGaleWave, WENT_OFF,
+    World, push_bounded,
 };
 use dotaoss_core::heroes::venomancer::data::{
     VENOMANCER_NOXIOUS_PLAGUE_V as NOXIOUS_PLAGUE_V, VENOMANCER_PLAGUE_WARD_V as PLAGUE_WARD_V,
@@ -27,25 +28,14 @@ use dotaoss_core::heroes::venomancer::data::{
 impl World {
     /// Q — Venomous Gale: linear skillshot dealing strike damage + slow + 3s Magical DoT.
     /// Shard adds +200 range, +300 speed, and spawns 2 Plague Wards on enemy hero hits.
-    pub(crate) fn cast_venomous_gale(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::VENOMOUS_GALE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_venomous_gale(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, to, side) = self.point_aimed(cast)?;
         let raw_dir = to - from;
         let dir = if raw_dir.length_squared() > 0 {
             raw_dir
         } else {
-            let facing = self
-                .transform
-                .get(caster)
-                .map_or(Angle::default(), |t| t.facing);
+            let facing = self.facing_of(caster);
             point_ahead(Vec2::ZERO, facing, Fixed::ONE)
         };
         let range = self.reach_of(
@@ -72,43 +62,43 @@ impl World {
         } else {
             0
         };
-        if self.venomancer.gales.len() >= MAX_VENOMOUS_GALES {
-            self.venomancer.gales.remove(0);
-        }
-        self.venomancer.gales.push(VenomousGaleWave {
-            owner: caster,
-            team: side,
-            level: level as u8,
-            pos: from,
-            dir,
-            speed_per_tick: per_tick(rules::units(speed)),
-            distance_left: rules::units(range.max(1)),
-            radius,
-            strike_damage,
-            tick_damage,
-            tick_interval,
-            slow_pct,
-            duration,
-            create_wards,
-            hit: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.venomancer.gales,
+            MAX_VENOMOUS_GALES,
+            VenomousGaleWave {
+                owner: caster,
+                team: side,
+                level: level as u8,
+                pos: from,
+                dir,
+                speed_per_tick: per_tick(rules::units(speed)),
+                distance_left: rules::units(range.max(1)),
+                radius,
+                strike_damage,
+                tick_damage,
+                tick_interval,
+                slow_pct,
+                duration,
+                create_wards,
+                hit: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     /// W — Snakebite: unit-target Magical strike + 0.5s periodic Magical DoT over 6s.
     /// L20 talent makes Snakebite undispellable.
-    pub(crate) fn cast_snakebite(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::SNAKEBITE, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_snakebite(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         let reflecting = self.item_wave_c.reflecting;
         if !self.resolve_unit_spell_target(caster, on, Ab::SNAKEBITE, reflecting) {
-            return true;
+            return WENT_OFF;
         }
         let base_dmg = self.lv_int(caster, &SNAKEBITE_V.base_damage, level);
         if base_dmg > 0 {
-            self.push_spell_hit(Some(caster), Ab::SNAKEBITE, on, base_dmg, Dk::Magical);
+            self.magic_hit(caster, Ab::SNAKEBITE, on, base_dmg);
         }
         let dur = self.lv_ticks(caster, &SNAKEBITE_V.duration, level).max(1);
         let interval = self
@@ -137,23 +127,16 @@ impl World {
                 Some(dur),
             );
         }
-        true
+        WENT_OFF
     }
 
     /// E — Plague Ward: summons an immobile, magic-immune ward that inherits Poison Sting at 50%.
-    pub(crate) fn cast_plague_ward(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, to, _)) = self.validate_point_cast(caster, Ab::PLAGUE_WARD, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_plague_ward(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, to, _) = self.point_aimed(cast)?;
         let dur = self.lv_ticks(caster, &PLAGUE_WARD_V.duration, level).max(1);
         self.spawn_plague_ward(caster, clamp_to_map(to), level, dur);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn spawn_plague_ward(
@@ -243,7 +226,7 @@ impl World {
                     usize::from(self.carried_level(caster, Ab::SNAKEBITE).saturating_sub(1)).min(3);
                 let base_dmg = self.lv_int(caster, &SNAKEBITE_V.base_damage, level);
                 if base_dmg > 0 {
-                    self.push_spell_hit(Some(caster), Ab::SNAKEBITE, by, base_dmg, Dk::Magical);
+                    self.magic_hit(caster, Ab::SNAKEBITE, by, base_dmg);
                 }
             }
         }
@@ -305,16 +288,9 @@ impl World {
 
     /// R — Noxious Plague: launches a homing projectile that deals impact damage and infects
     /// the target with a max-HP% DoT and slow aura that spreads on expiry or death.
-    pub(crate) fn cast_noxious_plague(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::NOXIOUS_PLAGUE, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_noxious_plague(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let speed = self
             .lv_int(caster, &NOXIOUS_PLAGUE_V.projectile_speed, level)
             .max(1);
@@ -334,7 +310,7 @@ impl World {
             true,
             true,
         );
-        true
+        WENT_OFF
     }
 
     /// Resolves Noxious Plague projectile arrival (after Linken's/Lotus handling in `tracking.rs`).
@@ -416,14 +392,18 @@ impl World {
         let duration = existing_remaining.unwrap_or(spread.duration).max(1);
         spread.duration = duration;
         self.venomancer.plagues.retain(|p| p.victim != victim);
-        self.remove_modifiers_where(victim, RemovalReason::Replaced, |held| {
-            held.kind.effect_id() == Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
-        });
+        self.remove_effect(
+            victim,
+            RemovalReason::Replaced,
+            Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS,
+        );
         if self.venomancer.plagues.len() >= MAX_NOXIOUS_PLAGUES {
             let oldest = &self.venomancer.plagues[0];
-            self.remove_modifiers_where(oldest.victim, RemovalReason::Replaced, |held| {
-                held.kind.effect_id() == Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
-            });
+            self.remove_effect(
+                oldest.victim,
+                RemovalReason::Replaced,
+                Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS,
+            );
         }
         if let Mk::Periodic { ref mut since, .. } = spread.dot.kind {
             *since = self.tick;
@@ -495,13 +475,7 @@ impl World {
                 }
                 wave.hit.push(other);
                 if wave.strike_damage > 0 {
-                    self.push_spell_hit(
-                        Some(wave.owner),
-                        Ab::VENOMOUS_GALE,
-                        other,
-                        wave.strike_damage,
-                        Dk::Magical,
-                    );
+                    self.magic_hit(wave.owner, Ab::VENOMOUS_GALE, other, wave.strike_damage);
                 }
                 if self.alive(other) {
                     self.apply_ability_mod(

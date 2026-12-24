@@ -6,13 +6,14 @@ use dotaoss_core::{
     cos_str_to_brads, facing_gap, facing_towards, move_towards, per_tick, percent_to_bp,
     point_ahead, point_along, rules,
 };
-use dotaoss_proto::{AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target};
+use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed};
 
 use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
-    GorgonGraspVolley, InstantAttackSpec, MAX_GORGON_GRASPS, MAX_MYSTIC_SNAKES, MAX_STONE_GAZES,
-    MysticSnakeFlight, RemovalReason, Stats, StoneGazeActive, StoneGazeWatcher, World,
+    CastCx, CastResult, GorgonGraspVolley, InstantAttackSpec, MAX_GORGON_GRASPS, MAX_MYSTIC_SNAKES,
+    MAX_STONE_GAZES, MysticSnakeFlight, RemovalReason, Stats, StoneGazeActive, StoneGazeWatcher,
+    WENT_OFF, World, push_bounded,
 };
 use dotaoss_core::heroes::medusa::data::{
     MEDUSA_GORGON_GRASP_V as GORGON_GRASP_V, MEDUSA_MYSTIC_SNAKE_V as MYSTIC_SNAKE_V,
@@ -39,28 +40,23 @@ impl World {
 
     /// Q — Split Shot toggle: enables or disables secondary attack arrows and applies
     /// Split Shot's outgoing attack damage modifier to primary and secondary arrows alike.
-    pub(crate) fn toggle_split_shot(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn toggle_split_shot(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         if self.is_split_shot_active(caster) {
-            self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::MEDUSA_SPLIT_SHOT
-            });
-            return true;
+            self.remove_stat_effect(caster, RemovalReason::Consumed, Ef::MEDUSA_SPLIT_SHOT);
+            return WENT_OFF;
         }
         self.apply_ability_stat_mod(
             caster,
-            Mk::stat_mod(
-                Ef::MEDUSA_SPLIT_SHOT,
-                self.laid_stat(Ef::MEDUSA_SPLIT_SHOT, caster, level).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::MEDUSA_SPLIT_SHOT, caster, level),
             Some(caster),
             Ab::SPLIT_SHOT,
             None,
         );
-        true
+        WENT_OFF
     }
 
     /// Fires secondary Split Shot projectiles on an attack when Split Shot is toggled on
@@ -95,11 +91,7 @@ impl World {
         if arrow_count == 0 {
             return;
         }
-        let expected_mod = Mk::stat_mod(
-            Ef::MEDUSA_SPLIT_SHOT,
-            self.laid_stat(Ef::MEDUSA_SPLIT_SHOT, attacker, level).delta,
-            ModFlags::NONE,
-        );
+        let expected_mod = self.laid_mod(Ef::MEDUSA_SPLIT_SHOT, attacker, level);
         if self.modifiers.get(attacker).is_some_and(|m| {
             m.active().any(|h| {
                 h.kind.effect_id() == Ef::MEDUSA_SPLIT_SHOT
@@ -159,19 +151,12 @@ impl World {
 
     /// W — Mystic Snake: launches a bouncing snake projectile that escalates Magical damage,
     /// steals max-mana% from enemies, optionally petrifies with Shard/Scepter, and returns mana.
-    pub(crate) fn cast_mystic_snake(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::MYSTIC_SNAKE, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_mystic_snake(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let reflected = self.item_wave_c.reflecting;
         self.launch_mystic_snake(caster, uc.target, level, false, reflected);
-        true
+        WENT_OFF
     }
 
     fn launch_mystic_snake(
@@ -293,17 +278,9 @@ impl World {
 
     /// E — Gorgon's Grasp: schedules 3 expanding ground rings dealing Magical burst damage and
     /// applying a Basic-dispellable root + Magical DoT to non-debuff-immune enemies.
-    pub(crate) fn cast_gorgon_grasp(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::GORGON_GRASP, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_gorgon_grasp(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, to, side) = self.point_aimed(cast)?;
         let base_radius = self.lv_int(caster, &GORGON_GRASP_V.radius, level);
         let radius_grow = self.lv_int(caster, &GORGON_GRASP_V.radius_grow, level);
         let spread_pct = self.lv_int(caster, &GORGON_GRASP_V.volley_spread_pct, level);
@@ -324,10 +301,7 @@ impl World {
             .clamp(1, u32::from(u16::MAX)) as u16;
 
         let forward = if from == to {
-            let facing = self
-                .transform
-                .get(caster)
-                .map_or(Angle::default(), |t| t.facing);
+            let facing = self.facing_of(caster);
             point_ahead(to, facing, Fixed::ONE)
         } else {
             to + (to - from)
@@ -338,40 +312,40 @@ impl World {
         for index in 0..volley_count {
             let step = rules::units(offset).scale_pct(spread_pct);
             let center = clamp_to_map(point_along(to, forward, step));
-            if self.medusa.grasps.len() >= MAX_GORGON_GRASPS {
-                self.medusa.grasps.remove(0);
-            }
-            self.medusa.grasps.push(GorgonGraspVolley {
-                owner: caster,
-                team: side,
-                center,
-                base_radius,
-                radius_grow,
-                volleys_left: 1,
-                volleys_done: index,
-                next_volley_in: landing.ticks().clamp(1, u32::from(u16::MAX)) as u16,
-                volley_interval: interval.ticks().clamp(1, u32::from(u16::MAX)) as u16,
-                burst_damage,
-                tick_damage: dps,
-                damage_interval,
-                root_ticks,
-                struck: Default::default(),
-            });
+            push_bounded(
+                &mut self.medusa.grasps,
+                MAX_GORGON_GRASPS,
+                GorgonGraspVolley {
+                    owner: caster,
+                    team: side,
+                    center,
+                    base_radius,
+                    radius_grow,
+                    volleys_left: 1,
+                    volleys_done: index,
+                    next_volley_in: landing.ticks().clamp(1, u32::from(u16::MAX)) as u16,
+                    volley_interval: interval.ticks().clamp(1, u32::from(u16::MAX)) as u16,
+                    burst_damage,
+                    tick_damage: dps,
+                    damage_interval,
+                    root_ticks,
+                    struck: Default::default(),
+                },
+            );
             offset += base_radius + i32::from(index) * radius_grow;
             // Round each landing once, since 250 ms spans 7.5 ticks.
             landing.0 = landing.0.saturating_add(interval.0);
         }
-        true
+        WENT_OFF
     }
 
     /// R — Stone Gaze: grants bonus movement speed and slows/petrifies enemies looking at the
     /// caster (piercing Debuff Immunity).
-    pub(crate) fn cast_stone_gaze(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(side) = self.team.get(caster).copied() else {
-            return false;
-        };
+    pub(crate) fn cast_stone_gaze(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let side = self.team.get(caster).copied()?;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let duration = self.lv_ticks(caster, &STONE_GAZE_V.duration, level).max(1);
         let radius = self.lv_int(caster, &STONE_GAZE_V.radius, level);
@@ -388,32 +362,29 @@ impl World {
 
         self.apply_ability_stat_mod(
             caster,
-            Mk::stat_mod(
-                Ef::STONE_GAZE,
-                self.laid_stat(Ef::STONE_GAZE, caster, level).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::STONE_GAZE, caster, level),
             Some(caster),
             Ab::STONE_GAZE,
             Some(duration),
         );
 
         self.medusa.stone_gazes.retain(|g| g.owner != caster);
-        if self.medusa.stone_gazes.len() >= MAX_STONE_GAZES {
-            self.medusa.stone_gazes.remove(0);
-        }
-        self.medusa.stone_gazes.push(StoneGazeActive {
-            owner: caster,
-            team: side,
-            radius,
-            remaining_ticks: duration,
-            slow_pct,
-            face_ticks_needed,
-            stone_ticks,
-            watchers: Vec::new(),
-            petrified: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.medusa.stone_gazes,
+            MAX_STONE_GAZES,
+            StoneGazeActive {
+                owner: caster,
+                team: side,
+                radius,
+                remaining_ticks: duration,
+                slow_pct,
+                face_ticks_needed,
+                stone_ticks,
+                watchers: Vec::new(),
+                petrified: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     /// Per-tick Medusa update: advances Mystic Snakes, Gorgon's Grasp rings, and Stone Gaze.
@@ -621,13 +592,7 @@ impl World {
             let now_tick = self.tick;
             for enemy in victims.into_iter().filter(|&enemy| g.struck.insert(enemy)) {
                 newly_struck.push((g.owner, g.volleys_done, enemy));
-                self.push_spell_hit(
-                    Some(g.owner),
-                    Ab::GORGON_GRASP,
-                    enemy,
-                    g.burst_damage,
-                    Dk::Magical,
-                );
+                self.magic_hit(g.owner, Ab::GORGON_GRASP, enemy, g.burst_damage);
                 if self.alive(enemy) {
                     self.apply_ability_mod(
                         enemy,
@@ -768,9 +733,7 @@ impl World {
         if full {
             self.medusa.snakes.retain(|s| s.owner != entity);
             self.medusa.grasps.retain(|g| g.owner != entity);
-            self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == Ef::MEDUSA_SPLIT_SHOT
-            });
+            self.remove_effect(entity, RemovalReason::Teardown, Ef::MEDUSA_SPLIT_SHOT);
         }
     }
 }

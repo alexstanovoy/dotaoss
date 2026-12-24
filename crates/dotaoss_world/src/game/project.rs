@@ -4773,10 +4773,10 @@ mod ability_roster_tests {
         )]);
         assert_eq!(own_view(&fixture).queue, [axes], "in melee stance");
 
-        fixture.world.remove_modifiers_where(
+        fixture.world.remove_effect(
             fixture.hero,
             crate::game::RemovalReason::Consumed,
-            |held| held.effect_id() == dotaoss_proto::EffectId::TROLL_MELEE_STANCE,
+            dotaoss_proto::EffectId::TROLL_MELEE_STANCE,
         );
         assert_eq!(button_of(&fixture, AbilityId::WHIRLING_AXES_RANGED), slot);
         assert_eq!(own_view(&fixture).queue, [axes], "back in ranged stance");

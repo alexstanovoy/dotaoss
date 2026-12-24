@@ -11,14 +11,14 @@ use dotaoss_core::{
     facing_towards, move_towards, rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause,
-    Target, UnitKind, Vec2,
+    AbilityId as Ab, Angle, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target, UnitKind,
+    Vec2,
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, GroundWave, IdleState, InstantAttackSpec, OrbFlight, RemovalReason,
-    WavePayload, WaveShape, World,
+    CastCx, CastResult, GroundWave, IdleState, InstantAttackSpec, OrbFlight, RemovalReason,
+    WENT_OFF, WavePayload, WaveShape, World,
 };
 use dotaoss_core::heroes::puck::data::{
     PUCK_DREAM_COIL_V, PUCK_ILLUSORY_ORB_V, PUCK_PHASE_SHIFT_V, PUCK_PUCKISH_V, PUCK_WANING_RIFT_V,
@@ -92,17 +92,15 @@ impl World {
     }
 
     /// Illusory Orb launches toward the first point and bends toward the dragged direction.
-    pub(crate) fn cast_illusory_orb(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_illusory_orb(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let (aim, drag) = match target {
             Target::Pos(at) => (at, None),
             Target::Vector { start, end } => (start, Some(end)),
-            _ => return false,
+            _ => return None,
         };
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::ILLUSORY_ORB, Target::Pos(aim), None)
-        else {
-            return false;
-        };
+        let (from, to, side) =
+            self.validate_point_cast(caster, Ab::ILLUSORY_ORB, Target::Pos(aim), None)?;
         let data = &PUCK_ILLUSORY_ORB_V;
         let base_distance = self.lv_int(caster, &data.max_distance, lvl).max(1);
         let speed = self.lv_int(caster, &data.orb_speed, lvl).max(1);
@@ -145,7 +143,7 @@ impl World {
         wave.vision_radius = self.lv_aoe(caster, &data.orb_vision, lvl);
         self.add_fow_viewer(side, from, wave.vision_radius, vision_ticks);
         self.spawn_ground_wave(heading, side, wave);
-        true
+        WENT_OFF
     }
 
     fn orb_headings(
@@ -155,10 +153,7 @@ impl World {
         to: Vec2,
         drag: Option<Vec2>,
     ) -> (Angle, Angle) {
-        let facing = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let facing = self.facing_of(caster);
         let alt_cast = self.abilities.get(caster).is_some_and(|book| {
             book.slots
                 .iter()
@@ -176,24 +171,17 @@ impl World {
     }
 
     /// D — Ethereal Jaunt: teleports caster to its most recent active Illusory Orb and disjoints.
-    pub(crate) fn cast_ethereal_jaunt(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_ethereal_jaunt(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some((orb, aim)) = self
+        let (orb, aim) = self
             .latest_illusory_orb(caster)
-            .and_then(|orb| Some((orb, self.pos(orb)?)))
-        else {
-            return false;
-        };
-        if self
-            .land_teleport(caster, aim, super::teleport::TeleportKind::Spell)
-            .is_none()
-        {
-            return false;
-        }
+            .and_then(|orb| Some((orb, self.pos(orb)?)))?;
+        self.land_teleport(caster, aim, super::teleport::TeleportKind::Spell)?;
         self.discard(orb);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn latest_illusory_orb(&self, caster: Entity) -> Option<Entity> {
@@ -206,12 +194,9 @@ impl World {
 
     /// W — Waning Rift: short blink (clamped to `max_distance`; stays in place if rooted/leashed)
     /// followed by AoE Magical damage and Silence.
-    pub(crate) fn cast_waning_rift(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some((from, to, _side)) =
-            self.validate_point_cast(caster, Ab::WANING_RIFT, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_waning_rift(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (from, to, _side) = self.point_aimed(cast)?;
         let d = &PUCK_WANING_RIFT_V;
         let max_dist = self.reach_of(caster, self.lv_int(caster, &d.max_distance, lvl));
         let radius = self.lv_int(caster, &d.radius, lvl);
@@ -248,19 +233,16 @@ impl World {
                 Ab::WANING_RIFT,
                 Some(silence_ticks),
             );
-            self.push_spell_hit(Some(caster), Ab::WANING_RIFT, v, dmg, Dk::Magical);
+            self.magic_hit(caster, Ab::WANING_RIFT, v, dmg);
             self.ensure_stats(v);
         }
-        true
+        WENT_OFF
     }
 
     /// E — Phase Shift: begins channeled self-banish, disjoints projectiles immediately,
     /// and with Shard attacks all nearby visible enemies within attack range.
-    pub(crate) fn phase_shift_begins(
-        &mut self,
-        caster: Entity,
-        _target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn phase_shift_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
             return None;
         }
@@ -278,7 +260,7 @@ impl World {
             Ab::PHASE_SHIFT,
             Some(dur),
         );
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     pub(super) fn phase_shift_attack_rider(
@@ -346,22 +328,17 @@ impl World {
 
     /// Ends Phase Shift on cancel, completion, or death.
     pub(crate) fn phase_shift_ends(&mut self, caster: Entity, _target: Target) {
-        if self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::PHASE_SHIFT
-        }) > 0
-        {
+        if self.remove_effect(caster, RemovalReason::Consumed, Ef::PHASE_SHIFT) > 0 {
             self.ensure_stats(caster);
         }
     }
 
     /// Dream Coil hits enemy heroes and tethers each to its own leash modifier.
-    pub(crate) fn cast_dream_coil(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_dream_coil(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let range = self.ability_cast_range(caster, Ab::DREAM_COIL, (lvl + 1) as u8, false);
-        let Some((_, center, _)) =
-            self.validate_point_cast(caster, Ab::DREAM_COIL, target, Some(range))
-        else {
-            return false;
-        };
+        let (_, center, _) =
+            self.validate_point_cast(caster, Ab::DREAM_COIL, target, Some(range))?;
         let data = &PUCK_DREAM_COIL_V;
         let radius = self.lv_int(caster, &data.coil_radius, lvl);
         let tether = DreamCoilTether {
@@ -390,10 +367,10 @@ impl World {
                 },
                 duration,
             );
-            self.push_spell_hit(Some(caster), Ab::DREAM_COIL, victim, damage, Dk::Magical);
+            self.magic_hit(caster, Ab::DREAM_COIL, victim, damage);
             self.ensure_stats(victim);
         }
-        true
+        WENT_OFF
     }
 
     fn add_dream_coil(&mut self, coil: DreamCoilTether, duration: u32) {
@@ -486,13 +463,7 @@ impl World {
             Ab::DREAM_COIL,
             Some(u32::from(coil.break_stun_ticks)),
         );
-        self.push_spell_hit(
-            Some(coil.owner),
-            Ab::DREAM_COIL,
-            coil.target,
-            coil.break_damage,
-            Dk::Magical,
-        );
+        self.magic_hit(coil.owner, Ab::DREAM_COIL, coil.target, coil.break_damage);
         self.ensure_stats(coil.target);
     }
 

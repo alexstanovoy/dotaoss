@@ -26,10 +26,10 @@ use dotaoss_proto::{
 };
 
 use crate::game::{
-    AbilityBook, AbilityState, BAG_SLOTS, BearFetch, BearSlot, Drift, EntangleCounter, Entity,
-    Event, EventVisibility, HeroBodyRole, Inventory, InventoryRole, ItemStack, Landed, Level,
-    MAX_BEAR_SLOTS, MAX_ENTANGLE_COUNTERS, MAX_TRUE_FORMS, Radius, RemovalReason, Seat, Stats,
-    TrueFormRun, UnitOrder, World,
+    AbilityBook, AbilityState, BAG_SLOTS, BearFetch, BearSlot, CastCx, CastResult, Drift,
+    EntangleCounter, Entity, Event, EventVisibility, HeroBodyRole, Inventory, InventoryRole,
+    ItemStack, Landed, Level, MAX_BEAR_SLOTS, MAX_ENTANGLE_COUNTERS, MAX_TRUE_FORMS, Radius,
+    RemovalReason, Seat, Stats, TrueFormRun, UnitOrder, WENT_OFF, World, plain,
 };
 
 /// True Form on derived [`Stats`]: whoever is in it fights at the bear's melee range, losing
@@ -397,15 +397,12 @@ impl World {
             .then_some(RejectReason::Disabled)
     }
 
-    pub(crate) fn cast_summon_lone_druid(&mut self, bear: Entity) -> bool {
-        let Some((druid, at)) = self.stored_druid_ready(bear).zip(self.pos(bear)) else {
-            return false;
-        };
+    pub(crate) fn cast_summon_lone_druid(&mut self, cast: CastCx) -> CastResult {
+        let bear = cast.caster;
+        let (druid, at) = self.stored_druid_ready(bear).zip(self.pos(bear))?;
         self.unstore_druid(bear);
         self.place_bear_beside(druid, at);
-        let Some(stats) = self.stats.get(druid).copied() else {
-            return false;
-        };
+        let stats = self.stats.get(druid).copied()?;
         if let Some(pool) = self.health.get_mut(druid) {
             let pct = SUMMON_DRUID_DATA.value("summon_health_pct").levels[0].int();
             pool.hp = stats.max_hp.scale_pct(pct);
@@ -414,7 +411,7 @@ impl World {
             let pct = SUMMON_DRUID_DATA.value("summon_mana_pct").levels[0].int();
             pool.mana = stats.max_mana.scale_pct(pct);
         }
-        true
+        WENT_OFF
     }
 
     fn unstore_druid(&mut self, bear: Entity) -> Option<Entity> {
@@ -425,9 +422,11 @@ impl World {
             .find(|slot| slot.bear == Some(bear))?;
         slot.stored_since.take()?;
         let druid = slot.druid;
-        self.remove_stat_modifiers_where(druid, RemovalReason::Removed, |held| {
-            held.kind.effect_id() == EffectId::LONE_DRUID_STORED_SPIRIT
-        });
+        self.remove_stat_effect(
+            druid,
+            RemovalReason::Removed,
+            EffectId::LONE_DRUID_STORED_SPIRIT,
+        );
         Some(druid)
     }
 
@@ -456,10 +455,9 @@ impl World {
 
     /// Summon Spirit Bear: a dead bear is made again with its old bag, a living one is
     /// brought back to the druid at full health and mana.
-    pub(crate) fn cast_spirit_bear(&mut self, caster: Entity, _level: usize) -> bool {
-        let Some(from) = self.pos(caster).filter(|_| self.alive(caster)) else {
-            return false;
-        };
+    pub(crate) fn cast_spirit_bear(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let from = self.pos(caster).filter(|_| self.alive(caster))?;
         let spot = clamp_to_map(from + Vec2::from_ints(100, 0));
         match self.spirit_bear_of(caster) {
             Some(bear) => {
@@ -468,12 +466,12 @@ impl World {
             }
             None => {
                 if !self.has_bear_room(caster) {
-                    return false;
+                    return None;
                 }
-                return self.summon_bear(caster, spot);
+                return plain(self.summon_bear(caster, spot));
             }
         }
-        true
+        WENT_OFF
     }
 
     fn has_bear_room(&self, druid: Entity) -> bool {
@@ -651,8 +649,9 @@ impl World {
     }
 
     /// Return: damage neither refuses it nor breaks its channel, whoever dealt it.
-    pub(crate) fn begin_bear_return(&mut self, bear: Entity, _target: Target) -> bool {
-        self.bear_druid(bear).is_some()
+    pub(crate) fn begin_bear_return(&mut self, cast: CastCx) -> CastResult {
+        let bear = cast.caster;
+        plain(self.bear_druid(bear).is_some())
     }
 
     pub(crate) fn bear_return_holds(&mut self, bear: Entity, _target: Target) -> bool {
@@ -860,12 +859,9 @@ impl World {
     }
 
     /// Entangle's active: stacks on the enemies in the area and the druid's empowered attacks.
-    pub(crate) fn cast_entangle(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((_, to, _)) =
-            self.validate_point_cast(caster, AbilityId::LONE_DRUID_ENTANGLE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_entangle(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, to, _) = self.point_aimed(cast)?;
         let data = &LONE_DRUID_ENTANGLE_V;
         let radius = self.lv_int(caster, &data.active_radius, level);
         let on_heroes = if self.has_scepter(caster) {
@@ -874,14 +870,12 @@ impl World {
             self.lv_int(caster, &data.hits_incremented_on_active, level)
         };
         let required = self.lv_int(caster, &data.hits_required, level);
-        let Some(query) = self.ability_area(
+        let query = self.ability_area(
             caster,
             AbilityId::LONE_DRUID_ENTANGLE,
             to,
             Radius::aoe(radius),
-        ) else {
-            return false;
-        };
+        )?;
         for enemy in self.area_targets(query) {
             let stacks = if self.stacks_from_attacks(enemy) {
                 on_heroes
@@ -892,7 +886,7 @@ impl World {
         }
         let ticks = self.lv_ticks(caster, &data.lone_druid_buff_duration, level);
         self.empower_with_entangle(caster, ticks);
-        true
+        WENT_OFF
     }
 
     fn empower_with_entangle(&mut self, caster: Entity, ticks: u32) {
@@ -908,28 +902,28 @@ impl World {
 
     /// Savage Roar: enemy player units around the caster run for their fountain, `bonus_speed`
     /// percent faster (6997: "%ENEMY MOVEMENT SPEED BONUS"; the allied speed is the Shard's).
-    pub(crate) fn cast_savage_roar(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_savage_roar(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.roar(caster, caster, &DRUID_ROAR, level) {
-            return false;
+            return None;
         }
         if let Some(bear) = self.spirit_bear_of(caster) {
             self.roar(caster, bear, &BEAR_ROAR, level);
         }
         self.apply_savage_roar_shard(caster, level);
-        true
+        WENT_OFF
     }
 
     /// The bear's Savage Roar, around the bear, at the druid's rank.
-    pub(crate) fn cast_savage_roar_bear(&mut self, bear: Entity, level: usize) -> bool {
-        let Some(druid) = self.bear_druid(bear) else {
-            return false;
-        };
+    pub(crate) fn cast_savage_roar_bear(&mut self, cast: CastCx) -> CastResult {
+        let (bear, level) = (cast.caster, cast.level);
+        let druid = self.bear_druid(bear)?;
         if !self.roar(druid, bear, &BEAR_ROAR, level) {
-            return false;
+            return None;
         }
         self.roar(druid, druid, &DRUID_ROAR, level);
         self.apply_savage_roar_shard(druid, level);
-        true
+        WENT_OFF
     }
 
     /// Aghanim's Shard Savage Roar: applies a Basic Dispel to Lone Druid (and Spirit Bear) and
@@ -1060,12 +1054,13 @@ impl World {
     }
 
     /// True Form: after the transformation the druid fights in melee for the duration.
-    pub(crate) fn cast_true_form(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_true_form(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster)
             || self.wears_effect(caster, EffectId::LONE_DRUID_TRUE_FORM)
             || self.lone_druid.forms.len() >= MAX_TRUE_FORMS
         {
-            return false;
+            return None;
         }
         let data = &LONE_DRUID_TRUE_FORM_V;
         let changes_at = self.tick + self.lv_ticks(caster, &data.transformation_time, level);
@@ -1087,7 +1082,7 @@ impl World {
             AbilityId::LONE_DRUID_TRUE_FORM,
             Some(ends_at - self.tick),
         );
-        true
+        WENT_OFF
     }
 
     fn change_into_true_form(&mut self, run: TrueFormRun) -> i32 {
@@ -1133,9 +1128,11 @@ impl World {
         if !self.entities.contains(run.druid) {
             return;
         }
-        self.remove_modifiers_where(run.druid, RemovalReason::Removed, |held| {
-            held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM
-        });
+        self.remove_effect(
+            run.druid,
+            RemovalReason::Removed,
+            EffectId::LONE_DRUID_TRUE_FORM,
+        );
         if let Some(hp) = run.added_hp {
             self.change_form_health(run.druid, -hp);
         }
@@ -1172,21 +1169,13 @@ impl World {
     /// Spirit Bear's Aghanim's Shard active: roots and drags an enemy (dealing 5 ticks of
     /// Magical damage and issuing an attack order on normal expiry), roots and drags an ally
     /// without damage, or grabs and carries a rune toward Lone Druid.
-    pub(crate) fn cast_spirit_bear_fetch(
-        &mut self,
-        bear: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(druid) = self.bear_druid(bear) else {
-            return false;
-        };
+    pub(crate) fn cast_spirit_bear_fetch(&mut self, cast: CastCx) -> CastResult {
+        let (bear, level, target) = (cast.caster, cast.level, cast.target);
+        let druid = self.bear_druid(bear)?;
         if !self.bear_has_shard(bear) || !self.alive(bear) {
-            return false;
+            return None;
         }
-        let Some(bear_pos) = self.pos(bear) else {
-            return false;
-        };
+        let bear_pos = self.pos(bear)?;
         let duration = self
             .lv_ticks(bear, &LONE_DRUID_SPIRIT_BEAR_FETCH_V.duration, level)
             .max(1);
@@ -1223,24 +1212,21 @@ impl World {
                     bear_prev: bear_pos,
                 });
             }
-            return true;
+            return WENT_OFF;
         }
 
-        let Some(cast) =
-            self.validate_unit_cast(bear, AbilityId::SPIRIT_BEAR_FETCH, target, None, false)
-        else {
-            return false;
-        };
-        if cast.target == bear
-            || cast.target == druid
+        let aimed =
+            self.validate_unit_cast(bear, AbilityId::SPIRIT_BEAR_FETCH, target, None, false)?;
+        if aimed.target == bear
+            || aimed.target == druid
             || self
                 .kind
-                .get(cast.target)
+                .get(aimed.target)
                 .is_some_and(|&k| matches!(k, UnitKind::Roshan | UnitKind::Tormentor))
         {
-            return false;
+            return None;
         }
-        let is_enemy = self.team.get(cast.target) != Some(&cast.side);
+        let is_enemy = self.team.get(aimed.target) != Some(&aimed.side);
         self.end_bear_fetch_for(bear, false);
         self.apply_ability_mod(
             bear,
@@ -1249,11 +1235,11 @@ impl World {
             AbilityId::SPIRIT_BEAR_FETCH,
             Some(duration),
         );
-        if is_enemy && self.blocks_instant_effect(cast.target, false) {
-            return true;
+        if is_enemy && self.blocks_instant_effect(aimed.target, false) {
+            return WENT_OFF;
         }
         self.apply_ability_mod(
-            cast.target,
+            aimed.target,
             ModifierKind::state(EffectId::SPIRIT_BEAR_FETCH, ModFlags::NONE),
             Some(bear),
             AbilityId::SPIRIT_BEAR_FETCH,
@@ -1268,13 +1254,7 @@ impl World {
             let total_ticks = (duration / tick_interval).max(1);
             let per_tick = total_damage / total_ticks as i32;
             // Dota 7.42a deals the first tick immediately on cast landing (5 ticks: 0, 0.5, 1, 1.5, 2s).
-            self.push_spell_hit(
-                Some(bear),
-                AbilityId::SPIRIT_BEAR_FETCH,
-                cast.target,
-                per_tick,
-                DamageKind::Magical,
-            );
+            self.magic_hit(bear, AbilityId::SPIRIT_BEAR_FETCH, aimed.target, per_tick);
             (
                 u8::try_from(total_ticks.saturating_sub(1)).unwrap_or(0),
                 per_tick,
@@ -1287,7 +1267,7 @@ impl World {
             self.lone_druid.fetches.push(BearFetch {
                 bear,
                 druid,
-                target: cast.target,
+                target: aimed.target,
                 is_rune: false,
                 is_enemy,
                 ends_at: self.tick.saturating_add(duration),
@@ -1300,7 +1280,7 @@ impl World {
                 bear_prev: bear_pos,
             });
         }
-        true
+        WENT_OFF
     }
 
     fn fetch_rune_target(&self, bear: Entity, target: Target) -> Option<Entity> {
@@ -1411,9 +1391,11 @@ impl World {
 
     fn finish_bear_fetch(&mut self, fetch: BearFetch, normal_expiry: bool) {
         if self.entities.contains(fetch.bear) {
-            self.remove_modifiers_where(fetch.bear, RemovalReason::Removed, |held| {
-                held.kind.effect_id() == EffectId::SPIRIT_BEAR_FETCH_SELF
-            });
+            self.remove_effect(
+                fetch.bear,
+                RemovalReason::Removed,
+                EffectId::SPIRIT_BEAR_FETCH_SELF,
+            );
         }
         if fetch.is_rune {
             if let Some(rune) = self.rune.get_mut(fetch.target) {
@@ -1464,12 +1446,11 @@ impl World {
                 continue;
             }
             if fetch.is_enemy && fetch.ticks_left > 0 && self.tick >= fetch.next_damage_at {
-                self.push_spell_hit(
-                    Some(fetch.bear),
+                self.magic_hit(
+                    fetch.bear,
                     AbilityId::SPIRIT_BEAR_FETCH,
                     fetch.target,
                     fetch.damage_per_tick,
-                    DamageKind::Magical,
                 );
                 let slot = &mut self.lone_druid.fetches[index];
                 slot.ticks_left -= 1;
@@ -1600,9 +1581,11 @@ impl World {
         if held.unwrap_or(0) == want {
             return;
         }
-        self.remove_modifiers_where(unit, RemovalReason::Removed, |held| {
-            held.kind.effect_id() == EffectId::LONE_DRUID_SPIRIT_LINK_SPEED
-        });
+        self.remove_effect(
+            unit,
+            RemovalReason::Removed,
+            EffectId::LONE_DRUID_SPIRIT_LINK_SPEED,
+        );
         if want > 0 {
             let kind = ModifierKind::stat_mod(
                 EffectId::LONE_DRUID_SPIRIT_LINK_SPEED,

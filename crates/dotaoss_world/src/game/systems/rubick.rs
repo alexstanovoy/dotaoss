@@ -13,8 +13,8 @@ use crate::engine::Entity;
 use crate::game::area::{AreaQuery, Pierce, Prefer};
 use crate::game::carriers::Carrier;
 use crate::game::{
-    FadeBoltChain, MAX_FADE_BOLT_HITS, MAX_FADE_BOLTS, MAX_TELEKINESIS_LIFTS, RemovalReason,
-    TelekinesisLift, UnitCast, World,
+    CastCx, CastResult, FadeBoltChain, MAX_FADE_BOLT_HITS, MAX_FADE_BOLTS, MAX_TELEKINESIS_LIFTS,
+    RemovalReason, TelekinesisLift, UnitCast, WENT_OFF, World, plain, push_bounded,
 };
 
 const fn telekinesis_stun(effect: Ef) -> dotaoss_core::DeltaModifier {
@@ -24,17 +24,11 @@ const fn telekinesis_stun(effect: Ef) -> dotaoss_core::DeltaModifier {
 impl World {
     /// Q — Telekinesis: holds the target aloft, then drops it where Telekinesis Land aimed. With
     /// Aghanim's Shard it also throws the caster or an ally, after `shard_teammate_throw_delay`.
-    pub(crate) fn cast_telekinesis(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((on, friendly)) = self.telekinesis_target(caster, target) else {
-            return false;
-        };
+    pub(crate) fn cast_telekinesis(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (on, friendly) = self.telekinesis_target(caster, target)?;
         let (Some(&side), Some(origin)) = (self.team.get(caster), self.pos(on)) else {
-            return false;
+            return None;
         };
         let data = &RUBICK_TELEKINESIS_V;
         let lift = if friendly {
@@ -50,11 +44,9 @@ impl World {
             0
         };
         let max_land = self.lv_int(caster, &data.max_land_distance, level);
-        self.remove_modifiers_where(on, RemovalReason::Replaced, |held| {
-            held.kind.effect_id() == Ef::TELEKINESIS
-        });
+        self.remove_effect(on, RemovalReason::Replaced, Ef::TELEKINESIS);
         if self.rubick.lifts.len() >= MAX_TELEKINESIS_LIFTS {
-            return false;
+            return None;
         }
         let lift = TelekinesisLift {
             caster,
@@ -77,7 +69,7 @@ impl World {
             Ab::TELEKINESIS,
             Some(lift_ticks),
         );
-        true
+        WENT_OFF
     }
 
     /// The unit a Telekinesis cast lifts, and whether it is the caster or an ally.
@@ -107,13 +99,15 @@ impl World {
 
     /// Telekinesis Land: moves the landing of the caster's lift of another unit, at most
     /// `max_land_distance` from where it was lifted.
-    pub(crate) fn cast_telekinesis_land(&mut self, caster: Entity, target: Target) -> bool {
-        self.aim_telekinesis_landing(caster, target, false)
+    pub(crate) fn cast_telekinesis_land(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
+        plain(self.aim_telekinesis_landing(caster, target, false))
     }
 
     /// Telekinesis Land Self: the same for a caster that threw itself.
-    pub(crate) fn cast_telekinesis_land_self(&mut self, caster: Entity, target: Target) -> bool {
-        self.aim_telekinesis_landing(caster, target, true)
+    pub(crate) fn cast_telekinesis_land_self(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
+        plain(self.aim_telekinesis_landing(caster, target, true))
     }
 
     fn aim_telekinesis_landing(&mut self, caster: Entity, target: Target, own: bool) -> bool {
@@ -196,26 +190,21 @@ impl World {
     }
 
     /// W — Fade Bolt: strikes the target, then jumps between nearby enemies, each once.
-    pub(crate) fn cast_fade_bolt(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::FADE_BOLT, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_fade_bolt(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(caster, uc.target, Ab::FADE_BOLT, true)
         {
-            return true;
+            return WENT_OFF;
         }
         self.throw_fade_bolt(caster, level, uc, true);
-        true
+        WENT_OFF
     }
 
     /// Dota 7.42a: a spell block keeps the bolt off its wearer alone, and it jumps on from there.
-    pub(crate) fn bounce_blocked_fade_bolt(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) {
+    pub(crate) fn bounce_blocked_fade_bolt(&mut self, cast: CastCx) {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if let Some(uc) = self.validate_unit_cast(caster, Ab::FADE_BOLT, target, None, false) {
             self.throw_fade_bolt(caster, level, uc, false);
         }
@@ -248,10 +237,7 @@ impl World {
             chain.hit.push(uc.target);
             chain.damage = chain.damage * (100 - chain.jump_cut_pct) / 100;
         }
-        if self.rubick.fade_bolts.len() >= MAX_FADE_BOLTS {
-            self.rubick.fade_bolts.remove(0);
-        }
-        self.rubick.fade_bolts.push(chain);
+        push_bounded(&mut self.rubick.fade_bolts, MAX_FADE_BOLTS, chain);
     }
 
     fn strike_fade_bolt(&mut self, chain: &mut FadeBoltChain, victim: Entity) {

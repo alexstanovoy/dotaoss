@@ -158,7 +158,16 @@ mod clinkz {
         grant_shard(&mut f.world, f.hero);
         let target = Target::Pos(f.pos(f.foe));
         for _ in 0..=MAX_BARRAGE_WAVES {
-            assert!(f.world.cast_burning_barrage(f.hero, 0, target));
+            assert!(
+                f.world
+                    .cast_burning_barrage(crate::game::CastCx::at_level(
+                        f.hero,
+                        dotaoss_proto::AbilityId::BURNING_BARRAGE,
+                        0,
+                        target
+                    ))
+                    .is_some()
+            );
             assert!(f.world.burning_barrage_holds(f.hero, target));
         }
         assert_eq!(f.world.clinkz.waves.len(), MAX_BARRAGE_WAVES);
@@ -173,9 +182,27 @@ mod clinkz {
         grant_scepter(&mut f.world, f.hero);
         let target = Target::Pos(f.pos(f.foe));
         for _ in 0..MAX_BURNING_ARMIES {
-            assert!(f.world.cast_burning_army(f.hero, 0, target));
+            assert!(
+                f.world
+                    .cast_burning_army(crate::game::CastCx::at_level(
+                        f.hero,
+                        dotaoss_proto::AbilityId::BURNING_ARMY,
+                        0,
+                        target
+                    ))
+                    .is_some()
+            );
         }
-        assert!(!f.world.cast_burning_army(f.hero, 0, target));
+        assert!(
+            f.world
+                .cast_burning_army(crate::game::CastCx::at_level(
+                    f.hero,
+                    dotaoss_proto::AbilityId::BURNING_ARMY,
+                    0,
+                    target
+                ))
+                .is_none()
+        );
         assert_eq!(f.world.clinkz.armies.len(), MAX_BURNING_ARMIES);
     }
 }
@@ -257,7 +284,13 @@ mod enchantress {
         f.world.settle();
         assert!(
             f.world
-                .cast_enchant(f.hero, 3, Target::Unit(wire_id(neutral)))
+                .cast_enchant(crate::game::CastCx::at_level(
+                    f.hero,
+                    dotaoss_proto::AbilityId::ENCHANT,
+                    3,
+                    Target::Unit(wire_id(neutral))
+                ))
+                .is_some()
         );
         assert!(!f.world.entities.contains(radiant[0]));
         assert!(
@@ -299,7 +332,16 @@ mod lone_druid {
         let bodies = fx.world.entities.len();
         fx.world.seats[0].unit = None;
         full_mana(&mut fx.world, fx.hero);
-        assert!(!fx.world.cast_spirit_bear(fx.hero, 0));
+        assert!(
+            fx.world
+                .cast_spirit_bear(crate::game::CastCx::at_level(
+                    fx.hero,
+                    dotaoss_proto::AbilityId::SPIRIT_BEAR,
+                    0,
+                    dotaoss_proto::Target::None
+                ))
+                .is_none()
+        );
         assert_eq!(fx.world.entities.len(), bodies);
         assert!(fx.world.lone_druid.bears.is_empty());
     }

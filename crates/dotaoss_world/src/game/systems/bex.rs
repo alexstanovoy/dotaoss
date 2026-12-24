@@ -27,8 +27,8 @@ use dotaoss_proto::{
 use super::cadence::{beats, period_of_ms};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    Hit, IdleState, Landed, Modifier, ModifierExtra, PushKind, RemovalReason, StatBonus, Stats,
-    UnitOrder, World, wire_id,
+    CastCx, CastResult, Hit, IdleState, Landed, Modifier, ModifierExtra, PushKind, RemovalReason,
+    StatBonus, Stats, UnitOrder, WENT_OFF, World, wire_id,
 };
 
 const MAX_MADNESS: usize = 64;
@@ -304,7 +304,7 @@ impl World {
 
     fn aim_dir(&self, u: Entity, from: Vec2, to: Vec2) -> Angle {
         if to == from {
-            self.transform.get(u).map_or(Angle::default(), |t| t.facing)
+            self.facing_of(u)
         } else {
             facing_towards(from, to)
         }
@@ -425,9 +425,9 @@ impl World {
         self.spawn_timed_summon(c, ab, def, spot, dur.max(1), None, cap)
     }
 
-    fn magic_hit(&mut self, c: Entity, ab: Ab, v: Entity, dmg: i32) {
+    fn bex_hit(&mut self, c: Entity, ab: Ab, v: Entity, dmg: i32) {
         if dmg > 0 {
-            self.push_spell_hit(Some(c), ab, v, dmg, Dk::Magical);
+            self.magic_hit(c, ab, v, dmg);
         }
     }
 
@@ -539,19 +539,13 @@ impl World {
             magic_resist_bp: mr_bp.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
             ..Default::default()
         });
-        self.remove_modifiers_where(v, RemovalReason::Replaced, |m| {
-            m.kind.effect_id() == Ef::BEX_MADNESS_TRACKER
-        });
+        self.remove_effect(v, RemovalReason::Replaced, Ef::BEX_MADNESS_TRACKER);
         self.put_modifier(v, held);
     }
 
     fn trigger_madness_debuff(&mut self, c: Entity, v: Entity) {
         let base = self.lv_ticks(c, &MADNESS.debuff_duration, 0).max(1);
-        let kind = Mk::stat_mod(
-            Ef::BEX_MADNESS_DEBUFF,
-            self.laid_stat(Ef::BEX_MADNESS_DEBUFF, c, 0).delta,
-            ModFlags::NONE,
-        );
+        let kind = self.laid_mod(Ef::BEX_MADNESS_DEBUFF, c, 0);
         self.cancel_action(v);
         if let Some(o) = self.orders.get_mut(v) {
             (o.current, o.pending) = (UnitOrder::Stand, None);
@@ -625,17 +619,9 @@ impl World {
     // Q — Cosmic Horrors (`bex_cosmic_horrors`)
     // -------------------------------------------------------------------------
 
-    pub(crate) fn cast_bex_cosmic_horrors(
-        &mut self,
-        c: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, raw_to, _)) =
-            self.validate_point_cast(c, Ab::BEX_COSMIC_HORRORS, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_bex_cosmic_horrors(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level);
+        let (from, raw_to, _) = self.point_aimed(cast)?;
         let min_r = self.lv_int(c, &HORRORS.min_range, lvl);
         let to = if from.within(raw_to, rules::units(min_r)) {
             clamp_to_map(point_ahead(
@@ -666,7 +652,7 @@ impl World {
                 },
             },
         );
-        true
+        WENT_OFF
     }
 
     fn detonate_horror_glob(&mut self, c: Entity, lvl: usize, from: Vec2, to: Vec2) {
@@ -693,7 +679,7 @@ impl World {
         };
 
         for v in self.enemies_in(side, to, r, true) {
-            self.magic_hit(c, Ab::BEX_COSMIC_HORRORS, v, dmg);
+            self.bex_hit(c, Ab::BEX_COSMIC_HORRORS, v, dmg);
             self.apply_bex_madness(c, v, mad * 1000, false);
             self.put_resisted(
                 v,
@@ -868,26 +854,19 @@ impl World {
     // W — Eldritch Grasp (`bex_eldritch_grasp`)
     // -------------------------------------------------------------------------
 
-    pub(crate) fn cast_bex_eldritch_grasp(
-        &mut self,
-        c: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_bex_eldritch_grasp(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, target) = (cast.caster, cast.level, cast.target);
         let Target::Unit(id) = target else {
-            return false;
+            return None;
         };
-        let Some(ally) = self
+        let ally = self
             .of_wire(id)
-            .filter(|&u| self.alive(u) && !self.foes(c, u))
-        else {
-            return false;
-        };
+            .filter(|&u| self.alive(u) && !self.foes(c, u))?;
         let (Some(pos), Some(side)) = (self.pos(ally), self.team.get(c).copied()) else {
-            return false;
+            return None;
         };
         if !self.alive(c) {
-            return false;
+            return None;
         }
 
         let total = self.lv_ticks(c, &GRASP.duration, lvl).max(1) as u16;
@@ -899,7 +878,7 @@ impl World {
         let mut victims = self.enemies_in(side, pos, range, false);
         victims.truncate(MAX_GRASP_VICTIMS);
         if victims.is_empty() {
-            return true;
+            return WENT_OFF;
         }
         self.put_tag(
             ally,
@@ -934,17 +913,16 @@ impl World {
                 victims,
             },
         );
-        true
+        WENT_OFF
     }
 
     // -------------------------------------------------------------------------
     // E — Shriek (`bex_shriek` & `bex_shriek_stop`)
     // -------------------------------------------------------------------------
 
-    pub(crate) fn cast_bex_shriek(&mut self, c: Entity, lvl: usize, target: Target) -> bool {
-        let Some(from) = self.pos(c).filter(|_| self.alive(c)) else {
-            return false;
-        };
+    pub(crate) fn cast_bex_shriek(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, target) = (cast.caster, cast.level, cast.target);
+        let from = self.pos(c).filter(|_| self.alive(c))?;
         let radial = self.is_bex_howling_mass(c);
         let facing = if radial {
             self.aim_dir(c, from, from)
@@ -977,16 +955,17 @@ impl World {
                 swap: SlotSwap::default(),
             },
         );
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn cast_bex_shriek_stop(&mut self, c: Entity) -> bool {
+    pub(crate) fn cast_bex_shriek_stop(&mut self, cast: CastCx) -> CastResult {
+        let c = cast.caster;
         if !self.is_bex_shrieking(c) {
-            return false;
+            return None;
         }
         self.clear_ef(c, Ef::BEX_SHRIEK);
         self.clear_ef(c, Ef::BEX_SHRIEK_RADIAL);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn end_bex_shriek(&mut self, c: Entity) {
@@ -999,10 +978,9 @@ impl World {
     // R — The Howling Mass (`bex_howling_mass`) & Engorge (`bex_engorge`)
     // -------------------------------------------------------------------------
 
-    pub(crate) fn cast_bex_howling_mass(&mut self, c: Entity, lvl: usize) -> bool {
-        let Some(pos) = self.pos(c).filter(|_| self.alive(c)) else {
-            return false;
-        };
+    pub(crate) fn cast_bex_howling_mass(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level);
+        let pos = self.pos(c).filter(|_| self.alive(c))?;
         if self.is_bex_howling_mass(c) {
             self.end_bex_howling_mass(c);
         }
@@ -1029,9 +1007,7 @@ impl World {
             barrier_maximum: shield,
             ..Default::default()
         });
-        self.remove_modifiers_where(c, RemovalReason::Replaced, |m| {
-            m.kind.effect_id() == Ef::BEX_HOWLING_MASS
-        });
+        self.remove_effect(c, RemovalReason::Replaced, Ef::BEX_HOWLING_MASS);
         self.put_modifier(c, m_mod);
         if self.lv_int(c, &MASS.horror_release_threshold, lvl) > 0 {
             self.put_tag(
@@ -1065,7 +1041,7 @@ impl World {
                 swap: SlotSwap::default(),
             },
         );
-        true
+        WENT_OFF
     }
 
     pub(crate) fn end_bex_howling_mass(&mut self, c: Entity) {
@@ -1088,21 +1064,19 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_bex_engorge(&mut self, c: Entity) -> bool {
-        let Some(lvl) = self
+    pub(crate) fn cast_bex_engorge(&mut self, cast: CastCx) -> CastResult {
+        let c = cast.caster;
+        let lvl = self
             .bex
             .howling_masses
             .iter()
             .find(|m| m.caster == c)
-            .map(|m| m.lvl)
-        else {
-            return false;
-        };
+            .map(|m| m.lvl)?;
         let (Some(pos), Some(side)) = (self.pos(c), self.team.get(c).copied()) else {
-            return false;
+            return None;
         };
         if !self.alive(c) {
-            return false;
+            return None;
         }
 
         let radius = self.ability_reach(c, Ab::BEX_ENGORGE, self.lv_int(c, &ENGORGE.radius, lvl));
@@ -1128,7 +1102,7 @@ impl World {
             self.put_tag(v, c, Ab::BEX_ENGORGE, Ef::BEX_ENGORGE_VICTIM, None);
             self.place_unit(v, pos, RelocationCause::Forced);
         }
-        let move_dir = self.transform.get(c).map_or(Angle::default(), |t| t.facing);
+        let move_dir = self.facing_of(c);
         push_capped(
             &mut self.bex.engorges,
             MAX_ENGORGES,
@@ -1140,7 +1114,7 @@ impl World {
                 move_dir,
             },
         );
-        true
+        WENT_OFF
     }
 
     fn extend_howling_mass(&mut self, c: Entity, extra: u16, bonus_barrier: i32) {
@@ -1240,7 +1214,7 @@ impl World {
         push.kind = PushKind::Displace;
         self.start_forced_motion(v, push);
         if !self.is_debuff_immune(v) {
-            self.magic_hit(
+            self.bex_hit(
                 c,
                 Ab::BEX_ENGORGE,
                 v,
@@ -1259,13 +1233,12 @@ impl World {
     // D (Scepter) — Tendril from Beyond (`bex_tendril` & `bex_tendril_strike`)
     // -------------------------------------------------------------------------
 
-    pub(crate) fn cast_bex_tendril(&mut self, c: Entity, target: Target) -> bool {
+    pub(crate) fn cast_bex_tendril(&mut self, cast: CastCx) -> CastResult {
+        let c = cast.caster;
         if !self.has_scepter(c) {
-            return false;
+            return None;
         }
-        let Some((from, to, _)) = self.validate_point_cast(c, Ab::BEX_TENDRIL, target, None) else {
-            return false;
-        };
+        let (from, to, _) = self.point_aimed(cast)?;
         let spd = self.lv_int(c, &TENDRIL.spawn_projectile_speed, 0).max(1);
         let dist =
             (isqrt64((to - from).length_squared()) / i64::from(Fixed::from_int(1).raw)) as i32;
@@ -1279,13 +1252,12 @@ impl World {
                 kind: BexPendingKind::Tendril { dest: to },
             },
         );
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn cast_bex_tendril_strike(&mut self, c: Entity, target: Target) -> bool {
-        let Some(origin) = self.pos(c) else {
-            return false;
-        };
+    pub(crate) fn cast_bex_tendril_strike(&mut self, cast: CastCx) -> CastResult {
+        let (c, target) = (cast.caster, cast.target);
+        let origin = self.pos(c)?;
         let aim = self.target_pos(target).unwrap_or(origin);
         let owner = self
             .bex
@@ -1294,7 +1266,7 @@ impl World {
             .find(|t| t.unit == c)
             .map_or(c, |t| t.caster);
         self.execute_tendril_strike(c, owner, aim);
-        true
+        WENT_OFF
     }
 
     fn spawn_tendril(&mut self, c: Entity, dest: Vec2) {
@@ -1378,7 +1350,7 @@ impl World {
             .collect();
         for v in victims {
             // The tendril strikes with its own spell amplification, which it has none of.
-            self.magic_hit(tendril, Ab::BEX_TENDRIL, v, dmg);
+            self.bex_hit(tendril, Ab::BEX_TENDRIL, v, dmg);
             self.apply_bex_madness(owner, v, mad * 1000, false);
             self.put_resisted(
                 v,
@@ -1569,7 +1541,7 @@ impl World {
         }
         let magic = self.lv_int(c, &MADNESS.bonus_magic_damage, 0);
         if magic > 0 {
-            self.magic_hit(c, Ab::BEX_MADNESS, target, magic);
+            self.bex_hit(c, Ab::BEX_MADNESS, target, magic);
         }
         if target != v && !self.foes(v, target) {
             self.apply_bex_madness(
@@ -1793,7 +1765,7 @@ impl World {
             / i64::from(count)) as i32;
         for &v in &g.victims {
             if self.alive(v) {
-                self.magic_hit(g.caster, Ab::BEX_ELDRITCH_GRASP, v, dmg);
+                self.bex_hit(g.caster, Ab::BEX_ELDRITCH_GRASP, v, dmg);
                 self.apply_bex_madness(g.caster, v, mad, false);
             }
         }
@@ -1876,7 +1848,7 @@ impl World {
         if !arrived {
             return;
         }
-        self.magic_hit(
+        self.bex_hit(
             p.caster,
             Ab::BEX_ELDRITCH_GRASP,
             p.victim,
@@ -1996,7 +1968,7 @@ impl World {
             );
             let damage = base * (100 - pen) / 100;
             for v in self.enemies_in(side, origin, radius, false) {
-                self.magic_hit(c, Ab::BEX_SHRIEK, v, damage);
+                self.bex_hit(c, Ab::BEX_SHRIEK, v, damage);
                 self.apply_bex_madness(c, v, madness_milli, false);
             }
             return;
@@ -2061,7 +2033,7 @@ impl World {
                 if w.hit.len() < MAX_WAVE_HITS {
                     w.hit.push(v);
                 }
-                self.magic_hit(w.caster, Ab::BEX_SHRIEK, v, w.damage);
+                self.bex_hit(w.caster, Ab::BEX_SHRIEK, v, w.damage);
                 self.apply_bex_madness(w.caster, v, w.madness_milli, false);
             }
             if w.dist_traveled < w.max_dist {
@@ -2268,7 +2240,7 @@ impl World {
         let mad =
             (i64::from(self.lv_int(c, &MASS.madness_per_second, l)) * i64::from(rate_ms)) as i32;
         for v in self.enemies_in(side, pos, radius, false) {
-            self.magic_hit(c, Ab::BEX_HOWLING_MASS, v, dmg);
+            self.bex_hit(c, Ab::BEX_HOWLING_MASS, v, dmg);
             self.apply_bex_madness(c, v, mad, false);
         }
     }

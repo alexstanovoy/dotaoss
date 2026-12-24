@@ -6,17 +6,18 @@ use dotaoss_core::{
     percent_to_bp, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
 };
 
 use super::cadence::period_of;
 use super::cast_helpers::WallRun;
 use crate::engine::Entity;
 use crate::game::{
-    CooldownAdjust, GroundZone, IllusionLifetime, IllusionSpec, MAX_DARK_SEER_ILLUSIONS_PER_OWNER,
-    MAX_PENDING_PUNCH_ILLUSIONS, MAX_PUNCH_SAMPLES, MAX_PUNCH_TRAILS, MAX_SURGE_TRAILS,
-    MAX_VACUUM_PULLS, MAX_WALLS, MAX_WALLS_PER_OWNER, PendingPunchIllusion, PunchSample,
-    PunchTrail, RemovalReason, ReplicaWall, SurgeTrail, VacuumPull, World, ZoneDef,
+    CastCx, CastResult, GroundZone, IllusionLifetime, IllusionSpec,
+    MAX_DARK_SEER_ILLUSIONS_PER_OWNER, MAX_PENDING_PUNCH_ILLUSIONS, MAX_PUNCH_SAMPLES,
+    MAX_PUNCH_TRAILS, MAX_SURGE_TRAILS, MAX_VACUUM_PULLS, MAX_WALLS, MAX_WALLS_PER_OWNER,
+    PendingPunchIllusion, PunchSample, PunchTrail, RemovalReason, ReplicaWall, SurgeTrail,
+    VacuumPull, WENT_OFF, World, ZoneDef, push_bounded,
 };
 use dotaoss_core::heroes::dark_seer::data::{
     DARK_SEER_AGGRANDIZE_V as AGGRANDIZE_V, DARK_SEER_ION_SHELL_V as ION_SHELL_V,
@@ -62,10 +63,9 @@ impl World {
 
     /// Q — Vacuum: pulls non-BKB enemies to the target center over `duration`, destroys trees
     /// within `radius_tree`, and deals Magical damage (hits BKB'd enemies mitigated by MR).
-    pub(crate) fn cast_vacuum(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((_, to, _)) = self.validate_point_cast(caster, Ab::VACUUM, target, None) else {
-            return false;
-        };
+    pub(crate) fn cast_vacuum(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, to, _) = self.point_aimed(cast)?;
         let radius = self.lv_int(caster, &VACUUM_V.radius, level);
         let duration = self
             .lv_ticks(caster, &VACUUM_V.duration, level)
@@ -87,35 +87,32 @@ impl World {
                     Some(duration.saturating_add(1)),
                 );
                 self.dark_seer.pulls.retain(|p| p.victim != victim);
-                if self.dark_seer.pulls.len() >= MAX_VACUUM_PULLS {
-                    self.dark_seer.pulls.remove(0);
-                }
-                self.dark_seer.pulls.push(VacuumPull {
-                    owner: caster,
-                    victim,
-                    center: to,
-                    remaining_ticks: duration as u16,
-                    damage,
-                });
+                push_bounded(
+                    &mut self.dark_seer.pulls,
+                    MAX_VACUUM_PULLS,
+                    VacuumPull {
+                        owner: caster,
+                        victim,
+                        center: to,
+                        remaining_ticks: duration as u16,
+                        damage,
+                    },
+                );
                 self.forget_walk(victim);
                 self.ensure_stats(victim);
             } else {
                 // Debuff-immune enemies are not pulled, but still take mitigated Magical damage.
-                self.push_spell_hit(Some(caster), Ab::VACUUM, victim, damage, Dk::Magical);
+                self.magic_hit(caster, Ab::VACUUM, victim, damage);
             }
         }
-        true
+        WENT_OFF
     }
 
     /// W — Ion Shell: places a periodic damaging aura on an allied or enemy hero/creep.
     /// With L25 Right talent, holds 2 charges.
-    pub(crate) fn cast_ion_shell(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let uc = self.validate_unit_cast(caster, Ab::ION_SHELL, target, None, false)?;
+    pub(crate) fn cast_ion_shell(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let cd = self.consume_ability_charge(caster, Ab::ION_SHELL)?;
         let dps = self.lv_int(caster, &ION_SHELL_V.damage_per_second, level);
         let interval = self
@@ -166,30 +163,24 @@ impl World {
             if victim == bearer {
                 continue;
             }
-            self.push_spell_hit(Some(caster), Ab::ION_SHELL, victim, pulse_dmg, Dk::Magical);
+            self.magic_hit(caster, Ab::ION_SHELL, victim, pulse_dmg);
         }
     }
 
     /// E — Surge: grants an allied unit (or allies in 350 AoE with L25 Left talent) unslowable
     /// haste (550 move speed floor) and phased movement. With Aghanim's Shard, leaves a damaging
     /// and slowing trail behind surged units.
-    pub(crate) fn cast_surge(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_surge(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let aoe = self.lv_int(caster, &SURGE_V.aoe_radius, level);
         let (center, side, primary) = match target {
             Target::Pos(_) if aoe > 0 => {
-                let Some((_, center, side)) =
-                    self.validate_point_cast(caster, Ab::SURGE, target, None)
-                else {
-                    return false;
-                };
+                let (_, center, side) = self.point_aimed(cast)?;
                 (center, side, None)
             }
             _ => {
-                let Some(cast) = self.validate_unit_cast(caster, Ab::SURGE, target, None, false)
-                else {
-                    return false;
-                };
-                (cast.to, cast.side, Some(cast.target))
+                let aimed = self.unit_aimed(cast)?;
+                (aimed.to, aimed.side, Some(aimed.target))
             }
         };
         let dur = self.lv_ticks(caster, &SURGE_V.duration, level).max(1);
@@ -225,26 +216,27 @@ impl World {
                 && let Some(pos) = self.pos(ally)
             {
                 self.dark_seer.surge_trails.retain(|t| t.unit != ally);
-                if self.dark_seer.surge_trails.len() >= MAX_SURGE_TRAILS {
-                    self.dark_seer.surge_trails.remove(0);
-                }
-                self.dark_seer.surge_trails.push(SurgeTrail {
-                    owner: caster,
-                    team: side,
-                    unit: ally,
-                    last_pos: pos,
-                    // The first puddle comes half a step out.
-                    dist_accum: rules::units(SURGE_TRAIL_STEP) / Fixed::from_int(2),
-                    trail_radius: trail_r,
-                    trail_duration: trail_dur,
-                    trail_slow_pct: trail_slow,
-                    trail_pulse_dmg,
-                    trail_interval,
-                    remaining_ticks: dur.min(u32::from(u16::MAX)) as u16,
-                });
+                push_bounded(
+                    &mut self.dark_seer.surge_trails,
+                    MAX_SURGE_TRAILS,
+                    SurgeTrail {
+                        owner: caster,
+                        team: side,
+                        unit: ally,
+                        last_pos: pos,
+                        // The first puddle comes half a step out.
+                        dist_accum: rules::units(SURGE_TRAIL_STEP) / Fixed::from_int(2),
+                        trail_radius: trail_r,
+                        trail_duration: trail_dur,
+                        trail_slow_pct: trail_slow,
+                        trail_pulse_dmg,
+                        trail_interval,
+                        remaining_ticks: dur.min(u32::from(u16::MAX)) as u16,
+                    },
+                );
             }
         }
-        true
+        WENT_OFF
     }
 
     fn apply_surge_haste(&mut self, caster: Entity, ally: Entity, dur: u32) {
@@ -337,18 +329,19 @@ impl World {
         );
         self.knock_back_with_normal_punch(by, on, stun_ticks, knockback);
         if let Some(vpos) = self.pos(on) {
-            if self.dark_seer.pending_illusions.len() >= MAX_PENDING_PUNCH_ILLUSIONS {
-                self.dark_seer.pending_illusions.remove(0);
-            }
-            self.dark_seer.pending_illusions.push(PendingPunchIllusion {
-                owner: by,
-                victim: on,
-                spawn_pos: vpos,
-                delay_ticks: ill_delay.max(1),
-                illusion_duration: ill_dur,
-                dealt_bp: eff_pct * 100,
-                taken_bp: 20_000,
-            });
+            push_bounded(
+                &mut self.dark_seer.pending_illusions,
+                MAX_PENDING_PUNCH_ILLUSIONS,
+                PendingPunchIllusion {
+                    owner: by,
+                    victim: on,
+                    spawn_pos: vpos,
+                    delay_ticks: ill_delay.max(1),
+                    illusion_duration: ill_dur,
+                    dealt_bp: eff_pct * 100,
+                    taken_bp: 20_000,
+                },
+            );
         }
         let cd = self.ability_cooldown(by, Ab::NORMAL_PUNCH, 1);
         if let Some(book) = self.abilities.get_mut(by)
@@ -401,17 +394,10 @@ impl World {
 
     /// R — Wall of Replica: raises a wall perpendicular to the cast line that slows and damages
     /// enemy heroes crossing it and spawns illusions of them under the caster's control.
-    pub(crate) fn cast_wall_of_replica(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((center, normal, side)) =
-            self.resolve_wall_cast(caster, Ab::WALL_OF_REPLICA, target, WallRun::Across)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_wall_of_replica(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (center, normal, side) =
+            self.resolve_wall_cast(caster, Ab::WALL_OF_REPLICA, target, WallRun::Across)?;
         let width = self.ability_reach(
             caster,
             Ab::WALL_OF_REPLICA,
@@ -443,23 +429,24 @@ impl World {
         {
             self.dark_seer.walls.remove(pos);
         }
-        if self.dark_seer.walls.len() >= MAX_WALLS {
-            self.dark_seer.walls.remove(0);
-        }
-        self.dark_seer.walls.push(ReplicaWall {
-            owner: caster,
-            team: side,
-            start,
-            end,
-            remaining_ticks: duration,
-            dealt_bp: out_pct.max(1) * 100,
-            taken_bp: in_pct.max(1) * 100,
-            slow_pct,
-            slow_ticks,
-            wall_damage,
-            replicas: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.dark_seer.walls,
+            MAX_WALLS,
+            ReplicaWall {
+                owner: caster,
+                team: side,
+                start,
+                end,
+                remaining_ticks: duration,
+                dealt_bp: out_pct.max(1) * 100,
+                taken_bp: in_pct.max(1) * 100,
+                slow_pct,
+                slow_ticks,
+                wall_damage,
+                replicas: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     /// Per-tick Dark Seer update: Vacuum pulls, Shard Surge trails, Normal Punch travel tracking
@@ -488,13 +475,7 @@ impl World {
             }
             if !self.has_effect(pull.victim, Ef::DARK_SEER_VACUUM) {
                 if pull.damage > 0 {
-                    self.push_spell_hit(
-                        Some(pull.owner),
-                        Ab::VACUUM,
-                        pull.victim,
-                        pull.damage,
-                        Dk::Magical,
-                    );
+                    self.magic_hit(pull.owner, Ab::VACUUM, pull.victim, pull.damage);
                 }
                 continue;
             }
@@ -516,18 +497,10 @@ impl World {
             if pull.remaining_ticks > 0 {
                 kept.push(pull);
             } else {
-                self.remove_modifiers_where(pull.victim, RemovalReason::Expired, |h| {
-                    h.kind.effect_id() == Ef::DARK_SEER_VACUUM
-                });
+                self.remove_effect(pull.victim, RemovalReason::Expired, Ef::DARK_SEER_VACUUM);
                 self.ensure_stats(pull.victim);
                 if pull.damage > 0 && self.alive(pull.victim) {
-                    self.push_spell_hit(
-                        Some(pull.owner),
-                        Ab::VACUUM,
-                        pull.victim,
-                        pull.damage,
-                        Dk::Magical,
-                    );
+                    self.magic_hit(pull.owner, Ab::VACUUM, pull.victim, pull.damage);
                 }
             }
         }
@@ -728,13 +701,7 @@ impl World {
             );
             if !wall.replicas.iter().any(|&(v, _)| v == e) {
                 if wall.wall_damage > 0 {
-                    self.push_spell_hit(
-                        Some(wall.owner),
-                        Ab::WALL_OF_REPLICA,
-                        e,
-                        wall.wall_damage,
-                        Dk::Magical,
-                    );
+                    self.magic_hit(wall.owner, Ab::WALL_OF_REPLICA, e, wall.wall_damage);
                 }
                 if let Some(ill) = self.spawn_dark_seer_replica(
                     wall.owner,
@@ -783,10 +750,7 @@ impl World {
                 self.despawn(old_ill);
             }
         }
-        let facing = self
-            .transform
-            .get(victim)
-            .map_or(Angle::default(), |t| t.facing);
+        let facing = self.facing_of(victim);
         let effectiveness = match ability {
             Ab::WALL_OF_REPLICA => &WALL_OF_REPLICA_V.replica_effectiveness,
             _ => &NORMAL_PUNCH_V.replica_effectiveness,
@@ -823,9 +787,7 @@ impl World {
         });
         for victim in dropped_victims {
             if self.entities.contains(victim) {
-                self.remove_modifiers_where(victim, RemovalReason::Teardown, |h| {
-                    h.kind.effect_id() == Ef::DARK_SEER_VACUUM
-                });
+                self.remove_effect(victim, RemovalReason::Teardown, Ef::DARK_SEER_VACUUM);
             }
         }
         self.dark_seer

@@ -12,8 +12,8 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    Landed, MAX_MULTICAST_PENDING, MulticastKind, PendingMulticast, Purpose, Radius,
-    TrackingPayload, TrackingProjectile, World, wire_id,
+    CastCx, CastResult, Landed, MAX_MULTICAST_PENDING, MulticastKind, PendingMulticast, Purpose,
+    Radius, TrackingPayload, TrackingProjectile, WENT_OFF, World, wire_id,
 };
 use dotaoss_core::heroes::ogre_magi::data::{
     OGRE_MAGI_BLOODLUST_V as BLOODLUST_V, OGRE_MAGI_FIREBLAST_V as FIREBLAST_V,
@@ -169,7 +169,7 @@ impl World {
             (dmg, stun)
         };
         if dmg > 0 {
-            self.push_spell_hit(Some(caster), ability, on, dmg, DamageKind::Magical);
+            self.magic_hit(caster, ability, on, dmg);
         }
         if stun_ticks > 0 {
             let stun = Mk::Control {
@@ -181,10 +181,9 @@ impl World {
     }
 
     /// Q — Fireblast: instant stun and Magical damage. Multicastable!
-    pub(crate) fn cast_fireblast(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::FIREBLAST, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_fireblast(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         self.apply_fireblast_hit(caster, lvl, uc.target, Ab::FIREBLAST);
         if !self.item_wave_c.reflecting {
             let delay = self.lv_ticks(caster, &FIREBLAST_V.multicast_delay, lvl);
@@ -198,20 +197,17 @@ impl World {
                 delay,
             );
         }
-        true
+        WENT_OFF
     }
 
     /// D — Unrefined Fireblast (Scepter): costs 35% of current mana, deals STR-scaling Magical
     /// damage and stun. Multicastable!
-    pub(crate) fn cast_unrefined_fireblast(&mut self, caster: Entity, target: Target) -> bool {
+    pub(crate) fn cast_unrefined_fireblast(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.has_scepter(caster) {
-            return false;
+            return None;
         }
-        let Some(uc) =
-            self.validate_unit_cast(caster, Ab::UNREFINED_FIREBLAST, target, None, false)
-        else {
-            return false;
-        };
+        let uc = self.unit_aimed(cast)?;
         self.apply_fireblast_hit(caster, 0, uc.target, Ab::UNREFINED_FIREBLAST);
         if !self.item_wave_c.reflecting {
             let delay = self.lv_ticks(caster, &UNREFINED_V.multicast_delay, 0);
@@ -225,7 +221,7 @@ impl World {
                 delay,
             );
         }
-        true
+        WENT_OFF
     }
 
     fn launch_ignite_projectile(
@@ -281,10 +277,9 @@ impl World {
 
     /// W — Ignite: launches tracking fireball at primary target plus 1 secondary enemy within
     /// `ignite_multicast_aoe` (1400). Multicastable!
-    pub(crate) fn cast_ignite(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::IGNITE, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_ignite(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         self.launch_ignite_projectile(caster, lvl, uc.target, true);
         let aoe = self.lv_int(caster, &IGNITE_V.ignite_multicast_aoe, lvl);
         if let Some(secondary) = self.pick_ignite_secondary(caster, uc.from, aoe, Some(uc.target)) {
@@ -302,7 +297,7 @@ impl World {
                 delay,
             );
         }
-        true
+        WENT_OFF
     }
 
     /// Resolves Ignite impact: applies (or extends duration of) slowing Magical DoT.
@@ -384,15 +379,14 @@ impl World {
 
     /// E — Bloodlust: friendly-only (heroes, creeps, buildings) movement & attack speed buff.
     /// Multicastable to nearby allies!
-    pub(crate) fn cast_bloodlust(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::BLOODLUST, target, None, true) else {
-            return false;
-        };
+    pub(crate) fn cast_bloodlust(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
+        let uc = self.validate_unit_cast(caster, Ab::BLOODLUST, target, None, true)?;
         if self.team.get(uc.target) != self.team.get(caster)
             || (!self.structure(uc.target)
                 && self.stats.get(uc.target).is_some_and(|s| s.invulnerable))
         {
-            return false;
+            return None;
         }
         self.apply_bloodlust_to(caster, lvl, uc.target);
         if !self.item_wave_c.reflecting {
@@ -409,7 +403,7 @@ impl World {
                 delay,
             );
         }
-        true
+        WENT_OFF
     }
 
     fn apply_fire_shield_to(&mut self, caster: Entity, on: Entity) {
@@ -430,15 +424,14 @@ impl World {
 
     /// F — Fire Shield (Shard): friendly-only layered attack-damage reduction shield firing
     /// retaliatory fireballs at attackers. Multicastable to nearby allies!
-    pub(crate) fn cast_fire_shield(&mut self, caster: Entity, target: Target) -> bool {
+    pub(crate) fn cast_fire_shield(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.has_shard(caster) {
-            return false;
+            return None;
         }
-        let Some(uc) = self.validate_unit_cast(caster, Ab::FIRE_SHIELD, target, None, false) else {
-            return false;
-        };
+        let uc = self.unit_aimed(cast)?;
         if self.team.get(uc.target) != self.team.get(caster) {
-            return false;
+            return None;
         }
         self.apply_fire_shield_to(caster, uc.target);
         if !self.item_wave_c.reflecting {
@@ -455,7 +448,7 @@ impl World {
                 delay,
             );
         }
-        true
+        WENT_OFF
     }
 
     /// Where a multicast of a friendly `ability` lands next (7.36): on the Ogre himself, then on

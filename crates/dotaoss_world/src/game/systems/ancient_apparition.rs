@@ -11,7 +11,10 @@ use dotaoss_proto::{
 
 use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{AbilityBook, Hit, HitEffect, IdleState, Landed, Modifier, RemovalReason, World};
+use crate::game::{
+    AbilityBook, CastCx, CastResult, Hit, HitEffect, IdleState, Landed, Modifier, RemovalReason,
+    WENT_OFF, World, push_bounded,
+};
 
 use super::cast_helpers::unit_dir_or_facing;
 use dotaoss_core::heroes::ancient_apparition::data::{
@@ -179,23 +182,18 @@ impl World {
 
     /// Q — Cold Feet: applies a 4s Magical DoT + slow (+ L20L leash) debuff that freezes the
     /// target unless they move beyond `break_distance`. L25R turns it into a 450 AoE around the target.
-    pub(crate) fn cast_cold_feet(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_cold_feet(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let range = self.ability_cast_range(caster, Ab::COLD_FEET, (lvl + 1) as u8, false);
         let aoe = self.lv_int(caster, &ANCIENT_APPARITION_COLD_FEET_V.area_of_effect, lvl);
         let (to, primary) = if aoe > 0 && matches!(target, Target::Pos(_)) {
-            let Some((_, to, _)) =
-                self.validate_point_cast(caster, Ab::COLD_FEET, target, Some(range))
-            else {
-                return false;
-            };
+            let (_, to, _) =
+                self.validate_point_cast(caster, Ab::COLD_FEET, target, Some(range))?;
             (to, None)
         } else {
-            let Some(cast) =
-                self.validate_unit_cast(caster, Ab::COLD_FEET, target, Some(range), false)
-            else {
-                return false;
-            };
-            (cast.to, Some(cast.target))
+            let aimed =
+                self.validate_unit_cast(caster, Ab::COLD_FEET, target, Some(range), false)?;
+            (aimed.to, Some(aimed.target))
         };
 
         let dps = self
@@ -226,10 +224,8 @@ impl World {
 
         let victims = if aoe > 0 {
             self.enemy_area_targets(caster, to, crate::game::Radius::aoe(aoe), true)
-        } else if let Some(on) = primary {
-            self.area_targets_from([on])
         } else {
-            return false;
+            self.area_targets_from([primary?])
         };
 
         for victim in victims {
@@ -266,7 +262,7 @@ impl World {
                 ));
             }
         }
-        true
+        WENT_OFF
     }
 
     fn has_cold_feet(&self, unit: Entity) -> bool {
@@ -278,11 +274,9 @@ impl World {
 
     /// W — Ice Vortex: places a ground zone granting vision, reducing enemy Magic Resistance,
     /// slowing, dragging enemies toward center, and dealing Magical DoT.
-    pub(crate) fn cast_ice_vortex(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_, to, side)) = self.validate_point_cast(caster, Ab::ICE_VORTEX, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_ice_vortex(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (_, to, side) = self.point_aimed(cast)?;
         // A bonus its caster gains later does not widen a vortex that stands.
         let radius = self.lv_aoe(caster, &ANCIENT_APPARITION_ICE_VORTEX_V.radius, lvl);
         let debuff = self.laid_stat(Ef::ICE_VORTEX, caster, lvl).delta;
@@ -314,7 +308,7 @@ impl World {
             dps,
             remaining_ticks: duration,
         });
-        true
+        WENT_OFF
     }
 
     fn valid_chilling_touch_target(&self, on: Entity) -> bool {
@@ -336,18 +330,12 @@ impl World {
     }
 
     /// E — Manual cast of Chilling Touch: launches an orb-empowered attack with bonus range.
-    pub(crate) fn cast_chilling_touch(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_chilling_touch(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let Target::Unit(id) = target else {
-            return false;
+            return None;
         };
-        let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
-            return false;
-        };
+        let on = self.of_wire(id).filter(|&u| self.alive(u))?;
         let range = self.ability_cast_range(caster, Ab::CHILLING_TOUCH, (lvl + 1) as u8, false);
         let reach = rules::units(range + rules::CAST_RANGE_MOTION_BUFFER);
         if !self.alive(caster)
@@ -364,14 +352,14 @@ impl World {
             || !self.open_to_attack_from(caster, on)
             || !self.within_reach(caster, on, reach)
         {
-            return false;
+            return None;
         }
         let cooldown = self.attack_cycle_beats(caster);
         if let Some(action) = self.action.get_mut(caster) {
             action.attack_cooldown = cooldown;
         }
         self.launch_orb_attack(caster, on, HitEffect::ChillingTouch { level: lvl as u8 });
-        true
+        WENT_OFF
     }
 
     /// Consumes autocast Chilling Touch mana & cooldown on a normal swing if enabled and ready.
@@ -411,7 +399,7 @@ impl World {
         let lvl = usize::from(level);
         let dmg = self.lv_int(by, &ANCIENT_APPARITION_CHILLING_TOUCH_V.damage, lvl);
         if dmg > 0 {
-            self.push_spell_hit(Some(by), Ab::CHILLING_TOUCH, on, dmg, Dk::Magical);
+            self.magic_hit(by, Ab::CHILLING_TOUCH, on, dmg);
         }
         if self.alive(on) {
             let slow_ticks = self
@@ -419,11 +407,7 @@ impl World {
                 .max(1);
             self.apply_ability_stat_mod(
                 on,
-                Mk::stat_mod(
-                    Ef::CHILLING_TOUCH_SLOW,
-                    self.laid_stat(Ef::CHILLING_TOUCH_SLOW, by, lvl).delta,
-                    ModFlags::NONE,
-                ),
+                self.laid_mod(Ef::CHILLING_TOUCH_SLOW, by, lvl),
                 Some(by),
                 Ab::CHILLING_TOUCH,
                 Some(slow_ticks),
@@ -433,12 +417,9 @@ impl World {
 
     /// R — Ice Blast: launches a global tracer toward `target`. Casting `ICE_BLAST_RELEASE`
     /// launches the hail projectile to the tracer's current location.
-    pub(crate) fn cast_ice_blast(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::ICE_BLAST, target, Some(0))
-        else {
-            return false;
-        };
+    pub(crate) fn cast_ice_blast(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, side) = self.validate_point_cast(caster, Ab::ICE_BLAST, target, Some(0))?;
         let blast = &ANCIENT_APPARITION_ICE_BLAST_V;
         let number = |value: &Lv| self.lv_int(caster, value, lvl);
         let tracer = IceBlastTracer {
@@ -466,7 +447,7 @@ impl World {
             tracers.remove(0);
         }
         tracers.push(tracer);
-        true
+        WENT_OFF
     }
 
     fn ice_blast_shard_stun(&self, caster: Entity, level: usize) -> u32 {
@@ -488,18 +469,16 @@ impl World {
     }
 
     /// Sub-ability — Ice Blast Release: launches the hail projectile to the active tracer's position.
-    pub(crate) fn cast_ice_blast_release(&mut self, caster: Entity) -> bool {
-        let Some(idx) = self
+    pub(crate) fn cast_ice_blast_release(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let idx = self
             .ancient_apparition
             .tracers
             .iter()
-            .position(|t| t.owner == caster)
-        else {
-            return false;
-        };
+            .position(|t| t.owner == caster)?;
         let tracer = self.ancient_apparition.tracers.remove(idx);
         self.launch_ice_blast_hail(tracer);
-        true
+        WENT_OFF
     }
 
     fn launch_ice_blast_hail(&mut self, tracer: IceBlastTracer) {
@@ -512,25 +491,26 @@ impl World {
             (isqrt64(tracer.origin.distance_squared(tracer.pos)) >> Fixed::FRAC_BITS).max(1) as i32;
         // Dota 2 hail projectile speed: at least 750 u/s, arrives in at most 2.0s.
         let hail_speed = (dist / 2).max(750);
-        if self.ancient_apparition.hails.len() >= MAX_ICE_BLASTS {
-            self.ancient_apparition.hails.remove(0);
-        }
-        self.ancient_apparition.hails.push(IceBlastHail {
-            owner: tracer.owner,
-            team: tracer.team,
-            pos: tracer.origin,
-            target_pos: tracer.pos,
-            speed_per_tick: per_tick(rules::units(hail_speed)),
-            explosion_radius,
-            path_radius: tracer.path_radius,
-            frostbite_ticks: tracer.frostbite_ticks,
-            kill_pct: tracer.kill_pct,
-            dps: tracer.dps,
-            impact_dmg: tracer.impact_dmg,
-            shard_stun_ticks: tracer.shard_stun_ticks,
-            sight_radius: tracer.sight_radius,
-            path_hit: Vec::new(),
-        });
+        push_bounded(
+            &mut self.ancient_apparition.hails,
+            MAX_ICE_BLASTS,
+            IceBlastHail {
+                owner: tracer.owner,
+                team: tracer.team,
+                pos: tracer.origin,
+                target_pos: tracer.pos,
+                speed_per_tick: per_tick(rules::units(hail_speed)),
+                explosion_radius,
+                path_radius: tracer.path_radius,
+                frostbite_ticks: tracer.frostbite_ticks,
+                kill_pct: tracer.kill_pct,
+                dps: tracer.dps,
+                impact_dmg: tracer.impact_dmg,
+                shard_stun_ticks: tracer.shard_stun_ticks,
+                sight_radius: tracer.sight_radius,
+                path_hit: Vec::new(),
+            },
+        );
     }
 
     /// Per-tick Ancient Apparition update: tracers, hail projectiles, Ice Vortices, Cold Feet,

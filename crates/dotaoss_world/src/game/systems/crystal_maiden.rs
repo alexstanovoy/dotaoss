@@ -9,8 +9,8 @@ use dotaoss_proto::{
 use crate::engine::Entity;
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    ActionPhase, ActionState, AreaQuery, CooldownAdjust, Level, Modifier, Pierce, PushKind, World,
-    cm_stat_buff, freezing_field_mod, frostbite_mod, glacial_guard_barrier,
+    ActionPhase, ActionState, AreaQuery, CastCx, CastResult, Level, Modifier, Pierce, PushKind,
+    WENT_OFF, World, cm_stat_buff, freezing_field_mod, frostbite_mod, glacial_guard_barrier,
 };
 
 impl World {
@@ -19,6 +19,10 @@ impl World {
             m.active()
                 .any(|h| matches!(h.kind, Mk::FreezingField { .. }))
         })
+    }
+
+    pub(crate) fn freezing_field_holds(&mut self, caster: Entity, _: Target) -> bool {
+        self.alive(caster) && self.has_freezing_field(caster)
     }
 
     pub(crate) fn can_frostbite_own_clone(&self, cm: Entity, ab: Ab, u: Entity) -> bool {
@@ -61,24 +65,25 @@ impl World {
         };
         let enemies = self.area_targets(AreaQuery::enemies(side, at, rad, Pierce::NoBkb));
         for &v in &enemies {
-            self.push_spell_hit(Some(cm), ab, v, dmg, Dk::Magical);
+            self.magic_hit(cm, ab, v, dmg);
         }
         for e in self.positioned_within(at, rad) {
             if self.is_own_clone(cm, e) {
-                self.push_spell_hit(Some(cm), ab, e, dmg, Dk::Magical);
+                self.magic_hit(cm, ab, e, dmg);
             }
         }
         enemies
     }
 
     /// Q — Crystal Nova: instant Magical AoE damage, MS/AS slow, and `6.0s` flying vision.
-    pub(crate) fn cast_crystal_nova(&mut self, cm: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_crystal_nova(&mut self, cast: CastCx) -> CastResult {
+        let (cm, lvl, target) = (cast.caster, cast.level, cast.target);
         assert!(lvl <= r::CRYSTAL_NOVA_MOVE_SLOW_PCT.len());
         let (Target::Pos(at), Some(side)) = (target, self.team.get(cm).copied()) else {
-            return false;
+            return None;
         };
         if !self.alive(cm) {
-            return false;
+            return None;
         }
         let ru = self.ability_reach_units(cm, Ab::CRYSTAL_NOVA, r::CRYSTAL_NOVA_RADIUS);
         let dmg = self.talented(cm, r::CRYSTAL_NOVA_DAMAGE_VALUE, lvl).trunc();
@@ -99,11 +104,12 @@ impl World {
             );
         }
         self.add_fow_viewer(side, at, ru, r::CRYSTAL_NOVA_VISION_TICKS);
-        true
+        WENT_OFF
     }
 
     /// W — Frostbite: unit-target enemy (or own Crystal Clone) root, disarm, True Sight, and DoT.
-    pub(crate) fn cast_frostbite(&mut self, cm: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_frostbite(&mut self, cast: CastCx) -> CastResult {
+        let (cm, lvl, target) = (cast.caster, cast.level, cast.target);
         let range = self.ability_cast_range(cm, Ab::FROSTBITE, (lvl + 1) as u8, false);
         if let Target::Unit(id) = target
             && let Some(c) = self.of_wire(id)
@@ -115,12 +121,12 @@ impl World {
             )
         {
             self.apply_frostbite(cm, c, lvl);
-            return true;
+            return WENT_OFF;
         }
         let r = self.resolve_ability_unit_target(cm, Ab::FROSTBITE, target, Some(range), false);
-        let Some((on, false)) = r else { return false };
+        let Some((on, false)) = r else { return None };
         self.apply_frostbite(cm, on, lvl);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn apply_frostbite(&mut self, cm: Entity, on: Entity, lvl: usize) {
@@ -198,11 +204,8 @@ impl World {
         self.ensure_stats(cm);
     }
 
-    pub(crate) fn freezing_field_begins(
-        &mut self,
-        cm: Entity,
-        _: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn freezing_field_begins(&mut self, cast: CastCx) -> CastResult {
+        let cm = cast.caster;
         if !self.alive(cm) {
             return None;
         }
@@ -234,7 +237,7 @@ impl World {
             }
         }
         self.ensure_stats(cm);
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     pub(crate) fn freezing_field_ends(&mut self, cm: Entity, _: Target) {
@@ -246,9 +249,10 @@ impl World {
             .retain(|d| d.caster != cm);
     }
 
-    pub(crate) fn cast_freezing_field_stop(&mut self, cm: Entity) -> bool {
+    pub(crate) fn cast_freezing_field_stop(&mut self, cast: CastCx) -> CastResult {
+        let cm = cast.caster;
         if !self.has_freezing_field(cm) {
-            return false;
+            return None;
         }
         self.freezing_field_ends(cm, Target::None);
         if let Some(a) = self.action.get(cm)
@@ -261,7 +265,7 @@ impl World {
         {
             self.cancel_action(cm);
         }
-        true
+        WENT_OFF
     }
 
     pub(crate) fn tick_freezing_field(&mut self, cm: Entity, m: Modifier) {
@@ -391,12 +395,13 @@ impl World {
     }
 
     /// D (Shard) — Crystal Clone: disjoints, slides `275` units over `0.3s`, leaves `150` HP clone.
-    pub(crate) fn cast_crystal_clone(&mut self, cm: Entity, target: Target) -> bool {
+    pub(crate) fn cast_crystal_clone(&mut self, cast: CastCx) -> CastResult {
+        let (cm, target) = (cast.caster, cast.target);
         if !self.alive(cm) || !self.has_shard(cm) {
-            return false;
+            return None;
         }
         let (Some(from), Some(side)) = (self.pos(cm), self.team.get(cm).copied()) else {
-            return false;
+            return None;
         };
         let brads = match target {
             Target::Pos(aim) if aim != from => facing_towards(from, aim).brads,
@@ -436,7 +441,7 @@ impl World {
             );
         push.kind = PushKind::Displace;
         self.start_forced_motion(cm, push);
-        true
+        WENT_OFF
     }
 
     /// Shatters a Crystal Clone statue (on death or expiry), Frostbiting enemies in radius.

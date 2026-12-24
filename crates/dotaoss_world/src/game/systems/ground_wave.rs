@@ -148,10 +148,7 @@ impl World {
         pierces_immunity: bool,
     ) -> Entity {
         let (origin, aim, side) = frame;
-        let fallback = self
-            .transform
-            .get(owner)
-            .map_or(Angle::default(), |at| at.facing);
+        let fallback = self.facing_of(owner);
         let (dx, dy, facing) = unit_dir_milli(origin, aim, fallback);
         let (start_radius, end_radius) = radii;
         let mut wave = GroundWave::new(
@@ -455,13 +452,7 @@ impl World {
             WavePayload::CryptSwarm { .. } => self.apply_crypt_swarm_hit(unit, wave),
             WavePayload::Spell(spell) => self.hit_with_spell_wave(unit, wave, spell),
             WavePayload::Orb(orb) => {
-                self.push_spell_hit(
-                    Some(wave.owner),
-                    AbilityId::ILLUSORY_ORB,
-                    unit,
-                    orb.damage,
-                    DamageKind::Magical,
-                );
+                self.magic_hit(wave.owner, AbilityId::ILLUSORY_ORB, unit, orb.damage);
             }
             WavePayload::Travel(_) => {}
             WavePayload::Gust(gust) => self.hit_with_gust(unit, wave, gust),

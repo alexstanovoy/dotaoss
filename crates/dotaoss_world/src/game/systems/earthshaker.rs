@@ -10,8 +10,8 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, CastOrigin, Fissure, Landing, Leaping, MAX_ACTIVE_FISSURES, Pierce, Radius,
-    TrackingPayload, TrackingProjectile, World,
+    AreaQuery, CastCx, CastOrigin, CastResult, Fissure, Landing, Leaping, MAX_ACTIVE_FISSURES,
+    Pierce, Radius, TrackingPayload, TrackingProjectile, WENT_OFF, World, push_bounded,
 };
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
@@ -27,7 +27,7 @@ impl World {
     }
 
     fn es_hit(&mut self, by: Entity, id: AbilityId, on: Entity, dmg: i32) {
-        self.push_spell_hit(Some(by), id, on, dmg, DamageKind::Magical);
+        self.magic_hit(by, id, on, dmg);
     }
 
     fn es_stun(&mut self, by: Entity, id: AbilityId, effect: EffectId, on: Entity, ticks: u32) {
@@ -42,10 +42,11 @@ impl World {
 
     /// Casts Fissure: spawns an impassable wall, triggers Aftershock, pushes blocking units aside,
     /// and damages + stuns enemies along the line.
-    pub(crate) fn cast_fissure(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_fissure(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         assert!(level <= rules::FISSURE_DURATION_TICKS.len());
         let (Target::Pos(spot), Some((origin, side))) = (target, self.es_caster(caster)) else {
-            return false;
+            return None;
         };
         let (dx, dy, _) = unit_dir_milli(origin, spot, self.facing_of(caster));
         let base_range = self
@@ -67,10 +68,7 @@ impl World {
             )),
             shard: self.has_shard(caster),
         };
-        if self.fissures.len() >= MAX_ACTIVE_FISSURES {
-            self.fissures.remove(0);
-        }
-        self.fissures.push(wall);
+        push_bounded(&mut self.fissures, MAX_ACTIVE_FISSURES, wall);
         // Replay-verified 7.42 order: Aftershock fires on the same tick right before Fissure.
         self.trigger_aftershock(caster);
 
@@ -111,20 +109,14 @@ impl World {
                 );
             }
         }
-        true
+        WENT_OFF
     }
 
     /// Casts Enchant Totem: empowers next melee attack with bonus base damage, +100 range,
     /// True Strike, and (with Scepter) 50% Cleave plus optional 950-range leap.
-    pub(crate) fn cast_enchant_totem(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(origin) = self.pos(caster).filter(|_| self.alive(caster)) else {
-            return false;
-        };
+    pub(crate) fn cast_enchant_totem(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let origin = self.pos(caster).filter(|_| self.alive(caster))?;
         let scepter = self.has_scepter(caster);
         let damage_pct = self
             .talented(caster, rules::ENCHANT_TOTEM_DAMAGE_PCT_VALUE, level)
@@ -188,7 +180,7 @@ impl World {
         } else {
             self.trigger_aftershock(caster);
         }
-        true
+        WENT_OFF
     }
 
     /// Called when Aghanim's Scepter Enchant Totem leap lands: triggers Aftershock.
@@ -245,11 +237,10 @@ impl World {
 
     /// Casts Echo Slam: triggers Aftershock, deals initial Magical damage, and spawns echo
     /// `TrackingProjectile`s (2 per enemy hero, 1 per non-hero enemy).
-    pub(crate) fn cast_echo_slam(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_echo_slam(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         assert!(level < rules::ECHO_SLAM_INITIAL_DAMAGE.len());
-        let Some((at, side)) = self.es_caster(caster) else {
-            return false;
-        };
+        let (at, side) = self.es_caster(caster)?;
         self.trigger_aftershock(caster);
 
         let initial = rules::ECHO_SLAM_INITIAL_DAMAGE[level];
@@ -291,7 +282,7 @@ impl World {
                 };
                 for _ in 0..echoes {
                     if spawned >= MAX_ECHO_PROJECTILES {
-                        return true;
+                        return WENT_OFF;
                     }
                     let proj = Fissure::echo_projectile(caster, target, tpos, echo_dmg);
                     self.spawn_tracking_projectile(epos, side, proj);
@@ -299,7 +290,7 @@ impl World {
                 }
             }
         }
-        true
+        WENT_OFF
     }
 
     /// Resolves an Echo Slam tracking projectile impact on its target.

@@ -16,8 +16,9 @@ use super::cadence::period_of;
 use super::modifiers::ApplyCtx;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    Dispel, DispelPower, IdleState, Landed, Level, Modifier, ModifierAllegiance, ModifierExtra,
-    Prefer, Radius, RemovalReason, StatBonus, UnitOrder, World, wire_id,
+    CastCx, CastResult, Dispel, DispelPower, IdleState, Landed, Level, Modifier,
+    ModifierAllegiance, ModifierExtra, Prefer, Radius, RemovalReason, StatBonus, UnitOrder,
+    WENT_OFF, World, plain, push_bounded, wire_id,
 };
 use dotaoss_core::heroes::wraith_king::data::{
     SKELETON_KING_BONE_GUARD_V as BONE_GUARD_V, SKELETON_KING_HELLFIRE_BLAST_V as HELLFIRE_BLAST_V,
@@ -48,13 +49,11 @@ pub struct WraithKingState {
 impl World {
     /// Q — Wraithfire Blast: homing projectile dealing Magical damage, stun, and slow + DoT,
     /// ordering Wraith King's living skeletons to attack the target with bonus AS/MS.
-    pub(crate) fn cast_wraithfire_blast(&mut self, wk: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(wk, Ab::WRAITHFIRE_BLAST, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_wraithfire_blast(&mut self, cast: CastCx) -> CastResult {
+        let (wk, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         self.fire_wraithfire_blast(wk, uc.target, lvl);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn fire_wraithfire_blast(&mut self, wk: Entity, on: Entity, lvl: usize) {
@@ -92,12 +91,7 @@ impl World {
             true,
         );
         let buff_ticks = u32::from(stun).saturating_add(dot_ticks).max(30);
-        let skel_buff = Mk::stat_mod(
-            Ef::WRAITHFIRE_BLAST_SKELETON_BUFF,
-            self.laid_stat(Ef::WRAITHFIRE_BLAST_SKELETON_BUFF, wk, lvl)
-                .delta,
-            ModFlags::NONE,
-        );
+        let skel_buff = self.laid_mod(Ef::WRAITHFIRE_BLAST_SKELETON_BUFF, wk, lvl);
         let to = self.pos(on).unwrap_or(Vec2::ZERO);
         for skel in self.wk_skeletons_of(wk) {
             self.apply_ability_mod(
@@ -163,9 +157,7 @@ impl World {
 
     fn set_bone_guard_state(&mut self, wk: Entity, charges: u16, half_creep: u16) {
         if charges == 0 && half_creep == 0 {
-            self.remove_modifiers_where(wk, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::BONE_GUARD
-            });
+            self.remove_effect(wk, RemovalReason::Consumed, Ef::BONE_GUARD);
             return;
         }
         let kind = Mk::stacks_mod(
@@ -180,13 +172,12 @@ impl World {
 
     /// W — Bone Guard: consumes all skeleton charges (plus L20 `min_skeleton_spawn`) to summon
     /// Skeleton Warriors that inherit Vampiric Spirit lifesteal and reincarnate once 3.0s after dying.
-    pub(crate) fn cast_bone_guard(&mut self, wk: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_bone_guard(&mut self, cast: CastCx) -> CastResult {
+        let (wk, lvl) = (cast.caster, cast.level);
         if !self.alive(wk) {
-            return false;
+            return None;
         }
-        let Some(center) = self.pos(wk) else {
-            return false;
-        };
+        let center = self.pos(wk)?;
         let charges = i32::from(self.bone_guard_charges(wk));
         let min_spawn = self.lv_int(wk, &BONE_GUARD_V.min_skeleton_spawn, lvl);
         // Dota 7.42a build 6997: Bone Guard is castable at 0 charges (spends mana and goes on
@@ -195,19 +186,20 @@ impl World {
             .saturating_add(min_spawn)
             .clamp(0, i32::from(MAX_SKELETONS_PER_OWNER)) as u16;
         self.set_bone_guard_state(wk, 0, 0);
-        if self.wraith_king.rising.len() >= MAX_RISING_GUARDS {
-            self.wraith_king.rising.remove(0);
-        }
-        self.wraith_king.rising.push(RisingGuard {
-            wk,
-            level: lvl as u8,
-            center,
-            count,
-            risen: 0,
-            wait: 0,
-        });
+        push_bounded(
+            &mut self.wraith_king.rising,
+            MAX_RISING_GUARDS,
+            RisingGuard {
+                wk,
+                level: lvl as u8,
+                center,
+                count,
+                risen: 0,
+                wait: 0,
+            },
+        );
         self.raise_bone_guards();
-        true
+        WENT_OFF
     }
 
     /// Raises the skeletons whose turn has come: a Bone Guard's rise one after another.
@@ -699,13 +691,16 @@ impl World {
 
     /// R — Reincarnation active self-cast: validates self-cast before [`World::pay_for_ability`],
     /// then [`World::finish_wk_reincarnation_cast`] lays Wraith King down.
-    pub(crate) fn cast_reincarnation(&mut self, wk: Entity, _lvl: usize, target: Target) -> bool {
-        (matches!(target, Target::None) || target == Target::Unit(wire_id(wk)))
-            && self.seat_of(wk).is_some()
-            && self.alive(wk)
-            && !self.wears_illusion(wk)
-            && !self.has_wraith_delay(wk)
-            && self.pos(wk).is_some()
+    pub(crate) fn cast_reincarnation(&mut self, cast: CastCx) -> CastResult {
+        let (wk, target) = (cast.caster, cast.target);
+        plain(
+            (matches!(target, Target::None) || target == Target::Unit(wire_id(wk)))
+                && self.seat_of(wk).is_some()
+                && self.alive(wk)
+                && !self.wears_illusion(wk)
+                && !self.has_wraith_delay(wk)
+                && self.pos(wk).is_some(),
+        )
     }
 
     pub(crate) fn finish_wk_reincarnation_cast(&mut self, wk: Entity, lvl: usize) {
@@ -726,11 +721,7 @@ impl World {
         let cast_blast = self.lv_int(wk, &REINCARNATION_V.trigger_wraithfire_blast, lvl) > 0;
         let bone_guard = self.learned_rank(wk, Ab::BONE_GUARD);
         let wraithfire = self.learned_rank(wk, Ab::WRAITHFIRE_BLAST);
-        let slow_mod = Mk::stat_mod(
-            Ef::REINCARNATE_SLOW,
-            self.laid_stat(Ef::REINCARNATE_SLOW, wk, lvl).delta,
-            ModFlags::NONE,
-        );
+        let slow_mod = self.laid_mod(Ef::REINCARNATE_SLOW, wk, lvl);
         for enemy in self.enemy_area_targets(wk, at, crate::game::Radius::aoe(radius), false) {
             self.apply_ability_stat_mod(
                 enemy,

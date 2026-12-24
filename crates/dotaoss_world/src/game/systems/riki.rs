@@ -11,7 +11,9 @@ use dotaoss_proto::{
 
 use super::cadence::period_of;
 use crate::engine::Entity;
-use crate::game::{AreaQuery, CooldownAdjust, Event, GroundZone, Pierce, TricksChannel, World};
+use crate::game::{
+    AreaQuery, CastCx, CastResult, Event, GroundZone, Pierce, TricksChannel, WENT_OFF, World,
+};
 
 impl World {
     pub(in crate::game) fn cloak_fade(level: u8) -> u16 {
@@ -36,13 +38,10 @@ impl World {
             .is_some_and(|m| m.active().any(|h| blk(h.kind)))
     }
 
-    pub(crate) fn cast_smoke_screen(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_smoke_screen(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         assert!(lvl <= SMOKE_SCREEN_MISS_PCT.len());
-        let Some((_, spot, team)) =
-            self.validate_point_cast(caster, Ab::SMOKE_SCREEN, target, None)
-        else {
-            return false;
-        };
+        let (_, spot, team) = self.point_aimed(cast)?;
         let val = |v| self.talented(caster, v, lvl).trunc();
         let zone = GroundZone {
             modifier: Some(
@@ -71,7 +70,7 @@ impl World {
             });
         self.apply_smoke_screen(&zone);
         self.spawn_ground_zone(zone);
-        true
+        WENT_OFF
     }
 
     pub(super) fn apply_smoke_screen(&mut self, zone: &GroundZone) {
@@ -88,18 +87,13 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_blink_strike(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_blink_strike(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         assert!(lvl <= BLINK_STRIKE_BONUS_DAMAGE.len());
         let ab = Ab::BLINK_STRIKE;
         let rng = self.ability_cast_range(caster, ab, (lvl + 1) as u8, false);
-        let Some((on, ally)) =
-            self.resolve_ability_unit_target(caster, ab, target, Some(rng), true)
-        else {
-            return false;
-        };
-        let Some(ttf) = self.transform.get(on).copied() else {
-            return false;
-        };
+        let (on, ally) = self.resolve_ability_unit_target(caster, ab, target, Some(rng), true)?;
+        let ttf = self.transform.get(on).copied()?;
         let behind = Angle {
             brads: ttf.facing.brads.wrapping_add(32_768),
         };
@@ -108,9 +102,7 @@ impl World {
             cause: dotaoss_proto::RelocationCause::Blink,
             ..Default::default()
         };
-        let Some(dest) = self.relocate_unit(caster, aim, blink).landing() else {
-            return false;
-        };
+        let dest = self.relocate_unit(caster, aim, blink).landing()?;
         if let Some(tf) = self.transform.get_mut(caster) {
             tf.facing = facing_towards(dest, ttf.pos);
         }
@@ -130,19 +122,16 @@ impl World {
             );
             self.ensure_stats(on);
         }
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn tricks_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn tricks_begins(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let ab = Ab::TRICKS_OF_THE_TRADE;
         let lvl = usize::from(self.carried_level(caster, ab).checked_sub(1)?);
         let (center, team, ally) = if matches!(target, Target::Unit(_)) {
-            let cast = self.validate_unit_cast(caster, ab, target, None, false)?;
-            (cast.to, cast.side, Some(cast.target))
+            let aimed = self.validate_unit_cast(caster, ab, target, None, false)?;
+            (aimed.to, aimed.side, Some(aimed.target))
         } else {
             let (_, point, team) = self.validate_point_cast(caster, ab, target, None)?;
             (point, team, None)
@@ -197,7 +186,7 @@ impl World {
             base_dmg_pct: pct,
         });
         self.fire_tricks_wave(caster);
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     pub(crate) fn tricks_during(&mut self, caster: Entity, _target: Target) -> bool {

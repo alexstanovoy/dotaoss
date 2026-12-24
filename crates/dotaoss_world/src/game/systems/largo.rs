@@ -10,7 +10,8 @@ use dotaoss_proto::{
 use super::cadence::period_of;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel as DispelTarget, DispelPower, IdleState, Modifier, World,
+    CastCx, CastResult, Dispel as DispelTarget, DispelPower, IdleState, Modifier, WENT_OFF, World,
+    push_bounded,
 };
 use dotaoss_core::heroes::largo::data::{
     LARGO_AMPHIBIAN_RHAPSODY_V, LARGO_CATCHY_LICK_V, LARGO_CROAK_OF_GENIUS_V, LARGO_ENCORE_V,
@@ -137,7 +138,9 @@ impl World {
         if let Some(ally) = recipient
             && let Some(hooks) = crate::game::ability_hooks(ability)
         {
-            (hooks.on_cast)(self, caster, Target::Unit(crate::game::wire_id(ally)));
+            let target = Target::Unit(crate::game::wire_id(ally));
+            let repeat = CastCx::of(self, caster, ability, target);
+            (hooks.on_cast)(self, repeat);
         }
     }
 
@@ -342,25 +345,21 @@ impl World {
     // Q — Catchy Lick
     // -------------------------------------------------------------------------
 
-    pub(crate) fn cast_catchy_lick(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_catchy_lick(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if let Some(rune) = self.lick_rune_target(caster, target) {
             let adjust = self.consume_ability_charge(caster, AbilityId::CATCHY_LICK)?;
             self.start_lick_rune_pull(caster, rune, level)?;
             return Some(adjust);
         }
-        let uc = self.validate_unit_cast(caster, AbilityId::CATCHY_LICK, target, None, false)?;
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         let is_ally = self.team.get(on) == self.team.get(caster);
         if !is_ally
             && self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(caster, on, AbilityId::CATCHY_LICK, true)
         {
-            return Some(CooldownAdjust::None);
+            return WENT_OFF;
         }
         let cd_adjust = self.consume_ability_charge(caster, AbilityId::CATCHY_LICK)?;
         let polarity = if is_ally {
@@ -513,12 +512,9 @@ impl World {
     // W — Frogstomp
     // -------------------------------------------------------------------------
 
-    pub(crate) fn cast_frogstomp(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((_, center, _)) =
-            self.validate_point_cast(caster, AbilityId::FROGSTOMP, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_frogstomp(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, center, _) = self.point_aimed(cast)?;
         let radius = self.lv_int(caster, &LARGO_FROGSTOMP_V.radius, level);
         let total = self.lv_int(caster, &LARGO_FROGSTOMP_V.total_ticks, level) as u8;
         let interval = self
@@ -527,20 +523,21 @@ impl World {
         let delay = self
             .lv_ticks(caster, &LARGO_FROGSTOMP_V.delay, level)
             .max(1) as u16;
-        if self.largo.frogstomps.len() >= MAX_LARGO_FROGSTOMPS {
-            self.largo.frogstomps.remove(0);
-        }
-        self.largo.frogstomps.push(FrogstompZone {
-            caster,
-            center,
-            level: level as u8,
-            active: false,
-            radius,
-            stomps_left: total,
-            period: period_of(interval),
-            next_stomp_ticks: delay,
-        });
-        true
+        push_bounded(
+            &mut self.largo.frogstomps,
+            MAX_LARGO_FROGSTOMPS,
+            FrogstompZone {
+                caster,
+                center,
+                level: level as u8,
+                active: false,
+                radius,
+                stomps_left: total,
+                period: period_of(interval),
+                next_stomp_ticks: delay,
+            },
+        );
+        WENT_OFF
     }
 
     fn execute_frogstomp_pulse(&mut self, zone: FrogstompZone) {
@@ -555,13 +552,7 @@ impl World {
             crate::game::Radius::aoe(zone.radius),
             true,
         ) {
-            self.push_spell_hit(
-                Some(zone.caster),
-                AbilityId::FROGSTOMP,
-                enemy,
-                dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(zone.caster, AbilityId::FROGSTOMP, enemy, dmg);
             self.apply_ability_stat_mod(
                 enemy,
                 ModifierKind::Stunned,
@@ -600,19 +591,11 @@ impl World {
     // E — Croak of Genius
     // -------------------------------------------------------------------------
 
-    pub(crate) fn cast_croak_of_genius(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::CROAK_OF_GENIUS, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_croak_of_genius(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         self.apply_croak_buff(caster, uc.target, level);
-        true
+        WENT_OFF
     }
 
     fn apply_croak_buff(&mut self, caster: Entity, recipient: Entity, level: usize) {
@@ -755,13 +738,14 @@ impl World {
     // R — Amphibian Rhapsody & 3 Rhythm Songs
     // -------------------------------------------------------------------------
 
-    pub(crate) fn toggle_amphibian_rhapsody(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn toggle_amphibian_rhapsody(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         if self.is_in_amphibian_rhapsody(caster) {
             self.end_amphibian_rhapsody(caster);
-            return true;
+            return WENT_OFF;
         }
         let interval = self
             .lv_ticks(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.rhythm_interval, level)
@@ -804,24 +788,27 @@ impl World {
             }
         }
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn end_amphibian_rhapsody(&mut self, caster: Entity) {
         self.largo.rhapsodies.retain(|r| r.caster != caster);
-        let removed =
-            self.remove_modifiers_where(caster, crate::game::RemovalReason::Expired, |h| {
-                h.kind.effect_id() == EffectId::LARGO_AMPHIBIAN_RHAPSODY
-            });
+        let removed = self.remove_effect(
+            caster,
+            crate::game::RemovalReason::Expired,
+            EffectId::LARGO_AMPHIBIAN_RHAPSODY,
+        );
         if removed > 0 {
             self.ensure_stats(caster);
         }
     }
 
     fn set_groovin_stacks(&mut self, caster: Entity, level: usize, stacks: u16) {
-        self.remove_modifiers_where(caster, crate::game::RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == EffectId::LARGO_GROOVIN
-        });
+        self.remove_effect(
+            caster,
+            crate::game::RemovalReason::Replaced,
+            EffectId::LARGO_GROOVIN,
+        );
         if stacks == 0 {
             self.ensure_stats(caster);
             return;
@@ -848,15 +835,13 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_largo_song(&mut self, caster: Entity, song: AbilityId) -> bool {
-        let Some(r_idx) = self
+    pub(crate) fn cast_largo_song(&mut self, cast: CastCx) -> CastResult {
+        let (caster, song) = (cast.caster, cast.ability);
+        let r_idx = self
             .largo
             .rhapsodies
             .iter()
-            .position(|r| r.caster == caster)
-        else {
-            return false;
-        };
+            .position(|r| r.caster == caster)?;
         let stance = self.largo.rhapsodies[r_idx];
         let lvl = usize::from(stance.level);
         let double_song = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.double_song, lvl) > 0;
@@ -866,7 +851,7 @@ impl World {
             || stance.strummed_this_beat >= max_per_beat
             || stance.first_song_this_beat == Some(song)
         {
-            return true;
+            return WENT_OFF;
         }
         let is_double_strum = stance.strummed_this_beat == 1 && double_song;
         {
@@ -884,7 +869,7 @@ impl World {
         let stacks = self.groovin_stacks(caster);
         self.set_groovin_stacks(caster, lvl, stacks.saturating_add(1));
         let Some(pos) = self.pos(caster) else {
-            return true;
+            return WENT_OFF;
         };
         let radius = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.radius, lvl);
         match song {
@@ -905,7 +890,7 @@ impl World {
                 * i32::from(stacks);
             self.fight_song_damage(caster, pos, radius, bonus);
         }
-        true
+        WENT_OFF
     }
 
     /// Whether Largo may strum two songs on a beat, so that none has the others wait.
@@ -914,9 +899,11 @@ impl World {
     }
 
     fn lay_down_arms_to_strum(&mut self, caster: Entity) {
-        self.remove_modifiers_where(caster, crate::game::RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == EffectId::LARGO_AMPHIBIAN_RHAPSODY
-        });
+        self.remove_effect(
+            caster,
+            crate::game::RemovalReason::Replaced,
+            EffectId::LARGO_AMPHIBIAN_RHAPSODY,
+        );
         self.apply_ability_mod(
             caster,
             ModifierKind::state(EffectId::LARGO_AMPHIBIAN_RHAPSODY, ModFlags::DISARMED),
@@ -959,13 +946,7 @@ impl World {
             return;
         }
         for enemy in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::LARGO_SONG_FIGHT_SONG,
-                enemy,
-                damage,
-                DamageKind::Magical,
-            );
+            self.magic_hit(caster, AbilityId::LARGO_SONG_FIGHT_SONG, enemy, damage);
         }
     }
 

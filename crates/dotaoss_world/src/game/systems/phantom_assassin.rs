@@ -6,14 +6,15 @@ use dotaoss_core::{
     percent_to_bp,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, RelocationCause, Team, UnitKind,
+    Vec2,
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::specialist::AttackPrd;
 use crate::game::{
-    CooldownAdjust, Hit, IdleState, RemovalReason as Rm, TrackingProjectile, UnitOrder, World,
+    CastCx, CastResult, Hit, IdleState, RemovalReason as Rm, TrackingProjectile, UnitOrder,
+    WENT_OFF, World, push_bounded,
 };
 
 use super::strike::InstantAttackSpec;
@@ -68,10 +69,9 @@ impl World {
         );
     }
 
-    pub(crate) fn cast_stifling_dagger(&mut self, c: Entity, lvl: usize, t: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(c, Ab::STIFLING_DAGGER, t, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_stifling_dagger(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let spd = self.lv_int(c, &DAGGER_V.dagger_speed, lvl);
         self.spawn_dagger(c, uc.target, spd, true);
         let extra = self.lv_int(c, &DAGGER_V.extra_daggers, lvl);
@@ -92,7 +92,7 @@ impl World {
                 self.spawn_dagger(c, o, spd, false);
             }
         }
-        true
+        WENT_OFF
     }
 
     pub(crate) fn stifling_dagger_impact(&mut self, proj: TrackingProjectile) {
@@ -133,12 +133,8 @@ impl World {
         });
     }
 
-    pub(crate) fn cast_phantom_strike(
-        &mut self,
-        c: Entity,
-        lvl: usize,
-        t: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_phantom_strike(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, t) = (cast.caster, cast.level, cast.target);
         if !self.wtf
             && !self.item_wave_c.reflecting
             && self.remaining_charges(c, Ab::PHANTOM_STRIKE) == Some(0)
@@ -194,9 +190,10 @@ impl World {
         Some(adjust)
     }
 
-    pub(crate) fn cast_blur(&mut self, c: Entity, _lvl: usize) -> bool {
+    pub(crate) fn cast_blur(&mut self, cast: CastCx) -> CastResult {
+        let c = cast.caster;
         if !self.alive(c) {
-            return false;
+            return None;
         }
         self.disjoint(c);
         let dur = self.lv_ticks(c, &BLUR_V.duration, 0);
@@ -212,7 +209,7 @@ impl World {
         );
         self.apply_ability_mod(c, active, Some(c), Ab::BLUR, Some(dur));
         self.apply_ability_stat_mod(c, blurred, Some(c), Ab::BLUR, None);
-        true
+        WENT_OFF
     }
 
     /// Ends Blur with an attack on `target`, unless that is one whose nearness makes Blur vanish
@@ -233,12 +230,13 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_fan_of_knives(&mut self, c: Entity, _lvl: usize) -> bool {
+    pub(crate) fn cast_fan_of_knives(&mut self, cast: CastCx) -> CastResult {
+        let c = cast.caster;
         if !self.alive(c) || !self.has_scepter(c) {
-            return false;
+            return None;
         }
         let (Some(center), Some(&team)) = (self.pos(c), self.team.get(c)) else {
-            return false;
+            return None;
         };
         let radius = self.lv_int(c, &FAN_V.radius, 0).max(1);
         let max_radius = self.ability_reach(c, Ab::FAN_OF_KNIVES, radius);
@@ -251,22 +249,23 @@ impl World {
         let pct_health_damage = self.lv_int(c, &FAN_V.pct_health_damage_initial, 0);
         let max_damage = self.lv_int(c, &FAN_V.max_damage_initial, 0);
         let duration = self.lv_ticks(c, &FAN_V.duration, 0);
-        if self.phantom_assassin.rings.len() >= MAX_FAN_OF_KNIVES_RINGS {
-            self.phantom_assassin.rings.remove(0);
-        }
-        self.phantom_assassin.rings.push(FanOfKnivesRing {
-            owner: c,
-            team,
-            center,
-            radius: Fixed::ZERO,
-            max_radius,
-            speed_per_tick,
-            pct_health_damage,
-            max_damage,
-            duration,
-            hit: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.phantom_assassin.rings,
+            MAX_FAN_OF_KNIVES_RINGS,
+            FanOfKnivesRing {
+                owner: c,
+                team,
+                center,
+                radius: Fixed::ZERO,
+                max_radius,
+                speed_per_tick,
+                pct_health_damage,
+                max_damage,
+                duration,
+                hit: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     fn tick_fan_of_knives(&mut self) {
@@ -342,9 +341,7 @@ impl World {
         used: bool,
     ) {
         if used {
-            self.remove_modifiers_where(atk, Rm::Consumed, |h| {
-                h.kind.effect_id() == Ef::MARK_OF_DEATH
-            });
+            self.remove_effect(atk, Rm::Consumed, Ef::MARK_OF_DEATH);
             return;
         }
         let lvl = self.carried_level(atk, Ab::COUP_DE_GRACE);
@@ -448,16 +445,12 @@ impl World {
             );
             if !has_act {
                 if has_blr {
-                    self.remove_stat_modifiers_where(hero, Rm::Expired, |h| {
-                        h.kind.effect_id() == Ef::BLURRED
-                    });
+                    self.remove_stat_effect(hero, Rm::Expired, Ef::BLURRED);
                 }
                 continue;
             }
             if !has_blr {
-                self.remove_stat_modifiers_where(hero, Rm::Expired, |h| {
-                    h.kind.effect_id() == Ef::BLUR_ACTIVE
-                });
+                self.remove_stat_effect(hero, Rm::Expired, Ef::BLUR_ACTIVE);
                 continue;
             }
             let Some(at) = self.pos(hero) else { continue };

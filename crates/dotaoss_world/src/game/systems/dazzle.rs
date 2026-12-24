@@ -16,7 +16,8 @@ use dotaoss_proto::{
 use crate::engine::{Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
-    CooldownAdjust, Entity, Hit, IdleState, InstantAttackSpec, Modifier, RemovalReason, World,
+    CastCx, CastResult, CooldownAdjust, Entity, Hit, IdleState, InstantAttackSpec, Modifier,
+    RemovalReason, WENT_OFF, World, plain,
 };
 use dotaoss_core::heroes::dazzle::data::{
     DAZZLE_INNATE_WEAVE_V, DAZZLE_NOTHL_PROJECTION_V, DAZZLE_POISON_TOUCH_V, DAZZLE_SHADOW_WAVE_V,
@@ -154,24 +155,23 @@ impl World {
 
     /// Q — Poison Touch: releases a cone of poison homing projectiles that deal Physical damage
     /// over time and slow hit enemies; Dazzle's attacks refresh the duration and increase the slow.
-    pub(crate) fn cast_poison_touch(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_poison_touch(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let ab = AbilityId::POISON_TOUCH;
         let range = dotaoss_core::ability_rank_value(DAZZLE_POISON_TOUCH.cast_range, level);
         let Some((primary, false)) =
             self.resolve_ability_unit_target(caster, ab, target, Some(range), false)
         else {
-            return false;
+            return None;
         };
-        self.foes(caster, primary) && self.release_poison_touch(caster, level, primary, false)
+        plain(
+            self.foes(caster, primary) && self.release_poison_touch(caster, level, primary, false),
+        )
     }
 
     /// What is left of a Poison Touch its target blocked: the poison for the rest of the cone.
-    pub(crate) fn poison_touch_past_block(&mut self, caster: Entity, level: usize, target: Target) {
+    pub(crate) fn poison_touch_past_block(&mut self, cast: CastCx) {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if let Some(primary) = self.unit_aimed_at(target) {
             self.release_poison_touch(caster, level, primary, true);
         }
@@ -345,25 +345,19 @@ impl World {
     /// W — Shallow Grave: blesses an allied hero so its HP cannot drop below 1 from any damage
     /// (except Culling Blade execute) and amplifies incoming healing by `heal_amplify` per 10%
     /// missing HP. When cast during Nothl Projection, heals on expiration.
-    pub(crate) fn cast_shallow_grave(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_shallow_grave(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let Target::Unit(id) = target else {
-            return false;
+            return None;
         };
-        let Some(on) = self.of_wire(id) else {
-            return false;
-        };
+        let on = self.of_wire(id)?;
         if !self.alive(caster)
             || !self.alive(on)
             || self.team.get(on) != self.team.get(caster)
             || self.kind.get(on) != Some(&UnitKind::Hero)
             || !self.can_see_of(caster, on)
         {
-            return false;
+            return None;
         }
         let range = DAZZLE_SHALLOW_GRAVE
             .cast_range
@@ -377,10 +371,10 @@ impl World {
                 rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
             )
         {
-            return false;
+            return None;
         }
         if on != caster && self.blocks_ally_targeting(on) {
-            return false;
+            return None;
         }
 
         let dur = self.lv_ticks(caster, &DAZZLE_SHALLOW_GRAVE_V.duration, level);
@@ -397,7 +391,7 @@ impl World {
         self.put_modifier(on, grave);
         self.apply_dazzle_weave(caster, on);
         self.ensure_stats(on);
-        true
+        WENT_OFF
     }
 
     /// Evaluates Shallow Grave's Nothl Projection end-heal at the moment Shallow Grave expires.
@@ -453,15 +447,11 @@ impl World {
 
     /// E — Shadow Wave: arcs between allies (and enemies with Aghanim's Scepter), healing allies
     /// and dealing Physical damage around each bounced unit (piercing Debuff Immunity).
-    pub(crate) fn cast_shadow_wave(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_shadow_wave(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let data = &DAZZLE_SHADOW_WAVE_V;
         let range = self.lv_int(caster, &data.ability_cast_range, level);
-        let cast =
+        let aimed =
             self.validate_unit_cast(caster, AbilityId::SHADOW_WAVE, target, Some(range), true)?;
 
         let bounce_radius = self.lv_aoe(caster, &data.bounce_radius, level);
@@ -470,12 +460,12 @@ impl World {
         let amount = self.lv_int(caster, &data.damage, level);
         let chain = self.shadow_wave_chain(
             caster,
-            cast.target,
+            aimed.target,
             self.has_scepter(caster),
             bounce_radius,
             max_other_targets,
         );
-        self.apply_shadow_wave(caster, level, cast.target, &chain, (damage_radius, amount));
+        self.apply_shadow_wave(caster, level, aimed.target, &chain, (damage_radius, amount));
         if self.is_in_nothl_projection(caster) {
             let np_lvl = self
                 .carried_level(caster, AbilityId::NOTHL_PROJECTION)
@@ -488,7 +478,7 @@ impl World {
             let reduced_cd = base_cd * ((100 - cdr_pct) as u32) / 100;
             Some(CooldownAdjust::Set(reduced_cd))
         } else {
-            Some(CooldownAdjust::None)
+            WENT_OFF
         }
     }
 
@@ -633,26 +623,17 @@ impl World {
 
     /// R — Nothl Projection: Dazzle's hero stays where he is, stunned and open to harm, and his
     /// invulnerable, phased, tree-walking soul flies out to `target` under his player's command.
-    pub(crate) fn cast_nothl_projection(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_nothl_projection(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let aim = match target {
             Target::Pos(p) => p,
-            Target::Unit(id) => match self.of_wire(id).and_then(|u| self.pos(u)) {
-                Some(p) => p,
-                None => return false,
-            },
-            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+            Target::Unit(id) => self.of_wire(id).and_then(|u| self.pos(u))?,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return None,
         };
         if !self.alive(caster) || self.is_projecting(caster) {
-            return false;
+            return None;
         }
-        let Some(from) = self.pos(caster) else {
-            return false;
-        };
+        let from = self.pos(caster)?;
         let idx = level.min(2);
         let data = &DAZZLE_NOTHL_PROJECTION_V;
         let max_range = self.lv_int(caster, &data.ability_cast_range, idx);
@@ -671,9 +652,7 @@ impl World {
             dest,
             per_tick(Fixed::from_int(travel_speed)),
         ));
-        let Some(soul) = self.field_double(caster, first_step) else {
-            return false;
-        };
+        let soul = self.field_double(caster, first_step)?;
         self.dazzle.projections.push(NothlProjectionLink {
             soul,
             body: caster,
@@ -694,7 +673,7 @@ impl World {
         );
         let cause = Some(Inflictor::Ability(AbilityId::NOTHL_PROJECTION));
         self.tell_unit_spawned(soul, Some(caster), cause);
-        true
+        WENT_OFF
     }
 
     /// Has a new soul face as `body` does, wait on its items as it does and share its pools, and
@@ -741,17 +720,15 @@ impl World {
 
     /// Sub-ability — End Projection (`dazzle_nothl_projection_end`): glides Dazzle's soul back to
     /// his body over `soul_return_time` (`0.5s` = `15` ticks).
-    pub(crate) fn cast_nothl_projection_end(&mut self, soul: Entity) -> bool {
-        let Some(at) = self
+    pub(crate) fn cast_nothl_projection_end(&mut self, cast: CastCx) -> CastResult {
+        let soul = cast.caster;
+        let at = self
             .dazzle
             .projections
             .iter()
-            .position(|link| link.soul == soul && link.phase_code == 0)
-        else {
-            return false;
-        };
+            .position(|link| link.soul == soul && link.phase_code == 0)?;
         self.call_nothl_soul_back(at);
-        true
+        WENT_OFF
     }
 
     fn call_nothl_soul_back(&mut self, at: usize) {
@@ -778,18 +755,16 @@ impl World {
     /// D (Aghanim's Shard) — Through the Realm (`dazzle_through_the_realm`): pulls Dazzle's body
     /// smoothly at `500` speed (`soul_return_min_speed`) toward his soul, unless a root or a leash
     /// holds the body.
-    pub(crate) fn cast_through_the_realm(&mut self, soul: Entity) -> bool {
-        let Some(at) = self
+    pub(crate) fn cast_through_the_realm(&mut self, cast: CastCx) -> CastResult {
+        let soul = cast.caster;
+        let at = self
             .dazzle
             .projections
             .iter()
-            .position(|link| link.soul == soul && link.phase_code == 0)
-        else {
-            return false;
-        };
+            .position(|link| link.soul == soul && link.phase_code == 0)?;
         let body = self.dazzle.projections[at].body;
         if self.rooted_or_leashed(body) {
-            return false;
+            return None;
         }
         let speed = self
             .lv_int(
@@ -805,7 +780,7 @@ impl World {
             .is_none_or(|(s, b)| s.within(b, per_tick(speed)))
         {
             self.join_nothl_soul(soul, body);
-            return true;
+            return WENT_OFF;
         }
         if !self.start_body_follow(
             body,
@@ -815,13 +790,13 @@ impl World {
             Fixed::ZERO,
             crate::game::FollowControl::RootOrLeash,
         ) {
-            return false;
+            return None;
         }
         let link = &mut self.dazzle.projections[at];
         link.launch_dest = None;
         link.phase_code = -speed.raw;
         self.prolong_nothl_soul(soul, 120);
-        true
+        WENT_OFF
     }
 
     fn prolong_nothl_soul(&mut self, soul: Entity, least_ticks: u32) {
@@ -949,9 +924,11 @@ impl World {
 
     fn free_nothl_body(&mut self, body: Entity) {
         self.stop_body_follow(body, AbilityId::THROUGH_THE_REALM);
-        self.remove_stat_modifiers_where(body, RemovalReason::Replaced, |held| {
-            held.kind.effect_id() == EffectId::NOTHL_PROJECTION_BODY
-        });
+        self.remove_stat_effect(
+            body,
+            RemovalReason::Replaced,
+            EffectId::NOTHL_PROJECTION_BODY,
+        );
     }
 
     /// A soul falls with its body; a body whose soul is gone is free. A death leaves the hero, who

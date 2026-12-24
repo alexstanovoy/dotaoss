@@ -11,9 +11,9 @@ use dotaoss_proto::{
 use super::support::{HeroTestFixture, give_item, push_attack_hit, spawn_creep, stats_of};
 use crate::engine::{Fnv, StateHash};
 use crate::game::{
-    Chain, ChainLife, CooldownAdjust, GroundWave, GroundZone, INERT, MAX_GROUND_WAVES,
-    MAX_GROUND_ZONES, Modifier, UnitCast, WavePayload, WaveShape, WaveSpell, build_ability_hooks,
-    cast_adjust, cast_channeled, cast_self, cast_targeted, wire_id,
+    AbilityHooks, CastCx, Chain, ChainLife, CooldownAdjust, GroundWave, GroundZone, INERT,
+    MAX_GROUND_WAVES, MAX_GROUND_ZONES, Modifier, UnitCast, WavePayload, WaveShape, WaveSpell,
+    World, build_ability_hooks, hook_rows, wire_id,
 };
 
 /// Amounts of every blow `victim` took over `ticks`, in the order they landed.
@@ -1147,21 +1147,38 @@ fn compact_ability_hook_macros_and_passive_innate_default_inert() {
 
     // 1. Verify macro- constructed hooks for targeted, self, adjust, and channeled abilities.
     let foe_pos = f.pos(f.foe);
-    let (_, targeted_hook) = cast_targeted!(AbilityId::CRYSTAL_NOVA, cast_crystal_nova);
+    let hooks: &[(AbilityId, AbilityHooks)] = hook_rows! {
+        AbilityId::CRYSTAL_NOVA => cast_crystal_nova;
+        AbilityId::DARK_PACT => cast_dark_pact;
+        AbilityId::CRYPT_SWARM => cast_crypt_swarm;
+        AbilityId::FREEZING_FIELD => freezing_field_begins, on_during freezing_field_holds,
+            on_cancel freezing_field_ends, on_complete freezing_field_ends;
+    };
+    let [
+        (_, targeted_hook),
+        (_, self_hook),
+        (_, adjust_hook),
+        (_, chan_hook),
+    ] = hooks
+    else {
+        panic!("a hook for each row");
+    };
+    let cast = |world: &World, ability, target| CastCx::of(world, f.hero, ability, target);
+    let nova = cast(&f.world, AbilityId::CRYSTAL_NOVA, Target::Pos(foe_pos));
     assert_eq!(
-        (targeted_hook.on_cast)(&mut f.world, f.hero, Target::Pos(foe_pos)),
+        (targeted_hook.on_cast)(&mut f.world, nova),
         Some(CooldownAdjust::None)
     );
 
-    let (_, self_hook) = cast_self!(AbilityId::DARK_PACT, cast_dark_pact);
+    let dark_pact = cast(&f.world, AbilityId::DARK_PACT, Target::None);
     assert_eq!(
-        (self_hook.on_cast)(&mut f.world, f.hero, Target::None),
+        (self_hook.on_cast)(&mut f.world, dark_pact),
         Some(CooldownAdjust::None)
     );
 
-    let (_, adjust_hook) = cast_adjust!(AbilityId::CRYPT_SWARM, cast_crypt_swarm);
+    let swarm = cast(&f.world, AbilityId::CRYPT_SWARM, Target::Pos(foe_pos));
     assert_eq!(
-        (adjust_hook.on_cast)(&mut f.world, f.hero, Target::Pos(foe_pos)),
+        (adjust_hook.on_cast)(&mut f.world, swarm),
         Some(CooldownAdjust::None)
     );
 
@@ -1175,14 +1192,9 @@ fn compact_ability_hook_macros_and_passive_innate_default_inert() {
         })
         .expect("Crystal Maiden carries Freezing Field")
         .level = 1;
-    let (_, chan_hook) = cast_channeled!(
-        AbilityId::FREEZING_FIELD,
-        crate::game::World::freezing_field_begins,
-        |world, caster, _| world.alive(caster) && world.has_freezing_field(caster),
-        crate::game::World::freezing_field_ends
-    );
+    let field = cast(&f.world, AbilityId::FREEZING_FIELD, Target::None);
     assert_eq!(
-        (chan_hook.on_cast)(&mut f.world, f.hero, Target::None),
+        (chan_hook.on_cast)(&mut f.world, field),
         Some(CooldownAdjust::None)
     );
     assert!((chan_hook.on_during)(&mut f.world, f.hero, Target::None));
@@ -1217,9 +1229,10 @@ fn compact_ability_hook_macros_and_passive_innate_default_inert() {
         AbilityId::GLACIAL_GUARD,
     ] {
         let hooks = &table[usize::from(passive_id.0)];
+        let passive = cast(&f.world, passive_id, Target::None);
         assert_eq!(
-            (hooks.on_cast)(&mut f.world, f.hero, Target::None),
-            (INERT.on_cast)(&mut f.world, f.hero, Target::None)
+            (hooks.on_cast)(&mut f.world, passive),
+            (INERT.on_cast)(&mut f.world, passive)
         );
     }
 }

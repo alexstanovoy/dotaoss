@@ -4,12 +4,14 @@
 use dotaoss_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, point_ahead, rules,
 };
-use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, UnitKind, Vec2};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, UnitKind, Vec2};
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
-use crate::game::{CooldownAdjust, Dispel, DispelPower, Missed, RemovalReason, World};
+use crate::game::{
+    CastCx, CastResult, Dispel, DispelPower, Missed, RemovalReason, WENT_OFF, World,
+};
 use dotaoss_core::heroes::ursa::data::{
     URSA_EARTHSHOCK_V, URSA_ENRAGE_V, URSA_FURY_SWIPES_V, URSA_OVERPOWER_V,
 };
@@ -17,7 +19,8 @@ use dotaoss_core::heroes::ursa::data::{
 impl World {
     /// Q — Earthshock: hops forward `hop_distance` over `hop_duration`, then slams on landing
     /// for AoE Magical damage, slow, and Shard Fury Swipes stacks. Supports L25R 2-charge talent.
-    pub(crate) fn cast_earthshock(&mut self, caster: Entity, lvl: usize) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_earthshock(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
             return None;
         }
@@ -66,7 +69,7 @@ impl World {
         let has_swipes = self.carried_level(caster, Ab::FURY_SWIPES) > 0;
         for enemy in self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true)
         {
-            self.push_spell_hit(Some(caster), Ab::EARTHSHOCK, enemy, damage, Dk::Magical);
+            self.magic_hit(caster, Ab::EARTHSHOCK, enemy, damage);
             if slow_ticks > 0 {
                 self.apply_ability_stat_mod(
                     enemy,
@@ -83,9 +86,10 @@ impl World {
     }
 
     /// W — Overpower: grants fixed-charge max attack speed (+400) and 25% slow resistance for 20s.
-    pub(crate) fn cast_overpower(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_overpower(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let max_attacks = self
             .lv_int(caster, &URSA_OVERPOWER_V.max_attacks, lvl)
@@ -104,7 +108,7 @@ impl World {
             Ab::OVERPOWER,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// Decrements 1 Overpower strike charge from `attacker`, removing the buff when depleted.
@@ -123,9 +127,7 @@ impl World {
             })
         });
         if remaining == Some(0) {
-            self.remove_stat_modifiers_where(attacker, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::OVERPOWER
-            });
+            self.remove_stat_effect(attacker, RemovalReason::Consumed, Ef::OVERPOWER);
         }
     }
 
@@ -245,9 +247,10 @@ impl World {
 
     /// R — Enrage: applies a Strong Dispel and grants incoming damage reduction and status
     /// resistance. With Aghanim's Scepter, castable while stunned with reduced cooldown.
-    pub(crate) fn cast_ursa_enrage(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_ursa_enrage(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         self.dispel(caster, Dispel::Debuffs, DispelPower::Strong);
         // Cast again, it lasts for what was left of it as well.
@@ -259,16 +262,12 @@ impl World {
         let dur = self.lv_ticks(caster, &URSA_ENRAGE_V.duration, lvl) + left.unwrap_or(0);
         self.apply_ability_stat_mod(
             caster,
-            Mk::stat_mod(
-                Ef::URSA_ENRAGE,
-                self.laid_stat(Ef::URSA_ENRAGE, caster, lvl).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::URSA_ENRAGE, caster, lvl),
             Some(caster),
             Ab::URSA_ENRAGE,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// Per-tick Ursa update: advances Earthshock forward hops (interrupted by stun/cyclone/banish,

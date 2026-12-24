@@ -6,6 +6,7 @@ mod dragon_knight {
     use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Target};
 
     use super::super::support::{HeroTestFixture, grant_shard};
+    use crate::game::CastCx;
     use crate::game::wire_id;
 
     #[test]
@@ -46,7 +47,16 @@ mod dragon_knight {
         assert_eq!(f.world.carried_level(f.hero, Ab::FIREBALL), 1);
 
         // Elder Dragon Form and ranged Dragon Tail work on Lion's body.
-        assert!(f.world.cast_elder_dragon_form(f.hero, 2));
+        assert!(
+            f.world
+                .cast_elder_dragon_form(CastCx::at_level(
+                    f.hero,
+                    dotaoss_proto::AbilityId::ELDER_DRAGON_FORM,
+                    2,
+                    Target::None
+                ))
+                .is_some()
+        );
         assert!(f.has_effect(f.hero, Ef::ELDER_DRAGON_FORM));
         assert_eq!(
             f.world
@@ -61,7 +71,13 @@ mod dragon_knight {
         let hp_before = f.hp(f.foe);
         assert!(
             f.world
-                .cast_dragon_tail(f.hero, 3, Target::Unit(wire_id(f.foe)))
+                .cast_dragon_tail(CastCx::at_level(
+                    f.hero,
+                    dotaoss_proto::AbilityId::DRAGON_TAIL,
+                    3,
+                    Target::Unit(wire_id(f.foe))
+                ))
+                .is_some()
         );
         f.step(15);
         assert!(f.hp(f.foe) < hp_before);
@@ -241,11 +257,38 @@ mod rattletrap {
         grant_scepter(&mut f.world, f.hero);
         let target = Target::Pos(f.pos(f.foe));
         for _ in 0..MAX_ROCKET_FLARES - 2 {
-            assert!(f.world.cast_rocket_flare(f.hero, 0, target).is_some());
+            assert!(
+                f.world
+                    .cast_rocket_flare(crate::game::CastCx::at_level(
+                        f.hero,
+                        dotaoss_proto::AbilityId::ROCKET_FLARE,
+                        0,
+                        target
+                    ))
+                    .is_some()
+            );
         }
 
-        assert!(f.world.cast_overclocking(f.hero));
-        assert!(f.world.cast_rocket_flare(f.hero, 0, target).is_none());
+        assert!(
+            f.world
+                .cast_overclocking(crate::game::CastCx::at_level(
+                    f.hero,
+                    dotaoss_proto::AbilityId::OVERCLOCKING,
+                    0,
+                    Target::None
+                ))
+                .is_some()
+        );
+        assert!(
+            f.world
+                .cast_rocket_flare(crate::game::CastCx::at_level(
+                    f.hero,
+                    dotaoss_proto::AbilityId::ROCKET_FLARE,
+                    0,
+                    target
+                ))
+                .is_none()
+        );
         assert_eq!(f.world.rocket_count(), MAX_ROCKET_FLARES - 2);
 
         let rocket = f
@@ -256,7 +299,16 @@ mod rattletrap {
             .expect("an in-flight rocket")
             .0;
         assert!(f.world.despawn(rocket));
-        assert!(f.world.cast_rocket_flare(f.hero, 0, target).is_some());
+        assert!(
+            f.world
+                .cast_rocket_flare(crate::game::CastCx::at_level(
+                    f.hero,
+                    dotaoss_proto::AbilityId::ROCKET_FLARE,
+                    0,
+                    target
+                ))
+                .is_some()
+        );
         assert_eq!(f.world.rocket_count(), MAX_ROCKET_FLARES);
     }
 }

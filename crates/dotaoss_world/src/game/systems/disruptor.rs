@@ -10,14 +10,14 @@ use dotaoss_core::{
     segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Team, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Team, Vec2,
 };
 
 use super::cadence::{beats, period_of};
 use super::cast_helpers::WallRun;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CastOrigin, CooldownAdjust, IdleState, Landed, Modifier, World,
+    CastCx, CastOrigin, CastResult, IdleState, Landed, Modifier, WENT_OFF, World, push_bounded,
     segment_segment_distance_squared,
 };
 
@@ -215,18 +215,11 @@ fn next_thunder_strike(
 impl World {
     /// Q — Thunder Strike: strikes target enemy immediately and periodically for AoE Magical
     /// damage, brief 100% slow, and vision.
-    pub(crate) fn cast_thunder_strike(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some(cast) = self.validate_unit_cast(caster, Ab::THUNDER_STRIKE, target, None, false)
-        else {
-            return false;
-        };
-        let on = cast.target;
-        let pulse = self.initial_thunder_strike_pulse(caster, cast.to, lvl);
+    pub(crate) fn cast_thunder_strike(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let aimed = self.unit_aimed(cast)?;
+        let on = aimed.target;
+        let pulse = self.initial_thunder_strike_pulse(caster, aimed.to, lvl);
         let strike = &DISRUPTOR_THUNDER_STRIKE_V;
         let remaining = self
             .lv_int(caster, &strike.strikes, lvl)
@@ -260,7 +253,7 @@ impl World {
                 Some(duration),
             );
         }
-        true
+        WENT_OFF
     }
 
     fn initial_thunder_strike_pulse(
@@ -308,13 +301,7 @@ impl World {
             self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true);
         for victim in victims {
             if damage > 0 {
-                self.push_spell_hit(
-                    Some(caster),
-                    Ab::THUNDER_STRIKE,
-                    victim,
-                    damage,
-                    Dk::Magical,
-                );
+                self.magic_hit(caster, Ab::THUNDER_STRIKE, victim, damage);
             }
             if self.alive(victim) && slow_pct > 0 {
                 self.apply_ability_stat_mod(
@@ -338,15 +325,11 @@ impl World {
 
     /// W — Glimpse: sends target enemy hero back to their position 4 seconds ago and deals
     /// distance-scaled Magical damage. Supports L25R 2-charge talent.
-    pub(crate) fn cast_glimpse(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_glimpse(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let range = self.ability_cast_range(caster, Ab::GLIMPSE, (lvl + 1) as u8, false);
-        let cast = self.validate_unit_cast(caster, Ab::GLIMPSE, target, Some(range), false)?;
-        let on = cast.target;
+        let aimed = self.validate_unit_cast(caster, Ab::GLIMPSE, target, Some(range), false)?;
+        let on = aimed.target;
 
         let adjust = self.consume_ability_charge(caster, Ab::GLIMPSE)?;
         if !self.blocks_instant_effect(on, false)
@@ -355,7 +338,7 @@ impl World {
             return Some(adjust);
         }
 
-        let cur_pos = cast.to;
+        let cur_pos = aimed.to;
         let dest = self.glimpse_pos_4s_ago(on).unwrap_or(cur_pos);
         let dist = (isqrt64(cur_pos.distance_squared(dest)) >> Fixed::FRAC_BITS) as i32;
         let travel_ticks = (dist * rules::TICKS_PER_SECOND as i32 / 600).clamp(2, 54) as u16;
@@ -395,16 +378,9 @@ impl World {
     }
 
     /// E — Kinetic Field: creates a delayed circular energy barrier trapping enemies inside.
-    pub(crate) fn cast_kinetic_field(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, to, side)) = self.validate_point_cast(caster, Ab::KINETIC_FIELD, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_kinetic_field(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (_, to, side) = self.point_aimed(cast)?;
         let radius = self.ability_reach(
             caster,
             Ab::KINETIC_FIELD,
@@ -419,29 +395,28 @@ impl World {
         let strike_on_touch =
             self.lv_int(caster, &DISRUPTOR_KINETIC_FIELD_V.strike_on_touch, lvl) > 0;
 
-        if self.disruptor.fields.len() >= MAX_KINETIC_FIELDS {
-            self.disruptor.fields.remove(0);
-        }
-        self.disruptor.fields.push(KineticField {
-            owner: caster,
-            team: side,
-            center: to,
-            radius,
-            formation_left: formation,
-            remaining_ticks: duration,
-            strike_on_touch,
-            trapped: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.disruptor.fields,
+            MAX_KINETIC_FIELDS,
+            KineticField {
+                owner: caster,
+                team: side,
+                center: to,
+                radius,
+                formation_left: formation,
+                remaining_ticks: duration,
+                strike_on_touch,
+                trapped: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     /// D (Shard) — Kinetic Fence: creates a straight energy wall perpendicular to caster->target.
-    pub(crate) fn cast_kinetic_fence(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((to, normal, side)) =
-            self.resolve_wall_cast(caster, Ab::KINETIC_FENCE, target, WallRun::Along)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_kinetic_fence(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
+        let (to, normal, side) =
+            self.resolve_wall_cast(caster, Ab::KINETIC_FENCE, target, WallRun::Along)?;
         let width = self.ability_reach(
             caster,
             Ab::KINETIC_FENCE,
@@ -461,30 +436,29 @@ impl World {
         let strike_on_touch =
             self.lv_int(caster, &DISRUPTOR_KINETIC_FENCE_V.strike_on_touch, 0) > 0;
 
-        if self.disruptor.fences.len() >= MAX_KINETIC_FENCES {
-            self.disruptor.fences.remove(0);
-        }
-        self.disruptor.fences.push(KineticFence {
-            owner: caster,
-            team: side,
-            a,
-            b,
-            normal,
-            half_thickness,
-            formation_left: formation,
-            remaining_ticks: duration,
-            strike_on_touch,
-        });
-        true
+        push_bounded(
+            &mut self.disruptor.fences,
+            MAX_KINETIC_FENCES,
+            KineticFence {
+                owner: caster,
+                team: side,
+                a,
+                b,
+                normal,
+                half_thickness,
+                formation_left: formation,
+                remaining_ticks: duration,
+                strike_on_touch,
+            },
+        );
+        WENT_OFF
     }
 
     /// R — Static Storm: creates a ground zone silencing (Scepter: +Muting) enemies and dealing
     /// ramping Magical damage over `pulses` pulses.
-    pub(crate) fn cast_static_storm(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_, to, side)) = self.validate_point_cast(caster, Ab::STATIC_STORM, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_static_storm(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (_, to, side) = self.point_aimed(cast)?;
         let radius = self.lv_int(caster, &DISRUPTOR_STATIC_STORM_V.radius, lvl);
         let pulses = self
             .lv_int(caster, &DISRUPTOR_STATIC_STORM_V.pulses, lvl)
@@ -496,23 +470,24 @@ impl World {
         let interval = (duration / u32::from(pulses)).max(1) as u16;
         let scepter = self.has_scepter(caster);
 
-        if self.disruptor.storms.len() >= MAX_STATIC_STORMS {
-            self.disruptor.storms.remove(0);
-        }
-        self.disruptor.storms.push(StaticStormZone {
-            owner: caster,
-            team: side,
-            center: to,
-            radius,
-            total_pulses: pulses,
-            pulses_done: 0,
-            period: period_of(interval),
-            next_pulse_in: interval,
-            damage_max,
-            remaining_ticks: duration,
-            scepter,
-        });
-        true
+        push_bounded(
+            &mut self.disruptor.storms,
+            MAX_STATIC_STORMS,
+            StaticStormZone {
+                owner: caster,
+                team: side,
+                center: to,
+                radius,
+                total_pulses: pulses,
+                pulses_done: 0,
+                period: period_of(interval),
+                next_pulse_in: interval,
+                damage_max,
+                remaining_ticks: duration,
+                scepter,
+            },
+        );
+        WENT_OFF
     }
 
     /// Per-tick Disruptor update: 4s hero position history, Glimpse charges & arrivals,
@@ -992,13 +967,7 @@ impl World {
             .0;
         let dmg = (i64::from(int_val) * i64::from(dmg_per_int_milli) / 1000).max(0) as i32;
         if dmg > 0 {
-            self.push_spell_hit(
-                Some(owner),
-                Ab::ELECTROMAGNETIC_REPULSION,
-                victim,
-                dmg,
-                Dk::Magical,
-            );
+            self.magic_hit(owner, Ab::ELECTROMAGNETIC_REPULSION, victim, dmg);
         }
         self.knock_back_from_repulsion(owner, victim, origin, shard_touch);
     }

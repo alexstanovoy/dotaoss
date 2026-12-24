@@ -1,26 +1,22 @@
 //! Queen of Pain's abilities: Shadow Strike, Blink, Scream of Pain, Sonic Wave, and Succubus.
 
 use dotaoss_core::{Control, ModifierKind, Talent, clamp_to_map, move_towards, rules};
-use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Inflictor, Target, Vec2};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Vec2};
 
 use super::cadence::period_of;
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, GroundWave, Hit, Pierce, TrackingPayload, TrackingProjectile, WavePayload,
-    WaveShape, World,
+    AreaQuery, CastCx, CastResult, GroundWave, Hit, Pierce, TrackingPayload, TrackingProjectile,
+    WENT_OFF, WavePayload, WaveShape, World,
 };
 
 impl World {
     /// Casts Shadow Strike at `target` (Aghanim's Scepter also throws daggers in `aoe_radius`).
-    pub(crate) fn cast_shadow_strike(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_shadow_strike(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if level > rules::SHADOW_STRIKE_INITIAL_DAMAGE.len() || !self.alive(caster) {
-            return false;
+            return None;
         }
         let ab = AbilityId::SHADOW_STRIKE;
         let t_val = |v| self.talented(caster, v, level);
@@ -34,31 +30,28 @@ impl World {
         let scepter_scream = t_val(rules::SHADOW_STRIKE_GENERATE_SCREAM_VALUE).trunc() > 0;
         let base_aoe = t_val(rules::SHADOW_STRIKE_AOE_VALUE).trunc();
 
-        let (primary_unit, from, target_pos, side) = if base_aoe > 0
-            && matches!(target, Target::Pos(_))
-        {
-            let Some((from, to, side)) = self.validate_point_cast(caster, ab, target, None) else {
-                return false;
+        let (primary_unit, from, target_pos, side) =
+            if base_aoe > 0 && matches!(target, Target::Pos(_)) {
+                let (from, to, side) = self.validate_point_cast(caster, ab, target, None)?;
+                (None, from, to, side)
+            } else {
+                let Some((on, false)) =
+                    self.resolve_ability_unit_target(caster, ab, target, None, true)
+                else {
+                    return None;
+                };
+                if !self.spell_reaches(ab, on) {
+                    return None;
+                }
+                let (Some(from), Some(target_pos), Some(side)) = (
+                    self.pos(caster),
+                    self.pos(on),
+                    self.team.get(caster).copied(),
+                ) else {
+                    return None;
+                };
+                (Some(on), from, target_pos, side)
             };
-            (None, from, to, side)
-        } else {
-            let Some((on, false)) =
-                self.resolve_ability_unit_target(caster, ab, target, None, true)
-            else {
-                return false;
-            };
-            if !self.spell_reaches(ab, on) {
-                return false;
-            }
-            let (Some(from), Some(target_pos), Some(side)) = (
-                self.pos(caster),
-                self.pos(on),
-                self.team.get(caster).copied(),
-            ) else {
-                return false;
-            };
-            (Some(on), from, target_pos, side)
-        };
 
         let reflected = self.item_wave_c.reflecting;
         let cast_level = (level + 1) as u8;
@@ -98,7 +91,7 @@ impl World {
                 }
             }
         }
-        true
+        WENT_OFF
     }
 
     /// Resolves a Shadow Strike dagger arriving at its target.
@@ -159,13 +152,7 @@ impl World {
         if has_ss && (has_sc || scepter_scream) {
             self.emit_scepter_shadow_strike_scream(proj.owner, proj.target);
         }
-        self.push_spell_hit(
-            Some(proj.owner),
-            ab,
-            proj.target,
-            initial_damage,
-            DamageKind::Magical,
-        );
+        self.magic_hit(proj.owner, ab, proj.target, initial_damage);
         let kind = ModifierKind::ShadowStrike {
             slow_pct,
             tick_damage: dot_damage,
@@ -237,26 +224,22 @@ impl World {
 
     /// Casts Queen of Pain's Blink to `target`, disjointing projectiles and (with Shard)
     /// releasing sonic booms at both departure and arrival positions.
-    pub(crate) fn cast_qop_blink(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_qop_blink(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if level > rules::QOP_BLINK_RANGE.len() || !self.alive(caster) || self.rooted(caster) {
-            return false;
+            return None;
         }
         let Target::Pos(pos) = target else {
-            return false;
+            return None;
         };
-        let Some(from) = self.pos(caster) else {
-            return false;
-        };
+        let from = self.pos(caster)?;
         let max_r = rules::units(self.reach_of(
             caster,
             dotaoss_core::ability_rank_value(&rules::QOP_BLINK_RANGE, level),
         ));
         let min_r = rules::units(rules::QOP_BLINK_MIN_RANGE);
         let aim = clamp_to_map(if from == pos {
-            let f = self
-                .transform
-                .get(caster)
-                .map_or(Angle::default(), |t| t.facing);
+            let f = self.facing_of(caster);
             dotaoss_core::point_ahead(from, f, min_r)
         } else if !from.within(pos, max_r) {
             move_towards(from, pos, max_r)
@@ -265,9 +248,7 @@ impl World {
         } else {
             pos
         });
-        let Some(landing) = self.blink_on_line(caster, from, aim) else {
-            return false;
-        };
+        let landing = self.blink_on_line(caster, from, aim)?;
 
         let t_val = |v| self.talented(caster, v, level);
         let dmg = t_val(rules::QOP_BLINK_SHARD_DAMAGE_VALUE).trunc();
@@ -277,7 +258,7 @@ impl World {
             self.emit_blink_shard_boom(caster, from, aoe, dmg, sil);
             self.emit_blink_shard_boom(caster, landing, aoe, dmg, sil);
         }
-        true
+        WENT_OFF
     }
 
     fn emit_blink_shard_boom(
@@ -298,7 +279,7 @@ impl World {
             effect: EffectId::SILENCED,
         };
         for victim in self.area_targets(AreaQuery::enemies(side, center, radius, Pierce::NoBkb)) {
-            self.push_spell_hit(Some(caster), ab, victim, damage, DamageKind::Magical);
+            self.magic_hit(caster, ab, victim, damage);
             if silence_ticks > 0 {
                 self.apply_ability_mod(victim, sil, Some(caster), ab, Some(silence_ticks));
             }
@@ -306,15 +287,14 @@ impl World {
     }
 
     /// Casts Scream of Pain (instant radial shriek launching non-disjointable homing projectiles).
-    pub(crate) fn cast_scream_of_pain(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_scream_of_pain(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(from) = self.pos(caster) else {
-            return false;
-        };
+        let from = self.pos(caster)?;
         self.launch_scream_of_pain(caster, from, level, true);
-        true
+        WENT_OFF
     }
 
     fn launch_scream_of_pain(
@@ -368,13 +348,7 @@ impl World {
         if self.is_spell_blocked(proj.target, false) {
             return;
         }
-        self.push_spell_hit(
-            Some(proj.owner),
-            ab,
-            proj.target,
-            damage,
-            DamageKind::Magical,
-        );
+        self.magic_hit(proj.owner, ab, proj.target, damage);
 
         // 7.42 Self-Reflect: 25% of pre-reduction damage dealt to real enemy heroes is reflected
         // back to Queen of Pain as non-lethal reflected damage (no lifesteal).
@@ -396,20 +370,18 @@ impl World {
     }
 
     /// Casts Sonic Wave towards `target` (directional expanding cone, Pure damage, pierces BKB).
-    pub(crate) fn cast_sonic_wave(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_sonic_wave(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level.min(2), cast.target);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let Target::Pos(spot) = target else {
-            return false;
+            return None;
         };
         let (Some(from), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
-            return false;
+            return None;
         };
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let fallback = self.facing_of(caster);
         let (dir_x_milli, dir_y_milli, facing) = unit_dir_milli(from, spot, fallback);
         let kb_ticks = rules::SONIC_WAVE_KNOCKBACK_TICKS.min(u32::from(u16::MAX)) as u16;
         let rate = rules::SONIC_WAVE_TICK_RATE_TICKS.clamp(1, u32::from(u16::MAX)) as u16;
@@ -442,7 +414,7 @@ impl World {
         );
         wave.pierces_immunity = true;
         self.spawn_ground_wave(facing, side, wave);
-        true
+        WENT_OFF
     }
 
     /// Applies Sonic Wave's 1.4s Pure DoT and 1.4s knockback modifiers to `victim`.

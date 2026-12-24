@@ -8,7 +8,9 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor};
 
-use crate::game::{Fear, Hit, HitEffect, Laid, RequiemLine, RequiemPhase, World};
+use crate::game::{
+    CastCx, CastResult, Fear, Hit, HitEffect, Laid, RequiemLine, RequiemPhase, World, plain,
+};
 
 use crate::engine::Entity;
 
@@ -36,6 +38,15 @@ impl World {
     /// [`rules::RAZE_DAMAGE_PER_SOUL`].
     pub fn cast_raze(&mut self, caster: Entity, level: usize, reach: usize) -> bool {
         self.cast_raze_hits(caster, level, reach).is_some()
+    }
+
+    /// Q, W, E: the three Shadowrazes, each a reach of its own.
+    pub(crate) fn cast_shadowraze(&mut self, cast: CastCx) -> CastResult {
+        let reach = SHADOW_FIEND_RAZES
+            .iter()
+            .position(|&raze| raze == cast.ability)?;
+        self.cast_raze_hits(cast.caster, cast.level, reach)
+            .map(crate::game::CooldownAdjust::Reduce)
     }
 
     /// Casts Shadowraze and returns the Aghanim's Shard cooldown reduction in ticks
@@ -144,9 +155,10 @@ impl World {
     /// a soul up to [`rules::REQUIEM_LINES_MAX`]. What is let go is not
     /// spent; with nothing gathered the cast still happens and nothing goes
     /// out.
-    pub fn cast_requiem(&mut self, caster: Entity, level: usize) -> bool {
+    pub fn cast_requiem(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level.min(2));
         let lines = self.requiem_lines_of(caster);
-        self.release_lines(caster, level, lines, true)
+        plain(self.release_lines(caster, level, lines, true))
     }
 
     /// The lines `caster` has souls for. A drafted requiem without what gathers them has the most

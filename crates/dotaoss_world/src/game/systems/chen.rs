@@ -18,9 +18,9 @@ use dotaoss_proto::{
 use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{
-    AbilityState, AnointedZealot, ChenRecall, CooldownAdjust, DispelPower, GoldPool, HudSlots,
-    MAX_CHEN_PENDING, Modifier, PersuasionSpec, RemovalReason, SlotProvenance, TrackingPayload,
-    TrackingProjectile, World, ZealotTemplate, level_of,
+    AbilityState, AnointedZealot, CastCx, CastResult, ChenRecall, CooldownAdjust, DispelPower,
+    GoldPool, HudSlots, MAX_CHEN_PENDING, Modifier, PersuasionSpec, RemovalReason, SlotProvenance,
+    TrackingPayload, TrackingProjectile, WENT_OFF, World, ZealotTemplate, level_of,
 };
 
 /// Where Zealot raises the Anointed Zealot, beside Chen.
@@ -44,19 +44,13 @@ pub(crate) const LANE_ZEALOTS: [&UnitDef; 12] = [
 
 impl World {
     /// Q: a pure-damage projectile whose debuff slows its target and quickens allied attacks on it.
-    pub(crate) fn cast_penitence(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(cast) = self.validate_unit_cast(caster, AbilityId::PENITENCE, target, None, false)
-        else {
-            return false;
-        };
-        let debuff = ModifierKind::stat_mod(
-            EffectId::PENITENCE,
-            self.laid_stat(EffectId::PENITENCE, caster, level).delta,
-            ModFlags::NONE,
-        );
+    pub(crate) fn cast_penitence(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let aimed = self.unit_aimed(cast)?;
+        let debuff = self.laid_mod(EffectId::PENITENCE, caster, level);
         self.spawn_spell_projectile(
             caster,
-            cast.target,
+            aimed.target,
             AbilityId::PENITENCE,
             self.lv_int(caster, &CHEN_PENITENCE_V.speed, level),
             true,
@@ -69,7 +63,7 @@ impl World {
             false,
             true,
         );
-        true
+        WENT_OFF
     }
 
     /// Gives every ally of the Penitence caster attacking a penitent unit the bonus attack speed.
@@ -90,12 +84,7 @@ impl World {
                 continue;
             };
             let level = level_of(self, caster, AbilityId::PENITENCE);
-            let bonus = ModifierKind::stat_mod(
-                EffectId::PENITENCE_ATTACK_SPEED,
-                self.laid_stat(EffectId::PENITENCE_ATTACK_SPEED, caster, level)
-                    .delta,
-                ModFlags::NONE,
-            );
+            let bonus = self.laid_mod(EffectId::PENITENCE_ATTACK_SPEED, caster, level);
             let attackers: Vec<Entity> = self
                 .entities
                 .iter()
@@ -138,12 +127,8 @@ impl World {
 
     /// W: converts an enemy or neutral creep in place, or, cast on Chen himself, brings his
     /// converts to him after a delay and leaves Persuasion on a short cooldown.
-    pub(crate) fn cast_holy_persuasion(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_holy_persuasion(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if let Some(convert) =
             self.persuasion_dismissal_target(caster, AbilityId::HOLY_PERSUASION, target)
         {
@@ -155,14 +140,13 @@ impl World {
                 .despawn(convert)
                 .then(|| CooldownAdjust::Set(self.recall_cooldown(caster, level)));
         }
-        let cast =
-            self.validate_unit_cast(caster, AbilityId::HOLY_PERSUASION, target, None, false)?;
-        if cast.target == caster {
+        let aimed = self.unit_aimed(cast)?;
+        if aimed.target == caster {
             self.queue_chen_recall(caster, level);
             return Some(CooldownAdjust::Set(self.recall_cooldown(caster, level)));
         }
-        let foe = self.team.get(cast.target) != Some(&cast.side) && !self.is_hero(cast.target);
-        (foe && self.persuade_creep(caster, cast.target, level)).then_some(CooldownAdjust::None)
+        let foe = self.team.get(aimed.target) != Some(&aimed.side) && !self.is_hero(aimed.target);
+        (foe && self.persuade_creep(caster, aimed.target, level)).then_some(CooldownAdjust::None)
     }
 
     pub(crate) fn persuasion_dismissal_target(
@@ -476,9 +460,7 @@ impl World {
         for (unit, caster) in stale {
             let hp = self.zealot_health_for(caster, unit, self.is_anointed_zealot(unit));
             self.update_persuaded_hp(unit, hp);
-            self.remove_modifiers_where(unit, RemovalReason::Replaced, |held| {
-                held.kind.effect_id() == EffectId::HOLY_PERSUASION
-            });
+            self.remove_effect(unit, RemovalReason::Replaced, EffectId::HOLY_PERSUASION);
             self.bless_convert(caster, unit);
         }
         for (unit, caster) in shard_due {
@@ -559,28 +541,27 @@ impl World {
             for recall in &mut self.chen.recalls {
                 recall.converts.retain(|&convert| convert != unit);
             }
-            self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
-                held.kind.effect_id() == EffectId::HOLY_PERSUASION_TELEPORT
-            });
+            self.remove_effect(
+                unit,
+                crate::game::RemovalReason::Consumed,
+                EffectId::HOLY_PERSUASION_TELEPORT,
+            );
         }
     }
 
     /// A convert's own button: Chen anoints it as his one Zealot, moving it into the dedicated
     /// Zealot slot (outside Holy Persuasion's `max_units`), swapping its Anoint button for
     /// Martyrdom, and demoting any prior Anointed Zealot back into a regular convert.
-    pub(crate) fn cast_anoint(&mut self, unit: Entity, _level: usize) -> bool {
-        let Some(caster) = self.main_hero_of(unit).filter(|&main| main != unit) else {
-            return false;
-        };
-        let Some(template) = self.zealot_template(unit) else {
-            return false;
-        };
+    pub(crate) fn cast_anoint(&mut self, cast: CastCx) -> CastResult {
+        let unit = cast.caster;
+        let caster = self.main_hero_of(unit).filter(|&main| main != unit)?;
+        let template = self.zealot_template(unit)?;
         let seat = self.owner_seat_of(unit);
         if !seat.is_some_and(|seat| self.controlled_units(seat).contains(&unit))
             || self.carried_level(caster, AbilityId::ZEALOT) == 0
             || self.is_anointed_zealot(unit)
         {
-            return false;
+            return None;
         }
         let old = match self.chen.zealots.iter().position(|z| z.chen == caster) {
             Some(at) => {
@@ -593,7 +574,7 @@ impl World {
                 unit
             }
             None if self.chen.zealots.len() < MAX_CHEN_PENDING => None,
-            None => return false,
+            None => return None,
         };
         // Move the newly anointed convert into the Zealot pool first so the freed Holy Persuasion
         // slot receives the demoted former Zealot without evicting an unrelated convert.
@@ -616,7 +597,7 @@ impl World {
         }
         self.set_zealot_button(unit, true);
         self.mark_anointed(caster, old, unit);
-        true
+        WENT_OFF
     }
 
     /// The regular persuasion pool (`HOLY_PERSUASION` or `HAND_OF_GOD` for ancients) a demoted
@@ -649,9 +630,7 @@ impl World {
     /// Moves the Anoint marker to the newly anointed convert, and settles what comes with it.
     fn mark_anointed(&mut self, caster: Entity, old: Option<Entity>, unit: Entity) {
         if let Some(old) = old {
-            self.remove_modifiers_where(old, RemovalReason::Replaced, |held| {
-                held.kind.effect_id() == EffectId::ANOINT
-            });
+            self.remove_effect(old, RemovalReason::Replaced, EffectId::ANOINT);
         }
         let kind = ModifierKind::state(EffectId::ANOINT, ModFlags::NONE);
         let inflictor = Some(Inflictor::Ability(AbilityId::ANOINT));
@@ -711,7 +690,8 @@ impl World {
 
     /// Innate: raises Chen's fallen Anointed Zealot beside him in its own dedicated Zealot slot
     /// (independent of Holy Persuasion's `max_units`). Refused while his Anointed Zealot lives.
-    pub(crate) fn cast_zealot(&mut self, caster: Entity, _level: usize) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_zealot(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         let at = match self
             .chen
             .zealots
@@ -809,18 +789,16 @@ impl World {
     /// Anointed Zealot's active sacrifice: kills itself immediately (no enemy bounty, does not
     /// put `chen_zealot` on cooldown) and launches a 1000-speed projectile dealing Magical damage
     /// (with Zealot's spell amp) to enemies or healing allies for 50% (without spell amp).
-    pub(crate) fn cast_martyrdom(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(cast) = self.validate_unit_cast(caster, AbilityId::MARTYRDOM, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_martyrdom(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let aimed = self.validate_unit_cast(caster, AbilityId::MARTYRDOM, target, None, false)?;
         let cur_hp = self.health.get(caster).map_or(Fixed::ZERO, |h| h.hp);
         let base_value = self.lv_int(caster, &CHEN_MARTYRDOM_V.base_value, level);
         let pct = self.lv_int(caster, &CHEN_MARTYRDOM_V.current_hp_pct, level);
         let heal_factor = self.lv_int(caster, &CHEN_MARTYRDOM_V.heal_factor, level);
         let speed = self.lv_int(caster, &CHEN_MARTYRDOM_V.speed, level).max(1);
         let raw = Fixed::from_int(base_value) + cur_hp.scale_pct(pct);
-        let is_ally = self.team.get(cast.target) == Some(&cast.side);
+        let is_ally = self.team.get(aimed.target) == Some(&aimed.side);
         let amount = if is_ally {
             raw.scale_pct(heal_factor)
         } else {
@@ -832,14 +810,14 @@ impl World {
         };
         let attribution = self.main_hero_of(caster).unwrap_or(caster);
         let reflected = self.item_wave_c.reflecting;
-        if cast.target != caster {
+        if aimed.target != caster {
             let missile = self.spawn_tracking_projectile(
-                cast.from,
-                cast.side,
+                aimed.from,
+                aimed.side,
                 TrackingProjectile {
                     owner: attribution,
-                    target: cast.target,
-                    last_pos: cast.to,
+                    target: aimed.target,
+                    last_pos: aimed.to,
                     speed,
                     disjointable: !is_ally,
                     payload: TrackingPayload::SpellHit {
@@ -853,7 +831,7 @@ impl World {
                         pierces_bkb: true,
                         blockable: !is_ally,
                         reflected,
-                        source_team: cast.side,
+                        source_team: aimed.side,
                         lance_summon: None,
                     },
                 },
@@ -875,7 +853,7 @@ impl World {
             caster,
             Some(Inflictor::Ability(AbilityId::MARTYRDOM)),
         );
-        true
+        WENT_OFF
     }
 
     pub(crate) fn martyrdom_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
@@ -923,26 +901,17 @@ impl World {
     }
 
     /// E: armor and heal amplification on an ally; the passive half is Divine Favor's aura.
-    pub(crate) fn cast_divine_favor(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(cast) =
-            self.validate_unit_cast(caster, AbilityId::DIVINE_FAVOR, target, None, false)
-        else {
-            return false;
-        };
-        let kind = ModifierKind::stat_mod(
-            EffectId::DIVINE_FAVOR,
-            self.laid_stat(EffectId::DIVINE_FAVOR, caster, level).delta,
-            ModFlags::NONE,
-        );
+    pub(crate) fn cast_divine_favor(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let aimed = self.unit_aimed(cast)?;
+        let kind = self.laid_mod(EffectId::DIVINE_FAVOR, caster, level);
         let duration = self.lv_ticks(caster, &CHEN_DIVINE_FAVOR_V.duration, level);
         // Cast on Chen, every unit he controls receives it too (6997 `creep_bonus` 1).
-        let mut favored = vec![cast.target];
-        if let Some(seat) = self.owner_seat_of(caster).filter(|_| cast.target == caster) {
+        let mut favored = vec![aimed.target];
+        if let Some(seat) = self
+            .owner_seat_of(caster)
+            .filter(|_| aimed.target == caster)
+        {
             favored.extend(self.controlled_units(seat));
         }
         for unit in favored {
@@ -954,7 +923,7 @@ impl World {
                 Some(duration),
             );
         }
-        true
+        WENT_OFF
     }
 
     /// Divine Favor's aura: health regeneration for allies around each unbroken carrier, an
@@ -976,12 +945,7 @@ impl World {
             .collect();
         for (carrier, level, from) in carriers {
             let radius = self.lv_int(carrier, &CHEN_DIVINE_FAVOR_V.aura_radius, level);
-            let regen = ModifierKind::stat_mod(
-                EffectId::DIVINE_FAVOR_AURA,
-                self.laid_stat(EffectId::DIVINE_FAVOR_AURA, carrier, level)
-                    .delta,
-                ModFlags::NONE,
-            );
+            let regen = self.laid_mod(EffectId::DIVINE_FAVOR_AURA, carrier, level);
             for ally in self.allies_in_radius(carrier, from, radius, true) {
                 self.hold_chen_buff(
                     ally,
@@ -997,11 +961,8 @@ impl World {
 
     /// R: heals every allied hero and Chen's converts, then heals over time. With a Scepter it
     /// is channeled, sheltering nearby allies.
-    pub(crate) fn hand_of_god_begins(
-        &mut self,
-        caster: Entity,
-        _target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn hand_of_god_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         let level = level_of(self, caster, AbilityId::HAND_OF_GOD);
         let heal = self.lv_int(caster, &CHEN_HAND_OF_GOD_V.heal_amount, level);
         let full = self.lv_int(
@@ -1038,7 +999,7 @@ impl World {
                 started_at: self.tick,
             });
         }
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     fn hand_of_god_hot(&self, caster: Entity, level: usize) -> dotaoss_core::DeltaModifier {

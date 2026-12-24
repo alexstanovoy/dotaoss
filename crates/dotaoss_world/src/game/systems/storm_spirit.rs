@@ -16,7 +16,9 @@ use dotaoss_proto::{
 use super::hitting::DamageBasis;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
-use crate::game::{IdleState, Landed, Modifier, RemovalReason, UnitOrder, World};
+use crate::game::{
+    CastCx, CastResult, IdleState, Landed, Modifier, RemovalReason, UnitOrder, WENT_OFF, World,
+};
 use dotaoss_core::heroes::storm_spirit::data::{
     STORM_SPIRIT_BALL_LIGHTNING_V, STORM_SPIRIT_ELECTRIC_VORTEX_V, STORM_SPIRIT_GALVANIZED_V,
     STORM_SPIRIT_OVERLOAD_V, STORM_SPIRIT_STATIC_REMNANT_V,
@@ -128,25 +130,19 @@ impl World {
     }
 
     /// Q — Static Remnant: spawns an explosive remnant that walks to the selected point.
-    pub(crate) fn cast_static_remnant(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(pos) = self.alive(caster).then(|| self.pos(caster)).flatten() else {
-            return false;
-        };
+    pub(crate) fn cast_static_remnant(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let pos = self.alive(caster).then(|| self.pos(caster)).flatten()?;
         let destination = match target {
             Target::Pos(point) => {
                 let range = self.reach_of(caster, STORM_SPIRIT_STATIC_REMNANT.cast_range[0]);
                 move_towards(pos, clamp_to_map(point), rules::units(range))
             }
             Target::None => pos,
-            _ => return false,
+            _ => return None,
         };
         self.spawn_static_remnant(caster, pos, destination, level);
-        true
+        WENT_OFF
     }
 
     fn spawn_static_remnant(&mut self, caster: Entity, pos: Vec2, destination: Vec2, level: usize) {
@@ -212,26 +208,14 @@ impl World {
             if self.structure(enemy) || self.kind.get(enemy) == Some(&UnitKind::Ward) {
                 continue;
             }
-            self.push_spell_hit(
-                Some(r.owner),
-                AbilityId::STATIC_REMNANT,
-                enemy,
-                r.damage,
-                DamageKind::Magical,
-            );
+            self.magic_hit(r.owner, AbilityId::STATIC_REMNANT, enemy, r.damage);
         }
     }
 
     /// W — Electric Vortex: stuns and pulls target enemy (or all nearby enemies with Scepter).
-    pub(crate) fn cast_electric_vortex(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(origin) = self.alive(caster).then(|| self.pos(caster)).flatten() else {
-            return false;
-        };
+    pub(crate) fn cast_electric_vortex(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let origin = self.alive(caster).then(|| self.pos(caster)).flatten()?;
         let idx = level.min(3);
         let data = &STORM_SPIRIT_ELECTRIC_VORTEX_V;
         let scepter_r = self.lv_int(caster, &data.radius_scepter, idx);
@@ -245,11 +229,7 @@ impl World {
             victims.retain(|&e| !self.structure(e) && self.kind.get(e) != Some(&UnitKind::Ward));
             victims
         } else {
-            let Some(uc) =
-                self.validate_unit_cast(caster, AbilityId::ELECTRIC_VORTEX, target, None, false)
-            else {
-                return false;
-            };
+            let uc = self.unit_aimed(cast)?;
             self.area_targets_from([uc.target])
         };
 
@@ -285,18 +265,17 @@ impl World {
                 tether_range: tether_r,
             });
         }
-        true
+        WENT_OFF
     }
 
     /// E — Overload (Aghanim's Shard Electric Rave activation): grants Overload charges and
     /// bonus attack speed to the caster and nearby allied heroes.
-    pub(crate) fn cast_overload_shard(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_overload_shard(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.has_shard(caster) || !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(origin) = self.pos(caster) else {
-            return false;
-        };
+        let origin = self.pos(caster)?;
         let idx = level.min(3);
         let data = &STORM_SPIRIT_OVERLOAD_V;
         let radius = self.lv_int(caster, &data.shard_activation_radius, idx);
@@ -329,7 +308,7 @@ impl World {
             let m = m.with_cached_radius(Some(i32::from(bonus_as)));
             self.put_stat_modifier(ally, m);
         }
-        true
+        WENT_OFF
     }
 
     /// Passive hook called after any non-toggle ability cast: grants an Overload charge if the
@@ -507,9 +486,7 @@ impl World {
             .get(attacker)
             .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == EffectId::OVERLOAD));
         if has_own {
-            self.remove_modifiers_where(attacker, RemovalReason::Replaced, |m| {
-                m.kind.effect_id() == EffectId::OVERLOAD
-            });
+            self.remove_effect(attacker, RemovalReason::Replaced, EffectId::OVERLOAD);
             proc_source = Some(attacker);
         } else if let Some(mods) = self.modifiers.get_mut(attacker)
             && let Some(h) = mods
@@ -521,9 +498,7 @@ impl World {
             proc_source = h.source.or(Some(attacker));
             *stacks -= 1;
             if *stacks == 0 {
-                self.remove_stat_modifiers_where(attacker, RemovalReason::Replaced, |m| {
-                    m.kind.effect_id() == EffectId::ELECTRIC_RAVE
-                });
+                self.remove_stat_effect(attacker, RemovalReason::Replaced, EffectId::ELECTRIC_RAVE);
             }
         }
         proc_source
@@ -548,13 +523,7 @@ impl World {
             if self.structure(enemy) || self.kind.get(enemy) == Some(&UnitKind::Ward) {
                 continue;
             }
-            self.push_spell_hit(
-                Some(attacker),
-                AbilityId::OVERLOAD,
-                enemy,
-                dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(attacker, AbilityId::OVERLOAD, enemy, dmg);
             if self.kind.get(enemy) != Some(&UnitKind::Courier) {
                 let slow_kind =
                     ModifierKind::stat_mod(EffectId::OVERLOAD_DEBUFF, slow, ModFlags::NONE);
@@ -571,18 +540,12 @@ impl World {
 
     /// R — Ball Lightning: invulnerable zip toward target point, destroying trees, draining
     /// distance-scaled mana, and dealing distance-scaled AoE Magical damage.
-    pub(crate) fn cast_ball_lightning(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_ball_lightning(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if !self.alive(caster) || self.is_ball_lightning_active(caster) {
-            return false;
+            return None;
         }
-        let Some(dest) = self.ball_lightning_destination(caster, target) else {
-            return false;
-        };
+        let dest = self.ball_lightning_destination(caster, target)?;
         let idx = level.min(2);
         let data = &STORM_SPIRIT_BALL_LIGHTNING_V;
         let speed = self.lv_int(caster, &data.ball_lightning_move_speed, idx);
@@ -626,7 +589,7 @@ impl World {
             mana_dist_accum: 0,
             hit_targets: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     fn ball_lightning_destination(&self, caster: Entity, target: Target) -> Option<Vec2> {
@@ -650,9 +613,7 @@ impl World {
 
     fn end_ball_lightning(&mut self, caster: Entity) {
         self.storm_spirit.zips.retain(|z| z.caster != caster);
-        self.remove_modifiers_where(caster, RemovalReason::Replaced, |m| {
-            m.kind.effect_id() == EffectId::BALL_LIGHTNING
-        });
+        self.remove_effect(caster, RemovalReason::Replaced, EffectId::BALL_LIGHTNING);
         if self.alive(caster)
             && let Some(pos) = self.pos(caster)
         {
@@ -1004,13 +965,7 @@ impl World {
                     continue;
                 }
                 zip.hit_targets.push(enemy);
-                self.push_spell_hit(
-                    Some(zip.caster),
-                    AbilityId::BALL_LIGHTNING,
-                    enemy,
-                    dmg,
-                    DamageKind::Magical,
-                );
+                self.magic_hit(zip.caster, AbilityId::BALL_LIGHTNING, enemy, dmg);
             }
         }
     }

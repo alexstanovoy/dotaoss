@@ -11,13 +11,15 @@ use dotaoss_core::{
     percent_to_bp, point_ahead, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Team, UnitKind,
+    Vec2,
 };
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, HitEffect, IdleState, Prefer, RemovalReason, World};
+use crate::game::{
+    CastCx, CastResult, HitEffect, IdleState, Prefer, RemovalReason, WENT_OFF, World, push_bounded,
+};
 
 const MAX_SACRED_ARROWS: usize = 24;
 const MAX_SCEPTER_HITS_PER_ARROW: usize = 64;
@@ -121,13 +123,12 @@ impl World {
     /// Q — Starstorm: calls down Magical meteors on all visible enemies in `starfall_radius`
     /// (hitting BKB'd enemies per 7.42), plus a secondary meteor for `secondary_starfall_damage_percent`%
     /// damage on the closest visible enemy within `starfall_secondary_radius`.
-    pub(crate) fn cast_starfall(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_starfall(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(origin) = self.pos(caster) else {
-            return false;
-        };
+        let origin = self.pos(caster)?;
         let damage = self.lv_int(caster, &MIRANA_STARFALL_V.damage, lvl);
         let primary_r = self.lv_int(caster, &MIRANA_STARFALL_V.starfall_radius, lvl);
         let secondary_r = self.lv_int(caster, &MIRANA_STARFALL_V.starfall_secondary_radius, lvl);
@@ -137,9 +138,7 @@ impl World {
             lvl,
         );
 
-        let Some(&team) = self.team.get(caster) else {
-            return false;
-        };
+        let &team = self.team.get(caster)?;
         // Starstorm's first strike retains the target acquired at cast.
         for target in
             self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(primary_r), true)
@@ -175,7 +174,7 @@ impl World {
                     crate::game::GroundImpactPayload::Starfall { target: None },
                 )
         });
-        true
+        WENT_OFF
     }
 
     pub(super) fn land_starfall(&mut self, zone: &crate::game::GroundZone, target: Option<Entity>) {
@@ -205,16 +204,11 @@ impl World {
     /// W — Sacred Arrow: directional linear skillshot scaling stun and bonus Magical damage with
     /// travel distance; instantly kills non-ancient creeps; L25R fires 2 extra arrows at ±25°;
     /// Scepter triggers Starstorm along flight path and on impact.
-    pub(crate) fn cast_sacred_arrow(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::SACRED_ARROW, target, Some(0))
-        else {
-            return false;
-        };
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+    pub(crate) fn cast_sacred_arrow(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, side) =
+            self.validate_point_cast(caster, Ab::SACRED_ARROW, target, Some(0))?;
+        let fallback = self.facing_of(caster);
         let base_angle = if to == from {
             fallback
         } else {
@@ -267,7 +261,7 @@ impl World {
                 ..template
             });
         }
-        true
+        WENT_OFF
     }
 
     fn sacred_arrow_template(
@@ -326,7 +320,8 @@ impl World {
 
     /// E — Leap: charge-based forward jump granting Attack Speed and Movement Speed;
     /// Shard grants +1 Leap charge and restores Celestial Quiver charges on Leap.
-    pub(crate) fn cast_leap(&mut self, caster: Entity, lvl: usize) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_leap(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) || self.rooted(caster) || self.leashed(caster) {
             return None;
         }
@@ -351,16 +346,17 @@ impl World {
         let flight_ticks = (distance.raw / step_per_tick.raw.max(1)).max(1) as u32 + 2;
 
         self.mirana.leaps.retain(|leap| leap.unit != caster);
-        if self.mirana.leaps.len() >= MAX_MIRANA_LEAPS {
-            self.mirana.leaps.remove(0);
-        }
-        self.mirana.leaps.push(MiranaLeap {
-            unit: caster,
-            dir_x_milli: dx as i16,
-            dir_y_milli: dy as i16,
-            step_per_tick,
-            distance_left: distance,
-        });
+        push_bounded(
+            &mut self.mirana.leaps,
+            MAX_MIRANA_LEAPS,
+            MiranaLeap {
+                unit: caster,
+                dir_x_milli: dx as i16,
+                dir_y_milli: dy as i16,
+                step_per_tick,
+                distance_left: distance,
+            },
+        );
         self.apply_ability_mod(
             caster,
             Mk::state(Ef::MIRANA_LEAP, ModFlags::FREE_PATHING),
@@ -377,11 +373,7 @@ impl World {
             .max(1);
         self.apply_ability_mod(
             caster,
-            Mk::stat_mod(
-                Ef::MIRANA_LEAP_BUFF,
-                self.laid_stat(Ef::MIRANA_LEAP_BUFF, caster, lvl).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::MIRANA_LEAP_BUFF, caster, lvl),
             Some(caster),
             Ab::LEAP,
             Some(duration),
@@ -438,27 +430,23 @@ impl World {
             .clamp(1, i32::from(u8::MAX)) as u8
     }
 
-    pub(crate) fn cast_celestial_quiver(&mut self, caster: Entity, target: Target) -> bool {
+    pub(crate) fn cast_celestial_quiver(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let range = self
             .stats
             .get(caster)
             .map_or(0, |stats| stats.attack_range.to_int());
-        let Some(cast) =
-            self.validate_unit_cast(caster, Ab::CELESTIAL_QUIVER, target, Some(range), false)
-        else {
-            return false;
-        };
+        let aimed =
+            self.validate_unit_cast(caster, Ab::CELESTIAL_QUIVER, target, Some(range), false)?;
         if self.disarmed(caster)
-            || self.attack_immune(cast.target)
-            || !self.open_to_attack_from(caster, cast.target)
+            || self.attack_immune(aimed.target)
+            || !self.open_to_attack_from(caster, aimed.target)
         {
-            return false;
+            return None;
         }
-        let Some(effect) = self.prepare_quiver_attack(caster, cast.target) else {
-            return false;
-        };
-        self.launch_orb_attack(caster, cast.target, effect);
-        true
+        let effect = self.prepare_quiver_attack(caster, aimed.target)?;
+        self.launch_orb_attack(caster, aimed.target, effect);
+        WENT_OFF
     }
 
     pub(crate) fn autocast_quiver(&mut self, attacker: Entity, target: Entity) -> HitEffect {
@@ -505,24 +493,17 @@ impl World {
 
     pub(crate) fn on_quiver_landed(&mut self, attacker: Entity, target: Entity, effect: HitEffect) {
         if let HitEffect::CelestialQuiver { damage } = effect {
-            self.push_spell_hit(
-                Some(attacker),
-                Ab::CELESTIAL_QUIVER,
-                target,
-                damage,
-                Dk::Magical,
-            );
+            self.magic_hit(attacker, Ab::CELESTIAL_QUIVER, target, damage);
         }
     }
 
     /// R — Moonlight Shadow: grants all living allied heroes globally invisibility (with fade and
     /// re-fade delay), bonus movement speed and L15R evasion. The caster also gains outgoing damage.
-    pub(crate) fn cast_moonlight_shadow(&mut self, caster: Entity, lvl: usize) -> bool {
-        let Some(side) = self.team.get(caster).copied() else {
-            return false;
-        };
+    pub(crate) fn cast_moonlight_shadow(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let side = self.team.get(caster).copied()?;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let fade_delay = self
             .lv_ticks(caster, &MIRANA_INVIS_V.fade_delay, lvl)
@@ -564,14 +545,11 @@ impl World {
             if let Some(existing) = self.mirana.moonlight.iter_mut().find(|m| m.unit == ally) {
                 *existing = buff;
             } else {
-                if self.mirana.moonlight.len() >= MAX_MOONLIGHT_BUFFS {
-                    self.mirana.moonlight.remove(0);
-                }
-                self.mirana.moonlight.push(buff);
+                push_bounded(&mut self.mirana.moonlight, MAX_MOONLIGHT_BUFFS, buff);
             }
             self.sync_moonlight_modifier(buff, false);
         }
-        true
+        WENT_OFF
     }
 
     fn sync_moonlight_modifier(&mut self, buff: MoonlightBuff, invisible: bool) {
@@ -718,13 +696,7 @@ impl World {
             }
             if self.can_see_of(arrow.caster, enemy) && !arrow.scepter_hit.contains(&enemy) {
                 arrow.scepter_hit.push(enemy);
-                self.push_spell_hit(
-                    Some(arrow.caster),
-                    Ab::STARFALL,
-                    enemy,
-                    arrow.starstorm_dmg,
-                    Dk::Magical,
-                );
+                self.magic_hit(arrow.caster, Ab::STARFALL, enemy, arrow.starstorm_dmg);
             }
         }
     }
@@ -793,13 +765,7 @@ impl World {
         let damage =
             (i64::from(arrow.starstorm_dmg) * i64::from(arrow.scepter_starstorm_pct) / 100) as i32;
         if damage > 0 {
-            self.push_spell_hit(
-                Some(arrow.caster),
-                Ab::STARFALL,
-                victim,
-                damage,
-                Dk::Magical,
-            );
+            self.magic_hit(arrow.caster, Ab::STARFALL, victim, damage);
         }
     }
 
@@ -817,9 +783,7 @@ impl World {
                 continue;
             };
             if self.motion_interrupted_by_cyclone(leap.unit) {
-                self.remove_stat_modifiers_where(leap.unit, RemovalReason::Removed, |m| {
-                    m.kind.effect_id() == Ef::MIRANA_LEAP
-                });
+                self.remove_stat_effect(leap.unit, RemovalReason::Removed, Ef::MIRANA_LEAP);
                 continue;
             }
             let step = leap.step_per_tick.min(leap.distance_left);
@@ -841,9 +805,7 @@ impl World {
                 if let Some(t) = self.transform.get_mut(leap.unit) {
                     t.step_to(landing.at);
                 }
-                self.remove_stat_modifiers_where(leap.unit, RemovalReason::Expired, |m| {
-                    m.kind.effect_id() == Ef::MIRANA_LEAP
-                });
+                self.remove_stat_effect(leap.unit, RemovalReason::Expired, Ef::MIRANA_LEAP);
             } else {
                 if let Some(t) = self.transform.get_mut(leap.unit) {
                     t.step_to(clamped);
@@ -862,9 +824,7 @@ impl World {
         let mut kept = Vec::with_capacity(buffs.len());
         for mut buff in buffs {
             if !self.alive(buff.unit) || buff.remaining <= 1 {
-                self.remove_stat_modifiers_where(buff.unit, RemovalReason::Expired, |m| {
-                    m.kind.effect_id() == Ef::MOONLIGHT_SHADOW
-                });
+                self.remove_stat_effect(buff.unit, RemovalReason::Expired, Ef::MOONLIGHT_SHADOW);
                 continue;
             }
             buff.remaining -= 1;

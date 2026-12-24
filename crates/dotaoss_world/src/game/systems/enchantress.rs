@@ -17,8 +17,8 @@ use dotaoss_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    ActionPhase, ActionState, Dispel, DispelPower, Entity, HitEffect, IdleState, RemovalReason,
-    TimedSummon, UnitOrder, World,
+    ActionPhase, ActionState, CastCx, CastResult, Dispel, DispelPower, Entity, HitEffect,
+    IdleState, RemovalReason, TimedSummon, UnitOrder, WENT_OFF, World,
 };
 use dotaoss_core::heroes::enchantress::data::{
     ENCHANTRESS_BUNNY_HOP_V, ENCHANTRESS_ENCHANT_V, ENCHANTRESS_IMPETUS_V,
@@ -232,18 +232,17 @@ impl World {
     }
 
     /// W — Enchant: Basic Dispel + slow on enemy hero/creep-hero, or dominate enemy/neutral creep.
-    pub(crate) fn cast_enchant(&mut self, c: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_enchant(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl, target) = (cast.caster, cast.level, cast.target);
         let range = self.ability_cast_range(c, Ab::ENCHANT, (lvl + 1) as u8, false);
-        let Some(uc) = self.validate_unit_cast(c, Ab::ENCHANT, target, Some(range), true) else {
-            return false;
-        };
+        let uc = self.validate_unit_cast(c, Ab::ENCHANT, target, Some(range), true)?;
         if !self.enchant_target_eligible(c, uc.target, lvl) {
-            return false;
+            return None;
         }
         if self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(c, uc.target, Ab::ENCHANT, true)
         {
-            return true;
+            return WENT_OFF;
         }
         if (self.kind.get(uc.target) != Some(&UnitKind::Hero) && !self.is_creep_hero(uc.target))
             || self.wears_illusion(uc.target)
@@ -252,7 +251,7 @@ impl World {
         } else {
             self.slow_enchanted_hero(c, uc.target, lvl);
         }
-        true
+        WENT_OFF
     }
 
     pub(crate) fn enchant_target_eligible(&self, caster: Entity, on: Entity, level: usize) -> bool {
@@ -302,11 +301,7 @@ impl World {
         }
         let data = &ENCHANTRESS_ENCHANT_V;
         let duration = self.lv_ticks(caster, &data.slow_duration, level);
-        let debuff = Mk::stat_mod(
-            Ef::ENCHANT_SLOW,
-            self.laid_stat(Ef::ENCHANT_SLOW, caster, level).delta,
-            ModFlags::NONE,
-        );
+        let debuff = self.laid_mod(Ef::ENCHANT_SLOW, caster, level);
         self.apply_ability_stat_mod(on, debuff, Some(caster), Ab::ENCHANT, Some(duration));
     }
 
@@ -377,11 +372,7 @@ impl World {
             creep,
             bonus_hp,
         });
-        let buff = Mk::stat_mod(
-            Ef::ENCHANT_DOMINATE,
-            self.laid_stat(Ef::ENCHANT_DOMINATE, c, lvl).delta,
-            ModFlags::NONE,
-        );
+        let buff = self.laid_mod(Ef::ENCHANT_DOMINATE, c, lvl);
         self.apply_ability_mod(creep, buff, Some(c), Ab::ENCHANT, Some(dom_dur));
         self.apply_ability_stat_mod(creep, Mk::TimedLife, Some(c), Ab::ENCHANT, Some(dom_dur));
         if let (Some(h), Some(s)) = (self.health.get_mut(creep), self.stats.get(creep)) {
@@ -457,21 +448,16 @@ impl World {
     }
 
     /// E — Nature's Attendants: spawns healing wisps orbiting the caster.
-    pub(crate) fn cast_natures_attendants(&mut self, c: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_natures_attendants(&mut self, cast: CastCx) -> CastResult {
+        let (c, lvl) = (cast.caster, cast.level);
         if !self.alive(c) {
-            return false;
+            return None;
         }
-        let Some(at) = self.pos(c) else {
-            return false;
-        };
+        let at = self.pos(c)?;
         let d = &ENCHANTRESS_NATURES_ATTENDANTS_V;
         let dur = self.lv_ticks(c, &d.heal_duration, lvl);
         let interval = self.lv_ticks(c, &d.heal_interval, lvl).max(1);
-        let buff = Mk::stat_mod(
-            Ef::NATURES_ATTENDANTS,
-            self.laid_stat(Ef::NATURES_ATTENDANTS, c, lvl).delta,
-            ModFlags::NONE,
-        );
+        let buff = self.laid_mod(Ef::NATURES_ATTENDANTS, c, lvl);
         // Dota 7.42a: the buff lasts `heal_duration + heal_interval`, to the last pulse of the cloud.
         self.apply_ability_stat_mod(
             c,
@@ -491,20 +477,21 @@ impl World {
             next_tick: self.tick + interval,
             pulses_left: (dur / interval + 1).min(u32::from(u16::MAX)) as u16,
         });
-        true
+        WENT_OFF
     }
 
     /// D (Shard) — Sproink: leaps backwards, disjoints projectiles, and fires free Impetus spears.
-    pub(crate) fn cast_bunny_hop(&mut self, c: Entity) -> bool {
+    pub(crate) fn cast_bunny_hop(&mut self, cast: CastCx) -> CastResult {
+        let c = cast.caster;
         if !self.alive(c) || !self.has_shard(c) {
-            return false;
+            return None;
         }
         let (Some(start), Some(facing), Some(stats)) = (
             self.pos(c),
             self.transform.get(c).map(|t| t.facing),
             self.stats.get(c).copied(),
         ) else {
-            return false;
+            return None;
         };
         let d = &ENCHANTRESS_BUNNY_HOP_V;
         let hop_dist = self.lv_int(c, &d.hop_distance, 0);
@@ -518,7 +505,7 @@ impl World {
             y: start.y + (start.y - ahead.y),
         });
         if !self.start_sproink_motion(c, start, back, hop_ticks) {
-            return false;
+            return None;
         }
         self.disjoint(c);
         if attack_targets > 0 {
@@ -529,7 +516,7 @@ impl World {
                 attack_targets,
             );
         }
-        true
+        WENT_OFF
     }
 
     fn start_sproink_motion(
@@ -595,17 +582,16 @@ impl World {
     }
 
     /// F (Scepter) — Little Friends: roots enemy unit and forces all nearby creeps to attack it.
-    pub(crate) fn cast_little_friends(&mut self, c: Entity, target: Target) -> bool {
+    pub(crate) fn cast_little_friends(&mut self, cast: CastCx) -> CastResult {
+        let c = cast.caster;
         if !self.item_wave_c.reflecting && !self.has_scepter(c) {
-            return false;
+            return None;
         }
-        let Some(uc) = self.validate_unit_cast(c, Ab::LITTLE_FRIENDS, target, None, false) else {
-            return false;
-        };
+        let uc = self.unit_aimed(cast)?;
         if self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(c, uc.target, Ab::LITTLE_FRIENDS, true)
         {
-            return true;
+            return WENT_OFF;
         }
         let d = &ENCHANTRESS_LITTLE_FRIENDS_V;
         let radius = self.ability_reach(c, Ab::LITTLE_FRIENDS, self.lv_int(c, &d.radius, 0));
@@ -637,17 +623,13 @@ impl World {
             Some(root_ticks),
         );
         self.frenzy_little_friends_creeps(c, uc.target, creeps);
-        true
+        WENT_OFF
     }
 
     fn frenzy_little_friends_creeps(&mut self, c: Entity, target: Entity, creeps: Vec<Entity>) {
         let d = &ENCHANTRESS_LITTLE_FRIENDS_V;
         let dur = self.lv_ticks(c, &d.duration, 0);
-        let frenzy = Mk::stat_mod(
-            Ef::LITTLE_FRIENDS,
-            self.laid_stat(Ef::LITTLE_FRIENDS, c, 0).delta,
-            ModFlags::NONE,
-        );
+        let frenzy = self.laid_mod(Ef::LITTLE_FRIENDS, c, 0);
         let until_tick = self.tick + dur;
         for creep in creeps {
             self.clear_little_friend(creep);
@@ -725,11 +707,7 @@ impl World {
         let d = &ENCHANTRESS_UNTOUCHABLE_V;
         let idx = usize::from(lvl - 1).min(2);
         let dur = self.lv_ticks(target, &d.slow_duration, idx);
-        let debuff = Mk::stat_mod(
-            Ef::UNTOUCHABLE_SLOW,
-            self.laid_stat(Ef::UNTOUCHABLE_SLOW, target, idx).delta,
-            ModFlags::NONE,
-        );
+        let debuff = self.laid_mod(Ef::UNTOUCHABLE_SLOW, target, idx);
         self.apply_ability_stat_mod(attacker, debuff, Some(target), Ab::UNTOUCHABLE, Some(dur));
         let windups = &mut self.enchantress.untouchable_windups;
         windups.retain(|windup| windup.attacker != attacker);

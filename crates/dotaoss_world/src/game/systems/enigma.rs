@@ -14,7 +14,10 @@ use dotaoss_proto::{
 
 use super::cadence::period_of;
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, GroundZone, Hit, IdleState, RemovalReason, StatBonus, World};
+use crate::game::{
+    CastCx, CastResult, GroundZone, Hit, IdleState, RemovalReason, StatBonus, WENT_OFF, World,
+    push_bounded,
+};
 use dotaoss_core::heroes::enigma::data::{
     ENIGMA_BLACK_HOLE_V, ENIGMA_DEMONIC_CONVERSION_V, ENIGMA_EVENT_HORIZON_V, ENIGMA_MALEFICE_V,
     ENIGMA_MIDNIGHT_PULSE_V,
@@ -114,10 +117,9 @@ impl World {
     /// Q — Malefice: repeating timed Stun + Magical damage ticks (Linken's/Lotus handled once by
     /// `BlockTiming::Cast` in `cast.rs`; BKB takes Magical damage without stun; Shard spawns an
     /// Eidolon and adds +0.3s stun per proc).
-    pub(crate) fn cast_malefice(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::MALEFICE, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_malefice(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let data = &ENIGMA_MALEFICE_V;
         let interval = self.lv_ticks(caster, &data.tick_rate, lvl).max(1);
         let instances = self
@@ -137,7 +139,7 @@ impl World {
         let duration = (instances - 1) * interval + 1;
         self.apply_ability_mod(uc.target, kind, Some(caster), Ab::MALEFICE, Some(duration));
         self.pulse_malefice(caster, uc.target, kind);
-        true
+        WENT_OFF
     }
 
     pub(super) fn pulse_malefice(&mut self, caster: Entity, target: Entity, malefice: Mk) {
@@ -154,7 +156,7 @@ impl World {
             return;
         }
         if damage > 0 {
-            self.push_spell_hit(Some(caster), Ab::MALEFICE, target, damage, Dk::Magical);
+            self.magic_hit(caster, Ab::MALEFICE, target, damage);
         }
         // Build 6997: under debuff immunity the stun still lands with its
         // own timer and stays dormant; it takes hold if immunity ends first.
@@ -199,17 +201,9 @@ impl World {
 
     /// W — Demonic Summoning: summons 3 Eidolons (+4 with L25L) that split into 2 after 6 attacks
     /// (bounded per-owner cap, clean teardown on ResetHero).
-    pub(crate) fn cast_demonic_conversion(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, to, _)) =
-            self.validate_point_cast(caster, Ab::DEMONIC_CONVERSION, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_demonic_conversion(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (_, to, _) = self.point_aimed(cast)?;
         let count = self
             .lv_int(caster, &ENIGMA_DEMONIC_CONVERSION_V.spawn_count, lvl)
             .max(1) as usize;
@@ -230,7 +224,7 @@ impl World {
                 dotaoss_core::clamp_to_map(point_ahead(to, Angle { brads }, rules::units(offset)));
             self.spawn_eidolon(caster, spot, lvl, dur, true, None);
         }
-        true
+        WENT_OFF
     }
 
     fn spawn_eidolon(
@@ -287,18 +281,19 @@ impl World {
             .clamp(1, i32::from(u8::MAX)) as u8;
         let life_extension_ticks =
             self.lv_ticks(owner, &ENIGMA_DEMONIC_CONVERSION_V.life_extension, lvl);
-        if self.enigma.eidolons.len() >= MAX_EIDOLONS_GLOBAL {
-            self.enigma.eidolons.remove(0);
-        }
-        self.enigma.eidolons.push(EidolonTrack {
-            entity: eidolon,
-            owner,
-            level: lvl as u8,
-            attacks_done: 0,
-            split_at,
-            can_split,
-            life_extension_ticks,
-        });
+        push_bounded(
+            &mut self.enigma.eidolons,
+            MAX_EIDOLONS_GLOBAL,
+            EidolonTrack {
+                entity: eidolon,
+                owner,
+                level: lvl as u8,
+                attacks_done: 0,
+                split_at,
+                can_split,
+                life_extension_ticks,
+            },
+        );
     }
 
     fn apply_eidolon_stats(&mut self, eidolon: Entity, owner: Entity, lvl: usize) {
@@ -403,17 +398,9 @@ impl World {
 
     /// E — Midnight Pulse: destroys trees in `radius` and spawns a [`GroundZone`] dealing
     /// `base_damage + damage_percent%` of current HP per second as Magical damage (hits BKB).
-    pub(crate) fn cast_midnight_pulse(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, to, side)) =
-            self.validate_point_cast(caster, Ab::MIDNIGHT_PULSE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_midnight_pulse(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (_, to, side) = self.point_aimed(cast)?;
         let radius = self.lv_int(caster, &ENIGMA_MIDNIGHT_PULSE_V.radius, lvl);
         let base_damage = self.lv_int(caster, &ENIGMA_MIDNIGHT_PULSE_V.base_damage, lvl);
         let dmg_pct = self
@@ -443,22 +430,19 @@ impl World {
             modifier_ticks: dmg_pct,
             ..GroundZone::new(caster, side, Ab::MIDNIGHT_PULSE, to, radius, duration)
         });
-        true
+        WENT_OFF
     }
 
     /// R — Black Hole: channeled BKB-piercing AoE stun, inward pull, and Pure DoT.
     /// Scepter adds `scepter_pct_damage`% max-HP Pure damage and an outer pull ring (`scepter_radius`).
-    pub(crate) fn black_hole_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn black_hole_begins(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let lvl1 = self.carried_level(caster, Ab::BLACK_HOLE);
         if lvl1 == 0 {
             return None;
         }
         let lvl = usize::from(lvl1 - 1);
-        let (_, center, side) = self.validate_point_cast(caster, Ab::BLACK_HOLE, target, None)?;
+        let (_, center, side) = self.point_aimed(cast)?;
         self.black_hole_ends(caster, target);
 
         let radius = self.lv_int(caster, &ENIGMA_BLACK_HOLE_V.radius, lvl);
@@ -506,7 +490,7 @@ impl World {
         };
         self.step_black_hole(&mut bh, false);
         self.enigma.black_holes.push(bh);
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     pub(crate) fn black_hole_during(&mut self, caster: Entity, _target: Target) -> bool {

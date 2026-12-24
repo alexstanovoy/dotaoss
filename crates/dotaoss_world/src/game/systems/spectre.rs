@@ -14,7 +14,10 @@ use dotaoss_proto::{
 
 use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Specimen, StateHash, Table};
-use crate::game::{AbilityBook, CastOrigin, Hit, IdleState, Landed, Modifiers, UnitOrder, World};
+use crate::game::{
+    AbilityBook, CastCx, CastOrigin, CastResult, Hit, IdleState, Landed, Modifiers, UnitOrder,
+    WENT_OFF, World, push_bounded,
+};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use dotaoss_core::heroes::spectre::data::{
@@ -181,10 +184,7 @@ struct SpectreIllusionSpawn {
 
 impl World {
     fn push_spectral_path_node(&mut self, node: SpectralPathNode) {
-        if self.spectre.paths.len() >= MAX_SPECTRAL_PATHS {
-            self.spectre.paths.remove(0);
-        }
-        self.spectre.paths.push(node);
+        push_bounded(&mut self.spectre.paths, MAX_SPECTRAL_PATHS, node);
     }
 
     fn resolve_dagger_aim(
@@ -216,10 +216,7 @@ impl World {
             }
             Target::Pos(raw) => {
                 let aim = if raw == from {
-                    let facing = self
-                        .transform
-                        .get(caster)
-                        .map_or(Angle::default(), |t| t.facing);
+                    let facing = self.facing_of(caster);
                     point_ahead(from, facing, max_range)
                 } else {
                     point_ahead(from, facing_towards(from, raw), max_range)
@@ -232,18 +229,12 @@ impl World {
 
     /// Q — Spectral Dagger: throws a shadow dagger (point or unit target) leaving a dark path
     /// that grants phased unobstructed movement + bonus MS to caster and slows enemies.
-    pub(crate) fn cast_spectral_dagger(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_spectral_dagger(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let (Some(from), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
-            return false;
+            return None;
         };
-        let Some((target_unit, dest)) = self.resolve_dagger_aim(caster, from, target) else {
-            return false;
-        };
+        let (target_unit, dest) = self.resolve_dagger_aim(caster, from, target)?;
         let speed = self
             .lv_int(caster, &SPECTRE_SPECTRAL_DAGGER_V.speed, lvl)
             .max(1);
@@ -277,11 +268,8 @@ impl World {
             hit: Vec::new(),
         };
         self.push_spectral_path_node(flight.node(from));
-        if self.spectre.daggers.len() >= MAX_SPECTRAL_DAGGERS {
-            self.spectre.daggers.remove(0);
-        }
-        self.spectre.daggers.push(flight);
-        true
+        push_bounded(&mut self.spectre.daggers, MAX_SPECTRAL_DAGGERS, flight);
+        WENT_OFF
     }
 
     fn spawn_spectre_illusion(&mut self, cfg: SpectreIllusionSpawn) -> Option<Entity> {
@@ -323,13 +311,11 @@ impl World {
         Some(ill)
     }
 
-    pub(crate) fn cast_shadow_step(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(cast) = self.validate_unit_cast(caster, Ab::SHADOW_STEP, target, None, false)
-        else {
-            return false;
-        };
-        self.summon_spectre_illusion(caster, cast.target, lvl, None);
-        true
+    pub(crate) fn cast_shadow_step(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let aimed = self.unit_aimed(cast)?;
+        self.summon_spectre_illusion(caster, aimed.target, lvl, None);
+        WENT_OFF
     }
 
     fn summon_spectre_illusion(
@@ -428,10 +414,9 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_haunt(&mut self, caster: Entity, lvl: usize) -> bool {
-        let Some(side) = self.team.get(caster).copied() else {
-            return false;
-        };
+    pub(crate) fn cast_haunt(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let side = self.team.get(caster).copied()?;
         let serial = self
             .spectre
             .illusions
@@ -457,16 +442,14 @@ impl World {
         for target in targets {
             self.summon_spectre_illusion(caster, target, lvl, haunt);
         }
-        true
+        WENT_OFF
     }
 
     /// D — Reality: flies invulnerably (`travel_time = 0.2s`) to the nearest active Shadow Step
     /// or Haunt illusion, replacing it on arrival.
-    pub(crate) fn cast_reality(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((from, aim, _)) = self.validate_point_cast(caster, Ab::REALITY, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_reality(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (from, aim, _) = self.point_aimed(cast)?;
         let best = self
             .spectre
             .illusions
@@ -478,9 +461,7 @@ impl World {
                 Some((p.distance_squared(aim), e.illusion.index().0, i, p, *e))
             })
             .min_by_key(|&(d2, idx, _, _, _)| (d2, idx));
-        let Some((_, _, idx, ill_pos, entry)) = best else {
-            return false;
-        };
+        let (_, _, idx, ill_pos, entry) = best?;
         self.spectre.illusions.remove(idx);
         let travel_ticks = self
             .lv_ticks(caster, &SPECTRE_REALITY_V.travel_time, 0)
@@ -508,7 +489,7 @@ impl World {
             Ab::REALITY,
             Some(u32::from(travel_ticks).saturating_add(1)),
         );
-        true
+        WENT_OFF
     }
 
     fn tick_reality_flights(&mut self) {
@@ -604,11 +585,12 @@ impl World {
                 .checked_sub(1)
             && self.alive(entry.target)
         {
-            self.cast_spectral_dagger(
+            self.cast_spectral_dagger(CastCx::at_level(
                 caster,
+                Ab::SPECTRAL_DAGGER,
                 usize::from(level),
                 Target::Unit(crate::game::wire_id(entry.target)),
-            );
+            ));
         }
     }
 
@@ -641,9 +623,10 @@ impl World {
     }
 
     /// E — Dispersion (Shard active): boosts Dispersion reflection for 5 seconds.
-    pub(crate) fn cast_dispersion(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_dispersion(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.has_shard(caster) || !self.alive(caster) {
-            return false;
+            return None;
         }
         let dur = self
             .lv_ticks(caster, &SPECTRE_DISPERSION_V.activation_duration, lvl)
@@ -655,7 +638,7 @@ impl World {
             Ab::DISPERSION,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// Per-tick Spectre update: early-returns immediately when no Spectre state is active.
@@ -746,10 +729,11 @@ impl World {
                     Some(d.hero_path_duration),
                 );
                 if !self.spectre.tracked.contains(&(enemy, d.caster)) {
-                    if self.spectre.tracked.len() >= MAX_SPECTRAL_TRACKED {
-                        self.spectre.tracked.remove(0);
-                    }
-                    self.spectre.tracked.push((enemy, d.caster));
+                    push_bounded(
+                        &mut self.spectre.tracked,
+                        MAX_SPECTRAL_TRACKED,
+                        (enemy, d.caster),
+                    );
                 }
             }
         }

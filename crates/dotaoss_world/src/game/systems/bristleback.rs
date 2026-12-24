@@ -11,9 +11,9 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    BristlebackBarrage, BristlebackCounter, BristlebackHairball, Landed, MAX_BB_BARRAGES,
-    MAX_BB_COUNTERS, MAX_HAIRBALLS, MAX_QUILL_WAVES, Modifier, QuillWave, RemovalReason,
-    TrackingProjectile, WarpathStack, World,
+    BristlebackBarrage, BristlebackCounter, BristlebackHairball, CastCx, CastResult, Landed,
+    MAX_BB_BARRAGES, MAX_BB_COUNTERS, MAX_HAIRBALLS, MAX_QUILL_WAVES, Modifier, QuillWave,
+    RemovalReason, TrackingProjectile, WENT_OFF, WarpathStack, World, push_bounded,
 };
 use dotaoss_core::heroes::bristleback::data::{
     BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V, BRISTLEBACK_HAIRBALL_V as HAIRBALL_V,
@@ -91,16 +91,9 @@ impl World {
 
     /// Q — Viscous Nasal Goo: launches a disjointable homing projectile that applies stacking
     /// armor reduction and movement speed slow on impact (Linken's/Lotus via `spell_hit_impact`).
-    pub(crate) fn cast_viscous_nasal_goo(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::VISCOUS_NASAL_GOO, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_viscous_nasal_goo(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let speed = self.lv_int(caster, &VISCOUS_NASAL_GOO_V.goo_speed, level);
         self.spawn_spell_projectile(
             caster,
@@ -117,7 +110,7 @@ impl World {
             false,
             true,
         );
-        true
+        WENT_OFF
     }
 
     /// Impact handler for Viscous Nasal Goo projectile (invoked from `spell_hit_impact` after
@@ -168,12 +161,11 @@ impl World {
 
     /// W — Quill Spray: a ring of quills whose Physical damage pierces BKB, with an independent
     /// 14s stacking debuff boosting subsequent Quill Spray hits up to `max_damage`.
-    pub(crate) fn cast_quill_spray(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(pos) = self.alive(caster).then(|| self.pos(caster)).flatten() else {
-            return false;
-        };
+    pub(crate) fn cast_quill_spray(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let pos = self.alive(caster).then(|| self.pos(caster)).flatten()?;
         self.release_quill_wave(caster, level, pos, None, false);
-        true
+        WENT_OFF
     }
 
     /// Lets one ring of quills out from `center`. With a `cone` (its middle and half its width)
@@ -187,18 +179,19 @@ impl World {
         cone: Option<(Angle, u16)>,
         reflected: bool,
     ) {
-        if self.bristleback.waves.len() >= MAX_QUILL_WAVES {
-            self.bristleback.waves.remove(0);
-        }
-        self.bristleback.waves.push(QuillWave {
-            owner: caster,
-            level: level as u8,
-            center,
-            cone,
-            reflected,
-            elapsed: 0,
-            struck: Vec::new(),
-        });
+        push_bounded(
+            &mut self.bristleback.waves,
+            MAX_QUILL_WAVES,
+            QuillWave {
+                owner: caster,
+                level: level as u8,
+                center,
+                cone,
+                reflected,
+                elapsed: 0,
+                struck: Vec::new(),
+            },
+        );
     }
 
     /// Moves every ring of quills out at `projectile_speed` and strikes whoever it has come to,
@@ -317,20 +310,12 @@ impl World {
 
     /// E (Scepter Active) — Bristleback: turns Bristleback's back toward the target point,
     /// locks facing, slows by 40%, disarms, and fires 5 directional Quill Sprays after 0.5s.
-    pub(crate) fn cast_bristleback_scepter(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_bristleback_scepter(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if !self.has_scepter(caster) {
-            return false;
+            return None;
         }
-        let Some((from, to, _)) =
-            self.validate_point_cast(caster, Ab::BRISTLEBACK, target, Some(0))
-        else {
-            return false;
-        };
+        let (from, to, _) = self.validate_point_cast(caster, Ab::BRISTLEBACK, target, Some(0))?;
         if to != from
             && let Some(t) = self.transform.get_mut(caster)
         {
@@ -365,7 +350,7 @@ impl World {
             wait: delay,
             half_angle_brads,
         });
-        true
+        WENT_OFF
     }
 
     fn begin_bristleback_barrage(&mut self, caster: Entity, level: usize, total_dur: u32) {
@@ -384,11 +369,9 @@ impl World {
 
     /// D (Shard) — Hairball: launches a point-targeted projectile that applies 2 Nasal Goo
     /// stacks and 1 Quill Spray wave in an AoE on impact (for each learned parent ability).
-    pub(crate) fn cast_hairball(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((from, to, side)) = self.validate_point_cast(caster, Ab::HAIRBALL, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_hairball(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (from, to, side) = self.point_aimed(cast)?;
         let speed = self.lv_int(caster, &HAIRBALL_V.projectile_speed, 0).max(1);
         let radius = self.lv_int(caster, &HAIRBALL_V.radius, 0);
         let goo_stacks = self.lv_int(caster, &HAIRBALL_V.goo_stacks, 0).clamp(0, 10) as u8;
@@ -396,20 +379,21 @@ impl World {
             .lv_int(caster, &HAIRBALL_V.quill_stacks, 0)
             .clamp(0, 10) as u8;
 
-        if self.bristleback.hairballs.len() >= MAX_HAIRBALLS {
-            self.bristleback.hairballs.remove(0);
-        }
-        self.bristleback.hairballs.push(BristlebackHairball {
-            owner: caster,
-            team: side,
-            pos: from,
-            target: to,
-            speed_per_tick: per_tick(rules::units(speed)),
-            radius,
-            goo_stacks,
-            quill_stacks,
-        });
-        true
+        push_bounded(
+            &mut self.bristleback.hairballs,
+            MAX_HAIRBALLS,
+            BristlebackHairball {
+                owner: caster,
+                team: side,
+                pos: from,
+                target: to,
+                speed_per_tick: per_tick(rules::units(speed)),
+                radius,
+                goo_stacks,
+                quill_stacks,
+            },
+        );
+        WENT_OFF
     }
 
     /// R — Warpath passive: called whenever a hero casts any non-toggle ability. The Scepter's
@@ -582,14 +566,15 @@ impl World {
         interval: u32,
     ) -> bool {
         if !self.bristleback.counters.iter().any(|c| c.owner == victim) {
-            if self.bristleback.counters.len() >= MAX_BB_COUNTERS {
-                self.bristleback.counters.remove(0);
-            }
-            self.bristleback.counters.push(BristlebackCounter {
-                owner: victim,
-                rear_damage: dotaoss_proto::Fixed::ZERO,
-                next_quill_tick: 0,
-            });
+            push_bounded(
+                &mut self.bristleback.counters,
+                MAX_BB_COUNTERS,
+                BristlebackCounter {
+                    owner: victim,
+                    rear_damage: dotaoss_proto::Fixed::ZERO,
+                    next_quill_tick: 0,
+                },
+            );
         }
         let entry = self
             .bristleback

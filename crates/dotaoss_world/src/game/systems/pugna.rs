@@ -12,7 +12,8 @@ use dotaoss_proto::{
 use super::cadence::{beats, period_of_ms};
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    CastOrigin, CooldownAdjust, Entity, Event, Hit, IdleState, Landed, RemovalReason, World,
+    CastCx, CastOrigin, CastResult, Entity, Event, Hit, IdleState, Landed, RemovalReason, WENT_OFF,
+    World, push_bounded,
 };
 use dotaoss_core::heroes::pugna::data::{
     PUGNA_DECREPIFY_V, PUGNA_LIFE_DRAIN_V, PUGNA_NETHER_BLAST_V, PUGNA_NETHER_WARD_V,
@@ -208,12 +209,9 @@ impl World {
 
     /// Q — Nether Blast (`pugna_nether_blast`): schedules a delayed AoE Magical explosion
     /// that deals `structure_damage_mod`% damage to enemy structures and full damage to units.
-    pub(crate) fn cast_nether_blast(&mut self, caster: Entity, idx: usize, target: Target) -> bool {
-        let Some((_from, center, side)) =
-            self.validate_point_cast(caster, AbilityId::NETHER_BLAST, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_nether_blast(&mut self, cast: CastCx) -> CastResult {
+        let (caster, idx) = (cast.caster, cast.level);
+        let (_from, center, side) = self.point_aimed(cast)?;
         let radius = self.lv_int(caster, &PUGNA_NETHER_BLAST_V.radius, idx);
         let damage = self.lv_int(caster, &PUGNA_NETHER_BLAST_V.blast_damage, idx);
         let structure_pct = self.lv_int(caster, &PUGNA_NETHER_BLAST_V.structure_damage_mod, idx);
@@ -221,19 +219,20 @@ impl World {
             .lv_ticks(caster, &PUGNA_NETHER_BLAST_V.delay, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
 
-        if self.pugna.blasts.len() >= MAX_NETHER_BLASTS {
-            self.pugna.blasts.remove(0);
-        }
-        self.pugna.blasts.push(NetherBlastPending {
-            caster,
-            side,
-            center,
-            radius,
-            damage,
-            structure_pct,
-            ticks_left: delay,
-        });
-        true
+        push_bounded(
+            &mut self.pugna.blasts,
+            MAX_NETHER_BLASTS,
+            NetherBlastPending {
+                caster,
+                side,
+                center,
+                radius,
+                damage,
+                structure_pct,
+                ticks_left: delay,
+            },
+        );
+        WENT_OFF
     }
 
     fn detonate_nether_blast(&mut self, blast: NetherBlastPending) {
@@ -246,13 +245,7 @@ impl World {
             true,
         );
         for target in unit_targets {
-            self.push_spell_hit(
-                Some(blast.caster),
-                AbilityId::NETHER_BLAST,
-                target,
-                blast.damage,
-                DamageKind::Magical,
-            );
+            self.magic_hit(blast.caster, AbilityId::NETHER_BLAST, target, blast.damage);
         }
         // Also damage enemy structures within widened radius at `structure_damage_mod`%.
         let struct_dmg = (i64::from(blast.damage) * i64::from(blast.structure_pct) / 100) as i32;
@@ -278,13 +271,7 @@ impl World {
                 })
                 .collect();
             for s in structures {
-                self.push_spell_hit(
-                    Some(blast.caster),
-                    AbilityId::NETHER_BLAST,
-                    s,
-                    struct_dmg,
-                    DamageKind::Magical,
-                );
+                self.magic_hit(blast.caster, AbilityId::NETHER_BLAST, s, struct_dmg);
             }
         }
     }
@@ -292,11 +279,9 @@ impl World {
     /// W — Decrepify (`pugna_decrepify`): banishes an ally (or allied Nether Ward) or enemy
     /// into Ethereal form (attack immune + disarmed). Allies gain heal amp (and MS with L15R);
     /// enemies are slowed and take bonus Magical damage (`bonus_spell_damage_pct`).
-    pub(crate) fn cast_decrepify(&mut self, caster: Entity, idx: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::DECREPIFY, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_decrepify(&mut self, cast: CastCx) -> CastResult {
+        let (caster, idx) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let ally = self.team.get(uc.target) == Some(&uc.side);
         let duration = self
             .lv_ticks(caster, &PUGNA_DECREPIFY_V.ability_duration, idx)
@@ -321,17 +306,14 @@ impl World {
             AbilityId::DECREPIFY,
             Some(duration),
         );
-        true
+        WENT_OFF
     }
 
     /// E — Nether Ward (`pugna_nether_ward`): places an immobile hit-count ward that zaps
     /// enemy casters for Magical damage scaled by mana spent.
-    pub(crate) fn cast_nether_ward(&mut self, caster: Entity, idx: usize, target: Target) -> bool {
-        let Some((_from, spot, side)) =
-            self.validate_point_cast(caster, AbilityId::NETHER_WARD, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_nether_ward(&mut self, cast: CastCx) -> CastResult {
+        let (caster, idx) = (cast.caster, cast.level);
+        let (_from, spot, side) = self.point_aimed(cast)?;
         let ward = self.spawn_nether_ward(caster, spot, idx);
         self.prune_nether_wards();
         let entry = NetherWardEntry {
@@ -344,7 +326,7 @@ impl World {
             mana_mult_milli: self.lv(caster, &PUGNA_NETHER_WARD_V.mana_multiplier, idx).0,
         };
         self.pugna.wards.push(entry);
-        true
+        WENT_OFF
     }
 
     fn spawn_nether_ward(&mut self, caster: Entity, spot: Vec2, idx: usize) -> Entity {
@@ -452,17 +434,14 @@ impl World {
     /// R — Life Drain (`pugna_life_drain`): begins channeling a tether draining HP (and mana
     /// when full HP) from an enemy, transferring HP/mana to an ally, or refracting through an
     /// allied Nether Ward with Aghanim's Shard.
-    pub(crate) fn life_drain_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn life_drain_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         let level_1 = self.carried_level(caster, AbilityId::LIFE_DRAIN);
         if level_1 == 0 {
             return None;
         }
         let idx = usize::from(level_1 - 1).min(2);
-        let uc = self.validate_unit_cast(caster, AbilityId::LIFE_DRAIN, target, None, false)?;
+        let uc = self.unit_aimed(cast)?;
         if uc.target == caster {
             return None;
         }
@@ -500,7 +479,7 @@ impl World {
             },
             duration,
         );
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     fn start_life_drain_link(&mut self, link: LifeDrainLink, duration: u32) {
@@ -663,9 +642,11 @@ impl World {
             .iter()
             .any(|held| held.caster == link.caster)
         {
-            self.remove_modifiers_where(link.caster, RemovalReason::Removed, |held| {
-                held.kind.effect_id() == EffectId::PUGNA_LIFE_DRAIN_CASTER
-            });
+            self.remove_effect(
+                link.caster,
+                RemovalReason::Removed,
+                EffectId::PUGNA_LIFE_DRAIN_CASTER,
+            );
         }
     }
 

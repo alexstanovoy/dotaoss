@@ -10,7 +10,7 @@ use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
     Bleed, Impale, Landed, MAX_BLEEDS, MAX_RIPOSTES, MAX_RUSHES, Purpose, Radius, Riposte, Rush,
-    World, wire_id,
+    World, push_bounded, wire_id,
 };
 
 /// A debuff of Kez's that a basic dispel removes.
@@ -100,10 +100,11 @@ impl World {
             return;
         }
         if !rushing {
-            if self.kez.rushes.len() >= MAX_RUSHES {
-                self.kez.rushes.remove(0);
-            }
-            self.kez.rushes.push(Rush { owner: kez, target });
+            push_bounded(
+                &mut self.kez.rushes,
+                MAX_RUSHES,
+                Rush { owner: kez, target },
+            );
         }
         let step = Self::invoker_step(self.lv_int(kez, &data.rush_speed, level));
         let stop = dotaoss_core::move_towards(to, from, reach);
@@ -468,16 +469,17 @@ impl World {
                 bleed.ticks_left = lasts;
             }
             None => {
-                if self.kez.bleeds.len() >= MAX_BLEEDS {
-                    self.kez.bleeds.remove(0);
-                }
-                self.kez.bleeds.push(Bleed {
-                    owner: kez,
-                    target,
-                    pool: added,
-                    ticks_left: lasts,
-                    next_in: dotaoss_core::rules::TICKS_PER_SECOND,
-                });
+                push_bounded(
+                    &mut self.kez.bleeds,
+                    MAX_BLEEDS,
+                    Bleed {
+                        owner: kez,
+                        target,
+                        pool: added,
+                        ticks_left: lasts,
+                        next_in: dotaoss_core::rules::TICKS_PER_SECOND,
+                    },
+                );
             }
         }
         let marker = kez_debuff(Ef::KAZURAI_BLEED, StatDelta::ZERO, ModFlags::NONE);
@@ -490,9 +492,11 @@ impl World {
         let data = &d::KEZ_SHODO_SAI_V;
         let level = usize::from(self.carried_level(kez, Ab::SHODO_SAI).max(1) - 1);
         if self.has_kez_effect(target, Ef::SHODO_SAI_MARK) {
-            self.remove_modifiers_where(target, crate::game::RemovalReason::Consumed, |m| {
-                m.kind.effect_id() == Ef::SHODO_SAI_MARK
-            });
+            self.remove_effect(
+                target,
+                crate::game::RemovalReason::Consumed,
+                Ef::SHODO_SAI_MARK,
+            );
             let riposte_crit = self.take_riposte(kez, target);
             let crit = self.lv_int(kez, &data.base_crit_pct, level) + riposte_crit;
             self.crit_on_landed_attack(kez, target, amount, crit);
@@ -606,14 +610,15 @@ impl World {
             self.kez
                 .ripostes
                 .retain(|r| !(r.owner == kez && r.target == attacker));
-            if self.kez.ripostes.len() >= MAX_RIPOSTES {
-                self.kez.ripostes.remove(0);
-            }
-            self.kez.ripostes.push(Riposte {
-                owner: kez,
-                target: attacker,
-                bonus_crit: bonus,
-            });
+            push_bounded(
+                &mut self.kez.ripostes,
+                MAX_RIPOSTES,
+                Riposte {
+                    owner: kez,
+                    target: attacker,
+                    bonus_crit: bonus,
+                },
+            );
         }
     }
 

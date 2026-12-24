@@ -19,7 +19,8 @@ use dotaoss_proto::{
 use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::{
-    CooldownAdjust, GroundZone, Hit, Landed, Modifier, Prefer, StatBonus, UnitOrder, World,
+    CastCx, CastResult, GroundZone, Hit, Landed, Modifier, Prefer, StatBonus, UnitOrder, WENT_OFF,
+    World,
 };
 
 /// Hard per-owner cap on active Warlock Golems.
@@ -32,16 +33,9 @@ impl World {
     /// Q — Fatal Bonds: links primary enemy target and up to `count - 1` nearest enemies
     /// within `search_aoe`; a percentage of damage taken by any bonded enemy is shared as
     /// HP-removal to all other bonded enemies.
-    pub(crate) fn cast_fatal_bonds(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::FATAL_BONDS, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_fatal_bonds(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let max_count = self
             .lv_int(caster, &WARLOCK_FATAL_BONDS_V.count, level)
             .max(1) as usize;
@@ -84,7 +78,7 @@ impl World {
                 ),
             );
         }
-        true
+        WENT_OFF
     }
 
     /// `first` and up to `most` enemies in all, the bonds leaping on from each one they take to the
@@ -184,16 +178,9 @@ impl World {
 
     /// W — Shadow Word: applies periodic heal to allies and periodic Magical DoT to enemies
     /// in `spell_aoe` (250u) around the target, plus L10 Left talent MS buff/slow.
-    pub(crate) fn cast_shadow_word(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::SHADOW_WORD, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_shadow_word(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let dps = self.lv_int(caster, &WARLOCK_SHADOW_WORD_V.damage, level);
         let dur = self.lv_ticks(caster, &WARLOCK_SHADOW_WORD_V.duration, level);
         let aoe = self.lv_int(caster, &WARLOCK_SHADOW_WORD_V.spell_aoe, level);
@@ -226,7 +213,7 @@ impl World {
             )
             .with_cached_radius(Some(aoe)),
         );
-        true
+        WENT_OFF
     }
 
     pub(super) fn pulse_shadow_word(&mut self, carrier: Entity, word: &Modifier, elapsed: u32) {
@@ -269,28 +256,19 @@ impl World {
                     Fixed::from_ratio(dps, 2),
                 );
             } else {
-                self.push_spell_hit(
-                    Some(caster),
-                    AbilityId::SHADOW_WORD,
-                    target,
-                    damage,
-                    DamageKind::Magical,
-                );
+                self.magic_hit(caster, AbilityId::SHADOW_WORD, target, damage);
             }
         }
     }
 
     /// E — Upheaval channel begin: spawns a channeled `GroundZone` at the target point.
-    pub(crate) fn upheaval_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn upheaval_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         let lvl = usize::from(
             self.carried_level(caster, AbilityId::UPHEAVAL)
                 .saturating_sub(1),
         );
-        let (_, aim, team) = self.validate_point_cast(caster, AbilityId::UPHEAVAL, target, None)?;
+        let (_, aim, team) = self.point_aimed(cast)?;
         self.owned_effects
             .records
             .ground_zones
@@ -312,7 +290,7 @@ impl World {
                 channel_ticks + 1,
             )
         });
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     pub(crate) fn upheaval_holds(&mut self, caster: Entity, _target: Target) -> bool {
@@ -331,17 +309,9 @@ impl World {
 
     /// R — Chaotic Offering: schedules a 0.5s meteor landing delay before applying the
     /// BKB-piercing AoE stun and summoning bounded Warlock Golem(s) (2 with Scepter).
-    pub(crate) fn cast_chaotic_offering(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, aim, team)) =
-            self.validate_point_cast(caster, AbilityId::CHAOTIC_OFFERING, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_chaotic_offering(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, aim, team) = self.point_aimed(cast)?;
         let aoe = self.lv_int(caster, &WARLOCK_RAIN_OF_CHAOS_V.aoe, level);
         let stun_ticks = self.lv_ticks(caster, &WARLOCK_RAIN_OF_CHAOS_V.stun_duration, level);
         let delay_ticks = self
@@ -363,7 +333,7 @@ impl World {
                 crate::game::GroundImpactPayload::Offering { level: level as u8 },
             )
         });
-        true
+        WENT_OFF
     }
 
     pub(crate) fn land_chaotic_offering(
@@ -430,12 +400,7 @@ impl World {
         self.put_stat_modifier(
             golem,
             Modifier::from_delta(
-                ModifierKind::stat_mod(
-                    EffectId::WARLOCK_GOLEM_IMMOLATION,
-                    self.laid_stat(EffectId::WARLOCK_GOLEM_IMMOLATION, owner, lvl)
-                        .delta,
-                    ModFlags::NONE,
-                ),
+                self.laid_mod(EffectId::WARLOCK_GOLEM_IMMOLATION, owner, lvl),
                 Some(owner),
                 Some(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING)),
                 Some(dur),
@@ -530,13 +495,7 @@ impl World {
                 dmg * (100 - nonhero_reduce) / 100
             };
             if dealt > 0 {
-                self.push_spell_hit(
-                    Some(owner),
-                    AbilityId::ELDRITCH_SUMMONING,
-                    enemy,
-                    dealt,
-                    DamageKind::Magical,
-                );
+                self.magic_hit(owner, AbilityId::ELDRITCH_SUMMONING, enemy, dealt);
             }
         }
     }
@@ -719,13 +678,7 @@ impl World {
                 for enemy in
                     self.enemy_area_targets(owner, center, crate::game::Radius::aoe(radius), true)
                 {
-                    self.push_spell_hit(
-                        Some(owner),
-                        AbilityId::UPHEAVAL,
-                        enemy,
-                        dmg,
-                        DamageKind::Magical,
-                    );
+                    self.magic_hit(owner, AbilityId::UPHEAVAL, enemy, dmg);
                 }
             }
         }

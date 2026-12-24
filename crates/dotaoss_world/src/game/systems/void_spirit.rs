@@ -12,7 +12,8 @@ use dotaoss_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Entity, Hit, IdleState, InstantAttackSpec, Modifier, RemovalReason, World,
+    CastCx, CastResult, CooldownAdjust, Entity, Hit, IdleState, InstantAttackSpec, Modifier,
+    RemovalReason, WENT_OFF, World, push_bounded,
 };
 use dotaoss_core::heroes::void_spirit::data::{
     VOID_SPIRIT_AETHER_REMNANT_V, VOID_SPIRIT_ASTRAL_STEP_V, VOID_SPIRIT_DISSIMILATE_V,
@@ -144,20 +145,13 @@ impl World {
 
     /// Q — Aether Remnant: dispatches a watching remnant that pulls and damages the first enemy
     /// crossing its gaze path (Shard pierces creeps with periodic damage and pulls heroes only).
-    pub(crate) fn cast_aether_remnant(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_aether_remnant(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let Target::Vector { start, end } = target else {
-            return false;
+            return None;
         };
-        let Some((origin, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::AETHER_REMNANT, Target::Pos(start), None)
-        else {
-            return false;
-        };
+        let (origin, aim, _) =
+            self.validate_point_cast(caster, AbilityId::AETHER_REMNANT, Target::Pos(start), None)?;
         let gaze = dotaoss_core::facing_towards(start, end);
         let idx = level.min(3);
         let data = &VOID_SPIRIT_AETHER_REMNANT_V;
@@ -185,36 +179,36 @@ impl World {
         {
             self.void_spirit.remnants.remove(oldest);
         }
-        if self.void_spirit.remnants.len() >= MAX_AETHER_REMNANTS {
-            self.void_spirit.remnants.remove(0);
-        }
-        self.void_spirit.remnants.push(AetherRemnant {
-            owner: caster,
-            level: idx as u8,
-            pos: origin,
-            target_pos: aim,
-            gaze,
-            speed_per_tick: per_tick(Fixed::from_int(speed)),
-            arrived: origin == aim,
-            activate_ticks: act_ticks,
-            ticks_left: dur,
-            think_acc: 0,
-            creep_tick_acc: 0,
-            shard,
-            watch_ticks: 0,
-        });
-        true
+        push_bounded(
+            &mut self.void_spirit.remnants,
+            MAX_AETHER_REMNANTS,
+            AetherRemnant {
+                owner: caster,
+                level: idx as u8,
+                pos: origin,
+                target_pos: aim,
+                gaze,
+                speed_per_tick: per_tick(Fixed::from_int(speed)),
+                arrived: origin == aim,
+                activate_ticks: act_ticks,
+                ticks_left: dur,
+                think_acc: 0,
+                creep_tick_acc: 0,
+                shard,
+                watch_ticks: 0,
+            },
+        );
+        WENT_OFF
     }
 
     /// W — Dissimilate: banishes Void Spirit into 7 (or 13 with L20R) ground portals, letting the
     /// player steer exit via Move orders, then emerges dealing AoE Magical damage (and L25L root).
-    pub(crate) fn cast_dissimilate(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_dissimilate(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) || self.rooted(caster) || self.leashed(caster) {
-            return false;
+            return None;
         }
-        let Some(origin) = self.pos(caster) else {
-            return false;
-        };
+        let origin = self.pos(caster)?;
         let idx = level.min(3);
         let data = &VOID_SPIRIT_DISSIMILATE_V;
         let phase_ticks = self
@@ -250,16 +244,13 @@ impl World {
             chosen_idx: 0,
             ticks_left: phase_ticks,
         });
-        true
+        WENT_OFF
     }
 
     /// E — Resonant Pulse: emits an expanding Magical pulse and grants a Physical damage barrier
     /// scaled by each enemy hero hit (Scepter adds 2 charges and silences hit enemies).
-    pub(crate) fn cast_resonant_pulse(
-        &mut self,
-        caster: Entity,
-        level: usize,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_resonant_pulse(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
             return None;
         }
@@ -278,9 +269,11 @@ impl World {
         let radius = self.lv_int(caster, &data.radius, idx);
         let speed = self.lv_int(caster, &data.speed, idx).max(300);
 
-        self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == EffectId::RESONANT_PULSE_BARRIER
-        });
+        self.remove_effect(
+            caster,
+            RemovalReason::Replaced,
+            EffectId::RESONANT_PULSE_BARRIER,
+        );
         self.put_stat_modifier(
             caster,
             Modifier::new(
@@ -305,20 +298,21 @@ impl World {
             wave.barrier_open = false;
             wave.returns.clear();
         }
-        if self.void_spirit.pulses.len() >= MAX_RESONANT_PULSES {
-            self.void_spirit.pulses.remove(0);
-        }
-        self.void_spirit.pulses.push(ResonantPulseWave {
-            caster,
-            origin,
-            level: idx as u8,
-            cur_radius: 0,
-            max_radius: radius,
-            speed_per_tick: (speed / rules::TICKS_PER_SECOND as i32).max(1),
-            hit: Vec::new(),
-            barrier_open: true,
-            returns: Vec::new(),
-        });
+        push_bounded(
+            &mut self.void_spirit.pulses,
+            MAX_RESONANT_PULSES,
+            ResonantPulseWave {
+                caster,
+                origin,
+                level: idx as u8,
+                cur_radius: 0,
+                max_radius: radius,
+                speed_per_tick: (speed / rules::TICKS_PER_SECOND as i32).max(1),
+                hit: Vec::new(),
+                barrier_open: true,
+                returns: Vec::new(),
+            },
+        );
         Some(adjust)
     }
 
@@ -383,12 +377,8 @@ impl World {
 
     /// R — Astral Step: charge-based instant dash striking all enemies along the path with an
     /// instant attack, Void Mark slow, and delayed Magical detonation.
-    pub(crate) fn cast_astral_step(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_astral_step(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if !self.alive(caster) || self.rooted(caster) || self.leashed(caster) {
             return None;
         }
@@ -467,9 +457,7 @@ impl World {
         self.void_spirit
             .astral_marks
             .retain(|mark| mark.victim != entity);
-        self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == EffectId::DISSIMILATE_PHASE
-        });
+        self.remove_effect(entity, RemovalReason::Teardown, EffectId::DISSIMILATE_PHASE);
         if full {
             self.void_spirit.remnants.retain(|r| r.owner != entity);
             self.void_spirit.pulses.retain(|p| p.caster != entity);
@@ -828,9 +816,11 @@ impl World {
         }
         let data = &VOID_SPIRIT_DISSIMILATE_V;
         for d in finished {
-            self.remove_modifiers_where(d.caster, RemovalReason::Expired, |h| {
-                h.kind.effect_id() == EffectId::DISSIMILATE_PHASE
-            });
+            self.remove_effect(
+                d.caster,
+                RemovalReason::Expired,
+                EffectId::DISSIMILATE_PHASE,
+            );
             let chosen = d
                 .portals
                 .get(usize::from(d.chosen_idx))

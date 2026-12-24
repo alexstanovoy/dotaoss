@@ -6,14 +6,14 @@ use dotaoss_core::heroes::keeper_of_the_light::{ILLUMINATE_HEAD_START, WILL_O_WI
 use dotaoss_core::{
     ModFlags, ModifierKind, ability_def, isqrt64, kind_def, rules, segment_distance_squared,
 };
-use dotaoss_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
-};
+use dotaoss_proto::{AbilityId, Angle, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2};
 
 use super::cadence::{beats, period_of};
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{AreaQuery, IdleState, MAX_WAVE_STRUCK, Pierce, World};
+use crate::game::{
+    AreaQuery, CastCx, CastResult, IdleState, MAX_WAVE_STRUCK, Pierce, WENT_OFF, World,
+};
 use dotaoss_core::heroes::keeper_of_the_light::data::{
     KEEPER_OF_THE_LIGHT_BLINDING_LIGHT_V, KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V,
     KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC_V, KEEPER_OF_THE_LIGHT_ILLUMINATE_V,
@@ -209,19 +209,11 @@ impl World {
 
     /// Q — Illuminate: channels a wave of light (or spawns an independent Spirit Ghost during
     /// Spirit Form that also heals allies for `illuminate_heal`%).
-    pub(crate) fn cast_illuminate(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((_, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::ILLUMINATE, target, None)
-        else {
-            return false;
-        };
-        let Some(origin) = self.pos(caster) else {
-            return false;
-        };
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+    pub(crate) fn cast_illuminate(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, aim, _) = self.point_aimed(cast)?;
+        let origin = self.pos(caster)?;
+        let fallback = self.facing_of(caster);
         let (dx, dy, _) = unit_dir_milli(origin, aim, fallback);
         let idx = level.min(3);
         let max_ticks = self
@@ -267,7 +259,7 @@ impl World {
             is_ghost,
             heal_pct,
         });
-        true
+        WENT_OFF
     }
 
     pub(crate) fn illuminate_during(&mut self, caster: Entity, _target: Target) -> bool {
@@ -321,10 +313,9 @@ impl World {
     }
 
     /// Sub-ability — Release Illuminate (`ILLUMINATE_END`): releases active channel or Spirit Ghost.
-    pub(crate) fn cast_illuminate_end(&mut self, caster: Entity) -> bool {
-        let Some(pos) = self.kotl.charges.iter().position(|c| c.caster == caster) else {
-            return false;
-        };
+    pub(crate) fn cast_illuminate_end(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let pos = self.kotl.charges.iter().position(|c| c.caster == caster)?;
         let charge = self.kotl.charges.remove(pos);
         let was_channel = !charge.is_ghost;
         self.launch_illuminate_wave(charge);
@@ -339,7 +330,7 @@ impl World {
         {
             self.cancel_action(caster);
         }
-        true
+        WENT_OFF
     }
 
     fn launch_illuminate_wave(&mut self, charge: IlluminateCharge) {
@@ -382,17 +373,9 @@ impl World {
     }
 
     /// W — Blinding Light: ground AoE Magical damage, knockback away from center, and Blind miss.
-    pub(crate) fn cast_blinding_light(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::BLINDING_LIGHT, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_blinding_light(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, aim, _) = self.point_aimed(cast)?;
         let idx = level.min(3);
         let data = &KEEPER_OF_THE_LIGHT_BLINDING_LIGHT_V;
         let radius = self.lv_int(caster, &data.radius, idx);
@@ -403,19 +386,9 @@ impl World {
             .lv_ticks(caster, &data.knockback_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
 
-        let blind_mod = ModifierKind::stat_mod(
-            EffectId::BLINDING_LIGHT,
-            self.laid_stat(EffectId::BLINDING_LIGHT, caster, idx).delta,
-            ModFlags::NONE,
-        );
+        let blind_mod = self.laid_mod(EffectId::BLINDING_LIGHT, caster, idx);
         for enemy in self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), true) {
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::BLINDING_LIGHT,
-                enemy,
-                damage,
-                DamageKind::Magical,
-            );
+            self.magic_hit(caster, AbilityId::BLINDING_LIGHT, enemy, damage);
             self.apply_ability_mod(
                 enemy,
                 blind_mod,
@@ -426,7 +399,7 @@ impl World {
             self.start_blinding_knockback(caster, enemy, aim, radius, kb_dist, kb_ticks);
             self.ensure_stats(enemy);
         }
-        true
+        WENT_OFF
     }
 
     fn forced_move_allowed(&self, target: Entity) -> bool {
@@ -463,10 +436,7 @@ impl World {
             return;
         }
         let remaining = if center == at {
-            let facing = self
-                .transform
-                .get(caster)
-                .map_or(Angle::default(), |t| t.facing);
+            let facing = self.facing_of(caster);
             dotaoss_core::point_ahead(at, facing, distance) - at
         } else {
             dotaoss_core::point_along(center, at, distance) - center
@@ -505,17 +475,9 @@ impl World {
 
     /// E — Chakra Magic: friendly-only mana restore (+self_bonus% on self), basic ability
     /// cooldown reduction, and L25R Strong Dispel.
-    pub(crate) fn cast_chakra_magic(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::CHAKRA_MAGIC, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_chakra_magic(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let idx = level.min(3);
         let data = &KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC_V;
         let base_mana = self.lv_int(caster, &data.mana_restore, idx);
@@ -563,7 +525,7 @@ impl World {
             );
             self.ensure_stats(uc.target);
         }
-        true
+        WENT_OFF
     }
 
     pub(crate) fn solar_bind_refusal(&self, caster: Entity) -> Option<dotaoss_proto::RejectReason> {
@@ -577,13 +539,12 @@ impl World {
         None
     }
 
-    pub(crate) fn cast_solar_bind(&mut self, caster: Entity, rank: u8, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::SOLAR_BIND, target, None, false)
-        else {
-            return false;
-        };
-        self.apply_solar_bind(caster, uc.target, uc.to, rank);
-        true
+    /// Solar Bind, at the rank of the Spirit Form it comes with.
+    pub(crate) fn cast_solar_bind(&mut self, cast: CastCx) -> CastResult {
+        let rank = self.carried_level(cast.caster, AbilityId::SPIRIT_FORM);
+        let uc = self.unit_aimed(cast)?;
+        self.apply_solar_bind(cast.caster, uc.target, uc.to, rank);
+        WENT_OFF
     }
 
     pub(crate) fn reflect_solar_bind(&mut self, caster: Entity, target: Entity, rank: u8) {
@@ -604,11 +565,7 @@ impl World {
         let data = &KEEPER_OF_THE_LIGHT_RADIANT_BIND_V;
         let duration = self.lv_ticks(caster, &data.duration, index);
         let slow_per_100 = self.lv_int(caster, &data.slow, index).clamp(0, 100) as i16;
-        let bind = ModifierKind::stat_mod(
-            EffectId::SOLAR_BIND,
-            self.laid_stat(EffectId::SOLAR_BIND, caster, index).delta,
-            ModFlags::NONE,
-        );
+        let bind = self.laid_mod(EffectId::SOLAR_BIND, caster, index);
         self.kotl.solar_binds.retain(|track| track.victim != victim);
         if self.kotl.solar_binds.len() >= MAX_KOTL_RECORDS {
             let old = self.kotl.solar_binds.remove(0);
@@ -633,17 +590,9 @@ impl World {
 
     /// F — Will-O-Wisp (Scepter): summons a destroyable Ignis Fatuus beacon pulsing hypnotic
     /// pull and Magical damage.
-    pub(crate) fn cast_will_o_wisp(
-        &mut self,
-        caster: Entity,
-        _level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::WILL_O_WISP, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_will_o_wisp(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (_, aim, _) = self.point_aimed(cast)?;
         let data = &KEEPER_OF_THE_LIGHT_WILL_O_WISP_V;
         let on_count = self.lv_int(caster, &data.on_count, 0).clamp(1, 20) as u8;
         let radius = self.lv_int(caster, &data.radius, 0);
@@ -689,7 +638,7 @@ impl World {
             pull_step,
             targets: Vec::new(),
         });
-        true
+        WENT_OFF
     }
 
     fn mark_wisp_beacon(&mut self, caster: Entity, beacon: Entity, ticks: u32) {
@@ -703,25 +652,22 @@ impl World {
     }
 
     /// R — Spirit Form: bonus MS, cast range, ghost Illuminate + ally heal, and unlocks Solar Bind.
-    pub(crate) fn cast_spirit_form(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_spirit_form(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let idx = level.min(2);
         let data = &KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V;
         let dur = self.lv_ticks(caster, &data.duration, idx);
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::stat_mod(
-                EffectId::SPIRIT_FORM,
-                self.laid_stat(EffectId::SPIRIT_FORM, caster, idx).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(EffectId::SPIRIT_FORM, caster, idx),
             Some(caster),
             AbilityId::SPIRIT_FORM,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// Per-tick pass for Keeper of the Light: Spirit Ghosts, Illuminate waves, Blinding Light
@@ -856,13 +802,7 @@ impl World {
                 .is_some_and(|s| !s.invulnerable && !s.out_of_world)
         {
             wave.struck.push(other);
-            self.push_spell_hit(
-                Some(wave.caster),
-                AbilityId::ILLUMINATE,
-                other,
-                wave.damage,
-                DamageKind::Magical,
-            );
+            self.magic_hit(wave.caster, AbilityId::ILLUMINATE, other, wave.damage);
         }
     }
 
@@ -1022,13 +962,7 @@ impl World {
     }
 
     fn hit_wisp_target(&mut self, wisp: &WillOWispBeacon, enemy: Entity) {
-        self.push_spell_hit(
-            Some(wisp.caster),
-            AbilityId::WILL_O_WISP,
-            enemy,
-            wisp.damage,
-            DamageKind::Magical,
-        );
+        self.magic_hit(wisp.caster, AbilityId::WILL_O_WISP, enemy, wisp.damage);
         self.apply_ability_stat_mod(
             enemy,
             WISP_HYPNOSIS,

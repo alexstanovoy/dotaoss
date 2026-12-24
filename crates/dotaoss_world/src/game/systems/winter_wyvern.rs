@@ -13,8 +13,8 @@ use dotaoss_proto::{
 use super::cadence::{period_of, period_of_ms};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, IdleState, ItemStack, Modifier, RemovalReason,
-    TrackingPayload, TrackingProjectile, World,
+    CastCx, CastResult, CooldownAdjust, Dispel, DispelPower, IdleState, ItemStack, Modifier,
+    RemovalReason, TrackingPayload, TrackingProjectile, WENT_OFF, World,
 };
 use dotaoss_core::heroes::winter_wyvern::data::{
     WINTER_WYVERN_ARCTIC_BURN_V, WINTER_WYVERN_COLD_EMBRACE_V, WINTER_WYVERN_ELDWURMS_EDDA_V,
@@ -51,11 +51,8 @@ impl World {
     /// Q — Arctic Burn: grants unobstructed flying movement, bonus attack range, and current-HP%
     /// burning attacks. With Aghanim's Scepter, toggles flight on/off draining mana per second
     /// with bonus movement speed.
-    pub(crate) fn cast_arctic_burn(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_arctic_burn(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
             return None;
         }
@@ -102,9 +99,7 @@ impl World {
     }
 
     fn end_arctic_burn(&mut self, caster: Entity) {
-        self.remove_modifiers_where(caster, RemovalReason::Expired, |h| {
-            h.kind.effect_id() == EffectId::ARCTIC_BURN_FLIGHT
-        });
+        self.remove_effect(caster, RemovalReason::Expired, EffectId::ARCTIC_BURN_FLIGHT);
     }
 
     pub(super) fn finish_arctic_burn(&mut self, caster: Entity) {
@@ -193,33 +188,25 @@ impl World {
 
     /// W — Splinter Blast: launches a harmless primary projectile at `target` that shatters onto
     /// all nearby enemies for Magical damage + movement slow (+ L25L stun).
-    pub(crate) fn cast_splinter_blast(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_splinter_blast(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let Target::Unit(id) = target else {
-            return false;
+            return None;
         };
-        let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
-            return false;
-        };
+        let on = self.of_wire(id).filter(|&u| self.alive(u))?;
         if !self.alive(caster) || on == caster || !self.can_see_of(caster, on) {
-            return false;
+            return None;
         }
-        let Some(kind) = self.kind.get(on).copied() else {
-            return false;
-        };
+        let kind = self.kind.get(on).copied()?;
         if !dotaoss_core::TargetFilter::HEROES_AND_BASIC.takes(kind, true) {
-            return false;
+            return None;
         }
         if self
             .stats
             .get(on)
             .is_none_or(|s| s.invulnerable || s.out_of_world)
         {
-            return false;
+            return None;
         }
         let idx = lvl.min(4);
         let data = &WINTER_WYVERN_SPLINTER_BLAST;
@@ -229,7 +216,7 @@ impl World {
             on,
             rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
         ) {
-            return false;
+            return None;
         }
         let values = &WINTER_WYVERN_SPLINTER_BLAST_V;
         let base_speed = self.lv_int(caster, &values.projectile_speed, idx).max(1);
@@ -237,7 +224,7 @@ impl World {
         let (Some(from), Some(to), Some(&source_team)) =
             (self.pos(caster), self.pos(on), self.team.get(caster))
         else {
-            return false;
+            return None;
         };
         let dist = (isqrt64(from.distance_squared(to)) >> Fixed::FRAC_BITS) as i32;
         self.spawn_tracking_projectile(
@@ -257,7 +244,7 @@ impl World {
                 },
             },
         );
-        true
+        WENT_OFF
     }
 
     /// Resolves Splinter Blast's primary projectile impact: checks Linken's/Lotus on enemy primary
@@ -333,12 +320,7 @@ impl World {
         let sec_speed = self
             .lv_int(caster, &data.secondary_projectile_speed, idx)
             .max(1);
-        let slow_mod = Some(ModifierKind::stat_mod(
-            EffectId::SPLINTER_BLAST_SLOW,
-            self.laid_stat(EffectId::SPLINTER_BLAST_SLOW, caster, idx)
-                .delta,
-            ModFlags::NONE,
-        ));
+        let slow_mod = Some(self.laid_mod(EffectId::SPLINTER_BLAST_SLOW, caster, idx));
 
         for enemy in self.enemy_area_targets(
             caster,
@@ -380,10 +362,9 @@ impl World {
 
     /// E — Cold Embrace: friendly-only ice cocoon stunning the ally while granting 100% Physical
     /// damage immunity and base + %max-HP healing per second.
-    pub(crate) fn cast_cold_embrace(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(on) = self.cold_embrace_target(caster, lvl, target) else {
-            return false;
-        };
+    pub(crate) fn cast_cold_embrace(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
+        let on = self.cold_embrace_target(caster, lvl, target)?;
         let data = &WINTER_WYVERN_COLD_EMBRACE_V;
         let dur = self.lv_ticks(caster, &data.duration, lvl).max(1);
         let period = period_of_ms(self.lv(caster, &data.tick_interval, lvl).secs());
@@ -415,7 +396,7 @@ impl World {
             )
             .with_damage_fraction(fraction),
         );
-        true
+        WENT_OFF
     }
 
     fn cold_embrace_target(&self, caster: Entity, level: usize, target: Target) -> Option<Entity> {
@@ -469,12 +450,7 @@ impl World {
         if dmg_pct > 0 && dur > 0 {
             self.apply_ability_stat_mod(
                 unit,
-                ModifierKind::stat_mod(
-                    EffectId::COLD_EMBRACE_DAMAGE_BUFF,
-                    self.laid_stat(EffectId::COLD_EMBRACE_DAMAGE_BUFF, caster, 0)
-                        .delta,
-                    ModFlags::NONE,
-                ),
+                self.laid_mod(EffectId::COLD_EMBRACE_DAMAGE_BUFF, caster, 0),
                 Some(caster),
                 AbilityId::COLD_EMBRACE,
                 Some(dur),
@@ -485,22 +461,14 @@ impl World {
     /// R — Winter's Curse: freezes the primary target through BKB and taunts eligible allies.
     /// The primary target and taunted allies take enemy damage only from the caster and the
     /// caster's controlled units. Nearby heroes and creeps extend the curse up to six seconds.
-    pub(crate) fn cast_winters_curse(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::WINTERS_CURSE, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_winters_curse(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         if self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(caster, on, AbilityId::WINTERS_CURSE, true)
         {
-            return true;
+            return WENT_OFF;
         }
         let idx = lvl.min(2);
         let base_ms = self
@@ -531,7 +499,7 @@ impl World {
         let curse = curse.with_cached_radius(Some(idx as i32));
         self.put_stat_modifier(on, curse);
         self.apply_winters_curse_taunt_aura(on, caster, idx);
-        true
+        WENT_OFF
     }
 
     fn apply_winters_curse_taunt_aura(&mut self, cursed: Entity, caster: Entity, idx: usize) {

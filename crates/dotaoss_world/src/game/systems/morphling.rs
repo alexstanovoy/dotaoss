@@ -9,9 +9,9 @@ const MAX_MORPH_ECHOES: usize = 4 * MAX_MORPHLINGS;
 
 use crate::engine::Entity;
 use crate::game::{
-    AbilityBook, AbilityState, AdaptiveStrike, HudSlots, MAX_ADAPTIVE_STRIKES, MAX_MORPHLINGS,
-    MAX_WAVEFORMS, MorphEcho, MorphForm, ShiftedPoints, SlotProvenance, StatOverlay, Waveform,
-    World, in_batch,
+    AbilityBook, AbilityState, AdaptiveStrike, CastCx, CastResult, HudSlots, MAX_ADAPTIVE_STRIKES,
+    MAX_MORPHLINGS, MAX_WAVEFORMS, MorphEcho, MorphForm, ShiftedPoints, SlotProvenance,
+    StatOverlay, WENT_OFF, Waveform, World, in_batch, plain,
 };
 
 /// HUD slots a body's other visible abilities fill around the two shifts and its ultimate.
@@ -107,11 +107,9 @@ fn own_mod(effect: Ef) -> dotaoss_core::DeltaModifier {
 
 impl World {
     /// Waveform: Morphling surges to a point, invulnerable and phased, hitting every enemy it passes.
-    pub(crate) fn cast_waveform(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((from, to, _)) = self.validate_point_cast(caster, Ab::WAVEFORM, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_waveform(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, to, _) = self.point_aimed(cast)?;
         let data = &d::MORPHLING_WAVEFORM_V;
         let speed = self.lv_int(caster, &data.speed, level).max(1);
         let step = Self::invoker_step(speed);
@@ -146,22 +144,15 @@ impl World {
             hit: Vec::new(),
         };
         self.morphling.waveforms.push(wave);
-        true
+        WENT_OFF
     }
 
     /// Adaptive Strike: a bolt whose damage grows with Agility over Strength and whose stun
     /// and knockback grow with Strength over Agility, each from its least at a ratio of one
     /// half to its most at three halves.
-    pub(crate) fn cast_adaptive_strike(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::ADAPTIVE_STRIKE, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_adaptive_strike(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let data = &d::MORPHLING_ADAPTIVE_STRIKE_AGI_V;
         let attributes = self
             .stats
@@ -225,7 +216,7 @@ impl World {
             knockback: i32::try_from(knockback).unwrap_or(0),
             knockback_ticks,
         });
-        true
+        WENT_OFF
     }
 
     /// Attribute Shift: turning one shift on turns the other off; Aghanim's Shard lets it start
@@ -286,12 +277,14 @@ impl World {
         true
     }
 
-    pub(crate) fn cast_shift_agility(&mut self, caster: Entity, level: usize) -> bool {
-        self.cast_attribute_shift(caster, level, true)
+    pub(crate) fn cast_shift_agility(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        plain(self.cast_attribute_shift(caster, level, true))
     }
 
-    pub(crate) fn cast_shift_strength(&mut self, caster: Entity, level: usize) -> bool {
-        self.cast_attribute_shift(caster, level, false)
+    pub(crate) fn cast_shift_strength(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        plain(self.cast_attribute_shift(caster, level, false))
     }
 
     pub(crate) fn has_morphling_effect(&self, unit: Entity, effect: Ef) -> bool {
@@ -306,17 +299,16 @@ impl World {
     /// slots 0, 1 and 2, its innate hidden behind them and the toggle at 5. Its ultimate is not
     /// copied, and Morphling keeps its own body. With Scepter the copied unit-target spells
     /// are echoed after a short delay.
-    pub(crate) fn cast_morph(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::MORPH, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_morph(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if !self.is_primary_hero(uc.target) {
-            return false;
+            return None;
         }
         let (Some(shape), Some(def)) =
             (self.stats.get(uc.target).copied(), self.def.get(uc.target))
         else {
-            return false;
+            return None;
         };
         let base_range = Fixed::from_int(def.0.attack_range);
         let base_move_speed = Fixed::from_int(def.0.move_speed);
@@ -324,19 +316,17 @@ impl World {
         // A form the match has no room to remember could never be reverted: refuse it before
         // the book or the HUD changes.
         if self.morphling.forms.len() >= MAX_MORPHLINGS {
-            return false;
+            return None;
         }
         let copied = self.morph_copies(caster, uc.target);
-        let Some(own_hud) = self.own_hud_with_toggle(caster) else {
-            return false;
-        };
+        let own_hud = self.own_hud_with_toggle(caster)?;
         let mut form_hud: HudSlots = [None; dotaoss_proto::game_limits::MAX_ABILITY_SLOTS];
         let laid = self.edit_ability_book(caster, |book| {
             form_hud = lay_morph_form(book, &copied, &own_hud);
             book.set_hud_slots(form_hud)
         });
         if !laid {
-            return false;
+            return None;
         }
         for (state, _) in &copied {
             if let Some(saved) = self.morphling.remembered_charges(caster, state.id) {
@@ -360,7 +350,7 @@ impl World {
             move_speed: base_move_speed,
         });
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     pub(super) fn queue_morph_echoes(
@@ -583,15 +573,13 @@ impl World {
     }
 
     /// Morph Replicate: trades between Morphling's own abilities and the copied form's.
-    pub(crate) fn cast_morph_replicate(&mut self, caster: Entity) -> bool {
-        let Some(form) = self
+    pub(crate) fn cast_morph_replicate(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let form = self
             .morphling
             .forms
             .iter_mut()
-            .find(|form| form.owner == caster)
-        else {
-            return false;
-        };
+            .find(|form| form.owner == caster)?;
         form.worn = !form.worn;
         let hud = if form.worn {
             form.form_hud
@@ -600,7 +588,7 @@ impl World {
         };
         let changed = self.edit_ability_book(caster, |book| book.set_hud_slots(hud));
         self.ensure_stats(caster);
-        changed
+        plain(changed)
     }
 
     /// Ends a Morph: the copied abilities leave the book, taking what they left on Morphling with
@@ -635,9 +623,7 @@ impl World {
             book.remove_grants(|source| matches!(source, SlotProvenance::MorphedOverlay { .. }));
             book.set_hud_slots(own)
         });
-        self.remove_modifiers_where(unit, crate::game::RemovalReason::Expired, |m| {
-            m.kind.effect_id() == Ef::MORPH
-        });
+        self.remove_effect(unit, crate::game::RemovalReason::Expired, Ef::MORPH);
         self.drop_kez_stance(unit);
         self.ensure_stats(unit);
     }

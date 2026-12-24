@@ -8,6 +8,7 @@ use dotaoss_proto::{
 
 use super::support::{HeroTestFixture, give_item, grant_shard};
 use crate::engine::{Fnv, Specimen, StateHash};
+use crate::game::CastCx;
 use crate::game::{
     AbilityChargeSlot, DeathCause, GyrocopterState, MAX_CALL_DOWNS, MAX_DEPTH_SHROUDS,
     MAX_DUST_ZONES, MAX_FOW_VIEWERS, MAX_GROUND_ZONES, MAX_HOMING_MISSILES, MAX_NETHERTOXIN_POOLS,
@@ -418,8 +419,12 @@ fn wtf_spam_respects_hard_capacity_caps() {
     fx.world.wtf = true;
     fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
     for _ in 0..(MAX_SMOKE_CLOUDS + 16) {
-        fx.world
-            .cast_smoke_screen(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(100, 0)));
+        fx.world.cast_smoke_screen(CastCx::at_level(
+            fx.hero,
+            AbilityId::SMOKE_SCREEN,
+            0,
+            Target::Pos(fx.mid + Vec2::from_ints(100, 0)),
+        ));
     }
     assert!(
         smoke_screen_count(&fx.world) <= MAX_SMOKE_CLOUDS,
@@ -431,8 +436,12 @@ fn wtf_spam_respects_hard_capacity_caps() {
     fx.world.wtf = true;
     grant_shard(&mut fx.world, fx.hero);
     for _ in 0..(MAX_DEPTH_SHROUDS + 16) {
-        fx.world
-            .cast_depth_shroud(fx.hero, Target::Pos(fx.mid + Vec2::from_ints(100, 0)));
+        fx.world.cast_depth_shroud(CastCx::at_level(
+            fx.hero,
+            AbilityId::DEPTH_SHROUD,
+            0,
+            Target::Pos(fx.mid + Vec2::from_ints(100, 0)),
+        ));
     }
     assert!(
         fx.world.owned_effects.records.shrouds.len() <= MAX_DEPTH_SHROUDS,
@@ -444,7 +453,12 @@ fn wtf_spam_respects_hard_capacity_caps() {
     fx.world.wtf = true;
     fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
     for _ in 0..(MAX_PLASMA_RINGS + 16) {
-        fx.world.cast_plasma_field(fx.hero, 0);
+        fx.world.cast_plasma_field(CastCx::at_level(
+            fx.hero,
+            AbilityId::PLASMA_FIELD,
+            0,
+            Target::None,
+        ));
     }
     assert!(
         fx.world.owned_effects.records.plasma_rings.len() <= MAX_PLASMA_RINGS,
@@ -459,7 +473,13 @@ fn wtf_spam_respects_hard_capacity_caps() {
     for _ in 0..(MAX_CALL_DOWNS + 10) {
         assert!(
             fx.world
-                .cast_call_down(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(200, 0)))
+                .cast_call_down(CastCx::at_level(
+                    fx.hero,
+                    AbilityId::CALL_DOWN,
+                    0,
+                    Target::Pos(fx.mid + Vec2::from_ints(200, 0))
+                ))
+                .is_some()
         );
     }
     assert!(
@@ -467,8 +487,12 @@ fn wtf_spam_respects_hard_capacity_caps() {
         "call_downs must be capped at {MAX_CALL_DOWNS}"
     );
     for _ in 0..(MAX_HOMING_MISSILES + 10) {
-        fx.world
-            .cast_homing_missile(fx.hero, 0, Target::Unit(foe_id));
+        fx.world.cast_homing_missile(CastCx::at_level(
+            fx.hero,
+            AbilityId::HOMING_MISSILE,
+            0,
+            Target::Unit(foe_id),
+        ));
     }
     assert!(
         fx.world.gyrocopter.missiles.len() <= MAX_HOMING_MISSILES,
@@ -483,7 +507,11 @@ fn assert_silence_orb_death_ward_and_seeds_caps() {
     let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
     let center = Target::Pos(fx.mid + Vec2::from_ints(300, 0));
     for _ in 0..(MAX_SILENCE_ORBS + 10) {
-        assert!(fx.world.cast_silence(fx.hero, 0, center));
+        assert!(
+            fx.world
+                .cast_silence(CastCx::at_level(fx.hero, AbilityId::SILENCE, 0, center))
+                .is_some()
+        );
     }
     let silence_flights = fx
         .world
@@ -498,7 +526,16 @@ fn assert_silence_orb_death_ward_and_seeds_caps() {
     grant_shard(&mut fx.world, fx.hero);
     fx.set_level_and_skills(fx.hero, 6, [0, 0, 0, 0, 1]);
     for _ in 0..(crate::game::MAX_TIMED_SUMMONS + 10) {
-        assert!(fx.world.cast_voodoo_switcheroo(fx.hero));
+        assert!(
+            fx.world
+                .cast_voodoo_switcheroo(CastCx::at_level(
+                    fx.hero,
+                    AbilityId::VOODOO_SWITCHEROO,
+                    0,
+                    Target::None
+                ))
+                .is_some()
+        );
     }
     assert!(
         fx.world.death_ward_attack.iter().count() == 1,
@@ -657,12 +694,24 @@ fn assert_reset_clears_nethertoxin() {
     fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
     assert!(
         fx.world
-            .cast_nethertoxin(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(50, 0)))
+            .cast_nethertoxin(CastCx::at_level(
+                fx.hero,
+                AbilityId::NETHERTOXIN,
+                0,
+                Target::Pos(fx.mid + Vec2::from_ints(50, 0))
+            ))
+            .is_some()
     );
     fx.step(5); // lands first pool
     assert!(
         fx.world
-            .cast_nethertoxin(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(800, 0)))
+            .cast_nethertoxin(CastCx::at_level(
+                fx.hero,
+                AbilityId::NETHERTOXIN,
+                0,
+                Target::Pos(fx.mid + Vec2::from_ints(800, 0))
+            ))
+            .is_some()
     ); // leaves an in-flight shot
     assert!(
         !fx.world.owned_effects.records.nethertoxin_pools.is_empty()
@@ -685,8 +734,12 @@ fn wtf_spam_respects_viper_nethertoxin_caps() {
 
     // Spam in-flight Nethertoxin shots past MAX_NETHERTOXIN_SHOTS.
     for _ in 0..(MAX_NETHERTOXIN_SHOTS + 16) {
-        fx.world
-            .cast_nethertoxin(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(600, 0)));
+        fx.world.cast_nethertoxin(CastCx::at_level(
+            fx.hero,
+            AbilityId::NETHERTOXIN,
+            0,
+            Target::Pos(fx.mid + Vec2::from_ints(600, 0)),
+        ));
     }
     assert!(
         fx.world.owned_effects.records.nethertoxin_shots.len() <= MAX_NETHERTOXIN_SHOTS,
@@ -695,8 +748,12 @@ fn wtf_spam_respects_viper_nethertoxin_caps() {
 
     // Spam close-range Nethertoxin casts across ticks so > MAX_NETHERTOXIN_POOLS arrive and persist.
     for _ in 0..(MAX_NETHERTOXIN_POOLS + 20) {
-        fx.world
-            .cast_nethertoxin(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(10, 0)));
+        fx.world.cast_nethertoxin(CastCx::at_level(
+            fx.hero,
+            AbilityId::NETHERTOXIN,
+            0,
+            Target::Pos(fx.mid + Vec2::from_ints(10, 0)),
+        ));
         fx.step(1);
     }
     assert!(
@@ -1182,8 +1239,16 @@ fn smoke_clouds_survive_spell_loss_and_leave_on_caster_despawn() {
     use crate::game::TeardownReason;
     let mut fx = HeroTestFixture::new(HeroId::RIKI, 350);
     let aim = Target::Pos(fx.mid);
-    assert!(fx.world.cast_smoke_screen(fx.hero, 0, aim));
-    assert!(fx.world.cast_smoke_screen(fx.foe, 0, aim));
+    assert!(
+        fx.world
+            .cast_smoke_screen(CastCx::at_level(fx.hero, AbilityId::SMOKE_SCREEN, 0, aim))
+            .is_some()
+    );
+    assert!(
+        fx.world
+            .cast_smoke_screen(CastCx::at_level(fx.foe, AbilityId::SMOKE_SCREEN, 0, aim))
+            .is_some()
+    );
     fx.world
         .teardown_unit_combat_state(fx.hero, TeardownReason::SpellLost(AbilityId::PHASE_SHIFT));
     assert_eq!(smoke_screen_count(&fx.world), 2);
@@ -1265,7 +1330,16 @@ fn viper_boost_survives_body_detachment_and_is_removed_at_despawn() {
 #[test]
 fn despawn_clears_concoction_and_releases_infest_passengers() {
     let mut fx = HeroTestFixture::new(HeroId::ALCHEMIST, 700);
-    assert!(fx.world.cast_unstable_concoction(fx.hero, 0));
+    assert!(
+        fx.world
+            .cast_unstable_concoction(CastCx::at_level(
+                fx.hero,
+                AbilityId::UNSTABLE_CONCOCTION,
+                0,
+                Target::None
+            ))
+            .is_some()
+    );
     let parasite = fx.spawn_seated(2, Team::Radiant, HeroId::LIFE_STEALER, (120, 0));
     let host = super::support::spawn_creep(
         &mut fx.world,
@@ -1275,7 +1349,13 @@ fn despawn_clears_concoction_and_releases_infest_passengers() {
     fx.world.refresh_stats();
     assert!(
         fx.world
-            .cast_infest(parasite, 0, Target::Unit(wire_id(host)))
+            .cast_infest(CastCx::at_level(
+                parasite,
+                AbilityId::INFEST,
+                0,
+                Target::Unit(wire_id(host))
+            ))
+            .is_some()
     );
     assert!(fx.world.is_infesting(parasite));
     assert!(fx.world.despawn(host));
@@ -1321,12 +1401,22 @@ fn killing_a_siphoned_creep_clears_the_link_and_resyncs_the_buff_at_death() {
     fx.world.refresh_stats();
     assert!(
         fx.world
-            .cast_spirit_siphon(fx.hero, 3, Target::Unit(wire_id(fx.foe)))
+            .cast_spirit_siphon(CastCx::at_level(
+                fx.hero,
+                AbilityId::SPIRIT_SIPHON,
+                3,
+                Target::Unit(wire_id(fx.foe))
+            ))
             .is_some()
     );
     assert!(
         fx.world
-            .cast_spirit_siphon(fx.hero, 3, Target::Unit(wire_id(creep)))
+            .cast_spirit_siphon(CastCx::at_level(
+                fx.hero,
+                AbilityId::SPIRIT_SIPHON,
+                3,
+                Target::Unit(wire_id(creep))
+            ))
             .is_some()
     );
     assert!(fx.world.death_prophet.has_siphon(fx.hero, creep));

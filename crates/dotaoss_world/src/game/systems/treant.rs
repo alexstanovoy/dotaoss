@@ -24,7 +24,8 @@ use super::cadence::{beats, period_of, period_of_ms};
 use super::hitting::DamageBasis;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
-    AreaQuery, Category, CooldownAdjust, IdleState, Landed, Pierce, RemovalReason, Tree, World,
+    AreaQuery, CastCx, CastResult, Category, CooldownAdjust, IdleState, Landed, Pierce,
+    RemovalReason, Tree, WENT_OFF, World, push_bounded,
 };
 
 const MAX_VINE_CASTS: usize = 512;
@@ -212,19 +213,11 @@ impl World {
         best.map(|(_, tree, at)| (tree, at))
     }
 
-    pub(crate) fn cast_natures_grasp(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, to, team)) =
-            self.validate_point_cast(caster, Ab::NATURES_GRASP, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_natures_grasp(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (from, to, team) = self.point_aimed(cast)?;
         if self.treant.vine_casts.len() >= MAX_VINE_CASTS {
-            return false;
+            return None;
         }
         let data = &TREANT_NATURES_GRASP_V;
         let spacing = self.lv_int(caster, &data.vine_spawn_interval, lvl).max(1);
@@ -234,7 +227,7 @@ impl World {
         let centers = (0..count.min(MAX_VINE_PER_CAST))
             .map(|index| move_towards(from, to, r::units(spacing * index as i32)))
             .collect();
-        let cast = VineCast {
+        let aimed = VineCast {
             owner: caster,
             team,
             centers,
@@ -258,8 +251,8 @@ impl World {
             latch: self.lv_ticks(caster, &data.initial_latch_delay, lvl),
             duration: self.lv_ticks(caster, &data.vines_duration, lvl),
         };
-        self.treant.vine_casts.push(cast);
-        true
+        self.treant.vine_casts.push(aimed);
+        WENT_OFF
     }
 
     pub(crate) fn vine_sights(&self) -> impl Iterator<Item = (Team, Vec2, i32, bool)> + '_ {
@@ -365,7 +358,7 @@ impl World {
         let data = &TREANT_LEECH_SEED_V;
         let duration = self.lv_ticks(caster, &data.duration, lvl).max(1);
         let damage = self.lv_int(caster, &data.leech_damage, lvl);
-        self.push_spell_hit(Some(caster), Ab::LEECH_SEED, victim, damage, Dk::Magical);
+        self.magic_hit(caster, Ab::LEECH_SEED, victim, damage);
         let control = Mk::Marker {
             effect: Ef::LEECH_SEED,
         };
@@ -395,29 +388,24 @@ impl World {
             // The first waits for the seed's own damage, which it leeches as well.
             next_pulse_in: 1,
         };
-        if self.treant.leech_pulses.len() >= MAX_LEECH_PULSES {
-            self.treant.leech_pulses.remove(0);
-        }
-        self.treant.leech_pulses.push(pulse);
+        push_bounded(&mut self.treant.leech_pulses, MAX_LEECH_PULSES, pulse);
     }
 
-    pub(crate) fn cast_leech_seed(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(cast) = self.validate_unit_cast(caster, Ab::LEECH_SEED, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_leech_seed(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let aimed = self.unit_aimed(cast)?;
         if self.disarmed(caster)
-            || !self.leech_seed_target(cast.target)
-            || !self.open_to_attack_from(caster, cast.target)
+            || !self.leech_seed_target(aimed.target)
+            || !self.open_to_attack_from(caster, aimed.target)
         {
-            return false;
+            return None;
         }
         self.launch_orb_attack(
             caster,
-            cast.target,
+            aimed.target,
             crate::game::HitEffect::LeechSeed { level: lvl as u8 },
         );
-        true
+        WENT_OFF
     }
 
     fn leech_seed_target(&self, on: Entity) -> bool {
@@ -536,33 +524,28 @@ impl World {
 
     /// E — Living Armor: global friendly-only buff (heroes, creeps, and buildings) granting
     /// HP regen and decaying damage block. L25L talent applies in 450 AoE.
-    pub(crate) fn cast_living_armor(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_living_armor(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(side) = self.team.get(caster).copied() else {
-            return false;
-        };
+        let side = self.team.get(caster).copied()?;
         let d = &TREANT_LIVING_ARMOR_V;
         let aoe_r = self.lv_int(caster, &d.aoe_radius, lvl);
         let recipients = self.resolve_living_armor_targets(caster, side, target, aoe_r);
         if recipients.is_empty() {
-            return false;
+            return None;
         }
         let dur = self.lv_ticks(caster, &d.duration, lvl);
         let block_base = self.lv_int(caster, &d.damage_block_base, lvl);
         let block_loss = self.lv_int(caster, &d.damage_block_loss, lvl).max(0);
         let threshold = self.lv_int(caster, &d.damage_block_threshold, lvl).max(0);
-        let buff = Mk::stat_mod(
-            Ef::LIVING_ARMOR,
-            self.laid_stat(Ef::LIVING_ARMOR, caster, lvl).delta,
-            ModFlags::NONE,
-        );
+        let buff = self.laid_mod(Ef::LIVING_ARMOR, caster, lvl);
         for u in recipients {
             self.apply_ability_stat_mod(u, buff, Some(caster), Ab::LIVING_ARMOR, Some(dur));
             self.put_living_armor_block(caster, u, block_base, block_loss, threshold);
         }
-        true
+        WENT_OFF
     }
 
     pub(crate) fn soak_living_armor(
@@ -616,12 +599,8 @@ impl World {
         self.treant.living_armor_blocks = blocks;
     }
 
-    pub(crate) fn cast_eyes_in_the_forest(
-        &mut self,
-        caster: Entity,
-        _lvl: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_eyes_in_the_forest(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         if !self.has_shard(caster) || !self.alive(caster) {
             return None;
         }
@@ -685,10 +664,9 @@ impl World {
         })
     }
 
-    pub(crate) fn cast_overgrowth(&mut self, caster: Entity, lvl: usize) -> bool {
-        let Some(from) = self.pos(caster).filter(|_| self.alive(caster)) else {
-            return false;
-        };
+    pub(crate) fn cast_overgrowth(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let from = self.pos(caster).filter(|_| self.alive(caster))?;
         let data = &TREANT_OVERGROWTH_V;
         let duration = self.lv_ticks(caster, &data.duration, lvl).max(1);
         let radius = self.lv_int(caster, &data.radius, lvl);
@@ -726,7 +704,7 @@ impl World {
                 Some(bloom_duration),
             );
         }
-        true
+        WENT_OFF
     }
 
     pub(crate) fn on_attack_landed_treant(&mut self, by: Entity, on: Entity, blow: &Landed) {
@@ -1023,16 +1001,15 @@ impl World {
         let modifier = Mk::stat_mod(Ef::NATURES_GUISE, delta, flags);
         if delta.move_speed_bp == 0 && flags == ModFlags::NONE {
             if self.has_guise_effect(unit, Ef::NATURES_GUISE) {
-                self.remove_stat_modifiers_where(unit, RemovalReason::Replaced, |held| {
-                    held.kind.effect_id() == Ef::NATURES_GUISE
-                });
+                self.remove_stat_effect(unit, RemovalReason::Replaced, Ef::NATURES_GUISE);
             }
         } else if !self.wears(unit, modifier) {
             self.apply_ability_stat_mod(unit, modifier, Some(unit), Ab::NATURES_GUISE, None);
         }
     }
 
-    pub(crate) fn cast_natures_guise(&mut self, unit: Entity) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_natures_guise(&mut self, cast: CastCx) -> CastResult {
+        let unit = cast.caster;
         let state = self
             .treant
             .guise_grace

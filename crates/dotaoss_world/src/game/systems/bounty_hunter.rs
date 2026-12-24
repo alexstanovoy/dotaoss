@@ -11,8 +11,9 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    GoldPool, HitEffect, MAX_SHURIKEN_BOUNCES, MAX_WIND_WALKS, Projectile, RemovalReason,
-    ShurikenFlight, TrackingPayload, TrackingProjectile, WindWalkState, World,
+    CastCx, CastResult, GoldPool, HitEffect, MAX_SHURIKEN_BOUNCES, MAX_WIND_WALKS, Projectile,
+    RemovalReason, ShurikenFlight, TrackingPayload, TrackingProjectile, WENT_OFF, WindWalkState,
+    World, plain, push_bounded,
 };
 use dotaoss_core::heroes::bounty_hunter::data::{
     BOUNTY_HUNTER_BIG_GAME_HUNTER_V as BIG_GAME_HUNTER_V, BOUNTY_HUNTER_JINADA_V as JINADA_V,
@@ -27,16 +28,9 @@ impl World {
     /// Q — Shuriken Toss: launches a homing shuriken that deals Magical damage, applies a brief
     /// 100% slow, and bounces to nearby Tracked enemies. Scepter increases cast range to 600,
     /// sets cooldown to 6s, and applies Jinada on hit.
-    pub(crate) fn cast_shuriken_toss(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::SHURIKEN_TOSS, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_shuriken_toss(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let speed = self.lv_int(caster, &SHURIKEN_TOSS_V.speed, level).max(1);
         let damage = self.lv_int(caster, &SHURIKEN_TOSS_V.bonus_damage, level);
         let slow_pct = -self
@@ -70,18 +64,17 @@ impl World {
                 }),
             },
         );
-        true
+        WENT_OFF
     }
 
     /// W — Jinada manual cast: orb-empowered melee attack dealing bonus physical damage and
     /// stealing unreliable gold from enemy heroes.
-    pub(crate) fn cast_jinada(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_jinada(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let Target::Unit(id) = target else {
-            return false;
+            return None;
         };
-        let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
-            return false;
-        };
+        let on = self.of_wire(id).filter(|&u| self.alive(u))?;
         let valid_target = self.kind.get(on).is_some_and(|&k| {
             let d = kind_def(k);
             d.struck_by_area_spells || d.structure
@@ -107,7 +100,7 @@ impl World {
             self.set_orb_attack_cooldown(caster);
             self.launch_orb_attack(caster, on, HitEffect::Jinada { level: level as u8 });
         }
-        ok
+        plain(ok)
     }
 
     /// Whether a normal swing carries Jinada: autocast is on and it is off cooldown, not broken, and
@@ -228,33 +221,33 @@ impl World {
 
     /// E — Shadow Walk: bonus MS and L15 damage reduction from the cast on, invisibility and phased
     /// movement after `fade_time`, and a stun when an attack breaks the invisibility.
-    pub(crate) fn cast_shadow_walk(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_shadow_walk(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let fade_ticks = self
             .lv_ticks(caster, &WIND_WALK_V.fade_time, level)
             .min(u32::from(u16::MAX)) as u16;
         self.grant_wind_walk(caster, caster, level, fade_ticks, Ab::SHADOW_WALK);
-        true
+        WENT_OFF
     }
 
     /// Shard — Friendly Shadow (`bounty_hunter_wind_walk_ally`): grants Shadow Walk to an allied
     /// hero. Dota 7.42a build 6997 refuses self-casts at admission and grants no invisibility
     /// when Shadow Walk has not been learned.
-    pub(crate) fn cast_friendly_shadow(&mut self, caster: Entity, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(
+    pub(crate) fn cast_friendly_shadow(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
+        let uc = self.validate_unit_cast(
             caster,
             Ab::FRIENDLY_SHADOW,
             target,
             Some(WIND_WALK_ALLY_DATA.cast_range[0]),
             false,
-        ) else {
-            return false;
-        };
+        )?;
         let on = uc.target;
         let Some(ww_level) = self.carried_level(caster, Ab::SHADOW_WALK).checked_sub(1) else {
-            return true;
+            return WENT_OFF;
         };
         let fade_ticks = self
             .lv_ticks(caster, &WIND_WALK_ALLY_V.fade_time, 0)
@@ -266,7 +259,7 @@ impl World {
             fade_ticks,
             Ab::FRIENDLY_SHADOW,
         );
-        true
+        WENT_OFF
     }
 
     fn grant_wind_walk(
@@ -293,16 +286,17 @@ impl World {
             Some(dur),
         );
         self.bounty_hunter.wind_walks.retain(|w| w.unit != target);
-        if self.bounty_hunter.wind_walks.len() >= MAX_WIND_WALKS {
-            self.bounty_hunter.wind_walks.remove(0);
-        }
-        self.bounty_hunter.wind_walks.push(WindWalkState {
-            unit: target,
-            caster,
-            fade_left: fade_ticks,
-            faded,
-            stun_ticks,
-        });
+        push_bounded(
+            &mut self.bounty_hunter.wind_walks,
+            MAX_WIND_WALKS,
+            WindWalkState {
+                unit: target,
+                caster,
+                fade_left: fade_ticks,
+                faded,
+                stun_ticks,
+            },
+        );
         self.ensure_stats(target);
     }
 
@@ -340,10 +334,7 @@ impl World {
             .iter()
             .position(|w| w.unit == unit && w.faded)?;
         let walk = self.bounty_hunter.wind_walks.remove(pos);
-        if self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::BOUNTY_HUNTER_WIND_WALK
-        }) > 0
-        {
+        if self.remove_effect(unit, RemovalReason::Consumed, Ef::BOUNTY_HUNTER_WIND_WALK) > 0 {
             self.ensure_stats(unit);
         }
         Some(walk.stun_ticks)
@@ -351,14 +342,13 @@ impl World {
 
     /// R — Track: pierces debuff immunity, grants vision + True Sight, amplifies incoming damage
     /// on the target, increases Jinada gold steal, and pays bonus Track gold on kill.
-    pub(crate) fn cast_track(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::TRACK, target, None, true) else {
-            return false;
-        };
+    pub(crate) fn cast_track(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let uc = self.validate_unit_cast(caster, Ab::TRACK, target, None, true)?;
         let on = uc.target;
         let reflecting = self.item_wave_c.reflecting;
         if !self.resolve_unit_spell_target(caster, on, Ab::TRACK, reflecting) {
-            return true;
+            return WENT_OFF;
         }
         let dur = self.lv_ticks(caster, &TRACK_V.duration, level).max(1);
         let dmg_amp = self
@@ -374,7 +364,7 @@ impl World {
             Ab::TRACK,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// Pays Track bonus gold when a Tracked enemy hero dies (not denied), and Big Game Hunter
@@ -539,13 +529,7 @@ impl World {
                 return;
             }
             if f.damage > 0 {
-                self.push_spell_hit(
-                    Some(projectile.owner),
-                    Ab::SHURIKEN_TOSS,
-                    target,
-                    f.damage,
-                    Dk::Magical,
-                );
+                self.magic_hit(projectile.owner, Ab::SHURIKEN_TOSS, target, f.damage);
             }
             if f.slow_ticks > 0 && f.slow_pct > 0 && self.alive(target) {
                 self.apply_ability_stat_mod(

@@ -2,6 +2,7 @@
 
 use dotaoss_core::MELEE_CREEP;
 
+use crate::game::CastCx;
 use crate::game::{
     AppliedModifier, AppliedModifiers, AppliedOrigin, Entity, MAX_APPLIED_MODIFIERS_PER_UNIT,
     World, cooldown_after, cost_after,
@@ -57,7 +58,16 @@ fn amplified_requiem(ticks: u32) -> (World, Entity, Entity) {
     world.settle();
     apply(&mut world, caster, spec(|s| s.magic_damage = 20_000), ticks);
     world.set_souls(caster, 1);
-    assert!(world.cast_requiem(caster, 0));
+    assert!(
+        world
+            .cast_requiem(CastCx::at_level(
+                caster,
+                dotaoss_proto::AbilityId::REQUIEM,
+                0,
+                dotaoss_proto::Target::None
+            ))
+            .is_some()
+    );
     let line = world
         .entities
         .iter()

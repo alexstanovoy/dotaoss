@@ -13,6 +13,7 @@ use super::support::{
     HeroTestFixture, config, fresh_stack, full_mana, give_item, hand_item, match_hero, picks,
     spawn_creep,
 };
+use crate::game::CastCx;
 use crate::game::{
     AppliedModifier, AppliedModifiers, AppliedOrigin, Command, DelayLine, Entity, HeroBodyRole,
     Inventory, InventoryRole, ModifierDuration, OrderDelay, OrderQueue, Queued, ResolvedOrder,
@@ -773,7 +774,16 @@ fn a_daylight_past_the_last_there_is_room_for_takes_the_place_of_the_first() {
     let day = |&owner| SolarDay { owner, until: 9000 };
     fx.world.dawnbreaker.solar_days = others.iter().map(day).collect();
     let here = Target::Pos(fx.pos(fx.hero));
-    assert!(fx.world.solar_guardian_start(fx.hero, here).is_some());
+    assert!(
+        fx.world
+            .solar_guardian_start(CastCx::at_level(
+                fx.hero,
+                AbilityId::SOLAR_GUARDIAN,
+                0,
+                here
+            ))
+            .is_some()
+    );
     let days = &fx.world.dawnbreaker.solar_days;
     let owners: Vec<Entity> = days.iter().map(|day| day.owner).collect();
     assert_eq!(owners[..others.len() - 1], others[1..]);

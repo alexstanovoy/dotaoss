@@ -14,15 +14,16 @@ use dotaoss_core::{
     rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
-    Team, UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Team,
+    UnitKind, Vec2,
 };
 
 use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    AreaQuery, CastOrigin, HitEffect, IdleState, Landed, Modifier, Pierce, RemovalReason, World,
+    AreaQuery, CastCx, CastOrigin, CastResult, HitEffect, IdleState, Landed, Modifier, Pierce,
+    RemovalReason, WENT_OFF, World,
 };
 
 const MAX_FIREFLY_CASTS: usize = 512;
@@ -213,17 +214,9 @@ impl World {
 
     /// Q — Sticky Napalm: coats enemies in radius with a stacking slow/damage-amp debuff
     /// and deals Magical application damage. Shard removes the stack cap and enables building damage.
-    pub(crate) fn cast_sticky_napalm(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_from, to, side)) =
-            self.validate_point_cast(caster, Ab::STICKY_NAPALM, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_sticky_napalm(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (_from, to, side) = self.point_aimed(cast)?;
         let d = &BATRIDER_STICKY_NAPALM_V;
         let radius = self.lv_int(caster, &d.radius, lvl);
         let stacks_per_cast = self.lv_int(caster, &d.stacks_per_cast, lvl).max(1) as u16;
@@ -236,7 +229,7 @@ impl World {
         for v in victims {
             self.coat_in_sticky_napalm(caster, v, lvl, stacks_per_cast);
         }
-        true
+        WENT_OFF
     }
 
     fn append_enemy_structures_in_radius(
@@ -271,11 +264,9 @@ impl World {
     }
 
     /// W — Flamebreak: launches an explosive cocktail to the target point.
-    pub(crate) fn cast_flamebreak(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some((from, to, side)) = self.validate_point_cast(caster, Ab::FLAMEBREAK, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_flamebreak(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (from, to, side) = self.point_aimed(cast)?;
         let speed = self
             .lv_int(caster, &BATRIDER_FLAMEBREAK_V.speed, lvl)
             .max(1);
@@ -286,7 +277,7 @@ impl World {
             speed,
             crate::game::PointSpell::Flamebreak { level: lvl as u8 },
         );
-        true
+        WENT_OFF
     }
 
     fn apply_flamebreak_knockback(
@@ -348,7 +339,7 @@ impl World {
             Pierce::Bkb,
         )) {
             if dmg_impact > 0 {
-                self.push_spell_hit(Some(caster), Ab::FLAMEBREAK, v, dmg_impact, Dk::Magical);
+                self.magic_hit(caster, Ab::FLAMEBREAK, v, dmg_impact);
             }
             if burn_dur > 0 && (dps > 0 || slow.move_speed_bp < 0) {
                 let burn = Mk::periodic(
@@ -372,12 +363,13 @@ impl World {
         }
     }
 
-    pub(crate) fn cast_firefly(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_firefly(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         let (Some(at), Some(&team)) = (self.pos(caster), self.team.get(caster)) else {
-            return false;
+            return None;
         };
         if !self.alive(caster) || self.batrider.firefly_trails.len() >= MAX_FIREFLY_CASTS {
-            return false;
+            return None;
         }
         let data = &BATRIDER_FIREFLY_V;
         let duration = self.lv_ticks(caster, &data.duration, lvl);
@@ -416,7 +408,7 @@ impl World {
             ModFlags::FLIES.and(ModFlags::FREE_PATHING),
         );
         self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::FIREFLY, Some(duration));
-        true
+        WENT_OFF
     }
 
     fn find_scepter_lasso_secondary(
@@ -437,27 +429,20 @@ impl World {
 
     /// R — Flaming Lasso: BKB-piercing stun dragging the target behind Batrider.
     /// Scepter also tethers the closest secondary enemy hero within `grab_radius_scepter`.
-    pub(crate) fn cast_flaming_lasso(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::FLAMING_LASSO, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_flaming_lasso(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(caster, uc.target, Ab::FLAMING_LASSO, true)
         {
-            return true;
+            return WENT_OFF;
         }
         if !self.batrider_can_lasso(uc.target) || self.is_out_of_world(caster) {
-            return false;
+            return None;
         }
         if self.lasso_already_holds(caster, uc.target) {
             if self.grimstroke.soulbound_copy.is_some() && !self.item_wave_c.reflecting {
-                return true;
+                return WENT_OFF;
             }
             // Another cast leaves everybody but its own target in the lasso that holds them.
             self.batrider
@@ -516,7 +501,7 @@ impl World {
         };
         self.pulse_lasso(&mut lasso);
         self.batrider.lassos.push(lasso);
-        true
+        WENT_OFF
     }
 
     fn wear_lasso(
@@ -570,9 +555,11 @@ impl World {
                 .iter()
                 .any(|other| other.caster == lasso.caster)
         {
-            self.remove_stat_modifiers_where(lasso.caster, RemovalReason::Replaced, |h| {
-                h.kind.effect_id() == Ef::FLAMING_LASSO_SELF
-            });
+            self.remove_stat_effect(
+                lasso.caster,
+                RemovalReason::Replaced,
+                Ef::FLAMING_LASSO_SELF,
+            );
         }
         for victim in [Some(lasso.primary), lasso.secondary].into_iter().flatten() {
             self.release_lasso_victim(lasso.caster, victim);
@@ -684,7 +671,7 @@ impl World {
                 _ => self.sticky_napalm_bonus(by, on),
             };
             if bonus > 0 {
-                self.push_spell_hit(Some(by), Ab::STICKY_NAPALM, on, bonus, Dk::Magical);
+                self.magic_hit(by, Ab::STICKY_NAPALM, on, bonus);
             }
         }
     }
@@ -743,13 +730,7 @@ impl World {
         victims.sort_unstable();
         victims.dedup();
         for victim in victims {
-            self.push_spell_hit(
-                Some(trail.owner),
-                Ab::FIREFLY,
-                victim,
-                trail.damage,
-                Dk::Magical,
-            );
+            self.magic_hit(trail.owner, Ab::FIREFLY, victim, trail.damage);
         }
     }
 

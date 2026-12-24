@@ -7,14 +7,14 @@ use dotaoss_core::{
     DamageFlags, Dispel as CoreDispel, ItemPotency, Laying, ModFlags, ModifierKind as Mk,
     StatDelta, rules,
 };
-use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target};
+use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor};
 
 use super::cadence::{beats, period_of};
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, Hit, IdleState, Landed, Modifier, RemovalReason,
-    WaveSpell, World,
+    CastCx, CastResult, CooldownAdjust, Dispel, DispelPower, Hit, IdleState, Landed, Modifier,
+    RemovalReason, WENT_OFF, WaveSpell, World,
 };
 use dotaoss_core::heroes::shadow_demon::data::{
     SHADOW_DEMON_DEMONIC_CLEANSE_V, SHADOW_DEMON_DEMONIC_PURGE_V, SHADOW_DEMON_DISRUPTION_V,
@@ -169,19 +169,13 @@ impl World {
     }
 
     /// Banishes a hero and spawns two illusions of it when the banish ends.
-    pub(crate) fn cast_disruption(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let on = self
-            .validate_unit_cast(caster, Ab::DISRUPTION, target, None, false)?
-            .target;
+    pub(crate) fn cast_disruption(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let on = self.unit_aimed(cast)?.target;
         let idx = level.min(3);
         let adjust = if self.item_wave_c.echo_cast {
             if !self.resolve_unit_spell_target(caster, on, Ab::DISRUPTION, true) {
-                return Some(CooldownAdjust::None);
+                return WENT_OFF;
             }
             CooldownAdjust::None
         } else {
@@ -238,21 +232,14 @@ impl World {
         self.ensure_stats(target);
     }
 
-    pub(crate) fn cast_disseminate(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(cast) = self.validate_unit_cast(caster, Ab::DISSEMINATE, target, None, false)
-        else {
-            return false;
-        };
-        let on = cast.target;
+    pub(crate) fn cast_disseminate(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let aimed = self.unit_aimed(cast)?;
+        let on = aimed.target;
         if self.item_wave_c.echo_cast
             && !self.resolve_unit_spell_target(caster, on, Ab::DISSEMINATE, true)
         {
-            return true;
+            return WENT_OFF;
         }
         self.shadow_demon.disseminates.retain(|d| d.target != on);
         if self.shadow_demon.disseminates.len() >= MAX_DISSEMINATES {
@@ -281,7 +268,7 @@ impl World {
             radius: self.lv_int(caster, &data.radius, idx),
         };
         self.shadow_demon.disseminates.push(link);
-        true
+        WENT_OFF
     }
 
     #[inline(never)]
@@ -339,17 +326,9 @@ impl World {
     }
 
     /// Sends a traveling wave that damages enemies and applies Shadow Poison stacks.
-    pub(crate) fn cast_shadow_poison(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, to, team)) =
-            self.validate_point_cast(caster, Ab::SHADOW_POISON, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_shadow_poison(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, to, team) = self.point_aimed(cast)?;
         let idx = level.min(3);
         let distance = SHADOW_DEMON_SHADOW_POISON.cast_range[0];
         let data = &SHADOW_DEMON_SHADOW_POISON_V;
@@ -373,13 +352,14 @@ impl World {
             .get_mut(wave)
             .expect("active wave")
             .vision_radius = vision;
-        true
+        WENT_OFF
     }
 
     /// Detonates the caster's own stacks, wherever they are.
-    pub(crate) fn cast_shadow_poison_release(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_shadow_poison_release(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let mut tracks = std::mem::take(&mut self.shadow_demon.poison_tracks);
         tracks.retain(|&track| {
@@ -390,7 +370,7 @@ impl World {
             false
         });
         self.shadow_demon.poison_tracks = tracks;
-        true
+        WENT_OFF
     }
 
     pub(super) fn apply_shadow_poison_stack(
@@ -478,14 +458,9 @@ impl World {
         );
     }
 
-    pub(crate) fn cast_demonic_cleanse(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let on = self
-            .validate_unit_cast(caster, Ab::DEMONIC_CLEANSE, target, None, false)?
-            .target;
+    pub(crate) fn cast_demonic_cleanse(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let on = self.unit_aimed(cast)?.target;
         let adjust = self.consume_ability_charge(caster, Ab::DEMONIC_CLEANSE)?;
         let data = &SHADOW_DEMON_DEMONIC_CLEANSE_V;
         let duration = self.lv_ticks(caster, &data.ability_duration, 0) as u16;
@@ -504,18 +479,12 @@ impl World {
         Some(adjust)
     }
 
-    pub(crate) fn cast_demonic_purge(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
-        let on = self
-            .validate_unit_cast(caster, Ab::DEMONIC_PURGE, target, None, false)?
-            .target;
+    pub(crate) fn cast_demonic_purge(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let on = self.unit_aimed(cast)?.target;
         let adjust = if self.item_wave_c.echo_cast {
             if !self.resolve_unit_spell_target(caster, on, Ab::DEMONIC_PURGE, true) {
-                return Some(CooldownAdjust::None);
+                return WENT_OFF;
             }
             CooldownAdjust::None
         } else {

@@ -3,13 +3,13 @@
 
 use dotaoss_core::{Laying, ModFlags, ModifierKind as Mk, isqrt64, kind_def};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    BloodRite, CooldownAdjust, Hit, MAX_RUPTURES, RemovalReason, RuptureTrack, World,
+    BloodRite, CastCx, CastResult, Hit, MAX_RUPTURES, RemovalReason, RuptureTrack, WENT_OFF, World,
 };
 use dotaoss_core::heroes::bloodseeker::data::{
     BLOODSEEKER_BLOOD_BATH_V as BLOOD_RITE_V, BLOODSEEKER_BLOODRAGE_V as BLOODRAGE_V,
@@ -27,27 +27,22 @@ const RUPTURE_BEAT_TICKS: u8 = 8;
 impl World {
     /// Q — Bloodrage (`bloodseeker_bloodrage`): self-cast Attack Speed + Spell Amp buff
     /// that drains max-HP% per second as unamplified non-lethal HP removal.
-    pub(crate) fn cast_bloodrage(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_bloodrage(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let duration = self.lv_ticks(caster, &BLOODRAGE_V.duration, lvl).max(1);
-        let kind = Mk::stat_mod(
-            Ef::BLOODRAGE,
-            self.laid_stat(Ef::BLOODRAGE, caster, lvl).delta,
-            ModFlags::NONE,
-        );
+        let kind = self.laid_mod(Ef::BLOODRAGE, caster, lvl);
         self.apply_ability_stat_mod(caster, kind, Some(caster), Ab::BLOODRAGE, Some(duration));
-        true
+        WENT_OFF
     }
 
     /// W — Blood Rite (`bloodseeker_blood_bath`): delayed ground AoE dealing Pure damage
     /// and Silence (blocked by Debuff Immunity).
-    pub(crate) fn cast_blood_rite(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_, to, side)) = self.validate_point_cast(caster, Ab::BLOOD_RITE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_blood_rite(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (_, to, side) = self.point_aimed(cast)?;
         let radius = self.lv_int(caster, &BLOOD_RITE_V.radius, lvl);
         let damage = self.lv_int(caster, &BLOOD_RITE_V.damage, lvl);
         let silence_ticks = self.lv_ticks(caster, &BLOOD_RITE_V.silence_duration, lvl);
@@ -64,18 +59,14 @@ impl World {
             silence_ticks,
             remaining_ticks: delay_ticks,
         });
-        true
+        WENT_OFF
     }
 
     /// R — Rupture (`bloodseeker_rupture`): pierces Debuff Immunity, Linken's/Lotus blockable,
     /// deals initial current-HP% Pure damage + Pure damage per unit moved (1300u step cap),
     /// and gains 2 charges + reduced cooldown + bonus initial HP% with Aghanim's Scepter.
-    pub(crate) fn cast_rupture(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_rupture(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let uc = self.validate_unit_cast(caster, Ab::RUPTURE, target, None, true)?;
         let on = uc.target;
         let adjust = self.consume_ability_charge(caster, Ab::RUPTURE)?;
@@ -432,10 +423,7 @@ impl World {
     }
 
     fn clear_thirst_speed(&mut self, owner: Entity) {
-        if self.remove_modifiers_where(owner, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == Ef::BLOODSEEKER_THIRST_SPEED
-        }) > 0
-        {
+        if self.remove_effect(owner, RemovalReason::Teardown, Ef::BLOODSEEKER_THIRST_SPEED) > 0 {
             self.ensure_stats(owner);
         }
     }

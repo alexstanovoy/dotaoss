@@ -9,8 +9,8 @@ use dotaoss_proto::{
 use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, ChainLife, CooldownAdjust, CrystalCloneHop, Hit, Modifier, ModifierExtra, Pierce,
-    UnitFilter, World,
+    AreaQuery, CastCx, CastResult, ChainLife, CrystalCloneHop, Hit, Modifier, ModifierExtra,
+    Pierce, UnitFilter, WENT_OFF, World,
 };
 use dotaoss_core::heroes::zeus::HEAVENLY_JUMP_SHOCK_TICKS;
 use dotaoss_core::heroes::zeus::data::{
@@ -65,28 +65,14 @@ impl World {
         let shared_hp = i64::from(health.to_int().max(0)) * i64::from(share_pct) / 100;
         let dmg = (shared_hp * i64::from(pct_milli) / 100_000) as i32;
         if dmg > 0 {
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::STATIC_FIELD,
-                target,
-                dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(caster, AbilityId::STATIC_FIELD, target, dmg);
         }
     }
 
     /// Q — Arc Lightning: unit-targeted chain lightning with L15 `-20%` cd/mana and L20 `+60` dmg.
-    pub(crate) fn cast_arc_lightning(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::ARC_LIGHTNING, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_arc_lightning(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let (dmg, leaps, rad, delay) = self.arc_lightning_params(caster, lvl);
         self.apply_static_field(caster, uc.target);
         self.spawn_chain_cast(
@@ -101,17 +87,13 @@ impl World {
             delay,
             ChainLife::EndsWithSource,
         );
-        true
+        WENT_OFF
     }
 
     /// BlockBehavior::SkipPrimaryAndBounce: when Arc Lightning is blocked by Linken's Sphere
     /// on the primary target, skip primary damage/Static Field but still bounce to secondary foes.
-    pub(crate) fn bounce_blocked_arc_lightning(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) {
+    pub(crate) fn bounce_blocked_arc_lightning(&mut self, cast: CastCx) {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let Some(first) = self.unit_aimed_at(target).filter(|&u| self.alive(u)) else {
             return;
         };
@@ -231,36 +213,24 @@ impl World {
     }
 
     /// W — Lightning Bolt: unit or ground-point target (`325` spread_aoe search), ministun, True Sight.
-    pub(crate) fn cast_lightning_bolt(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_lightning_bolt(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         match target {
             Target::Unit(_) => {
-                let Some(uc) =
-                    self.validate_unit_cast(caster, AbilityId::LIGHTNING_BOLT, target, None, false)
-                else {
-                    return false;
-                };
+                let uc = self.unit_aimed(cast)?;
                 if !self.resolve_unit_spell_target(
                     caster,
                     uc.target,
                     AbilityId::LIGHTNING_BOLT,
                     self.item_wave_c.reflecting,
                 ) {
-                    return true;
+                    return WENT_OFF;
                 }
                 self.strike_lightning_bolt(caster, lvl, uc.to, Some(uc.target));
-                true
+                WENT_OFF
             }
             Target::Pos(_) => {
-                let Some((_, spot, _)) =
-                    self.validate_point_cast(caster, AbilityId::LIGHTNING_BOLT, target, None)
-                else {
-                    return false;
-                };
+                let (_, spot, _) = self.point_aimed(cast)?;
                 let spread = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.spread_aoe, lvl);
                 let chosen = self
                     .enemy_area_targets(caster, spot, crate::game::Radius::aoe(spread), true)
@@ -279,23 +249,20 @@ impl World {
                         self.item_wave_c.reflecting,
                     )
                 {
-                    return true;
+                    return WENT_OFF;
                 }
                 let strike_pos = chosen.and_then(|e| self.pos(e)).unwrap_or(spot);
                 self.strike_lightning_bolt(caster, lvl, strike_pos, chosen);
-                true
+                WENT_OFF
             }
-            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => false,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
         }
     }
 
     /// E — Heavenly Jump: leaps forward over `0.5s`, grants flying vision, and early in the hop
     /// shocks the enemies nearest to where it has taken him.
-    pub(crate) fn cast_heavenly_jump(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_heavenly_jump(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         let jump = &ZUUS_HEAVENLY_JUMP_V;
         if !self.alive(caster) {
             return None;
@@ -352,12 +319,7 @@ impl World {
         let max_targets = self.lv_int(caster, &jump.targets, lvl).max(1) as usize;
         let dmg = self.lv_int(caster, &jump.damage, lvl);
         let slow_dur = self.lv_ticks(caster, &jump.duration, lvl);
-        let slow_mod = ModifierKind::stat_mod(
-            EffectId::ZEUS_STATIC_FIELD_SLOW,
-            self.laid_stat(EffectId::ZEUS_STATIC_FIELD_SLOW, caster, lvl)
-                .delta,
-            ModFlags::NONE,
-        );
+        let slow_mod = self.laid_mod(EffectId::ZEUS_STATIC_FIELD_SLOW, caster, lvl);
         let mut cands = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(range), true);
         cands.retain(|&e| self.can_see_of(caster, e));
         cands.sort_unstable_by_key(|&e| {
@@ -367,13 +329,7 @@ impl World {
         });
         for v in cands.into_iter().take(max_targets) {
             self.apply_static_field(caster, v);
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::HEAVENLY_JUMP,
-                v,
-                dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(caster, AbilityId::HEAVENLY_JUMP, v, dmg);
             self.apply_ability_mod(
                 v,
                 slow_mod,
@@ -385,14 +341,12 @@ impl World {
     }
 
     /// D (Scepter) — Nimbus: global storm cloud firing Lightning Bolts every `cloud_bolt_interval`.
-    pub(crate) fn cast_nimbus(&mut self, caster: Entity, _lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_nimbus(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || !self.has_scepter(caster) {
-            return false;
+            return None;
         }
-        let Some((_, spot, _)) = self.validate_point_cast(caster, AbilityId::NIMBUS, target, None)
-        else {
-            return false;
-        };
+        let (_, spot, _) = self.point_aimed(cast)?;
         let dur = self.lv_ticks(caster, &ZUUS_CLOUD_V.cloud_duration, 0);
         let hits = self
             .lv_int(caster, &ZUUS_CLOUD_V.tooltip_fragile_pips, 0)
@@ -423,7 +377,7 @@ impl World {
         );
         self.apply_ability_mod(cloud, kind, Some(caster), AbilityId::NIMBUS, None);
         self.strike_from_nimbus(cloud, caster, rad, true);
-        true
+        WENT_OFF
     }
 
     /// A beat of what Zeus lays on his cloud or himself, or `false` if `held` is none of it.
@@ -481,12 +435,7 @@ impl World {
     }
 
     pub(crate) fn enable_lightning_hands(&mut self, caster: Entity) {
-        let kind = ModifierKind::stat_mod(
-            EffectId::ZEUS_LIGHTNING_HANDS,
-            self.laid_stat(EffectId::ZEUS_LIGHTNING_HANDS, caster, 0)
-                .delta,
-            ModFlags::NONE,
-        );
+        let kind = self.laid_mod(EffectId::ZEUS_LIGHTNING_HANDS, caster, 0);
         self.apply_ability_mod(caster, kind, Some(caster), AbilityId::LIGHTNING_HANDS, None);
         if let Some(book) = self.abilities.get_mut(caster)
             && let Some(s) = book
@@ -499,14 +448,17 @@ impl World {
     }
 
     /// F (Shard) — Lightning Hands: toggles `+20` attack speed and attack-proc Arc Lightning.
-    pub(crate) fn toggle_lightning_hands(&mut self, caster: Entity, _lvl: usize) -> bool {
+    pub(crate) fn toggle_lightning_hands(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || !self.has_shard(caster) {
-            return false;
+            return None;
         }
         if self.wears_effect(caster, EffectId::ZEUS_LIGHTNING_HANDS) {
-            self.remove_modifiers_where(caster, crate::game::RemovalReason::Replaced, |h| {
-                h.kind.effect_id() == EffectId::ZEUS_LIGHTNING_HANDS
-            });
+            self.remove_effect(
+                caster,
+                crate::game::RemovalReason::Replaced,
+                EffectId::ZEUS_LIGHTNING_HANDS,
+            );
             if let Some(book) = self.abilities.get_mut(caster)
                 && let Some(s) = book
                     .slots
@@ -519,7 +471,7 @@ impl World {
             self.enable_lightning_hands(caster);
         }
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     /// An attack that lands has Static Field take its share of the health `target` had before it,
@@ -574,25 +526,18 @@ impl World {
         );
         let dmg = base_dmg * pct / 100;
         if dmg > 0 {
-            self.push_spell_hit(
-                Some(attacker),
-                AbilityId::ARC_LIGHTNING,
-                target,
-                dmg,
-                DamageKind::Magical,
-            );
+            self.magic_hit(attacker, AbilityId::ARC_LIGHTNING, target, dmg);
             self.leap_arc_on(attacker, target, (dmg, leaps, rad, delay), pct);
         }
     }
 
     /// R — Thundergod's Wrath: global Magical damage and True Sight on all enemy heroes.
-    pub(crate) fn cast_thundergods_wrath(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_thundergods_wrath(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(side) = self.team.get(caster).copied() else {
-            return false;
-        };
+        let side = self.team.get(caster).copied()?;
         let dmg = self.lv_int(caster, &ZUUS_THUNDERGODS_WRATH_V.damage, lvl);
         let sight_rad = self.lv_aoe(caster, &ZUUS_THUNDERGODS_WRATH_V.sight_radius_day, lvl);
         let sight_dur = self.lv_ticks(caster, &ZUUS_THUNDERGODS_WRATH_V.sight_duration, lvl);
@@ -619,15 +564,9 @@ impl World {
         for v in enemies {
             if !self.is_spell_blocked(v, false) {
                 self.apply_static_field(caster, v);
-                self.push_spell_hit(
-                    Some(caster),
-                    AbilityId::THUNDERGODS_WRATH,
-                    v,
-                    dmg,
-                    DamageKind::Magical,
-                );
+                self.magic_hit(caster, AbilityId::THUNDERGODS_WRATH, v, dmg);
             }
         }
-        true
+        WENT_OFF
     }
 }

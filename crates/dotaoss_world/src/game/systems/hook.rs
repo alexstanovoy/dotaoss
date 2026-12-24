@@ -5,7 +5,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{AbilityId, DamageKind, Fixed, FlightEnd, Inflictor, Target, Vec2};
 
-use crate::game::{Hook, Modifier, Transform, World};
+use crate::game::{CastCx, CastResult, Hook, Modifier, Transform, WENT_OFF, World};
 use dotaoss_core::heroes::pudge::data::PUDGE_MEAT_HOOK_V;
 
 use crate::engine::Entity;
@@ -13,14 +13,15 @@ use crate::engine::Entity;
 impl World {
     /// Throws a hook in the aimed direction, always to its full reach, and holds its thrower
     /// in its followthrough.
-    pub fn cast_hook(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub fn cast_hook(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let Target::Pos(pos) = target else {
-            return false;
+            return None;
         };
         let (Some(&Transform { pos: from, facing }), Some(side)) =
             (self.transform.get(caster), self.team.get(caster).copied())
         else {
-            return false;
+            return None;
         };
         // The hook flies as far as its cast reaches, a cast range bonus included (Liquipedia,
         // Meat Hook: cast range bonuses lengthen it).
@@ -61,7 +62,7 @@ impl World {
             },
         );
         self.tell_flight_launch(hook, caster, None, with, Fixed::from_int(rules::HOOK_SPEED));
-        true
+        WENT_OFF
     }
 
     /// Lays a hook's chain out evenly between the thrower and the hook.

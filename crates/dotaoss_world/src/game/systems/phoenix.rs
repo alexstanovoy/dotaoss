@@ -19,7 +19,10 @@ use dotaoss_proto::{
 
 use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
-use crate::game::{Dispel, DispelPower, IdleState, RemovalReason, UnitOrder, World};
+use crate::game::{
+    CastCx, CastResult, Dispel, DispelPower, IdleState, RemovalReason, UnitOrder, WENT_OFF, World,
+    plain,
+};
 use dotaoss_core::heroes::phoenix::data::{
     PHOENIX_DYING_LIGHT_V, PHOENIX_FIRE_SPIRITS_V, PHOENIX_ICARUS_DIVE_V,
     PHOENIX_LAUNCH_FIRE_SPIRIT_V, PHOENIX_SUN_RAY_V, PHOENIX_SUPERNOVA_V,
@@ -241,15 +244,13 @@ impl World {
     }
 
     /// Q — Icarus Dive: elliptical arc flight burning and slowing enemies along the path.
-    pub(crate) fn cast_icarus_dive(&mut self, u: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_icarus_dive(&mut self, cast: CastCx) -> CastResult {
+        let (u, lvl, target) = (cast.caster, cast.level, cast.target);
         if self.is_phoenix_diving(u) || self.is_phoenix_in_supernova(u) {
-            return false;
+            return None;
         }
         // The point only gives the direction, however far it is.
-        let Some((from, to, _side)) = self.validate_point_cast(u, Ab::ICARUS_DIVE, target, Some(0))
-        else {
-            return false;
-        };
+        let (from, to, _side) = self.validate_point_cast(u, Ab::ICARUS_DIVE, target, Some(0))?;
         let d = &PHOENIX_ICARUS_DIVE_V;
         self.pay_current_hp_pct(
             u,
@@ -295,12 +296,13 @@ impl World {
         );
         self.forget_walk(u);
         self.ensure_stats(u);
-        true
+        WENT_OFF
     }
 
     /// Stop Icarus Dive immediately at the current position.
-    pub(crate) fn cast_icarus_dive_stop(&self, u: Entity) -> bool {
-        self.is_phoenix_diving(u)
+    pub(crate) fn cast_icarus_dive_stop(&mut self, cast: CastCx) -> CastResult {
+        let u = cast.caster;
+        plain(self.is_phoenix_diving(u))
     }
 
     fn end_icarus_dive(&mut self, u: Entity) {
@@ -314,18 +316,17 @@ impl World {
         if let Some(cd) = cd_end {
             self.swap_ability_slot_out(u, Ab::ICARUS_DIVE_STOP, Ab::ICARUS_DIVE, cd);
         }
-        self.remove_stat_modifiers_where(u, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::ICARUS_DIVE
-        });
+        self.remove_stat_effect(u, RemovalReason::Replaced, Ef::ICARUS_DIVE);
         if let Some(pos) = self.pos(u) {
             self.land_forced_move(u, pos);
         }
     }
 
     /// W — Fire Spirits: summons 5 launchable spirits at a % current HP cost.
-    pub(crate) fn cast_fire_spirits(&mut self, u: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_fire_spirits(&mut self, cast: CastCx) -> CastResult {
+        let (u, lvl) = (cast.caster, cast.level);
         if self.is_phoenix_in_supernova(u) {
-            return false;
+            return None;
         }
         let d = &PHOENIX_FIRE_SPIRITS_V;
         self.pay_current_hp_pct(
@@ -353,29 +354,18 @@ impl World {
             count: u32::from(count),
         };
         self.apply_ability_mod(u, counter, Some(u), Ab::FIRE_SPIRITS, Some(u32::from(dur)));
-        true
+        WENT_OFF
     }
 
     /// Launch Fire Spirit sub-ability: fires one spirit projectile at a target point.
-    pub(crate) fn cast_launch_fire_spirit(
-        &mut self,
-        u: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some(idx) = self
+    pub(crate) fn cast_launch_fire_spirit(&mut self, cast: CastCx) -> CastResult {
+        let (u, lvl) = (cast.caster, cast.level);
+        let idx = self
             .phoenix
             .spirits
             .iter()
-            .position(|s| s.caster == u && s.charges > 0)
-        else {
-            return false;
-        };
-        let Some((from, to, side)) =
-            self.validate_point_cast(u, Ab::LAUNCH_FIRE_SPIRIT, target, None)
-        else {
-            return false;
-        };
+            .position(|s| s.caster == u && s.charges > 0)?;
+        let (from, to, side) = self.point_aimed(cast)?;
         let speed = self
             .lv_int(u, &PHOENIX_LAUNCH_FIRE_SPIRIT_V.spirit_speed, lvl)
             .max(1);
@@ -422,7 +412,7 @@ impl World {
             target: to,
             speed_per_tick,
         });
-        true
+        WENT_OFF
     }
 
     fn finish_fire_spirit_flight(
@@ -451,9 +441,7 @@ impl World {
             Ab::FIRE_SPIRITS,
             state.cd_end_tick,
         );
-        self.remove_modifiers_where(unit, reason, |held| {
-            held.kind.effect_id() == Ef::FIRE_SPIRIT_COUNT
-        });
+        self.remove_effect(unit, reason, Ef::FIRE_SPIRIT_COUNT);
     }
 
     pub(crate) fn finish_phoenix_slot_cast(&mut self, unit: Entity, ability: Ab) {
@@ -468,14 +456,13 @@ impl World {
     }
 
     /// E — Sun Ray: projects a turning beam dealing ramping Magical damage to enemies and healing allies.
-    pub(crate) fn cast_sun_ray(&mut self, u: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_sun_ray(&mut self, cast: CastCx) -> CastResult {
+        let (u, lvl) = (cast.caster, cast.level);
         if self.is_phoenix_sun_raying(u) || (self.is_phoenix_in_supernova(u) && !self.has_shard(u))
         {
-            return false;
+            return None;
         }
-        let Some((from, to, _side)) = self.validate_point_cast(u, Ab::SUN_RAY, target, None) else {
-            return false;
-        };
+        let (from, to, _side) = self.point_aimed(cast)?;
         let dur = self
             .lv_ticks(u, &PHOENIX_SUN_RAY_V.ability_duration, lvl)
             .max(1) as u16;
@@ -504,27 +491,27 @@ impl World {
         });
         let ray_mod = Mk::state(Ef::SUN_RAY, ModFlags::NONE);
         self.apply_ability_stat_mod(u, ray_mod, Some(u), Ab::SUN_RAY, Some(u32::from(dur) + 2));
-        true
+        WENT_OFF
     }
 
     /// Sun Ray Toggle Movement sub-ability.
-    pub(crate) fn cast_sun_ray_toggle_move(&mut self, u: Entity) -> bool {
+    pub(crate) fn cast_sun_ray_toggle_move(&mut self, cast: CastCx) -> CastResult {
+        let u = cast.caster;
         if self.drafted_kits.enabled
             || self.rooted(u)
             || self.carried_level(u, Ab::SUN_RAY_TOGGLE_MOVE) == 0
         {
-            return false;
+            return None;
         }
-        let Some(ray) = self.phoenix.rays.iter_mut().find(|r| r.caster == u) else {
-            return false;
-        };
+        let ray = self.phoenix.rays.iter_mut().find(|r| r.caster == u)?;
         ray.moving = !ray.moving;
-        true
+        WENT_OFF
     }
 
     /// Stop Sun Ray immediately.
-    pub(crate) fn cast_sun_ray_stop(&self, u: Entity) -> bool {
-        self.is_phoenix_sun_raying(u)
+    pub(crate) fn cast_sun_ray_stop(&mut self, cast: CastCx) -> CastResult {
+        let u = cast.caster;
+        plain(self.is_phoenix_sun_raying(u))
     }
 
     fn end_sun_ray(&mut self, u: Entity) {
@@ -533,9 +520,7 @@ impl World {
         };
         let ray = self.phoenix.rays.remove(index);
         self.swap_ability_slot_out(u, Ab::SUN_RAY_STOP, Ab::SUN_RAY, ray.cd_end_tick);
-        self.remove_stat_modifiers_where(u, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::SUN_RAY
-        });
+        self.remove_stat_effect(u, RemovalReason::Replaced, Ef::SUN_RAY);
         if ray.moved
             && !self.is_phoenix_in_supernova(u)
             && let Some(pos) = self.pos(u)
@@ -651,19 +636,16 @@ impl World {
     }
 
     /// R — Supernova: transforms Phoenix (and optionally a Scepter ally) into a hit-count Sun.
-    pub(crate) fn cast_supernova(&mut self, u: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_supernova(&mut self, cast: CastCx) -> CastResult {
+        let (u, lvl, target) = (cast.caster, cast.level, cast.target);
         if self.is_supernova_passenger(u) {
-            return false;
+            return None;
         }
-        let Some(ally) = self.resolve_supernova_ally(u, lvl, target) else {
-            return false;
-        };
+        let ally = self.resolve_supernova_ally(u, lvl, target)?;
         if self.is_phoenix_diving(u) {
             self.end_icarus_dive(u);
         }
-        let Some(pos) = self.pos(u) else {
-            return false;
-        };
+        let pos = self.pos(u)?;
         let dying_light = self.dying_light_snapshot(u);
         if self.phoenix.novas.len() >= MAX_PHOENIX_NOVAS {
             let evicted = self.phoenix.novas.remove(0);
@@ -710,7 +692,7 @@ impl World {
             killer: None,
             mana_restored: false,
         });
-        true
+        WENT_OFF
     }
 
     pub(crate) fn anchor_supernova_passengers(&mut self) {
@@ -1167,7 +1149,7 @@ impl World {
             let debuff = Mk::state(Ef::PHOENIX_SUN_DEBUFF, ModFlags::NONE);
             self.apply_ability_mod(v, debuff, Some(nova.caster), Ab::SUPERNOVA, Some(15));
             if beat_dmg > 0 {
-                self.push_spell_hit(Some(nova.caster), Ab::SUPERNOVA, v, beat_dmg, Dk::Magical);
+                self.magic_hit(nova.caster, Ab::SUPERNOVA, v, beat_dmg);
             }
         }
     }
@@ -1230,9 +1212,7 @@ impl World {
     }
 
     fn release_supernova_passenger(&mut self, passenger: Entity, pos: Vec2) {
-        self.remove_modifiers_where(passenger, RemovalReason::Replaced, |held| {
-            held.kind.effect_id() == Ef::SUPERNOVA_HIDING
-        });
+        self.remove_effect(passenger, RemovalReason::Replaced, Ef::SUPERNOVA_HIDING);
         self.land_forced_move(passenger, pos);
         self.ensure_stats(passenger);
         self.settle_free_pathing_end(passenger, None);

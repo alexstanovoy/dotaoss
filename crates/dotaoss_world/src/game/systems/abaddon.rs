@@ -12,9 +12,9 @@ use dotaoss_proto::{
 use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
-    AphoticShieldTrack, CooldownAdjust, Dispel, DispelPower, Hit, HitEffect, InstantAttackSpec,
+    AphoticShieldTrack, CastCx, CastResult, Dispel, DispelPower, Hit, HitEffect, InstantAttackSpec,
     Landed, MAX_APHOTIC_SHIELDS, Modifier, ModifierExtra, RemovalReason, TrackingPayload,
-    TrackingProjectile, World,
+    TrackingProjectile, WENT_OFF, World, push_bounded,
 };
 use dotaoss_core::heroes::abaddon::data::{
     ABADDON_APHOTIC_SHIELD_V as APHOTIC_SHIELD_V, ABADDON_BORROWED_TIME_V as BORROWED_TIME_V,
@@ -28,17 +28,15 @@ impl World {
     /// Borrowed Time) and launches a homing projectile that heals an ally or deals Magical damage
     /// and slows an enemy. With Scepter, affects an AoE at `potency`% and performs an instant
     /// attack on enemies hit.
-    pub(crate) fn cast_mist_coil(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_mist_coil(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let range = self.ability_cast_range(caster, Ab::MIST_COIL, (level + 1) as u8, false);
-        let Some(cast) = self.validate_unit_cast(caster, Ab::MIST_COIL, target, Some(range), false)
-        else {
-            return false;
-        };
-        let on = cast.target;
+        let aimed = self.validate_unit_cast(caster, Ab::MIST_COIL, target, Some(range), false)?;
+        let on = aimed.target;
         if on == caster {
-            return false;
+            return None;
         }
-        let ally = self.team.get(on) == Some(&cast.side);
+        let ally = self.team.get(on) == Some(&aimed.side);
         let damage_heal = self.lv_int(caster, &MIST_COIL_V.damage_heal, level);
         let self_pct = self.lv_int(caster, &MIST_COIL_V.self_damage_pct, level);
         let self_damage = (i64::from(damage_heal) * i64::from(self_pct) / 100) as i32;
@@ -81,7 +79,7 @@ impl World {
             true,
             !ally,
         );
-        true
+        WENT_OFF
     }
 
     /// Impact handler for Mist Coil homing projectile (primary target + Scepter AoE & attack).
@@ -176,7 +174,7 @@ impl World {
             return;
         }
         if amount > 0 {
-            self.push_spell_hit(Some(caster), Ab::MIST_COIL, target, amount, Dk::Magical);
+            self.magic_hit(caster, Ab::MIST_COIL, target, amount);
         }
         self.lay_mist_coil_effect(caster, target, MistCoilForm::Enemy, effect_dur, level);
         if perform_attack && self.alive(caster) && self.alive(target) {
@@ -250,19 +248,13 @@ impl World {
     /// W — Aphotic Shield (`abaddon_aphotic_shield`): friendly-only Strong Dispel + universal
     /// `ModifierKind::Barrier` that explodes for AoE Magical damage when broken, expired,
     /// dispelled, or replaced. Supports L25 2-charge talent and Aghanim's Shard absorb-to-damage.
-    pub(crate) fn cast_aphotic_shield(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_aphotic_shield(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let on = self.aphotic_shield_target(caster, level, target)?;
         let side = self.team.get(caster).copied()?;
         let adjust = self.consume_ability_charge(caster, Ab::APHOTIC_SHIELD)?;
 
-        self.remove_modifiers_where(on, RemovalReason::Replaced, |held| {
-            held.kind.effect_id() == Ef::APHOTIC_SHIELD
-        });
+        self.remove_effect(on, RemovalReason::Replaced, Ef::APHOTIC_SHIELD);
 
         self.dispel(on, Dispel::Debuffs, DispelPower::Strong);
 
@@ -291,18 +283,19 @@ impl World {
             Some(dur),
         );
 
-        if self.abaddon.shields.len() >= MAX_APHOTIC_SHIELDS {
-            self.abaddon.shields.remove(0);
-        }
-        self.abaddon.shields.push(AphoticShieldTrack {
-            unit: on,
-            caster,
-            team: side,
-            initial_absorb: absorb,
-            radius,
-            absorb_to_damage_pct: absorb_to_dmg,
-            absorb_damage_aoe: absorb_aoe,
-        });
+        push_bounded(
+            &mut self.abaddon.shields,
+            MAX_APHOTIC_SHIELDS,
+            AphoticShieldTrack {
+                unit: on,
+                caster,
+                team: side,
+                initial_absorb: absorb,
+                radius,
+                absorb_to_damage_pct: absorb_to_dmg,
+                absorb_damage_aoe: absorb_aoe,
+            },
+        );
         Some(adjust)
     }
 
@@ -320,13 +313,7 @@ impl World {
         let victims =
             self.enemy_area_targets_for_team(track.caster, track.team, center, track.radius);
         for enemy in victims {
-            self.push_spell_hit(
-                Some(track.caster),
-                Ab::APHOTIC_SHIELD,
-                enemy,
-                total_dmg,
-                Dk::Magical,
-            );
+            self.magic_hit(track.caster, Ab::APHOTIC_SHIELD, enemy, total_dmg);
         }
     }
 
@@ -559,12 +546,13 @@ impl World {
 
     /// R — Borrowed Time (`abaddon_borrowed_time`): active cast (castable while stunned, NOT while
     /// silenced). Applies Strong Dispel and converts incoming damage into healing.
-    pub(crate) fn cast_borrowed_time(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_borrowed_time(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         self.activate_borrowed_time(caster, level);
-        true
+        WENT_OFF
     }
 
     /// Shared Borrowed Time activation for both manual cast and passive auto-trigger.

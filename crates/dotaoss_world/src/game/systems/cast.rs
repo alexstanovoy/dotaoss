@@ -4,7 +4,7 @@
 use dotaoss_core::{NeutralAbility, ability_def, at_base_shop};
 use dotaoss_proto::{AbilityId, Inflictor, Target, UnitKind, Vec2};
 
-use crate::game::{CastOrigin, Entity, World, ability_hooks};
+use crate::game::{CastCx, CastOrigin, Entity, World, ability_hooks};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CastOutcome {
@@ -257,7 +257,9 @@ impl World {
         if slot == super::objective::FIENDS_GATE_SLOT {
             let commit = self.cast_commit(entity, ability.id, target);
             return if self.cast_blocked(entity, ability, def).is_none()
-                && self.warp_begins(entity, target)
+                && self
+                    .warp_begins(CastCx::of(self, entity, ability.id, target))
+                    .is_some()
             {
                 self.tell_cast(commit, Some(ability.level));
                 CastOutcome::Applied
@@ -374,7 +376,10 @@ impl World {
             };
             return cast.then_some(crate::game::CooldownAdjust::None);
         }
-        let result = ability_hooks(ability).and_then(|hooks| (hooks.on_cast)(self, entity, target));
+        let result = ability_hooks(ability).and_then(|hooks| {
+            let cast = CastCx::of(self, entity, ability, target);
+            (hooks.on_cast)(self, cast)
+        });
         if result.is_some() && ability == AbilityId::SOLAR_BIND {
             return self.consume_ability_charge(entity, ability);
         }

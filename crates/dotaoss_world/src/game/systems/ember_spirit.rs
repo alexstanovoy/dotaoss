@@ -13,7 +13,8 @@ use super::cadence::{beats, period_of};
 use crate::engine::{Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    CooldownAdjust, Entity, IdleState, InstantAttackSpec, Modifier, RemovalReason, World,
+    CastCx, CastResult, CooldownAdjust, Entity, IdleState, InstantAttackSpec, Modifier,
+    RemovalReason, WENT_OFF, World,
 };
 use dotaoss_core::heroes::ember_spirit::data::{
     EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V, EMBER_SPIRIT_FIRE_REMNANT_V, EMBER_SPIRIT_FLAME_GUARD_V,
@@ -88,13 +89,12 @@ pub struct EmberSpiritState {
 
 impl World {
     /// Q — Searing Chains: roots up to `unit_count` random nearby enemies and deals Magical DoT.
-    pub(crate) fn cast_searing_chains(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_searing_chains(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(origin) = self.pos(caster) else {
-            return false;
-        };
+        let origin = self.pos(caster)?;
         let idx = level.min(3);
         let data = &EMBER_SPIRIT_SEARING_CHAINS_V;
         let radius = self.lv_int(caster, &data.radius, idx);
@@ -138,7 +138,7 @@ impl World {
                 ),
             );
         }
-        true
+        WENT_OFF
     }
 
     /// W — Sleight of Fist: slashes every enemy in AoE once every `attack_interval` while
@@ -161,12 +161,8 @@ impl World {
                 .any(|&(c, tick)| c == caster && tick == self.tick)
     }
 
-    pub(crate) fn cast_sleight_of_fist(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_sleight_of_fist(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if !self.alive(caster) || self.rooted(caster) || self.leashed(caster) {
             return None;
         }
@@ -293,9 +289,11 @@ impl World {
     }
 
     fn finish_sleight_of_fist(&mut self, caster: Entity, start_pos: Vec2) {
-        self.remove_modifiers_where(caster, RemovalReason::Expired, |h| {
-            h.kind.effect_id() == EffectId::SLEIGHT_OF_FIST_CASTER
-        });
+        self.remove_effect(
+            caster,
+            RemovalReason::Expired,
+            EffectId::SLEIGHT_OF_FIST_CASTER,
+        );
         if self.alive(caster) {
             let landing = self.resolve_landing_for(caster, start_pos).at;
             self.place_unit(caster, landing, RelocationCause::Blink);
@@ -305,17 +303,16 @@ impl World {
 
     /// E — Flame Guard: grants a Magical damage barrier and deals AoE Magical DoT around Ember
     /// Spirit while the barrier holds.
-    pub(crate) fn cast_flame_guard(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_flame_guard(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let idx = level.min(3);
         let data = &EMBER_SPIRIT_FLAME_GUARD_V;
         let dur = self.lv_ticks(caster, &data.duration, idx);
         let absorb = self.lv_int(caster, &data.absorb_amount, idx).max(1);
-        self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == EffectId::FLAME_GUARD
-        });
+        self.remove_effect(caster, RemovalReason::Replaced, EffectId::FLAME_GUARD);
         self.put_modifier(
             caster,
             Modifier::new(
@@ -342,16 +339,12 @@ impl World {
                 .push(FlameGuardAura { caster, since });
         }
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     /// R — Fire Remnant: sends a charge-based Fire Remnant rushing to the target position.
-    pub(crate) fn cast_fire_remnant(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_fire_remnant(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if !self.alive(caster) {
             return None;
         }
@@ -473,40 +466,33 @@ impl World {
 
     /// D — Activate Fire Remnant: dashes invulnerably through all active Fire Remnants in order,
     /// ending at the remnant closest to `target` and exploding each for AoE Magical damage.
-    pub(crate) fn cast_activate_fire_remnant(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_activate_fire_remnant(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if !self.alive(caster) || self.rooted(caster) || self.leashed(caster) {
-            return false;
+            return None;
         }
         let aim = match target {
             Target::Pos(p) => clamp_to_map(p),
-            Target::Unit(id) => match self.of_wire(id).and_then(|u| self.pos(u)) {
-                Some(p) => p,
-                None => return false,
-            },
-            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+            Target::Unit(id) => self.of_wire(id).and_then(|u| self.pos(u))?,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return None,
         };
-        let Some(origin) = self.pos(caster) else {
-            return false;
-        };
+        let origin = self.pos(caster)?;
         let waypoints = self.collect_remnant_waypoints(caster, origin, aim);
         if waypoints.is_empty() {
-            return false;
+            return None;
         }
         self.cancel_sleight_for_dash(caster);
         self.start_fire_remnant_dash(caster, level.min(2), waypoints);
-        true
+        WENT_OFF
     }
 
     fn cancel_sleight_for_dash(&mut self, caster: Entity) {
         self.ember_spirit.sleights.retain(|s| s.caster != caster);
-        self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == EffectId::SLEIGHT_OF_FIST_CASTER
-        });
+        self.remove_effect(
+            caster,
+            RemovalReason::Replaced,
+            EffectId::SLEIGHT_OF_FIST_CASTER,
+        );
     }
 
     fn start_fire_remnant_dash(&mut self, caster: Entity, idx: usize, waypoints: Vec<Vec2>) {
@@ -679,13 +665,7 @@ impl World {
             for victim in path_hits {
                 if !self.ember_spirit.dashes[pos_idx].hit.contains(&victim) {
                     self.ember_spirit.dashes[pos_idx].hit.push(victim);
-                    self.push_spell_hit(
-                        Some(caster),
-                        AbilityId::ACTIVATE_FIRE_REMNANT,
-                        victim,
-                        dmg,
-                        DamageKind::Magical,
-                    );
+                    self.magic_hit(caster, AbilityId::ACTIVATE_FIRE_REMNANT, victim, dmg);
                 }
             }
             if next_pos == target_wp {
@@ -698,13 +678,7 @@ impl World {
                 for victim in enemies {
                     if !self.ember_spirit.dashes[pos_idx].hit.contains(&victim) {
                         self.ember_spirit.dashes[pos_idx].hit.push(victim);
-                        self.push_spell_hit(
-                            Some(caster),
-                            AbilityId::ACTIVATE_FIRE_REMNANT,
-                            victim,
-                            dmg,
-                            DamageKind::Magical,
-                        );
+                        self.magic_hit(caster, AbilityId::ACTIVATE_FIRE_REMNANT, victim, dmg);
                     }
                 }
                 self.ember_spirit.dashes[pos_idx].hit.clear();
@@ -714,9 +688,7 @@ impl World {
                 {
                     self.ember_spirit.dashes.remove(pos_idx);
                     self.ember_spirit.dash_landed_at.push((caster, self.tick));
-                    self.remove_modifiers_where(caster, RemovalReason::Expired, |h| {
-                        h.kind.effect_id() == EffectId::FIRE_REMNANT_DASH
-                    });
+                    self.remove_effect(caster, RemovalReason::Expired, EffectId::FIRE_REMNANT_DASH);
                     let landing = self.resolve_landing_for(caster, target_wp).at;
                     if let Some(tr) = self.transform.get_mut(caster) {
                         tr.step_to(landing);

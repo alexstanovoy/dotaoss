@@ -7,13 +7,15 @@ use dotaoss_core::{
     isqrt64, move_towards, per_tick, percent_to_bp, point_ahead, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Team, UnitKind,
+    Vec2,
 };
 
 use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{IdleState, Landed, Radius, RemovalReason, World};
+use crate::game::{
+    CastCx, CastResult, IdleState, Landed, Radius, RemovalReason, WENT_OFF, World, push_bounded,
+};
 use dotaoss_core::heroes::magnataur::data::{
     MAGNATAUR_EMPOWER_V, MAGNATAUR_HORN_TOSS_V, MAGNATAUR_REVERSE_POLARITY_V,
     MAGNATAUR_SHOCKWAVE_V, MAGNATAUR_SKEWER_V,
@@ -122,16 +124,10 @@ impl World {
     /// Q — Shockwave: launches a linear wave that deals Magical damage (hits BKB'd enemies),
     /// pulls non-BKB enemies toward Magnus, and slows them. With L25R talent, it returns
     /// through Magnus and travels another 200 units, hitting enemies again on the way back.
-    pub(crate) fn cast_shockwave(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::SHOCKWAVE, target, Some(0))
-        else {
-            return false;
-        };
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+    pub(crate) fn cast_shockwave(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, side) = self.validate_point_cast(caster, Ab::SHOCKWAVE, target, Some(0))?;
+        let fallback = self.facing_of(caster);
         let dir = unit_direction(from, to, fallback);
         let speed = self
             .lv_int(caster, &MAGNATAUR_SHOCKWAVE_V.shock_speed, level)
@@ -162,43 +158,43 @@ impl World {
             .copied()
             .unwrap_or(1200);
 
-        if self.magnataur.waves.len() >= MAX_SHOCKWAVES {
-            self.magnataur.waves.remove(0);
-        }
-        self.magnataur.waves.push(Shockwave {
-            owner: caster,
-            team: side,
-            pos: from,
-            origin: from,
-            dir,
-            distance_left: rules::units(base_range.max(1)),
-            speed_per_tick: per_tick(rules::units(speed)),
-            width,
-            damage,
-            slow_pct,
-            slow_ticks,
-            pull_distance,
-            pull_ticks,
-            return_damage_pct,
-            return_offset: step_in_direction(Vec2::ZERO, dir, rules::units(-bonus_dist)),
-            returning: false,
-            hit: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.magnataur.waves,
+            MAX_SHOCKWAVES,
+            Shockwave {
+                owner: caster,
+                team: side,
+                pos: from,
+                origin: from,
+                dir,
+                distance_left: rules::units(base_range.max(1)),
+                speed_per_tick: per_tick(rules::units(speed)),
+                width,
+                damage,
+                slow_pct,
+                slow_ticks,
+                pull_distance,
+                pull_ticks,
+                return_damage_pct,
+                return_offset: step_in_direction(Vec2::ZERO, dir, rules::units(-bonus_dist)),
+                returning: false,
+                hit: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     /// W — Empower: friendly buff granting bonus base attack damage and melee cleave.
     /// The caster's stronger bonus is passive.
-    pub(crate) fn cast_empower(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(cast) = self.validate_unit_cast(caster, Ab::EMPOWER, target, None, false) else {
-            return false;
-        };
-        let on = cast.target;
+    pub(crate) fn cast_empower(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let aimed = self.unit_aimed(cast)?;
+        let on = aimed.target;
         if self.team.get(on) != self.team.get(caster)
             || dotaoss_core::cast_unit_refusal(Ab::EMPOWER, on == caster, true, Default::default())
                 .is_some()
         {
-            return false;
+            return None;
         }
         let valid_kind = self.kind.get(on).copied().is_some_and(|k| {
             matches!(
@@ -212,23 +208,19 @@ impl World {
             )
         });
         if !valid_kind {
-            return false;
+            return None;
         }
         let dur = self
             .lv_ticks(caster, &MAGNATAUR_EMPOWER_V.empower_duration, level)
             .max(1);
         self.apply_ability_stat_mod(
             on,
-            Mk::stat_mod(
-                Ef::MAGNATAUR_EMPOWER,
-                self.laid_stat(Ef::MAGNATAUR_EMPOWER, caster, level).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::MAGNATAUR_EMPOWER, caster, level),
             Some(caster),
             Ab::EMPOWER,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// Applies Empower melee cleave on an attack landed by `by` against `on`.
@@ -291,18 +283,13 @@ impl World {
     /// dragging enemy heroes in front of Magnus. On arrival (or interrupt), deals base + distance
     /// Magical damage and slows dragged enemies; the debuff immune take the damage where they
     /// stand. With Shard, deals bonus damage on tree/cliff hits.
-    pub(crate) fn cast_skewer(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_skewer(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if self.rooted(caster) || self.leashed(caster) {
-            return false;
+            return None;
         }
-        let Some((from, to, side)) = self.validate_point_cast(caster, Ab::SKEWER, target, Some(0))
-        else {
-            return false;
-        };
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+        let (from, to, side) = self.validate_point_cast(caster, Ab::SKEWER, target, Some(0))?;
+        let fallback = self.facing_of(caster);
         let dir = unit_direction(from, to, fallback);
         if let Some(t) = self.transform.get_mut(caster) {
             t.facing = if to == from {
@@ -327,7 +314,7 @@ impl World {
         }
         self.forget_walk(caster);
         self.magnataur.skewers.push(skewer);
-        true
+        WENT_OFF
     }
 
     fn prepare_skewer(
@@ -383,15 +370,16 @@ impl World {
     /// D — Horn Toss (Scepter): tosses enemies in front of Magnus to behind him with airborne
     /// stun, Magical damage, and a stun where they land. BKB'd enemies still take the damage. The
     /// slow its values name does nothing (Dota 7.42a, build 7029).
-    pub(crate) fn cast_horn_toss(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_horn_toss(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let (Some(t), Some(side)) = (
             self.transform.get(caster).copied(),
             self.team.get(caster).copied(),
         ) else {
-            return false;
+            return None;
         };
         let data = &MAGNATAUR_HORN_TOSS_V;
         let radius = self.lv_int(caster, &data.radius, level);
@@ -435,7 +423,7 @@ impl World {
                 );
             }
         }
-        true
+        WENT_OFF
     }
 
     fn launch_horn_toss(&mut self, toss: HornToss, damage: i32) {
@@ -469,13 +457,12 @@ impl World {
 
     /// R — Reverse Polarity: BKB-piercing AoE pull in front of Magnus, stun, and Magical damage.
     /// With L15R talent, grants +14 all stats per enemy hero hit for 20s.
-    pub(crate) fn cast_reverse_polarity(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_reverse_polarity(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(t) = self.transform.get(caster).copied() else {
-            return false;
-        };
+        let t = self.transform.get(caster).copied()?;
         let data = &MAGNATAUR_REVERSE_POLARITY_V;
         let pull_radius = self.lv_int(caster, &data.pull_radius, level);
         let damage = self.lv_int(caster, &data.polarity_damage, level);
@@ -504,7 +491,7 @@ impl World {
             );
         }
         self.grant_reverse_polarity_stats(caster, level, heroes_hit, stat_dur);
-        true
+        WENT_OFF
     }
 
     fn pull_and_stun_with_reverse_polarity(
@@ -899,9 +886,7 @@ impl World {
                     t.step_to(landed);
                 }
             }
-            self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::MAGNATAUR_SKEWER_IMPACT
-            });
+            self.remove_effect(unit, RemovalReason::Consumed, Ef::MAGNATAUR_SKEWER_IMPACT);
             if deal_damage {
                 self.hurt_with_skewer(sk, unit);
                 self.apply_ability_mod(

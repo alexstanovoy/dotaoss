@@ -6,11 +6,14 @@ use dotaoss_core::heroes::skywrath_mage::data::{
     SKYWRATH_MAGE_MYSTIC_FLARE_V, SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V,
 };
 use dotaoss_core::{BarrierKind, Damage, Dispel, ModFlags, ModifierKind, StatDelta};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Vec2};
 
 use super::cadence::period_of;
 use crate::engine::Entity;
-use crate::game::{AreaQuery, GroundZone, Hit, Landed, World, area_scratch::AreaTargets};
+use crate::game::{
+    AreaQuery, CastCx, CastResult, GroundZone, Hit, Landed, WENT_OFF, World,
+    area_scratch::AreaTargets,
+};
 
 impl World {
     pub(in crate::game) fn pulse_mystic_flare(&mut self, zone: &GroundZone, reach: Fixed) {
@@ -105,16 +108,9 @@ impl World {
 
     /// Casts Arcane Bolt: launches an INT-scaling homing projectile at the target (plus Shard
     /// and Scepter extra bolts at nearby enemies, prioritizing heroes).
-    pub(crate) fn cast_arcane_bolt(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::ARCANE_BOLT, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_arcane_bolt(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let speed = self.lv_int(caster, &SKYWRATH_MAGE_ARCANE_BOLT_V.bolt_speed, level);
         let (damage, fraction) = self.arcane_bolt_damage(caster, level, caster);
         let pierces_bkb = self.lv_int(
@@ -167,20 +163,18 @@ impl World {
                 launch(self, extra, false);
             }
         }
-        true
+        WENT_OFF
     }
 
     /// Casts Concussive Shot: launches a homing projectile at the nearest visible enemy hero
     /// (or creep if no hero is in range) within `launch_radius` (or globally with L20 Right talent),
     /// dealing AoE Magical damage and slowing on impact. With Scepter, fires a second shot.
-    pub(crate) fn cast_concussive_shot(&mut self, caster: Entity, level: usize) -> bool {
-        let Some((origin, _)) = self
+    pub(crate) fn cast_concussive_shot(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (origin, _) = self
             .alive(caster)
             .then(|| self.pos(caster).zip(self.team.get(caster).copied()))
-            .flatten()
-        else {
-            return false;
-        };
+            .flatten()?;
         let global = self.lv_int(
             caster,
             &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.launch_global,
@@ -199,7 +193,7 @@ impl World {
             .skywrath_secondary_targets(caster, origin, launch_r, None, false, true, 1)
             .first()
         else {
-            return true;
+            return WENT_OFF;
         };
         let speed = self.lv_int(caster, &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.speed, level);
         let damage = self.lv_int(caster, &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.damage, level);
@@ -209,12 +203,7 @@ impl World {
             &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.slow_duration,
             level,
         );
-        let slow_mod = Some(ModifierKind::stat_mod(
-            EffectId::CONCUSSIVE_SHOT_SLOW,
-            self.laid_stat(EffectId::CONCUSSIVE_SHOT_SLOW, caster, level)
-                .delta,
-            ModFlags::NONE,
-        ));
+        let slow_mod = Some(self.laid_mod(EffectId::CONCUSSIVE_SHOT_SLOW, caster, level));
 
         self.spawn_spell_projectile(
             caster,
@@ -262,7 +251,7 @@ impl World {
                 );
             }
         }
-        true
+        WENT_OFF
     }
 
     /// Grants flying vision when an Arcane Bolt or Concussive Shot projectile impacts.
@@ -294,17 +283,9 @@ impl World {
 
     /// Casts Ancient Seal: silences the target and reduces its magic resistance (with Scepter,
     /// also seals a secondary enemy within `scepter_radius`, prioritizing heroes).
-    pub(crate) fn cast_ancient_seal(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::ANCIENT_SEAL, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_ancient_seal(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let resist_debuff = self.laid_stat(EffectId::ANCIENT_SEAL, caster, level).delta;
         let duration = self.lv_ticks(caster, &SKYWRATH_MAGE_ANCIENT_SEAL_V.seal_duration, level);
         let extras = if self.has_scepter(caster) {
@@ -337,7 +318,7 @@ impl World {
                 Some(duration),
             );
         }
-        true
+        WENT_OFF
     }
 
     /// Innate Shield of the Scion: whenever Skywrath Mage deals spell damage to an enemy hero,
@@ -400,17 +381,9 @@ impl World {
 
     /// Casts Mystic Flare: creates a `GroundZone` that divides total Magical damage across 20
     /// 0.1s pulses evenly among enemy heroes inside (with Scepter, spawns a second Mystic Flare).
-    pub(crate) fn cast_mystic_flare(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, aim, team)) =
-            self.validate_point_cast(caster, AbilityId::MYSTIC_FLARE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_mystic_flare(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, aim, team) = self.point_aimed(cast)?;
         let radius = self.lv_int(caster, &SKYWRATH_MAGE_MYSTIC_FLARE_V.radius, level);
         let duration = self.lv_ticks(caster, &SKYWRATH_MAGE_MYSTIC_FLARE_V.duration, level);
         let interval = self
@@ -453,6 +426,6 @@ impl World {
                 self.spawn_ground_zone(make_zone(second_pos));
             }
         }
-        true
+        WENT_OFF
     }
 }

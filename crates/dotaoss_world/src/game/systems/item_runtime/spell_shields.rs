@@ -6,7 +6,7 @@ use dotaoss_proto::{EffectId, ItemId, Target, Team, Vec2};
 
 use super::super::spell_block::{SpellReflection, SpellShield};
 use super::state::{CastInstance, CasterUpgrades, InstanceChannel};
-use crate::game::{Dispel, DispelPower, Drift, Entity, World, wire_id};
+use crate::game::{CastCx, Dispel, DispelPower, Drift, Entity, World, wire_id};
 use dotaoss_core::CastRole;
 
 /// Whether an active Anti-Mage Counterspell shields its wearer.
@@ -331,7 +331,8 @@ impl World {
                     world.on_unit_spell_impact(on, caster, ability_id);
                 }
             } else if let Some(hooks) = crate::game::ability_hooks(ability_id) {
-                (hooks.on_blocked)(world, on, back);
+                let copy = CastCx::of(world, on, ability_id, back);
+                (hooks.on_blocked)(world, copy);
             }
         });
         // The copy lands whole before the original does: its blows are felt now, as Dota
@@ -413,7 +414,8 @@ impl World {
         } else if ability_id == dotaoss_proto::AbilityId::SOLAR_BIND {
             self.reflect_solar_bind(on, caster, level);
         } else if let Some(hooks) = crate::game::ability_hooks(ability_id) {
-            let cast = (hooks.on_cast)(self, on, back);
+            let copy = CastCx::of(self, on, ability_id, back);
+            let cast = (hooks.on_cast)(self, copy);
             if cast.is_some() {
                 self.open_instance_channel(id, on, ability_id, level, back);
             }

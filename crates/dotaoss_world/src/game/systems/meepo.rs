@@ -12,8 +12,8 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, U
 
 use crate::engine::Entity;
 use crate::game::{
-    DeathGroup, EarthbindNet, FlingHold, GeomancyStacks, HeroBodyRole, Hit, InventoryRole, Level,
-    MAX_EARTHBIND_NETS, Modifier, RemovalReason, World, level_of,
+    CastCx, CastResult, DeathGroup, EarthbindNet, FlingHold, GeomancyStacks, HeroBodyRole, Hit,
+    InventoryRole, Level, MAX_EARTHBIND_NETS, Modifier, RemovalReason, WENT_OFF, World, level_of,
 };
 
 /// Where Divided We Stand's clones step out, around the main Meepo (up to 4 clones at max level).
@@ -24,14 +24,11 @@ const MEEPO_GROUP: u32 = 0x4d45_0000;
 
 impl World {
     /// Q: a net that roots where it lands and breaks the teleports it catches.
-    pub(crate) fn cast_earthbind(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((from, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::EARTHBIND, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_earthbind(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, aim, _) = self.point_aimed(cast)?;
         if self.meepo.nets.len() >= MAX_EARTHBIND_NETS {
-            return false;
+            return None;
         }
         let speed = self.lv_int(caster, &MEEPO_EARTHBIND_V.speed, level).max(1);
         let distance =
@@ -45,7 +42,7 @@ impl World {
                 .saturating_add(u32::try_from(flight.max(1)).unwrap_or(u32::MAX)),
             level: u8::try_from(level).unwrap_or(0),
         });
-        true
+        WENT_OFF
     }
 
     fn land_earthbind_nets(&mut self) {
@@ -183,22 +180,21 @@ impl World {
     }
 
     /// Poof burns enemies at its departure and arrival.
-    pub(crate) fn cast_poof(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_poof(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let (Some(destination), Some(from)) =
             (self.poof_destination(caster, target), self.pos(caster))
         else {
-            return false;
+            return None;
         };
-        let Some(aim) = self.pos(destination) else {
-            return false;
-        };
+        let aim = self.pos(destination)?;
         self.poof_burst(caster, from, level);
         let landing = self
             .open_landing_for(caster, aim)
             .unwrap_or_else(|| self.resolve_landing_for(caster, aim).at);
         self.land_teleport(caster, landing, super::teleport::TeleportKind::Spell);
         self.poof_burst(caster, landing, level);
-        true
+        WENT_OFF
     }
 
     fn poof_burst(&mut self, caster: Entity, at: Vec2, level: usize) {
@@ -207,7 +203,7 @@ impl World {
         let victims = self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), false);
         for &victim in victims.iter() {
             let ability = AbilityId::POOF;
-            self.push_spell_hit(Some(caster), ability, victim, damage, DamageKind::Magical);
+            self.magic_hit(caster, ability, victim, damage);
         }
     }
 
@@ -258,15 +254,12 @@ impl World {
     }
 
     /// Scepter: Dig, an invulnerable stone that continuously regenerates health over its duration.
-    pub(crate) fn cast_meepo_petrify(&mut self, caster: Entity, _level: usize) -> bool {
+    pub(crate) fn cast_meepo_petrify(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let kind = ModifierKind::stat_mod(
-            EffectId::MEEPO_PETRIFY,
-            self.laid_stat(EffectId::MEEPO_PETRIFY, caster, 0).delta,
-            ModFlags::NONE,
-        );
+        let kind = self.laid_mod(EffectId::MEEPO_PETRIFY, caster, 0);
         let ticks = self.lv_ticks(caster, &MEEPO_PETRIFY_V.duration, 0);
         let ability = AbilityId::MEEPO_PETRIFY;
         self.cancel_action(caster);
@@ -277,27 +270,21 @@ impl World {
         );
         self.apply_ability_mod(caster, kind, Some(caster), ability, Some(ticks));
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     /// Shard: Divided We Stand picks up a Meepo or an allied creep beside the caster.
-    pub(crate) fn cast_divided_we_stand(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_divided_we_stand(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let reach = self.lv_int(caster, &MEEPO_DIVIDED_WE_STAND_V.ability_cast_range, level);
-        let Some(cast) = self.validate_unit_cast(
+        let aimed = self.validate_unit_cast(
             caster,
             AbilityId::DIVIDED_WE_STAND,
             target,
             Some(reach),
             false,
-        ) else {
-            return false;
-        };
-        let carried = cast.target;
+        )?;
+        let carried = aimed.target;
         let liftable = self.meepo_bodies(caster).contains(&carried)
             || self
                 .kind
@@ -310,12 +297,12 @@ impl World {
         };
         if !self.has_shard(caster)
             || carried == caster
-            || self.team.get(carried) != Some(&cast.side)
+            || self.team.get(carried) != Some(&aimed.side)
             || !liftable
             || self.meepo.holds.len() >= MAX_EARTHBIND_NETS
             || self.meepo.holds.iter().any(busy)
         {
-            return false;
+            return None;
         }
         let hold = self.lv_ticks(caster, &MEEPO_FLING_RELEASE_V.hold_duration, level);
         let until = self.tick.saturating_add(hold.max(1));
@@ -325,7 +312,7 @@ impl World {
             until,
         });
         self.mark_fling_hold(caster, carried, hold.max(1));
-        true
+        WENT_OFF
     }
 
     /// The carrier cannot attack while it carries; the carried unit can do nothing at all.
@@ -375,20 +362,10 @@ impl World {
 
     /// Shard: throws the carried unit toward a point at `fling_movespeed`, no farther than the
     /// rank's range, damaging and slowing enemies where it lands.
-    pub(crate) fn cast_fling_release(
-        &mut self,
-        caster: Entity,
-        _level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(hold) = self.fling_hold_of(caster) else {
-            return false;
-        };
-        let Some((from, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::FLING_RELEASE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_fling_release(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let hold = self.fling_hold_of(caster)?;
+        let (from, aim, _) = self.point_aimed(cast)?;
         let level = level_of(self, caster, AbilityId::DIVIDED_WE_STAND);
         let range = Fixed::from_int(self.lv_int(caster, &MEEPO_FLING_RELEASE_V.range, level));
         let gap = Fixed {
@@ -415,15 +392,19 @@ impl World {
         // End the hold without teleporting so damage sharing stops immediately while the flung
         // unit travels through the air.
         self.meepo.holds.retain(|held| *held != hold);
-        self.remove_modifiers_where(hold.carrier, RemovalReason::Consumed, |held| {
-            held.kind.effect_id() == EffectId::FLING_CARRIER
-        });
+        self.remove_effect(
+            hold.carrier,
+            RemovalReason::Consumed,
+            EffectId::FLING_CARRIER,
+        );
         self.ensure_stats(hold.carrier);
-        self.remove_modifiers_where(hold.carried, RemovalReason::Consumed, |held| {
-            held.kind.effect_id() == EffectId::FLING_CARRIED
-        });
+        self.remove_effect(
+            hold.carried,
+            RemovalReason::Consumed,
+            EffectId::FLING_CARRIED,
+        );
         if !self.alive(hold.carried) {
-            return true;
+            return WENT_OFF;
         }
         if let Some(transform) = self.transform.get_mut(hold.carried) {
             transform.step_to(from);
@@ -454,7 +435,7 @@ impl World {
             self.apply_modifier(super::modifiers::ApplyCtx::fixed(hold.carried), inflight);
             self.ensure_stats(hold.carried);
         }
-        true
+        WENT_OFF
     }
 
     fn tick_fling_flights(&mut self) {
@@ -523,16 +504,12 @@ impl World {
     fn fling_impact(&mut self, caster: Entity, at: Vec2, level: usize) {
         let radius = self.lv_int(caster, &MEEPO_FLING_RELEASE_V.impact_radius, level);
         let damage = self.lv_int(caster, &MEEPO_FLING_RELEASE_V.fling_damage, level);
-        let slow = ModifierKind::stat_mod(
-            EffectId::FLING_SLOW,
-            self.laid_stat(EffectId::FLING_SLOW, caster, level).delta,
-            ModFlags::NONE,
-        );
+        let slow = self.laid_mod(EffectId::FLING_SLOW, caster, level);
         let duration = self.lv_ticks(caster, &MEEPO_FLING_RELEASE_V.fling_slow_duration, level);
         let victims = self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), false);
         for &victim in victims.iter() {
             let ability = AbilityId::FLING_RELEASE;
-            self.push_spell_hit(Some(caster), ability, victim, damage, DamageKind::Magical);
+            self.magic_hit(caster, ability, victim, damage);
             self.apply_ability_mod(victim, slow, Some(caster), ability, Some(duration));
             self.ensure_stats(victim);
         }

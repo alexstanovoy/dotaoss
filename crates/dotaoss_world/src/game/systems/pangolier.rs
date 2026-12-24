@@ -18,8 +18,8 @@ use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::specialist::AttackPrd;
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, IdleState, InstantAttackSpec, Landed, RemovalReason,
-    UnitOrder, World,
+    CastCx, CastResult, Dispel, DispelPower, IdleState, InstantAttackSpec, Landed, RemovalReason,
+    UnitOrder, WENT_OFF, World, plain,
 };
 use dotaoss_core::heroes::pangolier::data::{
     PANGOLIER_FORTUNE_FAVORS_THE_BOLD_V, PANGOLIER_GYROSHELL_V, PANGOLIER_LUCKY_SHOT_V,
@@ -188,12 +188,8 @@ impl World {
 
     /// Q — Swashbuckle: dashes to target point, slashing whoever stands on the way, and fires 4
     /// rapid line slashes applying instant attacks.
-    pub(crate) fn cast_swashbuckle(
-        &mut self,
-        u: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_swashbuckle(&mut self, cast: CastCx) -> CastResult {
+        let (u, lvl, target) = (cast.caster, cast.level, cast.target);
         if self.pangolier_has_hop(u) {
             return None;
         }
@@ -248,7 +244,7 @@ impl World {
         // Dota 7.42a build 6997: Swashbuckle stuns Pangolier throughout its dash and slashes.
         self.apply_ability_stat_mod(u, Mk::Stunned, Some(u), Ab::SWASHBUCKLE, Some(stun_ticks));
         self.forget_walk(u);
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     fn fire_swashbuckle_slash(&mut self, caster: Entity, lvl: usize, dir: Angle, scale_bp: u16) {
@@ -323,7 +319,8 @@ impl World {
     }
 
     /// W — Shield Crash: forward hop dealing AoE Physical damage and granting an all-damage barrier.
-    pub(crate) fn cast_shield_crash(&mut self, u: Entity, lvl: usize) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_shield_crash(&mut self, cast: CastCx) -> CastResult {
+        let (u, lvl) = (cast.caster, cast.level);
         if let Some(index) = self
             .pangolier
             .swashbuckles
@@ -376,7 +373,7 @@ impl World {
         self.handoff_forced_motion_to_owner(u);
         self.forget_walk(u);
         self.ensure_stats(u);
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     fn cancel_shield_crash(&mut self, index: usize) {
@@ -389,9 +386,7 @@ impl World {
     }
 
     fn clear_shield_crash_jump(&mut self, caster: Entity) {
-        self.remove_modifiers_where(caster, RemovalReason::Replaced, |held| {
-            held.kind.effect_id() == Ef::SHIELD_CRASH_JUMP
-        });
+        self.remove_effect(caster, RemovalReason::Replaced, Ef::SHIELD_CRASH_JUMP);
     }
 
     fn land_shield_crash(&mut self, hop: ShieldCrashHop) {
@@ -486,27 +481,22 @@ impl World {
             return;
         }
         let dur = self.lv_ticks(by, &d.duration, idx);
-        let debuff = Mk::stat_mod(
-            Ef::LUCKY_SHOT,
-            self.laid_stat(Ef::LUCKY_SHOT, by, idx).delta,
-            ModFlags::NONE,
-        );
+        let debuff = self.laid_mod(Ef::LUCKY_SHOT, by, idx);
         self.apply_ability_stat_mod(on, debuff, Some(by), Ab::LUCKY_SHOT, Some(dur));
     }
 
     /// D (Shard) — Roll Up: curls into a stationary debuff-immune ball, pausing Rolling Thunder.
-    pub(crate) fn cast_rollup(&mut self, u: Entity, _lvl: usize) -> bool {
+    pub(crate) fn cast_rollup(&mut self, cast: CastCx) -> CastResult {
+        let u = cast.caster;
         if self.is_pangolier_rolled_up(u) {
-            return false;
+            return None;
         }
         let d = &PANGOLIER_ROLLUP_V;
         let dur = self.lv_ticks(u, &d.duration, 0).max(1) as u16;
         if self.pangolier.rollups.len() >= MAX_PANGOLIER_ROLLUPS {
             self.end_rollup(self.pangolier.rollups[0].caster);
         }
-        self.remove_modifiers_where(u, RemovalReason::Replaced, |held| {
-            held.kind.effect_id() == Ef::GYROSHELL
-        });
+        self.remove_effect(u, RemovalReason::Replaced, Ef::GYROSHELL);
         self.pangolier.rollups.push(RollUpState {
             caster: u,
             ticks_left: dur,
@@ -517,20 +507,17 @@ impl World {
         });
         // Roll Up holds Pangolier still on its own (see [`World::pangolier_owns_movement`]),
         // not as a hostile root: Rolling Thunder and Shield Crash stay castable in it.
-        let rollup_mod = Mk::stat_mod(
-            Ef::ROLLUP,
-            self.laid_stat(Ef::ROLLUP, u, 0).delta,
-            ModFlags::NONE,
-        );
+        let rollup_mod = self.laid_mod(Ef::ROLLUP, u, 0);
         self.apply_ability_mod(u, rollup_mod, Some(u), Ab::ROLLUP, Some(u32::from(dur) + 2));
         self.forget_walk(u);
         self.ensure_stats(u);
-        true
+        WENT_OFF
     }
 
     /// End Roll Up early.
-    pub(crate) fn cast_rollup_stop(&self, u: Entity) -> bool {
-        self.is_pangolier_rolled_up(u)
+    pub(crate) fn cast_rollup_stop(&mut self, cast: CastCx) -> CastResult {
+        let u = cast.caster;
+        plain(self.is_pangolier_rolled_up(u))
     }
 
     pub(crate) fn finish_pangolier_slot_cast(&mut self, unit: Entity, ability: Ab) {
@@ -568,9 +555,7 @@ impl World {
         {
             self.land_forced_move(u, pos);
         }
-        self.remove_modifiers_where(u, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::ROLLUP
-        });
+        self.remove_effect(u, RemovalReason::Replaced, Ef::ROLLUP);
         if let Some(roll) = self.pangolier.rolls.iter().find(|roll| roll.caster == u) {
             self.apply_ability_mod(
                 u,
@@ -592,7 +577,8 @@ impl World {
     }
 
     /// R — Rolling Thunder: basic dispel, debuff immunity, and steerable knockback/stun roll.
-    pub(crate) fn cast_gyroshell(&mut self, u: Entity, lvl: usize) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_gyroshell(&mut self, cast: CastCx) -> CastResult {
+        let (u, lvl) = (cast.caster, cast.level);
         let d = &PANGOLIER_GYROSHELL_V;
         self.dispel(u, Dispel::Debuffs, DispelPower::Basic);
         let dur = self.lv_ticks(u, &d.duration, lvl).max(1) as u16;
@@ -620,12 +606,13 @@ impl World {
         );
         self.forget_walk(u);
         self.ensure_stats(u);
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     /// Stop Rolling Thunder immediately.
-    pub(crate) fn cast_gyroshell_stop(&self, u: Entity) -> bool {
-        self.is_pangolier_rolling(u)
+    pub(crate) fn cast_gyroshell_stop(&mut self, cast: CastCx) -> CastResult {
+        let u = cast.caster;
+        plain(self.is_pangolier_rolling(u))
     }
 
     fn end_gyroshell(&mut self, u: Entity) {
@@ -639,9 +626,7 @@ impl World {
         if let Some(cd) = cd_end {
             self.swap_ability_slot_out(u, Ab::GYROSHELL_STOP, Ab::GYROSHELL, cd);
         }
-        self.remove_modifiers_where(u, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::GYROSHELL
-        });
+        self.remove_effect(u, RemovalReason::Replaced, Ef::GYROSHELL);
         if let Some(pos) = self.pos(u) {
             self.land_forced_move(u, pos);
         }

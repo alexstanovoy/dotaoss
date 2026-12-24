@@ -12,8 +12,8 @@ use dotaoss_proto::{
 use super::modifiers::ApplyCtx;
 use crate::engine::Entity;
 use crate::game::{
-    Dispel, DispelPower, FallenBody, HeroBodyRole, InstantAttackSpec, Landed, Modifier,
-    RemovalReason, World,
+    CastCx, CastResult, Dispel, DispelPower, FallenBody, HeroBodyRole, InstantAttackSpec, Landed,
+    Modifier, RemovalReason, WENT_OFF, World,
 };
 use dotaoss_core::heroes::legion_commander::data::{
     LEGION_COMMANDER_DUEL_V, LEGION_COMMANDER_MOMENT_OF_COURAGE_V,
@@ -71,17 +71,16 @@ impl World {
     /// enemy real heroes and non-hero units (including illusions), briefly slows non-debuff-immune
     /// enemies, and grants bonus attack speed (plus an All-damage barrier from post-MR hero damage
     /// with Aghanim's Shard). Castable during Duel.
-    pub(crate) fn cast_overwhelming_odds(&mut self, caster: Entity, lvl: usize) -> bool {
-        let Some(origin) = self.pos(caster).filter(|_| self.alive(caster)) else {
-            return false;
-        };
+    pub(crate) fn cast_overwhelming_odds(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let origin = self.pos(caster).filter(|_| self.alive(caster))?;
         let radius = self.lv_int(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS_V.radius, lvl);
         let enemies =
             self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true);
         let total_dmg = self.overwhelming_odds_damage(caster, lvl, &enemies);
         let eligible_post_mr = self.hit_overwhelming_odds(caster, lvl, total_dmg, &enemies);
         self.grant_overwhelming_odds_bonuses(caster, lvl, eligible_post_mr);
-        true
+        WENT_OFF
     }
 
     fn overwhelming_odds_damage(&self, caster: Entity, lvl: usize, enemies: &[Entity]) -> i32 {
@@ -144,13 +143,7 @@ impl World {
                 });
                 eligible_post_mr = eligible_post_mr.saturating_add(i64::from(post_mr.max(0)));
             }
-            self.push_spell_hit(
-                Some(caster),
-                Ab::OVERWHELMING_ODDS,
-                victim,
-                total_dmg,
-                Dk::Magical,
-            );
+            self.magic_hit(caster, Ab::OVERWHELMING_ODDS, victim, total_dmg);
             if slow_ticks > 0 && slow.delta.move_speed_bp < 0 {
                 self.apply_ability_stat_mod(
                     victim,
@@ -214,30 +207,19 @@ impl World {
 
     /// W — Press the Attack: applies a Strong Dispel, HP regen, and movement speed to a friendly
     /// unit (or all allies within 500 AoE plus the caster with Aghanim's Scepter).
-    pub(crate) fn cast_press_the_attack(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_press_the_attack(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         if matches!(target, Target::Pos(_)) && self.has_scepter(caster) {
-            let Some((_, point, _)) =
-                self.validate_point_cast(caster, Ab::PRESS_THE_ATTACK, target, None)
-            else {
-                return false;
-            };
+            let (_, point, _) = self.point_aimed(cast)?;
             self.apply_press_the_attack_at(caster, lvl, caster, point);
-            return true;
+            return WENT_OFF;
         }
-        let Some(uc) = self.validate_unit_cast(caster, Ab::PRESS_THE_ATTACK, target, None, false)
-        else {
-            return false;
-        };
+        let uc = self.unit_aimed(cast)?;
         if self.team.get(uc.target) != self.team.get(caster) {
-            return false;
+            return None;
         }
         self.apply_press_the_attack_at(caster, lvl, uc.target, uc.to);
-        true
+        WENT_OFF
     }
 
     fn apply_press_the_attack_at(&mut self, caster: Entity, lvl: usize, primary: Entity, at: Vec2) {
@@ -353,9 +335,11 @@ impl World {
                 .any(|h| h.kind.effect_id() == Ef::MOMENT_OF_COURAGE_LIFESTEAL)
         });
         if has_moc_buff {
-            self.remove_stat_modifiers_where(attacker, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::MOMENT_OF_COURAGE_LIFESTEAL
-            });
+            self.remove_stat_effect(
+                attacker,
+                RemovalReason::Consumed,
+                Ef::MOMENT_OF_COURAGE_LIFESTEAL,
+            );
             let moc_lvl = self.carried_level(attacker, Ab::MOMENT_OF_COURAGE);
             let is_courier = self.kind.get(defender) == Some(&UnitKind::Courier);
             if moc_lvl > 0
@@ -467,9 +451,7 @@ impl World {
             );
             return;
         }
-        self.remove_modifiers_where(defender, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::MOMENT_OF_COURAGE
-        });
+        self.remove_effect(defender, RemovalReason::Consumed, Ef::MOMENT_OF_COURAGE);
         let cd = self.ability_cooldown(defender, Ab::MOMENT_OF_COURAGE, level);
         if let Some(book) = self.abilities.get_mut(defender)
             && let Some(slot) = book.slots.get_mut(slot_idx)
@@ -516,12 +498,11 @@ impl World {
     /// (piercing Debuff Immunity). Whoever survives when the other dies gains permanent bonus
     /// attack damage; Scepter triggers Press the Attack on victory, and L25L subtracts 25s from
     /// Duel cooldown.
-    pub(crate) fn cast_duel(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::DUEL, target, None, false) else {
-            return false;
-        };
+    pub(crate) fn cast_duel(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if !self.is_hero(uc.target) || !self.foes(caster, uc.target) {
-            return false;
+            return None;
         }
         let dur = self
             .lv_ticks(caster, &LEGION_COMMANDER_DUEL_V.duration, lvl)
@@ -554,7 +535,7 @@ impl World {
             self.set_target(wearer, opponent);
             self.ensure_stats(wearer);
         }
-        true
+        WENT_OFF
     }
 
     /// A linked death can end a Duel on the main or on any of its dying clones.
@@ -600,9 +581,7 @@ impl World {
         let Some((opponent, reward)) = duel_info else {
             return;
         };
-        self.remove_modifiers_where(fallen, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::DUEL
-        });
+        self.remove_effect(fallen, RemovalReason::Consumed, Ef::DUEL);
         let paired = self.remove_modifiers_where(opponent, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::DUEL && h.source == Some(fallen)
         });
@@ -710,9 +689,7 @@ impl World {
         }
         for u in to_end {
             if self.entities.contains(u) {
-                self.remove_stat_modifiers_where(u, RemovalReason::Consumed, |h| {
-                    h.kind.effect_id() == Ef::DUEL
-                });
+                self.remove_stat_effect(u, RemovalReason::Consumed, Ef::DUEL);
             }
         }
     }

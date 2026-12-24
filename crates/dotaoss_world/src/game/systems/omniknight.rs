@@ -3,15 +3,13 @@
 //! (with Scepter global + buildings + heal amp).
 
 use dotaoss_core::{Damage, ModFlags, ModifierKind, StatTalent, primary_damage, stat_talent};
-use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, Inflictor, TalentSlot, Target, UnitKind,
-};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, TalentSlot, UnitKind};
 
 use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
-    CastOrigin, CooldownAdjust, Hit, HitEffect, Landed, MAX_PENDING_PURIFICATIONS, Modifier,
-    PendingPurification, World,
+    CastCx, CastOrigin, CastResult, CooldownAdjust, Hit, HitEffect, Landed,
+    MAX_PENDING_PURIFICATIONS, Modifier, PendingPurification, WENT_OFF, World,
 };
 use dotaoss_core::heroes::omniknight::data::{
     OMNIKNIGHT_DEGEN_AURA_V as DEGEN_AURA_V, OMNIKNIGHT_GUARDIAN_ANGEL_V as GUARDIAN_ANGEL_V,
@@ -23,19 +21,11 @@ impl World {
     /// Casts Purification on a friendly unit: heals the target and deals Pure AoE damage to
     /// enemies around it (piercing Debuff Immunity per Dota 7.42). With Aghanim's Shard, schedules
     /// a delayed second Purification at reduced effectiveness and applies the recast indicator.
-    pub(crate) fn cast_purification(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::PURIFICATION, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_purification(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.team.get(uc.target) != self.team.get(caster) {
-            return false;
+            return None;
         }
         let heal = self.lv_int(caster, &PURIFICATION_V.heal, level);
         let radius = self.lv_int(caster, &PURIFICATION_V.radius, level);
@@ -68,7 +58,7 @@ impl World {
                 Some(recast_delay),
             );
         }
-        true
+        WENT_OFF
     }
 
     fn execute_purification(
@@ -110,13 +100,11 @@ impl World {
 
     /// Casts Repel (`omniknight_martyr`) on a friendly hero: grants Debuff Immunity,
     /// +60% Magic Resistance, and bonus HP regeneration (7.42a: no basic dispel).
-    pub(crate) fn cast_repel(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::REPEL, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_repel(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         if self.team.get(uc.target) != self.team.get(caster) || !self.is_hero(uc.target) {
-            return false;
+            return None;
         }
         let duration = self.lv_ticks(caster, &REPEL_V.duration, level);
         self.apply_ability_stat_mod(
@@ -131,18 +119,14 @@ impl World {
             AbilityId::REPEL,
             Some(duration),
         );
-        true
+        WENT_OFF
     }
 
     /// Manually casts Hammer of Purity on an enemy unit: obeys attack cooldown, rejects casts
     /// while Broken, and launches an orb attack so Pure damage/slow/heal only proc if the strike
     /// lands (never on miss/evasion).
-    pub(crate) fn cast_hammer_of_purity(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_hammer_of_purity(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
         if !self.alive(caster)
             || !self.passive_active(caster, AbilityId::HAMMER_OF_PURITY)
             || self.disarmed(caster)
@@ -282,12 +266,7 @@ impl World {
         if slow_ticks > 0 {
             self.apply_ability_stat_mod(
                 target,
-                ModifierKind::stat_mod(
-                    EffectId::HAMMER_OF_PURITY_SLOW,
-                    self.laid_stat(EffectId::HAMMER_OF_PURITY_SLOW, caster, level)
-                        .delta,
-                    ModFlags::NONE,
-                ),
+                self.laid_mod(EffectId::HAMMER_OF_PURITY_SLOW, caster, level),
                 Some(caster),
                 AbilityId::HAMMER_OF_PURITY,
                 Some(slow_ticks),
@@ -339,9 +318,10 @@ impl World {
 
     /// Casts Guardian Angel: grants the self aura buff for `duration`, immediately protecting
     /// nearby allies (or all allies and allied buildings globally with Aghanim's Scepter).
-    pub(crate) fn cast_guardian_angel(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_guardian_angel(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let duration = self.lv_ticks(caster, &GUARDIAN_ANGEL_V.duration, level);
         self.apply_ability_mod(
@@ -352,7 +332,7 @@ impl World {
             Some(duration),
         );
         self.pulse_guardian_angel(caster);
-        true
+        WENT_OFF
     }
 
     fn pulse_guardian_angel(&mut self, caster: Entity) {

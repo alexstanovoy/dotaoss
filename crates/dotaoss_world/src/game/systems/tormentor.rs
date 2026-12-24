@@ -347,9 +347,7 @@ impl World {
             }
         } else {
             if self.has_effect(unit, EffectId::MINIBOSS_RADIANCE) {
-                self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
-                    h.kind.effect_id() == EffectId::MINIBOSS_RADIANCE
-                });
+                self.remove_effect(unit, RemovalReason::Expired, EffectId::MINIBOSS_RADIANCE);
             }
             if self.tormentor.shining_linger == 0 {
                 return;

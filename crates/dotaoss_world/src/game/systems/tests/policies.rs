@@ -6,6 +6,7 @@ use dotaoss_proto::{
     Vec2,
 };
 
+use crate::game::CastCx;
 use crate::game::tests::support::{HeroTestFixture, blows_on};
 use crate::game::{Dispel, DispelPower, Entity, Modifier};
 
@@ -146,7 +147,16 @@ fn refraction_cast_again_takes_the_place_of_the_barriers_it_laid() {
     let hero = f.hero;
     let mut worn = Vec::new();
     for _ in 0..2 {
-        assert!(f.world.cast_refraction(hero, 0));
+        assert!(
+            f.world
+                .cast_refraction(CastCx::at_level(
+                    hero,
+                    AbilityId::REFRACTION,
+                    0,
+                    Target::None
+                ))
+                .is_some()
+        );
         let on_it = f.world.modifiers.get(hero).expect("a hero wears modifiers");
         let barriers = on_it.active();
         worn.push(

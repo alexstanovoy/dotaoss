@@ -301,10 +301,7 @@ impl World {
         let around = cast.ability.entry().def.aim == Aim::Own;
         let base = match target {
             Target::Pos(aim) if aim != from => facing_towards(from, aim),
-            _ => self
-                .transform
-                .get(cast.caster)
-                .map_or(Angle::default(), |t| t.facing),
+            _ => self.facing_of(cast.caster),
         };
         let step = spread_deg * 65536 / 360;
         let first = if around {

@@ -3,7 +3,9 @@
 use dotaoss_core::{ModifierKind, courier_home_facing, courier_home_pos, item_def, rules};
 use dotaoss_proto::{AbilityId, Inflictor, SlotId, Target, UnitKind};
 
-use crate::game::{Errand, Inventory, ItemStack, Modifier, UnitOrder, World};
+use crate::game::{
+    CastCx, CastResult, Errand, Inventory, ItemStack, Modifier, UnitOrder, WENT_OFF, World, plain,
+};
 
 use crate::engine::Entity;
 use dotaoss_core::heroes::marci::data::MARCI_SPECIAL_DELIVERY_V;
@@ -137,10 +139,9 @@ impl World {
     }
 
     /// Makes a courier fly faster for a while (castable even while already hasted, `COUR-15`).
-    pub fn courier_burst(&mut self, courier: Entity) -> bool {
-        if self.seat_of_courier(courier).is_none() {
-            return false;
-        }
+    pub fn courier_burst(&mut self, cast: CastCx) -> CastResult {
+        let courier = cast.caster;
+        self.seat_of_courier(courier)?;
         self.put_modifier(
             courier,
             Modifier::new(
@@ -152,43 +153,40 @@ impl World {
                 Some(rules::COURIER_BURST_TICKS),
             ),
         );
-        true
+        WENT_OFF
     }
 
     /// Sends a courier directly to its side's secret shop (`COUR-07`).
-    pub fn courier_go_to_secret_shop(&mut self, courier: Entity) -> bool {
-        let Some(seat) = self.seat_of_courier(courier) else {
-            return false;
-        };
+    pub fn courier_go_to_secret_shop(&mut self, cast: CastCx) -> CastResult {
+        let courier = cast.caster;
+        let seat = self.seat_of_courier(courier)?;
         let idx = usize::from(self.seats[seat].team == dotaoss_proto::Team::Dire);
-        let Some(shop) = self
+        let shop = self
             .map
             .secret_shops
             .get(idx)
-            .or_else(|| self.map.secret_shops.first())
-        else {
-            return false;
-        };
+            .or_else(|| self.map.secret_shops.first())?;
         self.errand.insert(courier, Errand::None);
         self.set_order(courier, UnitOrder::Move { pos: shop.pos });
-        true
+        WENT_OFF
     }
 
     /// Sends it for what waits in its owner's stash.
-    pub fn courier_take_stash(&mut self, courier: Entity) -> bool {
-        self.send_courier(courier, Errand::ToStash)
+    pub fn courier_take_stash(&mut self, cast: CastCx) -> CastResult {
+        let courier = cast.caster;
+        plain(self.send_courier(courier, Errand::ToStash))
     }
 
     /// Sends it to put back what it holds.
-    pub fn courier_return_items(&mut self, courier: Entity) -> bool {
-        self.send_courier(courier, Errand::PutBack)
+    pub fn courier_return_items(&mut self, cast: CastCx) -> CastResult {
+        let courier = cast.caster;
+        plain(self.send_courier(courier, Errand::PutBack))
     }
 
     /// Puts a shield on it that nothing gets through.
-    pub fn courier_shield(&mut self, courier: Entity) -> bool {
-        if self.seat_of_courier(courier).is_none() {
-            return false;
-        }
+    pub fn courier_shield(&mut self, cast: CastCx) -> CastResult {
+        let courier = cast.caster;
+        self.seat_of_courier(courier)?;
         self.put_modifier(
             courier,
             Modifier::new(
@@ -198,38 +196,33 @@ impl World {
                 Some(rules::COURIER_SHIELD_TICKS),
             ),
         );
-        true
+        WENT_OFF
     }
 
     /// Sends it to its owner with what it holds.
-    pub fn courier_deliver(&mut self, courier: Entity) -> bool {
-        self.send_courier(courier, Errand::ToOwner)
+    pub fn courier_deliver(&mut self, cast: CastCx) -> CastResult {
+        let courier = cast.caster;
+        plain(self.send_courier(courier, Errand::ToOwner))
     }
 
     /// Toggles persistent auto-delivery mode (`courier_autodeliver`, Dota 7.42a build 7029).
     ///
     /// Both `Order::Cast` (toggle) and `Order::ToggleAuto` (autocast) flip the same persistent
     /// flag without interrupting active movement orders or errands.
-    pub fn courier_toggle_autodeliver(&mut self, courier: Entity) -> bool {
-        if self.seat_of_courier(courier).is_none() {
-            return false;
-        }
-        let Some(book) = self.abilities.get_mut(courier) else {
-            return false;
-        };
-        let Some(slot) = book
+    pub fn courier_toggle_autodeliver(&mut self, cast: CastCx) -> CastResult {
+        let courier = cast.caster;
+        self.seat_of_courier(courier)?;
+        let book = self.abilities.get_mut(courier)?;
+        let slot = book
             .slots
             .iter_mut()
-            .find(|slot| slot.id == AbilityId::COURIER_AUTODELIVER)
-        else {
-            return false;
-        };
+            .find(|slot| slot.id == AbilityId::COURIER_AUTODELIVER)?;
         slot.auto_cast = !slot.auto_cast;
         let enabled = slot.auto_cast;
         if enabled {
             self.on_courier_autodeliver_enabled(courier);
         }
-        true
+        WENT_OFF
     }
 
     /// Starts an auto-delivery errand immediately when auto-deliver is enabled on an idle courier.
@@ -282,24 +275,21 @@ impl World {
     }
 
     /// Sends a courier to deliver eligible items to an allied hero (`courier_transfer_items_to_other_player`).
-    pub fn courier_transfer_to_other(&mut self, courier: Entity, target: Target) -> bool {
-        let Some(seat) = self.seat_of_courier(courier) else {
-            return false;
-        };
+    pub fn courier_transfer_to_other(&mut self, cast: CastCx) -> CastResult {
+        let (courier, target) = (cast.caster, cast.target);
+        let seat = self.seat_of_courier(courier)?;
         let Target::Unit(id) = target else {
-            return false;
+            return None;
         };
-        let Some(ally) = self.of_wire(id) else {
-            return false;
-        };
+        let ally = self.of_wire(id)?;
         if !self.alive(ally)
             || self.kind.get(ally) != Some(&UnitKind::Hero)
             || self.team.get(ally) != Some(&self.seats[seat].team)
         {
-            return false;
+            return None;
         }
         self.errand.insert(courier, Errand::ToAlly(ally));
-        true
+        WENT_OFF
     }
 
     /// Sends a seat's courier on an errand.

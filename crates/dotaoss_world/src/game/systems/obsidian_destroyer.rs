@@ -7,7 +7,10 @@ use dotaoss_core::{BarrierKind, Dispel, Laying, ModFlags, ModifierKind, kind_def
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{Hit, HitEffect, IdleState, Modifier, Purpose, RemovalReason, World, wire_id};
+use crate::game::{
+    CastCx, CastResult, Hit, HitEffect, IdleState, Modifier, Purpose, RemovalReason, WENT_OFF,
+    World, push_bounded, wire_id,
+};
 use dotaoss_core::heroes::obsidian_destroyer::data::{
     OBSIDIAN_DESTROYER_ARCANE_ORB_V, OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT_V,
     OBSIDIAN_DESTROYER_EQUILIBRIUM_V, OBSIDIAN_DESTROYER_OBJURGATION_V,
@@ -71,13 +74,12 @@ impl World {
 
     /// Q — Arcane Orb (manual cast): obeys attack cooldown, attack immunity, and pit rules;
     /// spends % current mana and launches an orb-empowered attack dealing bonus Pure damage on hit.
-    pub(crate) fn cast_arcane_orb(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_arcane_orb(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let Target::Unit(id) = target else {
-            return false;
+            return None;
         };
-        let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
-            return false;
-        };
+        let on = self.of_wire(id).filter(|&u| self.alive(u))?;
         if !self.alive(caster)
             || self.disarmed(caster)
             || self.silenced(caster)
@@ -91,7 +93,7 @@ impl World {
             || !self.open_to_attack_from(caster, on)
             || !self.valid_arcane_orb_target(on)
         {
-            return false;
+            return None;
         }
         let atk_range = self
             .stats
@@ -99,7 +101,7 @@ impl World {
             .map_or(Fixed::ZERO, |s| s.attack_range);
         let reach = atk_range + rules::units(rules::CAST_RANGE_MOTION_BUFFER);
         if !self.within_reach(caster, on, reach) {
-            return false;
+            return None;
         }
         self.spend_arcane_orb_mana(caster, lvl);
         if let Some(stats) = self.stats.get(caster).copied()
@@ -109,7 +111,7 @@ impl World {
         }
         self.on_spell_cast_equilibrium(caster, AbilityId::ARCANE_ORB);
         self.launch_orb_attack(caster, on, HitEffect::ArcaneOrb);
-        true
+        WENT_OFF
     }
 
     /// Q — Arcane Orb (autocast): called on a normal attack swing if autocast is enabled and ready.
@@ -182,28 +184,20 @@ impl World {
 
     /// W — Astral Imprisonment: banishes an ally or enemy (`out_of_world` + `invulnerable`),
     /// stealing max mana from enemy heroes and dealing Magical damage (AoE with Shard) on expiry.
-    pub(crate) fn cast_astral_imprisonment(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::ASTRAL_IMPRISONMENT, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_astral_imprisonment(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
         let on = uc.target;
         let same_team = self.team.get(on) == Some(&uc.side);
         if !same_team
             && self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(caster, on, AbilityId::ASTRAL_IMPRISONMENT, true)
         {
-            return true;
+            return WENT_OFF;
         }
         // Cast on a debuff-immune unit it is spent, and imprisons nobody.
         if self.blocks_instant_effect(on, false) {
-            return true;
+            return WENT_OFF;
         }
 
         self.cancel_action(on);
@@ -212,7 +206,7 @@ impl World {
             self.steal_astral_mana(caster, on, lvl);
         }
         self.imprison_astral_target(caster, on, lvl, same_team);
-        true
+        WENT_OFF
     }
 
     fn steal_astral_mana(&mut self, caster: Entity, victim: Entity, level: usize) {
@@ -276,16 +270,17 @@ impl World {
 
         self.handoff_forced_motion_to_owner(on);
         self.obsidian_destroyer.prisons.retain(|p| p.victim != on);
-        if self.obsidian_destroyer.prisons.len() >= MAX_ASTRAL_PRISONS {
-            self.obsidian_destroyer.prisons.remove(0);
-        }
-        self.obsidian_destroyer.prisons.push(AstralPrison {
-            victim: on,
-            caster,
-            damage,
-            damage_radius,
-            is_enemy: !same_team,
-        });
+        push_bounded(
+            &mut self.obsidian_destroyer.prisons,
+            MAX_ASTRAL_PRISONS,
+            AstralPrison {
+                victim: on,
+                caster,
+                damage,
+                damage_radius,
+                is_enemy: !same_team,
+            },
+        );
 
         self.put_modifier_allegiant(
             on,
@@ -336,21 +331,19 @@ impl World {
                 targets.push(unit);
             }
             for enemy in targets {
-                self.push_spell_hit(
-                    Some(prison.caster),
+                self.magic_hit(
+                    prison.caster,
                     AbilityId::ASTRAL_IMPRISONMENT,
                     enemy,
                     prison.damage,
-                    DamageKind::Magical,
                 );
             }
         } else if prison.is_enemy && self.alive(unit) {
-            self.push_spell_hit(
-                Some(prison.caster),
+            self.magic_hit(
+                prison.caster,
                 AbilityId::ASTRAL_IMPRISONMENT,
                 unit,
                 prison.damage,
-                DamageKind::Magical,
             );
         }
     }
@@ -364,9 +357,10 @@ impl World {
     }
 
     /// E — Objurgation: grants an All-damage barrier equal to `barrier_flat + max_mana * mana_to_barrier%`.
-    pub(crate) fn cast_objurgation(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_objurgation(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let dur = self
             .lv_ticks(
@@ -388,7 +382,7 @@ impl World {
             AbilityId::OBJURGATION,
             Some(dur),
         );
-        true
+        WENT_OFF
     }
 
     /// Finishes the automatic trigger once the hit queue has been resolved.
@@ -441,17 +435,9 @@ impl World {
 
     /// R — Sanity's Eclipse: AoE Magical nuke dealing `base_damage + (caster_max_mana - target_max_mana).max(0) * damage_multiplier`
     /// to all enemy heroes in radius (including units banished by Astral Imprisonment).
-    pub(crate) fn cast_sanity_eclipse(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        target: Target,
-    ) -> bool {
-        let Some((_, aim, _)) =
-            self.validate_point_cast(caster, AbilityId::SANITY_ECLIPSE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_sanity_eclipse(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (_, aim, _) = self.point_aimed(cast)?;
         let idx = lvl.min(2);
         let data = &OBSIDIAN_DESTROYER_SANITY_ECLIPSE_V;
         let radius = self.lv_int(caster, &data.radius, idx);
@@ -501,7 +487,7 @@ impl World {
                 DamageKind::Magical,
             ));
         }
-        true
+        WENT_OFF
     }
 
     /// Has `unit` wear the effect of what it gained, or of what it lost, for as long as any of it

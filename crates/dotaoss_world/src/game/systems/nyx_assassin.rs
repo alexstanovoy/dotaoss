@@ -3,12 +3,15 @@
 
 use dotaoss_core::{ModFlags, ModifierKind as Mk, per_tick, rules, segment_distance_squared};
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Team, Vec2,
 };
 
 use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{Hit, IdleState, Landed, Modifier, RemovalReason, VendettaStrike, World};
+use crate::game::{
+    CastCx, CastResult, Hit, IdleState, Landed, Modifier, RemovalReason, VendettaStrike, WENT_OFF,
+    World, push_bounded,
+};
 use dotaoss_core::heroes::nyx_assassin::data::{
     NYX_ASSASSIN_BURROW_V, NYX_ASSASSIN_IMPALE_V, NYX_ASSASSIN_JOLT_V,
     NYX_ASSASSIN_SCARAB_METABOLISM_V, NYX_ASSASSIN_SPIKED_CARAPACE_V, NYX_ASSASSIN_VENDETTA_V,
@@ -80,13 +83,14 @@ impl NyxAssassinState {
             track.reflected_sources.push(attacker);
             return;
         }
-        if self.carapace.len() >= MAX_CARAPACE_TRACKS {
-            self.carapace.remove(0);
-        }
-        self.carapace.push(CarapaceTrack {
-            wearer,
-            reflected_sources: vec![attacker],
-        });
+        push_bounded(
+            &mut self.carapace,
+            MAX_CARAPACE_TRACKS,
+            CarapaceTrack {
+                wearer,
+                reflected_sources: vec![attacker],
+            },
+        );
     }
 }
 
@@ -100,16 +104,10 @@ impl World {
 
     /// Q — Impale: sends rock spikes in a straight line dealing Magical damage (hits BKB'd
     /// enemies) and knocking non-BKB enemies airborne (strong-dispellable stun).
-    pub(crate) fn cast_nyx_impale(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::NYX_IMPALE, target, Some(0))
-        else {
-            return false;
-        };
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
+    pub(crate) fn cast_nyx_impale(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, side) = self.validate_point_cast(caster, Ab::NYX_IMPALE, target, Some(0))?;
+        let fallback = self.facing_of(caster);
         let dir = unit_direction(from, to, fallback);
         let speed = self
             .lv_int(caster, &NYX_ASSASSIN_IMPALE_V.speed, level)
@@ -124,35 +122,34 @@ impl World {
             .lv_ticks(caster, &NYX_ASSASSIN_IMPALE_V.duration, level)
             .max(1);
 
-        if self.nyx.impales.len() >= MAX_NYX_IMPALES {
-            self.nyx.impales.remove(0);
-        }
-        self.nyx.impales.push(NyxImpale {
-            owner: caster,
-            team: side,
-            pos: from,
-            dir,
-            distance_left: rules::units(length),
-            speed_per_tick: per_tick(rules::units(speed)),
-            width,
-            damage,
-            stun_ticks,
-            hit: Vec::new(),
-        });
-        true
+        push_bounded(
+            &mut self.nyx.impales,
+            MAX_NYX_IMPALES,
+            NyxImpale {
+                owner: caster,
+                team: side,
+                pos: from,
+                dir,
+                distance_left: rules::units(length),
+                speed_per_tick: per_tick(rules::units(speed)),
+                width,
+                damage,
+                stun_ticks,
+                hit: Vec::new(),
+            },
+        );
+        WENT_OFF
     }
 
     /// W — Mind Flare (`nyx_assassin_jolt`): unit-targeted Magical damage scaling off target's
     /// Max Mana + burns a percentage of target's Max Mana. Linken's/Lotus handled by `cast.rs`.
-    pub(crate) fn cast_mind_flare(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(cast) = self.validate_unit_cast(caster, Ab::MIND_FLARE, target, None, false)
-        else {
-            return false;
-        };
-        let on = cast.target;
+    pub(crate) fn cast_mind_flare(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let aimed = self.unit_aimed(cast)?;
+        let on = aimed.target;
         let max_mana = self.stats.get(on).map_or(0, |s| s.max_mana.to_int());
         if max_mana <= 0 {
-            return false;
+            return None;
         }
         let dmg_pct = self.lv_int(caster, &NYX_ASSASSIN_JOLT_V.max_mana_as_damage_pct, level);
         let burn_val = self.lv(caster, &NYX_ASSASSIN_JOLT_V.mana_burn_pct, level);
@@ -171,15 +168,16 @@ impl World {
             Dk::Magical,
             Some(Inflictor::Ability(Ab::MIND_FLARE)),
         );
-        true
+        WENT_OFF
     }
 
     /// E — Spiked Carapace: reflects and negates the first damage instance from each enemy controlled by a player
     /// for 2.0s and stuns them. Does NOT break Vendetta invisibility. When cast while Burrowed,
     /// also immediately stuns all non-BKB enemies within `carapace_radius` (350).
-    pub(crate) fn cast_spiked_carapace(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_spiked_carapace(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let dur = self
             .lv_ticks(
@@ -216,7 +214,7 @@ impl World {
                 );
             }
         }
-        true
+        WENT_OFF
     }
 
     /// Resolves a Spiked Carapace reflection.
@@ -262,59 +260,50 @@ impl World {
 
     /// D — Burrow (Scepter): roots, disarms, turns invisible, grants 40% damage reduction,
     /// triples Scarab Metabolism regen, +400 cast range & 25% CDR on Impale/Mind Flare.
-    pub(crate) fn cast_burrow(&mut self, caster: Entity, _level: usize) -> bool {
+    pub(crate) fn cast_burrow(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) || self.is_burrowed(caster) {
-            return false;
+            return None;
         }
         self.break_vendetta(caster);
         self.forget_walk(caster);
         self.apply_ability_stat_mod(
             caster,
-            Mk::stat_mod(
-                Ef::NYX_BURROW,
-                self.laid_stat(Ef::NYX_BURROW, caster, 0).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::NYX_BURROW, caster, 0),
             Some(caster),
             Ab::BURROW,
             None,
         );
-        true
+        WENT_OFF
     }
 
     /// F — Unburrow (Scepter linked sub-ability): exits Burrow cleanly.
-    pub(crate) fn cast_unburrow(&mut self, caster: Entity, _level: usize) -> bool {
+    pub(crate) fn cast_unburrow(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.is_burrowed(caster) {
-            return false;
+            return None;
         }
-        self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::NYX_BURROW
-        });
-        true
+        self.remove_stat_effect(caster, RemovalReason::Consumed, Ef::NYX_BURROW);
+        WENT_OFF
     }
 
     /// R — Vendetta: phased invisibility + bonus MS + attack range; attacking out of Vendetta
     /// deals massive Pure bonus damage (pierces BKB) and applies 4s Break. With Shard, also grants
     /// 15s of free pathing and +200 flat MS.
-    pub(crate) fn cast_vendetta(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_vendetta(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         if self.is_burrowed(caster) {
-            self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::NYX_BURROW
-            });
+            self.remove_effect(caster, RemovalReason::Consumed, Ef::NYX_BURROW);
         }
         let dur = self
             .lv_ticks(caster, &NYX_ASSASSIN_VENDETTA_V.duration, level)
             .max(1);
         self.apply_ability_mod(
             caster,
-            Mk::stat_mod(
-                Ef::NYX_VENDETTA,
-                self.laid_stat(Ef::NYX_VENDETTA, caster, level).delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(Ef::NYX_VENDETTA, caster, level),
             Some(caster),
             Ab::VENDETTA,
             Some(dur),
@@ -339,7 +328,7 @@ impl World {
             self.apply_modifier(super::modifiers::ApplyCtx::fixed(caster), fast);
         }
         self.ensure_stats(caster);
-        true
+        WENT_OFF
     }
 
     /// Removes Vendetta invisibility and Shard free-pathing buff.
@@ -505,9 +494,7 @@ impl World {
                     None,
                 );
             } else if !active && had {
-                self.remove_stat_modifiers_where(unit, RemovalReason::Consumed, |h| {
-                    h.kind.effect_id() == Ef::NYX_SCARAB_METABOLISM
-                });
+                self.remove_stat_effect(unit, RemovalReason::Consumed, Ef::NYX_SCARAB_METABOLISM);
             }
         }
         // Strip Scarab Metabolism if a non-Nyx carrier (e.g. Morphling) lost the copied innate.
@@ -523,9 +510,7 @@ impl World {
             })
             .collect();
         for unit in stale {
-            self.remove_stat_modifiers_where(unit, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::NYX_SCARAB_METABOLISM
-            });
+            self.remove_stat_effect(unit, RemovalReason::Consumed, Ef::NYX_SCARAB_METABOLISM);
         }
     }
 
@@ -539,9 +524,7 @@ impl World {
             .filter(|&e| self.is_burrowed(e) && !self.has_scepter(e))
             .collect();
         for u in burrowed_units {
-            self.remove_stat_modifiers_where(u, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::NYX_BURROW
-            });
+            self.remove_stat_effect(u, RemovalReason::Consumed, Ef::NYX_BURROW);
         }
         // Prune expired Spiked Carapace tracks.
         self.nyx.carapace.retain(|t| {
@@ -618,9 +601,7 @@ impl World {
         });
         if full {
             self.nyx.impales.retain(|imp| imp.owner != entity);
-            self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == Ef::NYX_SCARAB_METABOLISM
-            });
+            self.remove_effect(entity, RemovalReason::Teardown, Ef::NYX_SCARAB_METABOLISM);
         }
     }
 }

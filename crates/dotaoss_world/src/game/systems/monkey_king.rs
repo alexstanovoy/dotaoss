@@ -8,15 +8,14 @@ use dotaoss_core::{
     point_along, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, Team,
-    UnitKind, Vec2,
+    AbilityId, Angle, EffectId, Fixed, Inflictor, RelocationCause, Target, Team, UnitKind, Vec2,
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    Candidates, CooldownAdjust, DamageSourceClass, HitEffect, IdleState, InstantAttackSpec, Landed,
-    Modifier, Push, RemovalReason, World,
+    Candidates, CastCx, CastResult, CooldownAdjust, DamageSourceClass, HitEffect, IdleState,
+    InstantAttackSpec, Landed, Modifier, Push, RemovalReason, WENT_OFF, World,
 };
 use dotaoss_core::heroes::monkey_king::data::{
     MONKEY_KING_BOUNDLESS_STRIKE_V, MONKEY_KING_JINGU_MASTERY_V, MONKEY_KING_MISCHIEF_V,
@@ -275,9 +274,7 @@ impl World {
             return;
         }
         self.monkey_king.perches.retain(|perch| perch.unit != unit);
-        self.remove_stat_modifiers_where(unit, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == EffectId::TREE_DANCE_PERCH
-        });
+        self.remove_stat_effect(unit, RemovalReason::Consumed, EffectId::TREE_DANCE_PERCH);
     }
 
     fn mk_leap_duration(&self, unit: Entity, to: Vec2, speed: i32) -> u32 {
@@ -290,9 +287,7 @@ impl World {
     fn unperch_unit(&mut self, unit: Entity, apply_stun: bool) {
         let had = self.monkey_king.perches.iter().any(|p| p.unit == unit);
         self.monkey_king.perches.retain(|p| p.unit != unit);
-        self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == EffectId::TREE_DANCE_PERCH
-        });
+        self.remove_effect(unit, RemovalReason::Consumed, EffectId::TREE_DANCE_PERCH);
         if !had {
             return;
         }
@@ -325,9 +320,7 @@ impl World {
         if !self.is_mischief_active(unit) {
             return;
         }
-        self.remove_stat_modifiers_where(unit, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == EffectId::MISCHIEF_TRANSFORM
-        });
+        self.remove_stat_effect(unit, RemovalReason::Consumed, EffectId::MISCHIEF_TRANSFORM);
     }
 
     #[inline(never)]
@@ -412,17 +405,10 @@ impl World {
     }
 
     /// Q — Boundless Strike: line stun + guaranteed critical strike; Shard leaps to staff end.
-    pub(crate) fn cast_boundless_strike(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, to, _)) =
-            self.validate_point_cast(caster, AbilityId::BOUNDLESS_STRIKE, target, Some(0))
-        else {
-            return false;
-        };
+    pub(crate) fn cast_boundless_strike(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, _) =
+            self.validate_point_cast(caster, AbilityId::BOUNDLESS_STRIKE, target, Some(0))?;
         let idx = level.min(3);
         let data = &MONKEY_KING_BOUNDLESS_STRIKE_V;
         let range = self.lv_int(caster, &data.strike_cast_range, idx).max(1);
@@ -434,10 +420,7 @@ impl World {
         let stun_ticks = self.lv_ticks(caster, &data.stun_duration, idx).max(1);
 
         let end = if to == from {
-            let facing = self
-                .transform
-                .get(caster)
-                .map_or(Angle::default(), |t| t.facing);
+            let facing = self.facing_of(caster);
             dotaoss_core::clamp_to_map(point_ahead(from, facing, rules::units(range)))
         } else {
             if let Some(t) = self.transform.get_mut(caster) {
@@ -471,7 +454,7 @@ impl World {
             };
             self.boundless_shard_spring(caster, aim, end, idx, victims);
         }
-        true
+        WENT_OFF
     }
 
     fn strike_with_staff(
@@ -559,11 +542,8 @@ impl World {
     }
 
     /// Leaps atop a tree the caster's side knows about.
-    pub(crate) fn cast_tree_dance(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_tree_dance(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let from = self.pos(caster)?;
         let (tree_at, rooted_index) = self.tree_dance_target(caster, target)?;
         let level = self.carried_level(caster, AbilityId::TREE_DANCE);
@@ -592,16 +572,12 @@ impl World {
     }
 
     /// D — Primal Spring channel begin: requires perched state.
-    pub(crate) fn primal_spring_begins(
-        &mut self,
-        caster: Entity,
-        target: Target,
-    ) -> Option<CooldownAdjust> {
+    pub(crate) fn primal_spring_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.is_tree_perched(caster) {
             return None;
         }
-        let (_, to, _) =
-            self.validate_point_cast(caster, AbilityId::PRIMAL_SPRING, target, None)?;
+        let (_, to, _) = self.point_aimed(cast)?;
         let lvl = self.primal_spring_level(caster).max(1);
         let max_ticks = self
             .ability_duration(caster, AbilityId::PRIMAL_SPRING, lvl)
@@ -617,7 +593,7 @@ impl World {
             started_tick: self.tick,
             max_ticks,
         });
-        Some(CooldownAdjust::None)
+        WENT_OFF
     }
 
     pub(crate) fn primal_spring_holds(&mut self, caster: Entity, _: Target) -> bool {
@@ -659,13 +635,14 @@ impl World {
         );
     }
 
-    pub(crate) fn cast_primal_spring_early(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_primal_spring_early(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.is_channeling_primal_spring(caster) {
-            return false;
+            return None;
         }
         self.primal_spring_ends(caster, Target::None);
         self.cancel_action(caster);
-        true
+        WENT_OFF
     }
 
     fn primal_spring_victims(&self, caster: Entity, at: Vec2, level: u8) -> AreaTargets {
@@ -699,13 +676,7 @@ impl World {
 
         for enemy in victims {
             if dmg > 0 {
-                self.push_spell_hit(
-                    Some(caster),
-                    AbilityId::PRIMAL_SPRING,
-                    enemy,
-                    dmg,
-                    DamageKind::Magical,
-                );
+                self.magic_hit(caster, AbilityId::PRIMAL_SPRING, enemy, dmg);
             }
             if slow.move_speed_bp < 0 {
                 self.apply_ability_stat_mod(
@@ -771,9 +742,7 @@ impl World {
         }
         let next = charges - 1;
         if next <= 0 {
-            self.remove_stat_modifiers_where(by, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == EffectId::JINGU_MASTERY_BUFF
-            });
+            self.remove_stat_effect(by, RemovalReason::Consumed, EffectId::JINGU_MASTERY_BUFF);
         } else {
             self.modifiers.edit_matching(
                 by,
@@ -859,13 +828,14 @@ impl World {
     }
 
     /// Innate — Mischief: disguises caster and grants brief damage immunity.
-    pub(crate) fn cast_mischief(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_mischief(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         if self.is_mischief_active(caster) {
             self.end_mischief(caster);
-            return true;
+            return WENT_OFF;
         }
         let data = &MONKEY_KING_MISCHIEF_V;
         let invul_ticks = self.lv_ticks(caster, &data.invul_duration, 0).max(1);
@@ -878,25 +848,21 @@ impl World {
         );
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::stat_mod(
-                EffectId::MISCHIEF_TRANSFORM,
-                self.laid_stat(EffectId::MISCHIEF_TRANSFORM, caster, 0)
-                    .delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(EffectId::MISCHIEF_TRANSFORM, caster, 0),
             Some(caster),
             AbilityId::MISCHIEF,
             None,
         );
-        true
+        WENT_OFF
     }
 
-    pub(crate) fn cast_untransform(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_untransform(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.is_mischief_active(caster) {
-            return false;
+            return None;
         }
         self.end_mischief(caster);
-        true
+        WENT_OFF
     }
 
     pub(crate) fn has_wukong_arena(&self, unit: Entity) -> bool {
@@ -906,11 +872,12 @@ impl World {
             .any(|arena| arena.owner == unit)
     }
 
-    pub(crate) fn cast_transfiguration(&mut self, caster: Entity, target: Target) -> bool {
+    pub(crate) fn cast_transfiguration(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
         let (Target::Pos(aim), Some(from)) = (target, self.pos(caster)) else {
-            return false;
+            return None;
         };
-        let Some(soldier) = self
+        let soldier = self
             .monkey_king
             .arenas
             .iter_mut()
@@ -920,10 +887,7 @@ impl World {
                     .soldiers
                     .iter_mut()
                     .min_by_key(|soldier| soldier.pos.distance_squared(aim))
-            })
-        else {
-            return false;
-        };
+            })?;
         let to = std::mem::replace(&mut soldier.pos, from);
         self.leave_mk_perch(caster);
         self.disjoint(caster);
@@ -944,21 +908,13 @@ impl World {
             AbilityId::TRANSFIGURATION,
             Some(duration),
         );
-        true
+        WENT_OFF
     }
 
     /// R — Wukong's Command: spawns ring of invulnerable monkey soldiers and bonus armor buff.
-    pub(crate) fn cast_wukongs_command(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, AbilityId::WUKONGS_COMMAND, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_wukongs_command(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, to, side) = self.point_aimed(cast)?;
         self.end_mischief(caster);
         let idx = level.min(2);
         let data = &MONKEY_KING_WUKONGS_COMMAND_V;
@@ -1013,9 +969,11 @@ impl World {
         }
         if self.monkey_king.arenas.len() >= MAX_WUKONG_ARENAS {
             let evicted = self.monkey_king.arenas.remove(0);
-            self.remove_modifiers_where(evicted.owner, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == EffectId::WUKONGS_COMMAND_BUFF
-            });
+            self.remove_effect(
+                evicted.owner,
+                RemovalReason::Consumed,
+                EffectId::WUKONGS_COMMAND_BUFF,
+            );
         }
         self.monkey_king.arenas.push(WukongArena {
             owner: caster,
@@ -1036,18 +994,13 @@ impl World {
         {
             held.cooldown = held.cooldown.max(initial);
         }
-        true
+        WENT_OFF
     }
 
     fn sync_wukong_armor_buff(&mut self, caster: Entity, idx: usize, ticks: u32) {
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::stat_mod(
-                EffectId::WUKONGS_COMMAND_BUFF,
-                self.laid_stat(EffectId::WUKONGS_COMMAND_BUFF, caster, idx)
-                    .delta,
-                ModFlags::NONE,
-            ),
+            self.laid_mod(EffectId::WUKONGS_COMMAND_BUFF, caster, idx),
             Some(caster),
             AbilityId::WUKONGS_COMMAND,
             Some(ticks.max(1)),
@@ -1290,9 +1243,11 @@ impl World {
                     .pos(arena.owner)
                     .is_some_and(|p| p.within(arena.center, rules::units(arena.outer_radius)));
             if arena.ticks_left == 0 || !owner_inside {
-                self.remove_stat_modifiers_where(arena.owner, RemovalReason::Consumed, |h| {
-                    h.kind.effect_id() == EffectId::WUKONGS_COMMAND_BUFF
-                });
+                self.remove_stat_effect(
+                    arena.owner,
+                    RemovalReason::Consumed,
+                    EffectId::WUKONGS_COMMAND_BUFF,
+                );
                 continue;
             }
             arena.ticks_left -= 1;

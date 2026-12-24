@@ -12,8 +12,8 @@ use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    AbilityBook, AbilityState, CooldownAdjust, HudSlots, InvokerState, MAX_ORB_RINGS, OrbRing,
-    SlotProvenance, World,
+    AbilityBook, AbilityState, CastCx, CastResult, CooldownAdjust, HudSlots, InvokerState,
+    MAX_ORB_RINGS, OrbRing, SlotProvenance, World, plain,
 };
 
 /// The HUD positions of the two invoked spells and of Invoke (Oracle B17: indices 3, 4 and 5).
@@ -198,16 +198,19 @@ impl World {
         true
     }
 
-    pub(crate) fn cast_quas(&mut self, caster: Entity) -> bool {
-        self.cast_orb(caster, 0)
+    pub(crate) fn cast_quas(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        plain(self.cast_orb(caster, 0))
     }
 
-    pub(crate) fn cast_wex(&mut self, caster: Entity) -> bool {
-        self.cast_orb(caster, 1)
+    pub(crate) fn cast_wex(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        plain(self.cast_orb(caster, 1))
     }
 
-    pub(crate) fn cast_exort(&mut self, caster: Entity) -> bool {
-        self.cast_orb(caster, 2)
+    pub(crate) fn cast_exort(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        plain(self.cast_orb(caster, 2))
     }
 
     /// After a point goes into an orb its passive attribute and instance values change.
@@ -396,7 +399,8 @@ impl World {
     /// 4; the spell already at 4 trades places with 3; the spell already at 3 stays. Casting with
     /// fewer than three orbs leaves the invoked slots unchanged and still starts Invoke's cooldown
     /// (Dota 7.42a build 6997); only re-invoking an already-invoked spell skips the cooldown.
-    pub(crate) fn cast_invoke(&mut self, caster: Entity, _level: usize) -> Option<CooldownAdjust> {
+    pub(crate) fn cast_invoke(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         let counts = self.invoker.ring(caster).map_or([0; 3], OrbRing::counts);
         let Some(spell) = invoked_spell(counts) else {
             let base = self.invoke_cooldown(caster);

@@ -10,13 +10,13 @@
 use dotaoss_core::heroes::terrorblade::CONJURE_IMAGE_ROOM;
 use dotaoss_core::heroes::terrorblade::stats::DarkUnityForm;
 use dotaoss_core::{ItemPotency, Laying, ModFlags, ModifierKind as Mk, point_ahead, rules as r};
-use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
-};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{IdleState, Modifier, RemovalReason, UnitOrder, World};
+use crate::game::{
+    CastCx, CastResult, IdleState, Modifier, RemovalReason, UnitOrder, WENT_OFF, World, plain,
+};
 use dotaoss_core::heroes::terrorblade::data::{
     TERRORBLADE_CONJURE_IMAGE_V, TERRORBLADE_DARK_UNITY_V, TERRORBLADE_DEMON_ZEAL_V,
     TERRORBLADE_METAMORPHOSIS_V, TERRORBLADE_REFLECTION_V, TERRORBLADE_SUNDER_V,
@@ -80,15 +80,9 @@ impl World {
             return;
         }
         if self.has_effect(target, Ef::DEMON_ZEAL) {
-            self.remove_modifiers_where(target, RemovalReason::Replaced, |held| {
-                held.kind.effect_id() == Ef::DEMON_ZEAL
-            });
+            self.remove_effect(target, RemovalReason::Replaced, Ef::DEMON_ZEAL);
         }
-        let meta = Mk::stat_mod(
-            Ef::METAMORPHOSIS,
-            self.laid_stat(Ef::METAMORPHOSIS, source, lvl).delta,
-            ModFlags::NONE,
-        );
+        let meta = self.laid_mod(Ef::METAMORPHOSIS, source, lvl);
         self.renew_or_put_stat_modifier(
             target,
             Modifier::from_delta(
@@ -102,21 +96,15 @@ impl World {
     }
 
     /// Q — Reflection: spawns an invulnerable illusion for each enemy hero in AoE.
-    pub(crate) fn cast_reflection(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_, aim, _)) = self.validate_point_cast(caster, Ab::REFLECTION, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_reflection(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        let (_, aim, _) = self.point_aimed(cast)?;
         let d = &TERRORBLADE_REFLECTION_V;
         let radius = self.lv_int(caster, &d.range, lvl);
         let dur = self.lv_ticks(caster, &d.illusion_duration, lvl).max(1);
         let dealt_bp = (100 + self.lv_int(caster, &d.illusion_outgoing_damage, lvl)).max(0) * 100;
         let potency_pct = self.lv_int(caster, &d.illusion_effectiveness, lvl) as u8;
-        let slow_mod = Mk::stat_mod(
-            Ef::REFLECTION_SLOW,
-            self.laid_stat(Ef::REFLECTION_SLOW, caster, lvl).delta,
-            ModFlags::NONE,
-        );
+        let slow_mod = self.laid_mod(Ef::REFLECTION_SLOW, caster, lvl);
         let mut enemies =
             self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), true);
         enemies.retain(|&e| {
@@ -137,7 +125,7 @@ impl World {
                 dur,
             );
         }
-        true
+        WENT_OFF
     }
 
     fn start_reflection(
@@ -195,10 +183,7 @@ impl World {
         } = link;
         let e_pos = self.pos(enemy)?;
         let team = *self.team.get(caster)?;
-        let facing = self
-            .transform
-            .get(enemy)
-            .map_or(Angle::default(), |t| t.facing);
+        let facing = self.facing_of(enemy);
         let pos = self
             .resolve_landing_for(enemy, point_ahead(e_pos, facing, r::units(96)))
             .at;
@@ -277,13 +262,12 @@ impl World {
     }
 
     /// W — Conjure Image: spawns a high-damage illusion of the caster.
-    pub(crate) fn cast_conjure_image(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_conjure_image(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(from) = self.transform.get(caster).copied() else {
-            return false;
-        };
+        let from = self.transform.get(caster).copied()?;
         let d = &TERRORBLADE_CONJURE_IMAGE_V;
         let dur = self.lv_ticks(caster, &d.illusion_duration, lvl).max(1);
         let dealt_bp = (100 + self.lv_int(caster, &d.illusion_outgoing_damage, lvl)).max(0) * 100;
@@ -292,20 +276,22 @@ impl World {
         let pos = self
             .resolve_landing_for(caster, point_ahead(from.pos, from.facing, r::units(108)))
             .at;
-        self.spawn_illusion(IllusionSpec {
-            owner: caster,
-            template_unit: caster,
-            pos,
-            facing: from.facing,
-            dealt_bp,
-            taken_bp,
-            item_potency: ItemPotency::ILLUSION,
-            inflictor: Some(Inflictor::Ability(Ab::CONJURE_IMAGE)),
-            lifetime: IllusionLifetime::OnIllusion(dur),
-            bounty_override: None,
-            copy_hp_mana: true,
-        })
-        .is_some()
+        plain(
+            self.spawn_illusion(IllusionSpec {
+                owner: caster,
+                template_unit: caster,
+                pos,
+                facing: from.facing,
+                dealt_bp,
+                taken_bp,
+                item_potency: ItemPotency::ILLUSION,
+                inflictor: Some(Inflictor::Ability(Ab::CONJURE_IMAGE)),
+                lifetime: IllusionLifetime::OnIllusion(dur),
+                bounty_override: None,
+                copy_hp_mana: true,
+            })
+            .is_some(),
+        )
     }
 
     fn metamorphosis_on(&self, unit: Entity) -> Option<&Modifier> {
@@ -331,9 +317,10 @@ impl World {
     }
 
     /// E — Metamorphosis: transforms caster (and nearby illusions) into a ranged demon.
-    pub(crate) fn cast_metamorphosis(&mut self, caster: Entity, lvl: usize) -> bool {
+    pub(crate) fn cast_metamorphosis(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let data = &TERRORBLADE_METAMORPHOSIS_V;
         let delay = self.lv_ticks(caster, &data.transformation_time, lvl);
@@ -349,7 +336,7 @@ impl World {
                 ready_at: self.tick.saturating_add(delay),
                 duration,
             });
-        true
+        WENT_OFF
     }
 
     fn tick_metamorphosis_transitions(&mut self) {
@@ -397,9 +384,10 @@ impl World {
     }
 
     /// D (Shard) — Demon Zeal: spends % current HP (non-lethal) to buff caster and illusions.
-    pub(crate) fn cast_demon_zeal(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_demon_zeal(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.has_shard(caster) || !self.alive(caster) || self.demon_zeal_locked(caster) {
-            return false;
+            return None;
         }
         let d = &TERRORBLADE_DEMON_ZEAL_V;
         let hp_cost_pct = self.lv_int(caster, &d.health_cost_pct, 0).clamp(0, 99);
@@ -410,11 +398,7 @@ impl World {
             true,
         );
         let dur = self.lv_ticks(caster, &d.duration, 0).max(1);
-        let buff = Mk::stat_mod(
-            Ef::DEMON_ZEAL,
-            self.laid_stat(Ef::DEMON_ZEAL, caster, 0).delta,
-            ModFlags::NONE,
-        );
+        let buff = self.laid_mod(Ef::DEMON_ZEAL, caster, 0);
         // The aura reaches as far as it did when it was cast.
         let reach = self.ability_reach(caster, Ab::DEMON_ZEAL, self.lv_int(caster, &d.radius, 0));
         let with = Some(Inflictor::Ability(Ab::DEMON_ZEAL));
@@ -424,7 +408,7 @@ impl World {
                 .with_cached_radius(Some(reach.raw)),
         );
         self.pulse_demon_zeal(caster);
-        true
+        WENT_OFF
     }
 
     fn pulse_demon_zeal(&mut self, caster: Entity) {
@@ -464,12 +448,13 @@ impl World {
     }
 
     /// F (Scepter) — Terror Wave: grants brief Metamorphosis and unleashes a fear ring.
-    pub(crate) fn cast_terror_wave(&mut self, caster: Entity) -> bool {
+    pub(crate) fn cast_terror_wave(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
         if !self.has_scepter(caster) || !self.alive(caster) {
-            return false;
+            return None;
         }
         let (Some(center), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
-            return false;
+            return None;
         };
         let d = &TERRORBLADE_TERROR_WAVE_V;
         let meta_dur = self.lv_ticks(caster, &d.scepter_meta_duration, 0).max(1);
@@ -507,13 +492,14 @@ impl World {
             hit: Vec::new(),
         };
         self.terrorblade.terror_waves.push(ring);
-        true
+        WENT_OFF
     }
 
     /// R — Sunder: swaps current HP percentages between caster and target hero.
-    pub(crate) fn cast_sunder(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_sunder(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let minimum = self.sunder_minimum(caster, lvl);
-        self.cast_sunder_with_minimum(caster, target, minimum)
+        plain(self.cast_sunder_with_minimum(caster, target, minimum))
     }
 
     pub(super) fn sunder_minimum(&self, caster: Entity, level: usize) -> i32 {
@@ -758,7 +744,7 @@ impl World {
 
     fn terror_wave_hit(&mut self, owner: Entity, victim: Entity, damage: i32, fear: u32) {
         if damage > 0 {
-            self.push_spell_hit(Some(owner), Ab::TERROR_WAVE, victim, damage, Dk::Magical);
+            self.magic_hit(owner, Ab::TERROR_WAVE, victim, damage);
         }
         if fear == 0 {
             return;

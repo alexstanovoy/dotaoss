@@ -15,7 +15,10 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, Event, GroundZone, IdleState, StatBonus, Tree, World, wire_id};
+use crate::game::{
+    CastCx, CastResult, Entity, Event, GroundZone, IdleState, StatBonus, Tree, WENT_OFF, World,
+    push_bounded, wire_id,
+};
 use dotaoss_core::heroes::furion::data::{
     FURION_CURSE_OF_THE_FOREST_V, FURION_FORCE_OF_NATURE_V, FURION_SPIRIT_OF_THE_FOREST_V,
     FURION_SPROUT_V, FURION_TELEPORTATION_V, FURION_WRATH_OF_NATURE_V,
@@ -83,16 +86,14 @@ impl World {
 
     /// Q — Sprout: spawns a ring of 8 temporary trees around the target unit or ground point,
     /// grants temporary vision, and deals AoE Magical damage to enemies.
-    pub(crate) fn cast_sprout(&mut self, np: Entity, lvl: usize, target: Target) -> bool {
+    pub(crate) fn cast_sprout(&mut self, cast: CastCx) -> CastResult {
+        let (np, lvl, target) = (cast.caster, cast.level, cast.target);
         let range = self.ability_cast_range(np, Ab::SPROUT, (lvl + 1) as u8, false);
         let (center, side) = match target {
             Target::Unit(_) => {
-                let Some(uc) = self.validate_unit_cast(np, Ab::SPROUT, target, Some(range), false)
-                else {
-                    return false;
-                };
+                let uc = self.validate_unit_cast(np, Ab::SPROUT, target, Some(range), false)?;
                 if self.def.get(uc.target).is_some_and(|def| def.0.ancient) {
-                    return false;
+                    return None;
                 }
                 if !self.resolve_unit_spell_target(
                     np,
@@ -100,19 +101,16 @@ impl World {
                     Ab::SPROUT,
                     self.item_wave_c.reflecting,
                 ) {
-                    return true;
+                    return WENT_OFF;
                 }
                 (uc.to, uc.side)
             }
             Target::Pos(_) => {
-                let Some((_from, to, side)) =
-                    self.validate_point_cast(np, Ab::SPROUT, target, Some(range))
-                else {
-                    return false;
-                };
+                let (_from, to, side) =
+                    self.validate_point_cast(np, Ab::SPROUT, target, Some(range))?;
                 (to, side)
             }
-            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return None,
         };
 
         let d = &FURION_SPROUT_V;
@@ -128,11 +126,11 @@ impl World {
             for v in self.enemy_area_targets(np, center, crate::game::Radius::aoe(dmg_radius), true)
             {
                 if !self.is_spell_blocked(v, false) {
-                    self.push_spell_hit(Some(np), Ab::SPROUT, v, dmg, Dk::Magical);
+                    self.magic_hit(np, Ab::SPROUT, v, dmg);
                 }
             }
         }
-        true
+        WENT_OFF
     }
 
     fn plant_sprout_ring(&mut self, np: Entity, side: Team, center: Vec2, dur: u32, vision_r: i32) {
@@ -159,18 +157,10 @@ impl World {
 
     /// W — Teleportation: after its 3.0s cast point, teleports globally to the target spot,
     /// disjoints projectiles, and grants any configured damage barrier.
-    pub(crate) fn cast_teleportation(&mut self, np: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_from, to, _side)) =
-            self.validate_point_cast(np, Ab::TELEPORTATION, target, None)
-        else {
-            return false;
-        };
-        if self
-            .land_teleport(np, to, super::teleport::TeleportKind::Spell)
-            .is_none()
-        {
-            return false;
-        }
+    pub(crate) fn cast_teleportation(&mut self, cast: CastCx) -> CastResult {
+        let (np, lvl) = (cast.caster, cast.level);
+        let (_from, to, _side) = self.point_aimed(cast)?;
+        self.land_teleport(np, to, super::teleport::TeleportKind::Spell)?;
         self.set_order(np, crate::game::UnitOrder::Idle);
 
         let d = &FURION_TELEPORTATION_V;
@@ -185,16 +175,13 @@ impl World {
             };
             self.apply_ability_stat_mod(np, shield, Some(np), Ab::TELEPORTATION, Some(buff_dur));
         }
-        true
+        WENT_OFF
     }
 
     /// E — Nature's Call: converts up to `max_treants` trees in AoE into controllable Treants.
-    pub(crate) fn cast_force_of_nature(&mut self, np: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_from, to, side)) =
-            self.validate_point_cast(np, Ab::FORCE_OF_NATURE, target, None)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_force_of_nature(&mut self, cast: CastCx) -> CastResult {
+        let (np, lvl) = (cast.caster, cast.level);
+        let (_from, to, side) = self.point_aimed(cast)?;
         let d = &FURION_FORCE_OF_NATURE_V;
         let reach = self.ability_reach(
             np,
@@ -205,7 +192,7 @@ impl World {
         let (chosen_planted, chosen_rooted, spots) =
             self.collect_trees_in_aoe(to, reach, max_treants);
         if spots.is_empty() {
-            return false;
+            return None;
         }
         self.fell_chosen_trees(np, side, chosen_planted, &chosen_rooted);
 
@@ -219,7 +206,7 @@ impl World {
         for spot in spots {
             self.spawn_treant_at(np, spot, &spec);
         }
-        true
+        WENT_OFF
     }
 
     fn collect_trees_in_aoe(
@@ -336,26 +323,21 @@ impl World {
     /// R — Wrath of Nature: global bouncing Magical strike hitting every visible enemy across
     /// the map, +10% compounding damage per bounce up to the `max_targets`-th; Scepter roots
     /// enemies hit.
-    pub(crate) fn cast_wrath_of_nature(&mut self, np: Entity, lvl: usize, target: Target) -> bool {
-        let Some(&side) = self.team.get(np) else {
-            return false;
-        };
+    pub(crate) fn cast_wrath_of_nature(&mut self, cast: CastCx) -> CastResult {
+        let (np, lvl, target) = (cast.caster, cast.level, cast.target);
+        let &side = self.team.get(np)?;
         if !self.alive(np) {
-            return false;
+            return None;
         }
         let (start_pos, first_unit, blocked) = match target {
             Target::Unit(wid) => {
-                let Some(ent) = self.of_wire(wid) else {
-                    return false;
-                };
+                let ent = self.of_wire(wid)?;
                 if !self.is_valid_wrath_target(side, ent)
                     || (!self.item_wave_c.reflecting && !self.shows(side, ent))
                 {
-                    return false;
+                    return None;
                 }
-                let Some(pos) = self.pos(ent) else {
-                    return false;
-                };
+                let pos = self.pos(ent)?;
                 let lands = self.resolve_unit_spell_target(
                     np,
                     ent,
@@ -365,7 +347,7 @@ impl World {
                 (pos, Some(ent), !lands)
             }
             Target::Pos(p) => (dotaoss_core::clamp_to_map(p), None, false),
-            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return None,
         };
 
         let d = &FURION_WRATH_OF_NATURE_V;
@@ -392,12 +374,9 @@ impl World {
             self.pass_wrath_target(&mut chain, first);
         }
         if chain.bounces_done > 0 {
-            if self.furion.wrath_chains.len() >= MAX_WRATH_CHAINS {
-                self.furion.wrath_chains.remove(0);
-            }
-            self.furion.wrath_chains.push(chain);
+            push_bounded(&mut self.furion.wrath_chains, MAX_WRATH_CHAINS, chain);
         }
-        true
+        WENT_OFF
     }
 
     fn is_valid_wrath_target(&self, side: Team, unit: Entity) -> bool {
@@ -427,12 +406,11 @@ impl World {
 
     fn strike_wrath_target(&mut self, chain: &WrathOfNatureChain, target: Entity) {
         if chain.current_damage > 0 {
-            self.push_spell_hit(
-                Some(chain.caster),
+            self.magic_hit(
+                chain.caster,
                 Ab::WRATH_OF_NATURE,
                 target,
                 chain.current_damage,
-                Dk::Magical,
             );
         }
         if chain.scepter_max_ticks > 0 {

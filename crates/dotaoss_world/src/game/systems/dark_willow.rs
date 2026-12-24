@@ -7,12 +7,14 @@ use dotaoss_core::{
     Control, Dec, ModFlags, ModifierKind, clamp_to_map, move_towards, point_ahead, rules,
 };
 use dotaoss_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, Period, RejectReason, Target, Team, Vec2,
+    AbilityId, Angle, DamageKind, EffectId, Fixed, Period, RejectReason, Team, Vec2,
 };
 
 use super::cadence::{beats, period_of, period_of_ms};
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, IdleState, RemovalReason, World};
+use crate::game::{
+    CastCx, CastResult, Entity, IdleState, RemovalReason, WENT_OFF, World, push_bounded,
+};
 use dotaoss_core::heroes::dark_willow::data::{
     DARK_WILLOW_BEDLAM_V, DARK_WILLOW_BRAMBLE_MAZE_V, DARK_WILLOW_CURSED_CROWN_V,
     DARK_WILLOW_SHADOW_REALM_V, DARK_WILLOW_TERRORIZE_V,
@@ -198,36 +200,29 @@ impl World {
                 brads: ((angle_offset_brads + step * (i as i32)) & 0xFFFF) as u16,
             };
             let pos = clamp_to_map(point_ahead(center, ang, rules::units(ring_radius)));
-            if self.dark_willow.brambles.len() >= MAX_BRAMBLES {
-                self.dark_willow.brambles.remove(0);
-            }
-            self.dark_willow.brambles.push(BrambleBush {
-                caster,
-                side,
-                pos,
-                latch_radius,
-                latch_ticks,
-                damage_per_tick: dmg_per_tick,
-                arm_left: arm_ticks(i),
-                ticks_left: duration_ticks,
-            });
+            push_bounded(
+                &mut self.dark_willow.brambles,
+                MAX_BRAMBLES,
+                BrambleBush {
+                    caster,
+                    side,
+                    pos,
+                    latch_radius,
+                    latch_ticks,
+                    damage_per_tick: dmg_per_tick,
+                    arm_left: arm_ticks(i),
+                    ticks_left: duration_ticks,
+                },
+            );
         }
     }
 
     /// Q — Bramble Maze (`dark_willow_bramble_maze`): spawns 8 bramble latches (4 inner cardinal,
     /// 4 outer diagonal) that root and deal Magical DoT to enemies stepping on them.
-    pub(crate) fn cast_bramble_maze(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_bramble_maze(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         let idx = level.min(3);
-        let Some((_from, center, _side)) =
-            self.validate_point_cast(caster, AbilityId::BRAMBLE_MAZE, target, None)
-        else {
-            return false;
-        };
+        let (_from, center, _side) = self.point_aimed(cast)?;
         let placement_range = self.lv_int(caster, &DARK_WILLOW_BRAMBLE_MAZE_V.placement_range, idx);
         let count = self
             .lv_int(caster, &DARK_WILLOW_BRAMBLE_MAZE_V.placement_count, idx)
@@ -271,15 +266,16 @@ impl World {
             duration,
             idx,
         );
-        true
+        WENT_OFF
     }
 
     /// W — Shadow Realm (`dark_willow_shadow_realm`): disjoints projectiles and grants Phased,
     /// Untargetable, bonus attack range, and ramping bonus Magical damage on attack (persists
     /// across attacks with Aghanim's Scepter).
-    pub(crate) fn cast_shadow_realm(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_shadow_realm(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         let idx = level.min(3);
         let duration = self
@@ -321,7 +317,7 @@ impl World {
             max_damage,
             max_damage_ticks: max_dmg_ticks,
         });
-        true
+        WENT_OFF
     }
 
     /// Called when `attacker` launches an attack: snapshots Shadow Realm bonus Magical damage
@@ -343,27 +339,21 @@ impl World {
             / i64::from(state.max_damage_ticks)) as i32;
         if !self.has_scepter(attacker) {
             self.dark_willow.shadow_realms.remove(pos);
-            self.remove_stat_modifiers_where(attacker, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == EffectId::SHADOW_REALM_BUFF
-            });
+            self.remove_stat_effect(
+                attacker,
+                RemovalReason::Teardown,
+                EffectId::SHADOW_REALM_BUFF,
+            );
         }
         (bonus > 0).then_some(bonus)
     }
 
     /// E — Cursed Crown (`dark_willow_cursed_crown`): places a delayed debuff that stuns the
     /// target and nearby enemies on expiry (and with Shard spawns brambles on expiry or dispel).
-    pub(crate) fn cast_cursed_crown(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
+    pub(crate) fn cast_cursed_crown(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         let idx = level.min(3);
-        let Some(uc) =
-            self.validate_unit_cast(caster, AbilityId::CURSED_CROWN, target, None, false)
-        else {
-            return false;
-        };
+        let uc = self.unit_aimed(cast)?;
         let delay = self
             .lv_ticks(caster, &DARK_WILLOW_CURSED_CROWN_V.delay, idx)
             .max(1);
@@ -408,7 +398,7 @@ impl World {
             shard_radius,
             stun_on_removal: None,
         });
-        true
+        WENT_OFF
     }
 
     pub(super) fn on_cursed_crown_removed(
@@ -478,12 +468,13 @@ impl World {
 
     /// D — Bedlam (`dark_willow_bedlam`): Jex orbits Dark Willow, rapidly zapping nearby
     /// enemies for Magical damage. Mutually exclusive with Terrorize.
-    pub(crate) fn cast_bedlam(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_bedlam(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster) {
-            return false;
+            return None;
         }
         if self.terrorize_wisp_flies(caster) {
-            return false;
+            return None;
         }
         let idx = level.min(2);
         let duration = self
@@ -536,7 +527,7 @@ impl World {
             elapsed: 0,
             duration,
         });
-        true
+        WENT_OFF
     }
 
     /// Refuses a Bedlam while the wisp is out on a Terrorize. What refuses a Terrorize while it
@@ -562,16 +553,13 @@ impl World {
     /// R — Terrorize (`dark_willow_terrorize`): sends Jex to target point, fearing enemies
     /// back toward their fountain (and dealing L25L Magical impact damage). Mutually exclusive
     /// with Bedlam.
-    pub(crate) fn cast_terrorize(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+    pub(crate) fn cast_terrorize(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
         if self.dark_willow.bedlams.iter().any(|b| b.caster == caster) {
-            return false;
+            return None;
         }
         let idx = level.min(2);
-        let Some((from, dest, team)) =
-            self.validate_point_cast(caster, AbilityId::TERRORIZE, target, None)
-        else {
-            return false;
-        };
+        let (from, dest, team) = self.point_aimed(cast)?;
         let radius = self.lv_int(caster, &DARK_WILLOW_TERRORIZE_V.destination_radius, idx);
         let fear_ticks = self
             .lv_ticks(
@@ -608,7 +596,7 @@ impl World {
             return_speed,
             returning: false,
         });
-        true
+        WENT_OFF
     }
 
     /// Advances Bramble Maze latches, Shadow Realm expiry, Cursed Crown countdowns/dispels,
@@ -771,13 +759,7 @@ impl World {
             bi += 1;
         }
         for (caster, target, damage) in bedlam_zaps {
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::BEDLAM,
-                target,
-                damage,
-                DamageKind::Magical,
-            );
+            self.magic_hit(caster, AbilityId::BEDLAM, target, damage);
         }
     }
 
@@ -813,13 +795,7 @@ impl World {
         );
         for e in enemies {
             if imp.impact_damage > 0 {
-                self.push_spell_hit(
-                    Some(imp.caster),
-                    AbilityId::TERRORIZE,
-                    e,
-                    imp.impact_damage,
-                    DamageKind::Magical,
-                );
+                self.magic_hit(imp.caster, AbilityId::TERRORIZE, e, imp.impact_damage);
             }
             self.apply_ability_stat_mod(
                 e,
