@@ -15,7 +15,8 @@ pub const HERO_DEF: HeroDef = hero_def!(registry, imported, DRAGON_BLOOD, None,)
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, BREATHE_FIRE_REDUCTION).with_stat(stats::breathe_fire_reduction),
-    effect!(dispellable_debuff, FIREBALL_BURN),
+    // Dota 7.42a (build 7029): neither a basic nor a strong dispel takes it off.
+    effect!(debuff, FIREBALL_BURN),
     EffectDef {
         inherited_by_illusions: true,
         ..effect!(buff, ELDER_DRAGON_FORM).with_stat(stats::elder_dragon_form)

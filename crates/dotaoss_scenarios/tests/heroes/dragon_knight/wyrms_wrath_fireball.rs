@@ -266,3 +266,47 @@ fn fireball_has_no_four_zone_cap() {
     s.observe(f2).has_effect(Ef::FIREBALL_BURN).assert_true();
     s.observe(f1).has_effect(Ef::FIREBALL_BURN).assert_true();
 }
+
+/// Dota 7.42a (build 7029): nothing dispels Fireball's burn, neither in the fire nor as it lingers
+/// after it, so a dispel gives no second helping of the beats whoever steps in takes at once.
+#[test]
+fn fireball_burn_outlasts_every_dispel_and_keeps_its_beat() {
+    let (mut s, [dk, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DRAGON_KNIGHT)
+            .level(10)
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(1)
+            .items(["item_heart", "item_heart", "item_guardian_greaves"])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(dk)
+        .cast_on(Ab::FIREBALL, arena_east(350))
+        .until_effect(foe, Ef::FIREBALL_BURN);
+    s.advance(0.7.s());
+    s.observe_damage_since(mark, foe)
+        .by(Ab::FIREBALL)
+        .assert_eq(3 * 31);
+    // Guardian Greaves dispels its bearer as it is used.
+    s.hero(foe).use_item("item_guardian_greaves").until_cast();
+    s.observe(foe).has_effect(Ef::FIREBALL_BURN).assert_true();
+    s.advance(1.5.s());
+    s.observe_damage_since(mark, foe)
+        .by(Ab::FIREBALL)
+        .assert_eq(6 * 31);
+
+    // Out of the fire, with what lingers still on.
+    s.hero(foe).at(arena_east(1100)).refresh_hero(true, true);
+    s.advance(300.ms());
+    s.hero(foe).use_item("item_guardian_greaves").until_cast();
+    s.advance(100.ms());
+    s.observe(foe).has_effect(Ef::FIREBALL_BURN).assert_true();
+    s.advance(2.s());
+    s.observe(foe).has_effect(Ef::FIREBALL_BURN).assert_false();
+}
