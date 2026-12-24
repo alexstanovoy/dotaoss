@@ -414,6 +414,7 @@ impl crate::ReplayRecord {
                 Some(*tick)
             }
             Self::SideFacts(facts) => Some(facts.tick),
+            Self::InferredOrders { tick, .. } | Self::Quickbuy { tick, .. } => Some(*tick),
             Self::Msg(message) => message.step_tick(),
             _ => None,
         }

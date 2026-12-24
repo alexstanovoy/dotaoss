@@ -393,6 +393,8 @@ impl ReplayPlayer {
                 | ReplayRecord::Leave { tick, .. }
                 | ReplayRecord::Camera { tick, .. }
                 | ReplayRecord::SideFacts(SideFacts { tick, .. })
+                | ReplayRecord::InferredOrders { tick, .. }
+                | ReplayRecord::Quickbuy { tick, .. }
                 | ReplayRecord::Msg(ServerMsg::Orders { tick, .. }) => Some(tick.index()),
                 ReplayRecord::Msg(ServerMsg::Tick(rec)) => Some(rec.tick.index()),
                 ReplayRecord::Msg(ServerMsg::Spectate(rec)) => Some(rec.tick.index()),
@@ -414,8 +416,10 @@ impl ReplayPlayer {
                 ReplayRecord::Orders { tick, orders } => ServerMsg::Orders { tick, orders },
                 ReplayRecord::Msg(message) => message,
                 ReplayRecord::Heard(heard) => ServerMsg::Heard(heard),
-                ReplayRecord::SideFacts(facts) => {
-                    due.push(ReplayRecord::SideFacts(facts));
+                record @ (ReplayRecord::SideFacts(_)
+                | ReplayRecord::InferredOrders { .. }
+                | ReplayRecord::Quickbuy { .. }) => {
+                    due.push(record);
                     continue;
                 }
                 ReplayRecord::Camera { tick, slot, view } => {

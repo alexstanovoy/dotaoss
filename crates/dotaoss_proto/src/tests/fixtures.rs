@@ -1351,6 +1351,24 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
                 zoom: Fixed::from_ratio(1, 2),
             },
         },
+        ReplayRecord::InferredOrders {
+            tick: Tick::new(5400),
+            orders: vec![0, 3],
+        },
+        ReplayRecord::Quickbuy {
+            tick: Tick::new(5400),
+            slot: SlotId::of::<0>(),
+            items: vec![
+                QuickbuyItem {
+                    item: ItemId(1),
+                    part_of: Some(ItemId(2)),
+                },
+                QuickbuyItem {
+                    item: ItemId(3),
+                    part_of: None,
+                },
+            ],
+        },
     ]
 }
 

@@ -155,7 +155,9 @@ pub fn message(record: ReplayRecord) -> ServerMsg {
         | ReplayRecord::SeatName { .. }
         | ReplayRecord::Camera { .. }
         | ReplayRecord::Keyframe { .. }
-        | ReplayRecord::SideFacts(_) => {
+        | ReplayRecord::SideFacts(_)
+        | ReplayRecord::InferredOrders { .. }
+        | ReplayRecord::Quickbuy { .. } => {
             panic!("a recording fact is no live message")
         }
     }

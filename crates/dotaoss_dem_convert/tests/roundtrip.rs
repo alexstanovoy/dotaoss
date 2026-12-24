@@ -574,7 +574,9 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
             ReplayRecord::Leave { .. }
             | ReplayRecord::Heard(_)
             | ReplayRecord::Camera { .. }
-            | ReplayRecord::Keyframe { .. } => {}
+            | ReplayRecord::Keyframe { .. }
+            | ReplayRecord::InferredOrders { .. }
+            | ReplayRecord::Quickbuy { .. } => {}
             ReplayRecord::SideFacts(ref facts) => {
                 assert!(!facts.is_empty());
                 pending_facts = Some(facts.tick);

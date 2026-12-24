@@ -1219,6 +1219,37 @@ pub enum ReplayRecord {
     /// each kind, the snapshot of `tick`). A reader that came through the frames before skips
     /// them; the frame's later records begin with tick `tick + 1`.
     Keyframe { tick: Tick, records: u32 },
+    /// The orders of a tick that the source of a converted recording does not tell, only what came
+    /// of them (a talent learned, an item bought through the quickbuy): their places in the
+    /// `orders` of that tick, ascending. On the record right after [`Orders`](Self::Orders), and
+    /// never written by a server, which records every order as given.
+    InferredOrders {
+        tick: Tick,
+        #[serde(
+            deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_ORDERS_TOLD }>"
+        )]
+        orders: Vec<u16>,
+    },
+    /// What a seat has in its quickbuy from this tick on, in the order it is to be bought. Like
+    /// the camera it is the player's own: it never reaches a live spectator stream, and no
+    /// server knows it.
+    Quickbuy {
+        tick: Tick,
+        slot: SlotId,
+        #[serde(
+            deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_QUICKBUY_ITEMS }>"
+        )]
+        items: Vec<QuickbuyItem>,
+    },
+}
+
+/// One item of a quickbuy (see [`ReplayRecord::Quickbuy`]).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct QuickbuyItem {
+    /// What a shop sells.
+    pub item: ItemId,
+    /// The item it is bought to build, when it is for one.
+    pub part_of: Option<ItemId>,
 }
 
 /// The facts of one tick that a side's replay needs and the snapshot of everything cannot give

@@ -154,6 +154,8 @@ limits! {
     /// Most units one tick's replay side facts give the enemy-facing ability bar of: any unit of a
     /// view may have one, each of at most [`MAX_ABILITY_SLOTS`] abilities.
     MAX_SIDE_BARS: usize = crate::game_limits::MAX_VIEW_UNITS;
+    /// Most items a seat's quickbuy holds in a recording; Dota's client shows eight or fewer.
+    MAX_QUICKBUY_ITEMS: usize = 32;
     /// Most sources a death recap lists.
     MAX_RECAP_ROWS: usize = crate::game_limits::MAX_RECAP_ROWS;
     /// Most abilities and items one row of a death recap lists.
@@ -223,6 +225,9 @@ const _: () = {
             <= MAX_DECODED_BYTES
     );
     assert!(MAX_ORDERS_TOLD * size_of::<crate::SlotOrder>() <= MAX_DECODED_BYTES);
+    // An order's place is told as a `u16`.
+    assert!(MAX_ORDERS_TOLD <= u16::MAX as usize + 1);
+    assert!(MAX_QUICKBUY_ITEMS * size_of::<crate::QuickbuyItem>() <= MAX_DECODED_BYTES);
     // The side facts of one tick are one record: both lists, every bar full, fit a frame and
     // what a reader may hold for it.
     let image = size_of::<(crate::EntityId, crate::EntityId)>();

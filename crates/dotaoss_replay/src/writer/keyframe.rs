@@ -26,6 +26,7 @@ enum Latest {
     SeatIdentity(u8),
     TimeLimit,
     Camera(u8),
+    Quickbuy(u8),
 }
 
 /// The join set, as encoded record frames.
@@ -76,6 +77,7 @@ impl Join {
                 return;
             }
             ReplayRecord::Camera { slot, .. } => Latest::Camera(slot.index()),
+            ReplayRecord::Quickbuy { slot, .. } => Latest::Quickbuy(slot.index()),
             ReplayRecord::SideFacts(facts) => {
                 self.side_facts = Some((facts.tick, frame.to_vec()));
                 return;

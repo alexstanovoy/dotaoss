@@ -866,6 +866,8 @@ variant PutTarget 2 Unit(EntityId)
 variant QueueMode 0 Now
 variant QueueMode 1 Append
 variant QueueMode 2 ReplaceQueued
+field QuickbuyItem 0 item: ItemId
+field QuickbuyItem 1 part_of: Option<ItemId>
 field RadarView 0 at: Vec2
 field RadarView 1 ticks_left: Ticks
 field RadarView 2 found: bool
@@ -967,6 +969,13 @@ field ReplayRecord::Camera 2 view: ReplayCamera
 variant ReplayRecord 7 Keyframe {}
 field ReplayRecord::Keyframe 0 tick: Tick
 field ReplayRecord::Keyframe 1 records: u32
+variant ReplayRecord 8 InferredOrders {}
+field ReplayRecord::InferredOrders 0 tick: Tick
+field ReplayRecord::InferredOrders 1 orders: Vec<u16>
+variant ReplayRecord 9 Quickbuy {}
+field ReplayRecord::Quickbuy 0 tick: Tick
+field ReplayRecord::Quickbuy 1 slot: SlotId
+field ReplayRecord::Quickbuy 2 items: Vec<QuickbuyItem>
 variant ResourceCall 0 Buyback
 variant ResourceCall 1 Glyph
 variant ResourceCall 2 Scan

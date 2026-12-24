@@ -985,7 +985,9 @@ impl SideProjector {
             ReplayRecord::Leave { .. }
             | ReplayRecord::SeatName { .. }
             | ReplayRecord::Camera { .. }
-            | ReplayRecord::Keyframe { .. } => None,
+            | ReplayRecord::Keyframe { .. }
+            | ReplayRecord::InferredOrders { .. }
+            | ReplayRecord::Quickbuy { .. } => None,
         }
     }
 
