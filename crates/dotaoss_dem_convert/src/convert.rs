@@ -61,7 +61,7 @@ use crate::ground_effects::GroundEffects;
 #[cfg(feature = "viewer")]
 use crate::highlights::{HighlightIndex, HighlightInput};
 use crate::kit::{
-    BackpackHistory, CasterFacts, DerivedUnit, ItemHistory, KitFieldCache, SourceStatFacts,
+    BackpackHistory, CasterFacts, DerivedUnit, KitFieldCache, KitHistory, SourceStatFacts,
     StatInputs, StatModifier, compute_derived_stats, fights_with_sai, read_controllable_unit_kit,
     read_courier_kit, read_hero_kit, read_item_view, resolve_item_id, rune_from_dota,
 };
@@ -2141,7 +2141,7 @@ struct Converter {
     scepter_choices: FxHashMap<SlotId, ScepterChoiceWatch>,
     // Remember per-entity visible ability ID sequence for `UnitView::ability_layout_epoch`.
     prev_ability_layout: FxHashMap<u32, (Vec<AbilityId>, u32)>,
-    item_history: ItemHistory,
+    kit_history: KitHistory,
     // Remember which items have passed through a hero's backpack (`(slot, item_ent_idx) -> true`).
     backpack_seen_items: BackpackHistory,
     // Remember active teleports from the previous tick to emit `EventKind::Teleported` diffs.
@@ -2289,7 +2289,7 @@ impl Converter {
             caster_facts: FxHashMap::default(),
             scepter_choices: FxHashMap::default(),
             prev_ability_layout: FxHashMap::default(),
-            item_history: ItemHistory::default(),
+            kit_history: KitHistory::default(),
             backpack_seen_items: FxHashMap::default(),
             prev_teleports: BTreeMap::new(),
             hero_died_at_secs: FxHashMap::default(),
@@ -3164,8 +3164,7 @@ impl Converter {
             pregame_ticks,
         );
         let raw_dotaoss_tick = game_time_to_tick(now_secs, horn_time, pregame_ticks);
-        self.item_history.pregame_since =
-            horn_time - pregame_ticks as f32 / rules::TICKS_PER_SECOND as f32;
+        self.kit_history.pregame_since = pregame_opening(horn_time, pregame_ticks);
 
         // Ensure strictly increasing tick; emit pause views on both pause entry and unpause
         // exit (matching `dotaoss_server`'s pause protocol) while preserving pause-legal orders and
@@ -4273,7 +4272,7 @@ impl Converter {
         self.combat_units.clear();
         self.abandoned_slots.clear();
         self.leaves.clear();
-        self.item_history = ItemHistory::default();
+        self.kit_history = KitHistory::default();
         self.backpack_seen_items.clear();
         self.projectiles = ProjectileTracker::new();
         self.orders.clear();
@@ -5878,6 +5877,15 @@ fn projectile_body_position(
         (pos, read_i32(entity, team_path.as_ref()))
     };
     Some((pos, team.and_then(team_from_dota).unwrap_or(Team::Neutral)))
+}
+
+/// The game time the pregame opens at.
+#[allow(
+    clippy::float_arithmetic,
+    reason = "Source 2 GameTime_t stamps are binary32"
+)]
+fn pregame_opening(horn_time: f32, pregame_ticks: u32) -> f32 {
+    horn_time - pregame_ticks as f32 / rules::TICKS_PER_SECOND as f32
 }
 
 fn projectile_launch_hint<'a>(

@@ -700,7 +700,7 @@ impl Converter {
                     &mut self.kit_cache,
                     now_secs,
                     &pid_lookup,
-                    &mut self.item_history,
+                    &mut self.kit_history,
                     &mut self.backpack_seen_items,
                 );
                 self.stats.items_mapped += kit_snap.items_mapped;
@@ -800,7 +800,7 @@ impl Converter {
                     &mut self.kit_cache,
                     now_secs,
                     &pid_lookup,
-                    &mut self.item_history,
+                    &mut self.kit_history,
                 );
                 self.stats.items_mapped += ckit.items_mapped;
                 self.stats.items_unmapped += ckit.items_unmapped;
@@ -1280,7 +1280,7 @@ impl Converter {
                 &mut self.kit_cache,
                 now_secs,
                 &pid_lookup,
-                &mut self.item_history,
+                &mut self.kit_history,
                 &mut self.backpack_seen_items,
             );
             self.stats.items_mapped += kit_snap.items_mapped;
@@ -1376,7 +1376,7 @@ impl Converter {
                 &mut self.kit_cache,
                 now_secs,
                 &pid_lookup,
-                &mut self.item_history,
+                &mut self.kit_history,
                 &mut self.backpack_seen_items,
             );
             self.stats.items_mapped += kit_snap.items_mapped;
@@ -1445,7 +1445,7 @@ impl Converter {
                 &mut self.kit_cache,
                 now_secs,
                 &pid_lookup,
-                &mut self.item_history,
+                &mut self.kit_history,
             );
             self.stats.items_mapped += ckit.items_mapped;
             self.stats.items_unmapped += ckit.items_unmapped;
@@ -1499,7 +1499,7 @@ impl Converter {
                 &mut self.kit_cache,
                 now_secs,
                 &pid_lookup,
-                &mut self.item_history,
+                &mut self.kit_history,
             );
             self.stats.items_mapped += ukit.items_mapped;
             self.stats.items_unmapped += ukit.items_unmapped;
@@ -1556,7 +1556,7 @@ impl Converter {
                     SlotId::UNOWNED,
                     now_secs,
                     &pid_lookup,
-                    &mut self.item_history,
+                    &mut self.kit_history,
                 ) {
                     rosh_items[slot_idx] = Some(view);
                     self.stats.items_mapped += 1;

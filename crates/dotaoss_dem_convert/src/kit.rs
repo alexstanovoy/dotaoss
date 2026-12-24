@@ -369,13 +369,76 @@ fn resolve_ability_key_in<'a>(
     entity_name_in(entity, paths.name_idx.as_ref(), entity_names)
 }
 
-/// What an item's entity alone does not tell.
+/// What the entity of an item or an ability alone does not tell.
 #[derive(Default)]
-pub(crate) struct ItemHistory {
+pub(crate) struct KitHistory {
     /// The rune each Bottle, by its entity's index, was seen to hold and since when.
     pub(crate) runes_bottled: FxHashMap<u32, (RuneKind, f32)>,
     /// When the pregame began.
     pub(crate) pregame_since: f32,
+    countdowns: FxHashMap<(Handle, Counted), Countdown>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Counted {
+    Cooldown,
+    ChargeRestore,
+}
+
+/// A countdown as its entity told it: Dota takes a tenth of a second off every third tick, and a
+/// replay shows every other tick, so the time told stands behind by up to two.
+#[derive(Clone, Copy)]
+struct Countdown {
+    /// The ticks last told, and the tick that first told them.
+    told: u32,
+    since: u32,
+    ends: u32,
+}
+
+/// How far behind the time told may stand.
+const COUNTDOWN_LAG: u32 = 2;
+
+/// Countdowns remembered before those that have stopped are forgotten.
+const MAX_COUNTDOWNS: usize = 4_096;
+
+impl KitHistory {
+    /// The ticks a countdown of `entity` has left at `now`, of the seconds its entity tells.
+    fn ticks_left(
+        &mut self,
+        entity: &Entity,
+        counted: Counted,
+        seconds: Option<&FieldPath>,
+        now_secs: f32,
+    ) -> u32 {
+        let told = read_f32(entity, seconds).map_or(0, secs_to_ticks);
+        self.run_down((entity.handle(), counted), told, secs_to_ticks(now_secs))
+    }
+
+    fn run_down(&mut self, key: (Handle, Counted), told: u32, now: u32) -> u32 {
+        if told == 0 {
+            self.countdowns.remove(&key);
+            return 0;
+        }
+        if self.countdowns.len() >= MAX_COUNTDOWNS {
+            self.countdowns
+                .retain(|_, held| now.saturating_sub(held.since) <= COUNTDOWN_LAG);
+        }
+        let first = Countdown {
+            told,
+            since: now,
+            ends: now + told,
+        };
+        let held = self.countdowns.entry(key).or_insert(first);
+        if held.told != told {
+            let goes_on = (held.ends..=held.ends + COUNTDOWN_LAG).contains(&first.ends);
+            let ends = if goes_on { held.ends } else { first.ends };
+            *held = Countdown { ends, ..first };
+        } else if now.saturating_sub(held.since) > COUNTDOWN_LAG {
+            // It stands still.
+            return told;
+        }
+        held.ends.saturating_sub(now).clamp(1, told)
+    }
 }
 
 /// Builds an [`ItemView`] from a Source 2 item entity.
@@ -388,7 +451,7 @@ pub(crate) fn read_item_view(
     default_owner: SlotId,
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
-    history: &mut ItemHistory,
+    history: &mut KitHistory,
 ) -> Option<ItemView> {
     read_item_view_in(
         item_entity,
@@ -411,15 +474,15 @@ fn read_item_view_in(
     default_owner: SlotId,
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
-    history: &mut ItemHistory,
+    history: &mut KitHistory,
 ) -> Option<ItemView> {
     let id = resolve_item_id_in(item_entity, item_paths, entities, entity_names)?;
     let def = dotaoss_core::item_def(id)?;
     let level = read_u32(item_entity, item_paths.level.as_ref())
         .unwrap_or(1)
         .clamp(1, u32::from(u8::MAX)) as u8;
-    let cooldown_left =
-        read_f32(item_entity, item_paths.cooldown.as_ref()).map_or(0, secs_to_ticks);
+    let cooldown = item_paths.cooldown.as_ref();
+    let cooldown_left = history.ticks_left(item_entity, Counted::Cooldown, cooldown, now_secs);
     let enable_mute = read_f32(item_entity, item_paths.enable_time.as_ref())
         .map_or(0, |t| deadline_to_ticks_left(t, now_secs));
     let explicit_mute =
@@ -1074,7 +1137,7 @@ pub(crate) fn read_hero_kit(
     cache: &mut KitFieldCache,
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
-    history: &mut ItemHistory,
+    history: &mut KitHistory,
     backpack_seen_items: &mut BackpackHistory,
 ) -> HeroKitSnapshot {
     let cat = catalogue();
@@ -1178,7 +1241,8 @@ pub(crate) fn read_hero_kit(
             base_max
         }
         .max(level);
-        let cooldown_left = read_f32(ab_ent, ab_paths.cooldown.as_ref()).map_or(0, secs_to_ticks);
+        let cooldown = ab_paths.cooldown.as_ref();
+        let cooldown_left = history.ticks_left(ab_ent, Counted::Cooldown, cooldown, now_secs);
         let mut mana_cost = read_i32(ab_ent, ab_paths.mana_cost.as_ref()).unwrap_or_else(|| {
             ab_def
                 .and_then(|d| {
@@ -1212,8 +1276,9 @@ pub(crate) fn read_hero_kit(
         let charges = read_u32(ab_ent, ab_paths.charges.as_ref())
             .unwrap_or(0)
             .min(u32::from(u8::MAX)) as u8;
+        let restore = ab_paths.charge_restore.as_ref();
         let charge_restore_left =
-            read_f32(ab_ent, ab_paths.charge_restore.as_ref()).map_or(0, secs_to_ticks);
+            history.ticks_left(ab_ent, Counted::ChargeRestore, restore, now_secs);
         let learnable = Some(compute_ability_learnable(
             ab_id,
             level,
@@ -1601,7 +1666,7 @@ pub(crate) fn read_courier_kit(
     cache: &mut KitFieldCache,
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
-    history: &mut ItemHistory,
+    history: &mut KitHistory,
 ) -> UnitKitSnapshot {
     let cat = catalogue();
     let mut by_canonical: FxHashMap<AbilityId, (u32, AbilityView)> = FxHashMap::default();
@@ -1653,7 +1718,8 @@ pub(crate) fn read_courier_kit(
             .clamp(0, u32::from(u8::MAX)) as u8;
         let ab_def = dotaoss_core::ability_def(ab_id);
         let max_level = ab_def.map_or(1, |d| d.max_level).max(level);
-        let cooldown_left = read_f32(ab_ent, ab_paths.cooldown.as_ref()).map_or(0, secs_to_ticks);
+        let cooldown = ab_paths.cooldown.as_ref();
+        let cooldown_left = history.ticks_left(ab_ent, Counted::Cooldown, cooldown, now_secs);
         let mana_cost = read_i32(ab_ent, ab_paths.mana_cost.as_ref()).unwrap_or(0);
         let range = ab_def.map_or(0, |d| d.range);
         let aim = ab_def.map_or(dotaoss_proto::Aim::Own, |d| d.aim);
@@ -1791,7 +1857,7 @@ pub(crate) fn read_controllable_unit_kit(
     cache: &mut KitFieldCache,
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
-    history: &mut ItemHistory,
+    history: &mut KitHistory,
 ) -> UnitKitSnapshot {
     let cat = catalogue();
     let mut abilities = Vec::new();
@@ -1832,7 +1898,8 @@ pub(crate) fn read_controllable_unit_kit(
             .min(u32::from(u8::MAX)) as u8;
         let ab_def = dotaoss_core::ability_def(ab_id);
         let max_level = ab_def.map_or(4, |d| d.max_level).max(level);
-        let cooldown_left = read_f32(ab_ent, ab_paths.cooldown.as_ref()).map_or(0, secs_to_ticks);
+        let cooldown = ab_paths.cooldown.as_ref();
+        let cooldown_left = history.ticks_left(ab_ent, Counted::Cooldown, cooldown, now_secs);
         let mana_cost = read_i32(ab_ent, ab_paths.mana_cost.as_ref()).unwrap_or(0);
         let range = ab_def.map_or(0, |d| d.range);
         let unlisted = match key {
@@ -1848,8 +1915,9 @@ pub(crate) fn read_controllable_unit_kit(
         let charges = read_u32(ab_ent, ab_paths.charges.as_ref())
             .unwrap_or(0)
             .min(u32::from(u8::MAX)) as u8;
+        let restore = ab_paths.charge_restore.as_ref();
         let charge_restore_left =
-            read_f32(ab_ent, ab_paths.charge_restore.as_ref()).map_or(0, secs_to_ticks);
+            history.ticks_left(ab_ent, Counted::ChargeRestore, restore, now_secs);
 
         let s2_activated = read_bool(ab_ent, ab_paths.activated.as_ref()).unwrap_or(true);
         let view = AbilityView {
@@ -8007,6 +8075,36 @@ pub(crate) mod tests {
         let stats = compute_derived_stats(inputs, &[innate]);
         assert_eq!(stats.move_speed, Fixed::from_int(297));
         assert_eq!(stats.attack_range, Fixed::from_int(370));
+    }
+
+    #[test]
+    fn a_countdown_told_every_third_tick_runs_down_by_every_tick() {
+        let mut history = KitHistory::default();
+        let key = (Handle::new(40, 1), Counted::Cooldown);
+        // Refreshed at 3, 6, 9…: at 8 the entity still tells what it told at 6.
+        let told = [450, 450, 447, 444, 444, 441, 438];
+        let left: Vec<u32> = (0..)
+            .step_by(2)
+            .zip(told)
+            .map(|(now, told)| history.run_down(key, told, now))
+            .collect();
+        assert_eq!(left, [450, 448, 446, 444, 442, 440, 438]);
+
+        assert_eq!(history.run_down(key, 300, 14), 300, "cut short");
+        assert_eq!(history.run_down(key, 450, 16), 450, "cast anew");
+        assert_eq!(history.run_down(key, 0, 18), 0);
+    }
+
+    #[test]
+    fn a_countdown_that_stands_still_is_told_as_it_stands() {
+        let mut history = KitHistory::default();
+        let key = (Handle::new(40, 1), Counted::ChargeRestore);
+        history.run_down(key, 90, 10);
+        for now in [14, 16, 200] {
+            assert_eq!(history.run_down(key, 90, now), 90);
+        }
+        assert_eq!(history.run_down(key, 1, 300), 1);
+        assert_eq!(history.run_down(key, 1, 302), 1, "not over before it is");
     }
 
     #[test]
