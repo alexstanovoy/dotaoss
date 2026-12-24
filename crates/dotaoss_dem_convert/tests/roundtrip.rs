@@ -61,7 +61,8 @@ fn only_a_demo_tells(record: &dotaoss_replay::meta::MetaRecord) -> bool {
 /// 4. `dotaoss_replay::trailer::find` + `dotaoss_replay::meta::decode` + `meta_of_replay` agreement
 /// 5. Honest per-team `seen_by` visibility (neither trivially all-true nor all-false)
 /// 6. Non-empty real player orders (`ReplayRecord::Orders`)
-fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
+/// 7. As many trees as stood on the map of the replay's build
+fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, trees: usize) {
     let mut decoded = UnpackedReplay::new(File::open(drp_path).expect("open drp"));
     let mut reader = FrameReader::new();
     let mut chunk = vec![0; 64 * 1024];
@@ -147,7 +148,7 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
                     ServerMsg::MatchStart { info } => {
                         assert_eq!(info.map, dotaoss_core::DOTA_ID);
                         assert_eq!(info.picks.len(), 10, "5v5 replay must have 10 picks");
-                        assert_eq!(info.trees.len(), 2394);
+                        assert_eq!(info.trees.len(), trees);
                         assert_eq!(info.terrain_cells, 288);
                         let statics =
                             MatchStatic::new(info).expect("MatchStatic::new must accept MatchInfo");
@@ -1184,6 +1185,15 @@ fn convert_reader_error_leaves_no_partial_drp_or_meta_file() {
     std::fs::remove_dir_all(&dir).expect("remove temp dir");
 }
 
+/// The trees on the map of a build, by the number its replay headers carry.
+fn trees_of_build(header_build: i32) -> usize {
+    match header_build {
+        10_982 => 2_394,
+        10_996 => 2_405,
+        _ => panic!("no map known for demo header build {header_build}"),
+    }
+}
+
 struct AuditDirectory(PathBuf);
 
 impl Drop for AuditDirectory {
@@ -1894,8 +1904,10 @@ fn real_dem_end_to_end_roundtrip_and_determinism() {
         write_meta: true,
         ..BatchOptions::default()
     };
+    let mut trees = Vec::new();
     for run in [&first, &second] {
         let report = convert_batch(run, &options).expect("batch conversion");
+        trees.clear();
         assert_eq!(
             report.failed,
             0,
@@ -1919,10 +1931,11 @@ fn real_dem_end_to_end_roundtrip_and_determinism() {
                 "conversion match={} demo_build={} snapshots={} leaves={}",
                 stats.match_id, stats.build_num, stats.snapshots_emitted, stats.leaves_emitted
             );
+            trees.push(trees_of_build(stats.build_num));
         }
     }
 
-    for ((_, first), (_, second)) in first.iter().zip(&second) {
+    for (((_, first), (_, second)), trees) in first.iter().zip(&second).zip(trees) {
         for ext in ["drp", "meta"] {
             let a = sha256(&first.with_extension(ext));
             let b = sha256(&second.with_extension(ext));
@@ -1932,7 +1945,7 @@ fn real_dem_end_to_end_roundtrip_and_determinism() {
             );
             assert_eq!(a, b, "nondeterministic {ext} for {first:?}");
         }
-        validate_drp_end_to_end(first, Some(&first.with_extension("meta")));
+        validate_drp_end_to_end(first, Some(&first.with_extension("meta")), trees);
     }
 }
 
