@@ -2407,6 +2407,11 @@ impl Converter {
                     caster: modifier
                         .caster_handle
                         .and_then(|caster| self.facts_of_caster(env.entities, caster)),
+                    laid_by_summon: modifier
+                        .caster_handle
+                        .and_then(|caster| env.entities.by_handle(Handle::from_raw(caster)))
+                        .and_then(|caster| self.layouts.get(&caster.class_id()))
+                        .is_some_and(|layout| !matches!(layout.kind, ClassKind::Hero(_))),
                     brew_stance,
                     orb_levels: name
                         .starts_with("modifier_invoker_")

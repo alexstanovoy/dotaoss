@@ -2261,6 +2261,8 @@ pub(crate) struct StatModifier<'a> {
     pub source_tower_tier: Option<usize>,
     /// What the hero that put it on brings to its values.
     pub caster: Option<CasterFacts>,
+    /// Whether a summon of that hero's put it on, and not the hero.
+    pub laid_by_summon: bool,
     pub tether_caster: Option<dotaoss_proto::EntityId>,
     pub self_cast: bool,
     pub caster_ability_rank: Option<u8>,
@@ -2284,6 +2286,7 @@ pub(crate) struct StatModifier<'a> {
 /// speed, a base range), a number the replay holds otherwise than the table reads it, or has no
 /// effect of its own to name.
 const HAND_LISTED: &[&str] = &[
+    "modifier_muerta_dead_shot_fear",
     "modifier_death_prophet_spirit_siphon",
     "modifier_death_prophet_spirit_siphon_slow",
     "modifier_queenofpain_shadow_strike_buff",
@@ -2524,6 +2527,9 @@ fn stat_effect(modifier: &StatModifier<'_>) -> Option<EffectId> {
         "modifier_invoker_quas_intrinsic"
         | "modifier_invoker_wex_intrinsic"
         | "modifier_invoker_exort_intrinsic" => return None,
+        // It counts the others, which slow one by one.
+        "modifier_furion_curse_of_the_forest" => return None,
+        "modifier_furion_curse_of_the_forest_instance" => "modifier_furion_curse_of_the_forest",
         // It hides him by a tree from its first stack on, and speeds him up with the second.
         "modifier_treant_natures_guise_tree_walking" if modifier.stacks < 2 => return None,
         name => name,
@@ -2668,19 +2674,18 @@ fn in_known_form<'a>(
             laying.with_form(SpiritLinkForm::Druid),
             laying.with_form(SpiritLinkForm::Bear),
         ),
-        // Only of a hero does the replay tell what it brings to a cast: the bear is none.
         EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR => of_side(
             laying.with_form(SavageRoarForm::ShardHaste),
             either(
-                modifier.caster.is_some(),
-                laying.with_form(SavageRoarForm::DruidFear),
+                modifier.laid_by_summon,
                 laying.with_form(SavageRoarForm::BearFear),
+                laying.with_form(SavageRoarForm::DruidFear),
             ),
         ),
         EffectId::CURSE_OF_THE_FOREST => either(
-            modifier.caster.is_some(),
-            laying.with_form(CurseForm::Prophet),
+            modifier.laid_by_summon,
             laying.with_form(CurseForm::Treant),
+            laying.with_form(CurseForm::Prophet),
         ),
         EffectId::CLINKZ_STRAFE => {
             let clinkz = laying.with_form(StrafeForm::Clinkz);
@@ -2859,7 +2864,9 @@ impl ActiveStats {
                 StackPolicy::Multiple | StackPolicy::PerSource | StackPolicy::PerInflictor
             ) && !is_an_orb(row.id)
                 // Dota lays one for each blow, where DotaOSS counts the blows.
-                && row.id != EffectId::TOMBSTONE_ZOMBIE_DEATHLUST;
+                && row.id != EffectId::TOMBSTONE_ZOMBIE_DEATHLUST
+                // The druid and his bear roar together, and each hastens whom it frightens.
+                && row.id != EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR;
             if alone && self.applied.contains(&row.id) {
                 return;
             }
@@ -3732,6 +3739,7 @@ impl ActiveStats {
             "modifier_fountain_aura_buff" if context.kind == UnitKind::Courier => {
                 self.floor = self.floor.max(rules::COURIER_FOUNTAIN_SPEED)
             }
+            "modifier_muerta_dead_shot_fear" => self.unslowable = true,
             "modifier_rune_haste" | "modifier_centaur_stampede" => {
                 self.floor = self.floor.max(dotaoss_core::HASTE_RUNE_SPEED);
                 self.unslowable = true;
@@ -7767,6 +7775,66 @@ mod tests {
         let talents = talent_named(HeroId::QUEEN_OF_PAIN, talent);
         assert_eq!(attack_speed_gained(buff, queen(talents)), 35);
         assert_eq!(attack_speed_gained(buff, queen(Talents::default())), 0);
+    }
+
+    /// The speed of a hero of 300 with these modifiers on it.
+    fn move_speed_under(modifiers: &[StatModifier<'_>]) -> i32 {
+        let mut inputs = stat_inputs(HeroId::LINA.into());
+        inputs.base_ms_s2 = 300;
+        compute_derived_stats(inputs, modifiers).move_speed.to_int()
+    }
+
+    /// One modifier a hero laid, or a summon of that hero's.
+    fn laid_by(hero: HeroId, summon: bool, name: &'static str) -> StatModifier<'static> {
+        StatModifier {
+            name,
+            level: 1,
+            caster: Some(CasterFacts {
+                hero,
+                talents: Talents::default(),
+                level: 25,
+                scepter: false,
+                shard: true,
+            }),
+            laid_by_summon: summon,
+            ..StatModifier::default()
+        }
+    }
+
+    #[test]
+    fn a_curse_of_the_forest_slows_once_for_each_that_lays_it() {
+        let of = |summon, name| laid_by(HeroId::FURION, summon, name);
+        // Dota also lays one modifier that counts the others, whoever laid them.
+        let count = of(false, "modifier_furion_curse_of_the_forest");
+        let prophets = of(false, "modifier_furion_curse_of_the_forest_instance");
+        let treants = of(true, "modifier_furion_curse_of_the_forest_instance");
+        assert_eq!(move_speed_under(&[count]), 300);
+        assert_eq!(move_speed_under(&[count, prophets]), 270);
+        assert_eq!(move_speed_under(&[count, treants]), 285);
+        assert_eq!(move_speed_under(&[count, treants, treants, prophets]), 240);
+    }
+
+    #[test]
+    fn the_roars_of_a_druid_and_his_bear_add_up_on_whom_they_frighten() {
+        let roar = |summon| {
+            let name = "modifier_lone_druid_savage_roar";
+            StatModifier {
+                caster_team_is_enemy: true,
+                ..laid_by(HeroId::LONE_DRUID, summon, name)
+            }
+        };
+        assert_eq!(move_speed_under(&[roar(false)]), 360);
+        assert_eq!(move_speed_under(&[roar(true)]), 360);
+        assert_eq!(move_speed_under(&[roar(false), roar(true)]), 420);
+    }
+
+    #[test]
+    fn nothing_slows_whom_a_dead_shot_frightens() {
+        let by_muerta = |name| laid_by(HeroId::MUERTA, false, name);
+        let slow = by_muerta("modifier_muerta_the_calling_aura_slow");
+        let fear = by_muerta("modifier_muerta_dead_shot_fear");
+        assert!(move_speed_under(&[slow]) < 300);
+        assert_eq!(move_speed_under(&[slow, fear]), 300);
     }
 
     #[test]
