@@ -1,14 +1,12 @@
 //! Axe's abilities: Berserker's Call, Battle Hunger, Counter Helix, Culling Blade,
 //! and innate One Man Army.
 
-use dotaoss_core::{ModifierKind, Talent, facing_gap, facing_towards, kind_def, rules};
+use dotaoss_core::heroes::axe::stats;
+use dotaoss_core::{ModifierKind, Talent, kind_def, rules};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, UnitKind};
 
 use crate::engine::Entity;
 use crate::game::{CastCx, CastResult, CooldownAdjust, Radius, WENT_OFF, World};
-
-/// Quarter-turn in brads (`90°` out of `65536 = 360°`).
-const QUARTER_TURN_BRADS: u16 = 16_384;
 
 struct HeroPositions {
     inline: [Option<(Entity, dotaoss_proto::Team, dotaoss_proto::Vec2)>; 16],
@@ -67,14 +65,11 @@ impl World {
         );
         let duration =
             dotaoss_core::ability_rank_value(&rules::BERSERKERS_CALL_DURATION_TICKS, level);
-        let armor = self
-            .talented(caster, rules::BERSERKERS_CALL_ARMOR_VALUE, level)
-            .trunc();
         self.lay_mod(
             caster,
             crate::game::StatBuff {
                 effect: EffectId::BERSERKERS_CALL_ARMOR,
-                buff: dotaoss_core::Buff::flat(&[(dotaoss_core::Stat::Armor, armor)]),
+                buff: self.laid_buff(stats::berserkers_call_armor_buff, caster, level, 1),
                 undispellable: false,
             },
             caster,
@@ -125,8 +120,8 @@ impl World {
         let dps = self
             .talented(caster, rules::BATTLE_HUNGER_DPS_VALUE, level)
             .trunc();
-        let slow_pct =
-            dotaoss_core::ability_rank_value(&rules::BATTLE_HUNGER_SLOW_PCT, level) as u8;
+        let slow = self.laid_stat(EffectId::BATTLE_HUNGER, caster, level).delta;
+        let slow_pct = (-slow.move_speed_bp / 100) as u8;
         let facing_away = self.is_facing_away(victim, caster);
         let stacks_independently = self.has_shard(caster);
         self.lay_stat_mod(
@@ -150,8 +145,7 @@ impl World {
         let (Some(vt), Some(at)) = (self.transform.get(victim), self.transform.get(axe)) else {
             return false;
         };
-        vt.pos != at.pos
-            && facing_gap(vt.facing, facing_towards(vt.pos, at.pos)) > QUARTER_TURN_BRADS
+        dotaoss_core::heroes::axe::faces_away(vt.pos, vt.facing, at.pos)
     }
 
     /// Removes all Battle Hunger instances from `killer` when it kills any unit or building.
@@ -200,23 +194,18 @@ impl World {
                 }
             }
         }
-        let per_unit = if has_talent {
-            self.talented(axe, rules::BATTLE_HUNGER_SPEED_BONUS_VALUE, 0)
-                .trunc()
-                .max(0) as u32
+        let hungry = if has_talent {
+            affected.min(u32::from(u16::MAX)) as u16
         } else {
             0
         };
-        let total = affected.saturating_mul(per_unit).min(u32::from(u16::MAX)) as u16;
-        if total > 0 {
+        let haste = self.laid_buff(stats::battle_hunger_self_buff, axe, 0, hungry);
+        if haste.get(dotaoss_core::Stat::MovePct, 1) > 0 {
             self.apply_ability_mod(
                 axe,
                 crate::game::StatBuff {
                     effect: EffectId::BATTLE_HUNGER_SELF_MOVESPEED,
-                    buff: dotaoss_core::Buff::flat(&[(
-                        dotaoss_core::Stat::MovePct,
-                        i32::from(total),
-                    )]),
+                    buff: haste,
                     undispellable: false,
                 },
                 Some(axe),
@@ -438,8 +427,7 @@ impl World {
                 AbilityId::CULLING_BLADE,
                 rules::CULLING_BLADE_SPEED_AOE,
             );
-            let armor = rules::CULLING_BLADE_ARMOR_BONUS[level];
-            let move_pct = rules::CULLING_BLADE_SPEED_BONUS_PCT as u8;
+            let boost = self.laid_buff(stats::culling_blade_boost_buff, caster, level, 1);
             let duration = self
                 .talented(caster, rules::CULLING_BLADE_SPEED_DURATION_VALUE, level)
                 .secs()
@@ -467,10 +455,7 @@ impl World {
                     ally,
                     crate::game::StatBuff {
                         effect: EffectId::CULLING_BLADE_BOOST,
-                        buff: dotaoss_core::Buff::flat(&[
-                            (dotaoss_core::Stat::Armor, armor),
-                            (dotaoss_core::Stat::MovePct, i32::from(move_pct)),
-                        ]),
+                        buff: boost,
                         undispellable: false,
                     },
                     caster,

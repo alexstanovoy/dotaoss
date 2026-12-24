@@ -15,10 +15,11 @@ use dotaoss_core::heroes::dragon_knight::data::{
 use dotaoss_core::heroes::earth_spirit::data::EARTH_SPIRIT_STONE_CALLER_V;
 use dotaoss_core::heroes::elder_titan::data::ELDER_TITAN_MOMENTUM_V;
 use dotaoss_core::heroes::huskar::data::HUSKAR_BERSERKERS_BLOOD_V as BERSERKERS_BLOOD_V;
+use dotaoss_core::heroes::huskar::stats::berserkers_blood;
 use dotaoss_core::heroes::keeper_of_the_light::data::KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V;
 use dotaoss_core::heroes::largo::data::LARGO_SONG_DOUBLE_TIME_V;
 use dotaoss_core::heroes::leshrac::data::LESHRAC_DEFILEMENT_V as DEFILEMENT_V;
-use dotaoss_core::heroes::life_stealer::data::LIFE_STEALER_GHOUL_FRENZY_V;
+use dotaoss_core::heroes::life_stealer::stats::ghoul_frenzy_attack_speed;
 use dotaoss_core::heroes::lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL_V;
 use dotaoss_core::heroes::luna::data::LUNA_LUNAR_BLESSING_V;
 use dotaoss_core::heroes::magnataur::data::{MAGNATAUR_EMPOWER_V, MAGNATAUR_SOLID_CORE_V};
@@ -37,6 +38,7 @@ use dotaoss_core::heroes::phantom_assassin::data::PHANTOM_ASSASSIN_IMMATERIAL_V 
 use dotaoss_core::heroes::primal_beast::data::PRIMAL_BEAST_COLOSSAL_V as COLOSSAL_V;
 use dotaoss_core::heroes::pugna::data::PUGNA_OBLIVION_SAVANT_V;
 use dotaoss_core::heroes::rattletrap::data::{RATTLETRAP_JETPACK_V, RATTLETRAP_OVERCLOCKING_V};
+use dotaoss_core::heroes::shadow_fiend::stats::feasting;
 use dotaoss_core::heroes::techies::data::TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V;
 use dotaoss_core::heroes::templar_assassin::data::{
     TEMPLAR_ASSASSIN_PSI_BLADES_V, TEMPLAR_ASSASSIN_REFRACTION_V,
@@ -51,7 +53,7 @@ use dotaoss_core::heroes::troll_warlord::data::{
 use dotaoss_core::heroes::undying::data::UNDYING_FLESH_GOLEM_V;
 use dotaoss_core::heroes::ursa::data::URSA_MAUL_V;
 use dotaoss_core::heroes::visage::data::VISAGE_SUMMON_FAMILIARS_V;
-use dotaoss_core::heroes::void_spirit::data::VOID_SPIRIT_INTRINSIC_EDGE_V;
+use dotaoss_core::heroes::void_spirit::stats::intrinsic_edge;
 use dotaoss_core::heroes::warlock::data::WARLOCK_RAIN_OF_CHAOS_V;
 use dotaoss_core::heroes::winter_wyvern::data::WINTER_WYVERN_ARCTIC_BURN_V;
 use dotaoss_core::heroes::wisp::data::WISP_EQUILIBRIUM_V as EQUILIBRIUM_V;
@@ -59,9 +61,8 @@ use dotaoss_core::heroes::wraith_king::data::SKELETON_KING_VAMPIRIC_SPIRIT_V as 
 use dotaoss_core::passive_policy::{IllusionPolicy, illusion_policy, is_breakable};
 use dotaoss_core::{
     ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff, Carried, Growth, MagicResist, ModifierKind,
-    Odds, Regen, Stat, StatTalent, Talent, UnitDef, ability_rank_value, agility_armor,
-    agility_attack_speed, cut_rate, fixed, item_def, rules, scaled_primary_damage, soul_damage,
-    stat_talent,
+    Odds, Regen, Stat, StatTalent, Talent, UnitDef, agility_armor, agility_attack_speed, cut_rate,
+    fixed, item_def, rules, scaled_primary_damage, soul_damage, stat_talent,
 };
 use dotaoss_proto::{AbilityId, Attributes, EffectId, Fixed, ItemId, TalentSlot};
 
@@ -1436,7 +1437,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
             && self.now.max_hp > Fixed::ZERO
         {
             let idx = usize::from(slot.level - 1);
-            let bb = BERSERKERS_BLOOD_V;
             let hp_now = self
                 .cx
                 .health
@@ -1444,33 +1444,19 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 .map_or(self.now.max_hp, |h| {
                     h.hp.clamp(Fixed::ZERO, self.now.max_hp)
                 });
-            let thresh_pct = book
-                .lv_talented(&bb.hp_threshold_max, idx)
-                .trunc()
-                .clamp(0, 99);
-            let missing_raw = (self.now.max_hp.raw - hp_now.raw).max(0);
-            let denom_raw =
-                (i64::from(self.now.max_hp.raw) * i64::from(100 - thresh_pct) / 100).max(1);
-            let ratio_bp = dotaoss_core::heroes::huskar::berserkers_blood_scale_bp(
-                i64::from(missing_raw),
-                denom_raw,
-            );
-            let max_as = book.lv_talented(&bb.maximum_attack_speed, idx).trunc();
-            self.now.attack_speed += Fixed::from_ratio(
-                (i64::from(max_as) * ratio_bp).clamp(0, i64::from(i32::MAX)) as i32,
-                10_000,
-            );
-            let max_mr_pct = book.lv_talented(&bb.maximum_magic_resist, idx).trunc();
-            let mr_bp = (i64::from(max_mr_pct) * i64::from(rules::NOMINAL_BP) / 100 * ratio_bp
-                / 10_000)
-                .clamp(0, i64::from(rules::NOMINAL_BP)) as i32;
-            if mr_bp > 0 {
-                add_magic_resistance(&mut self.now, mr_bp, false);
+            let blood = berserkers_blood(hp_now, self.now.max_hp, |value| {
+                book.lv_talented(value, idx)
+            });
+            self.now.attack_speed += blood.attack_speed;
+            if blood.magic_resist_bp > 0 {
+                add_magic_resistance(&mut self.now, blood.magic_resist_bp, false);
             }
-            let max_regen_pct = book.lv_talented(&bb.maximum_health_regen, idx).trunc();
+            let max_regen_pct = book
+                .lv_talented(&BERSERKERS_BLOOD_V.maximum_health_regen, idx)
+                .trunc();
             let per_sec_raw =
                 i64::from(self.now.attributes.strength.raw) * i64::from(max_regen_pct) / 100
-                    * ratio_bp
+                    * blood.share_bp
                     / 10_000;
             berserkers_hp_regen_per_tick = Fixed {
                 raw: (per_sec_raw / i64::from(rules::TICKS_PER_SECOND))
@@ -1957,13 +1943,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         // Lifestealer's Ghoul Frenzy innate: level-scaling attack speed only (0% passive MS in 7.42a).
         if !self.broken && !self.illusion && self.ranks.learned(AbilityId::GHOUL_FRENZY).is_some() {
             let hero_lvl = self.cx.level.get(self.entity).map_or(1, |l| l.0);
-            let as_milli = eval_hero_level_milli(
-                LIFE_STEALER_GHOUL_FRENZY_V.attack_speed_bonus.value,
-                hero_lvl,
-                None,
-                false,
-            );
-            self.now.attack_speed += Fixed::from_int(as_milli / 1000);
+            self.now.attack_speed += Fixed::from_int(ghoul_frenzy_attack_speed(hero_lvl));
         }
         if let Some(on_it) = self.modifiers {
             for held in on_it.active() {
@@ -3257,11 +3237,12 @@ fn add_feast(now: &mut Stats, pace: &mut Pace, on_it: &Modifiers, book: Option<&
     }) else {
         return;
     };
-    now.attack_speed += Fixed::from_int(ability_rank_value(&rules::FEAST_ATTACK_SPEED, level));
+    let feast = feasting(&dotaoss_core::Laying::unbonused(level)).delta;
+    now.attack_speed += Fixed::from_int(i32::from(feast.attack_speed));
     if book.is_some_and(|book| book.has_talent(Talent::FeastAttackSpeed)) {
         now.attack_speed += Fixed::from_int(rules::TALENT_FEAST_ATTACK_SPEED);
     }
-    pace.change(ability_rank_value(&rules::FEAST_MOVE_PCT, level));
+    pace.change_bp(feast.move_speed_bp);
 }
 
 /// Adds what the inventory proper carries as shares of what the attributes
@@ -3753,11 +3734,7 @@ fn attribute_scales(book: Option<&AbilityBook>, broken: bool, illusion: bool) ->
                 .any(|s| s.id == dotaoss_proto::AbilityId::INTRINSIC_EDGE && s.level > 0)
         })
     {
-        let data = &VOID_SPIRIT_INTRINSIC_EDGE_V;
-        (
-            100 + data.secondary_stat_bonus_pct.first().int(),
-            100 + data.damage_stat_bonus_pct.first().int(),
-        )
+        intrinsic_edge()
     } else {
         (100, 100)
     }

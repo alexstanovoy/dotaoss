@@ -498,6 +498,19 @@ impl World {
         ModifierKind::stat_mod(effect, delta, ModFlags::NONE)
     }
 
+    /// The buff `table` makes of a laying by `caster` from its ability at `rank` (counted from
+    /// zero), with `stacks`.
+    pub(crate) fn laid_buff(
+        &self,
+        table: fn(&Laying<'_>) -> dotaoss_core::Buff,
+        caster: Entity,
+        rank: usize,
+        stacks: u16,
+    ) -> dotaoss_core::Buff {
+        let values = self.caster_values(caster);
+        table(&Laying::new(rank, &values).with_stacks(stacks))
+    }
+
     /// What `effect`, laid by `item` (at its first level, holding the charges it is bought with),
     /// does to stats.
     pub(crate) fn item_stat(effect: EffectId, item: ItemId) -> EffectStat {

@@ -1069,7 +1069,7 @@ impl World {
     /// - Unholy toggle (Armlet of Mordiggian, Berserker's Sabatons): on while its Unholy
     ///   Strength stands. The stack's own mark stays on while the item is put away or muted.
     /// - Plain toggle (Radiance's burn, Stonefeather Satchel): the stack's own mark. For
-    ///   the Satchel on is Feathers (`stonefeather_bonus`), off is Stones.
+    ///   the Satchel on is Feathers (`dotaoss_core::stonefeather_bonus`), off is Stones.
     /// - Divine Rapier: on is its Spell Amplification mode (stack level 2), off its attack
     ///   damage mode (level 1).
     /// - Any other item: never on; it has no toggle.

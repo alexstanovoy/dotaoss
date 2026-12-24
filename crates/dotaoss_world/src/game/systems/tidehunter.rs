@@ -1,6 +1,7 @@
 //! Tidehunter's abilities: Gush, Kraken Shell, Anchor Smash, Dead in the Water (Shard),
 //! Ravage, and innate Leviathan's Catch.
 
+use dotaoss_core::heroes::tidehunter::stats;
 use dotaoss_core::{Buff, ModifierKind as Mk, Stat, kind_def, point_along, rules as r};
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dmg, EffectId as Eff, Inflictor, Target, Team, UnitKind,
@@ -66,11 +67,12 @@ impl World {
     }
 
     fn apply_gush(&mut self, caster: Entity, v: Entity, g: GushPayload) {
-        let st = [
-            (Stat::MovePct, g.slow_pct),
-            (Stat::Armor, -g.armor_reduction),
-        ];
-        let k = sb(Eff::TIDEHUNTER_GUSH, &st, false);
+        let kept = [g.slow_pct, g.armor_reduction];
+        let k = crate::game::StatBuff {
+            effect: Eff::TIDEHUNTER_GUSH,
+            buff: stats::gush_buff(&dotaoss_core::Laying::unbonused(0).with_kept(&kept)),
+            undispellable: false,
+        };
         self.tide_mod(v, k, caster, Ab::GUSH, Some(g.duration_ticks));
         self.push_spell_hit(Some(caster), Ab::GUSH, v, g.damage, Dmg::Magical);
     }
@@ -151,8 +153,11 @@ impl World {
         if !self.alive(c) {
             return None;
         }
-        let st = [(Stat::MovePct, -r::KRAKEN_SHELL_ACTIVE_SLOW_PCT)];
-        let k = sb(Eff::TIDEHUNTER_KRAKEN_SHELL_BOOST, &st, true);
+        let k = crate::game::StatBuff {
+            effect: Eff::TIDEHUNTER_KRAKEN_SHELL_BOOST,
+            buff: self.laid_buff(stats::kraken_shell_boost_buff, c, 0, 1),
+            undispellable: true,
+        };
         let dur = Some(r::KRAKEN_SHELL_ACTIVE_DURATION_TICKS);
         self.tide_mod(c, k, c, Ab::KRAKEN_SHELL, dur);
         WENT_OFF

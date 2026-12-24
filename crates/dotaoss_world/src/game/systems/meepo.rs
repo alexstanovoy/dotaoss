@@ -756,39 +756,18 @@ impl World {
     }
 }
 
-/// Scales flat carried combat bonuses on Meepo bodies by Divided We Stand's `dps_penalty_pct`
-/// so shared item stats are apportioned across Meepo and his clones rather than multiplied.
+/// [`dotaoss_core::heroes::meepo::stats::apportion_items`] at the rank `book` holds.
 pub(crate) fn apportion_carried_items(
     carried: &mut dotaoss_core::Carried,
     book: Option<&crate::game::AbilityBook>,
 ) {
-    let Some(level) = book.and_then(|b| {
-        b.slots
+    let rank = book.and_then(|book| {
+        book.slots
             .iter()
-            .find(|s| s.id == AbilityId::DIVIDED_WE_STAND && s.level > 0)
-            .map(|s| usize::from(s.level - 1))
-    }) else {
-        return;
-    };
-    let penalty_pct = dotaoss_core::heroes::meepo::data::MEEPO_DIVIDED_WE_STAND
-        .values
-        .iter()
-        .find(|v| v.name == "dps_penalty_pct")
-        .map_or(0, |v| {
-            let at = level.min(v.levels.len().saturating_sub(1));
-            v.levels[at].int()
-        });
-    let share_pct = (100 - penalty_pct).clamp(0, 100);
-    // Dota 7.42a (build 7029) counts whole points of the penalty: +15 at half penalty is +8.
-    carried.damage -= carried.damage * penalty_pct / 100;
-    carried.attack_speed = carried.attack_speed * share_pct / 100;
-    carried.hp = carried.hp * share_pct / 100;
-    carried.mana = carried.mana * share_pct / 100;
-    carried.hp_regen = Fixed {
-        raw: (i64::from(carried.hp_regen.raw) * i64::from(share_pct) / 100) as i32,
-    };
-    carried.mana_regen = Fixed {
-        raw: (i64::from(carried.mana_regen.raw) * i64::from(share_pct) / 100) as i32,
-    };
-    carried.bonus_potency_pct = (100 + carried.bonus_potency_pct) * share_pct / 100 - 100;
+            .find(|slot| slot.id == AbilityId::DIVIDED_WE_STAND && slot.level > 0)
+            .map(|slot| usize::from(slot.level - 1))
+    });
+    if let Some(rank) = rank {
+        dotaoss_core::heroes::meepo::stats::apportion_items(carried, rank);
+    }
 }

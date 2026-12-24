@@ -3,7 +3,6 @@
 use dotaoss_core::rules::units;
 use dotaoss_core::{
     ModFlags as Fl, ModifierKind as Mk, Odds, StatDelta as Sd, facing_towards, move_towards,
-    percent_to_bp,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, RelocationCause, Team, UnitKind,
@@ -108,15 +107,10 @@ impl World {
         }
         let lvl = usize::from(self.carried_level(owner, Ab::STIFLING_DAGGER).max(1) - 1);
         if !self.is_spell_blocked(on, false) {
-            let slow = self.lv_int(owner, &DAGGER_V.move_slow, lvl) as i16;
             let dur = self.lv_ticks(owner, &DAGGER_V.duration, lvl);
             if dur > 0 {
-                let d = Sd {
-                    move_speed_bp: percent_to_bp(slow),
-                    ..Sd::ZERO
-                };
-                let kind = Mk::stat_mod(Ef::STIFLING_DAGGER_SLOW, d, Fl::NONE);
-                self.lay_stat_mod(on, kind, owner, Ab::STIFLING_DAGGER, dur);
+                let slow = self.laid_mod(Ef::STIFLING_DAGGER_SLOW, owner, lvl);
+                self.lay_stat_mod(on, slow, owner, Ab::STIFLING_DAGGER, dur);
             }
         }
         let factor = (100 + self.lv_int(owner, &DAGGER_V.attack_factor, lvl)).max(0);
@@ -170,12 +164,8 @@ impl World {
         }
         if !ally {
             let dur = self.lv_ticks(c, &STRIKE_V.duration, lvl);
-            let d = Sd {
-                attack_speed: self.lv_int(c, &STRIKE_V.bonus_attack_speed, lvl) as i16,
-                ..Sd::ZERO
-            };
-            let kind = Mk::stat_mod(Ef::PHANTOM_STRIKE, d, Fl::NONE);
-            self.lay_stat_mod(c, kind, c, Ab::PHANTOM_STRIKE, dur);
+            let haste = self.laid_mod(Ef::PHANTOM_STRIKE, c, lvl);
+            self.lay_stat_mod(c, haste, c, Ab::PHANTOM_STRIKE, dur);
             self.set_order(
                 c,
                 UnitOrder::Attack {
@@ -197,11 +187,7 @@ impl World {
         }
         self.disjoint(c);
         let dur = self.lv_ticks(c, &BLUR_V.duration, 0);
-        let d = Sd {
-            move_speed_bp: self.lv(c, &BLUR_V.active_movespeed_bonus, 0).hundredths(),
-            ..Sd::ZERO
-        };
-        let active = Mk::stat_mod(Ef::BLUR_ACTIVE, d, Fl::NONE);
+        let active = self.laid_mod(Ef::BLUR_ACTIVE, c, 0);
         let blurred = Mk::stat_mod(
             Ef::BLURRED,
             Sd::ZERO,

@@ -1,6 +1,6 @@
 //! Necrophos: Death Pulse, Ghost Shroud, Heartstopper Aura, Reaper's Scythe, Death Seeker, Sadist.
 
-use dotaoss_core::{Buff, ModifierKind as Mk, Stat, rules as r};
+use dotaoss_core::{ModifierKind as Mk, rules as r};
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId, Fixed, Inflictor, Team, UnitKind, Vec2,
 };
@@ -312,9 +312,11 @@ impl World {
                     _ => None,
                 })
             }) {
+                let kept = [i32::from(slow)];
+                let laying = dotaoss_core::Laying::unbonused(0).with_kept(&kept);
                 let kind = crate::game::StatBuff {
                     effect: EffectId::NECROPHOS_GHOST_SHROUD_AURA,
-                    buff: Buff::of(Stat::MovePct, [-i32::from(slow); 4]),
+                    buff: dotaoss_core::heroes::necrophos::stats::ghost_shroud_aura_buff(&laying),
                     undispellable: false,
                 };
                 for foe in self.enemy_area_targets(unit, at, Radius::aoe(rad), false) {

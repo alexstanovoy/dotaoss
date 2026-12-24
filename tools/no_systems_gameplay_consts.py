@@ -80,7 +80,6 @@ BENIGN_DATA_INDEX_RE = re.compile(
 # Pure mathematical/geometric identities, HUD slot layouts, PRD stream IDs, enum discriminants,
 # and structural buffer capacities (never game balance numbers).
 VERIFIED_MATH_OR_INTERNAL_CONSTS: dict[tuple[str, str], str] = {
-    ("crates/dotaoss_world/src/game/systems/axe.rs", "QUARTER_TURN_BRADS"): "90 deg = 65536 / 4 brads",
     ("crates/dotaoss_world/src/game/systems/batrider.rs", "MAX_FIREFLY_PATH"): "ring-buffer capacity (15s * 30Hz + 1)",
     ("crates/dotaoss_world/src/game/systems/beastmaster.rs", "SIN16"): "16-point unit-circle sine table * 1000",
     ("crates/dotaoss_world/src/game/systems/brewmaster.rs", "FIRE_STANCE"): "Drunken Brawler Fire stance discriminant (2)",

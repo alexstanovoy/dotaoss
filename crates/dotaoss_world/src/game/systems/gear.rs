@@ -541,7 +541,7 @@ pub(super) fn carried_bonus_with_inventory_potency(
     );
     total.damage += soul_stealer_damage;
     if let Some(active) = stonefeather {
-        let sf = super::item_runtime::neutral::stonefeather_bonus(active, potency);
+        let sf = dotaoss_core::stonefeather_bonus(active, potency);
         total.flat_move_speed += sf.flat_move_speed;
         total.armor += sf.armor;
         total.all_knockback_resist_bp =

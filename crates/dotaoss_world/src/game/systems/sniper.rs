@@ -1,6 +1,7 @@
 //! Sniper's abilities: Shrapnel, Headshot, Take Aim, Concussive Grenade (Shard),
 //! Keen Scope (innate), and Assassinate.
 
+use dotaoss_core::heroes::sniper::stats;
 use dotaoss_core::{
     AbilityValue, Buff, Control, Dec, ItemPotency, ModifierKind as MK, Odds, Stat as S, Striker,
     clamp_to_map, facing_towards, headshot_knockback_distance, keen_scope_per_100_milli,
@@ -45,18 +46,11 @@ impl World {
         });
     }
 
-    fn put_sb(
-        &mut self,
-        to: Entity,
-        src: (Entity, A),
-        effect: E,
-        st: &[(S, i32)],
-        dur: Option<u32>,
-    ) {
+    fn put_sb(&mut self, to: Entity, src: (Entity, A), effect: E, buff: Buff, dur: Option<u32>) {
         let undispellable = effect == E::SHRAPNEL_SLOW || effect == E::ASSASSINATE_TARGET;
         let k = crate::game::StatBuff {
             effect,
-            buff: Buff::flat(st),
+            buff,
             undispellable,
         };
         self.apply_ability_mod(to, k, Some(src.0), src.1, dur);
@@ -156,12 +150,12 @@ impl World {
         let i = usize::from(lvl - 1);
         let dmg = self.tv(atk, r::HEADSHOT_DAMAGE_VALUE, i).trunc();
         self.hit_attack((atk, A::HEADSHOT), def, dmg);
-        let s = -r::HEADSHOT_SLOW_PCT;
+        let slow = self.laid_buff(stats::headshot_slow_buff, atk, i, 1);
         self.put_sb(
             def,
             (atk, A::HEADSHOT),
             E::HEADSHOT_SLOW,
-            &[(S::MovePct, s), (S::AttackSpeed, s)],
+            slow,
             Some(dotaoss_core::ability_rank_value(&r::HEADSHOT_SLOW_TICKS, i)),
         );
         if let (Some(from), Some(to)) = (self.pos(atk), self.pos(def)) {
@@ -186,22 +180,8 @@ impl World {
             return None;
         }
         let dur = self.tv(c, r::TAKE_AIM_DURATION_VALUE, lvl).secs().ticks();
-        let st = [
-            (
-                S::AttackRange,
-                dotaoss_core::ability_rank_value(&r::TAKE_AIM_ACTIVE_RANGE, lvl),
-            ),
-            (
-                S::Vision,
-                dotaoss_core::ability_rank_value(&r::TAKE_AIM_BONUS_VISION, lvl),
-            ),
-            (S::MovePct, -r::TAKE_AIM_SLOW_PCT),
-            (
-                S::AttackSpeed,
-                self.tv(c, r::TAKE_AIM_ATTACK_SPEED_VALUE, lvl).trunc(),
-            ),
-        ];
-        self.put_sb(c, (c, A::TAKE_AIM), E::TAKE_AIM_BONUS, &st, Some(dur));
+        let aim = self.laid_buff(stats::take_aim_buff, c, lvl, 1);
+        self.put_sb(c, (c, A::TAKE_AIM), E::TAKE_AIM_BONUS, aim, Some(dur));
         self.ensure_stats(c);
         WENT_OFF
     }
@@ -252,7 +232,7 @@ impl World {
             (p.owner, A::CONCUSSIVE_GRENADE),
         );
         let kb_dist = r::units(kb_dist);
-        let slow = [(S::MovePct, -r::CONCUSSIVE_GRENADE_SLOW_PCT)];
+        let slow = self.laid_buff(stats::concussive_grenade_slow_buff, p.owner, 0, 1);
         let disarm = MK::Control {
             control: Control::Disarm,
             effect: E::DISARMED,
@@ -264,7 +244,7 @@ impl World {
             Pierce::NoBkb,
         )) {
             self.hit(src, v, damage, D::Magical);
-            self.put_sb(v, src, E::CONCUSSIVE_GRENADE_SLOW, &slow, dur);
+            self.put_sb(v, src, E::CONCUSSIVE_GRENADE_SLOW, slow, dur);
             self.apply_ability_mod(v, disarm, Some(src.0), src.1, dur);
             self.sniper_kb(src, v, at, kb_dist, true);
             self.ensure_stats(v);
@@ -303,7 +283,13 @@ impl World {
             && self.foes(c, on)
         {
             let dur = Some(ASSASSINATE_MARK_MAX_TICKS);
-            self.put_sb(on, (c, A::ASSASSINATE), E::ASSASSINATE_TARGET, &[], dur);
+            self.put_sb(
+                on,
+                (c, A::ASSASSINATE),
+                E::ASSASSINATE_TARGET,
+                Buff::flat(&[]),
+                dur,
+            );
             self.ensure_stats(on);
         }
     }
@@ -491,7 +477,8 @@ impl World {
         if beat {
             zone.next_tick_at = zone.next_tick_at.saturating_add(r::TICKS_PER_SECOND);
         }
-        let (slow, src) = ([(S::MovePct, -zone.slow_pct)], (zone.owner, A::SHRAPNEL));
+        let slow = Buff::flat(&[(S::MovePct, -zone.slow_pct)]);
+        let src = (zone.owner, A::SHRAPNEL);
         for victim in self.area_targets(AreaQuery::enemies(
             zone.team,
             zone.center,
@@ -502,7 +489,7 @@ impl World {
                 victim,
                 src,
                 E::SHRAPNEL_SLOW,
-                &slow,
+                slow,
                 Some(r::SHRAPNEL_SLOW_LINGER_TICKS),
             );
             if beat

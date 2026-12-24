@@ -66,7 +66,9 @@ impl World {
         let (o, ab) = (wave.owner, Ab::CRYPT_SWARM);
         self.magic_hit(o, ab, v, damage);
         if slow_pct > 0 && slow_ticks > 0 {
-            let buff = Buff::flat(&[(Stat::MovePct, -i32::from(slow_pct))]);
+            let kept = [i32::from(slow_pct)];
+            let laying = dotaoss_core::Laying::unbonused(0).with_kept(&kept);
+            let buff = dotaoss_core::heroes::death_prophet::stats::crypt_swarm_slow_buff(&laying);
             let k = crate::game::StatBuff {
                 effect: EffectId::CRYPT_SWARM_SLOW,
                 buff,

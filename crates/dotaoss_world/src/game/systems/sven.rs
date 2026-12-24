@@ -2,6 +2,7 @@
 //! Great Cleave hooks into [`World::land_strikes`], and Wrath of God is derived
 //! from Sven's innate modifier in [`derive_stats`].
 
+use dotaoss_core::heroes::sven::stats;
 use dotaoss_core::{ModifierKind, ability_def, rules};
 use dotaoss_proto::{AbilityId, DamageKind, Inflictor, Target, Team, Vec2};
 
@@ -340,12 +341,7 @@ impl World {
             .talented(caster, rules::WARCRY_DURATION_VALUE, level)
             .secs()
             .ticks();
-        let armor = self
-            .talented(caster, rules::WARCRY_ARMOR_VALUE, level)
-            .trunc();
-        let move_pct = self
-            .talented(caster, rules::WARCRY_MOVESPEED_VALUE, level)
-            .trunc();
+        let warcry = self.laid_buff(stats::warcry_buff, caster, level, 1);
         let with = Some(Inflictor::Ability(AbilityId::WARCRY));
 
         for ally in self.area_targets(AreaQuery::allies(side, at, reach, Pierce::Bkb)) {
@@ -356,10 +352,7 @@ impl World {
                 ally,
                 crate::game::StatBuff {
                     effect: dotaoss_proto::EffectId::WARCRY,
-                    buff: dotaoss_core::Buff::flat(&[
-                        (dotaoss_core::Stat::Armor, armor),
-                        (dotaoss_core::Stat::MovePct, move_pct),
-                    ]),
+                    buff: warcry,
                     undispellable: shard,
                 }
                 .modifier(Some(caster), with, Some(duration)),
@@ -392,20 +385,12 @@ impl World {
         if !self.alive(caster) {
             return None;
         }
-        let damage_pct = self
-            .talented(caster, rules::GODS_STRENGTH_DAMAGE_VALUE, level)
-            .trunc();
-        let slow_resist_pct = self
-            .talented(caster, rules::GODS_STRENGTH_SLOW_RESIST_VALUE, level)
-            .trunc();
+        let strength = self.laid_buff(stats::gods_strength_buff, caster, level, 1);
         self.put_stat_modifier(
             caster,
             crate::game::StatBuff {
                 effect: dotaoss_proto::EffectId::GODS_STRENGTH,
-                buff: dotaoss_core::Buff::flat(&[
-                    (dotaoss_core::Stat::DamagePct, damage_pct),
-                    (dotaoss_core::Stat::SlowResistPct, slow_resist_pct),
-                ]),
+                buff: strength,
                 undispellable: false,
             }
             .modifier(

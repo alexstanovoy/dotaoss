@@ -1,9 +1,9 @@
 //! Riki: Smoke Screen, Blink Strike, Tricks of the Trade, Cloak and Dagger, and innate Backstab.
 
+use dotaoss_core::heroes::riki::stats;
 use dotaoss_core::rules::*;
 use dotaoss_core::{
-    Buff, ItemPotency, ModifierKind as Mk, Stat, Talent, facing_gap, facing_towards, kind_def,
-    point_ahead,
+    ItemPotency, ModifierKind as Mk, Talent, facing_gap, facing_towards, kind_def, point_ahead,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, Team, UnitKind,
@@ -101,7 +101,7 @@ impl World {
             tf.facing = facing_towards(dest, ttf.pos);
         }
         if !ally {
-            let buff = Buff::flat(&[(Stat::MovePct, -BLINK_STRIKE_SLOW_PCT)]);
+            let buff = self.laid_buff(stats::blink_strike_slow_buff, caster, lvl, 1);
             let slow = crate::game::StatBuff {
                 effect: Ef::RIKI_BLINKSTRIKE_SLOW,
                 buff,
@@ -146,7 +146,7 @@ impl World {
         self.place_unit(caster, center, dotaoss_proto::RelocationCause::Blink);
         self.lay_mod(caster, Mk::TricksOfTheTradePhase, caster, ab, dur);
         if let Some(host) = ally {
-            let buff = Buff::flat(&[(Stat::MovePct, TRICKS_OF_THE_TRADE_SCEPTER_MS_PCT)]);
+            let buff = self.laid_buff(stats::tricks_of_the_trade_ally_buff, caster, lvl, 1);
             let m = crate::game::StatBuff {
                 effect: Ef::RIKI_TRICKS_OF_THE_TRADE_ALLY,
                 buff,

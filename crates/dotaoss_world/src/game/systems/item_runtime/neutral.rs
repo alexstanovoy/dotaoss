@@ -26,7 +26,7 @@ pub(crate) const RED_LEDGER: ItemId = ItemId(168);
 #[cfg(test)]
 pub(crate) const SEEDS_OF_SERENITY: ItemId = ItemId(171);
 pub(crate) const FORAGERS_KIT: ItemId = ItemId(172);
-pub(crate) const STONEFEATHER_SATCHEL: ItemId = ItemId(174);
+pub(crate) use dotaoss_core::STONEFEATHER_SATCHEL;
 #[cfg(test)]
 pub(crate) const PSYCHIC_HEADBAND: ItemId = ItemId(182);
 pub(crate) const SAFETY_BUBBLE: ItemId = ItemId(183);
@@ -407,36 +407,6 @@ impl StateHash for NeutralItemsState {
         hash_entries(&self.red_ledger_marks, fnv);
         hash_entries(&self.trample_next, fnv);
         hash_entries(&self.flicker_struck, fnv);
-    }
-}
-
-/// Compute Stonefeather Satchel's active-mode carried stats (Feathers vs Stones).
-/// Newly crafted items default to `active = true` (Feathers); toggling switches to Stones.
-/// Build 6997: Feathers "increase ... distance of forced movement effects applied to the wearer
-/// by %knockback_resistance%%%", Rocks decrease it as much: a signed resistance.
-pub(crate) fn stonefeather_bonus(active: bool, potency: i32) -> dotaoss_core::Carried {
-    let Some(def) = item_def(STONEFEATHER_SATCHEL) else {
-        return dotaoss_core::Carried::default();
-    };
-    let resistance = def.curio_value(
-        "knockback_resistance",
-        def.value_int("knockback_resistance") * 100,
-        potency,
-    );
-    if !active {
-        // Stones mode: +5 armor, +30% universal forced-movement resistance.
-        dotaoss_core::Carried {
-            armor: Fixed::from_int(def.value_int("rocks_armor")),
-            all_knockback_resist_bp: resistance,
-            ..dotaoss_core::Carried::default()
-        }
-    } else {
-        // Feathers mode: +15 flat movement speed, forced movement 30% longer.
-        dotaoss_core::Carried {
-            flat_move_speed: def.value_int("feather_movespeed"),
-            all_knockback_resist_bp: -resistance,
-            ..dotaoss_core::Carried::default()
-        }
     }
 }
 

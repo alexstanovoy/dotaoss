@@ -2,7 +2,7 @@
 //! Call Down, Side Gunner (Scepter), and innate Afterburner.
 
 use dotaoss_core::{
-    Buff, ItemPotency, ModifierKind as Mk, Stat, kind_def, move_towards, per_tick, point_along,
+    Buff, ItemPotency, ModifierKind as Mk, kind_def, move_towards, per_tick, point_along,
     rules as r,
 };
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Inflictor, UnitKind, Vec2};
@@ -17,7 +17,6 @@ use crate::game::{
 const MAX_AFTERBURNER: usize = 256;
 const MISSILE_HIT_RAD: i32 = 32;
 const MISSILE_VIS_RAD: i32 = 400;
-const SLOW_BUFF: Buff = Buff::flat(&[(Stat::MovePct, -r::CALL_DOWN_SLOW_PCT)]);
 
 #[inline]
 fn dist_sq(a: Vec2, b: Vec2) -> i64 {
@@ -350,7 +349,9 @@ impl World {
     fn tick_call_downs(&mut self) {
         let slow = crate::game::StatBuff {
             effect: Ef::CALL_DOWN_SLOW,
-            buff: SLOW_BUFF,
+            buff: dotaoss_core::heroes::gyrocopter::stats::call_down_slow_buff(
+                &dotaoss_core::Laying::unbonused(0),
+            ),
             undispellable: false,
         };
         self.advance_owned_records(|world, s: &mut CallDownStrike| {

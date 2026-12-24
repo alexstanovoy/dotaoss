@@ -1,6 +1,7 @@
 //! Crystal Maiden's abilities: Crystal Nova, Frostbite, Arcane Aura, Freezing Field,
 //! Shard Crystal Clone, and innate Glacial Guard.
 
+use dotaoss_core::heroes::crystal_maiden::stats;
 use dotaoss_core::{ModifierKind as Mk, Stat, facing_towards, kind_def, point_ahead, rules as r};
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
@@ -10,7 +11,8 @@ use crate::engine::Entity;
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
     ActionPhase, ActionState, AreaQuery, CastCx, CastResult, Level, Modifier, Pierce, PushKind,
-    WENT_OFF, World, cm_stat_buff, freezing_field_mod, frostbite_mod, glacial_guard_barrier,
+    StatBuff, WENT_OFF, World, cm_stat_buff, freezing_field_mod, frostbite_mod,
+    glacial_guard_barrier,
 };
 
 impl World {
@@ -87,13 +89,11 @@ impl World {
         }
         let ru = self.ability_reach_units(cm, Ab::CRYSTAL_NOVA, r::CRYSTAL_NOVA_RADIUS);
         let dmg = self.talented(cm, r::CRYSTAL_NOVA_DAMAGE_VALUE, lvl).trunc();
-        let ms = dotaoss_core::ability_rank_value(&r::CRYSTAL_NOVA_MOVE_SLOW_PCT, lvl);
-        let atk = dotaoss_core::ability_rank_value(&r::CRYSTAL_NOVA_ATTACK_SLOW, lvl);
-        let debuff = cm_stat_buff(
-            Ef::CRYSTAL_NOVA,
-            &[(Stat::MovePct, ms), (Stat::AttackSpeed, atk)],
-            false,
-        );
+        let debuff = StatBuff {
+            effect: Ef::CRYSTAL_NOVA,
+            buff: self.laid_buff(stats::crystal_nova_buff, cm, lvl, 1),
+            undispellable: false,
+        };
         for v in self.blast(cm, at, r::units(ru), Ab::CRYSTAL_NOVA, dmg) {
             self.put_cm(
                 v,
@@ -345,11 +345,11 @@ impl World {
             self.ability_reach(cm, Ab::FREEZING_FIELD, r::FREEZING_FIELD_RADIUS),
             Pierce::NoBkb,
         ));
-        let slow = [
-            (Stat::MovePct, r::FREEZING_FIELD_MOVE_SLOW_PCT),
-            (Stat::AttackSpeed, r::FREEZING_FIELD_ATTACK_SLOW[idx]),
-        ];
-        let debuff = cm_stat_buff(Ef::FREEZING_FIELD_SLOW, &slow, false);
+        let debuff = StatBuff {
+            effect: Ef::FREEZING_FIELD_SLOW,
+            buff: self.laid_buff(stats::freezing_field_slow_buff, cm, idx, 1),
+            undispellable: false,
+        };
         let slow_dur = r::FREEZING_FIELD_SLOW_TICKS;
         for &v in &enemies {
             self.put_cm(v, debuff, cm, Ab::FREEZING_FIELD, slow_dur);
