@@ -23,15 +23,14 @@ const RETIRED: Fate = Fate::LeftOut(Reason::Retired);
 pub const POLICY: Policy = Policy {
     table: "ability_value",
     keys: &[
-        // Invoker: the spells' traveling/end vision and Ice Wall's Scepter Ice Floe delay and
-        // growth are unmodelled; Ice Wall's vector cast range is read in `upgrades.rs`, the orbs'
-        // level caps are their `MaxLevel`, Invoke's levels its grant, and Melting Strike reads its
-        // own row. Legacy zero/removed-talent keys are retired.
-        ("invoker_chaos_meteor.end_vision_duration", UNMODELLED),
+        // Invoker: Ice Wall's Scepter Ice Floe delay and growth are unmodelled; the game shows nothing
+        // where a Deafening Blast ends, whatever the scripts keep for it; Ice Wall's vector cast
+        // range is read in `upgrades.rs`, the orbs' level caps are their `MaxLevel`, Invoke's levels
+        // its grant, and Melting Strike reads its own row. Legacy zero/removed-talent keys are
+        // retired.
         ("invoker_chaos_meteor.stun_duration", RETIRED),
-        ("invoker_chaos_meteor.vision_distance", UNMODELLED),
         ("invoker_cold_snap.freeze_heal", RETIRED),
-        ("invoker_deafening_blast.end_vision_duration", UNMODELLED),
+        ("invoker_deafening_blast.end_vision_duration", RETIRED),
         ("invoker_emp.damage_barriers", RETIRED),
         ("invoker_exort.max_level", ELSEWHERE),
         ("invoker_forge_spirit.armor_per_attack", ELSEWHERE),
@@ -43,8 +42,6 @@ pub const POLICY: Policy = Policy {
         ("invoker_invoke.second_ability_level", ELSEWHERE),
         ("invoker_invoke.third_ability_level", ELSEWHERE),
         ("invoker_quas.max_level", ELSEWHERE),
-        ("invoker_tornado.end_vision_duration", UNMODELLED),
-        ("invoker_tornado.vision_distance", UNMODELLED),
         ("invoker_wex.max_level", ELSEWHERE),
         // Kez: Kazurai Katana's Shard backstab angle is read in `kez.rs`, and the rules supply the
         // parry half-plane and hero-only marks; the remaining zero/removed-talent keys are retired.
@@ -224,8 +221,8 @@ pub const POLICY: Policy = Policy {
         ),
         ("brewmaster_primal_split.tooltip_storm_brewling_hp", TOOLTIP),
         // Meepo: Divided We Stand's DPS/XP penalties, window, learn schedule, and Fling's flight
-        // speed are modelled in `meepo.rs` / `specialist.rs`; Fling's vision radius remains
-        // unmodelled; zero placeholders and removed MegaMeepo's net offset are retired.
+        // speed are modelled in `meepo.rs` / `specialist.rs`; zero placeholders and removed
+        // MegaMeepo's net offset are retired.
         ("meepo_divided_we_stand.AbilityDamage", RETIRED),
         ("meepo_divided_we_stand.attribute_penalty_pct", RETIRED),
         ("meepo_divided_we_stand.dps_penalty_pct", ELSEWHERE),
@@ -238,7 +235,6 @@ pub const POLICY: Policy = Policy {
         ("meepo_divided_we_stand.xp_penalty_time", ELSEWHERE),
         ("meepo_earthbind.megameepo_net_offset", RETIRED),
         ("meepo_fling_release.fling_movespeed", ELSEWHERE),
-        ("meepo_fling_release.vision_radius", UNMODELLED),
         // Obsolete pre-7.42a ability values kept in Valve's KV scripts after mechanics changed or
         // were removed in 7.42a, values read from unit/numbers data instead of typed structs, plus
         // tooltip-only counts/ranges.
@@ -1328,7 +1324,7 @@ mod tests {
     #[test]
     fn a_listed_value_is_left_out_and_any_other_kept() {
         assert_eq!(
-            super::left_out("invoker_tornado", "vision_distance"),
+            super::left_out("invoker_deafening_blast", "end_vision_duration"),
             Ok(true)
         );
         assert_eq!(

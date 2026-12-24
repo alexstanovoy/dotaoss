@@ -108,13 +108,18 @@ impl World {
             .iter()
             .filter(|blast| blast.kind == BlastKind::SunStrike)
             .filter_map(|blast| {
-                let side = self
-                    .team
-                    .get(blast.owner)
-                    .copied()
-                    .or_else(|| self.entities.death_attribution(blast.owner)?.team)?;
+                let side = self.side_of_caster(blast.owner)?;
                 let radius = self.invoked_aoe(blast.owner, &INVOKER_SUN_STRIKE_V.vision_distance);
                 Some((side, blast.at, radius, false))
+            });
+        let fronts = self
+            .invoker
+            .fronts
+            .iter()
+            .filter(|front| front.wait == 0 && front.sight > 0)
+            .filter_map(|front| {
+                let side = self.side_of_caster(front.owner)?;
+                Some((side, front.pos, front.sight, true))
             });
         let eyes = self.treant.eyes.iter().filter_map(|eye| {
             (self.alive(eye.unit) && self.trees.spot(eye.tree).is_some()).then_some((
@@ -131,12 +136,22 @@ impl World {
         self.ground_distiller_sights()
             .chain(bolts)
             .chain(sun_strikes)
+            .chain(fronts)
+            .chain(self.fling_sights())
             .chain(self.shrapnel_sights())
             .chain(self.ground_zone_sights())
             .chain(self.vine_sights())
             .chain(eyes)
             .chain(blockers)
             .any(|(side, at, radius, flying)| visit(side, at, radius, flying))
+    }
+
+    /// The side of a caster, which its spells keep when it is gone.
+    pub(in crate::game) fn side_of_caster(&self, caster: Entity) -> Option<Team> {
+        self.team
+            .get(caster)
+            .copied()
+            .or_else(|| self.entities.death_attribution(caster)?.team)
     }
 
     pub(super) fn visit_detection_sights(

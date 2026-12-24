@@ -144,6 +144,12 @@ pub struct Front {
     pub hit: Vec<Entity>,
     #[state_hash(ext = 0x94)]
     pub cast_group: Option<u32>,
+    /// How far it shows the ground around it to its caster's side once it moves, zero for nothing.
+    #[state_hash(ext = 0x95)]
+    pub sight: i32,
+    /// Ticks the place it ends at stays shown.
+    #[state_hash(ext = 0x96)]
+    pub sight_ticks: u32,
 }
 
 /// What an Ice Wall goes on dealing a unit for as long as its slow is on it, in the wall or out.

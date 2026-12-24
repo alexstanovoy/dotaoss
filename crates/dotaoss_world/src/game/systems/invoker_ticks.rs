@@ -293,7 +293,14 @@ impl World {
                     }
                 }
             }
-            front.distance_left > Fixed::ZERO
+            let moves_on = front.distance_left > Fixed::ZERO;
+            if !moves_on
+                && front.sight > 0
+                && let Some(side) = self.side_of_caster(front.owner)
+            {
+                self.add_fow_viewer(side, front.pos, front.sight, front.sight_ticks);
+            }
+            moves_on
         });
         for (group, hits) in shared {
             if let Some(front) = fronts

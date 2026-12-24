@@ -119,6 +119,8 @@ impl World {
             secondary: self.invoked_int(caster, &data.twister_distance_interval),
             hit: Vec::new(),
             cast_group: None,
+            sight: self.invoked_aoe(caster, &data.vision_distance),
+            sight_ticks: self.invoked_ticks(caster, &data.end_vision_duration),
         };
         self.push_invoker_front(front);
         WENT_OFF
@@ -185,6 +187,8 @@ impl World {
             secondary: self.invoked_int(caster, &data.burn_dps),
             hit: Vec::new(),
             cast_group: None,
+            sight: self.invoked_aoe(caster, &data.vision_distance),
+            sight_ticks: self.invoked_ticks(caster, &data.end_vision_duration),
         };
         let count = self.invoked_int(caster, &data.meteor_count).max(1);
         let side = Vec2 {
@@ -433,6 +437,8 @@ impl World {
                 .unwrap_or(0),
             hit: Vec::new(),
             cast_group: None,
+            sight: 0,
+            sight_ticks: 0,
         };
         let count = self.invoked_int(caster, &data.radial_count).max(1);
         let cast_group = (count > 1).then(|| {

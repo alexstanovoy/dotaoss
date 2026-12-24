@@ -67,11 +67,9 @@ ability	SpecialBonusIntrinsicModifier	left_out:modelled_elsewhere	18
 ability	SubAbilityNames	left_out:modelled_elsewhere	5
 ability	TooltipSummaryProperties	left_out:presentation	31
 ability	precache	left_out:presentation	2
-ability_value	invoker_chaos_meteor.end_vision_duration	left_out:unmodelled	1
 ability_value	invoker_chaos_meteor.stun_duration	left_out:retired	1
-ability_value	invoker_chaos_meteor.vision_distance	left_out:unmodelled	1
 ability_value	invoker_cold_snap.freeze_heal	left_out:retired	1
-ability_value	invoker_deafening_blast.end_vision_duration	left_out:unmodelled	1
+ability_value	invoker_deafening_blast.end_vision_duration	left_out:retired	1
 ability_value	invoker_emp.damage_barriers	left_out:retired	1
 ability_value	invoker_exort.max_level	left_out:modelled_elsewhere	1
 ability_value	invoker_forge_spirit.armor_per_attack	left_out:modelled_elsewhere	1
@@ -83,8 +81,6 @@ ability_value	invoker_invoke.max_invoked_spells	left_out:modelled_elsewhere	1
 ability_value	invoker_invoke.second_ability_level	left_out:modelled_elsewhere	1
 ability_value	invoker_invoke.third_ability_level	left_out:modelled_elsewhere	1
 ability_value	invoker_quas.max_level	left_out:modelled_elsewhere	1
-ability_value	invoker_tornado.end_vision_duration	left_out:unmodelled	1
-ability_value	invoker_tornado.vision_distance	left_out:unmodelled	1
 ability_value	invoker_wex.max_level	left_out:modelled_elsewhere	1
 ability_value	kez_grappling_claw.lifesteal_pct	left_out:retired	1
 ability_value	kez_kazurai_katana.backstab_angle	left_out:modelled_elsewhere	1
@@ -194,7 +190,6 @@ ability_value	meepo_divided_we_stand.xp_penalty_pct	left_out:modelled_elsewhere	
 ability_value	meepo_divided_we_stand.xp_penalty_time	left_out:modelled_elsewhere	1
 ability_value	meepo_earthbind.megameepo_net_offset	left_out:retired	1
 ability_value	meepo_fling_release.fling_movespeed	left_out:modelled_elsewhere	1
-ability_value	meepo_fling_release.vision_radius	left_out:unmodelled	1
 ability_value	ancient_apparition_ice_vortex.drag_speed	left_out:retired	1
 ability_value	bounty_hunter_shuriken_toss.scepter_cooldown	left_out:retired	1
 ability_value	chaos_knight_chaos_strike.creep_multiplier	left_out:retired	1

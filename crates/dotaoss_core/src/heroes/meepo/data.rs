@@ -179,6 +179,6 @@ ability_row! {
         range = [600, 700, 800, 900],
         hold_duration = [5],
         _ = ["fling_movespeed": 1000],
-        _ = ["vision_radius": 300],
+        vision_radius = [300],
     }
 }

@@ -438,6 +438,21 @@ impl World {
         WENT_OFF
     }
 
+    /// What a flung unit shows its thrower's side on its way: nothing before it, and nothing after.
+    pub(in crate::game) fn fling_sights(
+        &self,
+    ) -> impl Iterator<Item = (dotaoss_proto::Team, Vec2, i32, bool)> {
+        let pushes = (!self.push.is_empty()).then(|| self.push.iter());
+        pushes
+            .into_iter()
+            .flatten()
+            .filter(|(_, push)| push.inflictor == Inflictor::Ability(AbilityId::FLING_RELEASE))
+            .filter_map(|(unit, push)| {
+                let radius = self.lv_int(push.source, &MEEPO_FLING_RELEASE_V.vision_radius, 0);
+                Some((push.team, self.pos(unit)?, radius, true))
+            })
+    }
+
     fn tick_fling_flights(&mut self) {
         let mut landed: Vec<(Entity, Entity)> = Vec::new();
         for unit in self.entities.iter() {

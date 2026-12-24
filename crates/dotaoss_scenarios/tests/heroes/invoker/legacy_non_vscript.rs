@@ -20,7 +20,7 @@ use dotaoss_testkit::{
     arena_east, arena_offset,
 };
 
-use super::{E, Q, W};
+use super::{E, Q, W, invoke_orbs};
 
 fn invoker_l25(enemy_dx: i32) -> (TestServer, SeatHandle, SeatHandle) {
     let (s, [inv, foe]) = TestServer::arena([
@@ -631,4 +631,102 @@ fn invoker_legacy_ability_draft_rubick_snapshot_melting_cap_and_bonus_skill_poin
     sx.hero(inv_x).cast_on(Ab::SUN_STRIKE, target).until_cast();
     sx.advance(2.2.s());
     assert_eq!(sx.player(inv_x).xp - xp_before, 18);
+}
+
+/// Invoker at night, who sees 800 around him, with every orb at rank one, and an enemy out of his sight at `foe`.
+fn invoker_at_night(foe: Vec2) -> (TestServer, SeatHandle, SeatHandle) {
+    let (s, [inv, foe]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(25)
+            .skills(&[(Q, 1), (W, 1), (E, 1)]),
+        Seat::dire(HeroId::PUDGE).at(foe),
+    ])
+    .with_fog()
+    .night()
+    .passive()
+    .build();
+    (s, inv, foe)
+}
+
+/// How long the foe is seen without a break, and how long after the cast that begins.
+fn sighting(s: &mut TestServer, inv: SeatHandle, foe: SeatHandle) -> (i32, i32) {
+    let cast_at = s.game_time();
+    s.wait_until(5.0.s(), "the foe comes into sight", |s| {
+        s.entity_of(inv, foe).is_some()
+    });
+    let seen_at = s.game_time();
+    s.wait_until(8.0.s(), "the foe goes out of sight", |s| {
+        s.entity_of(inv, foe).is_none()
+    });
+    (
+        dotaoss_scenarios::frames(seen_at - cast_at),
+        dotaoss_scenarios::frames(s.game_time() - seen_at),
+    )
+}
+
+#[test]
+fn chaos_meteor_shows_500_around_it_from_its_landing_until_3_s_after_it_stops() {
+    // Dota 7.42a, build 7029, a side that sees nothing else: 500 around the meteor from its landing at 1.3 s, along
+    // its roll at 300 a second, and 3 s around the place it stops at. Trees and high ground hide nothing.
+    // It lands 700 ahead and rolls 465. A foe 447 from the landing is seen as it lands and not before; one 400 beside
+    // the end is 613 from the landing, and 500 from 165 into the roll.
+    for (at, rolled) in [((900, 400), 0), ((1_165, 400), 165)] {
+        let (mut s, inv, foe) = invoker_at_night(arena_offset(at.0, at.1));
+        invoke_orbs(&mut s, inv, [E, E, W]);
+        assert!(s.entity_of(inv, foe).is_none(), "out of his own sight");
+        s.hero(inv)
+            .cast_on(Ab::CHAOS_METEOR, arena_east(700))
+            .until_cast();
+        let before = s.checkpoint();
+        let (unseen, seen) = sighting(&mut s, inv, foe);
+        let (landing, to_sight, to_stop, after) = (39, rolled * 30 / 300, 465 * 30 / 300, 90);
+        assert!(
+            (landing + to_sight..=landing + to_sight + 1).contains(&unseen),
+            "a foe at {at:?} seen {unseen} ticks after the cast"
+        );
+        let expected = landing + to_stop + after - unseen;
+        assert!(
+            (expected..=expected + 1).contains(&seen),
+            "a foe at {at:?} {seen} ticks in sight instead of {expected}"
+        );
+        s.observe_damage_since(before, foe).assert_eq(0);
+    }
+}
+
+#[test]
+fn tornado_shows_200_around_it_and_the_place_it_ends_at_for_1750_ms() {
+    // Dota 7.42a, build 7029, a side that sees nothing else: 200 around the tornado, which goes 1500 at 1000 a second
+    // at Wex one, and 1.75 s around the place it ends at. It lifts all it shows, as both reach 200.
+    let (mut s, inv, foe) = invoker_at_night(arena_offset(1_500, 0));
+    invoke_orbs(&mut s, inv, [W, W, Q]);
+    assert!(s.entity_of(inv, foe).is_none(), "out of his own sight");
+    s.hero(inv)
+        .cast_on(Ab::TORNADO, arena_east(1_000))
+        .until_cast();
+    let (unseen, seen) = sighting(&mut s, inv, foe);
+    let (to_sight, to_end, after) = (1_300 * 30 / 1_000, 1_500 * 30 / 1_000, 53);
+    assert!(
+        (to_sight..=to_sight + 1).contains(&unseen),
+        "seen {unseen} ticks after the cast"
+    );
+    let expected = to_end + after - unseen;
+    assert!(
+        (expected..=expected + 1).contains(&seen),
+        "{seen} ticks in sight instead of {expected}"
+    );
+}
+
+#[test]
+fn deafening_blast_shows_nothing_where_it_passes_or_ends() {
+    // Dota 7.42a, build 7029: a side that sees nothing else sees nothing of the wave's way or end, though the scripts
+    // keep an `end_vision_duration` for it.
+    let (mut s, inv, foe) = invoker_at_night(arena_offset(1_100, 0));
+    invoke_orbs(&mut s, inv, [Q, W, E]);
+    let before = s.checkpoint();
+    s.hero(inv)
+        .cast_on(Ab::DEAFENING_BLAST, arena_east(1_000))
+        .until_cast();
+    let shown = s.wait_until_opt(3.0.s(), |s| s.entity_of(inv, foe).is_some());
+    assert!(!shown, "the wave shows nobody");
+    s.observe_damage_since(before, foe).assert_gt(0);
 }

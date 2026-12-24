@@ -525,3 +525,42 @@ fn meepo_legacy_poof_drafted_2000u_enemy_illusion_and_fling_saves() {
             .assert_none();
     }
 }
+
+#[test]
+fn a_flung_unit_shows_300_around_it_from_above_until_it_lands() {
+    // Dota 7.42a, build 7029, a side that sees nothing else: 300 around the flung unit on its way, nothing while it is
+    // held and nothing from the moment it lands. A hero amid his own Sprout is hidden from all sight on the ground.
+    let hidden = arena_offset(300, 250);
+    let (mut s, [meepo, furion]) = TestServer::arena([
+        rad(HeroId::MEEPO, 24, &[(Ab::DIVIDED_WE_STAND, 1)]).shard(),
+        dire(HeroId::FURION, 0, 25, &[(Ab::SPROUT, 4)]).at(hidden),
+    ])
+    .with_fog()
+    .day()
+    .passive()
+    .build();
+    let clone = wait_clones(&mut s, meepo, 1)[0];
+    s.unit(clone).at(ARENA_WEST + Vec2::from_ints(80, 0)).hold();
+    s.hero(furion).cast_on(Ab::SPROUT, furion).until_cast();
+    s.wait_until(0.5.s(), "the ring hides him", |s| {
+        s.entity_of(meepo, furion).is_none()
+    });
+    s.hero(meepo)
+        .cast_on(Ab::DIVIDED_WE_STAND, clone)
+        .until_cast();
+    s.advance(200.ms());
+    assert!(s.entity_of(meepo, furion).is_none(), "a held unit");
+    s.hero(meepo)
+        .cast_on(Ab::FLING_RELEASE, arena_east(600))
+        .until_cast();
+    s.wait_until(0.6.s(), "the flung unit passes him", |s| {
+        s.entity_of(meepo, furion).is_some()
+    });
+    let seen_at = s.game_time();
+    s.wait_until(0.6.s(), "it has passed", |s| {
+        s.entity_of(meepo, furion).is_none()
+    });
+    // 250 beside a way of 1000 a second, he is within 300 for 331 of it.
+    let seen = dotaoss_scenarios::frames(s.game_time() - seen_at);
+    assert!((9..=11).contains(&seen), "{seen} ticks in sight");
+}
