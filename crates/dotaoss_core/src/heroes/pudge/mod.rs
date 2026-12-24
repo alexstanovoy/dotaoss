@@ -7,6 +7,7 @@ pub mod data {
 mod formulas;
 mod kit;
 pub(crate) mod numbers;
+pub mod stats;
 
 pub use formulas::*;
 pub use kit::*;

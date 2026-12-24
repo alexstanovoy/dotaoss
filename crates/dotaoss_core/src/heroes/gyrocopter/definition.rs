@@ -15,7 +15,7 @@ hero_entry!(
             ..debuff(289, "modifier_gyrocopter_homing_missile")
         },
         buff(290, "modifier_gyrocopter_flak_cannon"),
-        dispellable_debuff(291, "modifier_gyrocopter_call_down_slow"),
+        dispellable_debuff(291, "modifier_gyrocopter_call_down_slow").with_stat(stats::call_down_slow),
         fleeting(292, "modifier_gyrocopter_afterburner"),
     ],
 );

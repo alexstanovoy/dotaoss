@@ -6,7 +6,7 @@ hero_entry!(
         // Burns whoever wears it: the enemies in it and, never to death, its owner.
         EffectDef {
             resist: crate::Resist::Fixed,
-            ..debuff(16, "modifier_pudge_rot")
+            ..debuff(16, "modifier_pudge_rot").with_stat(stats::rot)
         },
         buff(57, "modifier_pudge_flesh_heap_block"),
         EffectDef {

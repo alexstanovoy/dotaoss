@@ -381,6 +381,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     buff(13, "modifier_tower_armor_bonus"),
     buff(14, "modifier_flagbearer_creep_aura_effect"),
     dispellable_debuff(21, "modifier_item_blood_grenade_debuff")
+        .with_stat(crate::item_stats::blood_grenade)
         .with_tick_schedule(TickSchedule::ImmediateAndFinal),
     shared_control(22, "modifier_rooted", DispelClass::Basic)
         .with_states(StateRow::always(State::ROOTED)),
@@ -613,9 +614,11 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(200, "modifier_item_hydras_breath_poison"),
     dispellable_debuff(201, "modifier_item_diffusal_blade_slow"),
     fleeting(202, "modifier_item_disperser_movespeed_buff"),
-    dispellable_debuff(203, "modifier_echo_sabre_debuff"),
+    dispellable_debuff(203, "modifier_echo_sabre_debuff")
+        .with_stat(crate::item_stats::echo_sabre_slow),
     fleeting(204, "modifier_item_swift_blink_buff"),
-    dispellable_debuff(205, "modifier_item_overwhelming_blink_debuff"),
+    dispellable_debuff(205, "modifier_item_overwhelming_blink_debuff")
+        .with_stat(crate::item_stats::overwhelming_blink),
     fleeting(206, "modifier_item_hurricane_pike_range"),
     EffectDef {
         dynamic_allegiance: true,
@@ -637,16 +640,20 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     EffectDef {
         resist: Resist::Fixed,
         ..dispellable_debuff(215, "modifier_item_dustofappearance")
+            .with_stat(crate::item_stats::dust_of_appearance)
     },
-    dispellable_debuff(216, "modifier_item_caduceus_slow"),
-    fleeting(217, "modifier_item_caduceus_haste"),
+    dispellable_debuff(216, "modifier_item_caduceus_slow")
+        .with_stat(crate::item_stats::caduceus_slow),
+    fleeting(217, "modifier_item_caduceus_haste").with_stat(crate::item_stats::caduceus_haste),
     fleeting(218, "modifier_item_urn_heal"),
     dispellable_debuff(219, "modifier_item_urn_damage"),
     fleeting(220, "modifier_item_spirit_vessel_heal"),
     dispellable_debuff(221, "modifier_item_spirit_vessel_damage"),
     fleeting(222, "modifier_item_holy_locket_buff"),
-    dispellable_debuff(223, "modifier_item_phylactery_slow"),
+    dispellable_debuff(223, "modifier_item_phylactery_slow")
+        .with_stat(crate::item_stats::phylactery_slow),
     dispellable_debuff(224, "modifier_item_bloodslinger_debuff")
+        .with_stat(crate::item_stats::bloodslinger)
         .with_tick_schedule(TickSchedule::ImmediateAndFinal),
     fleeting(225, "modifier_item_essence_distiller_heal"),
     dispellable_debuff(226, "modifier_item_essence_distiller_damage").with_caster_sight(200, true),
@@ -664,13 +671,15 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     EffectDef {
         inherited_by_illusions: true,
         ..buff(229, "modifier_item_armlet_unholy_strength")
+            .with_stat(crate::item_stats::unholy_strength)
     },
     fleeting(230, "modifier_item_aeon_disk_buff"),
     buff(231, "modifier_dominated"),
     dispellable_debuff(232, "modifier_meteor_hammer_burn"),
     fleeting(233, "modifier_item_mjollnir_static"),
     fleeting(234, "modifier_item_consecrated_wraps_speed_buff"),
-    dispellable_debuff(235, "modifier_item_starforge_frostfire_burn"),
+    dispellable_debuff(235, "modifier_item_starforge_frostfire_burn")
+        .with_stat(crate::item_stats::starforge_frostfire_burn),
     buff(966, "modifier_miniboss_unyielding_shield"),
     buff(967, "modifier_miniboss_reflect"),
     buff(968, "modifier_miniboss_alleviation_active"),

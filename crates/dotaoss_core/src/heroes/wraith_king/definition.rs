@@ -62,7 +62,7 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(dispellable_debuff, MORTAL_STRIKE_CURSE)
     },
     effect!(dispellable_debuff, REINCARNATE_SLOW).with_stat(stats::reincarnate_slow),
-    effect!(buff, WRAITH_DELAY),
+    effect!(buff, WRAITH_DELAY).with_stat(stats::wraith_delay),
 ];
 
 hero_entry!(

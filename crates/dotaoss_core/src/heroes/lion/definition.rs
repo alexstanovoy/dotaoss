@@ -21,7 +21,9 @@ hero_entry!(
             per_source: true,
             ..debuff(145, "modifier_lion_mana_drain")
         },
-        buff(146, "modifier_lion_mana_drain_immunity").with_states(crate::StateRow::always(
+        buff(146, "modifier_lion_mana_drain_immunity")
+            .with_stat(stats::mana_drain_immunity)
+            .with_states(crate::StateRow::always(
             crate::State::MAGIC_IMMUNE.union(crate::State::DEBUFF_IMMUNE),
         )),
         EffectDef {
@@ -33,7 +35,7 @@ hero_entry!(
             ..debuff(148, "modifier_lion_finger_of_death_delay")
         },
         gathered(149, "modifier_lion_finger_of_death_kill_counter"),
-        buff(150, "modifier_lion_finger_punch"),
+        buff(150, "modifier_lion_finger_punch").with_stat(stats::finger_punch),
         fleeting(151, "modifier_lion_to_hell_and_back_buff"),
         fleeting(152, "modifier_lion_to_hell_and_back_respawn_buff"),
     ],

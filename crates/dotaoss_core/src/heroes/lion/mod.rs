@@ -7,6 +7,7 @@ pub mod data {
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{earth_spike_travel_distance, finger_of_death_damage};
 pub use kit::{

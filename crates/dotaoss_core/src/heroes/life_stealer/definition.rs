@@ -49,7 +49,7 @@ pub const EFFECTS: &[EffectDef] = &[
         )),
     EffectDef {
         audience: crate::EffectAudience::WearerOrCasterSide,
-        ..effect!(buff, INFEST_EFFECT)
+        ..effect!(buff, INFEST_EFFECT).with_stat(stats::infest_effect)
     },
     effect!(crate::effect::debuff, INFEST_DOT).with_immunity(crate::ImmunityPolicy::HeldOff),
 ];

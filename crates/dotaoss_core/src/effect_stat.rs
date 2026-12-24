@@ -10,7 +10,10 @@
 
 use dotaoss_proto::{Attribute, Attributes, EffectId, Fixed, ItemId};
 
-use crate::{Dec, ItemDef, Lv, NeutralAbility, StatDelta, effect_def, fixed, item_def};
+use crate::{
+    Buff, Dec, ItemDef, Lv, NeutralAbility, Stat, StatDelta, effect_def, fixed, item_def,
+    percent_to_bp,
+};
 
 /// How one effect changes the stats of one wearer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,6 +62,23 @@ impl EffectStat {
         restoration_cut_bp: 0,
         magic_resist_bp: 0,
     };
+
+    /// The change of a buff laid at its first level, as far as a recording re-derives it.
+    pub fn of_buff(buff: &Buff) -> Self {
+        let get = |stat| buff.get(stat, 1);
+        Self {
+            delta: StatDelta {
+                armor_tenths: (get(Stat::Armor) * 10) as i16,
+                attack_speed: get(Stat::AttackSpeed) as i16,
+                attack_range: get(Stat::AttackRange) as i16,
+                move_speed: get(Stat::MoveFlat) as i16,
+                move_speed_bp: percent_to_bp(get(Stat::MovePct) as i16),
+                ..StatDelta::ZERO
+            },
+            slow_resist_bp: get(Stat::SlowResistPct) * 100,
+            ..Self::ZERO
+        }
+    }
 
     /// A change whole points hold.
     pub const fn of(delta: StatDelta) -> Self {
@@ -279,6 +299,12 @@ impl<'a> Laying<'a> {
         item_def(item).expect("a registered item")
     }
 
+    /// The row of whichever item laid the effect, for an effect several items lay; none where the
+    /// laying names no item.
+    pub fn any_item(&self) -> Option<&'static ItemDef> {
+        item_def(self.item?.0)
+    }
+
     /// The level of the item the laying names, counted from one.
     pub fn item_level(&self) -> usize {
         usize::from(self.item.expect("an effect laid by an item names it").1)
@@ -446,6 +472,13 @@ pub const fn effect_source(effect: EffectId) -> Option<EffectSource> {
         EffectId::RATTLECAGE_SLOW => EffectSource::Item(ItemId::RATTLECAGE),
         EffectId::STORMCRAFTER_SLOW => EffectSource::Item(ItemId::STORMCRAFTER),
         EffectId::PHASE_BOOTS_ACTIVE => EffectSource::Item(ItemId::PHASE_BOOTS),
+        EffectId::BLOOD_GRENADE => EffectSource::Item(ItemId::BLOOD_GRENADE),
+        EffectId::BLOODSLINGER_DEBUFF => EffectSource::Item(ItemId::BLOODSLINGER),
+        EffectId::DUST_OF_APPEARANCE => EffectSource::Item(ItemId::DUST_OF_APPEARANCE),
+        EffectId::OVERWHELMING_BLINK => EffectSource::Item(ItemId::OVERWHELMING_BLINK),
+        EffectId::STARFORGE_FROSTFIRE_BURN => EffectSource::Item(ItemId::STARFORGE),
+        EffectId::CADUCEUS_SLOW | EffectId::CADUCEUS_HASTE => EffectSource::Item(ItemId::CADUCEUS),
+        EffectId::PHYLACTERY_SLOW => EffectSource::Item(ItemId::PHYLACTERY),
         EffectId::HARPY_TAKE_OFF => EffectSource::Neutral(NeutralAbility::TakeOff),
         EffectId::OGRE_MAGI_FROST_ARMOR_SLOW => EffectSource::Neutral(NeutralAbility::IceArmor),
         _ => return None,

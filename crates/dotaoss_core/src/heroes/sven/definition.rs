@@ -8,9 +8,9 @@ hero_entry!(
         WRATH_OF_GOD
     ],
     &[
-        fleeting(138, "modifier_sven_warcry"),
+        fleeting(138, "modifier_sven_warcry").with_stat(stats::warcry),
         fleeting(139, "modifier_sven_warcry_barrier"),
-        buff(140, "modifier_sven_gods_strength"),
+        buff(140, "modifier_sven_gods_strength").with_stat(stats::gods_strength),
         EffectDef {
             kept_through_death: true,
             ..hidden(141, "modifier_sven_wrath_of_god")

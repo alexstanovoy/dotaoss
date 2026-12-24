@@ -7,6 +7,7 @@ pub mod data {
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{
     storm_bolt_range, storm_bolt_speed, wrath_of_god_damage, wrath_of_god_per_strength_milli,

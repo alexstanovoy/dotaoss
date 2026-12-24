@@ -2102,6 +2102,35 @@ pub fn carried_bonus(items: impl Iterator<Item = CarriedItem>, ranged: bool) -> 
 /// Enchanter's Bauble, whose charges raise the bonuses of its equipped enchantment.
 pub const ENCHANTERS_BAUBLE: ItemId = ItemId(204);
 
+pub const STONEFEATHER_SATCHEL: ItemId = ItemId(174);
+
+/// What Stonefeather Satchel carries in the mode it is switched to, Feathers or Stones.
+/// Build 6997: Feathers "increase ... distance of forced movement effects applied to the wearer
+/// by %knockback_resistance%%%", Rocks decrease it as much: a signed resistance.
+pub fn stonefeather_bonus(feathers: bool, potency: i32) -> Carried {
+    let Some(def) = item_def(STONEFEATHER_SATCHEL) else {
+        return Carried::default();
+    };
+    let resistance = def.curio_value(
+        "knockback_resistance",
+        def.value_int("knockback_resistance") * 100,
+        potency,
+    );
+    if feathers {
+        Carried {
+            flat_move_speed: def.value_int("feather_movespeed"),
+            all_knockback_resist_bp: -resistance,
+            ..Carried::default()
+        }
+    } else {
+        Carried {
+            armor: Fixed::from_int(def.value_int("rocks_armor")),
+            all_knockback_resist_bp: resistance,
+            ..Carried::default()
+        }
+    }
+}
+
 /// The percentage of an enchantment granted by Enchanter’s Bauble.
 pub fn enchantment_multiplier(artifact_level: u8, potency: i32) -> i32 {
     let Some(def) = item_def(ENCHANTERS_BAUBLE) else {

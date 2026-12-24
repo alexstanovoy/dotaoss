@@ -6,6 +6,7 @@ pub mod data {
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{
     backstab_bonus_potency_bp, backstab_damage, backstab_multiplier_milli,

@@ -35,12 +35,15 @@ pub fn whirling_axes_blind(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// The attack speed one stack of Fervor gives.
+/// The attack speed Fervor gives, a share a stack.
 pub fn fervor(laying: &Laying<'_>) -> EffectStat {
-    EffectStat::of(StatDelta {
-        attack_speed: laying.int(&FERVOR.attack_speed) as i16,
-        ..StatDelta::ZERO
-    })
+    EffectStat::of(
+        StatDelta {
+            attack_speed: laying.int(&FERVOR.attack_speed) as i16,
+            ..StatDelta::ZERO
+        }
+        .scaled(laying.stacks),
+    )
 }
 
 /// The attack speed, speed and status resistance Battle Trance gives.

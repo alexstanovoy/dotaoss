@@ -6,6 +6,7 @@ pub mod data {
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{anchor_smash_radius, kraken_shell_block, leviathans_catch_bonuses};
 pub use kit::{

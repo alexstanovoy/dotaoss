@@ -6,6 +6,7 @@ pub mod data {
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{
     brilliance_aura_regen_hundredths, freezing_field_explosions_due,

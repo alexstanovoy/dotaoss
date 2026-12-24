@@ -6,6 +6,7 @@ pub mod data {
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{
     exorcism_end_heal, spirit_siphon_beat_damage, witchcraft_attack_damage_pct,

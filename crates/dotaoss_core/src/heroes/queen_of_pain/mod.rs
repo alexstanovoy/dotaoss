@@ -6,6 +6,7 @@ pub mod data {
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{
     shadow_strike_slow_bp, shadow_strike_slow_pct, sonic_wave_tick_damage, succubus_lifesteal_bp,

@@ -10,9 +10,9 @@ hero_entry!(
     &[
         EffectDef {
             dispellable: false,
-            ..debuff(272, "modifier_riki_smoke_screen")
+            ..debuff(272, "modifier_riki_smoke_screen").with_stat(stats::smoke_screen)
         },
-        dispellable_debuff(273, "modifier_riki_blinkstrike_slow"),
+        dispellable_debuff(273, "modifier_riki_blinkstrike_slow").with_stat(stats::blink_strike_slow),
         EffectDef {
             dispellable: false,
             ..buff(274, "modifier_riki_tricks_of_the_trade_phase").with_states(
@@ -29,7 +29,7 @@ hero_entry!(
         },
         EffectDef {
             dispellable: false,
-            ..buff(275, "modifier_riki_tricks_of_the_trade_ally")
+            ..buff(275, "modifier_riki_tricks_of_the_trade_ally").with_stat(stats::tricks_of_the_trade_ally)
         },
         EffectDef {
             dispellable: false,

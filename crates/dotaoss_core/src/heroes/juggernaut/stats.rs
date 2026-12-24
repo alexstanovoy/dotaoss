@@ -1,6 +1,9 @@
 //! What Juggernaut's effects do to stats.
 
-use super::data::{JUGGERNAUT_BLADEFORM_V as BLADEFORM, JUGGERNAUT_HEALING_WARD_V as HEALING_WARD};
+use super::data::{
+    JUGGERNAUT_BLADE_FURY_V as BLADE_FURY, JUGGERNAUT_BLADEFORM_V as BLADEFORM,
+    JUGGERNAUT_HEALING_WARD_V as HEALING_WARD, JUGGERNAUT_OMNI_SLASH_V as OMNI_SLASH,
+};
 use dotaoss_proto::Fixed;
 
 use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
@@ -29,6 +32,24 @@ pub fn bladeform(laying: &Laying<'_>) -> EffectStat {
 pub fn healing_ward_heal(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         hp_regen_pct: (laying.value(&HEALING_WARD.healing_ward_heal_amount).0 / 10) as i16,
+        ..StatDelta::ZERO
+    })
+}
+
+/// The speed a talent gives Blade Fury, and the magic resistance of whoever spins.
+pub fn blade_fury(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        move_speed: laying.int(&BLADE_FURY.bonus_movespeed) as i16,
+        magic_resist_pct: laying.int(&BLADE_FURY.immunity_resist) as i16,
+        ..StatDelta::ZERO
+    })
+}
+
+/// The damage and attack speed Omnislash strikes with.
+pub fn omnislash(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        damage: laying.int(&OMNI_SLASH.bonus_damage) as i16,
+        attack_speed: laying.int(&OMNI_SLASH.bonus_attack_speed) as i16,
         ..StatDelta::ZERO
     })
 }

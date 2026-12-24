@@ -42,10 +42,13 @@ pub fn pierce_the_veil(laying: &Laying<'_>) -> EffectStat {
 
 /// The spell amplification one Supernatural stack gives.
 pub fn supernatural_stacks(laying: &Laying<'_>) -> EffectStat {
-    EffectStat::of(StatDelta {
-        spell_amp_pct: laying
-            .int(&SUPERNATURAL.spell_amp_per_stack)
-            .clamp(0, i32::from(i16::MAX)) as i16,
-        ..StatDelta::ZERO
-    })
+    EffectStat::of(
+        StatDelta {
+            spell_amp_pct: laying
+                .int(&SUPERNATURAL.spell_amp_per_stack)
+                .clamp(0, i32::from(i16::MAX)) as i16,
+            ..StatDelta::ZERO
+        }
+        .scaled(laying.stacks),
+    )
 }

@@ -33,7 +33,9 @@ hero_entry!(
                 .with_stat(stats::essence_shift_debuff)
         },
         gathered(285, "modifier_slark_essence_shift_permanent_buff"),
-        buff(286, "modifier_slark_shadow_dance").with_states(StateRow::always(State::CONCEALED)),
+        buff(286, "modifier_slark_shadow_dance")
+            .with_stat(stats::shadow_dance)
+            .with_states(StateRow::always(State::CONCEALED)),
         buff(287, "modifier_slark_shadow_dance_passive_regen"),
     ],
 );

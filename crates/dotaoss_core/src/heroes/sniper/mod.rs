@@ -6,6 +6,7 @@ pub mod data {
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{headshot_knockback_distance, keen_scope_damage, keen_scope_per_100_milli};
 pub use kit::{

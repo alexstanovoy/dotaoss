@@ -6,6 +6,7 @@ pub mod data {
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{nethertoxin_dps, predator_damage, viper_strike_slow};
 pub use kit::{

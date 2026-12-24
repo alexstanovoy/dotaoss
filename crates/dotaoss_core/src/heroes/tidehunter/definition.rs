@@ -9,12 +9,12 @@ hero_entry!(
         LEVIATHANS_CATCH
     ],
     &[
-        dispellable_debuff(254, "modifier_tidehunter_gush"),
+        dispellable_debuff(254, "modifier_tidehunter_gush").with_stat(stats::gush),
         EffectDef {
             kept_through_death: true,
             ..buff(255, "modifier_tidehunter_kraken_shell")
         },
-        buff(256, "modifier_tidehunter_kraken_shell_boost"),
+        buff(256, "modifier_tidehunter_kraken_shell_boost").with_stat(stats::kraken_shell_boost),
         dispellable_debuff(257, "modifier_tidehunter_anchor_smash"),
         EffectDef {
             strong_dispellable: true,

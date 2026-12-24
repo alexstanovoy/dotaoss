@@ -49,7 +49,7 @@ const EFFECTS: &[EffectDef] = &[
         .with_states(StateRow::always(State::SILENCED)),
     EffectDef {
         stack: crate::StackPolicy::Multiple,
-        ..effect!(dispellable_debuff, ASTRAL_STEP_DEBUFF)
+        ..effect!(dispellable_debuff, ASTRAL_STEP_DEBUFF).with_stat(stats::astral_step_debuff)
     },
 ];
 

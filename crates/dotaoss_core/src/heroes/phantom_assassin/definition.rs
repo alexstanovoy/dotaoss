@@ -48,9 +48,11 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, STIFLING_DAGGER_SLOW).with_immunity(crate::ImmunityPolicy::HeldOff),
-    effect!(fleeting, PHANTOM_STRIKE),
-    effect!(buff, BLUR_ACTIVE),
+    effect!(dispellable_debuff, STIFLING_DAGGER_SLOW)
+        .with_immunity(crate::ImmunityPolicy::HeldOff)
+        .with_stat(stats::stifling_dagger_slow),
+    effect!(fleeting, PHANTOM_STRIKE).with_stat(stats::phantom_strike),
+    effect!(buff, BLUR_ACTIVE).with_stat(stats::blur_active),
     effect!(buff, BLURRED),
     effect!(debuff, FAN_OF_KNIVES),
     effect!(buff, MARK_OF_DEATH),

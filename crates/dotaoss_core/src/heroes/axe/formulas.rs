@@ -1,6 +1,6 @@
 //! Pure formulas for Axe's abilities and innate.
 
-use dotaoss_proto::Fixed;
+use dotaoss_proto::{Angle, Fixed, Vec2};
 
 use super::numbers::{CULLING_BLADE_ARMOR_PER_STACK_MILLI, ONE_MAN_ARMY_ARMOR_PCT};
 
@@ -20,4 +20,10 @@ pub const fn culling_blade_armor_bonus(ult_level: usize) -> i16 {
         CULLING_BLADE_ARMOR_PER_STACK_MILLI.len() - 1
     };
     (CULLING_BLADE_ARMOR_PER_STACK_MILLI[idx] / 100) as i16
+}
+
+/// Whether a unit at `at` that faces `facing` faces away from `from`: what Battle Hunger slows.
+pub fn faces_away(at: Vec2, facing: Angle, from: Vec2) -> bool {
+    const QUARTER_TURN_BRADS: u16 = 16_384;
+    at != from && crate::facing_gap(facing, crate::facing_towards(at, from)) > QUARTER_TURN_BRADS
 }

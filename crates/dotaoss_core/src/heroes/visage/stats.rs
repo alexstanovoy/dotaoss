@@ -47,10 +47,13 @@ pub fn silent_as_the_grave_bonus(laying: &Laying<'_>) -> EffectStat {
 /// The armor one hit of a familiar takes, per stack.
 pub fn armor_reduction(laying: &Laying<'_>) -> EffectStat {
     let red = laying.int(&SUMMON_FAMILIARS.armor_reduction_per_hit);
-    EffectStat::of(StatDelta {
-        armor_tenths: -(red * 10) as i16,
-        ..StatDelta::ZERO
-    })
+    EffectStat::of(
+        StatDelta {
+            armor_tenths: -(red * 10) as i16,
+            ..StatDelta::ZERO
+        }
+        .scaled(laying.stacks),
+    )
 }
 
 /// The damage Gravekeeper's Cloak takes off, from the layers it holds (the stacks) up to its

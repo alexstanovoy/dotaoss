@@ -16,7 +16,7 @@ hero_entry!(
             states: StateRow::always(State::ETHEREAL),
             ..buff(242, "modifier_necrolyte_ghost_shroud_active")
         },
-        debuff(243, "modifier_necrolyte_ghost_shroud_aura_effect"),
+        debuff(243, "modifier_necrolyte_ghost_shroud_aura_effect").with_stat(stats::ghost_shroud_aura),
         EffectDef {
             resist: crate::Resist::Fixed,
             ..debuff(244, "modifier_necrolyte_heartstopper_aura_effect").with_immunity(crate::ImmunityPolicy::Pierces)

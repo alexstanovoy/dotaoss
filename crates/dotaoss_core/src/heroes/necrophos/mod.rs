@@ -6,6 +6,7 @@ pub mod data {
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{
     heartstopper_scepter_dps_milli, heartstopper_tick_damage, reapers_scythe_damage,

@@ -6,6 +6,7 @@ pub mod data {
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{afterburner_duration_ticks, call_down_strike_pos};
 pub use kit::{

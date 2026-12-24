@@ -3,6 +3,7 @@
 pub mod data {
     include!(concat!(env!("OUT_DIR"), "/phantom_assassin_data.rs"));
 }
+pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
 
