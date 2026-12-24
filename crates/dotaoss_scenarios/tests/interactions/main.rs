@@ -5,6 +5,7 @@
 mod damage_pipeline;
 mod death_prevention_and_restoration;
 mod debuff_immunity_and_dispels;
+mod dotaoss_only;
 mod forced_motion;
 mod hero_vs_hero;
 mod inventory_and_channels;
