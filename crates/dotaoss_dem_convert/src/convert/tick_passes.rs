@@ -2064,6 +2064,7 @@ impl Converter {
             now_secs,
             env.tables,
             |raw| env.resolve_inflictor(raw),
+            |raw| self.facts_of_caster(env.entities, raw),
         );
 
         if can_hide_world_body(layout) && effects_bits & unit_state::EF_NODRAW != 0 {

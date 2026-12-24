@@ -13,14 +13,16 @@ use dotadem::{Handle, StringTables};
 use dotaoss_proto::game_limits::MAX_RELOCATE_WARNINGS;
 use dotaoss_proto::limits::{MAX_BARRIERS_PER_UNIT, MAX_EFFECTS_PER_UNIT};
 use dotaoss_proto::{
-    AbilityId, BarrierKind, BarrierView, EffectId, EffectView, EntityId, Fixed, GroundZoneView,
-    HeroUpgrades, Inflictor, ItemId, RelocateWarning, StatusFlags, Team,
+    AbilityId, BarrierView, EffectId, EffectView, EntityId, Fixed, GroundZoneView, HeroUpgrades,
+    Inflictor, RelocateWarning, StatusFlags, Team,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::barriers::{Worn, barrier_beside};
 use crate::catalogue::catalogue;
 use crate::fields::{deadline_to_ticks_left, modifier_ticks, source2_to_vec2};
 use crate::ground_effects::Spot;
+use crate::kit::CasterFacts;
 
 /// Hard bound on `ActiveModifiers` string-table slots to guard against malicious inputs.
 const MAX_ACTIVE_MODIFIER_SLOTS: usize = 32_768;
@@ -1222,10 +1224,13 @@ impl ModifierTracker {
                 inflictor,
                 ticks_total: ticks_total.map(dotaoss_proto::Ticks::new),
             };
-            ordered.insert(
-                (effect_id.0, m.mod_index, m.serial_num),
-                (m.modifier_class, effect),
-            );
+            for id in [Some(effect_id), barrier_beside(effect_id, m)] {
+                let Some(id) = id else { continue };
+                ordered.insert(
+                    (id.0, m.mod_index, m.serial_num),
+                    (m.modifier_class, EffectView { id, ..effect }),
+                );
+            }
         }
 
         let mut out = one_of_each_held_in_parts(ordered.into_values().collect());
@@ -1254,6 +1259,7 @@ impl ModifierTracker {
 
     /// Projects active Source 2 damage-absorption barrier modifiers onto `UnitView::barriers`
     /// (`Vec<BarrierView>`, capped at `MAX_BARRIERS_PER_UNIT`, matching `dotaoss_server::World::barrier_of`).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn project_barriers(
         &self,
         parent_index: u32,
@@ -1262,29 +1268,30 @@ impl ModifierTracker {
         now_secs: f32,
         tables: &StringTables,
         resolve_inflictor: impl Fn(u32) -> Option<Inflictor>,
+        facts_of: impl Fn(u32) -> Option<CasterFacts>,
     ) -> Vec<BarrierView> {
         let cat = catalogue();
-        let mut out: Vec<BarrierView> = Vec::new();
-        for m in self.for_entity(parent_index, parent_handle) {
-            if out.len() >= MAX_BARRIERS_PER_UNIT || !m.holds(now_secs) {
-                continue;
-            }
-            let Some(name) = self.modifier_name(m, tables) else {
-                continue;
+        let held = |modifier: &LiveModifier| {
+            let name = self.modifier_name(modifier, tables)?;
+            let effect = (self.cached_class(modifier.modifier_class))
+                .map_or_else(|| cat.effect_by_key(name), |cached| cached.effect);
+            let worn = Worn {
+                modifier,
+                inflictor: modifier.ability_handle.and_then(&resolve_inflictor),
+                caster: modifier.caster_handle.and_then(&facts_of),
+                max_hp: unit_max_hp,
             };
-            let effect_opt = if let Some(cached) = self.cached_class(m.modifier_class) {
-                cached.effect
+            if name == "modifier_item_safety_bubble" {
+                worn.safety_bubble()
             } else {
-                cat.effect_by_key(name)
-            };
-            let inflictor = m.ability_handle.and_then(&resolve_inflictor);
-            if let Some(barrier) =
-                barrier_from_modifier(name, effect_opt, m, unit_max_hp, inflictor)
-            {
-                out.push(barrier);
+                worn.barrier(effect?)
             }
-        }
-        out
+        };
+        self.for_entity(parent_index, parent_handle)
+            .filter(|modifier| modifier.holds(now_secs))
+            .filter_map(held)
+            .take(MAX_BARRIERS_PER_UNIT)
+            .collect()
     }
 
     /// Whether the entity currently carries `modifier_monkey_king_fur_army_soldier_hidden`.
@@ -1304,338 +1311,6 @@ impl ModifierTracker {
                 }
         })
     }
-}
-
-fn item_barrier_cap_by_key(key: &str) -> (Option<ItemId>, i32) {
-    let item = catalogue().item_by_key(key);
-    let cap = item
-        .and_then(dotaoss_core::item_def)
-        .and_then(|def| {
-            def.modifiers
-                .iter()
-                .find_map(|m| m.barrier.map(|b| b.amount))
-        })
-        .unwrap_or(0);
-    (item, cap)
-}
-
-fn barrier_from_modifier(
-    name: &str,
-    effect: Option<EffectId>,
-    m: &LiveModifier,
-    unit_max_hp: i32,
-    inflictor: Option<Inflictor>,
-) -> Option<BarrierView> {
-    let lvl = m.ability_level.max(1) as usize - 1;
-    // Safety Bubble rides on the artifact with no visible effect (`effect: None`), matching
-    // `dotaoss_server::World::safety_bubble_barrier` and `dotaoss_replay::TeamProjector`.
-    if name == "modifier_item_safety_bubble" {
-        let remaining = m.armor.unwrap_or(0);
-        if remaining <= 0 {
-            return None;
-        }
-        let item = catalogue().item_by_key("item_safety_bubble");
-        let max_cap = item
-            .and_then(dotaoss_core::item_def)
-            .map_or(remaining, |def| def.value_int("shield"))
-            .max(remaining);
-        return Some(BarrierView {
-            kind: BarrierKind::All,
-            remaining: remaining as u32,
-            maximum: max_cap as u32,
-            effect: None,
-            inflictor: item.map(Inflictor::Item),
-        });
-    }
-
-    let effect_id = effect?;
-    let (kind, remaining, maximum, default_inflictor) = match effect_id {
-        EffectId::APHOTIC_SHIELD => {
-            // Source 2 stores absorbed damage in `m.damage` (0 -> max).
-            let base_cap = dotaoss_core::heroes::abaddon::data::ABADDON_APHOTIC_SHIELD_V
-                .damage_absorb
-                .at(lvl)
-                .trunc()
-                .max(1);
-            let absorbed = m.damage.unwrap_or(0).max(0);
-            let remaining = base_cap.saturating_sub(absorbed).max(1);
-            (
-                BarrierKind::All,
-                remaining,
-                base_cap.max(remaining),
-                Some(Inflictor::Ability(AbilityId::APHOTIC_SHIELD)),
-            )
-        }
-        EffectId::PIPE_BARRIER => {
-            let (item, raw_cap) = item_barrier_cap_by_key("item_pipe");
-            let cap = raw_cap.max(425);
-            let remaining = m.armor.unwrap_or(cap);
-            (
-                BarrierKind::Magical,
-                remaining,
-                cap.max(remaining),
-                item.map(Inflictor::Item),
-            )
-        }
-        EffectId::GLIMMER_CAPE_FADE => {
-            let cap = dotaoss_core::item_def(ItemId::GLIMMER_CAPE)
-                .map_or(375, |def| def.value_int("barrier_block"))
-                .max(1);
-            let remaining = m.armor.unwrap_or(cap);
-            (
-                BarrierKind::Magical,
-                remaining,
-                cap.max(remaining),
-                Some(Inflictor::Item(ItemId::GLIMMER_CAPE)),
-            )
-        }
-        EffectId::PAVISE_SHIELD => {
-            let solar_crest = catalogue().item_by_key("item_solar_crest");
-            let key = if inflictor.is_some() && inflictor == solar_crest.map(Inflictor::Item) {
-                "item_solar_crest"
-            } else {
-                "item_pavise"
-            };
-            let (item, raw_cap) = item_barrier_cap_by_key(key);
-            let cap = raw_cap.max(250);
-            let remaining = m.armor.unwrap_or(cap);
-            (
-                BarrierKind::Physical,
-                remaining,
-                cap.max(remaining),
-                item.map(Inflictor::Item),
-            )
-        }
-        EffectId::ASH_LEGION_SHIELD => {
-            let (item, raw_cap) = item_barrier_cap_by_key("item_ash_legion_shield");
-            let cap = raw_cap.max(1);
-            let remaining = m.armor.unwrap_or(cap);
-            (
-                BarrierKind::Physical,
-                remaining,
-                cap.max(remaining),
-                item.map(Inflictor::Item),
-            )
-        }
-        EffectId::CONSECRATED_WRAPS_BARRIER => {
-            let remaining = m.armor.unwrap_or(0);
-            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
-            (
-                BarrierKind::All,
-                remaining,
-                maximum,
-                Some(Inflictor::Item(ItemId::CONSECRATED_WRAPS)),
-            )
-        }
-        EffectId::FLAME_GUARD => {
-            let cap = dotaoss_core::heroes::ember_spirit::data::EMBER_SPIRIT_FLAME_GUARD_V
-                .absorb_amount
-                .at(lvl)
-                .trunc()
-                .max(1);
-            let remaining = m.armor.unwrap_or(cap);
-            (
-                BarrierKind::Magical,
-                remaining,
-                cap.max(remaining),
-                Some(Inflictor::Ability(AbilityId::FLAME_GUARD)),
-            )
-        }
-        EffectId::CRYSTAL_NOVA_BARRIER => {
-            let cap = dotaoss_core::heroes::crystal_maiden::data::CRYSTAL_MAIDEN_CRYSTAL_NOVA_V
-                .physical_barrier_amount
-                .at(lvl)
-                .trunc();
-            let remaining = m.armor.unwrap_or(cap);
-            let maximum = m.damage.unwrap_or(cap).max(remaining);
-            (
-                BarrierKind::Physical,
-                remaining,
-                maximum,
-                Some(Inflictor::Ability(AbilityId::CRYSTAL_NOVA)),
-            )
-        }
-        EffectId::RESONANT_PULSE_BARRIER => {
-            let base_cap = dotaoss_core::heroes::void_spirit::data::VOID_SPIRIT_RESONANT_PULSE_V
-                .base_absorb_amount
-                .at(lvl)
-                .trunc();
-            let remaining = m.armor.unwrap_or(base_cap);
-            let maximum = m.bonus_health.unwrap_or(base_cap).max(remaining);
-            (
-                BarrierKind::Physical,
-                remaining,
-                maximum,
-                Some(Inflictor::Ability(AbilityId::RESONANT_PULSE)),
-            )
-        }
-        EffectId::SHIELD_CRASH_BUFF => {
-            let base_cap = dotaoss_core::heroes::pangolier::data::PANGOLIER_SHIELD_CRASH_V
-                .base_shield
-                .at(lvl)
-                .trunc();
-            let remaining = m.armor.unwrap_or(base_cap);
-            let maximum = m.bonus_health.unwrap_or(base_cap).max(remaining);
-            (
-                BarrierKind::All,
-                remaining,
-                maximum,
-                Some(Inflictor::Ability(AbilityId::SHIELD_CRASH)),
-            )
-        }
-        EffectId::WARCRY_BARRIER => {
-            let base_cap = dotaoss_core::heroes::sven::data::SVEN_WARCRY_V
-                .base_barrier_amount
-                .at(lvl)
-                .trunc();
-            let remaining = m.armor.or(m.damage).unwrap_or(base_cap);
-            let maximum = m
-                .bonus_health
-                .or(m.damage)
-                .unwrap_or(base_cap)
-                .max(remaining);
-            (
-                BarrierKind::Physical,
-                remaining,
-                maximum,
-                Some(Inflictor::Ability(AbilityId::WARCRY)),
-            )
-        }
-        EffectId::SHIELD_OF_THE_SCION_BARRIER => {
-            let per_stack =
-                dotaoss_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V
-                    .damage_barrier
-                    .at(lvl);
-            let stacks = m.stack_count.max(1);
-            let cap = (i64::from(per_stack.0) * i64::from(stacks) / 1000)
-                .clamp(0, i64::from(i32::MAX)) as i32;
-            let remaining = m.armor.filter(|&v| v > 0).unwrap_or(cap);
-            let maximum = m.bonus_health.unwrap_or(cap).max(remaining);
-            (
-                BarrierKind::Magical,
-                remaining,
-                maximum,
-                Some(Inflictor::Ability(AbilityId::SHIELD_OF_THE_SCION)),
-            )
-        }
-        EffectId::RUNE_SHIELD => {
-            // Shield Rune grants 50% of max HP; Source 2 tracks absorbed damage in `m.armor`.
-            let cap = (unit_max_hp / 2).max(1);
-            let absorbed = m.armor.unwrap_or(0).max(0);
-            let remaining = cap.saturating_sub(absorbed).max(1);
-            (BarrierKind::All, remaining, cap.max(remaining), None)
-        }
-        EffectId::REFRACTION_ABSORB => {
-            let per_stack =
-                dotaoss_core::heroes::templar_assassin::data::TEMPLAR_ASSASSIN_REFRACTION_V
-                    .shield_per_instance
-                    .at(lvl)
-                    .trunc()
-                    .max(1);
-            let stacks = m.stack_count.max(1);
-            let cap = per_stack.saturating_mul(stacks);
-            let absorbed = m.damage.unwrap_or(0).max(0);
-            let remaining = cap.saturating_sub(absorbed).max(1);
-            (
-                BarrierKind::All,
-                remaining,
-                cap.max(remaining),
-                Some(Inflictor::Ability(AbilityId::REFRACTION)),
-            )
-        }
-        EffectId::BULLDOZE_BARRIER => {
-            let cap = dotaoss_core::heroes::spirit_breaker::data::SPIRIT_BREAKER_BULLDOZE_V
-                .damage_barrier
-                .at(lvl)
-                .trunc();
-            let remaining = m.armor.unwrap_or(cap);
-            (
-                BarrierKind::All,
-                remaining,
-                cap.max(remaining),
-                Some(Inflictor::Ability(AbilityId::BULLDOZE)),
-            )
-        }
-        EffectId::OVERWHELMING_ODDS_SHIELD => {
-            let remaining = m.armor.or(m.damage).unwrap_or(0);
-            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
-            (
-                BarrierKind::All,
-                remaining,
-                maximum,
-                Some(Inflictor::Ability(AbilityId::OVERWHELMING_ODDS)),
-            )
-        }
-        EffectId::REACTIVE_ARMOR_BOMB => {
-            let remaining = m.armor.or(m.damage).unwrap_or(0);
-            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
-            (
-                BarrierKind::All,
-                remaining,
-                maximum,
-                Some(Inflictor::Ability(AbilityId::REACTIVE_ARMOR)),
-            )
-        }
-        EffectId::MARCI_BODYGUARD_BARRIER => {
-            let remaining = m.armor.or(m.damage).unwrap_or(0);
-            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
-            (
-                BarrierKind::All,
-                remaining,
-                maximum,
-                Some(Inflictor::Ability(AbilityId::MARCI_BODYGUARD)),
-            )
-        }
-        EffectId::OBJURGATION_BARRIER => {
-            let remaining = m.armor.or(m.damage).unwrap_or(0);
-            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
-            (BarrierKind::All, remaining, maximum, None)
-        }
-        EffectId::ORACLE_DECK_THE_TOWER => {
-            let remaining = m.armor.or(m.damage).unwrap_or(0);
-            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
-            (BarrierKind::All, remaining, maximum, None)
-        }
-        EffectId::ROYALE_WITH_CHEESE_SHIELD => {
-            let cap = dotaoss_core::item_def(ItemId::ROYALE_WITH_CHEESE)
-                .map_or(500, |def| def.value_int("shield"))
-                .max(1);
-            let remaining = m.armor.unwrap_or(cap);
-            (
-                BarrierKind::All,
-                remaining,
-                cap.max(remaining),
-                Some(Inflictor::Item(ItemId::ROYALE_WITH_CHEESE)),
-            )
-        }
-        EffectId::MINIBOSS_UNYIELDING_SHIELD => {
-            let remaining = m.armor.or(m.damage).unwrap_or(0);
-            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
-            (
-                BarrierKind::All,
-                remaining,
-                maximum,
-                Some(Inflictor::Ability(AbilityId::MINIBOSS_UNYIELDING_SHIELD)),
-            )
-        }
-        EffectId::TELEPORTATION_SHIELD | EffectId::RAID_BOSS_BARRIER => {
-            let remaining = m.armor.or(m.damage).unwrap_or(0);
-            let maximum = m.bonus_health.unwrap_or(remaining).max(remaining);
-            (BarrierKind::All, remaining, maximum, None)
-        }
-        _ => return None,
-    };
-
-    if remaining <= 0 {
-        return None;
-    }
-    Some(BarrierView {
-        kind,
-        remaining: remaining as u32,
-        maximum: maximum.max(remaining) as u32,
-        effect: Some(effect_id),
-        inflictor: inflictor.or(default_inflictor),
-    })
 }
 
 /// Populates [`EffectView::effective_controls`] for every projected effect on a unit, bounded
@@ -3339,6 +3014,39 @@ mod tests {
     }
 
     #[test]
+    fn a_buff_that_is_a_barrier_too_is_told_as_both_until_the_barrier_is_spent() {
+        let tables = modifier_names_tables(&["modifier_underlord_portal_buff"]);
+        let parent = Handle::new(12, 1);
+        let told = |left| {
+            let mut tracker = ModifierTracker::new();
+            tracker.slots.push(Some(LiveModifier {
+                parent_index: parent.index(),
+                parent_handle: parent.raw(),
+                armor: Some(left),
+                damage: Some(91),
+                ..crate::barriers::tests::NOTHING_TOLD
+            }));
+            tracker.by_parent.insert(parent.index(), vec![0]);
+            let (effects, _, _) = tracker.project_effects(
+                parent.index(),
+                parent.raw(),
+                11.0,
+                &tables,
+                |_| None,
+                |_| None,
+                |_| false,
+                false,
+            );
+            effects.iter().map(|effect| effect.id).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            told(47),
+            [EffectId::RAID_BOSS_BUFF, EffectId::RAID_BOSS_BARRIER]
+        );
+        assert_eq!(told(0), [EffectId::RAID_BOSS_BUFF]);
+    }
+
+    #[test]
     fn an_effect_held_in_parts_is_told_once() {
         assert_eq!(
             effects_of(&[
@@ -3629,102 +3337,6 @@ mod tests {
                 is_reveal_modifier(key),
                 "{key} must count as an enemy reveal modifier"
             );
-        }
-    }
-
-    #[test]
-    fn barrier_from_modifier_handles_fractional_dec_and_all_barrier_effects() {
-        let make_mod = |level: i32,
-                        stacks: i32,
-                        armor: Option<i32>,
-                        damage: Option<i32>,
-                        bonus_health: Option<i32>| LiveModifier {
-            parent_index: 1,
-            parent_handle: 1,
-            mod_index: 0,
-            serial_num: 1,
-            modifier_class: Some(0),
-            ability_level: level,
-            stack_count: stacks,
-            damage,
-            armor,
-            bonus_health,
-            move_slow: None,
-            activity: None,
-            movement_speed: None,
-            creation_time: 10.0,
-            duration: 10.0,
-            channel_time: 0.0,
-            caster_handle: None,
-            aura_owner_handle: None,
-            aura: false,
-            ability_handle: None,
-            custom_entity_handle: None,
-            v_end: None,
-            subtle: false,
-            fade: None,
-            fade_time: None,
-            effectiveness: 100.0,
-        };
-
-        // Skywrath Mage Shield of the Scion uses fractional Dec ("13.5") at level 1.
-        // Calling `.int()` here would panic; thousandths scaling must yield 27 for 2 stacks.
-        let sky = barrier_from_modifier(
-            "modifier_skywrath_mage_shield_barrier",
-            Some(EffectId::SHIELD_OF_THE_SCION_BARRIER),
-            &make_mod(1, 2, Some(20), None, None),
-            1200,
-            None,
-        )
-        .expect("skywrath barrier must project without panicking");
-        assert_eq!(sky.kind, BarrierKind::Magical);
-        assert_eq!(sky.remaining, 20);
-        assert_eq!(sky.maximum, 27);
-
-        // Safety Bubble rides without a visible EffectId.
-        let bubble = barrier_from_modifier(
-            "modifier_item_safety_bubble",
-            None,
-            &make_mod(1, 0, Some(90), None, None),
-            1200,
-            None,
-        )
-        .expect("safety bubble barrier must project");
-        assert_eq!(bubble.kind, BarrierKind::All);
-        assert_eq!(bubble.remaining, 90);
-        assert!(bubble.maximum >= 90);
-        assert_eq!(bubble.effect, None);
-
-        // Exercise every keyed EffectId branch across levels 1..=4 to prove no panic on any level.
-        for effect in [
-            EffectId::APHOTIC_SHIELD,
-            EffectId::PIPE_BARRIER,
-            EffectId::GLIMMER_CAPE_FADE,
-            EffectId::PAVISE_SHIELD,
-            EffectId::ASH_LEGION_SHIELD,
-            EffectId::CONSECRATED_WRAPS_BARRIER,
-            EffectId::FLAME_GUARD,
-            EffectId::CRYSTAL_NOVA_BARRIER,
-            EffectId::RESONANT_PULSE_BARRIER,
-            EffectId::SHIELD_CRASH_BUFF,
-            EffectId::WARCRY_BARRIER,
-            EffectId::SHIELD_OF_THE_SCION_BARRIER,
-            EffectId::RUNE_SHIELD,
-            EffectId::REFRACTION_ABSORB,
-            EffectId::BULLDOZE_BARRIER,
-            EffectId::ROYALE_WITH_CHEESE_SHIELD,
-        ] {
-            for lvl in 1..=4 {
-                let b = barrier_from_modifier(
-                    "modifier_test_barrier",
-                    Some(effect),
-                    &make_mod(lvl, 2, Some(50), Some(10), Some(200)),
-                    1000,
-                    None,
-                )
-                .unwrap_or_else(|| panic!("{effect:?} lvl {lvl} must produce a barrier"));
-                assert!(b.remaining > 0 && b.remaining <= b.maximum);
-            }
         }
     }
 }

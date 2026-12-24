@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 mod attack_damage;
+mod barriers;
 #[cfg(feature = "viewer")]
 mod camera;
 mod catalogue;

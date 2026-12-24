@@ -2365,6 +2365,16 @@ impl CasterFacts {
     fn learned(&self, key: &str) -> bool {
         dotaoss_core::has_talent_key_of(self.hero, self.talents, key)
     }
+
+    /// Whether the hero has what adds a bonus to a value.
+    pub(crate) fn holds(&self, grantor: dotaoss_core::BonusRef) -> bool {
+        match grantor {
+            dotaoss_core::BonusRef::Talent { key, .. } => self.learned(key),
+            dotaoss_core::BonusRef::Scepter => self.scepter,
+            dotaoss_core::BonusRef::Shard => self.shard,
+            _ => false,
+        }
+    }
 }
 
 /// Timing, rank and stack data from the live modifier table.
