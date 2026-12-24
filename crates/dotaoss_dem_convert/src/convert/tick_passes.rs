@@ -1619,6 +1619,15 @@ impl Converter {
             |caster| collected.handle_to_team.get(&caster) == Some(&team),
             is_illusion_body,
         );
+        if matches!(layout.kind, ClassKind::LaneCreep | ClassKind::SiegeCreep) {
+            let creep = ent.handle().raw();
+            let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
+            let tick = env.clock.dotaoss_tick;
+            self.early_waves
+                .observe(creep, (team, pos), tick, (map, env.schedule));
+            let pace = self.early_waves.pace(creep, tick, eid);
+            effects.extend(pace.filter(|pace| effects.iter().all(|worn| worn.id != pace.id)));
+        }
         if is_illusion_body
             && (hero_opt == Some(HeroId::TERRORBLADE)
                 || collected.illusion_origins.contains_key(&idx))
@@ -1903,8 +1912,22 @@ impl Converter {
             || def.is_some_and(|unit| unit.projectile_speed.is_some()),
             |cap| cap == 2,
         );
-        let stat_modifiers =
+        let mut stat_modifiers =
             self.collect_stat_modifiers(env, collected, ent, idx, team, (pos, facing));
+        let pace = self
+            .early_waves
+            .pace(ent.handle().raw(), env.clock.dotaoss_tick, eid)
+            .and_then(|pace| dotaoss_core::effect_def(pace.id));
+        if let Some(pace) = pace
+            && stat_modifiers.iter().all(|worn| worn.name != pace.key)
+        {
+            stat_modifiers.push(StatModifier {
+                name: pace.key,
+                self_cast: true,
+                level: 1,
+                ..StatModifier::default()
+            });
+        }
         let crate::kit::DerivedStats {
             attributes,
             armor,

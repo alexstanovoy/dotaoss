@@ -76,6 +76,7 @@ use crate::{ConvertError, ConvertOptions};
 mod aggro;
 pub(crate) mod bodies;
 mod combat_state;
+mod early_waves;
 #[cfg(feature = "viewer")]
 mod item_procs;
 mod mana_costs;
@@ -90,6 +91,7 @@ use combat_state::{LifecycleAndJumpTracker, RecapTracker};
 use combat_state::{
     MeatHookTetherTracker, MeleeAttackTracker, RecentCastPointTracker, clamp_event_batch,
 };
+use early_waves::EarlyWaves;
 use mana_costs::ManaCosts;
 #[cfg(feature = "viewer")]
 use projection::derive_unit_activity;
@@ -2182,6 +2184,7 @@ struct Converter {
     action_phases: ActionPhaseTracker,
     aggro: AggroTracker,
     mana_costs: ManaCosts,
+    early_waves: EarlyWaves,
     melee_attacks: MeleeAttackTracker,
     #[cfg(feature = "viewer")]
     lifecycle_jumps: LifecycleAndJumpTracker,
@@ -2321,6 +2324,7 @@ impl Converter {
             action_phases: ActionPhaseTracker::default(),
             aggro: AggroTracker::default(),
             mana_costs: ManaCosts::default(),
+            early_waves: EarlyWaves::default(),
             melee_attacks: MeleeAttackTracker::default(),
             #[cfg(feature = "viewer")]
             lifecycle_jumps: LifecycleAndJumpTracker::default(),
