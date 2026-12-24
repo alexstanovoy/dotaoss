@@ -1934,7 +1934,11 @@ impl Converter {
                 base_armor_s2: base.armor,
                 base_mr_pct_s2: base.magic_resist,
                 base_ms_s2: base.move_speed,
-                base_range: base.attack_range,
+                base_range: if npc_name == Some("npc_dota_invoker_forged_spirit") {
+                    crate::kit::forged_spirit_range(max_hp)
+                } else {
+                    base.attack_range
+                },
                 base_vision_s2: base_vision,
                 base_true_sight: default_true_sight(layout.kind),
                 bat_s2: base.base_attack_time,

@@ -17,6 +17,8 @@ pub(crate) struct CatalogueIndex {
     pub items_by_key: FxHashMap<&'static str, ItemId>,
     pub abilities_by_key: FxHashMap<&'static str, AbilityId>,
     pub effects_by_key: FxHashMap<&'static str, EffectId>,
+    /// Those no view tells of.
+    pub hidden_effects_by_key: FxHashMap<&'static str, EffectId>,
     pub neutrals_by_key: FxHashMap<&'static str, NeutralId>,
 }
 
@@ -76,10 +78,14 @@ impl CatalogueIndex {
         }
 
         let mut effects_by_key = FxHashMap::default();
-        for effect in &dotaoss_core::EFFECTS {
-            if !effect.retired && !effect.hidden {
-                effects_by_key.insert(effect.key, effect.id);
-            }
+        let mut hidden_effects_by_key = FxHashMap::default();
+        for effect in dotaoss_core::EFFECTS.iter().filter(|def| !def.retired) {
+            let by_key = if effect.hidden {
+                &mut hidden_effects_by_key
+            } else {
+                &mut effects_by_key
+            };
+            by_key.insert(effect.key, effect.id);
         }
         for &(alias, canonical) in EFFECT_KEY_ALIASES {
             if let Some(&id) = effects_by_key.get(canonical) {
@@ -88,6 +94,7 @@ impl CatalogueIndex {
         }
         for namesake in NAMESAKE_MODIFIERS {
             effects_by_key.remove(namesake);
+            hidden_effects_by_key.remove(namesake);
         }
 
         let mut neutrals_by_key = FxHashMap::default();
@@ -105,6 +112,7 @@ impl CatalogueIndex {
             items_by_key,
             abilities_by_key,
             effects_by_key,
+            hidden_effects_by_key,
             neutrals_by_key,
         }
     }

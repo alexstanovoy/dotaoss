@@ -2656,8 +2656,22 @@ fn stat_effect(modifier: &StatModifier<'_>) -> Option<EffectId> {
         "modifier_treant_natures_guise_tree_walking" if modifier.stacks < 2 => return None,
         name => name,
     };
-    let effect = catalogue().effects_by_key.get(name).copied();
-    effect.filter(|&effect| !(modifier.self_cast && is_borne_by_its_giver(effect)))
+    let shown = catalogue().effects_by_key.get(name);
+    // No view tells of a hidden one, but what it does to its wearer shows.
+    let effect = shown.or_else(|| catalogue().hidden_effects_by_key.get(name));
+    effect
+        .copied()
+        .filter(|&effect| !(modifier.self_cast && is_borne_by_its_giver(effect)))
+}
+
+/// How far a Forged Spirit of this much health attacks. Its entity tells a range of none; both go by
+/// the level of Quas it was made at.
+pub(crate) fn forged_spirit_range(max_health: i32) -> Fixed {
+    let made = dotaoss_core::heroes::FORGED_SPIRIT_UNITS.iter();
+    let nearest = made
+        .map(|by_exort| &by_exort[0])
+        .min_by_key(|spirit| spirit.max_hp.abs_diff(max_health));
+    nearest.map_or(Fixed::ZERO, |spirit| Fixed::from_int(spirit.attack_range))
 }
 
 /// Whether an effect is of one of Invoker's orbs. Dota has a modifier for each that circles him, and
@@ -6104,6 +6118,43 @@ pub(crate) mod tests {
         poison.name = "modifier_beastmaster_boar_poison_effect";
         poison.self_cast = false;
         assert_eq!(speed(poison), Fixed::from_int(288));
+    }
+
+    #[test]
+    fn a_forged_spirit_attacks_as_far_as_the_quas_it_was_made_of() {
+        let units = &dotaoss_core::heroes::FORGED_SPIRIT_UNITS;
+        for by_exort in units {
+            let range = Fixed::from_int(by_exort[3].attack_range);
+            assert_eq!(forged_spirit_range(by_exort[3].max_hp), range);
+        }
+        assert!(forged_spirit_range(units[0][0].max_hp) > Fixed::from_int(200));
+        assert_ne!(units[0][0].attack_range, units[6][0].attack_range);
+    }
+
+    #[test]
+    fn roshan_shrugs_off_a_quarter_of_a_slow() {
+        let mut inputs = stat_inputs(DerivedUnit::Other {
+            kind: UnitKind::Roshan,
+            def: None,
+        });
+        inputs.base_ms_s2 = 270;
+        let devotion = StatModifier {
+            name: "modifier_roshan_devotion_aura",
+            self_cast: true,
+            level: 1,
+            ..StatModifier::default()
+        };
+        let slow = StatModifier {
+            name: "modifier_item_witch_blade_slow",
+            inflictor: Some(dotaoss_proto::Inflictor::Item(ItemId::WITCH_BLADE)),
+            caster_team_is_enemy: true,
+            level: 1,
+            ..StatModifier::default()
+        };
+        assert_eq!(
+            compute_derived_stats(inputs, &[devotion, slow]).move_speed,
+            Fixed::from_ratio(3510, 16),
+        );
     }
 
     #[test]
