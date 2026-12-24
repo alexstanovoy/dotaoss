@@ -11,7 +11,12 @@ const CHANNEL_GAME_ALL: u32 = 11;
 /// The channel of a line typed to one's own side.
 const CHANNEL_GAME_ALLIES: u32 = 12;
 
-const LANES: [LaneId; 3] = [LaneId::Top, LaneId::Mid, LaneId::Bot];
+/// The lanes, and the numbers the map has them by.
+pub(crate) const LANES: [(LaneId, u8); 3] = [
+    (LaneId::Top, dotaoss_core::rules::LANE_TOP),
+    (LaneId::Mid, dotaoss_core::rules::LANE_MID),
+    (LaneId::Bot, dotaoss_core::rules::LANE_BOT),
+];
 
 /// The phrases every player has on the chat wheel, by the number the replay tells them with, and
 /// whom they are said to. The other numbers are voice lines, which say nothing about the match.
@@ -175,8 +180,8 @@ fn wheel_phrase(id: u32, hero: Option<i32>) -> Option<Says> {
 
 /// The lane whose line runs nearest to `at`.
 pub(crate) fn nearest_lane(map: &MapDef, at: Vec2) -> LaneId {
-    let distance = |lane: &LaneId| {
-        dotaoss_core::lane_polyline(map, *lane as u8)
+    let distance = |&(_, lane): &(LaneId, u8)| {
+        dotaoss_core::lane_polyline(map, lane)
             .windows(2)
             .map(|ends| dotaoss_core::segment_distance_squared(at, ends[0], ends[1]))
             .min()
@@ -185,7 +190,7 @@ pub(crate) fn nearest_lane(map: &MapDef, at: Vec2) -> LaneId {
     LANES
         .into_iter()
         .min_by_key(distance)
-        .unwrap_or(LaneId::Mid)
+        .map_or(LaneId::Mid, |(name, _)| name)
 }
 
 /// The text as a chat line may hold it: without the characters no line may hold, and cut to the
@@ -327,11 +332,14 @@ mod tests {
     #[test]
     fn a_tower_stands_in_its_own_lane() {
         let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
-        for (lane, name) in LANES.into_iter().enumerate() {
+        // The first towers of either side: top, mid and bottom.
+        let radiant = [(2_880, 11_072), (7_982, 7_984), (14_076, 2_837)];
+        for ((name, number), near) in LANES.into_iter().zip(radiant) {
+            assert_eq!(nearest_lane(map, Vec2::from_ints(near.0, near.1)), name);
             for towers in [map.radiant_towers, map.dire_towers] {
                 let (.., at) = towers
                     .iter()
-                    .find(|&&(l, tier, _)| usize::from(l) == lane && tier == 1)
+                    .find(|&&(lane, tier, _)| lane == number && tier == 1)
                     .expect("each lane has its first tower");
                 assert_eq!(nearest_lane(map, *at), name);
             }

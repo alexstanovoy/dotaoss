@@ -6881,7 +6881,7 @@ mod tests {
             .push(test_player_view(SlotId::of::<0>(), Team::Radiant));
         let mut enemy = test_unit_view(EntityId::new(10, 1), Team::Dire, SeenBy::default());
         let hero = enemy.hero.insert(HeroId::PUDGE).to_owned();
-        for (lane, radiant) in [(2, true), (0, false)] {
+        for (lane, radiant) in [(rules::LANE_TOP, true), (rules::LANE_BOT, false)] {
             enemy.pos = tower_in(lane);
             enemy.seen_by = Some(SeenBy {
                 radiant,
@@ -6912,7 +6912,7 @@ mod tests {
                 line: Line {
                     to: Audience::Team,
                     body: Body::Call(TeamCall::Missing {
-                        lane: dotaoss_proto::LaneId::Bot,
+                        lane: dotaoss_proto::LaneId::Top,
                         hero: Some(HeroId::PUDGE),
                         returned: false,
                     }),
