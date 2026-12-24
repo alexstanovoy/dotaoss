@@ -5,6 +5,7 @@
 //! VScript (`DOTAOSS_EXPORT_VSCRIPT`) and cross-verifies against live Dota 7029.
 
 mod crypt_swarm_silence;
+mod dotaoss_only;
 mod exorcism;
 mod legacy_non_vscript;
 mod spirit_siphon;

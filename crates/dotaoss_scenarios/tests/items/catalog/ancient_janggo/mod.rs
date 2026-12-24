@@ -8,6 +8,7 @@
 //! Active: `0` mana, `45 s` CD, shared cooldown `"janggo"` (with `item_boots_of_bearing`),
 //! `IMMEDIATE | NO_TARGET | IGNORE_CHANNEL`, `6 s` duration, `1200` radius, `+35` AS, `+13%` MS.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, HeroId, ItemId, Target, Team};

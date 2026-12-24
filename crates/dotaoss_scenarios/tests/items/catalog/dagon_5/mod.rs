@@ -1,5 +1,6 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified parity tests for Dagon 5 (`item_dagon_5`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{Fixed, HeroId};

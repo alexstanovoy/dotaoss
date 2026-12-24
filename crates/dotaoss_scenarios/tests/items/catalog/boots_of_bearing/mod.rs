@@ -9,6 +9,7 @@
 //! blocked, auto-combine from Tranquils + Drum + Ring of Tarrasque, and non-VScript
 //! shop/lock/disassemble checks.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{

@@ -9,6 +9,7 @@
 //! `blast_movement_speed = -30`, `blast_debuff_duration = 4.0`, `blast_radius = 840`
 //! (`affected_by_aoe_increase = 1` -> `900u` with own `+60` AoE), `blast_speed = 400`.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, Team};

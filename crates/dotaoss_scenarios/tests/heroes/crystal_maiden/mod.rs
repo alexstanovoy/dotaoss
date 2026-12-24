@@ -9,6 +9,7 @@
 mod arcane_aura;
 mod crystal_clone_and_freezing_field;
 mod crystal_nova;
+mod dotaoss_only;
 mod frostbite;
 mod legacy_non_vscript;
 

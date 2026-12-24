@@ -7,6 +7,7 @@
 use dotaoss_proto::Fixed;
 
 mod arctic_burn_splinter;
+mod dotaoss_only;
 mod embrace_curse;
 mod legacy_non_vscript;
 mod stats_edda;

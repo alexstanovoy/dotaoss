@@ -1457,4 +1457,5 @@ fn snapfire_mortimer_kisses_kaya_backpack_mid_channel() {
     ));
 }
 
+mod dotaoss_only;
 mod legacy_non_vscript;

@@ -9,6 +9,7 @@
 //! - Note: `dotaoss_core::effect` uses `"modifier_item_orb_of_corrosion_debuff"` while live Dota
 //!   7029 uses `"modifier_orb_of_corrosion_debuff"`; tests assert armor, MS, and heal amount.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;

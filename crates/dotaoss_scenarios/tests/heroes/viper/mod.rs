@@ -3,6 +3,7 @@
 use dotaoss_proto::Fixed;
 
 mod corrosive_dive_strike;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod poison_nethertoxin;
 mod stats_predator;

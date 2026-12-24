@@ -7,6 +7,8 @@
 //! - E — Spark Wraith (ranks 1..4 mana/CD/1.5s delay/dmg/100% slow, L20R, L25L, Gleipnir, Linken's bypass, Blink undisjointable, mid-flight BKB)
 //! - R — Tempest Double (ranks 1..3 CD/duration, cloning abilities & items with independent CDs, age-based Tempest Penalty, Shard Haste/Arcane/Invis runes, bounty & spell handoff on death)
 
+mod dotaoss_only;
+
 use dotaoss_core::{DOTA_ID, map_of};
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero, RuneKind,

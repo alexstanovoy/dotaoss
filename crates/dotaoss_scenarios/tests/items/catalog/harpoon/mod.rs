@@ -6,6 +6,7 @@
 //! Active Draw Forth (`700` cast range, `50` mana, `19 s` CD, `2000` projectile speed, `0.3 s` pull,
 //! `35%` pull distance clamped to `100..1000`): pulls caster & target together, slows target to 100 MS.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, Fixed, HeroId, Target};

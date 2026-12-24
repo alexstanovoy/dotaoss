@@ -6,6 +6,7 @@
 
 mod blood_rite;
 mod bloodrage;
+mod dotaoss_only;
 mod rupture;
 mod thirst;
 

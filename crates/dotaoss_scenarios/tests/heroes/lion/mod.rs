@@ -1,6 +1,8 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified black-box E2E tests for
 //! Lion (`npc_dota_hero_lion`).
 
+mod dotaoss_only;
+
 use std::time::Duration;
 
 use dotaoss_proto::{

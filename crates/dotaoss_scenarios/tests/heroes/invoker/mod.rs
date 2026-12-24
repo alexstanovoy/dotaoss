@@ -6,6 +6,7 @@
 //! Resist/owner-death interactions, and preserved legacy non-VScript tests (3-option Scepter/Shard
 //! `ChooseUpgrade`, Ability Draft, HUD slot parity, `-wtf`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod orbs_invoke;
 mod spells_exort;

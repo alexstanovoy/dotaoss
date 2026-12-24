@@ -10,7 +10,7 @@ mod alchemist;
 mod ancient_apparition;
 #[path = "../heroes/antimage/mod.rs"]
 mod antimage;
-#[path = "../heroes/arc_warden.rs"]
+#[path = "../heroes/arc_warden/mod.rs"]
 mod arc_warden;
 #[path = "../heroes/axe/mod.rs"]
 mod axe;

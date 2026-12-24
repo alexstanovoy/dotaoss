@@ -5,6 +5,7 @@
 //! VScript (`DOTAOSS_EXPORT_VSCRIPT`) and cross-verifies against live Dota 7029.
 
 mod courage_and_duel;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod odds_and_press;
 mod stats_outfight;

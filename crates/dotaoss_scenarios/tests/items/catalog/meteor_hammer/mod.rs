@@ -8,6 +8,7 @@
 //! land time, `400` radius `affected_by_aoe_increase = 1`): `150` magic impact + `0.75 s` stun +
 //! `60` magic DPS for `6 s` + `-15%` MS slow (`75%` damage to buildings).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId, Target};

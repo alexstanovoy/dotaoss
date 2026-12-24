@@ -5,6 +5,7 @@
 //! VScript (`DOTAOSS_EXPORT_VSCRIPT`) and cross-verifies against live Dota 7029.
 
 mod bristleback_passive_scepter;
+mod dotaoss_only;
 mod nasal_goo_hairball;
 mod quill_spray;
 mod stats_prickly;

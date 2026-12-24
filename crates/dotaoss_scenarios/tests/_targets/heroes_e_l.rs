@@ -48,7 +48,7 @@ mod lich;
 mod life_stealer;
 #[path = "../heroes/lina/mod.rs"]
 mod lina;
-#[path = "../heroes/lion.rs"]
+#[path = "../heroes/lion/mod.rs"]
 mod lion;
 #[path = "../heroes/lone_druid/mod.rs"]
 mod lone_druid;

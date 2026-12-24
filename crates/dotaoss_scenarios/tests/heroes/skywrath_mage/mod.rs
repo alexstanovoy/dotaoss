@@ -3,6 +3,7 @@
 use dotaoss_proto::Fixed;
 
 mod arcane_concussive_seal;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod mystic_flare;
 mod stats_scion;

@@ -10,6 +10,7 @@
 //! backpacked Wraps ignoring damage and recharging at 0.5x, auto-combine + standalone recipe
 //! checks, and non-VScript `DisassembleRule::Never` + shop cost (2600 g = 1000 + 450 + 450 + 700).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, ItemSlot, Team};

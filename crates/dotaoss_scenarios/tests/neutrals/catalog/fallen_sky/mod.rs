@@ -1,5 +1,6 @@
 //! Comprehensive Dota 7.42a (`build 7029`) parity tests for Fallen Sky (`item_fallen_sky`, Tier 4).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use std::time::Duration;

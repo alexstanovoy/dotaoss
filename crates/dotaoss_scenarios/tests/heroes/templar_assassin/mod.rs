@@ -6,6 +6,7 @@
 //! assertion exports cleanly to VScript (`DOTAOSS_EXPORT_VSCRIPT=...`) and is cross-verified
 //! against live Dota 2 build 7029.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod meld;
 mod psi_blades;

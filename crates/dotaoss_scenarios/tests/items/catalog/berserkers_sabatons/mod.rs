@@ -10,6 +10,7 @@
 //! `+20%` MS melee / `+10%` MS ranged + phased + melee fast turn rate, up to `40%` slow resistance
 //! (scales down at low HP), `45` HP/s non-lethal HP removal drain (floors at 1 HP).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId, ControlKind, Fixed, HeroId, ItemId, Target, Team};

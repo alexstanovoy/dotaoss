@@ -8,6 +8,7 @@ pub(super) fn fx(n: i32) -> Fixed {
 
 mod anchor_smash;
 mod dead_in_the_water;
+mod dotaoss_only;
 mod gush;
 mod kraken_shell;
 mod legacy_non_vscript;
