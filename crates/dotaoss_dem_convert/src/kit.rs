@@ -5760,7 +5760,7 @@ pub(crate) mod tests {
         );
     }
 
-    fn stub_ability(id: AbilityId) -> AbilityView {
+    pub(crate) fn stub_ability(id: AbilityId) -> AbilityView {
         AbilityView {
             enabled: None,
             visible: true,

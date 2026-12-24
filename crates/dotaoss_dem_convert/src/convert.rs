@@ -78,6 +78,7 @@ pub(crate) mod bodies;
 mod combat_state;
 #[cfg(feature = "viewer")]
 mod item_procs;
+mod mana_costs;
 mod projection;
 #[cfg(feature = "viewer")]
 mod showcase;
@@ -89,6 +90,7 @@ use combat_state::{LifecycleAndJumpTracker, RecapTracker};
 use combat_state::{
     MeatHookTetherTracker, MeleeAttackTracker, RecentCastPointTracker, clamp_event_batch,
 };
+use mana_costs::ManaCosts;
 #[cfg(feature = "viewer")]
 use projection::derive_unit_activity;
 use projection::{
@@ -2179,6 +2181,7 @@ struct Converter {
     gathering: GatheringTracker,
     action_phases: ActionPhaseTracker,
     aggro: AggroTracker,
+    mana_costs: ManaCosts,
     melee_attacks: MeleeAttackTracker,
     #[cfg(feature = "viewer")]
     lifecycle_jumps: LifecycleAndJumpTracker,
@@ -2317,6 +2320,7 @@ impl Converter {
             gathering: GatheringTracker::default(),
             action_phases: ActionPhaseTracker::default(),
             aggro: AggroTracker::default(),
+            mana_costs: ManaCosts::default(),
             melee_attacks: MeleeAttackTracker::default(),
             #[cfg(feature = "viewer")]
             lifecycle_jumps: LifecycleAndJumpTracker::default(),
@@ -3266,6 +3270,7 @@ impl Converter {
             gr_ent,
         );
         view.scans = self.step_scans(effective_tick, gr_ent, &view);
+        self.mana_costs.settle(&mut view);
         let mut tick_orders = self.orders.drain_tick();
         self.recent_cast_points
             .observe_orders(dotaoss_tick, &view, &tick_orders.told);
@@ -6633,7 +6638,7 @@ mod tests {
         }
     }
 
-    fn test_player_view(slot: SlotId, team: Team) -> PlayerView {
+    pub(in crate::convert) fn test_player_view(slot: SlotId, team: Team) -> PlayerView {
         PlayerView {
             slot,
             team,
