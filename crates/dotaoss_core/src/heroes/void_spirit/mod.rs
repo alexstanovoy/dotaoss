@@ -1,6 +1,8 @@
 //! Void Spirit (`npc_dota_hero_void_spirit`) at Dota 7.42's numbers.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/void_spirit_data.rs"));
+}
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
 

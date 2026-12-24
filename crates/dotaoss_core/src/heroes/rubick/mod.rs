@@ -1,6 +1,8 @@
 //! Rubick (`npc_dota_hero_rubick`), Dota 7.42a.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/rubick_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};

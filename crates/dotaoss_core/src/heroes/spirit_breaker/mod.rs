@@ -2,7 +2,9 @@
 //! Greater Bash, Planar Pocket (Aghanim's Shard), Empowering Haste (`spirit_breaker_bull_rush`
 //! innate), and Nether Strike.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/spirit_breaker_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};

@@ -28,7 +28,7 @@ mod dec;
 mod dem_tables;
 mod emit;
 mod emit_heroes;
-mod emit_values;
+mod emit_rows;
 mod hero;
 mod install;
 mod item;
@@ -544,28 +544,15 @@ mod tests {
     }
 
     /// The values of DotaOSS's heroes' abilities an AoE bonus widens, as emitted in each hero's
-    /// `heroes/<dir>/data.rs` (`V::plain_aoe` / `V::with_aoe`).
+    /// `heroes/<dir>/data.rs` (`aoe` before a value's numbers).
     fn dotaoss_aoe_values() -> std::collections::BTreeSet<(String, String)> {
         let mut out = std::collections::BTreeSet::new();
         for &(_, dir) in crate::HEROES {
             let source = std::fs::read_to_string(crate::hero_data_path(dir))
                 .unwrap_or_else(|e| panic!("hero data for {dir}: {e}"));
-            for block in source.split("AbilityData = AbilityData {").skip(1) {
-                let ability = block
-                    .lines()
-                    .find_map(|line| {
-                        line.trim()
-                            .strip_prefix("key: \"")
-                            .and_then(|s| s.strip_suffix("\","))
-                    })
-                    .expect("ability key");
-                for marker in ["V::plain_aoe(", "V::with_aoe("] {
-                    for rest in block.split(marker).skip(1) {
-                        if let Some(val) = rest.split('"').nth(1) {
-                            out.insert((ability.to_owned(), val.to_owned()));
-                        }
-                    }
-                }
+            for row in crate::wiring::imported_table(&source).abilities {
+                let widened = row.values.into_iter().filter(|value| value.aoe);
+                out.extend(widened.map(|value| (row.key.clone(), value.key)));
             }
         }
         out
@@ -1049,36 +1036,30 @@ fn all_118_heroes_parse_and_emit_cleanly() {
 
     let mut all_ability_keys = std::collections::BTreeSet::new();
     let mut shared_talent_keys = std::collections::BTreeSet::new();
-    for block in formatted_shared
-        .split("AbilityData = AbilityData {")
-        .skip(1)
-    {
-        let ab_key = block
-            .lines()
-            .find_map(|line| line.trim().strip_prefix("key: \"")?.strip_suffix("\","))
-            .expect("shared talent key");
+    for row in wiring::imported_table(&formatted_shared).abilities {
+        let ab_key = row.key;
         assert!(
-            shared_talent_keys.insert(ab_key.to_owned()),
+            shared_talent_keys.insert(ab_key.clone()),
             "duplicate shared talent key {ab_key}"
         );
     }
+    assert!(!shared_talent_keys.is_empty(), "no shared talent was read");
     for (key, src) in &tables.heroes {
         let formatted = rustfmt(src).unwrap_or_else(|e| panic!("rustfmt {key}: {e}"));
         if let Some((_, dir)) = HEROES.iter().find(|(k, _)| *k == key.as_str()) {
             let committed = std::fs::read_to_string(hero_data_path(dir)).expect("committed hero");
             assert_eq!(committed, formatted, "existing hero {key} changed!");
         }
-        for block in formatted.split("AbilityData = AbilityData {").skip(1) {
-            let ab_key = block
-                .lines()
-                .find_map(|line| line.trim().strip_prefix("key: \"")?.strip_suffix("\","))
-                .expect("ability key");
+        let rows = wiring::imported_table(&formatted).abilities;
+        assert!(!rows.is_empty(), "no ability of {key} was read");
+        for row in rows {
+            let ab_key = row.key;
             assert!(
-                !shared_talent_keys.contains(ab_key),
+                !shared_talent_keys.contains(&ab_key),
                 "ability key {ab_key} on {key} collides with shared talent"
             );
             assert!(
-                all_ability_keys.insert(ab_key.to_owned()),
+                all_ability_keys.insert(ab_key.clone()),
                 "duplicate ability key {ab_key} on {key}"
             );
         }

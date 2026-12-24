@@ -1,6 +1,8 @@
 //! Visage (`npc_dota_hero_visage`), Dota 7.42a.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/visage_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};

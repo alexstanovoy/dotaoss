@@ -1,6 +1,8 @@
 //! Ember Spirit (`npc_dota_hero_ember_spirit`) at Dota 7.42's numbers.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/ember_spirit_data.rs"));
+}
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
 

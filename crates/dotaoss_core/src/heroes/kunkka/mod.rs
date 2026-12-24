@@ -1,7 +1,9 @@
 //! Kunkka (`npc_dota_hero_kunkka`): Torrent, Tidebringer, X Marks the Spot / Return,
 //! Admiral's Rum (innate), Tidal Wave (Aghanim's Shard), and Ghostship.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/kunkka_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};

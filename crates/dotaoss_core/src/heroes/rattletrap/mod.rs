@@ -1,6 +1,8 @@
 //! Clockwerk (`npc_dota_hero_rattletrap`) at Dota 7.42a's numbers.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/rattletrap_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};

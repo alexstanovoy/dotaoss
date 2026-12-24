@@ -4,7 +4,9 @@
 //! The spells read their numbers at the levels of the orbs their `levelkey`s name
 //! ([`LevelKey`]), never at a rank of their own.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/invoker_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, Fixed, HeroId, UnitKind};

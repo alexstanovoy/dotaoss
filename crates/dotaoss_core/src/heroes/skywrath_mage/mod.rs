@@ -1,6 +1,8 @@
 //! Skywrath Mage (`npc_dota_hero_skywrath_mage`) — Dota 7.42 hero definition.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/skywrath_mage_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};

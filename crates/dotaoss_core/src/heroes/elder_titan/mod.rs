@@ -1,6 +1,8 @@
 //! Elder Titan (`npc_dota_hero_elder_titan`), Dota 7.42.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/elder_titan_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, HeroId, UnitKind};

@@ -749,8 +749,6 @@ struct Row {
     key: String,
     shared_talent: bool,
     cast_point_unset: bool,
-    /// Whether the row's `cast_point` list opened on the line before.
-    cast_point_open: bool,
     values: Vec<(String, String)>,
 }
 
@@ -780,67 +778,44 @@ fn rows() -> BTreeMap<String, Row> {
     out
 }
 
-/// The rows of one generated table: each `AbilityData` block, then its values struct.
+/// The rows of one generated table, each with the values rules may read.
 fn rows_of(text: &str, shared_talent: bool) -> Vec<Row> {
-    let mut out: Vec<Row> = Vec::new();
-    let mut key: Option<String> = None;
-    for line in text.lines().map(str::trim) {
-        if let Some(name) = line
-            .strip_prefix("pub const ")
-            .and_then(|rest| rest.strip_suffix(": AbilityData = AbilityData {"))
-        {
-            out.push(Row {
-                name: name.to_owned(),
+    imported_table(text)
+        .abilities
+        .into_iter()
+        .map(|ability| {
+            let setting = |name: &str| {
+                let field = ability.fields.iter().find(|field| field.name == name);
+                field.map(|field| &field.setting)
+            };
+            let instant = match setting("cast_point") {
+                Some(Setting::Numbers(points)) => points.first().is_none_or(|point| point.0 == 0),
+                _ => true,
+            };
+            let unhurried = match setting("behavior") {
+                Some(Setting::Names(flags)) => !flags
+                    .iter()
+                    .any(|flag| flag == "IMMEDIATE" || flag == "IGNORE_CHANNEL"),
+                _ => true,
+            };
+            Row {
+                name: ability.row.to_string(),
+                cast_point_unset: instant && unhurried,
+                values: ability
+                    .values
+                    .into_iter()
+                    .filter_map(|value| Some((value.key, value.field?.to_string())))
+                    .collect(),
+                key: ability.key,
                 shared_talent,
-                cast_point_unset: true,
-                ..Row::default()
-            });
-        } else if let Some(row) = out.last_mut() {
-            read_row_line(row, line, &mut key);
-        }
-    }
-    out
+            }
+        })
+        .collect()
 }
 
-/// One line of a row's block or of its values struct.
-fn read_row_line(row: &mut Row, line: &str, key: &mut Option<String>) {
-    if let Some(ability) = line
-        .strip_prefix("key: \"")
-        .and_then(|rest| rest.strip_suffix("\","))
-    {
-        row.key = ability.to_owned();
-    } else if let Some(first) = cast_point_first(line, &mut row.cast_point_open) {
-        row.cast_point_unset &= first == "Ms::secs(\"0\")";
-    } else if line.starts_with("behavior: ")
-        && (line.contains("B::IMMEDIATE") || line.contains("B::IGNORE_CHANNEL"))
-    {
-        row.cast_point_unset = false;
-    } else if let Some(doc) = line
-        .strip_prefix("/// `")
-        .and_then(|rest| rest.strip_suffix("`."))
-    {
-        *key = Some(doc.to_owned());
-    } else if let Some(field) = line
-        .strip_prefix("pub ")
-        .and_then(|rest| rest.strip_suffix(": Lv,"))
-    {
-        let key = key.take().unwrap_or_else(|| panic!("{field} has no key"));
-        row.values.push((key, field.to_owned()));
-    }
-}
-
-/// The first level of a row's `cast_point` list, on the line that holds it: the list's own line,
-/// or the next one when the list opens a line of its own (`open` says it did).
-fn cast_point_first<'a>(line: &'a str, open: &mut bool) -> Option<&'a str> {
-    if std::mem::take(open) {
-        return line.split(',').next();
-    }
-    let list = line.strip_prefix("cast_point: &[")?;
-    if list.is_empty() {
-        *open = true;
-        return None;
-    }
-    list.split([',', ']']).next()
+/// A generated hero table, read by the parser the build expands it with.
+pub(crate) fn imported_table(text: &str) -> Table {
+    Table::read(text).unwrap_or_else(|error| panic!("an imported table: {error}"))
 }
 
 /// Every generated hero table and the shared talents table.
@@ -903,6 +878,7 @@ mod generated_include;
 #[allow(dead_code)]
 #[path = "../../../crates/dotaoss_core/hero_codegen.rs"]
 mod hero_codegen;
+use hero_codegen::rows::{Setting, Table};
 #[allow(dead_code)]
 #[path = "../../../crates/dotaoss_proto/id_codegen.rs"]
 mod id_codegen;

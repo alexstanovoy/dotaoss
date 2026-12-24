@@ -1,6 +1,8 @@
 //! Dragon Knight (`npc_dota_hero_dragon_knight`) at Dota 7.42's numbers.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/dragon_knight_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};

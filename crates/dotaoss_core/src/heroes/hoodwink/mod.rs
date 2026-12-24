@@ -1,7 +1,9 @@
 //! Hoodwink (`npc_dota_hero_hoodwink`): Acorn Shot, Bushwhack, Scurry, Decoy (Aghanim's Scepter),
 //! Hunter's Boomerang (Aghanim's Shard), Sharpshooter / Release, and Mistwoods Wayfarer (innate).
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/hoodwink_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, Aim, EffectId, HeroId};

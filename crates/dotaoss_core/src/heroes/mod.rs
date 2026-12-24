@@ -9,8 +9,9 @@
 //!    (`npc_dota_hero_x`, `x_ability`, the modifier `modifier_x_...`).
 //!    Rust constants follow from these keys and any exceptions in
 //!    `dotaoss_proto/registry/rust-names.txt`.
-//! 2. Import `heroes/x/data.rs` with `tools/import_items`. Add the module here
-//!    and give it a `definition.rs` alongside the imported data. The build
+//! 2. Import `heroes/x/data.rs` with `tools/import_items` (`rows` in
+//!    `hero_codegen.rs` says how it reads). Add the module here and give it a
+//!    `definition.rs` alongside the imported data. The build
 //!    expands its compact declarations into Rust in the hero module.
 //!    `unit!` takes the attack backswing in milliseconds. `abilities!`
 //!    joins Rust ability names to their imported rows by the registry key
@@ -127,7 +128,9 @@ pub mod sand_king;
 pub mod shadow_demon;
 pub mod shadow_fiend;
 pub mod shadow_shaman;
-pub mod shared_talents_data;
+pub mod shared_talents_data {
+    include!(concat!(env!("OUT_DIR"), "/shared_talents_data.rs"));
+}
 pub mod shredder;
 pub mod silencer;
 pub mod skywrath_mage;

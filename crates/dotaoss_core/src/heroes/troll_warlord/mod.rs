@@ -1,6 +1,8 @@
 //! Troll Warlord (`npc_dota_hero_troll_warlord`) — Dota 7.42a hero definition.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/troll_warlord_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};

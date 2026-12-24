@@ -1,7 +1,9 @@
 //! Pudge: the hook, the rot, the meat shield, the flesh heap and the
 //! dismember.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/pudge_data.rs"));
+}
 mod formulas;
 mod kit;
 pub(crate) mod numbers;

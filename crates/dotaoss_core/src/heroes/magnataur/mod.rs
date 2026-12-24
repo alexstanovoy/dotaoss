@@ -1,6 +1,8 @@
 //! Magnus (`npc_dota_hero_magnataur`) — Dota 7.42 hero definition.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/magnataur_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};

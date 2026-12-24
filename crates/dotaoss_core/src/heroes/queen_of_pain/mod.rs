@@ -1,6 +1,8 @@
 //! Queen of Pain: her numbers, her body, her abilities, her talents and her formulas.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/queen_of_pain_data.rs"));
+}
 pub mod formulas;
 pub mod kit;
 pub mod numbers;

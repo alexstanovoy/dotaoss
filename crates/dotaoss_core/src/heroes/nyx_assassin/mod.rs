@@ -1,6 +1,8 @@
 //! Nyx Assassin (`npc_dota_hero_nyx_assassin`) — Dota 7.42 hero definition.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/nyx_assassin_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};

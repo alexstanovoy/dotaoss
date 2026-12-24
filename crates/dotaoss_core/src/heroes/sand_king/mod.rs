@@ -1,7 +1,9 @@
 //! Sand King (`npc_dota_hero_sand_king`): Burrowstrike, Sand Storm, Stinger,
 //! Epicenter, and Caustic Finale (innate).
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/sand_king_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};

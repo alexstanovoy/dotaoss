@@ -1,6 +1,8 @@
 //! Templar Assassin (`npc_dota_hero_templar_assassin`) at Dota 7.42's numbers.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/templar_assassin_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};

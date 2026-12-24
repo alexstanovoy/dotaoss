@@ -1,6 +1,8 @@
 //! Slark (`npc_dota_hero_slark`) at Dota 7.42's numbers.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/slark_data.rs"));
+}
 pub mod formulas;
 pub mod kit;
 pub mod numbers;

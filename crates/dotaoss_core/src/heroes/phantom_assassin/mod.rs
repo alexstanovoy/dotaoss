@@ -1,6 +1,8 @@
 //! Phantom Assassin (`npc_dota_hero_phantom_assassin`), Dota 7.42.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/phantom_assassin_data.rs"));
+}
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
 

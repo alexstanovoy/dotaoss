@@ -1,6 +1,8 @@
 //! Axe (`npc_dota_hero_axe`), Dota 7.42.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/axe_data.rs"));
+}
 pub mod formulas;
 pub mod kit;
 pub mod numbers;

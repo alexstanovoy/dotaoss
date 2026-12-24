@@ -1,6 +1,8 @@
 //! Phantom Lancer (`npc_dota_hero_phantom_lancer`), Dota 7.42a.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/phantom_lancer_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, Aim, EffectId, HeroId};

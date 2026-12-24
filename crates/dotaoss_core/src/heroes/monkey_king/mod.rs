@@ -1,6 +1,8 @@
 //! Monkey King (`npc_dota_hero_monkey_king`) — Dota 7.42 hero definition.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/monkey_king_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};

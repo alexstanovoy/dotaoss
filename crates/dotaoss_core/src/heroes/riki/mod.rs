@@ -1,6 +1,8 @@
 //! Riki: his numbers, his body, his abilities, his talents and his formulas.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/riki_data.rs"));
+}
 pub mod formulas;
 pub mod kit;
 pub mod numbers;

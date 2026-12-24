@@ -4,7 +4,9 @@
 //! Morphling keeps its body: attributes, pools, inventory and purse. Attribute Shift trades
 //! Strength and Agility point by point.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/morphling_data.rs"));
+}
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
 

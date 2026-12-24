@@ -225,20 +225,27 @@ fn hero_slots_follow_the_imported_row_through_comments_and_layout_changes() {
     );
     sources.write("crates/dotaoss_proto/registry/rust-names.txt", "");
     let path = "crates/dotaoss_core/src/heroes/axe/data.rs";
-    let data = r#"pub const AXE: HeroData = HeroData {
-    key: "npc_dota_hero_axe",
-    abilities: &["axe_first", "axe_second"],
-};"#;
+    let data = r#"hero_row! {
+    AXE = "npc_dota_hero_axe" { primary: Strength, }
+    abilities: [AXE_FIRST, AXE_SECOND],
+    script_slots: [],
+    talents: [],
+}
+ability_row! { AXE_FIRST = "axe_first" { innate: true, } }
+ability_row! { AXE_SECOND = "axe_second" { ultimate: true, } }"#;
     sources.write(path, data);
     let original = rules_source::identity(&sources.0).unwrap();
-    let example = r#"/* pub const EXAMPLE: Example = Example {
-    abilities: &["axe_second"],
-};
+    let example = r#"/* hero_row! {
+    EXAMPLE = "example" { primary: Strength, }
+    abilities: [AXE_SECOND],
+    script_slots: [],
+    talents: [],
+}
 */
 "#;
     for edited in [
         format!("{example}{data}"),
-        data.replace("key: ", "key /* row */ : "),
+        data.replace("abilities: ", "abilities /* rows */ : "),
     ] {
         sources.write(path, &edited);
         let result = rules_source::identity(&sources.0).unwrap();
@@ -248,6 +255,48 @@ fn hero_slots_follow_the_imported_row_through_comments_and_layout_changes() {
         );
         assert_eq!(original.build_id, result.build_id);
     }
+}
+
+#[test]
+fn an_imported_hero_number_moves_the_identity_and_its_layout_does_not() {
+    let sources = Sources::new();
+    sources.write("crates/dotaoss_core/src/lib.rs", "mod data; mod heroes;");
+    sources.write("crates/dotaoss_core/src/heroes/mod.rs", "mod axe;");
+    sources.write(
+        "crates/dotaoss_core/src/heroes/axe/mod.rs",
+        r#"pub mod data { include!(concat!(env!("OUT_DIR"), "/axe_data.rs")); }"#,
+    );
+    let path = "crates/dotaoss_core/src/heroes/axe/data.rs";
+    let row = r#"ability_row! {
+    AXE_HUNGER = "axe_hunger" { mana: [50, 60], }
+    AXE_HUNGER_V: AxeHungerValues { slow = [16, 19; shard add 1], }
+}"#;
+    sources.write(path, row);
+    let original = rules_source::identity(&sources.0).unwrap();
+    assert!(original.files.contains(path), "the build watches the table");
+    assert!(original.generated["axe_data.rs"].contains("Dec(19000)"));
+
+    let laid_out = row.replace("slow = [16, ", "// A comment, not a rule.\n slow = [16,\n ");
+    sources.write(path, &laid_out);
+    assert_eq!(sources.identity(), original.build_id, "layout is no rule");
+
+    for (number, edited) in [
+        ("60", "61"),
+        ("19", "19.5"),
+        ("add 1", "add 2"),
+        ("shard", "scepter"),
+    ] {
+        sources.write(path, &row.replacen(number, edited, 1));
+        assert_ne!(
+            sources.identity(),
+            original.build_id,
+            "{number} to {edited}"
+        );
+    }
+
+    sources.write(path, &row.replace("slow = [16", "slow = [sixteen"));
+    let refused = rules_source::identity(&sources.0).err().expect("refused");
+    assert!(refused.starts_with(path), "{refused}");
 }
 
 #[test]

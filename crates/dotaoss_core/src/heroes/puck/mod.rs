@@ -1,6 +1,8 @@
 //! Puck (`npc_dota_hero_puck`) at Dota 7.42's numbers.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/puck_data.rs"));
+}
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
 

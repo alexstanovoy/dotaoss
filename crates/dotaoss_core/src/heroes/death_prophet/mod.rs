@@ -1,6 +1,8 @@
 //! Death Prophet (`npc_dota_hero_death_prophet`) at Dota 7.42's numbers.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/death_prophet_data.rs"));
+}
 pub mod formulas;
 pub mod kit;
 pub mod numbers;

@@ -1,6 +1,8 @@
 //! Lifestealer (`npc_dota_hero_life_stealer`) — Dota 7.42 hero definition.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/life_stealer_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, Period};

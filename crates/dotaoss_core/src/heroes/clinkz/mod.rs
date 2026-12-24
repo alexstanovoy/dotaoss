@@ -1,6 +1,8 @@
 //! Clinkz (`npc_dota_hero_clinkz`) at Dota 7.42a's numbers.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/clinkz_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, Angle, EffectId, HeroId, UnitKind};

@@ -1,7 +1,9 @@
 //! Timbersaw (`npc_dota_hero_shredder`): Whirling Death, Timber Chain, Reactive Armor,
 //! Flamethrower (Aghanim's Shard), Chakram / Return Chakram, and Exposure Therapy (innate).
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/shredder_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};

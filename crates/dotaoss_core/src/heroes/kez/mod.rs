@@ -4,7 +4,9 @@
 //! Discipline stays at slot 3 and trades them. Each Katana ability is learned together with its
 //! Sai counterpart and shares its cooldown.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/kez_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};

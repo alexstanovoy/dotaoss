@@ -1,6 +1,8 @@
 //! Underlord (`npc_dota_hero_abyssal_underlord`) at Dota 7.42's numbers.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/abyssal_underlord_data.rs"));
+}
 pub mod numbers;
 pub mod stats;
 

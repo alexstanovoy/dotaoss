@@ -561,6 +561,7 @@ impl<'a> Generation<'a> {
             .and_then(|path| path.strip_suffix("/mod.rs"))
             && !module.contains('/')
         {
+            self.expand_rows(file, "data", format!("{HEROES_DIR}{module}/data.rs"))?;
             let output = format!("hero_{module}.rs");
             let Some(at) = include_position(file, &output) else {
                 return Ok(());
@@ -575,7 +576,43 @@ impl<'a> Generation<'a> {
         Ok(())
     }
 
+    /// Expands the imported table `path` in the inline module `module` that includes it.
+    fn expand_rows(
+        &mut self,
+        file: &mut syn::File,
+        module: &str,
+        path: String,
+    ) -> Result<(), String> {
+        let output = format!(
+            "{}.rs",
+            path.trim_start_matches(HEROES_DIR)
+                .trim_end_matches(".rs")
+                .replace('/', "_")
+        );
+        let included = file.items.iter_mut().find_map(|item| match item {
+            syn::Item::Mod(item) if item.ident == module => match &mut item.content {
+                Some((_, items)) => matches!(items.as_slice(), [item] if
+                    generated_item_path(item).as_deref() == Some(&format!("/{output}")))
+                .then_some(items),
+                None => None,
+            },
+            _ => None,
+        });
+        let Some(items) = included else {
+            return Ok(());
+        };
+        let text = self.input(path.clone())?;
+        let expanded = hero_codegen::rows::Table::read(&text)
+            .and_then(|table| table.expand())
+            .map_err(|error| format!("{path}: {error}"))?;
+        self.write_output(&output, &expanded);
+        *items = expanded.items;
+        Ok(())
+    }
+
     fn expand_heroes(&mut self, file: &mut syn::File) -> Result<(), String> {
+        let shared = "shared_talents_data";
+        self.expand_rows(file, shared, format!("{HEROES_DIR}{shared}.rs"))?;
         let body_macro = "hero_body_macro.rs";
         if let Some(at) = include_position(file, body_macro) {
             let item = hero_codegen::legacy_body_macro();

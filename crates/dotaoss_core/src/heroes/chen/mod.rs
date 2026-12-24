@@ -1,6 +1,8 @@
 //! Chen (`npc_dota_hero_chen`), Dota 7.42a.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/chen_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};

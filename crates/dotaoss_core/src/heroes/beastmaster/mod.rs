@@ -1,6 +1,8 @@
 //! Beastmaster (`npc_dota_hero_beastmaster`), Dota 7.42.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/beastmaster_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};

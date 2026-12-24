@@ -1,6 +1,8 @@
 //! Io (`npc_dota_hero_wisp`), Dota 7.42.
 
-pub mod data;
+pub mod data {
+    include!(concat!(env!("OUT_DIR"), "/wisp_data.rs"));
+}
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, Angle, EffectId, HeroId};
