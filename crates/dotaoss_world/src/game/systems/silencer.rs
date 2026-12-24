@@ -738,7 +738,7 @@ impl World {
     pub(crate) fn brain_drain_damage_bp(&self, unit: Entity) -> i32 {
         if !self.alive(unit)
             || self.wears_illusion(unit)
-            || self.broken(unit)
+            || !self.passive_active(unit, AbilityId::BRAIN_DRAIN)
             || !self.has_ability_or_innate(unit, AbilityId::BRAIN_DRAIN)
         {
             return 0;

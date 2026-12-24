@@ -520,7 +520,7 @@ impl World {
                 && self.alive(caster)
                 && self.foes(caster, target)
                 && !self.wears_illusion(caster)
-                && !self.broken(caster)
+                && self.passive_active(caster, AbilityId::LVL_PAIN)
                 && self.has_ability_or_innate(caster, AbilityId::LVL_PAIN)
             {
                 self.start_lvl_pain_curse(caster, target, damage);

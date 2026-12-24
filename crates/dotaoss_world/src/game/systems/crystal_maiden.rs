@@ -169,7 +169,7 @@ impl World {
     pub(crate) fn on_ability_mana_spent_glacial_guard(&mut self, cm: Entity, mana: i32) {
         let is_cm =
             self.is_non_illusion_hero(cm) && self.has_ability_or_innate(cm, Ab::GLACIAL_GUARD);
-        if mana <= 0 || !is_cm || !self.alive(cm) || self.is_passive_broken(cm, Ab::GLACIAL_GUARD) {
+        if mana <= 0 || !is_cm || !self.alive(cm) || !self.passive_active(cm, Ab::GLACIAL_GUARD) {
             return;
         }
         let base = self

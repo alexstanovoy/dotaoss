@@ -79,7 +79,11 @@ impl World {
             .kind
             .get(on)
             .is_some_and(|&kind| kind_def(kind).structure);
-        if level == 0 || !building || self.broken(by) || !self.alive(on) {
+        if level == 0
+            || !building
+            || !self.passive_active(by, AbilityId::DEMOLISH)
+            || !self.alive(on)
+        {
             return;
         }
         let bonus = self.lv_int(
@@ -318,7 +322,7 @@ impl World {
             .filter(|&unit| {
                 self.carried_level(unit, AbilityId::PERMANENT_IMMOLATION) > 0
                     && self.alive(unit)
-                    && !self.broken(unit)
+                    && self.passive_active(unit, AbilityId::PERMANENT_IMMOLATION)
             })
             .collect();
         for burner in burners {

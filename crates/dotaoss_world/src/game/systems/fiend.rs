@@ -471,7 +471,7 @@ impl World {
         {
             return;
         }
-        if !self.gathers_souls(killer) || self.broken(killer) {
+        if !self.gathers_souls(killer) || !self.passive_active(killer, AbilityId::NECROMASTERY) {
             return;
         }
         let worth = if self.is_hero(fallen) {

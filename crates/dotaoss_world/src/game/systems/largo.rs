@@ -97,7 +97,7 @@ impl World {
     pub(crate) fn encore_buff_amp_pct(&self, source: Entity) -> i32 {
         if !self.alive(source)
             || self.wears_illusion(source)
-            || self.broken(source)
+            || !self.passive_active(source, AbilityId::ENCORE)
             || !self.has_ability_or_innate(source, AbilityId::ENCORE)
         {
             return 0;
@@ -106,7 +106,7 @@ impl World {
     }
 
     fn encore_has_shard_repeat(&self, caster: Entity) -> bool {
-        !self.broken(caster)
+        self.passive_active(caster, AbilityId::ENCORE)
             && !self.wears_illusion(caster)
             && self.has_ability_or_innate(caster, AbilityId::ENCORE)
             && self.lv_int(caster, &LARGO_ENCORE_V.repeat_buff, 0) > 0

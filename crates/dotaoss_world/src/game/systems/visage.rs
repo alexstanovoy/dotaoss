@@ -900,7 +900,7 @@ impl World {
     fn tick_cloak_recoveries(&mut self) {
         let recoveries = std::mem::take(&mut self.visage.cloak_recoveries);
         for mut recovery in recoveries {
-            if !self.is_passive_broken(recovery.owner, AbilityId::GRAVEKEEPERS_CLOAK) {
+            if self.passive_active(recovery.owner, AbilityId::GRAVEKEEPERS_CLOAK) {
                 recovery.remaining_ticks = recovery.remaining_ticks.saturating_sub(1);
             }
             if recovery.remaining_ticks > 0 {

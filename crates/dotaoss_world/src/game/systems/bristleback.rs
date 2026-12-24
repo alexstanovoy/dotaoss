@@ -67,7 +67,7 @@ impl World {
     /// Whether they are enemies is the caller's to say.
     pub(crate) fn prickly_amp_milli(&self, attacker: Entity, victim: Entity) -> i32 {
         if !self.has_ability_or_innate(attacker, Ab::PRICKLY)
-            || self.broken(attacker)
+            || !self.passive_active(attacker, Ab::PRICKLY)
             || self.wears_illusion(attacker)
         {
             return 0;
@@ -424,7 +424,10 @@ impl World {
     /// illusions) for its own time: it renews none of those held, and at the most the oldest
     /// makes room for it.
     fn add_warpath_stack(&mut self, caster: Entity) {
-        if !self.alive(caster) || self.broken(caster) || self.wears_illusion(caster) {
+        if !self.alive(caster)
+            || !self.passive_active(caster, Ab::WARPATH)
+            || self.wears_illusion(caster)
+        {
             return;
         }
         let lvl = self.carried_level(caster, Ab::WARPATH);
@@ -514,7 +517,10 @@ impl World {
                 continue;
             }
             let victim = blow.target;
-            if !self.alive(victim) || self.broken(victim) || self.wears_illusion(victim) {
+            if !self.alive(victim)
+                || !self.passive_active(victim, Ab::BRISTLEBACK)
+                || self.wears_illusion(victim)
+            {
                 continue;
             }
             let bb_lvl = self.carried_level(victim, Ab::BRISTLEBACK);
@@ -621,7 +627,10 @@ impl World {
         let mut to_release = Vec::new();
         for idx in 0..self.bristleback.counters.len() {
             let owner = self.bristleback.counters[idx].owner;
-            if !self.alive(owner) || self.broken(owner) || self.wears_illusion(owner) {
+            if !self.alive(owner)
+                || !self.passive_active(owner, Ab::BRISTLEBACK)
+                || self.wears_illusion(owner)
+            {
                 continue;
             }
             let bb_lvl = self.carried_level(owner, Ab::BRISTLEBACK);

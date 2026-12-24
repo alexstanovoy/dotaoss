@@ -217,3 +217,31 @@ fn demonicon_ordered_mid_tp_scroll_does_not_cancel_tp() {
             74.0.s()..=74.4.s(),
         ));
 }
+
+#[test]
+fn demonicon_warriors_mana_break_stops_under_break() {
+    // Live Dota 7029: a Demonic Warrior burns 50 mana a hit, and none while broken.
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(6)
+            .neutral(4, "item_demonicon", None),
+        Seat::dire(HeroId::LION).east(260).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(sven).use_neutral().until_cast();
+    let [warrior, other] =
+        [0, 1].map(|nth| s.summoned_by_template(sven, "npc_dota_necronomicon_warrior_3", nth));
+    // The other one joins in of itself on live Dota.
+    for each in [warrior, other] {
+        s.unit(each).stop();
+        s.break_passives(each, 5.s());
+    }
+    s.advance(100.ms());
+    s.hero(foe).set_vitals(None, Some(300));
+    s.unit(warrior).attack(foe).until_hit().stop();
+    s.advance(100.ms());
+    s.observe(foe)
+        .mana
+        .assert_in(Interval::data("no mana burned under Break", 299..=304));
+}

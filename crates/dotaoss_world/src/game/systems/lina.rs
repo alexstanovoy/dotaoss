@@ -197,7 +197,11 @@ impl World {
     /// Grants `add` Fiery Soul stacks to `caster` (up to cap) and refreshes stack duration.
     /// Attack speed and move speed per stack are evaluated dynamically in `stats.rs`.
     pub(crate) fn grant_fiery_soul_stacks(&mut self, caster: Entity, add: u16) {
-        if add == 0 || !self.alive(caster) || self.broken(caster) || self.wears_illusion(caster) {
+        if add == 0
+            || !self.alive(caster)
+            || !self.passive_active(caster, AbilityId::FIERY_SOUL)
+            || self.wears_illusion(caster)
+        {
             return;
         }
         let lvl = self.carried_level(caster, AbilityId::FIERY_SOUL);
@@ -368,7 +372,7 @@ impl World {
             }
             // A spell that lands after Lina's death still burns, but fires up nobody.
             if self.alive(by)
-                && !self.broken(by)
+                && self.passive_active(by, AbilityId::FIERY_SOUL)
                 && self.carried_level(by, AbilityId::FIERY_SOUL) > 0
             {
                 self.grant_fiery_soul_stacks(by, 1);

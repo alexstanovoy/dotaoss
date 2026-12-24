@@ -111,7 +111,7 @@ impl World {
         let has_pred = self.has_ability_or_innate(by, AbilityId::PREDATOR)
             || (is_illu && self.hero_innate(by) == Some(AbilityId::PREDATOR));
         let pred = has_pred
-            && !self.broken(by)
+            && self.passive_active(by, AbilityId::PREDATOR)
             && !self.is_spell_blocked(on, true)
             && self.is_hero_or_creep_hero(on);
         if !pred {
@@ -356,7 +356,7 @@ impl World {
                 && blow.inflictor != Some(Inflictor::Ability(ab))
                 && self.is_enemy(v, by)
                 && !self.wears_illusion(v)
-                && !self.broken(v)
+                && self.passive_active(v, AbilityId::CORROSIVE_SKIN)
                 && unit_ok;
             let max_r = self.widened_of(v, r::CORROSIVE_SKIN_MAX_RANGE);
             if ok

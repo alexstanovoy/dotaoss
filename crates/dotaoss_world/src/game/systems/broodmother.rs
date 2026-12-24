@@ -594,7 +594,7 @@ impl World {
     fn trigger_spiders_milk(&mut self, killer: Entity, fallen: Entity, pos: Vec2) {
         let holder = self.controlling_hero(killer).unwrap_or(killer);
         if !self.alive(holder)
-            || self.broken(holder)
+            || !self.passive_active(holder, AbilityId::SPIDERS_MILK)
             || self.wears_illusion(holder)
             || !self.foes(holder, fallen)
             || self.carried_level(holder, AbilityId::SPIDERS_MILK) == 0

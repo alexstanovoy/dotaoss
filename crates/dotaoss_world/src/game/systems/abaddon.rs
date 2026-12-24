@@ -419,7 +419,7 @@ impl World {
         }
         // 1. Apply Curse of Avernus if attacker carries it (respects Break, not illusions).
         let lvl = self.carried_level(by, Ab::CURSE_OF_AVERNUS);
-        if lvl > 0 && !self.broken(by) && !self.wears_illusion(by) {
+        if lvl > 0 && self.passive_active(by, Ab::CURSE_OF_AVERNUS) && !self.wears_illusion(by) {
             let idx = usize::from(lvl - 1);
             let dur = self
                 .lv_ticks(by, &CURSE_OF_AVERNUS_V.curse_duration, idx)

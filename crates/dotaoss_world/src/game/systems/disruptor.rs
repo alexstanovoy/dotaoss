@@ -1072,7 +1072,7 @@ impl World {
             }
             let target = blow.target;
             if !self.alive(target)
-                || self.broken(target)
+                || !self.passive_active(target, Ab::ELECTROMAGNETIC_REPULSION)
                 || self.wears_illusion(target)
                 || !self.has_ability_or_innate(target, Ab::ELECTROMAGNETIC_REPULSION)
             {

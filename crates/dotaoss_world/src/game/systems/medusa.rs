@@ -78,7 +78,7 @@ impl World {
                 dotaoss_core::heroes::medusa::data::NPC_DOTA_HERO_MEDUSA.projectile_speed,
             )
         });
-        if self.broken(attacker) || !self.is_split_shot_active(attacker) {
+        if !self.passive_active(attacker, Ab::SPLIT_SHOT) || !self.is_split_shot_active(attacker) {
             return;
         }
         let level_1 = self.carried_level(attacker, Ab::SPLIT_SHOT);
@@ -255,7 +255,7 @@ impl World {
         let range = i64::from(rules::units(COLD_BLOODED_RANGE).raw);
         if !self.alive(caster)
             || !self.foes(caster, defender)
-            || self.broken(defender)
+            || !self.passive_active(defender, Ab::COLD_BLOODED)
             || self.wears_illusion(defender)
             || commit
                 .distance_squared

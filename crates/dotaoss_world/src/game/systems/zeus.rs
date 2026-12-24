@@ -51,7 +51,7 @@ impl World {
         share_pct: i32,
     ) {
         if self.wears_illusion(caster)
-            || self.is_passive_broken(caster, AbilityId::STATIC_FIELD)
+            || !self.passive_active(caster, AbilityId::STATIC_FIELD)
             || !self.has_ability_or_innate(caster, AbilityId::STATIC_FIELD)
             || !self.alive(target)
             || self.is_spell_blocked(target, false)
@@ -544,7 +544,7 @@ impl World {
     fn let_loose_lightning_hands(&mut self, attacker: Entity, target: Entity) {
         if !self.alive(attacker)
             || self.wears_illusion(attacker)
-            || self.is_passive_broken(attacker, AbilityId::LIGHTNING_HANDS)
+            || !self.passive_active(attacker, AbilityId::LIGHTNING_HANDS)
             || !self.alive(target)
         {
             return;

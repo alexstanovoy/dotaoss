@@ -196,7 +196,7 @@ impl World {
         if !self.alive(necro)
             || !self.has_ability_or_innate(necro, Ab::SADIST)
             || self.wears_illusion(necro)
-            || self.broken(necro)
+            || !self.passive_active(necro, Ab::SADIST)
         {
             return;
         }

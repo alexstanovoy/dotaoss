@@ -1211,7 +1211,7 @@ impl World {
             && !self.item_muted_for(entity, &stack)
             && matches!(target, Target::Unit(_))
             && self.carried_level(entity, dotaoss_proto::AbilityId::GOBLINS_GREED) > 0
-            && !self.broken(entity)
+            && self.passive_active(entity, AbilityId::GOBLINS_GREED)
         {
             return self.try_gift_scepter(entity, slot, target);
         }

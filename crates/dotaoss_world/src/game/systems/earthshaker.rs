@@ -202,7 +202,10 @@ impl World {
     /// also triggers along Earthshaker's active Fissures for `50%` stun duration.
     pub(crate) fn trigger_aftershock(&mut self, caster: Entity) {
         let lvl = self.carried_level(caster, AbilityId::AFTERSHOCK);
-        if lvl == 0 || self.broken(caster) || self.wears_illusion(caster) {
+        if lvl == 0
+            || !self.passive_active(caster, AbilityId::AFTERSHOCK)
+            || self.wears_illusion(caster)
+        {
             return;
         }
         let Some((at, side)) = self.es_caster(caster) else {
@@ -328,7 +331,10 @@ impl World {
         let Some((kpos, kside)) = self.es_caster(killer) else {
             return;
         };
-        if !has_slugger || self.broken(killer) || self.wears_illusion(killer) {
+        if !has_slugger
+            || !self.passive_active(killer, AbilityId::SLUGGER)
+            || self.wears_illusion(killer)
+        {
             return;
         }
         let (Some(vpos), Some(vside), Some(&vkind)) = (

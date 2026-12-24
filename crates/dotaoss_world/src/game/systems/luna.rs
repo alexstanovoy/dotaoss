@@ -312,7 +312,10 @@ impl World {
         };
         let target = blow.target;
         let lvl = self.carried_level(attacker, AbilityId::MOON_GLAIVE);
-        if lvl == 0 || self.broken(attacker) || blow.inflictor == Some(MOON_GLAIVE) {
+        if lvl == 0
+            || !self.passive_active(attacker, AbilityId::MOON_GLAIVE)
+            || blow.inflictor == Some(MOON_GLAIVE)
+        {
             return;
         }
         let (Some(at), Some(side)) = (self.pos(target), self.team.get(attacker).copied()) else {
@@ -641,7 +644,7 @@ impl World {
         for unit in self.entities.iter() {
             if self.carried_level(unit, AbilityId::LUNAR_BLESSING) > 0
                 && self.can_emit_aura(unit)
-                && !self.broken(unit)
+                && self.passive_active(unit, AbilityId::LUNAR_BLESSING)
                 && !self.wears_illusion(unit)
                 && let (Some(&side), Some(at)) = (self.team.get(unit), self.pos(unit))
             {

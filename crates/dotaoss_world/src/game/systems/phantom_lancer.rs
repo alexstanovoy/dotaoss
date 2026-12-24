@@ -651,7 +651,7 @@ impl World {
         let is_ill = self.wears_illusion(by);
         let owner = self.pl_owner(by);
         let jux_lvl = self.carried_level(owner, Ab::JUXTAPOSE);
-        if jux_lvl == 0 || self.broken(by) || !self.alive(owner) {
+        if jux_lvl == 0 || !self.passive_active(by, Ab::JUXTAPOSE) || !self.alive(owner) {
             return;
         }
         let idx = usize::from(jux_lvl - 1);
@@ -806,7 +806,7 @@ impl World {
 
     fn can_rush_target(&self, unit: Entity, target: Entity) -> bool {
         self.alive(unit)
-            && !self.broken(unit)
+            && self.passive_active(unit, Ab::PHANTOM_RUSH)
             && !self.is_out_of_world(unit)
             && self.can_attack(unit)
             && self.hostile(unit, target)

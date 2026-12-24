@@ -123,7 +123,7 @@ impl World {
     pub(crate) fn on_attack_landed_headshot(&mut self, atk: Entity, def: Entity) {
         if !self.alive(atk)
             || !self.alive(def)
-            || self.broken(atk)
+            || !self.passive_active(atk, A::HEADSHOT)
             || self.wears_illusion(atk)
             || !self.proc_target(atk, def)
             || self.is_spell_blocked(def, false)
@@ -274,7 +274,7 @@ impl World {
     /// Innate — Keen Scope: distance-scaled percentage bonus Physical attack damage (excludes buildings).
     pub(crate) fn keen_scope_bonus(&self, atk: Entity, target: Entity) -> i32 {
         if !self.has_ability_or_innate(atk, A::KEEN_SCOPE)
-            || self.broken(atk)
+            || !self.passive_active(atk, A::KEEN_SCOPE)
             || self.wears_illusion(atk)
             || self.structure(target)
         {

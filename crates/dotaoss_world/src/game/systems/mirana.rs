@@ -484,7 +484,7 @@ impl World {
         let own_side = self.team.get(attacker)? == self.team.get(target)?;
         if self.carried_level(attacker, Ab::CELESTIAL_QUIVER) == 0
             || !self.alive(attacker)
-            || self.broken(attacker)
+            || !self.passive_active(attacker, Ab::CELESTIAL_QUIVER)
             || self.wears_illusion(attacker)
             || kind == UnitKind::Courier
             || !CELESTIAL_QUIVER.targets.takes(kind, own_side)

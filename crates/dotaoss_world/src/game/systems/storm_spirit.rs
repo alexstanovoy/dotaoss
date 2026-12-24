@@ -374,7 +374,7 @@ impl World {
     pub(crate) fn on_ability_cast_overload(&mut self, caster: Entity, ability: AbilityId) {
         if ability == AbilityId::OVERLOAD
             || self.wears_illusion(caster)
-            || self.is_passive_broken(caster, AbilityId::OVERLOAD)
+            || !self.passive_active(caster, AbilityId::OVERLOAD)
             || self.carried_level(caster, AbilityId::OVERLOAD) == 0
         {
             return;
@@ -745,7 +745,7 @@ impl World {
                 u != fallen
                     && self.alive(u)
                     && self.is_non_illusion_hero(u)
-                    && !self.is_passive_broken(u, AbilityId::GALVANIZED)
+                    && self.passive_active(u, AbilityId::GALVANIZED)
                     && self.team.get(u) != Some(&fallen_team)
                     && self.has_ability_or_innate(u, AbilityId::GALVANIZED)
                     && (killer == Some(u)

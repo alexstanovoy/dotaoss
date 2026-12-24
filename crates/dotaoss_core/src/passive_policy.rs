@@ -6,6 +6,8 @@
 
 use dotaoss_proto::AbilityId;
 
+use crate::{ABILITIES, ABILITY_COUNT};
+
 /// Whether an illusion has a passive of the hero it copies.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum IllusionPolicy {
@@ -71,6 +73,26 @@ pub const PASSIVE_OVERRIDES: &[PassiveOverride] = &[
         true,
         "kazurai_katana_passive_bleed_disabled_by_break",
     ),
+    under_break(
+        AbilityId::SHADOW_DANCE,
+        true,
+        "slark_barracuda_is_disabled_by_break",
+    ),
+    under_break(
+        AbilityId::PHANTASM,
+        true,
+        "phantasm_scepter_adds_no_illusion_while_chaos_knight_is_broken",
+    ),
+    under_break(
+        AbilityId::INNER_PEACE,
+        true,
+        "templar_assassin_inner_peace_innate_level_regen_and_break",
+    ),
+    under_break(
+        AbilityId::CURSE_OF_THE_FOREST,
+        true,
+        "curse_of_the_forest_shard_hero_treant_timeline_dispel_bkb_and_break",
+    ),
 ];
 
 /// Attack abilities whose autocast (a toggle, for Gunslinger) goes on as they are learned. Every
@@ -83,24 +105,55 @@ const AUTOCAST_ON_LEARN: [AbilityId; 5] = [
     AbilityId::CELESTIAL_QUIVER,
 ];
 
-fn passive_override(ability: AbilityId) -> Option<&'static PassiveOverride> {
-    PASSIVE_OVERRIDES.iter().find(|row| row.ability == ability)
+/// What Break and illusions make of one ability, its override applied to its data.
+#[derive(Clone, Copy)]
+struct PassivePolicy {
+    breakable: bool,
+    illusion: IllusionPolicy,
 }
+
+/// The policy of every ability, by its id: asked on every blow and for every aura.
+static POLICIES: [PassivePolicy; ABILITY_COUNT] = {
+    let mut every = [PassivePolicy {
+        breakable: false,
+        illusion: IllusionPolicy::Inherits,
+    }; ABILITY_COUNT];
+    let mut id = 0;
+    while id < ABILITY_COUNT {
+        every[id].breakable = ABILITIES[id].breakable && !ABILITIES[id].retired;
+        id += 1;
+    }
+    let mut at = 0;
+    while at < PASSIVE_OVERRIDES.len() {
+        let row = &PASSIVE_OVERRIDES[at];
+        let policy = &mut every[row.ability.0 as usize];
+        if let Some(breakable) = row.breakable {
+            policy.breakable = breakable;
+        }
+        if let Some(illusion) = row.illusion {
+            policy.illusion = illusion;
+        }
+        at += 1;
+    }
+    every
+};
 
 /// Whether Break disables `ability`.
 #[must_use]
+#[inline]
 pub fn is_breakable(ability: AbilityId) -> bool {
-    passive_override(ability)
-        .and_then(|row| row.breakable)
-        .unwrap_or_else(|| crate::ability_def(ability).is_some_and(|def| def.breakable))
+    POLICIES
+        .get(usize::from(ability.0))
+        .is_some_and(|policy| policy.breakable)
 }
 
 /// Whether an illusion has `ability`.
 #[must_use]
+#[inline]
 pub fn illusion_policy(ability: AbilityId) -> IllusionPolicy {
-    passive_override(ability)
-        .and_then(|row| row.illusion)
-        .unwrap_or_default()
+    POLICIES
+        .get(usize::from(ability.0))
+        .map_or(IllusionPolicy::Inherits, |policy| policy.illusion)
 }
 
 /// Whether the autocast of `ability` goes on as it is learned.
@@ -163,6 +216,19 @@ mod tests {
                 "{} has two rows",
                 def.key
             );
+        }
+    }
+
+    #[test]
+    fn the_table_holds_every_override_and_the_data_elsewhere() {
+        for id in 0..ABILITY_COUNT {
+            let ability = AbilityId(u16::try_from(id).expect("an id"));
+            let row = PASSIVE_OVERRIDES.iter().find(|row| row.ability == ability);
+            let data = crate::ability_def(ability).is_some_and(|def| def.breakable);
+            let breakable = row.and_then(|row| row.breakable).unwrap_or(data);
+            assert_eq!(is_breakable(ability), breakable, "{ability:?}");
+            let illusion = row.and_then(|row| row.illusion).unwrap_or_default();
+            assert_eq!(illusion_policy(ability), illusion, "{ability:?}");
         }
     }
 

@@ -603,7 +603,7 @@ impl World {
     /// hero within `disable_range`).
     pub(crate) fn is_marksmanship_active(&self, unit: Entity) -> bool {
         let lvl = self.carried_level(unit, Ab::MARKSMANSHIP);
-        if lvl == 0 || self.broken(unit) || !self.alive(unit) {
+        if lvl == 0 || !self.passive_active(unit, Ab::MARKSMANSHIP) || !self.alive(unit) {
             return false;
         }
         let Some((pos, side)) = self.pos(unit).zip(self.team.get(unit).copied()) else {
@@ -835,7 +835,9 @@ impl World {
     }
 
     fn precision_aura_grants(&self, hero: Entity, agi_grants: &mut Vec<AgilityGrant>) {
-        if self.carried_level(hero, Ab::PRECISION_AURA) == 0 || self.broken(hero) {
+        if self.carried_level(hero, Ab::PRECISION_AURA) == 0
+            || !self.passive_active(hero, Ab::PRECISION_AURA)
+        {
             return;
         }
         let values = self.caster_values(hero);

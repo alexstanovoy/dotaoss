@@ -404,7 +404,11 @@ impl World {
     }
 
     fn grant_uproar_stacks(&mut self, unit: Entity, delta: u16) {
-        if delta == 0 || !self.alive(unit) || self.wears_illusion(unit) || self.broken(unit) {
+        if delta == 0
+            || !self.alive(unit)
+            || self.wears_illusion(unit)
+            || !self.passive_active(unit, Ab::UPROAR)
+        {
             return;
         }
         let lvl = self.carried_level(unit, Ab::UPROAR);
@@ -448,7 +452,7 @@ impl World {
             if attacker == target
                 || !self.alive(target)
                 || self.wears_illusion(target)
-                || self.broken(target)
+                || !self.passive_active(target, Ab::UPROAR)
                 || !self.is_hero(attacker)
             {
                 continue;
@@ -861,7 +865,7 @@ impl World {
             // Only ground Primal Beast covers itself counts: not where something pushes it, nor a
             // teleport (a step of over 400 units), which would unleash a burst of stomps.
             let max_step = rules::units(400);
-            let stomping = !self.is_passive_broken(tr.caster, Ab::TRAMPLE);
+            let stomping = self.passive_active(tr.caster, Ab::TRAMPLE);
             if stomping && moved <= max_step && !self.has_forced_motion(tr.caster) {
                 tr.distance_accum += moved;
 

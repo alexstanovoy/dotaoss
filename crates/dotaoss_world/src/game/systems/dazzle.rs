@@ -126,7 +126,7 @@ impl World {
         let caster = self.dazzle_behind(caster);
         if !self.alive(caster)
             || !self.alive(target)
-            || self.broken(caster)
+            || !self.passive_active(caster, AbilityId::INNATE_WEAVE)
             || self.wears_illusion(caster)
             || !self.has_ability_or_innate(caster, AbilityId::INNATE_WEAVE)
         {

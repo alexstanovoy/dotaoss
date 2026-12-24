@@ -383,7 +383,7 @@ impl World {
             return;
         }
         let lvl = self.carried_level(by, AbilityId::RIP_TIDE);
-        if lvl == 0 || self.broken(by) || !self.alive(by) {
+        if lvl == 0 || !self.passive_active(by, AbilityId::RIP_TIDE) || !self.alive(by) {
             return;
         }
         let owner = self.illusion.get(by).map_or(by, |ill| ill.owner());
@@ -393,7 +393,7 @@ impl World {
             && self.alive(owner)
             && self.team.get(owner) == self.team.get(by)
             && self.carried_level(owner, AbilityId::RIP_TIDE) > 0
-            && self.broken(owner)
+            && !self.passive_active(owner, AbilityId::RIP_TIDE)
         {
             return;
         }
@@ -665,13 +665,13 @@ impl World {
             let owner_broken = self.alive(group_owner)
                 && self.team.get(group_owner) == Some(&side)
                 && self.carried_level(group_owner, AbilityId::EELSKIN) > 0
-                && self.broken(group_owner);
+                && !self.passive_active(group_owner, AbilityId::EELSKIN);
             for &unit in &family {
                 let radius = rules::units(self.lv_aoe(unit, &NAGA_SIREN_EELSKIN_V.radius, 0));
                 let per_unit = self.lv(unit, &NAGA_SIREN_EELSKIN_V.evasion_per_naga, 0).0;
                 let count = self
                     .pos(unit)
-                    .filter(|_| !owner_broken && !self.broken(unit))
+                    .filter(|_| !owner_broken && self.passive_active(unit, AbilityId::EELSKIN))
                     .map_or(0, |at| {
                         family
                             .iter()

@@ -353,7 +353,7 @@ impl World {
         }
         let lvl = self.carried_level(atk, Ab::COUP_DE_GRACE);
         if lvl == 0
-            || self.broken(atk)
+            || !self.passive_active(atk, Ab::COUP_DE_GRACE)
             || self.has_effect(atk, Ef::MARK_OF_DEATH)
             || !self.foes(atk, on)
             || self.structure(on)

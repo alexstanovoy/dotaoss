@@ -422,7 +422,7 @@ impl World {
             .team
             .get(target)
             .is_none_or(|team| self.team.get(caster) == Some(team))
-            || self.broken(caster)
+            || !self.passive_active(caster, Ab::GEMINATE_ATTACK)
             || self.wears_illusion(caster)
         {
             return false;
@@ -770,7 +770,7 @@ impl World {
             || !self.foes(caster, target)
             || !self.is_non_illusion_hero(target)
             || self.wears_illusion(caster)
-            || self.broken(caster)
+            || !self.passive_active(caster, Ab::THREADS_OF_FATE)
             || !self.has_ability_or_innate(caster, Ab::THREADS_OF_FATE)
         {
             return;

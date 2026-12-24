@@ -166,7 +166,8 @@ enum IllusionReaction {
 #[derive(Clone, Copy)]
 struct AttackReactionPolicy {
     images: IllusionReaction,
-    gates_on_break: bool,
+    /// The passive that reacts, for one a Break may keep from it.
+    passive: Option<AbilityId>,
     living_source: bool,
     living_target: bool,
     combat_target: bool,
@@ -174,29 +175,32 @@ struct AttackReactionPolicy {
 
 const WITCHCRAFT: AttackReactionPolicy = AttackReactionPolicy {
     images: IllusionReaction::Any,
-    gates_on_break: true,
+    passive: Some(AbilityId::WITCHCRAFT),
     living_source: true,
     living_target: false,
     combat_target: false,
 };
 const MENACE: AttackReactionPolicy = AttackReactionPolicy {
     images: IllusionReaction::Disruption,
+    passive: Some(AbilityId::SHADOW_DEMON_MENACE),
     living_target: true,
     combat_target: true,
     ..WITCHCRAFT
 };
 const FEAST: AttackReactionPolicy = AttackReactionPolicy {
     images: IllusionReaction::RealBody,
+    passive: Some(AbilityId::MIDNIGHT_FEAST),
     ..WITCHCRAFT
 };
 const HAMMER: AttackReactionPolicy = AttackReactionPolicy {
+    passive: Some(AbilityId::HAMMER_OF_PURITY),
     living_source: false,
     living_target: true,
     combat_target: true,
     ..WITCHCRAFT
 };
 const TAG_TEAM: AttackReactionPolicy = AttackReactionPolicy {
-    gates_on_break: false,
+    passive: None,
     ..HAMMER
 };
 
@@ -1446,7 +1450,7 @@ impl World {
             let owner = self.illusion.get(attacker).map_or(attacker, |i| i.owner());
             let working = book
                 .active_entries()
-                .filter(|(_, s)| s.level > 0 && !self.is_passive_broken(attacker, s.id));
+                .filter(|(_, s)| s.level > 0 && self.passive_active(attacker, s.id));
             for (slot, s) in working {
                 let lvl = usize::from(s.level - 1);
                 match s.id {
@@ -1867,7 +1871,9 @@ impl World {
     ) -> bool {
         if (policy.living_source && !self.alive(by))
             || (policy.living_target && !self.alive(on))
-            || (policy.gates_on_break && self.broken(by))
+            || policy
+                .passive
+                .is_some_and(|passive| !self.passive_active(by, passive))
             || (policy.combat_target
                 && (self.structure(on) || self.kind.get(on) == Some(&UnitKind::Ward)))
         {

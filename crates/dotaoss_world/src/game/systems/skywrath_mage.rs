@@ -353,7 +353,7 @@ impl World {
             };
             if !self.has_ability_or_innate(by, AbilityId::SHIELD_OF_THE_SCION)
                 || !self.alive(by)
-                || self.broken(by)
+                || !self.passive_active(by, AbilityId::SHIELD_OF_THE_SCION)
                 || self.wears_illusion(by)
                 || !self.foes(by, blow.target)
                 || !self.is_non_illusion_hero(blow.target)

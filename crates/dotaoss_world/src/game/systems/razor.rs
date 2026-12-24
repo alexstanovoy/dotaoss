@@ -153,7 +153,11 @@ impl World {
 
     fn try_trigger_storm_surge(&mut self, rz: Entity, src: Entity, guaranteed: bool) {
         let lvl = self.carried_level(rz, AbilityId::STORM_SURGE);
-        if lvl == 0 || !self.alive(rz) || self.broken(rz) || self.wears_illusion(rz) {
+        if lvl == 0
+            || !self.alive(rz)
+            || !self.passive_active(rz, AbilityId::STORM_SURGE)
+            || self.wears_illusion(rz)
+        {
             return;
         }
         if !self.razor.storm_surge_ready(rz, self.tick) {

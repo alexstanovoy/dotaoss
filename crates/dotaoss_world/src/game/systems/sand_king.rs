@@ -440,7 +440,7 @@ impl World {
         if !self.alive(atk)
             || !self.alive(def)
             || self.wears_illusion(atk)
-            || self.broken(atk)
+            || !self.passive_active(atk, AbilityId::CAUSTIC_FINALE)
             || !self.has_ability_or_innate(atk, AbilityId::CAUSTIC_FINALE)
             || !self.proc_target(atk, def)
         {

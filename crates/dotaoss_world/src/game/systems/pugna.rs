@@ -131,7 +131,7 @@ impl World {
     /// Whether `unit` is currently channeling with Oblivion Savant at work.
     pub(crate) fn is_channelling_oblivion_drain(&self, unit: Entity) -> bool {
         self.is_channelling(unit)
-            && !self.is_passive_broken(unit, AbilityId::OBLIVION_SAVANT)
+            && self.passive_active(unit, AbilityId::OBLIVION_SAVANT)
             && !self.wears_illusion(unit)
             && self.has_ability_or_innate(unit, AbilityId::OBLIVION_SAVANT)
     }

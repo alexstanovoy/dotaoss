@@ -126,7 +126,7 @@ impl World {
         base_damage: i32,
     ) -> i32 {
         if base_damage <= 0
-            || self.broken(attacker)
+            || !self.passive_active(attacker, Ab::BOOMSTICK)
             || self.structure(target)
             || (!self.has_ability_or_innate(attacker, Ab::BOOMSTICK)
                 && self.hero_innate(attacker) != Some(Ab::BOOMSTICK))

@@ -313,7 +313,7 @@ impl World {
     }
 
     fn can_backstab(&self, a: Entity, d: Entity) -> bool {
-        !self.broken(a)
+        self.passive_active(a, Ab::RIKI_INNATE_BACKSTAB)
             && !self.wears_illusion(a)
             && self.wears(a, Mk::RikiInnateBackstab)
             && self.kind.get(d).is_some_and(|&k| {
@@ -388,7 +388,7 @@ impl World {
                 continue;
             };
             let lvl = self.carried_level(hero, Ab::CLOAK_AND_DAGGER);
-            if lvl == 0 || self.broken(hero) {
+            if lvl == 0 || !self.passive_active(hero, Ab::CLOAK_AND_DAGGER) {
                 continue;
             }
             if killer == Some(i) {
@@ -418,7 +418,7 @@ impl World {
                 .talented(hero, CLOAK_AND_DAGGER_INVIS_MS_VALUE, idx)
                 .int()
                 .max(0) as u8;
-            let broken = self.broken(hero);
+            let broken = !self.passive_active(hero, Ab::CLOAK_AND_DAGGER);
             let mut changed = false;
             let found = self.modifiers.get_mut(hero).is_some_and(|m| {
                 m.iter_mut().any(|h| {

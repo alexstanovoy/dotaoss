@@ -349,7 +349,10 @@ impl World {
         on: Entity,
         boost: &mut super::strike::Boost,
     ) {
-        if self.broken(attacker) || self.wears_illusion(attacker) || !self.foes(attacker, on) {
+        if !self.passive_active(attacker, Ab::LUMINOSITY)
+            || self.wears_illusion(attacker)
+            || !self.foes(attacker, on)
+        {
             return;
         }
         let lvl = self.carried_level(attacker, Ab::LUMINOSITY);
@@ -394,7 +397,7 @@ impl World {
         target: Entity,
         dealt: dotaoss_core::Damage,
     ) {
-        if self.broken(attacker)
+        if !self.passive_active(attacker, Ab::LUMINOSITY)
             || self.wears_illusion(attacker)
             || !self.alive(attacker)
             || !self.foes(attacker, target)
@@ -1186,7 +1189,7 @@ impl World {
     /// at dawn to nothing at dusk; a day Dawnbreaker forces herself, or any forced day over the
     /// natural night, holds it at full.
     fn break_of_dawn_day_share(&self, unit: Entity) -> Option<(u32, u32)> {
-        if self.time_of_day().night || self.broken(unit) {
+        if self.time_of_day().night || !self.passive_active(unit, Ab::BREAK_OF_DAWN) {
             return None;
         }
         let own_day = self

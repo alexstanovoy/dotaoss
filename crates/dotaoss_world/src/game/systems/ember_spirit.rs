@@ -922,7 +922,7 @@ impl World {
             .filter(|&unit| {
                 self.alive(unit)
                     && !self.is_out_of_world(unit)
-                    && !self.broken(unit)
+                    && self.passive_active(unit, AbilityId::IMMOLATION)
                     && self.is_non_illusion_hero(unit)
                     && self.has_ability_or_innate(unit, AbilityId::IMMOLATION)
             })
@@ -945,7 +945,7 @@ impl World {
         let caster_origin = self.pos(caster).filter(|_| {
             self.alive(caster)
                 && !self.is_out_of_world(caster)
-                && !self.broken(caster)
+                && self.passive_active(caster, AbilityId::IMMOLATION)
                 && self.has_ability_or_innate(caster, AbilityId::IMMOLATION)
         });
         let remnant_origins = self

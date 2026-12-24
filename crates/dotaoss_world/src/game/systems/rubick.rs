@@ -318,10 +318,12 @@ impl World {
         let holders = self.rubick_passive_holders(Ab::ARCANE_SUPREMACY, Ef::ARCANE_SUPREMACY);
         for &unit in &holders {
             let level = self.carried_level(unit, Ab::ARCANE_SUPREMACY);
-            let delta = (level > 0 && self.alive(unit) && !self.broken(unit)).then(|| {
-                self.laid_stat(Ef::ARCANE_SUPREMACY, unit, usize::from(level - 1))
-                    .delta
-            });
+            let delta =
+                (level > 0 && self.alive(unit) && self.passive_active(unit, Ab::ARCANE_SUPREMACY))
+                    .then(|| {
+                        self.laid_stat(Ef::ARCANE_SUPREMACY, unit, usize::from(level - 1))
+                            .delta
+                    });
             self.keep_rubick_passive(unit, Ab::ARCANE_SUPREMACY, Ef::ARCANE_SUPREMACY, delta);
         }
         self.entity_scratch.recycle(holders);

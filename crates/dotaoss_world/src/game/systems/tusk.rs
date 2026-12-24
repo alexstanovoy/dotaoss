@@ -992,7 +992,7 @@ impl World {
             .iter()
             .filter(|&e| {
                 self.alive(e)
-                    && !self.broken(e)
+                    && self.passive_active(e, Ab::BITTER_CHILL)
                     && !self.wears_illusion(e)
                     && self.has_ability_or_innate(e, Ab::BITTER_CHILL)
             })

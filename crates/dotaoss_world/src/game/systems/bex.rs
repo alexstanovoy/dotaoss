@@ -485,7 +485,7 @@ impl World {
             || self.kind.get(v) != Some(&UnitKind::Hero)
             || self.is_debuff_immune(v)
             || self.has_ability_or_innate(v, Ab::BEX_MADNESS)
-            || (!from_mad && (self.broken(c) || self.wears_illusion(c)))
+            || (!from_mad && (!self.passive_active(c, Ab::BEX_MADNESS) || self.wears_illusion(c)))
         {
             return;
         }

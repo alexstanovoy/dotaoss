@@ -488,7 +488,7 @@ impl World {
         let treant_owner = self.treant_owner(by);
         let caster = treant_owner.unwrap_or(by);
         if !self.wears_illusion(by)
-            && !self.broken(caster)
+            && self.passive_active(caster, Ab::CURSE_OF_THE_FOREST)
             && self.carried_level(caster, Ab::CURSE_OF_THE_FOREST) > 0
         {
             self.apply_curse_of_the_forest(caster, by, on);
@@ -601,7 +601,7 @@ impl World {
             return 0;
         };
         if self.carried_level(owner, Ab::SPIRIT_OF_THE_FOREST) == 0
-            || self.broken(owner)
+            || !self.passive_active(owner, Ab::SPIRIT_OF_THE_FOREST)
             || self.wears_illusion(attacker)
         {
             return 0;

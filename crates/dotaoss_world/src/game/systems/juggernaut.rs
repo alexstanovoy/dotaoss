@@ -147,7 +147,7 @@ impl World {
     pub(crate) fn on_blade_dance_crit_landed(&mut self, jugg: Entity, blow: &Landed) {
         if !blow.critical
             || blow.stolen_damage == dotaoss_core::Damage::ZERO
-            || self.broken(jugg)
+            || !self.passive_active(jugg, Ab::BLADE_DANCE)
             || self.wears_illusion(jugg)
             || self.carried_level(jugg, Ab::BLADE_DANCE) == 0
         {
@@ -518,7 +518,7 @@ impl World {
             return;
         }
         let max_stacks = self.lv_int(unit, &BLADEFORM_V.max_stacks, 0).clamp(1, 100) as u16;
-        if self.broken(unit) || self.bladeform_stacks(unit) >= max_stacks {
+        if !self.passive_active(unit, Ab::BLADEFORM) || self.bladeform_stacks(unit) >= max_stacks {
             self.reset_bladeform_clock(unit);
             return;
         }

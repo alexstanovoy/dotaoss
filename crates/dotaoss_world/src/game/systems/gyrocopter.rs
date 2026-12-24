@@ -383,7 +383,7 @@ impl World {
             if !carries
                 || !self.alive(src)
                 || self.team.get(src) == Some(&b.side)
-                || self.broken(src)
+                || !self.passive_active(src, Ab::AFTERBURNER)
             {
                 continue;
             }
@@ -446,7 +446,7 @@ impl World {
             let Some(st) = self.stats.get(owner).copied() else {
                 continue;
             };
-            if self.broken(owner) || st.hides || st.invulnerable {
+            if !self.passive_active(owner, Ab::SIDE_GUNNER) || st.hides || st.invulnerable {
                 continue;
             }
             let reach = r::units(r::SIDE_GUNNER_RANGE);

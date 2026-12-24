@@ -439,7 +439,7 @@ impl World {
         }
         // In build 6997 the illusion's own attack also applies Katana's bleed.
         if self.discipline_holds(kez, Ab::KAZURAI_KATANA)
-            && !self.is_passive_broken(kez, Ab::KAZURAI_KATANA)
+            && self.passive_active(kez, Ab::KAZURAI_KATANA)
         {
             self.add_bleed(kez, target, blow.amount(DamageBasis::AfterAmp).health());
         }

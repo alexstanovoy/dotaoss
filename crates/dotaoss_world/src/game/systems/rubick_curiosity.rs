@@ -121,7 +121,7 @@ impl World {
 
     pub(crate) fn curiosity_stacks(&self, unit: Entity) -> u16 {
         if !self.alive(unit)
-            || self.is_passive_broken(unit, Ab::CURIOSITY)
+            || !self.passive_active(unit, Ab::CURIOSITY)
             || self.carried_level(unit, Ab::CURIOSITY) == 0
         {
             return 0;

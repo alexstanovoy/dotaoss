@@ -98,7 +98,7 @@ impl World {
         let ok = self.attack_ready(caster)
             && self.alive(caster)
             && !self.disarmed(caster)
-            && !self.broken(caster)
+            && self.passive_active(caster, Ab::JINADA)
             && enemy
             && self.can_see_of(caster, on)
             && valid_target
@@ -116,7 +116,7 @@ impl World {
         let lvl = self.carried_level(by, Ab::JINADA);
         if lvl == 0
             || self.wears_illusion(by)
-            || self.broken(by)
+            || !self.passive_active(by, Ab::JINADA)
             || !self
                 .team
                 .get(by)
@@ -170,7 +170,7 @@ impl World {
     /// Applies Jinada bonus physical damage and unreliable gold steal (used both on attack hit
     /// and on Scepter Shuriken Toss impact).
     pub(crate) fn apply_jinada_hit(&mut self, by: Entity, on: Entity, level: usize) {
-        if !self.alive(on) || self.broken(by) {
+        if !self.alive(on) || !self.passive_active(by, Ab::JINADA) {
             return;
         }
         let bonus_dmg = self.lv_int(by, &JINADA_V.bonus_damage, level);

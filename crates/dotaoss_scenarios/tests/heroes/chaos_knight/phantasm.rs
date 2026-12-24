@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{ck_passive_vs_pudge, pudge_l1_magic};
@@ -348,4 +348,46 @@ fn dotaoss_bug_chaos_knight_phantasm_invuln_missing_stunned_and_disarmed() {
     obs.invulnerable.assert_true();
     obs.stunned.assert_true();
     obs.disarmed.assert_true();
+}
+
+#[test]
+fn phantasm_scepter_adds_no_illusion_while_chaos_knight_is_broken() {
+    // Live Dota 7029: with Aghanim's Scepter an illusion of Chaos Knight's not from Phantasm brings
+    // another along half the time (4 of 14 Mantas); while he is broken none does (0 of 14).
+    const MANTA_IMAGES: usize = 2;
+    let (mut s, [ck, _pudge]) = TestServer::arena([
+        Seat::rad(HeroId::CHAOS_KNIGHT)
+            .level(18)
+            .learn(Ab::PHANTASM, 3)
+            .scepter()
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+    let mut brought_along = |broken: bool| -> usize {
+        (0..8)
+            .map(|_| {
+                let before = s.illusions_of(ck);
+                s.hero(ck)
+                    .refresh_hero(true, true)
+                    .use_item(ItemId::MANTA)
+                    .until_cast();
+                // The cast dispels its caster, so the Break comes before the split that follows it.
+                if broken {
+                    s.hero(ck).break_passives(2.s());
+                }
+                s.advance(700.ms());
+                assert_eq!(s.view(ck).has_status(StatusFlags::BROKEN), broken);
+                let images = s.illusions_of(ck);
+                images
+                    .iter()
+                    .filter(|image| !before.contains(image))
+                    .count()
+                    - MANTA_IMAGES
+            })
+            .sum()
+    };
+    assert_eq!(brought_along(true), 0);
+    assert!(brought_along(false) > 0, "the Scepter brings one along");
 }

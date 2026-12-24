@@ -618,17 +618,21 @@ impl World {
     }
 
     pub(crate) fn on_attack_landed_troll_warlord(&mut self, by: Entity, on: Entity) {
-        if !self.alive(by) || self.wears_illusion(by) || self.broken(by) {
+        if !self.alive(by) || self.wears_illusion(by) {
             return;
         }
         let br_lvl = self.carried_level(by, AbilityId::BERSERKERS_RAGE);
-        if br_lvl > 0 && self.alive(on) && self.foes(by, on) {
+        if br_lvl > 0
+            && self.passive_active(by, AbilityId::BERSERKERS_RAGE)
+            && self.alive(on)
+            && self.foes(by, on)
+        {
             self.proc_berserkers_rage(by, on, usize::from(br_lvl - 1).min(3));
         }
         // The first hit on any target resets Fervor. Repeat hits build stacks,
         // including on a structure, a ward or a denied ally.
         let fv_lvl = self.carried_level(by, AbilityId::FERVOR);
-        if fv_lvl > 0 {
+        if fv_lvl > 0 && self.passive_active(by, AbilityId::FERVOR) {
             self.proc_fervor(by, on, usize::from(fv_lvl - 1).min(3));
         }
     }

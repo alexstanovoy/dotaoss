@@ -302,7 +302,7 @@ impl World {
     pub(crate) fn on_attack_landed_greater_bash(&mut self, atk: Entity, def: Entity) {
         if !self.alive(atk)
             || !self.alive(def)
-            || self.broken(atk)
+            || !self.passive_active(atk, AbilityId::GREATER_BASH)
             || self.wears_illusion(atk)
             || !self.proc_target(atk, def)
         {
@@ -414,7 +414,7 @@ impl World {
     /// movement speed whenever Spirit Breaker stuns an enemy (paused during Charge of Darkness).
     pub(super) fn on_spirit_breaker_stun(&mut self, caster: Entity, target: Entity) {
         if !self.alive(caster)
-            || self.broken(caster)
+            || !self.passive_active(caster, AbilityId::BULL_RUSH)
             || self.wears_illusion(caster)
             || !self.has_ability_or_innate(caster, AbilityId::BULL_RUSH)
         {

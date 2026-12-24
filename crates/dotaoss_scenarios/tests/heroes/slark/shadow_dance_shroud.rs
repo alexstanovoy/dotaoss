@@ -215,3 +215,24 @@ fn dotaoss_bug_depth_shroud_leaves_invisible_status_clear() {
         .assert_gt(0.ms());
     s.observe(slark).invisible.assert_false();
 }
+
+#[test]
+fn slark_barracuda_is_disabled_by_break() {
+    // Live Dota 7029: the script of Shadow Dance says nothing of Break, and Break takes Barracuda
+    // off Slark all the same: 420 MS inside Shadow Dance, 300 while broken.
+    let (mut s, [slark, _pudge]) = TestServer::arena([
+        Seat::rad(HeroId::SLARK)
+            .level(18)
+            .learn(Ab::SHADOW_DANCE, 3),
+        Seat::dire(HeroId::PUDGE).east(400),
+    ])
+    .passive()
+    .build();
+    s.hero(slark).break_passives(10.s());
+    s.advance(100.ms());
+    s.hero(slark).cast(Ab::SHADOW_DANCE).until_cast();
+    s.advance(1.2.s());
+    s.observe(slark).broken.assert_true();
+    s.observe(slark).has_effect(Ef::SHADOW_DANCE).assert_true();
+    s.observe(slark).move_speed.assert_eq(fx(300));
+}

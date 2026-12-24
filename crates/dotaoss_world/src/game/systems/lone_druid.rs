@@ -686,7 +686,11 @@ impl World {
         let lifesteals = self
             .attack_lifesteal_factor(source, blow.target, blow.dealt)
             .is_some();
-        if level == 0 || self.broken(source) || !lifesteals || !self.foes(source, blow.target) {
+        if level == 0
+            || !self.passive_active(source, AbilityId::LONE_DRUID_SPIRIT_LINK)
+            || !lifesteals
+            || !self.foes(source, blow.target)
+        {
             return;
         }
         let at = usize::from(level - 1);
@@ -716,7 +720,9 @@ impl World {
     /// Demolish: the bear's attacks deal more to buildings and, with its talent, to entangled
     /// units, each by the bear's own talents.
     fn demolish(&mut self, source: Entity, blow: &Landed) {
-        if self.bear_druid(source).is_none() || self.broken(source) {
+        if self.bear_druid(source).is_none()
+            || !self.passive_active(source, AbilityId::SPIRIT_BEAR_DEMOLISH)
+        {
             return;
         }
         let bonus = if self.structure(blow.target) {
@@ -749,7 +755,7 @@ impl World {
         // The bear's claws are the druid's Entangle rank and are breakable.
         let silenced_claws = source != druid
             && (self.carried_level(druid, AbilityId::LONE_DRUID_ENTANGLE) == 0
-                || self.broken(source));
+                || !self.passive_active(source, AbilityId::SPIRIT_BEAR_ENTANGLE));
         if !empowered
             || silenced_claws
             || !self.stacks_from_attacks(target)
@@ -1502,7 +1508,7 @@ impl World {
             .map(usize::from)
             .filter(|_| bear.is_some() && self.alive(druid));
         // Each body has the link of its own: Break takes it from the one it is on.
-        let link_of = |world: &Self, body| link.filter(|_| !world.is_passive_broken(body, ability));
+        let link_of = |world: &Self, body| link.filter(|_| world.passive_active(body, ability));
         self.sync_link_speed(druid, druid, SpiritLinkForm::Druid, link_of(self, druid));
         if let Some(bear) = bear {
             self.sync_link_speed(bear, druid, SpiritLinkForm::Bear, link_of(self, bear));

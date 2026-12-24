@@ -421,7 +421,7 @@ impl World {
     pub(crate) fn on_spell_cast_equilibrium(&mut self, caster: Entity, ability: AbilityId) {
         if !self.has_ability_or_innate(caster, AbilityId::EQUILIBRIUM)
             || !self.alive(caster)
-            || self.broken(caster)
+            || !self.passive_active(caster, AbilityId::EQUILIBRIUM)
             || self.wears_illusion(caster)
         {
             return;

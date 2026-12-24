@@ -200,7 +200,8 @@ impl World {
 
     fn active_feast_level(&self, attacker: Entity) -> Option<usize> {
         let level = self.carried_level(attacker, Ab::FEAST);
-        if level == 0 || self.broken(attacker) || self.wears_illusion(attacker) {
+        if level == 0 || !self.passive_active(attacker, Ab::FEAST) || self.wears_illusion(attacker)
+        {
             return None;
         }
         Some(usize::from(level - 1))

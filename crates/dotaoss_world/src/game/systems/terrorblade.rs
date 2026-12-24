@@ -615,7 +615,7 @@ impl World {
             if let Some(meta_lvl) = self.active_metamorphosis_level(u) {
                 self.pulse_metamorphosis_aura(u, meta_lvl);
             }
-            if self.carried_level(u, Ab::DARK_UNITY) > 0 && !self.broken(u) {
+            if self.carried_level(u, Ab::DARK_UNITY) > 0 && self.passive_active(u, Ab::DARK_UNITY) {
                 self.pulse_dark_unity_aura(u);
             }
         }

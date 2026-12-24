@@ -532,7 +532,8 @@ impl World {
 
     /// Whether `entity` has an active (unbroken) Succubus innate.
     pub(crate) fn has_active_succubus(&self, entity: Entity) -> bool {
-        self.wears(entity, ModifierKind::Succubus) && !self.broken(entity)
+        self.wears(entity, ModifierKind::Succubus)
+            && self.passive_active(entity, AbilityId::SUCCUBUS)
     }
 
     /// Proximity-scaled Succubus spell lifesteal as a ratio in percentage points.

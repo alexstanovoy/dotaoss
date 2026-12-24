@@ -191,7 +191,7 @@ impl World {
     /// Intelligence (respects Break and illusions; AD-ready).
     pub(crate) fn eureka_item_cdr_pct(&self, entity: Entity) -> i32 {
         if self.carried_level(entity, Ab::EUREKA) == 0
-            || self.broken(entity)
+            || !self.passive_active(entity, Ab::EUREKA)
             || self.wears_illusion(entity)
         {
             return 0;

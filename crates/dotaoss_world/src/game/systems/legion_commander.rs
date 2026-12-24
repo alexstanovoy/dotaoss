@@ -310,7 +310,7 @@ impl World {
             .filter(|&u| {
                 self.alive(u)
                     && self.team.get(u) == Some(&cast_team)
-                    && !self.broken(u)
+                    && self.passive_active(u, Ab::OUTFIGHT_THEM)
                     && !self.wears_illusion(u)
                     && self.carried_level(u, Ab::OUTFIGHT_THEM) > 0
                     && self.pos(u).is_some_and(|pos| {
@@ -413,7 +413,7 @@ impl World {
         if attacker_ignored
             || !lc_attacking
             || !self.alive(defender)
-            || self.broken(defender)
+            || !self.passive_active(defender, Ab::MOMENT_OF_COURAGE)
             || self.wears_illusion(defender)
             || !self.foes(defender, attacker)
         {

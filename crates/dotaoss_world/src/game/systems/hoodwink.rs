@@ -237,7 +237,7 @@ impl World {
             }
             let victim = hit.target;
             if !self.alive(victim)
-                || self.broken(victim)
+                || !self.passive_active(victim, Ab::HOODWINK_MISTWOODS_WAYFARER)
                 || self.wears_illusion(victim)
                 || !self.has_ability_or_innate(victim, Ab::HOODWINK_MISTWOODS_WAYFARER)
             {

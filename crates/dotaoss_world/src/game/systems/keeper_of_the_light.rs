@@ -1062,7 +1062,7 @@ impl World {
             .filter_map(|s| s.unit)
             .filter_map(|e| {
                 if !self.alive(e)
-                    || self.broken(e)
+                    || !self.passive_active(e, AbilityId::BRIGHT_SPEED)
                     || self.wears_illusion(e)
                     || !self.has_ability_or_innate(e, AbilityId::BRIGHT_SPEED)
                 {

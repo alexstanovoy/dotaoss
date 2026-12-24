@@ -193,7 +193,7 @@ impl StateHash for GrimstrokeState {
 impl World {
     /// Marks an enemy hero for tracking by the source's team.
     pub(crate) fn apply_ink_trail(&mut self, caster: Entity, victim: Entity) {
-        if self.broken(caster)
+        if !self.passive_active(caster, Ab::INK_TRAIL)
             || self.wears_illusion(caster)
             || self.carried_level(caster, Ab::INK_TRAIL) == 0
             || !self.is_hero(victim)

@@ -251,7 +251,7 @@ impl World {
     pub(crate) fn on_attack_landed_slardar(&mut self, by: Entity, on: Entity) {
         if !self.alive(by)
             || !self.alive(on)
-            || self.broken(by)
+            || !self.passive_active(by, Ab::BASH_OF_THE_DEEP)
             || self.wears_illusion(by)
             || !self.foes(by, on)
             || self.structure(on)
@@ -378,7 +378,7 @@ impl World {
             {
                 continue;
             }
-            let broken = self.broken(u);
+            let broken = !self.passive_active(u, Ab::SEABORN_SENTINEL);
             if let Some(pos) = self.pos(u).filter(|&pos| !broken && self.in_water(pos)) {
                 // The river holds it while he stands there, and a puddle for a while longer.
                 let ticks = if self.ground.water(pos) {

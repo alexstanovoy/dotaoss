@@ -168,7 +168,11 @@ impl World {
                     && matches!(self.team.get(s), Some(Team::Radiant | Team::Dire))
             });
             let ok = b.amount > 0 && !b.removal && !b.fatal && lvl > 0 && psrc;
-            if !ok || !self.alive(t) || self.wears_illusion(t) || self.broken(t) {
+            if !ok
+                || !self.alive(t)
+                || self.wears_illusion(t)
+                || !self.passive_active(t, Ab::KRAKEN_SHELL)
+            {
                 continue;
             }
             let idx = usize::from(lvl - 1);

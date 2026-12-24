@@ -283,7 +283,7 @@ impl World {
             e != defender
                 && self.alive(e)
                 && self.team.get(e) == Some(&dteam)
-                && !self.broken(e)
+                && self.passive_active(e, Ab::RETALIATE)
                 && !self.wears_illusion(e)
                 && self.carried_level(e, Ab::RETALIATE) > 0
                 && self.lv_int(
@@ -316,7 +316,7 @@ impl World {
             return None;
         }
         // Check defender's own Retaliate first, else nearest allied L25 Retaliate Aura owner.
-        let source = if !self.broken(defender)
+        let source = if self.passive_active(defender, Ab::RETALIATE)
             && !self.wears_illusion(defender)
             && self.carried_level(defender, Ab::RETALIATE) > 0
         {

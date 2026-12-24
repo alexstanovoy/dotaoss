@@ -2,7 +2,7 @@
 //! read, all through [`World::unit_states`].
 
 use dotaoss_core::passive_policy::{IllusionPolicy, illusion_policy, is_breakable};
-use dotaoss_core::{Holding, ModifierKind, State};
+use dotaoss_core::{AbilityData, Holding, ModifierKind, State};
 use dotaoss_proto::AbilityId;
 
 use crate::engine::Entity;
@@ -244,18 +244,19 @@ impl World {
         self.controlled(entity, dotaoss_core::Control::Break)
     }
 
-    /// Whether Break keeps `ability` of `unit` from working ([`is_breakable`]).
-    #[must_use]
-    pub fn is_passive_broken(&self, unit: Entity, ability: AbilityId) -> bool {
-        self.broken(unit) && is_breakable(ability)
-    }
-
-    /// Whether `ability` works for `unit` as it stands: Break has not disabled it, and an illusion
-    /// has it at all ([`illusion_policy`]). Its rank is the caller's to read.
+    /// Whether `ability` works for `unit` as it stands: Break has not disabled it
+    /// ([`is_breakable`]), and an illusion has it at all ([`illusion_policy`]). Its rank is the
+    /// caller's to read.
     #[must_use]
     pub fn passive_active(&self, unit: Entity, ability: AbilityId) -> bool {
-        !self.is_passive_broken(unit, ability)
-            && (!self.wears_illusion(unit) || illusion_policy(ability) == IllusionPolicy::Inherits)
+        !(is_breakable(ability) && self.broken(unit))
+            && (illusion_policy(ability) == IllusionPolicy::Inherits || !self.wears_illusion(unit))
+    }
+
+    /// [`World::passive_active`] for a passive of a summon that has a script and no id of its own.
+    #[must_use]
+    pub(crate) fn summon_passive_active(&self, summon: Entity, script: &AbilityData) -> bool {
+        script.breakable != Some(true) || !self.broken(summon)
     }
 
     /// Whether a modifier on a unit is disabled: [`disabled_in`].

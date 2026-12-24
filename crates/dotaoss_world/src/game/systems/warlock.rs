@@ -2,7 +2,8 @@
 //! Eldritch Summoning (innate), and Chaotic Offering.
 
 use dotaoss_core::heroes::warlock::data::{
-    WARLOCK_ELDRITCH_SUMMONING_V, WARLOCK_FATAL_BONDS_V, WARLOCK_GOLEM_FLAMING_FISTS_V,
+    WARLOCK_ELDRITCH_SUMMONING_V, WARLOCK_FATAL_BONDS_V, WARLOCK_GOLEM_FLAMING_FISTS,
+    WARLOCK_GOLEM_FLAMING_FISTS_V, WARLOCK_GOLEM_PERMANENT_IMMOLATION,
     WARLOCK_GOLEM_PERMANENT_IMMOLATION_V, WARLOCK_IMP_EXPLODE_V, WARLOCK_RAIN_OF_CHAOS_V,
     WARLOCK_SHADOW_WORD_V, WARLOCK_UPHEAVAL_V,
 };
@@ -486,7 +487,7 @@ impl World {
     /// Warlock Golem Flaming Fists (breakable): melee attacks deal 40/50/60 Pure AoE bonus
     /// damage (piercing BKB) to enemies in 300 radius around the attacked target.
     pub(crate) fn on_attack_landed_warlock(&mut self, by: Entity, on: Entity, dealt: i32) {
-        if dealt <= 0 || self.broken(by) {
+        if dealt <= 0 || !self.summon_passive_active(by, &WARLOCK_GOLEM_FLAMING_FISTS) {
             return;
         }
         let Some(lvl) = self.modifiers.get(by).and_then(|m| {
@@ -751,7 +752,9 @@ impl World {
                 .entities
                 .iter()
                 .filter_map(|e| {
-                    if !self.alive(e) || self.broken(e) {
+                    if !self.alive(e)
+                        || !self.summon_passive_active(e, &WARLOCK_GOLEM_PERMANENT_IMMOLATION)
+                    {
                         return None;
                     }
                     let pos = self.pos(e)?;

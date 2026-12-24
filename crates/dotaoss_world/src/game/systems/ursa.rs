@@ -162,7 +162,7 @@ impl World {
                 })
             })
             .unwrap_or(0);
-        let effective = if self.broken(attacker) {
+        let effective = if !self.passive_active(attacker, Ab::FURY_SWIPES) {
             prev
         } else {
             prev.saturating_add(1)
@@ -234,7 +234,7 @@ impl World {
         self.consume_overpower_charge(attacker);
 
         if self.carried_level(attacker, Ab::FURY_SWIPES) == 0
-            || self.broken(attacker)
+            || !self.passive_active(attacker, Ab::FURY_SWIPES)
             || self.wears_illusion(attacker)
             || !self.proc_target(attacker, target)
         {

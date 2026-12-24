@@ -55,7 +55,7 @@ impl World {
     /// Rolls Ogre Magi's Multicast extra wave count (`0..=3`) using Strength-scaled chances
     /// (AD-ready: keyed on `AbilityId::MULTICAST`, respects Break).
     fn roll_multicast_extra(&mut self, caster: Entity) -> u8 {
-        if self.broken(caster) || self.wears_illusion(caster) {
+        if !self.passive_active(caster, Ab::MULTICAST) || self.wears_illusion(caster) {
             return 0;
         }
         let mc_lvl = self.carried_level(caster, Ab::MULTICAST);

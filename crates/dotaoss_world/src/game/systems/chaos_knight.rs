@@ -328,7 +328,7 @@ impl World {
     pub(crate) fn apply_chaos_strike(&mut self, atk: Entity, on: Entity, boost: &mut Boost) {
         let lvl = self.carried_level(atk, Ab::CHAOS_STRIKE);
         if lvl == 0
-            || self.broken(atk)
+            || !self.passive_active(atk, Ab::CHAOS_STRIKE)
             || !self.foes(atk, on)
             || self.structure(on)
             || matches!(self.kind.get(on), Some(UnitKind::Ward | UnitKind::Courier))
@@ -363,7 +363,7 @@ impl World {
     pub(crate) fn on_chaos_strike_landed(&mut self, by: Entity, on: Entity, blow: &Landed) {
         if !blow.chaos_strike
             || blow.stolen_damage == dotaoss_core::Damage::ZERO
-            || self.broken(by)
+            || !self.passive_active(by, Ab::CHAOS_STRIKE)
             || !self.living_unit(by)
             || self.structure(on)
         {
@@ -752,7 +752,10 @@ impl World {
                     return None;
                 }
                 let template = ill.of;
-                if !self.alive(template) || self.wears_illusion(template) || self.broken(template) {
+                if !self.alive(template)
+                    || self.wears_illusion(template)
+                    || !self.passive_active(template, Ab::PHANTASM)
+                {
                     return None;
                 }
                 let ph_lvl = self.carried_level(template, Ab::PHANTASM);
@@ -834,7 +837,7 @@ impl World {
             if self.pos(unit).is_none() {
                 continue;
             }
-            if self.broken(unit) {
+            if !self.passive_active(unit, Ab::ARMAGEDDON) {
                 self.wave5a.armageddon_speeds.retain(|s| s.unit != unit);
                 if self.has_effect(unit, Ef::ARMAGEDDON_SPEED) {
                     self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |h| {

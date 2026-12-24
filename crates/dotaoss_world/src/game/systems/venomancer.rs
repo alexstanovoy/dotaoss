@@ -265,7 +265,7 @@ impl World {
         };
         if !self.entities.contains(owner)
             || self.carried_level(owner, Ab::POISON_STING) == 0
-            || self.is_passive_broken(owner, Ab::POISON_STING)
+            || !self.passive_active(owner, Ab::POISON_STING)
         {
             return;
         }

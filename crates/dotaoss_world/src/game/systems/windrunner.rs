@@ -550,7 +550,7 @@ impl World {
     /// with Aghanim's Scepter). Each stack runs out by itself.
     pub(crate) fn grant_tailwind_stack(&mut self, caster: Entity) {
         if self.carried_level(caster, Ab::TAILWIND) == 0
-            || self.broken(caster)
+            || !self.passive_active(caster, Ab::TAILWIND)
             || self.wears_illusion(caster)
             || !self.alive(caster)
         {

@@ -290,7 +290,7 @@ impl World {
             })?;
         if !self.alive(by)
             || self.wears_illusion(by)
-            || self.broken(by)
+            || !self.passive_active(by, AbilityId::TIDEBRINGER)
             || !self.proc_target(by, on)
         {
             return None;
@@ -748,7 +748,7 @@ impl World {
         // Trigger Admiral's Rum innate if below threshold HP, off cooldown, not broken/illusion.
         if !self.has_ability_or_innate(target, AbilityId::ADMIRALS_RUM)
             || self.wears_illusion(target)
-            || self.broken(target)
+            || !self.passive_active(target, AbilityId::ADMIRALS_RUM)
             || self.modifiers.get(target).is_some_and(|mods| {
                 mods.active().any(|held| {
                     held.kind.effect_id() == EffectId::GHOSTSHIP_RUM_ABSORB

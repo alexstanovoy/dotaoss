@@ -34,7 +34,7 @@ impl World {
     pub(crate) fn on_level_up_dark_seer(&mut self, unit: Entity) {
         if !self.has_ability_or_innate(unit, Ab::AGGRANDIZE)
             || !self.alive(unit)
-            || self.broken(unit)
+            || !self.passive_active(unit, Ab::AGGRANDIZE)
             || self.wears_illusion(unit)
         {
             return;
@@ -285,7 +285,7 @@ impl World {
     /// A ready Normal Punch grants True Strike even at zero distance travelled.
     pub(crate) fn normal_punch_ready(&self, by: Entity, on: Entity) -> bool {
         if self.carried_level(by, Ab::NORMAL_PUNCH) == 0
-            || self.is_passive_broken(by, Ab::NORMAL_PUNCH)
+            || !self.passive_active(by, Ab::NORMAL_PUNCH)
             || self.wears_illusion(by)
             || !self.alive(by)
             || !self.alive(on)

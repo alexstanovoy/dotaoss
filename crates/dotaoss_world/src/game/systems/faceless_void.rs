@@ -521,7 +521,7 @@ impl World {
     pub(crate) fn on_attack_landed_faceless_void(&mut self, by: Entity, on: Entity, depth: u8) {
         if depth >= MAX_TIME_LOCK_CHAIN_DEPTH
             || self.wears_illusion(by)
-            || self.broken(by)
+            || !self.passive_active(by, Ab::TIME_LOCK)
             || !self.alive(on)
         {
             return;
@@ -613,7 +613,7 @@ impl World {
         for &e in &holders {
             if !self.alive(e)
                 || !self.is_non_illusion_hero(e)
-                || self.broken(e)
+                || !self.passive_active(e, Ab::DISTORTION_FIELD)
                 || self.carried_level(e, Ab::DISTORTION_FIELD) == 0
             {
                 continue;

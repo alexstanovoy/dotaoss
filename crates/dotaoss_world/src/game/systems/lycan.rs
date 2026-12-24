@@ -503,7 +503,9 @@ impl World {
     }
 
     fn try_lycan_wolf_cripple(&mut self, by: Entity, on: Entity) {
-        if self.carried_level(by, AbilityId::LYCAN_WOLF_CRIPPLE) == 0 || self.broken(by) {
+        if self.carried_level(by, AbilityId::LYCAN_WOLF_CRIPPLE) == 0
+            || !self.passive_active(by, AbilityId::LYCAN_WOLF_CRIPPLE)
+        {
             return;
         }
         let owner = self.lycan_controlled_owner(by);
@@ -545,8 +547,8 @@ impl World {
             || !self.alive(owner)
             || !self.alive(by)
             || !self.alive(on)
-            || self.is_passive_broken(owner, AbilityId::PACK_HUNTER)
-            || self.is_passive_broken(by, AbilityId::PACK_HUNTER)
+            || !self.passive_active(owner, AbilityId::PACK_HUNTER)
+            || !self.passive_active(by, AbilityId::PACK_HUNTER)
             || !self.foes(owner, on)
         {
             return;
@@ -616,7 +618,7 @@ impl World {
             if !self.alive(e) || self.is_swallowed(e) {
                 continue;
             }
-            if !self.wears_illusion(e) && !self.broken(e) {
+            if !self.wears_illusion(e) && self.passive_active(e, AbilityId::FERAL_IMPULSE) {
                 let fi = self.carried_level(e, AbilityId::FERAL_IMPULSE);
                 if fi > 0 {
                     feral_carriers.push((e, usize::from(fi - 1)));

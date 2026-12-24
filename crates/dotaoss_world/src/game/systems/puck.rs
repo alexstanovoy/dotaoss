@@ -66,7 +66,7 @@ impl World {
         if (dodged_attacks == 0 && dodged_spells == 0)
             || !self.alive(unit)
             || self.wears_illusion(unit)
-            || self.broken(unit)
+            || !self.passive_active(unit, Ab::PUCKISH)
             || self.carried_level(unit, Ab::PUCKISH) == 0
         {
             return;

@@ -214,7 +214,7 @@ impl World {
     /// E: each attack steals health from what it hits, healing every living Meepo.
     pub(crate) fn on_attack_landed_meepo(&mut self, by: Entity, on: Entity) {
         if !self.struck_by_area_spells(on)
-            || self.broken(by)
+            || !self.passive_active(by, AbilityId::RANSACK)
             || !self.foes(by, on)
             || !self.alive(on)
         {
@@ -665,7 +665,7 @@ impl World {
             .meepo_bodies(unit)
             .into_iter()
             .filter(|&body| {
-                !self.broken(body)
+                self.passive_active(body, AbilityId::GEOMANCY)
                     && !self.wears_illusion(body)
                     && self.carried_level(body, AbilityId::GEOMANCY) > 0
                     && self.pos(body).is_some_and(|at| self.in_water(at))
@@ -702,7 +702,7 @@ impl World {
             let mut dirt = 0u8;
             let mut trees = 0u8;
             for &body in &bodies {
-                if self.broken(body) {
+                if !self.passive_active(body, AbilityId::GEOMANCY) {
                     continue;
                 }
                 let Some(at) = self.pos(body) else {

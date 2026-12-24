@@ -485,7 +485,7 @@ impl World {
             })
             .collect();
         for unit in carriers {
-            let broken = self.broken(unit);
+            let broken = !self.passive_active(unit, Ab::SCARAB_METABOLISM);
             let burrowed = self.is_burrowed(unit);
             let breaks_on_dmg =
                 self.lv_int(unit, &NYX_ASSASSIN_SCARAB_METABOLISM_V.breaks_on_damage, 0) > 0;

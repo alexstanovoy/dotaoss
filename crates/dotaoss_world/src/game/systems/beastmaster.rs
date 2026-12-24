@@ -4,7 +4,7 @@
 use dotaoss_core::bounded_pool::SUMMON_BUDGET;
 use dotaoss_core::heroes::beastmaster::data::{
     BEASTMASTER_INNER_BEAST_V, BEASTMASTER_PRIMAL_ROAR_V, BEASTMASTER_SUMMON_RAPTOR_V,
-    BEASTMASTER_SUMMON_RAZORBACK_V, BEASTMASTER_SUMMON_THUNDERHIDE_V,
+    BEASTMASTER_SUMMON_RAZORBACK_V, BEASTMASTER_SUMMON_THUNDERHIDE_V, BEASTMASTER_THUNDERHIDE_DRUM,
     BEASTMASTER_THUNDERHIDE_DRUM_V, BEASTMASTER_WILD_AXES_V,
 };
 use dotaoss_core::heroes::beastmaster::{
@@ -601,14 +601,21 @@ impl World {
         );
     }
 
+    /// Whether the drum of a Thunderhide works.
+    fn drums(&self, hide: Entity) -> bool {
+        self.summon_passive_active(hide, &BEASTMASTER_THUNDERHIDE_DRUM)
+    }
+
     fn on_attack_thunderhide_drum(&mut self, attacker: Entity) {
         if self.wears_illusion(attacker) {
             return;
         }
         let owner = self.controlling_hero(attacker).unwrap_or(attacker);
-        let Some(hide) = self.beastmaster.thunderhides.iter().copied().find(|hide| {
-            hide.owner == owner && self.alive(hide.entity) && !self.broken(hide.entity)
-        }) else {
+        let Some(hide) =
+            self.beastmaster.thunderhides.iter().copied().find(|hide| {
+                hide.owner == owner && self.alive(hide.entity) && self.drums(hide.entity)
+            })
+        else {
             return;
         };
         if !self.within_drum_range(hide.entity, attacker) {
@@ -823,7 +830,7 @@ impl World {
             .into_iter()
             .filter(|&unit| {
                 self.alive(unit)
-                    && !self.broken(unit)
+                    && self.passive_active(unit, AbilityId::INNER_BEAST)
                     && self.carried_level(unit, AbilityId::INNER_BEAST) > 0
             })
             .collect();
@@ -1046,13 +1053,13 @@ impl World {
             if let Some(&radius) = SLAM_RADII.get(usize::from(hide.next_wave))
                 && self.tick >= hide.slam_at
             {
-                if self.thunderhide_slam_wave(*hide, radius) && !self.broken(hide.entity) {
+                if self.thunderhide_slam_wave(*hide, radius) && self.drums(hide.entity) {
                     add_drum_stack(hide, self.tick);
                 }
                 hide.next_wave += 1;
                 hide.slam_at += SLAM_INTERVAL;
             }
-            if hide.stacks > 0 && !self.broken(hide.entity) {
+            if hide.stacks > 0 && self.drums(hide.entity) {
                 self.refresh_drum_aura(*hide);
             }
             true

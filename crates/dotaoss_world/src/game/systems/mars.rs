@@ -307,7 +307,7 @@ impl World {
                 e != target
                     && self.alive(e)
                     && self.team.get(e) == Some(&target_team)
-                    && !self.broken(e)
+                    && self.passive_active(e, Ab::BULWARK)
                     && !self.wears_illusion(e)
                     && !self
                         .stats
@@ -998,7 +998,8 @@ impl World {
             {
                 continue;
             }
-            let excess = (!self.broken(unit))
+            let excess = self
+                .passive_active(unit, Ab::DAUNTLESS)
                 .then(|| self.pos(unit))
                 .flatten()
                 .map_or(0, |pos| {

@@ -782,7 +782,7 @@ impl World {
             .retain(|m| units.contains(&m.unit));
         for unit in units {
             let Some(pos) = self.pos(unit) else { continue };
-            if self.broken(unit) {
+            if !self.passive_active(unit, Ab::INNER_PEACE) {
                 self.reset_inner_peace(unit);
                 continue;
             }

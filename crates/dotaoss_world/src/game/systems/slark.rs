@@ -119,7 +119,7 @@ impl World {
             || !self.has_ability_or_innate(s, AbilityId::ESSENCE_SHIFT)
             || !self.alive(s)
             || self.wears_illusion(s)
-            || self.broken(s)
+            || !self.passive_active(s, AbilityId::ESSENCE_SHIFT)
             || !self.is_non_illusion_hero(v)
             || !self.foes(s, v)
             || self.is_spell_blocked(v, true)
@@ -495,7 +495,7 @@ impl World {
             };
             let idx = usize::from(self.carried_level(s, AbilityId::SHADOW_DANCE) - 1);
             let active = self.has_mod(s, |k| matches!(k, ModifierKind::ShadowDance { .. }));
-            let ok = self.alive(s) && !self.broken(s);
+            let ok = self.alive(s) && self.passive_active(s, AbilityId::SHADOW_DANCE);
             let unseen = !self.can_see(team.enemy(), s);
             if self.slark.step_barracuda(s, ok, active, unseen, delay) {
                 let kind = self.barracuda_of(s, idx);

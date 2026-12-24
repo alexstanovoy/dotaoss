@@ -156,7 +156,7 @@ impl World {
         if count == 0
             || !self.alive(by)
             || self.wears_illusion(by)
-            || self.broken(by)
+            || !self.passive_active(by, AbilityId::EXPOSURE_THERAPY)
             || !self.has_ability_or_innate(by, AbilityId::EXPOSURE_THERAPY)
         {
             return;
@@ -304,7 +304,7 @@ impl World {
     pub(crate) fn on_attack_resolved_shredder(&mut self, attacker: Entity, target: Entity) {
         if !self.alive(target)
             || self.wears_illusion(target)
-            || self.broken(target)
+            || !self.passive_active(target, AbilityId::REACTIVE_ARMOR)
             || !self.foes(attacker, target)
             || !self.has_ability_or_innate(target, AbilityId::REACTIVE_ARMOR)
         {

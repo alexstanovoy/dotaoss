@@ -340,7 +340,7 @@ impl World {
         let Some(lvl) = self.learned_rank(wk, Ab::BONE_GUARD) else {
             return;
         };
-        if !self.alive(wk) || self.wears_illusion(wk) || self.broken(wk) {
+        if !self.alive(wk) || self.wears_illusion(wk) || !self.passive_active(wk, Ab::BONE_GUARD) {
             return;
         }
         let max_charges = self
@@ -388,7 +388,8 @@ impl World {
     /// Applies Mortal Strike Shard curse on `on` when Wraith King lands a Mortal Strike crit,
     /// starting the ability's slot cooldown.
     pub(crate) fn on_mortal_strike_landed(&mut self, wk: Entity, on: Entity, blow: &Landed) {
-        if !blow.critical || self.broken(wk) || self.wears_illusion(wk) {
+        if !blow.critical || !self.passive_active(wk, Ab::MORTAL_STRIKE) || self.wears_illusion(wk)
+        {
             return;
         }
         let Some((slot_idx, level)) = self.abilities.get(wk).and_then(|b| {
@@ -439,7 +440,7 @@ impl World {
 
     /// Vampiric Spirit lifesteal percentage for `wk` (`0` when unlearned). Break leaves it.
     pub(crate) fn vampiric_spirit_lifesteal_pct(&self, wk: Entity) -> i32 {
-        if self.is_passive_broken(wk, Ab::VAMPIRIC_SPIRIT)
+        if !self.passive_active(wk, Ab::VAMPIRIC_SPIRIT)
             || self.carried_level(wk, Ab::VAMPIRIC_SPIRIT) == 0
         {
             return 0;

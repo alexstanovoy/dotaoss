@@ -678,7 +678,7 @@ impl World {
             .filter_map(|seat| {
                 let u = seat.unit?;
                 if !self.alive(u)
-                    || self.broken(u)
+                    || !self.passive_active(u, Ab::FORTUNE_FAVORS_THE_BOLD)
                     || self.is_out_of_world(u)
                     || !self.has_ability_or_innate(u, Ab::FORTUNE_FAVORS_THE_BOLD)
                 {
@@ -710,7 +710,7 @@ impl World {
         if odds == Odds::NEVER
             || !self.hostile(by, on)
             || !self.alive(on)
-            || self.broken(on)
+            || !self.passive_active(on, Ab::FORTUNE_FAVORS_THE_BOLD)
             || self.is_out_of_world(on)
             || self.is_debuff_immune(by)
             || !self.has_ability_or_innate(on, Ab::FORTUNE_FAVORS_THE_BOLD)

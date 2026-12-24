@@ -323,7 +323,8 @@ impl World {
             .iter()
             .filter_map(|e| {
                 let lvl = self.carried_level(e, Ab::VENGEANCE_AURA);
-                if lvl == 0 || !self.can_emit_aura(e) || self.broken(e) {
+                if lvl == 0 || !self.can_emit_aura(e) || !self.passive_active(e, Ab::VENGEANCE_AURA)
+                {
                     return None;
                 }
                 // Regular illusions don't emit Vengeance Aura, but Scepter Strong Illusions do.

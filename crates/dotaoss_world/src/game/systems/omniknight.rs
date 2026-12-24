@@ -143,7 +143,10 @@ impl World {
         level: usize,
         target: Target,
     ) -> Option<CooldownAdjust> {
-        if !self.alive(caster) || self.broken(caster) || self.disarmed(caster) {
+        if !self.alive(caster)
+            || !self.passive_active(caster, AbilityId::HAMMER_OF_PURITY)
+            || self.disarmed(caster)
+        {
             return None;
         }
         let st = self.stats.get(caster).copied()?;
@@ -181,7 +184,7 @@ impl World {
     pub(crate) fn maybe_consume_hammer_of_purity(&mut self, by: Entity, on: Entity) -> HitEffect {
         if self.wears_illusion(by)
             || !self.alive(by)
-            || self.broken(by)
+            || !self.passive_active(by, AbilityId::HAMMER_OF_PURITY)
             || !self.foes(by, on)
             || self.structure(on)
             || self.kind.get(on) == Some(&UnitKind::Ward)
@@ -428,7 +431,9 @@ impl World {
                 continue;
             }
             // An illusion carries it as its hero does.
-            if !self.broken(e) && self.carried_level(e, AbilityId::DEGEN_AURA) > 0 {
+            if self.passive_active(e, AbilityId::DEGEN_AURA)
+                && self.carried_level(e, AbilityId::DEGEN_AURA) > 0
+            {
                 degen_carriers.push(e);
             }
             if self.has_effect(e, EffectId::GUARDIAN_ANGEL_SELF) {

@@ -636,7 +636,9 @@ impl World {
     }
 
     fn dying_light_snapshot(&self, caster: Entity) -> Option<DyingLightSnapshot> {
-        if self.broken(caster) || !self.has_ability_or_innate(caster, Ab::DYING_LIGHT) {
+        if !self.passive_active(caster, Ab::DYING_LIGHT)
+            || !self.has_ability_or_innate(caster, Ab::DYING_LIGHT)
+        {
             return None;
         }
         let stats = self.stats.get(caster)?;
