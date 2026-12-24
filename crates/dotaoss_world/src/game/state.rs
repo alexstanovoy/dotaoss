@@ -58,13 +58,17 @@ impl IdleState for bool {
 
 /// Walks a list of a runtime state (`retain_state!(self.kunkka.torrents, |torrent| …)`) and keeps the
 /// entries the step answers `true` for. The list is out of the world meanwhile, so that the step may
-/// act on the world: what the step itself adds to the list is lost, which [`retain_growing_state!`]
-/// keeps.
+/// act on the world. What the step itself adds to the list would be lost: a debug build refuses it, and
+/// [`retain_growing_state!`] keeps it.
 macro_rules! retain_state {
     ($list:expr, $step:expr) => {
         if !$list.is_empty() {
             let mut held = std::mem::take(&mut $list);
             held.retain_mut($step);
+            debug_assert!(
+                $list.is_empty(),
+                "a walk added to its own list: `retain_growing_state!` keeps what it adds"
+            );
             $list = held;
         }
     };
@@ -104,3 +108,32 @@ macro_rules! idle_at_zero {
 }
 
 idle_at_zero!(u8, u32, i16);
+
+#[cfg(test)]
+mod tests {
+    /// Walks a list whose step adds an entry to it for each even one, and keeps the entries above 2.
+    macro_rules! walk_adding {
+        ($walk:ident) => {{
+            let mut list = vec![1, 2, 3, 4];
+            $walk!(list, |entry: &mut u32| {
+                if *entry % 2 == 0 {
+                    list.push(*entry * 10);
+                }
+                *entry > 2
+            });
+            list
+        }};
+    }
+
+    #[test]
+    fn a_growing_walk_keeps_what_its_step_adds_behind_the_rest() {
+        assert_eq!(walk_adding!(retain_growing_state), [3, 4, 20, 40]);
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "a walk added to its own list")]
+    fn a_walk_that_adds_to_its_list_is_refused_where_the_entries_would_be_lost() {
+        let _ = walk_adding!(retain_state);
+    }
+}
