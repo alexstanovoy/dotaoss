@@ -2067,9 +2067,11 @@ fn real_hero_death_in_the_last_tick_before_a_second_pause_is_kept_once() {
         [
             (8576, Some(412)),
             (11112, Some(308)),
-            (12364, None),
+            // A siege creep's shot.
+            (12364, Some(2079)),
             (16638, Some(308)),
-            (22748, Some(308)),
+            // A treant the hero 308 called.
+            (22748, Some(2437)),
             (27848, Some(343)),
             (46828, Some(308)),
             (52018, Some(308)),
