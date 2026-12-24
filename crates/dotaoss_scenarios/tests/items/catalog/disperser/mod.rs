@@ -10,6 +10,7 @@
 //! Diffusal Blade cooldown check, Linken's block and BKB target, backpack/drop lifecycle, and a
 //! RED for the active ordered mid-TP Scroll.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;

@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified parity tests for Lotus Orb
 //! (`item_lotus_orb`) and its paid recipe (`item_recipe_lotus_orb`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId};

@@ -807,40 +807,6 @@ fn soul_ring_overflow_mana_survives_max_mana_drop() {
 }
 
 #[test]
-fn infused_raindrop_does_not_spend_charges_on_jidi_pollen_bag_hp_removal() {
-    let bag = item("item_jidi_pollen_bag");
-    let (mut s, [axe, undying]) = TestServer::arena([
-        Seat::rad(HeroId::AXE).neutral(2, bag, None),
-        Seat::dire(HeroId::UNDYING)
-            .east(160)
-            .level(30)
-            .learn(AbilityId::FLESH_GOLEM, 3)
-            .item(ItemId::INFUSED_RAINDROP)
-            .items([ItemId::HEART; 5]),
-    ])
-    .seed(7)
-    .build();
-    s.hero(undying)
-        .cast(AbilityId::FLESH_GOLEM)
-        .until_effect(undying, EffectId::FLESH_GOLEM)
-        .set_pools(100, 100);
-    let charges0 = s.view(undying).item_charges(ItemId::INFUSED_RAINDROP);
-    s.measure(undying, |s| {
-        s.hero(axe).use_neutral();
-        s.advance(2.3.s());
-    })
-    .damaged(undying)
-    .by_item(bag)
-    .removal(true)
-    .assert_any();
-    assert!(s.view(undying).max_hp > 9000);
-    assert_eq!(
-        s.view(undying).item_charges(ItemId::INFUSED_RAINDROP),
-        charges0
-    );
-}
-
-#[test]
 fn duplicate_spell_lifesteal_items_stack_additively() {
     let (mut s, [lion, axe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

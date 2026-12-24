@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) parity tests for Gleipnir (`item_gungir`)
 //! and its paid recipe (`item_recipe_gungir`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use std::time::Duration;

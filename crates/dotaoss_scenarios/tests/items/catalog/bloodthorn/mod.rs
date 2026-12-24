@@ -8,6 +8,7 @@
 //! `silence_duration = 5`, `silence_damage_percent = 60`, `proc_damage_heroes = 50`,
 //! `proc_damage_creeps = 20`.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, HeroId, ItemId};

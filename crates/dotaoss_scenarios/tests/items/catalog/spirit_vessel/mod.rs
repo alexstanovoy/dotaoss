@@ -11,6 +11,7 @@
 //! - Enemy: `25` flat magic DPS + `4%` current HP/s magic damage, `-70%` restoration reduction.
 //! - Bypasses Linken's Sphere (and Lotus Orb).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, DamageKind, EffectId as Ef, HeroId, Target};
@@ -295,4 +296,33 @@ fn spirit_vessel_takes_the_kill_charge_and_locks_urn_on_shared_cooldown() {
             "10 s urn group - 0.3 s - 0..=3 cast frames (live 9.61, dotaoss 9.67)",
             9.6.s()..=9.7.s(),
         ));
+}
+
+/// Lion's kill gives him To Hell and Back's 20% longer debuffs. Live 7029 leaves Spirit Vessel's
+/// soul at its own 8 s all the same.
+#[test]
+#[ignore = "pv3 RED: To Hell and Back stretches Spirit Vessel's debuff: 8.5 s after Lion's cast live has let go of the foe, dotaoss holds it for 9.6 s"]
+fn spirit_vessel_debuff_lasts_eight_seconds_after_lions_kill() {
+    let (mut s, [lion, foe, sac]) = TestServer::arena([
+        Seat::rad(HeroId::LION).item("item_spirit_vessel"),
+        Seat::dire(HeroId::TIDEHUNTER)
+            .east(300)
+            .items(["item_heart"; 2]),
+        Seat::dire(HeroId::LINA).east(500),
+    ])
+    .passive()
+    .build();
+    s.hero(sac).set_vitals(Some(10), None);
+    s.hero(lion).hit(sac, 200, DamageKind::Pure);
+    s.wait_death(sac);
+    s.advance(100.ms());
+
+    s.hero(lion)
+        .use_item_on("item_spirit_vessel", foe)
+        .until_cast();
+    s.advance(7.5.s());
+    let held = |s: &TestServer| s.observe(foe).has_effect(Ef::SPIRIT_VESSEL_DAMAGE);
+    held(&s).assert_true();
+    s.advance(1.s());
+    held(&s).assert_false();
 }

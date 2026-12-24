@@ -11,6 +11,7 @@
 //! cannot target invulnerable ally), Silence vs Mute, backpack/drop, standalone recipe, and
 //! non-VScript 5500 g cost / lock-combine / disassemble / sellback checks.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, DamageKind, HeroId, ItemId, ItemSlot};
