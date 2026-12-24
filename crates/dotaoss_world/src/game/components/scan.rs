@@ -39,11 +39,6 @@ impl ScanSide {
             radars: [None; MAX_SCAN_RADARS],
         }
     }
-
-    /// How many of its scans are looking.
-    pub fn looking(&self) -> usize {
-        self.radars.iter().flatten().count()
-    }
 }
 
 impl StateHash for ScanSide {

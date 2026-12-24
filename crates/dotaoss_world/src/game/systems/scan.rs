@@ -9,11 +9,18 @@
 //! side is told is the same whether a scan happened or not.
 
 use dotaoss_core::{ScanLedger, rules, side_index};
-use dotaoss_proto::{
-    MAX_SCAN_RADARS, RadarView, RejectReason, ScanView, SlotId, Team, Ticks, Vec2,
-};
+use dotaoss_proto::{RadarView, RejectReason, ScanView, SlotId, Team, Ticks, Vec2};
 
 use crate::game::{Radar, ScanSide, World};
+
+/// The leave a seat's side has to scan now: its Scan as it stands once a charge is spent on it, and the free place of the
+/// radar to come. Only [`World::scan_permit`] gives one.
+struct ScanPermit {
+    index: usize,
+    team: Team,
+    spent: ScanSide,
+    place: usize,
+}
 
 impl World {
     /// What a side's Scan holds now: its ledger as the clock leaves it, or what the clock alone
@@ -38,48 +45,53 @@ impl World {
     }
 
     /// Whether a seat's side may use its Scan now: it holds a charge, and no more than
-    /// [`MAX_SCAN_RADARS`] of its scans are looking (a bound only a cheat's refresh can reach).
+    /// [`MAX_SCAN_RADARS`](dotaoss_proto::MAX_SCAN_RADARS) of its scans are looking (a bound only a cheat's refresh can reach).
     /// Nothing else is asked, as in Dota: not the hero's life, not its mana, not where the point is.
     pub fn check_scan(&self, slot: SlotId) -> Result<(), RejectReason> {
+        self.scan_permit(slot).map(drop)
+    }
+
+    fn scan_permit(&self, slot: SlotId) -> Result<ScanPermit, RejectReason> {
         let seat = self.seat(slot).ok_or(RejectReason::HeroDead)?;
         let index = side_index(seat.team).ok_or(RejectReason::NotYourUnit)?;
-        let looking = self.scans.0[index].map_or(0, |held| held.looking());
-        if self.scan_ledger(index).charges == 0 || looking >= MAX_SCAN_RADARS {
+        let ledger = self.scan_ledger(index);
+        let mut spent = self.scans.0[index].unwrap_or(ScanSide::new(ledger));
+        spent.ledger = ledger;
+        if !spent.ledger.spend(self.clock()) {
             return Err(RejectReason::NoScanCharge);
         }
-        Ok(())
+        let place = spent
+            .radars
+            .iter()
+            .position(Option::is_none)
+            .ok_or(RejectReason::NoScanCharge)?;
+        Ok(ScanPermit {
+            index,
+            team: seat.team,
+            spent,
+            place,
+        })
     }
 
     /// Uses the Scan of a seat's side at a point, if it holds a charge: spends it and sets a
     /// radar there that looks once at once.
     pub(crate) fn use_scan(&mut self, slot: SlotId, at: Vec2) {
-        if self.check_scan(slot).is_err() {
-            return;
-        }
-        let Some(team) = self.seat(slot).map(|seat| seat.team) else {
+        let Ok(ScanPermit {
+            index,
+            team,
+            spent: mut held,
+            place,
+        }) = self.scan_permit(slot)
+        else {
             return;
         };
-        let Some(index) = side_index(team) else {
-            return;
-        };
-        let clock = self.clock();
-        let found = self.enemy_hero_within(team, at, rules::units(rules::SCAN_RADIUS));
-        let held = self.scan_side_mut(index);
-        assert!(
-            held.ledger.spend(clock),
-            "a side that holds a charge spends it"
-        );
-        let place = held
-            .radars
-            .iter()
-            .position(Option::is_none)
-            .expect("check_scan leaves a place free");
         held.radars[place] = Some(Radar {
             at,
             ticks_left: rules::SCAN_DURATION_TICKS,
             next_look: rules::SCAN_LOOK_TICKS,
-            found,
+            found: self.enemy_hero_within(team, at, rules::units(rules::SCAN_RADIUS)),
         });
+        self.scans.0[index] = Some(held);
     }
 
     /// Lets the charges arrive that are due, lets every radar that has run out go, and has the
@@ -117,13 +129,9 @@ impl World {
     /// counted and the bound radius of its hull added to the reach, as Dota's finder takes it.
     /// Dota's finder asks for heroes with no leave for fog, invisibility, spell immunity or
     /// illusion, and none for the dead, those waiting to rise or the invulnerable: what stands
-    /// and can be hurt is a hero here. The dead and those waiting to rise are not asked about: a
-    /// hero stands nowhere from the moment it is laid down, and a blow that kills one buries it
-    /// in the tick's damage phase, which no look falls inside. That is an invariant, asserted
-    /// where the positions are read and proven by a test; the plain check beside it is for the
-    /// product build, where the assertion is compiled out and hidden information fails closed:
-    /// were the invariant ever broken, a dead hero would not be revealed. Couriers, creeps, wards and
-    /// buildings are not heroes.
+    /// and can be hurt is a hero here. A hero laid down stands nowhere, but one felled earlier in
+    /// the tick keeps its place until the tick buries its dead, so life is asked about too.
+    /// Couriers, creeps, wards and buildings are not heroes.
     fn enemy_hero_within(&self, side: Team, at: Vec2, radius: dotaoss_proto::Fixed) -> bool {
         self.entities.iter().any(|entity| {
             (self.is_hero(entity) || self.is_spirit_bear(entity))
@@ -136,10 +144,6 @@ impl World {
                     .get(entity)
                     .is_some_and(|stats| stats.invulnerable)
                 && self.pos(entity).is_some_and(|pos| {
-                    debug_assert!(
-                        self.alive(entity),
-                        "a hero with a place on the map is alive: the dead and those waiting to rise stand nowhere"
-                    );
                     let bound = self
                         .hull
                         .get(entity)
