@@ -332,6 +332,11 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_alchemist_scepter_bonus_damage",
         "modifier_alchemist_scepter_synth",
     ),
+    // What lies on Faceless Void in his Chronosphere.
+    (
+        "modifier_faceless_void_chronosphere_speed",
+        "modifier_faceless_void_chronosphere_selfbuff",
+    ),
     // He walks through trees before he hides by one. The server wears one effect for both.
     (
         "modifier_treant_natures_guise_tree_walking",

@@ -55,6 +55,10 @@ pub(crate) struct LiveModifier {
     pub subtle: bool,
     /// How long the unit takes to fade, for a modifier that hides it.
     pub fade: Option<f32>,
+    /// The field of a fade's time, in which others tell a change of speed.
+    pub fade_time: Option<f32>,
+    /// How much of its own numbers it works with, in percent: less from an illusion's attack.
+    pub effectiveness: f32,
 }
 
 /// Extracted live `modifier_teleporting` record for `WorldView::teleports`.
@@ -147,8 +151,8 @@ pub(crate) fn attribute_terrorblade_illusion(
 }
 
 #[allow(clippy::float_arithmetic, reason = "Source 2 values are binary32")]
-fn whole_percent(told: f32) -> i32 {
-    told.clamp(-1_000.0, 1_000.0).round() as i32
+fn hundredths(told: f32) -> i32 {
+    (told.clamp(-1_000.0, 1_000.0) * 100.0).round() as i32
 }
 
 impl LiveModifier {
@@ -174,23 +178,48 @@ impl LiveModifier {
         }
     }
 
-    /// The change of speed, in percent, that a modifier of this name tells itself, as it is now.
-    pub(crate) fn told_pace_pct(&self, name: &str) -> Option<i32> {
+    /// The change of speed that a modifier of this name tells itself, as it is now: in basis points,
+    /// or in hundredths of a unit for the river's.
+    pub(crate) fn told_pace(&self, name: &str) -> Option<i32> {
+        let whole = |told: i32| told.clamp(-1_000, 1_000) * 100;
         match name {
-            "modifier_brewmaster_liquid_courage_passive" => self.activity,
-            "modifier_spirit_breaker_bull_rush_intrinsic" => Some(self.stack_count),
-            "modifier_meepo_geostrike_debuff" => self.move_slow.map(|slow| -whole_percent(slow)),
+            "modifier_brewmaster_liquid_courage_passive" => self.activity.map(whole),
+            "modifier_spirit_breaker_bull_rush_intrinsic" => Some(whole(self.stack_count)),
+            "modifier_keeper_of_the_light_radiant_bind" => Some(-whole(self.stack_count)),
+            "modifier_meepo_geostrike_debuff" => self.move_slow.map(|slow| -hundredths(slow)),
             // What all his bodies on dry land give each.
-            "modifier_meepo_geomancy" => Some(whole_percent(self.channel_time)),
+            "modifier_meepo_geomancy" | "modifier_elder_titan_ancestral_spirit_buff" => {
+                Some(hundredths(self.channel_time))
+            }
             // Told as none by a smoke of the item's too, whose speed is the item's own.
             "modifier_smoke_of_deceit" => self
                 .movement_speed
-                .filter(|&pct| pct != 0 || self.ability_level <= 0),
+                .filter(|&pct| pct != 0 || self.ability_level <= 0)
+                .map(whole),
             "modifier_monkey_king_spring_slow"
             | "modifier_underlord_portal_buff"
-            | "modifier_vengefulspirit_wave_of_terror_buff" => self.movement_speed,
+            | "modifier_vengefulspirit_wave_of_terror_buff"
+            | "modifier_chaos_knight_armageddon_charge" => self.movement_speed.map(whole),
+            "modifier_dazzle_poison_touch"
+            | "modifier_kunkka_ghost_ship_damage_absorb"
+            | "modifier_path_movespeed" => self.fade_time.map(hundredths),
+            "modifier_windrunner_powershot_slow" => self.fade_time.map(|slow| -hundredths(slow)),
+            "modifier_antimage_persectur_slow" => self.damage.map(|slow| -whole(slow)),
             _ => None,
         }
+    }
+
+    /// How much of its own numbers it works with, in basis points, unless all of them.
+    pub(crate) fn told_effectiveness(&self) -> Option<i32> {
+        let told = hundredths(self.effectiveness);
+        (told != dotaoss_core::rules::NOMINAL_BP && told >= 0).then_some(told)
+    }
+
+    /// The ticks a Psionic Trap had charged for when it went off.
+    pub(crate) fn charged_ticks(&self, name: &str) -> Option<u32> {
+        (name == "modifier_templar_assassin_trap_slow")
+            .then(|| self.fade_time.map(crate::fields::secs_to_ticks))
+            .flatten()
     }
 
     /// Resolves the modifier name from `"ModifierNames"`.
@@ -587,6 +616,8 @@ impl ModifierTracker {
                     v_end,
                     subtle: entry.subtle.unwrap_or(false),
                     fade: entry.subtle.and(entry.fade_time),
+                    fade_time: entry.fade_time,
+                    effectiveness: entry.effectiveness.unwrap_or(100.0),
                 };
                 self.slots[index] = Some(live);
                 self.by_parent.entry(parent_index).or_default().push(index);
@@ -2234,7 +2265,8 @@ fn worn_as(effect: EffectId, by_its_caster: bool) -> Option<EffectId> {
     match (effect, by_its_caster) {
         (EffectId::SALTWATER_SHIV_DEBUFF, true) => Some(EffectId::SALTWATER_SHIV_BUFF),
         (EffectId::SPECTRAL_DAGGER_PATH, true) => Some(EffectId::SPECTRAL_DAGGER_HASTE),
-        (EffectId::SCORCHED_EARTH, false) => None,
+        (EffectId::SCORCHED_EARTH, false)
+        | (EffectId::UNDYING_BITE | EffectId::NATURES_GRASP, true) => None,
         _ => Some(effect),
     }
 }
@@ -2466,6 +2498,8 @@ mod tests {
             serial_num: 1,
             subtle: false,
             fade: None,
+            fade_time: None,
+            effectiveness: 100.0,
         };
         assert_eq!(
             modifier.projected_stacks(EffectId::UNHOLY_STRENGTH, 100.3),
@@ -2503,6 +2537,8 @@ mod tests {
             v_end: None,
             subtle: false,
             fade: None,
+            fade_time: None,
+            effectiveness: 100.0,
         }
     }
 
@@ -2561,6 +2597,8 @@ mod tests {
             v_end: None,
             subtle: false,
             fade: None,
+            fade_time: None,
+            effectiveness: 100.0,
         };
         let rune = LiveModifier {
             mod_index: 2,
@@ -2627,6 +2665,8 @@ mod tests {
             serial_num: 1,
             subtle: false,
             fade: None,
+            fade_time: None,
+            effectiveness: 100.0,
         }));
         // Active `modifier_item_aghanims_shard` on entity 20.
         tracker.slots.push(Some(LiveModifier {
@@ -2654,6 +2694,8 @@ mod tests {
             serial_num: 2,
             subtle: false,
             fade: None,
+            fade_time: None,
+            effectiveness: 100.0,
         }));
         tracker.by_parent.insert(10, vec![0]);
         tracker.by_parent.insert(20, vec![1]);
@@ -2950,6 +2992,8 @@ mod tests {
                 v_end: None,
                 subtle: false,
                 fade: None,
+                fade_time: None,
+                effectiveness: 100.0,
             }));
         };
         // Fill past MAX_GROUND_ZONES_VIEW with Acid Spray first, then Arena and Split Earth.
@@ -3022,6 +3066,8 @@ mod tests {
             v_end: None,
             subtle: false,
             fade: None,
+            fade_time: None,
+            effectiveness: 100.0,
         }));
         let spot = Spot {
             center: source2_to_vec2(0.0, 0.0),
@@ -3073,6 +3119,8 @@ mod tests {
                 v_end: None,
                 subtle: false,
                 fade: None,
+                fade_time: None,
+                effectiveness: 100.0,
             }));
             tracker
                 .by_parent
@@ -3216,6 +3264,8 @@ mod tests {
                 v_end: None,
                 subtle: false,
                 fade: None,
+                fade_time: None,
+                effectiveness: 100.0,
             }));
             tracker
                 .by_parent
@@ -3268,6 +3318,8 @@ mod tests {
             v_end: None,
             subtle: false,
             fade: None,
+            fade_time: None,
+            effectiveness: 100.0,
         }));
         tracker.by_parent.insert(ward.index(), vec![0]);
 
@@ -3324,6 +3376,8 @@ mod tests {
                 v_end: None,
                 subtle: false,
                 fade: None,
+                fade_time: None,
+                effectiveness: 100.0,
             }));
             tracker
                 .by_parent
@@ -3410,6 +3464,8 @@ mod tests {
             v_end: None,
             subtle: false,
             fade: None,
+            fade_time: None,
+            effectiveness: 100.0,
         };
 
         // Skywrath Mage Shield of the Scion uses fractional Dec ("13.5") at level 1.

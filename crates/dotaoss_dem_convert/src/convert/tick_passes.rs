@@ -1890,16 +1890,6 @@ impl Converter {
         );
         let stat_modifiers =
             self.collect_stat_modifiers(env, collected, ent, idx, team, (pos, facing));
-        let in_water = stat_modifiers
-            .iter()
-            .any(|modifier| modifier.name == "modifier_path_movespeed");
-        let stream_speed = if in_water {
-            dotaoss_core::stream_dir(env.map.water_streams, pos, true).map_or(0, |stream| {
-                dotaoss_core::wandering_waters_bonus_speed(facing, stream)
-            })
-        } else {
-            0
-        };
         let crate::kit::DerivedStats {
             attributes,
             armor,
@@ -1937,7 +1927,6 @@ impl Converter {
                 abilities: &abilities,
                 hidden_abilities: &hidden_abilities,
                 mod_flags,
-                stream_speed,
                 source: SourceStatFacts {
                     current_mana: base.mana_fixed,
                     health: (Fixed::from_int(hp), Fixed::from_int(max_hp)),
@@ -2397,7 +2386,9 @@ impl Converter {
                         .then_some(modifier.caster_handle)
                         .flatten()
                         .map(|invoker| self.modifiers.orb_levels(invoker, env.tables)),
-                    told_pace_pct: modifier.told_pace_pct(name),
+                    told_pace: modifier.told_pace(name),
+                    effectiveness: modifier.told_effectiveness(),
+                    charged: modifier.charged_ticks(name),
                     faces_away: name == "modifier_axe_battle_hunger"
                         && modifier
                             .caster_handle
