@@ -15,6 +15,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use dotaoss_proto::EffectId;
+use proc_macro2::{TokenStream, TokenTree};
 use syn::punctuated::Punctuated;
 use syn::visit_mut::{self, VisitMut};
 use syn::{Expr, ExprStruct, Macro, Member, Token};
@@ -103,6 +104,8 @@ struct Scan {
     inline: BTreeMap<String, usize>,
     /// The stat-change literals with a field of their own.
     literals: usize,
+    /// The macros called with a stat change among arguments the scan does not read.
+    unread: Vec<String>,
 }
 
 /// The effect constant a path names: `Ef::X`, `EffectId::X`, `dotaoss_proto::EffectId::X`.
@@ -213,16 +216,28 @@ impl VisitMut for Scan {
 
     /// The step of a walk over a state's list is code as any other, which a macro call would hide.
     fn visit_macro_mut(&mut self, call: &mut Macro) {
-        let walks = ["retain_state", "retain_growing_state"];
-        if walks.iter().any(|walk| call.path.is_ident(walk)) {
+        let Some(name) = call.path.segments.last().map(|s| s.ident.to_string()) else {
+            return;
+        };
+        if matches!(name.as_str(), "retain_state" | "retain_growing_state") {
             let mut arguments = call
                 .parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated)
                 .expect("a list and the step it is walked with");
             for argument in &mut arguments {
                 self.visit_expr_mut(argument);
             }
+        } else if name != "macro_rules" && names_stat_change(call.tokens.clone()) {
+            self.unread.push(name);
         }
     }
+}
+
+fn names_stat_change(tokens: TokenStream) -> bool {
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Group(group) => names_stat_change(group.stream()),
+        TokenTree::Ident(name) => name == "StatDelta" || name == "PeriodicStats",
+        TokenTree::Punct(_) | TokenTree::Literal(_) => false,
+    })
 }
 
 fn scan(source: &str) -> Scan {
@@ -411,4 +426,43 @@ fn the_scan_sees_table_calls_inline_layings_and_literals() {
         ])
     );
     assert_eq!(scan.literals, 2);
+}
+
+#[test]
+fn the_scan_reads_a_walk_called_by_its_path() {
+    let scan = scan(
+        "fn f() {
+            crate::game::retain_state!(self.lion.spikes, |spike| {
+                self.lay_mod(on, Mk::stat_mod(Ef::V, StatDelta { armor: 1, ..spike.delta }, F));
+                true
+            });
+            game::retain_growing_state!(self.lion.spikes, |spike| {
+                self.lay_mod(on, self.laid_mod(Ef::IMPALE_SLOW, c, 0));
+                true
+            });
+        }",
+    );
+    assert_eq!(scan.inline, BTreeMap::from([("V".to_owned(), 1)]));
+    assert_eq!(scan.tabled, BTreeSet::from(["IMPALE_SLOW".to_owned()]));
+    assert_eq!(scan.literals, 1);
+}
+
+#[test]
+fn no_macro_the_scan_does_not_read_names_a_stat_change() {
+    let hidden =
+        scan("fn f() { let all = each!(StatDelta { armor: 1, ..StatDelta::ZERO }); }").unread;
+    assert_eq!(hidden, ["each"]);
+    let hidden: Vec<String> = game_scans()
+        .iter()
+        .flat_map(|(path, scan)| {
+            scan.unread
+                .iter()
+                .map(move |name| format!("{path}: {name}!"))
+        })
+        .collect();
+    assert!(
+        hidden.is_empty(),
+        "have the scan read the arguments of these macros:\n{}",
+        hidden.join("\n")
+    );
 }
