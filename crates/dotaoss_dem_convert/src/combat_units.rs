@@ -84,8 +84,8 @@ struct Seen {
 pub(crate) enum Clue {
     /// Nothing more: a standing unit, the one nearest to `near` when several share the name.
     Standing,
-    /// Its health right after the line, as a damage or heal line reports it.
-    Health(i32),
+    /// The health a damage or heal line left it with, and what the line took or gave.
+    Health { left: i32, change: i32 },
     /// It fell to a blow of this much damage: the unit of that name the latest samples stopped
     /// showing standing, or one still standing with no more health than the blow took.
     Fell(i32),
@@ -110,6 +110,9 @@ pub(crate) struct CombatUnits {
     latest: u32,
     /// Units a death line was already taken to speak of: a unit falls once.
     fallen: std::cell::RefCell<rustc_hash::FxHashSet<EntityId>>,
+    /// The health the latest sample's lines have so far left each unit with, so that of two
+    /// creeps one blow hits alike each line finds its own.
+    booked: std::cell::RefCell<FxHashMap<EntityId, i32>>,
 }
 
 fn side(team: Team) -> Option<usize> {
@@ -126,10 +129,26 @@ fn kind_of(name: &str) -> &str {
     name.trim_end_matches(|c: char| c.is_ascii_digit())
 }
 
+/// The one of `units` nearest to `near`, within reach of it.
+fn nearest(units: &[&Seen], near: Vec2) -> Option<EntityId> {
+    units
+        .iter()
+        .filter_map(|seen| {
+            let at = seen.sighting?.pos;
+            let dx = i64::from(at.x.to_int() - near.x.to_int());
+            let dy = i64::from(at.y.to_int() - near.y.to_int());
+            let distance_sq = dx * dx + dy * dy;
+            (distance_sq <= MAX_REACH * MAX_REACH).then_some((distance_sq, seen.unit.id))
+        })
+        .min()
+        .map(|(_, id)| id)
+}
+
 impl CombatUnits {
     pub(crate) fn clear(&mut self) {
         self.sides.iter_mut().for_each(FxHashMap::clear);
         self.fallen.get_mut().clear();
+        self.booked.get_mut().clear();
     }
 
     /// A sample at `tick` shows `unit` standing under `name`.
@@ -150,6 +169,9 @@ impl CombatUnits {
         let Some(side) = side(team) else {
             return;
         };
+        if tick > self.latest {
+            self.booked.get_mut().clear();
+        }
         self.latest = self.latest.max(tick);
         let (map, name) = (&mut self.sides[side], kind_of(name));
         if !map.contains_key(name) {
@@ -213,65 +235,104 @@ impl CombatUnits {
                     && owner.is_none_or(|slot| seen.unit.owner == Some(slot))
             })
             .collect();
-        if let [only] = candidates.as_slice()
+        let found = if let [only] = candidates.as_slice()
             && !self.fallen.borrow().contains(&only.unit.id)
         {
-            if matches!(clue, Clue::Fell(_)) {
-                self.fallen.borrow_mut().insert(only.unit.id);
-            }
-            return Some(only.unit.id);
-        }
-        let standing = |seen: &&&Seen| seen.tick == self.latest;
-        let narrowed: Vec<&Seen> = match clue {
-            Clue::Standing => candidates.iter().filter(standing).copied().collect(),
-            Clue::Health(health) if health > 0 => {
-                let exact: Vec<&Seen> = candidates
-                    .iter()
-                    .filter(standing)
-                    .filter(|seen| seen.sighting.is_some_and(|at| at.health == health))
-                    .copied()
-                    .collect();
-                if exact.is_empty() {
-                    candidates
-                        .iter()
-                        .filter(standing)
-                        .filter(|seen| {
-                            seen.sighting.is_some_and(|at| {
-                                let low = at.health.min(at.previous_health) - HEALTH_SLACK;
-                                let high = at.health.max(at.previous_health) + HEALTH_SLACK;
-                                (low..=high).contains(&health)
-                            })
-                        })
-                        .copied()
-                        .collect()
-                } else {
-                    exact
+            Some(only.unit.id)
+        } else {
+            let standing = |seen: &&&Seen| seen.tick == self.latest;
+            let narrowed: Vec<&Seen> = match clue {
+                Clue::Standing => candidates.iter().filter(standing).copied().collect(),
+                Clue::Health { left, change } if left > 0 => {
+                    self.changed_candidates(&candidates, left, change)
                 }
+                Clue::Health { change, .. } => self.killed_candidates(&candidates, change),
+                Clue::Fell(blow) => self.fell_candidates(&candidates, blow),
+            };
+            match (narrowed.as_slice(), near) {
+                ([only], _) => Some(only.unit.id),
+                (_, Some(near)) => nearest(&narrowed, near),
+                _ => None,
             }
-            Clue::Health(_) => self.fell_candidates(&candidates, 0),
-            Clue::Fell(blow) => self.fell_candidates(&candidates, blow),
-        };
-        let found = match (narrowed.as_slice(), near) {
-            ([only], _) => Some(only.unit.id),
-            (_, Some(near)) => narrowed
-                .iter()
-                .filter_map(|seen| {
-                    let at = seen.sighting?.pos;
-                    let dx = i64::from(at.x.to_int() - near.x.to_int());
-                    let dy = i64::from(at.y.to_int() - near.y.to_int());
-                    let distance_sq = dx * dx + dy * dy;
-                    (distance_sq <= MAX_REACH * MAX_REACH).then_some((distance_sq, seen.unit.id))
-                })
-                .min()
-                .map(|(_, id)| id),
-            _ => None,
-        };
-        if matches!(clue, Clue::Fell(_))
-            && let Some(id) = found
-        {
-            self.fallen.borrow_mut().insert(id);
+        }?;
+        match clue {
+            Clue::Standing => {}
+            Clue::Health { left, .. } => {
+                self.booked.borrow_mut().insert(found, left);
+            }
+            Clue::Fell(_) => {
+                self.fallen.borrow_mut().insert(found);
+            }
         }
-        found
+        Some(found)
+    }
+
+    /// The units of `candidates` a line may speak of that took the last of its unit's health:
+    /// those the `change` was enough for and no line before it killed.
+    fn killed_candidates<'a>(&self, candidates: &[&'a Seen], change: i32) -> Vec<&'a Seen> {
+        let booked = self.booked.borrow();
+        let fell = self.fell_candidates(candidates, 0);
+        let killed: Vec<&Seen> = fell
+            .iter()
+            .filter(|seen| {
+                let before = booked.get(&seen.unit.id).copied().or_else(|| {
+                    let at = seen.sighting?;
+                    Some(if seen.tick == self.latest {
+                        at.previous_health
+                    } else {
+                        at.health
+                    })
+                });
+                before.is_some_and(|before| before > 0 && before + change <= HEALTH_SLACK)
+            })
+            .copied()
+            .collect();
+        if killed.is_empty() { fell } else { killed }
+    }
+
+    /// The units of `candidates` a line may speak of that left its unit with `left` health after
+    /// a `change`: those whose health before was just as much more or less, first the ones it
+    /// brought to the health the sample shows. Where lines the log does not hold came between,
+    /// any unit whose health passed through `left`.
+    fn changed_candidates<'a>(
+        &self,
+        candidates: &[&'a Seen],
+        left: i32,
+        change: i32,
+    ) -> Vec<&'a Seen> {
+        let booked = self.booked.borrow();
+        let fits = |seen: &&Seen| {
+            let at = seen.sighting?;
+            let stands = seen.tick == self.latest;
+            if !stands && seen.tick + FALL_WINDOW < self.latest {
+                return None;
+            }
+            let before = booked.get(&seen.unit.id).copied().unwrap_or(if stands {
+                at.previous_health
+            } else {
+                at.health
+            });
+            // Only a heal, which its own line tells, raises what a blow left by more than this.
+            let ends_apart = stands && change < 0 && at.health > left + HEALTH_SLACK;
+            let now = if stands { at.health } else { 0 };
+            let gap = (before + change - left).abs();
+            if gap <= HEALTH_SLACK {
+                let goes_on = (now - left).abs() > HEALTH_SLACK;
+                return Some((u8::from(ends_apart) * 2, goes_on, gap));
+            }
+            let passed = before.min(now) - HEALTH_SLACK..=before.max(now) + HEALTH_SLACK;
+            (passed.contains(&left) && !ends_apart).then_some((1, false, 0))
+        };
+        let ranked: Vec<((u8, bool, i32), &Seen)> = candidates
+            .iter()
+            .filter_map(|&seen| Some((fits(&seen)?, seen)))
+            .collect();
+        let best = ranked.iter().map(|(rank, _)| *rank).min();
+        ranked
+            .into_iter()
+            .filter(|(rank, _)| Some(*rank) == best)
+            .map(|(_, seen)| seen)
+            .collect()
     }
 
     /// The units of `candidates` a death line may speak of: those not yet taken to have fallen
@@ -503,6 +564,76 @@ mod tests {
             None,
         );
         assert_eq!(found, Some(bear));
+    }
+
+    const CREEP: &str = "npc_dota_creep_badguys_melee";
+
+    /// Units of one name in a row away from the origin, each with its health before and now.
+    fn row(name: &str, role: UnitRole, healths: &[(i32, i32)]) -> CombatUnits {
+        let mut units = CombatUnits::default();
+        for tick in [10, 12] {
+            for (index, &(before, now)) in (1..).zip(healths) {
+                let at = Vec2::from_ints(100 * index as i32, 0);
+                let health = if tick == 10 { before } else { now };
+                if health > 0 {
+                    let seen = unit(index, role, None);
+                    units.observe_at(tick, name, Team::Dire, seen, Some((at, health)));
+                }
+            }
+        }
+        units
+    }
+
+    fn lines(units: &CombatUnits, name: &str, wanted: Wanted, told: &[(i32, i32)]) -> Vec<u32> {
+        let line = |&(change, left)| {
+            let clue = Clue::Health { left, change };
+            let found = units.resolve(name, Team::Dire, wanted, None, clue, Some(Vec2::ZERO));
+            found.map_or(0, EntityId::index)
+        };
+        told.iter().map(line).collect()
+    }
+
+    #[test]
+    fn a_line_of_a_hero_with_clones_speaks_of_the_body_with_the_health_it_left() {
+        let name = "npc_dota_hero_meepo";
+        let units = row(name, UnitRole::Clone, &[(900, 901), (865, 853), (700, 700)]);
+        assert_eq!(lines(&units, name, Wanted::Body, &[(-12, 853)]), [2]);
+    }
+
+    #[test]
+    fn creeps_one_blow_hit_alike_each_get_their_own_line() {
+        let units = row(
+            CREEP,
+            UnitRole::Companion,
+            &[(550, 490), (550, 490), (550, 550)],
+        );
+        let told = [(-60, 490), (-60, 490)];
+        assert_eq!(lines(&units, CREEP, Wanted::Companion, &told), [1, 2]);
+    }
+
+    #[test]
+    fn a_cleave_is_the_neighbour_s_whose_health_it_explains() {
+        let units = row(CREEP, UnitRole::Companion, &[(560, 391), (560, 492)]);
+        let told = [(-68, 492), (-169, 391)];
+        assert_eq!(lines(&units, CREEP, Wanted::Companion, &told), [2, 1]);
+    }
+
+    #[test]
+    fn blows_on_one_unit_follow_each_other_past_a_like_one_nearby() {
+        let units = row(CREEP, UnitRole::Companion, &[(300, 300), (300, 180)]);
+        let told = [(-60, 240), (-60, 180)];
+        assert_eq!(lines(&units, CREEP, Wanted::Companion, &told), [2, 2]);
+    }
+
+    #[test]
+    fn creeps_one_blow_killed_each_get_their_own_line() {
+        let units = row(
+            CREEP,
+            UnitRole::Companion,
+            &[(550, 550), (90, 0), (120, 0), (400, 0)],
+        );
+        let told = [(-150, 0), (-150, 0)];
+        assert_eq!(lines(&units, CREEP, Wanted::Companion, &told), [2, 3]);
     }
 
     #[test]

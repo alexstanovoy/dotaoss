@@ -74,6 +74,7 @@ use crate::upgrade_choice::{OrbSample, ScepterChoiceWatch};
 use crate::{ConvertError, ConvertOptions};
 
 mod aggro;
+pub(crate) mod bodies;
 mod combat_state;
 #[cfg(feature = "viewer")]
 mod item_procs;
@@ -3321,6 +3322,7 @@ impl Converter {
                     Some((eid, (seat.slot, seat.team)))
                 })
                 .collect();
+            bodies::name_who_cast(&view, &mut events);
             enrich_ability_cast_events(
                 &view,
                 &self.recent_cast_points,

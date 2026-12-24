@@ -743,28 +743,32 @@ fn is_hp_removal_damage(name: &str, entry: &CombatLogEntry<'_>) -> bool {
 /// The healer and the recipient of a restoration line, each as the unit itself. Source counts a
 /// restoration towards the seat its damage source names when the healer is not the recipient and
 /// the recipient is a hero body (an illusion, the Spirit Bear too), so a bear, a clone, an
-/// illusion or a ward keeps its own entity even when the recipient is its owner's hero. `credited`
+/// illusion or a ward keeps its own entity even when the recipient is its owner's hero. `named` is
+/// the recipient as the line's health tells it apart from others of its name. `credited`
 /// is the seat's hero the line is booked to: the healer is always one of that seat's units, even
 /// when a replica of its hero under another seat's control did the healing.
 fn restoration_parties(
     entry: &CombatLogEntry<'_>,
     names: &CombatLogNames<'_>,
     ctx: &EventContext<'_>,
+    named: Option<EntityId>,
     credited: Option<(SlotId, EntityId, Team)>,
 ) -> Option<(Option<EntityId>, EntityId)> {
     let team_of = |team: Option<u32>| team.and_then(|t| team_from_dota(t as i32));
     let target_name = names.get(entry.target_name)?;
     let target_team = team_of(entry.target_team);
+    let latest = |wanted| {
+        let unit = ctx
+            .units
+            .pick(target_name, target_team?, wanted, None, None)?;
+        Some(unit.id)
+    };
     let target = if entry.is_target_illusion == Some(true) {
-        ctx.units
-            .pick(target_name, target_team?, Wanted::Illusion, None, None)?
-            .id
+        named.or_else(|| latest(Wanted::Illusion))?
     } else if let Some((_, hero, _)) = (ctx.hero_slot_by_key)(target_name) {
-        hero
+        named.unwrap_or(hero)
     } else if entry.is_target_hero == Some(true) {
-        ctx.units
-            .pick(target_name, target_team?, Wanted::Companion, None, None)?
-            .id
+        named.or_else(|| latest(Wanted::Companion))?
     } else {
         return None;
     };
@@ -856,17 +860,37 @@ fn project_combat_log_entry_inner(
     // A line names units by NPC name and side alone. The state tells same-named units apart:
     // the target by the health the line reports (or by having fallen, for a death), the
     // attacker by standing nearest to its target.
+    let amount = entry
+        .value
+        .map_or(0, |value| value.min(i32::MAX as u32) as i32);
+    let health_after = |change| {
+        let left = entry.health;
+        left.map_or(Clue::Standing, |left| Clue::Health { left, change })
+    };
     let target_clue = match kind.raw() {
-        combat_log::DAMAGE | combat_log::HEAL => entry.health.map_or(Clue::Standing, Clue::Health),
-        combat_log::DEATH => Clue::Fell(
-            entry
-                .value
-                .map_or(0, |value| value.min(i32::MAX as u32) as i32),
-        ),
+        combat_log::DAMAGE => health_after(-amount),
+        combat_log::HEAL => health_after(amount),
+        combat_log::DEATH => Clue::Fell(amount),
         _ => Clue::Standing,
     };
     let named_attacker_at = named_attacker.and_then(|(_, unit, _)| ctx.units.position(unit));
-    let target_unit = target_hero.map(|(_, unit, _)| unit).or_else(|| {
+    let target_body = || {
+        let (_, hero, team) = target_hero?;
+        let Clue::Health { .. } = target_clue else {
+            return Some(hero);
+        };
+        ctx.units
+            .resolve(
+                target_name?,
+                team,
+                Wanted::Body,
+                None,
+                target_clue,
+                named_attacker_at,
+            )
+            .or(Some(hero))
+    };
+    let target_unit = target_body().or_else(|| {
         let name = target_name?;
         let team = entry
             .target_team
@@ -977,8 +1001,9 @@ fn project_combat_log_entry_inner(
             {
                 return;
             }
+            let credited = damage_owner.or(attacker_hero);
             let Some((source, target)) =
-                restoration_parties(entry, names, ctx, damage_owner.or(attacker_hero))
+                restoration_parties(entry, names, ctx, target_unit, credited)
             else {
                 return;
             };
@@ -995,8 +1020,9 @@ fn project_combat_log_entry_inner(
             if mana <= 0 {
                 return;
             }
+            let credited = damage_owner.or(attacker_hero);
             let Some((source, target)) =
-                restoration_parties(entry, names, ctx, damage_owner.or(attacker_hero))
+                restoration_parties(entry, names, ctx, target_unit, credited)
             else {
                 return;
             };

@@ -1,0 +1,191 @@
+//! Which of a hero's bodies a combat log line speaks of when it names the hero as the one that
+//! struck or cast: Meepo and his clones, Arc Warden and his double all bear one name.
+
+use dotaoss_proto::{EntityId, EventKind, Inflictor, UnitKind, UnitView, WorldView};
+use rustc_hash::FxHashSet;
+
+/// The bodies that bear the name of the hero `named`, illusions aside, when there are several.
+pub(crate) fn bodies_of(view: &WorldView, named: EntityId) -> Vec<&UnitView> {
+    let Some(hero) = view.unit(named).filter(|unit| unit.kind == UnitKind::Hero) else {
+        return Vec::new();
+    };
+    let mut bodies: Vec<&UnitView> = view
+        .units
+        .iter()
+        .filter(|unit| {
+            unit.kind == UnitKind::Hero
+                && unit.hero == hero.hero
+                && unit.team == hero.team
+                && !unit.is_illusion
+        })
+        .collect();
+    if bodies.len() < 2 {
+        bodies.clear();
+    }
+    bodies
+}
+
+/// Gives each melee blow told as a hero's to the body that struck at its tick: of `strikers`,
+/// each once, the one nearest to whom the blow hit.
+pub(super) fn name_who_struck(
+    view: &WorldView,
+    strikers: &FxHashSet<EntityId>,
+    events: &mut [EventKind],
+) {
+    let mut spent: FxHashSet<EntityId> = FxHashSet::default();
+    for event in events {
+        let EventKind::Damaged {
+            source: Some(source),
+            target,
+            inflictor: None,
+            ..
+        } = event
+        else {
+            continue;
+        };
+        let struck_at = view.unit(*target).map(|unit| unit.pos);
+        let striker = bodies_of(view, *source)
+            .into_iter()
+            .filter(|body| strikers.contains(&body.id) && !spent.contains(&body.id))
+            .min_by_key(|body| {
+                let gap = struck_at.map_or(0, |at| super::dist_sq_vec2(body.pos, at));
+                (gap, body.id)
+            });
+        if let Some(striker) = striker {
+            spent.insert(striker.id);
+            *source = striker.id;
+        }
+    }
+}
+
+/// Gives each cast told as a hero's to the body whose ability or item has just begun to cool
+/// down: the one with the most of it left.
+pub(super) fn name_who_cast(view: &WorldView, events: &mut [EventKind]) {
+    let mut spent: FxHashSet<(EntityId, Inflictor)> = FxHashSet::default();
+    for event in events {
+        let (caster, with) = match event {
+            EventKind::AbilityCast {
+                caster, ability, ..
+            } => (caster, Inflictor::Ability(*ability)),
+            EventKind::ItemUsed {
+                caster: Some(caster),
+                item,
+                ..
+            } => (caster, Inflictor::Item(*item)),
+            _ => continue,
+        };
+        let cast = bodies_of(view, *caster)
+            .into_iter()
+            .filter(|body| !spent.contains(&(body.id, with)))
+            .filter_map(|body| Some((cooling(body, with)?, body.id)))
+            .max_by_key(|&(left, id)| (left, std::cmp::Reverse(id)));
+        if let Some((_, body)) = cast {
+            spent.insert((body, with));
+            *caster = body;
+        }
+    }
+}
+
+fn cooling(body: &UnitView, with: Inflictor) -> Option<u32> {
+    let left = match with {
+        Inflictor::Ability(ability) => body
+            .abilities
+            .iter()
+            .chain(&body.hidden_abilities)
+            .find(|held| held.id == ability)?
+            .cooldown_left
+            .count(),
+        Inflictor::Item(item) => body
+            .items
+            .iter()
+            .flatten()
+            .chain(&body.town_portal)
+            .find(|held| held.id == item)?
+            .cooldown_left
+            .count(),
+        Inflictor::MapRule(_) => return None,
+    };
+    (left > 0).then_some(left)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::combat_state::tests::minimal_unit;
+    use super::*;
+    use dotaoss_proto::{AbilityId, AbilityView, Aim, DamageKind, HeroId, Ticks, Vec2};
+
+    fn body(index: u32, x: i32) -> UnitView {
+        let mut unit = minimal_unit(EntityId::new(index, 1));
+        unit.kind = UnitKind::Hero;
+        unit.hero = Some(HeroId::MEEPO);
+        unit.pos = Vec2::from_ints(x, 0);
+        unit
+    }
+
+    fn meepos() -> (WorldView, [EntityId; 3]) {
+        let bodies = [body(10, 0), body(11, 100), body(12, 200)];
+        let ids = [0, 1, 2].map(|at: usize| bodies[at].id);
+        let mut creep = minimal_unit(EntityId::new(20, 1));
+        creep.pos = Vec2::from_ints(250, 0);
+        let view = WorldView {
+            units: bodies.into_iter().chain([creep]).collect(),
+            ..WorldView::default()
+        };
+        (view, ids)
+    }
+
+    fn blow(source: EntityId) -> EventKind {
+        EventKind::Damaged {
+            source: Some(source),
+            target: EntityId::new(20, 1),
+            amount: 40,
+            kind: DamageKind::Physical,
+            inflictor: None,
+            removal: false,
+            critical: false,
+        }
+    }
+
+    #[test]
+    fn a_blow_is_the_body_s_that_struck_and_two_blows_are_two_bodies() {
+        let (view, [hero, near, nearest]) = meepos();
+        let mut events = [blow(hero), blow(hero), blow(hero)];
+        name_who_struck(&view, &FxHashSet::from_iter([near, nearest]), &mut events);
+        assert_eq!(events, [blow(nearest), blow(near), blow(hero)]);
+    }
+
+    #[test]
+    fn a_cast_is_the_body_s_whose_cooldown_has_just_begun() {
+        let (mut view, [hero, clone, _]) = meepos();
+        for (at, left) in [(0, 30), (1, 178)] {
+            view.units[at].abilities.push(AbilityView {
+                id: AbilityId::POOF,
+                level: Some(1),
+                max_level: 4,
+                cooldown_left: Ticks::new(left),
+                mana_cost: None,
+                range: None,
+                aim: Aim::Own,
+                passive: false,
+                on: false,
+                learnable: None,
+                charges: 0,
+                charge_restore_left: Ticks::ZERO,
+                visible: true,
+                enabled: None,
+            });
+        }
+        let cast = |caster| EventKind::AbilityCast {
+            caster,
+            ability: AbilityId::POOF,
+            point: None,
+            target: None,
+            facing: None,
+            level: None,
+            audience: None,
+        };
+        let mut events = [cast(hero)];
+        name_who_cast(&view, &mut events);
+        assert_eq!(events, [cast(clone)]);
+    }
+}

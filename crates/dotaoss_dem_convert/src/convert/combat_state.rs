@@ -29,6 +29,7 @@ use dotaoss_proto::{
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::aggro::AggroTracker;
+use super::bodies::name_who_struck;
 use super::source_events::add_at_sample;
 
 #[cfg(feature = "viewer")]
@@ -67,13 +68,17 @@ impl MeleeAttackTracker {
                 _ => None,
             })
             .collect();
-        let mut struck: Vec<(EntityId, Option<EntityId>, Option<u32>)> = Vec::new();
+        let mut strikers: FxHashMap<EntityId, f32> = FxHashMap::default();
         for (&eid, &lat) in current_last_attack {
             let prev = self.prev_last_attack.insert(eid, lat);
             let advanced = prev.is_some_and(|old| lat > old + 0.01);
-            if !advanced || already_launched.contains(&eid) {
-                continue;
+            if advanced && !already_launched.contains(&eid) {
+                strikers.insert(eid, lat);
             }
+        }
+        name_who_struck(view, &strikers.keys().copied().collect(), events);
+        let mut struck: Vec<(EntityId, Option<EntityId>, Option<u32>)> = Vec::new();
+        for (eid, lat) in strikers {
             let Some(unit) = view.unit(eid) else {
                 continue;
             };

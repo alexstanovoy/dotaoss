@@ -692,13 +692,21 @@ impl ProjectileTracker {
                 EventKind::Missed { source, target } => (source, target),
                 _ => continue,
             };
-            let Some(at) = missile_at(view, shooter, struck) else {
+            let at = missile_at(view, shooter, struck).or_else(|| {
+                let bodies = crate::convert::bodies::bodies_of(view, shooter?);
+                bodies
+                    .iter()
+                    .find_map(|body| missile_at(view, Some(body.id), struck))
+            });
+            let Some(at) = at else {
                 // Whom it killed is in the view no longer, and it was told to expire with that one.
                 self.strike_with_ended(shooter, events);
                 continue;
             };
             let missile = view.projectiles.remove(at);
-            if let EventKind::Missed { source, .. } = &mut events[index] {
+            if let EventKind::Missed { source, .. } | EventKind::Damaged { source, .. } =
+                &mut events[index]
+            {
                 *source = missile.source;
             }
             self.tracking_by_handle.retain(|_, p| p.id != missile.id);
