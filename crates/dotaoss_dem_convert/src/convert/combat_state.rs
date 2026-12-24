@@ -1,4 +1,4 @@
-//! Stateful per-match trackers for combat aggro, melee attack launches, unit lifecycle
+//! Stateful per-match trackers for melee attack launches, unit lifecycle
 //! and position discontinuities, hero death recaps, recent cast points, and priority
 //! event batch clamping.
 
@@ -17,227 +17,26 @@ use dotaoss_core::rules;
 use dotaoss_proto::game_limits::MAX_TETHERS;
 use dotaoss_proto::limits::MAX_EVENTS_PER_BATCH;
 use dotaoss_proto::{
-    AbilityId, AggroView, Angle, DamageKind, EntityId, EventKind, Fixed, Inflictor, Order, SeenBy,
-    SlotOrder, SwingView, Target, Team, TetherHead, TetherSpan, TetherView, UnitActionPhase,
-    UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, Angle, DamageKind, EntityId, EventKind, Fixed, Inflictor, Order, SeenBy, SlotOrder,
+    Target, Team, TetherHead, TetherSpan, TetherView, UnitView, Vec2, WorldView,
 };
 #[cfg(feature = "viewer")]
 use dotaoss_proto::{
     DeathRecap, HeroId, ItemId, MAX_RECAP_ENTRIES, MAX_RECAP_ROWS, RECAP_WINDOW_TICKS,
     RecapAttacker, RecapEntry, RecapKiller, RecapRow, RelocationCause, SceneAudience, SlotId,
+    UnitKind,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::aggro::AggroTracker;
 use super::source_events::add_at_sample;
 
 #[cfg(feature = "viewer")]
 use crate::catalogue::catalogue;
 
-const AGGRO_STALE_TICKS: u32 = 90;
 const CAST_POINT_STALE_TICKS: u32 = 60;
 #[cfg(feature = "viewer")]
 const MAX_LEDGER_BLOWS: usize = 4_096;
-
-#[derive(Clone, Copy)]
-struct AggroMemory {
-    target: EntityId,
-    engaged: bool,
-    aggressive: bool,
-    chasing: bool,
-    updated_tick: u32,
-}
-
-/// Reconstructs `WorldView::aggro` from tower targets, attack orders, attack launches,
-/// and physical attack hits while respecting every `dotaoss_client` aggro invariant.
-#[derive(Default)]
-pub(super) struct AggroTracker {
-    by_unit: FxHashMap<EntityId, AggroMemory>,
-}
-
-impl AggroTracker {
-    pub(super) fn observe_orders(&mut self, tick: u32, view: &WorldView, orders: &[SlotOrder]) {
-        for slot_order in orders {
-            let dotaoss_proto::RecordedOrder::Unit {
-                unit, ref order, ..
-            } = slot_order.order
-            else {
-                continue;
-            };
-            let actor = unit.or_else(|| view.player(slot_order.slot).and_then(|p| p.unit));
-            let Some(actor_id) = actor else {
-                continue;
-            };
-            match *order {
-                Order::Attack {
-                    target: dotaoss_proto::AttackTarget::Unit(target),
-                } if target != actor_id => {
-                    let engaged = self
-                        .by_unit
-                        .get(&actor_id)
-                        .is_some_and(|prev| prev.target == target && prev.engaged);
-                    self.by_unit.insert(
-                        actor_id,
-                        AggroMemory {
-                            target,
-                            engaged,
-                            aggressive: true,
-                            chasing: true,
-                            updated_tick: tick,
-                        },
-                    );
-                }
-                Order::Move { .. }
-                | Order::MoveDirection { .. }
-                | Order::Attack {
-                    target: dotaoss_proto::AttackTarget::None,
-                } => {
-                    self.by_unit.remove(&actor_id);
-                }
-                _ => {}
-            }
-        }
-    }
-
-    pub(super) fn observe_events<'a>(
-        &mut self,
-        tick: u32,
-        events: impl IntoIterator<Item = &'a EventKind>,
-    ) {
-        for ev in events {
-            match *ev {
-                EventKind::AttackLaunched {
-                    attacker,
-                    target: Some(target),
-                } if target != attacker => {
-                    self.by_unit.insert(
-                        attacker,
-                        AggroMemory {
-                            target,
-                            engaged: true,
-                            aggressive: false,
-                            chasing: false,
-                            updated_tick: tick,
-                        },
-                    );
-                }
-                EventKind::Damaged {
-                    source: Some(source),
-                    target,
-                    inflictor: None,
-                    kind: DamageKind::Physical,
-                    ..
-                } if target != source => {
-                    self.by_unit.insert(
-                        source,
-                        AggroMemory {
-                            target,
-                            engaged: true,
-                            aggressive: false,
-                            chasing: false,
-                            updated_tick: tick,
-                        },
-                    );
-                }
-                _ => {}
-            }
-        }
-    }
-
-    pub(super) fn target_of(&self, unit: EntityId) -> Option<EntityId> {
-        self.by_unit.get(&unit).map(|m| m.target)
-    }
-
-    /// Builds a sorted, validated `Vec<AggroView>` for `view`.
-    pub(super) fn project(
-        &mut self,
-        tick: u32,
-        view: &WorldView,
-        tower_targets: &FxHashMap<EntityId, EntityId>,
-    ) -> Vec<AggroView> {
-        let target_visible = |id: EntityId| {
-            view.unit(id).is_some() || view.loot.binary_search_by_key(&id, |l| l.id).is_ok()
-        };
-
-        for (&tower, &target) in tower_targets {
-            if tower != target && target_visible(target) {
-                self.by_unit.insert(
-                    tower,
-                    AggroMemory {
-                        target,
-                        engaged: true,
-                        aggressive: false,
-                        chasing: false,
-                        updated_tick: tick,
-                    },
-                );
-            }
-        }
-
-        // Remove stale entries and entries whose attacker or target left the view.
-        self.by_unit.retain(|&unit_id, mem| {
-            if let Some(&live_tower_tgt) = tower_targets.get(&unit_id) {
-                return mem.target == live_tower_tgt && target_visible(mem.target);
-            }
-            let Some(unit) = view.unit(unit_id) else {
-                return false;
-            };
-            if unit.kind == UnitKind::Tower {
-                return false;
-            }
-            if !target_visible(mem.target) {
-                return false;
-            }
-            let in_attack = unit.action_phase.is_some_and(|p| {
-                matches!(
-                    p.phase,
-                    UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing
-                )
-            });
-            in_attack || tick.saturating_sub(mem.updated_tick) <= AGGRO_STALE_TICKS
-        });
-
-        let mut out = Vec::with_capacity(self.by_unit.len());
-        for (&unit_id, mem) in &self.by_unit {
-            let Some(unit) = view.unit(unit_id) else {
-                continue;
-            };
-            if !target_visible(mem.target) {
-                continue;
-            }
-            let swing = unit
-                .action_phase
-                .filter(|p| p.phase == UnitActionPhase::AttackWindup)
-                .map(|phase| {
-                    let point = u64::from(unit.attack_point.millis())
-                        .saturating_mul(u64::from(rules::TICKS_PER_SECOND));
-                    let strike_bound = (point.div_ceil(1000) + 1).min(u64::from(u32::MAX)) as u32;
-                    let strike_in = strike_bound
-                        .saturating_sub(phase.elapsed.count())
-                        .clamp(1, strike_bound.max(1));
-                    SwingView {
-                        target: mem.target,
-                        strike_in: dotaoss_proto::Ticks::new(strike_in),
-                    }
-                });
-            let engaged = mem.engaged || swing.is_some();
-            out.push(AggroView {
-                unit: unit_id,
-                target: Some(mem.target),
-                swing,
-                returning: false,
-                held_for: Some(dotaoss_proto::Ticks::ZERO),
-                draw_wait: Some(dotaoss_proto::Ticks::ZERO),
-                engaged,
-                aggressive: mem.aggressive,
-                chasing: mem.chasing && !engaged,
-            });
-        }
-        out.sort_unstable_by_key(|a| a.unit);
-        out.dedup_by_key(|a| a.unit);
-        out.truncate(view.units.len());
-        out
-    }
-}
 
 /// Tells the strikes no projectile does, a melee unit's, by when Dota says it last struck
 /// (`m_flLastAttackTime`).
@@ -1338,10 +1137,11 @@ fn hook_range(owner: &UnitView) -> i32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+    use dotaoss_proto::UnitKind;
 
-    fn minimal_unit(id: EntityId) -> UnitView {
+    pub(in crate::convert) fn minimal_unit(id: EntityId) -> UnitView {
         UnitView {
             activity: Default::default(),
             objective_ready: None,

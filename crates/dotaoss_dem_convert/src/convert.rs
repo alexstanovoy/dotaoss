@@ -73,6 +73,7 @@ use crate::stats::{ConvertStats, VisibilityStats};
 use crate::upgrade_choice::{OrbSample, ScepterChoiceWatch};
 use crate::{ConvertError, ConvertOptions};
 
+mod aggro;
 mod combat_state;
 #[cfg(feature = "viewer")]
 mod item_procs;
@@ -81,12 +82,12 @@ mod projection;
 mod showcase;
 mod source_events;
 mod tick_passes;
-use combat_state::{
-    AggroTracker, MeatHookTetherTracker, MeleeAttackTracker, RecentCastPointTracker,
-    clamp_event_batch,
-};
+use aggro::AggroTracker;
 #[cfg(feature = "viewer")]
 use combat_state::{LifecycleAndJumpTracker, RecapTracker};
+use combat_state::{
+    MeatHookTetherTracker, MeleeAttackTracker, RecentCastPointTracker, clamp_event_batch,
+};
 #[cfg(feature = "viewer")]
 use projection::derive_unit_activity;
 use projection::{
@@ -3388,9 +3389,7 @@ impl Converter {
             &self.aggro,
             &mut events,
         );
-        let skipped = view.skipped_ticks.iter().flat_map(|step| &step.events);
-        self.aggro
-            .observe_events(dotaoss_tick, skipped.chain(&events));
+        self.aggro.observe_strikes(dotaoss_tick, &view, &events);
         view.aggro = self.aggro.project(dotaoss_tick, &view, &tower_targets);
         #[cfg(feature = "viewer")]
         self.collect_viewer_state(dt_secs, dt_ticks, entities, tables, &mut view, &mut events);
