@@ -1,5 +1,5 @@
 //! Visage Innate (`visage_silent_as_the_grave` + Scepter) and R (`visage_summon_familiars`):
-//! Silent as the Grave CD scaling (45.5 - 0.5*lvl), active bonus damage (pv3 RED), Scepter
+//! Silent as the Grave CD scaling (45.5 - 0.5*lvl), active bonus damage, Scepter
 //! invisibility independence, undispellable; Summon Familiars rank sweep (HP/armor/dmg/CD),
 //! L25L (+1 Familiar), L20L (-1 armor/hit stacking & Basic dispel), recast replacement,
 //! Familiar Stone Form ranks & HP regen, independent CDs, silence/invis casting, Recall (4s),

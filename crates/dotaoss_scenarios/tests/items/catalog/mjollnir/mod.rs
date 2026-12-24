@@ -4,7 +4,7 @@
 //! Covers: auto-combine from `item_maelstrom*` + `item_hyperstone` + `item_recipe_mjollnir`,
 //! passive stats (+25 green damage, +90 AS attack cadence, Manta illusion inheritance of AS but
 //! NOT green damage, Manta illusions never proc Chain Lightning, and held illusions of a
-//! no-auto-attack seat stay idle beside an enemy -> `pv3 RED`), Chain Lightning (25% chance,
+//! no-auto-attack seat stay idle beside an enemy), Chain Lightning (25% chance,
 //! 180 magical dmg bouncing within 650 radius, blocked by BKB), Static Charge active (35 s CD,
 //! 50 mana, 800 range, friendly hero/creep, 12 s duration, basic dispellable, survives moving
 //! Mjollnir to the backpack, 20% proc on enemy damage with 1.0 s ICD dealing 225 magical dmg,

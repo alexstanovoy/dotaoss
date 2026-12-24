@@ -5,7 +5,7 @@
 //! - Warcry: ranks 1..=4 armor (+5/8/11/14) & MS (+6/9/12/15%) & CD (36/32/28/24s), heroes-only
 //!   (not lane creeps), L10R (+3.5s -> 11.5s), L20L (+8 armor -> +22), basic dispellable without Shard,
 //!   Shard (+200r -> 900u, +3% MS -> 18%, undispellable, 350 physical barrier check before/after dispel),
-//!   IMMEDIATE cast during TP Scroll (`pv3 RED`).
+//!   IMMEDIATE cast during TP Scroll.
 
 use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags, TalentSlot, Team, Vec2,

@@ -91,8 +91,8 @@ fn mage_slayer_combine_stats_spell_amp_debuff_all_damage_kinds_dot_timeline_and_
     s.advance(1.s()); // let Crush stun wear off
 
     // 2. Apply Mage Slayer debuff to Lion -> verify 6-beat Physical DoT timeline (0.5s beats)!
-    //    (Lion L7 has 4.70 armor -> live 14/42/84 vs dotaoss 15/45/90 due to pre-armor rounding of 17.5->18,
-    //     pinned in dedicated pv3 RED `mage_slayer_dot_applies_armor_to_exact_17_5_beat_not_prerounded_18`!)
+    //    (Lion L7 has 4.70 armor -> 14/42/84: armor applies to the exact 17.5, not to 18,
+    //     pinned by `mage_slayer_dot_applies_armor_to_exact_17_5_beat_not_prerounded_18`)
     s.hero(lion).refresh_hero(true, true);
     let m_dot = s.checkpoint();
     s.hero(es).attack(lion).until_hit().hold();
@@ -102,17 +102,11 @@ fn mage_slayer_combine_stats_spell_amp_debuff_all_damage_kinds_dot_timeline_and_
     s.advance(700.ms()); // 1 beat (t=0.5s)
     s.observe_damage_since(m_dot, lion)
         .by_item("item_mage_slayer")
-        .assert_in(Interval::data(
-            "1 Mage Slayer DoT beat (live 14, dotaoss 15; pinned in pv3 RED mage_slayer_dot_applies_armor_to_exact_17_5_beat_not_prerounded_18)",
-            14..=15,
-        ));
+        .assert_in(Interval::data("1 Mage Slayer DoT beat (live 14)", 14..=15));
     s.advance(1000.ms()); // 3 beats (t=0.5, 1.0, 1.5s)
     s.observe_damage_since(m_dot, lion)
         .by_item("item_mage_slayer")
-        .assert_in(Interval::data(
-            "3 Mage Slayer DoT beats (live 42, dotaoss 45; pinned in pv3 RED mage_slayer_dot_applies_armor_to_exact_17_5_beat_not_prerounded_18)",
-            42..=45,
-        ));
+        .assert_in(Interval::data("3 Mage Slayer DoT beats (live 42)", 42..=45));
     s.advance(1600.ms()); // all 6 beats + expired (t=3.3s)
     s.observe(lion)
         .has_effect(Ef::MAGE_SLAYER_DEBUFF)
@@ -120,7 +114,7 @@ fn mage_slayer_combine_stats_spell_amp_debuff_all_damage_kinds_dot_timeline_and_
     s.observe_damage_since(m_dot, lion)
         .by_item("item_mage_slayer")
         .assert_in(Interval::data(
-            "All 6 Mage Slayer DoT beats (live 84, dotaoss 90; pinned in pv3 RED mage_slayer_dot_applies_armor_to_exact_17_5_beat_not_prerounded_18)",
+            "All 6 Mage Slayer DoT beats (live 84)",
             84..=90,
         ));
 

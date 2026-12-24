@@ -5,8 +5,8 @@
 //! - BKB (60% reduced Magical dmg + dormant stun activating on BKB expiry),
 //! - Lotus Orb reflect, Manta disjoint (0 dmg, not stunned; Caduceus also does not trigger),
 //! - Shard bounce (full 340 dmg, hero priority over nearer creep, Aether Lens 75% cast-range scaling),
-//! - Shard bounce still fires when Linken's blocks primary (`pv3 RED`),
-//! - Kaya drop mid-flight uses current spell amp (`pv3 RED`), silenced cast reject (`pv3 RED`).
+//! - Shard bounce still fires when Linken's blocks primary,
+//! - Kaya drop mid-flight uses current spell amp, silenced cast reject.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, StatusFlags, TalentSlot, Team};
 use dotaoss_testkit::{

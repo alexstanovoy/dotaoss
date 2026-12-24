@@ -2,7 +2,7 @@
 //! (`npc_dota_hero_arc_warden`):
 //! - Base Universal stats, level growth, L10L (+200 HP) & L20L (+7 all stats)
 //! - Innate — Runic Infusion (+1.5 all stats per Power Rune, Water ignored, Tempest Double shares, Shard excluded)
-//! - Q — Flux (ranks 1..4 mana/CD/range/DPS/slow, 225u company mute not widened by Gleipnir, L10R, L15R, Scepter silence/+2s/+50% DPS, dispel/Linken's/Lotus/BKB, dual Flux stacking, `pv3 RED` t=0 immediate tick & company-mute slow persistence)
+//! - Q — Flux (ranks 1..4 mana/CD/range/DPS/slow, 225u company mute not widened by Gleipnir, L10R, L15R, Scepter silence/+2s/+50% DPS, dispel/Linken's/Lotus/BKB, dual Flux stacking, t=0 immediate tick & company-mute slow persistence)
 //! - W — Magnetic Field (ranks 1..4 mana/CD/duration/AS, 100% outside evasion, inside hits, MKB True Strike, L15L, L25R, Gleipnir, rune pull)
 //! - E — Spark Wraith (ranks 1..4 mana/CD/1.5s delay/dmg/100% slow, L20R, L25L, Gleipnir, Linken's bypass, Blink undisjointable, mid-flight BKB)
 //! - R — Tempest Double (ranks 1..3 CD/duration, cloning abilities & items with independent CDs, age-based Tempest Penalty, Shard Haste/Arcane/Invis runes, bounty & spell handoff on death)

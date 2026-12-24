@@ -3,9 +3,9 @@
 //!   AoE stun (250/270/290/310) + Gleipnir AoE widening, L20R (-25% CD 9s & mana 82), L25L (+1s stun 2.75s),
 //!   strong dispel, Blink Dagger disjoint, BKB (60% reduced Magical dmg, stun blocked; bystander stunned),
 //!   Lotus Orb reflect, Linken's Sphere blocks primary + bystander AoE,
-//!   Kaya drop mid-flight uses current spell amp (`pv3 RED`),
+//!   Kaya drop mid-flight uses current spell amp,
 //!   Scepter flight (+180 dmg, invulnerability, basic dispel, alt-cast stays put, targets Cyclone invuln,
-//!   Linken's blocks without flying), silenced cast reject (`pv3 RED`).
+//!   Linken's blocks without flying), silenced cast reject.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{

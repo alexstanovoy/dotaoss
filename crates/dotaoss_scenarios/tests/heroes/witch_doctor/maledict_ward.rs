@@ -154,7 +154,7 @@ fn maledict_l20r_spread_burst_damage_matches_live_7029() {
     // - RED: dotaoss deals 75% of pre-burst raw (80 on Lion), whereas live Dota 7029 re-reads post-burst
     //   lost HP (~534) at 100% (534 * 0.40 * 0.665 = 142 — exceeding Axe's own 115 burst!).
     //   NOTE: Live contradicts KV `spread_pct=75` & tooltip ("75% of the burst damage") but never itself: every spread
-    //   (142 here, 120 and 121 in the ranks and blink tests) is 100% of post-burst lost HP * 40%, so live wins (pv3 RED).
+    //   (142 here, 120 and 121 in the ranks and blink tests) is 100% of post-burst lost HP * 40%, so live wins.
     let (mut s, [wd, axe, lion]) = TestServer::arena([
         Seat::rad(HeroId::WITCH_DOCTOR)
             .level(20)

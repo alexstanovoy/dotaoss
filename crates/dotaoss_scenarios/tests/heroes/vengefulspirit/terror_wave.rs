@@ -4,8 +4,8 @@
 //! - Bare width geometry (`wave_width = 325`: hits at 300u, misses at 370u),
 //! - Gleipnir does NOT widen `wave_width` on live 7029,
 //! - BKB blocks Wave of Terror debuff (60% reduced Magical dmg),
-//! - L15R (-3 armor -> -9 total) + L20R (25% steal -> `Ef::WAVE_OF_TERROR_BUFF` formula `pv3 RED`),
-//! - Kaya drop mid-flight uses current spell amp (`pv3 RED`).
+//! - L15R (-3 armor -> -9 total) + L20R (25% steal -> `Ef::WAVE_OF_TERROR_BUFF` formula),
+//! - Kaya drop mid-flight uses current spell amp.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{

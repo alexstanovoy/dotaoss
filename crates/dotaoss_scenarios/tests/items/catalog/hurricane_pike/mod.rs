@@ -6,7 +6,7 @@
 //! auto-combine preserving starred `item_force_staff*` cooldown, self/ally 600 u push over 0.5 s
 //! with shared `"force"` 19 s CD & 150 mana cost, enemy mutual 425 u push + 5 unlimited-range
 //! attacks with +100 AS exclusively against the pushed target for 5 s (started automatically on
-//! live without an attack order -> `pv3 RED`), Root does not stop either push, BKB enemy (pushes
+//! live without an attack order), Root does not stop either push, BKB enemy (pushes
 //! caster only), Linken's Sphere block, Silence vs Mute, standalone recipe non-activatable, and
 //! non-VScript shop/lock/disassemble checks.
 

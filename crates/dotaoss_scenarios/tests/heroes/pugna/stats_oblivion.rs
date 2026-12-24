@@ -111,8 +111,7 @@ fn pugna_base_stats_growth_l10l_hp_and_oblivion_savant_channel_and_scepter_recas
 
 #[test]
 fn pugna_oblivion_savant_innate_reports_level_1_at_spawn() {
-    // Confirmed pv3 RED against live Dota 7029 (2/2 PASS in /tmp/pugna_v1_report.json):
-    // Live Dota 7029 reports `ability(Ab::OBLIVION_SAVANT).level == 1` at L1 spawn; dotaoss reports 0.
+    // Live Dota 7029 reports `ability(Ab::OBLIVION_SAVANT).level == 1` at L1 spawn.
     let (mut s, [pugna, _]) = TestServer::arena([
         Seat::rad(HeroId::PUGNA).level(1),
         Seat::dire(HeroId::SVEN).level(1).east(600),

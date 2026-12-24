@@ -160,7 +160,7 @@ fn deploy_turrets_rank_sweep_mana_cd_drop_dmg_knockback_self_push_talents_and_in
         .by_ability(Ab::DEPLOY_TURRETS)
         .assert_eq(0);
     // What the turrets do once Dust reveals Nyx is pinned by
-    // `deploy_turrets_first_volley_on_a_revealed_target_keeps_the_spawn_interval` (pv3 RED).
+    // `deploy_turrets_first_volley_on_a_revealed_target_keeps_the_spawn_interval`.
 }
 
 #[test]

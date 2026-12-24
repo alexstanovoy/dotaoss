@@ -1,11 +1,11 @@
 //! Static Remnant (Q) and Electric Vortex (W) tests for Storm Spirit:
 //! - Static Remnant: ranks 1..=4 mana (70/80/90/100), CD (3.5s -> 2.25s L20L), dmg (100/160/220/280 + L15L +60),
 //!   0.75s arming delay, point-targeted walking remnant (`is_point_targeted`), BKB Magical damage,
-//!   Gleipnir trigger/damage radius, Kaya drop before detonation (`pv3 RED`), Static Remnant during TP Scroll.
+//!   Gleipnir trigger/damage radius, Kaya drop before detonation, Static Remnant during TP Scroll.
 //! - Electric Vortex: ranks 1..=4 mana (60/70/80/90), CD (20/18/16/14s), pull + stun + phased duration
 //!   (1.1/1.4/1.7/2.0s + L20R +0.2s), BKB dormant pull/stun activating on expiry, strong dispel,
 //!   Linken's & Lotus single-target, Scepter 475u AoE ignoring Linken's & Lotus, Gleipnir Scepter radius,
-//!   silenced cast reject (`pv3 RED`).
+//!   silenced cast reject.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot};
 use dotaoss_testkit::{

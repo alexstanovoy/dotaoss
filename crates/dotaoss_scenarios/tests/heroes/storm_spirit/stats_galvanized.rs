@@ -1,5 +1,5 @@
 //! Storm Spirit base stats (every level 1..=30), L10L (+1.5 MP regen) & L10R (+175 HP),
-//! and Galvanized innate (level 1 at spawn, passive modifier present at spawn `pv3 RED`,
+//! and Galvanized innate (level 1 at spawn, passive modifier present at spawn,
 //! ignores creep kills, +0.25 temp MP/s every 3 levels, +0.35 MP/s on hero kill,
 //! Break preserves earned regen).
 

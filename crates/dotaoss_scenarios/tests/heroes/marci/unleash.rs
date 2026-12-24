@@ -1,6 +1,6 @@
 //! Marci Unleash (`marci_unleash`) tests: all 3 ranks (mana/CD/MS/flurry AS/pulse dmg),
 //! 5-hit flurry burst > 700 AS, 1.5s recovery pause, 1.0s max window per hit, 800u pulse radius
-//! and Gleipnir +60 (860u), attack slow debuff vs AoE pulse no-slow (`pv3 RED`), undispellable
+//! and Gleipnir +60 (860u), attack slow debuff vs AoE pulse no-slow, undispellable
 //! Unleash, L20L +15% MS, Scepter (-10s CD, Basic Dispel on cast, ability-cast pulse + 1.0s
 //! Silence, backpack swap), L25R +6s extend on real hero kill (NOT illusion), and Aegis cleanup (build 7029).
 

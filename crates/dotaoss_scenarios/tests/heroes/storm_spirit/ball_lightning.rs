@@ -2,7 +2,7 @@
 //! - Invulnerability during zip (dodges in-flight Storm Bolt when impacting during zip; short zip
 //!   does NOT disjoint Storm Bolt on cast), casting items mid-zip (Dagon), L25L auto-remnant every 450u,
 //!   BKB reduces Magical zip damage, Root disables Ball Lightning,
-//! - Distance-scaled zip damage (`6/10/14` per 100u at 600u & 800u; pre-step distance `pv3 RED`).
+//! - Distance-scaled zip damage (`6/10/14` per 100u at 600u & 800u; pre-step distance).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};

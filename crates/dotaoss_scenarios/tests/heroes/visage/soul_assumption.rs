@@ -1,6 +1,6 @@
 //! Visage W (`visage_soul_assumption`): rank sweep (stack_limit 3/4/5/6), L10R (-1s CD),
 //! L15L (target_count=3), L20R (+30/charge), Kaya spell amp, BKB (no self-recharge),
-//! pre-reduction vs post-reduction charge counting (pv3 RED), damage source filtering
+//! pre-reduction vs post-reduction charge counting, damage source filtering
 //! (hero/Familiar vs self/lane-creep/illusion), 6s stack expiration, Blink disjoint,
 //! Linken's, and Lotus Orb.
 

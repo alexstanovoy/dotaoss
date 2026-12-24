@@ -4,7 +4,7 @@
 //! - Tier 2 Neutral Artifact (unpurchasable, unsellable, 10 Madstone at 15:00+).
 //! - Active (`60s` CD, `650` range, `0` mana, self OR allied hero target): restores
 //!   `90 + 3% CASTER max_mana` over `6.0s` (Dormant Curio boosts `mana_restore_pct` `3% -> 3.9%`,
-//!   pinned as `pv3 RED` in `legacy_non_vscript.rs`).
+//!   pinned in `legacy_non_vscript.rs`).
 //! - Cancelled early by enemy hero damage; allowed under Silence, blocked by Mute.
 //! - Standing in river water accelerates cooldown by `water_acceleration = 30%` (`1.3x` tick rate)
 //!   from the cast itself.

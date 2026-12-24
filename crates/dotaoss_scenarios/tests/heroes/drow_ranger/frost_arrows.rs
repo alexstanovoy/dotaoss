@@ -220,7 +220,7 @@ fn frost_arrows_scepter_hypothermia_stacks_anti_heal_death_burst_and_lapse_no_bu
     // Kill victim with a 4th Frost Arrow while 3 Hypothermia stacks are active -> bursts 3..4 * 70 = 210..280 Magical
     // onto Sven at 200u (27% MR -> 153..204) and slows Sven by 40% (325 * 0.6 = 195 MS) for 2.0s!
     // The burst's stack count is pinned by
-    // `frost_arrows_hypothermia_death_burst_counts_the_killing_arrows_stack` (pv3 RED).
+    // `frost_arrows_hypothermia_death_burst_counts_the_killing_arrows_stack`.
     s.hero(victim).set_vitals(Some(10), None);
     s.hero(drow).attack(victim);
     s.wait_death(victim);

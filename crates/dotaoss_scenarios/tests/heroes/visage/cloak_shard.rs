@@ -1,6 +1,6 @@
 //! Visage E (`visage_gravekeepers_cloak`) & Aghanim's Shard Stone Form:
 //! rank sweep (8/12/16/20% DR/layer -> 32/48/64/80%), recovery timers (7/6/5/4s + L25R -2s),
-//! 40-damage pre-Cloak shedding threshold (pv3 RED), 900u Familiar Cloak aura, Break
+//! 40-damage pre-Cloak shedding threshold, 900u Familiar Cloak aura, Break
 //! (Shadow Demon Scepter Demonic Purge), Shard Stone Form (requires Summon Familiars,
 //! 125 mana, 65s CD, 0.55s delay, 6s invuln, 25% max HP heal, BKB, Gleipnir).
 
