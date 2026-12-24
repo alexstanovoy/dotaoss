@@ -6,11 +6,11 @@ use dotaoss_core::heroes::dazzle::data::{DAZZLE_POISON_TOUCH, DAZZLE_SHALLOW_GRA
 use dotaoss_core::heroes::dazzle::stats::WeaveForm;
 use dotaoss_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64,
-    kind_def, move_towards, per_tick, percent_to_bp, point_along, rules,
+    item_def, kind_def, move_towards, per_tick, percent_to_bp, point_along, rules,
 };
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, RelocationCause, Target, UnitKind,
-    Vec2,
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, Period, RelocationCause, Target,
+    UnitKind, Vec2,
 };
 
 use crate::engine::{Specimen, StateHash};
@@ -27,7 +27,7 @@ pub const MAX_NOTHL_PROJECTIONS: usize = 16;
 
 /// A Dazzle in Nothl Projection. His hero is the `body` that stays behind, stunned and open to
 /// harm; the `soul` is a second body of his under the player's command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct NothlProjectionLink {
     pub soul: Entity,
     pub body: Entity,
@@ -36,6 +36,9 @@ pub struct NothlProjectionLink {
     pub phase_code: i32,
     /// Remaining outbound launch destination while traveling at `initial_travel_speed`.
     pub launch_dest: Option<Vec2>,
+    /// What the soul has added to the charges of an item, or taken off them, that its body has not:
+    /// the uses it made of its copy and what it gathered by itself.
+    pub charges: Vec<(ItemId, i16)>,
 }
 
 /// Match-scoped Dazzle runtime state. Emits zero bytes to `StateHash` when empty.
@@ -74,12 +77,20 @@ impl World {
             .map_or(unit, |link| link.body)
     }
 
+    /// The other of the two bodies of a hero out in Nothl Projection: a soul's body, a body's soul.
+    pub(super) fn nothl_counterpart(&self, unit: Entity) -> Option<Entity> {
+        self.dazzle.projections.iter().find_map(|link| {
+            if link.soul == unit {
+                Some(link.body)
+            } else {
+                (link.body == unit).then_some(link.soul)
+            }
+        })
+    }
+
     /// Whether `unit` is out in Nothl Projection, as the soul or as the body left behind.
     fn is_projecting(&self, unit: Entity) -> bool {
-        self.dazzle
-            .projections
-            .iter()
-            .any(|link| link.soul == unit || link.body == unit)
+        self.nothl_counterpart(unit).is_some()
     }
 
     fn heal_dazzle_target(&mut self, caster: Entity, target: Entity, amount: i32) {
@@ -662,6 +673,7 @@ impl World {
             body: caster,
             phase_code: 0,
             launch_dest: (first_step != dest).then_some(dest),
+            charges: Vec::new(),
         });
         self.dress_nothl_soul(soul, caster, idx);
         self.apply_ability_stat_mod(
@@ -696,6 +708,9 @@ impl World {
                     .find(|held| held.id == stack.id)
                     .map_or(0, |held| held.cooldown);
             }
+        }
+        for (item, wait) in self.item_clocks_of(body).to_vec() {
+            self.owe_wait(soul, item, wait);
         }
         let least = self.lv_ticks(body, &data.min_duration, rank);
         if let Some(book) = self.abilities.get_mut(soul)
@@ -828,15 +843,25 @@ impl World {
         else {
             return;
         };
-        let body = self.dazzle.projections.remove(at).body;
-        self.take_over_nothl_waits(soul, body);
+        let link = self.dazzle.projections.remove(at);
+        self.take_over_from_nothl_soul(&link);
         self.carry_fights_on(soul);
         self.despawn(soul);
-        self.free_nothl_body(body);
+        self.free_nothl_body(link.body);
+    }
+
+    /// Has the body wait on what its soul has used, and its items hold what the two have left of
+    /// their charges. The mana the soul spent was its own.
+    fn take_over_from_nothl_soul(&mut self, link: &NothlProjectionLink) {
+        self.take_over_nothl_waits(link.soul, link.body);
+        for &(item, change) in &link.charges {
+            self.settle_nothl_charges(link.body, item, change);
+        }
+        self.sync_mirrored_inventories();
     }
 
     /// Dota 7.42a (build 7029): each ability and item waits for the longer of the two bodies'
-    /// cooldowns, and the charges the soul spent are gone. The mana it spent was its own.
+    /// cooldowns, whatever Refresher Orb readied for the soul.
     fn take_over_nothl_waits(&mut self, soul: Entity, body: Entity) {
         if let Some(used) = self.abilities.get(soul).cloned()
             && let Some(book) = self.abilities.get_mut(body)
@@ -847,19 +872,70 @@ impl World {
                 }
             }
         }
-        let Some(used) = self.inventory.get(soul).cloned() else {
+        let on_stacks = self.inventory.get(soul).into_iter().flat_map(|bag| {
+            bag.every_stack()
+                .map(|stack| (stack.id, stack.cooldown))
+                .collect::<Vec<_>>()
+        });
+        let waits: Vec<_> = on_stacks
+            .chain(self.item_clocks_of(soul).iter().copied())
+            .collect();
+        for (item, wait) in waits {
+            self.wait_at_least(body, item, wait);
+        }
+    }
+
+    /// Starts `item`'s cooldown on `unit` and leaves the wait it owes already where that is longer.
+    fn wait_at_least(&mut self, unit: Entity, item: ItemId, wait: u32) {
+        let waits_as = dotaoss_core::item_wait_key(item);
+        let owed = self
+            .item_clocks_of(unit)
+            .iter()
+            .find_map(|&(held, left)| (held == waits_as).then_some(left));
+        self.start_item_cooldown(unit, item, wait);
+        if let Some(owed) = owed.filter(|&owed| wait > 0 && owed > wait) {
+            self.owe_wait(unit, waits_as, owed);
+        }
+    }
+
+    /// Notes that `unit`, if it is a soul, has changed the charges of its copy of `item` by `change`
+    /// and its body has not.
+    pub(super) fn note_nothl_charges(&mut self, unit: Entity, item: ItemId, change: i16) {
+        let Some(link) = self.nothl_link_mut(unit).filter(|_| change != 0) else {
             return;
         };
-        for stack in used.every_stack() {
-            self.start_item_cooldown(body, stack.id, stack.cooldown);
+        match link.charges.iter_mut().find(|(held, _)| *held == item) {
+            Some((_, sum)) => *sum = sum.saturating_add(change),
+            None => link.charges.push((item, change)),
         }
-        if let Some(bag) = self.inventory.get_mut(body) {
-            for (held, twin) in bag.slots.iter_mut().zip(&used.slots) {
-                if let (Some(held), Some(twin)) = (held, twin)
-                    && held.id == twin.id
-                {
-                    held.charges = twin.charges;
-                }
+    }
+
+    /// Changes the charges `body` has of `item` by `change`, its next stack's where one runs out or
+    /// is full. A stack used up leaves its slot as it does in the user's own hands.
+    ///
+    /// Live Dota 7.42a (build 7029) puts the soul's count in the place of its body's instead: what
+    /// the body gathered is lost, and of a stack the soul has used up the body keeps its own.
+    fn settle_nothl_charges(&mut self, body: Entity, item: ItemId, mut change: i16) {
+        let (Some(bag), Some(def)) = (self.inventory.get_mut(body), item_def(item)) else {
+            return;
+        };
+        let most = match def.cast_charges {
+            0 => u8::MAX,
+            most => most,
+        };
+        for held in bag.slots.iter_mut().chain(bag.town_portal.iter_mut()) {
+            let Some(stack) = held.as_mut().filter(|stack| stack.id == item) else {
+                continue;
+            };
+            let had = i16::from(stack.charges);
+            let has = had
+                .saturating_add(change)
+                .clamp(0, i16::from(most.max(stack.charges)));
+            change -= has - had;
+            stack.charges = u8::try_from(has).expect("clamped to a byte");
+            stack.free_charges = stack.free_charges.min(stack.charges);
+            if has < had && has == 0 && def.leaves_once_spent() {
+                *held = None;
             }
         }
     }
@@ -871,15 +947,19 @@ impl World {
         });
     }
 
-    /// A soul falls with its body; a body whose soul is gone is free.
+    /// A soul falls with its body; a body whose soul is gone is free. A death leaves the hero, who
+    /// may rise again, with the waits and the charges of the two; `full` leaves nothing of it.
     #[inline(never)]
-    pub(crate) fn teardown_dazzle(&mut self, entity: Entity, _full: bool) {
+    pub(crate) fn teardown_dazzle(&mut self, entity: Entity, full: bool) {
         let ended: Vec<_> = self
             .dazzle
             .projections
             .extract_if(.., |link| link.soul == entity || link.body == entity)
             .collect();
         for link in ended {
+            if !full {
+                self.take_over_from_nothl_soul(&link);
+            }
             if link.body == entity {
                 self.despawn(link.soul);
             }
@@ -948,7 +1028,7 @@ impl World {
 
     fn tick_nothl_projections(&mut self) {
         for link in self.dazzle.projections.clone() {
-            let NothlProjectionLink { soul, body, .. } = link;
+            let (soul, body) = (link.soul, link.body);
             if !self.alive(soul) || !self.alive(body) || !self.is_in_nothl_projection(soul) {
                 self.finish_nothl_projection(soul);
                 continue;
@@ -967,9 +1047,9 @@ impl World {
                 continue;
             };
             if link.phase_code > 0 {
-                self.glide_nothl_soul_back(link, soul_pos, body_pos);
+                self.glide_nothl_soul_back(&link, soul_pos, body_pos);
             } else if link.phase_code < 0 {
-                self.pull_nothl_body(link, soul_pos, body_pos);
+                self.pull_nothl_body(&link, soul_pos, body_pos);
             } else if let Some(dest) = link.launch_dest {
                 self.launch_nothl_soul(soul, soul_pos, dest);
             } else {
@@ -1002,7 +1082,12 @@ impl World {
     }
 
     /// The soul glides back to its body over `soul_return_time` (`0.5s` = 15 ticks).
-    fn glide_nothl_soul_back(&mut self, link: NothlProjectionLink, soul_pos: Vec2, body_pos: Vec2) {
+    fn glide_nothl_soul_back(
+        &mut self,
+        link: &NothlProjectionLink,
+        soul_pos: Vec2,
+        body_pos: Vec2,
+    ) {
         let (soul, ticks_left) = (link.soul, link.phase_code);
         let step = rules::units((dist_units(soul_pos, body_pos) / ticks_left).max(1));
         let next = clamp_to_map(move_towards(soul_pos, body_pos, step));
@@ -1016,8 +1101,8 @@ impl World {
         }
     }
 
-    fn pull_nothl_body(&mut self, link: NothlProjectionLink, soul_pos: Vec2, body_pos: Vec2) {
-        let NothlProjectionLink { soul, body, .. } = link;
+    fn pull_nothl_body(&mut self, link: &NothlProjectionLink, soul_pos: Vec2, body_pos: Vec2) {
+        let (soul, body) = (link.soul, link.body);
         if self.body_follows(body, AbilityId::THROUGH_THE_REALM) {
             return;
         }

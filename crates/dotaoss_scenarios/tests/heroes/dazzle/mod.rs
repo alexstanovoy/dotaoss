@@ -2,6 +2,7 @@
 
 mod legacy_non_vscript;
 mod nothl_projection;
+mod nothl_projection_items;
 mod poison_touch;
 mod shadow_wave;
 mod shallow_grave;

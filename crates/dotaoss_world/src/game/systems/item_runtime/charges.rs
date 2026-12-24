@@ -171,6 +171,20 @@ impl World {
         true
     }
 
+    /// Whether a death at `at` charges what `hero` carries. Dota 7.42a (build 7029): a Tempest
+    /// Double gathers nothing, and of a hero out in Nothl Projection the nearer of soul and body.
+    fn gathers_death_charges(&self, hero: Entity, at: dotaoss_proto::Vec2) -> bool {
+        let is_double = self.is_tempest_double(hero);
+        let Some(other) = self.nothl_counterpart(hero) else {
+            return !is_double;
+        };
+        let away = |unit| self.pos(unit).map(|from| from.distance_squared(at));
+        match (away(hero), away(other)) {
+            (Some(own), Some(others)) => own < others || (own == others && !is_double),
+            _ => !is_double,
+        }
+    }
+
     /// Grants a self-death Vessel charge, charges all nearby allied Urn of Shadows holders
     /// (patch 7.40), and selects one nearest/empty upgraded Vessel/Distiller recipient.
     pub(crate) fn feed_death_charges(&mut self, fall: &crate::game::FallenBody) {
@@ -207,7 +221,7 @@ impl World {
         for holder in self.entities.iter() {
             if !self.alive(holder)
                 || !self.is_non_illusion_hero(holder)
-                || self.is_tempest_double(holder)
+                || !self.gathers_death_charges(holder, at)
                 || self.team.get(holder).copied() != Some(fallen_team.enemy())
             {
                 continue;
@@ -277,6 +291,8 @@ impl World {
                 spec.additional_charges
             };
             stack.charges = stack.charges.saturating_add(gain);
+            let item = stack.id;
+            self.note_nothl_charges(holder, item, i16::from(gain));
         }
     }
 

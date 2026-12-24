@@ -1453,6 +1453,12 @@ impl ItemDef {
         self.charges > 0 || self.cast_charges > 0 || self.death_charge.is_some()
     }
 
+    /// Whether a stack is gone from its slot with its last charge, rather than wait there to be
+    /// charged again.
+    pub const fn leaves_once_spent(&self) -> bool {
+        self.cast_charges == 0 && !self.kept_empty
+    }
+
     /// Whether the wait lives only on the seat, as for a standard teleport scroll.
     pub const fn seat_cooldown_only(&self) -> bool {
         self.shared_wait && !self.cooldown_in_inventory

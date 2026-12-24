@@ -1394,14 +1394,15 @@ impl World {
         };
         stack.touched = true;
         stack.disassemble_until = 0;
-        stack.charges = match def.spends {
-            Spends::Nothing => stack.charges,
-            Spends::One => stack.charges.saturating_sub(1),
-            Spends::All => 0,
+        let spent = match def.spends {
+            Spends::Nothing => 0,
+            Spends::One => stack.charges.min(1),
+            Spends::All => stack.charges,
         };
+        stack.charges -= spent;
         // Rechargeable items retain empty stacks; spent consumables leave their slot (including
         // innate items in the dedicated neutral slot such as Gris-Gris).
-        if stack.charges == 0 && def.cast_charges == 0 && !def.kept_empty {
+        if stack.charges == 0 && def.leaves_once_spent() {
             if let Some(held) = bag.slot_mut(slot) {
                 *held = None;
                 if def.permanent.is_some() {
@@ -1411,6 +1412,7 @@ impl World {
                 bag.neutral = None;
             }
         }
+        self.note_nothl_charges(holder, used, -i16::from(spent));
         self.sync_mirrored_inventories();
     }
 
@@ -1909,12 +1911,14 @@ impl World {
             && let Some(held) = bag.slot_mut(slot)
             && let Some(stack) = held
         {
+            let item = stack.id;
             stack.touched = true;
             stack.disassemble_until = 0;
             stack.spend_one();
             if stack.charges == 0 {
                 *held = None;
             }
+            self.note_nothl_charges(holder, item, -1);
         }
         self.sync_mirrored_inventories();
     }

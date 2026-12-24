@@ -205,6 +205,7 @@ impl World {
         let (Some(at), Some(side), true) = (at, commit.side, commit.by_a_player) else {
             return;
         };
+        let mut projecting = Vec::new();
         for other in self.entities.iter() {
             let Some(other_side) = self.team.get(other).copied() else {
                 continue;
@@ -251,6 +252,18 @@ impl World {
                     .and_then(|bag| bag.slots[slot].as_mut())
             {
                 stack.charges = stack.charges.saturating_add(1).min(cap);
+                let item = stack.id;
+                if self.nothl_counterpart(other).is_some() {
+                    projecting.push((other, item));
+                }
+            }
+        }
+        for &(unit, item) in &projecting {
+            let seen_by_both = self
+                .nothl_counterpart(unit)
+                .is_some_and(|other| projecting.contains(&(other, item)));
+            if !seen_by_both {
+                self.note_nothl_charges(unit, item, 1);
             }
         }
     }

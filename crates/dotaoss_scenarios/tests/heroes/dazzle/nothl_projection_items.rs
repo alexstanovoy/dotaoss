@@ -1,0 +1,376 @@
+//! What a soul out in Nothl Projection takes along of its body's items and attributes, and what
+//! its body takes back: cooldowns, charges, the Town Portal Scroll, Refresher Orb, Black King Bar.
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Vec2};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+};
+
+use super::nothl_soul;
+
+const WAND: &str = "item_magic_wand";
+const URN: &str = "item_urn_of_shadows";
+const SCROLL: &str = "item_tpscroll";
+const FOUNTAIN: Vec2 = Vec2::from_ints(2200, 2200);
+
+/// A Dazzle of level 18 who knows everything and carries `items`, with a Lina `lina_x` to his east.
+fn dazzle_with(items: &[&str], lina_x: i32) -> (TestServer, [SeatHandle; 2]) {
+    let mut dazzle = Seat::rad(HeroId::DAZZLE).level(18).skills(&[
+        (Ab::POISON_TOUCH, 4),
+        (Ab::SHALLOW_GRAVE, 4),
+        (Ab::NOTHL_PROJECTION, 3),
+    ]);
+    for item in items {
+        dazzle = dazzle.item(*item);
+    }
+    let lina = Seat::dire(HeroId::LINA)
+        .east(lina_x)
+        .level(6)
+        .learn(Ab::DRAGON_SLAVE, 1);
+    TestServer::arena([dazzle, lina]).passive().build()
+}
+
+/// Sends the soul of `dazzle` 250 to his east and lets it come to a stand.
+fn project(s: &mut TestServer, dazzle: SeatHandle) -> UnitHandle {
+    s.hero(dazzle)
+        .cast_on(Ab::NOTHL_PROJECTION, arena_east(250))
+        .until_cast();
+    let soul = nothl_soul(s, dazzle);
+    s.advance(1.2.s());
+    soul
+}
+
+fn call_back(s: &mut TestServer, soul: UnitHandle, dazzle: SeatHandle) {
+    s.unit(soul).cast(Ab::NOTHL_PROJECTION_END);
+    s.wait_effect_end(dazzle, Ef::NOTHL_PROJECTION_BODY);
+    s.advance(100.ms());
+}
+
+/// Has `lina` cast Dragon Slave away from everybody, `times` over.
+fn cast_nearby(s: &mut TestServer, lina: SeatHandle, away: Vec2, times: u8) {
+    for _ in 0..times {
+        s.hero(lina)
+            .refresh_hero(true, true)
+            .cast_on(Ab::DRAGON_SLAVE, away)
+            .until_cast();
+        s.advance(100.ms());
+    }
+}
+
+#[test]
+fn nothl_projection_soul_waits_on_the_town_portal_scroll_its_body_read() {
+    let (mut s, [dazzle, _]) = dazzle_with(&[], 1500);
+    s.hero(dazzle)
+        .item(SCROLL)
+        .refresh_hero(true, true)
+        .use_item_on(SCROLL, FOUNTAIN)
+        .until_cast();
+    s.advance(300.ms());
+    s.hero(dazzle).stop();
+    s.advance(100.ms());
+    let owed = s.observe(dazzle).item(SCROLL).cooldown;
+    owed.assert_gt(60.s());
+    let soul = project(&mut s, dazzle);
+    s.observe(soul)
+        .item(SCROLL)
+        .cooldown
+        .assert_in(Interval::data(
+            "the scroll's wait, some 2 s further on",
+            owed.value() - 3.s()..=owed.value(),
+        ));
+}
+
+#[test]
+fn nothl_projection_return_leaves_the_scroll_and_the_cooldown_the_soul_used() {
+    let (mut s, [dazzle, _]) = dazzle_with(&[], 1500);
+    s.hero(dazzle)
+        .item(SCROLL)
+        .item(SCROLL)
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let soul = project(&mut s, dazzle);
+    s.observe(soul).item(SCROLL).charges.assert_eq(3);
+    s.unit(soul).use_item_on(SCROLL, FOUNTAIN).until_cast();
+    s.advance(3.4.s());
+    s.observe(soul).item(SCROLL).charges.assert_eq(2);
+    let owed = s.observe(soul).item(SCROLL).cooldown;
+    owed.assert_gt(60.s());
+    call_back(&mut s, soul, dazzle);
+    s.observe(dazzle).item(SCROLL).charges.assert_eq(2);
+    s.observe(dazzle)
+        .item(SCROLL)
+        .cooldown
+        .assert_in(Interval::data(
+            "the soul's wait on the scroll, a second further on",
+            owed.value() - 2.s()..=owed.value(),
+        ));
+}
+
+/// The scroll a soul reads is its body's. Live Dota 7.42a (build 7029) is WRONG about the last one:
+/// it carries over what is left in the soul's bag, and of a stack that is gone nothing is left, so
+/// the body keeps the scroll, ready to be read again.
+#[test]
+fn nothl_projection_soul_reads_the_last_scroll_of_its_body() {
+    let (mut s, [dazzle, _]) = dazzle_with(&[], 1500);
+    s.hero(dazzle).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.observe(dazzle).item(SCROLL).charges.assert_eq(1);
+    let soul = project(&mut s, dazzle);
+    s.unit(soul).use_item_on(SCROLL, FOUNTAIN).until_cast();
+    s.advance(3.4.s());
+    s.observe(soul).item(SCROLL).has.assert_false();
+    call_back(&mut s, soul, dazzle);
+    s.observe(dazzle)
+        .item(SCROLL)
+        .has
+        .expect_dota_bug(
+            "dota-742a-7029-nothl-soul-reads-its-last-scroll-for-free",
+            "live Dota 7029 leaves the body the scroll its soul has used up",
+        )
+        .assert_false();
+}
+
+/// A scroll that reaches the body while its soul is out stays: of two and one more the soul reads one.
+/// Live Dota 7.42a (build 7029) is WRONG here as it is about a Magic Wand.
+#[test]
+fn nothl_projection_body_keeps_the_scroll_it_gets_while_its_soul_is_out() {
+    let (mut s, [dazzle, _]) = dazzle_with(&[], 1500);
+    s.hero(dazzle).item(SCROLL).refresh_hero(true, true);
+    s.advance(100.ms());
+    let soul = project(&mut s, dazzle);
+    s.hero(dazzle).item(SCROLL);
+    s.advance(100.ms());
+    s.observe(dazzle).item(SCROLL).charges.assert_eq(3);
+    s.observe(soul).item(SCROLL).charges.assert_eq(2);
+    s.unit(soul).use_item_on(SCROLL, FOUNTAIN).until_cast();
+    s.advance(3.4.s());
+    call_back(&mut s, soul, dazzle);
+    s.observe(dazzle)
+        .item(SCROLL)
+        .charges
+        .expect_dota_bug(
+            "dota-742a-7029-nothl-body-loses-the-charges-it-gathers",
+            "live Dota 7029 puts the soul's 1 charge in the place of the body's 3",
+        )
+        .assert_eq(2);
+}
+
+/// Lina casts within 1200 of the body and beyond the reach of the soul's Wand. Live Dota 7.42a
+/// (build 7029) is WRONG here: the soul's count takes the place of the body's, and the charges the
+/// hero's own Wand has gathered in the meantime are lost.
+#[test]
+fn nothl_projection_body_keeps_the_wand_charges_it_gathers_while_its_soul_is_out() {
+    let (mut s, [dazzle, lina]) = dazzle_with(&[WAND], -1100);
+    cast_nearby(&mut s, lina, arena_east(-2000), 2);
+    s.observe(dazzle).item(WAND).charges.assert_eq(2);
+    let soul = project(&mut s, dazzle);
+    cast_nearby(&mut s, lina, arena_east(-2000), 3);
+    s.observe(dazzle).item(WAND).charges.assert_eq(5);
+    s.observe(soul).item(WAND).charges.assert_eq(2);
+    call_back(&mut s, soul, dazzle);
+    s.observe(dazzle)
+        .item(WAND)
+        .charges
+        .expect_dota_bug(
+            "dota-742a-7029-nothl-body-loses-the-charges-it-gathers",
+            "live Dota 7029 puts the soul's 2 charges in the place of the body's 5",
+        )
+        .assert_eq(5);
+}
+
+#[test]
+fn nothl_projection_return_takes_the_charges_the_soul_spent_off_those_of_its_body() {
+    let (mut s, [dazzle, lina]) = dazzle_with(&[WAND], -1100);
+    cast_nearby(&mut s, lina, arena_east(-2000), 4);
+    let soul = project(&mut s, dazzle);
+    s.unit(soul).use_item(WAND).until_cast();
+    s.advance(100.ms());
+    s.observe(soul).item(WAND).charges.assert_eq(0);
+    cast_nearby(&mut s, lina, arena_east(-2000), 3);
+    s.observe(dazzle).item(WAND).charges.assert_eq(7);
+    call_back(&mut s, soul, dazzle);
+    s.observe(dazzle)
+        .item(WAND)
+        .charges
+        .expect_dota_bug(
+            "dota-742a-7029-nothl-body-loses-the-charges-it-gathers",
+            "live Dota 7029 puts the soul's 0 charges in the place of the body's 7",
+        )
+        .assert_eq(3);
+    s.observe(dazzle)
+        .item(WAND)
+        .cooldown
+        .assert_in(Interval::data(
+            "the soul's Wand, 15 s, used some 2 to 4 s ago",
+            10.s()..=13.5.s(),
+        ));
+}
+
+/// A cast both see fills both Wands, and counts once.
+#[test]
+fn nothl_projection_return_counts_a_cast_both_bodies_saw_once() {
+    let (mut s, [dazzle, lina]) = dazzle_with(&[WAND], 600);
+    cast_nearby(&mut s, lina, arena_east(1500), 4);
+    let soul = project(&mut s, dazzle);
+    cast_nearby(&mut s, lina, arena_east(1500), 3);
+    s.observe(soul).item(WAND).charges.assert_eq(7);
+    s.unit(soul).use_item(WAND).until_cast();
+    s.advance(100.ms());
+    cast_nearby(&mut s, lina, arena_east(1500), 2);
+    s.observe(soul).item(WAND).charges.assert_eq(2);
+    call_back(&mut s, soul, dazzle);
+    s.observe(dazzle).item(WAND).charges.assert_eq(2);
+}
+
+/// A soul's Wand fills by what it sees itself, and what it gathers is its body's in the end.
+#[test]
+fn nothl_projection_return_brings_the_charges_only_the_soul_gathered() {
+    let (mut s, [dazzle, lina]) = dazzle_with(&[WAND], 1350);
+    let soul = project(&mut s, dazzle);
+    cast_nearby(&mut s, lina, arena_east(2300), 3);
+    s.observe(dazzle).item(WAND).charges.assert_eq(0);
+    s.observe(soul).item(WAND).charges.assert_eq(3);
+    call_back(&mut s, soul, dazzle);
+    s.observe(dazzle).item(WAND).charges.assert_eq(3);
+}
+
+/// Dazzle with an Urn of Shadows, a Sven 600 to his east, a Lion beside Sven and a Lina behind.
+fn dazzle_with_urn() -> (TestServer, [SeatHandle; 4]) {
+    TestServer::arena([
+        Seat::rad(HeroId::DAZZLE)
+            .level(18)
+            .learn(Ab::NOTHL_PROJECTION, 3)
+            .item(URN),
+        Seat::dire(HeroId::SVEN).east(600),
+        Seat::dire(HeroId::LION).offset(600, 300),
+        Seat::dire(HeroId::LINA).east(-400),
+    ])
+    .passive()
+    .build()
+}
+
+/// Of the two bodies the nearer to a death has its Urn charged, and the soul brings back its own.
+#[test]
+fn nothl_projection_soul_nearer_to_a_death_takes_its_urn_charges_and_brings_them_back() {
+    let (mut s, [dazzle, sven, lion, _]) = dazzle_with_urn();
+    let soul = project(&mut s, dazzle);
+    s.kill_credited(dazzle, sven);
+    s.wait_death(sven);
+    s.advance(100.ms());
+    s.observe(dazzle).item(URN).charges.assert_eq(0);
+    s.observe(soul).item(URN).charges.assert_eq(2);
+    s.unit(soul).use_item_on(URN, lion).until_cast();
+    s.advance(100.ms());
+    s.observe(soul).item(URN).charges.assert_eq(1);
+    call_back(&mut s, soul, dazzle);
+    s.observe(dazzle).item(URN).charges.assert_eq(1);
+}
+
+/// The hero has 2 charges, his body gathers one of a death beside it, his soul one of another, and
+/// spends one: 3 are left. Live Dota 7.42a (build 7029) is WRONG here as it is about a Magic Wand.
+#[test]
+fn nothl_projection_body_nearer_to_a_death_keeps_its_urn_charge_beside_those_of_its_soul() {
+    let (mut s, [dazzle, sven, lion, lina]) = dazzle_with_urn();
+    s.kill_credited(dazzle, sven);
+    s.wait_death(sven);
+    s.advance(100.ms());
+    s.observe(dazzle).item(URN).charges.assert_eq(2);
+    let soul = project(&mut s, dazzle);
+    s.unit(soul).use_item_on(URN, lion).until_cast();
+    s.kill_credited(dazzle, lina);
+    s.wait_death(lina);
+    s.advance(100.ms());
+    s.observe(dazzle).item(URN).charges.assert_eq(3);
+    s.observe(soul).item(URN).charges.assert_eq(1);
+    s.kill_credited(dazzle, lion);
+    s.wait_death(lion);
+    s.advance(100.ms());
+    s.observe(dazzle).item(URN).charges.assert_eq(3);
+    s.observe(soul).item(URN).charges.assert_eq(2);
+    call_back(&mut s, soul, dazzle);
+    s.observe(dazzle)
+        .item(URN)
+        .charges
+        .expect_dota_bug(
+            "dota-742a-7029-nothl-body-loses-the-charges-it-gathers",
+            "live Dota 7029 puts the soul's 2 charges in the place of the body's 3",
+        )
+        .assert_eq(3);
+}
+
+#[test]
+fn nothl_projection_body_rises_from_an_aegis_with_the_waits_and_charges_of_its_soul() {
+    let (mut s, [dazzle, lina]) = dazzle_with(&[WAND, "item_blink", "item_aegis"], -1100);
+    cast_nearby(&mut s, lina, arena_east(-2000), 5);
+    let soul = project(&mut s, dazzle);
+    s.unit(soul).cast_on(Ab::SHALLOW_GRAVE, dazzle).until_cast();
+    s.unit(soul).use_item(WAND).until_cast();
+    s.unit(soul)
+        .use_item_on("item_blink", arena_east(400))
+        .until_cast();
+    s.wait_effect_end(dazzle, Ef::SHALLOW_GRAVE);
+    s.kill_credited(lina, dazzle);
+    s.wait_death(dazzle);
+    s.advance(100.ms());
+    s.observe(soul).alive.assert_false();
+    s.advance(5.2.s());
+    s.observe(dazzle).alive.assert_true();
+    s.observe(dazzle).item(WAND).charges.assert_eq(0);
+    s.observe(dazzle)
+        .item(WAND)
+        .cooldown
+        .assert_in(Interval::data(
+            "the soul's Wand, 15 s, used some 11 s ago",
+            3.s()..=5.s(),
+        ));
+    s.observe(dazzle)
+        .item("item_blink")
+        .cooldown
+        .assert_in(Interval::data(
+            "the soul's Blink Dagger, 15 s, used some 11 s ago",
+            3.s()..=5.s(),
+        ));
+    s.observe(dazzle)
+        .ability(Ab::SHALLOW_GRAVE)
+        .cooldown
+        .assert_in(Interval::data(
+            "the soul's Shallow Grave, 18 s, cast some 11 s ago",
+            6.s()..=8.s(),
+        ));
+}
+
+/// The soul carries Refresher Orb at its body's wait and may use it. What that readies is the
+/// soul's: the body waits on for the longer of the two, and on the Orb.
+#[test]
+fn nothl_projection_souls_refresher_orb_readies_the_soul_and_not_its_body() {
+    let (mut s, [dazzle, _]) = dazzle_with(&["item_refresher"], 1500);
+    s.hero(dazzle)
+        .cast_on(Ab::SHALLOW_GRAVE, dazzle)
+        .until_effect(dazzle, Ef::SHALLOW_GRAVE);
+    let soul = project(&mut s, dazzle);
+    s.observe(soul)
+        .ability(Ab::SHALLOW_GRAVE)
+        .cooldown
+        .assert_gt(10.s());
+    s.unit(soul).use_item("item_refresher").until_cast();
+    s.advance(100.ms());
+    s.observe(soul)
+        .ability(Ab::SHALLOW_GRAVE)
+        .cooldown
+        .assert_eq(0.ms());
+    call_back(&mut s, soul, dazzle);
+    s.observe(dazzle)
+        .ability(Ab::SHALLOW_GRAVE)
+        .cooldown
+        .assert_in(Interval::data(
+            "the hero's own Shallow Grave, 18 s, still runs",
+            12.s()..=16.s(),
+        ));
+    s.observe(dazzle)
+        .item("item_refresher")
+        .cooldown
+        .assert_in(Interval::data(
+            "the soul's Refresher Orb, 180 s",
+            177.s()..=180.s(),
+        ));
+}
