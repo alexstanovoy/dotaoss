@@ -359,6 +359,7 @@ fn link_recv_drains_buffered_messages_after_peer_closed_send_before_redial() {
             }),
             receive_wait: Duration::ZERO,
             broken: None,
+            frame: Vec::new(),
         }
     };
 
@@ -498,6 +499,7 @@ fn link_reconnect_clears_stale_broken_after_seat_held_drain() {
         }),
         receive_wait: Duration::ZERO,
         broken: None,
+        frame: Vec::new(),
     };
 
     // Defer a peer-closed send error, then drain Refused{SeatHeld} so reconnect dials the peer.
@@ -534,6 +536,7 @@ fn link_redial_off_preserves_failed_pong_until_eof_and_clears_on_match_over() {
         }),
         receive_wait: Duration::ZERO,
         broken: None,
+        frame: Vec::new(),
     };
 
     // (a) Redial::OFF + failed Pong + buffered Tick + EOF must still return Err(BrokenPipe).

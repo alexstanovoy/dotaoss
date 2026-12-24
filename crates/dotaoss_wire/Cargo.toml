@@ -31,6 +31,8 @@ web = ["dep:js-sys", "dep:wasm-bindgen", "dep:web-sys"]
 
 [dependencies]
 dotaoss_proto.workspace = true
+# The codec of `dotaoss_proto`, to write a frame into memory that is already there.
+postcard = { version = "1.1", default-features = false, features = ["alloc"] }
 # Packs the hostile streams tests send. The crate reads and writes DEFLATE itself.
 miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"], optional = true }
 

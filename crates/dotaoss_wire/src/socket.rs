@@ -65,6 +65,8 @@ pub struct Link {
     receive_wait: Duration,
     /// Why the connection broke while sending; the next receive dials again.
     broken: Option<std::io::Error>,
+    /// The memory every message goes out in.
+    frame: Vec<u8>,
 }
 
 impl Link {
@@ -86,6 +88,7 @@ impl Link {
             rejoin: Rejoin::new(),
             receive_wait: Duration::ZERO,
             broken: None,
+            frame: Vec::new(),
         })
     }
 
@@ -94,6 +97,10 @@ impl Link {
     pub fn with_redial(mut self, redial: Redial) -> Self {
         self.redial = redial;
         self
+    }
+
+    fn write(&mut self, message: &ClientMsg) -> std::io::Result<()> {
+        send_message(&mut *self.stream, message, &mut self.frame)
     }
 
     fn read_message(&mut self) -> std::io::Result<Option<ServerMsg>> {
@@ -139,7 +146,7 @@ impl Transport for Link {
                 match self.read_message() {
                     Ok(Some(ServerMsg::Ping)) => {
                         if !drain {
-                            self.broken = send_message(&mut *self.stream, &ClientMsg::Pong).err();
+                            self.broken = self.write(&ClientMsg::Pong).err();
                         }
                         continue;
                     }
@@ -167,7 +174,7 @@ impl Transport for Link {
 
     fn send(&mut self, message: &ClientMsg) -> std::io::Result<()> {
         let message = outgoing(self.redial, &mut self.rejoin, message);
-        match send_message(&mut *self.stream, &message) {
+        match self.write(&message) {
             Err(error) if may_redial(self.redial, &self.rejoin, &error) => {
                 self.rejoin.unsent(message);
                 self.broken = Some(error);
@@ -262,9 +269,15 @@ struct Outgoing {
     pending_after_greet: VecDeque<ClientMsg>,
     /// The reader thread has exited for good.
     closed: bool,
+    /// The memory every message goes out in.
+    frame: Vec<u8>,
 }
 
 impl Outgoing {
+    fn write(&mut self, message: &ClientMsg) -> std::io::Result<()> {
+        send_message(&mut *self.sink, message, &mut self.frame)
+    }
+
     /// Sends one message; one that fails (or arrives while reconnecting) while
     /// a redial will follow is kept for the fresh connection and is no error.
     fn send(&mut self, message: &ClientMsg) -> std::io::Result<()> {
@@ -283,7 +296,7 @@ impl Outgoing {
                 "the connection is broken",
             ));
         }
-        match send_message(&mut *self.sink, &message) {
+        match self.write(&message) {
             Err(error) if may_redial(self.redial, &self.rejoin, &error) => {
                 self.rejoin.unsent(message);
                 if is_peer_closed(&error) {
@@ -348,6 +361,7 @@ impl Shared {
                 greeted: false,
                 pending_after_greet: VecDeque::new(),
                 closed: false,
+                frame: Vec::new(),
             }),
             build_id: config.build_id,
             io_timeout,
@@ -509,7 +523,7 @@ impl Shared {
         out.broken = false;
         out.greeted = false;
         while let Some(msg) = out.pending_after_greet.pop_front() {
-            if send_message(&mut *out.sink, &msg).is_err() {
+            if out.write(&msg).is_err() {
                 out.rejoin.unsent(msg);
                 out.drain_pending_to_rejoin();
                 out.break_off();
@@ -536,7 +550,7 @@ impl Shared {
         let due = self.controls().probe(self.elapsed());
         if let Some(probe) = due {
             let mut out = self.lock();
-            if !out.broken && send_message(&mut *out.sink, &probe).is_err() {
+            if !out.broken && out.write(&probe).is_err() {
                 out.break_off();
             }
         }
@@ -554,7 +568,7 @@ impl Shared {
         if out.broken {
             return false;
         }
-        if send_message(&mut *out.sink, &ClientMsg::Pong).is_err() {
+        if out.write(&ClientMsg::Pong).is_err() {
             out.break_off();
             return false;
         }

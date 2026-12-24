@@ -119,13 +119,14 @@ impl FrameStream for Unpacking<dyn FrameStream> {
     }
 }
 
-/// Encodes `message` and sends it as one frame.
+/// Encodes `message` in the memory of `frame` and sends it as one frame.
 pub(crate) fn send_message(
     sink: &mut (impl FrameSink + ?Sized),
     message: &ClientMsg,
+    frame: &mut Vec<u8>,
 ) -> std::io::Result<()> {
-    let frame = crate::client::encode(message)?;
-    sink.send_frames(&[frame])
+    crate::client::encode_into(message, frame)?;
+    sink.send_frames(std::slice::from_ref(frame))
         .map_err(|error| io_context("failed to send client message", error))
 }
 

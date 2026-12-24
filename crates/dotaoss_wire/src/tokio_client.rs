@@ -168,7 +168,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncLink<S> {
     pub async fn send(&mut self, message: &ClientMsg) -> io::Result<()> {
         self.ensure_healthy()?;
         self.flush_write().await?;
-        self.write_buf = crate::client::encode(message)?;
+        crate::client::encode_into(message, &mut self.write_buf)?;
         self.write_pos = 0;
         self.flush_write().await
     }
@@ -188,7 +188,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncLink<S> {
             self.read_pos = self.read_len.saturating_sub(slice.len());
             if let Some(message) = next? {
                 if matches!(message, ServerMsg::Ping) {
-                    self.write_buf = crate::client::encode(&ClientMsg::Pong)?;
+                    crate::client::encode_into(&ClientMsg::Pong, &mut self.write_buf)?;
                     self.write_pos = 0;
                     self.flush_write().await?;
                     continue;

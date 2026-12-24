@@ -362,6 +362,7 @@ dependencies = [
  "dotaoss_proto",
  "futures-util",
  "miniz_oxide",
+ "postcard",
  "rustls",
  "socket2",
  "tokio",

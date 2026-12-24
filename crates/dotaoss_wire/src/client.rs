@@ -9,7 +9,7 @@ use crate::Unpacker;
 use dotaoss_proto::{
     ClientMsg, CodecError, LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN,
     PreambleAccumulator, PreambleError, PreambleStep, ServerMsg, WIRE_PREAMBLE_MAGIC,
-    decode_payload, encode_frame_to_vec,
+    decode_payload,
 };
 
 use crate::frame::payload;
@@ -66,18 +66,32 @@ impl Conn {
 
 /// Bounds apply to every client carrier, including retransmissions.
 pub fn encode(message: &ClientMsg) -> io::Result<Vec<u8>> {
-    let frame = encode_frame_to_vec(message)
-        .map_err(|error| io::Error::other(format!("failed to encode client message: {error}")))?;
-    if frame.len() > LEN_PREFIX.saturating_add(MAX_CLIENT_PAYLOAD_LEN) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!(
-                "client message of {} bytes is over the limit",
-                frame.len().saturating_sub(LEN_PREFIX)
-            ),
-        ));
-    }
+    let mut frame = Vec::new();
+    encode_into(message, &mut frame)?;
     Ok(frame)
+}
+
+/// [`encode`] in place of what `frame` holds, which is empty after an error. A buffer kept from one
+/// message to the next grows to the largest of them, and nothing is allocated after that.
+pub fn encode_into(message: &ClientMsg, frame: &mut Vec<u8>) -> io::Result<()> {
+    frame.clear();
+    frame.extend_from_slice(&[0; LEN_PREFIX]);
+    let mut encoded = postcard::to_extend(message, std::mem::take(frame))
+        .map_err(|error| io::Error::other(format!("failed to encode client message: {error}")))?;
+    let len = encoded.len().saturating_sub(LEN_PREFIX);
+    match (u32::try_from(len), encoded.first_chunk_mut::<LEN_PREFIX>()) {
+        (Ok(len_u32), Some(prefix)) if len <= MAX_CLIENT_PAYLOAD_LEN => {
+            *prefix = len_u32.to_le_bytes();
+        }
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("client message of {len} bytes is over the limit"),
+            ));
+        }
+    }
+    *frame = encoded;
+    Ok(())
 }
 
 /// Why a server's bytes are not a message. It is worded when it is shown: refusing them runs no
