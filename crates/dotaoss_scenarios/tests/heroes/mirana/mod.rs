@@ -3,6 +3,7 @@
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, StatusFlags};
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
+mod dotaoss_only;
 mod leap_and_moonlight;
 mod legacy_non_vscript;
 mod sacred_arrow;

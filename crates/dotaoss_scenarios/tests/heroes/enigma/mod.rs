@@ -6,6 +6,7 @@
 //! against live Dota 2 build 7029.
 
 mod demonic_conversion;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod malefice;
 mod midnight_pulse_and_black_hole;

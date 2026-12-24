@@ -7,6 +7,7 @@
 //! OPTIONAL_UNIT_TARGET | DONT_RESUME_ATTACK`), `bonus_stat = 1`, `bonus_stat_uni = 0.4`,
 //! `bonus_move_speed = 3` (passive per charge while carried).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId};

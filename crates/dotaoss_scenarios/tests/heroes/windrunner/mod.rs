@@ -1300,6 +1300,7 @@ fn windrunner_focusfire_attack_interval_keeps_fractional_ticks() {
     ));
 }
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 #[test]

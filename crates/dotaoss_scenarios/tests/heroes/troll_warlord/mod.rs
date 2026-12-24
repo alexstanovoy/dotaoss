@@ -2,6 +2,7 @@
 //! Troll Warlord (`npc_dota_hero_troll_warlord`).
 
 mod axes;
+mod dotaoss_only;
 mod rage_fervor_trance;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, DamageKind as Dk, Fixed, HeroId, ItemId};

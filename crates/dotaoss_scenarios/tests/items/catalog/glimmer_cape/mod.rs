@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) parity tests for Glimmer Cape (`item_glimmer_cape`)
 //! and its paid recipe (`item_recipe_glimmer_cape`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use std::time::Duration;

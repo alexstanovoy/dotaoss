@@ -10,6 +10,7 @@
 //!     magical damage + `100% caster STR` magical DoT over `4.5s`, `-35%` MS slow, `-70` AS slow
 //!     (`Ef::OVERWHELMING_BLINK`, basic dispellable, blocked by BKB, amplified by Spell Amp).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;

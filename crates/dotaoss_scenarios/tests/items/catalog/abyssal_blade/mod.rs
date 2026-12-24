@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified parity tests for Abyssal Blade
 //! (`item_abyssal_blade`) and its paid recipe (`item_recipe_abyssal_blade`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, Fixed, HeroId};

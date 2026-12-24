@@ -1,6 +1,7 @@
 //! Leshrac (`npc_dota_hero_leshrac`, Dota 7.42a build 7029) oracle-verified scenario suite.
 
 mod diabolic_edict;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod lightning_and_nihilism;
 mod pulse_nova;

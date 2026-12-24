@@ -7,6 +7,7 @@
 mod aphotic_shield;
 mod borrowed_time;
 mod curse_of_avernus;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod mist_coil;
 mod stats_innate;

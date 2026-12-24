@@ -8,6 +8,7 @@
 //! Mute are oracle-verified here; `modifier_smoke_of_deceit` speed, spread, break radius,
 //! 50s duration, Gleipnir AoE scaling, and shop stock live in `legacy_non_vscript.rs`.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId, Target};

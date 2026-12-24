@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified scenarios for Bex & Bogg (`npc_dota_hero_bex`).
 
 mod cosmic_horrors;
+mod dotaoss_only;
 mod eldritch_grasp;
 mod howling_mass_engorge;
 mod interactions;

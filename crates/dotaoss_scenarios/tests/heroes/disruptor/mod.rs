@@ -1,5 +1,6 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified scenarios for Disruptor (`npc_dota_hero_disruptor`).
 
+mod dotaoss_only;
 mod glimpse;
 mod kinetic_and_storm;
 mod legacy_non_vscript;

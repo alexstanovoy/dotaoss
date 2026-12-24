@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified black-box E2E tests for
 //! Silencer (`npc_dota_hero_silencer`).
 
+mod dotaoss_only;
 
 use std::time::Duration;
 

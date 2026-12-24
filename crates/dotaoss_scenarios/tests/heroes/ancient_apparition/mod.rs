@@ -26,6 +26,7 @@
 //!   immunity, ally threshold kill credit, AA death mid-hail.
 
 mod cold_feet_vortex;
+mod dotaoss_only;
 mod touch_blast;
 
 use dotaoss_core::NeutralKind;

@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) parity tests for Dagon 1–5
 //! (`item_dagon`, `item_dagon_2..5`) and its paid recipe (`item_recipe_dagon`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use std::time::Duration;

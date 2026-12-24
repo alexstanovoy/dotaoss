@@ -8,6 +8,7 @@
 //! and by Manta illusions), `7.0s` cooldown (started on projectile impact in Dota 7029), True
 //! Strike on proc, lethality, BKB pierce, basic dispel, Octarine CDR, and Break/Mute/backpack/drop.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::DamageKind;

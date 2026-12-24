@@ -1,0 +1,39 @@
+//! What the client is told of Windranger beside live Dota 7.42a build 7029: a view is no `observe()`
+//! property, so each value here was read off live by script and is quoted where it is compared.
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east};
+
+/// The rows of `effect` on a hero, in order: its full length in ticks and its count.
+fn rows(s: &TestServer, seat: SeatHandle, effect: Ef) -> Vec<(Option<u32>, Option<u32>)> {
+    s.view(seat)
+        .effects
+        .iter()
+        .filter(|row| row.id == effect)
+        .map(|row| (row.ticks_total.map(|t| t.count()), row.stacks))
+        .collect()
+}
+
+#[test]
+#[ignore = "pv3 RED: every stack of Tailwind is an icon of its own, in live Dota 7029 there is one that counts: after two casts live tells one row of 2, dotaoss two of 1"]
+fn tailwind_is_one_icon_with_a_count() {
+    let (mut s, [windranger, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WINDRUNNER)
+            .level(12)
+            .learn(Ab::POWERSHOT, 4)
+            .learn(Ab::WINDRUN, 4),
+        Seat::dire(HeroId::AXE).east(600),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    s.hero(windranger).cast(Ab::WINDRUN).until_cast();
+    s.hero(windranger)
+        .cast_on(Ab::POWERSHOT, arena_east(600))
+        .until_cast();
+    s.advance(1100.ms());
+    s.observe(windranger).has_effect(Ef::TAILWIND).assert_true();
+    s.observe(axe).alive.assert_true();
+    assert_eq!(rows(&s, windranger, Ef::TAILWIND), [(Some(75), Some(2))]);
+}

@@ -1,0 +1,62 @@
+//! What the client is told of Caduceus beside live Dota 7.42a build 7029: a view is no `observe()`
+//! property, so each value here was read off live by script and is quoted where it is compared.
+
+use dotaoss_core::{Laying, effect_stat};
+use dotaoss_proto::{EffectId as Ef, HeroId};
+use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, ability, item};
+
+/// The modifiers of Caduceus told on a hero, in order.
+fn told(s: &TestServer, seat: SeatHandle) -> Vec<&'static str> {
+    s.view(seat)
+        .effects
+        .iter()
+        .filter_map(|row| dotaoss_core::effect_def(row.id))
+        .map(|def| def.key)
+        .filter(|key| key.contains("caduceus"))
+        .collect()
+}
+
+#[test]
+#[ignore = "pv3 RED: the wait before the next strike of Caduceus at an enemy is not told: live Dota 7029 shows modifier_item_caduceus_enemy_cooldown for 8 s on its owner, dotaoss nothing"]
+fn caduceus_shows_the_wait_before_its_next_strike_at_an_enemy() {
+    let (mut s, [lina, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(6)
+            .learn(ability("lina_laguna_blade"), 1)
+            .item("item_caduceus"),
+        Seat::dire(HeroId::SVEN).item("item_heart").east(400),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    s.hero(lina)
+        .cast_on(ability("lina_laguna_blade"), sven)
+        .until_cast();
+    s.advance(1.s());
+    // Control: the strike.
+    s.observe(sven).alive.assert_true();
+    assert_eq!(told(&s, lina), ["modifier_item_caduceus_enemy_cooldown"]);
+}
+
+/// The change of move and attack speed `effect` has a row for, as Caduceus lays it.
+fn row(effect: Ef) -> Option<(i32, i32)> {
+    let item = item("item_caduceus");
+    let laying = Laying::unbonused(0).with_item(item, 1, 0);
+    effect_stat(effect, &laying)
+        .map(|stat| (stat.delta.move_speed_bp, stat.delta.attack_speed.into()))
+}
+
+/// Live: "Movement slowed by 40%".
+#[test]
+#[ignore = "pv3 RED: the table of what an effect does has no row for the slow of Caduceus, so its tooltip has no number to show: live Dota 7029 tells 'Movement slowed by 40%', dotaoss None"]
+fn the_slow_of_caduceus_has_a_row_for_its_tooltip() {
+    assert_eq!(row(Ef::CADUCEUS_SLOW), Some((-4000, 0)));
+}
+
+/// Live: "Movement speed increased by 20%".
+#[test]
+#[ignore = "pv3 RED: the table of what an effect does has no row for the haste of Caduceus, so its tooltip has no number to show: live Dota 7029 tells 'Movement speed increased by 20%', dotaoss None"]
+fn the_haste_of_caduceus_has_a_row_for_its_tooltip() {
+    assert_eq!(row(Ef::CADUCEUS_HASTE), Some((2000, 0)));
+}

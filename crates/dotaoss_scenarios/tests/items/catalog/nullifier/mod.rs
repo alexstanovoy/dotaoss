@@ -11,6 +11,7 @@
 //!   - Blocked by Linken's Sphere, reflected by Lotus Orb, disjointable by Blink Dagger, can target BKB,
 //!     allowed under Silence, blocked by Mute.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;

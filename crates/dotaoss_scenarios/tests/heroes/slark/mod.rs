@@ -18,6 +18,7 @@
 //!   L20L +100 AS, L25R +1.25s duration, undispellable, Shard Depth Shroud hides Slark & ally.
 
 mod dark_pact;
+mod dotaoss_only;
 mod pounce;
 mod saltwater_shiv;
 mod shadow_dance_shroud;

@@ -6,6 +6,7 @@ use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 mod arcane_orb;
 mod astral_imprisonment;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod objurgation_and_eclipse;
 mod stats_and_equilibrium;

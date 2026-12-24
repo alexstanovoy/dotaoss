@@ -1854,6 +1854,7 @@ fn hoodwink_scurry_mid_tp_scroll_is_dropped_and_tp_completes() {
     s.observe(hw).pos.assert_outside(ARENA_WEST, fx(500));
 }
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 #[test]

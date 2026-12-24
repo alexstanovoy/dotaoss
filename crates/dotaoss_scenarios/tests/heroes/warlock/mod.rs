@@ -2,6 +2,7 @@
 
 use dotaoss_proto::Fixed;
 
+mod dotaoss_only;
 mod fatal_bonds_and_shadow_word;
 mod legacy_non_vscript;
 mod stats_eldritch;

@@ -11,6 +11,7 @@
 //! - Note: `dotaoss_core::effect` uses `"modifier_item_mana_draught_regeneration"` while live Dota
 //!   7029 uses `"modifier_mana_draught_regeneration"`; tests assert mana regen timelines directly.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;
