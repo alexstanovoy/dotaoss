@@ -69,6 +69,11 @@ impl CatalogueIndex {
                 abilities_by_key.entry(alias).or_insert(id);
             }
         }
+        for &(renamed, held) in RENAMED_NEUTRAL_SPELLS {
+            if let Some(&id) = abilities_by_key.get(held) {
+                abilities_by_key.insert(renamed, id);
+            }
+        }
 
         let mut effects_by_key = FxHashMap::default();
         for effect in &dotaoss_core::EFFECTS {
@@ -196,6 +201,35 @@ mod active_ability_tests {
             assert!(seen.insert(id), "{key} must have a distinct identity");
         }
     }
+
+    #[test]
+    fn a_renamed_neutral_spell_is_the_one_its_creep_holds() {
+        let catalogue = super::catalogue();
+        for (creep, spell) in [
+            ("npc_dota_neutral_black_dragon", "black_dragon_fireball"),
+            ("npc_dota_neutral_kobold_tunneler", "kobold_disarm"),
+            (
+                "npc_dota_neutral_warpine_raider",
+                "warpine_raider_seed_shot",
+            ),
+            (
+                "npc_dota_neutral_odobenus_frostmage",
+                "warpine_raider_seed_shot",
+            ),
+        ] {
+            let id = catalogue
+                .ability_by_key(spell)
+                .unwrap_or_else(|| panic!("missing {spell}"));
+            let held = dotaoss_core::NEUTRALS
+                .iter()
+                .find(|neutral| neutral.unit == creep)
+                .unwrap_or_else(|| panic!("missing {creep}"));
+            assert!(
+                held.abilities.iter().any(|spell| spell.id() == id),
+                "{creep} holds {spell}"
+            );
+        }
+    }
 }
 
 fn normalize_name(s: &str) -> String {
@@ -273,6 +307,15 @@ const ITEM_KEY_ALIASES: &[(&str, &str)] = &[
 const ABILITY_KEY_ALIASES: &[(&str, &str)] = &[
     ("kez_falcon_rush_ad", "kez_falcon_rush"),
     ("kez_shodo_sai_ad", "kez_shodo_sai"),
+];
+
+/// Neutral spells by the name Dota calls them and the one DotaOSS's creeps hold them under. Dota
+/// has put the new spells under the names of those they replaced, which DotaOSS keeps apart as
+/// retired spells nothing can cast.
+const RENAMED_NEUTRAL_SPELLS: &[(&str, &str)] = &[
+    ("black_dragon_fireball", "bota_black_dragon_searing_swoop"),
+    ("kobold_disarm", "bota_kobold_steal_weapon"),
+    ("warpine_raider_seed_shot", "bota_odobenus_snowball_shot"),
 ];
 
 /// Permanent passives that carry an ability a unit owns, while the effect DotaOSS shows is only the
