@@ -470,3 +470,22 @@ fn kotl_blinding_light_knockback_distance_and_l10r_blind() {
         Interval::data("R4 Blinding Light pushes 400u to east(800)", fx(0)..=fx(20)),
     );
 }
+
+/// The push leaves its victim free to act: live's `modifier_blinding_light_knockback` phases him and
+/// does not stun him.
+#[test]
+#[ignore = "pv3 RED: Blinding Light stuns whom it pushes: 0.3 s into the push live reads stunned false, dotaoss true"]
+fn blinding_light_pushes_without_a_stun() {
+    let (mut s, [kotl, pudge]) = kotl_vs(HeroId::PUDGE, 400, 10, &[(Ab::BLINDING_LIGHT, 4)]);
+    s.advance(300.ms());
+    s.hero(kotl)
+        .cast_on(Ab::BLINDING_LIGHT, arena_east(300))
+        .until_cast();
+    s.advance(300.ms());
+    // Control: he is on his way, 22 units a tick.
+    s.observe(pudge).pos.assert_within(
+        arena_east(600),
+        Interval::data("9 ticks of 22, two either way", fx(0)..=fx(45)),
+    );
+    s.observe(pudge).stunned.assert_false();
+}

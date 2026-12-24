@@ -265,3 +265,35 @@ fn fire_remnant_shard_charge_refund_real_hero_vs_illusion_and_death_remnant() {
     );
     let _ = (Ef::FIRE_REMNANT_DASH, offset(ARENA_WEST, 0, 0));
 }
+
+/// Whoever lands on a unit is set down beside it, 58 units off, and the unit stays where it stood.
+#[test]
+#[ignore = "pv3 RED: Ember Spirit shoves the enemy he lands on: after Activate Fire Remnant Sven is still at 900 on live and 27 units off in dotaoss"]
+fn activate_fire_remnant_does_not_shove_an_enemy_on_the_remnant() {
+    let (mut s, [ember, sven]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(18)
+            .learn(Ab::FIRE_REMNANT, 3),
+        Seat::dire(HeroId::SVEN).east(900).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(ember)
+        .cast_on(Ab::FIRE_REMNANT, arena_east(900))
+        .until_cast();
+    s.advance(1.5.s());
+    s.hero(ember)
+        .cast_on(Ab::ACTIVATE_FIRE_REMNANT, arena_east(900))
+        .until_cast();
+    s.advance(1.2.s());
+    // Control: Ember Spirit has landed beside the remnant.
+    s.observe(ember).pos.assert_within(
+        arena_east(900),
+        Interval::data(
+            "58 on live, 27 in dotaoss, pinned by this test",
+            fx(0)..=fx(59),
+        ),
+    );
+    s.observe(sven).pos.assert_eq(arena_east(900));
+}

@@ -11,7 +11,9 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId, ControlKind, Fixed, HeroId, Target};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
 use dotaoss_scenarios::helpers::fx;
 
@@ -243,4 +245,34 @@ fn manta_ordered_mid_tp_scroll_does_not_cancel_tp() {
             "held order fires as the TP lands, 0.6..=1.0 s before this read (live 33.3)",
             33.0.s()..=33.4.s(),
         ));
+}
+
+/// The hero and his two images split over his own spot and ones 108 units from it, shuffled: in ten
+/// splits live's Sven or an image of his stood on the spot every time and the others 108 off.
+#[test]
+#[ignore = "pv3 RED: Manta Style spreads its images 72 units from where their owner stood: on live they stand on the spot itself or 108 off"]
+fn manta_images_stand_108_units_from_their_owners_spot() {
+    let (mut s, [sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).level(10).item("item_manta"),
+        Seat::dire(HeroId::PUDGE).east(900),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(300.ms());
+    s.hero(sven).use_item("item_manta").until_cast();
+    s.advance(200.ms());
+    for ordinal in 0..2 {
+        let image = s.illusion(sven, ordinal);
+        // Control: it stands somewhere in the formation, whose corner is 108 by 108.
+        s.observe(image).pos.assert_within(
+            ARENA_WEST,
+            Interval::data("108 * sqrt 2", Fixed::ZERO..=Fixed::from_int(153)),
+        );
+        for (dx, dy) in [(72, 0), (0, 72), (-72, 0), (0, -72)] {
+            s.observe(image)
+                .pos
+                .assert_outside(arena_offset(dx, dy), Fixed::from_int(20));
+        }
+    }
 }

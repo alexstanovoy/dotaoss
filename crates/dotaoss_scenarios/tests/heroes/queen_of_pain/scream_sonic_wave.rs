@@ -1,6 +1,6 @@
 //! Scream of Pain (E) ranks, L20R, Gleipnir, self-reflect (non-lethal, BKB probe, 2 heroes), and Sonic Wave (R) ranks, Pure pierces BKB, knockback/phased/Gleipnir/Refresher/TP Scroll probe (build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item};
 
 use super::fx;
@@ -236,4 +236,125 @@ fn sonic_wave_deals_its_damage_in_14_beats() {
     s.observe_damage_since(m, foe)
         .by(Ab::SONIC_WAVE)
         .assert_in(Interval::exact(336));
+}
+
+#[test]
+#[ignore = "pv3 RED: Sonic Wave's knockback leaves its victim walking: 1.2 s in, live has the one who walks against it at 575, dotaoss at 160"]
+fn sonic_wave_carries_a_victim_that_walks_against_it() {
+    let (mut s, [qop, walking]) = TestServer::arena([
+        Seat::rad(HeroId::QUEEN_OF_PAIN)
+            .level(6)
+            .learn(Ab::SONIC_WAVE, 1),
+        Seat::dire(HeroId::PUDGE).east(300),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(qop)
+        .cast_on(Ab::SONIC_WAVE, arena_east(300))
+        .until_cast();
+    s.hero(walking).move_to(arena_east(-1500));
+    s.advance(1.2.s());
+    // Control: the push is still on.
+    s.observe(walking)
+        .has_effect(Ef::QOP_SONIC_WAVE_KNOCKBACK)
+        .assert_true();
+    s.observe(walking).pos.assert_within(
+        arena_east(575),
+        Interval::data(
+            "33 of 42 ticks of a 350 push, three either way",
+            fx(0)..=fx(25),
+        ),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Sonic Wave deals its first beat late: 3 ticks after the cast live has dealt 24 to a victim 250 away, dotaoss 0"]
+fn sonic_wave_deals_its_first_beat_as_the_wave_arrives() {
+    let (mut s, [qop, foe]) = TestServer::arena([
+        Seat::rad(HeroId::QUEEN_OF_PAIN)
+            .level(6)
+            .learn(Ab::SONIC_WAVE, 1)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE).east(250).held().no_auto_attack(),
+    ])
+    .build();
+    s.advance(300.ms());
+    let mark = s.checkpoint();
+    s.hero(qop)
+        .cast_on(Ab::SONIC_WAVE, arena_east(300))
+        .until_cast();
+    s.advance(100.ms());
+    // Control: the wave has reached Pudge, who is on his way.
+    s.observe(foe)
+        .has_effect(Ef::QOP_SONIC_WAVE_KNOCKBACK)
+        .assert_true();
+    s.observe_damage_since(mark, foe)
+        .by(Ab::SONIC_WAVE)
+        .assert_in(Interval::data("one beat of 325 / 14 = 23.2", 23..=24));
+}
+
+/// Sonic Wave pushes away from its own middle as it reaches a victim, not along its path: one who
+/// stands to the side of it is thrown further to the side.
+#[test]
+#[ignore = "pv3 RED: Sonic Wave pushes along its path: a victim caught at (300, 150) lands at (530, 413) on live and at (650, 150) in dotaoss"]
+fn sonic_wave_pushes_away_from_its_middle() {
+    let (mut s, [qop, ahead, beside]) = TestServer::arena([
+        Seat::rad(HeroId::QUEEN_OF_PAIN)
+            .level(6)
+            .learn(Ab::SONIC_WAVE, 1),
+        Seat::dire(HeroId::PUDGE).east(600),
+        Seat::dire(HeroId::PUDGE).at(arena_offset(300, 150)),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(qop)
+        .cast_on(Ab::SONIC_WAVE, arena_east(300))
+        .until_cast();
+    s.advance(2.s());
+    // Control: one straight ahead is pushed its 350 units straight on.
+    s.observe(ahead).pos.assert_within(
+        arena_east(950),
+        Interval::data("the whole push", fx(0)..=fx(1)),
+    );
+    s.observe(beside).pos.assert_within(
+        arena_offset(530, 413),
+        Interval::data(
+            "the wave a tick of 30 units further on or back",
+            fx(0)..=fx(45),
+        ),
+    );
+}
+
+/// With Aghanim's Scepter the Scream turns a quarter of its damage on Queen of Pain. What it heals
+/// her comes first, so at full health it is lost.
+#[test]
+#[ignore = "pv3 RED: Scream of Pain heals Queen of Pain after it has hurt her: from a full 1700 she is at 1646 on live, 1680 in dotaoss"]
+fn scream_of_pain_heals_before_it_hurts_its_caster() {
+    let (mut s, [qop, _pudge]) = TestServer::arena([
+        Seat::rad(HeroId::QUEEN_OF_PAIN)
+            .level(20)
+            .max_abilities()
+            .scepter(),
+        Seat::dire(HeroId::PUDGE).east(280).level(20),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(qop).set_pools(50, 100);
+    s.hero(qop).cast(Ab::SCREAM_OF_PAIN).until_cast();
+    s.advance(400.ms());
+    // Control: with room for the heal its order does not matter: 852 less 54 and 34 back.
+    s.observe(qop)
+        .hp
+        .assert_in(Interval::data("852 - 54 + 34, regeneration", 830..=836));
+    s.hero(qop).set_pools(100, 100).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(qop).cast(Ab::SCREAM_OF_PAIN).until_cast();
+    s.advance(400.ms());
+    s.observe(qop)
+        .hp
+        .assert_in(Interval::data("1700 - 54, regeneration", 1645..=1650));
 }

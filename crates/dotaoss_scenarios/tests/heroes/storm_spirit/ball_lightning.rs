@@ -4,7 +4,7 @@
 //!   BKB reduces Magical zip damage, Root disables Ball Lightning,
 //! - Distance-scaled zip damage (`6/10/14` per 100u at 600u & 800u; pre-step distance).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]
@@ -191,4 +191,38 @@ fn ball_lightning_dodges_storm_bolt_by_a_long_zip_and_not_by_a_short_one() {
         .by_ability(Ab::STORM_BOLT)
         .assert_eq(0);
     s.observe(storm).stunned.assert_false();
+}
+
+/// The zip goes in whole steps and ends on the last that does not pass the point.
+#[test]
+#[ignore = "pv3 RED: Ball Lightning lands on the point it is aimed at: 900 away live's Storm Spirit lands at 886.7, his 19th step of 46.67, dotaoss's at 900"]
+fn ball_lightning_lands_on_its_last_whole_step() {
+    let (mut s, [storm, _]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(20)
+            .learn(Ab::BALL_LIGHTNING, 1),
+        Seat::dire(HeroId::PUDGE).east(-900),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(storm)
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(280))
+        .until_cast();
+    s.advance(1.s());
+    // Control: 280 is six whole steps.
+    s.observe(storm).pos.assert_within(
+        arena_east(280),
+        Interval::data("1400 / 30 * 6", Fixed::ZERO..=Fixed::ONE),
+    );
+    s.hero(storm).at(ARENA_WEST).refresh_hero(true, true);
+    s.advance(300.ms());
+    s.hero(storm)
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(900))
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe(storm).pos.assert_within(
+        arena_east(887),
+        Interval::data("1400 / 30 * 19 = 886.7", Fixed::ZERO..=Fixed::ONE),
+    );
 }

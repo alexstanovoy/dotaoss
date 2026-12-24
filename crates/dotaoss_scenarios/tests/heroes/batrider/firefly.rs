@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{axe_l1_bkb_magic, axe_l1_magic, bat_passive_vs_axe, pudge_l1_magic};
@@ -228,4 +228,20 @@ fn firefly_bkb_deals_reduced_magical_damage() {
     s.observe_damage_since(m, axe)
         .by_ability(Ab::FIREFLY)
         .assert_eq(3 * axe_l1_bkb_magic(40));
+}
+
+/// The haste grows with every tick, 30 % over 450 of them; dotaoss adds it a whole percent at a time.
+#[test]
+#[ignore = "pv3 RED: Firefly's haste grows in whole percents: 13 ticks in live reads 312.7, dotaoss 310"]
+fn firefly_haste_grows_with_every_tick() {
+    let (mut s, [batrider, _]) = bat_passive_vs_axe(12, &[(Ab::FIREFLY, 4)], 2000);
+    s.advance(100.ms());
+    s.observe(batrider).move_speed.assert_eq(fx(310));
+    s.hero(batrider).cast(Ab::FIREFLY).until_cast();
+    s.advance(429.ms());
+    let after = |ticks: i32| Fixed::from_ratio(310 * (1500 + ticks), 1500);
+    s.observe(batrider).move_speed.assert_in(Interval::data(
+        "310 * (1 + 30 % * 13 / 450), a tick either way",
+        after(12)..=after(15),
+    ));
 }

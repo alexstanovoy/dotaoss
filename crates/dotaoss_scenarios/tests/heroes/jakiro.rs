@@ -1151,3 +1151,27 @@ fn liquid_courage_alternates_faster_and_slower_after_four_hundred_damage() {
     s.advance(1.0.s());
     s.observe(brew).move_speed.assert_eq(fx(403));
 }
+
+#[test]
+#[ignore = "pv3 RED: the ice wave of Dual Breath is too slow: it reaches a target 750 away 11 ticks after the cast on live, 15 in dotaoss"]
+fn dual_breath_ice_reaches_750_units_within_13_ticks_of_the_cast() {
+    let (mut s, [jakiro, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO).level(7).learn(Ab::DUAL_BREATH, 4),
+        Seat::dire(HeroId::PUDGE).east(250),
+        Seat::dire(HeroId::PUDGE).east(750),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(jakiro)
+        .cast_on(Ab::DUAL_BREATH, arena_east(300))
+        .until_cast();
+    s.advance(433.ms());
+    // Control: it has passed the one 250 away.
+    s.observe(near)
+        .has_effect(Ef::DUAL_BREATH_SLOW)
+        .assert_true();
+    s.observe(far)
+        .has_effect(Ef::DUAL_BREATH_SLOW)
+        .assert_true();
+}

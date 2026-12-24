@@ -5,6 +5,7 @@
 //! - W — Open Wounds (ranks 1..4 range/CD/lifesteal, 7s slow decay timeline, L15L/L20L, dispel/BKB/Linken's/Lotus/Blade Mail/status resist)
 //! - E — Feast (ranks 1..4 + L25R max-HP physical damage & pre-mitigation heal, BKB pierce, Break, permanent HP, allied creep deny)
 //! - R — Infest + Consume (allied hero ranks 1..3, regen, L15R/L20R, Gleipnir, basic dispel, creep/neutral/ancient/golem takeover & drain, Shard exit Open Wounds + Infest DoT, Scepter enemy hero)
+
 #[path = "life_stealer/dotaoss_only.rs"]
 mod dotaoss_only;
 
@@ -867,8 +868,9 @@ fn lifestealer_infest_creep_drain_is_hp_loss_not_spell_damage() {
 /// R1 Infest creep drain cadence (`creep_max_hp_drain_pct_per_second = 1.5` of the 950 max HP):
 /// live Dota 7029 starts draining on the frame the host is taken, 2 HP every 0.1s (938 / 928 / 905
 /// at 0.5s / 1.0s / 2.2s: ~20 HP/s, as if each 1.425 HP tick were rounded up on integer health).
-/// `dotaoss` keeps the same beats and the exact share: 942 / 934 / 917. The intervals hold both, and
-/// neither a drain once a second nor one that starts late.
+/// `dotaoss` keeps the same beats and the exact share: 942 / 934 / 917, pinned by
+/// [`infest_drains_a_creep_by_whole_health`]. The intervals hold both, and neither a drain once a
+/// second nor one that starts late.
 #[test]
 fn lifestealer_infest_creep_drain_timeline() {
     let (mut s, [ls, _foe]) = arena_passive([
@@ -995,7 +997,7 @@ fn lifestealer_scepter_infest_enemy_hero_range_attacks_auto_exit_and_linkens() {
     s.observe(ls).has_effect(Ef::INFEST).assert_false();
     s.observe_damage_since(m_enemy, foe)
         .assert_in(Interval::data(
-            "Scepter Infest 4s attacks + exit burst",
+            "Scepter Infest 4s attacks + exit burst (fifth blow: scepter_infest_lands_a_fifth_blow_as_lifestealer_comes_out)",
             450..=950,
         ));
 }
@@ -1338,4 +1340,122 @@ fn dotaoss_bug_lifestealer_scepter_infest_enemy_missing_rooted_and_ethereal() {
     obs.invulnerable.assert_true();
     obs.rooted.assert_true();
     obs.ethereal.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Infest's cooldown does not start over when Lifestealer comes out: half a second later live reads 49.5 s, dotaoss 46.5 s"]
+fn infest_cooldown_starts_over_when_lifestealer_comes_out() {
+    let (mut s, [ls, host]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 25, &[(Ab::INFEST, 3)]),
+        Seat::rad(Hero::SVEN).east(120),
+    ]);
+    s.advance(300.ms());
+    s.hero(ls).cast_on(Ab::INFEST, host).until_cast();
+    s.advance(3.s());
+    // Control: inside, the 50 s of the cast run on.
+    s.observe(ls)
+        .ability(Ab::INFEST)
+        .cooldown
+        .assert_in_10hz(Interval::data("50 s less 3 s", 46.9.s()..=47.1.s()));
+    s.hero(ls).cast(Ab::CONSUME);
+    s.advance(500.ms());
+    s.observe(ls).invulnerable.assert_false();
+    s.observe(ls)
+        .ability(Ab::INFEST)
+        .cooldown
+        .assert_in_10hz(Interval::data(
+            "50 s less the half second since",
+            49.4.s()..=49.8.s(),
+        ));
+}
+
+/// The health Infest lends its host comes full: +1200 at rank 3 is 1200 more to lose, not the share
+/// of it the host had left.
+#[test]
+#[ignore = "pv3 RED: Infest scales a hurt host's health instead of adding to it: Sven at 204 of 680 has 1404 of 1880 on live, 566 in dotaoss"]
+fn infest_adds_its_bonus_health_whole_to_a_hurt_ally() {
+    let (mut s, [ls, sven, _]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]),
+        Seat::rad(Hero::SVEN).east(80).level(1),
+        Seat::dire(Hero::LINA).east(1500),
+    ]);
+    s.hero(sven).set_pools(30, 100);
+    s.observe(sven).hp.assert_eq(204);
+    s.hero(ls)
+        .cast_on(Ab::INFEST, sven)
+        .until_effect(ls, Ef::INFEST);
+    s.advance(200.ms());
+    // Control: the bonus itself is the same.
+    s.observe(sven).max_hp.assert_eq(1880);
+    s.observe(sven).hp.assert_in(Interval::data(
+        "204 + 1200 and 0.2 s of regeneration",
+        1404..=1406,
+    ));
+}
+
+/// Lifestealer comes out beside his host, 58 units off, and the host stays where he stood.
+#[test]
+#[ignore = "pv3 RED: Lifestealer shoves his host when he comes out: Axe is still at 300 on live and 27 units off in dotaoss"]
+fn lifestealer_does_not_shove_his_host_when_he_comes_out() {
+    let (mut s, [ls, axe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).scepter(),
+        Seat::dire(Hero::AXE).east(300).level(18).item("item_heart"),
+    ]);
+    s.advance(100.ms());
+    s.hero(ls)
+        .cast_on(Ab::INFEST, axe)
+        .until_effect(ls, Ef::INFEST);
+    // Control: nor does he move him going in.
+    s.advance(1.s());
+    s.observe(axe).pos.assert_eq(arena_east(300));
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.advance(1.s());
+    s.observe(axe).pos.assert_eq(arena_east(300));
+}
+
+/// Inside an enemy he strikes as he goes in and once a second after, so a fifth blow falls with the
+/// burst he comes out with.
+#[test]
+#[ignore = "pv3 RED: inside an enemy hero Lifestealer lands four blows where live lands five: from 3.6 s on live deals 329 to 343, the burst and a blow, dotaoss the 278 of the burst alone"]
+fn scepter_infest_lands_a_fifth_blow_as_lifestealer_comes_out() {
+    let (mut s, [ls, axe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).scepter(),
+        Seat::dire(Hero::AXE).east(300).level(18).item("item_heart"),
+    ]);
+    s.advance(100.ms());
+    let inside = s.checkpoint();
+    s.hero(ls)
+        .cast_on(Ab::INFEST, axe)
+        .until_effect(ls, Ef::INFEST);
+    s.advance(3.6.s());
+    // Control: four blows by now.
+    s.observe_damage_since(inside, axe)
+        .assert_in(Interval::data("4 blows of 48..=64", 192..=256));
+    let last = s.checkpoint();
+    s.advance(1.5.s());
+    s.observe_damage_since(last, axe).assert_in(Interval::data(
+        "the burst of 278 and a blow of 47..=72",
+        325..=350,
+    ));
+}
+
+/// The host loses a whole 2 health every 0.1 s, its 1.425 rounded up: 20 a second, not 14.
+#[test]
+#[ignore = "pv3 RED: Infest drains a creep too slowly: 2.2 s in, live's host of 950 has 905 left, dotaoss's 918"]
+fn infest_drains_a_creep_by_whole_health() {
+    let (mut s, [ls, _]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
+        Seat::dire(Hero::LINA).east(1200).level(1),
+    ]);
+    let creep = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(80));
+    s.advance(100.ms());
+    s.hero(ls)
+        .cast_on(Ab::INFEST, creep)
+        .until_effect(ls, Ef::INFEST);
+    // Control: the host takes Infest's +400.
+    s.observe(creep).max_hp.assert_eq(950);
+    s.advance(2.2.s());
+    s.observe(creep)
+        .hp
+        .assert_in(Interval::data("23 beats of 2, one either way", 903..=907));
 }

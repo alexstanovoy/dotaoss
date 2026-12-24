@@ -525,3 +525,30 @@ fn fade_bolt_debuff_attack_and_spell_damage_reduction_with_l20r() {
         154..=174,
     ));
 }
+
+/// The thrown body flies: over the last 0.3 s of the lift it crosses to where it lands.
+#[test]
+#[ignore = "pv3 RED: Telekinesis does not carry its victim through the air: 1.6 s in, half way down, live has him 119 units along of 240, dotaoss still at 0"]
+fn telekinesis_carries_its_victim_to_the_landing_spot() {
+    let (mut s, [rubick, sven]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(10)
+            .learn(Ab::TELEKINESIS, 4),
+        Seat::dire(HeroId::SVEN).east(300),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(rubick).cast_on(Ab::TELEKINESIS, sven).until_cast();
+    s.advance(300.ms());
+    s.hero(rubick)
+        .cast_on(Ab::TELEKINESIS_LAND, arena_offset(300, 240));
+    s.advance(900.ms());
+    // Control: still over his own spot before the fall.
+    s.observe(sven).pos.assert_eq(arena_east(300));
+    s.advance(363.ms());
+    s.observe(sven).pos.assert_within(
+        arena_offset(300, 120),
+        Interval::data("half way, three ticks of 27 either way", fx(0)..=fx(81)),
+    );
+}

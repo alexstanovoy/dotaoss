@@ -414,3 +414,28 @@ fn amphibian_rhapsody_song_mid_tp_scroll_channel() {
         ),
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Amphibian Rhapsody goes on a cooldown when it is switched on: 0.2 s later live reads 0, dotaoss 1.3 s"]
+fn amphibian_rhapsody_can_be_switched_off_at_once() {
+    let (mut s, [largo, _]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(18)
+            .learn(Ab::AMPHIBIAN_RHAPSODY, 3),
+        Seat::dire(HeroId::LION).east(900),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(largo).cast(Ab::AMPHIBIAN_RHAPSODY);
+    s.advance(200.ms());
+    // Control: the stance is on.
+    s.observe(largo)
+        .ability(Ab::AMPHIBIAN_RHAPSODY)
+        .on
+        .assert_true();
+    s.observe(largo)
+        .ability(Ab::AMPHIBIAN_RHAPSODY)
+        .cooldown
+        .assert_eq(0.s());
+}

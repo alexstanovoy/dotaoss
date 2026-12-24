@@ -381,3 +381,33 @@ fn berserkers_call_silenced_and_insufficient_mana_rejected() {
         .try_cast(Ab::BERSERKERS_CALL)
         .expect_any_rejected();
 }
+
+/// The call orders an attack, and the order outlives it: on live the called Sven, whose own attacks
+/// are off, swings on at Axe until told otherwise.
+#[test]
+#[ignore = "pv3 RED: a called enemy stops attacking when Berserker's Call ends: in the next 3 s live's Sven lands two more hits for 150, dotaoss's none"]
+fn a_called_enemy_attacks_on_after_the_call() {
+    let (mut s, [axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(10)
+            .learn(Ab::BERSERKERS_CALL, 1)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).east(250).level(10),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    let called = s.checkpoint();
+    s.hero(axe).cast(Ab::BERSERKERS_CALL).until_cast();
+    s.wait_effect_end(sven, Ef::BERSERKERS_CALL);
+    // Control: he hits Axe once or twice while called.
+    s.observe_damage_since(called, axe)
+        .by_attack()
+        .assert_in(Interval::data("1 or 2 hits of 41..=54", 41..=108));
+    s.advance(200.ms());
+    let freed = s.checkpoint();
+    s.advance(3.s());
+    s.observe_damage_since(freed, axe)
+        .by_attack()
+        .assert_in(Interval::data("2 hits of 67..=84", 134..=168));
+}

@@ -487,3 +487,31 @@ fn culling_blade_executes_through_ready_aeon_disk_without_triggering_it() {
         .cooldown
         .assert_eq(Duration::ZERO);
 }
+
+/// A cast on a target who runs away begins from further off on live, the further the faster he runs:
+/// Culling Blade from 193 off one who stands, 247 at 200 speed, 309 at 280 and 342 at 330. dotaoss
+/// closes in to 198, inside its range and the target's hull, however fast he runs.
+#[test]
+#[ignore = "pv3 RED: a cast begins no further off for a target who runs away: 1.9 s into the chase live's Axe has cast Culling Blade (502 mana left), dotaoss's is still running (651)"]
+fn culling_blade_begins_from_further_off_a_target_who_runs_away() {
+    let (mut s, [axe, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(20)
+            .learn(Ab::CULLING_BLADE, 3)
+            .item("item_travel_boots"),
+        Seat::dire(HeroId::PUDGE).east(350).level(20),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(pudge).move_to(arena_east(2500));
+    s.advance(400.ms());
+    s.hero(axe).cast_on(Ab::CULLING_BLADE, pudge);
+    s.advance(1.s());
+    // Control: a second in, both are still running.
+    s.observe(axe).mana.assert_eq(651);
+    s.advance(900.ms());
+    s.observe(axe)
+        .mana
+        .assert_in(Interval::data("651 less Culling Blade's 150", 500..=505));
+}

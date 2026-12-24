@@ -325,3 +325,33 @@ fn silver_edge_first_swing_falls_an_attack_point_after_the_order() {
         .has_effect(Ef::SILVER_EDGE_INVIS)
         .assert_false();
 }
+
+/// For the 0.3 s of the fade nothing calls Shadow Walk off: a spell cast in it goes off, and the
+/// invisibility still comes.
+#[test]
+#[ignore = "pv3 RED: a spell cast while Silver Edge fades calls the invisibility off: half a second later live reads invisible, dotaoss visible"]
+fn silver_edge_fades_out_through_a_spell() {
+    let (mut s, [ember, _]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(10)
+            .learn(Ab::FLAME_GUARD, 1)
+            .item("item_silver_edge"),
+        Seat::dire(HeroId::PUDGE).east(900).level(10),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(ember).use_item("item_silver_edge").until_cast();
+    s.advance(500.ms());
+    s.observe(ember).invisible.assert_true();
+    s.hero(ember).cast(Ab::FLAME_GUARD).until_cast();
+    s.advance(500.ms());
+    // Control: once he has faded, the same spell gives him away.
+    s.observe(ember).invisible.assert_false();
+    s.hero(ember).refresh_hero(true, true);
+    s.hero(ember).use_item("item_silver_edge").until_cast();
+    s.hero(ember).cast(Ab::FLAME_GUARD).until_cast();
+    s.advance(500.ms());
+    s.observe(ember).has_effect(Ef::FLAME_GUARD).assert_true();
+    s.observe(ember).invisible.assert_true();
+}

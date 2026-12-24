@@ -449,3 +449,26 @@ fn dotaoss_bug_tusk_snowball_sets_debuff_immune_and_muted_not_invisible() {
     obs.muted.assert_true();
     obs.invisible.assert_false();
 }
+
+/// Out of the ball Tusk goes on to attack whom it was rolled at, his own attacks off or not.
+#[test]
+#[ignore = "pv3 RED: Tusk does not go on to attack the Snowball's target: 1.8 s after the launch live has him land one hit of 94, dotaoss none"]
+fn tusk_attacks_the_snowballs_target_when_he_comes_out() {
+    let (mut s, [tusk, pudge]) = arena_passive([
+        me().level(18).learn(Ab::SNOWBALL, 4),
+        target_pudge(700).item("item_heart"),
+    ]);
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(tusk).cast_on(Ab::SNOWBALL, pudge).until_cast();
+    s.advance(200.ms());
+    s.hero(tusk).cast(Ab::LAUNCH_SNOWBALL);
+    s.advance(1.8.s());
+    // Control: the ball has hit.
+    s.observe_damage_since(mark, pudge)
+        .by_ability(Ab::SNOWBALL)
+        .assert_in(Interval::data("260 * 0.73", 189..=190));
+    s.observe_damage_since(mark, pudge)
+        .by_attack()
+        .assert_in(Interval::data("one hit", 90..=112));
+}

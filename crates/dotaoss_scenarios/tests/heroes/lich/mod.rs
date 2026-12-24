@@ -1615,3 +1615,65 @@ fn lich_chain_frost_linger_skips_invisible_enemy() {
 }
 
 mod legacy_non_vscript;
+
+#[test]
+#[ignore = "pv3 RED: an Ice Spire raised on a hero shoves him: Pudge stays at 400 on live and is moved 63 units in dotaoss"]
+fn ice_spire_does_not_shove_the_hero_it_is_raised_on() {
+    let (mut s, [lich, pudge]) = TestServer::arena([
+        Seat::rad(Hero::LICH).level(10).shard(),
+        Seat::dire(Hero::PUDGE).east(400).level(20),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(lich)
+        .cast_on(Ab::ICE_SPIRE, arena_east(400))
+        .until_cast();
+    // Control: the spire is up.
+    let _spire = s.summoned(lich, Ab::ICE_SPIRE, "npc_dota_lich_ice_spire", 0);
+    s.advance(1.s());
+    s.observe(pudge).pos.assert_eq(arena_east(400));
+}
+
+/// A bounce over 450 units takes live 21.3 to 21.7 ticks: what is left of a tick when it lands counts
+/// towards the next one. dotaoss drops it and takes 21 for every one, so forty bounces on it is 12
+/// ticks ahead or more; the reading falls half way between.
+#[test]
+#[ignore = "pv3 RED: Chain Frost loses the rest of a tick at every bounce: 28.5 s after the cast live has hit its first target 20 times for 8529, dotaoss 21 times for 9239"]
+fn chain_frost_keeps_the_rest_of_a_tick_at_every_bounce() {
+    let (mut s, [lich, first, second]) = TestServer::arena([
+        Seat::rad(Hero::LICH)
+            .level(25)
+            .learn(Ab::CHAIN_FROST, 1)
+            .talent(TalentSlot::of::<6>()),
+        Seat::dire(Hero::PUDGE)
+            .east(400)
+            .level(25)
+            .items([Item::HEART; 4]),
+        Seat::dire(Hero::PUDGE)
+            .at(arena_offset(400, 450))
+            .level(25)
+            .items([Item::HEART; 4]),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    let mark = s.checkpoint();
+    s.hero(lich).cast_on(Ab::CHAIN_FROST, first).until_cast();
+    s.advance(1.s());
+    // Control: one hit so far.
+    s.observe_damage_since(mark, first)
+        .by_ability(Ab::CHAIN_FROST)
+        .assert_in(Interval::data("250 less Pudge's 32 %", 168..=170));
+    for wait in [13.s(), 14533.ms()] {
+        s.hero(first).set_pools(100, 100);
+        s.hero(second).set_pools(100, 100);
+        s.advance(wait);
+    }
+    s.observe_damage_since(mark, first)
+        .by_ability(Ab::CHAIN_FROST)
+        .assert_in(Interval::data(
+            "20 hits of 250 and 40 more each time, less 32 %",
+            8519..=8539,
+        ));
+}

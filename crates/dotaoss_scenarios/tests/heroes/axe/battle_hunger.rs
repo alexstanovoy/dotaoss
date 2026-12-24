@@ -405,3 +405,30 @@ fn battle_hunger_duration_ignores_status_resistance() {
     s.advance(1.9.s());
     s.observe(sven).has_effect(Ef::BATTLE_HUNGER).assert_false();
 }
+
+/// A walk ordered in a cast point waits on live until the cast's backswing is over, 16 ticks for
+/// every spell tried; ordered in the backswing itself it starts at once and cuts it short.
+#[test]
+#[ignore = "pv3 RED: a walk ordered in a cast point starts as soon as the spell is off: 14 ticks after the order live's Axe has not moved, dotaoss's is 105 units on"]
+fn a_walk_ordered_in_a_cast_point_waits_for_the_backswing() {
+    let (mut s, [axe, sven]) = axe_passive_vs_sven(7, &[(Ab::BATTLE_HUNGER, 4)], 850);
+    s.advance(300.ms());
+    s.hero(axe).cast_on(Ab::BATTLE_HUNGER, sven).until_cast();
+    s.hero(axe).move_to(arena_east(1500));
+    s.advance(330.ms());
+    // Control: ordered after the cast it starts at once: 10 ticks of 10.5 units.
+    s.observe(axe).pos.assert_within(
+        arena_east(105),
+        Interval::data("a tick or two either way", fx(0)..=fx(22)),
+    );
+    s.hero(axe).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(sven).dispel(true, false);
+    s.advance(300.ms());
+    s.hero(axe).cast_on(Ab::BATTLE_HUNGER, sven);
+    s.advance(132.ms());
+    s.hero(axe).move_to(arena_east(1500));
+    s.advance(462.ms());
+    // Control: the order has not called the cast off.
+    s.observe(sven).has_effect(Ef::BATTLE_HUNGER).assert_true();
+    s.observe(axe).pos.assert_eq(ARENA_WEST);
+}

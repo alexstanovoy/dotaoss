@@ -509,3 +509,26 @@ fn death_ward_scepter_no_lifesteal_matches_live_7029() {
         10..=22,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: a walk ordered inside Voodoo Switcheroo is kept: 3 s after the cast live's Witch Doctor still stands where he cast it, dotaoss's is 260 units on"]
+fn a_walk_ordered_inside_voodoo_switcheroo_is_lost() {
+    let (mut s, [doctor, _]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(20)
+            .max_abilities()
+            .shard(),
+        Seat::dire(HeroId::PUDGE).east(280).level(20),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(doctor).cast(Ab::VOODOO_SWITCHEROO).until_cast();
+    s.advance(1.s());
+    // Control: he is gone from the field.
+    s.observe(doctor).invulnerable.assert_true();
+    s.hero(doctor).move_to(arena_east(-1000));
+    s.advance(2.3.s());
+    s.observe(doctor).invulnerable.assert_false();
+    s.observe(doctor).pos.assert_eq(arena_east(0));
+}

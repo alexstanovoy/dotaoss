@@ -372,3 +372,27 @@ fn electric_vortex_silenced_cast_rejected() {
         .try_cast_on(Ab::ELECTRIC_VORTEX, foe)
         .expect_any_rejected();
 }
+
+/// Whom the Vortex pulls all the way in is set down beside Storm Spirit, who stays where he stood.
+#[test]
+#[ignore = "pv3 RED: the victim of Electric Vortex shoves Storm Spirit aside when it lets go: he is still at 0 on live and 27 units off in dotaoss"]
+fn electric_vortex_does_not_shove_storm_spirit() {
+    let (mut s, [storm, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(20)
+            .learn(Ab::ELECTRIC_VORTEX, 4),
+        Seat::dire(HeroId::PUDGE).east(280).level(20),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(storm)
+        .cast_on(Ab::ELECTRIC_VORTEX, pudge)
+        .until_cast();
+    s.advance(1.8.s());
+    // Control: pulled in, still held.
+    s.observe(pudge).stunned.assert_true();
+    s.observe(storm).pos.assert_eq(ARENA_WEST);
+    s.advance(1.s());
+    s.observe(storm).pos.assert_eq(ARENA_WEST);
+}

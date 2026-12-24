@@ -234,3 +234,26 @@ fn nether_swap_ranks_range_dmg_talents_bkb_barrier_linkens_lotus_and_tp_interrup
         Interval::data("Nether Swap interrupted enemy TP Scroll", fx(0)..=fx(80)),
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Nether Swap leaves its victim walking: 1.5 s later live's Pudge still stands where she stood, dotaoss's is 420 units on his way"]
+fn nether_swap_stops_a_victim_who_walks() {
+    let (mut s, [vengeful, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::VENGEFUL_SPIRIT)
+            .level(20)
+            .learn(Ab::NETHER_SWAP, 3),
+        Seat::dire(HeroId::PUDGE).east(600),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(pudge).move_to(arena_offset(600, 1500));
+    s.advance(300.ms());
+    s.hero(vengeful)
+        .cast_on(Ab::NETHER_SWAP, pudge)
+        .until_cast();
+    // Control: he stands where she stood.
+    s.observe(pudge).pos.assert_eq(ARENA_WEST);
+    s.advance(1.5.s());
+    s.observe(pudge).pos.assert_eq(ARENA_WEST);
+}

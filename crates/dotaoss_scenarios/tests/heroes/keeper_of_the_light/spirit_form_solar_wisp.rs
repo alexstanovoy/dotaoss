@@ -439,3 +439,25 @@ fn dotaoss_bug_will_o_wisp_limits_movement_speed_during_hypnosis() {
     s.advance(100.ms());
     s.observe(foe).move_speed.assert_eq(fixed!(60));
 }
+
+/// The wisp holds the body and gives it no other state: live reads whom it draws as neither
+/// silenced, muted nor disarmed.
+#[test]
+#[ignore = "pv3 RED: Will-O-Wisp silences whom it draws: 0.2 s into its light live reads silenced false, dotaoss true"]
+fn will_o_wisp_does_not_silence_whom_it_draws() {
+    let (mut s, [kotl, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT).level(18).scepter(),
+        Seat::dire(HeroId::PUDGE).east(400),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(kotl)
+        .cast_on(Ab::WILL_O_WISP, arena_east(200))
+        .until_cast();
+    s.wait_effect(pudge, Ef::WILL_O_WISP);
+    s.advance(200.ms());
+    // Control: he is drawn.
+    s.observe(pudge).phased.assert_true();
+    s.observe(pudge).silenced.assert_false();
+}

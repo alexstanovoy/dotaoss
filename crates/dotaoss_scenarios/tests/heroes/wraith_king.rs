@@ -269,6 +269,30 @@ fn wraith_delay_leaves_wraith_king_open_to_other_unit_spells() {
     s.observe(wk).has_effect(Ef::BATTLE_HUNGER).assert_true();
 }
 
+/// While he stands in Wraith Delay the Reincarnation he has not learned counts down what is left of it.
+#[test]
+#[ignore = "pv3 RED: Reincarnation's icon tells nothing of Wraith Delay: 1 s into a delay of 4.6 s live reads 3.6 s on it, dotaoss 0"]
+fn wraith_delay_counts_down_on_reincarnation() {
+    let (mut s, [axe, wk]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).level(18),
+        Seat::dire(HeroId::WRAITH_KING).east(150).level(6),
+    ])
+    .passive()
+    .build();
+    s.hero(axe).hit(wk, 50_000, Dk::Pure);
+    s.wait_effect(wk, Ef::WRAITH_DELAY);
+    s.advance(1.s());
+    // Control: he is still in it.
+    s.observe(wk).has_effect(Ef::WRAITH_DELAY).assert_true();
+    s.observe(wk)
+        .ability(Ab::REINCARNATION)
+        .cooldown
+        .assert_in(Interval::data(
+            "4.6 s less the second since",
+            3.4.s()..=3.7.s(),
+        ));
+}
+
 // =============================================================================
 // Section B: Wraithfire Blast — Ranks, Talents, Dispel, Disjoint, Linken's/Lotus, BKB, TP
 // =============================================================================

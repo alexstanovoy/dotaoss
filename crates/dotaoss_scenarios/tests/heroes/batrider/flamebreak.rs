@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::{axe_l1_bkb_magic, axe_l1_magic, bat_passive_vs_axe};
 use dotaoss_scenarios::helpers::fx;
@@ -361,4 +361,30 @@ fn dotaoss_bug_flamebreak_knockback_does_not_stun() {
         .until_damage_on(axe);
     s.advance(100.ms());
     s.observe(axe).stunned.assert_false();
+}
+
+/// The push runs from the middle of the blast, so it has no way to go for one who stands on it.
+#[test]
+#[ignore = "pv3 RED: Flamebreak pushes a target who stands exactly where it lands: he stays at 700 on live, dotaoss throws him 250 units"]
+fn flamebreak_does_not_push_a_target_on_the_very_spot_it_lands() {
+    let (mut s, [batrider, middle, beside]) = TestServer::arena([
+        Seat::rad(HeroId::BATRIDER)
+            .level(10)
+            .learn(Ab::FLAMEBREAK, 4),
+        Seat::dire(HeroId::PUDGE).east(700),
+        Seat::dire(HeroId::SVEN).at(arena_offset(700, 200)),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(batrider)
+        .cast_on(Ab::FLAMEBREAK, arena_east(700))
+        .until_cast();
+    s.advance(1.5.s());
+    // Control: the one beside it is pushed its 250 units.
+    s.observe(beside).pos.assert_within(
+        arena_offset(700, 450),
+        Interval::data("the whole push", fx(0)..=fx(1)),
+    );
+    s.observe(middle).pos.assert_eq(arena_east(700));
 }

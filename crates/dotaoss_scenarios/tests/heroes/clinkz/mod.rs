@@ -1554,3 +1554,31 @@ fn clinkz_strafe_mid_tp_scroll_is_dropped_and_tp_completes() {
 }
 
 mod legacy_non_vscript;
+
+#[test]
+#[ignore = "pv3 RED: a Burning Army archer raised on a hero shoves him: Pudge stays at 280 on live and is moved 45 units in dotaoss"]
+fn burning_army_archers_do_not_shove_the_hero_they_are_raised_on() {
+    let (mut s, [clinkz, pudge]) = TestServer::arena([
+        Seat::rad(Hero::CLINKZ).level(20).scepter(),
+        Seat::dire(Hero::PUDGE)
+            .east(280)
+            .level(25)
+            .items([Item::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.hero(clinkz)
+        .cast_vector(Ab::BURNING_ARMY, arena_east(280), arena_east(1180))
+        .until_cast();
+    s.advance(1.s());
+    // Control: the archers are up, 0.1 s apart.
+    s.observe(clinkz)
+        .ability(Ab::BURNING_ARMY)
+        .cooldown
+        .assert_in(Interval::data(
+            "70 s less the second since",
+            68.8.s()..=69.2.s(),
+        ));
+    s.observe(pudge).pos.assert_eq(arena_east(280));
+}
