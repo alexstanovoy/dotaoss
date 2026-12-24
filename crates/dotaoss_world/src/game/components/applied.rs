@@ -45,14 +45,19 @@ pub enum AppliedOrigin {
 pub struct AppliedModifiers(Vec<AppliedModifier>);
 
 impl AppliedModifiers {
-    /// Adds one entry. A unit can carry every setup rule and one cheat, no
-    /// more: another is left out, and the answer is `false`.
-    pub fn push(&mut self, applied: AppliedModifier) -> bool {
-        let room = self.0.len() < MAX_APPLIED_MODIFIERS_PER_UNIT;
-        debug_assert!(
-            room,
+    /// Adds one entry. Panics past the bound: a unit can carry every setup
+    /// rule and one cheat, no more.
+    pub fn push(&mut self, applied: AppliedModifier) {
+        assert!(
+            self.try_push(applied),
             "a unit may carry at most {MAX_APPLIED_MODIFIERS_PER_UNIT} applied modifiers"
         );
+    }
+
+    /// Adds one entry if there is room for it, and answers whether there was.
+    #[must_use]
+    pub(crate) fn try_push(&mut self, applied: AppliedModifier) -> bool {
+        let room = self.0.len() < MAX_APPLIED_MODIFIERS_PER_UNIT;
         if room {
             self.0.push(applied);
         }

@@ -3,7 +3,7 @@
 use dotaoss_core::{ModifierKind, UnitDef, UseSpec, item_def, rules};
 use dotaoss_proto::{Inflictor, ItemId, Target, Team, UnitKind, Vec2};
 
-use crate::game::{Entity, ItemStack, World};
+use crate::game::{Drift, Entity, ItemStack, World};
 
 /// Patch 7.40: allied ward double-click protection radius (units) and window (1.0s).
 const WARD_DOUBLE_CLICK_RADIUS: i32 = 300;
@@ -129,19 +129,34 @@ impl World {
         else {
             return false;
         };
-        if !self.stand_ward(user, target, (ward, units[0].unit()), ticks, range) {
-            return false;
-        }
         let holder = self.item_charge_holder(user, slot);
-        let spent = self
-            .inventory
-            .get_mut(holder)
-            .and_then(|bag| bag.slot_mut(slot))
+        let spent = self.spend_dispensed(holder, slot);
+        let Some(whole) = self.heed(spent) else {
+            return false;
+        };
+        let stands = self.stand_ward(user, target, (ward, units[0].unit()), ticks, range);
+        if !stands && let Some(held) = self.dispenser_slot(holder, slot) {
+            *held = Some(whole);
+        }
+        if stands {
+            self.sync_mirrored_inventories();
+        }
+        stands
+    }
+
+    fn dispenser_slot(&mut self, holder: Entity, slot: usize) -> Option<&mut Option<ItemStack>> {
+        self.inventory.get_mut(holder)?.slot_mut(slot)
+    }
+
+    /// Takes the ward it plants next out of the Ward Dispenser in a slot, and answers what the
+    /// slot held before.
+    fn spend_dispensed(&mut self, holder: Entity, slot: usize) -> Result<ItemStack, Drift> {
+        let held = self
+            .dispenser_slot(holder, slot)
             .and_then(Option::as_mut)
-            .map_or(Ok(()), ItemStack::spend_ward);
-        self.heed(spent);
-        self.sync_mirrored_inventories();
-        true
+            .ok_or(Drift::new("the Ward Dispenser to plant from left its slot"))?;
+        let whole = *held;
+        held.spend_ward().map(|()| whole)
     }
 
     /// Switches the kind of ward the Ward Dispenser in a slot plants next.

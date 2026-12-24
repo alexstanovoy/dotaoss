@@ -141,7 +141,7 @@ impl World {
             return;
         };
         let team = self.team.get(entity).copied();
-        let mut applied = self.applied.remove(entity).unwrap_or_default();
+        let mut applied = self.applied.get(entity).cloned().unwrap_or_default();
         applied.retain(|held| held.origin != AppliedOrigin::Setup);
         let mut fits = true;
         for (at, rule) in self.spawn_modifiers.iter().enumerate() {
@@ -149,7 +149,7 @@ impl World {
                 panic!("spawn modifier {at} was applied without being checked: {error}");
             }
             if rule.select.takes(def.kind, team) {
-                fits &= applied.push(AppliedModifier {
+                fits &= applied.try_push(AppliedModifier {
                     spec: rule.spec,
                     ticks_left: rule.duration.ticks_left(),
                     origin: AppliedOrigin::Setup,
@@ -160,11 +160,11 @@ impl World {
             self.note_drift(Drift::new(
                 "a unit carries more applied modifiers than it may",
             ));
+        } else if applied.is_empty() {
+            self.applied.remove(entity);
+        } else {
+            self.applied.insert(entity, applied);
         }
-        if applied.is_empty() {
-            return;
-        }
-        self.applied.insert(entity, applied);
     }
 
     /// Puts the trusted match-setup modifiers on every unit already standing.

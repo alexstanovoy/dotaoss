@@ -1472,6 +1472,20 @@ pub(crate) const fn is_conditional_linked_slot(id: AbilityId) -> bool {
 }
 
 #[cfg(test)]
+impl AbilityDraftSession {
+    /// Takes every hero and ability of the pool, for nobody's kit.
+    pub(crate) fn test_take_all(&mut self) {
+        let taken = Some(SlotId::of::<0>());
+        for hero in &mut self.pool.heroes {
+            hero.taken_by = taken;
+        }
+        for ability in &mut self.pool.abilities {
+            ability.taken_by = taken;
+        }
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn test_empty_seat(slot: SlotId, team: Team) -> SeatDraftState {
     SeatDraftState {
         slot,

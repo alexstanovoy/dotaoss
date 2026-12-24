@@ -24,6 +24,13 @@ pub(crate) struct PurchasePlan {
     pub(crate) berths: Result<Vec<Berth>, RejectReason>,
 }
 
+/// All that handing a purchase over may change, as it stood before.
+struct PurchaseStorage {
+    upgrades: dotaoss_proto::HeroUpgrades,
+    stash: Inventory,
+    carried: [Option<(Entity, Inventory)>; 2],
+}
+
 #[derive(Clone, Copy)]
 enum SaleShelf {
     Stash(usize),
@@ -934,33 +941,17 @@ impl World {
         let Some(plan) = self.plan_purchase(index, item) else {
             return false;
         };
-        let Ok(berths) = plan.berths else {
+        if plan.berths.is_err() {
             return false;
-        };
+        }
         if plan.parts.is_empty() || !self.purchase_in_stock(self.seats[index].team, &plan.parts) {
             return false;
         }
         if self.seats[index].gold < plan.cost {
             return false;
         }
-        let Some(stacks) = plan
-            .parts
-            .iter()
-            .map(|part| ItemStack::bought(*part, slot, self.tick))
-            .collect::<Option<Vec<_>>>()
-        else {
-            return false;
-        };
-        // Paid for before it is handed over, so that no drift hands out what nobody paid for.
-        let delivered = self
-            .pay_for_purchase(index, plan.cost, &plan.parts)
-            .and_then(|()| {
-                stacks
-                    .into_iter()
-                    .zip(berths)
-                    .try_for_each(|(bought, berth)| self.place_purchase(index, berth, bought))
-            });
-        if self.heed(delivered).is_none() {
+        let bought = self.carry_out_purchase(index, &plan);
+        if self.heed(bought).is_none() {
             return false;
         }
         let seat = &self.seats[index];
@@ -971,6 +962,61 @@ impl World {
             source_told_to: EventVisibility::Everyone,
         });
         true
+    }
+
+    /// Hands over the parts of a planned purchase and takes the pay for them. When any of it
+    /// drifts, none of it is done: what was handed over by then is taken back.
+    pub(crate) fn carry_out_purchase(
+        &mut self,
+        index: usize,
+        plan: &PurchasePlan,
+    ) -> Result<(), Drift> {
+        let before = self
+            .purchase_storage(index)
+            .ok_or(Drift::new("a purchase is for no seat of the match"))?;
+        let bought = self
+            .hand_over_purchase(index, plan)
+            .and_then(|()| self.pay_for_purchase(index, plan.cost, &plan.parts));
+        if bought.is_err() {
+            self.restore_purchase_storage(index, before);
+        }
+        bought
+    }
+
+    fn hand_over_purchase(&mut self, index: usize, plan: &PurchasePlan) -> Result<(), Drift> {
+        let (Some(owner), Ok(berths)) = (self.seats.get(index).map(|seat| seat.slot), &plan.berths)
+        else {
+            return Err(Drift::new("a purchase no shop takes is carried out"));
+        };
+        if berths.len() != plan.parts.len() {
+            return Err(Drift::new("a part of a purchase has no berth"));
+        }
+        for (part, berth) in plan.parts.iter().zip(berths) {
+            let bought = ItemStack::bought(*part, owner, self.tick)
+                .ok_or(Drift::new("a part of a purchase is no item"))?;
+            self.place_purchase(index, *berth, bought)?;
+        }
+        Ok(())
+    }
+
+    fn purchase_storage(&self, index: usize) -> Option<PurchaseStorage> {
+        let seat = self.seats.get(index)?;
+        let carried = |unit: Option<Entity>| Some((unit?, self.inventory.get(unit?)?.clone()));
+        Some(PurchaseStorage {
+            upgrades: seat.upgrades,
+            stash: seat.stash.clone(),
+            carried: [carried(seat.unit), carried(seat.courier)],
+        })
+    }
+
+    fn restore_purchase_storage(&mut self, index: usize, before: PurchaseStorage) {
+        if let Some(seat) = self.seats.get_mut(index) {
+            seat.upgrades = before.upgrades;
+            seat.stash = before.stash;
+        }
+        for (unit, bag) in before.carried.into_iter().flatten() {
+            self.inventory.insert(unit, bag);
+        }
     }
 
     /// Puts a part of a purchase where its plan has it.
@@ -985,7 +1031,9 @@ impl World {
                 bought.charges > 0 && h.merge_room(&bought, combine) >= bought.charges
             })
         };
-        let seat = &mut self.seats[index];
+        let Some(seat) = self.seats.get_mut(index) else {
+            return Err(Drift::new("a purchase is for no seat of the match"));
+        };
         let carrier = match berth {
             Berth::Consumed => {
                 let granted = item_def(bought.id)
@@ -1174,10 +1222,21 @@ impl World {
         })
     }
 
-    /// Pays for the parts of a planned purchase and takes them off the shelf.
-    fn pay_for_purchase(&mut self, seat: usize, price: i32, parts: &[ItemId]) -> Result<(), Drift> {
-        self.seats[seat].spend_gold(price)?;
-        let team = self.seats[seat].team;
+    /// Pays for `parts` and takes them off the shelf, or does neither.
+    pub(crate) fn pay_for_purchase(
+        &mut self,
+        index: usize,
+        price: i32,
+        parts: &[ItemId],
+    ) -> Result<(), Drift> {
+        let Some(team) = self.seats.get(index).map(|seat| seat.team) else {
+            return Err(Drift::new("a purchase is for no seat of the match"));
+        };
+        if !self.purchase_in_stock(team, parts) {
+            return Err(Drift::new("a purchase takes from an empty shelf"));
+        }
+        self.seats[index].spend_gold(price)?;
+        // The shelves hold every part, so none of these is refused.
         parts
             .iter()
             .try_for_each(|part| self.take_from_stock(team, *part))
@@ -2073,15 +2132,18 @@ impl World {
 
     /// Merges a scroll stack from one of a seat's slots into its hero's town
     /// portal slot, whole or not at all.
-    fn stow_scroll(&mut self, unit: Entity, seat: usize, from: usize) -> bool {
-        let Some(mut moved) = self.take_slot(unit, seat, from) else {
-            return false;
-        };
-        if !moved.is_scroll() {
-            self.put_slot(unit, seat, from, Some(moved));
+    pub(crate) fn stow_scroll(&mut self, unit: Entity, seat: usize, from: usize) -> bool {
+        let held = self
+            .seats
+            .get(seat)
+            .and_then(|seat| self.stack_at(unit, seat, from));
+        if held.is_some_and(|held| !held.is_scroll()) {
             self.note_drift(Drift::new("a stack for the town portal slot is no scroll"));
             return false;
         }
+        let Some(mut moved) = held.and_then(|_| self.take_slot(unit, seat, from)) else {
+            return false;
+        };
         let residence = moved.backpack;
         moved.backpack.leave();
         let taken = self

@@ -395,6 +395,14 @@ fn resolve_hero_pool(
 }
 
 impl ActiveDraft {
+    #[cfg(test)]
+    pub(crate) fn test_ability_session(&mut self) -> &mut AbilityDraftSession {
+        match &mut self.stage {
+            Stage::Drafting(ModeState::AbilityDraft(ad)) => &mut ad.session,
+            stage => panic!("no Ability Draft under way: {stage:?}"),
+        }
+    }
+
     pub(crate) fn new_all_pick(
         timings: &AllPickTimings,
         secrets: &MatchSecrets,

@@ -128,7 +128,7 @@ impl World {
                     // Replaces only what a cheat put there before.
                     let mut applied = self.applied.remove(mark).unwrap_or_default();
                     applied.retain(|held| held.origin != AppliedOrigin::Cheat);
-                    let fits = applied.push(AppliedModifier {
+                    let fits = applied.try_push(AppliedModifier {
                         spec: spec.get(),
                         ticks_left: Some(ticks.count()),
                         origin: AppliedOrigin::Cheat,
@@ -1173,17 +1173,21 @@ impl World {
     /// unit it drives taken off the map with nothing done on their death. The seats after it
     /// close up, and what remembered it by place forgets it.
     pub(crate) fn remove_created_seat(&mut self, index: usize) {
-        if !self.seats[index].created {
-            self.note_drift(Drift::new("a seat no cheat created is to be removed"));
+        let created = self
+            .seats
+            .get(index)
+            .filter(|seat| seat.created)
+            .map(|seat| (seat.slot, seat.unit))
+            .ok_or(Drift::new("a seat no cheat created is to be removed"));
+        let Some((slot, unit)) = self.heed(created) else {
             return;
-        }
-        let slot = self.seats[index].slot;
+        };
         let mut driven: Vec<Entity> = self
             .entities
             .iter()
             .filter(|&entity| self.owner.get(entity) == Some(&slot))
             .collect();
-        if let Some(hero) = self.seats[index].unit
+        if let Some(hero) = unit
             && !driven.contains(&hero)
         {
             driven.push(hero);

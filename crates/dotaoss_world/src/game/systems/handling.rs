@@ -71,9 +71,9 @@ impl World {
         at: usize,
     ) -> Result<usize, dotaoss_proto::RejectReason> {
         let seat = self.stash_ejection_seat(slot, at)?;
-        let held = self.seats[seat]
-            .stash
-            .slot(at - BAG_SLOTS)
+        let held = at
+            .checked_sub(BAG_SLOTS)
+            .and_then(|at| self.seats[seat].stash.slot(at))
             .copied()
             .flatten();
         dotaoss_core::stash_ejection_refusal(at, held.map(Into::into))?;
@@ -89,9 +89,9 @@ impl World {
         let landing = hero
             .and_then(|unit| self.open_landing_for(unit, home))
             .unwrap_or(home);
-        let taken = self.seats[seat]
-            .stash
-            .slot_mut(at - BAG_SLOTS)
+        let taken = at
+            .checked_sub(BAG_SLOTS)
+            .and_then(|at| self.seats[seat].stash.slot_mut(at))
             .and_then(Option::take)
             .ok_or(Drift::new("the stack to eject left the stash"));
         let Some(stack) = self.heed(taken) else {
@@ -289,23 +289,42 @@ impl World {
         {
             return true;
         }
-        // A refused give must not end the sender's current backpack residence, so
-        // the stack leaves the sender's bag once the recipient's has it.
-        let received = self
-            .inventory
-            .get_mut(to)
-            .is_some_and(|bag| bag.receive(handed));
-        let given = if received {
-            self.take_from_bag(unit, slot)
-                .map(drop)
-                .ok_or(Drift::new("the stack handed over left its slot"))
-        } else {
-            Err(Drift::new(
-                "a bag with room for a stack handed over refused it",
-            ))
-        };
+        let given = self.pass_stack((unit, slot), to, handed);
         self.heed(given);
         true
+    }
+
+    /// Moves a stack out of a slot into another bag, where it arrives as `handed`. A bag that
+    /// refuses it leaves the slot as it was, its stay in a backpack included.
+    pub(crate) fn pass_stack(
+        &mut self,
+        (unit, slot): (Entity, usize),
+        to: Entity,
+        handed: ItemStack,
+    ) -> Result<(), Drift> {
+        let kept = self
+            .inventory
+            .get_mut(unit)
+            .and_then(|bag| bag.slot_mut(slot))
+            .and_then(Option::take)
+            .ok_or(Drift::new("the stack handed over left its slot"))?;
+        if self
+            .inventory
+            .get_mut(to)
+            .is_some_and(|bag| bag.receive(handed))
+        {
+            return Ok(());
+        }
+        if let Some(held) = self
+            .inventory
+            .get_mut(unit)
+            .and_then(|bag| bag.slot_mut(slot))
+        {
+            *held = Some(kept);
+        }
+        Err(Drift::new(
+            "a bag with room for a stack handed over refused it",
+        ))
     }
 
     /// Walks a unit over to a ground item and takes it into the first free

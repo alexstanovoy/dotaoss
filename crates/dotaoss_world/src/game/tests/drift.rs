@@ -4,8 +4,8 @@
 use dotaoss_core::rules::{MAX_ORDER_DELAY_TICKS, MAX_ORDERS_PER_TICK};
 use dotaoss_core::{Berth, GoldRange, rules};
 use dotaoss_proto::{
-    AbilityId, Cheat, EntityId, HeroId, ItemId, NavTarget, NeutralId, Order, QueueMode,
-    RejectReason, SeatOrder, SlotId, TalentSlot, Target, Team, UnitKind, Vec2,
+    AbilityId, Cheat, EntityId, HeroId, ItemId, ModifierSpec, ModifierTicks, NavTarget, NeutralId,
+    Order, QueueMode, RejectReason, SeatOrder, SlotId, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use serde::de::DeserializeOwned;
 
@@ -14,8 +14,9 @@ use super::support::{
     spawn_creep,
 };
 use crate::game::{
-    Command, DelayLine, Entity, Inventory, OrderDelay, OrderQueue, Queued, ResolvedOrder, Seat,
-    SolarDay, Teleport, World, wire_id,
+    AppliedModifier, AppliedModifiers, AppliedOrigin, Command, DelayLine, Entity, HeroBodyRole,
+    Inventory, InventoryRole, ModifierDuration, OrderDelay, OrderQueue, Queued, ResolvedOrder,
+    Seat, SolarDay, SpawnModifier, SpawnSelector, Teleport, World, wire_id,
 };
 use crate::{Match, MatchCommand, Side};
 
@@ -297,6 +298,90 @@ fn a_purchase_that_cannot_be_paid_for_hands_nothing_out() {
 }
 
 #[test]
+fn a_purchase_with_a_part_that_finds_its_berth_taken_is_undone_whole() {
+    let (mut world, _) = match_hero();
+    world.seats[0].gold = 50_000;
+    let plan = |world: &World, item| world.purchase_plan(SEAT, item).expect("a plan");
+    // The first parts land before the last finds no room.
+    for item in [ItemId::MAGIC_WAND, ItemId::POWER_TREADS] {
+        let mut broken = plan(&world, item);
+        assert!(broken.parts.len() > 1);
+        let berths = broken.berths.as_mut().expect("room for it");
+        // No part of these is an upgrade to consume.
+        *berths.last_mut().expect("a part") = Berth::Consumed;
+        let before = world.hash();
+        assert!(world.carry_out_purchase(0, &broken).is_err());
+        assert_eq!(world.hash(), before, "{item:?}");
+
+        broken.berths.as_mut().expect("room for it").pop();
+        assert!(world.carry_out_purchase(0, &broken).is_err());
+        assert_eq!(world.hash(), before, "{item:?}");
+
+        let sound = plan(&world, item);
+        assert_eq!(world.carry_out_purchase(0, &sound), Ok(()));
+        assert_ne!(world.hash(), before, "{item:?}");
+    }
+}
+
+#[test]
+fn a_purchase_whose_shelf_ran_empty_is_undone_whole() {
+    let (mut world, _) = match_hero();
+    world.seats[0].gold = 50_000;
+    let planned = world.purchase_plan(SEAT, ItemId::OBSERVER_WARD);
+    for shelf in &mut world.shop_stock {
+        shelf.left = 0;
+    }
+    let before = world.hash();
+    assert!(
+        world
+            .carry_out_purchase(0, &planned.expect("a plan"))
+            .is_err()
+    );
+    assert_eq!(world.hash(), before);
+}
+
+#[test]
+fn a_purchase_is_paid_for_and_taken_off_the_shelf_or_neither() {
+    let (mut world, _) = match_hero();
+    world.seats[0].gold = 50_000;
+    let shelf = |world: &mut World, left: u8| {
+        for shelf in &mut world.shop_stock {
+            shelf.left = left;
+        }
+    };
+    shelf(&mut world, 1);
+    let ward = ItemId::OBSERVER_WARD;
+    let before = world.hash();
+    // One on the shelf for two bought, more than the purse holds, and a seat no match has.
+    assert!(world.pay_for_purchase(0, 100, &[ward, ward]).is_err());
+    assert!(world.pay_for_purchase(0, 50_001, &[ward]).is_err());
+    assert!(world.pay_for_purchase(99, 100, &[ward]).is_err());
+    assert_eq!(world.hash(), before);
+    shelf(&mut world, 2);
+    assert_eq!(world.pay_for_purchase(0, 100, &[ward, ward]), Ok(()));
+    assert_eq!(world.seats[0].gold, 49_900);
+}
+
+#[test]
+fn a_spirit_bears_shard_that_cannot_be_paid_for_is_not_given() {
+    let mut fx = bear_fixture();
+    let bear = fx.world.spirit_bear_of(fx.hero).expect("a bear");
+    for shelf in &mut fx.world.shop_stock {
+        shelf.left = 1;
+    }
+    let buy = |world: &mut World| world.buy_bear_shard(SEAT, bear, &mut Vec::new());
+    break_purse(&mut fx.world, 50_000);
+    let before = fx.world.hash();
+    assert!(!buy(&mut fx.world));
+    assert_eq!(fx.world.hash(), before);
+    assert_eq!(fx.world.drifts.count(), 1);
+    fx.world.seats[0].gold += 1;
+    assert!(buy(&mut fx.world));
+    assert!(fx.world.bear_has_shard(bear));
+    assert_eq!(fx.world.drifts.count(), 1);
+}
+
+#[test]
 fn a_part_whose_planned_berth_does_not_take_it_is_put_nowhere() {
     let (mut world, hero) = match_hero();
     let part = fresh_stack(ItemId::TANGO, 3);
@@ -319,6 +404,8 @@ fn a_part_whose_planned_berth_does_not_take_it_is_put_nowhere() {
 
     world.seats[0].unit = None;
     assert!(world.place_purchase(0, Berth::Bag(0), part).is_err());
+    let past = world.seats.len();
+    assert!(world.place_purchase(past, Berth::Stash(0), part).is_err());
 }
 
 #[test]
@@ -407,6 +494,90 @@ fn a_ward_dispenser_plants_only_what_it_holds() {
 }
 
 #[test]
+fn a_ward_is_planted_only_out_of_a_ward_dispenser() {
+    let (mut world, hero) = released();
+    hand_item(&mut world, hero, ItemId::TANGO, 3);
+    let here = Target::Pos(world.pos(hero).expect("on the map"));
+    let before = world.hash();
+    assert!(!world.dispense_ward(hero, 0, here));
+    assert_eq!(world.hash(), before);
+    assert_eq!(world.drifts.count(), 1);
+}
+
+#[test]
+fn a_ward_whose_holder_lost_its_dispenser_is_not_planted() {
+    let mut fx = HeroTestFixture::new(HeroId::MEEPO, 6000);
+    fx.world.drifts.as_released();
+    // A clone uses what its main body holds, and shows a copy of it.
+    let clone = fx
+        .world
+        .spawn_hero(Team::Radiant, fx.mid, SEAT, HeroId::MEEPO);
+    let role = HeroBodyRole::MeepoClone {
+        main: fx.hero,
+        clone_index: 0,
+    };
+    assert!(fx.world.set_hero_body_role(clone, role));
+    let copies = InventoryRole::CloneMirroredCDs;
+    fx.world.inventory_role.insert(clone, copies);
+    hand_item(&mut fx.world, clone, ItemId::WARD_DISPENSER, 1);
+    let here = Target::Pos(fx.mid);
+    let before = fx.world.hash();
+    assert!(!fx.world.dispense_ward(clone, 0, here));
+    assert_eq!(fx.world.hash(), before);
+    assert_eq!(fx.world.drifts.count(), 1);
+}
+
+#[test]
+fn a_ward_that_finds_no_ground_stays_in_its_dispenser() {
+    let (mut world, hero) = match_hero();
+    hand_item(&mut world, hero, ItemId::WARD_DISPENSER, 2);
+    let before = world.hash();
+    assert!(!world.dispense_ward(hero, 0, Target::Pos(Vec2::from_ints(16_000, 16_000))));
+    assert_eq!(world.hash(), before);
+}
+
+#[test]
+fn a_stack_handed_over_is_in_one_bag_whatever_drifts() {
+    let mut fx = HeroTestFixture::new(HeroId::AXE, 6000);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (100, 0));
+    let tango = fresh_stack(ItemId::TANGO, 3);
+    // Out of an empty slot, or one no bag has, nothing arrives.
+    let before = fx.world.hash();
+    for slot in [0, usize::MAX] {
+        let passed = fx.world.pass_stack((fx.hero, slot), ally, tango);
+        assert!(passed.is_err());
+        assert_eq!(fx.world.hash(), before);
+    }
+    // A full bag refuses it, and the giver has it as it was.
+    hand_item(&mut fx.world, fx.hero, ItemId::TANGO, 3);
+    let bag = fx.world.inventory.get_mut(ally).expect("a bag");
+    bag.slots.fill(Some(fresh_stack(ItemId::CLARITY, 1)));
+    let before = fx.world.hash();
+    let passed = fx.world.pass_stack((fx.hero, 0), ally, tango);
+    assert!(passed.is_err());
+    assert_eq!(fx.world.hash(), before);
+
+    let bag = fx.world.inventory.get_mut(ally).expect("a bag");
+    bag.slots[0] = None;
+    assert_eq!(fx.world.pass_stack((fx.hero, 0), ally, tango), Ok(()));
+    assert_eq!(fx.world.held_in_bag(fx.hero, 0), None);
+    assert_eq!(fx.world.held_in_bag(ally, 0), Some(tango));
+}
+
+#[test]
+fn only_a_scroll_goes_to_the_town_portal_slot() {
+    let (mut world, hero) = released();
+    hand_item(&mut world, hero, ItemId::TANGO, 3);
+    let before = world.hash();
+    assert!(!world.stow_scroll(hero, 0, 0));
+    assert_eq!(world.hash(), before);
+    assert_eq!(world.drifts.count(), 1);
+    // Nothing in the slot is no drift.
+    assert!(!world.stow_scroll(hero, 0, 1));
+    assert_eq!(world.drifts.count(), 1);
+}
+
+#[test]
 fn an_ejection_of_an_empty_stash_slot_lays_nothing_down() {
     let (mut world, _) = match_hero();
     for at in 0..=usize::from(u8::MAX) {
@@ -460,8 +631,8 @@ fn a_slot_past_the_ability_book_learns_nothing() {
     assert_eq!(world.hash(), before);
 }
 
-#[test]
-fn a_spirit_bear_that_lost_its_tree_learns_no_talent() {
+/// A Lone Druid of level 25 and the Spirit Bear he called, on a released server.
+fn bear_fixture() -> HeroTestFixture {
     let mut fx = HeroTestFixture::new(HeroId::LONE_DRUID, 6000);
     fx.set_level_and_skills(fx.hero, 25, [0, 0, 0, 1, 0]);
     full_mana(&mut fx.world, fx.hero);
@@ -471,6 +642,72 @@ fn a_spirit_bear_that_lost_its_tree_learns_no_talent() {
     );
     fx.step(20);
     fx.world.drifts.as_released();
+    fx
+}
+
+#[test]
+fn a_spirit_bear_that_has_no_body_leaves_its_bag_with_the_druid() {
+    let mut fx = bear_fixture();
+    let bear = fx.world.spirit_bear_of(fx.hero).expect("a bear");
+    let gone = spawn_creep(&mut fx.world, Team::Radiant, fx.mid);
+    fx.world.despawn(gone);
+    let mut bag = Inventory::empty(crate::game::BAG_SLOTS);
+    bag.slots[2] = Some(fresh_stack(ItemId::TANGO, 3));
+    fx.world.lone_druid.bears[0].bag = Some(bag.clone());
+    let before = fx.world.hash();
+    assert!(fx.world.equip_bear(fx.hero, gone).is_err());
+    assert_eq!(fx.world.hash(), before);
+
+    assert_eq!(fx.world.equip_bear(fx.hero, bear), Ok(()));
+    assert_eq!(fx.world.lone_druid.bears[0].bag, None);
+    assert_eq!(fx.world.held_in_bag(bear, 2), bag.slots[2]);
+}
+
+#[test]
+fn a_unit_full_of_applied_modifiers_takes_no_other() {
+    let full = |origin| {
+        let mut applied = AppliedModifiers::default();
+        let entry = AppliedModifier {
+            spec: ModifierSpec::NOMINAL,
+            ticks_left: None,
+            origin,
+        };
+        while applied.try_push(entry) {}
+        applied
+    };
+    let (mut world, hero) = released();
+    world.cheats = true;
+    let spec = ModifierSpec::NOMINAL;
+    // A cheat takes the place of cheats alone, and a match's setup that of its setup alone.
+    world.applied.insert(hero, full(AppliedOrigin::Setup));
+    let before = world.hash();
+    let cheat = Cheat::ApplyModifier {
+        target: Target::None,
+        spec: spec.try_into().expect("a sound spec"),
+        ticks: ModifierTicks::new(30).expect("a sound span"),
+    };
+    world.cheat(SEAT, Some(hero), cheat, &mut Vec::new());
+    assert_eq!(world.hash(), before);
+    assert_eq!(world.drifts.count(), 1);
+
+    world.spawn_modifiers = vec![SpawnModifier {
+        select: SpawnSelector {
+            team: None,
+            targets: Vec::new(),
+        },
+        spec,
+        duration: ModifierDuration::MatchLong,
+    }];
+    world.applied.insert(hero, full(AppliedOrigin::Cheat));
+    let before = world.hash();
+    world.apply_spawn_modifiers(hero);
+    assert_eq!(world.hash(), before);
+    assert_eq!(world.drifts.count(), 2);
+}
+
+#[test]
+fn a_spirit_bear_that_lost_its_tree_learns_no_talent() {
+    let mut fx = bear_fixture();
     let bear = fx.world.spirit_bear_of(fx.hero).expect("a bear");
     let talent = TalentSlot::new(0).expect("a talent");
     assert!(fx.world.can_learn_talent(bear, talent));
@@ -521,7 +758,8 @@ fn a_hero_no_seat_is_free_for_is_not_created_and_a_players_seat_is_not_removed()
     world.create_hero(HeroId::SVEN, Team::Dire, Vec2::from_ints(7000, 7000));
     assert_eq!(world.drifts.count(), 1);
     world.remove_created_seat(3);
-    assert_eq!(world.drifts.count(), 2);
+    world.remove_created_seat(usize::MAX);
+    assert_eq!(world.drifts.count(), 3);
     assert_eq!(world.hash(), before);
 }
 

@@ -2121,26 +2121,34 @@ mod tests {
         );
     }
 
-    fn all_pick_duel() -> Match {
-        let seats = vec![
+    fn duel_seats() -> Vec<crate::DraftSeat> {
+        vec![
             crate::DraftSeat::player(SlotId::of::<0>(), Team::Radiant),
             crate::DraftSeat::player(SlotId::of::<1>(), Team::Dire),
-        ];
+        ]
+    }
+
+    fn all_pick_duel() -> Match {
+        duel(DraftSetup::AllPick(AllPickTimings {
+            seats: duel_seats(),
+            allowed_heroes: None,
+            same_heroes: true,
+            forced_hero: None,
+            default_hero: None,
+            select_ticks: 30,
+            penalty_ticks: 0,
+            strategy_ticks: 0,
+        }))
+    }
+
+    /// A match of two about to be drafted, on a released server.
+    fn duel(draft: DraftSetup) -> Match {
         let setup = MatchSetup {
             map: DOTA_ID,
             rules: rules_for(DOTA_ID, RulePreset::SoloMid),
             mode: TickMode::Lockstep,
             ack_timeout_ticks: 30,
-            draft: DraftSetup::AllPick(AllPickTimings {
-                seats,
-                allowed_heroes: None,
-                same_heroes: true,
-                forced_hero: None,
-                default_hero: None,
-                select_ticks: 30,
-                penalty_ticks: 0,
-                strategy_ticks: 0,
-            }),
+            draft,
             delays: Vec::new(),
             starting_gold_lost: Vec::new(),
             neutral_items: false,
@@ -2161,6 +2169,27 @@ mod tests {
             gold_lost: Vec::new(),
             cm_draft: None,
         }
+    }
+
+    #[test]
+    fn an_ability_draft_with_nothing_left_to_pick_ends_and_cancels_the_match() {
+        let mut timings = crate::AdTimings::standard(duel_seats());
+        timings.config.pick_timeout_ticks = 1;
+        timings.strategy_ticks = 0;
+        let mut run_dry = duel(DraftSetup::AbilityDraft(timings.clone()));
+        let draft = run_dry.draft.as_deref_mut().expect("a draft");
+        draft.test_ability_session().test_take_all();
+        let mut whole = duel(DraftSetup::AbilityDraft(timings));
+        for _ in 0..20 {
+            run_dry.step();
+            whole.step();
+        }
+        assert!(run_dry.is_cancelled());
+        assert_eq!(run_dry.drifts(), 1);
+        assert!(run_dry.outcome().is_some_and(|end| end.winner.is_none()));
+        assert!(!whole.is_cancelled());
+        assert!(whole.sim_tick().is_some(), "as many turns draft a duel");
+        assert_eq!(whole.drifts(), 0);
     }
 
     #[test]

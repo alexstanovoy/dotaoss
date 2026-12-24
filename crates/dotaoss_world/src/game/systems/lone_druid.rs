@@ -273,9 +273,7 @@ impl World {
             return false;
         };
         let team = self.seats[index].team;
-        let paid = self.seats[index]
-            .spend_gold(cost)
-            .and_then(|()| self.take_from_stock(team, dotaoss_core::SHARD_ITEM));
+        let paid = self.pay_for_purchase(index, cost, &[dotaoss_core::SHARD_ITEM]);
         if self.heed(paid).is_none() {
             return false;
         }
@@ -509,13 +507,9 @@ impl World {
             self.despawn(bear);
             return false;
         }
-        let (bag, stashed_at) = self.take_stashed_bag(druid);
-        let mut bag = bag.unwrap_or_else(|| Inventory::empty(BAG_SLOTS));
-        let waited = self.tick.saturating_sub(stashed_at);
-        advance_stashed_bear_bag(&mut bag, waited);
-        self.inventory.insert(bear, bag);
-        if !self.set_inventory_role(bear, InventoryRole::BearWealth) {
-            self.note_drift(Drift::new("a Spirit Bear called has no body"));
+        let equipped = self.equip_bear(druid, bear);
+        if self.heed(equipped).is_none() {
+            self.despawn(bear);
             return false;
         }
         let learned = match self.lone_druid.bears.iter_mut().find(|s| s.druid == druid) {
@@ -548,6 +542,20 @@ impl World {
         self.fill_pools(bear);
         self.refresh_sight();
         true
+    }
+
+    /// Gives a bear just called the bag the druid keeps for it, or an empty one. The druid keeps
+    /// the bag when the bear can hold none.
+    pub(crate) fn equip_bear(&mut self, druid: Entity, bear: Entity) -> Result<(), Drift> {
+        if !self.set_inventory_role(bear, InventoryRole::BearWealth) {
+            return Err(Drift::new("a Spirit Bear called has no body"));
+        }
+        let (bag, stashed_at) = self.take_stashed_bag(druid);
+        let mut bag = bag.unwrap_or_else(|| Inventory::empty(BAG_SLOTS));
+        let waited = self.tick.saturating_sub(stashed_at);
+        advance_stashed_bear_bag(&mut bag, waited);
+        self.inventory.insert(bear, bag);
+        Ok(())
     }
 
     fn take_stashed_bag(&mut self, druid: Entity) -> (Option<Inventory>, u32) {
