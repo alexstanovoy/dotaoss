@@ -574,9 +574,18 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
             ReplayRecord::Leave { .. }
             | ReplayRecord::Heard(_)
             | ReplayRecord::Camera { .. }
-            | ReplayRecord::Keyframe { .. }
-            | ReplayRecord::InferredOrders { .. }
-            | ReplayRecord::Quickbuy { .. } => {}
+            | ReplayRecord::Quickbuy { .. }
+            | ReplayRecord::Keyframe { .. } => {}
+            ReplayRecord::InferredOrders {
+                tick,
+                orders: ref places,
+            } => {
+                let (told_at, told) = pending_orders.as_ref().expect("orders come first");
+                assert_eq!(tick, *told_at);
+                assert!(places.is_sorted_by(|a, b| a < b), "ascending: {places:?}");
+                let last = usize::from(*places.last().expect("never empty"));
+                assert!(last < told.len(), "{last} of {} orders", told.len());
+            }
             ReplayRecord::SideFacts(ref facts) => {
                 assert!(!facts.is_empty());
                 pending_facts = Some(facts.tick);

@@ -1151,6 +1151,8 @@ fn project_combat_log_entry_inner(
             if let Some((slot, _, _)) = target_hero.or(attacker_hero)
                 && let Some(item_name) = names.get(entry.value)
                 && let Some(item) = cat.item_by_key(item_name)
+                // Dota also logs what the parts a player bought built, which no one bought.
+                && dotaoss_core::item_def(item).is_some_and(|def| def.components.is_empty())
             {
                 out.push(EventKind::ItemBought { slot, item });
             }
@@ -1433,6 +1435,44 @@ mod tests {
             "expected EventKind::Died with gold: 0 and bounty: Some(250), got {:?}",
             out[0]
         );
+    }
+
+    #[test]
+    fn what_a_player_bought_is_told_and_what_its_parts_built_is_not() {
+        let tables = test_tables_with_names(&[
+            "npc_dota_hero_puck",
+            "item_recipe_magic_wand",
+            "item_magic_wand",
+        ]);
+        let names = CombatLogNames::new(&tables);
+        let slot = SlotId::of::<5>();
+        let hero_lookup = |key: &str| {
+            (key == "npc_dota_hero_puck").then_some((slot, EntityId::new(20, 1), Team::Dire))
+        };
+        let ctx = EventContext {
+            hero_slot_by_key: &hero_lookup,
+            summon_owner_by_name: &|_, _| None,
+            structure_by_name_team: &|_, _| None,
+            roshan_entity: None,
+            tormentor_entity: None,
+            slot_from_player_id: &|_| None,
+            units: &CombatUnits::default(),
+        };
+        let bought = |item_name: u32| {
+            let mut entry = CombatLogEntry::decode(&[]).expect("empty entry");
+            entry.kind = Some(dotadem::combat_log::CombatLogKind::from(
+                combat_log::PURCHASE,
+            ));
+            entry.target_name = Some(0);
+            entry.value = Some(item_name);
+            entry
+        };
+        let mut out = Vec::new();
+        project_combat_log_batch(&[bought(1), bought(2)], &names, &ctx, &mut out);
+        let item = catalogue()
+            .item_by_key("item_recipe_magic_wand")
+            .expect("the recipe");
+        assert_eq!(out, [EventKind::ItemBought { slot, item }]);
     }
 
     #[test]

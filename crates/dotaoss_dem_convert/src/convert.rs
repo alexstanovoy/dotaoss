@@ -23,16 +23,16 @@ use dotaoss_proto::ReplayCamera;
 use dotaoss_proto::limits::MAX_SEATS;
 use dotaoss_proto::limits::{
     HERO_ITEM_SLOTS, MAX_EVENTS_PER_BATCH, MAX_LOTUS_POOLS, MAX_NEUTRAL_ARTIFACTS,
-    MAX_NEUTRAL_ENCHANTMENTS, MAX_PLANTED_TREES, MAX_SIDE_IMAGES, MAX_SNAPSHOT_LOOT,
-    MAX_SNAPSHOT_RUNES, MAX_VIEW_UNITS, STASH_SLOTS,
+    MAX_NEUTRAL_ENCHANTMENTS, MAX_PLANTED_TREES, MAX_QUICKBUY_ITEMS, MAX_SIDE_IMAGES,
+    MAX_SNAPSHOT_LOOT, MAX_SNAPSHOT_RUNES, MAX_VIEW_UNITS, STASH_SLOTS,
 };
 use dotaoss_proto::{
     AbilityId, AbilitySlot, AbortReason, Attribute, Attributes, BackpackView, BuybackView,
     CreepScore, CreepTier, EffectId, EntityId, EventKind, Fixed, FullRecord, GameSpan, GlyphView,
     HeroId, Inflictor, ItemId, ItemSlot, Kit, LairView, LootView, MAX_SCAN_RADARS, MatchLeave,
     MatchStats, NeutralEnchantmentView, NeutralId, NeutralOfferView, ObjectiveKind, Order,
-    PauseView, Pick, PlantedTreeView, PlayerView, PoolView, RadarView, ReplayRecord, RuneKind,
-    RuneView, ScanView, SeenBy, ServerMsg, SideFacts, SkippedTick, SlotId, SlotOrder, SlotStats,
+    PauseView, Pick, PlantedTreeView, PlayerView, PoolView, QuickbuyItem, RadarView, ReplayRecord,
+    RuneKind, RuneView, ScanView, SeenBy, ServerMsg, SideFacts, SkippedTick, SlotId, SlotStats,
     StatusFlags, StockView, TalentSlot, Talents, Team, TeleportView, Tick, Ticks, TreeKind,
     UnitKind, UnitView, Vec2, WorldView,
 };
@@ -64,7 +64,7 @@ use crate::kit::{
 };
 use crate::map_data::{DotaMapData, build_match_info};
 use crate::modifiers::{ModifierTracker, attribute_terrorblade_illusion};
-use crate::orders::{OrderContext, OrderDecoder, ProjectileAim};
+use crate::orders::{OrderContext, OrderDecoder, ProjectileAim, TickOrders};
 use crate::projectiles::ProjectileTracker;
 use crate::stats::{ConvertStats, VisibilityStats};
 use crate::upgrade_choice::{OrbSample, ScepterChoiceWatch};
@@ -1393,6 +1393,45 @@ struct TeamDataPaths {
     selected_trinkets: Vec<Vec<Option<FieldPath>>>,
     selected_enhancements: Vec<Vec<Option<FieldPath>>>,
     times_crafted: Vec<Vec<Option<FieldPath>>>,
+    quickbuys: Vec<QuickbuyPaths>,
+}
+
+/// Where a seat's quickbuy is in its side's team data.
+struct QuickbuyPaths {
+    length: Option<FieldPath>,
+    items: [Option<FieldPath>; MAX_QUICKBUY_ITEMS],
+    built_into: [Option<FieldPath>; MAX_QUICKBUY_ITEMS],
+}
+
+impl QuickbuyPaths {
+    fn resolve(entities: &Entities, class: u32, team_slot: usize) -> Self {
+        let list = format!("m_vecDataTeam.{team_slot:04}.m_vecItemSlots");
+        Self {
+            length: entities.path(class, &list).ok(),
+            items: indexed(entities, class, &list, "m_nAbilityID"),
+            built_into: indexed(entities, class, &list, "m_nTopLevelItemAbilityID"),
+        }
+    }
+
+    fn read(&self, team_data: &Entity) -> Vec<QuickbuyItem> {
+        let length = read_u32(team_data, self.length.as_ref()).unwrap_or(0) as usize;
+        let item_at = |path: &Option<FieldPath>| {
+            read_ability_id(team_data, path.as_ref())
+                .and_then(|valve_id| catalogue().item_by_valve_id(valve_id))
+        };
+        self.items
+            .iter()
+            .zip(&self.built_into)
+            .take(length)
+            .filter_map(|(item, built_into)| {
+                let item = item_at(item)?;
+                Some(QuickbuyItem {
+                    item,
+                    part_of: item_at(built_into).filter(|&whole| whole != item),
+                })
+            })
+            .collect()
+    }
 }
 
 /// How many trees a whole forest has, by its standing bits; `None` before the game has filled them in.
@@ -1528,6 +1567,9 @@ impl TeamDataPaths {
                     )
                     .to_vec()
                 })
+                .collect();
+            self.quickbuys = (0..TEAM_DATA_SLOTS)
+                .map(|team_slot| QuickbuyPaths::resolve(entities, cls, team_slot))
                 .collect();
         }
     }
@@ -1714,7 +1756,8 @@ struct BufferedTick {
     demo_tick: u32,
     #[cfg(feature = "viewer")]
     cameras: [Option<ReplayCamera>; MAX_SEATS],
-    orders: Vec<SlotOrder>,
+    orders: TickOrders,
+    quickbuys: Vec<(SlotId, Vec<QuickbuyItem>)>,
     side_facts: Option<SideFacts>,
     view: WorldView,
     events: Vec<EventKind>,
@@ -2029,6 +2072,7 @@ struct Converter {
     // Remember last known neutral crafting offer & craft counts per slot (7.42a Madstone/offers).
     prev_neutral_crafting: FxHashMap<SlotId, NeutralOfferView>,
     prev_neutral_crafts: FxHashMap<SlotId, [u16; 4]>,
+    prev_quickbuys: FxHashMap<SlotId, Vec<QuickbuyItem>>,
     // Remember last known level per hero to emit LevelUp events if combat log omits one.
     prev_hero_level: FxHashMap<SlotId, u8>,
     emitted_hero_levels: FxHashMap<EntityId, u8>,
@@ -2178,6 +2222,7 @@ impl Converter {
             combat_units: CombatUnits::default(),
             prev_neutral_crafting: FxHashMap::default(),
             prev_neutral_crafts: FxHashMap::default(),
+            prev_quickbuys: FxHashMap::default(),
             prev_hero_level: FxHashMap::default(),
             emitted_hero_levels: FxHashMap::default(),
             prev_talents: FxHashMap::default(),
@@ -3154,10 +3199,11 @@ impl Converter {
             gr_ent,
         );
         view.scans = self.step_scans(effective_tick, gr_ent, &view);
-        let tick_orders = self.orders.drain_tick();
+        let mut tick_orders = self.orders.drain_tick();
         self.recent_cast_points
-            .observe_orders(dotaoss_tick, &view, &tick_orders);
-        self.aggro.observe_orders(dotaoss_tick, &view, &tick_orders);
+            .observe_orders(dotaoss_tick, &view, &tick_orders.told);
+        self.aggro
+            .observe_orders(dotaoss_tick, &view, &tick_orders.told);
 
         // Drain combat log entries for this tick.
         #[cfg(feature = "viewer")]
@@ -3216,6 +3262,7 @@ impl Converter {
                 &mut events,
             );
             combat_log_buf.clear();
+            self.infer_purchase_orders(&events, &mut tick_orders);
         }
         #[cfg(feature = "viewer")]
         {
@@ -3378,6 +3425,7 @@ impl Converter {
                 &self.player_id_to_slot,
             ),
             orders: tick_orders,
+            quickbuys: self.changed_quickbuys(entities),
             side_facts,
             heard: self.project_pings(entities, &view),
             view,
@@ -3871,6 +3919,7 @@ impl Converter {
             #[cfg(feature = "viewer")]
             cameras,
             orders,
+            quickbuys,
             side_facts,
             view,
             events,
@@ -3883,12 +3932,26 @@ impl Converter {
             .map(|step| step.events.len() as u64)
             .sum::<u64>();
         let tick_val = Tick::new(tick);
-        if !orders.is_empty() {
+        let TickOrders { told, inferred } = orders;
+        if !told.is_empty() {
             self.stats.order_batches_emitted += 1;
-            self.stats.orders_emitted += orders.len() as u64;
+            self.stats.orders_emitted += told.len() as u64;
             writer.record(&ReplayRecord::Orders {
                 tick: tick_val,
-                orders,
+                orders: told,
+            });
+        }
+        if !inferred.is_empty() {
+            writer.record(&ReplayRecord::InferredOrders {
+                tick: tick_val,
+                orders: inferred,
+            });
+        }
+        for (slot, items) in quickbuys {
+            writer.record(&ReplayRecord::Quickbuy {
+                tick: tick_val,
+                slot,
+                items,
             });
         }
         #[cfg(feature = "viewer")]
@@ -4013,6 +4076,7 @@ impl Converter {
         self.emitted_hero_levels.clear();
         self.prev_neutral_crafting.clear();
         self.prev_neutral_crafts.clear();
+        self.prev_quickbuys.clear();
         self.prev_teleports.clear();
         self.hero_died_at_secs.clear();
         self.source_events = SourceEvents::default();
@@ -4525,6 +4589,46 @@ impl Converter {
             events.push(EventKind::Teleported { slot, landed });
         }
         self.prev_teleports = next;
+    }
+
+    /// Tells an order for every purchase whose own the replay does not hold: one made through the
+    /// quickbuy, of which the log is all there is.
+    fn infer_purchase_orders(&mut self, events: &[EventKind], orders: &mut TickOrders) {
+        for event in events {
+            let &EventKind::ItemBought { slot, item } = event else {
+                continue;
+            };
+            if !self.orders.explain_purchase(slot, item) {
+                orders.infer(slot, Order::Buy { item });
+                self.stats.orders.total_messages += 1;
+                self.stats.orders.record_mapped("PURCHASE_ITEM_SYNTH");
+            }
+        }
+    }
+
+    /// The quickbuy of every seat that changed it since the last tick.
+    fn changed_quickbuys(&mut self, entities: &Entities) -> Vec<(SlotId, Vec<QuickbuyItem>)> {
+        let mut changed = Vec::new();
+        for seat in &self.active_seats {
+            let paths = match seat.team {
+                Team::Radiant => &self.radiant_data,
+                Team::Dire => &self.dire_data,
+                Team::Neutral | Team::Demo => continue,
+            };
+            let Some(team_data) = paths.handle.and_then(|handle| entities.by_handle(handle)) else {
+                continue;
+            };
+            let Some(quickbuy) = paths.quickbuys.get(seat.team_slot) else {
+                continue;
+            };
+            let items = quickbuy.read(team_data);
+            let before = self.prev_quickbuys.entry(seat.slot).or_default();
+            if *before != items {
+                before.clone_from(&items);
+                changed.push((seat.slot, items));
+            }
+        }
+        changed
     }
 
     fn synthesize_talent_orders(
@@ -6046,6 +6150,7 @@ mod tests {
         let orders: Vec<_> = converter
             .orders
             .drain_tick()
+            .told
             .into_iter()
             .filter_map(|o| match o.order {
                 dotaoss_proto::RecordedOrder::Unit { order, .. } => Some(order),
@@ -6066,7 +6171,30 @@ mod tests {
         // an illegal `Order::LearnAttributeBonus`.
         talents.attribute_bonus = 3;
         converter.synthesize_talent_orders(&BTreeMap::from([(slot, talents)]));
-        assert!(converter.orders.drain_tick().is_empty());
+        assert!(converter.orders.drain_tick().told.is_empty());
+    }
+
+    #[test]
+    fn a_logged_purchase_without_an_order_is_told_as_an_inferred_one() {
+        let mut converter = Converter::new(&ConvertOptions::default());
+        let mut orders = TickOrders::default();
+        let bought = |slot, item| EventKind::ItemBought { slot, item };
+        let events = [
+            bought(SlotId::of::<1>(), ItemId::TANGO),
+            bought(SlotId::of::<0>(), ItemId::TANGO),
+        ];
+        converter.infer_purchase_orders(&events, &mut orders);
+        assert_eq!(orders.inferred, [0, 1]);
+        let slots: Vec<_> = orders.told.iter().map(|order| order.slot).collect();
+        assert_eq!(slots, [SlotId::of::<0>(), SlotId::of::<1>()]);
+        assert_eq!(
+            converter
+                .stats
+                .orders
+                .mapped_by_opcode
+                .get("PURCHASE_ITEM_SYNTH"),
+            Some(&2)
+        );
     }
 
     #[test]
@@ -7000,7 +7128,7 @@ mod tests {
             },
         );
         dec.retain_pause_legal();
-        let kept = dec.drain_tick();
+        let kept = dec.drain_tick().told;
         assert_eq!(
             kept.len(),
             2,
@@ -7044,7 +7172,8 @@ mod tests {
                 demo_tick: 10,
                 #[cfg(feature = "viewer")]
                 cameras: [None; MAX_SEATS],
-                orders: Vec::new(),
+                orders: TickOrders::default(),
+                quickbuys: Vec::new(),
                 side_facts: None,
                 view: base_view,
                 events: Vec::new(),
@@ -7144,7 +7273,8 @@ mod tests {
             demo_tick: tick,
             #[cfg(feature = "viewer")]
             cameras: [None; MAX_SEATS],
-            orders: Vec::new(),
+            orders: TickOrders::default(),
+            quickbuys: Vec::new(),
             side_facts: None,
             view: WorldView::default(),
             events: Vec::new(),

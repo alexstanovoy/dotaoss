@@ -21,6 +21,9 @@ use crate::stats::OrderCoverage;
 const MAX_PENDING_VECTORS: usize = 64;
 /// At the two-tick HLTV cadence this retains one second of sequenced dragging.
 const MAX_PENDING_VECTOR_AGE: u8 = 15;
+/// How many recorded ticks a purchase may come after the order it was asked for with: Dota carries
+/// it out within a few packets, and a later one of the same item was asked for anew.
+const PURCHASE_AGE: u8 = 5;
 /// Keep a launch hint only through the next Source 2 packet interval.
 const PROJECTILE_CAST_AGE: u8 = 1;
 
@@ -44,6 +47,72 @@ struct PendingVector {
     ability_id: Option<i32>,
     seq: Option<i32>,
     age: u8,
+}
+
+/// A purchase order the replay told, until the purchase it asked for is logged.
+struct OpenPurchase {
+    seat: SlotId,
+    item: ItemId,
+    age: u8,
+}
+
+/// The orders of one tick, by seat and in the order they were given.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct TickOrders {
+    pub(crate) told: Vec<SlotOrder>,
+    /// The places in `told` of the orders worked out from what came of them, ascending.
+    pub(crate) inferred: Vec<u16>,
+}
+
+impl TickOrders {
+    fn sorted(mut orders: Vec<PendingOrder>) -> Self {
+        orders.sort_by_key(|pending| pending.order.slot);
+        orders.truncate(MAX_ORDERS_TOLD);
+        let inferred = (0_u16..)
+            .zip(&orders)
+            .filter_map(|(at, pending)| pending.inferred.then_some(at))
+            .collect();
+        Self {
+            told: orders.into_iter().map(|pending| pending.order).collect(),
+            inferred,
+        }
+    }
+
+    /// Adds an order worked out from what came of it, after the others of its seat.
+    pub(crate) fn infer(&mut self, slot: SlotId, order: Order) {
+        if self.told.len() >= MAX_ORDERS_TOLD {
+            return;
+        }
+        let place = self.told.partition_point(|told| told.slot <= slot);
+        self.told
+            .insert(place, unit_order(slot, None, order, false));
+        let place = place as u16;
+        let first_after = self.inferred.partition_point(|&at| at < place);
+        for at in &mut self.inferred[first_after..] {
+            *at += 1;
+        }
+        self.inferred.insert(first_after, place);
+    }
+}
+
+struct PendingOrder {
+    order: SlotOrder,
+    inferred: bool,
+}
+
+fn unit_order(slot: SlotId, unit: Option<EntityId>, order: Order, queue: bool) -> SlotOrder {
+    SlotOrder {
+        slot,
+        order: RecordedOrder::Unit {
+            unit,
+            order,
+            queue: if queue {
+                QueueMode::Append
+            } else {
+                QueueMode::Now
+            },
+        },
+    }
 }
 
 /// Lookup context supplied by the converter on the current tick for resolving order entity/slot
@@ -130,7 +199,8 @@ impl SwappedContext<'_, '_> {
 #[derive(Default)]
 pub(crate) struct OrderDecoder {
     pending_vector: FxHashMap<(SlotId, Option<u32>), PendingVector>,
-    tick_orders: Vec<SlotOrder>,
+    tick_orders: Vec<PendingOrder>,
+    open_purchases: Vec<OpenPurchase>,
     tick_scans: Vec<(SlotId, Vec2)>,
     tick_swaps: Vec<SlotSwap>,
     pending_sale_marks: FxHashMap<Handle, bool>,
@@ -176,6 +246,7 @@ impl OrderDecoder {
     pub(crate) fn clear(&mut self) {
         self.pending_vector.clear();
         self.tick_orders.clear();
+        self.open_purchases.clear();
         self.tick_scans.clear();
         self.tick_swaps.clear();
         self.pending_sale_marks.clear();
@@ -191,7 +262,7 @@ impl OrderDecoder {
         self.pending_vector.clear();
         self.tick_orders.retain(|o| {
             matches!(
-                o.order,
+                o.order.order,
                 RecordedOrder::Unit {
                     order: Order::Buy { .. }
                         | Order::Sell { .. }
@@ -211,8 +282,9 @@ impl OrderDecoder {
 
     /// Consumes all orders accumulated during the current tick, sorted deterministically by
     /// `SlotId` (preserving per-slot issue order) and capped at [`MAX_ORDERS_TOLD`].
-    /// Also ages out stale unconsumed vector-target staging entries.
-    pub(crate) fn drain_tick(&mut self) -> Vec<SlotOrder> {
+    /// Also ages out stale unconsumed vector-target staging entries and purchase orders nothing
+    /// came of.
+    pub(crate) fn drain_tick(&mut self) -> TickOrders {
         self.tick_swaps.clear();
         self.pending_sale_marks.clear();
         self.pending_vector.retain(|_, stage| {
@@ -223,13 +295,23 @@ impl OrderDecoder {
             cast.age += 1;
             cast.age <= PROJECTILE_CAST_AGE
         });
-        if self.tick_orders.is_empty() {
-            return Vec::new();
+        self.open_purchases.retain_mut(|open| {
+            open.age += 1;
+            open.age <= PURCHASE_AGE
+        });
+        TickOrders::sorted(std::mem::take(&mut self.tick_orders))
+    }
+
+    /// Whether the replay told an order for a purchase it now logs. The order explains one only.
+    pub(crate) fn explain_purchase(&mut self, seat: SlotId, item: ItemId) -> bool {
+        let open = self
+            .open_purchases
+            .iter()
+            .position(|open| open.seat == seat && open.item == item);
+        if let Some(place) = open {
+            self.open_purchases.remove(place);
         }
-        let mut out = std::mem::take(&mut self.tick_orders);
-        out.sort_by_key(|o| o.slot);
-        out.truncate(MAX_ORDERS_TOLD);
-        out
+        open.is_some()
     }
 
     fn take_matching_vector_for_actors(
@@ -272,14 +354,14 @@ impl OrderDecoder {
     /// in one observed packet, and each point needs its own order.
     pub(crate) fn push_synthetic(&mut self, slot: SlotId, order: Order) {
         if order != Order::LearnAttributeBonus
-            && self.tick_orders.iter().any(|o| {
-                o.slot == slot
-                    && matches!(&o.order, RecordedOrder::Unit { order: existing, .. } if existing == &order)
+            && self.tick_orders.iter().any(|PendingOrder { order: told, .. }| {
+                told.slot == slot
+                    && matches!(&told.order, RecordedOrder::Unit { order: existing, .. } if existing == &order)
             })
         {
             return;
         }
-        self.push(slot, None, order, false);
+        self.push_order(unit_order(slot, None, order, false), true);
     }
 
     /// Decodes one `CDOTAUserMsg_SpectatorPlayerUnitOrders` message and records coverage counts.
@@ -374,6 +456,13 @@ impl OrderDecoder {
                 };
                 if let Some(item) = catalogue().item_by_valve_id(valve_id) {
                     self.push(slot, None, Order::Buy { item }, queue);
+                    if self.open_purchases.len() < MAX_ORDERS_TOLD {
+                        self.open_purchases.push(OpenPurchase {
+                            seat: slot,
+                            item,
+                            age: 0,
+                        });
+                    }
                     coverage.record_mapped("PURCHASE_ITEM");
                 } else {
                     coverage.record_unmapped("PURCHASE_ITEM:unmapped_item");
@@ -1022,34 +1111,21 @@ impl OrderDecoder {
     }
 
     fn push(&mut self, slot: SlotId, unit: Option<EntityId>, order: Order, queue: bool) {
-        if self.tick_orders.len() < MAX_ORDERS_TOLD {
-            self.tick_orders.push(SlotOrder {
-                slot,
-                order: RecordedOrder::Unit {
-                    unit,
-                    order,
-                    queue: if queue {
-                        QueueMode::Append
-                    } else {
-                        QueueMode::Now
-                    },
-                },
-            });
-        }
+        self.push_order(unit_order(slot, unit, order, queue), false);
     }
 
     fn push_seat(&mut self, slot: SlotId, order: SeatOrder) {
+        let order = RecordedOrder::Seat(order);
+        self.push_order(SlotOrder { slot, order }, false);
+    }
+
+    fn push_order(&mut self, order: SlotOrder, inferred: bool) {
         if self.tick_orders.len() < MAX_ORDERS_TOLD {
-            self.tick_orders.push(SlotOrder {
-                slot,
-                order: RecordedOrder::Seat(order),
-            });
+            self.tick_orders.push(PendingOrder { order, inferred });
         }
     }
 }
 
-// Directional missiles represented by CreateLinearProjectile. Other active
-// abilities can share a cast opcode without ever creating a missile.
 fn linear_projectile_ability(ability: AbilityId) -> bool {
     dotaoss_core::ability_def(ability).is_some_and(|def| {
         !def.passive
@@ -1318,7 +1394,7 @@ mod tests {
             coverage.unmapped_total,
             "the detail splits the same orders the reasons count"
         );
-        assert!(decoder.drain_tick().is_empty());
+        assert!(decoder.drain_tick().told.is_empty());
     }
 
     #[test]
@@ -1349,12 +1425,73 @@ mod tests {
         let actor = EntityId::new(42, 1);
         assert_eq!(decoder.recent_inflictor(actor, ProjectileAim::Linear), None);
         assert!(matches!(
-            decoder.drain_tick()[0].order,
+            decoder.drain_tick().told[0].order,
             RecordedOrder::Unit {
                 order: Order::Use { .. },
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_purchase_order_explains_one_purchase_and_only_for_a_while() {
+        let mut decoder = OrderDecoder::new();
+        let seat = SlotId::of::<0>();
+        let item = catalogue().item_by_key("item_tango").expect("Tango");
+        let mut order = SpectatorUnitOrders::decode(&[]).expect("empty order");
+        order.entindex = Some(1);
+        order.order_type = Some(unit_orders::PURCHASE_ITEM);
+        order.ability_id = Some(44);
+        let buy = |decoder: &mut OrderDecoder| {
+            let mut coverage = OrderCoverage::default();
+            decoder.on_message(&order, &unresolved_cast_context(), &mut coverage);
+        };
+        buy(&mut decoder);
+        assert!(decoder.drain_tick().inferred.is_empty());
+        assert!(!decoder.explain_purchase(SlotId::of::<1>(), item));
+        assert!(decoder.explain_purchase(seat, item));
+        assert!(
+            !decoder.explain_purchase(seat, item),
+            "one order, one purchase"
+        );
+        buy(&mut decoder);
+        for _ in 0..=PURCHASE_AGE {
+            decoder.drain_tick();
+        }
+        assert!(
+            !decoder.explain_purchase(seat, item),
+            "the order came to nothing"
+        );
+    }
+
+    #[test]
+    fn an_inferred_order_joins_its_seat_and_moves_the_later_places() {
+        let mut decoder = OrderDecoder::new();
+        let [first, second] = [SlotId::of::<0>(), SlotId::of::<1>()];
+        let slot = AbilitySlot::of::<0>();
+        decoder.push_synthetic(second, Order::LearnAttributeBonus);
+        decoder.push(first, None, Order::Learn { slot }, false);
+        let mut orders = decoder.drain_tick();
+        assert_eq!(orders.inferred, [1]);
+        let item = ItemId::TANGO;
+        orders.infer(first, Order::Buy { item });
+        let told: Vec<_> = orders
+            .told
+            .iter()
+            .map(|told| match &told.order {
+                RecordedOrder::Unit { order, .. } => (told.slot, *order),
+                other => panic!("unexpected order {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (first, Order::Learn { slot }),
+                (first, Order::Buy { item }),
+                (second, Order::LearnAttributeBonus),
+            ]
+        );
+        assert_eq!(orders.inferred, [1, 2]);
     }
 
     #[test]
@@ -1404,20 +1541,20 @@ mod tests {
                 queue: dotaoss_proto::QueueMode::Now,
             },
         };
-        assert_eq!(decoder.drain_tick(), [toggle.clone(), toggle]);
+        assert_eq!(decoder.drain_tick().told, [toggle.clone(), toggle]);
 
         at_shop.set(true);
         mark.target_index = Some(1);
         decoder.on_message(&mark, &context, &mut coverage);
         assert!(
-            decoder.drain_tick().is_empty(),
+            decoder.drain_tick().told.is_empty(),
             "Sell would immediately sell at the shop"
         );
         at_shop.set(false);
         mark.ability_id = Some(249);
         decoder.on_message(&mark, &context, &mut coverage);
         assert!(
-            decoder.drain_tick().is_empty(),
+            decoder.drain_tick().told.is_empty(),
             "unknown item must not toggle any slot"
         );
     }
@@ -1448,7 +1585,7 @@ mod tests {
         message.entindex = Some(2);
         message.order_type = Some(unit_orders::PATROL);
         decoder.on_message(&message, &context, &mut coverage);
-        let orders = decoder.drain_tick();
+        let orders = decoder.drain_tick().told;
         assert_eq!(orders.len(), 1);
         assert_eq!(
             orders[0].order,
@@ -1496,7 +1633,7 @@ mod tests {
             "{:?}",
             coverage.unmapped_by_reason
         );
-        let orders = decoder.drain_tick();
+        let orders = decoder.drain_tick().told;
         assert_eq!(orders.len(), 1);
         assert_eq!(
             orders[0].order,
@@ -1552,7 +1689,7 @@ mod tests {
         msg.target_index = None;
         dec.on_message(&msg, &ctx, &mut cov);
 
-        let out = dec.drain_tick();
+        let out = dec.drain_tick().told;
         assert_eq!(out.len(), 1);
         assert_eq!(
             out[0].order,
@@ -1633,6 +1770,7 @@ mod tests {
             }
             drained.push(
                 dec.drain_tick()
+                    .told
                     .into_iter()
                     .filter_map(|o| match o.order {
                         RecordedOrder::Unit { order, .. } => Some(order),
@@ -1787,7 +1925,7 @@ mod tests {
             },
         );
 
-        let out = dec.drain_tick();
+        let out = dec.drain_tick().told;
         assert_eq!(out.len(), 3);
         assert_eq!(
             out[0].order,
@@ -1881,7 +2019,7 @@ mod tests {
         dec.on_message(&msg_vec, &ctx, &mut cov);
         // A vector drag may span several HLTV packets before the release.
         for _ in 0..5 {
-            assert!(dec.drain_tick().is_empty());
+            assert!(dec.drain_tick().told.is_empty());
         }
 
         let start_bytes = encode_vector_pos(100.0, 200.0);
@@ -1908,7 +2046,7 @@ mod tests {
         msg_tgt.sequence_number = Some(21);
         dec.on_message(&msg_tgt, &ctx, &mut cov);
 
-        let out = dec.drain_tick();
+        let out = dec.drain_tick().told;
         assert_eq!(out.len(), 2);
         assert_eq!(
             out[0].order,
@@ -1946,14 +2084,14 @@ mod tests {
         stale.ability_id = Some(600);
         dec.on_message(&stale, &ctx, &mut cov);
         for _ in 0..=MAX_PENDING_VECTOR_AGE {
-            let _ = dec.drain_tick();
+            let _ = dec.drain_tick().told;
         }
         let mut later = SpectatorUnitOrders::decode(&start_bytes).expect("decode later");
         later.entindex = Some(2);
         later.order_type = Some(unit_orders::CAST_POSITION);
         later.ability_id = Some(600);
         dec.on_message(&later, &ctx, &mut cov);
-        let out_later = dec.drain_tick();
+        let out_later = dec.drain_tick().told;
         assert_eq!(
             out_later[0].order,
             RecordedOrder::Unit {
@@ -2045,7 +2183,7 @@ mod tests {
         eject.queue = Some(true);
         dec.on_message(&eject, &ctx, &mut cov);
 
-        let out = dec.drain_tick();
+        let out = dec.drain_tick().told;
         assert_eq!(out.len(), 4);
         assert_eq!(
             out[3].order,
@@ -2177,7 +2315,7 @@ mod tests {
             dec.on_message(&cast, &ctx, &mut cov);
         }
 
-        let out = dec.drain_tick();
+        let out = dec.drain_tick().told;
         assert_eq!(out.len(), 1 + cases.len());
         assert_eq!(
             out[0].order,
@@ -2304,7 +2442,7 @@ mod tests {
         multi_cast.sequence_number = Some(51);
         dec.on_message(&multi_cast, &ctx, &mut cov);
 
-        let out = dec.drain_tick();
+        let out = dec.drain_tick().told;
         assert_eq!(
             out.len(),
             3,
@@ -2400,7 +2538,7 @@ mod tests {
         tazer.ability_id = Some(601);
         dec.on_message(&tazer, &ctx, &mut cov);
 
-        let out = dec.drain_tick();
+        let out = dec.drain_tick().told;
         assert_eq!(
             out.len(),
             2,
@@ -2519,7 +2657,7 @@ mod tests {
         branch_unit.target_index = Some(200);
         dec.on_message(&branch_unit, &ctx, &mut cov);
 
-        let out = dec.drain_tick();
+        let out = dec.drain_tick().told;
         assert_eq!(out.len(), 4, "expected 4 orders, got {out:?}");
         assert_eq!(
             out[0].order,
@@ -2618,7 +2756,7 @@ mod tests {
         train.ability_id = Some(100);
         dec.on_message(&train, &ctx, &mut cov);
 
-        let out = dec.drain_tick();
+        let out = dec.drain_tick().told;
         assert_eq!(out.len(), 1, "only TRAIN_ABILITY should emit, got {out:?}");
         assert_eq!(
             out[0].order,
@@ -2677,7 +2815,7 @@ mod tests {
         unknown.ability_id = Some(999);
         dec.on_message(&unknown, &ctx, &mut cov);
 
-        assert!(dec.drain_tick().is_empty());
+        assert!(dec.drain_tick().told.is_empty());
         assert_eq!(cov.ignored_total, 3);
         assert_eq!(cov.unmapped_total, 1);
     }
@@ -2727,6 +2865,7 @@ mod tests {
         }
         let casts: Vec<_> = dec
             .drain_tick()
+            .told
             .into_iter()
             .map(|order| match order.order {
                 RecordedOrder::Unit { order, .. } => order,
@@ -2790,7 +2929,7 @@ mod tests {
         toggle.ability_id = Some(450);
         dec.on_message(&toggle, &ctx, &mut cov);
 
-        assert!(dec.drain_tick().is_empty());
+        assert!(dec.drain_tick().told.is_empty());
         assert_eq!(cov.ignored_total, 2);
         assert_eq!(
             cov.unmapped_total, 0,
@@ -2832,7 +2971,7 @@ mod tests {
             toggle.ability_id = Some(ab);
             dec.on_message(&toggle, &ctx, &mut cov);
         }
-        assert!(dec.drain_tick().is_empty());
+        assert!(dec.drain_tick().told.is_empty());
         assert_eq!(cov.ignored_total, 3);
         assert_eq!(
             cov.unmapped_total, 0,
