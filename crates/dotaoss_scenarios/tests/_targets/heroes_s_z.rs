@@ -10,7 +10,7 @@ mod shadow_fiend;
 mod shadow_shaman;
 #[path = "../heroes/shredder/mod.rs"]
 mod shredder;
-#[path = "../heroes/silencer.rs"]
+#[path = "../heroes/silencer/mod.rs"]
 mod silencer;
 #[path = "../heroes/skywrath_mage/mod.rs"]
 mod skywrath_mage;
