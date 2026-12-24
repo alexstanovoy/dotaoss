@@ -1423,3 +1423,28 @@ fn demo_swap_tinker_keeps_warp_grenade_stats_active_on_enemy() {
         "enemy affected by Tinker Warp Grenade must keep its stat debuff after Tinker demo-swaps away"
     );
 }
+
+#[test]
+fn pits_of_malice_root_nobody_they_have_no_room_to_remember() {
+    use crate::game::{MAX_PIT_ROOTS, PitRoot};
+
+    let mut fx = HeroTestFixture::new(HeroId::ABYSSAL_UNDERLORD, 350);
+    fx.set_level_and_skills(fx.hero, 7, [1, 4, 1, 1]);
+    let root = PitRoot {
+        owner: fx.hero,
+        target: fx.hero,
+        until: fx.world.tick + 10_000,
+    };
+    fx.world.underlord.pit_roots = vec![root; MAX_PIT_ROOTS];
+    let at = fx.pos(fx.foe);
+    fx.cast_hero_projected(AbilityId::PIT_OF_MALICE, Target::Pos(at));
+    fx.step(60);
+    assert!(!fx.world.underlord.pits.is_empty(), "the pit is open");
+    assert_eq!(fx.world.underlord.pit_roots.len(), MAX_PIT_ROOTS);
+    assert!(!fx.has_effect(fx.foe, EffectId::PIT_OF_MALICE_ROOT));
+
+    fx.world.underlord.pit_roots.clear();
+    fx.step(2);
+    assert_eq!(fx.world.underlord.pit_roots.len(), 1);
+    assert!(fx.has_effect(fx.foe, EffectId::PIT_OF_MALICE_ROOT));
+}

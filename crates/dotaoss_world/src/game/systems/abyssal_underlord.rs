@@ -21,13 +21,14 @@ use dotaoss_core::heroes::abyssal_underlord::data::{
     ABYSSAL_UNDERLORD_FIRESTORM_V, ABYSSAL_UNDERLORD_PIT_OF_MALICE_V,
     ABYSSAL_UNDERLORD_PORTAL_WARP, ABYSSAL_UNDERLORD_RAID_BOSS_V,
 };
-use dotaoss_core::heroes::abyssal_underlord::numbers::FIENDS_GATE_ROOM;
+use dotaoss_core::heroes::abyssal_underlord::numbers::{FIENDS_GATE_ROOM, PIT_ROOTS_ROOM};
 
 /// Bounded caps for Underlord runtime state.
 pub const MAX_FIRESTORMS_PER_OWNER: usize = 4;
 pub const MAX_FIRESTORMS: usize = 32;
 pub const MAX_PITS_PER_OWNER: usize = 4;
 pub const MAX_PITS: usize = 32;
+pub const MAX_PIT_ROOTS: usize = PIT_ROOTS_ROOM;
 pub const MAX_ATROPHY_STACKS_PER_OWNER: usize = 128;
 pub const MAX_DARK_PORTALS: usize = FIENDS_GATE_ROOM;
 
@@ -350,7 +351,7 @@ impl World {
             let waits = self.underlord.pit_roots.iter().any(|root| {
                 root.owner == pit.owner && root.target == enemy && root.until > self.tick
             });
-            if waits {
+            if waits || self.underlord.pit_roots.len() >= MAX_PIT_ROOTS {
                 continue;
             }
             self.underlord.pit_roots.push(PitRoot {

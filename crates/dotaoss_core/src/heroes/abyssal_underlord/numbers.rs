@@ -15,3 +15,7 @@ const FIENDS_GATES: Supply = Supply {
 /// Room for the gates of every hero that can open one: Underlord himself, and a Rubick and a
 /// Morphling of either side.
 pub const FIENDS_GATE_ROOM: usize = pool_room(16, &[FIENDS_GATES; 5]);
+
+/// Room for the units the Pits of Malice in a match have rooted and wait for: far more than stand
+/// in all the pits there can be. One more is not rooted, as no pit would know to wait for it.
+pub const PIT_ROOTS_ROOM: usize = 1024;
