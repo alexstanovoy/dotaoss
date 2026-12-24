@@ -16,7 +16,7 @@
 use super::*;
 use crate::ground_effects::Spot;
 use crate::modifiers::{IllusionOrigin, UnitModifierFlags};
-use dotaoss_proto::{AbilityView, Angle, CastView, ChannelView, EffectView, ItemView};
+use dotaoss_proto::{AbilityView, Angle, ChannelView, EffectView, ItemView};
 
 /// Immutable tick environment shared across all projection passes.
 pub(super) struct SnapshotEnv<'a> {
@@ -163,8 +163,7 @@ struct UnitKitAndModifiers<'a> {
     hidden_abilities: Vec<AbilityView>,
     items: Vec<Option<ItemView>>,
     town_portal: Option<ItemView>,
-    cast: Option<CastView>,
-    cast_elapsed: Option<u32>,
+    cast: Option<crate::kit::CastInProgress>,
     channel: Option<ChannelView>,
     active_item: Option<ItemSlot>,
     item_channel_elapsed: Option<u32>,
@@ -1242,7 +1241,6 @@ impl Converter {
         let mut items = Vec::new();
         let mut town_portal = None;
         let mut cast = None;
-        let mut cast_elapsed = None;
         let mut channel = None;
         let mut active_item = None;
         let mut item_channel_elapsed = None;
@@ -1342,7 +1340,6 @@ impl Converter {
             }
             town_portal = kit_snap.town_portal;
             cast = kit_snap.active_cast;
-            cast_elapsed = kit_snap.active_cast_elapsed;
             if let Some(c) = cast
                 && let Some(ab) = c.ability
             {
@@ -1413,7 +1410,6 @@ impl Converter {
             items = kit_snap.items;
             town_portal = kit_snap.town_portal;
             cast = kit_snap.active_cast;
-            cast_elapsed = kit_snap.active_cast_elapsed;
             channel = kit_snap.active_channel;
             active_item = kit_snap.active_item;
             item_channel_elapsed = kit_snap.active_item_channel_elapsed;
@@ -1677,7 +1673,6 @@ impl Converter {
             items,
             town_portal,
             cast,
-            cast_elapsed,
             channel,
             active_item,
             item_channel_elapsed,
@@ -1730,7 +1725,6 @@ impl Converter {
             items,
             town_portal,
             cast,
-            cast_elapsed,
             channel,
             active_item,
             item_channel_elapsed,
@@ -1925,6 +1919,7 @@ impl Converter {
             vision_radius,
             true_sight_radius,
             cast_rates,
+            cast_speed,
             slowed: derived_slowed,
         } = compute_derived_stats(
             StatInputs {
@@ -2185,8 +2180,7 @@ impl Converter {
             eid,
             dotaoss_tick,
             now_secs,
-            cast,
-            cast_elapsed,
+            cast.map(|cast| cast.elapsed.unwrap_or(1)),
             channel,
             item_channel_elapsed,
             network_activity,
@@ -2211,6 +2205,7 @@ impl Converter {
                 flies,
                 action_phase,
                 attack_speed,
+                cast_speed,
             )
         };
         #[cfg(not(feature = "viewer"))]
@@ -2276,7 +2271,7 @@ impl Converter {
             mana_regen,
             town_portal,
             neutral_creep: neutral_opt,
-            cast,
+            cast: cast.map(|cast| cast.view(cast_speed)),
             queue: Vec::new(),
             status_resist,
             evasion,

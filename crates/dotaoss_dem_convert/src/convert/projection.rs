@@ -6,10 +6,10 @@ use dotaoss_core::{UnitIdentity, disclosure::own_side_ability_swap, rules};
 #[cfg(feature = "viewer")]
 use dotaoss_proto::ActivityView;
 use dotaoss_proto::{
-    AbilityId, ActionPhaseView, CastView, ChannelView, DenyEligibility, EffectId, EffectView,
-    EntityId, EventKind, Fixed, ForcedPhase, ForcedView, GatheringView, HeroId, Inflictor, ItemId,
-    NeutralId, ObjectiveReadiness, SceneAudience, SeenBy, StatusFlags, Team, Ticks,
-    UnitActionPhase, UnitKind, UnitTemplateId, UnitView, Vec2, WorldView,
+    AbilityId, ActionPhaseView, ChannelView, DenyEligibility, EffectId, EffectView, EntityId,
+    EventKind, Fixed, ForcedPhase, ForcedView, GatheringView, HeroId, Inflictor, ItemId, NeutralId,
+    ObjectiveReadiness, SceneAudience, SeenBy, StatusFlags, Team, Ticks, UnitActionPhase, UnitKind,
+    UnitTemplateId, UnitView, Vec2, WorldView,
 };
 use rustc_hash::FxHashMap;
 
@@ -401,7 +401,6 @@ impl ActionPhaseTracker {
         entity: EntityId,
         dotaoss_tick: u32,
         now_secs: f32,
-        cast: Option<CastView>,
         cast_elapsed: Option<u32>,
         channel: Option<ChannelView>,
         item_channel_elapsed: Option<u32>,
@@ -432,16 +431,12 @@ impl ActionPhaseTracker {
                 elapsed: Ticks::new(elapsed.saturating_mul(dotaoss_core::BEATS_PER_TICK)),
             });
         }
-        if cast.is_some() {
+        if let Some(cast_elapsed) = cast_elapsed {
             mem.windup_start_tick = None;
             mem.cast_backswing_start_tick = None;
             return Some(ActionPhaseView {
                 phase: UnitActionPhase::CastPoint,
-                elapsed: Ticks::new(
-                    cast_elapsed
-                        .unwrap_or(1)
-                        .saturating_mul(dotaoss_core::BEATS_PER_TICK),
-                ),
+                elapsed: Ticks::new(cast_elapsed.saturating_mul(dotaoss_core::BEATS_PER_TICK)),
             });
         }
         let act = network_activity.unwrap_or(0);
@@ -513,6 +508,7 @@ pub(super) fn derive_unit_activity(
     flies: bool,
     action_phase: Option<ActionPhaseView>,
     attack_speed: i32,
+    cast_speed: crate::kit::CastSpeed,
 ) -> ActivityView {
     let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
     let base_move_speed = dotaoss_core::unit_definition(
@@ -537,8 +533,8 @@ pub(super) fn derive_unit_activity(
         move_speed_modifiers: dotaoss_core::move_speed_activity_modifiers(hero, kind),
         action_phase: action_phase.map(|p| p.phase),
         attack_speed: Fixed::from_int(attack_speed).clamp(min_as, max_as),
-        cast_speed_pct: 0,
-        cast_time_reduction_pct: 0,
+        cast_speed_pct: cast_speed.speed_pct,
+        cast_time_reduction_pct: cast_speed.time_cut_pct,
     })
 }
 

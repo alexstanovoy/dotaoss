@@ -27,7 +27,7 @@ use crate::catalogue::catalogue;
 use crate::fields::{
     aegis_expires_in, bottle_rune_ticks_left, deadline_to_ticks_left, disassembly_window_left,
     entity_name, entity_name_in, f32_to_fixed, paths, read_bool, read_f32, read_i32,
-    read_player_id, read_u32, secs_to_ticks,
+    read_player_id, read_u32, secs_to_ticks, ticks_since,
 };
 use crate::modifiers::UnitModifierFlags;
 
@@ -281,8 +281,7 @@ pub(crate) struct HeroKitSnapshot {
     pub neutral: Option<NeutralEquipmentView>,
     pub talents: TalentView,
     pub backpack: Option<BackpackView>,
-    pub active_cast: Option<CastView>,
-    pub active_cast_elapsed: Option<u32>,
+    pub active_cast: Option<CastInProgress>,
     pub active_channel: Option<ChannelView>,
     pub active_item: Option<ItemSlot>,
     pub active_item_channel_elapsed: Option<u32>,
@@ -1063,8 +1062,7 @@ pub(crate) fn read_hero_kit(
     let mut held: Vec<AbilityView> = Vec::with_capacity(MAX_ABILITY_SLOTS + 8);
     let mut replicated_entities: Vec<u32> = Vec::new();
     let mut stolen_entities: Vec<u32> = Vec::new();
-    let mut active_cast: Option<CastView> = None;
-    let mut active_cast_elapsed: Option<u32> = None;
+    let mut active_cast: Option<CastInProgress> = None;
     let mut active_channel: Option<ChannelView> = None;
     let mut active_item: Option<ItemSlot> = None;
     let mut active_item_channel_elapsed: Option<u32> = None;
@@ -1205,36 +1203,16 @@ pub(crate) fn read_hero_kit(
             && !off_the_bar
             && read_bool(ab_ent, ab_paths.in_phase.as_ref()).unwrap_or(false)
         {
-            let max_view_ticks = dotaoss_core::ability_cast_view_ticks(ab_id).max(1);
-            let cast_start = read_f32(ab_ent, ab_paths.cast_start.as_ref());
-            let goes_off_in = cast_start
-                .and_then(|start| {
-                    let pt = read_f32(ab_ent, ab_paths.override_cast_point.as_ref())
-                        .filter(|&v| v > 0.0)
-                        .unwrap_or(0.3);
-                    #[allow(
-                        clippy::float_arithmetic,
-                        reason = "computing remaining cast point ticks from Source 2 timestamps"
-                    )]
-                    let left = deadline_to_ticks_left(start + pt, now_secs);
-                    (left > 0).then_some(left)
-                })
-                .unwrap_or(1)
-                .clamp(1, max_view_ticks);
-            active_cast = Some(CastView {
+            let told = read_f32(ab_ent, ab_paths.override_cast_point.as_ref());
+            active_cast = Some(CastInProgress {
                 ability: Some(ab_id),
-                goes_off_in: Ticks::new(goes_off_in),
+                point_ms: told
+                    .and_then(cast_point_ms)
+                    .or_else(|| dotaoss_core::ability_def(ab_id).map(|def| def.point))
+                    .unwrap_or(0),
+                elapsed: cast_elapsed(ab_ent, ab_paths.cast_start.as_ref(), now_secs),
+                longest: dotaoss_core::ability_cast_view_ticks(ab_id),
             });
-            active_cast_elapsed = cast_start
-                .filter(|&s| s > 0.0)
-                .map(|start| {
-                    #[allow(
-                        clippy::float_arithmetic,
-                        reason = "computing elapsed cast point ticks from Source 2 timestamps"
-                    )]
-                    secs_to_ticks((now_secs - start).max(0.0))
-                })
-                .or(Some(1));
         }
 
         if active_channel.is_none()
@@ -1397,43 +1375,12 @@ pub(crate) fn read_hero_kit(
                         .map(|d| d.point)
                         .max()
                         .unwrap_or(0);
-                    let max_item_ticks = (u64::from(max_item_ms)
-                        * u64::from(rules::TICKS_PER_SECOND))
-                    .div_ceil(1000)
-                    .max(1) as u32;
-                    let cast_start = read_f32(item_ent, item_paths.cast_start.as_ref());
-                    #[allow(
-                        clippy::float_arithmetic,
-                        reason = "converting item cast point milliseconds to Source 2 seconds"
-                    )]
-                    let item_pt =
-                        dotaoss_core::item_def(view.id).map_or(0.0, |d| d.point as f32 / 1000.0);
-                    let goes_off_in = cast_start
-                        .filter(|&st| st > 0.0 && item_pt > 0.0)
-                        .and_then(|st| {
-                            #[allow(
-                                clippy::float_arithmetic,
-                                reason = "computing remaining item cast point ticks from Source 2 timestamps"
-                            )]
-                            let left = deadline_to_ticks_left(st + item_pt, now_secs);
-                            (left > 0).then_some(left)
-                        })
-                        .unwrap_or(1)
-                        .clamp(1, max_item_ticks);
-                    active_cast = Some(CastView {
+                    active_cast = Some(CastInProgress {
                         ability: None,
-                        goes_off_in: Ticks::new(goes_off_in),
+                        point_ms: dotaoss_core::item_def(view.id).map_or(0, |def| def.point),
+                        elapsed: cast_elapsed(item_ent, item_paths.cast_start.as_ref(), now_secs),
+                        longest: ticks_ceil_ms(max_item_ms),
                     });
-                    active_cast_elapsed = cast_start
-                        .filter(|&st| st > 0.0)
-                        .map(|st| {
-                            #[allow(
-                                clippy::float_arithmetic,
-                                reason = "computing elapsed item cast point ticks from Source 2 timestamps"
-                            )]
-                            secs_to_ticks((now_secs - st).max(0.0))
-                        })
-                        .or(Some(1));
                 }
             }
             if active_item_channel_elapsed.is_none()
@@ -1574,7 +1521,6 @@ pub(crate) fn read_hero_kit(
         talents,
         backpack,
         active_cast,
-        active_cast_elapsed,
         active_channel,
         active_item,
         active_item_channel_elapsed,
@@ -2171,7 +2117,66 @@ pub(crate) struct DerivedStats {
     pub vision_radius: Fixed,
     pub true_sight_radius: Fixed,
     pub cast_rates: Option<(i32, i32)>,
+    pub cast_speed: CastSpeed,
     pub slowed: bool,
+}
+
+/// What shortens the casts of a unit.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct CastSpeed {
+    pub speed_pct: i32,
+    pub time_cut_pct: i32,
+}
+
+impl CastSpeed {
+    /// What a cast point comes to, worked out as the live server does.
+    fn hasten(self, point_ms: u32) -> u32 {
+        let by_speed = self.speed_pct.max(0) * 100 / (100 + self.speed_pct.max(0));
+        let cut = (self.time_cut_pct + by_speed).clamp(0, 99) as u32;
+        point_ms.saturating_mul(100 - cut).div_ceil(100)
+    }
+}
+
+/// A cast in its windup, of an ability or, with none, of an item.
+#[derive(Clone, Copy)]
+pub(crate) struct CastInProgress {
+    pub ability: Option<AbilityId>,
+    pub point_ms: u32,
+    /// Ticks since it began, if the replay tells.
+    pub elapsed: Option<u32>,
+    /// The longest windup a view may tell of, in ticks.
+    pub longest: u32,
+}
+
+impl CastInProgress {
+    pub fn view(&self, speed: CastSpeed) -> CastView {
+        let point = ticks_ceil_ms(speed.hasten(self.point_ms));
+        let left = self
+            .elapsed
+            .map_or(1, |elapsed| point.saturating_sub(elapsed));
+        CastView {
+            ability: self.ability,
+            goes_off_in: Ticks::new(left.clamp(1, self.longest.max(1))),
+        }
+    }
+}
+
+fn ticks_ceil_ms(ms: u32) -> u32 {
+    let span = dotaoss_proto::GameSpan::from_millis(ms);
+    dotaoss_proto::TickRate::DOTA.ticks_ceil(span).count()
+}
+
+/// A cast point the replay tells in seconds, unless it tells none.
+#[allow(clippy::float_arithmetic, reason = "a Source 2 field in seconds")]
+fn cast_point_ms(secs: f32) -> Option<u32> {
+    (secs > 0.0).then_some((secs * 1000.0).round() as u32)
+}
+
+/// Ticks since the cast of an ability or an item began.
+fn cast_elapsed(entity: &Entity, start: Option<&FieldPath>, now_secs: f32) -> Option<u32> {
+    read_f32(entity, start)
+        .filter(|&start| start > 0.0)
+        .map(|start| ticks_since(start, now_secs))
 }
 
 /// All that a unit's speed comes of.
@@ -4679,6 +4684,10 @@ pub(crate) fn compute_derived_stats(
         vision_radius,
         true_sight_radius,
         cast_rates,
+        cast_speed: CastSpeed {
+            speed_pct: carried.cast_speed_pct,
+            time_cut_pct: carried.cast_time_reduction_pct,
+        },
         slowed: active.pace_slow < 0 || mod_flags.has_slow,
     }
 }
@@ -7775,6 +7784,33 @@ mod tests {
         let talents = talent_named(HeroId::QUEEN_OF_PAIN, talent);
         assert_eq!(attack_speed_gained(buff, queen(talents)), 35);
         assert_eq!(attack_speed_gained(buff, queen(Talents::default())), 0);
+    }
+
+    #[test]
+    fn a_cast_goes_off_after_the_cast_point_of_its_own_spell() {
+        let fissure = |elapsed, speed| {
+            let point_ms = dotaoss_core::ability_def(AbilityId::FISSURE).unwrap().point;
+            let cast = CastInProgress {
+                ability: Some(AbilityId::FISSURE),
+                point_ms,
+                elapsed,
+                longest: dotaoss_core::ability_cast_view_ticks(AbilityId::FISSURE),
+            };
+            cast.view(speed).goes_off_in.count()
+        };
+        // 0.69 seconds.
+        let usual = CastSpeed::default();
+        assert_eq!(fissure(Some(0), usual), 21);
+        assert_eq!(fissure(Some(2), usual), 19);
+        assert_eq!(fissure(Some(30), usual), 1);
+        assert_eq!(fissure(None, usual), 1);
+        // Yasha and Kaya take a fifth off, and Manic another.
+        let hastened = |time_cut_pct| CastSpeed {
+            speed_pct: 25,
+            time_cut_pct,
+        };
+        assert_eq!(fissure(Some(0), hastened(0)), 17);
+        assert_eq!(fissure(Some(0), hastened(20)), 13);
     }
 
     /// The speed of a hero of 300 with these modifiers on it.
