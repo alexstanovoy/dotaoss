@@ -853,8 +853,9 @@ impl ModifierTracker {
             candidates.push((tactical, m, ability, radius, tactical));
         }
         // Emit primary ground thinkers before unit-attached tactical fallbacks (such as
-        // `modifier_faceless_void_chronosphere_selfbuff` / `_freeze`) so duplicates are dropped.
-        candidates.sort_by_key(|&(is_secondary, _, _, _, _)| is_secondary);
+        // `modifier_faceless_void_chronosphere_selfbuff` / `_freeze`) so duplicates are dropped,
+        // and what tells its end before what merely adorns the same spot.
+        candidates.sort_by_key(|&(is_secondary, m, ..)| (is_secondary, told_secs(m).is_none()));
 
         for (_, m, ability, radius, tactical) in candidates {
             let Some(spot) = spot(m, ability, tactical) else {
@@ -867,16 +868,16 @@ impl ModifierTracker {
                 .or_else(|| m.aura_owner_handle.and_then(&team_of_handle))
                 .or_else(|| team_of_handle(m.parent_handle))
                 .unwrap_or(Team::Neutral);
-            let told = Some(m.duration).filter(|secs| !m.aura && secs.is_finite() && *secs > 0.0);
-            let remaining_ticks = told
-                .or_else(|| untold_zone_secs(ability))
-                .map_or(30, |secs| {
+            let remaining_ticks = told_secs(m).or_else(|| untold_zone_secs(ability)).map_or(
+                30,
+                |secs| {
                     #[allow(
                         clippy::float_arithmetic,
                         reason = "computing ground zone remaining ticks from Source 2 GameTime_t"
                     )]
                     deadline_to_ticks_left(m.creation_time + secs, now_secs)
-                });
+                },
+            );
             if remaining_ticks == 0 {
                 continue;
             }
@@ -2179,7 +2180,6 @@ fn ground_zone_spec(name: &str) -> Option<(AbilityId, ZoneRadius)> {
             A::MAGNETIC_FIELD,
             ByLevel(&h::arc_warden::data::ARC_WARDEN_MAGNETIC_FIELD_V.radius),
         ),
-        "modifier_arc_warden_magnetic_field_thinker_rune_magnet" => (A::MAGNETIC_FIELD, Fixed(800)),
         "modifier_treant_natures_grasp_latch_thinker"
         | "modifier_treant_natures_grasp_creation_thinker" => (
             A::NATURES_GRASP,
@@ -2319,6 +2319,12 @@ fn keeps_to_one(one: &EffectView, other: &EffectView) -> bool {
 fn untold_zone_secs(ability: AbilityId) -> Option<f32> {
     (ability == AbilityId::CHAOTIC_OFFERING)
         .then(|| lv_secs(&dotaoss_core::heroes::warlock::data::WARLOCK_RAIN_OF_CHAOS_V.stun_delay))
+}
+
+/// How long the ground a modifier marks stands, where the modifier tells it. One with an aura tells
+/// the time the aura clings to who leaves it.
+fn told_secs(modifier: &LiveModifier) -> Option<f32> {
+    Some(modifier.duration).filter(|secs| !modifier.aura && secs.is_finite() && *secs > 0.0)
 }
 
 /// The ticks until a zone takes hold.
@@ -3036,54 +3042,95 @@ mod tests {
         );
     }
 
-    /// The zone one thinker's modifier makes a tenth of a second after it was laid.
-    fn zone_of(modifier: &str, duration: f32) -> GroundZoneView {
-        let tables = modifier_names_tables(&[modifier]);
+    /// The zones a thinker's modifiers, told as `(name, seconds)`, make a tenth of a second after
+    /// they were laid.
+    fn zones_of(modifiers: &[(&str, f32)]) -> Vec<GroundZoneView> {
+        let names: Vec<&str> = modifiers.iter().map(|&(name, _)| name).collect();
+        let tables = modifier_names_tables(&names);
         let thinker = Handle::new(100, 1);
         let mut tracker = ModifierTracker::new();
-        tracker.slots.push(Some(LiveModifier {
-            parent_index: thinker.index(),
-            parent_handle: thinker.raw(),
-            mod_index: 0,
-            serial_num: 1,
-            modifier_class: Some(0),
-            ability_level: 1,
-            stack_count: 0,
-            damage: None,
-            armor: None,
-            bonus_health: None,
-            move_slow: None,
-            activity: None,
-            movement_speed: None,
-            creation_time: 100.0,
-            duration,
-            channel_time: 0.0,
-            caster_handle: Some(thinker.raw()),
-            aura_owner_handle: None,
-            aura: false,
-            ability_handle: None,
-            custom_entity_handle: None,
-            v_end: None,
-            subtle: false,
-            fade: None,
-            fade_time: None,
-            effectiveness: 100.0,
-        }));
+        for (class, &(_, duration)) in (0..).zip(modifiers) {
+            tracker.slots.push(Some(LiveModifier {
+                parent_index: thinker.index(),
+                parent_handle: thinker.raw(),
+                mod_index: class,
+                serial_num: class + 1,
+                modifier_class: Some(class),
+                ability_level: 1,
+                stack_count: 0,
+                damage: None,
+                armor: None,
+                bonus_health: None,
+                move_slow: None,
+                activity: None,
+                movement_speed: None,
+                creation_time: 100.0,
+                duration,
+                channel_time: 0.0,
+                caster_handle: Some(thinker.raw()),
+                aura_owner_handle: None,
+                aura: false,
+                ability_handle: None,
+                custom_entity_handle: None,
+                v_end: None,
+                subtle: false,
+                fade: None,
+                fade_time: None,
+                effectiveness: 100.0,
+            }));
+        }
         let spot = Spot {
             center: source2_to_vec2(0.0, 0.0),
             radius: None,
         };
-        let zones = tracker.active_ground_zones(
+        tracker.active_ground_zones(
             100.1,
             &tables,
             |_, _, _| Some(spot),
             |_| Some(Team::Radiant),
             Vec::new(),
-        );
-        let [zone] = zones[..] else {
+        )
+    }
+
+    fn zone_of(modifier: &str, duration: f32) -> GroundZoneView {
+        let [zone] = zones_of(&[(modifier, duration)])[..] else {
             panic!("{modifier} makes one zone");
         };
         zone
+    }
+
+    #[test]
+    fn a_soul_bottle_lies_until_its_own_end_whatever_adorns_it() {
+        let zones = zones_of(&[
+            ("modifier_item_essence_distiller_thinker_vfx", -1.0),
+            ("modifier_item_essence_distiller_thinker", 15.0),
+        ]);
+        let [bottle] = zones[..] else {
+            panic!("one bottle, not {zones:?}");
+        };
+        assert_eq!(bottle.ability, AbilityId::ITEM_ESSENCE_DISTILLER);
+        assert_eq!(bottle.remaining_ticks.count(), 447);
+    }
+
+    #[test]
+    fn a_magnetic_field_ends_with_its_shelter_and_not_with_its_pull_on_runes() {
+        let [field] = zones_of(&[
+            (
+                "modifier_arc_warden_magnetic_field_thinker_rune_magnet",
+                8.0,
+            ),
+            ("modifier_arc_warden_magnetic_field_thinker_evasion", 4.0),
+        ])[..] else {
+            panic!("one field");
+        };
+        assert_eq!(field.remaining_ticks.count(), 117);
+        assert_eq!(
+            zones_of(&[(
+                "modifier_arc_warden_magnetic_field_thinker_rune_magnet",
+                8.0
+            )]),
+            []
+        );
     }
 
     /// The effects that modifiers told as `(name, stacks, seconds)`, all by one caster, make.
