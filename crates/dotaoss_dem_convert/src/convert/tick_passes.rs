@@ -93,6 +93,18 @@ pub(super) struct SeatTickState {
     seat_bottled_rune: FxHashMap<SlotId, Option<RuneKind>>,
 }
 
+/// Which wave a creep or a siege engine marches in, by its unit name
+/// (`npc_dota_goodguys_siege_upgraded_mega`).
+fn wave_creep_tier(name: &str) -> CreepTier {
+    if name.contains("upgraded_mega") {
+        CreepTier::Mega
+    } else if name.contains("upgraded") {
+        CreepTier::Super
+    } else {
+        CreepTier::Normal
+    }
+}
+
 /// Candidate unit selected during Pass 1 for Pass 2 & Pass 3 projection.
 type CandidateUnit<'a> = (&'a Entity, (f64, f64), u32, u64, i32);
 
@@ -1012,13 +1024,7 @@ impl Converter {
                     );
                 }
                 let name = npc_name.unwrap_or("");
-                creep_tier = Some(if name.contains("upgraded_mega") {
-                    CreepTier::Mega
-                } else if name.contains("upgraded") {
-                    CreepTier::Super
-                } else {
-                    CreepTier::Normal
-                });
+                creep_tier = Some(wave_creep_tier(name));
                 if name.contains("flagbearer") {
                     UnitKind::CreepFlagbearer
                 } else if name.contains("ranged") || base.attack_cap.unwrap_or(1) == 2 {
@@ -1036,7 +1042,7 @@ impl Converter {
                         team,
                     );
                 }
-                creep_tier = Some(CreepTier::Normal);
+                creep_tier = Some(wave_creep_tier(npc_name.unwrap_or("")));
                 UnitKind::CreepSiege
             }
             ClassKind::NeutralCreep => {
@@ -1066,8 +1072,15 @@ impl Converter {
                     UnitKind::CreepNeutral
                 }
             }
-            ClassKind::WardObserver => UnitKind::Ward,
-            ClassKind::WardSentry => UnitKind::WardSentry,
+            kind @ (ClassKind::WardObserver | ClassKind::WardSentry | ClassKind::Banner) => {
+                owner_opt =
+                    self.resolve_unit_owner(ent, layout, &collected.primary_hero_by_handle, team);
+                match kind {
+                    ClassKind::WardObserver => UnitKind::Ward,
+                    ClassKind::WardSentry => UnitKind::WardSentry,
+                    _ => UnitKind::Banner,
+                }
+            }
             ClassKind::Tower => UnitKind::Tower,
             ClassKind::Barracks => UnitKind::Barracks,
             ClassKind::Ancient => UnitKind::Ancient,
@@ -1082,7 +1095,6 @@ impl Converter {
                 self.roshan_entity = Some(eid);
                 UnitKind::Roshan
             }
-            ClassKind::Banner => UnitKind::Banner,
             ClassKind::Tormentor => {
                 self.tormentor_entity = Some(eid);
                 UnitKind::Tormentor
@@ -3199,5 +3211,22 @@ impl Converter {
         slot_stats.sort_unstable_by_key(|s| s.slot);
         self.last_slot_stats = slot_stats;
         (players, new_leaves)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn siege_engines_march_in_the_tier_their_name_tells_like_the_creeps_beside_them() {
+        for (name, tier) in [
+            ("npc_dota_goodguys_siege", CreepTier::Normal),
+            ("npc_dota_badguys_siege_upgraded", CreepTier::Super),
+            ("npc_dota_goodguys_siege_upgraded_mega", CreepTier::Mega),
+            ("npc_dota_creep_badguys_melee_upgraded", CreepTier::Super),
+        ] {
+            assert_eq!(wave_creep_tier(name), tier, "{name}");
+        }
     }
 }
