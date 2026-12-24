@@ -60,6 +60,10 @@ pub enum AmpRule {
     /// The outgoing share of an attack, which its swing carries, and what rides or splashes off
     /// it with it: an illusion's missile lands at the illusion's share after the illusion is gone.
     Attack(i32),
+    /// The outgoing share of an attack that deals magic, which takes the spell amplification its
+    /// dealer has as it lands besides. Dota 7.42a (build 7029): a Kaya dropped or picked up while a
+    /// shot of Pierce the Veil flies changes what the shot deals.
+    MagicalAttack(i32),
     /// The amplification its dealer had when the spell was cast: for the spells of
     /// [`SNAPSHOT_AMP`] alone.
     Fixed(i32),

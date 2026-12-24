@@ -1279,3 +1279,33 @@ fn muerta_gunslinger_toggle_mid_tp_scroll_keeps_the_channel() {
 }
 
 mod legacy_non_vscript;
+
+/// Live Dota 7029: a shot of Pierce the Veil takes the spell amplification Muerta has as it lands,
+/// not the one she had as she fired: one picked up or dropped in flight counts or does not.
+#[test]
+fn muerta_pierce_the_veil_shot_reads_spell_amp_as_it_lands() {
+    let (mut s, [muerta, foe]) = duel(
+        me().level(18)
+            .learn(Ab::PIERCE_THE_VEIL, 3)
+            .item(Item::KAYA_AND_SANGE),
+        lina_at(560).level(10).items([Item::HEART; 3]),
+    );
+    s.hero(muerta)
+        .cast(Ab::PIERCE_THE_VEIL)
+        .until_effect(muerta, Ef::PIERCE_THE_VEIL);
+    s.advance(0.45.s());
+    let kept = {
+        let m = s.checkpoint();
+        land_one_attack(&mut s, muerta, foe);
+        s.observe_damage_since(m, foe).total()
+    };
+    let m = s.checkpoint();
+    s.hero(muerta).attack(foe).until_launched();
+    s.hero(muerta).backpack("item_kaya_and_sange", 0);
+    s.wait_for_damage_on(muerta, foe, 2.s());
+    let dropped = s.observe_damage_since(m, foe).total();
+    (kept - dropped).assert_in(Interval::data(
+        "the +10% of a Kaya backpacked in flight (~200 at launch)",
+        10..=30,
+    ));
+}

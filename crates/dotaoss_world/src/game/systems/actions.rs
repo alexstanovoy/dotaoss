@@ -21,8 +21,8 @@ use dotaoss_proto::{
 use crate::game::match_world::cast_of;
 use crate::game::specialist::AttackPrd;
 use crate::game::{
-    Action, ActionPhase, ActionState, Category, Entity, Event, Hit, HitEffect, Laid, PendingCast,
-    Projectile, Purpose, Riders, Stats, VendettaStrike, World, ability_hooks, wire_id,
+    Action, ActionPhase, ActionState, AttackShare, Category, Entity, Event, Hit, HitEffect, Laid,
+    PendingCast, Projectile, Purpose, Riders, Stats, VendettaStrike, World, ability_hooks, wire_id,
 };
 use dotaoss_core::heroes::dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V;
 use dotaoss_core::heroes::ember_spirit::data::EMBER_SPIRIT_FIRE_REMNANT_V;
@@ -59,13 +59,11 @@ pub(super) struct Swing {
     /// The magical damage each pierce that landed adds, and the item that
     /// pierced. Empty for none.
     pub(super) pierced: Vec<(i32, ItemId)>,
-    /// Physical amplification, in basis points.
-    pub(super) physical_amp_bp: i32,
-    /// Magical amplification, in basis points.
-    pub(super) magical_amp_bp: i32,
-    /// Outgoing magical amplification for attack pierces (MKB/Javelin), excluding spell amplification
-    /// per Dota 7.42a (build 6997).
-    pub(super) pierce_amp_bp: i32,
+    /// What it is dealt at as physical damage.
+    pub(super) physical_share: AttackShare,
+    /// What it is dealt at as magical damage, and what pierced (MKB/Javelin) with it: spell
+    /// amplification left out, which only the first of the two takes, as it lands.
+    pub(super) magical_share: AttackShare,
     /// What its blow does besides its damage.
     pub(super) effect: HitEffect,
     pub(super) vendetta: Option<VendettaStrike>,
@@ -79,6 +77,17 @@ pub(super) struct Swing {
     pub(super) no_lifesteal: bool,
     pub(super) chaos_strike: bool,
     pub(super) tidebringer: Option<crate::game::TidebringerStrike>,
+}
+
+impl Swing {
+    /// What its own damage is dealt at, `magical` or physical.
+    const fn share(&self, magical: bool) -> AttackShare {
+        if magical {
+            self.magical_share
+        } else {
+            self.physical_share
+        }
+    }
 }
 
 struct SwingSetup {
@@ -2523,9 +2532,8 @@ impl World {
                     crit_item: None,
                     accurate: true,
                     pierced: Vec::new(),
-                    physical_amp_bp: rules::NOMINAL_BP,
-                    magical_amp_bp: rules::NOMINAL_BP,
-                    pierce_amp_bp: rules::NOMINAL_BP,
+                    physical_share: AttackShare::NOMINAL,
+                    magical_share: AttackShare::NOMINAL,
                     effect: HitEffect::None,
                     vendetta: None,
                     laid: Laid::NONE,
@@ -2732,11 +2740,8 @@ impl World {
                 || self.normal_punch_ready(attacker, on)
                 || setup.vendetta.is_some(),
             pierced: self.roll_pierces(attacker, on, stats, potency),
-            physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
-            // Magical primary attacks (e.g. Muerta Pierce the Veil) take spell amplification;
-            // MKB/Javelin pierce bonus magic damage excludes spell amplification in Dota 7.42a (build 6997).
-            magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
-            pierce_amp_bp: stats.unamplified_spell_damage_amp_bp(DamageKind::Magical),
+            physical_share: AttackShare(stats.damage_amp_bp(DamageKind::Physical)),
+            magical_share: AttackShare(stats.unamplified_spell_damage_amp_bp(DamageKind::Magical)),
             effect: damage_effect,
             laid,
             riders,
@@ -2915,9 +2920,8 @@ impl World {
                     crit_item: None,
                     accurate: *accurate,
                     pierced: Vec::new(),
-                    physical_amp_bp: swing.physical_amp_bp,
-                    magical_amp_bp: swing.magical_amp_bp,
-                    pierce_amp_bp: swing.pierce_amp_bp,
+                    physical_share: swing.physical_share,
+                    magical_share: swing.magical_share,
                     effect: HitEffect::None,
                     laid,
                     proc: None,
@@ -3120,6 +3124,7 @@ impl World {
         riders.echo_slow_item = swing.echo_slow_item;
         riders.retaliation = self.retaliation(attacker, on);
         let magical = self.attack_deals_magical(attacker, on);
+        let share = swing.share(magical);
         self.hits.push_back(Hit {
             proc: swing.proc,
             attack: true,
@@ -3144,14 +3149,11 @@ impl World {
                 } else {
                     DamageKind::Physical
                 },
-                if magical {
-                    swing.magical_amp_bp
-                } else {
-                    swing.physical_amp_bp
-                },
+                share.0,
             )
+            .swung_at(share)
         });
-        self.strike_home_pierces(attacker, on, swing.pierced, swing.pierce_amp_bp);
+        self.strike_home_pierces(attacker, on, swing.pierced, swing.magical_share);
     }
 
     fn strike_home_pierces(
@@ -3159,12 +3161,12 @@ impl World {
         attacker: Entity,
         on: Entity,
         pierced: Vec<(i32, ItemId)>,
-        amp_bp: i32,
+        share: AttackShare,
     ) {
         self.hits.extend(
             pierced
                 .into_iter()
-                .map(|(damage, item)| Hit::pierce(Some(attacker), on, damage, item, amp_bp)),
+                .map(|(damage, item)| Hit::pierce(Some(attacker), on, damage, item, share.0)),
         );
     }
 
@@ -3240,16 +3242,12 @@ impl World {
                 } else {
                     DamageKind::Physical
                 },
-                damage_amp_bp: if magical {
-                    swing.magical_amp_bp
-                } else {
-                    swing.physical_amp_bp
-                },
+                share: swing.share(magical),
                 launch_tier,
                 can_miss_uphill,
                 pierces: !swing.pierced.is_empty() || swing.accurate,
                 pierced: swing.pierced,
-                pierce_amp_bp: swing.pierce_amp_bp,
+                pierce_share: swing.magical_share,
                 effect: swing.effect,
                 striker: Some(swing.striker),
                 laid: swing.laid,

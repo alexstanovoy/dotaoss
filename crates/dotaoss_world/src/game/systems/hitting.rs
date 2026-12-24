@@ -779,6 +779,10 @@ impl World {
     fn amplification(&self, blow: &Hit, rabblerousers: &[super::enchantress::RabbleRouser]) -> i32 {
         let bp = match blow.amp {
             AmpRule::Attack(bp) | AmpRule::Fixed(bp) => bp,
+            AmpRule::MagicalAttack(share) => blow
+                .source
+                .and_then(|source| self.stats.get(source))
+                .map_or(share, |stats| stats.with_spell_amp(share)),
             AmpRule::Live if blow.is_unamplified() => rules::NOMINAL_BP,
             AmpRule::Live => {
                 let dealer = blow.source.and_then(|source| self.stats.get(source));
@@ -921,14 +925,7 @@ impl HitCx<'_> {
         let (mut stat, attacker_amp, tidebringer) = self.prepare_strike(&mut blow, stat, side);
         let foe = blow.source.and_then(|by| self.team.get(by)) != Some(&side);
         let target_kind = self.kind.get(blow.target).copied();
-        self.apply_meld(
-            blow,
-            dealer.amp_bp,
-            &mut stat,
-            foe,
-            target_kind,
-            attacker_amp,
-        );
+        self.apply_meld(blow, dealer, &mut stat, foe, target_kind, attacker_amp);
         self.shred_with_lil_shredder(blow, &mut stat, attacker_amp);
         self.queue_attack_riders(blow, &stat, foe, target_kind);
         let Some(landed) = self.damage_health(blow, dealer, &stat, at, side, tidebringer) else {
@@ -1569,7 +1566,7 @@ impl HitCx<'_> {
     fn apply_meld(
         &mut self,
         blow: Hit,
-        amp_bp: i32,
+        dealer: Dealer,
         stat: &mut Stats,
         foe: bool,
         target_kind: Option<UnitKind>,
@@ -1601,7 +1598,7 @@ impl HitCx<'_> {
                     blow.target,
                     bonus_damage,
                     DamageKind::Physical,
-                    amp_bp,
+                    dealer.amp_bp,
                 )
                 .with_pierces(true)
                 .with_pierces_immunity(true);

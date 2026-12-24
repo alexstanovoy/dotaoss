@@ -155,7 +155,7 @@ fn an_illusion_arrow_keeps_its_attack_classification_after_the_illusion_is_gone(
             let stats = world.stats.get(boss).expect("boss");
             damage = Some(
                 shot.damage
-                    .basis_points(shot.damage_amp_bp)
+                    .basis_points(shot.share.0)
                     .mitigate(shot.kind, stats.armor, stats.magic_resist.to_basis_points())
                     .percent(20)
                     .ceil(),

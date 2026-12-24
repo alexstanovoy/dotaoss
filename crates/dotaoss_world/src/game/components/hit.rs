@@ -81,6 +81,16 @@ pub struct Hit {
     pub proc_item: Option<ItemId>,
 }
 
+/// The outgoing share an attack is dealt at, in basis points: its attacker's as it swings, which its
+/// missile carries along ([`AmpRule::Attack`]). No spell has one, which reads its dealer's
+/// amplification as it lands ([`AmpRule::Live`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct AttackShare(pub i32);
+
+impl AttackShare {
+    pub const NOMINAL: Self = Self(rules::NOMINAL_BP);
+}
+
 impl Hit {
     /// A spell's blow with standard defaults, amplified by what its dealer has when it lands.
     pub fn spell_damage(
@@ -143,6 +153,16 @@ impl Hit {
         self
     }
 
+    /// Deals an attack's own blow at the share of its swing: a magical one takes the spell
+    /// amplification its dealer has as it lands besides.
+    pub(crate) const fn swung_at(mut self, share: AttackShare) -> Self {
+        self.amp = match self.kind {
+            DamageKind::Magical => AmpRule::MagicalAttack(share.0),
+            DamageKind::Physical | DamageKind::Pure => AmpRule::Attack(share.0),
+        };
+        self
+    }
+
     /// Keeps the amplification its caster had at the cast, for a spell of [`SNAPSHOT_AMP`].
     pub(crate) fn with_cast_amp(mut self, bp: i32) -> Self {
         assert!(
@@ -168,7 +188,9 @@ impl Hit {
     /// Whether spell amplification raises this blow: its dealer's, and what its target takes more
     /// of spells. One dealt at an attack's share takes neither, whatever it is besides.
     pub const fn takes_spell_amp(&self) -> bool {
-        self.spell && !self.is_unamplified() && !matches!(self.amp, AmpRule::Attack(_))
+        self.spell
+            && !self.is_unamplified()
+            && !matches!(self.amp, AmpRule::Attack(_) | AmpRule::MagicalAttack(_))
     }
 
     /// Binds what a copied cast makes of this blow.
@@ -387,6 +409,10 @@ impl StateHash for AmpRule {
             }
             Self::Fixed(bp) => {
                 fnv.u8(2);
+                bp.state_hash(fnv);
+            }
+            Self::MagicalAttack(bp) => {
+                fnv.u8(3);
                 bp.state_hash(fnv);
             }
         }

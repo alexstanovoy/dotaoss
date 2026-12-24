@@ -186,10 +186,10 @@ fn land(shot: &Projectile, uphill: bool, side: Option<Team>, hits: &mut VecDeque
             shot.damage,
             shot.kind,
         )
-        .at_share(shot.damage_amp_bp)
+        .swung_at(shot.share)
     });
     hits.extend(shot.pierced.iter().map(|&(damage, item)| {
-        Hit::pierce(shot.source, shot.target, damage, item, shot.pierce_amp_bp)
+        Hit::pierce(shot.source, shot.target, damage, item, shot.pierce_share.0)
     }));
 }
 

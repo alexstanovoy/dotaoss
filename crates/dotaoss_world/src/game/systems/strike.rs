@@ -12,8 +12,8 @@ use super::cadence::{beats, period_of};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::specialist::AttackPrd;
 use crate::game::{
-    Category, Entity, Hit, HitEffect, Laid, Landed, Modifier, Orphan, PrdBankKey, Radius, Rider,
-    RiderKind, Riders, Stats, World,
+    AttackShare, Category, Entity, Hit, HitEffect, Laid, Landed, Modifier, Orphan, PrdBankKey,
+    Radius, Rider, RiderKind, Riders, Stats, World,
 };
 
 use super::actions::Swing;
@@ -821,9 +821,8 @@ impl World {
                 || laid_true_strike
                 || riders.serrated_shiv,
             pierced,
-            physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
-            magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
-            pierce_amp_bp: stats.unamplified_spell_damage_amp_bp(DamageKind::Magical),
+            physical_share: AttackShare(stats.damage_amp_bp(DamageKind::Physical)),
+            magical_share: AttackShare(stats.unamplified_spell_damage_amp_bp(DamageKind::Magical)),
             effect,
             laid,
             riders,

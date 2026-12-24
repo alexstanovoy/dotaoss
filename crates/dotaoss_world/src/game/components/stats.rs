@@ -369,7 +369,8 @@ impl Stats {
             .saturating_add(self.spell_amp_bonus_bp)
     }
 
-    fn with_spell_amp(&self, base: i32) -> i32 {
+    /// What a share of `base` comes to with this body's spell amplification.
+    pub(crate) fn with_spell_amp(&self, base: i32) -> i32 {
         base.saturating_add(self.spell_amp_bp())
             .saturating_sub(self.spell_amp_debuff_bp)
             .max(0)

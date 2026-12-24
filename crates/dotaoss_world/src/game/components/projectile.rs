@@ -1,7 +1,7 @@
 use dotaoss_proto::{DamageKind, Inflictor, ItemId, ProjectileModel};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, HitEffect, VendettaStrike};
+use crate::game::{AttackShare, Entity, HitEffect, VendettaStrike};
 
 /// A missile on its way to somebody.
 ///
@@ -23,8 +23,8 @@ pub struct Projectile {
     pub target: Entity,
     pub damage: dotaoss_core::Damage,
     pub kind: DamageKind,
-    /// Outgoing amplification of `damage`, captured when it was thrown.
-    pub damage_amp_bp: i32,
+    /// What `damage` is dealt at.
+    pub share: AttackShare,
     /// Effective elevation tier under its source when it was released
     /// (terrain tier plus any release-time high-ground bonus).
     pub launch_tier: u8,
@@ -35,8 +35,8 @@ pub struct Projectile {
     /// The magical damage each pierce that landed adds, and the item that
     /// pierced. Empty for none.
     pub pierced: Vec<(i32, ItemId)>,
-    /// Outgoing amplification of what pierced, captured when thrown.
-    pub pierce_amp_bp: i32,
+    /// What pierced is dealt at.
+    pub pierce_share: AttackShare,
     /// What its blow does besides its damage.
     pub effect: HitEffect,
     /// Who threw it, for health counted in hits: set on an attack's missile,
