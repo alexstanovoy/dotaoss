@@ -1140,14 +1140,17 @@ impl World {
     fn hold_nothl_soul(&mut self, soul: Entity, soul_pos: Vec2, body_pos: Vec2) {
         let rank = self.nothl_rank(soul);
         let data = &DAZZLE_NOTHL_PROJECTION_V;
-        let leash_start = self.lv_int(soul, &data.leash_start, rank);
-        let base_pull = self.lv_int(soul, &data.base_leash_pull, rank);
-        let dist = dist_units(soul_pos, body_pos);
+        let leash_start = Fixed::from_int(self.lv_int(soul, &data.leash_start, rank));
+        let dist = Fixed {
+            raw: isqrt64(soul_pos.distance_squared(body_pos)) as i32,
+        };
         if dist > leash_start {
-            let over = dist - leash_start;
-            let pull_per_sec = base_pull + over * 3 / 2;
-            let pull_step = (pull_per_sec / (rules::TICKS_PER_SECOND as i32)).max(1);
-            let pulled = point_along(soul_pos, body_pos, rules::units(pull_step.min(dist)));
+            let base_pull = self.lv_int(soul, &data.base_leash_pull, rank);
+            let harder = self.lv(soul, &data.leash_increase, rank).hundredths();
+            // Taken by the tick: what a soul far off is drawn back by in a second is no `Fixed`.
+            let step = per_tick(Fixed::from_int(base_pull))
+                + (dist - leash_start).mul_ratio(harder, 100 * rules::TICKS_PER_SECOND as i32);
+            let pulled = point_along(soul_pos, body_pos, step.min(dist));
             self.step_nothl_soul(soul, clamp_to_map(pulled));
         }
         let left = self.modifiers.get(soul).and_then(|worn| {

@@ -23,7 +23,6 @@ DAWNBREAKER_BREAK_OF_DAWN_V: day_threshold
 DAWNBREAKER_CELESTIAL_HAMMER_V: hammer_aoe_radius travel_speed_pct
 DAWNBREAKER_FIRE_WREATH_V: shard_cast_point total_attacks turn_rate
 DAZZLE_INNATE_WEAVE_V: affects_allies affects_enemies
-DAZZLE_NOTHL_PROJECTION_V: leash_increase
 DAZZLE_SHADOW_WAVE_V: scepter_heal_pct
 DEATH_PROPHET_EXORCISM_V: ghost_spawn_rate
 DEATH_PROPHET_WITCHCRAFT_V: movement_speed_pct

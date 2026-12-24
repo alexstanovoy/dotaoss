@@ -3,7 +3,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Vec2};
 use dotaoss_testkit::{
-    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
 };
 
 use super::nothl_soul;
@@ -486,4 +486,27 @@ fn nothl_projection_souls_skull_basher_never_stuns() {
         s.unit(soul).stop();
         call_back(&mut s, soul, dazzle);
     }
+}
+
+/// Past `leash_start` the soul is drawn back by 50 a second and 1.5 for every unit it is over, and
+/// a soul walking away stands still where that matches its speed.
+#[test]
+fn nothl_projection_leash_draws_harder_by_one_and_a_half_for_every_unit() {
+    let (mut s, [dazzle, _]) = dazzle_with(&[], -1500);
+    let soul = project(&mut s, dazzle);
+    s.unit(soul).move_to(arena_east(4000));
+    s.advance(7.s());
+    s.observe(soul).move_speed.assert_eq(super::fx(305));
+    // 1600 and (305 - 50) / 1.5 over: 1770, less the 10 its last tick drew it back.
+    s.observe(soul)
+        .pos
+        .assert_outside(ARENA_WEST, super::fx(1752));
+    s.observe(soul).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "the leash holds a walking soul",
+            super::fx(0)..=super::fx(1772),
+        ),
+    );
+    s.observe(dazzle).pos.assert_eq(ARENA_WEST);
 }
