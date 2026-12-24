@@ -2167,10 +2167,44 @@ pub(crate) struct DerivedStats {
     pub status_resist: Fixed,
     pub evasion: Fixed,
     pub move_speed: Fixed,
+    pub pace: Pace,
     pub vision_radius: Fixed,
     pub true_sight_radius: Fixed,
     pub cast_rates: Option<(i32, i32)>,
     pub slowed: bool,
+}
+
+/// All that a unit's speed comes of.
+#[derive(Clone, Copy)]
+pub(crate) struct Pace {
+    moves: bool,
+    parts: MoveFold,
+    share_pct: Option<i32>,
+    most: Option<Fixed>,
+}
+
+impl Pace {
+    fn speed(&self) -> Fixed {
+        if !self.moves {
+            return Fixed::ZERO;
+        }
+        let speed = dotaoss_core::move_speed::fold(&self.parts);
+        let speed = self.share_pct.map_or(speed, |share| speed.scale_pct(share));
+        self.most.map_or(speed, |most| speed.min(most))
+    }
+
+    /// The speed of whoever holds another by a Tether: the other's, slower or faster, in the place
+    /// of his own with its flat bonuses, and what hastes and slows him on it.
+    pub(crate) fn tethered_to(&self, other: Fixed) -> Fixed {
+        Self {
+            parts: MoveFold {
+                flat: other,
+                ..self.parts
+            },
+            ..*self
+        }
+        .speed()
+    }
 }
 
 pub(crate) enum DerivedUnit {
@@ -2258,6 +2292,10 @@ const HAND_LISTED: &[&str] = &[
     "modifier_alchemist_corrosive_weaponry_debuff",
     "modifier_item_meteor_hammer_burn",
     "modifier_satyr_trickster_purge",
+    "modifier_troll_warlord_berserkers_rage",
+    "modifier_drow_ranger_multishot",
+    "modifier_razor_plasma_field_slow",
+    "modifier_venomancer_noxious_plague_secondary",
     "modifier_life_stealer_open_wounds_attack_speed_bonus",
     "modifier_lion_mana_drain",
     "modifier_hexxed",
@@ -2329,6 +2367,7 @@ struct ModifierContext<'a> {
     brewed_up: bool,
     overclocked: bool,
     hides: bool,
+    unseen: bool,
     in_water: bool,
     missing_health_pct: u16,
     out_of_mana: bool,
@@ -2453,6 +2492,11 @@ fn stat_effect(modifier: &StatModifier<'_>) -> Option<EffectId> {
             return None;
         }
         "modifier_bounty_hunter_wind_walk_ally" => "modifier_bounty_hunter_wind_walk",
+        // Dota lays one modifier on friend and foe alike, and it slows the foe alone.
+        "modifier_shadow_demon_purge_slow" if !modifier.caster_team_is_enemy => return None,
+        "modifier_pugna_decrepify" if !modifier.caster_team_is_enemy => {
+            "modifier_pugna_decrepify_ally"
+        }
         // Whoever faces Medusa wears both, and is slowed by one of them.
         "modifier_medusa_stone_gaze_facing" => return None,
         "modifier_medusa_stone_gaze_slow" => "modifier_medusa_stone_gaze_facing",
@@ -2729,10 +2773,7 @@ impl ActiveStats {
         talent: i32,
         slow_talent: i32,
         unbounded: bool,
-    ) -> Fixed {
-        if base == 0 && self.pace_override.is_none() {
-            return Fixed::ZERO;
-        }
+    ) -> Pace {
         let bonus = carried.lace_speed + carried.flat_move_speed + talent + self.pace_flat;
         let flat = Fixed::from_int(self.pace_base.unwrap_or(base) + bonus)
             + self.boots_speed
@@ -2761,10 +2802,12 @@ impl ActiveStats {
             ..MoveFold::of(flat)
         };
         parts.add_rule(self.move_rule, rules::NOMINAL_BP);
-        let pace = dotaoss_core::move_speed::fold(&parts);
-        let pace = self.pace_share.map_or(pace, |share| pace.scale_pct(share));
-        self.most_pace
-            .map_or(pace, |most| pace.min(Fixed::from_int(most)))
+        Pace {
+            moves: base != 0 || self.pace_override.is_some(),
+            parts,
+            share_pct: self.pace_share,
+            most: self.most_pace.map(Fixed::from_int),
+        }
     }
 
     fn add_modifier(&mut self, modifier: StatModifier<'_>, context: &ModifierContext<'_>) {
@@ -2794,7 +2837,9 @@ impl ActiveStats {
             let alone = !matches!(
                 row.stack_policy(),
                 StackPolicy::Multiple | StackPolicy::PerSource | StackPolicy::PerInflictor
-            ) && !is_an_orb(row.id);
+            ) && !is_an_orb(row.id)
+                // Dota lays one for each blow, where DotaOSS counts the blows.
+                && row.id != EffectId::TOMBSTONE_ZOMBIE_DEATHLUST;
             if alone && self.applied.contains(&row.id) {
                 return;
             }
@@ -3033,6 +3078,17 @@ impl ActiveStats {
         match effect {
             // Its table gives one stack's worth beside what is left of all of them.
             EffectId::TAILWIND => stat.delta.move_speed_bp = 0,
+            EffectId::MOONLIGHT_SHADOW if !context.unseen => stat.delta.move_speed_bp = 0,
+            // Its table gives the first step.
+            EffectId::OPEN_WOUNDS => {
+                use dotaoss_core::heroes::life_stealer::data::LIFE_STEALER_OPEN_WOUNDS_V as WOUNDS;
+                let step = (modifier.elapsed / rules::TICKS_PER_SECOND) as usize;
+                stat.delta.move_speed_bp = WOUNDS.slow_steps.at(step).int() * 100;
+            }
+            // Its aura lays it anew every moment, and it tells how much it has grown to.
+            EffectId::UPHEAVAL => {
+                stat.delta.move_speed_bp = modifier.source_damage.unwrap_or(0) * -100;
+            }
             // The passive lies on Brewmaster with no time of its own until damage triggers it.
             EffectId::LIQUID_COURAGE => {
                 let Some(told) = modifier.told_pace.filter(|_| modifier.ticks_left.is_some())
@@ -3356,6 +3412,7 @@ impl ActiveStats {
             chen::data::CHEN_ZEALOT_V as ZEALOT,
             dark_seer::data::DARK_SEER_SURGE_V as SURGE,
             death_prophet::data::DEATH_PROPHET_WITCHCRAFT_V as WITCHCRAFT,
+            drow_ranger::data::DROW_RANGER_MULTISHOT_V as MULTISHOT,
             elder_titan::data::ELDER_TITAN_NATURAL_ORDER_V as NATURAL_ORDER,
             largo::data::LARGO_SONG_DOUBLE_TIME_V as DOUBLE_TIME,
             life_stealer::data::LIFE_STEALER_OPEN_WOUNDS_V as OPEN_WOUNDS,
@@ -3377,6 +3434,7 @@ impl ActiveStats {
                 TROLL_WARLORD_BERSERKERS_RAGE_V as BERSERKERS_RAGE,
                 TROLL_WARLORD_SWITCH_STANCE_V as SWITCH_STANCE,
             },
+            venomancer::data::VENOMANCER_NOXIOUS_PLAGUE_V as NOXIOUS_PLAGUE,
             windrunner::data::WINDRUNNER_FOCUSFIRE_V as FOCUS_FIRE,
         };
         let rank = |id| {
@@ -3404,6 +3462,7 @@ impl ActiveStats {
         match modifier.name {
             "modifier_invisible"
                 if modifier.self_cast
+                    && context.unseen
                     && !context.broken
                     && !self.cloak_speed
                     && modifier.inflictor
@@ -3658,14 +3717,25 @@ impl ActiveStats {
                         .attack_range
                         - SWITCH_STANCE.bonus_range.first().int(),
                 );
-                if !context.broken && (context.ability_rank)(AbilityId::BERSERKERS_RAGE) > 0 {
-                    let rank = usize::from((context.ability_rank)(AbilityId::BERSERKERS_RAGE) - 1);
-                    delta.move_speed = BERSERKERS_RAGE
-                        .bonus_move_speed
-                        .value
-                        .talented(rank, context.learned)
-                        .trunc() as i16;
-                }
+            }
+            "modifier_troll_warlord_berserkers_rage" if !context.ranged && !context.broken => {
+                delta.move_speed = value(
+                    &BERSERKERS_RAGE.bonus_move_speed,
+                    AbilityId::BERSERKERS_RAGE,
+                )
+                .trunc() as i16;
+            }
+            "modifier_drow_ranger_multishot" => {
+                delta.move_speed_bp =
+                    value(&MULTISHOT.multishot_movespeed, AbilityId::MULTISHOT).trunc() * -100;
+            }
+            "modifier_razor_plasma_field_slow" => {
+                // How much it slows is what its ring told as it struck.
+                delta.move_speed_bp = modifier.stacks.min(100) as i32 * -100;
+            }
+            "modifier_venomancer_noxious_plague_secondary" => {
+                let slow = value(&NOXIOUS_PLAGUE.movement_slow, AbilityId::NOXIOUS_PLAGUE);
+                delta.move_speed_bp = slow.trunc() * -100;
             }
             "modifier_lycan_shapeshift" | "modifier_lycan_wolf_bite" => {
                 self.base_range = Some(WOLF_BITE.attack_range.first().int());
@@ -3986,8 +4056,10 @@ pub(crate) struct SourceStatFacts {
     /// The health it holds, and its most.
     pub health: (Fixed, Fixed),
     pub debuff_immune: bool,
-    /// Whether it is invisible now.
+    /// Whether it is invisible, revealed or not.
     pub hides: bool,
+    /// Whether it is invisible and nothing reveals it.
+    pub unseen: bool,
     pub in_water: bool,
     pub roshan_stops: Option<u8>,
 }
@@ -4110,17 +4182,21 @@ pub(crate) fn compute_derived_stats(
             .iter()
             .any(|modifier| modifier.name == "modifier_rattletrap_overclocking"),
         hides: source.hides,
+        unseen: source.unseen,
         in_water: source.in_water,
         missing_health_pct: missing_health_pct(source.health),
         out_of_mana: source.current_mana <= Fixed::ZERO,
         learned: &learned,
         ability_rank: &ability_rank,
     };
-    for modifier in modifiers
-        .iter()
-        .copied()
-        .filter(|modifier| modifier.name != "modifier_razor_unstable_current")
-    {
+    for modifier in modifiers.iter().copied().filter(|modifier| {
+        modifier.name != "modifier_razor_unstable_current"
+                // It outlives the Vendetta it quickens.
+                && (modifier.name != "modifier_nyx_assassin_vendetta_fast"
+                    || modifiers
+                        .iter()
+                        .any(|other| other.name == "modifier_nyx_assassin_vendetta"))
+    }) {
         active.add_modifier(modifier, &context);
     }
     if hero_id == Some(HeroId::RAZOR) && !mod_flags.passives_disabled {
@@ -4248,13 +4324,25 @@ pub(crate) fn compute_derived_stats(
         base_ms_s2
     };
     let base_ms = base_ms.saturating_add(courier_growth);
-    let mut move_speed = active.movement_speed(
+    use dotaoss_core::heroes::morphling::data::MORPHLING_EBB_AND_FLOW_V as EBB_AND_FLOW;
+    let ebbs_and_flows = !mod_flags.passives_disabled
+        && (ability_rank(AbilityId::EBB_AND_FLOW) > 0
+            || modifiers
+                .iter()
+                .any(|modifier| modifier.name == "modifier_morphling_ebb_and_flow_intrinsic"));
+    if ebbs_and_flows {
+        active.attribute_pace += attributes
+            .agility
+            .scale_pct(EBB_AND_FLOW.move_speed_per_agi.first().int());
+    }
+    let pace = active.movement_speed(
         base_ms,
         &carried,
         tal_ms,
         tal_slow_resist,
         unit_def.is_some_and(|unit| unit.unbounded_pace),
     );
+    let move_speed = pace.speed();
     let momentum =
         ability_rank(AbilityId::MOMENTUM) > 0 && !mod_flags.passives_disabled && !is_illusion;
     let momentum = momentum.then(|| (move_speed - Fixed::from_int(base_ms)).max(Fixed::ZERO));
@@ -4418,21 +4506,10 @@ pub(crate) fn compute_derived_stats(
         + Fixed::from_int(carried_range + tal_range + active.attack_range))
     .max(Fixed::from_int(active.least_range))
     .scale_pct(100 - active.range_cut_pct);
-    if !mod_flags.passives_disabled
-        && (ability_rank(AbilityId::EBB_AND_FLOW) > 0
-            || modifiers
-                .iter()
-                .any(|modifier| modifier.name == "modifier_morphling_ebb_and_flow_intrinsic"))
-    {
-        let data = &dotaoss_core::heroes::morphling::data::MORPHLING_EBB_AND_FLOW_V;
-        move_speed += attributes
+    if ebbs_and_flows && ranged {
+        attack_range += attributes
             .agility
-            .scale_pct(data.move_speed_per_agi.first().int());
-        if ranged {
-            attack_range += attributes
-                .agility
-                .scale_pct(data.attack_range_per_agi.first().int());
-        }
+            .scale_pct(EBB_AND_FLOW.attack_range_per_agi.first().int());
     }
 
     // 7. Vision & True Sight Radius.
@@ -4519,6 +4596,7 @@ pub(crate) fn compute_derived_stats(
         status_resist,
         evasion,
         move_speed,
+        pace,
         vision_radius,
         true_sight_radius,
         cast_rates,
@@ -7031,6 +7109,192 @@ mod tests {
     }
 
     #[test]
+    fn moonlight_shadow_and_cloak_and_dagger_speed_up_only_who_is_unseen() {
+        let speed = |hero: HeroId, unseen, modifier| {
+            let inputs = StatInputs {
+                talents: Some(Talents { bits: 1 }),
+                source: SourceStatFacts {
+                    hides: true,
+                    unseen,
+                    ..SourceStatFacts::default()
+                },
+                ..stat_inputs(hero.into())
+            };
+            compute_derived_stats(inputs, &[modifier]).move_speed
+        };
+        let base = Fixed::from_int(325);
+        let shadow = worn_by_itself("modifier_mirana_moonlight_shadow", 2, 0);
+        assert_eq!(speed(HeroId::MIRANA, true, shadow), base.scale_pct(112));
+        assert_eq!(speed(HeroId::MIRANA, false, shadow), base);
+        let cloak = StatModifier {
+            inflictor: Some(dotaoss_proto::Inflictor::Ability(
+                AbilityId::CLOAK_AND_DAGGER,
+            )),
+            ..worn_by_itself("modifier_invisible", 1, 0)
+        };
+        assert_eq!(speed(HeroId::RIKI, true, cloak), base.scale_pct(110));
+        assert_eq!(speed(HeroId::RIKI, false, cloak), base);
+    }
+
+    #[test]
+    fn a_nyx_out_of_vendetta_keeps_none_of_the_shards_speed() {
+        let nyx = StatModifier {
+            caster: Some(CasterFacts {
+                hero: HeroId::NYX_ASSASSIN,
+                talents: Talents { bits: 0 },
+                level: 18,
+                scepter: false,
+                shard: true,
+            }),
+            ..worn_by_itself("modifier_nyx_assassin_vendetta_fast", 2, 0)
+        };
+        let vendetta = StatModifier {
+            name: "modifier_nyx_assassin_vendetta",
+            ..nyx
+        };
+        let speed = |modifiers: &[_]| stats_wearing(HeroId::NYX_ASSASSIN, modifiers).move_speed;
+        assert_eq!(speed(&[nyx]), speed(&[]));
+        assert_eq!(
+            speed(&[vendetta, nyx]),
+            Fixed::from_int(rules::MAX_MOVE_SPEED)
+        );
+    }
+
+    /// The share of its speed an Axe keeps under what an enemy laid, or a friend.
+    fn pace_kept(friend: bool, modifiers: &[StatModifier<'_>]) -> i32 {
+        let laid: Vec<_> = modifiers
+            .iter()
+            .map(|modifier| StatModifier {
+                self_cast: false,
+                caster_team_is_enemy: !friend,
+                ..*modifier
+            })
+            .collect();
+        let speed = |modifiers: &[_]| stats_wearing(HeroId::AXE, modifiers).move_speed.raw;
+        (i64::from(speed(&laid)) * 1_000 / i64::from(speed(&[]))) as i32
+    }
+
+    #[test]
+    fn decrepify_and_demonic_purge_slow_no_friend() {
+        let decrepify = worn_by_itself("modifier_pugna_decrepify", 1, 0);
+        assert_eq!(pace_kept(false, &[decrepify]), 550);
+        assert_eq!(pace_kept(true, &[decrepify]), 1_000);
+        let purge = StatModifier {
+            ticks_left: Some(75),
+            ticks_total: Some(150),
+            elapsed: 75,
+            ..worn_by_itself("modifier_shadow_demon_purge_slow", 1, 0)
+        };
+        assert_eq!(pace_kept(false, &[purge]), 400);
+        assert_eq!(pace_kept(true, &[purge]), 1_000);
+    }
+
+    #[test]
+    fn open_wounds_ebb_step_by_step() {
+        let after = |seconds: u32| {
+            let wounds = StatModifier {
+                elapsed: seconds * 30 + 1,
+                ticks_total: Some(210),
+                ticks_left: Some(209 - seconds * 30),
+                ..worn_by_itself("modifier_life_stealer_open_wounds", 1, 0)
+            };
+            pace_kept(false, &[wounds])
+        };
+        let kept: Vec<i32> = (0..7).map(after).collect();
+        assert_eq!(kept, [500, 500, 600, 700, 800, 900, 900]);
+    }
+
+    #[test]
+    fn plasma_field_upheaval_and_a_spread_plague_slow_as_they_tell() {
+        let plasma = worn_by_itself("modifier_razor_plasma_field_slow", 4, 24);
+        assert_eq!(pace_kept(false, &[plasma]), 760);
+        let upheaval = StatModifier {
+            source_damage: Some(42),
+            ..worn_by_itself("modifier_warlock_upheaval", 4, 0)
+        };
+        assert_eq!(pace_kept(false, &[upheaval]), 580);
+        let plague = worn_by_itself("modifier_venomancer_noxious_plague_secondary", 1, 0);
+        assert_eq!(pace_kept(false, &[plague]), 500);
+    }
+
+    #[test]
+    fn each_blow_of_a_tombstone_zombie_slows_and_so_does_a_bite() {
+        let blow = worn_by_itself("modifier_undying_tombstone_zombie_deathstrike_slow", 2, 0);
+        assert_eq!(pace_kept(false, &[blow]), 950);
+        assert_eq!(pace_kept(false, &[blow; 3]), 850);
+        let bitten = worn_by_itself("modifier_undying_bite_zombie", 1, 0);
+        assert_eq!(pace_kept(false, &[bitten]), 750);
+    }
+
+    #[test]
+    fn drow_ranger_walks_slower_while_she_shoots_a_multishot() {
+        let shooting = worn_by_itself("modifier_drow_ranger_multishot", 1, 0);
+        let speed = |modifiers: &[_]| stats_wearing(HeroId::DROW_RANGER, modifiers).move_speed;
+        assert_eq!(speed(&[shooting]), speed(&[]).scale_pct(65));
+    }
+
+    #[test]
+    fn whoever_drafts_berserkers_rage_runs_faster_with_a_melee_weapon() {
+        let rage = worn_by_itself("modifier_troll_warlord_berserkers_rage", 4, 0);
+        let gained = |is_ranged| {
+            let speed = |modifiers: &[_]| {
+                let inputs = StatInputs {
+                    is_ranged,
+                    ..stat_inputs(HeroId::PUDGE.into())
+                };
+                compute_derived_stats(inputs, modifiers).move_speed
+            };
+            speed(&[rage]) - speed(&[])
+        };
+        assert_eq!(gained(false), Fixed::from_int(30));
+        assert_eq!(gained(true), Fixed::ZERO);
+    }
+
+    #[test]
+    fn ebb_and_flow_speed_grows_and_stops_with_the_rest_of_the_speed() {
+        let morphling = |modifiers: &[_]| {
+            let inputs = StatInputs {
+                attributes: Attributes {
+                    agility: Fixed::from_int(200),
+                    ..Attributes::ZERO
+                },
+                ..stat_inputs(HeroId::MORPHLING.into())
+            };
+            compute_derived_stats(inputs, modifiers).move_speed
+        };
+        let flow = worn_by_itself("modifier_morphling_ebb_and_flow_intrinsic", 1, 0);
+        let gained = morphling(&[flow]) - morphling(&[]);
+        assert!(gained > Fixed::ZERO);
+        let smoke = StatModifier {
+            told_pace: Some(2_500),
+            ..worn_by_itself("modifier_smoke_of_deceit", 1, 0)
+        };
+        assert_eq!(
+            morphling(&[flow, smoke]) - morphling(&[smoke]),
+            gained.scale_pct(125)
+        );
+        let haste = worn_by_itself("modifier_rune_haste", 1, 0);
+        assert_eq!(morphling(&[flow, haste]), morphling(&[haste]));
+    }
+
+    #[test]
+    fn whoever_holds_a_tether_moves_at_the_others_speed_quickened_by_his_own_hastes() {
+        let haste = StatModifier {
+            told_pace: Some(1_500),
+            ..worn_by_itself("modifier_smoke_of_deceit", 1, 0)
+        };
+        let hold = |speed, modifiers: &[_]| {
+            let pace = stats_wearing(HeroId::WISP, modifiers).pace;
+            pace.tethered_to(Fixed::from_int(speed))
+        };
+        // The other's speed takes the place of his own, higher or lower, with his boots in it.
+        assert_eq!(hold(400, &[]), Fixed::from_int(400));
+        assert_eq!(hold(200, &[]), Fixed::from_int(200));
+        assert_eq!(hold(400, &[haste]), Fixed::from_int(460));
+        assert_eq!(hold(520, &[haste]), Fixed::from_int(rules::MAX_MOVE_SPEED));
+    }
+
+    #[test]
     fn afterburner_adds_a_point_of_speed_for_each_stack() {
         let speed = |stacks| {
             let afterburner = worn_by_itself("modifier_gyrocopter_afterburner", 1, stacks);
@@ -7446,6 +7710,10 @@ mod tests {
     #[test]
     fn cloak_speed_requires_rikis_own_invisibility_and_applies_once() {
         let inputs = || StatInputs {
+            source: SourceStatFacts {
+                unseen: true,
+                ..SourceStatFacts::default()
+            },
             talents: Some(Talents { bits: 1 }),
             ..stat_inputs(HeroId::RIKI.into())
         };

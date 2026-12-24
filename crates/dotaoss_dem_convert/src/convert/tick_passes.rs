@@ -109,6 +109,15 @@ fn wave_creep_tier(name: &str) -> CreepTier {
 /// Candidate unit selected during Pass 1 for Pass 2 & Pass 3 projection.
 type CandidateUnit<'a> = (&'a Entity, (f64, f64), u32, u64, i32);
 
+/// Who holds whom by a Tether.
+#[derive(Default)]
+struct Tethers {
+    /// Its caster, and which of the units built it holds.
+    links: Vec<(EntityId, usize)>,
+    /// Which of the units built cast one, and what their speed comes of.
+    paces: Vec<(usize, crate::kit::Pace)>,
+}
+
 /// Output of Pass 1 (`collect_entities`).
 pub(super) struct CollectedEntities<'a> {
     active_entities: Vec<&'a Entity>,
@@ -815,7 +824,7 @@ impl Converter {
     ) -> BuiltUnits {
         let candidate_units = std::mem::take(&mut collected.candidate_units);
         let mut current_alive_structures: BTreeSet<EntityId> = BTreeSet::new();
-        let mut tether_links = Vec::new();
+        let mut tethers = Tethers::default();
         let mut astral_spirits = Vec::new();
         let mut roshan_interrupts = None;
         let mut built = BuiltUnits {
@@ -846,7 +855,7 @@ impl Converter {
                 env,
                 collected,
                 kit_mod,
-                &mut tether_links,
+                &mut tethers,
                 &mut astral_spirits,
                 &mut roshan_interrupts,
                 &mut built,
@@ -856,7 +865,7 @@ impl Converter {
         self.finalize_built_units(
             env,
             collected,
-            tether_links,
+            &tethers,
             astral_spirits,
             roshan_interrupts,
             current_alive_structures,
@@ -1678,7 +1687,7 @@ impl Converter {
         env: &SnapshotEnv<'a>,
         collected: &CollectedEntities<'a>,
         kit_mod: UnitKitAndModifiers<'a>,
-        tether_links: &mut Vec<(EntityId, usize)>,
+        tethers: &mut Tethers,
         astral_spirits: &mut Vec<(Handle, usize)>,
         roshan_interrupts: &mut Option<RoshanMovement>,
         built: &mut BuiltUnits,
@@ -1903,6 +1912,7 @@ impl Converter {
             status_resist,
             evasion,
             move_speed,
+            pace,
             vision_radius,
             true_sight_radius,
             cast_rates,
@@ -1933,6 +1943,7 @@ impl Converter {
                     health: (Fixed::from_int(hp), Fixed::from_int(max_hp)),
                     debuff_immune: state64 & (unit_state::DEBUFF_IMMUNE | unit_state::MAGIC_IMMUNE)
                         != 0,
+                    unseen: state64 & unit_state::INVISIBLE != 0,
                     hides: state64 & unit_state::INVISIBLE != 0
                         || self
                             .modifiers
@@ -1952,11 +1963,17 @@ impl Converter {
             &stat_modifiers,
         );
         let u_vec_idx = built.units.len();
-        tether_links.extend(
+        tethers.links.extend(
             stat_modifiers
                 .iter()
                 .filter_map(|modifier| Some((modifier.tether_caster?, u_vec_idx))),
         );
+        if stat_modifiers
+            .iter()
+            .any(|modifier| modifier.name == "modifier_wisp_tether" && modifier.self_cast)
+        {
+            tethers.paces.push((u_vec_idx, pace));
+        }
         drop(stat_modifiers);
 
         let move_speed = astral_speed.unwrap_or(move_speed);
@@ -2456,33 +2473,22 @@ impl Converter {
         &mut self,
         env: &SnapshotEnv<'_>,
         collected: &CollectedEntities<'_>,
-        tether_links: Vec<(EntityId, usize)>,
+        tethers: &Tethers,
         astral_spirits: Vec<(Handle, usize)>,
         roshan_interrupts: Option<RoshanMovement>,
         current_alive_structures: BTreeSet<EntityId>,
         built: &mut BuiltUnits,
     ) {
         let dotaoss_tick = env.clock.dotaoss_tick;
-        for (caster, ally_index) in tether_links {
+        for &(caster, ally_index) in &tethers.links {
             let Some(&(id, _, caster_index)) = built.units_by_src_idx.get(&caster.index()) else {
                 continue;
             };
-            if id != caster {
-                continue;
+            let pace = tethers.paces.iter().find(|&&(at, _)| at == caster_index);
+            if let Some((_, pace)) = pace.filter(|_| id == caster) {
+                let ally_speed = built.units[ally_index].move_speed;
+                built.units[caster_index].move_speed = pace.tethered_to(ally_speed);
             }
-            let ally_speed = built.units[ally_index].move_speed;
-            let base_speed = built.units[caster_index]
-                .hero
-                .and_then(dotaoss_core::hero_def)
-                .map_or_else(
-                    || {
-                        self.unit_stats
-                            .get(&caster.index())
-                            .map_or(0, |unit| unit.move_speed)
-                    },
-                    |hero| hero.unit.move_speed,
-                );
-            built.units[caster_index].move_speed = ally_speed.max(Fixed::from_int(base_speed));
         }
 
         if let Some(migration) = roshan_interrupts {
