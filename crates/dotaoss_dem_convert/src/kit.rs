@@ -303,6 +303,8 @@ pub(crate) struct UnitKitSnapshot {
     pub neutral: Option<NeutralEquipmentView>,
     pub ability_entity_to_slot: Vec<(u32, u8)>,
     pub item_entity_to_slot: Vec<(u32, u8, ItemId)>,
+    pub active_cast: Option<CastInProgress>,
+    pub active_channel: Option<ChannelView>,
     pub items_mapped: u64,
     pub items_unmapped: u64,
     pub abilities_mapped: u64,
@@ -768,6 +770,7 @@ pub(crate) fn is_internal_or_cosmetic_ability(key: &str) -> bool {
             | "skeleton_king_bone_guard_damage_tracker"
             | "gyrocopter_side_gunner"
             | "miniboss_inherent_buffs"
+            | "neutral_upgrade"
             | "neutral_spell_immunity"
             | "backdoor_protection"
             | "backdoor_protection_in_base"
@@ -1289,42 +1292,11 @@ pub(crate) fn read_hero_kit(
         ));
 
         // Check active cast point and channel strictly within ClientSession bounds.
-        if active_cast.is_none()
-            && !off_the_bar
-            && read_bool(ab_ent, ab_paths.in_phase.as_ref()).unwrap_or(false)
-        {
-            let told = read_f32(ab_ent, ab_paths.override_cast_point.as_ref());
-            active_cast = Some(CastInProgress {
-                ability: Some(ab_id),
-                point_ms: told
-                    .and_then(cast_point_ms)
-                    .or_else(|| dotaoss_core::ability_def(ab_id).map(|def| def.point))
-                    .unwrap_or(0),
-                elapsed: cast_elapsed(ab_ent, ab_paths.cast_start.as_ref(), now_secs),
-                longest: dotaoss_core::ability_cast_view_ticks(ab_id),
-            });
-        }
-
-        if active_channel.is_none()
-            && !off_the_bar
-            && let Some(ch_start) = read_f32(ab_ent, ab_paths.channel_start.as_ref())
-            && ch_start > 0.0
-            && now_secs >= ch_start
-        {
-            let max_ch = dotaoss_core::max_channel_ticks(ab_id);
-            if max_ch > 0 {
-                #[allow(
-                    clippy::float_arithmetic,
-                    reason = "computing elapsed channel ticks from Source 2 timestamps"
-                )]
-                let elapsed = secs_to_ticks(now_secs - ch_start);
-                if elapsed <= max_ch {
-                    active_channel = Some(ChannelView {
-                        ability: ab_id,
-                        elapsed: Ticks::new(elapsed),
-                    });
-                }
-            }
+        if !off_the_bar {
+            active_cast =
+                active_cast.or_else(|| cast_in_progress(ab_ent, ab_paths, ab_id, now_secs));
+            active_channel =
+                active_channel.or_else(|| channel_in_progress(ab_ent, ab_paths, ab_id, now_secs));
         }
 
         let view = AbilityView {
@@ -1810,6 +1782,8 @@ pub(crate) fn read_courier_kit(
         neutral: None,
         ability_entity_to_slot,
         item_entity_to_slot,
+        active_cast: None,
+        active_channel: None,
         items_mapped,
         items_unmapped,
         abilities_mapped,
@@ -1862,6 +1836,8 @@ pub(crate) fn read_controllable_unit_kit(
     let cat = catalogue();
     let mut abilities = Vec::new();
     let mut held = Vec::new();
+    let mut active_cast = None;
+    let mut active_channel = None;
     let mut ability_entity_to_slot = Vec::new();
     let mut abilities_mapped = 0u64;
     let mut abilities_unmapped = 0u64;
@@ -1937,6 +1913,9 @@ pub(crate) fn read_controllable_unit_kit(
             charge_restore_left: Ticks::new(charge_restore_left),
         };
         held.push(view);
+        active_cast = active_cast.or_else(|| cast_in_progress(ab_ent, ab_paths, ab_id, now_secs));
+        active_channel =
+            active_channel.or_else(|| channel_in_progress(ab_ent, ab_paths, ab_id, now_secs));
         if !hidden {
             ability_entity_to_slot.push((ab_ent.index(), abilities.len() as u8));
             abilities.push(view);
@@ -2021,6 +2000,8 @@ pub(crate) fn read_controllable_unit_kit(
         neutral,
         ability_entity_to_slot,
         item_entity_to_slot,
+        active_cast,
+        active_channel,
         items_mapped,
         items_unmapped,
         abilities_mapped,
@@ -2263,6 +2244,51 @@ fn ticks_ceil_ms(ms: u32) -> u32 {
 #[allow(clippy::float_arithmetic, reason = "a Source 2 field in seconds")]
 fn cast_point_ms(secs: f32) -> Option<u32> {
     (secs > 0.0).then_some((secs * 1000.0).round() as u32)
+}
+
+/// The cast of an ability in its windup.
+fn cast_in_progress(
+    entity: &Entity,
+    paths: &AbilityPaths,
+    ability: AbilityId,
+    now_secs: f32,
+) -> Option<CastInProgress> {
+    if read_bool(entity, paths.in_phase.as_ref()) != Some(true) {
+        return None;
+    }
+    let told = read_f32(entity, paths.override_cast_point.as_ref());
+    Some(CastInProgress {
+        ability: Some(ability),
+        point_ms: told
+            .and_then(cast_point_ms)
+            .or_else(|| dotaoss_core::ability_def(ability).map(|def| def.point))
+            .unwrap_or(0),
+        elapsed: cast_elapsed(entity, paths.cast_start.as_ref(), now_secs),
+        longest: dotaoss_core::ability_cast_view_ticks(ability),
+    })
+}
+
+/// An ability that is being channeled.
+fn channel_in_progress(
+    entity: &Entity,
+    paths: &AbilityPaths,
+    ability: AbilityId,
+    now_secs: f32,
+) -> Option<ChannelView> {
+    let start = read_f32(entity, paths.channel_start.as_ref())?;
+    if start <= 0.0 || now_secs < start {
+        return None;
+    }
+    #[allow(
+        clippy::float_arithmetic,
+        reason = "computing elapsed channel ticks from Source 2 timestamps"
+    )]
+    let elapsed = secs_to_ticks(now_secs - start);
+    let longest = dotaoss_core::max_channel_ticks(ability);
+    (longest > 0 && elapsed <= longest).then_some(ChannelView {
+        ability,
+        elapsed: Ticks::new(elapsed),
+    })
 }
 
 /// Ticks since the cast of an ability or an item began.

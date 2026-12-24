@@ -926,6 +926,7 @@ impl UnitClassLayout {
                 | ClassKind::LaneCreep
                 | ClassKind::SiegeCreep
                 | ClassKind::Roshan
+                | ClassKind::Tormentor
         ) {
             indexed::<32>(entities, class_id, "m_vecAbilities", "").to_vec()
         } else {
@@ -6248,8 +6249,9 @@ fn should_read_controllable_unit_kit(
     controllable_mask: u64,
 ) -> bool {
     match kind {
-        ClassKind::SpiritBear => true,
-        ClassKind::Summon | ClassKind::NeutralCreep => team != Team::Neutral,
+        // A neutral of the jungle and the Tormentor hold abilities of their own.
+        ClassKind::SpiritBear | ClassKind::NeutralCreep | ClassKind::Tormentor => true,
+        ClassKind::Summon => team != Team::Neutral,
         ClassKind::LaneCreep | ClassKind::SiegeCreep => owner.is_some() || controllable_mask != 0,
         _ => false,
     }
@@ -6423,6 +6425,24 @@ mod tests {
         assert_eq!(forced, Some(101));
         assert_eq!(advancing_record_tick(101, forced, false), None);
         assert_eq!(advancing_record_tick(102, forced, false), Some(102));
+    }
+
+    #[test]
+    fn the_neutrals_of_the_jungle_and_the_tormentor_are_read_with_their_abilities() {
+        for kind in [ClassKind::NeutralCreep, ClassKind::Tormentor] {
+            assert!(should_read_controllable_unit_kit(
+                kind,
+                Team::Neutral,
+                None,
+                0
+            ));
+        }
+        assert!(!should_read_controllable_unit_kit(
+            ClassKind::Summon,
+            Team::Neutral,
+            None,
+            0
+        ));
     }
 
     #[test]

@@ -58,7 +58,17 @@ pub(super) fn name_who_struck(
     }
 }
 
-/// Gives each cast told as a hero's to the body whose ability or item has just begun to cool
+/// The units that bear the name of `named` and may each have cast what it is told to: a hero's
+/// bodies, or creeps of one kind.
+fn namesakes(view: &WorldView, named: EntityId) -> Vec<&UnitView> {
+    let Some(unit) = view.unit(named).filter(|unit| unit.kind != UnitKind::Hero) else {
+        return bodies_of(view, named);
+    };
+    let like = |other: &&UnitView| other.template == unit.template && other.team == unit.team;
+    view.units.iter().filter(like).collect()
+}
+
+/// Gives each cast to the one of its caster's name whose ability or item has just begun to cool
 /// down: the one with the most of it left.
 pub(super) fn name_who_cast(view: &WorldView, events: &mut [EventKind]) {
     let mut spent: FxHashSet<(EntityId, Inflictor)> = FxHashSet::default();
@@ -74,7 +84,7 @@ pub(super) fn name_who_cast(view: &WorldView, events: &mut [EventKind]) {
             } => (caster, Inflictor::Item(*item)),
             _ => continue,
         };
-        let cast = bodies_of(view, *caster)
+        let cast = namesakes(view, *caster)
             .into_iter()
             .filter(|body| !spent.contains(&(body.id, with)))
             .filter_map(|body| Some((cooling(body, with)?, body.id)))
@@ -156,7 +166,16 @@ mod tests {
 
     #[test]
     fn a_cast_is_the_body_s_whose_cooldown_has_just_begun() {
+        for kind in [UnitKind::Hero, UnitKind::CreepNeutral] {
+            assert_the_cast_goes_to_whom_cools(kind);
+        }
+    }
+
+    fn assert_the_cast_goes_to_whom_cools(kind: UnitKind) {
         let (mut view, [hero, clone, _]) = meepos();
+        for unit in &mut view.units {
+            unit.kind = kind;
+        }
         for (at, left) in [(0, 30), (1, 178)] {
             view.units[at].abilities.push(AbilityView {
                 id: AbilityId::POOF,

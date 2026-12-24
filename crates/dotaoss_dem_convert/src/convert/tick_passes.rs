@@ -1531,6 +1531,8 @@ impl Converter {
             hidden_abilities = ukit.hidden_abilities;
             items = ukit.items;
             town_portal = ukit.town_portal;
+            cast = ukit.active_cast;
+            channel = ukit.active_channel;
             hero_neutral_snap = self.switched_neutral(ukit.neutral, ent, env);
         } else if layout.kind == ClassKind::Roshan && !layout.items.is_empty() {
             // Read Roshan's carried drops (Aegis, Cheese, Refresher Shard, Aghanim's Blessing,
