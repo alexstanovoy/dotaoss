@@ -601,6 +601,7 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_undying_tombstone_zombie_deathlust",
         "modifier_undying_tombstone_zombie_modifier",
     ),
+    ("modifier_undying_bite_zombie", "modifier_undying_bite"),
     (
         "modifier_mana_draught_regeneration",
         "modifier_item_mana_draught_regeneration",

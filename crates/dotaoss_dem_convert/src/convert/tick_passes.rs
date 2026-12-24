@@ -1600,6 +1600,7 @@ impl Converter {
             env.tables,
             resolve_caster,
             |raw| env.resolve_inflictor(raw),
+            |caster| collected.handle_to_team.get(&caster) == Some(&team),
             is_illusion_body,
         );
         if is_illusion_body

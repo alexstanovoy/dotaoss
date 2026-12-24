@@ -1110,6 +1110,7 @@ impl ModifierTracker {
         tables: &StringTables,
         resolve_caster: impl Fn(u32) -> Option<EntityId>,
         resolve_inflictor: impl Fn(u32) -> Option<Inflictor>,
+        is_friend: impl Fn(u32) -> bool,
         force_illusion: bool,
     ) -> (Vec<EffectView>, u64, u64) {
         let cat = catalogue();
@@ -1139,8 +1140,12 @@ impl ModifierTracker {
             if m.awaits_its_trigger(effect_id) {
                 continue;
             }
-            let by_its_caster = m.caster_handle == Some(parent_handle);
-            let Some(effect_id) = worn_as(effect_id, by_its_caster) else {
+            let laid_by = match m.caster_handle {
+                Some(caster) if caster == parent_handle => LaidBy::Itself,
+                Some(caster) if is_friend(caster) => LaidBy::Friend,
+                _ => LaidBy::Other,
+            };
+            let Some(effect_id) = worn_as(effect_id, laid_by) else {
                 continue;
             };
             let inflictor = m.ability_handle.and_then(&resolve_inflictor).or_else(|| {
@@ -2259,14 +2264,29 @@ fn ground_zone_spec(name: &str) -> Option<(AbilityId, ZoneRadius)> {
     })
 }
 
+/// Who put a modifier on its wearer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LaidBy {
+    Itself,
+    Friend,
+    /// An enemy, or no unit at all.
+    Other,
+}
+
 /// The effect a modifier is on the unit that wears it. Dota lays one modifier on both sides of some
 /// spells, and DotaOSS an effect of its own on each, or none on one of them.
-fn worn_as(effect: EffectId, by_its_caster: bool) -> Option<EffectId> {
-    match (effect, by_its_caster) {
-        (EffectId::SALTWATER_SHIV_DEBUFF, true) => Some(EffectId::SALTWATER_SHIV_BUFF),
-        (EffectId::SPECTRAL_DAGGER_PATH, true) => Some(EffectId::SPECTRAL_DAGGER_HASTE),
-        (EffectId::SCORCHED_EARTH, false)
-        | (EffectId::UNDYING_BITE | EffectId::NATURES_GRASP, true) => None,
+fn worn_as(effect: EffectId, laid_by: LaidBy) -> Option<EffectId> {
+    match (effect, laid_by) {
+        (EffectId::SALTWATER_SHIV_DEBUFF, LaidBy::Itself) => Some(EffectId::SALTWATER_SHIV_BUFF),
+        (EffectId::SPECTRAL_DAGGER_PATH, LaidBy::Itself) => Some(EffectId::SPECTRAL_DAGGER_HASTE),
+        (EffectId::PUGNA_DECREPIFY, LaidBy::Itself | LaidBy::Friend) => {
+            Some(EffectId::PUGNA_DECREPIFY_ALLY)
+        }
+        (EffectId::SHADOW_DEMON_PURGE_SLOW, LaidBy::Itself | LaidBy::Friend) => {
+            Some(EffectId::SHADOW_DEMON_DEMONIC_CLEANSE)
+        }
+        (EffectId::SCORCHED_EARTH, LaidBy::Friend | LaidBy::Other)
+        | (EffectId::UNDYING_BITE | EffectId::NATURES_GRASP, LaidBy::Itself) => None,
         _ => Some(effect),
     }
 }
@@ -3182,6 +3202,7 @@ mod tests {
             &tables,
             |_| None,
             |_| None,
+            |_| false,
             false,
         );
         effects
@@ -3207,12 +3228,27 @@ mod tests {
             own("modifier_spectre_spectral_dagger_in_path"),
             EffectId::SPECTRAL_DAGGER_HASTE
         );
-        let on_enemies = |effect| worn_as(effect, false);
+        let on_enemies = |effect| worn_as(effect, LaidBy::Other);
         assert_eq!(
             on_enemies(EffectId::SALTWATER_SHIV_DEBUFF),
             Some(EffectId::SALTWATER_SHIV_DEBUFF)
         );
         assert_eq!(on_enemies(EffectId::SCORCHED_EARTH), None);
+    }
+
+    #[test]
+    fn what_slows_an_enemy_is_another_effect_on_a_friend() {
+        for (hostile, friendly) in [
+            (EffectId::PUGNA_DECREPIFY, EffectId::PUGNA_DECREPIFY_ALLY),
+            (
+                EffectId::SHADOW_DEMON_PURGE_SLOW,
+                EffectId::SHADOW_DEMON_DEMONIC_CLEANSE,
+            ),
+        ] {
+            assert_eq!(worn_as(hostile, LaidBy::Other), Some(hostile));
+            assert_eq!(worn_as(hostile, LaidBy::Friend), Some(friendly));
+            assert_eq!(worn_as(hostile, LaidBy::Itself), Some(friendly));
+        }
     }
 
     #[test]
@@ -3328,6 +3364,7 @@ mod tests {
             &tables,
             |_| None,
             |_| None,
+            |_| false,
             false,
         );
         assert_eq!(effects.len(), 1);
@@ -3443,6 +3480,7 @@ mod tests {
             &tables,
             |_| None,
             |_| None,
+            |_| false,
             false,
         );
         let fountain = effects
