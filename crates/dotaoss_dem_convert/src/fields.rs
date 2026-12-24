@@ -62,6 +62,14 @@ pub(crate) fn source2_to_vec2(x: f64, y: f64) -> Vec2 {
     }
 }
 
+/// The spot a player pointed at, brought onto the map if it lies in the void just past its edge.
+/// Nothing for a point no camera shows: a click that hit nothing is sent as the largest number.
+pub(crate) fn pointed_spot(x: f32, y: f32) -> Option<Vec2> {
+    let reach = f64::from((MAP_MAX_RAW / 2 + PROJECTILE_MARGIN_RAW) / 65536);
+    let near = |coordinate: f32| f64::from(coordinate).abs() <= reach;
+    (near(x) && near(y)).then(|| source2_to_vec2(f64::from(x), f64::from(y)))
+}
+
 /// Converts Source 2 world coordinates `(x, y)` to a projectile `Vec2` clamped within the
 /// extended projectile flight bounds.
 #[inline]

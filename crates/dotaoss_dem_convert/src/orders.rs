@@ -12,7 +12,7 @@ use dotaoss_proto::{
 use rustc_hash::FxHashMap;
 
 use crate::catalogue::catalogue;
-use crate::fields::source2_to_vec2;
+use crate::fields::pointed_spot;
 use crate::kit::TRANSFER_TO_OTHER_PLAYER;
 use crate::map_data::DotaMapData;
 use crate::stats::OrderCoverage;
@@ -403,7 +403,7 @@ impl OrderDecoder {
             .position()
             .ok()
             .flatten()
-            .and_then(|v| Some(source2_to_vec2(f64::from(v.x?), f64::from(v.y?))));
+            .and_then(|v| pointed_spot(v.x?, v.y?));
         let target_entity = msg
             .target_index
             .and_then(|t| u32::try_from(t).ok())
@@ -1336,6 +1336,7 @@ fn opcode_name(opcode: i32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fields::source2_to_vec2;
     use dotadem::message::dota::SpectatorUnitOrders;
     use dotaoss_proto::TalentSlot;
 
@@ -1557,6 +1558,26 @@ mod tests {
             decoder.drain_tick().told.is_empty(),
             "unknown item must not toggle any slot"
         );
+    }
+
+    #[test]
+    fn an_order_to_nowhere_is_not_told_as_one_to_a_corner_of_the_map() {
+        let mut decoder = OrderDecoder::new();
+        let mut coverage = OrderCoverage::default();
+        let context = unresolved_cast_context();
+        let mut attack_move = |x: f32, y: f32| {
+            let position = encode_vector_pos(x, y);
+            let mut message = SpectatorUnitOrders::decode(&position).expect("a click decodes");
+            message.entindex = Some(1);
+            message.order_type = Some(unit_orders::ATTACK_MOVE);
+            decoder.on_message(&message, &context, &mut coverage);
+            decoder.drain_tick().told
+        };
+        assert_eq!(attack_move(f32::MAX, f32::MAX), []);
+        assert_eq!(attack_move(f32::NAN, 0.0), []);
+        assert_eq!(attack_move(100.0, 200.0).len(), 1);
+        // A click into the void beside the map still means its edge.
+        assert_eq!(attack_move(9_400.0, 0.0).len(), 1);
     }
 
     #[test]

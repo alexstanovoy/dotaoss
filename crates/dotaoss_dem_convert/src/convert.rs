@@ -51,9 +51,9 @@ use crate::events::{
 };
 use crate::fields::{
     PosPaths, deadline_to_ticks_left, entity_name, entity_name_in, f32_to_fixed, game_time_to_tick,
-    indexed, modifier_ticks, paths, read_ability_id, read_bool, read_f32, read_i32, read_player_id,
-    read_u32, resolve_horn_time, secs_to_ticks, source2_to_vec2, team_from_dota, unit_name,
-    unit_name_in, unit_state,
+    indexed, modifier_ticks, paths, pointed_spot, read_ability_id, read_bool, read_f32, read_i32,
+    read_player_id, read_u32, resolve_horn_time, secs_to_ticks, source2_to_vec2, team_from_dota,
+    unit_name, unit_name_in, unit_state,
 };
 #[cfg(feature = "viewer")]
 use crate::highlights::{HighlightIndex, HighlightInput};
@@ -1778,6 +1778,13 @@ struct PendingPing {
     spot: Option<Vec2>,
 }
 
+/// What a ping was aimed at.
+struct PingedEntity {
+    index: u32,
+    kind: Option<ClassKind>,
+    team: Option<Team>,
+}
+
 fn ping_kind_from_source2(ping_source: Option<PingSource>, ping_type: Option<u32>) -> PingKind {
     // Dota 7.42a ping-wheel message IDs (`CDOTAMsg_LocationPing::type`):
     // 0 = regular, 1 = warning (X), 2 = on my way, 3 = retreat/caution, 4 = attack,
@@ -1811,7 +1818,7 @@ impl PendingPing {
         let spot = ping
             .x
             .zip(ping.y)
-            .map(|(x, y)| source2_to_vec2(f64::from(x), f64::from(y)));
+            .and_then(|(x, y)| pointed_spot(x as f32, y as f32));
         Some(Self {
             player_id,
             kind,
@@ -3504,17 +3511,21 @@ impl Converter {
 
     fn project_pings(&mut self, entities: &Entities, view: &WorldView) -> Vec<Heard> {
         let layouts = &self.layouts;
-        let lookup = |handle: Handle| -> Option<(u32, Option<ClassKind>)> {
+        let lookup = |handle: Handle| -> Option<PingedEntity> {
             let entity = entities.by_handle(handle)?;
-            let kind = layouts
-                .get(&entity.class_id())
-                .map(|layout| layout.kind)
-                .or_else(|| {
-                    entities
-                        .class_of(entity)
-                        .map(|class| classify_class_name(class.name()))
-                });
-            Some((entity.index(), kind))
+            let layout = layouts.get(&entity.class_id());
+            let kind = layout.map(|layout| layout.kind).or_else(|| {
+                entities
+                    .class_of(entity)
+                    .map(|class| classify_class_name(class.name()))
+            });
+            Some(PingedEntity {
+                index: entity.index(),
+                kind,
+                team: layout
+                    .and_then(|layout| read_i32(entity, layout.team.as_ref()))
+                    .and_then(team_from_dota),
+            })
         };
         let pings = std::mem::take(&mut self.pings);
         self.project_pings_with_lookup(pings, view, lookup)
@@ -3524,7 +3535,7 @@ impl Converter {
         &self,
         pings: Vec<PendingPing>,
         view: &WorldView,
-        lookup: impl Fn(Handle) -> Option<(u32, Option<ClassKind>)>,
+        lookup: impl Fn(Handle) -> Option<PingedEntity>,
     ) -> Vec<Heard> {
         pings
             .into_iter()
@@ -3532,24 +3543,27 @@ impl Converter {
                 let &slot = self.player_id_to_slot.get(&ping.player_id)?;
                 let team = view.player(slot)?.team;
                 let at = if let Some(handle) = ping.target {
-                    let (ent_idx, class_kind) = lookup(handle)?;
-                    if let Some(id) = self.peek_entity_id(ent_idx)
+                    let target = lookup(handle)?;
+                    if let Some(id) = self.peek_entity_id(target.index)
                         && let Some(unit) = view.unit(id)
                     {
                         if unit.team != team && !unit.seen_by.is_some_and(|seen| seen.by(team)) {
                             return None;
                         }
                         PingAt::Unit(id)
-                    } else if matches!(
-                        class_kind,
-                        Some(
-                            ClassKind::Ignore
-                                | ClassKind::Rune
-                                | ClassKind::GroundItem
-                                | ClassKind::TempTree
-                                | ClassKind::Additive
+                    } else if target.team == Some(team)
+                        || matches!(
+                            target.kind,
+                            Some(
+                                ClassKind::Ignore
+                                    | ClassKind::Rune
+                                    | ClassKind::GroundItem
+                                    | ClassKind::TempTree
+                                    | ClassKind::Additive
+                            )
                         )
-                    ) {
+                    {
+                        // Something with no body in the view, or a dead hero of one's own side.
                         PingAt::Spot(ping.spot?)
                     } else {
                         return None;
@@ -6552,6 +6566,8 @@ mod tests {
         let vis_h = Handle::from_raw(10 | (1 << 14));
         let fog_h = Handle::from_raw(11 | (1 << 14));
         let shop_h = Handle::from_raw(12 | (1 << 14));
+        let dead_ally_h = Handle::from_raw(13 | (1 << 14));
+        let dead_enemy_h = Handle::from_raw(14 | (1 << 14));
         let pings = vec![
             // Valid in-bounds wheel spot ping.
             PendingPing {
@@ -6588,12 +6604,33 @@ mod tests {
                 target: Some(shop_h),
                 spot: Some(Vec2::from_ints(4000, 4000)),
             },
+            // A dead ally has no body in the view, and its side knows where it lies.
+            PendingPing {
+                player_id: 0,
+                kind: PingKind::Regular,
+                target: Some(dead_ally_h),
+                spot: Some(Vec2::from_ints(3000, 3000)),
+            },
+            PendingPing {
+                player_id: 0,
+                kind: PingKind::Regular,
+                target: Some(dead_enemy_h),
+                spot: Some(Vec2::from_ints(2000, 2000)),
+            },
         ];
-        let heard = converter.project_pings_with_lookup(pings, &view, |h| match h.index() {
-            10 => Some((10, Some(ClassKind::Hero(Some(HeroId::AXE))))),
-            11 => Some((11, Some(ClassKind::Hero(Some(HeroId::AXE))))),
-            12 => Some((12, Some(ClassKind::Ignore))),
-            _ => None,
+        let heard = converter.project_pings_with_lookup(pings, &view, |h| {
+            let hero = ClassKind::Hero(Some(HeroId::AXE));
+            let (kind, team) = match h.index() {
+                10 | 11 | 14 => (hero, Some(Team::Dire)),
+                12 => (ClassKind::Ignore, None),
+                13 => (hero, Some(Team::Radiant)),
+                _ => return None,
+            };
+            Some(PingedEntity {
+                index: h.index(),
+                kind: Some(kind),
+                team,
+            })
         });
         let got: Vec<(PingKind, PingAt)> = heard
             .into_iter()
@@ -6611,6 +6648,7 @@ mod tests {
                 ),
                 (PingKind::Attack, PingAt::Unit(vis_id)),
                 (PingKind::Regular, PingAt::Spot(Vec2::from_ints(4000, 4000))),
+                (PingKind::Regular, PingAt::Spot(Vec2::from_ints(3000, 3000))),
             ]
         );
     }
