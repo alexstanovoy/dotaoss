@@ -20,6 +20,7 @@ mod convert;
 mod draft;
 mod events;
 mod fields;
+mod ground_effects;
 mod highlights;
 mod kit;
 mod map_data;

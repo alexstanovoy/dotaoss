@@ -20,6 +20,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::catalogue::catalogue;
 use crate::fields::{deadline_to_ticks_left, modifier_ticks, source2_to_vec2};
+use crate::ground_effects::Spot;
 
 /// Hard bound on `ActiveModifiers` string-table slots to guard against malicious inputs.
 const MAX_ACTIVE_MODIFIER_SLOTS: usize = 32_768;
@@ -777,14 +778,18 @@ impl ModifierTracker {
 
     /// Collects active area-of-effect ground zones backed by Source 2 thinker modifiers for
     /// `WorldView::ground_zones`.
+    ///
+    /// `spot` tells where a thinker lies, given whether its modifier may lie on other units too,
+    /// and `drawn` are the zones that rest on no thinker.
     pub(crate) fn active_ground_zones(
         &self,
         now_secs: f32,
         tables: &StringTables,
-        position: impl Fn(Handle, bool) -> Option<(f64, f64)>,
+        mut spot: impl FnMut(&LiveModifier, AbilityId, bool) -> Option<Spot>,
         team_of_handle: impl Fn(u32) -> Option<Team>,
+        drawn: Vec<GroundZoneView>,
     ) -> Vec<GroundZoneView> {
-        let mut out = Vec::new();
+        let mut out = drawn;
         let mut seen = FxHashSet::default();
         let mut seen_pos = FxHashSet::default();
         let mut candidates: Vec<(bool, &LiveModifier, AbilityId, i32, bool)> = Vec::new();
@@ -815,31 +820,33 @@ impl ModifierTracker {
         candidates.sort_by_key(|&(is_secondary, _, _, _, _)| is_secondary);
 
         for (_, m, ability, radius, tactical) in candidates {
-            let Some((x, y)) = position(Handle::from_raw(m.parent_handle), tactical) else {
+            let Some(spot) = spot(m, ability, tactical) else {
                 continue;
             };
+            let radius = spot.radius.unwrap_or(radius);
             let team = m
                 .caster_handle
                 .and_then(&team_of_handle)
                 .or_else(|| m.aura_owner_handle.and_then(&team_of_handle))
                 .or_else(|| team_of_handle(m.parent_handle))
                 .unwrap_or(Team::Neutral);
-            let remaining_ticks = if !m.aura && m.duration.is_finite() && m.duration > 0.0 {
-                #[allow(
-                    clippy::float_arithmetic,
-                    reason = "computing ground zone remaining ticks from Source 2 GameTime_t"
-                )]
-                deadline_to_ticks_left(m.creation_time + m.duration, now_secs)
-            } else {
-                30
-            };
+            let told = Some(m.duration).filter(|secs| !m.aura && secs.is_finite() && *secs > 0.0);
+            let remaining_ticks = told
+                .or_else(|| untold_zone_secs(ability))
+                .map_or(30, |secs| {
+                    #[allow(
+                        clippy::float_arithmetic,
+                        reason = "computing ground zone remaining ticks from Source 2 GameTime_t"
+                    )]
+                    deadline_to_ticks_left(m.creation_time + secs, now_secs)
+                });
             if remaining_ticks == 0 {
                 continue;
             }
             if !seen.insert((m.parent_handle, ability, radius)) {
                 continue;
             }
-            let center = source2_to_vec2(x, y);
+            let center = spot.center;
             // Deduplicate overlapping modifiers for the same `(ability, team)` at the same world
             // location (quantized to 4 world units so closely placed distinct thinkers stay kept).
             let pos_key = (
@@ -877,6 +884,28 @@ impl ModifierTracker {
         }
         dotaoss_core::visibility::finalize_ground_zones(None, &mut out);
         out
+    }
+
+    /// Whether the modifier with this serial number still lies on this unit.
+    pub(crate) fn stands(&self, parent_handle: u32, serial_num: i32) -> bool {
+        self.for_entity(Handle::from_raw(parent_handle).index(), parent_handle)
+            .any(|modifier| modifier.serial_num == serial_num)
+    }
+
+    /// The units that carry a modifier now.
+    pub(crate) fn carriers<'a>(
+        &'a self,
+        name: &'a str,
+        now_secs: f32,
+        tables: &'a StringTables,
+    ) -> impl Iterator<Item = Handle> + 'a {
+        self.slots
+            .iter()
+            .flatten()
+            .filter(move |modifier| {
+                self.modifier_name(modifier, tables) == Some(name) && modifier.holds(now_secs)
+            })
+            .map(|modifier| Handle::from_raw(modifier.parent_handle))
     }
 
     pub(crate) fn acorn_sites(
@@ -1942,148 +1971,272 @@ pub(crate) struct UnitModifierFlags {
 fn ground_zone_spec(name: &str) -> Option<(AbilityId, ZoneRadius)> {
     use AbilityId as A;
     use ZoneRadius::{ByLevel, Fixed};
-    match name {
-        "modifier_faceless_void_chronosphere" => Some((AbilityId::CHRONOSPHERE, Fixed(500))),
-        "modifier_enigma_black_hole_thinker" => Some((AbilityId::BLACK_HOLE, Fixed(420))),
-        "modifier_enigma_midnight_pulse_thinker" => Some((AbilityId::MIDNIGHT_PULSE, Fixed(550))),
-        "modifier_jakiro_macropyre_thinker" => Some((AbilityId::MACROPYRE, Fixed(260))),
-        "modifier_warlock_upheaval" => Some((AbilityId::UPHEAVAL, Fixed(575))),
-        "modifier_sandking_sand_storm" => Some((AbilityId::SAND_STORM, Fixed(525))),
-        "modifier_sniper_shrapnel_thinker" => Some((AbilityId::SHRAPNEL, Fixed(450))),
-        "modifier_mars_arena_of_blood" => Some((AbilityId::ARENA_OF_BLOOD, Fixed(550))),
-        "modifier_disruptor_static_storm_thinker" => Some((AbilityId::STATIC_STORM, Fixed(500))),
-        "modifier_riki_smoke_screen_thinker" => Some((
-            AbilityId::SMOKE_SCREEN,
-            ByLevel(&dotaoss_core::heroes::riki::data::RIKI_SMOKE_SCREEN_V.radius),
-        )),
-        "modifier_abyssal_underlord_pit_of_malice_thinker" => Some((
-            AbilityId::PIT_OF_MALICE,
-            ByLevel(
-                &dotaoss_core::heroes::abyssal_underlord::data::ABYSSAL_UNDERLORD_PIT_OF_MALICE_V
-                    .radius,
-            ),
-        )),
-        "modifier_alchemist_acid_spray_thinker" => Some((
-            AbilityId::ACID_SPRAY,
-            ByLevel(&dotaoss_core::heroes::alchemist::data::ALCHEMIST_ACID_SPRAY_V.radius),
-        )),
-        "modifier_ancient_apparition_ice_vortex_thinker" => Some((
-            AbilityId::ICE_VORTEX,
-            ByLevel(
-                &dotaoss_core::heroes::ancient_apparition::data::ANCIENT_APPARITION_ICE_VORTEX_V
-                    .radius,
-            ),
-        )),
-        "modifier_kunkka_torrent_thinker" => Some((AbilityId::TORRENT, Fixed(225))),
-        "modifier_ringmaster_spotlight_thinker" => Some((AbilityId::SPOTLIGHT, Fixed(275))),
-        "modifier_skywrath_mage_mystic_flare_thinker" => {
-            Some((AbilityId::MYSTIC_FLARE, Fixed(170)))
-        }
-        "modifier_crystal_maiden_freezing_field" => Some((AbilityId::FREEZING_FIELD, Fixed(810))),
-        "modifier_muerta_the_calling_aura" => Some((AbilityId::THE_CALLING, Fixed(500))),
-        "modifier_pudge_rot" => Some((AbilityId::ROT, Fixed(250))),
-        "modifier_largo_frogstomp_treeshake" | "modifier_largo_frogstomp_thinker" => {
-            Some((A::FROGSTOMP, Fixed(350)))
-        }
-        "modifier_tinker_march_thinker" => Some((A::MARCH_OF_THE_MACHINES, Fixed(900))),
-        "modifier_dark_willow_bramble_maze_thinker" => Some((A::BRAMBLE_MAZE, Fixed(90))),
-        "modifier_dark_willow_bramble_maze_creation_thinker" => Some((A::BRAMBLE_MAZE, Fixed(500))),
-        "modifier_rattletrap_rocket_flare" | "modifier_clockwerk_rocket_flare_thinker" => {
-            Some((A::ROCKET_FLARE, Fixed(600)))
-        }
-        "modifier_item_dustofappearance_thinker" => Some((A::ITEM_DUST, Fixed(1050))),
-        "modifier_slardar_puddle_thinker" => Some((A::SLITHEREEN_CRUSH, Fixed(325))),
-        "modifier_void_spirit_aether_remnant_watch_thinker" => {
-            Some((A::AETHER_REMNANT, Fixed(130)))
-        }
-        "modifer_hoodwink_acorn_shot_tree_thinker"
-        | "modifier_hoodwink_acorn_shot_tree_thinker" => Some((A::HOODWINK_ACORN_SHOT, Fixed(0))),
-        "modifier_zuus_lightningbolt_vision_thinker" => Some((A::LIGHTNING_BOLT, Fixed(600))),
-        "modifier_arc_warden_spark_wraith_thinker" => Some((A::SPARK_WRAITH, Fixed(375))),
-        "modifier_arc_warden_magnetic_field_thinker_attack_speed"
-        | "modifier_arc_warden_magnetic_field_thinker_evasion" => {
-            Some((A::MAGNETIC_FIELD, Fixed(300)))
-        }
-        "modifier_arc_warden_magnetic_field_thinker_rune_magnet" => {
-            Some((A::MAGNETIC_FIELD, Fixed(800)))
-        }
-        "modifier_treant_natures_grasp_latch_thinker" => Some((A::NATURES_GRASP, Fixed(135))),
-        "modifier_treant_natures_grasp_creation_thinker" => Some((A::NATURES_GRASP, Fixed(135))),
-        "modifier_rattletrap_cog_thinker" | "modifier_rattletrap_cog_thinker_self_bonuses" => {
-            Some((A::POWER_COGS, Fixed(185)))
-        }
-        "modifier_earthshaker_fissure_shard" => Some((A::FISSURE, Fixed(225))),
-        "modifier_item_seeds_of_serenity_active_aura" => {
-            Some((A::ITEM_SEEDS_OF_SERENITY, Fixed(400)))
-        }
-        "modifier_razor_plasma_field_thinker" => Some((A::PLASMA_FIELD, Fixed(700))),
-        "modifier_zuus_thundergodswrath_vision_thinker" => Some((A::THUNDERGODS_WRATH, Fixed(600))),
-        "modifier_keeper_of_the_light_illuminate" => Some((A::ILLUMINATE, Fixed(400))),
-        "modifier_item_essence_distiller_thinker"
-        | "modifier_item_essence_distiller_thinker_vfx" => {
-            Some((A::ITEM_ESSENCE_DISTILLER, Fixed(450)))
-        }
-        "modifier_invoker_sun_strike" => Some((A::SUN_STRIKE, Fixed(175))),
-        "modifier_mars_arena_of_blood_animation_aura" | "modifier_mars_arena_of_blood_thinker" => {
-            Some((A::ARENA_OF_BLOOD, Fixed(550)))
-        }
-        "modifier_sandking_sand_storm_slow_aura_thinker" => Some((A::SAND_STORM, Fixed(475))),
-        "modifier_shredder_chakram_thinker" => Some((A::CHAKRAM, Fixed(200))),
-        "modifier_celestial_hammer_thinker" => Some((A::CELESTIAL_HAMMER, Fixed(200))),
-        "modifier_monkey_king_spring_thinker" => Some((A::PRIMAL_SPRING, Fixed(375))),
-        "modifier_gem_active_truesight" => Some((A::ITEM_GEM, Fixed(300))),
-        "modifier_windrunner_gale_force_aura" => Some((A::GALE_FORCE, Fixed(900))),
-        "modifier_abyssal_underlord_firestorm_thinker" => Some((
+    use dotaoss_core::heroes as h;
+    Some(match name {
+        "modifier_faceless_void_chronosphere"
+        | "modifier_faceless_void_chronosphere_freeze"
+        | "modifier_faceless_void_chronosphere_selfbuff" => (
+            A::CHRONOSPHERE,
+            ByLevel(&h::faceless_void::data::FACELESS_VOID_CHRONOSPHERE_V.radius),
+        ),
+        "modifier_enigma_black_hole_thinker" => (
+            A::BLACK_HOLE,
+            ByLevel(&h::enigma::data::ENIGMA_BLACK_HOLE_V.radius),
+        ),
+        "modifier_enigma_midnight_pulse_thinker" => (
+            A::MIDNIGHT_PULSE,
+            ByLevel(&h::enigma::data::ENIGMA_MIDNIGHT_PULSE_V.radius),
+        ),
+        "modifier_warlock_upheaval" => (
+            A::UPHEAVAL,
+            ByLevel(&h::warlock::data::WARLOCK_UPHEAVAL_V.aoe),
+        ),
+        "modifier_warlock_rain_of_chaos_thinker" => (
+            A::CHAOTIC_OFFERING,
+            ByLevel(&h::warlock::data::WARLOCK_RAIN_OF_CHAOS_V.aoe),
+        ),
+        "modifier_sandking_sand_storm" | "modifier_sandking_sand_storm_slow_aura_thinker" => (
+            A::SAND_STORM,
+            ByLevel(&h::sand_king::data::SANDKING_SAND_STORM_V.sand_storm_radius),
+        ),
+        "modifier_sniper_shrapnel_thinker" => (
+            A::SHRAPNEL,
+            ByLevel(&h::sniper::data::SNIPER_SHRAPNEL_V.radius),
+        ),
+        "modifier_mars_arena_of_blood"
+        | "modifier_mars_arena_of_blood_animation_aura"
+        | "modifier_mars_arena_of_blood_thinker" => (
+            A::ARENA_OF_BLOOD,
+            ByLevel(&h::mars::data::MARS_ARENA_OF_BLOOD_V.radius),
+        ),
+        "modifier_disruptor_static_storm_thinker" => (
+            A::STATIC_STORM,
+            ByLevel(&h::disruptor::data::DISRUPTOR_STATIC_STORM_V.radius),
+        ),
+        "modifier_riki_smoke_screen_thinker" => (
+            A::SMOKE_SCREEN,
+            ByLevel(&h::riki::data::RIKI_SMOKE_SCREEN_V.radius),
+        ),
+        "modifier_abyssal_underlord_pit_of_malice_thinker" => (
+            A::PIT_OF_MALICE,
+            ByLevel(&h::abyssal_underlord::data::ABYSSAL_UNDERLORD_PIT_OF_MALICE_V.radius),
+        ),
+        "modifier_abyssal_underlord_firestorm_thinker" => (
             A::FIRESTORM,
-            ByLevel(
-                &dotaoss_core::heroes::abyssal_underlord::data::ABYSSAL_UNDERLORD_FIRESTORM_V
-                    .radius,
-            ),
-        )),
-        "modifier_miniboss_alleviation_active_aura" => Some((A::MINIBOSS_ALLEVIATION, Fixed(900))),
-        "modifier_slark_depth_shroud_thinker" => Some((A::DEPTH_SHROUD, Fixed(225))),
-        "modifier_faceless_void_chronosphere_freeze"
-        | "modifier_faceless_void_chronosphere_selfbuff" => Some((A::CHRONOSPHERE, Fixed(500))),
-        "modifier_dream_coil_thinker" => Some((A::DREAM_COIL, Fixed(375))),
-        "modifier_item_meteor_hammer_land" => Some((A::ITEM_METEOR_HAMMER, Fixed(400))),
-        "modifier_warlock_imp_explode_thinker" => Some((A::IMP_EXPLODE, Fixed(400))),
-        "modifier_dawnbreaker_solar_guardian_thinker" => Some((A::SOLAR_GUARDIAN, Fixed(500))),
-        "modifier_wisp_relocate_thinker" => Some((A::WISP_RELOCATE, Fixed(0))),
-        "modifier_kunkka_ghost_ship_fire_cannons" => Some((A::GHOSTSHIP, Fixed(450))),
-        "modifier_oracle_rain_of_destiny_aura" => Some((A::RAIN_OF_DESTINY, Fixed(650))),
-        "modifier_leshrac_split_earth_thinker" => Some((
+            ByLevel(&h::abyssal_underlord::data::ABYSSAL_UNDERLORD_FIRESTORM_V.radius),
+        ),
+        "modifier_alchemist_acid_spray_thinker" => (
+            A::ACID_SPRAY,
+            ByLevel(&h::alchemist::data::ALCHEMIST_ACID_SPRAY_V.radius),
+        ),
+        "modifier_ancient_apparition_ice_vortex_thinker" => (
+            A::ICE_VORTEX,
+            ByLevel(&h::ancient_apparition::data::ANCIENT_APPARITION_ICE_VORTEX_V.radius),
+        ),
+        "modifier_kunkka_torrent_thinker" => (
+            A::TORRENT,
+            ByLevel(&h::kunkka::data::KUNKKA_TORRENT_V.radius),
+        ),
+        "modifier_ringmaster_spotlight_thinker" => (
+            A::SPOTLIGHT,
+            ByLevel(&h::ringmaster::data::RINGMASTER_SPOTLIGHT_V.radius),
+        ),
+        "modifier_ringmaster_whoopee_cushion_thinker" => (
+            A::WHOOPEE_CUSHION,
+            ByLevel(&h::ringmaster::data::RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_radius),
+        ),
+        "modifier_skywrath_mage_mystic_flare" => (
+            A::MYSTIC_FLARE,
+            ByLevel(&h::skywrath_mage::data::SKYWRATH_MAGE_MYSTIC_FLARE_V.radius),
+        ),
+        "modifier_viper_nethertoxin_thinker" => (
+            A::NETHERTOXIN,
+            ByLevel(&h::viper::data::VIPER_NETHERTOXIN_V.radius),
+        ),
+        "modifier_bloodseeker_bloodbath_thinker" => (
+            A::BLOOD_RITE,
+            ByLevel(&h::bloodseeker::data::BLOODSEEKER_BLOOD_BATH_V.radius),
+        ),
+        "modifier_dragon_knight_fireball" => (
+            A::FIREBALL,
+            ByLevel(&h::dragon_knight::data::DRAGON_KNIGHT_FIREBALL_V.radius),
+        ),
+        "modifier_snapfire_ground_magma_thinker" => (
+            A::MORTIMER_KISSES,
+            ByLevel(&h::snapfire::data::SNAPFIRE_MORTIMER_KISSES_V.impact_radius),
+        ),
+        "modifier_crystal_maiden_freezing_field" => (
+            A::FREEZING_FIELD,
+            ByLevel(&h::crystal_maiden::data::CRYSTAL_MAIDEN_FREEZING_FIELD_V.radius),
+        ),
+        "modifier_pudge_rot" => (A::ROT, ByLevel(&h::pudge::data::PUDGE_ROT_V.rot_radius)),
+        "modifier_largo_frogstomp_treeshake" | "modifier_largo_frogstomp_thinker" => (
+            A::FROGSTOMP,
+            ByLevel(&h::largo::data::LARGO_FROGSTOMP_V.radius),
+        ),
+        "modifier_tinker_march_thinker" => (
+            A::MARCH_OF_THE_MACHINES,
+            ByLevel(&h::tinker::data::TINKER_MARCH_OF_THE_MACHINES_V.radius),
+        ),
+        "modifier_dark_willow_bramble_maze_thinker" => (
+            A::BRAMBLE_MAZE,
+            ByLevel(&h::dark_willow::data::DARK_WILLOW_BRAMBLE_MAZE_V.latch_range),
+        ),
+        "modifier_dark_willow_bramble_maze_creation_thinker" => (A::BRAMBLE_MAZE, Fixed(500)),
+        "modifier_rattletrap_rocket_flare" | "modifier_clockwerk_rocket_flare_thinker" => (
+            A::ROCKET_FLARE,
+            ByLevel(&h::rattletrap::data::RATTLETRAP_ROCKET_FLARE_V.radius),
+        ),
+        "modifier_rattletrap_cog_thinker" | "modifier_rattletrap_cog_thinker_self_bonuses" => (
+            A::POWER_COGS,
+            ByLevel(&h::rattletrap::data::RATTLETRAP_POWER_COGS_V.cogs_radius),
+        ),
+        "modifier_slardar_puddle_thinker" => (
+            A::SLITHEREEN_CRUSH,
+            ByLevel(&h::slardar::data::SLARDAR_SLITHEREEN_CRUSH_V.puddle_radius),
+        ),
+        "modifier_void_spirit_aether_remnant_watch_thinker" => (
+            A::AETHER_REMNANT,
+            ByLevel(&h::void_spirit::data::VOID_SPIRIT_AETHER_REMNANT_V.remnant_watch_radius),
+        ),
+        "modifer_hoodwink_acorn_shot_tree_thinker"
+        | "modifier_hoodwink_acorn_shot_tree_thinker" => (A::HOODWINK_ACORN_SHOT, Fixed(0)),
+        "modifier_zuus_lightningbolt_vision_thinker" => (
+            A::LIGHTNING_BOLT,
+            ByLevel(&h::zeus::data::ZUUS_LIGHTNING_BOLT_V.true_sight_radius),
+        ),
+        "modifier_zuus_thundergodswrath_vision_thinker" => (
+            A::THUNDERGODS_WRATH,
+            ByLevel(&h::zeus::data::ZUUS_THUNDERGODS_WRATH_V.sight_radius_day),
+        ),
+        "modifier_arc_warden_spark_wraith_thinker" => (
+            A::SPARK_WRAITH,
+            ByLevel(&h::arc_warden::data::ARC_WARDEN_SPARK_WRAITH_V.radius),
+        ),
+        "modifier_arc_warden_magnetic_field_thinker_attack_speed"
+        | "modifier_arc_warden_magnetic_field_thinker_evasion" => (
+            A::MAGNETIC_FIELD,
+            ByLevel(&h::arc_warden::data::ARC_WARDEN_MAGNETIC_FIELD_V.radius),
+        ),
+        "modifier_arc_warden_magnetic_field_thinker_rune_magnet" => (A::MAGNETIC_FIELD, Fixed(800)),
+        "modifier_treant_natures_grasp_latch_thinker"
+        | "modifier_treant_natures_grasp_creation_thinker" => (
+            A::NATURES_GRASP,
+            ByLevel(&h::treant::data::TREANT_NATURES_GRASP_V.latch_range),
+        ),
+        "modifier_earthshaker_fissure_shard" => (
+            A::FISSURE,
+            ByLevel(&h::earthshaker::data::EARTHSHAKER_FISSURE_V.fissure_radius),
+        ),
+        "modifier_razor_plasma_field_thinker" => (
+            A::PLASMA_FIELD,
+            ByLevel(&h::razor::data::RAZOR_PLASMA_FIELD_V.radius),
+        ),
+        "modifier_keeper_of_the_light_illuminate" => (
+            A::ILLUMINATE,
+            ByLevel(&h::keeper_of_the_light::data::KEEPER_OF_THE_LIGHT_ILLUMINATE_V.radius),
+        ),
+        "modifier_invoker_sun_strike" => (
+            A::SUN_STRIKE,
+            ByLevel(&h::invoker::data::INVOKER_SUN_STRIKE_V.area_of_effect),
+        ),
+        "modifier_shredder_chakram_thinker" => (
+            A::CHAKRAM,
+            ByLevel(&h::shredder::data::SHREDDER_CHAKRAM_V.radius),
+        ),
+        "modifier_celestial_hammer_thinker" => (
+            A::CELESTIAL_HAMMER,
+            ByLevel(&h::dawnbreaker::data::DAWNBREAKER_CELESTIAL_HAMMER_V.hammer_aoe_radius),
+        ),
+        "modifier_dawnbreaker_solar_guardian_thinker" => (
+            A::SOLAR_GUARDIAN,
+            ByLevel(&h::dawnbreaker::data::DAWNBREAKER_SOLAR_GUARDIAN_V.radius),
+        ),
+        "modifier_monkey_king_spring_thinker" => (
+            A::PRIMAL_SPRING,
+            ByLevel(&h::monkey_king::data::MONKEY_KING_PRIMAL_SPRING_V.impact_radius),
+        ),
+        "modifier_windrunner_gale_force_aura" => (
+            A::GALE_FORCE,
+            ByLevel(&h::windrunner::data::WINDRUNNER_GALE_FORCE_V.radius),
+        ),
+        "modifier_slark_depth_shroud_thinker" => (
+            A::DEPTH_SHROUD,
+            ByLevel(&h::slark::data::SLARK_DEPTH_SHROUD_V.radius),
+        ),
+        "modifier_dream_coil_thinker" => (
+            A::DREAM_COIL,
+            ByLevel(&h::puck::data::PUCK_DREAM_COIL_V.coil_radius),
+        ),
+        "modifier_kunkka_ghost_ship_fire_cannons" => (
+            A::GHOSTSHIP,
+            ByLevel(&h::kunkka::data::KUNKKA_GHOSTSHIP_V.ghostship_width),
+        ),
+        "modifier_oracle_rain_of_destiny_aura" => (
+            A::RAIN_OF_DESTINY,
+            ByLevel(&h::oracle::data::ORACLE_RAIN_OF_DESTINY_V.radius),
+        ),
+        "modifier_leshrac_split_earth_thinker" => (
             A::SPLIT_EARTH,
-            ByLevel(&dotaoss_core::heroes::leshrac::data::LESHRAC_SPLIT_EARTH_V.radius),
-        )),
-        _ => None,
-    }
+            ByLevel(&h::leshrac::data::LESHRAC_SPLIT_EARTH_V.radius),
+        ),
+        "modifier_warlock_imp_explode_thinker" => (A::IMP_EXPLODE, Fixed(400)),
+        "modifier_wisp_relocate_thinker" => (A::WISP_RELOCATE, Fixed(0)),
+        "modifier_miniboss_alleviation_active_aura" => (A::MINIBOSS_ALLEVIATION, Fixed(900)),
+        "modifier_item_dustofappearance_thinker" => (A::ITEM_DUST, Fixed(1050)),
+        "modifier_item_seeds_of_serenity_active_aura" => (A::ITEM_SEEDS_OF_SERENITY, Fixed(400)),
+        "modifier_item_essence_distiller_thinker"
+        | "modifier_item_essence_distiller_thinker_vfx" => (A::ITEM_ESSENCE_DISTILLER, Fixed(450)),
+        "modifier_gem_active_truesight" => (A::ITEM_GEM, Fixed(300)),
+        "modifier_item_meteor_hammer_land" => (A::ITEM_METEOR_HAMMER, Fixed(400)),
+        // The only one of a creep: its fires lie along the loop the dragon flies.
+        "modifier_black_dragon_fireball" => (
+            catalogue().ability_by_key("black_dragon_fireball")?,
+            Fixed(150),
+        ),
+        _ => return None,
+    })
 }
 
+/// How long a zone lasts whose thinker does not tell it.
+fn untold_zone_secs(ability: AbilityId) -> Option<f32> {
+    (ability == AbilityId::CHAOTIC_OFFERING)
+        .then(|| lv_secs(&dotaoss_core::heroes::warlock::data::WARLOCK_RAIN_OF_CHAOS_V.stun_delay))
+}
+
+/// The ticks until a zone takes hold.
 fn ground_zone_formation_ticks(
     ability: AbilityId,
     creation_time: f32,
     now_secs: f32,
     remaining_ticks: u32,
 ) -> u32 {
-    if ability == AbilityId::ARENA_OF_BLOOD && creation_time.is_finite() {
-        #[allow(
-            clippy::float_arithmetic,
-            reason = "computing Arena of Blood formation countdown from Source 2 GameTime_t"
-        )]
-        let formation_secs = dotaoss_core::heroes::mars::data::MARS_ARENA_OF_BLOOD_V
-            .formation_time
-            .first()
-            .secs()
-            .0 as f32
-            / 1000.0;
-        #[allow(
-            clippy::float_arithmetic,
-            reason = "computing Arena of Blood formation deadline from Source 2 GameTime_t"
-        )]
-        return deadline_to_ticks_left(creation_time + formation_secs, now_secs)
-            .min(remaining_ticks);
+    let forms_in = match ability {
+        AbilityId::ARENA_OF_BLOOD => {
+            &dotaoss_core::heroes::mars::data::MARS_ARENA_OF_BLOOD_V.formation_time
+        }
+        AbilityId::SHRAPNEL => &dotaoss_core::heroes::sniper::data::SNIPER_SHRAPNEL_V.damage_delay,
+        // The whole of the rite is the wait for it.
+        AbilityId::BLOOD_RITE => return remaining_ticks,
+        _ => return 0,
+    };
+    if !creation_time.is_finite() {
+        return 0;
     }
-    0
+    #[allow(
+        clippy::float_arithmetic,
+        reason = "computing a zone's formation deadline from Source 2 GameTime_t"
+    )]
+    deadline_to_ticks_left(creation_time + lv_secs(forms_in), now_secs).min(remaining_ticks)
+}
+
+/// A duration every level of a spell shares, in seconds.
+#[allow(
+    clippy::float_arithmetic,
+    reason = "counting the script's milliseconds in Source 2 GameTime_t seconds"
+)]
+fn lv_secs(value: &dotaoss_core::Lv) -> f32 {
+    value.first().secs().0 as f32 / 1000.0
 }
 
 fn is_tactical_thinker(name: &str) -> bool {
@@ -2092,6 +2245,7 @@ fn is_tactical_thinker(name: &str) -> bool {
         name,
         "modifier_rattletrap_rocket_flare"
             | "modifier_keeper_of_the_light_illuminate"
+            | "modifier_skywrath_mage_mystic_flare"
             | "modifier_gem_active_truesight"
             | "modifier_faceless_void_chronosphere_freeze"
             | "modifier_faceless_void_chronosphere_selfbuff"
@@ -2725,8 +2879,14 @@ mod tests {
         let zones = tracker.active_ground_zones(
             100.03,
             &tables,
-            |h, _| Some((f64::from(h.index()) * 10.0, 0.0)),
+            |thinker, _, _| {
+                Some(Spot {
+                    center: source2_to_vec2(f64::from(thinker.parent_index) * 10.0, 0.0),
+                    radius: None,
+                })
+            },
             |_| Some(Team::Radiant),
+            Vec::new(),
         );
         assert_eq!(zones.len(), dotaoss_proto::limits::MAX_GROUND_ZONES_VIEW);
         let split = zones
@@ -2745,6 +2905,69 @@ mod tests {
             !arena.formation_ticks.is_zero(),
             "Arena of Blood must report remaining formation ticks during wind-up"
         );
+    }
+
+    /// The zone one thinker's modifier makes a tenth of a second after it was laid.
+    fn zone_of(modifier: &str, duration: f32) -> GroundZoneView {
+        let tables = modifier_names_tables(&[modifier]);
+        let thinker = Handle::new(100, 1);
+        let mut tracker = ModifierTracker::new();
+        tracker.slots.push(Some(LiveModifier {
+            parent_index: thinker.index(),
+            parent_handle: thinker.raw(),
+            mod_index: 0,
+            serial_num: 1,
+            modifier_class: Some(0),
+            ability_level: 1,
+            stack_count: 0,
+            damage: None,
+            armor: None,
+            bonus_health: None,
+            move_slow: None,
+            activity: None,
+            movement_speed: None,
+            creation_time: 100.0,
+            duration,
+            channel_time: 0.0,
+            caster_handle: Some(thinker.raw()),
+            aura_owner_handle: None,
+            aura: false,
+            ability_handle: None,
+            custom_entity_handle: None,
+            v_end: None,
+            subtle: false,
+            fade: None,
+        }));
+        let spot = Spot {
+            center: source2_to_vec2(0.0, 0.0),
+            radius: None,
+        };
+        let zones = tracker.active_ground_zones(
+            100.1,
+            &tables,
+            |_, _, _| Some(spot),
+            |_| Some(Team::Radiant),
+            Vec::new(),
+        );
+        let [zone] = zones[..] else {
+            panic!("{modifier} makes one zone");
+        };
+        zone
+    }
+
+    #[test]
+    fn blood_rite_is_forming_until_it_lands() {
+        let rite = zone_of("modifier_bloodseeker_bloodbath_thinker", 2.6);
+        assert_eq!(rite.ability, AbilityId::BLOOD_RITE);
+        assert_eq!(rite.remaining_ticks.count(), 75);
+        assert_eq!(rite.formation_ticks, rite.remaining_ticks);
+    }
+
+    #[test]
+    fn chaotic_offering_lasts_until_the_golem_lands() {
+        let offering = zone_of("modifier_warlock_rain_of_chaos_thinker", -1.0);
+        assert_eq!(offering.ability, AbilityId::CHAOTIC_OFFERING);
+        assert_eq!(offering.remaining_ticks.count(), 12);
     }
 
     #[test]

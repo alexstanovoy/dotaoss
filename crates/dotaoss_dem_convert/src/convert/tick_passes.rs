@@ -14,6 +14,7 @@
 //!    `PlayerView` + `SlotStats`, assemble `WorldView`, project forecasts, and emit `SideFacts`.
 
 use super::*;
+use crate::ground_effects::Spot;
 use crate::modifiers::{IllusionOrigin, UnitModifierFlags};
 use dotaoss_proto::{AbilityView, Angle, CastView, ChannelView, EffectView, ItemView};
 
@@ -2887,17 +2888,48 @@ impl Converter {
         let relocate_warnings =
             self.modifiers
                 .active_relocate_warnings(now_secs, env.tables, pos_of_entity);
+        self.ground_effects
+            .advance(now_secs, |unit, serial| self.modifiers.stands(unit, serial));
+        // A trail lies where whoever leaves it has just been.
+        let trail_side = |spot: Vec2| {
+            self.modifiers
+                .carriers("modifier_dark_seer_surge", now_secs, env.tables)
+                .filter_map(|runner| {
+                    let (x, y) = pos_of_entity(runner.index())?;
+                    let away = source2_to_vec2(x, y).distance_squared(spot);
+                    Some((away, runner.raw(), team_of_handle(runner.raw())?))
+                })
+                .min_by_key(|&(away, runner, _)| (away, runner))
+                .map(|(_, _, team)| team)
+        };
+        let drawn_zones = self.ground_effects.zones(now_secs, |owner, ability, spot| {
+            owner.and_then(team_of_handle).or_else(|| {
+                (ability == AbilityId::SURGE)
+                    .then(|| trail_side(spot))
+                    .flatten()
+            })
+        });
         let ground_zones = self.modifiers.active_ground_zones(
             now_secs,
             env.tables,
-            |parent, thinker_only| {
-                let ent = env.entities.by_handle(parent).filter(|e| e.is_active())?;
-                if thinker_only && env.entities.class_of(ent)?.name() != "CDOTA_BaseNPC" {
+            |thinker, ability, on_units_too| {
+                let handle = Handle::from_raw(thinker.parent_handle);
+                let Some(body) = env.entities.by_handle(handle) else {
+                    return self.ground_effects.spot(thinker, ability);
+                };
+                if !body.is_active()
+                    || (on_units_too && env.entities.class_of(body)?.name() != "CDOTA_BaseNPC")
+                {
                     return None;
                 }
-                pos_of_entity(ent.index())
+                let (x, y) = pos_of_entity(body.index())?;
+                Some(Spot {
+                    center: source2_to_vec2(x, y),
+                    radius: None,
+                })
             },
             team_of_handle,
+            drawn_zones,
         );
 
         let mut view = WorldView {

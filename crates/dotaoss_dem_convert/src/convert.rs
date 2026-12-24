@@ -57,6 +57,7 @@ use crate::fields::{
     read_player_id, read_u32, resolve_horn_time, secs_to_ticks, source2_to_vec2, team_from_dota,
     unit_name, unit_name_in, unit_state,
 };
+use crate::ground_effects::GroundEffects;
 #[cfg(feature = "viewer")]
 use crate::highlights::{HighlightIndex, HighlightInput};
 use crate::kit::{
@@ -2148,6 +2149,7 @@ struct Converter {
     // purchased after death as refundable while dead (matching `dotaoss_server::sale_while_down`).
     hero_died_at_secs: FxHashMap<SlotId, f32>,
     source_events: SourceEvents,
+    ground_effects: GroundEffects,
     // Remember each hero's stored rune to distinguish a release from a direct pickup.
     prev_bottled_rune: FxHashMap<SlotId, Option<RuneKind>>,
     rune_pickups: Vec<RunePickup>,
@@ -2292,6 +2294,7 @@ impl Converter {
             prev_teleports: BTreeMap::new(),
             hero_died_at_secs: FxHashMap::default(),
             source_events: SourceEvents::default(),
+            ground_effects: GroundEffects::default(),
             prev_bottled_rune: FxHashMap::default(),
             rune_pickups: Vec::new(),
             rune_reports: RuneReports::default(),
@@ -2577,14 +2580,13 @@ impl Converter {
                 self.source_events.miss(message, entities.as_deref())
             }
             Message::ParticleManager(message) => {
+                self.ground_effects.observe(message);
                 #[cfg(feature = "viewer")]
                 self.source_events.item_procs.observe(message, |handle| {
                     let ((x, y), _) =
                         projectile_body_position(entities.as_deref()?, &self.layouts, handle)?;
                     Some(source2_to_vec2(x, y))
                 });
-                #[cfg(not(feature = "viewer"))]
-                let _ = message;
             }
             Message::SoundEventStart(message) => {
                 #[cfg(feature = "viewer")]
