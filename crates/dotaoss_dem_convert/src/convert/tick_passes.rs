@@ -257,7 +257,7 @@ impl Converter {
             entity_names_table: tables.by_name("EntityNames"),
             unit_names_table: tables.by_name("UnitNames"),
             map,
-            map_data: dota_map_data(),
+            map_data: self.map_data,
             schedule,
             time_of_day_override,
             is_night,
@@ -2593,7 +2593,7 @@ impl Converter {
         // Update shared `dotaoss_core::vision::SightCache` for this tick's exact forest.
         let sight_block = self
             .sight_cache
-            .refresh_block(env.map_data.sight_map, &felled_trees, &planted_trees)
+            .refresh_block(&env.map_data.sight_map, &felled_trees, &planted_trees)
             .unwrap_or_else(|_| env.map_data.sight_map.terrain_block())
             .clone();
 

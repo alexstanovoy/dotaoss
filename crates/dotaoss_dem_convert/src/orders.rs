@@ -13,7 +13,7 @@ use rustc_hash::FxHashMap;
 
 use crate::catalogue::catalogue;
 use crate::fields::source2_to_vec2;
-use crate::map_data::{trm_tree_pos, world_tree_count};
+use crate::map_data::DotaMapData;
 use crate::stats::OrderCoverage;
 
 /// Hard bound on outstanding `VECTOR_TARGET_POSITION` staging entries against untrusted inputs.
@@ -62,6 +62,7 @@ pub(crate) struct OrderContext<'a> {
     pub sale_mark: &'a SaleMarkLookup<'a>,
     pub secret_shop_pos: &'a dyn Fn(SlotId, bool) -> Vec2,
     pub planted_tree_pos: &'a dyn Fn(u32) -> Option<Vec2>,
+    pub map: &'a DotaMapData,
 }
 
 type SaleMarkLookup<'a> = dyn Fn(SlotId, u32, u32) -> Option<(Handle, ItemSlot, bool)> + 'a;
@@ -566,8 +567,8 @@ impl OrderDecoder {
                         .target_index
                         .and_then(|t| usize::try_from(t).ok())
                         .and_then(|t| {
-                            trm_tree_pos(t).or_else(|| {
-                                let ent_idx = t.checked_sub(world_tree_count())?;
+                            ctx.map.tree_position(t).or_else(|| {
+                                let ent_idx = t.checked_sub(ctx.map.tree_count())?;
                                 u32::try_from(ent_idx)
                                     .ok()
                                     .and_then(|idx| (ctx.planted_tree_pos)(idx))
@@ -1257,6 +1258,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            map: DotaMapData::latest(),
         }
     }
 
@@ -1315,6 +1317,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            map: DotaMapData::latest(),
         };
         let mut order = SpectatorUnitOrders::decode(&[]).expect("default order");
         order.entindex = Some(2);
@@ -1360,6 +1363,7 @@ mod tests {
             },
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            map: DotaMapData::latest(),
         };
         let mut mark = SpectatorUnitOrders::decode(&[0x18, 42]).expect("selected carrier");
         mark.entindex = Some(2);
@@ -1416,6 +1420,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            map: DotaMapData::latest(),
         };
         let position = encode_vector_pos(100.0, 200.0);
         let mut message = SpectatorUnitOrders::decode(&position).expect("patrol position");
@@ -1458,6 +1463,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            map: DotaMapData::latest(),
         };
         let mut message = SpectatorUnitOrders::decode(&[]).expect("empty order");
         message.entindex = Some(2);
@@ -1514,6 +1520,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            map: DotaMapData::latest(),
         };
 
         let mut msg = SpectatorUnitOrders::decode(&[]).expect("empty proto");
@@ -1578,6 +1585,7 @@ mod tests {
             },
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            map: DotaMapData::latest(),
         };
         let mut drained = Vec::new();
         for packet in packets {
@@ -1727,6 +1735,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            map: DotaMapData::latest(),
         };
 
         // `courier_go_to_secretshop` -> `Order::Move` to secret shop position.
@@ -1838,6 +1847,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            map: DotaMapData::latest(),
         };
 
         // 1. VECTOR_TARGET_POSITION (end) followed by CAST_POSITION (start) -> Target::Vector { start, end }.
@@ -1970,6 +1980,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            map: DotaMapData::latest(),
         };
 
         // Proto3 omits target_index == 0 on unlock!
@@ -1993,7 +2004,7 @@ mod tests {
         eat_planted.entindex = Some(2);
         eat_planted.order_type = Some(unit_orders::CAST_TARGET_TREE);
         eat_planted.ability_id = Some(500);
-        eat_planted.target_index = Some((world_tree_count() + 2349) as i32);
+        eat_planted.target_index = Some((DotaMapData::latest().tree_count() + 2349) as i32);
         dec.on_message(&eat_planted, &ctx, &mut cov);
 
         // MOVE_ITEM with from == to (0 -> 0) is ignored rather than emitting illegal self-Swap.
@@ -2098,6 +2109,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            map: DotaMapData::latest(),
         };
 
         // 1. CAST_TARGET on point-only ability (Fissure) with target position -> Target::Pos.
@@ -2218,6 +2230,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            map: DotaMapData::latest(),
         };
 
         // 1. CAST_TOGGLE_ALT on non-autocast ability (`hoodwink_acorn_shot`) must be ignored, not ToggleAuto.
@@ -2342,6 +2355,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            map: DotaMapData::latest(),
         };
 
         // 1. CAST_TOGGLE_AUTO on non-autocast ability must be ignored, not ToggleAuto.
@@ -2441,6 +2455,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            map: DotaMapData::latest(),
         };
 
         // 1. TRAIN_ABILITY with Meepo clones [101, 102] selected -> single Order::Learn with unit: None.
@@ -2560,6 +2575,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            map: DotaMapData::latest(),
         };
         // Cast order issued to dead/dying clone #77 -> ignored, not unmapped and not emitted.
         let mut dead_cast = SpectatorUnitOrders::decode(&[0x18, 77]).expect("order");
@@ -2620,6 +2636,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            map: DotaMapData::latest(),
         };
         for (op, ab) in [
             (unit_orders::CAST_NO_TARGET, 500),
@@ -2667,6 +2684,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            map: DotaMapData::latest(),
         };
         let mut transfer = SpectatorUnitOrders::decode(&[0x18, 99]).expect("order");
         transfer.entindex = Some(2);
@@ -2714,6 +2732,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            map: DotaMapData::latest(),
         };
         for ab in [601, 602, 603] {
             let mut toggle = SpectatorUnitOrders::decode(&[0x18, 42]).expect("order");

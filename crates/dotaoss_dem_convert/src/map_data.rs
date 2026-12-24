@@ -1,24 +1,87 @@
 //! Dota map static geometry (`dotaoss_core::map`), opaque fog-blocker cells,
 //! `MatchInfo` construction, and structure spatial classification.
 
+mod earlier_map;
+
 use std::sync::OnceLock;
 
 use dotaoss_core::map::{TERRAIN_CELLS, Terrain};
 use dotaoss_core::vision::SightMap;
 use dotaoss_core::{MapDef, rules};
-use dotaoss_proto::{MatchInfo, Pick, ShopZoneView, Team, TickMode, UnitKind, Vec2};
+use dotaoss_proto::{MatchInfo, Pick, RulePreset, ShopZoneView, Team, TickMode, UnitKind, Vec2};
 
-use crate::tree_crosswalk::{TRM_TO_MAP_TREE, WORLD_TREE_COUNT};
+use crate::tree_crosswalk::TRM_TO_MAP_TREE;
 
-/// Decoded static terrain, forest, and opaque fog-blocker cells of the Dota map.
+/// The number replay headers carry (`CDemoFileHeader::build_num`) for the builds of Dota 7.42a up to 6999.
+const HEADER_OF_EARLIER_BUILDS: i32 = 10_982;
+/// The number they carry for the builds from 7023 on.
+const HEADER_OF_LATER_BUILDS: i32 = 10_996;
+
+/// Decoded static terrain, forest, and opaque fog-blocker cells of the Dota map, as one span of
+/// its builds had them.
 pub(crate) struct DotaMapData {
-    pub terrain: &'static Terrain,
-    pub sight_map: &'static SightMap,
+    pub terrain: Terrain,
+    pub sight_map: SightMap,
     pub trees: Vec<Vec2>,
     pub opaque_cells: Vec<(u16, u16)>,
+    /// The index in `trees` of each tree by the number Dota gives it: its bit in
+    /// `m_bWorldTreeState` and the target of a `CAST_TARGET_TREE` order.
+    tree_numbers: Vec<u16>,
 }
 
 impl DotaMapData {
+    /// The map of the builds whose replays carry `header_build`, or `None` for builds whose map is not known.
+    pub(crate) fn of_build(header_build: i32) -> Option<&'static Self> {
+        static EARLIER: OnceLock<DotaMapData> = OnceLock::new();
+        match header_build {
+            HEADER_OF_EARLIER_BUILDS => Some(EARLIER.get_or_init(Self::earlier)),
+            HEADER_OF_LATER_BUILDS => Some(Self::latest()),
+            _ => None,
+        }
+    }
+
+    /// The map `dotaoss_core` has too.
+    pub(crate) fn latest() -> &'static Self {
+        static LATEST: OnceLock<DotaMapData> = OnceLock::new();
+        LATEST.get_or_init(|| Self::new(latest_terrain().clone(), TRM_TO_MAP_TREE.to_vec()))
+    }
+
+    fn earlier() -> Self {
+        let mut terrain = latest_terrain().clone();
+        let mut trees: Vec<(i16, i16)> = (0u16..)
+            .zip(TRM_TO_MAP_TREE)
+            .filter(|(number, _)| !earlier_map::TREES_OF_NOW.contains(number))
+            .map(|(_, index)| terrain.trees[usize::from(index)])
+            .collect();
+        for &(number, at) in earlier_map::TREES_OF_THEN {
+            trees.insert(usize::from(number), at);
+        }
+        for &(first, count, cell) in earlier_map::GROUND {
+            let first = first as usize;
+            terrain.cells[first..first + usize::from(count)].fill(cell);
+        }
+        terrain.terrain_rle = run_lengths(&terrain.cells);
+        terrain.fow_blockers[earlier_map::WALL_INDEX] = earlier_map::WALL.into();
+        let numbers = (0u16..).take(trees.len()).collect();
+        terrain.trees = trees.into_boxed_slice();
+        Self::new(terrain, numbers)
+    }
+
+    fn new(terrain: Terrain, tree_numbers: Vec<u16>) -> Self {
+        let sight_map =
+            SightMap::from_terrain(dotaoss_core::DOTA_ID, RulePreset::Default, &terrain)
+                .expect("the dota map has a sight map over any ground");
+        let trees = terrain.tree_positions();
+        assert_eq!(trees.len(), tree_numbers.len());
+        Self {
+            sight_map,
+            trees,
+            opaque_cells: terrain.fow_wall_cells(),
+            tree_numbers,
+            terrain,
+        }
+    }
+
     pub(crate) fn ground_tier(&self, pos: Vec2) -> u8 {
         self.terrain.tier(pos)
     }
@@ -26,50 +89,38 @@ impl DotaMapData {
     pub(crate) fn in_water(&self, pos: Vec2) -> bool {
         self.terrain.water(pos)
     }
+
+    /// How many trees Dota numbers. A tree planted during the match is numbered from here on by its entity.
+    pub(crate) fn tree_count(&self) -> usize {
+        self.tree_numbers.len()
+    }
+
+    /// The index in [`MatchInfo::trees`] of the tree Dota numbers `number`.
+    pub(crate) fn tree_index(&self, number: usize) -> Option<u32> {
+        self.tree_numbers.get(number).map(|&index| u32::from(index))
+    }
+
+    /// Where the tree Dota numbers `number` stands.
+    pub(crate) fn tree_position(&self, number: usize) -> Option<Vec2> {
+        self.trees.get(self.tree_index(number)? as usize).copied()
+    }
 }
 
-/// Returns the cached static Dota map geometry.
-pub(crate) fn dota_map_data() -> &'static DotaMapData {
-    static DATA: OnceLock<DotaMapData> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let terrain =
-            Terrain::of(dotaoss_core::DOTA_ID).expect("embedded dota terrain is registered");
-        let sight_map =
-            SightMap::of(dotaoss_core::DOTA_ID).expect("embedded dota sight map is registered");
-        let trees = terrain.tree_positions();
-        let opaque_cells = terrain.fow_wall_cells();
-        DotaMapData {
-            terrain,
-            sight_map,
-            trees,
-            opaque_cells,
-        }
-    })
+fn latest_terrain() -> &'static Terrain {
+    Terrain::of(dotaoss_core::DOTA_ID).expect("embedded dota terrain is registered")
 }
 
-/// Maps a Dota 7.42a `m_bWorldTreeState` bit index (or `CAST_TARGET_TREE` target)
-/// to its index in [`MatchInfo::trees`].
-#[inline]
-pub(crate) fn trm_to_dotaoss_tree(trm_id: usize) -> Option<u32> {
-    TRM_TO_MAP_TREE.get(trm_id).map(|&idx| u32::from(idx))
-}
-
-/// Returns the world position of a Dota 7.42a build 7029 tree index (`0..2405`), if in range.
-#[inline]
-pub(crate) fn trm_tree_pos(trm_id: usize) -> Option<Vec2> {
-    let dotaoss_idx = trm_to_dotaoss_tree(trm_id)? as usize;
-    dota_map_data().trees.get(dotaoss_idx).copied()
-}
-
-/// Total number of world trees tracked in `m_bWorldTreeState`.
-pub(crate) const fn world_tree_count() -> usize {
-    WORLD_TREE_COUNT
+fn run_lengths(cells: &[u8]) -> Box<[(u16, u8)]> {
+    cells
+        .chunk_by(|a, b| a == b)
+        .flat_map(|run| run.chunks(usize::from(u16::MAX)))
+        .map(|run| (run.len() as u16, run[0]))
+        .collect()
 }
 
 /// Constructs a valid [`MatchInfo`] for the full 5v5 Dota map (`DOTA_ID`).
-pub(crate) fn build_match_info(match_id: u64, picks: Vec<Pick>) -> MatchInfo {
+pub(crate) fn build_match_info(match_id: u64, picks: Vec<Pick>, data: &DotaMapData) -> MatchInfo {
     let map: &MapDef = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
-    let data = dota_map_data();
     let rules = dotaoss_core::default_rules(map);
     let catalogue = dotaoss_core::Catalogue::FULL.items();
     let shop = dotaoss_core::shop_entries(dotaoss_core::Catalogue::FULL);
@@ -135,4 +186,64 @@ fn dist_sq(a: Vec2, b: Vec2) -> u128 {
     let dx = (i128::from(a.x.raw) - i128::from(b.x.raw)).unsigned_abs();
     let dy = (i128::from(a.y.raw) - i128::from(b.y.raw)).unsigned_abs();
     dx * dx + dy * dy
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(data: &DotaMapData, number: usize) -> Option<(i32, i32)> {
+        data.tree_position(number)
+            .map(|at| (at.x.to_int(), at.y.to_int()))
+    }
+
+    #[test]
+    fn trees_of_builds_before_the_forest_changed_keep_the_numbers_they_had() {
+        let earlier = DotaMapData::of_build(10_982).expect("known build");
+        let later = DotaMapData::of_build(10_996).expect("known build");
+        assert_eq!((earlier.tree_count(), later.tree_count()), (2_394, 2_405));
+        assert_eq!(at(earlier, 131), at(later, 131));
+        assert_eq!(at(earlier, 132), Some((16_448, 13_952)));
+        assert_eq!(at(later, 132), Some((16_448, 13_888)));
+        assert_eq!(at(earlier, 941), Some((14_848, 6_784)));
+        assert_eq!(at(earlier, 1_683), Some((10_816, 11_328)));
+        assert_eq!(at(earlier, 2_055), Some((16_512, 14_656)));
+        assert_eq!(at(earlier, 2_393), Some((9_728, 17_920)));
+        assert_eq!(at(earlier, 2_394), None);
+        assert_eq!(at(later, 2_405), None);
+    }
+
+    #[test]
+    fn every_known_map_numbers_each_of_its_trees_once() {
+        for build in [10_982, 10_996] {
+            let map = DotaMapData::of_build(build).expect("known build");
+            let mut indices: Vec<_> = (0..map.tree_count())
+                .map(|number| map.tree_index(number).expect("a tree of the map") as usize)
+                .collect();
+            indices.sort_unstable();
+            assert!(indices.into_iter().eq(0..map.trees.len()), "{build}");
+            assert!(!map.opaque_cells.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_ground_of_every_known_map_agrees_with_its_run_lengths() {
+        for build in [10_982, 10_996] {
+            let map = DotaMapData::of_build(build).expect("known build");
+            let unpacked: Vec<u8> = map
+                .terrain
+                .terrain_rle
+                .iter()
+                .flat_map(|&(run, cell)| std::iter::repeat_n(cell, usize::from(run)))
+                .collect();
+            assert!(unpacked == *map.terrain.cells, "{build}");
+        }
+    }
+
+    #[test]
+    fn the_map_of_an_unknown_build_is_not_guessed() {
+        for build in [0, 10_939, 10_981, 10_983, 10_995, 10_997] {
+            assert!(DotaMapData::of_build(build).is_none(), "{build}");
+        }
+    }
 }

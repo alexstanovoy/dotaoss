@@ -116,6 +116,21 @@ pub enum ConvertError {
     Demo(String),
     #[error("Dota highlight receipt: {0}")]
     Highlights(String),
+    /// The converter knows the map, and with it the trees, of some builds only.
+    #[error(
+        "the replay is of a Dota build whose map is not known (demo header build {}); known are 10982 (7.42a up to build \
+         6999) and 10996 (from build 7023)",
+        build.map_or("missing".to_owned(), |build| build.to_string())
+    )]
+    UnknownBuild { build: Option<i32> },
+    #[error(
+        "the replay's map has {found} trees where that of its build (demo header build {build}) has {expected}"
+    )]
+    UnknownForest {
+        build: i32,
+        found: usize,
+        expected: usize,
+    },
     #[error("demo contained no playable match roster or ticks")]
     NoMatchData,
     #[error("thread pool error: {0}")]
@@ -308,25 +323,6 @@ mod tests {
             cat.hero_by_name("CDOTA_Unit_Hero_QueenOfPain"),
             Some(dotaoss_proto::HeroId::QUEEN_OF_PAIN)
         );
-    }
-
-    #[test]
-    fn dota_map_data_and_tree_crosswalk_are_bijective() {
-        let map = map_data::dota_map_data();
-        assert_eq!(map.trees.len(), map_data::world_tree_count());
-        assert!(!map.terrain.terrain_rle.is_empty());
-        assert!(!map.opaque_cells.is_empty());
-        let mut seen = vec![false; map.trees.len()];
-        for trm_id in 0..map.trees.len() {
-            let dotaoss_idx =
-                map_data::trm_to_dotaoss_tree(trm_id).expect("valid tree index") as usize;
-            assert!(
-                !seen[dotaoss_idx],
-                "duplicate crosswalk target {dotaoss_idx}"
-            );
-            seen[dotaoss_idx] = true;
-        }
-        assert!(seen.into_iter().all(|v| v));
     }
 
     #[test]

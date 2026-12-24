@@ -62,7 +62,7 @@ use crate::kit::{
     compute_derived_stats, read_controllable_unit_kit, read_courier_kit, read_hero_kit,
     read_item_view, resolve_item_id, rune_from_dota,
 };
-use crate::map_data::{build_match_info, dota_map_data, trm_to_dotaoss_tree, world_tree_count};
+use crate::map_data::{DotaMapData, build_match_info};
 use crate::modifiers::{ModifierTracker, attribute_terrorblade_illusion};
 use crate::orders::{OrderContext, OrderDecoder, ProjectileAim};
 use crate::projectiles::ProjectileTracker;
@@ -490,9 +490,11 @@ fn run_conversion<R: Read>(
 
         match msg {
             DemoMessage::FileHeader(hdr) => {
-                if let Some(build) = hdr.build_num {
-                    conv.stats.build_num = build;
-                }
+                let build = hdr.build_num;
+                conv.map_data = build
+                    .and_then(DotaMapData::of_build)
+                    .ok_or(ConvertError::UnknownBuild { build })?;
+                conv.stats.build_num = build.unwrap_or_default();
             }
             DemoMessage::FileInfo(info) => {
                 if let Ok(Some(g)) = info.game_info()
@@ -1393,6 +1395,15 @@ struct TeamDataPaths {
     times_crafted: Vec<Vec<Option<FieldPath>>>,
 }
 
+/// How many trees a whole forest has, by its standing bits; `None` before the game has filled them in.
+fn forest_size(words: impl Iterator<Item = u64>) -> Option<usize> {
+    words
+        .zip((0usize..).step_by(64))
+        .filter(|&(word, _)| word != 0)
+        .map(|(word, base)| base + 64 - word.leading_zeros() as usize)
+        .last()
+}
+
 impl TeamDataPaths {
     fn observe(&mut self, entities: &Entities, entity: &Entity, with_team_vec: bool) {
         if self.handle == Some(entity.handle()) {
@@ -1956,6 +1967,10 @@ const fn team_bucket(team: Team) -> usize {
 /// Core conversion state machine across ticks.
 struct Converter {
     stats: ConvertStats,
+    /// The map of the build that recorded the replay.
+    map_data: &'static DotaMapData,
+    /// Whether the replay's forest was found to be the one of `map_data`.
+    forest_checked: bool,
     unit_observations: FxHashMap<UnitKind, u64>,
     /// Handles of the unowned creeps Source has drawn at least once. Source creates a wave's
     /// lane creeps and a camp's neutrals undrawn ahead of their spawn; until it first draws one,
@@ -2123,6 +2138,8 @@ impl Converter {
     fn new(options: &ConvertOptions) -> Self {
         Self {
             stats: ConvertStats::default(),
+            map_data: DotaMapData::latest(),
+            forest_checked: false,
             unit_observations: FxHashMap::default(),
             drawn_creeps: FxHashSet::default(),
             anonymize_names: options.anonymize_names,
@@ -2879,6 +2896,7 @@ impl Converter {
             sale_mark: &sale_mark,
             secret_shop_pos: &secret_shop_pos,
             planted_tree_pos: &planted_tree_pos,
+            map: self.map_data,
         };
         self.orders.on_message(ord, &ctx, &mut self.stats.orders);
     }
@@ -2915,6 +2933,7 @@ impl Converter {
             return Ok(());
         };
 
+        self.check_forest(entities)?;
         let game_state = read_i32(gr_ent, self.gamerules.game_state.as_ref()).unwrap_or(0);
         self.current_game_state = game_state;
         #[cfg(feature = "viewer")]
@@ -3210,7 +3229,7 @@ impl Converter {
             );
         }
         let hook_map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
-        let hook_map_data = dota_map_data();
+        let hook_map_data = self.map_data;
         let mut tethers = std::mem::take(&mut view.tethers);
         let hook_sight_block = self
             .sight_cache
@@ -3802,7 +3821,7 @@ impl Converter {
             })
             .collect();
 
-        let info = build_match_info(match_id, self.active_picks.clone());
+        let info = build_match_info(match_id, self.active_picks.clone(), self.map_data);
         writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
             info: Box::new(info),
         }));
@@ -4931,26 +4950,65 @@ impl Converter {
         }
     }
 
+    /// The entity that tells which trees stand, and where it tells it.
+    fn world_tree_source<'a>(
+        &self,
+        spectator: Option<&'a Entity>,
+        radiant: Option<&'a Entity>,
+        dire: Option<&'a Entity>,
+    ) -> Option<(&TeamDataPaths, &'a Entity)> {
+        spectator
+            .filter(|_| !self.spectator_data.world_tree_words.is_empty())
+            .map(|entity| (&self.spectator_data, entity))
+            .or_else(|| radiant.map(|entity| (&self.radiant_data, entity)))
+            .or_else(|| dire.map(|entity| (&self.dire_data, entity)))
+    }
+
+    /// Checks the first forest the replay tells, which stands whole, against the map of its build: with other trees every
+    /// tree number would name the wrong one.
+    fn check_forest(&mut self, entities: &Entities) -> Result<(), ConvertError> {
+        if self.forest_checked {
+            return Ok(());
+        }
+        let by_handle = |data: &TeamDataPaths| data.handle.and_then(|h| entities.by_handle(h));
+        let Some((paths, entity)) = self.world_tree_source(
+            by_handle(&self.spectator_data),
+            by_handle(&self.radiant_data),
+            by_handle(&self.dire_data),
+        ) else {
+            return Ok(());
+        };
+        let words = paths
+            .world_tree_words
+            .iter()
+            .map(|path| path.as_ref().and_then(|p| entity.u64(p)).unwrap_or(0));
+        let Some(found) = forest_size(words) else {
+            return Ok(());
+        };
+        let expected = self.map_data.tree_count();
+        if found != expected {
+            return Err(ConvertError::UnknownForest {
+                build: self.stats.build_num,
+                found,
+                expected,
+            });
+        }
+        self.forest_checked = true;
+        Ok(())
+    }
+
     fn read_felled_trees(
         &self,
         spec_ent: Option<&Entity>,
         rad_ent: Option<&Entity>,
         dire_ent: Option<&Entity>,
     ) -> Vec<u32> {
-        let (paths, ent) = if let Some(e) = spec_ent
-            && !self.spectator_data.world_tree_words.is_empty()
-        {
-            (&self.spectator_data, e)
-        } else if let Some(e) = rad_ent {
-            (&self.radiant_data, e)
-        } else if let Some(e) = dire_ent {
-            (&self.dire_data, e)
-        } else {
+        let Some((paths, ent)) = self.world_tree_source(spec_ent, rad_ent, dire_ent) else {
             return Vec::new();
         };
 
         let mut felled = Vec::new();
-        let total = world_tree_count();
+        let total = self.map_data.tree_count();
         for (word_idx, path_opt) in paths.world_tree_words.iter().enumerate() {
             let base = word_idx * 64;
             if base >= total {
@@ -4968,7 +5026,7 @@ impl Converter {
                 missing &= missing - 1;
                 let trm_id = base + bit;
                 if trm_id < total
-                    && let Some(dotaoss_idx) = trm_to_dotaoss_tree(trm_id)
+                    && let Some(dotaoss_idx) = self.map_data.tree_index(trm_id)
                 {
                     felled.push(dotaoss_idx);
                 }
@@ -4987,7 +5045,7 @@ impl Converter {
         if self.prev_felled_trees.is_empty() && current_felled.is_empty() {
             return;
         }
-        let trees = &crate::map_data::dota_map_data().trees;
+        let trees = &self.map_data.trees;
         let mut i = 0;
         let mut j = 0;
         let prev = &self.prev_felled_trees;
@@ -5936,6 +5994,21 @@ fn is_post_talent_non_networked_ability_slot<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_forest_tells_how_many_trees_its_map_has() {
+        let forest = |trees: usize| {
+            (0..64).map(move |word| match trees.saturating_sub(word * 64) {
+                0 => 0,
+                left @ 1..64 => (1u64 << left) - 1,
+                _ => u64::MAX,
+            })
+        };
+        assert_eq!(forest_size(forest(2_394)), Some(2_394));
+        assert_eq!(forest_size(forest(2_405)), Some(2_405));
+        assert_eq!(forest_size(forest(64)), Some(64));
+        assert_eq!(forest_size(forest(0)), None);
+    }
 
     #[test]
     fn roshan_migration_counts_each_cast_once_and_resets_for_the_next_journey() {
