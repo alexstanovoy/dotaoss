@@ -268,8 +268,8 @@ fn bloodrage_shard_pure_max_hp_damage_no_heal_and_bkb_probe() {
     s_ctrl
         .observe_damage_since(mc, sven_c)
         .assert_in(Interval::data(
-            "Control non-Shard hit vs 33.5 armor",
-            27..=34,
+            "86..=92 through 33 armor, less a tenth of a second of Sven's 57.7 regeneration",
+            23..=31,
         ));
 
     let (mut s, [bs, sven]) = TestServer::arena([
@@ -300,8 +300,8 @@ fn bloodrage_shard_pure_max_hp_damage_no_heal_and_bkb_probe() {
     s.advance(100.ms());
     // Physical (~30) + Shard Pure (1.5% of 2280 = 34.2 -> 34) = ~62..68 total damage!
     s.observe_damage_since(m, sven).assert_in(Interval::data(
-        "Shard hit = phys (~30) + 1.5% max HP Pure (34)",
-        59..=69,
+        "the hit of the control and 1.5 % of 2280",
+        57..=65,
     ));
     // 7.42a: Bloodrage Shard does NOT heal Bloodseeker on attack.
     s.observe(bs)
@@ -339,8 +339,29 @@ fn bloodrage_shard_pure_max_hp_damage_no_heal_and_bkb_probe() {
     s2.hero(bs2).stop();
     s2.advance(100.ms());
     s2.observe_damage_since(m2, sven2).assert_in(Interval::data(
-        "Shard Pure damage pierces BKB (~30 phys + 37 Pure)",
-        62..=72,
+        "the hit of the control and 1.5 % of 2480",
+        60..=68,
     ));
     let _ = fx(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Bloodrage drains health on every tick, not once in 0.75 s (live: 2170 at 0.5 s; dotaoss: 2160)"]
+fn bloodrage_drains_health_once_in_three_quarters_of_a_second() {
+    // 1.2 % of 2170 a second: 19.5 health at 0.75 s, 1.5 s and so on.
+    let (mut s, [bloodseeker, _]) = bs_passive_vs_axe(15, &[(Ab::BLOODRAGE, 4)], 600);
+    s.hero(bloodseeker)
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster");
+    s.advance(100.ms());
+    s.hero(bloodseeker).cast(Ab::BLOODRAGE).until_cast();
+    s.advance(500.ms());
+    s.observe(bloodseeker).hp.assert_eq(2170);
+    // Control: by the first second either has taken a second of it, to a tick.
+    s.advance(500.ms());
+    s.observe(bloodseeker).hp.assert_in(Interval::data(
+        "2170 less 19.5, and up to 6.4 of regeneration",
+        2149..=2157,
+    ));
 }

@@ -432,3 +432,33 @@ fn mystic_snake_kaya_backpack_mid_flight_spell_amp() {
         .by_ability(Ab::MYSTIC_SNAKE)
         .assert_eq(176);
 }
+
+#[test]
+#[ignore = "pv3 RED: the side arrows of Split Shot are told as plain attacks, not as the ability's (live: 50; dotaoss: 0)"]
+fn split_shot_side_arrow_is_the_damage_of_the_ability() {
+    // Medusa at level 7: 26..=32 and 43 agility, 80 % of it through the 3 armor of Lion.
+    let arrow = || Interval::data("80 % of 69..=75 through 3 armor", 46..=51);
+    let (mut s, [medusa, target, aside]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA).level(7).learn(Ab::SPLIT_SHOT, 4),
+        Seat::dire(HeroId::LION).east(400).item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(400, 200)
+            .item(ItemId::HEART),
+    ])
+    .no_auto_attack()
+    .build();
+    s.hero(medusa)
+        .cast(Ab::SPLIT_SHOT)
+        .until_effect(medusa, Ef::MEDUSA_SPLIT_SHOT);
+    let volley = s.checkpoint();
+    s.hero(medusa).attack(target).until_damage_on(aside);
+    s.hero(medusa).stop();
+    s.advance(300.ms());
+    // Control: one arrow has struck who stands beside her target.
+    s.observe_damage_since(volley, aside)
+        .total()
+        .assert_in(arrow());
+    s.observe_damage_since(volley, aside)
+        .by_ability(Ab::SPLIT_SHOT)
+        .assert_in(arrow());
+}

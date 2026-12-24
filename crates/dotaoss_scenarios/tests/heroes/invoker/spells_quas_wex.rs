@@ -129,7 +129,10 @@ fn invoker_cold_snap_linkens_lotus_dispel_and_bkb_pauses_procs() {
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data(
+            "Linken's Sphere: 14 s of cooldown, less the time since",
+            13.7.s()..=14.0.s(),
+        ));
 
     // Drop Linken's at foe's own spot (instant) so Lotus Orb reflects Cold Snap onto Invoker.
     s.hero(foe)
@@ -753,4 +756,28 @@ fn invoker_alacrity_rank_scaling_l15r_duration_dispel_bkb_and_ally_or_spirit() {
         .cast_on(Ab::ALACRITY, spirit)
         .until_effect(spirit, Ef::ALACRITY);
     s.observe(spirit).attack_damage.assert_eq(209);
+}
+
+#[test]
+#[ignore = "pv3 RED: Ghost Walk does not let Invoker walk through units (live: phased true; dotaoss: false)"]
+fn ghost_walk_lets_invoker_walk_through_units() {
+    // Live, an invisible Invoker has no unit collision and walks straight through three Lions
+    // who stand shoulder to shoulder. dotaoss takes him around them.
+    let (mut s, [inv, _, _, _]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(25)
+            .skills(&[(Q, 7), (W, 7), (E, 7)]),
+        Seat::dire(HeroId::LION).at(arena_offset(200, 0)),
+        Seat::dire(HeroId::LION).at(arena_offset(200, 60)),
+        Seat::dire(HeroId::LION).at(arena_offset(200, -60)),
+    ])
+    .no_auto_attack()
+    .build();
+    invoke_orbs(&mut s, inv, [Q, Q, W]);
+    // Control: seen, he collides in both engines.
+    s.observe(inv).phased.assert_false();
+    s.hero(inv)
+        .cast(Ab::GHOST_WALK)
+        .until_effect(inv, Ef::GHOST_WALK);
+    s.observe(inv).phased.assert_true();
 }

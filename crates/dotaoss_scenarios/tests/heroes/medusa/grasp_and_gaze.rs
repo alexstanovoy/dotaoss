@@ -140,7 +140,7 @@ fn gorgon_grasp_kaya_backpack_during_delay_spell_amp() {
     let creep = s.spawn_demo_melee_creep(medusa, Team::Dire, arena_east(300));
     s.unit(creep).hold();
 
-    // 1. Control: Kaya & Sange carried through impact + DoT (live 374, dotaoss 364..376).
+    // 1. Control: Kaya & Sange carried through impact and DoT. Live lands an eleventh tick in some runs.
     let m_ctrl = s.checkpoint();
     s.hero(medusa)
         .cast_on(Ab::GORGON_GRASP, arena_east(300))
@@ -149,8 +149,8 @@ fn gorgon_grasp_kaya_backpack_during_delay_spell_amp() {
     s.observe_damage_since(m_ctrl, creep)
         .by_ability(Ab::GORGON_GRASP)
         .assert_in(Interval::data(
-            "Control: R4 Gorgon's Grasp + carried Kaya & Sange (264 + 10 * 11 = 374)",
-            370..=378,
+            "264 and ten or eleven ticks of 11",
+            374..=385,
         ));
 
     // 2. Backpack Kaya & Sange right after cast (during 0.8s delay before ring lands) -> unamped 340!
@@ -165,8 +165,8 @@ fn gorgon_grasp_kaya_backpack_during_delay_spell_amp() {
     s.observe_damage_since(m_bp, creep)
         .by_ability(Ab::GORGON_GRASP)
         .assert_in(Interval::data(
-            "R4 Gorgon's Grasp with Kaya & Sange backpacked during 0.8s delay (live 240 + 10 * 10 = 340)",
-            336..=344,
+            "240 and ten or eleven ticks of 10",
+            340..=350,
         ));
 }
 
@@ -320,4 +320,69 @@ fn stone_gaze_petrifies_illusions_without_destroying_them() {
     s.observe(foe).stunned.assert_true();
     s.observe(illu).alive.assert_true();
     s.observe(illu).stunned.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Stone Gaze no longer slows who looks at it once it has turned them to stone (live: 188.5; dotaoss: 290)"]
+fn stone_gaze_slows_again_after_the_stone_has_worn_off() {
+    // Build 7029, rank 3: 5.5 s of gaze, 2 s of looking turn a hero to stone for 2.4 s. Live
+    // `modifier_medusa_stone_gaze_facing` comes back with its 35 % slow as the stone wears off,
+    // for the second that is left of the gaze.
+    let (mut s, [medusa, lion]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA).level(18).learn(Ab::STONE_GAZE, 3),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .no_auto_attack()
+    .build();
+    s.hero(lion).face_toward(medusa);
+    s.advance(200.ms());
+    s.hero(medusa)
+        .cast(Ab::STONE_GAZE)
+        .until_effect(medusa, Ef::STONE_GAZE);
+    // Control: 290 less 35 %, before the stone.
+    s.advance(1.s());
+    s.observe(lion)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(377, 2));
+    s.observe(lion).stunned.assert_false();
+    s.advance(1.5.s());
+    s.observe(lion).stunned.assert_true();
+    s.advance(2.5.s());
+    s.observe(lion).stunned.assert_false();
+    s.observe(medusa).has_effect(Ef::STONE_GAZE).assert_true();
+    s.observe(lion)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(377, 2));
+}
+
+#[test]
+#[ignore = "pv3 RED: the damage over time of Gorgon's Grasp begins 0.2 s after its blow, not with it (live: 182; dotaoss: 175)"]
+fn gorgon_grasp_damage_over_time_begins_with_its_blow() {
+    // Rank 4: a blow of 240, and 48 a second every 0.2 s.
+    let (mut s, [medusa, lion]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(7)
+            .learn(Ab::GORGON_GRASP, 4),
+        Seat::dire(HeroId::LION).east(300).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let grasp = s.checkpoint();
+    s.hero(medusa)
+        .cast_on(Ab::GORGON_GRASP, arena_east(300))
+        .until_damage_on(lion);
+    s.advance(100.ms());
+    s.observe_damage_since(grasp, lion)
+        .by_ability(Ab::GORGON_GRASP)
+        .assert_in(Interval::data("240 and one tick of 9.6, * 0.73", 180..=184));
+    // Control: the whole of it is ten ticks in both, or eleven where live lands one more.
+    s.advance(2.5.s());
+    s.observe_damage_since(grasp, lion)
+        .by_ability(Ab::GORGON_GRASP)
+        .assert_in(Interval::data(
+            "240 and ten or eleven ticks of 9.6, * 0.73",
+            243..=255,
+        ));
 }

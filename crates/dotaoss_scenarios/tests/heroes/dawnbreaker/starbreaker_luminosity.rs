@@ -7,7 +7,7 @@ use dotaoss_proto::{
     AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, StatusFlags, TalentSlot, Team,
 };
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
 
 use super::fx;
@@ -471,4 +471,91 @@ fn luminosity_creep_heal_is_60pct_not_40pct() {
         "Luminosity creep ally-heal 15% of post-armor crit (306..=324 -> 46..=49) + 0..=2 regen",
         46..=51,
     ));
+}
+
+/// Dawnbreaker with Starbreaker and Luminosity beside one or two Linas, once Break of Dawn has
+/// settled to the night.
+fn starbreaker_among(second_lina_at: dotaoss_proto::Vec2) -> (TestServer, [SeatHandle; 3]) {
+    let lina = || {
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .items(["item_heart", "item_heart"])
+    };
+    let (mut s, heroes) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(25)
+            .skills(&[(Ab::STARBREAKER, 4), (Ab::LUMINOSITY, 4)]),
+        lina().east(160),
+        lina().at(second_lina_at),
+    ])
+    .night()
+    .passive()
+    .build();
+    s.advance(3.s());
+    (s, heroes)
+}
+
+#[test]
+#[ignore = "pv3 RED: the first two strikes of Starbreaker land a third of a second late (live: 167 by the first check; dotaoss: 0)"]
+fn starbreaker_strikes_at_once_and_every_055_s_after() {
+    // Build 7029: three strikes over the 1.1 s of the combo. Live they land 0.03, 0.6 and 1.17 s
+    // after the cast, one at its start and one at its end; in dotaoss 0.4, 0.77 and 1.13 s after.
+    // L25 Dawnbreaker by night: 136 to 140 and 65 of a strike, through 3.5 armor: 166 to 170.
+    let (mut s, [db, lina, _]) = starbreaker_among(arena_east(3000));
+    let strikes = |n: i32| Interval::data("strikes of 201..=205 * 0.8264", n * 166..=n * 170);
+    let start = s.checkpoint();
+    s.hero(db)
+        .cast_on(Ab::STARBREAKER, arena_east(400))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(start, lina).assert_in(strikes(1));
+    s.advance(500.ms());
+    s.observe_damage_since(start, lina).assert_in(strikes(2));
+    // Control: the combo ends with its third strike in both engines.
+    s.advance(700.ms());
+    s.observe_damage_since(start, lina).assert_in(strikes(3));
+}
+
+#[test]
+#[ignore = "pv3 RED: the strikes of Starbreaker are told as plain attacks, not as the ability's (live: 505 by the ability; dotaoss: 0)"]
+fn starbreaker_strikes_are_its_own_damage() {
+    let (mut s, [db, lina, _]) = starbreaker_among(arena_east(3000));
+    let start = s.checkpoint();
+    s.hero(db).cast_on(Ab::STARBREAKER, arena_east(400));
+    s.advance(2.s());
+    let three_strikes = || Interval::data("three of 201..=205 * 0.8264", 498..=510);
+    // Control: all three landed.
+    s.observe_damage_since(start, lina)
+        .total()
+        .assert_in(three_strikes());
+    // Live: three hits of `dawnbreaker_fire_wreath`. dotaoss: 0 of it, three of an attack.
+    s.observe_damage_since(start, lina)
+        .by_ability(Ab::STARBREAKER)
+        .assert_in(three_strikes());
+}
+
+#[test]
+#[ignore = "pv3 RED: Luminosity counts each enemy a strike of Starbreaker hits, not the strike (live: 227 and 230; dotaoss: 115)"]
+fn starbreaker_through_two_enemies_counts_three_strikes_of_luminosity() {
+    // Luminosity makes the attack after three critical. Live, `modifier_dawnbreaker_luminosity`
+    // counts 1, 2 and 3 over one Starbreaker however many it hits, and the next attack is the
+    // critical one. dotaoss counts two a strike when two enemies stand in it, spends the
+    // critical strike inside the combo, and the next attack is a plain one.
+    let critical = || Interval::data("twice 136..=140, through 3.5 armor", 224..=232);
+    let (mut s, [db, near, other]) = starbreaker_among(arena_offset(160, 900));
+    let next_attack = |s: &mut TestServer| {
+        s.hero(db).cast_on(Ab::STARBREAKER, arena_east(400));
+        s.advance(2.s());
+        s.hero(db).at(ARENA_WEST);
+        let attack = s.checkpoint();
+        s.hero(db).attack(near).until_hit_on(near);
+        let dealt = s.observe_damage_since(attack, near).total();
+        s.hero(db).stop().refresh_hero(true, true);
+        s.advance(500.ms());
+        dealt
+    };
+    // Control: with one enemy in reach the attack after the combo is critical in both.
+    next_attack(&mut s).assert_in(critical());
+    s.hero(other).at(arena_offset(160, 120));
+    next_attack(&mut s).assert_in(critical());
 }

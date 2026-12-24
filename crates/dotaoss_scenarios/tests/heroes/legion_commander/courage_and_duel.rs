@@ -80,9 +80,8 @@ fn moment_of_courage_waits_for_attack_lifesteal_no_holy_locket_l20l_l25r_and_bre
 
 #[test]
 fn moment_of_courage_ignores_blinded_missed_attacks_and_counts_landed_hits() {
-    // In Dota 7.42a, Moment of Courage's deterministic 4-attack counter only increments on LANDED attacks:
-    // 100%-blinded enemy attacks (Tinker Laser) do NOT trigger MoC (only LC's 2 normal swings ~146 dmg),
-    // whereas unblinded landed attacks DO trigger MoC counterattacks!
+    // Attacks that miss draw no strike of Moment of Courage: under Tinker's Laser (100 % miss)
+    // Legion Commander deals her own two blows (~146) and no more. Attacks that hit do draw it.
     let (mut s, [lc, tinker, sniper]) = TestServer::arena([
         Seat::rad(HeroId::LEGION_COMMANDER)
             .level(10)
@@ -520,4 +519,120 @@ fn duel_manta_illusion_inherits_permanent_duel_damage() {
         .has_effect(Ef::DUEL_DAMAGE_BOOST)
         .assert_true();
     s.observe(illu).attack_damage.assert_eq(147);
+}
+
+#[test]
+#[ignore = "pv3 RED: Moment of Courage counts the attacks that land, not the ones that begin (live: +39 health; dotaoss: +6)"]
+fn moment_of_courage_counts_the_swings_begun_at_legion_commander() {
+    // Rank 1 strikes back at every seventh attack. Live the counter falls as an attack on her
+    // begins: seven swings of Lina, each broken off before her 0.75 s attack point is over, draw
+    // the counterattack and its 55 % lifesteal. dotaoss counts none of them.
+    let (mut s, [lc, lina]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(7)
+            .learn(Ab::MOMENT_OF_COURAGE, 1),
+        Seat::dire(HeroId::LINA)
+            .east(130)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .no_auto_attack()
+    .build();
+    s.set_hp(lc, 400);
+    s.hero(lc).attack(lina);
+    let swing_and_break_off = |s: &mut TestServer| {
+        s.hero(lina).attack(lc);
+        s.advance(500.ms());
+        s.hero(lina).stop();
+        s.advance(700.ms());
+    };
+    for _ in 0..5 {
+        swing_and_break_off(&mut s);
+    }
+    // Control: no swing has landed, and the sixth draws nothing but her 1.2 s of regeneration.
+    let own_regeneration = 0..=8;
+    let before_sixth = s.observe(lc).hp;
+    swing_and_break_off(&mut s);
+    let after_sixth = s.observe(lc).hp;
+    (after_sixth - before_sixth).assert_in(Interval::data("regeneration", own_regeneration));
+    let before_seventh = s.observe(lc).hp;
+    swing_and_break_off(&mut s);
+    let after_seventh = s.observe(lc).hp;
+    (after_seventh - before_seventh).assert_in(Interval::data(
+        "55 % of a blow of 80..=95 through 3.5 armor, and regeneration",
+        36..=52,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: both fighters of a Duel stand idle as it ends, though they still have a target (live: 230 and 238; dotaoss: 0)"]
+fn duelists_go_on_attacking_each_other_after_the_duel() {
+    // Live, with auto-attack off, Legion Commander and Axe swing on at each other when neither
+    // has fallen by the end of a rank 1 Duel (4 s). dotaoss leaves both standing.
+    let (mut s, [lc, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(12)
+            .learn(Ab::DUEL, 1)
+            .items([ItemId::HEART, ItemId::HEART]),
+        Seat::dire(HeroId::AXE)
+            .east(130)
+            .level(12)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .no_auto_attack()
+    .build();
+    let fight = s.checkpoint();
+    s.hero(lc)
+        .cast_on(Ab::DUEL, foe)
+        .until_effect(foe, Ef::DUEL);
+    // Control: they fight for the length of the Duel.
+    s.advance(3.8.s());
+    // Either deals 69 to 97 a blow, and swings once in 1.0 to 1.3 s.
+    let during = || Interval::data("three to five blows of 69..=97", 207..=485);
+    let past = || Interval::data("two to four blows of 69..=97", 138..=388);
+    s.observe_damage_since(fight, foe)
+        .total()
+        .assert_in(during());
+    s.observe_damage_since(fight, lc)
+        .total()
+        .assert_in(during());
+
+    s.advance(700.ms());
+    s.observe(foe).has_effect(Ef::DUEL).assert_false();
+    let after = s.checkpoint();
+    s.advance(3.s());
+    s.observe_damage_since(after, foe).total().assert_in(past());
+    s.observe_damage_since(after, lc).total().assert_in(past());
+}
+
+#[test]
+#[ignore = "pv3 RED: the strike of Moment of Courage is told as a plain attack, not as the ability's (live: 65; dotaoss: 0)"]
+fn moment_of_courage_strike_is_the_damage_of_the_ability() {
+    // Legion Commander at level 7: 33..=37 and 41 strength, through the 3.5 armor of Lina.
+    let blow = || Interval::data("a blow of 74..=78 through 3.5 armor", 61..=65);
+    let (mut s, [lc, lina]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(7)
+            .learn(Ab::MOMENT_OF_COURAGE, 1),
+        Seat::dire(HeroId::LINA)
+            .east(130)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .no_auto_attack()
+    .build();
+    // Control: a blow of her own is told as an attack.
+    let own = s.checkpoint();
+    s.hero(lc).attack(lina).until_hit_on(lina);
+    s.observe_damage_since(own, lina)
+        .by_attack()
+        .assert_in(blow());
+
+    // Lina swings once in 1.3 s: ten seconds hold her seventh attack, and not the fourteenth.
+    let struck_back = s.checkpoint();
+    s.hero(lina).attack(lc);
+    s.advance(10.s());
+    s.observe_damage_since(struck_back, lina)
+        .by_ability(Ab::MOMENT_OF_COURAGE)
+        .assert_in(blow());
 }

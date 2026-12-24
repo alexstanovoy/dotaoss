@@ -2,7 +2,9 @@
 //! and Viper Strike (`viper_viper_strike`, Dota 7.42a build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
 use super::fx;
 
@@ -434,4 +436,21 @@ fn viper_strike_kaya_and_sange_backpack_mid_flight_spell_amp() {
     s.observe_damage_since(m_bp, foe)
         .by_ability(Ab::VIPER_STRIKE)
         .assert_eq(660);
+}
+
+#[test]
+#[ignore = "pv3 RED: landing with Nose Dive pushes who stands there out of the way (live: (13748, 5000); dotaoss: (13775, 5000))"]
+fn nose_dive_landing_leaves_its_victim_where_he_stands() {
+    let (mut s, [viper, lion]) = TestServer::arena([
+        Seat::rad(HeroId::VIPER).level(7).scepter(),
+        Seat::dire(HeroId::LION).east(500).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(viper).cast_on(Ab::NOSE_DIVE, arena_east(500));
+    s.advance(2.s());
+    // Control: the dive has carried him there. Live sets him down 63 to 72 units off.
+    s.observe(viper).pos.assert_outside(ARENA_WEST, fx(400));
+    s.observe(lion).pos.assert_eq(arena_east(500));
 }

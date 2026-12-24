@@ -12,7 +12,7 @@ mod legacy_non_vscript;
 
 use dotaoss_core::NECRONOMICON_ARCHER_PURGE;
 use dotaoss_proto::{ControlKind, HeroId, Target, Team};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, item};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item};
 
 use dotaoss_scenarios::helpers::fx;
 
@@ -244,4 +244,77 @@ fn demonicon_warriors_mana_break_stops_under_break() {
     s.observe(foe)
         .mana
         .assert_in(Interval::data("no mana burned under Break", 299..=304));
+}
+
+#[test]
+#[ignore = "pv3 RED: the Purge of a Demonic Archer lasts 5 s, a Satyr's, where Dota gives it 4 (live: 290; dotaoss: 197.2)"]
+fn demonicon_archer_purge_lasts_four_seconds() {
+    // Stock `necronomicon_archer_purge`: purge_rate 5, duration 4. Live
+    // `modifier_necronomicon_archer_purge` ends 4.0 s after the cast, and the slow with it.
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).neutral(4, "item_demonicon", None),
+        Seat::dire(HeroId::LION)
+            .east(500)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.hero(lion).use_neutral().until_cast();
+    for (index, away) in [(0, 2200), (1, 2000)] {
+        let warrior = s.summoned_by_template(lion, "npc_dota_necronomicon_warrior_3", index);
+        s.unit(warrior).at(arena_east(away)).hold();
+    }
+    let archer = s.summoned_by_template(lion, "npc_dota_necronomicon_archer_3", 0);
+    s.unit(archer)
+        .cast_on(NECRONOMICON_ARCHER_PURGE, foe)
+        .until_cast();
+    // Control: it slows to the floor of 100, in both engines.
+    s.advance(200.ms());
+    s.observe(foe).move_speed.assert_eq(fx(100));
+    s.advance(4.s());
+    s.observe(foe).move_speed.assert_eq(fx(290));
+}
+
+#[test]
+#[ignore = "pv3 RED: the aura of the Demonic Archers adds 20 attack speed that Dota's has not (live: 339; dotaoss: 389)"]
+fn demonicon_archer_aura_adds_no_attack_speed() {
+    // Stock `necronomicon_archer_aoe` at the third level: 9 % movement speed and nothing else.
+    // Live a level 1 Sven swings on at 116 attack speed, once in 1.47 s; in dotaoss at 136, once
+    // in 1.25 s.
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).neutral(4, "item_demonicon", None),
+        Seat::dire(HeroId::LION)
+            .east(130)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .no_auto_attack()
+    .build();
+    // From one blow on, 9.4 s hold six more at 116 attack speed and seven at 136.
+    let blows_in_nine_seconds = |s: &mut TestServer| {
+        s.hero(sven).attack(foe).until_hit_on(foe);
+        let first = s.checkpoint();
+        s.advance(9400.ms());
+        let dealt = s.observe_damage_since(first, foe).total();
+        s.hero(sven).stop();
+        dealt
+    };
+    let six_blows = || Interval::data("six of 63..=65 through 2.5 armor", 325..=342);
+    // Control: without the archers.
+    blows_in_nine_seconds(&mut s).assert_in(six_blows());
+
+    s.hero(sven).use_neutral().until_cast();
+    for (index, away) in [(0, 2200), (1, 2000)] {
+        let warrior = s.summoned_by_template(sven, "npc_dota_necronomicon_warrior_3", index);
+        s.unit(warrior).at(arena_east(away)).hold();
+    }
+    for (index, aside) in [(0, 700), (1, 900)] {
+        let archer = s.summoned_by_template(sven, "npc_dota_necronomicon_archer_3", index);
+        s.unit(archer).at(arena_offset(0, aside)).hold();
+    }
+    s.advance(500.ms());
+    // Control: he stands in their aura.
+    s.observe(sven)
+        .move_speed
+        .assert_in(Interval::data("440 and 9 %", fx(479)..=fx(480)));
+    blows_in_nine_seconds(&mut s).assert_in(six_blows());
 }

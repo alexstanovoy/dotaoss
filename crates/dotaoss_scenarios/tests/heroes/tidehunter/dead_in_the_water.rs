@@ -118,3 +118,30 @@ fn tidehunter_dead_in_the_water_interrupts_enemy_tp_scroll() {
     // Live Dota 7029: TP interrupted -> Lion stays at east(260); DotaOSS teleports to Dire fountain!
     s.observe(foe).pos.assert_eq(arena_east(260));
 }
+
+#[test]
+#[ignore = "pv3 RED: the anchor's chain is measured from where its victim stood, not from Tidehunter (live: 100; dotaoss: 325)"]
+fn tidehunter_dead_in_the_water_chain_is_taut_350_units_from_tidehunter() {
+    // Build 7029: chain_length 350, max_movement_speed 100, from hull to hull. Live a Sven who
+    // walks straight away from Tidehunter is dragged down to 100 from 400 units off him: after
+    // 200 units when he was caught 200 off. dotaoss lets him walk 350 from where he was caught.
+    let (mut s, [tide, foe]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER).level(12).shard(),
+        Seat::dire(HeroId::SVEN)
+            .east(200)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .passive()
+    .build();
+    s.hero(tide)
+        .cast_on(Ab::DEAD_IN_THE_WATER, foe)
+        .until_effect(foe, Ef::TIDEHUNTER_DEAD_IN_THE_WATER);
+    s.hero(foe).move_to(arena_east(1500));
+
+    // Control: 0.5 s at 325 is 162 units at most, short of the chain in both engines.
+    s.advance(500.ms());
+    s.observe(foe).move_speed.assert_eq(fx(325));
+    // 0.9 s at 325 would be 292 units, past the chain of Dota and short of dotaoss's.
+    s.advance(400.ms());
+    s.observe(foe).move_speed.assert_eq(fx(100));
+}

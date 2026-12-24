@@ -240,3 +240,35 @@ fn meld_armor_debuff_is_shortened_by_status_resistance() {
     s.advance(0.8.s());
     s.observe(wr).has_effect(Ef::MELD_ARMOR).assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: the blow of a Melded attack is told as a plain attack, only its bonus as Meld's (live: 0 by attack; dotaoss: 93)"]
+fn melded_attack_is_told_whole_as_the_damage_of_meld() {
+    let (mut s, [ta, foe]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(7)
+            .learn(Ab::MELD, 4),
+        Seat::dire(HeroId::LION).east(130).item("item_heart"),
+    ])
+    .no_auto_attack()
+    .build();
+    // Control: a blow without Meld is told as an attack.
+    let plain = s.checkpoint();
+    s.hero(ta).attack(foe).until_hit_on(foe);
+    s.hero(ta).stop();
+    s.observe_damage_since(plain, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "28..=33 and 43 agility through 3 armor",
+            60..=65,
+        ));
+
+    s.advance(1.s());
+    s.hero(ta).cast(Ab::MELD).until_cast();
+    let blow = s.checkpoint();
+    s.hero(ta).attack(foe).until_damage_on(foe);
+    s.hero(ta).stop();
+    // Live: two hits of `templar_assassin_meld`, the attack and the bonus damage. dotaoss: one
+    // of it, and one of an attack without an ability.
+    s.observe_damage_since(blow, foe).by_attack().assert_eq(0);
+}

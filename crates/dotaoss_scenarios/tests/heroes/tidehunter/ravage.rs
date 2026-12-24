@@ -2,7 +2,7 @@
 //! Strong dispel mid-lift damage, TP cancel, and BKB reduced Magic damage scenarios (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 #[test]
 fn tidehunter_ravage_ring_timeline_talents_invis_phased_strong_dispel_and_tp_cancel() {
@@ -142,4 +142,38 @@ fn tidehunter_ravage_deals_reduced_magic_damage_through_bkb() {
             "BKB'd foe takes reduced R3 Ravage Magic dmg (~133)",
             122..=145,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: the wave of Ravage starts at Tidehunter himself, not 250 units around him (live: stunned true; dotaoss: false)"]
+fn tidehunter_ravage_wave_starts_250_units_out() {
+    // Build 7029: radius 1250, speed 725. Live every enemy within 250 units is lifted on the
+    // cast, and one farther out (distance - 250) / 725 s after it: 0.21 s at 400 units, 0.48 s
+    // at 600. dotaoss lifts at distance / 725: 0.55 s and 0.83 s.
+    let far = |dx: i32, dy: i32| {
+        Seat::dire(HeroId::LION)
+            .at(arena_offset(dx, dy))
+            .item(ItemId::HEART)
+    };
+    let (mut s, [tide, at_200, at_400, at_600]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER).level(18).learn(Ab::RAVAGE, 3),
+        far(0, 200),
+        far(400, 0),
+        far(0, -600),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(tide).cast(Ab::RAVAGE).until_cast();
+    s.advance(133.ms());
+    s.observe(at_200).stunned.assert_true();
+    s.observe(at_400).stunned.assert_false();
+    s.advance(200.ms());
+    s.observe(at_400).stunned.assert_true();
+    s.observe(at_600).stunned.assert_false();
+    s.advance(300.ms());
+    s.observe(at_600).stunned.assert_true();
+    // Control: by now the wave of both engines has passed the first two.
+    s.observe(at_200).stunned.assert_true();
+    s.observe(at_400).stunned.assert_true();
 }

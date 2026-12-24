@@ -1063,3 +1063,25 @@ fn finger_punch_l20r_talent_does_not_scale_punch_bonus_damage() {
             678..=695,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: who is thrown up by Earth Spike still blocks the ground he was thrown from (live: phased true; dotaoss: false)"]
+fn earth_spike_victim_has_no_collision_while_he_is_in_the_air() {
+    // Live, `modifier_lion_impale` lifts for half a second, and units walk under its victim.
+    let (mut s, [lion, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(7).learn(Ab::EARTH_SPIKE, 4),
+        Seat::dire(HeroId::SVEN).east(300).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(lion)
+        .cast_on(Ab::EARTH_SPIKE, arena_east(600))
+        .until_cast();
+    s.advance(400.ms());
+    // Control: he is stunned, in the air on Dota, and down again half a second later.
+    s.observe(sven).stunned.assert_true();
+    s.observe(sven).phased.assert_true();
+    s.advance(500.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe(sven).phased.assert_false();
+}

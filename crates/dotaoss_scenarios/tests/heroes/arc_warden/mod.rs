@@ -992,3 +992,33 @@ fn skills_edges_tempest_double_survives_the_originals_death() {
     s.observe(arc).alive.assert_false();
     s.observe(double).alive.assert_true();
 }
+
+/// Each Flux on a unit runs on its own, those of one Arc Warden too: live (build 7029) keeps two
+/// `modifier_arc_warden_flux` side by side, each with its own ticks and its own slow.
+#[test]
+#[ignore = "pv3 RED: a second Flux of the same Arc Warden renews the first instead of running beside it (live: 264; dotaoss: 132)"]
+fn arc_warden_second_flux_of_his_own_runs_beside_the_first() {
+    // Flux R4: 60 damage a second, a tick of 30 at once and every half second for 6 s: 22 on Lina.
+    let (mut s, [aw, foe]) = arena_passive([
+        me().level(7).skills(&[(Ab::FLUX, 4)]),
+        lina_at(400).items(["item_heart", "item_heart"]),
+    ]);
+    // Control: one Flux ticks at 0, 0.5 and 1 s, in both engines.
+    let first = s.checkpoint();
+    s.hero(aw)
+        .cast_on(Ab::FLUX, foe)
+        .until_effect(foe, Ef::FLUX_DEBUFF);
+    s.advance(1.2.s());
+    s.observe_damage_since(first, foe)
+        .by_ability(Ab::FLUX)
+        .assert_eq(3 * 22);
+
+    // Three seconds of both: six ticks of each. Live 264, dotaoss 132.
+    s.hero(aw).refresh_hero(true, true);
+    s.hero(aw).cast_on(Ab::FLUX, foe).until_cast();
+    let both = s.checkpoint();
+    s.advance(3.s());
+    s.observe_damage_since(both, foe)
+        .by_ability(Ab::FLUX)
+        .assert_eq(12 * 22);
+}

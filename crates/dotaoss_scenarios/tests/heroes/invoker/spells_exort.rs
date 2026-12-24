@@ -8,6 +8,7 @@ use dotaoss_testkit::{
 };
 
 use super::{E, FORGED_SPIRIT_KEY, Q, W, fx, invoke_orbs, invoker_passive_vs};
+use dotaoss_scenarios::helpers::fountain;
 
 #[test]
 fn invoker_chaos_meteor_delay_roll_burn_stacks_dispel_and_aoe() {
@@ -856,4 +857,76 @@ fn invoker_delayed_and_moving_spells_persist_after_owner_death() {
             "EMP lands after Invoker death (273.75)",
             273..=274,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: the Forged Spirits push Invoker away as they are made (live: (13248, 5000); dotaoss: (13197.3, 5000))"]
+fn forged_spirits_leave_invoker_where_he_stands() {
+    // Live he does not move. dotaoss sets him 51 units back.
+    let (mut s, [inv, _]) = invoker_passive_vs(HeroId::LION, 1200, 25, &[(Q, 7), (W, 7), (E, 7)]);
+    invoke_orbs(&mut s, inv, [E, E, Q]);
+    let before = s.observe(inv).pos;
+    before.assert_eq(ARENA_WEST);
+    s.hero(inv).cast(Ab::FORGE_SPIRIT).until_cast();
+    s.advance(1.s());
+    // Control: the spirits stand.
+    let spirit = s.summoned(inv, Ab::FORGE_SPIRIT, FORGED_SPIRIT_KEY, 0);
+    s.observe(spirit).alive.assert_true();
+    s.observe(inv).pos.assert_eq(ARENA_WEST);
+}
+
+#[test]
+#[ignore = "pv3 RED: Deafening Blast breaks off a Town Portal, which its disarm and push do not (live: 139.9 units from the fountain; dotaoss: 10730)"]
+fn deafening_blast_does_not_break_off_a_town_portal() {
+    // Live a Lion blasted 0.6 s into the 3 s of his Town Portal Scroll is pushed, disarmed and
+    // home on time. dotaoss ends the channel with the blow.
+    let (mut s, [inv, lion]) = invoker_passive_vs(HeroId::LION, 500, 25, &[(Q, 7), (W, 7), (E, 7)]);
+    invoke_orbs(&mut s, inv, [Q, W, E]);
+    let home = fountain(Team::Dire);
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(lion).use_item_on(ItemId::TOWN_PORTAL_SCROLL, home);
+    s.advance(400.ms());
+    let blast = s.checkpoint();
+    s.hero(inv)
+        .cast_on(Ab::DEAFENING_BLAST, arena_east(900))
+        .until_damage_on(lion);
+    // Control: the blast has him, in both engines.
+    s.observe(lion).disarmed.assert_true();
+    s.observe_damage_since(blast, lion)
+        .by_ability(Ab::DEAFENING_BLAST)
+        .assert_eq(226);
+    s.advance(3.s());
+    s.observe(lion).pos.assert_within(
+        home,
+        Interval::data("a landing beside the fountain", fx(0)..=fx(700)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: who walks into Deafening Blast walks on through it and is not thrown back (live: more than 450 units from Invoker; dotaoss: 227)"]
+fn deafening_blast_throws_back_who_walks_into_it() {
+    let (mut s, [inv, walker, standing]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(25)
+            .skills(&[(Q, 7), (W, 7), (E, 7)]),
+        Seat::dire(HeroId::LION)
+            .offset(350, 100)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(350, -100)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    invoke_orbs(&mut s, inv, [Q, W, E]);
+    s.hero(walker).move_to(arena_offset(-800, 100));
+    s.hero(inv)
+        .cast_on(Ab::DEAFENING_BLAST, arena_east(900))
+        .until_damage_on(walker);
+    // The knockback of Quas 7 lasts 1.7 s.
+    s.advance(1.6.s());
+    // Control: who stands in it is thrown from 350 units away to more than 500.
+    s.observe(standing).pos.assert_outside(ARENA_WEST, fx(500));
+    s.observe(walker).disarmed.assert_true();
+    s.observe(walker).pos.assert_outside(ARENA_WEST, fx(450));
 }

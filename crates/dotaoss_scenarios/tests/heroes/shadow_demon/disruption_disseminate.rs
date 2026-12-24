@@ -3,8 +3,10 @@
 
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, TalentSlot};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
 use super::fx;
 
@@ -245,4 +247,35 @@ fn disseminate_ranks_share_hp_loss_primary_and_secondary_bkb_dispel_l20r_and_dis
     s.observe(foe1)
         .has_effect(Ef::SHADOW_DEMON_DISSEMINATE)
         .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: a caster runs after a fleeing target that Dota casts at from where he stands (live: caster at (13248, 5000); dotaoss: (13431.7, 4998.6))"]
+fn disseminate_is_cast_at_once_at_a_target_running_away_990_units_off() {
+    // Rank 4 reaches 925 units and a hull. Live, Shadow Demon steps up to a Lion who stands 990
+    // units away and casts at one who runs from there without a step. dotaoss runs after him.
+    let (mut s, [sd, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_DEMON)
+            .level(18)
+            .learn(Ab::DISSEMINATE, 4),
+        Seat::dire(HeroId::LION).east(990).item(ItemId::HEART),
+    ])
+    .no_auto_attack()
+    .build();
+    s.advance(200.ms());
+    // Control: at one who stands, he steps into reach in both engines.
+    s.hero(sd)
+        .cast_on(Ab::DISSEMINATE, lion)
+        .until_effect(lion, Ef::SHADOW_DEMON_DISSEMINATE);
+    s.observe(sd).pos.assert_within(
+        arena_east(48),
+        Interval::data("a step of 9.7 units", fx(0)..=fx(10)),
+    );
+
+    s.hero(sd).at(ARENA_WEST).stop().refresh_hero(true, true);
+    s.hero(lion).at(arena_east(900)).move_to(arena_east(2600));
+    s.advance(300.ms());
+    s.hero(sd).cast_on(Ab::DISSEMINATE, lion);
+    s.advance(600.ms());
+    s.observe(sd).pos.assert_eq(ARENA_WEST);
 }

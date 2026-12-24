@@ -268,3 +268,27 @@ fn defiant_shell_disabled_by_mute_not_break() {
     s.advance(0.15.s());
     s.observe_damage_since(m_mute, lina).total().assert_eq(0);
 }
+
+#[test]
+#[ignore = "pv3 RED: the counterattack of Defiant Shell is told as the item's, not as an attack (live: 49 by attack; dotaoss: 0)"]
+fn defiant_shell_strikes_back_with_an_attack() {
+    let (mut s, [defender, lina]) = arena_passive([
+        Seat::rad(Hero::PUDGE)
+            .neutral(2, "item_defiant_shell", None)
+            .item("item_vitality_booster"),
+        Seat::dire(Hero::LINA).east(120),
+    ]);
+    let struck = s.checkpoint();
+    s.hero(lina).attack(defender).until_hit_on(defender);
+    s.hero(lina).stop();
+    s.advance(0.15.s());
+    let blow = || Interval::data("80 % of 70..=76 through 3.5 armor", 46..=51);
+    // Control: it lands, for as much in both engines.
+    s.observe_damage_since(struck, lina)
+        .total()
+        .assert_in(blow());
+    // Live: an attack's own blow, without an inflictor. dotaoss: `item_defiant_shell`.
+    s.observe_damage_since(struck, lina)
+        .by_attack()
+        .assert_in(blow());
+}

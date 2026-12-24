@@ -316,7 +316,10 @@ fn necrophos_death_seeker_blocked_by_linkens_on_cast_without_flying() {
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data(
+            "Linken's Sphere: 14 s of cooldown, less the time since",
+            12.7.s()..=12.9.s(),
+        ));
     s.observe(necro).pos.assert_within(
         ARENA_WEST,
         Interval::data(
@@ -381,7 +384,7 @@ fn necrophos_death_seeker_on_ally_heals_once_on_arrival() {
 
 /// Dota starts Death Seeker's cooldown on an explicit self-cast.
 #[test]
-fn dotaoss_bug_death_seeker_can_target_necrophos_himself() {
+fn death_seeker_can_target_necrophos_himself() {
     use dotaoss_proto::AbilityId as Ab;
     use dotaoss_proto::HeroId;
     use dotaoss_testkit::DurationExt;
@@ -400,12 +403,15 @@ fn dotaoss_bug_death_seeker_can_target_necrophos_himself() {
     s.observe(necro)
         .ability(Ab::DEATH_SEEKER)
         .cooldown
-        .assert_gt(0.s());
+        .assert_in(Interval::data(
+            "20 s of cooldown, less the time since",
+            19.2.s()..=19.7.s(),
+        ));
 }
 
 /// Dota spends Death Seeker's cooldown and leaves Necrophos in place when Death Pulse is unlearned.
 #[test]
-fn dotaoss_bug_death_seeker_does_not_move_necrophos_without_death_pulse() {
+fn death_seeker_does_not_move_necrophos_without_death_pulse() {
     use dotaoss_proto::AbilityId as Ab;
     use dotaoss_proto::HeroId;
     use dotaoss_testkit::DurationExt;
@@ -417,17 +423,22 @@ fn dotaoss_bug_death_seeker_does_not_move_necrophos_without_death_pulse() {
         Seat::dire(HeroId::AXE).east(250).passive(),
     ])
     .build();
-    let origin = s.observe(necro).pos.value();
     s.hero(necro).cast_on(Ab::DEATH_SEEKER, axe).until_cast();
     s.advance(1.s());
     let caster = s.observe(necro);
-    caster.ability(Ab::DEATH_SEEKER).cooldown.assert_gt(0.s());
-    caster.pos.assert_eq(origin);
+    caster
+        .ability(Ab::DEATH_SEEKER)
+        .cooldown
+        .assert_in(Interval::data(
+            "20 s of cooldown, less the second since",
+            18.8.s()..=19.0.s(),
+        ));
+    caster.pos.assert_eq(ARENA_WEST);
 }
 
 /// Dota's Death Seeker lands and emits Death Pulse while its enemy target stays corporeal.
 #[test]
-fn dotaoss_bug_death_seeker_leaves_an_enemy_target_corporeal() {
+fn death_seeker_leaves_an_enemy_target_corporeal() {
     use dotaoss_proto::AbilityId as Ab;
     use dotaoss_proto::HeroId;
     use dotaoss_testkit::DurationExt;
@@ -445,6 +456,34 @@ fn dotaoss_bug_death_seeker_leaves_an_enemy_target_corporeal() {
     let before = s.checkpoint();
     s.hero(necro).cast_on(Ab::DEATH_SEEKER, axe).until_cast();
     s.advance(900.ms());
-    s.observe_damage_since(before, axe).assert_gt(0);
+    // Death Pulse of rank 1: 100, through 27 % magic resistance.
+    s.observe_damage_since(before, axe).assert_eq(73);
     s.observe(axe).ethereal.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: arriving by Death Seeker pushes its target out of the way (live: (13748, 5000); dotaoss: (13775, 5000))"]
+fn death_seeker_leaves_its_target_where_it_stands() {
+    // Live, Necrophos is set down beside his target, 58 units off the spot, and it does not
+    // move. dotaoss sets both on one spot and pushes them apart: the target moves by 27.
+    let (mut s, [necro, lion]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(7)
+            .learn(Ab::DEATH_PULSE, 4)
+            .shard(),
+        Seat::dire(HeroId::LION).east(500).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(necro)
+        .cast_on(Ab::DEATH_SEEKER, lion)
+        .until_damage_on(lion);
+    s.advance(1.s());
+    // Control: he has arrived.
+    s.observe(necro).pos.assert_within(
+        arena_east(500),
+        Interval::data("the two hulls and a step", fx(0)..=fx(60)),
+    );
+    s.observe(lion).pos.assert_eq(arena_east(500));
 }

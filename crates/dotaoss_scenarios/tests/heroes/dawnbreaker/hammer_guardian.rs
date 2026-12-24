@@ -573,3 +573,59 @@ fn converge_onto_trail(
     s.advance(1.0.s());
     m_burn
 }
+
+#[test]
+#[ignore = "pv3 RED: an order ends the channel of Solar Guardian, which on Dota no order does (live: lands at (13948, 5000); dotaoss: stays at (13248, 5000))"]
+fn solar_guardian_flies_whatever_dawnbreaker_is_ordered_while_she_channels() {
+    // Live, `modifier_dawnbreaker_solar_guardian_disable` holds her through the 1.7 s of the
+    // channel and the 0.8 s of the flight: stop, hold, move, attack and another cast given
+    // 0.6 s into it all leave her channelling, and she lands 2.5 s after the cast.
+    let (mut s, [db, _ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(20)
+            .learn(Ab::SOLAR_GUARDIAN, 3),
+        Seat::rad(HeroId::SVEN).east(1000),
+        Seat::dire(HeroId::SVEN).east(1500),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let landing = || Interval::data("the spot and the hulls of who stands by it", fx(0)..=fx(60));
+
+    // Control: left alone, she lands where she aimed.
+    s.hero(db).cast_on(Ab::SOLAR_GUARDIAN, arena_east(700));
+    s.advance(3.2.s());
+    s.observe(db).pos.assert_within(arena_east(700), landing());
+
+    // Live: she lands there again. dotaoss: she stands where she was.
+    s.hero(db).at(ARENA_WEST).stop().refresh_hero(true, true);
+    s.advance(500.ms());
+    s.hero(db).cast_on(Ab::SOLAR_GUARDIAN, arena_east(700));
+    s.advance(600.ms());
+    s.hero(db).stop();
+    s.advance(2.6.s());
+    s.observe(db).pos.assert_within(arena_east(700), landing());
+}
+
+#[test]
+#[ignore = "pv3 RED: landing with Solar Guardian pushes an ally out of the way (live: (13948, 5000); dotaoss: (13975, 5000))"]
+fn solar_guardian_landing_leaves_an_ally_where_he_stands() {
+    let (mut s, [db, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(20)
+            .learn(Ab::SOLAR_GUARDIAN, 3),
+        Seat::rad(HeroId::SVEN).east(700),
+        Seat::dire(HeroId::SVEN).east(1500),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(db).cast_on(Ab::SOLAR_GUARDIAN, arena_east(700));
+    s.advance(3.2.s());
+    // Control: she has landed on him.
+    s.observe(db).pos.assert_within(
+        arena_east(700),
+        Interval::data("the two hulls and a step", fx(0)..=fx(60)),
+    );
+    s.observe(ally).pos.assert_eq(arena_east(700));
+}

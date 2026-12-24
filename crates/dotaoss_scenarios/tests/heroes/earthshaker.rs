@@ -853,7 +853,7 @@ fn earthshaker_echo_slam_invisible_hero_still_takes_and_emits_echoes() {
 
 /// Dota leaves the ally 110 units to the side of Fissure in place.
 #[test]
-fn dotaoss_bug_fissure_leaves_nearby_allies_outside_its_wall_in_place() {
+fn fissure_leaves_nearby_allies_outside_its_wall_in_place() {
     use dotaoss_proto::AbilityId as Ab;
     use dotaoss_proto::HeroId;
     use dotaoss_testkit::DurationExt;
@@ -881,7 +881,7 @@ fn dotaoss_bug_fissure_leaves_nearby_allies_outside_its_wall_in_place() {
 /// `crates/dotaoss_server/src/game/systems/earthshaker.rs:161` applies the Enchant Totem buff
 /// before validating the upgraded spell's target. Rule class is upgraded cast targeting.
 #[test]
-fn dotaoss_bug_scepter_enchant_totem_requires_a_targeted_order() {
+fn scepter_enchant_totem_requires_a_targeted_order() {
     use dotaoss_proto::AbilityId as Ab;
     use dotaoss_proto::HeroId;
     use dotaoss_testkit::DurationExt;
@@ -899,4 +899,113 @@ fn dotaoss_bug_scepter_enchant_totem_requires_a_targeted_order() {
         .ability(Ab::ENCHANT_TOTEM)
         .cooldown
         .assert_eq(0.s());
+}
+
+/// Fissure moves who stands in its ridge straight out of it: 81 units from its line, by the
+/// shorter way, and leaves alone who is that far off already.
+#[test]
+#[ignore = "pv3 RED: Fissure throws its victims 145 units off its line and along it, not 81 straight off (live: (13948, 5081); dotaoss: (13996.2, 5145.5))"]
+fn earthshaker_fissure_moves_its_victims_81_units_straight_off_its_line() {
+    let (mut s, [es, in_ridge, beside_it]) = arena_passive([
+        me().level(7).skills(&[(Ab::FISSURE, 4)]),
+        lina_at(700).at(arena_offset(700, 40)).item("item_heart"),
+        lina_at(900).at(arena_offset(900, -90)).item("item_heart"),
+    ]);
+    let cast = s.checkpoint();
+    s.hero(es)
+        .cast_on(Ab::FISSURE, arena_east(1000))
+        .until_effect(in_ridge, Ef::FISSURE_STUN);
+    s.advance(500.ms());
+    // Control: both are hit and stunned.
+    for lina in [in_ridge, beside_it] {
+        s.observe(lina).stunned.assert_true();
+        s.observe_damage_since(cast, lina)
+            .by_ability(Ab::FISSURE)
+            .assert_in(Interval::data("280 * 0.715", 199..=201));
+    }
+    let settled = || Interval::data("the rounding of a hull", fixed!(0)..=fixed!(2));
+    s.observe(in_ridge)
+        .pos
+        .assert_within(arena_offset(700, 81), settled());
+    s.observe(beside_it)
+        .pos
+        .assert_within(arena_offset(900, -90), settled());
+}
+
+/// Aghanim's Shard: "releases an Aftershock along its path ... when Earthshaker casts another
+/// ability". Fissure is not another one.
+#[test]
+#[ignore = "pv3 RED: a Shard Fissure releases the Aftershock along its path by its own cast (live: 0; dotaoss: 101)"]
+fn earthshaker_shard_fissure_releases_no_aftershock_by_its_own_cast() {
+    let (mut s, [es, foe]) = arena_passive([
+        me().level(12)
+            .skills(&[
+                (Ab::FISSURE, 4),
+                (Ab::ENCHANT_TOTEM, 1),
+                (Ab::AFTERSHOCK, 4),
+            ])
+            .shard(),
+        lina_at(1000).item("item_heart"),
+    ]);
+    let own = s.checkpoint();
+    s.hero(es)
+        .cast_on(Ab::FISSURE, arena_east(1000))
+        .until_effect(foe, Ef::FISSURE_STUN);
+    s.advance(500.ms());
+    // dotaoss deals the 140 of rank 4 to a Lina 1000 units away.
+    s.observe_damage_since(own, foe)
+        .by_ability(Ab::AFTERSHOCK)
+        .assert_eq(0);
+
+    // Control: another ability does release it.
+    let other = s.checkpoint();
+    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(other, foe)
+        .by_ability(Ab::AFTERSHOCK)
+        .assert_in(Interval::data("140 * 0.715", 99..=101));
+}
+
+/// Aghanim's Scepter: the leap to a point has no cast point (the 0.5 s are the totem's in place).
+#[test]
+#[ignore = "pv3 RED: the leap of a Scepter Enchant Totem waits for half a second of cast point (live: more than 100 units away 0.4 s in; dotaoss: still at (13248, 5000))"]
+fn earthshaker_scepter_totem_leaps_at_once() {
+    let (mut s, [es, foe]) = arena_passive([
+        me().level(10)
+            .skills(&[(Ab::ENCHANT_TOTEM, 4), (Ab::AFTERSHOCK, 1)])
+            .scepter(),
+        lina_at(900).item("item_heart"),
+    ]);
+    s.advance(200.ms());
+    let leap = s.checkpoint();
+    s.hero(es).cast_on(Ab::ENCHANT_TOTEM, arena_east(900));
+    s.advance(400.ms());
+    // Live he is 200 units on his way; in dotaoss he has not left.
+    s.observe(es).pos.assert_outside(ARENA_WEST, fixed!(100));
+    // Control: he comes down beside her in both.
+    s.advance(1.4.s());
+    s.observe(foe).stunned.assert_true();
+    s.observe_damage_since(leap, foe)
+        .by_ability(Ab::AFTERSHOCK)
+        .assert_in(Interval::data("65 * 0.715", 46..=47));
+}
+
+#[test]
+#[ignore = "pv3 RED: the blow of Enchant Totem is told as a plain attack, not as the ability's (live: 372 by the ability; dotaoss: 0)"]
+fn earthshaker_totem_blow_is_the_damage_of_the_ability() {
+    let (mut s, [es, foe]) = arena_passive([
+        me().level(10).skills(&[(Ab::ENCHANT_TOTEM, 4)]),
+        lina_at(130).item("item_heart"),
+    ]);
+    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
+    let blow = s.checkpoint();
+    s.hero(es).attack(foe).until_damage_on(foe);
+    s.hero(es).stop();
+    let whole = || Interval::data("five times 84..=94, through 3.5 armor", 347..=389);
+    // Control: the blow landed, five times as hard.
+    s.observe_damage_since(blow, foe).total().assert_in(whole());
+    // Live: `earthshaker_enchant_totem`. dotaoss: 0 of it, an attack without an ability.
+    s.observe_damage_since(blow, foe)
+        .by_ability(Ab::ENCHANT_TOTEM)
+        .assert_in(whole());
 }

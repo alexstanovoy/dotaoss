@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, offset,
+};
 
 use super::{cm_passive_vs_sven, fx};
 
@@ -222,4 +224,40 @@ fn frostbite_uses_hero_duration_not_creep_multiplier_on_spirit_bear() {
     s.observe(bear).rooted.assert_true();
     s.advance(1.5.s());
     s.observe(bear).rooted.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Frostbite on a Spirit Bear deals the damage of a creep, four times a hero's (live: 114; dotaoss: 450)"]
+fn frostbite_deals_hero_damage_to_a_spirit_bear() {
+    // Build 7029, rank 1: 100 magical damage a second for 1.5 s, six ticks of 25, and four times
+    // as long on creeps. A Spirit Bear is held as long as a hero and hurt as much.
+    let (mut s, [cm, ld]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(7)
+            .learn(Ab::FROSTBITE, 1),
+        Seat::dire(HeroId::LONE_DRUID).east(400),
+    ])
+    .passive()
+    .build();
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(ld, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_offset(500, 300)).hold();
+    s.advance(200.ms());
+
+    // Control: on his druid, six ticks of 25 through 25 % and more of magic resistance.
+    let on_druid = s.checkpoint();
+    s.hero(cm).cast_on(Ab::FROSTBITE, ld).until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(on_druid, ld)
+        .by_ability(Ab::FROSTBITE)
+        .assert_eq(114);
+
+    // Live: 19 a tick, 114 in all. dotaoss: 75 a tick, 450 in all.
+    s.hero(cm).refresh_hero(true, true);
+    let on_bear = s.checkpoint();
+    s.hero(cm).cast_on(Ab::FROSTBITE, bear).until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(on_bear, bear)
+        .by_ability(Ab::FROSTBITE)
+        .assert_eq(114);
 }

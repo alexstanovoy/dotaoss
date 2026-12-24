@@ -232,3 +232,47 @@ fn spectre_shadow_step_illusion_chases_displaced_target_immediately() {
             35..=700,
         ));
 }
+
+#[test]
+fn haunt_illusion_goes_with_the_enemy_it_haunts() {
+    // Stock `destroy_if_target_is_dead` 1. The illusion of a Lion who lives lasts its 6 s, the
+    // one of a Lion who falls goes with him.
+    let (mut s, [spec, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SPECTRE).level(18).learn(Ab::HAUNT, 3),
+        Seat::dire(HeroId::LION).east(900),
+    ])
+    .passive()
+    .build();
+    s.hero(spec).cast(Ab::HAUNT).until_cast();
+    s.advance(300.ms());
+    let haunting = s.illusion(spec, 0);
+    s.observe(haunting).alive.assert_true();
+    s.advance(700.ms());
+    s.observe(haunting).alive.assert_true();
+    s.hero(lion).suicide();
+    s.advance(300.ms());
+    s.observe(haunting).alive.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Reality stays at level 1 while the Shadow Step that grants it is ranked up (live: level 4; dotaoss: 1)"]
+fn reality_has_the_level_of_shadow_step() {
+    // Stock data: `LinkedAbility` of Shadow Step is Reality.
+    let (mut s, [spectre, _]) = TestServer::arena([
+        Seat::rad(HeroId::SPECTRE)
+            .level(7)
+            .learn(Ab::SHADOW_STEP, 1),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+    // Control: at rank 1 both have it at 1.
+    s.observe(spectre).ability(Ab::REALITY).level.assert_eq(1);
+    s.hero(spectre).learn(Ab::SHADOW_STEP, 3);
+    s.advance(100.ms());
+    s.observe(spectre)
+        .ability(Ab::SHADOW_STEP)
+        .level
+        .assert_eq(4);
+    s.observe(spectre).ability(Ab::REALITY).level.assert_eq(4);
+}

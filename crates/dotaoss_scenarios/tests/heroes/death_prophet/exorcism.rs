@@ -85,15 +85,15 @@ fn exorcism_spirit_timeline_bkb_pierce_ethereal_skip_and_return_heal() {
     s.observe_damage_since(m_bkb, foe)
         .by_ability(Ab::EXORCISM)
         .assert_in(Interval::data(
-            "R3 Exorcism 1.5s damage through BKB (live 114..=179 across 4 runs, dotaoss 287: RED exorcism_r1_spirits_hit_a_lone_hero_at_live_cadence)",
-            100..=300,
+            "R3 by 1.5 s through BKB: 3 sigma of 11 live runs, 164 +- 36",
+            57..=271,
         ));
     s.advance(2.s());
     s.observe_damage_since(m_bkb, foe)
         .by_ability(Ab::EXORCISM)
         .assert_in(Interval::data(
-            "R3 Exorcism 3.5s damage through BKB (live 696..=816 across 4 runs, dotaoss 1740: RED exorcism_r1_spirits_hit_a_lone_hero_at_live_cadence)",
-            600..=1800,
+            "R3 by 3.5 s through BKB: 3 sigma of 11 live runs, 731 +- 118",
+            377..=1086,
         ));
 }
 
@@ -145,8 +145,8 @@ fn exorcism_persists_during_self_cyclone() {
     s.observe_damage_since(m_cyc, foe)
         .by_ability(Ab::EXORCISM)
         .assert_in(Interval::data(
-            "Exorcism keeps hitting during DP self-Cyclone (live 367..=541 across 3 runs, dotaoss 1395: RED exorcism_r1_spirits_hit_a_lone_hero_at_live_cadence)",
-            250..=1450,
+            "R3 over 1.8 s of Cyclone: 3 sigma of 12 live runs, 489 +- 147",
+            49..=929,
         ));
     s.wait_status_end(d, StatusFlags::INVULNERABLE);
 }
@@ -192,8 +192,8 @@ fn exorcism_refresher_recast_heals_from_first_swarm_and_restarts() {
     s.observe_damage_since(m1, foe)
         .by_ability(Ab::EXORCISM)
         .assert_in(Interval::data(
-            "First Exorcism deals substantial damage in 4s (live 545..=1034 across 4 runs, dotaoss 3401: RED exorcism_r1_spirits_hit_a_lone_hero_at_live_cadence)",
-            400..=3500,
+            "3 sigma of 12 live runs, 1019 +- 124, up to the 1514 of dotaoss, which `exorcism_spirits_wander_between_their_hits` pins",
+            646..=1514,
         ));
 
     s.hero(foe).at(arena_east(4000)).hold();
@@ -205,8 +205,8 @@ fn exorcism_refresher_recast_heals_from_first_swarm_and_restarts() {
     s.advance(3.s());
     s.observe(d).has_effect(Ef::EXORCISM).assert_true();
     (s.observe(d).hp - hp_before).assert_in(Interval::data(
-        "Refresher recast Exorcism heals DP for 25% of first swarm damage + regen (live 238..=382 across 4 runs, dotaoss 925: RED exorcism_r1_spirits_hit_a_lone_hero_at_live_cadence)",
-        180..=1000,
+        "25 % of the first swarm and regeneration: 3 sigma of 12 live runs, 377 +- 36",
+        270..=483,
     ));
 }
 
@@ -250,13 +250,8 @@ fn exorcism_amplified_by_kaya_and_sange_spell_amp() {
 
 #[test]
 fn exorcism_r1_spirits_hit_a_lone_hero_at_live_cadence() {
-    // Live Dota 7029 R1 Exorcism (8 spirits, ghost_spawn_rate 0.25s) vs one L1 Axe 250u away; live spirits wander
-    // randomly, so the cadence depends on the server's RNG history:
-    //   4 probe runs (cumulative every 0.5s) = 0, 169, 169, 394, 450, 617, 726, 894, 1063, 1287..=1288, 1454..=1458, 1510..=1516;
-    //   b15 and a later b1 run = 446..=447 by 3.0s and 1219..=1335 by 6.0s.
-    // One R1 hit is 62..=68 vs 3 armor (phys mult 0.8475) = 53..=58: live lands 8..=11 hits by 3.0s and 22..=27 by 6.0s,
-    // dotaoss 21 hits by 3.0s (1214) and 62 by 6.0s (3493). Windows keep the observed live spread with ~35% headroom
-    // for RNG (300..=1000 and 1000..=2200), still far below dotaoss.
+    // Rank 1 (one spirit in 0.25 s) against a lone Axe 250 units away. Live spirits wander at random
+    // between their hits, 53 to 58 each through 3 armor, so the total of a run is random as well.
     let (mut s, [d, axe]) = dp_passive_vs(HeroId::AXE, 250, 6, &[(Ab::EXORCISM, 1)]);
     s.hero(axe)
         .item(ItemId::HEART)
@@ -273,15 +268,15 @@ fn exorcism_r1_spirits_hit_a_lone_hero_at_live_cadence() {
     s.observe_damage_since(m, axe)
         .by_ability(Ab::EXORCISM)
         .assert_in(Interval::data(
-            "R1 Exorcism by 3.0s: live 446..=617 (8..=11 hits of 53..=58) with RNG headroom",
-            300..=1000,
+            "R1 by 3.0 s: 3 sigma of 15 live runs, 524 +- 90",
+            254..=794,
         ));
     s.advance(3.s());
     s.observe_damage_since(m, axe)
         .by_ability(Ab::EXORCISM)
         .assert_in(Interval::data(
-            "R1 Exorcism by 6.0s: live 1219..=1516 (22..=27 hits of 53..=58) with RNG headroom",
-            1000..=2200,
+            "R1 by 6.0 s: 3 sigma of 15 live runs, 1357 +- 171",
+            845..=1868,
         ));
 }
 
@@ -310,4 +305,51 @@ fn death_prophet_tp_scroll_completes_when_exorcism_ordered_mid_channel() {
         rad_fountain,
         Interval::data("TP Scroll completes to Radiant fountain", fx(0)..=fx(900)),
     );
+}
+
+#[test]
+#[ignore = "pv3 RED: Exorcism ends after its 40 s, before its spirits are home (live: still on after 40.7 s; dotaoss: gone)"]
+fn exorcism_lasts_until_its_spirits_are_home() {
+    let (mut s, [prophet, _]) = dp_passive_vs(HeroId::AXE, 4000, 18, &[(Ab::EXORCISM, 3)]);
+    s.hero(prophet)
+        .cast(Ab::EXORCISM)
+        .until_effect(prophet, Ef::EXORCISM);
+    // Control: it lasts for its 40 s, and is over three seconds later.
+    s.advance(39.7.s());
+    s.observe(prophet).has_effect(Ef::EXORCISM).assert_true();
+    s.advance(1.s());
+    s.observe(prophet).has_effect(Ef::EXORCISM).assert_true();
+    s.advance(2.3.s());
+    s.observe(prophet).has_effect(Ef::EXORCISM).assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: the spirits of Exorcism fly straight back to their target instead of wandering off, and hit half as often again (live: 1011 +- 135 over 20 runs; dotaoss: 1514)"]
+fn exorcism_spirits_wander_between_their_hits() {
+    let (mut s, [prophet, axe]) = dp_passive_vs(HeroId::AXE, 200, 25, &[(Ab::EXORCISM, 3)]);
+    s.hero(prophet).talent(Talent::ExorcismSpirits);
+    s.hero(axe)
+        .item(ItemId::HEART)
+        .item(ItemId::HEART)
+        .item(ItemId::HEART)
+        .item(ItemId::HEART);
+    let swarm = s.checkpoint();
+    s.hero(prophet)
+        .cast(Ab::EXORCISM)
+        .until_effect(prophet, Ef::EXORCISM);
+    // Control: the first spirits out hit about as often in both.
+    s.advance(1.5.s());
+    s.observe_damage_since(swarm, axe)
+        .by_ability(Ab::EXORCISM)
+        .assert_in(Interval::data(
+            "3 sigma of 8 live runs, 199 +- 44",
+            66..=332,
+        ));
+    s.advance(2.5.s());
+    s.observe_damage_since(swarm, axe)
+        .by_ability(Ab::EXORCISM)
+        .assert_in(Interval::data(
+            "3 sigma of 20 live runs, 1011 +- 135",
+            607..=1416,
+        ));
 }

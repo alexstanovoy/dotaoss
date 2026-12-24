@@ -35,14 +35,13 @@ fn psi_blades_rank_sweep_range_pure_bkb_spill_meld_spill_illusions_and_break() {
         let m = s.checkpoint();
         s.hero(ta).attack(front).until_hit().hold();
         s.observe(ta).pos.assert_eq(ARENA_WEST);
-        // Span [live post-armor, dotaoss pre-armor], pinned exactly by RED
-        // `psi_blades_spill_uses_post_armor_primary_damage`!
-        let lo = (60 * spill_pct) / 100 - 2;
-        let hi = (76 * spill_pct + 99) / 100 + 2;
+        // A blow of 71..=76 leaves 60.2..=64.4 through 3 armor: the spill is its share of that.
+        let lo = (60 * spill_pct) / 100;
+        let hi = (65 * spill_pct + 99) / 100;
         s.observe_damage_since(m, behind)
             .by_ability(Ab::PSI_BLADES)
             .assert_in(Interval::data(
-                "Psi Blades Pure BKB-piercing spill [live post-armor, dotaoss pre-armor] (pinned by RED psi_blades_spill_uses_post_armor_primary_damage)",
+                "the share of a blow of 60..=65 after armor, through BKB",
                 lo..=hi,
             ));
     }
@@ -63,7 +62,6 @@ fn psi_blades_rank_sweep_range_pure_bkb_spill_meld_spill_illusions_and_break() {
     s2.advance(100.ms());
 
     // 1. Meld + Psi Blades: primary stunned + armor cut; both behind targets get armor cut + Pure spill!
-    // (L25R Meld bash spill onto behind targets is pinned by RED `psi_blades_meld_spill_applies_l25r_bash_to_spill_targets`.)
     s2.hero(ta2).cast(Ab::MELD).until_cast();
     let m_meld = s2.checkpoint();
     s2.hero(ta2).attack(front2);
@@ -72,12 +70,13 @@ fn psi_blades_rank_sweep_range_pure_bkb_spill_meld_spill_illusions_and_break() {
     s2.observe(front2).stunned.assert_true();
     for behind in [near, far] {
         s2.observe(behind).has_effect(Ef::MELD_ARMOR).assert_true();
-        // [live post-armor 153, dotaoss pre-armor 208], pinned by RED `psi_blades_spill_uses_post_armor_primary_damage`!
+        // Live 152..=154, dotaoss 197: it spills the bonus damage of Meld as well, which is pinned
+        // by `psi_blades_spill_leaves_out_the_bonus_damage_of_meld`.
         s2.observe_damage_since(m_meld, behind)
             .by_ability(Ab::PSI_BLADES)
             .assert_in(Interval::data(
-                "Psi Blades + Meld Pure spill [live, dotaoss] (pinned by RED psi_blades_spill_uses_post_armor_primary_damage)",
-                148..=214,
+                "158..=163 through 1 armor, in dotaoss with the 50 of Meld",
+                149..=201,
             ));
     }
 
@@ -106,15 +105,14 @@ fn psi_blades_manta_illusions_spill_pure_damage() {
     .build();
     s.advance(100.ms());
 
-    // Control: real TA spills Psi Blades onto behind target in BOTH engines
-    // (span [live post-armor 135/138, dotaoss pre-armor 158], pinned by RED `psi_blades_spill_uses_post_armor_primary_damage`).
+    // Control: Templar Assassin herself spills what her blow deals after armor.
     let m_real = s.checkpoint();
     s.hero(ta).attack(front).until_hit().hold();
     s.observe_damage_since(m_real, behind)
         .by_ability(Ab::PSI_BLADES)
         .assert_in(Interval::data(
-            "Control: real TA spills Psi Blades [live 135/138, dotaoss 158] (pinned by RED psi_blades_spill_uses_post_armor_primary_damage)",
-            125..=165,
+            "a blow of 158..=163 through 3 armor",
+            133..=139,
         ));
 
     // Park real TA and both Manta illusions out of every enemy's reach, then bring one illusion back for
@@ -211,4 +209,32 @@ fn psi_blades_spill_uses_post_armor_primary_damage() {
             "R4 100% Psi Blades spill = post-armor primary roll 29..=32 (dotaoss spills pre-armor 71)",
             29..=32,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Psi Blades spills the bonus damage of Meld with the blow (live: 68; dotaoss: 115)"]
+fn psi_blades_spill_leaves_out_the_bonus_damage_of_meld() {
+    // Level 7: 28..=33 and 43 agility. Meld of rank 1 adds 50 and takes 2 of the 3 armor of Lion.
+    let (mut s, [ta, front, behind]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(7)
+            .skills(&[(Ab::MELD, 1), (Ab::PSI_BLADES, 4)]),
+        Seat::dire(HeroId::LION).east(300).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).east(500).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(ta).cast(Ab::MELD).until_cast();
+    let blow = s.checkpoint();
+    s.hero(ta).attack(front).until_damage_on(front);
+    s.hero(ta).hold();
+    s.advance(300.ms());
+    // Control: her target takes the blow and the bonus.
+    s.observe_damage_since(blow, front)
+        .total()
+        .assert_in(Interval::data("71..=76 and 50, through 1 armor", 114..=119));
+    s.observe_damage_since(blow, behind)
+        .by_ability(Ab::PSI_BLADES)
+        .assert_in(Interval::data("71..=76 through 1 armor", 66..=72));
 }
