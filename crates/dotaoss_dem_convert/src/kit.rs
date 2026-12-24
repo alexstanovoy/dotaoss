@@ -29,7 +29,7 @@ use crate::fields::{
     entity_name, entity_name_in, f32_to_fixed, paths, read_bool, read_f32, read_i32,
     read_player_id, read_u32, secs_to_ticks, ticks_since,
 };
-use crate::modifiers::UnitModifierFlags;
+use crate::modifiers::{UnitModifierFlags, is_borne_by_its_giver};
 
 /// Cached field paths for an item entity class (`CDOTA_Item_*`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -2608,10 +2608,6 @@ fn stat_effect(modifier: &StatModifier<'_>) -> Option<EffectId> {
         "modifier_spectre_spectral_dagger_in_path" if modifier.self_cast => {
             "modifier_spectre_spectral_dagger_haste"
         }
-        // Whoever may bite bears it for good, and Treant bears his own vines.
-        "modifier_undying_bite" | "modifier_treant_natures_grasp_damage" if modifier.self_cast => {
-            return None;
-        }
         "modifier_bounty_hunter_wind_walk_ally" => "modifier_bounty_hunter_wind_walk",
         // Dota lays one modifier on friend and foe alike, and it slows the foe alone.
         "modifier_shadow_demon_purge_slow" if !modifier.caster_team_is_enemy => return None,
@@ -2634,7 +2630,8 @@ fn stat_effect(modifier: &StatModifier<'_>) -> Option<EffectId> {
         "modifier_treant_natures_guise_tree_walking" if modifier.stacks < 2 => return None,
         name => name,
     };
-    catalogue().effects_by_key.get(name).copied()
+    let effect = catalogue().effects_by_key.get(name).copied();
+    effect.filter(|&effect| !(modifier.self_cast && is_borne_by_its_giver(effect)))
 }
 
 /// Whether an effect is of one of Invoker's orbs. Dota has a modifier for each that circles him, and
@@ -2937,9 +2934,6 @@ impl ActiveStats {
 
     fn add_modifier(&mut self, modifier: StatModifier<'_>, context: &ModifierContext<'_>) {
         let hero = context.kind == UnitKind::Hero;
-        if modifier.name == "modifier_mud_golem_rock_destroy" && modifier.self_cast {
-            return;
-        }
         if context.debuff_immune
             && modifier.caster_team_is_enemy
             && matches!(
@@ -6063,6 +6057,27 @@ pub(crate) mod tests {
             compute_derived_stats(inputs, &[passive]).move_speed,
             Fixed::from_int(370)
         );
+    }
+
+    #[test]
+    fn a_boar_is_not_slowed_by_the_poison_it_gives() {
+        let speed = |poison| {
+            let mut inputs = stat_inputs(DerivedUnit::Other {
+                kind: UnitKind::Summon,
+                def: None,
+            });
+            inputs.base_ms_s2 = 320;
+            compute_derived_stats(inputs, &[poison]).move_speed
+        };
+        let mut poison = StatModifier {
+            name: "modifier_beastmaster_boar_poison",
+            self_cast: true,
+            ..StatModifier::default()
+        };
+        assert_eq!(speed(poison), Fixed::from_int(320));
+        poison.name = "modifier_beastmaster_boar_poison_effect";
+        poison.self_cast = false;
+        assert_eq!(speed(poison), Fixed::from_int(288));
     }
 
     #[test]

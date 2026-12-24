@@ -2276,6 +2276,9 @@ enum LaidBy {
 /// The effect a modifier is on the unit that wears it. Dota lays one modifier on both sides of some
 /// spells, and DotaOSS an effect of its own on each, or none on one of them.
 fn worn_as(effect: EffectId, laid_by: LaidBy) -> Option<EffectId> {
+    if laid_by == LaidBy::Itself && is_borne_by_its_giver(effect) {
+        return None;
+    }
     match (effect, laid_by) {
         (EffectId::SALTWATER_SHIV_DEBUFF, LaidBy::Itself) => Some(EffectId::SALTWATER_SHIV_BUFF),
         (EffectId::SPECTRAL_DAGGER_PATH, LaidBy::Itself) => Some(EffectId::SPECTRAL_DAGGER_HASTE),
@@ -2285,10 +2288,26 @@ fn worn_as(effect: EffectId, laid_by: LaidBy) -> Option<EffectId> {
         (EffectId::SHADOW_DEMON_PURGE_SLOW, LaidBy::Itself | LaidBy::Friend) => {
             Some(EffectId::SHADOW_DEMON_DEMONIC_CLEANSE)
         }
-        (EffectId::SCORCHED_EARTH, LaidBy::Friend | LaidBy::Other)
-        | (EffectId::UNDYING_BITE | EffectId::NATURES_GRASP, LaidBy::Itself) => None,
+        (EffectId::SCORCHED_EARTH, LaidBy::Friend | LaidBy::Other) => None,
         _ => Some(effect),
     }
+}
+
+/// Whether Dota has whoever gives a debuff bear, for good, a modifier that comes out as the debuff
+/// itself, and means only that it may give it.
+pub(crate) fn is_borne_by_its_giver(debuff: EffectId) -> bool {
+    matches!(
+        debuff.key(),
+        Some(
+            "modifier_beastmaster_boar_poison_effect"
+                | "modifier_earthshaker_aftershock"
+                | "modifier_lycan_summon_wolves_critical_strike"
+                | "modifier_mud_golem_rock_destroy"
+                | "modifier_odobenus_blight_debuff"
+                | "modifier_treant_natures_grasp_damage"
+                | "modifier_undying_bite"
+        )
+    )
 }
 
 /// Dota holds some effects in parts, each a modifier of its own name: the effect and a counter of
@@ -3234,6 +3253,24 @@ mod tests {
             Some(EffectId::SALTWATER_SHIV_DEBUFF)
         );
         assert_eq!(on_enemies(EffectId::SCORCHED_EARTH), None);
+    }
+
+    #[test]
+    fn whoever_poisons_others_is_not_told_as_poisoned_itself() {
+        for giver in [
+            "modifier_beastmaster_boar_poison",
+            "modifier_earthshaker_aftershock",
+            "modifier_lycan_summon_wolves_crit_maim",
+            "modifier_mud_golem_rock_destroy",
+            "modifier_odobenus_blight",
+            "modifier_treant_natures_grasp_damage",
+            "modifier_undying_bite",
+        ] {
+            let debuff = crate::catalogue::catalogue().effect_by_key(giver);
+            let debuff = debuff.expect("an effect of ours");
+            assert_eq!(worn_as(debuff, LaidBy::Itself), None, "{giver}");
+            assert_eq!(worn_as(debuff, LaidBy::Other), Some(debuff), "{giver}");
+        }
     }
 
     #[test]
