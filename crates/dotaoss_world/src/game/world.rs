@@ -763,6 +763,8 @@ world_tables! {
         pub lane_routes: Option<Box<[[Vec<dotaoss_proto::Vec2>; 3]; 2]>> = None;
         pub(super) backdoor_creep_scratch: Vec<(Vec2, Team)> = Vec::new();
         pub(super) linked_ability_scratch: Vec<(dotaoss_proto::AbilityId, u8)> = Vec::new();
+        /// The orders whose carrying out found what their check had ruled out.
+        pub(crate) drifts: crate::game::Drifts = crate::game::Drifts::default();
         /// Eligible recipe ingredients from at most two containers of 16 slots.
         pub(super) recipe_scratch: Vec<(usize, crate::game::ItemStack)> = Vec::new();
         /// Reused stable entity snapshot for systems that mutate other world tables.

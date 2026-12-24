@@ -232,7 +232,9 @@ impl World {
                 });
                 continue;
             }
-            self.take_order(given_slot, cmd, events, from_view);
+            self.with_order_in_hand(given_slot, cmd.seq, |world| {
+                world.take_order(given_slot, cmd, events, from_view);
+            });
             if inventory_transaction(&cmd.order) {
                 // Stat-dependent uses and casts must see this transaction too,
                 // including pools rescaled by a changed attribute bonus.

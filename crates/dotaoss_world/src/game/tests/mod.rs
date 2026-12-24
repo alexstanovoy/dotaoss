@@ -16,6 +16,7 @@ mod creep_ai;
 mod death_recap;
 mod delay;
 mod determinism;
+mod drift;
 mod effect_stat_tables;
 mod event_envelope;
 mod fillers;

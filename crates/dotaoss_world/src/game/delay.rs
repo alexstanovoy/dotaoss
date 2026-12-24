@@ -8,7 +8,7 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Command, Entity, Event, MatchConfig, Stream, World, WorldOrder};
+use crate::game::{Command, Drift, Entity, Event, MatchConfig, Stream, World, WorldOrder};
 
 /// How late one seat's orders take effect, in ticks past the earliest tick
 /// each one could.
@@ -117,6 +117,9 @@ struct HeldOrder {
     seen: Option<u32>,
     connection: Option<dotaoss_proto::PlayerId>,
 }
+
+/// The most orders of one seat in flight: every tick it may still be waiting for, full.
+const MAX_HELD_ORDERS: usize = (MAX_ORDER_DELAY_TICKS as usize + 1) * MAX_ORDERS_PER_TICK;
 
 /// One seat's orders in flight.
 #[derive(Clone, Debug)]
@@ -236,7 +239,9 @@ impl DelayLine {
             line.held
                 .retain(|held| !(held.due == due && held.key == key && body(&held.cmd.order)));
         }
-        if line.held.iter().filter(|held| held.due == due).count() >= MAX_ORDERS_PER_TICK {
+        if line.held.iter().filter(|held| held.due == due).count() >= MAX_ORDERS_PER_TICK
+            || line.held.len() >= MAX_HELD_ORDERS
+        {
             return Err(RejectReason::QueueFull);
         }
         line.stream = next_stream;
@@ -251,7 +256,6 @@ impl DelayLine {
             seen,
             connection,
         });
-        assert!(line.held.len() <= (MAX_ORDER_DELAY_TICKS as usize + 1) * MAX_ORDERS_PER_TICK);
         Ok(())
     }
 
@@ -296,7 +300,8 @@ impl DelayLine {
         commands.clear();
         events.clear();
         if !world.map2_finished() {
-            self.release_into(world, refused, released);
+            let on_time = self.release_into(world, refused, released);
+            world.heed(on_time);
         }
         world.advance_admitted_into(released, commands, events);
         refused.append(&mut world.refused);
@@ -306,22 +311,28 @@ impl DelayLine {
     /// on, seat by seat in slot order and each seat's in the order given,
     /// checked as at admission. Final validation of every request happens
     /// in [`World::advance_checked`], in application order. Refusals found
-    /// here are appended to `refused`.
+    /// here are appended to `refused`, an order whose tick has passed among
+    /// them: it drifted, and the rest are released all the same.
     fn release_into(
         &mut self,
         world: &World,
         refused: &mut Vec<RefusedOrder>,
         commands: &mut Vec<ReleasedOrder>,
-    ) {
+    ) -> Result<(), Drift> {
         let next = world.tick + 1;
+        let mut on_time = Ok(());
         for line in &mut self.seats {
-            while let Some(front) = line.held.front() {
-                assert!(front.due >= next, "an order outlived its tick");
-                if front.due != next {
-                    break;
-                }
-                let held = line.held.pop_front().expect("the front was just seen");
+            while let Some(held) = line.held.pop_front_if(|held| held.due <= next) {
                 let cmd = held.cmd;
+                if held.due < next {
+                    on_time = Err(Drift::new("an order outlived its tick"));
+                    refused.push(RefusedOrder {
+                        slot: line.slot,
+                        seq: cmd.seq,
+                        reason: RejectReason::NotReady,
+                    });
+                    continue;
+                }
                 line.settled = Some(dotaoss_proto::OrderSettlement {
                     connection: held.connection,
                     sequence: cmd.seq,
@@ -363,6 +374,7 @@ impl DelayLine {
                 }
             }
         }
+        on_time
     }
 
     /// The measured delays a view through `viewer` carries: every seat of

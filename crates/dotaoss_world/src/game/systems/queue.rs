@@ -141,7 +141,9 @@ impl World {
                 self.validate_resolved_unit_order(giver, Some(wire_id(unit)), &next.order)
             });
         match valid {
-            Ok(()) => self.carry_out(slot, giver, unit, next.order, next.seq, events),
+            Ok(()) => self.with_order_in_hand(giver, next.seq, |world| {
+                world.carry_out(slot, giver, unit, next.order, next.seq, events);
+            }),
             Err(reason) => self.refused.push(RefusedOrder {
                 slot: giver,
                 seq: next.seq,
@@ -169,11 +171,9 @@ impl World {
                     self.queue.remove(unit);
                     break;
                 };
-                let next = self
-                    .queue
-                    .get_mut(unit)
-                    .and_then(|queue| queue.pop())
-                    .expect("the queue was just seen to hold an order");
+                let Some(next) = self.queue.get_mut(unit).and_then(|queue| queue.pop()) else {
+                    break;
+                };
                 self.take_up(unit, slot, next, events);
             }
         }

@@ -130,12 +130,11 @@ pub struct OrderQueue {
 impl OrderQueue {
     /// Puts an order last, or answers `false` when the queue is full.
     pub fn push(&mut self, queued: Queued) -> bool {
-        if self.is_full() {
-            return false;
+        let room = !self.is_full();
+        if room {
+            self.waiting.push_back(queued);
         }
-        self.waiting.push_back(queued);
-        assert!(self.waiting.len() <= MAX_QUEUED_ORDERS);
-        true
+        room
     }
 
     /// Replaces the entire queue with a single order.

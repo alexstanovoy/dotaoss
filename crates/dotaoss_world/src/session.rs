@@ -852,6 +852,14 @@ impl Match {
         }
     }
 
+    /// How often this match found an order, once checked, to be other than its check had said, and gave up what it was
+    /// about to do. Each is a bug of the simulation and in the log as an error; a sound match counts none.
+    pub fn drifts(&self) -> u64 {
+        self.world
+            .as_deref()
+            .map_or(0, |world| world.drifts.count())
+    }
+
     /// Whether the match was cancelled (e.g. a seat left during draft/strategy).
     #[inline]
     pub fn is_cancelled(&self) -> bool {
