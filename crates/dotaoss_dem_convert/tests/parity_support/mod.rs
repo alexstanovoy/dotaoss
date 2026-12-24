@@ -92,6 +92,8 @@ pub const CLS_HERO_ORACLE: u32 = 40;
 pub const CLS_DOTA_TEAM: u32 = 41;
 pub const CLS_POWER_RUNE_SPAWNER: u32 = 42;
 pub const CLS_DATA_SPECTATOR: u32 = 43;
+pub const CLS_ASTRAL_SPIRIT: u32 = 44;
+pub const CLS_DEATH_WARD: u32 = 45;
 
 pub const S2_ATTACK_IMMUNE: u64 = 1 << 2;
 pub const S2_INVULNERABLE: u64 = 1 << 8;
@@ -803,13 +805,19 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
         (CLS_DOTA_TEAM, "CDOTATeam"),
         (CLS_POWER_RUNE_SPAWNER, "CDOTA_Item_RuneSpawner_Powerup"),
         (CLS_DATA_SPECTATOR, "CDOTA_DataSpectator"),
+        (CLS_ASTRAL_SPIRIT, "CDOTA_Unit_Elder_Titan_AncestralSpirit"),
+        (CLS_DEATH_WARD, "CDOTA_NPC_WitchDoctor_Ward"),
     ];
 
     for &(cid, cname) in classes {
         if (CLS_CREEP_LANE..CLS_HERO_ANTIMAGE).contains(&cid)
             || matches!(
                 cid,
-                CLS_CREEP_NEUTRAL | CLS_LARGO_FROGLING | CLS_CREEP_GENERIC
+                CLS_CREEP_NEUTRAL
+                    | CLS_LARGO_FROGLING
+                    | CLS_CREEP_GENERIC
+                    | CLS_ASTRAL_SPIRIT
+                    | CLS_DEATH_WARD
             )
         {
             sb.serializer(cname, npc_fields);

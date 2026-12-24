@@ -317,6 +317,41 @@ fn a_pooled_lane_creep_is_in_no_view_before_it_is_drawn() {
     );
 }
 
+/// Dota keeps Elder Titan's spirit beside him between two casts, and a Death Ward for the shots
+/// still under way once its channel is over: alive, and undrawn.
+#[test]
+fn a_summon_put_away_is_in_no_view_until_it_is_drawn_again() {
+    for (class, key) in [
+        (CLS_ASTRAL_SPIRIT, "npc_dota_elder_titan_ancestral_spirit"),
+        (CLS_DEATH_WARD, "npc_dota_witch_doctor_death_ward"),
+    ] {
+        let mut demo = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+        let name = demo.add_unit_name(key);
+        let mut summon = NpcSpec::new(25, class, TEAM_RADIANT, (-2000.0, -2000.0));
+        summon.unit_name_idx = Some(name);
+        let effects = |bits| vec![(NPC_EFFECTS, Val::U32(bits))];
+        let ticks = [
+            (3002, DeltaEnt::Create(25, class, summon.fields())),
+            (3004, DeltaEnt::Update(25, effects(S2_EF_NODRAW))),
+            (3006, DeltaEnt::Update(25, effects(0))),
+        ];
+        demo.extra_ticks
+            .extend(ticks.map(|(server_tick, op)| ExtraTick {
+                server_tick,
+                ops: vec![op],
+                msgs: vec![],
+            }));
+        let replay = convert_and_validate(demo.build());
+        let told = [3002, 3004, 3006].map(|tick| {
+            let at = dotaoss_proto::Tick::new(tick);
+            let view = replay.snapshots.iter().find(|view| view.tick == at);
+            let view = view.expect("a view of each tick");
+            view.units.iter().any(|unit| unit.id.index() == 25)
+        });
+        assert_eq!(told, [true, false, true], "{key}");
+    }
+}
+
 #[cfg(feature = "viewer")]
 #[test]
 fn a_pooled_lane_creep_is_announced_where_and_when_it_is_drawn() {

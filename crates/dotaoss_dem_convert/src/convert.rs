@@ -1221,6 +1221,15 @@ fn is_exempt_tactical_summon(class: &str) -> bool {
     )
 }
 
+/// Summons Dota keeps, alive and undrawn, while there are none: Elder Titan's spirit between two
+/// casts, and a Death Ward for the shots still under way once its channel is over.
+fn is_put_away_undrawn(class: &str) -> bool {
+    matches!(
+        class,
+        "CDOTA_Unit_Elder_Titan_AncestralSpirit" | "CDOTA_NPC_WitchDoctor_Ward"
+    )
+}
+
 /// The converter retains the sheets of live actors whose model can briefly disappear.
 fn can_hide_world_body(layout: &UnitClassLayout) -> bool {
     matches!(

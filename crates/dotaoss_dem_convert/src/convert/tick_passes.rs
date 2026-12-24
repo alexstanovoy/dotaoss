@@ -568,6 +568,11 @@ impl Converter {
                 if life_state != 0 {
                     continue;
                 }
+                if effects_bits & unit_state::EF_NODRAW != 0
+                    && is_put_away_undrawn(&layout.class_name)
+                {
+                    continue;
+                }
                 if !matches!(
                     layout.kind,
                     ClassKind::Shrine
