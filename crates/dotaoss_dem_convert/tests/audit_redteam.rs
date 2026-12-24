@@ -2423,6 +2423,44 @@ fn red_blurred_phantom_assassin_must_not_be_seen_by_enemy() {
     );
 }
 
+/// An enemy near Phantom Assassin breaks her Blur at once, while the modifier of the Blur itself lies
+/// on her for a moment more.
+#[test]
+fn a_blur_an_enemy_has_broken_no_longer_hides_phantom_assassin() {
+    let mut m = SyntheticMatch::new(CLS_HERO_PA, CLS_HERO_ABADDON);
+    let rad_h = Handle::new(10, 1).raw();
+    for (index, name) in [
+        "modifier_phantom_assassin_blur_active",
+        "modifier_phantom_assassin_blur_revealed",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let modifier_class = m.add_modifier_name(name);
+        m.initial_modifiers.push(ModSpec {
+            parent_handle: rad_h,
+            index: index as i32,
+            serial_num: index as i32 + 1,
+            modifier_class,
+            ability_level: 4,
+            creation_time: 99.0,
+            duration: 25.0,
+            caster_handle: Some(rad_h),
+            ability_handle: None,
+            aura: false,
+            active: None,
+        });
+    }
+
+    let replay = convert_and_decode(m.build());
+    let pa = replay.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.hero == Some(HeroId::PHANTOM_ASSASSIN))
+        .expect("Phantom Assassin must exist");
+    assert!(pa.seen_by.expect("fogless seen_by").dire);
+}
+
 /// BUG-18 [P2]: In Ability Draft, a hero can draft `troll_warlord_whirling_axes_melee` standalone
 /// without `troll_warlord_whirling_axes_ranged`; it must report `learnable == Some(true)` when
 /// skill points are available (while remaining `Some(false)` when paired with Ranged on Troll).

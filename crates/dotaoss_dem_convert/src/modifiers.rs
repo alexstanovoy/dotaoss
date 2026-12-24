@@ -321,6 +321,8 @@ enum ModFlagTag {
     Windrun,
     PaBlur,
     PaBlurActive,
+    /// An enemy near her has broken the Blur, which itself lies on her for a moment more.
+    PaBlurRevealed,
     BanishNodrawExempt,
     Ethereal,
     MkHiddenSoldier,
@@ -391,6 +393,7 @@ impl CachedModClass {
             "modifier_windrunner_windrun" => ModFlagTag::Windrun,
             "modifier_phantom_assassin_blur" => ModFlagTag::PaBlur,
             "modifier_phantom_assassin_blur_active" => ModFlagTag::PaBlurActive,
+            "modifier_phantom_assassin_blur_revealed" => ModFlagTag::PaBlurRevealed,
             "modifier_morphling_waveform"
             | "modifier_shadow_demon_disruption"
             | "modifier_void_spirit_dissimilate_phase"
@@ -964,6 +967,7 @@ impl ModifierTracker {
         tables: &StringTables,
     ) -> UnitModifierFlags {
         let mut flags = UnitModifierFlags::default();
+        let mut blur_revealed = false;
         for m in self.for_entity(parent_index, parent_handle) {
             if !m.holds(now_secs) {
                 continue;
@@ -1025,6 +1029,7 @@ impl ModifierTracker {
                     flags.pa_blur_level =
                         flags.pa_blur_level.max(m.ability_level.clamp(0, 4) as u8);
                 }
+                ModFlagTag::PaBlurRevealed => blur_revealed = true,
                 ModFlagTag::BanishNodrawExempt => flags.banish_nodraw_exempt = true,
                 ModFlagTag::Ethereal => flags.is_ethereal = true,
                 ModFlagTag::MkHiddenSoldier => flags.mk_hidden_soldier = true,
@@ -1058,6 +1063,7 @@ impl ModifierTracker {
                 }
             }
         }
+        flags.pa_blur_active &= !blur_revealed;
         flags
     }
 
