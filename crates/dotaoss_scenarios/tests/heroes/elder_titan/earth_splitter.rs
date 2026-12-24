@@ -2,7 +2,7 @@
 //! split, Natural Order synergy, Kaya amp, BKB pierce, pull geometry, crack width + Gleipnir,
 //! L25R -60s CD + Octarine, dispel, status resist, TP interrupt, owner death, Refresher, Aegis (build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Ticks, Vec2};
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
 };
@@ -347,4 +347,44 @@ fn elder_titan_earth_splitter_pull_interrupts_enemy_tp_scroll() {
         arena_east(500),
         Interval::data("Earth Splitter pull interrupts TP Scroll", fx(0)..=fx(100)),
     );
+}
+
+/// Live build 7029: the crack lights a further 200 units (500 around) every 0.22 s, its fourth,
+/// seventh and tenth steps 20, 40 and 60 ticks after the first: twenty apart, not three times seven.
+#[test]
+fn elder_titan_earth_splitter_sight_runs_down_the_crack_every_220_ms() {
+    let (mut s, [et, near, middle, far]) = TestServer::arena([
+        Seat::rad(HeroId::ELDER_TITAN)
+            .level(18)
+            .learn(Ab::EARTH_SPLITTER, 3),
+        Seat::dire(HeroId::PUDGE).east(1250),
+        Seat::dire(HeroId::PUDGE).east(1850),
+        Seat::dire(HeroId::PUDGE).east(2450),
+    ])
+    .all_vision(false)
+    .night()
+    .passive()
+    .build();
+    s.advance(1.s());
+    let foes = [near, middle, far];
+    for foe in foes {
+        s.observe_visible(et, foe).assert_eq(false);
+    }
+
+    s.hero(et)
+        .cast_on(Ab::EARTH_SPLITTER, arena_east(2000))
+        .until_cast();
+    let mut lit = [None; 3];
+    for tick in 0..=70_u32 {
+        for (first, foe) in lit.iter_mut().zip(foes) {
+            if first.is_none() && s.observe_visible(et, foe).value() {
+                *first = Some(tick);
+            }
+        }
+        s.advance(s.ticks_to_dur(Ticks::new(1)));
+    }
+    let [Some(near), Some(middle), Some(far)] = lit else {
+        panic!("the crack lit not all of them: {lit:?}");
+    };
+    assert_eq!([middle - near, far - middle], [20, 20], "{lit:?}");
 }

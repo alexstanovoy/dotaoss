@@ -67,10 +67,11 @@ pub const VOODOO_RESTORATION_RADIUS: i32 = WITCH_DOCTOR_VOODOO_RESTORATION
 /// Base allied heal per second of Voodoo Restoration (`20/30/40/50`).
 pub const VOODOO_RESTORATION_HEAL_PER_SEC: [i32; 4] =
     WITCH_DOCTOR_VOODOO_RESTORATION.value("heal").ints();
-/// Ticks between Voodoo Restoration heal/upkeep pulses (`0.33s` = 10 ticks).
-pub const VOODOO_RESTORATION_INTERVAL_TICKS: u32 = WITCH_DOCTOR_VOODOO_RESTORATION
+/// The time between two heals of Voodoo Restoration, which pay its upkeep as well (`0.33s`).
+pub const VOODOO_RESTORATION_INTERVAL: crate::Ms = WITCH_DOCTOR_VOODOO_RESTORATION
     .value("heal_interval")
-    .ticks::<4>()[0];
+    .first()
+    .secs();
 /// Aura linger duration of Voodoo Restoration's allied heal buff (`0.5s` = 15 ticks).
 pub const VOODOO_RESTORATION_LINGER_TICKS: u32 = crate::rules::TICKS_PER_SECOND / 2;
 /// Imported Voodoo Restoration max-HP heal percent (`+1%` L20 right talent).

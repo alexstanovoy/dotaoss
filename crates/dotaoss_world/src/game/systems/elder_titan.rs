@@ -7,10 +7,11 @@ use dotaoss_core::{
     Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, percent_to_bp, rules,
 };
 use dotaoss_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, Team,
-    UnitKind, Vec2,
+    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Period, RelocationCause, Target,
+    Team, UnitKind, Vec2,
 };
 
+use super::cadence::{beats, period_of_ms};
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
@@ -51,7 +52,7 @@ pub struct EarthSplitterCrack {
     pub ticks_left: u16,
     pub vision_steps: u16,
     pub vision_total_steps: u16,
-    pub vision_interval: u16,
+    pub vision_interval: Period,
     pub vision_ticks: u32,
     pub vision_radius: i32,
     pub width: i32,
@@ -637,7 +638,7 @@ impl World {
             vision_step: offset_by_milli(Vec2::ZERO, dx, dy, vision_step),
             vision_steps: 0,
             vision_total_steps: self.lv_int(caster, &data.total_steps, idx) as u16,
-            vision_interval: self.lv_ticks(caster, &data.vision_interval, idx).max(1) as u16,
+            vision_interval: period_of_ms(self.lv(caster, &data.vision_interval, idx).secs()),
             vision_ticks: self.lv_ticks(caster, &data.vision_duration, idx),
             vision_radius: self.lv_aoe(caster, &data.vision_width, idx),
             width,
@@ -785,9 +786,11 @@ impl World {
         self.elder_titan.splitters = cracks;
     }
 
+    /// Lights the next step of a crack: the first at once, and one every 0.22 s from there
+    /// (Dota 7.42a, build 7029).
     fn earth_splitter_vision(&mut self, crack: &mut EarthSplitterCrack) {
         if crack.vision_steps >= crack.vision_total_steps
-            || !crack.elapsed.is_multiple_of(crack.vision_interval)
+            || !beats(u32::from(crack.elapsed), crack.vision_interval)
         {
             return;
         }

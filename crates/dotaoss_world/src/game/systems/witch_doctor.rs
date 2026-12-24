@@ -6,6 +6,7 @@ use dotaoss_proto::{
     AbilityId, DamageKind, Fixed, Inflictor, ItemId, Target, Team, UnitKind, Vec2,
 };
 
+use super::cadence::{beats, period_of, period_of_ms};
 use crate::engine::Entity;
 use crate::game::{
     AbilityBook, AbilityState, AreaQuery, CaskBounce, CooldownAdjust, DeathWardAttack, GoldPool,
@@ -246,6 +247,11 @@ fn insert_drafted_extra(book: &mut AbilityBook, id: AbilityId) {
     );
 }
 
+/// What one pulse of Voodoo Restoration makes of `per_second`, in thousandths.
+const fn voodoo_pulse(per_second: i32) -> i32 {
+    per_second * rules::VOODOO_RESTORATION_INTERVAL.0 as i32
+}
+
 impl World {
     pub(crate) fn is_switcheroo_hidden(&self, unit: Entity) -> bool {
         self.wears(unit, ModifierKind::VoodooSwitcheroo)
@@ -479,7 +485,7 @@ impl World {
         });
     }
 
-    /// Ticks Voodoo Restoration aura: pays upkeep mana every `0.33s` (`10` ticks) and refreshes
+    /// Ticks Voodoo Restoration aura: pays upkeep mana every `0.33s` and refreshes
     /// `0.5s` (`15`-tick) lingering `VoodooRestorationHeal` buffs on allies in radius.
     pub(crate) fn tick_voodoo_restoration(&mut self, caster: Entity, level: u8, since: u32) {
         if !self.alive(caster) {
@@ -487,12 +493,12 @@ impl World {
         }
         let elapsed = self.tick.saturating_sub(since);
         let idx = usize::from(level);
-        if elapsed > 0 && elapsed.is_multiple_of(rules::VOODOO_RESTORATION_INTERVAL_TICKS) {
+        if elapsed > 0 && beats(elapsed, period_of_ms(rules::VOODOO_RESTORATION_INTERVAL)) {
             let mps = self
                 .talented(caster, rules::VOODOO_RESTORATION_MANA_PER_SEC_VALUE, idx)
                 .0;
             if !self.wtf {
-                let upkeep = Fixed::from_ratio(mps, 3000);
+                let upkeep = Fixed::from_ratio(voodoo_pulse(mps), 1_000_000);
                 if self.mana.get(caster).map_or(Fixed::ZERO, |m| m.mana) < upkeep {
                     self.voodoo_restoration_off(caster);
                     return;
@@ -550,7 +556,8 @@ impl World {
         }
     }
 
-    /// Pulses Voodoo Restoration healing every `0.33s` (`10` ticks) while active or lingering.
+    /// Pulses Voodoo Restoration healing every `0.33s` while active or lingering. The beats do not
+    /// drift to ten ticks apart: the tenth comes 9 after the ninth (Dota 7.42a, build 7029).
     pub(crate) fn tick_voodoo_restoration_heal(
         &mut self,
         entity: Entity,
@@ -561,17 +568,19 @@ impl World {
     ) {
         let elapsed = self.tick.saturating_sub(since);
         if elapsed == 0
-            || !elapsed.is_multiple_of(rules::VOODOO_RESTORATION_INTERVAL_TICKS)
+            || !beats(elapsed, period_of_ms(rules::VOODOO_RESTORATION_INTERVAL))
             || !self.alive(entity)
             || self.stats.get(entity).is_some_and(|s| s.invulnerable)
         {
             return;
         }
-        let base = Fixed::from_ratio(heal_per_sec, 3);
+        let base = Fixed::from_ratio(voodoo_pulse(heal_per_sec), 1000);
         let bonus = if bonus_pct > 0 {
             Fixed::from_ratio(
-                self.stats.get(entity).map_or(0, |s| s.max_hp.to_int()) * i32::from(bonus_pct),
-                300,
+                voodoo_pulse(
+                    self.stats.get(entity).map_or(0, |s| s.max_hp.to_int()) * i32::from(bonus_pct),
+                ),
+                100_000,
             )
         } else {
             Fixed::ZERO
@@ -684,7 +693,7 @@ impl World {
         }
         let (elapsed, ab) = (self.tick.saturating_sub(since), AbilityId::MALEDICT);
         if elapsed > 0
-            && elapsed.is_multiple_of(rules::MALEDICT_DOT_INTERVAL_TICKS)
+            && beats(elapsed, period_of(rules::MALEDICT_DOT_INTERVAL_TICKS))
             && !self.is_spell_blocked(entity, false)
             && i32::from(dps) / 2 > 0
         {
@@ -1254,7 +1263,7 @@ impl World {
                 for held in on_it.iter_mut() {
                     if let ModifierKind::GrisGrisCounter { gold, since } = &mut held.kind {
                         let elapsed = self.tick.saturating_sub(*since);
-                        if elapsed > 0 && elapsed.is_multiple_of(interval) {
+                        if elapsed > 0 && beats(elapsed, period_of(interval)) {
                             *gold = gold.saturating_add(1);
                         }
                     }

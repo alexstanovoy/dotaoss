@@ -442,3 +442,38 @@ fn voodoo_restoration_toggle_off_reports_off_immediately_during_linger() {
         .on
         .assert_false();
 }
+
+#[test]
+fn voodoo_restoration_pulses_every_330_ms_without_drift() {
+    // Live Dota 7029: `heal_interval` 0.33 s lands on ticks 10, 20, ... 90 and then 99, 109, ...:
+    // the tenth pulse is 9 ticks after the ninth. Each heals 0.33 s' worth, 16.5 at rank 4.
+    let (mut s, [wd, ally]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(10)
+            .learn(Ab::VOODOO_RESTORATION, 4),
+        Seat::rad(HeroId::PUDGE).east(150).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(ally).set_vitals(Some(500), None);
+    s.advance(100.ms());
+    s.hero(wd).cast(Ab::VOODOO_RESTORATION);
+    s.wait_effect(ally, Ef::VOODOO_RESTORATION_HEAL);
+    let mut pulses = Vec::new();
+    let mut last = s.view(ally).hp;
+    for tick in 1..=125 {
+        s.advance(33.ms());
+        let now = s.view(ally).hp;
+        if now - last >= 10 {
+            pulses.push(tick);
+        }
+        last = now;
+    }
+    let gaps: Vec<i32> = pulses.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    assert_eq!(
+        gaps.iter().filter(|&&gap| gap == 9).count(),
+        1,
+        "{pulses:?}"
+    );
+    assert!(gaps.iter().all(|&gap| gap == 9 || gap == 10), "{pulses:?}");
+}

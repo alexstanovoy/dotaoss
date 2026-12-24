@@ -2,7 +2,8 @@
 
 use dotaoss_core::{CAMPS, NeutralAbility, NeutralKind, effect_def, hero_def, mitigate, rules};
 use dotaoss_proto::{
-    AbilityId, ControlKind, DamageKind, EntityId, Fixed, HeroId, ItemId, StatusFlags, Team, Vec2,
+    AbilityId, ControlKind, DamageKind, EntityId, Fixed, HeroId, ItemId, StatusFlags, Team, Ticks,
+    Vec2,
 };
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
@@ -575,6 +576,42 @@ fn a_tempest_burns_harder_at_its_centre_and_slows() {
     assert!(slowed && rim_slowed && !outside_slowed);
     assert!(centre > rim * 2, "centre={centre}, rim={rim}");
     assert!(rim > 0 && outside == 0, "rim={rim}, outside={outside}");
+}
+
+/// Live build 7029: a tornado standing on a hero burns it for a quarter of its damage a second every
+/// 0.25 s, alternately 7 and 8 ticks apart.
+#[test]
+fn a_tempest_burns_every_quarter_second_without_drift() {
+    let (mut s, [rad, dire]) = passive_arena();
+    let center = arena_east(1050);
+    s.hero(rad).at(center + Vec2::from_ints(-600, 0)).stop();
+    s.hero(dire).at(center).stop();
+    let wildkin = s.dominate_neutral(rad, NeutralKind::Wildkin, center + Vec2::from_ints(-350, 0));
+    s.unit(wildkin)
+        .cast_on(NeutralAbility::Tornado.id(), center)
+        .until_cast();
+    s.wait_effect(dire, spell_fx(NeutralAbility::Tempest));
+
+    let mut hp = s.view(dire).hp;
+    let mut beats = Vec::new();
+    for tick in 0..150_u32 {
+        s.advance(s.ticks_to_dur(Ticks::new(1)));
+        let now = s.view(dire).hp;
+        if now + 4 < hp {
+            beats.push((tick, hp - now));
+        }
+        hp = now;
+    }
+    let gaps: Vec<u32> = beats.windows(2).map(|pair| pair[1].0 - pair[0].0).collect();
+    assert_eq!(beats.len(), 20, "four beats a second over five: {beats:?}");
+    assert!(
+        gaps.windows(2).all(|pair| pair[0] + pair[1] == 15),
+        "{gaps:?}"
+    );
+    assert!(
+        beats.iter().all(|&(_, burn)| (8..=9).contains(&burn)),
+        "{beats:?}"
+    );
 }
 
 /// Live build 7029: a broken Prowler Shaman still petrifies whoever it strikes.

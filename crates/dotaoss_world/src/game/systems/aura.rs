@@ -3,11 +3,12 @@
 //! presence, a neutral's aura or storm), all in one pass.
 
 use dotaoss_core::{
-    Aura, AuraModifier, ModifierKind, NeutralAbility, Reach, Spell, Whom, ability_def, isqrt64,
-    kind_def, rules, ticks_of_ms,
+    Aura, AuraModifier, Damage, ModifierKind, Ms, NeutralAbility, Reach, Spell, Whom, ability_def,
+    isqrt64, kind_def, rules,
 };
 use dotaoss_proto::{DamageKind, EffectId, Fixed, Inflictor, Team, UnitKind};
 
+use super::cadence::{beats, period_of_ms};
 use crate::game::{Def, Entity, Modifier, Spots, Upgrades, World, disabled_in};
 
 /// One aura a unit hands out this tick.
@@ -534,10 +535,11 @@ impl World {
 
     /// A storm's damage on a unit `distance` (in raw units) from its eye,
     /// on the beat: `far_dps` a second at the rim, rising evenly to
-    /// `near_dps` within `near_radius`. The 0.25 s beat is eight ticks.
+    /// `near_dps` within `near_radius`. A beat every 0.25 s is one every 7 or 8
+    /// ticks (Dota 7.42a, build 7029).
     fn rain_on(&mut self, source: Entity, target: Entity, storm: Storm, distance: i64) {
-        let beat = ticks_of_ms(storm.period_ms);
-        if !self.tick.is_multiple_of(beat) {
+        let period = Ms(storm.period_ms.max(0) as u32);
+        if !beats(self.tick, period_of_ms(period)) {
             return;
         }
         let near = i64::from(rules::units(storm.near_radius).raw);
@@ -548,11 +550,10 @@ impl World {
         } else {
             low + (high - low) * (rim - distance).max(0) / (rim - near)
         };
-        let amount = dps * i64::from(beat) / i64::from(rules::TICKS_PER_SECOND);
         self.push_hit(
             Some(source),
             target,
-            amount as i32,
+            Damage::whole(dps as i32).ratio(i64::from(period.0), 1000),
             DamageKind::Magical,
             Some(Inflictor::Ability(storm.ability.id())),
         );
