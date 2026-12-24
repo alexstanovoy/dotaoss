@@ -536,21 +536,52 @@ fn courier_cargo_slots_abilities_spawn_angles_and_level_30_speed() {
         s.unit_view(rad_c).facing != Angle::default()
             || s.unit_view(dire_c).facing != Angle::default()
     );
-    let keys: Vec<&str> = s
-        .unit_view(rad_c)
-        .abilities
-        .iter()
-        .filter_map(|a| ability_def(a.id).map(|d| d.key))
-        .collect();
-    assert!(keys.len() >= 7);
-    assert!(keys.contains(&"courier_go_to_secretshop") && keys.contains(&"courier_autodeliver"));
+    let shown = shown_bar(&s, rad_c);
+    for key in LIVE_COURIER_BAR {
+        assert!(shown.contains(&key), "{key} is not on the bar: {shown:?}");
+    }
     const { assert!(COURIER.ancient) };
     assert!(!kind_def(UnitKind::Courier).struck_by_area_spells);
 
+    // Live: 290 and 10 a level, half as much again under Speed Burst.
     s.hero(axe).level(30);
-    assert!(s.unit_view(rad_c).move_speed.to_int() >= 580);
+    assert_eq!(s.unit_view(rad_c).move_speed, Fixed::from_int(580));
     s.unit(rad_c).cast(AbilityId::BURST);
-    assert!(s.unit_view(rad_c).move_speed.to_int() >= 800);
+    assert_eq!(s.unit_view(rad_c).move_speed, Fixed::from_int(870));
+}
+
+/// The buttons `npc_dota_courier` shows on live Dota 7.42a (build 7029), slot by slot
+/// (`GetAbilityByIndex` + `IsHidden`): the same at every level from 1 to 30, at home and away,
+/// with and without cargo.
+const LIVE_COURIER_BAR: [&str; 7] = [
+    "courier_take_stash_items",
+    "courier_go_to_secretshop",
+    "courier_return_stash_items",
+    "courier_burst",
+    "courier_transfer_items",
+    "courier_shield",
+    "courier_autodeliver",
+];
+
+fn shown_bar(s: &TestServer, courier: UnitHandle) -> Vec<&'static str> {
+    s.unit_view(courier)
+        .as_view()
+        .abilities
+        .iter()
+        .filter(|a| a.visible)
+        .filter_map(|a| ability_def(a.id).map(|d| d.key))
+        .collect()
+}
+
+#[test]
+#[ignore = "pv3 RED: the courier's bar has courier_return_to_base, which live's courier does not hold, and another order: live shows take stash, secret shop, return stash, burst, transfer, shield, autodeliver; dotaoss take stash, return to base, burst, transfer, shield, secret shop, autodeliver, return stash"]
+fn courier_shows_the_seven_buttons_of_its_script_in_order() {
+    let (mut s, [axe, _]) = TestServer::fountain_duel(HeroId::AXE, HeroId::SVEN);
+    s.start_game();
+    let courier = s.courier_unit(axe);
+    // Control: the first button is the same.
+    assert_eq!(shown_bar(&s, courier)[0], LIVE_COURIER_BAR[0]);
+    assert_eq!(shown_bar(&s, courier), LIVE_COURIER_BAR);
 }
 
 #[test]
@@ -895,8 +926,57 @@ fn courier_autodeliver_toggle_persists_across_manual_move_orders() {
         .assert_false();
 }
 
+/// On a stack of its own: unoptimised, the copy that `courier_autodeliver_needs_no_stack_for_the_item_table`
+/// pins takes more than the 2 MiB a test has, and an overflow ends every other test of the binary.
 #[test]
 fn courier_autodeliver_fetches_stash_delivers_and_handles_subsequent_purchases() {
+    let name = std::thread::current().name().map(str::to_owned);
+    std::thread::Builder::new()
+        .name(name.expect("a test runs on a thread of its name"))
+        .stack_size(8 << 20)
+        .spawn(autodeliver_fetches_delivers_and_goes_on_with_later_purchases)
+        .expect("a thread for the scenario")
+        .join()
+        .expect("the scenario holds");
+}
+
+/// Runs `test` of this binary by itself on a stack of `bytes` and tells whether it passed.
+fn passes_on_a_stack_of(bytes: usize, test: &str) -> bool {
+    std::process::Command::new(std::env::current_exe().expect("this binary"))
+        .args(["--exact", "--include-ignored", test])
+        .env("RUST_MIN_STACK", bytes.to_string())
+        .env(AUTODELIVER_ITSELF, "1")
+        .output()
+        .expect("this binary runs again")
+        .status
+        .success()
+}
+
+/// Set for the run that is to go through the scenario instead of asking whether it fits.
+const AUTODELIVER_ITSELF: &str = "DOTAOSS_COURIER_AUTODELIVER_ITSELF";
+
+/// To find whether something from the stash completes a recipe, the courier's auto-deliver walks a copy of
+/// all 367 items, laid on the stack each time. Optimised it takes 500 to 700 kB, where no other order
+/// of the courier takes 200; unoptimised 3 to 4 MB, and a match server on a usual stack of 2 MiB dies.
+#[test]
+#[ignore = "pv3 RED: switching the courier's auto-deliver on copies the whole item table to the stack: a stack of 500 kB carries every other courier order and overflows on this one, in every build"]
+fn courier_autodeliver_needs_no_stack_for_the_item_table() {
+    const STACK: usize = 500_000;
+    if std::env::var_os(AUTODELIVER_ITSELF).is_some() {
+        return autodeliver_fetches_delivers_and_goes_on_with_later_purchases();
+    }
+    // Control: auto-deliver switched on with nothing in the stash fits.
+    assert!(passes_on_a_stack_of(
+        STACK,
+        "courier::courier_autodeliver_toggle_persists_across_manual_move_orders"
+    ));
+    assert!(passes_on_a_stack_of(
+        STACK,
+        "courier::courier_autodeliver_needs_no_stack_for_the_item_table"
+    ));
+}
+
+fn autodeliver_fetches_delivers_and_goes_on_with_later_purchases() {
     // Live Dota 7.42a build 7029: enabling courier_autodeliver automatically picks up stash items,
     // delivers them to the owner, and on returning to base automatically fetches newly stashed
     // purchases; toggling off stops further auto-deliveries; full bags do not thrash.
