@@ -627,6 +627,7 @@ fn forced_arc_candidate(
     effects: &[EffectView],
     mod_flags: UnitModifierFlags,
     now_secs: f32,
+    push_inflictor: Option<Inflictor>,
 ) -> Option<ForcedView> {
     let effect_arc = effects.iter().find_map(|held| {
         let (ability, peak, default_ticks) = match held.id {
@@ -665,13 +666,20 @@ fn forced_arc_candidate(
     if effect_arc.is_some() {
         return effect_arc;
     }
-    let (ability, creation_time, duration) = mod_flags.forced_airborne?;
-    let peak = match ability {
-        AbilityId::TREE_DANCE | AbilityId::PRIMAL_SPRING => dotaoss_core::MONKEY_KING_LEAP_HEIGHT,
-        AbilityId::FLAMEBREAK => dotaoss_core::FLAMEBREAK_KNOCKBACK_HEIGHT,
-        AbilityId::CONCUSSIVE_GRENADE => rules::CONCUSSIVE_GRENADE_KNOCKBACK_HEIGHT,
-        _ => 0,
+    let (ability, creation_time, duration) = if let Some(airborne) = mod_flags.forced_airborne {
+        airborne
+    } else {
+        let (_, creation_time, duration) = mod_flags.shoved?;
+        match push_inflictor? {
+            Inflictor::Ability(ability) => (ability, creation_time, duration),
+            inflictor => return Some(pushed_by(inflictor)),
+        }
     };
+    let airborne = ForcedPhase::Airborne;
+    let Some(bounds) = dotaoss_core::forced_movement_bounds(ability, airborne, false) else {
+        return Some(pushed_by(Inflictor::Ability(ability)));
+    };
+    let peak = bounds.max_height;
     let dur_secs = if duration.is_finite() && duration > 0.0 {
         duration
     } else {
@@ -686,6 +694,19 @@ fn forced_arc_candidate(
         height: parabolic_arc_height(peak, total, left),
         inflictor: Some(Inflictor::Ability(ability)),
     })
+}
+
+/// Moved along the ground, as whatever no ability lifts its unit with is told.
+fn pushed_by(inflictor: Inflictor) -> ForcedView {
+    ForcedView {
+        ability: match inflictor {
+            Inflictor::Ability(ability) => ability,
+            Inflictor::Item(_) | Inflictor::MapRule(_) => AbilityId(0),
+        },
+        phase: ForcedPhase::Pushed,
+        height: Fixed::ZERO,
+        inflictor: Some(inflictor),
+    }
 }
 
 /// Derives `UnitView::forced` for cyclones, Force Staff pushes, and airborne/knockback
@@ -723,14 +744,12 @@ pub(super) fn derive_forced_view(
             inflictor: held.inflictor,
         })
     } else if mod_flags.forced_pushed {
-        Some(ForcedView {
-            ability: AbilityId(0),
-            phase: ForcedPhase::Pushed,
-            height: Fixed::ZERO,
-            inflictor: push_inflictor.or(Some(Inflictor::Item(ItemId::FORCE_STAFF))),
-        })
+        let item = push_inflictor.filter(|by| matches!(by, Inflictor::Item(_)));
+        Some(pushed_by(
+            item.unwrap_or(Inflictor::Item(ItemId::FORCE_STAFF)),
+        ))
     } else {
-        forced_arc_candidate(effects, mod_flags, now_secs)
+        forced_arc_candidate(effects, mod_flags, now_secs, push_inflictor)
     };
 
     let forced = candidate?;
@@ -978,6 +997,34 @@ mod tests {
         units[1].items[8] = item(ItemId::HEALING_LOTUS);
         tracker.step_and_project(&mut units, &holding(1), &[], 2);
         assert_eq!(countdown(&units), Some((Team::Radiant, 2, 45)));
+    }
+
+    #[test]
+    fn whoever_is_shoved_is_told_by_what_shoves_them() {
+        let shove = |status_bits, by| {
+            let flags = UnitModifierFlags {
+                shoved: Some((1, 10.0, 0.6)),
+                ..UnitModifierFlags::default()
+            };
+            derive_forced_view(status_bits, 10.2, &[], flags, Some(by))
+                .map(|forced| (forced.ability, forced.phase, forced.inflictor))
+        };
+        let bash = Inflictor::Ability(AbilityId::GREATER_BASH);
+        assert_eq!(
+            shove(0, bash),
+            Some((AbilityId::GREATER_BASH, ForcedPhase::Pushed, Some(bash)))
+        );
+        let harpoon = Inflictor::Item(ItemId::HARPOON);
+        assert_eq!(
+            shove(0, harpoon),
+            Some((AbilityId(0), ForcedPhase::Pushed, Some(harpoon)))
+        );
+        let roar = Inflictor::Ability(AbilityId::PRIMAL_ROAR);
+        assert_eq!(
+            shove(StatusFlags::STUNNED, roar),
+            Some((AbilityId::PRIMAL_ROAR, ForcedPhase::Airborne, Some(roar)))
+        );
+        assert_eq!(shove(0, roar), None, "no client accepts it unstunned");
     }
 
     #[test]

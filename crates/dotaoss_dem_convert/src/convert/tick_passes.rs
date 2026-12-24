@@ -2169,8 +2169,10 @@ impl Converter {
         {
             built.meat_hook_caught.push((eid, caster_eid));
         }
+        let shoved_by = mod_flags.shoved.map(|(by, ..)| by);
         let push_inflictor = mod_flags
             .forced_push_ability
+            .or(shoved_by)
             .and_then(|raw| env.resolve_inflictor(raw));
         let forced = derive_forced_view(status_bits, now_secs, &effects, mod_flags, push_inflictor);
         let attack_gain = dotaoss_core::attack_gain_uncapped(Fixed {

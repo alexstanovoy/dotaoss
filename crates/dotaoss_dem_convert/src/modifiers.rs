@@ -359,6 +359,8 @@ enum ModFlagTag {
     SummonKill,
     ForcedPush,
     ForcedAirborne(AbilityId),
+    /// Moved along by whatever ability or item laid it.
+    Shoved,
     MeatHookCaught,
     SlowOnly,
     DotOnly,
@@ -375,16 +377,35 @@ impl CachedModClass {
             | "modifier_forcestaff_active"
             | "modifier_item_hurricane_pike_active"
             | "modifier_item_force_boots_active" => ModFlagTag::ForcedPush,
-            "modifier_monkey_king_bounce_leap" => ModFlagTag::ForcedAirborne(AbilityId::TREE_DANCE),
+            // From tree to tree, and down from one.
+            "modifier_monkey_king_bounce_leap" | "modifier_monkey_king_arc_to_ground" => {
+                ModFlagTag::ForcedAirborne(AbilityId::TREE_DANCE)
+            }
             "modifier_monkey_king_bounce_spring" => {
                 ModFlagTag::ForcedAirborne(AbilityId::PRIMAL_SPRING)
             }
-            "modifier_batrider_flamebreak_knockback" => {
+            "modifier_flamebreak_knockback" | "modifier_batrider_flamebreak_knockback" => {
                 ModFlagTag::ForcedAirborne(AbilityId::FLAMEBREAK)
             }
             "modifier_sniper_concussive_grenade_knockback" => {
                 ModFlagTag::ForcedAirborne(AbilityId::CONCUSSIVE_GRENADE)
             }
+            "modifier_knockback"
+            | "modifier_beastmaster_prima_roar_push"
+            | "modifier_bex_howling_mass_ejection_knockback"
+            | "modifier_drowranger_wave_of_silence_knockback"
+            | "modifier_huskar_inner_fire_knockback"
+            | "modifier_invoker_deafening_blast_knockback"
+            | "modifier_item_harpoon_pull"
+            | "modifier_kez_grappling_claw_movement"
+            | "modifier_largo_catchy_lick_knockback"
+            | "modifier_pangolier_gyroshell_bounce"
+            | "modifier_primal_beast_onslaught_knockback"
+            | "modifier_queenofpain_sonic_wave_knockback"
+            | "modifier_rattletrap_cog_push"
+            | "modifier_ringmaster_wheel_knockback"
+            | "modifier_sniper_headshot_knockback"
+            | "modifier_spiritbreaker_greater_bash_knockback" => ModFlagTag::Shoved,
             "modifier_pudge_meat_hook" => ModFlagTag::MeatHookCaught,
             "modifier_item_enchanters_bauble" => ModFlagTag::Bauble,
             "modifier_arc_warden_tempest_double"
@@ -1080,6 +1101,11 @@ impl ModifierTracker {
                 ModFlagTag::ForcedAirborne(ability) => {
                     if flags.forced_airborne.is_none() {
                         flags.forced_airborne = Some((ability, m.creation_time, m.duration));
+                    }
+                }
+                ModFlagTag::Shoved => {
+                    if let Some(by) = m.ability_handle {
+                        flags.shoved = Some((by, m.creation_time, m.duration));
                     }
                 }
                 ModFlagTag::MeatHookCaught => {
@@ -2030,6 +2056,8 @@ pub(crate) struct UnitModifierFlags {
     pub forced_push_ability: Option<u32>,
     /// Active forced-airborne movement `(ability, creation_time, duration)` from a Source 2 modifier.
     pub forced_airborne: Option<(AbilityId, f32, f32)>,
+    /// What moves this unit along: `(ability or item handle, creation_time, duration)`.
+    pub shoved: Option<(u32, f32, f32)>,
     /// Source 2 handle of the caster dragging this unit via `modifier_pudge_meat_hook`.
     pub meat_hook_caster: Option<u32>,
 }
