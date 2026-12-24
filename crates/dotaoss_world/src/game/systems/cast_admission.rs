@@ -44,7 +44,7 @@ impl World {
         self.refuses_target_on_commit(None, def, target)
     }
 
-    /// [`World::refuses_immune_target`] for a cast by `caster`, which may always name itself.
+    /// [`World::refuses_immune_target`] for a cast by `caster`.
     pub(crate) fn refuses_target_on_commit(
         &self,
         caster: Option<Entity>,
