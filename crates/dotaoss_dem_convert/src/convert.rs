@@ -3386,6 +3386,7 @@ impl Converter {
             &mut view,
             &last_attack_times,
             skipped_tick,
+            self.projectiles.landed_attacks(),
             &self.aggro,
             &mut events,
         );

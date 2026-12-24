@@ -212,11 +212,17 @@ pub(crate) struct ProjectileTracker {
     unhandled: Vec<ActiveProjectile>,
     pending_launched: Vec<ActiveProjectile>,
     pending_ended: Vec<EndedProjectile>,
+    /// Who shot whom with the attacks' missiles that came in since the last view.
+    landed_attacks: Vec<(EntityId, EntityId)>,
 }
 
 impl ProjectileTracker {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn landed_attacks(&self) -> &[(EntityId, EntityId)] {
+        &self.landed_attacks
     }
 
     fn active_len(&self) -> usize {
@@ -610,6 +616,7 @@ impl ProjectileTracker {
         point_seen: &dyn Fn(Vec2) -> SeenBy,
         events: &mut Vec<EventKind>,
     ) {
+        self.landed_attacks.clear();
         let resolve_unit = |handle| -> Option<(EntityId, SeenBy)> {
             let (unit, _) = scene.unit(handle)?;
             Some((
@@ -677,6 +684,13 @@ impl ProjectileTracker {
                     level: SeenBy::default(),
                 }),
             });
+            if reason == FlightEnd::Impact
+                && p.is_attack
+                && let Some((shooter, _)) = resolve_unit(p.source_handle)
+                && let Some((target, _)) = tgt
+            {
+                self.landed_attacks.push((shooter, target));
+            }
             if reason == FlightEnd::Impact
                 && p.target_handle.is_none()
                 && p.target_pos == Some((p.x, p.y))

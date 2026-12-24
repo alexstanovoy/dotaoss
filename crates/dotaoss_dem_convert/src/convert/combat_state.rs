@@ -46,7 +46,8 @@ pub(super) struct MeleeAttackTracker {
 }
 
 impl MeleeAttackTracker {
-    /// `skipped_tick` gives the tick of a game time, if it lies between the last view and this.
+    /// `skipped_tick` gives the tick of a game time, if it lies between the last view and this, and
+    /// `landed` tells who shot whom with the missiles that came in since.
     #[allow(
         clippy::float_arithmetic,
         reason = "detecting Source 2 m_flLastAttackTime increments"
@@ -56,6 +57,7 @@ impl MeleeAttackTracker {
         view: &mut WorldView,
         current_last_attack: &FxHashMap<EntityId, f32>,
         skipped_tick: impl Fn(f32) -> Option<u32>,
+        landed: &[(EntityId, EntityId)],
         aggro: &AggroTracker,
         events: &mut Vec<EventKind>,
     ) {
@@ -89,6 +91,11 @@ impl MeleeAttackTracker {
         self.prev_last_attack
             .retain(|eid, _| current_last_attack.contains_key(eid));
         struck.sort_unstable_by_key(|&(attacker, ..)| attacker);
+        let swings = struck
+            .iter()
+            .filter_map(|&(attacker, target, _)| Some((attacker, target?)))
+            .chain(landed.iter().copied());
+        name_who_missed(swings, events);
         for (attacker, target, tick) in struck {
             let strike = EventKind::AttackLaunched { attacker, target };
             let blow = events
@@ -97,6 +104,44 @@ impl MeleeAttackTracker {
             match (tick, blow) {
                 (None, Some(blow)) => events.insert(blow, strike),
                 _ => add_at_sample(view, events, tick, strike),
+            }
+        }
+    }
+}
+
+/// A replay tells of a miss by the unit that was missed alone. Whoever of `swings` swung at it and
+/// dealt it no blow is who missed, unless more did than there were misses.
+fn name_who_missed(swings: impl Iterator<Item = (EntityId, EntityId)>, events: &mut [EventKind]) {
+    let untold = |event: &EventKind| match *event {
+        EventKind::Missed {
+            source: None,
+            target,
+        } => Some(target),
+        _ => None,
+    };
+    if !events.iter().any(|event| untold(event).is_some()) {
+        return;
+    }
+    let mut missed: FxHashMap<EntityId, Vec<EntityId>> = FxHashMap::default();
+    for (attacker, target) in swings {
+        if !events
+            .iter()
+            .any(|event| blow_of(event) == Some((attacker, target)))
+        {
+            missed.entry(target).or_default().push(attacker);
+        }
+    }
+    for (target, attackers) in missed {
+        let misses = events
+            .iter_mut()
+            .filter(|event| untold(event) == Some(target));
+        let mut misses: Vec<&mut EventKind> = misses.collect();
+        if attackers.len() <= misses.len() {
+            for (miss, attacker) in misses.iter_mut().zip(attackers) {
+                **miss = EventKind::Missed {
+                    source: Some(attacker),
+                    target,
+                };
             }
         }
     }
@@ -1236,14 +1281,14 @@ pub(super) mod tests {
             initial.insert(id, 1.0_f32);
         }
         let mut events = Vec::new();
-        tracker.detect(&mut view, &initial, |_| None, &aggro, &mut events);
+        tracker.detect(&mut view, &initial, |_| None, &[], &aggro, &mut events);
         assert!(events.is_empty());
 
         let mut advanced = FxHashMap::default();
         for &id in &ids {
             advanced.insert(id, 2.0_f32);
         }
-        tracker.detect(&mut view, &advanced, |_| None, &aggro, &mut events);
+        tracker.detect(&mut view, &advanced, |_| None, &[], &aggro, &mut events);
 
         let attackers: Vec<EntityId> = events
             .iter()
@@ -1271,8 +1316,8 @@ pub(super) mod tests {
         let mut tracker = MeleeAttackTracker::default();
         let at = |secs: f32| FxHashMap::from_iter([(attacker, secs)]);
         let skipped_tick = |secs: f32| (secs == STRUCK_BETWEEN_VIEWS).then_some(59);
-        tracker.detect(view, &at(1.0), skipped_tick, &aggro, &mut Vec::new());
-        tracker.detect(view, &at(struck), skipped_tick, &aggro, &mut events);
+        tracker.detect(view, &at(1.0), skipped_tick, &[], &aggro, &mut Vec::new());
+        tracker.detect(view, &at(struck), skipped_tick, &[], &aggro, &mut events);
         events
     }
 
@@ -1340,6 +1385,28 @@ pub(super) mod tests {
                 }],
             }]
         );
+    }
+
+    #[test]
+    fn a_miss_names_who_swung_and_dealt_no_blow() {
+        let [first, second, evader] = [1, 2, 3].map(|index| EntityId::new(index, 0));
+        let miss = |source| EventKind::Missed {
+            source,
+            target: evader,
+        };
+        let told = |swings: &[EntityId], mut events: Vec<EventKind>| {
+            let swings = swings.iter().map(|&attacker| (attacker, evader));
+            name_who_missed(swings, &mut events);
+            events
+        };
+        assert_eq!(told(&[first], vec![miss(None)]), [miss(Some(first))]);
+        let landed = blow(first, evader);
+        assert_eq!(
+            told(&[first, second], vec![landed.clone(), miss(None)]),
+            [landed, miss(Some(second))]
+        );
+        // Either may be the one that missed.
+        assert_eq!(told(&[first, second], vec![miss(None)]), [miss(None)]);
     }
 
     #[cfg(feature = "viewer")]
