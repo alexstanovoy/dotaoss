@@ -2141,18 +2141,7 @@ fn carried_stats(
     });
     let carried = dotaoss_core::carried_bonus_with(carried, is_ranged, |def, carried| {
         if bauble.is_some_and(|enchantment| enchantment.item == def.id) {
-            let amplified = dotaoss_core::amplify_enchantment(carried, multiplier);
-            dotaoss_core::Carried {
-                move_speed: amplified.move_speed,
-                flat_move_speed: amplified.flat_move_speed,
-                move_speed_pct: amplified.move_speed_pct,
-                attack_speed: amplified.attack_speed,
-                armor: amplified.armor,
-                magic_resist_bp: amplified.magic_resist_bp,
-                status_resist_bp: amplified.status_resist_bp,
-                evasion: amplified.evasion,
-                ..carried
-            }
+            dotaoss_core::amplify_enchantment(carried, multiplier)
         } else {
             carried
         }
@@ -5604,6 +5593,29 @@ pub(crate) mod tests {
         };
         assert!(carried_stats(&[Some(item)], None, false, false, 0).1);
         assert!(!carried_stats(&[Some(item)], None, false, true, 0).1);
+    }
+
+    #[test]
+    fn a_bauble_strengthens_all_that_the_enchantment_gives() {
+        let worn = |artifact: &str, enchantment: &str| {
+            let item = |key| dotaoss_core::item_by_key(key).expect("a known item");
+            let neutral = NeutralEquipmentView {
+                artifact: item(artifact),
+                enchantment: Some(dotaoss_proto::NeutralEnchantmentView {
+                    item: item(enchantment),
+                    level: 3,
+                }),
+                cooldown_left: Ticks::ZERO,
+                mana_cost: None,
+                active: true,
+            };
+            carried_stats(&[], Some(neutral), true, false, 1).0
+        };
+        let mystical = |artifact| worn(artifact, "item_enhancement_mystical").mana_cost_cut_bp;
+        assert_eq!(mystical("item_harmonizer"), 1_500);
+        assert_eq!(mystical("item_enchanters_bauble"), 1_650);
+        let alert = worn("item_enchanters_bauble", "item_enhancement_alert");
+        assert_eq!(alert.ranged_range, 88);
     }
 
     #[test]
