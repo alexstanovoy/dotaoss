@@ -332,6 +332,10 @@ const NAMESAKE_MODIFIERS: &[&str] = &[
     "modifier_mars_dauntless",
     // The count of the stacks. The server wears each stack for itself and counts none.
     "modifier_skywrath_mage_shard_bonus_counter",
+    // What spreads the aura, on Chen for good. The server names what the aura gives by it.
+    "modifier_chen_divine_favor_aura",
+    // What keeps Dawnbreaker still as she aims. The server stuns whom she lands on by this name.
+    "modifier_dawnbreaker_solar_guardian_disable",
 ];
 
 /// Source 2 modifier keys whose Dota 7.42a runtime names differ from `dotaoss_core::EFFECTS` keys.
@@ -425,10 +429,6 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_disruptor_thunder_strike_slow",
     ),
     (
-        "modifier_abaddon_mist_coil_effect",
-        "modifier_abaddon_mist_coil_ally_buff",
-    ),
-    (
         "modifier_chen_divine_favor_armor_buff",
         "modifier_chen_divine_favor_armor",
     ),
@@ -446,8 +446,56 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_earthshaker_slugger",
     ),
     (
-        "modifier_elder_titan_ancestral_spirit_invincibility",
+        "modifier_elder_titan_echo_stomp_magic_immune",
         "modifier_elder_titan_ancestral_spirit_immunity",
+    ),
+    (
+        "modifier_minotaur_horn_immune",
+        "modifier_black_king_bar_immune",
+    ),
+    ("modifier_invoker_cold_snap_freeze", "modifier_stunned"),
+    ("modifier_dark_troll_warlord_ensnare", "modifier_rooted"),
+    (
+        "modifier_dawnbreaker_solar_guardian_landing_stun",
+        "modifier_dawnbreaker_solar_guardian_disable",
+    ),
+    (
+        "modifier_bristleback_active_conical_quill_spray",
+        "modifier_bristleback_bristleback_active",
+    ),
+    (
+        "modifier_chen_divine_favor",
+        "modifier_chen_divine_favor_aura",
+    ),
+    (
+        "modifier_chen_divine_favor_teleport",
+        "modifier_chen_holy_persuasion_teleport",
+    ),
+    (
+        "modifier_enchantress_enchant_controlled",
+        "modifier_enchantress_enchant",
+    ),
+    (
+        "modifier_keeper_of_the_light_will_o_wisp_aura",
+        "modifier_keeper_of_the_light_will_o_wisp_beacon",
+    ),
+    (
+        "modifier_leshrac_decrepify_aura",
+        "modifier_leshrac_greater_lightning_storm",
+    ),
+    (
+        "modifier_item_royale_with_cheese",
+        "modifier_royale_with_cheese",
+    ),
+    ("modifier_item_harpoon_slow", "modifier_echo_sabre_debuff"),
+    (
+        "modifier_item_fallen_sky_burn",
+        "modifier_meteor_hammer_burn",
+    ),
+    // The charm heals as the salve does.
+    (
+        "modifier_item_polliwog_charm_buff",
+        "modifier_flask_healing",
     ),
     (
         "modifier_templar_assassin_inner_peace_passive",
@@ -499,10 +547,6 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_arc_warden_magnetic_field",
     ),
     (
-        "modifier_underlord_portal_buff",
-        "modifier_underlord_portal_barrier",
-    ),
-    (
         "modifier_earth_spirit_stone_caller_innate",
         "modifier_earth_spirit_stone_caller_buff",
     ),
@@ -530,14 +574,6 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
     (
         "modifier_lycan_summon_wolves_invisibility",
         "modifier_lycan_summon_wolves_invis",
-    ),
-    (
-        "modifier_marci_bodyguarded",
-        "modifier_marci_bodyguard_barrier",
-    ),
-    (
-        "modifier_beastmaster_thunderhide_drum_aura",
-        "modifier_big_thunder_lizard_wardrums_aura",
     ),
     (
         "modifier_hill_troll_rally_stack",
@@ -708,6 +744,51 @@ mod tests {
                 "modifier_mars_arena_of_blood_buff",
                 EffectId::MARS_ARENA_REGEN,
             ),
+            (
+                "modifier_elder_titan_echo_stomp_magic_immune",
+                EffectId::ANCESTRAL_SPIRIT_IMMUNITY,
+            ),
+            (
+                "modifier_minotaur_horn_immune",
+                dotaoss_core::ITEM_DEBUFF_IMMUNITY_EFFECT,
+            ),
+            ("modifier_invoker_cold_snap_freeze", EffectId::STUNNED),
+            ("modifier_dark_troll_warlord_ensnare", EffectId::ROOTED),
+            (
+                "modifier_dawnbreaker_solar_guardian_landing_stun",
+                EffectId::SOLAR_GUARDIAN_STUN,
+            ),
+            (
+                "modifier_bristleback_active_conical_quill_spray",
+                EffectId::BRISTLEBACK_ACTIVE,
+            ),
+            ("modifier_chen_divine_favor", EffectId::DIVINE_FAVOR_AURA),
+            (
+                "modifier_chen_divine_favor_teleport",
+                EffectId::HOLY_PERSUASION_TELEPORT,
+            ),
+            (
+                "modifier_enchantress_enchant_controlled",
+                EffectId::ENCHANT_DOMINATE,
+            ),
+            (
+                "modifier_keeper_of_the_light_will_o_wisp_aura",
+                EffectId::WILL_O_WISP_BEACON,
+            ),
+            (
+                "modifier_leshrac_decrepify_aura",
+                EffectId::LESHRAC_NIHILISM,
+            ),
+            (
+                "modifier_item_royale_with_cheese",
+                EffectId::ROYALE_WITH_CHEESE_SHIELD,
+            ),
+            ("modifier_item_harpoon_slow", EffectId::ECHO_SABRE_SLOW),
+            (
+                "modifier_item_fallen_sky_burn",
+                EffectId::METEOR_HAMMER_BURN,
+            ),
+            ("modifier_item_polliwog_charm_buff", EffectId::MENDING),
         ] {
             assert_eq!(catalogue().effect_by_key(name), Some(effect), "{name}");
         }
@@ -744,6 +825,25 @@ mod tests {
             cat.effect_by_key("modifier_miniboss_radiance_debuff"),
             cat.effect_by_key("modifier_item_radiance_debuff")
         );
+    }
+
+    #[test]
+    fn a_modifier_that_only_shares_an_effects_name_is_told_as_nothing() {
+        for name in [
+            "modifier_chen_divine_favor_aura",
+            "modifier_dawnbreaker_solar_guardian_disable",
+            "modifier_elder_titan_ancestral_spirit_invincibility",
+        ] {
+            assert_eq!(catalogue().effect_by_key(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn no_alias_is_an_effects_own_name() {
+        for &(alias, _) in EFFECT_KEY_ALIASES {
+            let mut live = dotaoss_core::EFFECTS.iter().filter(|row| !row.retired);
+            assert!(!live.any(|row| row.key == alias), "{alias}");
+        }
     }
 
     #[test]
