@@ -5832,7 +5832,11 @@ fn projectile_body_position(
     let entity = entities
         .by_handle(handle)
         .filter(|entity| entity.is_active())?;
-    let (pos, team) = if let Some(layout) = layouts.get(&entity.class_id()) {
+    // The layout of a class that makes no unit, as Bedlam's wisp's, holds no place.
+    let layout = layouts
+        .get(&entity.class_id())
+        .filter(|layout| layout.kind != ClassKind::Ignore);
+    let (pos, team) = if let Some(layout) = layout {
         (
             layout.pos.read_source2(entity)?,
             read_i32(entity, layout.team.as_ref()),

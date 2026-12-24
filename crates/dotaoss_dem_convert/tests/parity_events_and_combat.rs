@@ -7,7 +7,9 @@
 mod parity_support;
 
 use dotadem::Handle;
-use dotaoss_proto::{AbilityId, EventKind, Fixed, FlightEnd, ForcedPhase, UnitTemplateId, Vec2};
+use dotaoss_proto::{
+    AbilityId, EventKind, Fixed, FlightEnd, ForcedPhase, Team, UnitTemplateId, Vec2,
+};
 #[cfg(feature = "viewer")]
 use dotaoss_proto::{HeroId, Inflictor, ItemId, RecapAttacker, RelocationCause, SlotId, UnitKind};
 use parity_support::*;
@@ -203,6 +205,50 @@ fn tracking_and_linear_projectiles_emit_launched_and_ended_events() {
         })
         .collect();
     assert_eq!(ended, launched[1..]);
+}
+
+/// Bedlam's wisp shoots, and nobody is told of it as of a unit.
+#[test]
+fn a_shot_leaves_the_place_of_a_shooter_that_is_no_unit() {
+    let mut m = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
+    m.rad_hero.pos = (0.0, 0.0);
+    m.dire_hero.pos = (300.0, 0.0);
+    m.npcs
+        .push(NpcSpec::new(25, CLS_POOGIE, TEAM_RADIANT, (150.0, 64.0)));
+    let shot = pb_msg(&[
+        pb_varint(1, u64::from(Handle::new(25, 1).raw())), // source
+        pb_varint(2, u64::from(Handle::new(11, 1).raw())), // target
+        pb_i32(3, 1400),                                   // move_speed
+        pb_i32(13, 702),                                   // handle
+    ]);
+    m.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: Vec::new(),
+        msgs: vec![(DOTA_UM_TE_PROJECTILE, shot)],
+    });
+
+    let replay = convert_and_validate(m.build());
+    let shots: Vec<_> = replay
+        .events
+        .iter()
+        .flat_map(|(_, events)| events)
+        .filter_map(|event| match event {
+            EventKind::ProjectileLaunched {
+                team, source, from, ..
+            } => Some((*team, source.as_deref().copied(), *from)),
+            _ => None,
+        })
+        .collect();
+    let radiant_hero = replay.snapshots[0]
+        .units
+        .iter()
+        .find(|unit| unit.id.index() == 10)
+        .expect("the hero at the middle of the map");
+    let wisp_at = Vec2 {
+        x: radiant_hero.pos.x + Fixed::from_int(150),
+        y: radiant_hero.pos.y + Fixed::from_int(64),
+    };
+    assert_eq!(shots, [(Team::Radiant, None, wisp_at)]);
 }
 
 #[cfg(feature = "viewer")]
