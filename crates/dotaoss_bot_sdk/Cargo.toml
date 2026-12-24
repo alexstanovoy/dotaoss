@@ -43,5 +43,9 @@ required-features = ["play"]
 name = "contract"
 required-features = ["test-support"]
 
+[[test]]
+name = "snapshot_reuse"
+required-features = ["test-support"]
+
 [lints]
 workspace = true

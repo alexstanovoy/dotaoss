@@ -247,10 +247,10 @@ impl Refeed {
     fn think(&mut self, tick: u32, orders: &mut impl FnMut(u32, &TeamTurn)) -> io::Result<()> {
         self.last = Some(tick);
         let session = self.session.as_mut().expect("started session");
-        let began = crate::statistics::cpu_now();
-        let snapshot = crate::state::Snapshot::capture(session).map_err(failed)?;
-        let capture = crate::statistics::cpu_now().saturating_sub(began);
         let host = self.host.as_mut().expect("started host");
+        let began = crate::statistics::cpu_now();
+        let snapshot = host.spare_snapshot().capture(session).map_err(failed)?;
+        let capture = crate::statistics::cpu_now().saturating_sub(began);
         let mut turn =
             super::worker::guarded_call(|| host.think_snapshot(snapshot)).map_err(failed)?;
         if let Some(data) = &mut turn.statistics {

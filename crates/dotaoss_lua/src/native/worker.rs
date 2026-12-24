@@ -1,6 +1,7 @@
 use crate::{
-    BotSeat, Keys, Limits, LuaTeam, ModuleBank, SCRIPT_LIMITS, TeamTurn, modules::Sources,
-    state::Snapshot,
+    BotSeat, Keys, Limits, LuaTeam, ModuleBank, SCRIPT_LIMITS, TeamTurn,
+    modules::Sources,
+    state::{Snapshot, SpareSnapshot},
 };
 use dotaoss_bot_sdk::BotSession;
 use dotaoss_proto::{MapId, ServerMsg, SlotId, Team};
@@ -157,6 +158,8 @@ pub struct NativeTeam {
     discard_previous: bool,
     /// The worker's [`LuaTeam::initialization_signal`].
     initializing: Arc<AtomicBool>,
+    /// The worker's [`LuaTeam::spare_snapshot`].
+    spare: SpareSnapshot,
     failures: FailureLedger,
     statistics: Option<crate::statistics::RunStatistics>,
     draft: Option<DraftReplay>,
@@ -216,7 +219,8 @@ impl NativeTeam {
                     build_from_sources(config, sources, Some(&input), replay.as_ref())
                 })) {
                     Ok(Ok((mut lua, seats))) => {
-                        if ready.send(Ok((seats, lua.initialization_signal()))).is_ok() {
+                        let shared = (lua.initialization_signal(), lua.spare_snapshot());
+                        if ready.send(Ok((seats, shared))).is_ok() {
                             run(&mut lua, input, output);
                         }
                     }
@@ -241,10 +245,11 @@ impl NativeTeam {
             startup.recv_timeout(startup_timeout)
         };
         match startup {
-            Ok(Ok((seats, initializing))) => {
+            Ok(Ok((seats, (initializing, spare)))) => {
                 let mut native = Self::running(requests, replies, worker, team, seats, timeout);
                 native.deterministic = deterministic;
                 native.initializing = initializing;
+                native.spare = spare;
                 native.statistics = measured.then(Default::default);
                 native.draft = draft;
                 Ok(native)
@@ -291,6 +296,7 @@ impl NativeTeam {
             before_wait: None,
             discard_previous: false,
             initializing: Arc::default(),
+            spare: SpareSnapshot::default(),
             failures: FailureLedger::default(),
             statistics: None,
             draft: None,
@@ -395,8 +401,10 @@ impl NativeTeam {
             .statistics
             .as_ref()
             .map(|_| crate::statistics::cpu_now());
-        let snapshot =
-            Snapshot::capture(session).map_err(|error| NativeError::Input(error.to_string()))?;
+        let snapshot = self
+            .spare
+            .capture(session)
+            .map_err(|error| NativeError::Input(error.to_string()))?;
         let capture_ns = capture_start.map_or(0, |start| {
             crate::statistics::cpu_now().saturating_sub(start)
         });

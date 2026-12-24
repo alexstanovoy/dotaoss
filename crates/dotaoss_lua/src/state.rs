@@ -17,6 +17,27 @@ impl From<dotaoss_bot_sdk::memory::MemoryError> for BindingError {
     }
 }
 
+/// At most one snapshot a team is done with, shared between its interpreter and whoever captures the next one,
+/// which may be another thread. What a capture tells does not depend on whether one was there.
+#[derive(Clone, Default)]
+pub(crate) struct SpareSnapshot(std::sync::Arc<std::sync::Mutex<Option<Snapshot>>>);
+
+impl SpareSnapshot {
+    pub fn capture(
+        &self,
+        session: &dotaoss_bot_sdk::BotSession,
+    ) -> Result<Snapshot, dotaoss_bot_sdk::memory::MemoryError> {
+        let retired = self.0.lock().ok().and_then(|mut spare| spare.take());
+        Snapshot::capture_reusing(session, retired)
+    }
+
+    pub fn keep(&self, retired: Option<Snapshot>) {
+        if let Ok(mut spare) = self.0.lock() {
+            *spare = retired;
+        }
+    }
+}
+
 /// Resolving a handle or a tracked unit is an indexed lookup: its price does not grow with the
 /// handles pinned or the units tracked.
 pub(crate) const HANDLE_FUEL: u64 = 1;

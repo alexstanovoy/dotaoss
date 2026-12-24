@@ -3,6 +3,7 @@ use crate::{
     ActivityClock, BotSession, DirectionHistory, EntityTrack, ItemUseObservation, ItemUseRefusal,
     OwnerUpgrades, RecentDamage, VelocityEstimate,
     bot_actions::{BotActionImpact, BotActionView},
+    session::copy_unit_view,
 };
 use dotaoss_proto::{
     AbilityView, Audience, Body, EntityId, EventKind, HeroId, Inflictor, ItemSlot, ItemView, Kit,
@@ -32,6 +33,7 @@ pub fn validate_team_size(count: usize) -> Result<(), MemoryError> {
     Ok(())
 }
 
+#[derive(Debug, PartialEq)]
 pub struct Player {
     pub slot: SlotId,
     pub team: Team,
@@ -75,7 +77,7 @@ impl Player {
 }
 
 /// Scalar statistics received for a body; no inventory, effects or new hidden state.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UnitStatistics {
     pub max_hp: i32,
     pub mana: i32,
@@ -121,6 +123,7 @@ impl From<&UnitView> for UnitStatistics {
     }
 }
 
+#[derive(Debug, PartialEq)]
 pub struct KnownUnit {
     pub unit: UnitView,
     pub visible: bool,
@@ -137,6 +140,7 @@ pub struct KnownUnit {
 }
 
 /// The latest ping a teammate's seat made, as this seat heard it.
+#[derive(Debug, PartialEq)]
 pub struct HeardPing {
     pub from: SlotId,
     /// The tick the sender was watching when it spoke.
@@ -146,6 +150,7 @@ pub struct HeardPing {
     pub at: Option<dotaoss_proto::Vec2>,
 }
 
+#[derive(Debug, PartialEq)]
 pub struct AttackFact {
     pub tick: u32,
     pub source: EntityId,
@@ -327,16 +332,31 @@ impl Snapshot {
     }
 
     pub fn capture(session: &BotSession) -> Result<Self, MemoryError> {
+        Self::capture_reusing(session, None)
+    }
+
+    /// [`capture`](Self::capture) in the memory of a snapshot that is no longer needed: a host that
+    /// hands back the one of the turn before takes new memory only when the match outgrows it.
+    pub fn capture_reusing(
+        session: &BotSession,
+        mut retired: Option<Self>,
+    ) -> Result<Self, MemoryError> {
         let view = session
             .current()
             .ok_or(MemoryError("a current view is required"))?;
         validate_capture(session, view)?;
-        let units = capture_units(session, view);
+        let retired = &mut retired;
+        let own_talents = |talents: &&TalentView| {
+            view.players
+                .iter()
+                .any(|player| player.slot == talents.slot && player.team == session.team())
+        };
+        let units = capture_units(session, view, room(retired, |held| &mut held.units));
         Ok(Self {
             ended: session.ended(),
             statics: session.statics().clone(),
-            felled_trees: view.felled_trees.clone(),
-            planted_trees: view.planted_trees.clone(),
+            felled_trees: refill(retired, |held| &mut held.felled_trees, &view.felled_trees),
+            planted_trees: refill(retired, |held| &mut held.planted_trees, &view.planted_trees),
             team: session.team(),
             tick: view.tick.index(),
             game_tick: view.game_tick().index(),
@@ -344,53 +364,86 @@ impl Snapshot {
             time_of_day_override: view.time_of_day_override,
             horn: session.statics().schedule().pregame().count(),
             map: session.map(),
-            players: view
-                .players
-                .iter()
-                .map(|player| capture_player(session, view.tick.index(), player))
-                .collect(),
-            talents: view
-                .talents
-                .iter()
-                .filter(|talents| {
-                    view.players
-                        .iter()
-                        .any(|player| player.slot == talents.slot && player.team == session.team())
-                })
-                .copied()
-                .collect(),
-            stock: view.stock.clone(),
+            players: capture_players(session, view, room(retired, |held| &mut held.players)),
+            talents: refill(
+                retired,
+                |held| &mut held.talents,
+                view.talents.iter().filter(own_talents),
+            ),
+            stock: refill(retired, |held| &mut held.stock, &view.stock),
             catalogue: session.statics().catalogue(),
             glyph_cooldown: view
                 .glyphs
                 .iter()
                 .find(|glyph| glyph.team == session.team())
                 .and_then(|glyph| glyph.ready_after.map(dotaoss_proto::Ticks::count)),
-            attacks: attack_facts(session, view),
-            workshop_events: observed_events(session),
-            workshop_castability: session.workshop_castability().to_vec(),
+            attacks: attack_facts(session, view, room(retired, |held| &mut held.attacks)),
+            workshop_events: observed_events(
+                session,
+                room(retired, |held| &mut held.workshop_events),
+            ),
+            workshop_castability: refill(
+                retired,
+                |held| &mut held.workshop_castability,
+                session.workshop_castability(),
+            ),
             item_refusals: session.item_use_refusals(),
-            action_impacts: action_impacts(session),
-            projectiles: view.projectiles.clone(),
-            linear_velocities: capture_linear_velocities(session, view),
-            teleports: view.teleports.clone(),
+            action_impacts: action_impacts(session, room(retired, |held| &mut held.action_impacts)),
+            projectiles: refill(retired, |held| &mut held.projectiles, &view.projectiles),
+            linear_velocities: capture_linear_velocities(
+                session,
+                view,
+                room(retired, |held| &mut held.linear_velocities),
+            ),
+            teleports: refill(retired, |held| &mut held.teleports, &view.teleports),
             lane_fronts: std::cell::Cell::new([None; 12]),
-            runes: visible_runes(session.team(), view),
-            loot: visible_loot(session.team(), view),
-            lairs: view.lairs.clone(),
-            ground_zones: view.ground_zones.clone(),
-            pings: capture_pings(session, &units),
+            runes: refill(
+                retired,
+                |held| &mut held.runes,
+                visible_runes(session.team(), view),
+            ),
+            loot: refill(
+                retired,
+                |held| &mut held.loot,
+                visible_loot(session.team(), view),
+            ),
+            lairs: refill(retired, |held| &mut held.lairs, &view.lairs),
+            ground_zones: refill(retired, |held| &mut held.ground_zones, &view.ground_zones),
+            pings: capture_pings(session, &units, room(retired, |held| &mut held.pings)),
             units,
         })
     }
 }
 
-fn action_impacts(session: &BotSession) -> Vec<BotActionImpact> {
-    session
-        .recent_events()
-        .iter()
-        .filter_map(|event| BotActionImpact::observed(event.tick.index(), &event.kind))
-        .collect()
+/// The memory of one list of a retired snapshot, with what the list held; new without a snapshot.
+fn room<T>(retired: &mut Option<Snapshot>, list: fn(&mut Snapshot) -> &mut Vec<T>) -> Vec<T> {
+    retired
+        .as_mut()
+        .map(|held| std::mem::take(list(held)))
+        .unwrap_or_default()
+}
+
+/// A list of `entries` in the memory of a retired snapshot's.
+fn refill<'a, T: Copy + 'a>(
+    retired: &mut Option<Snapshot>,
+    list: fn(&mut Snapshot) -> &mut Vec<T>,
+    entries: impl IntoIterator<Item = &'a T>,
+) -> Vec<T> {
+    let mut held = room(retired, list);
+    held.clear();
+    held.extend(entries);
+    held
+}
+
+fn action_impacts(session: &BotSession, mut held: Vec<BotActionImpact>) -> Vec<BotActionImpact> {
+    held.clear();
+    held.extend(
+        session
+            .recent_events()
+            .iter()
+            .filter_map(|event| BotActionImpact::observed(event.tick.index(), &event.kind)),
+    );
+    held
 }
 
 #[expect(
@@ -400,11 +453,13 @@ fn action_impacts(session: &BotSession) -> Vec<BotActionImpact> {
 fn capture_linear_velocities(
     session: &BotSession,
     view: &dotaoss_proto::WorldView,
+    mut held: Vec<(EntityId, [f64; 2])>,
 ) -> Vec<(EntityId, [f64; 2])> {
     let rate = session.statics().schedule().tick_rate();
     let tick_rate = f64::from(rate.per_second());
     let missiles = session.missiles();
-    let mut out: Vec<(EntityId, [f64; 2])> =
+    held.clear();
+    held.extend(
         view.projectiles
             .iter()
             .filter(|proj| !proj.homing)
@@ -436,26 +491,28 @@ fn capture_linear_velocities(
                         f64::from(delta.y.raw) / 65536.0,
                     ],
                 ))
-            })
-            .collect();
-    out.sort_unstable_by_key(|&(id, _)| id);
-    out
+            }),
+    );
+    held.sort_unstable_by_key(|&(id, _)| id);
+    held
 }
 
-fn visible_runes(team: Team, view: &dotaoss_proto::WorldView) -> Vec<dotaoss_proto::RuneView> {
+fn visible_runes(
+    team: Team,
+    view: &dotaoss_proto::WorldView,
+) -> impl Iterator<Item = &dotaoss_proto::RuneView> {
     view.runes
         .iter()
-        .copied()
-        .filter(|rune| rune.seen_by.is_none_or(|seen| seen.by(team)))
-        .collect()
+        .filter(move |rune| rune.seen_by.is_none_or(|seen| seen.by(team)))
 }
 
-fn visible_loot(team: Team, view: &dotaoss_proto::WorldView) -> Vec<dotaoss_proto::LootView> {
+fn visible_loot(
+    team: Team,
+    view: &dotaoss_proto::WorldView,
+) -> impl Iterator<Item = &dotaoss_proto::LootView> {
     view.loot
         .iter()
-        .copied()
-        .filter(|loot| loot.seen_by.is_none_or(|seen| seen.by(team)))
-        .collect()
+        .filter(move |loot| loot.seen_by.is_none_or(|seen| seen.by(team)))
 }
 
 fn validate_capture(
@@ -480,7 +537,71 @@ fn validate_capture(
     Ok(())
 }
 
-fn capture_player(session: &BotSession, tick: u32, player: &dotaoss_proto::PlayerView) -> Player {
+fn capture_players(
+    session: &BotSession,
+    view: &dotaoss_proto::WorldView,
+    mut held: Vec<Player>,
+) -> Vec<Player> {
+    held.truncate(view.players.len());
+    for (index, told) in view.players.iter().enumerate() {
+        let (kit, stash) = held.get_mut(index).map_or((None, None), |player| {
+            (player.kit.take(), player.stash.take())
+        });
+        let player = capture_player(session, view.tick.index(), told, kit, stash);
+        match held.get_mut(index) {
+            Some(place) => *place = player,
+            None => held.push(player),
+        }
+    }
+    held
+}
+
+/// A copy of `source` in the memory of `held`.
+fn copy_stash(
+    held: Option<Vec<Option<ItemView>>>,
+    source: Option<&Vec<Option<ItemView>>>,
+) -> Option<Vec<Option<ItemView>>> {
+    let source = source?;
+    let mut stash = held.unwrap_or_default();
+    stash.clone_from(source);
+    Some(stash)
+}
+
+/// A copy of `source` in the memory of `held`. A new field that owns memory is a compile error here.
+fn copy_kit(held: Option<Kit>, source: Option<&Kit>) -> Option<Kit> {
+    let source = source?;
+    let Some(Kit {
+        mut abilities,
+        mut items,
+        recap,
+        ..
+    }) = held
+    else {
+        return Some(source.clone());
+    };
+    abilities.clone_from(&source.abilities);
+    items.clone_from(&source.items);
+    // A death's recap stays as it was told until the hero stands again.
+    let recap = if recap == source.recap {
+        recap
+    } else {
+        source.recap.clone()
+    };
+    Some(Kit {
+        abilities,
+        items,
+        recap,
+        ..*source
+    })
+}
+
+fn capture_player(
+    session: &BotSession,
+    tick: u32,
+    player: &dotaoss_proto::PlayerView,
+    kit: Option<Kit>,
+    stash: Option<Vec<Option<ItemView>>>,
+) -> Player {
     let own = player.team == session.team();
     let unit = session.body_of(player.slot);
     let known = unit.and_then(|id| session.known(id));
@@ -510,8 +631,8 @@ fn capture_player(session: &BotSession, tick: u32, player: &dotaoss_proto::Playe
             }),
         gold: own.then_some(player.gold).flatten(),
         net_worth: own.then_some(player.current_net_worth).flatten(),
-        kit: own.then(|| player.kit.clone()).flatten(),
-        stash: own.then(|| player.stash.clone()).flatten(),
+        kit: copy_kit(kit, player.kit.as_ref().filter(|_| own)),
+        stash: copy_stash(stash, player.stash.as_ref().filter(|_| own)),
         respawn_left: player.respawn_left.count(),
         buyback: own.then_some(player.buyback).flatten(),
         scepter_active: own.then_some(player.scepter_active).flatten(),
@@ -519,42 +640,86 @@ fn capture_player(session: &BotSession, tick: u32, player: &dotaoss_proto::Playe
     }
 }
 
-fn capture_units(session: &BotSession, view: &dotaoss_proto::WorldView) -> Vec<KnownUnit> {
-    let units: Vec<KnownUnit> = session
-        .entities()
-        .iter()
-        .map(|track| capture_unit(view, track))
-        .collect();
+fn capture_units(
+    session: &BotSession,
+    view: &dotaoss_proto::WorldView,
+    mut held: Vec<KnownUnit>,
+) -> Vec<KnownUnit> {
+    let tracks = session.entities();
+    held.truncate(tracks.len());
+    let (over, new) = tracks.split_at(held.len());
+    for (known, track) in held.iter_mut().zip(over) {
+        copy_unit_view(&mut known.unit, &track.unit);
+        known.observe(view, track);
+    }
+    held.extend(new.iter().map(|track| KnownUnit::capture(view, track)));
     assert!(
-        units.is_sorted_by_key(|known| known.unit.id),
+        held.is_sorted_by_key(|known| known.unit.id),
         "tracked units are in id order"
     );
-    units
+    held
 }
 
-fn capture_unit(view: &dotaoss_proto::WorldView, track: &EntityTrack) -> KnownUnit {
-    KnownUnit {
-        unit: track.unit.clone(),
-        visible: view
+impl KnownUnit {
+    fn capture(view: &dotaoss_proto::WorldView, track: &EntityTrack) -> Self {
+        let mut known = Self {
+            unit: track.unit.clone(),
+            visible: false,
+            last_visible: (0, Vec2::ZERO),
+            velocity: None,
+            activity: ActivityClock::default(),
+            recent_damage: RecentDamage::default(),
+            attack_target: None,
+            last_attack_at: None,
+            damage_dealt_at: None,
+            last_item_use: None,
+            direction_history: DirectionHistory::default(),
+            offensive_power: 0.0,
+        };
+        known.observe(view, track);
+        known
+    }
+
+    /// Writes all that a track tells beside its unit. A field left out is a compile error here.
+    fn observe(&mut self, view: &dotaoss_proto::WorldView, track: &EntityTrack) {
+        let Self {
+            unit: _,
+            visible,
+            last_visible,
+            velocity,
+            activity,
+            recent_damage,
+            attack_target,
+            last_attack_at,
+            damage_dealt_at,
+            last_item_use,
+            direction_history,
+            offensive_power,
+        } = self;
+        *visible = view
             .units
             .binary_search_by_key(&track.unit.id, |unit| unit.id)
-            .is_ok(),
-        last_visible: (track.last_seen_tick, track.unit.pos),
-        velocity: track.velocity,
-        activity: track.activity,
-        recent_damage: track.recent_damage,
-        attack_target: track.attack_target(),
-        last_attack_at: track.last_attack_launched.map(|attack| attack.tick),
-        damage_dealt_at: track.last_damage_dealt.map(|damage| damage.tick),
-        last_item_use: track.last_item_use,
-        direction_history: track.direction_history,
-        offensive_power: 0.0,
+            .is_ok();
+        *last_visible = (track.last_seen_tick, track.unit.pos);
+        *velocity = track.velocity;
+        *activity = track.activity;
+        *recent_damage = track.recent_damage;
+        *attack_target = track.attack_target();
+        *last_attack_at = track.last_attack_launched.map(|attack| attack.tick);
+        *damage_dealt_at = track.last_damage_dealt.map(|damage| damage.tick);
+        *last_item_use = track.last_item_use;
+        *direction_history = track.direction_history;
+        *offensive_power = 0.0;
     }
 }
 
 /// The latest ping of each teammate seat among the pings and calls this seat heard last, newest first.
-fn capture_pings(session: &BotSession, units: &[KnownUnit]) -> Vec<HeardPing> {
-    let mut latest: Vec<HeardPing> = Vec::new();
+fn capture_pings(
+    session: &BotSession,
+    units: &[KnownUnit],
+    mut latest: Vec<HeardPing>,
+) -> Vec<HeardPing> {
+    latest.clear();
     for heard in session.recent_team_lines().rev() {
         let (Speaker::Seat(from), Body::Ping(ping), Audience::Team, Some(tick)) =
             (&heard.from, &heard.line.body, heard.line.to, heard.tick)
@@ -636,7 +801,11 @@ fn snapshot_bytes(session: &BotSession, view: &dotaoss_proto::WorldView) -> Opti
     })
 }
 
-fn attack_facts(session: &BotSession, view: &dotaoss_proto::WorldView) -> Vec<AttackFact> {
+fn attack_facts(
+    session: &BotSession,
+    view: &dotaoss_proto::WorldView,
+    mut facts: Vec<AttackFact>,
+) -> Vec<AttackFact> {
     let owned = |source| {
         view.unit(source)
             .is_some_and(|unit| unit.team == session.team())
@@ -645,7 +814,8 @@ fn attack_facts(session: &BotSession, view: &dotaoss_proto::WorldView) -> Vec<At
                 .iter()
                 .any(|player| player.team == session.team() && player.unit == Some(source))
     };
-    let mut facts = Vec::with_capacity(session.entities().len());
+    facts.clear();
+    facts.reserve(session.entities().len());
     for track in session.entities() {
         if owned(track.id)
             && let Some(launch) = track.last_attack_launched
@@ -698,13 +868,13 @@ impl BotActionView for Snapshot {
         self.runes.iter().any(|rune| rune.id == id)
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Observed {
     pub tick: u32,
     pub event: Event,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     Damage {
         unit: EntityId,
@@ -743,71 +913,71 @@ fn capture_public_roshan_death(snapshot: &mut Snapshot, previous: &Snapshot) {
     }
 }
 
-fn observed_events(session: &BotSession) -> Vec<Observed> {
-    session
-        .recent_events()
-        .iter()
-        .filter_map(|observed| {
-            let event = match &observed.kind {
-                EventKind::Damaged {
-                    target,
-                    source,
-                    inflictor,
-                    amount,
-                    removal: false,
-                    ..
-                } => Event::Damage {
-                    unit: *target,
-                    attacker: *source,
-                    inflictor: *inflictor,
-                    amount: *amount,
-                },
-                EventKind::AbilityCast {
-                    caster,
-                    ability,
-                    point,
-                    target,
-                    ..
-                } => Event::Cast {
-                    unit: *caster,
-                    ability: Inflictor::Ability(*ability),
-                    target: target.as_deref().copied(),
-                    location: *point,
-                },
-                EventKind::ItemUsed {
-                    caster: Some(caster),
-                    item,
-                    target,
-                    at,
-                } => Event::Cast {
-                    unit: *caster,
-                    ability: Inflictor::Item(*item),
-                    target: *target,
-                    location: *at,
-                },
-                EventKind::Died { unit, killer, .. } => Event::Death {
-                    unit: *unit,
-                    killer: *killer,
-                },
-                EventKind::BossFell {
-                    objective: dotaoss_proto::ObjectiveKind::Roshan,
-                    killer,
-                    ..
-                } => Event::RoshanDeath { killer: *killer },
-                _ => return None,
-            };
-            Some(Observed {
-                tick: observed.tick.index(),
-                event,
-            })
+fn observed_events(session: &BotSession, mut held: Vec<Observed>) -> Vec<Observed> {
+    held.clear();
+    held.extend(session.recent_events().iter().filter_map(|observed| {
+        let event = match &observed.kind {
+            EventKind::Damaged {
+                target,
+                source,
+                inflictor,
+                amount,
+                removal: false,
+                ..
+            } => Event::Damage {
+                unit: *target,
+                attacker: *source,
+                inflictor: *inflictor,
+                amount: *amount,
+            },
+            EventKind::AbilityCast {
+                caster,
+                ability,
+                point,
+                target,
+                ..
+            } => Event::Cast {
+                unit: *caster,
+                ability: Inflictor::Ability(*ability),
+                target: target.as_deref().copied(),
+                location: *point,
+            },
+            EventKind::ItemUsed {
+                caster: Some(caster),
+                item,
+                target,
+                at,
+            } => Event::Cast {
+                unit: *caster,
+                ability: Inflictor::Item(*item),
+                target: *target,
+                location: *at,
+            },
+            EventKind::Died { unit, killer, .. } => Event::Death {
+                unit: *unit,
+                killer: *killer,
+            },
+            EventKind::BossFell {
+                objective: dotaoss_proto::ObjectiveKind::Roshan,
+                killer,
+                ..
+            } => Event::RoshanDeath { killer: *killer },
+            _ => return None,
+        };
+        Some(Observed {
+            tick: observed.tick.index(),
+            event,
         })
-        .collect()
+    }));
+    held
 }
 
 /// The projected history of one seat. Reset by constructing a new memory on a new match.
 #[derive(Default)]
 pub struct Memory {
     latest: Option<Snapshot>,
+    /// The snapshot before the latest: the next one is captured in its memory.
+    retired: Option<Snapshot>,
     slot: Option<SlotId>,
 }
 
@@ -840,9 +1010,10 @@ impl Memory {
                 return Err(MemoryError("repeated or missing bot turn"));
             }
         }
-        let mut frame = Snapshot::capture(session)?;
+        let mut frame = Snapshot::capture_reusing(session, self.retired.take())?;
         frame.remember(self.latest.as_ref());
         self.slot = Some(slot);
+        self.retired = self.latest.take();
         Ok(self.latest.insert(frame))
     }
 

@@ -8,7 +8,7 @@ use luagee::{Error, Keys, Limit, Limits, Lua, LuaError, TableId, Value, Vm};
 
 use crate::{
     BindingError, api,
-    state::{Snapshot, State},
+    state::{Snapshot, SpareSnapshot, State},
     vector,
 };
 
@@ -271,6 +271,8 @@ pub struct LuaTeam {
     /// Whether the current think has spent a script's one-time initialization fuel, which a tick's wall deadline is
     /// not sized for. Shared so that the native worker's caller can read it while the think runs.
     initializing: Arc<AtomicBool>,
+    /// The snapshot before the current one, whose memory the next one takes over. Shared as `initializing` is.
+    spare: SpareSnapshot,
     #[cfg(feature = "native")]
     fuel_exhaustions: u64,
     #[cfg(feature = "native")]
@@ -621,6 +623,7 @@ impl LuaTeam {
             callback_errors: Vec::with_capacity(MAX_CALLBACK_FAILURES),
             failed_initializations: vec![false; MAX_SCRIPTS],
             initializing: Arc::default(),
+            spare: SpareSnapshot::default(),
             #[cfg(feature = "native")]
             fuel_exhaustions: 0,
             #[cfg(feature = "native")]
@@ -769,7 +772,8 @@ impl LuaTeam {
                 "think needs this team's filtered session",
             ));
         }
-        self.think_snapshot(Snapshot::capture(session)?)
+        let snapshot = self.spare.capture(session)?;
+        self.think_snapshot(snapshot)
     }
 
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
@@ -1000,7 +1004,7 @@ impl LuaTeam {
             if state.workshop_layout {
                 snapshot.remember(state.snapshot.as_ref());
             }
-            state.snapshot = Some(snapshot);
+            self.spare.keep(state.snapshot.replace(snapshot));
             state.purchases = None;
             state.retire_handles()
         };
@@ -1102,6 +1106,12 @@ impl LuaTeam {
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     pub(crate) fn initialization_signal(&self) -> Arc<AtomicBool> {
         self.initializing.clone()
+    }
+
+    /// Where this team leaves the snapshots it is done with, for whoever captures the next one.
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    pub(crate) fn spare_snapshot(&self) -> SpareSnapshot {
+        self.spare.clone()
     }
 
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]

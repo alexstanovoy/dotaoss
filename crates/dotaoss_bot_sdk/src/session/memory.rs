@@ -3,7 +3,7 @@
 
 use dotaoss_proto::{EffectId, EntityId, SlotId, UnitKind, UnitView, WorldView};
 
-use crate::session::tracks::copy_unit_view;
+use crate::session::copy_unit_view;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum BodyRole {
