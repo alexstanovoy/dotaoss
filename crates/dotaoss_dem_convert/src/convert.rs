@@ -55,7 +55,7 @@ use crate::fields::{
     PosPaths, deadline_to_ticks_left, entity_name, entity_name_in, f32_to_fixed, game_time_to_tick,
     indexed, modifier_ticks, paths, pointed_spot, read_ability_id, read_bool, read_f32, read_i32,
     read_player_id, read_u32, resolve_horn_time, secs_to_ticks, source2_to_vec2, team_from_dota,
-    unit_name, unit_name_in, unit_state,
+    ticks_since, unit_name, unit_name_in, unit_state,
 };
 use crate::ground_effects::GroundEffects;
 #[cfg(feature = "viewer")]
@@ -3374,10 +3374,23 @@ impl Converter {
             &mut view,
             &mut events,
         );
-        self.aggro.observe_events(dotaoss_tick, &events);
-        self.melee_attacks
-            .detect(&view, &last_attack_times, &self.aggro, &mut events);
-        self.aggro.observe_events(dotaoss_tick, &events);
+        let last_view_tick = self.last_emitted_tick;
+        let skipped_tick = |secs| {
+            dotaoss_tick
+                .checked_sub(ticks_since(secs, now_secs))
+                .filter(|&tick| tick < dotaoss_tick)
+                .filter(|&tick| last_view_tick.is_some_and(|last| tick > last))
+        };
+        self.melee_attacks.detect(
+            &mut view,
+            &last_attack_times,
+            skipped_tick,
+            &self.aggro,
+            &mut events,
+        );
+        let skipped = view.skipped_ticks.iter().flat_map(|step| &step.events);
+        self.aggro
+            .observe_events(dotaoss_tick, skipped.chain(&events));
         view.aggro = self.aggro.project(dotaoss_tick, &view, &tower_targets);
         #[cfg(feature = "viewer")]
         self.collect_viewer_state(dt_secs, dt_ticks, entities, tables, &mut view, &mut events);

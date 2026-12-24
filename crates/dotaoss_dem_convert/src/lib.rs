@@ -394,6 +394,15 @@ mod tests {
     }
 
     #[test]
+    fn a_strike_due_between_two_ticks_falls_on_the_later() {
+        let tick = |tick: f32| tick / 30.0;
+        assert_eq!(fields::ticks_since(tick(39_341.0), tick(39_342.0)), 1);
+        assert_eq!(fields::ticks_since(tick(39_340.67), tick(39_342.0)), 1);
+        assert_eq!(fields::ticks_since(tick(39_341.5), tick(39_342.0)), 0);
+        assert_eq!(fields::ticks_since(tick(39_343.0), tick(39_342.0)), 0);
+    }
+
+    #[test]
     fn resolve_horn_time_preserves_smooth_pregame_clock() {
         let pregame_ticks = 2700;
         let horn = fields::resolve_horn_time(0.0, 219.633, 129.633, 4, pregame_ticks);

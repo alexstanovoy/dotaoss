@@ -217,6 +217,15 @@ pub(crate) fn game_time_to_tick(game_time: f32, horn_time: f32, pregame_ticks: u
     tick.clamp(0.0, f64::from(u32::MAX)) as u32
 }
 
+/// Whole ticks since a Source 2 `GameTime_t`. A strike due between two ticks falls on the later.
+#[inline]
+pub(crate) fn ticks_since(then_secs: f32, now_secs: f32) -> u32 {
+    // A game time is a multiple of a tick only to within an `f32`'s rounding.
+    const ROUNDING: f64 = 0.05;
+    let ticks = (f64::from(now_secs) - f64::from(then_secs)) * TICKS_PER_SECOND_F;
+    (ticks + ROUNDING).max(0.0) as u32
+}
+
 /// Converts a Source 2 `GameTime_t` deadline into remaining ticks relative to `now_secs`.
 #[inline]
 pub(crate) fn deadline_to_ticks_left(deadline: f32, now_secs: f32) -> u32 {

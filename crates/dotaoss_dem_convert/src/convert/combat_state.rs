@@ -28,6 +28,8 @@ use dotaoss_proto::{
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::source_events::add_at_sample;
+
 #[cfg(feature = "viewer")]
 use crate::catalogue::catalogue;
 
@@ -96,7 +98,11 @@ impl AggroTracker {
         }
     }
 
-    pub(super) fn observe_events(&mut self, tick: u32, events: &[EventKind]) {
+    pub(super) fn observe_events<'a>(
+        &mut self,
+        tick: u32,
+        events: impl IntoIterator<Item = &'a EventKind>,
+    ) {
         for ev in events {
             match *ev {
                 EventKind::AttackLaunched {
@@ -233,22 +239,24 @@ impl AggroTracker {
     }
 }
 
-/// Emits `EventKind::AttackLaunched` for melee (and non-projectile) attacks by tracking
-/// per-unit increments of Source 2's `m_flLastAttackTime`.
+/// Tells the strikes no projectile does, a melee unit's, by when Dota says it last struck
+/// (`m_flLastAttackTime`).
 #[derive(Default)]
 pub(super) struct MeleeAttackTracker {
     prev_last_attack: FxHashMap<EntityId, f32>,
 }
 
 impl MeleeAttackTracker {
+    /// `skipped_tick` gives the tick of a game time, if it lies between the last view and this.
     #[allow(
         clippy::float_arithmetic,
         reason = "detecting Source 2 m_flLastAttackTime increments"
     )]
     pub(super) fn detect(
         &mut self,
-        view: &WorldView,
+        view: &mut WorldView,
         current_last_attack: &FxHashMap<EntityId, f32>,
+        skipped_tick: impl Fn(f32) -> Option<u32>,
         aggro: &AggroTracker,
         events: &mut Vec<EventKind>,
     ) {
@@ -260,49 +268,56 @@ impl MeleeAttackTracker {
                 _ => None,
             })
             .collect();
-        let mut phys_hits: FxHashMap<EntityId, EntityId> = FxHashMap::default();
-        for ev in events.iter() {
-            if let EventKind::Damaged {
-                source: Some(source),
-                target,
-                inflictor: None,
-                kind: DamageKind::Physical,
-                ..
-            } = *ev
-            {
-                phys_hits.entry(source).or_insert(target);
-            }
-        }
-
-        let mut new_events: Vec<(EntityId, Option<EntityId>)> = Vec::new();
+        let mut struck: Vec<(EntityId, Option<EntityId>, Option<u32>)> = Vec::new();
         for (&eid, &lat) in current_last_attack {
             let prev = self.prev_last_attack.insert(eid, lat);
-            let advanced = match prev {
-                Some(old) => lat > old + 0.01,
-                None => false,
-            };
+            let advanced = prev.is_some_and(|old| lat > old + 0.01);
             if !advanced || already_launched.contains(&eid) {
                 continue;
             }
             let Some(unit) = view.unit(eid) else {
                 continue;
             };
-            let target = phys_hits
-                .get(&eid)
-                .copied()
-                .filter(|&id| view.unit(id).is_some())
-                .or_else(|| aggro.target_of(eid).filter(|&id| view.unit(id).is_some()))
+            // Whom the blow killed is in the view no longer, nor whom another did.
+            let target = events
+                .iter()
+                .find_map(|event| blow_of(event).filter(|&(source, _)| source == eid))
+                .map(|(_, target)| target)
+                .or_else(|| aggro.target_of(eid))
                 .or_else(|| nearest_melee_target(view, unit));
-            new_events.push((eid, target));
+            struck.push((eid, target, skipped_tick(lat)));
         }
         self.prev_last_attack
             .retain(|eid, _| current_last_attack.contains_key(eid));
-        new_events.sort_unstable_by_key(|&(attacker, _)| attacker);
-        events.extend(
-            new_events
-                .into_iter()
-                .map(|(attacker, target)| EventKind::AttackLaunched { attacker, target }),
-        );
+        struck.sort_unstable_by_key(|&(attacker, ..)| attacker);
+        for (attacker, target, tick) in struck {
+            let strike = EventKind::AttackLaunched { attacker, target };
+            let blow = events
+                .iter()
+                .position(|event| blow_of(event).is_some_and(|(source, _)| source == attacker));
+            match (tick, blow) {
+                (None, Some(blow)) => events.insert(blow, strike),
+                _ => add_at_sample(view, events, tick, strike),
+            }
+        }
+    }
+}
+
+/// Who struck whom, of an event that tells the blow of an attack or its miss.
+fn blow_of(event: &EventKind) -> Option<(EntityId, EntityId)> {
+    match *event {
+        EventKind::Damaged {
+            source: Some(source),
+            target,
+            inflictor: None,
+            kind: DamageKind::Physical,
+            ..
+        }
+        | EventKind::Missed {
+            source: Some(source),
+            target,
+        } => (source != target).then_some((source, target)),
+        _ => None,
     }
 }
 
@@ -1421,14 +1436,14 @@ mod tests {
             initial.insert(id, 1.0_f32);
         }
         let mut events = Vec::new();
-        tracker.detect(&view, &initial, &aggro, &mut events);
+        tracker.detect(&mut view, &initial, |_| None, &aggro, &mut events);
         assert!(events.is_empty());
 
         let mut advanced = FxHashMap::default();
         for &id in &ids {
             advanced.insert(id, 2.0_f32);
         }
-        tracker.detect(&view, &advanced, &aggro, &mut events);
+        tracker.detect(&mut view, &advanced, |_| None, &aggro, &mut events);
 
         let attackers: Vec<EntityId> = events
             .iter()
@@ -1440,6 +1455,91 @@ mod tests {
         let mut expected = ids.to_vec();
         expected.sort_unstable();
         assert_eq!(attackers, expected);
+    }
+
+    /// A strike of the tick before the view's.
+    const STRUCK_BETWEEN_VIEWS: f32 = 1.97;
+
+    /// The strikes told once `attacker` has struck again, among what else happened.
+    fn strike_among(
+        view: &mut WorldView,
+        attacker: EntityId,
+        struck: f32,
+        mut events: Vec<EventKind>,
+    ) -> Vec<EventKind> {
+        let aggro = AggroTracker::default();
+        let mut tracker = MeleeAttackTracker::default();
+        let at = |secs: f32| FxHashMap::from_iter([(attacker, secs)]);
+        let skipped_tick = |secs: f32| (secs == STRUCK_BETWEEN_VIEWS).then_some(59);
+        tracker.detect(view, &at(1.0), skipped_tick, &aggro, &mut Vec::new());
+        tracker.detect(view, &at(struck), skipped_tick, &aggro, &mut events);
+        events
+    }
+
+    fn blow(source: EntityId, target: EntityId) -> EventKind {
+        EventKind::Damaged {
+            source: Some(source),
+            inflictor: None,
+            target,
+            amount: 60,
+            kind: DamageKind::Physical,
+            removal: false,
+            critical: false,
+        }
+    }
+
+    #[test]
+    fn a_strike_that_kills_is_told_at_the_unit_it_killed() {
+        let (attacker, bystander, slain) = (
+            EntityId::new(1, 0),
+            EntityId::new(2, 0),
+            EntityId::new(3, 0),
+        );
+        let mut other = minimal_unit(bystander);
+        other.team = Team::Dire;
+        // The slain unit is in the view no longer.
+        let mut view = WorldView {
+            units: vec![minimal_unit(attacker), other],
+            ..WorldView::default()
+        };
+        assert_eq!(
+            strike_among(&mut view, attacker, 2.0, vec![blow(attacker, slain)]),
+            [
+                EventKind::AttackLaunched {
+                    attacker,
+                    target: Some(slain)
+                },
+                blow(attacker, slain)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_strike_between_two_views_is_told_at_its_own_tick() {
+        let (attacker, struck) = (EntityId::new(1, 0), EntityId::new(2, 0));
+        let mut view = WorldView {
+            units: vec![minimal_unit(attacker), minimal_unit(struck)],
+            ..WorldView::default()
+        };
+        assert_eq!(
+            strike_among(
+                &mut view,
+                attacker,
+                STRUCK_BETWEEN_VIEWS,
+                vec![blow(attacker, struck)]
+            ),
+            [blow(attacker, struck)]
+        );
+        assert_eq!(
+            view.skipped_ticks,
+            [dotaoss_proto::SkippedTick {
+                tick: dotaoss_proto::Tick::new(59),
+                events: vec![EventKind::AttackLaunched {
+                    attacker,
+                    target: Some(struck)
+                }],
+            }]
+        );
     }
 
     #[cfg(feature = "viewer")]

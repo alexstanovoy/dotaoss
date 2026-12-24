@@ -383,7 +383,7 @@ impl Converter {
     }
 }
 
-fn add_at_sample(
+pub(super) fn add_at_sample(
     view: &mut WorldView,
     events: &mut Vec<EventKind>,
     tick: Option<u32>,
