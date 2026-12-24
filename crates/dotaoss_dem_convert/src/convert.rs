@@ -47,6 +47,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::catalogue::catalogue;
 use crate::chat::{SaidLine, Says, nearest_lane};
 use crate::combat_units::{CombatUnit, CombatUnits, UnitRole};
+use crate::draft::Draft;
 use crate::events::{
     EventContext, RuneActivation, RunePickup, RuneReport, RuneReports, project_combat_log_batch,
 };
@@ -570,7 +571,7 @@ fn run_conversion<R: Read>(
 
     // Finalize buffered pregame if the replay ended before the 0:00 horn, then write MatchOver /
     // MatchAborted.
-    conv.finish_match(entities.as_ref(), &mut writer)?;
+    conv.finish_match(entities.as_ref(), &tables, &mut writer)?;
 
     conv.stats.unit_observations_by_kind = conv
         .unit_observations
@@ -1665,9 +1666,29 @@ struct PlayerResourcePaths {
     level: Vec<Option<FieldPath>>,
     respawn_secs: Vec<Option<FieldPath>>,
     last_buyback_time: Vec<Option<FieldPath>>,
+    pick_order: Vec<Option<FieldPath>>,
 }
 
 impl PlayerResourcePaths {
+    /// The heroes of the seats that have a place in the order of picks, in that order.
+    fn picks_in_order(&self, entities: &Entities, seats: &[SeatInfo]) -> Vec<(Team, HeroId)> {
+        let Some(resource) = self.handle.and_then(|handle| entities.by_handle(handle)) else {
+            return Vec::new();
+        };
+        let mut picks: Vec<_> = seats
+            .iter()
+            .filter_map(|seat| {
+                let order = read_u32(resource, self.pick_order.get(seat.player_id)?.as_ref())?;
+                (order > 0).then_some((order, seat.team, seat.hero))
+            })
+            .collect();
+        picks.sort_unstable_by_key(|&(order, _, hero)| (order, hero));
+        picks
+            .into_iter()
+            .map(|(_, team, hero)| (team, hero))
+            .collect()
+    }
+
     fn observe(&mut self, entities: &Entities, entity: &Entity) {
         if self.handle == Some(entity.handle()) {
             return;
@@ -1733,6 +1754,13 @@ impl PlayerResourcePaths {
             cls,
             "m_vecPlayerTeamData",
             "m_flLastBuybackTime",
+        )
+        .to_vec();
+        self.pick_order = indexed::<MAX_PLAYER_RESOURCE_SLOTS>(
+            entities,
+            cls,
+            "m_vecPlayerTeamData",
+            "m_unPickOrder",
         )
         .to_vec();
     }
@@ -2034,6 +2062,7 @@ struct Converter {
     unit_stats: FxHashMap<u32, UnitStats>,
     kit_cache: KitFieldCache,
     gamerules: GamerulesPaths,
+    draft: Draft,
     radiant_data: TeamDataPaths,
     dire_data: TeamDataPaths,
     spectator_data: TeamDataPaths,
@@ -2204,6 +2233,7 @@ impl Converter {
             unit_stats: FxHashMap::default(),
             kit_cache: KitFieldCache::default(),
             gamerules: GamerulesPaths::default(),
+            draft: Draft::default(),
             radiant_data: TeamDataPaths::default(),
             dire_data: TeamDataPaths::default(),
             spectator_data: TeamDataPaths::default(),
@@ -2453,6 +2483,7 @@ impl Converter {
                                 {
                                     self.current_game_state = gs;
                                 }
+                                self.draft.observe(ents, ent, self.current_game_state);
                             }
                             "CDOTA_DataRadiant" => self.radiant_data.observe(ents, ent, true),
                             "CDOTA_DataDire" => self.dire_data.observe(ents, ent, true),
@@ -4077,6 +4108,7 @@ impl Converter {
     fn finish_match(
         &mut self,
         entities: Option<&Entities>,
+        tables: &StringTables,
         writer: &mut ReplayWriter,
     ) -> Result<(), ConvertError> {
         if let Some(ents) = entities {
@@ -4118,6 +4150,10 @@ impl Converter {
             leaves: self.leaves.clone(),
         };
 
+        if let Some(entities) = entities {
+            self.record_draft(entities, tables, writer);
+        }
+
         let winner = self.observed_winner.or(self.file_info_winner);
         if let Some(w) = winner
             && matches!(w, Team::Radiant | Team::Dire)
@@ -4137,6 +4173,33 @@ impl Converter {
             }));
         }
         Ok(())
+    }
+
+    fn record_draft(&self, entities: &Entities, tables: &StringTables, writer: &mut ReplayWriter) {
+        let seat = |player: i32| {
+            self.active_seats
+                .iter()
+                .find(|seat| seat.player_id as i32 == player)
+        };
+        let ability_at = |player, place: usize| {
+            let hero = entities.by_handle(seat(player)?.hero_handle?)?;
+            let path = entities
+                .path(hero.class_id(), &format!("m_vecAbilities.{place:04}"))
+                .ok()?;
+            let ability = entities.by_handle(hero.handle_at(&path)?)?;
+            let name = entities
+                .path(ability.class_id(), "m_pEntity.m_nameStringTableIndex")
+                .ok();
+            catalogue().ability_by_key(entity_name(ability, name.as_ref(), tables)?)
+        };
+        self.draft.record(
+            writer,
+            |player| seat(player).map(|seat| (seat.slot, seat.team)),
+            ability_at,
+            &self
+                .player_resource
+                .picks_in_order(entities, &self.active_seats),
+        );
     }
 
     fn reset_pregame_state(&mut self) {

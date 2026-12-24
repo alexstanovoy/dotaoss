@@ -17,6 +17,7 @@ mod catalogue;
 mod chat;
 mod combat_units;
 mod convert;
+mod draft;
 mod events;
 mod fields;
 mod highlights;
