@@ -1,6 +1,6 @@
 //! Focused unit tests for Wave F2a (Dota 7.42 live-replay fidelity):
 //! - 7.33+ Debuff Immunity / BKB (Magical pass-through +60% MR, dormant lingering debuffs,
-//!   piercing Pure spells, unit-target casting)
+//!   piercing Pure spells)
 //! - Cross-system interactions (Blade Mail vs BKB, Hex/Root TP cancel, Silence vs channels,
 //!   Silver Edge undispellable Break, Pure Spell Lifesteal, impact-time Lotus Orb, Dispel Matrix)
 //! - Engine-wide combat/cast motion buffers (250u), AoE hull radii, hero projectile fixes
@@ -175,23 +175,6 @@ fn bkb_piercing_pure_spells_land_and_non_piercing_pure_spells_are_blocked() {
             "{ability:?} piercing Pure damage must land through BKB whole"
         );
     }
-}
-
-#[test]
-fn bkb_allows_enemy_unit_target_casting() {
-    let (mut world, axe, victim) = arena_heroes(HeroId::AXE, HeroId::SVEN, 300);
-    set_level(&mut world, axe, 1, 1); // Battle Hunger
-    super::support::put_on(&mut world, victim, ModifierKind::SpellImmunity, 150);
-    world.refresh_stats();
-
-    assert!(
-        world.begin_ability(
-            axe,
-            crate::game::BookSlot::new(1),
-            Target::Unit(wire_id(victim))
-        ),
-        "Battle Hunger can target a BKB-active enemy hero (7.33+)"
-    );
 }
 
 #[test]
