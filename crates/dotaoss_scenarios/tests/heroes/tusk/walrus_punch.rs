@@ -137,7 +137,9 @@ fn walrus_punch_pierces_bkb_true_strike_evasion_and_bypasses_linkens_lotus() {
         .until_effect(wr, Ef::TUSK_WALRUS_PUNCH_AIR)
         .stop();
     s2.observe(wr).stunned.assert_true();
-    s2.observe_damage_since(mark_wr, wr).total().assert_gt(450);
+    s2.observe_damage_since(mark_wr, wr)
+        .total()
+        .assert_in(Interval::data("543 for 120, the roll 118..=122", 534..=553));
 }
 
 #[test]
@@ -161,7 +163,7 @@ fn walrus_punch_autocast_ethereal_silence_disarm_and_cleave_stacking() {
     s.observe(t)
         .ability(Ab::WALRUS_PUNCH)
         .cooldown
-        .assert_gt(8.s());
+        .assert_in(Interval::data("10 s from the punch", 9.9.s()..=10.s()));
 
     // Ethereal target rejects manual Walrus PUNCH! (0 damage, no air stun).
     s.wait_effect_end(foe, Ef::TUSK_WALRUS_PUNCH_AIR);
@@ -219,7 +221,12 @@ fn walrus_punch_autocast_ethereal_silence_disarm_and_cleave_stacking() {
         .cast_on(Ab::WALRUS_PUNCH, front)
         .until_effect(front, Ef::TUSK_WALRUS_PUNCH_AIR)
         .stop();
-    s2.observe_damage_since(mark_c, back).total().assert_gt(300);
+    s2.observe_damage_since(mark_c, back)
+        .total()
+        .assert_in(Interval::data(
+            "436 for 170, the roll 168..=172 and a point a hit",
+            425..=447,
+        ));
 }
 
 #[test]

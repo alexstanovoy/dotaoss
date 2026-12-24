@@ -1090,7 +1090,10 @@ fn lifestealer_scepter_infest_enemy_first_inside_attack_lands_on_entry() {
         .until_effect(ls, Ef::INFEST);
     s.advance(33.ms());
     s.observe(ls).has_effect(Ef::INFEST).assert_true();
-    s.observe_damage_since(mark, foe).assert_gt(0);
+    s.observe_damage_since(mark, foe).assert_in(Interval::data(
+        "one hit of 86..=92 through 7.25 armor",
+        59..=65,
+    ));
 }
 
 /// Rank-one burst is 150; blood adds 30% of the consumed creep's 400 HP in total.

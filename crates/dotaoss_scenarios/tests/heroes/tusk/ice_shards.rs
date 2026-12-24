@@ -216,11 +216,14 @@ fn ice_shards_l25_talent_deals_dps_and_50_pct_slow_and_bkb_suppresses_slow() {
         .cast_on(Ab::ICE_SHARDS, arena_east(450))
         .until_damage_on(foe);
     s.advance(2.8.s());
-    // Initial 300 * 0.73 = 219 plus pocket ticks -> total > 350 (Dota 7029: 381; dotaoss: 424).
+    // Initial 300 * 0.73 = 219 plus pocket ticks -> total 381 on live Dota 7029.
     // The exact tick schedule is pinned by `ice_shards_l25_pocket_damage_ticks_once_a_second`.
     s.observe_damage_since(mark, foe)
         .by_ability(Ab::ICE_SHARDS)
-        .assert_gt(350);
+        .assert_in(Interval::data(
+            "219 and two pocket ticks, live 381",
+            380..=382,
+        ));
     s.observe(foe).move_speed.assert_eq(fixed!(140));
 
     // Under BKB, the 50% slow is suppressed (move_speed stays 280).
@@ -243,5 +246,5 @@ fn ice_shards_l25_talent_deals_dps_and_50_pct_slow_and_bkb_suppresses_slow() {
     s2.observe(foe2).move_speed.assert_eq(fixed!(280));
     s2.observe_damage_since(mark2, foe2)
         .by_ability(Ab::ICE_SHARDS)
-        .assert_gt(80);
+        .assert_in(Interval::data("what BKB lets through, live 121", 120..=122));
 }

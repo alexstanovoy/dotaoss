@@ -142,7 +142,10 @@ fn enchantress_impetus_manual_windup_cancel_miss_and_autocast_silence() {
         "Impetus R1 mana cost (40) + tiny regen",
         731..=733,
     ));
-    s.observe(e).ability(Ab::IMPETUS).cooldown.assert_gt(0.s());
+    s.observe(e)
+        .ability(Ab::IMPETUS)
+        .cooldown
+        .assert_in(Interval::data("6 s from the shot", 5.9.s()..=6.s()));
     s.advance(1.s());
     s.observe_damage_since(m_miss, foe)
         .by_ability(Ab::IMPETUS)
@@ -175,7 +178,12 @@ fn enchantress_impetus_manual_windup_cancel_miss_and_autocast_silence() {
     s.observe_damage_since(m_sil, foe)
         .by_ability(Ab::IMPETUS)
         .assert_eq(0);
-    s.observe_damage_since(m_sil, foe).by_attack().assert_gt(0);
+    s.observe_damage_since(m_sil, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "one hit of 79..=89 through 6.9 armor",
+            55..=63,
+        ));
 }
 
 #[test]
@@ -202,7 +210,12 @@ fn enchantress_impetus_bkb_blocks_pure_damage() {
     s.observe_damage_since(m_bkb, foe)
         .by_ability(Ab::IMPETUS)
         .assert_eq(0);
-    s.observe_damage_since(m_bkb, foe).by_attack().assert_gt(0);
+    s.observe_damage_since(m_bkb, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "one hit of 79..=89 through 7 armor",
+            55..=63,
+        ));
 }
 
 #[test]

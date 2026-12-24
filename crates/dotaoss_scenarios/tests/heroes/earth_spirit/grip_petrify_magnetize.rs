@@ -158,7 +158,7 @@ fn geomagnetic_grip_refuses_duel_chronosphere_and_earthbind() {
             .level(6)
             .skills(&[(Ab::CHRONOSPHERE, 1)]),
         Seat::dire(HeroId::MEEPO)
-            .offset(460, -140)
+            .offset(630, -150)
             .level(6)
             .skills(&[(Ab::EARTHBIND, 1)]),
     ])

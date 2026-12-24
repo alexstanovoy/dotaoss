@@ -254,7 +254,10 @@ fn walrus_kick_linkens_blocks_and_lotus_reflects_opposite_direction() {
     s.observe(foe)
         .item("item_sphere")
         .cooldown
-        .assert_gt(10.s());
+        .assert_in(Interval::data(
+            "14 s less the 0.2 s since",
+            13.7.s()..=14.s(),
+        ));
     s.observe_damage_since(mark, foe)
         .by_ability(Ab::WALRUS_KICK)
         .assert_eq(0);

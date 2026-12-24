@@ -428,7 +428,10 @@ fn enchantress_sproink_shard_distance_disjoint_and_two_free_impetus_spears() {
     s.hero(e).cast_on(Ab::IMPETUS, foe1).until_cast();
     s.wait_for_damage_on(e, foe1, 1.5.s());
     s.hero(e).stop();
-    s.observe(e).ability(Ab::IMPETUS).cooldown.assert_gt(0.s());
+    s.observe(e)
+        .ability(Ab::IMPETUS)
+        .cooldown
+        .assert_in(Interval::data("6 s less its flight", 5.3.s()..=5.6.s()));
 
     let m_vs = s.checkpoint();
     let m_foe1 = s.checkpoint();
@@ -489,7 +492,12 @@ fn enchantress_sproink_unlearned_impetus_mana_and_cyclone_interrupt() {
     s.hero(e).cast(Ab::BUNNY_HOP).until_cast();
     s.observe(e).mana.assert_eq(771 - 60);
     s.advance(1.2.s());
-    s.observe_damage_since(m1, sd).by_attack().assert_gt(0);
+    s.observe_damage_since(m1, sd)
+        .by_attack()
+        .assert_in(Interval::data(
+            "one hit of 79..=89 through 6.3 armor",
+            57..=65,
+        ));
     s.observe_damage_since(m1, sd)
         .by_ability(Ab::IMPETUS)
         .assert_eq(0);
@@ -535,7 +543,7 @@ fn enchantress_sproink_castable_while_rooted() {
     s.observe(e)
         .ability(Ab::BUNNY_HOP)
         .cooldown
-        .assert_gt(0.s());
+        .assert_in(Interval::data("10 s from the hop", 9.9.s()..=10.s()));
 }
 
 #[test]
@@ -568,7 +576,12 @@ fn enchantress_little_friends_scepter_root_scaling_cap_and_self_attack() {
     s.hero(e).cast_on(Ab::LITTLE_FRIENDS, foe).until_cast();
     s.observe(c1).has_effect(Ef::LITTLE_FRIENDS).assert_true();
     s.wait_for_damage_on(e, foe, 2.s());
-    s.observe_damage_since(m_hit, foe).by_attack().assert_gt(0);
+    s.observe_damage_since(m_hit, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "one to three creep hits of 10..=12",
+            10..=36,
+        ));
 
     s.advance(3.2.s());
     s.observe(foe).rooted.assert_false();
@@ -631,7 +644,7 @@ fn enchantress_little_friends_gleipnir_radius_dispel_bkb_linkens_and_lotus() {
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.s());
+        .assert_in(Interval::data("14 s from the block", 13.8.s()..=14.s()));
     s.observe(foe).rooted.assert_false();
 
     // 2. Without Gleipnir: far_creep at 1230u NOT frenzied; root undispellable by Lotus Basic dispel.
@@ -704,7 +717,12 @@ fn enchantress_untouchable_rank_sweep_l25_talent_and_applied_on_attack_start() {
     s.hero(foe).attack(e);
     s.advance(1.5.s());
     s.hero(foe).stop();
-    s.observe_damage_since(m_r3, e).by_attack().assert_gt(0);
+    s.observe_damage_since(m_r3, e)
+        .by_attack()
+        .assert_in(Interval::data(
+            "one hit of 48..=54 through 12.6 armor",
+            27..=31,
+        ));
 
     s.advance(4.5.s());
     s.hero(e).talent(TalentSlot::of::<6>());
@@ -714,7 +732,12 @@ fn enchantress_untouchable_rank_sweep_l25_talent_and_applied_on_attack_start() {
     s.observe_damage_since(m_l25, e).by_attack().assert_eq(0);
     s.advance(1.6.s());
     s.hero(foe).stop();
-    s.observe_damage_since(m_l25, e).by_attack().assert_gt(0);
+    s.observe_damage_since(m_l25, e)
+        .by_attack()
+        .assert_in(Interval::data(
+            "one hit of 48..=54 through 12.6 armor",
+            27..=31,
+        ));
 }
 
 #[test]
@@ -840,5 +863,8 @@ fn dotaoss_bug_sproink_can_cast_while_enchantress_is_rooted() {
     s.observe(enchantress)
         .ability(Ab::BUNNY_HOP)
         .cooldown
-        .assert_gt(0.s());
+        .assert_in(Interval::data(
+            "10 s less the half second since",
+            9.4.s()..=9.6.s(),
+        ));
 }

@@ -99,7 +99,9 @@ fn bitter_chill_disabled_by_break_and_restored_after_break_ends() {
     let _ = s.hero(foe).attack(t);
     s.advance(4.0.s());
     s.hero(foe).stop();
-    s.observe_damage_since(mark_broken, t).total().assert_gt(70);
+    s.observe_damage_since(mark_broken, t)
+        .total()
+        .assert_in(Interval::data("three hits of 36..=41", 108..=123));
 
     // After Break ends and Pudge's attack cooldown resets, Bitter Chill slows Pudge to 1 hit in 4.0s.
     s.wait_status_end(t, Sf::BROKEN);
@@ -146,5 +148,5 @@ fn bitter_chill_attack_speed_slow_scales_with_level_and_blocked_by_bkb() {
     s.advance(3.5.s());
     s.hero(foe).stop();
     let dmg_bkb = s.observe_damage_since(mark_bkb, t).total();
-    dmg_bkb.assert_gt(100);
+    dmg_bkb.assert_in(Interval::data("two hits of 54..=62", 108..=124));
 }

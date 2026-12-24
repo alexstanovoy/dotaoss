@@ -5,7 +5,7 @@ use dotaoss_proto::{
     AbilityId as Ab, CreepTier, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, TickRate,
     UnitKind,
 };
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{ench_passive_vs, ench_vs, fx};
 
@@ -78,7 +78,12 @@ fn enchantress_enchant_bonus_attack_range_on_enchanted_ranged_creep() {
     let m1 = s.checkpoint();
     s.unit(ranged).attack(foe).until_hit_on(foe);
     s.unit(ranged).stop();
-    s.observe_damage_since(m1, foe).by_attack().assert_gt(0);
+    s.observe_damage_since(m1, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "one hit of 81..=85, creep against hero, through 3 armor",
+            47..=53,
+        ));
     // If +200 range applies, ranged creep stayed at ARENA_WEST+(0,120) (dist 641u < 700u) without walking!
     s.observe(ranged).pos.assert_eq(offset(ARENA_WEST, 0, 120));
 }
@@ -100,7 +105,10 @@ fn enchantress_enchant_hero_interactions_dispel_status_resist_bkb_linkens_and_lo
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.s());
+        .assert_in(Interval::data(
+            "14 s less the 0.1 s since",
+            13.8.s()..=14.s(),
+        ));
 
     // 2. Status Resistance (Sange & Yasha 20%): 5.0s R4 slow -> 4.0s (active at 3.7s, gone at 4.3s).
     s.hero(e).refresh_hero(true, true);
@@ -400,7 +408,10 @@ fn enchantress_hotd_and_overlord_creep_hero_siege_lock_and_drop() {
         .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, creep)
         .until_cast();
     s.advance(100.ms());
-    s.observe(e).xp.assert_gt(0);
+    s.observe(e).xp.assert_in(Interval::data(
+        "a melee creep's bounty, a point of rounding",
+        27..=30,
+    ));
 
     s.hero(e).refresh_hero(true, true);
     s.hero(foe).attack(creep).until_hit_on(creep);
@@ -409,7 +420,7 @@ fn enchantress_hotd_and_overlord_creep_hero_siege_lock_and_drop() {
     s.observe(e)
         .item(ItemId::HELM_OF_THE_DOMINATOR)
         .cooldown
-        .assert_gt(0.s());
+        .assert_in(Interval::data("3 s less the 0.1 s since", 2.8.s()..=3.s()));
     s.observe(e)
         .item(ItemId::HELM_OF_THE_OVERLORD)
         .cooldown

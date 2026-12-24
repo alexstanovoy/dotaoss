@@ -127,7 +127,10 @@ fn kotl_solar_bind_mr_reduction_l20l_distance_slow_dispel_linkens_lotus_bkb_and_
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data(
+            "14 s less the 0.1 s since",
+            13.8.s()..=14.s(),
+        ));
     s.observe(kotl).ability(Ab::SOLAR_BIND).charges.assert_eq(1);
 
     // 2. Move Linken's (and its stats) to the backpack; the 2nd charge lands immediately (0s CD between

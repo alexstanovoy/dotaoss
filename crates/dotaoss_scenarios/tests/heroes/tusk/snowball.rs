@@ -164,7 +164,10 @@ fn snowball_allows_casting_tag_team_while_inside() {
     s.observe(t)
         .ability(Ab::TAG_TEAM)
         .cooldown
-        .assert_gt(14.s());
+        .assert_in(Interval::data(
+            "15 s less the 0.15 s since",
+            14.7.s()..=15.s(),
+        ));
 }
 
 /// Live Dota 7.42a (build 7029): Tusk can cast Ice Shards (point target, 0.1s cast point) from
@@ -187,7 +190,10 @@ fn snowball_allows_casting_ice_shards_while_inside() {
     s.observe(t)
         .ability(Ab::ICE_SHARDS)
         .cooldown
-        .assert_gt(13.s());
+        .assert_in(Interval::data(
+            "14 s less the 0.3 s since the shards",
+            13.6.s()..=14.s(),
+        ));
 }
 
 #[test]
@@ -258,14 +264,20 @@ fn snowball_linkens_blocks_on_cast() {
     s.observe(primary)
         .item("item_sphere")
         .cooldown
-        .assert_gt(10.s());
+        .assert_in(Interval::data(
+            "14 s less the 0.1 s since",
+            13.8.s()..=14.s(),
+        ));
     s.observe(t)
         .has_effect(Ef::TUSK_SNOWBALL_MOVEMENT)
         .assert_false();
     s.observe(t)
         .ability(Ab::SNOWBALL)
         .cooldown
-        .assert_gt(13.s());
+        .assert_in(Interval::data(
+            "15 s less the 0.1 s since",
+            14.8.s()..=15.s(),
+        ));
     s.observe_damage_since(mark, mid_foe).total().assert_eq(0);
     s.observe_damage_since(mark, primary).total().assert_eq(0);
 }

@@ -1474,11 +1474,20 @@ fn clinkz_cross_mechanics_refresher_backpack_and_aegis() {
     s.hero(c).stop();
     s.hero(c).cast(Ab::SKELETON_WALK).until_cast();
     s.advance(0.75.s());
-    s.observe(c).ability(Ab::STRAFE).cooldown.assert_gt(5.s());
+    s.observe(c)
+        .ability(Ab::STRAFE)
+        .cooldown
+        .assert_in(Interval::data(
+            "15 s less the second since",
+            13.8.s()..=14.1.s(),
+        ));
     s.observe(c)
         .ability(Ab::BURNING_BARRAGE)
         .cooldown
-        .assert_gt(5.s());
+        .assert_in(Interval::data(
+            "17 s less the 0.8 s since",
+            16.0.s()..=16.3.s(),
+        ));
     s.hero(c).use_item("item_refresher").until_cast();
     s.observe(c).ability(Ab::STRAFE).cooldown.assert_eq(0.s());
     s.observe(c)

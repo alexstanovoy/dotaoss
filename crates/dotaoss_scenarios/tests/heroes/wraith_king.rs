@@ -1099,5 +1099,8 @@ fn bone_guard_skeleton_seeks_visible_enemy_beyond_base_acquisition_range() {
     // At 700u (> 300u base acquisition and > old hardcoded 600u): Bone Guard AI chases & attacks.
     let m = s.checkpoint();
     s.advance(3.2.s());
-    s.observe_damage_since(m, axe).assert_gt(0);
+    s.observe_damage_since(m, axe).assert_in(Interval::data(
+        "2 or 3 skeleton hits of 16..=20 through 3 armor",
+        32..=60,
+    ));
 }

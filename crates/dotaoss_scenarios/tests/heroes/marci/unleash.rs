@@ -226,7 +226,7 @@ fn marci_unleash_scepter_cd_basic_dispel_ability_cast_pulse_silence_and_octarine
     s.observe(foe).silenced.assert_true();
     s.observe_damage_since(m_cast, foe)
         .by_ability(Ab::MARCI_UNLEASH)
-        .assert_ge(90);
+        .assert_in(Interval::data("one pulse, live 107", 106..=108));
 
     // Silence lasts 1.0s (gone by 1.3s).
     s.advance(1.3.s());
