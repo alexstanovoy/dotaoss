@@ -282,7 +282,6 @@ fn lies_dormant(name: &str) -> bool {
     matches!(
         name,
         "modifier_grimstroke_soul_chain"
-            | "modifier_hoodwink_bushwhack_trap"
             | "modifier_marci_unleash_flurry"
             | "modifier_oracle_prognosticate"
             | "modifier_terrorblade_dark_unity"
@@ -2541,8 +2540,9 @@ mod tests {
         for (name, active, holds) in [
             ("modifier_tango_heal", false, true),
             ("modifier_monkey_king_transform", false, true),
-            ("modifier_hoodwink_bushwhack_trap", false, false),
-            ("modifier_hoodwink_bushwhack_trap", true, true),
+            ("modifier_hoodwink_bushwhack_trap", false, true),
+            ("modifier_grimstroke_soul_chain", false, false),
+            ("modifier_grimstroke_soul_chain", true, true),
         ] {
             let mut mod_payload = Vec::new();
             field_varint(1, 1, &mut mod_payload); // entry_type = ACTIVE (1)

@@ -454,6 +454,7 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_black_king_bar_immune",
     ),
     ("modifier_invoker_cold_snap_freeze", "modifier_stunned"),
+    ("modifier_pangolier_swashbuckle_stunned", "modifier_stunned"),
     ("modifier_dark_troll_warlord_ensnare", "modifier_rooted"),
     (
         "modifier_dawnbreaker_solar_guardian_landing_stun",
@@ -753,6 +754,7 @@ mod tests {
                 dotaoss_core::ITEM_DEBUFF_IMMUNITY_EFFECT,
             ),
             ("modifier_invoker_cold_snap_freeze", EffectId::STUNNED),
+            ("modifier_pangolier_swashbuckle_stunned", EffectId::STUNNED),
             ("modifier_dark_troll_warlord_ensnare", EffectId::ROOTED),
             (
                 "modifier_dawnbreaker_solar_guardian_landing_stun",
