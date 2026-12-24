@@ -2299,6 +2299,7 @@ const HAND_LISTED: &[&str] = &[
     "modifier_satyr_trickster_purge",
     "modifier_troll_warlord_berserkers_rage",
     "modifier_enchantress_enchant_intrinsic_aura",
+    "modifier_hoodwink_hunters_mark",
     "modifier_drow_ranger_multishot",
     "modifier_treant_super_bloom",
     "modifier_phoenix_sun_ray",
@@ -3438,6 +3439,7 @@ impl ActiveStats {
             drow_ranger::data::DROW_RANGER_MULTISHOT_V as MULTISHOT,
             elder_titan::data::ELDER_TITAN_NATURAL_ORDER_V as NATURAL_ORDER,
             enchantress::data::ENCHANTRESS_ENCHANT_V as ENCHANT,
+            hoodwink::data::HOODWINK_HUNTERS_BOOMERANG_V as BOOMERANG,
             largo::data::LARGO_SONG_DOUBLE_TIME_V as DOUBLE_TIME,
             life_stealer::data::LIFE_STEALER_OPEN_WOUNDS_V as OPEN_WOUNDS,
             lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL,
@@ -3768,6 +3770,10 @@ impl ActiveStats {
                     value(&ENCHANT.bonus_attackspeed, AbilityId::ENCHANT).trunc() as i16;
                 delta.armor_tenths =
                     (value(&ENCHANT.bonus_armor, AbilityId::ENCHANT).trunc() * 10) as i16;
+            }
+            "modifier_hoodwink_hunters_mark" => {
+                let slow = value(&BOOMERANG.slow_pct, AbilityId::HOODWINK_HUNTERS_BOOMERANG);
+                delta.move_speed_bp = slow.trunc() * -100;
             }
             "modifier_drow_ranger_multishot" => {
                 delta.move_speed_bp =
@@ -7263,7 +7269,7 @@ mod tests {
     }
 
     #[test]
-    fn plasma_field_upheaval_and_a_spread_plague_slow_as_they_tell() {
+    fn plasma_field_upheaval_a_plague_and_a_hunters_mark_slow_as_they_tell() {
         let plasma = worn_by_itself("modifier_razor_plasma_field_slow", 4, 24);
         assert_eq!(pace_kept(false, &[plasma]), 760);
         let upheaval = StatModifier {
@@ -7273,6 +7279,8 @@ mod tests {
         assert_eq!(pace_kept(false, &[upheaval]), 580);
         let plague = worn_by_itself("modifier_venomancer_noxious_plague_secondary", 1, 0);
         assert_eq!(pace_kept(false, &[plague]), 500);
+        let marked = worn_by_itself("modifier_hoodwink_hunters_mark", 1, 0);
+        assert_eq!(pace_kept(false, &[marked]), 750);
     }
 
     #[test]

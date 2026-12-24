@@ -603,6 +603,46 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
     ),
     ("modifier_undying_bite_zombie", "modifier_undying_bite"),
     (
+        "modifier_meepo_fling_held",
+        "modifier_meepo_divided_we_stand_carried",
+    ),
+    (
+        "modifier_meepo_fling_held_caster",
+        "modifier_meepo_divided_we_stand_carrier",
+    ),
+    (
+        "modifier_meepo_fling_slow",
+        "modifier_meepo_fling_release_slow",
+    ),
+    (
+        "modifier_tiny_toss_land_debuff",
+        "modifier_tiny_grow_land_slow",
+    ),
+    (
+        "modifier_hoodwink_hunters_mark",
+        "modifier_hoodwink_boomerang_mark",
+    ),
+    (
+        "modifier_naga_siren_mirror_image",
+        "modifier_naga_siren_mirror_image_invuln",
+    ),
+    (
+        "modifier_drow_ranger_glacier_hilltop",
+        "modifier_drow_ranger_glacier_hilltop_buff",
+    ),
+    (
+        "modifier_grimstroke_scepter_buff",
+        "modifier_grimstroke_dark_portrait_buff",
+    ),
+    (
+        "modifier_earth_spirit_magnetize_hero_self_buff",
+        "modifier_earth_spirit_magnetize_self",
+    ),
+    (
+        "modifier_mars_arena_of_blood_buff",
+        "modifier_mars_arena_of_blood_regen",
+    ),
+    (
         "modifier_mana_draught_regeneration",
         "modifier_item_mana_draught_regeneration",
     ),
@@ -624,6 +664,46 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effects_that_dota_names_otherwise_are_known_by_its_name() {
+        for (name, effect) in [
+            ("modifier_undying_bite_zombie", EffectId::UNDYING_BITE),
+            ("modifier_meepo_fling_held", EffectId::FLING_CARRIED),
+            ("modifier_meepo_fling_held_caster", EffectId::FLING_CARRIER),
+            ("modifier_meepo_fling_slow", EffectId::FLING_SLOW),
+            (
+                "modifier_tiny_toss_land_debuff",
+                EffectId::TINY_GROW_LAND_SLOW,
+            ),
+            (
+                "modifier_hoodwink_hunters_mark",
+                EffectId::HOODWINK_BOOMERANG_MARK,
+            ),
+            (
+                "modifier_naga_siren_mirror_image",
+                EffectId::MIRROR_IMAGE_INVULN,
+            ),
+            (
+                "modifier_drow_ranger_glacier_hilltop",
+                EffectId::GLACIER_HILLTOP,
+            ),
+            (
+                "modifier_grimstroke_scepter_buff",
+                EffectId::DARK_PORTRAIT_BUFF,
+            ),
+            (
+                "modifier_earth_spirit_magnetize_hero_self_buff",
+                EffectId::EARTH_SPIRIT_MAGNETIZE_SELF,
+            ),
+            (
+                "modifier_mars_arena_of_blood_buff",
+                EffectId::MARS_ARENA_REGEN,
+            ),
+        ] {
+            assert_eq!(catalogue().effect_by_key(name), Some(effect), "{name}");
+        }
+    }
 
     #[test]
     fn catalogue_aliases_never_clobber_canonical_effects_and_map_742a_combat_modifiers() {
