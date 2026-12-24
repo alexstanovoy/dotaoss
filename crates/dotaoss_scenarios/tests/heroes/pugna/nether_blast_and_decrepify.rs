@@ -167,7 +167,7 @@ fn pugna_decrepify_rank_sweep_enemy_ally_heal_amp_dispel_sr_linkens_lotus_bkb_l1
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data("14s, just begun", 13.8.s()..=14.s()));
     s.hero(foe)
         .drop_item(ItemId::LINKENS_SPHERE, arena_east(450));
     s.advance(100.ms());

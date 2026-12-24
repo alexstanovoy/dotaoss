@@ -237,3 +237,71 @@ fn omnislash_lotus_orb_both_heroes_enter_omnislash() {
     s.observe(foe).has_effect(Ef::OMNISLASH).assert_true();
     s.observe(j).has_effect(Ef::OMNISLASH).assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: Omnislash's time between strikes is cut down to whole ticks, where Dota rounds it up: 11 strikes for 10 (live act 958; dotaoss 1062)"]
+fn omnislash_rounds_the_time_between_strikes_up_to_whole_ticks() {
+    // Dota 7029 strikes once every 1.4 / 1.4 / attack speed, and a started tick counts whole.
+    // At 286 attack speed that is 10.49 ticks, so 11: strikes at 0, 11, ... 99 of the 105 ticks
+    // rank 3 lasts, 10 of them. Cut down to 10 ticks they are 11.
+    // Break keeps Bladeform from adding Agility, and a ranged target blocks no damage, so every
+    // strike deals the same but for the 2 points of Juggernaut's damage spread.
+    let (mut s, [jugg, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JUGGERNAUT)
+            .level(20)
+            .learn(Ab::OMNISLASH, 3)
+            .item("item_hyperstone"),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .level(20)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(jugg).break_passives(20.s());
+    s.advance(100.ms());
+
+    let start = s.checkpoint();
+    s.hero(jugg)
+        .cast_on(Ab::OMNISLASH, foe)
+        .until_effect(jugg, Ef::OMNISLASH);
+    // Control: both strike for the same 3.5 seconds.
+    s.advance(3.3.s());
+    s.observe(jugg).has_effect(Ef::OMNISLASH).assert_true();
+    s.advance(400.ms());
+    s.observe(jugg).has_effect(Ef::OMNISLASH).assert_false();
+    s.observe_damage_since(start, foe).assert_in(Interval::data(
+        "10 strikes of 95..=98 (live act 956..960)",
+        950..=980,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Omnislash's strikes are told as plain attacks, where Dota names Omnislash as what dealt the damage (live act 0 by attack; dotaoss 869 by attack)"]
+fn omnislash_strikes_count_as_omnislash() {
+    // Dota 7029: `entindex_inflictor` of every strike is `juggernaut_omni_slash`.
+    let (mut s, [jugg, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JUGGERNAUT)
+            .level(20)
+            .learn(Ab::OMNISLASH, 3),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .level(20)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(jugg).break_passives(20.s());
+    s.advance(100.ms());
+    let start = s.checkpoint();
+    s.hero(jugg)
+        .cast_on(Ab::OMNISLASH, foe)
+        .until_effect(jugg, Ef::OMNISLASH);
+    s.wait_effect_end(jugg, Ef::OMNISLASH);
+    // Control: the strikes land.
+    s.observe_damage_since(start, foe).assert_in(Interval::data(
+        "9 strikes of 95..=98 (live act 861..862)",
+        855..=882,
+    ));
+    s.observe_damage_since(start, foe).by_attack().assert_eq(0);
+}

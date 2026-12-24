@@ -70,7 +70,7 @@ fn nothl_projection_soul_waits_on_the_town_portal_scroll_its_body_read() {
     s.hero(dazzle).stop();
     s.advance(100.ms());
     let owed = s.observe(dazzle).item(SCROLL).cooldown;
-    owed.assert_gt(60.s());
+    owed.assert_in(Interval::data("80s, used 0.4s ago", 79.5.s()..=79.8.s()));
     let soul = project(&mut s, dazzle);
     s.observe(soul)
         .item(SCROLL)
@@ -95,7 +95,7 @@ fn nothl_projection_return_leaves_the_scroll_and_the_cooldown_the_soul_used() {
     s.advance(3.4.s());
     s.observe(soul).item(SCROLL).charges.assert_eq(2);
     let owed = s.observe(soul).item(SCROLL).cooldown;
-    owed.assert_gt(60.s());
+    owed.assert_in(Interval::data("80s, used 3.4s ago", 76.5.s()..=76.8.s()));
     call_back(&mut s, soul, dazzle);
     s.observe(dazzle).item(SCROLL).charges.assert_eq(2);
     s.observe(dazzle)
@@ -352,7 +352,10 @@ fn nothl_projection_souls_refresher_orb_readies_the_soul_and_not_its_body() {
     s.observe(soul)
         .ability(Ab::SHALLOW_GRAVE)
         .cooldown
-        .assert_gt(10.s());
+        .assert_in(Interval::data(
+            "18s, less the soul's 1.2s and the orders' ticks",
+            16.4.s()..=16.8.s(),
+        ));
     s.unit(soul).use_item("item_refresher").until_cast();
     s.advance(100.ms());
     s.observe(soul)
@@ -394,7 +397,10 @@ fn nothl_projection_soul_stays_out_for_its_first_second_whatever_refresher_orb_r
             "dota-742a-7029-nothl-soul-turns-back-early-with-refresher",
             "live Dota 7029 has Refresher Orb ready End Projection within its first second",
         )
-        .assert_gt(300.ms());
+        .assert_in(Interval::data(
+            "1s, begun 0.2s ago and two orders' ticks",
+            700.ms()..=800.ms(),
+        ));
     s.advance(1.s());
     s.observe(soul)
         .ability(Ab::NOTHL_PROJECTION_END)
@@ -482,7 +488,10 @@ fn nothl_projection_souls_skull_basher_never_stuns() {
         }
         s.observe_damage_since(mark, axe)
             .by_attack()
-            .assert_gt(1000);
+            .assert_in(Interval::data(
+                "over ten hits; how fast is `nothl_projection_soul_attacks_with_the_speed_of_its_moon_shard`'s",
+                1000..=4400,
+            ));
         s.unit(soul).stop();
         call_back(&mut s, soul, dazzle);
     }
@@ -509,4 +518,38 @@ fn nothl_projection_leash_draws_harder_by_one_and_a_half_for_every_unit() {
         ),
     );
     s.observe(dazzle).pos.assert_eq(ARENA_WEST);
+}
+
+#[test]
+#[ignore = "pv3 RED: a soul goes out without its body's Moon Shard, where Dota's takes it along and attacks with its 140 speed (live act 524..530 damage; dotaoss 348)"]
+fn nothl_projection_soul_attacks_with_the_speed_of_its_moon_shard() {
+    // Dota 7029: the soul carries `modifier_item_moon_shard` and strikes every 1.7 / 3.15 s, six
+    // times in the three seconds that begin with a hit. Here it strikes every 1.7 / 1.75 s, four
+    // times. Lina is ranged: a melee hero blocks some of every other attack.
+    let (mut s, [dazzle, lina]) = TestServer::arena([
+        Seat::rad(HeroId::DAZZLE)
+            .level(25)
+            .learn(Ab::NOTHL_PROJECTION, 3)
+            .item("item_moon_shard"),
+        Seat::dire(HeroId::LINA)
+            .east(600)
+            .level(20)
+            .items([ItemId::HEART; 4]),
+    ])
+    .passive()
+    .build();
+    let soul = project(&mut s, dazzle);
+    let start = s.checkpoint();
+    s.unit(soul).attack(lina).until_hit_on(lina);
+    // Control: one hit of it is right.
+    s.observe_damage_since(start, lina)
+        .by_attack()
+        .assert_in(Interval::data(
+            "146..=152 against 11.73 armor, rounded up on live",
+            85..=90,
+        ));
+    s.advance(3.s());
+    s.observe_damage_since(start, lina)
+        .by_attack()
+        .assert_in(Interval::data("6 hits of them", 510..=540));
 }

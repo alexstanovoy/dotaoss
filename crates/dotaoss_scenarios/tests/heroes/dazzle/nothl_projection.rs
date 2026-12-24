@@ -232,14 +232,20 @@ fn nothl_projection_return_keeps_the_longer_cooldowns_and_the_heros_own_mana() {
     s.unit(soul).cast_on(Ab::POISON_TOUCH, axe).until_cast();
     s.advance(100.ms());
     // Its casts take from a pool of its own.
-    s.observe(soul).mana.assert_lt(mana.value());
+    s.observe(soul).mana.assert_in(Interval::data(
+        "what he had, less Poison Touch's 140, and 0.7s of regeneration",
+        (mana.value() - 140)..=(mana.value() - 135),
+    ));
     s.advance(0.8.s());
     s.unit(soul).cast(Ab::NOTHL_PROJECTION_END);
     s.advance(1.0.s());
 
     s.observe(dazzle).stunned.assert_false();
     s.observe(dazzle).pos.assert_eq(ARENA_WEST);
-    s.observe(dazzle).mana.assert_ge(mana.value());
+    s.observe(dazzle).mana.assert_in(Interval::data(
+        "what he had, and the 2.5s of regeneration since",
+        (mana.value() + 10)..=(mana.value() + 15),
+    ));
     s.observe(dazzle)
         .ability(Ab::POISON_TOUCH)
         .cooldown

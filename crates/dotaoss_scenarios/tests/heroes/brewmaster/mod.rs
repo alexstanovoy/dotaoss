@@ -997,3 +997,21 @@ fn dotaoss_bug_brewmaster_drunken_brawler_toggle_does_not_trigger_brewed_up() {
     // Dota 7.42a: 1x Storm stance (+10% MS = 341). DotaOSS triggers Brewed Up (3x = 403 MS).
     s.observe(brew).move_speed.assert_eq(Fixed::from_int(341));
 }
+
+#[test]
+#[ignore = "pv3 RED: the button of Liquid Courage shows no cooldown while it cannot trigger, where Dota's counts 15 seconds down (live act 14.9 s; dotaoss 0 s)"]
+fn liquid_courage_shows_the_cooldown_of_its_trigger() {
+    // Dota 7029: `GetCooldownTimeRemaining` is 14.8 at 0.2 s after the trigger.
+    let (mut s, [brew, foe]) = arena_passive([me().level(20), lina_at(600)]);
+    s.hero(foe).hit(brew, 450, Dk::Pure);
+    s.advance(200.ms());
+    // Control: it has triggered, with 30% more speed.
+    s.observe(brew).move_speed.assert_eq(Fixed::from_int(403));
+    s.observe(brew)
+        .ability(Ab::LIQUID_COURAGE)
+        .cooldown
+        .assert_in(Interval::data(
+            "15 s from the hit, at most 0.3 s ago",
+            14.7.s()..=15.s(),
+        ));
+}

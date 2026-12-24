@@ -351,3 +351,36 @@ fn dotaoss_bug_naga_siren_mirror_image_invuln_missing_disarmed() {
     obs.stunned.assert_true();
     obs.disarmed.assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: Mirror Image's illusions stand idle beside an enemy, where Dota's go and attack it (live act 240; dotaoss 0)"]
+fn mirror_image_illusions_attack_an_enemy_nearby_on_their_own() {
+    // Dota 7029: no order given, the three illusions reach Lion 500 units away and hit it first
+    // 1.6 s after they appear.
+    let (mut s, [naga, foe]) = TestServer::arena([
+        Seat::rad(HeroId::NAGA_SIREN)
+            .level(20)
+            .learn(Ab::MIRROR_IMAGE, 4)
+            .disarmed(),
+        Seat::dire(HeroId::LION)
+            .east(500)
+            .level(20)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+    let start = s.checkpoint();
+    s.hero(naga).cast(Ab::MIRROR_IMAGE).until_cast();
+    s.advance(1.s());
+    // Control: all three are out and may act.
+    for index in 0..3 {
+        let image = s.illusion(naga, index);
+        s.observe(image).stunned.assert_false();
+        s.observe(image).disarmed.assert_false();
+    }
+    s.advance(3.s());
+    s.observe_damage_since(start, foe).assert_in(Interval::data(
+        "3 illusions, 2 or 3 hits of 30 each (live act 240..270)",
+        180..=270,
+    ));
+}

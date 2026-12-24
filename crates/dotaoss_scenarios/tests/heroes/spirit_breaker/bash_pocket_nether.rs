@@ -178,8 +178,6 @@ fn spirit_breaker_standard_kit_never_bashes_with_skull_basher() {
 fn greater_bash_scepter_cascading_bash_hero_and_creep_collision() {
     // Aghanim's Scepter Greater Bash: knocked-back victim collides with enemy hero (100% GB dmg +
     // knockback + stun, victim takes +25% repeat GB dmg) and enemy creep (20% GB dmg).
-    // Note: dotaoss currently deals 93 (hero) / 26 (creep) instead of live 87 / 24 due to the
-    // bogus +17% GREATER_BASH_SPEED buff pinned in `greater_bash_does_not_grant_legacy_17_pct_speed_buff`.
     let (mut s, [sb, foe, behind_hero]) = TestServer::arena([
         Seat::rad(HeroId::SPIRIT_BREAKER)
             .level(18)
@@ -201,13 +199,12 @@ fn greater_bash_scepter_cascading_bash_hero_and_creep_collision() {
     s.wait_effect_end(foe, Ef::GREATER_BASH_KNOCKBACK);
     s.advance(100.ms());
 
-    // Sven collided: took Greater Bash damage (87 live / 93 dotaoss via legacy +17% GB speed RED)
-    // and was pushed west of east(80).
+    // Sven collided: took Greater Bash damage and was pushed west of east(80).
     s.observe_damage_since(m_hero, behind_hero)
         .by_ability(Ab::GREATER_BASH)
         .assert_in(Interval::data(
-            "Scepter cascading bash deals Greater Bash damage to collided hero (87 live; 93 dotaoss via legacy GB speed RED)",
-            86..=94,
+            "Scepter cascading bash deals Greater Bash damage to collided hero (live act 87)",
+            86..=88,
         ));
     s.observe(behind_hero).pos.assert_within(
         arena_east(-130),
@@ -220,8 +217,8 @@ fn greater_bash_scepter_cascading_bash_hero_and_creep_collision() {
     s.observe_damage_since(m_hero, foe)
         .by_ability(Ab::GREATER_BASH)
         .assert_in(Interval::data(
-            "Victim takes initial + 25% repeat Greater Bash damage on hero collision",
-            85..=120,
+            "Victim takes initial + 25% repeat Greater Bash damage on hero collision (live act 103)",
+            102..=104,
         ));
 
     // Wait 3.5s for speed buffs to expire, then test creep collision (20% of Greater Bash damage).
@@ -239,12 +236,12 @@ fn greater_bash_scepter_cascading_bash_hero_and_creep_collision() {
     s.hero(sb).stop();
     s.wait_effect_end(foe, Ef::GREATER_BASH_KNOCKBACK);
     s.advance(100.ms());
-    // 20% GB damage to 0% MR creep (23-24 live; 26 dotaoss via legacy +17% GB speed RED).
+    // 20% GB damage to 0% MR creep.
     s.observe_damage_since(m_creep, creep)
         .by_ability(Ab::GREATER_BASH)
         .assert_in(Interval::data(
-            "Scepter cascading bash deals 20% Greater Bash damage to collided creep (23..24 live; 26 dotaoss via legacy GB speed RED)",
-            22..=27,
+            "Scepter cascading bash deals 20% Greater Bash damage to collided creep (live act 24)",
+            23..=25,
         ));
 }
 
@@ -473,12 +470,13 @@ fn nether_strike_ranks_teleport_2x_scepter_3x_knockback_bkb_linkens_lotus_and_ro
     s.observe_damage_since(m1, foe)
         .by_ability(Ab::NETHER_STRIKE)
         .assert_eq(110);
-    // Teleported to far side (east of foe's starting east(200)).
+    // Teleported to far side (east of foe's starting east(200)). How far beyond him Dota puts him
+    // is `nether_strike_lands_clear_of_its_target`'s to hold.
     s.observe(sb).pos.assert_within(
-        arena_east(264),
+        arena_east(272),
         Interval::data(
-            "Nether Strike teleports SB to far side (+64u east)",
-            fx(0)..=fx(20),
+            "beyond the target, from hull to hull (48) to twice that (96)",
+            fx(0)..=fx(24),
         ),
     );
     s.wait_effect_end(foe, Ef::GREATER_BASH_KNOCKBACK);
@@ -654,4 +652,106 @@ fn nether_strike_kaya_and_sange_backpack_during_cast_point_spell_amp() {
     s.observe_damage_since(m_bp, foe)
         .by_ability(Ab::NETHER_STRIKE)
         .assert_eq(255);
+}
+
+#[test]
+#[ignore = "pv3 RED: Nether Strike lands 64 units behind its target, where Dota finds clear space and lands 83 behind it (live act 583; dotaoss 564)"]
+fn nether_strike_lands_clear_of_its_target() {
+    // Dota 7029 steps 64 units past the target and from there to the nearest clear space:
+    // from the west 500 -> 583, from the east 500 -> 417, and the same past Lina.
+    let (mut s, [sb, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(20)
+            .learn(Ab::NETHER_STRIKE, 3),
+        Seat::dire(HeroId::AXE).east(500).level(20),
+    ])
+    .passive()
+    .build();
+    let start = s.checkpoint();
+    s.hero(sb)
+        .cast_on(Ab::NETHER_STRIKE, foe)
+        .until_damage_on(foe);
+    // Control: the strike hits, and without Greater Bash its target stays where it was.
+    s.observe_damage_since(start, foe)
+        .by_ability(Ab::NETHER_STRIKE)
+        .assert_eq(242);
+    s.observe(foe).pos.assert_eq(arena_east(500));
+    s.observe(sb).pos.assert_within(
+        arena_east(583),
+        Interval::data("83 units past Axe", fx(0)..=fx(1)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: a hero bashed by another who is knocked into it passes the bash on to nobody, where Dota's goes on to the next one in reach (live act 85; dotaoss 0)"]
+fn cascading_bash_goes_on_from_the_hero_it_hit() {
+    // Dota 7029: Axe is driven west into Lina, and she into Lion 200 units from her in the same
+    // tick: 85 to Lion, and 21 to Lina for having hit him.
+    let (mut s, [sb, axe, lina, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(20)
+            .skills(&[(Ab::NETHER_STRIKE, 3), (Ab::GREATER_BASH, 4)])
+            .scepter(),
+        Seat::dire(HeroId::AXE).east(700).level(20),
+        Seat::dire(HeroId::LINA).east(450).level(20),
+        Seat::dire(HeroId::LION).east(250).level(20),
+    ])
+    .passive()
+    .build();
+    let start = s.checkpoint();
+    s.hero(sb)
+        .cast_on(Ab::NETHER_STRIKE, axe)
+        .until_damage_on(axe);
+    s.hero(sb).hold();
+    s.advance(1.s());
+    // Control: Axe hit Lina, 80 for the bash and a quarter more for that.
+    s.observe_damage_since(start, axe)
+        .by_ability(Ab::GREATER_BASH)
+        .assert_in(Interval::data("80 + 22", 101..=103));
+    s.observe(lina).stunned.assert_true();
+    s.observe_damage_since(start, lion)
+        .by_ability(Ab::GREATER_BASH)
+        .assert_in(Interval::data(
+            "36% of his speed, 8% up by the first bash (live act 85)",
+            84..=86,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: a knocked back hero bashes whose middle is within 185 units of its own, where Dota reaches to the hull, 24 farther (live act 77; dotaoss 0)"]
+fn cascading_bash_reaches_to_the_hull_of_who_stands_beside_the_way() {
+    // Dota 7029: Axe, driven past her, bashes Lina from 200 units beside his way and not from 215:
+    // `cascading_bashes_hero_hitbox` 185 and the 24 of her hull.
+    let (mut s, [sb, axe, lina]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(20)
+            .skills(&[(Ab::NETHER_STRIKE, 3), (Ab::GREATER_BASH, 4)])
+            .scepter(),
+        Seat::dire(HeroId::AXE).east(700).level(20),
+        Seat::dire(HeroId::LINA).offset(400, 175).level(20),
+    ])
+    .passive()
+    .build();
+    // Control: 175 beside his way she is bashed in both.
+    for beside in [175, 200] {
+        s.hero(sb).refresh_hero(true, true).at(arena_east(0));
+        s.hero(axe).refresh_hero(true, true).at(arena_east(700));
+        s.hero(lina)
+            .refresh_hero(true, true)
+            .at(arena_offset(400, beside));
+        s.advance(100.ms());
+        let start = s.checkpoint();
+        s.hero(sb)
+            .cast_on(Ab::NETHER_STRIKE, axe)
+            .until_damage_on(axe);
+        s.hero(sb).hold();
+        s.advance(1.s());
+        s.observe_damage_since(start, lina)
+            .by_ability(Ab::GREATER_BASH)
+            .assert_in(Interval::data(
+                "36% of his speed, 8% up by the first bash (live act 77)",
+                76..=78,
+            ));
+        s.advance(3.s());
+    }
 }

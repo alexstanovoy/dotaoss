@@ -210,3 +210,31 @@ fn time_lock_deals_bonus_damage_at_delayed_hit_not_immediately_on_bash() {
         75..=210,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Time Lock's second attack is told as a plain attack, where Dota names Time Lock as what dealt the damage (live act 0 by attack; dotaoss 100 by attack)"]
+fn time_locks_second_attack_counts_as_time_lock() {
+    // Dota 7029: `entindex_inflictor` of the attack 0.4 s after the lock is
+    // `faceless_void_time_lock`, as of the lock's own damage.
+    let (mut s, [void, foe]) = TestServer::arena([
+        Seat::rad(HeroId::FACELESS_VOID)
+            .level(20)
+            .skills(&[(Ab::TIME_WALK, 4), (Ab::TIME_LOCK, 1)])
+            .scepter(),
+        Seat::dire(HeroId::LINA).east(350).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let start = s.checkpoint();
+    s.hero(void)
+        .cast_on(Ab::TIME_WALK, arena_east(350))
+        .until_cast();
+    s.advance(1.2.s());
+    // Control: the lock's own damage and the attack are both there.
+    s.observe_damage_since(start, foe).assert_in(Interval::data(
+        "18 magical against 28% and an attack of 120..=126 against 3.5 armor (live act 113..117)",
+        112..=118,
+    ));
+    s.observe_damage_since(start, foe).by_attack().assert_eq(0);
+}

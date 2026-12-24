@@ -34,7 +34,10 @@ fn naga_siren_ensnare_rank_sweep_dispel_sr_linkens_lotus_disjoint_and_scepter_bk
     s.observe(kotl)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data(
+            "14s from the net's arrival, less than half a second ago",
+            13.5.s()..=14.s(),
+        ));
     s.hero(kotl)
         .drop_item(ItemId::LINKENS_SPHERE, arena_east(450));
     s.advance(100.ms());

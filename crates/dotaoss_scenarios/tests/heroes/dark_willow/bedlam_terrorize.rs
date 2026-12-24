@@ -492,3 +492,60 @@ fn bedlam_order_is_rejected_upfront_while_terrorize_wisp_flies() {
     // Last: a taken order fails this check with a hard stop in dotaoss.
     s.hero(d).try_cast(Ab::BEDLAM).expect_any_rejected();
 }
+
+#[test]
+#[ignore = "pv3 RED: Bedlam's wisp sets out east of Dark Willow and circles counter-clockwise, where Dota's sets out in the west and circles clockwise (live act 196; dotaoss 98)"]
+fn bedlams_wisp_circles_clockwise_from_the_west() {
+    // Dota 7029: whichever way she faces, the wisp is at 138 degrees by the first look after the
+    // cast, then at 90, 50 and -30: 8 degrees a tick, clockwise. An enemy 200 units to the east is
+    // within its 300 for the 4 hits it makes on its way over the north. Here it leaves him at once
+    // and is only back for a second hit after a whole round.
+    let (mut s, [willow, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_WILLOW)
+            .level(20)
+            .learn(Ab::TERRORIZE, 1),
+        Seat::dire(HeroId::AXE).east(80).level(20),
+    ])
+    .passive()
+    .build();
+    // Control: 80 units away he is within its reach all the way round, whoever goes which way.
+    let near = s.checkpoint();
+    s.hero(willow).cast(Ab::BEDLAM).until_cast();
+    s.advance(1300.ms());
+    s.observe_damage_since(near, foe)
+        .by(Ab::BEDLAM)
+        .assert_in(Interval::data("5 hits of 70 * 0.6895", 241..=245));
+    s.wait_effect_end(willow, Ef::DARK_WILLOW_BEDLAM);
+
+    s.hero(willow).refresh();
+    s.hero(foe).at(arena_east(200));
+    s.advance(200.ms());
+    let far = s.checkpoint();
+    s.hero(willow).cast(Ab::BEDLAM).until_cast();
+    s.advance(1300.ms());
+    s.observe_damage_since(far, foe)
+        .by(Ab::BEDLAM)
+        .assert_in(Interval::data("4 hits of 70 * 0.6895", 193..=196));
+}
+
+#[test]
+#[ignore = "pv3 RED: Bedlam first strikes a quarter second after the cast, where Dota's wisp strikes with it (live act 49; dotaoss 0)"]
+fn bedlams_first_strike_comes_with_the_cast() {
+    // Dota 7029: the wisp shoots as it sets out, and the bolt has hit by 0.2 s. Here an
+    // `attack_interval` of 0.25 s runs out first.
+    let (mut s, [willow, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_WILLOW)
+            .level(20)
+            .learn(Ab::TERRORIZE, 1),
+        Seat::dire(HeroId::AXE).east(80).level(20),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let start = s.checkpoint();
+    s.hero(willow).cast(Ab::BEDLAM).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(start, foe)
+        .by(Ab::BEDLAM)
+        .assert_in(Interval::data("1 hit of 70 * 0.6895", 48..=49));
+}

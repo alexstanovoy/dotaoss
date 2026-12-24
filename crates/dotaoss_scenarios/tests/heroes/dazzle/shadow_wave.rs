@@ -558,38 +558,48 @@ fn dazzle_shadow_wave_scepter_enemy_cast_damage_while_disarmed() {
 
 #[test]
 fn dazzle_shadow_wave_scepter_instant_attack_damage_counts_as_shadow_wave() {
-    // Scepter Shadow Wave cast on Axe at 260u (outside Dazzle's own 185u wave radius: one wave hit) fires an instant attack.
+    // Scepter Shadow Wave cast on Lina at 260u (outside Dazzle's own 185u wave radius: one wave hit) fires an instant attack.
+    // She is ranged: a melee hero blocks 16 of every other attack.
     // Controls (same cast): the instant attack lands - it refreshes R2 Poison Touch and adds the
-    // per-attack slow (-16% -> -19% = 255.15 MS) - and wave + attack deal the same total to Axe at -1 armor after Weave:
-    // wave 154 + L10 Dazzle 90..=96 attack x 1.0566 = 95..=102 -> 249..=256.
+    // per-attack slow (-16% -> -19% = 234.9 MS) - and wave + attack deal their total to her.
     // The instant attack's damage is credited to Shadow Wave, not to a plain attack.
-    let (mut s, [dazzle, foe]) =
-        dazzle_vs_axe(10, &[(Ab::POISON_TOUCH, 2), (Ab::SHADOW_WAVE, 4)], 260);
-    s.hero(dazzle).item("item_ultimate_scepter");
-    s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
+    let (mut s, [dazzle, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAZZLE)
+            .level(10)
+            .skills(&[(Ab::POISON_TOUCH, 2), (Ab::SHADOW_WAVE, 4)])
+            .item("item_ultimate_scepter")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(260)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
     s.advance(100.ms());
     s.hero(dazzle)
         .cast_on(Ab::POISON_TOUCH, foe)
         .until_effect(foe, Ef::POISON_TOUCH);
     s.observe(foe)
         .move_speed
-        .assert_eq(Fixed::from_ratio(315 * 84, 100));
+        .assert_eq(Fixed::from_ratio(290 * 84, 100));
 
     let m = s.checkpoint();
     s.hero(dazzle).cast_on(Ab::SHADOW_WAVE, foe).until_cast();
     s.advance(450.ms());
     s.observe(foe)
         .move_speed
-        .assert_eq(Fixed::from_ratio(315 * 81, 100));
+        .assert_eq(Fixed::from_ratio(290 * 81, 100));
     s.observe_damage_since(m, foe).assert_in(Interval::data(
-        "Control: wave 154 + instant attack 95..=102 at -1 armor (live act 254)",
-        249..=256,
+        "Control: (wave 145 + instant attack 90..=96) x 1.0291 at -0.5 armor, each rounded up",
+        242..=249,
     ));
     s.observe_damage_since(m, foe).by_attack().assert_eq(0);
     s.observe_damage_since(m, foe)
         .by_ability(Ab::SHADOW_WAVE)
         .assert_in(Interval::data(
-            "Shadow Wave damage incl. the instant attack: 154 + 95..=102 (live act 254)",
-            249..=256,
+            "Shadow Wave damage incl. the instant attack (live act 243..246)",
+            242..=249,
         ));
 }

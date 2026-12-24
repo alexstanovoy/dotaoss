@@ -206,6 +206,20 @@ fn charge_of_darkness_ranks_ramp_timeline_path_bash_retarget_banish_talents_and_
     s.hero(sb).stop();
     s.advance(150.ms());
 
+    // Root (CM Frostbite) cancels active Charge. She stands beside the path, out of the bash's 275:
+    // charged herself she is bashed before her spell, and the Charge ends by arriving.
+    s.hero(sb).refresh().at(arena_east(0));
+    s.hero(foe).refresh().at(arena_east(1550));
+    s.hero(cm).refresh().at(arena_offset(0, 400));
+    s.advance(100.ms());
+    s.hero(sb)
+        .cast_on(Ab::CHARGE_OF_DARKNESS, foe)
+        .until_effect(sb, Ef::CHARGE_OF_DARKNESS);
+    s.hero(cm).cast_on(Ab::FROSTBITE, sb).until_cast();
+    s.wait_effect_end(sb, Ef::CHARGE_OF_DARKNESS);
+    s.observe(sb).rooted.assert_true();
+    s.wait_status_end(sb, Sf::ROOTED);
+
     // Brief Manta banish (0.1s out-of-world) on target keeps Charge active (run after target-by-seat casts
     // so live Manta illusions never disguise `foe` for subsequent seat-targeted casts).
     s.hero(sb).refresh().at(arena_east(0));
@@ -222,19 +236,10 @@ fn charge_of_darkness_ranks_ramp_timeline_path_bash_retarget_banish_talents_and_
     s.hero(sb).stop();
     s.advance(150.ms());
 
-    // Root (CM Frostbite) cancels active Charge and prevents casting Charge (use CM as target to avoid Manta disguise).
+    // Root blocks the cast (CM is the target, to avoid a Manta disguise).
     s.hero(sb).refresh().at(arena_east(0));
     s.hero(cm).refresh().at(arena_offset(0, 350));
     s.advance(100.ms());
-    s.hero(sb)
-        .cast_on(Ab::CHARGE_OF_DARKNESS, cm)
-        .until_effect(sb, Ef::CHARGE_OF_DARKNESS);
-    s.hero(cm).cast_on(Ab::FROSTBITE, sb).until_cast();
-    s.wait_effect_end(sb, Ef::CHARGE_OF_DARKNESS);
-    s.observe(sb).rooted.assert_true();
-
-    s.hero(sb).refresh();
-    s.hero(cm).refresh();
     s.hero(cm).cast_on(Ab::FROSTBITE, sb).until_cast();
     s.advance(100.ms());
     // Hard-stopping rejection check LAST.

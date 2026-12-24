@@ -122,7 +122,7 @@ fn bfury_combine_stats_cleave_hero_duplicate_and_width_boundary() {
 /// and `+5` ranged damage vs creeps; Break and Mute do not disable Battle Fury stats or cleave.
 #[test]
 fn bfury_ranged_and_illusion_no_cleave_quelling_bonus_and_break_mute() {
-    let (mut s, [melee, ranged, front, back, lycan]) = arena_facing([
+    let (mut s, [melee, ranged, front, back]) = arena_facing([
         Seat::rad(Hero::PUDGE)
             .item("item_bfury")
             .held()
@@ -134,12 +134,6 @@ fn bfury_ranged_and_illusion_no_cleave_quelling_bonus_and_break_mute() {
             .no_auto_attack(),
         Seat::dire(Hero::LINA).east(120).held().no_auto_attack(),
         Seat::dire(Hero::LINA).east(300).held().no_auto_attack(),
-        Seat::dire(Hero::LYCAN)
-            .offset(240, 300)
-            .level(1)
-            .learn(Ab::SUMMON_WOLVES, 1)
-            .held()
-            .no_auto_attack(),
     ]);
 
     // 1. Ranged hero with Battle Fury deals 0 cleave on `back` when hitting `front`.
@@ -169,38 +163,34 @@ fn bfury_ranged_and_illusion_no_cleave_quelling_bonus_and_break_mute() {
         ));
     s.advance(3.1.s());
 
-    // 3. Quelling bonus vs enemy creep (Lycan L1 wolf, 0 armor -> phys factor 1.0):
-    //    - Melee Pudge (70..76 + 50 BF + 10 Quell = 130..136).
-    //    - Ranged Lina (49..57 + 50 BF + 5 Quell = 104..112).
-    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
-    let wolf = s.summoned(lycan, Ab::SUMMON_WOLVES, "npc_dota_lycan_wolf1", 0);
-    let wolf1 = s.summoned(lycan, Ab::SUMMON_WOLVES, "npc_dota_lycan_wolf1", 1);
-    s.unit(wolf).at(offset(ARENA_WEST, 120, -140)).stop();
-    s.unit(wolf1).at(offset(ARENA_WEST, 800, 300)).stop();
+    // 3. Quelling bonus vs enemy lane creep (2 armor -> phys factor 0.89286):
+    //    - Melee Pudge (70..76 + 50 BF + 10 Quell = 130..136 -> 116..121).
+    //    - Ranged Lina (49..57 + 50 BF + 5 Quell = 104..112 -> 93..100).
+    let creep = s.spawn_demo_melee_creep(melee, Team::Dire, offset(ARENA_WEST, 120, -140));
     s.hero(melee).at(offset(ARENA_WEST, 0, -140));
     s.hero(ranged).at(offset(ARENA_WEST, -200, -140));
     s.advance(100.ms());
 
     let m_qm = s.checkpoint();
-    s.hero(melee).attack(wolf).until_hit_on(wolf);
+    s.hero(melee).attack(creep).until_hit_on(creep);
     s.hero(melee).stop();
     s.advance(100.ms());
-    s.observe_damage_since(m_qm, wolf)
+    s.observe_damage_since(m_qm, creep)
         .by_attack()
         .assert_in(Interval::data(
-            "Melee BF Quelling +10 vs 0-armor wolf (70..76 + 50 + 10 = 130..136)",
-            129..=137,
+            "Melee BF Quelling +10 vs 2-armor creep ((70..76 + 50 + 10) * 0.89286)",
+            116..=122,
         ));
 
     let m_qr = s.checkpoint();
-    s.hero(ranged).attack(wolf).until_hit_on(wolf);
+    s.hero(ranged).attack(creep).until_hit_on(creep);
     s.hero(ranged).stop();
     s.advance(100.ms());
-    s.observe_damage_since(m_qr, wolf)
+    s.observe_damage_since(m_qr, creep)
         .by_attack()
         .assert_in(Interval::data(
-            "Ranged BF Quelling +5 vs 0-armor wolf (49..57 + 50 + 5 = 104..112)",
-            104..=112,
+            "Ranged BF Quelling +5 vs 2-armor creep ((49..57 + 50 + 5) * 0.89286)",
+            92..=100,
         ));
 
     // 4. Manta illusion does NOT cleave and does NOT get +50 raw damage.

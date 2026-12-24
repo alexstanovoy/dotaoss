@@ -82,7 +82,10 @@ fn pugna_base_stats_growth_l10l_hp_and_oblivion_savant_channel_and_scepter_recas
         ));
     s.observe_damage_since(m_ch, foe)
         .by_ability(Ab::LIFE_DRAIN)
-        .assert_gt(200);
+        .assert_in(Interval::data(
+            "5 x 87.5 x 0.73, rounded up on live",
+            319..=320,
+        ));
     s.observe(foe)
         .has_effect(Ef::PUGNA_LIFE_DRAIN)
         .assert_true();
@@ -183,7 +186,8 @@ fn pugna_oblivion_savant_break_interaction_probe() {
 #[test]
 fn oblivion_savant_scepter_recasts_while_broken() {
     // Live Dota 7029: Break leaves Oblivion Savant alone, the charges of its Scepter included: a
-    // broken Pugna casts Nether Blast three times in a row, and the third starts its cooldown.
+    // broken Pugna casts Nether Blast three times in a row, and the third starts its cooldown
+    // (`savants_last_recast_starts_the_whole_cooldown`).
     let (mut s, [pugna, _foe]) = TestServer::arena([
         Seat::rad(HeroId::PUGNA)
             .level(18)
@@ -205,5 +209,43 @@ fn oblivion_savant_scepter_recasts_while_broken() {
     s.observe(pugna)
         .ability(Ab::NETHER_BLAST)
         .cooldown
-        .assert_gt(1.s());
+        .assert_in(Interval::data(
+            "5s from one of the three casts, 0.6s to 2.4s ago",
+            2.6.s()..=4.6.s(),
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: the cooldown Oblivion Savant's Scepter puts off runs from the first cast, where Dota's starts whole with the last (live act 5 s; dotaoss 3.33 s)"]
+fn savants_last_recast_starts_the_whole_cooldown() {
+    // Dota 7029: `GetCooldownTimeRemaining` is 0.25 after the first and the second cast, 5 after
+    // the third and 4.4 a little later. Here the third leaves 3.33.
+    let (mut s, [pugna, _]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .level(18)
+            .learn(Ab::NETHER_BLAST, 4)
+            .scepter(),
+        Seat::dire(HeroId::SVEN).east(900),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    for _ in 0..2 {
+        s.hero(pugna)
+            .cast_on(Ab::NETHER_BLAST, arena_east(350))
+            .until_cast();
+        // Control: the first two leave it ready but for the quarter second between two casts.
+        s.observe(pugna)
+            .ability(Ab::NETHER_BLAST)
+            .cooldown
+            .assert_in(Interval::data("0.25s and a tick", 200.ms()..=280.ms()));
+        s.advance(600.ms());
+    }
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_BLAST, arena_east(350))
+        .until_cast();
+    s.observe(pugna)
+        .ability(Ab::NETHER_BLAST)
+        .cooldown
+        .assert_in(Interval::data("5s, just begun", 4.8.s()..=5.s()));
 }

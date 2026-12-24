@@ -1156,3 +1156,31 @@ fn lvl_pain_counts_the_triggering_attack_once_at_dealt_damage() {
             25..=26,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: an enemy who steps out of the Scepter's reach stays doomed for up to a second, where Dota lets go within a tick or two (live act free; dotaoss doomed)"]
+fn scepter_doom_lets_go_of_an_enemy_who_leaves_its_reach() {
+    // Dota 7029: the aura renews a Doom of 0.05 s, so whoever leaves it is free at once and takes
+    // no second hit. Here it lays one of 1.07 s: he is silenced and broken for the rest of it and
+    // takes another 66.
+    let (mut s, [doom, foe, near]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(25)
+            .learn(Ab::DOOM, 3)
+            .scepter(),
+        Seat::dire(HeroId::AXE).east(250).level(20),
+        Seat::dire(HeroId::LINA).east(400).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(doom).cast_on(Ab::DOOM, foe).until_cast();
+    s.advance(300.ms());
+    // Control: within reach both are doomed.
+    s.observe(foe).has_effect(Ef::DOOM).assert_true();
+    s.observe(near).has_effect(Ef::DOOM).assert_true();
+    s.hero(near).at(arena_east(1100));
+    s.advance(200.ms());
+    // Control: the one it was cast on still is.
+    s.observe(foe).has_effect(Ef::DOOM).assert_true();
+    s.observe(near).has_effect(Ef::DOOM).assert_false();
+}

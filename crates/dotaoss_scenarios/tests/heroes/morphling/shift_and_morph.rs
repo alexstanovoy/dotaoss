@@ -1,6 +1,6 @@
 //! Attribute Shift (D/F) and Morph (R) + Scepter/Shard tests for Morphling.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;
@@ -55,7 +55,9 @@ fn morphling_attribute_shift_rates_hp_floor_mana_shard_stun_skadi_and_death_pers
     s.advance(3.5.s());
     // Floor at 1 STR -> max_hp = 200 + 20*1 = 220, hp >= 1!
     s.observe(morph).max_hp.assert_eq(220);
-    s.observe(morph).hp.assert_gt(0);
+    s.observe(morph)
+        .hp
+        .assert_in(Interval::data("1 and what a second regenerates", 1..=4));
     s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_AGI);
     s.advance(100.ms());
 
@@ -109,7 +111,7 @@ fn morphling_attribute_shift_rates_hp_floor_mana_shard_stun_skadi_and_death_pers
         780..=940,
     ));
     s.observe(morph).hp.assert_in(Interval::data(
-        "Skadi halves STR shift HP gain: 100 + ~160 = ~260 (not ~420)",
+        "Skadi halves STR shift HP gain: 100 + ~160 = ~260 (not ~420); the exact share is `attribute_shift_under_skadi_gives_eleven_health_a_point`'s",
         220..=305,
     ));
 
@@ -157,7 +159,7 @@ fn morphling_morph_rank_sweep_toggle_l10l_linkens_lotus_dispel_and_scepter_echoe
     s.observe(sven)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data("14s, just begun", 13.8.s()..=14.s()));
     s.hero(sven)
         .drop_item(ItemId::LINKENS_SPHERE, arena_east(400));
     s.advance(100.ms());
@@ -208,7 +210,7 @@ fn morphling_morph_rank_sweep_toggle_l10l_linkens_lotus_dispel_and_scepter_echoe
     s.observe(morph)
         .ability(Ab::STORM_BOLT)
         .cooldown
-        .assert_gt(10.s());
+        .assert_in(Interval::data("12s, just begun", 11.8.s()..=12.s()));
     s.hero(morph).cast(Ab::MORPH_REPLICATE).until_cast();
     s.observe(morph)
         .ability(Ab::MORPH_REPLICATE)
@@ -449,7 +451,7 @@ fn skills_edges_morph_toggling_keeps_copied_spell_cooldowns() {
     s.observe(morph)
         .ability(Ab::WARCRY)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data("36s, just begun", 35.8.s()..=36.s()));
     s.hero(morph)
         .try_cast(Ab::MORPH_REPLICATE)
         .expect_accepted();
@@ -461,7 +463,10 @@ fn skills_edges_morph_toggling_keeps_copied_spell_cooldowns() {
     s.observe(morph)
         .ability(Ab::WARCRY)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data(
+            "36s less the 2s between two toggles and the orders' ticks",
+            33.5.s()..=34.s(),
+        ));
 }
 
 /// Morph refuses an allied hero in Dota 7.42a build 6997.
@@ -487,5 +492,93 @@ fn dotaoss_bug_morph_refuses_allied_hero() {
         .try_cast_on(Ab::MORPH, axe)
         .allow_rejected();
     s.advance(800.ms());
-    s.observe(morphling).mana.assert_ge(200);
+    s.observe(morphling).mana.assert_in(Interval::data(
+        "200, unspent, and 0.8s of regeneration",
+        200..=203,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Morphling in Razor's form gets nothing from the copied Unstable Current, where Dota gives it 1% speed a level (live act 356.304; dotaoss 296.92)"]
+fn morph_copies_razors_unstable_current() {
+    // Dota 7029: `modifier_razor_unstable_current` on the morphed Morphling, 356.3 speed at level
+    // 20 against 296.92 without the innate's 20%.
+    let (mut s, [morph, razor]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING).level(20).learn(Ab::MORPH, 3),
+        Seat::dire(HeroId::RAZOR)
+            .east(500)
+            .level(20)
+            .learn(Ab::PLASMA_FIELD, 2),
+    ])
+    .passive()
+    .build();
+    s.hero(morph)
+        .cast_on(Ab::MORPH, razor)
+        .until_effect(morph, Ef::MORPH);
+    s.advance(200.ms());
+    // Control: the learned spell is copied at its rank.
+    s.observe(morph)
+        .ability(Ab::PLASMA_FIELD)
+        .level
+        .assert_eq(2);
+    s.observe(morph).move_speed.assert_in(Interval::data(
+        "296.92 * 1.20",
+        Fixed::from_ratio(35629, 100)..=Fixed::from_ratio(35632, 100),
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Morphling in Axe's form gets nothing from the copied One Man Army, where Dota gives it Strength from armor (live act 1760; dotaoss 1580)"]
+fn morph_copies_axes_one_man_army() {
+    // Dota 7029: `modifier_axe_one_man_army` on the morphed Morphling, 78.1 Strength against 69.2,
+    // so 1760 health against 1580.
+    let (mut s, [morph, axe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING).level(20).learn(Ab::MORPH, 3),
+        Seat::dire(HeroId::AXE)
+            .east(500)
+            .level(20)
+            .learn(Ab::BATTLE_HUNGER, 2),
+    ])
+    .passive()
+    .build();
+    s.observe(morph).max_hp.assert_eq(1580);
+    s.hero(morph)
+        .cast_on(Ab::MORPH, axe)
+        .until_effect(morph, Ef::MORPH);
+    // One Man Army works again 0.3 s after no ally is near.
+    s.advance(1.s());
+    // Control: the learned spell is copied at its rank.
+    s.observe(morph)
+        .ability(Ab::BATTLE_HUNGER)
+        .level
+        .assert_eq(2);
+    s.observe(morph).max_hp.assert_eq(1760);
+}
+
+#[test]
+#[ignore = "pv3 RED: a point shifted to strength under Skadi heals 10, where Dota's heals 11 (live act 288; dotaoss 274)"]
+fn attribute_shift_under_skadi_gives_eleven_health_a_point() {
+    // Dota 7029: 42, 87, 132 and 188 health gained after each quarter of a second, 11 a point and
+    // the halved regeneration. Here it is 41, 82, 123 and 174.
+    let (mut s, [morph, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(20)
+            .learn(Ab::ATTRIBUTE_SHIFT_AGI, 4),
+        Seat::dire(HeroId::SVEN).east(120).item(ItemId::SKADI),
+    ])
+    .passive()
+    .build();
+    s.hero(foe).attack(morph).until_hit_on(morph);
+    s.hero(foe).stop();
+    s.set_hp(morph, 100);
+    s.set_mana(morph, 300);
+    s.observe(morph).max_hp.assert_eq(1580);
+    s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_STR);
+    s.advance(1060.ms());
+    // Control: 17 points went over in both.
+    s.observe(morph).max_hp.assert_eq(1920);
+    s.observe(morph).hp.assert_in(Interval::data(
+        "100 + 17 x 11 and a second of halved regeneration (live act 288)",
+        287..=291,
+    ));
 }

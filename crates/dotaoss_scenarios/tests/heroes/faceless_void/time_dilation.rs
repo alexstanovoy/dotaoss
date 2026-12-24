@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{fv_passive_vs, fx};
@@ -95,7 +95,7 @@ fn time_dilation_rank_sweep_mana_cd_duration_slow_cd_slow_and_dot() {
 fn time_dilation_live_cds_cd_slow_l10r_shard_fading_chrono_pause_dispel_recast_and_gleipnir() {
     // 1. Live CD tracking (0 CDs -> 1 stack; casting spell mid-debuff increases DoT)
     //    + L10R TalentSlot::of::<1>() (+6 dmg/stack -> 18 at R4)
-    //    + Shard (+5% slow / +13 AS slow, fading self-buff: +20 AS at start -> +10 at midpoint -> 0 at end)
+    //    + Shard (+5% slow / +13 AS slow, self-buff)
     //    + Chronosphere pauses BOTH enemy debuff AND Shard self-buff duration while DoT still ticks!
     let (mut s, [fv, lina]) = TestServer::arena([
         Seat::rad(HeroId::FACELESS_VOID)
@@ -289,4 +289,33 @@ fn time_dilation_recast_stacks_slow_and_hits_creeps_and_bkb_reduced() {
             "BKB Pudge takes 60%-reduced Time Dilation DoT (~8)",
             6..=12,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: the speed Time Dilation's Shard buff gives fades away over its nine seconds, where Dota's stays whole to the end (live act 336; dotaoss 303)"]
+fn time_dilations_shard_buff_keeps_its_speed_to_the_end() {
+    // Dota 7029: 300 * 1.12 = 336 from the cast to the last tick of the nine seconds. Here the
+    // buff wears off evenly, and after 8 seconds the move speed is down to 303.
+    let (mut s, [void, foe]) = TestServer::arena([
+        Seat::rad(HeroId::FACELESS_VOID)
+            .level(20)
+            .learn(Ab::TIME_DILATION, 4)
+            .shard(),
+        Seat::dire(HeroId::AXE).east(300),
+    ])
+    .passive()
+    .build();
+    s.observe(void).move_speed.assert_eq(fx(300));
+    s.hero(void)
+        .cast(Ab::TIME_DILATION)
+        .until_effect(foe, Ef::TIME_DILATION_SLOW);
+    s.advance(8.s());
+    // Control: the same cast still slows Axe by its whole 12% of 315.
+    s.observe(foe)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(2772, 10));
+    s.observe(void)
+        .has_effect(Ef::TIME_DILATION_SELFBUFF)
+        .assert_true();
+    s.observe(void).move_speed.assert_eq(fx(336));
 }

@@ -133,7 +133,10 @@ fn pugna_nether_ward_rank_sweep_zap_l25l_decrepify_bkb_lethal_before_cast_shard_
         .assert_eq(0);
     s.observe_damage_since(m_lethal, lion)
         .by_ability(Ab::NETHER_WARD)
-        .assert_gt(40);
+        .assert_in(Interval::data(
+            "the 50 he had left and what he regained before he cast (live act 83)",
+            50..=100,
+        ));
 }
 
 #[test]
@@ -219,15 +222,16 @@ fn pugna_life_drain_rank_sweep_enemy_ally_linkens_lotus_break_distance_l15l_l20r
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data("14s, just begun", 13.8.s()..=14.s()));
     s.hero(foe)
         .drop_item(ItemId::LINKENS_SPHERE, arena_east(450));
     s.advance(100.ms());
 
     // 2. Rank sweep R1..R3: mana 100/150/200, CD 7s, 1.1s drain damage & Pugna self heal!
     //    On L1 Sven (0.73x): R1 150 DPS (~110/s), R2 250 DPS (~182/s), R3 350 DPS (~255/s).
+    // In 1.1s it drains 4 times, a quarter of its second each, every hit rounded up on live.
     for (rank, mana_cost, exp_min, exp_max) in
-        [(1u8, 100, 95, 145), (2, 150, 165, 235), (3, 200, 235, 330)]
+        [(1u8, 100, 109, 112), (2, 150, 182, 184), (3, 200, 255, 256)]
     {
         if rank > 1 {
             s.hero(pugna).learn(Ab::LIFE_DRAIN, 1);
@@ -253,7 +257,10 @@ fn pugna_life_drain_rank_sweep_enemy_ally_linkens_lotus_break_distance_l15l_l20r
                 "Life Drain R1..R3 dmg over ~1.1s",
                 exp_min..=exp_max,
             ));
-        s.observe(pugna).hp.assert_gt(680);
+        s.observe(pugna).hp.assert_in(Interval::data(
+            "600, what was drained, and 1.1s of 6.7 regeneration",
+            (600 + exp_min + 6)..=(600 + exp_max + 9),
+        ));
     }
 
     // 3. L15L (`TalentSlot::of::<2>()` -3s -> 4s CD) + L20R (`TalentSlot::of::<5>()` +50 -> 400 DPS) + break distance (900u)!
@@ -292,7 +299,10 @@ fn pugna_life_drain_rank_sweep_enemy_ally_linkens_lotus_break_distance_l15l_l20r
     s.hero(pugna).stop();
     s.observe_damage_since(m_lot, pugna)
         .by_ability(Ab::LIFE_DRAIN)
-        .assert_gt(180);
+        .assert_in(Interval::data(
+            "reflected: 4 x 100 x 0.61 (live act 244)",
+            243..=245,
+        ));
     // Break foe's 10s reflected non-channeled Life Drain link by moving foe outside 900u!
     s.hero(foe).at(arena_east(1000)).hold();
     s.advance(400.ms());
@@ -316,7 +326,10 @@ fn pugna_life_drain_rank_sweep_enemy_ally_linkens_lotus_break_distance_l15l_l20r
     s.set_hp(ally, 500);
     s.advance(1.1.s());
     s.hero(pugna).stop();
-    s.observe(ally).hp.assert_gt(750);
+    s.observe(ally).hp.assert_in(Interval::data(
+        "500 + 4 x 100 + 1.1s of 32 regeneration (live act 936..940)",
+        933..=943,
+    ));
     s.observe(pugna).hp.assert_in(Interval::data(
         "Ally Life Drain transfers Pugna HP to ally (1340 -> ~1000..1150)",
         950..=1180,
@@ -332,7 +345,10 @@ fn pugna_life_drain_rank_sweep_enemy_ally_linkens_lotus_break_distance_l15l_l20r
     s.hero(pugna).stop();
     s.observe_damage_since(m_bkb, foe)
         .by_ability(Ab::LIFE_DRAIN)
-        .assert_gt(60);
+        .assert_in(Interval::data(
+            "4 x 100 x 0.73 x 0.4 through BKB, rounded up on live",
+            116..=120,
+        ));
 }
 
 #[test]

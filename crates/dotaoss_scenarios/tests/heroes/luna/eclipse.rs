@@ -150,13 +150,13 @@ fn eclipse_scepter_ally_ground_18_hit_cap_and_bkb() {
     s.hero(luna)
         .cast_on(Ab::ECLIPSE, arena_east(500))
         .until_cast();
-    s.advance(1.5.s());
-    // 5..6 beams * 83 = 415..498!
+    // Between the beam at 1.2s and the one at 1.5s.
+    s.advance(1350.ms());
     s.observe_damage_since(m_bkb, foe)
         .total()
         .assert_in(Interval::data(
-            "Scepter ground Eclipse vs BKB enemy over 1.5s (~415..498)",
-            405..=510,
+            "Scepter ground Eclipse vs BKB enemy: 5 beams of 83",
+            413..=417,
         ));
 }
 

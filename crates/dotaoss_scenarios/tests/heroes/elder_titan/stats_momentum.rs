@@ -239,7 +239,10 @@ fn elder_titan_momentum_gains_from_astral_spirit_haste_and_floors_at_zero_when_s
         .cast_on(Ab::VENOMOUS_GALE, arena_east(0))
         .until_cast();
     s.wait_effect(et, Ef::VENOMANCER_VENOMOUS_GALE);
-    s.observe(et).move_speed.assert_lt(fx(305));
+    s.observe(et).move_speed.assert_in(Interval::data(
+        "305 less 50%, a tick or two into its fading",
+        Fixed::from_ratio(1525, 10)..=Fixed::from_ratio(1532, 10),
+    ));
     s.observe(et).armor.assert_in(Interval::data(
         "Slowed below base MS gives 0 Momentum armor (still 32.2/6 = 5.3667)",
         Fixed::from_ratio(5365, 1000)..=Fixed::from_ratio(5368, 1000),

@@ -1,7 +1,9 @@
 //! Waveform (Q) and Adaptive Strike (W) tests for Morphling.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
+};
 
 use super::fx;
 
@@ -187,7 +189,10 @@ fn morphling_adaptive_strike_rank_sweep_agi_vs_str_l20r_sr_linkens_lotus_dispel_
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data(
+            "14s from the strike's arrival, less than 0.6s ago",
+            13.4.s()..=14.s(),
+        ));
     s.hero(foe)
         .drop_item(ItemId::LINKENS_SPHERE, arena_east(450));
     s.advance(100.ms());
@@ -260,7 +265,10 @@ fn morphling_adaptive_strike_rank_sweep_agi_vs_str_l20r_sr_linkens_lotus_dispel_
     s.advance(900.ms());
     s.observe_damage_since(m_ref, morph)
         .by_ability(Ab::ADAPTIVE_STRIKE)
-        .assert_gt(0);
+        .assert_in(Interval::data(
+            "it comes back; `reflected_adaptive_strike_goes_by_the_reflectors_attributes` holds how hard",
+            80..=265,
+        ));
 
     // 4. Full-STR shift (shift 60 pts -> STR ~129, AGI ~52 -> STR/AGI = 2.48 >= 1.5!):
     //    R4 min damage = (110 + 0.5 * 52) * 0.73 = ~99, max stun = 2.6s, max KB = 350u!
@@ -457,4 +465,126 @@ fn dotaoss_bug_morphling_waveform_missing_phased() {
     let obs = s.observe(morph);
     obs.invulnerable.assert_true();
     obs.phased.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Adaptive Strike pushes its target at the push's distance over 0.5 s, where Dota pushes it at 1200 units a second (live act 484 units; dotaoss 433.2 units)"]
+fn adaptive_strike_pushes_its_target_at_1200_units_a_second() {
+    // Dota 7029 moves the target 40 units a tick whatever the distance: the 84 units of a level 20
+    // Morphling take 3 ticks (400 -> 440 -> 480 -> 484), the 350 of a full-Strength one 9.
+    // `knockback_duration` (0.5 s) is how long the modifier stays, not the way.
+    let (mut s, [morph, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(20)
+            .learn(Ab::ADAPTIVE_STRIKE, 4),
+        Seat::dire(HeroId::AXE).east(400).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(morph)
+        .cast_on(Ab::ADAPTIVE_STRIKE, foe)
+        .until_effect(foe, Ef::STUNNED);
+    s.advance(200.ms());
+    s.observe(foe).stunned.assert_true();
+    s.observe(foe).pos.assert_within(
+        arena_east(484),
+        Interval::data("50 + 300 * 0.113 = 84 units, over", fx(0)..=fx(1)),
+    );
+    // Control: both push it as far.
+    s.advance(500.ms());
+    s.observe(foe).pos.assert_within(
+        arena_east(484),
+        Interval::data("50 + 300 * 0.113 = 84 units", fx(0)..=fx(1)),
+    );
+}
+
+/// A Spirit Breaker under Bulldoze, struck 500 units away and told to walk to -300 as soon as his
+/// shortened stun ends.
+fn struck_and_walking_away() -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [morph, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(20)
+            .learn(Ab::ADAPTIVE_STRIKE, 4),
+        Seat::dire(HeroId::SPIRIT_BREAKER)
+            .east(500)
+            .level(20)
+            .skills(&[(Ab::BULLDOZE, 4), (Ab::CHARGE_OF_DARKNESS, 4)]),
+    ])
+    .passive()
+    .build();
+    s.hero(foe).cast(Ab::BULLDOZE).until_cast();
+    s.hero(morph)
+        .cast_on(Ab::ADAPTIVE_STRIKE, foe)
+        .until_effect(foe, Ef::STUNNED);
+    s.wait_status_end(foe, StatusFlags::STUNNED);
+    s.hero(foe).move_to(arena_east(-300));
+    (s, [morph, foe])
+}
+
+#[test]
+#[ignore = "pv3 RED: a target that walks out of Adaptive Strike's push is dragged against every step, where Dota's push is over (live act -300; dotaoss 55)"]
+fn adaptive_strikes_push_lets_go_of_a_target_that_walks_away() {
+    // Dota 7029: the push is over after 3 ticks, long before the stun, and he walks the 884 units
+    // back at his own speed. Here the push goes on until he stands where it aimed: after three
+    // seconds and more he is still at 55.
+    let (mut s, [_, foe]) = struck_and_walking_away();
+    s.advance(3200.ms());
+    // Control: nothing holds him.
+    s.observe(foe).stunned.assert_false();
+    s.observe(foe).rooted.assert_false();
+    s.observe(foe).pos.assert_within(
+        arena_east(-300),
+        Interval::data("884 units in 3.2 s at 350 and more", fx(0)..=fx(1)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: a target that walks out of Adaptive Strike's push cannot cast for seconds, where Dota's can (live act charging; dotaoss not charging)"]
+fn adaptive_strikes_push_does_not_break_the_casts_of_a_target_that_walked_away() {
+    // Dota 7029: a second after the stun he charges. Here the push that still drags him breaks off
+    // every spell that has a cast point.
+    let (mut s, [morph, foe]) = struck_and_walking_away();
+    s.advance(1.s());
+    // Control: nothing disables him.
+    s.observe(foe).stunned.assert_false();
+    s.observe(foe).silenced.assert_false();
+    // Far enough that the charge is still on its way when it is looked at.
+    s.hero(morph).at(arena_east(-1200));
+    s.hero(foe).cast_on(Ab::CHARGE_OF_DARKNESS, morph);
+    s.advance(500.ms());
+    s.observe(foe)
+        .has_effect(Ef::CHARGE_OF_DARKNESS)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: an Adaptive Strike that Lotus Orb sends back hits with Morphling's own attributes, where Dota's goes by those of who sends it (live act 91; dotaoss 265)"]
+fn reflected_adaptive_strike_goes_by_the_reflectors_attributes() {
+    // Dota 7029: Sven's 26.8 agility to 38 strength at level 5 make 0.91 of his agility, and what he
+    // sends back hits for 91. Here it hits for the 265 of Morphling's 2.5 times 112.8.
+    let (mut s, [morph, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(20)
+            .learn(Ab::ADAPTIVE_STRIKE, 4),
+        Seat::dire(HeroId::SVEN)
+            .east(450)
+            .level(5)
+            .item(ItemId::LOTUS_ORB),
+    ])
+    .passive()
+    .build();
+    s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
+    let start = s.checkpoint();
+    s.hero(morph).cast_on(Ab::ADAPTIVE_STRIKE, foe).until_cast();
+    s.advance(900.ms());
+    // Control: it hits Sven as well.
+    s.observe_damage_since(start, foe).assert_in(Interval::data(
+        "(110 + 2.5 x 112.8) x 0.72 = 282.3 (live act 283)",
+        282..=283,
+    ));
+    s.observe_damage_since(start, morph)
+        .assert_in(Interval::data(
+            "(110 + 0.91 x 26.8) x 0.676 = 90.9 (live act 91)",
+            90..=91,
+        ));
 }

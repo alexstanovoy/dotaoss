@@ -278,3 +278,33 @@ fn shadow_realm_ignore_channel_does_not_interrupt_tp_scroll() {
     s.observe(d).pos.assert_outside(ARENA_WEST, fx(500));
     s.observe(d).has_effect(Ef::SHADOW_REALM_BUFF).assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: Shadow Realm's 5 seconds run from the cast, where Dota starts them after the 0.3 s fade (live act still there at 5.15 s; dotaoss gone)"]
+fn shadow_realm_lasts_its_whole_duration_after_the_fade() {
+    // Dota 7029: `modifier_dark_willow_shadow_realm_fade_time` for 0.3 s, then the 5 s of
+    // `modifier_dark_willow_shadow_realm_buff`: gone 5.3 s after the cast.
+    let (mut s, [willow, _]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_WILLOW)
+            .level(20)
+            .learn(Ab::SHADOW_REALM, 4),
+        Seat::dire(HeroId::LION).east(900),
+    ])
+    .passive()
+    .build();
+    s.hero(willow).cast(Ab::SHADOW_REALM).until_cast();
+    // Controls: there after the fade, gone half a second past its end.
+    s.advance(450.ms());
+    s.observe(willow)
+        .has_effect(Ef::SHADOW_REALM_BUFF)
+        .assert_true();
+    s.advance(4700.ms());
+    s.observe(willow)
+        .has_effect(Ef::SHADOW_REALM_BUFF)
+        .assert_true();
+    s.observe(willow).phased.assert_true();
+    s.advance(650.ms());
+    s.observe(willow)
+        .has_effect(Ef::SHADOW_REALM_BUFF)
+        .assert_false();
+}

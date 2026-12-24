@@ -267,3 +267,24 @@ fn elder_titan_natural_order_manta_illusion_aura_behavior() {
         "Pudge L1 base armor back once no aura source is near",
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Natural Order lets go of its target 1.0 s after it leaves, where Dota holds it 1.1 s (live act 0 armor; dotaoss 2.17 armor)"]
+fn natural_order_holds_a_target_for_a_tenth_past_its_second() {
+    // Dota 7029 lays both modifiers for 1.1 s and renews them while the target stays:
+    // armor 0 up to 33 ticks after it left, 7.75 at 36.
+    let (mut s, [et, foe]) = et_passive_vs(HeroId::PUDGE, 200, 10, &[(Ab::NATURAL_ORDER, 4)]);
+    s.wait_effect(foe, Ef::NATURAL_ORDER_ARMOR);
+    s.advance(500.ms());
+    s.hero(foe).at(arena_east(1500));
+    // Controls: held at 0.9 s, let go at 1.3 s.
+    s.advance(900.ms());
+    s.observe(foe).armor.assert_eq(fx(0));
+    s.advance(150.ms());
+    s.observe(foe).armor.assert_eq(fx(0));
+    s.advance(250.ms());
+    s.observe(foe)
+        .has_effect(Ef::NATURAL_ORDER_ARMOR)
+        .assert_false();
+    let _ = et;
+}
