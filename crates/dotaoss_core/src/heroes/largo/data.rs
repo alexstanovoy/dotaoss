@@ -70,7 +70,7 @@ ability_row! {
         pull_distance = [235, 265, 295, 325; talent(2, "special_bonus_unique_largo_4") add 50],
         pull_distance_ally = [375; talent(2, "special_bonus_unique_largo_4") add 50],
         pull_duration = [0.3],
-        strong_dispel = [0],
+        _ = ["strong_dispel": 0],
         dispel_hp_regen = [2.5, 5, 7.5, 10; talent(0, "special_bonus_unique_largo_2") times 2.5],
         buff_duration = [8],
     }
@@ -110,18 +110,18 @@ ability_row! {
         target_types: [HERO],
     }
     LARGO_CROAK_OF_GENIUS_V: LargoCroakOfGeniusValues {
-        damage_per_second = [0],
+        _ = ["damage_per_second": 0],
         damage_portion_pct = [25, 30, 35, 40],
         damage_duration = [5],
         damage_hp_pct = [0; talent(3, "special_bonus_unique_largo_3") set 1],
         mana_cost_reduction = [15],
-        slow = [0],
-        damage_threshold = [0],
+        _ = ["slow": 0],
+        _ = ["damage_threshold": 0],
         duration = [15, 20, 25, 30],
         duration_reduction = [0.5],
-        ability_charges = ["AbilityCharges": 0],
+        _ = ["AbilityCharges": 0],
         max_distance = [2000],
-        damage_aoe = [0],
+        _ = ["damage_aoe": 0],
         _ = ["high_damage_speech_threshold": 70],
     }
 }
@@ -158,7 +158,7 @@ ability_row! {
         stack_duration = [5],
         double_song = [0; scepter set 1],
         armor_ally_pct = [0; talent(4, "special_bonus_unique_largo_6") set 50],
-        stack_decrement_on_exit = [0],
+        _ = ["stack_decrement_on_exit": 0],
     }
 }
 

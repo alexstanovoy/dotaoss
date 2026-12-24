@@ -87,7 +87,7 @@ ability_row! {
     LESHRAC_DIABOLIC_EDICT_V: LeshracDiabolicEdictValues {
         num_explosions = [40; talent(5, "special_bonus_unique_leshrac_1") add 10],
         radius = [aoe 450],
-        tower_bonus = [0],
+        _ = ["tower_bonus": 0],
         affects_buildings = [1],
         damage = [9, 16, 23, 30],
         targets = [1; talent(7, "special_bonus_unique_leshrac_7") add 1],
@@ -115,7 +115,7 @@ ability_row! {
         jump_delay = [0.25, 0.25, 0.25, 0.25],
         movespeed_slow = [75],
         slow_duration = [0.45, 0.7, 0.95, 1.2],
-        bounce_twice = [0],
+        _ = ["bounce_twice": 0],
         pulse_nova_lightning_interval = [0;
             talent(6, "special_bonus_unique_leshrac_pulse_nova_lightning") add 2],
     }

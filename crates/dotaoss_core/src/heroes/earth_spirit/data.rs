@@ -76,7 +76,7 @@ ability_row! {
         unit_distance = [500, 600, 700, 800],
         rock_distance = [2000],
         remnant_smash_radius_tooltip = [aoe 200],
-        stun_duration = [0],
+        _ = ["stun_duration": 0],
         creep_multiplier = [1],
     }
 }
@@ -104,7 +104,7 @@ ability_row! {
         rock_bonus_duration = [0.3, 0.5, 0.7, 0.9],
         damage_str = [100; talent(6, "special_bonus_unique_earth_spirit") add 250],
         destroy_stone = [1],
-        can_roll_over_allied_heroes = [0],
+        _ = ["can_roll_over_allied_heroes": 0],
     }
 }
 
@@ -145,12 +145,12 @@ ability_row! {
     }
     EARTH_SPIRIT_STONE_CALLER_V: EarthSpiritStoneCallerValues {
         duration = [60],
-        polarization_distance = [0],
-        vision_radius = [0],
+        _ = ["polarization_distance": 0],
+        _ = ["vision_radius": 0],
         ability_charges = ["AbilityCharges": 7; hero_levels(5) add 1],
         rolling_offset_distance = [150],
         ability_charge_restore_time = ["AbilityChargeRestoreTime": 18],
-        is_stepping_stone = [0],
+        _ = ["is_stepping_stone": 0],
         attack_damage_per_stone = [3],
         attack_damage_per_stone_used = [7.5],
         buff_duration = [10],
@@ -204,9 +204,9 @@ ability_row! {
         rock_explosion_delay = [8],
         silence_duration = [5],
         slow_duration = [2],
-        magnetized_rocks_buff_self = [0],
-        magnetized_rocks_buff_self_duration = [0],
-        magnetized_rocks_bonus_self_damage = [0],
+        _ = ["magnetized_rocks_buff_self": 0],
+        _ = ["magnetized_rocks_buff_self_duration": 0],
+        _ = ["magnetized_rocks_bonus_self_damage": 0],
         magnetize_self = [0; talent(7, "special_bonus_unique_earth_spirit_2") add 1],
     }
 }

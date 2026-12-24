@@ -67,8 +67,8 @@ ability_row! {
         movespeed_bonus = [12, 18, 24, 30],
         attackspeed_bonus = [40, 50, 60, 70],
         radius = [aoe 900],
-        target_radius = [aoe 0],
-        penalty = [0],
+        _ = ["target_radius": aoe 0],
+        _ = ["penalty": 0],
     }
 }
 
@@ -90,10 +90,10 @@ ability_row! {
         bolt_speed = [1000],
         soul_base_damage = [20],
         soul_charge_damage = [70; talent(5, "special_bonus_unique_visage_4") add 30],
-        soul_charge_gold = [0],
-        gold_creep_pct = [0],
-        gold_grace_period_hero = [0],
-        gold_max_tooltip = [0],
+        _ = ["soul_charge_gold": 0],
+        _ = ["gold_creep_pct": 0],
+        _ = ["gold_grace_period_hero": 0],
+        _ = ["gold_max_tooltip": 0],
         stack_limit = [3, 4, 5, 6],
         stack_duration = [6],
         damage_limit = [100],
@@ -115,7 +115,7 @@ ability_row! {
         recovery_time = [7, 6, 5, 4;
             talent(7, "special_bonus_unique_visage_cloak_recovery_time") add -2],
         minimum_damage = [40],
-        minimum_damage_familiars = [0],
+        _ = ["minimum_damage_familiars": 0],
         radius = [aoe 900],
         max_damage_reduction = [32, 48, 64, 80],
         shard_hp_restoration_pct = [0; shard add 25],
@@ -159,7 +159,7 @@ ability_row! {
         bonus_duration = [2; scepter add 2],
         bonus_damage = [10; scepter add 10],
         invis = [0; scepter set 1],
-        fly_timer = [0; scepter add 0],
+        _ = ["fly_timer": 0; scepter add 0],
     }
 }
 
@@ -181,10 +181,10 @@ ability_row! {
         familiar_attack_range = [180],
         familiar_base_movespeed = [430],
         familiar_bounty = [100],
-        bonus_movement_speed = [0],
+        _ = ["bonus_movement_speed": 0],
         familiar_attack_damage = [25, 50, 75; talent(0, "special_bonus_unique_visage_7") add 6],
         visage_base_damage = [0; talent(0, "special_bonus_unique_visage_7") add 6],
-        bonus_damage = [0; talent(0, "special_bonus_unique_visage_7") add 0],
+        _ = ["bonus_damage": 0; talent(0, "special_bonus_unique_visage_7") add 0],
         familiar_count = [2; talent(6, "special_bonus_unique_visage_6") add 1],
         armor_reduction_per_hit = [0; talent(4, "special_bonus_unique_visage_1") add 1],
         armor_reduction_duration = [0; talent(4, "special_bonus_unique_visage_1") add 10],

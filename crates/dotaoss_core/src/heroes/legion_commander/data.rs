@@ -70,9 +70,9 @@ ability_row! {
         damage_per_hero = [40, 70, 100, 130;
             talent(2, "special_bonus_unique_legion_commander_4") add 35],
         damage_per_unit = [14, 16, 18, 20],
-        bonus_armor_heroes = [0],
-        bonus_armor_creeps = [0],
-        bonus_attack_speed_creeps = [0],
+        _ = ["bonus_armor_heroes": 0],
+        _ = ["bonus_armor_creeps": 0],
+        _ = ["bonus_attack_speed_creeps": 0],
         bonus_attack_speed = [50, 75, 100, 125;
             talent(1, "special_bonus_unique_legion_commander_overwhelming_odds_attack_speed") add 30],
         duration = [6],
@@ -161,9 +161,9 @@ ability_row! {
         trigger_pta_on_victory = [0; scepter add 1],
         duel_refresh_on_victory = [0;
             talent(6, "special_bonus_unique_legion_commander_duel_refresh_on_victory") add 25],
-        damage_reduction_pct = [0],
-        team_duel = [0; scepter add 0],
-        team_duel_damage_pct = [0; scepter add 0],
-        team_duel_radius = [0; scepter add 0],
+        _ = ["damage_reduction_pct": 0],
+        _ = ["team_duel": 0; scepter add 0],
+        _ = ["team_duel_damage_pct": 0; scepter add 0],
+        _ = ["team_duel_radius": 0; scepter add 0],
     }
 }

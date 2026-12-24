@@ -105,7 +105,7 @@ ability_row! {
             talent(4, "special_bonus_unique_lina_2") add 1],
         fiery_soul_max_stacks = [7],
         fiery_soul_stack_duration = [16],
-        bonus_spell_damage = [0],
+        _ = ["bonus_spell_damage": 0],
     }
 }
 
@@ -162,10 +162,10 @@ ability_row! {
         damage_delay = [0.25],
         ability_cooldown = ["AbilityCooldown": 70, 60, 50;
             talent(5, "special_bonus_unique_lina_6") add -20],
-        pierce_immunity = [0],
+        _ = ["pierce_immunity": 0],
         supercharge_duration = [0; shard add 5],
         supercharge_stacks = [0; shard add 12],
-        barrier_pct = [0],
-        barrier_duration = [0],
+        _ = ["barrier_pct": 0],
+        _ = ["barrier_duration": 0],
     }
 }

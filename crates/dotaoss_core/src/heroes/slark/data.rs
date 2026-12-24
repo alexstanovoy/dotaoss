@@ -79,7 +79,7 @@ ability_row! {
         dispel: No,
     }
     SLARK_POUNCE_V: SlarkPounceValues {
-        pounce_damage = [0],
+        _ = ["pounce_damage": 0],
         pounce_distance = [700],
         pounce_speed = [933.33],
         pounce_acceleration = [7000],
@@ -107,8 +107,8 @@ ability_row! {
     }
     SLARK_SALTWATER_SHIV_V: SlarkSaltwaterShivValues {
         duration = [12],
-        agi_bonus_damage_factor = [0],
-        base_health_rest_steal = [0],
+        _ = ["agi_bonus_damage_factor": 0],
+        _ = ["base_health_rest_steal": 0],
         health_rest_steal = [4, 8, 12, 16],
         regen_steal = [4, 8, 12, 16],
         ms_steal = [4, 8, 12, 16],
@@ -146,7 +146,7 @@ ability_row! {
         stat_loss = [1],
         duration = [10; hero_levels(1) add 2.5; talent(5, "special_bonus_unique_slark_4") add 20],
         steal_radius = [aoe 300],
-        max_stacks_per_hero = [0],
+        _ = ["max_stacks_per_hero": 0],
     }
 }
 
@@ -165,7 +165,7 @@ ability_row! {
         activation_delay = [0.5],
         neutral_disable = [2],
         duration = [4, 4.25, 4.5; talent(7, "special_bonus_unique_slark_3") add 1.25],
-        fade_time = [0],
+        _ = ["fade_time": 0],
         attack_speed = [0; talent(4, "special_bonus_unique_slark_7") add 100],
     }
 }

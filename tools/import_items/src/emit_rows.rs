@@ -11,9 +11,9 @@ use crate::emit::decimal;
 const LINE_WIDTH: usize = 100;
 
 /// The key of the Scepter's bonus of a value.
-const SCEPTER: &str = "special_bonus_scepter";
+pub const SCEPTER: &str = "special_bonus_scepter";
 /// The key of the Shard's bonus of a value.
-const SHARD: &str = "special_bonus_shard";
+pub const SHARD: &str = "special_bonus_shard";
 
 /// Words Rust keeps for itself: a value named one gets a trailing `_`.
 const KEYWORDS: [&str; 52] = [
@@ -77,7 +77,7 @@ pub fn const_name(row_key: &str) -> String {
 /// Which bonus of the upgrade whose bonus key is `upgrade` the key `key` is: 0 for that key
 /// itself, `n` for its numbered option (`special_bonus_scepter_2`, Invoker's `ScepterUpgradeID`),
 /// of which a body plays only the one it chose.
-fn upgrade_option(key: &str, upgrade: &str) -> Option<u8> {
+pub fn upgrade_option(key: &str, upgrade: &str) -> Option<u8> {
     let rest = key.strip_prefix(upgrade)?;
     if rest.is_empty() {
         return Some(0);

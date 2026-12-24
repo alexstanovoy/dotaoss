@@ -70,9 +70,9 @@ ability_row! {
             talent(4, "special_bonus_unique_juggernaut_blade_fury_cooldown") add -3],
         bonus_movespeed = [0;
             talent(2, "special_bonus_unique_juggernaut_blade_fury_movespeed") add 45],
-        movement_slow = [0],
-        can_crit = [0],
-        blade_fury_outer_radius = [0],
+        _ = ["movement_slow": 0],
+        _ = ["can_crit": 0],
+        _ = ["blade_fury_outer_radius": 0],
         scepter_attack_damage_pct = [0; scepter add 75],
         immunity_resist = [80],
     }
@@ -152,7 +152,7 @@ ability_row! {
         duration = [3, 3.25, 3.5;
             talent(7, "special_bonus_unique_juggernaut_omnislash_duration") add 1],
         omni_slash_radius = [425],
-        dispel = [0],
+        _ = ["dispel": 0],
         ability_cooldown = ["AbilityCooldown": 120;
             talent(3, "special_bonus_unique_juggernaut_omnislash_cooldown") add -15],
     }

@@ -80,8 +80,8 @@ ability_row! {
             talent(4, "special_bonus_unique_ringmaster_whip_damage") add 300],
         crack_duration = [0.2],
         max_multiplier = [4],
-        whip_channel_reduction = [0],
-        whip_cooldown_reduction = [0],
+        _ = ["whip_channel_reduction": 0],
+        _ = ["whip_cooldown_reduction": 0],
         magic_resist = [0;
             talent(2, "special_bonus_unique_ringmaster_whip_debuff_immunity") add 50],
         has_debuff_immunity = [0;
@@ -111,12 +111,12 @@ ability_row! {
         slow_resist = [100],
         transform_time = [0.5],
         model_scale_time = [0.2],
-        heal_ally = [0],
+        _ = ["heal_ally": 0],
         leap_distance = [250],
         leap_speed = [1300],
         leap_acceleration = [20000],
-        unicycle_duration = [0],
-        grant_debuff_immunity = [0],
+        _ = ["unicycle_duration": 0],
+        _ = ["grant_debuff_immunity": 0],
         strong_dispel = [0;
             talent(6, "special_bonus_unique_ringmaster_the_box_strong_dispel_and_flying") add 1],
         grant_flying = [0;
@@ -196,7 +196,7 @@ ability_row! {
         sweep_radius = [450],
         linger_duration = [0.3],
         spotlight_count = [3],
-        start_offset = [0],
+        _ = ["start_offset": 0],
         ability_duration = ["AbilityDuration": 8],
     }
 }
@@ -230,7 +230,7 @@ ability_row! {
         aura_slow = [-50],
         explosion_damage = [275, 425, 575],
         vision_radius = [400],
-        damage_per_second = [0],
+        _ = ["damage_per_second": 0],
         tick_rate = [0.25],
         vision_cone = [0.087],
         knockback_radius = [100],
@@ -261,7 +261,7 @@ ability_row! {
     RINGMASTER_DARK_CARNIVAL_SOUVENIRS_V: RingmasterDarkCarnivalSouvenirsValues {
         souvenir_collection_range = [925],
         use_souvenir_set_1 = [1],
-        use_souvenir_set_2 = [0],
+        _ = ["use_souvenir_set_2": 0],
     }
 }
 
@@ -280,20 +280,20 @@ ability_row! {
         tooltip_damage_outgoing_melee = [33],
         images_take_damage_percent = [200],
         tooltip_damage_incoming_total_pct = [300],
-        images_do_damage_percent_ranged = [0],
+        _ = ["images_do_damage_percent_ranged": 0],
         tooltip_damage_outgoing_ranged = [100],
         invuln_duration = [0.2],
         vision_radius = [1000],
         num_scale_sets = [3],
         model_scale_animate_time = [0.05],
-        illusion_model_scale_1 = [0],
-        illusion_model_scale_2 = [0],
+        _ = ["illusion_model_scale_1": 0],
+        _ = ["illusion_model_scale_2": 0],
         illusion_model_scale_3 = [50],
         health_bar_offset_1 = [180],
         health_bar_offset_2 = [220],
         health_bar_offset_3 = [280],
         ability_charges = ["AbilityCharges": 99],
-        ability_charge_restore_time = ["AbilityChargeRestoreTime": 0],
+        _ = ["AbilityChargeRestoreTime": 0],
     }
 }
 
@@ -317,7 +317,7 @@ ability_row! {
         duration = [8],
         effect_strength_max_duration = [4],
         ability_charges = ["AbilityCharges": 99],
-        ability_charge_restore_time = ["AbilityChargeRestoreTime": 0],
+        _ = ["AbilityChargeRestoreTime": 0],
     }
 }
 
@@ -337,7 +337,7 @@ ability_row! {
         fart_cloud_aura_linger_duration = [1],
         fart_cloud_radius = [300],
         ability_charges = ["AbilityCharges": 99],
-        ability_charge_restore_time = ["AbilityChargeRestoreTime": 0],
+        _ = ["AbilityChargeRestoreTime": 0],
     }
 }
 
@@ -362,6 +362,6 @@ ability_row! {
         damage_grace_period = [1.5],
         damage_threshold = [20],
         ability_charges = ["AbilityCharges": 99],
-        ability_charge_restore_time = ["AbilityChargeRestoreTime": 0],
+        _ = ["AbilityChargeRestoreTime": 0],
     }
 }

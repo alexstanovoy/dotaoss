@@ -67,9 +67,9 @@ ability_row! {
         bonus_range = [25],
         shard_armor_reduction = [0; shard add 1],
         shard_building_dmg_pct = [0; shard add 40],
-        expiration_damage_radius = [aoe 0],
-        accumulated_damage_explosion_pct = [0],
-        ability_damage = ["AbilityDamage": 0, 0, 0, 0],
+        _ = ["expiration_damage_radius": aoe 0],
+        _ = ["accumulated_damage_explosion_pct": 0],
+        _ = ["AbilityDamage": 0, 0, 0, 0],
     }
 }
 
@@ -136,7 +136,7 @@ ability_row! {
         effect_duration = [4],
         dive_speed = [700],
         start_height = [100],
-        movespeed_slow = [0],
+        _ = ["movespeed_slow": 0],
     }
 }
 

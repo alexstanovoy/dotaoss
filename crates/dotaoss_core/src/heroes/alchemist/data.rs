@@ -64,7 +64,7 @@ ability_row! {
         duration = [15],
         damage = [25, 30, 35, 40],
         armor_reduction = [3, 4, 5, 6; talent(3, "special_bonus_unique_alchemist_5") add 1],
-        armor_allies = [0; talent("special_bonus_unique_alchemist_3") add 1],
+        _ = ["armor_allies": 0; talent("special_bonus_unique_alchemist_3") add 1],
         tick_rate = [1],
     }
 }
@@ -88,7 +88,7 @@ ability_row! {
         max_damage = [150, 220, 290, 360; talent(4, "special_bonus_unique_alchemist_2") add 400],
         radius = [aoe 250; talent(0, "special_bonus_unique_alchemist") add 150],
         move_speed = [4, 8, 12, 16],
-        chemical_rage_cooldown_reduction_pct = [0],
+        _ = ["chemical_rage_cooldown_reduction_pct": 0],
     }
 }
 
@@ -130,7 +130,7 @@ ability_row! {
         hp_regen = [40],
         projectile_speed = [900],
         move_speed = [30],
-        chemical_rage_cooldown_reduction_pct = [0],
+        _ = ["chemical_rage_cooldown_reduction_pct": 0],
     }
 }
 
@@ -155,7 +155,7 @@ ability_row! {
         bonus_gold_cap = [16],
         bonus_gold_cap_tooltip = [16; scepter add 0],
         scepter_bonus_damage = [20],
-        scepter_spell_amp = [0; scepter add 0],
+        _ = ["scepter_spell_amp": 0; scepter add 0],
     }
 }
 
@@ -172,9 +172,9 @@ ability_row! {
         duration = [30],
         transformation_time = [0.35],
         base_attack_time = [1.2, 1.1, 1; talent(5, "special_bonus_unique_alchemist_8") add -0.1],
-        bonus_health = [0],
+        _ = ["bonus_health": 0],
         bonus_health_regen = [50, 85, 120; talent(6, "special_bonus_unique_alchemist_4") add 50],
-        bonus_mana_regen = [0],
+        _ = ["bonus_mana_regen": 0],
         bonus_movespeed = [20, 30, 40; talent(7, "special_bonus_unique_alchemist_6") add 50],
     }
 }

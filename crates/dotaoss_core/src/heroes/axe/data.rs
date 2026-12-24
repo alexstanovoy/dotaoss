@@ -59,8 +59,8 @@ ability_row! {
         bonus_armor = [12, 13, 14, 15; talent(2, "special_bonus_unique_axe_7") add 10],
         duration = [2.1, 2.4, 2.7, 3],
         applies_battle_hunger = [0; shard add 1],
-        bonus_attack_speed = [0],
-        ability_damage = ["AbilityDamage": 0, 0, 0, 0],
+        _ = ["bonus_attack_speed": 0],
+        _ = ["AbilityDamage": 0, 0, 0, 0],
     }
 }
 
@@ -103,7 +103,7 @@ ability_row! {
         damage_reduction = [0; scepter add 12],
         max_stacks = [0; scepter add 5],
         attacks_increase_counter = [0; scepter add 1],
-        helix_lifesteal = [0; talent("special_bonus_unique_axe_helix_lifesteal") add 30],
+        _ = ["helix_lifesteal": 0; talent("special_bonus_unique_axe_helix_lifesteal") add 30],
     }
 }
 

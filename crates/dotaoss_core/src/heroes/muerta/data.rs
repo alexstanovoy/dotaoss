@@ -78,8 +78,8 @@ ability_row! {
         impact_slow_percent = [-100],
         impact_slow_duration = [1],
         scepter_pierces = [0; scepter add 1],
-        gunslinger_buffed_chance_duration = [0],
-        gunslinger_buffed_chance_multiplier = [0],
+        _ = ["gunslinger_buffed_chance_duration": 0],
+        _ = ["gunslinger_buffed_chance_multiplier": 0],
         ability_charges = ["AbilityCharges": 0;
             talent(6, "special_bonus_unique_muerta_dead_shot_charges") add 2],
     }
@@ -106,16 +106,16 @@ ability_row! {
         speed_initial = [0.2],
         speed_max = [1],
         acceleration = [0.75],
-        rotation_initial = [0],
-        debug_draw = [0],
+        _ = ["rotation_initial": 0],
+        _ = ["debug_draw": 0],
         aura_movespeed_slow = [-20;
             talent(4, "special_bonus_unique_muerta_the_calling_slow") add -20],
         silence_duration = [1.5, 2, 2.5, 3],
         rotation_direction = [-1],
-        kill_check_radius = [aoe 0],
-        kill_radius_expansion = [aoe 0],
-        kill_radius_expansion_speed = [0],
-        hp_regen_pct = [0; talent("special_bonus_unique_muerta_calling_hp_regen") add 3],
+        _ = ["kill_check_radius": aoe 0],
+        _ = ["kill_radius_expansion": aoe 0],
+        _ = ["kill_radius_expansion_speed": 0],
+        _ = ["hp_regen_pct": 0; talent("special_bonus_unique_muerta_calling_hp_regen") add 3],
     }
 }
 
@@ -129,7 +129,7 @@ ability_row! {
             talent(7, "special_bonus_unique_muerta_gunslinger_double_shot_chance") add 15],
         target_search_bonus_range = [175],
         bonus_damage = [0; talent("special_bonus_unique_muerta_gunslinger_bonus_damage") add 55],
-        dead_shot_cooldown_reduction_on_proc = [0],
+        _ = ["dead_shot_cooldown_reduction_on_proc": 0],
     }
 }
 

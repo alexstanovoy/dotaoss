@@ -64,7 +64,7 @@ ability_row! {
         wolf_hp = [325, 375, 425, 475, 525, 575; talent(3, "special_bonus_unique_lycan_7") add 375],
         bonus_health = [0; talent(3, "special_bonus_unique_lycan_7") add 375],
         bonus_damage = [0; talent(0, "special_bonus_unique_lycan_3") add 14],
-        bonus_armor = [0, 0, 0, 0],
+        _ = ["bonus_armor": 0, 0, 0, 0],
         bash_chance = [15],
         bash_duration = [1],
         wolf_count = [2; shard add 1],
@@ -88,7 +88,7 @@ ability_row! {
         total_attack_damage_reduction = [0; talent(7, "special_bonus_unique_lycan_5") add 1],
         armor = [4, 5, 6, 7; talent(1, "special_bonus_unique_lycan_howl_armor") add 3],
         radius = [aoe 2000],
-        fear_duration = [0],
+        _ = ["fear_duration": 0],
         max_level = [4],
     }
 }
@@ -162,7 +162,7 @@ ability_row! {
         crit_multiplier = [160, 200, 240],
         health_bonus = [225, 325, 425],
         is_wolfpack = [1],
-        kill_duration_extension = [0],
+        _ = ["kill_duration_extension": 0],
         ability_cooldown = ["AbilityCooldown": 105, 95, 85;
             talent(2, "special_bonus_unique_lycan_8") add -15],
     }
@@ -205,7 +205,7 @@ ability_row! {
         dispel: No,
     }
     LYCAN_SUMMON_WOLVES_INVISIBILITY_V: LycanSummonWolvesInvisibilityValues {
-        fade_time = [0, 0, 0],
+        _ = ["fade_time": 0, 0, 0],
         fade_delay = [2],
     }
 }

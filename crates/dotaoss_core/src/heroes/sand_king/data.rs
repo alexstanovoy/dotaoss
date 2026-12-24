@@ -113,12 +113,12 @@ ability_row! {
         radius = [aoe 230, 250, 270, 290],
         inner_radius = [aoe 120, 140, 160, 180],
         inner_radius_bonus_damage_pct = [40],
-        inner_radius_procs_caustic = [0],
+        _ = ["inner_radius_procs_caustic": 0],
         attack_damage = [50, 80, 110, 140;
             talent(7, "special_bonus_unique_sand_king_scorpion_strike_damage") add 125],
         debuff_duration = [5],
         strike_slow = [10, 12, 14, 16; talent(1, "special_bonus_unique_sand_king_3") add 12],
-        caustic_damage_pct = [0],
+        _ = ["caustic_damage_pct": 0],
         potency = [60],
     }
 }

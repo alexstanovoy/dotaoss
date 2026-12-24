@@ -119,9 +119,9 @@ ability_row! {
         scepter_illusion_damage_out_pct = [0; scepter add 100],
         scepter_illusion_effectiveness = [0; scepter add 100],
         scepter_illusion_damage_in_pct = [0; scepter add 100],
-        scepter_illusion_ms_bonus_pct = [0; scepter add 0],
-        revival_time = [0],
-        restitution_time = [0],
+        _ = ["scepter_illusion_ms_bonus_pct": 0; scepter add 0],
+        _ = ["revival_time": 0],
+        _ = ["restitution_time": 0],
     }
 }
 
@@ -153,7 +153,7 @@ ability_row! {
         target_types: [CUSTOM],
     }
     VENGEFULSPIRIT_NETHER_SWAP_V: VengefulspiritNetherSwapValues {
-        damage_reduction = [0],
+        _ = ["damage_reduction": 0],
         damage_reduction_duration = [10],
         damage = [150, 300, 450;
             talent(1, "special_bonus_unique_vengeful_spirit_swap_damage") add 150],

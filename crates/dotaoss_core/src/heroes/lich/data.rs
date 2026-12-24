@@ -94,8 +94,8 @@ ability_row! {
         radius = [aoe 600],
         duration = [4, 5, 6, 7],
         health_regen = [0; talent(7, "special_bonus_unique_lich_1") add 50],
-        bonus_duration_per_hero_killed = [0],
-        bonus_duration_per_creep_killed = [0],
+        _ = ["bonus_duration_per_hero_killed": 0],
+        _ = ["bonus_duration_per_creep_killed": 0],
         ability_charges = ["AbilityCharges": 0; talent(5, "special_bonus_unique_lich_4") add 2],
         ability_charge_restore_time = ["AbilityChargeRestoreTime": 30, 25, 20, 15],
     }
@@ -120,9 +120,9 @@ ability_row! {
         destination = [32, 38, 44, 50],
         mana_drain = [25],
         aoe_scepter = [aoe 0; scepter add 400],
-        damage = [0],
-        slow_resistance = [0],
-        post_gaze_debuff_duration_multiplier = [0],
+        _ = ["damage": 0],
+        _ = ["slow_resistance": 0],
+        _ = ["post_gaze_debuff_duration_multiplier": 0],
     }
 }
 
@@ -195,8 +195,8 @@ ability_row! {
         vision_radius = [aoe 800],
         has_unlimited_jumps = [0; talent(6, "special_bonus_unique_lich_5") set 1],
         should_fire_chain_frost_on_death = [0; talent(4, "special_bonus_unique_lich_7") add 1],
-        bonus_jumps_per_hero_killed = [0],
-        bonus_jumps_per_creep_killed = [0],
+        _ = ["bonus_jumps_per_hero_killed": 0],
+        _ = ["bonus_jumps_per_creep_killed": 0],
         frostbound_duration = [2],
     }
 }

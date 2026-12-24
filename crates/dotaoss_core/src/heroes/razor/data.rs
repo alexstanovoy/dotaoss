@@ -96,9 +96,9 @@ ability_row! {
         speed = [900, 900, 900, 900],
         vision_duration = [3.34, 3.34, 3.34, 3.34],
         attack_speed_factor = [0; talent(6, "special_bonus_unique_razor_static_link_aspd") add 1],
-        move_speed_factor = [0],
-        pull_speed = [0],
-        min_pull_range = [0],
+        _ = ["move_speed_factor": 0],
+        _ = ["pull_speed": 0],
+        _ = ["min_pull_range": 0],
     }
 }
 

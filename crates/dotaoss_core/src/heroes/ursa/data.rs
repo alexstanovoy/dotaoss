@@ -98,8 +98,8 @@ ability_row! {
         bonus_reset_time = [8, 12, 16, 20; talent(1, "special_bonus_unique_ursa_4") add 9],
         bonus_reset_time_roshan = [8],
         damage_per_stack = [12, 20, 28, 36; talent(4, "special_bonus_unique_ursa") add 6],
-        stun_stack_count = [0; talent("special_bonus_unique_ursa_furyswipes_stun") add 5],
-        stun_duration = [0; talent("special_bonus_unique_ursa_furyswipes_stun") add 1.5],
+        _ = ["stun_stack_count": 0; talent("special_bonus_unique_ursa_furyswipes_stun") add 5],
+        _ = ["stun_duration": 0; talent("special_bonus_unique_ursa_furyswipes_stun") add 1.5],
     }
 }
 
@@ -130,6 +130,6 @@ ability_row! {
         damage_reduction = [80],
         status_resistance = [50; talent(2, "special_bonus_unique_ursa_8") add 25],
         duration = [4, 4.5, 5],
-        aoe_radius = [aoe 0],
+        _ = ["aoe_radius": aoe 0],
     }
 }

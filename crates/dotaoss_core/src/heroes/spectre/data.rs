@@ -69,7 +69,7 @@ ability_row! {
         vision_radius = [aoe 200],
         speed = [800],
         dagger_grace_period = [1],
-        applies_desolate = [0],
+        _ = ["applies_desolate": 0],
         ability_cooldown = ["AbilityCooldown": 22, 20, 18, 16;
             talent(1, "special_bonus_unique_spectre") add -3],
     }
@@ -168,7 +168,7 @@ ability_row! {
         tooltip_outgoing = [35, 50, 65],
         illusion_damage_incoming = [100, 100, 100],
         tooltip_illusion_total_damage_incoming = [200, 200, 200],
-        attack_delay = [0],
+        _ = ["attack_delay": 0],
         destroy_if_target_is_dead = [1],
         fear_duration = [0; scepter set 2],
         fear_aoe = [0; scepter set 400],

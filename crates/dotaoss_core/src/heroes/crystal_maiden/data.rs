@@ -75,8 +75,8 @@ ability_row! {
         nova_damage = [110, 160, 210, 260;
             talent(6, "special_bonus_unique_crystal_maiden_2") add 300],
         physical_barrier_amount = [0],
-        physical_barrier_self_amount = [0],
-        physical_barrier_duration = [0],
+        _ = ["physical_barrier_self_amount": 0],
+        _ = ["physical_barrier_duration": 0],
     }
 }
 
@@ -184,8 +184,8 @@ ability_row! {
         shard_bonus_explosion = [0; scepter add 20],
         shard_self_movement_speed_slow_pct = [0; scepter add -75],
         can_move = [0; scepter add 1],
-        self_cast_range_bonus = [0],
-        aoe_bonus = [0],
+        _ = ["self_cast_range_bonus": 0],
+        _ = ["aoe_bonus": 0],
     }
 }
 

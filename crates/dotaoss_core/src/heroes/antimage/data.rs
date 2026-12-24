@@ -103,8 +103,8 @@ ability_row! {
         outgoing_damage = [0],
         incoming_damage = [100],
         does_reflect = [1],
-        reflected_spell_amp = [0],
-        heal_pct = [0],
+        _ = ["reflected_spell_amp": 0],
+        _ = ["heal_pct": 0],
         reflected_debuff_duration_pct = [0;
             talent(1, "special_bonus_unique_antimage_counterspell_reflect_duration") add 25],
     }
@@ -125,7 +125,7 @@ ability_row! {
             talent(3, "special_bonus_unique_antimage_5") add 18],
         mana_threshold = [60],
         slow_duration = [0.75],
-        zero_tooltip = [0],
+        _ = ["zero_tooltip": 0],
     }
 }
 
@@ -150,12 +150,12 @@ ability_row! {
         mana_void_damage_per_mana = [1],
         mana_void_ministun = [0.3; talent(4, "special_bonus_unique_antimage_8") add 0.8],
         mana_void_aoe_radius = [aoe 400, 450, 500],
-        thirst_enabled = [0],
-        thirst_range = [aoe 0],
-        threshold_pct = [0],
-        min_bonus_pct = [0],
-        max_bonus_pct = [0],
-        bonus_attack_damage = [0],
-        linger_duration = [0],
+        _ = ["thirst_enabled": 0],
+        _ = ["thirst_range": aoe 0],
+        _ = ["threshold_pct": 0],
+        _ = ["min_bonus_pct": 0],
+        _ = ["max_bonus_pct": 0],
+        _ = ["bonus_attack_damage": 0],
+        _ = ["linger_duration": 0],
     }
 }

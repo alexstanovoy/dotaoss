@@ -83,7 +83,7 @@ ability_row! {
         puddle_radius = [aoe 325; scepter add 75],
         crush_damage = [60, 140, 220, 300; talent(5, "special_bonus_unique_slardar") add 125],
         shard_amp_duration = [0; shard add 5],
-        shard_bonus_radius = [0; shard add 0],
+        _ = ["shard_bonus_radius": 0; shard add 0],
         ability_cooldown = ["AbilityCooldown": 8.5, 8, 7.5, 7;
             talent(3, "special_bonus_unique_slardar_4") add -1.5],
     }

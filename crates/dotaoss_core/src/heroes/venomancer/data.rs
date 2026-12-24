@@ -75,8 +75,8 @@ ability_row! {
         ward_hp_dmg_pct = [0; shard set 100],
         ability_cooldown = ["AbilityCooldown": 21, 20, 19, 18;
             talent(1, "special_bonus_unique_venomancer_3") add -5],
-        explosion_damage = [0],
-        explosion_stun_duration = [0],
+        _ = ["explosion_damage": 0],
+        _ = ["explosion_stun_duration": 0],
     }
 }
 
@@ -114,9 +114,9 @@ ability_row! {
     VENOMANCER_PLAGUE_WARD_V: VenomancerPlagueWardValues {
         ability_cooldown = ["AbilityCooldown": 5;
             talent(4, "special_bonus_unique_venomancer_8") add -2],
-        can_target = [0],
+        _ = ["can_target": 0],
         gold_bounty_pct = [100],
-        max_charges = [0],
+        _ = ["max_charges": 0],
         duration = [40],
         poison_sting_potency = [50],
         ward_model_scale = [1; talent(6, "special_bonus_unique_venomancer") times 1.5],
@@ -146,7 +146,7 @@ ability_row! {
         movement_speed = [8; talent(2, "special_bonus_unique_venomancer_2") add 10],
         hp_regen_reduction = [0;
             talent(0, "special_bonus_unique_venomancer_poisonsting_regen_reduction") add 15],
-        debuff_dmg = [0],
+        _ = ["debuff_dmg": 0],
     }
 }
 

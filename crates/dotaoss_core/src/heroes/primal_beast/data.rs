@@ -105,7 +105,7 @@ ability_row! {
         ability_cooldown = ["AbilityCooldown": 30, 27, 24, 21;
             talent(3, "special_bonus_unique_primal_beast_trample_cooldown") add -5],
         unslowable = [0; talent("special_bonus_unique_primal_beast_trample_unslowable") add 1],
-        proc_attack_modifiers = [0],
+        _ = ["proc_attack_modifiers": 0],
     }
 }
 
@@ -125,7 +125,7 @@ ability_row! {
         damage_min = [20],
         damage_max = [2000],
         radius = [aoe 900],
-        roared_bonus_attack_speed = [0],
+        _ = ["roared_bonus_attack_speed": 0],
         roared_bonus_armor = [2, 3, 4, 5;
             talent(2, "special_bonus_unique_primal_beast_uproar_armor") add 6],
         roar_duration = [7],
@@ -204,7 +204,7 @@ ability_row! {
         damage = [100, 175, 250],
         channel_time = [2.3;
             talent(6, "special_bonus_unique_primal_beast_pulverize_duration") percent 67],
-        pierce_immunity = [0],
+        _ = ["pierce_immunity": 0],
         bonus_damage_per_hit = [20, 40, 60],
     }
 }
@@ -219,7 +219,7 @@ ability_row! {
     PRIMAL_BEAST_COLOSSAL_V: PrimalBeastColossalValues {
         hp_per_threshold = [100],
         base_slow_resist = [10],
-        base_aoe = [0],
+        _ = ["base_aoe": 0],
         slow_resistance_per_threshold = [0.75],
         aoe_per_threshold = [0.5],
         trample_bonus = [0; talent(7, "special_bonus_unique_primal_beast_colossal_trample") add 2],

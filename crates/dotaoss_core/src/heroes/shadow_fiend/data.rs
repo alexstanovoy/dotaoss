@@ -70,7 +70,7 @@ ability_row! {
         duration = [6],
         procs_attack = [0; talent(6, "special_bonus_unique_nevermore_raze_procsattacks") add 1],
         movement_speed_debuff = [0, 0, 0, 0; shard set 12],
-        turn_rate_pct = [0],
+        _ = ["turn_rate_pct": 0],
         cooldown_reduction_on_hero_hit = [0; shard add 2],
         damage_per_soul = [2],
     }
@@ -96,7 +96,7 @@ ability_row! {
         duration = [6],
         procs_attack = [0; talent(6, "special_bonus_unique_nevermore_raze_procsattacks") add 1],
         movement_speed_debuff = [0, 0, 0, 0; shard set 12],
-        turn_rate_pct = [0],
+        _ = ["turn_rate_pct": 0],
         cooldown_reduction_on_hero_hit = [0; shard add 2],
         damage_per_soul = [2],
     }
@@ -122,7 +122,7 @@ ability_row! {
         duration = [6],
         procs_attack = [0; talent(6, "special_bonus_unique_nevermore_raze_procsattacks") add 1],
         movement_speed_debuff = [0, 0, 0, 0; shard set 12],
-        turn_rate_pct = [0],
+        _ = ["turn_rate_pct": 0],
         cooldown_reduction_on_hero_hit = [0; shard add 2],
         damage_per_soul = [2],
     }
@@ -169,8 +169,8 @@ ability_row! {
         presence_magic_resistance_reduction = [-4, -6, -8, -10;
             talent(3, "special_bonus_unique_nevermore_3") add -2],
         presence_radius = [aoe 1200],
-        bonus_armor_per_stack = [0],
-        kill_buff_duration = [0],
+        _ = ["bonus_armor_per_stack": 0],
+        _ = ["kill_buff_duration": 0],
     }
 }
 
@@ -220,11 +220,11 @@ ability_row! {
         souls_per_kill = [1],
         souls_per_hero_kill = [4],
         necromastery_soul_release = [0.7],
-        attack_range_bonus = [0],
+        _ = ["attack_range_bonus": 0],
         shard_souls_per_kill = [0; shard add 2],
         shard_crit_pct = [0; shard add 190],
         shard_fear_duration = [0; shard add 0.4],
         soul_release_tooltip = [30],
-        max_soul_increase_on_hero_kill = [0],
+        _ = ["max_soul_increase_on_hero_kill": 0],
     }
 }

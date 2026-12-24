@@ -68,7 +68,7 @@ ability_row! {
         bounce_aoe = [1200],
         slow_duration = [0.35; talent(1, "special_bonus_unique_bounty_hunter_5") add 0.35],
         _ = ["scepter_cooldown": 0; scepter add 6],
-        passthrough_damage = [0],
+        _ = ["passthrough_damage": 0],
         passthrough_width = [aoe 175],
         cast_range = [375, 425, 475, 525],
         slow = [100],

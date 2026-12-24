@@ -4,8 +4,14 @@
 //! coverage gate of [`crate::wiring`] holds every typed value to a rule that reads it, so a hero
 //! joins with each value it types read and each value it does not read named here. A value left
 //! out stays among its row's values, where the talents and upgrades that change it still name it.
+//!
+//! A value that is zero whatever a hero holds says nothing and needs no name here: it is left
+//! out by itself, and typed again by itself once a patch gives it a number, for the coverage
+//! gate to hold to a rule.
 
+use crate::ability::{Ability, Bonus, HERO_LEVELUP, Value};
 use crate::coverage::{self, Fate, Policy, Reason};
+use crate::emit_rows::{SCEPTER, SHARD, upgrade_option};
 
 const UNMODELLED: Fate = Fate::LeftOut(Reason::Unmodelled);
 const ELSEWHERE: Fate = Fate::LeftOut(Reason::ModelledElsewhere);
@@ -332,6 +338,104 @@ pub const POLICY: Policy = Policy {
     ],
 };
 
+/// Values that are zero whatever a hero holds, and that a rule (or the replay converter, of
+/// Crystal Nova's barrier) reads all the same: typed, so the reader has the number once a patch
+/// gives it one. One no rule reads any longer fails the coverage gate, and one no longer zero
+/// the import.
+const READ_AT_ZERO: [&str; 39] = [
+    "alchemist_unstable_concoction.min_damage",
+    "alchemist_unstable_concoction_throw.min_damage",
+    "antimage_counterspell.outgoing_damage",
+    "bex_eldritch_grasp.attackspeed_slow",
+    "bex_eldritch_grasp.stun_duration",
+    "bex_howling_mass.status_resistance",
+    "bex_shriek.radial_blast_penalty",
+    "broodmother_spin_web.health_regen",
+    "centaur_stampede.base_damage",
+    "chaos_knight_chaos_bolt.illusion_damage_reduction_pct",
+    "crystal_maiden_crystal_nova.physical_barrier_amount",
+    "crystal_maiden_freezing_field.AbilityCastPoint",
+    "elder_titan_ancestral_spirit.armor_creeps",
+    "elder_titan_ancestral_spirit.armor_heroes",
+    "furion_teleportation.barrier",
+    "furion_teleportation.buff_duration",
+    "invoker_alacrity.bonus_attack_range",
+    "invoker_tornado.quas_damage",
+    "kez_raptor_dance.lifesteal_from_creeps",
+    "kez_talon_toss.radius",
+    "legion_commander_overwhelming_odds.shield_counts_non_hero_damage",
+    "legion_commander_press_the_attack.immunity_duration",
+    "legion_commander_press_the_attack.immunity_resist",
+    "leshrac_greater_lightning_storm.self_movement_speed_bonus_pct",
+    "lone_druid_spirit_bear_fetch.self_slow",
+    "morphling_waveform.process_procs",
+    "muerta_gunslinger.bonus_damage",
+    "pangolier_shield_crash.base_shield",
+    "phantom_lancer_doppelwalk.illusion_1_damage_in_pct",
+    "phantom_lancer_phantom_edge.bonus_agility",
+    "primal_beast_trample.unslowable",
+    "pudge_meat_hook.cooldown_reduction_pct_allied_hook",
+    "snapfire_boomstick.damage_amp_min",
+    "spectre_reality.cast_dagger_on_target",
+    "terrorblade_dark_unity.outside_radius_bonus_damage_pct",
+    "tinker_deploy_turrets.activation_time",
+    "warlock_rain_of_chaos.bonus_armor",
+    "windrunner_windrun.cannot_be_dispelled",
+    "wisp_overcharge.unslowable",
+];
+
+/// Leaves out each value of `ability` that is zero whatever a hero whose tree is `talents`
+/// holds, unless a rule reads it ([`READ_AT_ZERO`]).
+pub fn leave_out_inert(ability: &mut Ability, talents: &[String]) -> Result<(), String> {
+    let read_at_zero = |name: &str| {
+        READ_AT_ZERO.iter().any(|known| {
+            known
+                .split_once('.')
+                .is_some_and(|(row, value)| row == ability.key && value == name)
+        })
+    };
+    for value in &mut ability.values {
+        match (inert(value, talents), read_at_zero(&value.name)) {
+            (true, false) => value.typed = false,
+            (false, true) => {
+                return Err(format!(
+                    "{}.{} is no longer zero: drop it from READ_AT_ZERO",
+                    ability.key, value.name
+                ));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Whether `value` is zero at every level, and nothing a hero whose tree is `talents` can hold
+/// makes it anything else.
+fn inert(value: &Value, talents: &[String]) -> bool {
+    value.levels.iter().all(|&level| level == 0)
+        && value
+            .bonuses
+            .iter()
+            .all(|(key, bonus)| !held(key, talents) || leaves_zero(bonus))
+}
+
+/// Whether a hero whose tree is `talents` can come to hold what the bonus key `key` names.
+fn held(key: &str, talents: &[String]) -> bool {
+    key == HERO_LEVELUP
+        || upgrade_option(key, SCEPTER).is_some()
+        || upgrade_option(key, SHARD).is_some()
+        || talents.iter().any(|talent| talent == key)
+}
+
+/// Whether zero with `bonus` applied is zero.
+fn leaves_zero(bonus: &Bonus) -> bool {
+    match bonus {
+        Bonus::Add(levels) | Bonus::Set(levels) => levels.iter().all(|&level| level == 0),
+        Bonus::HeroLevels { add, .. } => *add == 0,
+        Bonus::Times(_) | Bonus::Percent(_) | Bonus::PercentLevels(_) => true,
+    }
+}
+
 /// Whether the value `value` of the ability `ability` is left out, admitted to the manifest
 /// when it is.
 pub fn left_out(ability: &str, value: &str) -> Result<bool, String> {
@@ -347,6 +451,7 @@ pub fn left_out(ability: &str, value: &str) -> Result<bool, String> {
 mod tests {
     use std::path::{Path, PathBuf};
 
+    use crate::ability::{Bonus, HERO_LEVELUP, Value};
     use crate::coverage::{Fate, Reason};
 
     /// Hero file stem mapping when a `dotaoss_world/src/game/systems/<stem>.rs` file does not
@@ -1078,6 +1183,96 @@ mod tests {
             }
         }
         problems
+    }
+
+    fn value(levels: &[i64], bonuses: &[(&str, Bonus)]) -> Value {
+        Value {
+            name: "speed".to_owned(),
+            levels: levels.to_vec(),
+            bonuses: bonuses
+                .iter()
+                .map(|(key, bonus)| ((*key).to_owned(), bonus.clone()))
+                .collect(),
+            aoe: false,
+            level_key: None,
+            typed: true,
+            raw_precise: None,
+        }
+    }
+
+    #[test]
+    fn a_value_nothing_held_makes_other_than_zero_is_inert() {
+        let tree = ["special_bonus_unique_x_1".to_owned()];
+        for says_nothing in [
+            value(&[0], &[]),
+            value(
+                &[0, 0, 0],
+                &[("special_bonus_scepter", Bonus::Add(vec![0]))],
+            ),
+            value(
+                &[0],
+                &[("special_bonus_unique_x_gone", Bonus::Add(vec![30_000]))],
+            ),
+            value(
+                &[0],
+                &[("special_bonus_unique_x_1", Bonus::Percent(20_000))],
+            ),
+        ] {
+            assert!(super::inert(&says_nothing, &tree), "{says_nothing:?}");
+        }
+    }
+
+    #[test]
+    fn a_value_with_a_number_or_an_upgrade_that_gives_one_is_not_inert() {
+        let tree = ["special_bonus_unique_x_1".to_owned()];
+        for says_something in [
+            value(&[0, 5_000], &[]),
+            value(
+                &[0],
+                &[("special_bonus_unique_x_1", Bonus::Add(vec![30_000]))],
+            ),
+            value(
+                &[0],
+                &[("special_bonus_scepter", Bonus::Set(vec![0, 7_000]))],
+            ),
+            value(&[0], &[("special_bonus_shard_2", Bonus::Add(vec![1_000]))]),
+            value(
+                &[0],
+                &[(HERO_LEVELUP, Bonus::HeroLevels { add: 500, every: 1 })],
+            ),
+        ] {
+            assert!(!super::inert(&says_something, &tree), "{says_something:?}");
+        }
+    }
+
+    #[test]
+    fn a_zero_a_rule_reads_stays_typed_until_a_patch_gives_it_a_number() {
+        let ability = |level| {
+            let text =
+                format!(r#""x" {{ "AbilityValues" {{ "health_regen" "{level}" "slow" "0" }} }}"#);
+            let block = heatel::keyvalues::parse_kv(&text).expect("KV");
+            crate::ability::read(
+                "broodmother_spin_web",
+                block.get("x").expect("its block"),
+                &[],
+            )
+            .expect("an ability")
+        };
+        let mut read = ability(0);
+        super::leave_out_inert(&mut read, &[]).expect("still zero");
+        let typed: Vec<_> = read
+            .values
+            .iter()
+            .map(|v| (v.name.as_str(), v.typed))
+            .collect();
+        assert_eq!(typed, [("health_regen", true), ("slow", false)]);
+        assert_eq!(
+            super::leave_out_inert(&mut ability(3), &[]),
+            Err(
+                "broodmother_spin_web.health_regen is no longer zero: drop it from READ_AT_ZERO"
+                    .to_owned()
+            )
+        );
     }
 
     #[test]

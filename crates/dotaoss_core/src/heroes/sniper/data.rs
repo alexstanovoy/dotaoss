@@ -84,7 +84,7 @@ ability_row! {
         knockback_distance = [50; talent(6, "special_bonus_unique_sniper_3") add 50],
         slow = [-100],
         slow_duration = [0.2, 0.3, 0.4, 0.5],
-        attack_effectiveness = [0],
+        _ = ["attack_effectiveness": 0],
     }
 }
 
@@ -107,8 +107,8 @@ ability_row! {
             talent(1, "special_bonus_unique_sniper_5") add 50],
         bonus_vision = [500, 750, 1000, 1250],
         view_restrict = [140],
-        does_root = [0],
-        require_target = [0],
+        _ = ["does_root": 0],
+        _ = ["require_target": 0],
         attack_speed = [0; talent(3, "special_bonus_unique_sniper_6") add 45],
     }
 }
@@ -172,14 +172,14 @@ ability_row! {
         damage = [300, 400, 500; talent(2, "special_bonus_unique_sniper_1") add 150],
         projectile_speed = [2500, 2500, 2500],
         scepter_stun_duration = [0; scepter add 0.8, 1, 1.2],
-        scepter_crit = [0; scepter add 0],
+        _ = ["scepter_crit": 0; scepter add 0],
         scepter_cast_point = [0; scepter add 0.5],
-        scatter_range = [0; shard add 0],
-        scatter_width = [0; shard add 0],
-        scatter_damage_pct = [0; shard add 0],
+        _ = ["scatter_range": 0; shard add 0],
+        _ = ["scatter_width": 0; shard add 0],
+        _ = ["scatter_damage_pct": 0; shard add 0],
         bonus_potency = [20, 35, 50],
         cooldown_reduction_on_kill = [0, 5, 10],
-        attack_factor = [0, 0, 0],
+        _ = ["attack_factor": 0, 0, 0],
         attack_factor_tooltip = [100, 100, 100],
     }
 }

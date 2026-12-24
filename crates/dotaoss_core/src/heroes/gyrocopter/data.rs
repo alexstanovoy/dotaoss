@@ -113,10 +113,10 @@ ability_row! {
         max_attacks = [4, 5, 6, 7; talent(5, "special_bonus_unique_gyrocopter_2") add 3],
         _ = ["attack_effectiveness": 50],
         projectile_speed = [800],
-        bonus_damage = [0],
-        bonus_night_vision = [0],
-        additional_targets = [0],
-        proc_attack_modifiers = [0],
+        _ = ["bonus_damage": 0],
+        _ = ["bonus_night_vision": 0],
+        _ = ["additional_targets": 0],
+        _ = ["proc_attack_modifiers": 0],
         ability_duration = ["AbilityDuration": 12],
     }
 }
@@ -174,12 +174,12 @@ ability_row! {
         slow = [60],
         damage = [200, 350, 500],
         radius = [aoe 425],
-        tracking_strike_radius = [aoe 0],
+        _ = ["tracking_strike_radius": aoe 0],
         missile_delay_tooltip = [2],
         strike_delay = [1],
         total_strikes = [3],
         strike_separation = [500],
-        tracking_strike_delay = [0],
+        _ = ["tracking_strike_delay": 0],
         tracking_missile_damage = [50],
     }
 }

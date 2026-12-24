@@ -68,7 +68,7 @@ ability_row! {
         duration = [1.3, 1.6, 1.9, 2.2],
         length_buffer = [275],
         speed = [2800],
-        pierces_immunity = [0],
+        _ = ["pierces_immunity": 0],
         cone_shaped = [0; talent(4, "special_bonus_unique_lion_10") add 1],
     }
 }
@@ -115,7 +115,7 @@ ability_row! {
         movespeed = [15, 20, 25, 30; talent(1, "special_bonus_unique_lion_6") add 10],
         movespeed_bonus_when_empty_pct = [15],
         shard_bonus_targets = [0; shard add 2],
-        damage_pct = [0],
+        _ = ["damage_pct": 0],
         magic_resist = [0; shard add 60],
         ally_pct = [50],
     }

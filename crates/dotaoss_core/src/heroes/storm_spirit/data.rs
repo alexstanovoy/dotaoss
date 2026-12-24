@@ -93,7 +93,7 @@ ability_row! {
         ability_duration = ["AbilityDuration": 1.1, 1.4, 1.7, 2;
             talent(5, "special_bonus_unique_storm_spirit") add 0.2],
         radius_scepter = [aoe 0; scepter add 475],
-        enemy_overload_duration = [0],
+        _ = ["enemy_overload_duration": 0],
     }
 }
 
@@ -118,7 +118,7 @@ ability_row! {
         shard_manacost = [0; shard add 100],
         shard_cooldown = [0; shard add 30],
         shard_attack_speed_bonus = [0; shard add 40],
-        overload_cast_range = [0],
+        _ = ["overload_cast_range": 0],
         overload_bounces = [0; talent(7, "special_bonus_unique_storm_spirit_7") set 2],
         overload_damage_pct = [0; talent(7, "special_bonus_unique_storm_spirit_7") set 50],
         ability_duration = ["AbilityDuration": 0.8],

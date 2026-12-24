@@ -88,17 +88,17 @@ ability_row! {
         target_types: [HERO, BASIC],
     }
     MAGNATAUR_EMPOWER_V: MagnataurEmpowerValues {
-        should_self_cast = [0],
+        _ = ["should_self_cast": 0],
         empower_duration = [30, 33, 36, 39; talent("special_bonus_unique_magnus_4") add 10],
         bonus_damage_pct = [16, 24, 32, 40],
         cleave_damage_pct = [16, 24, 32, 40],
         cleave_starting_width = [aoe 150],
         cleave_ending_width = [aoe 360],
         cleave_distance = [aoe 650],
-        secondary_cleave_distance = [0],
+        _ = ["secondary_cleave_distance": 0],
         self_multiplier = [30],
         always_on = [1],
-        self_multiplier_bonus_stack_duration = [0],
+        _ = ["self_multiplier_bonus_stack_duration": 0],
         self_multiplier_bonus_max_stacks = [25, 30, 35, 40],
         self_multiplier_bonus_per_stack = [5, 6, 7, 8],
     }

@@ -106,8 +106,9 @@ ability_row! {
         ability_charges = ["AbilityCharges": 1, 1, 2, 2],
         ability_charge_restore_time = ["AbilityChargeRestoreTime": 40],
         health_gain = [175, 250, 325, 400; talent(2, "special_bonus_unique_clinkz_8") add 300],
-        skeletons_spawned = [0; talent("special_bonus_unique_clinkz_engulfing_step") add 1],
-        spawn_skeleton_on_origin = [0; talent("special_bonus_unique_clinkz_engulfing_step") add 1],
+        _ = ["skeletons_spawned": 0; talent("special_bonus_unique_clinkz_engulfing_step") add 1],
+        _ = ["spawn_skeleton_on_origin": 0;
+            talent("special_bonus_unique_clinkz_engulfing_step") add 1],
         creep_level = [4, 5, 6, 6],
     }
 }
@@ -131,7 +132,7 @@ ability_row! {
         range = [850],
         damage_pct = [75],
         projectile_width = [aoe 200],
-        archers_use_barrage = [0],
+        _ = ["archers_use_barrage": 0],
     }
 }
 

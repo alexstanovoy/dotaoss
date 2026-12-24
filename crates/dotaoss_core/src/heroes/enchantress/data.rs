@@ -89,7 +89,7 @@ ability_row! {
         slow_movement_speed = [-30, -40, -50, -60],
         slow_duration = [3.5, 4, 4.5, 5],
         attack_range_bonus = [50, 100, 150, 200],
-        radius = [0],
+        _ = ["radius": 0],
         dominate_duration = [45, 70, 95, 120],
         enchant_health = [175, 250, 325, 400],
         enchant_damage = [0, 20, 40, 60],
@@ -123,11 +123,11 @@ ability_row! {
         radius = [aoe 275, 275, 275, 275],
         wisp_count = [9; talent(5, "special_bonus_unique_enchantress_2") add 9],
         movespeed = [0; talent(0, "special_bonus_unique_enchantress_6") add 30],
-        overprotective_damage_threshold = [0],
-        overprotective_damage_reset_interval = [0],
-        overprotective_wisp_duration = [0],
-        overprotective_wisp_count = [0],
-        overprotective_max_wisps = [0],
+        _ = ["overprotective_damage_threshold": 0],
+        _ = ["overprotective_damage_reset_interval": 0],
+        _ = ["overprotective_wisp_duration": 0],
+        _ = ["overprotective_wisp_count": 0],
+        _ = ["overprotective_max_wisps": 0],
     }
 }
 

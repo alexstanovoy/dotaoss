@@ -65,7 +65,7 @@ ability_row! {
             talent(1, "special_bonus_unique_warlock_5") add 4],
         duration = [18],
         search_aoe = [aoe 700],
-        ability_damage = ["AbilityDamage": 0, 0, 0, 0],
+        _ = ["AbilityDamage": 0, 0, 0, 0],
     }
 }
 
@@ -116,7 +116,7 @@ ability_row! {
         damage_tick_interval = [1],
         imps_interval = [2],
         minor_imp_duration = [15],
-        ability_damage = ["AbilityDamage": 0, 0, 0, 0],
+        _ = ["AbilityDamage": 0, 0, 0, 0],
     }
 }
 
@@ -134,7 +134,7 @@ ability_row! {
         imp_health = [5; hero_levels(1) add 15; shard add 80],
         imp_explode = [20; hero_levels(3) add 20; shard add 45],
         imp_speed = [297; hero_levels(1) add 3],
-        golem_can_summon = [0],
+        _ = ["golem_can_summon": 0],
         _ = ["tooltip_imp_explode_radius": aoe 400],
     }
 }
@@ -170,7 +170,7 @@ ability_row! {
         bonus_damage_resist = [0; talent(5, "special_bonus_unique_warlock_1") add 25],
         tooltip_golem_armor = [8, 12, 14; talent("special_bonus_unique_warlock_2") add 20],
         bonus_slow_resistance = [60],
-        tooltip_manahealthboost = [0],
+        _ = ["tooltip_manahealthboost": 0],
         golem_on_death = [0; talent(7, "special_bonus_unique_warlock_4") add 1],
     }
 }

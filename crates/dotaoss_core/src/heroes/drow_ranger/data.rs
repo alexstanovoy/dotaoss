@@ -74,7 +74,7 @@ ability_row! {
         shard_max_stacks = [0; scepter add 7],
         ability_mana_cost = ["AbilityManaCost": 9, 10, 11, 12;
             talent(1, "special_bonus_unique_drow_ranger_7") percent -18],
-        ability_damage = ["AbilityDamage": 0, 0, 0, 0],
+        _ = ["AbilityDamage": 0, 0, 0, 0],
         ability_duration = ["AbilityDuration": 1.5],
     }
 }
@@ -96,11 +96,11 @@ ability_row! {
         knockback_distance_max = [450],
         knockback_duration = [0.6, 0.7, 0.8, 0.9],
         knockback_duration_min = [0.4],
-        knockback_height = [0],
+        _ = ["knockback_height": 0],
         wave_length = [900],
         bonus_movespeed = [0;
             talent(5, "special_bonus_unique_drow_ranger_gust_selfmovespeed") add 50],
-        miss_chance = [0],
+        _ = ["miss_chance": 0],
         gust_reveals_invis = [1],
     }
 }
@@ -154,12 +154,12 @@ ability_row! {
         shard_duration = [8],
         shard_angle_step = [40],
         shard_distance = [155],
-        turn_rate_slow = [0],
+        _ = ["turn_rate_slow": 0],
         end_height = [128],
         hilltop_offset = [200],
         ramp_radius = [150],
         attack_range_bonus = [200],
-        multishot_arrow_bonus = [0],
+        _ = ["multishot_arrow_bonus": 0],
         knockback_duration = [0.1],
         knockback_distance = [225],
         knockback_height = [50],

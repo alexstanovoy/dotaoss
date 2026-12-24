@@ -115,7 +115,7 @@ ability_row! {
         attack_range_bonus = [75],
         duration = [0.2],
         movement_slow = [75],
-        ability_damage = ["AbilityDamage": 0, 0, 0, 0],
+        _ = ["AbilityDamage": 0, 0, 0, 0],
     }
 }
 
@@ -130,9 +130,9 @@ ability_row! {
     OMNIKNIGHT_DEGEN_AURA_V: OmniknightDegenAuraValues {
         speed_bonus = [11; hero_levels(1) add 1],
         radius = [aoe 325; talent(5, "special_bonus_unique_omniknight_degen_aura_radius") add 150],
-        bonus_damage_per_stack = [0],
-        stack_interval = [0],
-        max_stacks = [0],
+        _ = ["bonus_damage_per_stack": 0],
+        _ = ["stack_interval": 0],
+        _ = ["max_stacks": 0],
         linger_duration = [1],
     }
 }
@@ -159,6 +159,6 @@ ability_row! {
         affects_buildings = [0; scepter add 1],
         heal_and_regen_amp = [0; scepter add 50],
         model_scale = [15],
-        flying = [0],
+        _ = ["flying": 0],
     }
 }

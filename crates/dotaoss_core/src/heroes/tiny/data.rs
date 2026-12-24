@@ -115,8 +115,8 @@ ability_row! {
         splash_width = [200],
         splash_range = [aoe 400],
         splash_pct = [70, 80, 90, 100],
-        bat_increase = [0],
-        speed_reduction = [0],
+        _ = ["bat_increase": 0],
+        _ = ["speed_reduction": 0],
     }
 }
 
@@ -195,7 +195,7 @@ ability_row! {
         bonus_damage = [10, 20, 30, 40; talent(5, "special_bonus_unique_tiny_7") add 60;
             shard add 50],
         splash_radius = [aoe 275; shard set 400],
-        movement_slow = [0],
-        slow_duration = [0],
+        _ = ["movement_slow": 0],
+        _ = ["slow_duration": 0],
     }
 }

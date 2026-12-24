@@ -68,7 +68,7 @@ ability_row! {
         sleep_duration = [2, 2.8, 3.6, 4.4],
         stomp_damage = [65, 110, 155, 200; talent(0, "special_bonus_unique_elder_titan_2") add 65],
         initial_stun_duration = [0.2],
-        animation_rate = [0],
+        _ = ["animation_rate": 0],
         wake_damage_limit = [100, 150, 200, 250;
             talent(2, "special_bonus_unique_elder_titan_4") add 210],
         ability_cooldown = ["AbilityCooldown": 14, 13, 12, 11; shard add -2],

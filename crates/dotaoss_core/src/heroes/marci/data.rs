@@ -93,7 +93,7 @@ ability_row! {
     }
     MARCI_COMPANION_RUN_V: MarciCompanionRunValues {
         move_speed = [1700],
-        min_jump_distance = [0],
+        _ = ["min_jump_distance": 0],
         max_jump_distance = [450, 550, 650, 750;
             talent("special_bonus_unique_marci_lunge_range") add 100],
         ability_cast_range = ["AbilityCastRange": 450, 550, 650, 750;
@@ -116,10 +116,10 @@ ability_row! {
         scepter_heal = [0; scepter add 300],
         scepter_armor = [0; scepter add 15],
         ally_arc_offset = [150],
-        ally_impact_damage_pct = [0],
+        _ = ["ally_impact_damage_pct": 0],
         max_level = [4],
-        postjump_unleash_duration = [0],
-        postjump_flurry_charges = [0],
+        _ = ["postjump_unleash_duration": 0],
+        _ = ["postjump_flurry_charges": 0],
         can_jump_off_allies = [0; shard add 1],
     }
 }
@@ -147,7 +147,7 @@ ability_row! {
         _ = ["bodyguard_attack_range_buffer": 125],
         max_partner_penalty = [75],
         _ = ["counter_cooldown": 0.45],
-        shared_healing_percent = [0],
+        _ = ["shared_healing_percent": 0],
         shared_barrier = [120, 180, 240, 300],
         strong_dispel = [0; talent(6, "special_bonus_unique_marci_guardian_strong_dispel") set 1],
         shared_barrier_replenish_amount = [30],

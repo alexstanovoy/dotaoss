@@ -62,11 +62,11 @@ ability_row! {
     }
     BANE_ENFEEBLE_V: BaneEnfeebleValues {
         damage_reduction = [55, 60, 65, 70],
-        heal_reduction = [0],
+        _ = ["heal_reduction": 0],
         cast_reduction = [30; talent(0, "special_bonus_unique_bane_11") add 20],
         duration = [9],
         enfeeble_tick_damage = [12, 18, 24, 30; talent(3, "special_bonus_unique_bane_10") add 13],
-        enfeeble_heal_pct = [0],
+        _ = ["enfeeble_heal_pct": 0],
         damage_tick_rate = [1],
     }
 }
@@ -111,7 +111,7 @@ ability_row! {
         animation_rate = [0.2, 0.2, 0.2, 0.2],
         ability_cooldown = ["AbilityCooldown": 25, 22, 19, 16;
             talent(5, "special_bonus_unique_bane_5") add -3],
-        bonus_attack_speed = [0],
+        _ = ["bonus_attack_speed": 0],
         vector_render_radius = [120],
         walk_speed = [110],
         turn_rate = [200],
@@ -164,7 +164,7 @@ ability_row! {
     }
     BANE_ICHOR_OF_NYCTASHA_V: BaneIchorOfNyctashaValues {
         damage_tick_rate = [1],
-        damage_per_terror = [0],
+        _ = ["damage_per_terror": 0],
         max_terrors = [6],
         status_resistance = [4],
     }

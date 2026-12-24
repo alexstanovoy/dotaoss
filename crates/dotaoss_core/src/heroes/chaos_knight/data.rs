@@ -75,7 +75,7 @@ ability_row! {
         illusion_duration = [0; shard set 6],
         illusion_effectiveness = [0; shard set 25],
         illusion_damage_reduction_pct = [0; shard add 0],
-        bounce_range_pct = [0],
+        _ = ["bounce_range_pct": 0],
     }
 }
 
@@ -97,8 +97,8 @@ ability_row! {
         armor_reduction = [4, 5, 6, 7],
         duration = [6],
         pierces_immunity = [0; talent(4, "special_bonus_unique_chaos_knight") set 1],
-        additional_debuff_duration_percent = [0],
-        additional_debuff_duration_tooltip = [0],
+        _ = ["additional_debuff_duration_percent": 0],
+        _ = ["additional_debuff_duration_tooltip": 0],
     }
 }
 
@@ -135,7 +135,7 @@ ability_row! {
         think_interval = [0.1],
         max_bonus_speed = [20; hero_levels(1) add 2],
         charge_speed_multiplier = [2],
-        current_max_charge_speed = [0],
+        _ = ["current_max_charge_speed": 0],
         charge_accel_time = [0.5],
         charge_decel_time = [0.5],
         illusion_radius = [1300],
@@ -175,7 +175,7 @@ ability_row! {
         incoming_damage_tooltip = [350; talent(6, "special_bonus_unique_chaos_knight_7") add -125],
         invuln_duration = [0.5],
         vision_radius = [aoe 400],
-        magic_resistance = [0],
+        _ = ["magic_resistance": 0],
         bonus_illusion_chance = [0; scepter add 50],
         bonus_illusion_count = [0; scepter add 1],
     }

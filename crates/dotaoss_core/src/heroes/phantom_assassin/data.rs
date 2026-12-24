@@ -73,8 +73,8 @@ ability_row! {
             talent(2, "special_bonus_unique_phantom_assassin_5") add 20],
         attack_factor_tooltip = [25, 40, 55, 70;
             talent(2, "special_bonus_unique_phantom_assassin_5") add 15],
-        dagger_recast_time = [0; shard add 0],
-        dagger_secondary_reduce = [0; shard add 0],
+        _ = ["dagger_recast_time": 0; shard add 0],
+        _ = ["dagger_secondary_reduce": 0; shard add 0],
         extra_daggers = [0; talent(6, "special_bonus_unique_phantom_assassin") add 2],
     }
 }
@@ -121,12 +121,12 @@ ability_row! {
         radius = [600],
         fade_duration = [0.8],
         break_on_attack = [1],
-        manacost_reduction_during_blur_pct = [0],
-        buff_duration_after_break = [0],
-        manacost_reduction_after_blur_pct = [0],
+        _ = ["manacost_reduction_during_blur_pct": 0],
+        _ = ["buff_duration_after_break": 0],
+        _ = ["manacost_reduction_after_blur_pct": 0],
         active_movespeed_bonus = [12; hero_levels(1) add 0.4],
-        immediate_cast = [0; shard add 0],
-        purge_on_cast = [0; shard add 0],
+        _ = ["immediate_cast": 0; shard add 0],
+        _ = ["purge_on_cast": 0; shard add 0],
         cooldown_refund_pct = [0; shard add 60],
         ability_cooldown = ["AbilityCooldown": 45; shard add -10],
     }

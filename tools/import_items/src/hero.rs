@@ -8,6 +8,7 @@ use crate::coverage::{self, Fate, Policy, Reason};
 use crate::dec::{self, Milli};
 use crate::install::HeroSource;
 use crate::name;
+use crate::value_policy;
 
 /// What DotaOSS keeps of one hero.
 #[derive(Clone, Debug, PartialEq)]
@@ -316,9 +317,12 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         unslotted_abilities(key),
         &dropped,
     )?);
-    let data_abilities =
+    let mut data_abilities =
         named_ability_reads(source, hero, key, data_only_abilities(key), &dropped)?;
     let talents = talents_of(hero, key, talent_start)?;
+    for ability in abilities.iter_mut().chain(&mut data_abilities) {
+        value_policy::leave_out_inert(ability, &talents)?;
+    }
     let slots = slot_names(hero, key)?;
     let shared_talents = talents
         .iter()

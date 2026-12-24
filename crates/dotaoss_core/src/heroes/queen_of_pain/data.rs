@@ -67,7 +67,7 @@ ability_row! {
         projectile_speed = [900],
         attack_speed = [0; talent(1, "special_bonus_unique_queen_of_pain_1") add 35],
         damage_interval = [3; talent(3, "special_bonus_unique_queen_of_pain_4") add -1],
-        duration_heal = [0],
+        _ = ["duration_heal": 0],
         generate_scream = [0; scepter add 1],
         aoe_radius = [aoe 0; scepter add 300],
         duration = [13],
@@ -121,7 +121,7 @@ ability_row! {
         close_radius = [aoe 150],
         max_radius = [aoe 800],
         spell_lifesteal_close = [17],
-        lifesteal_reflected = [0],
+        _ = ["lifesteal_reflected": 0],
     }
 }
 

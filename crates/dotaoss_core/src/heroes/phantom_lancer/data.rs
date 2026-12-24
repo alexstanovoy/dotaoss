@@ -80,9 +80,9 @@ ability_row! {
         illusion_damage_in_pct = [300, 300, 300, 300],
         tooltip_illusion_total_damage_in_pct = [400, 400, 400, 400],
         fake_lance_distance = [675],
-        scepter_bounce_radius = [aoe 0; scepter add 0],
-        scepter_bonus_illusion_damage = [0; scepter add 0],
-        scepter_total_hits = [0; scepter add 0],
+        _ = ["scepter_bounce_radius": aoe 0; scepter add 0],
+        _ = ["scepter_bonus_illusion_damage": 0; scepter add 0],
+        _ = ["scepter_total_hits": 0; scepter add 0],
         illusion_lance_damage_pct = [0;
             talent(5, "special_bonus_unique_phantom_lancer_illusion_lances") add 40],
         ability_cooldown = ["AbilityCooldown": 10, 9, 8, 7;
@@ -131,7 +131,7 @@ ability_row! {
         max_distance = [600, 675, 750, 825; scepter add 525],
         bonus_speed = [800],
         bonus_agility = [0],
-        agility_duration = [0],
+        _ = ["agility_duration": 0],
         illusion_spawn_radius = [0; scepter add 125],
         illusion_spawn_travel_distance = [0; scepter add 600],
         evasion = [20, 30, 40, 50],
@@ -171,7 +171,7 @@ ability_row! {
             talent(4, "special_bonus_unique_phantom_lancer_juxtapose_damage_in") add -70],
         tooltip_total_illusion_damage_in_pct = [600;
             talent(4, "special_bonus_unique_phantom_lancer_juxtapose_damage_in") add -70],
-        shard_bonus_illusions = [0; shard add 0],
+        _ = ["shard_bonus_illusions": 0; shard add 0],
         invis_duration = [0; shard add 8],
         invis_movespeed = [0; shard add 15],
         ability_mana_cost = ["AbilityManaCost": 0; shard add 75],

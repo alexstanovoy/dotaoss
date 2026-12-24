@@ -107,7 +107,7 @@ ability_row! {
         attack_spill_width = [aoe 90],
         attack_spill_pct = [70, 80, 90, 100],
         meld_strike_spills = [1],
-        spill_slow_duration = [0],
+        _ = ["spill_slow_duration": 0],
     }
 }
 
@@ -157,13 +157,13 @@ ability_row! {
         movement_speed_min = [20; talent(0, "special_bonus_unique_templar_assassin_3") add 15],
         movement_speed_max = [50; talent(0, "special_bonus_unique_templar_assassin_3") add 15],
         trap_bonus_damage = [200, 300, 400],
-        instant_trap_damage = [0],
+        _ = ["instant_trap_damage": 0],
         extra_damage = [400],
         damage_tick_rate = [0.5],
         trap_max_charge_duration = [3.5],
         min_silence_duration = [0; scepter add 0.25],
         max_silence_duration = [0; scepter add 3],
-        bonus_vision = [0; scepter add 0],
+        _ = ["bonus_vision": 0; scepter add 0],
         trap_health = [2],
     }
 }
@@ -175,7 +175,7 @@ ability_row! {
         max_level: 1,
     }
     TEMPLAR_ASSASSIN_INNER_PEACE_V: TemplarAssassinInnerPeaceValues {
-        max_attack_range = [0],
+        _ = ["max_attack_range": 0],
         max_hp_regen = [2.7; hero_levels(1) add 0.3],
         max_mana_regen = [2.2; hero_levels(1) add 0.2],
         time_until_meditation = [0.2],

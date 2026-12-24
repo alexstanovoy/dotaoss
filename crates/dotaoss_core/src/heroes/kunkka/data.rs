@@ -67,7 +67,7 @@ ability_row! {
         delay = [1.6, 1.6, 1.6, 1.6],
         torrent_damage = [110, 180, 250, 320;
             talent(3, "special_bonus_unique_kunkka_7") percent 25],
-        percent_instant = [0],
+        _ = ["percent_instant": 0],
         damage_tick_interval = [0.2],
         ability_cooldown = ["AbilityCooldown": 16, 14, 12, 10;
             talent(5, "special_bonus_unique_kunkka_torrent_cooldown") add -4],
@@ -94,12 +94,11 @@ ability_row! {
         movespeed_slow = [0; talent(0, "special_bonus_unique_kunkka_tidebringer_slow") add -60],
         movespeed_slow_duration = [0;
             talent(0, "special_bonus_unique_kunkka_tidebringer_slow") add 1],
-        cooldown_reduction_per_hero_hit = [0],
+        _ = ["cooldown_reduction_per_hero_hit": 0],
         ability_cooldown = ["AbilityCooldown": 13, 10, 7, 4;
             talent("special_bonus_unique_kunkka_tidebringer_charges") set 0.1],
-        ability_charges = ["AbilityCharges": 0;
-            talent("special_bonus_unique_kunkka_tidebringer_charges") add 2],
-        ability_charge_restore_time = ["AbilityChargeRestoreTime": 0;
+        _ = ["AbilityCharges": 0; talent("special_bonus_unique_kunkka_tidebringer_charges") add 2],
+        _ = ["AbilityChargeRestoreTime": 0;
             talent("special_bonus_unique_kunkka_tidebringer_charges") set 4],
         pierces_armor = [0;
             talent(6, "special_bonus_unique_kunkka_tidebringer_armor_pierce") add 25],
@@ -123,8 +122,8 @@ ability_row! {
         allied_duration = [6],
         fow_range = [400],
         fow_duration = [5.94],
-        ally_ms = [0],
-        ally_armor = [0],
+        _ = ["ally_ms": 0],
+        _ = ["ally_armor": 0],
         movespeed_bonus = [15],
         ghostship_absorb = [35; talent("special_bonus_unique_kunkka_rum") add 15],
     }

@@ -69,7 +69,7 @@ ability_row! {
         latch_duration = [1, 1.5, 2, 2.5],
         latch_range = [90],
         damage_per_tick = [50, 55, 60, 65],
-        spell_amp = [0],
+        _ = ["spell_amp": 0],
         latch_creation_interval = [0.075],
         latch_creation_delay = [0.1],
         initial_creation_delay = [0.3],
@@ -95,9 +95,9 @@ ability_row! {
         damage = [120, 200, 280, 360],
         attack_range_bonus = [600],
         max_damage_duration = [3],
-        aura_radius = [aoe 0],
-        aura_linger = [0],
-        aura_damage_pct = [0],
+        _ = ["aura_radius": aoe 0],
+        _ = ["aura_linger": 0],
+        _ = ["aura_damage_pct": 0],
     }
 }
 
@@ -117,11 +117,11 @@ ability_row! {
         delay = [4],
         stun_duration = [1.5, 1.8, 2.1, 2.4],
         stun_radius = [aoe 360],
-        shard_delay_reduction = [0; shard add 0],
+        _ = ["shard_delay_reduction": 0; shard add 0],
         shard_bramble_amount = [0; shard add 4],
         shard_spawn_radius = [0; shard add 175],
-        accumulated_damage_pct = [0],
-        accumulated_damage_pct_ally = [0],
+        _ = ["accumulated_damage_pct": 0],
+        _ = ["accumulated_damage_pct_ally": 0],
         ability_cooldown = ["AbilityCooldown": 17, 15, 13, 11; shard add -1.5],
     }
 }
@@ -150,8 +150,8 @@ ability_row! {
         roaming_duration = [5.5; talent(1, "special_bonus_unique_dark_willow_6") add 1],
         target_count = [1; talent(7, "special_bonus_unique_dark_willow_bedlam_targets") add 2],
         travel_speed = [1800],
-        unit_targetable = [0],
-        damage_reduction_pct = [0],
+        _ = ["unit_targetable": 0],
+        _ = ["damage_reduction_pct": 0],
     }
 }
 
@@ -191,7 +191,7 @@ ability_row! {
         destination_status_duration = [2.8, 3, 3.2],
         return_travel_speed = [800],
         starting_height = [300],
-        telegraph_to_enemies = [0],
+        _ = ["telegraph_to_enemies": 0],
         ability_cooldown = ["AbilityCooldown": 100, 90, 80;
             talent(2, "special_bonus_unique_dark_willow_7") add -20],
         impact_damage = [0; talent(6, "special_bonus_unique_dark_willow_2") add 500],

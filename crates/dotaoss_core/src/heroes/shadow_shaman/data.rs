@@ -83,7 +83,7 @@ ability_row! {
     SHADOW_SHAMAN_VOODOO_V: ShadowShamanVoodooValues {
         movespeed = [100],
         duration = [2, 2.3, 2.6, 2.9],
-        damage_amp = [0; talent("special_bonus_unique_shadow_shaman_hex_damage_amp") add 0],
+        _ = ["damage_amp": 0; talent("special_bonus_unique_shadow_shaman_hex_damage_amp") add 0],
     }
 }
 
@@ -109,9 +109,9 @@ ability_row! {
         channel_time = [2.4, 3, 3.6, 4.2;
             talent(5, "special_bonus_unique_shadow_shaman_2") add 1.5],
         ward_linger_duration = [0; scepter set 2.5],
-        bonus_targets = [0],
-        bonus_targets_search_range = [0],
-        bonus_target_channel_time_pct = [0],
+        _ = ["bonus_targets": 0],
+        _ = ["bonus_targets_search_range": 0],
+        _ = ["bonus_target_channel_time_pct": 0],
         heal_percentage = [100],
         scepter_shock_pct = [0; scepter add 100],
         scepter_shock_radius = [0; scepter add 600],
@@ -177,7 +177,7 @@ ability_row! {
     }
     SHADOW_SHAMAN_MASS_SERPENT_WARD_V: ShadowShamanMassSerpentWardValues {
         ward_count = [10],
-        bonus_damage = [0],
+        _ = ["bonus_damage": 0],
         bonus_attack_range = [0; talent(3, "special_bonus_unique_shadow_shaman_8") add 160],
         duration = [45, 45, 45],
         spawn_radius = [150],

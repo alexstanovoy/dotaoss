@@ -61,8 +61,8 @@ ability_row! {
         spell_amp = [12, 16, 20, 24],
         damage_pct = [1.2; talent(3, "special_bonus_unique_bloodseeker") add -0.7],
         max_health_dmg_pct = [0; shard add 1.5],
-        thirst_threshold_bonus = [0],
-        base_damage_amp = [0],
+        _ = ["thirst_threshold_bonus": 0],
+        _ = ["base_damage_amp": 0],
     }
 }
 
@@ -81,8 +81,8 @@ ability_row! {
         radius = [aoe 600],
         silence_duration = [3, 4, 5, 6; talent(7, "special_bonus_unique_bloodseeker_7") add 3],
         damage = [100, 155, 210, 265; talent(2, "special_bonus_unique_bloodseeker_2") add 100],
-        heal = [0],
-        strong_dispel_count = [0],
+        _ = ["heal": 0],
+        _ = ["strong_dispel_count": 0],
         delay = [2.6],
         delay_plus_castpoint_tooltip = [2.9],
     }
@@ -119,12 +119,13 @@ ability_row! {
         base_heal = [30],
         heal_hp_pct = [0; hero_levels(1) add 1.5],
         creep_lifesteal_reduction_pct = [40],
-        deny_lifesteal_reduction_pct = [0],
+        _ = ["deny_lifesteal_reduction_pct": 0],
         half_bonus_aoe = [aoe 300],
-        barrier_decay_pct = [0;
+        _ = ["barrier_decay_pct": 0;
             talent("special_bonus_unique_bloodseeker_overheal_barrier") add 1.5],
-        max_shield_pct = [0; talent("special_bonus_unique_bloodseeker_overheal_barrier") add 35],
-        pure_damage_lifesteal_pct = [0;
+        _ = ["max_shield_pct": 0;
+            talent("special_bonus_unique_bloodseeker_overheal_barrier") add 35],
+        _ = ["pure_damage_lifesteal_pct": 0;
             talent("special_bonus_unique_bloodseeker_pure_damage_lifesteal") set 25],
     }
 }

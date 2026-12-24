@@ -122,7 +122,7 @@ ability_row! {
         attack_range_bonus = [60, 90, 120, 150;
             talent(1, "special_bonus_unique_ancient_apparition_7") add 300],
         ability_cooldown = ["AbilityCooldown": 10, 7.5, 5, 2.5; scepter percent -100],
-        attacks_as_magic = [0; scepter add 0],
+        _ = ["attacks_as_magic": 0; scepter add 0],
     }
 }
 

@@ -120,7 +120,7 @@ ability_row! {
         damage = [200, 300, 400, 500; talent(3, "special_bonus_unique_techies") add 175],
         stun_duration = [0.8, 1, 1.2, 1.4],
         hp_cost = [20],
-        hp_dmg = [0],
+        _ = ["hp_dmg": 0],
         duration = [0.75],
     }
 }

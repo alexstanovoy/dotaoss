@@ -146,7 +146,7 @@ ability_row! {
     TROLL_WARLORD_BERSERKERS_RAGE_V: TrollWarlordBerserkersRageValues {
         bonus_move_speed = [15, 20, 25, 30;
             talent(0, "special_bonus_unique_troll_warlord_2") add 20],
-        bonus_armor = [0],
+        _ = ["bonus_armor": 0],
         bonus_range = [350],
         base_attack_time = [1.4],
         ensnare_chance = [20],

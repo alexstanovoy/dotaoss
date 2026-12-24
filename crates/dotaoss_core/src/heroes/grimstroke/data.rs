@@ -62,7 +62,7 @@ ability_row! {
         dispel: Basic,
     }
     GRIMSTROKE_DARK_ARTISTRY_V: GrimstrokeDarkArtistryValues {
-        reflected_stroke = [0],
+        _ = ["reflected_stroke": 0],
         start_radius = [aoe 120],
         end_radius = [aoe 160],
         damage = [110, 160, 210, 260; talent(5, "special_bonus_unique_grimstroke_2") percent 70],
@@ -101,7 +101,7 @@ ability_row! {
         target_types: [HERO, BASIC],
     }
     GRIMSTROKE_INK_CREATURE_V: GrimstrokeInkCreatureValues {
-        spawn_time = [0],
+        _ = ["spawn_time": 0],
         speed = [1150],
         latch_duration = [5],
         destroy_attacks = [2, 2, 3, 3; talent(4, "special_bonus_unique_grimstroke_4") add 1],
@@ -139,7 +139,7 @@ ability_row! {
         tick_rate = [0.2],
         tick_dps_tooltip = [30, 45, 60, 75],
         max_threshold_duration = [2.5],
-        can_end_early = [0],
+        _ = ["can_end_early": 0],
         shard_bonus_damage_pct = [0; shard add 40],
         shard_heal_pct = [0; shard add 40],
         shard_creep_penalty = [0; shard add 0.2],

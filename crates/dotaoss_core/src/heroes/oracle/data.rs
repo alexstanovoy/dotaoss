@@ -66,8 +66,8 @@ ability_row! {
         minimum_purge_duration = [0.75; talent(1, "special_bonus_unique_oracle_2") add 0.5],
         maximum_purge_duration = [2.75; talent(1, "special_bonus_unique_oracle_2") add 0.5],
         radius = [aoe 350; talent(3, "special_bonus_unique_oracle_3") add 100],
-        damage_per_buff = [0],
-        heal_per_debuff = [0],
+        _ = ["damage_per_buff": 0],
+        _ = ["heal_per_debuff": 0],
         purge_constantly = [0; talent(7, "special_bonus_unique_oracle_7") set 1],
     }
 }

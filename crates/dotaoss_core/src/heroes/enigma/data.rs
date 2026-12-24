@@ -102,7 +102,7 @@ ability_row! {
         non_splitting_bounty_reduction = [50],
         damage_threshold = [375],
         damage_reset_interval = [7],
-        eidolon_spawns = [0],
+        _ = ["eidolon_spawns": 0],
         ability_duration = ["AbilityDuration": 40],
     }
 }

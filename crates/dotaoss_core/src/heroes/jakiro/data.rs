@@ -73,7 +73,7 @@ ability_row! {
         slow_movement_speed_pct = [-25, -30, -35, -40],
         slow_attack_speed_pct = [-25, -30, -35, -40],
         speed_fire = [1050],
-        ability_damage = ["AbilityDamage": 0],
+        _ = ["AbilityDamage": 0],
         ability_duration = ["AbilityDuration": 5],
     }
 }
@@ -97,10 +97,10 @@ ability_row! {
         path_duration = [3, 3.5, 4, 4.5; talent(5, "special_bonus_unique_jakiro") add 0.4],
         path_radius = [aoe 150],
         damage = [50; talent(0, "special_bonus_unique_jakiro_6") add 100],
-        detonate_damage = [0],
-        detonate_stun_duration = [0],
-        detonate_projectile_speed = [0],
-        ability_damage = ["AbilityDamage": 0],
+        _ = ["detonate_damage": 0],
+        _ = ["detonate_stun_duration": 0],
+        _ = ["detonate_projectile_speed": 0],
+        _ = ["AbilityDamage": 0],
     }
 }
 
@@ -155,7 +155,7 @@ ability_row! {
         bonus_instance_damage_from_other_abilities = [8, 16, 24, 32],
         pct_health_damage = [0; talent(6, "special_bonus_unique_jakiro_3") add 3.5],
         duration = [5],
-        radius = [aoe 0],
+        _ = ["radius": aoe 0],
         tick_rate = [0.5],
         shares_cooldown = [1; shard set 0],
     }

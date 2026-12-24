@@ -66,9 +66,9 @@ ability_row! {
         min_knockback_distance = [25],
         knockback_duration = [1],
         min_knockback_duration = [0.4],
-        movement_slow_pct = [0],
-        hero_damage_heal_pct = [0],
-        creep_damage_heal_pct = [0],
+        _ = ["movement_slow_pct": 0],
+        _ = ["hero_damage_heal_pct": 0],
+        _ = ["creep_damage_heal_pct": 0],
     }
 }
 
@@ -103,8 +103,8 @@ ability_row! {
     HUSKAR_BERSERKERS_BLOOD_V: HuskarBerserkersBloodValues {
         maximum_attack_speed = [170, 220, 270, 320],
         maximum_health_regen = [25, 40, 55, 70; talent(5, "special_bonus_unique_huskar_6") add 30],
-        aura_radius = [0],
-        aura_effectiveness = [0],
+        _ = ["aura_radius": 0],
+        _ = ["aura_effectiveness": 0],
         maximum_magic_resist = [15, 20, 25, 30],
         hp_threshold_max = [10],
         activatable = [0; shard add 1],
@@ -152,9 +152,9 @@ ability_row! {
         slow_duration_tooltip = [3, 4, 5; talent(0, "special_bonus_unique_huskar_4") add 2],
         taunt_duration = [0; scepter add 3],
         cast_range_bonus = [0; scepter add 250],
-        splash_radius = [aoe 0],
-        life_break_heal_radius = [aoe 0],
-        life_break_heal_pct = [0],
+        _ = ["splash_radius": aoe 0],
+        _ = ["life_break_heal_radius": aoe 0],
+        _ = ["life_break_heal_pct": 0],
         ability_cooldown = ["AbilityCooldown": 15, 13, 11;
             talent(4, "special_bonus_unique_huskar_7") add -5],
         immunity_resist = [80],

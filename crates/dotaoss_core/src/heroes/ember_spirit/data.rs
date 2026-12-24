@@ -65,7 +65,7 @@ ability_row! {
         damage_per_second = [100; talent(4, "special_bonus_unique_ember_spirit_chains_dps") add 50],
         tick_interval = [0.5],
         unit_count = [2],
-        remnant_chains = [0],
+        _ = ["remnant_chains": 0],
     }
 }
 
@@ -84,14 +84,14 @@ ability_row! {
         bonus_hero_damage = [40, 80, 120, 160;
             talent(5, "special_bonus_unique_ember_spirit_6") add 45],
         attack_interval = [0.25],
-        creep_damage_penalty = [0],
+        _ = ["creep_damage_penalty": 0],
         ability_charges = ["AbilityCharges": 0;
             talent(7, "special_bonus_unique_ember_spirit_4") set 2],
         ability_cooldown = ["AbilityCooldown": 13, 11, 9, 7;
             talent(7, "special_bonus_unique_ember_spirit_4") set 0],
         ability_charge_restore_time = ["AbilityChargeRestoreTime": 13, 11, 9, 7],
-        min_enemies_for_double_sleight = [0],
-        second_attack_damage_penalty = [0],
+        _ = ["min_enemies_for_double_sleight": 0],
+        _ = ["second_attack_damage_penalty": 0],
     }
 }
 

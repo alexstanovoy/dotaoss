@@ -71,14 +71,14 @@ ability_row! {
         vision_duration = [0.94, 0.94, 0.94, 0.94],
         ability_cooldown = ["AbilityCooldown": 22, 19, 16, 13;
             talent(6, "special_bonus_unique_spirit_breaker_4") add -4],
-        out_of_world_time = [0],
-        guaranteed_bash_time = [0],
-        reveal_charge = [0],
+        _ = ["out_of_world_time": 0],
+        _ = ["guaranteed_bash_time": 0],
+        _ = ["reveal_charge": 0],
         windup_time = [1.5],
         min_movespeed_bonus_pct = [25],
-        linger_time_min = [0],
-        linger_time_max = [0],
-        charge_for_max_linger = [0],
+        _ = ["linger_time_min": 0],
+        _ = ["linger_time_max": 0],
+        _ = ["charge_for_max_linger": 0],
     }
 }
 
@@ -189,8 +189,8 @@ ability_row! {
     SPIRIT_BREAKER_NETHER_STRIKE_V: SpiritBreakerNetherStrikeValues {
         damage = [150, 250, 350],
         fade_time = [1, 1, 1],
-        shard_bonus_damage = [0; shard add 0],
-        shard_break_duration = [0; shard add 0],
-        shard_spell_immune_duration = [0; shard add 0],
+        _ = ["shard_bonus_damage": 0; shard add 0],
+        _ = ["shard_break_duration": 0; shard add 0],
+        _ = ["shard_spell_immune_duration": 0; shard add 0],
     }
 }

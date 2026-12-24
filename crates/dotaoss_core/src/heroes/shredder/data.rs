@@ -171,7 +171,7 @@ ability_row! {
         pass_slow_duration = [0.5],
         slow_health_percentage = [5],
         castpoint_scepter = [0; scepter add 0.15],
-        second_chakram = [0],
+        _ = ["second_chakram": 0],
     }
 }
 

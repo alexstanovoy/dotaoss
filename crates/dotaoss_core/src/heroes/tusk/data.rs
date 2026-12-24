@@ -66,10 +66,10 @@ ability_row! {
         shard_duration = [4, 5, 6, 7],
         shard_angle_step = [40],
         shard_distance = [200],
-        turn_rate_slow = [0],
+        _ = ["turn_rate_slow": 0],
         aghs_shard_move_slow = [0; talent(7, "special_bonus_unique_tusk_shard_dps") add 50],
         aghs_shard_damage = [0; talent(7, "special_bonus_unique_tusk_shard_dps") add 110],
-        aghs_shard_depth = [0],
+        _ = ["aghs_shard_depth": 0],
     }
 }
 

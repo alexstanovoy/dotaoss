@@ -84,7 +84,7 @@ ability_row! {
         slow = [4, 5, 6, 7; shard add 5],
         attack_slow = [4, 5, 6, 7; shard add 13],
         cooldown_percentage = [30, 40, 50, 60],
-        base_damage = [0],
+        _ = ["base_damage": 0],
         damage_per_stack = [9, 10, 11, 12; talent(1, "special_bonus_unique_faceless_void_6") add 6],
         self_movespeed_tooltip = [0; shard set 9, 10, 11, 12],
         self_attackspeed_tooltip = [0; shard set 17, 18, 19, 20],

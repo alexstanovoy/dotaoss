@@ -65,7 +65,7 @@ ability_row! {
         arc_damage = [105, 130, 155, 180; talent(5, "special_bonus_unique_zeus_2") add 60],
         radius = [aoe 450],
         jump_count = [5, 7, 9, 11],
-        has_unlimited_jumps = [0],
+        _ = ["has_unlimited_jumps": 0],
         jump_delay = [0.25, 0.25, 0.25, 0.25],
     }
 }
@@ -90,7 +90,7 @@ ability_row! {
         sight_duration = [5],
         spread_aoe = [aoe 325],
         ministun_duration = [0.35; talent(4, "special_bonus_unique_zeus_3") add 0.5],
-        creep_damage_bonus_pct = [0],
+        _ = ["creep_damage_bonus_pct": 0],
         aoe_radius = [aoe 0; talent(7, "special_bonus_unique_zeus_5") add 325],
     }
 }

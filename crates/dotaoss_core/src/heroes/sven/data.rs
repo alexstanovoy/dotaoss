@@ -71,7 +71,7 @@ ability_row! {
         bolt_aoe = [aoe 250, 270, 290, 310],
         vision_radius = [aoe 225],
         scepter_bonus_damage = [180],
-        bonus_damage_pct = [0; talent("special_bonus_unique_sven") add 20],
+        _ = ["bonus_damage_pct": 0; talent("special_bonus_unique_sven") add 20],
         ability_damage = ["AbilityDamage": 80, 160, 240, 320],
     }
 }
@@ -87,7 +87,7 @@ ability_row! {
         cleave_ending_width = [aoe 270, 300, 330, 360],
         cleave_distance = [aoe 400, 500, 600, 700],
         great_cleave_damage = [60, 70, 80, 90; talent(2, "special_bonus_unique_sven_8") add 25],
-        strength_bonus = [0],
+        _ = ["strength_bonus": 0],
     }
 }
 
@@ -105,12 +105,12 @@ ability_row! {
         bonus_armor = [5, 8, 11, 14; talent(4, "special_bonus_unique_sven_7") add 8],
         radius = [aoe 700; shard add 200],
         duration = [8; talent(1, "special_bonus_unique_sven_5") add 3.5],
-        shard_passive_armor = [0; shard add 0],
-        shard_passive_movespeed = [0; shard add 0],
+        _ = ["shard_passive_armor": 0; shard add 0],
+        _ = ["shard_passive_movespeed": 0; shard add 0],
         undispellable = [0; shard add 1],
-        shard_radius = [aoe 0; shard add 0],
+        _ = ["shard_radius": aoe 0; shard add 0],
         base_barrier_amount = [0; shard add 350],
-        barrier_per_strength = [0; shard set 0],
+        _ = ["barrier_per_strength": 0; shard set 0],
     }
 }
 

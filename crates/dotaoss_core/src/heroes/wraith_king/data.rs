@@ -115,7 +115,7 @@ ability_row! {
             talent(7, "special_bonus_unique_wraith_king_10") add -2],
         curse_damage_pct = [0; shard add 75],
         curse_delay = [0; shard add 3],
-        curse_cooldown = [0; shard add 0],
+        _ = ["curse_cooldown": 0; shard add 0],
     }
 }
 

@@ -113,7 +113,7 @@ ability_row! {
         reduction_duration = [6, 6, 6, 6],
         targets_buildings = [0; talent(6, "special_bonus_unique_tidehunter_10") add 1],
         building_pct_damage = [0; talent(6, "special_bonus_unique_tidehunter_10") add 50],
-        smash_on_attack = [0; talent("special_bonus_unique_tidehunter_8") add 1],
+        _ = ["smash_on_attack": 0; talent("special_bonus_unique_tidehunter_8") add 1],
         additional_range = [aoe 225],
     }
 }
@@ -139,7 +139,7 @@ ability_row! {
         chain_length = [350],
         duration = [10],
         projectile_speed = [1000],
-        ability_damage = ["AbilityDamage": 0],
+        _ = ["AbilityDamage": 0],
     }
 }
 
@@ -173,11 +173,11 @@ ability_row! {
         dispel: No,
     }
     TIDEHUNTER_LEVIATHANS_CATCH_V: TidehunterLeviathansCatchValues {
-        model_scale = [0],
-        attack_range = [0],
-        anchor_smash_radius = [0],
+        _ = ["model_scale": 0],
+        _ = ["attack_range": 0],
+        _ = ["anchor_smash_radius": 0],
         fish_duration = [30],
-        fish_strength_gain = [0],
+        _ = ["fish_strength_gain": 0],
         fish_attack_range = [2],
         fish_damage_block = [1],
         fish_health_bonus = [5],

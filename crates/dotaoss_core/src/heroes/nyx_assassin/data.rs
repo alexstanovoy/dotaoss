@@ -87,9 +87,9 @@ ability_row! {
             talent(2, "special_bonus_unique_nyx_jolt_cooldown") add -2],
         max_mana_as_damage_pct = [20, 25, 30, 35],
         mana_burn_pct = [12.5, 15, 17.5, 20],
-        aoe = [aoe 0; talent("special_bonus_unique_nyx") add 600],
-        damage_echo_duration = [0],
-        damage_echo_pct = [0],
+        _ = ["aoe": aoe 0; talent("special_bonus_unique_nyx") add 600],
+        _ = ["damage_echo_duration": 0],
+        _ = ["damage_echo_pct": 0],
     }
 }
 
@@ -160,7 +160,7 @@ ability_row! {
     NYX_ASSASSIN_VENDETTA_V: NyxAssassinVendettaValues {
         ability_cooldown = ["AbilityCooldown": 80, 70, 60; shard add -10],
         duration = [45, 50, 55],
-        fade_time = [0],
+        _ = ["fade_time": 0],
         movement_speed = [16, 18, 20],
         bonus_damage = [300, 400, 500;
             talent(3, "special_bonus_unique_nyx_vendetta_damage") add 50],

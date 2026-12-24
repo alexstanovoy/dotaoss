@@ -68,9 +68,9 @@ ability_row! {
         laser_damage = [75, 150, 225, 300; talent(2, "special_bonus_unique_tinker") add 50],
         radius_explosion = [aoe 0; talent(7, "special_bonus_unique_tinker_4") add 300],
         splash_pct = [100],
-        scepter_bonus_cast_range = [0; scepter add 0],
+        _ = ["scepter_bonus_cast_range": 0; scepter add 0],
         scepter_reduction_pct = [0; scepter add 9],
-        scepter_reduction_pierces_debuff_immunity = [0],
+        _ = ["scepter_reduction_pierces_debuff_immunity": 0],
     }
 }
 
@@ -95,7 +95,7 @@ ability_row! {
         damage = [13, 22, 31, 40],
         heal_per_second = [0; scepter add 45],
         heal_duration = [0; scepter add 4],
-        ability_damage = ["AbilityDamage": 0],
+        _ = ["AbilityDamage": 0],
     }
 }
 
@@ -124,7 +124,7 @@ ability_row! {
         drop_interval = [0.22],
         drop_spread_pct = [100],
         turrets_per_drop = [3],
-        extra_turrets_per_drop = [0],
+        _ = ["extra_turrets_per_drop": 0],
         drop_damage = [40, 80, 120, 160],
         missile_damage = [20, 40, 60, 80;
             talent(5, "special_bonus_unique_tinker_deploy_turrets_missile_damage") add 45],
@@ -207,9 +207,9 @@ ability_row! {
     TINKER_REARM_V: TinkerRearmValues {
         ability_channel_time = ["AbilityChannelTime": 2.75, 2, 1.25;
             talent(6, "special_bonus_unique_tinker_rearm_channel_time") add -0.25],
-        magic_resistance = [0],
-        armor_duration = [0],
-        affects_items = [0],
+        _ = ["magic_resistance": 0],
+        _ = ["armor_duration": 0],
+        _ = ["affects_items": 0],
     }
 }
 

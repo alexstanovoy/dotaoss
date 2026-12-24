@@ -126,8 +126,8 @@ ability_row! {
         redirect_range = [900],
         redirect_speed_penatly = [18],
         redirect_close_range = [aoe 200],
-        attack_redirection_grace_distance = [0],
-        forced_movement_immunity = [0;
+        _ = ["attack_redirection_grace_distance": 0],
+        _ = ["forced_movement_immunity": 0;
             talent("special_bonus_unique_mars_bulwark_forced_movement_immunity") add 1],
     }
 }
@@ -170,16 +170,16 @@ ability_row! {
         spear_distance_from_wall = [160],
         spear_attack_interval = [1],
         warrior_count = [14],
-        first_warrior_angle = [0],
+        _ = ["first_warrior_angle": 0],
         warrior_fade_min_dist = [350],
         warrior_fade_max_dist = [450],
-        cast_around_self_and_leash = [0],
-        obscure_vision = [0],
+        _ = ["cast_around_self_and_leash": 0],
+        _ = ["obscure_vision": 0],
         arena_kill_buff_duration = [0; scepter add 20],
         arena_kill_buff_damage_pct = [0; scepter add 45],
         arena_kill_buff_heal_pct = [0; scepter add 35],
         allied_reduction_pct = [0; scepter add 100],
         health_regen = [0; talent(6, "special_bonus_unique_mars_arena_of_blood_hp_regen") add 180],
-        pierces_debuff_immunity = [0],
+        _ = ["pierces_debuff_immunity": 0],
     }
 }

@@ -71,8 +71,8 @@ ability_row! {
         move_slow = [15, 20, 25, 30; talent("special_bonus_unique_terrorblade_6") add 15],
         attack_slow = [15, 20, 25, 30; talent("special_bonus_unique_terrorblade_6") add 15],
         range = [aoe 400],
-        is_global = [0],
-        requires_vision = [0],
+        _ = ["is_global": 0],
+        _ = ["requires_vision": 0],
     }
 }
 
@@ -91,7 +91,7 @@ ability_row! {
             talent(0, "special_bonus_unique_terrorblade_4") add -2],
         illusion_incoming_damage = [150],
         illusion_incoming_damage_total_tooltip = [250],
-        strong_illusion = [0],
+        _ = ["strong_illusion": 0],
         show_particle_effect = [1],
         appear_as_illusion = [1],
     }
@@ -112,7 +112,7 @@ ability_row! {
         bonus_range = [300, 350, 400, 450],
         tooltip_attack_range = [450, 500, 550, 600],
         bonus_damage = [20, 40, 60, 80],
-        speed_loss = [0],
+        _ = ["speed_loss": 0],
         metamorph_aura_tooltip = [aoe 1200],
         ability_cooldown = ["AbilityCooldown": 145, 140, 135, 130;
             talent(3, "special_bonus_unique_terrorblade_metamorphosis_cooldown") add -10],
@@ -136,7 +136,7 @@ ability_row! {
         hp_regen = [20],
         radius = [aoe 1200],
         health_cost_pct = [20],
-        reflection_pct = [0],
+        _ = ["reflection_pct": 0],
     }
 }
 

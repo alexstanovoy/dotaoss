@@ -71,7 +71,7 @@ ability_row! {
         speed = [1050],
         damage = [80, 160, 240, 320; talent(4, "special_bonus_unique_dragon_knight_9") add 180],
         reduction = [20, 24, 28, 32],
-        dragon_form_bonus_pct = [0],
+        _ = ["dragon_form_bonus_pct": 0],
         duration = [8, 9, 10, 11],
     }
 }
@@ -93,7 +93,7 @@ ability_row! {
         stun_duration = [1.8, 2, 2.2, 2.4;
             talent(3, "special_bonus_unique_dragon_knight_2") add 0.3],
         damage = [60, 90, 120, 150],
-        damage_pct = [0],
+        _ = ["damage_pct": 0],
         dragon_cast_range = [150],
         projectile_speed = [1600],
         aoe = [aoe 50],
@@ -165,7 +165,7 @@ ability_row! {
         bonus_movement_speed = [25, 30, 35, 40],
         bonus_attack_range = [350; talent(5, "special_bonus_unique_dragon_knight_7") add 125],
         bonus_ability_cast_range = [350],
-        bonus_attack_damage = [0],
+        _ = ["bonus_attack_damage": 0],
         model_scale = [10, 15, 20, 30],
         corrosive_duration = [3, 3, 3, 3],
         corrosive_damage_per_second = [25, 25, 25, 35],
@@ -177,7 +177,7 @@ ability_row! {
         frost_duration = [0, 0, 3, 3],
         frost_bonus_movement_speed = [0, 0, 30, 45],
         frost_bonus_attack_speed = [0, 0, 50, 65],
-        frost_healing_reduction = [0],
+        _ = ["frost_healing_reduction": 0],
         scepter_bonus_levels = [1],
     }
 }

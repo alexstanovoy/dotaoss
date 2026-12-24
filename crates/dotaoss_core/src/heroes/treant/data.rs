@@ -60,7 +60,7 @@ ability_row! {
     }
     TREANT_NATURES_GRASP_V: TreantNaturesGraspValues {
         damage_per_second = [35, 50, 65, 80; talent(2, "special_bonus_unique_treant_9") add 25],
-        creep_penalty = [0],
+        _ = ["creep_penalty": 0],
         movement_slow = [25, 30, 35, 40],
         vines_duration = [9, 10, 11, 12],
         creation_interval = [0.1],
@@ -86,7 +86,7 @@ ability_row! {
     }
     TREANT_LEECH_SEED_V: TreantLeechSeedValues {
         duration = [0.75, 1, 1.25, 1.5],
-        movement_slow = [0],
+        _ = ["movement_slow": 0],
         flat_heal = [15, 25, 35, 45],
         leech_heal = [10, 15, 20, 25; talent(3, "special_bonus_unique_treant_3") add 10],
         leech_damage = [20, 40, 60, 80; talent(4, "special_bonus_unique_treant_2") add 80],
@@ -115,7 +115,7 @@ ability_row! {
         duration = [12; talent(1, "special_bonus_unique_treant_8") add 3],
         aoe_radius = [aoe 0; talent(6, "special_bonus_unique_treant_7") add 450],
         damage_block_base = [60, 80, 100, 120; talent(5, "special_bonus_unique_treant_13") add 20],
-        passive_reset_cd = [0; shard add 0],
+        _ = ["passive_reset_cd": 0; shard add 0],
         damage_block_loss = [20],
         damage_block_threshold = [10],
     }
@@ -135,7 +135,7 @@ ability_row! {
         vision_aoe = [aoe 800],
         hits_to_kill = [2],
         duration = [360],
-        max_eyes = [0],
+        _ = ["max_eyes": 0],
         ability_charges = ["AbilityCharges": 2],
         ability_charge_restore_time = ["AbilityChargeRestoreTime": 135],
     }
@@ -154,11 +154,11 @@ ability_row! {
         cooldown_time = [2.75],
         movement_bonus = [10; talent("special_bonus_unique_treant_12") add 2.5],
         ability_cooldown = ["AbilityCooldown": 36; hero_levels(1) add -1],
-        shard_root_time = [0],
-        shard_by_tree_root_time = [0],
-        shard_damage = [0],
-        attack_damage_pct = [0],
-        shard_cooldown = [0],
+        _ = ["shard_root_time": 0],
+        _ = ["shard_by_tree_root_time": 0],
+        _ = ["shard_damage": 0],
+        _ = ["attack_damage_pct": 0],
+        _ = ["shard_cooldown": 0],
     }
 }
 
@@ -179,7 +179,7 @@ ability_row! {
         radius = [aoe 800],
         damage = [95],
         ability_cooldown = ["AbilityCooldown": 110, 100, 90; scepter add -25],
-        undispellable = [0],
+        _ = ["undispellable": 0],
         bloom_duration = [0; scepter add 16],
         strength_bonus = [0; scepter add 100],
         splash_pct = [0; scepter add 60],

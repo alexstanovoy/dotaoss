@@ -90,15 +90,15 @@ ability_row! {
     NIGHT_STALKER_CRIPPLING_FEAR_V: NightStalkerCripplingFearValues {
         duration_day = [3],
         duration_night = [4.5, 5, 5.5, 6],
-        mana_pct_cost = [0],
+        _ = ["mana_pct_cost": 0],
         mana_interval = [1],
-        toggled = [0],
+        _ = ["toggled": 0],
         radius = [aoe 350;
             talent(5, "special_bonus_unique_night_stalker_crippling_fear_radius") add 75],
         dps = [25, 30, 35, 40;
             talent(0, "special_bonus_unique_night_stalker_crippling_fear_damage") add 15],
         tick_rate = [0.1],
-        death_refresh = [0],
+        _ = ["death_refresh": 0],
     }
 }
 

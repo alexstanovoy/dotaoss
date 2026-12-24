@@ -171,8 +171,8 @@ ability_row! {
         damage = [100, 140, 180; talent(0, "special_bonus_unique_furion_5") add 30],
         damage_percent_add = [10],
         jump_delay = [0.15],
-        kill_damage = [0],
-        kill_damage_duration = [0],
+        _ = ["kill_damage": 0],
+        _ = ["kill_damage_duration": 0],
         ability_cooldown = ["AbilityCooldown": 85;
             talent(5, "special_bonus_unique_furion_7") add -20],
         scepter_min_entangle_duration = [0; scepter add 1.5],

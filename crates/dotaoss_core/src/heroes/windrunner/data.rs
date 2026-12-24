@@ -69,7 +69,7 @@ ability_row! {
         arrow_speed = [1650],
         shackle_count = [1],
         shackle_angle = [23],
-        ability_damage = ["AbilityDamage": 0, 0, 0, 0],
+        _ = ["AbilityDamage": 0, 0, 0, 0],
     }
 }
 

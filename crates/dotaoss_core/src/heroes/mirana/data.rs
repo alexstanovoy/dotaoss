@@ -91,7 +91,7 @@ ability_row! {
         scepter_starstorm_target_pct = [0; scepter add 75],
         extra_arrows = [0; talent(7, "special_bonus_unique_mirana_2") add 2],
         extra_arrows_angle = [0; talent(7, "special_bonus_unique_mirana_2") add 25],
-        pierce_units = [0],
+        _ = ["pierce_units": 0],
         ability_damage = ["AbilityDamage": 60, 160, 260, 360],
         ability_duration = ["AbilityDuration": 3.11, 3.11, 3.11, 3.11],
     }

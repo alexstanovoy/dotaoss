@@ -59,11 +59,11 @@ ability_row! {
     LIFE_STEALER_RAGE_V: LifeStealerRageValues {
         duration = [3, 4, 5, 6; talent(6, "special_bonus_unique_lifestealer") add 1],
         magic_resist = [80],
-        status_resist = [0],
+        _ = ["status_resist": 0],
         debuff_immunity = [1],
         movespeed_bonus = [6, 9, 12, 15;
             talent("special_bonus_unique_lifestealer_rage_movespeed") set 8],
-        bonus_armor = [0],
+        _ = ["bonus_armor": 0],
     }
 }
 
@@ -83,11 +83,11 @@ ability_row! {
         duration = [7],
         slow_steps = [-50, -50, -40, -30, -20, -10, -10, -10],
         heal_percent = [20, 30, 40, 50; talent(4, "special_bonus_unique_lifestealer_6") add 25],
-        max_health_as_damage_pct = [0],
+        _ = ["max_health_as_damage_pct": 0],
         spread_radius = [aoe 700],
         slow_step_pct_of_max = [100],
         slow_tooltip = [50],
-        reset_cooldown_on_kill = [0],
+        _ = ["reset_cooldown_on_kill": 0],
         attack_speed_on_target = [0; talent(2, "special_bonus_unique_lifestealer_4") add 50],
     }
 }

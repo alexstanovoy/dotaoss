@@ -88,7 +88,7 @@ ability_row! {
         tick_interval = [0.2],
         ability_charges = ["AbilityCharges": 0;
             talent(7, "special_bonus_unique_dark_seer_14") add 2],
-        bonus_health = [0],
+        _ = ["bonus_health": 0],
     }
 }
 
@@ -173,7 +173,7 @@ ability_row! {
         replica_damage_incoming = [100],
         tooltip_replica_total_damage_incoming = [200],
         width = [aoe 1300],
-        replica_scale = [0],
+        _ = ["replica_scale": 0],
         movement_slow = [40],
         slow_duration = [1],
         _ = ["scepter_length_multiplier": 0; scepter add 2],

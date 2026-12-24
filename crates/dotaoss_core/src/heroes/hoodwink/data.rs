@@ -111,7 +111,7 @@ ability_row! {
         mana: [35],
     }
     HOODWINK_SCURRY_V: HoodwinkScurryValues {
-        redirect_chance = [0],
+        _ = ["redirect_chance": 0],
         movement_speed_pct = [20, 24, 28, 32],
         duration = [3.5, 4, 4.5, 5; talent("special_bonus_unique_hoodwink_scurry_duration") add 1],
         ability_charges = ["AbilityCharges": 2;
@@ -165,7 +165,7 @@ ability_row! {
         mark_duration = [6],
         slow_pct = [25],
         spell_amp = [15],
-        status_resistance = [0],
+        _ = ["status_resistance": 0],
         spread = [aoe 400],
         min_throw_duration = [0.5],
         max_throw_duration = [1.2],
@@ -204,10 +204,10 @@ ability_row! {
         vision_radius_buffer = [0;
             talent(5, "special_bonus_unique_hoodwink_sharpshooter_vision") add 35],
         base_power = [0.2],
-        pierce_debuff_immunity = [0;
+        _ = ["pierce_debuff_immunity": 0;
             talent("special_bonus_unique_hoodwink_sharpshooter_pure_damage") add 1],
-        pierce_units = [0],
-        pierce_hero_damage_reduction_pct = [0],
+        _ = ["pierce_units": 0],
+        _ = ["pierce_hero_damage_reduction_pct": 0],
     }
 }
 

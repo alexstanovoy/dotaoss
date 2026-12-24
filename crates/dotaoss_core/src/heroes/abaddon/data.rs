@@ -150,8 +150,8 @@ ability_row! {
             talent(2, "special_bonus_unique_abaddon_borrowed_time_cd") add -10],
         hp_threshold = [400],
         duration = [4, 5, 6; talent(4, "special_bonus_unique_abaddon_4") add 2],
-        immolate_damage = [0; talent("special_bonus_unique_abaddon_immolation") add 100],
-        immolate_aoe = [aoe 0; talent("special_bonus_unique_abaddon_immolation") add 400],
+        _ = ["immolate_damage": 0; talent("special_bonus_unique_abaddon_immolation") add 100],
+        _ = ["immolate_aoe": aoe 0; talent("special_bonus_unique_abaddon_immolation") add 400],
         immolate_tick = [0.25],
     }
 }

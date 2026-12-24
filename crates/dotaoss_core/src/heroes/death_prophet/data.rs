@@ -91,9 +91,9 @@ ability_row! {
     DEATH_PROPHET_SILENCE_V: DeathProphetSilenceValues {
         radius = [aoe 450; talent(3, "special_bonus_unique_death_prophet_silence_aoe") add 125],
         projectile_speed = [1750],
-        movement_slow = [0],
-        damage_per_second = [0],
-        tick_interval = [0],
+        _ = ["movement_slow": 0],
+        _ = ["damage_per_second": 0],
+        _ = ["tick_interval": 0],
         ability_duration = ["AbilityDuration": 3.5, 4, 4.5, 5],
     }
 }
@@ -116,10 +116,10 @@ ability_row! {
         siphon_buffer = [250],
         ability_charge_restore_time = ["AbilityChargeRestoreTime": 35;
             talent(2, "special_bonus_unique_death_prophet_5") add -8],
-        bonus_charges = [0],
+        _ = ["bonus_charges": 0],
         max_health_damage_pct = [0; scepter add 2],
         attack_slow = [0; scepter add 120],
-        movement_slow = [0; scepter add 0],
+        _ = ["movement_slow": 0; scepter add 0],
         ability_charges = ["AbilityCharges": 1, 2, 3, 4],
     }
 }
@@ -168,7 +168,7 @@ ability_row! {
         heal_percent = [25],
         average_damage = [65, 68, 71],
         ghost_spawn_rate = [0.25],
-        duration_increase_per_kill = [0],
+        _ = ["duration_increase_per_kill": 0],
         unslowable = [0; talent(7, "special_bonus_unique_death_prophet_4") add 1],
         ability_duration = ["AbilityDuration": 40],
     }

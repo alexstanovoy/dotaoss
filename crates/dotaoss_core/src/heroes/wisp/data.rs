@@ -66,14 +66,14 @@ ability_row! {
         latch_speed = [1000],
         tether_heal_amp = [55, 75, 95, 115],
         tether_mana_amp = [55, 75, 95, 115],
-        self_bonus = [0],
+        _ = ["self_bonus": 0],
         slow = [15, 30, 45, 60],
         slow_duration = [0.2],
         damage = [0; shard add 120],
         damage_to_heal = [0; shard add 50],
         tick_rate = [0.5],
         tether_attack_damage_pct = [0; talent(6, "special_bonus_unique_wisp_4") set 50],
-        tethered_unit_damage = [0],
+        _ = ["tethered_unit_damage": 0],
     }
 }
 
@@ -118,11 +118,11 @@ ability_row! {
     WISP_OVERCHARGE_V: WispOverchargeValues {
         bonus_attack_speed = [35, 60, 85, 110; talent("special_bonus_unique_wisp_8") add 40],
         bonus_spell_amp = [8, 10, 12, 14],
-        bonus_armor = [0],
-        bonus_mres = [0],
+        _ = ["bonus_armor": 0],
+        _ = ["bonus_mres": 0],
         hp_regen = [0.5, 0.6, 0.7, 0.8; talent(5, "special_bonus_unique_wisp_10") add 0.2],
         duration = [7; talent(1, "special_bonus_unique_wisp_overcharge_duration") add 1],
-        spell_lifesteal = [0],
+        _ = ["spell_lifesteal": 0],
         unslowable = [0; talent("special_bonus_unique_wisp_9") add 1],
     }
 }

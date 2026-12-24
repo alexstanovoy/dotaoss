@@ -71,9 +71,9 @@ ability_row! {
         ability_cooldown = ["AbilityCooldown": 18, 17, 16, 15; shard add -2],
         shard_aftershock_stun_duration_pct = [0; shard set 50],
         free_pathing_linger_duration = [0; shard set 1],
-        free_pathing_application_radius = [0],
+        _ = ["free_pathing_application_radius": 0],
         fissure_max_distance_moved = [300],
-        free_pathing_all_allies = [0],
+        _ = ["free_pathing_all_allies": 0],
     }
 }
 
@@ -103,7 +103,7 @@ ability_row! {
         scepter_cleave_ending_width = [aoe 0; scepter add 360],
         scepter_cleave_distance = [aoe 0; scepter add 650],
         bonus_attack_range = [100],
-        ability_damage = ["AbilityDamage": 0, 0, 0, 0],
+        _ = ["AbilityDamage": 0, 0, 0, 0],
         ability_duration = ["AbilityDuration": 14],
     }
 }

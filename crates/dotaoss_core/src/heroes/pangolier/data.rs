@@ -100,7 +100,7 @@ ability_row! {
         radius = [aoe 500],
         ability_cooldown = ["AbilityCooldown": 15, 12, 9, 6;
             talent(4, "special_bonus_unique_pangolier_shield_crash_cooldown") add -1.5],
-        max_barrier_increase_pct_tooltip = [0],
+        _ = ["max_barrier_increase_pct_tooltip": 0],
         jump_duration = [0.4],
         jump_duration_gyroshell = [0.75],
         jump_height = [250],

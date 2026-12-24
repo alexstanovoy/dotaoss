@@ -62,11 +62,11 @@ ability_row! {
     SILENCER_CURSE_OF_THE_SILENT_V: SilencerCurseOfTheSilentValues {
         damage = [16, 24, 32, 40],
         application_damage = [20, 40, 60, 80],
-        ability_charges = ["AbilityCharges": 0, 0, 0, 0],
+        _ = ["AbilityCharges": 0, 0, 0, 0],
         radius = [aoe 350; talent("special_bonus_unique_silencer_arcane_curse_radius") add 200],
         duration = [6; talent(2, "special_bonus_unique_silencer_arcane_curse_duration") add 2],
         movespeed = [-16, -19, -22, -25],
-        undispellable = [0;
+        _ = ["undispellable": 0;
             talent("special_bonus_unique_silencer_arcane_curse_undispellable") add 1],
         penalty_duration = [2;
             talent(2, "special_bonus_unique_silencer_arcane_curse_duration") add 1],
@@ -92,11 +92,11 @@ ability_row! {
         int_steal_duration = [10, 20, 30, 40; talent(5, "special_bonus_unique_silencer_5") add 40],
         bounce_range = [aoe 0; shard add 450],
         bounce_count = [0; shard add 1],
-        stacks_for_silence = [0],
+        _ = ["stacks_for_silence": 0],
         silence_duration = [2.5],
         debuff_linger_duration = [3, 4, 5, 6],
-        pure_pierce_debuff = [0; talent("special_bonus_unique_silencer_glaives_pierce") add 0],
-        ability_duration = ["AbilityDuration": 0, 0, 0, 0],
+        _ = ["pure_pierce_debuff": 0; talent("special_bonus_unique_silencer_glaives_pierce") add 0],
+        _ = ["AbilityDuration": 0, 0, 0, 0],
     }
 }
 

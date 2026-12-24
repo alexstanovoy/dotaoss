@@ -64,10 +64,10 @@ ability_row! {
         ability_cast_range = ["AbilityCastRange": 1300; shard add 100],
         vision_radius = [500, 500, 500, 500],
         vision_duration = [4, 4, 4, 4],
-        reveal_duration = [0],
+        _ = ["reveal_duration": 0],
         ability_cooldown = ["AbilityCooldown": 18, 16, 14, 12;
             talent(4, "special_bonus_unique_pudge_5") add -4],
-        vector_target_distance = [0],
+        _ = ["vector_target_distance": 0],
         distance_to_damage = [0; shard add 20],
         min_distance_damage = [0; shard add 10],
         cooldown_reduction_pct_allied_hook = [0; shard add 0],
@@ -145,7 +145,7 @@ ability_row! {
         shard_regen_pct = [0; shard add 5],
         _ = ["order_lock_duration": 0; shard add 2.75],
         shard_cast_range = [0; shard add 300],
-        gluttony_strength_bonus = [0],
-        glutton_strength_stack_duration = [0],
+        _ = ["gluttony_strength_bonus": 0],
+        _ = ["glutton_strength_stack_duration": 0],
     }
 }

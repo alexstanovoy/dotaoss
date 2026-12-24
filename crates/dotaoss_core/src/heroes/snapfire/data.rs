@@ -94,11 +94,11 @@ ability_row! {
         target_types: [HERO, CREEP],
     }
     SNAPFIRE_FIRESNAP_COOKIE_V: SnapfireFiresnapCookieValues {
-        ability_charges = ["AbilityCharges": 0;
+        _ = ["AbilityCharges": 0;
             talent("special_bonus_unique_snapfire_firesnap_cookie_additional_charge") add 2],
         ability_charge_restore_time = ["AbilityChargeRestoreTime": 21, 19, 17, 15],
         projectile_speed = [1200],
-        pre_hop_duration = [0],
+        _ = ["pre_hop_duration": 0],
         jump_duration = [0.484],
         jump_height = [257],
         jump_horizontal_distance = [425],

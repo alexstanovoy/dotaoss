@@ -141,7 +141,7 @@ ability_row! {
         slow = [10],
         magic_resistance = [16, 24, 32;
             talent(4, "special_bonus_unique_keeper_of_the_light_3") add 8],
-        stun_duration = [0],
+        _ = ["stun_duration": 0],
         ability_cooldown = ["AbilityCooldown": 14; shard set 0],
         ability_charge_restore_time = ["AbilityChargeRestoreTime": 0; shard set 14],
         ability_charges = ["AbilityCharges": 0; shard set 2],

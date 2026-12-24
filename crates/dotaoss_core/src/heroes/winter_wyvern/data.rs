@@ -117,7 +117,7 @@ ability_row! {
         heal_additive = [32, 40, 48, 56; talent(1, "special_bonus_unique_winter_wyvern_5") add 15],
         heal_percentage = [1.5, 2.5, 3.5, 4.5],
         shard_cooldown_reduction = [0; shard add 4],
-        shard_splinter_range = [0],
+        _ = ["shard_splinter_range": 0],
         tick_interval = [0.25],
         damage_buff_pct = [0; shard set 60],
         damage_buff_duration = [0; shard set 6],
@@ -158,7 +158,7 @@ ability_row! {
         max_duration = [6],
         bonus_duration_per_hero = [1.5],
         bonus_duration_per_creep = [0.5],
-        transfer_on_death = [0],
-        transfer_duration_pct = [0],
+        _ = ["transfer_on_death": 0],
+        _ = ["transfer_duration_pct": 0],
     }
 }

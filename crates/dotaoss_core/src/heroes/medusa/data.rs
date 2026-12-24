@@ -85,7 +85,7 @@ ability_row! {
         jump_delay = [0.25, 0.25, 0.25, 0.25],
         snake_damage = [90, 140, 190, 240;
             talent(5, "special_bonus_unique_medusa_snake_damage") percent 40],
-        snake_damage_pct = [0],
+        _ = ["snake_damage_pct": 0],
         snake_mana_steal = [15; talent(5, "special_bonus_unique_medusa_snake_damage") percent 40],
         snake_scale = [25],
         initial_speed = [800],
@@ -93,7 +93,7 @@ ability_row! {
         stone_form_scepter_base = [0; shard add 1],
         _ = ["stone_form_scepter_increment": 0; scepter add 0.2],
         movement_slow = [30],
-        slow_duration = [0],
+        _ = ["slow_duration": 0],
     }
 }
 
@@ -136,7 +136,7 @@ ability_row! {
         breakable: true,
     }
     MEDUSA_COLD_BLOODED_V: MedusaColdBloodedValues {
-        damage = [0],
+        _ = ["damage": 0],
         stone_form_scepter_base_tooltip = [1],
     }
 }

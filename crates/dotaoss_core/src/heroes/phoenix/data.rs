@@ -118,10 +118,10 @@ ability_row! {
         forward_move_speed = [250],
         turn_rate_initial = [250],
         turn_rate = [25],
-        shard_move_slow_pct = [0],
-        focal_point_max_multiplier = [0],
-        focal_point_start_length_pct = [0],
-        focal_point_full_length_tooltip_only = [0],
+        _ = ["shard_move_slow_pct": 0],
+        _ = ["focal_point_max_multiplier": 0],
+        _ = ["focal_point_start_length_pct": 0],
+        _ = ["focal_point_full_length_tooltip_only": 0],
         ability_duration = ["AbilityDuration": 6],
     }
 }

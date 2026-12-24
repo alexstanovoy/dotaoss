@@ -74,14 +74,14 @@ ability_row! {
         slow = [-13, -16, -19, -22; talent(1, "special_bonus_unique_dazzle_1") add -15],
         projectile_speed = [1300],
         duration = [3.5, 5, 6.5, 8],
-        bonus_damage = [0],
+        _ = ["bonus_damage": 0],
         bonus_slow = [-2.5, -3, -3.5, -4],
-        attack_range_bonus = [0],
+        _ = ["attack_range_bonus": 0],
         undispellable = [0;
             talent(7, "special_bonus_unique_dazzle_poison_touch_undispellable") add 1],
-        split_radius = [aoe 0],
-        split_damage = [0],
-        attacks_to_split = [0],
+        _ = ["split_radius": aoe 0],
+        _ = ["split_damage": 0],
+        _ = ["attacks_to_split": 0],
     }
 }
 
@@ -102,7 +102,7 @@ ability_row! {
             talent(6, "special_bonus_unique_dazzle_shallow_grave_duration") add 1],
         fx_halo_height = [190, 240, 300, 350],
         heal_amplify = [3, 5, 7, 9],
-        attack_speed_per_missing_health = [0],
+        _ = ["attack_speed_per_missing_health": 0],
         ability_cooldown = ["AbilityCooldown": 30, 26, 22, 18;
             talent(5, "special_bonus_unique_dazzle_shallow_grave_cooldown") add -3],
     }
@@ -153,7 +153,7 @@ ability_row! {
         duration = [6.9; hero_levels(1) add 0.1],
         affects_allies = [1],
         affects_enemies = [1],
-        ultimate_always_applies = [0],
+        _ = ["ultimate_always_applies": 0],
     }
 }
 

@@ -118,11 +118,11 @@ ability_row! {
         zombie_bonus_damage = [0; talent(2, "special_bonus_unique_undying") add 20],
         zombie_health = [1],
         bunker_units = [1],
-        bunker_heal_pct = [0],
+        _ = ["bunker_heal_pct": 0],
         tombstone_grab_radius = [aoe 350],
         _ = ["tombstone_bunker_cd": 2],
         _ = ["tombstone_stun_penalty": 2],
-        zombie_damage_interval = [0],
+        _ = ["zombie_damage_interval": 0],
     }
 }
 

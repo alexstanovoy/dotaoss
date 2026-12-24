@@ -84,7 +84,7 @@ ability_row! {
         self_stun_duration = [0.2],
         swipe_slow = [-100],
         smash_distance_from_hero = [120],
-        animation_rate = [0],
+        _ = ["animation_rate": 0],
         turn_rate = [90],
         shard_cast_point = [0.1],
         shard_movement_penalty = [0; shard add 35],
@@ -122,9 +122,9 @@ ability_row! {
         return_anim_distance_threshold = [300],
         range = [700, 900, 1100, 1300;
             talent(6, "special_bonus_unique_dawnbreaker_celestial_hammer_cast_range") percent 80],
-        hammer_solar_guardian_radius = [aoe 0;
+        _ = ["hammer_solar_guardian_radius": aoe 0;
             talent("special_bonus_unique_dawnbreaker_gleaming_hammer") add 200],
-        hammer_solar_guardian_effectiveness_pct = [0;
+        _ = ["hammer_solar_guardian_effectiveness_pct": 0;
             talent("special_bonus_unique_dawnbreaker_gleaming_hammer") set 40],
     }
 }
@@ -145,7 +145,7 @@ ability_row! {
         heal_from_creeps = [40],
         bonus_damage = [125, 150, 175, 200;
             talent(1, "special_bonus_unique_dawnbreaker_luminosity_crit") add 20],
-        proc_cooldown = [0],
+        _ = ["proc_cooldown": 0],
         allied_healing_pct = [50],
     }
 }
@@ -195,7 +195,7 @@ ability_row! {
         ability_cooldown = ["AbilityCooldown": 110, 100, 90;
             talent(2, "special_bonus_unique_dawnbreaker_solar_guardian_cooldown") add -20],
         scepter_aura_duration = [0; scepter add 2],
-        miss_rate = [0; scepter add 0],
+        _ = ["miss_rate": 0; scepter add 0],
         base_heal = [45, 70, 95],
         radius = [aoe 500;
             talent(5, "special_bonus_unique_dawnbreaker_solar_guardian_radius") add 150],

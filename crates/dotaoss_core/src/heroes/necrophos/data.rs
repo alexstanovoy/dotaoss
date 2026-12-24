@@ -80,9 +80,9 @@ ability_row! {
     NECROLYTE_GHOST_SHROUD_V: NecrolyteGhostShroudValues {
         duration = [3, 3.5, 4, 4.5],
         heal_bonus = [45, 55, 65, 75],
-        enemies_negative_heal_bonus_as_pct_of_self = [0],
+        _ = ["enemies_negative_heal_bonus_as_pct_of_self": 0],
         movement_speed = [16, 19, 22, 25; talent(3, "special_bonus_unique_necrophos_3") add 15],
-        movement_transfer = [0],
+        _ = ["movement_transfer": 0],
         slow_aoe = [aoe 700],
         bonus_damage = [-20],
         ability_cooldown = ["AbilityCooldown": 28, 24, 20, 16;
@@ -137,8 +137,8 @@ ability_row! {
     }
     NECROLYTE_SADIST_V: NecrolyteSadistValues {
         regen = [3.3; hero_levels(1) add 0.2],
-        bonus_aoe = [0],
-        bonus_spell_amp = [0],
+        _ = ["bonus_aoe": 0],
+        _ = ["bonus_spell_amp": 0],
         hero_multiplier = [4],
         regen_duration = [8;
             talent(0, "special_bonus_unique_necrophos_heartstopper_regen_duration") add 2],

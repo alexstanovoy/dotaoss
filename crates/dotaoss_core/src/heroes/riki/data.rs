@@ -113,13 +113,13 @@ ability_row! {
         interval_targets = [2],
         attack_damage = [25, 50, 75, 100],
         base_attack_damage_pct = [0; talent(3, "special_bonus_unique_riki_tricks_dmg") add 15],
-        agility_pct = [0],
-        dispel = [0],
+        _ = ["agility_pct": 0],
+        _ = ["dispel": 0],
         pocket_riki_enabled = [0; scepter set 1],
         scepter_movespeed = [0; scepter add 15],
         scepter_bonus_duration = [0; scepter add 1],
         scepter_bonus_attacks = [0; scepter add 2],
-        cd_per_kill = [0],
+        _ = ["cd_per_kill": 0],
         creep_agility_multiplier = [1],
     }
 }

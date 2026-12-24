@@ -141,7 +141,7 @@ ability_row! {
     BEASTMASTER_INNER_BEAST_V: BeastmasterInnerBeastValues {
         radius = [aoe 1200],
         bonus_attack_speed = [7; hero_levels(1) add 3],
-        attack_speed_per_unit = [0],
+        _ = ["attack_speed_per_unit": 0],
         bonus_damage = [0; talent(5, "special_bonus_unique_beastmaster_2") add 30],
     }
 }

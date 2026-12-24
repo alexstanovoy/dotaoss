@@ -93,7 +93,7 @@ ability_row! {
     DISRUPTOR_GLIMPSE_V: DisruptorGlimpseValues {
         backtrack_time = [4],
         cast_range = [600, 1000, 1400, 1800],
-        silence_duration = [0],
+        _ = ["silence_duration": 0],
         min_damage = [25],
         max_damage = [100, 160, 220, 280; talent(3, "special_bonus_unique_disruptor_9") add 300],
         damage_to_distance_pct = [20, 25, 30, 35;
@@ -118,10 +118,11 @@ ability_row! {
         radius = [aoe 350],
         formation_time = [1],
         duration = [2.6, 3.2, 3.8, 4.4; talent(5, "special_bonus_unique_disruptor_5") add 1],
-        damage_per_second = [0; talent("special_bonus_unique_disruptor_kinetic_damage") add 50],
+        _ = ["damage_per_second": 0;
+            talent("special_bonus_unique_disruptor_kinetic_damage") add 50],
         wall_thickness = [100],
         tick_rate = [0.1],
-        cooldown_share = [0; shard set 0],
+        _ = ["cooldown_share": 0; shard set 0],
         strike_on_touch = [0; shard add 1],
         strike_knockback_pct_tooltip_only = [0; shard add 50],
     }
@@ -146,9 +147,10 @@ ability_row! {
         radius = [aoe 350],
         formation_time = [0.5],
         duration = [4.4; talent(5, "special_bonus_unique_disruptor_5") add 1],
-        damage_per_second = [0; talent("special_bonus_unique_disruptor_kinetic_damage") add 60],
+        _ = ["damage_per_second": 0;
+            talent("special_bonus_unique_disruptor_kinetic_damage") add 60],
         tick_rate = [0.1],
-        cooldown_share = [0; shard set 0],
+        _ = ["cooldown_share": 0; shard set 0],
         strike_on_touch = [0; shard add 1],
         strike_knockback_pct_tooltip_only = [0; shard add 50],
     }
@@ -168,7 +170,7 @@ ability_row! {
         effect_radius = [aoe 400],
         knockback_duration = [0.2],
         damage_reset_interval = [7],
-        distance_per_int = [0],
+        _ = ["distance_per_int": 0],
         damage_per_int = [1.5],
         shard_touch_interval = [3],
         shard_touch_knockback_pct = [50],

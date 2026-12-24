@@ -165,10 +165,10 @@ ability_row! {
         slow_duration = [3],
         radius = [aoe 105],
         slow_movement_speed = [100],
-        damage_reduction = [0],
+        _ = ["damage_reduction": 0],
         ability_cooldown = ["AbilityCooldown": 100, 95, 90;
             talent(4, "special_bonus_unique_centaur_5") add -30],
-        has_flying_movement = [0],
+        _ = ["has_flying_movement": 0],
     }
 }
 

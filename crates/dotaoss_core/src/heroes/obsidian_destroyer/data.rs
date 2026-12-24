@@ -156,7 +156,7 @@ ability_row! {
         radius = [aoe 500, 525, 550],
         cast_range = [700],
         damage_multiplier = [0.35],
-        illusion_bonus_damage = [0],
+        _ = ["illusion_bonus_damage": 0],
         ability_cooldown = ["AbilityCooldown": 140, 130, 120;
             talent(6, "special_bonus_unique_outworld_devourer_5") add -60],
     }

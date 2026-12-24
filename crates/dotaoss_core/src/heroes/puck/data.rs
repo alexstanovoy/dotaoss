@@ -71,8 +71,8 @@ ability_row! {
         curve_orb_pullback_bonus_launch_speed = [0.25],
         curve_strength = [0.6],
         vector_reticle_distance = [200],
-        vector_reticle_radius = [0],
-        increase_per_sec = [0],
+        _ = ["vector_reticle_radius": 0],
+        _ = ["increase_per_sec": 0],
         damage_over_time_pct = [3],
         damage_interval = [0.5],
         max_orb_duration_tooltip = [5.2],
@@ -111,7 +111,7 @@ ability_row! {
     }
     PUCK_PHASE_SHIFT_V: PuckPhaseShiftValues {
         duration = [1, 1.75, 2.5, 3.25],
-        shard_attack_range_bonus = [0; shard add 0],
+        _ = ["shard_attack_range_bonus": 0; shard add 0],
         shard_bonus_damage = [0; shard add 20],
     }
 }

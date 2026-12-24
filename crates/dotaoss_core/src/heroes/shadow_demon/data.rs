@@ -77,7 +77,7 @@ ability_row! {
         ability_charges = ["AbilityCharges": 0;
             talent(6, "special_bonus_unique_shadow_demon_7") add 2],
         ability_charge_restore_time = ["AbilityChargeRestoreTime": 26, 24, 22, 20],
-        illusion_bounty_base = [0],
+        _ = ["illusion_bounty_base": 0],
         illusion_bounty_growth = [2],
         ability_duration = ["AbilityDuration": 2.75],
     }
@@ -96,7 +96,7 @@ ability_row! {
     }
     SHADOW_DEMON_DISSEMINATE_V: ShadowDemonDisseminateValues {
         duration = [6],
-        health_lost = [0, 0, 0, 0],
+        _ = ["health_lost": 0, 0, 0, 0],
         damage_reflection_pct = [16, 24, 32, 40;
             talent(5, "special_bonus_unique_shadow_demon_disseminate_damage") add 15],
         radius = [aoe 675],

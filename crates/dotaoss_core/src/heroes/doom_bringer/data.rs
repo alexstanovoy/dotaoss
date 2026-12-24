@@ -62,9 +62,9 @@ ability_row! {
     DOOM_BRINGER_DEVOUR_V: DoomBringerDevourValues {
         bonus_gold = [35, 70, 105, 140],
         creep_level = [4, 5, 6, 6],
-        ability_bonus_level = [0],
+        _ = ["ability_bonus_level": 0],
         hero_ability_steal_time = [99999],
-        magic_resist = [0],
+        _ = ["magic_resist": 0],
         ability_charges = ["AbilityCharges": 0; shard add 2],
         ability_charge_restore_time = ["AbilityChargeRestoreTime": 0; shard add 66],
         ability_cooldown = ["AbilityCooldown": 66; shard set 0],
@@ -160,9 +160,9 @@ ability_row! {
         does_break = [0; scepter add 1],
         does_mute = [0; talent(7, "special_bonus_unique_doom_10") add 1],
         scepter_aura_radius = [aoe 0; scepter add 350],
-        applies_dispel_to_self = [0; scepter add 0],
-        upgrade_interval = [0],
-        upgrade_amount = [0],
+        _ = ["applies_dispel_to_self": 0; scepter add 0],
+        _ = ["upgrade_interval": 0],
+        _ = ["upgrade_amount": 0],
     }
 }
 

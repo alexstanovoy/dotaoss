@@ -162,7 +162,7 @@ ability_row! {
         established_thread_break_distance = [890; hero_levels(1) add 10],
         damage_per_thread_hero = [10;
             talent(0, "special_bonus_unique_weaver_threads_of_fate_damage") add 5],
-        damage_per_thread_creep = [0],
+        _ = ["damage_per_thread_creep": 0],
         death_linger_duration = [5],
         slow_duration = [0.4],
         slow_percent = [100],

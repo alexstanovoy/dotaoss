@@ -113,7 +113,7 @@ ability_row! {
         activation_num_quill_sprays = [5],
         activation_spray_interval = [0.4],
         activation_angle = [45],
-        cast_range_bonus = [0],
+        _ = ["cast_range_bonus": 0],
         activation_movement_speed_pct = [-40],
         activation_turn_rate_pct = [-100],
         activation_disable_turning = [1],

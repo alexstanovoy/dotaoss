@@ -64,8 +64,8 @@ ability_row! {
         ability_cooldown = ["AbilityCooldown": 9, 8, 7, 6;
             talent("special_bonus_unique_luna_2") add -2],
         beam_damage = [75, 150, 225, 300; talent(2, "special_bonus_unique_luna_1") add 80],
-        glaives_fired = [0; talent("special_bonus_unique_luna_8") add 2],
-        glaives_attack_radius = [aoe 0; talent("special_bonus_unique_luna_8") add 500],
+        _ = ["glaives_fired": 0; talent("special_bonus_unique_luna_8") add 2],
+        _ = ["glaives_attack_radius": aoe 0; talent("special_bonus_unique_luna_8") add 500],
         stun_duration = [0.6; talent(0, "special_bonus_unique_luna_4") add 0.5],
         lucent_beam_bounce_range = [aoe 0; talent(6, "special_bonus_unique_luna_5") add 500],
         lucent_beam_additional_targets = [0; talent(6, "special_bonus_unique_luna_5") add 2],
