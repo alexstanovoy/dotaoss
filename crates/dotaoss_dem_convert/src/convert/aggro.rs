@@ -1,7 +1,10 @@
 //! Whom each unit fights. A replay tells it of towers only. Of others it is worked out as the
 //! live server would: from attack orders, from strikes, and from whom a unit faces as it winds up.
 
-use dotaoss_core::{degrees_to_brads, facing_gap, facing_towards, kind_def, rules};
+use dotaoss_core::{
+    attack_gain_uncapped, degrees_to_brads, exact_attack_speed, facing_gap, facing_towards,
+    kind_def, rules,
+};
 use dotaoss_proto::{
     AggroView, AttackTarget, EntityId, EventKind, Order, QueueMode, RecordedOrder, SlotOrder,
     StatusFlags, SwingView, Team, TickRate, Ticks, UnitActionPhase, UnitKind, UnitView, Vec2,
@@ -385,14 +388,13 @@ fn attackable(view: &WorldView, target: EntityId) -> bool {
 
 /// The swing of a unit in its windup at `target`.
 fn swing_at(unit: &UnitView, target: EntityId) -> Option<SwingView> {
-    let elapsed = unit.action_phase?.elapsed.count();
-    let point =
-        u64::from(unit.attack_point.millis()).saturating_mul(u64::from(rules::TICKS_PER_SECOND));
-    let strike_bound = (point.div_ceil(1000) + 1).min(u64::from(u32::MAX)) as u32;
-    let strike_in = strike_bound.saturating_sub(elapsed).clamp(1, strike_bound);
+    let beats = unit.action_phase?.elapsed.count();
+    // The attack point is told at the speed of the attack, which the beats are counted at too.
+    let elapsed = beats / attack_gain_uncapped(exact_attack_speed(unit)).max(1);
+    let point = TickRate::DOTA.ticks(unit.attack_point).count();
     Some(SwingView {
         target,
-        strike_in: Ticks::new(strike_in),
+        strike_in: Ticks::new(point.saturating_sub(elapsed).max(1)),
     })
 }
 
@@ -480,6 +482,21 @@ mod tests {
         assert_eq!(told.target, Some(AHEAD));
         assert_eq!(told.swing.map(|swing| swing.target), Some(AHEAD));
         assert!(told.engaged);
+    }
+
+    #[test]
+    fn a_swing_is_counted_down_in_ticks_at_the_speed_of_the_attack() {
+        // 0.3 seconds from the start of the attack to the blow, 9 ticks, at any speed.
+        let left = |attack_speed: i32, beats: u32| {
+            let mut unit = winding_up(minimal_unit(HERO));
+            unit.attack_speed = attack_speed;
+            unit.action_phase.as_mut().unwrap().elapsed = Ticks::new(beats);
+            swing_at(&unit, AHEAD).unwrap().strike_in.count()
+        };
+        assert_eq!(left(100, 0), 9);
+        assert_eq!(left(100, 4_000), 5);
+        assert_eq!(left(200, 8_000), 5);
+        assert_eq!(left(100, 12_000), 1);
     }
 
     #[test]
