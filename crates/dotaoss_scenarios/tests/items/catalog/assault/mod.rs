@@ -11,6 +11,7 @@
 //! `"modifier_item_assault_positive"`, so oracle tests verify the ally aura via exact armor &
 //! attack cadence rather than `has_effect(Ef::ASSAULT_POSITIVE_ARMOR)`.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, Team};

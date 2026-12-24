@@ -2,6 +2,7 @@
 
 use dotaoss_proto::Fixed;
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod nether_blast_and_decrepify;
 mod nether_ward_and_life_drain;

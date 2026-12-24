@@ -1,0 +1,84 @@
+//! What a player sees of Spirit Breaker's effects, as `FindAllModifiers` lists it on Dota 7.42a build 7029.
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_testkit::{DurationExt, Seat, TestServer};
+
+#[test]
+#[ignore = "pv3 RED: the two icons of Planar Pocket sit on each other's hero (live act the aura on Spirit Breaker; dotaoss the aura on the ally)"]
+fn planar_pocket_icons_sit_on_the_heroes_their_tooltips_speak_of() {
+    // Dota 7029: `modifier_spirit_breaker_planar_pocket_aura` ("Redirecting enemy spells from the
+    // Target towards Spirit Breaker") on Spirit Breaker, `modifier_spirit_breaker_planar_pocket`
+    // ("Redirecting enemy spells towards Spirit Breaker") on the hero it was cast on.
+    let (mut s, [breaker, ally]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER).level(20).shard(),
+        Seat::rad(HeroId::SVEN).east(200).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(breaker)
+        .cast_on(Ab::PLANAR_POCKET, ally)
+        .until_cast();
+    let icons = [Ef::PLANAR_POCKET_AURA, Ef::PLANAR_POCKET];
+    let worn = |seat| icons.map(|icon| s.view(seat).has_effect(icon));
+    // Control: each of the two heroes wears one of them.
+    assert_eq!(
+        [breaker, ally].map(|seat| worn(seat).into_iter().filter(|&on| on).count()),
+        [1, 1]
+    );
+    assert_eq!([worn(breaker), worn(ally)], [[true, false], [false, true]]);
+}
+
+#[test]
+#[ignore = "pv3 RED: Bulldoze shows a second icon for its barrier, where Dota has one for both (live act 1 modifier; dotaoss 2 effects)"]
+fn bulldoze_shows_one_icon() {
+    // Dota 7029: `modifier_spirit_breaker_bulldoze` holds the speed, the status resistance and the
+    // barrier.
+    let (mut s, [breaker, _]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(20)
+            .learn(Ab::BULLDOZE, 4),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    s.hero(breaker)
+        .talent("special_bonus_unique_spirit_breaker_shield");
+    let before: Vec<_> = s.view(breaker).effects.iter().map(|e| e.id).collect();
+    s.hero(breaker).cast(Ab::BULLDOZE).until_cast();
+    s.advance(100.ms());
+    // Control: the barrier is there.
+    assert_eq!(s.view(breaker).barriers.len(), 1);
+    let shown: Vec<_> = s
+        .view(breaker)
+        .effects
+        .iter()
+        .map(|e| e.id)
+        .filter(|id| !before.contains(id))
+        .collect();
+    assert_eq!(shown, [Ef::BULLDOZE]);
+}
+
+#[test]
+#[ignore = "pv3 RED: the icon of Empowering Haste has no count, where Dota's shows the percent of speed it gives (live act 8; dotaoss None)"]
+fn empowering_haste_icon_counts_its_speed() {
+    // Dota 7029: `modifier_spirit_breaker_bull_rush_intrinsic` counts 8 after one hero is stunned.
+    let (mut s, [breaker, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(20)
+            .skills(&[(Ab::NETHER_STRIKE, 3), (Ab::GREATER_BASH, 4)]),
+        Seat::dire(HeroId::AXE).east(400).level(20),
+    ])
+    .passive()
+    .build();
+    let before = s.view(breaker).move_speed;
+    s.hero(breaker)
+        .cast_on(Ab::NETHER_STRIKE, foe)
+        .until_effect(foe, Ef::GREATER_BASH_KNOCKBACK);
+    s.advance(100.ms());
+    // Control: he is 8% faster.
+    assert_eq!(
+        s.view(breaker).move_speed.to_int(),
+        before.to_int() * 108 / 100
+    );
+    assert_eq!(s.view(breaker).effect_stacks(Ef::BULL_RUSH), Some(8));
+}

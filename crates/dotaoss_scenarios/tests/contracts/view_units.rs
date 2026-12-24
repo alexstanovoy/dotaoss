@@ -874,3 +874,36 @@ fn unholy_strength_ramp_stacks_and_borrowed_max_hp_match_through_armlet_and_saba
         assert_eq!(s.view(sven).max_hp, base_max_hp);
     }
 }
+
+#[test]
+#[ignore = "pv3 RED: seven effects go by names that no Dota modifier has, so whoever looks their icon or text up finds none (live act modifier_item_assault_positive, modifier_silence and five more; dotaoss modifier_item_assault_positive_armor, modifier_void_spirit_resonant_pulse_silence and five more)"]
+fn effects_go_by_the_names_dota_gives_them() {
+    // Read off `FindAllModifiers` on the hero that wears them, on Dota 7.42a build 7029. Each of
+    // these names has its `DOTA_Tooltip_modifier_*` text.
+    let name = |id| dotaoss_core::effect_def(id).map(|effect| effect.key);
+    // Control: the other of a pair, the one an enemy wears, has the right name.
+    assert_eq!(name(Ef::PUGNA_DECREPIFY), Some("modifier_pugna_decrepify"));
+    let told = [
+        Ef::RING_OF_BASILIUS_AURA,
+        Ef::ASSAULT_POSITIVE_ARMOR,
+        Ef::PUGNA_DECREPIFY_ALLY,
+        Ef::ANCESTRAL_SPIRIT_IMMUNITY,
+        Ef::LIQUID_COURAGE,
+        Ef::REACTIVE_ARMOR_STACK,
+        Ef::RESONANT_PULSE_SILENCE,
+    ]
+    .map(name);
+    assert_eq!(
+        told,
+        [
+            "modifier_item_ring_of_basilius_effect",
+            "modifier_item_assault_positive",
+            "modifier_pugna_decrepify",
+            "modifier_elder_titan_echo_stomp_magic_immune",
+            "modifier_brewmaster_liquid_courage_passive",
+            "modifier_shredder_reactive_armor",
+            "modifier_silence",
+        ]
+        .map(Some)
+    );
+}

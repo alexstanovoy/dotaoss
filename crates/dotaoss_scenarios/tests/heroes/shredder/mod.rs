@@ -1186,4 +1186,5 @@ fn shredder_flamethrower_mid_tp_scroll_is_dropped_and_tp_completes() {
     assert_immediate_order_dropped_mid_tp(me().level(15).shard(), Ab::FLAMETHROWER);
 }
 
+mod dotaoss_only;
 mod legacy_non_vscript;

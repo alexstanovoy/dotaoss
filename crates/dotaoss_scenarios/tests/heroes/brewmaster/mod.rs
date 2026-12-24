@@ -7,6 +7,8 @@
 //! - Innate — Liquid Courage (400 dmg trigger, alternating +30%/-10% MS, level-scaling status resist, Shard +50% MS & active drink on self/ally/BKB)
 //! - R — Primal Split (ranks 1..3 mana/CD/Brewlings, L10R/L15L/L20R, return priority & death, Scepter L4 Brewlings + Brewed Up + Cancel, Brewling abilities)
 
+mod dotaoss_only;
+
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero, StatusFlags as Sf,
     Team,

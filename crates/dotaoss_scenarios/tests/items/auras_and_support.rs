@@ -1116,3 +1116,33 @@ fn dotaoss_bug_assault_cuirass_aura_persists_while_invulnerable() {
     s.observe(spectre).invulnerable.assert_true();
     s.observe(spectre).armor.assert_eq(arm_before);
 }
+
+#[test]
+#[ignore = "pv3 RED: effects of items that change speed tell no number, where Dota's tooltips write it (live act 10, -25, -20, 6, -6; dotaoss None five times)"]
+fn item_effects_tell_the_speed_they_change() {
+    // Dota 7029 writes `MODIFIER_PROPERTY_MOVESPEED_BONUS_PERCENTAGE` into the tooltip of each. Read
+    // off a hero of 325 and of 315 speed: 357.5 under Kobold Cup, 236.25 under Witch Blade, 252
+    // under Eye of Skadi, 344.5 and 296.1 under one stack of Crella's Crozier.
+    use dotaoss_core::{Laying, effect_stat};
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).item(ItemId::SKADI),
+        Seat::dire(HeroId::AXE).east(150),
+    ])
+    .passive()
+    .build();
+    s.hero(sven).attack(axe).until_hit_on(axe);
+    s.advance(100.ms());
+    // Control: the slow itself works, and by as much.
+    assert_eq!(s.view(axe).move_speed, Fixed::from_int(252));
+    let told = [
+        EffectId::KOBOLD_CUP,
+        EffectId::WITCH_BLADE_SLOW,
+        EffectId::SKADI_SLOW,
+        EffectId::CRELLAS_CROZIER_MOVESPEED_BUFF,
+        EffectId::CRELLAS_CROZIER_MOVESPEED_DEBUFF,
+    ]
+    .map(|effect| {
+        effect_stat(effect, &Laying::unbonused(0)).map(|stat| stat.delta.move_speed_bp / 100)
+    });
+    assert_eq!(told, [Some(10), Some(-25), Some(-20), Some(6), Some(-6)]);
+}

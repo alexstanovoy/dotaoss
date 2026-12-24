@@ -26,6 +26,7 @@
 //!   Refresher recast closing previous portals.
 
 mod atrophy_portal;
+mod dotaoss_only;
 mod firestorm_pit;
 
 use dotaoss_proto::{

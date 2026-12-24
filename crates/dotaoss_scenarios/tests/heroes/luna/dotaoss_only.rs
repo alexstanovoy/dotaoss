@@ -1,0 +1,43 @@
+//! What a player sees of Eclipse's area.
+
+use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
+
+#[test]
+#[ignore = "pv3 RED: Eclipse without Aghanim's Scepter tells its area at the corner of the map instead of around Luna (live act at Luna; dotaoss at (0, 0))"]
+fn eclipse_tells_its_area_around_luna() {
+    // Dota 7029: the beams fall within 675 units of Luna wherever she goes, and hit Axe 300 units
+    // from her. Nothing of it is at the map's corner.
+    let (mut s, [luna, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA)
+            .level(20)
+            .skills(&[(Ab::LUCENT_BEAM, 4), (Ab::ECLIPSE, 3)]),
+        Seat::dire(HeroId::AXE).east(300).level(20),
+    ])
+    .passive()
+    .build();
+    let told = |s: &mut TestServer, start| {
+        s.advance(1.s());
+        assert!(s.events_for(luna).since(start).damaged(foe).total() > 0);
+        let zones = &s.view_of(luna).ground_zones;
+        zones
+            .iter()
+            .filter(|zone| zone.ability == Ab::ECLIPSE)
+            .map(|zone| (zone.center, zone.radius))
+            .collect::<Vec<_>>()
+    };
+    let start = s.checkpoint();
+    s.hero(luna).cast(Ab::ECLIPSE).until_cast();
+    let around_luna = told(&mut s, start);
+    s.advance(10.s());
+
+    s.hero(luna).scepter().refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    let start = s.checkpoint();
+    s.hero(luna)
+        .cast_on(Ab::ECLIPSE, arena_east(300))
+        .until_cast();
+    // Control: a Scepter's Eclipse tells its area where it was cast.
+    assert_eq!(told(&mut s, start), [(arena_east(300), 675)]);
+    assert_eq!(around_luna, [(ARENA_WEST, 675)]);
+}

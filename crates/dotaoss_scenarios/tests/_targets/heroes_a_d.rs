@@ -26,7 +26,7 @@ mod bex;
 mod bloodseeker;
 #[path = "../heroes/bounty_hunter/mod.rs"]
 mod bounty_hunter;
-#[path = "../heroes/brewmaster.rs"]
+#[path = "../heroes/brewmaster/mod.rs"]
 mod brewmaster;
 #[path = "../heroes/bristleback/mod.rs"]
 mod bristleback;
@@ -54,7 +54,7 @@ mod dazzle;
 mod death_prophet;
 #[path = "../heroes/disruptor/mod.rs"]
 mod disruptor;
-#[path = "../heroes/doom_bringer.rs"]
+#[path = "../heroes/doom_bringer/mod.rs"]
 mod doom_bringer;
 #[path = "../heroes/dragon_knight/mod.rs"]
 mod dragon_knight;

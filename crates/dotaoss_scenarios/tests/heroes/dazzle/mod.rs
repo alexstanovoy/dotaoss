@@ -1,5 +1,6 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified scenarios for Dazzle (`npc_dota_hero_dazzle`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod nothl_projection;
 mod nothl_projection_items;

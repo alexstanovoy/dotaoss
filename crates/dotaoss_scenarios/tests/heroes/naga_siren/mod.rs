@@ -2,6 +2,7 @@
 
 use dotaoss_proto::Fixed;
 
+mod dotaoss_only;
 mod ensnare_reelin_riptide;
 mod legacy_non_vscript;
 mod song_of_the_siren;

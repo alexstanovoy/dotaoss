@@ -19,6 +19,7 @@
 //!   True Sight reveal, Void Manta illusions move freely, L25R 20% Backtrack + Linken's + Break.
 
 mod chronosphere;
+mod dotaoss_only;
 mod time_dilation;
 mod time_lock;
 mod time_walk;

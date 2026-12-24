@@ -11,6 +11,7 @@
 //! - Note: `dotaoss` reuses BKB's `modifier_black_king_bar_immune` key while live Dota 7029 uses
 //!   `"modifier_minotaur_horn_immune"`; tests assert `debuff_immune`, statuses, and damage directly.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;
