@@ -899,6 +899,18 @@ impl Converter {
         }
     }
 
+    /// What the hero behind a modifier's caster brings to its values: the caster, or the one that
+    /// summoned it.
+    fn facts_of_caster(&self, entities: &Entities, caster: u32) -> Option<CasterFacts> {
+        let known = |handle: u32| self.caster_facts.get(&handle).copied();
+        known(caster).or_else(|| {
+            let summon = entities.by_handle(Handle::from_raw(caster))?;
+            let layout = self.layouts.get(&summon.class_id())?;
+            let owner = owner_hero_body(&self.layouts, entities, summon, layout)?;
+            known(owner.handle().raw())
+        })
+    }
+
     /// Pass 2: classify one unit, update structure/summon indices, read its kit and modifier
     /// flags, compute `SeenBy`, and project active display effects.
     fn read_unit_kit_and_modifiers<'a>(
@@ -2378,7 +2390,7 @@ impl Converter {
                     name,
                     caster: modifier
                         .caster_handle
-                        .and_then(|caster| self.caster_facts.get(&caster).copied()),
+                        .and_then(|caster| self.facts_of_caster(env.entities, caster)),
                     brew_stance,
                     orb_levels: name
                         .starts_with("modifier_invoker_")
