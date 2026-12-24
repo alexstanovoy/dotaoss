@@ -2261,6 +2261,11 @@ const HAND_LISTED: &[&str] = &[
     "modifier_life_stealer_open_wounds_attack_speed_bonus",
     "modifier_lion_mana_drain",
     "modifier_hexxed",
+    "modifier_nevermore_presence",
+    "modifier_ghost_state",
+    "modifier_item_ethereal_blade_ethereal",
+    "modifier_item_crellas_crozier_active",
+    "modifier_necrolyte_ghost_shroud_active",
     "modifier_underlord_portal_warp_channel",
     "modifier_tidehunter_leviathans_catch_stacks",
     "modifier_slark_saltwater_shiv_effect",
@@ -2356,6 +2361,8 @@ struct ActiveStats {
     slow_resist: i32,
     magic_resist: i32,
     base_magic_resist_cut: i32,
+    /// How much more magic an ethereal unit takes, in percent.
+    ethereal_pct: i32,
     status_resist: i32,
     cooldown_cut: i32,
     mana_cut: i32,
@@ -2365,6 +2372,8 @@ struct ActiveStats {
     cap: i32,
     pace_base: Option<i32>,
     pace_override: Option<i32>,
+    /// The share of its speed it walks at after all else, in percent.
+    pace_share: Option<i32>,
     /// The most it moves at, whatever hastens it.
     most_pace: Option<i32>,
     /// What the river gives or takes.
@@ -2402,6 +2411,16 @@ impl Grants<'_> {
 }
 
 impl StatModifier<'_> {
+    /// How much of an item's own numbers it works with.
+    fn potency(&self) -> dotaoss_core::ItemPotency {
+        self.effectiveness
+            .and_then(|share| u16::try_from(share).ok())
+            .map_or(
+                dotaoss_core::ItemPotency::FULL,
+                dotaoss_core::ItemPotency::from_bp,
+            )
+    }
+
     fn grants<'a>(&self, context: &ModifierContext<'a>) -> Grants<'a> {
         let (level, scepter, shard) = self
             .caster
@@ -2741,6 +2760,7 @@ impl ActiveStats {
         };
         parts.add_rule(self.move_rule, rules::NOMINAL_BP);
         let pace = dotaoss_core::move_speed::fold(&parts);
+        let pace = self.pace_share.map_or(pace, |share| pace.scale_pct(share));
         self.most_pace
             .map_or(pace, |most| pace.min(Fixed::from_int(most)))
     }
@@ -2795,6 +2815,7 @@ impl ActiveStats {
                 .find(|candidate| match candidate {
                     CataloguedModifier::Item(item, _)
                     | CataloguedModifier::Hit(item)
+                    | CataloguedModifier::MagicCut(item)
                     | CataloguedModifier::Active(item) => source_item == Some(*item),
                     CataloguedModifier::Neutral(ability) => source_ability == Some(*ability),
                 })
@@ -2840,17 +2861,23 @@ impl ActiveStats {
                     let hit = dotaoss_core::item_def(item)
                         .and_then(|def| def.on_attack)
                         .expect("catalogued attack debuff");
-                    let (slow, attack_slow) = if context.ranged {
-                        (hit.ranged_slow_pct, hit.ranged_attack_slow)
-                    } else {
-                        (hit.slow_pct, hit.attack_slow)
-                    };
-                    let share = modifier.effectiveness.unwrap_or(rules::NOMINAL_BP);
-                    let armor = hit.armor.mul_ratio(share, rules::NOMINAL_BP);
-                    self.armor -= armor;
+                    let potency = modifier.potency();
+                    self.armor -= hit.armor.mul_ratio(
+                        i32::from(potency.for_value(hit.armor_uses_potency).basis_points()),
+                        rules::NOMINAL_BP,
+                    );
                     self.add_delta(StatDelta {
-                        move_speed_bp: -slow * share / 100,
-                        attack_speed: (-attack_slow * share / rules::NOMINAL_BP) as i16,
+                        move_speed_bp: -hit.slow_bp_at(context.ranged, potency),
+                        attack_speed: -hit.attack_slow_at(context.ranged, potency) as i16,
+                        ..StatDelta::ZERO
+                    });
+                }
+                CataloguedModifier::MagicCut(item) => {
+                    let hit = dotaoss_core::item_def(item)
+                        .and_then(|def| def.on_attack)
+                        .expect("catalogued attack debuff");
+                    self.add_delta(StatDelta {
+                        magic_resist_pct: -hit.magic_resist_cut_pct_at(modifier.potency()) as i16,
                         ..StatDelta::ZERO
                     });
                 }
@@ -2921,6 +2948,8 @@ impl ActiveStats {
         match effect {
             EffectId::DUST_OF_APPEARANCE if !context.hides => return true,
             EffectId::BATTLE_HUNGER if !modifier.faces_away => return true,
+            // The Surge that draws it reaches allies immune to magic, and its trail no enemy who is.
+            EffectId::DARK_SEER_SURGE_TRAIL if context.debuff_immune => return true,
             _ => {}
         }
         let ability = match modifier.inflictor {
@@ -3288,9 +3317,11 @@ impl ActiveStats {
             lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL,
             lion::data::LION_MANA_DRAIN_V as MANA_DRAIN,
             lycan::data::{LYCAN_SHAPESHIFT_V as SHAPESHIFT, LYCAN_WOLF_BITE_V as WOLF_BITE},
+            necrophos::data::NECROLYTE_GHOST_SHROUD_V as GHOST_SHROUD,
             night_stalker::data::NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V as HUNTER_IN_THE_NIGHT,
             nyx_assassin::data::NYX_ASSASSIN_SCARAB_METABOLISM_V as SCARAB_METABOLISM,
             razor::data::RAZOR_UNSTABLE_CURRENT_V as UNSTABLE_CURRENT,
+            shadow_fiend::data::NEVERMORE_DARK_LORD_V as DARK_LORD,
             shadow_shaman::data::SHADOW_SHAMAN_VOODOO_V as SHAMAN_VOODOO,
             slark::data::SLARK_SHADOW_DANCE_V as SHADOW_DANCE,
             terrorblade::data::TERRORBLADE_METAMORPHOSIS_V as METAMORPHOSIS,
@@ -3672,8 +3703,35 @@ impl ActiveStats {
             }
             // The hex of a Poison Touch. No script holds the number.
             "modifier_hexxed" => self.pace_base = Some(100),
+            "modifier_nevermore_presence" => {
+                let cut = |stat| value(stat, AbilityId::PRESENCE);
+                self.armor += Fixed::from_ratio(cut(&DARK_LORD.presence_armor_reduction).0, 1_000);
+                delta.magic_resist_pct =
+                    cut(&DARK_LORD.presence_magic_resistance_reduction).int() as i16;
+            }
+            "modifier_ghost_state"
+            | "modifier_item_ethereal_blade_ethereal"
+            | "modifier_item_crellas_crozier_active"
+            | "modifier_necrolyte_ghost_shroud_active"
+                if !context.debuff_immune =>
+            {
+                let of_item = |item| {
+                    let def = dotaoss_core::item_def(item);
+                    ["extra_spell_damage_percent", "ethereal_damage_bonus"]
+                        .into_iter()
+                        .find_map(|key| Some(def?.value_int(key)).filter(|&pct| pct != 0))
+                };
+                let taken = match modifier.inflictor {
+                    Some(dotaoss_proto::Inflictor::Item(item)) => of_item(item),
+                    Some(dotaoss_proto::Inflictor::Ability(AbilityId::GHOST_SHROUD)) => {
+                        Some(GHOST_SHROUD.bonus_damage.first().int())
+                    }
+                    _ => None,
+                };
+                self.ethereal_pct = self.ethereal_pct.max(-taken.unwrap_or(0));
+            }
             // While he walks to the gate. No script holds the number.
-            "modifier_underlord_portal_warp_channel" => delta.move_speed_bp = -7_500,
+            "modifier_underlord_portal_warp_channel" => self.pace_share = Some(25),
             "modifier_kez_ravens_veil_blind" => self.ravens_blind = true,
             "modifier_bane_nightmare" => self.nightmare = true,
             "modifier_lion_voodoo" => {
@@ -3746,6 +3804,8 @@ fn ancestral_spirit_speed_bonus(
 enum CataloguedModifier {
     Item(ItemId, u8),
     Hit(ItemId),
+    /// The cut of magic resistance an attack leaves, an effect apart from its slow.
+    MagicCut(ItemId),
     Active(ItemId),
     Neutral(NeutralAbility),
 }
@@ -3777,7 +3837,7 @@ impl CataloguedModifier {
                 dotaoss_core::ITEMS[usize::from(item.0)].modifiers[usize::from(index)]
                     .pierces_immunity
             }
-            Self::Hit(item) => dotaoss_core::item_def(item)
+            Self::Hit(item) | Self::MagicCut(item) => dotaoss_core::item_def(item)
                 .and_then(|def| def.on_attack)
                 .is_some_and(|hit| hit.pierces_immunity),
             Self::Active(_) => false,
@@ -3806,6 +3866,9 @@ fn stat_modifier_catalogue() -> &'static FxHashMap<&'static str, Vec<CataloguedM
             }
             if let Some(hit) = item.on_attack {
                 insert(hit.effect, CataloguedModifier::Hit(item.id));
+                if let Some(cut) = hit.magic_resist_cut_effect {
+                    insert(cut, CataloguedModifier::MagicCut(item.id));
+                }
             }
             let effect = match item.effect {
                 dotaoss_core::UseSpec::Invisibility(spec) => Some(spec.effect),
@@ -4034,7 +4097,17 @@ pub(crate) fn compute_derived_stats(
         active.slow_resist =
             dotaoss_core::resist_both(active.slow_resist, migration.slow_resist_pct * 100);
     }
-    active.boots_speed = boots_speed;
+    // Dota gives Vengeful Spirit the speed Power Treads give a melee hero.
+    let treads = items.iter().take(INVENTORY_SLOTS).flatten().find(|item| {
+        hero_id == Some(HeroId::VENGEFUL_SPIRIT)
+            && item.id == ItemId::POWER_TREADS
+            && item.mute_left.is_zero()
+    });
+    active.boots_speed = treads
+        .and_then(|treads| dotaoss_core::item_def(treads.id))
+        .map_or(boots_speed, |treads| {
+            boots_speed.max(Fixed::from_int(treads.carried.move_speed))
+        });
     if !mod_flags.passives_disabled {
         if ability_rank(AbilityId::HORSEPOWER) > 0 || wears("modifier_centaur_horsepower") {
             let data = &dotaoss_core::heroes::centaur::data::CENTAUR_HORSEPOWER_V;
@@ -4196,6 +4269,7 @@ pub(crate) fn compute_derived_stats(
         kept(carried.magic_resist_bp),
         kept(tal_mr_pct * 100),
         active.magic_resist,
+        -active.ethereal_pct * 100,
     ]
     .into_iter()
     .filter(|&bp| bp != 0)
@@ -6155,6 +6229,127 @@ mod tests {
             let learned = talent_named(hero, talent);
             assert_eq!(speed(learned) - speed(Talents::default()), more, "{name}");
         }
+    }
+
+    #[test]
+    fn what_lets_magic_through_lowers_the_magic_resistance_told() {
+        let base = under_an_enemys(StatModifier::default()).magic_resist;
+        let item = |key| dotaoss_core::item_by_key(key).map(dotaoss_proto::Inflictor::Item);
+        for (name, inflictor, effectiveness, more) in [
+            ("modifier_nevermore_presence", None, None, 110),
+            ("modifier_ghost_state", item("item_ghost"), None, 130),
+            (
+                "modifier_item_ethereal_blade_ethereal",
+                item("item_ethereal_blade"),
+                None,
+                130,
+            ),
+            (
+                "modifier_necrolyte_ghost_shroud_active",
+                Some(dotaoss_proto::Inflictor::Ability(AbilityId::GHOST_SHROUD)),
+                None,
+                120,
+            ),
+            (
+                "modifier_devastator_debuff",
+                item("item_devastator"),
+                None,
+                115,
+            ),
+            (
+                "modifier_devastator_debuff",
+                item("item_devastator"),
+                Some(2_000),
+                103,
+            ),
+        ] {
+            let laid = under_an_enemys(StatModifier {
+                name,
+                level: 4,
+                inflictor,
+                effectiveness,
+                ..StatModifier::default()
+            });
+            let taken = |resist: Fixed| i64::from((Fixed::ONE - resist).raw);
+            let ratio = taken(laid.magic_resist) * 1_000 / taken(base);
+            assert!((ratio - more * 10).abs() <= 1, "{name}: {ratio}");
+        }
+    }
+
+    #[test]
+    fn shadow_fiends_presence_takes_armor_by_its_rank() {
+        let armor = |level| {
+            under_an_enemys(StatModifier {
+                name: "modifier_nevermore_presence",
+                level,
+                ..StatModifier::default()
+            })
+            .armor
+        };
+        let own = under_an_enemys(StatModifier::default()).armor;
+        assert_eq!(own - armor(1), Fixed::from_ratio(5, 2));
+        assert_eq!(own - armor(4), Fixed::from_int(7));
+    }
+
+    #[test]
+    fn vengeful_spirit_gets_the_speed_treads_give_a_melee_hero() {
+        let treads = [Some(equipped_stat_item(ItemId::POWER_TREADS))];
+        let gained = |hero: HeroId| {
+            let speed = |items| {
+                let inputs = StatInputs {
+                    items,
+                    is_ranged: true,
+                    ..stat_inputs(hero.into())
+                };
+                compute_derived_stats(inputs, &[]).move_speed
+            };
+            speed(&treads) - speed(&[])
+        };
+        assert_eq!(gained(HeroId::LUNA), Fixed::from_int(45));
+        assert_eq!(gained(HeroId::VENGEFUL_SPIRIT), Fixed::from_int(55));
+    }
+
+    #[test]
+    fn underlord_walks_to_his_gate_at_a_quarter_of_his_speed() {
+        let channel = StatModifier {
+            name: "modifier_underlord_portal_warp_channel",
+            level: 1,
+            self_cast: true,
+            ..StatModifier::default()
+        };
+        // Below the least any slow leaves.
+        assert_eq!(
+            speed_under(channel, SourceStatFacts::default()),
+            Fixed::from_ratio(325, 4)
+        );
+    }
+
+    #[test]
+    fn immunity_to_debuffs_holds_a_surges_trail_off() {
+        let speed = |debuff_immune| {
+            speed_under(
+                StatModifier {
+                    name: "modifier_dark_seer_surge_trail",
+                    level: 4,
+                    inflictor: Some(dotaoss_proto::Inflictor::Ability(AbilityId::SURGE)),
+                    caster_team_is_enemy: true,
+                    caster: Some(CasterFacts {
+                        hero: HeroId::DARK_SEER,
+                        talents: Talents::default(),
+                        level: 15,
+                        scepter: false,
+                        shard: true,
+                    }),
+                    ..StatModifier::default()
+                },
+                SourceStatFacts {
+                    debuff_immune,
+                    ..SourceStatFacts::default()
+                },
+            )
+        };
+        assert_eq!(speed(false), Fixed::from_int(325).scale_pct(65));
+        assert_eq!(speed(true), Fixed::from_int(325));
     }
 
     #[test]
