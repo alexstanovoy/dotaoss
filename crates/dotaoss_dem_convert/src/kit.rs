@@ -23,6 +23,7 @@ use dotaoss_proto::{
 use dotaoss_proto::{NeutralEnchantmentView, NeutralEquipmentView};
 use rustc_hash::FxHashMap;
 
+use crate::attack_damage::DamageChange;
 use crate::catalogue::catalogue;
 use crate::fields::{
     aegis_expires_in, bottle_rune_ticks_left, deadline_to_ticks_left, disassembly_window_left,
@@ -2183,6 +2184,7 @@ pub(crate) struct DerivedStats {
     pub cast_rates: Option<(i32, i32)>,
     pub cast_speed: CastSpeed,
     pub slowed: bool,
+    pub damage: DamageChange,
 }
 
 /// What shortens the casts of a unit.
@@ -2400,6 +2402,9 @@ pub(crate) struct StatModifier<'a> {
     pub orb_levels: Option<[u8; 3]>,
 }
 
+/// The effects whose attack damage Dota leaves out of the bonus an entity tells.
+const TOLD_BY_NO_ENTITY: [EffectId; 1] = [EffectId::JINGU_MASTERY_BUFF];
+
 /// The Source modifiers the hand list below still works out itself, not from an effect's stat
 /// table: each needs state a stat table cannot give (a speed floor, an unbounded or an uncapped
 /// speed, a base range), a number the replay holds otherwise than the table reads it, or has no
@@ -2422,6 +2427,7 @@ const HAND_LISTED: &[&str] = &[
     "modifier_chaos_knight_armageddon_charge",
     "modifier_chaos_knight_armageddon_formation",
     "modifier_monkey_king_fur_army_soldier",
+    "modifier_templar_assassin_refraction_damage",
     "modifier_silver_edge_debuff",
     "modifier_alchemist_corrosive_weaponry_debuff",
     "modifier_item_meteor_hammer_burn",
@@ -2519,6 +2525,7 @@ struct ModifierContext<'a> {
 
 #[derive(Default)]
 struct ActiveStats {
+    damage: DamageChange,
     armor: Fixed,
     base_armor_cut: i32,
     total_armor_pct: i32,
@@ -2869,6 +2876,10 @@ impl ActiveStats {
             delta.total_armor_pct
         };
         self.total_armor_pct += i32::from(total_armor);
+        let gained = i32::from(delta.damage);
+        self.damage.whole.add(gained, delta.damage_bp);
+        self.damage.outgoing_pct =
+            (self.damage.outgoing_pct).saturating_add(i32::from(delta.outgoing_damage_pct));
         self.attack_speed += i32::from(delta.attack_speed);
         self.attack_range += i32::from(delta.attack_range);
         self.pace_flat += i32::from(delta.move_speed);
@@ -2913,6 +2924,9 @@ impl ActiveStats {
             } as i16,
             status_resist_pct: get(Stat::StatusResistPct) as i16,
             evasion_pct: get(Stat::EvasionPct) as i16,
+            damage: get(Stat::Damage) as i16,
+            damage_bp: get(Stat::DamagePct) * 100,
+            outgoing_damage_pct: get(Stat::OutgoingAttackPct) as i16,
             ..StatDelta::ZERO
         });
         self.base_armor_cut -= get(Stat::BaseArmorPct);
@@ -3280,6 +3294,10 @@ impl ActiveStats {
                 }
             }
         }
+        if TOLD_BY_NO_ENTITY.contains(&effect) {
+            let gained = i32::from(stat.delta.damage);
+            self.damage.untold.add(gained, stat.delta.damage_bp);
+        }
         self.add_stat(stat);
         self.add_rules(effect, &laying, context);
         true
@@ -3604,6 +3622,7 @@ impl ActiveStats {
             shadow_fiend::data::NEVERMORE_DARK_LORD_V as DARK_LORD,
             shadow_shaman::data::SHADOW_SHAMAN_VOODOO_V as SHAMAN_VOODOO,
             slark::data::SLARK_SHADOW_DANCE_V as SHADOW_DANCE,
+            templar_assassin::data::TEMPLAR_ASSASSIN_REFRACTION_V as REFRACTION,
             terrorblade::data::TERRORBLADE_METAMORPHOSIS_V as METAMORPHOSIS,
             treant::data::TREANT_OVERGROWTH_V as OVERGROWTH,
             troll_warlord::data::{
@@ -3926,6 +3945,12 @@ impl ActiveStats {
                     AbilityId::BERSERKERS_RAGE,
                 )
                 .trunc() as i16;
+            }
+            // Dota leaves it out of the bonus the entity tells.
+            "modifier_templar_assassin_refraction_damage" if modifier.stacks > 0 => {
+                let gained = value(&REFRACTION.bonus_damage, AbilityId::REFRACTION).trunc();
+                self.damage.whole.add(gained, 0);
+                self.damage.untold.add(gained, 0);
             }
             "modifier_monkey_king_fur_army_soldier" => {
                 let speed = &WUKONGS_COMMAND.move_speed;
@@ -4839,6 +4864,7 @@ pub(crate) fn compute_derived_stats(
             time_cut_pct: carried.cast_time_reduction_pct,
         },
         slowed: active.pace_slow < 0 || mod_flags.has_slow,
+        damage: active.damage,
     }
 }
 
@@ -6543,6 +6569,28 @@ pub(crate) mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn a_refraction_and_a_jingu_mastery_strike_for_more_than_the_entity_tells() {
+        let untold = |hero, name, stacks| {
+            let stats = stats_wearing(hero, &[worn_by_itself(name, 4, stacks)]);
+            assert_eq!(stats.damage.untold, stats.damage.whole);
+            stats.damage.untold.points
+        };
+        let refraction = "modifier_templar_assassin_refraction_damage";
+        assert_eq!(untold(HeroId::TEMPLAR_ASSASSIN, refraction, 3), 60);
+        assert_eq!(untold(HeroId::TEMPLAR_ASSASSIN, refraction, 0), 0);
+        let jingu = "modifier_monkey_king_quadruple_tap_bonuses";
+        assert!(untold(HeroId::MONKEY_KING, jingu, 4) > 100);
+    }
+
+    #[test]
+    fn what_the_entity_tells_of_a_heros_damage_is_not_counted_twice() {
+        let empowered = worn_by_itself("modifier_magnataur_empower", 4, 0);
+        let damage = stats_wearing(HeroId::MAGNATAUR, &[empowered]).damage;
+        assert!(damage.whole.base_bp > 0);
+        assert_eq!(damage.untold, crate::attack_damage::DamageGain::default());
     }
 
     #[test]

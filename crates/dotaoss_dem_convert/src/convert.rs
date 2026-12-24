@@ -1976,6 +1976,8 @@ struct UnitStats {
     move_speed: i32,
     damage_min: i32,
     damage_max: i32,
+    /// The bonus beside them. An entity that has no such field tells none.
+    damage_bonus: Option<i32>,
     attack_range: Fixed,
     base_attack_time: Option<f32>,
     armor: Option<f32>,
@@ -1994,14 +1996,9 @@ impl UnitStats {
         let float = |path: &Option<FieldPath>| read_f32(entity, path.as_ref());
         let max_mana = float(&layout.max_mana).unwrap_or(0.0).max(0.0);
         let mana = float(&layout.mana).unwrap_or(0.0).clamp(0.0, max_mana);
-        let damage_bonus = integer(&layout.dmg_bonus).unwrap_or(0);
-        let damage_min = integer(&layout.dmg_min)
-            .unwrap_or(0)
-            .saturating_add(damage_bonus)
-            .max(0);
+        let damage_min = integer(&layout.dmg_min).unwrap_or(0).max(0);
         let damage_max = integer(&layout.dmg_max)
             .unwrap_or(damage_min)
-            .saturating_add(damage_bonus)
             .max(damage_min);
         let (attributes, agility_present) =
             if matches!(layout.kind, ClassKind::Hero(_) | ClassKind::SpiritBear) {
@@ -2041,6 +2038,7 @@ impl UnitStats {
             move_speed: integer(&layout.move_speed).unwrap_or(0).max(0),
             damage_min,
             damage_max,
+            damage_bonus: integer(&layout.dmg_bonus),
             attack_range: integer(&layout.attack_range)
                 .map_or(Fixed::ZERO, |v| Fixed::from_int(v.max(0))),
             base_attack_time: float(&layout.bat),

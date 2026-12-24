@@ -14,6 +14,7 @@
 //!    `PlayerView` + `SlotStats`, assemble `WorldView`, project forecasts, and emit `SideFacts`.
 
 use super::*;
+use crate::attack_damage::AttackDamage;
 use crate::ground_effects::Spot;
 use crate::modifiers::{IllusionOrigin, UnitModifierFlags};
 use dotaoss_proto::{AbilityView, Angle, ChannelView, EffectView, ItemView};
@@ -1756,9 +1757,10 @@ impl Converter {
         let mana = base.mana;
         let hp_regen = base.hp_regen;
         let mana_regen = base.mana_regen;
-        let (dmg_min, dmg_max) = if unit_kind == UnitKind::Hero
+        let base_damage = if unit_kind == UnitKind::Hero
             && base.damage_min == 0
             && base.damage_max == 0
+            && base.damage_bonus.unwrap_or(0) == 0
             && let Some(hdef) = hero_opt.and_then(dotaoss_core::hero_def)
         {
             let attrs = if base.attributes == Attributes::ZERO {
@@ -1772,7 +1774,6 @@ impl Converter {
         } else {
             (base.damage_min, base.damage_max)
         };
-        let attack_damage = dmg_min + (dmg_max - dmg_min) / 2;
         let base_vision = if env.is_night {
             base.night_vision
         } else {
@@ -1945,6 +1946,7 @@ impl Converter {
             cast_rates,
             cast_speed,
             slowed: derived_slowed,
+            damage: damage_change,
         } = compute_derived_stats(
             StatInputs {
                 body,
@@ -1993,6 +1995,12 @@ impl Converter {
                 },
             },
             &stat_modifiers,
+        );
+        let attack_damage = AttackDamage::of(
+            base_damage,
+            base.damage_bonus,
+            damage_change,
+            is_illusion_body,
         );
         let u_vec_idx = built.units.len();
         tethers.links.extend(
@@ -2275,7 +2283,7 @@ impl Converter {
             mana,
             max_mana,
             move_speed,
-            attack_damage,
+            attack_damage: attack_damage.shown,
             attack_range,
             attack_time: GameSpan::from_millis(attack_time),
             attack_point: GameSpan::from_millis(attack_point),
@@ -2295,8 +2303,8 @@ impl Converter {
             abilities,
             items,
             effects,
-            attack_damage_min: dmg_min,
-            attack_damage_max: dmg_max,
+            attack_damage_min: attack_damage.least,
+            attack_damage_max: attack_damage.most,
             hp_regen,
             mana_regen,
             town_portal,
