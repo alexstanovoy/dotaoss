@@ -2292,6 +2292,7 @@ pub(crate) struct StatModifier<'a> {
 /// effect of its own to name.
 const HAND_LISTED: &[&str] = &[
     "modifier_muerta_dead_shot_fear",
+    "modifier_ringmaster_the_box_buff",
     "modifier_naga_siren_eelskin",
     "modifier_death_prophet_spirit_siphon",
     "modifier_death_prophet_spirit_siphon_slow",
@@ -3549,6 +3550,10 @@ impl ActiveStats {
                 delta = dotaoss_core::necronomicon_archer_aura(
                     modifier.caster_ability_rank.unwrap_or(modifier.level),
                 );
+                // Heroes under it are seen to strike no faster.
+                if context.kind == UnitKind::Hero {
+                    delta.attack_speed = 0;
+                }
             }
             "modifier_gyrocopter_afterburner" => self.pace_flat += modifier.stacks as i32,
             "modifier_earthshaker_enchant_totem" => {
@@ -3746,7 +3751,9 @@ impl ActiveStats {
             "modifier_fountain_aura_buff" if context.kind == UnitKind::Courier => {
                 self.floor = self.floor.max(rules::COURIER_FOUNTAIN_SPEED)
             }
-            "modifier_muerta_dead_shot_fear" => self.unslowable = true,
+            "modifier_muerta_dead_shot_fear" | "modifier_ringmaster_the_box_buff" => {
+                self.unslowable = true;
+            }
             // It counts her and those of her illusions that are near.
             "modifier_naga_siren_eelskin" if !context.broken => {
                 let each = i64::from(hero_level_value(&EELSKIN.evasion_per_naga));
@@ -7875,12 +7882,34 @@ mod tests {
     }
 
     #[test]
-    fn nothing_slows_whom_a_dead_shot_frightens() {
+    fn nothing_slows_whom_a_dead_shot_frightens_nor_whom_a_box_holds() {
         let by_muerta = |name| laid_by(HeroId::MUERTA, false, name);
         let slow = by_muerta("modifier_muerta_the_calling_aura_slow");
         let fear = by_muerta("modifier_muerta_dead_shot_fear");
+        let boxed = laid_by(
+            HeroId::RINGMASTER,
+            false,
+            "modifier_ringmaster_the_box_buff",
+        );
         assert!(move_speed_under(&[slow]) < 300);
         assert_eq!(move_speed_under(&[slow, fear]), 300);
+        assert_eq!(move_speed_under(&[slow, boxed]), 300);
+    }
+
+    #[test]
+    fn an_archer_aura_hastens_the_steps_of_a_hero_and_not_its_attacks() {
+        let aura = StatModifier {
+            name: "modifier_necronomicon_archer_aura",
+            caster_ability_rank: Some(3),
+            ..StatModifier::default()
+        };
+        let speeds = |modifiers: &[StatModifier<'_>]| {
+            let stats = compute_derived_stats(stat_inputs(HeroId::LINA.into()), modifiers);
+            (stats.move_speed, stats.attack_speed)
+        };
+        let (bare, hastened) = (speeds(&[]), speeds(&[aura]));
+        assert!(hastened.0 > bare.0);
+        assert_eq!(hastened.1, bare.1);
     }
 
     #[test]
