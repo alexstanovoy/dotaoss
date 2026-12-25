@@ -1145,6 +1145,7 @@ pub(crate) fn read_hero_kit(
             stolen_entities.push(ab_ent.index());
         }
         let in_expected = expected_order.contains(&ab_id);
+        let level = ability_bar::told_level(ab_id, level);
         let as_dota_holds = Held {
             id: ab_id,
             level,
@@ -1569,7 +1570,13 @@ pub(crate) fn read_hero_kit(
     };
 
     HeroKitSnapshot {
-        hidden_abilities: held_off_the_bar(&held, &abilities),
+        hidden_abilities: {
+            // The book of the live server has an entry for either the ability or its action.
+            held.retain(|ability| {
+                !ability_bar::relabels(ability.id) || abilities.iter().any(|it| it.id == ability.id)
+            });
+            held_off_the_bar(&held, &abilities)
+        },
         abilities,
         items,
         stash,

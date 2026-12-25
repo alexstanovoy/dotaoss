@@ -20,16 +20,29 @@ pub(crate) struct Held {
     pub(crate) hidden: bool,
 }
 
+/// The level an ability is told at. Dota gives an action the level of the ability that opens it, the
+/// live server no more than its own table has.
+pub(crate) fn told_level(id: AbilityId, level: u8) -> u8 {
+    match ability_def(id) {
+        Some(def) if is_linked_sub_ability(id) && def.mana.len() <= 1 => level.min(def.max_level),
+        _ => level,
+    }
+}
+
 /// Whether an action never has a button of its own: it takes the one of the ability that opens it.
 pub(crate) fn takes_anothers_button(id: AbilityId) -> bool {
     contextual_swap::is_contextual_sub(id)
         || relabels(id)
+        || matches!(
+            id,
+            AbilityId::SHODO_SAI_PARRY_CANCEL | AbilityId::MORPH_REPLICATE
+        )
         || ability_def(id).is_some_and(|def| def.bar == BarRule::InParentButton)
 }
 
 /// Whether the live server holds an action and the ability that opens it in one entry of a book, so
 /// that the two are never told together.
-fn relabels(id: AbilityId) -> bool {
+pub(crate) fn relabels(id: AbilityId) -> bool {
     matches!(
         id,
         AbilityId::ICARUS_DIVE_STOP
@@ -43,8 +56,6 @@ fn relabels(id: AbilityId) -> bool {
             | AbilityId::STRONGMAN_TONIC
             | AbilityId::WHOOPEE_CUSHION
             | AbilityId::SUMMON_UNICYCLE
-            | AbilityId::SHODO_SAI_PARRY_CANCEL
-            | AbilityId::MORPH_REPLICATE
     )
 }
 
@@ -231,6 +242,15 @@ mod tests {
         assert!(is_offered(held(AbilityId::KUNKKA_RETURN, 1, false)));
         assert!(!is_offered(held(AbilityId::TELEKINESIS_LAND, 1, true)));
         assert!(is_offered(held(AbilityId::ICE_BLAST, 1, true)));
+    }
+
+    #[test]
+    fn an_action_is_told_at_no_higher_level_than_its_table_has() {
+        assert_eq!(told_level(AbilityId::MOVE_SPIRIT, 4), 1);
+        assert_eq!(told_level(AbilityId::MOVE_SPIRIT, 0), 0);
+        assert_eq!(told_level(AbilityId::KUNKKA_RETURN, 4), 4);
+        assert_eq!(told_level(AbilityId::ACTIVATE_FIRE_REMNANT, 3), 3);
+        assert_eq!(told_level(AbilityId::TORRENT, 5), 5);
     }
 
     #[test]
