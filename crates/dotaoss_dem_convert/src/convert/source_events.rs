@@ -383,6 +383,327 @@ impl Converter {
     }
 }
 
+fn add_at_sample(
+    view: &mut WorldView,
+    events: &mut Vec<EventKind>,
+    tick: Option<u32>,
+    event: EventKind,
+) {
+    if let Some(tick) = tick {
+        let skipped = &mut view.skipped_ticks;
+        let tick = Tick::new(tick);
+        match skipped.binary_search_by_key(&tick, |step| step.tick) {
+            Ok(index) if skipped[index].events.len() < MAX_EVENTS_PER_BATCH => {
+                skipped[index].events.push(event);
+                return;
+            }
+            Err(index) if skipped.len() < dotaoss_proto::MAX_SKIPPED_TICKS => {
+                skipped.insert(
+                    index,
+                    SkippedTick {
+                        tick,
+                        events: vec![event],
+                    },
+                );
+                return;
+            }
+            _ => {}
+        }
+    }
+    events.push(event);
+}
+
+fn rune_denial_site(
+    kind: RuneKind,
+    origins: impl Iterator<Item = Vec2> + Clone,
+    removed: &mut Vec<(u32, RuneView)>,
+) -> Option<Vec2> {
+    let distance = |pos| origins.clone().map(|at| dist_sq_vec2(pos, at)).min();
+    let same_kind = removed
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, rune))| rune.kind == kind);
+    // A removal in the denial's sample is stronger evidence than a closer
+    // rune that disappeared in an earlier sample, possibly from a pickup.
+    let latest = same_kind.clone().map(|(_, (tick, _))| *tick).max();
+    let mut candidates = same_kind.filter(|(_, (tick, _))| Some(*tick) == latest);
+    if let Some(first) = candidates.next() {
+        let index = if let Some(second) = candidates.next() {
+            let nearest = candidates
+                .chain([first, second])
+                .filter_map(|(i, (_, rune))| Some((distance(rune.pos)?, rune.id, i)))
+                .min();
+            nearest?.2
+        } else {
+            first.0
+        };
+        return Some(removed.swap_remove(index).1.pos);
+    }
+    // The chat has no position. Match it to the nearest compatible spawn when the rune
+    // was already removed by the time of the announcement.
+    dotaoss_core::DOTA_RUNE_SPOTS
+        .iter()
+        .filter(|spot| kind == RuneKind::Bounty || spot.kind == dotaoss_core::RuneSpotKind::River)
+        .filter_map(|spot| Some((distance(spot.at)?, spot.at)))
+        .min()
+        .map(|(_, at)| at)
+}
+
+fn nearby_shrine(view: &WorldView, hero: Vec2) -> Option<EntityId> {
+    // The two replicated Source coordinates each pass through a signed f32
+    // cell-plus-offset sum. Allow at most the resulting world-position error.
+    let radius = Fixed::from_int(dotaoss_core::SHRINE_RADIUS) + Fixed::from_ratio(1, 512);
+    let mut shrines = view
+        .units
+        .iter()
+        .filter(|u| u.kind == UnitKind::Shrine && hero.within(u.pos, radius));
+    let shrine = shrines.next()?;
+    shrines.next().is_none().then_some(shrine.id)
+}
+
+#[derive(Default)]
+struct WisdomClaim {
+    count: Option<i32>,
+    previous: Option<(u32, EntityId, Vec2)>,
+    award: Option<(u32, EntityId, EntityId)>,
+    chat: Option<(u32, i32)>,
+}
+
+impl WisdomClaim {
+    fn sample(&mut self, view: &WorldView, hero: Option<(EntityId, Vec2)>, count: Option<i32>) {
+        let vt = view.tick.index();
+        let current = hero.map(|(id, at)| (vt, id, at));
+        let previous = std::mem::replace(&mut self.previous, current);
+        let old_count = std::mem::replace(&mut self.count, count);
+        if !old_count
+            .and_then(|n| n.checked_add(1))
+            .is_some_and(|n| Some(n) == count)
+        {
+            return;
+        }
+        let within_sample = |t| vt.saturating_sub(t) <= BROADCAST_TICKS;
+        self.award = current
+            .into_iter()
+            .chain(previous.filter(|(tick, id, _)| {
+                within_sample(*tick) && hero.is_none_or(|(current, _)| current == *id)
+            }))
+            .find_map(|(_, id, at)| Some((vt, id, nearby_shrine(view, at)?)));
+    }
+
+    fn take_event(&mut self, tick: u32, team: Team) -> Option<EventKind> {
+        let (gathered, by, unit) = self.award?;
+        let (announced, xp) = self.chat?;
+        if tick.saturating_sub(gathered.min(announced)) > BROADCAST_TICKS {
+            return None;
+        }
+        self.award = None;
+        self.chat = None;
+        Some(EventKind::ShrineActivated {
+            unit,
+            team,
+            xp,
+            by: Some(by),
+        })
+    }
+}
+
+#[derive(Default)]
+struct GroundPickups {
+    ground: BTreeMap<Handle, ItemId>,
+    gone: BTreeMap<Handle, (u32, ItemId)>,
+}
+
+impl GroundPickups {
+    fn step(
+        &mut self,
+        tick: u32,
+        current: BTreeMap<Handle, ItemId>,
+        carrier: impl Fn(Handle) -> Option<(SlotId, Team)>,
+        events: &mut Vec<EventKind>,
+    ) {
+        for (handle, item) in std::mem::replace(&mut self.ground, current) {
+            if !self.ground.contains_key(&handle)
+                && dotaoss_core::item_def(item).is_some_and(|d| d.public_loot)
+            {
+                self.gone.insert(handle, (tick, item));
+            }
+        }
+        self.gone.retain(|&handle, &mut (removed, item)| {
+            if self.ground.contains_key(&handle) || tick.saturating_sub(removed) > 3 {
+                false
+            } else if let Some((by, team)) = carrier(handle) {
+                events.push(EventKind::ItemTaken { item, by, team });
+                false
+            } else {
+                true
+            }
+        });
+    }
+}
+
+#[derive(Default)]
+struct BannerPlacements {
+    banners: Vec<EntityId>,
+    births: Vec<(Team, Vec2, u32)>,
+    chats: Vec<(Option<Team>, u32)>,
+}
+
+impl BannerPlacements {
+    fn observe(&mut self, view: &WorldView) {
+        let vt = view.tick.index();
+        self.births
+            .retain(|&(_, _, tick)| vt.saturating_sub(tick) <= 5);
+        let mut announced = Vec::new();
+        for banner in view.units.iter().filter(|u| u.kind == UnitKind::Banner) {
+            if !self.banners.contains(&banner.id) {
+                self.births.push((banner.team, banner.pos, vt));
+            }
+            announced.push(banner.id);
+        }
+        self.banners = announced;
+    }
+
+    fn emit(&mut self, tick: u32, events: &mut Vec<EventKind>) {
+        let item = ItemId::ROSHANS_BANNER;
+        if !dotaoss_core::item_def(item).is_some_and(|d| d.public_placement) {
+            return;
+        }
+        self.chats.retain(|&(team, at)| {
+            if tick.saturating_sub(at) > 5 {
+                return false;
+            }
+            let matching = self
+                .births
+                .iter()
+                .enumerate()
+                .filter(|(_, (side, _, born))| {
+                    team.is_none_or(|team| *side == team) && at.abs_diff(*born) <= 5
+                })
+                // The oldest compatible birth has the earliest expiry. Equal-tick
+                // births use their positions as a stable tie breaker.
+                .min_by_key(|(_, (_, pos, born))| (*born, *pos));
+            if let Some((index, _)) = matching {
+                let (team, at, _) = self.births.remove(index);
+                events.push(EventKind::ItemPlaced { item, team, at });
+                return false;
+            }
+            true
+        });
+    }
+}
+
+#[derive(Default)]
+struct GateChannels {
+    prev_tick: Option<u32>,
+    active: Vec<GateChannel>,
+}
+
+struct GateChannel {
+    actor: EntityId,
+    at: Vec2,
+    started: f32,
+    ability: Handle,
+}
+
+impl GateChannels {
+    fn step(
+        &mut self,
+        view: &WorldView,
+        entities: &Entities,
+        tables: &StringTables,
+        modifiers: &ModifierTracker,
+        now: f32,
+        events: &mut Vec<EventKind>,
+    ) {
+        let mut active = Vec::new();
+        for body in view.units.iter().filter(|u| u.team != Team::Neutral) {
+            let Some(parent) = entities.get(body.id.index()).map(Entity::handle) else {
+                continue;
+            };
+            if let Some((modifier, ability)) = modifiers
+                .for_entity(parent.index(), parent.raw())
+                .find_map(|m| {
+                    let ability = Handle::from_raw(m.ability_handle?);
+                    (m.caster_handle == Some(parent.raw())
+                        && modifiers.modifier_name(m, tables)
+                            == Some("modifier_twin_gate_warp_channel")
+                        && m.creation_time.is_finite()
+                        && entities.class_of(entities.by_handle(ability)?)?.name()
+                            == "CDOTA_Ability_Twin_Gate_Portal_Warp")
+                        .then_some((m, ability))
+                })
+            {
+                active.push(GateChannel {
+                    actor: body.id,
+                    at: body.pos,
+                    started: modifier.creation_time,
+                    ability,
+                });
+            }
+        }
+        let previous = std::mem::replace(&mut self.active, active);
+        let vt = view.tick.index();
+        let elapsed = self
+            .prev_tick
+            .replace(vt)
+            .map_or(0, |tick| vt.saturating_sub(tick));
+        for before in previous {
+            // The same actor can immediately replace the outgoing channel with a new
+            // channel at the exit. Match the actual modifier lifetime across snapshots.
+            if self.active.iter().any(|live| {
+                live.actor == before.actor
+                    && live.ability == before.ability
+                    && live.started.to_bits() == before.started.to_bits()
+            }) {
+                continue;
+            }
+            if let Some(event) = before.arrival(view, now, elapsed) {
+                events.push(event);
+            }
+        }
+    }
+}
+
+impl GateChannel {
+    fn arrival(&self, view: &WorldView, now: f32, elapsed: u32) -> Option<EventKind> {
+        // One HLTV broadcast spans up to three simulation ticks.
+        if !(1..=3).contains(&elapsed)
+            || secs_to_ticks(crate::fields::delta_secs(now, Some(self.started)) as f32)
+                .abs_diff(dotaoss_core::WARP_CHANNEL_TICKS)
+                > elapsed
+        {
+            return None;
+        }
+        let unit = view.unit(self.actor).filter(|u| u.hp > 0)?;
+        let mut gates = view.units.iter().filter(|u| u.kind == UnitKind::TwinGate);
+        let (first, second) = (gates.next()?, gates.next()?);
+        if gates.next().is_some() {
+            return None;
+        }
+        let reach = Fixed::from_int(dotaoss_core::WARP_STOP_DISTANCE);
+        let (from, to) = match (
+            self.at.within(first.pos, reach),
+            self.at.within(second.pos, reach),
+        ) {
+            (true, false) => (first, second),
+            (false, true) => (second, first),
+            _ => return None,
+        };
+        let exit = to.pos + Vec2::from_ints(0, -dotaoss_core::WARP_EXIT_SOUTH);
+        // Landings use the bounded clear-space search, and another sampled tick may
+        // already include movement from the exit.
+        let displacement = rules::SCROLL_LANDING_RINGS * rules::SCROLL_LANDING_STEP
+            + rules::MAX_MOVE_SPEED * elapsed as i32 / rules::TICKS_PER_SECOND as i32;
+        unit.pos
+            .within(exit, Fixed::from_int(displacement))
+            .then_some(EventKind::GateWarped {
+                from: from.id,
+                to: to.id,
+                unit: Some(self.actor),
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -794,326 +1115,5 @@ mod tests {
                 at
             }]
         );
-    }
-}
-
-fn add_at_sample(
-    view: &mut WorldView,
-    events: &mut Vec<EventKind>,
-    tick: Option<u32>,
-    event: EventKind,
-) {
-    if let Some(tick) = tick {
-        let skipped = &mut view.skipped_ticks;
-        let tick = Tick::new(tick);
-        match skipped.binary_search_by_key(&tick, |step| step.tick) {
-            Ok(index) if skipped[index].events.len() < MAX_EVENTS_PER_BATCH => {
-                skipped[index].events.push(event);
-                return;
-            }
-            Err(index) if skipped.len() < dotaoss_proto::MAX_SKIPPED_TICKS => {
-                skipped.insert(
-                    index,
-                    SkippedTick {
-                        tick,
-                        events: vec![event],
-                    },
-                );
-                return;
-            }
-            _ => {}
-        }
-    }
-    events.push(event);
-}
-
-fn rune_denial_site(
-    kind: RuneKind,
-    origins: impl Iterator<Item = Vec2> + Clone,
-    removed: &mut Vec<(u32, RuneView)>,
-) -> Option<Vec2> {
-    let distance = |pos| origins.clone().map(|at| dist_sq_vec2(pos, at)).min();
-    let same_kind = removed
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, rune))| rune.kind == kind);
-    // A removal in the denial's sample is stronger evidence than a closer
-    // rune that disappeared in an earlier sample, possibly from a pickup.
-    let latest = same_kind.clone().map(|(_, (tick, _))| *tick).max();
-    let mut candidates = same_kind.filter(|(_, (tick, _))| Some(*tick) == latest);
-    if let Some(first) = candidates.next() {
-        let index = if let Some(second) = candidates.next() {
-            let nearest = candidates
-                .chain([first, second])
-                .filter_map(|(i, (_, rune))| Some((distance(rune.pos)?, rune.id, i)))
-                .min();
-            nearest?.2
-        } else {
-            first.0
-        };
-        return Some(removed.swap_remove(index).1.pos);
-    }
-    // The chat has no position. Match it to the nearest compatible spawn when the rune
-    // was already removed by the time of the announcement.
-    dotaoss_core::DOTA_RUNE_SPOTS
-        .iter()
-        .filter(|spot| kind == RuneKind::Bounty || spot.kind == dotaoss_core::RuneSpotKind::River)
-        .filter_map(|spot| Some((distance(spot.at)?, spot.at)))
-        .min()
-        .map(|(_, at)| at)
-}
-
-fn nearby_shrine(view: &WorldView, hero: Vec2) -> Option<EntityId> {
-    // The two replicated Source coordinates each pass through a signed f32
-    // cell-plus-offset sum. Allow at most the resulting world-position error.
-    let radius = Fixed::from_int(dotaoss_core::SHRINE_RADIUS) + Fixed::from_ratio(1, 512);
-    let mut shrines = view
-        .units
-        .iter()
-        .filter(|u| u.kind == UnitKind::Shrine && hero.within(u.pos, radius));
-    let shrine = shrines.next()?;
-    shrines.next().is_none().then_some(shrine.id)
-}
-
-#[derive(Default)]
-struct WisdomClaim {
-    count: Option<i32>,
-    previous: Option<(u32, EntityId, Vec2)>,
-    award: Option<(u32, EntityId, EntityId)>,
-    chat: Option<(u32, i32)>,
-}
-
-impl WisdomClaim {
-    fn sample(&mut self, view: &WorldView, hero: Option<(EntityId, Vec2)>, count: Option<i32>) {
-        let vt = view.tick.index();
-        let current = hero.map(|(id, at)| (vt, id, at));
-        let previous = std::mem::replace(&mut self.previous, current);
-        let old_count = std::mem::replace(&mut self.count, count);
-        if !old_count
-            .and_then(|n| n.checked_add(1))
-            .is_some_and(|n| Some(n) == count)
-        {
-            return;
-        }
-        let within_sample = |t| vt.saturating_sub(t) <= BROADCAST_TICKS;
-        self.award = current
-            .into_iter()
-            .chain(previous.filter(|(tick, id, _)| {
-                within_sample(*tick) && hero.is_none_or(|(current, _)| current == *id)
-            }))
-            .find_map(|(_, id, at)| Some((vt, id, nearby_shrine(view, at)?)));
-    }
-
-    fn take_event(&mut self, tick: u32, team: Team) -> Option<EventKind> {
-        let (gathered, by, unit) = self.award?;
-        let (announced, xp) = self.chat?;
-        if tick.saturating_sub(gathered.min(announced)) > BROADCAST_TICKS {
-            return None;
-        }
-        self.award = None;
-        self.chat = None;
-        Some(EventKind::ShrineActivated {
-            unit,
-            team,
-            xp,
-            by: Some(by),
-        })
-    }
-}
-
-#[derive(Default)]
-struct GroundPickups {
-    ground: BTreeMap<Handle, ItemId>,
-    gone: BTreeMap<Handle, (u32, ItemId)>,
-}
-
-impl GroundPickups {
-    fn step(
-        &mut self,
-        tick: u32,
-        current: BTreeMap<Handle, ItemId>,
-        carrier: impl Fn(Handle) -> Option<(SlotId, Team)>,
-        events: &mut Vec<EventKind>,
-    ) {
-        for (handle, item) in std::mem::replace(&mut self.ground, current) {
-            if !self.ground.contains_key(&handle)
-                && dotaoss_core::item_def(item).is_some_and(|d| d.public_loot)
-            {
-                self.gone.insert(handle, (tick, item));
-            }
-        }
-        self.gone.retain(|&handle, &mut (removed, item)| {
-            if self.ground.contains_key(&handle) || tick.saturating_sub(removed) > 3 {
-                false
-            } else if let Some((by, team)) = carrier(handle) {
-                events.push(EventKind::ItemTaken { item, by, team });
-                false
-            } else {
-                true
-            }
-        });
-    }
-}
-
-#[derive(Default)]
-struct BannerPlacements {
-    banners: Vec<EntityId>,
-    births: Vec<(Team, Vec2, u32)>,
-    chats: Vec<(Option<Team>, u32)>,
-}
-
-impl BannerPlacements {
-    fn observe(&mut self, view: &WorldView) {
-        let vt = view.tick.index();
-        self.births
-            .retain(|&(_, _, tick)| vt.saturating_sub(tick) <= 5);
-        let mut announced = Vec::new();
-        for banner in view.units.iter().filter(|u| u.kind == UnitKind::Banner) {
-            if !self.banners.contains(&banner.id) {
-                self.births.push((banner.team, banner.pos, vt));
-            }
-            announced.push(banner.id);
-        }
-        self.banners = announced;
-    }
-
-    fn emit(&mut self, tick: u32, events: &mut Vec<EventKind>) {
-        let item = ItemId::ROSHANS_BANNER;
-        if !dotaoss_core::item_def(item).is_some_and(|d| d.public_placement) {
-            return;
-        }
-        self.chats.retain(|&(team, at)| {
-            if tick.saturating_sub(at) > 5 {
-                return false;
-            }
-            let matching = self
-                .births
-                .iter()
-                .enumerate()
-                .filter(|(_, (side, _, born))| {
-                    team.is_none_or(|team| *side == team) && at.abs_diff(*born) <= 5
-                })
-                // The oldest compatible birth has the earliest expiry. Equal-tick
-                // births use their positions as a stable tie breaker.
-                .min_by_key(|(_, (_, pos, born))| (*born, *pos));
-            if let Some((index, _)) = matching {
-                let (team, at, _) = self.births.remove(index);
-                events.push(EventKind::ItemPlaced { item, team, at });
-                return false;
-            }
-            true
-        });
-    }
-}
-
-#[derive(Default)]
-struct GateChannels {
-    prev_tick: Option<u32>,
-    active: Vec<GateChannel>,
-}
-
-struct GateChannel {
-    actor: EntityId,
-    at: Vec2,
-    started: f32,
-    ability: Handle,
-}
-
-impl GateChannels {
-    fn step(
-        &mut self,
-        view: &WorldView,
-        entities: &Entities,
-        tables: &StringTables,
-        modifiers: &ModifierTracker,
-        now: f32,
-        events: &mut Vec<EventKind>,
-    ) {
-        let mut active = Vec::new();
-        for body in view.units.iter().filter(|u| u.team != Team::Neutral) {
-            let Some(parent) = entities.get(body.id.index()).map(Entity::handle) else {
-                continue;
-            };
-            if let Some((modifier, ability)) = modifiers
-                .for_entity(parent.index(), parent.raw())
-                .find_map(|m| {
-                    let ability = Handle::from_raw(m.ability_handle?);
-                    (m.caster_handle == Some(parent.raw())
-                        && modifiers.modifier_name(m, tables)
-                            == Some("modifier_twin_gate_warp_channel")
-                        && m.creation_time.is_finite()
-                        && entities.class_of(entities.by_handle(ability)?)?.name()
-                            == "CDOTA_Ability_Twin_Gate_Portal_Warp")
-                        .then_some((m, ability))
-                })
-            {
-                active.push(GateChannel {
-                    actor: body.id,
-                    at: body.pos,
-                    started: modifier.creation_time,
-                    ability,
-                });
-            }
-        }
-        let previous = std::mem::replace(&mut self.active, active);
-        let vt = view.tick.index();
-        let elapsed = self
-            .prev_tick
-            .replace(vt)
-            .map_or(0, |tick| vt.saturating_sub(tick));
-        for before in previous {
-            // The same actor can immediately replace the outgoing channel with a new
-            // channel at the exit. Match the actual modifier lifetime across snapshots.
-            if self.active.iter().any(|live| {
-                live.actor == before.actor
-                    && live.ability == before.ability
-                    && live.started.to_bits() == before.started.to_bits()
-            }) {
-                continue;
-            }
-            if let Some(event) = before.arrival(view, now, elapsed) {
-                events.push(event);
-            }
-        }
-    }
-}
-
-impl GateChannel {
-    fn arrival(&self, view: &WorldView, now: f32, elapsed: u32) -> Option<EventKind> {
-        // One HLTV broadcast spans up to three simulation ticks.
-        if !(1..=3).contains(&elapsed)
-            || secs_to_ticks(crate::fields::delta_secs(now, Some(self.started)) as f32)
-                .abs_diff(dotaoss_core::WARP_CHANNEL_TICKS)
-                > elapsed
-        {
-            return None;
-        }
-        let unit = view.unit(self.actor).filter(|u| u.hp > 0)?;
-        let mut gates = view.units.iter().filter(|u| u.kind == UnitKind::TwinGate);
-        let (first, second) = (gates.next()?, gates.next()?);
-        if gates.next().is_some() {
-            return None;
-        }
-        let reach = Fixed::from_int(dotaoss_core::WARP_STOP_DISTANCE);
-        let (from, to) = match (
-            self.at.within(first.pos, reach),
-            self.at.within(second.pos, reach),
-        ) {
-            (true, false) => (first, second),
-            (false, true) => (second, first),
-            _ => return None,
-        };
-        let exit = to.pos + Vec2::from_ints(0, -dotaoss_core::WARP_EXIT_SOUTH);
-        // Landings use the bounded clear-space search, and another sampled tick may
-        // already include movement from the exit.
-        let displacement = rules::SCROLL_LANDING_RINGS * rules::SCROLL_LANDING_STEP
-            + rules::MAX_MOVE_SPEED * elapsed as i32 / rules::TICKS_PER_SECOND as i32;
-        unit.pos
-            .within(exit, Fixed::from_int(displacement))
-            .then_some(EventKind::GateWarped {
-                from: from.id,
-                to: to.id,
-                unit: Some(self.actor),
-            })
     }
 }
