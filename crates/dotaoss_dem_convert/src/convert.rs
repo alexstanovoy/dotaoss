@@ -98,8 +98,8 @@ use mana_costs::ManaCosts;
 use projection::derive_unit_activity;
 use projection::{
     ActionPhaseTracker, GatheringTracker, ShrineReadinessTracker, compute_deny_eligibility,
-    compute_objective_ready, derive_forced_view, enrich_ability_cast_events, opposing_ability_bar,
-    populate_control_hosts, resolve_summoned_by, resolve_unit_template,
+    compute_objective_ready, derive_forced_view, enrich_ability_cast_events, name_who_felled,
+    opposing_ability_bar, populate_control_hosts, resolve_summoned_by, resolve_unit_template,
 };
 use source_events::SourceEvents;
 
@@ -3343,6 +3343,7 @@ impl Converter {
                 .collect();
             bodies::name_who_cast(&view, &mut events);
             enrich_ability_cast_events(&view, &self.recent_aims, &hero_entity_slot, &mut events);
+            name_who_felled(&mut events);
             combat_log_buf.clear();
             self.infer_purchase_orders(&events, &mut tick_orders);
         }

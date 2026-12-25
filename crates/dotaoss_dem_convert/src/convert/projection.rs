@@ -913,6 +913,32 @@ pub(super) fn enrich_ability_cast_events(
     }
 }
 
+/// Names who brought a tree down with an item: a replay tells the trees that stand and no more. The
+/// use of an axe or a Tango is told at the tree, in the tick it falls.
+pub(super) fn name_who_felled(events: &mut [EventKind]) {
+    let at_the_tree = Fixed::from_int(40);
+    let uses: Vec<(EntityId, Vec2)> = events
+        .iter()
+        .filter_map(|event| match event {
+            EventKind::ItemUsed {
+                caster: Some(user),
+                at: Some(at),
+                target: None,
+                ..
+            } => Some((*user, *at)),
+            _ => None,
+        })
+        .collect();
+    for event in events {
+        if let EventKind::TreeFelled { at, by } = event {
+            let mut uses = uses.iter();
+            *by = by.or(uses
+                .find(|(_, spot)| spot.within(*at, at_the_tree))
+                .map(|&(user, _)| user));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1080,6 +1106,28 @@ mod tests {
                 (Some(creep_id), None),
             ]
         );
+    }
+
+    #[test]
+    fn a_tree_is_felled_by_who_used_an_item_on_it() {
+        let (user, tree) = (EntityId::new(1, 1), Vec2::from_ints(6912, 10432));
+        let felled = |at| EventKind::TreeFelled { at, by: None };
+        let mut events = [
+            felled(tree),
+            felled(Vec2::from_ints(6912, 10560)),
+            EventKind::ItemUsed {
+                caster: Some(user),
+                item: ItemId::TANGO,
+                at: Some(tree),
+                target: None,
+            },
+        ];
+        name_who_felled(&mut events);
+        let by = |event: &EventKind| match event {
+            EventKind::TreeFelled { by, .. } => *by,
+            _ => None,
+        };
+        assert_eq!(events.each_ref().map(by), [Some(user), None, None]);
     }
 
     #[test]
