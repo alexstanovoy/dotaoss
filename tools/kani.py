@@ -129,8 +129,11 @@ def dependency_closure(packages: dict[str, dict], roots: set[str]) -> set[str]:
 
 def crate_inputs(root: Path) -> dict[str, set[str]]:
     """For each proved crate, the paths, relative to `root`, that its proofs depend on: the directory of every crate it is or
-    builds on. Kani reads the test build, which compiles what the tests use as well, but no proof calls that: only its manifest
-    counts, for it can turn on a feature of a crate that the proofs do call."""
+    builds on. Kani reads the test build, which compiles what the tests use as well, but no proof calls that
+    (tools/test_kani_gate.py): only its manifest counts, for it can turn on a feature of a crate that the proofs do call.
+
+    So a stamp says that the proofs hold, not that the tests beside them still compile: `cargo kani --lib --tests` would find
+    that a crate they use has changed under them, and the gate's `test` and `clippy` steps do."""
     listed = subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"], cwd=root, check=True, capture_output=True, text=True,
     )

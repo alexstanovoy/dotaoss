@@ -110,6 +110,81 @@ def shared_statics(proofs: str) -> list[str]:
     return shared
 
 
+def rust_code(source: str) -> str:
+    """Return Rust source without its comments, strings and characters."""
+    quoted = r'''//[^\n]*|/\*.*?\*/|\bb?r(#*)".*?"\1|'(?:\\.[^']*|[^'\\])'|"(?:\\.|[^"\\])*"'''
+    return re.sub(quoted, " ", source, flags=re.DOTALL)
+
+
+def only_in_test_builds(condition: str) -> bool:
+    """Whether what `#[cfg(condition)]` gates is in no build but one of the tests or the proofs."""
+    condition = "".join(condition.split())
+    if condition in ("test", "kani"):
+        return True
+    kind, _, inner = condition.removesuffix(")").partition("(")
+    if kind not in ("all", "any"):
+        return False
+    parts, depth = [""], 0
+    for char in inner:
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        if char == "," and depth == 0:
+            parts.append("")
+        else:
+            parts[-1] += char
+    return (any if kind == "all" else all)(only_in_test_builds(part) for part in parts if part)
+
+
+GATED_ITEM = re.compile(
+    r"#\[cfg\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?"
+    r"(?:(?:const|async|unsafe)\s+(?=fn\b))?(extern\s+crate|use|mod|fn|const|static|struct|enum|type|trait|macro_rules!)\s+(?:mut\s+)?(\w+)"
+)
+
+
+def test_only_items(sources: dict[str, str]) -> list[tuple[set[str], str]]:
+    """For every item of a crate that only its tests or proofs are built with: the names it goes by and its code. `sources`
+    holds the code of each file by its path without the suffix, `server/ws` for src/server/ws.rs."""
+    items = []
+    for path, code in sources.items():
+        home = path.rpartition("/")[0] if path.rpartition("/")[2] in ("lib", "mod") else path
+        for gated in GATED_ITEM.finditer(code):
+            condition, kind, name = gated.groups()
+            if not only_in_test_builds(condition):
+                continue
+            end = gated.end()
+            while code[end] not in ";{" or (kind == "use" and code[end] == "{"):
+                end += 1
+            depth = int(code[end] == "{")
+            while depth:
+                end += 1
+                depth += {"{": 1, "}": -1}.get(code[end], 0)
+            body, names = code[gated.start(2):end + 1], {name}
+            if kind == "mod" and code[end] == ";":
+                inside = f"{home}/{name}".lstrip("/")
+                body = " ".join(other for at, other in sources.items() if at == inside or at.startswith(f"{inside}/"))
+            elif kind == "use" or kind.startswith("extern"):
+                names = set(re.findall(r"(\w+)\s*(?=[,;}])", body)) - {"self"}
+            items.append((names, body))
+    return items
+
+
+def beyond_the_stamp(proofs: str, crates: set[str], items: list[tuple[set[str], str]]) -> list[str]:
+    """What the code of `proofs` names that leads to one of `crates`, whose sources no stamp of a proof covers: the crate itself,
+    under whatever name, or an item that only the tests are built with and that leads there. `tests` is named by no proof."""
+    beyond, named = crates | {"tests"}, lambda code: set(re.findall(r"\w+", code))
+    while more := {name for names, body in items if named(body) & beyond for name in names} - beyond:
+        beyond |= more
+    return sorted(named(proofs) & beyond)
+
+
+def test_only_crates(packages: dict[str, dict], crate: str) -> set[str]:
+    """The names in Rust of every workspace crate that only the tests of `crate` build on, at first or at second hand."""
+    needs = packages[crate]["dependencies"]
+    tested = kani.dependency_closure(packages, {need["name"] for need in needs if need["kind"] == "dev" and need["name"] in packages})
+    only = tested - kani.dependency_closure(packages, {crate})
+    renamed = {need["rename"] for package in packages.values() for need in package["dependencies"] if need["name"] in only and need.get("rename")}
+    return {name.replace("-", "_") for name in only | renamed}
+
+
 def list_kani(*args: str) -> list[tuple[str, str, str, str, str]]:
     proc = subprocess.run(
         ["bash", str(TOOLS / "kani.sh"), *args],
@@ -125,6 +200,83 @@ def list_kani(*args: str) -> list[tuple[str, str, str, str, str]]:
             raise AssertionError(f"unexpected --list row: {line!r}")
         rows.append((parts[0], parts[1], parts[2], parts[3], parts[4]))
     return rows
+
+
+class BeyondTheStampTest(unittest.TestCase):
+    """What a proof must not name, for its stamp would outlive a change of it: `beyond_the_stamp` on proofs that do."""
+
+    CRATE = {
+        "lib": """
+            #[cfg(test)] mod tests;
+            #[cfg(test)] mod helpers;
+            #[cfg(all(test, feature = "server"))] pub(crate) mod rig { pub fn dial() { client::dial() } }
+            #[cfg(any(test, feature = "test-support"))] mod parts { pub fn size() -> usize { 4 } }
+            #[cfg(test)] #[expect(dead_code)] pub(crate) fn dial() { dotaoss_client::dial() }
+            #[cfg(test)] use dotaoss_client::{Session, play as begin};
+            #[cfg(test)] pub(crate) fn len() -> usize { 1 }
+            #[cfg(all(test, kani))] fn kani_dial() { self::dial() }
+            pub mod server;
+        """,
+        "tests/mod": "pub mod support;",
+        "tests/support": "pub fn play() { dotaoss_client::play() }",
+        "helpers": "pub fn play() { crate::tests::support::play() }",
+        "server/mod": "#[cfg(test)] mod sockets;",
+        "server/sockets": "pub fn open() { dotaoss_client::open() }",
+    }
+
+    def named(self, proof: str) -> list[str]:
+        items = test_only_items({path: rust_code(code) for path, code in self.CRATE.items()})
+        return beyond_the_stamp(rust_code(proof), {"dotaoss_client", "client"}, items)
+
+    def test_a_crate_is_found_however_a_proof_brings_it_in(self) -> None:
+        for proof in (
+            "let frame = dotaoss_client::frame();",
+            "use dotaoss_client;",
+            "use dotaoss_client as c;",
+            "use {core::fmt, dotaoss_client as c};",
+            "extern crate dotaoss_client;",
+            "extern crate dotaoss_client as c;",
+        ):
+            with self.subTest(proof=proof):
+                self.assertEqual(self.named(proof), ["dotaoss_client"])
+
+    def test_a_renamed_crate_and_one_at_second_hand_are_found(self) -> None:
+        def need(name: str, kind: str | None, rename: str | None = None) -> dict:
+            return {"name": name, "kind": kind, "rename": rename, "path": f"/{name}"}
+
+        packages = {name: {"dependencies": needs} for name, needs in {
+            "dotaoss_core": [need("dotaoss_proto", None), need("dotaoss-client", "dev", "client"), need("serde", "dev")],
+            "dotaoss-client": [need("dotaoss_proto", None), need("dotaoss_wire", None, "line-up")],
+            "dotaoss_wire": [need("dotaoss_proto", None), need("dotaoss_testkit", "dev")],
+            "dotaoss_proto": [], "dotaoss_testkit": [],
+        }.items()}
+        self.assertEqual(test_only_crates(packages, "dotaoss_core"), {"dotaoss_client", "client", "dotaoss_wire", "line_up"})
+        self.assertEqual(self.named("client::frame();"), ["client"])
+
+    def test_a_crate_behind_a_helper_that_only_the_tests_have_is_found(self) -> None:
+        for proof, helper in (
+            ("crate::tests::support::play();", "tests"),
+            ("use crate::tests::{support as s};", "tests"),
+            ("crate::helpers::play();", "helpers"),
+            ("use crate::rig;", "rig"),
+            ("use crate::server::sockets::open;", "sockets"),
+            ("super::dial();", "dial"),
+            ("super::begin();", "begin"),
+            ("fn kani_only() { super::kani_dial() }", "kani_dial"),
+        ):
+            with self.subTest(proof=proof):
+                self.assertIn(helper, self.named(proof))
+
+    def test_what_leads_to_no_such_crate_may_be_named(self) -> None:
+        for proof in (
+            "// as dotaoss_client::play does\nlet a = 1;",
+            "/* dotaoss_client */ let a = 1;",
+            'let name = "dotaoss_client"; let raw = r#"use "dotaoss_client""#;',
+            "let (quote, a) = ('\"', dotaoss_clients::play::<'a'>);",
+            "assert_eq!(super::len(), crate::parts::size());",
+        ):
+            with self.subTest(proof=proof):
+                self.assertEqual(self.named(proof), [])
 
 
 class KaniManifestTest(unittest.TestCase):
@@ -149,13 +301,17 @@ class KaniManifestTest(unittest.TestCase):
     def test_no_proof_calls_what_only_the_tests_build_on(self) -> None:
         # A stamp covers the manifests of those crates and not their sources.
         listed = subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"], cwd=REPO, check=True, capture_output=True, text=True)
-        needs = {package["name"]: package["dependencies"] for package in json.loads(listed.stdout)["packages"]}
-        for crate, module, source in proof_modules():
-            code = re.sub(r"//.*", "", source)
-            for need in needs[crate]:
-                if need["kind"] == "dev" and need["name"] not in {each["name"] for each in needs[crate] if each["kind"] != "dev"}:
-                    with self.subTest(crate=crate, module=module, need=need["name"]):
-                        self.assertNotRegex(code, rf"\b{need['name'].replace('-', '_')}::")
+        packages = {package["name"]: package for package in json.loads(listed.stdout)["packages"]}
+        self.assertEqual({crate for crate, _, _ in proof_modules()}, set(kani.CRATE_FLAGS))
+        for crate in kani.CRATE_FLAGS:
+            root = REPO / "crates" / crate / "src"
+            sources = {path.relative_to(root).with_suffix("").as_posix(): rust_code(path.read_text()) for path in root.rglob("*.rs")}
+            crates, items = test_only_crates(packages, crate), test_only_items(sources)
+            self.assertIn("dotaoss_dev_features", crates)
+            for owner, module, source in proof_modules():
+                if owner == crate:
+                    with self.subTest(crate=crate, module=module):
+                        self.assertEqual(beyond_the_stamp(rust_code(source), crates, items), [])
 
     def test_budgets_are_counted_for_every_harness(self) -> None:
         for each in kani.load_harnesses():
