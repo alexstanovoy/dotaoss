@@ -227,7 +227,7 @@ impl DelayLine {
             .any(|held| held.due <= due && !held.cmd.order.queues());
         world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue, has_pending_tx)?;
         let key = world.order_key(cmd.slot, cmd.unit, &cmd.order);
-        let deferred = has_pending_tx && super::match_world::inventory_dependent(&cmd.order);
+        let deferred = has_pending_tx && super::admission::inventory_dependent(&cmd.order);
         // What the body carries out (a move, an attack, a cast...) given
         // unqueued replaces what was given it on the same tick: the last
         // command of a tick is what the body does. What is carried out at
