@@ -101,11 +101,98 @@ pub(crate) struct ReleasedOrder {
     pub ability: Option<AbilityOrderStamp>,
 }
 
+/// An order and the tick it takes effect on.
+#[derive(Clone, Debug)]
+pub(crate) struct DueOrder<T> {
+    pub due: u32,
+    pub order: T,
+}
+
+/// Orders in flight, whatever they say: when each is due, which of them a new one replaces, and how many there may be. At most
+/// `PER_TICK` fall due on one tick, and each is due at most `LATEST` ticks past the earliest one it could be.
+#[derive(Clone, Debug)]
+pub(crate) struct OrderLine<T, const PER_TICK: usize, const LATEST: u32> {
+    /// Due ticks never decrease from front to back: orders never overtake
+    /// one another. Those due on one tick stand in the order given.
+    held: VecDeque<DueOrder<T>>,
+    /// The tick the world stood on when the seat last gave an order, and
+    /// the tick that order was due: every order given while the world
+    /// stands on one tick is due together.
+    burst: Option<(u32, u32)>,
+}
+
+impl<T, const PER_TICK: usize, const LATEST: u32> OrderLine<T, PER_TICK, LATEST> {
+    /// The most orders in flight: every tick one may still be waiting for, full.
+    pub(crate) const MOST: usize = (LATEST as usize + 1) * PER_TICK;
+
+    pub(crate) fn new() -> Self {
+        Self {
+            held: VecDeque::with_capacity(LATEST as usize + 1),
+            burst: None,
+        }
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &DueOrder<T>> {
+        self.held.iter()
+    }
+
+    /// When an order given on `tick` is due if one was given on it before.
+    pub(crate) fn burst_due(&self, tick: u32) -> Option<u32> {
+        self.burst
+            .filter(|(given, _)| *given == tick)
+            .map(|(_, due)| due)
+    }
+
+    /// When the first order given on `tick` is due if it waits `wait` ticks: no sooner than those before it.
+    pub(crate) fn due_after(&self, tick: u32, wait: u32) -> u32 {
+        let earliest = tick + 1 + wait;
+        self.held
+            .back()
+            .map_or(earliest, |last| earliest.max(last.due))
+    }
+
+    /// Takes an order given on `tick` in, last of those due on `due`, in the place of those due then that it `replaces`. One
+    /// there is no room for is refused before anything is changed.
+    pub(crate) fn give(
+        &mut self,
+        tick: u32,
+        due: u32,
+        order: T,
+        replaces: impl Fn(&T) -> bool,
+    ) -> Result<(), RejectReason> {
+        debug_assert!(
+            self.held.back().is_none_or(|last| last.due <= due),
+            "an order overtakes another"
+        );
+        let stays = |held: &DueOrder<T>| held.due != due || !replaces(&held.order);
+        let (mut staying, mut due_then) = (0, 0);
+        for held in self.held.iter().filter(|held| stays(held)) {
+            staying += 1;
+            due_then += usize::from(held.due == due);
+        }
+        if due_then >= PER_TICK || staying >= Self::MOST {
+            return Err(RejectReason::QueueFull);
+        }
+        self.held.retain(stays);
+        self.burst = Some((tick, due));
+        self.held.push_back(DueOrder { due, order });
+        Ok(())
+    }
+
+    /// Takes the next order out that is due by `next`.
+    pub(crate) fn release(&mut self, next: u32) -> Option<DueOrder<T>> {
+        self.held.pop_front_if(|held| held.due <= next)
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.held.clear();
+        self.burst = None;
+    }
+}
+
 /// An accepted order on its way.
 #[derive(Clone, Debug)]
 struct HeldOrder {
-    /// The tick it takes effect on.
-    due: u32,
     /// The unit it is for, as the world named it when it was given; nothing
     /// for an order that needs no body.
     key: Option<EntityId>,
@@ -120,9 +207,6 @@ struct HeldOrder {
     connection: Option<dotaoss_proto::PlayerId>,
 }
 
-/// The most orders of one seat in flight: every tick it may still be waiting for, full.
-const MAX_HELD_ORDERS: usize = (MAX_ORDER_DELAY_TICKS as usize + 1) * MAX_ORDERS_PER_TICK;
-
 /// One seat's orders in flight.
 #[derive(Clone, Debug)]
 struct SeatLine {
@@ -130,13 +214,7 @@ struct SeatLine {
     team: Team,
     delay: OrderDelay,
     stream: Stream,
-    /// Due ticks never decrease from front to back: orders never overtake
-    /// one another. Those due on one tick stand in the order given.
-    held: VecDeque<HeldOrder>,
-    /// The tick the world stood on when the seat last gave an order, and
-    /// the tick that order was due: every order given while the world
-    /// stands on one tick is due together.
-    burst: Option<(u32, u32)>,
+    orders: OrderLine<HeldOrder, MAX_ORDERS_PER_TICK, MAX_ORDER_DELAY_TICKS>,
     /// The delay the latest applied order that named its view took effect
     /// with. Absent until one does.
     measured: Option<u32>,
@@ -172,8 +250,7 @@ impl DelayLine {
                     _ => delays[i],
                 },
                 stream: rng.for_order_delay(pick.slot),
-                held: VecDeque::with_capacity(MAX_ORDER_DELAY_TICKS as usize + 1),
-                burst: None,
+                orders: OrderLine::new(),
                 measured: None,
                 settled: None,
             })
@@ -224,9 +301,9 @@ impl DelayLine {
         };
         let (due, next_stream) = line.peek_due(world.tick);
         let has_pending_tx = line
-            .held
+            .orders
             .iter()
-            .any(|held| held.due <= due && !held.cmd.order.queues());
+            .any(|held| held.due <= due && !held.order.cmd.order.queues());
         world.check_incoming_order(&cmd, has_pending_tx)?;
         let key = world.order_key(cmd.slot, cmd.unit, &cmd.order);
         let deferred = has_pending_tx && super::admission::inventory_dependent(&cmd.order);
@@ -237,19 +314,8 @@ impl DelayLine {
         // is no order to a body, and neither replaces nor is replaced:
         // several on a tick all go through, as Dota's purchases do.
         let body = |order: &WorldOrder| order.queues();
-        if cmd.queue == dotaoss_proto::QueueMode::Now && body(&cmd.order) && !deferred {
-            line.held
-                .retain(|held| !(held.due == due && held.key == key && body(&held.cmd.order)));
-        }
-        if line.held.iter().filter(|held| held.due == due).count() >= MAX_ORDERS_PER_TICK
-            || line.held.len() >= MAX_HELD_ORDERS
-        {
-            return Err(RejectReason::QueueFull);
-        }
-        line.stream = next_stream;
-        line.burst = Some((world.tick, due));
-        line.held.push_back(HeldOrder {
-            due,
+        let replaces = cmd.queue == dotaoss_proto::QueueMode::Now && body(&cmd.order) && !deferred;
+        let order = HeldOrder {
             key,
             cmd,
             recorded,
@@ -257,7 +323,11 @@ impl DelayLine {
             admitted_at: world.tick,
             seen,
             connection,
-        });
+        };
+        line.orders.give(world.tick, due, order, |held| {
+            replaces && held.key == key && body(&held.cmd.order)
+        })?;
+        line.stream = next_stream;
         Ok(())
     }
 
@@ -265,8 +335,7 @@ impl DelayLine {
     /// applied to its hero remains a world action, rather than a pending request here.
     pub fn cancel_slot(&mut self, slot: SlotId) {
         if let Some(line) = self.seats.iter_mut().find(|line| line.slot == slot) {
-            line.held.clear();
-            line.burst = None;
+            line.orders.clear();
         }
     }
 
@@ -329,9 +398,9 @@ impl DelayLine {
         let next = world.tick + 1;
         let mut expired = Vec::new();
         for line in &mut self.seats {
-            while let Some(held) = line.held.pop_front_if(|held| held.due <= next) {
+            while let Some(DueOrder { due, order: held }) = line.orders.release(next) {
                 let cmd = held.cmd;
-                if held.due < next {
+                if due < next {
                     expired.push(OrderTag {
                         giver: line.slot,
                         seq: cmd.seq,
@@ -414,9 +483,7 @@ impl SeatLine {
     /// `tick` and the resulting RNG stream without mutating `self`, so a
     /// rejected order never advances the jitter stream or burst state.
     fn peek_due(&self, tick: u32) -> (u32, Stream) {
-        if let Some((given, due)) = self.burst
-            && given == tick
-        {
+        if let Some(due) = self.orders.burst_due(tick) {
             return (due, self.stream.clone());
         }
         let mut stream = self.stream.clone();
@@ -424,11 +491,7 @@ impl SeatLine {
             0 => 0,
             jitter => stream.below(jitter + 1),
         };
-        let earliest = tick + 1 + self.delay.base + jitter;
-        let due = self
-            .held
-            .back()
-            .map_or(earliest, |last| earliest.max(last.due));
+        let due = self.orders.due_after(tick, self.delay.base + jitter);
         (due, stream)
     }
 }
