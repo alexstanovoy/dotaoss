@@ -9,8 +9,10 @@ mod parity_support;
 use std::io::{Cursor, Read};
 
 use dotadem::Handle;
+use dotaoss_core::rules;
 use dotaoss_dem_convert::{ConvertError, ConvertOptions, convert_reader};
-use dotaoss_proto::{FrameReader, FullRecord, ReplayRecord, ServerMsg};
+use dotaoss_proto::limits::MAX_EFFECTS_PER_UNIT;
+use dotaoss_proto::{EffectId, FrameReader, FullRecord, ReplayRecord, ServerMsg, Team, UnitView};
 use dotaoss_replay::reader::UnpackedReplay;
 use parity_support::*;
 
@@ -50,6 +52,11 @@ fn opened(name: &str, dem: Vec<u8>) -> Vec<FullRecord> {
     let snapshots = converted(name, dem).expect("the demo converts");
     assert!(!snapshots.is_empty(), "{name} shows nothing");
     snapshots
+}
+
+fn unit_of(record: &FullRecord, index: u32) -> &UnitView {
+    let mut units = record.view.units.iter();
+    units.find(|unit| unit.id.index() == index).expect("a unit")
 }
 
 /// The keys of every effect, which are the names of Source modifiers.
@@ -392,4 +399,106 @@ fn a_line_of_the_log_converts_whatever_blow_and_health_it_tells() {
             opened("log", demo.build());
         }
     }
+}
+
+// -------------------------------------------------------------------------------------------------
+// As much as a view may hold
+// -------------------------------------------------------------------------------------------------
+
+/// Puts on a unit as many effects as a view of it may tell, and more.
+fn laden(demo: &mut SyntheticMatch, index: u32) {
+    // A gate or a shrine is not told as rooted, which would leave room for one more.
+    let left_out = |name: &&str| name.contains("illusion") || Some(*name) == EffectId::ROOTED.key();
+    let shown = modifier_names().into_iter().filter(|name| !left_out(name));
+    let worn_by = Handle::new(index, 1).raw();
+    for (serial, name) in (1..).zip(shown.take(MAX_EFFECTS_PER_UNIT * 4)) {
+        let modifier_class = demo.add_modifier_name(name);
+        demo.modifiers.push(ModSpec {
+            parent_handle: worn_by,
+            index: serial,
+            serial_num: serial,
+            modifier_class,
+            ability_level: 1,
+            creation_time: 1.0,
+            duration: -1.0,
+            caster_handle: None,
+            ability_handle: None,
+        });
+    }
+}
+
+#[test]
+fn a_shrine_laden_with_effects_shows_no_more_of_them_for_holding_experience() {
+    let mut demo = two_heroes();
+    // Past the seventh minute the shrines hold their first experience.
+    demo.base_server_tick = 520 * 30;
+    demo.game_start_time = 90.0;
+    let shrine = NpcSpec::new(30, CLS_SHRINE, TEAM_NEUTRAL, (500.0, 500.0));
+    demo.npcs.push(shrine);
+    let ready = |demo: SyntheticMatch| {
+        let snapshots = opened("shrine", demo.build());
+        let shrine = unit_of(snapshots.last().expect("a snapshot"), 30).clone();
+        assert!(shrine.objective_ready.is_some_and(|ready| ready.radiant));
+        shrine.effects
+    };
+    laden(&mut demo, 30);
+    assert_eq!(ready(demo).len(), MAX_EFFECTS_PER_UNIT);
+}
+
+#[test]
+fn a_twin_gate_laden_with_effects_shows_no_more_of_them_while_someone_warps() {
+    let mut demo = two_heroes();
+    demo.npcs = vec![
+        NpcSpec::new(35, CLS_TWIN_GATE, TEAM_NEUTRAL, (-6000.0, 6000.0)),
+        NpcSpec::new(36, CLS_TWIN_GATE, TEAM_NEUTRAL, (6000.0, -6000.0)),
+    ];
+    laden(&mut demo, 35);
+    let warp = demo.add_modifier_name("modifier_twin_gate_warp_channel");
+    demo.modifiers.push(ModSpec {
+        parent_handle: Handle::new(10, 1).raw(),
+        index: 900,
+        serial_num: 900,
+        modifier_class: warp,
+        ability_level: 1,
+        creation_time: 99.0,
+        duration: 4.0,
+        caster_handle: None,
+        ability_handle: None,
+    });
+    let snapshots = opened("gate", demo.build());
+    let last = snapshots.last().expect("a snapshot");
+    let glows = |index| {
+        let effects = &unit_of(last, index).effects;
+        effects
+            .iter()
+            .any(|worn| worn.id == EffectId::TWIN_GATE_ACTIVE)
+    };
+    assert!(glows(36), "the other gate, with nothing on it, does");
+    assert_eq!(unit_of(last, 35).effects.len(), MAX_EFFECTS_PER_UNIT);
+}
+
+#[test]
+fn a_creep_laden_with_effects_hurries_out_with_no_more_of_them() {
+    let horn = 90.0;
+    let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
+    let at = dotaoss_core::creep_spawn_pos(map, Team::Radiant, rules::LANE_BOT);
+    let in_source = |coordinate: dotaoss_proto::Fixed| (coordinate.to_int() - 9_216) as f32;
+    let hurried = |load: bool| {
+        let mut demo = two_heroes();
+        demo.game_start_time = horn;
+        demo.base_server_tick = 90 * 30;
+        let name = demo.add_unit_name("npc_dota_creep_goodguys_melee");
+        let pos = (in_source(at.x), in_source(at.y));
+        let mut creep = NpcSpec::new(30, CLS_CREEP_LANE, TEAM_RADIANT, pos);
+        creep.unit_name_idx = Some(name);
+        demo.npcs.push(creep);
+        if load {
+            laden(&mut demo, 30);
+        }
+        let snapshots = opened("creep", demo.build());
+        unit_of(&snapshots[0], 30).effects.clone()
+    };
+    let hastened = hurried(false);
+    assert!(hastened.iter().any(|worn| worn.id == EffectId::CREEP_HASTE));
+    assert_eq!(hurried(true).len(), MAX_EFFECTS_PER_UNIT);
 }

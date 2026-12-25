@@ -14,6 +14,7 @@ use dotaoss_core::heroes::{
 };
 use dotaoss_core::rules::Schedule;
 use dotaoss_core::{AuraModifier, MapDef, NeutralAbility, TwinGateDef, UnitDef, UnitIdentity};
+use dotaoss_proto::limits::{MAX_EFFECTS_PER_UNIT, MAX_HIDDEN_ABILITIES};
 use dotaoss_proto::{
     AbilityId, EffectId, EffectView, Fixed, GameSpan, Inflictor, ItemId, StatusFlags, Team,
     UnitKind, UnitTemplateId, UnitView,
@@ -286,6 +287,7 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
     }
     let mut held = unit.abilities.iter().chain(&unit.hidden_abilities);
     if unit.owner.is_some()
+        && unit.hidden_abilities.len() < MAX_HIDDEN_ABILITIES
         && body.walks_through_gates()
         && held.all(|ability| ability.id != AbilityId::TWIN_GATE_WARP)
     {
@@ -380,7 +382,7 @@ pub(super) fn settle_objective(unit: &mut UnitView, map: &MapDef, gates_are_in_u
         }
         _ => None,
     };
-    unit.effects.extend(shown.map(|id| EffectView {
+    let shown = shown.map(|id| EffectView {
         id,
         ticks_left: None,
         ticks_total: None,
@@ -388,13 +390,23 @@ pub(super) fn settle_objective(unit: &mut UnitView, map: &MapDef, gates_are_in_u
         caster: None,
         inflictor: None,
         effective_controls: 0,
-    }));
+    });
+    put_on(&mut unit.effects, shown);
+}
+
+/// Puts one more effect on a unit, unless it wears as many as a view of it may tell.
+pub(super) fn put_on(effects: &mut Vec<EffectView>, worn: Option<EffectView>) {
+    let room = effects.len() < MAX_EFFECTS_PER_UNIT;
+    effects.extend(worn.filter(|_| room));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_proto::{EntityId, ObjectiveReadiness, SlotId, UnitTemplateId, Vec2};
+    use dotaoss_proto::{
+        EntityId, FullRecord, ObjectiveReadiness, ReplayRecord, ServerMsg, SlotId, Tick,
+        UnitTemplateId, Vec2, WorldView,
+    };
 
     fn body(key: &str, kind: UnitKind, team: Team) -> Body {
         let who = UnitIdentity {
@@ -491,6 +503,42 @@ mod tests {
             shown("npc_dota_venomancer_plague_ward"),
             [Some("modifier_venomancer_plague_ward")]
         );
+    }
+
+    /// What a reader of the replay gets of a unit.
+    fn read_back(unit: UnitView) -> UnitView {
+        let view = WorldView {
+            units: vec![unit],
+            ..WorldView::default()
+        };
+        let record = FullRecord::new(Tick::new(1), view, Vec::new());
+        let told = ReplayRecord::Msg(ServerMsg::Spectate(Box::new(record)));
+        let frame = dotaoss_proto::encode_frame_to_vec(&told).expect("it encodes");
+        let payload = &frame[dotaoss_proto::LEN_PREFIX..];
+        match dotaoss_proto::decode_payload(payload).expect("it decodes") {
+            ReplayRecord::Msg(ServerMsg::Spectate(mut record)) => record.view.units.remove(0),
+            other => panic!("another record: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_unit_that_holds_as_many_abilities_as_it_may_is_given_no_warp_besides() {
+        let held = |others: usize| {
+            let mut spiderling = networked(UnitKind::Summon);
+            spiderling.owner = Some(SlotId::of::<0>());
+            let other = |id| held_for_good(AbilityId(id), false);
+            spiderling.hidden_abilities = (9_000..).take(others).map(other).collect();
+            let key = "npc_dota_broodmother_spiderling";
+            settle(&mut spiderling, body(key, UnitKind::Summon, Team::Radiant));
+            let hidden = read_back(spiderling).hidden_abilities;
+            let warps = hidden
+                .iter()
+                .any(|held| held.id == AbilityId::TWIN_GATE_WARP);
+            (hidden.len(), warps)
+        };
+        assert_eq!(held(0), (1, true));
+        assert_eq!(held(MAX_HIDDEN_ABILITIES - 1), (MAX_HIDDEN_ABILITIES, true));
+        assert_eq!(held(MAX_HIDDEN_ABILITIES), (MAX_HIDDEN_ABILITIES, false));
     }
 
     #[test]

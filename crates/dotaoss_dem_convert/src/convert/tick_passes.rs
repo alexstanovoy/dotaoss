@@ -1619,7 +1619,8 @@ impl Converter {
             self.early_waves
                 .observe(creep, (team, pos), tick, (map, env.schedule));
             let pace = self.early_waves.pace(creep, tick, eid);
-            effects.extend(pace.filter(|pace| effects.iter().all(|worn| worn.id != pace.id)));
+            let pace = pace.filter(|pace| effects.iter().all(|worn| worn.id != pace.id));
+            unit_bodies::put_on(&mut effects, pace);
         }
         if is_illusion_body
             && (hero_opt == Some(HeroId::TERRORBLADE)
