@@ -248,6 +248,8 @@ class KaniManifestTest(unittest.TestCase):
                 f"ext lane missing proof family {prefix}",
             )
 
+        self.assertTrue(any(hid.startswith("C11") for hid in (row[0] for row in night_rows)))
+
         core_rows = list_kani("--lane", "gate", "--crate", "dotaoss_core", "--list")
         self.assertTrue(core_rows and all(row[2] == "dotaoss_core" for row in core_rows))
 

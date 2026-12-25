@@ -15,7 +15,7 @@
 # Lanes:
 #   gate   Fast subset across proto, wire, core, and world
 #   ext    Full gate + extended verification set (P1-P17, W1-W13, C1-C10)
-#   night  Heavy postcard decode (P2) and roundtrip (P3) harnesses
+#   night  Heavy postcard decode (P2), roundtrip (P3) and order admission (C11) harnesses
 #   all    Every registered harness (gate + ext + night)
 #   list   Print registered harnesses as tab-separated rows (no cargo-kani required)
 #
@@ -51,6 +51,10 @@
 #   C7  C7a and C7b take one step from any line of two orders a tick and one tick of delay, which never holds more than four, so
 #       what they prove holds after any number of orders and ticks. C7c and C7d take the same step at the limits of a match (64
 #       orders a tick, 30 ticks of delay), from any line of at most four orders; a full one is tested.
+#   C11  Proves the admission a client asks for, not the server's checks. The view holds one unit of the seat with at most one
+#       ability, one item and one effect, and at most one unit more; the tables of abilities and items answer one row, whose
+#       flags are drawn, or none. A pause or a draft is no part of a view: the match refuses every order then, before it asks
+#       for admission.
 #
 # Environment:
 #   KANI_MEM_LIMIT_KB       Per-process virtual memory cap in KiB (default: 10485760 = 10 GiB)
