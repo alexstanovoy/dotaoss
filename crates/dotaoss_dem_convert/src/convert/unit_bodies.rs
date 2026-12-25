@@ -6,18 +6,12 @@
 
 use std::sync::OnceLock;
 
-use dotaoss_core::heroes::{
-    beastmaster, bex, brewmaster, broodmother, chen, clinkz, crystal_maiden, elder_titan, enigma,
-    furion, grimstroke, gyrocopter, invoker, juggernaut, keeper_of_the_light, lich, lone_druid,
-    lycan, phoenix, pugna, rattletrap, shadow_shaman, techies, templar_assassin, tidehunter,
-    tinker, undying, venomancer, visage, warlock, weaver, wraith_king, zeus,
-};
 use dotaoss_core::rules::Schedule;
-use dotaoss_core::{AuraModifier, MapDef, NeutralAbility, TwinGateDef, UnitDef, UnitIdentity};
+use dotaoss_core::{AuraModifier, MapDef, TwinGateDef, UnitDef, UnitIdentity};
 use dotaoss_proto::limits::{MAX_EFFECTS_PER_UNIT, MAX_HIDDEN_ABILITIES};
 use dotaoss_proto::{
-    AbilityId, EffectId, EffectView, Fixed, GameSpan, Inflictor, ItemId, StatusFlags, Team,
-    UnitKind, UnitTemplateId, UnitView,
+    AbilityId, EffectId, EffectView, Fixed, GameSpan, Inflictor, StatusFlags, Team, UnitKind,
+    UnitTemplateId, UnitView,
 };
 use rustc_hash::FxHashMap;
 
@@ -75,86 +69,6 @@ const fn by(ability: AbilityId) -> Option<Inflictor> {
     Some(Inflictor::Ability(ability))
 }
 
-/// The units a spell or an item raises: one of each name, for the levels of a spell differ in
-/// what Dota networks.
-#[rustfmt::skip]
-static RAISED: &[(&UnitDef, Option<Inflictor>)] = &[
-    (&beastmaster::RAZORBACK_UNITS[0], by(AbilityId::SUMMON_RAZORBACK)),
-    (&beastmaster::RAPTOR_UNITS[0], by(AbilityId::SUMMON_RAPTOR)),
-    (&beastmaster::THUNDERHIDE_UNIT, by(AbilityId::SUMMON_THUNDERHIDE)),
-    (&bex::BEX_COSMIC_HORROR_UNIT, by(AbilityId::BEX_COSMIC_HORRORS)),
-    (&bex::BEX_COSMIC_HORROR_LESSER_UNIT, None),
-    (&bex::BEX_TENDRIL_UNIT, None),
-    (&brewmaster::BREWLING_UNITS[0][0], by(AbilityId::PRIMAL_SPLIT)),
-    (&brewmaster::BREWLING_UNITS[0][1], by(AbilityId::PRIMAL_SPLIT)),
-    (&brewmaster::BREWLING_UNITS[0][2], by(AbilityId::PRIMAL_SPLIT)),
-    (&brewmaster::BREWLING_UNITS[0][3], by(AbilityId::PRIMAL_SPLIT)),
-    (&brewmaster::BREWLING_UNITS[1][0], by(AbilityId::PRIMAL_SPLIT)),
-    (&brewmaster::BREWLING_UNITS[1][1], by(AbilityId::PRIMAL_SPLIT)),
-    (&brewmaster::BREWLING_UNITS[1][2], by(AbilityId::PRIMAL_SPLIT)),
-    (&brewmaster::BREWLING_UNITS[1][3], by(AbilityId::PRIMAL_SPLIT)),
-    (&brewmaster::BREWLING_UNITS[2][0], by(AbilityId::PRIMAL_SPLIT)),
-    (&brewmaster::BREWLING_UNITS[2][1], by(AbilityId::PRIMAL_SPLIT)),
-    (&brewmaster::BREWLING_UNITS[2][2], by(AbilityId::PRIMAL_SPLIT)),
-    (&brewmaster::BREWLING_UNITS[2][3], by(AbilityId::PRIMAL_SPLIT)),
-    (&broodmother::SPIDERLING_UNITS[0], by(AbilityId::SPAWN_SPIDERLINGS)),
-    (&broodmother::SPIDERITE_UNIT, None),
-    (&broodmother::WEB_UNIT, by(AbilityId::SPIN_WEB)),
-    (&chen::CHEN_ZEALOT_UNIT, by(AbilityId::ZEALOT)),
-    (&clinkz::SKELETON_ARCHER_UNIT, by(AbilityId::SKELETON_WALK)),
-    (&crystal_maiden::CRYSTAL_CLONE_UNIT, None),
-    (&elder_titan::ASTRAL_SPIRIT_UNIT, by(AbilityId::ANCESTRAL_SPIRIT)),
-    (&enigma::EIDOLON_UNITS[0], by(AbilityId::DEMONIC_CONVERSION)),
-    (&enigma::EIDOLON_UNITS[1], by(AbilityId::DEMONIC_CONVERSION)),
-    (&enigma::EIDOLON_UNITS[2], by(AbilityId::DEMONIC_CONVERSION)),
-    (&enigma::EIDOLON_UNITS[3], by(AbilityId::DEMONIC_CONVERSION)),
-    (&furion::TREANT_UNIT, None),
-    (&grimstroke::PHANTOM_UNIT, by(AbilityId::PHANTOMS_EMBRACE)),
-    (&gyrocopter::HOMING_MISSILE_UNIT, by(AbilityId::HOMING_MISSILE)),
-    (&invoker::FORGED_SPIRIT_UNITS[0][0], by(AbilityId::FORGE_SPIRIT)),
-    (&juggernaut::HEALING_WARD_UNIT, by(AbilityId::HEALING_WARD)),
-    (&keeper_of_the_light::WILL_O_WISP_UNIT, by(AbilityId::WILL_O_WISP)),
-    (&lich::ICE_SPIRE_UNIT, None),
-    (&lone_druid::SPIRIT_BEAR_UNIT, by(AbilityId::SPIRIT_BEAR)),
-    (&lycan::LYCAN_WOLF_UNITS[0], by(AbilityId::SUMMON_WOLVES)),
-    (&lycan::LYCAN_WOLF_UNITS[1], by(AbilityId::SUMMON_WOLVES)),
-    (&lycan::LYCAN_WOLF_UNITS[2], by(AbilityId::SUMMON_WOLVES)),
-    (&lycan::LYCAN_WOLF_UNITS[3], by(AbilityId::SUMMON_WOLVES)),
-    (&phoenix::PHOENIX_SUN_UNIT, by(AbilityId::SUPERNOVA)),
-    (&pugna::NETHER_WARD_UNIT, by(AbilityId::NETHER_WARD)),
-    (&rattletrap::POWER_COG_UNIT, by(AbilityId::POWER_COGS)),
-    (&shadow_shaman::SERPENT_WARD_UNIT, None),
-    (&techies::MAD_BARREL_UNIT, by(AbilityId::MUTUALLY_ASSURED_DESTRUCTION)),
-    (&techies::PROXIMITY_MINE_UNIT, by(AbilityId::PROXIMITY_MINES)),
-    (&templar_assassin::PSIONIC_TRAP_UNIT, by(AbilityId::PSIONIC_TRAP)),
-    (&tidehunter::DEAD_IN_THE_WATER_ANCHOR, None),
-    (&tinker::TURRET_UNITS[0], by(AbilityId::DEPLOY_TURRETS)),
-    (&tinker::TURRET_UNITS[1], by(AbilityId::DEPLOY_TURRETS)),
-    (&tinker::TURRET_UNITS[2], by(AbilityId::DEPLOY_TURRETS)),
-    (&tinker::TURRET_UNITS[3], by(AbilityId::DEPLOY_TURRETS)),
-    (&undying::TOMBSTONE_UNITS[0], by(AbilityId::TOMBSTONE)),
-    (&undying::TOMBSTONE_UNITS[1], by(AbilityId::TOMBSTONE)),
-    (&undying::TOMBSTONE_UNITS[2], by(AbilityId::TOMBSTONE)),
-    (&undying::TOMBSTONE_UNITS[3], by(AbilityId::TOMBSTONE)),
-    (&undying::TOMBSTONE_ZOMBIE_UNIT, by(AbilityId::UNDYING_BITE)),
-    (&venomancer::PLAGUE_WARD_UNIT, by(AbilityId::PLAGUE_WARD)),
-    (&visage::VISAGE_FAMILIAR_UNITS[0], by(AbilityId::SUMMON_FAMILIARS)),
-    (&visage::VISAGE_FAMILIAR_UNITS[1], by(AbilityId::SUMMON_FAMILIARS)),
-    (&visage::VISAGE_FAMILIAR_UNITS[2], by(AbilityId::SUMMON_FAMILIARS)),
-    (&warlock::WARLOCK_GOLEM_UNITS[0], by(AbilityId::CHAOTIC_OFFERING)),
-    (&warlock::WARLOCK_IMP_UNIT, None),
-    (&weaver::SWARM_BEETLE_UNIT, by(AbilityId::THE_SWARM)),
-    (&wraith_king::SKELETON_WARRIOR_UNIT, by(AbilityId::BONE_GUARD)),
-    (&zeus::NIMBUS_UNIT, None),
-    (&dotaoss_core::DEATH_WARD_UNIT, by(AbilityId::DEATH_WARD)),
-    (&dotaoss_core::FIRE_REMNANT_UNIT, by(AbilityId::FIRE_REMNANT)),
-    (&dotaoss_core::REMNANT_UNIT, by(AbilityId::STONE_CALLER)),
-    (&dotaoss_core::NECRONOMICON_ARCHER, None),
-    (&dotaoss_core::NECRONOMICON_WARRIOR, None),
-    (&dotaoss_core::RADIGULL_EGG, by(NeutralAbility::Eggstremism.id())),
-    (&dotaoss_core::BANNERS[0], Some(Inflictor::Item(ItemId::ROSHANS_BANNER))),
-];
-
 fn catalogue() -> &'static FxHashMap<UnitTemplateId, Body> {
     static BY_TEMPLATE: OnceLock<FxHashMap<UnitTemplateId, Body>> = OnceLock::new();
     BY_TEMPLATE.get_or_init(|| {
@@ -163,11 +77,16 @@ fn catalogue() -> &'static FxHashMap<UnitTemplateId, Body> {
             .chain([&dotaoss_core::DIRE_FOUNTAIN])
             .chain(dotaoss_core::NEUTRALS.iter().map(|row| &row.def))
             .map(Body::of);
-        let raised = RAISED.iter().map(|&(def, raised_by)| Body {
-            def,
-            is_raised: true,
-            raised_by,
-        });
+        // The levels of a spell differ in what Dota networks, and those of one name come first.
+        let raised = dotaoss_core::RAISED_UNITS
+            .iter()
+            .flat_map(|&(defs, raised_by)| {
+                defs.iter().map(move |def| Body {
+                    def,
+                    is_raised: true,
+                    raised_by,
+                })
+            });
         let mut bodies = FxHashMap::default();
         let mut enter = |key: Option<&str>, body| {
             if let Some(id) = key.and_then(UnitTemplateId::of_key) {
@@ -296,14 +215,13 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
     }
     if unit.summoned_by == by(AbilityId::SUMMON_FAMILIARS) {
         // They wear what Visage's cloak lends them, and not the cloak.
-        let cloak = EffectId::from_key("modifier_visage_gravekeepers_cloak");
-        unit.effects.retain(|worn| Some(worn.id) != cloak);
+        (unit.effects).retain(|worn| worn.id != EffectId::GRAVEKEEPERS_CLOAK);
     }
     if is_a_thing(def) {
         unit.statuses.bits &= !STATES_BY_NATURE;
         // Dota roots for good what stands where it was put, and shows a Plague Ward by that alone.
-        let shows_as = EffectId::from_key("modifier_venomancer_plague_ward")
-            .filter(|_| unit.summoned_by == by(AbilityId::PLAGUE_WARD));
+        let shows_as = (unit.summoned_by == by(AbilityId::PLAGUE_WARD))
+            .then_some(EffectId::VENOMANCER_PLAGUE_WARD);
         unit.effects.retain_mut(|worn| {
             if worn.id != EffectId::ROOTED || worn.ticks_left.is_some() {
                 return true;
@@ -403,8 +321,9 @@ pub(super) fn put_on(effects: &mut Vec<EffectView>, worn: Option<EffectView>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dotaoss_core::NeutralAbility;
     use dotaoss_proto::{
-        EntityId, FullRecord, ObjectiveReadiness, ReplayRecord, ServerMsg, SlotId, Tick,
+        EntityId, FullRecord, ItemId, ObjectiveReadiness, ReplayRecord, ServerMsg, SlotId, Tick,
         UnitTemplateId, Vec2, WorldView,
     };
 
@@ -717,11 +636,19 @@ mod tests {
 
     #[test]
     fn every_raised_unit_goes_by_a_name_of_its_own() {
-        let mut seen = std::collections::BTreeSet::new();
-        for (def, _) in RAISED {
-            let key = dotaoss_core::template_key(def, Team::Radiant).expect("a name");
-            assert!(UnitTemplateId::of_key(key).is_some(), "{key} is registered");
-            assert!(seen.insert(key), "{key} is listed twice");
+        // Those of one spell's levels may share theirs.
+        let mut raised_by = std::collections::BTreeMap::new();
+        for (row, (defs, _)) in dotaoss_core::RAISED_UNITS.iter().enumerate() {
+            assert!(!defs.is_empty());
+            for def in *defs {
+                let key = dotaoss_core::template_key(def, Team::Radiant).expect("a name");
+                assert!(UnitTemplateId::of_key(key).is_some(), "{key} is registered");
+                assert_eq!(
+                    *raised_by.entry(key).or_insert(row),
+                    row,
+                    "{key} is listed twice"
+                );
+            }
         }
     }
 

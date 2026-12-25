@@ -3,9 +3,6 @@
 
 use dotaoss_proto::{AbilityId, BarrierView, EffectId, EffectView, Inflictor, ItemId};
 
-/// An item that has no constant of its own.
-const POLLIWOG_CHARM: &str = "item_polliwog_charm";
-
 /// What lays an effect whose own ability or item Dota has no longer, or never names: a clarity is
 /// gone as soon as it is drunk, and a spiderling's poison is told as nothing's.
 fn untold_cause(modifier: &str) -> Option<Inflictor> {
@@ -14,7 +11,7 @@ fn untold_cause(modifier: &str) -> Option<Inflictor> {
         "modifier_flask_healing" => ItemId::HEALING_SALVE,
         "modifier_foragers_health_buff" => ItemId::FORAGERS_HEALTH,
         "modifier_item_dustofappearance" => ItemId::DUST_OF_APPEARANCE,
-        "modifier_item_polliwog_charm_buff" => ItemId::from_key(POLLIWOG_CHARM)?,
+        "modifier_item_polliwog_charm_buff" => ItemId::POLLIWOG_CHARM,
         "modifier_smoke_of_deceit" => ItemId::SMOKE_OF_DECEIT,
         "modifier_tango_heal" => ItemId::TANGO,
         _ => {
@@ -46,11 +43,10 @@ pub(crate) enum Shown {
 }
 
 pub(crate) fn shown(modifier: &str) -> Shown {
-    let by = |effect| EffectId::from_key(effect).map_or(Shown::ByItsName, Shown::By);
     match modifier {
-        "modifier_chen_zealot_buff" => by("modifier_chen_anoint"),
-        "modifier_forest_troll_high_priest_heal_amp_bonus" => by("modifier_item_holy_locket_buff"),
-        "modifier_lycan_summon_wolves_health" => by("modifier_lycan_summon_wolves"),
+        "modifier_chen_zealot_buff" => Shown::By(EffectId::ANOINT),
+        "modifier_forest_troll_high_priest_heal_amp_bonus" => Shown::By(EffectId::HOLY_LOCKET_BUFF),
+        "modifier_lycan_summon_wolves_health" => Shown::By(EffectId::LYCAN_WOLF),
         "modifier_arc_warden_runic_infusion"
         | "modifier_axe_battle_hunger_self_movespeed"
         | "modifier_axe_culling_blade_permanent"
@@ -274,7 +270,6 @@ mod tests {
 
     #[test]
     fn a_potion_that_is_gone_is_still_what_heals() {
-        let charm = ItemId::from_key(POLLIWOG_CHARM).expect("the charm");
         for (modifier, shown, item) in [
             (
                 "modifier_clarity_potion",
@@ -284,7 +279,7 @@ mod tests {
             (
                 "modifier_item_polliwog_charm_buff",
                 "modifier_flask_healing",
-                charm,
+                ItemId::POLLIWOG_CHARM,
             ),
         ] {
             let told = told_as_the_server_does(effect(id(shown)), modifier);

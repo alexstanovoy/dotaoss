@@ -1368,8 +1368,7 @@ impl ActiveStats {
                     Some(value(&SHAMAN_VOODOO.movespeed, AbilityId::SHADOW_SHAMAN_VOODOO).trunc());
             }
             "modifier_item_polliwog_charm_buff" if context.in_water => {
-                delta.move_speed_bp = dotaoss_core::item_by_key("item_polliwog_charm")
-                    .and_then(dotaoss_core::item_def)
+                delta.move_speed_bp = dotaoss_core::item_def(ItemId::POLLIWOG_CHARM)
                     .map_or(0, |charm| charm.value_int("water_movespeed") * 100);
             }
             "modifier_underlord_portal_buff"

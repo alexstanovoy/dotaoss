@@ -5,8 +5,8 @@ use dotadem::kinds::combat_log;
 use dotadem::message::dota::{ChatEvent, ChatEventType};
 use dotaoss_proto::limits::MAX_EVENTS_PER_BATCH;
 use dotaoss_proto::{
-    DamageKind, EntityId, EventKind, GoldAward, GoldAwardKind, Inflictor, ObjectiveKind, RuneKind,
-    SlotId, Team, UnitKind, Vec2,
+    DamageKind, EntityId, EventKind, GoldAward, GoldAwardKind, Inflictor, ItemId, ObjectiveKind,
+    RuneKind, SlotId, Team, UnitKind, Vec2,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -1237,11 +1237,9 @@ fn project_combat_log_entry_inner(
             }
         }
         combat_log::AEGIS_TAKEN => {
-            if let Some((slot, _, team)) = attacker_hero.or(target_hero)
-                && let Some(aegis) = cat.item_by_key("item_aegis")
-            {
+            if let Some((slot, _, team)) = attacker_hero.or(target_hero) {
                 out.push(EventKind::ItemTaken {
-                    item: aegis,
+                    item: ItemId::AEGIS,
                     by: slot,
                     team,
                 });
