@@ -306,6 +306,10 @@ pub(super) fn resolve_unit_template(
     team: Team,
     pos: Vec2,
 ) -> Option<UnitTemplateId> {
+    if kind == UnitKind::Fountain {
+        return dotaoss_core::template_key(dotaoss_core::fountain_of(team), team)
+            .and_then(UnitTemplateId::of_key);
+    }
     if let Some(name) = npc_name
         && let Some(id) = resolve_npc_template_key(name)
     {
@@ -557,7 +561,7 @@ pub(super) fn derive_unit_activity(
 }
 
 /// Normalizes versioned or variant Source 2 NPC keys to registry `UnitTemplateId` entries.
-fn resolve_npc_template_key(name: &str) -> Option<UnitTemplateId> {
+pub(super) fn resolve_npc_template_key(name: &str) -> Option<UnitTemplateId> {
     if let Some(id) = UnitTemplateId::of_key(name) {
         return Some(id);
     }

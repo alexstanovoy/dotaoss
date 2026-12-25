@@ -446,29 +446,6 @@ impl KitHistory {
 
 /// Builds an [`ItemView`] from a Source 2 item entity.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn read_item_view(
-    item_entity: &Entity,
-    item_paths: &ItemPaths,
-    entities: &Entities,
-    tables: &StringTables,
-    default_owner: SlotId,
-    now_secs: f32,
-    player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
-    history: &mut KitHistory,
-) -> Option<ItemView> {
-    read_item_view_in(
-        item_entity,
-        item_paths,
-        entities,
-        tables.by_name("EntityNames"),
-        default_owner,
-        now_secs,
-        player_id_to_slot,
-        history,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
 fn read_item_view_in(
     item_entity: &Entity,
     item_paths: &ItemPaths,

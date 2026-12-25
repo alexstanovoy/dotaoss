@@ -1,0 +1,437 @@
+//! What each unit is by itself, as the server defines it: its hull, its level, whether it walks and
+//! strikes, and what raised it.
+//!
+//! Dota networks some of that not at all, and some as it stands by default: a ward, which neither
+//! walks nor strikes, has a pace of 300 and a blow of 1 at a range of 600 there.
+
+use std::sync::OnceLock;
+
+use dotaoss_core::heroes::{
+    beastmaster, bex, brewmaster, broodmother, chen, clinkz, crystal_maiden, elder_titan, enigma,
+    furion, grimstroke, gyrocopter, invoker, juggernaut, keeper_of_the_light, lich, lone_druid,
+    lycan, phoenix, pugna, rattletrap, shadow_shaman, techies, templar_assassin, tidehunter,
+    tinker, undying, venomancer, visage, warlock, weaver, wraith_king, zeus,
+};
+use dotaoss_core::rules::Schedule;
+use dotaoss_core::{AuraModifier, MapDef, UnitDef, UnitIdentity};
+use dotaoss_proto::{
+    AbilityId, Fixed, GameSpan, Inflictor, ItemId, StatusFlags, Team, UnitKind, UnitTemplateId,
+    UnitView,
+};
+use rustc_hash::FxHashMap;
+
+#[cfg(feature = "viewer")]
+use super::projection::resolve_npc_template_key;
+
+/// A unit as the server defines it, and what raises it when something does.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Body {
+    pub def: &'static UnitDef,
+    pub raised_by: Option<Inflictor>,
+}
+
+const fn by(ability: AbilityId) -> Option<Inflictor> {
+    Some(Inflictor::Ability(ability))
+}
+
+/// The units a spell or an item raises: one of each name, for the levels of a spell differ in
+/// what Dota networks.
+#[rustfmt::skip]
+static RAISED: &[(&UnitDef, Option<Inflictor>)] = &[
+    (&beastmaster::RAZORBACK_UNITS[0], by(AbilityId::SUMMON_RAZORBACK)),
+    (&beastmaster::RAPTOR_UNITS[0], by(AbilityId::SUMMON_RAPTOR)),
+    (&beastmaster::THUNDERHIDE_UNIT, None),
+    (&bex::BEX_COSMIC_HORROR_UNIT, by(AbilityId::BEX_COSMIC_HORRORS)),
+    (&bex::BEX_COSMIC_HORROR_LESSER_UNIT, None),
+    (&bex::BEX_TENDRIL_UNIT, None),
+    (&brewmaster::BREWLING_UNITS[0][0], by(AbilityId::PRIMAL_SPLIT)),
+    (&brewmaster::BREWLING_UNITS[0][1], by(AbilityId::PRIMAL_SPLIT)),
+    (&brewmaster::BREWLING_UNITS[0][2], by(AbilityId::PRIMAL_SPLIT)),
+    (&brewmaster::BREWLING_UNITS[0][3], by(AbilityId::PRIMAL_SPLIT)),
+    (&brewmaster::BREWLING_UNITS[1][0], by(AbilityId::PRIMAL_SPLIT)),
+    (&brewmaster::BREWLING_UNITS[1][1], by(AbilityId::PRIMAL_SPLIT)),
+    (&brewmaster::BREWLING_UNITS[1][2], by(AbilityId::PRIMAL_SPLIT)),
+    (&brewmaster::BREWLING_UNITS[1][3], by(AbilityId::PRIMAL_SPLIT)),
+    (&brewmaster::BREWLING_UNITS[2][0], by(AbilityId::PRIMAL_SPLIT)),
+    (&brewmaster::BREWLING_UNITS[2][1], by(AbilityId::PRIMAL_SPLIT)),
+    (&brewmaster::BREWLING_UNITS[2][2], by(AbilityId::PRIMAL_SPLIT)),
+    (&brewmaster::BREWLING_UNITS[2][3], by(AbilityId::PRIMAL_SPLIT)),
+    (&broodmother::SPIDERLING_UNITS[0], by(AbilityId::SPAWN_SPIDERLINGS)),
+    (&broodmother::SPIDERITE_UNIT, None),
+    (&broodmother::WEB_UNIT, by(AbilityId::SPIN_WEB)),
+    (&chen::CHEN_ZEALOT_UNIT, by(AbilityId::ZEALOT)),
+    (&clinkz::SKELETON_ARCHER_UNIT, None),
+    (&crystal_maiden::CRYSTAL_CLONE_UNIT, None),
+    (&elder_titan::ASTRAL_SPIRIT_UNIT, by(AbilityId::ANCESTRAL_SPIRIT)),
+    (&enigma::EIDOLON_UNITS[0], by(AbilityId::DEMONIC_CONVERSION)),
+    (&enigma::EIDOLON_UNITS[1], by(AbilityId::DEMONIC_CONVERSION)),
+    (&enigma::EIDOLON_UNITS[2], by(AbilityId::DEMONIC_CONVERSION)),
+    (&enigma::EIDOLON_UNITS[3], by(AbilityId::DEMONIC_CONVERSION)),
+    (&furion::TREANT_UNIT, None),
+    (&grimstroke::PHANTOM_UNIT, by(AbilityId::PHANTOMS_EMBRACE)),
+    (&gyrocopter::HOMING_MISSILE_UNIT, by(AbilityId::HOMING_MISSILE)),
+    (&invoker::FORGED_SPIRIT_UNITS[0][0], by(AbilityId::FORGE_SPIRIT)),
+    (&juggernaut::HEALING_WARD_UNIT, by(AbilityId::HEALING_WARD)),
+    (&keeper_of_the_light::WILL_O_WISP_UNIT, None),
+    (&lich::ICE_SPIRE_UNIT, None),
+    (&lone_druid::SPIRIT_BEAR_UNIT, by(AbilityId::SPIRIT_BEAR)),
+    (&lycan::LYCAN_WOLF_UNITS[0], by(AbilityId::SUMMON_WOLVES)),
+    (&lycan::LYCAN_WOLF_UNITS[1], by(AbilityId::SUMMON_WOLVES)),
+    (&lycan::LYCAN_WOLF_UNITS[2], by(AbilityId::SUMMON_WOLVES)),
+    (&lycan::LYCAN_WOLF_UNITS[3], by(AbilityId::SUMMON_WOLVES)),
+    (&phoenix::PHOENIX_SUN_UNIT, by(AbilityId::SUPERNOVA)),
+    (&pugna::NETHER_WARD_UNIT, by(AbilityId::NETHER_WARD)),
+    (&rattletrap::POWER_COG_UNIT, by(AbilityId::POWER_COGS)),
+    (&shadow_shaman::SERPENT_WARD_UNIT, None),
+    (&techies::MAD_BARREL_UNIT, by(AbilityId::MUTUALLY_ASSURED_DESTRUCTION)),
+    (&techies::PROXIMITY_MINE_UNIT, by(AbilityId::PROXIMITY_MINES)),
+    (&templar_assassin::PSIONIC_TRAP_UNIT, by(AbilityId::PSIONIC_TRAP)),
+    (&tidehunter::DEAD_IN_THE_WATER_ANCHOR, None),
+    (&tinker::TURRET_UNITS[0], by(AbilityId::DEPLOY_TURRETS)),
+    (&tinker::TURRET_UNITS[1], by(AbilityId::DEPLOY_TURRETS)),
+    (&tinker::TURRET_UNITS[2], by(AbilityId::DEPLOY_TURRETS)),
+    (&tinker::TURRET_UNITS[3], by(AbilityId::DEPLOY_TURRETS)),
+    (&undying::TOMBSTONE_UNITS[0], by(AbilityId::TOMBSTONE)),
+    (&undying::TOMBSTONE_UNITS[1], by(AbilityId::TOMBSTONE)),
+    (&undying::TOMBSTONE_UNITS[2], by(AbilityId::TOMBSTONE)),
+    (&undying::TOMBSTONE_UNITS[3], by(AbilityId::TOMBSTONE)),
+    (&undying::TOMBSTONE_ZOMBIE_UNIT, by(AbilityId::UNDYING_BITE)),
+    (&venomancer::PLAGUE_WARD_UNIT, by(AbilityId::PLAGUE_WARD)),
+    (&visage::VISAGE_FAMILIAR_UNITS[0], by(AbilityId::SUMMON_FAMILIARS)),
+    (&visage::VISAGE_FAMILIAR_UNITS[1], by(AbilityId::SUMMON_FAMILIARS)),
+    (&visage::VISAGE_FAMILIAR_UNITS[2], by(AbilityId::SUMMON_FAMILIARS)),
+    (&warlock::WARLOCK_GOLEM_UNITS[0], by(AbilityId::CHAOTIC_OFFERING)),
+    (&warlock::WARLOCK_IMP_UNIT, None),
+    (&weaver::SWARM_BEETLE_UNIT, by(AbilityId::THE_SWARM)),
+    (&wraith_king::SKELETON_WARRIOR_UNIT, by(AbilityId::BONE_GUARD)),
+    (&zeus::NIMBUS_UNIT, None),
+    (&dotaoss_core::DEATH_WARD_UNIT, by(AbilityId::DEATH_WARD)),
+    (&dotaoss_core::FIRE_REMNANT_UNIT, by(AbilityId::FIRE_REMNANT)),
+    (&dotaoss_core::REMNANT_UNIT, by(AbilityId::STONE_CALLER)),
+    (&dotaoss_core::NECRONOMICON_ARCHER, None),
+    (&dotaoss_core::NECRONOMICON_WARRIOR, None),
+    (&dotaoss_core::RADIGULL_EGG, None),
+    (&dotaoss_core::BANNERS[0], Some(Inflictor::Item(ItemId::ROSHANS_BANNER))),
+];
+
+fn catalogue() -> &'static FxHashMap<UnitTemplateId, Body> {
+    static BY_TEMPLATE: OnceLock<FxHashMap<UnitTemplateId, Body>> = OnceLock::new();
+    BY_TEMPLATE.get_or_init(|| {
+        let standing = dotaoss_core::FIXED_UNIT_DEFS
+            .into_iter()
+            .chain([&dotaoss_core::DIRE_FOUNTAIN])
+            .chain(dotaoss_core::NEUTRALS.iter().map(|row| &row.def))
+            .map(|def| (def, None));
+        let mut bodies = FxHashMap::default();
+        let mut enter = |key: Option<&str>, def, raised_by| {
+            if let Some(id) = key.and_then(UnitTemplateId::of_key) {
+                bodies.entry(id).or_insert(Body { def, raised_by });
+            }
+        };
+        for team in [Team::Radiant, Team::Dire] {
+            for (def, raised_by) in RAISED.iter().copied().chain(standing.clone()) {
+                enter(dotaoss_core::template_key(def, team), def, raised_by);
+            }
+            // The maps of older builds stand some of them a little apart from where the server has
+            // them, so a place alone does not tell these.
+            for lane in 0..3 {
+                for tier in 1..=4 {
+                    let key = dotaoss_core::tower_key(team, lane, tier);
+                    enter(key, dotaoss_core::tower_def(tier), None);
+                }
+                for (ranged, def) in [
+                    (false, &dotaoss_core::BARRACKS_MELEE),
+                    (true, &dotaoss_core::BARRACKS_RANGED),
+                ] {
+                    enter(dotaoss_core::barracks_key(team, lane, ranged), def, None);
+                }
+            }
+        }
+        bodies
+    })
+}
+
+/// The unit behind a template, or behind its kind where it has none.
+pub(super) fn body_of(
+    template: Option<UnitTemplateId>,
+    map: &MapDef,
+    who: UnitIdentity,
+) -> Option<Body> {
+    let named = template
+        .filter(|_| who.hero.is_none())
+        .and_then(|id| catalogue().get(&id).copied());
+    named.or_else(|| {
+        dotaoss_core::unit_definition(map, who).map(|def| Body {
+            def,
+            raised_by: None,
+        })
+    })
+}
+
+/// The kind the live server tells a raised unit of this name as.
+#[cfg(feature = "viewer")]
+pub(super) fn kind_raised_as(name: &str) -> UnitKind {
+    let body = resolve_npc_template_key(name).and_then(|id| catalogue().get(&id));
+    match body.map(|body| body.def) {
+        Some(def) if def.kind == UnitKind::Ward => UnitKind::WardCombat,
+        // The server has the Ancestral Spirit for no such creep, though Dota does.
+        Some(def) if def.creep_hero && !name.contains("ancestral_spirit") => UnitKind::CreepHero,
+        _ => UnitKind::Summon,
+    }
+}
+
+/// Whether a unit gains levels of its own, or has its owner's.
+fn levels(unit: &UnitView) -> bool {
+    matches!(unit.kind, UnitKind::Hero | UnitKind::Courier)
+        || unit.summoned_by == by(AbilityId::SPIRIT_BEAR)
+}
+
+/// The states Dota keeps on a ward or a building for good, as its way to have spells and other
+/// units pass it by. The server has that of what the thing is, and tells none of them.
+const STATES_BY_NATURE: u32 = StatusFlags::MAGIC_IMMUNE
+    | StatusFlags::DEBUFF_IMMUNE
+    | StatusFlags::PHASED
+    | StatusFlags::ROOTED
+    | StatusFlags::DISARMED;
+
+/// Whether a unit is a thing that stands where it was put, whatever Dota makes it of.
+fn is_a_thing(def: &UnitDef) -> bool {
+    let kind = dotaoss_core::kind_def(def.kind);
+    kind.structure
+        || kind.target_class == dotaoss_core::TargetClass::Ward
+        || (def.invulnerable && def.move_speed == 0)
+}
+
+/// The armor an aura of a unit's own abilities has grown to by the clock: Roshan's Devotion hardens
+/// him with every minute.
+pub(super) fn armor_by_the_clock(
+    abilities: impl Iterator<Item = AbilityId>,
+    tick: u32,
+    schedule: Schedule,
+) -> Fixed {
+    let grown = |ability| {
+        let aura = dotaoss_core::ability_def(ability)?.aura?;
+        let AuraModifier::ArmorGrowth {
+            hundredths_per_step,
+            ..
+        } = aura.modifier
+        else {
+            return None;
+        };
+        let steps = aura.growth_clock?.count(tick, schedule);
+        let steps = i32::try_from(steps).unwrap_or(i32::MAX);
+        Some(Fixed::from_ratio(
+            hundredths_per_step.saturating_mul(steps),
+            100,
+        ))
+    };
+    abilities
+        .filter_map(grown)
+        .fold(Fixed::ZERO, |armor, grown| armor + grown)
+}
+
+/// Puts what a unit is by itself over what Dota networks of it.
+pub(super) fn settle(unit: &mut UnitView, body: Body) {
+    let def = body.def;
+    unit.summoned_by = unit.summoned_by.or(body.raised_by);
+    if is_a_thing(def) {
+        unit.statuses.bits &= !STATES_BY_NATURE;
+        if unit.summoned_by == by(AbilityId::PLAGUE_WARD) {
+            unit.statuses.bits |= StatusFlags::MAGIC_IMMUNE | StatusFlags::DEBUFF_IMMUNE;
+        }
+    }
+    // Of some things whose health is counted in hits Dota tells the share that is left.
+    if def.hit_count.is_some() && unit.max_hp == 100 && def.max_hp < 100 {
+        unit.hp = ((unit.hp * def.max_hp + 99) / 100).max(1);
+        unit.max_hp = def.max_hp;
+    }
+    unit.collision = Fixed::from_int(def.collision);
+    unit.bound = Fixed::from_int(def.bound);
+    if unit.kind != UnitKind::Hero {
+        unit.true_sight_radius = Some(Fixed::from_int(def.true_sight));
+        unit.hit_health = def.hit_count.map(|_| Fixed::from_int(unit.hp));
+        if def.move_speed == 0 {
+            unit.move_speed = Fixed::ZERO;
+        }
+        if def.attack_time == 0 {
+            unit.attack_damage = 0;
+            unit.attack_damage_min = 0;
+            unit.attack_damage_max = 0;
+            unit.attack_range = Fixed::ZERO;
+            unit.attack_time = GameSpan::ZERO;
+        }
+        if def.attack_point == 0 {
+            unit.attack_point = GameSpan::ZERO;
+        }
+    }
+    if !levels(unit) {
+        // The first level is no level: the server counts them from the second.
+        unit.level = if def.base_level > 1 {
+            def.base_level
+        } else {
+            0
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dotaoss_proto::{EntityId, UnitTemplateId, Vec2};
+
+    fn body(key: &str, kind: UnitKind, team: Team) -> Body {
+        let who = UnitIdentity {
+            kind,
+            hero: None,
+            neutral: None,
+            team,
+            pos: Vec2::ZERO,
+        };
+        let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
+        body_of(UnitTemplateId::of_key(key), map, who).unwrap_or_else(|| panic!("no body of {key}"))
+    }
+
+    /// A unit as Dota networks one that has nothing of its own to say.
+    fn networked(kind: UnitKind) -> UnitView {
+        UnitView {
+            kind,
+            hp: 3,
+            level: 1,
+            move_speed: Fixed::from_int(300),
+            attack_damage: 1,
+            attack_damage_min: 1,
+            attack_damage_max: 1,
+            attack_range: Fixed::from_int(600),
+            attack_time: GameSpan::from_millis(1700),
+            attack_point: GameSpan::from_millis(350),
+            ..crate::convert::combat_state::tests::minimal_unit(EntityId::new(7, 1))
+        }
+    }
+
+    #[test]
+    fn a_ward_neither_walks_nor_strikes_nor_has_a_level() {
+        for (key, kind) in [
+            ("npc_dota_observer_wards", UnitKind::Ward),
+            ("npc_dota_sentry_wards", UnitKind::WardSentry),
+        ] {
+            let mut ward = networked(kind);
+            settle(&mut ward, body(key, kind, Team::Radiant));
+            assert_eq!(ward.move_speed, Fixed::ZERO, "{key}");
+            assert_eq!(ward.attack_damage_max, 0, "{key}");
+            assert_eq!(ward.attack_range, Fixed::ZERO, "{key}");
+            assert_eq!(ward.attack_time, GameSpan::ZERO, "{key}");
+            assert_eq!(ward.level, 0, "{key}");
+            assert_eq!(ward.hit_health, Some(Fixed::from_int(3)), "{key}");
+        }
+    }
+
+    #[test]
+    fn what_dota_makes_a_ward_of_is_no_state_of_it() {
+        let by_dota = STATES_BY_NATURE | StatusFlags::INVISIBLE;
+        for (key, kind, told) in [
+            (
+                "npc_dota_observer_wards",
+                UnitKind::Ward,
+                StatusFlags::INVISIBLE,
+            ),
+            (
+                "npc_dota_venomancer_plague_ward",
+                UnitKind::WardCombat,
+                StatusFlags::INVISIBLE | StatusFlags::MAGIC_IMMUNE | StatusFlags::DEBUFF_IMMUNE,
+            ),
+            ("npc_dota_broodmother_spiderling", UnitKind::Summon, by_dota),
+        ] {
+            let mut unit = networked(kind);
+            unit.statuses.bits = by_dota;
+            settle(&mut unit, body(key, kind, Team::Radiant));
+            assert_eq!(unit.statuses.bits, told, "{key}");
+        }
+    }
+
+    #[test]
+    fn roshan_hardens_by_the_minute() {
+        let schedule = Schedule::of(2700);
+        let at = |minute: u32| {
+            let tick = schedule.horn + minute * 60 * dotaoss_core::rules::TICKS_PER_SECOND;
+            let held = dotaoss_core::ABILITIES
+                .iter()
+                .filter(|def| matches!(def.key, "roshan_devotion" | "roshan_bash"));
+            armor_by_the_clock(held.map(|def| def.id), tick, schedule)
+        };
+        assert_eq!(at(0), Fixed::ZERO);
+        assert_eq!(at(10), Fixed::from_int(4));
+    }
+
+    #[test]
+    fn a_summon_is_as_large_as_the_server_has_it_and_tells_what_raised_it() {
+        let spiderling = "npc_dota_broodmother_spiderling";
+        let mut unit = networked(UnitKind::Summon);
+        settle(&mut unit, body(spiderling, UnitKind::Summon, Team::Dire));
+        assert_eq!(unit.collision, Fixed::from_int(18));
+        assert_eq!(unit.bound, Fixed::from_int(8));
+        assert_eq!(unit.level, 3);
+        assert_eq!(unit.summoned_by, by(AbilityId::SPAWN_SPIDERLINGS));
+        assert_eq!(unit.attack_damage, 1, "what strikes keeps its blow");
+    }
+
+    #[cfg(feature = "viewer")]
+    #[test]
+    fn a_raised_unit_is_of_one_kind_by_its_name_and_by_its_class() {
+        for (name, kind) in [
+            ("npc_dota_techies_land_mine", UnitKind::WardCombat),
+            ("npc_dota_venomancer_plague_ward", UnitKind::WardCombat),
+            ("npc_dota_visage_familiar2", UnitKind::CreepHero),
+            ("npc_dota_warlock_golem", UnitKind::CreepHero),
+            ("npc_dota_elder_titan_ancestral_spirit", UnitKind::Summon),
+            ("npc_dota_lycan_wolf3", UnitKind::Summon),
+        ] {
+            assert_eq!(kind_raised_as(name), kind, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_building_is_known_by_its_name_wherever_an_older_map_stands_it() {
+        for team in [Team::Radiant, Team::Dire] {
+            for lane in 0..3 {
+                let tower = dotaoss_core::tower_key(team, lane, 3).expect("a tower");
+                let tower = body(tower, UnitKind::Tower, team);
+                assert_eq!(tower.def.max_hp, dotaoss_core::tower_def(3).max_hp);
+                let ranged = dotaoss_core::barracks_key(team, lane, true).expect("barracks");
+                let ranged = body(ranged, UnitKind::Barracks, team);
+                assert_eq!(ranged.def.max_hp, dotaoss_core::BARRACKS_RANGED.max_hp);
+            }
+        }
+    }
+
+    #[test]
+    fn every_raised_unit_goes_by_a_name_of_its_own() {
+        let mut seen = std::collections::BTreeSet::new();
+        for (def, _) in RAISED {
+            let key = dotaoss_core::template_key(def, Team::Radiant).expect("a name");
+            assert!(UnitTemplateId::of_key(key).is_some(), "{key} is registered");
+            assert!(seen.insert(key), "{key} is listed twice");
+        }
+    }
+
+    #[test]
+    fn a_hero_and_a_bear_keep_the_level_they_have() {
+        let mut bear = networked(UnitKind::CreepHero);
+        bear.level = 12;
+        settle(
+            &mut bear,
+            body(
+                "npc_dota_lone_druid_bear1",
+                UnitKind::CreepHero,
+                Team::Radiant,
+            ),
+        );
+        assert_eq!(bear.level, 12);
+        let mut courier = networked(UnitKind::Courier);
+        courier.level = 9;
+        settle(
+            &mut courier,
+            body("npc_dota_courier", UnitKind::Courier, Team::Radiant),
+        );
+        assert_eq!(courier.level, 9);
+    }
+}

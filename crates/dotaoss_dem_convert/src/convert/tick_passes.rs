@@ -19,6 +19,18 @@ use crate::ground_effects::Spot;
 use crate::modifiers::{IllusionOrigin, UnitModifierFlags};
 use dotaoss_proto::{AbilityView, Angle, ChannelView, EffectView, ItemView};
 
+/// Whether a unit of this kind is told as nobody's, though someone planted it: a ward or a banner
+/// obeys no one.
+fn is_nobodys(kind: UnitKind) -> bool {
+    matches!(
+        kind,
+        UnitKind::Ward | UnitKind::WardSentry | UnitKind::Banner
+    )
+}
+
+/// How large a body is taken to be that the server has no unit for: a hero's size.
+const UNKNOWN_HULL: Fixed = Fixed::from_int(24);
+
 /// Immutable tick environment shared across all projection passes.
 pub(super) struct SnapshotEnv<'a> {
     pub(super) clock: SnapshotClock,
@@ -97,7 +109,7 @@ pub(super) struct SeatTickState {
 
 /// Which wave a creep or a siege engine marches in, by its unit name
 /// (`npc_dota_goodguys_siege_upgraded_mega`).
-fn wave_creep_tier(name: &str) -> CreepTier {
+pub(super) fn wave_creep_tier(name: &str) -> CreepTier {
     if name.contains("upgraded_mega") {
         CreepTier::Mega
     } else if name.contains("upgraded") {
@@ -1111,6 +1123,7 @@ impl Converter {
             ClassKind::TwinGate => UnitKind::TwinGate,
             ClassKind::Roshan => {
                 self.roshan_entity = Some(eid);
+                neutral_opt = Some(dotaoss_core::NeutralKind::Roshan.id());
                 UnitKind::Roshan
             }
             ClassKind::Tormentor => {
@@ -1539,42 +1552,6 @@ impl Converter {
             cast = ukit.active_cast;
             channel = ukit.active_channel;
             hero_neutral_snap = self.switched_neutral(ukit.neutral, ent, env);
-        } else if layout.kind == ClassKind::Roshan && !layout.items.is_empty() {
-            // Read Roshan's carried drops (Aegis, Cheese, Refresher Shard, Aghanim's Blessing,
-            // Roshan's Banner) from `m_hItems.0000..0006`.
-            let mut rosh_items = vec![None; 6];
-            let mut any_item = false;
-            for (slot_idx, path_opt) in layout.items.iter().take(6).enumerate() {
-                let Some(path) = path_opt.as_ref() else {
-                    continue;
-                };
-                let Some(handle) = ent.handle_at(path).filter(|h| h.is_valid()) else {
-                    continue;
-                };
-                let Some(item_ent) = env.entities.by_handle(handle) else {
-                    continue;
-                };
-                let item_paths = self.kit_cache.item_paths(env.entities, item_ent.class_id());
-                if let Some(view) = read_item_view(
-                    item_ent,
-                    item_paths,
-                    env.entities,
-                    env.tables,
-                    SlotId::UNOWNED,
-                    now_secs,
-                    &pid_lookup,
-                    &mut self.kit_history,
-                ) {
-                    rosh_items[slot_idx] = Some(view);
-                    self.stats.items_mapped += 1;
-                    any_item = true;
-                } else {
-                    self.stats.items_unmapped += 1;
-                }
-            }
-            if any_item {
-                items = rosh_items;
-            }
         }
 
         // Compute honest `SeenBy` from Source 2 `m_bNPCVisibleState` + reveal modifiers!
@@ -1787,6 +1764,18 @@ impl Converter {
         .unwrap_or_else(|| default_vision(layout.kind, env.is_night))
         .max(0);
         let primary = base.primary;
+        let template = resolve_unit_template(npc_name, unit_kind, hero_opt, neutral_opt, team, pos);
+        let unit_body = unit_bodies::body_of(
+            template,
+            env.map,
+            UnitIdentity {
+                kind: unit_kind,
+                hero: hero_opt,
+                neutral: neutral_opt,
+                team,
+                pos,
+            },
+        );
         let def = hero_opt
             .and_then(dotaoss_core::hero_def)
             .map(|hero| hero.unit)
@@ -1795,12 +1784,7 @@ impl Converter {
                     .and_then(dotaoss_core::NeutralKind::of)
                     .map(dotaoss_core::NeutralKind::def)
             })
-            .or_else(|| {
-                dotaoss_core::FIXED_UNIT_DEFS
-                    .iter()
-                    .copied()
-                    .find(|def| def.kind == unit_kind)
-            });
+            .or_else(|| unit_body.map(|body| body.def));
         let body = match (unit_kind, hero_opt, layout.kind) {
             (UnitKind::Hero, Some(hero), _) => DerivedUnit::Hero(hero),
             (UnitKind::CreepHero, _, ClassKind::SpiritBear) => DerivedUnit::SpiritBear {
@@ -2007,6 +1991,15 @@ impl Converter {
             hp_regen += regen_gained.0;
             mana_regen += regen_gained.1;
         }
+        let armor = armor
+            + unit_bodies::armor_by_the_clock(
+                abilities
+                    .iter()
+                    .chain(&hidden_abilities)
+                    .map(|held| held.id),
+                env.clock.dotaoss_tick,
+                env.schedule,
+            );
         let attack_damage = AttackDamage::of(
             base_damage,
             base.damage_bonus,
@@ -2034,8 +2027,6 @@ impl Converter {
         let flying_vision = flying_courier
             || mod_flags.flying_vision
             || (state64 & (unit_state::FLYING | unit_state::FORCED_FLYING_VISION) != 0);
-
-        let (collision, bound) = unit_hull(env.map, unit_kind, hero_opt, neutral_opt, team, pos);
 
         // Track per-entity visible ability layout epoch (increments on stolen/invoked/swapped
         // ability slots).
@@ -2111,7 +2102,7 @@ impl Converter {
                     })
                     .fold(0u16, |mask, seat| mask | (1u16 << seat.slot.index()))
             })
-            .filter(|mask| *mask != owner_opt.map_or(0, |slot| 1u16 << slot.index()));
+            .filter(|mask| *mask != 0 && *mask != owner_opt.map_or(0, |slot| 1u16 << slot.index()));
 
         // Only emit `hit_health` for hit-pip units (Observer/Sentry/Serpent wards, Couriers);
         // real-HP wards like Venomancer Plague Wards (450 HP) use normal HP.
@@ -2262,7 +2253,7 @@ impl Converter {
         #[cfg(not(feature = "viewer"))]
         let activity = dotaoss_proto::ActivityView::default();
         let deny = compute_deny_eligibility(
-            unit_kind,
+            unit_body.map_or(unit_kind, |body| body.def.kind),
             team,
             hp,
             max_hp,
@@ -2270,7 +2261,6 @@ impl Converter {
             &effects,
             state64 & (unit_state::UNTARGETABLE | unit_state::ATTACK_IMMUNE) != 0,
         );
-        let template = resolve_unit_template(npc_name, unit_kind, hero_opt, neutral_opt, team, pos);
         let summon_inflictor = mod_flags
             .summon_ability_handle
             .and_then(|raw| env.resolve_inflictor(raw));
@@ -2281,7 +2271,7 @@ impl Converter {
             is_illusion_body,
             summon_inflictor,
         );
-        built.units.push(UnitView {
+        let mut view = UnitView {
             activity,
             objective_ready: None,
             deny,
@@ -2303,15 +2293,15 @@ impl Converter {
             attack_speed,
             armor,
             magic_resist,
-            collision,
-            bound,
+            collision: UNKNOWN_HULL,
+            bound: UNKNOWN_HULL,
             vision_radius: Some(vision_radius),
             true_sight_radius: Some(true_sight_radius),
             statuses: StatusFlags { bits: status_bits },
             attributes,
             primary,
             hero: hero_opt,
-            owner: owner_opt,
+            owner: owner_opt.filter(|_| !is_nobodys(unit_kind)),
             level,
             abilities,
             items,
@@ -2354,7 +2344,11 @@ impl Converter {
             template,
             summoned_by,
             hidden_abilities,
-        });
+        };
+        if let Some(body) = unit_body {
+            unit_bodies::settle(&mut view, body);
+        }
+        built.units.push(view);
     }
 
     /// The neutral item in the mode its wearer switched it to, which only the modifier it puts on

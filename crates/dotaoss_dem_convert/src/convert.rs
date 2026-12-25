@@ -63,7 +63,7 @@ use crate::highlights::{HighlightIndex, HighlightInput};
 use crate::kit::{
     BackpackHistory, CasterFacts, DerivedUnit, KitFieldCache, KitHistory, SourceStatFacts,
     StatInputs, StatModifier, compute_derived_stats, fights_with_sai, read_controllable_unit_kit,
-    read_courier_kit, read_hero_kit, read_item_view, resolve_item_id, rune_from_dota,
+    read_courier_kit, read_hero_kit, resolve_item_id, rune_from_dota,
 };
 use crate::map_data::{DotaMapData, build_match_info};
 use crate::modifiers::{ModifierTracker, attribute_terrorblade_illusion};
@@ -85,6 +85,7 @@ mod projection;
 mod showcase;
 mod source_events;
 mod tick_passes;
+mod unit_bodies;
 use aggro::AggroTracker;
 #[cfg(feature = "viewer")]
 use combat_state::{LifecycleAndJumpTracker, RecapTracker};
@@ -6003,50 +6004,6 @@ fn default_true_sight(kind: ClassKind) -> i32 {
     }
 }
 
-fn unit_hull(
-    map: &dotaoss_core::MapDef,
-    kind: UnitKind,
-    hero: Option<HeroId>,
-    neutral: Option<NeutralId>,
-    team: Team,
-    pos: Vec2,
-) -> (Fixed, Fixed) {
-    if let Some(def) = dotaoss_core::unit_definition(
-        map,
-        UnitIdentity {
-            kind,
-            hero,
-            neutral,
-            team,
-            pos,
-        },
-    ) {
-        return (Fixed::from_int(def.collision), Fixed::from_int(def.bound));
-    }
-    match kind {
-        UnitKind::LotusPool => (
-            Fixed::from_int(dotaoss_core::LOTUS_POOL.collision),
-            Fixed::from_int(dotaoss_core::LOTUS_POOL.bound),
-        ),
-        UnitKind::Hero => (Fixed::from_int(24), Fixed::from_int(24)),
-        UnitKind::Tower => (Fixed::from_int(144), Fixed::from_int(144)),
-        UnitKind::Ancient => (Fixed::from_int(160), Fixed::from_int(160)),
-        UnitKind::Barracks => (Fixed::from_int(128), Fixed::from_int(128)),
-        UnitKind::Fountain => (Fixed::from_int(160), Fixed::from_int(160)),
-        UnitKind::CreepMelee
-        | UnitKind::CreepRanged
-        | UnitKind::CreepFlagbearer
-        | UnitKind::CreepSiege
-        | UnitKind::CreepNeutral => (Fixed::from_int(16), Fixed::from_int(16)),
-        UnitKind::Ward | UnitKind::WardSentry | UnitKind::WardCombat => {
-            (Fixed::from_int(8), Fixed::from_int(8))
-        }
-        UnitKind::Courier => (Fixed::from_int(16), Fixed::from_int(16)),
-        UnitKind::Roshan => (Fixed::from_int(24), Fixed::from_int(24)),
-        _ => (Fixed::from_int(24), Fixed::from_int(24)),
-    }
-}
-
 /// Builds `StatusFlags` bits from Source 2 `m_nUnitState64`, modifier flags, projected effects,
 /// derived slow state, and active cast/channel state.
 fn compute_unit_status_bits(
@@ -6276,8 +6233,11 @@ fn should_read_controllable_unit_kit(
     controllable_mask: u64,
 ) -> bool {
     match kind {
-        // A neutral of the jungle and the Tormentor hold abilities of their own.
-        ClassKind::SpiritBear | ClassKind::NeutralCreep | ClassKind::Tormentor => true,
+        // A neutral of the jungle, Roshan and the Tormentor hold abilities of their own.
+        ClassKind::SpiritBear
+        | ClassKind::NeutralCreep
+        | ClassKind::Roshan
+        | ClassKind::Tormentor => true,
         ClassKind::Summon => team != Team::Neutral,
         ClassKind::LaneCreep | ClassKind::SiegeCreep => owner.is_some() || controllable_mask != 0,
         _ => false,
@@ -6455,8 +6415,12 @@ mod tests {
     }
 
     #[test]
-    fn the_neutrals_of_the_jungle_and_the_tormentor_are_read_with_their_abilities() {
-        for kind in [ClassKind::NeutralCreep, ClassKind::Tormentor] {
+    fn the_neutrals_of_the_jungle_and_the_bosses_are_read_with_their_abilities() {
+        for kind in [
+            ClassKind::NeutralCreep,
+            ClassKind::Roshan,
+            ClassKind::Tormentor,
+        ] {
             assert!(should_read_controllable_unit_kit(
                 kind,
                 Team::Neutral,
