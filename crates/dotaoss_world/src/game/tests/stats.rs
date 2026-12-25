@@ -914,3 +914,30 @@ fn plain_creep(world: &mut crate::game::World) -> crate::game::Entity {
         .insert(creep, crate::game::Modifiers::default());
     creep
 }
+
+/// Berserker's Blood mends by the share of health that Huskar lacks. A change of his maximum
+/// moves his health along with it, and the stats settled with that change have to go by the health
+/// he has then: settling the same world once more must change nothing.
+#[test]
+#[ignore = "pv3 RED: with a new maximum of health Berserker's Blood is settled by the health from before it, and mends a tick at a rate that a second settlement of the same world corrects"]
+fn a_new_maximum_settles_the_regeneration_of_berserkers_blood_at_once() {
+    use super::support::{HeroTestFixture, give_item};
+    use dotaoss_proto::HeroId;
+
+    let mut fixture = HeroTestFixture::new(HeroId::HUSKAR, 400);
+    let huskar = fixture.hero;
+    fixture.set_level_and_skills(huskar, 18, [4, 4, 4, 3]);
+    let world = &mut fixture.world;
+    let owner = *world.owner.get(huskar).expect("Huskar has a seat");
+    world.health.get_mut(huskar).expect("Huskar's health").hp = Fixed::from_int(800);
+    world.flush_dirty_stats();
+    // Control: with his health alone changed, the stats are settled.
+    world.assert_dirty_complete();
+    let before = world.stats.get(huskar).expect("Huskar's stats").max_hp;
+    let booster = dotaoss_core::item_by_key("item_vitality_booster").expect("the booster");
+    // This settles the stats, with the new maximum in them.
+    give_item(world, huskar, owner, booster);
+    let after = world.stats.get(huskar).expect("Huskar's stats").max_hp;
+    assert!(after > before);
+    world.assert_dirty_complete();
+}

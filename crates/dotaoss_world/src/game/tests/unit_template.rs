@@ -511,3 +511,21 @@ fn spawned_n1_units_carry_vpk_bound_and_respect_collision_at_runtime() {
         );
     }
 }
+
+/// What a unit is goes by its definition, not by where that lies in memory: a `const` has no one
+/// address, and an unoptimized build gives each of its uses its own.
+#[test]
+#[ignore = "pv3 RED: Io is known by the address of a `const`, so that a build which gives it two of them makes Io turn before he casts"]
+fn io_acts_without_turning_wherever_his_definition_lies() {
+    use super::support::HeroTestFixture;
+    use crate::game::Def;
+    use dotaoss_proto::HeroId;
+
+    let mut fixture = HeroTestFixture::new(HeroId::WISP, 400);
+    let (io, foe) = (fixture.hero, fixture.foe);
+    let elsewhere = Box::leak(Box::new(*fixture.world.def.get(io).expect("Io").0));
+    fixture.world.def.insert(io, Def::new(elsewhere));
+    // Control: another hero turns.
+    assert!(!fixture.world.acts_without_turning(foe));
+    assert!(fixture.world.acts_without_turning(io));
+}
