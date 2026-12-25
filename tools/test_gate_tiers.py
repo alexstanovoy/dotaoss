@@ -158,7 +158,7 @@ class Standard(unittest.TestCase):
         for runner in (["tools/kani.py"], ["tools/kani_budgets.tsv", CORE]):  # which every proof depends on
             self.assertEqual(proved(*runner), ["--affected", "--base", "origin/main"])
         self.assertEqual(proved("Cargo.toml"), ["--affected", "--base", "origin/main"])
-        self.assertIsNone(proved(WORLD))
+        self.assertEqual(proved(WORLD), ["--crate", "dotaoss_world"])
         self.assertIsNone(proved(LUA))
 
     def test_the_panic_audit_runs_for_a_crate_with_entrypoints_and_for_itself(self):
@@ -251,7 +251,7 @@ class Remembered(unittest.TestCase):
                 self.assertTrue(left["test"], "the consumers' groups are still to run")
                 self.assertIn("test-groups-built", left, "the tests of the consumers were not listed")
                 self.assertIn("fuzz-smoke", left)
-                self.assertEqual("kani-ext" in left, crate == "dotaoss_core")
+                self.assertEqual("kani-ext" in left, crate in {"dotaoss_core", "dotaoss_world"})
                 self.assertNotIn("fmt", left)
 
     def test_a_pass_of_the_changed_crate_is_reused(self):

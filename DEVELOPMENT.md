@@ -315,10 +315,10 @@ reason its result holds on any machine; their number may only fall.
 `KANI_MEM_LIMIT_KB` (10 GiB by default) and admitted when its memory fits. It fails unless the installed Kani is exactly the
 pinned version (`cargo install --locked kani-verifier --version 0.68.0 && cargo kani setup`).
 
-- Lanes: `gate` (the fast subset), `ext` (gate and the extended set), `night` (heavy decoding and roundtrips), `all`; `--list`
-  prints the harnesses offline, `--harness` proves one.
+- Lanes: `gate` (the fast subset), `ext` (gate and the extended set), `night` (heavy decoding, roundtrips and the
+  admission of orders, `C11`), `all`; `--list` prints the harnesses offline, `--harness` proves one.
 - `--crate NAME` proves one crate. `--affected` proves the crates a change can reach: the crate or one it builds on changed.
-  `dotaoss_wire` and `dotaoss_core` build on `dotaoss_proto`, not on each other, and nothing proved builds on the simulation.
+  `dotaoss_wire` and `dotaoss_core` build on `dotaoss_proto`, not on each other, and `dotaoss_world` builds on `dotaoss_core`.
 - Proofs that passed are remembered by the hash of all they depend on, in `${XDG_CACHE_HOME:-~/.cache}/dotaoss/kani-stamps` for
   every worktree of the machine, and are neither compiled nor run again. `--again` proves them anew.
 - Every harness needs a `kani::cover!`, and every cover must be satisfied: assertions behind an assumption that nothing meets
@@ -327,7 +327,7 @@ pinned version (`cargo install --locked kani-verifier --version 0.68.0 && cargo 
   20 % more steps, checks or conditions; `--record-budgets` writes them anew after a change that was meant.
 - `P2` decodes every `ClientMsg`, `Order`, `SeatOrder` and `Cheat` tag: `tools/test_kani_gate.py` compares its tables with
   `registry/wire.txt`, so a new variant needs an arm in `crates/dotaoss_proto/src/proofs.rs`. The header of `tools/kani.sh` says
-  what `P2`, `P3`, `W3` and `W9`-`W12` leave out.
+  what `P2`, `P3`, `W3`, `W9`-`W12`, `C6`-`C9` and `C11` leave out.
 
 **Pins of whole matches.** `tools/pins.py verify coverage|workshop` checks them, and the gate runs it. The Workshop pin
 (`tools/workshop_determinism_pin.json`, Linux only) plays two public Git bot packs against each other; their pinned commits are

@@ -23,7 +23,7 @@
 #   --crate     Only the proofs of the crate, whatever else changed.
 #   --affected  Only the crates whose proofs a change can reach: the crate itself or a workspace crate it builds on changed.
 #               dotaoss_wire and dotaoss_core build on dotaoss_proto and not on each other, dotaoss_world on dotaoss_core;
-#               nothing proved builds on the simulation, the server or the bots.
+#               nothing proved builds on dotaoss_world, the server or the bots.
 #   Proofs that passed with the same content are not compiled or run again: the hash covers the sources of the crate and of
 #   the workspace crates it builds on, the manifests of those only its tests build on, the workspace manifest and lock, this
 #   runner, the budgets of the crate and the versions of Kani and CBMC. --again (or --no-cache) proves them anew. A run with

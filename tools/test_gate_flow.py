@@ -236,10 +236,11 @@ class GateFlow(unittest.TestCase):
         def proofs(calls):
             return [call for call in calls if call.startswith("kani")]
 
-        for crates in ("dotaoss_world dotaoss_server", "dotaoss_bot", "dotaoss_scenarios"):
+        for crates in ("dotaoss_client dotaoss_server", "dotaoss_bot", "dotaoss_scenarios"):
             for tier in ("standard", "extended"):
                 self.assertEqual(proofs(self.passes(tier, FLOW_CRATES=crates)), [], (crates, tier))
-        for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core"):
+        self.assertEqual(proofs(self.passes(FLOW_CRATES="dotaoss_world dotaoss_server")), ["kani.sh --lane gate --crate dotaoss_world"])
+        for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_world"):
             self.assertEqual(proofs(self.passes("--again", FLOW_CRATES=crate)), [f"kani.sh --lane gate --crate {crate} --again"])
             self.assertEqual(proofs(self.passes("extended", "--again", FLOW_CRATES=crate)), ["kani.sh --lane ext --affected --base origin/main --again"])
         self.write("tools/kani_budgets.tsv", "changed\n")

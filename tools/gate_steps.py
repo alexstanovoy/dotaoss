@@ -16,7 +16,7 @@ REACH = {"standard": "direct", "extended": "consumers"}
 STATIC = "static"
 # The lanes that build, the longest first: tools/gate_flow.py starts them in this order.
 LANES = ("test", "lint", "release", "proofs", "fuzz", "wasm", "panic")
-PROVED = ("dotaoss_proto", "dotaoss_wire", "dotaoss_core")
+PROVED = ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_world")
 AUDITED = ("dotaoss_proto", "dotaoss_wire")  # the crates with the entrypoints that tools/panic_audit follows
 SERVER_CLIENTS = ("dotaoss_radovid", "dotaoss_lua")  # linted with their own features below
 # The features clippy names for a crate, those its tests are built with (tools/test_groups.toml). Cargo turns some of them on
@@ -231,7 +231,7 @@ def proof_step(plan: Plan, tier: str, again: bool) -> Step:
         selection = ("--affected", *plan.selection)
     stand_for_it = {f"kani-{lane}:full", "kani-ext:full", f"kani-ext:{plan.files}", "kani-all"} - {f"kani-{lane}:{plan.files}"}
     return Step(f"kani-{lane}", "proofs", fixed("tools/kani.sh", "--lane", lane, *selection, *(["--again"] if again else [])), bool(proved) or runner,
-                "dotaoss_proto, dotaoss_wire, dotaoss_core and the Kani runner are unchanged", units=(plan.files,),
+                "dotaoss_proto, dotaoss_wire, dotaoss_core, dotaoss_world and the Kani runner are unchanged", units=(plan.files,),
                 also_checked_by=tuple(sorted(stand_for_it)))
 
 
