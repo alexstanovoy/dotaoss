@@ -6,6 +6,7 @@
 mod bad_network_profiles;
 mod fault_matrix;
 mod picks_and_limits;
+mod recorded_draft;
 mod reserved_and_leave;
 mod spectators_chat_versions;
 

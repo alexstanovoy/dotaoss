@@ -394,3 +394,22 @@ fn spectators_cli_accepts_off_and_open_and_rejects_delayed() {
         );
     }
 }
+
+#[test]
+fn a_match_of_free_picks_defaults_to_half_a_minute_of_strategy_time() {
+    let args = Args::try_parse_from(["dotaoss_server"]).expect("default arguments");
+    let options = crate::server_opts(&args).expect("options");
+
+    assert_eq!(options.tactical_time, std::time::Duration::from_secs(30));
+}
+
+#[test]
+#[ignore = "pv3 RED: strategy time lasts 60 s in each of 16 Captains Mode replays of Dota 7.42a \
+            (build 7029), and 30 s in All Pick; dotaoss gives every mode 30 s"]
+fn captains_mode_defaults_to_a_minute_of_strategy_time() {
+    let args = Args::try_parse_from(["dotaoss_server", "--rules", "captains_mode"])
+        .expect("captains mode");
+    let options = crate::server_opts(&args).expect("options");
+
+    assert_eq!(options.tactical_time, std::time::Duration::from_secs(60));
+}
