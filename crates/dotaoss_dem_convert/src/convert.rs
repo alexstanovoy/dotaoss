@@ -496,6 +496,8 @@ fn run_conversion<R: Read>(
         // Apply frame-level string tables (`DEM_StringTables`).
         if matches!(msg, DemoMessage::StringTables(_)) {
             conv.modifiers.clear();
+            conv.known_inflictors.get_mut().clear();
+            conv.resting_kits.clear();
             tables
                 .apply_frame(&msg, |table, idx| {
                     conv.modifiers.observe(table, idx);
@@ -2507,6 +2509,8 @@ impl Converter {
             | Message::ClearAllStringTables(_) => {
                 if matches!(msg, Message::ClearAllStringTables(_)) {
                     self.modifiers.clear();
+                    self.known_inflictors.get_mut().clear();
+                    self.resting_kits.clear();
                 }
                 tables
                     .apply_message(msg, |table, idx| {
@@ -4346,6 +4350,7 @@ impl Converter {
         self.abandoned_slots.clear();
         self.leaves.clear();
         self.kit_history = KitHistory::default();
+        self.known_inflictors.get_mut().clear();
         self.resting_kits.clear();
         self.backpack_seen_items.clear();
         self.projectiles = ProjectileTracker::new();
