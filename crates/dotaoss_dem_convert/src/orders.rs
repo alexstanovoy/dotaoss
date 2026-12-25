@@ -825,12 +825,21 @@ impl OrderDecoder {
                         // (`unit: None`). When `actor_src` is a different entity (e.g. an allied
                         // hero viewed/shared-controlled or a dead clone), look up `ability` only
                         // against this seat's own primary hero entity map (`actor = None`), never
-                        // another unit's slots.
-                        let own_actor = if actor_src.is_some() && actor_src != hero_src_idx {
-                            None
-                        } else {
-                            hero_src_idx
-                        };
+                        // another unit's slots. A click on a clone names the clone's copy, which is
+                        // on no map of the hero's, but is an ability the hero has.
+                        let trained = ability
+                            .and_then(ctx.ability_key_of_entity)
+                            .and_then(|key| catalogue().ability_by_key(key));
+                        let is_the_heros = hero_info
+                            .and_then(|(_, hero)| dotaoss_core::hero_def(hero))
+                            .zip(trained)
+                            .is_some_and(|(def, id)| def.abilities.contains(&id));
+                        let own_actor =
+                            if actor_src.is_some() && actor_src != hero_src_idx && !is_the_heros {
+                                None
+                            } else {
+                                hero_src_idx
+                            };
                         if let Some(slot) = ability
                             .and_then(|id| (ctx.ability_slot_of_entity)(slot, own_actor, id))
                             .map(|(slot, _)| slot)
@@ -2586,6 +2595,67 @@ mod tests {
                 queue: QueueMode::Now,
             }
         );
+    }
+
+    #[test]
+    fn a_level_taken_on_a_clone_is_told_and_one_taken_for_an_ally_is_not() {
+        const HERO: u32 = 100;
+        const CLONE: u32 = 101;
+        const CLONES_POOF: u32 = 601;
+        const ALLY: u32 = 200;
+        const ALLYS_STRIKE: u32 = 602;
+        let slot_of = |controller: i32| (controller == 2).then_some(SlotId::of::<0>());
+        let hero_of = |_: SlotId| Some((HERO, HeroId::MEEPO));
+        // Only the hero's own bar holds its Poof, whichever body's copy is asked for.
+        let ability_slot = |_: SlotId, actor: Option<u32>, ability: u32| {
+            (actor == Some(HERO) && ability == CLONES_POOF)
+                .then_some((AbilitySlot::of::<1>(), false))
+        };
+        let ability_key = |ability: u32| match ability {
+            CLONES_POOF => Some("meepo_poof"),
+            ALLYS_STRIKE => Some("viper_viper_strike"),
+            _ => None,
+        };
+        let ctx = OrderContext {
+            slot_of_controller: &slot_of,
+            is_non_roster_controller: &|_| false,
+            is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
+            hero_of_slot: &hero_of,
+            entity_id_of_index: &|index| Some(EntityId::new(index, 1)),
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &ability_slot,
+            ability_key_of_entity: &ability_key,
+            item_slot_of_entity: &|_, _, _| None,
+            sale_mark: &|_, _, _| None,
+            secret_shop_pos: &|_, _| Vec2::from_ints(0, 0),
+            planted_tree_pos: &|_| None,
+            map: DotaMapData::latest(),
+        };
+        let told = |body: u32, ability: u32| {
+            let mut raw = vec![0x08, 2, 0x10, unit_orders::TRAIN_ABILITY as u8];
+            raw.extend([0x1a, 2]);
+            raw.extend([(body & 0x7f) as u8 | 0x80, (body >> 7) as u8]);
+            raw.extend([0x28, (ability & 0x7f) as u8 | 0x80, (ability >> 7) as u8]);
+            let train = SpectatorUnitOrders::decode(&raw).expect("a click on a level");
+            let (mut decoder, mut coverage) = (OrderDecoder::new(), OrderCoverage::default());
+            decoder.on_message(&train, &ctx, &mut coverage);
+            assert_eq!(coverage.unmapped_total, 0, "{:?}", coverage.unmapped_detail);
+            let orders = decoder.drain_tick().told.into_iter();
+            orders.map(|told| told.order).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            told(CLONE, CLONES_POOF),
+            [RecordedOrder::Unit {
+                unit: None,
+                order: Order::Learn {
+                    slot: AbilitySlot::of::<1>()
+                },
+                queue: QueueMode::Now,
+            }]
+        );
+        assert_eq!(told(ALLY, ALLYS_STRIKE), []);
     }
 
     #[test]
