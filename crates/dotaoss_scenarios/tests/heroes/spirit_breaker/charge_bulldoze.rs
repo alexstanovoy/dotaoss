@@ -565,3 +565,38 @@ fn planar_pocket_mid_tp_scroll_channel() {
             0.s()..=0.s(),
         ));
 }
+
+/// Live Dota 7029: activating Shadow Blade (`IMMEDIATE`) or casting Planar Pocket (`IMMEDIATE`)
+/// mid-Charge of Darkness does not cancel Charge; Shadow Blade invisibility persists during Charge.
+#[test]
+fn charge_of_darkness_continues_through_shadow_blade_and_planar_pocket() {
+    let (mut s, [sb, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(18)
+            .learn(Ab::CHARGE_OF_DARKNESS, 4)
+            .shard()
+            .item("item_invis_sword"),
+        Seat::rad(HeroId::SVEN).offset(150, 150).level(10),
+        Seat::dire(HeroId::LION).east(2800).level(10),
+    ])
+    .passive()
+    .build();
+
+    s.hero(sb)
+        .cast_on(Ab::CHARGE_OF_DARKNESS, foe)
+        .until_effect(sb, Ef::CHARGE_OF_DARKNESS);
+    s.advance(300.ms());
+    s.hero(sb).use_item("item_invis_sword").until_cast();
+    s.advance(400.ms());
+    s.observe(sb)
+        .has_effect(Ef::CHARGE_OF_DARKNESS)
+        .assert_true();
+    s.observe(sb).invisible.assert_true();
+
+    s.hero(sb).cast_on(Ab::PLANAR_POCKET, ally).until_cast();
+    s.advance(200.ms());
+    s.observe(sb)
+        .has_effect(Ef::CHARGE_OF_DARKNESS)
+        .assert_true();
+    s.hero(sb).stop();
+}

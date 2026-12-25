@@ -556,3 +556,52 @@ fn battle_trance_l20r_ally_buff_is_basic_dispellable_by_enemies() {
         .has_effect(Ef::BATTLE_TRANCE_ALLY)
         .assert_false();
 }
+
+#[test]
+fn fervor_does_not_stack_on_blinded_missed_attacks() {
+    // Live Dota 7029: missed attacks under Tinker Laser (100% blind) do NOT grant Fervor stacks.
+    // Verified via Switch Stance innate armor (+1 armor per 30 bonus AS = +1.0 armor per Fervor stack).
+    let (mut s, [troll, tinker]) = TestServer::arena([
+        me().level(10).learn(Ab::FERVOR, 4).held().no_auto_attack(),
+        Seat::dire(HeroId::TINKER)
+            .east(300)
+            .level(7)
+            .learn(Ab::LASER, 4)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+    // L10 Troll: AGI 24 + 9*3.3 = 53.7 -> armor = -1 + 53.7/6 + 53.7/30 = 9.74.
+    let base_armor = || {
+        Interval::data(
+            "L10 Troll 0-stack baseline armor = 9.74",
+            Fixed::from_ratio(970, 100)..=Fixed::from_ratio(978, 100),
+        )
+    };
+    s.observe(troll).armor.assert_in(base_armor());
+
+    // Blind Troll with Tinker Laser (5.5s blind) and attack Tinker for 2.5s: 0 damage, 0 Fervor stacks!
+    s.hero(tinker).cast_on(Ab::LASER, troll).until_cast();
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(troll).attack(tinker);
+    s.advance(2.5.s());
+    s.hero(troll).hold();
+    s.observe_damage_since(m, tinker).by_attack().assert_eq(0);
+    s.observe(troll).armor.assert_in(base_armor());
+
+    // Positive control: once blind wears off, 2 landed attacks add +1 Fervor stack (+1.0 armor -> 10.74)!
+    s.advance(3.5.s());
+    s.hero(troll).attack(tinker).until_hit_on(tinker);
+    s.hero(troll).hold();
+    s.hero(troll).attack(tinker).until_hit_on(tinker);
+    s.hero(troll).hold();
+    s.advance(100.ms());
+    s.observe(troll).armor.assert_in(Interval::data(
+        "Positive control: 2nd landed hit adds 1 Fervor stack (+1.0 armor -> 10.74)",
+        Fixed::from_ratio(1070, 100)..=Fixed::from_ratio(1078, 100),
+    ));
+}

@@ -239,3 +239,113 @@ fn slark_barracuda_is_disabled_by_break() {
     s.observe(slark).has_effect(Ef::SHADOW_DANCE).assert_true();
     s.observe(slark).move_speed.assert_eq(fx(300));
 }
+
+/// Live Dota 7029: Depth Shroud conceals and grants +40% Barracuda MS to allied lane creeps as
+/// well as allied heroes standing inside the cloud (325 -> 455 MS).
+#[test]
+#[ignore = "pv3 RED: Depth Shroud with Shadow Dance learned leaves StatusFlags::INVISIBLE false on shrouded units due to State::CONCEALED (live Dota 7029 allied creep status.invisible: true; dotaoss: false)"]
+fn depth_shroud_conceals_and_buffs_allied_lane_creeps() {
+    use dotaoss_proto::Team;
+
+    let (mut s, [slark, ally, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::SLARK)
+            .level(18)
+            .learn(Ab::SHADOW_DANCE, 3)
+            .shard(),
+        Seat::rad(HeroId::SVEN).east(60),
+        Seat::dire(HeroId::SVEN)
+            .east(350)
+            .item(ItemId::GEM_OF_TRUE_SIGHT),
+    ])
+    .passive()
+    .build();
+    let creep =
+        s.spawn_demo_melee_creep(slark, Team::Radiant, dotaoss_testkit::arena_offset(0, -100));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+
+    s.observe(ally).move_speed.assert_eq(fx(325));
+    s.observe(creep).move_speed.assert_eq(fx(325));
+
+    s.hero(slark)
+        .cast_on(Ab::DEPTH_SHROUD, ARENA_WEST)
+        .until_cast();
+    s.advance(0.25.s());
+    s.observe(ally).move_speed.assert_eq(fx(455));
+    s.observe(creep).move_speed.assert_eq(fx(455));
+    s.observe(creep).invisible.assert_true();
+}
+
+/// Live Dota 7029: taking damage from a neutral creep disables Slark's Barracuda MS and regen
+/// even while active Shadow Dance is running.
+#[test]
+fn neutral_creep_damage_disables_barracuda_during_active_shadow_dance() {
+    use dotaoss_core::NeutralKind;
+    use dotaoss_proto::{DemoUnit, Team};
+
+    let (mut s, [slark, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SLARK)
+            .level(18)
+            .learn(Ab::SHADOW_DANCE, 3)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).east(1400),
+    ])
+    .passive()
+    .build();
+    let golem = s.spawn_unit(
+        slark,
+        Team::Neutral,
+        DemoUnit::Neutral {
+            id: NeutralKind::GraniteGolem.id(),
+        },
+        arena_east(80),
+    );
+    s.unit(golem).hold();
+    s.advance(100.ms());
+
+    // Neutral Granite Golem hits Slark right before Shadow Dance; the 2.0 s neutral disable
+    // suppresses Barracuda MS even once active Shadow Dance starts.
+    let m_hit = s.checkpoint();
+    s.unit(golem).attack(slark).until_hit_on(slark);
+    s.unit(golem).hold();
+    s.observe_damage_since(m_hit, slark)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Granite Golem deals >0 damage to Slark",
+            10..=100,
+        ));
+    s.hero(slark).cast(Ab::SHADOW_DANCE).until_cast();
+    s.advance(0.8.s());
+    s.observe(slark).has_effect(Ef::SHADOW_DANCE).assert_true();
+    s.observe(slark).move_speed.assert_eq(fx(300));
+    // Once the 2.0 s neutral disable expires while Shadow Dance is still active, Barracuda turns on (+40% -> 420 MS).
+    s.advance(2.0.s());
+    s.observe(slark).has_effect(Ef::SHADOW_DANCE).assert_true();
+    s.observe(slark).move_speed.assert_eq(fx(420));
+}
+
+/// Live Dota 7029: active Shadow Dance sets `StatusFlags::INVISIBLE` on Slark (even beside an
+/// enemy holding Gem of True Sight), whereas dotaoss tags `modifier_slark_shadow_dance` with
+/// `State::CONCEALED` so `invisible` stays `false`.
+#[test]
+#[ignore = "pv3 RED: active Shadow Dance leaves StatusFlags::INVISIBLE false on Slark due to State::CONCEALED (live Dota 7029 status.invisible: true; dotaoss: false)"]
+fn shadow_dance_sets_invisible_status_on_slark() {
+    let (mut s, [slark, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::SLARK)
+            .level(18)
+            .learn(Ab::SHADOW_DANCE, 3),
+        Seat::dire(HeroId::SVEN)
+            .east(200)
+            .item(ItemId::GEM_OF_TRUE_SIGHT),
+    ])
+    .passive()
+    .build();
+
+    s.observe(slark).invisible.assert_false();
+    s.hero(slark).cast(Ab::SHADOW_DANCE).until_cast();
+    s.advance(0.8.s());
+    // Control: Shadow Dance is active and Barracuda grants +40% MS (420) in both engines.
+    s.observe(slark).has_effect(Ef::SHADOW_DANCE).assert_true();
+    s.observe(slark).move_speed.assert_eq(fx(420));
+    s.observe(slark).invisible.assert_true();
+}

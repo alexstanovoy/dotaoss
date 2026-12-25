@@ -806,3 +806,206 @@ fn arcane_curse_cast_again_on_its_victim_runs_beside_the_first() {
             150..=150,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Glaives of Wisdom truncates Silencer's fractional INT before applying the \
+            damage percentage: L12 Silencer (56.9 INT) R4 Glaives (80%) deals 46 in live Dota \
+            7029 (56.9 * 0.80 = 45.52), dotaoss deals 44 (56 * 80 / 100)"]
+fn glaives_of_wisdom_keeps_fractional_int_before_damage_pct() {
+    // L2 Silencer has 27.9 INT (+2 INT stolen on first Glaive hit -> 29.9 INT).
+    // R1 Glaives (20% INT) on 0%-MR target or L20 Silencer + R4 (60% INT) on Lion:
+    // L11 Silencer has 25 + 10*2.9 = 54.0; L12 has 56.9 INT; R4 (60% INT) + L25R (+30% = 90%):
+    // L12 with 56.9 INT + 5 stolen = 61.9 INT -> 61.9 * 0.60 = 37.14 raw vs trunc 61 * 60 / 100 = 36 raw.
+    // On a 0%-MR melee creep (no INT steal): L12 has 56.9 INT -> 56.9 * 0.60 = 34.14 vs trunc 56 * 60 / 100 = 33!
+    let (mut s, [sil, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(12)
+            .learn(Ab::GLAIVES_OF_WISDOM, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE).east(1200).held().no_auto_attack(),
+    ])
+    .build();
+    let creep = s.spawn_demo_melee_creep(sil, dotaoss_proto::Team::Dire, arena_east(350));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(sil)
+        .cast_on(Ab::GLAIVES_OF_WISDOM, creep)
+        .until_hit_on(creep);
+    s.hero(sil).stop();
+    s.advance(100.ms());
+    // Control: creep took attack damage too.
+    s.observe_damage_since(m, creep)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control: Silencer attack damage on creep",
+            60..=100,
+        ));
+    // 56.9 * 0.80 = 45.52 (live: 46) vs dotaoss trunc(56.9) * 80 / 100 = 44.
+    s.observe_damage_since(m, creep)
+        .by_ability(Ab::GLAIVES_OF_WISDOM)
+        .assert_eq(46);
+}
+
+#[test]
+fn glaives_of_wisdom_steals_int_from_an_already_debuff_immune_enemy() {
+    // Live Dota 7029: hitting an already-BKB'd enemy hero with Glaives still grants Silencer the
+    // +5 INT buff (90.3 -> 95.3), keeps the BKB'd enemy's INT unchanged, and deals 40%-MR magic bonus.
+    let (mut s, [sil, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(12)
+            .learn(Ab::GLAIVES_OF_WISDOM, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.observe(foe).debuff_immune.assert_true();
+
+    let m = s.checkpoint();
+    s.hero(sil)
+        .cast_on(Ab::GLAIVES_OF_WISDOM, foe)
+        .until_hit_on(foe);
+    s.hero(sil).stop();
+    s.advance(150.ms());
+    s.observe(sil)
+        .has_effect(Ef::GLAIVES_INT_BUFF)
+        .assert_true();
+    s.observe(foe)
+        .has_effect(Ef::GLAIVES_INT_DEBUFF)
+        .assert_true();
+    // 61.9 INT * 0.80 = 49.52 * 0.73 * 0.40 = 14.5 -> 15.
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::GLAIVES_OF_WISDOM)
+        .assert_in(Interval::data(
+            "Glaives magic bonus through BKB 60% MR",
+            14..=16,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Last Word does not trigger when a channeled spell is cancelled early: live \
+            Dota 7029 silences Lion immediately upon stopping Mana Drain (silenced=true), dotaoss \
+            leaves silenced=false"]
+fn last_word_triggers_when_a_channeled_spell_is_cancelled_early() {
+    // Channeled spell (Lion Mana Drain): Last Word waits while the channel runs (control: still
+    // unsilenced 0.5s in), then triggers immediately when the channel is stopped early.
+    let (mut s, [sil, chan]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(12)
+            .learn(Ab::LAST_WORD, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(6)
+            .learn(Ab::MANA_DRAIN, 1)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // Control: Lion starts channeling Mana Drain under Last Word -> still not silenced 0.5s in.
+    s.hero(sil).cast_on(Ab::LAST_WORD, chan).until_cast();
+    s.advance(200.ms());
+    s.hero(chan).cast_on(Ab::MANA_DRAIN, sil).until_cast();
+    s.advance(500.ms());
+    s.observe(chan).silenced.assert_false();
+    // Stopping the channel early triggers Last Word silence immediately.
+    s.hero(chan).stop();
+    s.advance(200.ms());
+    s.observe(chan).silenced.assert_true();
+}
+
+#[test]
+fn last_word_expiry_against_ready_aeon_disk() {
+    // Ready Aeon Disk (after 6.5s initial CD): Last Word expiry drops target below 70% HP,
+    // triggering Aeon Disk's strong dispel which clears Last Word's silence.
+    let (mut s, [sil, aeon]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(12)
+            .learn(Ab::LAST_WORD, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(350)
+            .level(1)
+            .item("item_aeon_disk")
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(6.5.s());
+    s.set_hp(aeon, 1300);
+    s.hero(sil).cast_on(Ab::LAST_WORD, aeon).until_cast();
+    s.advance(4.2.s());
+    s.observe(aeon).has_effect(Ef::AEON_DISK_BUFF).assert_true();
+    s.observe(aeon).silenced.assert_false();
+}
+
+#[test]
+fn silencer_l10r_attack_speed_and_l20r_int_steal_duration() {
+    // L10R (`special_bonus_attack_speed_25`): +25 attack speed.
+    // L20R (`special_bonus_unique_silencer_5`): +40s Glaives INT steal duration (40s -> 80s at R4).
+    let (mut s, [sil_ctrl, sil_tal, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(20)
+            .learn(Ab::GLAIVES_OF_WISDOM, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SILENCER)
+            .at(arena_offset(0, 220))
+            .level(20)
+            .learn(Ab::GLAIVES_OF_WISDOM, 4)
+            .talent(TalentSlot::of::<1>()) // L10R +25 AS
+            .talent(TalentSlot::of::<5>()) // L20R +40s INT steal duration
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // Both hit foe once with R4 Glaives.
+    s.hero(sil_ctrl)
+        .cast_on(Ab::GLAIVES_OF_WISDOM, foe)
+        .until_hit_on(foe);
+    s.hero(sil_ctrl).stop();
+    s.hero(sil_tal)
+        .cast_on(Ab::GLAIVES_OF_WISDOM, foe)
+        .until_hit_on(foe);
+    s.hero(sil_tal).stop();
+    s.advance(150.ms());
+    s.observe(sil_ctrl)
+        .has_effect(Ef::GLAIVES_INT_BUFF)
+        .assert_true();
+    s.observe(sil_tal)
+        .has_effect(Ef::GLAIVES_INT_BUFF)
+        .assert_true();
+
+    // At +42s: control's 40s INT steal has expired; L20R's 80s INT steal is still active!
+    s.advance(42.s());
+    s.observe(sil_ctrl)
+        .has_effect(Ef::GLAIVES_INT_BUFF)
+        .assert_false();
+    s.observe(sil_tal)
+        .has_effect(Ef::GLAIVES_INT_BUFF)
+        .assert_true();
+}

@@ -396,3 +396,57 @@ fn electric_vortex_does_not_shove_storm_spirit() {
     s.advance(1.s());
     s.observe(storm).pos.assert_eq(ARENA_WEST);
 }
+
+#[test]
+#[ignore = "pv3 RED: point-targeted Static Remnant waits out its 0.75 s arming delay before walking instead of walking immediately (live: 196 dmg by 1.15 s; dotaoss: 0)"]
+fn static_remnant_walks_immediately_while_arming() {
+    // Live Dota 7029: a point-targeted Static Remnant starts walking immediately on cast rather
+    // than waiting out its 0.75 s arming delay before moving: aimed at a foe 546 u away
+    // (`(350, -420)`), it detonates at ~0.83 s (25 ticks), well before 1.15 s!
+    let (mut s, [storm, close_foe, far_foe]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(25)
+            .learn(Ab::STATIC_REMNANT, 4),
+        Seat::dire(HeroId::PUDGE)
+            .east(120)
+            .level(15)
+            .items([ItemId::HEART; 2]),
+        Seat::dire(HeroId::PUDGE)
+            .at(arena_offset(350, -420))
+            .level(15)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+
+    // Control: cast directly at caster's feet beside close_foe (120 u < 235 u trigger):
+    // detonates right after the 0.75 s arming delay (by 1.0 s) in both engines.
+    let m_ctrl = s.checkpoint();
+    s.hero(storm)
+        .cast_on(Ab::STATIC_REMNANT, ARENA_WEST)
+        .until_cast();
+    s.advance(1.0.s());
+    s.observe_damage_since(m_ctrl, close_foe)
+        .by_ability(Ab::STATIC_REMNANT)
+        .assert_in(Interval::data(
+            "Control: feet remnant detonates by 1.0 s",
+            190..=205,
+        ));
+
+    // Move close_foe out of the way, cast Static Remnant at far_foe (546 u away):
+    // Live walks immediately and detonates at ~0.83 s (well before 1.15 s)!
+    s.hero(close_foe).at(arena_east(1200)).hold();
+    s.hero(storm).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_far = s.checkpoint();
+    s.hero(storm)
+        .cast_on(Ab::STATIC_REMNANT, arena_offset(350, -420))
+        .until_cast();
+    s.advance(1.15.s());
+    s.observe_damage_since(m_far, far_foe)
+        .by_ability(Ab::STATIC_REMNANT)
+        .assert_in(Interval::data(
+            "Point-targeted Static Remnant walks while arming and detonates at 546 u by 1.15 s",
+            190..=205,
+        ));
+}

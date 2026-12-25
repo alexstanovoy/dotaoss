@@ -473,3 +473,58 @@ fn relocate_rooted_cast_brief_silence_death_cancel_and_manta_banish() {
         ),
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Relocate return is canceled when Io is in Legion Commander Duel (live Dota 7029 act pos_dist=373.28 from origin, dotaoss SOFT 2000 stuck at dest)"]
+fn wisp_relocate_return_teleports_io_back_during_legion_commander_duel() {
+    let (mut s, [io, lc]) = TestServer::arena([
+        Seat::rad(HeroId::WISP)
+            .level(18)
+            .learn(Ab::WISP_RELOCATE, 3)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LEGION_COMMANDER)
+            .east(2080)
+            .level(18)
+            .learn(Ab::DUEL, 3)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let dest = arena_east(2000);
+    s.advance(100.ms());
+
+    // Control: without Duel, Relocate moves Io to dest after 3.0s and returns to ARENA_WEST after 12s.
+    s.hero(io).cast_on(Ab::WISP_RELOCATE, dest).until_cast();
+    s.advance(3.2.s());
+    s.observe(io).pos.assert_within(
+        dest,
+        Interval::data("control: Io arrives at dest", fx(0)..=fx(120)),
+    );
+    s.advance(12.2.s());
+    s.observe(io).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("control: Io returns to ARENA_WEST", fx(0)..=fx(120)),
+    );
+
+    // Subject: Legion Commander Duels Io 2s before Relocate expires; Relocate STILL returns Io.
+    s.hero(io).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(io).cast_on(Ab::WISP_RELOCATE, dest).until_cast();
+    s.advance(3.2.s());
+    s.observe(io).pos.assert_within(
+        dest,
+        Interval::data("Io arrives at dest before Duel", fx(0)..=fx(120)),
+    );
+    s.advance(10.0.s());
+    s.hero(lc).cast_on(Ab::DUEL, io).until_cast();
+    s.advance(200.ms());
+    s.observe(io).has_effect(Ef::DUEL).assert_true();
+    s.advance(2.3.s());
+    s.observe(io).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "Relocate returns Io to ARENA_WEST even while in Duel (walks a bit toward LC)",
+            fx(0)..=fx(700),
+        ),
+    );
+}

@@ -282,3 +282,86 @@ fn presence_of_the_dark_lord_pierces_bkb() {
         Fixed { raw: exp_raw - 300 }..=Fixed { raw: exp_raw + 300 },
     ));
 }
+
+#[test]
+fn feast_of_souls_l25r_cast_speed_and_linger_after_fed_hero_dies() {
+    let (mut s, [sf, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND)
+            .level(25)
+            .learn(Ab::FEAST_OF_SOULS, 4)
+            .learn(Ab::REQUIEM, 3)
+            .talent(TalentSlot::of::<7>()) // L25R: Feast of Souls +30% Cast Speed
+            .item(ItemId::DAGON_5)
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .east(250)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART])
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    // 1. Control: bare Requiem cast point = 1.67s -> not cast at 1.45s, cast by 1.85s.
+    s.hero(sf).cast(Ab::REQUIEM);
+    s.advance(1.45.s());
+    s.observe(sf).ability(Ab::REQUIEM).cooldown.assert_eq(0.s());
+    s.advance(0.40.s());
+    s.observe(sf)
+        .ability(Ab::REQUIEM)
+        .cooldown
+        .assert_in(Interval::data(
+            "Control: bare Requiem fired after 1.67s",
+            95.s()..=100.s(),
+        ));
+
+    // 2. During Feast of Souls + L25R: cast point is sped up -> Requiem fires BEFORE 1.45s!
+    s.hero(sf).refresh_hero(true, true);
+    s.hero(sf)
+        .cast(Ab::FEAST_OF_SOULS)
+        .until_effect(sf, Ef::FEASTING);
+    s.hero(sf).cast(Ab::REQUIEM);
+    s.advance(1.35.s());
+    s.observe(sf)
+        .ability(Ab::REQUIEM)
+        .cooldown
+        .assert_in(Interval::data(
+            "L25R Feast speeds up Requiem to <=1.35s",
+            95.s()..=100.s(),
+        ));
+
+    // 3. Kill the fed-on hero before Feast ends -> souls linger for 8s after Feast expires!
+    s.hero(foe).set_vitals(Some(100), None);
+    s.hero(sf).use_item_on(ItemId::DAGON_5, foe).until_cast();
+    s.advance(7.2.s()); // Past 8.0s Feast end -> FeastLinger holds fed souls
+    s.observe(sf).has_effect(Ef::FEASTING).assert_false();
+    s.observe(sf).has_effect(Ef::FEAST_LINGER).assert_true();
+}
+
+#[test]
+fn presence_of_the_dark_lord_manta_illusion_inherits_aura() {
+    let (mut s, [sf, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND)
+            .level(15)
+            .learn(Ab::PRESENCE, 4)
+            .item(ItemId::MANTA)
+            .passive(),
+        Seat::dire(HeroId::PUDGE).east(400).level(15).passive(),
+    ])
+    .build();
+
+    s.hero(sf).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let illu = s.illusion(sf, 0);
+    s.unit(illu).at(arena_east(250)).hold();
+    let home = s.fountain_stand_pos(dotaoss_proto::Team::Radiant);
+    s.hero(sf).at(home).hold();
+    s.advance(800.ms());
+
+    // L15 Pudge bare armor 5.43 - 7.0 = -1.57 via SF's Manta illusion alone.
+    let exp_raw = (((5.43333_f64 - 7.0) * 65536.0).round()) as i32;
+    s.observe(foe).armor.assert_in(Interval::data(
+        "Manta illusion emits R4 Presence (-7 armor -> -1.57)",
+        Fixed { raw: exp_raw - 300 }..=Fixed { raw: exp_raw + 300 },
+    ));
+}

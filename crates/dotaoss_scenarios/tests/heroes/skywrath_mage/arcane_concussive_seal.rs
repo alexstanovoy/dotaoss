@@ -606,3 +606,52 @@ fn ancient_seal_ranks_mana_cd_duration_l15r_l20l_dispel_bkb_linkens_lotus_and_sc
             380..=406,
         ));
 }
+
+#[test]
+fn concussive_shot_targets_solo_debuff_immune_enemy_hero() {
+    // Live Dota 7029: when the only visible enemy hero in range has BKB active, Concussive Shot
+    // still launches at them and deals reduced Magical damage through BKB's 60% MR (~87 on L1 Lion).
+    let (mut s, [sky, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SKYWRATH_MAGE)
+            .level(10)
+            .learn(Ab::CONCUSSIVE_SHOT, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART, item("item_black_king_bar")])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: bare Lion takes full R4 Concussive Shot damage (~218).
+    let m_ctrl = s.checkpoint();
+    s.hero(sky).cast(Ab::CONCUSSIVE_SHOT).until_cast();
+    s.advance(900.ms());
+    s.observe_damage_since(m_ctrl, foe)
+        .by(Ab::CONCUSSIVE_SHOT)
+        .assert_in(Interval::data(
+            "Control: bare L1 Lion takes R4 Concussive Shot (~218)",
+            205..=230,
+        ));
+
+    // Solo BKB'd Lion still gets targeted and takes 40% Magical damage through BKB (~87).
+    s.hero(sky).refresh_hero(true, true);
+    s.hero(foe)
+        .dispel(false, false)
+        .use_item(item("item_black_king_bar"))
+        .until_cast();
+    s.advance(100.ms());
+    let m_bkb = s.checkpoint();
+    s.hero(sky).cast(Ab::CONCUSSIVE_SHOT).until_cast();
+    s.advance(900.ms());
+    s.observe(foe).debuff_immune.assert_true();
+    s.observe_damage_since(m_bkb, foe)
+        .by(Ab::CONCUSSIVE_SHOT)
+        .assert_in(Interval::data(
+            "Solo BKB'd enemy hero takes reduced R4 Concussive Shot (~87)",
+            78..=96,
+        ));
+}

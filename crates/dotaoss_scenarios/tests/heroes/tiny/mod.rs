@@ -7,6 +7,7 @@
 use dotaoss_proto::Fixed;
 
 mod avalanche_toss;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod stats_insurmountable_grow;
 mod tree_grab_volley;

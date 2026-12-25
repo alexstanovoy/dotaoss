@@ -62,3 +62,59 @@ fn disseminate_told_reach_grows_with_its_rank() {
     });
     assert_eq!(told, [700, 775, 850, 925].map(Some));
 }
+
+#[test]
+fn demonic_cleanse_is_hidden_until_shadow_demon_holds_a_shard() {
+    // Live Dota 7029: without Aghanim's Shard, `shadow_demon_demonic_cleanse` is hidden
+    // (`IsHidden() == true`); once Shard is acquired, it becomes visible (`IsHidden() == false`).
+    let (mut s, [sd, _]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_DEMON)
+            .level(18)
+            .learn(Ab::DEMONIC_PURGE, 3),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    s.advance(100.ms());
+    let cleanse_visible = |s: &TestServer| {
+        s.view(sd)
+            .as_view()
+            .abilities
+            .iter()
+            .any(|a| a.id == Ab::DEMONIC_CLEANSE && a.visible)
+    };
+    assert!(
+        !cleanse_visible(&s),
+        "Demonic Cleanse should be hidden before Aghanim's Shard"
+    );
+    // Control: after acquiring Shard, Demonic Cleanse is visible in both engines.
+    s.hero(sd).shard();
+    s.advance(100.ms());
+    assert!(cleanse_visible(&s));
+}
+
+#[test]
+#[ignore = "pv3 RED: Demonic Cleanse lays modifier_shadow_demon_purge_slow with 5s duration on live 7029 ([(None, Some(5s))]); dotaoss view exposes no such row ([])"]
+fn demonic_cleanse_is_told_with_its_five_second_duration_and_live_name() {
+    // Live Dota 7029: casting Demonic Cleanse on an ally applies `modifier_shadow_demon_purge_slow`
+    // with `GetDuration() == 5.0`, whereas dotaoss emits `modifier_shadow_demon_demonic_cleanse`
+    // with no duration clock.
+    let (mut s, [sd, ally, _]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_DEMON)
+            .level(18)
+            .learn(Ab::DEMONIC_PURGE, 3)
+            .shard(),
+        Seat::rad(HeroId::SVEN).east(250),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    s.hero(sd).cast_on(Ab::DEMONIC_CLEANSE, ally).until_cast();
+    let live_name = "modifier_shadow_demon_purge_slow";
+    assert_eq!(told_rows(&s, ally, live_name), [(None, Some(5.s()))]);
+    // Control: it expires after those five seconds.
+    s.advance(5200.ms());
+    assert_eq!(told_rows(&s, ally, live_name), []);
+}

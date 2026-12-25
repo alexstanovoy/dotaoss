@@ -1,6 +1,7 @@
 //! Comprehensive, live-Dota-7.42a-verified causal E2E tests for Zeus (`npc_dota_hero_zuus`).
 
 mod arc_lightning;
+mod dotaoss_only;
 mod heavenly_jump;
 mod legacy_non_vscript;
 mod lightning_bolt;

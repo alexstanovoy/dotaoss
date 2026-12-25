@@ -532,3 +532,106 @@ fn a_walk_ordered_inside_voodoo_switcheroo_is_lost() {
     s.observe(doctor).invulnerable.assert_false();
     s.observe(doctor).pos.assert_eq(arena_east(0));
 }
+
+#[test]
+fn maledict_dot_and_burst_deal_bkb_reduced_magic_damage() {
+    // R4 Maledict (30 dps in 0.5s ticks, 40% lost-HP burst at 4.0s). When a hero already
+    // afflicted by Maledict activates BKB and takes physical hits, live Dota 7.42a (`build 7029`)
+    // and dotaoss both continue dealing BKB-reduced (60% MR) Magical DoT and burst damage.
+    let (mut s, [wd, hitter, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(15)
+            .learn(Ab::MALEDICT, 4),
+        Seat::rad(HeroId::AXE)
+            .offset(250, -100)
+            .level(20)
+            .item("item_hyperstone"),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(15)
+            .items(["item_black_king_bar", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(wd)
+        .cast_on(Ab::MALEDICT, arena_east(250))
+        .until_effect(foe, Ef::MALEDICT);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let mk_bkb = s.checkpoint();
+    // Deal physical attacks during BKB so lost HP grows for the 4.0s Maledict burst.
+    s.hero(hitter).attack(foe);
+    s.advance(2.0.s());
+    s.hero(hitter).stop();
+    // Positive control: physical attacks land cleanly on BKB Axe in both engines.
+    s.observe_damage_since(mk_bkb, foe)
+        .by_attack()
+        .assert_in(Interval::data("Physical attacks hit BKB Axe", 120..=500));
+    s.advance(2.5.s());
+    // Under BKB, Maledict DoT + 4.0s burst still deal BKB-reduced Magical damage in both engines.
+    s.observe_damage_since(mk_bkb, foe)
+        .by_ability(Ab::MALEDICT)
+        .assert_in(Interval::data(
+            "R4 Maledict DoT + 4s burst through BKB 60% MR",
+            45..=140,
+        ));
+}
+
+#[test]
+fn maledict_l20r_burst_spread_hits_nearby_bkb_hero() {
+    // With L20R Maledict Spread learned (`TalentSlot::of::<5>()`), when Maledict bursts on a
+    // primary victim, live Dota 7.42a (`build 7029`) fires a spread projectile to nearby BKB
+    // enemy heroes within 800u and deals BKB-reduced (60% MR) Magical damage; dotaoss skips BKB.
+    let (mut s, [wd, primary, near_ctrl, near_bkb]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(20)
+            .learn(Ab::MALEDICT, 4)
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<5>())
+            .item("item_dagon_2"),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(15)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .east(650)
+            .level(10)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(650, 120)
+            .level(10)
+            .items(["item_black_king_bar", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let mk = s.checkpoint();
+    s.hero(wd)
+        .cast_on(Ab::MALEDICT, arena_east(300))
+        .until_effect(primary, Ef::MALEDICT);
+    s.hero(wd).use_item_on("item_dagon_2", primary).until_cast();
+    s.advance(2.5.s());
+    s.hero(near_bkb)
+        .use_item("item_black_king_bar")
+        .until_cast();
+    s.advance(2.5.s());
+
+    // Positive control: nearby non-BKB Lion receives the L20R spread burst projectile in both engines
+    // (dotaoss 98, live 103).
+    s.observe_damage_since(mk, near_ctrl)
+        .by_ability(Ab::MALEDICT)
+        .assert_in(Interval::data(
+            "Non-BKB Lion at 350u takes L20R spread burst (dotaoss 98, live 103)",
+            95..=110,
+        ));
+    // Nearby BKB Lion also takes BKB-reduced (60% MR) Magical L20R spread burst on live Dota 7029.
+    s.observe_damage_since(mk, near_bkb)
+        .by_ability(Ab::MALEDICT)
+        .assert_in(Interval::data(
+            "BKB Lion at ~370u takes BKB-reduced L20R spread burst (live 41)",
+            35..=50,
+        ));
+}

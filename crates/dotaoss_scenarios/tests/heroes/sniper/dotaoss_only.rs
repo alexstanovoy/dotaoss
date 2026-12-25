@@ -30,3 +30,24 @@ fn concussive_grenade_reach_includes_an_aether_lens() {
     s.advance(100.ms());
     assert_eq!(reach(&s), Some(800));
 }
+
+/// Live Dota 7.42a (`build 7029`): Concussive Grenade lays a single modifier
+/// (`modifier_sniper_concussive_grenade_slow`, duration 3.0s) carrying both the slow and disarm;
+/// no separate `modifier_disarmed` row is laid beside it.
+#[test]
+#[ignore = "pv3 RED: Concussive Grenade lays an extra generic modifier_disarmed row beside modifier_sniper_concussive_grenade_slow: live 7029 has_effect(DISARMED)=false, dotaoss true"]
+fn concussive_grenade_lays_only_its_own_debuff_without_extra_disarmed_row() {
+    let (mut s, [sniper, foe]) = duel(
+        me().level(12).shard(),
+        Seat::dire(Hero::LION).east(400).item("item_heart"),
+    );
+    s.hero(sniper)
+        .cast_on(Ab::CONCUSSIVE_GRENADE, arena_east(400))
+        .until_cast();
+    s.advance(500.ms());
+    // Control: Concussive Grenade debuff is present and foe is disarmed.
+    assert!(s.view(foe).has_effect(Ef::CONCUSSIVE_GRENADE_SLOW));
+    s.observe(foe).disarmed.assert_true();
+    // Live 7029 lays only `modifier_sniper_concussive_grenade_slow`, not a second `DISARMED` row.
+    assert!(!s.view(foe).has_effect(Ef::DISARMED));
+}

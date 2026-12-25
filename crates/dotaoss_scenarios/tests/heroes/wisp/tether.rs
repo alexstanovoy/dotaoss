@@ -386,3 +386,100 @@ fn tether_beam_burns_half_a_second_after_it_touches() {
         .by_ability(Ab::WISP_TETHER)
         .assert_eq(48);
 }
+
+#[test]
+#[ignore = "pv3 RED: Io L25R Tether attack fires even while Io is Disarmed by Heaven's Halberd (live Dota 7029 act damage_taken=47 ally-only, dotaoss SOFT 223)"]
+fn wisp_l25r_tether_attack_does_not_fire_while_io_is_disarmed() {
+    let (mut s, [io, ally, lion]) = TestServer::arena([
+        Seat::rad(HeroId::WISP)
+            .level(25)
+            .learn(Ab::WISP_TETHER, 4)
+            .talent("special_bonus_unique_wisp_4")
+            .item("item_rapier"),
+        Seat::rad(HeroId::SVEN).east(180),
+        Seat::dire(HeroId::LION)
+            .east(320)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_heavens_halberd"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(io).cast_on(Ab::WISP_TETHER, ally).until_cast();
+    s.advance(100.ms());
+
+    // Control: undisarmed Io fires its 50% Rapier attack when Sven hits Lion (~250 total dmg).
+    let m_ctrl = s.checkpoint();
+    s.hero(ally).attack(lion).until_hit_on(lion);
+    s.hero(ally).stop();
+    s.advance(450.ms());
+    s.observe_damage_since(m_ctrl, lion)
+        .total()
+        .assert_in(Interval::data(
+            "control: Sven + undisarmed Io L25R Rapier attack",
+            220..=285,
+        ));
+
+    // Subject: when Io is Disarmed by Heaven's Halberd, Sven's hit deals ONLY Sven's ~49 dmg.
+    s.hero(lion)
+        .use_item_on("item_heavens_halberd", io)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(io).disarmed.assert_true();
+    let m_disarm = s.checkpoint();
+    s.hero(ally).attack(lion).until_hit_on(lion);
+    s.hero(ally).stop();
+    s.advance(450.ms());
+    s.observe_damage_since(m_disarm, lion)
+        .total()
+        .assert_in(Interval::data(
+            "disarmed Io does not fire L25R attack (Sven hit only)",
+            42..=58,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Io L25R Tether attack hits instantaneously instead of launching a 1200 u/s projectile (0.30s from 820u: live Dota 7029 act damage_taken=57, dotaoss SOFT 274)"]
+fn wisp_l25r_tether_attack_travels_as_ranged_projectile_not_instant() {
+    let (mut s, [io, ally, lion]) = TestServer::arena([
+        Seat::rad(HeroId::WISP)
+            .level(25)
+            .learn(Ab::WISP_TETHER, 4)
+            .talent("special_bonus_unique_wisp_4")
+            .item("item_rapier"),
+        Seat::rad(HeroId::SVEN).east(680),
+        Seat::dire(HeroId::LION)
+            .east(820)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(io).cast_on(Ab::WISP_TETHER, ally).until_cast();
+    s.advance(100.ms());
+
+    // From 820u away, Io's 1200 u/s attack projectile takes ~0.68s to land.
+    let m = s.checkpoint();
+    s.hero(ally).attack(lion).until_hit_on(lion);
+    s.hero(ally).stop();
+    // Mid-flight (+0.30s): ONLY Sven's hit has landed; Io's projectile is still flying.
+    s.advance(300.ms());
+    s.observe_damage_since(m, lion)
+        .total()
+        .assert_in(Interval::data(
+            "0.30s after Sven hits from 820u: Io projectile still in flight",
+            42..=58,
+        ));
+    // Control (+0.95s): Io's projectile has now landed for the full ~250 total damage.
+    s.advance(650.ms());
+    s.observe_damage_since(m, lion)
+        .total()
+        .assert_in(Interval::data(
+            "control: 0.95s after Sven hits, Io projectile has landed",
+            220..=285,
+        ));
+}

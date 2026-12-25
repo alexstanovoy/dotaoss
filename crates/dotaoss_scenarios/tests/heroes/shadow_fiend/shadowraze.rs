@@ -376,3 +376,63 @@ fn shadowraze_silenced_cast_rejected() {
     s.observe(sf).silenced.assert_true();
     s.hero(sf).try_cast(Ab::RAZE_NEAR).expect_any_rejected();
 }
+
+#[test]
+#[ignore = "pv3 RED: L25L Shadowraze physical attack hit ignores Damage Block (live act Crimson Guard target takes 222..225; dotaoss SOFT 281)"]
+fn shadowraze_l25l_attack_damage_blocked_by_crimson_guard() {
+    // L25L Shadowraze applies SF's physical attack damage alongside the magical Raze burn.
+    // Control: on a ranged hero (Lina, no innate melee block) without Crimson Guard, both engines
+    // deal full Raze magic + full physical attack damage.
+    // Test: with Crimson Guard active (100% chance to block 75 + 2.2% max HP physical attack dmg),
+    // live Dota 7029 blocks the physical attack hit from L25L Shadowraze.
+    let (mut s, [sf, bare_lina, guard_lina]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND)
+            .level(25)
+            .learn(Ab::RAZE_NEAR, 4)
+            .talent(TalentSlot::of::<6>())
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .east(200)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART])
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .offset(200, 80)
+            .level(1)
+            .items(["item_heart", "item_heart", "item_crimson_guard"])
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    // Activate Crimson Guard on guard_lina (covers only dire allies near guard_lina; move bare_lina
+    // away first so only guard_lina carries the Crimson Guard active barrier buff).
+    s.hero(bare_lina).at(arena_east(1600)).hold();
+    s.hero(guard_lina)
+        .use_item("item_crimson_guard")
+        .until_cast();
+    s.hero(bare_lina).at(arena_east(200)).hold();
+    s.hero(sf).face_toward(arena_east(200));
+    s.advance(100.ms());
+
+    // L25 SF casts R4 Near Raze (200u east, 250u radius -> hits both bare_lina at (200,0) and
+    // guard_lina at (200,80)):
+    // - bare_lina takes magic + unblocked physical attack (~300 on live 7029).
+    // - guard_lina with Crimson Guard active blocks the physical attack hit completely (~225 magic
+    //   only on live 7029, vs ~282 unblocked in dotaoss).
+    let m = s.checkpoint();
+    s.hero(sf).cast(Ab::RAZE_NEAR).until_cast();
+    s.advance(150.ms());
+    s.observe_damage_since(m, bare_lina)
+        .total()
+        .assert_in(Interval::data(
+            "Control: bare Lina takes magic + unblocked phys (~300)",
+            292..=315,
+        ));
+    s.observe_damage_since(m, guard_lina)
+        .total()
+        .assert_in(Interval::data(
+            "Crimson Guard blocks L25L Raze physical attack (~225)",
+            218..=232,
+        ));
+}

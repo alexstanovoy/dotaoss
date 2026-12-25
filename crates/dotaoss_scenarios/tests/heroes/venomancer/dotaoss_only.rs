@@ -31,3 +31,22 @@ fn venomous_gale_reach_grows_with_a_shard() {
     s.advance(100.ms());
     assert_eq!(reach(&s), Some(1000));
 }
+
+#[test]
+#[ignore = "pv3 RED: Venomancer's told AbilityView.range for Plague Ward and Noxious Plague omits Aether Lens +200 (live: 1050/1100; dotaoss: 850/900)"]
+fn venomancer_abilities_told_reach_includes_aether_lens() {
+    // Live Dota 7029 (`GetEffectiveCastRange`): Aether Lens (+200) raises bare cast ranges
+    // Gale 800 -> 1000, Snakebite R4 750 -> 950, Plague Ward 850 -> 1050, Noxious Plague 900 -> 1100.
+    let (mut s, [v]) = TestServer::arena([Seat::rad(HeroId::VENOMANCER).level(20).skills(&[
+        (Ab::VENOMOUS_GALE, 4),
+        (Ab::PLAGUE_WARD, 4),
+        (Ab::NOXIOUS_PLAGUE, 3),
+    ])])
+    .build();
+    assert_eq!(s.view(v).ability(Ab::PLAGUE_WARD).range, Some(850));
+    assert_eq!(s.view(v).ability(Ab::NOXIOUS_PLAGUE).range, Some(900));
+    s.hero(v).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(s.view(v).ability(Ab::PLAGUE_WARD).range, Some(1050));
+    assert_eq!(s.view(v).ability(Ab::NOXIOUS_PLAGUE).range, Some(1100));
+}

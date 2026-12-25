@@ -182,3 +182,38 @@ fn undying_flesh_golem_immediate_does_not_cancel_tp_scroll() {
             139800.ms()..=140000.ms(),
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Flesh Golem attacks spawn zombies even with Tombstone at level 0: live follow-up dmg=0, Rust 61"]
+fn flesh_golem_does_not_spawn_zombies_when_tombstone_is_unlearned() {
+    // Live Dota 7029: Flesh Golem attacks only spawn a zombie when Tombstone is learned (>= L1);
+    // with Tombstone at level 0, attacking under Flesh Golem applies the plague slow/amp but
+    // spawns zero zombies (so once Undying stops attacking, foe takes 0 follow-up damage).
+    let (mut s, [u, foe]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING)
+            .level(18)
+            .learn(Ab::FLESH_GOLEM, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(120)
+            .level(1)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(u).cast(Ab::FLESH_GOLEM).until_cast();
+    s.hero(u).attack(foe).until_hit_on(foe);
+    s.hero(u).hold();
+    // Control: Flesh Golem Plague is applied by the attack even without Tombstone.
+    s.observe(foe)
+        .has_effect(Ef::FLESH_GOLEM_PLAGUE)
+        .assert_true();
+
+    // With Tombstone unlearned, zero zombies spawned -> 0 follow-up damage after Undying stops!
+    let m_after = s.checkpoint();
+    s.advance(3.0.s());
+    s.observe_damage_since(m_after, foe).total().assert_eq(0);
+}

@@ -156,3 +156,44 @@ fn venomancer_plague_ward_poison_sting_suppressed_by_owner_break() {
         .has_effect(Ef::VENOMANCER_POISON_STING_WARD)
         .assert_false();
 }
+
+#[test]
+fn venomancer_plague_ward_magic_immunity_against_lina_dragon_slave() {
+    // Check whether Plague Ward takes 0 Magical damage from Lina Dragon Slave (spell immune)
+    // or 40% Magical damage (debuff immune). Control: Venomancer takes normal Magical damage.
+    let (mut s, [v, lina]) = TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER)
+            .level(10)
+            .learn(Ab::PLAGUE_WARD, 4)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LINA)
+            .east(420)
+            .level(10)
+            .learn(Ab::DRAGON_SLAVE, 4),
+    ])
+    .passive()
+    .build();
+
+    s.hero(v)
+        .cast_on(Ab::PLAGUE_WARD, offset(ARENA_WEST, 200, 0))
+        .until_cast();
+    let ward = s.summoned(v, Ab::PLAGUE_WARD, "npc_dota_venomancer_plague_ward", 0);
+    s.observe_unit(ward).max_hp.assert_eq(450);
+
+    let m = s.checkpoint();
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, ARENA_WEST)
+        .until_cast();
+    s.advance(1.0.s());
+    // Control: Dragon Slave hit Venomancer behind the ward (~173 post-MR).
+    s.observe_damage_since(m, v)
+        .by_ability(Ab::DRAGON_SLAVE)
+        .assert_in(Interval::data(
+            "Control: Dragon Slave hits Venomancer",
+            168..=178,
+        ));
+    // Subject: check Plague Ward damage (0 if spell immune vs ~136 if 40% debuff immune).
+    s.observe_damage_since(m, ward)
+        .by_ability(Ab::DRAGON_SLAVE)
+        .assert_eq(0);
+}

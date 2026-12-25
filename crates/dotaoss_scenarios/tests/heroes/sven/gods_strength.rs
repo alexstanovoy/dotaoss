@@ -136,3 +136,38 @@ fn gods_strength_ranks_1_to_3_white_vs_green_talents_slow_resist_dispel_reaver_d
         .has_effect(Ef::GODS_STRENGTH)
         .assert_false();
 }
+
+#[test]
+fn gods_strength_ends_on_aegis_death_and_does_not_persist_after_reincarnation() {
+    // Live Dota 7029: God's Strength is lost on death even when reincarnating via Aegis of the
+    // Immortal (`has_effect(GODS_STRENGTH) == false` after reincarnation).
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(18)
+            .learn(Ab::GODS_STRENGTH, 3)
+            .item(ItemId::AEGIS)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(200)
+            .item(ItemId::RAPIER)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .build();
+
+    s.hero(sven)
+        .cast(Ab::GODS_STRENGTH)
+        .until_effect(sven, Ef::GODS_STRENGTH);
+    s.observe(sven).has_effect(Ef::GODS_STRENGTH).assert_true();
+
+    // Die via enemy attack with Aegis, then wait past 5s reincarnation.
+    s.set_hp(sven, 1);
+    s.hero(foe).attack(sven).until_hit_on(sven);
+    s.hero(foe).stop();
+    s.advance(5.5.s());
+    s.observe(sven).alive.assert_true();
+    s.observe(sven).has_effect(Ef::GODS_STRENGTH).assert_false();
+}

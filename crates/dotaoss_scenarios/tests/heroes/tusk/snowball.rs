@@ -472,3 +472,26 @@ fn tusk_attacks_the_snowballs_target_when_he_comes_out() {
         .by_attack()
         .assert_in(Interval::data("one hit", 90..=112));
 }
+
+#[test]
+fn snowball_blocks_casting_drinking_buddies_while_inside() {
+    let (mut s, [tusk, ally, foe]) = arena_passive([
+        me().level(18).learn(Ab::SNOWBALL, 4).shard(),
+        Seat::rad(Hero::LINA).east(-300).passive(),
+        target_pudge(600),
+    ]);
+    s.hero(tusk)
+        .cast_on(Ab::SNOWBALL, foe)
+        .until_effect(tusk, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.hero(tusk)
+        .try_cast_on(Ab::DRINKING_BUDDIES, ally)
+        .allow_rejected();
+    s.advance(250.ms());
+    s.observe(tusk)
+        .ability(Ab::DRINKING_BUDDIES)
+        .cooldown
+        .assert_eq(0.s());
+    s.observe(ally)
+        .has_effect(Ef::TUSK_DRINKING_BUDDIES_BUFF)
+        .assert_false();
+}

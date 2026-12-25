@@ -1457,5 +1457,83 @@ fn snapfire_mortimer_kisses_kaya_backpack_mid_channel() {
     ));
 }
 
+#[test]
+#[ignore = "pv3 RED: Mortimer Kisses retargeting turns at 75 deg/s in live Dota 7029 (east=271, west=0 at 1.5s), whereas dotaoss snaps aim 180 deg instantly (SOFT east=271, west=234)"]
+fn snapfire_mortimer_kisses_retarget_turns_at_75_deg_per_sec() {
+    // KV (`snapfire_mortimer_kisses`): `turn_rate = 75` deg/s while channeling (turning 180 deg takes
+    // ~2.4s). Aiming east (+900) and immediately retargeting 180 deg west (-900) must NOT land
+    // glob #2 directly west by 1.5s; glob #1 still lands east (control).
+    let (mut s, [snap, east, west]) = arena_passive([
+        me().level(18).learn(Ab::MORTIMER_KISSES, 3),
+        Seat::dire(Hero::SVEN).east(900).items([Item::HEART; 4]),
+        Seat::dire(Hero::SVEN).east(-900).items([Item::HEART; 4]),
+    ]);
+    s.hero(snap).face_toward(arena_east(900));
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(snap)
+        .cast_on(Ab::MORTIMER_KISSES, arena_east(900))
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(snap).move_to(arena_east(-900));
+    s.advance(1.4.s());
+    s.hero(snap).stop().hold();
+    // Control: glob #1 already launched east and hit east.
+    s.observe_damage_since(m, east).assert_in(Interval::data(
+        "Glob #1 hits east target (~234 impact + burn)",
+        220..=700,
+    ));
+    // At 75 deg/s turn rate, Snapfire has not finished turning 180 deg west when glob #2 launches -> 0 dmg on west by 1.5s!
+    s.observe_damage_since(m, west).assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Scatterblast applies modifier_snapfire_scatterblast_slow dormant under BKB in live Dota 7029 (has_effect=true, move_speed=315), whereas dotaoss skips applying it entirely (SOFT has_effect=false)"]
+fn snapfire_scatterblast_applies_dormant_slow_through_bkb() {
+    // Control: non-BKB target takes full Scatterblast slow; BKB target blocks slow while immune
+    // yet test whether live 7029 applies `modifier_snapfire_scatterblast_slow` dormant under BKB.
+    let (mut s, [snap, bkb_foe, plain_foe]) = arena_passive([
+        me().level(7).learn(Ab::SCATTERBLAST, 4),
+        Seat::dire(Hero::AXE)
+            .east(300)
+            .items(["item_black_king_bar", "item_heart"]),
+        Seat::dire(Hero::AXE).offset(300, 100).item("item_heart"),
+    ]);
+    s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
+    s.observe(bkb_foe).debuff_immune.assert_true();
+    s.hero(snap)
+        .cast_on(Ab::SCATTERBLAST, arena_east(300))
+        .until_cast();
+    s.advance(250.ms());
+    // Control: plain_foe is slowed by Scatterblast.
+    s.observe(plain_foe)
+        .has_effect(Ef::SNAPFIRE_SCATTERBLAST_SLOW)
+        .assert_true();
+    // BKB'd target stays at full 315 MS while immune, and check dormant modifier presence.
+    s.observe(bkb_foe).move_speed.assert_eq(fx(315));
+    s.observe(bkb_foe)
+        .has_effect(Ef::SNAPFIRE_SCATTERBLAST_SLOW)
+        .assert_true();
+}
+
+#[test]
+fn snapfire_firesnap_cookie_hops_rooted_ally() {
+    let (mut s, [snap, ally, cm]) = arena_passive([
+        me().level(7).learn(Ab::FIRESNAP_COOKIE, 4),
+        Seat::rad(Hero::SVEN).east(150),
+        Seat::dire(Hero::CRYSTAL_MAIDEN)
+            .east(400)
+            .level(7)
+            .learn(Ab::FROSTBITE, 4),
+    ]);
+    s.hero(cm).cast_on(Ab::FROSTBITE, ally).until_cast();
+    s.advance(100.ms());
+    s.observe(ally).rooted.assert_true();
+    let start = arena_east(150);
+    s.hero(snap).cast_on(Ab::FIRESNAP_COOKIE, ally).until_cast();
+    s.advance(1.0.s());
+    s.observe(ally).pos.assert_outside(start, fx(350));
+}
+
 mod dotaoss_only;
 mod legacy_non_vscript;

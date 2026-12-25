@@ -294,3 +294,59 @@ fn tag_team_negative_controls_and_octarine_cdr() {
             11850.ms()..=12010.ms(),
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Tag Team aura refreshes for 2 ticks (0.067s) instead of live 0.50s linger (live 7029 modifier_tusk_tag_team=true at +0.30s outside 350u, dotaoss false)"]
+fn tag_team_aura_lingers_half_a_second_after_leaving_radius() {
+    let (mut s, [tusk, foe]) = duel(me().level(10).learn(Ab::TAG_TEAM, 4), target_pudge(200));
+    s.hero(tusk)
+        .cast(Ab::TAG_TEAM)
+        .until_effect(foe, Ef::TUSK_TAG_TEAM);
+
+    // Control: active inside 350u radius in both engines.
+    s.observe(foe).has_effect(Ef::TUSK_TAG_TEAM).assert_true();
+
+    // Move Pudge outside the 350u aura; live lingers 0.50s (still present at +0.30s, gone by +0.75s).
+    s.hero(foe).at(arena_east(1200));
+    s.advance(300.ms());
+    s.observe(foe).has_effect(Ef::TUSK_TAG_TEAM).assert_true();
+
+    // Control: expired past the 0.50s linger window in both engines.
+    s.advance(450.ms());
+    s.observe(foe).has_effect(Ef::TUSK_TAG_TEAM).assert_false();
+}
+
+#[test]
+fn tag_team_bonus_damage_does_not_proc_on_allied_lane_creep_attacks() {
+    // Allied Radiant melee creep (19..23 Basic attack vs Hero armor 0.75x) hitting L1 Lina
+    // (3.5 armor -> 0.82645x, ranged so 0 innate melee block) does NOT receive Tag Team's +100:
+    // both bare and under Tag Team R4 deal (19..23) * 0.75 * 0.82645 = 11.8..14.3 -> 11..=16.
+    let (mut s, [tusk, lina]) = duel(
+        me().level(10).learn(Ab::TAG_TEAM, 4),
+        dire(Hero::LINA, 160).items(["item_vitality_booster", "item_vitality_booster"]),
+    );
+    let creep = s.spawn_demo_melee_creep(tusk, Team::Radiant, arena_east(80));
+    s.advance(66.ms());
+
+    let m_ctrl = s.checkpoint();
+    s.unit(creep).attack(lina).until_damage_on(lina).stop();
+    s.observe_damage_since(m_ctrl, lina)
+        .by_attack()
+        .assert_in(Interval::data(
+            "plain allied melee creep hit without Tag Team",
+            11..=16,
+        ));
+
+    s.advance(1.2.s());
+    s.hero(tusk)
+        .cast(Ab::TAG_TEAM)
+        .until_effect(lina, Ef::TUSK_TAG_TEAM);
+    let m_tt = s.checkpoint();
+    s.unit(creep).attack(lina).until_damage_on(lina).stop();
+    s.observe_damage_since(m_tt, lina)
+        .by_attack()
+        .assert_in(Interval::data(
+            "allied melee creep hit under Tag Team still deals plain creep damage (11..=16)",
+            11..=16,
+        ));
+}

@@ -494,3 +494,45 @@ fn visage_familiars_both_attack_a_nearby_enemy() {
             43..=44,
         ));
 }
+
+#[test]
+fn familiar_recall_completes_even_when_stunned_by_enemy_hero() {
+    // Live Dota 7029 & dotaoss: Familiar Recall (`visage_summon_familiars_recall`, 4s delay) is
+    // NOT cancelled by stun or hero damage (Lion Earth Spike); the Familiar still arrives near
+    // Visage after 4s.
+    let (mut s, [vis, lion]) = TestServer::arena([
+        vis_hero().level(6).learn(Ab::SUMMON_FAMILIARS, 1),
+        Seat::dire(Hero::LION)
+            .east(700)
+            .level(1)
+            .learn(Ab::EARTH_SPIKE, 1)
+            .passive()
+            .held(),
+    ])
+    .build();
+
+    s.hero(vis).cast(Ab::SUMMON_FAMILIARS).until_cast();
+    let f1 = s.summoned(vis, Ab::SUMMON_FAMILIARS, "npc_dota_visage_familiar1", 0);
+    s.unit(f1).at(arena_east(900)).hold();
+    s.advance(200.ms());
+
+    // Start 4s Recall, then stun + damage f1 with Lion's point-targeted Earth Spike at +0.6s.
+    s.unit(f1).cast(Ab::SUMMON_FAMILIARS_RECALL);
+    s.advance(600.ms());
+    s.hero(lion)
+        .cast_on(Ab::EARTH_SPIKE, arena_east(900))
+        .until_cast();
+    s.advance(400.ms());
+    // Control: Earth Spike actually stunned f1.
+    s.observe(f1).stunned.assert_true();
+
+    // Wait past the 4s Recall window: f1 still arrives near Visage (<= 280u from ARENA_WEST).
+    s.advance(4.2.s());
+    s.observe(f1).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "Recalled Familiar still arrives near Visage after stun",
+            Fixed::ZERO..=Fixed::from_int(280),
+        ),
+    );
+}

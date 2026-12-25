@@ -273,3 +273,128 @@ fn demonic_purge_l25r_shadow_poison_deals_hit_damage_each_second() {
         248..=248,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: L25R Demonic Purge applies no Shadow Poison when Shadow Poison is unlearned on live 7029 (act effect=false, damage_taken=0); dotaoss SOFT clamps level to rank 1 (effect=true, damage_taken=36)"]
+fn demonic_purge_l25r_applies_no_shadow_poison_when_shadow_poison_is_unlearned() {
+    // Live Dota 7029: L25R (`special_bonus_unique_shadow_demon_purge_poison`) applies Shadow Poison
+    // stacks during Demonic Purge ONLY if Shadow Poison is learned (level >= 1). When Shadow Poison
+    // is level 0, Demonic Purge applies 0 Shadow Poison stacks and deals only Purge's 550 end damage.
+    let (mut s, [sd, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_DEMON)
+            .level(25)
+            .skills(&[(Ab::DEMONIC_PURGE, 3)])
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<4>())
+            .talent(TalentSlot::of::<7>())
+            .item("item_energy_booster"),
+        Seat::dire(HeroId::LINA).level(1).east(350).items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+        ]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: Shadow Poison is unlearned (level 0) and Purge applies its slow debuff normally.
+    s.observe(sd).ability(Ab::SHADOW_POISON).level.assert_eq(0);
+    let mk = s.checkpoint();
+    s.hero(sd).cast_on(Ab::DEMONIC_PURGE, foe).until_cast();
+    s.advance(1.5.s());
+    s.observe(foe)
+        .has_effect(Ef::SHADOW_DEMON_PURGE_SLOW)
+        .assert_true();
+    // Probe: no Shadow Poison applied when Shadow Poison is level 0.
+    s.observe(foe)
+        .has_effect(Ef::SHADOW_DEMON_SHADOW_POISON)
+        .assert_false();
+    s.observe_damage_since(mk, foe).assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Aether Lens extends Shadow Poison wave travel distance from 1500u to 1700u on live 7029 (act effect=true at 1850u); dotaoss SOFT hardcodes 1500u travel (effect=false)"]
+fn shadow_poison_wave_travel_distance_extends_with_aether_lens() {
+    // Live Dota 7029: Shadow Poison's base wave travel distance is 1500u (+200 radius +24 hull =
+    // 1724u max reach). Aether Lens (+200 cast range) extends travel distance to 1700u (+200 +24 =
+    // 1924u), hitting an enemy at 1850u without moving.
+    let (mut s, [sd, near_foe, far_foe]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_DEMON)
+            .level(7)
+            .learn(Ab::SHADOW_POISON, 4)
+            .item("item_energy_booster"),
+        Seat::dire(HeroId::LINA).level(1).east(1650),
+        Seat::dire(HeroId::LINA).level(1).east(1850),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: aiming at east(500) keeps SD at ARENA_WEST; bare wave hits near_foe (1650u <= 1724u)
+    // and misses far_foe (1850u > 1724u).
+    s.hero(sd)
+        .cast_on(Ab::SHADOW_POISON, arena_east(500))
+        .until_cast();
+    s.advance(2.2.s());
+    s.observe(near_foe)
+        .has_effect(Ef::SHADOW_DEMON_SHADOW_POISON)
+        .assert_true();
+    s.observe(far_foe)
+        .has_effect(Ef::SHADOW_DEMON_SHADOW_POISON)
+        .assert_false();
+
+    // Probe: with Aether Lens (+200 -> 1700u travel, 1924u reach), wave reaches far_foe at 1850u!
+    s.hero(sd).item("item_aether_lens").refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(sd)
+        .cast_on(Ab::SHADOW_POISON, arena_east(500))
+        .until_cast();
+    s.advance(2.4.s());
+    s.observe(far_foe)
+        .has_effect(Ef::SHADOW_DEMON_SHADOW_POISON)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: acquiring Scepter while Demonic Purge is on regular CD grants 1 ready charge with 0s CD on live 7029 (act charges=1, cd=0s); dotaoss SOFT reports charges=2, cd=57.767s"]
+fn scepter_demonic_purge_acquired_on_cooldown_grants_one_ready_charge() {
+    // Live Dota 7029: casting Demonic Purge (60s CD), waiting 2s, then acquiring Aghanim's
+    // Scepter immediately grants 1 ready charge (0s cooldown) while recharging the 2nd charge.
+    let (mut s, [sd, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_DEMON)
+            .level(18)
+            .learn(Ab::DEMONIC_PURGE, 3)
+            .item("item_energy_booster"),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(400)
+            .items(["item_vitality_booster"; 3]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: bare R3 Demonic Purge enters its 60s cooldown on cast.
+    s.hero(sd).cast_on(Ab::DEMONIC_PURGE, foe).until_cast();
+    s.observe(sd)
+        .ability(Ab::DEMONIC_PURGE)
+        .cooldown
+        .assert_in(Interval::data(
+            "R3 Demonic Purge 60s CD",
+            59.5.s()..=60.05.s(),
+        ));
+
+    s.advance(2.s());
+    s.hero(sd).item("item_ultimate_scepter");
+    s.advance(200.ms());
+    s.observe(sd)
+        .ability(Ab::DEMONIC_PURGE)
+        .charges
+        .assert_eq(1);
+    s.observe(sd)
+        .ability(Ab::DEMONIC_PURGE)
+        .cooldown
+        .assert_eq(Duration::ZERO);
+}

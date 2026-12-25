@@ -177,3 +177,52 @@ fn menace_debuff_is_basic_dispellable() {
         286..=286,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Shadow Demon Menace innate applies before the attacking hit resolves on live 7029 (act 1st hit=744 vs Break control 710); dotaoss SOFT applies post-hit (1st hit=709)"]
+fn menace_first_attack_amplifies_its_own_hit() {
+    // Live Dota 7029: check whether Shadow Demon's Menace innate (+4.9%/stack at L30) applies
+    // before the attacking hit resolves (amplifying hit 1 from ~708 to ~743) or only after hit 1.
+    let (mut s, [sd, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_DEMON)
+            .level(30)
+            .items(["item_rapier", "item_rapier"]),
+        Seat::dire(HeroId::LINA).level(1).east(300).items([
+            "item_heart",
+            "item_heart",
+            "item_heart",
+        ]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: under Break, Menace does not apply -> 1st hit deals base ~708 (698..=718).
+    s.hero(foe).control(sd, ControlKind::Break, 3.s());
+    s.advance(100.ms());
+    let mk_ctrl = s.checkpoint();
+    s.hero(sd).attack(foe).until_hit_on(foe);
+    s.hero(sd).stop();
+    s.observe_damage_since(mk_ctrl, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control: L30 SD + 2x Rapier under Break deals ~708 on 1st hit",
+            698..=718,
+        ));
+    s.wait_status_end(sd, StatusFlags::BROKEN);
+
+    // Probe: unbroken 1st attack with Menace (+4.9% at L30) -> ~743 if pre-hit, ~708 if post-hit.
+    s.advance(100.ms());
+    let mk_probe = s.checkpoint();
+    s.hero(sd).attack(foe).until_hit_on(foe);
+    s.hero(sd).stop();
+    s.observe(foe)
+        .has_effect(Ef::SHADOW_DEMON_MENACE)
+        .assert_true();
+    s.observe_damage_since(mk_probe, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Probe: unbroken 1st attack amplifies itself by +4.9% Menace (~743)",
+            730..=756,
+        ));
+}

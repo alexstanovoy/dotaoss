@@ -4,6 +4,7 @@
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId};
 use dotaoss_testkit::{Seat, SeatHandle, TestServer};
 
+mod dotaoss_only;
 mod interactions;
 mod legacy_non_vscript;
 mod metamorphosis_zeal_wave;

@@ -861,4 +861,5 @@ fn slardar_status_resist_cast_range_and_silence_no_mana_guards() {
         .assert_eq(0.s());
 }
 
+mod dotaoss_only;
 mod legacy_non_vscript;

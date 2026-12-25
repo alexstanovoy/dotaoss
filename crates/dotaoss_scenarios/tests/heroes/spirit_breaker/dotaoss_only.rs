@@ -1,6 +1,6 @@
 //! What a player sees of Spirit Breaker's effects, as `FindAllModifiers` lists it on Dota 7.42a build 7029.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Ticks};
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
@@ -81,4 +81,40 @@ fn empowering_haste_icon_counts_its_speed() {
         before.to_int() * 108 / 100
     );
     assert_eq!(s.view(breaker).effect_stacks(Ef::BULL_RUSH), Some(8));
+}
+
+/// Live Dota 7029: while Charge of Darkness pauses Empowering Haste (`modifier_spirit_breaker_bull_rush`),
+/// its total duration stays fixed at `<= 2.00 s` (`60` ticks) rather than growing each tick.
+#[test]
+#[ignore = "pv3 RED: Charge of Darkness pauses BULL_RUSH via prolong(1) per tick, inflating ticks_total (live GetDuration <= 2.00s = 60 ticks; dotaoss Ticks(106) after 1.5s Charge)"]
+fn empowering_haste_duration_does_not_grow_during_charge_of_darkness() {
+    let (mut s, [breaker, near_foe, far_foe]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(18)
+            .learn(Ab::CHARGE_OF_DARKNESS, 4)
+            .item("item_abyssal_blade"),
+        Seat::dire(HeroId::AXE).east(120).level(15),
+        Seat::dire(HeroId::LION).east(3000).level(15),
+    ])
+    .passive()
+    .build();
+
+    s.hero(breaker)
+        .use_item_on("item_abyssal_blade", near_foe)
+        .until_effect(breaker, Ef::BULL_RUSH);
+    // Control: before Charge, BULL_RUSH has a 2.0 s (60-tick) total duration.
+    assert_eq!(
+        s.view(breaker).effect(Ef::BULL_RUSH).unwrap().ticks_total,
+        Some(Ticks::new(60))
+    );
+
+    s.hero(breaker)
+        .cast_on(Ab::CHARGE_OF_DARKNESS, far_foe)
+        .until_effect(breaker, Ef::CHARGE_OF_DARKNESS);
+    s.advance(1.5.s());
+    s.observe(breaker)
+        .has_effect(Ef::CHARGE_OF_DARKNESS)
+        .assert_true();
+    let row = s.view(breaker).effect(Ef::BULL_RUSH).unwrap();
+    assert_eq!(row.ticks_total, Some(Ticks::new(60)));
 }

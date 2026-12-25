@@ -188,3 +188,63 @@ fn templar_assassin_refraction_during_tp_scroll_completes_tp_and_defers_cast() {
             13.2.s()..=13.4.s(),
         ));
 }
+
+#[test]
+fn shard_refraction_works_while_stunned_but_blocked_by_silence_and_hex() {
+    // Live Dota 7029: Aghanim's Shard lets Templar Assassin cast Refraction while Stunned
+    // (Earth Spike), while Silence (Orchid) and Hex (Scythe of Vyse) still prevent casting it.
+    let (mut s, [ta, foe]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(7)
+            .learn(Ab::REFRACTION, 4)
+            .shard(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .learn(Ab::EARTH_SPIKE, 1)
+            .items(["item_orchid", "item_sheepstick"]),
+    ])
+    .passive()
+    .build();
+
+    // Shard Refraction while Stunned succeeds in both engines.
+    s.hero(foe).cast_on(Ab::EARTH_SPIKE, ta).until_cast();
+    s.wait_for_status(ta, dotaoss_proto::StatusFlags::STUNNED, 1.s());
+    s.hero(ta).try_cast(Ab::REFRACTION).allow_rejected();
+    s.advance(100.ms());
+    s.observe(ta)
+        .has_effect(Ef::REFRACTION_ABSORB)
+        .assert_true();
+
+    // Wait out stun and Refraction, then verify Silence (Orchid) blocks Shard Refraction.
+    s.advance(2.5.s());
+    s.hero(ta).refresh_hero(true, true);
+    s.hero(ta).at(ARENA_WEST).stop();
+    s.advance(17.5.s());
+    s.hero(ta).refresh_hero(true, true);
+    s.observe(ta)
+        .has_effect(Ef::REFRACTION_ABSORB)
+        .assert_false();
+
+    s.hero(foe).use_item_on("item_orchid", ta).until_cast();
+    s.advance(100.ms());
+    s.observe(ta).silenced.assert_true();
+    s.hero(ta).try_cast(Ab::REFRACTION).allow_rejected();
+    s.advance(100.ms());
+    s.observe(ta)
+        .has_effect(Ef::REFRACTION_ABSORB)
+        .assert_false();
+
+    // Wait out Orchid, then verify Hex (Scythe of Vyse) blocks Shard Refraction.
+    s.advance(6.s());
+    s.hero(ta).refresh_hero(true, true);
+    s.observe(ta).silenced.assert_false();
+
+    s.hero(foe).use_item_on("item_sheepstick", ta).until_cast();
+    s.advance(100.ms());
+    s.observe(ta).silenced.assert_true();
+    s.hero(ta).try_cast(Ab::REFRACTION).allow_rejected();
+    s.advance(100.ms());
+    s.observe(ta)
+        .has_effect(Ef::REFRACTION_ABSORB)
+        .assert_false();
+}

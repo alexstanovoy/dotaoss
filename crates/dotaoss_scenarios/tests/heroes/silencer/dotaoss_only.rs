@@ -76,3 +76,80 @@ fn stolen_intelligence_is_one_icon_with_a_count() {
         [(Some(1200), Some(10))]
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: permanent Brain Drain loss on its victim uses an invented effect name: live \
+            Dota 7029 puts modifier_silencer_brain_drain_permanent_debuff on the victim, \
+            dotaoss puts modifier_silencer_brain_drain_loss"]
+fn brain_drain_permanent_loss_goes_by_its_dota_name() {
+    let (mut s, [silencer, victim]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER).level(6),
+        Seat::dire(HeroId::LION).east(300),
+    ])
+    .passive()
+    .build();
+    s.set_hp(victim, 10);
+    s.hero(silencer)
+        .attack(victim)
+        .until_death_of(victim)
+        .hold();
+    s.advance(15.s()); // wait for L1 Lion to respawn so his standing UnitView is projected
+    // Control: Brain Drain stole permanent INT onto Silencer.
+    assert!(
+        s.view(silencer)
+            .effects
+            .iter()
+            .any(|row| row.id == Ef::BRAIN_DRAIN_GAIN && row.stacks == Some(1)),
+        "control: Silencer gained 1 permanent Brain Drain stack"
+    );
+    let victim_keys: Vec<&'static str> = s
+        .view(victim)
+        .effects
+        .iter()
+        .filter_map(|row| row.id.key())
+        .collect();
+    assert!(
+        victim_keys.contains(&"modifier_silencer_brain_drain_permanent_debuff"),
+        "expected modifier_silencer_brain_drain_permanent_debuff on victim, got {victim_keys:?}"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Last Word's told reach leaves out Aether Lens: live Dota 7029 reads 1100, \
+            dotaoss reads 900"]
+fn last_word_reach_includes_an_aether_lens() {
+    let reach = |sil: Seat| {
+        let (s, [sil, _]) = TestServer::arena([
+            sil.level(7).learn(Ab::LAST_WORD, 4),
+            Seat::dire(HeroId::SVEN).east(900),
+        ])
+        .passive()
+        .build();
+        s.view(sil).ability_range(Ab::LAST_WORD)
+    };
+    assert_eq!(reach(Seat::rad(HeroId::SILENCER)), 900);
+    assert_eq!(
+        reach(Seat::rad(HeroId::SILENCER).item("item_aether_lens")),
+        1100
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Glaives of Wisdom's told reach leaves out Dragon Lance: live Dota 7029 reads \
+            730 (600 + 130, unaffected by Aether Lens), dotaoss reads 600"]
+fn glaives_of_wisdom_reach_includes_dragon_lance() {
+    let reach = |sil: Seat| {
+        let (s, [sil, _]) = TestServer::arena([
+            sil.level(7).learn(Ab::GLAIVES_OF_WISDOM, 4),
+            Seat::dire(HeroId::SVEN).east(900),
+        ])
+        .passive()
+        .build();
+        s.view(sil).ability_range(Ab::GLAIVES_OF_WISDOM)
+    };
+    assert_eq!(reach(Seat::rad(HeroId::SILENCER)), 600);
+    assert_eq!(
+        reach(Seat::rad(HeroId::SILENCER).item("item_dragon_lance")),
+        730
+    );
+}

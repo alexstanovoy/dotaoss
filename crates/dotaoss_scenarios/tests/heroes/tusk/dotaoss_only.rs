@@ -61,3 +61,45 @@ fn tag_team_counts_down_on_tusk_himself() {
         Some(180)
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Ice Shards L25 pocket slow uses an invented key (live 7029 modifier_tusk_frozen_sigil, dotaoss modifier_tusk_ice_shards_slow)"]
+fn ice_shards_l25_pocket_slow_has_the_name_of_dota() {
+    let (mut s, [tusk, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::TUSK)
+            .level(25)
+            .learn(Ab::ICE_SHARDS, 4)
+            .talent("special_bonus_unique_tusk_shard_dps"),
+        Seat::dire(HeroId::PUDGE)
+            .east(300)
+            .items(["item_vitality_booster", "item_vitality_booster"]),
+    ])
+    .passive()
+    .build();
+    s.hero(tusk)
+        .cast_on(Ab::ICE_SHARDS, dotaoss_testkit::arena_east(450))
+        .until_damage_on(pudge);
+    s.advance(500.ms());
+    // Control: the L25R slow is on Pudge and halves his movement speed to 140.
+    assert_eq!(s.view(pudge).move_speed, dotaoss_proto::fixed!(140));
+    let key = s
+        .view(pudge)
+        .effect_from(Inflictor::Ability(Ab::ICE_SHARDS))
+        .and_then(|e| e.id.key());
+    assert_eq!(key, Some("modifier_tusk_frozen_sigil"));
+}
+
+#[test]
+#[ignore = "pv3 RED: Snowball lays no modifier on its target on the client (live 7029 modifier_tusk_snowball_target + modifier_tusk_snowball_visible d=6.00, dotaoss none)"]
+fn snowball_marks_its_target_on_the_client() {
+    let (mut s, [tusk, pudge]) = tusk_and_pudge(600);
+    s.hero(tusk).cast_on(Ab::SNOWBALL, pudge).until_cast();
+    s.advance(300.ms());
+    let snowball = Inflictor::Ability(Ab::SNOWBALL);
+    // Control: Tusk himself carries the Snowball movement effect.
+    assert!(s.view(tusk).has_effect_from(snowball));
+    assert!(
+        s.view(pudge).has_effect_from(snowball),
+        "live puts modifier_tusk_snowball_target on the Snowball target"
+    );
+}

@@ -7,6 +7,7 @@ pub(super) fn fx(n: i32) -> Fixed {
 }
 
 mod dispersion;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod shadow_step_haunt_reality;
 mod spectral_dagger;

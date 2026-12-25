@@ -316,3 +316,51 @@ fn wave_of_terror_kaya_drop_mid_flight_uses_current_spell_amp() {
             81..=86,
         ));
 }
+
+#[test]
+fn wave_of_terror_reduces_base_attack_damage_only_not_bonus_damage() {
+    // L15 Pudge bare avg dmg = 197 (2x Heart); with Sacred Relic (+55 bonus dmg) = 252.
+    // R4 Wave of Terror (-25%):
+    // - Control bare Pudge: 197 - 25% of 197 (49) = 148.
+    // - Sacred Relic Pudge: 252 - 49 = 203 (not 252 * 0.75 = 189).
+    let (mut s, [vs, bare, relic]) = TestServer::arena([
+        Seat::rad(HeroId::VENGEFUL_SPIRIT)
+            .level(10)
+            .learn(Ab::WAVE_OF_TERROR, 4)
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(300)
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(450)
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .item("item_relic")
+            .passive(),
+    ])
+    .build();
+
+    s.observe(bare)
+        .attack_damage
+        .assert_in(Interval::data("L15 Pudge bare avg dmg (197)", 195..=199));
+    s.observe(relic).attack_damage.assert_in(Interval::data(
+        "L15 Pudge + Sacred Relic avg dmg (252)",
+        250..=254,
+    ));
+
+    s.hero(vs)
+        .cast_on(Ab::WAVE_OF_TERROR, arena_east(450))
+        .until_effect(relic, Ef::WAVE_OF_TERROR);
+    // Control: bare Pudge loses 25% of his base damage (~148).
+    s.observe(bare).attack_damage.assert_in(Interval::data(
+        "Control: bare Pudge after -25% Wave (~148)",
+        146..=150,
+    ));
+    // Sacred Relic's +55 bonus damage is untouched: 252 - 49 = 203 (not 189).
+    s.observe(relic).attack_damage.assert_in(Interval::data(
+        "Sacred Relic Pudge after -25% base-only Wave (~203)",
+        201..=205,
+    ));
+}

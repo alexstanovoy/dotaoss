@@ -367,3 +367,104 @@ fn warlock_golem_permanent_immolation_ticks_every_half_second() {
             .assert_in(Interval::data("one or two beats of 15", 15..=30));
     }
 }
+
+#[test]
+fn warlock_upheaval_l15r_ally_attack_speed_scales_with_gleipnir() {
+    // R4 Upheaval radius = 650 (+60 Gleipnir = 710).
+    // With Gleipnir, allies at 300u and 680u both receive `modifier_warlock_upheaval_ally`, while
+    // an ally outside the widened radius (780u) does not.
+    let (mut s, [warlock, ally_in, ally_edge, ally_out, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(15)
+            .learn(Ab::UPHEAVAL, 4)
+            .talent(TalentSlot::of::<3>())
+            .item("item_gungir"),
+        Seat::rad(HeroId::AXE).east(300),
+        Seat::rad(HeroId::AXE).east(680),
+        Seat::rad(HeroId::AXE).east(780),
+        Seat::dire(HeroId::SVEN).east(1400),
+    ])
+    .passive()
+    .build();
+
+    s.hero(warlock)
+        .cast_on(Ab::UPHEAVAL, ARENA_WEST)
+        .until_cast();
+    s.advance(1.2.s());
+    s.observe(ally_in)
+        .has_effect(Ef::UPHEAVAL_ALLY)
+        .assert_true();
+    s.observe(ally_edge)
+        .has_effect(Ef::UPHEAVAL_ALLY)
+        .assert_true();
+    s.observe(ally_out)
+        .has_effect(Ef::UPHEAVAL_ALLY)
+        .assert_false();
+}
+
+#[test]
+fn warlock_golem_slow_resistance_reduces_rot_slow_by_60_percent() {
+    // KV `warlock_rain_of_chaos`: `bonus_slow_resistance = 60`.
+    // R3 Golem base move speed is 360; Pudge R4 Rot (-32% slow) is cut by 60% slow resistance to
+    // -12.8% (360 * 0.872 = 313.92 MS).
+    let (mut s, [warlock, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(18)
+            .learn(Ab::CHAOTIC_OFFERING, 3),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .level(7)
+            .learn(Ab::ROT, 4)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(250))
+        .until_cast();
+    s.advance(1.6.s());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).hold();
+    // Control: un-slowed R3 Golem moves at 360.
+    s.observe(golem).move_speed.assert_eq(fx(360));
+
+    s.hero(pudge).cast(Ab::ROT);
+    s.advance(200.ms());
+    s.observe(golem).move_speed.assert_in(Interval::data(
+        "R3 Golem 60% slow resist vs R4 Rot (-32% * 0.4 = -12.8% -> 313.92 MS)",
+        Fixed::from_int(310)..=Fixed::from_int(318),
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: L25R death golem with Scepter spawns weakened; live 7029 attack_damage=200 (control max_hp=3000), dotaoss 160"]
+fn warlock_l25r_golem_on_death_with_scepter_spawns_full_strength_golem() {
+    // Positive control: R3 death Golem has 3000 max HP.
+    // Failing contract: dying with L25R (`golem_on_death`) while holding Aghanim's Scepter spawns
+    // ONE full-strength Golem (avg 200 dmg, min 190) on live Dota 7029, whereas dotaoss spawns a
+    // Scepter-weakened Golem (avg 160 dmg, min 155).
+    let (mut s, [warlock, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(25)
+            .learn(Ab::CHAOTIC_OFFERING, 3)
+            .talent(TalentSlot::of::<7>())
+            .item("item_ultimate_scepter"),
+        Seat::dire(HeroId::AXE).east(600).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.set_hp(warlock, 100);
+    s.hero(foe)
+        .damage_on(warlock, 500, dotaoss_proto::DamageKind::Pure);
+    s.advance(0.6.s());
+    s.observe(warlock).alive.assert_false();
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    // Control: R3 death golem has 3000 max HP in both engines.
+    s.observe(golem).max_hp.assert_eq(3000);
+    s.observe(golem).attack_damage.assert_in(Interval::data(
+        "L25R death golem with Scepter has full R3 damage (190..210, avg 200), not Scepter 160",
+        195..=205,
+    ));
+}

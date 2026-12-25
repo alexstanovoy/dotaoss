@@ -276,3 +276,168 @@ fn pounce_leash_breaks_a_teleport() {
         Interval::data("where she stood", fx(0)..=fx(50)),
     );
 }
+
+/// Live Dota 7029: Pounce ignores enemy illusions completely, leaping straight through an enemy
+/// Terrorblade Conjure Image illusion to land the full 700 u without latching or leashing it.
+#[test]
+#[ignore = "pv3 RED: Pounce latches onto enemy illusions when no real hero is in path (live Dota 7029: illusion leash false, Slark dist to east(700) = 0; dotaoss: illusion leash true, Slark stops at east(124.4), dist 575)"]
+fn pounce_passes_through_enemy_illusions_without_latching() {
+    let (mut s, [slark, tb]) = TestServer::arena([
+        Seat::rad(HeroId::SLARK)
+            .level(7)
+            .learn(Ab::POUNCE, 4)
+            .facing(arena_east(700)),
+        Seat::dire(HeroId::TERRORBLADE)
+            .east(1200)
+            .level(7)
+            .learn(Ab::CONJURE_IMAGE, 4),
+    ])
+    .passive()
+    .build();
+    s.hero(tb).cast(Ab::CONJURE_IMAGE).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(tb, 0);
+    s.unit(ill).at(arena_east(250)).hold();
+    s.advance(100.ms());
+
+    // Control: the enemy illusion stands squarely in Slark's eastward Pounce path.
+    s.observe(ill).pos.assert_eq(arena_east(250));
+    s.hero(slark).cast(Ab::POUNCE).until_cast();
+    s.advance(1.0.s());
+
+    s.observe(ill).has_effect(Ef::POUNCE_LEASH).assert_false();
+    s.observe(slark).pos.assert_within(
+        arena_east(700),
+        Interval::data(
+            "Slark leaps full 700 u past the enemy illusion",
+            fx(0)..=fx(45),
+        ),
+    );
+}
+
+/// Live Dota 7029: hitting Slark with Lion Hex mid-Pounce does not interrupt the leap; Slark
+/// finishes the full 700 u leap while Hexed.
+#[test]
+fn pounce_leap_finishes_full_distance_when_hexed_mid_air() {
+    let (mut s, [slark, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SLARK)
+            .level(7)
+            .learn(Ab::POUNCE, 4)
+            .facing(arena_east(700)),
+        Seat::dire(HeroId::LION)
+            .offset(300, 350)
+            .level(7)
+            .learn(Ab::HEX, 4),
+    ])
+    .passive()
+    .build();
+
+    s.hero(slark).cast(Ab::POUNCE).until_cast();
+    s.advance(150.ms());
+    // Control: Slark has already started leaping east (~140 u).
+    s.observe(slark).pos.assert_outside(ARENA_WEST, fx(80));
+    s.hero(lion).cast_on(Ab::HEX, slark).until_cast();
+    s.advance(0.8.s());
+
+    s.observe(slark).hexed.assert_true();
+    // Both live Dota 7029 and dotaoss let Slark finish the full 700 u Pounce leap while Hexed.
+    s.observe(slark).pos.assert_within(
+        arena_east(700),
+        Interval::data(
+            "Hex does not interrupt Pounce mid-leap (Slark lands 700 u east)",
+            fx(0)..=fx(45),
+        ),
+    );
+}
+
+/// Live Dota 7029: hitting Slark with a Root (Crystal Maiden Frostbite) mid-Pounce does not
+/// interrupt the leap; Slark finishes the full 700 u jump while rooted.
+#[test]
+fn pounce_leap_finishes_full_distance_when_rooted_mid_air() {
+    let (mut s, [slark, cm]) = TestServer::arena([
+        Seat::rad(HeroId::SLARK)
+            .level(7)
+            .learn(Ab::POUNCE, 4)
+            .facing(arena_east(700)),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .offset(250, 350)
+            .level(7)
+            .learn(Ab::FROSTBITE, 4),
+    ])
+    .passive()
+    .build();
+
+    s.hero(slark).cast(Ab::POUNCE).until_cast();
+    s.advance(100.ms());
+    // Control: Slark has already started leaping east (~93 u).
+    s.observe(slark).pos.assert_outside(ARENA_WEST, fx(50));
+    s.hero(cm).cast_on(Ab::FROSTBITE, slark).until_cast();
+    s.advance(0.9.s());
+
+    s.observe(slark).rooted.assert_true();
+    s.observe(slark).pos.assert_within(
+        arena_east(700),
+        Interval::data(
+            "Frostbite root does not interrupt Pounce mid-leap (Slark lands 700 u east)",
+            fx(0)..=fx(45),
+        ),
+    );
+}
+
+/// Live Dota 7029: an ally casting Force Staff on a Pounce-leashed hero does not break the leash
+/// or push the hero out of the 400 u leash radius.
+#[test]
+fn ally_force_staff_does_not_push_a_pounce_leashed_hero_out_of_leash() {
+    let (mut s, [slark, sven, ally]) = TestServer::arena([
+        Seat::rad(HeroId::SLARK)
+            .level(7)
+            .learn(Ab::POUNCE, 4)
+            .facing(arena_east(300)),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .item(ItemId::HEART)
+            .facing(arena_east(1200)),
+        Seat::dire(HeroId::LION)
+            .offset(300, 260)
+            .item(ItemId::FORCE_STAFF),
+    ])
+    .passive()
+    .build();
+
+    s.hero(slark).cast(Ab::POUNCE).until_cast();
+    s.advance(0.55.s());
+    s.hero(slark).hold();
+    // Control: Sven is leashed by Pounce at east(300) in both engines.
+    s.observe(sven).has_effect(Ef::POUNCE_LEASH).assert_true();
+
+    s.hero(ally)
+        .try_use_item_on(ItemId::FORCE_STAFF, sven)
+        .allow_rejected();
+    s.advance(0.6.s());
+    // Live keeps Sven leashed and does not push him 600 u east out of the leash.
+    s.observe(sven).has_effect(Ef::POUNCE_LEASH).assert_true();
+    s.observe(sven).pos.assert_within(
+        arena_east(300),
+        Interval::data(
+            "Ally Force Staff does not push Sven out of Pounce Leash",
+            fx(0)..=fx(120),
+        ),
+    );
+}
+
+/// Live Dota 7029: Aghanim's Scepter overrides Pounce's charge restore time to 12 s even at rank 1
+/// (whose base non-Scepter cooldown is 24 s).
+#[test]
+fn pounce_scepter_rank_one_charge_restores_in_twelve_seconds() {
+    let (mut s, [slark, _sven]) = slark_passive_vs(6, &[(Ab::POUNCE, 1)], HeroId::SVEN, 1400);
+    s.hero(slark).scepter();
+    s.settle_charge_pool();
+    s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(2);
+
+    s.hero(slark).cast(Ab::POUNCE).until_cast();
+    s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(1);
+    s.advance(10.5.s());
+    s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(1);
+    s.advance(2.5.s()); // 13.0 s > 12.0 s Scepter restore (< 24 s base R1 CD)
+    s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(2);
+}

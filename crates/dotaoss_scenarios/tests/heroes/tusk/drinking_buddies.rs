@@ -197,3 +197,35 @@ fn drinking_buddies_rejects_self_cast() {
         .try_cast_on(Ab::DRINKING_BUDDIES, t)
         .expect_any_rejected();
 }
+
+#[test]
+#[ignore = "pv3 RED: Drinking Buddies uses untimed PushPhase::Ground so an ally walking away stays stuck fighting the pull (live 7029 pos_dist=40.7 from east(750), dotaoss pos=(13498.8,4998.1) dist=499)"]
+fn drinking_buddies_pull_ends_after_its_duration_when_ally_walks_away() {
+    // At 270u separation (> 250u min_distance), Drinking Buddies pulls for 0.2s (~87u each)
+    // and then releases the ally to walk freely at +30% MS (Sven 325 -> 422.5 u/s).
+    let (mut s, [t, ally, _foe]) = arena_passive([
+        me().level(11).shard(),
+        Seat::rad(Hero::SVEN).at(arena_east(270)).passive(),
+        target_pudge(1600),
+    ]);
+    s.hero(t)
+        .cast_on(Ab::DRINKING_BUDDIES, ally)
+        .until_effect(ally, Ef::TUSK_DRINKING_BUDDIES_BUFF);
+    // Order ally to walk east away from Tusk right as the pull begins.
+    s.hero(ally).move_to(arena_east(2000));
+    s.advance(1.5.s());
+    // Control: Drinking Buddies buff is still active on Sven.
+    s.observe(ally)
+        .has_effect(Ef::TUSK_DRINKING_BUDDIES_BUFF)
+        .assert_true();
+    // Subject: after the 0.2s pull ends, Sven walks ~1.3s at 422.5 u/s (~550u past his pulled spot
+    // ~180..220 -> ~700..=850 east of Tusk's start). If the untimed ground push stays stuck fighting
+    // his walk speed, he barely moves east of his start!
+    s.observe(ally).pos.assert_within(
+        arena_east(750),
+        Interval::data(
+            "Sven finishes 0.2s pull then walks ~1.3s east at 422.5 u/s",
+            fixed!(0)..=fixed!(180),
+        ),
+    );
+}

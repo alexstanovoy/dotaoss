@@ -1017,3 +1017,66 @@ fn shadow_shaman_scepter_shackles_can_target_allied_hero() {
         .has_effect(EffectId::SHADOW_SHAMAN_SHACKLES)
         .assert_true();
 }
+
+#[test]
+fn shadow_shaman_shackles_status_resistance_shortens_channel_and_damage() {
+    // Shackles L4: 4.2s duration, 280 total magic damage. Against Sange & Yasha (20% status
+    // resistance), live Dota 7029 shortens the bind & channel to ~3.36s and deals proportionally
+    // less damage (~164 vs ~204 control).
+    let (mut s, [ss1, ss2, ctrl, sny]) = arena_passive([
+        me().level(12).skills(&[(Ab::SHACKLES, 4)]),
+        Seat::rad(Hero::SHADOW_SHAMAN)
+            .offset(0, -350)
+            .level(12)
+            .skills(&[(Ab::SHACKLES, 4)]),
+        Seat::dire(Hero::AXE).east(300).item("item_heart"),
+        Seat::dire(Hero::AXE)
+            .offset(300, -350)
+            .items(["item_sange_and_yasha", "item_heart"]),
+    ]);
+    let m = s.checkpoint();
+    s.hero(ss1)
+        .cast_on(Ab::SHACKLES, ctrl)
+        .until_effect(ctrl, Ef::SHADOW_SHAMAN_SHACKLES);
+    s.hero(ss2)
+        .cast_on(Ab::SHACKLES, sny)
+        .until_effect(sny, Ef::SHADOW_SHAMAN_SHACKLES);
+    // At 3.6s: control (4.2s) is still stunned; S&Y target (~3.36s) is already free!
+    s.advance(3.6.s());
+    s.observe(ctrl).stunned.assert_true();
+    s.observe(sny).stunned.assert_false();
+    s.advance(1.2.s());
+    // Control full L4 Shackles: 280 * 0.7275 = ~204.
+    s.observe_damage_since(m, ctrl).assert_in(Interval::data(
+        "Full L4 Shackles vs 0% SR Axe = ~204",
+        195..=215,
+    ));
+    // Shortened L4 Shackles vs 20% SR S&Y Axe: ~80% of 204 = ~163 (NOT full 204!).
+    s.observe_damage_since(m, sny).assert_in(Interval::data(
+        "Shortened L4 Shackles vs 20% SR Axe deals ~80% damage (~155..175)",
+        145..=180,
+    ));
+}
+
+#[test]
+fn shadow_shaman_fowl_play_triggers_before_aegis_and_scales_with_octarine() {
+    let (mut s, [ss, _foe]) = duel(
+        me().level(1).items(["item_aegis", "item_octarine_core"]),
+        lina_at(600),
+    );
+    s.set_hp(ss, 200);
+    s.hero(ss).damage(500, Dk::Pure);
+    s.wait_effect(ss, Ef::FOWL_PLAY_CHICKEN);
+    s.advance(200.ms());
+    // Fowl Play triggers BEFORE Aegis (Aegis remains in inventory!) and Octarine Core reduces 120s CD to 96s.
+    s.observe(ss).alive.assert_true();
+    s.observe(ss).hexed.assert_true();
+    s.observe(ss).item("item_aegis").has.assert_true();
+    s.observe(ss)
+        .ability(Ab::FOWL_PLAY)
+        .cooldown
+        .assert_in(Interval::data(
+            "Octarine 20% CDR on Fowl Play: 120 * 0.8 = 96s",
+            94.0.s()..=96.5.s(),
+        ));
+}

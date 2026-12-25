@@ -19,6 +19,7 @@
 //!   L25L -0.25s channel, refreshes abilities NOT items, mid-channel cancel does not refresh,
 //!   Keen Conveyance level sync, 20s initial CD, L20L -0.5s channel, global cast under Warp Flare, Root disables.
 
+mod dotaoss_only;
 mod laser;
 mod march_turrets;
 mod rearm_keen;

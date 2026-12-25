@@ -148,3 +148,51 @@ fn spectre_dispersion_shard_boost_is_basic_dispellable() {
         .has_effect(Ef::DISPERSION_BOOST)
         .assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: Shard Dispersion truncates R1 13.5% reflection to 13%: live taken=865 foe hp=425, Rust taken=870"]
+fn dispersion_shard_active_keeps_fractional_reflection_at_odd_ranks() {
+    // Live Dota 7029: R1 Dispersion (9%) boosted +50% by Shard is 13.5% (not truncated to 13%):
+    // on 1000 Pure damage, Spectre takes 865 and reflects 135 within 350u (L1 Lion 560 -> 425 HP),
+    // whereas truncating 13.5% to 13% takes 870 and reflects 130 (L1 Lion 560 -> 430 HP).
+    let (mut s, [spec, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SPECTRE)
+            .level(15)
+            .learn(Ab::DISPERSION, 1)
+            .shard()
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(250)
+            .level(1)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: passive R1 Dispersion (9% integer) on 1000 Pure takes 910 and reflects 90 (560 -> 470 HP).
+    let m_ctrl = s.checkpoint();
+    s.hit(foe, spec, 1000, dotaoss_proto::DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m_ctrl, spec).total().assert_eq(910);
+    s.observe(foe).hp.assert_in(Interval::data(
+        "Control: L1 Lion takes 90 Pure reflection (560 -> 470)",
+        469..=472,
+    ));
+
+    // Activate Shard (+50% -> 13.5%): 1000 Pure -> 865 taken, 135 reflected (560 -> 425 HP)!
+    s.hero(spec).set_pools(100, 100);
+    s.hero(foe).set_pools(100, 100);
+    s.hero(spec)
+        .cast(Ab::DISPERSION)
+        .until_effect(spec, Ef::DISPERSION_BOOST);
+    let m_boost = s.checkpoint();
+    s.hit(foe, spec, 1000, dotaoss_proto::DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m_boost, spec).total().assert_eq(865);
+    s.observe(foe).hp.assert_in(Interval::data(
+        "Shard R1 13.5% reflects 135 Pure (560 -> 425 vs 430)",
+        424..=427,
+    ));
+}

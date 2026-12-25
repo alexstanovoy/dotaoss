@@ -197,3 +197,98 @@ fn shadow_fiend_necromastery_innate_level_1_at_spawn() {
     s.observe(sf).attack_damage.assert_eq(44);
     s.observe(sf).ability(Ab::NECROMASTERY).level.assert_eq(1);
 }
+
+#[test]
+#[ignore = "pv3 RED: killing an enemy Manta illusion grants +4 Necromastery hero souls (live act attack_damage=54 after illusion kill, 58 after real hero; dotaoss SOFT 58 and 62)"]
+fn necromastery_killing_enemy_manta_illusion_grants_no_hero_souls() {
+    let (mut s, [sf, manta_foe, real_foe]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND)
+            .level(1)
+            .item(ItemId::DAGON_5)
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(1)
+            .item(ItemId::MANTA)
+            .passive(),
+        Seat::dire(HeroId::LION).offset(350, 150).level(1).passive(),
+    ])
+    .build();
+
+    // L1 SF + Dagon 5 (+10 AGI): base avg dmg = 19 + 25 + 10 = 54 (0 souls, +1 dmg/soul at L1).
+    s.observe(sf).attack_damage.assert_eq(54);
+    s.hero(manta_foe).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let illu = s.illusion(manta_foe, 0);
+    s.unit(illu).at(arena_east(220)).hold();
+
+    // Kill the enemy Manta illusion with Dagon 5 -> check soul gain (0 or 1, NOT +4 hero souls).
+    s.hero(sf).use_item_on(ItemId::DAGON_5, illu).until_cast();
+    s.advance(150.ms());
+    s.observe(illu).alive.assert_false();
+    s.observe(sf).attack_damage.assert_in(Interval::data(
+        "Killing Manta illusion grants 0 souls (54 dmg)",
+        54..=54,
+    ));
+
+    // Positive control: killing the undisguised real enemy Lion grants +4 souls (+4 dmg -> 58).
+    s.hero(real_foe).set_vitals(Some(100), None);
+    s.hero(sf)
+        .refresh_hero(true, true)
+        .use_item_on(ItemId::DAGON_5, real_foe)
+        .until_cast();
+    s.advance(150.ms());
+    s.observe(real_foe).alive.assert_false();
+    s.observe(sf).attack_damage.assert_in(Interval::data(
+        "Control: killing real hero grants +4 souls (58 dmg)",
+        58..=58,
+    ));
+}
+
+#[test]
+fn necromastery_aegis_death_preserves_souls_and_releases_requiem() {
+    let (mut s, [sf, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND)
+            .level(18)
+            .learn(Ab::REQUIEM, 3)
+            .items([ItemId::AEGIS, ItemId::DAGON_5])
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .east(100)
+            .level(18)
+            .learn(Ab::FINGER_OF_DEATH, 3)
+            .items([ItemId::HEART, ItemId::HEART])
+            .passive(),
+    ])
+    .build();
+
+    // Gather 6 souls from lane creeps (L18: 3.4 dmg/soul -> 6 * 3.4 = +20 dmg).
+    for _ in 0..6 {
+        let c = s.spawn_demo_melee_creep(sf, Team::Dire, arena_east(200));
+        s.advance(100.ms());
+        s.hero(sf)
+            .refresh_hero(true, true)
+            .use_item_on(ItemId::DAGON_5, c)
+            .until_cast();
+        s.advance(150.ms());
+    }
+    let dmg_before = 19 + 25 + (17 * 36) / 10 + 10 + 20; // 135
+    s.observe(sf).attack_damage.assert_in(Interval::data(
+        "L18 SF + Dagon 5 + 6 souls",
+        dmg_before - 1..=dmg_before + 1,
+    ));
+
+    // Lion kills Aegis-holding SF -> check death Requiem damage & post-reincarnation souls!
+    s.hero(sf).set_vitals(Some(10), None);
+    let m = s.checkpoint();
+    s.hero(foe).cast_on(Ab::FINGER_OF_DEATH, sf).until_cast();
+    s.advance(6.0.s());
+    s.observe(sf).alive.assert_true();
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::REQUIEM)
+        .assert_eq(0);
+    s.observe(sf).attack_damage.assert_in(Interval::data(
+        "Aegis death preserves all 6 souls",
+        dmg_before - 1..=dmg_before + 1,
+    ));
+}

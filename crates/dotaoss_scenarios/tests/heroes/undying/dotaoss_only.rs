@@ -31,3 +31,58 @@ fn zombie_slow_is_told_as_the_deathstrike_slow_counter() {
         Some("modifier_undying_tombstone_zombie_deathstrike_slow_counter")
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: destroying Tombstone leaves spawned zombies alive: live 0 zombies / 0 post-death damage, Rust 73 post-death damage"]
+fn destroying_tombstone_immediately_kills_all_its_zombies() {
+    // Live Dota 7029: when Tombstone is killed early, every zombie it spawned dies immediately
+    // (`zombies_alive_after_tomb_killed == 0`, 0 further zombie damage). Lives in `dotaoss_only`
+    // because the VScript recorder does not lower unit-targeted attacks onto dynamically bound
+    // ward summons.
+    let (mut s, [und, foe]) = arena_of([
+        Seat::rad(Hero::UNDYING)
+            .level(10)
+            .learn(Ab::TOMBSTONE, 1) // 5 hero hits to kill
+            .held()
+            .no_auto_attack(),
+        dire(Hero::SVEN, 150)
+            .level(25)
+            .items([
+                Item::HEART,
+                Item::HEART,
+                dotaoss_testkit::item("item_hyperstone"),
+                dotaoss_testkit::item("item_hyperstone"),
+                dotaoss_testkit::item("item_hyperstone"),
+            ])
+            .held()
+            .no_auto_attack(),
+    ]);
+
+    let m_alive = s.checkpoint();
+    s.hero(und)
+        .cast_on(Ab::TOMBSTONE, arena_east(60))
+        .until_cast();
+    let tomb = s.wait_summons(und, Ab::TOMBSTONE, 1)[0];
+    s.advance(3.5.s());
+    // Control: while Tombstone lives, its zombies attack Sven.
+    s.observe_damage_since(m_alive, foe)
+        .total()
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Control: zombies hit Sven while Tombstone lives",
+            1..=1500,
+        ));
+
+    // Kill the 5-hit R1 Tombstone directly.
+    s.hero(foe).attack(tomb);
+    s.wait_until(4.s(), "Tombstone destroyed by Sven", |s| {
+        s.find_units(und, |u| u.id == tomb.id() && u.hp > 0)
+            .is_empty()
+    });
+    s.hero(foe).hold();
+    s.advance(100.ms());
+
+    // After Tombstone dies, zero zombies survive to hit Sven over the next 4 seconds.
+    let m_dead = s.checkpoint();
+    s.advance(4.0.s());
+    s.observe_damage_since(m_dead, foe).total().assert_eq(0);
+}

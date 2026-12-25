@@ -179,3 +179,58 @@ fn dark_pact_mid_delay_kaya_spell_amp_is_dynamic() {
         .by_ability(Ab::DARK_PACT)
         .assert_eq(240);
 }
+
+/// Live Dota 7029: Dark Pact truncates per-pulse damage on 0% MR lane creeps across ranks 1..3
+/// (`floor(75/10)*10 = 70`, `150`, `floor(225/10)*10 = 220`).
+#[test]
+fn dark_pact_rank_one_two_and_three_exact_damage_on_zero_mr_creep() {
+    use dotaoss_proto::Team;
+    use dotaoss_testkit::{arena_east, arena_offset};
+
+    let (mut s, [slark, _sven]) = slark_passive_vs(7, &[(Ab::DARK_PACT, 1)], HeroId::SVEN, 1200);
+    let c1 = s.spawn_demo_melee_creep(slark, Team::Dire, arena_east(120));
+    s.unit(c1).hold();
+    s.advance(100.ms());
+
+    let m1 = s.checkpoint();
+    s.hero(slark).cast(Ab::DARK_PACT).until_cast();
+    s.advance(2.8.s());
+    s.observe_damage_since(m1, c1)
+        .by_ability(Ab::DARK_PACT)
+        .assert_in(Interval::data(
+            "R1 Dark Pact 10 * floor(7.5) = 70 on 0% MR creep",
+            69..=71,
+        ));
+
+    let c2 = s.spawn_demo_melee_creep(slark, Team::Dire, arena_east(-120));
+    s.unit(c2).hold();
+    s.hero(slark)
+        .learn(Ab::DARK_PACT, 1)
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m2 = s.checkpoint();
+    s.hero(slark).cast(Ab::DARK_PACT).until_cast();
+    s.advance(2.8.s());
+    s.observe_damage_since(m2, c2)
+        .by_ability(Ab::DARK_PACT)
+        .assert_in(Interval::data(
+            "R2 Dark Pact 10 * 15 = 150 on 0% MR creep",
+            149..=151,
+        ));
+
+    let c3 = s.spawn_demo_melee_creep(slark, Team::Dire, arena_offset(0, 140));
+    s.unit(c3).hold();
+    s.hero(slark)
+        .learn(Ab::DARK_PACT, 1)
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m3 = s.checkpoint();
+    s.hero(slark).cast(Ab::DARK_PACT).until_cast();
+    s.advance(2.8.s());
+    s.observe_damage_since(m3, c3)
+        .by_ability(Ab::DARK_PACT)
+        .assert_in(Interval::data(
+            "R3 Dark Pact 10 * floor(22.5) = 220 on 0% MR creep",
+            219..=226,
+        ));
+}

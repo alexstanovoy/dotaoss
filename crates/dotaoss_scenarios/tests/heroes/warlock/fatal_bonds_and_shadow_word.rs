@@ -425,3 +425,51 @@ fn warlock_shadow_word_cast_again_on_its_victim_runs_beside_the_first() {
         .by_ability(Ab::SHADOW_WORD)
         .assert_in(Interval::data("eight or nine beats of 17", 136..=153));
 }
+
+#[test]
+fn warlock_fatal_bonds_cast_twice_stacks_independently() {
+    // Positive control: one R4 Fatal Bonds shares 24% of 200 Pure damage -> 48 on Sven.
+    // Failing contract: casting Fatal Bonds a second time via Refresher Orb stacks a second
+    // independent bond on live Dota 7029 -> 200 Pure on Axe shares 96 (2 * 24%) to Sven,
+    // whereas dotaoss replaces the first bond and shares only 48.
+    let (mut s, [warlock, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(10)
+            .learn(Ab::FATAL_BONDS, 4)
+            .item("item_refresher"),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .east(550)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.hero(warlock).cast_on(Ab::FATAL_BONDS, axe).until_cast();
+    // Control: single bond shares 24% of 200 Pure = 48.
+    let m1 = s.checkpoint();
+    s.hero(warlock)
+        .damage_on(axe, 200, dotaoss_proto::DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m1, sven)
+        .by_ability(Ab::FATAL_BONDS)
+        .assert_eq(48);
+
+    // Refresh and cast Fatal Bonds a second time -> two independent bonds share 2 * 48 = 96!
+    s.hero(warlock)
+        .use_item("item_refresher")
+        .until_cast()
+        .cast_on(Ab::FATAL_BONDS, axe)
+        .until_cast();
+    let m2 = s.checkpoint();
+    s.hero(warlock)
+        .damage_on(axe, 200, dotaoss_proto::DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m2, sven)
+        .by_ability(Ab::FATAL_BONDS)
+        .assert_eq(96);
+}

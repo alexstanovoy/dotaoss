@@ -238,3 +238,188 @@ fn shield_of_the_scion_mystic_flare_stack_count_probe() {
     s.observe(sky).max_mana.assert_eq(1443);
     s.observe(sky).attack_damage.assert_eq(135);
 }
+
+#[test]
+#[ignore = "pv3 RED: Shield of the Scion barrier and INT stack are removed by Basic Dispel: live barrier=true max_mana=819, Rust barrier=false"]
+fn shield_of_the_scion_survives_basic_dispel() {
+    // Live Dota 7029: both the Shield of the Scion magical barrier and its +1 INT stack are
+    // undispellable by Basic Dispel (Purge(true, false, ...)).
+    let (mut s, [sky, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SKYWRATH_MAGE)
+            .level(10)
+            .learn(Ab::ARCANE_BOLT, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(1)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // L10 Skywrath Mage: INT = 25 + 9 * 4.1 = 61.9 -> 61 -> max_mana = 75 + 61 * 12 = 807.
+    s.observe(sky).max_mana.assert_eq(807);
+    s.hero(sky).cast_on(Ab::ARCANE_BOLT, foe).until_cast();
+    s.advance(950.ms());
+    // Control: both barrier and +1 INT (+12 max_mana) are applied before dispel.
+    s.observe(sky)
+        .has_effect(Ef::SHIELD_OF_THE_SCION_BARRIER)
+        .assert_true();
+    s.observe(sky).max_mana.assert_eq(819);
+
+    // Basic dispel on Skywrath must NOT remove either the barrier or the INT bonus.
+    s.hero(sky).dispel(false, true);
+    s.advance(100.ms());
+    s.observe(sky)
+        .has_effect(Ef::SHIELD_OF_THE_SCION_BARRIER)
+        .assert_true();
+    s.observe(sky).max_mana.assert_eq(819);
+}
+
+#[test]
+#[ignore = "pv3 RED: Shield of the Scion skips procs when Pipe absorbs all spell damage: live barrier=true max_mana=831, Rust barrier=false"]
+fn shield_of_the_scion_procs_when_pipe_barrier_absorbs_all_damage() {
+    // Live Dota 7029: Shield of the Scion still grants its barrier and +1 INT stack even when
+    // Pipe of Insight's 450 magical barrier absorbs 100% of Arcane Bolt's damage (0 HP lost).
+    let (mut s, [sky, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SKYWRATH_MAGE)
+            .level(10)
+            .learn(Ab::ARCANE_BOLT, 1)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(1)
+            .items([ItemId::HEART, dotaoss_testkit::item("item_pipe")])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: unbarriered Arcane Bolt procs Scion (+12 max_mana: 807 -> 819) and barrier.
+    s.observe(sky).max_mana.assert_eq(807);
+    s.hero(sky).cast_on(Ab::ARCANE_BOLT, foe).until_cast();
+    s.advance(950.ms());
+    s.observe(sky).max_mana.assert_eq(819);
+    s.observe(sky)
+        .has_effect(Ef::SHIELD_OF_THE_SCION_BARRIER)
+        .assert_true();
+
+    // Wait out 10s barrier, pop Pipe of Insight (450 magic barrier > ~120 R1 Arcane Bolt), cast again.
+    s.advance(10.2.s());
+    s.observe(sky)
+        .has_effect(Ef::SHIELD_OF_THE_SCION_BARRIER)
+        .assert_false();
+    s.hero(sky).refresh_hero(true, true);
+    s.hero(foe)
+        .use_item(dotaoss_testkit::item("item_pipe"))
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(sky).cast_on(Ab::ARCANE_BOLT, foe).until_cast();
+    s.advance(950.ms());
+    s.observe(sky)
+        .has_effect(Ef::SHIELD_OF_THE_SCION_BARRIER)
+        .assert_true();
+    s.observe(sky).max_mana.assert_eq(831);
+}
+
+#[test]
+#[ignore = "pv3 RED: Shield of the Scion ignores enemy hero illusions: live barrier=true max_mana=831, Rust barrier=false"]
+fn shield_of_the_scion_procs_on_enemy_hero_illusions() {
+    // Live Dota 7029: hitting an enemy Manta illusion with Arcane Bolt grants Skywrath Mage both
+    // Shield of the Scion's barrier and its +1 INT stack.
+    let (mut s, [sky, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SKYWRATH_MAGE)
+            .level(10)
+            .learn(Ab::ARCANE_BOLT, 1)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .level(1)
+            .items([ItemId::MANTA, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.observe(sky).max_mana.assert_eq(807);
+    // Control: casting on the real hero procs Scion (+12 max_mana: 807 -> 819).
+    s.hero(sky).cast_on(Ab::ARCANE_BOLT, foe).until_cast();
+    s.advance(1.1.s());
+    s.observe(sky).max_mana.assert_eq(819);
+
+    // Wait out 10s barrier, pop Manta on foe, cast Arcane Bolt on the enemy Manta illusion -> procs Scion again!
+    s.advance(10.2.s());
+    s.observe(sky)
+        .has_effect(Ef::SHIELD_OF_THE_SCION_BARRIER)
+        .assert_false();
+    s.hero(foe).use_item(ItemId::MANTA).until_completed();
+    s.advance(250.ms());
+    let ill = s.illusion(foe, 0);
+    s.unit(ill).hold();
+    s.hero(sky).refresh_hero(true, true);
+    s.hero(sky).cast_on(Ab::ARCANE_BOLT, ill).until_cast();
+    s.advance(1.1.s());
+    s.observe(sky)
+        .has_effect(Ef::SHIELD_OF_THE_SCION_BARRIER)
+        .assert_true();
+    s.observe(sky).max_mana.assert_eq(831);
+}
+
+#[test]
+#[ignore = "pv3 RED: Shield of the Scion truncates fractional 16.5 barrier to 16 at L2: live 6-bolt Dagon act=183 (99 barrier), Rust 186 (96 barrier)"]
+fn shield_of_the_scion_keeps_fractional_barrier_at_even_level() {
+    // Live Dota 7029: Shield of the Scion barrier is `13.5 + 1.5 * level` (L2 = 16.5).
+    // Across 6 Arcane Bolts at L2: 6 * 16.5 = 99.0 barrier (vs 6 * 16 = 96.0 truncated).
+    // Against L1 Lion's Dagon 1 (400 Magical vs L2 Skywrath +6 INT = 35.1 INT -> ~28.5% MR -> ~286 raw),
+    // the 3-point barrier gap is directly visible in Dagon damage taken!
+    let (mut s, [sky, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SKYWRATH_MAGE)
+            .level(2)
+            .learn(Ab::ARCANE_BOLT, 1)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART, ItemId::DAGON])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: L1 Skywrath (odd level, exact integer 15.0 barrier -> 2 bolts = 30.0) isn't needed;
+    // instead measure unshielded Dagon 1 first as positive control (~288), then 6 bolts at L2!
+    s.hero(sky).set_pools(100, 100);
+    let m_bare = s.checkpoint();
+    s.hero(foe).use_item_on(ItemId::DAGON, sky).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_bare, sky)
+        .by_item(ItemId::DAGON)
+        .assert_in(Interval::data(
+            "Control: bare Dagon 1 on L2 Skywrath (~288)",
+            285..=292,
+        ));
+
+    s.hero(sky).set_pools(100, 100);
+    s.hero(foe).refresh_hero(true, true);
+    for _ in 0..6 {
+        s.hero(sky).refresh_hero(true, true);
+        s.hero(sky).cast_on(Ab::ARCANE_BOLT, foe).until_cast();
+        s.advance(1.0.s());
+    }
+    // 6 bolts at L2: live 7029 absorbs 6 * 16.5 = 99.0 barrier -> Dagon deals 183
+    // (truncating 16.5 to 16 gives 6 * 16 = 96.0 barrier -> Dagon deals 186).
+    let m_sh = s.checkpoint();
+    s.hero(foe).use_item_on(ItemId::DAGON, sky).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_sh, sky)
+        .by_item(ItemId::DAGON)
+        .assert_in(Interval::data(
+            "6 * 16.5 = 99.0 Scion barrier absorbs 3 more than truncated 96.0 (live 183 vs dotaoss 186)",
+            182..=184,
+        ));
+}

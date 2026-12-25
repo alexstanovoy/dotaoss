@@ -477,3 +477,46 @@ fn voodoo_restoration_pulses_every_330_ms_without_drift() {
     );
     assert!(gaps.iter().all(|&gap| gap == 9 || gap == 10), "{pulses:?}");
 }
+
+#[test]
+fn paralyzing_cask_bounces_onto_bkb_enemy_and_deals_reduced_magic_damage() {
+    // R4 Paralyzing Cask (100 base + 20 per bounce, 6 bounces). On live Dota 7.42a (`build 7029`),
+    // Cask bounces back and forth between a non-BKB target and an adjacent BKB target, dealing
+    // BKB-reduced (60% MR) Magical damage to the BKB hero while BKB blocks the stun.
+    let (mut s, [wd, foe, bkb_foe]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(15)
+            .learn(Ab::PARALYZING_CASK, 4),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(10)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .east(450)
+            .level(10)
+            .items(["item_black_king_bar", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
+    let mk = s.checkpoint();
+    s.hero(wd).cast_on(Ab::PARALYZING_CASK, foe).until_cast();
+    s.advance(3.5.s());
+
+    // Positive control: primary non-BKB Axe takes Cask hits.
+    s.observe_damage_since(mk, foe)
+        .by_ability(Ab::PARALYZING_CASK)
+        .assert_in(Interval::data(
+            "Non-BKB primary takes 4 Cask hits (100+140+180+220 raw * ~0.71 MR = ~456)",
+            430..=485,
+        ));
+    // BKB Axe takes 3 bounced hits (120+160+200 = 480 raw * ~0.285 BKB MR = ~138) on live 7029.
+    s.observe(bkb_foe).stunned.assert_false();
+    s.observe_damage_since(mk, bkb_foe)
+        .by_ability(Ab::PARALYZING_CASK)
+        .assert_in(Interval::data(
+            "BKB enemy receives 3 Cask bounces (480 raw through BKB MR = ~138)",
+            125..=155,
+        ));
+}

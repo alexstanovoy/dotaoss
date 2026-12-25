@@ -548,3 +548,203 @@ fn splinter_blast_linkens_lotus_and_bkb_primary_probe() {
             224..=234,
         ));
 }
+
+/// Arctic Burn lowers Winter Wyvern's attack animation point from `0.25s` to `0.10s`.
+/// Isolated from projectile speed by attacking Enchantress (R3 Untouchable `-200` AS -> minimum
+/// `20` AS) at close range (`150u`), where windup drops from `1.25s` to `0.50s` (`0.75s` faster)
+/// while projectile flight differs by only `0.09s`.
+#[test]
+fn arctic_burn_lowers_attack_point_to_point_one_seconds() {
+    let (mut s, [hero, ench]) = TestServer::arena([
+        ww().level(1).learn(Ab::ARCTIC_BURN, 1),
+        Seat::dire(HeroId::ENCHANTRESS)
+            .east(150)
+            .level(18)
+            .learn(Ab::UNTOUCHABLE, 3)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    // Pre-face Enchantress so turn time is 0.
+    s.hero(hero).face_toward(ench);
+    s.advance(300.ms());
+
+    // Control without Arctic Burn: 0.25 / 0.20 = 1.25s windup + 150/700 (0.21s) = ~1.46s.
+    // At 0.90s still winding up (0 dmg); by 1.90s the shot has landed.
+    let mk_base = s.checkpoint();
+    s.hero(hero).attack(ench);
+    s.advance(900.ms());
+    s.observe_damage_since(mk_base, ench).total().assert_eq(0);
+    s.advance(1.0.s());
+    s.hero(hero).stop();
+    s.observe_damage_since(mk_base, ench)
+        .by_attack()
+        .assert_in(Interval::data("base attack lands by 1.90s", 20..=55));
+
+    // Wait for attack backswing/cooldown to clear completely, then activate Arctic Burn.
+    s.advance(8.5.s());
+    s.hero(hero).cast(Ab::ARCTIC_BURN).until_cast();
+    s.advance(100.ms());
+
+    // With Arctic Burn (attack_point 0.10s): 0.10 / 0.20 = 0.50s windup + 150/1200 (0.125s) = ~0.625s.
+    // Live lands cleanly before 0.90s; dotaoss keeps 0.25s attack_point (~1.375s) -> 0 dmg at 0.90s!
+    let mk_burn = s.checkpoint();
+    s.hero(hero).attack(ench);
+    s.advance(900.ms());
+    s.hero(hero).stop();
+    s.observe_damage_since(mk_burn, ench)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Arctic Burn 0.10s attack_point hits within 0.90s under Untouchable",
+            20..=55,
+        ));
+}
+
+/// Splinter Blast does not shatter secondary projectiles onto invisible enemies without True Sight.
+#[test]
+#[ignore = "pv3 RED: Splinter Blast shatters onto invisible secondary enemies without True Sight (live: 0 dmg, slow=false; dotaoss: 229 dmg, slow=true)"]
+fn splinter_blast_does_not_shatter_onto_invisible_secondary_enemies() {
+    let (mut s, [hero, primary, sec_vis, sec_invis]) = TestServer::arena([
+        ww().level(7).learn(Ab::SPLINTER_BLAST, 4),
+        lina_at(450).item("item_vitality_booster"),
+        lina_at(650).item("item_vitality_booster"),
+        Seat::dire(HeroId::LINA)
+            .at(arena_offset(450, 200))
+            .items(["item_invis_sword", "item_vitality_booster"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(sec_invis).use_item("item_invis_sword").until_cast();
+    s.advance(600.ms());
+    s.observe(sec_invis).invisible.assert_true();
+
+    let mk = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::SPLINTER_BLAST, primary)
+        .until_cast();
+    s.advance(1.2.s());
+
+    // Control: visible secondary takes full R4 Splinter Blast damage and slow.
+    s.observe_damage_since(mk, sec_vis)
+        .by_ability(Ab::SPLINTER_BLAST)
+        .assert_in(Interval::data(
+            "visible secondary R4 Splinter Blast",
+            222..=236,
+        ));
+    s.observe(sec_vis)
+        .has_effect(Ef::SPLINTER_BLAST_SLOW)
+        .assert_true();
+
+    // Invisible secondary without True Sight is skipped completely.
+    s.observe_damage_since(mk, sec_invis).total().assert_eq(0);
+    s.observe(sec_invis)
+        .has_effect(Ef::SPLINTER_BLAST_SLOW)
+        .assert_false();
+}
+
+/// Splinter Blast still shatters onto nearby secondary enemies when its primary target dies while
+/// the projectile is in flight.
+#[test]
+fn splinter_blast_still_shatters_when_primary_target_dies_mid_flight() {
+    let (mut s, [hero, primary, secondary]) = TestServer::arena([
+        ww().level(7).learn(Ab::SPLINTER_BLAST, 4),
+        lina_at(1000).item("item_vitality_booster"),
+        lina_at(1150).item("item_vitality_booster"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: when primary stays alive, secondary takes full R4 Splinter Blast damage (229).
+    let mk_ctrl = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::SPLINTER_BLAST, primary)
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe_damage_since(mk_ctrl, secondary)
+        .by_ability(Ab::SPLINTER_BLAST)
+        .assert_in(Interval::data(
+            "alive primary shatters onto secondary",
+            222..=236,
+        ));
+
+    // Reset, cast again from 1000u (~1.0s flight), and kill primary mid-flight at +200ms:
+    // secondary still takes full R4 Splinter Blast damage (229) in both engines.
+    s.hero(hero).refresh_hero(true, true);
+    s.hero(secondary).refresh_hero(true, true);
+    s.advance(100.ms());
+    let mk_dead = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::SPLINTER_BLAST, primary)
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(hero)
+        .damage_on(primary, 1000, dotaoss_proto::DamageKind::Pure);
+    s.advance(1.5.s());
+    s.observe(primary).alive.assert_false();
+    s.observe_damage_since(mk_dead, secondary)
+        .by_ability(Ab::SPLINTER_BLAST)
+        .assert_in(Interval::data(
+            "dead primary mid-flight still shatters onto secondary",
+            222..=236,
+        ));
+}
+
+/// Splinter Blast can target an Ancient Black Dragon as its primary target and shatters onto
+/// nearby enemy heroes (`229` magical damage at R4).
+#[test]
+fn splinter_blast_targets_ancient_black_dragon_and_shatters_onto_neighbors() {
+    use dotaoss_core::NeutralKind;
+
+    let (mut s, [hero, foe_ctrl, neighbor]) = TestServer::arena([
+        ww().level(7).learn(Ab::SPLINTER_BLAST, 4),
+        Seat::dire(HeroId::LINA)
+            .at(arena_offset(260, 180))
+            .item("item_vitality_booster"),
+        lina_at(420).item("item_vitality_booster"),
+    ])
+    .passive()
+    .build();
+    let dragon = s.spawn_demo_neutral_at(hero, NeutralKind::BlackDragon, arena_east(260));
+    s.advance(100.ms());
+
+    // Control: casting on a normal enemy hero at the same range shatters onto neighbor (229 dmg).
+    let mk_ctrl = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::SPLINTER_BLAST, foe_ctrl)
+        .until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(mk_ctrl, neighbor)
+        .by_ability(Ab::SPLINTER_BLAST)
+        .assert_in(Interval::data(
+            "hero primary shatters onto neighbor",
+            222..=236,
+        ));
+
+    // Reset cooldown, then cast Splinter Blast directly on the Ancient Black Dragon:
+    // spends cooldown and shatters onto nearby enemy hero for full R4 damage (229).
+    s.hero(hero).refresh_hero(true, true);
+    s.hero(neighbor).refresh_hero(true, true);
+    s.advance(100.ms());
+    let mk_drag = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::SPLINTER_BLAST, dragon)
+        .until_cast();
+    s.advance(1.2.s());
+    s.observe(hero)
+        .ability(Ab::SPLINTER_BLAST)
+        .cooldown
+        .assert_in(Interval::data(
+            "R4 Splinter Blast 7s CD after cast",
+            4.5.s()..=6.2.s(),
+        ));
+    s.observe_damage_since(mk_drag, neighbor)
+        .by_ability(Ab::SPLINTER_BLAST)
+        .assert_in(Interval::data(
+            "Ancient Black Dragon primary shatters onto neighbor",
+            222..=236,
+        ));
+}

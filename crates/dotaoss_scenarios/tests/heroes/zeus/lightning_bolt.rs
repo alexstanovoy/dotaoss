@@ -306,3 +306,91 @@ fn lightning_bolt_cast_point_cancel_spends_no_mana_or_cooldown() {
         .cooldown
         .assert_eq(0.s());
 }
+
+#[test]
+#[ignore = "pv3 RED: L25R AoE Lightning Bolt snaps strike center onto one hero and misses a second hero 200u on the other side of the cast spot (live Dota 7029: dire_2=278; dotaoss SOFT: 0)"]
+fn lightning_bolt_l25_aoe_centers_on_cast_spot_without_snapping() {
+    // Cast spot at arena_east(400): Axe at arena_east(600) (+200) and Sven at arena_east(200) (-200).
+    // Both are within 325 of spot, but 400u apart (> 325 AoE if centered on one hero).
+    let (mut s, [z, axe, sven]) = arena_passive([
+        me().level(25)
+            .learn(Ab::LIGHTNING_BOLT, 4)
+            .talent("special_bonus_unique_zeus_5"),
+        target_axe(600).item("item_heart"),
+        target_sven(200).item("item_heart"),
+    ]);
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(z)
+        .cast_on(Ab::LIGHTNING_BOLT, arena_east(400))
+        .until_cast();
+    s.advance(200.ms());
+    // Control: at least one hero is struck by the L25 AoE Lightning Bolt.
+    s.observe_damage_since(mark, axe)
+        .by_ability(Ab::LIGHTNING_BOLT)
+        .assert_in(Interval::data("380 * 0.7275 = 276.45", 275..=278));
+    s.observe_damage_since(mark, sven)
+        .by_ability(Ab::LIGHTNING_BOLT)
+        .assert_in(Interval::data("380 * 0.73 = 277.4", 276..=279));
+}
+
+#[test]
+#[ignore = "pv3 RED: L25R AoE Lightning Bolt blocked by one hero's Linken's Sphere aborts the entire AoE instead of striking other heroes in range (live Dota 7029: dire_2=278; dotaoss SOFT: 0)"]
+fn lightning_bolt_l25_aoe_linkens_on_one_hero_still_strikes_other_hero() {
+    // Cast spot at arena_east(450): Axe with Linken's at arena_east(550) (100u, nearest) and
+    // Sven without Linken's at arena_east(250) (200u, inside 325 AoE).
+    let (mut s, [z, axe, sven]) = arena_passive([
+        me().level(25)
+            .learn(Ab::LIGHTNING_BOLT, 4)
+            .talent("special_bonus_unique_zeus_5"),
+        target_axe(550).items([Item::LINKENS_SPHERE, Item::HEART]),
+        target_sven(250).item("item_heart"),
+    ]);
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(z)
+        .cast_on(Ab::LIGHTNING_BOLT, arena_east(450))
+        .until_cast();
+    s.advance(200.ms());
+    // Control: Axe's Linken's pops and blocks Axe's bolt damage.
+    s.observe(axe)
+        .item(Item::LINKENS_SPHERE)
+        .cooldown
+        .assert_in(Interval::data("Linken's 14s CD", 13.4.s()..=14.0.s()));
+    s.observe_damage_since(mark, axe)
+        .by_ability(Ab::LIGHTNING_BOLT)
+        .assert_eq(0);
+    // Sven (200u from cast spot, no Linken's) still takes full Lightning Bolt damage.
+    s.observe_damage_since(mark, sven)
+        .by_ability(Ab::LIGHTNING_BOLT)
+        .assert_in(Interval::data("380 * 0.73 = 277.4", 276..=279));
+}
+
+#[test]
+#[ignore = "pv3 RED: ground-cast Lightning Bolt blocked by Linken's Sphere skips True Sight (live Dota 7029: visible_to.rad_0=true; dotaoss SOFT: false)"]
+fn lightning_bolt_ground_cast_blocked_by_linkens_still_grants_true_sight() {
+    let (mut s, [z, foe]) = TestServer::arena([
+        me().level(10).learn(Ab::LIGHTNING_BOLT, 4),
+        target_pudge(400).items(["item_sphere", "item_invis_sword"]),
+    ])
+    .all_vision(false)
+    .passive()
+    .build();
+    s.hero(foe).use_item("item_invis_sword").until_cast();
+    // Wait past Shadow Blade's 0.3s fade time so foe is fully invisible in live Dota 7029.
+    s.advance(450.ms());
+    s.wait_status(foe, Sf::INVISIBLE);
+    s.observe_visible(z, foe).assert_false();
+
+    s.hero(z)
+        .cast_on(Ab::LIGHTNING_BOLT, arena_east(340))
+        .until_cast();
+    s.advance(200.ms());
+    // Control: Linken's blocked the bolt.
+    s.observe(foe)
+        .item(Item::LINKENS_SPHERE)
+        .cooldown
+        .assert_in(Interval::data("Linken's 14s CD", 13.4.s()..=14.0.s()));
+    // True Sight at the cast spot still reveals the invisible hero.
+    s.observe_visible(z, foe).assert_true();
+}

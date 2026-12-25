@@ -755,3 +755,243 @@ fn cascading_bash_reaches_to_the_hull_of_who_stands_beside_the_way() {
         s.advance(3.s());
     }
 }
+
+/// Live Dota 7029: Nether Strike carries `AbilityCastRangeBuffer = 500` on top of its `700` cast
+/// range (`1200 u` total), so a target that starts at `650 u` and moves to `1050 u` during the
+/// `1.0 s` cast point is still struck.
+#[test]
+#[ignore = "pv3 RED: Nether Strike uses global 250u CAST_RANGE_MOTION_BUFFER instead of KV AbilityCastRangeBuffer = 500 (live act 245 dmg at 1050u; dotaoss SOFT 0)"]
+fn nether_strike_completes_within_500u_cast_range_buffer() {
+    let (mut s, [sb, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(18)
+            .skills(&[(Ab::GREATER_BASH, 4), (Ab::NETHER_STRIKE, 3)]),
+        Seat::dire(HeroId::AXE)
+            .east(650)
+            .level(15)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control: at 900u (within 700 + 250 = 950u), Nether Strike completes in both engines.
+    let m_ctrl = s.checkpoint();
+    s.hero(sb).cast_on(Ab::NETHER_STRIKE, foe);
+    s.advance(300.ms());
+    s.hero(foe).at(arena_east(900));
+    s.advance(1.0.s());
+    s.hero(sb).stop();
+    s.observe_damage_since(m_ctrl, foe)
+        .by_ability(Ab::NETHER_STRIKE)
+        .assert_in(Interval::data(
+            "Control: Nether Strike lands at 900u",
+            240..=260,
+        ));
+
+    // At 1050u (past 950u, inside 700 + 500 = 1200u): live Dota 7029 still completes Nether Strike!
+    s.advance(2.5.s());
+    s.hero(sb).refresh_hero(true, true).at(arena_east(0));
+    s.hero(foe).refresh_hero(true, true).at(arena_east(650));
+    s.advance(100.ms());
+    let m_buf = s.checkpoint();
+    s.hero(sb).cast_on(Ab::NETHER_STRIKE, foe);
+    s.advance(300.ms());
+    s.hero(foe).at(arena_east(1050));
+    s.advance(1.0.s());
+    s.hero(sb).stop();
+    s.observe_damage_since(m_buf, foe)
+        .by_ability(Ab::NETHER_STRIKE)
+        .assert_in(Interval::data(
+            "Nether Strike completes at 1050u within 500u cast range buffer",
+            240..=260,
+        ));
+}
+
+/// Live Dota 7029: Aghanim's Scepter cascading bash knocks the collided enemy hero away from the
+/// colliding victim's position, not away from Spirit Breaker's position.
+#[test]
+#[ignore = "pv3 RED: Scepter cascading bash knocks collided enemy away from Spirit Breaker instead of from colliding victim (live act 0.47u from (746, 161); dotaoss SOFT (705.2, 224.4), 75u away)"]
+fn cascading_bash_knocks_collided_hero_away_from_victim_not_spirit_breaker() {
+    // Spirit Breaker at (0, 0) Nether Strikes Axe at (400, 0) (SB teleports to ~east(483, 0) and
+    // pushes Axe west). Lion stands at (550, 80): vector from Axe(400, 0) -> Lion(550, 80) is
+    // (+150, +80) (~28 deg -> lands around (711, 173)), whereas away from SB(464, 0) -> Lion(550, 80)
+    // is (+86, +80) (~43 deg -> lands around (705, 224), >40u further north!).
+    let (mut s, [sb, axe, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(20)
+            .skills(&[(Ab::GREATER_BASH, 4), (Ab::NETHER_STRIKE, 3)])
+            .scepter(),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .level(20)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(550, 80)
+            .level(20)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(sb)
+        .cast_on(Ab::NETHER_STRIKE, axe)
+        .until_effect(axe, Ef::GREATER_BASH_KNOCKBACK);
+    s.hero(sb).stop();
+    s.advance(1.0.s());
+
+    // Control: cascading bash hits Lion in both engines.
+    s.observe_damage_since(m, lion)
+        .by_ability(Ab::GREATER_BASH)
+        .assert_in(Interval::data("Control: cascading bash hits Lion", 65..=90));
+    // Away from Axe(400, 0): lands near (746, 161), NOT near (705, 224) (75u further northwest).
+    s.observe(lion).pos.assert_within(
+        arena_offset(746, 161),
+        Interval::data(
+            "Collided Lion knocked away from victim Axe (~746, 161), not SB (~705, 224)",
+            fx(0)..=fx(20),
+        ),
+    );
+}
+
+/// Live Dota 7029: Planar Pocket on a BKB'd Spirit Breaker still redirects an enemy's non-piercing
+/// spell (Lion Hex) onto Spirit Breaker, spending Hex's cooldown while hexing neither hero; and
+/// Linken's Sphere on Spirit Breaker blocks a redirected Hex.
+#[test]
+fn planar_pocket_on_bkb_and_linkens_spirit_breaker_absorbs_redirected_hex() {
+    let (mut s, [sb, ally, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(12)
+            .shard()
+            .item(ItemId::LINKENS_SPHERE)
+            .item("item_black_king_bar"),
+        Seat::rad(HeroId::SVEN).offset(0, 300).level(10),
+        Seat::dire(HeroId::LION)
+            .offset(250, 250)
+            .level(10)
+            .learn(Ab::HEX, 4),
+    ])
+    .passive()
+    .build();
+
+    // 1. Control: redirected Hex pops Linken's Sphere on Spirit Breaker (neither hexed, 14s CD).
+    s.hero(sb).cast_on(Ab::PLANAR_POCKET, ally).until_cast();
+    s.advance(100.ms());
+    s.hero(lion).cast_on(Ab::HEX, ally).until_cast();
+    s.advance(150.ms());
+    s.observe(sb).hexed.assert_false();
+    s.observe(ally).hexed.assert_false();
+    s.observe(sb)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Redirected Hex pops SB Linken's",
+            12.5.s()..=14.s(),
+        ));
+
+    // 2. With Linken's backpacked and BKB active on SB: enemy Lion casts Hex on pocketed ally ->
+    //    redirected onto BKB'd SB, spending Hex's 12s CD while hexing neither hero!
+    s.advance(6.5.s());
+    s.hero(sb)
+        .backpack(ItemId::LINKENS_SPHERE, 0)
+        .refresh_hero(true, true);
+    s.hero(lion).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(sb).cast_on(Ab::PLANAR_POCKET, ally).until_cast();
+    s.hero(sb).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.hero(lion).cast_on(Ab::HEX, ally).until_cast();
+    s.advance(150.ms());
+    s.observe(sb).hexed.assert_false();
+    s.observe(ally).hexed.assert_false();
+    s.observe(lion)
+        .ability(Ab::HEX)
+        .cooldown
+        .assert_in(Interval::data(
+            "Redirected Hex spent on BKB'd SB (12s CD)",
+            11.s()..=12.s(),
+        ));
+}
+
+/// Live Dota 7029: when Spirit Breaker puts Planar Pocket on an enemy hero, enemy Abaddon's Mist
+/// Coil on that hero redirects onto Spirit Breaker as hostile damage, while enemy Abaddon's
+/// Aphotic Shield spends its cooldown without shielding either hero.
+#[test]
+#[ignore = "pv3 RED: Planar Pocket on enemy hero rejects redirected enemy ally-only Aphotic Shield without spending cooldown (live act 6.50s CD spent; dotaoss SOFT 0ns)"]
+fn planar_pocket_on_enemy_redirects_mist_coil_and_absorbs_aphotic_shield_cd() {
+    let (mut s, [sb, d_aba, d_axe]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER).level(12).shard(),
+        Seat::dire(HeroId::ABADDON)
+            .east(200)
+            .level(18)
+            .skills(&[(Ab::MIST_COIL, 4), (Ab::APHOTIC_SHIELD, 4)]),
+        Seat::dire(HeroId::AXE).east(350).level(10),
+    ])
+    .passive()
+    .build();
+
+    s.hero(sb).cast_on(Ab::PLANAR_POCKET, d_axe).until_cast();
+    s.advance(100.ms());
+
+    // 1. Control: Dire Abaddon Mist Coil aimed at pocketed Dire Axe redirects and damages Radiant SB
+    //    (320 Magical reduced by Planar Pocket +50% MR -> ~114).
+    let m_coil = s.checkpoint();
+    s.hero(d_aba).cast_on(Ab::MIST_COIL, d_axe).until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m_coil, sb)
+        .by_ability(Ab::MIST_COIL)
+        .assert_in(Interval::data(
+            "Redirected enemy Mist Coil damages Radiant SB (~114)",
+            106..=122,
+        ));
+
+    // 2. Dire Abaddon Aphotic Shield aimed at pocketed Dire Axe spends its 7s CD without shielding
+    //    either Spirit Breaker or Axe!
+    s.hero(d_aba).cast_on(Ab::APHOTIC_SHIELD, d_axe);
+    s.advance(800.ms());
+    s.observe(sb).has_effect(Ef::APHOTIC_SHIELD).assert_false();
+    s.observe(d_axe)
+        .has_effect(Ef::APHOTIC_SHIELD)
+        .assert_false();
+    s.observe(d_aba)
+        .ability(Ab::APHOTIC_SHIELD)
+        .cooldown
+        .assert_in(Interval::data(
+            "Redirected ally-only Aphotic Shield spends 7s CD",
+            5.8.s()..=7.s(),
+        ));
+}
+
+/// Live Dota 7029: Nether Strike still triggers Greater Bash (stun + damage) while Spirit Breaker
+/// is Broken.
+#[test]
+fn nether_strike_still_applies_greater_bash_while_broken() {
+    let (mut s, [sb, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(18)
+            .skills(&[(Ab::GREATER_BASH, 4), (Ab::NETHER_STRIKE, 3)]),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(15)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.hero(sb).break_passives(5.s());
+    s.advance(100.ms());
+    s.observe(sb).broken.assert_true();
+    let m = s.checkpoint();
+    s.hero(sb)
+        .cast_on(Ab::NETHER_STRIKE, foe)
+        .until_damage_on(foe);
+    s.hero(sb).stop();
+    s.advance(100.ms());
+    s.observe(foe).stunned.assert_true();
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::GREATER_BASH)
+        .assert_in(Interval::data(
+            "Nether Strike still triggers Greater Bash while Broken",
+            65..=90,
+        ));
+}

@@ -1122,5 +1122,141 @@ fn techies_blast_off_leaves_the_foe_it_lands_on_in_place() {
         .assert_within(arena_east(500), Interval::data("unmoved", fx(0)..=fx(1)));
 }
 
+#[test]
+#[ignore = "pv3 RED: Blast Off! leap is not interrupted mid-flight by a stun (live act: outside 120u=true, lion.stunned=false, dmg=0; dotaoss SOFT: pos=(13821, 5000), lion.stunned=true, dmg=333)"]
+fn techies_blast_off_is_interrupted_mid_leap_by_stun() {
+    // A stun (Lion Earth Spike) hitting Techies mid-Blast Off! leap cancels the leap immediately:
+    // Techies stops short, takes no self-damage, and Lion takes no Blast Off! damage or stun.
+    let (mut s, [tech, lion]) = arena_passive([
+        me().level(15).learn(Ab::BLAST_OFF, 4),
+        Seat::dire(Hero::LION)
+            .level(15)
+            .east(600)
+            .learn(Ab::EARTH_SPIKE, 4)
+            .items(["item_heart"; 2]),
+    ]);
+    s.advance(100.ms());
+
+    // Control: uninterrupted Blast Off! reaches Lion at 600u east and stuns him.
+    let m0 = s.checkpoint();
+    s.hero(tech)
+        .cast_on(Ab::BLAST_OFF, arena_east(600))
+        .until_cast();
+    s.advance(1.2.s());
+    s.observe(lion).stunned.assert_true();
+    s.observe_damage_since(m0, lion)
+        .by_ability(Ab::BLAST_OFF)
+        .assert_in(Interval::data(
+            "Control: R4 Blast Off lands on L15 Lion (500 * 0.665 ~ 333)",
+            328..=340,
+        ));
+
+    // Reset, leap again, and interrupt mid-flight with Lion Earth Spike:
+    // Techies stops short of Lion, Lion takes 0 Blast Off damage and is not stunned.
+    s.advance(2.0.s());
+    s.hero(tech).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(lion)
+        .at(arena_east(600))
+        .hold()
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+
+    let m1 = s.checkpoint();
+    s.hero(tech)
+        .cast_on(Ab::BLAST_OFF, arena_east(600))
+        .until_cast();
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, tech).until_cast();
+    s.advance(1.2.s());
+    s.observe(tech).pos.assert_outside(arena_east(600), fx(120));
+    s.observe(lion).stunned.assert_false();
+    s.observe_damage_since(m1, lion)
+        .by_ability(Ab::BLAST_OFF)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Reactive Tazer detonation does not basic-dispel enemies hit (live act: modifier_dark_seer_surge=false; dotaoss SOFT: true)"]
+fn techies_reactive_tazer_detonation_basic_dispels_enemies() {
+    // Reactive Tazer AoE detonation applies a Basic Dispel to enemies hit (removing Dark Seer's
+    // Surge), in addition to dealing damage and disarming them.
+    let (mut s, [tech, ds]) = arena_passive([
+        me().level(15).learn(Ab::REACTIVE_TAZER, 4),
+        Seat::dire(Hero::DARK_SEER)
+            .level(15)
+            .east(180)
+            .learn(Ab::SURGE, 4)
+            .items(["item_heart"; 2]),
+    ]);
+    s.advance(100.ms());
+
+    // Dark Seer casts Surge on self; Techies casts Reactive Tazer on self and detonates after 0.5s.
+    let surge = dotaoss_testkit::effect("modifier_dark_seer_surge");
+    s.hero(ds).cast_on(Ab::SURGE, ds).until_cast();
+    s.hero(tech).cast_on(Ab::REACTIVE_TAZER, tech).until_cast();
+    s.advance(700.ms());
+    // Control: Surge is active before Reactive Tazer detonates.
+    s.observe(ds).has_effect(surge).assert_true();
+
+    s.hero(tech).cast(Ab::REACTIVE_TAZER_STOP).until_cast();
+    s.advance(150.ms());
+    // Control: detonation hits and disarms Dark Seer in both engines.
+    s.observe(ds).disarmed.assert_true();
+    // Live Dota 7029: detonation also basic-dispels Surge.
+    s.observe(ds).has_effect(surge).assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Reactive Tazer does not detonate when its bearer dies (live act: foe.disarmed=true, dmg=147; dotaoss SOFT: status.Disarmed=false, dmg=0)"]
+fn techies_reactive_tazer_detonates_when_bearer_dies() {
+    // When a hero carrying an active Reactive Tazer dies, Reactive Tazer detonates immediately
+    // around the dying bearer, dealing AoE damage and disarming nearby enemies.
+    let (mut s, [tech, lina, foe]) = arena_passive([
+        me().level(15).learn(Ab::REACTIVE_TAZER, 4),
+        Seat::dire(Hero::LINA)
+            .level(15)
+            .offset(0, 500)
+            .learn(Ab::LAGUNA_BLADE, 3),
+        Seat::dire(Hero::AXE)
+            .level(15)
+            .east(180)
+            .items(["item_heart"; 2]),
+    ]);
+    s.advance(100.ms());
+
+    // Control: detonating Reactive Tazer while alive damages and disarms foe at 180u.
+    let m0 = s.checkpoint();
+    s.hero(tech).cast_on(Ab::REACTIVE_TAZER, tech).until_cast();
+    s.advance(700.ms());
+    s.hero(tech).cast(Ab::REACTIVE_TAZER_STOP).until_cast();
+    s.advance(150.ms());
+    s.observe(foe).disarmed.assert_true();
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::REACTIVE_TAZER)
+        .assert_in(Interval::data(
+            "Control: R4 Tazer detonation dmg on L15 Axe",
+            140..=165,
+        ));
+
+    // Wait for disarm to expire, re-cast Reactive Tazer, lower Techies to 150 HP, and kill
+    // Techies naturally with Laguna Blade: Tazer detonates on death, damaging and disarming foe.
+    s.advance(3.5.s());
+    s.hero(tech).refresh_hero(true, true);
+    s.hero(tech).cast_on(Ab::REACTIVE_TAZER, tech).until_cast();
+    s.hero(tech).set_vitals(Some(150), None);
+    s.advance(100.ms());
+
+    let m1 = s.checkpoint();
+    s.hero(lina).cast_on(Ab::LAGUNA_BLADE, tech).until_cast();
+    s.advance(600.ms());
+    s.observe(tech).alive.assert_false();
+    s.observe(foe).disarmed.assert_true();
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::REACTIVE_TAZER)
+        .assert_in(Interval::data(
+            "R4 Tazer death detonation dmg on L15 Axe",
+            140..=165,
+        ));
+}
+
 mod dotaoss_only;
 mod legacy_non_vscript;

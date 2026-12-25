@@ -229,3 +229,53 @@ fn lightning_hands_procs_arc_lightning_even_when_attack_misses_evasion() {
             63..=65,
         ));
 }
+
+#[test]
+fn lightning_hands_does_not_proc_on_manta_illusions() {
+    // Live Dota 7.42a build 7029: Zeus Manta illusions carry the Lightning Hands modifier but
+    // their attacks do NOT proc Arc Lightning (0 Arc Lightning damage on primary and bounce target).
+    let (mut s, [z, foe1, foe2]) = arena_passive([
+        me().level(15)
+            .learn(Ab::ARC_LIGHTNING, 4)
+            .shard()
+            .item("item_manta"),
+        target_pudge(350).item("item_heart"),
+        target_pudge(580).item("item_heart"),
+    ]);
+    // Control: Zeus himself procs 50% Arc Lightning onto foe1 and bounces to foe2.
+    let m_ctrl = s.checkpoint();
+    s.hero(z).attack(foe1).until_hit_on(foe1);
+    s.hero(z).hold();
+    s.advance(400.ms());
+    s.observe_damage_since(m_ctrl, foe2)
+        .by_ability(Ab::ARC_LIGHTNING)
+        .assert_in(Interval::data("90 * 0.73 = 65.7", 65..=66));
+
+    // Spawn Manta illusions and let illusion 0 attack foe1 for 1.2s while Zeus stands idle.
+    s.hero(z).use_item("item_manta").until_cast();
+    s.advance(250.ms());
+    let ill0 = s.illusion(z, 0);
+    let ill1 = s.illusion(z, 1);
+    s.unit(ill1).stop();
+    s.unit(ill0).at(arena_east(180)).hold();
+    s.advance(100.ms());
+
+    let m_ill = s.checkpoint();
+    s.unit(ill0).attack(foe1);
+    s.advance(1.2.s());
+    s.unit(ill0).stop();
+    // Control: illusion landed physical attacks on foe1.
+    s.observe_damage_since(m_ill, foe1)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Manta ranged illusion physical hits",
+            12..=80,
+        ));
+    // Zero Arc Lightning proc on either foe1 or bounce target foe2.
+    s.observe_damage_since(m_ill, foe1)
+        .by_ability(Ab::ARC_LIGHTNING)
+        .assert_eq(0);
+    s.observe_damage_since(m_ill, foe2)
+        .by_ability(Ab::ARC_LIGHTNING)
+        .assert_eq(0);
+}

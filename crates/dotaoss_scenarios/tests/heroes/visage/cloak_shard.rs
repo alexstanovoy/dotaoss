@@ -392,3 +392,139 @@ fn dotaoss_bug_visage_shard_stone_form_works_without_familiars_learned() {
     obs.stunned.assert_false();
     obs.invulnerable.assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: Gravekeeper's Cloak reduces damage below its 40 minimum_damage threshold on Visage (live 7029 takes full 25 Pure, dotaoss reduces to 5)"]
+fn gravekeepers_cloak_does_not_reduce_damage_below_minimum_threshold() {
+    // Gravekeeper's Cloak minimum_damage = 40: damage below 40 is neither reduced by Cloak nor
+    // sheds a layer on live Dota 7029.
+    let (mut s, [vis, bane]) = TestServer::arena([
+        vis_hero()
+            .level(10)
+            .learn(Ab::GRAVEKEEPERS_CLOAK, 4)
+            .item(Item::HEART),
+        Seat::dire(Hero::BANE)
+            .east(400)
+            .level(1)
+            .learn(Ab::BRAIN_SAP, 1)
+            .passive()
+            .held(),
+    ])
+    .build();
+
+    // Probe: 25 Pure (< 40 threshold) takes full 25 damage on live 7029 (not 80%-reduced to 5!).
+    let m_small = s.checkpoint();
+    s.hero(bane).hit(vis, 25, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m_small, vis).total().assert_eq(25);
+
+    // Positive control: 90 Pure Brain Sap (>= 40) IS reduced by 80% Cloak DR to 18 Pure in both engines.
+    let m_sap = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, vis).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_sap, vis)
+        .by(Ab::BRAIN_SAP)
+        .assert_eq(18);
+}
+
+#[test]
+fn gravekeepers_cloak_does_not_shed_layers_from_neutral_creeps() {
+    // Only player-controlled / Roshan damage >= 40 sheds Gravekeeper's Cloak layers on live 7029;
+    // a neutral Ancient Frog dealing 60 damage does NOT strip any layer.
+    let (mut s, [vis, bane]) = TestServer::arena([
+        vis_hero()
+            .level(10)
+            .learn(Ab::GRAVEKEEPERS_CLOAK, 4)
+            .item(Item::HEART),
+        Seat::dire(Hero::BANE)
+            .east(400)
+            .level(1)
+            .learn(Ab::BRAIN_SAP, 1)
+            .passive()
+            .held(),
+    ])
+    .build();
+
+    let frog = s.spawn_demo_neutral_at(
+        vis,
+        dotaoss_core::NeutralKind::AncientFrog,
+        dotaoss_testkit::arena_offset(0, 120),
+    );
+    s.unit(frog).hold();
+    s.advance(100.ms());
+
+    // Probe: wild neutral Ancient Frog deals 60 Pure (>= 40) -> does NOT shed a Cloak layer, so
+    // Bane's 90 Pure Brain Sap right afterward is still reduced by 80% (all 4 layers) to 18 Pure!
+    s.unit(frog).hit(vis, 60, DamageKind::Pure);
+    s.advance(100.ms());
+    let m_sap1 = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, vis).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_sap1, vis)
+        .by(Ab::BRAIN_SAP)
+        .assert_eq(18);
+
+    // Positive control: Bane's 90 Pure Brain Sap DID shed a layer (4 -> 3 layers, 60% DR), so a
+    // second Brain Sap deals 36 Pure in both engines.
+    s.hero(bane).refresh_hero(true, true);
+    let m_sap2 = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, vis).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_sap2, vis)
+        .by(Ab::BRAIN_SAP)
+        .assert_eq(36);
+}
+
+#[test]
+fn gravekeepers_cloak_familiar_aura_reduces_damage_below_40_too() {
+    // Unlike Visage's own Gravekeeper's Cloak (which ignores <40 damage), live Dota 7029's
+    // Familiar Cloak aura reduces ALL damage by 80%, including <40 R4 Sand Storm ticks (18 raw /
+    // 11.7 post-35%-MR per 0.2s tick -> ~20..26 over 2.0s, vs ~117 unreduced) as well as >=40
+    // R1 Burrowstrike (~10..11).
+    let (mut s, [vis, sk]) = TestServer::arena([
+        vis_hero()
+            .level(12)
+            .learn(Ab::GRAVEKEEPERS_CLOAK, 4)
+            .learn(Ab::SUMMON_FAMILIARS, 1)
+            .passive(),
+        Seat::dire(Hero::SAND_KING)
+            .east(220)
+            .level(7)
+            .skills(&[(Ab::BURROWSTRIKE, 1), (Ab::SAND_STORM, 4)])
+            .item(Item::HEART)
+            .passive()
+            .held(),
+    ])
+    .build();
+
+    s.hero(vis).cast(Ab::SUMMON_FAMILIARS).until_cast();
+    let fam = s.summoned(vis, Ab::SUMMON_FAMILIARS, "npc_dota_visage_familiar1", 0);
+    s.unit(fam).at(arena_east(120)).hold();
+    s.advance(400.ms());
+
+    // Control: R1 Burrowstrike (80 raw -> 52 post-35%-MR >= 40) is reduced by 80% Cloak aura (~10..11).
+    let m_big = s.checkpoint();
+    s.hero(sk)
+        .cast_on(Ab::BURROWSTRIKE, arena_east(120))
+        .until_cast();
+    s.advance(800.ms());
+    s.observe_damage_since(m_big, fam)
+        .by(Ab::BURROWSTRIKE)
+        .assert_in(Interval::data(
+            "Familiar under Cloak aura reduces >=40 R1 Burrowstrike by 80% (~10..11)",
+            8..=13,
+        ));
+
+    // Probe: R4 Sand Storm ticks (18 raw / 11.7 post-MR < 40) are ALSO reduced by 80% (~20..28 over 2.0s)!
+    // Use `.total()` since `dotaoss` strips inflictor on victim events while Sand King is invisible.
+    s.advance(6.5.s());
+    let m_small = s.checkpoint();
+    s.hero(sk).cast(Ab::SAND_STORM).until_cast();
+    s.advance(2.0.s());
+    s.observe_damage_since(m_small, fam)
+        .total()
+        .assert_in(Interval::data(
+            "Familiar under Cloak aura reduces <40 R4 Sand Storm ticks by 80% (~27 live / 30 dotaoss over 2.0s)",
+            20..=32,
+        ));
+}

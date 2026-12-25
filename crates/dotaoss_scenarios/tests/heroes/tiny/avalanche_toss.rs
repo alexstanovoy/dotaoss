@@ -644,3 +644,119 @@ fn toss_can_target_bkb_enemy_destination_and_deals_40pct_dmg() {
             99..=107,
         ));
 }
+
+#[test]
+fn toss_can_grab_and_throw_friendly_summons() {
+    // Live Dota 7029: Tiny Toss can grab and throw friendly summons (such as Lycan Wolves)
+    // within `grab_radius` (300u), just as it grabs friendly heroes.
+    let (mut s, [hero, lycan, dest]) = TestServer::arena([
+        tiny().level(7).learn(Ab::TINY_TOSS, 4),
+        Seat::rad(HeroId::LYCAN)
+            .east(120)
+            .level(7)
+            .learn(Ab::SUMMON_WOLVES, 4),
+        Seat::dire(HeroId::PUDGE)
+            .east(500)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    // Control: Tiny grabs and tosses allied Lycan hero to Pudge in both engines.
+    s.hero(hero)
+        .cast_on(Ab::TINY_TOSS, dest)
+        .until_effect(lycan, Ef::TINY_TOSS);
+    s.advance(1.3.s());
+    s.observe(lycan).pos.assert_within(
+        arena_east(500),
+        Interval::data(
+            "control: tossed Lycan hero landed at Pudge",
+            fx(0)..=fx(120),
+        ),
+    );
+
+    // Summon Lycan Wolves right beside Tiny, then move Lycan out of Toss's 275u grab radius
+    // so ONLY the friendly wolves remain in grab range!
+    s.hero(hero).refresh_hero(true, true);
+    s.hero(lycan).at(arena_east(100)).stop();
+    s.advance(100.ms());
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    let wolf = s.summoned(lycan, Ab::SUMMON_WOLVES, "npc_dota_lycan_wolf4", 0);
+    let wolf1 = s.summoned(lycan, Ab::SUMMON_WOLVES, "npc_dota_lycan_wolf4", 1);
+    s.unit(wolf).hold();
+    s.unit(wolf1).hold();
+    s.hero(lycan).at(arena_east(-350)).stop();
+    s.advance(100.ms());
+
+    let mk = s.checkpoint();
+    s.hero(hero)
+        .try_cast_on(Ab::TINY_TOSS, dest)
+        .allow_rejected();
+    s.advance(1.4.s());
+    s.observe_damage_since(mk, dest)
+        .by_ability(Ab::TINY_TOSS)
+        .assert_in(Interval::data(
+            "R4 Toss landing dmg on Pudge (~263)",
+            255..=270,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: killing the tossed enemy mid-air cancels Toss landing AoE damage: live 263, dotaoss 0"]
+fn toss_lands_aoe_damage_when_tossed_enemy_dies_mid_air() {
+    // Live Dota 7029: if the grabbed enemy hero dies mid-flight during Toss, the landing AoE
+    // Magical damage still strikes enemies at the destination (~263 on 27%-MR Pudge for R4 Toss).
+    let (mut s, [hero, helper, grabbed, dest]) = TestServer::arena([
+        tiny().level(7).learn(Ab::TINY_TOSS, 4),
+        Seat::rad(HeroId::LION).offset(0, 250).item("item_dagon_5"),
+        lina_at(120),
+        Seat::dire(HeroId::PUDGE)
+            .east(500)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: normal R4 Toss lands ~263 Magical damage on Pudge in both engines.
+    let mk_ctrl = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::TINY_TOSS, dest)
+        .until_effect(grabbed, Ef::TINY_TOSS);
+    s.advance(1.3.s());
+    s.observe_damage_since(mk_ctrl, dest)
+        .by_ability(Ab::TINY_TOSS)
+        .assert_in(Interval::data(
+            "control: normal R4 Toss deals ~263 Magical to Pudge",
+            255..=270,
+        ));
+
+    // Reset, drop grabbed Lina to 100 HP, Toss her, and kill her mid-air with Dagon 5!
+    s.hero(hero).refresh_hero(true, true);
+    s.hero(helper).refresh_hero(true, true);
+    s.hero(dest).refresh_hero(true, true);
+    s.hero(grabbed)
+        .at(arena_east(120))
+        .set_vitals(Some(100), None);
+    s.advance(100.ms());
+
+    let mk_dead = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::TINY_TOSS, dest)
+        .until_effect(grabbed, Ef::TINY_TOSS);
+    s.advance(300.ms());
+    s.hero(helper)
+        .use_item_on("item_dagon_5", grabbed)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(grabbed).alive.assert_false();
+
+    // Toss completes ~0.7s later and still delivers full R4 Toss AoE damage to Pudge!
+    s.advance(1.0.s());
+    s.observe_damage_since(mk_dead, dest)
+        .by_ability(Ab::TINY_TOSS)
+        .assert_in(Interval::data(
+            "mid-air death still delivers R4 Toss ~263 Magical to Pudge",
+            255..=270,
+        ));
+}

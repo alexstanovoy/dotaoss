@@ -1186,5 +1186,94 @@ fn shredder_flamethrower_mid_tp_scroll_is_dropped_and_tp_completes() {
     assert_immediate_order_dropped_mid_tp(me().level(15).shard(), Ab::FLAMETHROWER);
 }
 
+#[test]
+#[ignore = "pv3 RED: cutting the latched tree mid-Timber Chain stops the pull immediately in live Dota 7029 (pos_dist=293.3u), whereas dotaoss pulls all the way to the cut tree standoff (SOFT pos_dist=577.5u)"]
+fn shredder_timber_chain_stops_immediately_when_latched_tree_is_cut() {
+    // Timber Chain L1 (750u, speed 2200) toward a planted tree 700u east; an allied Enigma cuts
+    // the tree with Midnight Pulse right after the chain latches. Live Dota 7029 stops the pull
+    // immediately; dotaoss never rechecks the tree mid-pull and pulls all the way to ~588u.
+    // Control: when the tree is NOT cut, Timber Chain pulls Timbersaw all the way to >550u east.
+    let (mut s, [ts, enigma, _foe]) = TestServer::arena([
+        me().level(7).learn(Ab::TIMBER_CHAIN, 1).passive(),
+        Seat::rad(Hero::ENIGMA)
+            .east(600)
+            .level(7)
+            .learn(Ab::MIDNIGHT_PULSE, 1)
+            .passive(),
+        pudge_at(1500).passive(),
+    ])
+    .build();
+
+    // Control: uncut tree pulls Timbersaw past 550u east.
+    let tree_pos = arena_east(700);
+    s.plant_tree(ts, tree_pos);
+    s.advance(100.ms());
+    s.hero(ts).cast_on(Ab::TIMBER_CHAIN, tree_pos).until_cast();
+    s.advance(0.8.s());
+    s.observe(ts).pos.assert_outside(ARENA_WEST, fx(550));
+
+    // Now reset, plant fresh tree at 700u east, cast Timber Chain, and cut tree with Midnight Pulse
+    // right as the chain latches (700 / 2200 = 0.318s after cast finishes)!
+    s.hero(ts).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.plant_tree(ts, tree_pos);
+    s.advance(100.ms());
+    s.hero(ts).cast_on(Ab::TIMBER_CHAIN, tree_pos).until_cast();
+    s.advance(250.ms());
+    s.hero(enigma).cast_on(Ab::MIDNIGHT_PULSE, tree_pos);
+    s.advance(0.8.s());
+    // Tree cut early in pull -> Timbersaw stops far short of the 588u standoff!
+    s.observe(ts).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "Timber Chain stops when latched tree is destroyed mid-pull",
+            fx(0)..=fx(400),
+        ),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Reactive Armor stacks expire independently in live Dota 7029 (Hit 1 at t=0 + Hit 2 at t=6s -> at t=11.5s armor=3.767 with 4 stacks), whereas dotaoss refreshes all stacks on each hit (SOFT armor=5.367 with 8 stacks)"]
+fn shredder_reactive_armor_stacks_expire_independently() {
+    // Reactive Armor L1: +0.4 armor/stack, 4 stacks/hero attack, stack_duration = 10s.
+    // Hit 1 at t=0 -> 4 stacks (+1.6 armor); Hit 2 at t=6s -> 8 stacks (+3.2 armor).
+    // At t=11.5s (past hit 1's 10s, before hit 2's 16s): live Dota 7029 expires hit 1's 4 stacks
+    // independently, leaving 4 stacks (+1.6 armor); dotaoss refreshes all 8 stacks (+3.2 armor).
+    let (mut s, [ts, lina]) = TestServer::arena([
+        me().level(1)
+            .learn(Ab::REACTIVE_ARMOR, 1)
+            .item("item_heart")
+            .passive(),
+        lina_at(250).passive(),
+    ])
+    .facing_each_other()
+    .build();
+    // L1 Timbersaw base armor: -0.5 + 16/6 = 2.1667.
+    let base_armor = Fixed::from_ratio(13, 6);
+    s.observe(ts).armor.assert_in(Interval::data(
+        "L1 Timbersaw baseline armor = 2.167",
+        base_armor - Fixed::from_ratio(1, 20)..=base_armor + Fixed::from_ratio(1, 20),
+    ));
+    // Hit 1: +4 stacks (+1.6 armor -> 3.767).
+    land_one_attack(&mut s, lina, ts);
+    s.observe(ts).armor.assert_in(Interval::data(
+        "4 Reactive Armor stacks: 2.167 + 1.6 = 3.767",
+        Fixed::from_ratio(37, 10)..=Fixed::from_ratio(385, 100),
+    ));
+    // Wait 6s, then Hit 2: +4 stacks -> 8 stacks total (+3.2 armor -> 5.367).
+    s.advance(6.s());
+    land_one_attack(&mut s, lina, ts);
+    // Control: both hits' stacks are active right after Hit 2 (8 stacks -> 5.367 armor).
+    s.observe(ts).armor.assert_in(Interval::data(
+        "8 Reactive Armor stacks right after Hit 2: 2.167 + 3.2 = 5.367",
+        Fixed::from_ratio(53, 10)..=Fixed::from_ratio(545, 100),
+    ));
+    // Advance 5.5s (11.5s after Hit 1 > 10s; 5.5s after Hit 2 < 10s): Hit 1 expired -> 4 stacks (3.767)!
+    s.advance(5.5.s());
+    s.observe(ts).armor.assert_in(Interval::data(
+        "Hit 1 stacks expired independently at 11.5s, leaving 4 stacks (3.767 armor)",
+        Fixed::from_ratio(37, 10)..=Fixed::from_ratio(385, 100),
+    ));
+}
+
 mod dotaoss_only;
 mod legacy_non_vscript;

@@ -1189,3 +1189,131 @@ fn sniper_headshot_knockback_distance_falls_off_with_range() {
     s.advance(300.ms());
     s.observe(far).pos.assert_eq(pushed_to(8212));
 }
+
+/// Live Dota 7.42a (`build 7029`): `sniper_take_aim` is not breakable (`Script_GetAttackRange`
+/// remains 950 under Silver Edge Break). Broken Sniper must attack an enemy 850u away without
+/// walking closer.
+#[test]
+#[ignore = "pv3 RED: Silver Edge Break wrongly strips Take Aim passive +400 attack range: broken Sniper at 850u stays at (13248,5000) live 7029 (pos_dist=0, unbroken control 0==0), dotaoss walks to (13552,5000)"]
+fn sniper_take_aim_passive_attack_range_survives_break() {
+    let (mut s, [hero, foe]) = arena_facing([
+        me().level(7)
+            .skills(&[(Ab::TAKE_AIM, 4)])
+            .held()
+            .no_auto_attack(),
+        lina_at(850).item("item_heart").passive(),
+    ]);
+
+    // Control: unbroken R4 Take Aim (550 + 400 = 950 range) strikes Lina at 850u without walking.
+    let m0 = s.checkpoint();
+    s.hero(hero).attack(foe).until_hit_on(foe);
+    s.hero(hero).stop();
+    s.observe_damage_since(m0, foe)
+        .by_attack()
+        .assert_in(Interval::data("unbroken attack at 850u lands", 1..=200));
+    s.observe(hero).pos.assert_eq(ARENA_WEST);
+
+    // Probe: Silver Edge Break does not remove Take Aim's passive +400 attack range.
+    s.apply_silver_edge_break(hero);
+    s.observe(hero).broken.assert_true();
+    let m1 = s.checkpoint();
+    s.hero(hero).attack(foe).until_hit_on(foe);
+    s.hero(hero).stop();
+    s.observe_damage_since(m1, foe)
+        .by_attack()
+        .assert_in(Interval::data("broken attack at 850u lands", 1..=200));
+    s.observe(hero).pos.assert_eq(ARENA_WEST);
+}
+
+/// Live Dota 7.42a (`build 7029`): L20L `+30%` Shrapnel damage turns R4's 75 DPS into 97.5 DPS
+/// (`71` per tick x 11 ticks = `781` on L1 Axe with 27.25% MR). Truncating 97.5 to 97 before MR
+/// drops damage on every tick.
+#[test]
+fn sniper_shrapnel_l20l_damage_does_not_truncate_half_point() {
+    let (mut s, [hero, foe]) = duel(
+        me().level(20).learn(Ab::SHRAPNEL, 4),
+        Seat::dire(Hero::AXE)
+            .east(400)
+            .items(["item_heart", "item_heart"]),
+    );
+
+    // Control: bare R4 Shrapnel (75 DPS, exact whole integer) deals the same 11-tick total.
+    let m0 = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::SHRAPNEL, arena_east(400))
+        .until_cast();
+    s.advance(12.s());
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::SHRAPNEL)
+        .assert_in(Interval::data(
+            "bare R4 Shrapnel 11 ticks on L1 Axe (75 * 0.7275 * 11)",
+            595..=605,
+        ));
+
+    // Probe: learn L20L (+30% -> 97.5 DPS) -> 11 ticks = 781 on live Dota 7029.
+    s.hero(hero)
+        .talent("special_bonus_unique_sniper_shrapnel_damage")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::SHRAPNEL, arena_east(400))
+        .until_cast();
+    s.advance(12.s());
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::SHRAPNEL)
+        .assert_in(Interval::data(
+            "L20L R4 Shrapnel 11 ticks = 781 (97.5 * 0.7275 = 70.93 -> 71/tick)",
+            780..=782,
+        ));
+}
+
+/// Live Dota 7.42a (`build 7029`): Take Aim (`NO_TARGET`, 0 cast point) ordered mid-TP Scroll
+/// activates immediately without cancelling the teleport, so Sniper lands at Radiant fountain
+/// with Take Aim already ticking down its 16s cooldown.
+#[test]
+fn sniper_take_aim_ordered_mid_tp_scroll_fires_without_cancelling_teleport() {
+    let (mut s, [hero, _foe]) = duel(
+        me().level(7).learn(Ab::TAKE_AIM, 4).item("item_tpscroll"),
+        lina_at(1400),
+    );
+    let fountain = s.fountain_pos(dotaoss_proto::Team::Radiant);
+    s.hero(hero).refresh_hero(true, true);
+
+    // Control: uninterrupted TP Scroll completes to Radiant fountain.
+    s.hero(hero).use_item_on("item_tpscroll", fountain);
+    s.advance(3.6.s());
+    s.observe(hero).pos.assert_within(
+        dotaoss_proto::Vec2::from_ints(1960, 2332),
+        Interval::data(
+            "Control TP Scroll completes to fountain (pinned by RED invis_sword::tp_scroll_to_radiant_fountain_lands_at_live_spot)",
+            Fixed::ZERO..=Fixed::from_int(10),
+        ),
+    );
+
+    // Probe: cast Take Aim 0.5s into TP Scroll -> Take Aim fires immediately and TP still completes.
+    s.hero(hero)
+        .at(ARENA_WEST)
+        .stop()
+        .item("item_tpscroll")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(hero).use_item_on("item_tpscroll", fountain);
+    s.advance(500.ms());
+    s.hero(hero).cast(Ab::TAKE_AIM).until_cast();
+    s.advance(3.2.s());
+    s.observe(hero).pos.assert_within(
+        dotaoss_proto::Vec2::from_ints(1960, 2332),
+        Interval::data(
+            "Take Aim does not cancel TP Scroll; Sniper completes to fountain",
+            Fixed::ZERO..=Fixed::from_int(10),
+        ),
+    );
+    s.observe(hero)
+        .ability(Ab::TAKE_AIM)
+        .cooldown
+        .assert_in(Interval::data(
+            "Take Aim R4 16s CD - 3.2s = 12.8s",
+            12.5.s()..=13.0.s(),
+        ));
+}

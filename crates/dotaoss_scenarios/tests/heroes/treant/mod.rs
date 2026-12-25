@@ -1164,3 +1164,130 @@ fn dotaoss_bug_bare_natures_grasp_does_not_grant_natures_guise_speed() {
     s.advance(1.s());
     s.observe(treant).move_speed.assert_eq(fixed!(280));
 }
+
+#[test]
+fn treant_natures_grasp_damages_and_slows_flying_units() {
+    let (mut s, [treant, bat]) = TestServer::arena([
+        Seat::rad(Hero::TREANT)
+            .level(10)
+            .learn(Ab::NATURES_GRASP, 4),
+        Seat::dire(Hero::BATRIDER)
+            .east(350)
+            .level(10)
+            .learn(Ab::FIREFLY, 4)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: walking Batrider (310 MS -> 186 MS under -40% slow) takes R4 Grasp burn & slow.
+    let m_walk = s.checkpoint();
+    s.hero(treant)
+        .cast_on(Ab::NATURES_GRASP, arena_east(350))
+        .until_cast();
+    s.advance(1.0.s());
+    s.observe(bat).move_speed.assert_eq(fixed!(186));
+    s.observe_damage_since(m_walk, bat)
+        .by_ability(Ab::NATURES_GRASP)
+        .assert_in(Interval::data(
+            "R4 Grasp beats on walking Batrider",
+            25..=50,
+        ));
+
+    // Wait for first Nature's Grasp to expire (12s duration), then cast fresh on Firefly Batrider.
+    s.advance(12.5.s());
+    s.hero(treant).refresh_hero(true, true);
+    s.hero(bat).cast(Ab::FIREFLY).until_cast();
+    s.advance(100.ms());
+    let m_fly = s.checkpoint();
+    s.hero(treant)
+        .cast_on(Ab::NATURES_GRASP, arena_east(350))
+        .until_cast();
+    s.advance(1.0.s());
+    s.observe_damage_since(m_fly, bat)
+        .by_ability(Ab::NATURES_GRASP)
+        .assert_in(Interval::data("R4 Grasp beats on flying Batrider", 25..=50));
+}
+
+#[test]
+#[ignore = "pv3 RED: overlapping Nature's Grasp casts stack to 2x DPS in dotaoss (1.9s burn: live Dota 7029 act 120 matching control 120, dotaoss SOFT 240)"]
+fn treant_overlapping_natures_grasp_casts_do_not_stack_dps() {
+    let (mut s, [treant, foe]) = duel(
+        me().level(12)
+            .learn(Ab::NATURES_GRASP, 4)
+            .item("item_refresher"),
+        axe_at(350).level(12).item("item_heart"),
+    );
+
+    // Control: a single R4 Nature's Grasp deals 7..=8 quarter-second beats in 1.9s (~100..=125 Magical on Axe).
+    s.hero(treant)
+        .cast_on(Ab::NATURES_GRASP, arena_east(350))
+        .until_cast();
+    s.advance(600.ms());
+    let m_one = s.checkpoint();
+    s.advance(1.9.s());
+    s.observe_damage_since(m_one, foe)
+        .by_ability(Ab::NATURES_GRASP)
+        .assert_in(Interval::data(
+            "single R4 Grasp 1.9s burn on Axe",
+            100..=125,
+        ));
+
+    // Subject: adding a second overlapping R4 Nature's Grasp via Refresher does NOT double DPS.
+    s.hero(treant).use_item("item_refresher").until_cast();
+    s.hero(treant)
+        .cast_on(Ab::NATURES_GRASP, arena_east(350))
+        .until_cast();
+    s.advance(600.ms());
+    let m_two = s.checkpoint();
+    s.advance(1.9.s());
+    s.observe_damage_since(m_two, foe)
+        .by_ability(Ab::NATURES_GRASP)
+        .assert_in(Interval::data(
+            "overlapping R4 Grasp 1.9s burn stays 1x",
+            100..=125,
+        ));
+}
+
+#[test]
+fn treant_leech_seed_pulses_continue_after_basic_dispel_removes_root() {
+    let (mut s, [treant, ally, foe]) = TestServer::arena([
+        Seat::rad(Hero::TREANT).level(10).learn(Ab::LEECH_SEED, 4),
+        Seat::rad(Hero::SVEN).east(-200).level(10),
+        Seat::dire(Hero::LINA)
+            .east(220)
+            .level(10)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: without dispel, R4 Leech Seed heals injured ally across remaining pulses (~170 HP).
+    s.hero(ally).set_vitals(Some(200), None);
+    s.hero(treant).cast_on(Ab::LEECH_SEED, foe).until_cast();
+    s.advance(700.ms());
+    let hp_ctrl0 = s.observe(ally).hp;
+    s.advance(2.0.s());
+    (s.observe(ally).hp - hp_ctrl0).assert_in(Interval::data(
+        "control: undispeled Leech Seed pulses heal ally",
+        140..=190,
+    ));
+
+    // Basic-dispelling Leech Seed removes the root debuff, while remaining heal pulses still land.
+    s.advance(2.0.s());
+    s.hero(treant).refresh_hero(true, true);
+    s.hero(ally).set_vitals(Some(200), None);
+    s.hero(treant).cast_on(Ab::LEECH_SEED, foe).until_cast();
+    s.advance(400.ms());
+    s.basic_dispel_debuffs(foe);
+    s.advance(300.ms());
+    s.observe(foe).has_effect(Ef::LEECH_SEED).assert_false();
+    let hp_disp0 = s.observe(ally).hp;
+    s.advance(2.0.s());
+    (s.observe(ally).hp - hp_disp0).assert_in(Interval::data(
+        "Leech Seed pulses continue after basic dispel removes root (~170 HP)",
+        140..=190,
+    ));
+}

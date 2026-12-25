@@ -9,6 +9,7 @@ pub(super) fn fx(n: i32) -> Fixed {
 mod aether_remnant;
 mod astral_step;
 mod dissimilate;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod resonant_pulse;
 mod stats_intrinsic_edge;

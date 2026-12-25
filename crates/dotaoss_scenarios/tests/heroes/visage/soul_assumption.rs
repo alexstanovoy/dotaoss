@@ -505,3 +505,38 @@ fn linkens_sphere_blocks_soul_assumption_as_it_lands() {
         .cooldown
         .assert_eq(0.s());
 }
+
+#[test]
+#[ignore = "pv3 RED: Soul Assumption L15L secondary target search omits Aether Lens cast-range bonus (live 7029 hits 1120u enemy for 15 dmg, dotaoss deals 0)"]
+fn soul_assumption_l15l_secondary_bolts_extend_with_aether_lens() {
+    // L15L Soul Assumption (+2 targets) searches for secondary targets up to effective cast range:
+    // base 1000u + 200u Aether Lens = 1200u on live Dota 7029.
+    let (mut s, [vis, primary, near_e2, far_e2]) = TestServer::arena([
+        vis_hero()
+            .level(15)
+            .learn(Ab::SOUL_ASSUMPTION, 4)
+            .talent(TalentSlot::of::<2>()) // L15L +2 targets
+            .item("item_aether_lens"),
+        pudge_foe(500).item(Item::HEART),
+        pudge_foe(900).item(Item::HEART),
+        pudge_foe(1120).item(Item::HEART),
+    ])
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(vis)
+        .cast_on(Ab::SOUL_ASSUMPTION, primary)
+        .until_cast();
+    s.advance(1.5.s());
+    // Positive control: primary (500u) and near secondary (900u) both take 0-charge Soul Assumption (15 dmg).
+    s.observe_damage_since(m, primary)
+        .by(Ab::SOUL_ASSUMPTION)
+        .assert_eq(15);
+    s.observe_damage_since(m, near_e2)
+        .by(Ab::SOUL_ASSUMPTION)
+        .assert_eq(15);
+    // Probe: far secondary at 1120u (> 1000 base, < 1200 with Aether Lens) ALSO takes 15 dmg!
+    s.observe_damage_since(m, far_e2)
+        .by(Ab::SOUL_ASSUMPTION)
+        .assert_eq(15);
+}

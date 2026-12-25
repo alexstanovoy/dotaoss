@@ -1498,3 +1498,206 @@ fn weaver_threads_of_fate_second_hit_renews_established_thread() {
     s.advance(3.0.s());
     s.observe(w).attack_damage.assert_eq(94);
 }
+
+/// Live Dota 7029: when a Swarmed host turns invisible (Shadow Blade), the latched Swarm beetle
+/// immediately detaches and dies, clearing `WEAVER_SWARM_DEBUFF`.
+#[test]
+#[ignore = "pv3 RED: turning invisible detaches latched Swarm beetle immediately on live 7029 (act modifier_weaver_swarm_debuff=false); dotaoss SOFT keeps beetle attached (true)"]
+fn weaver_the_swarm_beetle_detaches_when_host_turns_invisible() {
+    let (mut s, [w, foe]) = duel(
+        me().level(7).learn(Ab::THE_SWARM, 4),
+        pudge_at(300).item("item_heart").item("item_invis_sword"),
+    );
+
+    // Control: while host remains visible, beetle latches and stays attached past 1.0s.
+    s.hero(w)
+        .cast_on(Ab::THE_SWARM, arena_east(300))
+        .until_effect(foe, Ef::WEAVER_SWARM_DEBUFF);
+    s.advance(1.0.s());
+    s.observe(foe)
+        .has_effect(Ef::WEAVER_SWARM_DEBUFF)
+        .assert_true();
+
+    // Probe: host activates Shadow Blade (0.3s fade) -> invisibility detaches the Swarm beetle.
+    s.hero(foe).use_item("item_invis_sword").until_cast();
+    s.advance(600.ms());
+    s.observe(foe).invisible.assert_true();
+    s.observe(foe)
+        .has_effect(Ef::WEAVER_SWARM_DEBUFF)
+        .assert_false();
+}
+
+/// Live Dota 7029: item damage (such as Dagon 1) does NOT trigger Weaver's Threads of Fate
+/// innate, whereas Weaver's own hero ability damage (Shukuchi) establishes the thread after 1.25 s.
+#[test]
+fn weaver_threads_of_fate_ignores_item_damage_like_dagon() {
+    let (mut s, [w, foe]) = arena_facing([
+        me().level(10)
+            .learn(Ab::SHUKUCHI, 4)
+            .item("item_dagon")
+            .held()
+            .no_auto_attack(),
+        lina_at(400).items(["item_heart", "item_heart"]).passive(),
+    ]);
+
+    // L10 Weaver + Dagon 1 (+6 all stats -> AGI 52, avg base dmg = 40 + 52 = 92; +10% = 101).
+    s.observe(w).attack_damage.assert_eq(92);
+
+    // Probe: Dagon 1 (item damage) does NOT establish Threads of Fate.
+    s.hero(w).use_item_on("item_dagon", foe).until_cast();
+    s.advance(1.5.s());
+    s.observe(foe)
+        .has_effect(Ef::THREADS_OF_FATE_ESTABLISHED)
+        .assert_false();
+    s.observe(w).attack_damage.assert_eq(92);
+
+    // Control: hero ability damage (Shukuchi pass-through) DOES establish Threads of Fate (+10% dmg -> 101).
+    s.hero(w).cast(Ab::SHUKUCHI).until_cast();
+    s.hero(w).move_to(arena_east(420));
+    s.advance(2.0.s());
+    s.observe(foe)
+        .has_effect(Ef::THREADS_OF_FATE_ESTABLISHED)
+        .assert_true();
+    s.observe(w).attack_damage.assert_eq(101);
+}
+
+/// Live Dota 7029: activating an item (Phase Boots or Dagon) during Shukuchi immediately breaks
+/// Shukuchi invisibility and ends `WEAVER_SHUKUCHI`.
+#[test]
+#[ignore = "pv3 RED: activating items (Phase Boots, Dagon) breaks Shukuchi invisibility on live 7029 (act invisible=false, modifier_weaver_shukuchi=false); dotaoss SOFT keeps Shukuchi active (true, true)"]
+fn weaver_shukuchi_breaks_when_using_items() {
+    let (mut s, [w, foe]) = duel(
+        me().level(7)
+            .learn(Ab::SHUKUCHI, 4)
+            .items(["item_phase_boots", "item_dagon"]),
+        lina_at(400).item("item_heart"),
+    );
+
+    // Control: after Shukuchi 0.25s fade time, Weaver is invisible and wears WEAVER_SHUKUCHI.
+    s.hero(w).cast(Ab::SHUKUCHI).until_cast();
+    s.advance(400.ms());
+    s.observe(w).invisible.assert_true();
+    s.observe(w).has_effect(Ef::WEAVER_SHUKUCHI).assert_true();
+
+    // Probe 1: activating Phase Boots breaks Shukuchi!
+    s.hero(w).use_item("item_phase_boots").until_cast();
+    s.advance(100.ms());
+    s.observe(w).invisible.assert_false();
+    s.observe(w).has_effect(Ef::WEAVER_SHUKUCHI).assert_false();
+
+    // Probe 2: casting Dagon 1 also breaks Shukuchi!
+    s.hero(w).refresh_hero(true, true);
+    s.hero(w).cast(Ab::SHUKUCHI).until_cast();
+    s.advance(400.ms());
+    s.observe(w).invisible.assert_true();
+    s.hero(w).use_item_on("item_dagon", foe).until_cast();
+    s.advance(100.ms());
+    s.observe(w).invisible.assert_false();
+    s.observe(w).has_effect(Ef::WEAVER_SHUKUCHI).assert_false();
+}
+
+/// Live Dota 7029: Scepter `weaver_time_lapse_ally` can target both Lone Druid AND Lone Druid's
+/// Spirit Bear (Creep-Hero).
+#[test]
+fn weaver_time_lapse_ally_works_on_spirit_bear() {
+    let (mut s, [w, ld, _foe]) = arena_passive([
+        me().level(18).learn(Ab::TIME_LAPSE, 3).scepter(),
+        Seat::rad(Hero::LONE_DRUID).east(200),
+        lina_at(1000),
+    ]);
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(ld, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(300)).hold();
+    s.advance(100.ms());
+
+    // Control: Time Lapse Ally works on Lone Druid himself.
+    s.hero(w).cast_on(Ab::TIME_LAPSE_ALLY, ld).until_cast();
+    s.observe(w)
+        .ability(Ab::TIME_LAPSE_ALLY)
+        .cooldown
+        .assert_in(Interval::data(
+            "R3 Scepter Time Lapse 30s CD on Lone Druid",
+            29.5.s()..=30.05.s(),
+        ));
+
+    // Probe: Time Lapse Ally ALSO casts on Lone Druid's Spirit Bear and enters 30s CD.
+    s.hero(w).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(w).cast_on(Ab::TIME_LAPSE_ALLY, bear).until_cast();
+    s.observe(w)
+        .ability(Ab::TIME_LAPSE_ALLY)
+        .cooldown
+        .assert_in(Interval::data(
+            "R3 Scepter Time Lapse 30s CD on Spirit Bear",
+            29.4.s()..=30.05.s(),
+        ));
+}
+
+/// Live Dota 7029: Geminate Attack passive/autocast still triggers while Weaver is Silenced.
+#[test]
+fn weaver_geminate_attack_autocast_procs_while_silenced() {
+    let (mut s, [w, foe]) = arena_facing([
+        me().level(7)
+            .learn(Ab::GEMINATE_ATTACK, 4)
+            .held()
+            .no_auto_attack(),
+        lina_at(350).item("item_heart").passive(),
+    ]);
+    s.hero(foe).control(w, ControlKind::Silence, 3.s());
+    s.advance(100.ms());
+    s.observe(w).silenced.assert_true();
+
+    let mark = s.checkpoint();
+    s.hero(w).attack(foe).until_hit_on(foe);
+    s.hero(w).stop();
+    s.advance(1.1.s());
+    s.observe(w)
+        .ability(Ab::GEMINATE_ATTACK)
+        .cooldown
+        .assert_in(Interval::data(
+            "Geminate Attack 2.5s CD triggered while silenced",
+            1.0.s()..=2.2.s(),
+        ));
+    // L7 Weaver (avg ~77) + R4 Geminate (+55 bonus) -> 2 hits on 3.5-armor Lina (~173 total).
+    s.observe_damage_since(mark, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Main attack + Geminate bonus attack while silenced",
+            150..=195,
+        ));
+}
+
+/// Live Dota 7029: Geminate Attack's delayed bonus strike reports `weaver_geminate_attack` as
+/// its damage inflictor (while the main attack reports `__attack__`).
+#[test]
+#[ignore = "pv3 RED: Geminate Attack bonus strike reports weaver_geminate_attack inflictor on live 7029 (act damage_taken.weaver_geminate_attack=117); dotaoss SOFT attributes both strikes to __attack__ (got 0)"]
+fn weaver_geminate_attack_bonus_strike_reports_geminate_inflictor() {
+    let (mut s, [w, foe]) = arena_facing([
+        me().level(7)
+            .learn(Ab::GEMINATE_ATTACK, 4)
+            .held()
+            .no_auto_attack(),
+        lina_at(350).item("item_heart").passive(),
+    ]);
+
+    let mark = s.checkpoint();
+    s.hero(w).attack(foe).until_hit_on(foe);
+    s.hero(w).stop();
+    s.advance(1.1.s());
+
+    // Control: both hits land and deal ~173 total physical damage in both engines.
+    s.observe_damage_since(mark, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Main attack + R4 Geminate total damage (~173)",
+            150..=195,
+        ));
+    // Probe: the delayed bonus strike attributes ~105..120 damage to `weaver_geminate_attack` on
+    // live 7029 (dotaoss attributes both hits to `__attack__` and 0 to `weaver_geminate_attack`).
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::GEMINATE_ATTACK)
+        .assert_in(Interval::data(
+            "Geminate bonus strike inflictor damage (~110)",
+            90..=135,
+        ));
+}

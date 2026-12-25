@@ -204,3 +204,44 @@ fn burrowstrike_impales_a_far_enemy_once_the_tunnel_reaches_him() {
         .has_effect(Ef::BURROWSTRIKE_STUN)
         .assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: Scepter Burrowstrike skips its 0.8s spine trail when Scorpion Strike is level 0: trail damage at y=185 live 60..63, dotaoss 0"]
+fn burrowstrike_scepter_spine_trail_erupts_without_scorpion_strike_learned() {
+    // L20 Sand King + Scepter with Burrowstrike 4 and Scorpion Strike level 0:
+    // Lina at (300, 185) sits outside Burrowstrike's 150+24=174u burrow width,
+    // inside the Scepter 175+24=199u spine trail radius.
+    let (mut s, [sk, lina]) = TestServer::arena([
+        Seat::rad(HeroId::SAND_KING)
+            .level(20)
+            .learn(Ab::BURROWSTRIKE, 4)
+            .scepter(),
+        Seat::dire(HeroId::LINA)
+            .at(offset(ARENA_WEST, 300, 185))
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: Scorpion Strike is unlearned, and Burrowstrike itself does not hit Lina at y=185.
+    s.observe(sk)
+        .ability(Ab::SCORPION_STRIKE)
+        .level
+        .assert_eq(0);
+    let m = s.checkpoint();
+    s.hero(sk)
+        .cast_on(Ab::BURROWSTRIKE, arena_east(600))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(m, lina).total().assert_eq(0);
+
+    // After the 0.8s spine delay, the Scepter spine trail strikes Lina at 70% attack damage (live ~63).
+    s.advance(600.ms());
+    s.observe_damage_since(m, lina)
+        .total()
+        .assert_in(Interval::data(
+            "Scepter Burrowstrike spine trail erupts even with Stinger level 0 (~63)",
+            56..=72,
+        ));
+}

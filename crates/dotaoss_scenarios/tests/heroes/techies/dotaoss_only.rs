@@ -52,3 +52,53 @@ fn a_destroyed_mad_barrel_pays_ten_gold() {
     s.wait_for_death(barrel, 4.s());
     assert_eq!(s.player(axe).gold() - before, 10);
 }
+
+#[test]
+fn techies_shard_ability_bar_order_and_focused_detonate_swap() {
+    // Live Dota 7029: with Aghanim's Shard and no barrel planted, the ability bar has 5 visible
+    // buttons in order `[Sticky Bomb, Reactive Tazer, Blast Off!, M.A.D., Proximity Mines]`
+    // (`Focused Detonate` hidden). Once a barrel is planted, `Focused Detonate` swaps into
+    // M.A.D.'s 4th slot while keeping 5 visible buttons.
+    let (mut s, [tech, _foe]) = arena_of([
+        me().level(12).shard().skills(&[
+            (Ab::STICKY_BOMB, 1),
+            (Ab::REACTIVE_TAZER, 1),
+            (Ab::BLAST_OFF, 1),
+            (Ab::PROXIMITY_MINES, 1),
+        ]),
+        Seat::dire(Hero::AXE).east(900),
+    ]);
+    let bar = |s: &TestServer| -> Vec<Ab> {
+        s.view(tech)
+            .abilities
+            .iter()
+            .filter(|a| a.visible)
+            .map(|a| a.id)
+            .collect()
+    };
+    assert_eq!(
+        bar(&s),
+        [
+            Ab::STICKY_BOMB,
+            Ab::REACTIVE_TAZER,
+            Ab::BLAST_OFF,
+            Ab::MUTUALLY_ASSURED_DESTRUCTION,
+            Ab::PROXIMITY_MINES,
+        ]
+    );
+
+    s.hero(tech)
+        .cast_on(Ab::MUTUALLY_ASSURED_DESTRUCTION, arena_east(120))
+        .until_cast();
+    s.advance(100.ms());
+    assert_eq!(
+        bar(&s),
+        [
+            Ab::STICKY_BOMB,
+            Ab::REACTIVE_TAZER,
+            Ab::BLAST_OFF,
+            Ab::FOCUSED_DETONATE,
+            Ab::PROXIMITY_MINES,
+        ]
+    );
+}

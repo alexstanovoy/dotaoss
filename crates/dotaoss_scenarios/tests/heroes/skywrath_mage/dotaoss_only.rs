@@ -85,3 +85,30 @@ fn ancient_seal_told_reach_grows_with_its_rank() {
     });
     assert_eq!(told, [700, 750, 800, 850].map(Some));
 }
+
+#[test]
+#[ignore = "pv3 RED: told cast range omits Aether Lens (+200) and L10L (+125) talent: live Arcane Bolt 1200 / Mystic Flare 1400, Rust Some(875)"]
+fn arcane_bolt_told_reach_includes_aether_lens_and_l10l_talent() {
+    // Live Dota 7029 (`GetEffectiveCastRange`): Arcane Bolt bare 875, with Aether Lens (+200)
+    // 1075, and with L10L (+125) + Aether Lens 1200; Mystic Flare bare 1200, with Aether Lens 1400.
+    let (mut s, [hero, _]) = TestServer::arena([
+        Seat::rad(HeroId::SKYWRATH_MAGE)
+            .level(10)
+            .learn(Ab::ARCANE_BOLT, 1)
+            .learn(Ab::MYSTIC_FLARE, 1),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    // Control: bare ranges match live (875 and 1200).
+    assert_eq!(s.view(hero).ability(Ab::ARCANE_BOLT).range, Some(875));
+    assert_eq!(s.view(hero).ability(Ab::MYSTIC_FLARE).range, Some(1200));
+
+    s.hero(hero)
+        .item("item_aether_lens")
+        .talent("special_bonus_unique_skywrath_6");
+    s.advance(100.ms());
+    assert_eq!(s.view(hero).ability(Ab::ARCANE_BOLT).range, Some(1200));
+    assert_eq!(s.view(hero).ability(Ab::MYSTIC_FLARE).range, Some(1400));
+}

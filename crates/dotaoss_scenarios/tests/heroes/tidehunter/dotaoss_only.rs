@@ -66,3 +66,93 @@ fn tidehunter_debuffs_tell_their_numbers() {
     });
     assert_eq!(told, expected.map(|(key, delta)| (key, Some(delta))));
 }
+#[test]
+#[ignore = "pv3 RED: L25L Anchor Smash skips applying modifier_tidehunter_anchor_smash to enemy towers (live 7029 applies d=6.00 debuff cutting tower dmg 90->55, dotaoss has_effect=false)"]
+fn tidehunter_l25l_anchor_smash_debuffs_enemy_tower_damage() {
+    let (mut s, [tide, foe]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER)
+            .level(25)
+            .learn(Ab::ANCHOR_SMASH, 4)
+            .talent(dotaoss_core::Talent::AnchorSmashBuildings),
+        Seat::dire(HeroId::PUDGE).east(3000),
+    ])
+    .immortal_structures(false)
+    .passive()
+    .build();
+    let (tower_id, tower_pos) = s
+        .view_of(tide)
+        .units()
+        .find(|u| {
+            u.kind == dotaoss_proto::UnitKind::Tower
+                && u.team == dotaoss_proto::Team::Dire
+                && (u.statuses.bits & dotaoss_proto::StatusFlags::INVULNERABLE) == 0
+        })
+        .map(|u| (u.id, u.pos))
+        .expect("vulnerable Dire tier-1 tower");
+    let tower = s.unit_handle(tide, tower_id);
+    s.hero(tide)
+        .at(tower_pos + dotaoss_proto::Vec2::from_ints(-180, 0));
+    s.hero(foe)
+        .at(tower_pos + dotaoss_proto::Vec2::from_ints(-180, 150));
+    let tower_hp0 = s.unit_view(tower).hp;
+
+    s.hero(tide).cast(Ab::ANCHOR_SMASH).until_damage_on(tower);
+
+    // Controls: L25L Anchor Smash damages the tower and debuffs the adjacent hero.
+    assert!(s.unit_view(tower).hp < tower_hp0);
+    assert!(
+        s.view(foe)
+            .has_effect(dotaoss_proto::EffectId::TIDEHUNTER_ANCHOR_SMASH)
+    );
+    // Subject: live 7029 also applies modifier_tidehunter_anchor_smash (-40% dmg: 90 -> 55) to the tower.
+    assert!(
+        s.unit_view(tower)
+            .has_effect(dotaoss_proto::EffectId::TIDEHUNTER_ANCHOR_SMASH)
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: L25L Anchor Smash uses push_anchor_hit instead of an instant attack on towers so Desolator never procs (live 7029 applies modifier_desolator_buff d=7.00, dotaoss has_effect=false)"]
+fn tidehunter_l25l_anchor_smash_procs_desolator_on_enemy_tower() {
+    let (mut s, [tide, foe]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER)
+            .level(25)
+            .learn(Ab::ANCHOR_SMASH, 4)
+            .talent(dotaoss_core::Talent::AnchorSmashBuildings)
+            .item("item_desolator"),
+        Seat::dire(HeroId::PUDGE).east(3000),
+    ])
+    .immortal_structures(false)
+    .passive()
+    .build();
+    let (tower_id, tower_pos) = s
+        .view_of(tide)
+        .units()
+        .find(|u| {
+            u.kind == dotaoss_proto::UnitKind::Tower
+                && u.team == dotaoss_proto::Team::Dire
+                && (u.statuses.bits & dotaoss_proto::StatusFlags::INVULNERABLE) == 0
+        })
+        .map(|u| (u.id, u.pos))
+        .expect("vulnerable Dire tier-1 tower");
+    let tower = s.unit_handle(tide, tower_id);
+    s.hero(tide)
+        .at(tower_pos + dotaoss_proto::Vec2::from_ints(-180, 0));
+    s.hero(foe)
+        .at(tower_pos + dotaoss_proto::Vec2::from_ints(-180, 150));
+    let tower_hp0 = s.unit_view(tower).hp;
+
+    s.hero(tide).cast(Ab::ANCHOR_SMASH).until_damage_on(tower);
+
+    // Controls: L25L Anchor Smash damages the tower and procs Desolator on the adjacent hero.
+    assert!(s.unit_view(tower).hp < tower_hp0);
+    assert!(
+        s.view(foe)
+            .has_effect(dotaoss_proto::EffectId::DESOLATOR_CORRUPTION)
+    );
+    // Subject: live 7029 also procs Desolator corruption (modifier_desolator_buff) on the tower.
+    assert!(
+        s.unit_view(tower)
+            .has_effect(dotaoss_proto::EffectId::DESOLATOR_CORRUPTION)
+    );
+}

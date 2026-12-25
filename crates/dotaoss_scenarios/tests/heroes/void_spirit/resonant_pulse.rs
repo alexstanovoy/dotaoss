@@ -158,3 +158,111 @@ fn void_spirit_resonant_pulse_scepter_vs_bkb_reduced_magic_and_no_silence() {
         .has_effect(Ef::RESONANT_PULSE_SILENCE)
         .assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: Resonant Pulse expanding ring freezes at cast origin instead of following Void Spirit: live far_foe dmg=153, Rust 0"]
+fn resonant_pulse_ring_follows_void_spirit_after_blink() {
+    // Live Dota 7029: Resonant Pulse's expanding ring stays centered on Void Spirit as he moves;
+    // casting Resonant Pulse at ARENA_WEST and immediately Blinking 700u east moves the ring with
+    // him so it hits far_foe standing at east(950) (250u from landing, 950u > 500u from cast spot).
+    let (mut s, [vs, near_foe, far_foe]) = TestServer::arena([
+        Seat::rad(HeroId::VOID_SPIRIT)
+            .level(18)
+            .learn(Ab::RESONANT_PULSE, 4)
+            .item(ItemId::BLINK_DAGGER)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(120)
+            .level(1)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(950)
+            .level(1)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Wait past live Dota's initial 3.0s game-time Blink floor.
+    s.advance(3.5.s());
+    let m = s.checkpoint();
+    s.hero(vs).cast(Ab::RESONANT_PULSE).until_cast();
+    s.hero(vs)
+        .use_item_on(ItemId::BLINK_DAGGER, dotaoss_testkit::arena_east(700))
+        .until_cast();
+    s.advance(600.ms());
+    // Control: near_foe (120u from cast spot) is hit before Blink (or inside ring).
+    s.observe_damage_since(m, near_foe)
+        .by_ability(Ab::RESONANT_PULSE)
+        .assert_in(Interval::data(
+            "Control: near_foe hit by Resonant Pulse (~153)",
+            146..=160,
+        ));
+    // Live Dota 7029: expanding pulse follows Void Spirit to east(700) and hits far_foe at east(950)!
+    s.observe_damage_since(m, far_foe)
+        .by_ability(Ab::RESONANT_PULSE)
+        .assert_in(Interval::data(
+            "Resonant Pulse follows Void Spirit to hit far_foe (~153)",
+            146..=160,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: recasting Scepter Resonant Pulse wipes existing barrier instead of adding +100: live hp_delta=0 (420 barrier), Rust 50 (reset to 100)"]
+fn resonant_pulse_recast_adds_to_existing_barrier_instead_of_resetting() {
+    // Live Dota 7029: casting a 2nd Scepter Resonant Pulse hitting 0 heroes adds its base barrier
+    // (+100 at R4) onto the remaining barrier from the 1st cast (hitting 2 heroes: 100 + 2*110 = 320,
+    // total 420), rather than wiping the 320 barrier down to 100.
+    let (mut s, [vs, foe1, _foe2]) = TestServer::arena([
+        Seat::rad(HeroId::VOID_SPIRIT)
+            .level(15)
+            .learn(Ab::RESONANT_PULSE, 4)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(150)
+            .level(1)
+            .items([ItemId::HEART, dotaoss_testkit::item("item_rapier")])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .offset(150, 120)
+            .level(1)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // 1st cast hits both Lion and Lina -> 100 + 2*110 = 320 physical attack barrier.
+    s.hero(vs).cast(Ab::RESONANT_PULSE).until_cast();
+    s.advance(600.ms());
+    s.observe(vs)
+        .has_effect(Ef::RESONANT_PULSE_BARRIER)
+        .assert_true();
+
+    // Move away east (> 500u from both enemies on clear arena ground) and cast 2nd Scepter charge
+    // hitting 0 heroes: live keeps 320 + 100 = 420 barrier (absorbs one ~255 post-armor Rapier
+    // attack with 0 HP lost); resetting to 100 barrier loses ~50..155 HP!
+    s.hero(vs).at(dotaoss_testkit::arena_east(800)).hold();
+    s.advance(100.ms());
+    s.hero(vs).cast(Ab::RESONANT_PULSE).until_cast();
+    s.advance(300.ms());
+    s.hero(foe1).at(dotaoss_testkit::arena_east(650)).hold();
+    s.advance(100.ms());
+    let hp0 = s.observe(vs).hp;
+    s.hero(foe1).attack(vs);
+    s.advance(800.ms());
+    s.hero(foe1).hold();
+    s.advance(100.ms());
+    // Control: barrier was active; with >= 320 stacked barrier, one ~255 post-armor attack loses 0 HP!
+    (hp0 - s.observe(vs).hp).assert_in(Interval::data(
+        "Stacked Resonant Pulse barrier (420) fully absorbs 1 Rapier attack (~255 post-armor -> 0 HP lost)",
+        -15..=0,
+    ));
+}

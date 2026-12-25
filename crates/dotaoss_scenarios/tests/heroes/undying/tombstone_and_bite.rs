@@ -339,3 +339,245 @@ fn undying_zombies_do_not_push_a_target_that_holds_its_ground() {
         .assert_in(Interval::data("hit at least once", 1..=1500));
     s.observe(foe).pos.assert_eq(arena_east(300));
 }
+
+#[test]
+#[ignore = "pv3 RED: Undying Bite omits miss_distance=150 check when target Blinks mid-lunge: live silenced=false dmg=0, Rust silenced=true"]
+fn undying_bite_misses_when_target_blinks_past_miss_distance() {
+    // Live Dota 7029: Undying Bite has `miss_distance = 150`. If the target Blinks away during the
+    // 0.2s lunge, the Bite misses completely (0 damage, no silence, no heal for Undying).
+    let (mut s, [und, foe]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING)
+            .level(12)
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(250)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART, ItemId::BLINK_DAGGER])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: stationary target is hit, silenced, and damages/heals Undying.
+    let m_ctrl = s.checkpoint();
+    s.hero(und).cast_on(Ab::UNDYING_BITE, foe).until_cast();
+    s.advance(400.ms());
+    s.observe(foe).silenced.assert_true();
+    s.observe_damage_since(m_ctrl, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Control: stationary Bite hits (~270)",
+            230..=320,
+        ));
+
+    // Wait past live Dota's 3.0s initial Blink Dagger floor + 3.0s hero-damage lockout,
+    // then Blink 900u away 66ms into the 200ms lunge -> Bite must MISS!
+    s.advance(3.5.s());
+    s.hero(foe)
+        .dispel(true, false)
+        .refresh_hero(true, true)
+        .set_pools(100, 100);
+    s.hero(und).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_miss = s.checkpoint();
+    s.hero(und).cast_on(Ab::UNDYING_BITE, foe).until_cast();
+    s.advance(66.ms());
+    s.hero(foe)
+        .use_item_on(ItemId::BLINK_DAGGER, arena_east(1150))
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(foe).pos.assert_outside(arena_east(250), fx(400));
+    s.observe(foe).silenced.assert_false();
+    s.observe_damage_since(m_miss, foe).total().assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Undying Bite attack range reduction to 150 skips melee heroes with >150 range (Monkey King 300): live attack dmg=0 at 250u, Rust 27"]
+fn undying_bite_reduces_monkey_king_melee_attack_range_to_150() {
+    // Live Dota 7029: Monkey King has 300 melee attack range; while bitten by Undying Bite his
+    // attack range drops to 150, so a Rooted Monkey King 250u away cannot attack Undying.
+    let (mut s, [und, mk]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING)
+            .level(12)
+            .shard()
+            .items([
+                ItemId::HEART,
+                ItemId::HEART,
+                dotaoss_testkit::item("item_rod_of_atos"),
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::MONKEY_KING)
+            .east(250)
+            .level(1)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: unbitten Rooted Monkey King at 250u (<= 300 range) still attacks Undying.
+    s.hero(und)
+        .use_item_on(dotaoss_testkit::item("item_rod_of_atos"), mk)
+        .until_cast();
+    s.wait_for_status(mk, dotaoss_proto::StatusFlags::ROOTED, 1.s());
+    let m_ctrl = s.checkpoint();
+    s.hero(mk).attack(und).until_hit_on(und);
+    s.hero(mk).hold();
+    s.observe_damage_since(m_ctrl, und)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control: unbitten Rooted MK attacks from 250u",
+            25..=70,
+        ));
+
+    // Wait out Root, Bite MK, step Undying back to ARENA_WEST (250u away), Root MK again:
+    // on live 7029 MK's range dropped to 150 so he deals 0 attack damage from 250u while Rooted!
+    s.advance(2.2.s());
+    s.hero(und).refresh_hero(true, true);
+    s.hero(und).cast_on(Ab::UNDYING_BITE, mk).until_cast();
+    s.advance(350.ms());
+    s.observe(mk).silenced.assert_true();
+    s.hero(und).at(ARENA_WEST).hold();
+    s.hero(mk).at(arena_east(250)).hold();
+    s.hero(und)
+        .use_item_on(dotaoss_testkit::item("item_rod_of_atos"), mk)
+        .until_cast();
+    s.wait_for_status(mk, dotaoss_proto::StatusFlags::ROOTED, 1.s());
+    let m_bitten = s.checkpoint();
+    s.hero(mk).attack(und);
+    s.advance(1.5.s());
+    s.hero(mk).hold();
+    s.observe_damage_since(m_bitten, und)
+        .by_attack()
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Undying Bite cast range (400) is wrongly extended by Aether Lens (+200): live cd=0.0s at 500u +350ms, Rust 17.866666667s"]
+fn undying_bite_cast_range_is_not_extended_by_aether_lens() {
+    // Live Dota 7029: Undying Bite's cast range is 400 (150 melee + 250 bonus_attack_range) and
+    // is NOT extended by Aether Lens (+200). Ordered at a foe 500u away, Undying walks ~100u first.
+    let (mut s, [und, foe]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING)
+            .level(12)
+            .shard()
+            .item("item_aether_lens")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(500)
+            .level(1)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: at 380u (< 400u), Bite casts without walking (CD > 0 after 350ms).
+    s.hero(foe).at(arena_east(380)).hold();
+    s.hero(und).cast_on(Ab::UNDYING_BITE, foe);
+    s.advance(350.ms());
+    s.observe(und)
+        .ability(Ab::UNDYING_BITE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Control: Bite at 380u casts immediately",
+            17.0.s()..=18.0.s(),
+        ));
+
+    // Reset and place foe at 500u (> 400u bare, < 600u with Aether Lens): at +350ms Undying is
+    // still walking (cooldown == 0, NOT cast immediately from 500u!).
+    s.advance(300.ms());
+    s.hero(foe).dispel(true, false).at(arena_east(500)).hold();
+    s.hero(und).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(und).cast_on(Ab::UNDYING_BITE, foe);
+    s.advance(350.ms());
+    s.observe(und)
+        .ability(Ab::UNDYING_BITE)
+        .cooldown
+        .assert_eq(0.s());
+}
+
+#[test]
+fn undying_bite_damages_and_heals_through_bkb() {
+    // Live Dota 7029: Undying Bite (`target_flags: MAGIC_IMMUNE_ENEMIES`) can be cast on a BKB'd
+    // enemy hero, deals full Physical damage, and heals Undying, while BKB blocks the zombie debuff.
+    let (mut s, [und, drow]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING)
+            .level(12)
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::DROW_RANGER)
+            .east(250)
+            .level(1)
+            .items([
+                ItemId::HEART,
+                ItemId::HEART,
+                dotaoss_testkit::item("item_black_king_bar"),
+            ])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    use_bkb(&mut s, drow);
+    s.set_hp(und, 400);
+    s.advance(100.ms());
+    let m_bkb = s.checkpoint();
+    s.hero(und).cast_on(Ab::UNDYING_BITE, drow).until_cast();
+    s.advance(400.ms());
+    // Control: BKB blocks the zombie silence debuff.
+    s.observe(drow).silenced.assert_false();
+    // Live Dota 7029: Physical bite still lands (~264) and heals Undying (400 -> ~664).
+    s.observe_damage_since(m_bkb, drow)
+        .total()
+        .assert_in(Interval::data(
+            "Bite Physical damage through BKB (~264)",
+            240..=290,
+        ));
+    s.observe(und).hp.assert_in(Interval::data(
+        "Undying healed by Bite on BKB'd hero (~664)",
+        620..=710,
+    ));
+}
+
+#[test]
+fn undying_bite_is_not_reflected_by_lotus_orb() {
+    // Live Dota 7029: Lotus Orb does NOT reflect Undying Bite (`UNIT_TARGET | ATTACK`).
+    let (mut s, [und, foe]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING)
+            .level(12)
+            .learn(Ab::SOUL_RIP, 1)
+            .shard()
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(250)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART, ItemId::LOTUS_ORB])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: Lotus Orb DOES reflect Soul Rip back onto Undying.
+    s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
+    let m_ctrl = s.checkpoint();
+    s.hero(und).cast_on(Ab::SOUL_RIP, foe).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m_ctrl, und)
+        .by_ability(Ab::SOUL_RIP)
+        .assert_in(Interval::data("Control: Lotus reflects Soul Rip", 1..=200));
+
+    // Undying Bite onto active Lotus Orb silences Sven and does NOT silence Undying.
+    s.hero(und).cast_on(Ab::UNDYING_BITE, foe).until_cast();
+    s.advance(400.ms());
+    s.observe(foe).silenced.assert_true();
+    s.observe(und).silenced.assert_false();
+}

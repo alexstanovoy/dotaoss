@@ -256,3 +256,53 @@ fn venomancer_manta_illusion_applies_poison_sting() {
         fx(289)..=fx(290),
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: L10L Poison Sting puts hp_regen_reduction into heal_amp_pct, reducing Omniknight Purification heal (live: hp_delta=302; dotaoss: 256)"]
+fn venomancer_l10l_poison_sting_reduces_hp_regen_without_reducing_purification_heal() {
+    // Live Dota 7029: L10L `special_bonus_unique_venomancer_poisonsting_regen_reduction` (-15%)
+    // reduces enemy HP regeneration by 15% (4.5 -> 3.825 on bare Axe) without reducing direct heals
+    // such as Omniknight's R4 Purification (full 300 HP, NOT 255 HP).
+    // Control (same trigger): without Poison Sting, Omniknight R4 Purification heals 300 HP.
+    let (mut s, [v, axe, omni]) = TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER)
+            .level(10)
+            .talent(TalentSlot::of::<0>()),
+        Seat::dire(HeroId::AXE)
+            .east(220)
+            .level(1)
+            .item(ItemId::VITALITY_BOOSTER),
+        Seat::dire(HeroId::OMNIKNIGHT)
+            .east(360)
+            .level(10)
+            .learn(Ab::PURIFICATION, 4),
+    ])
+    .passive()
+    .build();
+
+    // Control: bare R4 Purification heals 300 HP (+ ~1..2 regen during 0.2s cast point).
+    s.set_hp(axe, 300);
+    let hp_ctrl = s.observe(axe).hp;
+    s.hero(omni).cast_on(Ab::PURIFICATION, axe).until_cast();
+    s.advance(100.ms());
+    (s.observe(axe).hp - hp_ctrl).assert_in(Interval::data(
+        "Control: R4 Purification without Poison Sting heals 300 HP",
+        299..=305,
+    ));
+
+    // Apply L10L Poison Sting (-15% HP regen reduction) and cast R4 Purification again.
+    s.hero(omni).refresh_hero(true, true);
+    s.hero(v).attack(axe).until_hit_on(axe);
+    s.hero(v).stop();
+    s.observe(axe)
+        .has_effect(Ef::VENOMANCER_POISON_STING)
+        .assert_true();
+    s.set_hp(axe, 300);
+    let hp_sting = s.observe(axe).hp;
+    s.hero(omni).cast_on(Ab::PURIFICATION, axe).until_cast();
+    s.advance(100.ms());
+    (s.observe(axe).hp - hp_sting).assert_in(Interval::data(
+        "L10L Poison Sting does not reduce Purification's 300 HP heal (255 if heal_amp)",
+        290..=305,
+    ));
+}

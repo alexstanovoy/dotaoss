@@ -212,3 +212,47 @@ fn spectre_desolate_isolation_radius_includes_unit_hull() {
         .by_ability(Ab::DESOLATE)
         .assert_eq(0);
 }
+
+#[test]
+#[ignore = "pv3 RED: Desolate truncates fractional 26.5 damage to 26 at L2: live 4-hit act=108, Rust 104"]
+fn desolate_keeps_fractional_damage_at_even_hero_level() {
+    // Live Dota 7029: Desolate deals `23.5 + 1.5 * level` Pure damage. At L1 (odd) it is 25.0
+    // (4 hits = 100). At L2 (even) it is 26.5 -> live deals 27 per hit (4 hits = 108 Pure), not
+    // truncated to 26 (4 hits = 104).
+    let (mut s, [spec, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SPECTRE)
+            .level(1)
+            .items([dotaoss_testkit::item("item_hyperstone"); 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(120)
+            .level(1)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: at L1 (exact integer 25), 4 isolated attacks deal 100 Pure Desolate damage.
+    let m1 = s.checkpoint();
+    for _ in 0..4 {
+        s.hero(spec).attack(foe).until_hit_on(foe);
+        s.hero(spec).hold();
+    }
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::DESOLATE)
+        .assert_eq(100);
+
+    // At L2 (26.5 per hit): 4 isolated attacks deal 108 Pure on live Dota 7029 (not 104).
+    s.hero(spec).level(2);
+    s.advance(100.ms());
+    let m2 = s.checkpoint();
+    for _ in 0..4 {
+        s.hero(spec).attack(foe).until_hit_on(foe);
+        s.hero(spec).hold();
+    }
+    s.observe_damage_since(m2, foe)
+        .by_ability(Ab::DESOLATE)
+        .assert_eq(108);
+}

@@ -30,3 +30,31 @@ fn grave_chill_reach_includes_an_aether_lens() {
     s.advance(100.ms());
     assert_eq!(reach(&s), Some(825));
 }
+
+#[test]
+#[ignore = "pv3 RED: Soul Assumption charges have no modifier row in Visage's client view (live 7029 shows modifier_visage_soul_assumption stacks=3 duration=None, dotaoss None)"]
+fn soul_assumption_charges_appear_as_a_counted_modifier_on_visage() {
+    // Live Dota 7029: learning Soul Assumption places `modifier_visage_soul_assumption` on Visage
+    // with duration -1 (None) and GetStackCount 0, rising to 3 after 300 nearby hero damage.
+    use dotaoss_core::effect_def;
+    use dotaoss_proto::DamageKind;
+    let (mut s, [visage, foe]) = TestServer::arena([
+        Seat::rad(HeroId::VISAGE)
+            .level(10)
+            .learn(Ab::SOUL_ASSUMPTION, 4),
+        Seat::dire(HeroId::PUDGE).east(300).item("item_heart"),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    s.advance(100.ms());
+    let sa_row = |s: &TestServer| {
+        s.view(visage).effects.iter().find_map(|row| {
+            let def = effect_def(row.id)?;
+            (def.key == "modifier_visage_soul_assumption").then_some((row.stacks, row.ticks_total))
+        })
+    };
+    s.hero(visage).hit(foe, 300, DamageKind::Pure);
+    s.advance(100.ms());
+    assert_eq!(sa_row(&s), Some((Some(3), None)));
+}

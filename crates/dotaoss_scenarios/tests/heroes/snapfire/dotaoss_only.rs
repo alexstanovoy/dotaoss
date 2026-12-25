@@ -65,3 +65,61 @@ fn firesnap_cookie_hop_is_told_as_a_flight() {
     let height = s.view(snapfire).forced.map(|hop| hop.height.to_int());
     assert!(height > Some(100), "told at {height:?}");
 }
+
+#[test]
+#[ignore = "pv3 RED: Scatterblast and Firesnap Cookie told reach omit KV range / Aether Lens bonus (live Scatterblast=800 bare/1000 Aether, Cookie=850 Aether; dotaoss Scatterblast=Some(0), Cookie=Some(650))"]
+fn scatterblast_and_cookie_tell_their_cast_range() {
+    // Live Dota 7029: Scatterblast GetEffectiveCastRange is 800 bare (1000 with Aether Lens),
+    // Firesnap Cookie is 650 bare (850 with Aether Lens).
+    let (mut s, [snapfire, _]) = TestServer::arena([
+        Seat::rad(HeroId::SNAPFIRE)
+            .level(7)
+            .learn(Ab::SCATTERBLAST, 4)
+            .learn(Ab::FIRESNAP_COOKIE, 4),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+    // Control: bare Firesnap Cookie tells 650.
+    assert_eq!(
+        s.view(snapfire).ability(Ab::FIRESNAP_COOKIE).range,
+        Some(650)
+    );
+    assert_eq!(s.view(snapfire).ability(Ab::SCATTERBLAST).range, Some(800));
+    s.hero(snapfire).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(
+        s.view(snapfire).ability(Ab::FIRESNAP_COOKIE).range,
+        Some(850)
+    );
+    assert_eq!(s.view(snapfire).ability(Ab::SCATTERBLAST).range, Some(1000));
+}
+
+#[test]
+#[ignore = "pv3 RED: Spit Out victim flight is told without forced motion (live IsCurrentlyVerticalMotionControlled=true, max_dz=99.8; dotaoss view.forced=None)"]
+fn spit_out_victim_flight_is_told_as_forced_motion() {
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_testkit::arena_east;
+
+    // Live Dota 7029: IsCurrentlyVerticalMotionControlled() == true and max_dz ~ 100 during Spit Out flight.
+    let (mut s, [snapfire, ally, _]) = TestServer::arena([
+        Seat::rad(HeroId::SNAPFIRE)
+            .level(12)
+            .learn(Ab::MORTIMER_KISSES, 1)
+            .item("item_ultimate_scepter"),
+        Seat::rad(HeroId::AXE).east(100),
+        Seat::dire(HeroId::LION).east(1800),
+    ])
+    .passive()
+    .build();
+    s.hero(snapfire).cast_on(Ab::GOBBLE_UP, ally).until_cast();
+    s.advance(100.ms());
+    assert!(s.view(snapfire).has_effect(Ef::SNAPFIRE_GOBBLE_UP_BELLY));
+    s.hero(snapfire)
+        .cast_on(Ab::SPIT_CREEP, arena_east(1200))
+        .until_cast();
+    s.advance(300.ms());
+    // Control: Spit Out launched and cleared Snapfire's belly buff while the ally is mid-flight.
+    assert!(!s.view(snapfire).has_effect(Ef::SNAPFIRE_GOBBLE_UP_BELLY));
+    assert!(s.view(ally).forced.is_some());
+}

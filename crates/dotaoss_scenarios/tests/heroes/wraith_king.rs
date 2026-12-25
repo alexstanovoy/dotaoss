@@ -1128,3 +1128,150 @@ fn bone_guard_skeleton_seeks_visible_enemy_beyond_base_acquisition_range() {
         32..=60,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Wraithfire Blast applies a fabricated +25 MS skeleton buff (live act 350; dotaoss 375)"]
+fn wraithfire_blast_does_not_boost_skeleton_movement_speed() {
+    let (mut s, [wk, foe]) = TestServer::arena([
+        me().level(25)
+            .skills(&[(Ab::WRAITHFIRE_BLAST, 4), (Ab::BONE_GUARD, 4)])
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(450)
+            .level(15)
+            .item(ItemId::HEART)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+
+    let c1 = s.spawn_demo_melee_creep(wk, Team::Dire, arena_east(-80));
+    let c2 = s.spawn_demo_melee_creep(wk, Team::Dire, arena_east(-160));
+    s.kill_unit_attributed(wk, c1);
+    s.wait_for_death(c1, 1.s());
+    s.kill_unit_attributed(wk, c2);
+    s.wait_for_death(c2, 1.s());
+
+    s.hero(wk).cast(Ab::BONE_GUARD).until_cast();
+    let skel = s.summoned(
+        wk,
+        Ab::BONE_GUARD,
+        "npc_dota_wraith_king_skeleton_warrior",
+        0,
+    );
+    // Control: skeleton starts at base 350 MS.
+    s.observe(skel).move_speed.assert_eq(fx(350));
+
+    // Cast Wraithfire Blast on foe: blast lands & stuns foe, skeleton speed stays 350 (no +25 MS buff).
+    s.hero(wk)
+        .cast_on(Ab::WRAITHFIRE_BLAST, foe)
+        .until_effect(foe, Ef::WRAITHFIRE_BLAST_DOT);
+    s.observe(foe).stunned.assert_true();
+    s.observe(skel).move_speed.assert_eq(fx(350));
+}
+
+#[test]
+#[ignore = "pv3 RED: Vampiric Spirit truncates 0.5% lifesteal on odd hero levels (live act 394 healed at L1 20.5%; dotaoss 381 at 20.0%)"]
+fn vampiric_spirit_lifesteal_keeps_half_percent_on_odd_levels() {
+    // 6x Divine Rapier (+2100 raw dmg) against symmetric L1 Pudges at east(120) makes 0.5% = ~9.7 HP
+    // (dwarfs +/-0.2 HP damage spread and swing-window regen).
+    let (mut s, [wk_odd, wk_even, foe_odd, foe_even]) = TestServer::arena([
+        me().level(1).items([ItemId::RAPIER; 6]).no_auto_attack(),
+        me().level(2)
+            .offset(0, 240)
+            .items([ItemId::RAPIER; 6])
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(120)
+            .level(1)
+            .items([ItemId::HEART; 4])
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .offset(120, 240)
+            .level(1)
+            .items([ItemId::HEART; 4])
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Control: even L2 (21.0% exact) heals ~401..404 HP on a ~1910 damage hit (no 0.5% truncation).
+    s.set_hp(wk_even, 200);
+    s.advance(100.ms());
+    let hp_even0 = s.observe(wk_even).hp;
+    s.hero(wk_even).attack(foe_even).until_hit_on(foe_even);
+    s.hero(wk_even).hold();
+    (s.observe(wk_even).hp - hp_even0).assert_in(Interval::data(
+        "control: L2 WK 21.0% lifesteal (~401..404 HP)",
+        398..=412,
+    ));
+
+    // Odd L1 (20.5%): live heals ~394 HP; dotaoss truncates to 20.0% (~381 HP).
+    s.set_hp(wk_odd, 200);
+    s.advance(100.ms());
+    let hp_odd0 = s.observe(wk_odd).hp;
+    s.hero(wk_odd).attack(foe_odd).until_hit_on(foe_odd);
+    s.hero(wk_odd).hold();
+    (s.observe(wk_odd).hp - hp_odd0).assert_in(Interval::data(
+        "L1 WK 20.5% lifesteal (~394 HP; 20.0% would heal ~381)",
+        390..=400,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Scepter Wraith Delay aura has no 0.5s linger after leaving 1200u (live act alive=true in Wraith Delay; dotaoss alive=false)"]
+fn scepter_wraith_delay_aura_lingers_half_second_beyond_1200() {
+    let (mut s, [_wk, ally_linger, ally_far, foe]) = TestServer::arena([
+        me().level(18).scepter().no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(300).level(10).no_auto_attack(),
+        Seat::rad(HeroId::LION)
+            .east(300)
+            .offset(0, 120)
+            .level(10)
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(1500)
+            .level(18)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+
+    // Move both allies outside 1200u (1400u) at the same tick.
+    s.hero(ally_linger).at(arena_east(1400)).hold();
+    s.hero(ally_far).at(arena_offset(1400, 120)).hold();
+
+    // At +250ms (< 0.5s aura linger): lethal damage puts ally_linger into Wraith Delay!
+    s.advance(250.ms());
+    s.hero(foe).hit(ally_linger, 50_000, Dk::Pure);
+    s.advance(100.ms());
+    s.observe(ally_linger).alive.assert_true();
+    s.observe(ally_linger)
+        .has_effect(Ef::WRAITH_DELAY)
+        .assert_true();
+
+    // Control: at +800ms (> 0.5s linger), lethal damage kills ally_far outright without Wraith Delay.
+    s.advance(550.ms());
+    s.hero(foe).hit(ally_far, 50_000, Dk::Pure);
+    s.advance(100.ms());
+    s.observe(ally_far).alive.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Reincarnation tells cast range 600 instead of 0 (live GetCastRange 0; dotaoss Some(600))"]
+fn reincarnation_tells_zero_cast_range() {
+    let (s, [wk, _foe]) = TestServer::arena([
+        me().level(18)
+            .skills(&[(Ab::WRAITHFIRE_BLAST, 4), (Ab::REINCARNATION, 3)]),
+        Seat::dire(HeroId::LION).east(800),
+    ])
+    .passive()
+    .build();
+    // Control: Wraithfire Blast tells its 525 cast range.
+    assert_eq!(s.view(wk).ability(Ab::WRAITHFIRE_BLAST).range, Some(525));
+    // Live Dota 7029: skeleton_king_reincarnation reports GetCastRange = 0.
+    assert_eq!(s.view(wk).ability(Ab::REINCARNATION).range, Some(0));
+}

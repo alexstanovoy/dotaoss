@@ -271,3 +271,54 @@ fn earthshock_immediate_cast_mid_tp_scroll_channel_completes_tp() {
     s.advance(3.1.s());
     s.observe(ursa).pos.assert_outside(ARENA_WEST, fx(500));
 }
+
+#[test]
+fn ursa_scepter_enrage_rejected_under_hex_and_silence() {
+    // Live Dota 7029: Scepter Enrage is castable while Stunned (control), but NOT while Hexed or Silenced.
+    let (mut s, [ursa, lion]) = TestServer::arena([
+        Seat::rad(HeroId::URSA)
+            .level(18)
+            .learn(Ab::URSA_ENRAGE, 3)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(250)
+            .level(18)
+            .skills(&[(Ab::EARTH_SPIKE, 4), (Ab::HEX, 4)])
+            .item(item("item_orchid"))
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // 1. Hex blocks Scepter Enrage.
+    s.hero(lion).cast_on(Ab::HEX, ursa).until_cast();
+    s.advance(100.ms());
+    s.observe(ursa).hexed.assert_true();
+    s.hero(ursa).try_cast(Ab::URSA_ENRAGE).allow_rejected();
+    s.advance(150.ms());
+    s.observe(ursa).has_effect(Ef::URSA_ENRAGE).assert_false();
+    s.observe(ursa).hexed.assert_true();
+    s.hero(ursa).hold();
+    s.advance(3.5.s());
+
+    // 2. Silence (Orchid) blocks Scepter Enrage.
+    s.hero(lion).use_item_on("item_orchid", ursa).until_cast();
+    s.advance(100.ms());
+    s.observe(ursa).silenced.assert_true();
+    s.hero(ursa).try_cast(Ab::URSA_ENRAGE).allow_rejected();
+    s.advance(150.ms());
+    s.observe(ursa).has_effect(Ef::URSA_ENRAGE).assert_false();
+    s.observe(ursa).silenced.assert_true();
+    s.hero(ursa).hold();
+    s.advance(5.2.s());
+
+    // 3. Control: Stun (Earth Spike) allows Scepter Enrage and Strong-Dispels the stun.
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, ursa).until_cast();
+    s.wait_status(ursa, StatusFlags::STUNNED);
+    s.hero(ursa).cast(Ab::URSA_ENRAGE).until_cast();
+    s.observe(ursa).has_effect(Ef::URSA_ENRAGE).assert_true();
+    s.observe(ursa).stunned.assert_false();
+}

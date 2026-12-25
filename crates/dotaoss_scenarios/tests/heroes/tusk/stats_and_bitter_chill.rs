@@ -150,3 +150,28 @@ fn bitter_chill_attack_speed_slow_scales_with_level_and_blocked_by_bkb() {
     let dmg_bkb = s.observe_damage_since(mark_bkb, t).total();
     dmg_bkb.assert_in(Interval::data("two hits of 54..=62", 108..=124));
 }
+
+#[test]
+#[ignore = "pv3 RED: Bitter Chill aura refreshes for 2 ticks (0.067s) instead of live 0.50s linger (live 7029 modifier_tusk_tag_team_attack_slow=true at +0.30s outside 350u, dotaoss false)"]
+fn bitter_chill_aura_lingers_half_a_second_after_leaving_radius() {
+    let (mut s, [_tusk, foe]) = duel(me().level(10), target_pudge(200));
+    s.wait_effect(foe, Ef::TUSK_BITTER_CHILL_SLOW);
+
+    // Control: active inside 350u radius in both engines.
+    s.observe(foe)
+        .has_effect(Ef::TUSK_BITTER_CHILL_SLOW)
+        .assert_true();
+
+    // Move Pudge well outside the 350u aura; live lingers 0.50s (still present at +0.30s, gone by +0.75s).
+    s.hero(foe).at(arena_east(1200));
+    s.advance(300.ms());
+    s.observe(foe)
+        .has_effect(Ef::TUSK_BITTER_CHILL_SLOW)
+        .assert_true();
+
+    // Control: expired past the 0.50s linger window in both engines.
+    s.advance(450.ms());
+    s.observe(foe)
+        .has_effect(Ef::TUSK_BITTER_CHILL_SLOW)
+        .assert_false();
+}

@@ -106,3 +106,52 @@ fn saltwater_shiv_rank_sweep_mana_cd_ms_steal_stacking_dispel_blind_and_bkb() {
     s2.hero(slark2).hold();
     s2.observe(sven2).move_speed.assert_eq(fx(325));
 }
+
+/// Live Dota 7029: R4 Saltwater Shiv steals +16 flat HP/s regen and +16% health restoration per
+/// hit, raising Slark's regen over 4 s while cutting the victim's Heart-boosted regen.
+#[test]
+fn saltwater_shiv_steals_hp_regen_and_health_restoration() {
+    let (mut s, [slark, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SLARK)
+            .level(10)
+            .learn(Ab::SALTWATER_SHIV, 4)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .east(120)
+            .level(10)
+            .item(ItemId::HEART)
+            .item(ItemId::GEM_OF_TRUE_SIGHT),
+    ])
+    .passive()
+    .build();
+
+    // Measure 3 s of bare Slark regen first (visible to Gem -> no Barracuda).
+    // L10 Slark + Heart: 1820 max HP -> ~45/s regen (~135 HP in 3 s).
+    s.hero(slark).set_vitals(Some(400), None);
+    let sl_bare0 = s.observe(slark).hp;
+    s.advance(3.s());
+    let sl_bare_gain = s.observe(slark).hp - sl_bare0;
+    sl_bare_gain.assert_in(Interval::data(
+        "Bare L10 Slark + Heart 3 s regen",
+        125..=145,
+    ));
+
+    // Land 1 R4 Saltwater Shiv hit (+16 flat regen and +16% restoration amp -> (45 + 16) * 1.16 = ~70.8/s -> ~212 HP in 3 s).
+    s.hero(slark).cast_on(Ab::SALTWATER_SHIV, axe);
+    s.advance(0.6.s());
+    s.hero(slark).hold();
+    s.hero(slark).set_vitals(Some(400), None);
+    s.hero(axe).set_vitals(Some(400), None);
+    let sl_shiv0 = s.observe(slark).hp;
+    let axe_shiv0 = s.observe(axe).hp;
+    s.advance(3.s());
+    (s.observe(slark).hp - sl_shiv0).assert_in(Interval::data(
+        "1x R4 Saltwater Shiv boosts Slark 3 s regen (+16 flat, +16% amp -> ~212)",
+        195..=230,
+    ));
+    // L10 Axe + Heart (~50/s bare) -> (50 - 16) * 0.84 = ~28.5/s -> ~85 HP in 3 s!
+    (s.observe(axe).hp - axe_shiv0).assert_in(Interval::data(
+        "1x R4 Saltwater Shiv cuts Axe 3 s regen (-16 flat, -16% amp -> ~85)",
+        75..=105,
+    ));
+}

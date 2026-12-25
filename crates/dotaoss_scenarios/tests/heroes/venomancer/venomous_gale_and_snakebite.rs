@@ -278,3 +278,169 @@ fn venomancer_snakebite_all_ranks_dot_attack_trigger_linkens_lotus_dispel_and_l2
         .has_effect(Ef::VENOMANCER_SNAKEBITE)
         .assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: Aghanim's Shard Venomous Gale spawns 2 Level-1 Plague Wards even when Plague Ward is unlearned at level 0 (live: attack_dmg=0, ward_sting=false; dotaoss: 14, true)"]
+fn venomancer_shard_gale_with_plague_ward_level_zero_spawns_no_wards() {
+    // Live Dota 7029: Aghanim's Shard Venomous Gale spawns 2 Plague Wards on hero hit ONLY when
+    // `venomancer_plague_ward` is learned (level >= 1). At level 0 it spawns 0 wards.
+    // Control (same trigger): after learning Plague Ward rank 1, Shard Gale spawns wards that attack.
+    let (mut s, [v, foe]) = TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER)
+            .level(10)
+            .learn(Ab::VENOMOUS_GALE, 4)
+            .shard(),
+        Seat::dire(HeroId::LION)
+            .east(360)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.observe(v).ability(Ab::PLAGUE_WARD).level.assert_eq(0);
+    let m0 = s.checkpoint();
+    s.hero(v)
+        .cast_on(Ab::VENOMOUS_GALE, arena_east(360))
+        .until_cast();
+    s.wait_for_effect(foe, Ef::VENOMANCER_VENOMOUS_GALE, 1.5.s());
+    s.advance(1.5.s());
+    s.observe_damage_since(m0, foe).by_attack().assert_eq(0);
+    s.observe(foe)
+        .has_effect(Ef::VENOMANCER_POISON_STING_WARD)
+        .assert_false();
+
+    // Control: learning Plague Ward rank 1 causes Shard Gale to spawn 2 attacking wards.
+    s.hero(v).learn(Ab::PLAGUE_WARD, 1).refresh_hero(true, true);
+    s.hero(foe).dispel(false, false);
+    s.advance(100.ms());
+    s.hero(v)
+        .cast_on(Ab::VENOMOUS_GALE, arena_east(360))
+        .until_cast();
+    s.wait_for_effect(foe, Ef::VENOMANCER_POISON_STING_WARD, 3.0.s());
+    s.observe(foe)
+        .has_effect(Ef::VENOMANCER_POISON_STING_WARD)
+        .assert_true();
+}
+
+#[test]
+fn venomancer_shard_gale_hitting_bkb_hero_still_spawns_plague_wards() {
+    // Live Dota 7029: Aghanim's Shard Venomous Gale hitting a Debuff Immune (BKB) hero still
+    // spawns 2 Plague Wards whose physical attacks damage the BKB hero (~35 dmg over 1.8s).
+    let (mut s, [v, foe]) = TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER)
+            .level(10)
+            .skills(&[(Ab::VENOMOUS_GALE, 4), (Ab::PLAGUE_WARD, 4)])
+            .shard(),
+        Seat::dire(HeroId::LION)
+            .east(360)
+            .level(1)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    use_bkb(&mut s, foe);
+    let m_bkb = s.checkpoint();
+    s.hero(v)
+        .cast_on(Ab::VENOMOUS_GALE, arena_east(360))
+        .until_cast();
+    s.advance(1.8.s());
+    // Control: Gale wave struck BKB Lion (~30 Magical).
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::VENOMOUS_GALE)
+        .assert_in(Interval::data(
+            "Control: Shard Gale strikes BKB Lion",
+            24..=34,
+        ));
+    // Subject: 2 spawned Plague Wards attack BKB Lion during 1.8s (~34..35 dmg).
+    s.observe_damage_since(m_bkb, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Shard Gale spawns Plague Wards on BKB hit",
+            20..=55,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Lotus Orb reflecting Snakebite triggers reflection twice, dealing double initial impact damage (live: 89; dotaoss: 178)"]
+fn venomancer_lotus_reflected_snakebite_deals_single_impact_damage() {
+    // Live Dota 7029: casting Rank 4 Snakebite onto a Lotus Orb hero reflects Snakebite ONCE,
+    // dealing a single Rank 4 impact (~89 Magical) to Venomancer, NOT double (~178).
+    // Control: Venomancer's original Rank 4 Snakebite deals single impact (~92) to Axe.
+    let (mut s, [v, axe]) = TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER)
+            .level(20)
+            .learn(Ab::SNAKEBITE, 4)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .east(200)
+            .level(1)
+            .item(ItemId::LOTUS_ORB)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.hero(axe).use_item_on(ItemId::LOTUS_ORB, axe).until_cast();
+    let m_cast = s.checkpoint();
+    s.hero(v).cast_on(Ab::SNAKEBITE, axe).until_cast();
+    // Control: original Snakebite hits Axe once (~92).
+    s.observe_damage_since(m_cast, axe)
+        .by_ability(Ab::SNAKEBITE)
+        .assert_in(Interval::data(
+            "Control: original R4 Snakebite impact on Axe",
+            85..=98,
+        ));
+    // Subject: Lotus Orb reflects Snakebite onto Venomancer ONCE (~89; dotaoss double-reflects 178).
+    s.observe_damage_since(m_cast, v)
+        .by_ability(Ab::SNAKEBITE)
+        .assert_in(Interval::data(
+            "Single Lotus-reflected R4 Snakebite impact on Venomancer (~89)",
+            84..=96,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Lotus-reflected Rank 4 Snakebite attack trigger reads reflector's Snakebite rank 0 and deals Rank 1 damage (live: 103; dotaoss: 42)"]
+fn venomancer_lotus_reflected_rank_four_snakebite_attack_trigger_uses_rank_four_damage() {
+    // Live Dota 7029: when Lotus Orb reflects Venomancer's Rank 4 Snakebite (130 raw base damage)
+    // back onto Venomancer, attacking while afflicted triggers Rank 4 damage (~89 + 1 beat ~103),
+    // not Rank 1 damage (~28 + 1 beat ~42).
+    // Control: Venomancer is afflicted with `modifier_venomancer_snakebite` from the reflection.
+    let (mut s, [v, axe]) = TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER)
+            .level(20)
+            .learn(Ab::SNAKEBITE, 4)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .east(200)
+            .level(1)
+            .item(ItemId::LOTUS_ORB)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.hero(axe).use_item_on(ItemId::LOTUS_ORB, axe).until_cast();
+    s.hero(v).cast_on(Ab::SNAKEBITE, axe).until_cast();
+    s.observe(v)
+        .has_effect(Ef::VENOMANCER_SNAKEBITE)
+        .assert_true();
+
+    // Subject: Venomancer attacks Axe while afflicted -> triggers Rank 4 base damage (~89..110),
+    // completely disjoint from Rank 1 (~28..45).
+    let m_atk = s.checkpoint();
+    s.hero(v).attack(axe).until_hit_on(axe);
+    s.hero(v).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_atk, v)
+        .by_ability(Ab::SNAKEBITE)
+        .assert_in(Interval::data(
+            "Reflected R4 Snakebite attack trigger deals R4 base dmg (~103), not R1 (~42)",
+            84..=120,
+        ));
+}

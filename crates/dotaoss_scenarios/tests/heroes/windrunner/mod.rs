@@ -1354,3 +1354,171 @@ fn windrunner_focusfire_draws_its_first_arrow() {
             296..=420,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Focus Fire L25L cooldown reduction fires on lane creep kills too instead of \
+            hero kills alone: CD after creep kill live 28.6s, Rust 12.5s"]
+fn windrunner_focusfire_l25l_does_not_reduce_cooldown_on_creep_kill() {
+    // Live Dota 7029: L25L (`special_bonus_unique_windranger_2`, -18s Focus Fire CD on kill)
+    // triggers ONLY on hero kills, NOT on lane creep kills.
+    let (mut s, [wr, foe]) = duel(
+        me().level(25).learn(Ab::FOCUSFIRE, 3).item("item_rapier"),
+        Seat::dire(Hero::LINA).east(450).hp(80),
+    );
+    s.hero(wr).talent(TalentSlot::of::<6>());
+    s.advance(100.ms());
+
+    // Control: killing an enemy hero under Focus Fire reduces R3 CD (30s) by 16s (~13..14s).
+    s.hero(wr).cast_on(Ab::FOCUSFIRE, foe).until_cast();
+    s.wait_for_death(foe, 3.s());
+    s.observe(wr)
+        .ability(Ab::FOCUSFIRE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Control: L25L cuts R3 Focus Fire CD by 16s on hero kill",
+            12.0.s()..=14.2.s(),
+        ));
+
+    // Killing an enemy lane creep under Focus Fire keeps full ~29s cooldown (no -18s cut).
+    s.hero(wr).refresh_hero(true, true);
+    let creep = s.spawn_demo_melee_creep(foe, Team::Dire, arena_east(350));
+    s.set_hp(creep, 50);
+    s.advance(100.ms());
+    s.hero(wr).cast_on(Ab::FOCUSFIRE, creep).until_cast();
+    s.advance(1.5.s());
+    s.observe(wr)
+        .ability(Ab::FOCUSFIRE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Creep kill does not trigger L25L Focus Fire CD reduction (~28.5s left)",
+            27.5.s()..=29.5.s(),
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: issuing a Stop order during Focus Fire fails to pause auto-attacks: \
+            damage over 1.0s after Stop live 0, Rust 353"]
+fn windrunner_focusfire_pauses_on_stop_order() {
+    // Live Dota 7029: issuing a Stop order while Focus Fire is active pauses auto-firing.
+    let (mut s, [wr, foe]) = duel(
+        me().level(18).learn(Ab::FOCUSFIRE, 3),
+        Seat::dire(Hero::PUDGE).east(450).items([Item::HEART; 4]),
+    );
+    s.advance(100.ms());
+
+    // Control: Focus Fire fires and deals damage before Stop.
+    let m_pre = s.checkpoint();
+    s.hero(wr)
+        .cast_on(Ab::FOCUSFIRE, foe)
+        .until_effect(wr, Ef::FOCUSFIRE);
+    s.wait_for_damage_on(wr, foe, 2.s());
+    s.observe_damage_since(m_pre, foe).assert_in(Interval::data(
+        "Control: Focus Fire deals attack damage",
+        30..=300,
+    ));
+
+    // After Stop, Focus Fire pauses (0 attack damage over the next 1.0s).
+    s.hero(wr).stop();
+    s.advance(0.4.s()); // let any already-in-flight arrow land
+    let m_post = s.checkpoint();
+    s.advance(1.0.s());
+    s.observe(wr).has_effect(Ef::FOCUSFIRE).assert_true();
+    s.observe_damage_since(m_post, foe).assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: becoming invisible under Shadow Blade fails to pause Focus Fire \
+            auto-attacks: damage over 1.0s while invisible live 0, Rust 429"]
+fn windrunner_focusfire_pauses_while_invisible() {
+    // Live Dota 7029: becoming invisible (Shadow Blade) pauses Focus Fire auto-attacks so
+    // Windranger remains invisible rather than immediately breaking stealth.
+    let (mut s, [wr, foe]) = duel(
+        me().level(18)
+            .learn(Ab::FOCUSFIRE, 3)
+            .item("item_invis_sword"),
+        Seat::dire(Hero::PUDGE).east(450).items([Item::HEART; 4]),
+    );
+    s.advance(100.ms());
+
+    // Control: Focus Fire lands attacks before Shadow Blade.
+    let m_pre = s.checkpoint();
+    s.hero(wr)
+        .cast_on(Ab::FOCUSFIRE, foe)
+        .until_effect(wr, Ef::FOCUSFIRE);
+    s.wait_for_damage_on(wr, foe, 2.s());
+    s.observe_damage_since(m_pre, foe).assert_in(Interval::data(
+        "Control: Focus Fire deals damage before invis",
+        30..=300,
+    ));
+
+    // Activate Shadow Blade (0.3s fade time): once invisible, Focus Fire pauses and stealth holds.
+    s.hero(wr).use_item("item_invis_sword").until_cast();
+    s.advance(0.8.s()); // fade time 0.3s + let in-flight arrows land
+    let m_invis = s.checkpoint();
+    s.advance(1.0.s());
+    s.observe(wr).invisible.assert_true();
+    s.observe_damage_since(m_invis, foe).assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Focus Fire cast range scales with Aether Lens instead of staying at attack \
+            range (600u): at 750u has_effect live false (walks east), Rust true (stays at ARENA_WEST)"]
+fn windrunner_focusfire_cast_range_does_not_scale_with_aether_lens() {
+    // Live Dota 7029: Aether Lens (+200) extends Shackleshot (800 -> 1000) so it casts immediately
+    // at 900u, whereas Focus Fire stays at Windranger's attack range (600u) and must walk from
+    // 750u before casting.
+    let (mut s, [wr, foe]) = duel(
+        me().level(18)
+            .learn(Ab::SHACKLESHOT, 1)
+            .learn(Ab::FOCUSFIRE, 3)
+            .item("item_aether_lens"),
+        Seat::dire(Hero::PUDGE).east(900).items([Item::HEART; 4]),
+    );
+    s.advance(100.ms());
+
+    // Control: Shackleshot casts immediately at 900u (800 + 200 Aether Lens) without moving.
+    s.hero(wr).cast_on(Ab::SHACKLESHOT, foe).until_cast();
+    s.observe(wr).pos.assert_eq(ARENA_WEST);
+
+    // Move Pudge to 750u (> 600u base Focus Fire range, < 800u if Aether Lens applied):
+    // ordering Focus Fire walks Windranger east instead of casting immediately from ARENA_WEST.
+    s.hero(foe).at(arena_east(750)).hold();
+    s.advance(100.ms());
+    s.hero(wr).cast_on(Ab::FOCUSFIRE, foe);
+    s.advance(200.ms());
+    s.observe(wr).has_effect(Ef::FOCUSFIRE).assert_false();
+    s.observe(wr).pos.assert_outside(ARENA_WEST, fx(10));
+}
+
+#[test]
+fn windrunner_focusfire_orb_of_frost_slow_keeps_fractional_potency() {
+    // Live Dota 7029: Focus Fire R3 applies 75% attack effectiveness (`apply_effectiveness = 1`)
+    // to Orb of Frost's -13% ranged slow: 13% * 0.75 = 9.75% -> Lina 290 * 0.9025 = 261.725 MS.
+    let (mut s, [wr, foe]) = duel(
+        me().level(18)
+            .learn(Ab::FOCUSFIRE, 3)
+            .item("item_orb_of_frost"),
+        lina_at(450).items([Item::HEART; 4]),
+    );
+    s.advance(100.ms());
+
+    // Control: a regular Windranger attack applies full -13% (290 * 0.87 = 252.3 MS).
+    land_one_attack(&mut s, wr, foe);
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "Control: plain attack Orb of Frost -13% = 252.3 MS",
+        Fixed::from_ratio(2522, 10)..=Fixed::from_ratio(2524, 10),
+    ));
+    s.advance(3.2.s());
+    s.observe(foe).move_speed.assert_eq(fx(290));
+
+    // Focus Fire attack applies 75% of -13% = -9.75% -> 290 * 0.9025 = 261.725 MS.
+    s.hero(wr)
+        .cast_on(Ab::FOCUSFIRE, foe)
+        .until_effect(wr, Ef::FOCUSFIRE);
+    s.wait_for_damage_on(wr, foe, 2.s());
+    s.advance(100.ms());
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "Focus Fire 75% effectiveness on -13% Orb of Frost: 290 * 0.9025 = 261.725 MS",
+        Fixed::from_ratio(26165, 100)..=Fixed::from_ratio(26180, 100),
+    ));
+}

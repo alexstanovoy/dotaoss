@@ -368,3 +368,48 @@ fn scepter_tree_volley_with_shard_adds_shard_50_bonus_damage() {
         325..=355,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Scepter Tree Volley deals spell physical damage instead of instant attacks and skips Desolator: live corruption=true armor=-3.83, dotaoss corruption=false armor=2.17"]
+fn scepter_tree_volley_applies_desolator_attack_modifier() {
+    // Live Dota 7029: Scepter Tree Volley trees perform instant attacks that trigger attack
+    // modifiers such as Desolator (`modifier_desolator_buff`, -6 armor).
+    let (mut s, [hero, foe_ctrl, foe_volley]) = TestServer::arena([
+        tiny()
+            .level(18)
+            .skills(&[(Ab::TINY_GROW, 3), (Ab::TINY_TREE_GRAB, 4)])
+            .scepter()
+            .item("item_desolator"),
+        Seat::dire(HeroId::PUDGE)
+            .east(140)
+            .items(["item_heart", "item_heart"]),
+        Seat::dire(HeroId::PUDGE)
+            .east(550)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.plant_tree(hero, arena_offset(0, 150));
+    s.advance(100.ms());
+
+    // Control: a normal melee attack applies Desolator corruption in both engines.
+    s.hero(hero).attack(foe_ctrl).until_hit_on(foe_ctrl);
+    s.hero(hero).stop();
+    s.observe(foe_ctrl)
+        .has_effect(Ef::DESOLATOR_CORRUPTION)
+        .assert_true();
+
+    // Scepter Tree Volley hitting `foe_volley` at 550u also applies Desolator corruption!
+    s.hero(hero)
+        .cast_on(Ab::TINY_TREE_CHANNEL, arena_east(550))
+        .until_cast();
+    s.wait_for_damage_on(hero, foe_volley, 2.s());
+    s.observe(foe_volley)
+        .has_effect(Ef::DESOLATOR_CORRUPTION)
+        .assert_true();
+    // L1 Pudge base armor is ~2.17; Desolator corruption (-6) drops it to ~-3.83.
+    s.observe(foe_volley).armor.assert_in(Interval::data(
+        "Desolator -6 armor corruption on L1 Pudge (2.17 -> -3.83)",
+        fx(-4)..=fx(-3),
+    ));
+}
