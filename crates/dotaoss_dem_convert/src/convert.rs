@@ -47,6 +47,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::catalogue::catalogue;
 use crate::chat::{SaidLine, Says, nearest_lane};
 use crate::combat_units::{CombatUnit, CombatUnits, UnitRole};
+use crate::derived_stats::{
+    CasterFacts, DerivedUnit, SourceStatFacts, StatInputs, StatModifier, compute_derived_stats,
+};
 use crate::draft::Draft;
 use crate::events::{
     EventContext, RuneActivation, RunePickup, RuneReport, RuneReports, project_combat_log_batch,
@@ -61,8 +64,7 @@ use crate::ground_effects::GroundEffects;
 #[cfg(feature = "viewer")]
 use crate::highlights::{HighlightIndex, HighlightInput};
 use crate::kit::{
-    BackpackHistory, CasterFacts, DerivedUnit, KitFieldCache, KitHistory, SourceStatFacts,
-    StatInputs, StatModifier, compute_derived_stats, fights_with_sai, read_controllable_unit_kit,
+    BackpackHistory, KitFieldCache, KitHistory, fights_with_sai, read_controllable_unit_kit,
     read_courier_kit, read_hero_kit, resolve_item_id, rune_from_dota,
 };
 use crate::map_data::{DotaMapData, build_match_info};

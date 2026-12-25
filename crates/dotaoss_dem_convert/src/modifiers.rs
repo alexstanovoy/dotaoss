@@ -20,10 +20,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::barriers::{Worn, barrier_beside};
 use crate::catalogue::catalogue;
+use crate::derived_stats::CasterFacts;
 use crate::effect_terms::{self, Shown};
 use crate::fields::{deadline_to_ticks_left, modifier_ticks, source2_to_vec2};
 use crate::ground_effects::Spot;
-use crate::kit::CasterFacts;
 
 /// Hard bound on `ActiveModifiers` string-table slots to guard against malicious inputs.
 const MAX_ACTIVE_MODIFIER_SLOTS: usize = 32_768;

@@ -128,7 +128,7 @@ struct Tethers {
     /// Its caster, and which of the units built it holds.
     links: Vec<(EntityId, usize)>,
     /// Which of the units built cast one, and what their speed comes of.
-    paces: Vec<(usize, crate::kit::Pace)>,
+    paces: Vec<(usize, crate::derived_stats::Pace)>,
 }
 
 /// Output of Pass 1 (`collect_entities`).
@@ -1933,7 +1933,7 @@ impl Converter {
                 ..StatModifier::default()
             });
         }
-        let crate::kit::DerivedStats {
+        let crate::derived_stats::DerivedStats {
             attributes,
             armor,
             attack_range,
@@ -1965,7 +1965,7 @@ impl Converter {
                 base_mr_pct_s2: base.magic_resist,
                 base_ms_s2: base.move_speed,
                 base_range: if npc_name == Some("npc_dota_invoker_forged_spirit") {
-                    crate::kit::forged_spirit_range(max_hp)
+                    crate::derived_stats::forged_spirit_range(max_hp)
                 } else {
                     base.attack_range
                 },

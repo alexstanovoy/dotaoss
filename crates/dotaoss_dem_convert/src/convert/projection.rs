@@ -530,7 +530,7 @@ pub(super) fn derive_unit_activity(
     flies: bool,
     action_phase: Option<ActionPhaseView>,
     attack_speed: i32,
-    cast_speed: crate::kit::CastSpeed,
+    cast_speed: crate::derived_stats::CastSpeed,
 ) -> ActivityView {
     let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
     let base_move_speed = dotaoss_core::unit_definition(

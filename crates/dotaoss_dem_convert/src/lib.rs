@@ -20,6 +20,7 @@ mod catalogue;
 mod chat;
 mod combat_units;
 mod convert;
+mod derived_stats;
 mod draft;
 mod effect_terms;
 mod events;
@@ -619,7 +620,7 @@ mod tests {
             moon_shard: true,
             ..HeroUpgrades::default()
         };
-        let stats = kit::compute_hero_derived_stats(
+        let stats = derived_stats::tests::compute_hero_derived_stats(
             HeroId::ANTIMAGE,
             false,
             false,
@@ -656,7 +657,7 @@ mod tests {
         assert_eq!(stats.true_sight_radius, Fixed::from_int(900));
 
         // Gem must NOT grant true sight on an illusion.
-        let ill_stats = kit::compute_hero_derived_stats(
+        let ill_stats = derived_stats::tests::compute_hero_derived_stats(
             HeroId::ANTIMAGE,
             false,
             true,

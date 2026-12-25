@@ -5,7 +5,7 @@
 //! none up to the whole.
 
 use crate::catalogue::catalogue;
-use crate::kit::CasterFacts;
+use crate::derived_stats::CasterFacts;
 use crate::modifiers::LiveModifier;
 use dotaoss_core::{Lv, NeutralAbility, WATER_BUBBLE_EFFECT};
 use dotaoss_proto::BarrierKind::{All, Magical, Physical};
