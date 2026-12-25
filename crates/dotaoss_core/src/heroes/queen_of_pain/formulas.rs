@@ -22,7 +22,9 @@ pub const fn shadow_strike_slow_bp(
     let mut slow: u128 = (initial_slow_pct as u128) * 100 * SCALE;
     let mut factor: u128 = 815 * (SCALE / 1000);
     let mut i = 0;
-    while i < steps {
+    // The steps are as many as the time says, and a recording may say anything: a slow that is
+    // gone stays gone.
+    while i < steps && slow > 0 {
         slow = (slow * factor + SCALE / 2) / SCALE;
         factor = (factor * 985 + 500) / 1000;
         i += 1;
@@ -104,6 +106,15 @@ mod tests {
     use super::*;
     use crate::{HEROES, QUEEN_OF_PAIN, QUEEN_OF_PAIN_TALENTS, Talent};
     use dotaoss_proto::{Attribute, Fixed, HeroId};
+
+    /// Counted by the compiler, which refuses a loop that runs as long as the time says.
+    #[test]
+    fn shadow_strike_is_gone_at_once_however_long_it_has_been_worn() {
+        const WORN_FOREVER: i32 = shadow_strike_slow_bp(60, 1, u32::MAX);
+        assert_eq!(WORN_FOREVER, 0);
+        const WORN_AT_ALL: i32 = shadow_strike_slow_bp(60, u32::MAX, u32::MAX);
+        assert_eq!(WORN_AT_ALL, 6_000);
+    }
 
     #[test]
     fn qop_body_stats_match_dota_742() {
