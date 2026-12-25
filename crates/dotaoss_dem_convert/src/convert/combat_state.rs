@@ -37,7 +37,8 @@ use super::{tick_passes::wave_creep_tier, unit_bodies};
 #[cfg(feature = "viewer")]
 use crate::catalogue::catalogue;
 
-const CAST_POINT_STALE_TICKS: u32 = 60;
+/// How long an order may take to come to its cast: its unit walks into range first.
+const CAST_POINT_STALE_TICKS: u32 = 300;
 #[cfg(feature = "viewer")]
 const MAX_LEDGER_BLOWS: usize = 4_096;
 
@@ -799,26 +800,20 @@ mod viewer_trackers {
 #[cfg(feature = "viewer")]
 pub(super) use viewer_trackers::{LifecycleAndJumpTracker, RecapTracker};
 
-/// Remembers each unit's most recent point/vector `Order::Cast` so `EventKind::AbilityCast`
-/// can recover the cast point when Source 2's CombatLog omits `location_x`/`location_y`.
+/// Remembers where each unit was last ordered to aim each of its abilities and items, for a cast
+/// or a use whose log leaves the spot out.
 #[derive(Default)]
 pub(super) struct RecentCastPointTracker {
-    by_unit_ability: FxHashMap<(EntityId, AbilityId), (u32, Vec2)>,
+    aimed: FxHashMap<(EntityId, Inflictor), (u32, Vec2)>,
 }
 
 impl RecentCastPointTracker {
     pub(super) fn observe_orders(&mut self, tick: u32, view: &WorldView, orders: &[SlotOrder]) {
         for slot_order in orders {
-            let dotaoss_proto::RecordedOrder::Unit {
-                unit: order_unit,
-                order:
-                    Order::Cast {
-                        slot: ab_slot,
-                        target,
-                    },
-                ..
-            } = slot_order.order
-            else {
+            let dotaoss_proto::RecordedOrder::Unit { unit, order, .. } = slot_order.order else {
+                continue;
+            };
+            let (Order::Cast { target, .. } | Order::Use { target, .. }) = order else {
                 continue;
             };
             let point = match target {
@@ -826,25 +821,29 @@ impl RecentCastPointTracker {
                 Target::Vector { start, .. } => start,
                 _ => continue,
             };
-            let actor = order_unit.or_else(|| view.player(slot_order.slot).and_then(|p| p.unit));
-            let Some(actor_id) = actor else {
+            let actor = unit.or_else(|| view.player(slot_order.slot).and_then(|p| p.unit));
+            let Some(actor) = actor.and_then(|id| view.unit(id)) else {
                 continue;
             };
-            let Some(unit) = view.unit(actor_id) else {
-                continue;
+            let with = match order {
+                Order::Cast { slot, .. } => {
+                    let button = actor.abilities.get(usize::from(slot.index()));
+                    button.map(|ability| Inflictor::Ability(ability.id))
+                }
+                Order::Use { slot, .. } => dotaoss_core::admission::item_in(actor, slot)
+                    .map(|item| Inflictor::Item(item.id)),
+                _ => None,
             };
-            let Some(ab) = unit.abilities.get(usize::from(ab_slot.index())) else {
-                continue;
-            };
-            self.by_unit_ability
-                .insert((actor_id, ab.id), (tick, point));
+            if let Some(with) = with {
+                self.aimed.insert((actor.id, with), (tick, point));
+            }
         }
-        self.by_unit_ability
+        self.aimed
             .retain(|_, (t, _)| tick.saturating_sub(*t) <= CAST_POINT_STALE_TICKS);
     }
 
-    pub(super) fn lookup(&self, tick: u32, caster: EntityId, ability: AbilityId) -> Option<Vec2> {
-        let &(t, pt) = self.by_unit_ability.get(&(caster, ability))?;
+    pub(super) fn lookup(&self, tick: u32, caster: EntityId, with: Inflictor) -> Option<Vec2> {
+        let &(t, pt) = self.aimed.get(&(caster, with))?;
         (tick.saturating_sub(t) <= CAST_POINT_STALE_TICKS).then_some(pt)
     }
 }

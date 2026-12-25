@@ -787,7 +787,8 @@ pub(super) fn populate_control_hosts(units: &mut [UnitView]) {
     }
 }
 
-/// Enriches `EventKind::AbilityCast` events emitted from the combat log with caster facing,
+/// Tells where each item was used: on the unit aimed at, or at the spot its order named. And
+/// enriches `EventKind::AbilityCast` events emitted from the combat log with caster facing,
 /// ability level fallback, recovered order target point, and visibility-scoped `SceneAudience`.
 /// When a dead hero's Scepter Vengeance Illusion casts an ability, remaps `caster` to the live
 /// illusion body; when a hero casts on the exact tick it dies, preserves own-team `SceneAudience`.
@@ -798,6 +799,20 @@ pub(super) fn enrich_ability_cast_events(
     events: &mut [EventKind],
 ) {
     for ev in events.iter_mut() {
+        if let EventKind::ItemUsed {
+            caster: Some(user),
+            item,
+            at,
+            target,
+        } = ev
+            && at.is_none()
+        {
+            *at = match *target {
+                Some(aimed) => view.unit(aimed).map(|unit| unit.pos),
+                None => recent_cast_points.lookup(view.tick.index(), *user, Inflictor::Item(*item)),
+            };
+            continue;
+        }
         let EventKind::AbilityCast {
             caster,
             ability,
@@ -857,7 +872,8 @@ pub(super) fn enrich_ability_cast_events(
             continue;
         };
         if point.is_none() {
-            *point = recent_cast_points.lookup(view.tick.index(), *caster, *ability);
+            *point =
+                recent_cast_points.lookup(view.tick.index(), *caster, Inflictor::Ability(*ability));
         }
         if facing.is_none() {
             *facing = Some(unit.facing);
@@ -940,6 +956,50 @@ mod tests {
         units[0]
             .gathering
             .map(|g| (g.side, g.progress.count(), g.ticks.count()))
+    }
+
+    #[test]
+    fn an_item_is_told_used_on_its_unit_or_at_the_spot_its_order_named() {
+        let seat = dotaoss_proto::SlotId::of::<0>();
+        let mut user = at_pool(UnitKind::Hero, Team::Radiant, 1);
+        user.items[0] = Some(crate::kit::tests::equipped_stat_item(ItemId::BLINK_DAGGER));
+        let aimed = at_pool(UnitKind::Hero, Team::Dire, 2);
+        let (user_id, aimed_id, aimed_pos) = (user.id, aimed.id, aimed.pos);
+        let view = WorldView {
+            units: vec![user, aimed],
+            ..WorldView::default()
+        };
+        let spot = Vec2::from_ints(900, 700);
+        let blink = dotaoss_proto::SlotOrder {
+            slot: seat,
+            order: dotaoss_proto::RecordedOrder::unit(
+                Some(user_id),
+                dotaoss_proto::Order::Use {
+                    slot: dotaoss_proto::ItemSlot::new(0).expect("a slot"),
+                    target: dotaoss_proto::Target::Pos(spot),
+                },
+                dotaoss_proto::QueueMode::Now,
+            ),
+        };
+        let mut aims = RecentCastPointTracker::default();
+        aims.observe_orders(0, &view, &[blink]);
+        let used = |item, target| EventKind::ItemUsed {
+            caster: Some(user_id),
+            item,
+            at: None,
+            target,
+        };
+        let mut events = [
+            used(ItemId::BLINK_DAGGER, None),
+            used(ItemId::FORCE_STAFF, Some(aimed_id)),
+            used(ItemId::PHASE_BOOTS, None),
+        ];
+        enrich_ability_cast_events(&view, &aims, &FxHashMap::default(), &mut events);
+        let places = events.map(|event| match event {
+            EventKind::ItemUsed { at, .. } => at,
+            _ => None,
+        });
+        assert_eq!(places, [Some(spot), Some(aimed_pos), None]);
     }
 
     #[test]
