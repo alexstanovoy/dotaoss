@@ -184,3 +184,34 @@ fn great_famango_puts_famango_on_its_5s_shared_cooldown() {
 fn great_famango_is_not_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_great_famango", false);
 }
+
+/// Live Dota 7029: Orb of Frost (-15% heal reduction) reduces Great Healing Lotus's HP heal
+/// from 400 to 340 while leaving its +400 mana restore untouched.
+#[test]
+fn great_famango_heal_reduced_by_orb_of_frost() {
+    let (mut s, [hero, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(5)
+            .item("item_energy_booster")
+            .item("item_great_famango"),
+        Seat::dire(HeroId::SVEN).east(120).item("item_orb_of_frost"),
+    ])
+    .passive()
+    .build();
+    s.hero(foe).attack(hero).until_hit_on(hero);
+    s.hero(foe).stop();
+    s.advance(100.ms());
+    s.observe(hero)
+        .has_effect(dotaoss_proto::EffectId::FROST)
+        .assert_true();
+    s.hero(hero).set_vitals(Some(100), Some(50));
+    s.hero(hero).use_item("item_great_famango").until_cast();
+    s.observe(hero).hp.assert_in(Interval::data(
+        "Great Lotus under Orb of Frost -15%: 100 + 340 = 440",
+        439..=442,
+    ));
+    s.observe(hero).mana.assert_in(Interval::data(
+        "Great Lotus mana unaffected by Orb of Frost: 50 + 400 = 450",
+        449..=452,
+    ));
+}

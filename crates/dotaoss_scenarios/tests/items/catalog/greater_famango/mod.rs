@@ -13,7 +13,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId, ControlKind, HeroId, Target, Team};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use dotaoss_scenarios::helpers::fx;
 
@@ -288,4 +288,57 @@ fn greater_famango_ordered_mid_tp_scroll_does_not_cancel_tp() {
         .item("item_greater_famango")
         .has
         .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Aether Lens extends Greater Healing Lotus ally cast range past 400u (live act walks 77u east to reach 500u ally; dotaoss SOFT casts from ARENA_WEST, 0u walked)"]
+fn greater_famango_restoration_amp_anti_heal_and_aether_lens_range() {
+    let (mut s, [tide, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER).level(15).items([
+            "item_greater_famango",
+            "item_sange_and_yasha",
+            "item_aether_lens",
+            "item_soul_booster",
+        ]),
+        Seat::rad(HeroId::TIDEHUNTER)
+            .east(500)
+            .level(15)
+            .items(["item_vitality_booster", "item_vitality_booster"]),
+        Seat::dire(HeroId::DOOM_BRINGER)
+            .east(900)
+            .level(18)
+            .learn(dotaoss_proto::AbilityId::DOOM, 3)
+            .item("item_skadi"),
+    ])
+    .passive()
+    .build();
+
+    // 1. Sange & Yasha (+20% restoration amp) on Greater Healing Lotus: 900 * 1.20 = 1080 HP + 900 mana!
+    s.hero(tide).set_vitals(Some(200), Some(100));
+    s.advance(100.ms());
+    let hp_before = s.observe(tide).hp;
+    s.hero(tide).use_item("item_greater_famango").until_cast();
+    s.advance(100.ms());
+    (s.observe(tide).hp - hp_before).assert_in(Interval::data(
+        "Greater Lotus with S&Y (+20% restoration amp) heals 1080 HP",
+        1075..=1090,
+    ));
+    s.observe(tide).mana.assert_in(Interval::data(
+        "Greater Lotus restores exact 900 mana (100 -> 1000, unaffected by HP amp)",
+        995..=1010,
+    ));
+
+    // 2. Aether Lens does NOT extend Greater Lotus's 400u ally range in live Dota 7029: casting on
+    //    an ally at 500u walks ~77u east, whereas dotaoss casts from ARENA_WEST (0u walked)!
+    s.advance(5.2.s());
+    s.hero(tide).item("item_greater_famango");
+    s.hero(ally).set_vitals(Some(200), Some(100));
+    let ally_hp_before = s.observe(ally).hp;
+    s.hero(tide)
+        .use_item_on("item_greater_famango", ally)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(tide).pos.assert_outside(ARENA_WEST, fx(50));
+    (s.observe(ally).hp - ally_hp_before)
+        .assert_in(Interval::data("Ally receives 900 HP", 895..=910));
 }

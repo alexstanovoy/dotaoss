@@ -222,3 +222,99 @@ fn tranquil_boots_barrier_absorbed_hero_attack_still_breaks() {
     s.observe(tank).hp.assert_eq(735);
     s.observe(tank).move_speed.assert_eq(fx(330));
 }
+
+#[test]
+fn tranquil_boots_octarine_reduces_break_cd_and_ranged_disjoint_does_not_break() {
+    // 1. Octarine Core (20% CDR) reduces Tranquil Boots 13.0s break cooldown to ~10.4s?
+    //    Wait: Octarine Core is 25% CDR in 7.42a -> 13.0 * 0.75 = 9.75s (live probe: 9.8s!).
+    // 2. Launching a ranged attack and having the target Blink to disjoint it does NOT break Tranquils.
+    let (mut s, [sven, drow, pa]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .item("item_tranquil_boots")
+            .item("item_octarine_core")
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::DROW_RANGER)
+            .east(-200)
+            .item("item_tranquil_boots")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PHANTOM_ASSASSIN)
+            .east(120)
+            .item("item_blink")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // PA hits Sven once -> Octarine Core 20% CDR cuts 13.0s break CD to 10.4s.
+    s.hero(pa).attack(sven).until_hit_on(sven);
+    s.hero(pa).hold();
+    s.observe(sven)
+        .item("item_tranquil_boots")
+        .cooldown
+        .assert_in(Interval::data(
+            "Octarine Core 20% CDR cuts Tranquil Boots 13s break CD to 10.4s",
+            9.7.s()..=10.5.s(),
+        ));
+
+    // Move PA to 550u from Drow, Drow launches a ranged projectile, PA Blinks away to disjoint ->
+    // Drow's Tranquil Boots stay intact (0s CD).
+    s.hero(pa).at(dotaoss_testkit::arena_east(350)).hold();
+    s.hero(drow).attack(pa);
+    s.advance(450.ms());
+    s.hero(pa)
+        .use_item_on("item_blink", dotaoss_testkit::arena_east(1400))
+        .until_cast();
+    s.hero(drow).hold();
+    s.advance(800.ms());
+    s.observe(drow)
+        .item("item_tranquil_boots")
+        .cooldown
+        .assert_eq(0.s());
+}
+
+#[test]
+fn tranquil_boots_illusion_attack_breaks_and_upgrading_to_bearing_clears_break() {
+    let (mut s, [sven, pa]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .item("item_tranquil_boots")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PHANTOM_ASSASSIN)
+            .east(140)
+            .item("item_manta")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(pa).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let illu = s.illusion(pa, 0);
+    s.unit(illu).hold();
+    s.advance(100.ms());
+    s.unit(illu).attack(sven).until_hit_on(sven);
+    s.unit(illu).hold();
+    s.observe(sven)
+        .item("item_tranquil_boots")
+        .cooldown
+        .assert_in(Interval::data(
+            "enemy illusion attack breaks Tranquils",
+            11.5.s()..=13.0.s(),
+        ));
+
+    // Upgrading broken Tranquil Boots into Boots of Bearing clears the break cooldown.
+    s.hero(sven)
+        .item("item_ancient_janggo")
+        .item("item_ring_of_tarrasque");
+    s.advance(100.ms());
+    s.observe(sven)
+        .item("item_boots_of_bearing")
+        .has
+        .assert_true();
+    s.observe(sven)
+        .item("item_boots_of_bearing")
+        .cooldown
+        .assert_eq(0.s());
+}

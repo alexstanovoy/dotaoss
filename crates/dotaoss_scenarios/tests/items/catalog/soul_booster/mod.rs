@@ -108,3 +108,32 @@ fn soul_booster_backpack_illusion_break_mute_and_non_activatable() {
         .try_use_item("item_soul_booster")
         .expect_any_rejected();
 }
+
+/// Soul Booster on Huskar (Blood Magic) grants `+425` max HP while max mana remains `0`, and
+/// auto-combines with Void Stone + Recipe into Octarine Core.
+#[test]
+fn soul_booster_huskar_blood_magic_zero_mana_and_octarine_combine() {
+    let (mut s, [huskar, _foe]) = duel(Seat::rad(Hero::HUSKAR), Seat::dire(Hero::AXE).east(600));
+    // L1 Huskar: STR 22 -> max_hp = 200 + 22*20 = 640, max_mana = 0 (Blood Magic).
+    s.observe(huskar).max_hp.assert_eq(640);
+    s.observe(huskar).max_mana.assert_eq(0);
+
+    s.hero(huskar).item("item_soul_booster");
+    s.advance(100.ms());
+    s.observe(huskar).max_hp.assert_eq(1065);
+    s.observe(huskar).max_mana.assert_eq(0);
+
+    // Combines with Tiara of Selemene + Recipe -> Octarine Core.
+    s.hero(huskar)
+        .item("item_tiara_of_selemene")
+        .item("item_recipe_octarine_core");
+    s.advance(200.ms());
+    s.observe(huskar)
+        .item("item_octarine_core")
+        .has
+        .assert_true();
+    s.observe(huskar)
+        .item("item_soul_booster")
+        .has
+        .assert_false();
+}

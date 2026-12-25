@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified parity tests for Echo Sabre
 //! (`item_echo_sabre`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemSlot};
@@ -189,4 +190,35 @@ fn echo_sabre_dispel_bkb_blind_shared_cd_break_and_illusion_exclusion() {
         .item("item_echo_sabre")
         .cooldown
         .assert_eq(0.s());
+}
+
+#[test]
+#[ignore = "pv3 RED: Echo Sabre haste expires after 1.5s instead of persisting until the follow-up swing (live act has_effect true at +2.3s; dotaoss false)"]
+fn echo_sabre_haste_persists_past_1500ms_until_next_attack() {
+    let (mut s, [axe, foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_echo_sabre"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .at(arena_east(130))
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    // Land 1st hit and immediately stop so Axe never swings the follow-up attack.
+    s.hero(axe).attack(foe).until_hit_on(foe);
+    s.hero(axe).stop();
+    // Control: haste is active right after the 1st swing.
+    s.observe(axe)
+        .has_effect(Ef::ECHO_SABRE_HASTE)
+        .assert_true();
+
+    // Wait 2.3s (past dotaoss's hardcoded 1.5s / 45-tick timer): live 7029 still holds ECHO_SABRE_HASTE!
+    s.advance(2.3.s());
+    s.observe(axe)
+        .has_effect(Ef::ECHO_SABRE_HASTE)
+        .assert_true();
 }

@@ -160,3 +160,34 @@ fn chasm_stone_widens_pipe_of_insight_barrier_radius() {
         .has_effect(Ef::PIPE_BARRIER)
         .assert_true();
 }
+
+#[test]
+fn chasm_stone_and_shivas_guard_take_max_aoe_bonus_not_sum() {
+    // Live Dota 7029: Shiva's Guard grants +60 AoE bonus and Chasm Stone grants +40 AoE bonus;
+    // carrying both takes the max (+60 -> Light Strike Array 250 + 24 hull + 60 = 334), NOT sum (+100 -> 374)!
+    let (mut s, [lina, inside_shiva, outside_shiva]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(7)
+            .east(500)
+            .skills(&[(Ab::LIGHT_STRIKE_ARRAY, 1)])
+            .item("item_shivas_guard")
+            .item("item_chasm_stone"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(925) // dist 325 from east(600) -> inside 334 (+60 Shiva)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(240) // dist 360 from east(600) -> outside 334, inside 374 (+100 sum)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lina)
+        .cast_on(Ab::LIGHT_STRIKE_ARRAY, arena_east(600))
+        .until_cast();
+    s.advance(700.ms());
+    s.observe(inside_shiva).stunned.assert_true();
+    s.observe(outside_shiva).stunned.assert_false();
+}

@@ -225,3 +225,66 @@ fn javelin_break_mute_backpack_drop_and_manta_illusion() {
     s.observe_damage_since(m_drop, tgt)
         .assert_in(Interval::data("dropped Javelins vs 6x Talisman", 0..=320));
 }
+
+#[test]
+fn javelin_magic_proc_grants_spell_lifesteal() {
+    let (mut s, [bare, leech, wr1, wr2]) = arena_facing([
+        Seat::rad(Hero::SVEN)
+            .items([
+                "item_javelin",
+                "item_javelin",
+                "item_javelin",
+                "item_javelin",
+                "item_hyperstone",
+                "item_hyperstone",
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::rad(Hero::SVEN)
+            .offset(0, -250)
+            .items([
+                "item_javelin",
+                "item_javelin",
+                "item_javelin",
+                "item_javelin",
+                "item_hyperstone",
+                "item_voodoo_mask",
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::WINDRUNNER)
+            .east(120)
+            .level(7)
+            .learn(Ab::WINDRUN, 4)
+            .items(["item_heart", "item_heart"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::WINDRUNNER)
+            .offset(120, -250)
+            .level(7)
+            .learn(Ab::WINDRUN, 4)
+            .items(["item_heart", "item_heart"])
+            .held()
+            .no_auto_attack(),
+    ]);
+
+    s.hero(wr1).cast(Ab::WINDRUN).until_effect(wr1, Ef::WINDRUN);
+    s.hero(wr2).cast(Ab::WINDRUN).until_effect(wr2, Ef::WINDRUN);
+    s.set_hp(bare, 300);
+    s.set_hp(leech, 300);
+    s.hero(bare).attack(wr1);
+    s.hero(leech).attack(wr2);
+    s.advance(4.s());
+    s.hero(bare).stop();
+    s.hero(leech).stop();
+    // Control: without Voodoo Mask, Sven only gains ~4s base HP regen (~10..12 HP -> 307..=317).
+    s.observe(bare).hp.assert_in(Interval::data(
+        "Bare control without Voodoo Mask gains base regen only (~310..312)",
+        307..=317,
+    ));
+    // With Voodoo Mask (10% spell lifesteal): Javelin 60 magical procs heal ~25..50 HP on top of regen!
+    s.observe(leech).hp.assert_in(Interval::data(
+        "Voodoo Mask spell lifesteal from Javelin magical procs heals Sven well above regen",
+        325..=375,
+    ));
+}

@@ -14,6 +14,7 @@
 //!   under Silence, blocked by Mute (in `legacy_non_vscript.rs` because `dotaoss_testkit` exports
 //!   `UseItemPoint` as `DOTA_UNIT_ORDER_CAST_POSITION` instead of `DOTA_UNIT_ORDER_CAST_TARGET_TREE`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;
@@ -321,4 +322,48 @@ fn bfury_gleipnir_added_after_battle_fury_does_not_widen_cleave() {
     s.observe_damage_since(m_second, wide)
         .by_item("item_bfury")
         .assert_eq(0);
+}
+
+#[test]
+fn bfury_cleave_stacks_additively_with_sven_great_cleave() {
+    // Sven L7 with R4 Great Cleave (95% cleave) + Battle Fury (60% hero cleave): both cleaves apply
+    // to a hero behind the primary hero target.
+    let (mut s, [sven, front, back]) = arena_facing([
+        Seat::rad(Hero::SVEN)
+            .level(7)
+            .learn(Ab::GREAT_CLEAVE, 4)
+            .item("item_bfury")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::PUDGE)
+            .east(120)
+            .items([Item::HEART; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .east(260)
+            .items([Item::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ]);
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(sven).attack(front).until_hit_on(front);
+    s.hero(sven).stop();
+    s.advance(100.ms());
+    // L7 Sven + BFury (~134..136 raw) vs Lina (3.5 armor -> 0.82645):
+    //   Great Cleave 95% (~106) + BFury 60% (~67) = ~173 total cleave damage.
+    s.observe_damage_since(m, back)
+        .by_item("item_bfury")
+        .assert_in(Interval::data(
+            "Battle Fury 60% hero cleave on back hero",
+            60..=76,
+        ));
+    s.observe_damage_since(m, back)
+        .by_ability(Ab::GREAT_CLEAVE)
+        .assert_in(Interval::data(
+            "Great Cleave 95% cleave on back hero",
+            95..=118,
+        ));
 }

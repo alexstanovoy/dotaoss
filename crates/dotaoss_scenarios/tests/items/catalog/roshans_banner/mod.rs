@@ -6,6 +6,7 @@
 //! full shareability to ally, Mute blocks planting while Silence allows it, Tempest Double does
 //! not clone it, and non-VScript unpurchasable/unsellable/fragile-pip-health checks.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, DamageKind, HeroId, ItemSlot, Team};
@@ -159,4 +160,87 @@ fn roshans_banner_is_not_cloned_onto_tempest_double() {
         .item("item_roshans_banner")
         .has
         .assert_false();
+}
+
+#[test]
+fn roshans_banner_fortifies_allied_ranged_and_siege_creeps() {
+    use dotaoss_proto::{CreepTier, UnitKind};
+
+    let (mut s, [lina, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).item("item_roshans_banner"),
+        Seat::dire(HeroId::EARTHSHAKER).east(800),
+    ])
+    .passive()
+    .build();
+
+    let ranged = s.spawn_demo_lane_creep(
+        lina,
+        Team::Radiant,
+        UnitKind::CreepRanged,
+        CreepTier::Normal,
+        offset(ARENA_WEST, 250, 0),
+    );
+    let siege = s.spawn_demo_lane_creep(
+        lina,
+        Team::Radiant,
+        UnitKind::CreepSiege,
+        CreepTier::Normal,
+        offset(ARENA_WEST, 250, 120),
+    );
+    s.unit(ranged).hold();
+    s.unit(siege).hold();
+    s.hero(lina)
+        .use_item_on("item_roshans_banner", offset(ARENA_WEST, 200, 0))
+        .until_cast();
+    s.advance(400.ms());
+
+    // Both ranged and siege allied lane creeps inside 600u radius are fortified (0 damage).
+    let m1 = s.checkpoint();
+    s.hit(foe, ranged, 100, DamageKind::Pure);
+    s.observe_damage_since(m1, ranged).assert_eq(0);
+
+    let m2 = s.checkpoint();
+    s.hit(foe, siege, 100, DamageKind::Pure);
+    s.observe_damage_since(m2, siege).assert_eq(0);
+}
+
+#[test]
+fn roshans_banner_fortifies_siege_creeps_and_leaves_dominated_neutrals_unfortified() {
+    let (mut s, [lina, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .item("item_roshans_banner")
+            .item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::EARTHSHAKER).east(900),
+    ])
+    .passive()
+    .build();
+
+    let siege = s.spawn_demo_lane_creep(
+        lina,
+        Team::Radiant,
+        dotaoss_proto::UnitKind::CreepSiege,
+        dotaoss_proto::CreepTier::Normal,
+        arena_east(350),
+    );
+    let troll =
+        s.spawn_demo_neutral_at(lina, dotaoss_core::NeutralKind::DarkTroll, arena_east(250));
+    s.advance(100.ms());
+    s.hero(lina)
+        .use_item_on("item_helm_of_the_dominator", troll)
+        .until_cast();
+    s.advance(100.ms());
+
+    s.hero(lina)
+        .use_item_on("item_roshans_banner", arena_east(300))
+        .until_cast();
+    s.advance(200.ms());
+
+    // Allied siege creep inside 600u Banner aura is fortified (takes 0 damage), while dominated
+    // neutral creep is NOT a lane creep and takes full 100 Pure damage.
+    let mark = s.checkpoint();
+    s.hero(foe).hit(siege, 100, DamageKind::Pure);
+    s.hero(foe).hit(troll, 100, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(mark, siege).assert_eq(0);
+    s.observe_damage_since(mark, troll).assert_eq(100);
 }

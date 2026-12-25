@@ -1,5 +1,6 @@
 //! Comprehensive Dota 7.42a (`build 7029`) parity tests for Shadow Amulet (`item_shadow_amulet`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use std::time::Duration;
@@ -248,4 +249,133 @@ fn shadow_amulet_upgrade_into_shadow_blade_on_cd_starts_ready() {
         .item("item_invis_sword")
         .cooldown
         .assert_eq(Duration::ZERO);
+}
+
+#[test]
+fn shadow_amulet_rejects_allied_lane_creep_target() {
+    // Live Dota 7029 `item_shadow_amulet`: `AbilityUnitTargetType = DOTA_UNIT_TARGET_HERO`.
+    // Control (same trigger): casting Shadow Amulet on an allied hero applies `SHADOW_AMULET_FADE`.
+    // Subject: targeting an allied lane melee creep is rejected and never applies fade.
+    let (mut s, [lion, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_shadow_amulet"),
+        Seat::rad(HeroId::LION).level(1).east(200),
+        Seat::dire(HeroId::LION).level(1).east(1200),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_demo_melee_creep(lion, Team::Radiant, arena_east(340));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+
+    // Control: allied hero succeeds in both engines.
+    s.hero(lion)
+        .use_item_on("item_shadow_amulet", ally)
+        .until_cast();
+    s.observe(ally)
+        .has_effect(EffectId::SHADOW_AMULET_FADE)
+        .assert_true();
+
+    // Subject: allied lane creep must NOT receive Shadow Amulet fade (hard-stopping check last).
+    s.hero(lion).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(lion)
+        .try_use_item_on("item_shadow_amulet", creep)
+        .allow_rejected();
+    s.advance(200.ms());
+    s.observe_unit(creep)
+        .has_effect(EffectId::SHADOW_AMULET_FADE)
+        .assert_false();
+    s.observe(lion)
+        .item("item_shadow_amulet")
+        .cooldown
+        .assert_eq(Duration::ZERO);
+}
+
+#[test]
+fn shadow_amulet_casting_a_spell_while_invisible_breaks_invisibility() {
+    // Live Dota 7029: casting an active spell (Lion Earth Spike) AFTER Shadow Amulet's 1.25s fade
+    // completes breaks invisibility and removes `modifier_item_shadow_amulet_fade`.
+    let (mut s, [lion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .learn(dotaoss_proto::AbilityId::EARTH_SPIKE, 1)
+            .at(ARENA_WEST)
+            .item("item_shadow_amulet"),
+        Seat::dire(HeroId::LION).level(1).east(900),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lion)
+        .use_item_on("item_shadow_amulet", lion)
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe(lion).invisible.assert_true();
+    s.hero(lion)
+        .cast_on(dotaoss_proto::AbilityId::EARTH_SPIKE, arena_east(300))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(lion).invisible.assert_false();
+    s.observe(lion)
+        .has_effect(EffectId::SHADOW_AMULET_FADE)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Casting a spell during Shadow Amulet's 1.25s fade cancels modifier_item_shadow_amulet_fade instead of letting invisibility complete (live: fade=true, invisible=true; dotaoss: false, false)"]
+fn shadow_amulet_casting_a_spell_during_fade_does_not_cancel_fade() {
+    // Live Dota 7029: casting an active spell (Lion Earth Spike) DURING Shadow Amulet's 1.25s fade
+    // window does NOT cancel `modifier_item_shadow_amulet_fade` — the hero still finishes fading
+    // into invisibility after 1.25s!
+    // Control: casting the same spell AFTER becoming invisible breaks invisibility.
+    let (mut s, [lion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .learn(dotaoss_proto::AbilityId::EARTH_SPIKE, 1)
+            .at(ARENA_WEST)
+            .item("item_shadow_amulet"),
+        Seat::dire(HeroId::LION).level(1).east(900),
+    ])
+    .passive()
+    .build();
+
+    // Control: casting Earth Spike while invisible breaks invisibility.
+    s.hero(lion)
+        .use_item_on("item_shadow_amulet", lion)
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe(lion).invisible.assert_true();
+    s.hero(lion)
+        .cast_on(dotaoss_proto::AbilityId::EARTH_SPIKE, arena_east(300))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(lion).invisible.assert_false();
+    s.observe(lion)
+        .has_effect(EffectId::SHADOW_AMULET_FADE)
+        .assert_false();
+
+    // Subject: casting Earth Spike during the 1.25s fade (at +0.3s) preserves the fade buff
+    // and Lion finishes fading into invisibility by +1.5s!
+    s.hero(lion).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(lion)
+        .use_item_on("item_shadow_amulet", lion)
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(lion)
+        .has_effect(EffectId::SHADOW_AMULET_FADE)
+        .assert_true();
+    s.observe(lion).invisible.assert_false();
+    s.hero(lion)
+        .cast_on(dotaoss_proto::AbilityId::EARTH_SPIKE, arena_east(300))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(lion)
+        .has_effect(EffectId::SHADOW_AMULET_FADE)
+        .assert_true();
+    s.advance(1.2.s());
+    s.observe(lion).invisible.assert_true();
 }

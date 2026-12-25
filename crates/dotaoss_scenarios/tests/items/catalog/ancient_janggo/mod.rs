@@ -420,3 +420,37 @@ fn ancient_janggo_cooldown_carries_into_boots_of_bearing_on_upgrade() {
             43.8.s()..=43.9.s(),
         ));
 }
+
+#[test]
+fn ancient_janggo_two_allied_drums_do_not_double_stack_move_speed() {
+    // Live Dota 7029: activating two allied Drums of Endurance simultaneously refreshes one
+    // +13% MS buff (ally Sven: (325 + 15) * 1.13 = 384.2 MS), rather than double-stacking to
+    // +26% MS (428.4 MS).
+    let (mut s, [c1, c2, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .east(-120)
+            .item("item_ancient_janggo"),
+        Seat::rad(HeroId::LINA)
+            .east(120)
+            .item("item_ancient_janggo"),
+        Seat::rad(HeroId::SVEN),
+        Seat::dire(HeroId::LION).east(900),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    // Control: one Drum active grants +13% MS (340 * 1.13 = 384.2).
+    s.hero(c1).use_item("item_ancient_janggo").until_cast();
+    s.advance(100.ms());
+    s.observe(ally).move_speed.assert_in(Interval::data(
+        "Control: single Drum active = 384.2 MS",
+        dotaoss_proto::Fixed::from_ratio(3841, 10)..=dotaoss_proto::Fixed::from_ratio(3843, 10),
+    ));
+    // Second allied Drum active simultaneously: MS stays 384.2 (NOT 428.4)!
+    s.hero(c2).use_item("item_ancient_janggo").until_cast();
+    s.advance(100.ms());
+    s.observe(ally).move_speed.assert_in(Interval::data(
+        "Two allied Drum actives do not stack past +13% (384.2 MS)",
+        dotaoss_proto::Fixed::from_ratio(3841, 10)..=dotaoss_proto::Fixed::from_ratio(3843, 10),
+    ));
+}

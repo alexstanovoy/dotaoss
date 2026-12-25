@@ -8,6 +8,7 @@
 //! backpack/drop/death/Break/Mute lifecycle, Manta illusion aura emission, and a RED for the
 //! `+24u` target hull the live aura radius includes.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;
@@ -265,4 +266,40 @@ fn headdress_aura_reaches_ally_within_target_hull() {
     s.hero(ally).at(arena_east(1222));
     s.advance(0.7.s());
     s.observe(ally).has_effect(Ef::HEADDRESS_AURA).assert_true();
+}
+
+#[test]
+fn headdress_aura_stacks_with_mekansm_and_excludes_allied_lane_creeps() {
+    // Confirmed on live Dota 7029:
+    // - Headdress (+2.0 HP/s) stacks with Mekansm (+2.5 HP/s) on allied heroes: Lion L1 bare 2.30 ->
+    //   +2.0 (4.30) with Headdress -> +4.5 (6.80) with Headdress + Mekansm (+68 HP over 10s).
+    // - Headdress aura does NOT apply to allied lane creeps (remains at base 0.50 HP/s, no modifier).
+    let (mut s, [holder, ally, _foe]) = TestServer::arena([
+        Seat::rad(Hero::SVEN)
+            .item("item_headdress")
+            .item("item_mekansm")
+            .held()
+            .no_auto_attack(),
+        Seat::rad(Hero::LION).east(200).held().no_auto_attack(),
+        Seat::dire(Hero::SVEN).east(1500).held().no_auto_attack(),
+    ])
+    .build();
+    let creep =
+        s.spawn_demo_melee_creep(holder, Team::Radiant, dotaoss_testkit::arena_offset(0, 200));
+    s.unit(creep).hold();
+    s.advance(300.ms());
+
+    s.observe(ally).has_effect(Ef::HEADDRESS_AURA).assert_true();
+    s.observe(ally).has_effect(Ef::MEKANSM_AURA).assert_true();
+    s.observe(creep)
+        .has_effect(Ef::HEADDRESS_AURA)
+        .assert_false();
+
+    // Measure 10s regen on wounded ally: 6.80/s * 10s = +68 HP from 200 -> 268.
+    s.set_hp(ally, 200);
+    s.advance(10.s());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Lion L1 + Headdress (+2.0) + Mekansm (+2.5) = 6.80 HP/s * 10s from 200 = 268",
+        266..=270,
+    ));
 }

@@ -281,3 +281,65 @@ fn hand_of_midas_mute_silence_break_duplicate_as_and_illusions() {
         .try_use_item_on("item_hand_of_midas", k2)
         .expect_any_rejected();
 }
+
+#[test]
+fn hand_of_midas_transmutes_mud_golem_and_splits_into_shards() {
+    let (mut s, [es, axe_ctrl, axe_midas]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(18)
+            .learn(dotaoss_proto::AbilityId::ECHO_SLAM, 3)
+            .item("item_hand_of_midas"),
+        Seat::dire(HeroId::AXE)
+            .east(150)
+            .level(10)
+            .item("item_heart"),
+        Seat::dire(HeroId::AXE)
+            .east(950)
+            .level(10)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    let mud_ctrl = s.spawn_demo_neutral_at(es, NeutralKind::MudGolem, arena_east(80));
+    let mud_midas = s.spawn_demo_neutral_at(es, NeutralKind::MudGolem, arena_east(880));
+    s.advance(100.ms());
+
+    // Control: killing Mud Golem with Pure damage splits it into 2 Shard Golems that emit 2 echoes
+    // onto axe_ctrl (270 magic dmg in both live 7029 and dotaoss).
+    s.hero(es)
+        .hit(mud_ctrl, 5000, dotaoss_proto::DamageKind::Pure);
+    s.advance(300.ms());
+    s.observe(mud_ctrl).alive.assert_false();
+    let m_ctrl = s.checkpoint();
+    s.hero(es)
+        .cast(dotaoss_proto::AbilityId::ECHO_SLAM)
+        .until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(m_ctrl, axe_ctrl)
+        .by_ability(dotaoss_proto::AbilityId::ECHO_SLAM)
+        .assert_in(Interval::data(
+            "Pure-killed Mud Golem spawns 2 Shard Golems adding 2 Echo Slam echoes (270 dmg)",
+            255..=285,
+        ));
+
+    // Hand of Midas Transmute also triggers Mud Golem Shard Split in Dota 7.42a (270 dmg).
+    s.hero(es).at(arena_east(800)).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(es)
+        .use_item_on("item_hand_of_midas", mud_midas)
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(mud_midas).alive.assert_false();
+    let m_midas = s.checkpoint();
+    s.hero(es)
+        .cast(dotaoss_proto::AbilityId::ECHO_SLAM)
+        .until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(m_midas, axe_midas)
+        .by_ability(dotaoss_proto::AbilityId::ECHO_SLAM)
+        .assert_in(Interval::data(
+            "Midas-transmuted Mud Golem also splits into 2 Shard Golems (270 dmg)",
+            255..=285,
+        ));
+}

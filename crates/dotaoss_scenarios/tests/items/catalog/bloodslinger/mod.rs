@@ -9,6 +9,7 @@
 //! `DONT_PROC_OTHER_ABILITIES` (no Magic Stick charge), BKB/basic dispel, controls, and REDs for
 //! the slow's continuous fade and the throw ordered mid-TP Scroll.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;
@@ -305,4 +306,144 @@ fn bloodslinger_mid_tp_scroll_order_is_dropped_and_tp_completes() {
         .item("item_bloodslinger")
         .cooldown
         .assert_eq(0.s());
+}
+
+#[test]
+#[ignore = "pv3 RED: Bloodslinger slow scales down on impact under Status Resistance because fold divides remaining ticks by unscaled 5s total (live Enrage 50% SR: ~222 MS; dotaoss: ~243 MS)"]
+fn bloodslinger_slow_starts_at_full_30_pct_under_status_resistance() {
+    let (mut s, [lion, ursa]) = duel(
+        Seat::rad(Hero::LION).item("item_bloodslinger"),
+        Seat::dire(Hero::URSA)
+            .east(400)
+            .level(18)
+            .skills(&[(Ab::URSA_ENRAGE, 3)]),
+    );
+    s.advance(100.ms());
+
+    // Control: Ursa without Enrage takes full 30% initial slow (~217..225 MS right after impact).
+    s.observe(ursa).move_speed.assert_eq(fixed!(310));
+    s.hero(lion)
+        .use_item_on("item_bloodslinger", arena_east(400))
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(ursa).move_speed.assert_in(Interval::data(
+        "unresisted Bloodslinger initial slow (~218..228 MS)",
+        fixed!(215)..=fixed!(230),
+    ));
+
+    // Wait out debuff, cast Enrage (50% Status Resistance, 0% Slow Resistance -> 2.5s duration),
+    // and throw Bloodslinger again: live starts at full -30% (~218..228 MS), dotaoss at -22% (~243 MS).
+    s.advance(5.5.s());
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(ursa).cast(Ab::URSA_ENRAGE).until_cast();
+    s.hero(lion)
+        .use_item_on("item_bloodslinger", arena_east(400))
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(ursa)
+        .has_effect(Ef::BLOODSLINGER_DEBUFF)
+        .assert_true();
+    s.observe(ursa).move_speed.assert_in(Interval::data(
+        "Bloodslinger under 50% SR Enrage still starts near -30% slow (~218..230 MS, not ~243 MS)",
+        fixed!(215)..=fixed!(231),
+    ));
+}
+
+#[test]
+fn bloodslinger_projectile_still_lands_when_caster_dies_in_flight() {
+    let (mut s, [lion, ctrl, victim]) = arena_passive([
+        Seat::rad(Hero::LION).item("item_bloodslinger"),
+        Seat::dire(Hero::AXE).east(900).item("item_heart"),
+        Seat::dire(Hero::AXE).offset(900, 600).item("item_heart"),
+    ]);
+    s.advance(100.ms());
+
+    // Control: living caster's throw at 900u lands and applies debuff + impact damage.
+    let m0 = s.checkpoint();
+    s.hero(lion)
+        .use_item_on("item_bloodslinger", arena_east(900))
+        .until_cast();
+    s.advance(1.0.s());
+    s.observe(ctrl)
+        .has_effect(Ef::BLOODSLINGER_DEBUFF)
+        .assert_true();
+    s.observe_damage_since(m0, ctrl)
+        .by_item("item_bloodslinger")
+        .assert_in(Interval::data("Bloodslinger impact at 900u", 34..=55));
+
+    // Throw at (900, 600) (~1082u -> ~0.77s flight) and kill caster at +0.1s while projectile is mid-flight.
+    s.hero(lion).refresh_hero(true, true);
+    let m1 = s.checkpoint();
+    s.hero(lion)
+        .use_item_on("item_bloodslinger", dotaoss_testkit::arena_offset(900, 600))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(victim)
+        .has_effect(Ef::BLOODSLINGER_DEBUFF)
+        .assert_false();
+    s.hero(ctrl)
+        .hit(lion, 5000, dotaoss_proto::DamageKind::Pure);
+    s.advance(1.2.s());
+
+    s.observe(lion).alive.assert_false();
+    s.observe(victim)
+        .has_effect(Ef::BLOODSLINGER_DEBUFF)
+        .assert_true();
+    s.observe_damage_since(m1, victim)
+        .by_item("item_bloodslinger")
+        .assert_in(Interval::data(
+            "in-flight Bloodslinger still impacts after caster dies",
+            34..=55,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Bloodslinger reads AoE bonus at impact instead of snapshotting on cast (live: equipping Gleipnir mid-flight misses enemy at 330u; dotaoss: retroactively widens and hits)"]
+fn bloodslinger_snapshots_aoe_radius_on_cast_not_impact() {
+    let (mut s, [lion, near_foe, far_foe]) = arena_passive([
+        Seat::rad(Hero::LION).item("item_bloodslinger"),
+        Seat::dire(Hero::AXE).east(1000).item("item_heart"),
+        Seat::dire(Hero::AXE).offset(1000, 330).item("item_heart"),
+    ]);
+    s.advance(100.ms());
+
+    // Throw bare (300u radius) at (1000, 0) (~0.71s flight); equip Gleipnir (+60 AoE) mid-flight.
+    s.hero(lion)
+        .use_item_on("item_bloodslinger", arena_east(1000))
+        .until_cast();
+    s.advance(150.ms());
+    s.hero(lion).item("item_gungir");
+    s.advance(900.ms());
+
+    // Control: near_foe at center IS hit.
+    s.observe(near_foe)
+        .has_effect(Ef::BLOODSLINGER_DEBUFF)
+        .assert_true();
+    // far_foe at 330u (outside 300u cast-time AoE) must NOT be hit by mid-flight Gleipnir.
+    s.observe(far_foe)
+        .has_effect(Ef::BLOODSLINGER_DEBUFF)
+        .assert_false();
+}
+
+#[test]
+fn bloodslinger_hp_cost_keeps_healing_salve_and_does_not_mute_blink() {
+    let (mut s, [lion, _foe]) = duel(
+        Seat::rad(Hero::LION)
+            .items(["item_bloodslinger", "item_flask", "item_blink"])
+            .hp(300),
+        sven_at(600),
+    );
+    s.advance(100.ms());
+
+    s.hero(lion).use_item_on("item_flask", lion).until_cast();
+    s.advance(200.ms());
+    s.observe(lion).has_effect(Ef::MENDING).assert_true();
+
+    s.hero(lion)
+        .use_item_on("item_bloodslinger", arena_east(600))
+        .until_cast();
+    s.advance(200.ms());
+    // 100 HP self-cost is HP removal: keeps Healing Salve running and does not mute Blink Dagger.
+    s.observe(lion).has_effect(Ef::MENDING).assert_true();
+    s.observe(lion).item("item_blink").cooldown.assert_eq(0.s());
 }

@@ -109,3 +109,82 @@ fn dagon_2_upgrade_stats_nuke_range_illusion_kill_no_lifesteal_and_shared_cd() {
     s.advance(200.ms());
     s.observe(ill).alive.assert_false();
 }
+
+/// Dagon 2's `+90` cast range bonus extends hero spells (Lion Earth Spike 650 -> 740) and does NOT
+/// stack with Aether Lens (`max(90, 200) = 200`, so Earth Spike is 850u, not 940u).
+#[test]
+fn dagon_2_cast_range_extends_spells_and_does_not_stack_with_aether_lens() {
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .learn(dotaoss_proto::AbilityId::EARTH_SPIKE, 1)
+            .at(ARENA_WEST)
+            .item("item_dagon_2"),
+        Seat::dire(HeroId::PUDGE).east(720).item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    // Control: Dagon 2 (+90) lets Lion cast Earth Spike (650 + 90 = 740u) at 720u without walking.
+    s.hero(lion)
+        .cast_on(dotaoss_proto::AbilityId::EARTH_SPIKE, arena_east(720))
+        .until_cast();
+    s.observe(lion).pos.assert_eq(ARENA_WEST);
+
+    // With Aether Lens (+200), non-stacking range is 650 + 200 = 850u (not 940u):
+    // casting at 900u must walk ~50u east.
+    s.hero(lion)
+        .item("item_aether_lens")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(lion)
+        .cast_on(dotaoss_proto::AbilityId::EARTH_SPIKE, arena_east(900))
+        .until_cast();
+    s.observe(lion).pos.assert_within(
+        arena_east(50),
+        Interval::data(
+            "Dagon 2 + Aether Lens does not stack (850u, walked ~50u to cast at 900u)",
+            dotaoss_proto::Fixed::ZERO..=dotaoss_proto::Fixed::from_int(30),
+        ),
+    );
+    let _ = foe;
+}
+
+/// Dagon 2 instant-kills Chaos Knight's Phantasm illusion in Dota 7.42a (build 7029).
+#[test]
+fn dagon_2_instant_kills_chaos_knight_phantasm_illusion() {
+    let (mut s, [lion, ck]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_dagon_2"),
+        Seat::dire(HeroId::CHAOS_KNIGHT)
+            .east(400)
+            .level(18)
+            .learn(dotaoss_proto::AbilityId::PHANTASM, 3)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    s.hero(ck)
+        .cast(dotaoss_proto::AbilityId::PHANTASM)
+        .until_cast();
+    s.advance(700.ms());
+    let strong_ill = s.illusion(ck, 0);
+    // Control: Phantasm illusion is alive with >3000 HP.
+    s.observe(strong_ill).alive.assert_true();
+
+    let m = s.checkpoint();
+    s.hero(lion)
+        .use_item_on("item_dagon_2", strong_ill)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(strong_ill).alive.assert_false();
+    s.observe_damage_since(m, strong_ill)
+        .by_item("item_dagon_2")
+        .assert_in(Interval::data(
+            "Dagon 2 instant-kills CK Phantasm illusion (3320)",
+            3200..=3500,
+        ));
+}

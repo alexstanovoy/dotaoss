@@ -373,3 +373,72 @@ fn ethereal_blade_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     s.advance(2.3.s());
     s.observe(lion).pos.assert_outside(ARENA_WEST, fx(1000));
 }
+
+#[test]
+fn ethereal_blade_enemy_ethereal_duration_is_shortened_by_status_resistance() {
+    // Positive control: against Spirit Breaker with Bulldoze (70% SR), Ethereal Blade's slow
+    // (`modifier_item_ethereal_blade_slow`) is cut from 4.0s to 1.20s (gone by +2.0s).
+    // Failing contract: Ethereal itself (`modifier_item_ethereal_blade_ethereal`) is also cut to
+    // 1.20s on live Dota 7029 (gone by +2.0s), whereas dotaoss marks `GHOST_FORM` non-harmful so
+    // it ignores Status Resistance and lasts the full 4.0s.
+    let (mut s, [lion, sb]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_ethereal_blade"),
+        Seat::dire(HeroId::SPIRIT_BREAKER)
+            .level(7)
+            .east(350)
+            .learn(dotaoss_proto::AbilityId::BULLDOZE, 4)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(sb)
+        .cast(dotaoss_proto::AbilityId::BULLDOZE)
+        .until_cast();
+    s.hero(lion)
+        .use_item_on("item_ethereal_blade", sb)
+        .until_hit_on(sb);
+    // Control: both ethereal and slow land on impact.
+    s.observe(sb).ethereal.assert_true();
+    s.observe(sb)
+        .has_effect(EffectId::ETHEREAL_BLADE_SLOW)
+        .assert_true();
+    s.advance(2.0.s());
+    s.observe(sb)
+        .has_effect(EffectId::ETHEREAL_BLADE_SLOW)
+        .assert_false();
+    s.observe(sb).ethereal.assert_false();
+}
+
+#[test]
+fn ethereal_blade_self_ethereal_is_suppressed_while_black_king_bar_is_active() {
+    // Positive control: self-casting Ethereal Blade makes Lion Ethereal (`ethereal == true`).
+    // Failing contract: activating Black King Bar while self-Ethereal suppresses Ethereal attack
+    // immunity on live Dota 7029 (`ethereal == false` while `debuff_immune == true`), whereas
+    // dotaoss keeps `GHOST_FORM` active during BKB (`ethereal == true`).
+    let (mut s, [lion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_ethereal_blade")
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::AXE).level(1).east(500),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lion)
+        .use_item_on("item_ethereal_blade", lion)
+        .until_cast();
+    s.advance(100.ms());
+    // Control: Lion is Ethereal before BKB.
+    s.observe(lion).ethereal.assert_true();
+
+    s.hero(lion).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.observe(lion).debuff_immune.assert_true();
+    s.observe(lion).ethereal.assert_false();
+}

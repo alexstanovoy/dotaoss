@@ -291,3 +291,88 @@ fn enemy_spell_charges_the_first_stick_item_in_inventory_order() {
         .charges
         .assert_eq(1);
 }
+
+#[test]
+#[ignore = "pv3 RED: Holy Locket passive charge recharge ignores Octarine Core cooldown reduction (live 7029 charges=1 at +8.5s, dotaoss charges=0; bare control 0 both)"]
+fn holy_locket_passive_recharge_scales_with_octarine_core() {
+    let (mut s, [bare, octarine, ally, _foe]) = arena_passive([
+        Seat::rad(Hero::LINA).item("item_holy_locket"),
+        Seat::rad(Hero::LINA)
+            .offset(0, 200)
+            .items(["item_holy_locket", "item_octarine_core"]),
+        Seat::rad(Hero::SVEN).east(200).hp(200),
+        dire(Hero::LINA, 1600),
+    ]);
+
+    // Spend initial charge on both carriers so both start their passive charge timer from 0 together.
+    s.hero(bare)
+        .use_item_on("item_holy_locket", ally)
+        .until_cast();
+    s.hero(octarine)
+        .use_item_on("item_holy_locket", ally)
+        .until_cast();
+    s.observe(bare)
+        .item("item_holy_locket")
+        .charges
+        .assert_eq(0);
+    s.observe(octarine)
+        .item("item_holy_locket")
+        .charges
+        .assert_eq(0);
+
+    // At +8.5s: Octarine Core (-20% CDR) finishes Holy Locket's 10s charge restore in 8.0s (1 charge),
+    // while bare control is still at 0 charges (gains its charge at 10.0s).
+    s.advance(8.5.s());
+    // Control: bare carrier has not yet recharged at +8.5s in both engines.
+    s.observe(bare)
+        .item("item_holy_locket")
+        .charges
+        .assert_eq(0);
+    // Subject: Octarine Core carrier already has 1 charge at +8.5s on live 7029.
+    s.observe(octarine)
+        .item("item_holy_locket")
+        .charges
+        .assert_eq(1);
+}
+
+#[test]
+fn holy_locket_inherits_wand_charges_on_combine_and_recharges_at_half_rate_in_backpack() {
+    let (mut s, [carrier, foe]) = duel(
+        Seat::rad(Hero::LINA).item("item_magic_wand"),
+        dire(Hero::LINA, 400).level(1).learn(Ab::DRAGON_SLAVE, 1),
+    );
+
+    // Build 3 charges on Magic Wand via enemy spells, then combine into Holy Locket -> inherits 3!
+    for _ in 0..3 {
+        s.hero(foe).refresh_hero(true, true);
+        s.hero(foe)
+            .cast_on(Ab::DRAGON_SLAVE, arena_east(600))
+            .until_cast();
+        s.advance(100.ms());
+    }
+    s.observe(carrier)
+        .item("item_magic_wand")
+        .charges
+        .assert_eq(3);
+    s.hero(carrier)
+        .item("item_crown")
+        .item("item_recipe_holy_locket");
+    s.advance(100.ms());
+    s.observe(carrier)
+        .item("item_holy_locket")
+        .charges
+        .assert_eq(3);
+
+    // Move to backpack: passive recharge ticks at half speed (0 charges after 10.5s, +1 by 21.0s).
+    s.hero(carrier).backpack("item_holy_locket", 0);
+    s.advance(10.5.s());
+    s.observe(carrier)
+        .item("item_holy_locket")
+        .charges
+        .assert_eq(3);
+    s.advance(10.5.s());
+    s.observe(carrier)
+        .item("item_holy_locket")
+        .charges
+        .assert_eq(4);
+}

@@ -5,7 +5,6 @@ use dotaoss_proto::{
     AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, ItemSlot, Team,
 };
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
-
 mod legacy_non_vscript;
 
 #[test]
@@ -303,4 +302,89 @@ fn diffusal_blade_inhibit_decaying_slow_timeline_dispel_linkens_lotus_bkb_and_co
     s.hero(lion)
         .try_use_item_on("item_diffusal_blade", es)
         .expect_any_rejected();
+}
+
+#[test]
+fn diffusal_blade_inhibit_casts_on_debuff_immune_enemy_and_applies_dormant_slow() {
+    // Live Dota 7029: Diffusal Blade Inhibit can be cast on a Debuff Immune (BKB) enemy; it goes
+    // on its 15s cooldown and places `modifier_item_diffusal_blade_slow` dormant on the target so
+    // the slow activates if BKB ends before the 4.0s debuff expires.
+    let (mut s, [lion, es]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).item("item_diffusal_blade"),
+        Seat::dire(HeroId::EARTHSHAKER)
+            .level(1)
+            .east(350)
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+
+    // Control: on a non-BKB target, Inhibit applies the slow and 15s CD in both engines.
+    s.hero(lion)
+        .use_item_on("item_diffusal_blade", es)
+        .until_cast();
+    s.observe(es)
+        .has_effect(Ef::DIFFUSAL_BLADE_SLOW)
+        .assert_true();
+    s.dispel(es, false, false);
+    s.hero(lion).refresh_hero(true, true);
+
+    // Probe: cast Inhibit while BKB has ~1.5s left -> enters 15s CD, applies dormant slow,
+    // no slow during BKB (315 MS), then slows once BKB expires!
+    s.hero(es).use_item("item_black_king_bar").until_cast();
+    s.advance(7.5.s());
+    s.hero(lion)
+        .use_item_on("item_diffusal_blade", es)
+        .until_cast();
+    s.observe(lion)
+        .item("item_diffusal_blade")
+        .cooldown
+        .assert_in(Interval::data(
+            "Inhibit enters 15s CD on BKB target",
+            14.5.s()..=15.05.s(),
+        ));
+    s.observe(es)
+        .has_effect(Ef::DIFFUSAL_BLADE_SLOW)
+        .assert_true();
+    s.observe(es).move_speed.assert_eq(Fixed::from_int(315));
+    // Wait 2.0s (BKB ended at +1.5s, Inhibit at ~2.0s of 4.0s -> 60% slow -> 126 MS).
+    s.advance(2.0.s());
+    s.observe(es).move_speed.assert_eq(Fixed::from_int(126));
+}
+
+#[test]
+fn diffusal_blade_shares_cooldown_and_does_not_stack_mana_break_with_disperser() {
+    // Live Dota 7029: Diffusal Blade and Disperser share the `"diffusal"` cooldown group (15s)
+    // and their Mana Break does not stack (single 40 mana burn per hit).
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .item("item_diffusal_blade")
+            .item("item_disperser"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(350)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lion)
+        .use_item_on("item_diffusal_blade", foe)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(lion)
+        .item("item_disperser")
+        .cooldown
+        .assert_in(Interval::data(
+            "Disperser shares 15s `diffusal` cooldown with Diffusal Blade",
+            14.3.s()..=15.05.s(),
+        ));
+
+    s.set_mana(foe, 200);
+    s.hero(lion).attack(foe).until_hit().stop().hold();
+    s.observe(foe).mana.assert_in(Interval::data(
+        "Diffusal Blade + Disperser burns 40 mana (non-stacking: 200 -> 160)",
+        160..=162,
+    ));
 }

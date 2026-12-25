@@ -142,3 +142,23 @@ fn mystic_staff_backpack_drop_ally_mute_break_and_illusion_inheritance() {
     s.advance(600.ms());
     s.observe(ally).item("item_mystic_staff").has.assert_false();
 }
+
+#[test]
+fn mystic_staff_universal_hero_gains_45_percent_of_int_as_damage() {
+    // L1 Dazzle (Universal): base stats 19+20+23 = 62 -> 22 + floor(62*0.45) = 22 + 27 = 49.
+    // +1 Mystic Staff (+25 INT -> sum 87): 22 + floor(87*0.45) = 22 + 39 = 61 (+12 dmg), +300 max_mana.
+    let (mut s, [dazzle, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAZZLE),
+        Seat::dire(HeroId::EARTHSHAKER).east(500),
+    ])
+    .passive()
+    .build();
+
+    s.observe(dazzle).attack_damage.assert_eq(49);
+    s.observe(dazzle).max_mana.assert_eq(351);
+
+    s.hero(dazzle).item("item_mystic_staff");
+    s.advance(100.ms());
+    s.observe(dazzle).max_mana.assert_eq(651);
+    s.observe(dazzle).attack_damage.assert_eq(61);
+}

@@ -124,3 +124,29 @@ fn heart_duplicate_stacking_break_mute_backpack_drop_and_manta_illusions() {
     let illu0 = s.illusion(lion, 0);
     s.observe(illu0).max_hp.assert_eq(1560);
 }
+
+/// Live Dota 7029: Manta illusions inherit Heart of Tarrasque's `1.0%` max HP + `1.5%` missing HP
+/// regeneration alongside its `+40` STR (L1 Axe + Heart + Manta: `1700` max HP, ~`49` HP/s from
+/// `200` HP -> ~`96` HP gained over 2s vs ~`20` HP without Heart regen).
+#[test]
+fn heart_manta_illusion_inherits_percent_max_and_missing_hp_regen() {
+    let (mut s, [axe, _]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).items(["item_heart", "item_manta"]),
+        Seat::dire(HeroId::SVEN).east(600),
+    ])
+    .passive()
+    .build();
+
+    s.hero(axe).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill = s.illusion(axe, 0);
+    s.observe(ill).max_hp.assert_eq(1700);
+
+    s.unit(ill).set_vitals(Some(200), None);
+    let hp0 = s.observe(ill).hp;
+    s.advance(2.s());
+    (s.observe(ill).hp - hp0).assert_in(Interval::data(
+        "Axe Manta illusion inherits Heart 1% max + 1.5% missing HP regen (~96 HP in 2s)",
+        90..=104,
+    ));
+}

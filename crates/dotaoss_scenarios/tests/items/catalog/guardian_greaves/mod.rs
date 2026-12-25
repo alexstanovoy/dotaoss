@@ -9,6 +9,7 @@
 //! - Active: `0` mana, `45s` CD, restores `+325` HP and `+200` mana within `1200u`, Basic Dispels
 //!   caster ONLY (works while Silenced to self-dispel Silence!), applies `modifier_item_mekansm_noheal`.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;
@@ -217,4 +218,81 @@ fn guardian_greaves_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
              (live 44.5 or 44.6 in 0.1s float32 steps, +-0.01)",
             44.49.s()..=44.61.s(),
         ));
+}
+
+/// Live Dota 7029: Gleipnir (+75 AoE, carried before equipping Guardian Greaves) widens Guardian
+/// Greaves's `aura_radius` and `replenish_radius` from 1200u to 1275u (reaching an ally at 1240u),
+/// and Mend heals allied lane creeps for the full +325 HP.
+#[test]
+fn guardian_greaves_gleipnir_widens_aura_and_mend_radius_and_heals_lane_creeps() {
+    let (mut s, [carrier, ally_far, _foe]) = arena_passive([
+        Seat::rad(Hero::LINA).item("item_gungir"),
+        Seat::rad(Hero::LINA).east(1240).pools(15, 0),
+        Seat::dire(Hero::LINA).east(2000),
+    ]);
+
+    // Control: before equipping Guardian Greaves, ally at 1240u has no Guardian Aura.
+    s.advance(200.ms());
+    s.observe(ally_far)
+        .has_effect(Ef::GUARDIAN_GREAVES_AURA)
+        .assert_false();
+
+    // Probe: equip Guardian Greaves while carrying Gleipnir (+75 AoE -> 1275u) -> ally at 1240u
+    // receives Guardian Aura AND +325 HP / +200 mana from Mend, and allied lane creep heals +325.
+    s.hero(carrier).item("item_guardian_greaves");
+    let creep = s.spawn_demo_melee_creep(carrier, Team::Radiant, arena_east(200));
+    s.unit(creep).hold();
+    s.advance(600.ms());
+    s.observe(ally_far)
+        .has_effect(Ef::GUARDIAN_GREAVES_AURA)
+        .assert_true();
+    s.hero(ally_far).set_vitals(Some(100), Some(0));
+    s.unit(creep).set_vitals(Some(100), None);
+    s.hero(carrier)
+        .use_item("item_guardian_greaves")
+        .until_cast();
+    s.observe(ally_far).hp.assert_in(Interval::data(
+        "Gleipnir widens Greaves Mend to 1240u (+325 HP: 100 -> 425)",
+        423..=429,
+    ));
+    s.observe(ally_far).mana.assert_in(Interval::data(
+        "Gleipnir widens Greaves Mend mana to 1240u (+200 mana)",
+        198..=204,
+    ));
+    s.observe(creep).hp.assert_in(Interval::data(
+        "Greaves Mend heals allied lane creep (+325 HP: 100 -> 425)",
+        423..=429,
+    ));
+}
+
+/// Live Dota 7029: Octarine Core (20% CDR) reduces Guardian Greaves's cooldown (45s -> 36s) AND
+/// shortens `modifier_item_mekansm_noheal` to 35s (45 * 0.8 - 1 = 35s), so a second Mend at +36s
+/// heals again while a second Mend at +30s is still locked out.
+#[test]
+fn guardian_greaves_octarine_core_shortens_mekansm_noheal_to_35s() {
+    let (mut s, [carrier, ally, _foe]) = arena_passive([
+        Seat::rad(Hero::LINA).items(["item_guardian_greaves", "item_octarine_core"]),
+        Seat::rad(Hero::LINA).east(200),
+        Seat::dire(Hero::LINA).east(2000),
+    ]);
+
+    s.hero(carrier)
+        .use_item("item_guardian_greaves")
+        .until_cast();
+    s.observe(carrier)
+        .item("item_guardian_greaves")
+        .cooldown
+        .assert_in(Interval::data(
+            "Greaves + Octarine 36s CD",
+            35.7.s()..=36.05.s(),
+        ));
+    s.observe(ally).has_effect(Ef::MEKANSM_NOHEAL).assert_true();
+
+    // At 34.0s: lockout still active; at 35.5s: lockout expired!
+    s.advance(34.0.s());
+    s.observe(ally).has_effect(Ef::MEKANSM_NOHEAL).assert_true();
+    s.advance(1.6.s());
+    s.observe(ally)
+        .has_effect(Ef::MEKANSM_NOHEAL)
+        .assert_false();
 }

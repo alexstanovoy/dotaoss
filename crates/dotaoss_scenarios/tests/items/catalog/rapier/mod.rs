@@ -240,3 +240,56 @@ fn rapier_toggle_mid_tp_scroll_switches_mode_and_keeps_the_channel() {
 fn rapier_is_not_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_rapier", false);
 }
+
+/// Live Dota 7029: Divine Rapier's spell-mode `+25%` spell amp stacks additively with Kaya (`+6%`
+/// -> `+31%` total), and Divine Rapier cannot be moved into the backpack (`AllowedInBackpack = 0`).
+#[test]
+fn rapier_spell_mode_stacks_with_kaya_and_cannot_be_backpacked() {
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(6)
+            .learn(Ab::FINGER_OF_DEATH, 1)
+            .item("item_rapier")
+            .item("item_kaya"),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Attack mode + Kaya (+6%): R1 Finger (600) vs L1 Sven (~26.6% MR -> 417 * 1.06 = ~442).
+    let m_atk = s.checkpoint();
+    s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, foe).until_cast();
+    s.advance(400.ms());
+    s.observe_damage_since(m_atk, foe)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_in(Interval::data(
+            "Finger + Kaya (+6%) in attack mode (~442)",
+            440..=444,
+        ));
+
+    // Toggle Rapier to spell mode (+25% + 6% = +31%): 417 * 1.31 = ~546!
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(lion).use_item("item_rapier").until_cast();
+    let m_spl = s.checkpoint();
+    s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, foe).until_cast();
+    s.advance(400.ms());
+    s.observe_damage_since(m_spl, foe)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_in(Interval::data(
+            "Finger + Rapier spell mode (+25%) + Kaya (+6%) = +31% (~546)",
+            544..=548,
+        ));
+
+    // Cannot move Divine Rapier to backpack (AllowedInBackpack = 0); stays in active inventory.
+    s.hero(lion)
+        .try_order(dotaoss_proto::Order::Swap {
+            from: dotaoss_proto::ItemSlot::of::<0>(),
+            to: dotaoss_proto::ItemSlot::of::<6>(),
+        })
+        .expect_any_rejected();
+    s.observe(lion).item("item_rapier").has.assert_true();
+}

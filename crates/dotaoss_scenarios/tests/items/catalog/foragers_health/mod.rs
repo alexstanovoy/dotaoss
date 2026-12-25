@@ -6,6 +6,7 @@
 //! - Active heals `1%` max HP/s for `10s`, breaks on hero damage, Basic dispellable, ally-castable
 //!   at 100% (`250` range), and stacks independently with Healing Salve (`modifier_foragers_health_buff`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;
@@ -272,4 +273,56 @@ fn foragers_health_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
         .item("item_foragers_health")
         .has
         .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Forager's Health snapshots max HP at cast time instead of dynamically scaling 1% max HP/s when max HP changes (live: +4x Vitality Booster adds ~+80 HP over 8s; dotaoss: 0 extra)"]
+fn foragers_health_regen_updates_dynamically_when_max_hp_changes() {
+    // Two identical L10 Svens (1300 base max HP, ~6.3 HP/s base regen) eat Forager's Health at t=0.
+    // Immediately after eating, `scaled` gains 4x Vitality Booster (+1000 max HP, 0 flat HP regen).
+    // Live 7029 dynamically raises Toadstool regen from 13.0/s to 23.0/s (+10.0/s * 8s = +80 HP).
+    // dotaoss snapshots 1300 max HP at cast time and heals the same ~154 HP on both Svens.
+    let (mut s, [ctrl, scaled, _foe]) = arena_passive([
+        Seat::rad(Hero::SVEN)
+            .level(10)
+            .item("item_foragers_health")
+            .hp(300),
+        Seat::rad(Hero::SVEN)
+            .east(200)
+            .level(10)
+            .item("item_foragers_health")
+            .hp(300),
+        Seat::dire(Hero::AXE).east(1500),
+    ]);
+    s.advance(100.ms());
+
+    s.hero(ctrl)
+        .use_item_on("item_foragers_health", ctrl)
+        .until_cast();
+    s.hero(scaled)
+        .use_item_on("item_foragers_health", scaled)
+        .until_cast();
+    s.advance(200.ms());
+
+    // Equip 4x Vitality Booster (+1000 max HP, 0 flat regen) on `scaled` AFTER eating Toadstool.
+    s.hero(scaled)
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster");
+    s.advance(100.ms());
+    s.set_hp(ctrl, 400);
+    s.set_hp(scaled, 400);
+    s.advance(8.0.s());
+
+    // Control: bare Sven gains 8s * (6.3 + 13.0) = ~154 HP -> ~554 HP.
+    s.observe(ctrl).hp.assert_in(Interval::data(
+        "control bare Sven 8s regen with Toadstool (400 + ~154)",
+        544..=568,
+    ));
+    // Scaled Sven with +1000 max HP gains 8s * (6.3 + 23.0) = ~234 HP -> ~634 HP (dotaoss: ~554).
+    s.observe(scaled).hp.assert_in(Interval::data(
+        "scaled Sven (+1000 max HP after eating) dynamically gains +10/s (400 + ~234)",
+        620..=648,
+    ));
 }

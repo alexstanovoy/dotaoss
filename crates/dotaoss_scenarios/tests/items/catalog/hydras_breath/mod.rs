@@ -174,3 +174,185 @@ fn hydras_breath_miasma_rounds_each_tick_up() {
             78..=78,
         ));
 }
+
+/// On live Dota 7029, a ranged hero's Manta illusion carrying Hydra's Breath does NOT proc split
+/// shot or apply Miasma poison to either the primary or secondary enemy targets.
+#[test]
+fn hydras_breath_manta_illusion_does_not_proc_split_shot_or_miasma() {
+    let (mut s, [lina, primary, secondary]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(10)
+            .items([
+                "item_hydras_breath",
+                "item_manta",
+                "item_moon_shard",
+                "item_moon_shard",
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(250)
+            .level(15)
+            .items([ItemId::HEART; 3])
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .east(350)
+            .level(15)
+            .items([ItemId::HEART; 3])
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    s.hero(lina).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill0 = s.illusion(lina, 0);
+    let ill1 = s.illusion(lina, 1);
+    s.hero(lina).destroy(ill1).at(arena_east(-300)).hold();
+    s.unit(ill0).at(ARENA_WEST).hold();
+    s.advance(100.ms());
+
+    // Over 10s (~24 attacks at 30% split chance), Manta illusion never triggers split shot or Miasma.
+    let m = s.checkpoint();
+    s.unit(ill0).attack(primary).until_hit_on(primary);
+    s.advance(10.s());
+    s.unit(ill0).stop();
+    // Control: Manta illusion deals sustained primary attack damage.
+    s.observe_damage_since(m, primary)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control: Manta illusion attacks primary over 10s",
+            200..=1500,
+        ));
+    s.observe(primary)
+        .has_effect(Ef::HYDRAS_BREATH_POISON)
+        .assert_false();
+    s.observe_damage_since(m, secondary).total().assert_eq(0);
+    s.observe(secondary)
+        .has_effect(Ef::HYDRAS_BREATH_POISON)
+        .assert_false();
+}
+
+/// Hydra's Breath split shot hits secondary targets within the 120-degree cone and
+/// `attack_range + 150` bonus range (670 + 150 + 150 = 970u on Lina), deals `20 + 75%` damage
+/// attributed to `item_hydras_breath` + applies Miasma, and skips enemies behind or out of range.
+#[test]
+fn hydras_breath_split_shot_hits_in_cone_and_bonus_range_and_skips_behind_or_far() {
+    let (mut s, [lina, primary, sec_in, sec_bonus, behind, too_far]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(10)
+            .items(["item_hydras_breath", "item_moon_shard", "item_moon_shard"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(300)
+            .level(20)
+            .items([ItemId::HEART; 4])
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .offset(400, 120)
+            .level(15)
+            .items([ItemId::HEART; 3])
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .east(930) // > 820 attack range, inside 820 + 150 = 970 secondary range!
+            .level(15)
+            .items([ItemId::HEART; 3])
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .east(-200) // 180 degrees behind Lina (outside 120-degree cone)
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .east(1060) // outside 970 secondary range
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(lina).attack(primary).until_hit_on(primary);
+    s.advance(10.s());
+    s.hero(lina).stop();
+
+    // Control: primary was hit repeatedly.
+    s.observe_damage_since(m, primary)
+        .by_attack()
+        .assert_in(Interval::data("Control: Lina attacks primary", 1000..=6000));
+    // Secondary targets inside cone & 970u bonus range take split shot + Miasma.
+    s.observe_damage_since(m, sec_in)
+        .by_item("item_hydras_breath")
+        .assert_in(Interval::data("Split shot hits sec_in in cone", 150..=4000));
+    s.observe_damage_since(m, sec_bonus)
+        .by_item("item_hydras_breath")
+        .assert_in(Interval::data(
+            "Split shot reaches sec_bonus at 930u",
+            150..=4000,
+        ));
+    // Enemy behind (outside 120-degree cone) and enemy beyond 970u take 0 damage.
+    s.observe_damage_since(m, behind).total().assert_eq(0);
+    s.observe_damage_since(m, too_far).total().assert_eq(0);
+}
+
+/// Hydra's Breath `+150` ranged attack range does NOT stack with Dragon Lance (`+150`), and melee
+/// carriers (Mars) apply Miasma on attack without gaining `+150` range or split shot.
+#[test]
+fn hydras_breath_range_does_not_stack_with_dragon_lance_and_melee_gets_miasma_only() {
+    let (mut s, [lina, mars, foe_near, foe_far, foe_melee1, foe_melee2]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .items(["item_hydras_breath", "item_dragon_lance"])
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::MARS)
+            .offset(0, -600)
+            .items(["item_hydras_breath", "item_moon_shard", "item_moon_shard"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA).east(780).passive(),
+        Seat::dire(HeroId::LINA).offset(0, 900).passive(),
+        Seat::dire(HeroId::PUDGE)
+            .offset(140, -600)
+            .level(15)
+            .items([ItemId::HEART; 3])
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .offset(220, -600)
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+
+    // 1. Rooted Lina (670 + 150 = 820u, non-stacking with Dragon Lance): hits 780u, cannot hit 900u.
+    s.hero(lina).root_self(4.s());
+    let m_near = s.checkpoint();
+    s.hero(lina).attack(foe_near).until_hit_on(foe_near);
+    s.hero(lina).stop();
+    s.observe_damage_since(m_near, foe_near)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control: Lina hits 780u inside 820u range",
+            30..=120,
+        ));
+
+    let m_far = s.checkpoint();
+    s.hero(lina).attack(foe_far);
+    s.advance(1.5.s());
+    s.hero(lina).stop();
+    s.observe_damage_since(m_far, foe_far).total().assert_eq(0);
+
+    // 2. Melee Mars with Hydra's Breath applies Miasma to primary but never procs split shot on adjacent foe.
+    let m_melee = s.checkpoint();
+    s.hero(mars).attack(foe_melee1).until_hit_on(foe_melee1);
+    s.advance(8.s());
+    s.hero(mars).stop();
+    s.observe(foe_melee1)
+        .has_effect(Ef::HYDRAS_BREATH_POISON)
+        .assert_true();
+    s.observe_damage_since(m_melee, foe_melee2)
+        .total()
+        .assert_eq(0);
+}

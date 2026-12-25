@@ -499,3 +499,97 @@ fn hurricane_pike_pushes_ignore_root_on_caster_and_target() {
         Interval::data("rooted caster self-pushed 600 u", Fixed::ZERO..=fx(25)),
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Hurricane Pike refuses to cast on a Dream-Coiled (leashed) enemy hero (live act cd=18.30s, range_buff=true, both pushed 425u; dotaoss cd=0s, range_buff=false, 0 push)"]
+fn hurricane_pike_casts_on_dream_coiled_enemy_and_pushes_both() {
+    // Live Dota 7029: casting Hurricane Pike on a Dream-Coiled (leashed) enemy hero succeeds,
+    // puts Pike on cooldown, pushes both caster and enemy apart, and grants the range buff.
+    let (mut s, [sniper, puck, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SNIPER)
+            .level(10)
+            .item(ItemId::HURRICANE_PIKE)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::PUCK)
+            .offset(0, 200)
+            .level(18)
+            .learn(dotaoss_proto::AbilityId::DREAM_COIL, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(10)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+
+    s.hero(puck)
+        .cast_on(dotaoss_proto::AbilityId::DREAM_COIL, arena_east(300))
+        .until_effect(foe, Ef::DREAM_COIL);
+    // Positive control: foe is Dream Coiled (leashed) before Hurricane Pike cast.
+    s.observe(foe).has_effect(Ef::DREAM_COIL).assert_true();
+
+    s.hero(sniper)
+        .try_use_item_on(ItemId::HURRICANE_PIKE, foe)
+        .allow_rejected();
+    s.advance(700.ms());
+    s.observe(sniper)
+        .item(ItemId::HURRICANE_PIKE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Hurricane Pike 19s CD started",
+            17.s()..=19.s(),
+        ));
+    s.observe(sniper)
+        .has_effect(Ef::HURRICANE_PIKE_RANGE)
+        .assert_true();
+    s.observe(sniper).pos.assert_within(
+        arena_east(-425),
+        Interval::data("caster pushed 425 u west", Fixed::ZERO..=fx(35)),
+    );
+    s.observe(foe).pos.assert_within(
+        arena_east(725),
+        Interval::data("coiled enemy pushed east", Fixed::ZERO..=fx(150)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Hurricane Pike grants unlimited attack range to a melee holder (live act 0 attack damage from rooted Sven at 850u; dotaoss 330 attack damage)"]
+fn hurricane_pike_does_not_grant_unlimited_range_to_melee_holder() {
+    // Live Dota 7029: a melee hero (Sven) casting Hurricane Pike on an enemy pushes both apart
+    // and receives the buff, but CANNOT attack the pushed enemy from ~850u away while rooted.
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(18)
+            .item(ItemId::HURRICANE_PIKE)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(18)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+
+    s.hero(sven)
+        .use_item_on(ItemId::HURRICANE_PIKE, foe)
+        .until_cast();
+    s.advance(600.ms());
+    // Positive control: mutual push succeeded and Hurricane Pike range buff is present.
+    s.observe(sven)
+        .has_effect(Ef::HURRICANE_PIKE_RANGE)
+        .assert_true();
+    s.observe(sven).pos.assert_outside(arena_east(250), fx(500));
+
+    // Root Sven so he cannot walk into melee range, then order him to attack the pushed enemy.
+    s.hero(sven).root_self(3.s());
+    let m = s.checkpoint();
+    s.hero(sven).attack(foe);
+    s.advance(2.s());
+    s.hero(sven).hold();
+    // Melee Sven deals 0 attack damage from ~850u away.
+    s.observe_damage_since(m, foe).by_attack().assert_eq(0);
+}

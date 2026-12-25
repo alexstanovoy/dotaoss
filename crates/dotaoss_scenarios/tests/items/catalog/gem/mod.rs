@@ -7,6 +7,7 @@
 //! drops on carrier death (`has == false` on dead carrier), non-backpackable rule, and a RED for
 //! the scan ordered mid-TP Scroll.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{DamageKind, Order};
@@ -218,4 +219,18 @@ fn gem_mid_tp_scroll_scan_order_is_dropped_and_tp_completes() {
         .pos
         .assert_outside(ARENA_WEST, dotaoss_testkit::fixed!(1000));
     s.observe(pudge).item("item_gem").cooldown.assert_eq(0.s());
+}
+
+#[test]
+fn gem_does_not_drop_on_aegis_reincarnation() {
+    let (mut s, [sven, _]) = arena_passive([
+        Seat::rad(Hero::SVEN).item("item_gem").item("item_aegis"),
+        sven_at(900),
+    ]);
+    s.observe(sven).item("item_gem").has.assert_true();
+    s.hero(sven).suicide();
+    s.advance(5.5.s());
+    s.observe(sven).alive.assert_true();
+    s.observe(sven).item("item_aegis").has.assert_false();
+    s.observe(sven).item("item_gem").has.assert_true();
 }

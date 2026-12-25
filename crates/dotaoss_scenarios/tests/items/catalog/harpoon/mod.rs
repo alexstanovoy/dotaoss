@@ -247,3 +247,83 @@ fn harpoon_manta_illusion_hit_does_not_echo_strike() {
         .has_effect(Ef::ECHO_SABRE_SLOW)
         .assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: ranged Harpoon Draw Forth subtracts min_distance before taking 35%, pulling the target only 175u instead of ~210u at 600u range (live Dota 7029: pos_dist=5.0u from arena_east(385); dotaoss SOFT: (13673.0, 5000.0), distance 40u)"]
+fn harpoon_ranged_draw_forth_pulls_target_35pct_of_full_distance() {
+    // Ranged Lina at ARENA_WEST casts Draw Forth on Pudge at arena_east(600).
+    // Live Dota 7.42a build 7029 pulls Pudge 35% of 600 = ~210u west (to ~arena_east(390)).
+    let (mut s, [lina, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).item("item_harpoon"),
+        Seat::dire(HeroId::PUDGE).east(600).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(lina).use_item_on("item_harpoon", pudge).until_cast();
+    s.advance(800.ms());
+    // Control: Draw Forth landed and slowed Pudge to 100 MS.
+    s.observe(pudge).move_speed.assert_eq(fx(100));
+    // Live 7029 pulls Pudge ~215u west from 600 (to ~385u east of ARENA_WEST).
+    s.observe(pudge).pos.assert_within(
+        arena_east(385),
+        Interval::data("Pudge pulled ~215u from 600u to ~385u", fx(0)..=fx(25)),
+    );
+}
+
+#[test]
+fn harpoon_draw_forth_pulls_rooted_target_and_rooted_caster_still_pulls_enemy() {
+    // Live Dota 7.42a build 7029:
+    // 1. Casting Harpoon on a rooted enemy still pulls both caster and target together.
+    // 2. When the caster is rooted, casting Harpoon still pulls the enemy toward the caster
+    //    while the rooted caster does not move.
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .item("item_harpoon")
+            .item("item_rod_of_atos"),
+        Seat::dire(HeroId::PUDGE)
+            .east(500)
+            .item("item_rod_of_atos")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Root foe with Atos, then Harpoon foe -> foe is pulled closer than 400u from ARENA_WEST.
+    s.hero(mars)
+        .use_item_on("item_rod_of_atos", foe)
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(foe).rooted.assert_true();
+    s.hero(mars).use_item_on("item_harpoon", foe).until_cast();
+    s.advance(700.ms());
+    s.observe(foe).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("rooted foe pulled closer from 500u", fx(0)..=fx(360)),
+    );
+
+    // 2. Reset positions, root Mars with Atos, then Mars casts Harpoon on foe -> Mars stays put
+    //    while foe is pulled closer than 380u from ARENA_WEST.
+    s.hero(mars).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(foe)
+        .at(arena_east(500))
+        .hold()
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe)
+        .use_item_on("item_rod_of_atos", mars)
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(mars).rooted.assert_true();
+    s.hero(mars).use_item_on("item_harpoon", foe).until_cast();
+    s.advance(700.ms());
+    s.observe(mars).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("rooted caster stays put", fx(0)..=fx(25)),
+    );
+    s.observe(foe).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("enemy still pulled by rooted caster", fx(0)..=fx(380)),
+    );
+}

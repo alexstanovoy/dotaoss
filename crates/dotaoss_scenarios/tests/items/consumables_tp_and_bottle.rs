@@ -1354,3 +1354,43 @@ fn dotaoss_bug_infused_raindrop_blocks_magical_damage_before_resistance() {
     // The damage event rounds (400 - 120) × (1 - 0.3065) up to 195.
     s.observe_damage_since(before, axe).assert_eq(195);
 }
+
+/// Live Dota 7.42a (build 7029): Bottle refills while standing inside the fountain, but does NOT
+/// refill during the 3 s `modifier_fountain_aura_buff` linger after leaving the fountain.
+#[test]
+#[ignore = "pv3 RED: Bottle refills outside the fountain during modifier_fountain_aura_buff linger; live 7029 act 2 charges, dotaoss SOFT 3"]
+fn bottle_does_not_refill_during_fountain_aura_linger_outside_fountain() {
+    use dotaoss_testkit::effect;
+
+    let (mut s, [sven, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).level(10).item("item_bottle"),
+        Seat::rad(HeroId::AXE).east(120).level(10),
+        Seat::dire(HeroId::LINA).at(ARENA_EAST).level(10),
+    ])
+    .keep_fountain_linger()
+    .passive()
+    .build();
+
+    let home = s.fountain_pos(Team::Radiant);
+    let fountain_spot = offset(home, 200, 200);
+    let ftn_buff = effect("modifier_fountain_aura_buff");
+
+    // Control: inside the fountain, drinking Bottle (3 -> 2) refills back to 3 within 1 s.
+    s.hero(sven).at(fountain_spot);
+    s.advance(500.ms());
+    s.observe(sven).has_effect(ftn_buff).assert_true();
+    s.hero(sven).use_item("item_bottle");
+    s.advance(1.s());
+    s.observe(sven).item("item_bottle").charges.assert_eq(3);
+
+    // Move out of the fountain while `modifier_fountain_aura_buff` still lingers and feed ally Axe
+    // so Sven spends 1 charge (3 -> 2) without wearing `modifier_bottle_regeneration`.
+    s.hero(sven).at(ARENA_WEST);
+    s.advance(100.ms());
+    s.observe(sven).has_effect(ftn_buff).assert_true();
+    s.hero(sven).use_item_on("item_bottle", ally);
+    s.advance(2.s());
+    // Still wearing lingering fountain aura 2.1 s after leaving, yet Bottle stays at 2 charges.
+    s.observe(sven).has_effect(ftn_buff).assert_true();
+    s.observe(sven).item("item_bottle").charges.assert_eq(2);
+}

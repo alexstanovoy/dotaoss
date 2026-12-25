@@ -72,3 +72,44 @@ fn mage_slayer_shop_cost_combine_lock_and_disassemble_grace() {
         Some(1550)
     );
 }
+
+/// Live Dota 7.42a build 7029 applies `modifier_item_mage_slayer_debuff` when attacking Roshan
+/// (verified directly via `PerformAttack` on `npc_dota_roshan`). `dotaoss` uses
+/// `Affects::EnemyUnitsNoRoshan` and omits the debuff on Roshan.
+#[test]
+#[ignore = "pv3 RED: Mage Slayer fails to apply its debuff to Roshan: live has modifier_item_mage_slayer_debuff (true), dotaoss false"]
+fn mage_slayer_applies_debuff_to_roshan() {
+    use dotaoss_proto::{EffectId as Ef, Vec2};
+    use dotaoss_testkit::{Seat, arena_east};
+
+    let (mut s, [es, lion]) = TestServer::builder()
+        .no_creeps()
+        .all_vision(true)
+        .at_game_time(1)
+        .seats([
+            Seat::rad(HeroId::EARTHSHAKER)
+                .level(10)
+                .item("item_mage_slayer")
+                .item("item_heart"),
+            Seat::dire(HeroId::LION).east(120).item("item_heart"),
+        ])
+        .passive()
+        .build();
+
+    // Control: attacking an enemy hero applies `modifier_item_mage_slayer_debuff`.
+    s.hero(es).at(dotaoss_testkit::ARENA_WEST).hold();
+    s.hero(lion).at(arena_east(120)).hold();
+    s.hero(es).attack(lion).until_hit_on(lion);
+    s.hero(es).stop();
+    assert!(s.view(lion).has_effect(Ef::MAGE_SLAYER_DEBUFF));
+
+    // Subject: attacking Roshan in his pit also applies `modifier_item_mage_slayer_debuff` on live 7029.
+    let (roshan, pit) = s.find_roshan_in_pit(es);
+    s.hero(es)
+        .at(Vec2::from_ints(pit.x.to_int() - 120, pit.y.to_int()))
+        .hold();
+    s.hero(es).attack(roshan).until_hit_on(roshan);
+    s.hero(es).stop();
+    s.advance(100.ms());
+    assert!(s.unit_view(roshan).has_effect(Ef::MAGE_SLAYER_DEBUFF));
+}

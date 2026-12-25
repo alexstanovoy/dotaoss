@@ -28,3 +28,15 @@ fn orb_of_corrosion_debuff_has_the_name_of_dota() {
     // Live. dotaoss: `modifier_item_orb_of_corrosion_debuff`.
     assert_eq!(told, Some("modifier_orb_of_corrosion_debuff"));
 }
+
+#[test]
+#[ignore = "pv3 RED: Orb of Corrosion debuff has no effect_stat row for its -2 armor reduction: live -2.0 armor, Rust None"]
+fn orb_of_corrosion_debuff_tells_its_armor_reduction() {
+    use dotaoss_core::{Laying, effect_stat};
+    use dotaoss_proto::{EffectId as Ef, Fixed};
+
+    let laying = Laying::unbonused(0).with_item(item("item_orb_of_corrosion"), 1, 0);
+    let armor = effect_stat(Ef::ORB_OF_CORROSION_DEBUFF, &laying)
+        .map(|stat| Fixed::from_ratio(i32::from(stat.delta.armor_tenths), 10) + stat.armor);
+    assert_eq!(armor, Some(Fixed::from_int(-2)));
+}

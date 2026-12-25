@@ -6,6 +6,7 @@
 //! `+20%` attack lifesteal (`12%` vs creeps), `+18%` spell lifesteal, `+18%` base damage.
 //! Supersedes Vladmir's Offering and Buckler auras.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team};

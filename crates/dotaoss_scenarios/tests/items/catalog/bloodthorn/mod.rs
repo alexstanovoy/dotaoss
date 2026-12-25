@@ -269,3 +269,58 @@ fn bloodthorn_puts_orchid_on_its_15s_shared_cooldown() {
 fn bloodthorn_is_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_bloodthorn", true);
 }
+
+#[test]
+#[ignore = "pv3 RED: Bloodthorn +50 magical attack rider is marked unamplified and ignores spell amplification: live 43 with +16% amp, dotaoss 37"]
+fn bloodthorn_magic_rider_scales_with_spell_amplification() {
+    // Live Dota 7029: Bloodthorn's +50 magical attack proc rider (`proc_damage_heroes`) scales
+    // with the Bloodthorn caster's Spell Amplification (e.g. Kaya +6% and Timeless +10% -> +16%:
+    // 50 * 1.16 * 0.73 = 42.34 on 27%-MR Pudge, vs 50 * 0.73 = 36.50 bare).
+    let (mut s, [bare, amped, foe_bare, foe_amped]) = TestServer::arena([
+        Seat::rad(HeroId::MARS).item("item_bloodthorn"),
+        Seat::rad(HeroId::MARS)
+            .east(600)
+            .items(["item_bloodthorn", "item_kaya"])
+            .neutral(
+                4,
+                "item_fallen_sky",
+                Some(dotaoss_testkit::item("item_enhancement_timeless")),
+            ),
+        Seat::dire(HeroId::PUDGE)
+            .east(120)
+            .items(["item_heart", "item_heart"]),
+        Seat::dire(HeroId::PUDGE)
+            .east(720)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    // Control: bare Bloodthorn deals 50 * 0.73 = 36.5 magical proc damage in both engines.
+    let m_bare = s.checkpoint();
+    s.hero(bare)
+        .use_item_on("item_bloodthorn", foe_bare)
+        .until_cast();
+    s.hero(bare).attack(foe_bare).until_hit();
+    s.hero(bare).hold();
+    s.observe_damage_since(m_bare, foe_bare)
+        .by_item("item_bloodthorn")
+        .assert_in(Interval::data(
+            "control: bare Bloodthorn +50 proc on 27% MR Pudge = 36.5",
+            36..=37,
+        ));
+
+    // With Kaya (+6%) + Timeless (+10%) = +16% Spell Amp: 50 * 1.16 * 0.73 = 42.34!
+    let m_amp = s.checkpoint();
+    s.hero(amped)
+        .use_item_on("item_bloodthorn", foe_amped)
+        .until_cast();
+    s.hero(amped).attack(foe_amped).until_hit();
+    s.hero(amped).hold();
+    s.observe_damage_since(m_amp, foe_amped)
+        .by_item("item_bloodthorn")
+        .assert_in(Interval::data(
+            "Kaya + Timeless (+16%) amplifies Bloodthorn +50 proc to 42.34",
+            42..=43,
+        ));
+}

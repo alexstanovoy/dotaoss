@@ -161,3 +161,35 @@ fn robe_stacking_backpack_drop_mute_break_and_manta_illusion() {
     s.observe(lion).max_mana.assert_eq(423);
     s.observe(lion).attack_damage.assert_eq(61);
 }
+
+/// Robe of the Magi (+6 INT) is shared in full across Divided We Stand clones (L10 Meepo 495 ->
+/// 567 max mana on both main and clone) and auto-combines with Staff of Wizardry + Recipe into Kaya.
+#[test]
+fn robe_meepo_clone_full_int_and_kaya_combine() {
+    let (mut s, [meepo, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(10)
+            .learn(dotaoss_proto::AbilityId::DIVIDED_WE_STAND, 1)
+            .item("item_robe"),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+    let clone = s.summoned(
+        meepo,
+        dotaoss_proto::AbilityId::DIVIDED_WE_STAND,
+        "npc_dota_hero_meepo",
+        0,
+    );
+    s.advance(100.ms());
+    // L10 Meepo base max_mana = 495 + Robe (+6 INT = +72) = 567 on BOTH main and clone!
+    s.observe(meepo).max_mana.assert_eq(567);
+    s.observe(clone).max_mana.assert_eq(567);
+
+    // Combine Robe + Staff of Wizardry + Recipe Kaya -> item_kaya!
+    s.hero(meepo)
+        .item("item_staff_of_wizardry")
+        .item("item_recipe_kaya");
+    s.advance(100.ms());
+    s.observe(meepo).item("item_kaya").has.assert_true();
+}

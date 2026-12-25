@@ -59,3 +59,48 @@ fn orb_of_corrosion_implicit_recipe_lock_disassemble_and_sellback() {
     s.hero(hero).sell("item_orb_of_corrosion");
     assert_eq!(s.player(hero).gold() - g1, 440);
 }
+
+/// Live Dota 7.42a build 7029 applies `modifier_orb_of_corrosion_debuff` and `-2` armor reduction
+/// (`12.0 -> 10.0`) when attacking an enemy Tier 1 tower (verified directly via `PerformAttack` on
+/// `dota_badguys_tower1_mid`). `dotaoss` uses `Affects::EnemyUnits` and leaves tower armor at `12.0`.
+#[test]
+#[ignore = "pv3 RED: Orb of Corrosion fails to apply its -2 armor debuff to enemy towers: live armor 10.0 (12.0 - 2.0), dotaoss 12.0"]
+fn orb_of_corrosion_reduces_enemy_tower_armor() {
+    use dotaoss_proto::{EffectId as Ef, Fixed, Team, Vec2};
+    use dotaoss_testkit::{Seat, arena_east};
+
+    let (mut s, [sven, lion]) = TestServer::builder()
+        .no_creeps()
+        .all_vision(true)
+        .at_game_time(1)
+        .seats([
+            Seat::rad(HeroId::SVEN)
+                .level(10)
+                .item("item_orb_of_corrosion")
+                .item("item_heart"),
+            Seat::dire(HeroId::LION).east(120).item("item_heart"),
+        ])
+        .passive()
+        .build();
+
+    // Control: attacking an enemy hero reduces its armor by 2.
+    s.hero(sven).at(dotaoss_testkit::ARENA_WEST).hold();
+    s.hero(lion).at(arena_east(120)).hold();
+    let lion_arm0 = s.view(lion).armor;
+    s.hero(sven).attack(lion).until_hit_on(lion);
+    s.hero(sven).stop();
+    assert_eq!(s.view(lion).armor, lion_arm0 - Fixed::from_int(2));
+
+    // Subject: attacking Dire mid Tier 1 tower reduces its armor from 12.0 to 10.0 on live 7029.
+    let tower = s.tower(sven, Team::Dire, 1, 1);
+    let tpos = s.unit_view(tower).pos;
+    assert_eq!(s.unit_view(tower).armor, Fixed::from_int(12));
+    s.hero(sven)
+        .at(Vec2::from_ints(tpos.x.to_int() - 180, tpos.y.to_int()))
+        .hold();
+    s.hero(sven).attack(tower).until_hit_on(tower);
+    s.hero(sven).stop();
+    s.advance(100.ms());
+    assert_eq!(s.unit_view(tower).armor, Fixed::from_int(10));
+    assert!(s.unit_view(tower).has_effect(Ef::ORB_OF_CORROSION_DEBUFF));
+}

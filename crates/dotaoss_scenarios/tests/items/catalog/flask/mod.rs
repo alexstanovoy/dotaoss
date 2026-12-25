@@ -5,6 +5,7 @@
 //! - Self: `+30` HP/s for `13s` (`+390` HP), cast range `250`, Basic dispellable.
 //! - Ally: half rate (`+15` HP/s) over full `13s` (`+195` HP).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;
@@ -216,4 +217,51 @@ fn flask_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
     );
     // The deferred order spends the last charge right after the TP lands.
     s.observe(axe).item("item_flask").has.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Ally Healing Salve overwrites active Self Salve rate from +30/s down to +15/s (5s hp_delta: live Dota 7029 act 162, dotaoss SOFT 87)"]
+fn flask_ally_cast_does_not_downgrade_active_self_salve_rate() {
+    // Lina L1: max_hp 620, base hp_regen 2.35/s.
+    // Control (ally_only): Ally Salve alone heals at +15/s (+ 2.35 = 17.35/s -> +86.75 over 5s).
+    // Subject (self_then_ally): Self Salve (+30/s) followed by Ally Salve refreshes duration
+    // while keeping +30/s (+ 2.35 = 32.35/s -> +161.75 over 5s, NOT downgraded to +15/s).
+    let (mut s, [self_then_ally, ally_only, helper1, helper2, _foe]) = arena_passive([
+        Seat::rad(Hero::LINA).item("item_flask").hp(100),
+        Seat::rad(Hero::LINA).offset(0, 300).hp(100),
+        Seat::rad(Hero::AXE).east(150).item("item_flask"),
+        Seat::rad(Hero::AXE).offset(150, 300).item("item_flask"),
+        Seat::dire(Hero::LION).east(1000),
+    ]);
+
+    // Control: helper2 casts Ally Salve on ally_only -> half rate (+15/s).
+    s.hero(helper2)
+        .use_item_on("item_flask", ally_only)
+        .until_cast();
+    s.observe(helper2).item("item_flask").has.assert_false();
+
+    // Subject: self_then_ally casts Self Salve (+30/s), then helper1 casts Ally Salve on her.
+    s.hero(self_then_ally)
+        .use_item_on("item_flask", self_then_ally)
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(helper1)
+        .use_item_on("item_flask", self_then_ally)
+        .until_cast();
+    s.observe(helper1).item("item_flask").has.assert_false();
+
+    s.hero(ally_only).set_vitals(Some(100), None);
+    s.hero(self_then_ally).set_vitals(Some(100), None);
+    s.advance(100.ms());
+    let hp_ctrl0 = s.observe(ally_only).hp;
+    let hp_sub0 = s.observe(self_then_ally).hp;
+    s.advance(5.s());
+    (s.observe(ally_only).hp - hp_ctrl0).assert_in(Interval::data(
+        "control: Ally Salve alone heals 5 * 17.35 = 86.75",
+        83..=90,
+    ));
+    (s.observe(self_then_ally).hp - hp_sub0).assert_in(Interval::data(
+        "Ally Salve on active Self Salve keeps 5 * 32.35 = 161.75",
+        158..=166,
+    ));
 }

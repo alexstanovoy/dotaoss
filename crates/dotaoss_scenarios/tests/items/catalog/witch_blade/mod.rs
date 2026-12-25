@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) parity tests for Witch Blade (`item_witch_blade`)
 //! and its paid recipe (`item_recipe_witch_blade`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId, Fixed, HeroId, Target};
@@ -317,4 +318,81 @@ fn witch_blade_backpacked_mid_flight_procs_nothing_on_impact() {
         "The plain hit only: Lion L1 + 12 INT (60..66) * 0.85 = 51..56.1, rounded up",
         51..=57,
     ));
+}
+
+#[test]
+fn witch_blade_disjointed_attack_starts_cooldown_and_ticks_read_int_dynamically() {
+    // Live Dota 7029:
+    // 1. Blink-disjointing a ranged Witch Blade attack still puts Witch Blade on its 9s cooldown
+    //    (started at attack launch), while applying no slow debuff on the dodged target.
+    // 2. Equipping Mystic Staff (+25 INT) and Kaya (+16 INT, +10% amp) AFTER the debuff lands
+    //    dynamically raises every remaining poison tick (`floor(72 * 0.75) * 1.10 * 0.726 = ~43` on Lion).
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .no_auto_attack()
+            .item("item_witch_blade"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(580)
+            .item("item_blink")
+            .item("item_heart")
+            .passive(),
+    ])
+    .build();
+
+    // 1. Disjoint mid-flight with Blink Dagger: no slow debuff, Witch Blade IS on ~8.5s cooldown!
+    s.hero(lion).attack(foe);
+    s.advance(550.ms()); // past Lion ~0.43s attack point, projectile flying
+    s.hero(lion).hold();
+    s.hero(foe)
+        .use_item_on("item_blink", arena_east(1300))
+        .until_cast();
+    s.advance(700.ms());
+    s.observe(foe)
+        .has_effect(EffectId::WITCH_BLADE_SLOW)
+        .assert_false();
+    s.observe(lion)
+        .item("item_witch_blade")
+        .cooldown
+        .assert_in(Interval::data(
+            "Witch Blade cooldown started on launch despite Blink disjoint (~7.7..8.5s left)",
+            7.4.s()..=8.6.s(),
+        ));
+
+    // 2. Dynamic INT & spell amp: land Witch Blade at 31 INT, then immediately equip 3x Staff of
+    //    Wizardry (+30 INT -> 61 INT; does not combine with Witch Blade) + Kaya (+16 INT, +6% amp -> 77 INT):
+    //    Check per-tick accumulation at +1.4s, +2.4s, +3.4s, +4.4s!
+    //    77 INT * 0.75 * 1.06 * 0.72625 = 44.45 -> ~45 per tick; 3 ticks ~135, 4 ticks ~180.
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(foe).at(arena_east(350)).hold();
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(lion).attack(foe).until_hit_on(foe);
+    s.hero(lion).hold();
+    s.hero(lion)
+        .item("item_staff_of_wizardry")
+        .item("item_staff_of_wizardry")
+        .item("item_staff_of_wizardry")
+        .item("item_kaya");
+    s.advance(1.4.s());
+    s.observe_damage_since(m, foe)
+        .by_item("item_witch_blade")
+        .assert_in(Interval::data(
+            "Tick 1 at dynamic 77 INT + Kaya 6% amp (~45)",
+            43..=47,
+        ));
+    s.advance(1.s());
+    s.observe_damage_since(m, foe)
+        .by_item("item_witch_blade")
+        .assert_in(Interval::data("Tick 2 cumulative (~90)", 87..=93));
+    s.advance(1.s());
+    s.observe_damage_since(m, foe)
+        .by_item("item_witch_blade")
+        .assert_in(Interval::data("Tick 3 cumulative (~135)", 131..=139));
+    s.advance(1.s());
+    s.observe_damage_since(m, foe)
+        .by_item("item_witch_blade")
+        .assert_in(Interval::data("Tick 4 cumulative (~180)", 175..=185));
 }

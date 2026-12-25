@@ -227,3 +227,50 @@ fn lifesteal_anti_heal_barrier_break_mute_illusion_and_non_activatable() {
         .try_use_item("item_lifesteal")
         .expect_any_rejected();
 }
+
+/// Live Dota 7029: Morbid Mask heals at the 18% hero rate off attacks on enemy Manta illusions
+/// (based on pre-illusion-incoming-amp damage: ~113 * 0.18 = ~20.3 HP + ~1.5 regen = ~21..24 HP!),
+/// and stacks additively with Vladmir's Offering (`18% + 20% = 38%`).
+#[test]
+fn lifesteal_heals_off_enemy_manta_illusions_and_stacks_with_vladmirs() {
+    let (mut s, [am, lina]) = arena_facing([
+        Seat::rad(Hero::ANTIMAGE)
+            .items(["item_lifesteal", "item_relic", "item_relic"])
+            .hp(200)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .east(140)
+            .items(["item_manta", "item_soul_booster", "item_soul_booster"])
+            .passive(),
+    ]);
+
+    // Spawn Lina's Manta illusions (7.833 armor -> /1.47; AM avg 166 -> 113 pre-illusion-amp).
+    s.hero(lina).use_item("item_manta").until_cast();
+    s.advance(250.ms());
+    let ill = s.illusion(lina, 0);
+    let ill1 = s.illusion(lina, 1);
+    s.unit(ill).hold();
+    s.unit(ill1).hold();
+    s.hero(am).set_vitals(Some(200), None);
+    let hp0 = s.observe(am).hp;
+    s.hero(am).attack(ill).until_hit_on(ill);
+    s.hero(am).stop();
+    (s.observe(am).hp - hp0).assert_in(Interval::data(
+        "Morbid Mask 18% lifesteal off enemy Manta illusion (~20..24 HP)",
+        19..=26,
+    ));
+
+    // Destroy illusions so Lina is no longer disguised before testing Vladmir's stacking!
+    s.hero(lina).destroy(ill);
+    s.hero(lina).destroy(ill1);
+    s.hero(am).item("item_vladmir").set_vitals(Some(200), None);
+    s.advance(300.ms());
+    let hp_vl = s.observe(am).hp;
+    s.hero(am).attack(lina).until_hit_on(lina);
+    s.hero(am).stop();
+    (s.observe(am).hp - hp_vl).assert_in(Interval::data(
+        "Morbid Mask (18%) + Vladmir's (20%) = 38% lifesteal (~44..52 HP)",
+        40..=55,
+    ));
+}

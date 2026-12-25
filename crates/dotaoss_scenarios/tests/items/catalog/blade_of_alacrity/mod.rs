@@ -205,3 +205,37 @@ fn blade_of_alacrity_agility_attack_speed_cadence() {
             231..=252,
         ));
 }
+
+/// Blade of Alacrity auto-combines with Band of Elvenskin + Recipe: Yasha into Yasha, and with
+/// Point Booster + Ogre Axe + Staff of Wizardry into Aghanim's Scepter.
+#[test]
+fn blade_of_alacrity_auto_combines_into_yasha_and_aghanims_scepter() {
+    let (mut s, [am, _foe]) = duel(
+        Seat::rad(Hero::ANTIMAGE).item("item_blade_of_alacrity"),
+        Seat::dire(Hero::LINA).east(600),
+    );
+    s.hero(am)
+        .item("item_boots_of_elves")
+        .item("item_recipe_yasha");
+    s.advance(200.ms());
+    s.observe(am).item("item_yasha").has.assert_true();
+    s.observe(am)
+        .item("item_blade_of_alacrity")
+        .has
+        .assert_false();
+
+    s.hero(am)
+        .item("item_blade_of_alacrity")
+        .item("item_point_booster")
+        .item("item_ogre_axe")
+        .item("item_staff_of_wizardry");
+    s.advance(200.ms());
+    s.observe(am)
+        .item("item_ultimate_scepter")
+        .has
+        .assert_true();
+    s.observe(am)
+        .item("item_blade_of_alacrity")
+        .has
+        .assert_false();
+}

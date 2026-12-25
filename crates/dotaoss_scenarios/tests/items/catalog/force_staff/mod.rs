@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified parity tests for Force Staff
 //! (`item_force_staff`) and its paid recipe (`item_recipe_force_staff`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemSlot};
@@ -402,4 +403,68 @@ fn force_staff_does_not_shove_the_hero_it_lands_its_target_on() {
         ),
     );
     s.observe(pudge).pos.assert_eq(arena_east(600));
+}
+
+/// Live Dota 7029: Force Staff pushes an enemy Siege Creep 600u along its facing AND pushes an
+/// ally channeling a Town Portal Scroll without interrupting the TP channel.
+#[test]
+fn force_staff_pushes_enemy_siege_creep_and_preserves_ally_tp_scroll() {
+    let (mut s, [lion, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_force_staff")
+            .item("item_energy_booster"),
+        Seat::rad(HeroId::SVEN)
+            .level(1)
+            .at(arena_east(200))
+            .item("item_tpscroll"),
+        Seat::dire(HeroId::LION).level(1).at(arena_east(1200)),
+    ])
+    .passive()
+    .build();
+
+    // 1. Force Staff pushes an enemy Siege Creep!
+    let siege = s.spawn_demo_lane_creep(
+        foe,
+        dotaoss_proto::Team::Dire,
+        dotaoss_proto::UnitKind::CreepSiege,
+        dotaoss_proto::CreepTier::Normal,
+        arena_east(400),
+    );
+    s.unit(siege).hold();
+    s.advance(100.ms());
+    s.hero(lion)
+        .use_item_on("item_force_staff", siege)
+        .until_cast();
+    s.advance(600.ms());
+    s.observe(siege)
+        .pos
+        .assert_outside(arena_east(400), Fixed::from_int(500));
+
+    // 2. Force Staff on ally channeling TP Scroll pushes the ally WITHOUT interrupting TP!
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(ally).refresh_hero(true, true);
+    let fountain = s.fountain_pos(dotaoss_proto::Team::Radiant);
+    s.hero(ally)
+        .face_toward(arena_east(800))
+        .use_item_on("item_tpscroll", fountain);
+    s.advance(400.ms());
+    s.hero(lion)
+        .use_item_on("item_force_staff", ally)
+        .until_cast();
+    s.advance(600.ms());
+    // Ally was pushed away from east(200) while still channeling...
+    s.observe(ally)
+        .pos
+        .assert_outside(arena_east(200), Fixed::from_int(400));
+    // ...and TP Scroll completes to Radiant fountain by +3.0s!
+    s.advance(2.8.s());
+    s.observe(ally).pos.assert_within(
+        fountain,
+        Interval::data(
+            "Ally TP Scroll completes after Force Staff push",
+            Fixed::ZERO..=Fixed::from_int(1200),
+        ),
+    );
 }

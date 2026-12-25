@@ -320,3 +320,96 @@ fn overwhelming_blink_burns_once_a_second() {
         .by_item("item_overwhelming_blink")
         .assert_in(Interval::data("89.4 + 7.9, each hit in whole HP", 97..=99));
 }
+
+/// Blinking 180 degrees behind the hero's facing requires turning first (Pudge turn rate 0.7 takes
+/// ~5 ticks = 0.17s on live Dota 7029 before blinking).
+#[test]
+fn overwhelming_blink_180_degree_turn_delays_blink_until_turned() {
+    let (mut s, [pudge, _foe]) = arena_facing([
+        Seat::rad(Hero::PUDGE)
+            .item("item_overwhelming_blink")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA).east(600).passive(),
+    ]);
+    s.advance(1.6.s());
+
+    // Facing east toward Lina, blink 180 degrees west to arena_east(-400).
+    s.hero(pudge)
+        .use_item_on("item_overwhelming_blink", arena_east(-400));
+    // After 2 ticks (66ms), Pudge is still turning and has not blinked yet.
+    s.advance(66.ms());
+    s.observe(pudge).pos.assert_eq(ARENA_WEST);
+    // Control: after 350ms total, Pudge has completed turning and landed at arena_east(-400).
+    s.advance(300.ms());
+    s.observe(pudge).pos.assert_within(
+        arena_east(-400),
+        Interval::data(
+            "Control: Pudge landed at west(-400) after turning",
+            fixed!(0)..=fixed!(20),
+        ),
+    );
+}
+
+/// Aether Lens (+200 cast range) extends Overwhelming Blink's max blink distance from 1200 to 1400.
+#[test]
+fn overwhelming_blink_aether_lens_extends_blink_range_to_1400() {
+    let (mut s, [pudge, _foe]) = arena_facing([
+        Seat::rad(Hero::PUDGE)
+            .items(["item_overwhelming_blink", "item_aether_lens"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA).east(1600).passive(),
+    ]);
+    s.advance(1.6.s());
+    s.hero(pudge)
+        .use_item_on("item_overwhelming_blink", arena_east(1350))
+        .until_cast();
+    s.observe(pudge).pos.assert_within(
+        arena_east(1350),
+        Interval::data(
+            "Overwhelming Blink + Aether Lens lands at 1350u",
+            fixed!(0)..=fixed!(20),
+        ),
+    );
+}
+
+/// Status Resistance (`item_sange_and_yasha` 16%) shortens Overwhelming Blink's 4.5s debuff
+/// duration to ~3.78s, while an unresisted control still carries it at 4.05s.
+#[test]
+fn overwhelming_blink_status_resistance_shortens_debuff_and_dot() {
+    let (mut s, [pudge, bare, sny]) = arena_facing([
+        Seat::rad(Hero::PUDGE)
+            .item("item_overwhelming_blink")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .east(450)
+            .item("item_heart")
+            .passive(),
+        Seat::dire(Hero::LINA)
+            .offset(450, 150)
+            .items(["item_heart", "item_sange_and_yasha"])
+            .passive(),
+    ]);
+    s.advance(1.6.s());
+    s.hero(pudge)
+        .use_item_on("item_overwhelming_blink", arena_east(300))
+        .until_cast();
+    s.advance(100.ms());
+    // Control: both targets have Overwhelming Blink debuff right after landing.
+    s.observe(bare)
+        .has_effect(Ef::OVERWHELMING_BLINK)
+        .assert_true();
+    s.observe(sny)
+        .has_effect(Ef::OVERWHELMING_BLINK)
+        .assert_true();
+    // At t=4.05s: bare (4.5s) still wears the debuff, while S&Y (16% SR -> 3.78s) has expired.
+    s.advance(3.95.s());
+    s.observe(bare)
+        .has_effect(Ef::OVERWHELMING_BLINK)
+        .assert_true();
+    s.observe(sny)
+        .has_effect(Ef::OVERWHELMING_BLINK)
+        .assert_false();
+}

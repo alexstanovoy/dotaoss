@@ -114,3 +114,23 @@ fn platemail_illusion_exclusion_backpack_break_mute_and_non_activatable() {
         .try_use_item("item_platemail")
         .expect_any_rejected();
 }
+
+/// Spirit Bear carrying Platemail gains the full +10 armor bonus.
+#[test]
+fn platemail_spirit_bear_gains_full_10_armor() {
+    let (mut s, [ld, _foe]) = TestServer::arena([
+        Seat::rad(Hero::LONE_DRUID).level(7),
+        Seat::dire(Hero::LINA).east(900),
+    ])
+    .passive()
+    .build();
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(ld, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.advance(100.ms());
+    s.observe(bear).armor.assert_eq(Fixed::from_ratio(7, 2));
+    s.hero(ld)
+        .item("item_platemail")
+        .put_item("item_platemail", bear);
+    s.advance(100.ms());
+    s.observe(bear).armor.assert_eq(Fixed::from_ratio(27, 2));
+}

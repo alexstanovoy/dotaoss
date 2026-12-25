@@ -184,3 +184,39 @@ fn ring_of_health_flat_regen_inherited_by_manta_illusions() {
         77..=79,
     ));
 }
+
+#[test]
+fn ring_of_health_tempest_double_inherits_regen() {
+    let (mut s, [aw, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(6)
+            .learn(dotaoss_proto::AbilityId::TEMPEST_DOUBLE, 1)
+            .item("item_ring_of_health"),
+        Seat::dire(HeroId::SVEN).east(1200),
+    ])
+    .passive()
+    .build();
+
+    s.hero(aw)
+        .cast_on(dotaoss_proto::AbilityId::TEMPEST_DOUBLE, arena_east(200))
+        .until_cast();
+    s.advance(300.ms());
+    let clone = s.summoned(
+        aw,
+        dotaoss_proto::AbilityId::TEMPEST_DOUBLE,
+        "npc_dota_hero_arc_warden",
+        0,
+    );
+    s.observe(clone)
+        .item("item_ring_of_health")
+        .has
+        .assert_true();
+    s.unit(clone).set_vitals(Some(100), None);
+    let hp0 = s.observe(clone).hp;
+    s.advance(6.s());
+    // L6 Arc Warden STR 34 -> 3.65/s base + 4.5/s Ring of Health = 8.15/s -> ~49 HP over 6s (vs ~22 bare).
+    (s.observe(clone).hp - hp0).assert_in(Interval::data(
+        "Tempest Double inherits Ring of Health +4.5 HP/s over 6s (~49 HP)",
+        46..=53,
+    ));
+}

@@ -154,3 +154,45 @@ fn horn_of_battle_greater_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands()
             29.46.s()..=29.61.s(),
         ));
 }
+
+#[test]
+fn horn_of_battle_greater_octarine_does_not_reduce_team_shared_cd_and_not_cloned_by_double() {
+    // Live Dota 7.42a (build 7029): Octarine Core on the Horn user does NOT reduce the 30.0s
+    // team-wide shared cooldown applied to an ally's copy (reads ~29.8s, not 22.5s), and Arc
+    // Warden's Tempest Double does NOT clone Greater Horn of Battle.
+    let (mut s, [arc, ally, _]) = arena_passive([
+        Seat::rad(Hero::ARC_WARDEN)
+            .level(18)
+            .learn(Ab::TEMPEST_DOUBLE, 3)
+            .item("item_octarine_core")
+            .item("item_quarterstaff")
+            .item("item_horn_of_battle_greater"),
+        Seat::rad(Hero::SVEN)
+            .east(200)
+            .item("item_horn_of_battle_greater"),
+        sven_at(900),
+    ]);
+
+    s.hero(arc)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(100))
+        .until_cast();
+    s.advance(300.ms());
+    let dbl = s.summoned(arc, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.observe(dbl).item("item_quarterstaff").has.assert_true();
+    s.observe(dbl)
+        .item("item_horn_of_battle_greater")
+        .has
+        .assert_false();
+
+    s.hero(arc)
+        .use_item("item_horn_of_battle_greater")
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(ally)
+        .item("item_horn_of_battle_greater")
+        .cooldown
+        .assert_in(Interval::data(
+            "30s team CD unaffected by user's Octarine Core (~29.8s)",
+            29.2.s()..=30.0.s(),
+        ));
+}

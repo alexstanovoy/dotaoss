@@ -188,3 +188,28 @@ fn aether_lens_backpack_drop_break_mute_illusion_and_recipe_non_activatable() {
         .try_use_item("item_recipe_aether_lens")
         .expect_any_rejected();
 }
+
+/// Live Dota 7029: Aether Lens extends Blink Dagger's blink distance `1200 -> 1400` and clamping
+/// an overshoot cast lands at the full `1400` distance (no 4/5 overshoot penalty).
+#[test]
+fn aether_lens_extends_blink_dagger_to_full_1400_on_overshoot() {
+    let (mut s, [lina, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .at(ARENA_WEST)
+            .items(["item_aether_lens", "item_blink"]),
+        Seat::dire(HeroId::LION).east(2200),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lina)
+        .use_item_on("item_blink", arena_east(2000))
+        .until_cast();
+    s.observe(lina).pos.assert_within(
+        arena_east(1400),
+        Interval::data(
+            "Blink Dagger + Aether Lens overshoot clamps to full 1400u",
+            fx(0)..=fx(4),
+        ),
+    );
+}

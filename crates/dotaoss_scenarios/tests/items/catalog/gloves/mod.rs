@@ -183,3 +183,40 @@ fn gloves_manta_illusion_inherits_raw_attack_speed() {
             264..=288,
         ));
 }
+
+#[test]
+fn gloves_tempest_double_inherits_attack_speed() {
+    let (mut s, [aw, target]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(6)
+            .learn(dotaoss_proto::AbilityId::TEMPEST_DOUBLE, 1)
+            .items(["item_gloves"; 3]),
+        Seat::dire(HeroId::LION)
+            .east(450)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .passive()
+    .build();
+
+    s.hero(aw)
+        .cast_on(dotaoss_proto::AbilityId::TEMPEST_DOUBLE, arena_east(200))
+        .until_cast();
+    s.advance(300.ms());
+    let clone = s.summoned(
+        aw,
+        dotaoss_proto::AbilityId::TEMPEST_DOUBLE,
+        "npc_dota_hero_arc_warden",
+        0,
+    );
+    s.observe(clone).item("item_gloves").has.assert_true();
+    let m = s.checkpoint();
+    s.unit(clone).attack(target).until_damage_on(target);
+    s.advance(6.s());
+    // L6 Arc Warden + 3x Gloves (+60 AS -> ~194 AS, BAT 1.7 -> 0.876s/hit -> 8 hits in 6s, vs 5 bare).
+    s.observe_damage_since(m, target)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Tempest Double with 3x Gloves lands 8 attacks in 6s",
+            440..=540,
+        ));
+}

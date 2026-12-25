@@ -213,3 +213,117 @@ fn caduceus_independent_enemy_ally_passive_cds_dispel_shared_cd_and_linkens() {
         .cooldown
         .assert_eq(0.s());
 }
+
+#[test]
+fn caduceus_passive_procs_on_self_cast_allied_spell() {
+    // Live Dota 7029: casting an allied unit-targeted spell (Ogre Magi Bloodlust) on SELF also
+    // triggers Caduceus's +200 heal and `modifier_item_caduceus_haste`, just like casting on an ally.
+    let (mut s, [ogre, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(1)
+            .at(ARENA_WEST)
+            .learn(Ab::BLOODLUST, 1)
+            .item("item_caduceus"),
+        Seat::rad(HeroId::LION).level(1).at(arena_offset(0, 180)),
+        Seat::dire(HeroId::LION).level(1).east(1200),
+    ])
+    .passive()
+    .build();
+
+    // Control: casting Bloodlust on ally triggers Caduceus haste + 200 heal.
+    s.set_hp(ally, 200);
+    let hp_a0 = s.observe(ally).hp;
+    s.hero(ogre).cast_on(Ab::BLOODLUST, ally).until_cast();
+    s.advance(150.ms());
+    s.observe(ally).has_effect(Ef::CADUCEUS_HASTE).assert_true();
+    (s.observe(ally).hp - hp_a0).assert_in(Interval::data(
+        "Control: ally Bloodlust heals 200",
+        198..=205,
+    ));
+
+    // Wait past 8s passive CD, then cast Bloodlust on SELF -> procs Caduceus +200 heal & haste!
+    s.advance(8.5.s());
+    s.hero(ogre).refresh_hero(true, true);
+    s.set_hp(ogre, 300);
+    let hp_s0 = s.observe(ogre).hp;
+    s.hero(ogre).cast_on(Ab::BLOODLUST, ogre).until_cast();
+    s.advance(150.ms());
+    s.observe(ogre).has_effect(Ef::CADUCEUS_HASTE).assert_true();
+    (s.observe(ogre).hp - hp_s0).assert_in(Interval::data(
+        "Self-cast Bloodlust procs Caduceus +200 heal (~207 with regen)",
+        195..=218,
+    ));
+}
+
+#[test]
+fn caduceus_active_lotus_reflect_kaya_amp_and_bkb_rejection() {
+    // Live Dota 7029:
+    // 1. Lotus Orb reflects Caduceus active onto the caster (175 raw Magical + slow + 600u push).
+    // 2. Kaya (+8% spell amp) amplifies Caduceus active Magical damage.
+    // 3. Caduceus active on a BKB enemy is rejected (no push, no damage, no CD).
+    let (mut s, [ogre, foe]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_caduceus")
+            .item("item_heart"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .at(arena_east(400))
+            .item("item_lotus_orb")
+            .item("item_black_king_bar")
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    // 1. Lotus Orb reflects Caduceus active onto Ogre.
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    let m_lot = s.checkpoint();
+    s.hero(ogre).use_item_on("item_caduceus", foe).until_cast();
+    s.advance(600.ms());
+    s.observe(ogre).has_effect(Ef::CADUCEUS_SLOW).assert_true();
+    s.observe_damage_since(m_lot, ogre)
+        .by_item("item_caduceus")
+        .assert_in(Interval::data(
+            "Lotus reflected Caduceus active (~131)",
+            122..=138,
+        ));
+
+    // 2. Kaya (+8% spell amp) amplifies Caduceus active enemy damage (175 * 1.08 * 0.72625 ~ 137).
+    s.hero(ogre)
+        .at(ARENA_WEST)
+        .hold()
+        .item("item_kaya")
+        .refresh_hero(true, true);
+    s.hero(foe).at(arena_east(400)).hold().dispel(false, true);
+    s.advance(100.ms());
+    let m_kaya = s.checkpoint();
+    s.hero(ogre).use_item_on("item_caduceus", foe).until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m_kaya, foe)
+        .by_item("item_caduceus")
+        .assert_in(Interval::data(
+            "Caduceus + Kaya active dmg (~135..140)",
+            133..=142,
+        ));
+
+    // 3. BKB enemy cannot be targeted by Caduceus active (CD stays 0, 0 dmg, no push).
+    s.hero(ogre).refresh_hero(true, true);
+    s.hero(foe).at(arena_east(400)).hold().dispel(false, false);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(ogre)
+        .try_use_item_on("item_caduceus", foe)
+        .allow_rejected();
+    s.advance(300.ms());
+    s.observe(ogre)
+        .item("item_caduceus")
+        .cooldown
+        .assert_eq(0.s());
+    s.observe_damage_since(m_bkb, foe)
+        .by_item("item_caduceus")
+        .assert_eq(0);
+    s.observe(foe).pos.assert_eq(arena_east(400));
+}

@@ -353,3 +353,41 @@ fn heavens_halberd_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     s.advance(2.3.s());
     s.observe(lion).pos.assert_outside(ARENA_WEST, fx(1000));
 }
+
+#[test]
+fn heavens_halberd_upgrades_to_skypiercer_and_shares_halberd_cooldown() {
+    // Heaven's Halberd + Sange + Talisman of Evasion + Recipe upgrades into Skypiercer,
+    // and Heaven's Halberd shares the `"halberd"` cooldown group with Skypiercer.
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_heavens_halberd"),
+        Seat::dire(HeroId::SVEN).level(1).east(300),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lion)
+        .item("item_sange")
+        .item("item_talisman_of_evasion")
+        .item("item_recipe_skypiercer");
+    s.advance(200.ms());
+    s.observe(lion).item("item_skypiercer").has.assert_true();
+    s.observe(lion)
+        .item("item_heavens_halberd")
+        .has
+        .assert_false();
+
+    // Carrying both Skypiercer and a second Heaven's Halberd shares the `"halberd"` cooldown.
+    s.hero(lion).item("item_heavens_halberd");
+    s.advance(100.ms());
+    s.hero(lion)
+        .use_item_on("item_heavens_halberd", foe)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(lion)
+        .item("item_skypiercer")
+        .cooldown
+        .assert_in(Interval::data("shared halberd 15s CD", 14.5.s()..=15.0.s()));
+}

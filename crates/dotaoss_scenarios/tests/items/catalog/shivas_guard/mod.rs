@@ -248,3 +248,34 @@ fn shivas_guard_mid_tp_scroll_mute_silence_backpack_and_manta_illusion_aura() {
 fn shivas_guard_is_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_shivas_guard", true);
 }
+
+#[test]
+fn shivas_guard_arctic_blast_follows_blinking_caster() {
+    // Live Dota 7029: Arctic Blast's expanding ring stays centered on the caster as they blink,
+    // reaching an enemy 1400 u east of the cast spot after blinking 1000 u east mid-wave.
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .item("item_shivas_guard")
+            .item("item_blink"),
+        Seat::dire(HeroId::SVEN).east(1400).item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(mars).use_item("item_shivas_guard").until_cast();
+    s.advance(500.ms());
+    s.hero(mars)
+        .use_item_on("item_blink", arena_east(1000))
+        .until_cast();
+    s.advance(2.0.s());
+    s.observe(foe)
+        .has_effect(Ef::SHIVAS_GUARD_BLAST)
+        .assert_true();
+    s.observe_damage_since(m, foe)
+        .by_item("item_shivas_guard")
+        .assert_in(Interval::data(
+            "Arctic Blast 225 * 0.73 = 164.25",
+            163..=166,
+        ));
+}

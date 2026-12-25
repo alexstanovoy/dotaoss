@@ -8,6 +8,7 @@
 //! `damage_absorb = 300` / `upgrade_absorb_duration = 10.0` probed live against Dota 7029!
 //! Active Transfer Spellblock: `700` cast range, `14 s` CD, allied hero only (not self).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId, EffectId as Ef, HeroId};
@@ -216,4 +217,104 @@ fn sphere_second_spell_after_block_deals_full_damage_without_barrier() {
         "second Laguna Blade HP loss after Linken's pop",
         245..=270,
     ));
+}
+
+#[test]
+fn sphere_transferred_spellblock_is_undispellable_and_tracks_octarine_duration() {
+    // Live Dota 7029: transferred `modifier_item_sphere_target` survives basic dispel and inherits
+    // the caster's Octarine Core 20% CDR duration (14 * 0.80 = 11.2s).
+    let (mut s, [caster, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).items(["item_sphere", "item_octarine_core"]),
+        Seat::rad(HeroId::SVEN).east(250),
+        Seat::dire(HeroId::LINA).east(1000),
+    ])
+    .passive()
+    .build();
+
+    s.hero(caster).use_item_on("item_sphere", ally).until_cast();
+    s.advance(200.ms());
+    s.observe(ally).has_effect(Ef::SPHERE_TARGET).assert_true();
+
+    // Basic dispel does NOT remove SPHERE_TARGET.
+    s.hero(ally).dispel(false, true);
+    s.advance(100.ms());
+    s.observe(ally).has_effect(Ef::SPHERE_TARGET).assert_true();
+
+    // Still active at 10.6s (< 11.2s), expired by 11.6s (> 11.2s).
+    s.advance(10.3.s());
+    s.observe(ally).has_effect(Ef::SPHERE_TARGET).assert_true();
+    s.advance(1.0.s());
+    s.observe(ally).has_effect(Ef::SPHERE_TARGET).assert_false();
+}
+
+#[test]
+fn sphere_two_copies_share_passive_cooldown() {
+    // Carrying two Linken's Spheres shares the passive Spellblock cooldown: a second Laguna Blade
+    // right after the first block lands for full damage.
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).items(["item_sphere", "item_sphere"]),
+        Seat::dire(HeroId::LINA)
+            .east(300)
+            .level(6)
+            .learn(AbilityId::LAGUNA_BLADE, 1),
+    ])
+    .passive()
+    .build();
+
+    let m1 = s.checkpoint();
+    s.hero(foe)
+        .cast_on(AbilityId::LAGUNA_BLADE, lion)
+        .until_cast();
+    s.advance(400.ms());
+    s.observe_damage_since(m1, lion).total().assert_eq(0);
+
+    s.hero(foe).refresh_hero(true, true);
+    let m2 = s.checkpoint();
+    s.hero(foe)
+        .cast_on(AbilityId::LAGUNA_BLADE, lion)
+        .until_cast();
+    s.advance(400.ms());
+    s.observe_damage_since(m2, lion)
+        .by_ability(AbilityId::LAGUNA_BLADE)
+        .assert_in(Interval::data(
+            "Second Laguna hits through shared Sphere CD",
+            235..=265,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Linken's Sphere carried by Spirit Bear fails to block targeted spells because spell_shields excludes non-hero creep-heroes (live 7029 deals 0 dmg and 13.6s CD, dotaoss deals 261 dmg and 0s CD)"]
+fn sphere_carried_by_spirit_bear_blocks_targeted_spells() {
+    // Test whether Lone Druid's Spirit Bear passively triggers Linken's Sphere against targeted spells.
+    let (mut s, [ld, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID).level(7).item("item_sphere"),
+        Seat::dire(HeroId::LINA)
+            .east(350)
+            .level(6)
+            .learn(AbilityId::LAGUNA_BLADE, 1),
+    ])
+    .passive()
+    .build();
+
+    s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    s.advance(300.ms());
+    let bear = s.summoned(ld, AbilityId::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(80)).hold();
+    s.hero(ld).put_item("item_sphere", bear);
+    s.advance(400.ms());
+    s.observe(bear).item("item_sphere").has.assert_true();
+
+    let m = s.checkpoint();
+    s.hero(foe)
+        .cast_on(AbilityId::LAGUNA_BLADE, bear)
+        .until_cast();
+    s.advance(400.ms());
+    s.observe_damage_since(m, bear).total().assert_eq(0);
+    s.observe(bear)
+        .item("item_sphere")
+        .cooldown
+        .assert_in(Interval::data(
+            "Spirit Bear Linken's enters 14s CD",
+            13.0.s()..=14.1.s(),
+        ));
 }

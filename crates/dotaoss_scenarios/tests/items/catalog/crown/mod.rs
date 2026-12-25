@@ -159,3 +159,9 @@ fn crown_manta_illusion_inherits_all_attributes() {
     s.observe(ill).max_hp.assert_eq(1580);
     s.observe(ill).max_mana.assert_eq(675);
 }
+
+/// Tempest Double copies Crown.
+#[test]
+fn crown_is_copied_by_tempest_double() {
+    super::assert_tempest_double_copies("item_crown", true);
+}

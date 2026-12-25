@@ -3,8 +3,8 @@
 //! Read through `.view()`, which the VScript export has no word for. The expected values are
 //! those a dedicated build 7029 server holds at the same moment of the same scenario.
 
-use dotaoss_core::effect_def;
-use dotaoss_proto::{DamageKind, HeroId, Inflictor, ItemView};
+use dotaoss_core::{Laying, effect_def, effect_stat};
+use dotaoss_proto::{DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor, ItemView};
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, item};
 
 fn wrapped() -> (TestServer, [SeatHandle; 2]) {
@@ -67,5 +67,26 @@ fn consecrated_wraps_barrier_has_the_name_of_dota() {
     assert_eq!(
         effect_def(row.id).map(|def| def.key),
         Some("modifier_item_consecrated_wraps_auto_barrier")
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Consecrated Wraps speed buff has no effect_stat row for its +15% move speed (stock: Some(15); dotaoss: None)"]
+fn consecrated_wraps_speed_buff_tells_its_15_percent_move_speed() {
+    let (mut s, [lion, lina]) = wrapped();
+    let bare_ms = s.view(lion).move_speed;
+    s.hero(lina).hit(lion, 50, DamageKind::Pure);
+    s.advance(4.2.s());
+    // Control: the speed buff is active and grants +15% MS (290 -> 333.5) in simulation.
+    assert!(s.view(lion).has_effect(Ef::CONSECRATED_WRAPS_SPEED_BUFF));
+    assert_eq!(
+        s.view(lion).move_speed - bare_ms,
+        Fixed::from_ratio(290 * 15, 100)
+    );
+    // Stock `AbilityValues`: movement_speed_pct_on_stack_gain 15.
+    assert_eq!(
+        effect_stat(Ef::CONSECRATED_WRAPS_SPEED_BUFF, &Laying::unbonused(0))
+            .map(|st| st.delta.move_speed_pct()),
+        Some(15)
     );
 }

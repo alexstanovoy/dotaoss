@@ -5,6 +5,7 @@
 //! - Restores `+6` mana/s for `25s` (`+150` mana), cast range `250`, ally-castable at 100%.
 //! - Dispellable (Basic), breaks on enemy hero damage, survives creep/self/barrier-absorbed damage.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;

@@ -216,3 +216,146 @@ fn travel_boots_2_tp_to_allied_creep_and_stun_or_root_interrupts_channel() {
             74.s()..=78.s(),
         ));
 }
+
+/// Boots of Travel 2 targeting allied Creep-Heroes (Spirit Bear & Warlock Golem), allied Manta
+/// illusion, ally Astral Imprisoned mid-channel, ally dying mid-channel, and Silenced vs Muted caster.
+#[test]
+fn travel_boots_2_creep_hero_illusion_banish_death_silence_and_mute() {
+    let (mut s, [es, ld, warlock, od]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .item("item_travel_boots_2")
+            .item(ItemId::TOWN_PORTAL_SCROLL),
+        Seat::rad(HeroId::LONE_DRUID)
+            .east(600)
+            .level(7)
+            .item(ItemId::MANTA),
+        Seat::rad(HeroId::WARLOCK)
+            .offset(600, 300)
+            .level(6)
+            .learn(Ab::CHAOTIC_OFFERING, 1),
+        Seat::rad(HeroId::OBSIDIAN_DESTROYER)
+            .offset(700, -100)
+            .level(7)
+            .learn(Ab::ASTRAL_IMPRISONMENT, 4),
+    ])
+    .passive()
+    .build();
+
+    s.hero(es).refresh();
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(ld, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(650)).hold();
+
+    s.hero(warlock)
+        .cast_on(
+            Ab::CHAOTIC_OFFERING,
+            dotaoss_testkit::arena_offset(650, 300),
+        )
+        .until_cast();
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).hold();
+    s.advance(100.ms());
+
+    // 1. BoT2 targeting allied Spirit Bear (Creep-Hero!):
+    s.hero(es)
+        .try_use_item_on(ItemId::TOWN_PORTAL_SCROLL, bear)
+        .allow_rejected();
+    s.advance(2.3.s());
+    s.observe(es).pos.assert_within(
+        arena_east(650),
+        Interval::data(
+            "BoT2 lands on allied Spirit Bear in 2.0s",
+            Fixed::ZERO..=fx(250),
+        ),
+    );
+
+    // 2. BoT2 targeting allied Warlock Golem (Creep-Hero!):
+    s.hero(es).at(dotaoss_testkit::ARENA_WEST).refresh();
+    s.advance(100.ms());
+    s.hero(es)
+        .try_use_item_on(ItemId::TOWN_PORTAL_SCROLL, golem)
+        .allow_rejected();
+    s.advance(2.3.s());
+    s.observe(es).pos.assert_within(
+        dotaoss_testkit::arena_offset(650, 300),
+        Interval::data(
+            "BoT2 lands on allied Warlock Golem in 2.0s",
+            Fixed::ZERO..=fx(250),
+        ),
+    );
+
+    // 3. BoT2 targeting allied Manta illusion:
+    s.hero(es).at(dotaoss_testkit::ARENA_WEST).refresh();
+    s.hero(ld).use_item(ItemId::MANTA).until_cast();
+    s.advance(250.ms());
+    let ill = s.illusion(ld, 0);
+    s.unit(ill)
+        .at(dotaoss_testkit::arena_offset(300, -250))
+        .hold();
+    s.hero(es)
+        .try_use_item_on(ItemId::TOWN_PORTAL_SCROLL, ill)
+        .allow_rejected();
+    s.advance(2.3.s());
+    s.observe(es).pos.assert_within(
+        dotaoss_testkit::arena_offset(300, -250),
+        Interval::data(
+            "BoT2 lands on allied Manta illusion in 2.0s",
+            Fixed::ZERO..=fx(250),
+        ),
+    );
+
+    // 4. Allied hero target is Astral Imprisoned MID-CHANNEL -> does TP complete or cancel?
+    s.hero(es).at(dotaoss_testkit::ARENA_WEST).refresh();
+    s.hero(ld)
+        .at(dotaoss_testkit::arena_offset(600, -100))
+        .hold();
+    s.advance(100.ms());
+    s.hero(es).use_item_on(ItemId::TOWN_PORTAL_SCROLL, ld);
+    s.advance(600.ms());
+    s.hero(od).cast_on(Ab::ASTRAL_IMPRISONMENT, ld).until_cast();
+    s.advance(1.8.s());
+    s.observe(es).pos.assert_within(
+        dotaoss_testkit::arena_offset(600, -100),
+        Interval::data(
+            "BoT2 when target Astral Imprisoned mid-channel (lands vs stays at origin)",
+            Fixed::ZERO..=fx(250),
+        ),
+    );
+    s.advance(2.5.s());
+
+    // 5. Allied hero target DIES mid-channel -> TP cancels & stays at ARENA_WEST!
+    s.hero(es).at(dotaoss_testkit::ARENA_WEST).refresh();
+    s.advance(100.ms());
+    s.hero(es).use_item_on(ItemId::TOWN_PORTAL_SCROLL, warlock);
+    s.advance(600.ms());
+    s.hero(warlock).suicide();
+    s.advance(1.8.s());
+    s.observe(es).pos.assert_within(
+        dotaoss_testkit::ARENA_WEST,
+        Interval::data(
+            "TP cancelled when target ally dies mid-channel",
+            Fixed::ZERO..=fx(30),
+        ),
+    );
+
+    // 6. Silenced caster CAN still cast TP Scroll with BoT2; Muted caster CANNOT!
+    s.hero(es).at(dotaoss_testkit::ARENA_WEST).refresh();
+    s.hero(es).control(es, ControlKind::Silence, 3.s());
+    s.advance(100.ms());
+    s.hero(es).use_item_on(ItemId::TOWN_PORTAL_SCROLL, ld);
+    s.advance(2.3.s());
+    s.observe(es).pos.assert_within(
+        dotaoss_testkit::arena_offset(600, -100),
+        Interval::data(
+            "Silenced hero CAN cast BoT2 TP Scroll",
+            Fixed::ZERO..=fx(250),
+        ),
+    );
+
+    s.hero(es).at(dotaoss_testkit::ARENA_WEST).refresh();
+    s.hero(es).control(es, ControlKind::Mute, 3.s());
+    s.advance(100.ms());
+    s.hero(es)
+        .try_use_item_on(ItemId::TOWN_PORTAL_SCROLL, ld)
+        .expect_any_rejected();
+}

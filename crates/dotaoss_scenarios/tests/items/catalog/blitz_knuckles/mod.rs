@@ -269,3 +269,41 @@ fn blitz_knuckles_attack_speed_inherited_by_manta_illusions() {
             120..=138,
         ));
 }
+
+#[test]
+fn blitz_knuckles_auto_combines_into_oblivion_staff_and_tempest_double_inherits() {
+    let (mut s, [arc, lion]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(6)
+            .learn(dotaoss_proto::AbilityId::TEMPEST_DOUBLE, 1)
+            .item("item_blitz_knuckles")
+            .item("item_robe")
+            .item("item_sobi_mask")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .items(["item_heart", "item_heart"])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Blitz Knuckles + Robe of the Magi + Sage's Mask auto-combine into Oblivion Staff!
+    s.advance(100.ms());
+    s.observe(arc).item("item_oblivion_staff").has.assert_true();
+    s.observe(arc)
+        .item("item_blitz_knuckles")
+        .has
+        .assert_false();
+
+    // Give fresh Blitz Knuckles + summon Tempest Double -> Double inherits Blitz Knuckles!
+    s.hero(arc).item("item_blitz_knuckles");
+    s.hero(arc)
+        .cast_on(dotaoss_proto::AbilityId::TEMPEST_DOUBLE, arena_east(120))
+        .until_cast();
+    s.advance(200.ms());
+    let dbl = s.summoned_by_template(arc, "npc_dota_hero_arc_warden", 0);
+    s.observe(dbl).item("item_blitz_knuckles").has.assert_true();
+    let _ = lion;
+}

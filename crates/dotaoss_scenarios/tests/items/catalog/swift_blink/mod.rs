@@ -232,3 +232,53 @@ fn swift_blink_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
             14.7.s()..=14.95.s(),
         ));
 }
+
+#[test]
+fn swift_blink_barrier_absorbed_damage_does_not_trigger_3s_lockout() {
+    // Live Dota 7.42a build 7029: enemy hero spell damage fully absorbed by a Pipe of Insight
+    // magic barrier deals 0 HP damage and does NOT put Swift Blink on its 3s damage lockout.
+    let (mut s, [axe, lina]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_swift_blink")
+            .item("item_pipe"),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(300)
+            .learn(dotaoss_proto::AbilityId::DRAGON_SLAVE, 1),
+    ])
+    .passive()
+    .build();
+    // Settle past fresh-server Blink startup cooldown.
+    s.advance(3.5.s());
+    s.hero(axe).use_item("item_pipe").until_cast();
+    s.advance(100.ms());
+
+    s.hero(lina)
+        .cast_on(dotaoss_proto::AbilityId::DRAGON_SLAVE, ARENA_WEST)
+        .until_cast();
+    s.advance(400.ms());
+    // Axe L1 (700) + Pipe (+3 STR -> +60 HP) = 760 HP untouched, Swift Blink stays at 0s CD.
+    s.observe(axe).hp.assert_eq(760);
+    s.observe(axe)
+        .item("item_swift_blink")
+        .cooldown
+        .assert_eq(Duration::ZERO);
+
+    // Control: dispel Pipe barrier -> next Dragon Slave deals HP damage and locks Swift Blink for 3s.
+    s.dispel(axe, false, true);
+    s.hero(lina).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(lina)
+        .cast_on(dotaoss_proto::AbilityId::DRAGON_SLAVE, ARENA_WEST)
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(axe)
+        .item("item_swift_blink")
+        .cooldown
+        .assert_in(Interval::data(
+            "unbarriered Dragon Slave triggers 3s Blink lockout",
+            2.0.s()..=3.1.s(),
+        ));
+}

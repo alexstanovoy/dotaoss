@@ -223,3 +223,82 @@ fn satanic_strength_is_inherited_by_manta_illusions() {
 fn satanic_is_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_satanic", true);
 }
+
+/// Live Dota 7029: two Satanics stack lifesteal additively (50%) and share the 40s Unholy Rage
+/// cooldown; Satanic + Morbid Mask stack additively (40%); Sange amplifies Satanic's lifesteal by
+/// +20% (30%); Unholy Rage persists when Satanic is moved to the backpack; and passive lifesteal
+/// suffers the 40% creep penalty (60% effectiveness -> 15% on creeps).
+#[test]
+fn satanic_additive_stacking_shared_cd_sange_amp_backpack_unholy_and_creep_penalty() {
+    let (mut s, [mars, lina]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .item("item_satanic")
+            .item("item_satanic")
+            .item("item_rapier"),
+        Seat::dire(HeroId::LINA)
+            .east(120)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    // 1. Two Satanics: +50 STR (+1000 HP -> 1660), +100 dmg + 350 Rapier = 503 avg -> ~415 dmg vs
+    //    3.5-armor Lina -> 50% additive lifesteal = ~207..208 HP healed!
+    s.observe(mars).max_hp.assert_eq(1660);
+    s.hero(mars).set_vitals(Some(200), None);
+    s.hero(mars).attack(lina).until_hit_on(lina);
+    s.hero(mars).hold();
+    s.observe(mars).hp.assert_in(Interval::data(
+        "2x Satanic 50% additive lifesteal: 200 + ~207 + ~3..5 regen",
+        200 + 203..=200 + 220,
+    ));
+
+    // 2. Activating one Satanic puts BOTH Satanics on 40s shared cooldown, and backpacking Satanic
+    //    keeps Unholy Rage active!
+    s.hero(mars).use_item("item_satanic").until_cast();
+    s.observe(mars).has_effect(Ef::SATANIC_UNHOLY).assert_true();
+    s.hero(mars).backpack("item_satanic", 0);
+    s.advance(100.ms());
+    s.observe(mars).has_effect(Ef::SATANIC_UNHOLY).assert_true();
+    // Second Satanic shares the 40s CD.
+    s.observe(mars)
+        .item("item_satanic")
+        .cooldown
+        .assert_in(Interval::data("Shared 40s Satanic CD", 39.s()..=40.s()));
+
+    // 3. Keep the first Satanic muted in the backpack (leaving exactly 1 active Satanic: 1160 HP),
+    //    wait out Unholy Rage, and add Morbid Mask (+15% -> 40% total).
+    s.advance(6.2.s());
+    s.observe(mars)
+        .has_effect(Ef::SATANIC_UNHOLY)
+        .assert_false();
+    s.observe(mars).max_hp.assert_eq(1160);
+    s.hero(mars).item("item_lifesteal");
+    s.advance(100.ms());
+    s.hero(mars).set_vitals(Some(200), None);
+    s.hero(mars).attack(lina).until_hit_on(lina);
+    s.hero(mars).hold();
+    // 1x Satanic + Rapier = 453 avg -> ~374 dmg vs Lina -> 40% additive = ~150 HP + ~3 regen.
+    s.observe(mars).hp.assert_in(Interval::data(
+        "Satanic + Morbid Mask 40% additive lifesteal: 200 + ~150 + regen",
+        200 + 150..=200 + 172,
+    ));
+
+    // 4. Drop Morbid Mask, test 60% creep lifesteal effectiveness (25% * 0.60 = 15% on melee creep:
+    //    453 * 0.8929 = 404 dmg -> 15% = ~61 HP, NOT 101 HP).
+    s.hero(mars).drop_item("item_lifesteal", ARENA_WEST);
+    let creep = s.spawn_demo_melee_creep(
+        mars,
+        dotaoss_proto::Team::Dire,
+        dotaoss_testkit::arena_east(-120),
+    );
+    s.unit(creep).hold();
+    s.advance(1.6.s());
+    s.hero(mars).set_vitals(Some(200), None);
+    s.hero(mars).attack(creep).until_hit_on(creep);
+    s.hero(mars).hold();
+    s.observe(mars).hp.assert_in(Interval::data(
+        "Satanic 25% * 60% creep penalty (15% of ~404 = ~61 HP + regen)",
+        200 + 57..=200 + 70,
+    ));
+}

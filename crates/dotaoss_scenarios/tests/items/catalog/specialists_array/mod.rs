@@ -180,3 +180,153 @@ fn specialists_array_melee_and_illusion_no_proc_break_mute_backpack_and_passive(
     s.advance(100.ms());
     s.observe(ranged).armor.assert_eq(Fixed::from_ratio(47, 6));
 }
+
+/// Live Dota 7029: Specialist's Array Splitshot only selects visible targets and never fires at an
+/// invisible enemy hero (Nyx Assassin under Vendetta) standing inside the forward 120-degree cone.
+#[test]
+fn specialists_array_splitshot_skips_invisible_enemies() {
+    let (mut s, [lina, primary, vis_sec, inv_nyx]) = arena_facing([
+        Seat::rad(Hero::LINA)
+            .items(["item_specialists_array", "item_hyperstone"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::SVEN)
+            .east(400)
+            .level(15)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .offset(500, 120)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::NYX_ASSASSIN)
+            .offset(500, -120)
+            .level(6)
+            .learn(Ab::VENDETTA, 1)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+    ]);
+    s.hero(inv_nyx).cast(Ab::VENDETTA).until_cast();
+    s.advance(150.ms());
+    s.observe(inv_nyx).invisible.assert_true();
+
+    let m = s.checkpoint();
+    s.hero(lina).attack(primary);
+    s.wait_for_damage_on(lina, vis_sec, 10.s());
+    s.hero(lina).stop();
+    s.advance(400.ms());
+
+    // Control: visible secondary target takes a Splitshot hit in both engines.
+    s.observe_damage_since(m, vis_sec)
+        .total()
+        .assert_in(Interval::data("Visible secondary Splitshot hit", 55..=70));
+    // Invisible Nyx inside the same cone takes 0 damage on live Dota 7029.
+    s.observe_damage_since(m, inv_nyx).total().assert_eq(0);
+}
+
+/// Live Dota 7029: Specialist's Array Splitshot skips an ethereal (Ghost Scepter) enemy in the
+/// forward cone rather than wasting one of its two secondary shots on an attack-immune target, so
+/// both valid visible enemies behind it still get struck.
+#[test]
+fn specialists_array_splitshot_skips_ethereal_enemies_for_valid_secondary() {
+    let (mut s, [lina, primary, eth_near, vis_mid, vis_far]) = arena_facing([
+        Seat::rad(Hero::LINA)
+            .items(["item_specialists_array", "item_hyperstone"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::SVEN)
+            .east(400)
+            .level(15)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .offset(440, -80)
+            .item("item_ghost")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .offset(520, 100)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .offset(620, -100)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+    ]);
+    s.hero(eth_near).use_item("item_ghost").until_cast();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(lina).attack(primary);
+    s.wait_for_damage_on(lina, vis_mid, 10.s());
+    s.hero(lina).stop();
+    s.advance(400.ms());
+
+    // Control: vis_mid takes a Splitshot hit and ethereal enemy takes 0 in both engines.
+    s.observe_damage_since(m, vis_mid)
+        .total()
+        .assert_in(Interval::data("Control visible secondary 1 hit", 55..=70));
+    s.observe_damage_since(m, eth_near).total().assert_eq(0);
+    // Live skips the closer ethereal enemy so the second valid secondary (vis_far) IS hit!
+    s.observe_damage_since(m, vis_far)
+        .total()
+        .assert_in(Interval::data(
+            "Valid farther secondary hit when closer enemy is ethereal",
+            55..=70,
+        ));
+}
+
+/// Live Dota 7029: Specialist's Array secondary hits do not apply Skadi's slow, and Troll Warlord
+/// procs Splitshot only in ranged form (never in melee Berserker's Rage).
+#[test]
+fn specialists_array_no_skadi_on_secondary_and_troll_melee_vs_ranged() {
+    let (mut s, [troll, primary, sec]) = arena_facing([
+        Seat::rad(Hero::TROLL_WARLORD)
+            .level(7)
+            .learn(Ab::BERSERKERS_RAGE, 4)
+            .items(["item_specialists_array", "item_skadi", "item_hyperstone"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::SVEN)
+            .east(140)
+            .level(15)
+            .items(["item_heart", "item_heart"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .offset(280, 100)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+    ]);
+    // Ranged form (default): procs Splitshot on sec without applying Skadi slow to sec (primary gets Skadi!).
+    let m_rng = s.checkpoint();
+    s.hero(troll).attack(primary);
+    s.wait_for_damage_on(troll, sec, 10.s());
+    s.hero(troll).stop();
+    s.advance(300.ms());
+    s.observe(primary).has_effect(Ef::SKADI_SLOW).assert_true();
+    s.observe(sec).has_effect(Ef::SKADI_SLOW).assert_false();
+    s.observe_damage_since(m_rng, sec)
+        .total()
+        .assert_in(Interval::data(
+            "Troll ranged Splitshot hit on sec",
+            60..=160,
+        ));
+
+    // Switch stance to melee form: attacking primary for 5 s never procs Splitshot on sec.
+    s.hero(troll).cast(Ab::SWITCH_STANCE);
+    s.advance(200.ms());
+    let m_mel = s.checkpoint();
+    s.hero(troll).attack(primary);
+    s.advance(5.s());
+    s.hero(troll).stop();
+    s.advance(200.ms());
+    s.observe_damage_since(m_mel, sec).total().assert_eq(0);
+}

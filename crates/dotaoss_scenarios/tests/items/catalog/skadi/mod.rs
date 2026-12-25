@@ -1,5 +1,4 @@
 //! Comprehensive Dota 7.42a (`build 7029`) parity tests for Eye of Skadi (`item_skadi`).
-
 mod legacy_non_vscript;
 
 use dotaoss_proto::{EffectId, Fixed, HeroId};
@@ -238,5 +237,85 @@ fn skadi_slow_and_restoration_cut_scale_with_evolved_item_potency() {
     s.observe(foe).hp.assert_in(Interval::data(
         "Mekansm 250 * (1 - 0.50 * 1.20) = 100 from 300, + <= 0.1 HP of cut regen",
         400..=401,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Eye of Skadi slows Vengeful Spirit by ranged -40% (180 MS) instead of live Dota 7029 melee -20% (240 MS)"]
+fn skadi_slows_vengeful_spirit_by_melee_20pct() {
+    // Live Dota 7.42a build 7029: Vengeful Spirit (300 base MS) is slowed by -20% (240 MS) by Eye
+    // of Skadi, while Lion (290 base MS) is slowed by -40% (174 MS) and Luna (325 base MS) by -40% (195 MS).
+    let (mut s, [lina, vs, lion, luna]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(1)
+            .at(ARENA_WEST)
+            .no_auto_attack()
+            .item("item_skadi"),
+        Seat::dire(HeroId::VENGEFUL_SPIRIT)
+            .level(1)
+            .east(350)
+            .passive()
+            .item("item_heart"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .offset(350, 200)
+            .passive()
+            .item("item_heart"),
+        Seat::dire(HeroId::LUNA)
+            .level(1)
+            .offset(350, -200)
+            .passive()
+            .item("item_heart"),
+    ])
+    .build();
+    // Controls: Lion (290 -> 174) and Luna (325 -> 195) both take the full -40% ranged slow.
+    s.hero(lina).attack(lion).until_hit_on(lion);
+    s.hero(lina).hold();
+    s.observe(lion).move_speed.assert_eq(fx(174));
+
+    s.hero(lina).attack(luna).until_hit_on(luna);
+    s.hero(lina).hold();
+    s.observe(luna).move_speed.assert_eq(fx(195));
+
+    // Vengeful Spirit takes -20% (240 MS) on live Dota 7029.
+    s.hero(lina).attack(vs).until_hit_on(vs);
+    s.hero(lina).hold();
+    s.observe(vs).has_effect(EffectId::SKADI_SLOW).assert_true();
+    s.observe(vs).move_speed.assert_eq(fx(240));
+}
+
+#[test]
+fn skadi_and_orb_of_frost_do_not_stack_slow_or_restoration_cut() {
+    // Live Dota 7.42a build 7029: carrying both Eye of Skadi and Orb of Frost applies both
+    // debuffs, but neither movement slow (-20% max -> 315 * 0.80 = 252) nor restoration cut
+    // (-50% max -> Mekansm 250 * 0.50 = +125) stacks beyond Skadi alone.
+    let (mut s, [mars, axe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(1)
+            .at(ARENA_WEST)
+            .no_auto_attack()
+            .item("item_skadi")
+            .item("item_orb_of_frost"),
+        Seat::dire(HeroId::AXE)
+            .level(1)
+            .east(200)
+            .passive()
+            .item("item_heart")
+            .item("item_mekansm"),
+    ])
+    .build();
+    s.hero(mars).attack(axe).until_hit_on(axe);
+    s.hero(mars).hold();
+    s.observe(axe)
+        .has_effect(EffectId::SKADI_SLOW)
+        .assert_true();
+    s.observe(axe).move_speed.assert_eq(fx(252));
+
+    s.set_hp(axe, 500);
+    s.hero(axe).use_item("item_mekansm").until_cast();
+    s.advance(100.ms());
+    s.observe(axe).hp.assert_in(Interval::data(
+        "500 + Mekansm 250 * 0.50 = 625 (+ small Heart/base regen)",
+        625..=631,
     ));
 }

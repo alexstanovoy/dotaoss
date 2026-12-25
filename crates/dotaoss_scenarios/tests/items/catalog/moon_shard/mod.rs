@@ -5,6 +5,7 @@
 //! `FRIENDLY`, `HERO | CUSTOM`, flags `INVULNERABLE | OUT_OF_WORLD`, carried `+140` AS & `+400`
 //! night vision, consumed `+60` AS & `+200` night vision.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{HeroId, ItemId};
@@ -218,4 +219,103 @@ fn moon_shard_ordered_mid_tp_scroll_waits_for_the_channel() {
     s.advance(2.7.s());
     super::assert_landed_at_fountain(&mut s, hero, fountain);
     s.observe(hero).item("item_moon_shard").has.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: carried and consumed Moon Shard night vision stack to +600 (1400) instead of taking the unique +400 max (1200) (live Dota 7029: 1300u foe fogged; dotaoss: visible=true)"]
+fn moon_shard_carried_and_consumed_night_vision_do_not_stack() {
+    // Mars base night vision = 800. Carried Moon Shard (+400) + Consumed Moon Shard (+200):
+    // Live Dota 7.42a build 7029 uses unique night vision max -> 800 + 400 = 1200 (1100u visible,
+    // 1300u fogged). `dotaoss` adds both -> 1400 (1300u visible).
+    let (mut s, [mars, near_foe, far_foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_moon_shard")
+            .item("item_moon_shard"),
+        Seat::dire(HeroId::PUDGE).level(1).east(1100),
+        Seat::dire(HeroId::LION).level(1).east(1300),
+    ])
+    .all_vision(false)
+    .night()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    // Consume one Moon Shard while keeping the second carried in inventory.
+    s.hero(mars)
+        .use_item_on("item_moon_shard", mars)
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(mars).item("item_moon_shard").has.assert_true();
+    // Control: 1100u is inside 1200 night vision and visible.
+    s.observe_visible(mars, near_foe).assert_true();
+    // 1300u is outside 1200 night vision and must remain fogged.
+    s.observe_visible(mars, far_foe).assert_false();
+}
+
+#[test]
+fn moon_shard_consumed_as_not_inherited_by_manta_illusions() {
+    // Live Dota 7.42a build 7029: Manta illusions inherit carried Moon Shard AS (+140) but do NOT
+    // gain the +60 attack speed from a consumed Moon Shard (compare illusion damage against control).
+    let (mut s, [mars_con, mars_ctrl, foe_con, foe_ctrl]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_moon_shard")
+            .item(ItemId::MANTA),
+        Seat::rad(HeroId::MARS)
+            .level(1)
+            .offset(0, 500)
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(220)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .offset(220, 500)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(mars_con)
+        .use_item_on("item_moon_shard", mars_con)
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(mars_con).use_item("item_manta").until_cast();
+    s.hero(mars_ctrl).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+
+    let ill_con = s.illusion(mars_con, 0);
+    let ill_ctrl = s.illusion(mars_ctrl, 0);
+    let ill_con_drop = s.illusion(mars_con, 1);
+    let ill_ctrl_drop = s.illusion(mars_ctrl, 1);
+    s.hero(mars_con).destroy(ill_con_drop);
+    s.hero(mars_ctrl).destroy(ill_ctrl_drop);
+    s.unit(ill_con).hold();
+    s.unit(ill_ctrl).hold();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.unit(ill_con).attack(foe_con).until_hit_on(foe_con);
+    s.unit(ill_ctrl).attack(foe_ctrl).until_hit_on(foe_ctrl);
+    s.advance(5.s());
+    s.unit(ill_con).stop();
+    s.unit(ill_ctrl).stop();
+
+    // Without consumed +60 AS, Mars L1 + Manta (+46 AGI, +10 AS -> ~159 AS, BAT 1.8 -> 1.13s/hit)
+    // lands 5..=6 hits from first landed hit in 5s (~90..135 dmg); with +60 AS (219 AS -> 0.82s/hit)
+    // it would land 7..=8 (~145..185).
+    s.observe_damage_since(m, foe_ctrl)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control Manta illusion without consumed MS",
+            80..=135,
+        ));
+    s.observe_damage_since(m, foe_con)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Consumed MS Manta illusion matches bare control (no +60 AS)",
+            80..=135,
+        ));
 }

@@ -281,3 +281,68 @@ fn tpscroll_own_recent_tp_to_the_same_tower_adds_the_2s_multi_tp_penalty() {
 fn tpscroll_is_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_tpscroll", true);
 }
+
+#[test]
+fn tpscroll_fountain_is_exempt_from_multi_tp_penalty_and_cancel_spends_charge() {
+    // Two allied heroes teleporting to their Fountain both complete in the base 3.0s channel
+    // (no +2.0s multi-TP penalty), and canceling a TP Scroll mid-channel still spends the charge.
+    let (mut s, [h1, h2, _]) = TestServer::arena([
+        Seat::rad(HeroId::MARS).item("item_tpscroll"),
+        Seat::rad(HeroId::SVEN).east(120).item("item_tpscroll"),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+
+    let home = s.fountain_pos(Team::Radiant);
+    s.hero(h1).refresh_hero(true, true);
+    s.hero(h2).refresh_hero(true, true);
+    s.hero(h1).use_item_on("item_tpscroll", home);
+    s.advance(300.ms());
+    s.hero(h2).use_item_on("item_tpscroll", home);
+    // 2.6s after h2 starts: h2 is still channeling; 0.7s later (3.3s total, < 5.0s penalty): landed!
+    s.advance(2.6.s());
+    s.observe(h2).pos.assert_within(
+        dotaoss_testkit::arena_east(120),
+        Interval::data("h2 still channeling at +2.6s", fixed!(0)..=fixed!(20)),
+    );
+    s.advance(700.ms());
+    s.observe(h2).pos.assert_within(
+        home,
+        Interval::data(
+            "2nd hero Fountain TP finishes in 3.0s with no +2s penalty",
+            fixed!(0)..=fixed!(900),
+        ),
+    );
+
+    // Canceling a TP Scroll mid-channel still spends its 75 mana and puts TP on 80s CD.
+    // Wait for Fountain aura linger to wear off before measuring exact 75 mana cost.
+    // Give two TP Scroll charges so one remains after cancel to read its 80s CD.
+    s.hero(h1)
+        .at(ARENA_WEST)
+        .item("item_tpscroll")
+        .item("item_tpscroll")
+        .refresh_hero(true, true);
+    s.advance(3.5.s());
+    s.hero(h1).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(h1).use_item_on("item_tpscroll", home);
+    s.advance(500.ms());
+    s.hero(h1).stop();
+    s.advance(200.ms());
+    s.observe(h1).mana.assert_in(Interval::data(
+        "canceled TP still spends 75 mana from 327",
+        251..=256,
+    ));
+    s.observe(h1)
+        .item("item_tpscroll")
+        .cooldown
+        .assert_in(Interval::data(
+            "canceled TP still starts 80s CD",
+            78.5.s()..=80.0.s(),
+        ));
+    s.observe(h1).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("canceled TP stays at ARENA_WEST", fixed!(0)..=fixed!(20)),
+    );
+}

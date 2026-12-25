@@ -242,3 +242,34 @@ fn mask_of_madness_ignore_channel_tp_enemy_dispel_silence_mute_and_mana_gate() {
         ),
     );
 }
+
+#[test]
+fn mask_of_madness_berserk_persists_when_item_dropped() {
+    // Live Dota 7.42a build 7029: dropping Mask of Madness on the ground after activating Berserk
+    // leaves the 6s Berserk buff and self-silence intact.
+    let (mut s, [sven, _foe]) = TestServer::arena([
+        Seat::rad(Hero::SVEN)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_mask_of_madness"),
+        Seat::dire(Hero::LION).east(800),
+    ])
+    .passive()
+    .build();
+    s.hero(sven).use_item("item_mask_of_madness").until_cast();
+    s.advance(100.ms());
+    s.observe(sven)
+        .has_effect(Ef::MASK_OF_MADNESS_BERSERK)
+        .assert_true();
+
+    s.hero(sven).drop_item("item_mask_of_madness", ARENA_WEST);
+    s.advance(400.ms());
+    s.observe(sven)
+        .item("item_mask_of_madness")
+        .has
+        .assert_false();
+    s.observe(sven)
+        .has_effect(Ef::MASK_OF_MADNESS_BERSERK)
+        .assert_true();
+    s.observe(sven).silenced.assert_true();
+}

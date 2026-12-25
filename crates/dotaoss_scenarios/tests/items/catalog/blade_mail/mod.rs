@@ -245,3 +245,76 @@ fn blade_mail_active_vs_bkb_attacker_and_backpack_cd() {
         .by_item("item_blade_mail")
         .assert_eq(0);
 }
+
+#[test]
+#[ignore = "pv3 RED: dropping or backpacking Blade Mail mid-buff keeps reflecting active damage (live act 0 reflected; dotaoss 170)"]
+fn blade_mail_active_stops_reflecting_when_dropped_or_backpacked() {
+    let (mut s, [axe_kept, axe_drop, axe_bp, lion]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_blade_mail")
+            .item("item_heart"),
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .at(arena_offset(0, 140))
+            .item("item_blade_mail")
+            .item("item_heart"),
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .at(arena_offset(0, -140))
+            .item("item_blade_mail")
+            .item("item_heart"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .at(arena_east(260))
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(axe_kept).use_item("item_blade_mail").until_cast();
+    s.hero(axe_drop).use_item("item_blade_mail").until_cast();
+    s.hero(axe_bp).use_item("item_blade_mail").until_cast();
+    s.advance(100.ms());
+
+    // Drop on axe_drop and backpack on axe_bp while BLADE_MAIL_REFLECT is still active.
+    s.hero(axe_drop)
+        .drop_item("item_blade_mail", arena_offset(-40, 140));
+    s.hero(axe_bp)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
+    s.advance(100.ms());
+
+    // Control: keeping Blade Mail reflects 85% of 200 Pure damage (170).
+    let m_kept = s.checkpoint();
+    s.hero(lion)
+        .hit(axe_kept, 200, dotaoss_proto::DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m_kept, lion)
+        .by_item("item_blade_mail")
+        .assert_eq(170);
+
+    // Live Dota 7029: modifier_item_blade_mail_reflect stays, yet dropping or backpacking stops reflection (0).
+    s.observe(axe_drop)
+        .has_effect(Ef::BLADE_MAIL_REFLECT)
+        .assert_true();
+    let m_drop = s.checkpoint();
+    s.hero(lion)
+        .hit(axe_drop, 200, dotaoss_proto::DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m_drop, lion)
+        .by_item("item_blade_mail")
+        .assert_eq(0);
+
+    s.observe(axe_bp)
+        .has_effect(Ef::BLADE_MAIL_REFLECT)
+        .assert_true();
+    let m_bp = s.checkpoint();
+    s.hero(lion)
+        .hit(axe_bp, 200, dotaoss_proto::DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m_bp, lion)
+        .by_item("item_blade_mail")
+        .assert_eq(0);
+}

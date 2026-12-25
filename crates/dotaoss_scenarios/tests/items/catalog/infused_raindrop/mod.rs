@@ -435,3 +435,77 @@ fn infused_raindrop_blocks_before_pipe_barrier_and_spends_a_charge() {
         .charges
         .assert_eq(5);
 }
+
+/// Live Dota 7029: Infused Raindrop checks `min_damage = 75` AFTER spell amplification:
+/// - Centaur R1 Hoof Stomp (70 base) + Kaya (+6% amp -> 74.2 < 75): does NOT trigger Raindrop.
+/// - Centaur R1 Hoof Stomp (70 base) + Kaya & Sange (+10% amp -> 77.0 >= 75): DOES trigger Raindrop!
+#[test]
+fn infused_raindrop_threshold_includes_spell_amp() {
+    let (mut s, [pudge, centaur]) = TestServer::arena([
+        Seat::rad(Hero::PUDGE)
+            .level(1)
+            .item("item_infused_raindrop")
+            .item("item_heart"),
+        Seat::dire(Hero::CENTAUR)
+            .east(150)
+            .level(3)
+            .learn(Ab::HOOF_STOMP, 1)
+            .item("item_kaya"),
+    ])
+    .passive()
+    .build();
+
+    // 1. 70 * 1.06 (Kaya +6%) = 74.2 < 75: does NOT trigger Raindrop (charges stay 6)!
+    let m1 = s.checkpoint();
+    s.hero(centaur).cast(Ab::HOOF_STOMP).until_cast();
+    s.advance(700.ms());
+    s.observe(pudge)
+        .item("item_infused_raindrop")
+        .charges
+        .assert_eq(6);
+    s.observe_damage_since(m1, pudge)
+        .by_ability(Ab::HOOF_STOMP)
+        .assert_in(Interval::data(
+            "70 * 1.06 * 0.73 = 54.17 unblocked magical damage",
+            53..=56,
+        ));
+
+    // 2. Replace Kaya (+6%) with Kaya & Sange (+10% -> 70 * 1.10 = 77 >= 75): triggers Raindrop!
+    s.advance(2.5.s());
+    s.hero(centaur)
+        .backpack("item_kaya", 0)
+        .item("item_kaya_and_sange")
+        .refresh_hero(true, true);
+    let m2 = s.checkpoint();
+    s.hero(centaur).cast(Ab::HOOF_STOMP).until_cast();
+    s.advance(700.ms());
+    s.observe(pudge)
+        .item("item_infused_raindrop")
+        .charges
+        .assert_eq(5);
+    s.observe_damage_since(m2, pudge)
+        .by_ability(Ab::HOOF_STOMP)
+        .assert_eq(0);
+}
+
+/// Live Dota 7029: Infused Raindrop ignores Magical self-damage (Centaur Warrunner Double Edge).
+#[test]
+fn infused_raindrop_ignores_centaur_double_edge_self_damage() {
+    let (mut s, [centaur, foe]) = TestServer::arena([
+        Seat::rad(Hero::CENTAUR)
+            .level(7)
+            .learn(Ab::DOUBLE_EDGE, 4)
+            .item("item_infused_raindrop")
+            .item("item_heart"),
+        Seat::dire(Hero::AXE).east(150).item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(centaur).cast_on(Ab::DOUBLE_EDGE, foe).until_cast();
+    s.advance(200.ms());
+    s.observe(centaur)
+        .item("item_infused_raindrop")
+        .charges
+        .assert_eq(6);
+}

@@ -154,3 +154,32 @@ fn blades_of_attack_status_immunity_foreign_mute_and_illusion_no_inheritance() {
         .assert_true();
     s.observe(ally).attack_damage.assert_eq(51);
 }
+
+/// Blades of Attack (+9 raw damage) is apportioned by Divided We Stand R1 (50% penalty -> +5 dmg
+/// on main and clone: L10 Meepo 72 -> 77) and auto-combines with Boots and Chainmail into Phase Boots.
+#[test]
+fn blades_of_attack_meepo_apportionment_and_phase_boots_combine() {
+    let (mut s, [meepo, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(10)
+            .learn(dotaoss_proto::AbilityId::DIVIDED_WE_STAND, 1),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+    let clone = s.summoned(
+        meepo,
+        dotaoss_proto::AbilityId::DIVIDED_WE_STAND,
+        "npc_dota_hero_meepo",
+        0,
+    );
+    s.advance(100.ms());
+    s.hero(meepo).item("item_blades_of_attack");
+    s.advance(100.ms());
+    s.observe(meepo).attack_damage.assert_eq(77);
+    s.observe(clone).attack_damage.assert_eq(77);
+
+    s.hero(meepo).item("item_boots").item("item_chainmail");
+    s.advance(100.ms());
+    s.observe(meepo).item("item_phase_boots").has.assert_true();
+}

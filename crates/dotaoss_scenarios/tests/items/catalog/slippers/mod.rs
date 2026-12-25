@@ -115,3 +115,34 @@ fn slippers_stacking_backpack_drop_mute_break_and_manta_illusion() {
     s.observe(sniper).armor.assert_eq(Fixed::from_ratio(53, 6));
     s.observe(sniper).attack_damage.assert_eq(69);
 }
+
+#[test]
+fn slippers_combines_into_wraith_band_and_orb_of_corrosion() {
+    // 1. Slippers of Agility + Circlet + Wraith Band Recipe -> Wraith Band.
+    // 2. 2x Slippers of Agility + Orb of Frost + Blight Stone -> Orb of Corrosion (0-cost recipe).
+    let (mut s, [sniper, mars, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SNIPER)
+            .level(1)
+            .item("item_slippers")
+            .item("item_circlet")
+            .item("item_recipe_wraith_band"),
+        Seat::rad(HeroId::MARS)
+            .level(1)
+            .offset(0, -250)
+            .item("item_slippers")
+            .item("item_slippers")
+            .item("item_orb_of_frost")
+            .item("item_blight_stone"),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.observe(sniper).item("item_wraith_band").has.assert_true();
+    s.observe(sniper).item("item_slippers").has.assert_false();
+    s.observe(mars)
+        .item("item_orb_of_corrosion")
+        .has
+        .assert_true();
+    s.observe(mars).item("item_slippers").has.assert_false();
+}

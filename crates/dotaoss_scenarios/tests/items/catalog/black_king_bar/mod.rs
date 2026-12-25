@@ -375,3 +375,28 @@ fn black_king_bar_fresh_copy_inherits_hero_cooldown_and_duration_tier() {
     s.advance(1.0.s());
     s.observe(pudge).debuff_immune.assert_false();
 }
+
+#[test]
+fn black_king_bar_attaches_dormant_orchid_that_silences_after_expiry() {
+    // Positive control: while BKB is active, Orchid Malevolence does not silence Pudge.
+    // Failing contract: Orchid cast 1.5s before BKB expires attaches dormantly on live Dota 7029
+    // and silences Pudge as soon as BKB ends (silenced at +1.8s), whereas check whether dotaoss
+    // drops it on impact.
+    let (mut s, [pudge, lina]) = arena_passive([
+        Seat::rad(Hero::PUDGE).item("item_black_king_bar"),
+        Seat::dire(Hero::LINA).east(300).item("item_orchid"),
+    ]);
+
+    s.hero(pudge).use_item("item_black_king_bar").until_cast();
+    s.advance(7.5.s());
+    s.observe(pudge).debuff_immune.assert_true();
+    s.hero(lina).use_item_on("item_orchid", pudge).until_cast();
+    s.advance(200.ms());
+    // Control: still unsilenced while BKB holds.
+    s.observe(pudge).silenced.assert_false();
+
+    // Advance past BKB's 9.0s expiry (+1.8s -> 9.5s elapsed, ~3.0s left on 5.0s Orchid).
+    s.advance(1.8.s());
+    s.observe(pudge).debuff_immune.assert_false();
+    s.observe(pudge).silenced.assert_true();
+}

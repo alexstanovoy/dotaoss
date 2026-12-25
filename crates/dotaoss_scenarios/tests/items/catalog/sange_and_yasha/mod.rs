@@ -156,3 +156,59 @@ fn sange_and_yasha_mute_break_backpack_and_manta_illusion() {
         .move_speed
         .assert_eq(Fixed::from_ratio(693, 2));
 }
+
+#[test]
+fn sange_and_yasha_amplifies_lifesteal_and_does_not_stack_status_resist_with_sange() {
+    let (mut s, [es, ctrl, foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER).level(1).items([
+            "item_sange_and_yasha",
+            "item_sange",
+            "item_rapier",
+            "item_lifesteal",
+        ]),
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .east(120)
+            .items(["item_rapier", "item_lifesteal"]),
+        Seat::dire(HeroId::SVEN)
+            .level(7)
+            .east(350)
+            .skills(&[(Ab::STORM_BOLT, 4)])
+            .items(["item_heart", "item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    // 1. S&Y (+20% restoration amp) + Morbid Mask (18% attack lifesteal) vs bare Morbid Mask:
+    //    Check whether S&Y amplifies attack lifesteal by +20% (and Sange does NOT stack with S&Y!).
+    s.hero(ctrl).set_vitals(Some(200), None);
+    let ctrl_hp0 = s.observe(ctrl).hp;
+    s.hero(ctrl).attack(foe).until_hit_on(foe);
+    s.hero(ctrl).hold();
+    s.advance(100.ms());
+    // L1 ES + Rapier = 406 avg dmg vs L7 Sven (6.3 armor -> 0.725x) = ~294 dmg -> 18% LS = ~53 HP.
+    (s.observe(ctrl).hp - ctrl_hp0).assert_in(Interval::data(
+        "Control Morbid Mask 18% lifesteal (~56 HP)",
+        48..=62,
+    ));
+
+    s.hero(es).set_vitals(Some(200), None);
+    let es_hp0 = s.observe(es).hp;
+    s.hero(es).attack(foe).until_hit_on(foe);
+    s.hero(es).hold();
+    s.advance(100.ms());
+    // ES + S&Y (+16 STR) + Sange (+16 STR) + Rapier = 438 avg dmg * 0.725 = ~318 dmg;
+    // 18% LS = 57.2, * 1.20 S&Y restoration amp = ~68.6 HP!
+    (s.observe(es).hp - es_hp0).assert_in(Interval::data(
+        "S&Y + Sange + Morbid Mask lifesteal (~80 HP)",
+        74..=86,
+    ));
+
+    // 2. S&Y (16% SR) + Sange (12% SR) do NOT stack status resistance (stays 16%, NOT 26.08%):
+    //    Storm Bolt 1.75s * 0.84 = 1.47s (at 1.38s STILL stunned; with stacked 26% would end at 1.29s!).
+    s.hero(foe).cast_on(Ab::STORM_BOLT, es).until_damage_on(es);
+    s.advance(1.38.s());
+    s.observe(es).stunned.assert_true();
+    s.advance(200.ms());
+    s.observe(es).stunned.assert_false();
+}

@@ -271,3 +271,64 @@ fn bloodstone_ordered_mid_tp_scroll_does_not_cancel_teleport() {
         .has_effect(Ef::BLOODSTONE_ACTIVE)
         .assert_true();
 }
+
+#[test]
+fn bloodstone_heals_from_physical_spell_creep_20pct_and_survives_basic_dispel() {
+    // Live Dota 7029:
+    // 1. Bloodstone spell lifesteal works on Physical spell damage (Bristleback Quill Spray).
+    // 2. Against non-hero creeps, spell lifesteal uses the 20% creep factor (20% * 20% = 4% passive).
+    // 3. Active Bloodpact (`modifier_item_bloodstone_active`) survives Basic Dispel (Nullifier).
+    let (mut s, [bb, lina, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(7)
+            .learn(Ab::QUILL_SPRAY, 4)
+            .item("item_bloodstone"),
+        Seat::rad(HeroId::LINA)
+            .east(900)
+            .level(7)
+            .learn(Ab::DRAGON_SLAVE, 4)
+            .item("item_bloodstone"),
+        Seat::dire(HeroId::PUDGE)
+            .east(200)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    // 1. Physical spell (Quill Spray R4 = 85 raw * 1.08 Bloodstone aura = 91.8 -> ~85 post-armor
+    //    on 1.33-armor L1 Pudge): Active Bloodpact (70%) heals ~60 HP from physical spell damage!
+    s.hero(bb).use_item("item_bloodstone").until_cast();
+    s.set_hp(bb, 300);
+    let bb_hp0 = s.observe(bb).hp;
+    s.hero(bb).cast(Ab::QUILL_SPRAY).until_cast();
+    s.advance(200.ms());
+    (s.observe(bb).hp - bb_hp0).assert_in(Interval::data(
+        "Bloodpact 70% spell lifesteal on Physical Quill Spray (~60 HP + regen)",
+        54..=68,
+    ));
+
+    // 2. Nullifier Basic Dispel does NOT remove active Bloodpact.
+    s.hero(foe).item("item_nullifier");
+    s.advance(100.ms());
+    s.hero(foe).use_item_on("item_nullifier", bb).until_cast();
+    s.advance(500.ms());
+    s.observe(bb)
+        .has_effect(Ef::BLOODSTONE_ACTIVE)
+        .assert_true();
+
+    // 3. Creep 20% factor: Lina Dragon Slave R4 (320 * 1.08 = 345.6) on 0%-MR melee creep heals
+    //    345.6 * 0.20 * 0.20 = ~13.8 HP passive!
+    let creep = s.spawn_demo_melee_creep(lina, Team::Dire, arena_east(1150));
+    s.unit(creep).hold();
+    s.set_hp(lina, 200);
+    s.advance(100.ms());
+    let lina_hp0 = s.observe(lina).hp;
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(1150))
+        .until_cast();
+    s.advance(400.ms());
+    (s.observe(lina).hp - lina_hp0).assert_in(Interval::data(
+        "Passive 20%*20%=4% spell lifesteal on creep Dragon Slave (~13.8 + regen)",
+        12..=18,
+    ));
+}

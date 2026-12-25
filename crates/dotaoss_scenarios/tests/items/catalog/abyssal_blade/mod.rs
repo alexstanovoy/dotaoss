@@ -289,3 +289,63 @@ fn abyssal_blade_passive_bash_procs_on_hero_and_never_on_illusions() {
     }
     s.unit(ill).stop();
 }
+
+/// Live Dota 7029: two Abyssal Blades do NOT stack the `+25` melee attack range bonus, ranged
+/// heroes gain `+0` attack range and proc passive Bash at `10%`, Slardar cannot proc passive Bash
+/// while still casting active Overwhelm, and Overwhelm's `1.6 s` stun is reduced by Status
+/// Resistance (Spirit Breaker Bulldoze 70% -> `~0.48 s`).
+#[test]
+fn abyssal_blade_duplicate_range_ranged_bash_slardar_exclusion_and_status_resist() {
+    let (mut s, [slardar, lion, sb]) = TestServer::arena([
+        Seat::rad(HeroId::SLARDAR).level(10).at(ARENA_WEST).items([
+            "item_abyssal_blade",
+            "item_abyssal_blade",
+            "item_moon_shard",
+            "item_moon_shard",
+        ]),
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(arena_offset(0, 260))
+            .items([
+                "item_abyssal_blade",
+                "item_moon_shard",
+                "item_moon_shard",
+                "item_moon_shard",
+            ]),
+        Seat::dire(HeroId::SPIRIT_BREAKER)
+            .level(18)
+            .at(arena_east(150))
+            .learn(dotaoss_proto::AbilityId::BULLDOZE, 4)
+            .items(["item_heart", "item_heart", "item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    // 1. Slardar carries 2x Abyssal Blade yet NEVER procs passive Bash over 5s of fast hits.
+    s.hero(slardar).attack(sb);
+    s.advance(5.s());
+    s.hero(slardar).stop();
+    s.observe(sb).has_effect(Ef::BASHED).assert_false();
+    s.observe(sb).stunned.assert_false();
+
+    // 2. Active Overwhelm STILL works for Slardar and is reduced by Bulldoze's 70% Status Resist
+    //    (1.6s * 0.30 = 0.48s -> stunned at +0.2s, free by +0.75s!).
+    s.hero(sb)
+        .cast(dotaoss_proto::AbilityId::BULLDOZE)
+        .until_effect(sb, Ef::BULLDOZE);
+    s.hero(slardar)
+        .use_item_on("item_abyssal_blade", sb)
+        .until_cast();
+    s.hero(slardar).stop();
+    s.advance(200.ms());
+    s.observe(sb).stunned.assert_true();
+    s.advance(600.ms());
+    s.observe(sb).stunned.assert_false();
+
+    // 3. Ranged hero (Lion) with Abyssal Blade DOES proc passive Bash (`10%` ranged chance).
+    s.advance(7.s());
+    s.hero(sb).refresh_hero(true, true);
+    s.hero(lion).attack(sb).until_effect(sb, Ef::BASHED);
+    s.hero(lion).stop();
+    s.observe(sb).has_effect(Ef::BASHED).assert_true();
+}

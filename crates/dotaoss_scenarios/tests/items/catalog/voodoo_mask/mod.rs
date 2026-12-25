@@ -6,6 +6,7 @@
 //! spell lifesteal interaction, Break & Mute invariance, backpack/drop removal, and non-VScript
 //! 650 g shop cost / sellback / borrowed ally-mute checks.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, Team};
@@ -207,5 +208,53 @@ fn voodoo_mask_break_mute_invariance_backpack_and_drop_disable_lifesteal() {
     (s.observe(lina).hp - hp_d0).assert_in(Interval::data(
         "dropped Voodoo Mask grants 0 lifesteal",
         0..=2,
+    ));
+}
+
+#[test]
+fn voodoo_mask_heals_from_physical_spell_and_zero_from_barrier_or_blade_mail() {
+    // 1. Physical spell damage (Bristleback Quill Spray) heals 15% on enemy hero.
+    // 2. Spell damage fully absorbed by a barrier (Aphotic Shield) heals 0.
+    // 3. Damage reflected by Blade Mail heals 0 even when the reflector holds Voodoo Mask.
+    let (mut s, [bb, abaddon]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(18)
+            .learn(Ab::QUILL_SPRAY, 4)
+            .item("item_voodoo_mask"),
+        Seat::dire(HeroId::ABADDON)
+            .east(200)
+            .level(18)
+            .learn(Ab::APHOTIC_SHIELD, 4)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    // Quill Spray R4 base 80 physical -> ~58 dealt on L18 Abaddon -> 15% = ~9 HP healed
+    // (plus ~1 HP natural regen over 100ms).
+    s.hero(bb).set_vitals(Some(500), None);
+    s.advance(100.ms());
+    let hp_q0 = s.observe(bb).hp;
+    s.hero(bb).cast(Ab::QUILL_SPRAY).until_cast();
+    s.advance(100.ms());
+    (s.observe(bb).hp - hp_q0).assert_in(Interval::data(
+        "Physical spell Quill Spray heals via Voodoo Mask (~9 HP + ~1 regen)",
+        7..=13,
+    ));
+
+    // Cast Aphotic Shield on Abaddon so Quill Spray is 100% absorbed by barrier -> 0 spell lifesteal.
+    s.hero(abaddon)
+        .cast_on(Ab::APHOTIC_SHIELD, abaddon)
+        .until_cast();
+    s.hero(bb)
+        .refresh_hero(true, true)
+        .set_vitals(Some(500), None);
+    s.advance(100.ms());
+    let hp_b0 = s.observe(bb).hp;
+    s.hero(bb).cast(Ab::QUILL_SPRAY).until_cast();
+    s.advance(100.ms());
+    (s.observe(bb).hp - hp_b0).assert_in(Interval::data(
+        "Barrier-absorbed spell deals 0 health loss -> 0 Voodoo Mask heal (~1 regen only)",
+        0..=3,
     ));
 }

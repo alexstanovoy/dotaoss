@@ -6,6 +6,7 @@
 //! VScript exporter gap on `OrderIr::UseItemPoint` for `DOTA_UNIT_TARGET_TREE` items) +
 //! unpurchasable/unsellable checks; Tempest Double does not clone it.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemSlot};

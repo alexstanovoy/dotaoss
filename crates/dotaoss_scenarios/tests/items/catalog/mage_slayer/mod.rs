@@ -3,6 +3,7 @@
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, ItemSlot};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 #[test]
@@ -406,4 +407,99 @@ fn mage_slayer_dot_applies_armor_to_exact_17_5_beat_not_prerounded_18() {
     s.observe_damage_since(m_dot, lion)
         .by_item("item_mage_slayer")
         .assert_eq(84);
+}
+
+/// Mage Slayer + Kaya spell amp stacking (additive), BKB suppression of -40% spell amp cut,
+/// Dagon item spell damage cut, +2.5 MP/s regen (and illusion inheritance), and S&Y Status
+/// Resistance shortening Mage Slayer debuff duration.
+#[test]
+fn mage_slayer_kaya_bkb_dagon_regen_illusion_and_status_resist() {
+    let (mut s, [es, bane, lion]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .item("item_mage_slayer")
+            .item(ItemId::MANTA)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::BANE)
+            .level(7)
+            .east(120)
+            .skills(&[(Ab::BRAIN_SAP, 4)])
+            .item("item_kaya")
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::LION)
+            .level(7)
+            .offset(0, 140)
+            .item("item_dagon")
+            .item("item_sange_and_yasha"),
+    ])
+    .passive()
+    .build();
+
+    // 1. Clean Kaya (+6%) Brain Sap = 300 * 1.06 = 318 Pure.
+    let m0 = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, es).until_damage_on(es);
+    s.observe_damage_since(m0, es)
+        .by_ability(Ab::BRAIN_SAP)
+        .assert_eq(318);
+
+    // 2. Mage Slayer (-40%) + Kaya (+6%): additive 300 * 0.66 = 198 Pure.
+    s.hero(bane).refresh_hero(true, true);
+    s.hero(es).attack(bane).until_hit().hold();
+    let m1 = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, es).until_damage_on(es);
+    s.observe_damage_since(m1, es)
+        .by_ability(Ab::BRAIN_SAP)
+        .assert_eq(198);
+
+    // 3. BKB active on debuffed Bane suppresses -40% spell amp cut (318 Pure).
+    s.hero(bane).refresh_hero(true, true);
+    s.hero(bane).use_item("item_black_king_bar").until_cast();
+    s.hero(es).attack(bane).until_hit().hold();
+    s.observe(bane)
+        .has_effect(Ef::MAGE_SLAYER_DEBUFF)
+        .assert_true();
+    let m_bkb = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, es).until_damage_on(es);
+    s.observe_damage_since(m_bkb, es)
+        .by_ability(Ab::BRAIN_SAP)
+        .assert_eq(318);
+
+    // 4. Dagon 1 (400 Magical) on ES with Mage Slayer (+18% MR) + Manta (+10 INT = +1% MR):
+    //    clean = 235; under Mage Slayer (-40%) = 141. S&Y 16% SR shortens 3.0s debuff to 2.52s.
+    s.hero(es).refresh_hero(false, true);
+    let md0 = s.checkpoint();
+    s.hero(lion)
+        .use_item_on("item_dagon", es)
+        .until_damage_on(es);
+    s.observe_damage_since(md0, es)
+        .by_item("item_dagon")
+        .assert_eq(235);
+
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(es).attack(lion).until_hit().hold();
+    let md1 = s.checkpoint();
+    s.hero(lion)
+        .use_item_on("item_dagon", es)
+        .until_damage_on(es);
+    s.observe_damage_since(md1, es)
+        .by_item("item_dagon")
+        .assert_eq(141);
+    s.advance(2.3.s());
+    s.observe(lion)
+        .has_effect(Ef::MAGE_SLAYER_DEBUFF)
+        .assert_true();
+    s.advance(500.ms());
+    s.observe(lion)
+        .has_effect(Ef::MAGE_SLAYER_DEBUFF)
+        .assert_false();
+
+    // 5. Passive +2.5 MP/s regen on ES & Manta illusion (base 1.60 + 2.5 = 4.10 MP/s -> +41 in 10s).
+    s.hero(es).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let ill0 = s.illusion(es, 0);
+    s.set_mana(es, 50);
+    s.set_mana(ill0, 50);
+    s.advance(10.s());
+    s.observe(es).mana.assert_eq(91);
+    s.observe(ill0).mana.assert_eq(91);
 }

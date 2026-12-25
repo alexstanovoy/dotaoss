@@ -11,6 +11,7 @@
 //! duration, `1200` radius, `affected_by_aoe_increase = 1`): `100%` block of `70 + 2.0%` caster
 //! max HP (tracks live max HP, `-25` vs ranged heroes, skips creeps, `add_nostack_debuff = 1`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, Fixed, HeroId, Target, Team};
@@ -297,6 +298,80 @@ fn crimson_guard_nostack_lockout_ends_a_second_before_the_cooldown() {
         .assert_false();
     s.advance(7.0.s());
     s.observe(lion)
+        .has_effect(Ef::CRIMSON_GUARD_NOSTACK)
+        .assert_false();
+}
+
+/// Live Dota 7029: Crimson Guard's +2 armor aura (`modifier_item_buckler_effect`) is not
+/// overwritten by a weaker Buckler (+1 armor aura) carried at the same time — allied L1 Lina
+/// stays at 5.5 armor (3.5 + 2.0) rather than dropping to 4.5 (3.5 + 1.0).
+#[test]
+#[ignore = "pv3 RED: Crimson Guard +2 armor aura shares EffectId::BUCKLER_EFFECT with Buckler +1 without max-strength ordering (live Dota 7029 allied Lina armor with both equipped: 5.5; dotaoss: 4.5)"]
+fn crimson_guard_aura_is_not_overwritten_by_weaker_buckler_aura() {
+    let (mut s, [carrier, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).item("item_crimson_guard"),
+        Seat::rad(HeroId::LINA).east(200),
+        Seat::dire(HeroId::SVEN).east(1000),
+    ])
+    .passive()
+    .build();
+    s.advance(0.6.s());
+    // Control: Crimson Guard alone gives allied L1 Lina 3.5 + 2.0 = 5.5 armor in both engines.
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(11, 2));
+
+    // Equipping Buckler (+1 armor aura) must NOT overwrite Crimson Guard's stronger +2 armor aura.
+    s.hero(carrier).item("item_buckler");
+    s.advance(0.6.s());
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(11, 2));
+}
+
+/// Live Dota 7029: Crimson Guard aura (+2 armor) stacks with Vladmir's Offering (+1), active Guard
+/// blocks lane creep attacks to 0 and breaks Shadow Blade invisibility, and Octarine Core shortens
+/// `CRIMSON_GUARD_NOSTACK` to 31 s (32 s CD - 1 s).
+#[test]
+fn crimson_guard_aura_stacking_creep_block_octarine_nostack_and_shadow_blade() {
+    let (mut s, [carrier, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).items([
+            "item_crimson_guard",
+            "item_octarine_core",
+            "item_invis_sword",
+        ]),
+        Seat::rad(HeroId::LINA).east(200),
+        Seat::dire(HeroId::SVEN).east(1000),
+    ])
+    .passive()
+    .build();
+    let dir_creep = s.spawn_demo_melee_creep(carrier, Team::Dire, arena_east(-110));
+    s.unit(dir_creep).hold();
+    s.advance(0.6.s());
+
+    // L1 Lina base armor = 3.5 + 2.0 Crimson Guard aura = 5.5; adding Vladmir's (+1 in 7.42a) stacks -> 6.5!
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(11, 2));
+    s.hero(carrier).item("item_vladmir");
+    s.advance(0.6.s());
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(13, 2));
+
+    // Using Crimson Guard breaks Shadow Blade invisibility, blocks lane creep attack to 0,
+    // and with Octarine Core (20% CDR -> 32 s CD) NOSTACK lasts 31 s (on at 30.2 s, off at 31.6 s).
+    s.hero(carrier).use_item("item_invis_sword").until_cast();
+    s.advance(0.5.s());
+    s.observe(carrier).invisible.assert_true();
+    s.hero(carrier).use_item("item_crimson_guard").until_cast();
+    s.advance(0.1.s());
+    s.observe(carrier).invisible.assert_false();
+
+    let mc = s.checkpoint();
+    s.unit(dir_creep).attack(carrier);
+    s.advance(2.0.s());
+    s.unit(dir_creep).hold();
+    s.observe_damage_since(mc, carrier).by_attack().assert_eq(0);
+
+    s.advance(28.0.s());
+    s.observe(carrier)
+        .has_effect(Ef::CRIMSON_GUARD_NOSTACK)
+        .assert_true();
+    s.advance(1.8.s());
+    s.observe(carrier)
         .has_effect(Ef::CRIMSON_GUARD_NOSTACK)
         .assert_false();
 }

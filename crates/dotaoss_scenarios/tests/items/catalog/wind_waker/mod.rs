@@ -8,7 +8,6 @@
 //! debuffs), and enemy (invulnerable, basic-dispels buffs, cancels TP Scroll, deals 50 magical
 //! drop damage on landing), Linken's Sphere & BKB blocks, Silence vs Mute, standalone recipe,
 //! and non-VScript 6800 g Secret Shop Mystic Staff / lock / disassemble / sellback checks.
-
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, Team};
@@ -262,4 +261,85 @@ fn wind_waker_standalone_recipe_is_non_activatable() {
     s.hero(lina)
         .try_use_item("item_recipe_wind_waker")
         .expect_any_rejected();
+}
+
+/// Wind Waker interactions:
+/// 1. Enemy cyclone duration (2.5 s) is unaffected by Status Resistance (Bulldoze 60% SR), and
+///    Kaya & Sange (+10% spell amp) amplifies the 50 magical drop damage to 40 vs Spirit Breaker.
+/// 2. Lotus Orb reflects Wind Waker onto the caster as an immovable enemy cyclone and deals 33
+///    reflected magical drop damage on landing.
+/// 3. Self-cast cyclone still moves at 300 u/s even while Silver Edge caps hero move speed at 200.
+#[test]
+fn wind_waker_status_resistance_kaya_lotus_and_silver_edge_move_speed() {
+    let (mut s, [lina, sb, am]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .item("item_wind_waker")
+            .item("item_kaya_and_sange"),
+        Seat::dire(HeroId::SPIRIT_BREAKER)
+            .east(350)
+            .level(10)
+            .learn(dotaoss_proto::AbilityId::BULLDOZE, 4)
+            .item("item_lotus_orb")
+            .item("item_heart"),
+        Seat::dire(HeroId::ANTIMAGE)
+            .offset(150, 180)
+            .item("item_silver_edge"),
+    ])
+    .passive()
+    .build();
+
+    // 1. Bulldoze (60% SR) does not shorten the 2.5 s cyclone; Kaya amps drop dmg to 40.
+    s.hero(sb)
+        .cast(dotaoss_proto::AbilityId::BULLDOZE)
+        .until_cast();
+    let m_sr = s.checkpoint();
+    s.hero(lina).use_item_on("item_wind_waker", sb).until_cast();
+    s.advance(1.8.s());
+    s.observe(sb).has_effect(Ef::WIND_WAKER).assert_true();
+    s.advance(1.0.s());
+    s.observe(sb).has_effect(Ef::WIND_WAKER).assert_false();
+    s.observe_damage_since(m_sr, sb)
+        .by_item("item_wind_waker")
+        .assert_eq(40);
+
+    // 2. Lotus Orb reflects Wind Waker onto Lina: immovable mid-cyclone, 33 drop dmg on landing.
+    s.hero(lina).refresh_hero(true, true);
+    s.hero(sb).use_item_on("item_lotus_orb", sb).until_cast();
+    let m_lot = s.checkpoint();
+    s.hero(lina).use_item_on("item_wind_waker", sb).until_cast();
+    s.advance(100.ms());
+    s.observe(lina).has_effect(Ef::WIND_WAKER).assert_true();
+    s.hero(lina).move_to(dotaoss_testkit::arena_offset(-400, 0));
+    s.advance(1.5.s());
+    s.observe(lina).has_effect(Ef::WIND_WAKER).assert_true();
+    s.observe(lina).pos.assert_within(
+        dotaoss_testkit::ARENA_WEST,
+        Interval::data("reflected enemy cyclone cannot move", fx(0)..=fx(25)),
+    );
+    s.advance(1.2.s());
+    s.observe(lina).has_effect(Ef::WIND_WAKER).assert_false();
+    s.observe_damage_since(m_lot, lina)
+        .by_item("item_wind_waker")
+        .assert_eq(33);
+
+    // 3. Silver Edge 200 MS cap does not restrict self-Wind Waker's 300 u/s tornado movement.
+    s.hero(lina)
+        .at(dotaoss_testkit::ARENA_WEST)
+        .stop()
+        .refresh_hero(true, true);
+    s.hero(am).use_item("item_silver_edge").until_cast();
+    s.advance(450.ms());
+    s.hero(am).attack(lina).until_hit_on(lina);
+    s.hero(am).stop();
+    s.observe(lina).move_speed.assert_eq(fx(200));
+    s.hero(lina)
+        .use_item_on("item_wind_waker", lina)
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(lina).move_to(dotaoss_testkit::arena_offset(-800, 0));
+    s.advance(1.5.s());
+    s.observe(lina).pos.assert_within(
+        dotaoss_testkit::arena_offset(-450, 0),
+        Interval::data("Wind Waker self-move under Silver Edge cap", fx(0)..=fx(30)),
+    );
 }

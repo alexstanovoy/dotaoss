@@ -435,3 +435,78 @@ fn magic_stick_ignores_enemy_item_casts() {
         .charges
         .assert_eq(0);
 }
+
+/// Live Dota 7.42a (`build 7029`): Lone Druid's Spirit Bear carrying a Magic Stick gains a charge
+/// when a visible enemy hero casts a spell within 1200u; `dotaoss` only checks `is_non_illusion_hero`,
+/// leaving Spirit Bear at 0 charges.
+#[test]
+#[ignore = "pv3 RED: Magic Stick carried by Lone Druid's Spirit Bear gains 0 charges in dotaoss: live grants 1 charge on a nearby enemy spell cast"]
+fn magic_stick_on_spirit_bear_gains_charges_from_nearby_enemy_casts() {
+    let (mut s, [druid, foe]) = arena_passive([
+        Seat::rad(Hero::LONE_DRUID).level(7),
+        Seat::dire(Hero::LINA)
+            .east(400)
+            .level(1)
+            .learn(Ab::DRAGON_SLAVE, 1),
+    ]);
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(80)).hold();
+    s.hero(druid)
+        .item("item_magic_stick")
+        .put_item("item_magic_stick", bear);
+    s.advance(300.ms());
+    s.hero(druid).item("item_magic_stick");
+    s.advance(100.ms());
+
+    enemy_cast_once(&mut s, foe, arena_east(800));
+    // Positive control: Lone Druid himself gains 1 charge in both engines.
+    s.observe(druid)
+        .item("item_magic_stick")
+        .charges
+        .assert_eq(1);
+    // Spirit Bear carrying Magic Stick also gains 1 charge on live Dota 7029.
+    s.observe(bear)
+        .item("item_magic_stick")
+        .charges
+        .assert_eq(1);
+}
+
+/// Live Dota 7.42a (`build 7029`): when carrying an older Magic Stick swapped into slot 1 and a
+/// newer Magic Wand swapped into slot 0, enemy spell casts charge the oldest acquired item
+/// (Stick = 2, Wand = 0), not the lowest slot index. `dotaoss` scans active slots 0..6 and
+/// charges slot 0 (Wand = 1, Stick = 1).
+#[test]
+#[ignore = "pv3 RED: Magic Stick charges lowest active slot instead of oldest acquired item: live charges older Stick in slot 1 (Stick=2, Wand=0), dotaoss charges newer Wand in slot 0 (Stick=1, Wand=1)"]
+fn magic_stick_charges_oldest_acquired_item_over_lower_slot() {
+    let (mut s, [holder, foe]) = arena_passive([
+        Seat::rad(Hero::PUDGE).item("item_magic_stick"),
+        Seat::dire(Hero::LINA)
+            .east(400)
+            .level(1)
+            .learn(Ab::DRAGON_SLAVE, 1),
+    ]);
+    // Positive control: Stick gains 1 charge on its own before Wand is added.
+    enemy_cast_once(&mut s, foe, arena_east(800));
+    s.observe(holder)
+        .item("item_magic_stick")
+        .charges
+        .assert_eq(1);
+
+    // Acquire newer Wand in slot 1, then directly swap slot 0 <-> slot 1 (no backpack).
+    s.hero(holder).item("item_magic_wand").move_item(
+        dotaoss_proto::ItemSlot::new(0).unwrap(),
+        dotaoss_proto::ItemSlot::new(1).unwrap(),
+    );
+    s.advance(100.ms());
+
+    enemy_cast_once(&mut s, foe, arena_east(800));
+    s.observe(holder)
+        .item("item_magic_stick")
+        .charges
+        .assert_eq(2);
+    s.observe(holder)
+        .item("item_magic_wand")
+        .charges
+        .assert_eq(0);
+}

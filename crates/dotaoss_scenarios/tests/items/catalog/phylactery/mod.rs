@@ -1,6 +1,5 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified parity tests for Phylactery
 //! (`item_phylactery`) and its paid recipe (`item_recipe_phylactery`).
-
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemSlot};
@@ -310,4 +309,62 @@ fn phylactery_exact_forty_percent_slow_and_bkb_block() {
         .has_effect(Ef::PHYLACTERY_SLOW)
         .assert_false();
     s.observe(foe).move_speed.assert_eq(Fixed::from_int(290));
+}
+
+#[test]
+fn phylactery_procs_on_bkb_piercing_single_target_spell() {
+    // When Beastmaster casts BKB-piercing Primal Roar on a Debuff-Immune (BKB) enemy hero,
+    // Phylactery still procs: it starts its 8.0s cooldown and places `modifier_item_phylactery_slow`
+    // on the target.
+    let (mut s, [bm, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BEASTMASTER)
+            .level(15)
+            .at(ARENA_WEST)
+            .learn(Ab::PRIMAL_ROAR, 3)
+            .item("item_phylactery"),
+        Seat::dire(HeroId::SVEN)
+            .level(15)
+            .at(arena_east(300))
+            .item("item_black_king_bar")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: Primal Roar on non-BKB Sven procs Phylactery (8s CD + slow).
+    s.hero(bm).cast_on(Ab::PRIMAL_ROAR, sven).until_cast();
+    s.advance(100.ms());
+    s.observe(sven)
+        .has_effect(Ef::PHYLACTERY_SLOW)
+        .assert_true();
+    s.observe(bm)
+        .item("item_phylactery")
+        .cooldown
+        .assert_in(Interval::data(
+            "Control: Phylactery 8s CD on non-BKB Primal Roar",
+            7.5.s()..=8.0.s(),
+        ));
+
+    // Wait for stun/slow to clear, refresh, activate Sven's BKB, and cast Primal Roar again:
+    // Phylactery still procs (8s CD + dormant slow debuff on BKB Sven).
+    s.advance(4.5.s());
+    s.hero(bm).refresh_hero(true, true);
+    s.hero(sven).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(sven).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.hero(bm).cast_on(Ab::PRIMAL_ROAR, sven).until_cast();
+    s.advance(150.ms());
+    s.observe(sven).debuff_immune.assert_true();
+    s.observe(sven)
+        .has_effect(Ef::PHYLACTERY_SLOW)
+        .assert_true();
+    s.observe(bm)
+        .item("item_phylactery")
+        .cooldown
+        .assert_in(Interval::data(
+            "Phylactery 8s CD on BKB-piercing Primal Roar",
+            7.5.s()..=8.0.s(),
+        ));
 }

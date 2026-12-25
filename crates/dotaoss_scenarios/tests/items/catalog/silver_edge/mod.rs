@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified parity tests for Silver Edge
 //! (`item_silver_edge`) and its paid recipe (`item_recipe_silver_edge`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, Team, Vec2};
@@ -354,4 +355,57 @@ fn silver_edge_fades_out_through_a_spell() {
     s.advance(500.ms());
     s.observe(ember).has_effect(Ef::FLAME_GUARD).assert_true();
     s.observe(ember).invisible.assert_true();
+}
+
+/// Silver Edge backstab Break and 200 MS cap are blocked by BKB, cap Dark Seer Surge Haste at
+/// 200 MS, and are shortened by Status Resistance (Sange & Yasha 16%: 5.0s -> 4.2s).
+#[test]
+fn silver_edge_bkb_blocks_break_caps_surge_haste_and_respects_status_resistance() {
+    let (mut s, [am, ds, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(10)
+            .at(ARENA_WEST)
+            .item("item_silver_edge"),
+        Seat::dire(HeroId::DARK_SEER)
+            .offset(150, 180)
+            .level(10)
+            .learn(Ab::SURGE, 4),
+        Seat::dire(HeroId::AXE)
+            .east(150)
+            .level(10)
+            .item("item_black_king_bar")
+            .item("item_sange_and_yasha")
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    // 1. BKB prevents Silver Edge Break and 200 MS cap.
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(am).use_item("item_silver_edge").until_cast();
+    s.advance(450.ms());
+    s.hero(am).attack(foe).until_hit_on(foe);
+    s.hero(am).stop();
+    s.observe(foe).broken.assert_false();
+    s.observe(foe)
+        .move_speed
+        .assert_ratio(693, 2, "BKB Axe keeps 346.5 MS (not capped at 200)");
+
+    // 2. After BKB ends: Silver Edge Break caps Surge Haste at 200 MS and SnY cuts 5.0s -> 4.2s.
+    s.advance(9.5.s());
+    s.hero(am).refresh_hero(true, true);
+    s.hero(am).use_item("item_silver_edge").until_cast();
+    s.advance(450.ms());
+    s.hero(am).attack(foe).until_hit_on(foe);
+    s.hero(am).stop();
+    s.observe(foe).broken.assert_true();
+    s.observe(foe).move_speed.assert_eq(Fixed::from_int(200));
+
+    s.hero(ds).cast_on(Ab::SURGE, foe).until_cast();
+    s.advance(150.ms());
+    s.observe(foe).move_speed.assert_eq(Fixed::from_int(200));
+
+    s.advance(4.25.s());
+    s.observe(foe).broken.assert_false();
 }

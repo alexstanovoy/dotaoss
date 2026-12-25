@@ -155,3 +155,50 @@ fn orb_of_venom_missed_attack_break_backpack_and_illusions() {
     s.advance(100.ms());
     s.observe(wr).has_effect(Ef::POISON_ATTACK).assert_false();
 }
+
+#[test]
+fn orb_of_venom_applies_debuff_and_starts_cd_on_debuff_immune_hero() {
+    let (mut s, [tide, foe_bkb, foe_ctrl]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER)
+            .item("item_orb_of_venom")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(120)
+            .item("item_black_king_bar")
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .offset(0, 120)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Attacking a BKB debuff-immune hero still applies Poison Attack and starts the 9.0s cooldown.
+    s.hero(foe_bkb).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.hero(tide).attack(foe_bkb).until_hit_on(foe_bkb);
+    s.hero(tide).stop();
+    s.advance(100.ms());
+    s.observe(foe_bkb)
+        .has_effect(Ef::POISON_ATTACK)
+        .assert_true();
+    s.observe(tide)
+        .item("item_orb_of_venom")
+        .cooldown
+        .assert_in(Interval::data(
+            "9.0s OOV CD triggered on BKB hero",
+            8.4.s()..=9.1.s(),
+        ));
+
+    // Control: while on cooldown, attacking a non-BKB hero does not apply Poison Attack.
+    s.hero(tide).attack(foe_ctrl).until_hit_on(foe_ctrl);
+    s.hero(tide).stop();
+    s.advance(100.ms());
+    s.observe(foe_ctrl)
+        .has_effect(Ef::POISON_ATTACK)
+        .assert_false();
+}

@@ -146,3 +146,30 @@ fn ward_observer_plant_cooldown_is_one_second() {
 fn ward_observer_is_not_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_ward_observer", false);
 }
+
+/// Live Dota 7029: Aether Lens (`+200` cast range) does NOT extend Observer Ward's `500` placement
+/// range (`GetEffectiveCastRange == 500`; planting at `650u` forces Lion to walk `~155u` east).
+#[test]
+fn ward_observer_cast_range_is_not_extended_by_aether_lens() {
+    let (mut s, [lion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .at(ARENA_WEST)
+            .items(["item_ward_observer", "item_aether_lens"]),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(lion)
+        .use_item_on("item_ward_observer", arena_east(650))
+        .until_cast();
+    s.observe(lion)
+        .item("item_ward_observer")
+        .has
+        .assert_false();
+    // Must walk ~150u east from ARENA_WEST (NOT plant in place at 0u movement!).
+    s.observe(lion)
+        .pos
+        .assert_outside(ARENA_WEST, dotaoss_proto::Fixed::from_int(100));
+}

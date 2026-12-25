@@ -262,3 +262,75 @@ fn armlet_back_from_the_backpack_grows_its_strength_from_nothing() {
     s.advance(800.ms());
     s.observe(mars).max_hp.assert_eq(1160);
 }
+
+#[test]
+#[ignore = "pv3 RED: Manta illusion spawned with Armlet active takes Unholy Strength -45 HP/s drain (live 7029 illusion stays at 1360 HP after 3s, dotaoss drains to 1257 HP)"]
+fn armlet_manta_illusion_does_not_take_unholy_strength_drain() {
+    // Live Dota 7029: a Manta illusion spawned while Armlet Unholy Strength is active inherits
+    // +25 STR (1360 max HP) and does NOT suffer the -45 HP/s health drain (heals to full 1360 HP).
+    let (mut s, [mars, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .item("item_armlet")
+            .item("item_manta"),
+        Seat::dire(HeroId::LINA).east(1200),
+    ])
+    .passive()
+    .build();
+
+    s.hero(mars).use_item("item_armlet");
+    s.advance(800.ms());
+    s.observe(mars).max_hp.assert_eq(1360);
+
+    // Spawn Manta illusions while Unholy Strength is active.
+    s.hero(mars).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill0 = s.illusion(mars, 0);
+    let ill1 = s.illusion(mars, 1);
+    s.hero(mars).destroy(ill1);
+    s.unit(ill0).hold();
+    // Wait for illusion Unholy Strength ramp (0.7s), top up both to full HP, then advance 3.0s!
+    s.advance(800.ms());
+    s.observe(ill0).max_hp.assert_eq(1360);
+    s.set_hp(mars, 1360);
+    s.set_hp(ill0, 1360);
+    s.advance(3.s());
+    // Positive control: real Mars drains -35 HP/s net (~1255 HP after 3s) in both engines.
+    s.observe(mars).hp.assert_in(Interval::data(
+        "Control: real Mars drains ~105 net HP over 3s (1360 -> ~1255)",
+        1225..=1290,
+    ));
+    // Probe: Manta illusion takes ZERO Unholy Strength drain -> stays at full 1360 HP!
+    s.observe(ill0).hp.assert_in(Interval::data(
+        "Manta illusion takes 0 Armlet drain -> stays at 1360 HP",
+        1345..=1360,
+    ));
+}
+
+#[test]
+fn armlet_toggle_preserves_shadow_blade_invisibility_and_drain_keeps_blink_ready() {
+    // Unholy Strength has IGNORE_INVISIBLE and its -45 HP/s drain is HP removal that never puts
+    // Blink Dagger on 3s damage cooldown.
+    let (mut s, [mars, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .item("item_armlet")
+            .item("item_invis_sword")
+            .item("item_blink"),
+        Seat::dire(HeroId::LINA).east(1200),
+    ])
+    .passive()
+    .build();
+
+    s.hero(mars).use_item("item_invis_sword").until_cast();
+    s.advance(400.ms());
+    s.observe(mars).invisible.assert_true();
+
+    // Toggle Armlet ON while invisible -> stays invisible, ramps to 1160 HP, Blink stays off CD!
+    s.hero(mars).use_item("item_armlet");
+    s.advance(1.2.s());
+    s.observe(mars).invisible.assert_true();
+    s.observe(mars)
+        .has_effect(Ef::UNHOLY_STRENGTH)
+        .assert_true();
+    s.observe(mars).max_hp.assert_eq(1160);
+    s.observe(mars).item("item_blink").cooldown.assert_eq(0.s());
+}

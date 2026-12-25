@@ -5,7 +5,6 @@ use dotaoss_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, HeroId, ItemId, ItemSlot,
 };
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
-
 mod legacy_non_vscript;
 
 #[test]
@@ -237,4 +236,86 @@ fn orchid_linkens_lotus_bkb_controls_backpack_cd_and_manta_illusion() {
     s.hero(lion)
         .try_use_item_on("item_orchid", foe)
         .expect_any_rejected();
+}
+
+#[test]
+fn orchid_soul_burn_scales_with_kaya_and_status_resist_ignores_barrier_and_pops_if_dropped() {
+    let (mut s, [caster_kaya, caster_drop, foe_kaya, foe_sr, foe_bar]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(1)
+            .items(["item_orchid", "item_kaya", "item_voodoo_mask"]),
+        Seat::rad(HeroId::LINA)
+            .offset(0, 200)
+            .level(1)
+            .item("item_orchid"),
+        Seat::dire(HeroId::EARTHSHAKER)
+            .east(350)
+            .items(["item_vitality_booster", "item_vitality_booster"]),
+        Seat::dire(HeroId::EARTHSHAKER).offset(350, 200).items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_sange_and_yasha",
+        ]),
+        Seat::dire(HeroId::EARTHSHAKER).offset(350, -200).items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_royale_with_cheese",
+        ]),
+    ])
+    .passive()
+    .build();
+
+    // 1. Kaya (+10% spell amp) amplifies Soul Burn pop: 400 * 0.30 * 1.10 * 0.7275 = 96.03.
+    let m_kaya = s.checkpoint();
+    s.hero(caster_kaya)
+        .use_item_on("item_orchid", foe_kaya)
+        .until_cast();
+    s.hero(caster_kaya)
+        .damage_on(foe_kaya, 400, DamageKind::Pure);
+
+    // 2. Sange & Yasha (+16% Status Resistance) shortens Soul Burn from 5.0s to 4.2s;
+    //    dropping Orchid before expiry still pops the 30% burst (400 * 0.30 * 0.7275 = 87.3).
+    let m_sr = s.checkpoint();
+    s.hero(caster_drop)
+        .use_item_on("item_orchid", foe_sr)
+        .until_cast();
+    s.hero(caster_drop).damage_on(foe_sr, 400, DamageKind::Pure);
+    s.hero(caster_drop)
+        .drop_item("item_orchid", dotaoss_testkit::arena_offset(40, 200));
+
+    // 3. Damage fully absorbed by Block of Cheese 500 barrier does NOT contribute to Soul Burn pop.
+    s.hero(foe_bar)
+        .use_item("item_royale_with_cheese")
+        .until_cast();
+    s.hero(caster_kaya).refresh_hero(true, true);
+    let m_bar = s.checkpoint();
+    s.hero(caster_kaya)
+        .use_item_on("item_orchid", foe_bar)
+        .until_cast();
+    s.hero(caster_kaya)
+        .damage_on(foe_bar, 500, DamageKind::Pure);
+
+    // At +4.5s: foe_sr (4.2s duration) has already popped; foe_kaya (5.0s) is still silenced.
+    s.advance(4.5.s());
+    s.observe(foe_sr)
+        .has_effect(Ef::ORCHID_MALEVOLENCE_DEBUFF)
+        .assert_false();
+    s.observe_damage_since(m_sr, foe_sr)
+        .by_item("item_orchid")
+        .assert_in(Interval::data("dropped Orchid still pops 87.3", 86..=88));
+    s.observe(foe_kaya)
+        .has_effect(Ef::ORCHID_MALEVOLENCE_DEBUFF)
+        .assert_true();
+
+    // At +5.5s: foe_kaya pops for 96 (Kaya +10% amp); foe_bar pops for 0 (barrier absorbed all 500).
+    s.advance(1.0.s());
+    s.observe_damage_since(m_kaya, foe_kaya)
+        .by_item("item_orchid")
+        .assert_in(Interval::data(
+            "Kaya +6% Soul Burn pop: 120 * 1.06 * 0.7275 = 92.5",
+            92..=94,
+        ));
+    s.observe_damage_since(m_bar, foe_bar)
+        .by_item("item_orchid")
+        .assert_eq(0);
 }

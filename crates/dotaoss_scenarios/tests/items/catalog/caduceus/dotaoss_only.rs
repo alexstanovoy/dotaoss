@@ -58,3 +58,48 @@ fn the_slow_of_caduceus_has_a_row_for_its_tooltip() {
 fn the_haste_of_caduceus_has_a_row_for_its_tooltip() {
     assert_eq!(row(Ef::CADUCEUS_HASTE), Some((2000, 0)));
 }
+#[test]
+#[ignore = "pv3 RED: Caduceus ally-heal cooldown is tracked internally without a client-visible modifier_item_caduceus_ally_cooldown row (live: 8s row; dotaoss: none)"]
+fn caduceus_shows_the_wait_before_its_next_heal_of_an_ally() {
+    // Live Dota 7029 (`FindAllModifiers`): casting an allied spell (Ogre Bloodlust) puts
+    // `modifier_item_caduceus_ally_cooldown` (8.0s) on the Caduceus carrier.
+    let (mut s, [ogre, ally]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(1)
+            .learn(ability("ogre_magi_bloodlust"), 1)
+            .item("item_caduceus"),
+        Seat::rad(HeroId::LION).east(200),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(ogre)
+        .cast_on(ability("ogre_magi_bloodlust"), ally)
+        .until_cast();
+    s.advance(200.ms());
+    // Control: the ally received Caduceus haste.
+    assert!(
+        s.view(ally)
+            .effects
+            .iter()
+            .any(|row| row.id == Ef::CADUCEUS_HASTE)
+    );
+    assert_eq!(told(&s, ogre), ["modifier_item_caduceus_ally_cooldown"]);
+}
+
+#[test]
+#[ignore = "pv3 RED: Caduceus ItemView.range omits Aether Lens +200 (live: 750; dotaoss: 550)"]
+fn caduceus_told_reach_includes_aether_lens() {
+    // Live Dota 7029 (`GetEffectiveCastRange`): Caduceus bare cast range is 550 (ally) / 850 (enemy),
+    // and with Aether Lens (+200) becomes 750 / 1050.
+    let (mut s, [ogre, _]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI).item("item_caduceus"),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+    assert_eq!(s.view(ogre).item("item_caduceus").range, 550);
+    s.hero(ogre).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(s.view(ogre).item("item_caduceus").range, 750);
+}

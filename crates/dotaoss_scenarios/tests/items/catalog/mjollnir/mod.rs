@@ -334,3 +334,119 @@ fn mjollnir_manta_illusions_on_hold_beside_an_enemy_do_not_auto_attack() {
     // Positive control (hard-stopping, so last): an ordered attack from that spot does land.
     s.unit(ill0).attack(foe).until_hit_on(foe);
 }
+
+#[test]
+fn mjollnir_static_charge_hits_attacker_plus_four_extra_enemies() {
+    // Static Charge strikes the attacker PLUS up to 4 additional enemy units (5 total per proc).
+    // Safe caster Lina (at west(350), wearing Mjollnir + Voodoo Mask 15% spell lifesteal) casts
+    // Static Charge on ally Earthshaker at ARENA_WEST. Each 225 magic bolt on L1 Lina (28.5% MR)
+    // deals 160.875 and heals caster Lina for 24.13 HP. Triggering 28 consecutive hits (< 1.0s ICD)
+    // guarantees 1 proc: 4 enemies -> ~97 HP, 5 enemies -> ~122 HP, 6 enemies -> still capped at 5 (~122 HP).
+    let (mut s, [caster, holder, f0, f1, f2, f3, f4, f5]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .east(-350)
+            .item(ItemId::MJOLLNIR)
+            .item("item_voodoo_mask")
+            .item("item_vitality_booster"),
+        Seat::rad(HeroId::EARTHSHAKER).item(ItemId::HEART),
+        Seat::dire(HeroId::LINA).east(180).item(ItemId::HEART),
+        Seat::dire(HeroId::LINA)
+            .offset(180, 120)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LINA)
+            .offset(180, -120)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LINA).offset(0, 200).item(ItemId::HEART),
+        Seat::dire(HeroId::LINA).east(2000).item(ItemId::HEART),
+        Seat::dire(HeroId::LINA)
+            .offset(2000, 150)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let _ = (f1, f2, f3);
+    s.advance(100.ms());
+
+    // 1. 4 enemies in 900u radius -> 4 * 24.13 = 96.5 HP spell lifesteal (+ regen).
+    s.hero(caster)
+        .use_item_on(ItemId::MJOLLNIR, holder)
+        .until_cast();
+    s.set_hp(caster, 200);
+    s.advance(100.ms());
+    let hp_four = s.observe(caster).hp;
+    for _ in 0..28 {
+        s.hero(f0).hit(holder, 10, DamageKind::Physical);
+    }
+    s.advance(100.ms());
+    (s.observe(caster).hp - hp_four).assert_in(Interval::data(
+        "4 enemies in range -> 4 * 24.13 = 96.5 HP spell lifesteal (+ regen)",
+        94..=103,
+    ));
+
+    // 2. Wait past 1.0s ICD, move f4 into 200u (5 enemies) -> 5 * 24.13 = 120.7 HP (+ regen).
+    s.advance(1.2.s());
+    s.hero(f4).at(arena_offset(0, -200)).hold();
+    s.set_hp(caster, 200);
+    s.advance(100.ms());
+    let hp_five = s.observe(caster).hp;
+    for _ in 0..28 {
+        s.hero(f0).hit(holder, 10, DamageKind::Physical);
+    }
+    s.advance(100.ms());
+    (s.observe(caster).hp - hp_five).assert_in(Interval::data(
+        "5 enemies in range (attacker + 4 extra) -> 5 * 24.13 = 120.7 HP (+ regen)",
+        118..=127,
+    ));
+
+    // 3. Wait past 1.0s ICD, move f5 into (-150, 180) (6 enemies) -> still capped at 5 targets (~122 HP, not 6 ~146).
+    s.advance(1.2.s());
+    s.hero(f5).at(arena_offset(-150, 180)).hold();
+    s.set_hp(caster, 200);
+    s.advance(100.ms());
+    let hp_six = s.observe(caster).hp;
+    for _ in 0..28 {
+        s.hero(f0).hit(holder, 10, DamageKind::Physical);
+    }
+    s.advance(100.ms());
+    (s.observe(caster).hp - hp_six).assert_in(Interval::data(
+        "6 enemies in range -> capped at attacker + 4 extra = 5 targets (~122 HP)",
+        118..=127,
+    ));
+}
+
+#[test]
+fn mjollnir_chain_lightning_procs_true_strike_against_windrun() {
+    // Mjollnir's Chain Lightning proc grants True Strike against 100% evasion (Windrun):
+    // 16 attacks into Windrun (25% PRD -> guaranteed >=1 proc) deal Mjollnir lightning damage.
+    let (mut s, [lina, wr]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .item(ItemId::MJOLLNIR)
+            .item("item_hyperstone")
+            .item("item_hyperstone"),
+        Seat::dire(HeroId::WINDRUNNER)
+            .east(300)
+            .level(7)
+            .learn(dotaoss_proto::AbilityId::WINDRUN, 4)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(wr)
+        .cast(dotaoss_proto::AbilityId::WINDRUN)
+        .until_cast();
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(lina).attack(wr);
+    s.advance(4.0.s());
+    s.hero(lina).hold();
+    s.advance(500.ms());
+    s.observe_damage_since(m, wr)
+        .by_item(ItemId::MJOLLNIR)
+        .assert_in(Interval::data(
+            "Chain Lightning True Strike procs through 100% Windrun evasion (1..=8 procs)",
+            120..=1100,
+        ));
+}

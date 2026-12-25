@@ -187,3 +187,94 @@ fn veil_of_discord_standalone_recipe_is_non_activatable() {
         .try_use_item("item_recipe_veil_of_discord")
         .expect_any_rejected();
 }
+
+#[test]
+fn veil_of_discord_active_applies_dormant_debuff_through_bkb() {
+    let (mut s, [lina, foe_plain, foe_bkb]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).item("item_veil_of_discord"),
+        Seat::dire(HeroId::EARTHSHAKER).east(350),
+        Seat::dire(HeroId::EARTHSHAKER)
+            .offset(350, 180)
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(foe_bkb).use_item("item_black_king_bar").until_cast();
+    s.hero(lina).use_item("item_veil_of_discord").until_cast();
+    s.advance(100.ms());
+
+    // Control: non-BKB enemy receives the Veil debuff in both engines.
+    s.observe(foe_plain)
+        .has_effect(Ef::VEIL_OF_DISCORD_DEBUFF)
+        .assert_true();
+    // Subject: live 7029 applies modifier_item_veil_of_discord_debuff (16s) through BKB.
+    s.observe(foe_bkb)
+        .has_effect(Ef::VEIL_OF_DISCORD_DEBUFF)
+        .assert_true();
+}
+
+#[test]
+fn veil_of_discord_amplifies_physical_and_pure_spell_damage() {
+    // Veil of Discord active (+8% spell damage taken) amplifies Physical spells (Bristleback Quill
+    // Spray R4: 80 base vs 2.17 armor Pudge -> 80 * 0.8848 = 70.8 bare vs 76.4 under Veil) and
+    // Pure spells (Bane Brain Sap R4: 300 bare vs 324 under Veil).
+    let (mut s, [bb, bane, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(7)
+            .learn(Ab::QUILL_SPRAY, 4)
+            .item("item_veil_of_discord"),
+        Seat::rad(HeroId::BANE)
+            .offset(0, 180)
+            .level(7)
+            .learn(Ab::BRAIN_SAP, 4),
+        Seat::dire(HeroId::PUDGE)
+            .east(300)
+            .items(["item_vitality_booster", "item_vitality_booster"]),
+    ])
+    .passive()
+    .build();
+
+    // Control without Veil.
+    let m0 = s.checkpoint();
+    s.hero(bb).cast(Ab::QUILL_SPRAY).until_cast();
+    s.advance(400.ms());
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::QUILL_SPRAY)
+        .assert_in(Interval::data(
+            "bare R4 Quill Spray 85 * 0.8848 = 75.2",
+            74..=77,
+        ));
+
+    let m_pure0 = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, foe).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m_pure0, foe)
+        .by_ability(Ab::BRAIN_SAP)
+        .assert_eq(300);
+
+    // Wait past Quill Spray stack duration (14s) so the second Quill Spray is also 0-stack base 80!
+    s.advance(14.5.s());
+    s.hero(bb).refresh_hero(true, true);
+    s.hero(bane).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(false, true);
+    s.hero(bb).use_item("item_veil_of_discord").until_cast();
+    s.advance(100.ms());
+
+    let m1 = s.checkpoint();
+    s.hero(bb).cast(Ab::QUILL_SPRAY).until_cast();
+    s.advance(400.ms());
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::QUILL_SPRAY)
+        .assert_in(Interval::data(
+            "Veil +8% Physical spell: 85 * 0.8848 * 1.08 = 81.2",
+            80..=83,
+        ));
+
+    let m_pure1 = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, foe).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m_pure1, foe)
+        .by_ability(Ab::BRAIN_SAP)
+        .assert_eq(324);
+}

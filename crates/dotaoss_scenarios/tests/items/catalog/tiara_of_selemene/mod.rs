@@ -120,3 +120,28 @@ fn tiara_of_selemene_manta_illusion_inherits_flat_mana_regen() {
     s.observe(ill_ctrl).mana.assert_eq(64);
     s.observe(ill_lion).mana.assert_eq(164);
 }
+
+/// Spirit Bear carrying Tiara of Selemene gains +5.0 mana/s regen (+50 mana in 10s).
+#[test]
+fn tiara_of_selemene_spirit_bear_gains_mana_regen() {
+    use dotaoss_proto::AbilityId as Ab;
+    let (mut s, [ld, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID).level(7),
+        Seat::dire(HeroId::LINA).east(900),
+    ])
+    .passive()
+    .build();
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(ld, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.advance(100.ms());
+    s.set_mana(bear, 50);
+    s.advance(10.s());
+    s.observe(bear).mana.assert_eq(56);
+    s.hero(ld)
+        .item("item_tiara_of_selemene")
+        .put_item("item_tiara_of_selemene", bear);
+    s.advance(100.ms());
+    s.set_mana(bear, 50);
+    s.advance(10.s());
+    s.observe(bear).mana.assert_eq(106);
+}

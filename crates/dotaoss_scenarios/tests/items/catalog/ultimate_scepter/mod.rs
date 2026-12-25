@@ -174,3 +174,23 @@ fn ultimate_scepter_auto_combine_stats_upgrade_backpack_blessing_illusions_and_f
             485..=488,
         ));
 }
+
+#[test]
+fn ultimate_scepter_and_blessing_stats_do_not_double_stack() {
+    let (mut s, [lina, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).level(1),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+
+    s.observe(lina).max_hp.assert_eq(620);
+    s.hero(lina).item("item_ultimate_scepter");
+    s.advance(100.ms());
+    s.observe(lina).max_hp.assert_eq(995);
+
+    // Consuming Aghanim's Blessing while also holding a Scepter keeps the Scepter's single +375 HP.
+    s.hero(lina).item("item_ultimate_scepter_2");
+    s.advance(100.ms());
+    s.observe(lina).max_hp.assert_eq(995);
+}

@@ -7,6 +7,7 @@
 //! dropping Ghost mid-buff, 0.5x backpack CD tick rate, Silence allowed vs Mute blocked, and
 //! non-VScript 1500 g shop/sellback rules.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, DamageKind, EffectId as Ef, HeroId, ItemSlot};
@@ -146,4 +147,65 @@ fn ghost_scepter_shared_cd_bkb_suppresses_ethereal_dispel_drop_and_backpack_half
     s.hero(lina)
         .try_use_item("item_ghost")
         .expect_any_rejected();
+}
+
+#[test]
+fn ghost_scepter_under_active_bkb_and_physical_spell_immunity_and_mid_tp() {
+    let (mut s, [lina, bb]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).items([
+            "item_ghost",
+            "item_black_king_bar",
+            "item_tpscroll",
+            "item_phase_boots",
+        ]),
+        Seat::dire(HeroId::BRISTLEBACK)
+            .east(300)
+            .level(7)
+            .learn(dotaoss_proto::AbilityId::QUILL_SPRAY, 4),
+    ])
+    .passive()
+    .build();
+
+    // 1. Physical SPELL damage (Quill Spray) deals 0 damage to Ghost Form Lina!
+    s.hero(lina).use_item("item_ghost").until_cast();
+    let m_q = s.checkpoint();
+    s.hero(bb)
+        .cast(dotaoss_proto::AbilityId::QUILL_SPRAY)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m_q, lina)
+        .by_ability(dotaoss_proto::AbilityId::QUILL_SPRAY)
+        .assert_eq(0);
+
+    // 2. Activating Ghost Scepter WHILE BKB is already active: check whether Ghost goes on CD
+    //    and whether modifier_ghost_state is applied or skipped!
+    s.hero(lina).dispel(false, true).refresh_hero(true, true);
+    s.hero(lina).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.observe(lina).debuff_immune.assert_true();
+    s.hero(lina).try_use_item("item_ghost").allow_rejected();
+    s.advance(200.ms());
+    s.observe(lina).ethereal.assert_false();
+    s.observe(lina).has_effect(Ef::GHOST_FORM).assert_true();
+    s.observe(lina)
+        .item("item_ghost")
+        .cooldown
+        .assert_in(Interval::data(
+            "Ghost Scepter CD when pressed during BKB",
+            21.4.s()..=22.0.s(),
+        ));
+
+    // 3. Ghost Scepter ordered mid-TP Scroll channel: TP completes cleanly!
+    s.advance(6.5.s());
+    s.hero(lina).refresh_hero(true, true);
+    let home = s.fountain_pos(dotaoss_proto::Team::Radiant);
+    s.hero(lina).use_item_on("item_tpscroll", home);
+    s.advance(500.ms());
+    s.hero(lina).try_use_item("item_ghost").allow_rejected();
+    s.advance(200.ms());
+    s.observe(lina).ethereal.assert_false();
+    s.advance(3.2.s());
+    s.observe(lina)
+        .pos
+        .assert_outside(ARENA_WEST, dotaoss_proto::Fixed::from_int(1000));
 }

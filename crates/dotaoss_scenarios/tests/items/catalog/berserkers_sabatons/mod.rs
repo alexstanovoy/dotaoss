@@ -405,3 +405,54 @@ fn berserkers_sabatons_assembled_from_toggled_on_armlet_starts_toggled_off() {
     s.observe(tide).max_hp.assert_eq(700);
     s.observe(tide).phased.assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: Manta illusions inherit phased movement from active Berserker's Sabatons (live act: illusion status.phased=false; dotaoss SOFT: status.Phased=true)"]
+fn berserkers_sabatons_manta_illusion_is_not_phased() {
+    // Active Berserker's Sabatons grants phase movement to the hero, but Manta illusions spawned
+    // while Sabatons is active do not inherit phased movement.
+    let (mut s, [sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).items(["item_berserkers_sabatons", "item_manta"]),
+        Seat::dire(HeroId::AXE).east(600),
+    ])
+    .passive()
+    .build();
+
+    s.hero(sven).use_item("item_berserkers_sabatons");
+    s.advance(0.8.s());
+    s.hero(sven).use_item("item_manta").until_cast();
+    s.advance(1.2.s());
+    let ill = s.illusion(sven, 0);
+
+    // Controls: hero is phased and illusion completes the active +30 STR ramp (+600 HP -> 1480).
+    s.observe(sven).phased.assert_true();
+    s.observe(ill).max_hp.assert_eq(1480);
+    // Illusion does not inherit phased movement.
+    s.observe(ill).phased.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: toggling Berserker's Sabatons ON while Armlet is active turns both OFF instead of switching to Sabatons (live act: max_hp=1300, phased=true; dotaoss SOFT: max_hp=700, phased=false)"]
+fn berserkers_sabatons_toggling_on_switches_from_active_armlet() {
+    // Carrying both Armlet of Mordiggian (+25 STR -> +500 HP) and Berserker's Sabatons (+30 STR
+    // -> +600 HP, phased): toggling Sabatons ON while Armlet is active switches directly to
+    // Sabatons (1300 HP, phased) rather than turning both items OFF (700 HP).
+    let (mut s, [tide, _]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER).items(["item_armlet", "item_berserkers_sabatons"]),
+        Seat::dire(HeroId::SVEN).east(600),
+    ])
+    .passive()
+    .build();
+
+    // Control: Armlet toggled ON raises Tidehunter from 700 -> 1200 max HP.
+    s.hero(tide).use_item("item_armlet");
+    s.advance(0.8.s());
+    s.observe(tide).max_hp.assert_eq(1200);
+    s.observe(tide).phased.assert_false();
+
+    // Toggling Berserker's Sabatons ON switches from Armlet to Sabatons (1300 max HP, phased).
+    s.hero(tide).use_item("item_berserkers_sabatons");
+    s.advance(0.8.s());
+    s.observe(tide).max_hp.assert_eq(1300);
+    s.observe(tide).phased.assert_true();
+}

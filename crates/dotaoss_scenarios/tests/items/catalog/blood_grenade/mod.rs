@@ -231,3 +231,101 @@ fn blood_grenade_aoe_gleipnir_dispel_bkb_linkens_mute_and_silence() {
 fn blood_grenade_is_not_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_blood_grenade", false);
 }
+
+#[test]
+fn blood_grenade_aeon_disk_trigger_dispels_debuff_and_active_cb_cuts_duration() {
+    // Live Dota 7.42a build 7029:
+    // 1. When Blood Grenade impact triggers Aeon Disk's Combo Breaker, the strong dispel removes
+    //    `modifier_item_blood_grenade_debuff` immediately (Lion stays at 290 MS).
+    // 2. When a second Blood Grenade lands while Combo Breaker (+75% status resist) is already
+    //    active, the debuff applies for 5s * 25% = 1.25s (active at +0.5s, gone by +1.6s).
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_blood_grenade"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(350)
+            .item("item_aeon_disk")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    // Wait past Aeon Disk's 6s initial buy cooldown.
+    s.advance(6.5.s());
+    // Lion L1 (560) + Aeon Disk (+250) + Heart (+700) = 1510 max HP -> 70% threshold = 1057.
+    s.set_hp(foe, 1067);
+    s.hero(mars)
+        .use_item_on("item_blood_grenade", arena_east(350))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe(foe).has_effect(Ef::AEON_DISK_BUFF).assert_true();
+    s.observe(foe).has_effect(Ef::BLOOD_GRENADE).assert_false();
+    s.observe(foe).move_speed.assert_eq(Fixed::from_int(290));
+
+    // Second Blood Grenade while Combo Breaker (+75% status resist) is active -> 1.25s debuff.
+    s.hero(mars)
+        .item("item_blood_grenade")
+        .refresh_hero(true, true);
+    s.hero(mars)
+        .use_item_on("item_blood_grenade", arena_east(350))
+        .until_cast();
+    s.advance(700.ms());
+    s.observe(foe).has_effect(Ef::BLOOD_GRENADE).assert_true();
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "Lion 290 * 0.85 = 246.5 MS",
+        Fixed::from_ratio(2460, 10)..=Fixed::from_ratio(2470, 10),
+    ));
+    s.advance(1.2.s());
+    s.observe(foe).has_effect(Ef::BLOOD_GRENADE).assert_false();
+}
+
+#[test]
+fn blood_grenade_hits_invisible_enemy_and_upgrades_to_bloodslinger() {
+    // 1. Blood Grenade area impact damages and debuffs invisible enemies.
+    // 2. Blood Grenade + Sage's Mask + 2x Mantle of Intelligence + Recipe upgrades to Bloodslinger.
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_blood_grenade"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(350)
+            .item("item_invis_sword")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(foe).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(foe).invisible.assert_true();
+
+    let mark = s.checkpoint();
+    s.hero(mars)
+        .use_item_on("item_blood_grenade", arena_east(350))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe(foe).has_effect(Ef::BLOOD_GRENADE).assert_true();
+    s.observe_damage_since(mark, foe)
+        .by_item("item_blood_grenade")
+        .assert_in(Interval::data(
+            "impact on invisible Lion: 50 * 0.73 = 36.5",
+            36..=38,
+        ));
+
+    // Upgrade to Bloodslinger: Blood Grenade + Sage's Mask + 2x Mantle + Recipe.
+    s.hero(mars)
+        .item("item_blood_grenade")
+        .item("item_sobi_mask")
+        .item("item_mantle")
+        .item("item_mantle")
+        .item("item_recipe_bloodslinger");
+    s.advance(200.ms());
+    s.observe(mars).item("item_bloodslinger").has.assert_true();
+    s.observe(mars)
+        .item("item_blood_grenade")
+        .has
+        .assert_false();
+}

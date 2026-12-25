@@ -7,7 +7,7 @@
 //! - Shop stock (`ItemStockInitial = 10`, `ItemStockMax = 10`, `ItemStockTime = 120s`),
 //!   gold cost (`90`), and unsellable shared Tango are not observable in VScript.
 
-use dotaoss_proto::{DamageKind, EffectId, HeroId, Team};
+use dotaoss_proto::{DamageKind, EffectId, Fixed, HeroId, Team, Vec2};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]
@@ -109,4 +109,54 @@ fn tango_shop_cost_stacking_and_stock_10_limit() {
         })
         .expect_any_rejected();
     assert_eq!(s.player(lion).gold(), gold_at_empty);
+}
+
+#[test]
+#[ignore = "pv3 RED: eating a second tree with Tango extends modifier_tango_heal instead of refreshing to 16s (live 7029: rem=15.67s, expired at 18.5s; dotaoss: still active at +18s)"]
+fn tango_eating_second_tree_refreshes_duration_instead_of_extending() {
+    // Live Dota 7029: eating a second map tree while `modifier_tango_heal` is active refreshes
+    // its 16.0s duration rather than extending it to ~32s (`rem` stays <= 16.0s and the buff
+    // expires by t=18.5s after eating the first tree at t=0 and the second at t=0.6s).
+    let (mut s, [axe, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_tango"),
+        Seat::dire(HeroId::LION).east(1500),
+    ])
+    .passive()
+    .build();
+
+    let trees: Vec<Vec2> = s
+        .session(axe)
+        .statics()
+        .trees()
+        .iter()
+        .copied()
+        .filter(|t| t.within(ARENA_WEST, Fixed::from_int(1500)))
+        .take(2)
+        .collect();
+    assert_eq!(trees.len(), 2, "two map trees near ARENA_WEST");
+
+    // Eat 1st map tree -> 2 charges remain, `modifier_tango_heal` active.
+    s.hero(axe).at(trees[0]).hold();
+    s.hero(axe).use_item_on("item_tango", trees[0]);
+    s.advance(1.s());
+    assert_eq!(s.view(axe).item_charges("item_tango"), 2);
+    assert!(s.view(axe).has_effect(EffectId::TANGO_HEAL));
+
+    // Eat 2nd map tree 1.0s later -> 1 charge remains, buff refreshes to 16.0s (expires by +18s).
+    s.hero(axe).at(trees[1]).hold();
+    s.hero(axe).use_item_on("item_tango", trees[1]);
+    s.advance(1.s());
+    assert_eq!(s.view(axe).item_charges("item_tango"), 1);
+    assert!(s.view(axe).has_effect(EffectId::TANGO_HEAL));
+
+    // Control: still active at +13s (< 16s).
+    s.advance(13.s());
+    assert!(s.view(axe).has_effect(EffectId::TANGO_HEAL));
+
+    // By +18s after the 2nd tree (> 16s), live Dota 7029 has expired `modifier_tango_heal`.
+    s.advance(5.s());
+    assert!(!s.view(axe).has_effect(EffectId::TANGO_HEAL));
 }

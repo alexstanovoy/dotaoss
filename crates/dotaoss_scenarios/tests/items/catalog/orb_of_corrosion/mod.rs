@@ -197,3 +197,106 @@ fn orb_of_corrosion_dispel_stacking_illusion_backpack_break_mute_and_passive() {
         Fixed::from_ratio(127, 10)..=Fixed::from_ratio(129, 10),
     ));
 }
+
+/// Orb of Corrosion hit-1 armor-before-damage order, melee->melee (-8%) vs ranged->ranged (-16%)
+/// slow, -18% HP regen reduction, Eye of Skadi slow non-stacking (-40% max wins), and Windrun miss
+/// exclusion.
+#[test]
+fn orb_of_corrosion_hit1_order_same_range_slow_regen_skadi_and_miss() {
+    let (mut s, [axe, lina_atk, lina_tgt, pudge_tgt, wr]) = arena_facing([
+        Seat::rad(Hero::AXE)
+            .item("item_orb_of_corrosion")
+            .held()
+            .no_auto_attack(),
+        Seat::rad(Hero::LINA)
+            .offset(0, 180)
+            .item("item_orb_of_corrosion")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .east(120)
+            .items(["item_heart", "item_lifesteal"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::PUDGE)
+            .offset(120, 320)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::WINDRUNNER)
+            .offset(0, 320)
+            .level(1)
+            .learn(Ab::WINDRUN, 1)
+            .held()
+            .no_auto_attack(),
+    ]);
+
+    // 1. Hit-1 damage on Lina (Axe L1 56..60 vs armor 3.5 -> 1.5 before damage -> 51..56,
+    //    versus unreduced 3.5 armor -> 46..50).
+    let m1 = s.checkpoint();
+    s.hero(axe).attack(lina_tgt).until_hit_on(lina_tgt);
+    s.hero(axe).stop();
+    s.observe_damage_since(m1, lina_tgt)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Hit-1 with -2 armor applied before dmg (56..60 * 0.9174 = 51..56)",
+            51..=56,
+        ));
+
+    // 2. HP regen reduction: Lina with Heart (clean 2.0s regen = 70..71; -18% debuffed = 57..59).
+    s.advance(3.3.s());
+    s.set_hp(lina_tgt, 400);
+    let hp_clean0 = s.observe(lina_tgt).hp;
+    s.advance(2.0.s());
+    let clean_regen = s.observe(lina_tgt).hp - hp_clean0;
+    clean_regen.assert_in(Interval::data(
+        "clean 2s Heart regen on Lina (70..71)",
+        69..=72,
+    ));
+
+    s.hero(axe).attack(lina_tgt).until_hit_on(lina_tgt);
+    s.hero(axe).stop();
+    s.set_hp(lina_tgt, 400);
+    let hp_cut0 = s.observe(lina_tgt).hp;
+    s.advance(2.0.s());
+    let cut_regen = s.observe(lina_tgt).hp - hp_cut0;
+    cut_regen.assert_in(Interval::data(
+        "debuffed 2s Heart regen (-18% -> 57..59)",
+        56..=60,
+    ));
+
+    // 3. Melee->Melee (-8% on Pudge 280 -> 257.6) and Ranged->Ranged (-16% on Lina 290 -> 243.6).
+    s.advance(1.5.s());
+    s.hero(axe).at(offset(ARENA_WEST, 200, 320)).hold();
+    s.hero(axe).attack(pudge_tgt).until_hit_on(pudge_tgt);
+    s.hero(axe).stop();
+    s.advance(100.ms());
+    s.observe(pudge_tgt).move_speed.assert_in(Interval::data(
+        "Melee->Melee Orb of Corrosion slow: 280 * 0.92 = 257.6",
+        fixed!(256)..=fixed!(259),
+    ));
+
+    s.hero(lina_atk).attack(lina_tgt).until_hit_on(lina_tgt);
+    s.hero(lina_atk).stop();
+    s.advance(100.ms());
+    s.observe(lina_tgt).move_speed.assert_in(Interval::data(
+        "Ranged->Ranged Orb of Corrosion slow: 290 * 0.84 = 243.6",
+        fixed!(242)..=fixed!(245),
+    ));
+
+    // 4. Eye of Skadi (-40% ranged slow) + Orb of Corrosion on Lina: non-stacking max wins (290 * 0.60 = 174).
+    s.advance(3.2.s());
+    s.hero(lina_atk).item("item_skadi");
+    s.advance(100.ms());
+    s.hero(lina_atk).attack(lina_tgt).until_hit_on(lina_tgt);
+    s.hero(lina_atk).stop();
+    s.advance(100.ms());
+    s.observe(lina_tgt).move_speed.assert_eq(fixed!(174));
+
+    // 5. Windrun 100% evasion miss does NOT apply Orb of Corrosion (L1 WR armor stays 20/6 = 3.3333).
+    s.hero(wr).cast(Ab::WINDRUN).until_cast();
+    s.hero(axe).at(offset(ARENA_WEST, -100, 320)).attack(wr);
+    s.advance(1.2.s());
+    s.hero(axe).stop();
+    s.observe(wr).armor.assert_eq(Fixed::from_ratio(20, 6));
+}

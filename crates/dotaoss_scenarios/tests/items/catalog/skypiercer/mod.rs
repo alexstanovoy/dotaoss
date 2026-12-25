@@ -12,6 +12,7 @@
 //! recipe, and non-VScript 6000 g cost / invisible-enemy fog Riposte / lock / disassemble /
 //! sellback checks.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId, ItemId, Team};
@@ -349,4 +350,133 @@ fn skypiercer_riposte_counts_an_enemy_hero_illusion() {
             "Riposte 2.25x near an illusion: 15 - 2.0 * 2.25 = 10.5",
             10.35.s()..=10.6.s(),
         ));
+}
+
+#[test]
+fn skypiercer_lotus_orb_reflects_disarm_onto_caster() {
+    // Live Dota 7029: casting Skypiercer onto a Lotus Orb Echo Shell target disarms BOTH the target
+    // and the reflected caster with `modifier_skypiercer_debuff`.
+    let (mut s, [es, foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER).item("item_skypiercer"),
+        Seat::dire(HeroId::AXE).east(300).item(ItemId::LOTUS_ORB),
+    ])
+    .passive()
+    .build();
+
+    s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
+    s.hero(es).use_item_on("item_skypiercer", foe).until_cast();
+    s.advance(150.ms());
+    s.observe(foe)
+        .has_effect(effect("modifier_skypiercer_debuff"))
+        .assert_true();
+    s.observe(es)
+        .has_effect(effect("modifier_skypiercer_debuff"))
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Skypiercer Riposte cooldown acceleration stops while the holder is dead because death removes Transform and pos() returns None (live act item_cd=0.0000s at respawn; dotaoss 1.9000s)"]
+fn skypiercer_riposte_does_not_accelerate_in_backpack_and_accelerates_while_dead() {
+    // Live Dota 7029:
+    // - Backpacked Skypiercer near an enemy hero cools at 0.5x backpack rate only (NO 2.25x Riposte):
+    //   after 4.0s -> 15 - 4.0 * 0.5 = 13.0s!
+    // - Alive control moved outside 500u cools at 1.0x -> after 12.5s leaves ~2.5s CD!
+    // - Dead holder near an enemy hero still gets 2.25x Riposte acceleration on active Skypiercer:
+    //   by respawn at +12.5s, its 15s CD has completely finished (0.0s remaining vs ~2.5s at 1.0x)!
+    let (mut s, [es_bp, es_far, es_dead, foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER).item("item_skypiercer"),
+        Seat::rad(HeroId::EARTHSHAKER)
+            .offset(0, -150)
+            .item("item_skypiercer"),
+        Seat::rad(HeroId::EARTHSHAKER)
+            .offset(0, 150)
+            .item("item_skypiercer"),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .item("item_dagon_5")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(es_bp)
+        .use_item_on("item_skypiercer", foe)
+        .until_cast();
+    s.hero(es_far)
+        .use_item_on("item_skypiercer", foe)
+        .until_cast();
+    s.hero(es_dead)
+        .use_item_on("item_skypiercer", foe)
+        .until_cast();
+    s.hero(es_bp).backpack("item_skypiercer", 0);
+    s.hero(es_far).at(arena_east(850)).stop();
+    s.set_hp(es_dead, 100);
+    s.hero(foe)
+        .use_item_on("item_dagon_5", es_dead)
+        .until_cast();
+    s.wait_death(es_dead);
+    s.advance(4.0.s());
+
+    s.observe(es_bp)
+        .item("item_skypiercer")
+        .cooldown
+        .assert_in(Interval::data(
+            "Backpacked Skypiercer cools at 0.5x only (~12.6..13.2s after 4s)",
+            12.4.s()..=13.3.s(),
+        ));
+
+    // Wait past L1 respawn (12.5s total after death): es_dead is alive again with 0.0s CD,
+    // while non-accelerated es_far still has ~2.5s CD left!
+    s.advance(8.5.s());
+    s.observe(es_dead).alive.assert_true();
+    s.observe(es_far)
+        .item("item_skypiercer")
+        .cooldown
+        .assert_in(Interval::data(
+            "Control: active Skypiercer outside 500u cools at 1.0x (~2.0..2.7s left at 12.5s)",
+            1.8.s()..=2.8.s(),
+        ));
+    s.observe(es_dead)
+        .item("item_skypiercer")
+        .cooldown
+        .assert_eq(0.s());
+}
+
+#[test]
+#[ignore = "pv3 RED: Skypiercer can target an untargetable enemy hero in Shadow Realm because item targeting does not check is_untargetable (live act modifier_skypiercer_debuff=false; dotaoss true)"]
+fn skypiercer_cannot_target_untargetable_shadow_realm_dark_willow() {
+    // Live Dota 7029: Skypiercer cannot target an untargetable enemy hero (Dark Willow after
+    // Shadow Realm's 0.3s fade): disarm is not applied and Skypiercer stays off cooldown.
+    // Control: before Shadow Realm, Skypiercer disarms Dark Willow cleanly!
+    let (mut s, [es, dw]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER).item("item_skypiercer"),
+        Seat::dire(HeroId::DARK_WILLOW)
+            .level(10)
+            .learn(dotaoss_proto::AbilityId::SHADOW_REALM, 4)
+            .east(350),
+    ])
+    .passive()
+    .build();
+
+    // Control: Skypiercer disarms Dark Willow before Shadow Realm.
+    s.hero(es).use_item_on("item_skypiercer", dw).until_cast();
+    s.advance(100.ms());
+    s.observe(dw)
+        .has_effect(effect("modifier_skypiercer_debuff"))
+        .assert_true();
+
+    // Wait for disarm to expire, refresh Skypiercer, Dark Willow enters Shadow Realm (+500ms).
+    s.advance(3.3.s());
+    s.hero(es).refresh_hero(true, true);
+    s.hero(dw)
+        .cast(dotaoss_proto::AbilityId::SHADOW_REALM)
+        .until_cast();
+    s.advance(500.ms());
+    s.hero(es)
+        .try_use_item_on("item_skypiercer", dw)
+        .allow_rejected();
+    s.advance(200.ms());
+    s.observe(dw)
+        .has_effect(effect("modifier_skypiercer_debuff"))
+        .assert_false();
 }

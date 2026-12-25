@@ -394,3 +394,91 @@ fn disperser_blocked_by_linkens_and_spends_on_bkb_target() {
             14.55.s()..=14.65.s(),
         ));
 }
+
+/// Live Dota 7029: Disperser's Suppress movement speed haste (`+100%` over `4.0s`) decays linearly
+/// (`t=1s -> +75% = 542.5`, `t=2s -> +50% = 465.0`, `t=3s -> +25% = 387.5` on `310` MS Drow
+/// Ranger), NOT in five discrete 0.8s steps (`+80/+60/+40/+20%` -> `550 / 496 / 434`).
+#[test]
+fn disperser_suppress_haste_decays_linearly_not_in_five_steps() {
+    let (mut s, [drow, _foe]) = duel(
+        Seat::rad(Hero::DROW_RANGER).item("item_disperser"),
+        sven_at(800),
+    );
+    // Control: base MS is 310, and fresh Suppress hits the 550 cap.
+    s.observe(drow).move_speed.assert_eq(fixed!(310));
+    s.hero(drow)
+        .use_item_on("item_disperser", drow)
+        .until_cast();
+    s.advance(0.2.s());
+    s.observe(drow).move_speed.assert_eq(fixed!(550));
+
+    // t=2.0s: linear decay +50% = 310 * 1.50 = 465 (5-step gives +60% = 496).
+    s.advance(1.8.s());
+    s.observe(drow).move_speed.assert_in(Interval::data(
+        "Disperser Suppress linear haste at t=2.0s: 310 * 1.50 = 465",
+        fixed!(458)..=fixed!(472),
+    ));
+
+    // t=3.0s: linear decay +25% = 310 * 1.25 = 387.5 (5-step gives +40% = 434).
+    s.advance(1.0.s());
+    s.observe(drow).move_speed.assert_in(Interval::data(
+        "Disperser Suppress linear haste at t=3.0s: 310 * 1.25 = 387.5",
+        fixed!(380)..=fixed!(395),
+    ));
+
+    // Control: expired after 4.0s -> back to 310 MS.
+    s.advance(1.3.s());
+    s.observe(drow).move_speed.assert_eq(fixed!(310));
+}
+
+/// Disperser ranged Manta illusion burns `40 * 0.35 = 14` mana per hit, and Suppress grants
+/// `40%` slow resistance against undispellable slows such as Viper Strike.
+#[test]
+fn disperser_ranged_illusion_mana_burn_and_suppress_slow_resist() {
+    let (mut s, [drow, viper]) = arena_facing([
+        Seat::rad(Hero::DROW_RANGER)
+            .items(["item_disperser", "item_manta"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::VIPER)
+            .east(350)
+            .level(6)
+            .learn(Ab::VIPER_STRIKE, 1)
+            .item("item_heart")
+            .passive(),
+    ]);
+    s.advance(100.ms());
+
+    // Ranged Manta illusion burns 14 mana per attack (40 * 0.35).
+    s.hero(drow).use_item("item_manta").until_completed();
+    s.advance(350.ms());
+    let ill0 = s.illusion(drow, 0);
+    let ill1 = s.illusion(drow, 1);
+    s.unit(ill1).disarm_self(10.s());
+    s.unit(ill0).stop();
+    s.advance(100.ms());
+    s.hero(viper).set_vitals(None, Some(300));
+    s.unit(ill0).attack(viper).until_hit_on(viper);
+    s.unit(ill0).stop();
+    s.observe(viper).mana.assert_in(Interval::data(
+        "Ranged Drow Manta illusion burns 14 mana (300 -> 286 + regen)",
+        285..=289,
+    ));
+
+    // Clear illusions and test Disperser Suppress 40% slow resistance against R1 Viper Strike!
+    s.hero(drow).destroy(ill0);
+    s.hero(drow).destroy(ill1);
+    s.advance(200.ms());
+    s.hero(drow)
+        .use_item_on("item_disperser", drow)
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(viper)
+        .cast_on(Ab::VIPER_STRIKE, drow)
+        .until_effect(drow, Ef::VIPER_STRIKE_SLOW);
+    s.advance(100.ms());
+    s.observe(drow).move_speed.assert_in(Interval::data(
+        "Disperser Suppress + 40% slow resist against R1 Viper Strike (~520..550 MS)",
+        fixed!(495)..=fixed!(550),
+    ));
+}

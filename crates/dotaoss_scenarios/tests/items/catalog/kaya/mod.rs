@@ -173,3 +173,38 @@ fn kaya_intellect_is_inherited_by_manta_illusions() {
     s.observe(ill).max_mana.assert_eq(723);
     s.observe(ill).attack_damage.assert_eq(79);
 }
+
+/// Live Dota 7029: Kaya (`+6%` spell amp) does NOT stack spell amp with Meteor Hammer (built from
+/// Kaya -> stays `+6%`), and Kaya's `+20%` mana regen amp does NOT amplify Enchanted Mango's flat
+/// `+100` instant mana restore.
+#[test]
+fn kaya_does_not_stack_with_meteor_hammer_and_does_not_amp_mango_restore() {
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(6)
+            .learn(Ab::FINGER_OF_DEATH, 1)
+            .items(["item_kaya", "item_meteor_hammer", "item_enchanted_mango"]),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Kaya + Meteor Hammer stays +6% spell amp (R1 Finger of Death = 442 on L1 Sven, not 467).
+    let m0 = s.checkpoint();
+    s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, foe).until_cast();
+    s.advance(400.ms());
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_eq(442);
+
+    // Eating Enchanted Mango restores +100 flat mana (NOT +120 from Kaya +20% mana regen amp).
+    s.hero(lion).set_vitals(None, Some(50));
+    s.hero(lion).use_item("item_enchanted_mango").until_cast();
+    s.observe(lion).mana.assert_in(Interval::data(
+        "Mango +100 flat mana unaffected by Kaya +20% mana regen amp (50 -> 150)",
+        149..=152,
+    ));
+}

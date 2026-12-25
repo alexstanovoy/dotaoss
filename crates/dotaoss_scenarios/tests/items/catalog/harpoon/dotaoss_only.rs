@@ -28,3 +28,27 @@ fn harpoon_slow_has_the_name_of_dota() {
     // Live. dotaoss: `modifier_echo_sabre_debuff`.
     assert_eq!(told, Some("modifier_item_harpoon_slow"));
 }
+
+#[test]
+#[ignore = "pv3 RED: Harpoon Draw Forth lays no modifier_item_harpoon_pull effect on caster or victim during the pull (live Dota 7029: modifier_item_harpoon_pull dur=0.30 on both; dotaoss: absent)"]
+fn harpoon_pull_lays_its_modifier_on_caster_and_victim() {
+    let (mut s, [sven, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).item("item_harpoon"),
+        Seat::dire(HeroId::LION).east(500).item("item_heart"),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    s.hero(sven).use_item_on("item_harpoon", lion).until_cast();
+    // Wait until projectile lands (~0.25s at 2000 speed) and pull is mid-flight (~0.35s).
+    s.advance(350.ms());
+    // Control: both units are currently in forced pull motion.
+    assert!(s.view(sven).forced.is_some(), "caster pulled");
+    assert!(s.view(lion).forced.is_some(), "victim pulled");
+    let has_pull = |seat| {
+        s.view(seat).effects.iter().any(|row| {
+            effect_def(row.id).is_some_and(|def| def.key == "modifier_item_harpoon_pull")
+        })
+    };
+    assert_eq!((has_pull(sven), has_pull(lion)), (true, true));
+}

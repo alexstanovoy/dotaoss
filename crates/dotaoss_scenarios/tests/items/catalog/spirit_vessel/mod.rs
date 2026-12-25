@@ -326,3 +326,91 @@ fn spirit_vessel_debuff_lasts_eight_seconds_after_lions_kill() {
     s.advance(1.s());
     held(&s).assert_false();
 }
+
+#[test]
+fn spirit_vessel_drain_first_tick_fires_at_one_second_not_immediately() {
+    // Live Dota 7029: Spirit Vessel enemy Soul Release ticks once per second starting at t = 1.0 s
+    // (0 damage at +400 ms, 1 tick at +1.23 s).
+    let (mut s, [lina, foe, sac]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).item("item_spirit_vessel"),
+        Seat::dire(HeroId::PUDGE).east(300).items(["item_heart"; 2]),
+        Seat::dire(HeroId::LION).east(500),
+    ])
+    .passive()
+    .build();
+    s.hero(sac).set_vitals(Some(10), None);
+    s.hero(lina).hit(sac, 200, DamageKind::Pure);
+    s.wait_death(sac);
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(lina)
+        .use_item_on("item_spirit_vessel", foe)
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(foe)
+        .has_effect(Ef::SPIRIT_VESSEL_DAMAGE)
+        .assert_true();
+    // No tick has fired yet at +400 ms!
+    s.observe_damage_since(m, foe)
+        .by_item("item_spirit_vessel")
+        .assert_eq(0);
+    // Control: by +1.25 s, the first 1.0 s tick has landed!
+    s.advance(850.ms());
+    s.observe_damage_since(m, foe)
+        .by_item("item_spirit_vessel")
+        .assert_in(Interval::data(
+            "1st Spirit Vessel tick at 1.0 s (~90)",
+            84..=96,
+        ));
+}
+
+#[test]
+fn spirit_vessel_ally_heal_persists_under_heartstopper_aura() {
+    // Live Dota 7029: Necrophos's Heartstopper Aura (HP removal) does NOT cancel
+    // `modifier_item_spirit_vessel_heal`, whereas normal enemy hero damage cancels it!
+    let (mut s, [lina, ally, ctrl_ally, necro, sac]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .east(1100)
+            .item("item_spirit_vessel"),
+        Seat::rad(HeroId::SVEN).east(100),
+        Seat::rad(HeroId::SVEN).east(1300),
+        Seat::dire(HeroId::NECROPHOS).east(300).level(10),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+    s.hero(sac).set_vitals(Some(10), None);
+    s.hero(lina).hit(sac, 200, DamageKind::Pure);
+    s.wait_death(sac);
+    s.advance(100.ms());
+
+    s.hero(lina)
+        .use_item_on("item_spirit_vessel", ctrl_ally)
+        .until_cast();
+    s.hero(lina)
+        .at(arena_east(0))
+        .hold()
+        .refresh_hero(true, true);
+    s.hero(lina)
+        .use_item_on("item_spirit_vessel", ally)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(ctrl_ally)
+        .has_effect(Ef::SPIRIT_VESSEL_HEAL)
+        .assert_true();
+    s.observe(ally)
+        .has_effect(Ef::SPIRIT_VESSEL_HEAL)
+        .assert_true();
+
+    // Learn Heartstopper Aura R4 on Necrophos at east(300): ally keeps Spirit Vessel heal!
+    s.hero(necro)
+        .learn(dotaoss_proto::AbilityId::HEARTSTOPPER_AURA, 4);
+    s.advance(1.0.s());
+    s.observe(ctrl_ally)
+        .has_effect(Ef::SPIRIT_VESSEL_HEAL)
+        .assert_true();
+    s.observe(ally)
+        .has_effect(Ef::SPIRIT_VESSEL_HEAL)
+        .assert_true();
+}

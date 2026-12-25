@@ -11,6 +11,7 @@
 //! shop/Tempest Double rules) lives in `legacy_non_vscript.rs`, while unconsumed neutral-slot
 //! baseline stats & un-droppability are oracle-verified below.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId};

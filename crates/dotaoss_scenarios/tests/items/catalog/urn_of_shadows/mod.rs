@@ -9,6 +9,7 @@
 //! `soul_additional_charges = 1`, `soul_heal_amount = 30`, `soul_damage_amount = 25`,
 //! `duration = 8.0`.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, Fixed, HeroId, ItemId};
@@ -278,4 +279,86 @@ fn urn_of_shadows_puts_spirit_vessel_on_its_10s_shared_cooldown() {
 #[test]
 fn urn_of_shadows_is_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_urn_of_shadows", true);
+}
+
+#[test]
+fn urn_of_shadows_grants_charges_to_each_allied_player_holder() {
+    let (mut s, [far_ally, near_ally, sac]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).item("item_urn_of_shadows"),
+        Seat::rad(HeroId::SVEN)
+            .east(2200)
+            .item("item_urn_of_shadows"),
+        Seat::dire(HeroId::LION).east(400),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: when near_ally is outside 1500u, far_ally (at 400u) gains +2 charges on enemy death.
+    s.hero(sac).suicide();
+    s.advance(200.ms());
+    s.observe(far_ally)
+        .item("item_urn_of_shadows")
+        .charges
+        .assert_eq(2);
+    s.observe(near_ally)
+        .item("item_urn_of_shadows")
+        .charges
+        .assert_eq(0);
+
+    // When both allied players stand within 1500u, both gain charges (+2 from empty, +1 from non-empty).
+    s.hero(near_ally).at(arena_east(200)).hold();
+    s.hero(sac).respawn();
+    s.advance(100.ms());
+    s.hero(sac).at(arena_east(400)).suicide();
+    s.advance(200.ms());
+    s.observe(near_ally)
+        .item("item_urn_of_shadows")
+        .charges
+        .assert_eq(2);
+    s.observe(far_ally)
+        .item("item_urn_of_shadows")
+        .charges
+        .assert_eq(3);
+}
+
+#[test]
+fn urn_of_shadows_and_spirit_vessel_on_two_allies_both_gain_charges() {
+    let (mut s, [vessel_ally, urn_ally, sac]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).item("item_spirit_vessel"),
+        Seat::rad(HeroId::SVEN)
+            .east(2200)
+            .item("item_urn_of_shadows"),
+        Seat::dire(HeroId::LION).east(400),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: when urn_ally is outside 1500u, vessel_ally (at 400u) gains +2 charges.
+    s.hero(sac).suicide();
+    s.advance(200.ms());
+    s.observe(vessel_ally)
+        .item("item_spirit_vessel")
+        .charges
+        .assert_eq(2);
+    s.observe(urn_ally)
+        .item("item_urn_of_shadows")
+        .charges
+        .assert_eq(0);
+
+    // When both stand within 1500u, both allied players gain charges (Vessel 2 -> 3, Urn 0 -> 2).
+    s.hero(urn_ally).at(arena_east(200)).hold();
+    s.hero(sac).respawn();
+    s.advance(100.ms());
+    s.hero(sac).at(arena_east(400)).suicide();
+    s.advance(200.ms());
+    s.observe(urn_ally)
+        .item("item_urn_of_shadows")
+        .charges
+        .assert_eq(2);
+    s.observe(vessel_ally)
+        .item("item_spirit_vessel")
+        .charges
+        .assert_eq(3);
 }

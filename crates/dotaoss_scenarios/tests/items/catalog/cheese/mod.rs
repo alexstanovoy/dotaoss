@@ -162,3 +162,60 @@ fn cheese_ordered_mid_tp_scroll_does_not_cancel_teleport() {
     // The order still went off in both engines (live at the end of the channel): the last charge is gone.
     s.observe(axe).item("item_cheese").has.assert_false();
 }
+
+#[test]
+fn cheese_is_reduced_by_vile_phial_heal_reduction() {
+    // Verified live on Dota 7.42a build 7029: under enemy Vile Phial Toxic Tincture (-35% heal
+    // reduction), both Faerie Fire (85 * 0.65 -> 56 HP) and Cheese (2500 * 0.65 -> 1626 HP) are
+    // reduced by 35% in both engines.
+    let (mut s, [axe, foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_skadi")
+            .item("item_skadi")
+            .item("item_skadi")
+            .item("item_octarine_core")
+            .item("item_faerie_fire")
+            .item("item_cheese"),
+        Seat::dire(HeroId::EARTHSHAKER)
+            .level(1)
+            .at(arena_east(120))
+            .item("item_hyperstone")
+            .item("item_hyperstone")
+            .neutral(3, "item_vile_phial", None),
+    ])
+    .passive()
+    .build();
+
+    for _ in 0..4 {
+        s.hero(foe).attack(axe).until_hit();
+        s.hero(foe).hold();
+    }
+    s.advance(100.ms());
+    s.observe(axe)
+        .has_effect(dotaoss_testkit::effect("modifier_item_vile_phial_poison"))
+        .assert_true();
+
+    // Control: Vile Phial cuts Faerie Fire (85) by 35% to ~56 HP.
+    s.set_hp(axe, 400);
+    s.advance(100.ms());
+    let ff0 = s.observe(axe).hp;
+    s.hero(axe).use_item("item_faerie_fire").until_cast();
+    s.advance(100.ms());
+    (s.observe(axe).hp - ff0).assert_in(Interval::data(
+        "Vile Phial cuts Faerie Fire 85 * 0.65 = 55.25 (+regen -> 56)",
+        52..=60,
+    ));
+
+    // Cheese (2500) is likewise cut by 35% to 1625 (+regen -> 1626) in both engines.
+    s.set_hp(axe, 400);
+    s.advance(100.ms());
+    let ch0 = s.observe(axe).hp;
+    s.hero(axe).use_item("item_cheese").until_cast();
+    s.advance(100.ms());
+    (s.observe(axe).hp - ch0).assert_in(Interval::data(
+        "Vile Phial cuts Cheese 2500 * 0.65 = 1625 (+regen -> 1626)",
+        1610..=1640,
+    ));
+}

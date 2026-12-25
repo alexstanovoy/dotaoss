@@ -185,3 +185,48 @@ fn demon_edge_persists_through_break_mute_and_ignored_when_borrowed() {
     s.observe(lion).attack_damage.assert_eq(51);
     s.observe(ally).attack_damage.assert_eq(51);
 }
+
+#[test]
+fn demon_edge_works_on_tempest_double_and_is_not_amped_by_gods_strength() {
+    let (mut s, [arc, sven, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(6)
+            .learn(dotaoss_proto::AbilityId::TEMPEST_DOUBLE, 1)
+            .item("item_demon_edge"),
+        Seat::rad(HeroId::SVEN)
+            .offset(0, 300)
+            .level(6)
+            .learn(dotaoss_proto::AbilityId::GODS_STRENGTH, 1)
+            .item("item_demon_edge"),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Tempest Double inherits Demon Edge's +40 bonus attack damage (L6 Arc Warden + Demon Edge = 112).
+    s.observe(arc).attack_damage.assert_eq(112);
+    s.hero(arc)
+        .cast_on(dotaoss_proto::AbilityId::TEMPEST_DOUBLE, arena_east(120))
+        .until_cast();
+    s.advance(200.ms());
+    let dbl = s.summoned(
+        arc,
+        dotaoss_proto::AbilityId::TEMPEST_DOUBLE,
+        "npc_dota_hero_arc_warden",
+        0,
+    );
+    s.observe(dbl).attack_damage.assert_eq(112);
+
+    // Sven L6 + Demon Edge (126 avg) with God's Strength R1 (+120% base damage): jumps to 213
+    // (if +40 green Demon Edge were erroneously multiplied by 2.2x, it would be ~261).
+    s.observe(sven).attack_damage.assert_in(Interval::data(
+        "L6 Sven + Demon Edge before God's Strength",
+        124..=130,
+    ));
+    s.hero(sven)
+        .cast(dotaoss_proto::AbilityId::GODS_STRENGTH)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(sven).attack_damage.assert_eq(213);
+}

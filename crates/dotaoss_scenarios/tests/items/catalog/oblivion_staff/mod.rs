@@ -193,3 +193,33 @@ fn oblivion_staff_backpack_drop_ally_mute_break_and_illusion_inheritance() {
         .has
         .assert_false();
 }
+
+#[test]
+fn oblivion_staff_universal_damage_and_manta_illusion_inherits_mana_regen() {
+    // L1 Dazzle (Universal): base stats 19+20+23 = 62 -> +Manta(46) +Oblivion(10) = 118 -> avg dmg 75.
+    // Hero and Manta illusion both regenerate 0.3 base + 43*0.05 (2.15) + 1.25 flat = 3.70/s (+37 over 10s).
+    let (mut s, [dazzle, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAZZLE)
+            .item(ItemId::MANTA)
+            .item("item_oblivion_staff"),
+        Seat::dire(HeroId::EARTHSHAKER).east(600),
+    ])
+    .passive()
+    .build();
+
+    s.observe(dazzle).attack_damage.assert_eq(75);
+    s.hero(dazzle).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(dazzle, 0);
+    s.hero(dazzle).set_vitals(None, Some(100));
+    s.unit(ill).set_vitals(None, Some(100));
+    s.advance(10.s());
+    s.observe(dazzle).mana.assert_in(Interval::data(
+        "Hero 3.70/s mana regen over 10s (136..137)",
+        135..=138,
+    ));
+    s.observe(ill).mana.assert_in(Interval::data(
+        "Manta illusion inherits Oblivion Staff mana regen (137)",
+        135..=138,
+    ));
+}

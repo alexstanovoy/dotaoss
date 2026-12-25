@@ -150,3 +150,44 @@ fn reaver_manta_illusion_inherits_strength() {
     s.observe(ill_reaver).max_hp.assert_eq(1400);
     s.observe(ill_reaver).attack_damage.assert_eq(108);
 }
+
+/// Unequipping Reaver preserves HP fraction (`600/1200 -> 350/700`), respects the 1-HP floor
+/// (`1/1200 -> 1/700`, never kills the carrier), and auto-combines with Ring of Tarrasque +
+/// Recipe into Heart of Tarrasque.
+#[test]
+fn reaver_unequip_hp_ratio_one_hp_floor_and_heart_combine() {
+    let (mut s, [pudge, _foe]) = duel(Seat::rad(Hero::PUDGE).item("item_reaver"), sven_at(600));
+    s.observe(pudge).max_hp.assert_eq(1200);
+
+    // 50% HP unequip via backpack -> 350 / 700 HP!
+    s.hero(pudge).set_vitals(Some(600), None);
+    s.hero(pudge).backpack("item_reaver", 0);
+    s.observe(pudge).max_hp.assert_eq(700);
+    s.observe(pudge).hp.assert_in(Interval::data(
+        "50% HP preserved on Reaver unequip (350)",
+        349..=352,
+    ));
+
+    // Re-equip and wait out the 6s backpack mute, drop to 1 HP, drop Reaver -> stays alive >= 1 HP!
+    s.hero(pudge).unbackpack("item_reaver", 0);
+    s.advance(6.5.s());
+    s.observe(pudge).max_hp.assert_eq(1200);
+    s.hero(pudge).set_vitals(Some(1), None);
+    s.hero(pudge).drop_item("item_reaver", ARENA_WEST);
+    s.advance(300.ms());
+    s.observe(pudge).alive.assert_true();
+    s.observe(pudge).max_hp.assert_eq(700);
+    s.observe(pudge).hp.assert_in(Interval::data(
+        "1-HP floor on Reaver drop (+0.3s regen)",
+        1..=5,
+    ));
+
+    // Auto-combine Reaver + Ring of Tarrasque + Recipe -> Heart of Tarrasque!
+    s.hero(pudge)
+        .item("item_reaver")
+        .item("item_ring_of_tarrasque")
+        .item("item_recipe_heart");
+    s.advance(100.ms());
+    s.observe(pudge).item("item_heart").has.assert_true();
+    s.observe(pudge).item("item_reaver").has.assert_false();
+}

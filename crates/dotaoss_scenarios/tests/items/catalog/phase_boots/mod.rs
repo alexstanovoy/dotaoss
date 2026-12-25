@@ -233,3 +233,66 @@ fn phase_boots_ignore_channel_mid_tp_controls_stacking_backpack_and_manta_illusi
         .expect_any_rejected();
     s.observe(es).phased.assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: moving Phase Boots to backpack immediately ends modifier_item_phase_boots_active on live 7029 (act active=false, phased=false, ms=315); dotaoss SOFT leaves Phase active (true, true, 378)"]
+fn phase_boots_active_buff_ends_immediately_when_backpacked() {
+    // Live Dota 7029: moving Phase Boots into the backpack while Phase (`modifier_item_phase_boots_active`)
+    // is active immediately strips the buff and Phased status instead of letting the 3.0s buff linger.
+    let (mut s, [es, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .item("item_phase_boots"),
+        Seat::dire(HeroId::LION).level(1).east(1000),
+    ])
+    .passive()
+    .build();
+
+    // Control: activating Phase Boots grants PHASE_BOOTS_ACTIVE and +20% MS (370 -> 444).
+    s.hero(es).use_item("item_phase_boots").until_cast();
+    s.observe(es)
+        .has_effect(Ef::PHASE_BOOTS_ACTIVE)
+        .assert_true();
+    s.observe(es).move_speed.assert_eq(Fixed::from_int(444));
+
+    // Probe: move Phase Boots to backpack slot 0 -> buff is removed immediately on live 7029.
+    s.hero(es).backpack("item_phase_boots", 0);
+    s.advance(150.ms());
+    s.observe(es)
+        .has_effect(Ef::PHASE_BOOTS_ACTIVE)
+        .assert_false();
+    s.observe(es).phased.assert_false();
+    s.observe(es).move_speed.assert_eq(Fixed::from_int(315));
+}
+
+#[test]
+#[ignore = "pv3 RED: dropping Phase Boots immediately ends modifier_item_phase_boots_active on live 7029 (act active=false, phased=false, ms=315); dotaoss SOFT leaves Phase active (true, true, 378)"]
+fn phase_boots_active_buff_ends_immediately_when_dropped() {
+    // Live Dota 7029: dropping Phase Boots onto the ground while Phase is active immediately
+    // strips `modifier_item_phase_boots_active` and Phased status.
+    let (mut s, [es, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .item("item_phase_boots"),
+        Seat::dire(HeroId::LION).level(1).east(1000),
+    ])
+    .passive()
+    .build();
+
+    // Control: activating Phase Boots grants PHASE_BOOTS_ACTIVE and phased=true.
+    s.hero(es).use_item("item_phase_boots").until_cast();
+    s.observe(es)
+        .has_effect(Ef::PHASE_BOOTS_ACTIVE)
+        .assert_true();
+    s.observe(es).phased.assert_true();
+
+    // Probe: drop Phase Boots adjacent -> buff is stripped immediately on live 7029.
+    s.hero(es).drop_item("item_phase_boots", arena_east(60));
+    s.advance(250.ms());
+    s.observe(es).item("item_phase_boots").has.assert_false();
+    s.observe(es)
+        .has_effect(Ef::PHASE_BOOTS_ACTIVE)
+        .assert_false();
+    s.observe(es).phased.assert_false();
+    s.observe(es).move_speed.assert_eq(Fixed::from_int(315));
+}

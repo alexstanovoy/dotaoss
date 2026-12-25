@@ -119,3 +119,37 @@ fn ultimate_scepter_2_auto_consumes_drops_stats_frees_slot_grants_permanent_scep
             487..=488,
         ));
 }
+
+/// Live Dota 7029: a Scepter-granted active ability (Lina Flame Cloak) unlocked by consuming
+/// Aghanim's Blessing persists across hero death and Aegis reincarnation.
+#[test]
+fn ultimate_scepter_2_granted_active_ability_persists_across_aegis_reincarnation() {
+    let (mut s, [lina, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(12)
+            .items(["item_ultimate_scepter", "item_aegis"]),
+        Seat::dire(HeroId::EARTHSHAKER).east(800),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lina).item("item_recipe_ultimate_scepter_2");
+    s.advance(100.ms());
+    s.observe(lina)
+        .item("item_ultimate_scepter")
+        .has
+        .assert_false();
+    s.observe(lina).ability(Ab::FLAME_CLOAK).level.assert_eq(1);
+
+    // Pop Aegis via lethal suicide -> Flame Cloak remains learned and castable after reincarnation.
+    s.hero(lina).suicide();
+    s.advance(5.5.s());
+    s.observe(lina).alive.assert_true();
+    s.observe(lina).ability(Ab::FLAME_CLOAK).level.assert_eq(1);
+    s.hero(lina)
+        .cast(Ab::FLAME_CLOAK)
+        .until_effect(lina, dotaoss_proto::EffectId::LINA_FLAME_CLOAK);
+    s.observe(lina)
+        .has_effect(dotaoss_proto::EffectId::LINA_FLAME_CLOAK)
+        .assert_true();
+}

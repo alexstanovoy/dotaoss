@@ -266,3 +266,45 @@ fn glimmer_cape_fade_bonus_and_barrier_persist_after_backpacking_the_cape() {
     s.advance(100.ms());
     s.observe_damage_since(m, lion).assert_eq(0);
 }
+
+/// Glimmer Cape active invisibility does not grant phased movement on live Dota 7029, casts on
+/// an allied hero within 600u without walking, and reaches an ally at 750u with Aether Lens.
+#[test]
+fn glimmer_cape_ally_cast_range_aether_lens_and_not_phased() {
+    let (mut s, [lion, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_glimmer_cape"),
+        Seat::rad(HeroId::LION).level(1).east(550),
+        Seat::dire(HeroId::LION).level(1).east(1200),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Cast Glimmer Cape on ally at 550u (< 600u cast range): Lion does NOT walk, ally fades into invis (+20 MS, not phased).
+    s.hero(lion)
+        .use_item_on("item_glimmer_cape", ally)
+        .until_cast();
+    s.observe(lion).pos.assert_eq(ARENA_WEST);
+    s.advance(250.ms());
+    s.observe(ally).invisible.assert_false();
+    s.advance(500.ms());
+    s.observe(ally).invisible.assert_true();
+    s.observe(ally).move_speed.assert_eq(fx(310));
+    s.observe(ally).phased.assert_false();
+
+    // With Aether Lens (+200 cast range -> 800u): casts on ally at 750u without walking.
+    s.hero(lion)
+        .item("item_aether_lens")
+        .refresh_hero(true, true);
+    s.hero(ally).at(arena_east(750)).hold();
+    s.advance(100.ms());
+    s.hero(lion)
+        .use_item_on("item_glimmer_cape", ally)
+        .until_cast();
+    s.observe(lion).pos.assert_eq(ARENA_WEST);
+    s.advance(750.ms());
+    s.observe(ally).invisible.assert_true();
+}

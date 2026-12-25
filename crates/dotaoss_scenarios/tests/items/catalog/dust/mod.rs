@@ -1,5 +1,4 @@
 //! Comprehensive Dota 7.42a (`build 7029`) parity tests for Dust of Appearance (`item_dust`).
-
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId, Fixed, HeroId, Target};
@@ -207,4 +206,130 @@ fn dust_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     s.observe(lion).item("item_dust").has.assert_true();
     s.advance(2.3.s());
     s.observe(lion).pos.assert_outside(ARENA_WEST, fx(1000));
+}
+
+/// Dust on a visible enemy who THEN turns invisible (Shadow Blade), plus Dust on an invisible
+/// BKB enemy, plus 12s ground zone expiry.
+#[test]
+fn dust_delayed_invis_bkb_interaction_and_zone_expiry() {
+    let (mut s, [caster, late_inv, bkb_inv]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_dust"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(300)
+            .item("item_invis_sword"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(450)
+            .item("item_invis_sword")
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Put bkb_inv into BKB FIRST, then Shadow Blade (+20% MS -> 348) so BKB doesn't break invis!
+    s.hero(bkb_inv).use_item("item_black_king_bar").until_cast();
+    s.hero(bkb_inv).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(bkb_inv).invisible.assert_true();
+    s.observe(bkb_inv).debuff_immune.assert_true();
+
+    // Cast Dust: late_inv is visible (0 dmg, 290 MS); bkb_inv is invisible + BKB!
+    let m0 = s.checkpoint();
+    s.hero(caster).use_item("item_dust").until_cast();
+    s.advance(100.ms());
+    s.observe(late_inv)
+        .has_effect(EffectId::DUST_OF_APPEARANCE)
+        .assert_true();
+    s.observe_damage_since(m0, late_inv).assert_eq(0);
+    s.observe(late_inv).move_speed.assert_eq(fx(290));
+
+    // Check bkb_inv: Dust applies debuff and mitigated 25 magic through BKB (25 * 0.72625 * 0.4 = 7.26 -> 7..8),
+    // while BKB blocks the -20% slow so Shadow Blade (+16% MS) keeps MS at 290 * 1.16 = 336.4!
+    s.observe(bkb_inv)
+        .has_effect(EffectId::DUST_OF_APPEARANCE)
+        .assert_true();
+    s.observe_damage_since(m0, bkb_inv)
+        .by_item("item_dust")
+        .assert_in(Interval::data("Dust 25 magic through BKB (7..8)", 7..=8));
+    s.observe(bkb_inv)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(3364, 10));
+
+    // Now late_inv pops Shadow Blade (+16% MS) WHILE already dusted: Dust reveals it
+    // (invisible = false), applies -20% slow (290 * 0.96 = 278.4 MS), and deals 0 delayed damage.
+    let m_late = s.checkpoint();
+    s.hero(late_inv).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(late_inv).invisible.assert_false();
+    s.observe(late_inv)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(2784, 10));
+    s.observe_damage_since(m_late, late_inv)
+        .by_item("item_dust")
+        .assert_eq(0);
+
+    // Move late_inv out, wait past 12.0s zone expiry -> re-entering cast spot does NOT re-dust!
+    s.hero(late_inv).at(arena_east(1500));
+    s.advance(12.2.s());
+    s.observe(late_inv)
+        .has_effect(EffectId::DUST_OF_APPEARANCE)
+        .assert_false();
+    s.hero(late_inv).at(arena_east(200));
+    s.advance(300.ms());
+    s.observe(late_inv)
+        .has_effect(EffectId::DUST_OF_APPEARANCE)
+        .assert_false();
+}
+
+/// Basic-dispelling Dust while still standing inside the 12s Dust area re-applies
+/// `modifier_item_dustofappearance`, but does NOT deal a second instance of 25 magic reveal damage.
+#[test]
+#[ignore = "pv3 RED: dispelling Dust inside the standing 12s zone deals the 25 magic reveal damage a second time: live 0, dotaoss 19"]
+fn dust_standing_zone_reapply_after_dispel_deals_no_second_damage() {
+    let (mut s, [caster, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_dust"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(300)
+            .item("item_invis_sword"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: initial Dust cast on invisible Lion applies debuff and deals 18..19 magic damage.
+    s.hero(foe).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    let m0 = s.checkpoint();
+    s.hero(caster).use_item("item_dust").until_cast();
+    s.advance(150.ms());
+    s.observe(foe)
+        .has_effect(EffectId::DUST_OF_APPEARANCE)
+        .assert_true();
+    s.observe_damage_since(m0, foe)
+        .by_item("item_dust")
+        .assert_in(Interval::data(
+            "Control: first Dust reveal 25 magic (18..19)",
+            18..=19,
+        ));
+
+    // Subject: basic-dispel Dust while still standing inside the 12s zone -> debuff re-applies,
+    // but live Dota 7029 deals 0 additional magic damage (dotaoss deals 19).
+    let m1 = s.checkpoint();
+    s.dispel(foe, false, false);
+    s.advance(200.ms());
+    s.observe(foe)
+        .has_effect(EffectId::DUST_OF_APPEARANCE)
+        .assert_true();
+    s.observe_damage_since(m1, foe)
+        .by_item("item_dust")
+        .assert_eq(0);
 }

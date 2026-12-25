@@ -7,6 +7,7 @@
 //! stock tests live in `legacy_non_vscript.rs`; ally sharing, charges, 40s shared-Tango expiry,
 //! stack consumption, and Silence vs Mute are oracle-verified here against live Dota 7029.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId, Target};

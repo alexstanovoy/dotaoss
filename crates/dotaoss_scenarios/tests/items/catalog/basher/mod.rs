@@ -369,3 +369,71 @@ fn basher_break_mute_illusion_duplicate_cd_and_backpack() {
     s.observe(tgt).has_effect(Ef::BASHED).assert_false();
     s.observe(att).armor.assert_eq(fixed!(6.5));
 }
+
+/// Vengeful Spirit's Soul Strike treats her attacks as melee for item procs, so Skull Basher
+/// procs at the 25% melee PRD rate (not the 10% ranged rate). Over 220 hits (with Basher CD
+/// refreshed between hits), melee 25% yields ~55 procs (3sigma binomial lower bound 36 procs)
+/// versus ranged 10% ~22 procs (3sigma binomial upper bound 35 procs).
+#[test]
+#[ignore = "pv3 RED: Vengeful Spirit uses ranged 10% Skull Basher rate instead of melee 25%: live 220-hit dmg act=19788..19970, Rust 17161"]
+fn basher_vengeful_spirit_uses_melee_25pct_bash_rate() {
+    // L1 Vengeful Spirit (AGI 23, base avg dmg 54 -> +30 Basher = 84) vs L1 Lina (ranged, 3.5 armor
+    // -> 0.82645 physical multiplier, zero melee damage block):
+    //   bare normal hit: 54 * 0.82645 = 44.63 (20 hits -> ~893 control damage)
+    //   with Basher normal hit: 84 * 0.82645 = 69.42 (220 hits base = 15272)
+    //   each Basher proc adds +100 Physical = +82.65 post-armor:
+    //     25% melee (55 procs, 3sigma [36..=74]): 18248..=21388 (center ~19818)
+    //     10% ranged (22 procs): ~17090.
+    let (mut s, [vs, lina]) = arena_facing([
+        Seat::rad(Hero::VENGEFUL_SPIRIT)
+            .level(1)
+            .items([
+                "item_hyperstone",
+                "item_hyperstone",
+                "item_hyperstone",
+                "item_hyperstone",
+                "item_moon_shard",
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .east(200)
+            .level(1)
+            .items(["item_heart", "item_heart", "item_heart"])
+            .held()
+            .no_auto_attack(),
+    ]);
+
+    // Control: 20 bare hits without Basher match exact base damage (~893) in both engines.
+    let m_ctrl = s.checkpoint();
+    for _ in 0..20 {
+        s.hero(vs).attack(lina).until_hit_on(lina);
+        s.hero(vs).hold();
+    }
+    s.observe_damage_since(m_ctrl, lina)
+        .total()
+        .assert_in(Interval::data(
+            "Control: 20 bare L1 Vengeful Spirit hits vs L1 Lina (20 * 44.63 = 893)",
+            855..=935,
+        ));
+
+    // Equip Skull Basher and land 220 hits (refreshing Basher's 2.3s CD after every hit, and
+    // keeping Lina topped up every 10 hits so she never dies).
+    s.hero(vs).item("item_basher");
+    s.advance(100.ms());
+    let m_bash = s.checkpoint();
+    for hit in 0..220 {
+        if hit % 10 == 0 {
+            s.hero(lina).set_pools(100, 100);
+        }
+        s.hero(vs).refresh_hero(true, false);
+        s.hero(vs).attack(lina).until_hit_on(lina);
+        s.hero(vs).hold();
+    }
+    s.observe_damage_since(m_bash, lina)
+        .total()
+        .assert_in(Interval::data(
+            "220 hits at 25% melee Basher rate (55 procs +- 3sigma -> 36..=74 procs = 18248..=21388)",
+            18248..=21388,
+        ));
+}

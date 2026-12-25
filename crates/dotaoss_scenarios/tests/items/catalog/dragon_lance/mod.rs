@@ -6,7 +6,6 @@
 //! - Duplicate Dragon Lance / Hurricane Pike stacks stats (`+15 AGI / +10 STR`), NOT attack range.
 //! - Manta illusions inherit `+15 AGI`, `+10 STR`, and attack range; Break/Mute do not disable it;
 //!   purely passive (non-activatable).
-
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;
@@ -278,4 +277,60 @@ fn attack_order_walks_in_to_centre_to_centre_range_not_hull_range() {
             fixed!(0)..=fixed!(1),
         ),
     );
+}
+
+/// Dragon Lance dynamically switches between `+130` ranged and `+25` melee attack range when
+/// Troll Warlord toggles Berserker's Rage, and grants `+25` melee range to Lone Druid's Spirit Bear.
+#[test]
+fn dragon_lance_troll_warlord_stance_swap_and_spirit_bear_melee_range() {
+    let (mut s, [troll, foe]) = arena_facing([
+        Seat::rad(Hero::TROLL_WARLORD)
+            .level(1)
+            .learn(Ab::BERSERKERS_RAGE, 1)
+            .item("item_dragon_lance")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .east(600)
+            .hp(2000)
+            .held()
+            .no_auto_attack(),
+    ]);
+
+    // Ranged Troll (500 + 130 = 630 range): attacks at 600u without walking!
+    s.hero(troll).attack(foe);
+    s.advance(400.ms());
+    s.hero(troll).stop();
+    s.observe(troll).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "Ranged Troll + Dragon Lance attacks at 600u without walking",
+            fixed!(0)..=fixed!(2),
+        ),
+    );
+
+    // Toggle melee Berserker's Rage (150 + 25 = 175 melee range + 48 hulls = 223 c2c):
+    // at 210u c2c (outside bare 198, inside 223), Dragon Lance melee Troll attacks without walking!
+    s.hero(troll).cast(Ab::SWITCH_STANCE);
+    s.advance(200.ms());
+    s.hero(foe).at(arena_east(210)).hold();
+    s.advance(100.ms());
+    s.hero(troll).attack(foe);
+    s.advance(400.ms());
+    s.hero(troll).stop();
+    s.observe(troll).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "Melee Troll + Dragon Lance attacks at 210u without walking",
+            fixed!(0)..=fixed!(2),
+        ),
+    );
+
+    // Control: at 250u (> 175 + 48 = 223), melee Troll + Dragon Lance must walk east!
+    s.hero(foe).at(arena_east(250)).hold();
+    s.advance(100.ms());
+    s.hero(troll).attack(foe);
+    s.advance(300.ms());
+    s.hero(troll).stop();
+    s.observe(troll).pos.assert_outside(ARENA_WEST, fixed!(15));
 }

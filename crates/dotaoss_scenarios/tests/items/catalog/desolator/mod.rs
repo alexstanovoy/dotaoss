@@ -211,3 +211,157 @@ fn desolator_soul_stealer_direct_kill_and_ally_kill_both_grant_plus_two() {
     s.hero(ally).attack(foe2).until_death_of(foe2).hold();
     s.observe(lion).attack_damage.assert_eq(110);
 }
+
+#[test]
+#[ignore = "pv3 RED: Desolator Soul Stealer does not grant +2 damage when a corrupted enemy dies with Aegis of the Immortal (live: attack_damage=110; dotaoss: 108)"]
+fn desolator_soul_stealer_grants_plus_two_on_aegis_death() {
+    // Live Dota 7029: killing a corrupted enemy hero carrying Aegis of the Immortal STILL grants
+    // +2 Soul Stealer damage on Desolator (106 -> 108).
+    // Control (same trigger): a normal kill of a corrupted enemy hero grants +2 (108 -> 110).
+    let (mut s, [lion, aegis_foe, real_foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).item("item_desolator"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(220)
+            .item("item_aegis"),
+        Seat::dire(HeroId::LION).level(1).east(340),
+    ])
+    .passive()
+    .build();
+
+    // Base Lion L1 avg dmg 51 + 55 Desolator = 106.
+    s.observe(lion).attack_damage.assert_eq(106);
+
+    // Control: normal kill of corrupted real_foe grants +2 -> 108.
+    s.set_hp(real_foe, 20);
+    s.hero(lion)
+        .attack(real_foe)
+        .until_death_of(real_foe)
+        .hold();
+    s.observe(lion).attack_damage.assert_eq(108);
+
+    // Subject: killing corrupted aegis_foe (triggers Aegis reincarnation) ALSO grants +2 -> 110!
+    s.set_hp(aegis_foe, 20);
+    s.hero(lion).attack(aegis_foe).until_hit().hold();
+    s.advance(300.ms());
+    s.observe(lion).attack_damage.assert_in(Interval::data(
+        "Aegis death of corrupted foe grants +2 (110)",
+        110..=110,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Desolator Soul Stealer does not grant +2 damage when Desolator is in the holder's backpack at enemy death (live: attack_damage=110; dotaoss: 108)"]
+fn desolator_soul_stealer_grants_plus_two_while_in_backpack() {
+    // Live Dota 7029: if a corrupted enemy hero dies while the holder's Desolator is in the
+    // backpack, that Desolator STILL gains +2 Soul Stealer damage (108 -> 110 after unbackpacking).
+    // Control (same trigger): killing a corrupted enemy while Desolator is active grants +2 (106 -> 108).
+    let (mut s, [lion, ally, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).item("item_desolator"),
+        Seat::rad(HeroId::EARTHSHAKER).level(1).east(100),
+        Seat::dire(HeroId::LION).level(1).east(220),
+        Seat::dire(HeroId::LION).level(1).east(340),
+    ])
+    .passive()
+    .build();
+
+    s.observe(lion).attack_damage.assert_eq(106);
+
+    // Control: kill with Desolator in active slot grants +2 -> 108.
+    s.set_hp(foe1, 20);
+    s.hero(lion).attack(foe1).until_death_of(foe1).hold();
+    s.observe(lion).attack_damage.assert_eq(108);
+
+    // Subject: apply Corruption on foe2, backpack Desolator, let ally kill foe2, unbackpack + 6.5s mute.
+    s.hero(lion).attack(foe2).until_hit().hold();
+    s.observe(foe2)
+        .has_effect(Ef::DESOLATOR_CORRUPTION)
+        .assert_true();
+    s.hero(lion).backpack("item_desolator", 0);
+    s.set_hp(foe2, 20);
+    s.hero(ally).attack(foe2).until_death_of(foe2).hold();
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
+    s.advance(6.5.s());
+    s.observe(lion).attack_damage.assert_in(Interval::data(
+        "Backpacked Desolator still gains +2 Soul Stealer damage -> 110",
+        110..=110,
+    ));
+}
+
+#[test]
+fn desolator_soul_stealer_grants_plus_two_even_when_holder_is_dead() {
+    // Live Dota 7029: when the Desolator holder is dead at the moment a corrupted enemy dies to an
+    // ally, Soul Stealer STILL grants +2 damage (108 -> 110 after respawn).
+    let (mut s, [lion, ally, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).item("item_desolator"),
+        Seat::rad(HeroId::EARTHSHAKER).level(1).east(100),
+        Seat::dire(HeroId::LION).level(1).east(220),
+        Seat::dire(HeroId::LION).level(1).east(340),
+    ])
+    .passive()
+    .build();
+
+    // Control: alive holder gets +2 on ally kill (106 -> 108).
+    s.hero(lion).attack(foe1).until_hit().hold();
+    s.set_hp(foe1, 20);
+    s.hero(ally).attack(foe1).until_death_of(foe1).hold();
+    s.observe(lion).attack_damage.assert_eq(108);
+
+    // Subject: corrupt foe2, kill Lion first, then ally kills corrupted foe2, respawn Lion -> 110!
+    s.hero(lion).attack(foe2).until_hit().hold();
+    s.observe(foe2)
+        .has_effect(Ef::DESOLATOR_CORRUPTION)
+        .assert_true();
+    s.hero(foe2)
+        .hit(lion, 5000, dotaoss_proto::DamageKind::Pure);
+    s.wait_death(lion);
+    s.set_hp(foe2, 20);
+    s.hero(ally).attack(foe2).until_death_of(foe2).hold();
+    s.hero(lion).respawn();
+    s.advance(200.ms());
+    s.observe(lion).attack_damage.assert_in(Interval::data(
+        "Dead Desolator holder still gains +2 Soul Stealer damage (108 -> 110)",
+        109..=111,
+    ));
+}
+
+#[test]
+fn desolator_two_copies_gain_single_stack_and_status_resist_shortens_corruption() {
+    // 1. Carrying 2 Desolators grants +2 total Soul Stealer damage per kill (not +4): 161 -> 163.
+    // 2. Status resistance (Ursa Enrage R1 = 40% SR) shortens 7.0s Corruption to 4.2s
+    //    (still active at +3.5s, expired by +4.7s instead of lasting 7.0s).
+    let (mut s, [lion, foe, ursa]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .item("item_desolator")
+            .item("item_desolator"),
+        Seat::dire(HeroId::LION).level(1).east(220),
+        Seat::dire(HeroId::URSA)
+            .level(6)
+            .east(300)
+            .learn(Ab::URSA_ENRAGE, 1)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.observe(lion).attack_damage.assert_eq(161);
+    s.set_hp(foe, 20);
+    s.hero(lion).attack(foe).until_death_of(foe).hold();
+    s.observe(lion).attack_damage.assert_eq(163);
+
+    s.hero(ursa).cast(Ab::URSA_ENRAGE).until_cast();
+    s.hero(lion).attack(ursa).until_hit().hold();
+    s.observe(ursa)
+        .has_effect(Ef::DESOLATOR_CORRUPTION)
+        .assert_true();
+    s.advance(3.5.s());
+    s.observe(ursa)
+        .has_effect(Ef::DESOLATOR_CORRUPTION)
+        .assert_true();
+    s.advance(1.2.s());
+    s.observe(ursa)
+        .has_effect(Ef::DESOLATOR_CORRUPTION)
+        .assert_false();
+}

@@ -149,3 +149,27 @@ fn foragers_mana_mid_tp_scroll_channel() {
         .pos
         .assert_outside(ARENA_WEST, fixed!(1000));
 }
+
+/// Live Dota 7029: consuming Forager's Mana breaks Shadow Blade invisibility, and Manta illusions
+/// inherit its +2 passive INT (+24 max mana).
+#[test]
+fn foragers_mana_breaks_shadow_blade_and_manta_illusion_inherits_int() {
+    let (mut s, [pudge, _foe]) = duel(
+        Seat::rad(Hero::PUDGE).items(["item_invis_sword", "item_manta", "item_foragers_mana"]),
+        sven_at(700),
+    );
+    // Pudge L1 (267) + Manta (+10 INT = 120) + Forager's Mana (+2 INT = 24) = 411 max mana.
+    s.observe(pudge).max_mana.assert_eq(411);
+    s.hero(pudge).use_item("item_manta").until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(pudge, 0);
+    s.observe(ill).max_mana.assert_eq(411);
+
+    // Consuming Forager's Mana breaks Shadow Blade invisibility.
+    s.hero(pudge).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(pudge).invisible.assert_true();
+    s.hero(pudge).use_item("item_foragers_mana").until_cast();
+    s.advance(100.ms());
+    s.observe(pudge).invisible.assert_false();
+}

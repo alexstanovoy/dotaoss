@@ -10,8 +10,10 @@
 mod dotaoss_only;
 mod legacy_non_vscript;
 
-use dotaoss_proto::{ControlKind, EffectId as Ef, HeroId, ItemId};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, fixed};
+use dotaoss_proto::{ControlKind, EffectId as Ef, HeroId, ItemId, Team};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, fixed,
+};
 
 /// Passive stats (`+10` INT = `+120` mana, `+20` flat MS, `+2.5` mana regen), self-cyclone
 /// (Basic dispel clearing Root, `2.5s` invulnerable + stunned, `0` landing damage, `175` mana,
@@ -262,4 +264,69 @@ fn cyclone_self_cast_mid_tp_scroll_waits_for_the_channel() {
 #[test]
 fn cyclone_is_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_cyclone", true);
+}
+
+/// Eul's Scepter can target enemy lane creeps as well as enemy heroes (cycloning the creep and
+/// starting the 23s cooldown in both live Dota 7029 and dotaoss).
+#[test]
+fn cyclone_can_target_enemy_lane_creeps() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS).item("item_cyclone"),
+        Seat::dire(HeroId::SVEN).east(300),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_demo_melee_creep(mars, Team::Dire, arena_offset(0, -250));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+
+    // Control: casting Eul's on the enemy hero cyclones him and starts the 23s cooldown.
+    s.hero(mars).use_item_on("item_cyclone", foe).until_cast();
+    s.observe(foe).has_effect(Ef::CYCLONE).assert_true();
+    s.observe(mars)
+        .item("item_cyclone")
+        .cooldown
+        .assert_in(Interval::data(
+            "Control: Eul's 23s CD on hero",
+            22.5.s()..=23.0.s(),
+        ));
+
+    // Refresh Eul's and cast on the enemy melee creep -> cyclones creep and starts 23s CD.
+    s.hero(mars).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(mars).use_item_on("item_cyclone", creep).until_cast();
+    s.advance(100.ms());
+    s.observe(creep).has_effect(Ef::CYCLONE).assert_true();
+    s.observe(mars)
+        .item("item_cyclone")
+        .cooldown
+        .assert_in(Interval::data(
+            "Eul's on enemy lane creep starts 23s CD",
+            22.5.s()..=23.0.s(),
+        ));
+}
+
+/// Eul's Scepter landing damage (50 Magical) is amplified by Spell Amplification (Kaya and Sange
+/// +10% raises 50 * 0.73 = 36.5 to 55 * 0.73 = 40.15 on L1 Sven).
+#[test]
+fn cyclone_drop_damage_scales_with_spell_amp() {
+    let (mut s, [mars, sven]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .item("item_cyclone")
+            .item("item_kaya_and_sange"),
+        Seat::dire(HeroId::SVEN).east(350).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(mars).use_item_on("item_cyclone", sven).until_cast();
+    s.advance(2.8.s());
+    s.observe_damage_since(m, sven)
+        .by_item("item_cyclone")
+        .assert_in(Interval::data(
+            "Eul's 50 * 1.10 * 0.73 = 40.15 with Kaya and Sange",
+            39..=41,
+        ));
 }

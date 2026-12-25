@@ -7,6 +7,7 @@
 //!   pierces Debuff Immunity (BKB), basic dispellable, refreshed on subsequent hits, applied by
 //!   illusions, non-stacking with duplicate Orb of Frost, ignores Break/Mute, purely passive.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;

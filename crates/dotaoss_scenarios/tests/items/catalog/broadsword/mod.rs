@@ -162,3 +162,23 @@ fn broadsword_auto_combines_into_blade_mail() {
     s.observe(pudge).item("item_blade_mail").has.assert_true();
     s.observe(pudge).item("item_broadsword").has.assert_false();
 }
+
+/// Spirit Bear carrying Broadsword gains the full +15 bonus attack damage.
+#[test]
+fn broadsword_spirit_bear_gains_full_15_bonus_damage() {
+    let (mut s, [ld, _foe]) = TestServer::arena([
+        Seat::rad(Hero::LONE_DRUID).level(7),
+        Seat::dire(Hero::LINA).east(900),
+    ])
+    .passive()
+    .build();
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(ld, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.advance(100.ms());
+    s.observe(bear).attack_damage.assert_eq(53);
+    s.hero(ld)
+        .item("item_broadsword")
+        .put_item("item_broadsword", bear);
+    s.advance(100.ms());
+    s.observe(bear).attack_damage.assert_eq(68);
+}

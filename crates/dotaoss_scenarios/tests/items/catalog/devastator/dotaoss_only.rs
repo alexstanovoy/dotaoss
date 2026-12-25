@@ -39,3 +39,17 @@ fn the_debuffs_of_parasma_go_by_the_names_their_tooltips_have() {
         ]
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Parasma debuffs have no effect_stat tooltip rows (live: -25% move speed slow and -15% magic resistance; dotaoss: (None, None))"]
+fn parasma_debuffs_tell_their_slow_and_magic_resistance_numbers() {
+    use dotaoss_core::{Laying, effect_stat};
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_testkit::item;
+
+    let laying = Laying::unbonused(0).with_item(item("item_devastator"), 1, 0);
+    let slow = effect_stat(Ef::DEVASTATOR_SLOW, &laying).map(|stat| stat.delta.move_speed_bp);
+    let mr =
+        effect_stat(Ef::DEVASTATOR_MAGIC_RESIST, &laying).map(|stat| stat.delta.magic_resist_pct);
+    assert_eq!((slow, mr), (Some(-2500), Some(-15)));
+}

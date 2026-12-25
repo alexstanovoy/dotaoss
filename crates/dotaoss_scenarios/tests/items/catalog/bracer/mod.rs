@@ -150,6 +150,12 @@ fn bracer_standalone_recipe_can_be_dropped_and_given() {
         .assert_false();
 }
 
+/// Tempest Double copies Bracer.
+#[test]
+fn bracer_is_copied_by_tempest_double() {
+    super::assert_tempest_double_copies("item_bracer", true);
+}
+
 #[test]
 fn bracer_backpack_drop_ally_mute_break_and_illusion_inheritance() {
     let (mut s, [shaker, ally, _foe]) = TestServer::arena([

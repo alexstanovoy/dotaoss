@@ -207,3 +207,64 @@ fn refresher_shard_ordered_mid_tp_scroll_does_not_cancel_teleport() {
         .has
         .assert_false();
 }
+
+#[test]
+fn refresher_shard_restores_ability_charges_respects_octarine_and_rejects_low_mana() {
+    // Live Dota 7029: Refresher Shard requires 200 mana (rejected below 200 mana), restores
+    // ability charges (Sniper Shrapnel 1 -> 3), and puts Refresher Orb on shared cooldown.
+    let (mut s, [sniper, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SNIPER)
+            .level(7)
+            .learn(Ab::SHRAPNEL, 4)
+            .item("item_refresher_shard")
+            .item("item_refresher")
+            .item("item_octarine_core"),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+    s.hero(sniper).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    // 1. Spend 2 Shrapnel charges (3 -> 1), then use Refresher Shard -> restores Shrapnel charges!
+    s.hero(sniper)
+        .cast_on(Ab::SHRAPNEL, arena_east(400))
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(sniper)
+        .cast_on(Ab::SHRAPNEL, arena_east(600))
+        .until_cast();
+    s.advance(200.ms());
+    s.set_mana(sniper, 500);
+    s.hero(sniper).use_item("item_refresher_shard");
+    s.advance(200.ms());
+    s.observe(sniper)
+        .item("item_refresher_shard")
+        .has
+        .assert_false();
+    s.observe(sniper)
+        .item("item_refresher")
+        .cooldown
+        .assert_in(Interval::data(
+            "Shared Refresher CD with Octarine Core (180 * 0.80 = 144 s minus 0.2 s)",
+            143.2.s()..=144.1.s(),
+        ));
+    // Verify Sniper can cast 2 more Shrapnels back-to-back after refresh!
+    s.hero(sniper)
+        .cast_on(Ab::SHRAPNEL, arena_east(400))
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(sniper)
+        .cast_on(Ab::SHRAPNEL, arena_east(600))
+        .until_cast();
+
+    // 2. Below 200 mana -> Refresher Shard is rejected and not consumed (keep reject last!).
+    s.hero(sniper)
+        .item("item_refresher_shard")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.set_mana(sniper, 100);
+    s.hero(sniper)
+        .try_use_item("item_refresher_shard")
+        .expect_any_rejected();
+}

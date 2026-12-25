@@ -272,3 +272,105 @@ fn radiance_burn_first_tick_waits_over_half_a_second_after_the_carrier_returns()
         .by_item("item_radiance")
         .assert_eq(88);
 }
+
+#[test]
+fn radiance_toggled_off_spawns_manta_illusions_with_burn_off() {
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).items(["item_radiance", "item_manta"]),
+        Seat::dire(HeroId::AXE).east(300).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Toggle Radiance OFF; confirm hero no longer burns Axe.
+    s.hero(sven).use_item("item_radiance");
+    s.advance(1.5.s());
+    let m_off = s.checkpoint();
+    s.advance(1.5.s());
+    s.observe_damage_since(m_off, foe)
+        .by_item("item_radiance")
+        .assert_eq(0);
+
+    // Spawn Manta illusions while Radiance is toggled OFF -> illusions inherit OFF state (0 dmg).
+    s.hero(sven).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    s.hero(sven).at(arena_east(1200)).hold();
+    let m_ill_off = s.checkpoint();
+    s.advance(2.5.s());
+    s.observe_damage_since(m_ill_off, foe)
+        .by_item("item_radiance")
+        .assert_eq(0);
+
+    // Positive control: toggle Radiance back ON and cast Manta -> fresh illusions DO burn (35 DPS).
+    s.hero(sven).at(ARENA_WEST).refresh_hero(true, true);
+    s.hero(sven).use_item("item_radiance");
+    s.advance(200.ms());
+    s.hero(sven).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    s.hero(sven).at(arena_east(1200)).hold();
+    let m_ill_on = s.checkpoint();
+    s.advance(3.2.s());
+    s.observe_damage_since(m_ill_on, foe)
+        .by_item("item_radiance")
+        .assert_in(Interval::data(
+            "Manta illusions spawned with Radiance ON burn for 35 DPS",
+            60..=115,
+        ));
+}
+
+#[test]
+fn radiance_keeps_burning_while_carrier_is_banished_by_phase_shift() {
+    let (mut s, [puck, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .level(10)
+            .learn(dotaoss_proto::AbilityId::PHASE_SHIFT, 4)
+            .item("item_radiance"),
+        Seat::dire(HeroId::AXE).east(300).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    s.hero(puck).cast(dotaoss_proto::AbilityId::PHASE_SHIFT);
+    s.advance(200.ms());
+    s.observe(foe).has_effect(Ef::RADIANCE_DEBUFF).assert_true();
+    let m = s.checkpoint();
+    s.advance(2.5.s());
+    // Observe unfiltered damage_taken (Puck is hidden_body during Phase Shift so Dire's event
+    // projection intentionally redacts the unseen dealer's inflictor; both heroes are passive).
+    s.observe_damage_since(m, foe).assert_in(Interval::data(
+        "Radiance keeps burning through Puck Phase Shift (2..3 ticks * ~43)",
+        75..=145,
+    ));
+}
+
+#[test]
+fn radiance_dynamically_widens_when_gleipnir_is_equipped_later() {
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).item("item_radiance"),
+        Seat::dire(HeroId::AXE).east(700).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Bare Radiance (650u) does not burn foe at 700u.
+    let m0 = s.checkpoint();
+    s.advance(1.5.s());
+    s.observe_damage_since(m0, foe)
+        .by_item("item_radiance")
+        .assert_eq(0);
+
+    // Equipping Gleipnir (+60 AoE -> 710u) after Radiance dynamically starts burning foe at 700u.
+    s.hero(sven).item("item_gungir");
+    s.advance(300.ms());
+    let m1 = s.checkpoint();
+    s.advance(2.5.s());
+    s.observe_damage_since(m1, foe)
+        .by_item("item_radiance")
+        .assert_in(Interval::data(
+            "Radiance dynamically widened to 710u by Gleipnir burns foe at 700u",
+            75..=145,
+        ));
+}

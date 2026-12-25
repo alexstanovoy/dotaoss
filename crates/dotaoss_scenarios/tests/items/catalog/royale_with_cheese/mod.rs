@@ -303,3 +303,72 @@ fn royale_with_cheese_eaten_mid_tp_scroll_waits_for_the_teleport_to_land() {
         .assert_outside(arena_east(-250), Fixed::from_int(400));
     s.observe(es).hp.assert_eq(640);
 }
+
+#[test]
+#[ignore = "pv3 RED: Royale with Cheese resets its 5s barrier recharge timer on lane creep damage (live 7029 hp_delta=-70, dotaoss hp_lost=300; hero-damage control 300 both)"]
+fn royale_with_cheese_recharge_timer_ignores_creep_damage() {
+    // Two identical Earthshakers eat Block of Cheese (500 barrier, 5s idle, 100/s recharge).
+    // Both take 300 Pure from enemy hero Lion at t=0 (200 barrier left).
+    // At t=3.0s:
+    //   - hero_hit_es takes 100 Pure from enemy hero Lion (100 barrier left, RESETS 5s timer -> still 100 at t=7.5s).
+    //   - creep_hit_es takes 100 Pure from enemy lane creep (100 barrier left, live DOES NOT reset 5s timer ->
+    //     at t=7.5s, 2.5s of 100/s recharge elapsed -> ~350 barrier left, so 400 Pure loses only ~50..100 HP!).
+    let (mut s, [hero_hit_es, creep_hit_es, foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER).level(1).items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_royale_with_cheese",
+        ]),
+        Seat::rad(HeroId::EARTHSHAKER)
+            .offset(0, 220)
+            .level(1)
+            .items([
+                "item_vitality_booster",
+                "item_vitality_booster",
+                "item_royale_with_cheese",
+            ]),
+        Seat::dire(HeroId::LION).level(1).east(600),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_demo_melee_creep(
+        foe,
+        dotaoss_proto::Team::Dire,
+        dotaoss_testkit::arena_offset(200, 220),
+    );
+    s.advance(100.ms());
+
+    s.hero(hero_hit_es)
+        .use_item("item_royale_with_cheese")
+        .until_cast();
+    s.hero(creep_hit_es)
+        .use_item("item_royale_with_cheese")
+        .until_cast();
+
+    // t=0: hero deals 300 Pure to both (200 barrier left on each).
+    s.hero(foe).hit(hero_hit_es, 300, DamageKind::Pure);
+    s.hero(foe).hit(creep_hit_es, 300, DamageKind::Pure);
+
+    // t=3.0s: hero hits hero_hit_es for 100 Pure; lane creep hits creep_hit_es for 100 Pure.
+    s.advance(3.s());
+    s.hero(foe).hit(hero_hit_es, 100, DamageKind::Pure);
+    s.unit(creep).damage_on(creep_hit_es, 100, DamageKind::Pure);
+
+    // t=7.5s (4.5s after t=3.0s hit, 7.5s after t=0 hero hit):
+    // Control: hero hit reset the 5s timer, so only 100 barrier remains -> 400 Pure costs 300 HP.
+    s.advance(4.5.s());
+    let hp_ctrl = s.observe(hero_hit_es).hp;
+    s.hero(foe).hit(hero_hit_es, 400, DamageKind::Pure);
+    (hp_ctrl - s.observe(hero_hit_es).hp).assert_in(Interval::data(
+        "Control: hero damage reset 5s recharge timer (100 barrier left -> 300 HP lost)",
+        298..=302,
+    ));
+
+    // Subject: creep damage did NOT reset the 5s timer on live 7029 (2.5s recharged -> ~350 barrier -> <= 110 HP lost).
+    let hp_subj = s.observe(creep_hit_es).hp;
+    s.hero(foe).hit(creep_hit_es, 400, DamageKind::Pure);
+    (hp_subj - s.observe(creep_hit_es).hp).assert_in(Interval::data(
+        "Creep damage did not reset 5s idle timer (~300..350 barrier -> 45..110 HP lost)",
+        45..=110,
+    ));
+}

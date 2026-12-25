@@ -250,3 +250,41 @@ fn chainmail_clockwerk_manta_illusion_after_consume() {
     let ill = s.illusion(clock, 0);
     s.observe(ill).armor.assert_eq(manta_base);
 }
+
+/// Chainmail auto-combines into all remaining 7.42a upgrade recipes: Mekansm, Witch Blade,
+/// Solar Crest, and Essence Distiller.
+#[test]
+fn chainmail_auto_combines_into_mekansm_witch_blade_solar_crest_and_essence_distiller() {
+    let (mut s, [h_mek, h_wb, h_sc, h_ed, _]) = arena_passive([
+        Seat::rad(Hero::PUDGE)
+            .item("item_headdress")
+            .item("item_recipe_mekansm"),
+        Seat::rad(Hero::LINA)
+            .east(120)
+            .item("item_oblivion_staff")
+            .item("item_recipe_witch_blade"),
+        Seat::rad(Hero::SVEN)
+            .east(240)
+            .item("item_pavise")
+            .item("item_wind_lace")
+            .item("item_recipe_solar_crest"),
+        Seat::rad(Hero::LION)
+            .east(360)
+            .item("item_urn_of_shadows")
+            .item("item_wizard_hat")
+            .item("item_recipe_essence_distiller"),
+        sven_at(1200),
+    ]);
+
+    for (hero, result) in [
+        (h_mek, "item_mekansm"),
+        (h_wb, "item_witch_blade"),
+        (h_sc, "item_solar_crest"),
+        (h_ed, "item_essence_distiller"),
+    ] {
+        s.hero(hero).item("item_chainmail");
+        s.advance(100.ms());
+        s.observe(hero).item("item_chainmail").has.assert_false();
+        s.observe(hero).item(result).has.assert_true();
+    }
+}

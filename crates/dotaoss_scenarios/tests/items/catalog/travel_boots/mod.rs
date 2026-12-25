@@ -211,3 +211,96 @@ fn travel_boots_upgrades_tp_scroll_40s_cd_no_charge_spent_creep_target_and_t2_he
             36200.ms()..=37800.ms(),
         ));
 }
+
+#[test]
+fn travel_boots_t1_rejects_allied_hero_and_allied_manta_illusion() {
+    // Live Dota 7029: Boots of Travel 1 can target an allied creep, but rejects both an allied
+    // hero and an allied Manta illusion (hero-class targets require Travel Boots 2).
+    let (mut s, [es, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .item("item_travel_boots")
+            .item("item_tpscroll"),
+        Seat::rad(HeroId::SVEN)
+            .level(1)
+            .east(800)
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::LION).level(1).east(1550),
+    ])
+    .passive()
+    .build();
+    s.hero(es).refresh_hero(true, true);
+    s.hero(ally).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let ill = s.illusion(ally, 0);
+
+    // Control: BoT 1 accepts an allied melee creep (TP goes on cooldown / channels).
+    let creep = s.spawn_demo_melee_creep(es, Team::Radiant, arena_east(600));
+    s.hero(es).use_item_on("item_tpscroll", creep);
+    s.advance(500.ms());
+    s.hero(es).stop();
+    s.hero(es).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    // Allied Manta illusion is rejected under BoT 1 (keep hard-stop rejects last!).
+    s.hero(es)
+        .try_use_item_on("item_tpscroll", ill)
+        .allow_rejected();
+    s.advance(200.ms());
+    s.observe(es)
+        .item("item_tpscroll")
+        .cooldown
+        .assert_eq(0.s());
+    s.hero(es)
+        .try_use_item_on("item_tpscroll", ally)
+        .expect_any_rejected();
+}
+
+#[test]
+fn travel_boots_t2_tracks_moving_ally_and_cancels_if_target_dies() {
+    // Live Dota 7029: Boots of Travel 2 teleporting to an allied hero tracks the ally's live
+    // position as they move during the 2.0 s channel, and cancels if the target ally dies mid-TP!
+    let (mut s, [es, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .item("item_travel_boots_2")
+            .item("item_tpscroll"),
+        Seat::rad(HeroId::SVEN).level(1).east(700),
+        Seat::dire(HeroId::LION).level(1).east(1550),
+    ])
+    .passive()
+    .build();
+    s.hero(es).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    // 1. Start BoT 2 TP on ally at east(700); ally walks east to east(1250) during the 2.0 s channel!
+    s.hero(es).use_item_on("item_tpscroll", ally);
+    s.advance(300.ms());
+    s.hero(ally).move_to(arena_east(1250));
+    s.advance(2.1.s());
+    s.observe(es).pos.assert_within(
+        arena_east(1250),
+        Interval::data(
+            "BoT 2 lands beside moving ally near east(1250)",
+            Fixed::ZERO..=Fixed::from_int(250),
+        ),
+    );
+
+    // 2. Start BoT 2 TP on ally, then kill ally mid-channel -> TP cancels and caster stays at origin!
+    s.hero(es).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(ally).at(arena_east(700)).hold();
+    s.advance(100.ms());
+    s.hero(es).use_item_on("item_tpscroll", ally);
+    s.advance(500.ms());
+    s.hero(ally).set_vitals(Some(10), None);
+    s.hero(foe).hit(ally, 200, dotaoss_proto::DamageKind::Pure);
+    s.wait_death(ally);
+    s.advance(2.2.s());
+    s.observe(es).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "BoT 2 TP cancels when target ally dies mid-channel",
+            Fixed::ZERO..=Fixed::from_int(10),
+        ),
+    );
+}

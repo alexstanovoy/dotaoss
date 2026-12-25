@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) parity tests for Starforge (`item_starforge`)
 //! and its paid recipe (`item_recipe_starforge`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use std::time::Duration;
@@ -506,4 +507,94 @@ fn starforge_backpacked_mid_channel_still_drops_its_meteor() {
             258..=258,
         ));
     s.observe(foe).stunned.assert_true();
+}
+
+#[test]
+fn starforge_passive_frostfire_triggers_on_cyclone_expiry_and_while_muted() {
+    // Live Dota 7029: Starforge passive Frostfire Burn (`3.0s`, 60 DPS * 1.06, -15% MS slow)
+    // triggers when Eul's Cyclone ends on an enemy AND still triggers when Lion's Hex expires
+    // while Lion is Muted.
+    let (mut s, [lion, foe_cyc, foe_mute]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(6)
+            .learn(ability("lion_voodoo"), 1)
+            .at(ARENA_WEST)
+            .item("item_starforge")
+            .item("item_cyclone"),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .item("item_heart")
+            .item("item_heart"),
+        Seat::dire(HeroId::AXE)
+            .at(dotaoss_testkit::arena_offset(350, 200))
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Eul's Cyclone (2.5s) expiry triggers Starforge Frostfire Burn!
+    let m_cyc = s.checkpoint();
+    s.hero(lion)
+        .use_item_on("item_cyclone", foe_cyc)
+        .until_cast();
+    s.advance(2.8.s()); // Cyclone ended at 2.5s
+    s.observe(foe_cyc)
+        .has_effect(EffectId::STARFORGE_FROSTFIRE_BURN)
+        .assert_true();
+    s.advance(3.2.s()); // 3 burn ticks = 3 * 60 * 1.06 * 0.73 = 139.3
+    s.observe_damage_since(m_cyc, foe_cyc)
+        .by_item("item_starforge")
+        .assert_in(Interval::data(
+            "Starforge Frostfire Burn after Cyclone expiry (3 ticks = 139)",
+            135..=145,
+        ));
+
+    // 2. Holder Muted before Hex expires: live 7029 still triggers Frostfire Burn!
+    let m_mute = s.checkpoint();
+    s.hero(lion)
+        .cast_on(ability("lion_voodoo"), foe_mute)
+        .until_cast();
+    s.advance(400.ms());
+    s.hero(lion).mute(3.s());
+    s.advance(2.0.s()); // Hex (2.0s) expired while Lion is muted
+    s.observe(foe_mute)
+        .has_effect(EffectId::STARFORGE_FROSTFIRE_BURN)
+        .assert_true();
+    s.advance(3.2.s());
+    s.observe_damage_since(m_mute, foe_mute)
+        .by_item("item_starforge")
+        .assert_in(Interval::data(
+            "Starforge Frostfire Burn after muted Hex expiry (3 ticks = 139)",
+            135..=145,
+        ));
+}
+
+#[test]
+fn starforge_active_meteor_against_ready_aeon_disk() {
+    // Ready Aeon Disk (after 6.5s) at ~72% HP hit by Starforge meteor impact:
+    // checks damage-vs-stun ordering against Aeon Disk strong dispel.
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_starforge"),
+        Seat::dire(HeroId::SVEN)
+            .east(350)
+            .level(20)
+            .item("item_aeon_disk"),
+    ])
+    .passive()
+    .build();
+    s.advance(6.5.s());
+    s.set_hp(foe, 1600);
+    s.hero(lion)
+        .use_item_on("item_starforge", arena_east(350))
+        .until_cast();
+    s.advance(2.65.s());
+    s.observe(foe)
+        .has_effect(EffectId::AEON_DISK_BUFF)
+        .assert_true();
+    s.observe(foe).stunned.assert_false();
 }

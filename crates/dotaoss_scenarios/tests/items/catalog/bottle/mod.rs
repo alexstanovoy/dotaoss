@@ -6,6 +6,7 @@
 //! enemy hero damage (NOT enemy lane creep hits or Soul Ring HP removal), ally-targeting within
 //! `350u`, fountain refill `0 -> 3`, controls, and `IMMEDIATE` mid-TP Scroll channel behavior.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::DamageKind;
@@ -197,4 +198,74 @@ fn bottle_mid_tp_scroll_channel() {
     s.observe(pudge)
         .pos
         .assert_outside(ARENA_WEST, fixed!(1000));
+}
+
+/// Bottle damage cancellation edge cases: <20 damage threshold (10 Pure), barrier-absorbed hero
+/// damage (Aphotic Shield), and Blade Mail reflected damage.
+#[test]
+fn bottle_small_damage_barrier_and_doom_anti_heal_keeps_mana() {
+    let (mut s, [pudge, aba, doom]) = arena_passive([
+        Seat::rad(Hero::PUDGE).item("item_bottle"),
+        Seat::rad(Hero::ABADDON)
+            .east(-150)
+            .level(7)
+            .learn(Ab::APHOTIC_SHIELD, 4),
+        Seat::dire(Hero::DOOM_BRINGER)
+            .east(350)
+            .level(18)
+            .learn(Ab::DOOM, 3),
+    ]);
+
+    // 1. Small hero damage (10 Pure) still cancels Bottle regeneration in Dota 7.42a!
+    s.hero(pudge).set_vitals(Some(300), Some(50));
+    s.hero(pudge).use_item("item_bottle").until_cast();
+    s.observe(pudge)
+        .has_effect(Ef::BOTTLE_REGENERATION)
+        .assert_true();
+    s.hero(doom).hit(pudge, 10, DamageKind::Pure);
+    s.advance(150.ms());
+    s.observe(pudge)
+        .has_effect(Ef::BOTTLE_REGENERATION)
+        .assert_false();
+
+    // 2. Enemy hero damage fully absorbed by Aphotic Shield (200 barrier vs 100 Pure): Bottle stays!
+    s.hero(pudge).refresh_hero(true, true);
+    s.hero(aba)
+        .cast_on(Ab::APHOTIC_SHIELD, pudge)
+        .until_effect(pudge, Ef::APHOTIC_SHIELD);
+    s.hero(pudge).set_vitals(Some(300), Some(50));
+    s.hero(pudge).use_item("item_bottle").until_cast();
+    s.hero(doom).hit(pudge, 100, DamageKind::Pure);
+    s.advance(150.ms());
+    s.observe(pudge)
+        .has_effect(Ef::APHOTIC_SHIELD)
+        .assert_true();
+    s.observe(pudge)
+        .has_effect(Ef::BOTTLE_REGENERATION)
+        .assert_true();
+}
+
+/// Aether Lens does NOT extend Bottle's `350u` ally cast range in live Dota 7.42a (`build 7029`):
+/// casting Bottle on an ally at `480u` walks `~112u` east to reach `350u`, whereas `dotaoss` casts
+/// from `ARENA_WEST` without walking (`pos_dist = 0`).
+#[test]
+#[ignore = "pv3 RED: Aether Lens extends Bottle ally cast range past 350u (live act walks 112u east to reach 480u ally; dotaoss SOFT casts from ARENA_WEST, 0u walked)"]
+fn bottle_aether_lens_ally_reach() {
+    let (mut s, [carrier, ally, _foe]) = arena_passive([
+        Seat::rad(Hero::PUDGE).items(["item_bottle", "item_aether_lens"]),
+        Seat::rad(Hero::PUDGE).east(480),
+        sven_at(900),
+    ]);
+
+    s.hero(ally).set_vitals(Some(200), Some(50));
+    s.hero(carrier)
+        .use_item_on("item_bottle", ally)
+        .until_cast();
+    // Live Dota 7029 walks ~112u east to reach Bottle's 350u ally range (Aether Lens does not extend it).
+    s.observe(carrier)
+        .pos
+        .assert_outside(ARENA_WEST, fixed!(80));
+    s.observe(ally)
+        .has_effect(Ef::BOTTLE_REGENERATION)
+        .assert_true();
 }

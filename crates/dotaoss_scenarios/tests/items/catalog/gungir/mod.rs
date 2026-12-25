@@ -401,3 +401,25 @@ fn gungir_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     s.advance(2.3.s());
     s.observe(lion).pos.assert_outside(ARENA_WEST, fx(1000));
 }
+
+#[test]
+fn gungir_roots_ancient_neutral_creep() {
+    let (mut s, [lion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).at(ARENA_WEST).item("item_gungir"),
+        Seat::dire(HeroId::LION).east(1800),
+    ])
+    .passive()
+    .build();
+    let frog = s.spawn_demo_neutral_at(
+        lion,
+        dotaoss_core::NeutralKind::AncientFrogMage,
+        arena_east(400),
+    );
+    s.advance(100.ms());
+
+    s.hero(lion)
+        .use_item_on("item_gungir", arena_east(400))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe(frog).rooted.assert_true();
+}

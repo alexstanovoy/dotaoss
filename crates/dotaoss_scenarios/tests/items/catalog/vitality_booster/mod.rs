@@ -154,3 +154,48 @@ fn vitality_booster_persists_through_break_mute_and_ignored_when_borrowed() {
     s.observe(lion).max_hp.assert_eq(560);
     s.observe(ally).max_hp.assert_eq(560);
 }
+
+#[test]
+fn vitality_booster_unequip_hp_ratio_one_hp_floor_and_vanguard_combine() {
+    let (mut s, [lion, _]) = TestServer::arena([
+        Seat::rad(HeroId::LION).item("item_vitality_booster"),
+        Seat::dire(HeroId::SVEN).east(600),
+    ])
+    .passive()
+    .build();
+    s.observe(lion).max_hp.assert_eq(810);
+
+    // 50% HP unequip via backpack -> 280 / 560 HP.
+    s.hero(lion).set_vitals(Some(405), None);
+    s.hero(lion).backpack("item_vitality_booster", 0);
+    s.observe(lion).max_hp.assert_eq(560);
+    s.observe(lion).hp.assert_in(Interval::data(
+        "50% HP preserved on Vitality Booster unequip (280)",
+        279..=282,
+    ));
+
+    // Re-equip and wait out the 6s backpack mute, set to 1 HP, drop -> stays alive with >= 1 HP!
+    s.hero(lion).unbackpack("item_vitality_booster", 0);
+    s.advance(6.5.s());
+    s.observe(lion).max_hp.assert_eq(810);
+    s.hero(lion).set_vitals(Some(1), None);
+    s.hero(lion)
+        .drop_item("item_vitality_booster", arena_east(30));
+    s.advance(300.ms());
+    s.observe(lion).alive.assert_true();
+    s.observe(lion).max_hp.assert_eq(560);
+    s.observe(lion)
+        .hp
+        .assert_in(Interval::data("1-HP floor on Vitality Booster drop", 1..=4));
+
+    // Auto-combine Vitality Booster + Ring of Health -> Vanguard!
+    s.hero(lion)
+        .item("item_vitality_booster")
+        .item("item_ring_of_health");
+    s.advance(100.ms());
+    s.observe(lion).item("item_vanguard").has.assert_true();
+    s.observe(lion)
+        .item("item_vitality_booster")
+        .has
+        .assert_false();
+}

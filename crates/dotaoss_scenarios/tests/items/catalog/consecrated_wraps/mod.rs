@@ -396,3 +396,42 @@ fn consecrated_wraps_ignores_own_dezun_bloodrite_hp_removal() {
         .charges
         .assert_eq(3);
 }
+
+#[test]
+#[ignore = "pv3 RED: enemy hero damage fully absorbed by Consecrated Wraps barrier does not reset the 4 s recharge countdown (live: 0 charges at +3.2 s; dotaoss: 1 charge)"]
+fn consecrated_wraps_barrier_absorbed_hit_resets_recharge_timer() {
+    // Live Dota 7029: a follow-up enemy hero hit that is 100% absorbed by the 360 Wraps barrier
+    // (0 HP lost) STILL resets the 4 s recharge countdown!
+    let (mut s, [lina, ctrl, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).item("item_consecrated_wraps"),
+        Seat::rad(HeroId::LINA)
+            .offset(0, -300)
+            .item("item_consecrated_wraps"),
+        Seat::dire(HeroId::EARTHSHAKER).east(500),
+    ])
+    .passive()
+    .build();
+
+    // Both heroes lose their 3 charges and gain a 360 barrier at t = 0.
+    s.hero(foe).hit(lina, 20, DamageKind::Pure);
+    s.hero(foe).hit(ctrl, 20, DamageKind::Pure);
+    s.advance(1.2.s());
+
+    // Only `lina` takes a 50-Pure hit completely absorbed by her 360 barrier (0 HP lost).
+    let m_abs = s.checkpoint();
+    s.hero(foe).hit(lina, 50, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m_abs, lina).assert_eq(0);
+
+    // At t = 4.5 s (4.5 s after initial hit, 3.2 s after barrier-absorbed hit):
+    // Control `ctrl` has recharged to 1 charge, while `lina` is STILL at 0 charges!
+    s.advance(3.2.s());
+    s.observe(ctrl)
+        .item("item_consecrated_wraps")
+        .charges
+        .assert_eq(1);
+    s.observe(lina)
+        .item("item_consecrated_wraps")
+        .charges
+        .assert_eq(0);
+}

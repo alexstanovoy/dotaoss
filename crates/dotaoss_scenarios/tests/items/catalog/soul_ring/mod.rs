@@ -550,3 +550,37 @@ fn soul_ring_mid_tp_scroll_channel() {
         .has_effect(Ef::SOUL_RING_BUFF)
         .assert_true();
 }
+
+/// Meepo clones share Soul Ring's 30s cooldown with the main hero, and dropping Soul Ring keeps
+/// an active `SOUL_RING_BUFF` running on the caster.
+#[test]
+fn soul_ring_drop_keeps_buff_and_meepo_clone_shares_cd() {
+    let (mut s, [meepo, _foe]) = TestServer::arena([
+        Seat::rad(Hero::MEEPO)
+            .level(10)
+            .learn(Ab::DIVIDED_WE_STAND, 1)
+            .item("item_soul_ring")
+            .item("item_soul_ring"),
+        Seat::dire(Hero::LION).east(1200),
+    ])
+    .passive()
+    .build();
+    let clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 0);
+    s.unit(clone).at(arena_east(-250)).hold();
+
+    // 1. Main uses Soul Ring -> clone's Soul Ring shares 30s CD; dropping Soul Ring keeps 10s buff!
+    s.hero(meepo).use_item("item_soul_ring").until_cast();
+    s.advance(200.ms());
+    s.observe(clone)
+        .item("item_soul_ring")
+        .cooldown
+        .assert_in(Interval::data(
+            "Clone shares Soul Ring 30s CD",
+            29.s()..=30.s(),
+        ));
+    s.hero(meepo).drop_item("item_soul_ring", ARENA_WEST);
+    s.advance(1.0.s());
+    s.observe(meepo)
+        .has_effect(Ef::SOUL_RING_BUFF)
+        .assert_true();
+}

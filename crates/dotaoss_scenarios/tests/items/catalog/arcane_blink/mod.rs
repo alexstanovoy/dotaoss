@@ -6,6 +6,7 @@ use dotaoss_proto::{
 };
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 #[test]
@@ -430,4 +431,50 @@ fn arcane_blink_shared_cooldown_starts_on_blink_dagger_and_swift_blink() {
             Fixed::ZERO..=Fixed::from_int(10),
         ),
     );
+}
+
+/// Live Dota 7.42a (`build 7029`):
+/// - Aether Lens (+200 cast range) extends Arcane Blink's actual blink distance from 1400 to 1600u (1550u lands exact).
+/// - Holy Locket amplifies Arcane Blink's +250 heal (live 279 vs base 250).
+/// - Octarine Core (-20% CDR) reduces Arcane Blink's 9.0s cooldown to 7.2s (live 7.10s).
+#[test]
+fn arcane_blink_aether_lens_holy_locket_and_octarine_cdr() {
+    let (mut s, [lion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).east(-350).items([
+            "item_arcane_blink",
+            "item_aether_lens",
+            "item_holy_locket",
+            "item_octarine_core",
+        ]),
+        Seat::dire(HeroId::SVEN).level(1).east(1600),
+    ])
+    .passive()
+    .build();
+
+    s.advance(3500.ms());
+    s.set_hp(lion, 200);
+    s.hero(lion)
+        .use_item_on("item_arcane_blink", arena_east(1200))
+        .until_cast();
+    // 1550u blink succeeds cleanly with Aether Lens (1400 + 200 = 1600u).
+    s.observe(lion).pos.assert_within(
+        arena_east(1200),
+        Interval::data(
+            "1550u blink with Aether Lens",
+            Fixed::ZERO..=Fixed::from_int(10),
+        ),
+    );
+    // Holy Locket amplifies +250 heal (+10%..+15% -> ~275..288 vs unamped 250).
+    s.observe(lion).hp.assert_in(Interval::data(
+        "Arcane Blink +250 heal amplified by Holy Locket (200 + 275..288)",
+        470..=492,
+    ));
+    // Octarine Core (-20% CDR): 9.0s * 0.80 = 7.2s.
+    s.observe(lion)
+        .item("item_arcane_blink")
+        .cooldown
+        .assert_in(Interval::data(
+            "Arcane Blink + Octarine 7.2s CD",
+            7.0.s()..=7.3.s(),
+        ));
 }

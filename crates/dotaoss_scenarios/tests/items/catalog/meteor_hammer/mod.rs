@@ -209,3 +209,41 @@ fn meteor_hammer_channel_interrupted_by_crimson_guard_cast() {
         .has_effect(dotaoss_proto::EffectId::CRIMSON_GUARD_EXTRA)
         .assert_true();
 }
+
+#[test]
+fn meteor_hammer_deals_reduced_impact_and_burn_through_bkb_without_stunning() {
+    // Against a Debuff-Immune (BKB) enemy: Meteor Hammer does NOT stun, while impact and burn
+    // magical damage still land reduced by BKB's +60% MR.
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).item("item_meteor_hammer"),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(10)
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let m = s.checkpoint();
+    s.hero(lion)
+        .use_item_on("item_meteor_hammer", arena_east(300));
+    s.advance(2.6.s());
+    s.observe(foe).stunned.assert_false();
+    // 150 * 1.06 * (1 - 0.7088) ~= 46..48 impact damage.
+    s.observe_damage_since(m, foe)
+        .by_item("item_meteor_hammer")
+        .assert_in(Interval::data(
+            "BKB Meteor Hammer impact through 60% BKB MR",
+            42..=52,
+        ));
+    // 2.0s later (still inside BKB): 2 burn ticks of ~18.5 each -> total ~83..85.
+    s.advance(2.0.s());
+    s.observe_damage_since(m, foe)
+        .by_item("item_meteor_hammer")
+        .assert_in(Interval::data(
+            "BKB Meteor Hammer impact + 2 burn ticks through BKB",
+            78..=92,
+        ));
+}

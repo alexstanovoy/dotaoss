@@ -345,3 +345,53 @@ fn buckler_mute_break_backpack_drop_and_holder_death() {
         .assert_false();
     s.observe(ally).armor.assert_eq(Fixed::from_ratio(7, 2));
 }
+
+/// Buckler aura affects allied Spirit Bear and Chen-persuaded creeps, and coexists with
+/// Mekansm and Guardian Greaves (neither grants a competing armor aura in 7.42a, so Lina stays
+/// at 3.5 + 1.0 = 4.5 armor with `modifier_item_buckler_effect` active).
+#[test]
+fn buckler_aura_on_spirit_bear_persuaded_creep_and_with_mekansm_and_greaves() {
+    use dotaoss_proto::AbilityId as Ab;
+    let (mut s, [holder, ld, chen, ally]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).item("item_buckler"),
+        Seat::rad(HeroId::LONE_DRUID).east(200).level(7),
+        Seat::rad(HeroId::CHEN)
+            .offset(200, 200)
+            .level(7)
+            .learn(Ab::HOLY_PERSUASION, 4),
+        Seat::rad(HeroId::LINA).east(300),
+    ])
+    .passive()
+    .build();
+
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(ld, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    let kobold = s.spawn_demo_neutral_at(
+        chen,
+        dotaoss_core::NeutralKind::Kobold,
+        arena_offset(200, 120),
+    );
+    s.advance(100.ms());
+    s.hero(chen)
+        .cast_on(Ab::HOLY_PERSUASION, kobold)
+        .until_cast();
+    s.advance(400.ms());
+
+    s.observe(bear).has_effect(Ef::BUCKLER_EFFECT).assert_true();
+    s.observe(kobold)
+        .has_effect(Ef::BUCKLER_EFFECT)
+        .assert_true();
+
+    // Equipping Mekansm or Guardian Greaves leaves Buckler's +1 armor aura intact (3.5 + 1 = 4.5).
+    s.hero(holder).item("item_mekansm");
+    s.advance(800.ms());
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+    s.observe(ally).has_effect(Ef::BUCKLER_EFFECT).assert_true();
+
+    s.hero(holder).backpack("item_mekansm", 0);
+    s.advance(300.ms());
+    s.hero(holder).item("item_guardian_greaves");
+    s.advance(800.ms());
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+    s.observe(ally).has_effect(Ef::BUCKLER_EFFECT).assert_true();
+}

@@ -8,6 +8,7 @@
 //! `creep_bonus_hp_regen = 12`, `creep_bonus_mp_regen = 4`, `creep_bonus_armor = 4`,
 //! `count_limit = 1`, `NOT_ANCIENTS | MAGIC_IMMUNE_ENEMIES`.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_core::NeutralKind;
@@ -139,4 +140,64 @@ fn helm_of_the_dominator_stats_dominate_creep_limit_rejections_mute_silence_and_
 #[test]
 fn helm_of_the_dominator_is_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_helm_of_the_dominator", true);
+}
+
+/// Helm of the Dominator: Vladmir's Offering (+18% base damage aura) scales a dominated Kobold's
+/// base damage to 50, taking hero damage triggers the 3 s `creep_damage_taken_cooldown`, and
+/// dominated creeps are immune to Doom's Devour and Hand of Midas.
+#[test]
+fn helm_of_the_dominator_damage_cooldown_instant_kill_immunity_and_vladmirs_aura() {
+    let (mut s, [mars, doom]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .item("item_helm_of_the_dominator")
+            .item("item_vladmir"),
+        Seat::dire(HeroId::DOOM_BRINGER)
+            .east(350)
+            .level(10)
+            .learn(dotaoss_proto::AbilityId::DEVOUR, 4)
+            .item("item_dagon")
+            .item("item_hand_of_midas"),
+    ])
+    .passive()
+    .build();
+
+    let kobold = s.spawn_demo_neutral_at(doom, NeutralKind::Kobold, arena_east(120));
+    s.unit(kobold).hold();
+    s.advance(100.ms());
+
+    // Dominate Kobold under Vladmir's Offering (+18% base damage aura): attack_damage = 50.
+    s.hero(mars)
+        .use_item_on("item_helm_of_the_dominator", kobold)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(kobold).attack_damage.assert_eq(50);
+
+    // 1. creep_damage_taken_cooldown = 3 s: refresh Helm to 0 s, enemy Doom hits Kobold with Dagon.
+    s.hero(mars).refresh_hero(true, true);
+    s.observe(mars)
+        .item("item_helm_of_the_dominator")
+        .cooldown
+        .assert_eq(0.s());
+    s.hero(doom).use_item_on("item_dagon", kobold).until_cast();
+    s.advance(100.ms());
+    s.observe(mars)
+        .item("item_helm_of_the_dominator")
+        .cooldown
+        .assert_in(Interval::data(
+            "3 s creep_damage_taken_cooldown",
+            2.0.s()..=3.1.s(),
+        ));
+
+    // 2. Instant-kill immunity: Doom Devour and Hand of Midas do not kill the dominated Kobold.
+    s.hero(doom)
+        .try_cast_on(dotaoss_proto::AbilityId::DEVOUR, kobold)
+        .allow_rejected();
+    s.advance(500.ms());
+    s.observe(kobold).alive.assert_true();
+
+    s.hero(doom)
+        .try_use_item_on("item_hand_of_midas", kobold)
+        .allow_rejected();
+    s.advance(400.ms());
+    s.observe(kobold).alive.assert_true();
 }

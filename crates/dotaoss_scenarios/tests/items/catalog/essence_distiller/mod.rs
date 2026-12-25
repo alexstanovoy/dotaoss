@@ -10,6 +10,7 @@
 //! `soul_damage_amount = 25`, `duration = 8.0`, `ground_duration = 15.0`, `latch_range = 450`,
 //! `latch_vision = 450`, `linger_after_latch_duration = 0.5`.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, Fixed, HeroId, ItemId};

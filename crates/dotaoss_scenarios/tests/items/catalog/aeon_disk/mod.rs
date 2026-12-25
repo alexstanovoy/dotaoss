@@ -280,3 +280,81 @@ fn aeon_disk_cooldown_starts_105s_on_lethal_trigger() {
         .cooldown
         .assert_eq_10hz(103_900.ms());
 }
+
+#[test]
+#[ignore = "pv3 RED: dropping an on-cooldown Aeon Disk and equipping a fresh copy resets cooldown to 6s instead of sharing the remaining 105s cooldown (live Dota 7029: effect=false, item_cd=95.34s; dotaoss SOFT: effect=true, item_cd=125s)"]
+fn aeon_disk_dropped_copy_shares_cooldown_with_fresh_copy() {
+    // Live Dota 7.42a build 7029: after Aeon Disk procs (105s CD), dropping that Aeon Disk on
+    // the ground and acquiring a second Aeon Disk still shares the hero's remaining ~95.3s CD,
+    // so taking player damage below 70% does NOT trigger Combo Breaker a second time.
+    let (mut s, [tide, foe]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER)
+            .level(10)
+            .item("item_aeon_disk")
+            .item("item_heart"),
+        Seat::dire(HeroId::LINA).east(300),
+    ])
+    .passive()
+    .build();
+    s.advance(6.5.s());
+
+    // Control: first proc triggers Combo Breaker and starts 105s CD.
+    s.hero(foe).hit(tide, 1500, DamageKind::Pure);
+    s.observe(tide)
+        .item("item_aeon_disk")
+        .cooldown
+        .assert_in(Interval::data("1st proc 105s CD", 104.0.s()..=105.1.s()));
+
+    // Wait for Combo Breaker to expire, drop old Aeon Disk, give a fresh Aeon Disk, wait 6.5s.
+    s.advance(3.s());
+    s.hero(tide)
+        .drop_item("item_aeon_disk", dotaoss_testkit::ARENA_WEST);
+    s.advance(100.ms());
+    s.hero(tide).item("item_aeon_disk");
+    s.advance(6.5.s());
+    // Tidehunter L10 (1385) + Aeon Disk (250) + Heart (800) = 2435 max HP.
+    s.set_hp(tide, 2435);
+    s.hero(foe).hit(tide, 1500, DamageKind::Pure);
+    s.observe(tide)
+        .has_effect(Ef::AEON_DISK_BUFF)
+        .assert_false();
+    s.observe(tide)
+        .item("item_aeon_disk")
+        .cooldown
+        .assert_in(Interval::data(
+            "fresh Aeon Disk copy still shares remaining ~95.3s CD from dropped copy",
+            94.0.s()..=96.5.s(),
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Aeon Disk on Lone Druid Spirit Bear never triggers Combo Breaker because aeon_clamp requires UnitKind::Hero and excludes CreepHero (live Dota 7029: modifier_item_aeon_disk_buff=true; dotaoss SOFT: false)"]
+fn aeon_disk_on_spirit_bear_triggers_combo_breaker() {
+    let (mut s, [ld, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID)
+            .level(10)
+            .item("item_aeon_disk"),
+        Seat::dire(HeroId::LINA).east(400),
+    ])
+    .passive()
+    .build();
+    s.hero(ld)
+        .cast(dotaoss_proto::AbilityId::SPIRIT_BEAR)
+        .until_cast();
+    let bear = s.summoned(
+        ld,
+        dotaoss_proto::AbilityId::SPIRIT_BEAR,
+        "npc_dota_lone_druid_bear1",
+        0,
+    );
+    s.unit(bear).at(arena_east(120)).hold();
+    s.hero(ld).put_item("item_aeon_disk", bear);
+    // Wait past 6s initial/transfer cooldown.
+    s.advance(6.5.s());
+    s.observe(bear).item("item_aeon_disk").has.assert_true();
+
+    // Bear (1500 base + 900 level scaling + 250 Aeon Disk) hit for 1200 Pure crosses 70% HP.
+    s.hero(foe).hit(bear, 1200, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(bear).has_effect(Ef::AEON_DISK_BUFF).assert_true();
+}

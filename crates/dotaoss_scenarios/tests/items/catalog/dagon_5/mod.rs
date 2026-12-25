@@ -213,3 +213,91 @@ fn dagon_5_nuke_deals_exactly_581_to_l1_lion() {
             581..=581,
         ));
 }
+
+#[test]
+fn dagon_4_to_dagon_5_upgrade_carries_over_cooldown_and_has_zero_spell_lifesteal() {
+    // Live Dota 7029:
+    // 1. Dagon 5 has 0% innate spell lifesteal (removed in 7.42).
+    // 2. Upgrading a Dagon 4 while on its 18s cooldown to Dagon 5 carries over the remaining
+    //    Dagon 4 cooldown (~17.5s) instead of resetting or clamping to 15s!
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_dagon_4"),
+        Seat::dire(HeroId::AXE)
+            .level(1)
+            .at(arena_east(400))
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    s.set_hp(lion, 200);
+    s.hero(lion).use_item_on("item_dagon_4", foe).until_cast();
+    s.advance(200.ms());
+    // 0% spell lifesteal: HP stays ~200 (only tiny base regen ~0.4 HP/s).
+    s.observe(lion).hp.assert_in(Interval::data(
+        "Dagon 4 has 0% spell lifesteal (200 HP + <=2 base regen)",
+        200..=202,
+    ));
+
+    // Upgrade Dagon 4 -> Dagon 5 mid-cooldown: retains remaining ~17.5s CD!
+    s.hero(lion).item("item_recipe_dagon");
+    s.advance(300.ms());
+    s.observe(lion).item("item_dagon_5").has.assert_true();
+    s.observe(lion)
+        .item("item_dagon_5")
+        .cooldown
+        .assert_in(Interval::data(
+            "Dagon 4 -> 5 upgrade preserves 18s CD (~17.2..17.7s after 0.5s)",
+            17.0.s()..=17.8.s(),
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Dagon 5 can target an untargetable enemy hero in Shadow Realm because item targeting does not check is_untargetable (live act damage_taken=0; dotaoss 547)"]
+fn dagon_5_cannot_target_untargetable_shadow_realm_dark_willow() {
+    // Live Dota 7029: Dagon 5 cannot target an untargetable enemy hero (Dark Willow after
+    // Shadow Realm's 0.3s fade delay): cast does not fire (0 damage, 0s CD).
+    // Control: before Shadow Realm, Dagon 5 hits Dark Willow cleanly!
+    let (mut s, [lion, dw]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_dagon_5"),
+        Seat::dire(HeroId::DARK_WILLOW)
+            .level(10)
+            .learn(dotaoss_proto::AbilityId::SHADOW_REALM, 4)
+            .at(arena_east(400))
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    // Control: Dagon 5 hits Dark Willow normally before Shadow Realm (~545..555 dmg on L10 DW).
+    let m_ctrl = s.checkpoint();
+    s.hero(lion).use_item_on("item_dagon_5", dw).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_ctrl, dw)
+        .by_item("item_dagon_5")
+        .assert_in(Interval::data("Control Dagon 5 on L10 DW", 540..=575));
+
+    // Refresh Dagon 5; Dark Willow casts Shadow Realm and passes the 0.3s fade (+500ms).
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(dw)
+        .cast(dotaoss_proto::AbilityId::SHADOW_REALM)
+        .until_cast();
+    s.advance(500.ms());
+    let m_sr = s.checkpoint();
+    s.hero(lion)
+        .try_use_item_on("item_dagon_5", dw)
+        .allow_rejected();
+    s.advance(200.ms());
+    // Live Dota 7029: Dagon 5 cannot target untargetable Dark Willow (0 damage, 0s CD)!
+    s.observe_damage_since(m_sr, dw)
+        .by_item("item_dagon_5")
+        .assert_eq(0);
+}

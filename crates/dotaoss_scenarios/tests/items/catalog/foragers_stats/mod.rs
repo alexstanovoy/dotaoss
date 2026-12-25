@@ -156,3 +156,35 @@ fn foragers_stats_ordered_mid_tp_scroll_waits_for_the_channel() {
 fn foragers_stats_is_not_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_foragers_stats", false);
 }
+
+/// Manta illusions do not inherit permanent attributes granted by consumed Forager's Pine Cones
+/// (`modifier_item_foragers_nuts_consumed`).
+#[test]
+#[ignore = "pv3 RED: Manta illusions inherit permanent stats from consumed Forager's Pine Cones (live act: illusion max_hp=860; dotaoss SOFT: max_hp=920)"]
+fn foragers_stats_manta_illusion_does_not_inherit_consumed_stats() {
+    // L1 Mars: STR 23 (660 HP) + Manta (+10 STR -> 860 HP).
+    // Eating 3 Pine Cones grants Mars +3 STR (+60 HP -> 920 HP), while Manta illusions stay at 860 HP.
+    let (mut s, [mars, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS).item("item_manta"),
+        Seat::dire(HeroId::PUDGE).east(800),
+    ])
+    .passive()
+    .build();
+
+    // Control: bare Mars + Manta starts at 860 HP.
+    s.observe(mars).max_hp.assert_eq(860);
+
+    for _ in 0..3 {
+        s.hero(mars).item("item_foragers_stats");
+        s.advance(100.ms());
+        s.hero(mars).use_item("item_foragers_stats").until_cast();
+    }
+    // Control: hero Mars gains +60 max HP (920).
+    s.observe(mars).max_hp.assert_eq(920);
+
+    s.hero(mars).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill = s.illusion(mars, 0);
+    // Illusion inherits Manta's +10 STR (860 HP) but not the consumed Pine Cones.
+    s.observe(ill).max_hp.assert_eq(860);
+}

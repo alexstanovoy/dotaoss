@@ -323,3 +323,128 @@ fn maelstrom_break_mute_backpack_and_manta_illusion_non_proc() {
         .by_item("item_maelstrom")
         .assert_eq(0);
 }
+
+/// Multiple Maelstroms do NOT stack their 25% Chain Lightning proc chance in Dota 7.42a:
+/// 6x Maelstrom stays at 25% per hit (mean ~7.5 procs over 30 hits = ~590 dmg, well below 17 procs).
+#[test]
+fn maelstrom_multiple_copies_do_not_stack_proc_chance() {
+    let (mut s, [att6, att1, e1, e2, e3, e4]) = arena_facing([
+        Seat::rad(Hero::SVEN)
+            .east(-300)
+            .items(["item_maelstrom"; 6])
+            .held()
+            .no_auto_attack(),
+        Seat::rad(Hero::SVEN)
+            .offset(-300, 400)
+            .items([
+                "item_maelstrom",
+                "item_hyperstone",
+                "item_hyperstone",
+                "item_hyperstone",
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::PUDGE)
+            .east(-180)
+            .level(30)
+            .items(["item_heart"; 6])
+            .passive(),
+        Seat::dire(Hero::LINA)
+            .east(20)
+            .items(["item_heart"; 4])
+            .passive(),
+        Seat::dire(Hero::PUDGE)
+            .offset(-180, 400)
+            .level(30)
+            .items(["item_heart"; 6])
+            .passive(),
+        Seat::dire(Hero::LINA)
+            .offset(20, 400)
+            .items(["item_heart"; 4])
+            .passive(),
+    ]);
+
+    let m1 = s.checkpoint();
+    for _ in 0..30 {
+        s.hero(att1).attack(e3).until_hit_on(e3);
+        s.hero(att1).stop();
+        s.advance(300.ms());
+    }
+    s.advance(400.ms());
+    s.observe_damage_since(m1, e4)
+        .by_item("item_maelstrom")
+        .assert_in(Interval::data(
+            "Control: 1x Maelstrom over 30 spaced hits (p=0.25, 1..16 procs)",
+            75..=1300,
+        ));
+
+    let m6 = s.checkpoint();
+    for _ in 0..30 {
+        s.hero(att6).attack(e1).until_hit_on(e1);
+        s.hero(att6).stop();
+        s.advance(300.ms());
+    }
+    s.advance(400.ms());
+    s.observe_damage_since(m6, e2)
+        .by_item("item_maelstrom")
+        .assert_in(Interval::data(
+            "6x Maelstrom over 30 spaced hits stays at p=0.25 (1..16 procs)",
+            75..=1300,
+        ));
+}
+
+/// When Maelstrom procs against a target with 100% evasion (Windrun), True Strike lets the
+/// physical attack itself land alongside Chain Lightning, and Chain Lightning spell-lifesteals
+/// through Voodoo Mask.
+#[test]
+fn maelstrom_proc_grants_true_strike_to_physical_attack_and_spell_lifesteals() {
+    let (mut s, [att, wr, e2]) = arena_facing([
+        Seat::rad(Hero::SVEN)
+            .east(-300)
+            .items([
+                "item_maelstrom",
+                "item_voodoo_mask",
+                "item_hyperstone",
+                "item_hyperstone",
+                "item_hyperstone",
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::WINDRUNNER)
+            .east(-180)
+            .level(7)
+            .learn(Ab::WINDRUN, 4)
+            .items(["item_heart"; 3])
+            .passive(),
+        Seat::dire(Hero::LINA)
+            .east(20)
+            .items(["item_heart"; 2])
+            .passive(),
+    ]);
+
+    s.hero(wr).cast(Ab::WINDRUN).until_cast();
+    s.set_hp(att, 400);
+    let hp0 = s.observe(att).hp;
+    let m = s.checkpoint();
+    s.hero(att).attack(wr);
+    s.wait_for_damage_on(att, e2, 5.s());
+    s.hero(att).stop();
+    s.advance(400.ms());
+
+    // Positive control: Maelstrom Chain Lightning procced and bounced to e2.
+    s.observe_damage_since(m, e2)
+        .by_item("item_maelstrom")
+        .assert_in(Interval::data("Maelstrom bounced to e2", 75..=400));
+    // Probe 1: the physical attack on the procced hit ALSO pierced 100% Windrun evasion!
+    s.observe_damage_since(m, wr)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Maelstrom True Strike lands physical hit through 100% Windrun",
+            45..=400,
+        ));
+    // Probe 2: Voodoo Mask spell-lifesteals off Chain Lightning damage!
+    (s.observe(att).hp - hp0).assert_in(Interval::data(
+        "Voodoo Mask heals off Maelstrom Chain Lightning (plus base regen)",
+        10..=150,
+    ));
+}

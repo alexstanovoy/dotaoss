@@ -236,3 +236,72 @@ fn blight_stone_applies_to_enemy_lane_creep() {
     s.observe(creep).has_effect(Ef::CORRUPTION).assert_true();
     s.observe(creep).armor.assert_eq(fixed!(0));
 }
+
+/// Live Dota 7029: Blight Stone (`-2` armor) and Orb of Corrosion (`-2` armor) do NOT stack their
+/// armor reduction (`3.5 -> 1.5`, not `-0.5`).
+#[test]
+fn blight_stone_does_not_stack_armor_reduction_with_orb_of_corrosion() {
+    let (mut s, [pudge, lina]) = arena_facing([
+        Seat::rad(Hero::PUDGE)
+            .item("item_blight_stone")
+            .item("item_orb_of_corrosion")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA).east(140).passive(),
+    ]);
+
+    // Control: L1 Lina starts at 3.5 armor in both engines.
+    s.observe(lina).armor.assert_eq(Fixed::from_ratio(7, 2));
+    s.hero(pudge).attack(lina).until_hit_on(lina);
+    s.hero(pudge).stop();
+    s.observe(lina).has_effect(Ef::CORRUPTION).assert_true();
+    s.observe(lina).armor.assert_eq(Fixed::from_ratio(3, 2));
+}
+
+/// Live Dota 7029: attacking a deniable allied lane creep while holding Blight Stone does NOT
+/// apply `modifier_blight_stone_buff` or reduce the allied creep's armor.
+#[test]
+#[ignore = "pv3 RED: Blight Stone sets Affects::Everything, applying -2 armor to allied creeps on deny attacks (live act modifier=false armor=2; dotaoss SOFT modifier=true armor=0)"]
+fn blight_stone_does_not_reduce_allied_creep_armor_on_deny_attack() {
+    let (mut s, [pudge, _foe]) = arena_facing([
+        Seat::rad(Hero::PUDGE)
+            .item("item_blight_stone")
+            .held()
+            .no_auto_attack(),
+        sven_at(800).passive(),
+    ]);
+    let enemy_creep = s.spawn_demo_lane_creep(
+        pudge,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        dotaoss_proto::CreepTier::Normal,
+        arena_east(130),
+    );
+    let ally_creep = s.spawn_demo_lane_creep(
+        pudge,
+        Team::Radiant,
+        UnitKind::CreepMelee,
+        dotaoss_proto::CreepTier::Normal,
+        arena_east(-130),
+    );
+    s.unit(enemy_creep).hold().disarm_self(10.s());
+    s.unit(ally_creep)
+        .hold()
+        .disarm_self(10.s())
+        .set_vitals(Some(200), None);
+    s.advance(100.ms());
+
+    // Control: Blight Stone reduces the enemy creep's armor from 2 to 0 in both engines.
+    s.hero(pudge).attack(enemy_creep).until_hit_on(enemy_creep);
+    s.hero(pudge).stop();
+    s.observe(enemy_creep).armor.assert_eq(fixed!(0));
+
+    // Attacking a <50% HP allied creep does NOT apply Blight Stone armor reduction (stays 2).
+    s.observe(ally_creep).armor.assert_eq(fixed!(2));
+    s.hero(pudge).attack(ally_creep).until_hit_on(ally_creep);
+    s.hero(pudge).stop();
+    s.observe(ally_creep)
+        .has_effect(Ef::CORRUPTION)
+        .assert_false();
+    s.observe(ally_creep).armor.assert_eq(fixed!(2));
+}

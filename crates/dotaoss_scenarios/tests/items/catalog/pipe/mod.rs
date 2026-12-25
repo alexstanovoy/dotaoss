@@ -294,3 +294,57 @@ fn pipe_used_mid_tp_scroll_waits_for_the_teleport_to_land() {
         .assert_outside(arena_east(-250), Fixed::from_int(400));
     s.observe(lion).has_effect(Ef::PIPE_BARRIER).assert_true();
 }
+
+#[test]
+fn pipe_gleipnir_widens_barrier_radius_without_widening_aura_radius() {
+    // Live Dota 7029: Gleipnir (+75 AoE) widens Pipe's active Barrier radius (1200 -> 1275,
+    // reaching an ally at 1250u), without widening passive Insight Aura (remains 1200).
+    let (mut s, [lion, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).item("item_pipe"),
+        Seat::rad(HeroId::EARTHSHAKER).level(1).east(1250),
+        Seat::dire(HeroId::LION).level(1).east(2400),
+    ])
+    .passive()
+    .build();
+    s.advance(1.0.s());
+    // Control: without Gleipnir, ally at 1250u is outside 1200 + 24 hull.
+    s.observe(ally).has_effect(Ef::PIPE_AURA).assert_false();
+
+    s.hero(lion).item("item_gungir");
+    s.advance(300.ms());
+    s.observe(ally).has_effect(Ef::PIPE_AURA).assert_false();
+    s.hero(lion).use_item("item_pipe").until_cast();
+    s.observe(ally).has_effect(Ef::PIPE_BARRIER).assert_true();
+}
+
+#[test]
+fn pipe_barrier_absorbs_magical_damage_before_safety_bubble() {
+    // When an ally wears both Safety Bubble (125 All-damage) and Pipe Barrier (425 Magical),
+    // incoming Magical damage (400 raw -> ~268 post-MR) is absorbed by Pipe Barrier first,
+    // leaving Safety Bubble intact to absorb a subsequent 200 Pure hit (200 - 125 = 75 HP dmg).
+    let (mut s, [lion, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).item("item_pipe"),
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .east(200)
+            .item(ItemId::HEART)
+            .neutral(2, "item_safety_bubble", None),
+        Seat::dire(HeroId::LION).level(1).east(500),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(lion).use_item("item_pipe").until_cast();
+    s.observe(ally).has_effect(Ef::PIPE_BARRIER).assert_true();
+
+    // 400 raw Magical (~268 post-MR < 425 Pipe Barrier): 0 HP lost, Pipe Barrier absorbs it.
+    let m_mag = s.checkpoint();
+    s.hero(foe).hit(ally, 400, DamageKind::Magical);
+    s.observe_damage_since(m_mag, ally).total().assert_eq(0);
+    s.observe(ally).has_effect(Ef::PIPE_BARRIER).assert_true();
+
+    // Follow up with 200 Pure (bypasses Pipe Barrier, hits Safety Bubble): takes 75 HP (200 - 125).
+    let m_pure = s.checkpoint();
+    s.hero(foe).hit(ally, 200, DamageKind::Pure);
+    s.observe_damage_since(m_pure, ally).total().assert_eq(75);
+}

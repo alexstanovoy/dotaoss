@@ -1,8 +1,9 @@
 //! Dota 7.42a (`build 7029`) parity tests for Quelling Blade (`item_quelling_blade`).
 
 use dotaoss_proto::{HeroId, ItemId, ItemSlot, Team};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 #[test]
@@ -172,5 +173,141 @@ fn quelling_blade_manta_illusion_gets_no_creep_bonus() {
         .assert_in(Interval::data(
             "AM Manta illusion + Quelling gets +0 creep bonus (23..26)",
             23..=26,
+        ));
+}
+
+/// Live Dota 7.42a build 7029 stacks Quelling Blade (`+8` melee) with Battle Fury (`+10` melee)
+/// for `+18` bonus creep damage (`110` damage on 2-armor lane creep), whereas `dotaoss` deduplicates
+/// them via `By::Lineage` (`104` damage, same as Battle Fury alone).
+#[test]
+#[ignore = "pv3 RED: Quelling Blade fails to stack its +8 creep bonus with Battle Fury's +10: live 110 (in 108..=113), dotaoss 104"]
+fn quelling_blade_stacks_with_battle_fury_against_creeps() {
+    let (mut s, [am, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE).level(1),
+        Seat::dire(HeroId::LION).east(1400),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+
+    let lane_bf = s.spawn_demo_melee_creep(am, Team::Dire, arena_east(100));
+    let lane_both = s.spawn_demo_melee_creep(am, Team::Dire, arena_offset(100, 160));
+    s.unit(lane_bf).hold();
+    s.unit(lane_both).hold();
+    s.advance(100.ms());
+
+    // Control: AM + Battle Fury alone (54..58 + 50 + 10 = 114..118 vs 2-armor creep 0.89286x -> 101..106).
+    s.hero(am).item("item_bfury");
+    let m_bf_only = s.checkpoint();
+    s.hero(am).attack(lane_bf).until_damage_on(lane_bf);
+    s.hero(am).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m_bf_only, lane_bf)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control AM + BFury alone (+50 + 10 = 114..118 vs 2-armor lane creep = 101..106)",
+            101..=106,
+        ));
+    s.advance(1.5.s());
+
+    // Subject: AM + Battle Fury + Quelling Blade (+50 + 10 + 8 = 122..126 vs 2-armor creep -> 108..113).
+    s.hero(am)
+        .at(arena_offset(0, 160))
+        .item("item_quelling_blade")
+        .hold();
+    let m_both = s.checkpoint();
+    s.hero(am).attack(lane_both).until_damage_on(lane_both);
+    s.hero(am).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m_both, lane_both)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Subject AM + BFury + Quelling Blade (+18 stacking = 108..113)",
+            108..=113,
+        ));
+}
+
+/// Quelling Blade applies its `+8` melee creep bonus against Ancient creeps (Black Dragon),
+/// enemy Warlock Golems, and when carried by an allied Spirit Bear.
+#[test]
+fn quelling_blade_ancient_creep_warlock_golem_and_spirit_bear() {
+    use dotaoss_proto::AbilityId as Ab;
+    let (mut s, [am, ld, warlock]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(1)
+            .item("item_quelling_blade"),
+        Seat::rad(HeroId::LONE_DRUID).level(7).east(450),
+        Seat::dire(HeroId::WARLOCK)
+            .level(6)
+            .east(900)
+            .learn(Ab::CHAOTIC_OFFERING, 1),
+    ])
+    .passive()
+    .build();
+
+    let dragon =
+        s.spawn_demo_neutral_at(am, dotaoss_core::NeutralKind::BlackDragon, arena_east(100));
+    s.unit(dragon).hold();
+    s.advance(100.ms());
+
+    // 1. AM + Quelling (+8 -> 62..66) vs Black Dragon Ancient (5 armor -> 0.76923x = 44..51).
+    let m_anc = s.checkpoint();
+    s.hero(am).attack(dragon).until_damage_on(dragon);
+    s.hero(am).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m_anc, dragon)
+        .by_attack()
+        .assert_in(Interval::data(
+            "AM + Quelling vs Black Dragon Ancient (44..51)",
+            44..=51,
+        ));
+
+    // 2. Enemy Warlock Golem (R1, 6 armor -> 0.73529x): AM + Quelling = 43..49.
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(780))
+        .until_cast();
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).hold();
+    s.hero(am).at(arena_east(690)).hold();
+    let m_golem = s.checkpoint();
+    s.hero(am).attack(golem).until_damage_on(golem);
+    s.hero(am).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m_golem, golem)
+        .by_attack()
+        .assert_in(Interval::data(
+            "AM + Quelling vs enemy Warlock Golem (43..49)",
+            43..=49,
+        ));
+
+    // 3. Allied Spirit Bear carrying Quelling Blade vs enemy lane creep (2 armor, 0.89286x):
+    let dire_creep = s.spawn_demo_melee_creep(ld, Team::Dire, arena_offset(550, -180));
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(ld, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_offset(470, -180)).hold();
+    s.advance(100.ms());
+    let mb0 = s.checkpoint();
+    s.unit(bear).attack(dire_creep).until_damage_on(dire_creep);
+    s.unit(bear).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(mb0, dire_creep)
+        .by_attack()
+        .assert_in(Interval::data(
+            "R4 Spirit Bear bare vs 2-armor creep (45..52)",
+            45..=52,
+        ));
+    s.hero(ld)
+        .item("item_quelling_blade")
+        .put_item("item_quelling_blade", bear);
+    s.advance(1.5.s());
+    let mb1 = s.checkpoint();
+    s.unit(bear).attack(dire_creep).until_damage_on(dire_creep);
+    s.unit(bear).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(mb1, dire_creep)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Spirit Bear + Quelling Blade vs 2-armor creep (+8 bonus -> 53..60)",
+            53..=60,
         ));
 }

@@ -226,3 +226,53 @@ fn lotus_orb_linkens_combo_no_loop_ignores_neutrals_and_mute_vs_silence() {
         .has_effect(Ef::LOTUS_ORB_ACTIVE)
         .assert_true();
 }
+
+/// Live Dota 7.42a (`build 7029`): a spell reflected by Echo Shell uses the original caster's
+/// Aghanim's Scepter upgrade state, not the Lotus Orb wearer's (Scepter Arc Warden Flux reflected
+/// by a non-Scepter wearer silences Arc Warden; non-Scepter Flux reflected by a Scepter wearer
+/// does not silence Arc Warden).
+#[test]
+fn lotus_orb_reflected_flux_inherits_casters_scepter_not_wearers() {
+    let (mut s, [wearer, caster]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(1)
+            .at(ARENA_WEST)
+            .items(["item_lotus_orb", "item_heart"]),
+        Seat::dire(HeroId::ARC_WARDEN)
+            .level(18)
+            .at(arena_east(400))
+            .skills(&[(Ab::FLUX, 4)])
+            .items(["item_ultimate_scepter", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    // 1. Caster WITH Scepter -> Wearer WITHOUT Scepter: reflected Flux silences caster!
+    s.hero(wearer)
+        .use_item_on("item_lotus_orb", wearer)
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(caster)
+        .cast_on(Ab::FLUX, wearer)
+        .until_effect(caster, Ef::FLUX_DEBUFF);
+    s.observe(caster).silenced.assert_true();
+
+    // 2. Caster drops Scepter, Wearer picks up Scepter: reflected Flux does NOT silence caster!
+    s.wait_effect_end(caster, Ef::FLUX_DEBUFF);
+    s.wait_effect_end(wearer, Ef::FLUX_DEBUFF);
+    s.hero(caster)
+        .drop_item("item_ultimate_scepter", arena_east(500));
+    s.hero(wearer)
+        .item("item_ultimate_scepter")
+        .refresh_hero(true, true);
+    s.hero(caster).refresh_hero(true, true);
+    s.advance(200.ms());
+    s.hero(wearer)
+        .use_item_on("item_lotus_orb", wearer)
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(caster)
+        .cast_on(Ab::FLUX, wearer)
+        .until_effect(caster, Ef::FLUX_DEBUFF);
+    s.observe(caster).silenced.assert_false();
+}

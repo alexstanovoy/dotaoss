@@ -8,6 +8,7 @@
 //! `1900` projectile speed, `2.0 s` root, `SPELL_DISPELLABLE_YES`, disjointable, blocked by BKB /
 //! Linken's Sphere, reflected by Lotus Orb).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, HeroId, Target};
@@ -249,4 +250,41 @@ fn rod_of_atos_cooldown_carries_into_gleipnir_on_upgrade() {
             "18 s Atos CD - 1.1 s - 0..=3 combine frames (live 16.843, dotaoss 16.8)",
             16.75.s()..=16.9.s(),
         ));
+}
+
+#[test]
+fn rod_of_atos_interrupts_tp_scroll_and_scales_with_status_resistance() {
+    // Rod of Atos 2.0s root cancels an active TP Scroll channel and is shortened by Sange & Yasha
+    // Status Resistance (20% -> 1.6s: rooted at 1.1s, unrooted by 1.85s, before bare 2.0s).
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).item("item_rod_of_atos"),
+        Seat::dire(HeroId::SVEN)
+            .east(500)
+            .item("item_tpscroll")
+            .item("item_sange_and_yasha"),
+    ])
+    .passive()
+    .build();
+
+    let dire_home = s.fountain_pos(dotaoss_proto::Team::Dire);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(foe).use_item_on("item_tpscroll", dire_home);
+    s.advance(400.ms());
+    s.hero(lion)
+        .use_item_on("item_rod_of_atos", foe)
+        .until_effect(foe, Ef::ROD_OF_ATOS_DEBUFF);
+    s.observe(foe).rooted.assert_true();
+
+    // Status Resistance shortens 2.0s root to 1.6s: still rooted at +1.0s, free by +1.85s.
+    s.advance(1.0.s());
+    s.observe(foe).rooted.assert_true();
+    s.advance(850.ms());
+    s.observe(foe).rooted.assert_false();
+
+    // TP Scroll was interrupted: foe remains at east(500) well after the 3.0s channel would finish.
+    s.advance(2.0.s());
+    s.observe(foe).pos.assert_within(
+        arena_east(500),
+        Interval::data("Atos interrupted TP Scroll", fx(0)..=fx(30)),
+    );
 }

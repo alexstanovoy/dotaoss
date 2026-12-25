@@ -171,3 +171,66 @@ fn yasha_and_kaya_cast_speed_illusion_backpack_break_mute_and_passive() {
     s.observe(ill).max_mana.assert_eq(711);
     s.observe(ill).armor.assert_eq(Fixed::from_ratio(85, 6));
 }
+
+#[test]
+fn yasha_and_kaya_as_stacks_with_yasha_and_does_not_speed_starforge_channel() {
+    // Confirmed on live Dota 7029:
+    // 1. Yasha and Kaya's +25% cast speed does NOT shorten Starforge's 2.0s channel (still 2.5s
+    //    to impact, 0 damage at 2.1s, impact lands by 2.7s).
+    // 2. Attack speed from Yasha (+15 AS + 16 AGI) stacks with Yasha & Kaya (only MS% deduplicates).
+    let (mut s, [lina, sven_yk, sven_both, foe, dummy]) = TestServer::arena([
+        Seat::rad(Hero::LINA)
+            .item("item_starforge")
+            .item("item_yasha_and_kaya")
+            .held()
+            .no_auto_attack(),
+        Seat::rad(Hero::SVEN)
+            .at(dotaoss_testkit::offset(ARENA_WEST, 0, 500))
+            .item("item_yasha_and_kaya")
+            .held()
+            .no_auto_attack(),
+        Seat::rad(Hero::SVEN)
+            .at(dotaoss_testkit::offset(ARENA_WEST, 0, 800))
+            .item("item_yasha_and_kaya")
+            .item("item_yasha")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::PUDGE)
+            .east(350)
+            .items([Item::HEART; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::PUDGE)
+            .at(dotaoss_testkit::offset(ARENA_WEST, 150, 650))
+            .items([Item::HEART; 4])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // 1. Starforge 2.0s channel + 0.5s land is NOT sped up to 1.6s + 0.5s = 2.1s by YnK!
+    let m_sf = s.checkpoint();
+    s.hero(lina)
+        .use_item_on("item_starforge", arena_east(350))
+        .until_cast();
+    s.advance(2.25.s());
+    s.observe_damage_since(m_sf, foe)
+        .by_item("item_starforge")
+        .assert_eq(0);
+    s.advance(500.ms());
+    s.observe_damage_since(m_sf, foe)
+        .by_item("item_starforge")
+        .assert_in(Interval::data("Starforge impact lands at 2.5s", 300..=500));
+
+    // 2. Yasha & Kaya + Yasha keeps full +15 AS + +16 AGI stacked (faster attacks than YnK alone).
+    // Verify via move_speed dedup control (both have exact 325 * 1.10 = 357.5 MS!).
+    s.observe(sven_yk).move_speed.assert_eq(fixed!(357.5));
+    s.observe(sven_both).move_speed.assert_eq(fixed!(357.5));
+    // And sven_both has higher armor (+16 AGI = +2.667 armor: 3.0 + 32/6 = 8.333) from Yasha.
+    s.observe(sven_both).armor.assert_in(Interval::data(
+        "Sven L1 + YnK + Yasha armor = 8.333",
+        fixed!(8.2)..=fixed!(8.5),
+    ));
+    let _ = dummy;
+}

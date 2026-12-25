@@ -319,3 +319,49 @@ fn devastator_bkb_basic_dispel_break_mute_and_manta_illusion() {
         .by_item("item_devastator")
         .assert_eq(0);
 }
+
+#[test]
+#[ignore = "pv3 RED: Parasma and Witch Blade share one poison DoT in live Dota 7029 (single attack + 4s DoT total=288), whereas dotaoss stacks both separate DoTs (SOFT damage_taken=511)"]
+fn devastator_and_witch_blade_both_proc_on_same_attack() {
+    // Holding BOTH Parasma (7s CD, 0.85*INT DoT, -15% MR) and Witch Blade (9s CD, 0.75*INT DoT):
+    // one attack triggers BOTH items' cooldowns independently. Check whether their DoTs stack or
+    // overwrite on live 7029 vs dotaoss!
+    let (mut s, [lina, pudge]) = arena_facing([
+        Seat::rad(Hero::LINA)
+            .items(["item_devastator", "item_witch_blade"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::PUDGE)
+            .east(300)
+            .items(["item_heart", "item_heart"])
+            .passive(),
+    ]);
+
+    let m = s.checkpoint();
+    s.hero(lina).attack(pudge).until_hit_on(pudge);
+    s.hero(lina).stop();
+    s.observe(lina)
+        .item("item_devastator")
+        .cooldown
+        .assert_in(Interval::data(
+            "Parasma 7s CD started on hit",
+            6.7.s()..=7.0.s(),
+        ));
+    s.observe(lina)
+        .item("item_witch_blade")
+        .cooldown
+        .assert_in(Interval::data(
+            "Witch Blade 9s CD started on launch",
+            8.2.s()..=8.9.s(),
+        ));
+    s.advance(4.5.s());
+    // Lina L1 (30 base INT) + Parasma (40) + Witch Blade (12) = 82 INT.
+    // Pudge L1 (16 INT -> 27% MR) with -15% MR cut -> 0.73 * 1.15 = 0.8395 magic mult.
+    // 4 ticks of Parasma (0.85*82 = 69.7) = 278.8 * 0.8395 = 234 magic.
+    // If Witch Blade ALSO ticks (0.75*82 = 61.5 * 4 = 246 * 0.8395 = 206), total magic ~440 + attack (~46) = ~486.
+    // If only one DoT ticks: ~234 + ~46 = ~280.
+    s.observe_damage_since(m, pudge).assert_in(Interval::data(
+        "Parasma + Witch Blade single hit + 4s DoT total",
+        260..=310,
+    ));
+}

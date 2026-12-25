@@ -100,3 +100,77 @@ fn power_treads_three_recipes_illusion_and_backpack() {
     s.advance(6.2.s());
     s.observe(h_int).max_mana.assert_eq(339);
 }
+
+/// Live Dota 7029: Troll Warlord's Power Treads movement speed switches dynamically between +45
+/// (ranged) and +55 (melee Berserker's Rage), and two pairs of Power Treads stack +10 STR while
+/// boots MS never stacks.
+#[test]
+fn power_treads_troll_melee_vs_ranged_ms_and_duplicate_stat_stacking() {
+    let (mut s, [troll, _foe]) = arena_passive([
+        Seat::rad(Hero::TROLL_WARLORD)
+            .level(1)
+            .learn(Ab::BERSERKERS_RAGE, 1)
+            .item("item_power_treads"),
+        Seat::dire(Hero::LINA).east(800),
+    ]);
+    // Ranged form (base 290 + 45 ranged Treads = 335 MS); L1 Troll 21 STR + 10 STR = 820 max HP.
+    s.observe(troll).move_speed.assert_eq(fixed!(335));
+    s.observe(troll).max_hp.assert_eq(820);
+
+    // Melee Berserker's Rage (+15 R1 MS + 55 melee Treads = 290 + 15 + 55 = 360 MS).
+    s.hero(troll).cast(Ab::SWITCH_STANCE);
+    s.advance(200.ms());
+    s.observe(troll).move_speed.assert_eq(fixed!(360));
+
+    // Second Power Treads stacks +10 STR (+200 HP -> 1020) without stacking boots MS (stays 360).
+    s.hero(troll).item("item_power_treads");
+    s.advance(100.ms());
+    s.observe(troll).max_hp.assert_eq(1020);
+    s.observe(troll).move_speed.assert_eq(fixed!(360));
+}
+
+/// Live Dota 7029: switching main Meepo's Power Treads from STR to INT immediately syncs his
+/// Meepo clone's Power Treads to INT too (both drop `max_hp` 1060 -> 860 and raise `max_mana`
+/// 399 -> 519).
+#[test]
+#[ignore = "pv3 RED: toggling main Meepo Power Treads STR->INT does not sync clone attribute mode (live Dota 7029 clone max_hp/max_mana: 860/519; dotaoss: 1060/399)"]
+fn power_treads_toggle_syncs_attribute_mode_to_meepo_clones() {
+    let (mut s, [meepo, _foe]) = arena_passive([
+        Seat::rad(Hero::MEEPO)
+            .level(6)
+            .learn(Ab::DIVIDED_WE_STAND, 1)
+            .item("item_power_treads"),
+        Seat::dire(Hero::LINA).east(1200),
+    ]);
+    s.advance(200.ms());
+    let clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 0);
+
+    // Control: both main Meepo and clone start in STR mode (1060 max HP, 399 max mana).
+    s.observe(meepo).max_hp.assert_eq(1060);
+    s.observe(meepo).max_mana.assert_eq(399);
+    s.observe(clone).max_hp.assert_eq(1060);
+    s.observe(clone).max_mana.assert_eq(399);
+
+    // Switch main Meepo STR -> INT: main switches to 860/519, and live syncs clone to 860/519.
+    s.hero(meepo).use_item("item_power_treads");
+    s.advance(100.ms());
+    s.observe(meepo).max_hp.assert_eq(860);
+    s.observe(meepo).max_mana.assert_eq(519);
+    s.observe(clone).max_hp.assert_eq(860);
+    s.observe(clone).max_mana.assert_eq(519);
+}
+
+/// Live Dota 7029: switching Power Treads breaks Shadow Blade invisibility.
+#[test]
+fn power_treads_toggle_breaks_shadow_blade_invisibility() {
+    let (mut s, [axe, _foe]) = arena_passive([
+        Seat::rad(Hero::AXE).items(["item_invis_sword", "item_power_treads"]),
+        Seat::dire(Hero::LINA).east(800),
+    ]);
+    s.hero(axe).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(axe).invisible.assert_true();
+    s.hero(axe).use_item("item_power_treads");
+    s.advance(100.ms());
+    s.observe(axe).invisible.assert_false();
+}

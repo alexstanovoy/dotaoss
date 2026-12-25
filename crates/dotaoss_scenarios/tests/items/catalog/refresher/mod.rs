@@ -238,3 +238,38 @@ fn refresher_shared_cd_with_shard_pauses_in_backpack_and_mute_vs_silence() {
         .cooldown
         .assert_eq(0.s());
 }
+
+/// Live Dota 7.42a (`build 7029`): Octarine Core (-20% CDR) reduces Refresher Orb's 180s cooldown
+/// to 144.0s (live act 143.90s right after cast).
+#[test]
+fn refresher_cooldown_is_reduced_by_octarine_core() {
+    let (mut s, [lina, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(6)
+            .at(ARENA_WEST)
+            .skills(&[(Ab::LAGUNA_BLADE, 1)])
+            .item("item_refresher")
+            .item("item_octarine_core"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .at(arena_east(400))
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lina).cast_on(Ab::LAGUNA_BLADE, foe).until_cast();
+    s.hero(lina).use_item("item_refresher").until_cast();
+    s.advance(100.ms());
+    s.observe(lina)
+        .ability(Ab::LAGUNA_BLADE)
+        .cooldown
+        .assert_eq(0.s());
+    s.observe(lina)
+        .item("item_refresher")
+        .cooldown
+        .assert_in(Interval::data(
+            "Refresher Orb 180s * 0.80 Octarine = 144.0s",
+            143.5.s()..=144.1.s(),
+        ));
+}

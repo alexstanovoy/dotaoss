@@ -1,5 +1,6 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified parity tests for Dagon 4 (`item_dagon_4`).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, HeroId};
@@ -166,4 +167,63 @@ fn dagon_4_stats_nuke_widens_other_spells_spell_amp_bkb_linkens_lotus_and_mute()
     s.observe_damage_since(m_sil, foe)
         .by_item("item_dagon_4")
         .assert_in(Interval::data("Silence allows Dagon 4", 538..=540));
+}
+
+/// Live Dota 7029:
+/// - Dagon 4 (+150 cast range) does NOT stack cast range with Aether Lens (+200 -> max 200: 840u
+///   Dagon range, NOT 990u).
+/// - Dagon 4 shares the `"dagon"` cooldown group with Dagon 1.
+/// - Dagon 4 instantly kills enemy illusions (Manta illusion of a 3000+ HP Pudge!) while only
+///   dealing normal 700 magic damage to the real Pudge.
+#[test]
+fn dagon_4_cast_range_non_stacking_shared_cd_and_illusion_instakill() {
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_dagon_4")
+            .item("item_dagon")
+            .item("item_aether_lens")
+            .item("item_energy_booster"),
+        Seat::dire(HeroId::PUDGE)
+            .level(20)
+            .at(arena_east(930)) // inside 640+350=990u if stacked, outside 640+200=840u (+48 hulls = 888u)!
+            .item("item_heart")
+            .item("item_heart")
+            .item("item_manta"),
+    ])
+    .passive()
+    .build();
+
+    // 1. Dagon 4 (+150) + Aether Lens (+200) does NOT stack to +350: casting at 930u forces Lion
+    //    to walk east from ARENA_WEST (max range is 640 + 200 = 840u + 48 hulls = 888u), and
+    //    real Pudge easily survives the 700 magic damage.
+    s.hero(lion).use_item_on("item_dagon_4", foe).until_cast();
+    s.observe(lion)
+        .pos
+        .assert_outside(ARENA_WEST, dotaoss_proto::Fixed::from_int(25));
+    s.observe(foe).alive.assert_true();
+
+    // Shared `"dagon"` cooldown: Dagon 1 also entered 18s CD.
+    s.advance(200.ms());
+    s.observe(lion)
+        .item("item_dagon")
+        .cooldown
+        .assert_in(Interval::data(
+            "Dagon 1 shares 18s `dagon` CD",
+            16.8.s()..=18.05.s(),
+        ));
+
+    // 2. Dagon 4 instantly kills high-HP enemy Manta illusion (>3000 HP Pudge illusion!).
+    s.hero(lion).at(ARENA_WEST).stop().refresh_hero(true, true);
+    s.hero(foe).at(arena_east(400)).stop();
+    s.advance(100.ms());
+    s.hero(foe).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill = s.illusion(foe, 0);
+    s.unit(ill).hold();
+    s.observe(ill).alive.assert_true();
+    s.hero(lion).use_item_on("item_dagon_4", ill).until_cast();
+    s.advance(100.ms());
+    s.observe(ill).alive.assert_false();
 }

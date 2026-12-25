@@ -199,3 +199,77 @@ fn quarterstaff_bonus_damage_is_not_dealt_by_manta_illusions() {
             21..=24,
         ));
 }
+
+/// Manta illusions inherit flat attack speed (`+10` AS each) from Quarterstaff (`am_hero_as =
+/// am_ill_as = 1.96` with 3x Quarterstaff + Manta on L1 Anti-Mage): 3x Quarterstaff illusion lands
+/// more hits than a bare Manta illusion over the same attack window.
+#[test]
+fn quarterstaff_attack_speed_is_inherited_by_manta_illusions() {
+    // L1 Anti-Mage (BAT 1.4, base AS 100, AGI 24 + Manta 26 AGI + 12 AS = 162 IAS -> 0.864s/hit;
+    // + 3x Quarterstaff (+30 AS -> 192 IAS -> 0.729s/hit)).
+    // Illusion deals 33% of AM base (29..33 + 50 = 79..83 -> ~26.7 raw -> ~22.1 vs 3.5 armor Lina).
+    // Over 3.8s:
+    // - Control Manta illusion: ~4 hits (~84..94 dmg).
+    // - 3x Quarterstaff Manta illusion: ~5 hits (~105..118 dmg).
+    let (mut s, [am_ctrl, am_qs, target_a, target_b]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .item(ItemId::MANTA)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::ANTIMAGE)
+            .offset(0, -240)
+            .item(ItemId::MANTA)
+            .item("item_quarterstaff")
+            .item("item_quarterstaff")
+            .item("item_quarterstaff")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(450)
+            .items([ItemId::VITALITY_BOOSTER, ItemId::VITALITY_BOOSTER])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .offset(450, -240)
+            .items([ItemId::VITALITY_BOOSTER, ItemId::VITALITY_BOOSTER])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(am_ctrl).use_item(ItemId::MANTA).until_cast();
+    s.hero(am_qs).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+
+    let ill_ctrl = s.illusion(am_ctrl, 0);
+    let ill_ctrl_extra = s.illusion(am_ctrl, 1);
+    let ill_qs = s.illusion(am_qs, 0);
+    let ill_qs_extra = s.illusion(am_qs, 1);
+    s.unit(ill_ctrl_extra).at(arena_east(-300)).hold();
+    s.unit(ill_qs_extra)
+        .at(offset(ARENA_WEST, -300, -240))
+        .hold();
+    s.unit(ill_ctrl).at(arena_east(370)).hold();
+    s.unit(ill_qs).at(offset(ARENA_WEST, 370, -240)).hold();
+    s.advance(100.ms());
+
+    let mark = s.checkpoint();
+    s.unit(ill_ctrl).attack(target_a);
+    s.unit(ill_qs).attack(target_b);
+    s.advance(3.8.s());
+    s.unit(ill_ctrl).stop();
+    s.unit(ill_qs).stop();
+
+    s.observe_damage_since(mark, target_a)
+        .by_attack()
+        .assert_in(Interval::data(
+            "control Manta illusion hits over 3.8s",
+            104..=125,
+        ));
+    s.observe_damage_since(mark, target_b)
+        .by_attack()
+        .assert_in(Interval::data(
+            "3x Quarterstaff Manta illusion lands an extra hit",
+            128..=152,
+        ));
+}
