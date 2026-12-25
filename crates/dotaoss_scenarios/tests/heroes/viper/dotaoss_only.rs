@@ -38,7 +38,6 @@ fn nose_dive_is_told_as_a_flight() {
 /// The numbers the stock tooltips of these effects print come from `effect_stat`: a client has no
 /// other place to read them from.
 #[test]
-#[ignore = "pv3 RED: effects whose tooltip prints a stat have no row that tells it (stock: -36 and -60; dotaoss: no row)"]
 fn viper_debuffs_tell_their_numbers() {
     // Stock `AbilityValues` at the last rank:
     //   Corrosive Skin: bonus_attack_speed 36, shown as a debuff

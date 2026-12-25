@@ -32,8 +32,6 @@ fn phantom_strike_reach_follows_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the slow of Stifling Dagger has no stat row for its tooltip: live -50% move \
-            speed, Rust None"]
 fn stifling_dagger_slow_tells_its_50_percent() {
     // Control: the slow of Life Break is told the same way.
     let slow =
@@ -43,8 +41,6 @@ fn stifling_dagger_slow_tells_its_50_percent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the buff of Phantom Strike has no stat row for its tooltip: live +75 / 100 / \
-            125 / 150 attack speed, Rust None"]
 fn phantom_strike_buff_tells_its_attack_speed_at_each_rank() {
     let attack_speed = [0, 1, 2, 3].map(|rank| {
         effect_stat(Ef::PHANTOM_STRIKE, &Laying::unbonused(rank))

@@ -15,7 +15,6 @@ fn row(effect: Ef) -> Option<(i32, i32)> {
 
 /// Live: "Movement speed reduced by 35% and attack speed reduced by 70".
 #[test]
-#[ignore = "pv3 RED: the table of what an effect does has no row for the slows of Overwhelming Blink, so its tooltip has no number to show: live Dota 7029 tells 35% of the move speed and 70 of the attack speed, dotaoss None"]
 fn the_slows_of_overwhelming_blink_have_a_row_for_their_tooltip() {
     assert_eq!(row(Ef::OVERWHELMING_BLINK), Some((-3500, -70)));
 }

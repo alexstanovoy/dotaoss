@@ -49,14 +49,12 @@ fn row(effect: Ef) -> Option<(i32, i32)> {
 
 /// Live: "Movement slowed by 40%".
 #[test]
-#[ignore = "pv3 RED: the table of what an effect does has no row for the slow of Caduceus, so its tooltip has no number to show: live Dota 7029 tells 'Movement slowed by 40%', dotaoss None"]
 fn the_slow_of_caduceus_has_a_row_for_its_tooltip() {
     assert_eq!(row(Ef::CADUCEUS_SLOW), Some((-4000, 0)));
 }
 
 /// Live: "Movement speed increased by 20%".
 #[test]
-#[ignore = "pv3 RED: the table of what an effect does has no row for the haste of Caduceus, so its tooltip has no number to show: live Dota 7029 tells 'Movement speed increased by 20%', dotaoss None"]
 fn the_haste_of_caduceus_has_a_row_for_its_tooltip() {
     assert_eq!(row(Ef::CADUCEUS_HASTE), Some((2000, 0)));
 }

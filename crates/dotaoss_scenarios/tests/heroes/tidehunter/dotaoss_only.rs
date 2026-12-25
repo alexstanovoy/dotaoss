@@ -36,7 +36,6 @@ fn ravage_tells_how_high_it_throws_its_victims() {
 /// The numbers the stock tooltips of these effects print come from `effect_stat`: a client has no
 /// other place to read them from.
 #[test]
-#[ignore = "pv3 RED: effects whose tooltip prints a stat have no row that tells it (stock: -40 % and -6 armor, -40 %; dotaoss: no row)"]
 fn tidehunter_debuffs_tell_their_numbers() {
     // Stock `AbilityValues` at the last rank:
     //   Gush: movement_speed -40, negative_armor 6

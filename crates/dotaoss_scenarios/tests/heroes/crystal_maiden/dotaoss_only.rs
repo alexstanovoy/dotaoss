@@ -105,7 +105,6 @@ fn frostbite_told_reach_includes_its_talent() {
 /// The numbers the stock tooltips of these effects print come from `effect_stat`: a client has no
 /// other place to read them from.
 #[test]
-#[ignore = "pv3 RED: effects whose tooltip prints a stat have no row that tells it (stock: -50 % and -75, -40 % and -160; dotaoss: no row)"]
 fn crystal_maiden_slows_tell_their_numbers() {
     // Stock `AbilityValues` at the last rank:
     //   Crystal Nova: movespeed_slow -50, attackspeed_slow -75
