@@ -788,6 +788,9 @@ world_tables! {
         pub lane_routes: Option<Box<[[Vec<dotaoss_proto::Vec2>; 3]; 2]>> = None;
         pub(super) backdoor_creep_scratch: Vec<(Vec2, Team)> = Vec::new();
         pub(super) linked_ability_scratch: Vec<(dotaoss_proto::AbilityId, u8)> = Vec::new();
+        /// How often the world has changed. The simulation never reads it: it tells an order checked against this world from
+        /// one checked against the world before.
+        pub(crate) epoch: crate::game::admission::Epoch = crate::game::admission::Epoch::default();
         /// The orders whose carrying out found what their check had ruled out.
         pub(crate) drifts: crate::game::Drifts = crate::game::Drifts::default();
         /// Eligible recipe ingredients from at most two containers of 16 slots.
@@ -971,6 +974,7 @@ impl World {
 
     /// Adds an entity carrying no components.
     pub fn spawn(&mut self) -> Entity {
+        self.mark_changed();
         let entity = self.entities.alloc();
         self.carriers.reserve(entity.index());
         self.entity_scratch.reserve(entity.index());
@@ -1766,6 +1770,7 @@ impl World {
     /// Takes an entity out of the world, tearing down its combat/body state and clearing its
     /// component tables before releasing its allocator slot. False when the handle named nobody live.
     pub fn despawn(&mut self, entity: Entity) -> bool {
+        self.mark_changed();
         let attribution = self.death_attribution(entity);
         let attribution = (attribution.team.is_some()
             || attribution.kind.is_some()
@@ -2042,6 +2047,7 @@ impl World {
     /// Pools follow their maxima as [`derive_stats`] moves them.
     pub fn settle(&mut self) {
         let _profile = self.scope(Phase::Settle);
+        self.mark_changed();
         if self.tick == 0 {
             self.init_one_man_army();
         }
@@ -2053,6 +2059,7 @@ impl World {
 
     /// Stops passive income and shares the seat's units with its remaining allies.
     pub fn abandon_seat(&mut self, slot: SlotId) {
+        self.mark_changed();
         if let Some(seat) = self.seats.iter_mut().find(|seat| seat.slot == slot) {
             seat.abandoned = true;
         }
@@ -2076,6 +2083,7 @@ impl World {
 
     /// The tick itself, appending all tick events into `events` without allocating a fresh buffer.
     pub(crate) fn tick_world_into(&mut self, events: &mut Vec<crate::game::Event>) {
+        self.mark_changed();
         self.tick += 1;
         self.building_tick_view = true;
         self.tick_ability_grants();

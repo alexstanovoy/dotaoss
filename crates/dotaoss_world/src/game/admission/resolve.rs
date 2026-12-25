@@ -3,6 +3,7 @@
 use dotaoss_core::control::Act;
 use dotaoss_proto::{RejectReason, SlotId};
 
+use super::token::ItemRef;
 use crate::game::delay::AbilityOrderStamp;
 use crate::game::{BookSlot, Command, Entity, ResolvedOrder, Seat, World, WorldOrder, wire_id};
 
@@ -176,6 +177,30 @@ impl World {
             return Err(RejectReason::UnknownTarget);
         }
         Ok(entity)
+    }
+
+    /// The item a seat has in one of the slots of a unit's bag or of its stash.
+    pub(in crate::game) fn item_ref(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        at: usize,
+    ) -> Result<ItemRef, RejectReason> {
+        self.stack_at(unit, seat, at)
+            .ok_or(RejectReason::EmptySlot)?;
+        Ok(ItemRef {
+            seat: self.place_of(seat)?,
+            holder: unit,
+            at,
+        })
+    }
+
+    /// The place of a seat among those of the match.
+    pub(super) fn place_of(&self, seat: &Seat) -> Result<usize, RejectReason> {
+        self.seats
+            .iter()
+            .position(|held| held.slot == seat.slot)
+            .ok_or(RejectReason::HeroDead)
     }
 
     /// The ability a unit has in a slot.

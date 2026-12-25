@@ -6,37 +6,42 @@ use dotaoss_core::{ModifierKind, attack_class_pct, kind_def, rules, side_index};
 use dotaoss_proto::{GlyphView, RejectReason, SlotId, Team, UnitKind};
 
 use crate::engine::Entity;
-use crate::game::{GLYPH_MELEE_RAX, GLYPH_TIER_ONE, GLYPH_TIER_TWO, Modifier, Stats, World};
+use crate::game::{Drift, GLYPH_MELEE_RAX, GLYPH_TIER_ONE, GLYPH_TIER_TWO, Modifier, Stats, World};
+
+/// The leave a seat's side has to use its Glyph now. Only [`World::glyph_permit`] gives one.
+#[derive(Debug)]
+pub(crate) struct GlyphPermit {
+    index: usize,
+    team: Team,
+}
 
 impl World {
     /// Whether a seat's side may activate its Glyph now.
     pub fn check_glyph(&self, slot: SlotId) -> Result<(), RejectReason> {
-        let seat = self.seat(slot).ok_or(RejectReason::HeroDead)?;
-        let index = side_index(seat.team).ok_or(RejectReason::NotYourUnit)?;
-        dotaoss_core::glyph_refusal(seat.team, self.glyphs[index].ready_after(self.tick))
+        self.glyph_permit(slot).map(drop)
     }
 
-    /// Activates the Glyph of a seat's side, if it is ready.
-    pub(crate) fn use_glyph(&mut self, slot: SlotId) {
-        if self.check_glyph(slot).is_err() {
-            return;
-        }
-        let Some(team) = self.seat(slot).map(|seat| seat.team) else {
-            return;
-        };
-        let Some(index) = side_index(team) else {
-            return;
-        };
+    pub(crate) fn glyph_permit(&self, slot: SlotId) -> Result<GlyphPermit, RejectReason> {
+        let team = self.seat(slot).ok_or(RejectReason::HeroDead)?.team;
+        let index = side_index(team).ok_or(RejectReason::NotYourUnit)?;
+        dotaoss_core::glyph_refusal(team, self.glyphs[index].ready_after(self.tick))?;
+        Ok(GlyphPermit { index, team })
+    }
+
+    /// Activates the Glyph of the side it is permitted to.
+    pub(crate) fn use_glyph(&mut self, permit: GlyphPermit) -> Result<(), Drift> {
+        let GlyphPermit { index, team } = permit;
         let now = self.tick;
         let glyph = &mut self.glyphs[index];
         let mut held = glyph.held(now);
         if !held.spend(now, rules::GLYPH_CHARGES) {
-            return;
+            return Err(Drift::new("a Glyph that is ready holds no charge"));
         }
         glyph.keep(held);
         glyph.usable_at = now + rules::GLYPH_USE_COOLDOWN_TICKS;
         glyph.structures_until = now + rules::GLYPH_STRUCTURE_TICKS;
         self.fortify(team);
+        Ok(())
     }
 
     /// Puts the Fortified buff on everything of a side that stands now and

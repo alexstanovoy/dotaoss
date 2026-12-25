@@ -8,6 +8,7 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{Specimen, StateHash};
+use crate::game::drift::OrderTag;
 use crate::game::{Command, Drift, Entity, Event, MatchConfig, Stream, World, WorldOrder};
 
 /// How late one seat's orders take effect, in ticks past the earliest tick
@@ -225,7 +226,7 @@ impl DelayLine {
             .held
             .iter()
             .any(|held| held.due <= due && !held.cmd.order.queues());
-        world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue, has_pending_tx)?;
+        world.check_incoming_order(&cmd, has_pending_tx)?;
         let key = world.order_key(cmd.slot, cmd.unit, &cmd.order);
         let deferred = has_pending_tx && super::admission::inventory_dependent(&cmd.order);
         // What the body carries out (a move, an attack, a cast...) given
@@ -300,8 +301,8 @@ impl DelayLine {
         commands.clear();
         events.clear();
         if !world.map2_finished() {
-            for (giver, seq) in self.release_into(world, refused, released) {
-                world.with_order_in_hand(giver, seq, |world| {
+            for late in self.release_into(world, refused, released) {
+                world.with_order_in_hand(late, |world| {
                     world.note_drift(Drift::new("an order outlived its tick"));
                 });
             }
@@ -313,7 +314,7 @@ impl DelayLine {
     /// The orders that take effect on the tick after the one `world` stands
     /// on, seat by seat in slot order and each seat's in the order given,
     /// checked as at admission. Final validation of every request happens
-    /// in [`World::advance_checked`], in application order. Refusals found
+    /// in [`World::revalidate`], in application order. Refusals found
     /// here are appended to `refused`, an order whose tick has passed among
     /// them: it drifted and is answered, by who gave it and its number, and
     /// the rest are released all the same.
@@ -323,14 +324,17 @@ impl DelayLine {
         world: &World,
         refused: &mut Vec<RefusedOrder>,
         commands: &mut Vec<ReleasedOrder>,
-    ) -> Vec<(SlotId, u32)> {
+    ) -> Vec<OrderTag> {
         let next = world.tick + 1;
         let mut expired = Vec::new();
         for line in &mut self.seats {
             while let Some(held) = line.held.pop_front_if(|held| held.due <= next) {
                 let cmd = held.cmd;
                 if held.due < next {
-                    expired.push((line.slot, cmd.seq));
+                    expired.push(OrderTag {
+                        giver: line.slot,
+                        seq: cmd.seq,
+                    });
                     refused.push(RefusedOrder {
                         slot: line.slot,
                         seq: cmd.seq,
@@ -349,9 +353,7 @@ impl DelayLine {
                     .and_then(|()| {
                         world.check_craft_view(&cmd, held.seen.unwrap_or(held.admitted_at))
                     })
-                    .and_then(|()| {
-                        world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue, true)
-                    });
+                    .and_then(|()| world.check_incoming_order(&cmd, true));
                 match valid {
                     Ok(()) => {
                         let recorded = if held.admitted_at < world.tick {

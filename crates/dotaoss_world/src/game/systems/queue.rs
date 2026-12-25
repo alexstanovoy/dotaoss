@@ -3,9 +3,7 @@
 
 use dotaoss_core::rules::MAX_QUEUED_ORDERS;
 
-use crate::game::{
-    ActionState, Entity, Errand, Event, Queued, RefusedOrder, UnitOrder, World, wire_id,
-};
+use crate::game::{ActionState, Entity, Errand, Event, Queued, RefusedOrder, UnitOrder, World};
 
 impl World {
     /// Whether a unit is done with the order in hand: no cast waiting, going
@@ -134,18 +132,10 @@ impl World {
         next: Queued,
         events: &mut Vec<Event>,
     ) {
-        let giver = next.giver.unwrap_or(slot);
-        let valid = self
-            .check_ability_epoch(unit, &next.order, next.layout_epoch)
-            .and_then(|()| {
-                self.validate_resolved_unit_order(giver, Some(wire_id(unit)), &next.order)
-            });
-        match valid {
-            Ok(()) => self.with_order_in_hand(giver, next.seq, |world| {
-                world.carry_out(slot, giver, unit, next.order, next.seq, events);
-            }),
+        match self.revalidate_queued(unit, slot, &next) {
+            Ok(order) => self.carry_out(order, events),
             Err(reason) => self.refused.push(RefusedOrder {
-                slot: giver,
+                slot: next.giver.unwrap_or(slot),
                 seq: next.seq,
                 reason,
             }),

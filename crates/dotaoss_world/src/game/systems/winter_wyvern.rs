@@ -13,13 +13,29 @@ use dotaoss_proto::{
 use super::cadence::{period_of, period_of_ms};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CastCx, CastResult, CooldownAdjust, Dispel, DispelPower, IdleState, ItemStack, Modifier,
+    CastCx, CastResult, CooldownAdjust, Dispel, DispelPower, Drift, IdleState, ItemStack, Modifier,
     RemovalReason, TrackingPayload, TrackingProjectile, WENT_OFF, World,
 };
 use dotaoss_core::heroes::winter_wyvern::data::{
     WINTER_WYVERN_ARCTIC_BURN_V, WINTER_WYVERN_COLD_EMBRACE_V, WINTER_WYVERN_ELDWURMS_EDDA_V,
     WINTER_WYVERN_SPLINTER_BLAST_V, WINTER_WYVERN_WINTERS_CURSE_V,
 };
+
+/// The leave a hero has to consume an Eldwurm's Edda for one of its abilities now. Only [`World::edda_permit`] gives one.
+#[derive(Debug)]
+pub(crate) struct EddaPermit {
+    hero: Entity,
+    /// The place of the ability in its book.
+    slot: usize,
+    /// The slot of its bag that holds the Edda.
+    item_slot: usize,
+}
+
+impl EddaPermit {
+    pub(crate) const fn hero(&self) -> Entity {
+        self.hero
+    }
+}
 
 pub const MAX_EDDA_GRANTED: usize = 16;
 const MAX_WINTERS_CURSES: usize = 32;
@@ -738,7 +754,11 @@ impl World {
             })
     }
 
-    pub(crate) fn check_consume_edda(&self, hero: Entity, slot: usize) -> Result<(), RejectReason> {
+    pub(crate) fn edda_permit(
+        &self,
+        hero: Entity,
+        slot: usize,
+    ) -> Result<EddaPermit, RejectReason> {
         let book = self.abilities.get(hero).ok_or(RejectReason::EmptySlot)?;
         let skill = book.slot(slot).ok_or(RejectReason::EmptySlot)?;
         if !self.alive(hero)
@@ -764,16 +784,20 @@ impl World {
         {
             return Err(RejectReason::Disabled);
         }
-        Ok(())
+        Ok(EddaPermit {
+            hero,
+            slot,
+            item_slot,
+        })
     }
 
-    pub(crate) fn consume_edda(&mut self, hero: Entity, slot: usize) {
-        if self.check_consume_edda(hero, slot).is_err() {
-            return;
-        }
-        let Some(item_slot) = self.edda_slot(hero) else {
-            return;
-        };
+    /// Consumes an Eldwurm's Edda for the ability it is permitted to raise.
+    pub(crate) fn consume_edda(&mut self, permit: EddaPermit) -> Result<(), Drift> {
+        let EddaPermit {
+            hero,
+            slot,
+            item_slot,
+        } = permit;
         self.ensure_stats(hero);
         let level = self.level.get(hero).map_or(1, |level| level.0);
         let attr_bonus = self
@@ -786,15 +810,10 @@ impl World {
         });
         let pct = self.lv_int(hero, &WINTER_WYVERN_ELDWURMS_EDDA_V.tooltip_int_pct, 0);
         let bonus_int = (base_int * Fixed::from_ratio(pct, 100)).to_int() as i16;
-        let Some(book) = self.abilities.get_mut(hero) else {
-            return;
-        };
-        let Some(group) = book
-            .slot(slot)
-            .map(|held| dotaoss_core::learn_group(held.id))
-        else {
-            return;
-        };
+        let gone = Drift::new("the ability an Edda is to raise left its slot");
+        let book = self.abilities.get_mut(hero).ok_or(gone)?;
+        let raised = book.slot(slot).ok_or(gone)?;
+        let group = dotaoss_core::learn_group(raised.id);
         book.edda_skill = Some(group);
         for held in &mut book.slots {
             if dotaoss_core::learn_group(held.id) == group {
@@ -825,6 +844,7 @@ impl World {
         );
         self.sync_shard_abilities();
         self.ensure_stats(hero);
+        Ok(())
     }
 
     /// Cleans Winter Wyvern runtime state on Death, Reincarnation, Reset, or Despawn.

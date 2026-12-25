@@ -5,9 +5,10 @@
 //! for what it carried and for the stash.
 
 use dotaoss_core::{fountain_pos, item_def};
-use dotaoss_proto::{ItemId, RejectReason, SlotId};
+use dotaoss_proto::{ItemId, RejectReason};
 
-use crate::game::{Entity, ItemStack, Seat, World, in_stash};
+use crate::game::admission::ItemRef;
+use crate::game::{Drift, Entity, ItemStack, Seat, World, in_stash};
 
 impl World {
     fn owned_recipe_stack(
@@ -61,20 +62,12 @@ impl World {
     /// first goes where the build was, the rest into the bag's free room, and
     /// what has none on the ground where the unit stands (the fountain for a
     /// hero that lies dead).
-    pub fn disassemble_item(&mut self, slot: SlotId, unit: Entity, at: usize) -> bool {
-        let Some(seat) = self.seats.iter().position(|s| s.slot == slot) else {
-            return false;
-        };
-        if self
-            .disassembly_refusal(unit, &self.seats[seat], at)
-            .is_err()
-        {
-            return false;
-        }
+    pub(crate) fn disassemble_item(&mut self, item: &ItemRef) -> Result<(), Drift> {
+        let (seat, unit, at) = (item.seat(), item.holder(), item.at());
         self.track_backpack(unit);
-        let Some(mut built) = self.stack_at(unit, &self.seats[seat], at) else {
-            return false;
-        };
+        let mut built = self
+            .stack_at(unit, &self.seats[seat], at)
+            .ok_or(Drift::new("the build to take apart left its slot"))?;
         if let Some(passive) = item_def(built.id).and_then(|def| def.attack_break) {
             let rate = self
                 .stats
@@ -94,15 +87,12 @@ impl World {
             built.bought_tick
         };
         let mut parts = self.parts_of_build(&built, bought_tick).into_iter();
-        let (Some(first), Some((bag, local))) =
-            (parts.next(), self.container_for_slot(unit, seat, at))
-        else {
-            return false;
-        };
-        let Some(held) = bag.slot_mut(local) else {
-            return false;
-        };
-        *held = Some(first);
+        let first = parts
+            .next()
+            .ok_or(Drift::new("a build to take apart has no parts"))?;
+        let gone = Drift::new("the bag of a build to take apart is gone");
+        let (bag, local) = self.container_for_slot(unit, seat, at).ok_or(gone)?;
+        *bag.slot_mut(local).ok_or(gone)? = Some(first);
         let mut left = Vec::new();
         for part in parts {
             if !bag.receive(part) {
@@ -139,7 +129,7 @@ impl World {
             };
             self.lay_loot(part, drop_at);
         }
-        true
+        Ok(())
     }
 
     /// What a build comes apart into: a stack for every part of the recipe it
@@ -189,23 +179,11 @@ impl World {
     }
 
     /// Locks what a slot holds against combining, or unlocks it.
-    pub fn set_combine_lock(
-        &mut self,
-        slot: SlotId,
-        unit: Entity,
-        at: usize,
-        locked: bool,
-    ) -> bool {
-        let Some(seat) = self.seats.iter().position(|s| s.slot == slot) else {
-            return false;
-        };
-        if self.lock_refusal(unit, &self.seats[seat], at).is_err() {
-            return false;
-        }
-        let Some(stack) = self.slot_mut(unit, seat, at) else {
-            return false;
-        };
+    pub(crate) fn set_combine_lock(&mut self, item: &ItemRef, locked: bool) -> Result<(), Drift> {
+        let stack = self
+            .slot_mut(item.holder(), item.seat(), item.at())
+            .ok_or(Drift::new("the stack to lock left its slot"))?;
         stack.locked = locked;
-        true
+        Ok(())
     }
 }

@@ -8,11 +8,21 @@ use dotaoss_core::{
 use dotaoss_proto::{ItemId, NeutralOfferView, RejectReason, SlotId, Team};
 
 use crate::game::{
-    Entity, ItemStack, NeutralCraftingSeat, NeutralCraftingWorld, NeutralSlot, World,
+    Drift, Entity, ItemStack, NeutralCraftingSeat, NeutralCraftingWorld, NeutralSlot, World,
 };
 
 use super::fight::Killer;
 use super::item_runtime::neutral::{DIVINE_REGALIA, DORMANT_CURIO};
+
+/// The leave a seat has to craft a choice of its offer now. Only [`World::craft_permit`] gives one.
+#[derive(Debug)]
+pub(crate) struct CraftPermit {
+    /// The place of the seat in the match.
+    seat: usize,
+    hero: Entity,
+    artifact: u8,
+    enchantment: u8,
+}
 
 /// A set of seats by index, bit `i` for seat `i`.
 type SeatMask = u16;
@@ -388,6 +398,15 @@ impl World {
         artifact: u8,
         enchantment: u8,
     ) -> Result<(), RejectReason> {
+        self.craft_permit(slot, artifact, enchantment).map(drop)
+    }
+
+    pub(crate) fn craft_permit(
+        &self,
+        slot: SlotId,
+        artifact: u8,
+        enchantment: u8,
+    ) -> Result<CraftPermit, RejectReason> {
         if !self.neutral_crafting.enabled {
             return Err(RejectReason::NeutralItemsDisabled);
         }
@@ -396,12 +415,10 @@ impl World {
             .iter()
             .position(|seat| seat.slot == slot)
             .ok_or(RejectReason::NotYourUnit)?;
-        if !self.seats[index]
+        let hero = self.seats[index]
             .unit
-            .is_some_and(|hero| self.inventory.contains(hero))
-        {
-            return Err(RejectReason::HeroDead);
-        }
+            .filter(|&hero| self.inventory.contains(hero))
+            .ok_or(RejectReason::HeroDead)?;
         let nc = self
             .neutral_crafting
             .seats
@@ -426,38 +443,35 @@ impl World {
             ench_count,
             artifact,
             enchantment,
-        )
+        )?;
+        Ok(CraftPermit {
+            seat: index,
+            hero,
+            artifact,
+            enchantment,
+        })
     }
 
-    /// Executes a validated [`dotaoss_proto::Order::CraftNeutral`], replacing the hero's neutral
+    /// Executes a permitted [`dotaoss_proto::Order::CraftNeutral`], replacing the hero's neutral
     /// slot and refreshing stats immediately.
-    pub(crate) fn craft_neutral(&mut self, slot: SlotId, artifact: u8, enchantment: u8) {
+    pub(crate) fn craft_neutral(&mut self, permit: CraftPermit) -> Result<(), Drift> {
+        let CraftPermit {
+            seat: index,
+            hero,
+            artifact,
+            enchantment,
+        } = permit;
         self.ensure_neutral_offers();
-        if self
-            .check_craft_neutral(slot, artifact, enchantment)
-            .is_err()
-        {
-            return;
-        }
-        let Some(index) = self.seats.iter().position(|seat| seat.slot == slot) else {
-            return;
-        };
+        let slot = self.seats[index].slot;
         let nc = self.neutral_crafting.seats[index];
-        let Some(offer) = nc.offer else {
-            return;
-        };
-        let Some(cost) = neutral_craft_cost(nc.crafted_tier, nc.recrafts) else {
-            return;
-        };
-        let Some(artifact_id) = offer.artifact(artifact) else {
-            return;
-        };
-        let Some(ench) = offer.enchantment(enchantment) else {
-            return;
-        };
-        let Some(hero) = self.seats[index].unit else {
-            return;
-        };
+        let offer = nc
+            .offer
+            .ok_or(Drift::new("a craft is from no offer of its seat"))?;
+        let cost = neutral_craft_cost(nc.crafted_tier, nc.recrafts)
+            .ok_or(Drift::new("a craft past the last tier has no cost"))?;
+        let chosen = offer.artifact(artifact).zip(offer.enchantment(enchantment));
+        let (artifact_id, ench) =
+            chosen.ok_or(Drift::new("a craft is of nothing its seat is offered"))?;
         let tick = self.tick;
         let nc_mut = &mut self.neutral_crafting.seats[index];
         nc_mut.madstone = nc_mut.madstone.saturating_sub(cost);
@@ -512,6 +526,7 @@ impl World {
             self.ensure_stats(hero);
         }
         self.ensure_neutral_offers();
+        Ok(())
     }
 
     fn invalidate_curio_carriers(&mut self, slot: SlotId) {

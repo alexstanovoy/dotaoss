@@ -9,6 +9,15 @@ use crate::game::{
     UnitOrder, Visibility, World, wire_id,
 };
 
+/// An item in a seat's stash that may be laid on the ground. Only [`World::stashed_item_for_ejection`] finds one.
+#[derive(Debug)]
+pub(crate) struct StashedItem {
+    /// The place of the seat in the match.
+    seat: usize,
+    /// Its place in the stash.
+    place: usize,
+}
+
 impl World {
     /// Illusion bags are copies for stats and display, never physical inventories.
     pub(crate) fn copied_inventory(&self, unit: Entity) -> bool {
@@ -65,43 +74,42 @@ impl World {
         Ok(seat)
     }
 
+    /// The item in one of a seat's stash slots, when it may be laid down from there.
     pub(crate) fn stashed_item_for_ejection(
         &self,
         slot: dotaoss_proto::SlotId,
         at: usize,
-    ) -> Result<usize, dotaoss_proto::RejectReason> {
+    ) -> Result<StashedItem, dotaoss_proto::RejectReason> {
         let seat = self.stash_ejection_seat(slot, at)?;
-        let held = at
-            .checked_sub(BAG_SLOTS)
+        let place = at.checked_sub(BAG_SLOTS);
+        let held = place
             .and_then(|at| self.seats[seat].stash.slot(at))
             .copied()
             .flatten();
         dotaoss_core::stash_ejection_refusal(at, held.map(Into::into))?;
-        Ok(seat)
+        let place = place.ok_or(dotaoss_proto::RejectReason::NotInBag)?;
+        Ok(StashedItem { seat, place })
     }
 
-    pub(crate) fn eject_from_stash(&mut self, slot: dotaoss_proto::SlotId, at: usize) {
-        let Ok(seat) = self.stashed_item_for_ejection(slot, at) else {
-            return;
-        };
+    /// Lays an item of a stash on the ground of its seat's fountain.
+    pub(crate) fn eject_from_stash(&mut self, item: StashedItem) -> Result<(), Drift> {
+        let StashedItem { seat, place } = item;
         let home = dotaoss_core::fountain_landing_aim(self.map, self.seats[seat].team);
         let hero = self.seats[seat].unit;
         let landing = hero
             .and_then(|unit| self.open_landing_for(unit, home))
             .unwrap_or(home);
-        let taken = at
-            .checked_sub(BAG_SLOTS)
-            .and_then(|at| self.seats[seat].stash.slot_mut(at))
+        let stack = self.seats[seat]
+            .stash
+            .slot_mut(place)
             .and_then(Option::take)
-            .ok_or(Drift::new("the stack to eject left the stash"));
-        let Some(stack) = self.heed(taken) else {
-            return;
-        };
+            .ok_or(Drift::new("the stack to eject left the stash"))?;
         if let Some(hero) = hero {
             self.lay_loot_from(hero, stack, landing);
         } else {
             self.lay_loot(stack, landing);
         }
+        Ok(())
     }
 
     /// Starts walking an item out of one of a unit's bag slots.
@@ -115,6 +123,22 @@ impl World {
         slot: usize,
         target: dotaoss_proto::PutTarget,
     ) -> bool {
+        self.mark_changed();
+        let to = match target {
+            dotaoss_proto::PutTarget::Unit(to) => self.of_wire(to),
+            dotaoss_proto::PutTarget::None | dotaoss_proto::PutTarget::Pos(_) => None,
+        };
+        self.put_item_to(unit, slot, target, to)
+    }
+
+    /// [`World::put_item`], `to` being the unit it is aimed at.
+    pub(crate) fn put_item_to(
+        &mut self,
+        unit: Entity,
+        slot: usize,
+        target: dotaoss_proto::PutTarget,
+        to: Option<Entity>,
+    ) -> bool {
         if slot >= BAG_SLOTS || !self.may_put_item(unit, slot) {
             return false;
         }
@@ -126,8 +150,8 @@ impl World {
                 Handling::PutAt { slot, pos }
             }
             dotaoss_proto::PutTarget::Pos(pos) => Handling::PutAt { slot, pos },
-            dotaoss_proto::PutTarget::Unit(target) => {
-                let Some(to) = self.of_wire(target) else {
+            dotaoss_proto::PutTarget::Unit(_) => {
+                let Some(to) = to else {
                     return false;
                 };
                 if to == unit
@@ -157,9 +181,13 @@ impl World {
 
     /// Starts walking a unit over to a ground item to take it.
     pub fn take_item(&mut self, unit: Entity, target: EntityId) -> bool {
-        let Some(mark) = self.of_wire(target) else {
-            return false;
-        };
+        self.mark_changed();
+        self.of_wire(target)
+            .is_some_and(|mark| self.take_from_afar(unit, mark))
+    }
+
+    /// [`World::take_item`] of what is already found.
+    pub(crate) fn take_from_afar(&mut self, unit: Entity, mark: Entity) -> bool {
         // A rune is walked to and taken there ([`World::walk_to_rune`]); a
         // ground item goes into a free slot.
         let takes = if self.rune.get(mark).is_some() {

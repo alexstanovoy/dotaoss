@@ -14,6 +14,7 @@ use super::support::{
     spawn_creep,
 };
 use crate::game::CastCx;
+use crate::game::drift::OrderTag;
 use crate::game::{
     AppliedModifier, AppliedModifiers, AppliedOrigin, Command, DelayLine, Entity, HeroBodyRole,
     Inventory, InventoryRole, ModifierDuration, OrderDelay, OrderQueue, Queued, ResolvedOrder,
@@ -57,7 +58,11 @@ fn break_purse(world: &mut World, gold: i32) {
 )]
 fn a_drift_stops_a_test_build_and_names_the_order() {
     let (mut world, _) = match_hero();
-    world.with_order_in_hand(SEAT, 7, |world| {
+    let tag = OrderTag {
+        giver: SEAT,
+        seq: 7,
+    };
+    world.with_order_in_hand(tag, |world| {
         let paid = world.seats[0].spend_gold(i32::MAX);
         world.heed(paid);
     });
@@ -167,21 +172,28 @@ fn a_full_queue_turns_an_order_away_and_an_empty_one_gives_none() {
 
 // ------------------------------------------------------------------------------------------------------------------- the seat
 
+/// Scans when the side may, as an order does.
+fn scan(world: &mut World, at: Vec2) {
+    if let Ok(permit) = world.scan_permit(SEAT) {
+        world.use_scan(permit, at);
+    }
+}
+
 #[test]
 fn a_scan_without_a_charge_or_with_every_radar_looking_changes_nothing() {
     let (mut world, _) = match_hero();
     let at = Vec2::from_ints(7000, 7000);
-    world.use_scan(SEAT, at);
+    scan(&mut world, at);
     assert!(world.scans.0[0].is_none(), "no charge has come yet");
 
     world.tick = world.schedule().horn + rules::SCAN_RECHARGE_TICKS * 8;
     for _ in 0..rules::SCAN_MAX_CHARGES {
         assert_eq!(world.check_scan(SEAT), Ok(()));
-        world.use_scan(SEAT, at);
+        scan(&mut world, at);
     }
     assert_eq!(world.check_scan(SEAT), Err(RejectReason::NoScanCharge));
     let spent = world.hash();
-    world.use_scan(SEAT, at);
+    scan(&mut world, at);
     assert_eq!(world.hash(), spent);
 
     // Only a cheat's refresh brings charges faster than the radars go.
@@ -192,7 +204,7 @@ fn a_scan_without_a_charge_or_with_every_radar_looking_changes_nothing() {
     world.scans.0[0] = Some(held);
     assert_eq!(world.check_scan(SEAT), Err(RejectReason::NoScanCharge));
     let looking = world.hash();
-    world.use_scan(SEAT, at);
+    scan(&mut world, at);
     assert_eq!(world.hash(), looking);
 }
 
@@ -216,7 +228,7 @@ fn a_radar_does_not_find_a_hero_felled_earlier_in_the_tick() {
             .map(|radar| radar.found)
     };
     let at = world.pos(foe).expect("on the map");
-    world.use_scan(SEAT, at);
+    scan(&mut world, at);
     assert_eq!(look(&mut world), Some(true));
     world.health.get_mut(foe).expect("health").hp = dotaoss_proto::Fixed::ZERO;
     assert_eq!(world.pos(foe), Some(at), "not buried yet");
@@ -266,7 +278,9 @@ fn a_buyback_the_purse_cannot_pay_leaves_the_hero_dead() {
     break_purse(&mut world, 50_000);
     assert_eq!(world.check_buyback(SEAT), Ok(()));
     let mut events = Vec::new();
-    world.buy_back(SEAT, &mut events);
+    let permit = world.buyback_permit(SEAT).expect("it may buy back");
+    let paid = world.buy_back(permit, &mut events);
+    assert_eq!(world.heed(paid), None);
     assert!(world.seats[0].dead());
     assert_eq!(world.seats[0].gold, 50_000);
     assert!(events.is_empty());
@@ -370,7 +384,11 @@ fn a_spirit_bears_shard_that_cannot_be_paid_for_is_not_given() {
     for shelf in &mut fx.world.shop_stock {
         shelf.left = 1;
     }
-    let buy = |world: &mut World| world.buy_bear_shard(SEAT, bear, &mut Vec::new());
+    let buy = |world: &mut World| {
+        let permit = world.check_buy_bear_shard(&world.seats[0], bear);
+        let bought = world.buy_bear_shard(permit.expect("it may buy one"), &mut Vec::new());
+        world.heed(bought).is_some()
+    };
     break_purse(&mut fx.world, 50_000);
     let before = fx.world.hash();
     assert!(!buy(&mut fx.world));
@@ -580,9 +598,9 @@ fn only_a_scroll_goes_to_the_town_portal_slot() {
 
 #[test]
 fn an_ejection_of_an_empty_stash_slot_lays_nothing_down() {
-    let (mut world, _) = match_hero();
+    let (world, _) = match_hero();
     for at in 0..=usize::from(u8::MAX) {
-        world.eject_from_stash(SEAT, at);
+        assert!(world.stashed_item_for_ejection(SEAT, at).is_err());
     }
     assert_eq!(world.loot.iter().count(), 0);
 }
@@ -628,7 +646,7 @@ fn a_slot_past_the_ability_book_learns_nothing() {
     assert_eq!(book.raise_slot(past), None);
     let before = world.hash();
     assert!(!world.learn(hero, past));
-    world.consume_edda(hero, past);
+    assert!(world.edda_permit(hero, past).is_err());
     assert_eq!(world.hash(), before);
 }
 

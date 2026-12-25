@@ -21,6 +21,9 @@ const MAX_LOGGED: u64 = 64;
 pub struct Drift(&'static str);
 
 impl Drift {
+    /// The world changed after an order was checked, so its check says nothing any more.
+    pub(crate) const STALE: Self = Self("the world changed since the order was checked");
+
     pub(crate) const fn new(what: &'static str) -> Self {
         Self(what)
     }
@@ -104,14 +107,13 @@ impl World {
         }
     }
 
-    /// Runs `carry` as the carrying out of the order `giver` numbered `seq`.
+    /// Runs `carry` as the carrying out of the order `tag` tells of.
     pub(crate) fn with_order_in_hand<T>(
         &mut self,
-        giver: SlotId,
-        seq: u32,
+        tag: OrderTag,
         carry: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        let outer = self.drifts.order.replace(OrderTag { giver, seq });
+        let outer = self.drifts.order.replace(tag);
         let carried = carry(self);
         self.drifts.order = outer;
         carried

@@ -3,6 +3,7 @@
 use dotaoss_core::{ModifierKind, UnitDef, UseSpec, item_def, rules};
 use dotaoss_proto::{Inflictor, ItemId, Target, Team, UnitKind, Vec2};
 
+use crate::game::admission::ItemRef;
 use crate::game::{Drift, Entity, ItemStack, World};
 
 /// Patch 7.40: allied ward double-click protection radius (units) and window (1.0s).
@@ -160,23 +161,14 @@ impl World {
     }
 
     /// Switches the kind of ward the Ward Dispenser in a slot plants next.
-    pub fn switch_ward(&mut self, user: Entity, slot: usize) {
-        if !self
-            .action_control(user)
-            .allows(dotaoss_core::control::Act::Item)
-        {
-            return;
-        }
-        let holder = self.item_charge_holder(user, slot);
-        if let Some(held) = self
-            .inventory
-            .get_mut(holder)
-            .and_then(|bag| bag.slot_mut(slot))
+    pub(crate) fn switch_ward(&mut self, item: &ItemRef) -> Result<(), Drift> {
+        let holder = self.item_charge_holder(item.holder(), item.at());
+        self.dispenser_slot(holder, item.at())
             .and_then(Option::as_mut)
             .filter(|held| held.id == ItemId::WARD_DISPENSER)
-        {
-            held.switch_ward();
-        }
+            .ok_or(Drift::new("the Ward Dispenser to switch left its slot"))?
+            .switch_ward();
         self.sync_mirrored_inventories();
+        Ok(())
     }
 }

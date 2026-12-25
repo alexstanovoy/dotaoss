@@ -15,7 +15,8 @@ use crate::game::{Radar, ScanSide, World};
 
 /// The leave a seat's side has to scan now: its Scan as it stands once a charge is spent on it, and the free place of the
 /// radar to come. Only [`World::scan_permit`] gives one.
-struct ScanPermit {
+#[derive(Debug)]
+pub(crate) struct ScanPermit {
     index: usize,
     team: Team,
     spent: ScanSide,
@@ -51,7 +52,7 @@ impl World {
         self.scan_permit(slot).map(drop)
     }
 
-    fn scan_permit(&self, slot: SlotId) -> Result<ScanPermit, RejectReason> {
+    pub(crate) fn scan_permit(&self, slot: SlotId) -> Result<ScanPermit, RejectReason> {
         let seat = self.seat(slot).ok_or(RejectReason::HeroDead)?;
         let index = side_index(seat.team).ok_or(RejectReason::NotYourUnit)?;
         let ledger = self.scan_ledger(index);
@@ -73,18 +74,15 @@ impl World {
         })
     }
 
-    /// Uses the Scan of a seat's side at a point, if it holds a charge: spends it and sets a
+    /// Uses the Scan of the side it is permitted to at a point: spends the charge and sets a
     /// radar there that looks once at once.
-    pub(crate) fn use_scan(&mut self, slot: SlotId, at: Vec2) {
-        let Ok(ScanPermit {
+    pub(crate) fn use_scan(&mut self, permit: ScanPermit, at: Vec2) {
+        let ScanPermit {
             index,
             team,
             spent: mut held,
             place,
-        }) = self.scan_permit(slot)
-        else {
-            return;
-        };
+        } = permit;
         held.radars[place] = Some(Radar {
             at,
             ticks_left: rules::SCAN_DURATION_TICKS,

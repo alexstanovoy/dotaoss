@@ -1,14 +1,30 @@
 //! Whether a seat may give an order now: the one set of rules a player's order meets as it is given, as its tick comes, and
-//! as it is carried out. Nothing here changes the world.
+//! as it is carried out. Nothing here changes the world. What a check finds on its way, it hands on.
 
 use dotaoss_core::control::{Act, ActionControl};
 use dotaoss_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT_V;
 use dotaoss_core::{AllyUse, ItemDef, ItemTarget, item_def};
 use dotaoss_proto::{
-    Aim, Cheat, Order, PutTarget, QueueMode, RejectReason, SeatOrder, SlotId, TakeTarget, Target,
+    Aim, Cheat, ItemId, ItemSlot, Order, PutTarget, QueueMode, RejectReason, SeatOrder, SlotId,
+    TakeTarget, TalentSlot, Target,
 };
 
-use crate::game::{BookSlot, Entity, ResolvedOrder, Seat, World, WorldOrder, in_stash, wire_id};
+use super::token::{
+    AbilityRef, BodyCommand, Deed, ItemRef, Occasion, OwnedBody, Purchase, Resolved, Revalidated,
+    Sale, SeatAct, VisibleTarget,
+};
+use crate::game::{
+    BookSlot, Command, Entity, OrderQueue, Queued, ResolvedOrder, Seat, World, WorldOrder,
+    in_stash, wire_id,
+};
+
+/// What an order asks of a unit that stands.
+pub(super) enum Asked {
+    /// Something of its body, with the unit the order names.
+    Command(Option<VisibleTarget>),
+    /// Something done at once, beside its body.
+    Deed(Deed),
+}
 
 #[derive(Clone, Copy)]
 struct CastAimFlags {
@@ -57,34 +73,33 @@ pub(crate) fn inventory_dependent(order: &WorldOrder) -> bool {
 }
 
 impl World {
+    /// Checks a player's order as it is given, and again as its tick comes.
+    ///
     /// Admission cannot read an inventory that preceding transactions have
     /// yet to change. Check authority for dependent requests here;
-    /// [`Self::advance_checked`] rechecks every player request, including
+    /// [`World::revalidate`] checks every player request, including
     /// cooldowns and queue capacity, against the state left by its predecessors.
     pub(crate) fn check_incoming_order(
         &self,
-        slot: SlotId,
-        named: Option<dotaoss_proto::EntityId>,
-        order: &WorldOrder,
-        queue: QueueMode,
+        cmd: &Command,
         has_pending_inventory_tx: bool,
     ) -> Result<(), RejectReason> {
-        let slot = self.acting_seat(slot, named, order);
-        if !has_pending_inventory_tx || !inventory_dependent(order) {
-            return self.check_world_order_inner(slot, named, order, queue, false);
+        if !has_pending_inventory_tx || !inventory_dependent(&cmd.order) {
+            return self.revalidate(cmd, false).map(drop);
         }
-        if let WorldOrder::Seat(SeatOrder::EjectFromStash { slot: item_slot }) = order {
+        let slot = self.acting_seat(cmd.slot, cmd.unit, &cmd.order);
+        if let WorldOrder::Seat(SeatOrder::EjectFromStash { slot: item_slot }) = cmd.order {
             self.stash_ejection_seat(slot, usize::from(item_slot.index()))?;
             return Ok(());
         }
-        if let WorldOrder::Seat(SeatOrder::Buyback) = order {
+        if let WorldOrder::Seat(SeatOrder::Buyback) = cmd.order {
             self.seat(slot).ok_or(RejectReason::HeroDead)?;
             return Ok(());
         }
-        self.resolve_order_body(slot, named)?;
+        self.resolve_order_body(slot, cmd.unit)?;
         if let WorldOrder::Unit(ResolvedOrder::Use {
             slot: item_slot, ..
-        }) = order
+        }) = cmd.order
         {
             let at = usize::from(item_slot.index());
             if !dotaoss_core::valid_item_slot(at) || in_stash(at) {
@@ -95,6 +110,65 @@ impl World {
             }
         }
         Ok(())
+    }
+
+    /// Checks an order against the world as it is now and finds what it names. `from_view`: it names its abilities by their
+    /// place on the bar its seat is shown, not in the book.
+    ///
+    /// Taking `&self`, it changes nothing, so an order refused here leaves no trace.
+    pub(crate) fn revalidate<'o>(
+        &self,
+        cmd: &'o Command,
+        from_view: bool,
+    ) -> Result<Revalidated<'o>, RejectReason> {
+        let seat = self.acting_seat(cmd.slot, cmd.unit, &cmd.order);
+        let order = match &cmd.order {
+            WorldOrder::Seat(order) => Resolved::Seat(self.check_seat_order(seat, *order)?),
+            WorldOrder::Cheat(cheat) => Resolved::Cheat {
+                seat,
+                target: self.check_cheat_order(seat, cmd.unit, cheat)?,
+                cheat,
+            },
+            WorldOrder::Unit(order) => {
+                self.check_unit_order(seat, cmd.unit, order, Occasion::Given(cmd.queue), from_view)?
+            }
+        };
+        Ok(self.admitted(cmd.slot, cmd.seq, order))
+    }
+
+    /// Checks an order whose turn has come, in the queue of `unit` or behind a cast point of it. `owner` is the seat the unit
+    /// belongs to now, and the order is carried out as that seat's.
+    pub(crate) fn revalidate_queued(
+        &self,
+        unit: Entity,
+        owner: SlotId,
+        queued: &Queued,
+    ) -> Result<Revalidated<'static>, RejectReason> {
+        let giver = queued.giver.unwrap_or(owner);
+        let named = Some(wire_id(unit));
+        self.check_ability_epoch(unit, &queued.order, queued.layout_epoch)?;
+        let seat = self.acting_unit_seat(giver, named);
+        let mut order =
+            self.check_unit_order(seat, named, &queued.order, Occasion::InTurn, false)?;
+        if let Resolved::Body { seat, .. } = &mut order {
+            *seat = owner;
+        }
+        Ok(self.admitted(giver, queued.seq, order))
+    }
+
+    /// The one place a [`Revalidated`] is made.
+    pub(super) fn admitted<'o>(
+        &self,
+        giver: SlotId,
+        seq: u32,
+        order: Resolved<'o>,
+    ) -> Revalidated<'o> {
+        Revalidated {
+            giver,
+            seq,
+            epoch: self.epoch,
+            order,
+        }
     }
 
     /// Whether a seat may issue a unit order right now.
@@ -108,21 +182,48 @@ impl World {
         named: Option<dotaoss_proto::EntityId>,
         order: &Order,
     ) -> Result<(), RejectReason> {
-        let resolved = ResolvedOrder::from_hud(*order);
-        self.validate_unit_order_inner(slot, named, &resolved, true)
+        self.check_order(slot, named, order, QueueMode::Now)
+    }
+
+    /// [`World::validate_order`] for an order that names its ability by its place in the book.
+    #[cfg(test)]
+    pub(in crate::game) fn validate_resolved_unit_order(
+        &self,
+        slot: SlotId,
+        named: Option<dotaoss_proto::EntityId>,
+        order: &ResolvedOrder,
+    ) -> Result<(), RejectReason> {
+        let cmd = Command {
+            slot,
+            unit: named,
+            order: WorldOrder::Unit(*order),
+            queue: QueueMode::Now,
+            seq: 0,
+        };
+        self.revalidate(&cmd, false).map(drop)
     }
 
     /// Whether a seat may issue a seat-level order (`Glyph`, `Buyback`, `Scan`, `EjectFromStash`).
     pub fn validate_seat_order(&self, slot: SlotId, order: SeatOrder) -> Result<(), RejectReason> {
-        match order {
-            SeatOrder::Glyph => self.check_glyph(slot),
-            SeatOrder::Buyback => self.check_buyback(slot),
-            SeatOrder::Scan { .. } => self.check_scan(slot),
-            SeatOrder::EjectFromStash { slot: item_slot } => {
-                self.stashed_item_for_ejection(slot, usize::from(item_slot.index()))?;
-                Ok(())
-            }
-        }
+        self.check_seat_order(slot, order).map(drop)
+    }
+
+    pub(super) fn check_seat_order(
+        &self,
+        slot: SlotId,
+        order: SeatOrder,
+    ) -> Result<SeatAct, RejectReason> {
+        Ok(match order {
+            SeatOrder::Glyph => SeatAct::Glyph(self.glyph_permit(slot)?),
+            SeatOrder::Buyback => SeatAct::Buyback(self.buyback_permit(slot)?),
+            SeatOrder::Scan { at } => SeatAct::Scan {
+                permit: self.scan_permit(slot)?,
+                at: at.pos(),
+            },
+            SeatOrder::EjectFromStash { slot: item_slot } => SeatAct::Eject(
+                self.stashed_item_for_ejection(slot, usize::from(item_slot.index()))?,
+            ),
+        })
     }
 
     /// Whether a seat may execute `cheat` right now.
@@ -132,60 +233,44 @@ impl World {
         named: Option<dotaoss_proto::EntityId>,
         cheat: &Cheat,
     ) -> Result<(), RejectReason> {
-        let Some(seat) = self.seat(slot) else {
-            return Err(RejectReason::HeroDead);
-        };
-        if self.for_dead_hero(slot, named) {
-            return self.check_cheat(slot, None, cheat);
-        }
-        if named.is_none()
-            && let Some(hero) = seat.unit.filter(|&hero| self.specialist_substituted(hero))
-        {
-            return self.check_cheat(slot, Some(hero), cheat);
-        }
-        let unit = self.resolve_order_body(slot, named)?;
-        self.check_cheat(slot, Some(unit), cheat)
+        self.check_cheat_order(slot, named, cheat).map(drop)
     }
 
-    pub(in crate::game) fn validate_resolved_unit_order(
+    /// The unit a cheat works through. One naming nobody reaches a seat's hero hidden by a substitution, as it reaches a
+    /// dead one: no other order does.
+    pub(super) fn check_cheat_order(
+        &self,
+        slot: SlotId,
+        named: Option<dotaoss_proto::EntityId>,
+        cheat: &Cheat,
+    ) -> Result<Option<Entity>, RejectReason> {
+        let seat = self.seat(slot).ok_or(RejectReason::HeroDead)?;
+        let hidden = seat
+            .unit
+            .filter(|&hero| named.is_none() && self.specialist_substituted(hero));
+        let target = if self.for_dead_hero(slot, named) {
+            None
+        } else if hidden.is_some() {
+            hidden
+        } else {
+            Some(self.resolve_order_body(slot, named)?)
+        };
+        self.check_cheat(slot, target, cheat)?;
+        Ok(target)
+    }
+
+    fn check_unit_order(
         &self,
         slot: SlotId,
         named: Option<dotaoss_proto::EntityId>,
         order: &ResolvedOrder,
-    ) -> Result<(), RejectReason> {
-        self.validate_unit_order_inner(slot, named, order, false)
-    }
-
-    fn validate_world_order_inner(
-        &self,
-        slot: SlotId,
-        named: Option<dotaoss_proto::EntityId>,
-        order: &WorldOrder,
+        occasion: Occasion,
         from_view: bool,
-    ) -> Result<(), RejectReason> {
-        match order {
-            WorldOrder::Seat(seat_order) => self.validate_seat_order(slot, *seat_order),
-            WorldOrder::Cheat(cheat) => self.validate_cheat(slot, named, cheat),
-            WorldOrder::Unit(unit_order) => {
-                self.validate_unit_order_inner(slot, named, unit_order, from_view)
-            }
-        }
-    }
-
-    fn validate_unit_order_inner(
-        &self,
-        slot: SlotId,
-        named: Option<dotaoss_proto::EntityId>,
-        order: &ResolvedOrder,
-        from_view: bool,
-    ) -> Result<(), RejectReason> {
-        let slot = self.acting_unit_seat(slot, named);
-        let Some(seat) = self.seat(slot) else {
-            return Err(RejectReason::HeroDead);
-        };
+    ) -> Result<Resolved<'static>, RejectReason> {
+        let seat = self.seat(slot).ok_or(RejectReason::HeroDead)?;
         if self.for_dead_hero(slot, named) {
-            let resolved = self.unit_order_while_down(seat, order, from_view)?;
-            return self.check_unit_while_down(seat, &resolved);
+            let order = self.unit_order_while_down(seat, order, from_view)?;
+            return self.check_unit_while_down(seat, &order).map(Resolved::Deed);
         }
         let unit = self.resolve_order_body(slot, named)?;
         if !self.alive(unit) {
@@ -202,83 +287,154 @@ impl World {
         {
             return Err(RejectReason::Disabled);
         }
-        let resolved;
         let order = if from_view {
-            resolved = self
-                .map_resolved_ability_order(unit, *order, true)
-                .ok_or(RejectReason::EmptySlot)?;
-            &resolved
+            self.map_resolved_ability_order(unit, *order, true)
+                .ok_or(RejectReason::EmptySlot)?
         } else {
-            order
+            *order
         };
-        self.check_live_order(unit, seat, order)
+        self.check_body_command(unit, &order)?;
+        let mark = match self.check_act(unit, seat, &order)? {
+            Asked::Deed(deed) => return Ok(Resolved::Deed(deed)),
+            Asked::Command(mark) => mark,
+        };
+        if matches!(occasion, Occasion::Given(QueueMode::Append))
+            && self.queue.get(unit).is_some_and(OrderQueue::is_full)
+        {
+            return Err(RejectReason::QueueFull);
+        }
+        Ok(Resolved::Body {
+            seat: slot,
+            body: OwnedBody(unit),
+            command: BodyCommand { order, mark },
+            occasion,
+        })
     }
 
-    fn check_live_order(
+    /// Whether a unit that stands may do what an order asks of it, and what that comes to.
+    pub(super) fn check_act(
         &self,
         unit: Entity,
         seat: &Seat,
         order: &ResolvedOrder,
-    ) -> Result<(), RejectReason> {
-        self.check_body_command(unit, order)?;
-        match order {
+    ) -> Result<Asked, RejectReason> {
+        let deed = match *order {
             ResolvedOrder::Move { target } => {
-                self.check_navigation(unit, seat, &target.to_target(), false)
+                return self
+                    .check_navigation(unit, seat, &target.to_target(), false)
+                    .map(Asked::Command);
             }
             ResolvedOrder::Attack { target } => {
-                self.check_navigation(unit, seat, &target.to_target(), true)
+                return self
+                    .check_navigation(unit, seat, &target.to_target(), true)
+                    .map(Asked::Command);
             }
-            ResolvedOrder::Cast { slot, target } => self.check_cast(unit, seat, *slot, target),
-            ResolvedOrder::Buy { item } => {
-                if *item == dotaoss_core::SHARD_ITEM && self.bear_druid(unit).is_some() {
-                    self.check_buy_bear_shard(seat, unit)
-                } else {
-                    self.check_buy(seat, *item)
-                }
+            ResolvedOrder::Take { target } => {
+                let mark = self.check_take(unit, seat, target)?;
+                return Ok(Asked::Command(Some(mark)));
             }
+            ResolvedOrder::Put { slot, target } => {
+                return self
+                    .check_put(unit, seat, usize::from(slot.index()), &target)
+                    .map(Asked::Command);
+            }
+            ResolvedOrder::Cast { slot, target } => {
+                self.check_cast(unit, seat, slot, &target)?;
+                return Ok(Asked::Command(None));
+            }
+            ResolvedOrder::Use { slot, target } => {
+                self.check_use(unit, seat, usize::from(slot.index()), &target)?;
+                return Ok(Asked::Command(None));
+            }
+            ResolvedOrder::Patrol { .. } | ResolvedOrder::MoveDirection { .. } => {
+                return Ok(Asked::Command(None));
+            }
+            ResolvedOrder::Learn { slot } => {
+                self.check_learner(unit)?;
+                Deed::Learn(self.check_learn(unit, slot)?)
+            }
+            ResolvedOrder::LearnTalent { talent } => self.check_talent(unit, talent)?,
+            ResolvedOrder::LearnAttributeBonus => self.check_attribute_bonus(unit)?,
+            ResolvedOrder::ChooseUpgrade { upgrade, option } => Deed::ChooseUpgrade {
+                body: OwnedBody(unit),
+                upgrade,
+                option: self.upgrade_choice_refusal(unit, upgrade, option)?,
+            },
+            ResolvedOrder::Buy { item }
+                if item == dotaoss_core::SHARD_ITEM && self.bear_druid(unit).is_some() =>
+            {
+                Deed::BuyBearShard(self.check_buy_bear_shard(seat, unit)?)
+            }
+            ResolvedOrder::Buy { item } => Deed::Buy(self.check_buy(seat, item)?),
             ResolvedOrder::CraftNeutral {
                 artifact,
                 enchantment,
-            } => self.check_craft_neutral(seat.slot, artifact.index(), enchantment.index()),
-            ResolvedOrder::Sell { slot: named } => {
-                self.check_sale(unit, seat, usize::from(named.index()))
+            } => Deed::CraftNeutral(self.craft_permit(
+                seat.slot,
+                artifact.index(),
+                enchantment.index(),
+            )?),
+            ResolvedOrder::Sell { slot } => {
+                Deed::Sell(self.check_sale(unit, seat, usize::from(slot.index()))?)
             }
-            ResolvedOrder::SwitchWard { slot: named } => {
-                self.check_switch(unit, usize::from(named.index()))
+            ResolvedOrder::Swap { from, to } => self.check_swap(unit, seat, from, to)?,
+            ResolvedOrder::SwitchWard { slot } => {
+                Deed::SwitchWard(self.check_switch(unit, seat, usize::from(slot.index()))?)
             }
-            ResolvedOrder::ToggleAuto { slot: named } => self.check_toggle_auto(unit, *named),
-            ResolvedOrder::Disassemble { slot: named } => {
-                self.disassembly_refusal(unit, seat, usize::from(named.index()))
+            ResolvedOrder::Disassemble { slot } => self.check_disassembly(unit, seat, slot)?,
+            ResolvedOrder::SetCombineLock { slot, locked } => {
+                self.check_combine_lock(unit, seat, slot, locked)?
             }
-            ResolvedOrder::SetCombineLock { slot: named, .. } => {
-                self.lock_refusal(unit, seat, usize::from(named.index()))
+            ResolvedOrder::ToggleAuto { slot } => {
+                Deed::ToggleAuto(self.check_toggle_auto(unit, slot)?)
             }
-            ResolvedOrder::Put {
-                slot: named,
-                target,
-            } => self.check_put(unit, seat, usize::from(named.index()), target),
-            ResolvedOrder::Take { target } => self.check_take(unit, seat, *target),
-            ResolvedOrder::Swap { from, to } => self
-                .swap_refusal(
-                    unit,
-                    seat,
-                    usize::from(from.index()),
-                    usize::from(to.index()),
-                )
-                .map_or(Ok(()), Err),
-            ResolvedOrder::Use { slot, target } => {
-                self.check_use(unit, seat, usize::from(slot.index()), target)
-            }
-            ResolvedOrder::ConsumeEdda { slot } => {
-                self.check_consume_edda(unit, usize::from(slot.index()))
-            }
-            ResolvedOrder::ChooseUpgrade { upgrade, option } => self
-                .upgrade_choice_refusal(unit, *upgrade, *option)
-                .map(drop),
-            ResolvedOrder::Patrol { .. } | ResolvedOrder::MoveDirection { .. } => Ok(()),
-            _ if order.act() == Act::Learn => self.check_learning(unit, order),
-            _ => Ok(()),
+            ResolvedOrder::ConsumeEdda { slot } => Deed::ConsumeEdda {
+                seat: seat.slot,
+                permit: self.edda_permit(unit, usize::from(slot.index()))?,
+            },
+        };
+        Ok(Asked::Deed(deed))
+    }
+
+    fn check_swap(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        from: ItemSlot,
+        to: ItemSlot,
+    ) -> Result<Deed, RejectReason> {
+        let (from, to) = (usize::from(from.index()), usize::from(to.index()));
+        match self.swap_refusal(unit, seat, from, to) {
+            Some(reason) => Err(reason),
+            None => Ok(Deed::Swap {
+                item: self.item_ref(unit, seat, from)?,
+                to,
+            }),
         }
+    }
+
+    fn check_disassembly(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        slot: ItemSlot,
+    ) -> Result<Deed, RejectReason> {
+        let at = usize::from(slot.index());
+        self.disassembly_refusal(unit, seat, at)?;
+        self.item_ref(unit, seat, at).map(Deed::Disassemble)
+    }
+
+    fn check_combine_lock(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        slot: ItemSlot,
+        locked: bool,
+    ) -> Result<Deed, RejectReason> {
+        let at = usize::from(slot.index());
+        self.lock_refusal(unit, seat, at)?;
+        let item = self.item_ref(unit, seat, at)?;
+        Ok(Deed::SetCombineLock { item, locked })
     }
 
     fn check_navigation(
@@ -287,35 +443,41 @@ impl World {
         seat: &Seat,
         target: &Target,
         attack: bool,
-    ) -> Result<(), RejectReason> {
-        if let Target::Unit(named) = *target {
-            let mark = self.seen_by(seat, named)?;
-            if attack && self.is_teammate_loot(unit, mark) {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if let Some(slot) = self.interaction_at(unit, named) {
-                return self.check_interaction(unit, seat, slot, target);
-            }
+    ) -> Result<Option<VisibleTarget>, RejectReason> {
+        let Target::Unit(named) = *target else {
+            return Ok(None);
+        };
+        let mark = self.seen_by(seat, named)?;
+        if attack && self.is_teammate_loot(unit, mark) {
+            return Err(RejectReason::WrongTargetKind);
         }
-        Ok(())
+        if let Some(slot) = self.interaction_at(unit, named) {
+            self.check_interaction(unit, seat, slot, target)?;
+        }
+        Ok(Some(VisibleTarget(mark)))
     }
 
-    fn check_learning(&self, unit: Entity, order: &ResolvedOrder) -> Result<(), RejectReason> {
+    /// Whether a unit learns at all: of the heroes, only one that is a seat's own.
+    fn check_learner(&self, unit: Entity) -> Result<(), RejectReason> {
         if self.kind.get(unit) == Some(&dotaoss_proto::UnitKind::Hero)
             && !self.seats.iter().any(|seat| seat.unit == Some(unit))
         {
             return Err(RejectReason::NotAHero);
         }
-        match order {
-            ResolvedOrder::Learn { slot } => self.check_learn(unit, *slot),
-            ResolvedOrder::LearnTalent { talent } => {
-                dotaoss_core::learning_refusal(self.can_learn_talent(unit, *talent))
-            }
-            ResolvedOrder::LearnAttributeBonus => {
-                dotaoss_core::learning_refusal(self.can_learn_attribute_bonus(unit))
-            }
-            _ => Ok(()),
-        }
+        Ok(())
+    }
+
+    fn check_talent(&self, unit: Entity, talent: TalentSlot) -> Result<Deed, RejectReason> {
+        self.check_learner(unit)?;
+        dotaoss_core::learning_refusal(self.can_learn_talent(unit, talent))?;
+        let body = OwnedBody(unit);
+        Ok(Deed::LearnTalent { body, talent })
+    }
+
+    fn check_attribute_bonus(&self, unit: Entity) -> Result<Deed, RejectReason> {
+        self.check_learner(unit)?;
+        dotaoss_core::learning_refusal(self.can_learn_attribute_bonus(unit))?;
+        Ok(Deed::LearnAttributeBonus(OwnedBody(unit)))
     }
 
     fn check_body_command(&self, unit: Entity, order: &ResolvedOrder) -> Result<(), RejectReason> {
@@ -354,7 +516,7 @@ impl World {
         Ok(())
     }
 
-    fn check_learn(&self, unit: Entity, slot: BookSlot) -> Result<(), RejectReason> {
+    fn check_learn(&self, unit: Entity, slot: BookSlot) -> Result<AbilityRef, RejectReason> {
         let index = usize::from(slot.index());
         let Some(book) = self.abilities.get(unit) else {
             return Err(RejectReason::EmptySlot);
@@ -373,7 +535,8 @@ impl World {
         }
         let level = self.level.get(unit).map_or(1, |level| level.0);
         let can_learn = self.may_learn_directly(unit) && book.can_raise(index, level);
-        dotaoss_core::learning_refusal(can_learn)
+        dotaoss_core::learning_refusal(can_learn)?;
+        Ok(AbilityRef { owner: unit, slot })
     }
 
     /// Whether a seat may issue a unit order, queued or not: as
@@ -386,53 +549,40 @@ impl World {
         order: &Order,
         queue: QueueMode,
     ) -> Result<(), RejectReason> {
-        let world_order = WorldOrder::from_hud(*order);
-        self.check_world_order_inner(slot, named, &world_order, queue, true)
-    }
-
-    pub(in crate::game) fn check_world_order_inner(
-        &self,
-        slot: SlotId,
-        named: Option<dotaoss_proto::EntityId>,
-        order: &WorldOrder,
-        queue: QueueMode,
-        from_view: bool,
-    ) -> Result<(), RejectReason> {
-        self.validate_world_order_inner(slot, named, order, from_view)?;
-        let slot = self.acting_seat(slot, named, order);
-        let full = queue == QueueMode::Append
-            && order.queues()
-            && self
-                .driven_by(slot, named)
-                .and_then(|unit| self.queue.get(unit))
-                .is_some_and(crate::game::OrderQueue::is_full);
-        if full {
-            return Err(RejectReason::QueueFull);
-        }
-        Ok(())
+        let cmd = Command::unit(slot, named, *order, queue, 0);
+        self.revalidate(&cmd, true).map(drop)
     }
 
     /// Whether a seat may buy an item: one that exists, with gold enough
     /// for what it lacks of it, room for what it buys, and some left on its
     /// side's shelf.
-    fn check_buy(&self, seat: &Seat, item: dotaoss_proto::ItemId) -> Result<(), RejectReason> {
+    pub(in crate::game) fn check_buy(
+        &self,
+        seat: &Seat,
+        item: ItemId,
+    ) -> Result<Purchase, RejectReason> {
         if self.catalogue.sold(item).is_none() {
             return Err(RejectReason::UnknownItem);
         }
         if self.upgrade_purchase_restricted(seat, item) {
             return Err(RejectReason::ItemRestricted);
         }
+        let index = self.place_of(seat)?;
         let plan = self
             .purchase_plan(seat.slot, item)
             .ok_or(RejectReason::HeroDead)?;
         if seat.gold < plan.cost {
             return Err(RejectReason::NotEnoughGold);
         }
-        plan.berths.map(|_| ())?;
+        plan.berths.as_ref().map_err(|&reason| reason)?;
         if !self.purchase_in_stock(seat.team, &plan.parts) {
             return Err(RejectReason::OutOfStock);
         }
-        Ok(())
+        Ok(Purchase {
+            seat: index,
+            item,
+            plan,
+        })
     }
 
     /// Whether a unit with a bag may take a seen item off the ground.
@@ -441,7 +591,7 @@ impl World {
         unit: Entity,
         seat: &Seat,
         target: TakeTarget,
-    ) -> Result<(), RejectReason> {
+    ) -> Result<VisibleTarget, RejectReason> {
         let mark = self.seen_by(seat, target.entity())?;
         dotaoss_core::take_refusal(
             self.rune.contains(mark),
@@ -449,7 +599,8 @@ impl World {
             self.loot
                 .get(mark)
                 .is_some_and(|loot| self.may_receive_item(unit, loot.0.id)),
-        )
+        )?;
+        Ok(VisibleTarget(mark))
     }
 
     /// Whether a unit may cast the ability in one of its slots at a target
@@ -875,10 +1026,13 @@ impl World {
     }
 
     /// Whether an ability slot supports autocast / alt-cast toggling.
-    fn check_toggle_auto(&self, unit: Entity, slot: BookSlot) -> Result<(), RejectReason> {
+    fn check_toggle_auto(&self, unit: Entity, slot: BookSlot) -> Result<AbilityRef, RejectReason> {
         let reel_in = self.ensnare_reel_in_slot(unit, usize::from(slot.index()));
-        let resolved = reel_in.map_or(slot, |index| BookSlot::new(index as u8));
-        let ability = self.slot_ability(unit, resolved)?;
+        let slot = match reel_in {
+            Some(index) => BookSlot::new(u8::try_from(index).map_err(|_| RejectReason::EmptySlot)?),
+            None => slot,
+        };
+        let ability = self.slot_ability(unit, slot)?;
         let def = dotaoss_core::ability_def(ability.id).ok_or(RejectReason::EmptySlot)?;
         if dotaoss_core::ability_alt_cast(def, Some(self.effective_upgrades_of(unit))) != Some(true)
             || (ability.id == dotaoss_proto::AbilityId::SHADOW_POISON && !self.drafted_kits.enabled)
@@ -886,30 +1040,39 @@ impl World {
         {
             return Err(RejectReason::NotCastable);
         }
-        self.toggle_refusal(unit, &ability).map_or(Ok(()), Err)
+        match self.toggle_refusal(unit, &ability) {
+            Some(reason) => Err(reason),
+            None => Ok(AbilityRef { owner: unit, slot }),
+        }
     }
 
     /// Whether a bag slot holds the Ward Dispenser an order would switch.
-    fn check_switch(&self, unit: Entity, at: usize) -> Result<(), RejectReason> {
+    fn check_switch(&self, unit: Entity, seat: &Seat, at: usize) -> Result<ItemRef, RejectReason> {
         let held = self
             .inventory
             .get(unit)
             .and_then(|bag| bag.slot(at).copied().flatten());
         dotaoss_core::switch_refusal(at, held.map(|held| held.id), self.copied_inventory(unit))?;
-        self.action_control(unit)
-            .allows(Act::Item)
-            .then_some(())
-            .ok_or(RejectReason::Disabled)
+        if !self.action_control(unit).allows(Act::Item) {
+            return Err(RejectReason::Disabled);
+        }
+        self.item_ref(unit, seat, at)
     }
 
     /// Whether a seat may sell or mark what one of its slots holds. Away
     /// from the shop the order marks rather than sells, so only a stack
     /// that is not the seat's own is refused.
-    fn check_sale(&self, unit: Entity, seat: &Seat, at: usize) -> Result<(), RejectReason> {
+    pub(in crate::game) fn check_sale(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        at: usize,
+    ) -> Result<Sale, RejectReason> {
         if at == dotaoss_proto::NEUTRAL_SLOT {
             return Err(RejectReason::ItemRestricted);
         }
         let stack = self.stack_at(unit, seat, at);
+        let sold_here = in_stash(at) || self.at_any_shop(unit);
         let at_shop = self.at_any_shop(unit)
             || (seat.dead() && stack.is_some_and(|s| !seat.unsellable_while_down(&s)));
         let held = stack.map(|stack| dotaoss_core::OrderItemFacts {
@@ -922,7 +1085,10 @@ impl World {
         {
             return Err(RejectReason::HeroDead);
         }
-        Ok(())
+        Ok(Sale {
+            item: self.item_ref(unit, seat, at)?,
+            at_shop: sold_here,
+        })
     }
 
     /// What a seat whose hero lies dead may still do: buy into its inventory
@@ -930,50 +1096,45 @@ impl World {
     /// since the hero fell ("Items cannot be sold while
     /// dead, unless they were purchased during that death", against buyback
     /// abuse). Anything else waits for the hero.
-    fn check_unit_while_down(
+    pub(super) fn check_unit_while_down(
         &self,
         seat: &Seat,
         order: &ResolvedOrder,
-    ) -> Result<(), RejectReason> {
-        match order {
-            ResolvedOrder::Buy { item } => self.check_buy(seat, *item),
+    ) -> Result<Deed, RejectReason> {
+        let hero = seat.unit.ok_or(RejectReason::HeroDead);
+        match *order {
+            ResolvedOrder::Buy { item } => self.check_buy(seat, item).map(Deed::Buy),
             ResolvedOrder::CraftNeutral {
                 artifact,
                 enchantment,
-            } => self.check_craft_neutral(seat.slot, artifact.index(), enchantment.index()),
+            } => self
+                .craft_permit(seat.slot, artifact.index(), enchantment.index())
+                .map(Deed::CraftNeutral),
             // The hero lies at no shop: its own slots alone.
-            ResolvedOrder::Swap { from, to } => {
-                let hero = seat.unit.ok_or(RejectReason::HeroDead)?;
-                let (from, to) = (usize::from(from.index()), usize::from(to.index()));
-                self.swap_refusal(hero, seat, from, to).map_or(Ok(()), Err)
-            }
+            ResolvedOrder::Swap { from, to } => self.check_swap(hero?, seat, from, to),
             ResolvedOrder::Sell { slot } => self
                 .sale_while_down(seat, usize::from(slot.index()))
-                .map(|_| ()),
-            ResolvedOrder::Disassemble { slot } => {
-                let hero = seat.unit.ok_or(RejectReason::HeroDead)?;
-                self.disassembly_refusal(hero, seat, usize::from(slot.index()))
-            }
-            ResolvedOrder::SetCombineLock { slot, .. } => {
-                let hero = seat.unit.ok_or(RejectReason::HeroDead)?;
-                self.lock_refusal(hero, seat, usize::from(slot.index()))
+                .map(Deed::Sell),
+            ResolvedOrder::Disassemble { slot } => self.check_disassembly(hero?, seat, slot),
+            ResolvedOrder::SetCombineLock { slot, locked } => {
+                self.check_combine_lock(hero?, seat, slot, locked)
             }
             ResolvedOrder::Learn { slot } => {
-                let unit = seat.unit.ok_or(RejectReason::HeroDead)?;
+                let owner = hero?;
                 dotaoss_core::learning_refusal(
                     self.abilities
-                        .get(unit)
+                        .get(owner)
                         .is_some_and(|book| book.can_raise(usize::from(slot.index()), seat.level)),
-                )
+                )?;
+                Ok(Deed::Learn(AbilityRef { owner, slot }))
             }
-            _ if order.act() == Act::Learn => {
-                self.check_learning(seat.unit.ok_or(RejectReason::HeroDead)?, order)
-            }
+            ResolvedOrder::LearnTalent { talent } => self.check_talent(hero?, talent),
+            ResolvedOrder::LearnAttributeBonus => self.check_attribute_bonus(hero?),
             _ => Err(RejectReason::HeroDead),
         }
     }
 
-    fn unit_order_while_down(
+    pub(super) fn unit_order_while_down(
         &self,
         seat: &Seat,
         order: &ResolvedOrder,
@@ -996,34 +1157,21 @@ impl World {
         }
     }
 
-    pub(in crate::game) fn order_while_down(
-        &self,
-        seat: &Seat,
-        order: &WorldOrder,
-        from_view: bool,
-    ) -> Result<WorldOrder, RejectReason> {
-        match order {
-            WorldOrder::Cheat(cheat) => Ok(WorldOrder::Cheat(cheat.clone())),
-            WorldOrder::Seat(seat_order) => Ok(WorldOrder::Seat(*seat_order)),
-            WorldOrder::Unit(unit_order) => self
-                .unit_order_while_down(seat, unit_order, from_view)
-                .map(WorldOrder::Unit),
-        }
-    }
-
-    /// An inventory or stash slot a seat whose hero lies dead may sell from: one holding
-    /// a stack of its own bought since the hero fell (Dota: "Items cannot be
-    /// sold while dead, unless they were purchased during that death").
-    pub(crate) fn sale_while_down(&self, seat: &Seat, at: usize) -> Result<usize, RejectReason> {
+    /// The sale of what a seat whose hero lies dead has in a slot of its inventory or stash: a stack of its own bought since
+    /// the hero fell (Dota: "Items cannot be sold while dead, unless they were purchased during that death").
+    pub(crate) fn sale_while_down(&self, seat: &Seat, at: usize) -> Result<Sale, RejectReason> {
         let hero = seat.unit.ok_or(RejectReason::HeroDead)?;
-        self.check_sale(hero, seat, at)?;
+        let sale = self.check_sale(hero, seat, at)?;
         let held = self
             .stack_at(hero, seat, at)
             .ok_or(RejectReason::EmptySlot)?;
         if seat.unsellable_while_down(&held) {
             return Err(RejectReason::HeroDead);
         }
-        Ok(at)
+        Ok(Sale {
+            at_shop: true,
+            ..sale
+        })
     }
 
     /// Whether a unit may lay what a bag slot holds on open ground, underfoot
@@ -1034,18 +1182,18 @@ impl World {
         seat: &Seat,
         at: usize,
         target: &PutTarget,
-    ) -> Result<(), RejectReason> {
+    ) -> Result<Option<VisibleTarget>, RejectReason> {
         if at == dotaoss_proto::NEUTRAL_SLOT {
             return Err(RejectReason::ItemRestricted);
         }
         let held = self.held_in_bag(unit, at);
         dotaoss_core::put_item_refusal(at, self.copied_inventory(unit), held.map(Into::into))?;
         match target {
-            PutTarget::None => Ok(()),
+            PutTarget::None => Ok(None),
             PutTarget::Pos(pos) => self
                 .known_world(seat.team)
                 .stands_clear_known(*pos)
-                .then_some(())
+                .then_some(None)
                 .ok_or(RejectReason::ClosedGround),
             PutTarget::Unit(target) => {
                 let to = self.seen_by(seat, *target)?;
@@ -1053,7 +1201,8 @@ impl World {
                     to == unit,
                     self.team.get(to) == Some(&seat.team),
                     held.is_some_and(|held| self.may_receive_stack(to, &held)),
-                )
+                )?;
+                Ok(Some(VisibleTarget(to)))
             }
         }
     }

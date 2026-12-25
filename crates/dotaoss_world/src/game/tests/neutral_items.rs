@@ -541,7 +541,12 @@ fn a_craft_for_a_seat_without_a_hero_spends_nothing() {
         world.check_craft_neutral(RADIANT, 0, 0),
         Err(RejectReason::HeroDead)
     );
-    world.craft_neutral(RADIANT, 0, 0);
+    assert!(world.craft_permit(RADIANT, 0, 0).is_err());
+    let order = Order::CraftNeutral {
+        artifact: dotaoss_proto::ArtifactIndex::new(0).expect("a first artifact"),
+        enchantment: dotaoss_proto::EnchantmentIndex::new(0).expect("a first enchantment"),
+    };
+    world.advance_trusted(&[cmd(RADIANT, order).into()]);
     let seat = &world.neutral_crafting.seats[0];
     assert_eq!((seat.crafted_tier, seat.madstone), (0, 6));
     assert!(seat.offer.is_some(), "the offer stays");

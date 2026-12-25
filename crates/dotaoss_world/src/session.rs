@@ -1684,7 +1684,14 @@ impl Match {
             Ok(order) => order,
             Err(reason) => return Ok(Verdict::Illegal(reason)),
         };
-        match world.check_incoming_order(seat, unit, &resolved, queue, false) {
+        let command = Command {
+            slot: seat,
+            unit,
+            order: resolved,
+            queue,
+            seq: 0,
+        };
+        match world.check_incoming_order(&command, false) {
             Ok(()) => Ok(Verdict::Legal),
             Err(reason) => Ok(Verdict::Illegal(reason)),
         }

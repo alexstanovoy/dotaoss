@@ -1,0 +1,394 @@
+//! The door a player's order comes through: one that was checked is carried out in the world it was checked against or not at
+//! all, and there is no way round it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use dotaoss_proto::{
+    Cheat, EntityId, ItemId, ItemSlot, NavTarget, Order, QueueMode, RejectReason, SeatOrder,
+    SlotId, Vec2,
+};
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
+
+use super::support::{hand_item, match_hero};
+use crate::game::admission::{
+    AbilityRef, ItemRef, OwnedBody, Purchase, Revalidated, Sale, VisibleTarget,
+};
+use crate::game::{
+    BearShardPurchase, BuybackPermit, Command, CraftPermit, Drift, EddaPermit, GlyphPermit,
+    OrderQueue, Queued, ResolvedOrder, ScanPermit, StashedItem, World,
+};
+
+const SEAT: SlotId = SlotId::of::<0>();
+
+fn unit_order(seq: u32, order: Order) -> Command {
+    Command::unit(SEAT, None, order, QueueMode::Now, seq)
+}
+
+fn walk() -> Order {
+    let target = NavTarget::Pos(Vec2::from_ints(6000, 6000));
+    Order::Move { target }
+}
+
+// ------------------------------------------------------------------------------------------------- an order that went stale
+
+type Door = fn(&mut World);
+
+/// What changes a world: a tick, a settling, a seat left, a cheat, another order, and what does the same as an order.
+const DOORS: [(&str, Door); 11] = [
+    ("a tick", |world| drop(world.step())),
+    ("a tick with commands", |world| {
+        drop(world.advance_trusted(&[]));
+    }),
+    ("a settling", World::settle),
+    ("a seat left", |world| world.abandon_seat(SEAT)),
+    ("a cheat", |world| {
+        world.cheat(SEAT, None, Cheat::StartGame, &mut Vec::new());
+    }),
+    ("an entity", |world| {
+        world.spawn();
+    }),
+    ("an entity less", |world| {
+        let hero = world.seats[0].unit.expect("a hero");
+        world.despawn(hero);
+    }),
+    ("a purchase", |world| {
+        assert!(world.buy(SEAT, ItemId::TANGO, &mut Vec::new()));
+    }),
+    ("a swap", |world| {
+        let hero = world.seats[0].unit.expect("a hero");
+        assert!(world.move_item(SEAT, hero, 0, 1));
+    }),
+    ("a skill point", |world| {
+        let hero = world.seats[0].unit.expect("a hero");
+        assert!(world.learn(hero, 0));
+    }),
+    ("an order", |world| {
+        let cmd = unit_order(1, walk());
+        let order = world.revalidate(&cmd, false).expect("it may walk");
+        assert_eq!(world.apply(order, &mut Vec::new()), Ok(()));
+    }),
+];
+
+#[test]
+fn an_order_checked_before_the_world_changed_does_nothing_to_it() {
+    let sell = Order::Sell {
+        slot: ItemSlot::of::<0>(),
+    };
+    for (what, door) in DOORS {
+        for order in [
+            walk(),
+            sell,
+            Order::Buy {
+                item: ItemId::TANGO,
+            },
+        ] {
+            let (mut world, hero) = match_hero();
+            world.cheats = true;
+            hand_item(&mut world, hero, ItemId::CLARITY, 1);
+            let cmd = unit_order(9, order);
+            let checked = world.revalidate(&cmd, false).expect("it may be given");
+            door(&mut world);
+            let changed = world.hash();
+            let mut events = Vec::new();
+            assert_eq!(
+                world.apply(checked, &mut events),
+                Err(Drift::STALE),
+                "{what}"
+            );
+            assert_eq!(world.hash(), changed, "{what}, {order:?}");
+            assert!(events.is_empty(), "{what}, {order:?}");
+        }
+    }
+}
+
+#[test]
+fn an_order_checked_against_the_world_as_it_is_is_carried_out_once() {
+    let (mut world, hero) = match_hero();
+    let cmd = unit_order(3, walk());
+    let first = world.revalidate(&cmd, false).expect("it may walk");
+    let second = world.revalidate(&cmd, false).expect("it may walk");
+    assert_eq!(world.apply(first, &mut Vec::new()), Ok(()));
+    assert!(!world.order_done(hero));
+    assert_eq!(world.apply(second, &mut Vec::new()), Err(Drift::STALE));
+}
+
+#[test]
+#[should_panic(
+    expected = "drift at tick 1, seat Some(0), order Some(9): the world changed since the order was checked"
+)]
+fn a_stale_order_stops_a_test_build_and_is_named() {
+    let (mut world, _) = match_hero();
+    let cmd = unit_order(9, walk());
+    let order = world.revalidate(&cmd, false).expect("it may walk");
+    world.step();
+    world.carry_out(order, &mut Vec::new());
+}
+
+#[test]
+fn a_released_server_drops_a_stale_order_and_plays_on() {
+    let (mut world, _) = match_hero();
+    world.drifts.as_released();
+    let glyph = Command::seat(SEAT, SeatOrder::Glyph, 2);
+    world.tick = world.schedule().glyph_first_use();
+    let (walking, buying) = (
+        unit_order(1, walk()),
+        unit_order(
+            3,
+            Order::Buy {
+                item: ItemId::TANGO,
+            },
+        ),
+    );
+    for cmd in [&walking, &glyph, &buying, &walking] {
+        let order = world.revalidate(cmd, false).expect("it may be given");
+        world.step();
+        let changed = world.hash();
+        world.carry_out(order, &mut Vec::new());
+        assert_eq!(world.hash(), changed);
+    }
+    assert_eq!(world.drifts.count(), 4);
+
+    let next = world.revalidate(&walking, false).expect("it may walk");
+    world.carry_out(next, &mut Vec::new());
+    assert_eq!(world.drifts.count(), 4, "the next order is carried out");
+}
+
+#[test]
+fn an_order_taken_up_from_a_queue_goes_stale_too() {
+    let (mut world, hero) = match_hero();
+    let queued = Queued {
+        order: ResolvedOrder::from_hud(walk()),
+        seq: 5,
+        giver: None,
+        layout_epoch: 0,
+    };
+    let order = world
+        .revalidate_queued(hero, SEAT, &queued)
+        .expect("it may");
+    world.settle();
+    assert_eq!(world.apply(order, &mut Vec::new()), Err(Drift::STALE));
+    let order = world
+        .revalidate_queued(hero, SEAT, &queued)
+        .expect("it may");
+    assert_eq!(world.apply(order, &mut Vec::new()), Ok(()));
+    assert!(!world.order_done(hero));
+    assert!(world.queue.get(hero).is_none_or(OrderQueue::is_empty));
+}
+
+#[test]
+fn an_order_that_is_refused_leaves_the_world_and_its_epoch_as_they_were() {
+    let (mut world, _) = match_hero();
+    world.seats[0].gold = 0;
+    let (epoch, before) = (world.epoch, world.hash());
+    let refused = [
+        (
+            Order::Buy {
+                item: ItemId::TANGO,
+            },
+            RejectReason::NotEnoughGold,
+        ),
+        (
+            Order::Sell {
+                slot: ItemSlot::of::<0>(),
+            },
+            RejectReason::EmptySlot,
+        ),
+        (
+            Order::Move {
+                target: NavTarget::Unit(EntityId::new(9_999, 1)),
+            },
+            RejectReason::UnknownTarget,
+        ),
+    ];
+    for (order, reason) in refused {
+        let cmd = unit_order(1, order);
+        assert_eq!(world.revalidate(&cmd, false).map(drop), Err(reason));
+        assert_eq!(world.validate_order(SEAT, None, &order), Err(reason));
+        assert_eq!(world.epoch, epoch);
+        assert_eq!(world.hash(), before);
+    }
+}
+
+// ----------------------------------------------------------------------------------------------------- what cannot be forged
+
+/// Fails to compile when a type is `Clone`: the name below would then mean two things.
+macro_rules! never_clone {
+    ($($held:ty),* $(,)?) => {$(
+        const _: fn() = || {
+            trait Meant<How> {
+                fn once() {}
+            }
+            impl<T: ?Sized> Meant<()> for T {}
+            struct Cloned;
+            impl<T: ?Sized + Clone> Meant<Cloned> for T {}
+            let _ = <$held as Meant<_>>::once;
+        };
+    )*};
+}
+
+never_clone! {
+    Revalidated<'static>, OwnedBody, VisibleTarget, ItemRef, AbilityRef, Sale, Purchase, GlyphPermit, BuybackPermit,
+    ScanPermit, StashedItem, CraftPermit, EddaPermit, BearShardPurchase,
+}
+
+/// An order comes to the world on the stack: nothing of it is allocated on the way.
+const _: () = assert!(core::mem::size_of::<Revalidated<'_>>() <= 256);
+
+/// What may be called only where it says. The compiler holds most of it, by the visibility of these; this holds it against a
+/// change of that.
+const CALLED_FROM: [(&str, &[&str]); 33] = [
+    // Making evidence, and carrying it to the world.
+    ("admitted", &["admission/checks.rs", "admission/trusted.rs"]),
+    ("revalidate", &["admission/checks.rs", "match_world.rs"]),
+    ("revalidate_queued", &["systems/queue.rs"]),
+    ("trust", &["admission/trusted.rs"]),
+    (
+        "carry_out",
+        &["admission/trusted.rs", "match_world.rs", "systems/queue.rs"],
+    ),
+    ("apply_seat_act", &["admission/apply.rs"]),
+    ("apply_deed", &["admission/apply.rs"]),
+    ("apply_cheat", &["admission/apply.rs", "systems/cheats.rs"]),
+    ("take_command", &["admission/apply.rs"]),
+    ("run_command", &["admission/apply.rs"]),
+    // The way an order was carried out before; nothing brings it back.
+    ("take_order", &[]),
+    ("take_order_while_down", &[]),
+    // What an order does to a body.
+    ("take_body_order", &["admission/apply.rs"]),
+    ("set_off_this_tick", &["admission/apply.rs"]),
+    ("wait_in_turn", &["admission/apply.rs"]),
+    ("take_place_in_queue", &["admission/apply.rs"]),
+    ("enqueue", &["admission/apply.rs"]),
+    // What it does beside one.
+    ("use_glyph", &["admission/apply.rs"]),
+    ("buy_back", &["admission/apply.rs"]),
+    ("use_scan", &["admission/apply.rs"]),
+    ("eject_from_stash", &["admission/apply.rs"]),
+    ("make_purchase", &["admission/apply.rs", "systems/gear.rs"]),
+    ("buy_bear_shard", &["admission/apply.rs"]),
+    ("craft_neutral", &["admission/apply.rs"]),
+    ("carry_out_sale", &["admission/apply.rs", "systems/gear.rs"]),
+    ("swap_item", &["admission/apply.rs", "systems/gear.rs"]),
+    ("disassemble_item", &["admission/apply.rs"]),
+    ("set_combine_lock", &["admission/apply.rs"]),
+    ("toggle_auto_cast", &["admission/apply.rs"]),
+    ("choose_upgrade", &["admission/apply.rs"]),
+    ("consume_edda", &["admission/apply.rs"]),
+    ("take_talent", &["admission/apply.rs", "systems/gear.rs"]),
+    ("advance_trusted", &["../bench_support.rs"]),
+];
+
+fn sources() -> Vec<(String, TokenStream)> {
+    fn gather(directory: &Path, files: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(directory).expect("a directory of sources") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name != "tests") {
+                    gather(&path, files);
+                }
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                files.push(path);
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    gather(&root, &mut files);
+    files.sort();
+    files
+        .iter()
+        .map(|path| {
+            let source = fs::read_to_string(path).expect("a source");
+            let within = path.strip_prefix(&root).expect("under the root");
+            let name = within.strip_prefix("game").map_or_else(
+                |_| format!("../{}", within.display()),
+                |name| name.display().to_string(),
+            );
+            (name, source.parse().expect("Rust"))
+        })
+        .collect()
+}
+
+/// Reports every call of a method, and every path that names one, outside the modules only tests are built with.
+fn calls(tokens: TokenStream, report: &mut impl FnMut(&str)) {
+    let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+    let mut at = 0;
+    while at < tokens.len() {
+        if test_only(&tokens[at..]) {
+            // The attribute, and the item it is on: up to its body or its end.
+            at += 2;
+            while at < tokens.len() && !ends_item(&tokens[at]) {
+                at += 1;
+            }
+            at += 1;
+            continue;
+        }
+        match &tokens[at] {
+            TokenTree::Group(group) => calls(group.stream(), report),
+            TokenTree::Ident(name) => {
+                let after = |back: usize, mark: char| {
+                    at.checked_sub(back).is_some_and(
+                        |at| matches!(&tokens[at], TokenTree::Punct(punct) if punct.as_char() == mark),
+                    )
+                };
+                if after(1, '.') || (after(1, ':') && after(2, ':')) {
+                    report(&name.to_string());
+                }
+            }
+            TokenTree::Punct(_) | TokenTree::Literal(_) => {}
+        }
+        at += 1;
+    }
+}
+
+fn test_only(tokens: &[TokenTree]) -> bool {
+    let [TokenTree::Punct(pound), TokenTree::Group(attribute), ..] = tokens else {
+        return false;
+    };
+    pound.as_char() == '#' && attribute.to_string().replace(' ', "") == "[cfg(test)]"
+}
+
+fn ends_item(token: &TokenTree) -> bool {
+    match token {
+        TokenTree::Group(group) => group.delimiter() == Delimiter::Brace,
+        TokenTree::Punct(punct) => punct.as_char() == ';',
+        TokenTree::Ident(_) | TokenTree::Literal(_) => false,
+    }
+}
+
+#[test]
+fn what_an_order_does_is_reached_through_admission_alone() {
+    let mut callers: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for (file, tokens) in sources() {
+        calls(tokens, &mut |name| {
+            if let Some((name, _)) = CALLED_FROM.iter().find(|(held, _)| *held == name) {
+                callers.entry(name).or_default().insert(file.clone());
+            }
+        });
+    }
+    for (name, allowed) in CALLED_FROM {
+        let allowed: BTreeSet<String> = allowed.iter().map(|file| (*file).to_owned()).collect();
+        let found = callers.remove(name).unwrap_or_default();
+        assert_eq!(found, allowed, "who calls `{name}`");
+    }
+}
+
+#[test]
+fn the_scan_for_callers_sees_calls_and_paths_and_passes_tests_by() {
+    let source = "
+        fn a(world: &mut World) { world.found(); if x { y(|| World::found(world)) } }
+        fn found() { found() }
+        #[cfg(test)] fn b(world: &mut World) { world.unseen(); }
+        #[cfg(test)] mod tests { fn c(world: &mut World) { world.unseen(); } }
+        #[cfg(test)] use some::unseen;
+        fn d(world: &mut World) { world.last() }
+    ";
+    let mut seen = Vec::new();
+    calls(source.parse().expect("Rust"), &mut |name| {
+        seen.push(name.to_owned());
+    });
+    assert_eq!(seen, ["found", "found", "last"]);
+}

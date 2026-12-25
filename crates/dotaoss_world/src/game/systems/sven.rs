@@ -6,8 +6,9 @@ use dotaoss_core::{ModifierKind, ability_def, rules};
 use dotaoss_proto::{AbilityId, DamageKind, Inflictor, Target, Team, Vec2};
 
 use crate::engine::Entity;
+use crate::game::admission::AbilityRef;
 use crate::game::{
-    AreaQuery, CastCx, CastResult, Hit, HitEffect, Modifier, Pierce, TrackingPayload,
+    AreaQuery, CastCx, CastResult, Drift, Hit, HitEffect, Modifier, Pierce, TrackingPayload,
     TrackingProjectile, UnitOrder, WENT_OFF, World,
 };
 
@@ -37,36 +38,28 @@ impl World {
         .then_some(dotaoss_proto::RejectReason::Disabled)
     }
 
-    /// Toggles alt-cast / autocast on `slot` of `unit`.
-    pub(crate) fn toggle_auto_cast(&mut self, unit: Entity, slot: usize) {
-        let draft = self.drafted_kits.enabled;
-        let upgrades = self.effective_upgrades_of(unit);
-        let held = self.abilities.get(unit).and_then(|book| book.slot(slot));
-        if held.is_some_and(|held| self.toggle_refusal(unit, held).is_some()) {
-            return;
+    /// Toggles the alt-cast / autocast of an ability that has one.
+    pub(crate) fn toggle_auto_cast(&mut self, ability: &AbilityRef) -> Result<(), Drift> {
+        let unit = ability.owner();
+        let held = self
+            .abilities
+            .get_mut(unit)
+            .and_then(|book| book.slots.get_mut(ability.index()))
+            .ok_or(Drift::new("the ability to toggle left its slot"))?;
+        held.auto_cast = !held.auto_cast;
+        let id = held.id;
+        let now_on = held.auto_cast;
+        if id == AbilityId::SHADOW_POISON && !now_on {
+            self.cast_shadow_poison_release(CastCx::at_level(
+                unit,
+                AbilityId::SHADOW_POISON_RELEASE,
+                0,
+                Target::None,
+            ));
+        } else if id == AbilityId::COURIER_AUTODELIVER && now_on {
+            self.on_courier_autodeliver_enabled(unit);
         }
-        if let Some(book) = self.abilities.get_mut(unit)
-            && let Some(held) = book.slots.get_mut(slot)
-            && ability_def(held.id).is_some_and(|def| {
-                dotaoss_core::ability_alt_cast(def, Some(upgrades)) == Some(true)
-            })
-            && (draft || held.id != AbilityId::SHADOW_POISON)
-            && held.level > 0
-        {
-            held.auto_cast = !held.auto_cast;
-            let id = held.id;
-            let now_on = held.auto_cast;
-            if id == AbilityId::SHADOW_POISON && !now_on {
-                self.cast_shadow_poison_release(CastCx::at_level(
-                    unit,
-                    AbilityId::SHADOW_POISON_RELEASE,
-                    0,
-                    Target::None,
-                ));
-            } else if id == AbilityId::COURIER_AUTODELIVER && now_on {
-                self.on_courier_autodeliver_enabled(unit);
-            }
-        }
+        Ok(())
     }
 
     /// Whether `unit` is currently flying inside a Scepter Storm Hammer.

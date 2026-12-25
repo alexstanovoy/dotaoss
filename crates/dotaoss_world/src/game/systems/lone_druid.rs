@@ -56,6 +56,14 @@ pub(crate) fn true_form_melee_stats(
     }
 }
 
+/// An Aghanim's Shard a seat can buy its Spirit Bear now. Only [`World::check_buy_bear_shard`] gives one.
+#[derive(Debug)]
+pub(crate) struct BearShardPurchase {
+    slot: SlotId,
+    bear: Entity,
+    cost: i32,
+}
+
 impl World {
     pub(super) fn clear_bear_sale_marks(&mut self, druid: Entity) {
         let Some(slot) = self
@@ -155,35 +163,28 @@ impl World {
     /// The bear learns `slot` of its own tree, when [`World::can_learn_bear_talent`] allows it:
     /// its slot keeps the talent for every body to come, and the living body wears it now. The
     /// transition a `LearnTalent` order naming the bear's body takes.
-    pub(crate) fn learn_bear_talent(&mut self, bear: Entity, slot: TalentSlot) -> bool {
-        if !self.can_learn_bear_talent(bear, slot) {
-            return false;
-        }
-        let Some(held) = self
+    pub(crate) fn take_bear_talent(&mut self, bear: Entity, slot: TalentSlot) -> Result<(), Drift> {
+        let held = self
             .lone_druid
             .bears
             .iter_mut()
             .find(|held| held.bear == Some(bear))
-        else {
-            return false;
-        };
-        let Some(talents) = held.talents.with(slot) else {
-            return false;
-        };
-        let Some(book) = self
+            .ok_or(Drift::new("a Spirit Bear that learns is nobody's"))?;
+        let talents = held
+            .talents
+            .with(slot)
+            .ok_or(Drift::new("a talent to learn is on no tree"))?;
+        let book = self
             .abilities
             .get_mut(bear)
             .filter(|book| book.talent_keys == Some(&SPIRIT_BEAR_TALENTS))
-        else {
-            self.note_drift(Drift::new(
+            .ok_or(Drift::new(
                 "a Spirit Bear that learns wears no tree of its own",
-            ));
-            return false;
-        };
+            ))?;
         held.talents = talents;
         book.talents = talents;
         self.ensure_stats(bear);
-        true
+        Ok(())
     }
 
     /// Boots of Travel 1 refuse a Spirit Bear as a target: it counts as a hero for them, so
@@ -237,7 +238,7 @@ impl World {
         &self,
         seat: &Seat,
         bear: Entity,
-    ) -> Result<(), RejectReason> {
+    ) -> Result<BearShardPurchase, RejectReason> {
         let Some(def) = self.catalogue.sold(dotaoss_core::SHARD_ITEM) else {
             return Err(RejectReason::UnknownItem);
         };
@@ -250,33 +251,26 @@ impl World {
         if !self.purchase_in_stock(seat.team, &[dotaoss_core::SHARD_ITEM]) {
             return Err(RejectReason::OutOfStock);
         }
-        Ok(())
+        Ok(BearShardPurchase {
+            slot: seat.slot,
+            bear,
+            cost: def.cost,
+        })
     }
 
     pub(crate) fn buy_bear_shard(
         &mut self,
-        slot: SlotId,
-        bear: Entity,
+        purchase: BearShardPurchase,
         events: &mut Vec<Event>,
-    ) -> bool {
-        let Some(index) = self.seats.iter().position(|s| s.slot == slot) else {
-            return false;
-        };
-        if self.check_buy_bear_shard(&self.seats[index], bear).is_err() {
-            return false;
-        }
-        let Some(cost) = self
-            .catalogue
-            .sold(dotaoss_core::SHARD_ITEM)
-            .map(|d| d.cost)
-        else {
-            return false;
-        };
+    ) -> Result<(), Drift> {
+        let BearShardPurchase { slot, bear, cost } = purchase;
+        let index = self
+            .seats
+            .iter()
+            .position(|seat| seat.slot == slot)
+            .ok_or(Drift::new("a purchase is for no seat of the match"))?;
         let team = self.seats[index].team;
-        let paid = self.pay_for_purchase(index, cost, &[dotaoss_core::SHARD_ITEM]);
-        if self.heed(paid).is_none() {
-            return false;
-        }
+        self.pay_for_purchase(index, cost, &[dotaoss_core::SHARD_ITEM])?;
         if let Some(held) = self
             .lone_druid
             .bears
@@ -297,7 +291,7 @@ impl World {
             gold_hidden_from: None,
             source_told_to: EventVisibility::Everyone,
         });
-        true
+        Ok(())
     }
 
     /// Override for ability upgrade grants owned by Spirit Bear rather than the druid's seat.

@@ -12,12 +12,14 @@ use dotaoss_proto::{
     SlotId, Target, Vec2,
 };
 
+use crate::game::admission::{ItemRef, Purchase, Sale};
 use crate::game::{
     AbilityBook, AbilityState, BAG_SLOTS, Drift, Entity, Event, EventVisibility, Inventory,
     ItemStack, Modifier, Tree, World, in_backpack, in_stash, in_town_portal, wire_id,
 };
 
 /// Missing parts, their total price and an atomic placement or refusal.
+#[derive(Debug)]
 pub(crate) struct PurchasePlan {
     pub(crate) parts: Vec<ItemId>,
     pub(crate) cost: i32,
@@ -930,38 +932,36 @@ impl World {
     /// instead need a living hero or courier in that shop's trigger zone.
     /// [`dotaoss_core::place_shop_purchase`] is the same rule a client asks.
     pub fn buy(&mut self, slot: SlotId, item: ItemId, events: &mut Vec<Event>) -> bool {
-        let Some(index) = self.seats.iter().position(|s| s.slot == slot) else {
+        self.mark_changed();
+        let purchase = self.seat(slot).map(|seat| self.check_buy(seat, item));
+        let Some(Ok(purchase)) = purchase else {
             return false;
         };
-        if self.catalogue.sold(item).is_none()
-            || self.upgrade_purchase_restricted(&self.seats[index], item)
-        {
-            return false;
+        let bought = self.make_purchase(purchase, events);
+        self.heed(bought).unwrap_or(false)
+    }
+
+    /// Makes a purchase as it was planned, or none of it. One without a part to buy is nothing, and is not told of.
+    pub(crate) fn make_purchase(
+        &mut self,
+        purchase: Purchase,
+        events: &mut Vec<Event>,
+    ) -> Result<bool, Drift> {
+        if purchase.plan().parts.is_empty() {
+            return Ok(false);
         }
-        let Some(plan) = self.plan_purchase(index, item) else {
-            return false;
-        };
-        if plan.berths.is_err() {
-            return false;
-        }
-        if plan.parts.is_empty() || !self.purchase_in_stock(self.seats[index].team, &plan.parts) {
-            return false;
-        }
-        if self.seats[index].gold < plan.cost {
-            return false;
-        }
-        let bought = self.carry_out_purchase(index, &plan);
-        if self.heed(bought).is_none() {
-            return false;
-        }
-        let seat = &self.seats[index];
+        self.carry_out_purchase(purchase.seat(), purchase.plan())?;
+        let seat = &self.seats[purchase.seat()];
         events.push(Event::Fact {
-            kind: EventKind::ItemBought { slot, item },
+            kind: EventKind::ItemBought {
+                slot: seat.slot,
+                item: purchase.item(),
+            },
             visible_to: EventVisibility::OneTeam(seat.team),
             gold_hidden_from: None,
             source_told_to: EventVisibility::Everyone,
         });
-        true
+        Ok(true)
     }
 
     /// Hands over the parts of a planned purchase and takes the pay for them. When any of it
@@ -2029,15 +2029,18 @@ impl World {
     /// clears any residual inactivity too (Dota's shop exemption).
     /// Source: https://www.dota2.com/700/gameplay/
     pub fn move_item(&mut self, slot: SlotId, unit: Entity, from: usize, to: usize) -> bool {
-        let Some(seat) = self.seats.iter().position(|s| s.slot == slot) else {
-            return false;
-        };
-        if self
-            .swap_refusal(unit, &self.seats[seat], from, to)
-            .is_some()
-        {
-            return false;
-        }
+        self.mark_changed();
+        let item = self
+            .seat(slot)
+            .filter(|seat| self.swap_refusal(unit, seat, from, to).is_none())
+            .and_then(|seat| self.item_ref(unit, seat, from).ok());
+        item.is_some_and(|item| self.swap_item(&item, to))
+    }
+
+    /// [`World::move_item`] of a stack that may go there. `false` when nothing changed: a scroll slot that is full takes no
+    /// more.
+    pub(crate) fn swap_item(&mut self, item: &ItemRef, to: usize) -> bool {
+        let (seat, unit, from) = (item.seat(), item.holder(), item.at());
         self.track_backpack(unit);
         if !in_stash(from) && !in_stash(to) {
             let backpack_mute = if self.at_any_shop(unit)
@@ -2169,40 +2172,35 @@ impl World {
     /// purchase pays back what it cost; anything else pays back
     /// [`rules::SELL_PCT`] of it.
     pub fn sell_item(&mut self, slot: SlotId, unit: Entity, at: usize) -> bool {
-        let Some(seat) = self.seats.iter().position(|s| s.slot == slot) else {
+        self.mark_changed();
+        let sale = self.seat(slot).map(|seat| self.check_sale(unit, seat, at));
+        let Some(Ok(sale)) = sale else {
             return false;
         };
-        let stack = self.stack_at(unit, &self.seats[seat], at);
-        let Ok(held) =
-            dotaoss_core::owned_item(at, self.copied_inventory(unit), stack.map(Into::into), slot)
-        else {
-            return false;
-        };
-        if held.free_charges > 0 || held.rune {
-            return false;
+        let sold = self.carry_out_sale(&sale);
+        self.heed(sold).unwrap_or(false)
+    }
+
+    /// Sells or marks an item its seat may sell. `false` when nothing changed: a scroll in its own slot takes no mark.
+    pub(crate) fn carry_out_sale(&mut self, sale: &Sale) -> Result<bool, Drift> {
+        let item = sale.item();
+        let (seat, unit, at) = (item.seat(), item.holder(), item.at());
+        if !sale.at_shop() && in_town_portal(at) {
+            return Ok(false);
         }
-        if stack.is_some_and(|stack| !self.sale_still_allowed(&stack)) {
-            return false;
+        let gone = Drift::new("the stack to sell left its slot");
+        if !sale.at_shop() {
+            let stack = self.slot_mut(unit, seat, at).ok_or(gone)?;
+            stack.for_sale = !stack.for_sale;
+            return Ok(true);
         }
-        if !in_stash(at) && !self.at_any_shop(unit) {
-            return !in_town_portal(at)
-                && self.slot_mut(unit, seat, at).is_some_and(|stack| {
-                    stack.for_sale = !stack.for_sale;
-                    true
-                });
-        }
-        if stack.is_some_and(|stack| self.seats[seat].unsellable_while_down(&stack)) {
-            return false;
-        }
-        let Some(stack) = self.take_slot(unit, seat, at) else {
-            return false;
-        };
+        let stack = self.take_slot(unit, seat, at).ok_or(gone)?;
         if item_def(stack.id).is_none() {
             self.put_slot(unit, seat, at, Some(stack));
-            return false;
+            return Err(Drift::new("a stack to sell is no item"));
         }
         self.finish_sale_slot(unit, seat, at, stack);
-        true
+        Ok(true)
     }
 
     fn finish_sale_slot(&mut self, unit: Entity, seat: usize, at: usize, stack: ItemStack) {
@@ -2212,69 +2210,6 @@ impl World {
             kept.charges = kept.free_charges;
             kept.for_sale = false;
             self.put_slot(unit, seat, at, Some(kept));
-        }
-    }
-
-    /// Carries out a seat order, cheat, or learning while its hero lies dead.
-    pub(crate) fn take_order_while_down(
-        &mut self,
-        slot: SlotId,
-        order: crate::game::WorldOrder,
-        events: &mut Vec<Event>,
-    ) {
-        use crate::game::{ResolvedOrder, WorldOrder};
-        let hero = self.seat(slot).and_then(|seat| seat.unit);
-        match (order, hero) {
-            (WorldOrder::Unit(ResolvedOrder::Learn { slot: a }), Some(h)) => {
-                self.learn(h, usize::from(a.index()));
-            }
-            (WorldOrder::Unit(ResolvedOrder::LearnTalent { talent }), Some(h)) => {
-                self.learn_talent(h, talent);
-            }
-            (WorldOrder::Unit(ResolvedOrder::LearnAttributeBonus), Some(h)) => {
-                self.learn_attribute_bonus(h);
-            }
-            (WorldOrder::Unit(ResolvedOrder::Buy { item }), _) => {
-                self.buy(slot, item, events);
-            }
-            (WorldOrder::Unit(ResolvedOrder::Swap { from, to }), Some(h)) => {
-                self.move_item(slot, h, usize::from(from.index()), usize::from(to.index()));
-            }
-            (WorldOrder::Unit(ResolvedOrder::Sell { slot: at }), _) => {
-                self.sell_while_down(slot, usize::from(at.index()))
-            }
-            (WorldOrder::Unit(ResolvedOrder::Disassemble { slot: at }), Some(h)) => {
-                self.disassemble_item(slot, h, usize::from(at.index()));
-            }
-            (WorldOrder::Unit(ResolvedOrder::SetCombineLock { slot: at, locked }), Some(h)) => {
-                self.set_combine_lock(slot, h, usize::from(at.index()), locked);
-            }
-            (
-                WorldOrder::Unit(ResolvedOrder::CraftNeutral {
-                    artifact,
-                    enchantment,
-                }),
-                _,
-            ) => {
-                self.craft_neutral(slot, artifact.index(), enchantment.index());
-            }
-            (WorldOrder::Cheat(cheat), _) => self.cheat(slot, None, *cheat, events),
-            _ => {}
-        }
-    }
-
-    fn sell_while_down(&mut self, slot: SlotId, at: usize) {
-        let Some(seat) = self.seats.iter().position(|s| s.slot == slot) else {
-            return;
-        };
-        let (Ok(at), Some(hero)) = (
-            self.sale_while_down(&self.seats[seat], at),
-            self.seats[seat].unit,
-        ) else {
-            return;
-        };
-        if let Some(stack) = self.take_slot(hero, seat, at) {
-            self.finish_sale_slot(hero, seat, at, stack);
         }
     }
 
@@ -2636,6 +2571,7 @@ impl World {
     /// goes past its own cap. A point into a slot that shares its level with
     /// others (the razes) levels every slot of the group at once.
     pub fn learn(&mut self, entity: Entity, slot: usize) -> bool {
+        self.mark_changed();
         if !self.may_learn_directly(entity) {
             return false;
         }
@@ -2657,19 +2593,31 @@ impl World {
     /// Takes a talent of an entity's tree, when [`World::can_learn_talent`]
     /// allows it.
     pub fn learn_talent(&mut self, entity: Entity, slot: dotaoss_proto::TalentSlot) -> bool {
-        if self.is_spirit_bear(entity) {
-            return self.learn_bear_talent(entity, slot);
-        }
+        self.mark_changed();
         if !self.can_learn_talent(entity, slot) {
             return false;
         }
-        let Some(book) = self.abilities.get_mut(entity) else {
-            return false;
-        };
-        let Some(talents) = book.talents.with(slot) else {
-            return false;
-        };
-        book.talents = talents;
+        let taken = self.take_talent(entity, slot);
+        self.heed(taken).is_some()
+    }
+
+    /// Takes a talent that can be learned.
+    pub(crate) fn take_talent(
+        &mut self,
+        entity: Entity,
+        slot: dotaoss_proto::TalentSlot,
+    ) -> Result<(), Drift> {
+        if self.is_spirit_bear(entity) {
+            return self.take_bear_talent(entity, slot);
+        }
+        let book = self
+            .abilities
+            .get_mut(entity)
+            .ok_or(Drift::new("a unit that learns a talent has no book"))?;
+        book.talents = book
+            .talents
+            .with(slot)
+            .ok_or(Drift::new("a talent to learn is on no tree"))?;
         if self.drafted_kits.enabled
             && let Some(hero) = self.hero.get(entity).copied()
         {
@@ -2707,7 +2655,7 @@ impl World {
                 self.ensure_stats(familiar);
             }
         }
-        true
+        Ok(())
     }
 
     /// Whether a talent could be taken right now: the entity's tree has it,
@@ -2737,6 +2685,7 @@ impl World {
     /// Spends a skill point on an entity's Attribute Bonus, when
     /// [`World::can_learn_attribute_bonus`] allows it.
     pub fn learn_attribute_bonus(&mut self, entity: Entity) -> bool {
+        self.mark_changed();
         if !self.may_learn_directly(entity) {
             return false;
         }

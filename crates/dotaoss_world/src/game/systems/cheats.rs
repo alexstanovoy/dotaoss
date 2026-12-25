@@ -32,9 +32,24 @@ impl World {
         if self.check_cheat(slot, unit, &cheat).is_err() {
             return;
         }
-        let Some(giver) = self.seats.iter().position(|seat| seat.slot == slot) else {
-            return;
-        };
+        self.mark_changed();
+        let done = self.apply_cheat(slot, unit, cheat, events);
+        self.heed(done);
+    }
+
+    /// [`World::cheat`] when it was checked.
+    pub(crate) fn apply_cheat(
+        &mut self,
+        slot: SlotId,
+        unit: Option<Entity>,
+        cheat: Cheat,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Drift> {
+        let giver = self
+            .seats
+            .iter()
+            .position(|seat| seat.slot == slot)
+            .ok_or(Drift::new("a cheat is of no seat of the match"))?;
         // What works through a hero works through the one the cheat is aimed at: the giver's
         // own when unnamed, or the named hero's seat; a named non-hero never falls back to giver.
         let hero_seat = match unit {
@@ -437,6 +452,7 @@ impl World {
                 }
             }
         }
+        Ok(())
     }
 
     fn cheat_put_modifier(

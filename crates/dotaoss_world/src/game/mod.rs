@@ -68,6 +68,9 @@ pub(crate) use stat_overlays::{StatOverlay, in_batch};
 pub use state::*;
 pub use stretch::*;
 pub use systems::*;
+pub(crate) use systems::{
+    BearShardPurchase, BuybackPermit, CraftPermit, GlyphPermit, ScanPermit, StashedItem,
+};
 pub use vision::*;
 pub use world::*;
 

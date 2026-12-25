@@ -12,7 +12,7 @@ use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    AbilityBook, AbilityState, CastCx, CastResult, CooldownAdjust, HudSlots, InvokerState,
+    AbilityBook, AbilityState, CastCx, CastResult, CooldownAdjust, Drift, HudSlots, InvokerState,
     MAX_ORB_RINGS, OrbRing, SlotProvenance, World, plain,
 };
 
@@ -363,15 +363,15 @@ impl World {
         Ok(option)
     }
 
-    /// Chooses `unit`'s numbered Scepter or Shard option for good, as its upgrade panel does.
+    /// Chooses `unit`'s numbered Scepter or Shard option for good, as its upgrade panel does: one
+    /// [`World::upgrade_choice_refusal`] allows.
     pub(crate) fn choose_upgrade(
         &mut self,
         unit: Entity,
         upgrade: UpgradeKind,
         option: NonZeroU8,
-    ) -> Result<(), RejectReason> {
+    ) -> Result<(), Drift> {
         use crate::game::{MAX_UPGRADE_CHOICES, UpgradeChoice};
-        let option = self.upgrade_choice_refusal(unit, upgrade, option)?;
         let choices = &mut self.invoker.choices;
         let at = match choices.iter().position(|choice| choice.owner == unit) {
             Some(at) => at,
@@ -383,7 +383,7 @@ impl World {
                 });
                 choices.len() - 1
             }
-            None => return Err(RejectReason::NoUpgradeToChoose),
+            None => return Err(Drift::new("there is no room for another upgrade chosen")),
         };
         match upgrade {
             UpgradeKind::Scepter => choices[at].scepter = option.get(),

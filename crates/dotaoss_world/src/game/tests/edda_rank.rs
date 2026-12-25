@@ -203,7 +203,9 @@ fn targets(fx: &HeroTestFixture, creeps: [Entity; 2]) -> Vec<Target> {
 fn play(hero: HeroId, raised: usize) {
     let mut fx = holds_edda(hero);
     // Not by order, which names a button: an ability may have one only while another is at work.
-    fx.world.consume_edda(fx.hero, raised);
+    let permit = fx.world.edda_permit(fx.hero, raised);
+    let consumed = fx.world.consume_edda(permit.expect("an Edda to consume"));
+    assert_eq!(consumed, Ok(()));
     let book = fx.world.abilities.get(fx.hero).expect("a book");
     assert!(book.edda_skill.is_some());
     let book = fx.world.abilities.get_mut(fx.hero).expect("a book");

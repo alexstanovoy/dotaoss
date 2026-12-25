@@ -4,39 +4,54 @@
 use dotaoss_core::{buyback_cost, buyback_refusal, rules};
 use dotaoss_proto::{BuybackView, EventKind, RejectReason, SlotId};
 
-use crate::game::{Event, EventVisibility, Seat, World};
+use crate::game::{Drift, Event, EventVisibility, Seat, World};
+
+/// The leave a seat has to buy its hero back now, and what it pays. Only [`World::buyback_permit`] gives one.
+#[derive(Debug)]
+pub(crate) struct BuybackPermit {
+    /// The place of the seat in the match.
+    seat: usize,
+    cost: i32,
+}
 
 impl World {
     /// Whether a seat may buy its hero back now.
     pub fn check_buyback(&self, slot: SlotId) -> Result<(), RejectReason> {
-        let seat = self.seat(slot).ok_or(RejectReason::HeroDead)?;
+        self.buyback_permit(slot).map(drop)
+    }
+
+    pub(crate) fn buyback_permit(&self, slot: SlotId) -> Result<BuybackPermit, RejectReason> {
+        let (index, seat) = self
+            .seats
+            .iter()
+            .enumerate()
+            .find(|(_, seat)| seat.slot == slot)
+            .ok_or(RejectReason::HeroDead)?;
+        let cost = self.buyback_cost_of(seat);
         buyback_refusal(
             seat.dead(),
             seat.gold,
-            self.buyback_cost_of(seat),
+            cost,
             self.tick,
             seat.buyback.ready_at,
             seat.reincarnating_at.is_some() || self.has_ceaseless_dirge_pending(seat),
-        )
+        )?;
+        Ok(BuybackPermit { seat: index, cost })
     }
 
-    /// Buys a seat's hero back, if it may: the seat pays, the hero stands up
+    /// Buys a seat's hero back: the seat pays, the hero stands up
     /// where a respawn stands it (its fountain, or where it fell on a map that
     /// raises heroes so), the cooldown starts and the hero's next death owes
     /// its penalty. Everyone is told.
-    pub(crate) fn buy_back(&mut self, slot: SlotId, events: &mut Vec<Event>) {
-        if self.check_buyback(slot).is_err() {
-            return;
-        }
-        let Some(index) = self.seats.iter().position(|seat| seat.slot == slot) else {
-            return;
-        };
-        let cost = self.buyback_cost_of(&self.seats[index]);
+    pub(crate) fn buy_back(
+        &mut self,
+        permit: BuybackPermit,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Drift> {
+        let BuybackPermit { seat: index, cost } = permit;
         let now = self.tick;
-        let paid = self.seats[index].spend_gold(cost);
-        if self.heed(paid).is_none() {
-            return;
-        }
+        let slot = self.seats[index].slot;
+        self.seats[index].spend_gold(cost)?;
         self.respawn(index);
         let ledger = &mut self.seats[index].buyback;
         ledger.ready_at = now + rules::BUYBACK_COOLDOWN_TICKS;
@@ -48,6 +63,7 @@ impl World {
             gold_hidden_from: None,
             source_told_to: EventVisibility::Everyone,
         });
+        Ok(())
     }
 
     /// What a buyback costs a seat now.
