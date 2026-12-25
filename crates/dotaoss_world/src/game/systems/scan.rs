@@ -14,7 +14,7 @@ use dotaoss_proto::{RadarView, RejectReason, ScanView, SlotId, Team, Ticks, Vec2
 use crate::game::{Radar, ScanSide, World};
 
 /// The leave a seat's side has to scan now: its ledger once a charge is spent on it, and the free place of the radar to
-/// come. Only [`World::scan_permit`] gives one.
+/// come. Only [`ScanPermit::of`] gives one.
 #[must_use = "a permit changes nothing until it is used"]
 #[derive(Debug)]
 pub(crate) struct ScanPermit {
@@ -22,6 +22,39 @@ pub(crate) struct ScanPermit {
     team: Team,
     spent: ScanLedger,
     place: usize,
+}
+
+impl ScanPermit {
+    /// The leave of `team`, whose Scan is at `index`: `held` is what the match carries of it, if anything, and `ledger` is
+    /// what it holds at `clock`.
+    pub(crate) fn of(
+        index: usize,
+        team: Team,
+        held: Option<&ScanSide>,
+        ledger: ScanLedger,
+        clock: u32,
+    ) -> Result<Self, RejectReason> {
+        let mut spent = ledger;
+        if !spent.spend(clock) {
+            return Err(RejectReason::NoScanCharge);
+        }
+        let place = held
+            .map_or(Some(0), |held| held.radars.iter().position(Option::is_none))
+            .ok_or(RejectReason::NoScanCharge)?;
+        Ok(Self {
+            index,
+            team,
+            spent,
+            place,
+        })
+    }
+
+    /// Spends the charge and sets `radar` up in its place, in the Scan of the side the permit is for.
+    pub(crate) fn set_up(self, side: &mut Option<ScanSide>, radar: Radar) {
+        let held = side.get_or_insert(ScanSide::new(self.spent));
+        held.ledger = self.spent;
+        held.radars[self.place] = Some(radar);
+    }
 }
 
 impl World {
@@ -56,40 +89,26 @@ impl World {
     pub(crate) fn scan_permit(&self, slot: SlotId) -> Result<ScanPermit, RejectReason> {
         let seat = self.seat(slot).ok_or(RejectReason::HeroDead)?;
         let index = side_index(seat.team).ok_or(RejectReason::NotYourUnit)?;
-        let mut spent = self.scan_ledger(index);
-        if !spent.spend(self.clock()) {
-            return Err(RejectReason::NoScanCharge);
-        }
-        let place = self.scans.0[index]
-            .as_ref()
-            .map_or(Some(0), |held| held.radars.iter().position(Option::is_none))
-            .ok_or(RejectReason::NoScanCharge)?;
-        Ok(ScanPermit {
+        ScanPermit::of(
             index,
-            team: seat.team,
-            spent,
-            place,
-        })
+            seat.team,
+            self.scans.0[index].as_ref(),
+            self.scan_ledger(index),
+            self.clock(),
+        )
     }
 
     /// Uses the Scan of the side it is permitted to at a point: spends the charge and sets a
     /// radar there that looks once at once.
     pub(crate) fn use_scan(&mut self, permit: ScanPermit, at: Vec2) {
-        let ScanPermit {
-            index,
-            team,
-            spent,
-            place,
-        } = permit;
         let radar = Radar {
             at,
             ticks_left: rules::SCAN_DURATION_TICKS,
             next_look: rules::SCAN_LOOK_TICKS,
-            found: self.enemy_hero_within(team, at, rules::units(rules::SCAN_RADIUS)),
+            found: self.enemy_hero_within(permit.team, at, rules::units(rules::SCAN_RADIUS)),
         };
-        let held = self.scans.0[index].get_or_insert(ScanSide::new(spent));
-        held.ledger = spent;
-        held.radars[place] = Some(radar);
+        let index = permit.index;
+        permit.set_up(&mut self.scans.0[index], radar);
     }
 
     /// Lets the charges arrive that are due, lets every radar that has run out go, and has the
