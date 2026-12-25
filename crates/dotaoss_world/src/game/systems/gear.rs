@@ -2577,22 +2577,33 @@ impl World {
     /// others (the razes) levels every slot of the group at once.
     pub fn learn(&mut self, entity: Entity, slot: usize) -> bool {
         self.mark_changed();
-        if !self.may_learn_directly(entity) {
+        if !self.can_learn(entity, slot) {
             return false;
         }
-        let hero_level = self.level.get(entity).map_or(1, |level| level.0);
-        let Some(book) = self.abilities.get_mut(entity) else {
-            return false;
-        };
-        if !book.can_raise(slot, hero_level) {
-            return false;
-        }
-        let Some(learned) = book.raise_slot(slot) else {
-            return false;
-        };
+        let learned = self.apply_learn(entity, slot);
+        self.heed(learned).is_some()
+    }
+
+    /// Puts a point into a slot that can take one ([`World::can_learn`]).
+    pub(crate) fn apply_learn(&mut self, entity: Entity, slot: usize) -> Result<(), Drift> {
+        let learned = self
+            .abilities
+            .get_mut(entity)
+            .and_then(|book| book.raise_slot(slot))
+            .ok_or(Drift::new("an ability to learn left its slot"))?;
         self.sync_shard_abilities();
         self.after_learning(entity, learned);
-        true
+        Ok(())
+    }
+
+    /// Whether an entity could put a point into one slot of its book right now, standing or dead.
+    pub(crate) fn can_learn(&self, entity: Entity, slot: usize) -> bool {
+        let hero_level = self.level.get(entity).map_or(1, |level| level.0);
+        self.may_learn_directly(entity)
+            && self
+                .abilities
+                .get(entity)
+                .is_some_and(|book| book.can_raise(slot, hero_level))
     }
 
     /// Takes a talent of an entity's tree, when [`World::can_learn_talent`]
@@ -2691,13 +2702,20 @@ impl World {
     /// [`World::can_learn_attribute_bonus`] allows it.
     pub fn learn_attribute_bonus(&mut self, entity: Entity) -> bool {
         self.mark_changed();
-        if !self.may_learn_directly(entity) {
+        if !self.can_learn_attribute_bonus(entity) {
             return false;
         }
-        let hero_level = self.level.get(entity).map_or(0, |level| level.0);
-        self.abilities
-            .get_mut(entity)
-            .is_some_and(|book| book.learn_attribute_bonus(hero_level))
+        let learned = self.apply_learn_attribute_bonus(entity);
+        self.heed(learned).is_some()
+    }
+
+    /// Spends a skill point on an Attribute Bonus that can take one ([`World::can_learn_attribute_bonus`]).
+    pub(crate) fn apply_learn_attribute_bonus(&mut self, entity: Entity) -> Result<(), Drift> {
+        let book = self.abilities.get_mut(entity).ok_or(Drift::new(
+            "a unit that learns its Attribute Bonus has no book",
+        ))?;
+        book.raise_attribute_bonus();
+        Ok(())
     }
 
     /// Whether a skill point could go into an entity's Attribute Bonus

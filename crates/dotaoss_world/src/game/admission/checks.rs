@@ -539,9 +539,7 @@ impl World {
         if dotaoss_core::ability_def(held.id).is_none_or(|def| def.hidden && !explicit) {
             return Err(RejectReason::EmptySlot);
         }
-        let level = self.level.get(unit).map_or(1, |level| level.0);
-        let can_learn = self.may_learn_directly(unit) && book.can_raise(index, level);
-        dotaoss_core::learning_refusal(can_learn)?;
+        dotaoss_core::learning_refusal(self.can_learn(unit, index))?;
         Ok(AbilityRef { owner: unit, slot })
     }
 
@@ -1127,11 +1125,7 @@ impl World {
             }
             ResolvedOrder::Learn { slot } => {
                 let owner = hero?;
-                dotaoss_core::learning_refusal(
-                    self.abilities
-                        .get(owner)
-                        .is_some_and(|book| book.can_raise(usize::from(slot.index()), seat.level)),
-                )?;
+                dotaoss_core::learning_refusal(self.can_learn(owner, usize::from(slot.index())))?;
                 Ok(Deed::Learn(AbilityRef { owner, slot }))
             }
             ResolvedOrder::LearnTalent { talent } => self.check_talent(hero?, talent),

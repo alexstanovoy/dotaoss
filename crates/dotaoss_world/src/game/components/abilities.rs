@@ -813,11 +813,16 @@ impl AbilityBook {
 
     /// Spends a point on the Attribute Bonus when it could take one.
     pub fn learn_attribute_bonus(&mut self, hero_level: u8) -> bool {
-        if !self.can_learn_attribute_bonus(hero_level) {
-            return false;
+        let learns = self.can_learn_attribute_bonus(hero_level);
+        if learns {
+            self.raise_attribute_bonus();
         }
+        learns
+    }
+
+    /// Raises the Attribute Bonus a level.
+    pub(crate) fn raise_attribute_bonus(&mut self) {
         self.attribute_bonus += 1;
-        true
     }
 
     /// Spends the point of a level up on the Attribute Bonus by itself when

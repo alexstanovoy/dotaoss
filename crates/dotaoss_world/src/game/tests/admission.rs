@@ -476,6 +476,24 @@ fn an_upgrade_chosen_when_every_place_is_taken_is_refused_and_no_drift() {
     assert_eq!(world.invoker.choices.len(), MAX_UPGRADE_CHOICES);
 }
 
+#[test]
+fn a_fallen_hero_learns_by_the_level_of_its_body_as_a_standing_one_does() {
+    let (mut world, hero) = match_hero();
+    let learn = |slot| {
+        let slot = as_book_slot(slot);
+        unit_order(1, Order::Learn { slot })
+    };
+    let open = |world: &World| [0, 3].map(|slot| world.check_alone(&learn(slot)).is_ok());
+    let standing = open(&world);
+    world.lay_hero_down(0, 100);
+    assert_eq!(open(&world), standing);
+    assert!(world.learn(hero, 0), "the one point it has");
+    // The seat's record of the level is no point to spend.
+    world.seats[0].level = 30;
+    let refused = world.check_alone(&learn(3)).map(drop);
+    assert_eq!(refused, Err(RejectReason::CannotLearn));
+}
+
 // ----------------------------------------------------------------------------------------------------- what cannot be forged
 
 /// Fails to compile when a type is `Clone`: the name below would then mean two things.
@@ -503,7 +521,7 @@ const _: () = assert!(core::mem::size_of::<Revalidated<'_>>() <= 256);
 
 /// What may be called only where it says. The compiler holds most of it, by the visibility of these; this holds it against a
 /// change of that.
-const CALLED_FROM: [(&str, &[&str]); 40] = [
+const CALLED_FROM: [(&str, &[&str]); 42] = [
     // The door.
     ("admit", &["components/modifiers.rs", "match_world.rs"]),
     ("admit_queued", &["systems/queue.rs"]),
@@ -551,6 +569,11 @@ const CALLED_FROM: [(&str, &[&str]); 40] = [
     ("toggle_auto_cast", &["admission/apply.rs"]),
     ("choose_upgrade", &["admission/apply.rs"]),
     ("consume_edda", &["admission/apply.rs"]),
+    ("apply_learn", &["admission/apply.rs", "systems/gear.rs"]),
+    (
+        "apply_learn_attribute_bonus",
+        &["admission/apply.rs", "systems/gear.rs"],
+    ),
     ("take_talent", &["admission/apply.rs", "systems/gear.rs"]),
     ("take_bear_talent", &["systems/gear.rs"]),
     // A Ward Dispenser's stack has a method of this name, which the world's calls.

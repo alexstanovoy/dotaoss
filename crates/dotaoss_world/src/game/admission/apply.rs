@@ -104,17 +104,9 @@ impl World {
 
     fn apply_deed(&mut self, deed: Deed, events: &mut Vec<Event>) -> Result<(), Drift> {
         match deed {
-            Deed::Learn(ability) => self
-                .learn(ability.owner(), ability.index())
-                .then_some(())
-                .ok_or(Drift::new(
-                    "a point into an ability that could take one was not spent",
-                )),
+            Deed::Learn(ability) => self.apply_learn(ability.owner(), ability.index()),
             Deed::LearnTalent { body, talent } => self.take_talent(body.entity(), talent),
-            Deed::LearnAttributeBonus(body) => self
-                .learn_attribute_bonus(body.entity())
-                .then_some(())
-                .ok_or(Drift::new("a point into the Attribute Bonus was not spent")),
+            Deed::LearnAttributeBonus(body) => self.apply_learn_attribute_bonus(body.entity()),
             Deed::ChooseUpgrade {
                 body,
                 upgrade,
