@@ -5,7 +5,7 @@ use super::data::{
     RATTLETRAP_OVERCLOCKING_V as OVERCLOCKING, RATTLETRAP_ROCKET_FLARE_V as ROCKET_FLARE,
 };
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp, stat_points};
 
 effect_forms! {
     /// The Jetpack's flight, on its own or while Overclocking is on, which lends it its own speed.
@@ -18,8 +18,9 @@ effect_forms! {
 /// The armor every Chainmail eaten gives (the laying's stacks).
 pub fn armor_power_chainmail(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        armor_tenths: (laying.int(&ARMOR_POWER.armor_per_chainmail) * i32::from(laying.stacks) * 10)
-            as i16,
+        armor_tenths: stat_points(
+            laying.stacked(laying.int(&ARMOR_POWER.armor_per_chainmail) * 10),
+        ),
         ..StatDelta::ZERO
     })
 }

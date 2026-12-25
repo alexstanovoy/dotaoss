@@ -5,7 +5,7 @@ use super::data::{
     LARGO_FROGSTOMP_V as FROGSTOMP, LARGO_SONG_DOUBLE_TIME_V as DOUBLE_TIME,
     LARGO_SONG_FIGHT_SONG_V as FIGHT_SONG,
 };
-use crate::{EffectStat, Laying, StatDelta, percent_to_bp, tenths_to_hundredths};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp, stat_points, tenths_to_hundredths};
 
 /// The health regeneration Catchy Lick's dispel gives Largo.
 pub fn catchy_lick_buff(laying: &Laying<'_>) -> EffectStat {
@@ -41,7 +41,7 @@ pub fn groovin_ally_armor(laying: &Laying<'_>) -> EffectStat {
     let armor = laying.int(&AMPHIBIAN_RHAPSODY.armor_per_stack);
     let share = laying.int(&AMPHIBIAN_RHAPSODY.armor_ally_pct);
     EffectStat::of(StatDelta {
-        armor_tenths: (armor * i32::from(laying.stacks) * 10 * share / 100) as i16,
+        armor_tenths: stat_points(laying.stacked(armor * 10 * share) / 100),
         ..StatDelta::ZERO
     })
 }

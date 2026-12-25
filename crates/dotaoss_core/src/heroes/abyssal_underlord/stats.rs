@@ -4,7 +4,7 @@ use super::data::{
     ABYSSAL_UNDERLORD_ATROPHY_AURA_V as ATROPHY_AURA,
     ABYSSAL_UNDERLORD_PIT_OF_MALICE_V as PIT_OF_MALICE, ABYSSAL_UNDERLORD_RAID_BOSS_V as RAID_BOSS,
 };
-use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp, stat_points};
 
 /// Pit of Malice's slow.
 pub fn pit_of_malice_slow(laying: &Laying<'_>) -> EffectStat {
@@ -32,9 +32,9 @@ pub fn atrophy_aura_damage(laying: &Laying<'_>) -> EffectStat {
 
 /// Raid Boss's haste: Dark Portal's raids count as its multiplier of stacks.
 pub fn raid_boss_buff(laying: &Laying<'_>) -> EffectStat {
-    let milli = i64::from(laying.value(&RAID_BOSS.bonus_ms).0);
+    let pct = laying.stacked(laying.value(&RAID_BOSS.bonus_ms).0) / 1000;
     EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp((milli * i64::from(laying.stacks) / 1000) as i16),
+        move_speed_bp: percent_to_bp(stat_points(pct)),
         ..StatDelta::ZERO
     })
 }

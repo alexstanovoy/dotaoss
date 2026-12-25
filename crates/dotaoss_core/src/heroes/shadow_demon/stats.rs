@@ -1,7 +1,8 @@
 //! What Shadow Demon's effects do to stats.
 
 use super::data::{SHADOW_DEMON_DEMONIC_PURGE_V as DEMONIC_PURGE, SHADOW_DEMON_MENACE_V as MENACE};
-use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
+use crate::effect_stat::share;
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp, stat_points};
 
 /// The slow of Demonic Purge, which eases from its most to its least over the purge. It takes
 /// the two numbers the purge kept (its most, then its least) and the age of the purge; at no age
@@ -12,10 +13,10 @@ pub fn purge_slow(laying: &Laying<'_>) -> EffectStat {
     let (elapsed, lifetime) = laying.age;
     let slow = match lifetime {
         0 => most,
-        _ => least + (most - least) * lifetime.saturating_sub(elapsed) as i32 / lifetime as i32,
+        _ => least + share(most - least, lifetime.saturating_sub(elapsed), lifetime),
     };
     EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(-(slow as i16)),
+        move_speed_bp: percent_to_bp(stat_points(-slow)),
         ..StatDelta::ZERO
     })
 }
@@ -24,7 +25,7 @@ pub fn purge_slow(laying: &Laying<'_>) -> EffectStat {
 pub fn menace(laying: &Laying<'_>) -> EffectStat {
     let per_stack = laying.value(&MENACE.stack).0 / 10;
     EffectStat::of(StatDelta {
-        incoming_damage_bp: per_stack.saturating_mul(i32::from(laying.stacks)),
+        incoming_damage_bp: laying.stacked(per_stack),
         ..StatDelta::ZERO
     })
 }

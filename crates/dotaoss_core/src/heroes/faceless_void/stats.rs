@@ -3,27 +3,23 @@
 use super::data::{
     FACELESS_VOID_CHRONOSPHERE_V as CHRONOSPHERE, FACELESS_VOID_TIME_DILATION_V as TIME_DILATION,
 };
-use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
+use crate::effect_stat::share;
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp, stat_points};
 
 /// The Shard's Time Dilation haste on Faceless Void: move and attack speed for each cooldown it
 /// froze (the laying's stacks), fading to nothing over its lifetime. It keeps its move and
 /// attack speed at their most.
 pub fn time_dilation_selfbuff(laying: &Laying<'_>) -> EffectStat {
-    let stacks = i32::from(laying.stacks);
     let most = |at, value| {
-        laying
-            .kept(at)
-            .unwrap_or_else(|| (laying.int(value) * stacks).min(i32::from(i16::MAX))) as i16
+        let kept = laying.kept(at);
+        kept.unwrap_or_else(|| laying.stacked(laying.int(value)))
     };
     let move_speed_pct = most(0, &TIME_DILATION.self_movespeed_tooltip);
     let attack_speed = most(1, &TIME_DILATION.self_attackspeed_tooltip);
     let (elapsed, lifetime) = laying.age;
-    let fade = |value: i16| {
-        if lifetime == 0 {
-            return value;
-        }
-        let left = lifetime.saturating_sub(elapsed) as i32;
-        (i32::from(value) * left / lifetime as i32) as i16
+    let fade = |value| match lifetime {
+        0 => stat_points(value),
+        _ => stat_points(share(value, lifetime.saturating_sub(elapsed), lifetime)),
     };
     EffectStat::of(StatDelta {
         move_speed_bp: percent_to_bp(fade(move_speed_pct)),
@@ -50,11 +46,13 @@ pub fn chronosphere_selfbuff(laying: &Laying<'_>) -> EffectStat {
 /// per cooldown its cast kept (move and attack speed, in that order), else the script's, for
 /// each ability of the enemy on cooldown, and one (the stacks).
 pub fn time_dilation_slow(laying: &Laying<'_>) -> EffectStat {
-    let stacks = i32::from(laying.stacks);
-    let per = |at, value| laying.kept(at).unwrap_or_else(|| laying.int(value).max(0));
+    let slow = |at, value| {
+        let each = laying.kept(at).unwrap_or_else(|| laying.int(value).max(0));
+        stat_points(-laying.stacked(each))
+    };
     EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(-((per(0, &TIME_DILATION.slow) * stacks) as i16)),
-        attack_speed: -((per(1, &TIME_DILATION.attack_slow) * stacks) as i16),
+        move_speed_bp: percent_to_bp(slow(0, &TIME_DILATION.slow)),
+        attack_speed: slow(1, &TIME_DILATION.attack_slow),
         ..StatDelta::ZERO
     })
 }

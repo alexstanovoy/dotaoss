@@ -12,7 +12,7 @@ use dotaoss_proto::{Attribute, Attributes, EffectId, Fixed, ItemId};
 
 use crate::{
     Buff, Dec, ItemDef, Lv, NeutralAbility, Stat, StatDelta, effect_def, fixed, item_def,
-    percent_to_bp,
+    percent_to_bp, stat_points,
 };
 
 /// How one effect changes the stats of one wearer.
@@ -68,14 +68,14 @@ impl EffectStat {
         let get = |stat| buff.get(stat, 1);
         Self {
             delta: StatDelta {
-                armor_tenths: (get(Stat::Armor) * 10) as i16,
-                attack_speed: get(Stat::AttackSpeed) as i16,
-                attack_range: get(Stat::AttackRange) as i16,
-                move_speed: get(Stat::MoveFlat) as i16,
-                move_speed_bp: percent_to_bp(get(Stat::MovePct) as i16),
+                armor_tenths: stat_points(get(Stat::Armor).saturating_mul(10)),
+                attack_speed: stat_points(get(Stat::AttackSpeed)),
+                attack_range: stat_points(get(Stat::AttackRange)),
+                move_speed: stat_points(get(Stat::MoveFlat)),
+                move_speed_bp: percent_to_bp(stat_points(get(Stat::MovePct))),
                 ..StatDelta::ZERO
             },
-            slow_resist_bp: get(Stat::SlowResistPct) * 100,
+            slow_resist_bp: get(Stat::SlowResistPct).saturating_mul(100),
             ..Self::ZERO
         }
     }
@@ -352,13 +352,9 @@ impl<'a> Laying<'a> {
     /// lifetime is gone and then falls to nothing over the rest. Unshaped where the effect's age
     /// is not given.
     pub fn fade_after_half(&self, percent: Fixed) -> Fixed {
-        match self.left() {
-            Some(left) => {
-                let lifetime = self.age.1.max(1);
-                percent.mul_ratio(left.saturating_mul(2).min(lifetime) as i32, lifetime as i32)
-            }
-            None => percent,
-        }
+        self.left().map_or(percent, |left| {
+            faded(percent, left.saturating_mul(2), self.age.1)
+        })
     }
 
     /// The same laying in its `form`.
@@ -374,6 +370,11 @@ impl<'a> Laying<'a> {
     /// it names none of them.
     pub fn form<F: EffectForm>(&self) -> F {
         F::of(self.form).unwrap_or_default()
+    }
+
+    /// `each` for every stack the laying holds.
+    pub fn stacked(&self, each: i32) -> i32 {
+        each.saturating_mul(i32::from(self.stacks))
     }
 
     /// The caster's `value` at the laying's rank.
@@ -430,6 +431,12 @@ macro_rules! effect_forms {
     };
 }
 pub(crate) use effect_forms;
+
+/// The share of `value` that `part` ticks are of a `whole`, cut toward zero: all of it once the
+/// whole is over, nothing of no time at all.
+pub(crate) fn share(value: i32, part: u32, whole: u32) -> i32 {
+    (i64::from(value) * i64::from(part.min(whole)) / i64::from(whole.max(1))) as i32
+}
 
 /// `value` when `left` ticks remain of a span that falls to nothing over its last `over` ticks:
 /// whole while more than `over` remain, then in proportion.
@@ -508,9 +515,12 @@ pub fn own_agility_share(effect: EffectId) -> Option<fn(&Laying<'_>, Fixed) -> F
 
 #[cfg(test)]
 mod tests {
-    use dotaoss_proto::Fixed;
+    use dotaoss_proto::{Attribute, Attributes, EffectId, Fixed};
 
-    use super::{Laying, faded};
+    use super::{
+        EffectSource, EffectStat, Laying, effect_source, effect_stat, faded, script_value,
+    };
+    use crate::{Buff, Dec, Lv, Stat, effect_def, percent_to_bp};
 
     fn laid_at(elapsed: u32, lifetime: u32) -> Laying<'static> {
         Laying::unbonused(0).with_age(elapsed, lifetime)
@@ -583,6 +593,178 @@ mod tests {
             Some(EffectSource::Neutral(NeutralAbility::IceArmor))
         );
         assert_eq!(effect_source(EffectId::EARTHSHOCK_SLOW), None);
+    }
+
+    /// Every whole number an effect changes, by the name of its field.
+    fn numbers(stat: &EffectStat) -> [(&'static str, i64); 33] {
+        let delta = &stat.delta;
+        [
+            ("move_speed", delta.move_speed.into()),
+            ("move_speed_bp", delta.move_speed_bp.into()),
+            ("attack_speed", delta.attack_speed.into()),
+            ("damage", delta.damage.into()),
+            ("damage_bp", delta.damage_bp.into()),
+            ("armor_tenths", delta.armor_tenths.into()),
+            ("magic_resist_pct", delta.magic_resist_pct.into()),
+            ("status_resist_pct", delta.status_resist_pct.into()),
+            ("spell_amp_pct", delta.spell_amp_pct.into()),
+            ("evasion_pct", delta.evasion_pct.into()),
+            ("hp_regen_hundredths", delta.hp_regen_hundredths.into()),
+            ("hp_regen_pct", delta.hp_regen_pct.into()),
+            ("mana_regen_hundredths", delta.mana_regen_hundredths.into()),
+            ("attack_range", delta.attack_range.into()),
+            ("cast_range", delta.cast_range.into()),
+            ("str_tenths", delta.str_tenths.into()),
+            ("agi_tenths", delta.agi_tenths.into()),
+            ("int_tenths", delta.int_tenths.into()),
+            ("incoming_damage_bp", delta.incoming_damage_bp.into()),
+            ("outgoing_damage_pct", delta.outgoing_damage_pct.into()),
+            ("heal_amp_pct", delta.heal_amp_pct.into()),
+            ("outgoing_heal_amp_pct", delta.outgoing_heal_amp_pct.into()),
+            ("hp_regen_amp_pct", delta.hp_regen_amp_pct.into()),
+            ("total_armor_pct", delta.total_armor_pct.into()),
+            ("fine attack_speed", stat.attack_speed.raw.into()),
+            ("fine agility", stat.agility.raw.into()),
+            ("fine hp_regen", stat.hp_regen.raw.into()),
+            ("pace", stat.pace.raw.into()),
+            ("fine armor", stat.armor.raw.into()),
+            ("fine strength", stat.strength.raw.into()),
+            ("slow_resist_bp", stat.slow_resist_bp.into()),
+            ("restoration_cut_bp", stat.restoration_cut_bp.into()),
+            ("magic_resist_bp", stat.magic_resist_bp.into()),
+        ]
+    }
+
+    /// Every value a bonus gives, had by a caster holding them all.
+    fn bonused(value: &Lv, rank: usize) -> Dec {
+        match script_value(value, rank) {
+            Dec(0) => Dec(10_000),
+            held => held,
+        }
+    }
+
+    /// Every effect with a table, laid by what lays it.
+    fn tabled_effects() -> impl Iterator<Item = (EffectId, Laying<'static>)> {
+        let ids = (0..=u16::MAX).map(EffectId);
+        let tabled = ids.filter(|id| effect_def(*id).is_some_and(|row| row.stat.is_some()));
+        tabled.map(|id| {
+            let laying = Laying::new(0, &bonused);
+            let laying = match effect_source(id) {
+                Some(EffectSource::Item(item)) => laying.with_item(item, 1, 1),
+                Some(EffectSource::Neutral(ability)) => laying.with_neutral(ability, 1),
+                None => laying,
+            };
+            (id, laying)
+        })
+    }
+
+    /// `laying` on a wearer whose every number is at the end of what can be told.
+    fn on_extreme_wearer(laying: Laying<'static>, whole: i32, number: Fixed) -> Laying<'static> {
+        let attributes = Attributes {
+            strength: number,
+            agility: number,
+            intelligence: number,
+        };
+        laying
+            .with_caster_level(whole.clamp(0, 255))
+            .with_caster_agility(whole)
+            .with_wearer_mana(number, number)
+            .with_wearer_strength(whole)
+            .with_wearer_health(number)
+            .with_wearer_attributes(attributes, Some(Attribute::Strength))
+            .with_wearer_base_agility(number)
+            .with_wearer_armor(number)
+    }
+
+    /// A recording tells whatever stacks, times, ranks and wearers it likes.
+    #[test]
+    fn no_table_breaks_on_what_a_recording_can_tell() {
+        const PAST_SIGNED: u32 = i32::MAX as u32 + 1;
+        const TICKS: [u32; 6] = [0, 1, 450, PAST_SIGNED - 1, PAST_SIGNED, u32::MAX];
+        let ages = TICKS
+            .into_iter()
+            .flat_map(|age| TICKS.map(|lifetime| (age, lifetime)));
+        let mut told = Vec::new();
+        for (elapsed, lifetime) in ages {
+            for stacks in [0, 1, 255, 8_192, u16::MAX] {
+                for (rank, form) in [(0, 0), (3, 1), (254, 2)] {
+                    told.push((rank, form, stacks, elapsed, lifetime));
+                }
+            }
+        }
+        let mut broken = std::collections::BTreeSet::new();
+        for (effect, laying) in tabled_effects() {
+            let wearers = [
+                laying,
+                on_extreme_wearer(laying, i32::MAX, Fixed::MAX).with_on_caster(true),
+                on_extreme_wearer(laying, i32::MIN, Fixed::MIN),
+            ];
+            let laid = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                for (laying, &(rank, form, stacks, elapsed, lifetime)) in wearers
+                    .iter()
+                    .flat_map(|wearer| told.iter().map(move |told| (*wearer, told)))
+                {
+                    let laying = Laying {
+                        rank,
+                        form,
+                        ..laying
+                    };
+                    let laying = laying.with_stacks(stacks).with_age(elapsed, lifetime);
+                    assert!(effect_stat(effect, &laying).is_some());
+                }
+            }));
+            if laid.is_err() {
+                broken.insert(effect_def(effect).map(|row| row.key));
+            }
+        }
+        assert!(broken.is_empty(), "{broken:#?}");
+    }
+
+    #[test]
+    fn no_number_turns_around_as_stacks_grow() {
+        const MANY: [u16; 7] = [10, 100, 1_000, 3_000, 8_192, 20_000, u16::MAX];
+        let mut turned = std::collections::BTreeSet::new();
+        for (effect, laying) in tabled_effects() {
+            for rank in 0..4 {
+                let laying = Laying { rank, ..laying };
+                let laid = |stacks| {
+                    let stat = effect_stat(effect, &laying.with_stacks(stacks));
+                    numbers(&stat.expect("a tabled effect"))
+                };
+                let few = laid(2);
+                for ((field, few), (_, many)) in MANY
+                    .iter()
+                    .flat_map(|stacks| few.into_iter().zip(laid(*stacks)))
+                {
+                    if few.signum() * many.signum() < 0 {
+                        turned.insert((effect_def(effect).map(|row| row.key), field));
+                    }
+                }
+            }
+        }
+        assert!(turned.is_empty(), "{turned:#?}");
+    }
+
+    #[test]
+    fn a_neutral_buff_no_field_holds_is_cut_to_the_most_it_holds() {
+        let huge = [i32::MAX, i32::MIN];
+        let laid = huge.map(|most| {
+            EffectStat::of_buff(&Buff::flat(&[
+                (Stat::Armor, most),
+                (Stat::AttackSpeed, most),
+                (Stat::MovePct, most),
+                (Stat::SlowResistPct, most),
+            ]))
+        });
+        for (stat, (whole, wide)) in laid
+            .into_iter()
+            .zip([(i16::MAX, i32::MAX), (i16::MIN, i32::MIN)])
+        {
+            assert_eq!(stat.delta.armor_tenths, whole);
+            assert_eq!(stat.delta.attack_speed, whole);
+            assert_eq!(stat.delta.move_speed_bp, percent_to_bp(whole));
+            assert_eq!(stat.slow_resist_bp, wide);
+        }
     }
 
     #[test]

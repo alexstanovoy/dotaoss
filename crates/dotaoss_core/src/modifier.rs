@@ -106,6 +106,17 @@ pub const fn percent_to_bp(percent: i16) -> i32 {
     percent as i32 * 100
 }
 
+/// Whole points as a field of a [`StatDelta`] holds them, cut to the most and the least it can.
+pub const fn stat_points(value: i32) -> i16 {
+    if value > i16::MAX as i32 {
+        i16::MAX
+    } else if value < i16::MIN as i32 {
+        i16::MIN
+    } else {
+        value as i16
+    }
+}
+
 /// Tenths as the hundredths of a [`StatDelta`].
 pub const fn tenths_to_hundredths(tenths: i16) -> i32 {
     tenths as i32 * 10

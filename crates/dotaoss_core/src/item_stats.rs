@@ -4,7 +4,7 @@
 
 use dotaoss_proto::{Attribute, Fixed, ItemId};
 
-use crate::effect_stat::effect_forms;
+use crate::effect_stat::{effect_forms, faded};
 use crate::{
     BlinkLand, EffectStat, Laying, StatDelta, UNHOLY_RAMP_TICKS, UseSpec, percent_to_bp,
     unholy_strength_bonus_armor,
@@ -128,8 +128,8 @@ pub fn bloodslinger(laying: &Laying<'_>) -> EffectStat {
     };
     let [least, most] = [spec.slow_min_pct, spec.slow_max_pct].map(|pct| pct.clamp(0, 100));
     let (elapsed, lifetime) = laying.age;
-    let left = lifetime.saturating_sub(elapsed) as i32;
-    let fading = Fixed::from_ratio((most - least) * left, (lifetime as i32).max(1));
+    let left = lifetime.saturating_sub(elapsed);
+    let fading = faded(Fixed::from_int(most - least), left, lifetime);
     EffectStat {
         pace: -Fixed::from_int(least) - fading,
         ..EffectStat::ZERO

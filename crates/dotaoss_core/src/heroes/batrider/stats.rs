@@ -4,7 +4,8 @@ use super::data::{
     BATRIDER_FIREFLY_V as FIREFLY, BATRIDER_FLAMEBREAK_V as FLAMEBREAK,
     BATRIDER_STICKY_NAPALM_V as STICKY_NAPALM,
 };
-use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
+use crate::effect_stat::share;
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp, stat_points};
 
 /// Sticky Napalm's slow, a share a stack.
 pub fn sticky_napalm(laying: &Laying<'_>) -> EffectStat {
@@ -30,15 +31,15 @@ pub fn flamebreak_burn(laying: &Laying<'_>) -> EffectStat {
 /// Firefly's haste, which grows from nothing to its most over Firefly's lifetime. It keeps its
 /// most.
 pub fn firefly(laying: &Laying<'_>) -> EffectStat {
-    let most = laying.kept_or(0, &FIREFLY.movement_speed_pct_total) as i16;
+    let most = laying.kept_or(0, &FIREFLY.movement_speed_pct_total);
     let (elapsed, lifetime) = laying.age;
     let move_speed_pct = if lifetime == 0 {
         most
     } else {
-        (i32::from(most) * elapsed.min(lifetime) as i32 / lifetime as i32) as i16
+        share(most, elapsed, lifetime)
     };
     EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(move_speed_pct),
+        move_speed_bp: percent_to_bp(stat_points(move_speed_pct)),
         ..StatDelta::ZERO
     })
 }

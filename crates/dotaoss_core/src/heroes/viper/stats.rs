@@ -5,16 +5,17 @@ use super::data::{
     VIPER_POISON_ATTACK_V as POISON_ATTACK, VIPER_VIPER_STRIKE_V as VIPER_STRIKE,
 };
 use super::formulas::viper_strike_slow;
-use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp, stat_points};
 
 /// Poison Attack's slow and cut of magic resistance, and with the Shard of armor, a share a stack.
 pub fn poison_attack_slow(laying: &Laying<'_>) -> EffectStat {
-    let stacks = i32::from(laying.stacks);
-    let slow = laying.value(&POISON_ATTACK.movement_speed).0 * stacks / 1000;
+    let slow = laying.stacked(laying.value(&POISON_ATTACK.movement_speed).0) / 1000;
+    let magic_resist = laying.stacked(laying.int(&POISON_ATTACK.magic_resistance));
+    let armor = laying.stacked(laying.int(&POISON_ATTACK.shard_armor_reduction) * 10);
     EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(-(slow as i16)),
-        magic_resist_pct: -(laying.int(&POISON_ATTACK.magic_resistance) * stacks) as i16,
-        armor_tenths: -(laying.int(&POISON_ATTACK.shard_armor_reduction) * stacks * 10) as i16,
+        move_speed_bp: percent_to_bp(stat_points(-slow)),
+        magic_resist_pct: stat_points(-magic_resist),
+        armor_tenths: stat_points(-armor),
         ..StatDelta::ZERO
     })
 }

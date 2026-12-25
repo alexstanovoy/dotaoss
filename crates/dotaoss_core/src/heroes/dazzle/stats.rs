@@ -5,7 +5,7 @@ use super::data::{
     DAZZLE_SHALLOW_GRAVE_V as SHALLOW_GRAVE,
 };
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp, stat_points};
 
 effect_forms! {
     /// Weave on an enemy of Dazzle's, whose armor it cuts, or on an ally, whose armor it raises.
@@ -42,7 +42,7 @@ pub fn poison_touch(laying: &Laying<'_>) -> EffectStat {
 /// misses, which the laying holds as its stacks.
 pub fn shallow_grave(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        heal_amp_pct: (i32::from(laying.stacks) * laying.int(&SHALLOW_GRAVE.heal_amplify)) as i16,
+        heal_amp_pct: stat_points(laying.stacked(laying.int(&SHALLOW_GRAVE.heal_amplify))),
         ..StatDelta::ZERO
     })
 }

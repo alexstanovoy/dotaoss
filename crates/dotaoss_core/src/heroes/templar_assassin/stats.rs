@@ -4,7 +4,8 @@ use super::data::{
     TEMPLAR_ASSASSIN_INNER_PEACE_V as INNER_PEACE, TEMPLAR_ASSASSIN_MELD_V as MELD,
     TEMPLAR_ASSASSIN_PSIONIC_TRAP_V as PSIONIC_TRAP,
 };
-use crate::{EffectStat, Laying, Lv, StatDelta, percent_to_bp, tenths_to_hundredths};
+use crate::effect_stat::share;
+use crate::{EffectStat, Laying, Lv, StatDelta, percent_to_bp, stat_points, tenths_to_hundredths};
 
 /// The attack range Meld gives.
 pub fn meld(laying: &Laying<'_>) -> EffectStat {
@@ -37,10 +38,10 @@ pub fn psionic_trap_slow(laying: &Laying<'_>) -> EffectStat {
     let (charge, full) = laying.age;
     let slow = match full {
         0 => least,
-        _ => least + (most - least) * charge as i32 / full as i32,
+        _ => least + share(most - least, charge, full),
     };
     EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(-(slow as i16)),
+        move_speed_bp: percent_to_bp(stat_points(-slow)),
         ..StatDelta::ZERO
     })
 }

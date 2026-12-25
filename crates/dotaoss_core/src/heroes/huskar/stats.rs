@@ -46,7 +46,7 @@ pub fn berserkers_blood(
     let threshold = value(&BERSERKERS_BLOOD.hp_threshold_max)
         .trunc()
         .clamp(0, 99);
-    let missing = i64::from((max_health.raw - health.raw).max(0));
+    let missing = (i64::from(max_health.raw) - i64::from(health.raw)).max(0);
     let most_missing = (i64::from(max_health.raw) * i64::from(100 - threshold) / 100).max(1);
     let share_bp = berserkers_blood_scale_bp(missing, most_missing);
     let most = |stat| i64::from(value(stat).trunc());
