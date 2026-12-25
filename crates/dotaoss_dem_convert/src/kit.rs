@@ -1598,6 +1598,53 @@ pub(crate) fn read_hero_kit(
     }
 }
 
+/// An ability the server gives every courier for good. Dota's couriers have lost the button that
+/// only returns to base; without it here each button after it would stand a place too early.
+fn what_every_courier_holds(id: AbilityId, visible: bool) -> AbilityView {
+    let def = dotaoss_core::ability_def(id);
+    AbilityView {
+        enabled: Some(true),
+        visible,
+        id,
+        level: Some(1),
+        max_level: def.map_or(1, |def| def.max_level),
+        cooldown_left: Ticks::ZERO,
+        mana_cost: Some(0),
+        range: Some(def.map_or(0, |def| def.range)),
+        aim: def.map_or(dotaoss_proto::Aim::Own, |def| def.aim),
+        passive: false,
+        on: false,
+        learnable: Some(false),
+        charges: 0,
+        charge_restore_left: Ticks::ZERO,
+    }
+}
+
+/// Every button of `dotaoss_core::COURIER_ABILITIES` in its slot, and the slot of each entity of
+/// Dota's that is `read` as one or does the same `also`.
+fn lay_out_courier_bar(
+    mut read: FxHashMap<AbilityId, (u32, AbilityView)>,
+    also: Vec<(u32, AbilityId)>,
+) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
+    let mut abilities = Vec::with_capacity(dotaoss_core::COURIER_ABILITIES.len());
+    let mut slot_of_entity = Vec::new();
+    for (id, slot) in dotaoss_core::COURIER_ABILITIES.into_iter().zip(0u8..) {
+        abilities.push(match read.remove(&id) {
+            Some((entity, view)) => {
+                slot_of_entity.push((entity, slot));
+                view
+            }
+            None => what_every_courier_holds(id, true),
+        });
+        slot_of_entity.extend(
+            also.iter()
+                .filter(|(_, does)| *does == id)
+                .map(|&(entity, _)| (entity, slot)),
+        );
+    }
+    (abilities, slot_of_entity)
+}
+
 /// The courier ability that hands its cargo to another player's hero.
 pub(crate) const TRANSFER_TO_OTHER_PLAYER: &str = "courier_transfer_items_to_other_player";
 
@@ -1726,22 +1773,7 @@ pub(crate) fn read_courier_kit(
         );
     }
 
-    let mut abilities = Vec::with_capacity(dotaoss_core::COURIER_ABILITIES.len());
-    let mut ability_entity_to_slot = Vec::new();
-    let mut slot_of_canonical: FxHashMap<AbilityId, u8> = FxHashMap::default();
-    for &cid in &dotaoss_core::COURIER_ABILITIES {
-        if let Some((ent_idx, view)) = by_canonical.remove(&cid) {
-            let slot_idx = abilities.len() as u8;
-            slot_of_canonical.insert(cid, slot_idx);
-            ability_entity_to_slot.push((ent_idx, slot_idx));
-            abilities.push(view);
-        }
-    }
-    for (ent_idx, cid) in extra_aliases {
-        if let Some(&slot_idx) = slot_of_canonical.get(&cid) {
-            ability_entity_to_slot.push((ent_idx, slot_idx));
-        }
-    }
+    let (abilities, ability_entity_to_slot) = lay_out_courier_bar(by_canonical, extra_aliases);
 
     // Source 2 couriers hold 9 slots (`0..6` active + `6..9` extra cargo), matching
     // `dotaoss_proto::COURIER_ITEM_SLOTS` (9) directly in Dota 7.42a.
@@ -1778,7 +1810,11 @@ pub(crate) fn read_courier_kit(
     let (items, item_entity_to_slot) = pack_courier_items(raw_courier_slots);
 
     UnitKitSnapshot {
-        hidden_abilities: Vec::new(),
+        hidden_abilities: dotaoss_core::COURIER_HIDDEN_ABILITIES
+            .into_iter()
+            .chain([AbilityId::TWIN_GATE_WARP])
+            .map(|id| what_every_courier_holds(id, false))
+            .collect(),
         abilities,
         items,
         town_portal: None,
@@ -8097,6 +8133,28 @@ pub(crate) mod tests {
                 "{key}"
             );
         }
+    }
+
+    #[test]
+    fn a_courier_keeps_each_button_in_its_place_without_the_one_dota_lost() {
+        let burst = AbilityView {
+            level: Some(0),
+            enabled: Some(false),
+            ..what_every_courier_holds(AbilityId::BURST, true)
+        };
+        let deliver = what_every_courier_holds(AbilityId::DELIVER, true);
+        let read = FxHashMap::from_iter([
+            (AbilityId::BURST, (303, burst)),
+            (AbilityId::DELIVER, (304, deliver)),
+        ]);
+        let (bar, slot_of_entity) = lay_out_courier_bar(read, vec![(308, AbilityId::DELIVER)]);
+        assert_eq!(
+            bar.iter().map(|button| button.id).collect::<Vec<_>>(),
+            dotaoss_core::COURIER_ABILITIES
+        );
+        assert_eq!(bar[1].level, Some(1), "it can still be told to return");
+        assert_eq!(bar[2], burst);
+        assert_eq!(slot_of_entity, [(303, 2), (304, 3), (308, 3)]);
     }
 
     #[test]
