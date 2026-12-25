@@ -13,7 +13,7 @@ use dotaoss_core::heroes::{
     tinker, undying, venomancer, visage, warlock, weaver, wraith_king, zeus,
 };
 use dotaoss_core::rules::Schedule;
-use dotaoss_core::{AuraModifier, MapDef, TwinGateDef, UnitDef, UnitIdentity};
+use dotaoss_core::{AuraModifier, MapDef, NeutralAbility, TwinGateDef, UnitDef, UnitIdentity};
 use dotaoss_proto::{
     AbilityId, EffectId, EffectView, Fixed, GameSpan, Inflictor, ItemId, StatusFlags, Team,
     UnitKind, UnitTemplateId, UnitView,
@@ -150,7 +150,7 @@ static RAISED: &[(&UnitDef, Option<Inflictor>)] = &[
     (&dotaoss_core::REMNANT_UNIT, by(AbilityId::STONE_CALLER)),
     (&dotaoss_core::NECRONOMICON_ARCHER, None),
     (&dotaoss_core::NECRONOMICON_WARRIOR, None),
-    (&dotaoss_core::RADIGULL_EGG, None),
+    (&dotaoss_core::RADIGULL_EGG, by(NeutralAbility::Eggstremism.id())),
     (&dotaoss_core::BANNERS[0], Some(Inflictor::Item(ItemId::ROSHANS_BANNER))),
 ];
 
@@ -312,6 +312,17 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
         if unit.summoned_by == by(AbilityId::PLAGUE_WARD) {
             unit.statuses.bits |= StatusFlags::MAGIC_IMMUNE | StatusFlags::DEBUFF_IMMUNE;
         }
+        if def.spell_immune {
+            unit.statuses.bits |= StatusFlags::MAGIC_IMMUNE;
+        }
+        if def.flies {
+            unit.statuses.bits |= StatusFlags::FLYING_MOVEMENT | StatusFlags::FLYING_VISION;
+        }
+    }
+    // What no blow can hurt has a health for the form of it, and Dota's form is another.
+    if def.max_hp == 1 {
+        unit.hp = unit.hp.min(1);
+        unit.max_hp = 1;
     }
     // Of some things whose health is counted in hits Dota tells the share that is left.
     if def.hit_count.is_some() && unit.max_hp == 100 && def.max_hp < 100 {
@@ -544,6 +555,10 @@ mod tests {
             ),
             by(AbilityId::SKELETON_WALK)
         );
+        assert_eq!(
+            told("npc_dota_radigull_egg", UnitKind::Summon, None),
+            by(NeutralAbility::Eggstremism.id())
+        );
     }
 
     #[test]
@@ -567,6 +582,34 @@ mod tests {
             settle(&mut unit, body(key, kind, Team::Radiant));
             assert_eq!(unit.statuses.bits, told, "{key}");
         }
+    }
+
+    #[test]
+    fn a_thing_has_the_states_and_the_health_the_server_gives_it_by_nature() {
+        let told = |key, kind| {
+            let mut thing = networked(kind);
+            (thing.hp, thing.max_hp) = (100, 100);
+            settle(&mut thing, body(key, kind, Team::Radiant));
+            (thing.statuses.bits, thing.hp, thing.max_hp)
+        };
+        let flying = StatusFlags::FLYING_MOVEMENT | StatusFlags::FLYING_VISION;
+        for (key, kind, by_nature) in [
+            (
+                "npc_dota_earth_spirit_stone",
+                UnitKind::WardCombat,
+                (flying, 1, 1),
+            ),
+            (
+                "npc_dota_ember_spirit_remnant",
+                UnitKind::WardCombat,
+                (0, 1, 1),
+            ),
+            ("npc_dota_broodmother_web", UnitKind::WardCombat, (0, 1, 1)),
+        ] {
+            assert_eq!(told(key, kind), by_nature, "{key}");
+        }
+        let (states, ..) = told("npc_dota_unit_roshans_banner", UnitKind::Banner);
+        assert_eq!(states, StatusFlags::MAGIC_IMMUNE);
     }
 
     #[test]
