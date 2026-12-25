@@ -826,16 +826,21 @@ impl ProjectileTracker {
                     level: SeenBy::default(),
                 }),
             });
-            if reason == FlightEnd::Impact
-                && p.target_handle.is_none()
+            let burst_on_the_ground = p.target_handle.is_none()
                 && p.target_pos == Some((p.x, p.y))
-                && let Some(inflictor @ Inflictor::Item(item)) = p.inflictor
-                && dotaoss_core::item_def(item).is_some_and(|def| {
+                && matches!(p.inflictor, Some(Inflictor::Item(item))
+                if dotaoss_core::item_def(item).is_some_and(|def| {
                     matches!(
                         def.effect,
-                        dotaoss_core::UseSpec::Grenade(_) | dotaoss_core::UseSpec::Bloodslinger(_)
+                        dotaoss_core::UseSpec::Grenade(_)
+                            | dotaoss_core::UseSpec::Bloodslinger(_)
                     )
-                })
+                }));
+            // The live server tells the landing of every spell that flew at a unit, and of no attack.
+            let reached_its_unit = p.target_handle.is_some() && !p.is_attack;
+            if reason == FlightEnd::Impact
+                && (burst_on_the_ground || reached_its_unit)
+                && let Some(inflictor) = p.inflictor
             {
                 events.push(EventKind::Landed {
                     inflictor,
@@ -1256,6 +1261,46 @@ mod tests {
             _ => None,
         });
         ends.collect()
+    }
+
+    #[test]
+    fn a_spell_that_reaches_its_unit_lands_and_an_attack_or_a_lost_one_does_not() {
+        let bolt = Inflictor::Ability(dotaoss_proto::AbilityId::MAGIC_MISSILE);
+        let spell = |index| ActiveProjectile {
+            is_attack: false,
+            inflictor: Some(bolt),
+            ..shot(index, 600.0)
+        };
+        let landed_id = spell(1).id;
+        let ended = |proj, reason| EndedProjectile { proj, reason };
+        let mut tracker = ProjectileTracker {
+            pending_ended: vec![
+                ended(spell(1), FlightEnd::Impact),
+                ended(spell(2), FlightEnd::Expired),
+                ended(shot(3, 600.0), FlightEnd::Impact),
+            ],
+            ..ProjectileTracker::new()
+        };
+        let units = [unit(SHOOTER, UnitKind::Hero, Team::Radiant)];
+        let by_index = FxHashMap::from_iter([(10, (SHOOTER, (0.0, 0.0), 0))]);
+        let scene = ProjectileScene {
+            units_by_src_idx: &by_index,
+            units: &units,
+            loot_by_src_idx: &FxHashMap::default(),
+            is_active: &|_| true,
+        };
+        let mut events = Vec::new();
+        tracker.drain_events(&scene, &|_| SeenBy::default(), &mut events);
+        events.retain(|event| matches!(event, EventKind::Landed { .. }));
+        assert_eq!(
+            events,
+            [EventKind::Landed {
+                inflictor: bolt,
+                caster: Some(SHOOTER),
+                at: source2_to_projectile_vec2(600.0, 0.0),
+                missile: Some(landed_id),
+            }]
+        );
     }
 
     #[test]
