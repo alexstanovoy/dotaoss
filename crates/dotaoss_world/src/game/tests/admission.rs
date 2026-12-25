@@ -16,7 +16,7 @@ use crate::game::admission::{
     AbilityRef, ItemRef, OwnedBody, Purchase, Revalidated, Sale, VisibleTarget,
 };
 use crate::game::{
-    BearShardPurchase, BuybackPermit, Command, CraftPermit, Drift, EddaPermit, GlyphPermit,
+    BearShardPurchase, BuybackPermit, Command, CraftPermit, Drift, EddaPermit, Entity, GlyphPermit,
     OrderQueue, Queued, ResolvedOrder, ScanPermit, StashedItem, World,
 };
 
@@ -35,6 +35,10 @@ fn walk() -> Order {
 
 type Door = fn(&mut World);
 
+fn hero_of(world: &World) -> Entity {
+    world.seats[0].unit.expect("a hero")
+}
+
 /// What changes a world: a tick, a settling, a seat left, a cheat, another order, and what does the same as an order.
 const DOORS: [(&str, Door); 11] = [
     ("a tick", |world| drop(world.step())),
@@ -50,24 +54,21 @@ const DOORS: [(&str, Door); 11] = [
         world.spawn();
     }),
     ("an entity less", |world| {
-        let hero = world.seats[0].unit.expect("a hero");
-        world.despawn(hero);
+        world.despawn(hero_of(world));
     }),
     ("a purchase", |world| {
         assert!(world.buy(SEAT, ItemId::TANGO, &mut Vec::new()));
     }),
     ("a swap", |world| {
-        let hero = world.seats[0].unit.expect("a hero");
-        assert!(world.move_item(SEAT, hero, 0, 1));
+        assert!(world.move_item(SEAT, hero_of(world), 0, 1));
     }),
     ("a skill point", |world| {
-        let hero = world.seats[0].unit.expect("a hero");
-        assert!(world.learn(hero, 0));
+        assert!(world.learn(hero_of(world), 0));
     }),
     ("an order", |world| {
         let cmd = unit_order(1, walk());
-        let order = world.revalidate(&cmd, false).expect("it may walk");
-        assert_eq!(world.apply(order, &mut Vec::new()), Ok(()));
+        let order = world.check_alone(&cmd).expect("it may walk");
+        assert_eq!(world.apply_alone(order, &mut Vec::new()), Ok(()));
     }),
 ];
 
@@ -76,6 +77,9 @@ fn an_order_checked_before_the_world_changed_does_nothing_to_it() {
     let sell = Order::Sell {
         slot: ItemSlot::of::<0>(),
     };
+    let (mut fresh, hero) = match_hero();
+    fresh.cheats = true;
+    hand_item(&mut fresh, hero, ItemId::CLARITY, 1);
     for (what, door) in DOORS {
         for order in [
             walk(),
@@ -84,16 +88,14 @@ fn an_order_checked_before_the_world_changed_does_nothing_to_it() {
                 item: ItemId::TANGO,
             },
         ] {
-            let (mut world, hero) = match_hero();
-            world.cheats = true;
-            hand_item(&mut world, hero, ItemId::CLARITY, 1);
+            let mut world = fresh.clone();
             let cmd = unit_order(9, order);
-            let checked = world.revalidate(&cmd, false).expect("it may be given");
+            let checked = world.check_alone(&cmd).expect("it may be given");
             door(&mut world);
             let changed = world.hash();
             let mut events = Vec::new();
             assert_eq!(
-                world.apply(checked, &mut events),
+                world.apply_alone(checked, &mut events),
                 Err(Drift::STALE),
                 "{what}"
             );
@@ -107,11 +109,14 @@ fn an_order_checked_before_the_world_changed_does_nothing_to_it() {
 fn an_order_checked_against_the_world_as_it_is_is_carried_out_once() {
     let (mut world, hero) = match_hero();
     let cmd = unit_order(3, walk());
-    let first = world.revalidate(&cmd, false).expect("it may walk");
-    let second = world.revalidate(&cmd, false).expect("it may walk");
-    assert_eq!(world.apply(first, &mut Vec::new()), Ok(()));
+    let first = world.check_alone(&cmd).expect("it may walk");
+    let second = world.check_alone(&cmd).expect("it may walk");
+    assert_eq!(world.apply_alone(first, &mut Vec::new()), Ok(()));
     assert!(!world.order_done(hero));
-    assert_eq!(world.apply(second, &mut Vec::new()), Err(Drift::STALE));
+    assert_eq!(
+        world.apply_alone(second, &mut Vec::new()),
+        Err(Drift::STALE)
+    );
 }
 
 #[test]
@@ -121,9 +126,9 @@ fn an_order_checked_against_the_world_as_it_is_is_carried_out_once() {
 fn a_stale_order_stops_a_test_build_and_is_named() {
     let (mut world, _) = match_hero();
     let cmd = unit_order(9, walk());
-    let order = world.revalidate(&cmd, false).expect("it may walk");
+    let order = world.check_alone(&cmd).expect("it may walk");
     world.step();
-    world.carry_out(order, &mut Vec::new());
+    world.carry_out_alone(order, &mut Vec::new());
 }
 
 #[test]
@@ -142,18 +147,18 @@ fn a_released_server_drops_a_stale_order_counts_its_kind_and_plays_on() {
         ),
     );
     for cmd in [&walking, &glyph, &buying, &walking] {
-        let order = world.revalidate(cmd, false).expect("it may be given");
+        let order = world.check_alone(cmd).expect("it may be given");
         world.step();
         let changed = world.hash();
-        world.carry_out(order, &mut Vec::new());
+        world.carry_out_alone(order, &mut Vec::new());
         assert_eq!(world.hash(), changed);
     }
     let counted = BTreeMap::from([("buy", 1), ("glyph", 1), ("move", 2)]);
     assert_eq!(*world.drifts.by_order(), counted);
     assert_eq!(world.drifts.count(), 4);
 
-    let next = world.revalidate(&walking, false).expect("it may walk");
-    world.carry_out(next, &mut Vec::new());
+    let next = world.check_alone(&walking).expect("it may walk");
+    world.carry_out_alone(next, &mut Vec::new());
     assert_eq!(world.drifts.count(), 4, "the next order is carried out");
 }
 
@@ -167,14 +172,14 @@ fn an_order_taken_up_from_a_queue_goes_stale_too() {
         layout_epoch: 0,
     };
     let order = world
-        .revalidate_queued(hero, SEAT, &queued)
+        .check_queued_alone(hero, SEAT, &queued)
         .expect("it may");
     world.settle();
-    assert_eq!(world.apply(order, &mut Vec::new()), Err(Drift::STALE));
+    assert_eq!(world.apply_alone(order, &mut Vec::new()), Err(Drift::STALE));
     let order = world
-        .revalidate_queued(hero, SEAT, &queued)
+        .check_queued_alone(hero, SEAT, &queued)
         .expect("it may");
-    assert_eq!(world.apply(order, &mut Vec::new()), Ok(()));
+    assert_eq!(world.apply_alone(order, &mut Vec::new()), Ok(()));
     assert!(!world.order_done(hero));
     assert!(world.queue.get(hero).is_none_or(OrderQueue::is_empty));
 }
@@ -206,7 +211,7 @@ fn an_order_that_is_refused_leaves_the_world_and_its_epoch_as_they_were() {
     ];
     for (order, reason) in refused {
         let cmd = unit_order(1, order);
-        assert_eq!(world.revalidate(&cmd, false).map(drop), Err(reason));
+        assert_eq!(world.check_alone(&cmd).map(drop), Err(reason));
         assert_eq!(world.validate_order(SEAT, None, &order), Err(reason));
         assert_eq!(world.epoch, epoch);
         assert_eq!(world.hash(), before);
@@ -240,15 +245,24 @@ const _: () = assert!(core::mem::size_of::<Revalidated<'_>>() <= 256);
 
 /// What may be called only where it says. The compiler holds most of it, by the visibility of these; this holds it against a
 /// change of that.
-const CALLED_FROM: [(&str, &[&str]); 33] = [
+const CALLED_FROM: [(&str, &[&str]); 40] = [
+    // The door.
+    ("admit", &["components/modifiers.rs", "match_world.rs"]),
+    ("admit_queued", &["systems/queue.rs"]),
     // Making evidence, and carrying it to the world.
     ("admitted", &["admission/checks.rs", "admission/trusted.rs"]),
-    ("revalidate", &["admission/checks.rs", "match_world.rs"]),
-    ("revalidate_queued", &["systems/queue.rs"]),
+    ("revalidate", &["admission/apply.rs", "admission/checks.rs"]),
+    ("revalidate_queued", &["admission/apply.rs"]),
     ("trust", &["admission/trusted.rs"]),
+    ("carry_out", &["admission/apply.rs", "admission/trusted.rs"]),
+    // Beside the door, a cast's cooldown and a hit's damage have a method of this name.
     (
-        "carry_out",
-        &["admission/trusted.rs", "match_world.rs", "systems/queue.rs"],
+        "apply",
+        &[
+            "admission/apply.rs",
+            "systems/cast_settle.rs",
+            "systems/hitting.rs",
+        ],
     ),
     ("apply_seat_act", &["admission/apply.rs"]),
     ("apply_deed", &["admission/apply.rs"]),
@@ -280,6 +294,12 @@ const CALLED_FROM: [(&str, &[&str]); 33] = [
     ("choose_upgrade", &["admission/apply.rs"]),
     ("consume_edda", &["admission/apply.rs"]),
     ("take_talent", &["admission/apply.rs", "systems/gear.rs"]),
+    ("take_bear_talent", &["systems/gear.rs"]),
+    // A Ward Dispenser's stack has a method of this name, which the world's calls.
+    ("switch_ward", &["admission/apply.rs", "systems/ward.rs"]),
+    // What an order to the body has it do, and the public methods that do the same.
+    ("put_item_to", &["match_world.rs", "systems/handling.rs"]),
+    ("take_from_afar", &["match_world.rs", "systems/handling.rs"]),
     ("advance_trusted", &["../bench_support.rs"]),
 ];
 

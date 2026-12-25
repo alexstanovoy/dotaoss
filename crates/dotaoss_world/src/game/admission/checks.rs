@@ -116,7 +116,7 @@ impl World {
     /// place on the bar its seat is shown, not in the book.
     ///
     /// Taking `&self`, it changes nothing, so an order refused here leaves no trace.
-    pub(crate) fn revalidate<'o>(
+    pub(super) fn revalidate<'o>(
         &self,
         cmd: &'o Command,
         from_view: bool,
@@ -138,7 +138,7 @@ impl World {
 
     /// Checks an order whose turn has come, in the queue of `unit` or behind a cast point of it. `owner` is the seat the unit
     /// belongs to now, and the order is carried out as that seat's.
-    pub(crate) fn revalidate_queued(
+    pub(super) fn revalidate_queued(
         &self,
         unit: Entity,
         owner: SlotId,

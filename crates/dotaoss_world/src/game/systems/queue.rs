@@ -132,13 +132,12 @@ impl World {
         next: Queued,
         events: &mut Vec<Event>,
     ) {
-        match self.revalidate_queued(unit, slot, &next) {
-            Ok(order) => self.carry_out(order, events),
-            Err(reason) => self.refused.push(RefusedOrder {
+        if let Err(reason) = self.admit_queued(unit, slot, &next, events) {
+            self.refused.push(RefusedOrder {
                 slot: next.giver.unwrap_or(slot),
                 seq: next.seq,
                 reason,
-            }),
+            });
         }
     }
 

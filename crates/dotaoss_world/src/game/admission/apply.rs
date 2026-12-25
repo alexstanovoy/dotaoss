@@ -1,16 +1,44 @@
 //! Carrying an order out: the one way a player's order changes the world.
 
 use dotaoss_core::{Disposition, dispose};
-use dotaoss_proto::{QueueMode, SlotId};
+use dotaoss_proto::{QueueMode, RejectReason, SlotId};
 
 use super::token::{
     BodyCommand, Deed, ItemRef, Occasion, OwnedBody, Resolved, Revalidated, SeatAct,
 };
-use crate::game::{Drift, Entity, Event, OrderTag, PendingCast, ResolvedOrder, World};
+use crate::game::{
+    Command, Drift, Entity, Event, OrderTag, PendingCast, Queued, ResolvedOrder, World,
+};
 
 impl World {
+    /// Carries a player's command out if the world as it is now allows it, or says why it may not be given. `from_view` as in
+    /// [`World::revalidate`]. Nothing comes between the check and what it allows.
+    pub(crate) fn admit(
+        &mut self,
+        cmd: &Command,
+        from_view: bool,
+        events: &mut Vec<Event>,
+    ) -> Result<(), RejectReason> {
+        let order = self.revalidate(cmd, from_view)?;
+        self.carry_out(order, events);
+        Ok(())
+    }
+
+    /// [`World::admit`] of an order whose turn has come, see [`World::revalidate_queued`].
+    pub(crate) fn admit_queued(
+        &mut self,
+        unit: Entity,
+        owner: SlotId,
+        queued: &Queued,
+        events: &mut Vec<Event>,
+    ) -> Result<(), RejectReason> {
+        let order = self.revalidate_queued(unit, owner, queued)?;
+        self.carry_out(order, events);
+        Ok(())
+    }
+
     /// Carries an order out, or gives it up and notes the drift when it is no longer what its check said.
-    pub(crate) fn carry_out(&mut self, order: Revalidated<'_>, events: &mut Vec<Event>) {
+    pub(super) fn carry_out(&mut self, order: Revalidated<'_>, events: &mut Vec<Event>) {
         let tag = OrderTag {
             giver: order.giver,
             seq: order.seq,
@@ -23,7 +51,7 @@ impl World {
     }
 
     /// Carries an order out in the world it was checked against. In any other nothing of it is done.
-    pub(crate) fn apply(
+    pub(super) fn apply(
         &mut self,
         order: Revalidated<'_>,
         events: &mut Vec<Event>,

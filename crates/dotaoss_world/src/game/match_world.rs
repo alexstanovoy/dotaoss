@@ -191,11 +191,8 @@ impl World {
         from_view: bool,
         events: &mut Vec<Event>,
     ) {
-        match stamped.and_then(|()| self.revalidate(cmd, from_view)) {
-            Ok(order) => {
-                self.carry_out(order, events);
-                self.settle_after(&cmd.order);
-            }
+        match stamped.and_then(|()| self.admit(cmd, from_view, events)) {
+            Ok(()) => self.settle_after(&cmd.order),
             Err(reason) => self.refused.push(crate::game::RefusedOrder {
                 slot: cmd.slot,
                 seq: cmd.seq,

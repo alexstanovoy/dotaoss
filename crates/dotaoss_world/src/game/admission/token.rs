@@ -27,7 +27,7 @@ impl World {
 }
 
 /// An order checked against the world as it is now. Only [`World::revalidate`] and [`World::revalidate_queued`] make one,
-/// and only [`World::apply`] takes one.
+/// and only [`World::apply`] takes one, all of them within this module.
 #[must_use = "an order that was checked is not carried out yet: `World::apply` does that"]
 pub(crate) struct Revalidated<'o> {
     /// The seat that gave it, which a refusal or a drift answers.
