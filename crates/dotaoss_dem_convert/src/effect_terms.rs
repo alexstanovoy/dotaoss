@@ -32,6 +32,29 @@ fn untold_cause(modifier: &str) -> Option<Inflictor> {
     Some(Inflictor::Item(item))
 }
 
+/// Whether a modifier's time is what is left of its wearer's life: the server has one effect for
+/// that, on all that a spell or an item raises for a while, and Dota one for each of these.
+pub(crate) fn is_a_lifetime(modifier: &str) -> bool {
+    matches!(
+        modifier,
+        "modifier_brewmaster_primal_split_duration"
+            | "modifier_clinkz_burning_army"
+            | "modifier_demonic_conversion"
+            | "modifier_earth_spirit_stone_thinker"
+            | "modifier_item_buff_ward"
+            | "modifier_juggernaut_healing_ward_aura"
+            | "modifier_keeper_of_the_light_will_o_wisp_aura"
+            | "modifier_phoenix_sun"
+            | "modifier_pugna_nether_ward"
+            | "modifier_radigull_egg"
+            | "modifier_rattletrap_cog"
+            | "modifier_shadow_shaman_serpent_ward"
+            | "modifier_skeleton_king_bone_guard_summon"
+            | "modifier_tinker_turret"
+            | "modifier_weaver_swarm"
+    )
+}
+
 /// Whether the server has an effect come of no one: of the map, or of what the unit is.
 fn comes_of_no_one(effect: &str) -> bool {
     matches!(
@@ -56,6 +79,17 @@ fn is_told_without_cause(effect: &str) -> bool {
             | "modifier_item_grisgris_counter"
             | "modifier_razor_unstable_current"
             | "modifier_tidehunter_kraken_shell"
+    )
+}
+
+/// Whether an effect lasts as long as its wearer on the server, which tells no time of its own.
+fn is_told_without_time(effect: &str) -> bool {
+    matches!(
+        effect,
+        "modifier_demonic_conversion"
+            | "modifier_pugna_nether_ward"
+            | "modifier_shadow_shaman_serpent_ward"
+            | "modifier_skeleton_king_bone_guard_summon"
     )
 }
 
@@ -89,7 +123,10 @@ fn is_told_without_count(effect: &str) -> bool {
 /// Puts an effect that a modifier of Dota's shows into the server's terms.
 pub(crate) fn told_as_the_server_does(effect: EffectView, modifier: &str) -> EffectView {
     let key = effect.id.key().unwrap_or_default();
+    let is_timed = !is_told_without_time(key);
     EffectView {
+        ticks_left: effect.ticks_left.filter(|_| is_timed),
+        ticks_total: effect.ticks_total.filter(|_| is_timed),
         caster: effect.caster.filter(|_| !comes_of_no_one(key)),
         inflictor: effect
             .inflictor
@@ -134,6 +171,18 @@ mod tests {
 
     fn id(key: &str) -> EffectId {
         EffectId::from_key(key).unwrap_or_else(|| panic!("no effect {key}"))
+    }
+
+    #[test]
+    fn what_lasts_as_long_as_its_wearer_tells_no_time_of_its_own() {
+        for (key, timed) in [
+            ("modifier_demonic_conversion", false),
+            ("modifier_rattletrap_cog", true),
+        ] {
+            let told = told_as_the_server_does(effect(id(key)), key);
+            assert_eq!(told.ticks_left.is_some(), timed, "{key}");
+            assert_eq!(told.ticks_total.is_some(), timed, "{key}");
+        }
     }
 
     #[test]

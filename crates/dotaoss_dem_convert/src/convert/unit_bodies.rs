@@ -280,6 +280,10 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
         .summoned_by
         .or(body.raised_by)
         .filter(|_| !body.is_a_creep_by_birth());
+    let mut lives = unit.effects.iter_mut();
+    if let Some(life) = lives.find(|worn| worn.id == EffectId::TIMED_LIFE) {
+        life.inflictor = life.inflictor.or(unit.summoned_by);
+    }
     let mut held = unit.abilities.iter().chain(&unit.hidden_abilities);
     if unit.owner.is_some()
         && body.walks_through_gates()
@@ -433,6 +437,24 @@ mod tests {
         ] {
             assert!(!holds_the_gate(key, kind, owner), "{key}");
         }
+    }
+
+    #[test]
+    fn a_wards_time_is_of_the_item_it_was_planted_with() {
+        let mut ward = networked(UnitKind::Ward);
+        ward.summoned_by = Some(Inflictor::Item(ItemId::OBSERVER_WARD));
+        ward.effects = vec![EffectView {
+            id: EffectId::TIMED_LIFE,
+            ticks_left: None,
+            ticks_total: None,
+            stacks: None,
+            caster: None,
+            inflictor: None,
+            effective_controls: 0,
+        }];
+        let key = "npc_dota_observer_wards";
+        settle(&mut ward, body(key, UnitKind::Ward, Team::Radiant));
+        assert_eq!(ward.effects[0].inflictor, ward.summoned_by);
     }
 
     #[test]

@@ -323,6 +323,7 @@ struct CachedModClass {
     ground_zone: Option<(AbilityId, ZoneRadius)>,
     tactical_thinker: bool,
     lies_dormant: bool,
+    is_a_lifetime: bool,
     flag_tag: ModFlagTag,
 }
 
@@ -501,6 +502,7 @@ impl CachedModClass {
             ground_zone: ground_zone_spec(name),
             tactical_thinker: is_tactical_thinker(name),
             lies_dormant: lies_dormant(name),
+            is_a_lifetime: crate::effect_terms::is_a_lifetime(name),
             flag_tag,
         }
     }
@@ -1181,6 +1183,33 @@ impl ModifierTracker {
                 };
                 cat.effect_by_key(name)
             };
+            let is_a_lifetime = self.cached_class(m.modifier_class).map_or_else(
+                || {
+                    m.name(tables)
+                        .is_some_and(crate::effect_terms::is_a_lifetime)
+                },
+                |class| class.is_a_lifetime,
+            );
+            if is_a_lifetime {
+                let (ticks_left, ticks_total) = m.timing(now_secs).unzip();
+                let life = EffectView {
+                    effective_controls: 0,
+                    id: EffectId::TIMED_LIFE,
+                    ticks_left: ticks_left.map(dotaoss_proto::Ticks::new),
+                    stacks: None,
+                    caster: m.caster_handle.and_then(&resolve_caster),
+                    inflictor: m.ability_handle.and_then(&resolve_inflictor),
+                    ticks_total: ticks_total.map(dotaoss_proto::Ticks::new),
+                };
+                ordered.insert(
+                    (life.id.0, m.mod_index, m.serial_num),
+                    (m.modifier_class, life),
+                );
+                if effect_opt.is_none() {
+                    mapped += 1;
+                    continue;
+                }
+            }
             let Some(effect_id) = effect_opt else {
                 if !m.subtle {
                     unmapped += 1;
@@ -3044,6 +3073,26 @@ mod tests {
             assert_eq!(worn_as(hostile, LaidBy::Friend), Some(friendly));
             assert_eq!(worn_as(hostile, LaidBy::Itself), Some(friendly));
         }
+    }
+
+    #[test]
+    fn what_is_raised_for_a_while_wears_the_time_it_has_left() {
+        assert_eq!(
+            effects_of(&[("modifier_item_buff_ward", 0, 360.0)]),
+            [(EffectId::TIMED_LIFE, None, Some(10_800))]
+        );
+        let cog = effects_of(&[("modifier_rattletrap_cog", 0, 8.0)]);
+        let told: Vec<_> = cog
+            .iter()
+            .map(|&(effect, _, left)| (effect.key(), left))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (Some("modifier_kill"), Some(240)),
+                (Some("modifier_rattletrap_cog"), Some(240)),
+            ]
+        );
     }
 
     #[test]

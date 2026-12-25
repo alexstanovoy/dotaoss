@@ -1605,6 +1605,18 @@ impl Converter {
             |caster| collected.handle_to_team.get(&caster) == Some(&team),
             is_illusion_body,
         );
+        if is_nobodys(unit_kind) {
+            // Dota has a ward lay its own time on itself.
+            let planter = collected
+                .primary_hero_by_handle
+                .iter()
+                .find(|(_, seat)| Some(seat.slot) == owner_opt)
+                .and_then(|(handle, _)| resolve_caster(handle.raw()));
+            let mut lives = effects.iter_mut();
+            if let Some(life) = lives.find(|worn| worn.id == EffectId::TIMED_LIFE) {
+                life.caster = planter;
+            }
+        }
         if matches!(layout.kind, ClassKind::LaneCreep | ClassKind::SiegeCreep) {
             let creep = ent.handle().raw();
             let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
