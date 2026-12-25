@@ -2395,7 +2395,7 @@ impl Converter {
             .for_entity(idx, ent.handle().raw())
             .filter_map(|modifier| {
                 let name = self.modifiers.modifier_name(modifier, env.tables)?;
-                if !modifier.holds(now_secs) {
+                if !self.modifiers.takes_effect(modifier, now_secs) {
                     return None;
                 }
                 let inflictor = modifier

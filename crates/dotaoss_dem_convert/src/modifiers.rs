@@ -533,6 +533,15 @@ impl ModifierTracker {
         self.class_cache.get(idx)?.as_ref()
     }
 
+    /// Whether what the modifier gives its wearer is upon it now.
+    pub(crate) fn takes_effect(&self, modifier: &LiveModifier, now_secs: f32) -> bool {
+        let effect = self
+            .cached_class(modifier.modifier_class)
+            .and_then(|class| class.effect);
+        modifier.holds(now_secs)
+            && !effect.is_some_and(|effect| modifier.awaits_its_trigger(effect))
+    }
+
     /// Resolves a modifier's name via the O(1) `"ModifierNames"` cache, falling back to `tables`.
     #[inline]
     pub(crate) fn modifier_name<'a>(
@@ -2307,6 +2316,22 @@ mod tests {
             fade_time: None,
             effectiveness: 100.0,
         }
+    }
+
+    #[test]
+    fn a_furbolg_champion_is_quicker_only_once_its_rage_has_a_time() {
+        let mut tracker = ModifierTracker::new();
+        tracker.class_cache = vec![Some(CachedModClass::from_name(
+            "modifier_furbolg_enrage_attack_speed",
+        ))];
+        let rage = |duration| LiveModifier {
+            modifier_class: Some(0),
+            creation_time: 100.0,
+            duration,
+            ..blank_modifier()
+        };
+        assert!(!tracker.takes_effect(&rage(-1.0), 101.0));
+        assert!(tracker.takes_effect(&rage(8.0), 101.0));
     }
 
     #[test]
