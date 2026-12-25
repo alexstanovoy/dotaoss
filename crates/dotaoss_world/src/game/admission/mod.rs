@@ -48,6 +48,8 @@
 
 mod apply;
 mod checks;
+#[cfg(test)]
+mod proofs;
 mod resolve;
 mod token;
 #[cfg(any(test, feature = "bench", feature = "unstable"))]

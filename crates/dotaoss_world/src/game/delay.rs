@@ -132,6 +132,12 @@ impl<T, const PER_TICK: usize, const LATEST: u32> OrderLine<T, PER_TICK, LATEST>
         }
     }
 
+    /// A line in the middle of a match, for a proof to go on from.
+    #[cfg(all(test, kani))]
+    pub(crate) fn standing(held: VecDeque<DueOrder<T>>, burst: Option<(u32, u32)>) -> Self {
+        Self { held, burst }
+    }
+
     pub(crate) fn iter(&self) -> impl Iterator<Item = &DueOrder<T>> {
         self.held.iter()
     }

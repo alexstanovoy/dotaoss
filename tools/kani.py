@@ -45,11 +45,12 @@ CRATE_FLAGS = {
     "dotaoss_proto": ["-Z", "stubbing"],
     "dotaoss_wire": ["-Z", "stubbing", "--features", "server"],
     "dotaoss_core": ["-Z", "stubbing"],
+    "dotaoss_world": ["-Z", "stubbing"],
 }
-# What every proof depends on beside the sources of its crate and of the crates it builds on.
+# What every proof depends on beside the sources of its crate and of the crates it builds on, and its crate's rows of BUDGETS.
 SHARED_INPUTS = (
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml", "tools/kani.sh", "tools/kani.py",
-    "tools/kani_cbmc.py", str(BUDGETS),
+    "tools/kani_cbmc.py",
 )
 # By which a caller gives cargo compiler flags: a proof of what others compile is made without them.
 CALLERS_FLAGS = re.compile(r"(?:CARGO_(?:ENCODED|BUILD|TARGET_\w+)_|HEAVY_EXTRA_)?RUSTFLAGS")
@@ -111,10 +112,9 @@ def load_harnesses(root: Path = ROOT) -> list[Harness]:
 # --- what the proofs of a crate depend on ------------------------------------------------------------------------------------
 
 
-def dependency_closure(packages: dict[str, dict], crate: str) -> set[str]:
-    """The workspace crates a proof build of `crate` compiles: itself, its dependencies of every kind (its own test build is
-    what Kani reads), and what those build on."""
-    closure, pending = set(), [crate]
+def dependency_closure(packages: dict[str, dict], roots: set[str]) -> set[str]:
+    """The workspace crates that `roots` are and build on, but for what only their tests use."""
+    closure, pending = set(), list(roots)
     while pending:
         name = pending.pop()
         if name in closure:
@@ -122,37 +122,49 @@ def dependency_closure(packages: dict[str, dict], crate: str) -> set[str]:
         closure.add(name)
         pending += [
             each["name"] for each in packages[name]["dependencies"]
-            if each.get("path") and each["name"] in packages and (name == crate or each["kind"] != "dev")
+            if each.get("path") and each["name"] in packages and each["kind"] != "dev"
         ]
     return closure
 
 
-def crate_directories(root: Path) -> dict[str, set[str]]:
-    """For each proved crate, the directories, relative to `root`, of every crate its proofs compile."""
+def crate_inputs(root: Path) -> dict[str, set[str]]:
+    """For each proved crate, the paths, relative to `root`, that its proofs depend on: the directory of every crate it is or
+    builds on. Kani reads the test build, which compiles what the tests use as well, but no proof calls that: only its manifest
+    counts, for it can turn on a feature of a crate that the proofs do call."""
     listed = subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"], cwd=root, check=True, capture_output=True, text=True,
     )
     packages = {package["name"]: package for package in json.loads(listed.stdout)["packages"]}
     home = {name: Path(package["manifest_path"]).parent.resolve().relative_to(root.resolve()).as_posix() for name, package in packages.items()}
-    return {crate: {home[name] for name in dependency_closure(packages, crate)} for crate in CRATE_FLAGS}
+    inputs = {}
+    for crate in CRATE_FLAGS:
+        proved = dependency_closure(packages, {crate})
+        tested = dependency_closure(packages, {each["name"] for each in packages[crate]["dependencies"] if each["kind"] == "dev" and each["name"] in packages})
+        inputs[crate] = {f"{home[name]}/" for name in proved} | {f"{home[name]}/Cargo.toml" for name in tested - proved}
+    return inputs
 
 
-def inputs_of(directories: set[str], files: list[str]) -> list[str]:
-    """The files among `files` (relative to the root) that the proofs of a crate with those directories depend on. Prose is
-    not compiled."""
+def inputs_of(paths: set[str], files: list[str]) -> list[str]:
+    """The files among `files` (relative to the root) that the proofs of a crate with those inputs depend on. Prose is not
+    compiled."""
     return sorted(
         name for name in files
-        if name in SHARED_INPUTS or (not name.endswith(".md") and any(name.startswith(f"{directory}/") for directory in directories))
+        if name in SHARED_INPUTS or (not name.endswith(".md") and any(name == path or (path.endswith("/") and name.startswith(path)) for path in paths))
     )
 
 
-def content_hash(root: Path, crate: str, lane: str, directories: set[str], files: list[str], prover: str) -> str:
+def budget_rows(budgets: str, crate: str) -> list[str]:
+    """The rows of BUDGETS that the proofs of `crate` are held to."""
+    return [line for line in budgets.splitlines() if line.split("\t")[2:3] == [crate]]
+
+
+def content_hash(root: Path, crate: str, lane: str, paths: set[str], files: list[str], prover: str) -> str:
     """The hash of all that decides whether the harnesses of `crate` in `lane` pass; `prover` is which Kani and CBMC prove
     them, and within which limits."""
     digest = hashlib.sha256()
-    for part in ("dotaoss-kani-1", crate, lane, prover, *CRATE_FLAGS[crate]):
+    for part in ("dotaoss-kani-1", crate, lane, prover, *CRATE_FLAGS[crate], *budget_rows((root / BUDGETS).read_text(), crate)):
         digest.update(f"{len(part)}:{part}\n".encode())
-    for name in inputs_of(directories, files):
+    for name in inputs_of(paths, files):
         content = (root / name).read_bytes()
         digest.update(f"{len(name)}:{name}:{len(content)}\n".encode())
         digest.update(content)
@@ -177,7 +189,14 @@ def affected_crates(root: Path, base: str) -> set[str]:
         ["git", "ls-files", "-z", "--others", "--exclude-standard"], cwd=root, check=True, capture_output=True, text=True,
     ).stdout.split("\0")
     names = [name for name in (*changed, *added) if name]
-    return {crate for crate, directories in crate_directories(root).items() if inputs_of(directories, names)}
+    budgets = (root / BUDGETS).read_text()
+    before = budgets
+    if str(BUDGETS) in names:
+        before = subprocess.run(["git", "show", f"{merge_base}:{BUDGETS}"], cwd=root, capture_output=True, text=True).stdout
+    return {
+        crate for crate, paths in crate_inputs(root).items()
+        if inputs_of(paths, names) or budget_rows(before, crate) != budget_rows(budgets, crate)
+    }
 
 
 # --- stamps ------------------------------------------------------------------------------------------------------------------
@@ -474,9 +493,9 @@ def installed_version(lane: str) -> str:
 
 def contents(selected: list[Harness], prover: str) -> dict[tuple[str, str], str]:
     """The content hash of every crate and lane among `selected`, as the files are now."""
-    directories, files = crate_directories(ROOT), present_files(ROOT)
+    paths, files = crate_inputs(ROOT), present_files(ROOT)
     return {
-        (crate, lane): content_hash(ROOT, crate, lane, directories[crate], files, prover)
+        (crate, lane): content_hash(ROOT, crate, lane, paths[crate], files, prover)
         for crate, lane in sorted({(each.crate, each.lane) for each in selected})
     }
 

@@ -146,6 +146,17 @@ class KaniManifestTest(unittest.TestCase):
             with self.subTest(crate=crate, module=module):
                 self.assertEqual(re.findall(r"(?<!_)\bBUILD_ID\b", re.sub(r"//.*", "", source)), [])
 
+    def test_no_proof_calls_what_only_the_tests_build_on(self) -> None:
+        # A stamp covers the manifests of those crates and not their sources.
+        listed = subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"], cwd=REPO, check=True, capture_output=True, text=True)
+        needs = {package["name"]: package["dependencies"] for package in json.loads(listed.stdout)["packages"]}
+        for crate, module, source in proof_modules():
+            code = re.sub(r"//.*", "", source)
+            for need in needs[crate]:
+                if need["kind"] == "dev" and need["name"] not in {each["name"] for each in needs[crate] if each["kind"] != "dev"}:
+                    with self.subTest(crate=crate, module=module, need=need["name"]):
+                        self.assertNotRegex(code, rf"\b{need['name'].replace('-', '_')}::")
+
     def test_budgets_are_counted_for_every_harness(self) -> None:
         for each in kani.load_harnesses():
             with self.subTest(harness=each.path):
@@ -197,13 +208,17 @@ class KaniManifestTest(unittest.TestCase):
             ),
             ["CALLS", "SEEN", "COSTS", "OPEN", "CRATE", "INNER", "LOCAL", "TWIN", "SAME"],
         )
-        for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core"):
+        for crate in kani.CRATE_FLAGS:
             with self.subTest(crate=crate):
                 # Every proof module of the crate at once: two of them must not have statics that start alike either.
                 proofs = "\n".join(source for owner, _, source in proof_modules() if owner == crate)
+                self.assertTrue(proofs)
                 unshared = re.search(r"^const UNSHARED: \w+ = (\w+);$", proofs, flags=re.MULTILINE)
-                self.assertIsNotNone(unshared)
-                self.assertNotEqual(int(unshared[1], 0), 0)
+                if crate == "dotaoss_world":
+                    self.assertNotRegex(proofs, r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?static\s")
+                else:
+                    self.assertIsNotNone(unshared)
+                    self.assertNotEqual(int(unshared[1], 0), 0)
                 self.assertEqual(shared_statics(proofs), [])
 
     def test_lane_selection_and_filters(self) -> None:
@@ -213,7 +228,7 @@ class KaniManifestTest(unittest.TestCase):
         all_rows = list_kani("--lane", "all", "--list")
 
         self.assertTrue(all(row[1] == "gate" for row in gate_rows))
-        self.assertEqual({row[2] for row in gate_rows}, {"dotaoss_proto", "dotaoss_wire", "dotaoss_core"})
+        self.assertEqual({row[2] for row in gate_rows}, {"dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_world"})
         self.assertTrue(all(row[1] in {"gate", "ext"} for row in ext_rows))
         self.assertTrue(all(row[1] == "night" for row in night_rows))
         self.assertGreater(len(gate_rows), 0)
@@ -226,7 +241,7 @@ class KaniManifestTest(unittest.TestCase):
             "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10",
             "P11", "P12", "P13", "P14", "P15", "P16", "P17",
             "W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9", "W10", "W11", "W12", "W13",
-            "C1", "C2", "C3", "C4", "C5", "C10",
+            "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10",
         ):
             self.assertTrue(
                 any(hid == prefix or (hid.startswith(prefix) and hid[len(prefix):].isalpha()) for hid in ext_ids),
@@ -391,8 +406,11 @@ CRATES = {
     "dotaoss_proto": [],
     "dotaoss_wire": ["dotaoss_proto"],
     "dotaoss_core": ["dotaoss_proto"],
-    "dotaoss_world": ["dotaoss_core", "dotaoss_wire"],
+    "dotaoss_client": ["dotaoss_wire"],
+    "dotaoss_world": ["dotaoss_core"],
+    "dotaoss_server": ["dotaoss_world", "dotaoss_wire"],
 }
+TESTS_BUILD_ON = {"dotaoss_world": ["dotaoss_dev_features", "dotaoss_client"], "dotaoss_dev_features": []}
 FIXTURE_HARNESSES = (
     ("P1", "gate", "dotaoss_proto", "proofs::one"),
     ("P2", "ext", "dotaoss_proto", "proofs::two"),
@@ -401,6 +419,8 @@ FIXTURE_HARNESSES = (
     ("W2", "ext", "dotaoss_wire", "proofs::two"),
     ("C1", "gate", "dotaoss_core", "proofs::one"),
     ("C2", "gate", "dotaoss_core", "proofs::two"),
+    ("C6", "gate", "dotaoss_world", "game::proofs::one"),
+    ("C7", "ext", "dotaoss_world", "game::proofs::two"),
 )
 
 
@@ -427,7 +447,7 @@ class RunnerFixture(unittest.TestCase):
             shutil.copy(TOOLS / tool, self.repo / "tools" / tool)
         for crate, builds_on in CRATES.items():
             needs = "".join(f'{name} = {{ path = "../{name}" }}\n' for name in builds_on)
-            tests_need = '' if crate == "dotaoss_dev_features" else '[dev-dependencies]\ndotaoss_dev_features = { path = "../dotaoss_dev_features" }\n'
+            tests_need = "[dev-dependencies]\n" + "".join(f'{name} = {{ path = "../{name}" }}\n' for name in TESTS_BUILD_ON.get(crate, ["dotaoss_dev_features"]))
             self.write(f"crates/{crate}/Cargo.toml", f'[package]\nname = "{crate}"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\n{needs}{tests_need}')
             self.write(f"crates/{crate}/src/lib.rs", f"// {crate}\n")
         self.git("init", "-q", "-b", "main")
@@ -481,18 +501,19 @@ class KaniRunnerBehaviorTest(RunnerFixture):
     def test_a_crate_is_compiled_once_with_all_its_harnesses_under_the_memory_cap(self) -> None:
         proc = self.run_kani("--lane", "ext", KANI_MEM_LIMIT_KB="4194304", KANI_JOBS="2", KANI_HARNESS_TIMEOUT="77")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("KANI-OK lane=ext passed=6 stamped=0 total=6", proc.stdout)
+        self.assertIn("KANI-OK lane=ext passed=8 stamped=0 total=8", proc.stdout)
         lines = self.trace.read_text().splitlines()
         self.assertEqual({line.split("\t")[0] for line in lines}, {"4194304"})
         for line in lines:
             for wanted in ("--exact", "-j 2", "--output-format terse", "--output-into-files", "--no-assertion-reach-checks",
                            "-Z unstable-options", "-Z stubbing", "--harness-timeout 154s"):
                 self.assertIn(wanted, line)
-        self.assertEqual([line.split("\t")[1].count("--features server") for line in lines], [0, 1, 0])
+        self.assertEqual([line.split("\t")[1].count("--features server") for line in lines], [0, 1, 0, 0])
         self.assertEqual(self.proved(), [
             ("dotaoss_proto", ["proofs::one", "proofs::two"]),
             ("dotaoss_wire", ["server::proofs::one", "proofs::two"]),
             ("dotaoss_core", ["proofs::one", "proofs::two"]),
+            ("dotaoss_world", ["game::proofs::one", "game::proofs::two"]),
         ])
 
     def test_a_crate_that_is_compiled_twice_fails(self) -> None:
@@ -545,9 +566,9 @@ class KaniRunnerBehaviorTest(RunnerFixture):
         self.assertIn("reason=no-harnesses-matched", proc.stderr)
 
     def test_a_crate_without_proofs_is_refused(self) -> None:
-        proc = self.run_kani("--crate", "dotaoss_world")
+        proc = self.run_kani("--crate", "dotaoss_server")
         self.assertEqual(proc.returncode, 2)
-        self.assertIn("no proofs in dotaoss_world", proc.stderr)
+        self.assertIn("no proofs in dotaoss_server", proc.stderr)
 
     def test_whatever_falls_short_of_a_proof_fails_and_leaves_no_stamp(self) -> None:
         for mode, status in (
@@ -643,18 +664,18 @@ class KaniRunnerBehaviorTest(RunnerFixture):
 class KaniStampTest(RunnerFixture):
     def test_a_proof_that_passed_with_the_same_content_is_neither_compiled_nor_run_again(self) -> None:
         self.assertEqual(self.run_kani("--lane", "ext").returncode, 0)
-        self.assertEqual(len(self.proved()), 3)
+        self.assertEqual(len(self.proved()), 4)
         proc = self.run_kani("--lane", "ext")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(self.proved(), [])
         self.assertRegex(proc.stdout, r"kani: dotaoss_proto \(gate\) unchanged — stamp [0-9a-f]{12}\n")
-        self.assertIn("KANI-OK lane=ext passed=0 stamped=6 total=6", proc.stdout)
+        self.assertIn("KANI-OK lane=ext passed=0 stamped=8 total=8", proc.stdout)
 
     def test_the_extended_lane_proves_only_what_the_gate_lane_did_not(self) -> None:
         self.assertEqual(self.run_kani("--lane", "gate").returncode, 0)
         self.proved()
         self.assertEqual(self.run_kani("--lane", "ext").returncode, 0)
-        self.assertEqual(self.proved(), [("dotaoss_proto", ["proofs::two"]), ("dotaoss_wire", ["proofs::two"])])
+        self.assertEqual(self.proved(), [("dotaoss_proto", ["proofs::two"]), ("dotaoss_wire", ["proofs::two"]), ("dotaoss_world", ["game::proofs::two"])])
 
     def test_again_proves_everything_anew(self) -> None:
         self.assertEqual(self.run_kani("--lane", "gate").returncode, 0)
@@ -662,7 +683,7 @@ class KaniStampTest(RunnerFixture):
         for bypass in ("--again", "--no-cache"):
             with self.subTest(bypass=bypass):
                 self.assertEqual(self.run_kani("--lane", "gate", bypass).returncode, 0)
-                self.assertEqual([crate for crate, _ in self.proved()], ["dotaoss_proto", "dotaoss_wire", "dotaoss_core"])
+                self.assertEqual([crate for crate, _ in self.proved()], ["dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_world"])
 
     def test_a_named_harness_neither_trusts_a_stamp_nor_leaves_one(self) -> None:
         self.assertEqual(self.run_kani("--harness", "C1").returncode, 0)
@@ -725,12 +746,14 @@ class KaniStampTest(RunnerFixture):
         self.assertEqual(self.run_kani("--lane", "gate").returncode, 0)
         self.proved()
         for changed, again in (
-            ("crates/dotaoss_core/src/lib.rs", ["dotaoss_core"]),
+            ("crates/dotaoss_core/src/lib.rs", ["dotaoss_core", "dotaoss_world"]),
             ("crates/dotaoss_wire/src/new.rs", ["dotaoss_wire"]),
-            ("crates/dotaoss_proto/src/lib.rs", ["dotaoss_proto", "dotaoss_wire", "dotaoss_core"]),
-            ("crates/dotaoss_world/src/lib.rs", []),
+            ("crates/dotaoss_proto/src/lib.rs", ["dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_world"]),
+            ("crates/dotaoss_world/src/lib.rs", ["dotaoss_world"]),
+            ("crates/dotaoss_client/src/lib.rs", []),
+            ("crates/dotaoss_server/src/lib.rs", []),
             ("crates/dotaoss_core/README.md", []),
-            ("Cargo.toml", ["dotaoss_proto", "dotaoss_wire", "dotaoss_core"]),
+            ("Cargo.toml", ["dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_world"]),
         ):
             with self.subTest(changed=changed):
                 before = (self.repo / changed).read_text() if (self.repo / changed).exists() else ""
@@ -742,13 +765,37 @@ class KaniStampTest(RunnerFixture):
                 self.assertEqual(self.proved(), [], "what is not affected still has its stamp")
                 self.commit()
 
-    def test_a_change_to_the_simulation_proves_nothing_even_without_a_stamp(self) -> None:
+    def test_a_change_to_the_simulation_proves_it_alone_even_without_a_stamp(self) -> None:
         self.write("crates/dotaoss_world/src/lib.rs", "// changed\n")
+        for lane, harness in (("gate", "game::proofs::one"), ("ext", "game::proofs::two")):
+            with self.subTest(lane=lane):
+                proc = self.run_kani("--lane", lane, "--affected", "--base", "main")
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertIn("dotaoss_core not affected", proc.stdout)
+                self.assertEqual(self.proved(), [("dotaoss_world", [harness])])
+
+    def test_a_change_above_the_simulation_proves_nothing_even_without_a_stamp(self) -> None:
+        for crate in ("dotaoss_server", "dotaoss_client"):
+            self.write(f"crates/{crate}/src/lib.rs", "// changed\n")
         for lane in ("gate", "ext"):
             proc = self.run_kani("--lane", lane, "--affected", "--base", "main")
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertIn("no proved crate affected", proc.stdout)
         self.assertEqual(self.proved(), [])
+
+    def test_a_budget_proves_the_crate_it_is_for_again_and_no_other(self) -> None:
+        self.assertEqual(self.run_kani("--lane", "gate").returncode, 0)
+        self.proved()
+        budgets = (self.repo / "tools/kani_budgets.tsv").read_text()
+        row = "C6\tgate\tdotaoss_world\tgame::proofs::one\t100"
+        self.assertIn(row, budgets)
+        self.write("tools/kani_budgets.tsv", "# a word on the numbers\n" + budgets.replace(row, row + "0"))
+        affected = self.run_kani("--lane", "gate", "--affected", "--base", "main")
+        self.assertEqual(affected.returncode, 0, affected.stdout + affected.stderr)
+        self.assertIn("dotaoss_core not affected", affected.stdout)
+        self.assertEqual(self.proved(), [("dotaoss_world", ["game::proofs::one"])])
+        self.assertEqual(self.run_kani("--lane", "gate").returncode, 0)
+        self.assertEqual(self.proved(), [], "the other crates still have their stamps")
 
 
 class ProofInputsTest(unittest.TestCase):
@@ -756,21 +803,23 @@ class ProofInputsTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.directories = kani.crate_directories(REPO)
+        cls.inputs = kani.crate_inputs(REPO)
 
     def setUp(self) -> None:
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
         sources = [f"{path.parent.relative_to(REPO).as_posix()}/src/lib.rs" for path in sorted((REPO / "crates").glob("*/Cargo.toml"))]
-        self.files = sorted([*sources, *kani.SHARED_INPUTS])
+        manifests = [name.replace("src/lib.rs", "Cargo.toml") for name in sources]
+        self.files = sorted([*sources, *manifests, *kani.SHARED_INPUTS])
         for name in self.files:
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).write_text(name)
+        shutil.copy(REPO / kani.BUDGETS, self.root / kani.BUDGETS)
 
     def hashes(self, version: str = "0.68.0") -> dict[tuple[str, str], str]:
         return {
-            (crate, lane): kani.content_hash(self.root, crate, lane, self.directories[crate], self.files, version)
+            (crate, lane): kani.content_hash(self.root, crate, lane, self.inputs[crate], self.files, version)
             for crate in kani.CRATE_FLAGS for lane in ("gate", "ext", "night")
         }
 
@@ -783,12 +832,19 @@ class ProofInputsTest(unittest.TestCase):
         return moved
 
     def test_a_change_reaches_the_crate_and_what_builds_on_it(self) -> None:
-        self.assertEqual(self.changed_by("crates/dotaoss_core/src/lib.rs"), {"dotaoss_core"})
+        self.assertEqual(self.changed_by("crates/dotaoss_world/src/lib.rs"), {"dotaoss_world"})
+        self.assertEqual(self.changed_by("crates/dotaoss_core/src/lib.rs"), {"dotaoss_core", "dotaoss_world"})
         self.assertEqual(self.changed_by("crates/dotaoss_wire/src/lib.rs"), {"dotaoss_wire"})
-        self.assertEqual(self.changed_by("crates/dotaoss_proto/src/lib.rs"), {"dotaoss_proto", "dotaoss_wire", "dotaoss_core"})
+        self.assertEqual(self.changed_by("crates/dotaoss_proto/src/lib.rs"), {"dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_world"})
+        self.assertEqual(self.changed_by("crates/dotaoss_derive/src/lib.rs"), {"dotaoss_world"})
+
+    def test_what_only_the_tests_build_on_reaches_the_proofs_by_its_features_alone(self) -> None:
+        self.assertEqual(self.changed_by("crates/dotaoss_dev_features/Cargo.toml"), set(kani.CRATE_FLAGS))
+        self.assertEqual(self.changed_by("crates/dotaoss_client/Cargo.toml"), {"dotaoss_world"})
+        self.assertEqual(self.changed_by("crates/dotaoss_client/src/lib.rs"), set())
 
     def test_no_change_to_a_crate_above_the_proofs_reaches_them(self) -> None:
-        for crate in ("dotaoss_world", "dotaoss_server", "dotaoss_scenarios", "dotaoss_bot", "dotaoss_client", "dotaoss_lua"):
+        for crate in ("dotaoss_server", "dotaoss_scenarios", "dotaoss_bot", "dotaoss_client", "dotaoss_lua"):
             with self.subTest(crate=crate):
                 self.assertEqual(self.changed_by(f"crates/{crate}/src/lib.rs"), set())
 
@@ -799,7 +855,7 @@ class ProofInputsTest(unittest.TestCase):
 
     def test_the_hash_tells_versions_lanes_and_crates_apart_and_repeats_itself(self) -> None:
         self.assertEqual(self.hashes(), self.hashes())
-        self.assertEqual(len(set(self.hashes().values())), 9)
+        self.assertEqual(len(set(self.hashes().values())), 3 * len(kani.CRATE_FLAGS))
         self.assertFalse(set(self.hashes().values()) & set(self.hashes("0.69.0").values()))
 
 

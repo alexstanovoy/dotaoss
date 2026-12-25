@@ -1,4 +1,4 @@
-# Every Kani harness of dotaoss_proto, dotaoss_wire and dotaoss_core (tools/kani.sh proves them), with the most CBMC may have to work through for it:
+# Every Kani harness of dotaoss_proto, dotaoss_wire, dotaoss_core and dotaoss_world (tools/kani.sh proves them), with the most CBMC may have to work through for it:
 # the steps of its program, the checks and the verification conditions, as counted when it was last recorded. A run fails a harness that takes
 # over 20 % more. `tools/kani.sh --lane LANE --record-budgets` writes the counts anew. memory_mb is what it took at most: a run starts no
 # more harnesses at once than fit the memory.
@@ -107,3 +107,10 @@ C4	gate	dotaoss_core	proofs::slot_partition	778	8	14	17
 C5a	gate	dotaoss_core	proofs::geometry_map_clamp	426762	2671	2087	1245
 C5b	gate	dotaoss_core	proofs::geometry_isqrt64	3126	136	149	155
 C10	gate	dotaoss_core	proofs::order_controls_total	1872	28	90	26
+C6	gate	dotaoss_world	game::admission::proofs::purse_invariant	21998	343	2866	137
+C7a	ext	dotaoss_world	game::admission::proofs::delay_line_core_gives	536395	1234	48631	4732
+C7b	ext	dotaoss_world	game::admission::proofs::delay_line_core_releases	229818	955	17047	1164
+C7c	ext	dotaoss_world	game::admission::proofs::delay_line_core_gives_at_match_limits	529021	1231	48020	4636
+C7d	ext	dotaoss_world	game::admission::proofs::delay_line_core_releases_at_match_limits	229424	955	16792	1158
+C8	gate	dotaoss_world	game::admission::proofs::scan_permit	35597	773	2234	206
+C9	gate	dotaoss_world	game::admission::proofs::order_queue_bounds	252340	732	12192	931

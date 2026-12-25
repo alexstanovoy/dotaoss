@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Kani formal verification of dotaoss_proto, dotaoss_wire and dotaoss_core: every crate is compiled once and its harnesses
-# are proved side by side under a memory cap. tools/kani.py does the work; the harnesses, their lanes and what CBMC may have
-# to work through for each stand in tools/kani_budgets.tsv.
+# Kani formal verification of dotaoss_proto, dotaoss_wire, dotaoss_core and dotaoss_world: every crate is compiled once and its
+# harnesses are proved side by side under a memory cap. tools/kani.py does the work; the harnesses, their lanes and what CBMC
+# may have to work through for each stand in tools/kani_budgets.tsv.
 #
 # Pinned toolchain: kani-verifier 0.68.0 (CBMC 6.11.0). Any other version fails the run: what a
 # harness covers, and what it costs, is only known for this one. Install once with:
@@ -13,8 +13,8 @@
 #   tools/kani.sh [gate|ext|night|all|list]
 #
 # Lanes:
-#   gate   Fast subset across proto, wire, and core
-#   ext    Full gate + extended verification set (P1-P17, W1-W13, C1-C5/C10)
+#   gate   Fast subset across proto, wire, core, and world
+#   ext    Full gate + extended verification set (P1-P17, W1-W13, C1-C10)
 #   night  Heavy postcard decode (P2) and roundtrip (P3) harnesses
 #   all    Every registered harness (gate + ext + night)
 #   list   Print registered harnesses as tab-separated rows (no cargo-kani required)
@@ -22,11 +22,12 @@
 # What runs:
 #   --crate     Only the proofs of the crate, whatever else changed.
 #   --affected  Only the crates whose proofs a change can reach: the crate itself or a workspace crate it builds on changed.
-#               dotaoss_wire and dotaoss_core build on dotaoss_proto and not on each other; nothing proved builds on the
-#               simulation, the server or the bots.
+#               dotaoss_wire and dotaoss_core build on dotaoss_proto and not on each other, dotaoss_world on dotaoss_core;
+#               nothing proved builds on the simulation, the server or the bots.
 #   Proofs that passed with the same content are not compiled or run again: the hash covers the sources of the crate and of
-#   the workspace crates it builds on, the workspace manifest and lock, this runner, the budgets and the versions of Kani and
-#   CBMC. --again (or --no-cache) proves them anew. A run with --harness neither trusts a stamp nor leaves one.
+#   the workspace crates it builds on, the manifests of those only its tests build on, the workspace manifest and lock, this
+#   runner, the budgets of the crate and the versions of Kani and CBMC. --again (or --no-cache) proves them anew. A run with
+#   --harness neither trusts a stamp nor leaves one.
 #   A stamp counts within the memory and time limits it was made with alone, and RUSTFLAGS of the caller do not reach a proof.
 #
 # A proof fails without a satisfied kani::cover!, or when CBMC counts over 20 % more steps, checks or conditions than budgeted.
@@ -45,6 +46,11 @@
 #       for events and caps of a few entries and 64 bytes, so that every cap is met in a few steps.
 #   W11  Ends at the connection's state machine, given any decoded message or a failure to decode one.
 #       What the tasks around it do with timers and sockets is tested, not proved.
+#   C6-C9  Prove the parts of the simulation that need no world: the purse, the line of orders in flight, the leave to scan and
+#       the queue of a unit. What the world hands them is drawn; that it hands them the right thing is tested.
+#   C7  C7a and C7b take one step from any line of two orders a tick and one tick of delay, which never holds more than four, so
+#       what they prove holds after any number of orders and ticks. C7c and C7d take the same step at the limits of a match (64
+#       orders a tick, 30 ticks of delay), from any line of at most four orders; a full one is tested.
 #
 # Environment:
 #   KANI_MEM_LIMIT_KB       Per-process virtual memory cap in KiB (default: 10485760 = 10 GiB)
