@@ -13,24 +13,24 @@ use dotaoss_proto::{
     CheatGameTime, CheatGold, CheatHealthPct, CheatHitDamage, CheatHp, CheatMadstone, CheatMana,
     CheatManaPct, CheatNeutralTier, CheatRestoreBp, ControlKind, CreepSide, CreepTier, DamageKind,
     DemoUnit, EffectId, EffectView, EnchantmentIndex, EntityId, Fixed, GameSpan, HeroId,
-    HeroUpgrades, ItemId, ItemSlot, ItemView, LaneCreepKind, MAX_CHEAT_EXPERIENCE,
+    HeroUpgrades, ItemId, ItemSlot, ItemView, LaneCreepKind, LootView, MAX_CHEAT_EXPERIENCE,
     MAX_CHEAT_GAME_TIME_SECS, MAX_CHEAT_HIT_DAMAGE, MAX_CHEAT_MADSTONE, MAX_CHEAT_VITALS, MapPos,
-    MatchRules, ModifierSpec, ModifierTicks, NEUTRAL_SLOT, NavTarget, NeutralId, Order, PlayerView,
-    PutTarget, QueueMode, RejectReason, RuneKind, SeenBy, SlotId, StatusFlags, TakeTarget,
-    TalentSlot, Target, Team, Ticks, UnitKind, UnitView, UpgradeKind, Vec2, WorldView,
-    modifier_ticks_bounded,
+    MatchRules, ModifierSpec, ModifierTicks, NEUTRAL_SLOT, NavTarget, NeutralId, Order, PauseView,
+    PlayerView, PutTarget, QueueMode, RejectReason, RuneKind, RuneView, SeatOrder, SeenBy, SlotId,
+    StashSlot, StatusFlags, TakeTarget, TalentSlot, Target, Team, Ticks, UnitKind, UnitView,
+    UpgradeKind, Vec2, WorldView, modifier_ticks_bounded,
 };
 
-use crate::admission::{Facts, UnknownReason, Verdict, admit};
+use crate::admission::{Facts, UnknownReason, Verdict, admit, admit_cheat, admit_seat};
 use crate::control::Act;
 use crate::{
     ABILITIES, AbilityData, AbilityDef, AllyUse, Behavior, Catalogue, EFFECT_COUNT, HERO_COUNT,
     HEROES, HeroData, HeroDef, ITEM_COUNT, ITEM_DEBUFF_IMMUNITY_EFFECT, ITEMS, ItemDef, MAPS,
-    MapDef, ModFlags, NEUTRAL_CRAFTING, OrderItemFacts, SCYTHE_HEX_EFFECT, SUPER_MELEE_CREEP,
-    SwapConditions, UnitDef, cheat_access, cheat_refusal, clamp_to_map, demo_unit_def, hero_def,
-    in_backpack, in_inventory, in_neutral, in_stash, in_town_portal, isqrt64, item_def,
-    neutral_artifact_tier, neutral_enchantment_level, projected_order_controls, rules,
-    solo_mid_rules, swap_refusal, valid_item_slot,
+    MapDef, Mend, ModFlags, NEUTRAL_CRAFTING, OrderItemFacts, Pool, SCYTHE_HEX_EFFECT,
+    SUPER_MELEE_CREEP, SwapConditions, UnitDef, UseSpec, cheat_access, cheat_refusal, clamp_to_map,
+    demo_unit_def, hero_def, in_backpack, in_inventory, in_neutral, in_stash, in_town_portal,
+    isqrt64, item_def, neutral_artifact_tier, neutral_enchantment_level, projected_order_controls,
+    rules, solo_mid_rules, swap_refusal, valid_item_slot,
 };
 
 // Single-entry const-evaluated descriptors used by `-Z stubbing` so CBMC does not
@@ -975,10 +975,11 @@ fn order_controls_total() {
 // C11: admission_universal_rejections (night; requires `-Z stubbing`)
 // ---------------------------------------------------------------------------
 // What `admit` refuses whatever else a view tells. A view holds one unit of the seat with at most one ability, one item and
-// one effect, and at most one more unit. The tables of abilities and items are stubbed: each answers one row, or none, whose
-// flags are drawn anew for every proof. A proof holds for every row that differs from the drawn ones in nothing it reads.
+// one effect, and beside it at most a unit, an item on the ground and a rune in the fog. The tables of abilities and items are
+// stubbed: each answers one row, or none, whose flags are drawn anew for every proof. A proof holds for every row that differs
+// from the drawn ones in nothing it reads.
 //
-// `admit` knows nothing of a pause or a draft: `Match` refuses every order then, before it asks for admission.
+// A draft has no view, so `admit` is never asked then: `Match` refuses every order itself.
 
 /// What the one row of the stubbed tables says: the bits named below, then its aim. With [`MISSING`] there is no such row.
 static ROW: AtomicUsize = AtomicUsize::new(UNSHARED + 1);
@@ -1096,13 +1097,26 @@ const REPLENISHING_ITEM_ROW: ItemDef = ItemDef {
     mana_deficit: true,
     ..CHARGED_ITEM_ROW
 };
+const MENDING_ITEM_ROW: ItemDef = ItemDef {
+    aim: Some(Aim::Unit),
+    effect: UseSpec::Mend(Mend {
+        pool: Pool::Health,
+        total: 1,
+        ticks: 1,
+        eats_a_tree: false,
+        breaks: false,
+    }),
+    ..CHARGED_ITEM_ROW
+};
+const _: () = assert!(MENDING_ITEM_ROW.is_allied_unit_mend());
 
 /// [`stub_item_row`] with those as well.
 fn stub_item_row_for_another(id: ItemId) -> Option<&'static ItemDef> {
-    match (ROW.load(Ordering::Relaxed) >> KIND_SHIFT) % 4 {
+    match (ROW.load(Ordering::Relaxed) >> KIND_SHIFT) % 8 {
         0 => Some(&SHARED_ITEM_ROW),
         1 => Some(&GIVEN_ITEM_ROW),
         2 => Some(&REPLENISHING_ITEM_ROW),
+        3 => Some(&MENDING_ITEM_ROW),
         _ => stub_item_row(id),
     }
 }
@@ -1382,6 +1396,10 @@ fn any_queue_mode() -> QueueMode {
     crate::admission::Facts::no_learning
 )]
 fn admission_refuses_foreign_and_fallen_units() {
+    if kani::any() {
+        refuses_the_seat_in_a_pause();
+        return;
+    }
     let unit = UnitView {
         id: any_entity(),
         team: any_team(),
@@ -1400,6 +1418,7 @@ fn admission_refuses_foreign_and_fallen_units() {
     let named: Option<EntityId> = kani::any::<bool>().then(any_entity);
     let viewer = kani::any::<bool>().then(any_team);
     let foreign_view = viewer.is_some_and(|side| side != player.team);
+    let pause = kani::any::<bool>().then(any_pause);
     let cheats: bool = kani::any();
     let order = any_order();
 
@@ -1413,6 +1432,8 @@ fn admission_refuses_foreign_and_fallen_units() {
     };
     if foreign_view {
         // Its owner is told nothing, whatever the order.
+    } else if pause.is_some() {
+        // Nor is any order taken, not even one to a unit of the seat that stands.
     } else if fallen {
         kani::assume(!matches!(Act::of(&order), Act::Learn | Act::SeatOrder));
     } else {
@@ -1420,8 +1441,10 @@ fn admission_refuses_foreign_and_fallen_units() {
     }
 
     let withheld = cheats && !ally && unit.owner.is_some();
+    let stands = found && drives && unit.hp > 0 && !fallen;
     let view = WorldView {
         viewer,
+        pause,
         units: vec![unit],
         ..WorldView::default()
     };
@@ -1430,6 +1453,9 @@ fn admission_refuses_foreign_and_fallen_units() {
     if foreign_view {
         assert_eq!(verdict, Verdict::Unknown(UnknownReason::HiddenState));
         kani::cover!(true, "a view of the other side");
+    } else if pause.is_some() {
+        assert_eq!(verdict, Verdict::Illegal(RejectReason::NotReady));
+        kani::cover!(stands, "a pause refuses an order to a hero that stands");
     } else if fallen {
         assert_eq!(verdict, Verdict::Illegal(RejectReason::HeroDead));
         kani::cover!(true, "the fallen hero acts");
@@ -1449,6 +1475,55 @@ fn admission_refuses_foreign_and_fallen_units() {
     } else {
         assert_eq!(verdict, Verdict::Illegal(RejectReason::HeroDead));
         kani::cover!(true, "a dead unit of the seat");
+    }
+}
+
+/// What a seat asks for itself and a cheat are refused in a pause as an order to a unit is.
+fn refuses_the_seat_in_a_pause() {
+    let player = ManuallyDrop::new(PlayerView {
+        team: any_team(),
+        ..quiet_player()
+    });
+    let viewer = kani::any::<bool>().then(any_team);
+    let view = ManuallyDrop::new(WorldView {
+        viewer,
+        pause: Some(any_pause()),
+        ..WorldView::default()
+    });
+    let facts = ManuallyDrop::new(facts_of(&view, &player, kani::any()));
+    let cheats: bool = kani::any();
+    let verdict = if cheats {
+        admit_cheat(&facts, kani::any::<bool>().then(any_entity), &any_cheat())
+    } else {
+        admit_seat(&facts, any_seat_order())
+    };
+    if viewer.is_some_and(|side| side != player.team) {
+        assert_eq!(verdict, Verdict::Unknown(UnknownReason::HiddenState));
+    } else {
+        assert_eq!(verdict, Verdict::Illegal(RejectReason::NotReady));
+        kani::cover!(cheats, "a cheat in a pause");
+        kani::cover!(!cheats, "an order of the seat in a pause");
+    }
+}
+
+fn any_pause() -> PauseView {
+    PauseView {
+        paused_by: kani::any::<bool>().then(any_owner),
+        resume_countdown: Ticks::new(kani::any()),
+        unpause_lock: Ticks::new(kani::any()),
+    }
+}
+
+fn any_seat_order() -> SeatOrder {
+    match kani::any::<u8>() {
+        0 => SeatOrder::Glyph,
+        1 => SeatOrder::Buyback,
+        2 => SeatOrder::Scan {
+            at: MapPos::clamped(any_vec2()),
+        },
+        _ => SeatOrder::EjectFromStash {
+            slot: assume_some(StashSlot::new(kani::any())),
+        },
     }
 }
 
@@ -1487,9 +1562,9 @@ fn any_ability() -> AbilityView {
         cooldown_left: Ticks::new(kani::any()),
         mana_cost: Some(any_cost()),
         range: None,
-        aim: Aim::Unit,
+        aim: aim_of(ROW.load(Ordering::Relaxed)),
         passive: kani::any(),
-        on: false,
+        on: kani::any(),
         learnable: None,
         charges: 0,
         charge_restore_left: Ticks::ZERO,
@@ -1655,11 +1730,23 @@ fn admission_refuses_a_cast_for_its_reason() {
 fn admission_refuses_a_slot_that_holds_nothing() {
     any_row();
     let target = Target::None;
-    if kani::any() {
+    let asked: u8 = kani::any();
+    if asked == 0 {
         let slot = any_ability_slot();
         let verdict = verdict_for(quiet_unit(), Order::Cast { slot, target });
         assert_eq!(verdict, Verdict::Illegal(RejectReason::EmptySlot));
-        kani::cover!(true, "a cast");
+        kani::cover!(true, "a cast past the end of the bar");
+    } else if asked == 1 {
+        let mut unit = quiet_unit();
+        unit.statuses = any_controls();
+        unit.abilities = vec![AbilityView {
+            id: AbilityId::EMPTY,
+            ..any_ability()
+        }];
+        let slot = AbilitySlot::of::<0>();
+        let verdict = verdict_for(unit, Order::Cast { slot, target });
+        assert_eq!(verdict, Verdict::Illegal(RejectReason::EmptySlot));
+        kani::cover!(true, "a cast from a place the bar keeps free");
     } else {
         let slot = any_item_slot();
         let verdict = verdict_for(quiet_unit(), Order::Use { slot, target });
@@ -1764,32 +1851,66 @@ fn admission_refuses_an_item_for_its_reason() {
     kani::cover!(verdict.is_legal(), "an item that is used");
 }
 
-/// The seat sees no unit in the fog of a view of the whole map, and none that its view does not hold. The proofs after this one
-/// take it from here.
+/// The seat sees nothing in the fog of a view of the whole map, be it a unit, an item on the ground or a rune, and nothing that
+/// its view does not hold. The proofs after this one take it from here.
 #[kani::proof]
 #[kani::unwind(4)]
 fn admission_sees_no_unit_in_the_fog() {
+    let dire: bool = kani::any();
+    let team = if dire { Team::Dire } else { Team::Radiant };
+    let [unit_id, loot_id, rune_id] = [2, 3, 4].map(|index| EntityId::new(index, 1));
     let hidden = UnitView {
-        id: EntityId::new(2, 1),
+        id: unit_id,
         team: any_team(),
-        seen_by: Some(SeenBy {
-            radiant: false,
-            dire: kani::any(),
-        }),
+        seen_by: Some(fogged(team)),
         ..quiet_unit()
     };
-    let player = ManuallyDrop::new(quiet_player());
+    let loot = LootView {
+        id: loot_id,
+        pos: Vec2::ZERO,
+        item: ItemId(kani::any()),
+        charges: None,
+        seen_by: Some(fogged(team)),
+        level: 1,
+    };
+    let rune = RuneView {
+        id: rune_id,
+        pos: Vec2::ZERO,
+        kind: any_rune_kind(),
+        gold: None,
+        seen_by: Some(fogged(team)),
+        expires_at: None,
+    };
+    let player = ManuallyDrop::new(PlayerView {
+        team,
+        ..quiet_player()
+    });
     let named = any_stranger();
     let whole_map = ManuallyDrop::new(WorldView {
         units: vec![quiet_unit(), hidden],
+        loot: vec![loot],
+        runes: vec![rune],
         ..WorldView::default()
     });
     let facts = ManuallyDrop::new(facts_of(&whole_map, &player, false));
+    assert!(facts.bounded());
     assert!(facts.seen_unit(HERO).is_some());
     assert!(facts.seen_unit(named).is_none());
     assert!(!facts.seen(named));
-    kani::cover!(named == EntityId::new(2, 1), "a unit in the fog");
-    kani::cover!(named != EntityId::new(2, 1), "no unit at all");
+    kani::cover!(!dire && named == unit_id, "a unit Radiant does not see");
+    kani::cover!(dire && named == unit_id, "a unit Dire does not see");
+    kani::cover!(named == loot_id, "an item in the fog");
+    kani::cover!(named == rune_id, "a rune in the fog");
+    kani::cover!(named.index() > 4, "nothing at all");
+}
+
+/// Kept from `team`, whether the other side sees it or not.
+fn fogged(team: Team) -> SeenBy {
+    let other = kani::any();
+    SeenBy {
+        radiant: team != Team::Radiant && other,
+        dire: team != Team::Dire && other,
+    }
 }
 
 /// Any id but the unit's own.
@@ -1809,12 +1930,26 @@ impl<'a> Facts<'a> {
 
 /// What the seat of `unit` is told of an order that names a unit it does not see, by its own view or by one of the whole map.
 fn verdict_at_unseen(unit: UnitView, order: Order) -> Verdict {
+    verdict_by(kani::any::<bool>().then_some(Team::Radiant), unit, order)
+}
+
+fn verdict_by(viewer: Option<Team>, unit: UnitView, order: Order) -> Verdict {
     let view = WorldView {
-        viewer: kani::any::<bool>().then_some(Team::Radiant),
+        viewer,
         units: vec![unit],
         ..WorldView::default()
     };
     verdict_of(view, quiet_player(), false, None, order, QueueMode::Now)
+}
+
+/// Both ways a cast or a use names a unit.
+fn any_target_at(unit: EntityId) -> Target {
+    if kani::any() {
+        Target::Unit(unit)
+    } else {
+        let end = any_vec2();
+        Target::VectorUnit { unit, end }
+    }
 }
 
 #[kani::proof]
@@ -1839,7 +1974,8 @@ fn verdict_at_unseen(unit: UnitView, order: Order) -> Verdict {
 fn admission_refuses_errands_to_an_unseen_unit() {
     any_row();
     let named = any_stranger();
-    let verdict = match kani::any::<u8>() {
+    let errand: u8 = kani::any();
+    let verdict = match errand {
         0 => {
             let target = NavTarget::Unit(named);
             verdict_at_unseen(quiet_unit(), Order::Move { target })
@@ -1854,7 +1990,9 @@ fn admission_refuses_errands_to_an_unseen_unit() {
         }
     };
     assert_eq!(verdict, Verdict::Illegal(RejectReason::UnknownTarget));
-    kani::cover!(true, "refused");
+    kani::cover!(errand == 0, "a move to it");
+    kani::cover!(errand == 1, "an attack on it");
+    kani::cover!(errand > 1, "taking it");
 }
 
 #[kani::proof]
@@ -1916,20 +2054,37 @@ fn admission_refuses_gifts_to_an_unseen_unit() {
 )]
 fn admission_refuses_casts_at_an_unseen_unit() {
     any_row();
-    let unit = UnitView {
-        mana: kani::any(),
-        abilities: vec![any_ability()],
-        ..quiet_unit()
+    let (ability, mana) = (any_ability(), kani::any());
+    let viewer = kani::any::<bool>().then_some(Team::Radiant);
+    let verdict_at = |target| {
+        let unit = UnitView {
+            mana,
+            abilities: vec![ability],
+            ..quiet_unit()
+        };
+        let slot = AbilitySlot::of::<0>();
+        verdict_by(viewer, unit, Order::Cast { slot, target })
     };
-    let order = Order::Cast {
-        slot: AbilitySlot::of::<0>(),
-        target: Target::Unit(any_stranger()),
-    };
-    let verdict = verdict_at_unseen(unit, order);
-    assert!(!verdict.is_legal());
+    let target = any_target_at(any_stranger());
+    let verdict = verdict_at(target);
+
+    // With Aghanim's Scepter an Electric Vortex is cast around its caster, and a unit named with it is not looked at. That such
+    // a cast may be legal tells nothing of the unit: it is answered as one that names none.
+    let names_nobody = ability.id == AbilityId::ELECTRIC_VORTEX
+        && ability.aim == Aim::Own
+        && matches!(target, Target::Unit(_));
+    if names_nobody {
+        assert_eq!(verdict, verdict_at(Target::None));
+        kani::cover!(verdict.is_legal(), "a vortex around its caster");
+    } else {
+        assert!(!verdict.is_legal());
+    }
+    let unknown = verdict == Verdict::Illegal(RejectReason::UnknownTarget);
+    let vector = matches!(target, Target::VectorUnit { .. });
+    kani::cover!(unknown && !vector, "nothing but the unit bars it");
     kani::cover!(
-        verdict == Verdict::Illegal(RejectReason::UnknownTarget),
-        "nothing but the target bars it"
+        unknown && vector,
+        "nothing but the start of its line bars it"
     );
 }
 
@@ -1953,7 +2108,8 @@ fn admission_refuses_casts_at_an_unseen_unit() {
     crate::admission::Facts::sees_no_unit
 )]
 fn admission_refuses_items_at_an_unseen_unit() {
-    any_row();
+    let row = any_row();
+    let target = any_target_at(any_stranger());
     let unit = UnitView {
         mana: kani::any(),
         items: vec![Some(any_item())],
@@ -1961,14 +2117,19 @@ fn admission_refuses_items_at_an_unseen_unit() {
     };
     let order = Order::Use {
         slot: ItemSlot::of::<0>(),
-        target: Target::Unit(any_stranger()),
+        target,
     };
     let verdict = verdict_at_unseen(unit, order);
     assert!(!verdict.is_legal());
+    let unknown = verdict == Verdict::Illegal(RejectReason::UnknownTarget);
+    let vector = matches!(target, Target::VectorUnit { .. });
+    let mends = (row >> KIND_SHIFT) % 8 == 3;
+    kani::cover!(unknown && !vector, "nothing but the unit bars it");
     kani::cover!(
-        verdict == Verdict::Illegal(RejectReason::UnknownTarget),
-        "nothing but the target bars it"
+        unknown && vector,
+        "nothing but the start of its line bars it"
     );
+    kani::cover!(unknown && mends, "an item that mends an ally");
 }
 
 fn quiet_effect(id: EffectId) -> EffectView {
@@ -2013,7 +2174,8 @@ fn admission_refuses_orders_to_a_controlled_unit() {
     let attack = Order::Attack {
         target: AttackTarget::Pos(spot),
     };
-    let verdict = match kani::any::<u8>() {
+    let asked: u8 = kani::any();
+    let verdict = match asked {
         // A trance picks its own fights.
         0 => verdict_for(trance, walk),
         1 => verdict_for(trance, attack),
@@ -2036,7 +2198,8 @@ fn admission_refuses_orders_to_a_controlled_unit() {
         ),
     };
     assert_eq!(verdict, Verdict::Illegal(RejectReason::Disabled));
-    kani::cover!(true, "refused");
+    kani::cover!(asked < 4, "a unit in a trance");
+    kani::cover!(asked >= 4, "a taunted unit");
 }
 
 /// What is done to an item at once waits for no stun, where a cast and a use do: it is refused.

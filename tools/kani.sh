@@ -52,9 +52,12 @@
 #       what they prove holds after any number of orders and ticks. C7c and C7d take the same step at the limits of a match (64
 #       orders a tick, 30 ticks of delay), from any line of at most four orders; a full one is tested.
 #   C11  Proves the admission a client asks for, not the server's checks. The view holds one unit of the seat with at most one
-#       ability, one item and one effect, and at most one unit more; the tables of abilities and items answer one row, whose
-#       flags are drawn, or none. A pause or a draft is no part of a view: the match refuses every order then, before it asks
-#       for admission.
+#       ability, one item and one effect, and beside it at most a unit, an item on the ground and a rune that the seat does not
+#       see; the tables of abilities and items answer one row, whose flags are drawn, or none. A draft has no view: the match
+#       refuses every order then, before it asks for admission.
+#   C11h  A cast at a unit the seat does not see is never legal but for one: with Aghanim's Scepter an Electric Vortex is cast
+#       around its caster and may be legal, whatever unit is named with it. It is proved to be answered as one that names none,
+#       so that nothing of the unit is told.
 #
 # Environment:
 #   KANI_MEM_LIMIT_KB       Per-process virtual memory cap in KiB (default: 10485760 = 10 GiB)
