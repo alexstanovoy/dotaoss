@@ -278,16 +278,16 @@ impl Seat {
 impl Seat {
     /// A place at the start of a match.
     pub fn new(slot: SlotId, team: Team, hero: HeroId, gold: i32, stash_slots: usize) -> Seat {
-        let gold = gold.clamp(0, dotaoss_core::rules::MAX_HELD_GOLD);
+        let purse = Purse::starting(gold);
         Seat {
             slot,
             team,
             hero,
             unit: None,
-            gold,
-            reliable_gold: 0,
+            gold: purse.gold(),
+            reliable_gold: purse.reliable(),
             gold_gross: 0,
-            net_worth: gold,
+            net_worth: purse.gold(),
             upgrades: dotaoss_proto::HeroUpgrades::default(),
             bkb_uses: 0,
             abandoned: false,
@@ -333,7 +333,19 @@ impl Seat {
 
     /// Gold that may be lost on death.
     pub(crate) fn unreliable_gold(&self) -> i32 {
-        self.gold.saturating_sub(self.reliable_gold).max(0)
+        self.purse().unreliable()
+    }
+
+    fn purse(&self) -> Purse {
+        Purse {
+            gold: self.gold,
+            reliable: self.reliable_gold,
+        }
+    }
+
+    fn set_purse(&mut self, purse: Purse) {
+        self.gold = purse.gold();
+        self.reliable_gold = purse.reliable();
     }
 
     /// Credits earned gold and net worth up to their common capacity. Invalid negative
@@ -342,59 +354,39 @@ impl Seat {
         if amount < 0 {
             return 0;
         }
-        debug_assert!(
-            (0..=self.gold).contains(&self.reliable_gold),
-            "reliable gold must fit the purse"
-        );
-        let capacity = self
-            .gold_headroom()
-            .min(i32::MAX.saturating_sub(self.net_worth));
-        let paid = amount.min(capacity);
+        let mut purse = self.purse();
+        let paid = purse.earn(amount.min(i32::MAX.saturating_sub(self.net_worth)), pool);
+        self.set_purse(purse);
         self.gold_gross = self.gold_gross.saturating_add(i64::from(amount));
-        self.gold += paid;
         self.net_worth += paid;
-        if pool == GoldPool::Reliable {
-            self.reliable_gold += paid;
-        }
         paid
     }
 
     /// Pays a cost from unreliable gold first. One the purse does not hold drifted, and nothing
     /// is paid.
     pub(crate) fn spend_gold(&mut self, amount: i32) -> Result<(), Drift> {
-        if !(0..=self.gold).contains(&amount) {
-            return Err(Drift::new("a gold debit does not fit the purse"));
-        }
-        if !(0..=self.gold).contains(&self.reliable_gold) {
-            return Err(Drift::new("reliable gold does not fit the purse"));
-        }
-        self.reliable_gold -= amount.saturating_sub(self.unreliable_gold()).max(0);
-        self.gold -= amount;
+        let mut purse = self.purse();
+        purse.spend(amount)?;
+        self.set_purse(purse);
         Ok(())
-    }
-
-    fn gold_headroom(&self) -> i32 {
-        dotaoss_core::rules::MAX_HELD_GOLD
-            .saturating_sub(self.gold)
-            .max(0)
     }
 
     /// Sales, refunds and scripted gold change only the unreliable pool and do not earn a bounty.
     pub(crate) fn adjust_gold(&mut self, amount: i32) {
-        let adjustment = amount.clamp(-self.unreliable_gold(), self.gold_headroom());
-        self.gold += adjustment;
+        let mut purse = self.purse();
+        purse.adjust(amount);
+        self.set_purse(purse);
     }
 
     /// Adjusts reliable gold directly (cheat staging), preserving `0 <= reliable_gold <= gold <= MAX_HELD_GOLD`.
     pub(crate) fn adjust_reliable_gold(&mut self, amount: i32) {
-        let adjustment = amount.clamp(-self.reliable_gold, self.gold_headroom());
-        self.reliable_gold += adjustment;
-        self.gold += adjustment;
+        let mut purse = self.purse();
+        purse.adjust_reliable(amount);
+        self.set_purse(purse);
     }
 
     pub(crate) fn keep_purse(&mut self, previous: &Self) {
-        self.gold = previous.gold;
-        self.reliable_gold = previous.reliable_gold;
+        self.set_purse(previous.purse());
     }
 
     /// Whether its hero lies dead, waiting to stand again.
@@ -410,6 +402,82 @@ impl Seat {
         self.dead() && stack.bought_tick < self.fell
     }
 }
+
+/// The gold of a seat and the part of it that no death takes. What changes one keeps
+/// `0 <= reliable <= gold <= MAX_HELD_GOLD`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Purse {
+    gold: i32,
+    reliable: i32,
+}
+
+impl Purse {
+    /// As much of `gold` as a purse holds, none of it reliable.
+    pub(crate) fn starting(gold: i32) -> Self {
+        Self {
+            gold: gold.clamp(0, dotaoss_core::rules::MAX_HELD_GOLD),
+            reliable: 0,
+        }
+    }
+
+    pub(crate) fn gold(self) -> i32 {
+        self.gold
+    }
+
+    pub(crate) fn reliable(self) -> i32 {
+        self.reliable
+    }
+
+    pub(crate) fn unreliable(self) -> i32 {
+        self.gold.saturating_sub(self.reliable).max(0)
+    }
+
+    fn headroom(self) -> i32 {
+        dotaoss_core::rules::MAX_HELD_GOLD
+            .saturating_sub(self.gold)
+            .max(0)
+    }
+
+    /// Takes in what fits of `amount` and answers how much that was: nothing of a negative one.
+    pub(crate) fn earn(&mut self, amount: i32, pool: GoldPool) -> i32 {
+        debug_assert!(
+            (0..=self.gold).contains(&self.reliable),
+            "reliable gold must fit the purse"
+        );
+        let paid = amount.min(self.headroom()).max(0);
+        self.gold += paid;
+        if pool == GoldPool::Reliable {
+            self.reliable += paid;
+        }
+        paid
+    }
+
+    /// Pays `amount`, the unreliable gold first, or changes nothing.
+    pub(crate) fn spend(&mut self, amount: i32) -> Result<(), Drift> {
+        if !(0..=self.gold).contains(&amount) {
+            return Err(Drift::new("a gold debit does not fit the purse"));
+        }
+        if !(0..=self.gold).contains(&self.reliable) {
+            return Err(Drift::new("reliable gold does not fit the purse"));
+        }
+        self.reliable -= amount.saturating_sub(self.unreliable()).max(0);
+        self.gold -= amount;
+        Ok(())
+    }
+
+    /// Moves the unreliable gold by as much of `amount` as there is and as fits.
+    pub(crate) fn adjust(&mut self, amount: i32) {
+        self.gold += amount.clamp(-self.unreliable(), self.headroom());
+    }
+
+    /// As [`Self::adjust`], for the reliable gold.
+    pub(crate) fn adjust_reliable(&mut self, amount: i32) {
+        let adjustment = amount.clamp(-self.reliable, self.headroom());
+        self.reliable += adjustment;
+        self.gold += adjustment;
+    }
+}
+
 /// Which part of a purse can be lost on death.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GoldPool {
