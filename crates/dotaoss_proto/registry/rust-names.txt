@@ -376,6 +376,12 @@ item item_foragers_stats
 item item_foragers_mana
 item item_rattlecage
 item item_stormcrafter
+item item_pipe
+item item_solar_crest
+item item_pavise
+item item_ash_legion_shield
+item item_safety_bubble
+item item_polliwog_charm
 
 # Effect symbols
 item item_psychic_headband
