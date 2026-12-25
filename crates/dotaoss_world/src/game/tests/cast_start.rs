@@ -23,7 +23,7 @@ use dotaoss_proto::{
 };
 
 use super::support::*;
-use crate::game::{Command, Entity, UnitOrder, World, wire_id};
+use crate::game::{Command, Entity, TrustedCommand, UnitOrder, World, wire_id};
 
 const START: Vec2 = Vec2::from_ints(6000, 6000);
 
@@ -248,11 +248,11 @@ impl HeldHero {
     /// Runs `ticks` more, the seat's orders given as they come due.
     fn run(&mut self, orders: &[Given], ticks: u32) {
         for _ in 0..ticks {
-            let commands: Vec<Command> = orders
+            let commands: Vec<TrustedCommand> = orders
                 .iter()
                 .filter(|(at, ..)| *at == self.ticks)
                 .map(|&(_, order, queue)| {
-                    Command::unit(SlotId::of::<0>(), None, order, queue, self.ticks)
+                    Command::unit(SlotId::of::<0>(), None, order, queue, self.ticks).into()
                 })
                 .collect();
             self.f.world.advance_trusted(&commands);
@@ -492,10 +492,12 @@ fn a_cast_is_refused_once_one_given_before_it_in_the_tick_took_its_ability_off_t
         for held in &mut book.slots {
             held.cooldown = 0;
         }
-        let commands: Vec<Command> = orders(switch(&f), rush(&f))
+        let commands: Vec<TrustedCommand> = orders(switch(&f), rush(&f))
             .into_iter()
             .zip(0..)
-            .map(|(order, seq)| Command::unit(SlotId::of::<0>(), None, order, QueueMode::Now, seq))
+            .map(|(order, seq)| {
+                Command::unit(SlotId::of::<0>(), None, order, QueueMode::Now, seq).into()
+            })
             .collect();
         f.world.advance_trusted(&commands);
         let refused: Vec<_> = f

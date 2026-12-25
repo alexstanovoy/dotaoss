@@ -97,7 +97,8 @@ fn order_double(fx: &mut HeroTestFixture, body: Entity, order: Order) {
         order,
         dotaoss_proto::QueueMode::Now,
         0,
-    )]);
+    )
+    .into()]);
 }
 
 #[test]

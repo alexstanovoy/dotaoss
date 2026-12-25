@@ -7,7 +7,7 @@ use dotaoss_proto::{
     TalentSlot, Target, Team, TickMode, UnitKind, UnitView, Vec2, WorldView, encode_frame_to_vec,
 };
 
-use crate::game::{Command, Fnv, MatchConfig, MatchSecrets, World};
+use crate::game::{Command, Fnv, MatchConfig, MatchSecrets, TrustedCommand, World};
 
 /// Ticks between two pinned checkpoints.
 const CHECKPOINT_TICKS: u32 = 1_500;
@@ -222,7 +222,12 @@ enum Eyes {
 
 /// The orders every seat gives this tick, validated as a driver does, with
 /// each refusal folded into the digest.
-fn decide(world: &World, drivers: &mut [Driver], digest: &mut Fnv, eyes: Eyes) -> Vec<Command> {
+fn decide(
+    world: &World,
+    drivers: &mut [Driver],
+    digest: &mut Fnv,
+    eyes: Eyes,
+) -> Vec<TrustedCommand> {
     let mut commands = Vec::new();
     for (seat, driver) in world.seats.iter().zip(drivers.iter_mut()) {
         let view = match eyes {
@@ -247,13 +252,9 @@ fn decide(world: &World, drivers: &mut [Driver], digest: &mut Fnv, eyes: Eyes) -
         let order = driver.order(me, &view, world.map.fountains[enemy]);
         let unit = named.filter(|id| Some(*id) != hero);
         match world.validate_order(seat.slot, unit, &order) {
-            Ok(()) => commands.push(Command::unit(
-                seat.slot,
-                unit,
-                order,
-                dotaoss_proto::QueueMode::Now,
-                0,
-            )),
+            Ok(()) => commands.push(
+                Command::unit(seat.slot, unit, order, dotaoss_proto::QueueMode::Now, 0).into(),
+            ),
             Err(reason) => fold(
                 digest,
                 &ServerMsg::OrderRejected {

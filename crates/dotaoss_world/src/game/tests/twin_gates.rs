@@ -74,7 +74,7 @@ fn order(
     let slot = world.seats[slot].slot;
     let named = unit.map(wire_id);
     assert_eq!(world.validate_order(slot, named, &order), Ok(()));
-    world.advance_trusted(&[Command::unit(slot, named, order, queue, 0)])
+    world.advance_trusted(&[Command::unit(slot, named, order, queue, 0).into()])
 }
 
 /// A click on a gate: an attack order at it.

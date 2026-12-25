@@ -440,7 +440,7 @@ fn advance_validated(
     assert_eq!(world.validate_order(slot, named, &order), Ok(()));
     let command = crate::game::Command::unit(slot, named, order, dotaoss_proto::QueueMode::Now, 0);
     let tick = world.tick;
-    let events = world.advance_trusted(&[command]);
+    let events = world.advance_trusted(&[command.into()]);
     assert_eq!(world.tick, tick + 1);
     events
 }

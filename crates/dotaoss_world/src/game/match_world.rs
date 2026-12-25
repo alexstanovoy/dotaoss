@@ -123,24 +123,6 @@ impl World {
         self.open_landing_among_bodies(body, aim).unwrap_or(aim)
     }
 
-    /// One tick of the match: every command taken in the order given, then
-    /// [`World::step`]. Commands are trusted simulation inputs, not player
-    /// requests: use [`super::DelayLine`] for untrusted orders. A completed
-    /// Map2 ignores commands and advances no further. What it refused is
-    /// left in [`World::refused`].
-    pub fn advance_trusted(&mut self, cmds: &[Command]) -> Vec<Event> {
-        self.advance_commands(
-            cmds.iter().cloned().map(|cmd| ReleasedOrder {
-                recorded: None,
-                cmd,
-                ability: None,
-            }),
-            false,
-            true,
-            None,
-        )
-    }
-
     /// Rechecks every player request in application order, including cooldowns
     /// and queue capacity, against the state left by earlier commands.
     #[cfg(test)]
@@ -166,7 +148,8 @@ impl World {
         self.advance_commands_into(cmds.iter().cloned(), true, false, Some(recorded), events);
     }
 
-    fn advance_commands(
+    #[cfg(any(test, feature = "bench", feature = "unstable"))]
+    pub(super) fn advance_commands(
         &mut self,
         cmds: impl Iterator<Item = ReleasedOrder>,
         check: bool,

@@ -1146,7 +1146,8 @@ fn timed_summon_eviction_and_remove_hero_leave_zero_table_rows() {
         Some(wire_id(created)),
         Cheat::RemoveHero,
         0,
-    )]);
+    )
+    .into()]);
     assert_no_tables_hold(&fx.world, created, "removed created hero");
 }
 

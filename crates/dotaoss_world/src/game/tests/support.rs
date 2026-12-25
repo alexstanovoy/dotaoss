@@ -286,17 +286,18 @@ pub(crate) fn seat_order(world: &mut World, order: Order) -> Vec<Event> {
         order,
         dotaoss_proto::QueueMode::Now,
         0,
-    )])
+    )
+    .into()])
 }
 
 /// Seat 0 gives a seat-level order, and the world advances one tick.
 pub(crate) fn seat_seat_order(world: &mut World, order: dotaoss_proto::SeatOrder) -> Vec<Event> {
-    world.advance_trusted(&[Command::seat(SlotId::of::<0>(), order, 0)])
+    world.advance_trusted(&[Command::seat(SlotId::of::<0>(), order, 0).into()])
 }
 
 /// Seat 0 executes a cheat, and the world advances one tick.
 pub(crate) fn seat_cheat(world: &mut World, cheat: dotaoss_proto::Cheat) -> Vec<Event> {
-    world.advance_trusted(&[Command::cheat(SlotId::of::<0>(), None, cheat, 0)])
+    world.advance_trusted(&[Command::cheat(SlotId::of::<0>(), None, cheat, 0).into()])
 }
 
 /// Seat 0 casts one of its hero's slots, and the world advances one tick.
@@ -835,13 +836,9 @@ pub(crate) fn spawn_seated(
 
 pub(crate) fn order_for(world: &mut World, slot: u8, order: Order) {
     let slot = SlotId::new(slot).expect("test seat slot fits");
-    world.advance_trusted(&[Command::unit(
-        slot,
-        None,
-        order,
-        dotaoss_proto::QueueMode::Now,
-        0,
-    )]);
+    world.advance_trusted(&[
+        Command::unit(slot, None, order, dotaoss_proto::QueueMode::Now, 0).into(),
+    ]);
     assert!(
         world.refused.is_empty(),
         "order {order:?} refused: {:?}",
@@ -851,7 +848,7 @@ pub(crate) fn order_for(world: &mut World, slot: u8, order: Order) {
 
 pub(crate) fn cheat_for(world: &mut World, slot: u8, cheat: dotaoss_proto::Cheat) {
     let slot = SlotId::new(slot).expect("test seat slot fits");
-    world.advance_trusted(&[Command::cheat(slot, None, cheat, 0)]);
+    world.advance_trusted(&[Command::cheat(slot, None, cheat, 0).into()]);
     assert!(
         world.refused.is_empty(),
         "cheat {cheat:?} refused: {:?}",

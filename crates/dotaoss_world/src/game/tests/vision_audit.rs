@@ -11,8 +11,8 @@ use dotaoss_proto::{
 };
 
 use crate::game::{
-    Command, Entity, HeroVisionAudit, Modifier, VisionCreditSource, VisionSourceKind, World,
-    wire_id,
+    Command, Entity, HeroVisionAudit, Modifier, TrustedCommand, VisionCreditSource,
+    VisionSourceKind, World, wire_id,
 };
 
 use super::support::*;
@@ -334,7 +334,7 @@ fn light(world: &mut World, slot: usize, watcher: Entity, at: Vec2) {
     let seat = world.seats[slot].slot;
     assert_eq!(world.validate_order(seat, None, &order), Ok(()));
     let command = Command::unit(seat, None, order, dotaoss_proto::QueueMode::Now, 0);
-    world.advance_trusted(&[command]);
+    world.advance_trusted(&[command.into()]);
     run(world, LAMP_CHANNEL_TICKS + rules::TICKS_PER_SECOND);
 }
 
@@ -460,7 +460,7 @@ fn audits_agree_with_the_views_while_ten_heroes_walk_to_the_middle() {
     let mut world = World::for_match(&cfg, cfg.rng());
     world.clock_shift.game = dotaoss_proto::Ticks::new(world.schedule().horn);
     let middle = Vec2::from_ints(9200, 9200);
-    let commands: Vec<Command> = world
+    let commands: Vec<TrustedCommand> = world
         .seats
         .iter()
         .map(|seat| {
@@ -473,6 +473,7 @@ fn audits_agree_with_the_views_while_ten_heroes_walk_to_the_middle() {
                 dotaoss_proto::QueueMode::Now,
                 0,
             )
+            .into()
         })
         .collect();
     world.advance_trusted(&commands);
@@ -496,13 +497,9 @@ fn ordered(world: &mut World, slot: u8, order: Order) {
         Ok(()),
         "{order:?}"
     );
-    world.advance_trusted(&[Command::unit(
-        slot,
-        None,
-        order,
-        dotaoss_proto::QueueMode::Now,
-        0,
-    )]);
+    world.advance_trusted(&[
+        Command::unit(slot, None, order, dotaoss_proto::QueueMode::Now, 0).into(),
+    ]);
 }
 
 /// Steps until `done`, at most `limit` ticks; the audit of `slot` on the tick it came.

@@ -1467,7 +1467,8 @@ fn reads_to_a_tower(
         order,
         dotaoss_proto::QueueMode::Now,
         0,
-    )]);
+    )
+    .into()]);
     let mut shown = false;
     for _ in 0..200 {
         shown |= fx
@@ -1524,7 +1525,8 @@ fn a_tempest_double_that_falls_mid_channel_leaves_no_teleport_behind() {
         order,
         dotaoss_proto::QueueMode::Now,
         0,
-    )]);
+    )
+    .into()]);
     fx.step(10);
     assert!(fx.world.body_teleport.get(double).is_some_and(|t| t.live));
     fx.world.push_hit(

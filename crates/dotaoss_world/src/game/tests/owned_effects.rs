@@ -9,7 +9,7 @@ use crate::game::CastCx;
 use crate::game::owned_effect::MAX_CONTACTS;
 use crate::game::{
     Command, DeathGroup, Entity, Fnv, HeroBodyRole, Hit, Modifier, OwnedEffect, OwnedEffectRuntime,
-    OwnedLifetime, OwnedMover, OwnedMoverKind, OwnedZone, TeardownReason, World,
+    OwnedLifetime, OwnedMover, OwnedMoverKind, OwnedZone, TeardownReason, TrustedCommand, World,
 };
 
 use super::support::{HeroTestFixture, hand_item};
@@ -575,13 +575,14 @@ fn migrated_effect_stream(hero: HeroId, ability: Option<AbilityId>) -> u64 {
     let hp = fixture.hp(fixture.foe);
     let mut digest = Fnv::new();
     let mut saw_record = false;
-    let mut commands = &[Command::unit(
+    let mut commands: &[TrustedCommand] = &[Command::unit(
         SlotId::of::<0>(),
         None,
         order,
         dotaoss_proto::QueueMode::Now,
         0,
-    )][..];
+    )
+    .into()][..];
     for _ in 0..120 {
         let events = fixture.world.advance_trusted(commands);
         assert!(fixture.world.refused.is_empty(), "{order:?} was refused");

@@ -28,7 +28,7 @@ fn cmd(slot: SlotId, order: Order) -> Command {
 
 pub(super) fn give(world: &mut World, slot: SlotId, order: Order) -> Vec<Event> {
     assert_eq!(world.validate_order(slot, None, &order), Ok(()));
-    world.advance_trusted(&[cmd(slot, order)])
+    world.advance_trusted(&[cmd(slot, order).into()])
 }
 
 pub(super) fn hero_of(world: &World, slot: SlotId) -> Entity {
@@ -37,7 +37,7 @@ pub(super) fn hero_of(world: &World, slot: SlotId) -> Entity {
 
 pub(super) fn cheat(world: &mut World, slot: SlotId, cheat: Cheat) -> Vec<Event> {
     assert_eq!(world.validate_cheat(slot, None, &cheat), Ok(()));
-    world.advance_trusted(&[Command::cheat(slot, None, cheat, 0)])
+    world.advance_trusted(&[Command::cheat(slot, None, cheat, 0).into()])
 }
 
 pub(super) fn start_game(world: &mut World) {

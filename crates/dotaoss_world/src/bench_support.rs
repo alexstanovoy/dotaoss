@@ -139,15 +139,18 @@ impl DummyBench {
                 .enumerate()
             {
                 let point = self.patrol[(at + index * self.patrol.len() / 2) % self.patrol.len()];
-                cmds.push(Command::unit(
-                    slot,
-                    None,
-                    Order::Move {
-                        target: NavTarget::Pos(point),
-                    },
-                    QueueMode::Now,
-                    0,
-                ));
+                cmds.push(
+                    Command::unit(
+                        slot,
+                        None,
+                        Order::Move {
+                            target: NavTarget::Pos(point),
+                        },
+                        QueueMode::Now,
+                        0,
+                    )
+                    .into(),
+                );
             }
         }
         self.world.advance_trusted(&cmds);
@@ -228,7 +231,7 @@ impl SkirmishBench {
             {
                 let order = self.order(front);
                 if self.world.validate_order(slot, None, &order).is_ok() {
-                    commands.push(Command::unit(slot, None, order, QueueMode::Now, 0));
+                    commands.push(Command::unit(slot, None, order, QueueMode::Now, 0).into());
                 }
             }
         }

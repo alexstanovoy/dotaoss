@@ -3,5 +3,9 @@
 
 mod checks;
 mod resolve;
+#[cfg(any(test, feature = "bench", feature = "unstable"))]
+mod trusted;
 
 pub(crate) use checks::{inventory_dependent, inventory_transaction};
+#[cfg(any(test, feature = "bench", feature = "unstable"))]
+pub use trusted::TrustedCommand;

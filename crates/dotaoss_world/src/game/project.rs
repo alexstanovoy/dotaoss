@@ -4770,7 +4770,8 @@ mod ability_roster_tests {
             axes,
             dotaoss_proto::QueueMode::Append,
             0,
-        )]);
+        )
+        .into()]);
         assert_eq!(own_view(&fixture).queue, [axes], "in melee stance");
 
         fixture.world.remove_effect(

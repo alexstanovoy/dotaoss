@@ -168,7 +168,8 @@ fn order(world: &mut World, slot: u8, order: Order) {
         order,
         dotaoss_proto::QueueMode::Now,
         0,
-    )]);
+    )
+    .into()]);
 }
 
 fn move_to(world: &mut World, slot: u8, at: Vec2) {

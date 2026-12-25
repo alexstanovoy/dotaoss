@@ -307,7 +307,7 @@ fn map2_terminal_step_and_advance_freeze_world_and_ignore_shop_orders() {
         let view = world.view_full();
         let stats = world.match_stats();
 
-        let events = world.advance_trusted(&[late_buy()]);
+        let events = world.advance_trusted(&[late_buy().into()]);
         let stepped = world.step();
 
         assert!(events.is_empty());

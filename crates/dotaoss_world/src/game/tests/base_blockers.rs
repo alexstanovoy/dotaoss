@@ -78,11 +78,12 @@ fn issue_to(world: &mut World, seat: usize, unit: Option<Entity>, order: impl In
                 order,
                 dotaoss_proto::QueueMode::Now,
                 0,
-            )]);
+            )
+            .into()]);
         }
         BlockerOrder::Seat(order) => {
             assert_eq!(world.validate_seat_order(slot, order), Ok(()), "{order:?}");
-            world.advance_trusted(&[Command::seat(slot, order, 0)]);
+            world.advance_trusted(&[Command::seat(slot, order, 0).into()]);
         }
         BlockerOrder::Cheat(cheat) => {
             assert_eq!(
@@ -90,7 +91,7 @@ fn issue_to(world: &mut World, seat: usize, unit: Option<Entity>, order: impl In
                 Ok(()),
                 "{cheat:?}"
             );
-            world.advance_trusted(&[Command::cheat(slot, named, cheat, 0)]);
+            world.advance_trusted(&[Command::cheat(slot, named, cheat, 0).into()]);
         }
     }
 }

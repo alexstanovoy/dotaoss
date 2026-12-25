@@ -203,8 +203,9 @@ fn the_view_shows_zeus_fountain_regeneration_of_the_levels_the_cheat_gave_him_in
 fn the_view_keeps_the_fountains_regeneration_for_its_three_seconds_after_a_teleport_out_of_it() {
     let (mut world, hero) = zeus_in_his_fountain();
     watch_view_stats();
-    let command =
-        |cheat| crate::game::Command::cheat(dotaoss_proto::SlotId::of::<0>(), None, cheat, 0);
+    let command = |cheat| {
+        crate::game::Command::cheat(dotaoss_proto::SlotId::of::<0>(), None, cheat, 0).into()
+    };
     let [radiant, dire] = world.map.fountains;
     let away = Vec2::from_ints(
         (radiant.x.to_int() + dire.x.to_int()) / 2,
