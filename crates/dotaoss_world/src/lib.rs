@@ -30,8 +30,8 @@ pub use crate::game::{
     AbilityDraftConfig, AbilityDraftError, Command, DraftError as AbilityDraftPickError,
     EconomyEvent, EconomyEventError, Event, EventVisibility, HeroVisionAudit,
     MAX_DEATH_LIMIT_OVERRIDE, MatchConfig, MatchConfigError, MatchSecrets, ModifierDuration,
-    OrderDelay, OrderDelayError, RefusedOrder, SpawnCategory, SpawnModifier, SpawnModifierError,
-    SpawnSelector, SpawnTarget, check_match_rules, check_order_delays,
+    OrderDelay, OrderDelayError, PickError, RefusedOrder, SpawnCategory, SpawnModifier,
+    SpawnModifierError, SpawnSelector, SpawnTarget, check_match_rules, check_order_delays,
 };
 pub use crate::pause::{
     DISCONNECT_ABANDON_TICKS, EARLY_PAUSE_BAN_TICKS, MatchPause, PAUSE_COOLDOWN_TICKS,

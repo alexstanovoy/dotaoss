@@ -4,6 +4,7 @@
 use std::fmt;
 use std::str::FromStr;
 
+use dotaoss_core::projection::Side;
 use dotaoss_core::{ping_fault, rules::TICKS_PER_SECOND};
 use dotaoss_proto::{Audience, Body, Line, PingAt, SayRefusal, SlotId, Team, TeamCall, Vec2};
 
@@ -182,9 +183,10 @@ impl SeatRates {
             to: Audience::Team,
             body,
         };
+        let side = Side::from_team(team).ok_or(SayRefusal::NotAllowed)?;
         self.take_tactical(slot, world.tick)?;
         let mut recorded = line.clone();
-        handles.heard_line(team, &mut recorded);
+        handles.heard_line(side, &mut recorded);
         let mut visible = true;
         recorded.visit_ids(&mut |unit| {
             visible &= world.of_wire(*unit).is_some_and(|entity| {

@@ -2,7 +2,7 @@
 
 use dotaoss_proto::{
     EntityId, EventKind, Inflictor, ItemId, LaneSet, MapId, MatchInfo, MatchRules, ObjectiveSet,
-    Pick, RuneSet, Team, TickMode, Vec2,
+    Pick, RuneSet, SlotId, Team, TickMode, Vec2, game_limits::MAX_SEATS,
 };
 
 use crate::game::{
@@ -25,6 +25,8 @@ pub enum MatchConfigError {
         at: usize,
         error: SpawnModifierError,
     },
+    /// One pick seats nobody a match can play with.
+    Pick { at: usize, error: PickError },
     /// Retired or unknown map id.
     UnsupportedMap { map: MapId },
     /// Wave lanes the map's geometry does not have.
@@ -49,6 +51,49 @@ pub enum MatchConfigError {
     DraftedKit { error: crate::game::DraftKitError },
 }
 
+/// What is wrong with a [`Pick`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickError {
+    /// No seat of a match has this slot.
+    NoSuchSlot { slot: SlotId },
+    /// A pick before it has the same slot.
+    SlotTaken { slot: SlotId },
+    /// Only Radiant and Dire have seats.
+    NoSuchSide { team: Team },
+}
+
+impl core::fmt::Display for PickError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            PickError::NoSuchSlot { slot } => {
+                write!(f, "slot {} is past the {MAX_SEATS} seats", slot.index())
+            }
+            PickError::SlotTaken { slot } => {
+                write!(f, "slot {} is picked for twice", slot.index())
+            }
+            PickError::NoSuchSide { team } => write!(f, "{team:?} has no seats"),
+        }
+    }
+}
+
+/// Whether every pick has a side that plays and a slot of its own.
+fn check_picks(picks: &[Pick]) -> Result<(), MatchConfigError> {
+    for (at, pick) in picks.iter().enumerate() {
+        let slot = pick.slot;
+        let error = if slot.seat().is_none() {
+            PickError::NoSuchSlot { slot }
+        } else if picks.iter().take(at).any(|other| other.slot == slot) {
+            PickError::SlotTaken { slot }
+        } else if dotaoss_core::side_index(pick.team).is_none() {
+            PickError::NoSuchSide { team: pick.team }
+        } else {
+            continue;
+        };
+        return Err(MatchConfigError::Pick { at, error });
+    }
+    Ok(())
+}
+
 impl core::fmt::Display for MatchConfigError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
@@ -59,6 +104,7 @@ impl core::fmt::Display for MatchConfigError {
             MatchConfigError::SpawnModifier { at, error } => {
                 write!(f, "spawn modifier {at} is refused: {error}")
             }
+            MatchConfigError::Pick { at, error } => write!(f, "pick {at} is refused: {error}"),
             MatchConfigError::UnsupportedMap { map } => match dotaoss_core::validate_map_id(*map) {
                 Err(error) => write!(f, "{error}"),
                 Ok(def) => write!(f, "unexpected map {} ({})", map.0, def.name),
@@ -243,10 +289,12 @@ impl MatchConfig {
             .sum()
     }
 
-    /// Whether the description may build a match. The spawn modifiers and
+    /// Whether the description may build a match. Every pick must have a slot
+    /// of its own and a side that plays, the spawn modifiers and
     /// the economic events must fit their bounds and every one of them must
     /// be valid, and the map must play every objective and rune asked for.
     pub fn validate(&self) -> Result<(), MatchConfigError> {
+        check_picks(&self.picks)?;
         if self.spawn_modifiers.len() > MAX_SPAWN_MODIFIERS {
             return Err(MatchConfigError::TooManySpawnModifiers {
                 count: self.spawn_modifiers.len(),

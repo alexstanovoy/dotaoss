@@ -2,7 +2,8 @@
 
 use dotaoss_core::{MAPS, rules};
 
-use crate::game::{World, wire_id};
+use crate::Match;
+use crate::game::{MatchConfigError, PickError, World, wire_id};
 use dotaoss_proto::{HeroId, MapId, Order, SlotId, Team, Vec2};
 
 use super::support::*;
@@ -289,4 +290,51 @@ mod economy_events {
             Ok(())
         );
     }
+}
+
+#[test]
+fn a_match_is_not_set_up_with_a_seat_nobody_can_have() {
+    let teams = [Team::Radiant, Team::Dire, Team::Radiant];
+    let refused = |change: fn(&mut Vec<dotaoss_proto::Pick>)| {
+        let mut cfg = config();
+        cfg.picks = picks(&teams);
+        change(&mut cfg.picks);
+        let error = cfg.validate().expect_err("refused");
+        let told = World::try_for_match(&cfg, cfg.rng()).map(drop);
+        assert_eq!(told, Err(error), "no world is made of it");
+        let game = Match::from_config(&cfg, &[], crate::chat::SeatChat::Off);
+        assert!(game.is_err(), "nor a match");
+        (error, error.to_string())
+    };
+    let pick = |at, error| MatchConfigError::Pick { at, error };
+    let slot = SlotId::of::<0>();
+    assert_eq!(
+        refused(|picks| picks[2].slot = SlotId::of::<0>()),
+        (
+            pick(2, PickError::SlotTaken { slot }),
+            "pick 2 is refused: slot 0 is picked for twice".to_owned()
+        )
+    );
+    let slot = SlotId::UNOWNED;
+    assert_eq!(
+        refused(|picks| picks[1].slot = SlotId::UNOWNED),
+        (
+            pick(1, PickError::NoSuchSlot { slot }),
+            "pick 1 is refused: slot 255 is past the 10 seats".to_owned()
+        )
+    );
+    for team in [Team::Neutral, Team::Demo] {
+        let mut cfg = config();
+        cfg.picks = picks(&teams);
+        cfg.picks[0].team = team;
+        let error = pick(0, PickError::NoSuchSide { team });
+        assert_eq!(cfg.validate(), Err(error));
+        assert_eq!(
+            error.to_string(),
+            format!("pick 0 is refused: {team:?} has no seats")
+        );
+    }
+    let mut cfg = config();
+    cfg.picks = picks(&[Team::Radiant; dotaoss_proto::MAX_SEATS]);
+    assert_eq!(cfg.validate(), Ok(()), "every seat there is may be taken");
 }

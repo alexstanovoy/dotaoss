@@ -3,11 +3,13 @@
 
 use dotaoss_core::rules;
 use dotaoss_proto::{
-    AbilitySlot, Order, OutgoingOrder, ServerMsg, Target, Team, encode_frame_to_vec,
+    AbilitySlot, NavTarget, Order, OutgoingOrder, ServerMsg, Target, Team, encode_frame_to_vec,
 };
 
 use super::local::mid_config;
-use crate::game::{Fnv, OrderDelay};
+use super::support::{config, fiend_against_fiend};
+use crate::Side;
+use crate::game::{Fnv, Handles, OrderDelay, World, wire_id};
 use crate::local::LocalMatch;
 
 /// Ticks played: past the first creeps' clash, whose missiles and deaths
@@ -135,4 +137,48 @@ fn handles_tell_view_canonicalizes_tethers_by_translated_id() {
         ids, sorted,
         "WorldView::tethers must be sorted by translated wire EntityId after Handles::tell_view"
     );
+}
+
+#[test]
+fn a_name_the_simulation_gives_a_unit_means_nothing_from_a_seat() {
+    let mut cfg = config();
+    cfg.picks = fiend_against_fiend();
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.step();
+    let mut handles = Handles::new(&cfg, &world);
+    let mut view = world.view(Team::Radiant);
+    handles.tell_view(&world, &mut view);
+    let [own, foe] = [0, 1].map(|seat| wire_id(world.seats[seat].unit.expect("a hero")));
+    let named = |side: Side, id| {
+        let target = NavTarget::Unit(id);
+        let heard = handles.heard(side, Some(id), Order::Move { target });
+        let Order::Move {
+            target: NavTarget::Unit(aim),
+        } = heard.order()
+        else {
+            panic!("another order: {heard:?}");
+        };
+        assert_eq!(
+            heard.unit(),
+            Some(aim),
+            "it is the same unit in both places"
+        );
+        world.of_wire(aim).map(wire_id)
+    };
+    let known = handles.name_of(Team::Radiant, own).expect("it was told");
+    assert_eq!(named(Side::Radiant, known), Some(own));
+    assert_eq!(
+        named(Side::Dire, known),
+        None,
+        "the other side has names of its own"
+    );
+    assert_eq!(
+        handles.name_of(Team::Radiant, foe),
+        None,
+        "it was not told of the foe"
+    );
+    assert_ne!(named(Side::Radiant, foe), Some(foe));
+    for id in [own, foe] {
+        assert_eq!(named(Side::Dire, id), None);
+    }
 }

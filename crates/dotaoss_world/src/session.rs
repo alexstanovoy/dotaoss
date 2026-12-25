@@ -1328,24 +1328,27 @@ impl Match {
             MatchCommand::Match(action) => self.submit_match_action(seat, team, abandoned, action),
             MatchCommand::Unit { unit, order, queue } => self.submit_world_order(
                 abandoned,
-                |handles| {
-                    let (unit, order) = handles.heard(team, unit, order);
-                    Command::unit(seat, unit, order, queue, seq)
+                team,
+                |handles, side| {
+                    let heard = handles.heard(side, unit, order);
+                    Command::unit(seat, heard.unit(), heard.order(), queue, seq)
                 },
                 seen,
                 connection,
             ),
             MatchCommand::Seat(order) => self.submit_world_order(
                 abandoned,
-                |_| Command::seat(seat, order, seq),
+                team,
+                |_, _| Command::seat(seat, order, seq),
                 seen,
                 connection,
             ),
             MatchCommand::Cheat { unit, cheat } => self.submit_world_order(
                 abandoned,
-                |handles| {
-                    let (unit, cheat) = handles.heard_cheat(team, unit, cheat);
-                    Command::cheat(seat, unit, cheat, seq)
+                team,
+                |handles, side| {
+                    let heard = handles.heard_cheat(side, unit, cheat);
+                    Command::cheat(seat, heard.unit(), heard.cheat(), seq)
                 },
                 seen,
                 connection,
@@ -1357,7 +1360,8 @@ impl Match {
     fn submit_world_order(
         &mut self,
         abandoned: bool,
-        build: impl FnOnce(&Handles) -> Command,
+        team: Team,
+        build: impl FnOnce(&Handles, Side) -> Command,
         seen: Option<Tick>,
         connection: Option<PlayerId>,
     ) -> Result<(), SubmitError> {
@@ -1371,7 +1375,9 @@ impl Match {
         if abandoned || self.pause.is_active() || world.pause.is_some() {
             return Err(SubmitError::Order(RejectReason::NotReady));
         }
-        let command = build(handles);
+        // Only a hero a cheat gave a third team has a seat of no side, and no player sits there.
+        let side = Side::from_team(team).ok_or(SubmitError::Order(RejectReason::NotYourUnit))?;
+        let command = build(handles, side);
         line.give_from(world, command, seen.map(Tick::index), connection)
             .map_err(SubmitError::Order)
     }
@@ -1653,21 +1659,22 @@ impl Match {
         if self.pause.is_active() || world.pause.is_some() {
             return Ok(Verdict::Illegal(RejectReason::NotReady));
         }
+        let Some(side) = Side::from_team(team) else {
+            return Ok(Verdict::Illegal(RejectReason::NotYourUnit));
+        };
         let (unit, order, queue) = match cmd {
             MatchCommand::Unit { unit, order, queue } => {
-                let (unit, order) = handles.heard(team, *unit, *order);
-                (unit, crate::game::WorldOrder::from_hud(order), *queue)
+                let heard = handles.heard(side, *unit, *order);
+                let order = crate::game::WorldOrder::from_hud(heard.order());
+                (heard.unit(), order, *queue)
             }
             MatchCommand::Seat(order) => {
                 (None, crate::game::WorldOrder::Seat(*order), QueueMode::Now)
             }
             MatchCommand::Cheat { unit, cheat } => {
-                let (unit, cheat) = handles.heard_cheat(team, *unit, *cheat);
-                (
-                    unit,
-                    crate::game::WorldOrder::Cheat(Box::new(cheat)),
-                    QueueMode::Now,
-                )
+                let heard = handles.heard_cheat(side, *unit, *cheat);
+                let cheat = crate::game::WorldOrder::Cheat(Box::new(heard.cheat()));
+                (heard.unit(), cheat, QueueMode::Now)
             }
             MatchCommand::Draft(_) | MatchCommand::Match(_) | MatchCommand::Say(_) => {
                 return Ok(Verdict::Legal);
@@ -1932,7 +1939,12 @@ impl Match {
         let order = Order::Move {
             target: dotaoss_proto::NavTarget::None,
         };
-        let (named, _) = self.handles.as_ref()?.heard(team, Some(handle), order);
+        let side = Side::from_team(team)?;
+        let named = self
+            .handles
+            .as_ref()?
+            .heard(side, Some(handle), order)
+            .unit();
         self.world
             .as_deref()?
             .of_wire(named?)
@@ -1945,7 +1957,12 @@ impl Match {
         let order = Order::Move {
             target: dotaoss_proto::NavTarget::None,
         };
-        let (named, _) = self.handles.as_ref()?.heard(team, Some(handle), order);
+        let side = Side::from_team(team)?;
+        let named = self
+            .handles
+            .as_ref()?
+            .heard(side, Some(handle), order)
+            .unit();
         self.world.as_deref()?.of_wire(named?)
     }
 

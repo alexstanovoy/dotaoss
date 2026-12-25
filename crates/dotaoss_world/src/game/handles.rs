@@ -5,10 +5,48 @@
 //! live team feeds and projected replay feeds use the exact same handle bijection.
 
 use dotaoss_core::projection::{DisguiseGroup, ProjectionKey, SWEEP_TICKS, Side, SideHandles};
-use dotaoss_proto::{EntityId, EventKind, Order, SlotOrder, Team, WorldView};
+use dotaoss_proto::{Cheat, EntityId, EventKind, Order, SlotOrder, Team, WorldView};
 
 use crate::game::systems::cadence::{beats, period_of};
 use crate::game::{MatchConfig, World};
+
+/// An order in the simulation's handles. Only [`Handles::heard`] makes one, so no name a peer sent is ever taken for the
+/// simulation's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub struct HeardOrder {
+    unit: Option<EntityId>,
+    order: Order,
+}
+
+impl HeardOrder {
+    /// The unit it is for; its seat's own hero when it names none.
+    pub const fn unit(&self) -> Option<EntityId> {
+        self.unit
+    }
+
+    pub const fn order(&self) -> Order {
+        self.order
+    }
+}
+
+/// A cheat in the simulation's handles, as [`HeardOrder`] is an order. Only [`Handles::heard_cheat`] makes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub struct HeardCheat {
+    unit: Option<EntityId>,
+    cheat: Cheat,
+}
+
+impl HeardCheat {
+    pub const fn unit(&self) -> Option<EntityId> {
+        self.unit
+    }
+
+    pub const fn cheat(&self) -> Cheat {
+        self.cheat
+    }
+}
 
 /// The names of every side that has seats.
 #[derive(Clone, Debug)]
@@ -160,37 +198,25 @@ impl Handles {
 
     /// An order a seat of a side gave, in the simulation's handles. A name
     /// the side was never given, or no longer holds, names nothing.
-    pub fn heard(
-        &self,
-        team: Team,
-        unit: Option<EntityId>,
-        order: Order,
-    ) -> (Option<EntityId>, Order) {
-        let Some(side) = self.side(team) else {
-            return (unit, order);
-        };
-        side.translate_incoming_order(unit, order)
+    pub fn heard(&self, side: Side, unit: Option<EntityId>, order: Order) -> HeardOrder {
+        let (unit, order) = self
+            .side_handles(side)
+            .translate_incoming_order(unit, order);
+        HeardOrder { unit, order }
     }
 
     /// A cheat a seat of a side gave, in the simulation's handles.
-    pub fn heard_cheat(
-        &self,
-        team: Team,
-        unit: Option<EntityId>,
-        cheat: dotaoss_proto::Cheat,
-    ) -> (Option<EntityId>, dotaoss_proto::Cheat) {
-        let Some(side) = self.side(team) else {
-            return (unit, cheat);
-        };
-        side.translate_incoming_cheat(unit, cheat)
+    pub fn heard_cheat(&self, side: Side, unit: Option<EntityId>, cheat: Cheat) -> HeardCheat {
+        let (unit, cheat) = self
+            .side_handles(side)
+            .translate_incoming_cheat(unit, cheat);
+        HeardCheat { unit, cheat }
     }
 
     /// A line a seat of a side said, in the simulation's handles: a name the
     /// side was never given, or no longer holds, names nothing.
-    pub fn heard_line(&self, team: Team, line: &mut dotaoss_proto::Line) {
-        if let Some(side) = self.side(team) {
-            side.translate_incoming_line(line);
-        }
+    pub fn heard_line(&self, side: Side, line: &mut dotaoss_proto::Line) {
+        self.side_handles(side).translate_incoming_line(line);
     }
 
     /// The name a side was given for an entity, if it was told of it.
