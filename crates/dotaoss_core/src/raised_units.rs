@@ -1,0 +1,74 @@
+//! The units that a spell or an item raises, and what raises each.
+
+use dotaoss_proto::{AbilityId, Inflictor, ItemId};
+
+use crate::heroes::{
+    beastmaster, bex, brewmaster, broodmother, chen, clinkz, crystal_maiden, elder_titan, enigma,
+    furion, grimstroke, gyrocopter, invoker, juggernaut, keeper_of_the_light, lich, lone_druid,
+    lycan, phoenix, pugna, rattletrap, shadow_shaman, techies, templar_assassin, tidehunter,
+    tinker, undying, venomancer, visage, warlock, weaver, wraith_king, zeus,
+};
+use crate::{NeutralAbility, UnitDef};
+
+const fn by(ability: AbilityId) -> Option<Inflictor> {
+    Some(Inflictor::Ability(ability))
+}
+
+const fn one(unit: &'static UnitDef) -> &'static [UnitDef] {
+    std::slice::from_ref(unit)
+}
+
+/// Every unit a spell or an item raises, those of its levels together, with what raises them when
+/// it is always the same: a Treant comes of more than one spell of Nature's Prophet's.
+#[rustfmt::skip]
+pub static RAISED_UNITS: &[(&[UnitDef], Option<Inflictor>)] = &[
+    (&beastmaster::RAZORBACK_UNITS, by(AbilityId::SUMMON_RAZORBACK)),
+    (&beastmaster::RAPTOR_UNITS, by(AbilityId::SUMMON_RAPTOR)),
+    (one(&beastmaster::THUNDERHIDE_UNIT), by(AbilityId::SUMMON_THUNDERHIDE)),
+    (one(&bex::BEX_COSMIC_HORROR_UNIT), by(AbilityId::BEX_COSMIC_HORRORS)),
+    (one(&bex::BEX_COSMIC_HORROR_LESSER_UNIT), None),
+    (one(&bex::BEX_TENDRIL_UNIT), None),
+    (brewmaster::BREWLING_UNITS.as_flattened(), by(AbilityId::PRIMAL_SPLIT)),
+    (&broodmother::SPIDERLING_UNITS, by(AbilityId::SPAWN_SPIDERLINGS)),
+    (one(&broodmother::SPIDERITE_UNIT), None),
+    (one(&broodmother::WEB_UNIT), by(AbilityId::SPIN_WEB)),
+    (one(&chen::CHEN_ZEALOT_UNIT), by(AbilityId::ZEALOT)),
+    (one(&clinkz::SKELETON_ARCHER_UNIT), by(AbilityId::SKELETON_WALK)),
+    (one(&crystal_maiden::CRYSTAL_CLONE_UNIT), None),
+    (one(&elder_titan::ASTRAL_SPIRIT_UNIT), by(AbilityId::ANCESTRAL_SPIRIT)),
+    (&enigma::EIDOLON_UNITS, by(AbilityId::DEMONIC_CONVERSION)),
+    (one(&furion::TREANT_UNIT), None),
+    (one(&grimstroke::PHANTOM_UNIT), by(AbilityId::PHANTOMS_EMBRACE)),
+    (one(&gyrocopter::HOMING_MISSILE_UNIT), by(AbilityId::HOMING_MISSILE)),
+    (invoker::FORGED_SPIRIT_UNITS.as_flattened(), by(AbilityId::FORGE_SPIRIT)),
+    (one(&juggernaut::HEALING_WARD_UNIT), by(AbilityId::HEALING_WARD)),
+    (one(&keeper_of_the_light::WILL_O_WISP_UNIT), by(AbilityId::WILL_O_WISP)),
+    (one(&lich::ICE_SPIRE_UNIT), None),
+    (one(&lone_druid::SPIRIT_BEAR_UNIT), by(AbilityId::SPIRIT_BEAR)),
+    (&lycan::LYCAN_WOLF_UNITS, by(AbilityId::SUMMON_WOLVES)),
+    (one(&phoenix::PHOENIX_SUN_UNIT), by(AbilityId::SUPERNOVA)),
+    (one(&pugna::NETHER_WARD_UNIT), by(AbilityId::NETHER_WARD)),
+    (one(&rattletrap::POWER_COG_UNIT), by(AbilityId::POWER_COGS)),
+    (one(&shadow_shaman::SERPENT_WARD_UNIT), None),
+    (one(&techies::MAD_BARREL_UNIT), by(AbilityId::MUTUALLY_ASSURED_DESTRUCTION)),
+    (one(&techies::PROXIMITY_MINE_UNIT), by(AbilityId::PROXIMITY_MINES)),
+    (one(&templar_assassin::PSIONIC_TRAP_UNIT), by(AbilityId::PSIONIC_TRAP)),
+    (one(&tidehunter::DEAD_IN_THE_WATER_ANCHOR), None),
+    (&tinker::TURRET_UNITS, by(AbilityId::DEPLOY_TURRETS)),
+    (&undying::TOMBSTONE_UNITS, by(AbilityId::TOMBSTONE)),
+    (one(&undying::TOMBSTONE_ZOMBIE_UNIT), by(AbilityId::UNDYING_BITE)),
+    (one(&venomancer::PLAGUE_WARD_UNIT), by(AbilityId::PLAGUE_WARD)),
+    (&visage::VISAGE_FAMILIAR_UNITS, by(AbilityId::SUMMON_FAMILIARS)),
+    (&warlock::WARLOCK_GOLEM_UNITS, by(AbilityId::CHAOTIC_OFFERING)),
+    (one(&warlock::WARLOCK_IMP_UNIT), None),
+    (one(&weaver::SWARM_BEETLE_UNIT), by(AbilityId::THE_SWARM)),
+    (one(&wraith_king::SKELETON_WARRIOR_UNIT), by(AbilityId::BONE_GUARD)),
+    (one(&zeus::NIMBUS_UNIT), None),
+    (one(&crate::DEATH_WARD_UNIT), by(AbilityId::DEATH_WARD)),
+    (one(&crate::FIRE_REMNANT_UNIT), by(AbilityId::FIRE_REMNANT)),
+    (one(&crate::REMNANT_UNIT), by(AbilityId::STONE_CALLER)),
+    (one(&crate::NECRONOMICON_ARCHER), None),
+    (one(&crate::NECRONOMICON_WARRIOR), None),
+    (one(&crate::RADIGULL_EGG), by(NeutralAbility::Eggstremism.id())),
+    (&crate::BANNERS, Some(Inflictor::Item(ItemId::ROSHANS_BANNER))),
+];
