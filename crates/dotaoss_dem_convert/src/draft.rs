@@ -10,6 +10,8 @@ use crate::fields::{indexed, read_i32, read_player_id};
 
 /// `DOTA_GAMEMODE_CM`, whose bans and picks are each of a side.
 const CAPTAINS_MODE: i32 = 2;
+/// `DOTA_GAMEMODE_ABILITY_DRAFT`.
+const ABILITY_DRAFT: i32 = 18;
 /// `DOTA_GAMERULES_STATE_STRATEGY_TIME`: once past it nothing more is drafted.
 const STRATEGY_TIME: i32 = 3;
 /// How many places each side has among the bans of Captains Mode, Radiant's first.
@@ -172,6 +174,11 @@ fn player(rules: &Entity, path: Option<&FieldPath>) -> Option<i32> {
 }
 
 impl Draft {
+    /// Whether the players drafted the abilities of their heroes.
+    pub(crate) fn is_of_abilities(&self) -> bool {
+        self.mode == Some(ABILITY_DRAFT)
+    }
+
     /// Reads the rules of the match in `state`, until the draft is over.
     pub(crate) fn observe(&mut self, entities: &Entities, rules: &Entity, state: i32) {
         if self.over {

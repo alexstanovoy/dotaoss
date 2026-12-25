@@ -1713,7 +1713,7 @@ impl Converter {
             lit_for,
             mod_flags,
             level,
-            abilities,
+            mut abilities,
             hidden_abilities,
             items,
             town_portal,
@@ -2048,6 +2048,13 @@ impl Converter {
                 }
             }
         };
+
+        for button in &mut abilities {
+            button.visible =
+                dotaoss_core::ability_visible(button.id, mod_flags.scepter_active, |effect| {
+                    effects.iter().any(|worn| worn.id == effect)
+                });
+        }
 
         // Build `StatusFlags` strictly consistent with `cast` and `channel`!
         let mut status_bits = compute_unit_status_bits(

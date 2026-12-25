@@ -23,6 +23,7 @@ use dotaoss_proto::{
 use dotaoss_proto::{NeutralEnchantmentView, NeutralEquipmentView};
 use rustc_hash::FxHashMap;
 
+use crate::ability_bar::{self, Held};
 use crate::attack_damage::DamageChange;
 use crate::catalogue::catalogue;
 use crate::fields::{
@@ -379,6 +380,8 @@ pub(crate) struct KitHistory {
     pub(crate) runes_bottled: FxHashMap<u32, (RuneKind, f32)>,
     /// When the pregame began.
     pub(crate) pregame_since: f32,
+    /// Whether the abilities of a hero were drafted rather than its own.
+    pub(crate) drafted: bool,
     countdowns: FxHashMap<(Handle, Counted), Countdown>,
 }
 
@@ -816,22 +819,16 @@ pub(crate) fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
     {
         return Some(base);
     }
+    let swaps = dotaoss_core::contextual_swap::CONTEXTUAL_SWAPS;
+    if let Some(swap) = swaps.iter().find(|swap| swap.sub == id) {
+        return Some(swap.primary);
+    }
     match id {
-        AbilityId::SONG_OF_THE_SIREN_CANCEL => Some(AbilityId::SONG_OF_THE_SIREN),
         AbilityId::FREEZING_FIELD_STOP => Some(AbilityId::FREEZING_FIELD),
         AbilityId::NOTHL_PROJECTION_END => Some(AbilityId::NOTHL_PROJECTION),
         AbilityId::NIGHTMARE_END => Some(AbilityId::NIGHTMARE),
         AbilityId::ICE_BLAST_RELEASE => Some(AbilityId::ICE_BLAST),
         AbilityId::KUNKKA_RETURN => Some(AbilityId::X_MARKS_THE_SPOT),
-        AbilityId::ILLUMINATE_END => Some(AbilityId::ILLUMINATE),
-        AbilityId::PRIMAL_SPRING_EARLY => Some(AbilityId::PRIMAL_SPRING),
-        AbilityId::UNTRANSFORM => Some(AbilityId::MISCHIEF),
-        AbilityId::TRANSFIGURATION => Some(AbilityId::WUKONGS_COMMAND),
-        AbilityId::REACTIVE_TAZER_STOP => Some(AbilityId::REACTIVE_TAZER),
-        AbilityId::FOCUSED_DETONATE => Some(AbilityId::MUTUALLY_ASSURED_DESTRUCTION),
-        AbilityId::RETURN_SPIRIT => Some(AbilityId::ANCESTRAL_SPIRIT),
-        AbilityId::TAME_THE_BEASTS_CRACK => Some(AbilityId::TAME_THE_BEASTS),
-        AbilityId::WISP_TETHER_BREAK => Some(AbilityId::WISP_TETHER),
         AbilityId::ONSLAUGHT_RELEASE => Some(AbilityId::ONSLAUGHT),
         AbilityId::CONVERGE => Some(AbilityId::CELESTIAL_HAMMER),
         AbilityId::TINY_TOSS_TREE => Some(AbilityId::TINY_TREE_GRAB),
@@ -856,76 +853,21 @@ pub(crate) fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
     }
 }
 
-/// Whether `dotaoss_server` displays this ability slot on a hero's ability bar (`slot_shown_for_mode`
-/// + `explicit_hud` for stance/toggle/stolen-spell heroes).
-fn dotaoss_server_shows_hero_slot(
-    ab_id: AbilityId,
-    level: u8,
-    s2_hidden: bool,
-    in_expected: bool,
-) -> bool {
-    // Pure contextual-replacement sub-abilities share their parent ability's slot in `dotaoss_server`.
-    if matches!(
-        ab_id,
-        AbilityId::RETURN_CHAKRAM
-            | AbilityId::SONG_OF_THE_SIREN_CANCEL
-            | AbilityId::FREEZING_FIELD_STOP
-            | AbilityId::NOTHL_PROJECTION_END
-            | AbilityId::NIGHTMARE_END
-            | AbilityId::ICE_BLAST_RELEASE
-            | AbilityId::KUNKKA_RETURN
-            | AbilityId::ONSLAUGHT_RELEASE
-            | AbilityId::CONVERGE
-            | AbilityId::REEL_IN_AD
-            | AbilityId::PRIMAL_SPRING_EARLY
-            | AbilityId::UNTRANSFORM
-            | AbilityId::TRANSFIGURATION
-            | AbilityId::REACTIVE_TAZER_STOP
-            | AbilityId::FOCUSED_DETONATE
-            | AbilityId::ILLUMINATE_END
-            | AbilityId::RETURN_SPIRIT
-            | AbilityId::TAME_THE_BEASTS_CRACK
-            | AbilityId::LARGO_SONG_FIGHT_SONG
-            | AbilityId::LARGO_SONG_DOUBLE_TIME
-            | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
-            | AbilityId::WISP_TETHER_BREAK
-            | AbilityId::TELEKINESIS_LAND
-            | AbilityId::TELEKINESIS_LAND_SELF
-            | AbilityId::FUNHOUSE_MIRROR
-            | AbilityId::STRONGMAN_TONIC
-            | AbilityId::WHOOPEE_CUSHION
-            | AbilityId::SUMMON_UNICYCLE
-            | AbilityId::LAUNCH_FIRE_SPIRIT
-            | AbilityId::ICARUS_DIVE_STOP
-            | AbilityId::SUN_RAY_STOP
-            | AbilityId::GYROSHELL_STOP
-            | AbilityId::ROLLUP_STOP
-            | AbilityId::MORPH_REPLICATE
-            | AbilityId::UNBURROW
-            | AbilityId::LAUNCH_SNOWBALL
-    ) {
-        return false;
+/// The abilities a hero holds in the order they have at rest. While an action stands on the button
+/// of its ability, Dota has the two trade places in the hero's list.
+fn in_places_at_rest(held: impl Iterator<Item = AbilityId>) -> Vec<AbilityId> {
+    let mut at_rest: Vec<AbilityId> = held.collect();
+    for action in 0..at_rest.len() {
+        let opened_by = hidden_sub_ability_parent(at_rest[action]);
+        let ability = at_rest.iter().position(|id| Some(*id) == opened_by);
+        if let Some(ability) = ability.filter(|&ability| ability > action) {
+            at_rest.swap(action, ability);
+        }
     }
-    if matches!(
-        ab_id,
-        AbilityId::TINY_TOSS_TREE | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
-    ) {
-        return !s2_hidden && level > 0;
-    }
-    if ab_id == AbilityId::SPOTLIGHT && level == 0 {
-        return false;
-    }
-    // Any ability actively shown on Source 2's HUD (`!s2_hidden`) is kept (covering explicit-HUD
-    // abilities like Morphling `ATTRIBUTE_SHIFT_STR`, Invoker invoked spells, Rubick stolen spells,
-    // Kez active stance, etc.).
-    if !s2_hidden {
-        return true;
-    }
-    // For Source 2 `m_bHidden` abilities, keep canonical hero-bar slots that `dotaoss_server` shows
-    // (innates and ungranted Shard/Scepter slots) so `AbilitySlot(k)` aligns 1:1 with `dotaoss_server`.
-    in_expected && dotaoss_core::ability_def(ab_id).is_none_or(|d| !d.hidden)
+    at_rest
 }
 
+/// Whether the bar of a hero may show an ability, which its layout then decides.
 fn should_keep_hero_ability_in_raw_visible(
     hero_id: HeroId,
     ab_id: AbilityId,
@@ -935,7 +877,18 @@ fn should_keep_hero_ability_in_raw_visible(
     is_stolen: bool,
     is_replicated: bool,
 ) -> bool {
-    if dotaoss_server_shows_hero_slot(ab_id, level, s2_hidden, in_expected) {
+    let held = Held {
+        id: ab_id,
+        level,
+        hidden: s2_hidden,
+    };
+    let borrows = matches!(hero_id, HeroId::RUBICK | HeroId::MORPHLING) && !in_expected;
+    let has_button = if is_stolen || is_replicated || borrows {
+        !s2_hidden && hidden_sub_ability_parent(ab_id).is_none()
+    } else {
+        ability_bar::has_button_on(hero_id, held)
+    };
+    if has_button {
         return true;
     }
     if hero_id == HeroId::KEZ
@@ -947,9 +900,7 @@ fn should_keep_hero_ability_in_raw_visible(
     // Keep Source 2 hidden stolen/copied parent spells so `layout_rubick_hud` /
     // `layout_morphling_hud` can still anchor an active contextual sub-ability (Return Chakram,
     // Converge, Onslaught Release, Reactive Tazer Stop, etc.) onto its parent slot.
-    let is_borrowed_parent = is_stolen
-        || is_replicated
-        || (matches!(hero_id, HeroId::RUBICK | HeroId::MORPHLING) && !in_expected && level > 0);
+    let is_borrowed_parent = is_stolen || is_replicated || (borrows && level > 0);
     is_borrowed_parent
         && hidden_sub_ability_parent(ab_id).is_none()
         && !matches!(
@@ -1124,6 +1075,7 @@ pub(crate) fn read_hero_kit(
     let mut learned_talents = Talents::default();
     let mut attribute_bonus = 0u8;
     let mut raw_visible: Vec<(u32, bool, AbilityView)> = Vec::with_capacity(MAX_ABILITY_SLOTS + 8);
+    let mut not_shown: Vec<(u32, bool, AbilityView)> = Vec::new();
     let mut hidden_sub_entities: Vec<(u32, bool, AbilityView, AbilityId)> = Vec::new();
     let mut held: Vec<AbilityView> = Vec::with_capacity(MAX_ABILITY_SLOTS + 8);
     let mut replicated_entities: Vec<u32> = Vec::new();
@@ -1189,16 +1141,27 @@ pub(crate) fn read_hero_kit(
             stolen_entities.push(ab_ent.index());
         }
         let in_expected = expected_order.contains(&ab_id);
-        let shown_on_bar = should_keep_hero_ability_in_raw_visible(
-            hero_id,
-            ab_id,
+        let as_dota_holds = Held {
+            id: ab_id,
             level,
-            s2_hidden,
-            in_expected,
-            is_stolen,
-            is_replicated,
-        );
-        let sub_parent = hidden_sub_ability_parent(ab_id).filter(|_| !shown_on_bar);
+            hidden: s2_hidden,
+        };
+        let shown_on_bar = if history.drafted {
+            ability_bar::may_have_button_when_drafted(as_dota_holds, hero_id)
+        } else {
+            should_keep_hero_ability_in_raw_visible(
+                hero_id,
+                ab_id,
+                level,
+                s2_hidden,
+                in_expected,
+                is_stolen,
+                is_replicated,
+            )
+        };
+        let borrowed = is_stolen || is_replicated || !in_expected;
+        let sub_parent = hidden_sub_ability_parent(ab_id)
+            .filter(|_| !shown_on_bar && (borrowed || ability_bar::takes_anothers_button(ab_id)));
         let off_the_bar = !shown_on_bar && sub_parent.is_none();
 
         let ab_def = dotaoss_core::ability_def(ab_id);
@@ -1250,7 +1213,8 @@ pub(crate) fn read_hero_kit(
             level > 0
                 && !passive
                 && (!mod_flags.is_illusion || mod_flags.is_vengeance_illusion)
-                && s2_activated,
+                && s2_activated
+                && ability_bar::is_offered(as_dota_holds),
         );
         let charges = read_u32(ab_ent, ab_paths.charges.as_ref())
             .unwrap_or(0)
@@ -1277,7 +1241,7 @@ pub(crate) fn read_hero_kit(
 
         let view = AbilityView {
             enabled,
-            visible: true,
+            visible: dotaoss_core::ability_visible(ab_id, mod_flags.scepter_active, |_| false),
             id: ab_id,
             level: Some(level),
             max_level,
@@ -1296,12 +1260,30 @@ pub(crate) fn read_hero_kit(
             hidden_sub_entities.push((ab_ent.index(), s2_hidden, view, parent));
         }
         if !shown_on_bar {
+            not_shown.push((ab_ent.index(), s2_hidden, view));
             continue;
         }
 
         raw_visible.push((ab_ent.index(), s2_hidden, view));
     }
 
+    // What an upgrade grants has a button while Dota shows it, and Dota hides it while an action
+    // stands on that button.
+    for &(_, action_is_hidden, action, parent) in &hidden_sub_entities {
+        let is_offered = !action_is_hidden && action.level > Some(0);
+        if is_offered && let Some(at) = not_shown.iter().position(|(.., held)| held.id == parent) {
+            raw_visible.push(not_shown.swap_remove(at));
+        }
+    }
+
+    // An action drafted without the ability that opens it has a button of its own.
+    if !matches!(hero_id, HeroId::RUBICK | HeroId::MORPHLING) {
+        for &(entity, hidden, view, parent) in &hidden_sub_entities {
+            if !hidden && held.iter().all(|ability| ability.id != parent) {
+                raw_visible.push((entity, hidden, view));
+            }
+        }
+    }
     // In Ability Draft a hero can draft `WHIRLING_AXES_MELEE` standalone without
     // `WHIRLING_AXES_RANGED`; only suppress direct learnability when paired with Ranged.
     if !raw_visible
@@ -1322,12 +1304,17 @@ pub(crate) fn read_hero_kit(
         }
     }
 
-    // Talent-dependent aim overrides (talents appear after basic abilities in `m_hAbilities`).
-    if hero_id == HeroId::ANCIENT_APPARITION && learned_talents.has(TalentSlot::of::<7>()) {
-        for (_, _, ab) in &mut raw_visible {
-            if ab.id == AbilityId::COLD_FEET {
-                ab.aim = dotaoss_proto::Aim::Point;
-            }
+    // How a spell is aimed may hang on a talent, and Dota lists the talents last.
+    let aimed_by = HeroUpgrades {
+        scepter_blessing: mod_flags.scepter_active,
+        ..mod_flags.upgrades
+    };
+    for (_, _, ability) in &mut raw_visible {
+        if let Some(def) = dotaoss_core::ability_def(ability.id) {
+            ability.aim = dotaoss_core::effective_targeting(def, aimed_by, ability.on, |key| {
+                dotaoss_core::has_talent_key_of(hero_id, learned_talents, key)
+            })
+            .aim;
         }
     }
 
@@ -1335,9 +1322,38 @@ pub(crate) fn read_hero_kit(
         .as_ref()
         .is_some_and(|ch| ch.ability == AbilityId::PRIMAL_SPRING);
 
+    let at_rest = in_places_at_rest(held.iter().map(|ability| ability.id));
+    let mut raw_visible = in_order(&at_rest, raw_visible);
+    let bar_order = if history.drafted {
+        let offered: Vec<AbilityId> = raw_visible
+            .iter()
+            .map(|&(_, hidden, action)| (hidden, action.id))
+            .chain(
+                hidden_sub_entities
+                    .iter()
+                    .map(|&(_, hidden, action, _)| (hidden, action.id)),
+            )
+            .filter_map(|(hidden, action)| (!hidden).then_some(action))
+            .collect();
+        raw_visible.retain(|&(_, hidden, ability)| {
+            let drafted = Held {
+                id: ability.id,
+                level: ability.level.unwrap_or(0),
+                hidden,
+            };
+            let offers_an_action = offered.iter().any(|&action| {
+                hidden_sub_ability_parent(action) == Some(ability.id)
+                    || dotaoss_core::companion_actions(ability.id).contains(&action)
+            });
+            ability_bar::has_button_when_drafted(drafted, hero_id, offers_an_action)
+        });
+        ability_bar::order_when_drafted(hero_id, at_rest.iter().copied())
+    } else {
+        ability_bar::order_of(hero_id, held.iter().map(|ability| ability.id))
+    };
     let (mut abilities, ability_entity_to_slot) = layout_hero_abilities_with_context(
         hero_id,
-        expected_order,
+        &bar_order,
         raw_visible,
         &hidden_sub_entities,
         mod_flags.largo_rhapsody,
@@ -4957,49 +4973,20 @@ fn layout_hero_abilities_with_context(
             rhapsody_active,
         );
     }
-    // Align visible abilities strictly to `dotaoss_core::hero_def(hero_id).abilities` order first
-    // so slot indices match `dotaoss_server` across all 128 heroes (putting Q/W/E/R, innates, and
-    // Shard/Scepter slots in canonical order and appending stolen/invoked/morphed extras after).
-    let mut used = vec![false; raw_visible.len()];
-    let mut ordered: Vec<(u32, bool, AbilityView)> = Vec::with_capacity(raw_visible.len());
-
-    for &exp_id in expected_order {
-        if let Some(pos) = raw_visible
-            .iter()
-            .enumerate()
-            .position(|(i, (_, _, ab))| !used[i] && ab.id == exp_id)
-        {
-            used[pos] = true;
-            ordered.push(raw_visible[pos]);
-        }
-    }
-    for (i, entry) in raw_visible.into_iter().enumerate() {
-        if !used[i] {
-            ordered.push(entry);
-        }
+    let mut ordered = in_order(expected_order, raw_visible);
+    let holds = |id: AbilityId| ordered.iter().any(|(_, _, ability)| ability.id == id);
+    if holds(AbilityId::ATTRIBUTE_SHIFT_AGI) && holds(AbilityId::ATTRIBUTE_SHIFT_STR) {
+        return layout_shift_hud(&ordered, hidden_sub_entities);
     }
 
-    // When a hero has more than `MAX_ABILITY_SLOTS` (8) abilities, trim Source 2 `m_bHidden`
-    // inactive/ungranted slots first (preserving any hidden parent of a present contextual
-    // sub-ability), then passive innates, before ever dropping an active slot.
     while ordered.len() > MAX_ABILITY_SLOTS {
-        if let Some(pos) = ordered.iter().rposition(|&(_, s2_hidden, ab)| {
-            s2_hidden
-                && !hidden_sub_entities
+        let first_to_go = (ordered.iter()).rposition(|(_, _, ability)| {
+            ability_bar::gives_way(ability)
+                && hidden_sub_entities
                     .iter()
-                    .any(|&(_, _, _, parent_id)| parent_id == ab.id)
-        }) {
-            ordered.remove(pos);
-        } else if let Some(pos) = ordered.iter().rposition(|&(_, s2_hidden, _)| s2_hidden) {
-            ordered.remove(pos);
-        } else if let Some(pos) = ordered
-            .iter()
-            .rposition(|&(_, _, ab)| dotaoss_core::is_hero_innate(ab.id) && ab.passive)
-        {
-            ordered.remove(pos);
-        } else {
-            ordered.pop();
-        }
+                    .all(|&(_, _, _, parent)| parent != ability.id)
+        });
+        ordered.remove(first_to_go.unwrap_or(ordered.len() - 1));
     }
 
     let mut out_abilities = Vec::with_capacity(ordered.len());
@@ -5016,6 +5003,10 @@ fn layout_hero_abilities_with_context(
     // Snapshot original slot IDs before swapping so multiple subs sharing one parent (e.g.
     // Ringmaster souvenirs under `EMPTY_SOUVENIR`) all bind to that slot even after one swaps in.
     let original_ids: Vec<AbilityId> = out_abilities.iter().map(|a| a.id).collect();
+    // Dota shows the axes of both of Troll's stances, the live server those of the one he is in.
+    let in_melee = out_abilities
+        .iter()
+        .any(|ability| ability.id == AbilityId::SWITCH_STANCE && ability.on);
     for &(sub_ent, sub_s2_hidden, sub_view, parent_id) in hidden_sub_entities {
         if let Some(parent_slot) = original_ids.iter().position(|&id| id == parent_id) {
             out_entity_to_slot.push((sub_ent, parent_slot as u8));
@@ -5025,7 +5016,9 @@ fn layout_hero_abilities_with_context(
                     | AbilityId::LARGO_SONG_DOUBLE_TIME
                     | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
             );
-            let active_swap = if is_largo_song {
+            let active_swap = if sub_view.id == AbilityId::WHIRLING_AXES_MELEE {
+                in_melee && sub_view.level.is_some_and(|level| level > 0)
+            } else if is_largo_song {
                 rhapsody_active || (!sub_s2_hidden && sub_view.level.is_some_and(|level| level > 0))
             } else if sub_view.id == AbilityId::PRIMAL_SPRING_EARLY {
                 primal_spring_channeling
@@ -5046,160 +5039,166 @@ fn layout_hero_abilities_with_context(
     (out_abilities, out_entity_to_slot)
 }
 
-/// Projects Morphling's HUD matching Dota 7.42a and `dotaoss_server/src/game/systems/morphling.rs`:
-/// - While morphed into a target hero: copied Q/W/E in slots `0..2`, extra copied spells/companions
-///   in `3..4`, `MORPH_REPLICATE` in slot `5` (`MORPH_HUD`), copied/own innate in slot `6`.
-/// - In Morphling's own form: `[WAVEFORM, ADAPTIVE_STRIKE, ATTRIBUTE_SHIFT_AGI,
-///   ATTRIBUTE_SHIFT_STR, MORPH (or MORPH_REPLICATE while active), EBB_AND_FLOW]`.
+/// Where the bar of Rubick has the other of a stolen spell and its action.
+const COMPANION_PLACE: usize = 7;
+
+/// One ability of a hero: its entity, whether Dota hides it, and its view.
+type HeldView = (u32, bool, AbilityView);
+
+/// A bar with a fixed place for each of its buttons, and what each entity is on it.
+#[derive(Default)]
+struct FixedBar {
+    buttons: [Option<AbilityView>; MAX_ABILITY_SLOTS],
+    places: Vec<(u32, u8)>,
+}
+
+impl FixedBar {
+    fn put(&mut self, place: usize, (entity, _, view): HeldView) {
+        self.buttons[place] = Some(view);
+        self.places.push((entity, place as u8));
+    }
+
+    /// The buttons up to the last one, and at least as far as `ultimate`.
+    fn finish(self, ultimate: usize) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
+        let last = self.buttons.iter().rposition(Option::is_some);
+        let count = last.map_or(0, |last| last + 1).max(ultimate + 1);
+        let buttons = self.buttons[..count].iter();
+        let abilities = buttons.map(|button| button.unwrap_or_else(empty_ability_view));
+        (abilities.collect(), self.places)
+    }
+}
+
+/// The abilities in the `order` of their buttons. What is not in it, such as a creep's ability that
+/// Doom devoured, goes last.
+fn in_order(order: &[AbilityId], mut held: Vec<HeldView>) -> Vec<HeldView> {
+    held.sort_by_key(|(_, _, ability)| {
+        let at = order.iter().position(|&id| id == ability.id);
+        at.unwrap_or(usize::MAX)
+    });
+    held
+}
+
+/// The bar of who can shift its attributes: the two shifts stand at 3 and 4 and the ultimate, on
+/// Morphling the toggle of his form once he has one, at 5.
+fn layout_shift_hud(
+    raw_visible: &[HeldView],
+    hidden_sub_entities: &[(u32, bool, AbilityView, AbilityId)],
+) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
+    use dotaoss_core::heroes::morphling::{MORPH_HUD, SHIFT_HUD};
+    let [agility, strength, ultimate] = [SHIFT_HUD[0], SHIFT_HUD[1], MORPH_HUD].map(usize::from);
+    let mut bar = FixedBar::default();
+    let mut others = [0, 1, 2, 6, 7].into_iter();
+    for &held in raw_visible {
+        let id = held.2.id;
+        let place = match id {
+            AbilityId::ATTRIBUTE_SHIFT_AGI => Some(agility),
+            AbilityId::ATTRIBUTE_SHIFT_STR => Some(strength),
+            _ if dotaoss_core::ability_def(id).is_some_and(|def| def.ultimate) => Some(ultimate),
+            _ => others.next(),
+        };
+        if let Some(place) = place {
+            bar.put(place, held);
+        }
+    }
+    for &(entity, hidden, view, _) in hidden_sub_entities {
+        if view.id != AbilityId::MORPH_REPLICATE {
+            continue;
+        }
+        if hidden || view.level.unwrap_or(0) == 0 {
+            bar.places.push((entity, MORPH_HUD));
+            continue;
+        }
+        let learnable = bar.buttons[ultimate].and_then(|morph| morph.learnable);
+        bar.put(
+            ultimate,
+            (entity, hidden, AbilityView { learnable, ..view }),
+        );
+    }
+    bar.finish(ultimate)
+}
+
+/// Whether an ability is an action that another of `held` offers.
+fn is_action_of(id: AbilityId, held: &[HeldView]) -> bool {
+    held.iter()
+        .any(|(_, _, other)| dotaoss_core::companion_actions(other.id).contains(&id))
+}
+
+/// The bar of a Morphling in the form of another hero: that hero's three basic abilities, the
+/// actions they offer, usable or not, around the toggle at 5. The innate that comes along is hidden.
+fn layout_morphed_hud(
+    copied: &[HeldView],
+    toggle: Option<HeldView>,
+) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
+    let ultimate = usize::from(dotaoss_core::heroes::morphling::MORPH_HUD);
+    let mut bar = FixedBar::default();
+    let (actions, spells): (Vec<HeldView>, Vec<HeldView>) = copied
+        .iter()
+        .partition(|(_, _, held)| is_action_of(held.id, copied));
+    let gave_place = |spell: AbilityId| {
+        let own = dotaoss_core::companion_actions(spell);
+        actions
+            .iter()
+            .any(|(_, hidden, action)| !hidden && own.contains(&action.id))
+    };
+    let spells = spells
+        .into_iter()
+        .filter(|(_, hidden, spell)| !hidden || gave_place(spell.id))
+        .filter(|(_, _, spell)| !dotaoss_core::is_hero_innate(spell.id));
+    for (place, spell) in (0..3).zip(spells) {
+        bar.put(place, spell);
+    }
+    for (place, action) in [3, 4, 6, 7].into_iter().zip(actions) {
+        bar.put(place, action);
+    }
+    if let Some((entity, hidden, view)) = toggle {
+        let level = Some(view.level.unwrap_or(0).max(1));
+        bar.put(ultimate, (entity, hidden, AbilityView { level, ..view }));
+    }
+    bar.finish(ultimate)
+}
+
+/// Lays out the bar of Morphling, in the form he wears.
 fn layout_morphling_hud(
     expected_order: &[AbilityId],
-    raw_visible: &[(u32, bool, AbilityView)],
+    raw_visible: &[HeldView],
     hidden_sub_entities: &[(u32, bool, AbilityView, AbilityId)],
     replicated_entities: &[u32],
 ) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
-    let is_copied = |ent: u32, ab: &AbilityView| {
-        replicated_entities.contains(&ent) || !expected_order.contains(&ab.id)
+    let is_copied = |(entity, _, ability): &HeldView| {
+        replicated_entities.contains(entity) || !expected_order.contains(&ability.id)
     };
-    let has_active_sub = |parent: AbilityId| {
-        hidden_sub_entities
-            .iter()
-            .any(|&(_, sub_hidden, _, parent_id)| parent_id == parent && !sub_hidden)
-    };
-    let copied_active: Vec<(u32, AbilityView)> = raw_visible
+    let actions = hidden_sub_entities
         .iter()
-        .filter(|&&(ent, s2_hidden, ref ab)| {
-            is_copied(ent, ab) && (!s2_hidden || has_active_sub(ab.id))
-        })
-        .map(|&(ent, _, ab)| (ent, ab))
+        .map(|&(entity, hidden, view, _)| (entity, hidden, view));
+    let (toggles, actions): (Vec<HeldView>, Vec<HeldView>) =
+        actions.partition(|(_, _, view)| view.id == AbilityId::MORPH_REPLICATE);
+    let copied: Vec<HeldView> = (raw_visible.iter().copied().filter(is_copied))
+        .chain(actions)
         .collect();
-    let replicate_sub = hidden_sub_entities
-        .iter()
-        .find(|&&(_, _, ab, _)| ab.id == AbilityId::MORPH_REPLICATE)
-        .copied();
-    let in_morphed_form = !copied_active.is_empty();
-
-    if in_morphed_form {
-        let mut hud_slots: [Option<AbilityView>; MAX_ABILITY_SLOTS] = [None; MAX_ABILITY_SLOTS];
-        let mut map = Vec::with_capacity(raw_visible.len() + hidden_sub_entities.len());
-        let mut next_basic = 0usize;
-        let mut next_extra = 3usize;
-        let mut copied_innates = Vec::new();
-        for (ent, ab) in copied_active {
-            if dotaoss_core::is_hero_innate(ab.id) {
-                copied_innates.push((ent, ab));
-            } else if next_basic <= 2 {
-                hud_slots[next_basic] = Some(ab);
-                map.push((ent, next_basic as u8));
-                next_basic += 1;
-            } else if next_extra <= 4 {
-                hud_slots[next_extra] = Some(ab);
-                map.push((ent, next_extra as u8));
-                next_extra += 1;
-            } else if hud_slots[6].is_none() {
-                hud_slots[6] = Some(ab);
-                map.push((ent, 6));
-            } else if hud_slots[7].is_none() {
-                hud_slots[7] = Some(ab);
-                map.push((ent, 7));
-            }
-        }
-        // Slot 5: `MORPH_REPLICATE` (fall back to `MORPH` if toggle entity wasn't present).
-        if let Some((rep_ent, _, rep_view, _)) = replicate_sub {
-            hud_slots[5] = Some(AbilityView {
-                level: Some(rep_view.level.unwrap_or(0).max(1)),
-                ..rep_view
-            });
-            map.push((rep_ent, 5));
-            if let Some(&(morph_ent, _, _)) = raw_visible
-                .iter()
-                .find(|&&(_, _, ab)| ab.id == AbilityId::MORPH)
-            {
-                map.push((morph_ent, 5));
-            }
-        } else if let Some(&(morph_ent, _, morph_view)) = raw_visible
+    if copied.iter().any(|(_, hidden, _)| !hidden) {
+        let mut bar = layout_morphed_hud(&copied, toggles.first().copied());
+        let morph = raw_visible
             .iter()
-            .find(|&&(_, _, ab)| ab.id == AbilityId::MORPH)
-        {
-            hud_slots[5] = Some(morph_view);
-            map.push((morph_ent, 5));
-        }
-        // Place copied innate(s) at slot 6..8 if open.
-        for (ent, ab) in copied_innates {
-            if let Some(slot_idx) = [6usize, 7, 3, 4]
-                .into_iter()
-                .find(|&s| hud_slots[s].is_none())
-            {
-                hud_slots[slot_idx] = Some(ab);
-                map.push((ent, slot_idx as u8));
-            }
-        }
-        let last_occupied = hud_slots
-            .iter()
-            .rposition(Option::is_some)
-            .unwrap_or(5)
-            .max(5);
-        let mut abilities: Vec<AbilityView> = hud_slots[..=last_occupied]
-            .iter()
-            .map(|s| s.unwrap_or_else(empty_ability_view))
-            .collect();
-        let original_ids: Vec<AbilityId> = abilities.iter().map(|a| a.id).collect();
-        for &(sub_ent, sub_s2_hidden, sub_view, parent_id) in hidden_sub_entities {
-            if sub_view.id == AbilityId::MORPH_REPLICATE {
-                continue;
-            }
-            if let Some(parent_slot) = original_ids.iter().position(|&id| id == parent_id) {
-                map.push((sub_ent, parent_slot as u8));
-                if !sub_s2_hidden && sub_view.level.is_some_and(|level| level > 0) {
-                    let parent_learnable = abilities[parent_slot].learnable;
-                    abilities[parent_slot] = AbilityView {
-                        learnable: parent_learnable,
-                        level: Some(sub_view.level.unwrap_or(0).max(1)),
-                        ..sub_view
-                    };
-                }
-            }
-        }
-        return (abilities, map);
+            .find(|(_, _, ability)| ability.id == AbilityId::MORPH);
+        bar.1.extend(
+            morph.map(|&(entity, _, _)| (entity, dotaoss_core::heroes::morphling::MORPH_HUD)),
+        );
+        return bar;
     }
-
-    // Morphling's own form: canonical expected order with `MORPH_REPLICATE` swapping into `MORPH`.
-    let mut abilities = Vec::with_capacity(expected_order.len());
-    let mut map = Vec::with_capacity(expected_order.len() + hidden_sub_entities.len());
-    for &exp_id in expected_order {
-        if exp_id == AbilityId::MORPH_REPLICATE {
-            continue;
-        }
-        if let Some(&(ent, _, view)) = raw_visible.iter().find(|&&(_, _, ab)| ab.id == exp_id) {
-            let slot_idx = abilities.len() as u8;
-            abilities.push(view);
-            map.push((ent, slot_idx));
-        }
-    }
-    if let Some((rep_ent, rep_hidden, rep_view, _)) = replicate_sub
-        && let Some(morph_slot) = abilities.iter().position(|a| a.id == AbilityId::MORPH)
-    {
-        map.push((rep_ent, morph_slot as u8));
-        if !rep_hidden && rep_view.level.is_some_and(|level| level > 0) {
-            let parent_learnable = abilities[morph_slot].learnable;
-            abilities[morph_slot] = AbilityView {
-                learnable: parent_learnable,
-                level: Some(rep_view.level.unwrap_or(0).max(1)),
-                ..rep_view
-            };
-        }
-    }
-    (abilities, map)
+    let own = raw_visible.iter().copied();
+    let own = own.filter(|held| !is_copied(held)).collect();
+    layout_shift_hud(&in_order(expected_order, own), hidden_sub_entities)
 }
 
 /// Projects Rubick's HUD matching Dota 7.42a and `dotaoss_server/src/game/systems/rubick_steal.rs`:
 /// - `0`: `TELEKINESIS` (replaced by `TELEKINESIS_LAND` / `TELEKINESIS_LAND_SELF` while active)
 /// - `1`: `FADE_BOLT`
 /// - `2`: `ARCANE_SUPREMACY`
-/// - `3`: first stolen spell (or `EMPTY`)
-/// - `4`: second stolen spell with Scepter (or `EMPTY`)
+/// - `3`: first stolen spell, or the action of it that can be used (or `EMPTY`)
+/// - `4`: second stolen spell with Scepter, likewise (or `EMPTY`)
 /// - `5`: `SPELL_STEAL`
 /// - `6`: `CURIOSITY` (innate)
-/// - `7`: companion of a stolen spell when present
+/// - `7`: the other of such a pair: the spell while an action of it has its place, else its action
 fn layout_rubick_hud(
     expected_order: &[AbilityId],
     raw_visible: &[(u32, bool, AbilityView)],
@@ -5230,27 +5229,58 @@ fn layout_rubick_hud(
         }
     }
 
-    let has_active_sub = |parent: AbilityId| {
-        hidden_sub_entities
+    let stolen: Vec<HeldView> = raw_visible
+        .iter()
+        .zip(&used)
+        .filter(|&(&(entity, _, view), &used)| {
+            !used && (stolen_entities.contains(&entity) || !expected_order.contains(&view.id))
+        })
+        .map(|(&held, _)| held)
+        .chain(
+            hidden_sub_entities
+                .iter()
+                .map(|&(entity, hidden, view, _)| (entity, hidden, view)),
+        )
+        .collect();
+    // The songs of a stolen Rhapsody take the places of his own basic abilities below.
+    let actions_of = |spell: AbilityId| {
+        let own = match spell {
+            AbilityId::AMPHIBIAN_RHAPSODY => &[][..],
+            _ => dotaoss_core::companion_actions(spell),
+        };
+        stolen
             .iter()
-            .any(|&(_, sub_hidden, _, parent_id)| parent_id == parent && !sub_hidden)
+            .filter(move |(_, _, action)| own.contains(&action.id))
+            .copied()
     };
-    // Collect stolen / non-native active spells (`!s2_hidden`, or `s2_hidden` while a contextual
-    // sub-ability like Return Chakram / Converge / Onslaught Release is active) into slots 3, 4, 7.
-    let mut stolen_slots = [3usize, 4, 7].into_iter();
-    for (i, &(ent, s2_hidden, view)) in raw_visible.iter().enumerate() {
-        if used[i] {
-            continue;
-        }
-        let is_stolen = stolen_entities.contains(&ent) || !expected_order.contains(&view.id);
-        if !is_stolen || (s2_hidden && !has_active_sub(view.id)) {
-            continue;
-        }
-        if let Some(slot_idx) = stolen_slots.next() {
-            used[i] = true;
-            hud_slots[slot_idx] = Some(view);
-            map.push((ent, slot_idx as u8));
-        }
+    let can_act = |&(_, hidden, view): &HeldView| !hidden && view.level.unwrap_or(0) > 0;
+    let spells = raw_visible.iter().zip(&used).filter(|&(held, &used)| {
+        !used
+            && stolen.iter().any(|(entity, _, _)| *entity == held.0)
+            && !is_action_of(held.2.id, &stolen)
+            && (!held.1 || actions_of(held.2.id).any(|action| can_act(&action)))
+    });
+    // The other of each pair, and whether an action has the place of its spell.
+    let mut others: [Option<(HeldView, bool)>; 2] = [None; 2];
+    for ((&spell, _), place) in spells.zip([3usize, 4]) {
+        let acting = actions_of(spell.2.id).find(can_act);
+        let (entity, _, view) = acting.unwrap_or(spell);
+        hud_slots[place] = Some(view);
+        map.push((entity, place as u8));
+        let other = match acting {
+            Some(_) => Some(spell),
+            None => actions_of(spell.2.id).next(),
+        };
+        others[place - 3] = other.map(|other| (other, acting.is_some()));
+    }
+    let [first, second] = others;
+    let beside = match (first, second) {
+        (Some((_, false)), Some((other, true))) | (None, Some((other, _))) => Some(other),
+        (first, _) => first.map(|(other, _)| other),
+    };
+    if let Some((entity, _, view)) = beside {
+        hud_slots[COMPANION_PLACE] = Some(view);
+        map.push((entity, COMPANION_PLACE as u8));
     }
 
     let last_occupied = hud_slots
@@ -5268,6 +5298,9 @@ fn layout_rubick_hud(
     // contextual actions such as Ringmaster souvenirs).
     let original_ids: Vec<AbilityId> = abilities.iter().map(|a| a.id).collect();
     for &(sub_ent, sub_s2_hidden, sub_view, parent_id) in hidden_sub_entities {
+        if map.iter().any(|&(entity, _)| entity == sub_ent) {
+            continue;
+        }
         let largo_song_slot = match sub_view.id {
             AbilityId::LARGO_SONG_FIGHT_SONG => Some(0usize),
             AbilityId::LARGO_SONG_DOUBLE_TIME => Some(1usize),
@@ -5324,7 +5357,7 @@ fn layout_rubick_hud(
 const fn empty_ability_view() -> AbilityView {
     AbilityView {
         enabled: Some(false),
-        visible: true,
+        visible: false,
         id: AbilityId::EMPTY,
         level: Some(0),
         max_level: 0,
@@ -8772,49 +8805,53 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn troll_warlord_keeps_whirling_axes_ranged_and_melee_separate() {
+    fn the_axes_of_both_stances_of_troll_warlord_share_a_button() {
         let expected = dotaoss_core::hero_def(HeroId::TROLL_WARLORD)
             .unwrap()
             .abilities;
-        // Both WHIRLING_AXES_RANGED and WHIRLING_AXES_MELEE must be shown as distinct HUD slots.
-        assert!(
-            dotaoss_server_shows_hero_slot(AbilityId::WHIRLING_AXES_MELEE, 2, false, true),
-            "WHIRLING_AXES_MELEE must remain a visible hero bar slot"
-        );
-        assert_eq!(
-            hidden_sub_ability_parent(AbilityId::WHIRLING_AXES_MELEE),
-            None,
-            "WHIRLING_AXES_MELEE must not overwrite WHIRLING_AXES_RANGED"
-        );
-        let raw = vec![
-            (10, false, stub_ability(AbilityId::SWITCH_STANCE)),
-            (11, false, stub_ability(AbilityId::WHIRLING_AXES_RANGED)),
-            (12, false, stub_ability(AbilityId::WHIRLING_AXES_MELEE)),
-            (13, false, stub_ability(AbilityId::FERVOR)),
-            (14, false, stub_ability(AbilityId::BERSERKERS_RAGE)),
-            (15, false, stub_ability(AbilityId::BATTLE_TRANCE)),
-        ];
-        let (hud, map) = layout_hero_abilities(HeroId::TROLL_WARLORD, expected, raw, &[], false);
-        let ids: Vec<AbilityId> = hud.iter().map(|a| a.id).collect();
-        assert_eq!(
-            ids,
-            vec![
-                AbilityId::SWITCH_STANCE,
-                AbilityId::WHIRLING_AXES_RANGED,
-                AbilityId::WHIRLING_AXES_MELEE,
-                AbilityId::FERVOR,
-                AbilityId::BERSERKERS_RAGE,
-                AbilityId::BATTLE_TRANCE,
-            ]
-        );
-        assert!(map.contains(&(11, 1)));
-        assert!(map.contains(&(12, 2)));
+        // The axes of the stance he fights in have the button of the two, though Dota shows both.
+        for (in_melee, axes) in [
+            (false, AbilityId::WHIRLING_AXES_RANGED),
+            (true, AbilityId::WHIRLING_AXES_MELEE),
+        ] {
+            let mut stance = stub_ability(AbilityId::SWITCH_STANCE);
+            stance.on = in_melee;
+            let raw = vec![
+                (10, false, stance),
+                (11, false, stub_ability(AbilityId::WHIRLING_AXES_RANGED)),
+                (13, false, stub_ability(AbilityId::FERVOR)),
+                (14, false, stub_ability(AbilityId::BERSERKERS_RAGE)),
+                (15, false, stub_ability(AbilityId::BATTLE_TRANCE)),
+            ];
+            let melee = (
+                12,
+                false,
+                stub_ability(AbilityId::WHIRLING_AXES_MELEE),
+                hidden_sub_ability_parent(AbilityId::WHIRLING_AXES_MELEE)
+                    .expect("the melee axes take a button"),
+            );
+            let (hud, map) =
+                layout_hero_abilities(HeroId::TROLL_WARLORD, expected, raw, &[melee], false);
+            let ids: Vec<AbilityId> = hud.iter().map(|a| a.id).collect();
+            assert_eq!(
+                ids,
+                vec![
+                    AbilityId::SWITCH_STANCE,
+                    axes,
+                    AbilityId::FERVOR,
+                    AbilityId::BERSERKERS_RAGE,
+                    AbilityId::BATTLE_TRANCE,
+                ]
+            );
+            assert!(map.contains(&(11, 1)));
+            assert!(map.contains(&(12, 1)));
+        }
     }
 
     #[test]
     fn ringmaster_active_souvenir_replaces_empty_souvenir_in_slot_3() {
         assert!(
-            !dotaoss_server_shows_hero_slot(AbilityId::STRONGMAN_TONIC, 1, false, false),
+            ability_bar::takes_anothers_button(AbilityId::STRONGMAN_TONIC),
             "active souvenir must replace EMPTY_SOUVENIR instead of taking a duplicate slot"
         );
         assert_eq!(
@@ -8853,8 +8890,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn contextual_cancel_and_telekinesis_land_sub_abilities_do_not_take_extra_bar_slots() {
-        for sub in [
+    fn a_stop_or_a_return_stands_beside_its_ability_and_a_landing_in_its_place() {
+        let offered = |id: AbilityId, hidden: bool| {
+            let held = Held {
+                id,
+                level: 1,
+                hidden,
+            };
+            let owner = dotaoss_core::HEROES
+                .iter()
+                .find(|hero| hero.abilities.contains(&id))
+                .expect("a hero has it");
+            ability_bar::has_button_on(owner.id, held)
+        };
+        for beside in [
             AbilityId::NIGHTMARE_END,
             AbilityId::FREEZING_FIELD_STOP,
             AbilityId::NOTHL_PROJECTION_END,
@@ -8862,16 +8911,21 @@ pub(crate) mod tests {
             AbilityId::KUNKKA_RETURN,
             AbilityId::ONSLAUGHT_RELEASE,
             AbilityId::CONVERGE,
+        ] {
+            assert!(offered(beside, false), "{beside:?} has a button of its own");
+            assert!(
+                !offered(beside, true),
+                "{beside:?} only while it is offered"
+            );
+        }
+        for within in [
             AbilityId::TELEKINESIS_LAND,
             AbilityId::TELEKINESIS_LAND_SELF,
         ] {
-            assert!(
-                !dotaoss_server_shows_hero_slot(sub, 1, false, true),
-                "{sub:?} must share its parent slot rather than consuming an extra HUD slot"
-            );
-            assert!(
-                hidden_sub_ability_parent(sub).is_some(),
-                "{sub:?} must map to its parent ability"
+            assert!(!offered(within, false), "{within:?} takes a button");
+            assert_eq!(
+                hidden_sub_ability_parent(within),
+                Some(AbilityId::TELEKINESIS)
             );
         }
     }
@@ -9278,7 +9332,7 @@ pub(crate) mod tests {
             (AbilityId::ROLLUP_STOP, AbilityId::ROLLUP),
         ] {
             assert!(
-                !dotaoss_server_shows_hero_slot(sub, 1, false, false),
+                ability_bar::takes_anothers_button(sub),
                 "{sub:?} must share its parent slot rather than taking an extra slot"
             );
             assert_eq!(hidden_sub_ability_parent(sub), Some(parent));
@@ -9432,7 +9486,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn morphling_copied_hidden_parent_keeps_slot_while_sub_ability_is_active() {
+    fn morphling_copied_hidden_parent_keeps_slot_beside_its_active_sub_ability() {
         let morph_expected = dotaoss_core::hero_def(HeroId::MORPHLING).unwrap().abilities;
         let morph_raw = vec![
             (10, true, stub_ability(AbilityId::WAVEFORM)),
@@ -9469,8 +9523,11 @@ pub(crate) mod tests {
             &[20, 21, 22],
             &[],
         );
-        assert_eq!(mhud[0].id, AbilityId::ONSLAUGHT_RELEASE);
-        assert!(mmap.contains(&(25, 0)));
+        assert_eq!(mhud[0].id, AbilityId::ONSLAUGHT);
+        assert_eq!(mhud[1].id, AbilityId::TRAMPLE);
+        assert_eq!(mhud[3].id, AbilityId::ONSLAUGHT_RELEASE);
+        assert!(mmap.contains(&(20, 0)));
+        assert!(mmap.contains(&(25, 3)));
     }
 
     #[test]
@@ -9616,6 +9673,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_running_action_moves_no_other_button_though_it_trades_places_with_its_ability() {
+        let at_rest = [
+            AbilityId::WISP_TETHER,
+            AbilityId::THUNDER_STRIKE,
+            AbilityId::WISP_OVERCHARGE,
+            AbilityId::SONIC_WAVE,
+            AbilityId::DEFILEMENT,
+            AbilityId::WISP_TETHER_BREAK,
+        ];
+        let mut tethered = at_rest;
+        tethered.swap(0, 5);
+        assert_eq!(in_places_at_rest(at_rest.into_iter()), at_rest);
+        assert_eq!(in_places_at_rest(tethered.into_iter()), at_rest);
+    }
+
+    #[test]
     fn unburrow_and_launch_snowball_bind_and_swap_on_owner_and_rubick() {
         assert_eq!(
             hidden_sub_ability_parent(AbilityId::UNBURROW),
@@ -9625,17 +9698,9 @@ pub(crate) mod tests {
             hidden_sub_ability_parent(AbilityId::LAUNCH_SNOWBALL),
             Some(AbilityId::SNOWBALL)
         );
-        assert!(!dotaoss_server_shows_hero_slot(
-            AbilityId::UNBURROW,
-            1,
-            false,
-            true
-        ));
-        assert!(!dotaoss_server_shows_hero_slot(
-            AbilityId::LAUNCH_SNOWBALL,
-            1,
-            false,
-            true
+        assert!(ability_bar::takes_anothers_button(AbilityId::UNBURROW));
+        assert!(!ability_bar::takes_anothers_button(
+            AbilityId::LAUNCH_SNOWBALL
         ));
         assert!(is_non_learnable_sub_or_extra(AbilityId::UNBURROW));
         assert!(is_non_learnable_sub_or_extra(AbilityId::LAUNCH_SNOWBALL));
@@ -9671,7 +9736,8 @@ pub(crate) mod tests {
             &[20, 21],
         );
         assert_eq!(hud[3].id, AbilityId::UNBURROW);
-        assert!(map.contains(&(20, 3)));
+        assert_eq!(hud[7].id, AbilityId::BURROW);
+        assert!(map.contains(&(20, 7)));
         assert!(map.contains(&(21, 3)));
 
         let mut r_snowball_rolling = rubick_base();
@@ -9693,7 +9759,8 @@ pub(crate) mod tests {
             &[30, 31],
         );
         assert_eq!(hud2[3].id, AbilityId::LAUNCH_SNOWBALL);
-        assert!(map2.contains(&(30, 3)));
+        assert_eq!(hud2[7].id, AbilityId::SNOWBALL);
+        assert!(map2.contains(&(30, 7)));
         assert!(map2.contains(&(31, 3)));
 
         let mut r_snowball_idle = rubick_base();
@@ -9715,7 +9782,8 @@ pub(crate) mod tests {
             &[30, 31],
         );
         assert_eq!(hud3[3].id, AbilityId::SNOWBALL);
+        assert_eq!(hud3[7].id, AbilityId::LAUNCH_SNOWBALL);
         assert!(map3.contains(&(30, 3)));
-        assert!(map3.contains(&(31, 3)));
+        assert!(map3.contains(&(31, 7)));
     }
 }

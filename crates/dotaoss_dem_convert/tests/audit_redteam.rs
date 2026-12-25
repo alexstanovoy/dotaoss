@@ -2507,9 +2507,11 @@ fn red_ability_draft_standalone_whirling_axes_melee_must_be_learnable() {
         .iter()
         .find(|u| u.hero == Some(HeroId::TROLL_WARLORD))
         .expect("Troll Warlord must exist");
+    // In his ranged stance the button of the two is that of the ranged axes.
     let troll_melee = troll
         .abilities
         .iter()
+        .chain(&troll.hidden_abilities)
         .find(|a| a.id == AbilityId::WHIRLING_AXES_MELEE)
         .expect("Troll must carry WHIRLING_AXES_MELEE");
     assert_eq!(

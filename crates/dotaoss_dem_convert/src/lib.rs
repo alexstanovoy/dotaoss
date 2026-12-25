@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+mod ability_bar;
 mod attack_damage;
 mod barriers;
 #[cfg(feature = "viewer")]

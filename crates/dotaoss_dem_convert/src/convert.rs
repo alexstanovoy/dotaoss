@@ -3181,6 +3181,7 @@ impl Converter {
             pregame_ticks,
         );
         let raw_dotaoss_tick = game_time_to_tick(now_secs, horn_time, pregame_ticks);
+        self.kit_history.drafted = self.draft.is_of_abilities();
         self.kit_history.pregame_since = pregame_opening(horn_time, pregame_ticks);
 
         // Ensure strictly increasing tick; emit pause views on both pause entry and unpause
@@ -6260,6 +6261,7 @@ fn resolve_unit_ability_slot(
             let id = ab_id?;
             unit_ab_id_map.get(&(actor, id)).copied().or_else(|| {
                 crate::kit::hidden_sub_ability_parent(id)
+                    .filter(|_| crate::ability_bar::takes_anothers_button(id))
                     .and_then(|parent| unit_ab_id_map.get(&(actor, parent)).copied())
             })
         })

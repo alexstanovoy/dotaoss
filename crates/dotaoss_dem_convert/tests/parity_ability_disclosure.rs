@@ -88,3 +88,17 @@ fn nyx_assassins_scepter_button_is_absent_from_the_enemy_bar() {
     assert!(bar(&replay.team_snapshots[0][0]).contains(&A::UNBURROW));
     assert_eq!(bar(&replay.team_snapshots[1][0]), [A::VENDETTA]);
 }
+
+#[test]
+fn an_action_takes_the_button_of_a_granted_ability_that_dota_hides_meanwhile() {
+    use AbilityId as A;
+    let bar_without = |hidden: AbilityId| {
+        let nyx = [A::BURROW, A::UNBURROW, A::VENDETTA];
+        let mut demo = ability_demo(CLS_HERO_NYX, &nyx);
+        let at = nyx.iter().position(|id| *id == hidden).unwrap();
+        demo.abilities[at].hidden = true;
+        bar(&convert_and_validate(demo.build()).team_snapshots[0][0])
+    };
+    assert_eq!(bar_without(A::BURROW), [A::UNBURROW, A::VENDETTA]);
+    assert_eq!(bar_without(A::UNBURROW), [A::BURROW, A::VENDETTA]);
+}
