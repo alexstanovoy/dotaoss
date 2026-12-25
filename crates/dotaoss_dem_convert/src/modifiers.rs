@@ -261,16 +261,19 @@ impl LiveModifier {
         crate::fields::secs_to_ticks((now_secs - self.creation_time).max(0.0))
     }
 
-    /// The ticks an effect has left and had in all, if it runs on a time: an aura's duration is how
-    /// long it lingers, and a counter that outlived its own has none left to tell.
+    /// The ticks an effect has left and had in all, if it runs on a time. An aura's duration is how
+    /// long it lingers on who leaves it, and that much is always left to who has not; a counter that
+    /// outlived its own has none left to tell.
     fn timing(&self, now_secs: f32) -> Option<(u32, u32)> {
+        if self.aura {
+            return modifier_ticks(now_secs, self.duration, now_secs);
+        }
         #[allow(
             clippy::float_arithmetic,
             reason = "comparing Source 2 GameTime_t stamps"
         )]
         let outlived = now_secs > self.creation_time + self.duration + CLOCK_SLACK;
-        modifier_ticks(self.creation_time, self.duration, now_secs)
-            .filter(|_| !self.aura && !outlived)
+        modifier_ticks(self.creation_time, self.duration, now_secs).filter(|_| !outlived)
     }
 }
 
@@ -2312,7 +2315,9 @@ mod tests {
             ..blank_modifier()
         };
         assert!(aura.holds(200.0));
-        assert_eq!(aura.timing(101.0), None, "a linger is not a time left");
+        // Whoever stands in it has the whole of its linger left, for as long as it stands there.
+        assert_eq!(aura.timing(101.0), Some((90, 90)));
+        assert_eq!(aura.timing(200.0), Some((90, 90)));
     }
 
     #[test]
@@ -3246,7 +3251,7 @@ mod tests {
     }
 
     #[test]
-    fn aura_effects_and_flags_persist_past_linger_without_linger_clock() {
+    fn aura_effects_and_flags_persist_past_linger_with_all_of_it_left() {
         let tables =
             modifier_names_tables(&["modifier_fountain_aura_buff", "modifier_slark_depth_shroud"]);
         let mut tracker = ModifierTracker::new();
@@ -3304,14 +3309,15 @@ mod tests {
             .iter()
             .find(|e| e.id == EffectId::FOUNTAIN)
             .expect("fountain aura effect must persist past 0.5s linger");
-        assert_eq!(fountain.ticks_left, None);
-        assert_eq!(fountain.ticks_total, None);
+        let linger = Some(dotaoss_proto::Ticks::new(15));
+        assert_eq!(fountain.ticks_left, linger);
+        assert_eq!(fountain.ticks_total, linger);
         let shroud = effects
             .iter()
             .find(|e| e.id == EffectId::SHADOW_DANCE)
             .expect("depth shroud aura effect must persist past 0.5s linger");
-        assert_eq!(shroud.ticks_left, None);
-        assert_eq!(shroud.ticks_total, None);
+        assert_eq!(shroud.ticks_left, linger);
+        assert_eq!(shroud.ticks_total, linger);
     }
 
     #[test]
