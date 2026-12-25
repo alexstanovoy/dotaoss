@@ -423,31 +423,37 @@ class KaniManifestTest(unittest.TestCase):
                 self.assertEqual([row[3] for row in named], [harness])
 
     def test_unknown_lane_and_invalid_limits_fail_closed(self) -> None:
-        bad_lane = subprocess.run(
-            ["bash", str(TOOLS / "kani.sh"), "--lane", "bogus"],
-            cwd=REPO,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(bad_lane.returncode, 2)
+        with tempfile.TemporaryDirectory() as td:
+            isolated = os.environ | {
+                "CARGO_TARGET_DIR": str(Path(td) / "target"),
+                "KANI_LOGS": str(Path(td) / "logs"),
+            }
+            bad_lane = subprocess.run(
+                ["bash", str(TOOLS / "kani.sh"), "--lane", "bogus"],
+                cwd=REPO,
+                env=isolated,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(bad_lane.returncode, 2)
 
-        bad_mem = subprocess.run(
-            ["bash", str(TOOLS / "kani.sh"), "--lane", "gate", "--harness", "P11"],
-            cwd=REPO,
-            env=os.environ | {"KANI_MEM_LIMIT_KB": "0"},
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(bad_mem.returncode, 2)
+            bad_mem = subprocess.run(
+                ["bash", str(TOOLS / "kani.sh"), "--lane", "gate", "--harness", "P11"],
+                cwd=REPO,
+                env=isolated | {"KANI_MEM_LIMIT_KB": "0"},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(bad_mem.returncode, 2)
 
-        bad_timeout = subprocess.run(
-            ["bash", str(TOOLS / "kani.sh"), "--lane", "gate", "--harness", "P11"],
-            cwd=REPO,
-            env=os.environ | {"KANI_HARNESS_TIMEOUT": "abc"},
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(bad_timeout.returncode, 2)
+            bad_timeout = subprocess.run(
+                ["bash", str(TOOLS / "kani.sh"), "--lane", "gate", "--harness", "P11"],
+                cwd=REPO,
+                env=isolated | {"KANI_HARNESS_TIMEOUT": "abc"},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(bad_timeout.returncode, 2)
 
 
 class WireTagTableTest(unittest.TestCase):
@@ -622,6 +628,7 @@ class RunnerFixture(unittest.TestCase):
             "FAKE_REAL_CARGO": shutil.which("cargo") or "",
             "FAKE_TRACE": str(self.trace),
             "KANI_HOME": str(self.root / "kani"),
+            "KANI_LOGS": str(self.root / "logs"),
             "CARGO_TARGET_DIR": str(self.root / "target"),
             "DOTAOSS_KANI_STAMP_DIR": str(self.stamps),
             "XDG_RUNTIME_DIR": str(self.root / "runtime"),
@@ -642,8 +649,14 @@ class RunnerFixture(unittest.TestCase):
     def command(self, *arguments: str) -> list[str]:
         return ["bash", str(self.repo / "tools/kani.sh"), *arguments]
 
-    def run_kani(self, *arguments: str, **environment: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(self.command(*arguments), cwd=self.repo, env=self.env | environment, capture_output=True, text=True)
+    def run_kani(self, *arguments: str, **environment: str | None) -> subprocess.CompletedProcess[str]:
+        merged = dict(self.env)
+        for key, value in environment.items():
+            if value is None:
+                merged.pop(key, None)
+            else:
+                merged[key] = value
+        return subprocess.run(self.command(*arguments), cwd=self.repo, env=merged, capture_output=True, text=True)
 
     def proved(self) -> list[tuple[str, list[str]]]:
         """The crate and harnesses of every `cargo kani` so far, forgotten once told."""
@@ -817,6 +830,68 @@ class KaniRunnerBehaviorTest(RunnerFixture):
         proc = self.run_kani("--crate", "dotaoss_core", FAKE_MODE="spins", KANI_HARNESS_TIMEOUT="1")
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("id=C1 harness=proofs::one status=TIMEOUT", proc.stderr)
+
+    def test_scratch_and_default_logs_stay_under_target_tmp_and_never_touch_system_tmp(self) -> None:
+        sys_tmp = self.root / "sys-tmp"
+        sys_tmp.mkdir()
+        system_temp_root = Path(tempfile.gettempdir())
+        before_system = {entry.name for entry in system_temp_root.glob("dotaoss-kani*")}
+        target_tmp = (self.root / "target/kani-proofs/tmp").resolve()
+
+        ok = self.run_kani("--crate", "dotaoss_core", KANI_LOGS=None, TMPDIR=str(sys_tmp))
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertEqual(list(sys_tmp.iterdir()), [])
+        self.assertEqual(list(target_tmp.glob("dotaoss-kani*")), [])
+
+        failed = self.run_kani("--crate", "dotaoss_core", "--again", FAKE_MODE="fail", KANI_LOGS=None, TMPDIR=str(sys_tmp))
+        self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
+        self.assertEqual(list(sys_tmp.iterdir()), [])
+        match = re.search(r"logs=(\S+)", failed.stderr)
+        self.assertIsNotNone(match, failed.stderr)
+        assert match is not None
+        log_dir = Path(match.group(1)).resolve()
+        self.assertEqual(log_dir.parent, target_tmp)
+        self.assertTrue(log_dir.name.startswith("dotaoss-kani-logs-"))
+        self.assertTrue(log_dir.is_dir())
+
+        default_target = self.run_kani("--crate", "dotaoss_core", "--again", FAKE_MODE="fail", CARGO_TARGET_DIR=None, KANI_LOGS=None, TMPDIR=str(sys_tmp))
+        self.assertEqual(default_target.returncode, 1, default_target.stdout + default_target.stderr)
+        self.assertEqual(list(sys_tmp.iterdir()), [])
+        default_match = re.search(r"logs=(\S+)", default_target.stderr)
+        self.assertIsNotNone(default_match, default_target.stderr)
+        assert default_match is not None
+        self.assertEqual(Path(default_match.group(1)).resolve().parent, (self.repo / "target/kani-proofs/tmp").resolve())
+
+        after_system = {entry.name for entry in system_temp_root.glob("dotaoss-kani*")}
+        self.assertEqual(after_system - before_system, set())
+
+    def test_stale_scratch_and_failed_logs_under_target_tmp_are_bounded(self) -> None:
+        target_tmp = (self.root / "target/kani-proofs/tmp").resolve()
+        target_tmp.mkdir(parents=True)
+        orphan_scratch = target_tmp / "dotaoss-kani-orphaned"
+        orphan_scratch.mkdir()
+        (orphan_scratch / "stale").write_text("x")
+        ancient_log = target_tmp / "dotaoss-kani-logs-ancient"
+        ancient_log.mkdir()
+        os.utime(ancient_log, (1, 1))
+
+        latest_log: Path | None = None
+        for _ in range(kani.FAILED_LOGS_KEPT + 2):
+            proc = self.run_kani("--crate", "dotaoss_core", "--again", FAKE_MODE="fail", KANI_LOGS=None)
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            match = re.search(r"logs=(\S+)", proc.stderr)
+            self.assertIsNotNone(match, proc.stderr)
+            assert match is not None
+            latest_log = Path(match.group(1)).resolve()
+            self.assertTrue(latest_log.is_dir())
+
+        self.assertFalse(orphan_scratch.exists())
+        self.assertFalse(ancient_log.exists())
+        remaining_logs = sorted(target_tmp.glob("dotaoss-kani-logs-*"))
+        self.assertEqual(len(remaining_logs), kani.FAILED_LOGS_KEPT)
+        self.assertIn(latest_log, [path.resolve() for path in remaining_logs])
+        remaining_scratch = [path for path in target_tmp.glob("dotaoss-kani-*") if not path.name.startswith("dotaoss-kani-logs-")]
+        self.assertEqual(remaining_scratch, [])
 
 
 class KaniStampTest(RunnerFixture):

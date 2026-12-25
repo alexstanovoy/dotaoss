@@ -1,9 +1,15 @@
 """Unit tests for tools/vscript_oracle.py (zero external Dota binary needed)."""
 from __future__ import annotations
 
+import contextlib
 import io
 import json
+import os
+import select
+import signal
 import socket
+import subprocess
+import sys
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import tempfile
@@ -397,6 +403,103 @@ class VscriptOracleTests(unittest.TestCase):
         src = Path(oracle.__file__).read_text(encoding="utf-8")
         for prefix in ("/" + "home/", "/" + "Users/", "C:\\" + "Users"):
             self.assertNotIn(prefix, src)
+
+    @unittest.skipUnless(sys.platform == "linux", "PR_SET_PDEATHSIG is Linux-only")
+    def test_pdeathsig_kills_grandchild_when_parent_is_sigkilled(self) -> None:
+        helper_code = (
+            "import signal, subprocess, sys\n"
+            "import vscript_oracle as oracle\n"
+            "grandchild = subprocess.Popen(\n"
+            "    [sys.executable, '-c', 'import os, signal; print(os.getpid(), flush=True); signal.pause()'],\n"
+            "    stdin=subprocess.DEVNULL,\n"
+            "    stdout=subprocess.PIPE,\n"
+            "    stderr=subprocess.DEVNULL,\n"
+            "    text=True,\n"
+            "    preexec_fn=oracle.make_pdeathsig_preexec(),\n"
+            ")\n"
+            "pid_line = grandchild.stdout.readline().strip()\n"
+            "if not pid_line:\n"
+            "    sys.exit(1)\n"
+            "print(pid_line, flush=True)\n"
+            "signal.pause()\n"
+        )
+        env = os.environ | {"PYTHONPATH": str(Path(oracle.__file__).resolve().parent)}
+        parent = subprocess.Popen(
+            [sys.executable, "-c", helper_code],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        grandchild_pid: int | None = None
+        try:
+            assert parent.stdout is not None and parent.stderr is not None
+            pid_text = parent.stdout.readline().strip()
+            if not pid_text:
+                parent.kill()
+                parent.wait(timeout=600)
+                self.fail(f"helper exited early: {parent.stderr.read()}")
+            grandchild_pid = int(pid_text)
+            grandchild_fd = os.pidfd_open(grandchild_pid)
+            self.addCleanup(os.close, grandchild_fd)
+            self.assertEqual(select.select([grandchild_fd], [], [], 0)[0], [], "grandchild died before parent was killed")
+
+            parent.kill()
+            parent.wait(timeout=600)
+
+            ready, _, _ = select.select([grandchild_fd], [], [], 600)
+            self.assertEqual(ready, [grandchild_fd], "grandchild outlived its SIGKILLed parent")
+        finally:
+            if parent.poll() is None:
+                parent.kill()
+                parent.wait(timeout=600)
+            if parent.stdout is not None:
+                parent.stdout.close()
+            if parent.stderr is not None:
+                parent.stderr.close()
+            if grandchild_pid is not None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(grandchild_pid, signal.SIGKILL)
+
+    def test_pdeathsig_preexec_guards_parent_exit_race_and_non_linux(self) -> None:
+        fake_libc = Mock()
+        with patch.object(oracle.sys, "platform", "linux"), patch.object(oracle.ctypes, "CDLL", return_value=fake_libc):
+            preexec = oracle.make_pdeathsig_preexec()
+        self.assertIsNotNone(preexec)
+        assert preexec is not None
+
+        with patch.object(oracle.os, "getppid", return_value=os.getpid()), patch.object(oracle.os, "_exit") as mock_exit:
+            preexec()
+        fake_libc.prctl.assert_called_once_with(oracle.PR_SET_PDEATHSIG, int(signal.SIGKILL), 0, 0, 0)
+        mock_exit.assert_not_called()
+
+        with patch.object(oracle.os, "getppid", return_value=os.getpid() + 1), patch.object(oracle.os, "_exit") as mock_exit:
+            preexec()
+        mock_exit.assert_called_once_with(1)
+
+        with patch.object(oracle.sys, "platform", "darwin"):
+            self.assertIsNone(oracle.make_pdeathsig_preexec())
+
+    def test_run_dota_batch_sets_pdeathsig_preexec_and_closes_console(self) -> None:
+        console = Mock()
+        console.wait.return_value = True
+        console.connect.return_value = True
+        console.net_lines.return_value = []
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(oracle, "NetConsole", return_value=console), patch("subprocess.Popen") as mock_popen:
+                oracle.run_dota_batch(
+                    root, root, root, 1, [], game_port=1, netcon_port=2, timescale=4,
+                    boot_timeout=600, case_timeout=600, map_name="dota",
+                )
+        preexec = mock_popen.call_args.kwargs["preexec_fn"]
+        if sys.platform == "linux":
+            self.assertTrue(callable(preexec))
+        else:
+            self.assertIsNone(preexec)
+        console.send.assert_any_call("quit")
+        console.close.assert_called_once_with()
 
 
 if __name__ == "__main__":

@@ -12,10 +12,14 @@ machine paths).
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
+import contextlib
+import ctypes
 import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -24,7 +28,23 @@ import time
 from pathlib import Path
 from typing import Any, BinaryIO
 
+PR_SET_PDEATHSIG = 1
 WRITABLE_DIRS = {"cfg", "save", "rpt", "replays", "screenshots", "logs", "demos"}
+
+
+def make_pdeathsig_preexec(sig: int = signal.SIGKILL) -> Callable[[], None] | None:
+    """Returns a Linux `preexec_fn` that sends `sig` to the child if its parent exits."""
+    if sys.platform != "linux":
+        return None
+    parent_pid = os.getpid()
+    prctl = ctypes.CDLL(None).prctl
+
+    def _set_pdeathsig() -> None:
+        prctl(PR_SET_PDEATHSIG, int(sig), 0, 0, 0)
+        if os.getppid() != parent_pid:
+            os._exit(1)
+
+    return _set_pdeathsig
 
 
 def pick_free_port(kind: int = socket.SOCK_STREAM) -> int:
@@ -660,9 +680,11 @@ def run_dota_batch(
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
+        preexec_fn=make_pdeathsig_preexec(),
     )
-    console = NetConsole(process, log_path, nport)
+    console: NetConsole | None = None
     try:
+        console = NetConsole(process, log_path, nport)
         if not console.wait(r"LoopActivateAllSystems done|Server is hibernating|Host_NewGame|S:Gamerules", boot_timeout):
             return {}, {}, {}, time.monotonic() - t0
         if not console.connect(timeout=30.0):
@@ -689,15 +711,26 @@ def run_dota_batch(
         return res, asserts, caps, elapsed
     finally:
         try:
-            console.send("quit")
-        except Exception:
-            pass
-        try:
-            process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=5)
-        console.close()
+            if console is not None:
+                try:
+                    console.send("quit")
+                except Exception:
+                    pass
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(ProcessLookupError):
+                    process.kill()
+                process.wait(timeout=5)
+            except BaseException:
+                with contextlib.suppress(ProcessLookupError):
+                    process.kill()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=5)
+                raise
+        finally:
+            if console is not None:
+                console.close()
 
 
 HP_ROUNDING = 1

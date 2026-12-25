@@ -55,6 +55,8 @@ SHARED_INPUTS = (
 # By which a caller gives cargo compiler flags: a proof of what others compile is made without them.
 CALLERS_FLAGS = re.compile(r"(?:CARGO_(?:ENCODED|BUILD|TARGET_\w+)_|HEAVY_EXTRA_)?RUSTFLAGS")
 STAMPS_KEPT = 256
+FAILED_LOGS_KEPT = 5
+TMP_MAX_AGE_SECONDS = 24 * 3600
 COMPILE_SECONDS = 1800  # a hang guard for the compiler, beside the harnesses' own timeouts
 LOCK_SECONDS = 4 * 3600
 
@@ -409,12 +411,54 @@ def end_with_the_runner() -> None:
     ctypes.CDLL(None).prctl(kani_cbmc.PR_SET_PDEATHSIG, signal.SIGTERM)
 
 
+def kani_target_dir() -> Path:
+    return Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target").resolve() / "kani-proofs"
+
+
+def sweep_stale_tmp(
+    tmp_root: Path,
+    *,
+    keep: Path | None = None,
+    clean_scratch: bool = False,
+    max_age_seconds: int = TMP_MAX_AGE_SECONDS,
+    max_failed_logs: int = FAILED_LOGS_KEPT,
+) -> None:
+    """Removes stale Kani scratch and failed-log directories under `tmp_root`."""
+    if not tmp_root.is_dir():
+        return
+    resolved_root = tmp_root.resolve()
+    kept = keep.resolve() if keep is not None else None
+    cutoff_ns = time.time_ns() - max_age_seconds * 1_000_000_000
+    logs: list[Path] = []
+    for entry in tmp_root.iterdir():
+        if not entry.is_dir() or entry.is_symlink():
+            continue
+        if kept is not None and entry.resolve() == kept:
+            continue
+        name = entry.name
+        if name.startswith("dotaoss-kani-logs-"):
+            if age_key(entry) < cutoff_ns:
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                logs.append(entry)
+        elif name.startswith("dotaoss-kani-"):
+            if clean_scratch or age_key(entry) < cutoff_ns:
+                shutil.rmtree(entry, ignore_errors=True)
+    kept_is_log = kept is not None and kept.parent == resolved_root and kept.name.startswith("dotaoss-kani-logs-")
+    budget = max(0, max_failed_logs - (1 if kept_is_log else 0))
+    logs.sort(key=lambda path: (age_key(path), path.name), reverse=True)
+    for old in logs[budget:]:
+        shutil.rmtree(old, ignore_errors=True)
+
+
 def prove(crate: str, harnesses: list[Harness], limits: Limits, logs: Path, target: Path, budgets_apply: bool, lock: int) -> list[Verdict]:
     """Compiles `crate` once and proves its harnesses, each CBMC under the memory cap."""
     results = target / "result_output_dir"
     shutil.rmtree(results, ignore_errors=True)
     log = logs / f"{crate}.log"
-    with tempfile.TemporaryDirectory(prefix="dotaoss-kani-") as scratch:
+    tmp_root = target / "tmp"
+    tmp_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="dotaoss-kani-", dir=tmp_root) as scratch:
         environment = {name: value for name, value in os.environ.items() if not CALLERS_FLAGS.fullmatch(name)}
         environment |= watched_installation(Path(scratch), harnesses, limits)
         with open(log, "wb") as out:
@@ -558,38 +602,61 @@ def run(options: argparse.Namespace, selected: list[Harness]) -> int:
     if not unproved(options, selected, stamps, prover):
         print(f"KANI-OK lane={lane} passed=0 stamped={len(selected)} total={len(selected)} wall={time.monotonic() - began:.0f}s")
         return 0
-    logs = Path(os.environ.get("KANI_LOGS") or tempfile.mkdtemp(prefix="dotaoss-kani-logs-"))
-    logs.mkdir(parents=True, exist_ok=True)
+    target = kani_target_dir()
+    tmp_root = target / "tmp"
+    custom_logs = os.environ.get("KANI_LOGS")
+    logs: Path | None = Path(custom_logs) if custom_logs else None
     verdicts: list[Verdict] = []
     with only_run_on_this_machine(lock_path()) as lock:
+        sweep_stale_tmp(tmp_root, keep=logs, clean_scratch=True)
         # The run waited for may have proved the same content.
         left = unproved(options, selected, stamps, prover)
-        for crate in [name for name in CRATE_FLAGS if any(owner == name for owner, _ in left)]:
-            harnesses = [each for each in selected if (each.crate, each.lane) in left and each.crate == crate]
-            cpus = positive("KANI_JOBS", test_groups.cpu_share(), "count")
-            limits = Limits(memory_kb, harness_seconds, min(cpus, len(harnesses)))
-            print(f"kani: lane={lane} crate={crate} harnesses={len(harnesses)} jobs={limits.jobs} "
-                  f"mem_limit_kb={memory_kb} timeout_s={harness_seconds}", flush=True)
-            target = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target").resolve() / "kani-proofs"
-            of_crate = prove(crate, harnesses, limits, logs, target, budgets_apply=not options.record_budgets, lock=lock)
-            for each in of_crate:
-                print(told(each), file=sys.stdout if each.status == "OK" else sys.stderr, flush=True)
-            verdicts += of_crate
-            if not options.harness and not options.record_budgets:
-                stamp(stamps, {lane: content for (owner, lane), content in left.items() if owner == crate}, of_crate, prover)
-    return conclude(options, selected, verdicts, logs, time.monotonic() - began)
+        if left and logs is None:
+            tmp_root.mkdir(parents=True, exist_ok=True)
+            logs = Path(tempfile.mkdtemp(prefix="dotaoss-kani-logs-", dir=tmp_root))
+        if logs is not None:
+            logs.mkdir(parents=True, exist_ok=True)
+        try:
+            for crate in [name for name in CRATE_FLAGS if any(owner == name for owner, _ in left)]:
+                harnesses = [each for each in selected if (each.crate, each.lane) in left and each.crate == crate]
+                cpus = positive("KANI_JOBS", test_groups.cpu_share(), "count")
+                limits = Limits(memory_kb, harness_seconds, min(cpus, len(harnesses)))
+                print(f"kani: lane={lane} crate={crate} harnesses={len(harnesses)} jobs={limits.jobs} "
+                      f"mem_limit_kb={memory_kb} timeout_s={harness_seconds}", flush=True)
+                assert logs is not None
+                of_crate = prove(crate, harnesses, limits, logs, target, budgets_apply=not options.record_budgets, lock=lock)
+                for each in of_crate:
+                    print(told(each), file=sys.stdout if each.status == "OK" else sys.stderr, flush=True)
+                verdicts += of_crate
+                if not options.harness and not options.record_budgets:
+                    stamp(stamps, {lane: content for (owner, lane), content in left.items() if owner == crate}, of_crate, prover)
+        except Refusal:
+            if not custom_logs and logs is not None:
+                with contextlib.suppress(OSError):
+                    logs.rmdir()
+            raise
+    return conclude(options, selected, verdicts, logs, time.monotonic() - began, tmp_root=tmp_root)
 
 
-def conclude(options: argparse.Namespace, selected: list[Harness], verdicts: list[Verdict], logs: Path, seconds: float) -> int:
+def conclude(
+    options: argparse.Namespace,
+    selected: list[Harness],
+    verdicts: list[Verdict],
+    logs: Path | None,
+    seconds: float,
+    tmp_root: Path | None = None,
+) -> int:
     failed = [each for each in verdicts if each.status != "OK"]
     for each in failed:
         why = f" ({', '.join(over_budget(each))}; see {BUDGETS})" if each.status == "OVER-BUDGET" else ""
         print(f"KANI-FAIL lane={options.lane} id={each.harness.id} harness={each.harness.path} status={each.status}{why} logs={logs}", file=sys.stderr)
     if failed:
+        if tmp_root is not None and not os.environ.get("KANI_LOGS"):
+            sweep_stale_tmp(tmp_root, keep=logs)
         return 1
     if options.record_budgets:
         record_budgets(verdicts)
-    if not os.environ.get("KANI_LOGS"):
+    if logs is not None and not os.environ.get("KANI_LOGS"):
         shutil.rmtree(logs)
     print(f"KANI-OK lane={options.lane} passed={len(verdicts)} stamped={len(selected) - len(verdicts)} total={len(selected)} wall={seconds:.0f}s")
     return 0
