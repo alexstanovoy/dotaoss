@@ -2,7 +2,7 @@ use super::objective::{cast_verdict, interaction_verdict};
 use super::*;
 use crate::TargetFlags;
 use dotaoss_proto::{
-    Angle, Attributes, CastView, DamageKind, EffectView, GameSpan, HeroId, MapId,
+    Angle, AttackTarget, Attributes, CastView, DamageKind, EffectView, GameSpan, HeroId, MapId,
     NeutralEquipmentView, RadarView, RulePreset, RuneKind, ScanView, SeenBy, StockView, StoredRune,
     Team, Tick, Vec2,
 };
@@ -1045,6 +1045,105 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
         ),
         Verdict::Illegal(RejectReason::NoCheats)
     );
+}
+
+/// What a healthy hero's seat is told of orders in a match that stands in a pause, by its own view or by `viewer`'s.
+fn in_a_pause<T>(viewer: Option<Team>, ask: impl FnOnce(&Facts<'_>) -> T) -> T {
+    let body = dummy_body(500, false);
+    let player = sample_learn_player(body.id);
+    let view = WorldView {
+        viewer,
+        units: vec![body],
+        pause: Some(dotaoss_proto::PauseView {
+            paused_by: Some(player.slot),
+            resume_countdown: Ticks::ZERO,
+            unpause_lock: Ticks::new(150),
+        }),
+        ..WorldView::default()
+    };
+    let map = crate::map_of(crate::DOTA_ID);
+    let rules = crate::solo_mid_rules(map);
+    ask(&Facts::new(
+        &view,
+        &player,
+        map,
+        rules,
+        Catalogue::FULL,
+        true,
+    ))
+}
+
+const PAUSED_ORDERS: [Order; 4] = [
+    Order::Move {
+        target: dotaoss_proto::NavTarget::Pos(Vec2::ZERO),
+    },
+    Order::Attack {
+        target: AttackTarget::Unit(EntityId::new(9, 1)),
+    },
+    Order::Buy {
+        item: ItemId::CIRCLET,
+    },
+    Order::LearnAttributeBonus,
+];
+
+#[test]
+fn a_pause_refuses_unit_seat_and_cheat_orders_as_not_ready() {
+    let not_ready = Verdict::Illegal(RejectReason::NotReady);
+    for viewer in [None, Some(Team::Radiant)] {
+        in_a_pause(viewer, |facts| {
+            for order in PAUSED_ORDERS {
+                for queue in [QueueMode::Now, QueueMode::Append, QueueMode::ReplaceQueued] {
+                    let verdict = admit(facts, None, order, queue);
+                    assert_eq!(verdict, not_ready, "{order:?} {queue:?}");
+                }
+                // Not even whether the seat drives the unit is asked.
+                let another = Some(EntityId::new(9, 1));
+                assert_eq!(admit(facts, another, order, QueueMode::Now), not_ready);
+            }
+            for order in [SeatOrder::Glyph, SeatOrder::Buyback] {
+                assert_eq!(admit_seat(facts, order), not_ready, "{order:?}");
+            }
+            for cheat in [Cheat::RemoveHero, Cheat::MaxAbilities] {
+                assert_eq!(admit_cheat(facts, None, &cheat), not_ready, "{cheat:?}");
+            }
+        });
+    }
+}
+
+#[test]
+fn a_query_prepared_in_a_pause_refuses_every_target_as_not_ready() {
+    in_a_pause(Some(Team::Radiant), |facts| {
+        for query in [
+            TargetQuery::Move,
+            TargetQuery::Attack,
+            TargetQuery::Cast(AbilitySlot::of::<0>()),
+            TargetQuery::Use(ItemSlot::of::<0>()),
+            TargetQuery::Put(ItemSlot::of::<0>()),
+            TargetQuery::Take,
+        ] {
+            let prepared = prepare(facts, None, query);
+            let target = Target::Unit(EntityId::new(9, 1));
+            let order = query.order(target).expect("a query of units");
+            let verdict = prepared.check(target);
+            assert_eq!(verdict, Verdict::Illegal(RejectReason::NotReady));
+            assert_eq!(verdict, admit(facts, None, order, QueueMode::Now));
+            assert!(!prepared.may_admit_unit(), "{query:?}");
+        }
+    });
+}
+
+#[test]
+fn a_view_of_the_other_side_tells_nothing_in_a_pause_either() {
+    let hidden = Verdict::Unknown(UnknownReason::HiddenState);
+    in_a_pause(Some(Team::Dire), |facts| {
+        for order in PAUSED_ORDERS {
+            assert_eq!(admit(facts, None, order, QueueMode::Now), hidden);
+        }
+        assert_eq!(admit_seat(facts, SeatOrder::Glyph), hidden);
+        assert_eq!(admit_cheat(facts, None, &Cheat::RemoveHero), hidden);
+        let prepared = prepare(facts, None, TargetQuery::Move);
+        assert_eq!(prepared.check(Target::Pos(Vec2::ZERO)), hidden);
+    });
 }
 
 #[test]

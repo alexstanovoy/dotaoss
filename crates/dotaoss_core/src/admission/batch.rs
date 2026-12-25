@@ -203,14 +203,8 @@ impl<'a> Facts<'a> {
                 UnknownReason::MalformedView,
             )));
         }
-        if self
-            .view
-            .viewer
-            .is_some_and(|side| side != self.player.team)
-        {
-            return Err(EarlyPrepared::Constant(Verdict::Unknown(
-                UnknownReason::HiddenState,
-            )));
+        if let Some(verdict) = self.same_for_every_order() {
+            return Err(EarlyPrepared::Constant(verdict));
         }
         let body = self.resolve_body(unit);
         if self.player.respawn_left > Ticks::ZERO

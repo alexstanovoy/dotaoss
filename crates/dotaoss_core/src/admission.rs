@@ -688,13 +688,25 @@ impl<'a> Facts<'a> {
         }
     }
 
-    pub(super) fn admit_seat_bounded(&self, order: SeatOrder) -> Verdict {
+    /// What every order of this seat is answered, whatever it says, if there is such an answer: a view of the other side
+    /// tells nothing of the seat, and the host takes no order in a pause.
+    pub(super) fn same_for_every_order(&self) -> Option<Verdict> {
         if self
             .view
             .viewer
             .is_some_and(|side| side != self.player.team)
         {
-            return Verdict::Unknown(UnknownReason::HiddenState);
+            return Some(Verdict::Unknown(UnknownReason::HiddenState));
+        }
+        self.view
+            .pause
+            .is_some()
+            .then_some(Verdict::Illegal(RejectReason::NotReady))
+    }
+
+    pub(super) fn admit_seat_bounded(&self, order: SeatOrder) -> Verdict {
+        if let Some(verdict) = self.same_for_every_order() {
+            return verdict;
         }
         match order {
             SeatOrder::Glyph => self.glyph().and(self.pending.pending_glyph()),
@@ -705,12 +717,8 @@ impl<'a> Facts<'a> {
     }
 
     pub(super) fn admit_cheat_bounded(&self, unit: Option<EntityId>, cheat: &Cheat) -> Verdict {
-        if self
-            .view
-            .viewer
-            .is_some_and(|side| side != self.player.team)
-        {
-            return Verdict::Unknown(UnknownReason::HiddenState);
+        if let Some(verdict) = self.same_for_every_order() {
+            return verdict;
         }
         let body = self.resolve_body(unit);
         if self.player.respawn_left > Ticks::ZERO
@@ -739,12 +747,8 @@ impl<'a> Facts<'a> {
         order: &Order,
         queue: QueueMode,
     ) -> Verdict {
-        if self
-            .view
-            .viewer
-            .is_some_and(|side| side != self.player.team)
-        {
-            return Verdict::Unknown(UnknownReason::HiddenState);
+        if let Some(verdict) = self.same_for_every_order() {
+            return verdict;
         }
         let body = self.resolve_body(unit);
         if self.player.respawn_left > Ticks::ZERO
