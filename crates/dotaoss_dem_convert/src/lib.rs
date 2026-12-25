@@ -131,6 +131,8 @@ pub enum ConvertError {
         build.map_or("missing".to_owned(), |build| build.to_string())
     )]
     UnknownBuild { build: Option<i32> },
+    #[error("the replay has a second demo header, which could change its map mid-match")]
+    RepeatedHeader,
     #[error(
         "the replay's map has {found} trees where that of its build (demo header build {build}) has {expected}"
     )]

@@ -501,13 +501,9 @@ fn run_conversion<R: Read>(
         }
 
         match msg {
-            DemoMessage::FileHeader(hdr) => {
-                let build = hdr.build_num;
-                conv.map_data = build
-                    .and_then(DotaMapData::of_build)
-                    .ok_or(ConvertError::UnknownBuild { build })?;
-                conv.stats.build_num = build.unwrap_or_default();
-            }
+            DemoMessage::FileHeader(header) => conv.read_header(header.build_num)?,
+            // Nothing is taken from a recording that has not named its build.
+            _ if !conv.header_read => return Err(ConvertError::UnknownBuild { build: None }),
             DemoMessage::FileInfo(info) => {
                 if let Ok(Some(g)) = info.game_info()
                     && let Ok(Some(dota)) = g.dota()
@@ -2080,6 +2076,8 @@ struct Converter {
     stats: ConvertStats,
     /// The map of the build that recorded the replay.
     map_data: &'static DotaMapData,
+    /// Whether the header, which opens a recording and names its build, has been read.
+    header_read: bool,
     /// Whether the replay's forest was found to be the one of `map_data`.
     forest_checked: bool,
     unit_observations: FxHashMap<UnitKind, u64>,
@@ -2259,6 +2257,7 @@ impl Converter {
         Self {
             stats: ConvertStats::default(),
             map_data: DotaMapData::latest(),
+            header_read: false,
             forest_checked: false,
             unit_observations: FxHashMap::default(),
             drawn_creeps: FxHashSet::default(),
@@ -4000,6 +3999,20 @@ impl Converter {
         writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
             FullRecord::new(tick, view, Vec::new()),
         ))));
+    }
+
+    /// Takes the map of the build a recording's header names. A second header could change the map
+    /// under a match that has begun, and no server writes one.
+    fn read_header(&mut self, build: Option<i32>) -> Result<(), ConvertError> {
+        if self.header_read {
+            return Err(ConvertError::RepeatedHeader);
+        }
+        self.map_data = build
+            .and_then(DotaMapData::of_build)
+            .ok_or(ConvertError::UnknownBuild { build })?;
+        self.stats.build_num = build.unwrap_or_default();
+        self.header_read = true;
+        Ok(())
     }
 
     fn flush_match_start(&mut self, writer: &mut ReplayWriter) {

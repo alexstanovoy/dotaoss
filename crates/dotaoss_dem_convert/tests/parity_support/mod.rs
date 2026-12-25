@@ -23,6 +23,7 @@ use dotaoss_proto::{
 use dotaoss_replay::reader::UnpackedReplay;
 
 pub const DEM_STOP: u32 = 0;
+pub const DEM_FILE_HEADER: u32 = 1;
 pub const DEM_SYNC_TICK: u32 = 3;
 pub const DEM_SEND_TABLES: u32 = 4;
 pub const DEM_CLASS_INFO: u32 = 5;
@@ -179,6 +180,15 @@ pub fn pb_msg(fields: &[Vec<u8>]) -> Vec<u8> {
     }
     out
 }
+
+/// The header a recording opens with, of a build whose replays carry the number `build`.
+pub fn dem_file_header(build: u32) -> Vec<u8> {
+    let header = pb_msg(&[pb_bytes(1, b"PBDEMS2\0"), pb_varint(13, u64::from(build))]);
+    dem_frame(DEM_FILE_HEADER, NO_TICK, &header)
+}
+
+/// The number the headers of the newest builds with a known map carry.
+pub const HEADER_BUILD: u32 = 10_996;
 
 pub fn dem_frame(command: u32, tick: u32, payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -1501,6 +1511,7 @@ impl SyntheticMatch {
         let mut dem = Vec::new();
         dem.extend_from_slice(b"PBDEMS2\0");
         dem.extend_from_slice(&[0u8; 8]);
+        dem.extend(dem_file_header(HEADER_BUILD));
         dem.extend(dem_frame(DEM_SIGNON_PACKET, NO_TICK, &signon));
         dem.extend(dem_frame(DEM_SEND_TABLES, NO_TICK, &send_tables));
         dem.extend(dem_frame(DEM_CLASS_INFO, NO_TICK, &class_info));
