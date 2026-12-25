@@ -365,6 +365,7 @@ enum ModFlagTag {
     TrollMelee,
     VengeanceIllusion,
     SummonKill,
+    GateWarp,
     ForcedPush,
     ForcedAirborne(AbilityId),
     /// Moved along by whatever ability or item laid it.
@@ -379,6 +380,7 @@ impl CachedModClass {
             "modifier_illusion" => ModFlagTag::Illusion,
             "modifier_vengefulspirit_hybrid_special" => ModFlagTag::VengeanceIllusion,
             "modifier_kill" => ModFlagTag::SummonKill,
+            "modifier_twin_gate_warp_channel" => ModFlagTag::GateWarp,
             "modifier_item_forcestaff_active"
             | "modifier_forcestaff_active"
             | "modifier_item_hurricane_pike_active"
@@ -1113,6 +1115,7 @@ impl ModifierTracker {
                 ModFlagTag::MkHiddenSoldier => flags.mk_hidden_soldier = true,
                 ModFlagTag::TrollMelee => flags.troll_melee = true,
                 ModFlagTag::VengeanceIllusion => flags.is_vengeance_illusion = true,
+                ModFlagTag::GateWarp => flags.warps_through_gate = true,
                 ModFlagTag::SummonKill => {
                     if flags.summon_ability_handle.is_none() {
                         flags.summon_ability_handle = m.ability_handle;
@@ -1745,6 +1748,8 @@ pub(crate) struct UnitModifierFlags {
     pub troll_melee: bool,
     /// Vengeful Spirit Scepter illusion (`modifier_vengefulspirit_hybrid_special`), which may cast.
     pub is_vengeance_illusion: bool,
+    /// It channels a warp through a Twin Gate.
+    pub warps_through_gate: bool,
     /// Source 2 ability handle carried by `modifier_kill` on a timed summon or ward.
     pub summon_ability_handle: Option<u32>,
     /// Active Force Staff / Hurricane Pike / Force Boots horizontal push modifier.

@@ -13,10 +13,10 @@ use dotaoss_core::heroes::{
     tinker, undying, venomancer, visage, warlock, weaver, wraith_king, zeus,
 };
 use dotaoss_core::rules::Schedule;
-use dotaoss_core::{AuraModifier, MapDef, UnitDef, UnitIdentity};
+use dotaoss_core::{AuraModifier, MapDef, TwinGateDef, UnitDef, UnitIdentity};
 use dotaoss_proto::{
-    AbilityId, Fixed, GameSpan, Inflictor, ItemId, StatusFlags, Team, UnitKind, UnitTemplateId,
-    UnitView,
+    AbilityId, EffectId, EffectView, Fixed, GameSpan, Inflictor, ItemId, StatusFlags, Team,
+    UnitKind, UnitTemplateId, UnitView,
 };
 use rustc_hash::FxHashMap;
 
@@ -328,10 +328,43 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
     }
 }
 
+/// Puts on a thing of the map what the server shows by it: the way a Twin Gate faces and its glow
+/// while someone warps, and the experience a Shrine of Wisdom holds.
+pub(super) fn settle_objective(unit: &mut UnitView, map: &MapDef, gates_are_in_use: bool) {
+    let shown = match unit.kind {
+        // Of neither side, unlike the two ends of a Dark Portal.
+        UnitKind::TwinGate if unit.team == Team::Neutral => {
+            let away = |gate: &&TwinGateDef| crate::convert::dist_sq_vec2(gate.at, unit.pos);
+            if let Some(gate) = map.twin_gates.iter().min_by_key(away) {
+                unit.facing = gate.facing;
+            }
+            gates_are_in_use.then_some(EffectId::TWIN_GATE_ACTIVE)
+        }
+        UnitKind::Shrine => {
+            unit.armor = Fixed::ZERO;
+            unit.hp_regen = Fixed::ZERO;
+            let ready = unit.objective_ready;
+            ready
+                .is_some_and(|ready| ready.radiant || ready.dire)
+                .then_some(EffectId::XP_FOUNTAIN_AURA)
+        }
+        _ => None,
+    };
+    unit.effects.extend(shown.map(|id| EffectView {
+        id,
+        ticks_left: None,
+        ticks_total: None,
+        stacks: None,
+        caster: None,
+        inflictor: None,
+        effective_controls: 0,
+    }));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_proto::{EntityId, SlotId, UnitTemplateId, Vec2};
+    use dotaoss_proto::{EntityId, ObjectiveReadiness, SlotId, UnitTemplateId, Vec2};
 
     fn body(key: &str, kind: UnitKind, team: Team) -> Body {
         let who = UnitIdentity {
@@ -400,6 +433,33 @@ mod tests {
         ] {
             assert!(!holds_the_gate(key, kind, owner), "{key}");
         }
+    }
+
+    #[test]
+    fn a_gate_glows_only_while_someone_warps_and_a_shrine_only_while_it_holds_experience() {
+        let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
+        let shown = |kind, team, ready, in_use| {
+            let mut thing = networked(kind);
+            thing.team = team;
+            thing.pos = map.twin_gates[1].at;
+            thing.armor = Fixed::from_int(17);
+            thing.objective_ready = Some(ObjectiveReadiness {
+                radiant: ready,
+                dire: ready,
+            });
+            settle_objective(&mut thing, map, in_use);
+            let effects: Vec<_> = thing.effects.iter().map(|effect| effect.id).collect();
+            (effects, thing.facing, thing.armor)
+        };
+        let gate = |in_use| shown(UnitKind::TwinGate, Team::Neutral, true, in_use);
+        assert_eq!(gate(true).0, [EffectId::TWIN_GATE_ACTIVE]);
+        assert_eq!(gate(false).0, []);
+        assert_eq!(gate(false).1, map.twin_gates[1].facing);
+        assert_eq!(shown(UnitKind::TwinGate, Team::Dire, true, true).0, []);
+        let shrine = |ready| shown(UnitKind::Shrine, Team::Neutral, ready, true);
+        assert_eq!(shrine(true).0, [EffectId::XP_FOUNTAIN_AURA]);
+        assert_eq!(shrine(false).0, []);
+        assert_eq!(shrine(false).2, Fixed::ZERO);
     }
 
     #[test]

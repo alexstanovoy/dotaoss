@@ -338,6 +338,8 @@ const NAMESAKE_MODIFIERS: &[&str] = &[
     "modifier_chen_divine_favor_aura",
     // What keeps Dawnbreaker still as she aims. The server stuns whom she lands on by this name.
     "modifier_dawnbreaker_solar_guardian_disable",
+    // What draws a Twin Gate, on both of them for good. The server's glow only during a warp.
+    "modifier_twin_gate_fx",
 ];
 
 /// Source 2 modifier keys whose Dota 7.42a runtime names differ from `dotaoss_core::EFFECTS` keys.

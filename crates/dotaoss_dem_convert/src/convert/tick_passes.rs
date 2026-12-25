@@ -195,6 +195,8 @@ pub(super) struct BuiltUnits {
     tower_targets: FxHashMap<EntityId, EntityId>,
     last_attack_times: FxHashMap<EntityId, f32>,
     meat_hook_caught: Vec<(EntityId, EntityId)>,
+    /// Whether anyone channels a warp through a Twin Gate.
+    gates_are_in_use: bool,
 }
 
 /// Output of Pass 4 (`compute_visibility`).
@@ -852,6 +854,7 @@ impl Converter {
             tower_targets: FxHashMap::default(),
             last_attack_times: FxHashMap::default(),
             meat_hook_caught: Vec::new(),
+            gates_are_in_use: false,
         };
 
         self.observe_casters(env, collected);
@@ -868,6 +871,7 @@ impl Converter {
             ) else {
                 continue;
             };
+            built.gates_are_in_use |= kit_mod.mod_flags.warps_through_gate;
             self.derive_unit_stats_and_statuses(
                 env,
                 collected,
@@ -2590,6 +2594,7 @@ impl Converter {
                 shrine_ready,
                 live_twin_gates,
             );
+            unit_bodies::settle_objective(unit, env.map, built.gates_are_in_use);
         }
         populate_control_hosts(&mut built.units);
         self.combat_units.retire(dotaoss_tick);
