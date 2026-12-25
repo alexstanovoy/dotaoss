@@ -12,3 +12,4 @@ mod inventory_and_channels;
 mod orders_through_control;
 mod spell_block_and_reflection;
 mod status_resistance;
+mod summons_and_copies;

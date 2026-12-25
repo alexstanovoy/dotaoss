@@ -7,3 +7,4 @@ mod bounties_and_kill_credit;
 mod buyback_and_net_worth;
 mod death_cost_and_recap;
 mod passive_gold_and_xp;
+mod pregame_refund;
