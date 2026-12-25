@@ -8,7 +8,8 @@ use dotaoss_core::ability_charges::ability_charge_spec;
 use dotaoss_core::rules::NOMINAL_BP;
 use dotaoss_core::{
     AbilityValue, SCEPTER_BONUS, SHARD_BONUS, ability_cooldown, ability_data, ability_def,
-    ability_mana_cost, cost_after, cut_rate, has_talent_key_of, item_def, upgrade_option,
+    ability_mana_cost, ability_passive, cost_after, cut_rate, has_talent_key_of, item_def,
+    upgrade_option,
 };
 use dotaoss_proto::{
     AbilityId, AbilityView, EffectId, HeroId, HeroUpgrades, ItemId, ItemView, SlotId, Talents,
@@ -46,6 +47,15 @@ const COSTS_ELSEWHERE: [(AbilityId, AbilityId, &str); 6] = [
         "activation_manacost",
     ),
 ];
+
+/// All that can make a passive castable.
+const EVERY_UPGRADE: HeroUpgrades = HeroUpgrades {
+    shard: true,
+    scepter_blessing: true,
+    moon_shard: true,
+    scepter_option: 0,
+    shard_option: 0,
+};
 
 /// What a Croak of Genius takes off a cost, in basis points.
 const CROAK_CUT_BP: i32 = dotaoss_core::heroes::largo::data::LARGO_CROAK_OF_GENIUS_V
@@ -270,8 +280,10 @@ fn settle_ability(
     let (Some(told), Some(level)) = (ability.mana_cost, ability.level) else {
         return;
     };
-    // One that is off, or paid for in health, costs nothing whatever its table says.
-    if told <= 0 {
+    // Dota prices nothing before it is learned, where the live server tells what its first level
+    // costs. One that is off, or paid for in health, costs nothing whatever its table says.
+    let unpriced = level == 0 && !ability_passive(ability.id, EVERY_UPGRADE);
+    if told <= 0 && !unpriced {
         return;
     }
     if let Some(cost) = own_cost(ability.id, level, payer, songs, mana) {
@@ -403,6 +415,18 @@ mod tests {
     fn what_costs_nothing_now_stays_free() {
         let remnant = vec![spell(AbilityId::STATIC_REMNANT, 4, 0)];
         assert_eq!(settled(&mut view_of(HeroId::STORM_SPIRIT, remnant)), [0]);
+    }
+
+    #[test]
+    fn what_is_not_learned_yet_is_told_at_the_cost_of_its_first_level() {
+        let spells = vec![
+            spell(AbilityId::STATIC_REMNANT, 0, 0),
+            spell(AbilityId::GALVANIZED, 0, 0),
+        ];
+        let mut view = view_of(HeroId::STORM_SPIRIT, spells);
+        view.units[0].cast_rates = Some((NOMINAL_BP, 7_500));
+        let first = ability_mana_cost(AbilityId::STATIC_REMNANT, 1);
+        assert_eq!(settled(&mut view), [cost_after(first, 7_500), 0]);
     }
 
     #[test]
