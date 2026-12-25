@@ -57,7 +57,7 @@ impl World {
             },
             WorldOrder::Unit(order) => self.trust_unit_order(seat, cmd.unit, order, cmd.queue)?,
         };
-        Some(self.admitted(cmd.slot, cmd.seq, order))
+        Some(self.admitted(cmd.slot, cmd.seq, cmd.order.label(), order))
     }
 
     fn trust_unit_order(

@@ -14,11 +14,10 @@ use super::support::{
     spawn_creep,
 };
 use crate::game::CastCx;
-use crate::game::drift::OrderTag;
 use crate::game::{
     AppliedModifier, AppliedModifiers, AppliedOrigin, Command, DelayLine, Entity, HeroBodyRole,
-    Inventory, InventoryRole, ModifierDuration, OrderDelay, OrderQueue, Queued, ResolvedOrder,
-    Seat, SolarDay, SpawnModifier, SpawnSelector, Teleport, World, wire_id,
+    Inventory, InventoryRole, ModifierDuration, OrderDelay, OrderQueue, OrderTag, Queued,
+    ResolvedOrder, Seat, SolarDay, SpawnModifier, SpawnSelector, Teleport, World, wire_id,
 };
 use crate::{Match, MatchCommand, Side};
 
@@ -61,6 +60,7 @@ fn a_drift_stops_a_test_build_and_names_the_order() {
     let tag = OrderTag {
         giver: SEAT,
         seq: 7,
+        label: "buyback",
     };
     world.with_order_in_hand(tag, |world| {
         let paid = world.seats[0].spend_gold(i32::MAX);

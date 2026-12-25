@@ -5,6 +5,8 @@
 //! simulation, never of the player: tests, debug builds and the fuzzers stop at it, and a released server gives up the one
 //! action, logs an error, counts it ([`crate::Match::drifts`]) and plays the match on.
 
+use std::collections::BTreeMap;
+
 use dotaoss_proto::SlotId;
 
 use crate::game::World;
@@ -14,6 +16,12 @@ const LOUD: bool = cfg!(any(test, debug_assertions, fuzzing));
 
 /// The drifts of one match that are logged: a bug that strikes every tick must not fill the disk.
 const MAX_LOGGED: u64 = 64;
+
+/// The counter of drifts, by the kind of order (`order`): what [`crate::Match::drifts_by_order`] answers and the log carries.
+pub const DRIFT_COUNTER: &str = "world_apply_drift_total";
+
+/// The `order` of a drift that belongs to no order: one found as the tick runs by itself.
+const NO_ORDER: &str = "none";
 
 /// What was found, against what the check of the order had said.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,17 +43,21 @@ impl core::fmt::Display for Drift {
     }
 }
 
-/// Who gave an order, and the number they gave it.
+/// Who gave an order, the number they gave it, and what kind of order it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct OrderTag {
     pub giver: SlotId,
     pub seq: u32,
+    /// [`WorldOrder::label`](crate::game::WorldOrder::label) of the order.
+    pub label: &'static str,
 }
 
 /// The drifts of a match so far. Nothing in the simulation reads them, so they are no part of its fingerprint.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Drifts {
     count: u64,
+    /// How many of them each kind of order had, by its label: 27 at most. It takes no memory until there is one.
+    by_order: BTreeMap<&'static str, u64>,
     /// The order being carried out, for the log; none while the tick runs by itself.
     order: Option<OrderTag>,
     /// Has a test see what a released server does.
@@ -56,6 +68,11 @@ pub(crate) struct Drifts {
 impl Drifts {
     pub(crate) const fn count(&self) -> u64 {
         self.count
+    }
+
+    /// The drifts of each kind of order that had one, in the order of their labels.
+    pub(crate) const fn by_order(&self) -> &BTreeMap<&'static str, u64> {
+        &self.by_order
     }
 
     /// Has drifts be dropped, logged and counted from here on, as a released server does.
@@ -82,9 +99,15 @@ impl Drifts {
         if self.loud() {
             panic!("drift at tick {tick}, seat {seat:?}, order {seq:?}: {drift}");
         }
+        let order = self.order.map_or(NO_ORDER, |order| order.label);
         self.count = self.count.saturating_add(1);
+        let counted = self.by_order.entry(order).or_default();
+        *counted = counted.saturating_add(1);
         if self.count <= MAX_LOGGED {
-            tracing::error!(tick, seat, seq, what = %drift, drifts = self.count, "an order drifted from its check");
+            tracing::error!(
+                tick, seat, seq, order, what = %drift, { DRIFT_COUNTER } = *counted, drifts = self.count,
+                "apply drift"
+            );
         }
     }
 }

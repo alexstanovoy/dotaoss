@@ -35,6 +35,8 @@ pub(crate) struct Revalidated<'o> {
     pub(super) seq: u32,
     /// The world it was checked against.
     pub(super) epoch: Epoch,
+    /// What it is counted as when it drifts.
+    pub(super) label: &'static str,
     pub(super) order: Resolved<'o>,
 }
 

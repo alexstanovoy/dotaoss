@@ -883,6 +883,19 @@ impl Match {
             + self.drifts.count()
     }
 
+    /// [`Self::drifts`] by the kind of order that drifted, for a counter named [`DRIFT_COUNTER`](crate::DRIFT_COUNTER) with
+    /// the label `order`: 27 values at most, `none` among them for what no order had a part in.
+    pub fn drifts_by_order(&self) -> std::collections::BTreeMap<&'static str, u64> {
+        let mut total = self.drifts.by_order().clone();
+        if let Some(world) = self.world.as_deref() {
+            for (order, count) in world.drifts.by_order() {
+                let sum = total.entry(order).or_default();
+                *sum = sum.saturating_add(*count);
+            }
+        }
+        total
+    }
+
     /// Whether the match was cancelled (e.g. a seat left during draft/strategy, or its draft made no match).
     #[inline]
     pub fn is_cancelled(&self) -> bool {
@@ -2214,6 +2227,31 @@ mod tests {
         assert!(!whole.is_cancelled());
         assert!(whole.sim_tick().is_some(), "as many turns draft a duel");
         assert_eq!(whole.drifts(), 0);
+    }
+
+    #[test]
+    fn a_match_tells_how_often_each_kind_of_order_drifted() {
+        let mut game = all_pick_duel();
+        while game.world.is_none() {
+            game.step();
+            assert!(game.tick().index() < 100, "a duel is drafted by then");
+        }
+        assert_eq!(game.drifts_by_order(), std::collections::BTreeMap::new());
+        let world = game.test_world_mut();
+        world.drifts.as_released();
+        for label in ["buy", "move", "buy"] {
+            let tag = crate::game::OrderTag {
+                giver: SlotId::of::<0>(),
+                seq: 1,
+                label,
+            };
+            world.with_order_in_hand(tag, |world| world.note_drift(Drift::STALE));
+        }
+        world.note_drift(Drift::STALE);
+        game.drifts.note(Drift::STALE, 0);
+        let told = game.drifts_by_order();
+        assert_eq!(told, [("buy", 2), ("move", 1), ("none", 2)].into());
+        assert_eq!(told.values().sum::<u64>(), game.drifts());
     }
 
     #[test]

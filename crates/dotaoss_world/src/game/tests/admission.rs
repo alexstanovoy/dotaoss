@@ -127,7 +127,7 @@ fn a_stale_order_stops_a_test_build_and_is_named() {
 }
 
 #[test]
-fn a_released_server_drops_a_stale_order_and_plays_on() {
+fn a_released_server_drops_a_stale_order_counts_its_kind_and_plays_on() {
     let (mut world, _) = match_hero();
     world.drifts.as_released();
     let glyph = Command::seat(SEAT, SeatOrder::Glyph, 2);
@@ -148,6 +148,8 @@ fn a_released_server_drops_a_stale_order_and_plays_on() {
         world.carry_out(order, &mut Vec::new());
         assert_eq!(world.hash(), changed);
     }
+    let counted = BTreeMap::from([("buy", 1), ("glyph", 1), ("move", 2)]);
+    assert_eq!(*world.drifts.by_order(), counted);
     assert_eq!(world.drifts.count(), 4);
 
     let next = world.revalidate(&walking, false).expect("it may walk");
@@ -391,4 +393,23 @@ fn the_scan_for_callers_sees_calls_and_paths_and_passes_tests_by() {
         seen.push(name.to_owned());
     });
     assert_eq!(seen, ["found", "found", "last"]);
+}
+
+// --------------------------------------------------------------------------------------------- what the kinds are counted as
+
+#[test]
+fn every_kind_of_order_has_a_label_of_its_own_and_there_are_few() {
+    let source = include_str!("../book_order.rs");
+    let labels: Vec<&str> = source
+        .split("fn label(&self) -> &'static str {")
+        .skip(1)
+        .flat_map(|body| body.split("\n    }\n").next().expect("a body").lines())
+        .filter_map(|line| line.split_once("=> \"")?.1.split_once('"'))
+        .map(|(label, _)| label)
+        .collect();
+    let distinct: BTreeSet<&str> = labels.iter().copied().collect();
+    assert_eq!(distinct.len(), labels.len(), "{labels:?}");
+    // And `none`, for what no order had a part in.
+    assert_eq!(labels.len() + 1, 27);
+    assert!(!distinct.contains("none"));
 }

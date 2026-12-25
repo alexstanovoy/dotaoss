@@ -6,8 +6,7 @@ use dotaoss_proto::{QueueMode, SlotId};
 use super::token::{
     BodyCommand, Deed, ItemRef, Occasion, OwnedBody, Resolved, Revalidated, SeatAct,
 };
-use crate::game::drift::OrderTag;
-use crate::game::{Drift, Entity, Event, PendingCast, ResolvedOrder, World};
+use crate::game::{Drift, Entity, Event, OrderTag, PendingCast, ResolvedOrder, World};
 
 impl World {
     /// Carries an order out, or gives it up and notes the drift when it is no longer what its check said.
@@ -15,6 +14,7 @@ impl World {
         let tag = OrderTag {
             giver: order.giver,
             seq: order.seq,
+            label: order.label,
         };
         self.with_order_in_hand(tag, |world| {
             let applied = world.apply(order, events);

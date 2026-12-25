@@ -8,8 +8,9 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::drift::OrderTag;
-use crate::game::{Command, Drift, Entity, Event, MatchConfig, Stream, World, WorldOrder};
+use crate::game::{
+    Command, Drift, Entity, Event, MatchConfig, OrderTag, Stream, World, WorldOrder,
+};
 
 /// How late one seat's orders take effect, in ticks past the earliest tick
 /// each one could.
@@ -334,6 +335,7 @@ impl DelayLine {
                     expired.push(OrderTag {
                         giver: line.slot,
                         seq: cmd.seq,
+                        label: cmd.order.label(),
                     });
                     refused.push(RefusedOrder {
                         slot: line.slot,

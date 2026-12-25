@@ -231,6 +231,33 @@ impl ResolvedOrder {
         })
     }
 
+    /// The kind of order it is, as logs and counters name it.
+    pub(crate) const fn label(&self) -> &'static str {
+        match self {
+            Self::Move { .. } => "move",
+            Self::Attack { .. } => "attack",
+            Self::Cast { .. } => "cast",
+            Self::Use { .. } => "use",
+            Self::Put { .. } => "put",
+            Self::Take { .. } => "take",
+            Self::Buy { .. } => "buy",
+            Self::Sell { .. } => "sell",
+            Self::Swap { .. } => "swap",
+            Self::Learn { .. } => "learn",
+            Self::LearnTalent { .. } => "learn_talent",
+            Self::LearnAttributeBonus => "learn_attribute_bonus",
+            Self::SwitchWard { .. } => "switch_ward",
+            Self::MoveDirection { .. } => "move_direction",
+            Self::Disassemble { .. } => "disassemble",
+            Self::SetCombineLock { .. } => "set_combine_lock",
+            Self::CraftNeutral { .. } => "craft_neutral",
+            Self::ToggleAuto { .. } => "toggle_auto",
+            Self::ConsumeEdda { .. } => "consume_edda",
+            Self::Patrol { .. } => "patrol",
+            Self::ChooseUpgrade { .. } => "choose_upgrade",
+        }
+    }
+
     pub const fn act(&self) -> Act {
         match self {
             Self::Move { .. } | Self::MoveDirection { .. } | Self::Patrol { .. } => Act::Walk,
@@ -457,6 +484,18 @@ impl WorldOrder {
             Self::Seat(order) => RecordedOrder::Seat(order),
             Self::Cheat(cheat) => RecordedOrder::Cheat { unit, cheat },
         })
+    }
+
+    /// The kind of order it is, as logs and counters name it.
+    pub(crate) const fn label(&self) -> &'static str {
+        match self {
+            Self::Unit(order) => order.label(),
+            Self::Seat(SeatOrder::Glyph) => "glyph",
+            Self::Seat(SeatOrder::Buyback) => "buyback",
+            Self::Seat(SeatOrder::Scan { .. }) => "scan",
+            Self::Seat(SeatOrder::EjectFromStash { .. }) => "eject_from_stash",
+            Self::Cheat(_) => "cheat",
+        }
     }
 
     pub const fn queues(&self) -> bool {

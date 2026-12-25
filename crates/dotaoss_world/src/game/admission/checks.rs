@@ -133,7 +133,7 @@ impl World {
                 self.check_unit_order(seat, cmd.unit, order, Occasion::Given(cmd.queue), from_view)?
             }
         };
-        Ok(self.admitted(cmd.slot, cmd.seq, order))
+        Ok(self.admitted(cmd.slot, cmd.seq, cmd.order.label(), order))
     }
 
     /// Checks an order whose turn has come, in the queue of `unit` or behind a cast point of it. `owner` is the seat the unit
@@ -153,7 +153,7 @@ impl World {
         if let Resolved::Body { seat, .. } = &mut order {
             *seat = owner;
         }
-        Ok(self.admitted(giver, queued.seq, order))
+        Ok(self.admitted(giver, queued.seq, queued.order.label(), order))
     }
 
     /// The one place a [`Revalidated`] is made.
@@ -161,12 +161,14 @@ impl World {
         &self,
         giver: SlotId,
         seq: u32,
+        label: &'static str,
         order: Resolved<'o>,
     ) -> Revalidated<'o> {
         Revalidated {
             giver,
             seq,
             epoch: self.epoch,
+            label,
             order,
         }
     }
