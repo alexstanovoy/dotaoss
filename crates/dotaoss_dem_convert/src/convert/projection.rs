@@ -79,7 +79,6 @@ fn hero_deny_pct(status_bits: u32, effects: &[EffectView]) -> Option<i32> {
     effects
         .iter()
         .filter_map(|effect| match effect.id {
-            EffectId::DOOM => Some(25),
             EffectId::QOP_SHADOW_STRIKE if !debuff_immune => Some(rules::SHADOW_STRIKE_DENY_HP_PCT),
             EffectId::VENOMANCER_VENOMOUS_GALE if !debuff_immune => Some(25),
             _ => None,

@@ -191,6 +191,7 @@ fn unit_deny_eligibility_matches_creep_tower_and_hero_debuff_rules() {
     let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
     let creep_name = m.add_entity_name("npc_dota_creep_goodguys_melee");
     let tower_name = m.add_entity_name("npc_dota_goodguys_tower1_mid");
+    let strike_mod = m.add_modifier_name("modifier_queenofpain_shadow_strike");
     let doom_mod = m.add_modifier_name("modifier_doom_bringer_doom");
 
     // Low-HP Radiant lane creep (<50%) -> deniable by any ally.
@@ -216,20 +217,25 @@ fn unit_deny_eligibility_matches_creep_tower_and_hero_debuff_rules() {
     immune_creep.name_idx = Some(creep_name);
     m.npcs = vec![low_creep, full_creep, low_tower, immune_creep];
 
-    // Radiant hero <25% HP with Doom -> deniable by any ally.
+    // Radiant hero <25% HP with Shadow Strike -> deniable by any ally. Doom's data still names a
+    // threshold, which the game no longer reads, so the Dire hero is not.
     m.rad_hero.hp = 200;
     m.rad_hero.max_hp = 1000;
-    m.modifiers.push(ModSpec {
-        parent_handle: Handle::new(10, 1).raw(),
-        index: 0,
-        serial_num: 1,
-        modifier_class: doom_mod,
-        ability_level: 1,
-        creation_time: 99.0,
-        duration: 16.0,
-        caster_handle: Some(Handle::new(11, 1).raw()),
-        ability_handle: None,
-    });
+    m.dire_hero.hp = 200;
+    m.dire_hero.max_hp = 1000;
+    for (bearer, caster, modifier_class) in [(10, 11, strike_mod), (11, 10, doom_mod)] {
+        m.modifiers.push(ModSpec {
+            parent_handle: Handle::new(bearer, 1).raw(),
+            index: 0,
+            serial_num: 1,
+            modifier_class,
+            ability_level: 1,
+            creation_time: 99.0,
+            duration: 16.0,
+            caster_handle: Some(Handle::new(caster, 1).raw()),
+            ability_handle: None,
+        });
+    }
 
     let replay = convert_and_validate(m.build());
     let view = &replay.snapshots[0];
@@ -247,6 +253,7 @@ fn unit_deny_eligibility_matches_creep_tower_and_hero_debuff_rules() {
     assert_eq!(deny_of(22), Some(DenyEligibility::AnyAlly));
     assert_eq!(deny_of(23), None);
     assert_eq!(deny_of(10), Some(DenyEligibility::AnyAlly));
+    assert_eq!(deny_of(11), None);
 }
 
 #[test]
