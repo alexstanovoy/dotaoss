@@ -367,9 +367,7 @@ enum ModFlagTag {
     /// Moved along by whatever ability or item laid it.
     Shoved,
     MeatHookCaught,
-    SlowOnly,
-    DotOnly,
-    SlowAndDot,
+    Slow,
 }
 
 impl CachedModClass {
@@ -479,17 +477,8 @@ impl CachedModClass {
             | "modifier_leshrac_greater_lightning_storm_debuff" => ModFlagTag::Ethereal,
             "modifier_monkey_king_fur_army_soldier_hidden" => ModFlagTag::MkHiddenSoldier,
             "modifier_troll_warlord_melee" => ModFlagTag::TrollMelee,
-            _ => {
-                let slow = is_slow_modifier_name(name);
-                let dot =
-                    name.contains("burn") || name.contains("poison") || name.contains("venom");
-                match (slow, dot) {
-                    (true, true) => ModFlagTag::SlowAndDot,
-                    (true, false) => ModFlagTag::SlowOnly,
-                    (false, true) => ModFlagTag::DotOnly,
-                    (false, false) => ModFlagTag::None,
-                }
-            }
+            _ if is_slow_modifier_name(name) => ModFlagTag::Slow,
+            _ => ModFlagTag::None,
         };
         Self {
             name: name.into(),
@@ -1137,12 +1126,7 @@ impl ModifierTracker {
                         flags.meat_hook_caster = m.caster_handle;
                     }
                 }
-                ModFlagTag::SlowOnly => flags.has_slow = true,
-                ModFlagTag::DotOnly => flags.has_dot = true,
-                ModFlagTag::SlowAndDot => {
-                    flags.has_slow = true;
-                    flags.has_dot = true;
-                }
+                ModFlagTag::Slow => flags.has_slow = true,
             }
         }
         flags.pa_blur_active &= !blur_revealed;
@@ -1721,7 +1705,6 @@ pub(crate) struct UnitModifierFlags {
     pub scepter_active: bool,
     pub song_sleep: bool,
     pub has_slow: bool,
-    pub has_dot: bool,
     pub haste_rune: bool,
     pub phase_active: bool,
     pub windwalk_active: bool,
@@ -2217,13 +2200,19 @@ pub(crate) fn is_slow_modifier_name(name: &str) -> bool {
         && !name.contains("unslow")
         && !name.contains("slowres")
         && !name.contains("slow_res")
-        && !name.contains("slow_immun"))
+        && !name.contains("slow_immun")
+        && !matches!(
+            name,
+            // A fire that burns slowly, and two that slow no more than the arm.
+            "modifier_enchantress_untouchable_slow"
+                | "modifier_lina_slow_burn"
+                | "modifier_tusk_tag_team_attack_slow"
+        ))
         || matches!(
             name,
             "modifier_orb_of_frost_debuff"
                 | "modifier_item_orb_of_corrosion_debuff"
                 | "modifier_item_blood_grenade_debuff"
-                | "modifier_axe_battle_hunger"
                 | "modifier_batrider_sticky_napalm"
                 | "modifier_sandking_caustic_finale_orb"
                 | "modifier_phoenix_icarus_dive_burn"
@@ -2632,6 +2621,9 @@ mod tests {
             "modifier_slow_resistance",
             "modifier_slow_immunity",
             "modifier_unslowable",
+            "modifier_lina_slow_burn",
+            "modifier_tusk_tag_team_attack_slow",
+            "modifier_axe_battle_hunger",
         ] {
             assert!(
                 !is_slow_modifier_name(buff),

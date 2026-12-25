@@ -6135,7 +6135,7 @@ fn compute_unit_status_bits(
     if mod_flags.has_slow || derived_slowed {
         status_bits |= StatusFlags::SLOWED;
     }
-    if mod_flags.has_dot {
+    if (effects.iter()).any(|effect| crate::catalogue::wears_health_down(effect.id)) {
         status_bits |= StatusFlags::DOT;
     }
     if has_cast {

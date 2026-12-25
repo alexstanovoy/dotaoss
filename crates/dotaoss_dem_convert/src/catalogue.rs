@@ -706,9 +706,121 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Whether an effect takes its wearer's health for as long as it lies on it, as the server has it.
+pub(crate) fn wears_health_down(effect: EffectId) -> bool {
+    use EffectId as E;
+    matches!(
+        effect,
+        E::ARCANE_CURSE
+            | E::ARCTIC_BURN_SLOW
+            | E::BANE_ENFEEBLE
+            | E::BATTLE_HUNGER
+            | E::BLOODSLINGER_DEBUFF
+            | E::BLOOD_GRENADE
+            | E::BRAMBLE_MAZE_ROOT
+            | E::CELESTIAL_HAMMER_BURN
+            | E::CHAOS_METEOR_BURN
+            | E::COLD_FEET
+            | E::CORROSIVE_BREATH_DOT
+            | E::CRIPPLING_FEAR
+            | E::CURSE_OF_AVERNUS_DEBUFF
+            | E::CURSE_OF_THE_FOREST
+            | E::DARK_SEER_ION_SHELL
+            | E::DARK_SEER_SURGE_TRAIL
+            | E::DEVASTATOR_SLOW
+            | E::DISMEMBERED
+            | E::DOOM
+            | E::DUAL_BREATH_BURN
+            | E::FIREBALL_BURN
+            | E::FIRESTORM_BURN
+            | E::FIRE_SPIRIT_BURN
+            | E::FLAMEBREAK_BURN
+            | E::FLAMETHROWER_DAMAGE
+            | E::FROSTBITE
+            | E::GORGON_GRASP_ROOT
+            | E::HOODWINK_BUSHWHACK_TRAP
+            | E::HYDRAS_BREATH_POISON
+            | E::ICARUS_DIVE_BURN
+            | E::ICE_BLAST
+            | E::ICE_SHAMAN_INCENDIARY_BOMB
+            | E::ICE_VORTEX
+            | E::INFERNAL_BLADE_BURN
+            | E::INFEST_DOT
+            | E::JIDI_POLLEN_BAG
+            | E::LARGO_CROAK_OF_GENIUS_DEBUFF
+            | E::LICH_FROST_SHIELD
+            | E::LINA_SLOW_BURN
+            | E::LIQUID_FIRE_BURN
+            | E::LIQUID_ICE_DEBUFF
+            | E::LONE_DRUID_ENTANGLED
+            | E::LYCAN_WOLF_CRIPPLE
+            | E::MACROPYRE_BURN
+            | E::MAGE_SLAYER_DEBUFF
+            | E::MALEDICT
+            | E::MARS_SPEAR_BURN
+            | E::METEOR_HAMMER_BURN
+            | E::MORTAL_STRIKE_CURSE
+            | E::OGRE_IGNITE
+            | E::OVERGROWTH
+            | E::OVERWHELMING_BLINK
+            | E::POISON_TOUCH
+            | E::PSIONIC_TRAP_SLOW
+            | E::QOP_SHADOW_STRIKE
+            | E::QOP_SONIC_WAVE_DAMAGE
+            | E::RADIANCE_DEBUFF
+            | E::RINGMASTER_IMPALEMENT_BLEED
+            | E::ROT
+            | E::SEARING_CHAINS
+            | E::SMOLDERING_RESIN
+            | E::SNAPFIRE_MAGMA_BURN_SLOW
+            | E::SPIRIT_VESSEL_DAMAGE
+            | E::STARFORGE_FROSTFIRE_BURN
+            | E::STICKY_SNARE_ROOT
+            | E::THUNDER_STRIKE
+            | E::TIME_DILATION_SLOW
+            | E::TUSK_ICE_SHARDS_SLOW
+            | E::URN_DAMAGE
+            | E::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
+            | E::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY
+            | E::VENOMANCER_POISON_STING
+            | E::VENOMANCER_POISON_STING_WARD
+            | E::VENOMANCER_SNAKEBITE
+            | E::VENOMANCER_VENOMOUS_GALE
+            | E::VIPER_CORROSIVE_SKIN_SLOW
+            | E::VIPER_NETHERTOXIN
+            | E::VIPER_POISON_ATTACK_SLOW
+            | E::VIPER_STRIKE_SLOW
+            | E::WITCH_BLADE_SLOW
+            | E::WRAITHFIRE_BLAST_DOT
+            | E::ZEUS_HEAVENLY_JUMP
+    ) || dotaoss_core::effect_def(effect).is_some_and(|def| {
+        matches!(
+            def.key,
+            "modifier_gnoll_assassin_envenomed_weapon_poison"
+                | "modifier_spawnlord_master_freeze_root"
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_what_takes_health_as_it_lies_counts_as_wearing_down() {
+        for burn in [
+            EffectId::QOP_SHADOW_STRIKE,
+            EffectId::URN_DAMAGE,
+            EffectId::ROT,
+            EffectId::MALEDICT,
+        ] {
+            assert!(wears_health_down(burn), "{burn:?}");
+        }
+        // Whoever deals the poison is not poisoned, and one slowed by it alone loses nothing.
+        for other in [EffectId::STUNNED, EffectId::ORB_OF_CORROSION_DEBUFF] {
+            assert!(!wears_health_down(other), "{other:?}");
+        }
+    }
 
     #[test]
     fn effects_that_dota_names_otherwise_are_known_by_its_name() {
