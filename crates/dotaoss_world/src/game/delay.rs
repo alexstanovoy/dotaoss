@@ -151,7 +151,7 @@ impl<T, const PER_TICK: usize, const LATEST: u32> OrderLine<T, PER_TICK, LATEST>
 
     /// When the first order given on `tick` is due if it waits `wait` ticks: no sooner than those before it.
     pub(crate) fn due_after(&self, tick: u32, wait: u32) -> u32 {
-        let earliest = tick + 1 + wait;
+        let earliest = tick.saturating_add(1).saturating_add(wait);
         self.held
             .back()
             .map_or(earliest, |last| earliest.max(last.due))
@@ -179,7 +179,9 @@ impl<T, const PER_TICK: usize, const LATEST: u32> OrderLine<T, PER_TICK, LATEST>
         if due_then >= PER_TICK || staying >= Self::MOST {
             return Err(RejectReason::QueueFull);
         }
-        self.held.retain(stays);
+        if staying < self.held.len() {
+            self.held.retain(stays);
+        }
         self.burst = Some((tick, due));
         self.held.push_back(DueOrder { due, order });
         Ok(())

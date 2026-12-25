@@ -53,7 +53,10 @@ impl ScanPermit {
     pub(crate) fn set_up(self, side: &mut Option<ScanSide>, radar: Radar) {
         let held = side.get_or_insert(ScanSide::new(self.spent));
         held.ledger = self.spent;
-        held.radars[self.place] = Some(radar);
+        // Always there: `of` found it free.
+        if let Some(place) = held.radars.get_mut(self.place) {
+            *place = Some(radar);
+        }
     }
 }
 
