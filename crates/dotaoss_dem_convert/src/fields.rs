@@ -182,11 +182,11 @@ pub(crate) fn disassembly_window_left(assembled_time: f32, now_secs: f32) -> u32
 
 /// Computes remaining ticks until an Aegis of the Immortal expires (5 minutes / 300 s from pickup).
 #[inline]
-pub(crate) fn aegis_expires_in(purchase_time: f32, now_secs: f32) -> Option<u32> {
-    if !purchase_time.is_finite() || purchase_time <= 0.0 || !now_secs.is_finite() {
+pub(crate) fn aegis_expires_in(taken_at: f32, now_secs: f32) -> Option<u32> {
+    if !taken_at.is_finite() || taken_at <= 0.0 || !now_secs.is_finite() {
         return None;
     }
-    let left = deadline_to_ticks_left(purchase_time + 300.0, now_secs);
+    let left = deadline_to_ticks_left(taken_at + 300.0, now_secs);
     (left > 0).then_some(left)
 }
 

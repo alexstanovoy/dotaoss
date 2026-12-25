@@ -380,6 +380,9 @@ pub(crate) struct KitHistory {
     pub(crate) runes_bottled: FxHashMap<u32, (RuneKind, f32)>,
     /// When the pregame began.
     pub(crate) pregame_since: f32,
+    /// When a hero was first seen with each Aegis: Roshan holds it from his spawn, and its time
+    /// starts with who takes it.
+    aegis_taken: FxHashMap<Handle, f32>,
     /// Whether the abilities of a hero were drafted rather than its own.
     pub(crate) drafted: bool,
     countdowns: FxHashMap<(Handle, Counted), Countdown>,
@@ -408,6 +411,10 @@ const COUNTDOWN_LAG: u32 = 2;
 const MAX_COUNTDOWNS: usize = 4_096;
 
 impl KitHistory {
+    fn aegis_taken_at(&mut self, aegis: Handle, now_secs: f32) -> f32 {
+        *self.aegis_taken.entry(aegis).or_insert(now_secs)
+    }
+
     /// The ticks a countdown of `entity` has left at `now`, of the seconds its entity tells.
     fn ticks_left(
         &mut self,
@@ -568,13 +575,10 @@ fn read_item_view_in(
     let locked = Some(read_bool(item_entity, item_paths.combine_locked.as_ref()).unwrap_or(false));
 
     let disassembly = compute_disassembly(item_entity, item_paths, def, now_secs);
-    let expires_in = if id == ItemId::AEGIS {
-        read_f32(item_entity, item_paths.purchase_time.as_ref())
-            .and_then(|pt| aegis_expires_in(pt, now_secs))
-            .map(Ticks::new)
-    } else {
-        None
-    };
+    let expires_in = (id == ItemId::AEGIS)
+        .then(|| history.aegis_taken_at(item_entity.handle(), now_secs))
+        .and_then(|taken| aegis_expires_in(taken, now_secs))
+        .map(Ticks::new);
 
     let sell_price = compute_item_sell_price(
         item_entity,
@@ -5817,6 +5821,15 @@ pub(crate) mod tests {
             .map(|id| stub_ability(AbilityId(id)))
             .collect();
         assert_eq!(held_off_the_bar(&many, &[]).len(), MAX_HIDDEN_ABILITIES);
+    }
+
+    #[test]
+    fn the_time_of_an_aegis_starts_with_who_takes_it() {
+        let mut history = KitHistory::default();
+        let (first, second) = (Handle::new(300, 1), Handle::new(301, 1));
+        assert_eq!(history.aegis_taken_at(first, 1_200.0), 1_200.0);
+        assert_eq!(history.aegis_taken_at(first, 1_260.0), 1_200.0);
+        assert_eq!(history.aegis_taken_at(second, 1_260.0), 1_260.0);
     }
 
     #[test]
