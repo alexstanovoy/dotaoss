@@ -430,7 +430,8 @@ impl CachedModClass {
                 ModFlagTag::Edda
             }
             "modifier_item_aghanims_shard" => ModFlagTag::Shard,
-            "modifier_item_ultimate_scepter_consumed" => ModFlagTag::ScepterConsumed,
+            "modifier_item_ultimate_scepter_consumed"
+            | "modifier_item_ultimate_scepter_consumed_alchemist" => ModFlagTag::ScepterConsumed,
             "modifier_item_ultimate_scepter" => ModFlagTag::ScepterActive,
             "modifier_item_moon_shard_consumed" => ModFlagTag::MoonShardConsumed,
             "modifier_reincarnating" => ModFlagTag::Reincarnating,

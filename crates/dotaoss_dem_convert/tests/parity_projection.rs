@@ -257,6 +257,35 @@ fn unit_deny_eligibility_matches_creep_tower_and_hero_debuff_rules() {
 }
 
 #[test]
+fn a_scepter_that_an_alchemist_gave_is_a_blessing_of_its_hero() {
+    let blessing_of = |modifier: &'static str| {
+        let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+        let modifier_class = m.add_modifier_name(modifier);
+        m.modifiers.push(ModSpec {
+            parent_handle: Handle::new(10, 1).raw(),
+            index: 0,
+            serial_num: 1,
+            modifier_class,
+            ability_level: 1,
+            creation_time: 99.0,
+            duration: -1.0,
+            caster_handle: Some(Handle::new(10, 1).raw()),
+            ability_handle: None,
+        });
+        let replay = convert_and_validate(m.build());
+        let seat = replay.snapshots[0].player(SlotId::of::<0>());
+        let seat = seat.expect("Radiant seat");
+        let upgrades = seat.upgrades.expect("the full view tells them");
+        (seat.scepter_active, upgrades.scepter_blessing)
+    };
+    assert_eq!(blessing_of("modifier_item_kaya"), (Some(false), false));
+    assert_eq!(
+        blessing_of("modifier_item_ultimate_scepter_consumed_alchemist"),
+        (Some(true), true)
+    );
+}
+
+#[test]
 fn objective_readiness_covers_shrine_outpost_watcher_and_twin_gate() {
     let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
     // 7:10 game time -> shrines activated once (7:00 = 420s after 90s horn = 510s).
