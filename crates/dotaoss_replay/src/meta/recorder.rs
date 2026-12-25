@@ -451,7 +451,16 @@ impl Recorder {
 
     #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
     pub(crate) fn dota_draft(&mut self, record: MetaRecord) {
-        if self.running() && self.origin == Origin::DotaDem {
+        // A side or a seat no match has is left out, as the name of one is.
+        let is_of_the_match = match record {
+            MetaRecord::DotaBan { team, .. } => team.is_none_or(|team| team < 2),
+            MetaRecord::DotaPick { team, .. } => team < 2,
+            MetaRecord::DotaAbilityPick { slot, .. } => {
+                usize::from(slot) < dotaoss_proto::limits::MAX_SEATS
+            }
+            _ => true,
+        };
+        if self.running() && self.origin == Origin::DotaDem && is_of_the_match {
             self.out.push(&record, false);
         }
     }

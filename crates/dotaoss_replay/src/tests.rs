@@ -1238,6 +1238,50 @@ fn a_converted_replay_keeps_its_draft_in_order_and_a_live_one_has_none() {
     assert_eq!(draft(Origin::LiveServer), Vec::new());
 }
 
+#[test]
+fn a_draft_step_of_a_side_or_a_seat_no_match_has_is_left_out() {
+    use crate::meta::Origin;
+    use dotaoss_proto::{ReplayRecord, ServerMsg, limits::MAX_SEATS};
+
+    let mut writer = crate::writer::ReplayWriter::buffered(None, true).expect("writer");
+    writer.set_origin(Origin::DotaDem);
+    writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+        info: Box::new(keyframe_match_info()),
+    }));
+    let last_seat = MAX_SEATS as u8 - 1;
+    for team in [1, 2, u8::MAX] {
+        writer.record_dota_ban(Some(team), 8);
+        writer.record_dota_pick(team, 9);
+    }
+    for slot in [last_seat, last_seat + 1, u8::MAX] {
+        writer.record_dota_ability_pick(slot, 300);
+    }
+    let (_, buffers) = writer.finish_buffered();
+    let meta = decode(&buffers.expect("buffers").meta).expect("meta");
+    let steps: Vec<_> = (meta.records.into_iter())
+        .filter(|record| {
+            matches!(
+                record,
+                MetaRecord::DotaBan { .. }
+                    | MetaRecord::DotaPick { .. }
+                    | MetaRecord::DotaAbilityPick { .. }
+            )
+        })
+        .collect();
+    let (team, slot) = (1, last_seat);
+    assert_eq!(
+        steps,
+        [
+            MetaRecord::DotaBan {
+                team: Some(team),
+                hero: 8
+            },
+            MetaRecord::DotaPick { team, hero: 9 },
+            MetaRecord::DotaAbilityPick { slot, ability: 300 },
+        ]
+    );
+}
+
 /// A converted Dota replay keeps the names its demo gives the two sides; a name schema 1 cannot
 /// hold, an empty one and one for a third side are left out, and a live server's replay names
 /// no team.

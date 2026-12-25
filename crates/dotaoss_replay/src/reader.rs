@@ -416,6 +416,12 @@ impl ReplayPlayer {
                 ReplayRecord::Orders { tick, orders } => ServerMsg::Orders { tick, orders },
                 ReplayRecord::Msg(message) => message,
                 ReplayRecord::Heard(heard) => ServerMsg::Heard(heard),
+                ReplayRecord::Quickbuy { tick, slot, .. }
+                    if usize::from(slot.index()) >= MAX_SEATS =>
+                {
+                    self.error = Some(invalid_seat("quickbuy", tick, slot));
+                    return due;
+                }
                 record @ (ReplayRecord::SideFacts(_)
                 | ReplayRecord::InferredOrders { .. }
                 | ReplayRecord::Quickbuy { .. }) => {
@@ -424,14 +430,7 @@ impl ReplayPlayer {
                 }
                 ReplayRecord::Camera { tick, slot, view } => {
                     let Some(camera) = self.cameras.get_mut(usize::from(slot.index())) else {
-                        self.error = Some(io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            format!(
-                                "replay camera at tick {} names invalid seat {}",
-                                tick.index(),
-                                slot.index()
-                            ),
-                        ));
+                        self.error = Some(invalid_seat("camera", tick, slot));
                         return due;
                     };
                     *camera = Some(view);
@@ -450,6 +449,18 @@ impl ReplayPlayer {
         self.catching_up = true;
         due
     }
+}
+
+/// The error of a record about a seat no match has.
+fn invalid_seat(of: &str, tick: Tick, slot: SlotId) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!(
+            "replay {of} at tick {} names invalid seat {}",
+            tick.index(),
+            slot.index()
+        ),
+    )
 }
 
 /// Why a replay is refused up front. It is the inner error of the

@@ -415,6 +415,23 @@ fn a_camera_sample_for_an_out_of_range_seat_names_the_error() {
     );
 }
 
+#[test]
+fn a_quickbuy_of_an_out_of_range_seat_names_the_error() {
+    let quickbuy = |slot| ReplayRecord::Quickbuy {
+        tick: Tick::ZERO,
+        slot,
+        items: Vec::new(),
+    };
+    let last = SlotId::new(dotaoss_proto::limits::MAX_SEATS as u8 - 1).expect("a seat");
+    let records = wire(&[quickbuy(last), quickbuy(SlotId::UNOWNED)]);
+    let mut player = ReplayPlayer::from_bytes(records);
+    assert_eq!(player.read_through(0), [quickbuy(last)]);
+    assert_eq!(
+        player.error().unwrap().to_string(),
+        "replay quickbuy at tick 0 names invalid seat 255"
+    );
+}
+
 fn tick_records(tick: u32) -> Vec<ReplayRecord> {
     use dotaoss_proto::{Order, SlotOrder, Team};
     let mut rec = snapshot(tick);
