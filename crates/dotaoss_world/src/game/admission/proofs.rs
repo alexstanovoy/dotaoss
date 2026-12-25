@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use dotaoss_core::ScanLedger;
 use dotaoss_core::rules::{
     MAX_HELD_GOLD, MAX_ORDER_DELAY_TICKS, MAX_ORDERS_PER_TICK, MAX_QUEUED_ORDERS, SCAN_MAX_CHARGES,
+    SCAN_RECHARGE_TICKS,
 };
 use dotaoss_proto::{Fixed, MAX_SCAN_RADARS, RejectReason, Team, Vec2};
 
@@ -27,19 +28,21 @@ fn assert_whole(purse: Purse) {
     assert!(purse.gold() <= MAX_HELD_GOLD);
 }
 
+/// One change of a purse by any amount moves the gold it is for by all that fits, and no other.
 fn change(purse: &mut Purse, amount: i32) {
     let before = *purse;
+    let room = MAX_HELD_GOLD - before.gold();
     match kani::any::<u8>() % 5 {
         0 => {
             let paid = purse.earn(amount, GoldPool::Unreliable);
-            assert!((0..=amount.max(0)).contains(&paid));
+            assert_eq!(paid, amount.clamp(0, room));
             assert_eq!(purse.gold(), before.gold() + paid);
             assert_eq!(purse.reliable(), before.reliable());
             kani::cover!(0 < paid && paid < amount, "a full purse takes a part");
         }
         1 => {
             let paid = purse.earn(amount, GoldPool::Reliable);
-            assert!((0..=amount.max(0)).contains(&paid));
+            assert_eq!(paid, amount.clamp(0, room));
             assert_eq!(purse.gold(), before.gold() + paid);
             assert_eq!(purse.reliable(), before.reliable() + paid);
         }
@@ -59,11 +62,16 @@ fn change(purse: &mut Purse, amount: i32) {
         }
         3 => {
             purse.adjust(amount);
+            let moved = amount.clamp(-before.unreliable(), room);
+            assert_eq!(purse.gold(), before.gold() + moved);
             assert_eq!(purse.reliable(), before.reliable());
+            kani::cover!(amount < moved, "no more is taken than there is");
         }
         _ => {
             purse.adjust_reliable(amount);
-            assert_eq!(purse.unreliable(), before.unreliable());
+            let moved = amount.clamp(-before.reliable(), room);
+            assert_eq!(purse.gold(), before.gold() + moved);
+            assert_eq!(purse.reliable(), before.reliable() + moved);
         }
     }
 }
@@ -163,12 +171,13 @@ impl Held {
         stands
     }
 
-    fn assert_same(&self, other: &Self) {
-        assert_eq!(self.count, other.count);
+    /// This is what `other` holds once its first `gone` orders are out.
+    fn assert_rest_of(&self, other: &Self, gone: usize) {
+        assert_eq!(self.count + gone, other.count);
         for at in 0..=MOST_HELD {
             if at < self.count {
-                assert_eq!(self.dues[at], other.dues[at]);
-                assert!(self.orders[at] == other.orders[at]);
+                assert_eq!(self.dues[at], other.dues[at + gone]);
+                assert!(self.orders[at] == other.orders[at + gone]);
             }
         }
     }
@@ -236,7 +245,7 @@ fn give<const PER_TICK: usize, const LATEST: u32>(count: usize, tick: u32) {
     let after = Held::of(&line);
     if full {
         assert_eq!(taken, Err(RejectReason::QueueFull));
-        after.assert_same(&before);
+        after.assert_rest_of(&before, 0);
         if let Some((given, due)) = burst {
             assert_eq!(line.burst_due(given), Some(due));
         }
@@ -244,7 +253,7 @@ fn give<const PER_TICK: usize, const LATEST: u32>(count: usize, tick: u32) {
         assert_eq!(taken, Ok(()));
         kani::cover!(expected.count < count, "an order in the place of another");
         expected.add(due, order);
-        after.assert_same(&expected);
+        after.assert_rest_of(&expected, 0);
         assert_eq!(line.burst_due(tick), Some(due));
     }
     assert!(after.count <= OrderLine::<Given, PER_TICK, LATEST>::MOST);
@@ -265,8 +274,9 @@ fn release<const PER_TICK: usize, const LATEST: u32>(count: usize, tick: u32) {
     }
     assert!(line.release(tick + 1).is_none());
     let after = Held::of(&line);
-    assert_eq!(after.count, count - due);
+    after.assert_rest_of(&before, due);
     assert!(after.stands::<PER_TICK, LATEST>(tick + 1));
+    kani::cover!(0 < due && due < count, "some orders go and others wait");
     if let Some((given, due)) = burst {
         assert_eq!(line.burst_due(given), Some(due));
     }
@@ -380,10 +390,24 @@ fn scan_permit() {
             let after = side.expect("a scan was set up");
             assert_eq!(after.ledger, spent);
             assert_eq!(after.ledger.charges, ledger.charges - 1);
+            // A wait for a charge that runs goes on, and where none does one begins.
+            let next = clock.saturating_add(SCAN_RECHARGE_TICKS);
+            assert_eq!(after.ledger.next_charge, ledger.next_charge.or(Some(next)));
             assert_eq!(after.radars.iter().flatten().count(), looking + 1);
             let radars = before.map_or([None; MAX_SCAN_RADARS], |side| side.radars);
-            let moved = (0..MAX_SCAN_RADARS).filter(|&at| after.radars[at] != radars[at]);
-            assert_eq!(moved.count(), 1);
+            let mut taken = 0;
+            for at in 0..MAX_SCAN_RADARS {
+                if after.radars[at] != radars[at] {
+                    assert!(radars[at].is_none());
+                    assert!(after.radars[at] == Some(radar));
+                    taken += 1;
+                }
+            }
+            assert_eq!(taken, 1);
+            kani::cover!(
+                ledger.next_charge.is_none(),
+                "a wait for the next charge begins"
+            );
             kani::cover!(before.is_none(), "the first scan of a side");
             kani::cover!(looking + 1 == MAX_SCAN_RADARS, "the last free place");
         }
