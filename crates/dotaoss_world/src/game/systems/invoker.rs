@@ -13,7 +13,7 @@ use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
     AbilityBook, AbilityState, CastCx, CastResult, CooldownAdjust, Drift, HudSlots, InvokerState,
-    MAX_ORB_RINGS, OrbRing, SlotProvenance, World, plain,
+    MAX_ORB_RINGS, MAX_UPGRADE_CHOICES, OrbRing, SlotProvenance, UpgradeChoice, World, plain,
 };
 
 /// The HUD positions of the two invoked spells and of Invoke (Oracle B17: indices 3, 4 and 5).
@@ -343,7 +343,8 @@ impl World {
     }
 
     /// What refuses `unit` the choice of `option` of its `upgrade`, see
-    /// [`dotaoss_core::upgrade_choice_refusal`]. The client reads the same rule off its view.
+    /// [`dotaoss_core::upgrade_choice_refusal`]. The client reads the same rule off its view. A body
+    /// that has chosen nothing yet also needs one of the [`MAX_UPGRADE_CHOICES`] places.
     pub(crate) fn upgrade_choice_refusal(
         &self,
         unit: Entity,
@@ -360,6 +361,12 @@ impl World {
             self.chosen_upgrade_option(unit, upgrade),
             option,
         )?;
+        let choices = &self.invoker.choices;
+        if choices.len() >= MAX_UPGRADE_CHOICES
+            && !choices.iter().any(|choice| choice.owner == unit)
+        {
+            return Err(RejectReason::NoUpgradeToChoose);
+        }
         Ok(option)
     }
 
@@ -371,7 +378,6 @@ impl World {
         upgrade: UpgradeKind,
         option: NonZeroU8,
     ) -> Result<(), Drift> {
-        use crate::game::{MAX_UPGRADE_CHOICES, UpgradeChoice};
         let choices = &mut self.invoker.choices;
         let at = match choices.iter().position(|choice| choice.owner == unit) {
             Some(at) => at,

@@ -357,11 +357,15 @@ impl World {
             }
             ResolvedOrder::LearnTalent { talent } => self.check_talent(unit, talent)?,
             ResolvedOrder::LearnAttributeBonus => self.check_attribute_bonus(unit)?,
-            ResolvedOrder::ChooseUpgrade { upgrade, option } => Deed::ChooseUpgrade {
-                body: OwnedBody(unit),
-                upgrade,
-                option: self.upgrade_choice_refusal(unit, upgrade, option)?,
-            },
+            // A copy of a hero holds copies of its upgrades, and chooses for none of them. The client's rule says the same.
+            ResolvedOrder::ChooseUpgrade { upgrade, option } => {
+                self.check_learner(unit)?;
+                Deed::ChooseUpgrade {
+                    body: OwnedBody(unit),
+                    upgrade,
+                    option: self.upgrade_choice_refusal(unit, upgrade, option)?,
+                }
+            }
             ResolvedOrder::Buy { item }
                 if item == dotaoss_core::SHARD_ITEM && self.bear_druid(unit).is_some() =>
             {

@@ -5,19 +5,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use dotaoss_core::{SCEPTER_ITEM, SHARD_ITEM};
 use dotaoss_proto::{
-    Cheat, EntityId, ItemId, ItemSlot, NavTarget, Order, QueueMode, RejectReason, SeatOrder,
-    SlotId, Vec2,
+    Angle, Cheat, EntityId, HeroId, ItemId, ItemSlot, NavTarget, Order, QueueMode, RejectReason,
+    SeatOrder, SlotId, Team, UnitKind, UpgradeKind, Vec2,
 };
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
-use super::support::{hand_item, match_hero};
+use super::support::{config, fresh_stack, hand_item, match_hero, picks};
 use crate::game::admission::{
     AbilityRef, ItemRef, OwnedBody, Purchase, Revalidated, Sale, VisibleTarget,
 };
 use crate::game::{
-    BearShardPurchase, BuybackPermit, Command, CraftPermit, Drift, EddaPermit, Entity, GlyphPermit,
-    OrderQueue, Queued, ResolvedOrder, ScanPermit, StashedItem, World,
+    BearShardPurchase, BuybackPermit, Command, CraftPermit, DelayLine, Drift, EddaPermit, Entity,
+    GlyphPermit, IllusionLifetime, IllusionSpec, MAX_UPGRADE_CHOICES, OrderQueue, Queued,
+    RefusedOrder, ResolvedOrder, ScanPermit, StashedItem, World, wire_id,
 };
 
 const SEAT: SlotId = SlotId::of::<0>();
@@ -216,6 +218,114 @@ fn an_order_that_is_refused_leaves_the_world_and_its_epoch_as_they_were() {
         assert_eq!(world.epoch, epoch);
         assert_eq!(world.hash(), before);
     }
+}
+
+// -------------------------------------------------------------------------------------------- what a check has to say itself
+
+/// A match of an Invoker who holds the Scepter, and `count` copies of him.
+fn invokers(count: usize) -> (DelayLine, World, Entity, Vec<Entity>) {
+    let mut cfg = config();
+    cfg.picks = picks(&[Team::Radiant]);
+    cfg.picks[0].hero = HeroId::INVOKER;
+    let mut world = World::for_match(&cfg, cfg.rng());
+    let hero = hero_of(&world);
+    hand_item(&mut world, hero, SCEPTER_ITEM, 0);
+    let copies = (0..count)
+        .map(|_| {
+            let copy = IllusionSpec {
+                owner: hero,
+                template_unit: hero,
+                pos: world.pos(hero).expect("on the map"),
+                facing: Angle { brads: 0 },
+                dealt_bp: 3_000,
+                taken_bp: 20_000,
+                item_potency: dotaoss_core::ItemPotency::ILLUSION,
+                inflictor: None,
+                lifetime: IllusionLifetime::OnIllusion(300),
+                bounty_override: None,
+                copy_hp_mana: false,
+            };
+            world.spawn_illusion(copy).expect("a copy")
+        })
+        .collect();
+    world.settle();
+    let line = DelayLine::new(&cfg, &[]).expect("no delay");
+    (line, world, hero, copies)
+}
+
+fn choose(upgrade: UpgradeKind, unit: Entity, seq: u32) -> Command {
+    let option = core::num::NonZeroU8::MIN;
+    let order = Order::ChooseUpgrade { upgrade, option };
+    Command::unit(SEAT, Some(wire_id(unit)), order, QueueMode::Now, seq)
+}
+
+#[test]
+fn copies_of_a_hero_choose_none_of_its_upgrades() {
+    let (mut line, mut world, hero, copies) = invokers(MAX_UPGRADE_CHOICES + 1);
+    for (seq, &copy) in (0..).zip(&copies) {
+        let given = line.give(&world, choose(UpgradeKind::Scepter, copy, seq), None);
+        assert_eq!(given, Err(RejectReason::NotAHero));
+    }
+    let own = choose(UpgradeKind::Scepter, hero, 99);
+    assert_eq!(line.give(&world, own, None), Ok(()));
+    let mut refused = Vec::new();
+    drop(line.advance(&mut world, &mut refused));
+    assert_eq!(refused, []);
+    let owners: Vec<Entity> = world
+        .invoker
+        .choices
+        .iter()
+        .map(|held| held.owner)
+        .collect();
+    assert_eq!(owners, [hero]);
+}
+
+#[test]
+fn an_upgrade_chosen_when_every_place_is_taken_is_refused_and_no_drift() {
+    let (mut line, mut world, hero, bodies) = invokers(MAX_UPGRADE_CHOICES + 1);
+    // Bodies that are no copies of a hero, yet hold what he holds.
+    for &body in &bodies {
+        world.kind.insert(body, UnitKind::CreepHero);
+    }
+    let mut refused = Vec::new();
+    let (last_two, first) = bodies
+        .split_last_chunk::<2>()
+        .map(|(a, b)| (b, a))
+        .expect("two");
+    for (seq, &body) in (0..).zip(first) {
+        let given = line.give(&world, choose(UpgradeKind::Scepter, body, seq), None);
+        assert_eq!(given, Ok(()));
+        drop(line.advance(&mut world, &mut refused));
+    }
+    assert_eq!(world.invoker.choices.len(), MAX_UPGRADE_CHOICES - 1);
+    // There is a place for one of the last two as they are given, and none for the second when its turn comes.
+    for (seq, &body) in (40..).zip(last_two) {
+        let given = line.give(&world, choose(UpgradeKind::Scepter, body, seq), None);
+        assert_eq!(given, Ok(()));
+    }
+    assert_eq!(refused, []);
+    drop(line.advance(&mut world, &mut refused));
+    let no_place = RefusedOrder {
+        slot: SEAT,
+        seq: 41,
+        reason: RejectReason::NoUpgradeToChoose,
+    };
+    assert_eq!(refused, [no_place]);
+    assert_eq!(world.drifts.count(), 0);
+
+    // The hero finds no place either until a body leaves one, and who has one chooses the other upgrade too.
+    let own = choose(UpgradeKind::Scepter, hero, 50);
+    let full = world.check_alone(&own).map(drop);
+    assert_eq!(full, Err(RejectReason::NoUpgradeToChoose));
+    let shard = Some(fresh_stack(SHARD_ITEM, 0));
+    world.inventory.get_mut(bodies[1]).expect("a bag").slots[1] = shard;
+    let other = choose(UpgradeKind::Shard, bodies[1], 51);
+    let order = world.check_alone(&other).expect("it has its place");
+    assert_eq!(world.apply_alone(order, &mut Vec::new()), Ok(()));
+    world.despawn(bodies[0]);
+    let order = world.check_alone(&own).expect("there is a place");
+    assert_eq!(world.apply_alone(order, &mut Vec::new()), Ok(()));
+    assert_eq!(world.invoker.choices.len(), MAX_UPGRADE_CHOICES);
 }
 
 // ----------------------------------------------------------------------------------------------------- what cannot be forged
