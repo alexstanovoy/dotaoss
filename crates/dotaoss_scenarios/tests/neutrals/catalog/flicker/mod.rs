@@ -187,3 +187,50 @@ fn flicker_ordered_mid_tp_scroll_does_not_cancel_tp() {
             7.0.s()..=7.4.s(),
         ));
 }
+
+#[test]
+fn flicker_leash_disables_cast_and_octarine_reduces_cd() {
+    let (mut s, [lion, slark]) = TestServer::arena([
+        Seat::rad(HeroId::LION).item("item_octarine_core").neutral(
+            4,
+            "item_flicker",
+            Some(item("item_enhancement_vampiric")),
+        ),
+        Seat::dire(HeroId::SLARK)
+            .east(120)
+            .learn(AbilityId::POUNCE, 1),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    // Control: Octarine Core 20% CDR reduces Flicker's 8s CD to 6.4s when unimpeded.
+    s.hero(lion).use_neutral().until_cast();
+    s.observe(lion)
+        .item("item_flicker")
+        .cooldown
+        .assert_in(Interval::data(
+            "Octarine 20% CDR: 8s * 0.8 = 6.4s",
+            6.1.s()..=6.5.s(),
+        ));
+
+    // Wait out CD, reset position, let Slark Pounce leash Lion -> Flicker is disabled by Leash!
+    s.advance(6.6.s());
+    s.hero(lion).at(ARENA_WEST).refresh_hero(true, true);
+    s.hero(slark).at(arena_east(120)).face_toward(ARENA_WEST);
+    s.advance(100.ms());
+    s.hero(slark).cast(AbilityId::POUNCE).until_cast();
+    s.advance(300.ms());
+    let leashed_pos = s.view(lion).pos;
+    s.hero(lion)
+        .try_use_item("item_flicker")
+        .expect_any_rejected();
+    s.observe(lion)
+        .item("item_flicker")
+        .cooldown
+        .assert_eq(0.ms());
+    s.observe(lion).pos.assert_within(
+        leashed_pos,
+        Interval::data("leashed carrier cannot blink with Flicker", fx(0)..=fx(5)),
+    );
+}

@@ -8,6 +8,7 @@
 //! Stacks additively with Aether Lens (`+225` cast range), does NOT extend attack range or
 //! attack-orb cast range (e.g. Drow Ranger Frost Arrows).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId, HeroId};

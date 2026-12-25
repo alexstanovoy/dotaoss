@@ -322,3 +322,104 @@ fn heavy_blade_active_cleanse_dispels_enemy_buffs_through_bkb() {
     s.observe(wr).has_effect(Ef::WINDRUN).assert_false();
     s.observe(wr_bkb).has_effect(Ef::WINDRUN).assert_false();
 }
+
+/// Live Dota 7029: Witchbane's passive Subjugate (`4%` target max mana as Magical damage) is
+/// reported as attack damage (`inflictor = None`, `by_item("item_heavy_blade") == 0`), not under
+/// `item_heavy_blade`.
+#[test]
+#[ignore = "pv3 RED: Witchbane Subjugate attaches item_heavy_blade inflictor instead of reporting bonus damage as attack damage (live act by_item=0 by_attack=77; dotaoss SOFT by_item=34 by_attack=45)"]
+fn heavy_blade_subjugate_damage_is_reported_as_attack_damage_not_item_inflictor() {
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).neutral(
+            4,
+            "item_heavy_blade",
+            Some(item("item_enhancement_fleetfooted")),
+        ),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(300)
+            .item(ItemId::HEART)
+            .items([ItemId::SOUL_BOOSTER; 2]), // 1153 max_mana -> 4% * 0.72625 = 33.5 bonus magic
+    ])
+    .passive()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(lion).attack(foe).until_hit_on(foe);
+    s.hero(lion).stop().hold();
+    s.advance(100.ms());
+    // Control: total damage includes both physical attack (~42..48) and Subjugate (~33..34) = 74..83.
+    s.observe_damage_since(m, foe)
+        .total()
+        .assert_in(Interval::data("Attack + 4% max_mana Subjugate", 73..=84));
+    // Live attributes 0 damage to `item_heavy_blade` and puts the full amount under `by_attack()`.
+    s.observe_damage_since(m, foe)
+        .by_item("item_heavy_blade")
+        .assert_eq(0);
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Full attack + Subjugate reported as attack damage",
+            73..=84,
+        ));
+}
+
+/// Live Dota 7029: Witchbane Cleanse does not dispel invisible enemies inside the AoE, and Chasm
+/// Stone (+40 AoE -> 340u) extends Cleanse's dispel reach for allies as well as enemies.
+#[test]
+fn heavy_blade_cleanse_skips_invisible_enemy_and_scales_ally_aoe_with_chasm_stone() {
+    let (mut s, [caster, ally, bh, foe_diff]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).neutral(
+            4,
+            "item_heavy_blade",
+            Some(item("item_enhancement_fleetfooted")),
+        ),
+        Seat::rad(HeroId::EARTHSHAKER).level(1).east(625),
+        Seat::dire(HeroId::BOUNTY_HUNTER)
+            .level(10)
+            .offset(300, 100)
+            .learn(Ab::SHADOW_WALK, 4),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(720)
+            .item(ItemId::DIFFUSAL_BLADE),
+    ])
+    .passive()
+    .build();
+
+    // 1. Invisible enemy Bounty Hunter inside 300u AoE is NOT dispelled by Cleanse.
+    s.hero(bh).cast(Ab::SHADOW_WALK).until_cast();
+    s.advance(1.2.s());
+    s.observe(bh).invisible.assert_true();
+    s.hero(caster)
+        .use_neutral_on(arena_offset(300, 100))
+        .until_cast();
+    s.advance(150.ms());
+    s.observe(bh).invisible.assert_true();
+
+    // 2. Ally at 325u from cast center (east 300 -> east 625): outside bare 300u AoE, inside 340u
+    //    with Chasm Stone!
+    s.hero(caster).refresh_hero(true, true);
+    s.hero(foe_diff)
+        .use_item_on(ItemId::DIFFUSAL_BLADE, ally)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(ally)
+        .has_effect(Ef::DIFFUSAL_BLADE_SLOW)
+        .assert_true();
+    s.hero(caster).use_neutral_on(arena_east(300)).until_cast();
+    s.advance(100.ms());
+    s.observe(ally)
+        .has_effect(Ef::DIFFUSAL_BLADE_SLOW)
+        .assert_true();
+
+    s.hero(caster)
+        .refresh_hero(true, true)
+        .item("item_chasm_stone");
+    s.advance(100.ms());
+    s.hero(caster).use_neutral_on(arena_east(300)).until_cast();
+    s.advance(100.ms());
+    s.observe(ally)
+        .has_effect(Ef::DIFFUSAL_BLADE_SLOW)
+        .assert_false();
+}

@@ -7,6 +7,7 @@
 //! Delays `30%` of non-HP-removal incoming damage and repays it as `8` lethal Pure HP-removal
 //! ticks (`1 s` apart, `3.75%` each). Disabled by Break on live Dota 7029; active under Mute.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{DamageKind, HeroId};

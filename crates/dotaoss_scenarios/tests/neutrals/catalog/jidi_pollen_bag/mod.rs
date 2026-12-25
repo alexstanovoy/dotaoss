@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified parity tests for Jidi Pollen Bag
 //! (`item_jidi_pollen_bag`, Tier 2 `pool_b` neutral artifact).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId, ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, Team, Vec2};
@@ -331,4 +332,44 @@ fn infused_raindrop_blocks_a_large_beat_of_jidi_pollen_bag() {
     s.hero(axe).use_item("item_jidi_pollen_bag").until_cast();
     s.advance(500.ms());
     charges(&s).assert_eq(5);
+}
+
+#[test]
+fn jidi_pollen_bag_bkb_suppresses_damage_and_regen_loss() {
+    // Live Dota 7.42a (`build 7029`) and dotaoss: activating BKB while affected by
+    // `modifier_item_jidi_pollen_bag` suppresses both the DoT beats and the -65% health regen loss.
+    let (mut s, [caster, victim]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(10)
+            .neutral(2, "item_jidi_pollen_bag", None),
+        Seat::dire(HeroId::AXE)
+            .level(10)
+            .east(200)
+            .items(["item_black_king_bar", "item_ring_of_tarrasque"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(victim).set_vitals(Some(500), None);
+    s.advance(100.ms());
+
+    // Cast Jidi Pollen Bag and verify positive control: debuff applies and initial beat drops HP.
+    let hp_pre = s.observe(victim).hp;
+    s.hero(caster)
+        .use_item("item_jidi_pollen_bag")
+        .until_effect(victim, Ef::JIDI_POLLEN_BAG);
+    s.advance(200.ms());
+    (s.observe(victim).hp - hp_pre).assert_in(Interval::data(
+        "Initial Jidi beat drops HP before BKB",
+        -25..=-5,
+    ));
+
+    // Activate BKB: over the next 3.0s, both live and dotaoss restore full HP regen (~60..76).
+    s.hero(victim).use_item("item_black_king_bar").until_cast();
+    let hp_bkb = s.observe(victim).hp;
+    s.advance(3.0.s());
+    (s.observe(victim).hp - hp_bkb).assert_in(Interval::data(
+        "Full unsuppressed HP regen during 3.0s of BKB (~22.4/s * 3s = ~67)",
+        58..=76,
+    ));
 }

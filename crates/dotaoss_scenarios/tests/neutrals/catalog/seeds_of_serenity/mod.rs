@@ -144,3 +144,149 @@ fn seeds_of_serenity_dormant_curio_mends_by_three_point_nine_and_thirty_two_and_
         435..=437,
     ));
 }
+
+/// When two overlapping Seeds of Serenity zones come from casters with different HP regeneration,
+/// allies keep the stronger zone's healing rate instead of being downgraded by the later weaker zone.
+#[test]
+#[ignore = "pv3 RED: a weaker overlapping Seeds of Serenity zone overwrites a stronger earlier zone (live: 200 HP over 4s; dotaoss: 76 HP)"]
+fn seeds_of_serenity_stronger_zone_is_not_overwritten_by_weaker_overlapping_zone() {
+    let (mut s, [es_hi, es_lo, ally]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .items([ItemId::HEART; 4])
+            .neutral(1, "item_seeds_of_serenity", None),
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .offset(0, 120)
+            .neutral(1, "item_seeds_of_serenity", None),
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(1)
+            .east(150)
+            .items(["item_vitality_booster"; 2]),
+    ])
+    .passive()
+    .build();
+
+    // High-regen caster (4x Heart) casts first -> ally heals at ~50/s (~200 HP over 4s).
+    s.set_hp(ally, 100);
+    s.hero(es_hi).use_neutral_on(arena_east(150)).until_cast();
+    s.advance(300.ms());
+    // Control: ally wears the Seeds of Serenity aura.
+    s.observe(ally)
+        .has_effect(Ef::SEEDS_OF_SERENITY_AURA)
+        .assert_true();
+
+    // Low-regen caster (3.2/s -> Seeds +3.8/s) casts on the exact same spot 0.3s later.
+    s.hero(es_lo).use_neutral_on(arena_east(150)).until_cast();
+    s.advance(300.ms());
+
+    // Measure 4.0s of healing under both overlapping zones:
+    // Live keeps the stronger zone (200 HP); dotaoss overwrites with the weaker zone (76 HP).
+    let hp0 = s.observe(ally).hp;
+    s.advance(4.s());
+    (s.observe(ally).hp - hp0).assert_in(Interval::data(
+        "4s healing under overlapping high + low Seeds zones (live: 200, dotaoss: 76)",
+        188..=214,
+    ));
+}
+
+/// Seeds of Serenity heals allied lane creeps and persists after the caster dies.
+#[test]
+fn seeds_of_serenity_heals_allied_creeps_and_persists_on_caster_death() {
+    use dotaoss_proto::{DamageKind, Team};
+
+    let (mut s, [caster, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .item("item_refresher")
+            .neutral(1, "item_seeds_of_serenity", None),
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(1)
+            .east(180)
+            .item("item_vitality_booster"),
+        Seat::dire(HeroId::LINA).east(1200),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_demo_melee_creep(
+        caster,
+        Team::Radiant,
+        dotaoss_testkit::arena_offset(180, -120),
+    );
+    s.advance(100.ms());
+    s.unit(creep).root_self(15.s()).disarm_self(15.s());
+
+    // ES L1 + Refresher (+14 HP/s): caster regen = 17.2/s -> Seeds = 3 + 0.25*17.2 = +7.3/s.
+    // Allied melee creep (0.5 base + 7.3 = 7.8/s -> ~15.6 HP over 2s).
+    // Allied AM (3.6 base + 7.3 = 10.9/s -> ~21.8 HP over 2s).
+    s.set_hp(ally, 200);
+    s.unit(creep).set_vitals(Some(200), None);
+    s.hero(caster).use_neutral_on(arena_east(180)).until_cast();
+    s.advance(200.ms());
+    let ally_hp0 = s.observe(ally).hp;
+    let creep_hp0 = s.observe(creep).hp;
+    s.advance(2.s());
+    (s.observe(creep).hp - creep_hp0).assert_in(Interval::data(
+        "allied lane creep heals at 7.8/s over 2s (~15.6 HP)",
+        14..=17,
+    ));
+    (s.observe(ally).hp - ally_hp0).assert_in(Interval::data(
+        "ally heals at 10.9/s over 2s (~21.8 HP)",
+        20..=24,
+    ));
+
+    // Killing caster mid-duration leaves the ground zone healing at the exact same 10.9/s rate.
+    s.hero(caster).damage(1000, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(caster).alive.assert_false();
+    let ally_hp1 = s.observe(ally).hp;
+    s.advance(2.s());
+    (s.observe(ally).hp - ally_hp1).assert_in(Interval::data(
+        "Seeds zone persists after caster death (10.9/s * 2s = ~21.8)",
+        20..=24,
+    ));
+}
+
+/// Recasting Seeds of Serenity while standing inside an existing Seeds of Serenity zone does not
+/// feed the first zone's aura regeneration back into the second zone's snapshot.
+#[test]
+#[ignore = "pv3 RED: recasting Seeds of Serenity while standing in an active Seeds zone snapshots the first zone's aura regen into the second (live: 44 HP over 4s; dotaoss: 51 HP)"]
+fn seeds_of_serenity_recast_inside_own_zone_does_not_compound_regen() {
+    let (mut s, [caster, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .item("item_refresher")
+            .neutral(1, "item_seeds_of_serenity", None),
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(1)
+            .east(180)
+            .item("item_vitality_booster"),
+        Seat::dire(HeroId::LINA).east(1200),
+    ])
+    .passive()
+    .build();
+
+    // Control: first Seeds zone heals ally at 3.6 + (3 + 0.25*17.2) = 10.9/s (22 HP over 2s).
+    s.set_hp(ally, 100);
+    s.hero(caster).use_neutral_on(arena_east(180)).until_cast();
+    s.advance(200.ms());
+    let hp0 = s.observe(ally).hp;
+    s.advance(2.s());
+    (s.observe(ally).hp - hp0).assert_in(Interval::data(
+        "first Seeds zone heals ~22 HP in 2s",
+        20..=24,
+    ));
+
+    // Caster stands inside the active 400u zone (distance 180u) and casts a second Seeds on the
+    // same spot: live keeps 10.9/s (44 HP over 4s), while dotaoss compounds 25% of +7.3/s into
+    // 12.725/s (~51 HP over 4s).
+    s.hero(caster).refresh_hero(true, true);
+    s.hero(caster).use_neutral_on(arena_east(180)).until_cast();
+    s.advance(200.ms());
+    let hp1 = s.observe(ally).hp;
+    s.advance(4.s());
+    (s.observe(ally).hp - hp1).assert_in(Interval::data(
+        "recast inside own Seeds zone keeps 10.9/s (44 HP over 4s, not compounded 51 HP)",
+        41..=46,
+    ));
+}

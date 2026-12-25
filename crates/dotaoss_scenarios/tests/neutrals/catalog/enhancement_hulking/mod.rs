@@ -104,3 +104,51 @@ fn enhancement_hulking_max_hp_matches_live_7029_formula() {
     s.observe(bare_hulk).max_hp.assert_eq(673);
     s.observe(hulk).max_hp.assert_eq(1778);
 }
+
+#[test]
+fn enhancement_hulking_cuts_attack_speed_cadence_and_sy_amplifies_regen() {
+    // VScript verification of Hulking's `-30%` attack speed reduction via attack cadence:
+    // L1 Earthshaker + 3x Moon Shard (+420 AS -> total AS 532, period 1.7 / 5.32 = 0.320s):
+    //   bare over 3.0s from first hit -> 10 hits (~480 dmg vs 3 armor Lion);
+    //   Hulking (-30% total AS -> 372.4, period 1.7 / 3.724 = 0.456s) -> 7 hits (~336 dmg)!
+    let (mut s, [ctrl, hulk, lion1, lion2]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .items(["item_moon_shard"; 3]),
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .offset(0, 400)
+            .items(["item_moon_shard"; 3])
+            .neutral(4, "item_flicker", Some(item("item_enhancement_hulking"))),
+        Seat::dire(HeroId::LION).east(140).items(["item_heart"; 3]),
+        Seat::dire(HeroId::LION)
+            .offset(140, 400)
+            .items(["item_heart"; 3]),
+    ])
+    .passive()
+    .build();
+
+    let m1 = s.checkpoint();
+    s.hero(ctrl).attack(lion1).until_hit_on(lion1);
+    s.advance(3.0.s());
+    s.hero(ctrl).hold();
+
+    let m2 = s.checkpoint();
+    s.hero(hulk).attack(lion2).until_hit_on(lion2);
+    s.advance(3.0.s());
+    s.hero(hulk).hold();
+
+    // L1 ES dmg 51..61 (avg 56) vs L1 Lion 3.0 armor (0.8475x) = 43.2..51.7 (avg 47.5/hit).
+    s.observe_damage_since(m1, lion1)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control 3x Moon Shard 10 hits (~475 dmg)",
+            430..=525,
+        ));
+    s.observe_damage_since(m2, lion2)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Hulking -30% AS 7 hits (~332 dmg)",
+            295..=370,
+        ));
+}

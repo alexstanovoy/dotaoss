@@ -150,3 +150,57 @@ fn timeless_debuff_amp_extends_enemy_stuns_and_item_debuffs_not_self_buffs() {
     s.advance(0.65.s());
     s.observe(timeless).ethereal.assert_false();
 }
+
+/// Timeless Enchantment amplifies Pure spell damage by `+10%` (Tinker R4 Laser `300 -> 330`),
+/// does NOT extend self-debuffs (Mask of Madness silence stays `6.0s`, not `6.9s`), and stacks
+/// multiplicatively with enemy Status Resistance (`1.2s * 1.15 * 0.70 = 0.966s` against Sange & Yasha).
+#[test]
+fn timeless_amplifies_pure_spells_skips_self_debuffs_and_multiplies_with_status_resist() {
+    let (mut s, [tinker, sven, foe_sny]) = arena_passive([
+        Seat::rad(Hero::TINKER)
+            .level(7)
+            .learn(Ab::LASER, 4)
+            .item("item_mask_of_madness")
+            .neutral(
+                4,
+                "item_fallen_sky",
+                Some(item("item_enhancement_timeless")),
+            ),
+        Seat::rad(Hero::SVEN)
+            .east(-150)
+            .learn(Ab::STORM_BOLT, 1)
+            .neutral(
+                4,
+                "item_fallen_sky",
+                Some(item("item_enhancement_timeless")),
+            ),
+        Seat::dire(Hero::PUDGE)
+            .east(300)
+            .items(["item_sange_and_yasha", "item_heart"]),
+    ]);
+
+    // 1. Pure spell amp: Tinker R4 Laser 300 * 1.10 = 330 Pure damage!
+    let m_laser = s.checkpoint();
+    s.hero(tinker).cast_on(Ab::LASER, foe_sny).until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(m_laser, foe_sny)
+        .by_ability(Ab::LASER)
+        .assert_eq(330);
+
+    // 2. Self-debuff (Mask of Madness 6.0s self-silence) is NOT extended to 6.9s.
+    s.hero(tinker).use_item("item_mask_of_madness").until_cast();
+    s.advance(5.7.s());
+    s.observe(tinker).silenced.assert_true();
+    s.advance(0.6.s());
+    s.observe(tinker).silenced.assert_false();
+
+    // 3. Multiplicative stacking with SnY 30% Status Resistance:
+    //    Sven R1 Storm Bolt 1.2s * 1.15 * 0.70 = 0.966s (stunned at 0.85s, free by 1.10s).
+    s.hero(sven)
+        .cast_on(Ab::STORM_BOLT, foe_sny)
+        .until_effect(foe_sny, Ef::STUNNED);
+    s.advance(800.ms());
+    s.observe(foe_sny).stunned.assert_true();
+    s.advance(300.ms());
+    s.observe(foe_sny).stunned.assert_false();
+}

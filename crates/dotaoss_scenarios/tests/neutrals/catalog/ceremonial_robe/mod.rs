@@ -7,6 +7,7 @@
 //! Tier 3 Madstone crafting rules, a RED for the `+24u` target hull the live aura radius includes,
 //! and a Valve bug: Chasm Stone added mid-game never widens the live aura.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::DamageKind;

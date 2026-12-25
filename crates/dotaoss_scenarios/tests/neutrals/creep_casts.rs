@@ -2880,3 +2880,2189 @@ fn rooted_dominated_ogre_seal_cannot_cast_seal_flop() {
         .assert_none();
     assert_eq!(s.unit_view(seal).pos, before);
 }
+
+#[test]
+fn mud_golem_base_stats_and_hurl_big_boulder_physical_damage_pierces_bkb() {
+    // Mud Golem (`npc_dota_neutral_mud_golem`, Dota 7.42a build 7029):
+    // HP 750, mana 400, armor 0, MR 30%, dmg 24..26 (avg 25), MS 310.
+    // Dominated by Helm of the Dominator: `mud_golem_hurl_big_boulder` deals rank-1 Physical
+    // damage (75 * 100/118 = 64 on ranged L1 Lion with 3.0 armor, zero melee damage-block RNG),
+    // 2.0s stun; Physical damage pierces BKB while the stun does not.
+    use dotaoss_testkit::{Interval, arena_offset};
+    let (mut s, [axe, vic, vic_bkb]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::LION).east(450).item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(450, 80)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let golem = s.spawn_demo_neutral_at(axe, NeutralKind::MudGolem, arena_east(150));
+    s.unit(golem).hold();
+    s.advance(200.ms());
+
+    // Exact 7029 base stats on wild Mud Golem.
+    s.observe(golem).max_hp.assert_eq(750);
+    s.observe(golem).max_mana.assert_eq(400);
+    s.observe(golem).armor.assert_eq(Fixed::ZERO);
+    s.observe(golem).move_speed.assert_eq(Fixed::from_int(310));
+    s.observe(golem).attack_damage.assert_eq(25);
+    let m_mr = s.checkpoint();
+    s.hero(axe).hit(golem, 100, DamageKind::Magical);
+    s.observe_damage_since(m_mr, golem).total().assert_eq(70);
+
+    // Dominate Mud Golem with Helm of the Dominator and cast Hurl Big Boulder onto vic + vic_bkb.
+    s.hero(axe)
+        .use_item_on("item_helm_of_the_dominator", golem)
+        .until_cast();
+    s.advance(300.ms());
+    s.hero(vic_bkb).use_item("item_black_king_bar").until_cast();
+    let m = s.checkpoint();
+    s.unit(golem)
+        .cast_on(NeutralAbility::HurlBigBoulder.id(), arena_offset(450, 40))
+        .until_cast();
+    s.advance(1.4.s());
+    // Control: normal Lion takes Physical damage (75 * 100/118 = 64) and is stunned for 2.0s.
+    s.observe_damage_since(m, vic)
+        .by_ability(NeutralAbility::HurlBigBoulder.id())
+        .assert_in(Interval::data(
+            "Big Boulder Physical dmg on Lion (75 * 100/118 = 64)",
+            61..=66,
+        ));
+    s.observe(vic).stunned.assert_true();
+    // BKB Lion STILL takes Physical damage (64) while resisting the stun!
+    s.observe(vic_bkb).stunned.assert_false();
+    s.observe_damage_since(m, vic_bkb)
+        .by_ability(NeutralAbility::HurlBigBoulder.id())
+        .assert_in(Interval::data(
+            "Big Boulder Physical dmg pierces BKB (64)",
+            61..=66,
+        ));
+}
+
+#[test]
+fn mud_golem_big_boulder_does_not_share_cooldown_with_second_golem() {
+    // Live Dota 7029: two dominated Mud Golems do NOT put each other's `mud_golem_hurl_big_boulder`
+    // on a 5s shared cooldown when one casts.
+    use dotaoss_testkit::{Interval, arena_offset};
+    let (mut s, [chen, _vic]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .level(7)
+            .learn(AbilityId::HOLY_PERSUASION, 4),
+        Seat::dire(HeroId::PUDGE).east(450).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let g1 = s.spawn_demo_neutral_at(chen, NeutralKind::MudGolem, arena_east(150));
+    let g2 = s.spawn_demo_neutral_at(chen, NeutralKind::MudGolem, arena_offset(150, 120));
+    s.unit(g1).hold();
+    s.unit(g2).hold();
+    s.advance(100.ms());
+    s.hero(chen)
+        .cast_on(AbilityId::HOLY_PERSUASION, g1)
+        .until_cast();
+    s.hero(chen).refresh_hero(true, true);
+    s.hero(chen)
+        .cast_on(AbilityId::HOLY_PERSUASION, g2)
+        .until_cast();
+    s.advance(200.ms());
+
+    let ab = NeutralAbility::HurlBigBoulder.id();
+    s.unit(g1).cast_on(ab, arena_east(450)).until_cast();
+    s.advance(100.ms());
+    // Control: g1 is on 15s cooldown.
+    s.observe(g1).ability(ab).cooldown.assert_in(Interval::data(
+        "g1 Hurl Big Boulder 15s CD",
+        13.5.s()..=15.1.s(),
+    ));
+    // Probe: g2's Hurl Big Boulder cooldown stays 0s!
+    s.observe(g2).ability(ab).cooldown.assert_eq(0.s());
+}
+
+#[test]
+#[ignore = "pv3 RED: Ancient Frog Congregation of the Deep upgrades to rank-2 275 damage under Helm of the Overlord (live 7029 deals rank-1 183/183/73 dmg, dotaoss deals 201/201/81 dmg)"]
+fn ancient_frog_base_stats_and_congregation_overlord_stays_rank_one_damage() {
+    // Ancient Frog (`npc_dota_neutral_ancient_frog`, Dota 7.42a build 7029):
+    // HP 1250, mana 450, armor 5, MR 30%, dmg 60..64 (avg 62), MS 300 on dry land (after initial
+    // 0.7s aura settle).
+    // Even when dominated by Helm of the Overlord, `frogmen_congregation_of_the_deep` deals rank-1
+    // 250 Magical damage on live 7029 (250 * 0.73 = 183 on Pudge, 73 on BKB Pudge), whereas
+    // `dotaoss` upgrades it to rank 2 (275 * 0.73 = 201 on Pudge, 81 on BKB)!
+    use dotaoss_testkit::Interval;
+    let (mut s, [axe, e0, e60, e_bkb]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .offset(400, 350)
+            .item("item_helm_of_the_overlord"),
+        Seat::dire(HeroId::PUDGE).east(600).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(500, 173)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(300, 173)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let frog = s.spawn_demo_neutral_at(axe, NeutralKind::AncientFrog, arena_east(400));
+    s.unit(frog).hold();
+    s.advance(800.ms());
+
+    // Exact 7029 base stats on dry-land wild Ancient Frog.
+    s.observe(frog).max_hp.assert_eq(1250);
+    s.observe(frog).max_mana.assert_eq(450);
+    s.observe(frog).armor.assert_eq(Fixed::from_int(5));
+    s.observe(frog).move_speed.assert_eq(Fixed::from_int(300));
+    s.observe(frog).attack_damage.assert_eq(62);
+    let m_mr = s.checkpoint();
+    s.hero(axe).hit(frog, 100, DamageKind::Magical);
+    s.observe_damage_since(m_mr, frog).total().assert_eq(70);
+
+    // Dominate with Helm of the Overlord, wait 0.8s so aura settles off dry land.
+    s.hero(axe)
+        .use_item_on("item_helm_of_the_overlord", frog)
+        .until_cast();
+    s.advance(800.ms());
+    s.hero(e_bkb).use_item("item_black_king_bar").until_cast();
+
+    let ab = NeutralAbility::CongregationsOfTheDeep.id();
+    let m = s.checkpoint();
+    s.unit(frog).cast(ab).until_cast();
+    s.advance(1.0.s());
+    // Positive controls: 0-deg and 60-deg rays stun, BKB resists stun.
+    s.observe(e0).stunned.assert_true();
+    s.observe(e60).stunned.assert_true();
+    s.observe(e_bkb).stunned.assert_false();
+    // Probe: live 7029 deals rank-1 250 * 0.73 = 183 Magical (73 on BKB)!
+    s.observe_damage_since(m, e0)
+        .by_ability(ab)
+        .assert_in(Interval::data(
+            "0-deg ray Congregation (250*0.73=183)",
+            178..=188,
+        ));
+    s.observe_damage_since(m, e60)
+        .by_ability(ab)
+        .assert_in(Interval::data(
+            "60-deg ray Congregation (250*0.73=183)",
+            178..=188,
+        ));
+    s.observe_damage_since(m, e_bkb)
+        .by_ability(ab)
+        .assert_in(Interval::data(
+            "120-deg ray vs BKB Pudge (250*0.73*0.4=73)",
+            70..=76,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Mud Golem Hurl Big Boulder Physical damage ignores Crimson Guard active damage block (live 7029 blocks to 0 dmg, dotaoss deals 47 dmg)"]
+fn mud_golem_hurl_big_boulder_is_blocked_by_crimson_guard_active() {
+    // Check whether `mud_golem_hurl_big_boulder` (75 Physical) is blocked by Crimson Guard Guard
+    // (100% block of 75+ physical damage) on live Dota 7029 vs `dotaoss`.
+    use dotaoss_testkit::Interval;
+    let (mut s, [axe, vic]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::LION)
+            .east(450)
+            .items(["item_crimson_guard", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    let golem = s.spawn_demo_neutral_at(axe, NeutralKind::MudGolem, arena_east(150));
+    s.unit(golem).hold();
+    s.advance(200.ms());
+    s.hero(axe)
+        .use_item_on("item_helm_of_the_dominator", golem)
+        .until_cast();
+    s.advance(300.ms());
+
+    s.hero(vic).use_item("item_crimson_guard").until_cast();
+    let m = s.checkpoint();
+    s.unit(golem)
+        .cast_on(NeutralAbility::HurlBigBoulder.id(), arena_east(450))
+        .until_cast();
+    s.advance(1.4.s());
+    // Control: Big Boulder actually hit vic (stunned).
+    s.observe(vic).stunned.assert_true();
+    // Probe: Crimson Guard Guard blocks the 75 Physical damage to 0 (or does it pass through?).
+    s.observe_damage_since(m, vic)
+        .by_ability(NeutralAbility::HurlBigBoulder.id())
+        .assert_in(Interval::data("Big Boulder vs Crimson Guard active", 0..=5));
+}
+
+#[test]
+#[ignore = "pv3 RED: Big Thunder Lizard Slam slow (modifier_big_thunder_lizard_slam) is basic-dispellable in live Dota 7029 (has_effect=false, move_speed=333.9 after Manta) but undispellable in dotaoss (SOFT has_effect=true, move_speed=176.4)"]
+fn big_thunder_lizard_slam_slow_is_removed_by_basic_dispel() {
+    use dotaoss_core::{NeutralAbility, NeutralKind};
+    use dotaoss_proto::{EffectId, Fixed, HeroId};
+    use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(ARENA_WEST)
+            .item("item_helm_of_the_overlord"),
+        Seat::dire(HeroId::AXE)
+            .at(arena_east(250))
+            .item("item_heart")
+            .item("item_manta"),
+    ])
+    .passive()
+    .build();
+    let lizard = s.spawn_demo_neutral_at(sven, NeutralKind::BigThunderLizard, arena_east(100));
+    s.advance(33.ms());
+    s.hero(sven)
+        .use_item_on("item_helm_of_the_overlord", lizard)
+        .until_cast();
+    s.advance(100.ms());
+    // Axe L1 (315 MS) + Manta (+6% MS) = 333.9 MS; Manta (+10 INT -> 28.5% MR -> 3*175*0.715 = 375.4).
+    s.observe(axe).move_speed.assert_in(Interval::data(
+        "Axe + Manta baseline 315 * 1.06 = 333.9",
+        Fixed::from_ratio(3338, 10)..=Fixed::from_ratio(3340, 10),
+    ));
+    let m0 = s.checkpoint();
+    s.unit(lizard)
+        .cast(NeutralAbility::Slam.id())
+        .until_cast_within(1.5.s());
+    s.advance(1.1.s());
+    // Control: all 3 pulses hit Axe and slow Axe by -50% (315 * 0.56 = 176.4 MS).
+    s.observe_damage_since(m0, axe).assert_in(Interval::data(
+        "3 Slam pulses of 175 magic vs Axe + Manta (28.5% MR) = 375.4",
+        374..=379,
+    ));
+    s.observe(axe).has_effect(EffectId(45)).assert_true();
+    s.observe(axe).move_speed.assert_in(Interval::data(
+        "Slam -50% MS with Manta +6% MS: 315 * 0.56 = 176.4",
+        Fixed::from_ratio(1763, 10)..=Fixed::from_ratio(1765, 10),
+    ));
+
+    // Basic dispel (Manta Style) removes `modifier_big_thunder_lizard_slam` (SpellDispellableType = YES).
+    s.hero(axe).use_item("item_manta").until_cast();
+    s.advance(250.ms());
+    s.observe(axe).has_effect(EffectId(45)).assert_false();
+    s.observe(axe).move_speed.assert_in(Interval::data(
+        "MS restored after Manta basic dispel: 315 * 1.06 = 333.9",
+        Fixed::from_ratio(3338, 10)..=Fixed::from_ratio(3340, 10),
+    ));
+}
+
+#[test]
+fn big_thunder_lizard_slam_deals_reduced_magic_damage_through_bkb() {
+    use dotaoss_core::{NeutralAbility, NeutralKind};
+    use dotaoss_proto::{EffectId, Fixed, HeroId};
+    use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(ARENA_WEST)
+            .item("item_helm_of_the_overlord"),
+        Seat::dire(HeroId::AXE)
+            .at(arena_east(250))
+            .item("item_heart")
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+    let lizard = s.spawn_demo_neutral_at(sven, NeutralKind::BigThunderLizard, arena_east(100));
+    s.advance(33.ms());
+    s.hero(sven)
+        .use_item_on("item_helm_of_the_overlord", lizard)
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    s.observe(axe).debuff_immune.assert_true();
+    let m0 = s.checkpoint();
+    s.unit(lizard)
+        .cast(NeutralAbility::Slam.id())
+        .until_cast_within(1.5.s());
+    s.advance(1.1.s());
+    // 3 * 175 * (1 - 0.2725) * 0.4 = 152.8 magic damage through BKB, slow blocked (MS stays 315).
+    s.observe_damage_since(m0, axe).assert_in(Interval::data(
+        "3 Slam pulses through BKB 60% MR: 3 * 50.9 = 152.8",
+        151..=155,
+    ));
+    s.observe(axe).move_speed.assert_eq(Fixed::from_int(315));
+    s.observe(axe).has_effect(EffectId(45)).assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Grown Frog Tendrils of the Deep applies modifier_frogmen_arm_of_the_deep_stun in live Dota 7029 (has_effect=true), whereas dotaoss applies generic modifier_stunned (SOFT has_effect=false)"]
+fn grown_frog_tendrils_of_the_deep_applies_arm_of_the_deep_stun_modifier() {
+    use dotaoss_core::{NeutralAbility, NeutralKind};
+    use dotaoss_proto::{EffectId, HeroId};
+    use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(ARENA_WEST)
+            .item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::AXE)
+            .at(arena_east(300))
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let frog = s.spawn_demo_neutral_at(sven, NeutralKind::GrownFrog, arena_east(120));
+    s.advance(33.ms());
+    s.hero(sven)
+        .use_item_on("item_helm_of_the_dominator", frog)
+        .until_cast();
+    s.advance(100.ms());
+    let m0 = s.checkpoint();
+    s.unit(frog)
+        .cast_on(NeutralAbility::TendrilsOfTheDeep.id(), arena_east(300))
+        .until_cast_within(1.5.s());
+    s.advance(400.ms());
+    // Control: Tendrils stuns Axe for 1.2s.
+    s.observe(axe).stunned.assert_true();
+    // Live applies `modifier_frogmen_arm_of_the_deep_stun` (EffectId 1051), not generic `modifier_stunned`.
+    s.observe(axe).has_effect(EffectId(1051)).assert_true();
+    s.advance(800.ms());
+    s.observe_damage_since(m0, axe).assert_in(Interval::data(
+        "Tendrils L1 120 magic vs Axe 27.25% MR = 87.3",
+        86..=89,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Grown Frog Tendrils of the Deep delays its 120 magic damage until knockup landing in live Dota 7029 (mid-knockup damage_taken=0, landing=88), whereas dotaoss deals it immediately on contact (SOFT mid-knockup damage_taken=88)"]
+fn grown_frog_tendrils_of_the_deep_delays_damage_until_knockup_lands() {
+    use dotaoss_core::{NeutralAbility, NeutralKind};
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(ARENA_WEST)
+            .item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::AXE)
+            .at(arena_east(300))
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let frog = s.spawn_demo_neutral_at(sven, NeutralKind::GrownFrog, arena_east(120));
+    s.advance(33.ms());
+    s.hero(sven)
+        .use_item_on("item_helm_of_the_dominator", frog)
+        .until_cast();
+    s.advance(100.ms());
+    let m0 = s.checkpoint();
+    s.unit(frog)
+        .cast_on(NeutralAbility::TendrilsOfTheDeep.id(), arena_east(300))
+        .until_cast_within(1.5.s());
+    // 350ms after cast (180u / 725 u/s = 248ms -> already stunned, mid-knockup!):
+    // live holds the 120 magic damage until ~0.5s landing; dotaoss deals it on contact.
+    s.advance(350.ms());
+    s.observe(axe).stunned.assert_true();
+    s.observe_damage_since(m0, axe).assert_eq(0);
+    s.advance(700.ms());
+    s.observe_damage_since(m0, axe).assert_in(Interval::data(
+        "Tendrils L1 120 magic lands after knockup: 120 * 0.7275 = 87.3",
+        86..=89,
+    ));
+}
+
+#[test]
+fn eimermole_foreman_miners_slam_casts_in_place_toward_distant_point() {
+    use dotaoss_core::{NeutralAbility, NeutralKind};
+    use dotaoss_proto::{EffectId, Fixed, HeroId};
+    use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(ARENA_WEST)
+            .item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::AXE)
+            .at(arena_east(400))
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let start = arena_east(120);
+    let foreman = s.spawn_demo_neutral_at(sven, NeutralKind::EimermoleForeman, start);
+    s.advance(33.ms());
+    s.hero(sven)
+        .use_item_on("item_helm_of_the_dominator", foreman)
+        .until_cast();
+    s.unit(foreman).at(start).hold();
+    s.advance(100.ms());
+    let m0 = s.checkpoint();
+    s.unit(foreman)
+        .cast_on(NeutralAbility::MinersSlam.id(), arena_east(720))
+        .until_cast_within(2.s());
+    s.observe(foreman).pos.assert_within(
+        start,
+        Interval::data(
+            "Foreman does not walk toward distant cast point",
+            Fixed::ZERO..=Fixed::from_int(15),
+        ),
+    );
+    s.advance(1.0.s());
+    s.observe_damage_since(m0, axe).assert_in(Interval::data(
+        "3 Miner's Slam pulses of 50 magic vs Axe 27.25% MR = 109.1",
+        108..=112,
+    ));
+    s.observe(axe).has_effect(EffectId(130)).assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: neutral creep stat modifiers have no effect_stat tooltip rows (live: Big Thunder Lizard Slam -50% MS/-50 AS, Frenzy +75 AS, Grown Frog Riverborn Aura +10% MS/+10% outgoing dmg, Eimermole Foreman Miner's Slam -100% MS; dotaoss: None for all four)"]
+fn neutral_creep_stat_modifiers_tell_their_numbers() {
+    use dotaoss_core::{Laying, NeutralAbility, StatDelta, effect_stat};
+    use dotaoss_proto::EffectId;
+
+    let expected = [
+        (
+            "modifier_big_thunder_lizard_slam",
+            EffectId(45),
+            NeutralAbility::Slam,
+            StatDelta {
+                move_speed_bp: -5000,
+                attack_speed: -50,
+                ..StatDelta::ZERO
+            },
+        ),
+        (
+            "modifier_big_thunder_lizard_frenzy",
+            EffectId(46),
+            NeutralAbility::Frenzy,
+            StatDelta {
+                attack_speed: 75,
+                ..StatDelta::ZERO
+            },
+        ),
+        (
+            "modifier_frogmen_riverborn_aura_bonus",
+            EffectId(51),
+            NeutralAbility::RiverbornAura,
+            StatDelta {
+                move_speed_bp: 1000,
+                ..StatDelta::ZERO
+            },
+        ),
+        (
+            "modifier_eimermole_miners_slam_slow",
+            EffectId(130),
+            NeutralAbility::MinersSlam,
+            StatDelta {
+                move_speed_bp: -10000,
+                ..StatDelta::ZERO
+            },
+        ),
+    ];
+    let told = expected.map(|(key, id, ab, _)| {
+        let laying = Laying::unbonused(0).with_neutral(ab, 1);
+        (key, effect_stat(id, &laying).map(|stat| stat.delta))
+    });
+    assert_eq!(told, expected.map(|(key, _, _, delta)| (key, Some(delta))));
+}
+
+/// Live Dota 7.42a (`build 7029`): Prowler Shaman's Petrify (`spawnlord_master_freeze`) is an
+/// autocast attack modifier (`UNIT_TARGET | AUTOCAST | ATTACK`). When the Prowler Shaman is
+/// Silenced, attacking does NOT proc Petrify (`rooted=false`, `cd=0.00`); once Silence wears off,
+/// attacking procs Petrify and roots the target.
+#[test]
+#[ignore = "pv3 RED: Silenced Prowler Shaman still procs autocast Petrify on attack: live 7029 silenced rooted=false (unsilenced control rooted=true), dotaoss rooted=true"]
+fn prowler_shaman_silenced_does_not_proc_petrify() {
+    let (mut s, [foe, dire]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).item("item_heart").passive(),
+        Seat::dire(HeroId::AXE).east(1400).passive(),
+    ])
+    .build();
+    // Spawn out of aggro range, drop below 90% HP (`health_threshold_pct = 90`), then place beside foe.
+    let shaman = s.spawn_demo_neutral_at(foe, NeutralKind::ProwlerShaman, arena_east(650));
+    s.unit(shaman).stop();
+    s.hero(dire).hit(shaman, 400, DamageKind::Pure);
+    s.advance(100.ms());
+    s.unit(shaman).at(arena_east(100)).stop();
+
+    // Silence the Prowler Shaman -> attack must NOT proc Petrify.
+    s.hero(foe)
+        .control(shaman, dotaoss_proto::ControlKind::Silence, 2.5.s());
+    s.advance(100.ms());
+    s.observe(shaman).silenced.assert_true();
+    s.unit(shaman).attack(foe).until_hit_on(foe);
+    s.unit(shaman).at(arena_east(650)).stop();
+    s.advance(100.ms());
+    s.observe(foe).rooted.assert_false();
+
+    // Control: after Silence ends, the same Prowler Shaman's attack procs Petrify and roots foe.
+    s.advance(2.7.s());
+    s.observe(shaman).silenced.assert_false();
+    s.unit(shaman).at(arena_east(100)).stop();
+    s.unit(shaman).attack(foe).until_hit_on(foe);
+    s.unit(shaman).at(arena_east(650)).stop();
+    s.advance(100.ms());
+    s.observe(foe).rooted.assert_true();
+}
+
+/// Live Dota 7.42a (`build 7029`): Prowler Shaman's Petrify (`spawnlord_master_freeze`) is an
+/// autocast attack modifier (`AUTOCAST`, ON by default). Toggling autocast OFF prevents attacks
+/// from proccing Petrify (`rooted=false`); toggling it back ON restores Petrify on hit.
+#[test]
+#[ignore = "pv3 RED: Prowler Shaman Petrify is passive_cooling instead of AUTOCAST so toggling autocast off still procs: live 7029 off rooted=false (on control rooted=true), dotaoss rooted=true"]
+fn prowler_shaman_petrify_autocast_off_does_not_proc() {
+    let (mut s, [foe, dire]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).item("item_heart").passive(),
+        Seat::dire(HeroId::AXE).east(1400).passive(),
+    ])
+    .build();
+    let shaman = s.spawn_demo_neutral_at(foe, NeutralKind::ProwlerShaman, arena_east(650));
+    s.unit(shaman).stop();
+    s.hero(dire).hit(shaman, 400, DamageKind::Pure);
+    s.advance(100.ms());
+    s.unit(shaman).at(arena_east(100)).stop();
+
+    // Toggle autocast OFF -> attack lands without proccing Petrify.
+    s.unit(shaman).toggle_auto(NeutralAbility::Petrify.id());
+    s.advance(100.ms());
+    s.unit(shaman).attack(foe).until_hit_on(foe);
+    s.unit(shaman).at(arena_east(650)).stop();
+    s.advance(100.ms());
+    s.observe(foe).rooted.assert_false();
+
+    // Control: toggle autocast back ON -> next attack procs Petrify and roots foe.
+    s.unit(shaman).toggle_auto(NeutralAbility::Petrify.id());
+    s.advance(100.ms());
+    s.unit(shaman).at(arena_east(100)).stop();
+    s.unit(shaman).attack(foe).until_hit_on(foe);
+    s.unit(shaman).at(arena_east(650)).stop();
+    s.advance(100.ms());
+    s.observe(foe).rooted.assert_true();
+}
+
+/// Live Dota 7.42a (`build 7029`): Prowler Shaman's Petrify lays ONLY its own debuff
+/// (`modifier_spawnlord_master_freeze_root`), NOT an extra generic `modifier_rooted` beside it.
+#[test]
+#[ignore = "pv3 RED: Prowler Shaman Petrify lays an extra generic modifier_rooted beside modifier_spawnlord_master_freeze_root: live 7029 has_effect(ROOTED)=false, dotaoss true"]
+fn prowler_shaman_petrify_lays_only_its_own_root_modifier() {
+    let (mut s, [foe, dire]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).item("item_heart").passive(),
+        Seat::dire(HeroId::AXE).east(1200).passive(),
+    ])
+    .build();
+    let shaman = s.spawn_demo_neutral_at(foe, NeutralKind::ProwlerShaman, arena_east(100));
+    s.unit(shaman).stop();
+    s.hero(dire).hit(shaman, 400, DamageKind::Pure);
+    s.advance(100.ms());
+    s.unit(shaman).attack(foe).until_hit_on(foe);
+    s.unit(shaman).stop();
+    s.advance(100.ms());
+    // Control: target is rooted and carries `modifier_spawnlord_master_freeze_root`.
+    s.observe(foe).rooted.assert_true();
+    assert!(s.view(foe).has_effect(dotaoss_testkit::effect(
+        "modifier_spawnlord_master_freeze_root"
+    )));
+    assert!(
+        !s.view(foe).has_effect(dotaoss_proto::EffectId::ROOTED),
+        "live Dota 7029 lays only modifier_spawnlord_master_freeze_root, without an extra modifier_rooted"
+    );
+}
+
+/// Live Dota 7.42a (`build 7029`): Prowler Shaman's Desecrate (`spawnlord_master_stomp`) reduces
+/// ONLY base armor by 50% (preserving bonus Platemail armor) BEFORE dealing its 200 Physical
+/// damage, and respects Debuff Immunity (BKB).
+#[test]
+#[ignore = "pv3 RED: Desecrate applies physical damage before recomputing -50% base armor shred (spell.rs:593 omits ensure_stats): live 7029 deals 165 on Platemail Lina (BKB control 232==232, armor 13.5->11.75==11.75), dotaoss deals 155"]
+fn prowler_shaman_desecrate_base_armor_order_bonus_armor_and_bkb() {
+    let (mut s, [doom, foe, bkb_foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .learn(AbilityId::DEVOUR, 1)
+            .shard()
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .east(120)
+            .items(["item_heart", "item_platemail"])
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .at(dotaoss_testkit::arena_offset(120, 120))
+            .items(["item_heart", "item_black_king_bar"])
+            .passive(),
+    ])
+    .build();
+    let shaman = s.spawn_demo_neutral_at(doom, NeutralKind::ProwlerShaman, arena_east(-120));
+    s.unit(shaman).stop();
+    let desecrate = NeutralAbility::Desecrate.id();
+    s.hero(doom).cast_on(AbilityId::DEVOUR, shaman).until_cast();
+    s.advance(200.ms());
+
+    // L1 Lina base armor = 3.5 (+10 Platemail = 13.5 total).
+    // Desecrate reduces 50% of base armor only (-1.75 -> 11.75 total!).
+    s.observe(foe)
+        .armor
+        .assert_in(dotaoss_testkit::Interval::data(
+            "13.5 armor before Desecrate",
+            Fixed::from_ratio(134, 10)..=Fixed::from_ratio(136, 10),
+        ));
+    s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(doom).cast(desecrate).until_cast();
+    s.advance(100.ms());
+    s.observe(foe)
+        .armor
+        .assert_in(dotaoss_testkit::Interval::data(
+            "13.5 - 1.75 = 11.75 armor after Desecrate",
+            Fixed::from_ratio(116, 10)..=Fixed::from_ratio(119, 10),
+        ));
+    // Control: BKB blocks Desecrate's armor debuff (bkb_foe armor stays 3.5) while physical
+    // damage pierces BKB at the exact same raw damage in both engines (280 / 1.21 = 231.4 -> 232).
+    s.observe(bkb_foe)
+        .armor
+        .assert_in(dotaoss_testkit::Interval::data(
+            "BKB blocks Desecrate armor shred (3.5)",
+            Fixed::from_ratio(34, 10)..=Fixed::from_ratio(36, 10),
+        ));
+    s.observe_damage_since(m, bkb_foe)
+        .by_ability(desecrate)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Control: Desecrate physical damage on unshredded 3.5-armor BKB target = 232",
+            230..=234,
+        ));
+    // Probe: Desecrate applies -50% base armor (13.5 -> 11.75) BEFORE dealing physical damage:
+    // 280 / (1 + 0.06 * 11.75) = 164.2 -> 165 on live 7029 (vs stale 13.5 armor = 155 in dotaoss).
+    s.observe_damage_since(m, foe)
+        .by_ability(desecrate)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Desecrate deals physical damage AFTER -50% base armor shred (165 vs pre-shred 155)",
+            163..=167,
+        ));
+}
+
+#[test]
+fn ogre_seal_base_stats_ancient_dominator_reject_and_overlord_accept() {
+    use dotaoss_testkit::{Interval, fixed};
+
+    let (mut s, [rad, _]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .item("item_helm_of_the_dominator")
+            .item("item_helm_of_the_overlord"),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+
+    let seal = s.spawn_demo_neutral_at(rad, NeutralKind::OgreSeal, arena_east(250));
+    s.unit(seal).hold();
+
+    // Base stats on Dota 7.42a build 7029 `npc_dota_neutral_ogre_seal`:
+    // 1700 HP, 400 mana, 3 armor, 30% MR, 60..65 dmg, 270 MS, Ancient creep.
+    s.observe(seal).max_hp.assert_eq(1700);
+    s.observe(seal).max_mana.assert_eq(400);
+    s.observe(seal).armor.assert_eq(fixed!(3));
+    s.observe(seal).move_speed.assert_eq(fixed!(270));
+    s.observe(seal).attack_damage.assert_in(Interval::data(
+        "Ogre Seal base attack damage 60..65",
+        60..=65,
+    ));
+
+    // Helm of the Dominator cannot dominate Ancient creeps (CD stays 0).
+    s.hero(rad)
+        .try_use_item_on("item_helm_of_the_dominator", seal)
+        .allow_rejected();
+    s.advance(300.ms());
+    s.observe(rad)
+        .item("item_helm_of_the_dominator")
+        .cooldown
+        .assert_eq(0.s());
+
+    // Helm of the Overlord dominates Ancient Ogre Seal cleanly (CD starts).
+    s.hero(rad)
+        .use_item_on("item_helm_of_the_overlord", seal)
+        .until_cast();
+    s.observe(rad)
+        .item("item_helm_of_the_overlord")
+        .cooldown
+        .assert_in(Interval::data(
+            "Overlord CD starts after dominating Ogre Seal",
+            40.s()..=46.s(),
+        ));
+}
+
+#[test]
+fn ogre_seal_flop_destroys_trees_on_landing() {
+    use dotaoss_testkit::{Interval, fixed};
+
+    let (mut s, [rad, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .east(-250)
+            .item("item_helm_of_the_overlord"),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    let seal = s.spawn_demo_neutral_at(rad, NeutralKind::OgreSeal, DRY);
+    s.hero(rad)
+        .use_item_on("item_helm_of_the_overlord", seal)
+        .until_cast();
+    s.advance(300.ms());
+    s.unit(seal).at(DRY).face_toward(arena_east(400)).hold();
+
+    let tree = arena_east(380);
+    s.plant_tree(rad, tree);
+    s.advance(100.ms());
+
+    // Positive control: Flop lands on Sven for magical damage (~175 on 30% MR? ~184 on Sven).
+    let m = s.checkpoint();
+    s.unit(seal)
+        .cast(NeutralAbility::SealFlop.id())
+        .until_cast();
+    s.advance(2.2.s());
+    s.observe_damage_since(m, foe)
+        .by_ability(NeutralAbility::SealFlop.id())
+        .assert_in(Interval::data(
+            "Ogre Seal Flop damages Sven on landing",
+            150..=210,
+        ));
+
+    // Move Sven away and walk Lion onto `tree`: both live and dotaoss fell the tree on Flop landing.
+    s.hero(foe).at(arena_east(1400));
+    s.hero(rad).at(arena_east(180)).move_to(tree);
+    s.advance(1.5.s());
+    s.observe(rad).pos.assert_within(
+        tree,
+        Interval::data(
+            "tree felled by Ogre Seal Flop lets Lion stand on it",
+            fixed!(0)..=fixed!(20),
+        ),
+    );
+}
+
+/// Live Dota 7029 puts `modifier_ogre_seal_flop` on the Ogre Seal and lifts it above ground
+/// (`z_above > 0`) during the flop arc; dotaoss sets arc height 0 and lays no flop modifier.
+#[test]
+#[ignore = "pv3 RED: Ogre Seal Flop lays no modifier_ogre_seal_flop and uses arc height 0 instead of airborne flight (live modifier_ogre_seal_flop + z_above=9.72; dotaoss [\"modifier_dominated\"] + height=0)"]
+fn ogre_seal_flop_wears_its_modifier_and_is_airborne_in_flight() {
+    let (mut s, [rad, _]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .east(-250)
+            .item("item_helm_of_the_overlord"),
+        Seat::dire(HeroId::SVEN).east(1200),
+    ])
+    .passive()
+    .build();
+    let seal = s.spawn_demo_neutral_at(rad, NeutralKind::OgreSeal, DRY);
+    s.hero(rad)
+        .use_item_on("item_helm_of_the_overlord", seal)
+        .until_cast();
+    s.advance(300.ms());
+    s.unit(seal).at(DRY).face_toward(arena_east(400)).hold();
+    s.unit(seal)
+        .cast(NeutralAbility::SealFlop.id())
+        .until_cast();
+    s.advance(250.ms());
+    let u = s.unit_view(seal);
+    // Control: the seal is moving east along its flop.
+    assert!(u.pos.x > DRY.x);
+    let keys: Vec<&str> = u
+        .effects
+        .iter()
+        .filter_map(|e| effect_def(e.id).map(|d| d.key))
+        .collect();
+    assert!(
+        keys.contains(&"modifier_ogre_seal_flop"),
+        "expected modifier_ogre_seal_flop in flight, got {keys:?}"
+    );
+}
+
+/// `ogre_seal_flop` applies a -100% movement speed slow (`modifier_ogre_seal_flop_slow`).
+#[test]
+#[ignore = "pv3 RED: effect_stat has no row for Ogre Seal Flop's -100% movement speed slow: live -100% MS, dotaoss None"]
+fn ogre_seal_flop_slow_has_a_stat_row_for_its_100_percent_slow() {
+    use dotaoss_core::{Laying, effect_stat};
+    let laying = Laying::unbonused(0);
+    let ms_bp =
+        effect_stat(spell_fx(NeutralAbility::SealFlop), &laying).map(|st| st.delta.move_speed_bp);
+    assert_eq!(ms_bp, Some(-10_000));
+}
+
+#[test]
+#[ignore = "pv3 RED: Ogre Frostmage Ice Armor is undispellable in dotaoss because it uses EffectId(13): live Basic Dispel removes the +4 armor buff (armor returns to 10.0, dotaoss SOFT stays 14.0)"]
+fn ogre_frostmage_ice_armor_is_removed_by_basic_dispel() {
+    // Live Dota 7.42a (`build 7029`): Ogre Frostmage (`npc_dota_neutral_ogre_magi`) Ice Armor
+    // (`ogre_magi_frost_armor`, L1) grants +4 armor for 45 s and is removed by a Basic Dispel.
+    let (mut s, [axe, foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .passive()
+    .build();
+    let ogre = s.spawn_demo_neutral_at(axe, NeutralKind::OgreMagi, arena_east(150));
+    s.advance(100.ms());
+    s.hero(axe)
+        .use_item_on("item_helm_of_the_dominator", ogre)
+        .until_cast();
+    s.advance(200.ms());
+    s.unit(ogre).hold();
+
+    // Baseline L1 Axe + Helm of the Dominator armor is 10.0 exact; L1 Ice Armor raises it to 14.0.
+    s.observe(axe).armor.assert_eq(Fixed::from_int(10));
+    s.unit(ogre)
+        .cast_on(NeutralAbility::IceArmor.id(), axe)
+        .until_cast();
+    s.advance(300.ms());
+    // Positive control: Ice Armor added +4 armor on Axe in both engines.
+    s.observe(axe).armor.assert_eq(Fixed::from_int(14));
+
+    // Enemy Basic Dispel of positive buffs removes Ice Armor on live Dota 7029 (armor -> 10.0).
+    s.basic_dispel_buffs_on(foe, axe);
+    s.advance(100.ms());
+    s.observe(axe).armor.assert_eq(Fixed::from_int(10));
+}
+
+/// Live Dota 7.42a (`build 7029`): Ogre Frostmage Ice Armor lays `modifier_ogre_magi_frost_armor`
+/// (+4/+5/+6/+8 armor, 45 s), not `modifier_tower_armor_bonus`, and carries an `effect_stat` row.
+#[test]
+#[ignore = "pv3 RED: Ogre Frostmage Ice Armor lays modifier_tower_armor_bonus with no effect_stat row: live lays modifier_ogre_magi_frost_armor (+4 armor, 45 s)"]
+fn ogre_frostmage_ice_armor_uses_its_dota_modifier_name_and_stat_row() {
+    let (mut s, [axe, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .passive()
+    .build();
+    let ogre = s.spawn_demo_neutral_at(axe, NeutralKind::OgreMagi, arena_east(150));
+    s.advance(100.ms());
+    s.hero(axe)
+        .use_item_on("item_helm_of_the_dominator", ogre)
+        .until_cast();
+    s.advance(200.ms());
+    s.unit(ogre).hold();
+
+    s.unit(ogre)
+        .cast_on(NeutralAbility::IceArmor.id(), axe)
+        .until_cast();
+    s.advance(300.ms());
+    let keys: Vec<&'static str> = s
+        .view(axe)
+        .effects
+        .iter()
+        .filter_map(|row| row.id.key())
+        .collect();
+    // Control: Ice Armor raised Axe's armor to 14.
+    assert_eq!(s.view(axe).armor, Fixed::from_int(14));
+    assert!(
+        keys.contains(&"modifier_ogre_magi_frost_armor"),
+        "expected modifier_ogre_magi_frost_armor, got {keys:?}"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Satyr Banisher Purge slow decays every 1.0 s instead of 0.8 s (4.0 s / 5 steps): live MS at t=0.9/1.7/2.5/3.5 s is 113.4/163.8/214.2/264.6, dotaoss SOFT is 100.0/113.4/163.8/214.2"]
+fn satyr_banisher_purge_slow_decays_every_0_8s() {
+    // Live Dota 7.42a (`build 7029`): Satyr Banisher (`npc_dota_neutral_satyr_trickster`) Purge
+    // (`satyr_trickster_purge`) lasts 4.0 s with `purge_rate = 5` -> decays every 0.8 s by 16%:
+    // On 315 MS Axe:
+    //   0.1 s -> 80% slow -> 100.0 (floor) [positive control]
+    //   0.9 s -> 64% slow -> 113.4
+    //   1.7 s -> 48% slow -> 163.8
+    //   2.5 s -> 32% slow -> 214.2
+    //   3.5 s -> 16% slow -> 264.6
+    //   4.2 s -> expired  -> 315.0
+    let (mut s, [rad, victim]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::AXE).level(1).east(300),
+    ])
+    .passive()
+    .build();
+    let satyr = s.spawn_demo_neutral_at(rad, NeutralKind::SatyrTrickster, arena_east(120));
+    s.advance(100.ms());
+    s.hero(rad)
+        .use_item_on("item_helm_of_the_dominator", satyr)
+        .until_cast();
+    s.advance(200.ms());
+    s.unit(satyr).hold();
+
+    s.observe(victim).move_speed.assert_eq(Fixed::from_int(315));
+    s.unit(satyr)
+        .cast_on(NeutralAbility::Purge.id(), victim)
+        .until_effect(victim, spell_fx(NeutralAbility::Purge));
+
+    // Positive control: at t+0.1 s both engines clamp the 80% slow at the 100 MS floor.
+    s.advance(100.ms());
+    s.observe(victim).move_speed.assert_eq(Fixed::from_int(100));
+
+    // At t+0.9 s (after first 0.8 s step): live is 113.4 (64% slow), dotaoss is still 100.0 (80%).
+    s.advance(800.ms());
+    s.observe(victim)
+        .move_speed
+        .assert_in(dotaoss_testkit::Interval::data(
+            "64% slow on 315 MS = 113.4",
+            Fixed::from_ratio(113, 1)..=Fixed::from_ratio(114, 1),
+        ));
+
+    // At t+1.7 s (after second 0.8 s step): live is 163.8 (48% slow), dotaoss is 113.4 (64%).
+    s.advance(800.ms());
+    s.observe(victim)
+        .move_speed
+        .assert_in(dotaoss_testkit::Interval::data(
+            "48% slow on 315 MS = 163.8",
+            Fixed::from_ratio(163, 1)..=Fixed::from_ratio(164, 1),
+        ));
+
+    // At t+2.5 s (after third 0.8 s step): live is 214.2 (32% slow), dotaoss is 163.8 (48%).
+    s.advance(800.ms());
+    s.observe(victim)
+        .move_speed
+        .assert_in(dotaoss_testkit::Interval::data(
+            "32% slow on 315 MS = 214.2",
+            Fixed::from_ratio(214, 1)..=Fixed::from_ratio(215, 1),
+        ));
+
+    // At t+3.5 s (after fourth 0.8 s step): live is 264.6 (16% slow), dotaoss is 214.2 (32%).
+    s.advance(1.0.s());
+    s.observe(victim)
+        .move_speed
+        .assert_in(dotaoss_testkit::Interval::data(
+            "16% slow on 315 MS = 264.6",
+            Fixed::from_ratio(264, 1)..=Fixed::from_ratio(265, 1),
+        ));
+
+    // At t+4.2 s (past 4.0 s expiry): full 315 MS restored.
+    s.advance(700.ms());
+    s.observe(victim).move_speed.assert_eq(Fixed::from_int(315));
+}
+
+#[test]
+fn satyr_banisher_purge_is_blocked_by_linkens_sphere() {
+    // Live Dota 7.42a (`build 7029`) and dotaoss: Linken's Sphere blocks Satyr Banisher's Purge,
+    // triggering Linken's 14 s cooldown and preventing the Purge slow.
+    let (mut s, [rad, linked, ctrl]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::AXE)
+            .level(1)
+            .east(300)
+            .item("item_sphere"),
+        Seat::dire(HeroId::AXE).level(1).offset(300, 150),
+    ])
+    .passive()
+    .build();
+    let satyr = s.spawn_demo_neutral_at(rad, NeutralKind::SatyrTrickster, arena_east(120));
+    s.advance(100.ms());
+    s.hero(rad)
+        .use_item_on("item_helm_of_the_dominator", satyr)
+        .until_cast();
+    s.advance(200.ms());
+    s.unit(satyr).hold();
+
+    // Positive control: Purge on non-Linken's enemy slows it to 100 MS in both engines.
+    s.unit(satyr)
+        .cast_on(NeutralAbility::Purge.id(), ctrl)
+        .until_effect(ctrl, spell_fx(NeutralAbility::Purge));
+    s.observe(ctrl).move_speed.assert_eq(Fixed::from_int(100));
+
+    // Wait for Satyr Purge's 8 s CD to finish, then cast on Linken's enemy.
+    s.advance(8.5.s());
+    s.unit(satyr)
+        .cast_on(NeutralAbility::Purge.id(), linked)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(linked)
+        .has_effect(spell_fx(NeutralAbility::Purge))
+        .assert_false();
+    s.observe(linked).move_speed.assert_eq(Fixed::from_int(315));
+    s.observe(linked)
+        .item("item_sphere")
+        .cooldown
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Linken's Sphere enters 14 s cooldown after blocking Satyr Purge",
+            13.0.s()..=14.0.s(),
+        ));
+}
+
+/// Live Dota 7.42a (`build 7029`): `modifier_satyr_trickster_purge` applies an 80% decaying slow;
+/// `effect_stat` has no table row for its tooltip.
+#[test]
+#[ignore = "pv3 RED: modifier_satyr_trickster_purge has no effect_stat row for its slow tooltip: live slows by 80% decaying in 5 steps, dotaoss effect_stat returns None"]
+fn satyr_banisher_purge_has_a_stat_row_for_its_tooltip() {
+    let laying = dotaoss_core::Laying::unbonused(0);
+    assert!(
+        dotaoss_core::effect_stat(spell_fx(NeutralAbility::Purge), &laying).is_some(),
+        "effect_stat row missing for modifier_satyr_trickster_purge"
+    );
+}
+
+#[test]
+fn hellbear_smasher_stats_thunder_clap_damage_slow_duration_dispel_and_bkb() {
+    // Build 7029 `npc_dota_neutral_polar_furbolg_ursa_warrior`:
+    //   HP 950, mana 300, armor 4, dmg 49..55 (avg 52), MS 320, range 100, AS 135, BAT 2.0.
+    //   Thunder Clap (`polar_furbolg_ursa_warrior_thunder_clap`):
+    //     150 Magical dmg, 50 mana, 12.0s CD, 300 radius, -25% MS slow, -25 AS slow, 3.0s duration,
+    //     Basic-dispellable; BKB takes 40% Magical dmg (~44) and suppresses slow.
+    use dotaoss_core::{NeutralAbility, NeutralKind};
+    use dotaoss_proto::{EffectId as Ef, Fixed, HeroId, ItemId};
+    use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+
+    let (mut s, [rad, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(260)
+            .item(ItemId::HEART)
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+    let bear = s.spawn_demo_neutral_at(rad, NeutralKind::PolarFurbolgUrsaWarrior, arena_east(80));
+    s.advance(100.ms());
+    s.hero(rad)
+        .use_item_on("item_helm_of_the_dominator", bear)
+        .until_cast();
+    s.advance(100.ms());
+    s.unit(bear).at(arena_east(80)).hold();
+    s.advance(100.ms());
+
+    // Exact build 7029 base stats (note Dominator sets MS floor 380 / HP floor 1000 only if higher;
+    // test via raw neutral stats with spawn_demo_neutral_at for unbuffed base stats!).
+    let raw_bear =
+        s.spawn_demo_neutral_at(rad, NeutralKind::PolarFurbolgUrsaWarrior, arena_east(-350));
+    s.unit(raw_bear).hold();
+    s.advance(100.ms());
+    s.observe_unit(raw_bear).max_hp.assert_eq(950);
+    s.observe_unit(raw_bear).max_mana.assert_eq(300);
+    s.observe_unit(raw_bear).armor.assert_eq(Fixed::from_int(4));
+    s.observe_unit(raw_bear)
+        .move_speed
+        .assert_eq(Fixed::from_int(320));
+    s.observe_unit(raw_bear).attack_damage.assert_eq(52);
+    s.hero(rad).destroy(raw_bear);
+
+    // 1. Thunder Clap L1: 150 Magical on L1 Lina (0.715 -> 107), -25% MS (290 * 0.75 = 217.5),
+    //    50 mana (300 -> 250), 12.0s CD, 3.0s duration, Basic-dispellable.
+    let clap = NeutralAbility::ThunderClap.id();
+    let m1 = s.checkpoint();
+    s.unit(bear).cast(clap).until_cast();
+    s.advance(100.ms());
+    s.observe_unit(bear).mana.assert_in(Interval::data(
+        "Thunder Clap costs 50 mana (300 -> 250)",
+        249..=252,
+    ));
+    s.observe_unit(bear)
+        .ability(clap)
+        .cooldown
+        .assert_in(Interval::data(
+            "Thunder Clap L1 12.0s CD",
+            11.6.s()..=12.0.s(),
+        ));
+    s.observe_damage_since(m1, foe)
+        .by_ability(clap)
+        .assert_in(Interval::data(
+            "Thunder Clap L1 150 * 0.715 = 107.25",
+            106..=109,
+        ));
+    s.observe(foe).has_effect(Ef(37)).assert_true();
+    s.observe(foe)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(435, 2));
+
+    // Basic dispel clears Thunder Clap slow cleanly!
+    s.dispel(foe, false, false);
+    s.advance(100.ms());
+    s.observe(foe).has_effect(Ef(37)).assert_false();
+    s.observe(foe).move_speed.assert_eq(Fixed::from_int(290));
+
+    // 2. Duration timeline (3.0s): active at +2.4s, expired by +3.4s.
+    s.advance(12.2.s());
+    s.unit(bear).cast(clap).until_cast();
+    s.advance(2.4.s());
+    s.observe(foe).has_effect(Ef(37)).assert_true();
+    s.advance(1.0.s());
+    s.observe(foe).has_effect(Ef(37)).assert_false();
+
+    // 3. BKB: takes 40% Magical damage (150 * 0.715 * 0.40 = 42.9 -> 43) and MS stays 290.
+    s.advance(9.2.s());
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let m_bkb = s.checkpoint();
+    s.unit(bear).cast(clap).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(clap)
+        .assert_in(Interval::data("Thunder Clap through BKB (~43)", 41..=45));
+    s.observe(foe).move_speed.assert_eq(Fixed::from_int(290));
+}
+
+#[test]
+#[ignore = "pv3 RED: Hellbear Smasher Thunder Clap checks centre-to-centre 300u instead of radius + target hull 324u (live: hero at 315u hit=true; dotaoss: false)"]
+fn hellbear_smasher_thunder_clap_reaches_hero_at_radius_plus_hull() {
+    // Live Dota 7029: Thunder Clap's 300u radius reaches an enemy hero whose 24u hull touches it
+    // (315u centre-to-centre <= 300 + 24).
+    // Controls: 280u (inside bare 300u) is hit; 340u (outside 300 + 24) is missed.
+    use dotaoss_core::{NeutralAbility, NeutralKind};
+    use dotaoss_proto::{EffectId as Ef, HeroId, ItemId};
+    use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
+
+    let (mut s, [rad, inner, edge, far]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .east(-250)
+            .item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::LINA).east(280).item(ItemId::HEART),
+        Seat::dire(HeroId::LINA).offset(0, 315).item(ItemId::HEART),
+        Seat::dire(HeroId::LINA).east(400).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let bear = s.spawn_demo_neutral_at(rad, NeutralKind::PolarFurbolgUrsaWarrior, arena_east(0));
+    s.advance(100.ms());
+    s.hero(rad)
+        .use_item_on("item_helm_of_the_dominator", bear)
+        .until_cast();
+    s.advance(100.ms());
+    s.unit(bear).at(arena_east(0)).hold();
+    s.advance(100.ms());
+
+    let clap = NeutralAbility::ThunderClap.id();
+    s.unit(bear).cast(clap).until_cast();
+    s.advance(100.ms());
+    // Controls: 280u hit, 340u missed.
+    s.observe(inner).has_effect(Ef(37)).assert_true();
+    s.observe(far).has_effect(Ef(37)).assert_false();
+    // Subject: 315u (300 + 15 <= 300 + 24 hull).
+    s.observe(edge).has_effect(Ef(37)).assert_true();
+}
+
+#[test]
+fn ancient_frog_mage_water_bubble_large_absorbs_magic_heals_675_and_ancient_immune_to_midas() {
+    let (mut s, [chen, near_ally, far_ally, lina]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .level(10)
+            .skills(&[(AbilityId::HOLY_PERSUASION, 4), (AbilityId::HAND_OF_GOD, 1)])
+            .shard()
+            .item("item_hand_of_midas"),
+        Seat::rad(HeroId::SVEN).east(600).level(10).pools(40, 100),
+        Seat::rad(HeroId::SVEN).east(740).level(10).pools(40, 100),
+        Seat::dire(HeroId::LINA)
+            .offset(0, 350)
+            .level(18)
+            .learn(AbilityId::LAGUNA_BLADE, 3),
+    ])
+    .passive()
+    .build();
+    let frog = s.spawn_demo_neutral_at(chen, NeutralKind::AncientFrogMage, arena_east(-150));
+    let wild_frog = s.spawn_demo_neutral_at(chen, NeutralKind::AncientFrogMage, arena_east(-300));
+    s.advance(100.ms());
+
+    // Persuade Ancient Frog Mage at Level 1 with Shard Chen Holy Persuasion and cast Water Bubble (Large).
+    s.hero(chen)
+        .cast_on(AbilityId::HOLY_PERSUASION, frog)
+        .until_cast();
+    s.advance(300.ms());
+    s.unit(frog)
+        .cast_on(NeutralAbility::WaterBubbleLarge.id(), chen)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(chen)
+        .has_effect(WATER_BUBBLE_EFFECT)
+        .assert_true();
+
+    // Breaking the Shard-Persuaded L2 (240 absorb) bubble with Laguna Blade heals near_ally
+    // (600u <= 675u) by 120 HP (+ ~5 regen -> 625..626) and leaves far_ally (740u > 675u) unhealed (~505).
+    s.set_hp(near_ally, 500);
+    s.set_hp(far_ally, 500);
+    s.hero(lina)
+        .cast_on(AbilityId::LAGUNA_BLADE, chen)
+        .until_cast();
+    s.advance(500.ms());
+    s.observe(chen)
+        .has_effect(WATER_BUBBLE_EFFECT)
+        .assert_false();
+    s.observe(near_ally)
+        .hp
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Water Bubble (Large) L2 burst heals ally at 600u by 50% of 240 = 120 HP (+ ~5 regen)",
+            618..=634,
+        ));
+    s.observe(far_ally)
+        .hp
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Ally at 740u outside 675u Water Bubble (Large) radius receives only base regen",
+            500..=512,
+        ));
+
+    // Ancient Frog Mage is Ancient -> Hand of Midas does not transmute it.
+    s.hero(chen)
+        .try_use_item_on("item_hand_of_midas", wild_frog)
+        .allow_rejected();
+    s.advance(300.ms());
+    s.observe(wild_frog).alive.assert_true();
+    s.observe(chen)
+        .item("item_hand_of_midas")
+        .charges
+        .assert_eq(1);
+}
+
+#[test]
+fn ancient_frog_mage_water_bubble_large_natural_expiration_without_damage() {
+    let (mut s, [chen, near_ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .level(10)
+            .skills(&[(AbilityId::HOLY_PERSUASION, 4), (AbilityId::HAND_OF_GOD, 1)])
+            .shard(),
+        Seat::rad(HeroId::SVEN).east(300).level(10).pools(40, 100),
+        Seat::dire(HeroId::LINA).east(2000),
+    ])
+    .passive()
+    .build();
+    let frog = s.spawn_demo_neutral_at(chen, NeutralKind::AncientFrogMage, arena_east(-150));
+    s.advance(100.ms());
+    s.hero(chen)
+        .cast_on(AbilityId::HOLY_PERSUASION, frog)
+        .until_cast();
+    s.advance(300.ms());
+    s.unit(frog)
+        .cast_on(NeutralAbility::WaterBubbleLarge.id(), chen)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(chen)
+        .has_effect(WATER_BUBBLE_EFFECT)
+        .assert_true();
+
+    // Advance 9.0s (still active), pin near_ally to 500 HP right before 10s natural expiration.
+    s.advance(9.0.s());
+    s.observe(chen)
+        .has_effect(WATER_BUBBLE_EFFECT)
+        .assert_true();
+    s.set_hp(near_ally, 500);
+    s.advance(1.5.s());
+    s.observe(chen)
+        .has_effect(WATER_BUBBLE_EFFECT)
+        .assert_false();
+    s.observe(near_ally)
+        .hp
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Water Bubble (Large) L2 heals 120 HP on 10s natural expiration (+ ~10 base regen)",
+            622..=636,
+        ));
+}
+
+#[test]
+fn controlled_radigull_can_unit_target_an_enemy_hero_with_eggstremism() {
+    // Build 7029 KV (`radigull_eggstremism`): `DOTA_ABILITY_BEHAVIOR_POINT | UNIT_TARGET`.
+    // Live Dota 7029 accepts casting Eggstremism directly on an enemy hero (starts 15s CD and
+    // does not pop Linken's Sphere).
+    let (mut s, [rad, dire]) = cast_arena(HeroId::SHADOW_FIEND, HeroId::SHADOW_FIEND);
+    s.hero(dire).at(arena_east(300)).stop();
+    let gull = s.dominate_neutral(rad, NeutralKind::Radigull, DRY);
+
+    // Control: point-cast Eggstremism succeeds and starts its 15s cooldown.
+    let ev_pt = s.measure(rad, |s| {
+        s.unit(gull)
+            .cast_on(NeutralAbility::Eggstremism.id(), arena_east(300))
+            .until_cast();
+    });
+    assert_eq!(
+        ev_pt
+            .casts()
+            .ability(NeutralAbility::Eggstremism.id())
+            .count(),
+        1
+    );
+    s.advance(15.5.s());
+
+    // Unit-target cast on the enemy hero must also succeed.
+    let ev_unit = s.measure(rad, |s| {
+        s.unit(gull)
+            .try_cast_on(NeutralAbility::Eggstremism.id(), dire)
+            .allow_rejected();
+        s.advance(800.ms());
+    });
+    assert_eq!(
+        ev_unit
+            .casts()
+            .ability(NeutralAbility::Eggstremism.id())
+            .count(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Radigull Eggstremism egg explosion lays generic modifier_silence instead of Dota's modifier_radigull_eggstremism_slow"]
+fn radigull_eggstremism_silence_goes_by_its_dota_modifier_name() {
+    // Live Dota 7029: exploding Radigull eggs apply `modifier_radigull_eggstremism_slow` (2.0s
+    // silence), not the generic `modifier_silence`.
+    let (mut s, [rad, dire]) = cast_arena(HeroId::SHADOW_FIEND, HeroId::SHADOW_FIEND);
+    let spot = arena_east(220);
+    s.hero(dire).at(spot + Vec2::from_ints(50, 0)).stop();
+    let gull = s.dominate_neutral(rad, NeutralKind::Radigull, DRY);
+    s.unit(gull)
+        .cast_on(NeutralAbility::Eggstremism.id(), spot)
+        .until_cast();
+    s.wait_for_damage_on(rad, dire, 3.5.s());
+    s.advance(100.ms());
+
+    // Control: the victim is silenced by the exploding egg.
+    s.observe(dire).silenced.assert_true();
+    let told: Vec<&'static str> = s
+        .view(dire)
+        .effects
+        .iter()
+        .filter_map(|row| dotaoss_core::effect_def(row.id))
+        .map(|def| def.key)
+        .collect();
+    assert_eq!(told, ["modifier_radigull_eggstremism_slow"]);
+}
+
+fn dominate_ice_shaman(s: &mut TestServer, seat: SeatHandle, at: Vec2) -> UnitHandle {
+    let helm = ItemId::HELM_OF_THE_OVERLORD;
+    s.hero(seat).item(helm);
+    let shaman = s.spawn_demo_neutral_at(seat, NeutralKind::IceShaman, at);
+    // Advance past the spawn tick so live Dota allows `use_item_on` to target the neutral.
+    s.advance(100.ms());
+    s.hero(seat)
+        .face_toward(at)
+        .use_item_on(helm, shaman)
+        .until_cast();
+    s.advance(200.ms());
+    s.unit(shaman).stop();
+    shaman
+}
+
+#[test]
+#[ignore = "pv3 RED: Ice Shaman Incendiary Bomb is declared undispellable instead of basic-dispellable: live Manta removes debuff (false), dotaoss keeps it (true)"]
+fn ice_shaman_incendiary_bomb_is_basic_dispellable() {
+    // Live Dota 7029 (`SpellDispellableType = SPELL_DISPELLABLE_YES`): Manta Style basic dispel
+    // cleanly removes `modifier_ice_shaman_incendiary_bomb`.
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).east(-150),
+        Seat::dire(HeroId::AXE)
+            .east(450)
+            .items(["item_manta", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    let shaman = dominate_ice_shaman(&mut s, sven, arena_east(80));
+    s.hero(sven).at(arena_east(-350)).stop();
+    let bomb = NeutralAbility::IcefireBomb.id();
+    s.unit(shaman).cast_on(bomb, axe).until_cast();
+    s.unit(shaman).at(arena_east(-250)).stop();
+    s.advance(700.ms());
+
+    // Control: Incendiary Bomb applied `modifier_ice_shaman_incendiary_bomb` in both engines.
+    s.observe(axe)
+        .has_effect(EffectId::ICE_SHAMAN_INCENDIARY_BOMB)
+        .assert_true();
+
+    // Basic dispel (Manta Style) removes Incendiary Bomb immediately!
+    s.hero(axe).use_item("item_manta").until_cast();
+    s.advance(200.ms());
+    s.observe(axe)
+        .has_effect(EffectId::ICE_SHAMAN_INCENDIARY_BOMB)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Ice Shaman Incendiary Bomb ticks 80x0.1s instead of 17x0.5s (425 raw), skewing total Magical damage via per-tick rounding: live 306, dotaoss 316"]
+fn ice_shaman_incendiary_bomb_ticks_17_times_for_425_raw_magical() {
+    // Live Dota 7029: Level-1 Incendiary Bomb (`burn_damage = 50`) ticks on impact and every 0.5s
+    // across 8.0s (17 ticks x 25 = 425 raw Magical -> 425 * 0.715 = ~304 on 28.5%-MR L1 Lina).
+    let (mut s, [sven, lina]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).east(-150),
+        Seat::dire(HeroId::LINA)
+            .east(450)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    let shaman = dominate_ice_shaman(&mut s, sven, arena_east(80));
+    s.hero(sven).at(arena_east(-350)).stop();
+    let bomb = NeutralAbility::IcefireBomb.id();
+    let m = s.checkpoint();
+    s.unit(shaman).cast_on(bomb, lina).until_cast();
+    s.unit(shaman).at(arena_east(-250)).stop();
+    s.advance(1.2.s());
+
+    // Control: burn landed and dealt initial damage in both engines.
+    s.observe(lina)
+        .has_effect(EffectId::ICE_SHAMAN_INCENDIARY_BOMB)
+        .assert_true();
+    s.observe_damage_since(m, lina)
+        .by_ability(bomb)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "initial burn ticks",
+            15..=60,
+        ));
+
+    // After full 8s duration: 17 ticks x 25 raw * 0.715 = 303.9 on live (vs dotaoss 320 from 80x0.1s rounding).
+    s.advance(8.5.s());
+    s.observe(lina)
+        .has_effect(EffectId::ICE_SHAMAN_INCENDIARY_BOMB)
+        .assert_false();
+    s.observe_damage_since(m, lina)
+        .by_ability(bomb)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "17 ticks x 25 raw * 0.715 MR = 303.9 (425 raw total)",
+            298..=312,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Ice Shaman Incendiary Bomb double-truncates 25% tower burn per 0.1s tick: live 119, dotaoss 79"]
+fn ice_shaman_incendiary_bomb_deals_full_25pct_burn_damage_to_towers() {
+    // Live Dota 7029: Level-1 Incendiary Bomb (`burn_damage = 50`, `building_damage_pct = 25`)
+    // deals 17 half-second ticks to a Tier-1 Tower (119 total Magical damage; vs dotaoss 79).
+    let (mut s, [sven, _]) =
+        TestServer::arena([Seat::rad(HeroId::SVEN), Seat::dire(HeroId::AXE).east(3500)])
+            .passive()
+            .build();
+    s.hero(sven).invulnerable(true);
+    let tower = s.nearest_tower(sven, Team::Dire, DRY);
+    let stand = s.unit_view(tower).pos + Vec2::from_ints(-420, -420);
+    s.hero(sven).at(stand).stop();
+    let shaman = dominate_ice_shaman(&mut s, sven, stand + Vec2::from_ints(150, 0));
+    let bomb = NeutralAbility::IcefireBomb.id();
+
+    let m = s.checkpoint();
+    s.unit(shaman).cast_on(bomb, tower).until_cast();
+    // Move Shaman out of attack range immediately so ONLY burn damages the tower.
+    s.unit(shaman)
+        .at(stand + Vec2::from_ints(-800, -800))
+        .stop();
+    s.advance(1.5.s());
+    // Control: tower burn started in both engines.
+    s.observe_damage_since(m, tower)
+        .by_ability(bomb)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "initial tower burn",
+            5..=35,
+        ));
+
+    // Wait out full 8s burn: live deals 119 (17 x 7) vs dotaoss 79 (80 x 1)!
+    s.advance(8.5.s());
+    s.observe_damage_since(m, tower)
+        .by_ability(bomb)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "full 8s Incendiary Bomb tower burn (live 119 vs dotaoss 79)",
+            105..=122,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Ice Shaman Incendiary Bomb hardcodes 1200 u/s projectile speed instead of 1000 u/s: at +0.50s over 580u live effect=false dmg=0, dotaoss effect=true dmg=4"]
+fn ice_shaman_incendiary_bomb_projectile_travels_at_1000_units_per_second() {
+    // Live Dota 7029: Incendiary Bomb projectile travels at 1000 u/s (580u takes 0.58s flight,
+    // so at +0.50s after cast release it is still in flight; 1200 u/s already landed at 0.483s).
+    let (mut s, [sven, lina]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).east(-150),
+        Seat::dire(HeroId::LINA)
+            .east(580)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    let shaman = dominate_ice_shaman(&mut s, sven, DRY);
+    s.hero(sven).at(arena_east(-350)).stop();
+    let bomb = NeutralAbility::IcefireBomb.id();
+
+    let m = s.checkpoint();
+    s.unit(shaman).cast_on(bomb, lina).until_cast();
+    s.unit(shaman).stop();
+
+    // At +0.50s after cast release: 1000 u/s is at 500u (still in flight -> 0 dmg, no debuff!);
+    // 1200 u/s would already have landed at 0.483s!
+    s.advance(500.ms());
+    s.observe(lina)
+        .has_effect(EffectId::ICE_SHAMAN_INCENDIARY_BOMB)
+        .assert_false();
+    s.observe_damage_since(m, lina)
+        .by_ability(bomb)
+        .assert_eq(0);
+
+    // Control: projectile lands cleanly by +0.85s in both engines.
+    s.advance(350.ms());
+    s.observe(lina)
+        .has_effect(EffectId::ICE_SHAMAN_INCENDIARY_BOMB)
+        .assert_true();
+}
+
+#[test]
+fn ice_shaman_incendiary_bomb_linkens_lotus_and_bkb() {
+    // Live Dota 7029: Incendiary Bomb is blocked by Linken's Sphere, reflected by Lotus Orb onto
+    // the Ice Shaman, and blocked by active BKB (`SPELL_IMMUNITY_ENEMIES_NO`).
+    let (mut s, [sven1, sven2, sven3, axe_link, axe_lotus, axe_bkb]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).offset(-150, 0),
+        Seat::rad(HeroId::SVEN).offset(-150, 250),
+        Seat::rad(HeroId::SVEN).offset(-150, -250),
+        Seat::dire(HeroId::AXE).offset(350, 0).item("item_sphere"),
+        Seat::dire(HeroId::AXE)
+            .offset(350, 250)
+            .items(["item_lotus_orb", "item_heart"]),
+        Seat::dire(HeroId::AXE)
+            .offset(350, -250)
+            .items(["item_black_king_bar", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    let bomb = NeutralAbility::IcefireBomb.id();
+
+    // 1. Linken's Sphere blocks Incendiary Bomb and enters 14s CD.
+    let sh1 = dominate_ice_shaman(&mut s, sven1, arena_east(50));
+    s.hero(sven1).at(arena_east(-350)).stop();
+    s.unit(sh1).cast_on(bomb, axe_link).until_cast();
+    s.unit(sh1).stop();
+    s.advance(700.ms());
+    s.observe(axe_link)
+        .has_effect(EffectId::ICE_SHAMAN_INCENDIARY_BOMB)
+        .assert_false();
+    s.observe(axe_link)
+        .item("item_sphere")
+        .cooldown
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Linken's CD",
+            12.s()..=14.s(),
+        ));
+
+    // 2. Lotus Orb reflects Incendiary Bomb back onto the Ice Shaman.
+    let sh2 = dominate_ice_shaman(
+        &mut s,
+        sven2,
+        Vec2::from_ints(ARENA_WEST.x.to_int() + 50, ARENA_WEST.y.to_int() + 250),
+    );
+    s.hero(sven2)
+        .at(Vec2::from_ints(
+            ARENA_WEST.x.to_int() - 350,
+            ARENA_WEST.y.to_int() + 250,
+        ))
+        .stop();
+    s.hero(axe_lotus)
+        .use_item_on("item_lotus_orb", axe_lotus)
+        .until_cast();
+    s.advance(100.ms());
+    s.unit(sh2).cast_on(bomb, axe_lotus).until_cast();
+    s.unit(sh2).stop();
+    s.advance(1.2.s());
+    s.observe(sh2)
+        .has_effect(EffectId::ICE_SHAMAN_INCENDIARY_BOMB)
+        .assert_true();
+
+    // 3. Active BKB prevents Incendiary Bomb debuff.
+    let sh3 = dominate_ice_shaman(
+        &mut s,
+        sven3,
+        Vec2::from_ints(ARENA_WEST.x.to_int() + 50, ARENA_WEST.y.to_int() - 250),
+    );
+    s.hero(sven3)
+        .at(Vec2::from_ints(
+            ARENA_WEST.x.to_int() - 350,
+            ARENA_WEST.y.to_int() - 250,
+        ))
+        .stop();
+    s.hero(axe_bkb).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.unit(sh3).try_cast_on(bomb, axe_bkb).allow_rejected();
+    s.unit(sh3).stop();
+    s.advance(700.ms());
+    s.observe(axe_bkb)
+        .has_effect(EffectId::ICE_SHAMAN_INCENDIARY_BOMB)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Dark Troll Ensnare lays plain Rooted without True Sight so ensnared enemy can turn invisible with Shadow Blade: status.invisible live false (true after Ensnare ends), dotaoss true"]
+fn dark_troll_ensnare_reveals_and_prevents_invisibility() {
+    let (mut s, [chen, lina]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .level(7)
+            .learn(AbilityId::HOLY_PERSUASION, 4)
+            .passive()
+            .held(),
+        Seat::dire(HeroId::LINA)
+            .east(300)
+            .item("item_invis_sword")
+            .passive()
+            .held(),
+    ])
+    .build();
+    let troll = s.spawn_demo_neutral_at(chen, NeutralKind::DarkTroll, arena_east(80));
+    s.advance(100.ms());
+    s.hero(chen)
+        .cast_on(AbilityId::HOLY_PERSUASION, troll)
+        .until_cast();
+    s.advance(100.ms());
+
+    // Ensnare Lina first, then activate Shadow Blade: Ensnare provides True Sight so Lina stays revealed.
+    s.unit(troll)
+        .cast_on(NeutralAbility::Ensnare.id(), lina)
+        .until_cast();
+    s.advance(300.ms());
+    // Control: Ensnare is actively holding Lina rooted.
+    s.observe(lina).rooted.assert_true();
+    s.hero(lina).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(lina).rooted.assert_true();
+    s.observe(lina).invisible.assert_false();
+
+    // Control: once Ensnare expires (1.75s total), Shadow Blade turns Lina invisible cleanly.
+    s.advance(1.3.s());
+    s.observe(lina).rooted.assert_false();
+    s.observe(lina).invisible.assert_true();
+}
+
+#[test]
+fn dark_troll_ensnare_targets_bkb_hero_and_applies_dormant_root() {
+    use dotaoss_testkit::Interval;
+
+    let (mut s, [chen, lina]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .level(7)
+            .learn(AbilityId::HOLY_PERSUASION, 4)
+            .passive()
+            .held(),
+        Seat::dire(HeroId::LINA)
+            .east(300)
+            .item("item_black_king_bar")
+            .passive()
+            .held(),
+    ])
+    .build();
+    let troll = s.spawn_demo_neutral_at(chen, NeutralKind::DarkTroll, arena_east(80));
+    s.advance(100.ms());
+    s.hero(chen)
+        .cast_on(AbilityId::HOLY_PERSUASION, troll)
+        .until_cast();
+    s.advance(100.ms());
+
+    // Activate BKB (9.0s first use) and wait 8.1s so ~0.9s of BKB remains.
+    s.hero(lina).use_item("item_black_king_bar").until_cast();
+    s.advance(8.1.s());
+    s.observe(lina).debuff_immune.assert_true();
+
+    // Live Dota 7029 allows casting Dark Troll Ensnare on a BKB'd hero: cooldown starts,
+    // BKB suppresses the root while active, and the dormant 1.75s net roots Lina once BKB ends.
+    s.unit(troll)
+        .try_cast_on(NeutralAbility::Ensnare.id(), lina)
+        .allow_rejected();
+    s.advance(550.ms());
+    // Control: while BKB is still active (~0.35s left), Lina is NOT rooted.
+    s.observe(lina).debuff_immune.assert_true();
+    s.observe(lina).rooted.assert_false();
+    s.observe(troll)
+        .ability(NeutralAbility::Ensnare.id())
+        .cooldown
+        .assert_in(Interval::data(
+            "Dark Troll Ensnare went on 15s CD after targeting BKB hero",
+            13.5.s()..=15.0.s(),
+        ));
+
+    // After BKB expires (+600ms -> ~0.25s post-BKB, inside 1.75s Ensnare), dormant net roots Lina!
+    s.advance(600.ms());
+    s.observe(lina).debuff_immune.assert_false();
+    s.observe(lina).rooted.assert_true();
+}
+
+#[test]
+fn dark_troll_ensnare_interrupts_tp_scroll_and_interacts_with_linkens_lotus_dispel_and_blink() {
+    use dotaoss_testkit::Interval;
+
+    let (mut s, [chen, tp_foe, shield_foe]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .level(7)
+            .learn(AbilityId::HOLY_PERSUASION, 4)
+            .passive()
+            .held(),
+        Seat::dire(HeroId::LINA)
+            .east(300)
+            .items(["item_tpscroll", "item_blink"])
+            .passive()
+            .held(),
+        Seat::dire(HeroId::SVEN)
+            .offset(300, 200)
+            .items(["item_sphere", "item_lotus_orb"])
+            .passive()
+            .held(),
+    ])
+    .build();
+    let troll = s.spawn_demo_neutral_at(chen, NeutralKind::DarkTroll, arena_east(80));
+    s.advance(100.ms());
+    s.hero(chen)
+        .cast_on(AbilityId::HOLY_PERSUASION, troll)
+        .until_cast();
+    s.advance(100.ms());
+
+    // 1. Ensnare interrupts an active TP Scroll channel and is Basic-dispellable.
+    s.hero(tp_foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(tp_foe)
+        .use_item_on(
+            "item_tpscroll",
+            dotaoss_scenarios::helpers::fountain(Team::Dire),
+        )
+        .until_cast();
+    s.advance(300.ms());
+    s.unit(troll)
+        .cast_on(NeutralAbility::Ensnare.id(), tp_foe)
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(tp_foe).rooted.assert_true();
+    s.dispel(tp_foe, false, false);
+    s.advance(100.ms());
+    s.observe(tp_foe).rooted.assert_false();
+    s.advance(3.0.s());
+    // TP Scroll was cancelled by Ensnare, so tp_foe stayed at east(300).
+    s.observe(tp_foe).pos.assert_within(
+        arena_east(300),
+        Interval::data(
+            "TP Scroll cancelled by Dark Troll Ensnare",
+            Fixed::ZERO..=Fixed::from_int(5),
+        ),
+    );
+
+    // 2. Blink Dagger disjoints the 1500 u/s Ensnare net projectile mid-flight.
+    s.advance(12.s());
+    s.hero(tp_foe).at(arena_east(520)).hold();
+    s.hero(tp_foe).face_toward(arena_east(900));
+    s.advance(100.ms());
+    s.unit(troll)
+        .cast_on(NeutralAbility::Ensnare.id(), tp_foe)
+        .until_cast();
+    s.advance(66.ms());
+    s.hero(tp_foe)
+        .use_item_on("item_blink", arena_east(900))
+        .until_cast();
+    s.advance(800.ms());
+    s.observe(tp_foe).rooted.assert_false();
+
+    // 3. Linken's Sphere blocks Ensnare and Lotus Orb reflects Ensnare back onto the Dark Troll.
+    s.advance(15.s());
+    s.hero(shield_foe)
+        .use_item_on("item_lotus_orb", shield_foe)
+        .until_cast();
+    s.unit(troll)
+        .cast_on(NeutralAbility::Ensnare.id(), shield_foe)
+        .until_cast();
+    s.advance(700.ms());
+    s.observe(shield_foe).rooted.assert_false();
+    s.observe(shield_foe)
+        .item("item_sphere")
+        .cooldown
+        .assert_in(Interval::data(
+            "Linken's popped by Dark Troll Ensnare",
+            11.s()..=14.s(),
+        ));
+    s.observe(troll).rooted.assert_true();
+}
+
+#[test]
+fn dark_troll_stats_and_creep_piercing_damage_vs_hero_and_creep() {
+    use dotaoss_testkit::Interval;
+
+    let (mut s, [chen, foe]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .level(7)
+            .learn(AbilityId::HOLY_PERSUASION, 4)
+            .passive()
+            .held(),
+        Seat::dire(HeroId::LINA)
+            .east(220)
+            .item("item_heart")
+            .passive()
+            .held(),
+    ])
+    .build();
+    let troll = s.spawn_demo_neutral_at(chen, NeutralKind::DarkTroll, arena_east(80));
+    s.advance(100.ms());
+
+    // Wild Dark Troll base stats (7.42a build 7029): 500 HP, 200 mana, 0 armor, 270 MS, 24..27 (avg 25) dmg.
+    s.observe(troll).max_hp.assert_eq(500);
+    s.observe(troll).max_mana.assert_eq(200);
+    s.observe(troll).armor.assert_eq(Fixed::ZERO);
+    s.observe(troll).move_speed.assert_eq(Fixed::from_int(270));
+    s.observe(troll).attack_damage.assert_in(Interval::data(
+        "Dark Troll base avg dmg 24..27 (25..26)",
+        24..=27,
+    ));
+
+    // Dominate with Chen Holy Persuasion (does not alter creep_piercing attack class; R4 adds +6 dmg -> 30..33),
+    // attack hero Lina (3.5 armor -> 0.826, piercing -50% -> 12..14) vs Dire melee creep (2 armor -> 0.893,
+    // piercing +50% -> 40..44)!
+    s.hero(chen)
+        .cast_on(AbilityId::HOLY_PERSUASION, troll)
+        .until_cast();
+    s.unit(troll).hold();
+    let creep = s.spawn_demo_melee_creep(chen, Team::Dire, dotaoss_testkit::arena_offset(220, 120));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+
+    let m_hero = s.checkpoint();
+    s.unit(troll).attack(foe).until_hit_on(foe);
+    s.unit(troll).hold();
+    s.observe_damage_since(m_hero, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Dark Troll creep_piercing (-50%) vs L1 Lina (10..15)",
+            9..=16,
+        ));
+
+    // Wait out the Dark Troll's 1.33s attack cooldown before issuing the next attack order.
+    s.advance(1.5.s());
+    let m_creep = s.checkpoint();
+    s.unit(troll).attack(creep).until_hit_on(creep);
+    s.unit(troll).hold();
+    s.observe_damage_since(m_creep, creep)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Dark Troll creep_piercing (+50%) vs Dire melee creep (35..46)",
+            35..=46,
+        ));
+}
+
+#[test]
+fn grown_frog_mage_water_bubble_medium_break_dispel_recast_and_expiry() {
+    // Live Dota 7.42a build 7029 `frogmen_water_bubble_medium` (150 magic barrier, 10s, 50% = 75 heal):
+    // Dominate a neutral Grown Frog Mage with Helm of the Dominator and verify on allied Lina:
+    // 1. Breaking the 150 magic barrier heals the target for +75 HP.
+    // 2. Basic-dispelling the bubble heals the target for +75 HP.
+    // 3. Natural 10s expiry without breaking also heals the target for +75 HP.
+    let (mut s, [dom, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .at(arena_east(-200))
+            .item("item_helm_of_the_dominator"),
+        Seat::rad(HeroId::LINA).level(1).at(ARENA_WEST),
+        Seat::dire(HeroId::AXE).level(1).east(350),
+    ])
+    .passive()
+    .build();
+    let frog = s.spawn_unit(
+        dom,
+        Team::Neutral,
+        dotaoss_proto::DemoUnit::Neutral {
+            id: NeutralKind::GrownFrogMage.id(),
+        },
+        arena_east(-100),
+    );
+    s.unit(frog).hold();
+    s.advance(200.ms());
+    s.hero(dom)
+        .use_item_on("item_helm_of_the_dominator", frog)
+        .until_cast();
+    s.unit(frog).hold();
+    // Wait past spawn settle before casting Water Bubble Medium.
+    s.advance(1.5.s());
+    let wb = NeutralAbility::WaterBubbleMedium.id();
+
+    // 1. Break bubble with 300 Magic dmg (300 * 0.7275 = 218 -> 150 absorbed, 68 overflow, +75 heal -> ~307).
+    s.set_hp(ally, 300);
+    s.unit(frog).cast_on(wb, ally).until_cast();
+    s.advance(200.ms());
+    s.observe(ally)
+        .has_effect(WATER_BUBBLE_EFFECT)
+        .assert_true();
+    s.hero(foe).hit(ally, 300, DamageKind::Magical);
+    s.advance(200.ms());
+    s.observe(ally)
+        .has_effect(WATER_BUBBLE_EFFECT)
+        .assert_false();
+    s.observe(ally)
+        .hp
+        .assert_in(dotaoss_testkit::Interval::data(
+            "300 - 68 overflow + 75 burst heal = ~307",
+            304..=314,
+        ));
+
+    // 2. Basic dispel removes bubble and triggers +75 burst heal (wait past 16s CD).
+    s.advance(16.5.s());
+    s.set_hp(ally, 300);
+    s.unit(frog).cast_on(wb, ally).until_cast();
+    s.advance(200.ms());
+    s.observe(ally)
+        .has_effect(WATER_BUBBLE_EFFECT)
+        .assert_true();
+    s.dispel(ally, false, true);
+    s.advance(200.ms());
+    s.observe(ally)
+        .has_effect(WATER_BUBBLE_EFFECT)
+        .assert_false();
+    s.observe(ally)
+        .hp
+        .assert_in(dotaoss_testkit::Interval::data(
+            "300 + 75 dispel burst heal = ~375",
+            373..=382,
+        ));
+
+    // 3. Natural 10s expiry without breaking also triggers +75 burst heal (Lina regen ~2.3/s -> +24).
+    s.advance(16.5.s());
+    s.set_hp(ally, 300);
+    s.unit(frog).cast_on(wb, ally).until_cast();
+    s.advance(200.ms());
+    s.observe(ally)
+        .has_effect(WATER_BUBBLE_EFFECT)
+        .assert_true();
+    s.advance(10.3.s());
+    s.observe(ally)
+        .has_effect(WATER_BUBBLE_EFFECT)
+        .assert_false();
+    s.observe(ally)
+        .hp
+        .assert_in(dotaoss_testkit::Interval::data(
+            "300 + ~24 regen + 75 burst heal = ~399",
+            393..=406,
+        ));
+}
+
+/// Live Dota 7.42a: Black Dragon's Searing Swoop uses ability key `"black_dragon_fireball"` (not
+/// `"bota_black_dragon_searing_swoop"`) and carries `"modifier_black_dragon_fireball_dive"` on the
+/// dragon while diving.
+#[test]
+#[ignore = "pv3 RED: Black Dragon Searing Swoop uses synthetic ability key bota_black_dragon_searing_swoop and omits modifier_black_dragon_fireball_dive while diving"]
+fn black_dragon_searing_swoop_uses_dota_ability_key_and_dive_modifier() {
+    use dotaoss_core::{NeutralKind, ability_def, effect_def};
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
+
+    let (mut s, [rad, _]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER),
+        Seat::dire(HeroId::LINA).east(1500),
+    ])
+    .with_spectator()
+    .passive()
+    .build();
+    let dragon = s.dominate_neutral(rad, NeutralKind::BlackDragon, arena_east(200));
+    let slot0_id = s.unit_view(dragon).abilities[0].id;
+    let slot0_key = ability_def(slot0_id).map(|d| d.key);
+
+    s.unit(dragon)
+        .cast_on(slot0_id, arena_east(700))
+        .until_cast();
+    s.advance(400.ms());
+    let has_dive_mod = s
+        .unit_view(dragon)
+        .effects
+        .iter()
+        .filter_map(|e| effect_def(e.id).map(|d| d.key))
+        .any(|k| k == "modifier_black_dragon_fireball_dive");
+
+    assert_eq!(slot0_key, Some("black_dragon_fireball"));
+    assert!(
+        has_dive_mod,
+        "mid-dive Black Dragon should wear modifier_black_dragon_fireball_dive"
+    );
+}
+
+#[test]
+fn fel_beast_vex_silences_for_three_seconds_and_dispels() {
+    // Live Dota 7029: Fell Spirit (`npc_dota_neutral_fel_beast`) casts `fel_beast_haunt` ("Vex"):
+    // 600 cast range, 75 mana, 15s CD at Lv1, 500 speed projectile, 3.0s silence with 0 damage,
+    // Basic Dispellable (Manta), blocked by Debuff Immunity (BKB).
+    let (mut s, [dom, foe, bkb_foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(10)
+            .item("item_helm_of_the_dominator")
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(400)
+            .level(10)
+            .item("item_manta")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .offset(400, 180)
+            .level(10)
+            .item("item_black_king_bar")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    let fel = s.spawn_demo_neutral_at(dom, NeutralKind::FelBeast, arena_east(120));
+    s.advance(100.ms());
+    s.hero(dom)
+        .use_item_on("item_helm_of_the_dominator", fel)
+        .until_cast();
+    s.advance(100.ms());
+    s.unit(fel).hold();
+    let hp0 = s.observe(foe).hp;
+
+    // 1. Cast Vex on foe (280u away -> ~0.56s projectile flight at 500 speed) -> 3.0s silence, 0 dmg.
+    s.unit(fel)
+        .cast_on(NeutralAbility::Vex.id(), foe)
+        .until_cast_within(2.s());
+    s.advance(900.ms());
+    s.observe(foe)
+        .has_effect(EffectId::FEL_BEAST_HAUNT)
+        .assert_true();
+    s.observe(foe).silenced.assert_true();
+    (s.observe(foe).hp - hp0).assert_in(dotaoss_testkit::Interval::data(
+        "Vex deals 0 damage",
+        0..=10,
+    ));
+    // Still silenced at +2.0s, gone by +3.4s.
+    s.advance(1.8.s());
+    s.observe(foe).silenced.assert_true();
+    s.advance(1.4.s());
+    s.observe(foe).silenced.assert_false();
+
+    // 2. Basic Dispel (Manta Style) removes Vex silence immediately.
+    s.advance(12.5.s());
+    s.unit(fel)
+        .cast_on(NeutralAbility::Vex.id(), foe)
+        .until_cast_within(2.s());
+    s.advance(900.ms());
+    s.observe(foe).silenced.assert_true();
+    s.hero(foe).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    s.observe(foe).silenced.assert_false();
+
+    // 3. BKB blocks Vex silence.
+    s.advance(15.s());
+    s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
+    s.unit(fel)
+        .cast_on(NeutralAbility::Vex.id(), bkb_foe)
+        .until_cast_within(2.s());
+    s.advance(900.ms());
+    s.observe(bkb_foe).silenced.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Fell Spirit's Vex (fel_beast_haunt) is blocked by Linken's Sphere instead of ignoring it (live act item_sphere cd=0s, silenced=true; dotaoss item_sphere cd=13.5s, silenced=false)"]
+fn fel_beast_vex_ignores_linkens_sphere() {
+    // Live Dota 7029: Fell Spirit's `fel_beast_haunt` ("Vex") goes straight through Linken's
+    // Sphere — Linken's stays off cooldown and the target is silenced.
+    let (mut s, [dom, foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(10)
+            .item("item_helm_of_the_dominator")
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .level(10)
+            .item("item_sphere")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    let fel = s.spawn_demo_neutral_at(dom, NeutralKind::FelBeast, arena_east(120));
+    s.advance(100.ms());
+    s.hero(dom)
+        .use_item_on("item_helm_of_the_dominator", fel)
+        .until_cast();
+    s.advance(100.ms());
+    s.unit(fel).hold();
+
+    // Positive control: Linken's Sphere is ready before cast.
+    s.observe(foe)
+        .item("item_sphere")
+        .cooldown
+        .assert_eq(Duration::ZERO);
+    s.unit(fel)
+        .cast_on(NeutralAbility::Vex.id(), foe)
+        .until_cast_within(2.s());
+    s.advance(900.ms());
+    // Linken's Sphere does NOT trigger, and target is silenced by Vex.
+    s.observe(foe)
+        .item("item_sphere")
+        .cooldown
+        .assert_eq(Duration::ZERO);
+    s.observe(foe)
+        .has_effect(EffectId::FEL_BEAST_HAUNT)
+        .assert_true();
+    s.observe(foe).silenced.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Devoured Giant Wolf Intimidate ignores Gleipnir AoE bonus; live 7029 hits 340u (control 180u=true), dotaoss false"]
+fn devoured_giant_wolf_intimidate_radius_scales_with_gleipnir() {
+    // KV `giant_wolf_intimidate`: `radius = 300`, `affected_by_aoe_increase = 1` (+60 Gleipnir =
+    // 360). Positive control: foe inside base 300u (180u) gets `modifier_giant_wolf_intimidate`.
+    // Failing contract: with Gleipnir, foe at 340u also gets `modifier_giant_wolf_intimidate` on
+    // live Dota 7029, while dotaoss's `stomp()` skips `ability_reach` and misses him.
+    let intim_ef = dotaoss_testkit::effect("modifier_giant_wolf_intimidate");
+    let (mut s, [doom, foe_in, foe_edge]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(7)
+            .learn(AbilityId::DEVOUR, 4)
+            .item("item_gungir"),
+        Seat::dire(HeroId::SVEN).east(180),
+        Seat::dire(HeroId::AXE).east(340),
+    ])
+    .passive()
+    .build();
+
+    let wolf = s.spawn_demo_neutral_at(doom, NeutralKind::GiantWolf, arena_east(120));
+    s.advance(100.ms());
+    s.hero(doom).cast_on(AbilityId::DEVOUR, wolf).until_cast();
+    s.advance(100.ms());
+    s.hero(doom)
+        .cast(NeutralAbility::Intimidate.id())
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(foe_in).has_effect(intim_ef).assert_true();
+    s.observe(foe_edge).has_effect(intim_ef).assert_true();
+}
+
+#[test]
+fn froglet_mage_water_bubble_small_absorbs_only_magical_and_does_not_heal() {
+    // Froglet Mage `frogmen_water_bubble_small`: 100 magical-only barrier for 10s, NO burst heal
+    // (`heal_pct = 0`), basic-dispellable. Pure damage passes through untouched without breaking
+    // the barrier, while Lina R4 Dragon Slave (340 raw -> ~247 post-MR) breaks the 100 barrier
+    // and deals ~147 HP damage (with 0 burst heal).
+    let bub_ef = dotaoss_testkit::effect("modifier_frogmen_water_bubble");
+    let (mut s, [rad, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN).item(ItemId::HELM_OF_THE_DOMINATOR),
+        Seat::rad(HeroId::AXE)
+            .east(150)
+            .item("item_vitality_booster")
+            .item("item_vitality_booster"),
+        Seat::dire(HeroId::LINA)
+            .east(400)
+            .level(7)
+            .learn(AbilityId::DRAGON_SLAVE, 4),
+    ])
+    .passive()
+    .build();
+
+    let frog = s.spawn_demo_neutral_at(rad, NeutralKind::FrogletMage, arena_east(80));
+    s.advance(100.ms());
+    s.hero(rad)
+        .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, frog)
+        .until_cast();
+    // Wait past any initial spawn Riverborn Aura linger on dry ground before testing.
+    s.advance(1.6.s());
+    s.unit(frog)
+        .cast_on(NeutralAbility::WaterBubbleSmall.id(), ally)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(ally).has_effect(bub_ef).assert_true();
+
+    // Pure damage passes right through the magical-only barrier without removing it!
+    let m_pure = s.checkpoint();
+    s.hero(foe).damage_on(ally, 120, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m_pure, ally).assert_eq(120);
+    s.observe(ally).has_effect(bub_ef).assert_true();
+
+    // Magical damage (Dragon Slave R4 = 245 * 0.7275 = ~178 post-MR) breaks the 100 barrier,
+    // dealing only ~78..79 HP damage (and NO burst heal when broken)!
+    let m_mag = s.checkpoint();
+    s.hero(foe)
+        .cast_on(AbilityId::DRAGON_SLAVE, ally)
+        .until_cast();
+    s.advance(500.ms());
+    s.observe(ally).has_effect(bub_ef).assert_false();
+    s.observe_damage_since(m_mag, ally)
+        .by_ability(AbilityId::DRAGON_SLAVE)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Dragon Slave R4 (~178 post-MR) minus 100 Water Bubble Small barrier = ~78..79 dmg",
+            74..=82,
+        ));
+}

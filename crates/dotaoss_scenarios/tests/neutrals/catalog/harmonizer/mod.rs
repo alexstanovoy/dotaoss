@@ -157,3 +157,109 @@ fn harmonizer_spell_lifesteal_counts_recharging_shrapnel_charges() {
         324..=330,
     ));
 }
+
+/// Harmonizer counts passive abilities that have a cooldown (Weaver's Geminate Attack, 9s CD):
+/// - Ready: adds another 7% mana cost reduction (The Swarm 110 mana: 14% cut -> 94.6 vs 7% -> 102.3).
+/// - On cooldown: adds 9% spell lifesteal (Dagon 1 ~290.5 dmg -> +26 HP vs 0 HP).
+#[test]
+fn harmonizer_counts_passive_abilities_with_cooldown() {
+    let (mut s, [weaver, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WEAVER)
+            .level(6)
+            .at(ARENA_WEST)
+            .skills(&[(Ab::THE_SWARM, 1)])
+            .item("item_dagon")
+            .neutral(3, "item_harmonizer", None),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .at(arena_east(250))
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    // Control: with only The Swarm learned (1 ready ability -> 7% cut), 110 * 0.93 = 102.3 mana spent (500 -> ~398).
+    s.set_mana(weaver, 500);
+    s.advance(100.ms());
+    s.hero(weaver)
+        .cast_on(Ab::THE_SWARM, arena_east(400))
+        .until_cast();
+    s.observe(weaver).mana.assert_in(Interval::data(
+        "Control: 1 ready ability (The Swarm) -> 7% cut on 110 mana = 102.3 (500 -> 398)",
+        396..=401,
+    ));
+
+    // Learn passive Geminate Attack (9s CD): now 2 ready abilities -> 14% cut -> 110 * 0.86 = 94.6 (500 -> ~406)!
+    s.hero(weaver)
+        .learn(Ab::GEMINATE_ATTACK, 1)
+        .refresh_hero(true, true);
+    s.set_mana(weaver, 500);
+    s.advance(100.ms());
+    s.hero(weaver)
+        .cast_on(Ab::THE_SWARM, arena_east(400))
+        .until_cast();
+    s.observe(weaver).mana.assert_in(Interval::data(
+        "2 ready abilities (The Swarm + Geminate Attack) -> 14% cut on 110 mana = 94.6 (500 -> 406)",
+        404..=409,
+    ));
+
+    // Put ONLY Geminate Attack on its 9s CD (refresh The Swarm first, then land 1 attack),
+    // and cast Dagon 1 (~290.5 dmg): 1 cooling passive -> 9% spell lifesteal = +26 HP (300 -> ~326)!
+    s.hero(weaver).refresh_hero(true, true);
+    s.hero(weaver).attack(foe).until_hit_on(foe);
+    s.hero(weaver).hold();
+    s.set_hp(weaver, 300);
+    s.advance(100.ms());
+    s.hero(weaver).use_item_on("item_dagon", foe).until_cast();
+    s.advance(100.ms());
+    s.observe(weaver).hp.assert_in(Interval::data(
+        "1 cooling passive (Geminate Attack) -> 9% of 290.5 Dagon = +26.1 HP (300 -> 326)",
+        323..=331,
+    ));
+}
+
+/// Harmonizer counts pure-passive abilities that have a cooldown (Wraith King's Mortal Strike,
+/// `behavior: [PASSIVE]`, 5.0s CD): while Mortal Strike is on cooldown after an attack, Dagon 1
+/// heals 9% spell lifesteal (~+26 HP on ~290.5 dmg vs 0 HP when passives are ignored).
+#[test]
+#[ignore = "pv3 RED: Harmonizer skips pure-passive abilities with cooldown (Mortal Strike): live Dagon spell-lifesteal hp=327, Rust 301"]
+fn harmonizer_counts_pure_passive_ability_with_cooldown() {
+    let (mut s, [wk, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WRAITH_KING)
+            .level(6)
+            .at(ARENA_WEST)
+            .skills(&[(Ab::WRAITHFIRE_BLAST, 1), (Ab::MORTAL_STRIKE, 1)])
+            .item("item_dagon")
+            .neutral(3, "item_harmonizer", None),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .at(arena_east(150))
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    // Control: with 0 abilities on cooldown, Dagon 1 gives 0% spell lifesteal (300 -> ~300..303).
+    s.set_hp(wk, 300);
+    s.advance(100.ms());
+    s.hero(wk).use_item_on("item_dagon", foe).until_cast();
+    s.advance(100.ms());
+    s.observe(wk).hp.assert_in(Interval::data(
+        "Control: 0 cooling abilities -> 0% spell lifesteal on Dagon (300 + regen)",
+        299..=304,
+    ));
+
+    // Land 1 attack to put pure-passive Mortal Strike on its 5s cooldown, then cast Dagon 1:
+    // Live 7029 counts cooling Mortal Strike -> 9% spell lifesteal = +26 HP (300 -> ~326)!
+    s.hero(wk).refresh_hero(true, true);
+    s.hero(wk).attack(foe).until_hit_on(foe);
+    s.hero(wk).hold();
+    s.set_hp(wk, 300);
+    s.advance(100.ms());
+    s.hero(wk).use_item_on("item_dagon", foe).until_cast();
+    s.advance(100.ms());
+    s.observe(wk).hp.assert_in(Interval::data(
+        "1 cooling pure passive (Mortal Strike) -> 9% of 290.5 Dagon = +26.1 HP (300 -> 326)",
+        323..=332,
+    ));
+}

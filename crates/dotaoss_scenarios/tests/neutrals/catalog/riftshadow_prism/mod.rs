@@ -164,3 +164,102 @@ fn riftshadow_prism_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     s.advance(2.3.s());
     s.observe(lion).pos.assert_outside(ARENA_WEST, fx(1000));
 }
+
+/// Live Dota 7029: casting Riftshadow Prism at 50% HP and 20% mana spawns its illusion at full
+/// 100% HP while copying the caster's current mana (~20% mana, not 100% mana).
+#[test]
+#[ignore = "pv3 RED: Riftshadow Prism sets copy_hp_mana=false so illusion spawns at full max mana instead of caster's current mana (live Dota 7029 illusion mana at 1620/1620 HP: 211; dotaoss: 1059)"]
+fn riftshadow_prism_illusion_copies_casters_current_mana_at_full_hp() {
+    let (mut s, [lion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(10)
+            .at(ARENA_WEST)
+            .item("item_skadi")
+            .neutral(
+                4,
+                "item_riftshadow_prism",
+                Some(item("item_enhancement_fleetfooted")),
+            ),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+
+    // L10 Lion + Skadi: 1620 max HP, 1059 max mana. Set to 810 HP (50%) and 211 mana (~20%).
+    s.observe(lion).max_hp.assert_eq(1620);
+    s.observe(lion).max_mana.assert_eq(1059);
+    s.hero(lion).set_vitals(Some(810), Some(211));
+    s.advance(100.ms());
+
+    s.hero(lion).use_neutral().until_cast();
+    s.advance(100.ms());
+    let ill = s.illusion(lion, 0);
+    // Control: illusion spawns at full 1620 HP in both engines.
+    s.observe(ill).hp.assert_eq(1620);
+    // Illusion copies caster's ~211 current mana on live Dota 7029 (dotaoss spawns it at full 1059).
+    s.observe(ill).mana.assert_in(Interval::data(
+        "Riftshadow Prism illusion copies ~211 current mana (not full 1059)",
+        205..=230,
+    ));
+}
+
+/// Live Dota 7029: casting Riftshadow Prism a second time (after refreshing cooldown) leaves the
+/// first illusion alive alongside the second illusion.
+#[test]
+fn riftshadow_prism_recast_keeps_previous_illusion_alive() {
+    let (mut s, [lion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(10).at(ARENA_WEST).neutral(
+            4,
+            "item_riftshadow_prism",
+            Some(item("item_enhancement_fleetfooted")),
+        ),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lion).use_neutral().until_cast();
+    s.advance(100.ms());
+    let ill1 = s.illusion(lion, 0);
+    s.observe(ill1).alive.assert_true();
+
+    s.hero(lion).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(lion).use_neutral().until_cast();
+    s.advance(200.ms());
+    s.observe(ill1).alive.assert_true();
+}
+
+/// Live Dota 7029: Riftshadow Prism's 4% current-health cost is non-lethal at 1 HP, casting it
+/// breaks Shadow Blade invisibility, and the spawned illusion enters alive at full max HP.
+#[test]
+fn riftshadow_prism_nonlethal_at_1hp_and_breaks_shadow_blade() {
+    let (mut s, [lion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(10)
+            .at(ARENA_WEST)
+            .item("item_invis_sword")
+            .neutral(
+                4,
+                "item_riftshadow_prism",
+                Some(item("item_enhancement_fleetfooted")),
+            ),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+
+    // Activate Shadow Blade, set caster to 1 HP, then cast Riftshadow Prism:
+    // breaks Shadow Blade invisibility and stays alive at 1 HP!
+    s.hero(lion).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(lion).invisible.assert_true();
+    s.hero(lion).set_vitals(Some(1), None);
+    s.hero(lion).use_neutral().until_cast();
+    s.advance(100.ms());
+    s.observe(lion).alive.assert_true();
+    s.observe(lion).invisible.assert_false();
+
+    let ill = s.illusion(lion, 0);
+    s.observe(ill).alive.assert_true();
+}

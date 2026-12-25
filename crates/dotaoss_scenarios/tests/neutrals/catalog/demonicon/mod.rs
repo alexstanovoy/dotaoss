@@ -8,10 +8,11 @@
 //! 50% physical bonus, Last Will `800` Magical, `1000 u` True Sight) and 2 Demonic Archers
 //! (`npc_dota_necronomicon_archer_3`, `1300 HP`, `+9%` MS aura non-stacking, Purge active).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_core::NECRONOMICON_ARCHER_PURGE;
-use dotaoss_proto::{ControlKind, HeroId, Target, Team};
+use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, Target, Team};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item};
 
 use dotaoss_scenarios::helpers::fx;
@@ -317,4 +318,245 @@ fn demonicon_archer_aura_adds_no_attack_speed() {
         .move_speed
         .assert_in(Interval::data("440 and 9 %", fx(479)..=fx(480)));
     blows_in_nine_seconds(&mut s).assert_in(six_blows());
+}
+
+/// Live Dota 7029: Demonic Warrior's Last Will (800 Magical) still damages a debuff-immune (BKB)
+/// killer, reduced by BKB's 60% magic resistance (~229 on L10 Lion with 28.6% base MR).
+#[test]
+#[ignore = "pv3 RED: Demonic Warrior Last Will skips debuff-immune killers in fight.rs (live act 220 Magical through BKB; dotaoss SOFT 0)"]
+fn demonicon_warrior_last_will_damages_bkb_killer() {
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(6)
+            .neutral(4, "item_demonicon", None),
+        Seat::dire(HeroId::LION).east(250).level(10).items([
+            "item_black_king_bar",
+            "item_shivas_guard",
+            "item_heart",
+        ]),
+    ])
+    .passive()
+    .build();
+
+    s.hero(sven).use_neutral().until_cast();
+    let w0 = s.summoned_by_template(sven, "npc_dota_necronomicon_warrior_3", 0);
+    let w1 = s.summoned_by_template(sven, "npc_dota_necronomicon_warrior_3", 1);
+    let a0 = s.summoned_by_template(sven, "npc_dota_necronomicon_archer_3", 0);
+    let a1 = s.summoned_by_template(sven, "npc_dota_necronomicon_archer_3", 1);
+    s.unit(w0).at(arena_offset(1200, -250)).hold();
+    s.unit(w1).at(arena_offset(1200, 0)).hold();
+    s.unit(a0).at(arena_offset(1200, 250)).hold();
+    s.unit(a1).at(arena_offset(1050, 250)).hold();
+
+    // Control: non-BKB kill of w0 via Shiva's Arctic Blast deals 800 Magical (~540 on L10 Lion).
+    s.hero(foe).at(arena_east(400)).hold();
+    s.unit(w0)
+        .at(arena_east(250))
+        .hold()
+        .set_vitals(Some(50), None);
+    s.advance(100.ms());
+    let m_ctrl = s.checkpoint();
+    s.hero(foe).use_item("item_shivas_guard").until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(m_ctrl, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Control: non-BKB Last Will (~540)",
+            525..=565,
+        ));
+
+    // BKB active on killer: killing w1 STILL deals 800 * (1 - MR) * 0.40 (~216..230), NOT 0!
+    s.hero(foe).refresh_hero(true, true);
+    s.unit(w1)
+        .at(arena_east(250))
+        .hold()
+        .set_vitals(Some(50), None);
+    s.advance(100.ms());
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.observe(foe).debuff_immune.assert_true();
+    let m_bkb = s.checkpoint();
+    s.hero(foe).use_item("item_shivas_guard").until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(m_bkb, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Last Will damages BKB killer for 800 * (1 - MR) * 0.40 (~216..230)",
+            205..=240,
+        ));
+}
+
+/// Live Dota 7029: Demonic Warrior carries `creep_irresolute` (`-25%` damage vs heroes, `100%` vs
+/// creeps). Against a 0-mana hero (no Mana Break bonus), its attack damage is reduced by 25%.
+#[test]
+fn demonicon_warrior_irresolute_reduces_hero_attack_damage_by_25_percent() {
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(6)
+            .neutral(4, "item_demonicon", None),
+        Seat::dire(HeroId::LION)
+            .east(200)
+            .level(1)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    let creep = s.spawn_demo_melee_creep(sven, Team::Dire, arena_offset(200, 180));
+    s.unit(creep).hold();
+    s.hero(sven).use_neutral().until_cast();
+    let w0 = s.summoned_by_template(sven, "npc_dota_necronomicon_warrior_3", 0);
+    let w1 = s.summoned_by_template(sven, "npc_dota_necronomicon_warrior_3", 1);
+    let a0 = s.summoned_by_template(sven, "npc_dota_necronomicon_archer_3", 0);
+    let a1 = s.summoned_by_template(sven, "npc_dota_necronomicon_archer_3", 1);
+    s.unit(w1).at(arena_offset(1200, -250)).hold();
+    s.unit(a0).at(arena_offset(1200, 0)).hold();
+    s.unit(a1).at(arena_offset(1200, 250)).hold();
+    s.unit(w0).at(arena_east(120)).hold();
+    s.advance(100.ms());
+
+    // Control: Warrior vs 2-armor melee creep deals full 100% (~126..142 * 0.8929 = 112..135).
+    let m_creep = s.checkpoint();
+    s.unit(w0).attack(creep).until_hit_on(creep);
+    s.unit(w0).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_creep, creep)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control: Warrior deals 100% attack damage vs 2-armor creep (~115..138)",
+            110..=142,
+        ));
+
+    // Warrior vs 0-mana L1 Lion (3.0 armor -> 0.8475 mult): with creep_irresolute (-25%),
+    // deals 75% (~81..96), NOT 100% (~108..128)!
+    s.hero(foe).set_vitals(None, Some(0));
+    s.advance(100.ms());
+    let m_hero = s.checkpoint();
+    s.unit(w0).attack(foe).until_hit_on(foe);
+    s.unit(w0).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_hero, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Warrior creep_irresolute deals 75% attack damage to hero (~81..96)",
+            78..=98,
+        ));
+}
+
+/// Live Dota 7029: Demonic Archer carries `creep_piercing` (`-50%` damage vs heroes, `+50%` vs
+/// lane creeps).
+#[test]
+fn demonicon_archer_piercing_deals_50_percent_to_heroes_and_150_percent_to_creeps() {
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(6)
+            .neutral(4, "item_demonicon", None),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .level(1)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    let creep = s.spawn_demo_melee_creep(sven, Team::Dire, arena_offset(300, 180));
+    s.unit(creep).hold();
+    s.hero(sven).use_neutral().until_cast();
+    let w0 = s.summoned_by_template(sven, "npc_dota_necronomicon_warrior_3", 0);
+    let w1 = s.summoned_by_template(sven, "npc_dota_necronomicon_warrior_3", 1);
+    let a0 = s.summoned_by_template(sven, "npc_dota_necronomicon_archer_3", 0);
+    let a1 = s.summoned_by_template(sven, "npc_dota_necronomicon_archer_3", 1);
+    s.unit(w0).at(arena_offset(1200, -250)).hold();
+    s.unit(w1).at(arena_offset(1200, 0)).hold();
+    s.unit(a1).at(arena_offset(1200, 250)).hold();
+    s.unit(a0).at(arena_east(100)).hold();
+    s.advance(100.ms());
+
+    // Archer vs 2-armor melee creep: 150% piercing damage (~165..185, NOT ~110..125).
+    let m_creep = s.checkpoint();
+    s.unit(a0).attack(creep).until_hit_on(creep);
+    s.unit(a0).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_creep, creep)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Archer creep_piercing deals 150% damage to 2-armor creep (~165..190)",
+            160..=195,
+        ));
+
+    // Archer vs L1 Lion (3.0 armor -> 0.8475 mult): 50% piercing damage (~53..62, NOT ~106..124).
+    let m_hero = s.checkpoint();
+    s.unit(a0).attack(foe).until_hit_on(foe);
+    s.unit(a0).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_hero, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Archer creep_piercing deals 50% damage to hero (~53..62)",
+            50..=66,
+        ));
+}
+
+/// Live Dota 7029: Break disables Warrior Last Will, and Demonic Archer Purge basic-dispels enemy
+/// buffs (Windrun) without rooting lane creeps.
+#[test]
+fn demonicon_warrior_last_will_stops_under_break_and_archer_purge_dispels_without_rooting_creeps() {
+    let (mut s, [sven, foe, wr]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(6)
+            .neutral(4, "item_demonicon", None),
+        Seat::dire(HeroId::LION)
+            .east(250)
+            .level(10)
+            .items(["item_shivas_guard", "item_heart"]),
+        Seat::dire(HeroId::WINDRUNNER)
+            .offset(300, 150)
+            .level(6)
+            .learn(Ab::WINDRUN, 1),
+    ])
+    .passive()
+    .build();
+
+    let creep = s.spawn_demo_melee_creep(sven, Team::Dire, arena_offset(300, -150));
+    s.unit(creep).hold();
+    s.hero(sven).use_neutral().until_cast();
+    let w0 = s.summoned_by_template(sven, "npc_dota_necronomicon_warrior_3", 0);
+    let w1 = s.summoned_by_template(sven, "npc_dota_necronomicon_warrior_3", 1);
+    let a0 = s.summoned_by_template(sven, "npc_dota_necronomicon_archer_3", 0);
+    let a1 = s.summoned_by_template(sven, "npc_dota_necronomicon_archer_3", 1);
+    s.unit(w1).at(arena_offset(1200, -250)).hold();
+    s.unit(a1).at(arena_offset(1200, 250)).hold();
+    s.unit(w0).at(arena_east(180)).hold();
+    s.unit(a0).at(arena_east(100)).hold();
+    s.advance(100.ms());
+
+    // 1. Broken Warrior killed by Shiva's Arctic Blast deals 0 Last Will damage.
+    s.unit(w0).set_vitals(Some(50), None);
+    s.break_passives(w0, 4.s());
+    s.advance(100.ms());
+    let m_brk = s.checkpoint();
+    s.hero(foe).use_item("item_shivas_guard").until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(m_brk, foe).total().assert_eq(0);
+
+    // 2. Archer Purge basic-dispels enemy Windrun.
+    s.hero(wr).cast(Ab::WINDRUN).until_cast();
+    s.advance(100.ms());
+    s.observe(wr).has_effect(Ef::WINDRUN).assert_true();
+    s.unit(a0)
+        .cast_on(NECRONOMICON_ARCHER_PURGE, wr)
+        .until_cast();
+    s.advance(150.ms());
+    s.observe(wr).has_effect(Ef::WINDRUN).assert_false();
+
+    // 3. Archer Purge slows a lane creep without rooting it.
+    s.unit(a0).at(arena_offset(1200, 0)).hold();
+    s.unit(a1).at(arena_offset(100, -150)).hold();
+    s.advance(100.ms());
+    s.unit(a1)
+        .cast_on(NECRONOMICON_ARCHER_PURGE, creep)
+        .until_cast();
+    s.advance(150.ms());
+    s.observe(creep).rooted.assert_false();
+    s.observe(creep).move_speed.assert_eq(fx(100));
 }

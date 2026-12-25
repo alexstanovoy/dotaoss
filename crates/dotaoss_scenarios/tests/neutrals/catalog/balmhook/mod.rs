@@ -8,6 +8,7 @@
 //! - Enemy-targeted spells do NOT trigger Balmhook; ignores Break & Mute; basic-dispellable by
 //!   Nullifier; purely passive (non-activatable).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;
@@ -111,4 +112,36 @@ fn balmhook_ally_and_self_cast_regen_timeline_enemy_exclusion_dispel_and_break_m
     s.observe(ally)
         .has_effect(Ef::BALMHOOK_PROTECTION)
         .assert_false();
+}
+
+#[test]
+fn balmhook_triggers_on_friendly_force_staff_and_allied_lane_creep() {
+    let (mut s, [omni, ally, _foe]) = arena_passive([
+        Seat::rad(Hero::OMNIKNIGHT)
+            .level(1)
+            .learn(Ab::PURIFICATION, 1)
+            .item("item_force_staff")
+            .neutral(3, "item_balmhook", None),
+        Seat::rad(Hero::LINA).east(200),
+        Seat::dire(Hero::LINA).east(1200),
+    ]);
+    let fcreep =
+        s.spawn_demo_melee_creep(omni, Team::Radiant, dotaoss_testkit::arena_offset(0, 180));
+    s.advance(100.ms());
+
+    // Friendly-targeted item (Force Staff) on allied hero triggers Balmhook Protection.
+    s.hero(omni)
+        .use_item_on("item_force_staff", ally)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(ally)
+        .has_effect(Ef::BALMHOOK_PROTECTION)
+        .assert_true();
+
+    // Friendly-targeted spell (Purification) on allied lane creep also triggers Balmhook Protection.
+    s.hero(omni).cast_on(Ab::PURIFICATION, fcreep).until_cast();
+    s.advance(100.ms());
+    s.observe(fcreep)
+        .has_effect(Ef::BALMHOOK_PROTECTION)
+        .assert_true();
 }

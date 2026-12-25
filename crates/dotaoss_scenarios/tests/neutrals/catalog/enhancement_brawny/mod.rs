@@ -102,3 +102,36 @@ fn enhancement_brawny_scales_across_all_three_tiers_hp_regen_lifesteal_and_illus
     let ill = s.illusion(t3_lion, 0);
     s.observe(ill).max_hp.assert_eq(990);
 }
+
+#[test]
+fn enhancement_brawny_tier3_lifesteal_vs_creeps() {
+    use dotaoss_proto::Team;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [lion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_rapier")
+            .neutral(
+                3,
+                "item_dandelion_amulet",
+                Some(item("item_enhancement_brawny")),
+            ),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .build();
+
+    let creep = s.spawn_demo_melee_creep(lion, Team::Dire, arena_east(250));
+    s.advance(100.ms());
+    s.set_hp(lion, 300);
+    s.hero(lion).attack(creep).until_hit_on(creep);
+    s.hero(lion).hold();
+    // Lion + Rapier (~400 dmg) vs Dire melee creep (2 armor -> 0.8929 -> ~357 dmg):
+    // 16% * 60% creep factor = 9.6% -> ~34 HP + ~10 regen = ~344 HP (vs 40% factor = ~23 HP -> ~333 HP; vs 100% = ~57 HP -> ~367 HP).
+    s.observe(lion).hp.assert_in(Interval::data(
+        "Brawny L3 creep lifesteal (60% creep factor -> ~34 HP + ~10 regen = 340..352)",
+        336..=355,
+    ));
+}

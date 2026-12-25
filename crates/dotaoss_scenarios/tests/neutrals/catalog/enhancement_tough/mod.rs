@@ -108,3 +108,47 @@ fn enhancement_tough_all_three_tiers_stats_t3_knockback_resist_illusion_and_brea
     let ill = s.illusion(h_t3, 0);
     s.observe(ill).armor.assert_eq(Fixed::from_ratio(47, 6));
 }
+
+/// Tough T3's 40% knockback resistance does not reduce friendly/self Force Staff (full 600u),
+/// while reducing enemy Largo R4 Catchy Lick pull by 40% (325 -> 195u).
+#[test]
+fn enhancement_tough_t3_preserves_friendly_force_staff_and_resists_enemy_catchy_lick() {
+    let (mut s, [lina, largo]) = TestServer::arena([
+        Seat::rad(Hero::LINA)
+            .item("item_force_staff")
+            .neutral(3, "item_balmhook", Some(item("item_enhancement_tough")))
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LARGO)
+            .east(450)
+            .level(10)
+            .learn(Ab::CATCHY_LICK, 4)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // 1. Self Force Staff on T3 Tough MUST NOT be reduced by 40% knockback resist (full 600u east)!
+    s.hero(lina).move_to(arena_east(100));
+    s.advance(200.ms());
+    s.hero(lina).stop().at(ARENA_WEST);
+    s.advance(100.ms());
+    s.hero(lina)
+        .use_item_on("item_force_staff", lina)
+        .until_cast();
+    s.advance(650.ms());
+    s.observe(lina).pos.assert_within(
+        arena_east(600),
+        Interval::data(
+            "Self Force Staff ignores Tough T3 40% knockback resist",
+            fixed!(0)..=fixed!(40),
+        ),
+    );
+
+    // 2. Enemy Largo R4 Catchy Lick (325u pull): reduced 40% (195u) or full 325u?
+    s.hero(lina).at(ARENA_WEST).stop();
+    s.advance(100.ms());
+    s.hero(largo).cast_on(Ab::CATCHY_LICK, lina).until_cast();
+    s.advance(500.ms());
+    s.observe(lina).pos.assert_eq(arena_east(195));
+}

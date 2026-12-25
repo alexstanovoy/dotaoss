@@ -158,3 +158,37 @@ fn idol_of_screeauk_ordered_mid_tp_scroll_does_not_cancel_tp() {
             29.0.s()..=29.4.s(),
         ));
 }
+
+#[test]
+fn idol_of_screeauk_usable_while_rooted_and_not_inherited_by_manta_illusions() {
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).item("item_manta").neutral(
+            3,
+            "item_idol_of_screeauk",
+            Some(item("item_enhancement_brawny")),
+        ),
+        Seat::dire(HeroId::TIDEHUNTER)
+            .east(400)
+            .item("item_rod_of_atos"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Root Lion with Rod of Atos -> Idol of Scree'Auk is still usable while rooted.
+    s.hero(foe)
+        .use_item_on("item_rod_of_atos", lion)
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(lion).rooted.assert_true();
+    s.hero(lion).use_neutral().until_cast();
+    s.observe(lion).phased.assert_true();
+
+    // Casting Manta Style keeps Idol buff on hero (dispel only removes debuffs), and illusions
+    // do not inherit the active False Flight buff.
+    s.hero(lion).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill = s.illusion(lion, 0);
+    s.observe(lion).phased.assert_true();
+    s.observe(ill).phased.assert_false();
+}

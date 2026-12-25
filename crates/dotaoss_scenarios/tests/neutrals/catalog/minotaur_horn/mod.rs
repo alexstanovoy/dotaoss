@@ -139,3 +139,49 @@ fn minotaur_horn_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
             39.49.s()..=39.61.s(),
         ));
 }
+
+/// Activating Minotaur Horn (3s) immediately after Black King Bar (9s) keeps both debuff
+/// immunities running independently (still debuff immune at t = 4.5s, NOT truncated to 3s) AND
+/// stacks both +60% Magic Resistance buffs multiplicatively (~46 Dagon dmg vs ~114 under BKB alone).
+#[test]
+fn minotaur_horn_and_bkb_coexist_with_full_duration_and_stacking_mr() {
+    let (mut s, [lina, zeus]) = arena_passive([
+        Seat::rad(Hero::LINA)
+            .item("item_black_king_bar")
+            .neutral(4, "item_minotaur_horn", None),
+        Seat::dire(Hero::ZEUS).east(350).level(1).item("item_dagon"),
+    ]);
+
+    // Control: under BKB alone (28.5% base + 60% BKB = 71.4% MR), Dagon 1 (400 Magical) deals ~114.
+    s.hero(lina).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    let m_bkb = s.checkpoint();
+    s.hero(zeus).use_item_on("item_dagon", lina).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_bkb, lina)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Control: Dagon 1 through BKB alone (~114)",
+            110..=119,
+        ));
+
+    // Pop Minotaur Horn while BKB still has ~8.8s remaining:
+    // 1. Both +60% MR buffs stack multiplicatively: 400 * 0.715 * 0.4 * 0.4 = 45.8 (~46)!
+    s.hero(zeus).refresh_hero(true, true);
+    s.hero(lina).set_pools(100, 100);
+    s.hero(lina).use_neutral().until_cast();
+    s.advance(100.ms());
+    let m_both = s.checkpoint();
+    s.hero(zeus).use_item_on("item_dagon", lina).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_both, lina)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Dagon 1 through BKB + Minotaur Horn stacked +60% MR (~46)",
+            42..=50,
+        ));
+
+    // 2. Advance 4.0s (past Minotaur Horn's 3.0s duration, well inside BKB's 9.0s): still debuff immune!
+    s.advance(4.0.s());
+    s.observe(lina).debuff_immune.assert_true();
+}

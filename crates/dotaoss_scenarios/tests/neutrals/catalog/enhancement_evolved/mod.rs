@@ -83,3 +83,52 @@ fn enhancement_evolved_primary_stat_all_four_types_bonus_potency_20pct_and_illus
     let ill = s.illusion(lion, 0);
     s.observe(ill).max_mana.assert_eq(1047);
 }
+
+/// Evolved (+20% `bonus_potency`) extends Silver Edge's `apply_effectiveness` Break duration from
+/// 5.0s to 6.0s, and Manta illusions apply the scaled illusion Skadi slow (`226.2` MS).
+#[test]
+fn enhancement_evolved_extends_silver_edge_break_to_6s_and_illusion_skadi() {
+    let (mut s, [am, lion, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(10)
+            .at(ARENA_WEST)
+            .item("item_silver_edge")
+            .neutral(4, "item_fallen_sky", Some(item("item_enhancement_evolved"))),
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .offset(0, 200)
+            .item("item_skadi")
+            .item("item_manta")
+            .neutral(4, "item_fallen_sky", Some(item("item_enhancement_evolved"))),
+        Seat::dire(HeroId::AXE)
+            .east(140)
+            .item("item_heart")
+            .item("item_heart"),
+        Seat::dire(HeroId::LION).offset(300, 200).item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(am).use_item("item_silver_edge").until_cast();
+    s.advance(450.ms());
+    s.hero(am).attack(foe1).until_hit_on(foe1);
+    s.hero(am).stop();
+    s.observe(foe1).broken.assert_true();
+    s.advance(5.4.s());
+    s.observe(foe1).broken.assert_true();
+    s.advance(1.0.s());
+    s.observe(foe1).broken.assert_false();
+
+    s.hero(lion).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill = s.illusion(lion, 0);
+    s.unit(ill).hold();
+    s.advance(100.ms());
+    s.unit(ill).attack(foe2).until_hit_on(foe2);
+    s.unit(ill).stop();
+    s.observe(foe2).move_speed.assert_ratio(
+        1131,
+        5,
+        "Manta illusion Skadi slow with Evolved = 226.2 MS",
+    );
+}

@@ -123,3 +123,52 @@ fn enhancement_alert_t2_vs_t3_ranged_attack_range() {
         ),
     );
 }
+
+/// Live Dota 7029: T3 Alert (+80 ranged attack range, +28 AS) stacks additively with Dragon Lance
+/// (+130 -> Lina 670 + 130 + 80 = 880u + 48 hulls = 928u), and Manta illusions inherit BOTH the
+/// +80 ranged attack range and +28 attack speed.
+#[test]
+fn enhancement_alert_t3_stacks_with_dragon_lance_and_manta_illusion_inherits_range() {
+    let (mut s, [lina, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_dragon_lance")
+            .item("item_manta")
+            .neutral(
+                3,
+                "item_harmonizer",
+                Some(dotaoss_core::item_by_key("item_enhancement_alert").unwrap()),
+            ),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .at(arena_east(890)) // outside 670+130=800 (+48=848), inside 670+130+80=880 (+48=928)!
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    // 1. Lina with Dragon Lance + T3 Alert hits foe at 890u WITHOUT moving!
+    s.hero(lina).attack(foe).until_hit_on(foe);
+    s.hero(lina).stop();
+    s.observe(lina).pos.assert_eq(ARENA_WEST);
+
+    // 2. Manta illusion inherits +80 Alert + +130 Dragon Lance range (attacks at 890u without moving!).
+    s.hero(lina).use_item("item_manta").until_cast();
+    s.advance(250.ms());
+    let ill0 = s.illusion(lina, 0);
+    let ill1 = s.illusion(lina, 1);
+    // Move Lina & ill1 clear of ARENA_WEST so ill0 sits cleanly at ARENA_WEST without collision.
+    s.hero(lina)
+        .at(dotaoss_testkit::arena_offset(0, -300))
+        .hold();
+    s.unit(ill1)
+        .at(dotaoss_testkit::arena_offset(0, 300))
+        .hold();
+    s.unit(ill0).at(ARENA_WEST).hold();
+    s.advance(100.ms());
+    s.unit(ill0).attack(foe).until_hit_on(foe);
+    s.unit(ill0).stop();
+    s.observe(ill0).pos.assert_eq(ARENA_WEST);
+}

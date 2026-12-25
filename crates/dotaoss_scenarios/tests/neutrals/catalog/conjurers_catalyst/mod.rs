@@ -169,3 +169,56 @@ fn conjurers_catalyst_creep_overload_uses_creep_tier_blast_damage() {
             29..=30,
         ));
 }
+
+/// Overloading an enemy Manta illusion with Bane Brain Sap R2 (`160` Pure, single-target) deals
+/// creep-tier (`20`) blasts to nearby enemies on live Dota 7029, whereas overloading real Pudge
+/// deals hero-tier (`80`) blasts (`58..=59` dmg).
+#[test]
+#[ignore = "pv3 RED: Conjurer's Catalyst treats overloaded Manta illusions as full heroes \
+            (80 dmg) and counts illusion damage amplification (3 blasts) instead of 1 creep-tier \
+            blast (20 dmg): blast damage on nearby Sven live 15, Rust 177"]
+fn conjurers_catalyst_illusion_overload_blast_damage() {
+    let (mut s, [bane, pudge, sven]) = arena_passive([
+        Seat::rad(Hero::BANE)
+            .level(7)
+            .learn(Ab::BRAIN_SAP, 2)
+            .neutral(4, "item_conjurers_catalyst", None),
+        Seat::dire(Hero::PUDGE)
+            .east(480)
+            .items(["item_manta", "item_heart", "item_heart"]),
+        Seat::dire(Hero::SVEN).east(650).item("item_heart"),
+    ]);
+
+    // Control: overloading real Pudge (160 Pure -> 1 hero-tier blast: 80 * 0.73 = 58.4)
+    // hits nearby Sven (170u away) for 58..=59 in both engines.
+    let m_ctrl = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, pudge).until_cast();
+    s.advance(300.ms());
+    s.observe_damage_since(m_ctrl, sven)
+        .by_item("item_conjurers_catalyst")
+        .assert_in(Interval::data(
+            "Control: real hero overload deals 1 hero-tier blast (58..=59)",
+            58..=59,
+        ));
+
+    // Overloading a Manta illusion of Pudge deals 1 creep-tier blast (20 * 0.73 = 14.6 -> 15).
+    s.hero(bane).refresh_hero(true, true);
+    s.hero(pudge).use_item("item_manta").until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(pudge, 0);
+    let ill1 = s.illusion(pudge, 1);
+    s.hero(pudge).at(arena_east(1200)).hold();
+    s.unit(ill1).at(arena_east(1300)).stop();
+    s.unit(ill).at(arena_east(480)).stop();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, ill).until_cast();
+    s.advance(300.ms());
+    s.observe_damage_since(m, sven)
+        .by_item("item_conjurers_catalyst")
+        .assert_in(Interval::data(
+            "Overloading Manta illusion deals 1 creep-tier blast (20 * 0.73 = 14.6 -> 15)",
+            14..=15,
+        ));
+}

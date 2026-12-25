@@ -124,3 +124,39 @@ fn enhancement_manic_linear_cast_time_20pct_bat_18pct_cadence_and_ignores_break(
             475..=610,
         ));
 }
+
+/// Live Dota 7029: Manic's `-20%` cast time reduction stacks additively with Yasha and Kaya's
+/// `+25%` cast speed (`20%` reduction) for `40%` total reduction on Furion Teleportation
+/// (`3.0 s -> 1.80 s`: still casting at `1.65 s`, arrived at `1.88 s`, vs `2.40 s` for either alone).
+#[test]
+fn enhancement_manic_with_yasha_and_kaya_cast_speed_timing() {
+    let (mut s, [furion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::FURION)
+            .level(6)
+            .learn(Ab::TELEPORTATION, 1)
+            .item("item_yasha_and_kaya")
+            .neutral(
+                4,
+                "item_minotaur_horn",
+                Some(item("item_enhancement_manic")),
+            ),
+        Seat::dire(HeroId::LINA).east(1200),
+    ])
+    .passive()
+    .build();
+    let dest = arena_east(400);
+    s.hero(furion).cast_on(Ab::TELEPORTATION, dest);
+    s.advance(1.65.s());
+    s.observe(furion).pos.assert_within(
+        arena_east(0),
+        Interval::data("Still casting at 1.65 s (< 1.80 s)", fixed!(0)..=fixed!(20)),
+    );
+    s.advance(0.25.s());
+    s.observe(furion).pos.assert_within(
+        dest,
+        Interval::data(
+            "Arrived by 1.90 s (> 1.80 s additive, < 2.40 s single)",
+            fixed!(0)..=fixed!(20),
+        ),
+    );
+}

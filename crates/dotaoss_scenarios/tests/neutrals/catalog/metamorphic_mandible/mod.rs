@@ -1,9 +1,10 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified parity tests for Metamorphic Mandible
 //! (`item_metamorphic_mandible`, Tier 2 `pool_a` neutral artifact).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
-use dotaoss_proto::{ControlKind, EffectId as Ef, Fixed, HeroId};
+use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Metamorphic Mandible (`item_metamorphic_mandible`, T2 artifact, 30s CD, 5.0s duration, basic dispellable):
@@ -138,4 +139,63 @@ fn metamorphic_mandible_active_mr_ms_total_armor_duration_dispel_and_mute() {
     s.observe(am)
         .has_effect(Ef::METAMORPHIC_MANDIBLE)
         .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Metamorphic Mandible total_armor_pct multiplies negative total armor instead of reducing positive armor only, causing armor gain under Slardar Corrosive Haze (live act armor=-15.6833; dotaoss -9.68333)"]
+fn metamorphic_mandible_on_negative_armor_reduces_positive_armor_only() {
+    // Live Dota 7029: Metamorphic Mandible's -30% armor reduces positive armor (base and positive
+    // bonus armor), NEVER negative armor debuffs!
+    // L1 Anti-Mage base armor = 6.1667:
+    // - Positive control (bare AM): 6.1667 * 0.70 = 4.3167.
+    // - Under Slardar R3 Corrosive Haze (-20 armor -> -13.8333):
+    //   Live reduces base armor by 30% (6.1667 * -0.30 = -1.85) -> -15.6833 armor!
+    //   dotaoss multiplies total armor -13.8333 * 0.70 = -9.6833 (GAINING +4.15 armor!).
+    let (mut s, [am, slardar]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE).level(1).at(ARENA_WEST).neutral(
+            2,
+            "item_metamorphic_mandible",
+            Some(dotaoss_core::item_by_key("item_enhancement_brawny").unwrap()),
+        ),
+        Seat::dire(HeroId::SLARDAR)
+            .level(18)
+            .learn(Ab::CORROSIVE_HAZE, 3)
+            .at(arena_east(400)),
+    ])
+    .passive()
+    .build();
+
+    // Control: bare positive-armor Anti-Mage drops from 6.1667 -> 4.3167 in BOTH engines!
+    s.observe(am).armor.assert_in(Interval::data(
+        "Bare L1 Anti-Mage armor = 6.1667",
+        Fixed::from_ratio(614, 100)..=Fixed::from_ratio(620, 100),
+    ));
+    s.hero(am)
+        .use_item("item_metamorphic_mandible")
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(am).armor.assert_in(Interval::data(
+        "Positive-armor control: 6.1667 * 0.70 = 4.3167",
+        Fixed::from_ratio(429, 100)..=Fixed::from_ratio(435, 100),
+    ));
+
+    // Dispel Mandible, refresh CD, apply Slardar R3 Corrosive Haze (-20 -> -13.8333 armor).
+    s.hero(am).dispel(false, true).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(slardar).cast_on(Ab::CORROSIVE_HAZE, am).until_cast();
+    s.advance(100.ms());
+    s.observe(am).armor.assert_in(Interval::data(
+        "L1 AM under Slardar -20 armor = -13.8333",
+        Fixed::from_ratio(-1387, 100)..=Fixed::from_ratio(-1380, 100),
+    ));
+
+    // Activate Mandible on negative armor: live drops to -15.6833 (base 6.1667 * 0.7 - 20)!
+    s.hero(am)
+        .use_item("item_metamorphic_mandible")
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(am).armor.assert_in(Interval::data(
+        "Mandible on -13.8333 armor: 6.1667 * 0.7 - 20 = -15.6833",
+        Fixed::from_ratio(-1572, 100)..=Fixed::from_ratio(-1564, 100),
+    ));
 }

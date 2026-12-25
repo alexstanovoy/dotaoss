@@ -187,3 +187,56 @@ fn imp_claw_cooldown_starts_when_the_critical_attack_starts() {
             6.39.s()..=6.51.s(),
         ));
 }
+
+#[test]
+fn imp_claw_octarine_reduces_cd_and_attack_cancel_spends_cd() {
+    let (mut s, [lina, pudge, foe1, foe2]) = arena_facing([
+        Seat::rad(Hero::LINA)
+            .neutral(2, "item_imp_claw", None)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(Hero::PUDGE)
+            .offset(0, -250)
+            .item("item_octarine_core")
+            .neutral(2, "item_imp_claw", None)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::AXE)
+            .east(120)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::AXE)
+            .offset(120, -250)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+    ]);
+
+    // 1. Cancelling Lina's long attack windup (0.65s) mid-swing STILL spends Imp Claw's 7.0s CD!
+    let m_cancel = s.checkpoint();
+    s.hero(lina).attack(foe1);
+    s.advance(250.ms());
+    s.hero(lina).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m_cancel, foe1).total().assert_eq(0);
+    s.observe(lina)
+        .item("item_imp_claw")
+        .cooldown
+        .assert_in(Interval::data(
+            "Cancelled windup still consumes Imp Claw 7.0s CD (live ~6.9s, dotaoss ~6.6s)",
+            6.4.s()..=7.0.s(),
+        ));
+
+    // 2. Octarine Core 20% CDR reduces Imp Claw's 7.0s CD to 5.6s (read 0.1s after crit hit).
+    s.hero(pudge).attack(foe2).until_hit_on(foe2);
+    s.hero(pudge).stop();
+    s.advance(100.ms());
+    s.observe(pudge)
+        .item("item_imp_claw")
+        .cooldown
+        .assert_in(Interval::data(
+            "Octarine 20% CDR: 7.0 * 0.8 = 5.6s minus attack point (0.44s) and 0.1s = ~5.05s",
+            4.9.s()..=5.3.s(),
+        ));
+}

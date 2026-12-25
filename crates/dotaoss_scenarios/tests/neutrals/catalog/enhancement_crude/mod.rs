@@ -154,3 +154,155 @@ fn enhancement_crude_t2_and_t3_bat_reduction_speeds_attack_cadence() {
     ));
     s.hero(crude_t3).stop().hold();
 }
+
+#[test]
+fn enhancement_crude_bat_reduction_speeds_up_chemical_rage() {
+    // L18 Alchemist in R3 Chemical Rage (BAT 1.00s) + Diffusal Blade (-40 mana/hit).
+    // Both live Dota 7.42a (`build 7029`) and dotaoss apply Crude L2 (-12% BAT) on top of Chemical
+    // Rage's BAT, landing 2 extra Diffusal hits (-80 mana: 560 vs 640..641).
+    let (mut s, [bare, crude, t_bare, t_crude]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST)
+            .level(18)
+            .learn(dotaoss_proto::AbilityId::CHEMICAL_RAGE, 3)
+            .item(ItemId::DIFFUSAL_BLADE),
+        Seat::rad(HeroId::ALCHEMIST)
+            .offset(0, 400)
+            .level(18)
+            .learn(dotaoss_proto::AbilityId::CHEMICAL_RAGE, 3)
+            .item(ItemId::DIFFUSAL_BLADE)
+            .neutral(
+                3,
+                "item_idol_of_screeauk",
+                Some(item("item_enhancement_crude")),
+            ),
+        Seat::dire(HeroId::LION).east(120).level(1).items([
+            ItemId::HEART,
+            ItemId::HEART,
+            ItemId::HEART,
+            ItemId::SOUL_BOOSTER,
+            ItemId::SOUL_BOOSTER,
+        ]),
+        Seat::dire(HeroId::LION).offset(120, 400).level(1).items([
+            ItemId::HEART,
+            ItemId::HEART,
+            ItemId::HEART,
+            ItemId::SOUL_BOOSTER,
+            ItemId::SOUL_BOOSTER,
+        ]),
+    ])
+    .passive()
+    .build();
+
+    s.hero(bare)
+        .cast(dotaoss_proto::AbilityId::CHEMICAL_RAGE)
+        .until_cast();
+    s.hero(crude)
+        .cast(dotaoss_proto::AbilityId::CHEMICAL_RAGE)
+        .until_cast();
+    s.advance(400.ms());
+
+    s.set_hp(t_bare, 4000);
+    s.set_mana(t_bare, 1200);
+    s.set_hp(t_crude, 4000);
+    s.set_mana(t_crude, 1200);
+
+    s.hero(bare).attack(t_bare).until_hit_on(t_bare);
+    s.advance(7_600.ms());
+    s.hero(bare).stop().hold();
+    s.observe(t_bare).mana.assert_in(Interval::data(
+        "Bare Alchemist R3 Chemical Rage Diffusal mana remaining (640..641)",
+        635..=646,
+    ));
+
+    s.hero(crude).attack(t_crude).until_hit_on(t_crude);
+    s.advance(7_600.ms());
+    s.hero(crude).stop().hold();
+    s.observe(t_crude).mana.assert_in(Interval::data(
+        "Crude L2 Alchemist R3 Chemical Rage lands 2 extra Diffusal hits (~560 mana)",
+        555..=566,
+    ));
+}
+
+#[test]
+fn enhancement_crude_bat_reduction_is_inherited_by_manta_illusions() {
+    // L1 Sven (BAT 1.70s) + Manta Style + Diffusal Blade (melee illusion burns 16 mana/hit).
+    // Both live Dota 7.42a (`build 7029`) and dotaoss inherit Crude L2 (-12% BAT) on Manta
+    // illusions, landing 2 extra Diffusal hits over 14s (789 mana remaining vs 817..818 bare).
+    let (mut s, [bare, crude, target]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(1)
+            .items([ItemId::MANTA, ItemId::DIFFUSAL_BLADE]),
+        Seat::rad(HeroId::SVEN)
+            .offset(-400, -150)
+            .level(1)
+            .items([ItemId::MANTA, ItemId::DIFFUSAL_BLADE])
+            .neutral(
+                3,
+                "item_idol_of_screeauk",
+                Some(item("item_enhancement_crude")),
+            ),
+        Seat::dire(HeroId::LION).east(200).level(1).items([
+            ItemId::HEART,
+            ItemId::HEART,
+            ItemId::SOUL_BOOSTER,
+            ItemId::SOUL_BOOSTER,
+        ]),
+    ])
+    .passive()
+    .build();
+
+    // Phase 1 (control): bare Sven Manta illusion attacks target for 14s at BAT 1.70s.
+    s.hero(bare).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill_bare = s.illusion(bare, 0);
+    let ill_bare_1 = s.illusion(bare, 1);
+    s.hero(bare).at(dotaoss_testkit::arena_east(-400)).hold();
+    s.unit(ill_bare_1)
+        .at(dotaoss_testkit::arena_offset(-400, 150))
+        .hold();
+    s.unit(ill_bare).at(dotaoss_testkit::arena_east(100)).hold();
+    s.advance(100.ms());
+
+    s.set_hp(target, 3000);
+    s.set_mana(target, 1000);
+    s.unit(ill_bare).attack(target).until_hit_on(target);
+    s.advance(14_000.ms());
+    s.unit(ill_bare).stop().hold();
+    s.observe(target).mana.assert_in(Interval::data(
+        "bare Sven Manta illusion (1.70s BAT) Diffusal mana remaining (817..818)",
+        805..=828,
+    ));
+
+    // Park bare illusion away, reuse the exact same open lane spot for Crude L2 Sven's illusion.
+    s.unit(ill_bare)
+        .at(dotaoss_testkit::arena_offset(-400, 300))
+        .hold();
+    s.hero(crude).at(dotaoss_testkit::ARENA_WEST).hold();
+    s.advance(100.ms());
+    s.hero(crude).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill_crude = s.illusion(crude, 0);
+    let ill_crude_1 = s.illusion(crude, 1);
+    s.hero(crude)
+        .at(dotaoss_testkit::arena_offset(-400, -150))
+        .hold();
+    s.unit(ill_crude_1)
+        .at(dotaoss_testkit::arena_offset(-400, -300))
+        .hold();
+    s.unit(ill_crude)
+        .at(dotaoss_testkit::arena_east(100))
+        .hold();
+    s.advance(100.ms());
+
+    s.set_hp(target, 3000);
+    s.set_mana(target, 1000);
+    s.unit(ill_crude).attack(target).until_hit_on(target);
+    s.advance(14_000.ms());
+    s.unit(ill_crude).stop().hold();
+
+    // Crude Sven illusion inherits -12% BAT (789 mana remaining in both live 7029 and dotaoss).
+    s.observe(target).mana.assert_in(Interval::data(
+        "Crude L2 Sven Manta illusion inherits -12% BAT (789 mana remaining)",
+        780..=798,
+    ));
+}

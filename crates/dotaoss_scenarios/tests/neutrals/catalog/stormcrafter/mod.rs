@@ -201,3 +201,107 @@ fn stormcrafter_zaps_bkb_enemies_through_debuff_immunity() {
             26..=27,
         ));
 }
+
+/// Live Dota 7029: Stormcrafter does NOT proc while its carrier is invisible (Shadow Blade), and
+/// resumes zapping as soon as invisibility breaks.
+#[test]
+#[ignore = "pv3 RED: Stormcrafter zaps enemies while its carrier is invisible (Shadow Blade): live deals 0 damage while invisible then 66 after breaking invis, dotaoss deals 66 while invisible"]
+fn stormcrafter_does_not_zap_while_carrier_is_invisible() {
+    let (mut s, [carrier, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .learn(Ab::EARTH_SPIKE, 1)
+            .item("item_invis_sword")
+            .neutral(
+                3,
+                "item_stormcrafter",
+                Some(item("item_enhancement_mystical")),
+            ),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(1100)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Carrier turns invisible BEFORE foe enters 700u range -> 0 damage over 2.5s!
+    // Observe total damage on foe (so hidden-source inflictor redaction cannot mask a zap).
+    s.hero(carrier).use_item("item_invis_sword").until_cast();
+    s.advance(450.ms());
+    s.observe(carrier).invisible.assert_true();
+    let m_invis = s.checkpoint();
+    s.hero(foe).at(arena_east(400));
+    s.advance(2.5.s());
+    s.observe(carrier).invisible.assert_true();
+    s.observe_damage_since(m_invis, foe).total().assert_eq(0);
+    s.observe(foe)
+        .has_effect(Ef::STORMCRAFTER_SLOW)
+        .assert_false();
+
+    // Control: casting Earth Spike away from foe breaks invisibility, letting Stormcrafter zap!
+    let m_vis = s.checkpoint();
+    s.hero(carrier)
+        .cast_on(Ab::EARTH_SPIKE, arena_east(-300))
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(carrier).invisible.assert_false();
+    s.observe_damage_since(m_vis, foe)
+        .by_item("item_stormcrafter")
+        .assert_in(Interval::data(
+            "Control: visible carrier Stormcrafter zaps for 66",
+            65..=67,
+        ));
+}
+
+/// Live Dota 7029: Stormcrafter continues zapping while its carrier is Broken, Muted, or
+/// Cycloned (Eul's), and scales with Kaya's +6% spell amplification (`90 * 1.06 * 0.73575 = 70`).
+#[test]
+fn stormcrafter_persists_under_break_mute_cyclone_and_scales_with_kaya() {
+    let (mut s, [carrier, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .items(["item_kaya", "item_cyclone"])
+            .neutral(
+                3,
+                "item_stormcrafter",
+                Some(item("item_enhancement_mystical")),
+            ),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(1100)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // 1. Under Break + Mute + Kaya (+6% spell amp): zaps for 90 * 1.06 * 0.73575 = 70.2 (69..=71)!
+    s.hero(carrier).break_passives(3.s()).mute(3.s());
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
+    s.hero(foe).at(arena_east(400));
+    s.advance(300.ms());
+    s.observe_damage_since(m1, foe)
+        .by_item("item_stormcrafter")
+        .assert_in(Interval::data(
+            "Broken+Muted Stormcrafter + Kaya zaps for 70",
+            69..=71,
+        ));
+
+    // 2. While Cycloned (Eul's) after 6s CD expires: still zaps for 70!
+    s.hero(foe).at(arena_east(1100));
+    s.advance(6.2.s());
+    s.hero(carrier)
+        .use_item_on("item_cyclone", carrier)
+        .until_cast();
+    s.observe(carrier).invulnerable.assert_true();
+    let m2 = s.checkpoint();
+    s.hero(foe).at(arena_east(400));
+    s.advance(400.ms());
+    s.observe_damage_since(m2, foe)
+        .by_item("item_stormcrafter")
+        .assert_in(Interval::data(
+            "Cycloned Stormcrafter + Kaya still zaps for 70",
+            69..=71,
+        ));
+}

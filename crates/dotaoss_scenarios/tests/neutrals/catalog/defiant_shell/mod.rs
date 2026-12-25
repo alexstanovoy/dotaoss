@@ -292,3 +292,94 @@ fn defiant_shell_strikes_back_with_an_attack() {
         .by_attack()
         .assert_in(blow());
 }
+
+#[test]
+fn defiant_shell_triggers_against_manual_glaives_of_wisdom_orb_cast() {
+    // Manual orb cast (`DOTA_UNIT_ORDER_CAST_TARGET` on Silencer's Glaives of Wisdom):
+    // checks whether Defiant Shell counter-attacks a manual orb attack from within defender reach!
+    // (In dotaoss, `launch_orb_attack` does not call `on_attack_start_neutral`!)
+    let (mut s, [pudge, sil]) = arena_facing([
+        Seat::rad(Hero::PUDGE)
+            .neutral(2, "item_defiant_shell", None)
+            .items([Item::HEART; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::SILENCER)
+            .east(120)
+            .level(7)
+            .learn(Ab::GLAIVES_OF_WISDOM, 4)
+            .item(Item::HEART)
+            .held()
+            .no_auto_attack(),
+    ]);
+    s.advance(100.ms());
+
+    // Control: normal auto-attack from Silencer triggers Defiant Shell counter-attack (~89..92 dmg).
+    let m_ctrl = s.checkpoint();
+    s.hero(sil).attack(pudge).until_hit_on(pudge);
+    s.hero(sil).stop();
+    s.advance(150.ms());
+    s.observe_damage_since(m_ctrl, sil)
+        .total()
+        .assert_in(Interval::data(
+            "Control: normal attack triggers Defiant Shell",
+            82..=96,
+        ));
+
+    // Wait past 4.0s Defiant Shell CD, then manually cast Glaives of Wisdom on Pudge!
+    s.advance(4.2.s());
+    let m_orb = s.checkpoint();
+    s.hero(sil)
+        .cast_on(Ab::GLAIVES_OF_WISDOM, pudge)
+        .until_hit_on(pudge);
+    s.hero(sil).stop();
+    s.advance(150.ms());
+    s.observe_damage_since(m_orb, sil)
+        .total()
+        .assert_in(Interval::data(
+            "Manual Glaives orb triggers Defiant Shell",
+            82..=96,
+        ));
+}
+
+#[test]
+fn defiant_shell_procs_even_when_attack_windup_is_cancelled_mid_swing() {
+    // Lina (0.75s base attack point, ~0.62s at 121 AS) begins an attack on Pudge with Defiant
+    // Shell and cancels 450ms later (after the swing starts, before the attack point): Lina's
+    // attack never launches (0 damage to Pudge), yet Defiant Shell already procced on windup
+    // start (~46..=51 counter-damage and CD running) in both engines.
+    let (mut s, [pudge, lina]) = arena_facing([
+        Seat::rad(Hero::PUDGE)
+            .neutral(2, "item_defiant_shell", None)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .east(120)
+            .item(Item::HEART)
+            .held()
+            .no_auto_attack(),
+    ]);
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(lina).attack(pudge);
+    s.advance(450.ms());
+    s.hero(lina).stop();
+    s.advance(400.ms());
+    // Lina's cancelled windup dealt 0 damage to Pudge.
+    s.observe_damage_since(m, pudge).total().assert_eq(0);
+    // Defiant Shell already counter-attacked on windup start and started its 4s CD.
+    s.observe_damage_since(m, lina)
+        .total()
+        .assert_in(Interval::data(
+            "Defiant Shell counter-attack on cancelled windup",
+            45..=52,
+        ));
+    s.observe(pudge)
+        .item("item_defiant_shell")
+        .cooldown
+        .assert_in(Interval::data(
+            "4s CD running after cancelled windup",
+            2.8.s()..=3.6.s(),
+        ));
+}

@@ -5,6 +5,7 @@
 //! Silence/Root allow, mid-TP Scroll channel behavior, and exact hit-list marking / kill+assist
 //! gold / auto-renewal / Dormant Curio scaling / Tier 1 Madstone crafting in `legacy_non_vscript`.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;

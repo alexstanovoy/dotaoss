@@ -171,3 +171,110 @@ fn chipped_vest_return_damage_blocked_by_damage_block() {
         .by_item("item_chipped_vest")
         .assert_eq(0);
 }
+
+/// Live Dota 7.42a (`build 7029`): Debuff Immunity (Black King Bar) on the attacker blocks
+/// Chipped Vest's physical damage return completely (0 damage returned and Blink Dagger is NOT
+/// placed on its 3s damage lockout), whereas an un-BKB'd attack returns ~33 physical damage.
+#[test]
+fn chipped_vest_bkb_attacker_takes_zero_return_and_keeps_blink_ready() {
+    let (mut s, [lion, lina]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .neutral(
+                1,
+                "item_chipped_vest",
+                Some(item("item_enhancement_quickened")),
+            )
+            .item("item_heart"),
+        Seat::dire(HeroId::LINA)
+            .east(350)
+            .items(["item_black_king_bar", "item_blink"]),
+    ])
+    .passive()
+    .build();
+
+    s.advance(3500.ms());
+    // Control: without BKB, Lina's attack takes ~33 physical return from Chipped Vest.
+    let m0 = s.checkpoint();
+    s.hero(lina).attack(lion).until_hit_on(lion);
+    s.hero(lina).stop();
+    s.advance(200.ms());
+    s.observe_damage_since(m0, lina)
+        .by_item("item_chipped_vest")
+        .assert_in(Interval::data("un-BKB Lina takes ~33 return", 31..=35));
+    s.advance(3500.ms());
+
+    // Probe: with BKB active, Chipped Vest returns 0 damage and Blink stays at 0s CD.
+    s.hero(lina).use_item("item_black_king_bar").until_cast();
+    let m1 = s.checkpoint();
+    s.hero(lina).attack(lion).until_hit_on(lion);
+    s.hero(lina).stop();
+    s.advance(200.ms());
+    s.observe_damage_since(m1, lina)
+        .by_item("item_chipped_vest")
+        .assert_eq(0);
+    s.observe(lina)
+        .item("item_blink")
+        .cooldown
+        .assert_eq(0.ms());
+}
+
+/// Live Dota 7.42a (`build 7029`): Chipped Vest treats Lone Druid's Spirit Bear
+/// (`ConsideredHero = 1`) as a hero (40 damage return, not 20 creep return).
+#[test]
+#[ignore = "pv3 RED: Chipped Vest returns creep damage (20) instead of hero damage (40) to Spirit Bear (ConsideredHero=1): 10 hits live 7029 deal 379/345 (2/2 stability runs, with 50% innate 16-block; real-hero control 34==34), dotaoss 220"]
+fn chipped_vest_returns_hero_damage_to_spirit_bear() {
+    let (mut s, [lion, druid, lina]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .neutral(
+                1,
+                "item_chipped_vest",
+                Some(item("item_enhancement_quickened")),
+            )
+            .items(["item_heart", "item_heart"]),
+        Seat::dire(HeroId::LONE_DRUID).east(260).level(1),
+        Seat::dire(HeroId::LINA).east(350),
+    ])
+    .passive()
+    .build();
+
+    // Control: real hero (L1 Lina, 3.5 armor -> 0.8264) takes 40 hero return (~33 dmg) on 1 hit.
+    let m0 = s.checkpoint();
+    s.hero(lina).attack(lion).until_hit_on(lion);
+    s.hero(lina).stop();
+    s.advance(200.ms());
+    s.observe_damage_since(m0, lina)
+        .by_item("item_chipped_vest")
+        .assert_in(Interval::data(
+            "Control: real hero Lina takes ~33 hero return",
+            31..=35,
+        ));
+    s.hero(lina).at(arena_east(1200)).hold();
+
+    s.hero(druid).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(
+        druid,
+        AbilityId::SPIRIT_BEAR,
+        "npc_dota_lone_druid_bear1",
+        0,
+    );
+    s.unit(bear).at(arena_east(120)).stop();
+    s.hero(druid).at(arena_east(800)).hold();
+    s.advance(200.ms());
+
+    // 10 hits from bare L1 Spirit Bear (110 AS, BAT 1.5 -> 1.3636s/hit -> hit 10 lands at 12.27s,
+    // hit 11 at 13.64s -> 12.8s after first hit guarantees 10 hits with >0.5s clearance both sides).
+    // Bear armor = -1 (mult 1.0566):
+    //   Hero return (40): even with 10/10 innate 16-blocks = 254; expected 5 blocks = 338; max 423.
+    //   Creep return (20): 0 blocks = 211; 5 blocks = 127.
+    let m = s.checkpoint();
+    s.unit(bear).attack(lion).until_hit_on(lion);
+    s.advance(12.8.s());
+    s.unit(bear).stop();
+    s.advance(300.ms());
+    s.observe_damage_since(m, bear)
+        .by_item("item_chipped_vest")
+        .assert_in(Interval::data(
+            "10 hits from Spirit Bear vs Chipped Vest: hero 40 return -> 250..=430 (vs creep 20 return <= 220)",
+            250..=430,
+        ));
+}

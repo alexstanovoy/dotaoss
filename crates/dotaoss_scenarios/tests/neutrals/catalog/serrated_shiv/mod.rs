@@ -157,3 +157,98 @@ fn serrated_shiv_proc_damage_is_reported_as_attack_damage() {
         .by_item("item_serrated_shiv")
         .assert_eq(0);
 }
+
+#[test]
+fn serrated_shiv_octarine_core_reduces_proc_cooldown() {
+    // Octarine Core (-25% CDR): reduces Serrated Shiv's 1.5s proc cooldown to 1.125s!
+    let (mut s, [sven, front]) = arena_facing([
+        Seat::rad(Hero::SVEN)
+            .item("item_octarine_core")
+            .item("item_hyperstone")
+            .neutral(3, "item_serrated_shiv", None)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::WINDRUNNER)
+            .east(120)
+            .level(7)
+            .learn(Ab::WINDRUN, 4)
+            .items([Item::HEART; 3])
+            .held()
+            .no_auto_attack(),
+    ]);
+    s.advance(100.ms());
+    s.hero(front)
+        .cast(Ab::WINDRUN)
+        .until_effect(front, Ef::WINDRUN);
+
+    let m = s.checkpoint();
+    s.hero(sven).attack(front);
+    s.wait_for_damage_on(sven, front, 8.s());
+    s.hero(sven).stop();
+    s.advance(100.ms());
+    s.observe(sven)
+        .item("item_serrated_shiv")
+        .cooldown
+        .assert_in(Interval::data(
+            "Octarine 25% CDR on 1.5s Shiv CD -> ~1.0s at +0.1s read",
+            0.85.s()..=1.15.s(),
+        ));
+    s.observe_damage_since(m, front)
+        .total()
+        .assert_in(Interval::data(
+            "Control: Shiv proc hit on Windrun target",
+            250..=360,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Battle Fury cleave omits Serrated Shiv's 10% current-HP physical attack \
+            bonus: live Dota 7029 cleaves 220 onto back Lina, dotaoss cleaves only 57"]
+fn serrated_shiv_current_hp_bonus_cleaves_with_battle_fury() {
+    // Live Dota 7029: Serrated Shiv's 10% current-HP physical bonus is part of the attack damage
+    // that Battle Fury cleaves (60% hero cleave deals ~220 onto back Lina, not ~57 from base attack alone).
+    let (mut s, [sven, front, back]) = arena_facing([
+        Seat::rad(Hero::SVEN)
+            .item("item_bfury")
+            .item("item_hyperstone")
+            .neutral(3, "item_serrated_shiv", None)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::WINDRUNNER)
+            .east(120)
+            .level(7)
+            .learn(Ab::WINDRUN, 4)
+            .items([Item::HEART; 3])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .east(260)
+            .items([Item::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ]);
+    s.advance(100.ms());
+    s.hero(front)
+        .cast(Ab::WINDRUN)
+        .until_effect(front, Ef::WINDRUN);
+
+    let m = s.checkpoint();
+    s.hero(sven).attack(front);
+    s.wait_for_damage_on(sven, front, 8.s());
+    s.hero(sven).stop();
+    s.advance(100.ms());
+    // Control (equal in both engines): front Windrunner takes full Shiv proc (~332..334).
+    s.observe_damage_since(m, front)
+        .total()
+        .assert_in(Interval::data(
+            "Control: Shiv proc hit on Windrun target",
+            310..=355,
+        ));
+    // Live Dota 7029: BFury 60% hero cleave copies base attack + Shiv 10% current-HP bonus = ~220!
+    s.observe_damage_since(m, back)
+        .by_item("item_bfury")
+        .assert_in(Interval::data(
+            "BFury 60% cleave includes Shiv 10% current-HP bonus (~220)",
+            205..=235,
+        ));
+}

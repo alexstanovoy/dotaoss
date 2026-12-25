@@ -161,3 +161,79 @@ fn enhancement_mystical_all_three_tiers_mana_regen_magic_resist_and_l3_15pct_man
             585..=587,
         ));
 }
+
+#[test]
+fn enhancement_mystical_l3_manta_illusion_does_not_inherit_magic_resistance() {
+    // Live Dota 7029: L1 Lina (28 INT) + Manta (+10 INT) = 38 INT -> base MR = 29.75% (0.7025x).
+    // Both carriers wear the same Tier 3 artifact (`item_idol_of_screeauk`) + Manta + 2x Heart.
+    // Crystal Nova R4 (260 Magic, 425 AoE) hits hero and Manta illusions cleanly via point cast:
+    //   - Bare hero: 260 * 0.7025 = 182.65 -> 183.
+    //   - Mystical L3 hero (+15% MR -> 40.29% MR): 260 * 0.597125 = 155.25 -> 156.
+    //   - Manta illusions (300% incoming for ranged) do NOT inherit Mystical L3 +15% MR:
+    //     both bare and Mystical L3 illusions have 29.75% MR and take 547.95 -> 548.
+    let (mut s, [bare, myst, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(1)
+            .items([ItemId::MANTA, ItemId::HEART, ItemId::HEART])
+            .neutral(3, "item_idol_of_screeauk", None),
+        Seat::rad(HeroId::LINA)
+            .offset(0, 600)
+            .level(1)
+            .items([ItemId::MANTA, ItemId::HEART, ItemId::HEART])
+            .neutral(
+                3,
+                "item_idol_of_screeauk",
+                Some(item("item_enhancement_mystical")),
+            ),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .offset(300, 300)
+            .level(7)
+            .learn(Ab::CRYSTAL_NOVA, 4)
+            .item(ItemId::ENERGY_BOOSTER),
+    ])
+    .passive()
+    .build();
+
+    // Spawn bare Manta illusions first so illusion indexing is unambiguous, then hit bare + illusion.
+    s.hero(bare).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let ill_bare = s.illusion(bare, 0);
+    let m0 = s.checkpoint();
+    s.hero(foe)
+        .cast_on(Ab::CRYSTAL_NOVA, dotaoss_testkit::arena_east(0))
+        .until_cast();
+    s.observe_damage_since(m0, bare)
+        .by_ability(Ab::CRYSTAL_NOVA)
+        .assert_in(Interval::data(
+            "Bare L1 Lina + Manta hero vs Crystal Nova R4: 182.7",
+            182..=184,
+        ));
+    s.observe_damage_since(m0, ill_bare)
+        .by_ability(Ab::CRYSTAL_NOVA)
+        .assert_in(Interval::data(
+            "Bare Manta illusion vs Crystal Nova R4: 548.0",
+            546..=550,
+        ));
+
+    // Spawn Mystical L3 Manta illusions and hit Mystical hero + illusion.
+    s.hero(myst).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let ill_myst = s.illusion(myst, 0);
+    s.hero(foe).refresh();
+    let m1 = s.checkpoint();
+    s.hero(foe)
+        .cast_on(Ab::CRYSTAL_NOVA, dotaoss_testkit::arena_offset(0, 600))
+        .until_cast();
+    s.observe_damage_since(m1, myst)
+        .by_ability(Ab::CRYSTAL_NOVA)
+        .assert_in(Interval::data(
+            "Mystical L3 hero (+15% MR) vs Crystal Nova R4: 155.3",
+            154..=157,
+        ));
+    s.observe_damage_since(m1, ill_myst)
+        .by_ability(Ab::CRYSTAL_NOVA)
+        .assert_in(Interval::data(
+            "Mystical L3 Manta illusion does not inherit +15% MR: 548.0",
+            546..=550,
+        ));
+}

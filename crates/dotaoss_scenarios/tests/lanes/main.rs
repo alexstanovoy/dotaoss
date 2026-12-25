@@ -4,4 +4,5 @@
 
 mod creeps_and_waves;
 mod glyph_and_scan;
+mod ranged_super;
 mod structures_and_fountain;

@@ -9,7 +9,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::HeroId;
-use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, item};
 
 use dotaoss_scenarios::helpers::fx;
 
@@ -68,4 +68,45 @@ fn enhancement_quickened_all_three_tiers_ms_mana_boots_stack_and_manta_illusions
     s.advance(300.ms());
     let ill0 = s.illusion(lv3, 0);
     s.observe(ill0).max_mana.assert_eq(611);
+}
+
+#[test]
+fn enhancement_quickened_tier3_grants_15_pct_evasion_to_holder_and_illusions() {
+    // Live Dota 7029: Tier 3 Quickened (Lv3) grants +15% evasion on both the hero and Manta
+    // illusions, whereas Tier 1 (Lv1) and Tier 2 (Lv2) grant 0% evasion.
+    let (mut s, [lv2, lv3, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER).neutral(
+            2,
+            "item_spellslinger",
+            Some(item("item_enhancement_quickened")),
+        ),
+        Seat::rad(HeroId::EARTHSHAKER)
+            .offset(0, 200)
+            .item("item_manta")
+            .neutral(
+                3,
+                "item_vile_phial",
+                Some(item("item_enhancement_quickened")),
+            ),
+        Seat::dire(HeroId::LINA).east(1000),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+
+    assert_eq!(s.view(lv2).evasion, dotaoss_proto::Fixed::ZERO);
+    let expected = dotaoss_proto::fixed!(0.15);
+    let tol = dotaoss_proto::fixed!(0.002);
+    let evasion_bounds = Interval::data(
+        "T3 Quickened grants 15% evasion",
+        (expected - tol)..=(expected + tol),
+    );
+    evasion_bounds.assert_contains(s.view(lv3).evasion, "T3 Quickened hero evasion");
+    s.hero(lv3).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill0 = s.illusion(lv3, 0);
+    evasion_bounds.assert_contains(
+        s.unit_view(ill0).evasion,
+        "T3 Quickened Manta illusion evasion",
+    );
 }

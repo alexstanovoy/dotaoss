@@ -173,3 +173,57 @@ fn spellslinger_restores_20pct_of_the_kaya_and_sange_reduced_mana_cost() {
         572..=572,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Basic Dispel does not halt Spellslinger pending mana restoration (live Dota 7029 act dispelled mana=522 matching ctrl 523, dotaoss SOFT 552 matching undispelled 552)"]
+fn spellslinger_mana_restoration_stops_after_basic_dispel() {
+    // L6 Lina with R1 Laguna Blade (200 mana -> 20% = 40 mana restore over 8s).
+    let (mut s, [ctrl, undispelled, dispelled, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).level(6).learn(Ab::LAGUNA_BLADE, 1),
+        Seat::rad(HeroId::LINA)
+            .offset(0, 150)
+            .level(6)
+            .learn(Ab::LAGUNA_BLADE, 1)
+            .neutral(2, "item_spellslinger", Some(item("item_enhancement_alert"))),
+        Seat::rad(HeroId::LINA)
+            .offset(0, 300)
+            .level(6)
+            .learn(Ab::LAGUNA_BLADE, 1)
+            .neutral(2, "item_spellslinger", Some(item("item_enhancement_alert"))),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .level(14)
+            .items([ItemId::HEART; 3]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(ctrl).cast_on(Ab::LAGUNA_BLADE, foe);
+    s.hero(undispelled).cast_on(Ab::LAGUNA_BLADE, foe);
+    s.hero(dispelled)
+        .cast_on(Ab::LAGUNA_BLADE, foe)
+        .until_cast();
+    s.advance(500.ms());
+
+    // Enemy Basic Dispel on `dispelled` removes modifier_spellslinger_restore before pulse 1.
+    s.basic_dispel_buffs_on(foe, dispelled);
+    s.advance(8.5.s());
+
+    // L6 Lina (INT 47 -> max_mana 639, mana_regen ~3.55/s): R1 Laguna Blade costs 150 mana
+    // (639 - 150 = 489), + ~9.0s * 3.55 ~= +32 regen -> ~522..524 bare, ~552..553 with Spellslinger (+30).
+    // Control: bare ctrl ends at ~522..524 mana; undispelled Spellslinger ends at ~552..553 (+30).
+    s.observe(ctrl).mana.assert_in(Interval::data(
+        "control: bare Lina mana after 9.0s (~522..524)",
+        520..=526,
+    ));
+    s.observe(undispelled).mana.assert_in(Interval::data(
+        "control: undispelled Spellslinger restores 20% of 150 = +30 (~552..553)",
+        550..=556,
+    ));
+    // Subject: basic-dispelled Spellslinger restores 0 mana (matches bare ctrl ~522..524).
+    s.observe(dispelled).mana.assert_in(Interval::data(
+        "basic-dispelled Spellslinger restores 0 mana (~522..524)",
+        520..=526,
+    ));
+}

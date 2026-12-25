@@ -191,3 +191,140 @@ fn divine_regalia_manta_illusion_inherits_outgoing_damage() {
             34..=38,
         ));
 }
+
+/// On carrier death, breaking Divine Regalia ALSO disables its paired Tier 4 enchantment
+/// (`item_enhancement_fleetfooted`, `+115` MS), whereas a control hero with another Tier 4
+/// artifact (`item_heavy_blade`) keeps its enchantment after death.
+#[test]
+fn divine_regalia_death_also_disables_paired_enchantment() {
+    // Anti-Mage L1: bare MS = 315; with Fleetfooted (+115) = 430.
+    let (mut s, [am_reg, am_ctrl, _foe]) = arena_passive([
+        Seat::rad(Hero::ANTIMAGE).neutral(
+            4,
+            "item_divine_regalia",
+            Some(dotaoss_testkit::item("item_enhancement_fleetfooted")),
+        ),
+        Seat::rad(Hero::ANTIMAGE).offset(0, 180).neutral(
+            4,
+            "item_heavy_blade",
+            Some(dotaoss_testkit::item("item_enhancement_fleetfooted")),
+        ),
+        Seat::dire(Hero::LINA).east(600),
+    ]);
+
+    // Control before death: both heroes have 430 MS (315 + 115 Fleetfooted).
+    s.observe(am_reg).move_speed.assert_eq(Fixed::from_int(430));
+    s.observe(am_ctrl)
+        .move_speed
+        .assert_eq(Fixed::from_int(430));
+
+    // Real death & respawn for both: Heavy Blade keeps Fleetfooted (430), broken Regalia loses it (315).
+    s.hero(am_reg).suicide();
+    s.hero(am_ctrl).suicide();
+    s.advance(200.ms());
+    s.hero(am_reg).respawn();
+    s.hero(am_ctrl).respawn();
+    s.advance(100.ms());
+    s.observe(am_ctrl)
+        .move_speed
+        .assert_eq(Fixed::from_int(430));
+    s.observe(am_reg).move_speed.assert_eq(Fixed::from_int(315));
+}
+
+/// Wraith King Reincarnation preserves Divine Regalia intact (+25% outgoing damage after rising).
+#[test]
+fn divine_regalia_survives_wraith_king_reincarnation() {
+    let (mut s, [wk, foe]) = arena_facing([
+        Seat::rad(Hero::WRAITH_KING)
+            .level(18)
+            .skills(&[(Ab::WRAITHFIRE_BLAST, 4), (Ab::REINCARNATION, 3)])
+            .neutral(4, "item_divine_regalia", None)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .east(250)
+            .level(1)
+            .items(["item_heart", "item_heart"])
+            .item("item_dagon_5")
+            .held()
+            .no_auto_attack(),
+    ]);
+
+    // Control before Reincarnation: R4 Wraithfire Blast impact with +25% Regalia = 123 (bare would be ~98).
+    let m_pre = s.checkpoint();
+    s.hero(wk)
+        .cast_on(Ab::WRAITHFIRE_BLAST, foe)
+        .until_hit_on(foe);
+    s.advance(100.ms());
+    s.observe_damage_since(m_pre, foe)
+        .by_ability(Ab::WRAITHFIRE_BLAST)
+        .assert_in(Interval::data(
+            "Control: pre-Reincarnation Wraithfire Blast impact with Regalia (+25% -> 123)",
+            120..=126,
+        ));
+
+    // Trigger Wraith King Reincarnation via enemy Dagon 5 kill.
+    s.hero(wk).set_vitals(Some(10), None);
+    s.hero(foe).use_item_on("item_dagon_5", wk).until_cast();
+    s.advance(4.2.s()); // 3.0s reincarnation + margin
+    s.observe(wk).alive.assert_true();
+
+    // After Reincarnation, Divine Regalia remains intact (still 123, not bare 98).
+    s.hero(wk).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    let m = s.checkpoint();
+    s.hero(wk)
+        .cast_on(Ab::WRAITHFIRE_BLAST, foe)
+        .until_hit_on(foe);
+    s.advance(100.ms());
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::WRAITHFIRE_BLAST)
+        .assert_in(Interval::data(
+            "Divine Regalia intact after Wraith King Reincarnation (+25% Wraithfire Blast impact = 123)",
+            120..=126,
+        ));
+}
+
+/// Killing Arc Warden's Tempest Double does NOT break the main hero's Divine Regalia.
+#[test]
+fn divine_regalia_tempest_double_death_does_not_break_main_regalia() {
+    let (mut s, [arc, foe]) = arena_facing([
+        Seat::rad(Hero::ARC_WARDEN)
+            .level(6)
+            .skills(&[(Ab::FLUX, 1), (Ab::TEMPEST_DOUBLE, 1)])
+            .item("item_dagon")
+            .neutral(4, "item_divine_regalia", None)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .east(300)
+            .level(1)
+            .items(["item_heart", "item_heart"])
+            .item("item_dagon_5")
+            .held()
+            .no_auto_attack(),
+    ]);
+
+    s.hero(arc)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(120))
+        .until_cast();
+    s.advance(200.ms());
+    let dbl = s.summoned(arc, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.unit(dbl).set_vitals(Some(10), None);
+    s.hero(foe).use_item_on("item_dagon_5", dbl).until_cast();
+    s.advance(200.ms());
+    // Control: Tempest Double died.
+    s.observe(dbl).alive.assert_false();
+    s.observe(arc).alive.assert_true();
+
+    // Main Arc Warden's Dagon 1 (400 raw * 0.715 MR = 286 bare; +25% Regalia = 357.5) keeps +25%!
+    let m = s.checkpoint();
+    s.hero(arc).use_item_on("item_dagon", foe).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m, foe)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Main Arc Warden keeps Divine Regalia +25% after Tempest Double dies (358)",
+            352..=364,
+        ));
+}

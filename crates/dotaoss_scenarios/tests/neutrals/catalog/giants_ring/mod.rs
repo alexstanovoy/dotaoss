@@ -151,3 +151,102 @@ fn giants_ring_trample_tick_keeps_the_half_point_of_odd_strength() {
             40..=40,
         ));
 }
+
+#[test]
+fn giants_ring_trample_damages_debuff_immune_enemy_with_reduced_magic_damage() {
+    // Live Dota 7029: Giant's Ring trample hits a BKB enemy with reduced magic damage
+    // (105 STR -> 52.5 * 0.72625 * 0.40 = 15.25 -> 16 per 0.5 s tick = 64 over 2.0 s).
+    let (mut s, [_pudge, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_heart")
+            .item("item_heart")
+            .neutral(
+                4,
+                "item_giants_ring",
+                Some(item("item_enhancement_fleetfooted")),
+            ),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(600)
+            .item("item_heart")
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+
+    // Control: non-BKB Lion at 60 u takes 4 ticks (~156 total).
+    s.hero(foe).at(arena_east(60));
+    let m_ctrl = s.checkpoint();
+    s.advance(2.s());
+    s.observe_damage_since(m_ctrl, foe)
+        .by_item("item_giants_ring")
+        .assert_in(Interval::data(
+            "Control: non-BKB 105 STR trample (4 ticks)",
+            152..=156,
+        ));
+
+    // Under BKB (+60% MR): live deals 16 per tick = 64 over 2.0 s!
+    s.hero(foe)
+        .set_pools(100, 100)
+        .use_item("item_black_king_bar")
+        .until_cast();
+    let m_bkb = s.checkpoint();
+    s.advance(2.s());
+    s.observe_damage_since(m_bkb, foe)
+        .by_item("item_giants_ring")
+        .assert_in(Interval::data(
+            "Giant's Ring trample vs BKB: 4 ticks of ceil(52.5 * 0.72625 * 0.40 = 15.25) = 64",
+            60..=64,
+        ));
+}
+
+#[test]
+fn giants_ring_trample_continues_while_carrier_is_cycloned_and_scales_with_kaya() {
+    // Live Dota 7029: Giant's Ring continues dealing trample damage while the carrier is in
+    // Eul's Cyclone, and scales with Kaya (+6% spell amp: 105 STR -> 52.5 * 1.06 * 0.72625 = 40.4 -> 41/tick).
+    let (mut s, [_pudge, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_heart")
+            .item("item_heart")
+            .item("item_kaya")
+            .neutral(
+                4,
+                "item_giants_ring",
+                Some(item("item_enhancement_fleetfooted")),
+            ),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(600)
+            .item("item_heart")
+            .item("item_heart")
+            .item("item_cyclone"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(foe).at(arena_east(60));
+    // Control: grounded Pudge + Kaya deals 4 ticks of 41 = 164 over 2.0 s.
+    let m_kaya = s.checkpoint();
+    s.advance(2.s());
+    s.observe_damage_since(m_kaya, foe)
+        .by_item("item_giants_ring")
+        .assert_in(Interval::data(
+            "Control: Kaya +6% trample (4 * 41 = 164)",
+            160..=164,
+        ));
+
+    // Cyclone Pudge for 2.5 s -> trample STILL ticks during Cyclone!
+    s.hero(foe).use_item_on("item_cyclone", _pudge).until_cast();
+    let m_cyc = s.checkpoint();
+    s.advance(2.s());
+    s.observe_damage_since(m_cyc, foe)
+        .by_item("item_giants_ring")
+        .assert_in(Interval::data(
+            "Giant's Ring trample continues during Eul's Cyclone (4 * 41 = 164)",
+            160..=164,
+        ));
+}

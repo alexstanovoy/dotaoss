@@ -101,3 +101,35 @@ fn enchanters_bauble_manta_illusion_inherits_amplified_enchantment_stats() {
     let ill = s.illusion(lion, 0);
     s.observe(ill).max_mana.assert_eq(643);
 }
+
+#[test]
+#[ignore = "pv3 RED: Enchanter's Bauble integer-truncates Nimble +8% MS * 1.10 to 8% instead of \
+            8.8%: Lion MS live 315.52, Rust 313.20"]
+fn enchanters_bauble_nimble_keeps_fractional_move_speed_percent() {
+    // Live Dota 7029: Tier 3 Enchanter's Bauble (+10%) with Tier 3 Nimble (+8% MS -> +8.8% MS)
+    // raises Lion's 290 base MS to 290 * 1.088 = 315.52 MS (not integer-truncated 8% -> 313.2 MS).
+    let (s, [ctrl, bauble]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).at(ARENA_WEST).neutral(
+            3,
+            "item_dandelion_amulet",
+            Some(item("item_enhancement_nimble")),
+        ),
+        Seat::rad(HeroId::LION).level(1).east(200).neutral(
+            3,
+            "item_enchanters_bauble",
+            Some(item("item_enhancement_nimble")),
+        ),
+    ])
+    .passive()
+    .build();
+    // Control: Nimble T3 (+8% MS) without Bauble gives 290 * 1.08 = 313.2 MS in both engines.
+    s.observe(ctrl).move_speed.assert_in(Interval::data(
+        "Control: 290 * 1.08 = 313.2 MS",
+        Fixed::from_ratio(3131, 10)..=Fixed::from_ratio(3133, 10),
+    ));
+    // With Enchanter's Bauble (+10% on 8% -> 8.8%): 290 * 1.088 = 315.52 MS.
+    s.observe(bauble).move_speed.assert_in(Interval::data(
+        "290 * 1.088 = 315.52 MS",
+        Fixed::from_ratio(3154, 10)..=Fixed::from_ratio(3157, 10),
+    ));
+}

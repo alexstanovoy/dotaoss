@@ -204,3 +204,144 @@ fn safety_bubble_barrier_all_types_recharge_timer_reset_self_damage_controls_dea
     s.advance(100.ms());
     s.observe_damage_since(m_resp, abaddon).total().assert_eq(0);
 }
+
+#[test]
+#[ignore = "pv3 RED: Safety Bubble does not reset its 8s recharge timer when absorbing enemy lane creep damage (live: leaked damage=55..69; dotaoss: 0)"]
+fn safety_bubble_lane_creep_damage_absorbs_and_resets_eight_second_timer() {
+    // Live Dota 7029: enemy lane creep attacks are absorbed by Safety Bubble AND reset its 8.0s
+    // recharge timer, just like enemy hero damage.
+    // Control: lane creep hit is fully absorbed (0 HP damage); waiting 8.5s with no hits refills
+    // the 125 barrier completely.
+    let (mut s, [abaddon, bane]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(1)
+            .item(ItemId::HEART)
+            .neutral(2, "item_safety_bubble", None),
+        Seat::dire(HeroId::BANE)
+            .level(1)
+            .east(350)
+            .learn(Ab::BRAIN_SAP, 1),
+    ])
+    .passive()
+    .build();
+
+    // Hit with Brain Sap (90 Pure -> 35 shield left), wait 5.0s, let a Dire melee creep hit once
+    // (absorbed by remaining 35 shield -> resets 8s timer!), wait 5.0s (10s since Brain Sap, only
+    // 5s since creep hit -> NOT recharged!), then Brain Sap breaks residual ~15..35 shield and leaks ~56 HP!
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, abaddon).until_cast();
+    s.advance(5.0.s());
+    let creep = s.spawn_demo_melee_creep(abaddon, dotaoss_proto::Team::Dire, arena_east(110));
+    let m_cr = s.checkpoint();
+    s.unit(creep).attack(abaddon).until_launched().hold();
+    s.advance(400.ms());
+    s.observe_damage_since(m_cr, abaddon).total().assert_eq(0);
+    s.hero(abaddon).destroy(creep);
+
+    s.advance(5.0.s());
+    s.hero(bane).refresh_hero(true, true);
+    let m_after_cr = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, abaddon).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_after_cr, abaddon)
+        .total()
+        .assert_in(Interval::data(
+            "Creep hit reset 8s timer -> Brain Sap leaks ~56..85 HP (dotaoss 0)",
+            50..=90,
+        ));
+}
+
+#[test]
+fn safety_bubble_hp_removal_does_not_reset_eight_second_timer() {
+    // Live Dota 7029: HP-removal damage (Necrophos Heartstopper Aura) bypasses Safety Bubble
+    // without depleting it and does NOT reset its 8.0s recharge timer.
+    // Control: Heartstopper Aura actively drains Abaddon's HP throughout the 8.5s window.
+    let (mut s, [abaddon, bane, _necro]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(1)
+            .item("item_vitality_booster")
+            .item("item_vitality_booster")
+            .neutral(2, "item_safety_bubble", None),
+        Seat::dire(HeroId::BANE)
+            .level(1)
+            .east(350)
+            .learn(Ab::BRAIN_SAP, 1),
+        Seat::dire(HeroId::NECROPHOS)
+            .level(10)
+            .east(-220)
+            .learn(Ab::HEARTSTOPPER_AURA, 4),
+    ])
+    .passive()
+    .build();
+
+    // Deplete 90 of 125 shield with Brain Sap (35 left), then stand inside Heartstopper Aura for 8.5s.
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, abaddon).until_cast();
+    let hp_before_hs = s.observe(abaddon).hp;
+    s.advance(8.5.s());
+    // Control: Heartstopper Aura lowered HP via HP-removal during the 8.5s window.
+    (s.observe(abaddon).hp - hp_before_hs).assert_in(Interval::data(
+        "Control: Heartstopper Aura HP-removal lowered HP over 8.5s",
+        -250..=-40,
+    ));
+
+    // Subject: Safety Bubble still recharged to full 125 despite Heartstopper Aura -> Brain Sap deals 0!
+    s.hero(bane).refresh_hero(true, true);
+    let m_hp = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, abaddon).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_hp, abaddon)
+        .by_ability(Ab::BRAIN_SAP)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Dying with a depleted Safety Bubble deletes its state so respawning refills the 125 barrier immediately before 8s (live: Brain Sap dmg=90; dotaoss: 0)"]
+fn safety_bubble_does_not_recharge_early_upon_respawn() {
+    // Live Dota 7029: dying with a depleted (0) Safety Bubble and respawning before 8.0s have
+    // elapsed does NOT reset/refill the barrier early — Bane's 90 Pure Brain Sap immediately after
+    // respawn deals full 90 HP damage (whereas waiting 8.5s refills the 125 barrier and absorbs it).
+    let (mut s, [abaddon, bane]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(1)
+            .neutral(2, "item_safety_bubble", None),
+        Seat::dire(HeroId::BANE)
+            .level(1)
+            .east(350)
+            .learn(Ab::BRAIN_SAP, 1),
+    ])
+    .passive()
+    .build();
+
+    // Break Safety Bubble completely and kill Abaddon (2x 90 Pure = 180 > 125 + 20 HP).
+    s.set_hp(abaddon, 20);
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, abaddon).until_cast();
+    s.hero(bane).refresh_hero(true, true);
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, abaddon).until_cast();
+    s.advance(200.ms());
+    s.observe(abaddon).alive.assert_false();
+
+    // Immediately respawn Abaddon (do NOT wait 8s!), clear fountain invulnerability via a tiny
+    // move step, move back to Bane, and hit with 90 Pure -> takes full 90 HP (barrier still empty!).
+    s.hero(abaddon).respawn();
+    s.advance(200.ms());
+    s.hero(abaddon).at(arena_east(0)).move_to(arena_east(40));
+    s.advance(300.ms());
+    s.hero(abaddon).hold();
+    s.advance(100.ms());
+    s.hero(bane).refresh_hero(true, true);
+    let m_resp = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, abaddon).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_resp, abaddon)
+        .by_ability(Ab::BRAIN_SAP)
+        .assert_eq(90);
+
+    // Control: after waiting 8.5s undisturbed, Safety Bubble refills to 125 and absorbs 90 Pure.
+    s.advance(8.5.s());
+    s.hero(bane).refresh_hero(true, true);
+    let m_refill = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, abaddon).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_refill, abaddon)
+        .by_ability(Ab::BRAIN_SAP)
+        .assert_eq(0);
+}

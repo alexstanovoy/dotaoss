@@ -4,7 +4,6 @@
 //! KV (`items.txt` / `neutral_items.txt`): Tier 1 (`0:00`, craft cost `6` Madstone, `pool_d`),
 //! `IMMEDIATE | NO_TARGET`, `40` mana, `40 s` CD, `movespeed_pct = 10`, `buff_radius = 1000`
 //! (NOT widened by AoE bonus), `buff_duration = 8`.
-
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId, ControlKind, HeroId, Target, Team};
@@ -182,4 +181,42 @@ fn kobold_cup_ordered_mid_tp_scroll_does_not_cancel_tp() {
             "held order fires as the TP lands, 0.6..=1.0 s before this read (live 39.2)",
             39.0.s()..=39.4.s(),
         ));
+}
+
+#[test]
+fn kobold_cup_affects_bkb_ally_manta_illusions_and_octarine_cdr() {
+    let (mut s, [lion, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .neutral(1, "item_kobold_cup", None)
+            .items(["item_octarine_core", "item_manta"]),
+        Seat::rad(HeroId::LION)
+            .east(300)
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::TIDEHUNTER).east(1500),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lion).use_item("item_manta").until_cast();
+    s.hero(ally).use_item("item_black_king_bar").until_cast();
+    s.advance(300.ms());
+    let illu = s.illusion(lion, 0);
+    s.unit(illu).at(arena_east(120)).hold();
+
+    s.hero(lion).use_neutral().until_cast();
+    s.advance(100.ms());
+    // Octarine Core (-20% CDR) reduces 40s Kobold Cup CD to 32s!
+    s.observe(lion)
+        .item("item_kobold_cup")
+        .cooldown
+        .assert_in(Interval::data(
+            "Octarine Core 32s Kobold Cup CD",
+            31.4.s()..=32.1.s(),
+        ));
+    // BKB'd ally receives +10% MS (290 -> 319); Manta illusion (+10% Manta + +10% Kobold Cup) = 352.64!
+    s.observe(ally).move_speed.assert_eq(fx(319));
+    s.observe(illu).move_speed.assert_in(Interval::data(
+        "Manta illusion + Kobold Cup MS = 352.64",
+        dotaoss_proto::Fixed::from_ratio(3525, 10)..=dotaoss_proto::Fixed::from_ratio(3528, 10),
+    ));
 }

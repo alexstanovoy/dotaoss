@@ -183,3 +183,66 @@ fn vile_phial_counts_manta_illusion_hits_toward_the_poison() {
     s.advance(100.ms());
     s.observe(foe).has_effect(poison_ef).assert_true();
 }
+
+#[test]
+fn vile_phial_heal_reduction_is_suppressed_during_black_king_bar() {
+    // Positive control: without BKB, Vile Phial Toxic Tincture cuts Faerie Fire (85) by 35% to
+    // ~55 HP in both engines.
+    // Under BKB (Debuff Immunity), even when Toxic Tincture is applied during BKB, its heal
+    // reduction is suppressed so Faerie Fire heals the full 85 HP!
+    let poison_ef = effect("modifier_item_vile_phial_poison");
+    let (mut s, [es, foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .item("item_hyperstone")
+            .item("item_hyperstone")
+            .neutral(3, "item_vile_phial", None),
+        Seat::dire(HeroId::LINA)
+            .east(120)
+            .item("item_vitality_booster")
+            .item("item_vitality_booster")
+            .item("item_black_king_bar")
+            .item("item_faerie_fire"),
+    ])
+    .passive()
+    .build();
+
+    // Control without BKB: 4 hits apply poison and cut Faerie Fire to ~55 HP.
+    for _ in 0..4 {
+        s.hero(es).attack(foe).until_hit();
+        s.hero(es).hold();
+    }
+    s.advance(100.ms());
+    s.observe(foe).has_effect(poison_ef).assert_true();
+    s.hero(foe).set_vitals(Some(400), None);
+    s.advance(100.ms());
+    let h0 = s.observe(foe).hp;
+    s.hero(foe).use_item("item_faerie_fire").until_cast();
+    s.advance(100.ms());
+    (s.observe(foe).hp - h0).assert_in(Interval::data(
+        "Control without BKB: 85 * 0.65 = 55.25",
+        52..=58,
+    ));
+
+    // Give fresh Faerie Fire, activate BKB, re-apply 4 hits -> poison is present, yet BKB suppresses
+    // its heal reduction so Faerie Fire heals full ~85 HP!
+    s.hero(foe)
+        .item("item_faerie_fire")
+        .refresh_hero(true, true);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    for _ in 0..4 {
+        s.hero(es).attack(foe).until_hit();
+        s.hero(es).hold();
+    }
+    s.advance(100.ms());
+    s.observe(foe).has_effect(poison_ef).assert_true();
+    s.hero(foe).set_vitals(Some(400), None);
+    s.advance(100.ms());
+    let h1 = s.observe(foe).hp;
+    s.hero(foe).use_item("item_faerie_fire").until_cast();
+    s.advance(100.ms());
+    (s.observe(foe).hp - h1).assert_in(Interval::data(
+        "Under BKB, Vile Phial heal reduction is suppressed: full 85 HP",
+        83..=88,
+    ));
+}

@@ -194,3 +194,57 @@ fn polliwog_charm_blocked_by_mute() {
         .try_use_item_on("item_polliwog_charm", caster)
         .expect_any_rejected();
 }
+
+#[test]
+fn polliwog_charm_persists_through_hero_damage_and_targets_allied_creep() {
+    // Polliwog Charm (`item_polliwog_charm`): Ribbit buff (+8 HP regen, +10% water MS for 14s)
+    // does NOT break on hero damage (unlike Healing Salve) and can target allied creeps
+    // (`DOTA_UNIT_TARGET_BASIC`).
+    let (mut s, [caster, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).neutral(
+            1,
+            "item_polliwog_charm",
+            Some(item("item_enhancement_mystical")),
+        ),
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .east(200)
+            .item("item_vitality_booster"),
+        Seat::dire(HeroId::LION).level(1).east(400),
+    ])
+    .passive()
+    .build();
+
+    s.set_hp(ally, 300);
+    s.advance(100.ms());
+    s.hero(caster)
+        .use_item_on("item_polliwog_charm", ally)
+        .until_cast();
+    s.advance(100.ms());
+    // Hero Pure damage (50) does NOT cancel Polliwog Charm regen!
+    s.hero(foe)
+        .damage_on(ally, 50, dotaoss_proto::DamageKind::Pure);
+    s.advance(100.ms());
+    let hp_after_hit = s.observe(ally).hp;
+    s.advance(3.0.s());
+    // Base Axe regen (~3.0/s) + 8.0/s Polliwog Charm = ~11/s -> ~33 HP over 3.0s!
+    (s.observe(ally).hp - hp_after_hit).assert_in(Interval::data(
+        "Polliwog Charm continues regenerating (+8/s) after hero damage",
+        30..=38,
+    ));
+
+    // Allied lane creep target (`DOTA_UNIT_TARGET_BASIC`) succeeds and puts charm on 35s CD!
+    s.hero(caster).refresh_hero(true, true);
+    let creep = s.spawn_demo_melee_creep(caster, dotaoss_proto::Team::Radiant, arena_east(120));
+    s.unit(creep).hold();
+    s.hero(caster)
+        .use_item_on("item_polliwog_charm", creep)
+        .until_cast();
+    s.observe(caster)
+        .item("item_polliwog_charm")
+        .cooldown
+        .assert_in(Interval::data(
+            "Polliwog Charm 35s CD on allied creep",
+            34.5.s()..=35.0.s(),
+        ));
+}

@@ -127,3 +127,103 @@ fn dandelion_amulet_blocks_300_magic_above_75_threshold_cd_10s_and_ignores_phys_
             363..=365,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Infused Raindrops and Dandelion Amulet both trigger on the same >=75 magic hit in live Dota 7029 (200 magic -> damage_taken=0, Dandelion CD=10.0s), whereas dotaoss stops at the first magic block item (SOFT damage_taken=59, Dandelion CD=0s)"]
+fn dandelion_amulet_stacks_with_infused_raindrop_on_same_magic_hit() {
+    // Carrying BOTH Infused Raindrops (120 block, 75 min_damage) and Dandelion Amulet (300 block,
+    // 75 min_damage): a 200 raw magical hit triggers BOTH items in live Dota 7029 -> 0 damage taken,
+    // Raindrops enters 7s CD, and Dandelion Amulet enters 10s CD.
+    // Control: a 50 raw magical hit (< 75 threshold) triggers NEITHER item (36..37 dmg, both CD 0).
+    let (mut s, [ctrl, defender, caster]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_infused_raindrop")
+            .neutral(
+                3,
+                "item_dandelion_amulet",
+                Some(item("item_enhancement_quickened")),
+            ),
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .east(120)
+            .item("item_infused_raindrop")
+            .neutral(
+                3,
+                "item_dandelion_amulet",
+                Some(item("item_enhancement_quickened")),
+            ),
+        Seat::dire(HeroId::LION).level(1).east(350),
+    ])
+    .passive()
+    .build();
+
+    // Control: 50 raw magical (< 75 min_damage) triggers neither Raindrops nor Dandelion.
+    let m_ctrl = s.checkpoint();
+    s.hero(caster).hit(ctrl, 50, DamageKind::Magical);
+    s.advance(100.ms());
+    s.observe_damage_since(m_ctrl, ctrl)
+        .assert_in(Interval::data(
+            "50 magical (< 75): 50 * 0.72625 = 36.3",
+            36..=37,
+        ));
+    s.observe(ctrl)
+        .item("item_infused_raindrop")
+        .cooldown
+        .assert_eq(0.ms());
+    s.observe(ctrl)
+        .item("item_dandelion_amulet")
+        .cooldown
+        .assert_eq(0.ms());
+
+    // 200 raw magical -> both Raindrops (120) and Dandelion (300) trigger -> 0 damage taken!
+    let m_both = s.checkpoint();
+    s.hero(caster).hit(defender, 200, DamageKind::Magical);
+    s.advance(100.ms());
+    s.observe_damage_since(m_both, defender).assert_eq(0);
+    s.observe(defender)
+        .item("item_infused_raindrop")
+        .cooldown
+        .assert_in(Interval::data(
+            "Raindrops 7s CD on 200 hit",
+            6.5.s()..=7.0.s(),
+        ));
+    s.observe(defender)
+        .item("item_dandelion_amulet")
+        .cooldown
+        .assert_in(Interval::data(
+            "Dandelion 10s CD also triggers on 200 magical hit",
+            9.5.s()..=10.0.s(),
+        ));
+}
+
+#[test]
+fn dandelion_amulet_octarine_core_reduces_cooldown() {
+    let (mut s, [defender, caster]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_octarine_core")
+            .neutral(
+                3,
+                "item_dandelion_amulet",
+                Some(item("item_enhancement_quickened")),
+            ),
+        Seat::dire(HeroId::LION).level(1).east(350),
+    ])
+    .passive()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(caster).hit(defender, 150, DamageKind::Magical);
+    s.advance(100.ms());
+    s.observe_damage_since(m, defender).assert_eq(0);
+    s.observe(defender)
+        .item("item_dandelion_amulet")
+        .cooldown
+        .assert_in(Interval::data(
+            "Octarine Core 20% CDR reduces Dandelion 10s CD to 8.0s",
+            7.7.s()..=8.0.s(),
+        ));
+}

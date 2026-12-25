@@ -233,3 +233,53 @@ fn mana_draught_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
             59.49.s()..=59.61.s(),
         ));
 }
+
+/// Mana Draught survives enemy hero damage fully absorbed by a barrier (Aphotic Shield) and is
+/// dispelled by a Basic enemy dispel (Nullifier).
+#[test]
+fn mana_draught_survives_barrier_absorbed_hit_and_is_dispelled_by_nullifier() {
+    let (mut s, [am, abaddon, foe]) = arena_passive([
+        Seat::rad(Hero::ANTIMAGE).neutral(
+            2,
+            "item_mana_draught",
+            Some(item("item_enhancement_tough")),
+        ),
+        Seat::rad(Hero::ABADDON)
+            .offset(0, 150)
+            .level(7)
+            .learn(Ab::APHOTIC_SHIELD, 4),
+        Seat::dire(Hero::ZEUS)
+            .east(350)
+            .level(1)
+            .learn(Ab::ARC_LIGHTNING, 1)
+            .item("item_nullifier"),
+    ]);
+
+    // 1. Aphotic Shield absorbs R1 Arc Lightning (85 magic < 200 barrier): Mana Draught continues!
+    s.hero(am).set_vitals(None, Some(0));
+    s.hero(abaddon).cast_on(Ab::APHOTIC_SHIELD, am).until_cast();
+    s.hero(am).use_neutral().until_cast();
+    s.advance(1.s());
+    s.hero(foe).cast_on(Ab::ARC_LIGHTNING, am).until_cast();
+    s.advance(5.3.s());
+    s.observe(am).mana.assert_in(Interval::data(
+        "Barrier-absorbed Arc Lightning preserves full Mana Draught (~100)",
+        95..=105,
+    ));
+
+    // 2. Enemy Nullifier applies Basic dispel and removes Mana Draught early!
+    s.hero(am)
+        .refresh_hero(true, true)
+        .set_vitals(None, Some(0));
+    s.advance(100.ms());
+    s.hero(am).use_neutral().until_cast();
+    s.advance(1.s());
+    s.hero(foe)
+        .use_item_on("item_nullifier", am)
+        .until_effect(am, Ef::NULLIFIER_MUTE);
+    s.advance(5.2.s());
+    s.observe(am).mana.assert_in(Interval::data(
+        "Nullifier dispels Mana Draught after ~1s (~18..28 mana, not 100)",
+        14..=32,
+    ));
+}

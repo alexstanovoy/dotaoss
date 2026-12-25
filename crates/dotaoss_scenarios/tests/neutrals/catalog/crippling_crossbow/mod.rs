@@ -7,6 +7,7 @@
 //! Lotus interaction, Mute/Stun/Silence/Root controls, enemy lane creep targets, Tier 2 Madstone
 //! crafting, and the continuous fade of the decaying slow.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;
@@ -318,4 +319,47 @@ fn crippling_crossbow_decaying_slow_fades_continuously_from_impact() {
         .has_effect(Ef::CRIPPLING_CROSSBOW)
         .assert_false();
     s.observe(foe).move_speed.assert_eq(fixed!(280));
+}
+
+#[test]
+fn crippling_crossbow_with_sange_and_yasha_status_resist_and_additive_heal_cut() {
+    // Live Dota 7029: Sange & Yasha (+20% HP regen / heal amp, 16% Status Resistance) +
+    // Crippling Crossbow (-40% heal reduction, 4.0s):
+    // 1. Debuff duration is shortened by 16% status resistance: 4.0 * 0.84 = 3.36s (gone by 3.6s!).
+    // 2. Heal & regen reduction combines ADDITIVELY with S&Y (+20% - 40% = -20% -> 0.80x), NOT
+    //    multiplicatively (1.20 * 0.60 = 0.72x): Mekansm 250 heal yields 200 (not 180)!
+    let (mut s, [lina, foe]) = arena_facing([
+        Seat::rad(Hero::LINA)
+            .neutral(2, "item_crippling_crossbow", None)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::PUDGE)
+            .east(350)
+            .item("item_sange_and_yasha")
+            .item("item_mekansm")
+            .held()
+            .no_auto_attack(),
+    ]);
+    s.advance(100.ms());
+    s.set_hp(foe, 300);
+
+    s.hero(lina)
+        .use_neutral_on(foe)
+        .until_effect(foe, Ef::CRIPPLING_CROSSBOW);
+    // Cast Mekansm (250 heal) while under Crippling Crossbow + Sange & Yasha!
+    // Additive: 250 * (1 + 0.20 - 0.40) = 200 (+ ~1..2 HP regen) -> ~501 HP!
+    // Multiplicative: 250 * 1.20 * 0.60 = 180 -> ~481 HP!
+    s.set_hp(foe, 300);
+    s.hero(foe).use_item("item_mekansm").until_cast();
+    s.advance(150.ms());
+    s.observe(foe).hp.assert_in(Interval::data(
+        "Mekansm 250 * (1 + 0.20 S&Y - 0.40 Crossbow) = 200 from 300 -> 500..=505",
+        498..=507,
+    ));
+
+    // At +3.55s from impact: 3.36s status-resisted debuff has already expired!
+    s.advance(3.45.s());
+    s.observe(foe)
+        .has_effect(Ef::CRIPPLING_CROSSBOW)
+        .assert_false();
 }

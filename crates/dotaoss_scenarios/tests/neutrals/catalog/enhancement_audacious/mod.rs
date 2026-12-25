@@ -127,3 +127,108 @@ fn enhancement_audacious_grants_80_attack_magic_100_as_and_10pct_incoming_amp() 
             465..=615,
         ));
 }
+
+/// Live Dota 7029: Audacious's `+80` bonus magic damage on attacks is folded into the attack hit
+/// itself (`inflictor = attack`, `by_item("item_enhancement_audacious") == 0`), NOT emitted as a
+/// separate item-inflictor damage event.
+#[test]
+#[ignore = "pv3 RED: Audacious +80 bonus magic attack damage reports no item inflictor on live 7029 (act damage_taken.item_enhancement_audacious=0, total=101); dotaoss SOFT reports item_enhancement_audacious=59"]
+fn enhancement_audacious_bonus_magic_damage_fires_as_attack_without_item_inflictor() {
+    let (mut s, [aud_lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).at(ARENA_WEST).neutral(
+            4,
+            "item_fallen_sky",
+            Some(item("item_enhancement_audacious")),
+        ),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(350)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(aud_lion).attack(foe).until_hit_on(foe);
+    s.hero(aud_lion).hold();
+    // Control: total damage includes both physical attack (~43) and +80 magic (~58) = ~98..105.
+    s.observe_damage_since(m, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Audacious single attack total damage (~98..105)",
+            95..=108,
+        ));
+    // Probe: on live Dota 7029, all of it arrives under `attack` with 0 `by_item` damage.
+    s.observe_damage_since(m, foe)
+        .by_item("item_enhancement_audacious")
+        .assert_eq(0);
+}
+
+/// Live Dota 7029:
+/// - Audacious `+10%` incoming damage does NOT amplify HP Removal (Soul Ring sacrifices 170 HP,
+///   NOT 187).
+/// - Manta illusions inherit `+100` attack speed, do NOT deal `+80` attack magic damage.
+/// - BKB reduces Audacious `+80` magic damage by 60% (`80 * 0.726 * 0.4 = 23.2` instead of `58.1`).
+#[test]
+fn enhancement_audacious_soul_ring_hploss_manta_illusion_and_bkb() {
+    let (mut s, [aud_lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_soul_ring")
+            .item("item_manta")
+            .item("item_heart")
+            .neutral(
+                4,
+                "item_fallen_sky",
+                Some(item("item_enhancement_audacious")),
+            ),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(350)
+            .item("item_heart")
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+
+    // 1. Soul Ring sacrifices 170 HP (HPLOSS): NOT amplified by Audacious +10% incoming (not 187)!
+    s.advance(100.ms());
+    let hp_before = s.observe(aud_lion).hp;
+    s.hero(aud_lion).use_item("item_soul_ring").until_cast();
+    (hp_before - s.observe(aud_lion).hp).assert_in(Interval::data(
+        "Soul Ring HPLOSS is 170 (not 187 under Audacious +10% incoming)",
+        166..=172,
+    ));
+
+    // 2. BKB reduces Audacious +80 magic by 60% (~23 instead of ~58 -> total ~70..82 vs ~105..118)!
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(aud_lion).attack(foe).until_hit_on(foe);
+    s.hero(aud_lion).hold();
+    // Lion + Manta (+10 INT) = 58..64 phys * 0.8475 = 49..54 + 23.2 magic = 72..78!
+    s.observe_damage_since(m_bkb, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Audacious attack on BKB foe: 49..54 phys + 23 magic = 71..79",
+            70..=81,
+        ));
+    s.advance(9.2.s());
+
+    // 3. Manta illusion does NOT deal +80 magic damage (ranged illusion deals 28% of 58..64 * 0.8475 = ~14..16)!
+    s.hero(aud_lion).use_item("item_manta").until_cast();
+    s.advance(250.ms());
+    let ill0 = s.illusion(aud_lion, 0);
+    let ill1 = s.illusion(aud_lion, 1);
+    s.unit(ill0).hold();
+    s.unit(ill1).hold();
+    let m_ill = s.checkpoint();
+    s.unit(ill0).attack(foe).until_hit_on(foe);
+    s.unit(ill0).stop();
+    s.observe_damage_since(m_ill, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Audacious Manta illusion deals no +80 magic (~13..18 physical only)",
+            12..=20,
+        ));
+}

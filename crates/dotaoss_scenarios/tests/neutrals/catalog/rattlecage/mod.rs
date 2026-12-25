@@ -301,3 +301,100 @@ fn rattlecage_self_damage_accumulates_toward_threshold() {
             73..=77,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Rattlecage ignores HP Removal from Soul Ring (2x 170 HP removal: live Dota 7029 act damage_taken.item_rattlecage=94, dotaoss SOFT 0)"]
+fn rattlecage_accumulates_hp_removal_from_soul_ring() {
+    let (mut s, [abaddon, lion]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART])
+            .item("item_soul_ring")
+            .neutral(
+                3,
+                "item_rattlecage",
+                Some(item("item_enhancement_mystical")),
+            ),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(350)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: 300 Pure enemy hit triggers 1 Rattlecage bolt (110 / 1.18 = 93.2 on L1 Lion).
+    let m_ctrl = s.checkpoint();
+    s.hero(lion).hit(abaddon, 300, DamageKind::Pure);
+    s.advance(800.ms());
+    s.observe_damage_since(m_ctrl, lion)
+        .by_item("item_rattlecage")
+        .assert_in(Interval::data(
+            "control: 300 Pure triggers 1 bolt (110 / 1.18 = 93.2)",
+            92..=94,
+        ));
+    s.advance(7.5.s());
+
+    // Subject: two Soul Ring sacrifices (2 x 170 = 340 HP removal >= 220) also trigger a bolt.
+    let m_sr = s.checkpoint();
+    s.hero(abaddon).use_item("item_soul_ring").until_cast();
+    s.hero(abaddon).refresh_hero(true, false);
+    s.hero(abaddon).use_item("item_soul_ring").until_cast();
+    s.advance(800.ms());
+    s.observe_damage_since(m_sr, lion)
+        .by_item("item_rattlecage")
+        .assert_in(Interval::data(
+            "340 HP removal from 2x Soul Ring triggers 1 Rattlecage bolt (~93)",
+            92..=94,
+        ));
+}
+
+#[test]
+fn rattlecage_does_not_trigger_on_manta_illusion_damage() {
+    let (mut s, [abaddon, lion]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(10)
+            .items([ItemId::HEART, ItemId::HEART, ItemId::MANTA])
+            .neutral(
+                3,
+                "item_rattlecage",
+                Some(item("item_enhancement_mystical")),
+            ),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(350)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: the real Abaddon taking 300 Pure triggers 1 Rattlecage bolt (~93 Physical on Lion).
+    let m_ctrl = s.checkpoint();
+    s.hero(lion).hit(abaddon, 300, DamageKind::Pure);
+    s.advance(800.ms());
+    s.observe_damage_since(m_ctrl, lion)
+        .by_item("item_rattlecage")
+        .assert_in(Interval::data(
+            "control: real Abaddon triggers 1 bolt (110 / 1.18 = 93.2)",
+            92..=94,
+        ));
+
+    // A Manta illusion of Abaddon taking 300% of 120 = 360 >= 220 does NOT fire Rattlecage.
+    s.hero(abaddon).use_item(ItemId::MANTA).until_cast();
+    s.advance(250.ms());
+    let ill0 = s.illusion(abaddon, 0);
+    let ill1 = s.illusion(abaddon, 1);
+    s.hero(abaddon).at(arena_east(1200)).hold();
+    s.unit(ill1).at(arena_east(1350)).hold();
+    s.advance(100.ms());
+    s.unit(ill0).at(arena_east(100)).hold();
+    s.advance(100.ms());
+    let m_ill = s.checkpoint();
+    s.hero(lion).hit(ill0, 120, DamageKind::Pure);
+    s.advance(800.ms());
+    s.observe_damage_since(m_ill, lion)
+        .by_item("item_rattlecage")
+        .assert_eq(0);
+}

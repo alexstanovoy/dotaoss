@@ -209,3 +209,51 @@ fn gunpowder_gauntlets_aoe_increase_widens_splash_radius() {
             38..=56,
         ));
 }
+
+/// Attacking (denying) a low-HP allied lane creep does NOT proc Gunpowder Gauntlets or spend its
+/// 10s cooldown: the immediately following attack on an enemy still triggers the full splash.
+#[test]
+fn gunpowder_gauntlets_does_not_proc_on_allied_creep_deny() {
+    use dotaoss_proto::Team;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [es, primary, near]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .neutral(2, "item_gunpowder_gauntlets", None),
+        Seat::dire(HeroId::LINA)
+            .east(260)
+            .item(ItemId::VITALITY_BOOSTER),
+        Seat::dire(HeroId::LINA)
+            .east(400) // 140u from primary (inside 250u splash)
+            .item(ItemId::VITALITY_BOOSTER),
+    ])
+    .passive()
+    .build();
+    let ally_creep = s.spawn_demo_melee_creep(es, Team::Radiant, arena_east(100));
+    s.advance(100.ms());
+    s.unit(ally_creep).root_self(15.s()).disarm_self(15.s());
+    s.unit(ally_creep).set_vitals(Some(200), None);
+    s.advance(50.ms());
+
+    // Deny-attack the allied creep: must NOT put Gunpowder Gauntlets on cooldown.
+    s.hero(es).attack(ally_creep).until_hit_on(ally_creep);
+    s.hero(es).stop();
+    s.advance(100.ms());
+    s.observe(es)
+        .item("item_gunpowder_gauntlets")
+        .cooldown
+        .assert_eq(0.s());
+
+    // Control: immediately attacking enemy `primary` still procs full Gunpowder splash onto `near`.
+    let m = s.checkpoint();
+    s.hero(es).attack(primary).until_hit_on(primary);
+    s.hero(es).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m, near)
+        .by_item("item_gunpowder_gauntlets")
+        .assert_in(Interval::data(
+            "Gunpowder Gauntlets still splashes after allied creep deny",
+            40..=55,
+        ));
+}

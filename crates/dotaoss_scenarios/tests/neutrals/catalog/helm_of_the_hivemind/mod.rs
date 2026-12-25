@@ -7,6 +7,7 @@
 //! `bonus_cast_range = 80` (`apply_curio_bonus = 1`, per holder), `hp_loss_pct = 8` (per holder
 //! across BOTH teams!).
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId};
@@ -211,4 +212,107 @@ fn tempest_double_of(s: &mut TestServer, arc: SeatHandle) -> UnitHandle {
     let double = s.summoned(arc, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
     s.advance(400.ms());
     double
+}
+
+#[test]
+#[ignore = "pv3 RED: Helm of the Hivemind drops an assimilated stack when another wearer dies (live act max_hp 470 at 2 stacks; dotaoss 515 at 1 stack)"]
+fn helm_of_the_hivemind_retains_stack_when_other_wearer_dies() {
+    // L1 Lion: base max_hp = 560 (+0 from Fleetfooted L4).
+    // 1 stack (-8%): 560 * 0.92 = 515; 2 stacks (-16%): 560 * 0.84 = 470.
+    let (mut s, [lion, ally, _]) = TestServer::arena([
+        Seat::rad(HeroId::LION).neutral(
+            4,
+            "item_helm_of_the_hivemind",
+            Some(item("item_enhancement_fleetfooted")),
+        ),
+        Seat::rad(HeroId::SVEN).east(200).neutral(
+            4,
+            "item_helm_of_the_hivemind",
+            Some(item("item_enhancement_fleetfooted")),
+        ),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Positive control: both wearers alive -> Lion has 2 stacks (-16% max HP -> 470).
+    s.observe(lion).max_hp.assert_in(Interval::data(
+        "2 alive wearers (-16% -> 470 HP)",
+        468..=472,
+    ));
+
+    // Kill the other wearer -> live keeps 2 stacks on Lion (470 HP); dotaoss drops to 1 stack (515 HP).
+    s.hero(ally).suicide();
+    s.advance(400.ms());
+    s.observe(ally).alive.assert_false();
+    s.observe(lion).max_hp.assert_in(Interval::data(
+        "2nd wearer dead still keeps 2 stacks (-16% -> 470 HP)",
+        468..=472,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Helm of the Hivemind drops an assimilated stack when another wearer is banished (live act max_hp 470 at 2 stacks; dotaoss 515 at 1 stack)"]
+fn helm_of_the_hivemind_retains_stack_when_other_wearer_is_banished() {
+    let (mut s, [lion, od, _]) = TestServer::arena([
+        Seat::rad(HeroId::LION).neutral(
+            4,
+            "item_helm_of_the_hivemind",
+            Some(item("item_enhancement_fleetfooted")),
+        ),
+        Seat::rad(HeroId::OBSIDIAN_DESTROYER)
+            .east(200)
+            .level(7)
+            .learn(Ab::ASTRAL_IMPRISONMENT, 4)
+            .neutral(
+                4,
+                "item_helm_of_the_hivemind",
+                Some(item("item_enhancement_fleetfooted")),
+            ),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Positive control: both wearers active -> Lion has 2 stacks (-16% -> 470 HP).
+    s.observe(lion).max_hp.assert_in(Interval::data(
+        "2 active wearers (-16% -> 470 HP)",
+        468..=472,
+    ));
+
+    // OD banishes himself with Astral Imprisonment -> live keeps 2 stacks on Lion (470 HP);
+    // dotaoss drops to 1 stack (515 HP).
+    s.hero(od).cast_on(Ab::ASTRAL_IMPRISONMENT, od).until_cast();
+    s.advance(400.ms());
+    s.observe(lion).max_hp.assert_in(Interval::data(
+        "banished 2nd wearer still keeps 2 stacks (-16% -> 470 HP)",
+        468..=472,
+    ));
+}
+
+#[test]
+fn helm_of_the_hivemind_meepo_clones_do_not_add_extra_stacks() {
+    // L18 Meepo with Divided We Stand R3 spawns clones; only the main hero holds the neutral,
+    // so Assimilated stays at 1 stack (-8% max HP, not -32%).
+    let (mut s, [meepo, _]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(18)
+            .learn(Ab::DIVIDED_WE_STAND, 3)
+            .neutral(
+                4,
+                "item_helm_of_the_hivemind",
+                Some(item("item_enhancement_fleetfooted")),
+            ),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+    s.advance(400.ms());
+    // L18 Meepo: 1340 base HP; 1 stack (-8%) = 1232 HP (verified on live Dota 7029: 1232).
+    s.observe(meepo).max_hp.assert_in(Interval::data(
+        "Meepo L18 with 1 Hivemind stack (-8% -> 1232 HP, not 4 stacks)",
+        1228..=1236,
+    ));
 }

@@ -204,3 +204,66 @@ fn ash_legion_shield_ordered_mid_tp_scroll_does_not_cancel_tp() {
             39.0.s()..=39.4.s(),
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Gleipnir widens Ash Legion Shield's 800u block_radius to 875u (live act 85 damage on ally at 850u; dotaoss 0)"]
+fn ash_legion_shield_radius_is_not_widened_by_gleipnir() {
+    // Live Dota 7.42a (build 7029): `block_radius = 800` is NOT affected by AoE bonuses (Gleipnir +75).
+    // Control: near_ally at 600u receives the 180 physical barrier; far_ally at 850u does NOT even
+    // when carrier holds Gleipnir (`item_gungir`).
+    let (mut s, [sven, near_ally, far_ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).item("item_gungir").neutral(
+            1,
+            "item_ash_legion_shield",
+            Some(item("item_enhancement_brawny")),
+        ),
+        Seat::rad(HeroId::LION).east(600),
+        Seat::rad(HeroId::LION).east(850),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(sven).use_item("item_ash_legion_shield").until_cast();
+    s.advance(200.ms());
+
+    // Positive control: ally inside 800u (at 600u) absorbs 100 physical damage completely.
+    let m_near = s.checkpoint();
+    s.hero(foe).hit(near_ally, 100, DamageKind::Physical);
+    s.observe_damage_since(m_near, near_ally).assert_eq(0);
+
+    // Ally at 850u (> 800u, < 875u Gleipnir) must NOT receive the barrier (takes ~85 physical dmg).
+    let m_far = s.checkpoint();
+    s.hero(foe).hit(far_ally, 100, DamageKind::Physical);
+    s.observe_damage_since(m_far, far_ally)
+        .assert_in(Interval::data(
+            "ally at 850u outside 800u takes unblocked physical damage despite Gleipnir",
+            70..=95,
+        ));
+}
+
+#[test]
+fn ash_legion_shield_grants_barrier_to_manta_illusions() {
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).item("item_manta").neutral(
+            1,
+            "item_ash_legion_shield",
+            Some(item("item_enhancement_brawny")),
+        ),
+        Seat::dire(HeroId::AXE).east(900),
+    ])
+    .passive()
+    .build();
+
+    s.hero(sven).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let illu = s.illusion(sven, 0);
+    s.unit(illu).hold();
+    s.hero(sven).use_item("item_ash_legion_shield").until_cast();
+    s.advance(200.ms());
+
+    // Physical hit of 50 (<= 180 barrier even with illusion incoming multiplier) is absorbed.
+    let m = s.checkpoint();
+    s.hero(foe).hit(illu, 50, DamageKind::Physical);
+    s.observe_damage_since(m, illu).assert_eq(0);
+}

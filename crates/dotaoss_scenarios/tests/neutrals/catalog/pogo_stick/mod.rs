@@ -6,6 +6,7 @@
 //! self/HP-removal damage, Tier 1 Madstone crafting, and REDs for the lockout's visible cooldown and
 //! the hop ordered mid-TP Scroll.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::DamageKind;
@@ -229,4 +230,66 @@ fn pogo_stick_mid_tp_scroll_order_is_held_and_tp_completes() {
     s.observe(pudge)
         .pos
         .assert_outside(ARENA_WEST, fixed!(1000));
+}
+
+/// Tumbler's Toy under Leash (Slark Pounce), barrier-absorbed hero damage (Aphotic Shield), and
+/// non-disjointing against a homing Magic Missile projectile.
+#[test]
+fn pogo_stick_leash_barrier_lockout_and_does_not_disjoint_missile() {
+    let (mut s, [pudge, aba, slark, venge]) = arena_passive([
+        Seat::rad(Hero::PUDGE).neutral(1, "item_pogo_stick", None),
+        Seat::rad(Hero::ABADDON)
+            .east(-150)
+            .level(7)
+            .learn(Ab::APHOTIC_SHIELD, 4),
+        Seat::dire(Hero::SLARK)
+            .east(120)
+            .level(7)
+            .learn(Ab::POUNCE, 4),
+        Seat::dire(Hero::VENGEFUL_SPIRIT)
+            .east(450)
+            .level(7)
+            .learn(Ab::MAGIC_MISSILE, 1),
+    ]);
+
+    // 1. Aphotic Shield barrier absorbs 100 Pure enemy hero damage -> Tumbler's Toy NOT locked!
+    s.hero(aba)
+        .cast_on(Ab::APHOTIC_SHIELD, pudge)
+        .until_effect(pudge, Ef::APHOTIC_SHIELD);
+    s.hero(slark)
+        .hit(pudge, 100, dotaoss_proto::DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(pudge)
+        .has_effect(Ef::APHOTIC_SHIELD)
+        .assert_true();
+    s.observe(pudge)
+        .item("item_pogo_stick")
+        .cooldown
+        .assert_eq(0.s());
+
+    // 2. Tumbler's Toy does NOT disjoint Vengeful Spirit Magic Missile!
+    s.hero(pudge).dispel(false, true);
+    let m = s.checkpoint();
+    s.hero(venge).cast_on(Ab::MAGIC_MISSILE, pudge).until_cast();
+    s.advance(100.ms());
+    s.hero(pudge).use_item("item_pogo_stick").until_cast();
+    s.advance(800.ms());
+    s.observe_damage_since(m, pudge)
+        .by_ability(Ab::MAGIC_MISSILE)
+        .assert_in(Interval::data(
+            "Magic Missile still hits after Vault",
+            60..=85,
+        ));
+
+    // 3. Under Slark Pounce Leash, Tumbler's Toy is disabled (keep reject last!).
+    s.advance(1.5.s());
+    s.hero(pudge).at(ARENA_WEST).stop().refresh_hero(true, true);
+    s.hero(slark)
+        .at(arena_east(120))
+        .face_toward(ARENA_WEST)
+        .cast(Ab::POUNCE)
+        .until_effect(pudge, Ef::POUNCE_LEASH);
+    s.hero(pudge)
+        .try_use_item("item_pogo_stick")
+        .expect_any_rejected();
 }

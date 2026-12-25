@@ -5,7 +5,9 @@ use dotaoss_proto::{
     AbilityId, ControlKind, DamageKind, EntityId, Fixed, HeroId, ItemId, StatusFlags, Team, Ticks,
     Vec2,
 };
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
+};
 
 use dotaoss_scenarios::helpers::spell_fx;
 
@@ -1104,4 +1106,1354 @@ fn forest_troll_high_priest_heal_amp_aura_outgoing_only_not_hp_regen() {
         .on(axe)
         .total();
     assert_eq!(healed, 230, "+15% SOURCE amplifies 200 Hand of God to 230");
+}
+
+#[test]
+fn tadpole_riverborn_aura_follows_tadpole_water_state_for_allies_in_radius() {
+    // Dota (-500, 0) = Vec2(8716, 9216) is open river; (-800, -400) = Vec2(8416, 8816) is dry land
+    // ~500u away (inside 1200u Riverborn Aura radius; MAP_HALF = 9216).
+    let river_tad = Vec2::from_ints(8716, 9216);
+    let river_ally = Vec2::from_ints(8796, 9216);
+    let dry_bank = Vec2::from_ints(8416, 8816);
+    let (mut s, [ally_wet, ally_dry, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .at(river_ally)
+            .item("item_helm_of_the_dominator"),
+        Seat::rad(HeroId::LINA).at(dry_bank),
+        Seat::dire(HeroId::SVEN).at(Vec2::from_ints(9816, 9216)),
+    ])
+    .passive()
+    .build();
+    let tad = s.spawn_demo_neutral_at(ally_wet, NeutralKind::Tadpole, river_tad);
+    s.unit(tad).stop();
+    s.advance(100.ms());
+    s.hero(ally_wet)
+        .use_item_on("item_helm_of_the_dominator", tad)
+        .until_cast();
+    s.unit(tad).stop();
+    s.advance(600.ms());
+
+    // While Tadpole stands in water, both wet and dry allies within 1200u get +10% MS (290 -> 319).
+    s.observe(ally_wet)
+        .move_speed
+        .assert_eq(Fixed::from_int(319));
+    s.observe(ally_dry)
+        .move_speed
+        .assert_eq(Fixed::from_int(319));
+
+    // When Tadpole moves onto dry land, Riverborn Aura shuts off even for the wet ally in river.
+    s.unit(tad).at(Vec2::from_ints(8416, 8716)).stop();
+    s.advance(700.ms());
+    s.observe(ally_wet)
+        .move_speed
+        .assert_eq(Fixed::from_int(290));
+    s.observe(ally_dry)
+        .move_speed
+        .assert_eq(Fixed::from_int(290));
+}
+
+#[test]
+fn gnoll_assassin_envenomed_weapon_cuts_salve_not_mekansm_and_pierces_by_unit_class() {
+    let (mut s, [rad, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).east(-300),
+        Seat::dire(HeroId::SVEN).east(250).level(10).items([
+            "item_flask",
+            "item_mekansm",
+            "item_heart",
+        ]),
+    ])
+    .passive()
+    .build();
+    let gnoll = s.spawn_demo_neutral_at(rad, NeutralKind::GnollAssassin, ARENA_WEST);
+    let creep = s.spawn_demo_melee_creep(rad, Team::Dire, ARENA_WEST + Vec2::from_ints(200, -180));
+    s.unit(gnoll).stop();
+    s.unit(creep).stop();
+    s.advance(100.ms());
+
+    // Creep piercing: 150% vs melee creep (~34..37 dmg) vs 50% vs L10 Sven (~9..11 dmg).
+    let m_creep = s.checkpoint();
+    s.unit(gnoll).attack(creep).until_hit_on(creep);
+    s.unit(gnoll).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_creep, creep)
+        .by_attack()
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Gnoll creep_piercing 150% vs melee creep",
+            32..=39,
+        ));
+    s.observe(creep)
+        .has_effect(spell_fx(NeutralAbility::EnvenomedWeapon))
+        .assert_true();
+
+    // Attack Sven: 50% creep_piercing + 2s Envenomed Weapon (-75% HP regen, does NOT cut Mekansm).
+    let m_hero = s.checkpoint();
+    s.unit(gnoll).attack(foe).until_hit_on(foe);
+    s.unit(gnoll).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_hero, foe)
+        .by_attack()
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Gnoll creep_piercing 50% vs L10 Sven",
+            8..=13,
+        ));
+    s.observe(foe)
+        .has_effect(spell_fx(NeutralAbility::EnvenomedWeapon))
+        .assert_true();
+
+    // Mekansm instant heal (+275) is NOT reduced by -75% regen_reduction!
+    s.hero(foe).set_vitals(Some(500), None);
+    let hp_pre = s.observe(foe).hp;
+    s.hero(foe).use_item("item_mekansm").until_cast();
+    s.advance(100.ms());
+    (s.observe(foe).hp - hp_pre).assert_in(dotaoss_testkit::Interval::data(
+        "Mekansm heal unreduced under Gnoll Envenomed Weapon",
+        245..=285,
+    ));
+
+    // After 2.2s, hero poison expires while creep poison (20s duration) is still active!
+    s.advance(2.2.s());
+    s.observe(foe)
+        .has_effect(spell_fx(NeutralAbility::EnvenomedWeapon))
+        .assert_false();
+    s.observe(creep)
+        .has_effect(spell_fx(NeutralAbility::EnvenomedWeapon))
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Mud Golem Rock Destroy applies dead KV -25% slow to nearby enemies on death (live 7029 move_speed stays 290, dotaoss slows to 217.5)"]
+fn mud_golem_rock_destroy_splits_without_slowing_nearby_enemies() {
+    // Live Dota 7029: `mud_golem_rock_destroy` shatters a dying Mud Golem into Shard Golems
+    // with ZERO movement slow on nearby enemies (the KV `movespeed = -25` field is unused).
+    use dotaoss_proto::DamageKind;
+    use dotaoss_testkit::{ARENA_WEST, arena_offset};
+    let (mut s, [lina, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).at(ARENA_WEST),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+
+    // Control: Lina has 290 base MS before killing Mud Golem.
+    s.observe(lina).move_speed.assert_eq(Fixed::from_int(290));
+    let golem = s.spawn_demo_neutral_at(lina, NeutralKind::MudGolem, arena_offset(100, 0));
+    s.unit(golem).hold();
+    s.advance(100.ms());
+
+    // Kill Mud Golem cleanly 100u from Lina: live 7029 leaves Lina at full 290 MS!
+    s.hero(lina).hit(golem, 5000, DamageKind::Pure);
+    s.advance(200.ms());
+    s.observe(golem).alive.assert_false();
+    s.observe(lina).move_speed.assert_eq(Fixed::from_int(290));
+}
+
+#[test]
+fn ancient_frog_riverborn_aura_in_puddle_boosts_speed_and_spell_damage() {
+    // Ancient Frog `frogmen_riverborn_aura` (rank 2 under Overlord = +12% MS & +12% outgoing dmg):
+    // Inactive on dry land (east(400)); activates inside Scepter Slardar's puddle and boosts both
+    // allied MS (+12%: 290 -> 324.8) and allied outgoing spell damage (R1 Dragon Slave 48 -> 54).
+    use dotaoss_testkit::{Interval, arena_east, arena_offset};
+    let (mut s, [slardar, lina, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::SLARDAR)
+            .at(arena_east(400))
+            .level(10)
+            .learn(AbilityId::SLITHEREEN_CRUSH, 4)
+            .scepter()
+            .item("item_helm_of_the_overlord"),
+        Seat::rad(HeroId::LINA)
+            .at(arena_offset(400, 140))
+            .level(1)
+            .learn(AbilityId::DRAGON_SLAVE, 1),
+        Seat::dire(HeroId::PUDGE)
+            .at(arena_east(850))
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    let frog = s.spawn_demo_neutral_at(slardar, NeutralKind::AncientFrog, arena_east(520));
+    s.unit(frog).hold();
+    s.advance(200.ms());
+    s.hero(slardar)
+        .use_item_on("item_helm_of_the_overlord", frog)
+        .until_cast();
+    s.advance(900.ms());
+
+    // Control on dry land (after initial aura linger expires): Lina has base 290 MS and R1 Dragon Slave deals 48.
+    s.observe(lina).move_speed.assert_eq(Fixed::from_int(290));
+    let m_dry = s.checkpoint();
+    s.hero(lina)
+        .cast_on(AbilityId::DRAGON_SLAVE, pudge)
+        .until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m_dry, pudge)
+        .by_ability(AbilityId::DRAGON_SLAVE)
+        .assert_in(Interval::data(
+            "Control: dry-land R1 Dragon Slave (~48)",
+            46..=50,
+        ));
+
+    // Slardar casts Scepter Slithereen Crush creating a puddle beneath Frog -> Riverborn Aura ON!
+    s.hero(slardar)
+        .cast(AbilityId::SLITHEREEN_CRUSH)
+        .until_cast();
+    s.advance(600.ms());
+    // Rank 2 Riverborn Aura (+12% MS): Lina 290 * 1.12 = 324.8 (1624 / 5)!
+    s.observe(lina).move_speed.assert_ratio(
+        1624,
+        5,
+        "Rank-2 Riverborn Aura +12% MS on Lina = 324.8",
+    );
+    // Outgoing damage +12%: R1 Dragon Slave rises 48 -> 54!
+    s.hero(lina).refresh_hero(true, true);
+    let m_wet = s.checkpoint();
+    s.hero(lina)
+        .cast_on(AbilityId::DRAGON_SLAVE, pudge)
+        .until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m_wet, pudge)
+        .by_ability(AbilityId::DRAGON_SLAVE)
+        .assert_in(Interval::data(
+            "Riverborn +12% outgoing spell damage (~54)",
+            52..=57,
+        ));
+}
+
+/// Live Dota 7.42a (`build 7029`): Small Thunder Lizard (`npc_dota_neutral_small_thunder_lizard`)
+/// base stats, Wardrums Aura (`+25` AS, `0.50s` linger on leaving, disabled by Break), and
+/// Prowler Acolyte (`npc_dota_neutral_prowler_acolyte`) base stats and Spawnlord Aura (`+9` HP/s
+/// regen, `0.50s` linger, disabled by Break).
+#[test]
+fn small_thunder_lizard_and_prowler_acolyte_stats_auras_linger_and_break() {
+    let (mut s, [rad, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).east(-1800).passive(),
+        Seat::dire(HeroId::AXE).east(-1600).passive(),
+    ])
+    .build();
+
+    let stl = s.spawn_demo_neutral_at(rad, NeutralKind::SmallThunderLizard, arena_east(120));
+    let pa = s.spawn_demo_neutral_at(rad, NeutralKind::ProwlerAcolyte, arena_east(-120));
+    let ally = s.spawn_demo_neutral_at(rad, NeutralKind::Kobold, arena_east(220));
+    for u in [stl, pa, ally] {
+        s.unit(u).stop();
+    }
+    s.advance(200.ms());
+
+    let wardrums = dotaoss_testkit::effect("modifier_big_thunder_lizard_wardrums_aura");
+    let spawnlord = dotaoss_testkit::effect("modifier_spawnlord_aura_bonus");
+    s.observe(ally).has_effect(wardrums).assert_true();
+    s.observe(ally).has_effect(spawnlord).assert_true();
+
+    // L1 Spawnlord Aura (+9 HP/s) + Kobold base (0.5/s) = 9.5/s -> +38 over 4s (280 - 180 = 100 -> 138).
+    s.hero(foe).hit(ally, 180, DamageKind::Pure);
+    s.advance(4.s());
+    s.observe(ally)
+        .hp
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Kobold with L1 Spawnlord Aura (+9 HP/s) over 4s: 100 + ~38 = ~138",
+            134..=142,
+        ));
+
+    // Stepping outside 1200u aura radius lingers both auras for 0.50s (present at +0.20s, gone at +0.75s).
+    s.unit(ally).at(arena_east(1600)).stop();
+    s.advance(200.ms());
+    s.observe(ally).has_effect(wardrums).assert_true();
+    s.observe(ally).has_effect(spawnlord).assert_true();
+    s.advance(550.ms());
+    s.observe(ally).has_effect(wardrums).assert_false();
+    s.observe(ally).has_effect(spawnlord).assert_false();
+
+    // Return near creeps and Break both -> both auras have IsBreakable = 1: on live Dota 7029,
+    // aura modifiers remain on allies while Broken but their +9 HP/s regen effect is suppressed!
+    s.unit(ally).at(arena_east(220)).stop();
+    s.advance(200.ms());
+    s.observe(ally).has_effect(wardrums).assert_true();
+    s.observe(ally).has_effect(spawnlord).assert_true();
+    s.hero(foe).control(stl, ControlKind::Break, 6.s());
+    s.hero(foe).control(pa, ControlKind::Break, 6.s());
+    s.advance(750.ms());
+    s.observe(ally).has_effect(wardrums).assert_true();
+    s.observe(ally).has_effect(spawnlord).assert_true();
+    // Drop Kobold from ~140 HP by 60 -> ~80 HP, then advance 4s under Break:
+    // base 0.5/s * 4s = +2 HP (vs +38 HP if Spawnlord Aura were still active!).
+    s.hero(foe).hit(ally, 60, DamageKind::Pure);
+    s.advance(4.s());
+    s.observe(ally)
+        .hp
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Broken Prowler Acolyte suppresses +9 HP/s aura (~80 + 2 = ~82 vs ~118 unbroken)",
+            76..=92,
+        ));
+}
+
+/// Live Dota 7.42a (`build 7029`): Small Thunder Lizard's Wardrums Aura (`+25` AS), Prowler
+/// Acolyte's Spawnlord Aura (`+9/10/11/12` HP/s), and Prowler Shaman's Desecrate (`-50%` base
+/// armor) must each have a stat row in `effect_stat` for client tooltips and recordings.
+#[test]
+#[ignore = "pv3 RED: Wardrums Aura, Spawnlord Aura, and Desecrate lack effect_stat tooltip rows: modifier_big_thunder_lizard_wardrums_aura expected Some(25), dotaoss None"]
+fn neutral_ancient_auras_and_desecrate_have_stat_rows_for_their_tooltips() {
+    use dotaoss_core::{Laying, effect_stat};
+
+    let wardrums = effect_stat(
+        dotaoss_testkit::effect("modifier_big_thunder_lizard_wardrums_aura"),
+        &Laying::unbonused(0),
+    );
+    let spawnlord = effect_stat(
+        dotaoss_testkit::effect("modifier_spawnlord_aura_bonus"),
+        &Laying::unbonused(0),
+    );
+    let desecrate = effect_stat(
+        dotaoss_testkit::effect("modifier_spawnlord_master_stomp"),
+        &Laying::unbonused(0),
+    );
+
+    assert_eq!(wardrums.map(|s| s.delta.attack_speed), Some(25));
+    assert_eq!(spawnlord.map(|s| s.delta.hp_regen_hundredths), Some(900));
+    assert!(desecrate.is_some());
+}
+
+#[test]
+fn forest_troll_berserker_stats_piercing_damage_class_and_break() {
+    // Build 7029 `npc_dota_neutral_forest_troll_berserker`:
+    //   HP 500, armor 1, dmg 28..37 (avg 32), MS 270, range 450, AS 125, BAT 2.0, regen 0.5.
+    //   `creep_piercing`: 50% damage vs Heroes, 150% vs Lane Creeps, 35% vs Siege Creeps;
+    //   Break does NOT disable `creep_piercing`.
+    let (mut s, [rad, lina]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).east(-200),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(300)
+            .item(dotaoss_proto::ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let troll = s.spawn_demo_neutral_at(rad, NeutralKind::ForestTrollBerserker, arena_east(0));
+    s.unit(troll).hold();
+    s.advance(100.ms());
+
+    // Exact build 7029 base stats.
+    s.observe_unit(troll).max_hp.assert_eq(500);
+    s.observe_unit(troll).armor.assert_eq(Fixed::from_int(1));
+    s.observe_unit(troll)
+        .move_speed
+        .assert_eq(Fixed::from_int(270));
+    s.observe_unit(troll).attack_damage.assert_eq(32);
+
+    // 1. Piercing 50% vs ranged L1 Lina (3.5 armor -> 0.82645, 0 melee block):
+    //    28..37 * 0.50 * 0.82645 = 11.57..15.29 -> 11..=16.
+    let m_h = s.checkpoint();
+    s.unit(troll).attack(lina).until_hit_on(lina);
+    s.unit(troll).hold();
+    s.observe_damage_since(m_h, lina)
+        .by_attack()
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Forest Troll Berserker 50% Piercing vs 3.5-armor Lina (28..37 * 0.50 * 0.82645)",
+            11..=16,
+        ));
+
+    // 2. Break does NOT disable `creep_piercing` (still 50% vs Hero -> 11..=16, NOT 23..=31)!
+    s.break_passives(troll, 4.s());
+    s.advance(100.ms());
+    s.observe_unit(troll).broken.assert_true();
+    let m_hb = s.checkpoint();
+    s.unit(troll).attack(lina).until_hit_on(lina);
+    s.unit(troll).hold();
+    s.observe_damage_since(m_hb, lina)
+        .by_attack()
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Broken Forest Troll Berserker still deals 50% Piercing vs Lina",
+            11..=16,
+        ));
+
+    // 3. Piercing 150% vs Dire lane melee creep (2 armor -> 100/112 = 0.89286):
+    //    28..37 * 1.50 * 0.89286 = 37.5..49.6 -> 37..=50.
+    let creep = s.spawn_demo_melee_creep(rad, Team::Dire, dotaoss_testkit::arena_offset(0, 220));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+    let m_c = s.checkpoint();
+    s.unit(troll).attack(creep).until_hit_on(creep);
+    s.unit(troll).hold();
+    s.observe_damage_since(m_c, creep)
+        .by_attack()
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Forest Troll Berserker 150% Piercing vs 2-armor melee creep",
+            37..=50,
+        ));
+
+    // 4. Piercing 35% vs Dire Siege creep (0 armor):
+    //    28..37 * 0.35 = 9.8..12.95 -> 9..=13.
+    let siege = s.spawn_demo_lane_creep(
+        rad,
+        Team::Dire,
+        dotaoss_proto::UnitKind::CreepSiege,
+        dotaoss_proto::CreepTier::Normal,
+        dotaoss_testkit::arena_offset(0, -220),
+    );
+    s.unit(siege).hold();
+    s.advance(100.ms());
+    let m_s = s.checkpoint();
+    s.unit(troll).attack(siege).until_hit_on(siege);
+    s.unit(troll).hold();
+    s.observe_damage_since(m_s, siege)
+        .by_attack()
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Forest Troll Berserker 35% Piercing vs 0-armor Siege creep",
+            9..=13,
+        ));
+}
+
+#[test]
+fn hellbear_smasher_death_throe_power_buffs_ally_hero_and_respects_break() {
+    // Build 7029 `furbolg_enrage_damage`: when Hellbear Smasher dies, allied units within 700u
+    // gain +60% base attack damage (`modifier_furbolg_enrage_damage`) for 5.0s, unless Broken.
+    let (mut s, [rad, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .east(-200)
+            .item("item_helm_of_the_dominator"),
+        Seat::rad(HeroId::PUDGE).level(1).east(220),
+        Seat::dire(HeroId::LINA).level(1).east(1200),
+    ])
+    .passive()
+    .build();
+    // Pudge L1 base avg dmg = 73 -> +60% = +43.8 -> 116..117.
+    s.observe(ally).attack_damage.assert_eq(73);
+
+    // 1. Unbroken Hellbear Smasher dies -> ally Pudge gains `modifier_furbolg_enrage_damage` (+60% -> 116..117).
+    let bear = s.spawn_demo_neutral_at(rad, NeutralKind::PolarFurbolgUrsaWarrior, arena_east(60));
+    s.advance(100.ms());
+    s.hero(rad)
+        .use_item_on("item_helm_of_the_dominator", bear)
+        .until_cast();
+    s.advance(100.ms());
+    s.unit(bear).hold();
+    s.advance(100.ms());
+    s.hero(rad).hit(bear, 5000, DamageKind::Pure);
+    s.advance(200.ms());
+    s.observe(ally)
+        .has_effect(dotaoss_proto::EffectId(38))
+        .assert_true();
+    s.observe(ally)
+        .attack_damage
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Death Throe: Power +60% base damage on L1 Pudge (73 * 1.60 = 116.8)",
+            116..=118,
+        ));
+
+    // Expires after 5.0s!
+    s.advance(5.2.s());
+    s.observe(ally)
+        .has_effect(dotaoss_proto::EffectId(38))
+        .assert_false();
+    s.observe(ally).attack_damage.assert_eq(73);
+
+    // 2. Broken Hellbear Smasher dies -> does NOT grant Death Throe: Power!
+    s.hero(rad).refresh_hero(true, true);
+    let bear2 = s.spawn_demo_neutral_at(rad, NeutralKind::PolarFurbolgUrsaWarrior, arena_east(60));
+    s.advance(100.ms());
+    s.hero(rad)
+        .use_item_on("item_helm_of_the_dominator", bear2)
+        .until_cast();
+    s.advance(100.ms());
+    s.unit(bear2).hold();
+    s.break_passives(bear2, 4.s());
+    s.advance(100.ms());
+    s.hero(rad).hit(bear2, 5000, DamageKind::Pure);
+    s.advance(200.ms());
+    s.observe(ally)
+        .has_effect(dotaoss_proto::EffectId(38))
+        .assert_false();
+    s.observe(ally).attack_damage.assert_eq(73);
+}
+
+#[test]
+#[ignore = "pv3 RED: Doom carrying Devoured Hellbear Smasher Death Throe: Power does not trigger the +60% base damage aura on death (live: modifier_furbolg_enrage_damage=true; dotaoss: false)"]
+fn doom_devoured_hellbear_smasher_triggers_death_throe_power_on_death() {
+    // Live Dota 7029: when Doom devours a Hellbear Smasher (with Devour autocast ON) he steals
+    // `polar_furbolg_ursa_warrior_thunder_clap` AND `furbolg_enrage_damage`. When Doom dies near
+    // an allied hero, Death Throe: Power triggers and grants the ally +60% base attack damage.
+    // Control: Doom stole Thunder Clap and can cast it on an enemy.
+    let (mut s, [doom, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(10)
+            .learn(AbilityId::DEVOUR, 4),
+        Seat::rad(HeroId::PUDGE).level(1).east(200),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(350)
+            .item(dotaoss_proto::ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let bear = s.spawn_demo_neutral_at(doom, NeutralKind::PolarFurbolgUrsaWarrior, arena_east(120));
+    s.unit(bear).hold();
+    s.advance(100.ms());
+
+    // Devour Hellbear Smasher -> steals Thunder Clap + Death Throe: Power.
+    s.hero(doom).cast_on(AbilityId::DEVOUR, bear).until_cast();
+    s.advance(200.ms());
+    s.observe(doom)
+        .ability(NeutralAbility::ThunderClap.id())
+        .level
+        .assert_eq(1);
+    s.observe(doom)
+        .ability(NeutralAbility::DeathThroePower.id())
+        .level
+        .assert_eq(1);
+
+    // Subject: kill Doom beside allied Pudge -> check if Death Throe: Power buffs Pudge!
+    s.hero(foe).hit(doom, 9000, DamageKind::Pure);
+    s.wait_death(doom);
+    s.advance(200.ms());
+    s.observe(ally)
+        .has_effect(dotaoss_proto::EffectId(38))
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: effect_stat has no stat row for Hellbear Smasher Thunder Clap -25% MS / -25 AS slow (live: -25%/-25; dotaoss: None)"]
+fn hellbear_smasher_thunder_clap_has_a_stat_row_for_its_tooltip() {
+    // Live Dota 7029 `polar_furbolg_ursa_warrior_thunder_clap`: -25% MS slow, -25 AS slow.
+    let stat = dotaoss_core::effect_stat(
+        dotaoss_proto::EffectId(37),
+        &dotaoss_core::Laying::unbonused(0),
+    )
+    .map(|st| (st.delta.move_speed_bp, st.delta.attack_speed.into()));
+    assert_eq!(stat, Some((-2500, -25)));
+}
+
+#[test]
+#[ignore = "pv3 RED: effect_stat has no stat row for Hellbear Smasher Death Throe: Power +60% base damage (live: +60%; dotaoss: None)"]
+fn hellbear_smasher_death_throe_power_has_a_stat_row_for_its_tooltip() {
+    // Live Dota 7029 `furbolg_enrage_damage`: +60% base attack damage.
+    let dmg_bp = dotaoss_core::effect_stat(
+        dotaoss_proto::EffectId(38),
+        &dotaoss_core::Laying::unbonused(0),
+    )
+    .map(|st| st.delta.damage_bp);
+    assert_eq!(dmg_bp, Some(6000));
+}
+
+/// `npc_dota_neutral_kobold` spawns with 280 HP, 0 armor, 290 MS, and 18..19 damage (avg 18),
+/// and a dominated Kobold standing beside an allied hero does not suppress Kobold Cup's +10% MS.
+#[test]
+fn kobold_base_stats_and_kobold_cup_coexistence() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .item("item_helm_of_the_dominator")
+            .neutral(
+                1,
+                "item_kobold_cup",
+                Some(dotaoss_testkit::item("item_enhancement_brawny")),
+            ),
+        Seat::dire(HeroId::PUDGE).east(900),
+    ])
+    .passive()
+    .build();
+
+    let kobold = s.spawn_demo_neutral_at(foe, NeutralKind::Kobold, arena_east(120));
+    s.unit(kobold).hold();
+    s.advance(100.ms());
+    s.observe(kobold).max_hp.assert_eq(280);
+    s.observe(kobold).armor.assert_eq(Fixed::ZERO);
+    s.observe(kobold).move_speed.assert_eq(Fixed::from_int(290));
+    s.observe(kobold).attack_damage.assert_eq(18);
+
+    s.hero(mars)
+        .use_item_on("item_helm_of_the_dominator", kobold)
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(mars).use_item("item_kobold_cup").until_cast();
+    s.advance(400.ms());
+    s.observe(mars).move_speed.assert_eq(Fixed::from_int(341));
+}
+
+#[test]
+#[ignore = "pv3 RED: Kobold Prospecting Aura lays modifier_item_kobold_cup instead of Dota's name (live 7029: modifier_kobold_tunneler_prospecting_aura_money; dotaoss: modifier_item_kobold_cup)"]
+fn kobold_prospecting_aura_has_the_name_of_dota() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS).item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::PUDGE).east(900),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    let kobold = s.spawn_demo_neutral_at(foe, NeutralKind::Kobold, arena_east(120));
+    s.unit(kobold).hold();
+    s.advance(100.ms());
+    s.hero(mars)
+        .use_item_on("item_helm_of_the_dominator", kobold)
+        .until_cast();
+    s.advance(400.ms());
+    let keys: Vec<&str> = s
+        .view(mars)
+        .as_view()
+        .effects
+        .iter()
+        .filter_map(|row| dotaoss_core::effect_def(row.id).map(|def| def.key))
+        .collect();
+    assert!(
+        keys.contains(&"modifier_kobold_tunneler_prospecting_aura_money"),
+        "expected modifier_kobold_tunneler_prospecting_aura_money, got {keys:?}"
+    );
+}
+
+#[test]
+fn gnoll_assassin_gold_data_and_envenomed_weapon_poison() {
+    // Live Dota 7.42a (build 7029) `npc_dota_neutral_gnoll_assassin_gold`:
+    // base stats match Gnoll Assassin (400 HP, 25..27 dmg, 1 armor, 270 MS, 30 XP, 16..18 gold)
+    // and carries `NeutralAbility::GoldUpgrade` (+200% HP -> 1200, +200% dmg -> 75..81, +100% gold
+    // -> 32..36, +100% XP -> 60) plus `EnvenomedWeapon` (-75% hero HP regen for 2 s).
+    let def = NeutralKind::GnollAssassinGold.def();
+    assert_eq!(def.max_hp, 400);
+    assert_eq!(def.damage, 25);
+    assert_eq!(def.damage_spread, 2);
+    assert_eq!(def.armor, 1);
+    assert_eq!(def.move_speed, 270);
+    assert_eq!(def.bounty_xp, 30);
+    assert_eq!(def.bounty_gold.min, 16);
+    assert!(
+        NeutralKind::GnollAssassinGold
+            .neutral()
+            .abilities
+            .contains(&NeutralAbility::GoldUpgrade)
+    );
+    assert!(
+        NeutralKind::GnollAssassinGold
+            .neutral()
+            .abilities
+            .contains(&NeutralAbility::EnvenomedWeapon)
+    );
+    let dotaoss_core::Spell::GoldUpgrade {
+        buff,
+        gold_pct,
+        xp_pct,
+    } = *NeutralAbility::GoldUpgrade.spell()
+    else {
+        panic!("expected Spell::GoldUpgrade");
+    };
+    assert_eq!(buff.get(dotaoss_core::Stat::MaxHpPct, 1), 200);
+    assert_eq!(buff.get(dotaoss_core::Stat::DamagePct, 1), 200);
+    assert_eq!(gold_pct, 200);
+    assert_eq!(xp_pct, 200);
+
+    // Envenomed Weapon on a live Gnoll Assassin reduces hero HP regen by 75% for 2 s.
+    let (mut s, [lina, foe]) =
+        TestServer::arena([Seat::rad(HeroId::LINA), Seat::dire(HeroId::SVEN).east(900)])
+            .passive()
+            .with_spectator()
+            .build();
+    let gnoll = s.spawn_demo_neutral_at(foe, NeutralKind::GnollAssassin, arena_east(250));
+    s.advance(100.ms());
+    let base_regen = s.view(lina).hp_regen;
+    s.unit(gnoll).attack(lina);
+    s.wait_effect(lina, spell_fx(NeutralAbility::EnvenomedWeapon));
+    let poisoned_regen = s.view(lina).hp_regen;
+    let expected = base_regen * Fixed::from_ratio(25, 100);
+    let tol = Fixed::from_ratio(1, 1000);
+    Interval::data(
+        "Envenomed Weapon cuts HP regen by 75%",
+        (expected - tol)..=(expected + tol),
+    )
+    .assert_contains(poisoned_regen, "poisoned HP regen");
+}
+
+#[test]
+#[ignore = "pv3 RED: Gnoll Assassin Envenomed Weapon poison has no stat row for its -75% regen cut (live 7029: 7500 bp; dotaoss: None)"]
+fn gnoll_envenomed_weapon_has_a_stat_row_for_its_regen_reduction() {
+    let row = dotaoss_core::effect_stat(
+        spell_fx(NeutralAbility::EnvenomedWeapon),
+        &dotaoss_core::Laying::unbonused(0),
+    );
+    assert_eq!(row.map(|s| s.restoration_cut_bp), Some(7500));
+}
+
+#[test]
+#[ignore = "pv3 RED: Doom devouring an Odobenus Footman acquires odobenus_blight but never applies it on attack because strike::sources gates neutral strikes behind self.neutral.is_some() (live: -2 armor + debuff; dotaoss: 0 armor change)"]
+fn doom_devouring_odobenus_footman_applies_odobenus_blight_on_attack() {
+    let (mut s, [doom, foe, ctrl_foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(10)
+            .learn(AbilityId::DEVOUR, 4),
+        Seat::dire(HeroId::AXE)
+            .east(200)
+            .level(10)
+            .item("item_heart"),
+        Seat::dire(HeroId::AXE)
+            .offset(200, 400)
+            .level(10)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let foot_devour = s.spawn_demo_neutral_at(doom, NeutralKind::OdobenusFootman, arena_east(-150));
+    let foot_ctrl = s.spawn_demo_neutral_at(
+        doom,
+        NeutralKind::OdobenusFootman,
+        dotaoss_testkit::arena_offset(100, 400),
+    );
+    s.advance(100.ms());
+
+    // Control: an Odobenus Footman's own attack applies -2 armor (5.25 -> 3.25) to ctrl_foe.
+    s.observe(ctrl_foe)
+        .armor
+        .assert_in(dotaoss_testkit::Interval::data(
+            "L10 Axe base armor before Odobenus Blight (5.25)",
+            Fixed::from_ratio(515, 100)..=Fixed::from_ratio(535, 100),
+        ));
+    s.unit(foot_ctrl).attack(ctrl_foe).until_hit_on(ctrl_foe);
+    s.unit(foot_ctrl).stop();
+    s.observe(ctrl_foe)
+        .has_effect(spell_fx(NeutralAbility::OdobenusBlight))
+        .assert_true();
+    s.observe(ctrl_foe)
+        .armor
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Odobenus Footman reduces target armor by 2 (5.25 -> 3.25)",
+            Fixed::from_ratio(315, 100)..=Fixed::from_ratio(335, 100),
+        ));
+
+    // Doom devours Odobenus Footman, acquires odobenus_blight, and attacks foe -> must apply -2 armor.
+    s.hero(doom)
+        .cast_on(AbilityId::DEVOUR, foot_devour)
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(doom)
+        .ability(NeutralAbility::OdobenusBlight.id())
+        .level
+        .assert_eq(1);
+    s.hero(doom).attack(foe).until_hit_on(foe);
+    s.hero(doom).stop();
+    s.observe(foe)
+        .has_effect(spell_fx(NeutralAbility::OdobenusBlight))
+        .assert_true();
+    s.observe(foe)
+        .armor
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Doom with devoured Odobenus Blight reduces target armor by 2 (5.25 -> 3.25)",
+            Fixed::from_ratio(315, 100)..=Fixed::from_ratio(335, 100),
+        ));
+}
+
+#[test]
+fn odobenus_footman_blight_pierces_bkb_is_basic_dispellable_and_breakable() {
+    let (mut s, [axe, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(10)
+            .items(["item_black_king_bar", "item_lotus_orb"]),
+        Seat::dire(HeroId::LION).east(1500),
+    ])
+    .passive()
+    .build();
+    let foot = s.spawn_demo_neutral_at(axe, NeutralKind::OdobenusFootman, arena_east(220));
+    s.advance(100.ms());
+
+    // Pierces BKB (Debuff Immunity) and reduces armor by 2 (15.25 -> 13.25).
+    s.observe(axe)
+        .armor
+        .assert_in(dotaoss_testkit::Interval::data(
+            "L10 Axe + Lotus Orb + BKB armor before Odobenus Blight (15.25)",
+            Fixed::from_ratio(1515, 100)..=Fixed::from_ratio(1535, 100),
+        ));
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    s.unit(foot).attack(axe).until_hit_on(axe);
+    s.unit(foot).stop();
+    s.observe(axe)
+        .has_effect(spell_fx(NeutralAbility::OdobenusBlight))
+        .assert_true();
+    s.observe(axe)
+        .armor
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Odobenus Blight pierces BKB (-2 armor -> 13.25)",
+            Fixed::from_ratio(1315, 100)..=Fixed::from_ratio(1335, 100),
+        ));
+
+    // Basic dispel (Lotus Orb) removes Odobenus Blight.
+    s.hero(axe).use_item_on("item_lotus_orb", axe).until_cast();
+    s.advance(300.ms());
+    s.observe(axe)
+        .has_effect(spell_fx(NeutralAbility::OdobenusBlight))
+        .assert_false();
+
+    // Break suppresses Odobenus Blight on subsequent hits.
+    s.unit(foot).at(arena_east(220)).hold();
+    s.break_passives(foot, 4.s());
+    s.advance(100.ms());
+    s.observe(foot).broken.assert_true();
+    s.unit(foot).attack(axe).until_hit_on(axe);
+    s.unit(foot).stop();
+    s.observe(axe)
+        .has_effect(spell_fx(NeutralAbility::OdobenusBlight))
+        .assert_false();
+}
+
+#[test]
+fn ancient_frog_mage_riverborn_aura_boosts_move_speed_and_spell_damage_in_water() {
+    let water = dotaoss_core::DOTA_RUNE_SPOTS[0].at;
+    let (mut s, [lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .at(water + Vec2::from_ints(-200, 0))
+            .level(10)
+            .learn(AbilityId::DRAGON_SLAVE, 1)
+            .item("item_helm_of_the_overlord"),
+        Seat::dire(HeroId::AXE)
+            .at(water + Vec2::from_ints(100, 0))
+            .level(10)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let frog = s.spawn_demo_neutral_at(
+        lina,
+        NeutralKind::AncientFrogMage,
+        water + Vec2::from_ints(-320, 0),
+    );
+    s.advance(100.ms());
+    s.hero(lina)
+        .use_item_on("item_helm_of_the_overlord", frog)
+        .until_cast();
+    s.advance(300.ms());
+
+    // Move frog to dry ground first -> aura inactive, base MS = 290, unamped R1 Dragon Slave.
+    s.unit(frog).at(ARENA_WEST).stop();
+    s.advance(1.2.s());
+    s.observe(lina)
+        .has_effect(spell_fx(NeutralAbility::RiverbornAura))
+        .assert_false();
+    s.observe(lina).move_speed.assert_eq(Fixed::from_int(290));
+    let m_dry = s.checkpoint();
+    s.hero(lina)
+        .cast_on(AbilityId::DRAGON_SLAVE, water + Vec2::from_ints(100, 0))
+        .until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m_dry, axe)
+        .by_ability(AbilityId::DRAGON_SLAVE)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Dry R1 Dragon Slave without Riverborn Aura (47)",
+            45..=49,
+        ));
+
+    // Move frog into river water -> Riverborn Aura activates (Overlord L2: +12% MS -> 324.8, +12% spell amp).
+    s.hero(lina).refresh_hero(true, true);
+    s.unit(frog).at(water).stop();
+    s.advance(700.ms());
+    s.observe(lina)
+        .has_effect(spell_fx(NeutralAbility::RiverbornAura))
+        .assert_true();
+    s.observe(lina)
+        .move_speed
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Riverborn Aura boosts Lina MS in river water (290 * 1.12 = 324.8)",
+            Fixed::from_int(318)..=Fixed::from_int(327),
+        ));
+    let m_wet = s.checkpoint();
+    s.hero(lina)
+        .cast_on(AbilityId::DRAGON_SLAVE, water + Vec2::from_ints(100, 0))
+        .until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m_wet, axe)
+        .by_ability(AbilityId::DRAGON_SLAVE)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Riverborn-amped R1 Dragon Slave in river water (52)",
+            50..=54,
+        ));
+}
+
+#[test]
+fn overlord_granite_golem_applies_level_2_aura_on_top_of_1900_min_hp() {
+    let (mut s, [hero, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(1)
+            .item("item_helm_of_the_overlord"),
+        Seat::dire(HeroId::LION).east(2200),
+    ])
+    .passive()
+    .build();
+
+    let golem = s.spawn_demo_neutral_at(hero, NeutralKind::GraniteGolem, arena_east(200));
+    s.unit(golem).stop();
+    s.advance(300.ms());
+    // Control: wild Granite Golem has 1500 * 1.16 = 1740 max HP from level-1 Granite Aura.
+    s.observe(golem).max_hp.assert_eq(1740);
+
+    // Dominating with Helm of the Overlord raises min HP to 1900 and upgrades Granite Aura to lv 2 (+17%):
+    // live Dota 7029 gives 1900 * 1.17 = 2223 max HP.
+    s.hero(hero)
+        .use_item_on("item_helm_of_the_overlord", golem)
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(golem).max_hp.assert_eq(2223);
+}
+
+#[test]
+#[ignore = "pv3 RED: Kobold Taskmaster Speed Aura has no effect_stat row for its +12% MS tooltip (live +12% MS; dotaoss None)"]
+fn kobold_taskmaster_speed_aura_tells_its_movement_speed() {
+    use dotaoss_core::{Laying, StatDelta, effect_stat};
+    use dotaoss_testkit::effect;
+
+    // Control: Ogre Frostmage's Ice Armor slow has an effect_stat row.
+    let ice_laying = Laying::unbonused(0).with_neutral(NeutralAbility::IceArmor, 1);
+    assert!(effect_stat(effect("modifier_ogre_magi_frost_armor_slow"), &ice_laying).is_some());
+
+    // Stock `kobold_taskmaster_speed_aura`: bonus_movement_speed = "12 13 14 16" -> +12% at rank 1.
+    let laying = Laying::unbonused(0).with_neutral(NeutralAbility::SpeedAura, 1);
+    let told = effect_stat(
+        effect("modifier_kobold_taskmaster_speed_aura_bonus"),
+        &laying,
+    )
+    .map(|stat| stat.delta);
+    assert_eq!(
+        told,
+        Some(StatDelta {
+            move_speed_bp: 1200,
+            ..StatDelta::ZERO
+        })
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Ogre Seal Pup Disapproval Aura effect has no effect_stat row for its -15/-17/-19/-21% move speed slow tooltip (live -1500/-1700/-1900/-2100 bp; dotaoss None)"]
+fn ogre_seal_pup_disapproval_aura_has_a_stat_row_for_its_tooltip() {
+    // Live Dota 7029 (`ogre_seal_pup_disapproval_aura`): `modifier_ogre_seal_pup_disapproval`
+    // slows enemies by 15/17/19/21% by neutral upgrade rank. `effect_stat` must expose a row
+    // for its tooltip (currently returns None).
+    let (mut s, [rad, _]) = passive_arena();
+    let pup = s.spawn_demo_neutral_at(rad, NeutralKind::OgreSealPup, arena_east(400));
+    s.unit(pup).stop();
+    let fx = spell_fx(NeutralAbility::SealDisapprovalAura);
+    s.wait_effect(rad, fx);
+    // Control: the aura slows SF by 15% (305 -> 259.25).
+    assert_eq!(s.view(rad).move_speed, Fixed::from_ratio(25925, 100));
+
+    let told: Vec<Option<i32>> = (0..4)
+        .map(|rank| {
+            let laying = dotaoss_core::Laying::unbonused(rank)
+                .with_neutral(NeutralAbility::SealDisapprovalAura, (rank + 1) as u8);
+            dotaoss_core::effect_stat(fx, &laying).map(|stat| stat.delta.move_speed_bp)
+        })
+        .collect();
+    assert_eq!(
+        told,
+        vec![Some(-1500), Some(-1700), Some(-1900), Some(-2100)]
+    );
+}
+
+#[test]
+fn black_drake_base_stats_magic_amp_aura_break_and_bkb_dormancy() {
+    // Live Dota 7.42a build 7029 `npc_dota_neutral_black_drake`:
+    //   max_hp 950, armor 2, move_speed 350, attack_damage 20..22 (avg 21), Ancient creep.
+    //   `black_drake_magic_amplification_aura`: +5% spell damage taken in 1200u,
+    //   disabled by Break (`IsBreakable = 1`), dormant under BKB (does not amplify spell damage).
+    let (mut s, [sven, axe, ctrl]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_silver_edge"),
+        Seat::dire(HeroId::AXE)
+            .level(1)
+            .east(300)
+            .item("item_heart")
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::AXE)
+            .level(1)
+            .east(2200)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let drake = s.spawn_unit(
+        sven,
+        Team::Neutral,
+        dotaoss_proto::DemoUnit::Neutral {
+            id: NeutralKind::BlackDrake.id(),
+        },
+        arena_east(150),
+    );
+    s.unit(drake).hold();
+    s.advance(600.ms());
+
+    // Base stats check (7029 KV).
+    s.observe(drake).max_hp.assert_eq(950);
+    s.observe(drake).armor.assert_eq(Fixed::from_int(2));
+    s.observe(drake).move_speed.assert_eq(Fixed::from_int(350));
+    s.observe(drake).attack_damage.assert_eq(21);
+
+    // Control vs Black Drake +5% spell amp: 400 Magic dmg on L1 Axe (27.25% MR):
+    //   ctrl = 400 * 0.7275 = 291; under Black Drake = 291 * 1.05 = 305.55 (~305..306).
+    let m0 = s.checkpoint();
+    s.hero(sven).hit(ctrl, 400, DamageKind::Magical);
+    s.hero(sven).hit(axe, 400, DamageKind::Magical);
+    s.advance(100.ms());
+    s.observe_damage_since(m0, ctrl)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "bare 400 * 0.7275 = 291",
+            290..=292,
+        ));
+    s.observe_damage_since(m0, axe)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Black Drake +5% spell amp: 291 * 1.05 = 306",
+            304..=307,
+        ));
+
+    // BKB suppresses Black Drake's spell amp (1000 * 0.7275 * 0.40 = 291, NOT +5% = 305).
+    s.hero(axe).use_item("item_black_king_bar").until_cast();
+    s.advance(200.ms());
+    let m_bkb = s.checkpoint();
+    s.hero(sven).hit(axe, 1000, DamageKind::Magical);
+    s.advance(100.ms());
+    s.observe_damage_since(m_bkb, axe)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "BKB suppresses Black Drake aura: 1000 * 0.7275 * 0.40 = 291",
+            290..=292,
+        ));
+
+    // Wait for BKB to expire, then Silver Edge Break on Black Drake disables its +5% spell amp!
+    s.advance(9.5.s());
+    s.hero(sven).use_item("item_silver_edge").until_cast();
+    s.advance(100.ms());
+    s.hero(sven).attack(drake).until_hit_on(drake);
+    s.hero(sven).hold();
+    s.advance(1.s());
+    s.observe(drake).broken.assert_true();
+    let m_brk = s.checkpoint();
+    s.hero(sven).hit(axe, 400, DamageKind::Magical);
+    s.advance(100.ms());
+    s.observe_damage_since(m_brk, axe)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Broken Black Drake adds 0% amp: 400 * 0.7275 = 291",
+            290..=292,
+        ));
+}
+
+#[test]
+fn grown_frog_mage_base_stats_riverborn_carrier_water_rule_break_and_devour() {
+    // Live Dota 7.42a build 7029 `npc_dota_neutral_grown_frog_mage`:
+    //   max_hp 900, max_mana 350, armor 3, move_speed 300, attack_damage 40..45 (avg 42).
+    //   `frogmen_riverborn_aura`: checks carrier in water ONLY — wet frog buffs both wet ally
+    //   and dry ally within 1200u (+10% MS & +10% outgoing spell/attack dmg); dry frog does NOT
+    //   buff a wet ally. Disabled by Silver Edge Break. Doom Devour grants both abilities.
+    let river_spot = Vec2::from_ints(8814, 9200); // Dota (-402, -16), river water
+    let dry_bank = Vec2::from_ints(8250, 8650); // Dota (-966, -566), dry bank (~788u away)
+    let (mut s, [ally_wet, ally_dry, doom, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(river_spot + Vec2::from_ints(150, 0))
+            .learn(AbilityId::EARTH_SPIKE, 1),
+        Seat::rad(HeroId::SVEN).level(1).at(dry_bank),
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(7)
+            .at(dry_bank + Vec2::from_ints(-180, 0))
+            .learn(AbilityId::DEVOUR, 4),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .at(river_spot + Vec2::from_ints(300, 0))
+            .item("item_heart")
+            .item("item_silver_edge"),
+    ])
+    .passive()
+    .build();
+    let frog = s.spawn_unit(
+        ally_wet,
+        Team::Radiant,
+        dotaoss_proto::DemoUnit::Neutral {
+            id: NeutralKind::GrownFrogMage.id(),
+        },
+        river_spot,
+    );
+    s.unit(frog).hold();
+    // Wait 1.5s (past any 0.5s spawn aura linger) to prove the river spot sustains Riverborn.
+    s.advance(1.5.s());
+
+    // Base stats (Riverborn self-buffs wet frog MS 300 -> 330).
+    s.observe(frog).max_hp.assert_eq(900);
+    s.observe(frog).max_mana.assert_eq(350);
+    s.observe(frog).armor.assert_eq(Fixed::from_int(3));
+
+    // Frog in water buffs BOTH wet ally (Lion 290 -> 319) AND dry ally on bank (Sven 325 -> 357.5).
+    s.observe(ally_wet)
+        .move_speed
+        .assert_eq(Fixed::from_int(319));
+    s.observe(ally_dry)
+        .move_speed
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Sven 325 * 1.10 = 357.5 MS on dry bank",
+            Fixed::from_ratio(3570, 10)..=Fixed::from_ratio(3580, 10),
+        ));
+
+    // Riverborn +10% outgoing damage amplifies Lion Earth Spike R1 (105 * 1.10 * 0.73 = 84.3 vs bare 76.65).
+    let m_wet = s.checkpoint();
+    s.hero(ally_wet)
+        .cast_on(AbilityId::EARTH_SPIKE, foe)
+        .until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m_wet, foe)
+        .by_ability(AbilityId::EARTH_SPIKE)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "Riverborn +10% outgoing spell dmg: 105 * 1.10 * 0.73 = 84.3",
+            83..=86,
+        ));
+
+    // Move frog onto dry bank -> wet ally in river loses Riverborn Aura (290 MS)!
+    s.unit(frog).at(dry_bank + Vec2::from_ints(80, 0)).hold();
+    s.advance(1.5.s());
+    s.observe(frog).move_speed.assert_eq(Fixed::from_int(300));
+    s.observe(ally_wet)
+        .move_speed
+        .assert_eq(Fixed::from_int(290));
+
+    // Move frog back to river and Break it with Silver Edge -> Riverborn Aura disabled (290 MS).
+    s.unit(frog).at(river_spot).hold();
+    s.advance(1.5.s());
+    s.observe(ally_wet)
+        .move_speed
+        .assert_eq(Fixed::from_int(319));
+    s.hero(foe).use_item("item_silver_edge").until_cast();
+    s.advance(100.ms());
+    s.hero(foe).attack(frog).until_hit_on(frog);
+    s.hero(foe).hold();
+    s.advance(1.s());
+    s.observe(frog).broken.assert_true();
+    s.observe(ally_wet)
+        .move_speed
+        .assert_eq(Fixed::from_int(290));
+
+    // Doom Devour on neutral Grown Frog Mage grants both Water Bubble Medium and Riverborn Aura.
+    let wild_frog = s.spawn_unit(
+        doom,
+        Team::Neutral,
+        dotaoss_proto::DemoUnit::Neutral {
+            id: NeutralKind::GrownFrogMage.id(),
+        },
+        dry_bank + Vec2::from_ints(-80, 0),
+    );
+    s.unit(wild_frog).hold();
+    s.advance(200.ms());
+    s.hero(doom)
+        .cast_on(AbilityId::DEVOUR, wild_frog)
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(doom)
+        .ability(NeutralAbility::WaterBubbleMedium.id())
+        .level
+        .assert_eq(1);
+    s.observe(doom)
+        .ability(NeutralAbility::RiverbornAura.id())
+        .level
+        .assert_eq(1);
+}
+
+/// Black Dragon Splash Attack (`black_dragon_splash_attack`): on live Dota 7.42a, splash damage
+/// scales from the armor-mitigated damage dealt to the primary target, not the raw pre-armor
+/// attack damage. When attacking an armored primary (+30 armor), an unarmored neighbor 80u away
+/// takes ~36 damage instead of ~111.
+#[test]
+#[ignore = "pv3 RED: Black Dragon Splash Attack splashes raw pre-armor attack damage instead of post-mitigation primary damage (live: 37..38 on unarmored neighbor; dotaoss: 111)"]
+fn black_dragon_splash_attack_scales_from_post_mitigation_primary_damage() {
+    use dotaoss_testkit::Interval;
+
+    let (mut s, [es, prim_unarmored, nbr_unarmored, prim_armored, nbr_armored]) =
+        TestServer::arena([
+            Seat::rad(HeroId::EARTHSHAKER).item("item_helm_of_the_overlord"),
+            Seat::dire(HeroId::LINA)
+                .east(540)
+                .item("item_vitality_booster"),
+            Seat::dire(HeroId::LINA)
+                .east(620) // 80u from prim_unarmored
+                .item("item_vitality_booster"),
+            Seat::dire(HeroId::LINA).east(1120).items([
+                "item_platemail",
+                "item_platemail",
+                "item_platemail",
+                "item_vitality_booster",
+            ]),
+            Seat::dire(HeroId::LINA)
+                .east(1200) // 80u from prim_armored
+                .item("item_vitality_booster"),
+        ])
+        .passive()
+        .build();
+
+    // Spawn Black Dragon at east(180) (> 300u acquisition range from prim_unarmored at east(540)
+    // so it waits cleanly for our explicit attack order).
+    let dragon = s.spawn_demo_neutral_at(es, NeutralKind::BlackDragon, arena_east(180));
+    s.advance(100.ms());
+    s.hero(es)
+        .use_item_on("item_helm_of_the_overlord", dragon)
+        .until_cast();
+    s.advance(200.ms());
+
+    // Control: attacking unarmored primary (~135 raw -> ~111 dmg on 3.5 armor Lina) splashes onto
+    // unarmored neighbor at 80u.
+    let m_ctrl = s.checkpoint();
+    s.unit(dragon)
+        .attack(prim_unarmored)
+        .until_hit_on(prim_unarmored);
+    s.unit(dragon).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_ctrl, prim_unarmored)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Overlord Dragon vs 3.5 armor Lina (~111)",
+            104..=119,
+        ));
+    s.observe_damage_since(m_ctrl, nbr_unarmored)
+        .total()
+        .assert_in(Interval::data(
+            "Unarmored primary splash hits 80u neighbor",
+            85..=120,
+        ));
+
+    // Move dragon outside 300u acquisition range of prim_armored (east(760) vs east(1120) = 360u)
+    // and let attack cooldown finish before ordering the second shot.
+    // Live splashes ~45 post-armor primary through neighbor's 3.5 armor (37..38 dmg); dotaoss splashes raw ~135 (111 dmg)!
+    s.unit(dragon).at(arena_east(760));
+    s.advance(1.5.s());
+    let m_arm = s.checkpoint();
+    s.unit(dragon)
+        .attack(prim_armored)
+        .until_hit_on(prim_armored);
+    s.unit(dragon).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_arm, prim_armored)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Overlord Dragon vs 33.5 armor Lina (~45)",
+            40..=50,
+        ));
+    s.observe_damage_since(m_arm, nbr_armored)
+        .total()
+        .assert_in(Interval::data(
+            "Splash from ~45 post-armor primary onto 3.5 armor neighbor (live: 37..38, dotaoss: 111)",
+            32..=42,
+        ));
+}
+
+/// Live Dota 7.42a: `modifier_black_dragon_dragonhide_aura_bonus` grants +3 armor to nearby
+/// allies, which `effect_stat` should report for tooltips.
+#[test]
+#[ignore = "pv3 RED: Black Dragon Dragonhide Aura has no effect_stat row (live: +3.0 armor; dotaoss: None)"]
+fn black_dragon_dragonhide_aura_has_a_stat_row() {
+    use dotaoss_core::{Laying, effect_stat};
+    use dotaoss_proto::EffectId;
+
+    let row = effect_stat(EffectId(41), &Laying::unbonused(0));
+    assert_eq!(row.map(|s| s.delta.armor_tenths), Some(30));
+}
+
+#[test]
+fn froglet_mage_riverborn_aura_boosts_move_speed_and_spell_damage_in_water_only() {
+    // Froglet Mage `frogmen_riverborn_aura`: active ONLY in water (river or Slardar puddle),
+    // grants +10% MS and +10% outgoing damage to allies within 1200u, and disappears after
+    // leaving water.
+    let river = Vec2::from_ints(8768, 9024);
+    let aura_ef = dotaoss_testkit::effect("modifier_frogmen_riverborn_aura_bonus");
+    let (mut s, [rad, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .at(river)
+            .item(ItemId::HELM_OF_THE_DOMINATOR),
+        Seat::rad(HeroId::LINA)
+            .level(7)
+            .learn(AbilityId::DRAGON_SLAVE, 4)
+            .at(river + Vec2::from_ints(150, 0)),
+        Seat::dire(HeroId::SVEN)
+            .at(river + Vec2::from_ints(350, 0))
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let frog = s.spawn_demo_neutral_at(
+        rad,
+        NeutralKind::FrogletMage,
+        river + Vec2::from_ints(60, 0),
+    );
+    s.advance(100.ms());
+    s.hero(rad)
+        .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, frog)
+        .until_cast();
+    s.unit(frog).hold();
+    s.advance(400.ms());
+    s.observe(ally).has_effect(aura_ef).assert_true();
+    // Lina base 290 MS * 1.10 = 319 MS!
+    s.observe(ally).move_speed.assert_eq(Fixed::from_int(319));
+
+    // +10% outgoing damage amplifies R4 Dragon Slave (245 * 1.10 * 0.73 = ~197 vs ~179 bare)!
+    let m0 = s.checkpoint();
+    s.hero(ally)
+        .cast_on(AbilityId::DRAGON_SLAVE, foe)
+        .until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(m0, foe)
+        .by_ability(AbilityId::DRAGON_SLAVE)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "R4 Dragon Slave with +10% Riverborn Aura outgoing damage (~197)",
+            193..=201,
+        ));
+
+    // Move Froglet Mage onto dry ground (ARENA_WEST): aura lingers then disappears!
+    s.unit(frog).at(ARENA_WEST).hold();
+    s.hero(ally).refresh_hero(true, true);
+    s.advance(1.6.s());
+    s.observe(ally).has_effect(aura_ef).assert_false();
+    s.observe(ally).move_speed.assert_eq(Fixed::from_int(290));
+    let m1 = s.checkpoint();
+    s.hero(ally)
+        .cast_on(AbilityId::DRAGON_SLAVE, foe)
+        .until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(m1, foe)
+        .by_ability(AbilityId::DRAGON_SLAVE)
+        .assert_in(dotaoss_testkit::Interval::data(
+            "R4 Dragon Slave on dry land without Riverborn Aura (~179)",
+            175..=183,
+        ));
+}
+
+#[test]
+fn satyr_hellcaller_unholy_aura_is_disabled_by_break() {
+    // Live Dota 7029: breaking a Satyr Hellcaller (Silver Edge / Break) disables its +3.0 HP/s
+    // Unholy Aura regeneration bonus on nearby allies (Lion 5.30 -> 2.30 HP/s).
+    let (mut s, [rad, ally, _dire]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN).at(ARENA_WEST),
+        Seat::rad(HeroId::LION).east(200),
+        Seat::dire(HeroId::AXE).east(900),
+    ])
+    .passive()
+    .build();
+
+    let bare_regen = s.view(ally).hp_regen;
+    let satyr = s.dominate_neutral(rad, NeutralKind::SatyrHellcaller, ARENA_WEST);
+    s.advance(200.ms());
+    // Control: Unholy Aura adds +3.0 HP/s to nearby allied Lion before Break.
+    let tol = Fixed::from_raw(64);
+    let buffed = bare_regen + Fixed::from_int(3);
+    Interval::data(
+        "Unholy Aura +3 HP/s before Break",
+        (buffed - tol)..=(buffed + tol),
+    )
+    .assert_contains(s.view(ally).hp_regen, "HP regen before Break");
+
+    // Break the Satyr Hellcaller -> Unholy Aura bonus must drop to 0 (back to bare_regen).
+    s.unit(satyr).break_passives(3.s());
+    s.advance(1.s());
+    Interval::data(
+        "Unholy Aura disabled by Break",
+        (bare_regen - tol)..=(bare_regen + tol),
+    )
+    .assert_contains(s.view(ally).hp_regen, "HP regen after Break");
+}
+
+#[test]
+#[ignore = "pv3 RED: effect_stat has no row for modifier_satyr_hellcaller_unholy_aura_bonus: live [+3, +5, +7, +11] HP/s, Rust [None, None, None, None]"]
+fn satyr_hellcaller_unholy_aura_tells_its_health_regen() {
+    // Live Dota 7029: `modifier_satyr_hellcaller_unholy_aura_bonus` grants +3 / +5 / +7 / +11 HP/s
+    // across neutral ability ranks 1..=4.
+    let id = dotaoss_testkit::effect("modifier_satyr_hellcaller_unholy_aura_bonus");
+    let told = [0, 1, 2, 3].map(|rank| {
+        let laying = dotaoss_core::Laying::unbonused(rank);
+        dotaoss_core::effect_stat(id, &laying).map(|stat| {
+            Fixed::from_ratio(i32::from(stat.delta.hp_regen_tenths()), 10) + stat.hp_regen
+        })
+    });
+    assert_eq!(told, [3, 5, 7, 11].map(|v| Some(Fixed::from_int(v))));
 }

@@ -841,3 +841,387 @@ fn default_maps_spawn_expected_lane_wave_counts() {
         );
     }
 }
+
+#[test]
+fn super_melee_creep_base_stats_and_irresolute_hero_damage_reduction() {
+    // Super Melee Creep (`npc_dota_creep_{good,bad}guys_melee_upgraded`, Dota 7.42a build 7029):
+    // HP 700, armor 3, MR 0%, MS 325, damage 41..49 (avg 45).
+    // `creep_irresolute` reduces attack damage against heroes by 25% (0.75x):
+    // - 4 attacks on Ranged Lina (3.5 armor -> 0.8264 mult, 0 melee block):
+    //   45 * 0.75 * 0.8264 * 4 = 111.6 (98..=126).
+    // - 4 attacks on enemy Normal Melee Creep (2.0 armor -> 0.8929 mult):
+    //   45 * 0.8929 * 4 = 160.7 (142..=180).
+    use dotaoss_proto::{CreepTier, DamageKind, ItemId};
+    use dotaoss_testkit::{Interval, arena_east, arena_offset};
+    let (mut s, [rad_h, dire_lina]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).offset(-500, 0),
+        Seat::dire(HeroId::LINA)
+            .east(90)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .passive()
+    .build();
+
+    let rad_super = s.spawn_demo_lane_creep(
+        rad_h,
+        Team::Radiant,
+        Uk::CreepMelee,
+        CreepTier::Super,
+        ARENA_WEST,
+    );
+    let dire_super = s.spawn_demo_lane_creep(
+        rad_h,
+        Team::Dire,
+        Uk::CreepMelee,
+        CreepTier::Super,
+        arena_offset(200, 150),
+    );
+    let rad_super2 = s.spawn_demo_lane_creep(
+        rad_h,
+        Team::Radiant,
+        Uk::CreepMelee,
+        CreepTier::Super,
+        arena_offset(200, -150),
+    );
+    let dire_norm = s.spawn_demo_lane_creep(
+        rad_h,
+        Team::Dire,
+        Uk::CreepMelee,
+        CreepTier::Normal,
+        arena_offset(290, -150),
+    );
+    for c in [rad_super, dire_super, rad_super2, dire_norm] {
+        s.unit(c).hold();
+    }
+    s.advance(100.ms());
+
+    // Exact 7029 base stats on both Radiant and Dire Super Melee Creeps.
+    for c in [rad_super, dire_super] {
+        s.observe(c).max_hp.assert_eq(700);
+        s.observe(c).armor.assert_eq(Fixed::from_int(3));
+        s.observe(c).move_speed.assert_eq(Fixed::from_int(325));
+        s.observe(c).attack_damage.assert_eq(45);
+    }
+    let m_mr = s.checkpoint();
+    s.hero(rad_h).hit(dire_super, 100, DamageKind::Magical);
+    s.observe_damage_since(m_mr, dire_super)
+        .total()
+        .assert_eq(100);
+
+    // Land 4 exact hits on ranged Lina (hero: -25% Irresolute) and observe IMMEDIATELY before loop 2!
+    let m_hero = s.checkpoint();
+    for _ in 0..4 {
+        s.unit(rad_super).attack(dire_lina).until_hit_on(dire_lina);
+        s.unit(rad_super).hold();
+    }
+    s.observe_damage_since(m_hero, dire_lina)
+        .by_attack()
+        .assert_in(Interval::data(
+            "4 Super Melee hits on L1 Lina with -25% creep_irresolute (~112)",
+            98..=126,
+        ));
+    // Land 4 exact hits on enemy Normal Melee Creep (no Irresolute reduction -> ~161).
+    let m_creep = s.checkpoint();
+    for _ in 0..4 {
+        s.unit(rad_super2).attack(dire_norm).until_hit_on(dire_norm);
+        s.unit(rad_super2).hold();
+    }
+    s.observe_damage_since(m_creep, dire_norm)
+        .by_attack()
+        .assert_in(Interval::data(
+            "4 Super Melee hits on enemy Normal Melee Creep (~161)",
+            142..=180,
+        ));
+    let _ = arena_east;
+}
+
+#[test]
+fn ranged_lane_creep_base_stats_and_piercing_damage_vs_melee_hero_and_siege() {
+    use dotaoss_testkit::{Interval, arena_east, fixed};
+
+    let (mut s, [rad, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).east(-400),
+        Seat::dire(HeroId::TINY).east(400), // Tiny L1 has 0 armor
+    ])
+    .passive()
+    .build();
+
+    let ranged = s.spawn_demo_lane_creep(
+        rad,
+        Team::Radiant,
+        Uk::CreepRanged,
+        CreepTier::Normal,
+        ARENA_WEST,
+    );
+    let melee = s.spawn_demo_lane_creep(
+        rad,
+        Team::Dire,
+        Uk::CreepMelee,
+        CreepTier::Normal,
+        arena_east(300),
+    );
+    let siege = s.spawn_demo_lane_creep(
+        rad,
+        Team::Dire,
+        Uk::CreepSiege,
+        CreepTier::Normal,
+        offset(ARENA_WEST, 300, 150),
+    );
+    s.unit(ranged).hold();
+    s.unit(melee).hold();
+    s.unit(siege).hold();
+
+    // Base stats on normal Radiant ranged lane creep (7.42a build 7029):
+    // 300 HP, 500 mana, 0 armor, 325 MS, 21..26 attack dmg (avg 23).
+    s.observe(ranged).max_hp.assert_eq(300);
+    s.observe(ranged).max_mana.assert_eq(500);
+    s.observe(ranged).armor.assert_eq(fixed!(0));
+    s.observe(ranged).move_speed.assert_eq(fixed!(325));
+    s.observe(ranged).attack_damage.assert_in(Interval::data(
+        "ranged lane creep base avg damage 21..26",
+        21..=26,
+    ));
+
+    // Piercing attack class vs Dire melee creep (150% dmg vs 2 armor -> ~28..35 per hit).
+    let m_melee = s.checkpoint();
+    s.unit(ranged).attack(melee).until_hit_on(melee);
+    s.unit(ranged).hold();
+    s.observe_damage_since(m_melee, melee)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Piercing 150% vs 2-armor melee creep (28..35)",
+            26..=37,
+        ));
+
+    // Piercing attack class vs Dire hero Tiny L1 (50% dmg vs 0 armor -> 10..13 per hit).
+    let m_hero = s.checkpoint();
+    s.unit(ranged).attack(foe).until_hit_on(foe);
+    s.unit(ranged).hold();
+    s.observe_damage_since(m_hero, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Piercing 50% vs 0-armor hero (10..13)",
+            9..=14,
+        ));
+
+    // Piercing attack class vs Dire siege creep (35% combined piercing+siege vs 0 armor -> 7..9 per hit).
+    let m_siege = s.checkpoint();
+    s.unit(ranged).attack(siege).until_hit_on(siege);
+    s.unit(ranged).hold();
+    s.observe_damage_since(m_siege, siege)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Piercing 35% vs 0-armor siege creep (7..9)",
+            6..=10,
+        ));
+}
+
+/// Live Dota 7029 gives every ranged lane creep the `creep_piercing` passive ability (slot 0,
+/// level 1) and `modifier_creep_piercing` in its view.
+#[test]
+#[ignore = "pv3 RED: ranged lane creep view lacks its creep_piercing passive ability: live shows creep_piercing L1, dotaoss shows empty abilities"]
+fn ranged_lane_creep_carries_creep_piercing_ability() {
+    let (mut s, [rad, _]) = axe_arena().passive().build();
+    let ranged = s.spawn_demo_lane_creep(
+        rad,
+        Team::Radiant,
+        Uk::CreepRanged,
+        CreepTier::Normal,
+        ARENA_WEST,
+    );
+    s.advance(100.ms());
+    let u = s.unit_view(ranged);
+    // Control: the ranged creep itself is present with 300 max HP.
+    assert_eq!(u.max_hp, 300);
+    assert!(
+        !u.abilities.is_empty(),
+        "live ranged lane creep carries creep_piercing in slot 0, got empty abilities"
+    );
+}
+
+#[test]
+fn mega_ranged_creep_stats_and_piercing_damage_multipliers() {
+    // Live Dota 7029 (`npc_dota_creep_{good,bad}guys_ranged_upgraded_mega`):
+    // After all 6 enemy barracks fall, wave-spawned Mega Ranged Creeps have:
+    //   max_hp = 1015, attack_damage = 136..141 (avg 138), armor = 1, move_speed = 325,
+    //   and `creep_piercing` multipliers (50% vs ranged hero -> ~57 on 3.5-armor Lina;
+    //   150% vs creep -> ~208 on 0-armor ranged creep).
+    let (mut s, [rad, dire]) =
+        TestServer::arena([Seat::rad(HeroId::LINA), Seat::dire(HeroId::LINA).east(800)])
+            .immortal_structures(false)
+            .passive()
+            .build();
+
+    // Destroy all 6 Radiant barracks so Dire spawns Mega Creeps in all lanes.
+    destroy_all_rad_barracks(&mut s, dire);
+    s.spawn_creeps();
+
+    let map = map_of(DOTA_ID);
+    let mega_ranged = s
+        .lane_creeps(dire, Team::Dire)
+        .into_iter()
+        .find(|&c| {
+            let u = s.unit_view(c);
+            u.kind == Uk::CreepRanged && lane_of_pos(map, Team::Dire, u.pos) == rules::LANE_MID
+        })
+        .expect("Dire mid mega ranged creep");
+    let v = s.unit_view(mega_ranged);
+    assert_eq!(v.creep_tier, Some(CreepTier::Mega));
+    assert_eq!(v.max_hp, 1015);
+    assert_eq!(v.attack_damage, (136 + 141) / 2);
+    assert_eq!(v.armor, Fixed::from_int(1));
+    assert_eq!(v.move_speed, Fixed::from_int(325));
+
+    // Verify `creep_piercing` multipliers on a controllable Mega Ranged Creep:
+    // 50% vs 0-armor Tiny hero (~69), 150% vs 0-armor ranged creep (~208).
+    let spot = offset(ARENA_WEST, 0, -400);
+    let mega_ctrl =
+        s.spawn_demo_lane_creep(dire, Team::Dire, Uk::CreepRanged, CreepTier::Mega, spot);
+    s.unit(mega_ctrl).stop();
+    s.hero(rad).at(offset(spot, 300, 0)).stop();
+    let dmg_hero = s
+        .measure(rad, |s| {
+            s.unit(mega_ctrl).attack(rad).until_hit_on(rad);
+            s.unit(mega_ctrl).stop();
+        })
+        .damaged(rad)
+        .by_attack()
+        .total();
+    assert!(
+        (54..=60).contains(&dmg_hero),
+        "Mega Ranged piercing 50% vs 3.5-armor Lina hero (~57), got {dmg_hero}"
+    );
+
+    let rad_ranged = s.spawn_demo_lane_creep(
+        rad,
+        Team::Radiant,
+        Uk::CreepRanged,
+        CreepTier::Normal,
+        offset(spot, -300, 0),
+    );
+    s.unit(rad_ranged).stop();
+    let dmg_creep = s
+        .measure(rad, |s| {
+            s.unit(mega_ctrl)
+                .attack(rad_ranged)
+                .until_hit_on(rad_ranged);
+            s.unit(mega_ctrl).stop();
+        })
+        .damaged(rad_ranged)
+        .by_attack()
+        .total();
+    assert!(
+        (200..=216).contains(&dmg_creep),
+        "Mega Ranged piercing 150% vs 0-armor ranged creep (~208), got {dmg_creep}"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Flagbearer creeps expose an empty ability book instead of their two abilities (live 7029: creep_irresolute, flagbearer_creep_aura_effect; dotaoss: [])"]
+fn flagbearer_carries_irresolute_and_inspiration_aura_abilities() {
+    // Live Dota 7029: Normal, Super, and Mega Flagbearer creeps carry `creep_irresolute` and
+    // `flagbearer_creep_aura_effect` in their ability book.
+    let (mut s, [axe, _]) = TestServer::builder()
+        .all_vision(true)
+        .seats([Seat::rad(HeroId::AXE), Seat::dire(HeroId::SVEN)])
+        .build();
+    s.start_game();
+    s.set_game_time(119);
+    let flag = s.wait_spawn(axe, "Radiant Flagbearer", |u| {
+        u.kind == Uk::CreepFlagbearer && u.team == Team::Radiant
+    });
+    let book = &s.unit_view(flag).abilities;
+    assert_eq!(
+        book.len(),
+        2,
+        "Flagbearer must expose creep_irresolute and flagbearer_creep_aura_effect, got {book:?}"
+    );
+}
+
+#[test]
+fn flagbearer_super_and_mega_are_level_one() {
+    // Live Dota 7029: `npc_dota_creep_goodguys_flagbearer` is Level 3, while both
+    // `npc_dota_creep_goodguys_flagbearer_upgraded` and `..._upgraded_mega` are Level 1.
+    assert_eq!(dotaoss_core::FLAGBEARER_CREEP.base_level, 3);
+    assert_eq!(
+        dotaoss_core::SUPER_FLAGBEARER_CREEP.base_level,
+        1,
+        "Super Flagbearer is Level 1 on live Dota 7029"
+    );
+    assert_eq!(
+        dotaoss_core::MEGA_FLAGBEARER_CREEP.base_level,
+        1,
+        "Mega Flagbearer is Level 1 on live Dota 7029"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: modifier_flagbearer_creep_aura_effect has no effect_stat row for its stock +3 HP/s and +4%*N MR tooltip (dotaoss stat=None)"]
+fn flagbearer_inspiration_aura_has_a_stat_row_for_its_tooltip() {
+    // Stock tooltip: "Health regeneration increased by %dMODIFIER_PROPERTY_HEALTH_REGEN_CONSTANT%.
+    // Magic resistance increased by %dMODIFIER_PROPERTY_MAGICAL_RESISTANCE_BONUS%%%."
+    let def = dotaoss_core::effect_def(dotaoss_proto::EffectId::INSPIRED)
+        .expect("Inspiration Aura effect def");
+    assert!(
+        def.stat.is_some(),
+        "expected stat table for modifier_flagbearer_creep_aura_effect (+3 HP/s and +4%*N MR)"
+    );
+}
+
+#[test]
+fn flagbearer_break_disables_inspiration_aura_regen() {
+    // Live Dota 7029: Flagbearer inspires both itself (0.5 -> 3.5 HP/s) and nearby allied lane
+    // creeps (0.5 -> 3.5 HP/s); Breaking the Flagbearer with Silver Edge drops both back to 0.5 HP/s.
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .all_vision(true)
+        .seats([
+            Seat::rad(HeroId::AXE),
+            Seat::dire(HeroId::SVEN)
+                .item("item_silver_edge")
+                .no_auto_attack(),
+        ])
+        .build();
+    s.start_game();
+    s.set_game_time(119);
+    let flag = s.wait_spawn(axe, "Radiant Flagbearer", |u| {
+        u.kind == Uk::CreepFlagbearer && u.team == Team::Radiant
+    });
+    let flag_pos = s.unit_view(flag).pos;
+    let ally = s.require_unit(axe, |u| {
+        u.kind == Uk::CreepMelee
+            && u.team == Team::Radiant
+            && u.pos.within(flag_pos, Fixed::from_int(700))
+    });
+    s.advance(200.ms());
+    // Before Break: both Flagbearer and nearby melee creep have Inspiration Aura (+3 -> 3.5 HP/s).
+    assert!(
+        s.unit_view(flag)
+            .has_effect(dotaoss_proto::EffectId::INSPIRED)
+    );
+    assert!(
+        s.unit_view(ally)
+            .has_effect(dotaoss_proto::EffectId::INSPIRED)
+    );
+    let reg_before = s.unit_view(ally).hp_regen;
+    assert!(
+        reg_before >= Fixed::from_int(3),
+        "expected ~3.5 HP/s, got {reg_before:?}"
+    );
+
+    // Enemy Sven breaks the Flagbearer with a Silver Edge attack -> Inspiration Aura regen drops
+    // from 3.5 HP/s to 0.5 HP/s on both the Flagbearer and nearby allied lane creeps.
+    let flag_now = s.unit_view(flag).pos;
+    s.hero(sven)
+        .at(flag_now + dotaoss_proto::Vec2::from_ints(120, 0))
+        .use_item("item_silver_edge")
+        .until_cast();
+    s.advance(400.ms());
+    s.hero(sven).attack(flag).until_hit_on(flag);
+    s.hero(sven).stop();
+    s.advance(200.ms());
+    let reg_after = s.unit_view(ally).hp_regen;
+    assert!(
+        reg_after <= Fixed::from_int(1),
+        "Broken Flagbearer must suppress Inspiration Aura regen (~0.5 HP/s), got {reg_after:?}"
+    );
+}

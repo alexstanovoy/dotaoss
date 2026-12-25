@@ -373,3 +373,60 @@ fn fallen_sky_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     s.advance(2.3.s());
     s.observe(lion).pos.assert_outside(ARENA_WEST, fx(1000));
 }
+
+#[test]
+#[ignore = "pv3 RED: Fallen Sky landing fails to destroy trees within its 315u impact radius (live act Timber Chain flies past felled tree; dotaoss latches onto intact tree 112u from tree_pos)"]
+fn fallen_sky_landing_destroys_trees_in_impact_radius() {
+    // Live Dota 7029: landing with Fallen Sky destroys trees within impact_radius (315u).
+    // Verified with Timbersaw's Timber Chain: first a positive control latches onto an intact
+    // planted tree at +400u; then Fallen Sky lands on a freshly planted tree at +400u and
+    // destroys it, so the identical Timber Chain flies straight past without latching.
+    let (mut s, [sven, timber, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(18)
+            .offset(0, 150)
+            .neutral(4, "item_fallen_sky", None)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SHREDDER)
+            .level(10)
+            .learn(dotaoss_proto::AbilityId::TIMBER_CHAIN, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(1200).passive(),
+    ])
+    .build();
+
+    let tree_pos = arena_east(400);
+    // Positive control: Timber Chain latches onto the planted tree and pulls Timbersaw to +400u.
+    s.plant_tree(sven, tree_pos);
+    s.advance(100.ms());
+    s.hero(timber)
+        .cast_on(dotaoss_proto::AbilityId::TIMBER_CHAIN, arena_east(600))
+        .until_cast();
+    s.advance(1.s());
+    s.observe(timber).pos.assert_within(
+        tree_pos,
+        Interval::data(
+            "control: Timber Chain latches onto intact tree",
+            fx(0)..=fx(120),
+        ),
+    );
+
+    // Reset Timbersaw to origin, plant a fresh tree at +400u, and land Fallen Sky on it.
+    s.hero(timber).at(ARENA_WEST).refresh_hero(true, true);
+    s.plant_tree(sven, tree_pos);
+    s.advance(100.ms());
+    s.hero(sven).use_neutral_on(tree_pos).until_cast();
+    s.advance(1.3.s());
+    s.hero(sven).at(dotaoss_testkit::arena_offset(0, 200));
+    s.advance(100.ms());
+
+    // Now fire Timber Chain through +400u: Fallen Sky destroyed the tree, so Timber Chain flies
+    // straight past +400u (never stopping at the felled tree's spot).
+    s.hero(timber)
+        .cast_on(dotaoss_proto::AbilityId::TIMBER_CHAIN, arena_east(600))
+        .until_cast();
+    s.advance(1.s());
+    s.observe(timber).pos.assert_outside(tree_pos, fx(250));
+}
