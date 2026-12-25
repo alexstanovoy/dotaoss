@@ -2657,6 +2657,7 @@ impl Converter {
                         tp,
                         ents.server_tick(),
                         &unit_pos_team,
+                        &|ability, source| holder_of(ents, &self.layouts, ability, source),
                         &resolve_inf,
                         &recent_cast,
                     );
@@ -5902,6 +5903,29 @@ fn projectile_body_position(
 )]
 fn pregame_opening(horn_time: f32, pregame_ticks: u32) -> f32 {
     horn_time - pregame_ticks as f32 / rules::TICKS_PER_SECOND as f32
+}
+
+/// Whose book an ability is in: `likely`'s, or else that of another unit.
+fn holder_of(
+    entities: &Entities,
+    layouts: &FxHashMap<u32, UnitClassLayout>,
+    ability: Handle,
+    likely: Handle,
+) -> Option<Handle> {
+    let holds = |unit: &&Entity| {
+        let layout = layouts.get(&unit.class_id());
+        let mut book = layout.into_iter().flat_map(|layout| &layout.abilities);
+        book.any(|path| {
+            path.as_ref()
+                .is_some_and(|path| unit.handle_at(path) == Some(ability))
+        })
+    };
+    let likely = entities.by_handle(likely).filter(holds);
+    let holder = likely.or_else(|| {
+        let mut standing = entities.iter().filter(|unit| unit.is_active());
+        standing.find(holds)
+    });
+    holder.map(Entity::handle)
 }
 
 fn projectile_launch_hint<'a>(

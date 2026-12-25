@@ -87,6 +87,11 @@ fn static_remnant_marker_is_not_a_combat_unit() {
     );
 }
 
+/// The shooter of a missile that is of neither side: nobody stands behind the handle.
+fn gone_shooter() -> Vec<u8> {
+    pb_varint(14, u64::from(Handle::new(500, 1).raw()))
+}
+
 #[test]
 fn static_remnant_marker_still_grants_sight_at_its_position() {
     let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
@@ -101,6 +106,7 @@ fn static_remnant_marker_still_grants_sight_at_its_position() {
         pb_bytes(1, &point(3000.0)),
         pb_i32(3, 900),
         pb_bytes(10, &point(3500.0)),
+        gone_shooter(),
     ]);
     demo.tick1_msgs.push((
         dotadem::kinds::dota_user_messages::TE_PROJECTILE_LOC,
@@ -147,6 +153,7 @@ fn frogstomp_helpers_still_grant_their_replicated_sight() {
             pb_bytes(1, &point(start)),
             pb_i32(3, 900),
             pb_bytes(10, &point(end)),
+            gone_shooter(),
         ]);
         demo.tick1_msgs.push((
             dotadem::kinds::dota_user_messages::TE_PROJECTILE_LOC,

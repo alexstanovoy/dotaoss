@@ -20,6 +20,8 @@ use dotaoss_proto::{
 
 type LaunchHint<'a> = dyn Fn(Handle, bool, Option<Handle>) -> Option<Inflictor> + 'a;
 type BodyPosition<'a> = dyn Fn(Handle) -> Option<((f64, f64), Team)> + 'a;
+/// Whose the ability is that a missile flies of, and from whom it flies.
+type HolderOf<'a> = dyn Fn(Handle, Handle) -> Option<Handle> + 'a;
 use rustc_hash::FxHashMap;
 
 use crate::fields::{dir_to_angle, source2_to_projectile_vec2, step_linear_pos, step_tracking_pos};
@@ -302,6 +304,7 @@ impl ProjectileTracker {
         msg: &TrackingProjectile<'_>,
         server_tick: u32,
         unit_pos_team: &BodyPosition<'_>,
+        holder_of: &HolderOf<'_>,
         resolve_inflictor: &dyn Fn(u32) -> Option<Inflictor>,
         recent_cast_of_source: &LaunchHint<'_>,
     ) {
@@ -314,6 +317,7 @@ impl ProjectileTracker {
                     p,
                     server_tick,
                     unit_pos_team,
+                    holder_of,
                     resolve_inflictor,
                     recent_cast_of_source,
                 );
@@ -329,6 +333,7 @@ impl ProjectileTracker {
         p: &Projectile<'_>,
         server_tick: u32,
         unit_pos_team: &BodyPosition<'_>,
+        holder_of: &HolderOf<'_>,
         resolve_inflictor: &dyn Fn(u32) -> Option<Inflictor>,
         recent_cast_of_source: &LaunchHint<'_>,
     ) {
@@ -337,6 +342,15 @@ impl ProjectileTracker {
         let Some(((sx, sy), team)) = source_handle.and_then(unit_pos_team) else {
             return;
         };
+        let is_attack = p.is_attack.unwrap_or(false);
+        let spell = projectile_handle(p.ability).filter(|_| !is_attack);
+        // A spell may fly from other than its caster: a Spark Wraith from the mark it lay in wait
+        // at, an Echo Slam from each unit it struck.
+        let (shooter, team) = spell
+            .zip(source_handle)
+            .and_then(|(spell, source)| holder_of(spell, source))
+            .and_then(|caster| Some((Some(caster), unit_pos_team(caster)?.1)))
+            .unwrap_or((source_handle, team));
         let target_pos = p
             .target_loc()
             .ok()
@@ -344,16 +358,12 @@ impl ProjectileTracker {
             .and_then(|v| Some((f64::from(v.x?), f64::from(v.y?))))
             .or_else(|| target_handle.and_then(unit_pos_team).map(|(pos, _)| pos));
         let speed = f64::from(p.move_speed.unwrap_or(900).clamp(1, 10_000));
-        let is_attack = p.is_attack.unwrap_or(false);
-        let inflictor = match (
-            is_attack,
-            p.ability.filter(|&raw| Handle::from_raw(raw).is_valid()),
-        ) {
-            (true, _) => None,
+        let inflictor = match spell {
             // Source 2's explicit ability handle is ground truth, including passive-base
             // abilities upgraded to active throws (e.g. Shard Liquid Courage) and proc launches.
-            (false, Some(ability)) => resolve_inflictor(ability),
-            (false, None) => {
+            Some(spell) => resolve_inflictor(spell.raw()),
+            None if is_attack => None,
+            None => {
                 source_handle.and_then(|source| recent_cast_of_source(source, false, target_handle))
             }
         };
@@ -372,7 +382,7 @@ impl ProjectileTracker {
             launch_tick: Some(tracking_launch_tick(p.launch_tick, server_tick)),
             expire_secs: p.expire_time,
             team,
-            source_handle,
+            source_handle: shooter,
             target_handle,
             target_pos,
             inflictor,
@@ -396,20 +406,22 @@ impl ProjectileTracker {
         unit_pos_team: &BodyPosition<'_>,
         recent_cast_of_source: &LaunchHint<'_>,
     ) {
-        let source_handle = projectile_handle(p.source);
+        // What no one shoots goes on from whom a missile has just struck: a glaive of Luna's on its
+        // way to the next one. The server has no such missile, only the blow it comes to.
+        let Some(source_handle) = projectile_handle(p.source) else {
+            return;
+        };
         let target_handle = projectile_handle(p.target);
         let Some((sx, sy)) = p
             .source_loc()
             .ok()
             .flatten()
             .and_then(|v| Some((f64::from(v.x?), f64::from(v.y?))))
-            .or_else(|| source_handle.and_then(unit_pos_team).map(|(pos, _)| pos))
+            .or_else(|| unit_pos_team(source_handle).map(|(pos, _)| pos))
         else {
             return;
         };
-        let team = source_handle
-            .and_then(unit_pos_team)
-            .map_or(Team::Neutral, |(_, t)| t);
+        let team = unit_pos_team(source_handle).map_or(Team::Neutral, |(_, t)| t);
         let target_pos = p
             .target_loc()
             .ok()
@@ -421,7 +433,7 @@ impl ProjectileTracker {
         let inflictor = if is_attack {
             None
         } else {
-            source_handle.and_then(|source| recent_cast_of_source(source, false, target_handle))
+            recent_cast_of_source(source_handle, false, target_handle)
         };
         let proj = ActiveProjectile {
             id: self.alloc_id(),
@@ -438,7 +450,7 @@ impl ProjectileTracker {
             launch_tick: Some(tracking_launch_tick(p.launch_tick, server_tick)),
             expire_secs: p.expire_time,
             team,
-            source_handle,
+            source_handle: Some(source_handle),
             target_handle,
             target_pos,
             inflictor,
@@ -1179,11 +1191,65 @@ mod tests {
                 11 => Some(((500.0, 0.0), Team::Radiant)),
                 _ => None,
             },
+            &|_, _| None,
             &|raw| (raw == valid_ability_handle).then_some(Inflictor::Ability(liquid_courage)),
             &|_, _, _| panic!("explicit Source 2 ability must not fall back to recent casts"),
         );
         let proj = tracker.tracking_by_handle.get(&77).expect("inserted");
         assert_eq!(proj.inflictor, Some(Inflictor::Ability(liquid_courage)));
+    }
+
+    #[test]
+    fn a_spell_is_of_whoever_cast_it_wherever_it_flies_from() {
+        let (echo, struck, caster) = (Handle::new(20, 1), Handle::new(10, 1), Handle::new(12, 1));
+        let launched = |is_attack| {
+            let mut tracker = ProjectileTracker::new();
+            let mut p = Projectile::decode(&[]).expect("empty projectile");
+            p.source = Some(struck.raw());
+            p.target = Some(11);
+            p.is_attack = Some(is_attack);
+            p.handle = Some(77);
+            p.ability = Some(echo.raw());
+            tracker.on_tracking(
+                &TrackingProjectile::Entity(p),
+                300,
+                &|handle| match handle {
+                    _ if handle == struck => Some(((500.0, 0.0), Team::Dire)),
+                    _ if handle == caster => Some(((0.0, 0.0), Team::Radiant)),
+                    _ => None,
+                },
+                &|held, _| (held == echo).then_some(caster),
+                &|_| Some(Inflictor::Ability(dotaoss_proto::AbilityId::ECHO_SLAM)),
+                &|_, _, _| None,
+            );
+            let proj = tracker.tracking_by_handle.remove(&77).expect("launched");
+            (proj.x, proj.source_handle, proj.team)
+        };
+        assert_eq!(launched(false), (500.0, Some(caster), Team::Radiant));
+        assert_eq!(launched(true), (500.0, Some(struck), Team::Dire));
+    }
+
+    #[test]
+    fn a_missile_from_a_place_is_told_of_a_shooter_and_of_no_one_is_not() {
+        let launched_by = |source| {
+            let mut tracker = ProjectileTracker::new();
+            let mut p = ProjectileLoc::decode(&[]).expect("empty projectile");
+            p.source = source;
+            p.target = Some(11);
+            p.move_speed = Some(900);
+            p.handle = Some(77);
+            tracker.on_tracking(
+                &TrackingProjectile::Location(p),
+                300,
+                &|_| Some(((0.0, 0.0), Team::Radiant)),
+                &|_, _| None,
+                &|_| None,
+                &|_, _, _| None,
+            );
+            tracker.tracking_by_handle.len()
+        };
+        assert_eq!(launched_by(Some(10)), 1);
+        assert_eq!(launched_by(None), 0, "a glaive between two whom it strikes");
     }
 
     const SHOOTER: EntityId = EntityId::new(10, 1);
