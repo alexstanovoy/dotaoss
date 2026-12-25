@@ -12,8 +12,8 @@ use dotaoss_core::{
     upgrade_option,
 };
 use dotaoss_proto::{
-    AbilityId, AbilityView, EffectId, HeroId, HeroUpgrades, ItemId, ItemView, SlotId, Talents,
-    UnitView, WorldView,
+    AbilityId, AbilityView, EffectId, HeroId, HeroUpgrades, ItemId, ItemView, PlayerView, SlotId,
+    Talents, UnitView, WorldView,
 };
 use rustc_hash::FxHashMap;
 use std::sync::LazyLock;
@@ -162,8 +162,7 @@ impl ManaCosts {
         }
         let nobody = Payer::default();
         for unit in &mut view.units {
-            let hero = unit.hero;
-            let seat = view.players.iter().find(|seat| hero == Some(seat.hero));
+            let seat = seat_of(&view.players, unit);
             let payer = seat.and_then(|seat| self.payers.get_mut(&seat.slot));
             if let Some(payer) = payer {
                 if seat.is_some_and(|seat| seat.unit == Some(unit.id)) {
@@ -194,6 +193,18 @@ impl ManaCosts {
             }
         }
     }
+}
+
+/// The seat whose hero a unit is: the hero itself, a body or an illusion of it that its own seat
+/// controls, or one that another seat got of it. Two seats may play the same hero.
+fn seat_of<'a>(players: &'a [PlayerView], unit: &UnitView) -> Option<&'a PlayerView> {
+    let plays = |seat: &&PlayerView| unit.hero == Some(seat.hero);
+    let mut seats = players.iter();
+    let itself = seats.find(|seat| seat.unit == Some(unit.id)).filter(plays);
+    let controls = |seat: &&PlayerView| unit.owner == Some(seat.slot);
+    itself
+        .or_else(|| players.iter().filter(plays).find(controls))
+        .or_else(|| players.iter().find(plays))
 }
 
 fn settle_unit(unit: &mut UnitView, payer: &Payer) {
@@ -451,6 +462,55 @@ mod tests {
         assert_eq!(settled(&mut view)[0], 86);
     }
 
+    /// What a seat has learned that has the talent of Rubick's to pay less for what he steals.
+    fn thriftily(slot: SlotId) -> TalentView {
+        let talent = dotaoss_core::hero_talent_keys(HeroId::RUBICK)
+            .and_then(|keys| {
+                keys.iter()
+                    .position(|&key| key == "special_bonus_unique_rubick_6")
+            })
+            .and_then(|slot| dotaoss_proto::TalentSlot::new(u8::try_from(slot).ok()?))
+            .expect("his talent has a slot");
+        TalentView {
+            slot,
+            learned: Talents::default().with(talent).expect("a slot in range"),
+            attribute_bonus: 0,
+            may_learn: None,
+            may_learn_attribute_bonus: None,
+        }
+    }
+
+    #[test]
+    fn of_two_seats_with_one_hero_each_pays_by_what_its_own_has_learned() {
+        let other = SlotId::new(8).expect("a seat in range");
+        let stolen = || vec![spell(AbilityId::STATIC_REMNANT, 4, 100)];
+        let mut view = view_of(HeroId::RUBICK, stolen());
+        let theirs = view_of(HeroId::RUBICK, stolen());
+        let mut illusion = theirs.units[0].clone();
+        view.talents.push(thriftily(seat()));
+        for (mut unit, index) in theirs.units.into_iter().zip([8]) {
+            unit.id = EntityId::new(index, 1);
+            unit.owner = Some(other);
+            view.units.push(unit);
+        }
+        illusion.id = EntityId::new(9, 1);
+        illusion.owner = Some(other);
+        illusion.is_illusion = true;
+        view.units.push(illusion);
+        for mut player in theirs.players {
+            player.slot = other;
+            player.unit = Some(EntityId::new(8, 1));
+            view.players.push(player);
+        }
+        ManaCosts::default().settle(&mut view);
+        let costs = view.units.iter().map(|unit| unit.abilities[0].mana_cost);
+        let [first, second, illusion] = costs.collect::<Vec<_>>()[..] else {
+            panic!("three units");
+        };
+        assert!(first < Some(100), "{first:?}");
+        assert_eq!([second, illusion], [Some(100); 2]);
+    }
+
     #[test]
     fn rubicks_talent_spares_him_mana_on_what_he_steals_from_then_on() {
         let own = ability_mana_cost(AbilityId::TELEKINESIS, 4);
@@ -462,20 +522,7 @@ mod tests {
         let mut costs = ManaCosts::default();
         costs.settle(&mut view);
         assert_eq!(costs_of(&view), [100, own]);
-        let slot = dotaoss_core::hero_talent_keys(HeroId::RUBICK)
-            .and_then(|keys| {
-                keys.iter()
-                    .position(|&key| key == "special_bonus_unique_rubick_6")
-            })
-            .and_then(|slot| dotaoss_proto::TalentSlot::new(u8::try_from(slot).ok()?))
-            .expect("his talent has a slot");
-        view.talents.push(TalentView {
-            slot: seat(),
-            learned: Talents::default().with(slot).expect("a slot in range"),
-            attribute_bonus: 0,
-            may_learn: None,
-            may_learn_attribute_bonus: None,
-        });
+        view.talents.push(thriftily(seat()));
         costs.settle(&mut view);
         assert_eq!(costs_of(&view), [100, own], "stolen before the talent");
         assert_eq!(settled(&mut view), [60, own], "stolen after it");
