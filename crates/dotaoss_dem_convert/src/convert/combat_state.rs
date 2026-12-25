@@ -33,6 +33,8 @@ use super::bodies::name_who_struck;
 use super::source_events::add_at_sample;
 
 #[cfg(feature = "viewer")]
+use super::{tick_passes::wave_creep_tier, unit_bodies};
+#[cfg(feature = "viewer")]
 use crate::catalogue::catalogue;
 
 const CAST_POINT_STALE_TICKS: u32 = 60;
@@ -686,39 +688,111 @@ mod viewer_trackers {
             return Some((RecapAttacker::Hero(hid), Some(slot)));
         }
         let name = attacker_name?;
-        let kind = if name.contains("tower") {
+        let owner = damage_source_name
+            .and_then(|n| hero_by_key.get(n))
+            .map(|&(slot, _)| slot);
+        Some((recapped_unit(name), owner))
+    }
+
+    /// What a unit of this name, no hero, goes into a recap as.
+    fn recapped_unit(name: &str) -> RecapAttacker {
+        // A zealot marches with the waves too.
+        let of_a_wave = [
+            "npc_dota_creep_",
+            "_goodguys_siege",
+            "_badguys_siege",
+            super::super::DEFAULT_ZEALOT,
+        ]
+        .iter()
+        .any(|part| name.contains(part));
+        let kind = if of_a_wave {
+            [
+                ("siege", UnitKind::CreepSiege),
+                ("ranged", UnitKind::CreepRanged),
+                ("flagbearer", UnitKind::CreepFlagbearer),
+            ]
+            .into_iter()
+            .find_map(|(part, kind)| name.contains(part).then_some(kind))
+            .unwrap_or(UnitKind::CreepMelee)
+        } else if name.contains("tower") {
             UnitKind::Tower
         } else if name.contains("fountain") {
             UnitKind::Fountain
-        } else if name.contains("roshan") {
+        } else if name.contains("roshan") && !name.contains("banner") {
             UnitKind::Roshan
         } else if name.contains("miniboss") {
             UnitKind::Tormentor
         } else if name.contains("neutral") {
             UnitKind::CreepNeutral
-        } else if name.contains("siege") {
-            UnitKind::CreepSiege
-        } else if name.contains("ranged") {
-            UnitKind::CreepRanged
-        } else if name.contains("creep") {
-            UnitKind::CreepMelee
         } else {
-            UnitKind::Summon
+            unit_bodies::kind_raised_as(name)
         };
-        let neutral = (kind == UnitKind::CreepNeutral)
-            .then(|| cat.neutral_by_key(name))
-            .flatten();
-        let owner = damage_source_name
-            .and_then(|n| hero_by_key.get(n))
-            .map(|&(slot, _)| slot);
-        Some((
-            RecapAttacker::Unit {
-                kind,
-                neutral,
-                tier: None,
+        RecapAttacker::Unit {
+            kind,
+            neutral: match kind {
+                UnitKind::CreepNeutral => catalogue().neutral_by_key(name),
+                UnitKind::Roshan => Some(dotaoss_core::NeutralKind::Roshan.id()),
+                _ => None,
             },
-            owner,
-        ))
+            tier: of_a_wave.then(|| wave_creep_tier(name)),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use dotaoss_proto::CreepTier;
+
+        #[test]
+        fn a_creep_goes_into_a_recap_with_its_tier_and_a_ward_as_a_ward() {
+            for (name, kind, tier) in [
+                (
+                    "npc_dota_creep_badguys_flagbearer",
+                    UnitKind::CreepFlagbearer,
+                    Some(CreepTier::Normal),
+                ),
+                (
+                    "npc_dota_creep_goodguys_ranged_upgraded",
+                    UnitKind::CreepRanged,
+                    Some(CreepTier::Super),
+                ),
+                (
+                    "npc_dota_goodguys_siege_upgraded_mega",
+                    UnitKind::CreepSiege,
+                    Some(CreepTier::Mega),
+                ),
+                ("npc_dota_badguys_tower2_mid", UnitKind::Tower, None),
+                (
+                    "npc_dota_venomancer_plague_ward",
+                    UnitKind::WardCombat,
+                    None,
+                ),
+                ("npc_dota_lycan_wolf1", UnitKind::Summon, None),
+            ] {
+                let neutral = None;
+                assert_eq!(
+                    recapped_unit(name),
+                    RecapAttacker::Unit {
+                        kind,
+                        neutral,
+                        tier
+                    },
+                    "{name}"
+                );
+            }
+            let roshan = recapped_unit("npc_dota_roshan");
+            assert!(
+                matches!(
+                    roshan,
+                    RecapAttacker::Unit {
+                        kind: UnitKind::Roshan,
+                        neutral: Some(_),
+                        tier: None
+                    }
+                ),
+                "{roshan:?}"
+            );
+        }
     }
 }
 
