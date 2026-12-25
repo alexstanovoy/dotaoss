@@ -629,3 +629,124 @@ fn solar_guardian_landing_leaves_an_ally_where_he_stands() {
     );
     s.observe(ally).pos.assert_eq(arena_east(700));
 }
+
+#[test]
+fn converge_pull_completes_through_earth_spike_stun() {
+    // Live Dota 7.42a: a standard stun (Lion Earth Spike) landing mid-Converge stuns Dawnbreaker
+    // without cancelling her pull to the hammer midpoint.
+    let (mut s, [db, lion]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .at(arena_east(-300))
+            .level(25)
+            .learn(Ab::CELESTIAL_HAMMER, 4)
+            .talent(TalentSlot::of::<6>()),
+        Seat::dire(HeroId::LION)
+            .level(18)
+            .offset(100, 120)
+            .learn(Ab::EARTH_SPIKE, 4)
+            .items(["item_heart"; 2]),
+    ])
+    .night()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: uninterrupted Converge from east(-300) toward a 2340u throw pulls Dawnbreaker
+    // to ~870u east (midpoint, 1170u traveled).
+    s.hero(db)
+        .cast_on(Ab::CELESTIAL_HAMMER, arena_east(2040))
+        .until_cast();
+    s.advance(950.ms());
+    s.hero(db).cast(Ab::CONVERGE).until_cast();
+    s.advance(1.5.s());
+    s.observe(db).pos.assert_within(
+        arena_east(870),
+        Interval::data(
+            "uninterrupted L25L Converge reaches hammer midpoint (~870u)",
+            fx(0)..=fx(120),
+        ),
+    );
+
+    // Reset, repeat the throw, and cast Earth Spike as Converge begins: Dawnbreaker is stunned
+    // by Earth Spike yet still completes the pull to the ~870u midpoint.
+    s.hero(db)
+        .at(arena_east(-300))
+        .hold()
+        .refresh_hero(true, true);
+    s.hero(lion)
+        .at(arena_offset(100, 120))
+        .hold()
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(db)
+        .cast_on(Ab::CELESTIAL_HAMMER, arena_east(2040))
+        .until_cast();
+    s.advance(950.ms());
+    s.hero(db).cast(Ab::CONVERGE);
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, db);
+    s.advance(1.5.s());
+    s.observe(db).stunned.assert_true();
+    s.observe(db).pos.assert_within(
+        arena_east(870),
+        Interval::data(
+            "stunned Converge still completes to hammer midpoint (~870u)",
+            fx(0)..=fx(120),
+        ),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Celestial Hammer throw range ignores cast_range_bonus from Aether Lens (live act: 1560u damage=102; dotaoss SOFT: damage_taken.dawnbreaker_celestial_hammer=0)"]
+fn celestial_hammer_throw_range_scales_with_aether_lens() {
+    // Rank 4 Celestial Hammer base range is 1300u (hammer radius 200u reaches ~1500u).
+    // Aether Lens (+200 cast range) extends throw distance to 1500u, reaching an enemy at 1560u
+    // while still missing an enemy at 1760u.
+    let (mut s, [db, near_foe, lens_foe, far_foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(18)
+            .learn(Ab::CELESTIAL_HAMMER, 4),
+        Seat::dire(HeroId::AXE).east(1250).items(["item_heart"; 2]),
+        Seat::dire(HeroId::AXE).east(1560).items(["item_heart"; 2]),
+        Seat::dire(HeroId::AXE).east(1760).items(["item_heart"; 2]),
+    ])
+    .night()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control without Aether Lens: hits near_foe (1250u) and misses lens_foe (1560u).
+    let m0 = s.checkpoint();
+    s.hero(db)
+        .cast_on(Ab::CELESTIAL_HAMMER, arena_east(1800))
+        .until_cast();
+    s.advance(1.3.s());
+    s.observe_damage_since(m0, near_foe)
+        .by_ability(Ab::CELESTIAL_HAMMER)
+        .assert_in(Interval::data(
+            "R4 hammer hits 1250u (140 * 0.7275 = 101.85)",
+            98..=105,
+        ));
+    s.observe_damage_since(m0, lens_foe)
+        .by_ability(Ab::CELESTIAL_HAMMER)
+        .assert_eq(0);
+
+    // Wait for hammer return, equip Aether Lens (+200 cast range), and throw east again:
+    // hammer now reaches lens_foe at 1560u while still missing far_foe at 1760u.
+    s.advance(2.5.s());
+    s.hero(db).item("item_aether_lens").refresh_hero(true, true);
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
+    s.hero(db)
+        .cast_on(Ab::CELESTIAL_HAMMER, arena_east(1800))
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe_damage_since(m1, lens_foe)
+        .by_ability(Ab::CELESTIAL_HAMMER)
+        .assert_in(Interval::data(
+            "R4 hammer + Aether Lens hits 1560u",
+            98..=105,
+        ));
+    s.observe_damage_since(m1, far_foe)
+        .by_ability(Ab::CELESTIAL_HAMMER)
+        .assert_eq(0);
+}

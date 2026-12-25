@@ -566,3 +566,196 @@ fn bristleback_scepter_barrage_stun_dispel_death_and_backpack_swap() {
             70..=70,
         ));
 }
+
+#[test]
+fn bristleback_scepter_barrage_buff_ends_after_fifth_spray() {
+    let (mut s, [b, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(18)
+            .skills(&[(Ab::QUILL_SPRAY, 4), (Ab::BRISTLEBACK, 4)])
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(300)
+            .level(20)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(b)
+        .cast_on(Ab::BRISTLEBACK, arena_east(300))
+        .until_cast();
+    // At +1.0s Bristleback is disarmed and slowed -40% (295 -> 177 MS) during the barrage.
+    s.advance(1.0.s());
+    s.observe(b).disarmed.assert_true();
+    s.observe(b).move_speed.assert_eq(fx(177));
+
+    // After the 5th spray (~2.1s), the active barrage buff has already ended in Dota 7.42a.
+    s.advance(1.30.s());
+    s.observe(b).disarmed.assert_false();
+    s.observe(b).move_speed.assert_eq(fx(295));
+    let _ = foe;
+}
+
+#[test]
+#[ignore = "pv3 RED: Eul's Cyclone does not spin the cycloned hero's facing so Bristleback Scepter barrage keeps firing all 5 cones east (live: spinning Cyclone hits east foe for 70 and opposite west foe for 70; dotaoss: east 594, west 0)"]
+fn bristleback_scepter_barrage_spins_with_euls_cyclone() {
+    let (mut s, [b, foe_east, foe_west, lion]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(18)
+            .skills(&[(Ab::QUILL_SPRAY, 4), (Ab::BRISTLEBACK, 4)])
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(300)
+            .level(20)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(-300)
+            .level(20)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .offset(0, 250)
+            .level(10)
+            .item("item_cyclone")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: un-cycloned Scepter barrage aimed east hits foe_east for all 5 sprays (594) and misses foe_west (0).
+    let m_ctrl = s.checkpoint();
+    s.hero(b)
+        .cast_on(Ab::BRISTLEBACK, arena_east(300))
+        .until_cast();
+    s.advance(2.6.s());
+    s.observe_damage_since(m_ctrl, foe_east)
+        .by(Ab::QUILL_SPRAY)
+        .assert_in(Interval::data(
+            "un-cycloned Scepter barrage hits east foe",
+            590..=600,
+        ));
+    s.observe_damage_since(m_ctrl, foe_west)
+        .by(Ab::QUILL_SPRAY)
+        .assert_eq(0);
+
+    // Wait for stacks to expire, cast Scepter barrage east, then Eul's Cyclone Bristleback at +0.1s.
+    // Live Dota 7029 spins Bristleback while cycloned so cones sweep onto foe_west and miss east sprays.
+    s.advance(15.s());
+    s.hero(b).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_cyc = s.checkpoint();
+    s.hero(b)
+        .cast_on(Ab::BRISTLEBACK, arena_east(300))
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(lion).use_item_on("item_cyclone", b).until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(m_cyc, foe_east)
+        .by(Ab::QUILL_SPRAY)
+        .assert_in(Interval::data(
+            "Cycloned spinning barrage hits east foe with fewer sprays (live 70, not 594)",
+            60..=260,
+        ));
+    s.observe_damage_since(m_cyc, foe_west)
+        .by(Ab::QUILL_SPRAY)
+        .assert_in(Interval::data(
+            "Cycloned spinning barrage sweeps onto opposite west foe (live 70, not 0)",
+            60..=260,
+        ));
+}
+
+#[test]
+fn bristleback_scepter_barrage_zero_quill_and_voodoo_mask_lifesteal() {
+    let (mut s, [b_zero, b_life, foe_zero, foe_life]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(18)
+            .skills(&[(Ab::BRISTLEBACK, 4)])
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::BRISTLEBACK)
+            .offset(0, 500)
+            .level(18)
+            .skills(&[(Ab::QUILL_SPRAY, 4), (Ab::BRISTLEBACK, 4)])
+            .items([item("item_ultimate_scepter"), item("item_voodoo_mask")])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(300)
+            .level(20)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .offset(300, 500)
+            .level(20)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // 0 points in Quill Spray -> Scepter barrage deals 0 damage.
+    let m0 = s.checkpoint();
+    s.hero(b_zero)
+        .cast_on(Ab::BRISTLEBACK, arena_east(300))
+        .until_cast();
+    s.advance(2.6.s());
+    s.observe_damage_since(m0, foe_zero)
+        .by(Ab::QUILL_SPRAY)
+        .assert_eq(0);
+
+    // Voodoo Mask spell-lifesteals off Scepter barrage sprays.
+    s.set_hp(b_life, 1000);
+    let m1 = s.checkpoint();
+    s.hero(b_life)
+        .cast_on(Ab::BRISTLEBACK, dotaoss_testkit::arena_offset(300, 500))
+        .until_cast();
+    s.advance(2.6.s());
+    s.observe_damage_since(m1, foe_life)
+        .by(Ab::QUILL_SPRAY)
+        .assert_in(Interval::data("Scepter barrage deals 594 dmg", 590..=600));
+    // 594 * 10% Voodoo Mask spell lifesteal (~59 HP) + ~20 base regen over 2.6s -> ~1075..=1120 HP.
+    s.observe(b_life).hp.assert_in(Interval::data(
+        "Voodoo Mask spell lifesteals off Scepter barrage",
+        1060..=1125,
+    ));
+}
+
+#[test]
+fn bristleback_passive_ignores_rear_damage_absorbed_by_pipe_barrier() {
+    let (mut s, [b, lina]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(18)
+            .skills(&[(Ab::QUILL_SPRAY, 4), (Ab::BRISTLEBACK, 4)])
+            .item("item_pipe")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(300)
+            .level(18)
+            .skills(&[(Ab::LAGUNA_BLADE, 3)])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(b).face_toward(arena_east(-300));
+    s.hero(b).use_item("item_pipe").until_cast();
+    let m = s.checkpoint();
+    s.hero(lina).cast_on(Ab::LAGUNA_BLADE, b).until_cast();
+    s.advance(500.ms());
+    // Rear Laguna (~382 magic dmg after 40% rear reduction & 25% MR) is fully absorbed by Pipe
+    // barrier (425) -> 0 health lost -> does NOT trigger passive Quill Spray.
+    s.observe_damage_since(m, lina)
+        .by(Ab::QUILL_SPRAY)
+        .assert_eq(0);
+}

@@ -603,3 +603,213 @@ fn blink_cast_point_cancelled_by_hex_and_silence_blocks_blink() {
         Interval::data("Silenced AM stays at ARENA_WEST", fx(0)..=fx(24)),
     );
 }
+
+#[test]
+fn scepter_blink_grants_empowered_mana_break_even_without_mana_break_learned() {
+    // Live Dota 7029: Blinking with Aghanim's Scepter grants `modifier_antimage_empowered_mana_break`
+    // even when Mana Break is level 0.
+    let (mut s, [am, _]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(10)
+            .learn(Ab::ANTIMAGE_BLINK, 4)
+            .scepter(),
+        Seat::dire(HeroId::SVEN).level(1).east(600),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.observe(am).ability(Ab::MANA_BREAK).level.assert_eq(0);
+    s.hero(am)
+        .cast_on(Ab::ANTIMAGE_BLINK, arena_east(300))
+        .until_cast();
+    s.observe(am)
+        .has_effect(Ef::EMPOWERED_MANA_BREAK)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Scepter Empowered Mana Break hit on a BKB hero skips consuming the buff and applying the dormant debuff (live: buff=false, debuff=true; dotaoss: buff=true, debuff=false)"]
+fn scepter_empowered_mana_break_hit_on_bkb_consumes_buff_and_applies_dormant_debuff() {
+    // Live Dota 7029: attacking a Debuff Immune (BKB) hero while wearing Empowered Mana Break
+    // still consumes `modifier_antimage_empowered_mana_break` on Anti-Mage and applies
+    // `modifier_antimage_empowered_mana_break_debuff` dormant on the target.
+    // Control (same trigger): hitting a non-BKB hero consumes the buff and applies the debuff.
+    let (mut s, [am, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(10)
+            .skills(&[(Ab::MANA_BREAK, 4), (Ab::ANTIMAGE_BLINK, 4)])
+            .scepter(),
+        Seat::dire(HeroId::SVEN).level(1).east(220).items([
+            "item_soul_booster",
+            "item_black_king_bar",
+            "item_heart",
+        ]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: hitting without BKB consumes the buff and applies the debuff in both engines.
+    s.hero(am)
+        .cast_on(Ab::ANTIMAGE_BLINK, arena_east(120))
+        .until_effect(am, Ef::EMPOWERED_MANA_BREAK);
+    s.hero(am).attack(foe).until_hit_on(foe);
+    s.hero(am).stop();
+    s.observe(am)
+        .has_effect(Ef::EMPOWERED_MANA_BREAK)
+        .assert_false();
+    s.observe(foe)
+        .has_effect(Ef::EMPOWERED_MANA_BREAK_DEBUFF)
+        .assert_true();
+
+    // Wait for the 6s debuff to expire, activate BKB, Blink again, and strike the BKB target.
+    s.advance(6.5.s());
+    s.observe(foe)
+        .has_effect(Ef::EMPOWERED_MANA_BREAK_DEBUFF)
+        .assert_false();
+    s.hero(am).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(am)
+        .cast_on(Ab::ANTIMAGE_BLINK, arena_east(120))
+        .until_effect(am, Ef::EMPOWERED_MANA_BREAK);
+    s.hero(am).attack(foe).until_hit_on(foe);
+    s.hero(am).stop();
+    s.observe(am)
+        .has_effect(Ef::EMPOWERED_MANA_BREAK)
+        .assert_false();
+    s.observe(foe)
+        .has_effect(Ef::EMPOWERED_MANA_BREAK_DEBUFF)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Mana Break bonus physical damage is emitted as a separate antimage_mana_break hit instead of folded into the attack hit (live: mana_break=0, attack=120; dotaoss: mana_break=52, attack=67)"]
+fn mana_break_bonus_damage_is_folded_into_attack_hit_without_ability_inflictor() {
+    // Live Dota 7029: Mana Break's bonus physical damage is folded directly into the attack hit
+    // (`damage_taken.antimage_mana_break == 0`, `damage_taken.__attack__ == ~119`).
+    // Control: total damage dealt to full-mana L1 Lina + 2x Soul Booster matches ~119 in both engines.
+    let (mut s, [am, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(10)
+            .learn(Ab::MANA_BREAK, 4),
+        Seat::dire(HeroId::LINA).level(1).east(120).items([
+            "item_soul_booster",
+            "item_soul_booster",
+            "item_heart",
+        ]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(am).attack(foe).until_hit_on(foe);
+    s.hero(am).stop();
+    // Control: total damage is ~119 (67 base + 52 Mana Break bonus) in both engines.
+    s.observe_damage_since(m, foe).assert_in(Interval::data(
+        "Control: full-mana R4 hit total (~119)",
+        112..=126,
+    ));
+    // Subject: live folds Mana Break into the attack (0 ability-attributed damage; dotaoss emits 52).
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::MANA_BREAK)
+        .assert_eq(0);
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Full attack including Mana Break (~119)",
+            112..=126,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Morbid Mask does not lifesteal off Mana Break bonus physical damage because dotaoss separates it from the attack hit (live: hp_delta=25..27; dotaoss: 16)"]
+fn mana_break_bonus_physical_damage_triggers_morbid_mask_lifesteal() {
+    // Live Dota 7029: because Mana Break's bonus physical damage is folded into the attack hit,
+    // Morbid Mask (18% lifesteal) heals off the full ~119 attack damage (~22..26 HP including regen),
+    // not just the ~67 base hit (~13..16 HP).
+    // Control (same trigger): 0-mana hit heals only off base damage (~12..15 HP).
+    let (mut s, [am, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(10)
+            .learn(Ab::MANA_BREAK, 4)
+            .item("item_lifesteal"),
+        Seat::dire(HeroId::LINA).level(1).east(120).items([
+            "item_soul_booster",
+            "item_soul_booster",
+            "item_heart",
+        ]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: 0-mana hit heals ~12..15 HP (18% of ~67 + ~2 regen).
+    s.set_hp(am, 300);
+    s.set_mana(foe, 0);
+    let hp0 = s.observe(am).hp;
+    s.hero(am).attack(foe).until_hit_on(foe);
+    s.hero(am).stop();
+    (s.observe(am).hp - hp0).assert_in(Interval::data(
+        "Control: 0-mana Morbid Mask lifesteal (~13)",
+        9..=17,
+    ));
+
+    // Subject: full-mana R4 hit heals ~23..28 HP (18% of ~119 + ~2..4 regen); dotaoss heals ~16.
+    s.hero(foe).refresh_hero(false, true);
+    s.set_hp(am, 300);
+    let hp1 = s.observe(am).hp;
+    s.hero(am).attack(foe).until_hit_on(foe);
+    s.hero(am).stop();
+    (s.observe(am).hp - hp1).assert_in(Interval::data(
+        "Full-mana R4 hit lifesteals off Mana Break bonus (~24..28 vs ~16 without)",
+        22..=30,
+    ));
+}
+
+#[test]
+fn blink_is_blocked_by_slark_pounce_leash() {
+    // Leash (`StatusFlags::LEASHED`) disables Anti-Mage Blink just like Root.
+    // Control: once Pounce leash expires, Blink succeeds cleanly.
+    let (mut s, [am, slark]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(10)
+            .learn(Ab::ANTIMAGE_BLINK, 4),
+        Seat::dire(HeroId::SLARK)
+            .level(7)
+            .east(-250)
+            .facing(ARENA_WEST)
+            .learn(Ab::POUNCE, 1),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(slark).cast(Ab::POUNCE).until_cast();
+    s.advance(450.ms());
+    s.observe(am).has_effect(Ef::POUNCE_LEASH).assert_true();
+    s.hero(am)
+        .try_cast_on(Ab::ANTIMAGE_BLINK, arena_east(600))
+        .allow_rejected();
+    s.advance(500.ms());
+    s.observe(am)
+        .ability(Ab::ANTIMAGE_BLINK)
+        .cooldown
+        .assert_eq(Duration::ZERO);
+    s.observe(am).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("Leashed AM cannot Blink", fx(0)..=fx(24)),
+    );
+
+    // Control: after Pounce leash ends, Blink succeeds.
+    s.advance(2.5.s());
+    s.hero(am)
+        .cast_on(Ab::ANTIMAGE_BLINK, arena_east(600))
+        .until_cast();
+    s.observe(am).pos.assert_within(
+        arena_east(600),
+        Interval::data("Control: AM Blinks after leash ends", fx(0)..=fx(24)),
+    );
+}

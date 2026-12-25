@@ -248,3 +248,37 @@ fn cursed_crown_shard_skips_brambles_when_bramble_maze_unlearned() {
     s.advance(600.ms());
     s.observe(bystander).rooted.assert_true();
 }
+
+#[test]
+fn cursed_crown_target_death_does_not_trigger_aoe_stun_or_shard_brambles() {
+    // Live Dota 7029: if the Cursed Crown target dies during the 4s countdown, neither the AoE stun
+    // nor Aghanim's Shard brambles trigger on nearby allies.
+    let (mut s, [d, foe, bystander]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_WILLOW)
+            .level(10)
+            .skills(&[(Ab::BRAMBLE_MAZE, 1), (Ab::CURSED_CROWN, 4)])
+            .shard()
+            .item("item_dagon_5")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(1)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(450)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(d).cast_on(Ab::CURSED_CROWN, foe).until_cast();
+    s.advance(500.ms());
+    s.hero(d).use_item_on("item_dagon_5", foe).until_cast();
+    s.wait_death(foe);
+    s.advance(4.2.s());
+    s.observe(bystander).stunned.assert_false();
+    s.observe(bystander).rooted.assert_false();
+}

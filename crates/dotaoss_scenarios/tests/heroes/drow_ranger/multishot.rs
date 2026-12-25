@@ -316,3 +316,53 @@ fn multishot_arrows_deal_the_average_of_the_base_damage() {
             106..=107,
         ));
 }
+
+#[test]
+fn silence_and_stun_cancel_channeling_multishot() {
+    let (mut s, [drow, axe, lion]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER)
+            .level(18)
+            .skills(&[(Ab::FROST_ARROWS, 4), (Ab::MULTISHOT, 4)]),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .level(15)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(400, 200)
+            .level(10)
+            .skills(&[(Ab::EARTH_SPIKE, 4)])
+            .item("item_orchid"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Earth Spike mid-channel cancels remaining Multishot waves (only 2 waves fire before impact).
+    let m_stun = s.checkpoint();
+    s.hero(drow).cast_on(Ab::MULTISHOT, arena_east(400));
+    s.advance(450.ms());
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, drow).until_cast();
+    s.advance(2.2.s());
+    s.observe_damage_since(m_stun, axe)
+        .by_ability(Ab::MULTISHOT)
+        .assert_in(Interval::data(
+            "Earth Spike cancels Multishot before wave 3",
+            285..=320,
+        ));
+
+    // Wait for stun to end, then Orchid Silence at +0.45s immediately cancels Multishot after wave 1.
+    s.advance(3.s());
+    s.hero(drow).refresh_hero(true, true);
+    let m_sil = s.checkpoint();
+    s.hero(drow).cast_on(Ab::MULTISHOT, arena_east(400));
+    s.advance(450.ms());
+    s.hero(lion).use_item_on("item_orchid", drow).until_cast();
+    s.advance(2.2.s());
+    s.observe(drow).silenced.assert_true();
+    s.observe_damage_since(m_sil, axe)
+        .by_ability(Ab::MULTISHOT)
+        .assert_in(Interval::data(
+            "Orchid Silence cancels Multishot after wave 1",
+            140..=165,
+        ));
+}

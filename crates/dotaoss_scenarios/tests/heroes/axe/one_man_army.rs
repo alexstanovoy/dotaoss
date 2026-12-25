@@ -252,3 +252,32 @@ fn one_man_army_ends_near_allied_spirit_bear() {
     s.observe(bear).alive.assert_true();
     s.observe(axe).max_hp.assert_eq(700);
 }
+
+#[test]
+#[ignore = "pv3 RED: One Man Army stays off while an allied Lifestealer is Infested inside Axe (live act 1320 HP with Infest +400 and OMA +220; dotaoss 1100 HP)"]
+fn one_man_army_persists_while_allied_lifestealer_infests_axe() {
+    // L1 Axe + 2x Platemail (+20 armor -> 23 armor -> OMA adds +11.5 STR -> +220 HP; 700 without OMA).
+    // R1 Infest adds +400 max HP: with OMA active -> 1320 HP; without OMA -> 1100 HP.
+    let (mut s, [axe, ls, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .item("item_platemail")
+            .item("item_platemail"),
+        Seat::rad(HeroId::LIFE_STEALER)
+            .east(200)
+            .level(6)
+            .learn(Ab::INFEST, 1),
+        Seat::dire(HeroId::PUDGE).east(1600),
+    ])
+    .passive()
+    .build();
+
+    // Control: allied Lifestealer standing 200u away disables One Man Army after the 3.0s linger (700 HP).
+    s.advance(3.5.s());
+    s.observe(axe).max_hp.assert_eq(700);
+
+    // Lifestealer Infests inside Axe: hidden inside Axe, Lifestealer no longer suppresses One Man Army
+    // (700 base + 400 Infest + 220 OMA = 1320 HP).
+    s.hero(ls).cast_on(Ab::INFEST, axe).until_cast();
+    s.advance(1.0.s());
+    s.observe(axe).max_hp.assert_eq(1320);
+}

@@ -1,7 +1,7 @@
 //! What the client is told of Abaddon beside live Dota 7.42a build 7029: a view is no `observe()`
 //! property, so each value here was read off live by script and is quoted where it is compared.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Ticks};
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
@@ -28,4 +28,28 @@ fn aphotic_shield_shows_no_count_beside_its_barrier() {
         s.view(sven).effect(Ef::APHOTIC_SHIELD).unwrap().stacks,
         None
     );
+}
+
+/// Live Dota 7029: `modifier_abaddon_frostmourne_debuff_bonus` and
+/// `modifier_abaddon_frostmourne_buff` both report `GetDuration() == 3.00` (90 ticks).
+#[test]
+#[ignore = "pv3 RED: Curse of Avernus lays dur + 1 ticks instead of 3.00s (live GetDuration 3.00s = 90 ticks; dotaoss Ticks(91))"]
+fn curse_of_avernus_debuff_and_buff_last_three_seconds() {
+    let (mut s, [abaddon, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(12)
+            .learn(Ab::CURSE_OF_AVERNUS, 4),
+        Seat::dire(HeroId::SVEN).east(120).level(10),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.hero(abaddon)
+        .attack(sven)
+        .until_effect(sven, Ef::CURSE_OF_AVERNUS_DEBUFF)
+        .stop();
+    let debuff = s.view(sven).effect(Ef::CURSE_OF_AVERNUS_DEBUFF).unwrap();
+    let buff = s.view(abaddon).effect(Ef::CURSE_OF_AVERNUS_BUFF).unwrap();
+    assert_eq!(debuff.ticks_total, Some(Ticks::new(90)));
+    assert_eq!(buff.ticks_total, Some(Ticks::new(90)));
 }

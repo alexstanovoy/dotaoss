@@ -1066,3 +1066,54 @@ fn bex_madness_takes_a_second_to_strike() {
         .by_ability(Ab::BEX_MADNESS)
         .assert_in(Interval::data("one blow", 111..=112));
 }
+
+#[test]
+#[ignore = "pv3 RED: Cosmic Horrors L20R MR debuff applies before impact damage; live 7029 91 (control bare=91), dotaoss 93"]
+fn bex_cosmic_horrors_l20r_magic_resist_debuff_applies_after_impact_damage() {
+    // Positive control: without L20R, R4 Cosmic Horrors (125 raw magical) deals 91 on L1 Axe.
+    // Failing contract: with L20R (-0.2% MR per Madness stack) and 0 pre-existing Madness, the
+    // impact damage resolves BEFORE the +8 Madness stacks reduce Axe's MR -> live 91, dotaoss 93.
+    let (mut s, [bex, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BEX)
+            .level(20)
+            .learn(Ab::BEX_COSMIC_HORRORS, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control without L20R: 125 * (1 - 0.2725) = 91.
+    let m0 = s.checkpoint();
+    s.hero(bex)
+        .cast_on(Ab::BEX_COSMIC_HORRORS, arena_east(350))
+        .until_cast();
+    s.wait_for_effect(axe, Ef::BEX_COSMIC_HORRORS_ROOTED, 2.s());
+    let h0 = s.summoned(bex, Ab::BEX_COSMIC_HORRORS, "npc_dota_bex_cosmic_horror", 0);
+    s.hero(bex).destroy(h0);
+    s.observe_damage_since(m0, axe)
+        .by_ability(Ab::BEX_COSMIC_HORRORS)
+        .assert_eq(91);
+
+    // Clear Madness, learn L20R, cast Q again at 0 Madness -> impact still deals 91, NOT 93!
+    s.hero(axe).dispel(true, false);
+    s.hero(bex)
+        .talent(TalentSlot::of::<5>())
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
+    s.hero(bex)
+        .cast_on(Ab::BEX_COSMIC_HORRORS, arena_east(350))
+        .until_cast();
+    s.wait_for_effect(axe, Ef::BEX_COSMIC_HORRORS_ROOTED, 2.s());
+    let h1 = s.summoned(bex, Ab::BEX_COSMIC_HORRORS, "npc_dota_bex_cosmic_horror", 0);
+    s.hero(bex).destroy(h1);
+    s.observe_damage_since(m1, axe)
+        .by_ability(Ab::BEX_COSMIC_HORRORS)
+        .assert_eq(91);
+}

@@ -5,6 +5,7 @@
 //! (`DOTAOSS_EXPORT_VSCRIPT`) and cross-verifies against live Dota 7029.
 
 mod breathe_fire;
+mod dotaoss_only;
 mod dragon_tail;
 mod elder_dragon_form;
 mod legacy_non_vscript;

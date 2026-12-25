@@ -386,3 +386,90 @@ fn chaos_knight_with_all_base_damage_taken_off_and_no_bonus_shows_less_than_noth
     let (s, ck) = ck_under_atrophy_smash_and_howl(&[]);
     s.observe(ck).attack_damage.assert_eq(-7);
 }
+
+#[test]
+#[ignore = "pv3 RED: Armageddon checks hit_radius only around Chaos Knight's centerline, leaving an off-center enemy at y=+190u unhit: live act 77..89 dmg (4/4 runs), dotaoss SOFT 0"]
+fn armageddon_formation_illusions_strike_off_center_enemy() {
+    // R3 Phantasm + Armageddon (`formation_spacing = 130`, `hit_radius = 150`). On live Dota 7.42a
+    // (`build 7029`), Phantasm illusions flanking Chaos Knight strike an enemy standing off-center
+    // at y=+190u (strictly outside CK's own 150u + 24u hull centerline hit radius). dotaoss only
+    // queries `enemy_area_targets` around CK himself -> 0 damage.
+    let (mut s, [ck, mid_foe, off_foe]) = TestServer::arena([
+        Seat::rad(HeroId::CHAOS_KNIGHT)
+            .level(18)
+            .learn(Ab::PHANTASM, 3),
+        Seat::dire(HeroId::AXE)
+            .east(600)
+            .level(15)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .offset(600, 190)
+            .level(15)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(ck).cast(Ab::PHANTASM).until_cast();
+    s.advance(700.ms());
+    let i0 = s.illusion(ck, 0);
+    let i1 = s.illusion(ck, 1);
+    let i2 = s.illusion(ck, 2);
+    s.unit(i0).at(offset(ARENA_WEST, -100, 160)).hold();
+    s.unit(i1).at(offset(ARENA_WEST, -100, -160)).hold();
+    s.unit(i2).at(offset(ARENA_WEST, -200, 160)).hold();
+    s.hero(ck).at(ARENA_WEST);
+    s.advance(100.ms());
+
+    let mk = s.checkpoint();
+    s.hero(ck)
+        .cast_on(Ab::ARMAGEDDON, arena_east(1200))
+        .until_cast();
+    s.advance(5.0.s());
+
+    // Positive control: enemy on CK's centerline (y=0) is struck in both engines.
+    s.observe_damage_since(mk, mid_foe)
+        .assert_in(Interval::data(
+            "Centerline enemy at (600, 0) struck by Armageddon",
+            100..=1200,
+        ));
+    // Off-center enemy at (600, +190) is struck by flanking illusions on live Dota 7029.
+    s.observe_damage_since(mk, off_foe)
+        .assert_in(Interval::data(
+            "Off-center enemy at (600, +190) struck by flanking Armageddon illusions",
+            50..=800,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Armageddon freezes charge direction at cast time and ignores move orders: live steers north to (14283, 5354) (391u from east 1200), dotaoss holds y=5000 at (14335, 5000) (113u)"]
+fn armageddon_steers_toward_a_move_order_during_the_charge() {
+    // Live Dota 7.42a (`build 7029`): issuing a move order during Armageddon steers Chaos Knight
+    // (`windup_turn_rate = 120`, `turn_rate = 25`), ending well north of the initial +X cast line.
+    let (mut s, [ck, _foe]) = ck_passive_vs_pudge(18, &[(Ab::PHANTASM, 3)], 2000);
+    s.hero(ck).cast(Ab::PHANTASM).until_cast();
+    s.advance(700.ms());
+    let i0 = s.illusion(ck, 0);
+    let i1 = s.illusion(ck, 1);
+    let i2 = s.illusion(ck, 2);
+    s.unit(i0).at(arena_east(-300)).hold();
+    s.unit(i1).at(offset(ARENA_WEST, -300, 120)).hold();
+    s.unit(i2).at(offset(ARENA_WEST, -300, -120)).hold();
+    s.hero(ck).at(ARENA_WEST);
+    s.advance(100.ms());
+
+    s.hero(ck)
+        .cast_on(Ab::ARMAGEDDON, arena_east(1200))
+        .until_cast();
+    // Positive control: Armageddon windup starts cleanly in both engines.
+    s.advance(200.ms());
+    s.observe(ck)
+        .has_effect(Ef::ARMAGEDDON_WINDUP)
+        .assert_true();
+    // Order CK sharply north during windup/charge and measure at t+2.6s (end of charge).
+    s.advance(600.ms());
+    s.hero(ck).move_to(offset(ARENA_WEST, 600, 1200));
+    s.advance(1.8.s());
+    // Live steers north (+354u in +Y, 391u from east(1200)); dotaoss stays on y=5000 (113u away).
+    s.observe(ck).pos.assert_outside(arena_east(1200), fx(300));
+    s.observe(ck).pos.assert_outside(ARENA_WEST, fx(600));
+}

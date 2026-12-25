@@ -418,3 +418,68 @@ fn retaliate_hit_timing_disjoint_ethereal_and_blade_mail_no_reflection() {
         .by_item("item_blade_mail")
         .assert_eq(0);
 }
+
+#[test]
+#[ignore = "pv3 RED: L25L Retaliate Aura checks distance instantaneously instead of lingering 0.50s \
+            via aura modifier: live Dota 7029 reflects 57 damage 200ms after leaving 1200u, \
+            dotaoss reflects 0"]
+fn retaliate_l25l_aura_lingers_for_half_a_second_after_leaving_range() {
+    // Live Dota 7029 applies Retaliate Aura as a 0.50s-linger aura modifier (`modifier_centaur_return`)
+    // on allied heroes: an ally who moves outside 1200u still reflects Retaliate damage when struck
+    // within 0.50s, then stops reflecting once the 0.50s linger expires.
+    let (mut s, [_c, ally, attacker]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .level(25)
+            .learn(Ab::RETALIATE, 4)
+            .talent("special_bonus_unique_centaur_1")
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .east(1100)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(1200)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_hyperstone")
+            .item("item_hyperstone")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(300.ms());
+
+    // Control: inside 1200u reflects Retaliate damage onto melee attacker (L1 Sven 3.5 armor -> 55..58).
+    let m_in = s.checkpoint();
+    s.hero(attacker).attack(ally).until_hit_on(ally);
+    s.hero(attacker).stop();
+    s.observe_damage_since(m_in, attacker)
+        .by_ability(Ab::RETALIATE)
+        .assert_in(Interval::data("Control: Retaliate inside 1200u", 50..=62));
+
+    // Move ally to 1350u (outside 1200u) right beside attacker at 1430u: melee swing with 2x
+    // Hyperstone lands in ~0.16s, well inside the 0.50s aura linger!
+    s.hero(attacker).at(arena_east(1430)).hold();
+    s.advance(200.ms());
+    s.hero(ally).at(arena_east(1350)).hold();
+    let m_linger = s.checkpoint();
+    s.hero(attacker).attack(ally).until_hit_on(ally);
+    s.hero(attacker).stop();
+    s.observe_damage_since(m_linger, attacker)
+        .by_ability(Ab::RETALIATE)
+        .assert_in(Interval::data(
+            "Retaliate during 0.50s aura linger",
+            50..=62,
+        ));
+
+    // After 1.0s outside 1200u (past 0.50s linger), Retaliate no longer triggers.
+    s.advance(1.0.s());
+    let m_gone = s.checkpoint();
+    s.hero(attacker).attack(ally).until_hit_on(ally);
+    s.hero(attacker).stop();
+    s.observe_damage_since(m_gone, attacker)
+        .by_ability(Ab::RETALIATE)
+        .assert_eq(0);
+}

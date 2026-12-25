@@ -472,3 +472,24 @@ fn broodmother_spin_web_applies_to_spiderlings_and_recharges_while_dead() {
     s.hero(b).respawn();
     s.observe(b).ability(Ab::SPIN_WEB).charges.assert_eq(9);
 }
+
+/// Live Dota 7.42a (`build 7029`): leaving a Spin Web lingers `modifier_broodmother_spin_web` for
+/// 0.20s (`modifier_broodmother_spin_web_invisible_applier` dur=0.20): Broodmother still keeps
+/// her web haste (399 MS) 0.10s after leaving and drops to bare 285 MS by 0.30s.
+#[test]
+#[ignore = "pv3 RED: Spin Web buff drops at 2 ticks (67ms) instead of lingering 0.20s after leaving: live 7029 MS at +100ms is 399 (on-web 399, +300ms 285), dotaoss 285"]
+fn broodmother_spin_web_lingers_for_two_tenths_of_a_second_after_leaving() {
+    let (mut s, [b, _]) = brood_passive_vs(HeroId::AXE, 1800, 7, &[(Ab::SPIN_WEB, 4)]);
+    // Control: bare MS outside web = 285, inside R4 web (+40% MS) = 399.
+    s.observe(b).move_speed.assert_eq(fx(285));
+    s.hero(b).cast_on(Ab::SPIN_WEB, ARENA_WEST).until_cast();
+    s.advance(200.ms());
+    s.observe(b).move_speed.assert_eq(fx(399));
+
+    // Step far outside the web: at +0.10s the 0.20s linger still holds (399 MS), gone by +0.35s (285 MS).
+    s.hero(b).at(arena_east(-1500)).hold();
+    s.advance(100.ms());
+    s.observe(b).move_speed.assert_eq(fx(399));
+    s.advance(250.ms());
+    s.observe(b).move_speed.assert_eq(fx(285));
+}

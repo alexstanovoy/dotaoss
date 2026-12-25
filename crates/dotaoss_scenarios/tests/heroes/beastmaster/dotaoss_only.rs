@@ -58,3 +58,110 @@ fn primal_roar_told_reach_includes_its_talent() {
         Some(800)
     );
 }
+
+fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
+    s.view(hero)
+        .as_view()
+        .abilities
+        .iter()
+        .filter(|b| b.visible)
+        .filter_map(|b| b.id.key())
+        .collect()
+}
+
+#[test]
+fn summon_thunderhide_is_hidden_on_the_bar_without_scepter() {
+    // Live Dota 7029 (`GetAbilityByIndex` + `IsHidden`):
+    // without Scepter `beastmaster_summon_thunderhide` has `IsHidden() == true`, so the visible bar is
+    // `[wild_axes, summon_razorback, summon_raptor, primal_roar]`.
+    // Control: with Scepter, `beastmaster_summon_thunderhide` is visible before `primal_roar`.
+    let (mut s, [bm, _]) = beastmaster(&[]);
+    assert_eq!(
+        bar(&s, bm),
+        [
+            "beastmaster_wild_axes",
+            "beastmaster_summon_razorback",
+            "beastmaster_summon_raptor",
+            "beastmaster_primal_roar",
+        ]
+    );
+    s.hero(bm).scepter();
+    s.advance(100.ms());
+    assert_eq!(
+        bar(&s, bm),
+        [
+            "beastmaster_wild_axes",
+            "beastmaster_summon_razorback",
+            "beastmaster_summon_raptor",
+            "beastmaster_summon_thunderhide",
+            "beastmaster_primal_roar",
+        ]
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Beastmaster's told AbilityView.range for Wild Axes and Primal Roar omits Aether Lens +200 (live: 1700/800; dotaoss: 1500/600)"]
+fn wild_axes_and_primal_roar_told_reach_includes_aether_lens() {
+    // Live Dota 7029 (`GetEffectiveCastRange`): Wild Axes 1500 -> 1700, Primal Roar 600 -> 800
+    // with Aether Lens (+200 cast range).
+    let (mut s, [bm, _]) = beastmaster(&[(Ab::WILD_AXES, 4), (Ab::PRIMAL_ROAR, 3)]);
+    assert_eq!(s.view(bm).ability(Ab::WILD_AXES).range, Some(1500));
+    assert_eq!(s.view(bm).ability(Ab::PRIMAL_ROAR).range, Some(600));
+    s.hero(bm).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(s.view(bm).ability(Ab::WILD_AXES).range, Some(1700));
+    assert_eq!(s.view(bm).ability(Ab::PRIMAL_ROAR).range, Some(800));
+}
+
+#[test]
+#[ignore = "pv3 RED: Beastmaster's Thunderhide is projected as UnitKind::Summon instead of UnitKind::CreepHero (live: IsConsideredHero=true; dotaoss: Summon)"]
+fn thunderhide_is_projected_as_creep_hero() {
+    // Live Dota 7029 (`IsConsideredHero() == true`): Thunderhide is a Creep-Hero like Spirit Bear
+    // and Warlock Golem, not a generic Summon.
+    // Control: Beastmaster's Boar is a generic Summon.
+    let (mut s, [bm, _]) = beastmaster(&[(Ab::SUMMON_RAZORBACK, 1)]);
+    s.hero(bm).scepter();
+    s.advance(100.ms());
+    s.hero(bm)
+        .cast(Ab::SUMMON_RAZORBACK)
+        .until_cast()
+        .cast(Ab::SUMMON_THUNDERHIDE)
+        .until_cast();
+    let boar = s.summoned(bm, Ab::SUMMON_RAZORBACK, "npc_dota_beastmaster_boar", 0);
+    let hide = s.summoned(
+        bm,
+        Ab::SUMMON_THUNDERHIDE,
+        "npc_dota_beastmaster_thunderhide",
+        0,
+    );
+    assert_eq!(s.unit_view(boar).kind, dotaoss_proto::UnitKind::Summon);
+    assert_eq!(s.unit_view(hide).kind, dotaoss_proto::UnitKind::CreepHero);
+}
+
+#[test]
+#[ignore = "pv3 RED: Beastmaster's Thunderhide ability bar omits beastmaster_thunderhide_drum (live: [big_thunder_lizard_slam, beastmaster_thunderhide_drum]; dotaoss: [big_thunder_lizard_slam])"]
+fn thunderhide_ability_bar_includes_thunderhide_drum() {
+    // Live Dota 7029 (`GetAbilityByIndex` on `npc_dota_beastmaster_thunderhide`):
+    // `[big_thunder_lizard_slam, beastmaster_thunderhide_drum]`.
+    let (mut s, [bm, _]) = beastmaster(&[]);
+    s.hero(bm).scepter();
+    s.advance(100.ms());
+    s.hero(bm).cast(Ab::SUMMON_THUNDERHIDE).until_cast();
+    let hide = s.summoned(
+        bm,
+        Ab::SUMMON_THUNDERHIDE,
+        "npc_dota_beastmaster_thunderhide",
+        0,
+    );
+    let shown: Vec<&'static str> = s
+        .unit_view(hide)
+        .abilities
+        .iter()
+        .filter(|b| b.visible)
+        .filter_map(|b| b.id.key())
+        .collect();
+    assert_eq!(
+        shown,
+        ["big_thunder_lizard_slam", "beastmaster_thunderhide_drum"]
+    );
+}

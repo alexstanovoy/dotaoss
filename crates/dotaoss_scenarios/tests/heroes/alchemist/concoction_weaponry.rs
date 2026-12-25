@@ -734,3 +734,169 @@ fn unstable_concoction_throw_l10l_radius_uses_throw_kv() {
     s.observe(far).stunned.assert_false();
     s.observe_damage_since(m, far).assert_eq(0);
 }
+
+#[test]
+fn unstable_concoction_throw_physical_damage_hits_bkb_target_and_bystander() {
+    // R4 Unstable Concoction Throw deals Physical damage (360 max at 5.0s; ~195 at 2.5s + 0.2s
+    // cast point). On live Dota 7.42a (`build 7029`), BKB blocks the stun but Physical damage
+    // still lands on both a target who pops BKB mid-flight and a BKB bystander within 250u splash.
+    let (mut s, [alch, primary, bkb_bystander, ctrl]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST)
+            .level(10)
+            .skills(&[(Ab::UNSTABLE_CONCOCTION, 4)]),
+        Seat::dire(HeroId::AXE)
+            .level(10)
+            .east(600)
+            .items(["item_black_king_bar", "item_heart"]),
+        Seat::dire(HeroId::AXE)
+            .level(10)
+            .offset(600, 120)
+            .items(["item_black_king_bar", "item_heart"]),
+        Seat::dire(HeroId::AXE)
+            .level(10)
+            .offset(600, -120)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(alch)
+        .cast(Ab::UNSTABLE_CONCOCTION)
+        .until_effect(alch, Ef::UNSTABLE_CONCOCTION_BREW);
+    s.advance(2.5.s());
+    s.hero(bkb_bystander)
+        .use_item("item_black_king_bar")
+        .until_cast();
+    let mk = s.checkpoint();
+    s.hero(alch)
+        .cast_on(Ab::UNSTABLE_CONCOCTION_THROW, primary)
+        .until_cast();
+    s.advance(250.ms());
+    s.hero(primary).use_item("item_black_king_bar").until_cast();
+    s.advance(1.2.s());
+
+    // Positive control: non-BKB bystander 120u away takes splash Physical damage and is stunned.
+    s.observe(ctrl).stunned.assert_true();
+    s.observe_damage_since(mk, ctrl)
+        .by_ability(Ab::UNSTABLE_CONCOCTION_THROW)
+        .assert_in(Interval::data(
+            "Non-BKB bystander takes 2.5s R4 Concoction Physical splash",
+            115..=170,
+        ));
+    // BKB blocks stun on both primary and BKB bystander, but Physical damage still lands on both.
+    s.observe(primary).stunned.assert_false();
+    s.observe(bkb_bystander).stunned.assert_false();
+    s.observe_damage_since(mk, primary)
+        .by_ability(Ab::UNSTABLE_CONCOCTION_THROW)
+        .assert_in(Interval::data(
+            "Primary popping BKB mid-flight still takes Physical Concoction damage",
+            115..=170,
+        ));
+    s.observe_damage_since(mk, bkb_bystander)
+        .by_ability(Ab::UNSTABLE_CONCOCTION_THROW)
+        .assert_in(Interval::data(
+            "BKB bystander 120u away still takes Physical Concoction splash",
+            115..=170,
+        ));
+}
+
+#[test]
+fn unstable_concoction_self_detonation_physical_damage_hits_nearby_bkb_enemy() {
+    // R4 Unstable Concoction self-detonation at 5.5s deals 360 raw Physical damage within 250u.
+    // On live Dota 7.42a (`build 7029`), a nearby BKB enemy avoids the stun but still takes the
+    // armor-reduced Physical splash damage, just like BKB Alchemist himself.
+    let (mut s, [alch, bkb_foe, ctrl_foe]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST)
+            .level(10)
+            .skills(&[(Ab::UNSTABLE_CONCOCTION, 4)])
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .level(10)
+            .east(120)
+            .items(["item_black_king_bar", "item_heart"]),
+        Seat::dire(HeroId::AXE)
+            .level(10)
+            .offset(0, 120)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(alch)
+        .cast(Ab::UNSTABLE_CONCOCTION)
+        .until_effect(alch, Ef::UNSTABLE_CONCOCTION_BREW);
+    s.advance(4.2.s());
+    s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
+    let mk = s.checkpoint();
+    s.advance(1.6.s());
+
+    // Positive control: non-BKB enemy 120u away takes full Physical splash and is stunned.
+    s.observe(ctrl_foe).stunned.assert_true();
+    s.observe_damage_since(mk, ctrl_foe)
+        .assert_in(Interval::data(
+            "Non-BKB enemy takes 360 raw Physical self-detonation splash",
+            200..=300,
+        ));
+    // BKB enemy avoids stun, yet still takes armor-reduced Physical splash on live Dota 7029.
+    s.observe(bkb_foe).stunned.assert_false();
+    s.observe_damage_since(mk, bkb_foe)
+        .assert_in(Interval::data(
+            "BKB enemy 120u away takes Physical self-detonation splash",
+            200..=300,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Unstable Concoction thrown at 5.0 s brew clamps Corrosive Weaponry to 5 stacks in dotaoss (SOFT move_speed 252.00000): live applies 6 stacks (act 239.4)"]
+fn unstable_concoction_five_second_brew_applies_six_corrosive_weaponry_stacks() {
+    // Live Dota 7.42a (`build 7029`): R4 Corrosive Weaponry slows MS by 4% per stack.
+    // On L10 Axe (315 MS):
+    //   - 0.5 s brew throw -> 1 stack (-4% -> 302.4 MS) [control].
+    //   - 5.0 s brew throw (+0.2 s cast point) -> 6 stacks (-24% -> 239.4 MS) on live 7029,
+    //     whereas dotaoss clamps elapsed brew ticks at 5.0 s -> 5 stacks (-20% -> 252.0 MS).
+    let (mut s, [alch, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST)
+            .level(10)
+            .skills(&[(Ab::UNSTABLE_CONCOCTION, 4), (Ab::CORROSIVE_WEAPONRY, 4)]),
+        Seat::dire(HeroId::AXE)
+            .level(10)
+            .east(300)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.observe(foe).move_speed.assert_eq(fx(315));
+
+    // Positive control: 0.5 s brew throw applies 1 stack (-4% of 315 = 302.4 MS) in both engines.
+    s.hero(alch)
+        .cast(Ab::UNSTABLE_CONCOCTION)
+        .until_effect(alch, Ef::UNSTABLE_CONCOCTION_BREW);
+    s.advance(500.ms());
+    s.hero(alch)
+        .cast_on(Ab::UNSTABLE_CONCOCTION_THROW, foe)
+        .until_effect(foe, Ef::CORROSIVE_WEAPONRY);
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "1 stack of R4 Corrosive Weaponry (-4% of 315 = 302.4)",
+        Fixed::from_ratio(302, 1)..=Fixed::from_ratio(303, 1),
+    ));
+
+    // Wait for debuff & stun to clear, refresh, then brew for 5.0 s and throw.
+    s.advance(5.0.s());
+    s.hero(alch).refresh_hero(true, true);
+    s.observe(foe).move_speed.assert_eq(fx(315));
+    s.hero(alch)
+        .cast(Ab::UNSTABLE_CONCOCTION)
+        .until_effect(alch, Ef::UNSTABLE_CONCOCTION_BREW);
+    s.advance(5.0.s());
+    s.hero(alch)
+        .cast_on(Ab::UNSTABLE_CONCOCTION_THROW, foe)
+        .until_effect(foe, Ef::CORROSIVE_WEAPONRY);
+    // Live applies 6 stacks (-24% of 315 = 239.4 MS); dotaoss clamps at 5 stacks (-20% = 252.0 MS).
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "6 stacks of R4 Corrosive Weaponry (-24% of 315 = 239.4)",
+        Fixed::from_ratio(239, 1)..=Fixed::from_ratio(240, 1),
+    ));
+}

@@ -361,3 +361,71 @@ fn sanguivore_enemy_illusion_kill_grants_no_heal() {
     ));
     let _ = DamageKind::Pure;
 }
+
+/// Live Dota 7029: Sanguivore heals are amplified by Holy Locket (+10%) and Sange (+16%).
+#[test]
+fn sanguivore_amplified_by_holy_locket_and_sange() {
+    // L10 Bloodseeker: base_heal 30 + (10 * 1.5%) = 15% of fallen max HP.
+    // On 1500 max HP Dire Sven: bare = 30 + 225 = 255; Holy Locket (+10%) = 280.5; Sange (+16%) = 295.8.
+    let (mut s, [bs, foe1, foe2, foe3]) = TestServer::arena([
+        Seat::rad(HeroId::BLOODSEEKER).level(10).item(ItemId::DAGON),
+        Seat::dire(HeroId::SVEN)
+            .east(350)
+            .items(["item_heart", "item_branches"]),
+        Seat::dire(HeroId::SVEN)
+            .offset(350, 200)
+            .items(["item_heart", "item_branches"]),
+        Seat::dire(HeroId::SVEN)
+            .offset(350, -200)
+            .items(["item_heart", "item_branches"]),
+    ])
+    .passive()
+    .build();
+    s.observe(foe1).max_hp.assert_eq(1500);
+
+    // 1. Bare kill: 30 + 15% * 1500 = 255 heal.
+    s.hero(bs).set_vitals(Some(400), None);
+    s.hero(foe1).set_vitals(Some(100), None);
+    s.advance(100.ms());
+    let hp_bare0 = s.observe(bs).hp;
+    s.hero(bs).use_item_on(ItemId::DAGON, foe1).until_cast();
+    s.wait_death(foe1);
+    s.advance(100.ms());
+    (s.observe(bs).hp - hp_bare0).assert_in(Interval::data(
+        "Bare L10 Sanguivore on 1500 max HP = 255",
+        253..=258,
+    ));
+
+    // 2. Holy Locket (+10% heal amp): 255 * 1.10 = 280.5.
+    s.hero(bs)
+        .item("item_holy_locket")
+        .refresh_hero(true, true)
+        .set_vitals(Some(400), None);
+    s.hero(foe2).set_vitals(Some(100), None);
+    s.advance(100.ms());
+    let hp_hl0 = s.observe(bs).hp;
+    s.hero(bs).use_item_on(ItemId::DAGON, foe2).until_cast();
+    s.wait_death(foe2);
+    s.advance(100.ms());
+    (s.observe(bs).hp - hp_hl0).assert_in(Interval::data(
+        "Holy Locket (+10%) Sanguivore on 1500 max HP = 280.5",
+        278..=284,
+    ));
+
+    // 3. Drop Holy Locket, equip Sange (+16% health restoration amp): 255 * 1.16 = 295.8.
+    s.hero(bs)
+        .drop_item("item_holy_locket", ARENA_WEST)
+        .item("item_sange")
+        .refresh_hero(true, true)
+        .set_vitals(Some(400), None);
+    s.hero(foe3).set_vitals(Some(100), None);
+    s.advance(100.ms());
+    let hp_sg0 = s.observe(bs).hp;
+    s.hero(bs).use_item_on(ItemId::DAGON, foe3).until_cast();
+    s.wait_death(foe3);
+    s.advance(100.ms());
+    (s.observe(bs).hp - hp_sg0).assert_in(Interval::data(
+        "Sange (+16%) Sanguivore on 1500 max HP = 295.8",
+        293..=300,
+    ));
+}

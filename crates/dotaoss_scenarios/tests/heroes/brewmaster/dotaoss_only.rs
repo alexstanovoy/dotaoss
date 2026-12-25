@@ -1,7 +1,8 @@
 //! What a player sees of Brewmaster's effects. The expected clocks were read off `GetDuration`
 //! and `GetRemainingTime` on Dota 7.42a build 7029.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId};
+use dotaoss_core::{Laying, effect_def, effect_stat};
+use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor};
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 fn arena(skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
@@ -88,4 +89,80 @@ fn cinder_brew_set_alight_shows_one_icon() {
         .filter(|&id| [Ef::CINDER_BREW, Ef::CINDER_BREW_IGNITE].contains(&id))
         .collect();
     assert_eq!(shown, [Ef::CINDER_BREW]);
+}
+
+/// Live Dota 7029 hides `brewmaster_primal_split_cancel` (`IsHidden() == true`) on every Brewling
+/// unless Brewmaster holds an Aghanim's Scepter.
+#[test]
+#[ignore = "pv3 RED: Primal Split Cancel is shown on Brewlings without Scepter: live hidden=true without Scepter, dotaoss visible=true"]
+fn primal_split_cancel_is_hidden_on_brewlings_without_scepter() {
+    let (mut s, [brew, _]) = arena(&[(Ab::PRIMAL_SPLIT, 3)]);
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
+    let earth = s.summoned_by_template(brew, "npc_dota_brewmaster_earth_3", 0);
+    s.advance(100.ms());
+    let u = s.unit_view(earth);
+    // Control: Hurl Boulder is visible on Earth Brewling.
+    assert!(
+        u.abilities
+            .iter()
+            .any(|a| a.id == Ab::HURL_BOULDER && a.visible)
+    );
+    assert!(
+        !u.abilities
+            .iter()
+            .any(|a| a.id == Ab::PRIMAL_SPLIT_CANCEL && a.visible),
+        "PRIMAL_SPLIT_CANCEL should be hidden without Scepter"
+    );
+}
+
+/// Live Dota 7029 puts `modifier_brewmaster_primal_split_fire_phase` on the Fire Brewling.
+#[test]
+#[ignore = "pv3 RED: Fire Brewling's phase modifier uses an invented key: live modifier_brewmaster_primal_split_fire_phase, dotaoss modifier_brewmaster_fire_phase"]
+fn fire_brewling_phase_has_the_name_of_dota() {
+    let (mut s, [brew, _]) = arena(&[(Ab::PRIMAL_SPLIT, 3)]);
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
+    let fire = s.summoned_by_template(brew, "npc_dota_brewmaster_fire_3", 0);
+    s.advance(100.ms());
+    let u = s.unit_view(fire);
+    // Control: Fire Brewling carries PERMANENT_PHASE.
+    assert!(u.effects.iter().any(|e| e.id == Ef::PERMANENT_PHASE));
+    let keys: Vec<&str> = u
+        .effects
+        .iter()
+        .filter_map(|e| effect_def(e.id).map(|d| d.key))
+        .collect();
+    assert!(
+        keys.contains(&"modifier_brewmaster_primal_split_fire_phase"),
+        "expected modifier_brewmaster_primal_split_fire_phase, got {keys:?}"
+    );
+}
+
+/// Live Dota 7029 runs the triggered Liquid Courage buff on `modifier_brewmaster_liquid_courage_passive`
+/// (duration 5 s), not an invented `modifier_brewmaster_liquid_courage` key.
+#[test]
+#[ignore = "pv3 RED: Liquid Courage's buff modifier uses an invented key: live modifier_brewmaster_liquid_courage_passive, dotaoss modifier_brewmaster_liquid_courage"]
+fn liquid_courage_buff_has_the_name_of_dota() {
+    let (mut s, [brew, foe]) = arena(&[]);
+    s.hero(foe).hit(brew, 500, DamageKind::Pure);
+    s.advance(200.ms());
+    // Control: Liquid Courage triggered on Brewmaster.
+    assert!(s.view(brew).has_effect(Ef::LIQUID_COURAGE));
+    let keys: Vec<&str> = s
+        .view(brew)
+        .as_view()
+        .effects
+        .iter()
+        .filter(|e| e.inflictor == Some(Inflictor::Ability(Ab::LIQUID_COURAGE)))
+        .filter_map(|e| effect_def(e.id).map(|d| d.key))
+        .collect();
+    assert_eq!(keys, ["modifier_brewmaster_liquid_courage_passive"]);
+}
+
+/// Storm Brewling's Wind Walk grants +25/35/45/55% movement speed across ranks 1..4.
+#[test]
+#[ignore = "pv3 RED: effect_stat has no row for Storm Brewling's Wind Walk speed bonus: live +45% MS at R3, dotaoss None"]
+fn storm_wind_walk_has_a_stat_row_for_its_speed() {
+    let laying = Laying::unbonused(2); // rank 3 (0-indexed)
+    let ms_bp = effect_stat(Ef::WIND_WALK, &laying).map(|st| st.delta.move_speed_bp);
+    assert_eq!(ms_bp, Some(4500));
 }

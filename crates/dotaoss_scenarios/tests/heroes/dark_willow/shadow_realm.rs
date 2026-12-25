@@ -308,3 +308,42 @@ fn shadow_realm_lasts_its_whole_duration_after_the_fade() {
         .has_effect(Ef::SHADOW_REALM_BUFF)
         .assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: Shadow Realm makes Dark Willow untargetable immediately at cast instead of after the 0.3 s fade delay (live act hexed=true at +100ms; dotaoss false)"]
+fn shadow_realm_remains_targetable_during_fade_delay() {
+    // Live Dota 7029: Shadow Realm lays `modifier_dark_willow_shadow_realm_fade_time` for 0.3s
+    // before entering `modifier_dark_willow_shadow_realm_buff`. During the 0.3s fade (+100ms),
+    // Dark Willow is STILL targetable by enemy single-target spells (0.0s cast-point Lion Hex hits);
+    // once the fade finishes (+500ms), Dark Willow is untargetable and enemy Hex cannot target her!
+    let (mut s, [dw, lion]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_WILLOW)
+            .level(10)
+            .learn(Ab::SHADOW_REALM, 4)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .level(6)
+            .learn(Ab::HEX, 1),
+    ])
+    .passive()
+    .build();
+
+    // Control: after the 0.3s fade (+500ms), enemy Lion Hex cannot target Dark Willow!
+    s.hero(dw).cast(Ab::SHADOW_REALM).until_cast();
+    s.advance(500.ms());
+    s.hero(lion).try_cast_on(Ab::HEX, dw).allow_rejected();
+    s.advance(100.ms());
+    s.observe(dw).hexed.assert_false();
+
+    // Wait for Shadow Realm to end & refresh both; now instant 0.0s Lion Hex at +100ms inside
+    // the 0.3s fade lands and hexes Dark Willow on live Dota 7029!
+    s.wait_effect_end(dw, Ef::SHADOW_REALM_BUFF);
+    s.hero(dw).refresh_hero(true, true);
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(dw).cast(Ab::SHADOW_REALM).until_cast();
+    s.advance(100.ms());
+    s.hero(lion).try_cast_on(Ab::HEX, dw).allow_rejected();
+    s.advance(100.ms());
+    s.observe(dw).hexed.assert_true();
+}

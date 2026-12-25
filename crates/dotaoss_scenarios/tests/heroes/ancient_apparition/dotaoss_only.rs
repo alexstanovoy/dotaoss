@@ -53,3 +53,21 @@ fn the_release_takes_the_place_of_ice_blast_while_the_blast_flies() {
         ]
     );
 }
+
+/// Live Dota 7.42a (`build 7029`): R4 Cold Feet has cast range 1000 (1200 with Aether Lens) and
+/// Ice Vortex has cast range 1200 (1400 with Aether Lens). `AbilityView.range` must track rank
+/// and cast-range bonuses.
+#[test]
+#[ignore = "pv3 RED: Cold Feet and Ice Vortex AbilityView.range ignores rank and Aether Lens: live 7029 R4 Cold Feet 1000 (1200 with Lens), Ice Vortex 1200 (1400 with Lens), dotaoss Cold Feet Some(700)"]
+fn cold_feet_and_ice_vortex_told_reach_follows_rank_and_aether_lens() {
+    let (mut s, [aa]) = TestServer::arena([Seat::rad(HeroId::ANCIENT_APPARITION)
+        .level(18)
+        .skills(&[(Ab::COLD_FEET, 4), (Ab::ICE_VORTEX, 4)])])
+    .build();
+    assert_eq!(s.view(aa).ability(Ab::COLD_FEET).range, Some(1000));
+    assert_eq!(s.view(aa).ability(Ab::ICE_VORTEX).range, Some(1200));
+    s.hero(aa).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(s.view(aa).ability(Ab::COLD_FEET).range, Some(1200));
+    assert_eq!(s.view(aa).ability(Ab::ICE_VORTEX).range, Some(1400));
+}

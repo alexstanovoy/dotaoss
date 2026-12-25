@@ -239,3 +239,106 @@ fn drow_rangers_precision_aura_gives_her_the_agility_the_data_says() {
         .armor
         .assert_ratio(2664, 600, "26.64 agility / 6");
 }
+
+#[test]
+#[ignore = "pv3 RED: Precision Aura skips melee heroes transformed into ranged form (live: Elder Dragon Form DK receives bonus agility; dotaoss: static projectile_speed check skips DK)"]
+fn precision_aura_grants_agility_to_transformed_ranged_allies() {
+    let (mut s, [_drow, dk, lina, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER).level(18),
+        Seat::rad(HeroId::DRAGON_KNIGHT)
+            .east(200)
+            .level(18)
+            .skills(&[(Ab::ELDER_DRAGON_FORM, 3)]),
+        Seat::rad(HeroId::LINA).offset(200, 200).level(10),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+
+    // Control: naturally ranged Lina gets Precision Aura, melee DK does not (armor = 19.0).
+    s.observe(lina).armor.assert_in(Interval::data(
+        "L10 Lina armor with L18 Drow Precision Aura",
+        fx(9)..=fx(11),
+    ));
+    s.observe(dk).armor.assert_in(Interval::data(
+        "L18 melee DK armor without Precision Aura (19.0)",
+        Fixed::from_ratio(188, 10)..=Fixed::from_ratio(192, 10),
+    ));
+
+    // Transforming DK into Elder Dragon Form makes him ranged -> +5.5 EDF armor + 1.67 Precision Aura = 26.17.
+    s.hero(dk).cast(Ab::ELDER_DRAGON_FORM).until_cast();
+    s.advance(600.ms());
+    s.observe(dk).armor.assert_in(Interval::data(
+        "L18 Elder Dragon Form DK armor with Precision Aura (19.0 + 5.5 + 1.67 = 26.17)",
+        Fixed::from_ratio(258, 10)..=Fixed::from_ratio(266, 10),
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Precision Aura drops after 2 ticks (0.067s) instead of lingering 0.5s when an ally leaves 1200u (live: Sniper attack_damage stays 81 at +0.25s; dotaoss: drops to 71)"]
+fn precision_aura_lingers_for_half_a_second_after_leaving_radius() {
+    let (mut s, [_drow, sniper, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER)
+            .at(arena_east(-600))
+            .level(18),
+        Seat::rad(HeroId::SNIPER).at(arena_east(-300)).level(10),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+
+    // Control: inside 1200u L10 Sniper has 81 attack damage from L18 Drow Precision Aura.
+    s.observe(sniper).attack_damage.assert_in(Interval::data(
+        "L10 Sniper attack damage inside L18 Drow Precision Aura (81)",
+        79..=83,
+    ));
+
+    // Move Sniper to 1350u away: at +0.25s the 0.5s aura linger is still active (81 dmg).
+    s.hero(sniper).at(arena_east(750)).hold();
+    s.advance(250.ms());
+    s.observe(sniper).attack_damage.assert_in(Interval::data(
+        "Sniper still keeps Precision Aura 0.25s after leaving 1200u (81)",
+        79..=83,
+    ));
+
+    // Control: at +0.85s (past 0.5s linger) Precision Aura is gone (71 dmg).
+    s.advance(600.ms());
+    s.observe(sniper).attack_damage.assert_in(Interval::data(
+        "Sniper loses Precision Aura after 0.5s linger ends (71)",
+        69..=73,
+    ));
+}
+
+#[test]
+fn precision_aura_buffs_allied_ranged_illusions() {
+    let (mut s, [drow, sniper, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER)
+            .at(arena_east(-600))
+            .level(18),
+        Seat::rad(HeroId::SNIPER)
+            .at(arena_east(-300))
+            .level(18)
+            .item("item_manta"),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+
+    s.hero(sniper).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill = s.illusion(sniper, 0);
+    s.observe(ill).armor.assert_in(Interval::data(
+        "Sniper Manta illusion armor with L18 Drow Precision Aura (~19.57)",
+        Fixed::from_ratio(193, 10)..=Fixed::from_ratio(199, 10),
+    ));
+    s.hero(drow).at(arena_east(1050)).hold();
+    s.advance(800.ms());
+    // Illusion loses Precision Aura agility (~1.67 armor) once Drow leaves 1200u -> ~17.90.
+    s.observe(ill).armor.assert_in(Interval::data(
+        "Sniper Manta illusion armor drops once Drow leaves 1200u (~17.90)",
+        Fixed::from_ratio(176, 10)..=Fixed::from_ratio(182, 10),
+    ));
+}

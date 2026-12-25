@@ -603,3 +603,51 @@ fn dazzle_shadow_wave_scepter_instant_attack_damage_counts_as_shadow_wave() {
             242..=249,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Scepter Shadow Wave fires its instant attack only on the primary aimed target instead of every bounced enemy: bounced foe2 damage live 223, dotaoss 134"]
+fn dazzle_shadow_wave_scepter_attacks_bounced_enemies() {
+    // Scepter Shadow Wave cast on enemy Lina1 at 260u bounces to enemy Lina2 at 460u (200u from Lina1,
+    // outside Dazzle's 185u AoE so only the bounce hits Lina2).
+    // On live Dota 7029, Scepter fires an instant attack on EVERY enemy unit in the bounce chain:
+    // - Control (aimed Lina1): wave + instant attack (~242..250 total).
+    // - Bounced Lina2: wave (~134..150) + instant attack (~80..98) = ~215..250 total (not wave-only ~145!).
+    let (mut s, [dazzle, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::DAZZLE)
+            .level(10)
+            .learn(Ab::SHADOW_WAVE, 4)
+            .item("item_ultimate_scepter")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(260)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(460)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(dazzle).cast_on(Ab::SHADOW_WAVE, foe1).until_cast();
+    s.advance(700.ms());
+    // Control: aimed foe1 takes both wave and instant attack (~215..250).
+    s.observe_damage_since(m, foe1)
+        .total()
+        .assert_in(Interval::data(
+            "Control: aimed foe1 wave + attack",
+            210..=255,
+        ));
+    // Bounced foe2 ALSO receives a Scepter instant attack (total ~215..250, not wave-only ~134..150).
+    s.observe_damage_since(m, foe2)
+        .total()
+        .assert_in(Interval::data(
+            "Bounced foe2 takes Shadow Wave + Scepter instant attack",
+            210..=255,
+        ));
+}

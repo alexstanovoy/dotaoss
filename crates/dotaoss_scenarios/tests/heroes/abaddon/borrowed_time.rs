@@ -444,3 +444,24 @@ fn borrowed_time_immediate_cast_mid_tp_scroll_and_backpack_and_aegis() {
         .cooldown
         .assert_eq(0.s());
 }
+
+/// Live Dota 7029: Mist Coil's own self-damage (128 Pure at R4) auto-triggers passive Borrowed
+/// Time when it drops Abaddon below 400 HP (450 -> 322).
+#[test]
+fn borrowed_time_auto_triggers_on_mist_coil_self_damage_below_400_hp() {
+    let (mut s, [a, foe]) = abaddon_passive_vs(
+        HeroId::PUDGE,
+        350,
+        18,
+        &[(Ab::MIST_COIL, 4), (Ab::BORROWED_TIME, 3)],
+    );
+    s.set_hp(a, 450);
+    s.advance(100.ms());
+    s.hero(a).cast_on(Ab::MIST_COIL, foe).until_cast();
+    s.advance(200.ms());
+    s.observe(a).has_effect(Ef::BORROWED_TIME).assert_true();
+    s.observe(a)
+        .ability(Ab::BORROWED_TIME)
+        .cooldown
+        .assert_in(Interval::data("R3 Borrowed Time 65s CD", 64.s()..=65.s()));
+}

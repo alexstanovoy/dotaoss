@@ -69,3 +69,48 @@ fn precision_aura_is_told_in_her_agility() {
         "agility × 100 in fixed-point units was {value}"
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Glacier's hilltop buff goes by an invented name (live: modifier_drow_ranger_glacier_hilltop; dotaoss: modifier_drow_ranger_glacier_hilltop_buff)"]
+fn glacier_hilltop_wears_the_name_of_dota() {
+    let (mut s, [drow, _]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER).level(15).shard(),
+        Seat::dire(HeroId::AXE).east(1000),
+    ])
+    .passive()
+    .build();
+    s.hero(drow).cast(Ab::GLACIER).until_cast();
+    s.advance(200.ms());
+    let hill: Vec<_> = told(&s, drow)
+        .into_iter()
+        .filter(|key| key.contains("glacier_hilltop"))
+        .collect();
+    assert_eq!(hill, ["modifier_drow_ranger_glacier_hilltop"]);
+}
+
+#[test]
+#[ignore = "pv3 RED: Frost Arrows and Gust told reaches ignore attack-range and cast-range bonuses (live: Frost Arrows 625 -> 700 L15R -> 830 +Dragon Lance, Gust 900 -> 1100 +Aether Lens; dotaoss: 625 and 900)"]
+fn frost_arrows_and_gust_told_reaches_include_range_bonuses() {
+    let (mut s, [drow, _]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER)
+            .level(15)
+            .skills(&[(Ab::FROST_ARROWS, 4), (Ab::GUST, 4)]),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    assert_eq!(s.view(drow).ability(Ab::FROST_ARROWS).range, Some(625));
+    assert_eq!(s.view(drow).ability(Ab::GUST).range, Some(900));
+
+    s.hero(drow).talent("special_bonus_attack_range_75");
+    s.advance(100.ms());
+    assert_eq!(s.view(drow).ability(Ab::FROST_ARROWS).range, Some(700));
+
+    s.hero(drow)
+        .item("item_dragon_lance")
+        .item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(s.view(drow).ability(Ab::FROST_ARROWS).range, Some(830));
+    assert_eq!(s.view(drow).ability(Ab::GUST).range, Some(1100));
+}

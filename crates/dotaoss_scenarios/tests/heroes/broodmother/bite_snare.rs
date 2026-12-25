@@ -514,3 +514,75 @@ fn incapacitating_bites_bonus_damage_is_magical() {
         .by_attack()
         .assert_in(Interval::data("and 12 at 27.4% resistance", 31..=32));
 }
+
+/// Live Dota 7.42a (`build 7029`): a Debuff Immune (BKB) enemy walking through an armed Sticky
+/// Snare does NOT trigger or consume the snare; 3 seconds later a non-BKB enemy walking across
+/// the same snare is still caught and rooted (`modifier_broodmother_sticky_snare_root`).
+#[test]
+#[ignore = "pv3 RED: Sticky Snare triggers and closes on a BKB hero crossing it: live 7029 subsequent plain hero rooted=true (BKB hero rooted=false), dotaoss rooted=false"]
+fn sticky_snare_is_not_consumed_when_a_debuff_immune_hero_walks_across_it() {
+    let (mut s, [brood, bkb_foe, plain_foe, ctrl_foe1, ctrl_foe2]) = TestServer::arena([
+        Seat::rad(HeroId::BROODMOTHER)
+            .level(18)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .at(arena_offset(400, -300))
+            .item("item_black_king_bar")
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .at(arena_offset(400, -400))
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .at(arena_offset(-400, -300))
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .at(arena_offset(-400, -400))
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: a non-BKB hero walking through a Sticky Snare at (-400, 0) triggers and consumes it
+    // (closing after 2s) so ctrl_foe2 walking across 3.5s later is NOT rooted.
+    s.hero(brood)
+        .cast_vector(
+            Ab::STICKY_SNARE,
+            arena_offset(-400, 0),
+            arena_offset(-200, 0),
+        )
+        .until_cast();
+    s.hero(brood)
+        .cast_vector(Ab::STICKY_SNARE, arena_offset(400, 0), arena_offset(600, 0))
+        .until_cast();
+    s.advance(2.3.s()); // arm both snares (2.0s formation_delay)
+
+    s.hero(ctrl_foe1).move_to(arena_offset(-400, 300));
+    s.advance(1.2.s());
+    s.observe(ctrl_foe1).rooted.assert_true();
+    s.advance(2.8.s()); // snare consumed & closed
+    s.hero(ctrl_foe2).move_to(arena_offset(-400, 300));
+    s.advance(2.2.s());
+    s.observe(ctrl_foe2).rooted.assert_false();
+
+    // Probe: bkb_foe pops BKB and walks across the armed snare at (400, 0).
+    s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
+    s.hero(bkb_foe).move_to(arena_offset(400, 300));
+    s.advance(2.0.s());
+    s.observe(bkb_foe).rooted.assert_false();
+
+    // Wait 3.0s (past the 2.0s snare close timer): on live Dota 7029 the snare was NOT consumed,
+    // so plain_foe walking across (400, 0) is still rooted.
+    s.advance(3.0.s());
+    s.hero(plain_foe).move_to(arena_offset(400, 300));
+    s.advance(1.5.s());
+    s.observe(plain_foe).rooted.assert_true();
+}

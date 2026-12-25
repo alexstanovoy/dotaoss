@@ -124,3 +124,31 @@ fn solar_guardian_flight_adds_no_button_to_the_bar() {
     s.advance(1100.ms());
     assert_eq!(bar(&s), standing);
 }
+
+#[test]
+#[ignore = "pv3 RED: Luminosity pre-crit stack counts 1..2 are not shown on modifier_dawnbreaker_luminosity (live 7029: stacks=1,2 on modifier_dawnbreaker_luminosity; dotaoss: effect_stacks=None)"]
+fn luminosity_pre_crit_stacks_are_shown_on_luminosity_modifier() {
+    // Live Dota 7029: hits 1 and 2 show stack counts 1 and 2 on `modifier_dawnbreaker_luminosity`
+    // with no `modifier_dawnbreaker_luminosity_attack_buff`; only the 3rd hit grants
+    // `modifier_dawnbreaker_luminosity_attack_buff` ("Next hit will heal and deal a critical strike").
+    let (mut s, [db, sven]) = dawnbreaker(&[(Ab::LUMINOSITY, 4)]);
+    let counter_id = dotaoss_testkit::effect("modifier_dawnbreaker_luminosity");
+    let ready_id = dotaoss_testkit::effect("modifier_dawnbreaker_luminosity_attack_buff");
+
+    // 1st hit: counter shows 1 stack, ready buff is absent.
+    s.hero(db).attack(sven).until_hit_on(sven);
+    s.hero(db).stop();
+    assert_eq!(s.view(db).effect_stacks(counter_id), Some(1));
+    assert!(!s.view(db).has_effect(ready_id));
+
+    // 2nd hit: counter shows 2 stacks, ready buff is still absent.
+    s.hero(db).attack(sven).until_hit_on(sven);
+    s.hero(db).stop();
+    assert_eq!(s.view(db).effect_stacks(counter_id), Some(2));
+    assert!(!s.view(db).has_effect(ready_id));
+
+    // Control: 3rd hit arms `modifier_dawnbreaker_luminosity_attack_buff`.
+    s.hero(db).attack(sven).until_hit_on(sven);
+    s.hero(db).stop();
+    assert!(s.view(db).has_effect(ready_id));
+}

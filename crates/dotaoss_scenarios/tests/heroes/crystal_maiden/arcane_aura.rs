@@ -110,3 +110,41 @@ fn arcane_aura_global_proximity_self_amp_gleipnir_creeps_break_and_death() {
         .has_effect(Ef::BRILLIANCE_AURA_EFFECT)
         .assert_false();
 }
+
+/// Crystal Maiden's Manta Style illusions emit Arcane Aura (`modifier_crystal_maiden_brilliance_aura_effect`),
+/// so an allied hero standing near a living Manta illusion retains the aura buff even after the real
+/// Crystal Maiden dies on live Dota 7029 (`dotaoss` drops the aura on real CM's death).
+#[test]
+#[ignore = "pv3 RED: Crystal Maiden's Manta illusions do not emit Arcane Aura after the real CM dies: live modifier_crystal_maiden_brilliance_aura_effect true, dotaoss false"]
+fn arcane_aura_manta_illusion_emits_brilliance_aura() {
+    let (mut s, [cm, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(7)
+            .learn(Ab::BRILLIANCE_AURA, 4)
+            .item("item_manta"),
+        Seat::rad(HeroId::SVEN).east(300),
+        Seat::dire(HeroId::PUDGE).east(1800),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Control: ally has Arcane Aura while real Crystal Maiden is alive.
+    s.observe(ally)
+        .has_effect(Ef::BRILLIANCE_AURA_EFFECT)
+        .assert_true();
+
+    // Create Manta illusion near ally, then kill real CM away from ally: live illusion keeps
+    // emitting Arcane Aura (true at +800ms past aura linger), whereas dotaoss drops it (false).
+    s.hero(cm).use_item("item_manta").until_cast();
+    s.advance(200.ms());
+    let ill0 = s.illusion(cm, 0);
+    s.unit(ill0).at(arena_east(200)).hold();
+    s.hero(cm).at(arena_east(-2500)).hold();
+    s.hero(cm).suicide();
+    s.wait_death(cm);
+    s.advance(800.ms());
+    s.observe(ally)
+        .has_effect(Ef::BRILLIANCE_AURA_EFFECT)
+        .assert_true();
+}

@@ -355,3 +355,105 @@ fn work_horse_cart_passenger_trails_240u_behind_centaur() {
         ),
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Work Horse Mount holds the mounted ally for a fixed 8.0s instead of ending \
+            when Work Horse's 6.0s cart expires: live Dota 7029 at t=6.8s has invulnerable=false \
+            and rooted=false, dotaoss has true / true"]
+fn work_horse_mount_cart_ends_when_work_horse_expires() {
+    // Live Dota 7029: Work Horse hitches the cart for 6.0s; casting Mount 3.5s into Work Horse
+    // mounts the ally only for the remaining ~2.0s (after the 0.5s toss), ejecting the ally when
+    // Work Horse expires at t=6.0s (not a fresh 8.0s ride until t=11.5s!).
+    let (mut s, [c, sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .east(200)
+            .level(6)
+            .learn(Ab::STAMPEDE, 1)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(320).held().no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(1200).held().no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    s.hero(c).cast(Ab::WORK_HORSE).until_cast();
+    s.advance(3.5.s());
+    s.hero(c).cast_on(Ab::CENTAUR_MOUNT, sven).until_cast();
+    s.advance(1.0.s()); // t=4.5s: inside Work Horse, past 0.5s toss -> mounted control!
+    s.observe(sven).invulnerable.assert_true();
+    s.observe(sven).rooted.assert_true();
+
+    // Advance 2.3s -> t=6.8s (0.8s after 6.0s Work Horse ended, 3.3s after Mount cast).
+    s.advance(2.3.s());
+    s.observe(sven).invulnerable.assert_false();
+    s.observe(sven).rooted.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Work Horse Mount snaps the ally into the cart immediately instead of running \
+            its 0.5s air toss (`modifier_centaur_mount_toss`): live Dota 7029 at 200ms has the \
+            ally outside 120u of the cart seat (z=202.9), dotaoss snaps to the cart seat on tick 0"]
+fn work_horse_mount_tosses_ally_into_the_air_for_half_a_second() {
+    // Live Dota 7029: `centaur_mount` has `air_duration = 0.5s` (`modifier_centaur_mount_toss`):
+    // 200ms after cast the ally is still mid-air (not yet rooted/mounted in the cart at -40);
+    // by 700ms the ally has landed inside the cart (`invulnerable == true`, `rooted == true`).
+    let (mut s, [c, sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .east(200)
+            .level(6)
+            .learn(Ab::STAMPEDE, 1)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(380).held().no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(1200).held().no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    s.hero(c).cast(Ab::WORK_HORSE).until_cast();
+    s.hero(c).cast_on(Ab::CENTAUR_MOUNT, sven).until_cast();
+    s.advance(200.ms());
+    // Mid-toss at 200ms: ally is still airborne between 380 and -40, not yet snapped to -40!
+    s.observe(sven).pos.assert_outside(arena_east(-40), fx(120));
+
+    // Control at 700ms: ally has landed in the cart behind Centaur.
+    s.advance(500.ms());
+    s.observe(sven).invulnerable.assert_true();
+    s.observe(sven).rooted.assert_true();
+    s.observe(sven).pos.assert_within(
+        arena_east(-40),
+        Interval::data("Landed in cart 240u behind Centaur", fx(0)..=fx(40)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Work Horse grants modifier_centaur_stampede even when Stampede is unlearned \
+            (level 0): live Dota 7029 hitches the cart with modifier_centaur_stampede=false, \
+            dotaoss grants modifier_centaur_stampede=true"]
+fn work_horse_with_unlearned_stampede_hitches_cart_without_stampede() {
+    // L1 Centaur with Scepter and Stampede unlearned (level 0) casts Work Horse: mounts ally into
+    // cart cleanly without gaining Stampede buff.
+    let (mut s, [c, sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .east(200)
+            .level(1)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(320).held().no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(1200).held().no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    s.hero(c).cast(Ab::WORK_HORSE).until_cast();
+    s.advance(100.ms());
+    s.observe(c).has_effect(Ef::CENTAUR_STAMPEDE).assert_false();
+    s.hero(c).cast_on(Ab::CENTAUR_MOUNT, sven).until_cast();
+    s.advance(700.ms());
+    s.observe(sven).invulnerable.assert_true();
+    s.observe(sven).rooted.assert_true();
+}

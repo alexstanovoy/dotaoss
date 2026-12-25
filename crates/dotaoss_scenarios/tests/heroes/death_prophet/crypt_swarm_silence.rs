@@ -465,3 +465,31 @@ fn silence_dispel_bkb_status_resist_tp_channel_and_caster_death_in_flight() {
     s.wait_effect(foe_sny, Ef::DEATH_PROPHET_SILENCE);
     s.observe(foe_sny).silenced.assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: acquiring Shard while Crypt Swarm is on regular CD grants 1 ready charge with 0s CD on live 7029 (act charges=1, cd=0s); dotaoss SOFT reports charges=2, cd=4.867s"]
+fn crypt_swarm_shard_acquired_on_cooldown_grants_one_ready_charge() {
+    // Live Dota 7029: casting Crypt Swarm (R4 7s CD), waiting 2s (5s CD left), then acquiring
+    // Aghanim's Shard immediately grants 1 ready charge (0s cooldown, castable at once) while
+    // recharging the 2nd charge.
+    let (mut s, [d, foe]) = dp_passive_vs(HeroId::AXE, 400, 15, &[(Ab::CRYPT_SWARM, 4)]);
+    s.hero(foe).item(ItemId::HEART);
+
+    // Control: bare R4 Crypt Swarm enters its 7s cooldown on cast.
+    s.hero(d)
+        .cast_on(Ab::CRYPT_SWARM, arena_east(400))
+        .until_cast();
+    s.observe(d)
+        .ability(Ab::CRYPT_SWARM)
+        .cooldown
+        .assert_eq(7.s());
+
+    s.advance(2.s());
+    s.hero(d).shard();
+    s.advance(100.ms());
+    s.observe(d).ability(Ab::CRYPT_SWARM).charges.assert_eq(1);
+    s.observe(d)
+        .ability(Ab::CRYPT_SWARM)
+        .cooldown
+        .assert_eq(0.s());
+}

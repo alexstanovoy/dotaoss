@@ -439,3 +439,31 @@ fn beastmaster_l20r_does_not_retroactively_buff_existing_summons() {
             90..=90,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Inner Beast aura expires in 2 ticks (~67ms) instead of lingering 0.5s after leaving radius (live: modifier_beastmaster_inner_beast=true at +350ms; dotaoss: false)"]
+fn inner_beast_aura_lingers_half_a_second_after_leaving_radius() {
+    // Standard Dota 2 aura linger (0.5s): after Boar moves from inside 1200u out to 1500u,
+    // `modifier_beastmaster_inner_beast` lingers at +0.25s and expires by +0.75s.
+    // Controls (equal in both engines): Boar has Inner Beast inside 1200u and loses it by +0.75s.
+    let (mut s, [bm, _axe]) = bm_passive_vs_axe(10, &[(Ab::SUMMON_RAZORBACK, 4)], 1600);
+    s.advance(100.ms());
+    s.hero(bm).cast(Ab::SUMMON_RAZORBACK).until_cast();
+    let boar = s.summoned(bm, Ab::SUMMON_RAZORBACK, "npc_dota_beastmaster_boar", 0);
+    s.unit(boar).at(arena_east(300)).hold();
+    s.advance(200.ms());
+    s.observe_unit(boar)
+        .has_effect(Ef::INNER_BEAST)
+        .assert_true();
+
+    // Move Boar past 1200u radius: still lingers at +250ms, gone by +750ms.
+    s.unit(boar).at(arena_east(1500)).hold();
+    s.advance(250.ms());
+    s.observe_unit(boar)
+        .has_effect(Ef::INNER_BEAST)
+        .assert_true();
+    s.advance(500.ms());
+    s.observe_unit(boar)
+        .has_effect(Ef::INNER_BEAST)
+        .assert_false();
+}

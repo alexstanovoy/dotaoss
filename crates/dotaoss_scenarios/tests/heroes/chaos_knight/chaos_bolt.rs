@@ -309,3 +309,60 @@ fn chaos_bolt_shard_illusion_instant_killed_by_dagon() {
     s.advance(100.ms());
     s.observe(illu).alive.assert_false();
 }
+
+#[test]
+fn chaos_bolt_shard_spawns_illusion_on_mid_flight_bkb_target() {
+    // Live Dota 7.42a (`build 7029`) and dotaoss: when Aghanim's Shard Chaos Bolt hits an enemy
+    // that activated BKB mid-flight, both engines deal BKB-reduced Magical damage AND spawn the
+    // Shard illusion which attacks the BKB enemy.
+    let (mut s, [ck, ctrl_foe, bkb_foe]) = TestServer::arena([
+        Seat::rad(HeroId::CHAOS_KNIGHT)
+            .level(18)
+            .skills(&[(Ab::CHAOS_BOLT, 4), (Ab::PHANTASM, 3)])
+            .shard(),
+        Seat::dire(HeroId::AXE)
+            .east(450)
+            .level(10)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .offset(450, 350)
+            .level(10)
+            .items(["item_black_king_bar", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // First: cast Shard Chaos Bolt at bkb_foe; bkb_foe pops BKB mid-flight (~150ms after cast).
+    let m_bkb = s.checkpoint();
+    s.hero(ck).cast_on(Ab::CHAOS_BOLT, bkb_foe).until_cast();
+    s.advance(150.ms());
+    s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
+    s.advance(2.5.s());
+
+    s.observe_damage_since(m_bkb, bkb_foe)
+        .by_ability(Ab::CHAOS_BOLT)
+        .assert_in(Interval::data(
+            "Chaos Bolt lands on BKB Axe for BKB-reduced Magical damage",
+            45..=140,
+        ));
+    s.observe_damage_since(m_bkb, bkb_foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Shard illusion spawns on mid-flight BKB target and attacks Axe",
+            100..=350,
+        ));
+
+    // Control: non-BKB ctrl_foe also spawns a Shard illusion that attacks it.
+    s.hero(ck).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_ctrl = s.checkpoint();
+    s.hero(ck).cast_on(Ab::CHAOS_BOLT, ctrl_foe).until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(m_ctrl, ctrl_foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Non-BKB Shard Chaos Bolt spawns an illusion that attacks Axe",
+            100..=1200,
+        ));
+}

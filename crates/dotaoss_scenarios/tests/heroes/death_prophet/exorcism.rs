@@ -353,3 +353,53 @@ fn exorcism_spirits_wander_between_their_hits() {
             607..=1416,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Refresher recast of Exorcism recalls first-swarm spirits and heals as they return on live 7029 (act post-recast hp_delta=272, 2/2 batch-1 pass); dotaoss SOFT pays full heal instantly on recast tick (post-recast hp_delta=64 regen only)"]
+fn exorcism_refresher_recast_waits_for_first_swarm_spirits_to_return_before_healing() {
+    // Live Dota 7029: recasting Exorcism via Refresher Orb while the first swarm is active
+    // recalls the first swarm's spirits to fly home before healing DP; she receives 0 instant
+    // heal on the recast tick (+100ms), and heals once the spirits arrive (+3.0s).
+    let (mut s, [d, foe]) = dp_passive_vs(HeroId::AXE, 500, 18, &[(Ab::EXORCISM, 3)]);
+    s.hero(d).item("item_refresher").item("item_energy_booster");
+    s.hero(foe)
+        .item(ItemId::HEART)
+        .item(ItemId::HEART)
+        .item(ItemId::HEART);
+
+    let m1 = s.checkpoint();
+    s.hero(d).cast(Ab::EXORCISM).until_effect(d, Ef::EXORCISM);
+    s.advance(4.s());
+    // Control: first swarm dealt substantial damage in both engines.
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::EXORCISM)
+        .assert_in(Interval::data(
+            "R3 Exorcism first swarm damage in 4.0s at 500u",
+            300..=1500,
+        ));
+
+    // Move target out of range so the new swarm deals 0 damage, drop DP HP, Refresher + recast.
+    s.hero(foe).at(arena_east(4000)).hold();
+    s.hero(d).use_item("item_refresher").until_cast();
+    s.set_hp(d, 300);
+    let hp_before = s.observe(d).hp;
+    s.hero(d).cast(Ab::EXORCISM).until_cast();
+
+    // Read HP right after the recast tick (+100ms), then 3.0s later after recalled spirits return:
+    // Live Dota 7029 heals DP as the first swarm's spirits fly back over ~0.5..3.0s (+120..350 HP
+    // between +100ms and +3.1s), whereas dotaoss pays 100% of the heal immediately on the recast
+    // tick (leaving only ~35..65 HP of natural + Refresher regeneration between +100ms and +3.1s).
+    s.advance(100.ms());
+    let hp_just_after_recast = s.observe(d).hp;
+    s.advance(3.s());
+    // Control: total heal from pre-recast to +3.1s includes the first swarm's heal in both engines.
+    (s.observe(d).hp - hp_before).assert_in(Interval::data(
+        "Control: total Exorcism + regen heal by +3.1s",
+        150..=550,
+    ));
+    // Probe: live Dota 7029 delivers the returning spirits' heal AFTER the recast tick.
+    (s.observe(d).hp - hp_just_after_recast).assert_in(Interval::data(
+        "Recalled first-swarm spirits heal DP after the recast tick (+100ms to +3.1s: live ~220, dotaoss regen only ~45)",
+        120..=420,
+    ));
+}

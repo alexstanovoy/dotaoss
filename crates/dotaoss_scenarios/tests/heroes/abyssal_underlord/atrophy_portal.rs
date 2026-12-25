@@ -491,3 +491,147 @@ fn dark_portal_scepter_unlearned_pit_does_not_spawn_and_no_slow_shots() {
     s.advance(2.0.s());
     s.observe(shot_foe).move_speed.assert_eq(fx(280));
 }
+
+#[test]
+#[ignore = "pv3 RED: Fiend's Gate 1500u minimum distance is measured from entry portal (+120u) instead of caster (live act: 1550u cast succeeds, ability_cd=94.0s; dotaoss SOFT: ability_cd=0ns)"]
+fn fiends_gate_minimum_distance_is_measured_from_caster() {
+    // Fiend's Gate `minimum_distance = 1500` is measured from Underlord's position, not from the
+    // entry portal 120u ahead of him: casting 1550u away (`-300 -> +1250`, inside the clear arena
+    // line `[-400..+1600]`) succeeds on live Dota 7029 while casting 1400u away fails.
+    let (mut s, [ul, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+            .at(arena_east(-300))
+            .level(18)
+            .learn(Ab::DARK_PORTAL, 3),
+        Seat::dire(HeroId::AXE).offset(0, 1200),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: casting 1400u away (`-300 -> +1100`, < 1500u) does not go off (CD stays 0).
+    s.hero(ul)
+        .try_cast_on(Ab::DARK_PORTAL, arena_east(1100))
+        .allow_rejected();
+    s.advance(900.ms());
+    s.observe(ul)
+        .ability(Ab::DARK_PORTAL)
+        .cooldown
+        .assert_eq(Duration::ZERO);
+
+    // Casting 1550u from Underlord (`-300 -> +1250`, > 1500u from caster, < 1620u from entry+120)
+    // succeeds on live Dota 7029 (R3 CD = 95s).
+    s.hero(ul)
+        .at(arena_east(-300))
+        .hold()
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(ul)
+        .try_cast_on(Ab::DARK_PORTAL, arena_east(1250))
+        .allow_rejected();
+    s.advance(900.ms());
+    s.observe(ul)
+        .ability(Ab::DARK_PORTAL)
+        .cooldown
+        .assert_in(Interval::data(
+            "R3 Dark Portal at 1550u succeeds (CD ~94.7s)",
+            93.s()..=95.s(),
+        ));
+
+    // Control: casting 1750u away (`-300 -> +1450`, > 1620u) succeeds in both engines.
+    s.hero(ul)
+        .at(arena_east(-300))
+        .hold()
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(ul)
+        .cast_on(Ab::DARK_PORTAL, arena_east(1450))
+        .until_cast();
+    s.observe(ul)
+        .ability(Ab::DARK_PORTAL)
+        .cooldown
+        .assert_in(Interval::data(
+            "Control: R3 Dark Portal at 1750u succeeds",
+            94.s()..=95.s(),
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Manta illusions of Underlord do not emit Atrophy Aura (live act: modifier_abyssal_underlord_atrophy_aura_effect=true; dotaoss SOFT: false)"]
+fn atrophy_aura_is_emitted_by_manta_illusions() {
+    // Underlord's Manta illusions emit Atrophy Aura, debuffing nearby enemy heroes even after the
+    // real Underlord moves far out of the 900u aura radius.
+    let (mut s, [ul, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+            .level(18)
+            .learn(Ab::ATROPHY_AURA, 4)
+            .item("item_manta"),
+        Seat::dire(HeroId::SVEN).east(300),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Control: real Underlord standing 300u away applies Atrophy Aura.
+    s.observe(foe)
+        .has_effect(Ef::ATROPHY_AURA_DEBUFF)
+        .assert_true();
+
+    // Spawn Manta illusions beside foe, then move real Underlord 2500u away and wait past 0.5s linger:
+    // the illusion remaining near foe keeps Atrophy Aura active on foe.
+    s.hero(ul).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    s.hero(ul).at(arena_east(-2500)).hold();
+    s.advance(1.0.s());
+    s.observe(foe)
+        .has_effect(Ef::ATROPHY_AURA_DEBUFF)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Atrophy Aura L20L (+10%) truncates per-kill bonus damage instead of accumulating fractional f32 values (live act: 176 after 5 creeps, 226 after hero; dotaoss SOFT: 173, 222)"]
+fn atrophy_aura_l20l_accumulates_fractional_creep_and_hero_damage() {
+    // Rank 4 Atrophy Aura grants +8/creep and +45/hero. With L20L (+10% Atrophy Aura values),
+    // each creep grants +8.8 and each hero grants +49.5 in f32:
+    //   - 1 pre-talent creep: +8 (125 -> 133).
+    //   - +5 L20L creeps: 8.0_f32 + 5 * 8.8_f32 = 51.999996 -> floor 51 (125 + 51 = 176),
+    //     rather than truncating each creep to 8 (133 + 40 = 173).
+    //   - +1 L20L hero: 51.999996 + 49.5_f32 = 101.49999 -> floor 101 (125 + 101 = 226),
+    //     rather than truncating 49.5 to 49 (173 + 49 = 222).
+    let (mut s, [ul, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+            .level(20)
+            .learn(Ab::ATROPHY_AURA, 4),
+        Seat::dire(HeroId::AXE).east(400),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    // Control: L20 Underlord bare average attack damage = 125.
+    s.observe(ul).attack_damage.assert_eq(125);
+
+    // Control without L20L: spawn 1 enemy creep, wait 300ms for Atrophy Aura to attach, then kill
+    // -> grants +8 damage (125 -> 133).
+    let ctrl_creep = s.spawn_demo_melee_creep(ul, Team::Dire, arena_east(200));
+    s.advance(300.ms());
+    s.hero(ul).hit(ctrl_creep, 3000, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(ul).attack_damage.assert_eq(133);
+
+    // Take L20L (+10% Atrophy Aura values), wait for aura refresh, then spawn and kill 5 creeps
+    // one by one at the same clear spot (waiting 300ms each time for Atrophy Aura to attach).
+    s.hero(ul).talent(TalentSlot::of::<4>());
+    s.advance(600.ms());
+    for _ in 0..5 {
+        let c = s.spawn_demo_melee_creep(ul, Team::Dire, arena_east(200));
+        s.advance(300.ms());
+        s.hero(ul).hit(c, 3000, DamageKind::Pure);
+        s.advance(100.ms());
+    }
+    s.observe(ul).attack_damage.assert_eq(176);
+
+    // Kill enemy hero under L20L Atrophy Aura (+49.5 -> total 101.5 -> 226 vs dotaoss 222).
+    s.hero(ul).hit(foe, 5000, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(ul).attack_damage.assert_eq(226);
+}

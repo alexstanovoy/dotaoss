@@ -357,3 +357,37 @@ fn dazzle_manta_illusion_receives_shadow_wave_weave() {
         .assert_true();
     s.observe(illu).armor.assert_in(arm_iv);
 }
+
+#[test]
+#[ignore = "pv3 RED: Innate Weave refreshes all stacks together instead of expiring each stack independently: armor at t=9.7s live 0.0 (1 stack), dotaoss -3.0 (2 stacks)"]
+fn dazzle_innate_weave_stacks_expire_independently() {
+    // L20 Dazzle: Weave = -3.0 armor per stack, duration = 6.9 + 0.1*20 = 8.9s.
+    // L1 Axe base armor = 3.0.
+    // Stack 1 at t=0.0s -> 0.0 armor; Stack 2 at t=4.0s -> -3.0 armor.
+    // At t=9.7s (9.7s > 8.9s since Stack 1, 5.7s < 8.9s since Stack 2):
+    // Stack 1 has expired independently while Stack 2 remains -> armor = 0.0 (not -3.0).
+    let (mut s, [dazzle, foe]) = dazzle_passive_vs_axe(20, &[(Ab::SHADOW_WAVE, 1)], 120);
+    s.hero(foe).item(ItemId::HEART);
+    s.advance(100.ms());
+    s.observe(foe).armor.assert_eq(fx(3));
+
+    s.hero(dazzle).cast_on(Ab::SHADOW_WAVE, dazzle).until_cast();
+    s.advance(100.ms());
+    s.observe(foe).armor.assert_eq(fx(0));
+
+    s.advance(4.0.s());
+    s.hero(dazzle)
+        .refresh_hero(true, true)
+        .cast_on(Ab::SHADOW_WAVE, dazzle)
+        .until_cast();
+    s.advance(100.ms());
+    // Control: both stacks are active together at t=4.2s (-6.0 armor -> -3.0).
+    s.observe(foe).armor.assert_eq(fx(-3));
+
+    // Advance 5.5s (t=9.7s): Stack 1 (8.9s) has expired independently; Stack 2 remains (-3.0 -> 0.0).
+    s.advance(5.5.s());
+    s.observe(foe)
+        .has_effect(Ef::INNATE_WEAVE_ARMOR)
+        .assert_true();
+    s.observe(foe).armor.assert_eq(fx(0));
+}

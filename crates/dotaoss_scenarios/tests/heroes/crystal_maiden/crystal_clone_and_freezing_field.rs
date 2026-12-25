@@ -271,3 +271,131 @@ fn cm_crystal_nova_during_tp_scroll_completes_tp_and_defers_cast() {
         .cooldown
         .assert_eq(Duration::ZERO);
 }
+
+/// Scepter Freezing Field (`can_move = 1`): can Crystal Maiden cast Frostbite / Crystal Nova /
+/// Glimmer Cape while Scepter Freezing Field is active without cancelling Freezing Field?
+#[test]
+fn freezing_field_scepter_allows_casting_spells_and_items_without_canceling() {
+    let (mut s, [cm, sven]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(18)
+            .skills(&[
+                (Ab::CRYSTAL_NOVA, 4),
+                (Ab::FROSTBITE, 4),
+                (Ab::FREEZING_FIELD, 3),
+            ])
+            .scepter()
+            .item("item_glimmer_cape"),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .level(20)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(cm).cast(Ab::FREEZING_FIELD).until_cast();
+    s.advance(300.ms());
+    s.observe(cm).has_effect(Ef::FREEZING_FIELD).assert_true();
+
+    // Cast Frostbite during Scepter Freezing Field -> does Freezing Field continue?
+    s.hero(cm).cast_on(Ab::FROSTBITE, sven).until_cast();
+    s.advance(300.ms());
+    s.observe(sven).has_effect(Ef::FROSTBITE).assert_true();
+    s.observe(cm).has_effect(Ef::FREEZING_FIELD).assert_true();
+
+    // Cast Crystal Nova during Scepter Freezing Field -> does Freezing Field continue?
+    s.hero(cm)
+        .cast_on(Ab::CRYSTAL_NOVA, arena_east(400))
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(sven).has_effect(Ef::CRYSTAL_NOVA).assert_true();
+    s.observe(cm).has_effect(Ef::FREEZING_FIELD).assert_true();
+}
+
+/// Enemy hero killing Crystal Clone early triggers Frostbite shatter, and Crystal Clone can be
+/// cast while Rooted (sliding Crystal Maiden 275u away from the clone).
+#[test]
+fn crystal_clone_early_kill_shatter_and_casts_while_rooted() {
+    let (mut s, [cm, sven]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(12)
+            .learn(Ab::FROSTBITE, 4)
+            .shard(),
+        Seat::dire(HeroId::SVEN)
+            .east(200)
+            .item(ItemId::RAPIER)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Cast Crystal Clone north (leaves clone at ARENA_WEST, CM slides north to (0, 275)).
+    s.hero(cm)
+        .cast_on(Ab::CRYSTAL_CLONE, offset(ARENA_WEST, 0, 500))
+        .until_cast();
+    s.advance(150.ms());
+    // Enemy Sven attack-moves onto ARENA_WEST to kill the 150 HP clone with 1 Rapier hit (< 2s, well before 5s).
+    s.hero(sven).attack(ARENA_WEST);
+    s.advance(1.8.s());
+    s.hero(sven).hold();
+    s.observe(sven).has_effect(Ef::FROSTBITE).assert_true();
+
+    // Wait out Frostbite, root CM -> Crystal Clone still casts and slides 275u north.
+    s.advance(3.5.s());
+    s.hero(cm).at(ARENA_WEST).refresh_hero(true, true).hold();
+    s.hero(cm).root_self(3.s());
+    s.advance(100.ms());
+    s.observe(cm).rooted.assert_true();
+    s.hero(cm)
+        .cast_on(Ab::CRYSTAL_CLONE, offset(ARENA_WEST, 0, 500))
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(cm).pos.assert_within(
+        offset(ARENA_WEST, 0, 275),
+        Interval::data(
+            "Rooted Crystal Clone still slides 275u north",
+            fx(0)..=fx(5),
+        ),
+    );
+}
+
+/// Crystal Clone shatter with Frostbite at level 0 applies no Frostbite, and backpacking Scepter
+/// mid-channel of Freezing Field does not cancel the active Freezing Field.
+#[test]
+fn crystal_clone_unlearned_frostbite_and_scepter_backpack_mid_ult() {
+    let (mut s, [cm, foe]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(10)
+            .learn(Ab::FREEZING_FIELD, 2)
+            .shard()
+            .item("item_ultimate_scepter")
+            .item("item_kaya")
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(120)
+            .level(10)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+
+    // 1. Crystal Clone with Frostbite at level 0: does shattering clone still apply Frostbite R1 or nothing?
+    s.hero(cm)
+        .cast_on(Ab::CRYSTAL_CLONE, offset(ARENA_WEST, 0, -400))
+        .until_cast();
+    s.advance(5.2.s());
+    s.observe(foe).has_effect(Ef::FROSTBITE).assert_false();
+
+    // 2. Start Scepter Freezing Field, backpack Scepter mid-ult -> does Freezing Field continue or cancel?
+    s.hero(cm).at(ARENA_WEST).refresh_hero(true, true).hold();
+    s.hero(cm)
+        .cast(Ab::FREEZING_FIELD)
+        .until_effect(cm, Ef::FREEZING_FIELD);
+    s.advance(500.ms());
+    s.hero(cm).backpack("item_ultimate_scepter", 0);
+    s.advance(500.ms());
+    s.observe(cm).has_effect(Ef::FREEZING_FIELD).assert_true();
+}

@@ -589,3 +589,118 @@ fn aphotic_shield_pays_for_hits_of_less_than_one_point() {
         )
         .assert_eq(309);
 }
+
+/// Live Dota 7029: when Axe's Culling Blade executes a hero wearing Aphotic Shield, the shield
+/// still explodes on death and deals its full Magical burst to nearby enemies.
+#[test]
+#[ignore = "pv3 RED: Aphotic Shield skips explosion on RemovalReason::Death when killed by Culling Blade (live act 145 Magical on Axe; dotaoss SOFT 0)"]
+fn aphotic_shield_explodes_when_wearer_is_killed_by_culling_blade() {
+    let (mut s, [a, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(18)
+            .learn(Ab::APHOTIC_SHIELD, 4)
+            .passive(),
+        Seat::dire(HeroId::AXE)
+            .east(150)
+            .level(18)
+            .learn(Ab::CULLING_BLADE, 3)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+
+    // Control: recasting Aphotic Shield explodes for 210 Magical (~146 on L18 Axe) in both engines.
+    s.hero(a)
+        .cast_on(Ab::APHOTIC_SHIELD, a)
+        .until_effect(a, Ef::APHOTIC_SHIELD);
+    s.hero(a).refresh_hero(true, true);
+    let m_ctrl = s.checkpoint();
+    s.hero(a).cast_on(Ab::APHOTIC_SHIELD, a).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_ctrl, axe)
+        .by_ability(Ab::APHOTIC_SHIELD)
+        .assert_in(Interval::data(
+            "Control: recast Aphotic Shield burst",
+            142..=152,
+        ));
+
+    // Executing Abaddon at 150 HP with Culling Blade still pops the shield onto Axe!
+    s.set_hp(a, 150);
+    let m_kill = s.checkpoint();
+    s.hero(axe).cast_on(Ab::CULLING_BLADE, a).until_cast();
+    s.wait_death(a);
+    s.advance(150.ms());
+    s.observe(a).alive.assert_false();
+    s.observe_damage_since(m_kill, axe)
+        .by_ability(Ab::APHOTIC_SHIELD)
+        .assert_in(Interval::data(
+            "Aphotic Shield explodes on Culling Blade kill (~146 Magical)",
+            142..=152,
+        ));
+}
+
+/// Live Dota 7029: Shard Aphotic Shield reflects 75% of Mist Coil's absorbed self-damage to
+/// visible enemies within 675u, while Aphotic Shield's explosion ignores invisible enemies.
+#[test]
+fn aphotic_shield_shard_reflects_mist_coil_self_damage_and_skips_invisible_enemies() {
+    let (mut s, [a, axe, bh, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(18)
+            .skills(&[(Ab::MIST_COIL, 4), (Ab::APHOTIC_SHIELD, 4)])
+            .shard()
+            .passive(),
+        Seat::dire(HeroId::AXE)
+            .offset(180, 100)
+            .level(10)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::BOUNTY_HUNTER)
+            .east(150)
+            .level(10)
+            .learn(Ab::SHADOW_WALK, 4)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .east(550)
+            .level(10)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+
+    s.hero(bh).cast(Ab::SHADOW_WALK).until_cast();
+    s.hero(a)
+        .cast_on(Ab::APHOTIC_SHIELD, a)
+        .until_effect(a, Ef::APHOTIC_SHIELD);
+    s.advance(1.2.s());
+
+    // 1. Mist Coil self-damage (128) absorbed by Shard Aphotic Shield reflects 75% (96 Magical)
+    //    to visible Axe (~67 after MR), and 0 to invisible BH.
+    let m_ref = s.checkpoint();
+    s.hero(a).cast_on(Ab::MIST_COIL, foe).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m_ref, axe)
+        .by_ability(Ab::APHOTIC_SHIELD)
+        .assert_in(Interval::data(
+            "Shard reflects 75% of 128 self-dmg (96 Magical -> ~67 on L10 Axe)",
+            65..=70,
+        ));
+    s.observe_damage_since(m_ref, bh)
+        .by_ability(Ab::APHOTIC_SHIELD)
+        .assert_eq(0);
+
+    // 2. Recasting Aphotic Shield bursts visible Axe (~146) and skips invisible BH (0).
+    s.hero(a).refresh_hero(true, true);
+    let m_pop = s.checkpoint();
+    s.hero(a).cast_on(Ab::APHOTIC_SHIELD, a).until_cast();
+    s.advance(150.ms());
+    s.observe_damage_since(m_pop, axe)
+        .by_ability(Ab::APHOTIC_SHIELD)
+        .assert_in(Interval::data(
+            "Aphotic Shield burst hits visible Axe",
+            142..=152,
+        ));
+    s.observe_damage_since(m_pop, bh)
+        .by_ability(Ab::APHOTIC_SHIELD)
+        .assert_eq(0);
+}

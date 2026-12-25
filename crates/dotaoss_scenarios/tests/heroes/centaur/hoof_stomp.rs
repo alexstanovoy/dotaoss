@@ -370,3 +370,30 @@ fn hoof_stomp_kaya_spell_amp_is_evaluated_dynamically_on_landing() {
         .by_ability(Ab::HOOF_STOMP)
         .assert_eq(204);
 }
+
+#[test]
+fn hoof_stomp_against_ready_aeon_disk() {
+    // Ready Aeon Disk (after 6.5s) on Sven (2250 max HP, 70% = 1575; set to 1600):
+    // R4 Hoof Stomp drops Sven below 70% HP -> checks whether Aeon Disk strong-dispels the stun
+    // or stun applies after Aeon Disk triggers.
+    let (mut s, [c, foe]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .level(7)
+            .learn(Ab::HOOF_STOMP, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(200)
+            .level(20)
+            .item("item_aeon_disk")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(6.5.s());
+    s.set_hp(foe, 1600);
+    s.hero(c).cast(Ab::HOOF_STOMP);
+    s.advance(650.ms());
+    s.observe(foe).has_effect(Ef::AEON_DISK_BUFF).assert_true();
+    s.observe(foe).stunned.assert_false();
+}

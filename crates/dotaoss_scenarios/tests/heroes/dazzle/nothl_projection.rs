@@ -82,6 +82,82 @@ fn dazzle_nothl_projection_cast_range_bare_450_and_shard_650() {
     s.observe(dazzle).pos.assert_eq(ARENA_WEST);
 }
 
+#[test]
+#[ignore = "pv3 RED: Nothl Projection clamps soul launch distance to bare 450u and ignores Aether Lens (+200): soul distance from east(600) live 0.0u, dotaoss 150.0u (clamped at east(450))"]
+fn dazzle_nothl_projection_aether_lens_extends_cast_range() {
+    // Bare cast_range = 450; Aether Lens (+200) extends Nothl Projection cast range to 650.
+    let (mut s, [dazzle, _foe]) = dazzle_passive_vs_axe(18, &[(Ab::NOTHL_PROJECTION, 1)], 1200);
+
+    // Control: without Aether Lens, casting at 600u walks Dazzle ~150u east.
+    s.hero(dazzle)
+        .cast_on(Ab::NOTHL_PROJECTION, arena_east(600))
+        .until_cast();
+    s.advance(13.0.s());
+    s.observe(dazzle).pos.assert_within(
+        arena_east(150),
+        Interval::data("Control: bare 450u cast walked ~150u east", fx(0)..=fx(50)),
+    );
+
+    // With Aether Lens (+200 -> 650u), casting at 600u casts without walking AND launches soul to 600u.
+    s.hero(dazzle)
+        .at(ARENA_WEST)
+        .hold()
+        .item("item_aether_lens")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(dazzle)
+        .cast_on(Ab::NOTHL_PROJECTION, arena_east(600))
+        .until_cast();
+    let soul = nothl_soul(&mut s, dazzle);
+    s.advance(1.2.s());
+    s.observe(dazzle).pos.assert_eq(ARENA_WEST);
+    s.observe(soul).pos.assert_within(
+        arena_east(600),
+        Interval::data("Soul reaches 600u target with Aether Lens", fx(0)..=fx(30)),
+    );
+}
+
+#[test]
+fn dazzle_nothl_projection_soul_cannot_cast_while_gliding_home() {
+    let (mut s, [dazzle, _foe]) =
+        dazzle_passive_vs_axe(18, &[(Ab::SHADOW_WAVE, 4), (Ab::NOTHL_PROJECTION, 3)], 1200);
+
+    // During the 0.5s End Projection glide back to the body, the soul cannot cast spells.
+    s.hero(dazzle)
+        .cast_on(Ab::NOTHL_PROJECTION, arena_east(400))
+        .until_cast();
+    let soul = nothl_soul(&mut s, dazzle);
+    s.advance(1.2.s());
+    s.unit(soul).cast(Ab::NOTHL_PROJECTION_END);
+    s.advance(100.ms());
+    s.unit(soul)
+        .try_cast_on(Ab::SHADOW_WAVE, dazzle)
+        .allow_rejected();
+    s.wait_effect_end(dazzle, Ef::NOTHL_PROJECTION_BODY);
+    s.advance(100.ms());
+    s.observe(dazzle)
+        .ability(Ab::SHADOW_WAVE)
+        .cooldown
+        .assert_eq(0.ms());
+
+    // Control: before End Projection, the soul can cast Shadow Wave on its body (3.5s halved CD).
+    s.hero(dazzle).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(dazzle)
+        .cast_on(Ab::NOTHL_PROJECTION, arena_east(400))
+        .until_cast();
+    let soul2 = nothl_soul(&mut s, dazzle);
+    s.advance(1.2.s());
+    s.unit(soul2).cast_on(Ab::SHADOW_WAVE, dazzle).until_cast();
+    s.observe(soul2)
+        .ability(Ab::SHADOW_WAVE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Control: active soul casts Shadow Wave (3.5s CD)",
+            3.0.s()..=3.6.s(),
+        ));
+}
+
 /// Dazzle's hero stays behind: stunned, and neither invulnerable, debuff immune nor phased.
 #[test]
 fn dotaoss_bug_dazzle_nothl_projection_body_flags() {

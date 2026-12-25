@@ -261,3 +261,61 @@ fn frostbite_deals_hero_damage_to_a_spirit_bear() {
         .by_ability(Ab::FROSTBITE)
         .assert_eq(114);
 }
+
+/// Frostbite on a regular lane creep (4x creep damage = 600 over 1.5s) vs Ancient Black Dragon
+/// (1x hero tier = 150 raw * 0.70 Black Dragon 30% MR -> 108 over 1.5s).
+#[test]
+fn frostbite_lane_creep_duration_and_ancient_creep_multiplier() {
+    let (mut s, [cm, _sven]) = cm_passive_vs_sven(7, &[(Ab::FROSTBITE, 1)], 1200);
+    let dragon =
+        s.spawn_demo_neutral_at(cm, dotaoss_core::NeutralKind::BlackDragon, arena_east(450));
+    s.unit(dragon).hold();
+    s.advance(100.ms());
+
+    // Ancient Black Dragon (30% MR) takes 1x hero tier: 6 ticks * 25 * 0.70 (rounded 18/tick) = 108.
+    let m_drag = s.checkpoint();
+    s.hero(cm).cast_on(Ab::FROSTBITE, dragon).until_cast();
+    s.advance(1.8.s());
+    s.observe(dragon).has_effect(Ef::FROSTBITE).assert_false();
+    s.observe_damage_since(m_drag, dragon)
+        .by_ability(Ab::FROSTBITE)
+        .assert_eq(108);
+
+    // Super Melee Creep (0% MR) takes 4x creep tier: 6 ticks * 100 = 600 over 1.5s.
+    s.hero(cm).refresh_hero(true, true);
+    let super_c = s.spawn_demo_lane_creep(
+        cm,
+        Team::Dire,
+        dotaoss_proto::UnitKind::CreepMelee,
+        dotaoss_proto::CreepTier::Super,
+        arena_offset(250, 150),
+    );
+    s.unit(super_c).hold();
+    s.advance(100.ms());
+    let m_sup = s.checkpoint();
+    s.hero(cm).cast_on(Ab::FROSTBITE, super_c).until_cast();
+    s.advance(1.8.s());
+    s.observe(super_c).has_effect(Ef::FROSTBITE).assert_false();
+    s.observe_damage_since(m_sup, super_c)
+        .by_ability(Ab::FROSTBITE)
+        .assert_eq(600);
+}
+
+/// Frostbite under Status Resistance (S&Y 16% -> 3.0s * 0.84 = 2.52s) keeps the fixed 0.25s beat
+/// cadence and drops 2 ticks (10 ticks * 19 = 190 damage instead of 12 ticks = 228).
+#[test]
+fn frostbite_status_resistance_reduces_total_ticks() {
+    let (mut s, [cm, sven]) = cm_passive_vs_sven(7, &[(Ab::FROSTBITE, 4)], 400);
+    s.hero(sven)
+        .item(ItemId::HEART)
+        .item("item_sange_and_yasha");
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(cm).cast_on(Ab::FROSTBITE, sven).until_cast();
+    s.advance(3.2.s());
+    s.observe(sven).has_effect(Ef::FROSTBITE).assert_false();
+    s.observe_damage_since(m, sven)
+        .by_ability(Ab::FROSTBITE)
+        .assert_eq(190);
+}

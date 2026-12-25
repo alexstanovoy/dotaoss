@@ -2,7 +2,7 @@
 //! and `GetStackCount` on Dota 7.42a build 7029.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, Team};
-use dotaoss_testkit::{Seat, TestServer, arena_offset};
+use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_offset};
 
 #[test]
 #[ignore = "pv3 RED: the icon of Atrophy Aura's bonus has no count, where Dota's shows the damage it adds (live act 8, 16, 61; dotaoss None three times)"]
@@ -64,4 +64,31 @@ fn invading_force_shows_one_icon() {
         .filter(|id| !before.contains(id))
         .collect();
     assert_eq!(shown, [Ef::RAID_BOSS_BUFF]);
+}
+
+#[test]
+#[ignore = "pv3 RED: Fiend's Gate portals override vision to 0/0 instead of 500/500 day/night vision (live 7029: dayv=500, nightv=500; dotaoss: can_see at 300u=false)"]
+fn fiends_gate_portals_provide_500_day_and_night_vision() {
+    // Live Dota 7029: both `npc_dota_unit_underlord_portal` endpoints have 500 day and 500 night
+    // vision, revealing an enemy hero standing 300u away from the exit portal in fog.
+    let (mut s, [ul, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+            .level(18)
+            .learn(Ab::DARK_PORTAL, 3),
+        Seat::dire(HeroId::AXE).east(2300),
+    ])
+    .with_fog()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: enemy at 2300u east is hidden in fog before Fiend's Gate is cast.
+    assert!(!s.can_see(ul, foe));
+
+    // Cast Fiend's Gate exit at 2000u east (300u from foe, inside 500u portal vision).
+    s.hero(ul)
+        .cast_on(Ab::DARK_PORTAL, dotaoss_testkit::arena_east(2000))
+        .until_cast();
+    s.advance(300.ms());
+    assert!(s.can_see(ul, foe));
 }

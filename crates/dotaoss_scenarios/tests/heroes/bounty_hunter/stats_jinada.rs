@@ -296,3 +296,72 @@ fn jinada_preserves_cooldown_on_missed_attack_under_tinker_laser_blind() {
         .cooldown
         .assert_eq(Duration::ZERO);
 }
+
+#[test]
+#[ignore = "pv3 RED: Jinada bonus physical damage is pushed as a separate attack_bonus Hit instead of added to the attack strike, so it does not lifesteal or cleave: live 58..59 HP lifesteal / 159..161 cleave, dotaoss 31 HP / 73 cleave"]
+fn jinada_bonus_damage_lifesteals_and_cleaves() {
+    // Live Dota 7029: Jinada's bonus physical attack damage (+175 at R4) is part of the attack
+    // strike, so Morbid Mask (18% lifesteal) heals off the full attack+Jinada hit and Battle Fury
+    // (70% cleave) cleaves the full attack+Jinada hit onto an enemy behind the primary target.
+    // L15 BH + Battle Fury (+55 dmg) + Morbid Mask:
+    //   AGI = 21 + 14*2.6 = 57 -> base dmg 90..98 (avg 94) + 55 BFury = 149 (145..153).
+    //   Target L1 Lina (3.5 armor -> 0.82645):
+    //   - Control (Jinada autocast OFF):
+    //       primary dmg ~123, 18% lifesteal ~22 HP, 70% cleave vs 3.5 armor ~86 dmg.
+    //   - With R4 Jinada (+175 -> 324 total raw):
+    //       primary dmg ~268, 18% lifesteal ~48 HP, 70% cleave vs 3.5 armor ~187 dmg!
+    let (mut s, [bh, primary, behind]) = TestServer::arena([
+        Seat::rad(HeroId::BOUNTY_HUNTER)
+            .level(15)
+            .learn(Ab::JINADA, 4)
+            .items(["item_bfury", "item_lifesteal"]),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(120)
+            .items(["item_heart", "item_heart"]),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(260)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: Jinada autocast OFF -> base attack lifesteal (~22 HP) and cleave (~86 dmg).
+    s.hero(bh).toggle_auto(Ab::JINADA);
+    s.set_hp(bh, 300);
+    let hp_ctrl = s.observe(bh).hp;
+    let m_ctrl = s.checkpoint();
+    s.hero(bh).attack(primary).until_hit_on(primary);
+    s.hero(bh).stop();
+    (s.observe(bh).hp - hp_ctrl).assert_in(Interval::data(
+        "Control without Jinada: Morbid Mask 18% lifesteal (~30 HP incl. windup regen)",
+        24..=36,
+    ));
+    s.observe_damage_since(m_ctrl, behind)
+        .assert_in(Interval::data(
+            "Control without Jinada: Battle Fury cleave (~71 dmg)",
+            65..=78,
+        ));
+
+    // With Jinada autocast ON (+175 physical): lifesteal jumps to ~58 HP and cleave to ~159 dmg!
+    s.hero(bh).toggle_auto(Ab::JINADA).refresh_hero(true, true);
+    s.hero(primary).refresh_hero(false, true);
+    s.hero(behind).refresh_hero(false, true);
+    s.advance(100.ms());
+    s.set_hp(bh, 300);
+    let hp_jin = s.observe(bh).hp;
+    let m_jin = s.checkpoint();
+    s.hero(bh).attack(primary).until_hit_on(primary);
+    s.hero(bh).stop();
+    (s.observe(bh).hp - hp_jin).assert_in(Interval::data(
+        "With R4 Jinada: Morbid Mask 18% lifesteal includes Jinada (~58 HP)",
+        43..=62,
+    ));
+    s.observe_damage_since(m_jin, behind)
+        .assert_in(Interval::data(
+            "With R4 Jinada: Battle Fury cleave includes Jinada (~159 dmg)",
+            145..=172,
+        ));
+}

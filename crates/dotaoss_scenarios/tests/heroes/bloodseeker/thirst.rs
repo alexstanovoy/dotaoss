@@ -190,3 +190,37 @@ fn thirst_lets_bloodseeker_strike_an_invisible_enemy_below_25_pct_health() {
             63..=69,
         ));
 }
+
+/// Live Dota 7029: Thirst's vision and full 36% haste require strictly <= 25.0% HP; at 25.5% HP
+/// (255 / 1000) the enemy does not receive `modifier_bloodseeker_thirst_vision`, whereas at 24.9%
+/// HP (249 / 1000) it does.
+#[test]
+#[ignore = "pv3 RED: Thirst vision threshold integer-truncates hp*100/max_hp (255*100/1000 = 25 <= 25); at 255/1000 (25.5%) HP, modifier_bloodseeker_thirst_vision is false on live Dota 7029 vs true in dotaoss"]
+fn thirst_vision_requires_strictly_at_or_below_25_percent_hp() {
+    // L1 Sven (680 HP) + Ogre Axe (+200) + Belt of Strength (+120) = 1000 max HP.
+    let (mut s, [bs, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BLOODSEEKER).level(7).learn(Ab::THIRST, 4),
+        Seat::dire(HeroId::SVEN)
+            .east(800)
+            .items(["item_ogre_axe", "item_belt_of_strength"]),
+    ])
+    .passive()
+    .build();
+    let _ = bs;
+    s.observe(sven).max_hp.assert_eq(1000);
+
+    // Control: at 249 / 1000 (24.9% <= 25.0%), Thirst vision is applied in both engines.
+    s.hero(sven).set_vitals(Some(249), None);
+    s.advance(200.ms());
+    s.observe(sven)
+        .has_effect(Ef::BLOODSEEKER_THIRST_VISION)
+        .assert_true();
+
+    // At 255 / 1000 (25.5% > 25.0%), live Dota 7029 clears Thirst vision (dotaoss integer-truncates
+    // 255 * 100 / 1000 = 25 <= 25 and keeps BLOODSEEKER_THIRST_VISION applied).
+    s.hero(sven).set_vitals(Some(255), None);
+    s.advance(200.ms());
+    s.observe(sven)
+        .has_effect(Ef::BLOODSEEKER_THIRST_VISION)
+        .assert_false();
+}

@@ -645,3 +645,181 @@ fn mist_coil_scepter_drop_mid_flight_still_hits_aoe() {
         .by_ability(Ab::MIST_COIL)
         .assert_eq(320);
 }
+
+/// Live Dota 7029: Scepter Mist Coil launches separate projectiles to every unit in the 400u AoE
+/// at cast time, so disjointing the primary target with Blink still delivers the secondary
+/// projectile (320 Magical + instant attack) to nearby enemies.
+#[test]
+#[ignore = "pv3 RED: Scepter Mist Coil fans out AoE at primary impact instead of launching cast-time projectiles, so primary Blink disjoint cancels secondary hits (live act 307 on secondary Lion; dotaoss SOFT 0)"]
+fn mist_coil_scepter_primary_blink_disjoint_still_hits_secondary_targets() {
+    let origin = arena_east(-450);
+    let (mut s, [a, foe, beside]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .at(origin)
+            .level(18)
+            .learn(Ab::MIST_COIL, 4)
+            .item("item_ultimate_scepter")
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .at(arena_east(250))
+            .level(10)
+            .items([ItemId::HEART, ItemId::BLINK_DAGGER])
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .at(arena_offset(350, 100))
+            .level(10)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    // Primary blinks west (in facing direction, zero turn delay) mid-flight: primary disjoints
+    // (0 dmg), while secondary Lion STILL takes the cast-time Scepter projectile!
+    let m_disj = s.checkpoint();
+    s.hero(a).cast_on(Ab::MIST_COIL, foe).until_cast();
+    s.hero(foe)
+        .use_item_on(ItemId::BLINK_DAGGER, arena_east(-850))
+        .until_cast();
+    s.advance(900.ms());
+    s.observe_damage_since(m_disj, foe)
+        .by_ability(Ab::MIST_COIL)
+        .assert_eq(0);
+    s.observe_damage_since(m_disj, beside)
+        .by_ability(Ab::MIST_COIL)
+        .assert_in(Interval::data(
+            "Secondary Lion still struck by cast-time Scepter Mist Coil projectile",
+            280..=325,
+        ));
+
+    // Control: without disjointing, both targets are struck by Scepter Mist Coil.
+    s.hero(a).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true).at(arena_east(250));
+    s.hero(beside)
+        .refresh_hero(true, true)
+        .at(arena_offset(350, 100));
+    s.advance(100.ms());
+    let m_ctrl = s.checkpoint();
+    s.hero(a).cast_on(Ab::MIST_COIL, foe).until_hit_on(foe);
+    s.advance(600.ms());
+    s.observe_damage_since(m_ctrl, foe)
+        .by_ability(Ab::MIST_COIL)
+        .assert_in(Interval::data(
+            "Control: primary Lion takes 320 Magical + instant attack",
+            280..=325,
+        ));
+    s.observe_damage_since(m_ctrl, beside)
+        .by_ability(Ab::MIST_COIL)
+        .assert_in(Interval::data(
+            "Control: secondary Lion takes 320 Magical + instant attack",
+            280..=325,
+        ));
+}
+
+/// Live Dota 7029: when Linken's Sphere blocks the primary Scepter Mist Coil projectile,
+/// secondary projectiles launched at cast time still strike nearby enemies in the 400u AoE.
+#[test]
+#[ignore = "pv3 RED: Scepter Mist Coil returns early when Linken's Sphere blocks primary projectile instead of letting cast-time secondary projectiles land (live act 303 on secondary Lion; dotaoss SOFT 0)"]
+fn mist_coil_scepter_primary_linkens_still_hits_secondary_targets() {
+    let origin = arena_east(-350);
+    let (mut s, [a, foe, beside]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .at(origin)
+            .level(18)
+            .learn(Ab::MIST_COIL, 4)
+            .item("item_ultimate_scepter")
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .at(arena_east(200))
+            .level(10)
+            .items([ItemId::HEART, ItemId::LINKENS_SPHERE])
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .at(arena_offset(350, 100))
+            .level(10)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(a).cast_on(Ab::MIST_COIL, foe).until_cast();
+    s.advance(900.ms());
+    // Control: Linken's Sphere blocks primary target (0 dmg) and enters 14s cooldown in both engines.
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::MIST_COIL)
+        .assert_eq(0);
+    s.observe(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_in(Interval::data("Linken's 14s CD", 12.s()..=14.s()));
+    // Secondary target inside 400u AoE still takes 320 Magical + instant attack.
+    s.observe_damage_since(m, beside)
+        .by_ability(Ab::MIST_COIL)
+        .assert_in(Interval::data(
+            "Secondary Lion still struck despite primary Linken's Sphere",
+            280..=320,
+        ));
+}
+
+/// Live Dota 7029: Scepter Mist Coil `potency = 80` scales Blight Stone's `-2` armor to `-1.6`
+/// (`3.0 -> 1.4`), delivers its instant attack while Abaddon is Disarmed, and an allied Blink
+/// disjoints Mist Coil's heal.
+#[test]
+fn mist_coil_scepter_potency_disarm_and_ally_blink_disjoint() {
+    let (mut s, [a, foe, ally]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(Ab::MIST_COIL, 4)
+            .items(["item_ultimate_scepter", "item_blight_stone", "item_rapier"])
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .at(arena_east(250))
+            .level(1)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::rad(HeroId::LION)
+            .at(arena_east(-500))
+            .level(10)
+            .item(ItemId::BLINK_DAGGER)
+            .passive(),
+    ])
+    .build();
+
+    // 1. Scepter Mist Coil applies 80% potency Blight Stone (-1.6 armor: 3.0 -> 1.4) and still
+    //    lands the instant attack with Divine Rapier damage while Abaddon is Disarmed.
+    s.observe(foe).armor.assert_eq(fx(3));
+    s.hero(a).disarm_self(3.s());
+    s.advance(100.ms());
+    let m_dis = s.checkpoint();
+    s.hero(a).cast_on(Ab::MIST_COIL, foe).until_hit_on(foe);
+    s.advance(100.ms());
+    s.observe(foe).armor.assert_in(Interval::data(
+        "L1 Lion 3.0 - 1.6 (80% potency Blight Stone) = 1.4 armor",
+        dotaoss_proto::Fixed::from_ratio(13_999, 10_000)
+            ..=dotaoss_proto::Fixed::from_ratio(14_001, 10_000),
+    ));
+    // 320 * 0.72625 (~232) + (102..112 + 350) * (1 - 0.084/1.084 = 0.9225) (~417..426) = ~649..658.
+    s.observe_damage_since(m_dis, foe)
+        .by_ability(Ab::MIST_COIL)
+        .assert_in(Interval::data(
+            "Disarmed Scepter Mist Coil still lands 320 Magical + Rapier instant attack",
+            630..=675,
+        ));
+
+    // 2. Allied Blink mid-flight disjoints Mist Coil heal (300 HP stays ~300..308, NOT ~620).
+    s.advance(3.5.s());
+    s.hero(a).refresh_hero(true, true);
+    s.hero(ally).set_vitals(Some(300), None);
+    s.advance(100.ms());
+    s.hero(a).cast_on(Ab::MIST_COIL, ally).until_cast();
+    s.hero(ally)
+        .use_item_on(ItemId::BLINK_DAGGER, arena_east(-1500))
+        .until_cast();
+    s.advance(900.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Allied Blink disjoints Mist Coil 320 heal (stays ~300 + regen)",
+        298..=315,
+    ));
+}

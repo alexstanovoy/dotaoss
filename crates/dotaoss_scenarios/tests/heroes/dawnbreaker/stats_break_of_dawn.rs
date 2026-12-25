@@ -146,3 +146,33 @@ fn break_of_dawn_scepter_heal_amp_boosts_solar_guardian_ally_heal() {
     ));
     s.advance(9.0.s());
 }
+
+#[test]
+#[ignore = "pv3 RED: Manta illusions do not inherit Break of Dawn daytime bonus attack damage (live act: illusion attack_damage=140; dotaoss SOFT: attack_damage=114)"]
+fn break_of_dawn_daytime_damage_is_inherited_by_manta_illusions() {
+    // Break of Dawn grants bonus attack damage during daytime to both Dawnbreaker and her Manta
+    // illusions (at L15 with Manta +10 STR: bare night base dmg = 114, day bonus ~+23% -> ~140).
+    let (mut s, [db, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER).level(15).item("item_manta"),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .day()
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Control: hero Dawnbreaker receives Break of Dawn daytime bonus damage (~140, vs 114 at night).
+    s.observe(db).attack_damage.assert_in(Interval::data(
+        "L15 Dawnbreaker + Manta daytime damage with Break of Dawn",
+        136..=144,
+    ));
+
+    // Cast Manta: illusion inherits Break of Dawn daytime bonus damage as well.
+    s.hero(db).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill = s.illusion(db, 0);
+    s.observe(ill).attack_damage.assert_in(Interval::data(
+        "L15 Dawnbreaker Manta illusion daytime damage with Break of Dawn",
+        136..=144,
+    ));
+}

@@ -704,3 +704,36 @@ fn pit_of_malice_bkb_dormant_root_tp_interrupt_and_death_persist() {
         Interval::data("Cancelled TP leaves Pudge in arena", fx(0)..=fx(20)),
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Pit of Malice root does not reveal invisible enemies (live act: status.invisible=false while rooted; dotaoss SOFT: status.Invisible=true)"]
+fn pit_of_malice_root_reveals_invisible_enemies() {
+    // Pit of Malice root provides True Sight over the rooted target on live Dota 7029:
+    // an invisible Bounty Hunter in Shadow Walk becomes revealed (`invisible == false`) while
+    // rooted inside the Pit.
+    let (mut s, [ul, bh]) = TestServer::arena([
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+            .level(15)
+            .learn(Ab::PIT_OF_MALICE, 4),
+        Seat::dire(HeroId::BOUNTY_HUNTER)
+            .level(15)
+            .east(250)
+            .learn(Ab::SHADOW_WALK, 4),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: Bounty Hunter enters Shadow Walk and is invisible before Pit of Malice.
+    s.hero(bh).cast(Ab::SHADOW_WALK).until_cast();
+    s.advance(1.2.s());
+    s.observe(bh).invisible.assert_true();
+
+    // Cast Pit of Malice onto Bounty Hunter: Pit roots him and reveals his invisibility.
+    s.hero(ul)
+        .cast_on(Ab::PIT_OF_MALICE, arena_east(250))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(bh).rooted.assert_true();
+    s.observe(bh).invisible.assert_false();
+}

@@ -118,3 +118,66 @@ fn nasal_goo_told_reach_includes_its_talent() {
     s.advance(100.ms());
     assert_eq!(s.view(hero).ability(Ab::VISCOUS_NASAL_GOO).range, Some(900));
 }
+
+#[test]
+#[ignore = "pv3 RED: Bristleback's Scepter active buff goes by an invented name (live: modifier_bristleback_active_conical_quill_spray; dotaoss: modifier_bristleback_bristleback_active)"]
+fn bristleback_scepter_active_wears_the_name_of_dota() {
+    let (mut s, [bb, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(18)
+            .skills(&[(Ab::QUILL_SPRAY, 4), (Ab::BRISTLEBACK, 4)])
+            .scepter(),
+        Seat::dire(HeroId::AXE).east(300).item(ItemId::HEART),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    s.hero(bb)
+        .cast_on(Ab::BRISTLEBACK, dotaoss_testkit::arena_east(300))
+        .until_cast();
+    s.advance(300.ms());
+    // Control: Bristleback is actively disarmed by the barrage.
+    assert!(s.view(bb).is_disarmed());
+    let keys: Vec<_> = s
+        .view(bb)
+        .effects
+        .iter()
+        .filter_map(|row| dotaoss_core::effect_def(row.id))
+        .map(|def| def.key)
+        .filter(|key| key.contains("conical") || key.contains("bristleback_active"))
+        .collect();
+    assert_eq!(keys, ["modifier_bristleback_active_conical_quill_spray"]);
+    let _ = foe;
+}
+
+#[test]
+#[ignore = "pv3 RED: Viscous Nasal Goo's effect_stat omits base_armor and base_move_slow (live R4 1 stack: -8 armor and -24% move speed; dotaoss effect_stat: -4 armor and -12% move speed)"]
+fn viscous_nasal_goo_effect_stat_includes_base_armor_and_base_slow() {
+    use dotaoss_core::{Laying, effect_stat};
+    let stat = effect_stat(
+        Ef::BRISTLEBACK_VISCOUS_NASAL_GOO,
+        &Laying::unbonused(3).with_stacks(1),
+    )
+    .expect("Viscous Nasal Goo has a stat table");
+    assert_eq!(stat.delta.armor_tenths, -80);
+    assert_eq!(stat.delta.move_speed_bp, -2400);
+}
+
+#[test]
+#[ignore = "pv3 RED: Hairball's told reach leaves out an Aether Lens (live: 750 -> 950; dotaoss: 750 -> 750)"]
+fn hairball_told_reach_includes_an_aether_lens() {
+    let (mut s, [bb, _]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(10)
+            .shard()
+            .skills(&[(Ab::VISCOUS_NASAL_GOO, 4), (Ab::QUILL_SPRAY, 4)]),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    assert_eq!(s.view(bb).ability(Ab::HAIRBALL).range, Some(750));
+    s.hero(bb).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(s.view(bb).ability(Ab::HAIRBALL).range, Some(950));
+}

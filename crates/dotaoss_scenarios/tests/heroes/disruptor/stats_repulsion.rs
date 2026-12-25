@@ -406,3 +406,31 @@ fn disruptor_electromagnetic_repulsion_does_not_break_a_teleport() {
         .pos
         .assert_outside(arena_east(200), fx(5000));
 }
+
+#[test]
+fn disruptor_repulsion_triggers_on_creep_damage_and_accumulates_through_cooldown() {
+    let (mut s, [disr, sven]) = TestServer::arena([
+        Seat::rad(HeroId::DISRUPTOR).level(18).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).east(200),
+    ])
+    .passive()
+    .build();
+
+    // 1. Trigger Repulsion with 300 damage from Sven at 200u -> knocks Sven past 400u.
+    s.hit(sven, disr, 300, DamageKind::Pure);
+    s.advance(400.ms());
+    s.observe(sven).pos.assert_outside(ARENA_WEST, fx(350));
+
+    // 2. While on 5s cooldown, take another 300 damage from Sven at 200u.
+    s.hero(sven).at(arena_east(200));
+    s.hero(disr).set_pools(100, 100);
+    s.hit(sven, disr, 300, DamageKind::Pure);
+    s.advance(5.2.s());
+
+    // 3. After the 5s cooldown ends, a 20-damage tap fires Repulsion immediately because
+    //    damage accumulated during cooldown.
+    s.hero(sven).at(arena_east(200));
+    s.hit(sven, disr, 20, DamageKind::Pure);
+    s.advance(400.ms());
+    s.observe(sven).pos.assert_outside(ARENA_WEST, fx(350));
+}

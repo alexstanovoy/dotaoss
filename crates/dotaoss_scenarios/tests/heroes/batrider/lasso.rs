@@ -466,3 +466,119 @@ fn flaming_lasso_recast_keeps_first_target_tethered() {
     // Live Dota 7029: Axe remains lassoed!
     s.observe(axe).has_effect(Ef::FLAMING_LASSO).assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: Force Staff on a Flaming Lasso victim terminates Lasso instead of keeping it active (live act modifier_batrider_flaming_lasso=true, stunned=true, modifier_batrider_flaming_lasso_self=true; dotaoss false, false, false)"]
+fn flaming_lasso_force_staff_on_victim_keeps_lasso_active() {
+    // Live Dota 7029: casting Force Staff on a Flaming Lasso victim does NOT cancel Flaming Lasso
+    // (victim keeps `modifier_batrider_flaming_lasso`, Batrider keeps `modifier_batrider_flaming_lasso_self`).
+    let (mut s, [bat, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BATRIDER)
+            .level(18)
+            .learn(Ab::FLAMING_LASSO, 3)
+            .item(ItemId::FORCE_STAFF),
+        Seat::dire(HeroId::AXE).east(150).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control: Flaming Lasso holds cleanly before Force Staff.
+    s.hero(bat)
+        .cast_on(Ab::FLAMING_LASSO, axe)
+        .until_effect(axe, Ef::FLAMING_LASSO);
+    s.advance(200.ms());
+    s.observe(axe).has_effect(Ef::FLAMING_LASSO).assert_true();
+    s.observe(bat)
+        .has_effect(Ef::FLAMING_LASSO_SELF)
+        .assert_true();
+
+    // Cast Force Staff directly on the lassoed victim: Lasso stays active through the push.
+    s.hero(bat)
+        .use_item_on(ItemId::FORCE_STAFF, axe)
+        .until_cast();
+    s.advance(500.ms());
+    s.observe(axe).has_effect(Ef::FLAMING_LASSO).assert_true();
+    s.observe(axe).stunned.assert_true();
+    s.observe(bat)
+        .has_effect(Ef::FLAMING_LASSO_SELF)
+        .assert_true();
+}
+
+#[test]
+fn flaming_lasso_scepter_primary_death_releases_secondary() {
+    // Live Dota 7029: killing the primary Flaming Lasso target also ends the Scepter secondary tether.
+    let (mut s, [bat, primary, secondary]) = TestServer::arena([
+        Seat::rad(HeroId::BATRIDER)
+            .level(18)
+            .learn(Ab::FLAMING_LASSO, 3)
+            .scepter()
+            .item("item_dagon_5"),
+        Seat::dire(HeroId::LION).east(150),
+        Seat::dire(HeroId::AXE).east(300).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.hero(bat)
+        .cast_on(Ab::FLAMING_LASSO, primary)
+        .until_effect(primary, Ef::FLAMING_LASSO);
+    s.observe(secondary)
+        .has_effect(Ef::FLAMING_LASSO)
+        .assert_true();
+
+    // Kill primary with Dagon 5 (800 Magical kills L1 560 HP Lion).
+    s.hero(bat)
+        .use_item_on("item_dagon_5", primary)
+        .until_cast();
+    s.wait_death(primary);
+    s.advance(150.ms());
+    s.observe(secondary)
+        .has_effect(Ef::FLAMING_LASSO)
+        .assert_false();
+    s.observe(bat)
+        .has_effect(Ef::FLAMING_LASSO_SELF)
+        .assert_false();
+}
+
+#[test]
+fn sticky_napalm_procs_on_witch_blade_periodic_damage() {
+    // Live Dota 7029: Witch Blade periodic Magical ticks are NOT excluded from Sticky Napalm
+    // and trigger Sticky Napalm bonus Magical damage on every tick!
+    // L1 Batrider (22 INT + 12 Witch Blade = 34 INT -> floor(34*0.75) = 25 raw/tick -> 4 * 18.2 = ~73 on L1 Axe).
+    let (mut s, [bat, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BATRIDER)
+            .level(7)
+            .learn(Ab::STICKY_NAPALM, 4)
+            .item("item_witch_blade")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(bat)
+        .cast_on(Ab::STICKY_NAPALM, arena_east(250))
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(bat)
+        .attack(axe)
+        .until_effect(axe, Ef::WITCH_BLADE_SLOW);
+    s.hero(bat).hold();
+    let m = s.checkpoint();
+    s.advance(4.4.s());
+    // L7 Batrider: 22 + 6*2.9 + 12 = 51 INT -> floor(51*0.75)=38 raw/tick * 4 * 0.7275 = ~111 (or 4*28=112).
+    s.observe_damage_since(m, axe)
+        .by_item("item_witch_blade")
+        .assert_in(Interval::data("4 Witch Blade ticks on L1 Axe", 104..=120));
+    // 4 Witch Blade ticks + 2..3 Smoldering Resin ticks -> 6..7 Sticky Napalm procs * 18 = 108..126!
+    s.observe_damage_since(m, axe)
+        .by_ability(Ab::STICKY_NAPALM)
+        .assert_in(Interval::data(
+            "4 Witch Blade + 2..3 Smoldering Resin ticks trigger Sticky Napalm (108..130)",
+            100..=135,
+        ));
+}

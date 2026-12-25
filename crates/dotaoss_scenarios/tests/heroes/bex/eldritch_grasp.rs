@@ -346,3 +346,85 @@ fn bex_eldritch_grasp_pull_break_distance_and_ally_death() {
         .has_effect(Ef::BEX_ELDRITCH_GRASP_LATCH)
         .assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: R4 Eldritch Grasp DoT truncates 80/6=13 per tick; live 7029 170 post-MR (control R3=136), dotaoss 164"]
+fn bex_eldritch_grasp_r4_dot_deals_60_post_mr_without_integer_truncation() {
+    // Positive control (equal in both engines): R3 Eldritch Grasp (20 dps -> exact 10 raw/tick,
+    // 120 pull) deals identical total damage on L1 Axe.
+    // Failing contract: R4 (25 dps -> 12.5 raw/tick, 150 pull) deals 60 DoT + 110 pull = 170 on
+    // live Dota 7029, while dotaoss truncates 25 * 3000 / 6000 to 12 raw/tick (164 total).
+    let (mut s, [bex, axe]) = bex_passive_vs_axe(7, &[(Ab::BEX_ELDRITCH_GRASP, 3)], 380);
+    s.hero(axe).item(ItemId::HEART).item(ItemId::HEART);
+
+    let m3 = s.checkpoint();
+    s.hero(bex)
+        .cast_on(Ab::BEX_ELDRITCH_GRASP, bex)
+        .until_cast();
+    s.advance(3.6.s());
+    s.observe_damage_since(m3, axe)
+        .by_ability(Ab::BEX_ELDRITCH_GRASP)
+        .assert_in(Interval::data(
+            "Control: R3 Eldritch Grasp total",
+            134..=137,
+        ));
+
+    s.hero(bex)
+        .learn(Ab::BEX_ELDRITCH_GRASP, 1)
+        .refresh_hero(true, true);
+    s.hero(axe).at(arena_east(380)).dispel(true, false);
+    s.advance(100.ms());
+    let m4 = s.checkpoint();
+    s.hero(bex)
+        .cast_on(Ab::BEX_ELDRITCH_GRASP, bex)
+        .until_cast();
+    s.advance(3.6.s());
+    s.observe_damage_since(m4, axe)
+        .by_ability(Ab::BEX_ELDRITCH_GRASP)
+        .assert_in(Interval::data(
+            "R4 Eldritch Grasp total on L1 Axe (live 170, dotaoss 164)",
+            169..=171,
+        ));
+}
+
+#[test]
+fn bex_eldritch_grasp_can_target_invulnerable_cycloned_ally() {
+    // KV `AbilityUnitTargetFlags`: `DOTA_UNIT_TARGET_FLAG_INVULNERABLE`.
+    // Positive control: Eldritch Grasp casts normally on a non-invulnerable ally Lion.
+    // Failing contract: when ally Lion is Cycloned (invulnerable) by Eul's Scepter, live Dota
+    // 7029 allows casting Eldritch Grasp on Lion (applies `modifier_bex_eldritch_grasp` and puts
+    // the spell on 14s CD).
+    let (mut s, [bex, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::BEX)
+            .level(7)
+            .learn(Ab::BEX_ELDRITCH_GRASP, 4),
+        Seat::rad(HeroId::LION).east(250).item("item_cyclone"),
+        Seat::dire(HeroId::AXE).east(500).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control: normal ally target succeeds.
+    s.hero(bex)
+        .cast_on(Ab::BEX_ELDRITCH_GRASP, ally)
+        .until_cast();
+    s.observe(ally)
+        .has_effect(Ef::BEX_ELDRITCH_GRASP)
+        .assert_true();
+
+    s.advance(3.5.s());
+    s.hero(bex).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    // Cyclone ally Lion (invulnerable for 2.5s), then cast Eldritch Grasp on him.
+    s.hero(ally).use_item_on("item_cyclone", ally).until_cast();
+    s.advance(100.ms());
+    s.observe(ally).invulnerable.assert_true();
+    s.hero(bex)
+        .try_cast_on(Ab::BEX_ELDRITCH_GRASP, ally)
+        .allow_rejected();
+    s.advance(200.ms());
+    s.observe(ally)
+        .has_effect(Ef::BEX_ELDRITCH_GRASP)
+        .assert_true();
+}

@@ -387,3 +387,26 @@ fn surge_shard_trail_total_beats_on_crossed_creep() {
         .by_ability(Ab::SURGE)
         .assert_eq(340);
 }
+
+/// Live Dota 7029: Surge's 550 unslowable haste persists through Lion Hex (120 base hex speed).
+#[test]
+fn surge_haste_speed_survives_lion_hex() {
+    let (mut s, [d, lion]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER).level(7).learn(Ab::SURGE, 4),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(7)
+            .learn(Ab::HEX, 4),
+    ])
+    .passive()
+    .build();
+
+    s.hero(d)
+        .cast_on(Ab::SURGE, d)
+        .until_effect(d, Ef::DARK_SEER_SURGE);
+    s.observe(d).move_speed.assert_eq(fx(550));
+    s.hero(lion).cast_on(Ab::HEX, d).until_cast();
+    s.advance(100.ms());
+    s.observe(d).hexed.assert_true();
+    s.observe(d).move_speed.assert_eq(fx(550));
+}

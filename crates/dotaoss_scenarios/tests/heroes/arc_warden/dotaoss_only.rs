@@ -50,3 +50,80 @@ fn flux_told_reach_grows_with_its_rank() {
     });
     assert_eq!(told, [625, 700, 775, 850].map(Some));
 }
+
+/// Live Dota 7.42a (`build 7029`): a Tempest Double's ability bar shows `arc_warden_tempest_double`
+/// at level 0 (`0:arc_warden_flux(lv=4), 1:arc_warden_magnetic_field(lv=4),
+/// 2:arc_warden_spark_wraith(lv=4), 5:arc_warden_tempest_double(lv=0)`), never at the main hero's
+/// ultimate rank.
+#[test]
+fn tempest_double_shows_tempest_double_at_level_zero_on_its_bar() {
+    let (mut s, [aw, _]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(18)
+            .skills(&[
+                (Ab::FLUX, 4),
+                (Ab::MAGNETIC_FIELD, 4),
+                (Ab::SPARK_WRAITH, 4),
+                (Ab::TEMPEST_DOUBLE, 3),
+            ])
+            .passive(),
+        Seat::dire(HeroId::AXE).east(1200).passive(),
+    ])
+    .build();
+    // Control: main Arc Warden holds Tempest Double at rank 3.
+    assert_eq!(s.view(aw).ability(Ab::TEMPEST_DOUBLE).level, Some(3));
+    s.hero(aw)
+        .cast_on(Ab::TEMPEST_DOUBLE, dotaoss_testkit::arena_east(120))
+        .until_cast();
+    let td = s.summoned(aw, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.advance(100.ms());
+    let td_view = s.unit_view(td);
+    let shown: Vec<(Ab, Option<u8>)> = td_view
+        .abilities
+        .iter()
+        .filter(|a| a.visible)
+        .map(|a| (a.id, a.level))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (Ab::FLUX, Some(4)),
+            (Ab::MAGNETIC_FIELD, Some(4)),
+            (Ab::SPARK_WRAITH, Some(4)),
+            (Ab::TEMPEST_DOUBLE, Some(0)),
+        ]
+    );
+}
+
+/// Live Dota 7.42a (`build 7029`): standing inside Magnetic Field applies both
+/// `modifier_arc_warden_magnetic_field_attack_speed` and `modifier_arc_warden_magnetic_field_evasion`.
+#[test]
+#[ignore = "pv3 RED: Magnetic Field lays one modifier instead of separate attack-speed and evasion modifiers: live 7029 [modifier_arc_warden_magnetic_field_attack_speed, modifier_arc_warden_magnetic_field_evasion], dotaoss [modifier_arc_warden_magnetic_field]"]
+fn magnetic_field_lays_both_attack_speed_and_evasion_modifiers() {
+    let (mut s, [aw, _]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(7)
+            .learn(Ab::MAGNETIC_FIELD, 4)
+            .passive(),
+        Seat::dire(HeroId::AXE).east(1200).passive(),
+    ])
+    .build();
+    s.hero(aw)
+        .cast_on(Ab::MAGNETIC_FIELD, dotaoss_testkit::ARENA_WEST)
+        .until_cast();
+    s.advance(100.ms());
+    let keys: Vec<&str> = s
+        .view(aw)
+        .effects
+        .iter()
+        .filter_map(|e| e.id.key())
+        .filter(|k| k.contains("magnetic_field"))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "modifier_arc_warden_magnetic_field_attack_speed",
+            "modifier_arc_warden_magnetic_field_evasion",
+        ]
+    );
+}

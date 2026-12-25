@@ -813,3 +813,203 @@ fn thunderhide_deals_basic_class_seventy_percent_damage_to_siege_creep() {
             63..=63,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Thunderhide resummon 3s damage lock triggers on lane creep damage instead of player-hero damage alone (live: resummon cd=59.8s; dotaoss: 0.0s)"]
+fn thunderhide_creep_damage_does_not_lock_resummon() {
+    // Live Dota 7029: only hero damage on Thunderhide triggers the 3.0s resummon lockout.
+    // Damage from an enemy lane creep leaves `beastmaster_summon_thunderhide` immediately usable.
+    // Control (same trigger): an attack from enemy hero Sven locks resummon for 3.0s.
+    let (mut s, [bm, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BEASTMASTER)
+            .level(10)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(1200)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+    s.hero(bm).cast(Ab::SUMMON_THUNDERHIDE).until_cast();
+    let hide = s.summoned(
+        bm,
+        Ab::SUMMON_THUNDERHIDE,
+        "npc_dota_beastmaster_thunderhide",
+        0,
+    );
+    s.unit(hide).at(arena_east(120)).hold();
+    s.hero(bm)
+        .control(hide, dotaoss_proto::ControlKind::Disarm, 10.s());
+
+    // Control: hero attack locks resummon (CD stays 0 after try_cast).
+    s.hero(sven).at(arena_east(220)).hold();
+    s.advance(100.ms());
+    s.hero(sven).attack(hide).until_hit_on(hide);
+    s.hero(sven).at(arena_east(1200)).hold();
+    s.hero(bm).refresh_hero(true, true);
+    s.hero(bm).try_cast(Ab::SUMMON_THUNDERHIDE).allow_rejected();
+    s.advance(200.ms());
+    s.observe(bm)
+        .ability(Ab::SUMMON_THUNDERHIDE)
+        .cooldown
+        .assert_eq(0.s());
+
+    // Wait past the 3s hero lockout, then let a Dire lane melee creep hit Thunderhide.
+    s.advance(3.2.s());
+    let creep = s.spawn_demo_melee_creep(bm, Team::Dire, arena_east(210));
+    s.advance(100.ms());
+    s.unit(creep).attack(hide).until_hit_on(hide);
+    s.unit(creep).hold();
+    s.hero(bm).refresh_hero(true, true);
+    s.hero(bm).try_cast(Ab::SUMMON_THUNDERHIDE).allow_rejected();
+    s.advance(500.ms());
+    s.observe(bm)
+        .ability(Ab::SUMMON_THUNDERHIDE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Creep damage does not lock Thunderhide resummon (60s CD starts)",
+            59.0.s()..=60.0.s(),
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Thunderhide Drum single stack lingers for 2.0s instead of decaying after 1.0s (live: max_hp=2100 at +1.15s; dotaoss: 2121)"]
+fn thunderhide_drum_single_stack_decays_after_one_second() {
+    // KV 7029 `beastmaster_thunderhide_drum`: `stack_decay_time = 1.0`, `bonus_pct_per_stack = 1.0`.
+    // Control: 0.5s after 1 attack, Thunderhide max HP is boosted +1% (2100 -> 2121).
+    // Subject: 1.25s after 1 attack (past 1.0s decay), Thunderhide max HP returns to 2100 on live 7029.
+    let (mut s, [bm, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BEASTMASTER)
+            .level(10)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(140)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+    s.hero(bm).cast(Ab::SUMMON_THUNDERHIDE).until_cast();
+    let hide = s.summoned(
+        bm,
+        Ab::SUMMON_THUNDERHIDE,
+        "npc_dota_beastmaster_thunderhide",
+        0,
+    );
+    s.unit(hide).at(arena_east(800)).hold();
+    s.hero(bm)
+        .control(hide, dotaoss_proto::ControlKind::Disarm, 10.s());
+    s.advance(100.ms());
+    s.observe_unit(hide).max_hp.assert_eq(2100);
+
+    // 1 BM attack adds 1 Drum stack (+1% max HP -> 2121).
+    land_one_hit(&mut s, bm, sven);
+    s.advance(500.ms());
+    s.observe_unit(hide).max_hp.assert_eq(2121);
+
+    // 1.25s total elapsed (past 1.0s `stack_decay_time`): live returns to 2100.
+    s.advance(750.ms());
+    s.observe_unit(hide).max_hp.assert_eq(2100);
+}
+
+#[test]
+fn thunderhide_is_ancient_creep_hero_immune_to_hand_of_midas() {
+    // Live Dota 7029 `npc_dota_beastmaster_thunderhide`: `IsAncient = 1`, `ConsideredHero = 1`.
+    // Control: Hand of Midas transmutes Beastmaster's Boar cleanly (kills it, starts 110s CD).
+    // Subject: Hand of Midas targeting Beastmaster's Thunderhide is refused and leaves it alive.
+    let (mut s, [bm, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BEASTMASTER)
+            .level(10)
+            .learn(Ab::SUMMON_RAZORBACK, 4)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .item("item_hand_of_midas")
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+    s.hero(bm)
+        .cast(Ab::SUMMON_RAZORBACK)
+        .until_cast()
+        .cast(Ab::SUMMON_THUNDERHIDE)
+        .until_cast();
+    let boar = s.summoned(bm, Ab::SUMMON_RAZORBACK, "npc_dota_beastmaster_boar", 0);
+    let hide = s.summoned(
+        bm,
+        Ab::SUMMON_THUNDERHIDE,
+        "npc_dota_beastmaster_thunderhide",
+        0,
+    );
+    s.unit(boar).at(arena_east(180)).hold();
+    s.unit(hide).at(arena_east(120)).hold();
+    s.advance(100.ms());
+
+    // Control: Hand of Midas transmutes Boar cleanly.
+    s.hero(foe)
+        .use_item_on("item_hand_of_midas", boar)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe_unit(boar).alive.assert_false();
+
+    // Subject: Hand of Midas on Thunderhide must fail (CD stays 0) and leave Thunderhide alive.
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe)
+        .try_use_item_on("item_hand_of_midas", hide)
+        .allow_rejected();
+    s.advance(300.ms());
+    s.observe_unit(hide).alive.assert_true();
+    s.observe(foe)
+        .item("item_hand_of_midas")
+        .cooldown
+        .assert_eq(0.s());
+}
+
+#[test]
+fn summon_raptor_ignores_player_move_orders() {
+    // Live Dota 7029: Summon Raptor is an uncontrollable orbiting unit (`IsControllableByAnyPlayer = false`).
+    // Control: Beastmaster's Boar obeys a move order to east(700).
+    // Subject: ordering Raptor to move east(700) does not pull it away from Beastmaster's 280u orbit.
+    let (mut s, [bm, _axe]) = bm_passive_vs_axe(
+        10,
+        &[(Ab::SUMMON_RAZORBACK, 4), (Ab::SUMMON_RAPTOR, 4)],
+        1500,
+    );
+    s.advance(100.ms());
+    s.hero(bm)
+        .cast(Ab::SUMMON_RAZORBACK)
+        .until_cast()
+        .cast(Ab::SUMMON_RAPTOR)
+        .until_cast();
+    let boar = s.summoned(bm, Ab::SUMMON_RAZORBACK, "npc_dota_beastmaster_boar", 0);
+    let raptor = s.summoned(bm, Ab::SUMMON_RAPTOR, "npc_dota_beastmaster_hawk", 0);
+    s.advance(100.ms());
+
+    // Control: Boar obeys move order east(700).
+    s.unit(boar).move_to(arena_east(700));
+    s.unit(raptor).move_to(arena_east(700));
+    s.advance(2.5.s());
+    s.observe_unit(boar).pos.assert_within(
+        arena_east(700),
+        Interval::data("Control: Boar walks to east(700)", fx(0)..=fx(40)),
+    );
+    s.observe_unit(raptor).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "Raptor ignores move order and stays in its 280u orbit around BM",
+            fx(0)..=fx(340),
+        ),
+    );
+}

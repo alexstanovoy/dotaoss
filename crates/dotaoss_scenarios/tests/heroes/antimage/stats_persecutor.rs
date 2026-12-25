@@ -243,3 +243,41 @@ fn persecutor_slow_applies_dormant_modifier_during_bkb() {
     s.observe(foe).move_speed.assert_eq(fx(325));
     s.observe(foe).has_effect(Ef::PERSECUTOR_SLOW).assert_true();
 }
+
+#[test]
+fn persecutor_fractional_slow_at_level_two_fifty_percent_mana() {
+    // At L2, Persecutor `move_slow_min = 12.5%`, `move_slow_max = 25.0%` (+0.5 / +1.0 per levelup).
+    // Control: L1 at 30% mana has an exact integer 18% slow on 325 MS Sven -> 266.5 MS.
+    // Subject: L2 at 50% mana (12.5 + 12.5 * 10/60 = 14.583%) and at 0% mana (25% -> 243.75).
+    let (mut s, [am, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE).level(1),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(120)
+            .items(["item_soul_booster", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: L1 at 30% mana -> exact 18% slow (266.5 MS).
+    s.hero(foe).set_pools(100, 30);
+    s.hero(am).attack(foe).until_hit_on(foe);
+    s.hero(am).stop();
+    s.observe(foe)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(533, 2));
+    s.wait_effect_end(foe, Ef::PERSECUTOR_SLOW);
+
+    // Subject: L2 at 50% mana -> check exact live slow vs dotaoss floor (14% = 279.5 vs 15% = 276.25).
+    s.hero(am).level(2);
+    s.advance(100.ms());
+    s.hero(foe).set_pools(100, 50);
+    s.hero(am).attack(foe).until_hit_on(foe);
+    s.hero(am).stop();
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "L2 Persecutor at 50% mana: 325 * 0.85 = 276.25 (two Q16.16 neighbours)",
+        Fixed::from_ratio(1105, 4) - Fixed { raw: 2 }
+            ..=Fixed::from_ratio(1105, 4) + Fixed { raw: 2 },
+    ));
+}

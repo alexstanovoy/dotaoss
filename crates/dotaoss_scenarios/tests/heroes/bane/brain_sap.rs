@@ -175,3 +175,41 @@ fn brain_sap_overkill_heal_kaya_amp_anti_heal_ethereal_linkens_and_lotus() {
         .by_ability(Ab::BRAIN_SAP)
         .assert_eq(300);
 }
+
+#[test]
+fn brain_sap_heal_against_aphotic_shield_barrier() {
+    // Bane holds Aether Lens (850u range) and casts from 720u away (> 675u Aphotic Shield burst
+    // radius) so Shield's explosion cannot confound Bane's heal delta.
+    let (mut s, [bane, sven, aba]) = TestServer::arena([
+        Seat::rad(HeroId::BANE)
+            .level(7)
+            .learn(Ab::BRAIN_SAP, 4)
+            .item("item_aether_lens"),
+        Seat::dire(HeroId::SVEN).east(720).item(ItemId::HEART),
+        Seat::dire(HeroId::ABADDON)
+            .east(820)
+            .level(7)
+            .learn(Ab::APHOTIC_SHIELD, 4),
+    ])
+    .passive()
+    .build();
+
+    s.hero(aba)
+        .cast_on(Ab::APHOTIC_SHIELD, sven)
+        .until_effect(sven, dotaoss_proto::EffectId::APHOTIC_SHIELD);
+    s.hero(bane).set_vitals(Some(200), Some(300));
+    s.advance(100.ms());
+
+    // Brain Sap deals 300 Pure; R4 Aphotic Shield absorbs 210 barrier, leaving 90 HP lost on Sven.
+    let m = s.checkpoint();
+    let hp_before = s.observe(bane).hp;
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, sven).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m, sven)
+        .by_ability(Ab::BRAIN_SAP)
+        .assert_eq(90);
+    (s.observe(bane).hp - hp_before).assert_in(Interval::data(
+        "Brain Sap heal vs 210 barrier (90 HP lost vs 300 full)",
+        88..=95,
+    ));
+}

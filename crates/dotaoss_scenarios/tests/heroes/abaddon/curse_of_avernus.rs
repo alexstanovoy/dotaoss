@@ -313,3 +313,60 @@ fn curse_of_avernus_manta_illusion_does_not_gain_as_buff() {
         .has_effect(Ef::CURSE_OF_AVERNUS_BUFF)
         .assert_false();
 }
+
+/// Live Dota 7029: an ally swinging at an already-cursed hero whose attack misses (Windrun) does
+/// not gain the Curse of Avernus attack-speed buff on attack start or miss.
+#[test]
+fn curse_of_avernus_as_buff_requires_landed_hit_not_windrun_miss() {
+    let (mut s, [a, ally, wr]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(12)
+            .learn(Ab::CURSE_OF_AVERNUS, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .east(240)
+            .level(10)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::WINDRUNNER)
+            .east(120)
+            .level(10)
+            .learn(Ab::WINDRUN, 4)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Apply Curse debuff with Abaddon, then turn on Windrun on WR.
+    s.hero(a)
+        .attack(wr)
+        .until_effect(wr, Ef::CURSE_OF_AVERNUS_DEBUFF)
+        .stop();
+    s.hero(wr).cast(Ab::WINDRUN).until_cast();
+    s.advance(100.ms());
+
+    // Ally Sven swings at cursed WR and misses: never gains Curse AS buff.
+    s.hero(ally).attack(wr);
+    s.advance(700.ms());
+    s.hero(ally).stop();
+    s.observe(ally)
+        .has_effect(Ef::CURSE_OF_AVERNUS_BUFF)
+        .assert_false();
+
+    // Control: once Windrun is dispelled and Curse is reapplied, Sven's landed hit grants the buff.
+    s.hero(wr).dispel(false, true);
+    s.advance(100.ms());
+    s.hero(a)
+        .attack(wr)
+        .until_effect(wr, Ef::CURSE_OF_AVERNUS_DEBUFF)
+        .stop();
+    s.hero(ally)
+        .attack(wr)
+        .until_effect(ally, Ef::CURSE_OF_AVERNUS_BUFF)
+        .stop();
+    s.observe(ally)
+        .has_effect(Ef::CURSE_OF_AVERNUS_BUFF)
+        .assert_true();
+}

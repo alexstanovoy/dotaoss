@@ -1022,3 +1022,242 @@ fn arc_warden_second_flux_of_his_own_runs_beside_the_first() {
         .by_ability(Ab::FLUX)
         .assert_eq(12 * 22);
 }
+
+/// Live Dota 7.42a (`build 7029`): R3 Flux (45 DPS = 22.5 raw / 0.5s beat) deals 221 total
+/// magical damage over its 13 beats on L1 Lina (26.5% MR -> 16.54 -> 17/beat x 13 = 221).
+/// Integer truncation of 22.5 to 22 raw before MR loses 7 damage (214).
+#[test]
+#[ignore = "pv3 RED: R3 Flux truncates 0.5 damage per 0.5s beat (45/2=22 instead of 22.5): live 7029 deals 221 over 13 beats (R2 control 143==143), dotaoss deals 214"]
+fn arc_warden_flux_r3_does_not_truncate_half_damage_per_beat() {
+    let (mut s, [aw, foe]) = arena_passive([
+        me().level(7).skills(&[(Ab::FLUX, 2)]),
+        lina_at(450).items(["item_vitality_booster"; 3]),
+    ]);
+
+    // Control: R2 Flux (30 DPS = exact 15 raw / beat) deals 143 in both engines.
+    let m2 = s.checkpoint();
+    s.hero(aw)
+        .cast_on(Ab::FLUX, foe)
+        .until_effect(foe, Ef::FLUX_DEBUFF);
+    s.wait_effect_end(foe, Ef::FLUX_DEBUFF);
+    s.advance(100.ms());
+    s.observe_damage_since(m2, foe)
+        .by_ability(Ab::FLUX)
+        .assert_in(Interval::data("R2 Flux 13 beats = 143", 142..=144));
+
+    // Probe: R3 Flux (45 DPS = 22.5 raw / beat) deals 221 live vs 214 in dotaoss.
+    s.hero(aw).learn(Ab::FLUX, 1).refresh_hero(true, true);
+    s.hero(foe).set_pools(100, 100);
+    let m3 = s.checkpoint();
+    s.hero(aw)
+        .cast_on(Ab::FLUX, foe)
+        .until_effect(foe, Ef::FLUX_DEBUFF);
+    s.wait_effect_end(foe, Ef::FLUX_DEBUFF);
+    s.advance(100.ms());
+    s.observe_damage_since(m3, foe)
+        .by_ability(Ab::FLUX)
+        .assert_in(Interval::data("R3 Flux 13 beats = 221 live", 220..=222));
+}
+
+/// Live Dota 7.42a (`build 7029`): Tempest Double retains its own ability cooldowns across
+/// resummons — if Double #1 casts Flux (16s CD), dies, and Main summons Double #2 a second later,
+/// Double #2 spawns with Flux still on ~14s cooldown while Main's Flux stays at 0s.
+#[test]
+#[ignore = "pv3 RED: resummoned Tempest Double zeroes ability cooldowns instead of retaining its prior Double's cooldowns: live 7029 TD2 Flux cooldown 15.50s (TD1 control 16.0s==16.0s), dotaoss 0.0s"]
+fn arc_warden_tempest_double_keeps_ability_cooldowns_across_summons() {
+    let (mut s, [aw, foe]) = arena_passive([
+        me().level(18)
+            .skills(&[(Ab::FLUX, 4), (Ab::TEMPEST_DOUBLE, 3)]),
+        lina_at(450).items(["item_heart", "item_heart"]),
+    ]);
+
+    s.hero(aw)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(120))
+        .until_cast();
+    let td1 = s.summoned(aw, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.unit(td1).cast_on(Ab::FLUX, foe).until_cast();
+    // Control: Main's Flux remains at 0s CD; TD1's Flux is on ~16s CD.
+    s.observe(aw).ability(Ab::FLUX).cooldown.assert_eq(0.s());
+    s.observe(td1)
+        .ability(Ab::FLUX)
+        .cooldown
+        .assert_in(Interval::data("TD1 Flux on ~16s CD", 15.0.s()..=16.1.s()));
+
+    // Kill TD1, refresh Main, summon TD2 after ~0.5s: TD2 keeps TD1's remaining Flux CD.
+    s.hero(foe)
+        .hit(td1, 10_000, dotaoss_proto::DamageKind::Pure);
+    s.advance(400.ms());
+    s.hero(aw).refresh_hero(true, true);
+    s.hero(aw)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(120))
+        .until_cast();
+    let td2 = s.summoned(aw, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.observe(aw).ability(Ab::FLUX).cooldown.assert_eq(0.s());
+    s.observe(td2)
+        .ability(Ab::FLUX)
+        .cooldown
+        .assert_in(Interval::data(
+            "TD2 retains TD1 Flux CD (~14..16s)",
+            13.5.s()..=16.0.s(),
+        ));
+}
+
+/// Live Dota 7.42a (`build 7029`): a Tempest Double summoned by an Arc Warden who consumed
+/// Aghanim's Blessing (`item_ultimate_scepter_roshan`) inherits the consumed Scepter upgrade, so
+/// the Double's Flux silences an isolated enemy.
+#[test]
+fn arc_warden_tempest_double_inherits_consumed_scepter_blessing() {
+    let (mut s, [aw, foe1, foe2]) = arena_passive([
+        me().level(18)
+            .skills(&[(Ab::FLUX, 4), (Ab::TEMPEST_DOUBLE, 3)])
+            .item("item_ultimate_scepter_roshan"),
+        lina_at(500).item("item_heart"),
+        Seat::dire(Hero::LINA).east(-500).item("item_heart"),
+    ]);
+
+    s.hero(aw)
+        .use_item("item_ultimate_scepter_roshan")
+        .until_cast();
+    s.observe(aw)
+        .item("item_ultimate_scepter_roshan")
+        .has
+        .assert_false();
+
+    // Control: Main's Flux silences foe1 via consumed Scepter Blessing.
+    s.hero(aw)
+        .cast_on(Ab::FLUX, foe1)
+        .until_effect(foe1, Ef::FLUX_DEBUFF);
+    s.observe(foe1).silenced.assert_true();
+
+    // Probe: Tempest Double inherits consumed Scepter Blessing and its Flux silences foe2.
+    s.hero(aw)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(-150))
+        .until_cast();
+    let td = s.summoned(aw, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.unit(td)
+        .cast_on(Ab::FLUX, foe2)
+        .until_effect(foe2, Ef::FLUX_DEBUFF);
+    s.observe(foe2).silenced.assert_true();
+}
+
+/// Live Dota 7.42a (`build 7029`): a Tempest Double summoned by an Arc Warden who consumed a Moon
+/// Shard inherits `modifier_item_moon_shard_consumed` (+60 attack speed), landing more attacks in
+/// the same window than a Double without consumed Moon Shard.
+#[test]
+fn arc_warden_tempest_double_inherits_consumed_moon_shard_attack_speed() {
+    let (mut s, [aw, foe]) = arena_passive([
+        me().level(6).skills(&[(Ab::TEMPEST_DOUBLE, 1)]).items([
+            "item_bloodthorn",
+            "item_relic",
+            "item_relic",
+        ]),
+        Seat::dire(Hero::LINA)
+            .level(30)
+            .east(350)
+            .items(["item_heart"; 3]),
+    ]);
+
+    // Control: Tempest Double BEFORE Main consumes Moon Shard (L6 AW + Bloodthorn -> ~0.92s/hit;
+    // at 150u flight 0.167s -> 4th launch at ~2.58s, 5th at ~3.50s -> 4 hits in 2.9s, ~108.5/hit).
+    // Main casts Soul Rend on foe first so Tempest Penalty blind cannot cause random misses and
+    // the newly summoned Double does not auto-acquire before its explicit attack order.
+    s.hero(aw).use_item_on("item_bloodthorn", foe).until_cast();
+    s.hero(aw)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(200))
+        .until_cast();
+    let td_bare = s.summoned(aw, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    let m_bare = s.checkpoint();
+    s.unit(td_bare).attack(foe).until_hit_on(foe);
+    s.advance(2.9.s());
+    s.unit(td_bare).stop();
+    s.advance(300.ms());
+    s.observe_damage_since(m_bare, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Bare Double 4 hits in 2.9s (~434 dmg)",
+            420..=455,
+        ));
+
+    // Probe: Main consumes Moon Shard (+60 AS -> ~0.69s/hit -> 5th launch at ~2.60s,
+    // 6th at ~3.30s -> 5 hits in 2.9s, ~542 dmg).
+    s.hero(foe)
+        .hit(td_bare, 10_000, dotaoss_proto::DamageKind::Pure);
+    s.hero(aw).item("item_moon_shard").refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(aw).use_item_on("item_moon_shard", aw).until_cast();
+    s.observe(aw).item("item_moon_shard").has.assert_false();
+    s.hero(aw).use_item_on("item_bloodthorn", foe).until_cast();
+    s.hero(aw)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(200))
+        .until_cast();
+    let td_ms = s.summoned(aw, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    let m_ms = s.checkpoint();
+    s.unit(td_ms).attack(foe).until_hit_on(foe);
+    s.advance(2.9.s());
+    s.unit(td_ms).stop();
+    s.advance(300.ms());
+    s.observe_damage_since(m_ms, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Double with consumed Moon Shard lands 5 hits in 2.9s (~542 dmg)",
+            525..=565,
+        ));
+}
+
+/// Live Dota 7.42a (`build 7029`): overlapping Magnetic Fields from Main and Tempest Double do
+/// NOT double-stack their +120 attack speed bonus (both give 1x +120 AS, not +240 AS).
+#[test]
+fn arc_warden_overlapping_magnetic_fields_do_not_double_stack_attack_speed() {
+    let (mut s, [aw, foe]) = arena_passive([
+        me().level(18)
+            .skills(&[(Ab::MAGNETIC_FIELD, 4), (Ab::TEMPEST_DOUBLE, 3)])
+            .items(["item_relic", "item_relic"]),
+        lina_at(350).items(["item_heart"; 3]),
+    ]);
+
+    // Control: ONE Magnetic Field (+120 AS -> 272 AS, interval 0.625s -> 6 hits in 3.2s).
+    s.hero(aw)
+        .cast_on(Ab::MAGNETIC_FIELD, ARENA_WEST)
+        .until_cast();
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
+    s.hero(aw).attack(foe).until_hit_on(foe);
+    s.advance(3.2.s());
+    s.hero(aw).stop();
+    s.advance(300.ms());
+    s.observe_damage_since(m1, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "One Magnetic Field: 7 hits in 3.2s (~1285 dmg)",
+            1200..=1360,
+        ));
+
+    // Wait for first field to expire, then cast Main + Double overlapping Magnetic Fields.
+    s.advance(4.s());
+    s.hero(aw).refresh_hero(true, true);
+    s.hero(aw)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(-120))
+        .until_cast();
+    let td = s.summoned(aw, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.hero(aw)
+        .cast_on(Ab::MAGNETIC_FIELD, ARENA_WEST)
+        .until_cast();
+    s.unit(td)
+        .cast_on(Ab::MAGNETIC_FIELD, ARENA_WEST)
+        .until_cast();
+    // Move Tempest Double far away so only Main attacks Lina during the measurement window.
+    s.unit(td).at(arena_east(-1200)).hold();
+    s.advance(100.ms());
+    let m2 = s.checkpoint();
+    s.hero(aw).attack(foe).until_hit_on(foe);
+    s.advance(3.2.s());
+    s.hero(aw).stop();
+    s.advance(300.ms());
+    // Live 7029: still 1x +120 AS (~1285 dmg). Double-stacking (+240 AS) lands 9-10 hits (~1700+ dmg).
+    s.observe_damage_since(m2, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Overlapping Magnetic Fields stay 1x +120 AS: 7 hits in 3.2s (~1285 dmg)",
+            1200..=1360,
+        ));
+}

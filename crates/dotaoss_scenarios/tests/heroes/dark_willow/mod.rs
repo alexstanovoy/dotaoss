@@ -7,6 +7,7 @@
 mod bedlam_terrorize;
 mod bramble_maze;
 mod cursed_crown;
+mod dotaoss_only;
 mod shadow_realm;
 mod stats_pixie_dust;
 

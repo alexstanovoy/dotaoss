@@ -1,5 +1,6 @@
 //! What the client is told about Bane: his bar while a Nightmare holds and what Enfeeble leaves of a reach.
 
+use dotaoss_core::effect_def;
 use dotaoss_proto::{AbilityId as Ab, HeroId};
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
@@ -40,4 +41,40 @@ fn enfeeble_shortens_the_told_reach_of_its_victim() {
     s.hero(bane).cast_on(Ab::ENFEEBLE, victim).until_cast();
     s.advance(200.ms());
     assert_eq!(s.view(victim).ability(Ab::ENFEEBLE).range, Some(700));
+}
+
+#[test]
+#[ignore = "pv3 RED: Scepter Fiend's Grip illusions tell modifier_bane_fiends_grip instead of modifier_bane_fiends_grip_cast_illusion (live two modifier_bane_fiends_grip_cast_illusion rows; dotaoss one modifier_bane_fiends_grip)"]
+fn scepter_fiends_grip_illusions_tell_their_own_modifier_name() {
+    // Live Dota 7029: when Bane with Scepter casts Fiend's Grip and stops channeling, the two
+    // Scepter illusions hold the victim under `modifier_bane_fiends_grip_cast_illusion` (not
+    // `modifier_bane_fiends_grip`).
+    let (mut s, [bane, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BANE)
+            .level(18)
+            .learn(Ab::FIENDS_GRIP, 3)
+            .scepter(),
+        Seat::dire(HeroId::SVEN).east(300).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(bane).cast_on(Ab::FIENDS_GRIP, sven).until_cast();
+    s.advance(200.ms());
+    s.hero(bane).stop();
+    s.advance(200.ms());
+    let grip_mods: Vec<_> = s
+        .view(sven)
+        .effects
+        .iter()
+        .filter_map(|row| effect_def(row.id))
+        .map(|def| def.key)
+        .filter(|key| key.contains("fiends_grip"))
+        .collect();
+    assert_eq!(
+        grip_mods,
+        [
+            "modifier_bane_fiends_grip_cast_illusion",
+            "modifier_bane_fiends_grip_cast_illusion",
+        ]
+    );
 }

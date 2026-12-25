@@ -559,3 +559,98 @@ fn starbreaker_through_two_enemies_counts_three_strikes_of_luminosity() {
     s.hero(other).at(arena_offset(160, 120));
     next_attack(&mut s).assert_in(critical());
 }
+
+#[test]
+#[ignore = "pv3 RED: BKB-piercing stun (Primal Roar) does not cancel Aghanim's Shard Starbreaker before Smash (live act: bm.stunned=false; dotaoss SOFT: status.Stunned=true)"]
+fn starbreaker_shard_is_interrupted_by_bkb_piercing_stun() {
+    // Aghanim's Shard grants Starbreaker Debuff Immunity, blocking non-piercing stuns (Lion
+    // Earth Spike), but a BKB-piercing stun (Beastmaster Primal Roar) cancels the combo mid-swing
+    // so the final Smash never lands.
+    let (mut s, [db, lion, bm]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(18)
+            .shard()
+            .learn(Ab::STARBREAKER, 4),
+        Seat::dire(HeroId::LION)
+            .level(18)
+            .east(260)
+            .learn(Ab::EARTH_SPIKE, 4)
+            .items(["item_heart"; 2]),
+        Seat::dire(HeroId::BEASTMASTER)
+            .level(18)
+            .offset(0, 260)
+            .learn(Ab::PRIMAL_ROAR, 3)
+            .items(["item_heart"; 2]),
+    ])
+    .night()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: non-piercing Earth Spike does not interrupt Shard Starbreaker; Smash stuns Lion.
+    s.hero(db).cast_on(Ab::STARBREAKER, arena_east(260));
+    s.advance(150.ms());
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, db).until_cast();
+    s.advance(1.2.s());
+    s.observe(lion).stunned.assert_true();
+
+    // Wait for cooldown/stun cleanup, then cast Shard Starbreaker north toward Beastmaster
+    // and interrupt it mid-combo with BKB-piercing Primal Roar.
+    s.advance(2.0.s());
+    s.hero(db).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(bm).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    s.hero(db).cast_on(Ab::STARBREAKER, arena_offset(0, 260));
+    s.advance(150.ms());
+    s.hero(bm).cast_on(Ab::PRIMAL_ROAR, db).until_cast();
+    s.advance(1.1.s());
+    s.observe(db).stunned.assert_true();
+    s.observe(bm).stunned.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Aghanim's Shard Starbreaker does not advance forward along cast vector without a move order (live act: pos=(13491.7, 5000), dist 7.7 from 236u; dotaoss SOFT: pos=(13248, 5000), dist 236)"]
+fn starbreaker_shard_advances_forward_without_move_order() {
+    // Aghanim's Shard lets Dawnbreaker steer Starbreaker, but without an overriding move order
+    // she still advances forward along the cast vector (~236u at 215 MS over 1.1s), just like
+    // non-Shard Starbreaker.
+    let (mut s, [db, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(18)
+            .learn(Ab::STARBREAKER, 4),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .night()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: non-Shard Starbreaker cast east without a move order advances ~236u east.
+    s.hero(db).cast_on(Ab::STARBREAKER, arena_east(400));
+    s.advance(1.3.s());
+    s.observe(db).pos.assert_within(
+        arena_east(236),
+        Interval::data("1.1s at 215 MS (~236u) along cast vector", fx(0)..=fx(40)),
+    );
+
+    // Grant Aghanim's Shard, reset, and cast Starbreaker east with no move order: she still
+    // advances forward (~236u east) instead of standing stationary at the cast point.
+    s.advance(1.0.s());
+    s.hero(db)
+        .shard()
+        .at(ARENA_WEST)
+        .hold()
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+
+    s.hero(db).cast_on(Ab::STARBREAKER, arena_east(400));
+    s.advance(1.3.s());
+    s.observe(db).pos.assert_within(
+        arena_east(236),
+        Interval::data(
+            "Shard Starbreaker still advances ~236u without a move order",
+            fx(0)..=fx(40),
+        ),
+    );
+}

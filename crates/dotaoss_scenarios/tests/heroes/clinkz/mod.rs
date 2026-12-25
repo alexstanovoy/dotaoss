@@ -1582,3 +1582,241 @@ fn burning_army_archers_do_not_shove_the_hero_they_are_raised_on() {
         ));
     s.observe(pudge).pos.assert_eq(arena_east(280));
 }
+
+#[test]
+#[ignore = "pv3 RED: Burning Army evicts oldest archers past 12 (live 7029 alive=true across 18 archers, dotaoss alive=false; clinkz.rs MAX_SKELETON_ARCHERS=12)"]
+fn clinkz_burning_army_raises_more_than_twelve_archers() {
+    let (mut s, [clinkz, _foe]) = duel(
+        me().level(20).learn(Ab::SKELETON_WALK, 3).scepter(),
+        lina_at(1500),
+    );
+
+    s.hero(clinkz)
+        .cast_vector(Ab::BURNING_ARMY, arena_east(200), arena_east(700))
+        .until_cast();
+    s.advance(800.ms());
+    let first = archer(&mut s, clinkz, 0);
+    s.hero(clinkz).refresh_hero(true, true);
+    s.hero(clinkz)
+        .cast_vector(
+            Ab::BURNING_ARMY,
+            arena_offset(200, 200),
+            arena_offset(700, 200),
+        )
+        .until_cast();
+    s.advance(800.ms());
+    let twelfth = archer(&mut s, clinkz, 11);
+
+    // Control: 12 archers from two casts are all alive in both engines.
+    s.observe(first).alive.assert_true();
+    s.observe(twelfth).alive.assert_true();
+
+    // Subject: a third Burning Army raises 18 archers without evicting the first.
+    s.hero(clinkz).refresh_hero(true, true);
+    s.hero(clinkz)
+        .cast_vector(
+            Ab::BURNING_ARMY,
+            arena_offset(200, -200),
+            arena_offset(700, -200),
+        )
+        .until_cast();
+    s.advance(800.ms());
+    s.observe(first).alive.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Skeleton Archers snapshot attack damage at spawn (live 7029 attack_damage=89 after Rapier, dotaoss attack_damage=19; control 19 both)"]
+fn clinkz_skeleton_archers_update_damage_when_clinkz_equips_rapier_after_spawn() {
+    let (mut s, [clinkz, _foe]) = duel(
+        me().level(20).learn(Ab::SKELETON_WALK, 3).scepter(),
+        lina_at(1500),
+    );
+
+    s.hero(clinkz)
+        .cast_vector(Ab::BURNING_ARMY, arena_east(200), arena_east(700))
+        .until_cast();
+    s.advance(300.ms());
+    let existing = archer(&mut s, clinkz, 0);
+
+    // Control: before Rapier, archer damage is 20% of L20 Clinkz's base damage (19).
+    s.observe(existing).attack_damage.assert_eq(19);
+
+    // Subject: equipping Divine Rapier (+350) updates the already-spawned archer (+70 -> 89..90).
+    s.hero(clinkz).item(Item::RAPIER);
+    s.advance(200.ms());
+    s.observe(existing).attack_damage.assert_in(Interval::data(
+        "existing archer tracks Clinkz's Rapier (+70 -> 89..90)",
+        89..=90,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: recasting Skeleton Walk while invisible overwrites the buff without spawning archers (live 7029 damage_taken=120, dotaoss damage_taken=0)"]
+fn clinkz_recasting_skeleton_walk_while_invisible_spawns_archers() {
+    let (mut s, [clinkz, foe]) = duel(
+        me().level(18).learn(Ab::SKELETON_WALK, 3),
+        lina_at(380).items([Item::HEART; 2]),
+    );
+
+    s.hero(clinkz).cast(Ab::SKELETON_WALK).until_cast();
+    s.advance(1.0.s());
+
+    // Control: invisible after first fade, zero damage dealt while Clinkz holds.
+    let m0 = s.checkpoint();
+    s.observe(clinkz).invisible.assert_true();
+    s.advance(500.ms());
+    s.observe_damage_since(m0, foe).assert_eq(0);
+
+    // Subject: recasting Skeleton Walk while invisible breaks the previous buff and spawns archers.
+    s.hero(clinkz).refresh_hero(true, true);
+    let m_recast = s.checkpoint();
+    s.hero(clinkz).cast(Ab::SKELETON_WALK).until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(m_recast, foe)
+        .assert_in(Interval::data(
+            "archers spawned by recasting Skeleton Walk attack foe",
+            30..=500,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Infernal Shred is per_source so Manta illusion stacks do not combine with Clinkz (live 7029 damage_taken=213..214, dotaoss damage_taken=191; untouched control 190..191)"]
+fn clinkz_manta_illusion_infernal_shred_stacks_combine_with_clinkz() {
+    // Two identical 23.5-armor Linas (base 3.5 + 2x Platemail 20 = 23.5 armor).
+    // L12 Clinkz + Manta (+26 AGI, +10 STR/INT) + Rapier (+350) -> ~455 avg damage:
+    //   - 4% pierce (1 Clinkz hit on untouched foe_ctrl): 22.56 eff armor (0.4249x) -> ~192..196.
+    //   - 20% pierce (after Manta illusion stacks on foe_ill): 18.8 eff armor (0.4700x) -> ~212..217.
+    let (mut s, [clinkz, foe_ctrl, foe_ill]) = TestServer::arena([
+        me().level(12).item(Item::MANTA).passive(),
+        lina_at(400)
+            .items(["item_platemail", "item_platemail"])
+            .items([Item::HEART; 3])
+            .passive(),
+        Seat::dire(Hero::LINA)
+            .at(arena_offset(400, 260))
+            .items(["item_platemail", "item_platemail"])
+            .items([Item::HEART; 3])
+            .passive(),
+    ])
+    .build();
+
+    s.hero(clinkz).use_item(Item::MANTA).until_cast();
+    s.advance(250.ms());
+    let ill0 = s.illusion(clinkz, 0);
+    let ill1 = s.illusion(clinkz, 1);
+    s.unit(ill0).attack(foe_ill);
+    s.unit(ill1).attack(foe_ill);
+    s.advance(2.5.s());
+    s.observe(foe_ill)
+        .has_effect(Ef::CLINKZ_INFERNAL_SHRED)
+        .assert_true();
+    s.hero(clinkz).destroy(ill0).destroy(ill1);
+    s.advance(100.ms());
+
+    s.hero(clinkz).item(Item::RAPIER);
+    s.advance(100.ms());
+
+    // Control: untouched foe_ctrl gets only Clinkz's own 4% pierce on hit 1.
+    let m_ctrl = s.checkpoint();
+    land_one_attack(&mut s, clinkz, foe_ctrl);
+    s.observe_damage_since(m_ctrl, foe_ctrl)
+        .assert_in(Interval::data(
+            "4% pierce on untouched 23.5-armor Lina",
+            185..=202,
+        ));
+
+    // Subject: illusion-stacked foe_ill gives real Clinkz the shared 20% pierce on hit 1.
+    let m_ill = s.checkpoint();
+    land_one_attack(&mut s, clinkz, foe_ill);
+    s.observe_damage_since(m_ill, foe_ill)
+        .assert_in(Interval::data(
+            "shared 20% pierce after Manta illusion stacks",
+            207..=226,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Burning Barrage waves fly at Clinkz's 900 u/s attack speed instead of live ~1360 u/s (live 7029 damage_taken=55 at 800u by +0.55s, dotaoss damage_taken=0)"]
+fn clinkz_burning_barrage_waves_travel_faster_than_attack_projectiles() {
+    let (mut s, [clinkz, foe_near, foe_far]) = TestServer::arena([
+        me().level(15).shard().item("item_mystic_staff").passive(),
+        lina_at(300).items([Item::HEART; 2]).passive(),
+        lina_at(800).items([Item::HEART; 2]).passive(),
+    ])
+    .build();
+
+    let mark = s.checkpoint();
+    s.hero(clinkz)
+        .cast_on(Ab::BURNING_BARRAGE, arena_east(800))
+        .until_cast();
+    // Control: by +0.35s after cast point, wave 1 has struck foe_near at 300u in both engines.
+    s.advance(350.ms());
+    s.observe_damage_since(mark, foe_near)
+        .assert_in(Interval::data("wave 1 hits foe_near at 300u", 30..=180));
+    // Subject: by +0.55s after cast point (0.2s later), wave 1 has already reached 800u on live
+    // (~1360 u/s), while 900 u/s attack projectile speed takes 0.89s and has 0 damage at +0.55s.
+    s.advance(200.ms());
+    s.observe_damage_since(mark, foe_far)
+        .assert_in(Interval::data(
+            "wave 1 reaches foe_far at 800u by +0.55s",
+            30..=180,
+        ));
+}
+
+#[test]
+fn clinkz_searing_arrows_l25l_multishot_procs_desolator_on_secondary_target() {
+    let (mut s, [clinkz, foe1, foe2]) = TestServer::arena([
+        me().level(25)
+            .learn(Ab::SEARING_ARROWS, 4)
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<4>())
+            .talent(TalentSlot::of::<6>())
+            .item("item_desolator")
+            .passive(),
+        lina_at(400).item(Item::HEART).passive(),
+        Seat::dire(Hero::LINA)
+            .at(arena_offset(400, 180))
+            .item(Item::HEART)
+            .passive(),
+    ])
+    .build();
+
+    let mark = s.checkpoint();
+    s.hero(clinkz)
+        .cast_on(Ab::SEARING_ARROWS, foe1)
+        .until_damage_on(foe1);
+    s.hero(clinkz).stop().hold();
+    s.advance(400.ms());
+
+    s.observe(foe1)
+        .has_effect(Ef::DESOLATOR_CORRUPTION)
+        .assert_true();
+    s.observe_damage_since(mark, foe2)
+        .assert_in(Interval::data("secondary multishot hit lands", 230..=280));
+    s.observe(foe2)
+        .has_effect(Ef::CLINKZ_INFERNAL_SHRED)
+        .assert_true();
+    s.observe(foe2)
+        .has_effect(Ef::DESOLATOR_CORRUPTION)
+        .assert_true();
+}
+
+#[test]
+fn clinkz_death_pact_level_up_from_r2_to_r3_grants_second_charge() {
+    let (mut s, [clinkz, _foe]) = duel(me().level(12).learn(Ab::DEATH_PACT, 2), lina_at(1400));
+
+    // Control: at R2 Death Pact has 1 charge in both engines.
+    s.observe(clinkz)
+        .ability(Ab::DEATH_PACT)
+        .charges
+        .assert_eq(1);
+
+    // Subject: leveling from R2 (max 1) to R3 (max 2) immediately grants the second charge.
+    s.hero(clinkz).learn(Ab::DEATH_PACT, 1);
+    s.advance(100.ms());
+    s.observe(clinkz)
+        .ability(Ab::DEATH_PACT)
+        .charges
+        .assert_eq(2);
+}

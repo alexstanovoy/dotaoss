@@ -581,3 +581,195 @@ fn mana_void_kaya_spell_amp_and_primary_bkb_target() {
             208..=222,
         ));
 }
+
+#[test]
+fn counterspell_passive_magic_resistance_is_not_inherited_by_manta_illusion() {
+    // Live Dota 7029: Anti-Mage Manta illusions do NOT inherit Counterspell's passive magic
+    // resistance. Control: real L15 AM + Manta + Counterspell R4 takes 111 from Lina Dragon Slave R4;
+    // Manta illusion (300% incoming, base 25% MR only) takes 508 (not ~333).
+    let (mut s, [am, lina]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(15)
+            .learn(Ab::COUNTERSPELL, 4)
+            .item("item_manta")
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LINA)
+            .level(10)
+            .east(400)
+            .learn(Ab::DRAGON_SLAVE, 4),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: real AM takes ~111 from Dragon Slave R4.
+    let m_real = s.checkpoint();
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, ARENA_WEST)
+        .until_cast();
+    s.advance(700.ms());
+    s.observe_damage_since(m_real, am)
+        .by_ability(Ab::DRAGON_SLAVE)
+        .assert_in(Interval::data(
+            "Control real AM with Manta + R4 Counterspell (~111)",
+            105..=118,
+        ));
+
+    // Subject: Manta illusion hit by Dragon Slave R4 takes ~508 (no Counterspell passive MR).
+    s.hero(lina).refresh_hero(true, true);
+    s.hero(am).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill = s.illusion(am, 0);
+    let ill1 = s.illusion(am, 1);
+    s.hero(am).destroy(ill1);
+    s.unit(ill).at(arena_east(220)).hold();
+    s.advance(100.ms());
+    let m_ill = s.checkpoint();
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(220))
+        .until_cast();
+    s.advance(700.ms());
+    s.observe_damage_since(m_ill, ill)
+        .by_ability(Ab::DRAGON_SLAVE)
+        .assert_in(Interval::data(
+            "AM Manta illusion Dragon Slave R4 damage without Counterspell MR (~508)",
+            490..=525,
+        ));
+}
+
+#[test]
+fn counterspell_and_lotus_orb_reflect_single_target_item_once() {
+    // When both Counterspell and Lotus Orb are active on Anti-Mage, an enemy Dagon 1 is blocked
+    // on Anti-Mage and reflected onto the caster ONCE (~291 dmg), not twice (~582).
+    let (mut s, [am, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(10)
+            .learn(Ab::COUNTERSPELL, 4)
+            .item("item_lotus_orb"),
+        Seat::dire(HeroId::AXE)
+            .level(1)
+            .east(350)
+            .item("item_dagon")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(am)
+        .use_item_on("item_lotus_orb", am)
+        .until_effect(am, Ef::LOTUS_ORB_ACTIVE);
+    s.hero(am)
+        .cast(Ab::COUNTERSPELL)
+        .until_effect(am, Ef::COUNTERSPELL);
+    let m_am = s.checkpoint();
+    let m_foe = s.checkpoint();
+    s.hero(foe).use_item_on("item_dagon", am).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m_am, am).assert_eq(0);
+    s.observe_damage_since(m_foe, foe)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Single reflected Dagon 1 on Axe (~280..295)",
+            275..=300,
+        ));
+}
+
+#[test]
+fn counterspell_shard_reflecting_dagon_item_check() {
+    // Control: Counterspell + Shard reflecting a hero spell (Ogre Fireblast) spawns an illusion
+    // that attacks Ogre. Check whether reflecting an item (Dagon 1) also spawns an illusion or not.
+    let (mut s, [am, ogre]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(10)
+            .learn(Ab::COUNTERSPELL, 4)
+            .shard(),
+        Seat::dire(HeroId::OGRE_MAGI)
+            .level(6)
+            .east(300)
+            .learn(Ab::FIREBLAST, 1)
+            .item("item_dagon")
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Subject: Counterspell + Shard reflecting Dagon 1.
+    s.hero(am).cast(Ab::COUNTERSPELL).until_cast();
+    let m_dag = s.checkpoint();
+    s.hero(ogre).use_item_on("item_dagon", am).until_cast();
+    s.advance(1.5.s());
+    s.observe_damage_since(m_dag, ogre)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Control: Dagon 1 reflected onto Ogre",
+            260..=300,
+        ));
+    s.observe_damage_since(m_dag, ogre)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Shard illusion attacks after reflected Dagon",
+            30..=350,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Counterspell L10R +25% reflected debuff duration is dropped when the reflected projectile lands after the Counterspell buff expires (live: stunned=true at +1.95s; dotaoss: false)"]
+fn counterspell_l10r_reflect_duration_persists_when_projectile_lands_after_buff_ends() {
+    // Anti-Mage with L10R (+25% reflected spell duration) reflects Sven's R4 Storm Bolt (1.8s -> 2.25s)
+    // near the end of Counterspell so the reflected projectile lands on Sven AFTER Counterspell expires.
+    let (mut s, [am, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(10)
+            .learn(Ab::COUNTERSPELL, 4)
+            .talent(TalentSlot::of::<1>()),
+        Seat::dire(HeroId::SVEN)
+            .level(10)
+            .east(580)
+            .learn(Ab::STORM_BOLT, 4)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(am).cast(Ab::COUNTERSPELL).until_cast();
+    s.advance(300.ms());
+    s.hero(sven).cast_on(Ab::STORM_BOLT, am).until_cast();
+    // Wait until reflected Storm Bolt stuns Sven (Counterspell has expired during return flight).
+    s.wait_for_status(sven, StatusFlags::STUNNED, 2.5.s());
+    s.observe(am).has_effect(Ef::COUNTERSPELL).assert_false();
+    // Stun lasts 2.25s (base 1.8s * 1.25): still stunned at +1.95s, free by +2.50s.
+    s.advance(1.95.s());
+    s.observe(sven).stunned.assert_true();
+    s.advance(550.ms());
+    s.observe(sven).stunned.assert_false();
+}
+
+#[test]
+fn counterspell_ordered_mid_tp_scroll_waits_for_teleport_to_land() {
+    // Counterspell (`IMMEDIATE`, no `IGNORE_CHANNEL`) ordered mid-TP Scroll waits until TP lands.
+    let (mut s, [am, _]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(10)
+            .learn(Ab::COUNTERSPELL, 4)
+            .item("item_tpscroll"),
+        Seat::dire(HeroId::SVEN).level(1).east(1200),
+    ])
+    .passive()
+    .build();
+    s.hero(am).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    let fpos = s.fountain_stand_pos(Team::Radiant);
+    s.hero(am).use_item_on("item_tpscroll", fpos);
+    s.advance(500.ms());
+    s.hero(am).try_cast(Ab::COUNTERSPELL).allow_rejected();
+    s.advance(300.ms());
+    s.observe(am).has_effect(Ef::COUNTERSPELL).assert_false();
+    s.advance(3.0.s());
+    s.observe(am).pos.assert_outside(ARENA_WEST, fx(1000));
+    s.observe(am).has_effect(Ef::COUNTERSPELL).assert_true();
+}

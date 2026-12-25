@@ -266,3 +266,99 @@ fn glacial_guard_ignores_item_mana_spend() {
         .has_effect(Ef::CRYSTAL_NOVA_BARRIER)
         .assert_false();
 }
+
+/// Glacial Guard second spell within 8.0s: each spell's barrier contribution expires on its own
+/// 8.0s timer (at t=8.5s after Frostbite at t=0 and Crystal Nova at t=5s, only Crystal Nova's 87
+/// barrier remains, so Slardar Crush deals 227 - 87 = 140 HP, matching live Dota 7029).
+#[test]
+fn glacial_guard_second_spell_expires_independently_of_first() {
+    let (mut s, [cm, slardar]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(10)
+            .skills(&[(Ab::CRYSTAL_NOVA, 4), (Ab::FROSTBITE, 4)]),
+        Seat::dire(HeroId::SLARDAR)
+            .east(200)
+            .level(7)
+            .learn(Ab::SLITHEREEN_CRUSH, 4),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: single R4 Crystal Nova (175 mana -> 87 barrier at L10) reduces 227 Crush to 139..140.
+    s.hero(cm)
+        .cast_on(Ab::CRYSTAL_NOVA, arena_east(500))
+        .until_cast();
+    let hp_ctrl = s.observe(cm).hp;
+    s.hero(slardar).cast(Ab::SLITHEREEN_CRUSH).until_cast();
+    s.advance(100.ms());
+    (hp_ctrl - s.observe(cm).hp).assert_in(Interval::data(
+        "Control: single 87 barrier -> 227 - 87 = 139..140",
+        138..=141,
+    ));
+
+    // Cast Frostbite (77 barrier) at t=0, Crystal Nova (87 barrier) at t=5s; at t=8.5s Frostbite's
+    // 77 barrier has expired and only Crystal Nova's 87 remains -> 227 - 87 = 139..140 HP lost.
+    s.advance(1.2.s());
+    s.hero(cm).refresh_hero(true, true);
+    s.hero(slardar).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    s.hero(cm).cast_on(Ab::FROSTBITE, slardar).until_cast();
+    s.advance(5.0.s());
+    s.hero(cm)
+        .cast_on(Ab::CRYSTAL_NOVA, arena_east(500))
+        .until_cast();
+    s.advance(3.5.s());
+    let hp_both = s.observe(cm).hp;
+    s.hero(slardar).cast(Ab::SLITHEREEN_CRUSH).until_cast();
+    s.advance(100.ms());
+    (hp_both - s.observe(cm).hp).assert_in(Interval::data(
+        "Only Crystal Nova's 87 barrier remains at t=8.5s -> 227 - 87 = 139..140",
+        138..=141,
+    ));
+}
+
+/// Glacial Guard barrier absorbs Physical damage ONLY (ignores Magical damage).
+#[test]
+fn glacial_guard_barrier_ignores_magical_damage_and_triggers_on_freezing_field() {
+    let (mut s, [cm, slardar]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(10)
+            .skills(&[(Ab::CRYSTAL_NOVA, 4), (Ab::FREEZING_FIELD, 1)]),
+        Seat::dire(HeroId::SLARDAR)
+            .east(200)
+            .level(7)
+            .learn(Ab::SLITHEREEN_CRUSH, 4),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Cast R1 Freezing Field (250 mana -> 125 barrier at L10), immediately stop!
+    s.hero(cm).cast(Ab::FREEZING_FIELD).until_cast();
+    s.hero(cm).stop();
+    s.advance(100.ms());
+    s.observe(cm)
+        .has_effect(Ef::CRYSTAL_NOVA_BARRIER)
+        .assert_true();
+
+    // 200 Magical damage bypasses Glacial Guard Physical barrier (L10 CM ~29.7% MR -> ~141 dmg).
+    let m_mag = s.checkpoint();
+    s.hero(slardar)
+        .damage_on(cm, 200, dotaoss_proto::DamageKind::Magical);
+    s.observe_damage_since(m_mag, cm)
+        .total()
+        .assert_in(Interval::data(
+            "200 Magical bypasses Physical Glacial Guard (~140..142)",
+            138..=144,
+        ));
+    // Barrier STILL intact for Physical Crush (227 - 125 = 102)!
+    let hp_phys = s.observe(cm).hp;
+    s.hero(slardar).cast(Ab::SLITHEREEN_CRUSH).until_cast();
+    s.advance(100.ms());
+    (hp_phys - s.observe(cm).hp).assert_in(Interval::data(
+        "125 Freezing Field Glacial Guard barrier absorbs Crush (227 - 125 = 102)",
+        100..=105,
+    ));
+}

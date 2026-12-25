@@ -472,3 +472,159 @@ fn normal_punch_manta_illusion_does_not_proc_normal_punch() {
         .assert_eq(0);
     s.observe(foe).stunned.assert_false();
 }
+
+/// Live Dota 7029: Normal Punch's knockback (`modifier_knockback`) ends after its fixed duration
+/// (~0.62 s) even when the victim is strong-dispelled and walks straight back against the 350 u/s
+/// push at >350 MS, allowing the victim to move west and cast Storm Bolt cleanly.
+#[test]
+#[ignore = "pv3 RED: Normal Punch ground push has no duration cap when a strong-dispelled victim walks against it (live Dota 7029: pos dist 108.2 from east(480) and Storm Bolt cd 20.8 s; dotaoss: dragged east to dist 481 with Storm Bolt cd 0 ns)"]
+fn normal_punch_knockback_ends_after_strong_dispel_while_walking_against_it() {
+    let (mut s, [d, sven]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .learn(Ab::SURGE, 4)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(900)
+            .level(10)
+            .learn(Ab::STORM_BOLT, 1)
+            .items(["item_travel_boots", "item_yasha", "item_heart"])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Charge Normal Punch distance (>750u) by Surging east from ARENA_WEST to east(780).
+    s.hero(d)
+        .cast_on(Ab::SURGE, d)
+        .until_effect(d, Ef::DARK_SEER_SURGE);
+    s.hero(d).move_to(arena_east(780));
+    s.advance(1.6.s());
+
+    // Control: Normal Punch lands, stuns Sven, and starts pushing him east.
+    let m_punch = s.checkpoint();
+    s.hero(d).attack(sven).until_hit_on(sven);
+    s.hero(d).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_punch, sven)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_in(Interval::data("Charged Normal Punch damage", 150..=320));
+    s.observe(sven).stunned.assert_true();
+
+    // Strong-dispel the stun mid-knockback and immediately order Sven (MS ~440 > 350 push speed)
+    // to walk west toward ARENA_WEST, then cast Storm Bolt on Dark Seer once knockback ends.
+    s.hero(sven).dispel(true, false);
+    s.hero(sven).move_to(ARENA_WEST);
+    s.advance(1.4.s());
+    s.observe(sven).pos.assert_within(
+        arena_east(480),
+        Interval::data(
+            "Knockback ended on schedule and Sven walked west (~east(480))",
+            fx(0)..=fx(260),
+        ),
+    );
+    s.hero(sven).cast_on(Ab::STORM_BOLT, d);
+    s.advance(0.6.s());
+    s.observe(sven)
+        .ability(Ab::STORM_BOLT)
+        .cooldown
+        .assert_in(Interval::data(
+            "Storm Bolt cast cleanly after knockback",
+            19.s()..=21.5.s(),
+        ));
+}
+
+/// Live Dota 7029: a Normal Punch illusion spawns after 0.25 s and immediately starts attacking
+/// the punched hero with zero player orders, even with idle auto-attack off.
+#[test]
+#[ignore = "pv3 RED: Normal Punch delayed illusion is never ordered to auto-attack the punched hero (live Dota 7029 attack damage on Sven: 50; dotaoss: 0)"]
+fn normal_punch_illusion_starts_attacking_its_original_hero() {
+    let (mut s, [d, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(120)
+            .level(10)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    let m_punch = s.checkpoint();
+    s.hero(d).attack(foe).until_hit_on(foe);
+    s.hero(d).stop();
+    // Control: Normal Punch procs on Lina and goes on its 10s CD in both engines.
+    s.observe_damage_since(m_punch, foe)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_in(Interval::data(
+            "Stationary Normal Punch magic damage",
+            6..=9,
+        ));
+    s.observe(d)
+        .ability(Ab::NORMAL_PUNCH)
+        .cooldown
+        .assert_in(Interval::data("Normal Punch 10s CD", 9.5.s()..=10.s()));
+
+    // Wait 2.0s after the punch (0.25s spawn delay + ~1.75s attacking) with no orders given.
+    let m_ill = s.checkpoint();
+    s.advance(2.0.s());
+    s.observe_damage_since(m_ill, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Normal Punch illusion auto-attacks the punched hero",
+            25..=250,
+        ));
+}
+
+/// Live Dota 7029: Blinking 1050 u with Blink Dagger charges Normal Punch to only ~155 Magical
+/// damage on L10 Windrunner (capped well below walking 1050 u), whereas dotaoss counts the full
+/// instant Blink displacement (277 Magical damage).
+#[test]
+#[ignore = "pv3 RED: Normal Punch counts full instant Blink Dagger displacement instead of capping Blink charge (live Dota 7029 1050 u Blink punch damage: 155; dotaoss: 277)"]
+fn normal_punch_blink_dagger_distance_is_capped_below_full_walk_damage() {
+    let (mut s, [d, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .scepter()
+            .item(ItemId::BLINK_DAGGER)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::WINDRUNNER)
+            .east(120)
+            .level(10)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+
+    // Control: stationary Normal Punch deals 7 Magical damage on L10 WR in both engines.
+    let m0 = s.checkpoint();
+    s.hero(d).attack(foe).until_hit_on(foe);
+    s.hero(d).stop();
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_in(Interval::data("Control stationary Normal Punch = 7", 6..=8));
+
+    // Wait 10.5 s for Normal Punch's 10 s CD and 3 s movement trail to clear naturally, move WR
+    // to east(1150), wait 0.5 s settled, then Blink 1050 u east.
+    s.hero(foe).at(arena_east(1150)).set_pools(100, 100).hold();
+    s.advance(10.5.s());
+    s.hero(d)
+        .use_item_on(ItemId::BLINK_DAGGER, arena_east(1050))
+        .until_cast();
+    let m = s.checkpoint();
+    s.hero(d).attack(foe).until_hit_on(foe);
+    s.hero(d).stop();
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_in(Interval::data(
+            "1050 u Blink-charged Normal Punch deals 155 on live (not full-walk 265)",
+            145..=170,
+        ));
+}

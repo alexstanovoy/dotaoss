@@ -4,6 +4,7 @@
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId};
 use dotaoss_testkit::{Seat, SeatHandle, TestServer};
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod shadow_walk;
 mod shuriken_track;

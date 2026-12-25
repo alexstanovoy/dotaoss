@@ -94,3 +94,45 @@ fn rupture_told_reach_includes_its_talent() {
     s.advance(100.ms());
     assert_eq!(s.view(hero).ability(Ab::RUPTURE).range, Some(1200));
 }
+
+#[test]
+#[ignore = "pv3 RED: Thirst vision debuff carries a 2-tick upkeep clock instead of no clock (live Dota 7029 GetDuration -1 -> (None, None); dotaoss: (Some(Ticks(2)), Some(Ticks(2))))"]
+fn thirst_vision_debuff_is_told_without_a_clock() {
+    // Live build 7029: `modifier_bloodseeker_thirst_vision` on a <= 25% HP enemy has GetDuration -1
+    // (no clock). dotaoss lays a 2-tick upkeep timer (Some(2), Some(2)).
+    let (mut s, [_bloodseeker, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BLOODSEEKER).level(7).learn(Ab::THIRST, 4),
+        Seat::dire(HeroId::AXE).east(1000),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    s.hero(axe).set_vitals(Some(140), None);
+    s.advance(200.ms());
+    // Control: Thirst vision debuff is present on the wounded enemy.
+    let vis = s
+        .view(axe)
+        .effect(dotaoss_proto::EffectId::BLOODSEEKER_THIRST_VISION)
+        .expect("Thirst vision debuff is told on <= 25% HP enemy");
+    assert_eq!((vis.ticks_left, vis.ticks_total), (None, None));
+}
+
+#[test]
+#[ignore = "pv3 RED: Blood Rite told cast range ignores Aether Lens bonus (live Dota 7029: 1700; dotaoss: 1500)"]
+fn blood_rite_told_reach_includes_aether_lens() {
+    // Live build 7029: `bloodseeker_blood_bath` reports 1500 bare and 1700 with Aether Lens (+200).
+    let (mut s, [hero, _]) = TestServer::arena([
+        Seat::rad(HeroId::BLOODSEEKER)
+            .level(7)
+            .learn(Ab::BLOOD_RITE, 4),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    // Control: bare cast range is 1500 in both engines.
+    assert_eq!(s.view(hero).ability(Ab::BLOOD_RITE).range, Some(1500));
+    s.hero(hero).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(s.view(hero).ability(Ab::BLOOD_RITE).range, Some(1700));
+}

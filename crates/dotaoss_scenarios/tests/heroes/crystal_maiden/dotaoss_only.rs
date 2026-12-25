@@ -136,3 +136,12 @@ fn crystal_maiden_slows_tell_their_numbers() {
     });
     assert_eq!(told, expected.map(|(key, delta)| (key, Some(delta))));
 }
+#[test]
+#[ignore = "pv3 RED: Arcane Aura effect has no effect_stat row for its mana regen: stock 1.0 mana/s at rank 4 (100 hundredths), dotaoss None"]
+fn arcane_aura_effect_tells_its_mana_regen() {
+    // Stock `AbilityValues` at rank 4: `mana_regen = 1.0` (2x for allies/self in base tooltip = 100..200 hundredths).
+    let laying = Laying::unbonused(3);
+    let told = effect_stat(Ef::BRILLIANCE_AURA_EFFECT, &laying)
+        .map(|stat| stat.delta.mana_regen_hundredths);
+    assert_eq!(told, Some(100));
+}

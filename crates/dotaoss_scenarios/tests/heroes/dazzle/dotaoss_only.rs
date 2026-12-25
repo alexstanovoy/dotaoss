@@ -24,3 +24,27 @@ fn poison_touch_tells_the_reach_of_its_rank() {
     assert_eq!(s.view(dazzle).pos, from);
     assert_eq!(s.view(dazzle).ability(Ab::POISON_TOUCH).range, Some(800));
 }
+
+#[test]
+#[ignore = "pv3 RED: Nothl Projection with Aghanim's Shard tells its bare cast range instead of +200 Shard range: live GetEffectiveCastRange 650, dotaoss 450"]
+fn nothl_projection_shard_tells_its_650_cast_range() {
+    // Dota 7029 `GetEffectiveCastRange`: 450 bare, 650 with Aghanim's Shard.
+    let (mut s, [dazzle, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAZZLE)
+            .level(18)
+            .learn(Ab::NOTHL_PROJECTION, 3),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    // Control: bare Nothl Projection tells 450.
+    assert_eq!(
+        s.view(dazzle).ability(Ab::NOTHL_PROJECTION).range,
+        Some(450)
+    );
+    s.hero(dazzle).shard();
+    assert_eq!(
+        s.view(dazzle).ability(Ab::NOTHL_PROJECTION).range,
+        Some(650)
+    );
+}

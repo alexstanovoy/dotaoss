@@ -297,3 +297,98 @@ fn nightmare_self_cast_under_bkb_applies_nightmare_and_starts_cd() {
             15.7.s()..=15.9.s(),
         ));
 }
+
+#[test]
+fn nightmare_bane_own_spell_damage_does_not_wake_nightmared_enemy() {
+    let (mut s, [bane, sven]) =
+        bane_passive_vs_sven(7, &[(Ab::NIGHTMARE, 4), (Ab::BRAIN_SAP, 4)], 350);
+    s.hero(sven).item(ItemId::HEART);
+    s.advance(100.ms());
+
+    // Control: Bane's own right-click attack after 1s invulnerability does NOT wake Nightmare.
+    s.hero(bane).cast_on(Ab::NIGHTMARE, sven).until_cast();
+    s.advance(1.2.s());
+    s.observe(sven).has_effect(Ef::BANE_NIGHTMARE).assert_true();
+    s.hero(bane).attack(sven).until_hit_on(sven);
+    s.hero(bane).hold();
+    s.observe(sven).has_effect(Ef::BANE_NIGHTMARE).assert_true();
+
+    // Test: Bane casts Brain Sap on his own Nightmared enemy -> Nightmare stays active (Bane's
+    // own damage does not wake his own Nightmare in Dota 7.42a)!
+    let m = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, sven).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m, sven)
+        .by_ability(Ab::BRAIN_SAP)
+        .assert_eq(300);
+    s.observe(sven).has_effect(Ef::BANE_NIGHTMARE).assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: transferred Nightmare omits initial 1.0s invulnerability (live act invulnerable=true at +200ms; dotaoss SOFT false)"]
+fn nightmare_transfer_grants_initial_invulnerability() {
+    let (mut s, [bane, sven, attacker]) = TestServer::arena([
+        Seat::rad(HeroId::BANE).level(7).learn(Ab::NIGHTMARE, 4),
+        Seat::dire(HeroId::SVEN).east(350),
+        Seat::rad(HeroId::AXE).east(220),
+    ])
+    .passive()
+    .build();
+
+    // Bane casts vector-targeted Nightmare on Sven aimed south (+Y).
+    let start_sven = arena_east(350);
+    s.hero(bane)
+        .cast_vector(Ab::NIGHTMARE, sven, offset(start_sven, 0, 400))
+        .until_cast();
+    s.advance(1.2.s());
+    s.observe(sven).has_effect(Ef::BANE_NIGHTMARE).assert_true();
+
+    // Radiant Axe attacks Nightmared Dire Sven -> Nightmare transfers to Axe and grants initial
+    // 1.0s Nightmare invulnerability in live Dota 7029 (dotaoss leaves invulnerable = false)!
+    s.hero(attacker)
+        .attack(sven)
+        .until_effect(attacker, Ef::BANE_NIGHTMARE);
+    s.observe(sven)
+        .has_effect(Ef::BANE_NIGHTMARE)
+        .assert_false();
+
+    s.advance(200.ms());
+    s.observe(attacker).invulnerable.assert_true();
+    s.advance(1.2.s());
+    s.observe(attacker)
+        .has_effect(Ef::BANE_NIGHTMARE)
+        .assert_true();
+    s.observe(attacker).invulnerable.assert_false();
+}
+
+#[test]
+fn nightmare_barrier_absorbed_spell_damage_does_not_wake() {
+    let (mut s, [bane, sven, aba]) = TestServer::arena([
+        Seat::rad(HeroId::BANE)
+            .level(7)
+            .learn(Ab::NIGHTMARE, 4)
+            .item(ItemId::DAGON),
+        Seat::dire(HeroId::SVEN).east(350),
+        Seat::dire(HeroId::ABADDON)
+            .east(450)
+            .level(7)
+            .learn(Ab::APHOTIC_SHIELD, 4),
+    ])
+    .passive()
+    .build();
+
+    s.hero(aba)
+        .cast_on(Ab::APHOTIC_SHIELD, sven)
+        .until_effect(sven, Ef::APHOTIC_SHIELD);
+    s.hero(bane).cast_on(Ab::NIGHTMARE, sven).until_cast();
+    s.advance(1.2.s());
+    s.observe(sven).has_effect(Ef::BANE_NIGHTMARE).assert_true();
+    s.observe(sven).invulnerable.assert_false();
+
+    // 100 Magical damage from an enemy (fully absorbed by 200 Aphotic Shield barrier).
+    s.hero(bane)
+        .hit(sven, 100, dotaoss_proto::DamageKind::Magical);
+    s.advance(200.ms());
+    s.observe(sven).has_effect(Ef::APHOTIC_SHIELD).assert_true();
+    s.observe(sven).has_effect(Ef::BANE_NIGHTMARE).assert_true();
+}

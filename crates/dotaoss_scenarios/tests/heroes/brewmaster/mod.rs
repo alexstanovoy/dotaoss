@@ -1015,3 +1015,237 @@ fn liquid_courage_shows_the_cooldown_of_its_trigger() {
             14.7.s()..=15.s(),
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Brewmaster is not invulnerable during Primal Split's 0.6 s split delay (live act alive=true hp=807; dotaoss alive=false hp=0)"]
+fn brewmaster_primal_split_is_invulnerable_during_split_delay() {
+    let (mut s, [brew, foe]) = arena_passive([
+        me().level(18).skills(&[(Ab::PRIMAL_SPLIT, 3)]),
+        lina_at(350).level(18),
+    ]);
+    s.hero(brew).set_vitals(Some(800), None);
+    // Positive control: Brewmaster starts alive at 800 HP.
+    s.observe(brew).alive.assert_true();
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
+    // 0.2 s into the 0.6 s split delay: live has `modifier_brewmaster_primal_split_delay`
+    // (invulnerable and out of game). Deal 1000 pure damage (> 800 HP).
+    s.advance(200.ms());
+    s.hero(foe).hit(brew, 1000, Dk::Pure);
+    s.advance(100.ms());
+    s.observe(brew).alive.assert_true();
+    s.observe(brew).hp.assert_in(Interval::data(
+        "0 damage taken during 0.6 s split delay",
+        780..=830,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Scepter Primal Split keeps Brewlings permanently Brewed Up instead of ending after 5 s into Hangover (live act Earth armor 18 at +6.5 s; dotaoss 31.5)"]
+fn brewmaster_scepter_brewlings_brewed_up_ends_after_5s() {
+    let (mut s, [brew, _]) = arena_passive([
+        me().level(18)
+            .skills(&[(Ab::DRUNKEN_BRAWLER, 4), (Ab::PRIMAL_SPLIT, 3)]),
+        lina_at(900),
+    ]);
+    s.hero(brew)
+        .item("item_ultimate_scepter")
+        .refresh_hero(true, true);
+    s.advance(200.ms());
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
+    let earth = s.summoned_by_template(brew, "npc_dota_brewmaster_earth_4", 0);
+    s.unit(earth).hold();
+
+    // Positive control: early in Scepter Primal Split (< 5 s), Earth Brewling is Brewed Up
+    // (L4 Earth base 9 + 2.5x R4 Earth armor 22.5 = 31.5 armor).
+    s.advance(1.s());
+    s.observe(earth).armor.assert_in(Interval::data(
+        "Scepter Earth Brewling Brewed Up early (~31.5 armor)",
+        Fixed::from_ratio(30, 1)..=Fixed::from_ratio(33, 1),
+    ));
+
+    // After 5 s Brewed Up ends and Hangover starts: Earth drops back to 1x stance armor
+    // (base 9 + 9 = 18 armor); dotaoss holds it permanently at 31.5.
+    s.advance(5.5.s());
+    s.observe(earth).armor.assert_in(Interval::data(
+        "Scepter Earth Brewling sober after 5 s Brewed Up (~18 armor)",
+        Fixed::from_ratio(17, 1)..=Fixed::from_ratio(19, 1),
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Primal Split does not transfer Brewmaster's Radiance aura to Storm when Earth dies (live act 86 Radiance damage after Earth dies; dotaoss 0)"]
+fn brewmaster_primal_split_radiance_aura_transfers_when_earth_dies() {
+    let (mut s, [brew, foe]) = arena_passive([
+        me().level(18)
+            .skills(&[(Ab::PRIMAL_SPLIT, 3)])
+            .item("item_radiance"),
+        lina_at(300).item("item_heart").item("item_heart"),
+    ]);
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
+    let earth = s.summoned_by_template(brew, "npc_dota_brewmaster_earth_3", 0);
+    let storm = s.summoned_by_template(brew, "npc_dota_brewmaster_storm_3", 0);
+    let fire = s.summoned_by_template(brew, "npc_dota_brewmaster_fire_3", 0);
+    s.unit(earth).at(arena_offset(250, -90)).hold();
+    s.unit(storm).at(arena_offset(250, 90)).hold();
+    // Move Fire outside 250u Permanent Immolation radius (open arena ground, 600u from foe).
+    s.unit(fire).at(arena_offset(-300, 0)).hold();
+
+    // Positive control: Radiance burns foe while Earth is alive.
+    let m1 = s.checkpoint();
+    s.advance(1.5.s());
+    s.observe_damage_since(m1, foe)
+        .by_item("item_radiance")
+        .assert_in(Interval::data("Radiance burn while Earth lives", 30..=150));
+
+    // Kill Earth -> Storm inherits Radiance aura and continues burning foe.
+    for _ in 0..4 {
+        s.unit(earth).damage(1000, Dk::Pure);
+    }
+    s.advance(600.ms());
+    let m2 = s.checkpoint();
+    s.advance(2.2.s());
+    s.observe_damage_since(m2, foe)
+        .by_item("item_radiance")
+        .assert_in(Interval::data(
+            "Radiance burn transferred to Storm after Earth dies",
+            40..=200,
+        ));
+}
+
+#[test]
+fn brewmaster_liquid_courage_ignores_lane_creep_damage() {
+    use dotaoss_proto::{CreepTier, UnitKind};
+
+    let (mut s, [brew, foe]) = arena_passive([
+        me().level(1)
+            .item("item_heart")
+            .item("item_heart")
+            .item("item_heart"),
+        lina_at(900),
+    ]);
+    // Spawn 4 Dire Super melee creeps (36..44 dmg in both engines) so both deal > 420 damage (> 400 Liquid Courage threshold).
+    let creeps: Vec<_> = [
+        arena_offset(110, -80),
+        arena_offset(110, 80),
+        arena_offset(-110, -80),
+        arena_offset(-110, 80),
+    ]
+    .into_iter()
+    .map(|at| s.spawn_demo_lane_creep(brew, Team::Dire, UnitKind::CreepMelee, CreepTier::Super, at))
+    .collect();
+
+    let m = s.checkpoint();
+    for &c in &creeps {
+        s.unit(c).attack(brew);
+    }
+    s.advance(7.0.s());
+    for &c in &creeps {
+        s.unit(c).hold();
+    }
+    // Positive control: creeps genuinely dealt > 420 damage (above 400 Liquid Courage threshold).
+    s.observe_damage_since(m, brew).assert_in(Interval::data(
+        "Super melee creeps deal > 420 dmg to Brewmaster",
+        420..=950,
+    ));
+
+    // Lane creep damage does not trigger Liquid Courage (MS stays 310 in both engines).
+    s.observe(brew).move_speed.assert_eq(Fixed::from_int(310));
+
+    // Positive control: enemy hero damage >= 400 triggers Liquid Courage (+30% -> 403 MS).
+    s.hero(foe).hit(brew, 500, Dk::Pure);
+    s.advance(200.ms());
+    s.observe(brew).move_speed.assert_eq(Fixed::from_int(403));
+}
+
+#[test]
+#[ignore = "pv3 RED: Liquid Courage uses a sliding 7 s bucket instead of resetting its 7 s inactivity timer on each hit (live act 403 MS after 160-dmg hits at 0/4/8 s; dotaoss 310)"]
+fn brewmaster_liquid_courage_resets_7s_inactivity_timer_on_each_hit() {
+    let (mut s, [brew, foe]) = arena_passive([me().level(20).item("item_heart"), lina_at(500)]);
+    // Positive control: base MS is 310 before threshold is reached.
+    s.observe(brew).move_speed.assert_eq(Fixed::from_int(310));
+
+    // Three 160-damage hits spaced 4 s apart (< 7 s inactivity window):
+    // cumulative 480 >= 400 threshold, while the last 7 s at t=8 s contain only 320 < 400.
+    s.hero(foe).hit(brew, 160, Dk::Pure);
+    s.advance(4.s());
+    s.observe(brew).move_speed.assert_eq(Fixed::from_int(310));
+    s.hero(foe).hit(brew, 160, Dk::Pure);
+    s.advance(4.s());
+    s.hero(foe).hit(brew, 160, Dk::Pure);
+    s.advance(200.ms());
+    s.observe(brew).move_speed.assert_eq(Fixed::from_int(403));
+}
+
+#[test]
+#[ignore = "pv3 RED: Liquid Courage triggers on Brewmaster's Manta illusions (live act illusion 328.6 MS; dotaoss 421.6 MS)"]
+fn brewmaster_liquid_courage_does_not_trigger_on_manta_illusion() {
+    let (mut s, [brew, foe]) = arena_passive([me().level(20).item("item_manta"), lina_at(500)]);
+    // Positive control: real Brewmaster triggers Liquid Courage (+30% + Manta +6% -> 421.6 MS) on 500 dmg.
+    s.hero(foe).hit(brew, 500, Dk::Pure);
+    s.advance(200.ms());
+    s.observe(brew).move_speed.assert_in(Interval::data(
+        "real Brewmaster triggers Liquid Courage (+30% with Manta +6% -> 421.6 MS)",
+        Fixed::from_int(418)..=Fixed::from_int(425),
+    ));
+
+    // Pop Manta Style -> Manta illusion taking 500 damage must NOT trigger Liquid Courage
+    // (stays at base+Manta 328.6 MS, not 421.6 MS).
+    s.hero(brew).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let illu = s.illusion(brew, 0);
+    s.unit(illu).hold();
+    s.hero(foe).hit(illu, 500, Dk::Pure);
+    s.advance(200.ms());
+    s.observe(illu).move_speed.assert_in(Interval::data(
+        "Manta illusion keeps base+Manta MS (328.6) without Liquid Courage",
+        Fixed::from_int(325)..=Fixed::from_int(332),
+    ));
+}
+
+#[test]
+fn brewmaster_storm_dispel_magic_dispels_enemy_euls_cyclone() {
+    let (mut s, [brew, foe]) = arena_passive([
+        me().level(18).skills(&[(Ab::PRIMAL_SPLIT, 3)]),
+        lina_at(350).item("item_cyclone"),
+    ]);
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
+    let storm = s.summoned_by_template(brew, "npc_dota_brewmaster_storm_3", 0);
+    let earth = s.summoned_by_template(brew, "npc_dota_brewmaster_earth_3", 0);
+    let fire = s.summoned_by_template(brew, "npc_dota_brewmaster_fire_3", 0);
+    s.unit(earth).at(arena_offset(-200, -180)).hold();
+    s.unit(fire).at(arena_offset(-200, 180)).hold();
+    s.unit(storm).at(arena_east(100)).hold();
+
+    s.hero(foe).use_item_on("item_cyclone", foe).until_cast();
+    s.advance(200.ms());
+    // Positive control: foe is invulnerable in Eul's Cyclone.
+    s.observe(foe).invulnerable.assert_true();
+
+    s.unit(storm)
+        .cast_on(Ab::DISPEL_MAGIC, arena_east(350))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(foe).invulnerable.assert_false();
+}
+
+#[test]
+fn brewmaster_shard_liquid_courage_active_triggers_brewed_up() {
+    let (mut s, [brew, _]) = arena_passive([
+        me().level(20).skills(&[(Ab::DRUNKEN_BRAWLER, 4)]).shard(),
+        lina_at(900),
+    ]);
+    s.advance(200.ms());
+    // Control: sober Earth stance armor at L20 (1 + 57/6 = 10.5 + 9 Earth = 19.5).
+    s.observe(brew).armor.assert_in(Interval::data(
+        "Sober Earth stance armor before Shard Liquid Courage (~19.5)",
+        Fixed::from_ratio(19, 1)..=Fixed::from_ratio(20, 1),
+    ));
+
+    s.hero(brew).cast_on(Ab::LIQUID_COURAGE, brew).until_cast();
+    s.advance(200.ms());
+    // Brewed Up boosts Earth armor 2.5x: 10.5 + 22.5 = 33.0.
+    s.observe(brew).armor.assert_in(Interval::data(
+        "Brewed Up Earth stance armor after Shard Liquid Courage (~33.0)",
+        Fixed::from_ratio(32, 1)..=Fixed::from_ratio(34, 1),
+    ));
+}

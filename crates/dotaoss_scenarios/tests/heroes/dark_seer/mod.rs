@@ -4,6 +4,7 @@
 //! `dotaoss_testkit` and assert exclusively via `observe()` so every scenario exports cleanly to
 //! VScript (`DOTAOSS_EXPORT_VSCRIPT`) and cross-verifies against live Dota 7029.
 
+mod dotaoss_only;
 mod ion_shell;
 mod legacy_non_vscript;
 mod normal_punch_wall;

@@ -2034,5 +2034,176 @@ fn chen_holy_persuasion_chen_death_cancels_recall() {
     s.observe(k).pos.assert_outside(ARENA_WEST, fx(600));
 }
 
+/// Attacking a Penitence-debuffed target grants `modifier_chen_penitence_attack_speed_buff`,
+/// which lingers after stopping attacks on live Dota 7029 (`dotaoss` clears it after 2 ticks).
+#[test]
+#[ignore = "pv3 RED: Penitence attack speed buff drops immediately after stopping attacks instead of lingering: live true at +200ms/+1.2s, dotaoss false"]
+fn chen_penitence_attack_speed_buff_lingers_after_attack() {
+    let (mut s, [c, ally, foe]) = TestServer::arena([
+        me().level(18).learn(Ab::PENITENCE, 4).passive(),
+        Seat::rad(Hero::SVEN).east(180).passive(),
+        pudge_at(320).items([Item::HEART; 2]).passive(),
+    ])
+    .build();
+
+    // Control: Penitence debuff lands on foe and ally's attack connects in both engines.
+    s.hero(c)
+        .cast_on(Ab::PENITENCE, foe)
+        .until_effect(foe, Ef::PENITENCE);
+    s.observe(foe).has_effect(Ef::PENITENCE).assert_true();
+    let m_hit = s.checkpoint();
+    s.hero(ally).attack(foe).until_hit_on(foe);
+    s.hero(ally).stop();
+    s.observe_damage_since(m_hit, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control: ally attack connected on Penitence target",
+            40..=65,
+        ));
+
+    // Subject: attack speed buff lingers on ally after stopping attacks.
+    s.advance(200.ms());
+    s.observe(ally)
+        .has_effect(Ef::PENITENCE_ATTACK_SPEED)
+        .assert_true();
+    s.advance(1.0.s());
+    s.observe(ally)
+        .has_effect(Ef::PENITENCE_ATTACK_SPEED)
+        .assert_true();
+}
+
+/// Self-cast Holy Persuasion recall is NOT cancelled by enemy lane creep damage (only hero damage
+/// cancels recall).
+#[test]
+fn chen_holy_persuasion_recall_not_cancelled_by_lane_creep_damage() {
+    let (mut s, [c, _foe]) = duel(me().level(18).learn(Ab::HOLY_PERSUASION, 4), pudge_at(1400));
+
+    let k = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_east(-150));
+    persuade(&mut s, c, k);
+    s.unit(k).at(arena_east(-1200)).hold();
+    let enemy_creep = s.spawn_demo_melee_creep(c, Team::Dire, arena_east(-1100));
+    s.unit(enemy_creep).hold();
+    s.hero(c).refresh_hero(true, true);
+    s.hero(c).cast_on(Ab::HOLY_PERSUASION, c).until_cast();
+    s.advance(200.ms());
+    s.unit(enemy_creep).attack(k).until_hit_on(k);
+    s.unit(enemy_creep).hold();
+    s.advance(3.2.s());
+    s.observe(k).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "Convert arrives near Chen after taking lane creep hit",
+            fx(0)..=fx(400),
+        ),
+    );
+}
+
+/// Anointed Zealot Martyrdom reflected by Lotus Orb does NOT kill the reflecting enemy hero.
+#[test]
+fn chen_martyrdom_vs_lotus_orb_keeps_reflector_alive() {
+    let (mut s, [c, foe]) = duel(
+        me().level(12).learn(Ab::HOLY_PERSUASION, 4),
+        pudge_at(300).item(Item::LOTUS_ORB).items([Item::HEART; 2]),
+    );
+    let k = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_east(120));
+    persuade(&mut s, c, k);
+    s.unit(k).cast(Ab::ANOINT);
+    s.advance(200.ms());
+
+    s.hero(foe).use_item_on(Item::LOTUS_ORB, foe).until_cast();
+    s.unit(k).cast_on(Ab::MARTYRDOM, foe);
+    s.advance(1.0.s());
+    s.observe(k).alive.assert_false();
+    s.observe(foe).alive.assert_true();
+}
+
+/// Hand of God with Aghanim's Scepter grants Debuff Immunity to Chen's persuaded creeps inside 800u.
+#[test]
+fn chen_hand_of_god_scepter_grants_debuff_immunity_to_persuaded_creeps() {
+    let (mut s, [c, _foe]) = duel(
+        me().level(18)
+            .skills(&[(Ab::HOLY_PERSUASION, 4), (Ab::HAND_OF_GOD, 3)])
+            .scepter(),
+        pudge_at(1600),
+    );
+
+    let k = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_east(200));
+    persuade(&mut s, c, k);
+    s.unit(k).hold();
+    s.hero(c).cast(Ab::HAND_OF_GOD).until_cast();
+    s.advance(300.ms());
+    s.observe(k).debuff_immune.assert_true();
+    s.hero(c).stop();
+    s.advance(850.ms());
+    s.observe(k).debuff_immune.assert_false();
+}
+
+/// Aghanim's Scepter Hand of God Debuff Immunity shelter aura lingers 0.5s after Chen stops
+/// channeling on live Dota 7029 (`dotaoss` drops it after 2 ticks).
+#[test]
+#[ignore = "pv3 RED: Scepter Hand of God Debuff Immunity aura drops immediately on channel stop instead of lingering 0.5s: live true at +250ms, dotaoss false"]
+fn chen_hand_of_god_scepter_shelter_aura_lingers_half_second() {
+    let (mut s, [c, ally, _foe]) = TestServer::arena([
+        me().level(18).learn(Ab::HAND_OF_GOD, 3).scepter().passive(),
+        Seat::rad(Hero::AXE).east(300).passive(),
+        pudge_at(1600).passive(),
+    ])
+    .build();
+
+    // Control 1: ally is debuff-immune while Chen channels Scepter Hand of God.
+    s.hero(c).cast(Ab::HAND_OF_GOD).until_cast();
+    s.advance(300.ms());
+    s.observe(ally).debuff_immune.assert_true();
+
+    // Subject: at +250ms after stopping channel, aura lingers (debuff_immune == true).
+    s.hero(c).stop();
+    s.advance(250.ms());
+    s.observe(ally).debuff_immune.assert_true();
+
+    // Control 2: by +850ms after stopping channel, linger has expired in both engines.
+    s.advance(600.ms());
+    s.observe(ally).debuff_immune.assert_false();
+}
+
+/// Hand of God heals a banished ally (OD Astral Imprisonment) with both initial burst and HoT,
+/// matching an unbanished twin control hero.
+#[test]
+fn chen_hand_of_god_heals_banished_ally_with_burst_and_hot() {
+    let (mut s, [c, ally, ctrl, od]) = TestServer::arena([
+        me().level(18).learn(Ab::HAND_OF_GOD, 3).passive(),
+        Seat::rad(Hero::PUDGE).east(300).level(10).passive(),
+        Seat::rad(Hero::PUDGE).offset(300, 200).level(10).passive(),
+        Seat::dire(Hero::OBSIDIAN_DESTROYER)
+            .east(500)
+            .level(7)
+            .learn(Ab::ASTRAL_IMPRISONMENT, 4)
+            .passive(),
+    ])
+    .build();
+    s.set_hp(ally, 100);
+    s.set_hp(ctrl, 100);
+    s.advance(100.ms());
+    let hp_ban0 = s.observe(ally).hp;
+    let hp_ctrl0 = s.observe(ctrl).hp;
+    s.hero(od)
+        .cast_on(Ab::ASTRAL_IMPRISONMENT, ally)
+        .until_cast();
+    s.advance(300.ms());
+    s.hero(c).cast(Ab::HAND_OF_GOD).until_cast();
+    s.advance(500.ms());
+    (s.observe(ctrl).hp - hp_ctrl0.clone())
+        .assert_in(Interval::data("ctrl +0.5s (400 burst + HoT)", 410..=430));
+    (s.observe(ally).hp - hp_ban0.clone()).assert_in(Interval::data(
+        "banished +0.5s (400 burst + HoT)",
+        410..=430,
+    ));
+    s.advance(1.0.s());
+    (s.observe(ctrl).hp - hp_ctrl0.clone()).assert_in(Interval::data("ctrl +1.5s", 455..=478));
+    (s.observe(ally).hp - hp_ban0.clone()).assert_in(Interval::data("banished +1.5s", 455..=478));
+    s.advance(1.0.s());
+    (s.observe(ctrl).hp - hp_ctrl0).assert_in(Interval::data("ctrl +2.5s", 498..=522));
+    (s.observe(ally).hp - hp_ban0).assert_in(Interval::data("banished +2.5s", 498..=522));
+}
+
 mod dotaoss_only;
 mod legacy_non_vscript;

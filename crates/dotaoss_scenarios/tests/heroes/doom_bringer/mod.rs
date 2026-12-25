@@ -1184,3 +1184,117 @@ fn scepter_doom_lets_go_of_an_enemy_who_leaves_its_reach() {
     s.observe(foe).has_effect(Ef::DOOM).assert_true();
     s.observe(near).has_effect(Ef::DOOM).assert_false();
 }
+
+#[test]
+fn devour_can_consume_enemy_player_summon_eidolon() {
+    let (mut s, [doom, enigma]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(7)
+            .learn(Ab::DEVOUR, 4),
+        Seat::dire(HeroId::ENIGMA)
+            .east(300)
+            .level(7)
+            .learn(Ab::DEMONIC_CONVERSION, 2),
+    ])
+    .passive()
+    .build();
+
+    // Positive control: Doom Devours a normal Dire melee lane creep -> Devour buff appears.
+    let creep = s.spawn_demo_melee_creep(doom, dotaoss_proto::Team::Dire, arena_east(150));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+    s.hero(doom).cast_on(Ab::DEVOUR, creep).until_cast();
+    s.observe(creep).alive.assert_false();
+    s.observe(doom).has_effect(Ef::DEVOUR).assert_true();
+
+    // Test: Enigma summons R2 Eidolons (`npc_dota_eidolon`); Doom Devours an enemy Eidolon!
+    s.hero(doom).refresh_hero(true, true);
+    s.hero(enigma)
+        .cast_on(Ab::DEMONIC_CONVERSION, arena_east(220))
+        .until_cast();
+    s.advance(200.ms());
+    let eidolon = s.summoned(enigma, Ab::DEMONIC_CONVERSION, "npc_dota_eidolon", 0);
+    s.unit(eidolon).at(arena_east(150)).hold();
+    s.advance(100.ms());
+    s.hero(doom).cast_on(Ab::DEVOUR, eidolon).until_cast();
+    s.advance(100.ms());
+    s.observe(eidolon).alive.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Infernal Blade burn duration is shortened by status resistance (live act modifier_doom_bringer_infernal_blade_burn=true at 3.55s on S&Y Sven, full 4.00s; dotaoss SOFT false at 3.55s)"]
+fn infernal_blade_status_resistance_and_aether_lens_range() {
+    let (mut s, [doom, bare_sven, sy_sven]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(15)
+            .learn(Ab::INFERNAL_BLADE, 4)
+            .item(ItemId::AETHER_LENS),
+        Seat::dire(HeroId::SVEN).east(150).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .east(150)
+            .offset(0, 120)
+            .items([ItemId::HEART, ItemId::SANGE_AND_YASHA]),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+
+    // 1. Control: Infernal Blade burn on bare Sven lasts 4.0s (still active at 3.5s).
+    s.hero(doom)
+        .cast_on(Ab::INFERNAL_BLADE, bare_sven)
+        .until_cast();
+    s.hero(doom).hold();
+    s.advance(3.5.s());
+    s.observe(bare_sven)
+        .has_effect(Ef::INFERNAL_BLADE_BURN)
+        .assert_true();
+
+    // 2. On Sven with Sange & Yasha (16% SR): live Dota 7029 keeps Infernal Blade burn active for
+    //    the full 4.0s (still active at 3.55s, gone by 4.35s); dotaoss shortens it to 3.36s!
+    s.hero(doom).refresh_hero(true, true);
+    s.hero(doom)
+        .cast_on(Ab::INFERNAL_BLADE, sy_sven)
+        .until_cast();
+    s.hero(doom).hold();
+    s.advance(3.55.s());
+    s.observe(sy_sven)
+        .has_effect(Ef::INFERNAL_BLADE_BURN)
+        .assert_true();
+    s.advance(800.ms());
+    s.observe(sy_sven)
+        .has_effect(Ef::INFERNAL_BLADE_BURN)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: L25L permanent Scorched Earth stays active after death and respawn (live act modifier_doom_bringer_scorched_earth_effect=false after respawn; dotaoss SOFT true)"]
+fn scorched_earth_l25l_turns_off_after_death_and_respawn() {
+    let (mut s, [doom, lion]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(25)
+            .learn(Ab::SCORCHED_EARTH, 4),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .level(18)
+            .learn(Ab::FINGER_OF_DEATH, 3),
+    ])
+    .passive()
+    .build();
+
+    // Learn L25L permanent Scorched Earth after spawn -> auto-activates cleanly in both engines.
+    s.hero(doom).talent(TalentSlot::of::<6>());
+    s.advance(200.ms());
+    s.observe(doom).has_effect(Ef::SCORCHED_EARTH).assert_true();
+
+    // On death and respawn, live Dota 7029 leaves L25L Scorched Earth inactive until recast!
+    s.hero(doom).set_vitals(Some(10), None);
+    s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, doom).until_cast();
+    s.wait_death(doom);
+    s.advance(200.ms());
+    s.hero(doom).respawn();
+    s.advance(300.ms());
+    s.observe(doom).alive.assert_true();
+    s.observe(doom)
+        .has_effect(Ef::SCORCHED_EARTH)
+        .assert_false();
+}

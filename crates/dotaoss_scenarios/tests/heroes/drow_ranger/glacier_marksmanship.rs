@@ -352,3 +352,34 @@ fn glacier_push_does_not_break_a_teleport() {
         .pos
         .assert_outside(arena_east(375), fx(5000));
 }
+
+#[test]
+fn glacier_grants_attack_range_bonus_to_allied_ranged_hero() {
+    let (mut s, [drow, sniper, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER).level(15).shard(),
+        Seat::rad(HeroId::SNIPER).offset(0, 60).level(10),
+        Seat::dire(HeroId::AXE)
+            .offset(720, 60)
+            .level(10)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Sniper base attack range is 550; on Glacier (+200 = 750) he attacks Axe at 720u without walking.
+    s.hero(drow).cast(Ab::GLACIER).until_cast();
+    s.advance(300.ms());
+    let m = s.checkpoint();
+    s.hero(sniper).attack(foe).until_hit_on(foe);
+    s.observe(sniper).pos.assert_within(
+        dotaoss_testkit::arena_offset(0, 60),
+        Interval::data(
+            "Sniper on Glacier hits 720u target without walking",
+            fx(0)..=fx(20),
+        ),
+    );
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data("Sniper hit from Glacier", 55..=80));
+}
