@@ -213,9 +213,9 @@ class CompiledProgramTests(unittest.TestCase):
     def test_an_injected_panic_fails_with_the_calls_and_the_lines_that_lead_to_it(self):
         code, output = self.audit("panicking")
         self.assertEqual(code, 1, output)
-        self.assertIn("audit_checksum -> scratch::weigh -> core::panicking::panic\n", output)
+        self.assertRegex(output, r"audit_checksum -> scratch::weigh -> core::panicking::panic(?:_default_msg)?\n")
         self.assertRegex(output, r"\n    scratch::weigh: called at \S+/panicking/main\.rs:10\n")
-        self.assertRegex(output, r"\n    core::panicking::panic: called at \S+/panicking/main\.rs:4\n")
+        self.assertRegex(output, r"\n    core::panicking::panic(?:_default_msg)?: called at \S+/panicking/main\.rs:4\n")
         self.assertNotIn("audit_share", output)
 
     def listed(self, function: str, calls: int = 1, reason: str = "The caller gives a function that adds.") -> str:

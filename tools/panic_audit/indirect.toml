@@ -16,7 +16,7 @@ reason = """
 A command that the writer is no longer there to take, or has no room for, is dropped; an idle request in it wakes its reader,
 as above."""
 
-[audited."<alloc::sync::Arc<tokio::sync::oneshot::Inner<()>>>::drop_slow"]
+[audited."<alloc::rcs::arc::Arc<tokio::sync::oneshot::Inner<()>>>::drop_slow"]
 calls = 2
 reason = """
 The last end of an idle request drops the two wakers that wait on it: tokio's, of tokio's tasks."""
@@ -31,7 +31,7 @@ calls = 1
 reason = """
 Sending the answer to a probe wakes the writer: tokio's waker of tokio's task."""
 
-[audited."<alloc::sync::Arc<dotaoss_wire::server::conn::HelloWindow>>::drop_slow"]
+[audited."<alloc::rcs::arc::Arc<dotaoss_wire::server::conn::HelloWindow>>::drop_slow"]
 calls = 2
 reason = """
 The admission deadline of a connection that ends is cancelled, through the functions tokio made for its task: they schedule
@@ -58,7 +58,7 @@ calls = 2
 reason = """
 The log's subscriber is asked whether it takes the line of `log_unknown_standing`. It sees the line's name and level only."""
 
-[assumed."<alloc::sync::Arc<dyn tracing_core::subscriber::Subscriber + core::marker::Send + core::marker::Sync>>::drop_slow"]
+[assumed."<alloc::rcs::arc::Arc<dyn tracing_core::subscriber::Subscriber + core::marker::Send + core::marker::Sync>>::drop_slow"]
 calls = 1
 reason = """
 A subscriber that ends while it is asked is dropped. The server installs one, for as long as it runs."""
