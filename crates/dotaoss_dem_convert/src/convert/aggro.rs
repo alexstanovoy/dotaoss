@@ -226,10 +226,12 @@ impl AggroTracker {
                 self.see_windup(tick, view, unit);
             }
         }
+        let provoking: Vec<&UnitView> =
+            view.units.iter().filter(|unit| may_provoke(unit)).collect();
         let told = view
             .units
             .iter()
-            .filter_map(|unit| self.told(tick, view, unit))
+            .filter_map(|unit| self.told(tick, view, unit, &provoking))
             .collect();
         self.stood.clear();
         for unit in &view.units {
@@ -314,12 +316,18 @@ impl AggroTracker {
         }
     }
 
-    /// What there is to tell of `unit`, if anything.
-    fn told(&self, tick: u32, view: &WorldView, unit: &UnitView) -> Option<AggroView> {
+    /// What there is to tell of `unit`, if anything, among the units that [`may_provoke`].
+    fn told(
+        &self,
+        tick: u32,
+        view: &WorldView,
+        unit: &UnitView,
+        provoking: &[&UnitView],
+    ) -> Option<AggroView> {
         let fight = self.fights.get(&unit.id);
         let hero = unit.kind == UnitKind::Hero;
         let prey = fight.and_then(|fight| view.unit(fight.target));
-        let aggressive = hero && view.units.iter().any(|other| provokes(unit, other));
+        let aggressive = hero && provoking.iter().any(|other| provokes(unit, other));
         let chasing = hero
             && prey.is_some_and(|prey| hostile(unit, prey) && weak_hero(prey))
             && self.walks(unit);
@@ -419,14 +427,19 @@ fn in_reach(unit: &UnitView, other: &UnitView) -> bool {
     unit.pos.within(other.pos, reach)
 }
 
-/// Whether a hero carries itself aggressively for `other`, as the live server has it.
-fn provokes(hero: &UnitView, other: &UnitView) -> bool {
+/// Whether a hero may carry itself aggressively for `other`.
+fn may_provoke(other: &UnitView) -> bool {
     const SPARED: u32 = StatusFlags::INVULNERABLE | StatusFlags::UNTARGETABLE;
-    let margin = rules::units(rules::AGGRESSIVE_STANCE_MARGIN);
-    hostile(hero, other)
+    other.hp > 0
         && other.team != Team::Neutral
         && !kind_def(other.kind).structure
         && other.statuses.bits & SPARED == 0
+}
+
+/// Whether a hero does so for one that [`may_provoke`] it, as the live server has it.
+fn provokes(hero: &UnitView, other: &UnitView) -> bool {
+    let margin = rules::units(rules::AGGRESSIVE_STANCE_MARGIN);
+    hostile(hero, other)
         && hero
             .pos
             .within(other.pos, hero.attack_range + margin + other.bound)

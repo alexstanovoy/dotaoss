@@ -1180,7 +1180,7 @@ impl ModifierTracker {
         let mut mapped = 0u64;
         let mut unmapped = 0u64;
         // Deduplicate & sort deterministically by (EffectId, mod_index, serial_num).
-        let mut ordered: BTreeMap<(u16, i32, i32), (Option<i32>, EffectView)> = BTreeMap::new();
+        let mut ordered = NamedEffects::new();
 
         for m in self.for_entity(parent_index, parent_handle) {
             if !m.holds(now_secs) {
@@ -1282,7 +1282,7 @@ impl ModifierTracker {
             }
         }
 
-        let mut out = one_of_each_held_in_parts(ordered.into_values().collect());
+        let mut out = one_of_each_held_in_parts(ordered);
         out.truncate(MAX_EFFECTS_PER_UNIT);
 
         // Ensure illusion bodies always carry `EffectId::ILLUSION` (even if the real modifier was
@@ -2085,11 +2085,20 @@ pub(crate) fn is_borne_by_its_giver(debuff: EffectId) -> bool {
     )
 }
 
+/// The effects a unit shows, each beside the name of the modifier it comes from, in the order of
+/// their ids, their places and their serial numbers.
+type NamedEffects = BTreeMap<(u16, i32, i32), (Option<i32>, EffectView)>;
+
 /// Dota holds some effects in parts, each a modifier of its own name: the effect and a counter of
 /// it, say, or its armor and its speed. DotaOSS lays one, so the parts of an effect that its own
 /// rule of stacking keeps to one become one, with the most stacks any of them tells and the time of
 /// the last to go. An effect that is one modifier in Dota too is left as it is, however many lie.
-fn one_of_each_held_in_parts(effects: Vec<(Option<i32>, EffectView)>) -> Vec<EffectView> {
+fn one_of_each_held_in_parts(effects: NamedEffects) -> Vec<EffectView> {
+    let ids = effects.keys().map(|&(id, ..)| id);
+    if ids.clone().zip(ids.skip(1)).all(|(one, next)| one != next) {
+        return effects.into_values().map(|(_, effect)| effect).collect();
+    }
+    let effects: Vec<_> = effects.into_values().collect();
     let in_parts = |id: EffectId| {
         let mut parts = effects.iter().filter(|(_, effect)| effect.id == id);
         let first = parts.next().map(|(name, _)| name);

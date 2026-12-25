@@ -174,10 +174,10 @@ impl CombatUnits {
         }
         self.latest = self.latest.max(tick);
         let (map, name) = (&mut self.sides[side], kind_of(name));
-        if !map.contains_key(name) {
-            map.insert(name.into(), Vec::new());
-        }
-        let seen = map.get_mut(name).expect("inserted above");
+        let seen = match map.get_mut(name) {
+            Some(seen) => seen,
+            None => map.entry(name.into()).or_default(),
+        };
         let held = seen.iter_mut().find(|held| held.unit.id == unit.id);
         let previous = held.as_deref().and_then(|held| {
             let before = held.sighting?;

@@ -351,33 +351,30 @@ impl Converter {
             .filter(|e| e.is_active())
             .filter(|entity| {
                 let class_id = entity.class_id();
-                let layout = self
-                    .layouts
-                    .entry(class_id)
-                    .or_insert_with(|| UnitClassLayout::resolve(env.entities, class_id));
-                layout.class_name == "CDOTA_BaseNPC"
-                    || !matches!(layout.kind, ClassKind::Ignore | ClassKind::PlayerController)
+                if let Some(layout) = self.layouts.get(&class_id) {
+                    return layout.is_in_play();
+                }
+                let layout = UnitClassLayout::resolve(env.entities, class_id);
+                self.layouts.entry(class_id).or_insert(layout).is_in_play()
             })
             .collect();
 
         // First pass: map source entity index -> stable EntityId + team for all live units so
         // modifier casters, projectiles, and visibility lookups are 100% consistent.
-        let mut live_unit_ids: FxHashMap<u32, EntityId> = FxHashMap::default();
-        let mut handle_to_team: FxHashMap<u32, Team> = FxHashMap::default();
-        let mut alive_reveal_handles: FxHashSet<u32> = FxHashSet::default();
-        let mut handle_to_eid: FxHashMap<u32, EntityId> = FxHashMap::default();
+        let most = active_entities.len();
+        let mut live_unit_ids: FxHashMap<u32, EntityId> =
+            FxHashMap::with_capacity_and_hasher(most, FxBuildHasher);
+        let mut handle_to_team: FxHashMap<u32, Team> =
+            FxHashMap::with_capacity_and_hasher(most, FxBuildHasher);
+        let mut alive_reveal_handles: FxHashSet<u32> =
+            FxHashSet::with_capacity_and_hasher(most, FxBuildHasher);
+        let mut handle_to_eid: FxHashMap<u32, EntityId> =
+            FxHashMap::with_capacity_and_hasher(most, FxBuildHasher);
         let mut illusion_origins = FxHashMap::default();
         let mut sight_markers = Vec::new();
         for &ent in &active_entities {
             let idx = ent.index();
-            let (
-                layout_kind,
-                team_path,
-                life_state_path,
-                name_idx,
-                unit_name_st_idx,
-                is_thinker_base,
-            ) = {
+            let (layout_kind, team_path, life_state_path, name_idx, unit_name_st_idx, is_thinker) = {
                 let Some(layout) = self.layouts.get(&ent.class_id()) else {
                     continue;
                 };
@@ -387,10 +384,10 @@ impl Converter {
                     layout.life_state,
                     layout.name_idx,
                     layout.unit_name_st_idx,
-                    layout.class_name == "CDOTA_BaseNPC",
+                    layout.is_thinker,
                 )
             };
-            if is_thinker_base {
+            if is_thinker {
                 // Thinker entities (`CDOTA_BaseNPC`) carry caster/aura team for true-sight
                 // reveals (Dust, Zeus Cloud, Lightning Bolt) and ground zones.
                 if let Some(team) = read_i32(ent, team_path.as_ref()).and_then(team_from_dota) {
@@ -738,7 +735,7 @@ impl Converter {
                     true,
                     died_at,
                     mod_flags,
-                    &layout.abilities,
+                    layout.ability_places(ent),
                     &layout.items,
                     env.entities,
                     env.tables,
@@ -838,7 +835,7 @@ impl Converter {
                 let ckit = read_courier_kit(
                     ent,
                     seat.slot,
-                    &layout.abilities,
+                    layout.ability_places(ent),
                     &layout.items,
                     env.entities,
                     env.tables,
@@ -1326,7 +1323,7 @@ impl Converter {
                 true,
                 None,
                 mod_flags,
-                &layout.abilities,
+                layout.ability_places(ent),
                 &layout.items,
                 env.entities,
                 env.tables,
@@ -1422,7 +1419,7 @@ impl Converter {
                 false,
                 None,
                 mod_flags,
-                &layout.abilities,
+                layout.ability_places(ent),
                 &layout.items,
                 env.entities,
                 env.tables,
@@ -1491,7 +1488,7 @@ impl Converter {
             let ckit = read_courier_kit(
                 ent,
                 slot,
-                &layout.abilities,
+                layout.ability_places(ent),
                 &layout.items,
                 env.entities,
                 env.tables,
@@ -1542,8 +1539,12 @@ impl Converter {
         ) {
             let ukit = self.resting_kits.get(handle).cloned().unwrap_or_else(|| {
                 let held = |path: &FieldPath| ent.handle_at(path).filter(|held| held.is_valid());
-                let held: Vec<Handle> =
-                    layout.abilities.iter().flatten().filter_map(held).collect();
+                let held: Vec<Handle> = layout
+                    .ability_places(ent)
+                    .iter()
+                    .flatten()
+                    .filter_map(held)
+                    .collect();
                 let kit = read_controllable_unit_kit(
                     ent,
                     owner_opt,
@@ -1897,7 +1898,7 @@ impl Converter {
                 })
                 .map(|modifier| modifier.serial_num);
             let slam = layout
-                .abilities
+                .ability_places(ent)
                 .iter()
                 .flatten()
                 .filter_map(|path| ent.handle_at(path))
@@ -1928,7 +1929,7 @@ impl Converter {
                 .filter(|modifier| modifier.holds(now_secs))
                 .filter_map(|modifier| modifier.ability_handle.map(Handle::from_raw));
             for handle in layout
-                .abilities
+                .ability_places(ent)
                 .iter()
                 .flatten()
                 .filter_map(|path| ent.handle_at(path))
@@ -2087,17 +2088,17 @@ impl Converter {
         let ability_layout_epoch = if abilities.is_empty() {
             0
         } else {
-            let ids: Vec<AbilityId> = abilities.iter().map(|a| a.id).collect();
+            let ids = abilities.iter().map(|ability| ability.id);
             match self.prev_ability_layout.get_mut(&idx) {
                 Some((prev_ids, epoch)) => {
-                    if *prev_ids != ids {
-                        *prev_ids = ids;
+                    if !prev_ids.iter().copied().eq(ids.clone()) {
+                        *prev_ids = ids.collect();
                         *epoch = epoch.saturating_add(1);
                     }
                     *epoch
                 }
                 None => {
-                    self.prev_ability_layout.insert(idx, (ids, 0));
+                    self.prev_ability_layout.insert(idx, (ids.collect(), 0));
                     0
                 }
             }

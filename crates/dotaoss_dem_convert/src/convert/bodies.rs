@@ -4,25 +4,35 @@
 use dotaoss_proto::{EntityId, EventKind, Inflictor, UnitKind, UnitView, WorldView};
 use rustc_hash::FxHashSet;
 
-/// The bodies that bear the name of the hero `named`, illusions aside, when there are several.
-pub(crate) fn bodies_of(view: &WorldView, named: EntityId) -> Vec<&UnitView> {
-    let Some(hero) = view.unit(named).filter(|unit| unit.kind == UnitKind::Hero) else {
-        return Vec::new();
-    };
-    let mut bodies: Vec<&UnitView> = view
+/// The units that bear the name of `named` and may each have done what it is told to, when there
+/// are several: the bodies of a hero, illusions aside, or creeps of one kind.
+fn namesakes(view: &WorldView, named: EntityId) -> impl Iterator<Item = &UnitView> {
+    let named = view.unit(named);
+    let alike = view
         .units
         .iter()
-        .filter(|unit| {
-            unit.kind == UnitKind::Hero
-                && unit.hero == hero.hero
-                && unit.team == hero.team
-                && !unit.is_illusion
-        })
-        .collect();
-    if bodies.len() < 2 {
-        bodies.clear();
-    }
-    bodies
+        .filter(move |unit| named.is_some_and(|named| shares_its_name(named, unit)));
+    let several = alike.clone().nth(1).is_some();
+    alike.filter(move |_| several)
+}
+
+/// The bodies that bear the name of the hero `named`, illusions aside, when there are several.
+pub(crate) fn bodies_of(view: &WorldView, named: EntityId) -> impl Iterator<Item = &UnitView> {
+    let of_a_hero = view
+        .unit(named)
+        .is_some_and(|unit| unit.kind == UnitKind::Hero);
+    namesakes(view, named).filter(move |_| of_a_hero)
+}
+
+fn shares_its_name(named: &UnitView, other: &UnitView) -> bool {
+    other.kind == named.kind
+        && other.team == named.team
+        && if named.kind == UnitKind::Hero {
+            other.hero == named.hero && !other.is_illusion
+        } else {
+            // A unit with no template has no name to share but that of its kind.
+            other.template == named.template
+        }
 }
 
 /// Gives each melee blow told as a hero's to the body that struck at its tick: of `strikers`,
@@ -45,7 +55,6 @@ pub(super) fn name_who_struck(
         };
         let struck_at = view.unit(*target).map(|unit| unit.pos);
         let striker = bodies_of(view, *source)
-            .into_iter()
             .filter(|body| strikers.contains(&body.id) && !spent.contains(&body.id))
             .min_by_key(|body| {
                 let gap = struck_at.map_or(0, |at| super::dist_sq_vec2(body.pos, at));
@@ -56,19 +65,6 @@ pub(super) fn name_who_struck(
             *source = striker.id;
         }
     }
-}
-
-/// The units that bear the name of `named` and may each have cast what it is told to: a hero's
-/// bodies, or creeps of one kind.
-fn namesakes(view: &WorldView, named: EntityId) -> Vec<&UnitView> {
-    let Some(unit) = view.unit(named).filter(|unit| unit.kind != UnitKind::Hero) else {
-        return bodies_of(view, named);
-    };
-    // A unit with no template has no name to share but that of its kind.
-    let like = |other: &&UnitView| {
-        other.team == unit.team && other.template == unit.template && other.kind == unit.kind
-    };
-    view.units.iter().filter(like).collect()
 }
 
 /// Gives each cast to the one of its caster's name whose ability or item has just begun to cool
@@ -88,7 +84,6 @@ pub(super) fn name_who_cast(view: &WorldView, events: &mut [EventKind]) {
             _ => continue,
         };
         let cast = namesakes(view, *caster)
-            .into_iter()
             .filter(|body| !spent.contains(&(body.id, with)))
             .filter_map(|body| Some((cooling(body, with)?, body.id)))
             .max_by_key(|&(left, id)| (left, std::cmp::Reverse(id)));

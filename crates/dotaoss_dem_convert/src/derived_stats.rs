@@ -37,6 +37,10 @@ pub(crate) fn carried_stats(
             .flatten()
             .filter(|item| item.mute_left.is_zero())
     };
+    // Most units of a match are creeps, which carry nothing.
+    if neutral.is_none() && active_items().next().is_none() {
+        return (dotaoss_core::Carried::default(), false, Fixed::ZERO);
+    }
     let has_active_gem =
         !is_illusion && active_items().any(|item| item.id == ItemId::GEM_OF_TRUE_SIGHT);
     let carried = active_items()

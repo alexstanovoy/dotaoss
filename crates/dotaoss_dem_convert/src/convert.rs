@@ -43,7 +43,7 @@ use dotaoss_proto::{
 };
 use dotaoss_replay::limits::DEFAULT_REPLAY_MAX_BYTES;
 use dotaoss_replay::writer::{ReplayBuffers, ReplayWriteStats, ReplayWriter};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use crate::catalogue::catalogue;
 use crate::chat::{SaidLine, Says, nearest_lane};
@@ -641,6 +641,8 @@ fn is_combat_log_kind(kind: u32) -> bool {
 struct UnitClassLayout {
     class_name: String,
     kind: ClassKind,
+    /// Whether its entities stand for spells at work, which carry auras and see for a side.
+    is_thinker: bool,
     pos: PosPaths,
     name_idx: Option<FieldPath>,
     unit_name_st_idx: Option<FieldPath>,
@@ -686,6 +688,7 @@ struct UnitClassLayout {
     attack_cap: Option<FieldPath>,
     respawn_time: Option<FieldPath>,
     abilities: Vec<Option<FieldPath>>,
+    abilities_length: Option<FieldPath>,
     items: Vec<Option<FieldPath>>,
     rune_type: Option<FieldPath>,
     phys_item_handle: Option<FieldPath>,
@@ -729,6 +732,19 @@ enum ClassKind {
 }
 
 impl UnitClassLayout {
+    /// Whether an entity of the class may have a part in a view.
+    fn is_in_play(&self) -> bool {
+        self.is_thinker || !matches!(self.kind, ClassKind::Ignore | ClassKind::PlayerController)
+    }
+
+    /// The places of the abilities a unit has: of all there may be, as many as it tells.
+    fn ability_places(&self, unit: &Entity) -> &[Option<FieldPath>] {
+        let all = &self.abilities;
+        let told =
+            read_u32(unit, self.abilities_length.as_ref()).and_then(|n| usize::try_from(n).ok());
+        &all[..told.map_or(all.len(), |length| length.min(all.len()))]
+    }
+
     fn resolve(entities: &Entities, class_id: u32) -> Self {
         let class_name = entities
             .classes()
@@ -763,9 +779,9 @@ impl UnitClassLayout {
                 | ClassKind::Additive
                 | ClassKind::PointVision
         );
-        let is_thinker_base = class_name == "CDOTA_BaseNPC";
+        let is_thinker = class_name == "CDOTA_BaseNPC";
         let needs_pos = needs_unit
-            || is_thinker_base
+            || is_thinker
             || matches!(
                 kind,
                 ClassKind::GroundItem | ClassKind::Rune | ClassKind::TempTree
@@ -877,7 +893,7 @@ impl UnitClassLayout {
             arr[1] = team;
             arr[29] = player_owner;
             arr
-        } else if is_thinker_base {
+        } else if is_thinker {
             let [team] = paths(entities, class_id, ["m_iTeamNum"]);
             let mut arr = [None; 36];
             arr[1] = team;
@@ -938,6 +954,7 @@ impl UnitClassLayout {
         } else {
             Vec::new()
         };
+        let abilities_length = entities.path(class_id, "m_vecAbilities").ok();
         let items = if matches!(
             kind,
             ClassKind::Hero(_)
@@ -954,6 +971,7 @@ impl UnitClassLayout {
         Self {
             class_name,
             kind,
+            is_thinker,
             pos,
             name_idx,
             unit_name_st_idx,
@@ -1001,6 +1019,7 @@ impl UnitClassLayout {
             attack_cap,
             respawn_time,
             abilities,
+            abilities_length,
             items,
             rune_type,
             phys_item_handle,
@@ -1448,9 +1467,9 @@ impl QuickbuyPaths {
         }
     }
 
-    fn read(&self, team_data: &Entity) -> Vec<QuickbuyItem> {
+    fn read(&self, team_data: &Entity) -> impl Iterator<Item = QuickbuyItem> {
         let length = read_u32(team_data, self.length.as_ref()).unwrap_or(0) as usize;
-        let item_at = |path: &Option<FieldPath>| {
+        let item_at = move |path: &Option<FieldPath>| {
             read_ability_id(team_data, path.as_ref())
                 .and_then(|valve_id| catalogue().item_by_valve_id(valve_id))
         };
@@ -1458,14 +1477,13 @@ impl QuickbuyPaths {
             .iter()
             .zip(&self.built_into)
             .take(length)
-            .filter_map(|(item, built_into)| {
+            .filter_map(move |(item, built_into)| {
                 let item = item_at(item)?;
                 Some(QuickbuyItem {
                     item,
                     part_of: item_at(built_into).filter(|&whole| whole != item),
                 })
             })
-            .collect()
     }
 }
 
@@ -4835,23 +4853,24 @@ impl Converter {
     /// The quickbuy of every seat that changed it since the last tick.
     fn changed_quickbuys(&mut self, entities: &Entities) -> Vec<(SlotId, Vec<QuickbuyItem>)> {
         let mut changed = Vec::new();
+        let standing =
+            |paths: &TeamDataPaths| paths.handle.and_then(|handle| entities.by_handle(handle));
+        let (radiant, dire) = (standing(&self.radiant_data), standing(&self.dire_data));
         for seat in &self.active_seats {
-            let paths = match seat.team {
-                Team::Radiant => &self.radiant_data,
-                Team::Dire => &self.dire_data,
+            let (paths, team_data) = match seat.team {
+                Team::Radiant => (&self.radiant_data, radiant),
+                Team::Dire => (&self.dire_data, dire),
                 Team::Neutral | Team::Demo => continue,
             };
-            let Some(team_data) = paths.handle.and_then(|handle| entities.by_handle(handle)) else {
+            let (Some(team_data), Some(quickbuy)) =
+                (team_data, paths.quickbuys.get(seat.team_slot))
+            else {
                 continue;
             };
-            let Some(quickbuy) = paths.quickbuys.get(seat.team_slot) else {
-                continue;
-            };
-            let items = quickbuy.read(team_data);
             let before = self.prev_quickbuys.entry(seat.slot).or_default();
-            if *before != items {
-                before.clone_from(&items);
-                changed.push((seat.slot, items));
+            if !quickbuy.read(team_data).eq(before.iter().copied()) {
+                *before = quickbuy.read(team_data).collect();
+                changed.push((seat.slot, before.clone()));
             }
         }
         changed
@@ -5958,7 +5977,9 @@ fn holder_of(
 ) -> Option<Handle> {
     let holds = |unit: &&Entity| {
         let layout = layouts.get(&unit.class_id());
-        let mut book = layout.into_iter().flat_map(|layout| &layout.abilities);
+        let mut book = layout
+            .into_iter()
+            .flat_map(|layout| layout.ability_places(unit));
         book.any(|path| {
             path.as_ref()
                 .is_some_and(|path| unit.handle_at(path) == Some(ability))

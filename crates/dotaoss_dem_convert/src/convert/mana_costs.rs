@@ -167,6 +167,10 @@ impl ManaCosts {
         }
         let nobody = Payer::default();
         for unit in &mut view.units {
+            if unit.hero.is_none() {
+                settle_unit(unit, &nobody);
+                continue;
+            }
             let seat = seat_of(&view.players, unit);
             let payer = seat.and_then(|seat| self.payers.get_mut(&seat.slot));
             if let Some(payer) = payer {
@@ -212,7 +216,21 @@ fn seat_of<'a>(players: &'a [PlayerView], unit: &UnitView) -> Option<&'a PlayerV
         .or_else(|| players.iter().find(plays))
 }
 
+/// Whether anything a unit has may cost it mana. Most of what stands on the map has nothing.
+fn may_pay(unit: &UnitView) -> bool {
+    let mut abilities = unit.abilities.iter().chain(&unit.hidden_abilities);
+    let mut items = unit.items.iter().flatten().chain(&unit.town_portal);
+    abilities.any(|held| held.level == Some(0) || held.mana_cost.is_some_and(|told| told > 0))
+        || items.any(|item| item.mana_cost > 0)
+        || unit
+            .neutral
+            .is_some_and(|neutral| neutral.mana_cost.is_some())
+}
+
 fn settle_unit(unit: &mut UnitView, payer: &Payer) {
+    if !may_pay(unit) {
+        return;
+    }
     let rate = rate_of(unit);
     let songs = effect_stacks(unit, EffectId::LARGO_GROOVIN);
     let mana = (unit.mana, unit.max_mana);

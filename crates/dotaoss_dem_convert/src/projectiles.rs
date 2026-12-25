@@ -705,10 +705,8 @@ impl ProjectileTracker {
                 _ => continue,
             };
             let at = missile_at(view, shooter, struck).or_else(|| {
-                let bodies = crate::convert::bodies::bodies_of(view, shooter?);
-                bodies
-                    .iter()
-                    .find_map(|body| missile_at(view, Some(body.id), struck))
+                let mut bodies = crate::convert::bodies::bodies_of(view, shooter?);
+                bodies.find_map(|body| missile_at(view, Some(body.id), struck))
             });
             let Some(at) = at else {
                 // Whom it killed is in the view no longer, and it was told to expire with that one.
