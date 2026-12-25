@@ -292,8 +292,23 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
         unit.hidden_abilities
             .push(held_for_good(AbilityId::TWIN_GATE_WARP, false));
     }
+    if unit.summoned_by == by(AbilityId::SUMMON_FAMILIARS) {
+        // They wear what Visage's cloak lends them, and not the cloak.
+        let cloak = EffectId::from_key("modifier_visage_gravekeepers_cloak");
+        unit.effects.retain(|worn| Some(worn.id) != cloak);
+    }
     if is_a_thing(def) {
         unit.statuses.bits &= !STATES_BY_NATURE;
+        // Dota roots for good what stands where it was put, and shows a Plague Ward by that alone.
+        let shows_as = EffectId::from_key("modifier_venomancer_plague_ward")
+            .filter(|_| unit.summoned_by == by(AbilityId::PLAGUE_WARD));
+        unit.effects.retain_mut(|worn| {
+            if worn.id != EffectId::ROOTED || worn.ticks_left.is_some() {
+                return true;
+            }
+            worn.id = shows_as.unwrap_or(worn.id);
+            shows_as.is_some()
+        });
         if unit.summoned_by == by(AbilityId::PLAGUE_WARD) {
             unit.statuses.bits |= StatusFlags::MAGIC_IMMUNE | StatusFlags::DEBUFF_IMMUNE;
         }
@@ -439,19 +454,39 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_wards_time_is_of_the_item_it_was_planted_with() {
-        let mut ward = networked(UnitKind::Ward);
-        ward.summoned_by = Some(Inflictor::Item(ItemId::OBSERVER_WARD));
-        ward.effects = vec![EffectView {
-            id: EffectId::TIMED_LIFE,
+    fn worn(id: EffectId) -> EffectView {
+        EffectView {
+            id,
             ticks_left: None,
             ticks_total: None,
             stacks: None,
             caster: None,
             inflictor: None,
             effective_controls: 0,
-        }];
+        }
+    }
+
+    #[test]
+    fn what_roots_a_ward_for_good_is_no_effect_but_shows_a_plague_ward() {
+        let shown = |key| {
+            let mut ward = networked(UnitKind::WardCombat);
+            ward.effects = vec![worn(EffectId::ROOTED)];
+            settle(&mut ward, body(key, UnitKind::WardCombat, Team::Radiant));
+            let effects: Vec<_> = ward.effects.iter().map(|worn| worn.id.key()).collect();
+            effects
+        };
+        assert_eq!(shown("npc_dota_tinker_turret1"), []);
+        assert_eq!(
+            shown("npc_dota_venomancer_plague_ward"),
+            [Some("modifier_venomancer_plague_ward")]
+        );
+    }
+
+    #[test]
+    fn a_wards_time_is_of_the_item_it_was_planted_with() {
+        let mut ward = networked(UnitKind::Ward);
+        ward.summoned_by = Some(Inflictor::Item(ItemId::OBSERVER_WARD));
+        ward.effects = vec![worn(EffectId::TIMED_LIFE)];
         let key = "npc_dota_observer_wards";
         settle(&mut ward, body(key, UnitKind::Ward, Team::Radiant));
         assert_eq!(ward.effects[0].inflictor, ward.summoned_by);

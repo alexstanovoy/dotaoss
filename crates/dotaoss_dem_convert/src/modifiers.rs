@@ -20,6 +20,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::barriers::{Worn, barrier_beside};
 use crate::catalogue::catalogue;
+use crate::effect_terms::{self, Shown};
 use crate::fields::{deadline_to_ticks_left, modifier_ticks, source2_to_vec2};
 use crate::ground_effects::Spot;
 use crate::kit::CasterFacts;
@@ -324,6 +325,7 @@ struct CachedModClass {
     tactical_thinker: bool,
     lies_dormant: bool,
     is_a_lifetime: bool,
+    shown: Shown,
     flag_tag: ModFlagTag,
 }
 
@@ -502,7 +504,8 @@ impl CachedModClass {
             ground_zone: ground_zone_spec(name),
             tactical_thinker: is_tactical_thinker(name),
             lies_dormant: lies_dormant(name),
-            is_a_lifetime: crate::effect_terms::is_a_lifetime(name),
+            is_a_lifetime: effect_terms::is_a_lifetime(name),
+            shown: effect_terms::shown(name),
             flag_tag,
         }
     }
@@ -1165,7 +1168,6 @@ impl ModifierTracker {
         is_friend: impl Fn(u32) -> bool,
         force_illusion: bool,
     ) -> (Vec<EffectView>, u64, u64) {
-        let cat = catalogue();
         let mut mapped = 0u64;
         let mut unmapped = 0u64;
         // Deduplicate & sort deterministically by (EffectId, mod_index, serial_num).
@@ -1175,22 +1177,22 @@ impl ModifierTracker {
             if !m.holds(now_secs) {
                 continue;
             }
-            let effect_opt = if let Some(cached) = self.cached_class(m.modifier_class) {
-                cached.effect
-            } else {
-                let Some(name) = m.name(tables) else {
-                    continue;
-                };
-                cat.effect_by_key(name)
+            let read_now;
+            let class = match self.cached_class(m.modifier_class) {
+                Some(class) => class,
+                None => {
+                    let Some(name) = m.name(tables) else {
+                        continue;
+                    };
+                    read_now = CachedModClass::from_name(name);
+                    &read_now
+                }
             };
-            let is_a_lifetime = self.cached_class(m.modifier_class).map_or_else(
-                || {
-                    m.name(tables)
-                        .is_some_and(crate::effect_terms::is_a_lifetime)
-                },
-                |class| class.is_a_lifetime,
-            );
-            if is_a_lifetime {
+            let effect_opt = match class.shown {
+                Shown::By(effect) => Some(effect),
+                _ => class.effect,
+            };
+            if class.is_a_lifetime {
                 let (ticks_left, ticks_total) = m.timing(now_secs).unzip();
                 let life = EffectView {
                     effective_controls: 0,
@@ -1216,7 +1218,12 @@ impl ModifierTracker {
                 }
                 continue;
             };
-            if m.awaits_its_trigger(effect_id) {
+            let is_shown = match class.shown {
+                Shown::ByNothing => false,
+                Shown::OnceCounted => m.stack_count > 0,
+                Shown::By(_) | Shown::ByItsName => true,
+            };
+            if m.awaits_its_trigger(effect_id) || !is_shown {
                 continue;
             }
             let laid_by = match m.caster_handle {
@@ -1256,7 +1263,7 @@ impl ModifierTracker {
                 ticks_total: ticks_total.map(dotaoss_proto::Ticks::new),
             };
             let name = self.modifier_name(m, tables).unwrap_or_default();
-            let effect = crate::effect_terms::told_as_the_server_does(effect, name);
+            let effect = effect_terms::told_as_the_server_does(effect, name);
             for id in [Some(effect_id), barrier_beside(effect_id, m)] {
                 let Some(id) = id else { continue };
                 ordered.insert(

@@ -32,6 +32,50 @@ fn untold_cause(modifier: &str) -> Option<Inflictor> {
     Some(Inflictor::Item(item))
 }
 
+/// How the server shows what a modifier of Dota's does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shown {
+    /// By the effect of its name.
+    ByItsName,
+    /// By another effect.
+    By(EffectId),
+    /// By the effect of its name once there is something to count.
+    OnceCounted,
+    /// By nothing: Dota has the passive itself lie on whoever holds it.
+    ByNothing,
+}
+
+pub(crate) fn shown(modifier: &str) -> Shown {
+    let by = |effect| EffectId::from_key(effect).map_or(Shown::ByItsName, Shown::By);
+    match modifier {
+        "modifier_chen_zealot_buff" => by("modifier_chen_anoint"),
+        "modifier_forest_troll_high_priest_heal_amp_bonus" => by("modifier_item_holy_locket_buff"),
+        "modifier_lycan_summon_wolves_health" => by("modifier_lycan_summon_wolves"),
+        "modifier_arc_warden_runic_infusion"
+        | "modifier_axe_battle_hunger_self_movespeed"
+        | "modifier_axe_culling_blade_permanent"
+        | "modifier_juggernaut_bladeform"
+        | "modifier_legion_commander_duel_damage_boost"
+        | "modifier_legion_commander_moment_of_courage"
+        | "modifier_life_stealer_feast"
+        | "modifier_lina_fiery_soul"
+        | "modifier_lion_finger_of_death_kill_counter"
+        | "modifier_mars_dauntless_effect"
+        | "modifier_nevermore_necromastery"
+        | "modifier_primal_beast_uproar"
+        | "modifier_pudge_innate_graft_flesh"
+        | "modifier_rubick_curiosity"
+        | "modifier_silencer_brain_drain" => Shown::OnceCounted,
+        "modifier_dawnbreaker_luminosity"
+        | "modifier_furion_spirit_of_the_forest"
+        | "modifier_kez_katana"
+        | "modifier_miniboss_radiance"
+        | "modifier_phantom_lancer_illusory_armaments"
+        | "modifier_ringmaster_dark_carnival_souvenirs" => Shown::ByNothing,
+        _ => Shown::ByItsName,
+    }
+}
+
 /// Whether a modifier's time is what is left of its wearer's life: the server has one effect for
 /// that, on all that a spell or an item raises for a while, and Dota one for each of these.
 pub(crate) fn is_a_lifetime(modifier: &str) -> bool {
@@ -82,14 +126,18 @@ fn is_told_without_cause(effect: &str) -> bool {
     )
 }
 
-/// Whether an effect lasts as long as its wearer on the server, which tells no time of its own.
+/// Whether the server tells no time of an effect that Dota tells one of: it ends with its wearer, or
+/// with what laid it.
 fn is_told_without_time(effect: &str) -> bool {
     matches!(
         effect,
         "modifier_demonic_conversion"
+            | "modifier_death_prophet_exorcism"
             | "modifier_pugna_nether_ward"
             | "modifier_shadow_shaman_serpent_ward"
             | "modifier_skeleton_king_bone_guard_summon"
+            | "modifier_slark_dark_pact"
+            | "modifier_visage_gravekeepers_cloak_aura"
     )
 }
 
@@ -100,7 +148,10 @@ fn is_told_without_count(effect: &str) -> bool {
         effect,
         "modifier_abyssal_underlord_atrophy_aura_dmg_buff_counter"
             | "modifier_chaos_knight_armageddon_speed"
+            | "modifier_faceless_void_time_dilation_slow"
+            | "modifier_frogmen_water_bubble"
             | "modifier_grimstroke_ink_creature_debuff"
+            | "modifier_gyrocopter_afterburner"
             | "modifier_gyrocopter_flak_cannon"
             | "modifier_hoodwink_sharpshooter_windup"
             | "modifier_keeper_of_the_light_radiant_bind"
@@ -116,7 +167,19 @@ fn is_told_without_count(effect: &str) -> bool {
             | "modifier_razor_static_link_debuff"
             | "modifier_snapfire_lil_shredder_buff"
             | "modifier_stacked_neutral"
+            | "modifier_storm_spirit_galvanized"
+            | "modifier_templar_assassin_inner_peace"
+            | "modifier_treant_living_armor"
+            | "modifier_treant_natures_guise_invis"
             | "modifier_visage_gravekeepers_cloak"
+    )
+}
+
+/// Whether the server tells the count of an effect while it is none.
+fn is_told_as_none(effect: &str) -> bool {
+    matches!(
+        effect,
+        "modifier_skeleton_king_bone_guard" | "modifier_slardar_bash_active"
     )
 }
 
@@ -132,7 +195,10 @@ pub(crate) fn told_as_the_server_does(effect: EffectView, modifier: &str) -> Eff
             .inflictor
             .or_else(|| untold_cause(modifier))
             .filter(|_| !is_told_without_cause(key)),
-        stacks: effect.stacks.filter(|_| !is_told_without_count(key)),
+        stacks: effect
+            .stacks
+            .or_else(|| is_told_as_none(key).then_some(0))
+            .filter(|_| !is_told_without_count(key)),
         ..effect
     }
 }
@@ -171,6 +237,27 @@ mod tests {
 
     fn id(key: &str) -> EffectId {
         EffectId::from_key(key).unwrap_or_else(|| panic!("no effect {key}"))
+    }
+
+    #[test]
+    fn a_passive_is_shown_by_nothing_or_by_what_it_has_counted() {
+        for (modifier, expected) in [
+            ("modifier_kez_katana", Shown::ByNothing),
+            ("modifier_pudge_innate_graft_flesh", Shown::OnceCounted),
+            (
+                "modifier_lycan_summon_wolves_health",
+                Shown::By(id("modifier_lycan_summon_wolves")),
+            ),
+            ("modifier_stunned", Shown::ByItsName),
+        ] {
+            assert_eq!(shown(modifier), expected, "{modifier}");
+        }
+        let uncounted = EffectView {
+            stacks: None,
+            ..effect(id("modifier_slardar_bash_active"))
+        };
+        let told = told_as_the_server_does(uncounted, "modifier_slardar_bash_active");
+        assert_eq!(told.stacks, Some(0));
     }
 
     #[test]
