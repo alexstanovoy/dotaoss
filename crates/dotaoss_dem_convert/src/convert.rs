@@ -90,7 +90,7 @@ use aggro::AggroTracker;
 #[cfg(feature = "viewer")]
 use combat_state::{LifecycleAndJumpTracker, RecapTracker};
 use combat_state::{
-    MeatHookTetherTracker, MeleeAttackTracker, RecentCastPointTracker, clamp_event_batch,
+    MeatHookTetherTracker, MeleeAttackTracker, RecentAimTracker, clamp_event_batch,
 };
 use early_waves::EarlyWaves;
 use mana_costs::ManaCosts;
@@ -2198,7 +2198,7 @@ struct Converter {
     lifecycle_jumps: LifecycleAndJumpTracker,
     #[cfg(feature = "viewer")]
     recaps: RecapTracker,
-    recent_cast_points: RecentCastPointTracker,
+    recent_aims: RecentAimTracker,
     hook_tethers: MeatHookTetherTracker,
     // Shared terrain + forest `SightCache` for honest FoW on runes, loot, and projectiles.
     sight_cache: SightCache,
@@ -2338,7 +2338,7 @@ impl Converter {
             lifecycle_jumps: LifecycleAndJumpTracker::default(),
             #[cfg(feature = "viewer")]
             recaps: RecapTracker::default(),
-            recent_cast_points: RecentCastPointTracker::default(),
+            recent_aims: RecentAimTracker::default(),
             hook_tethers: MeatHookTetherTracker::default(),
             sight_cache: SightCache::new(),
             prev_felled_trees: Vec::new(),
@@ -3285,7 +3285,7 @@ impl Converter {
         view.scans = self.step_scans(effective_tick, gr_ent, &view);
         self.mana_costs.settle(&mut view);
         let mut tick_orders = self.orders.drain_tick();
-        self.recent_cast_points
+        self.recent_aims
             .observe_orders(dotaoss_tick, &view, &tick_orders.told);
         self.aggro
             .observe_orders(dotaoss_tick, &view, &tick_orders.told);
@@ -3341,12 +3341,7 @@ impl Converter {
                 })
                 .collect();
             bodies::name_who_cast(&view, &mut events);
-            enrich_ability_cast_events(
-                &view,
-                &self.recent_cast_points,
-                &hero_entity_slot,
-                &mut events,
-            );
+            enrich_ability_cast_events(&view, &self.recent_aims, &hero_entity_slot, &mut events);
             combat_log_buf.clear();
             self.infer_purchase_orders(&events, &mut tick_orders);
         }
@@ -3361,6 +3356,8 @@ impl Converter {
                 &mut events,
             );
         }
+        // Only now: `attack_events` tells its blows by their places among the events.
+        events.retain(|event| !self.recent_aims.only_switched_wards(event));
         let hook_map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
         let hook_map_data = self.map_data;
         let mut tethers = std::mem::take(&mut view.tethers);

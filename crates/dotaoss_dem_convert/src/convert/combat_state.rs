@@ -1,5 +1,5 @@
 //! Stateful per-match trackers for melee attack launches, unit lifecycle
-//! and position discontinuities, hero death recaps, recent cast points, and priority
+//! and position discontinuities, hero death recaps, recent aims, and priority
 //! event batch clamping.
 
 #[cfg(feature = "viewer")]
@@ -17,14 +17,14 @@ use dotaoss_core::rules;
 use dotaoss_proto::game_limits::MAX_TETHERS;
 use dotaoss_proto::limits::MAX_EVENTS_PER_BATCH;
 use dotaoss_proto::{
-    AbilityId, Angle, DamageKind, EntityId, EventKind, Fixed, Inflictor, Order, SeenBy, SlotOrder,
-    Target, Team, TetherHead, TetherSpan, TetherView, UnitView, Vec2, WorldView,
+    AbilityId, AbilitySlot, Angle, DamageKind, EntityId, EventKind, Fixed, Inflictor, ItemId,
+    ItemSlot, ItemView, Order, SeenBy, SlotOrder, Target, Team, TetherHead, TetherSpan, TetherView,
+    UnitView, Vec2, WorldView,
 };
 #[cfg(feature = "viewer")]
 use dotaoss_proto::{
-    DeathRecap, HeroId, ItemId, MAX_RECAP_ENTRIES, MAX_RECAP_ROWS, RECAP_WINDOW_TICKS,
-    RecapAttacker, RecapEntry, RecapKiller, RecapRow, RelocationCause, SceneAudience, SlotId,
-    UnitKind,
+    DeathRecap, HeroId, MAX_RECAP_ENTRIES, MAX_RECAP_ROWS, RECAP_WINDOW_TICKS, RecapAttacker,
+    RecapEntry, RecapKiller, RecapRow, RelocationCause, SceneAudience, SlotId, UnitKind,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -38,7 +38,7 @@ use super::{tick_passes::wave_creep_tier, unit_bodies};
 use crate::catalogue::catalogue;
 
 /// How long an order may take to come to its cast: its unit walks into range first.
-const CAST_POINT_STALE_TICKS: u32 = 300;
+const AIM_STALE_TICKS: u32 = 300;
 #[cfg(feature = "viewer")]
 const MAX_LEDGER_BLOWS: usize = 4_096;
 
@@ -800,51 +800,131 @@ mod viewer_trackers {
 #[cfg(feature = "viewer")]
 pub(super) use viewer_trackers::{LifecycleAndJumpTracker, RecapTracker};
 
-/// Remembers where each unit was last ordered to aim each of its abilities and items, for a cast
-/// or a use whose log leaves the spot out.
-#[derive(Default)]
-pub(super) struct RecentCastPointTracker {
-    aimed: FxHashMap<(EntityId, Inflictor), (u32, Vec2)>,
+/// What an order aimed a spell or an item at.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Aim {
+    pub unit: Option<EntityId>,
+    /// The ground aimed at, or where a vector from the unit points.
+    pub spot: Option<Vec2>,
 }
 
-impl RecentCastPointTracker {
+impl From<Target> for Aim {
+    fn from(target: Target) -> Self {
+        let (unit, spot) = match target {
+            Target::None => (None, None),
+            Target::Pos(spot) | Target::Vector { start: spot, .. } => (None, Some(spot)),
+            Target::Unit(unit) => (Some(unit), None),
+            Target::VectorUnit { unit, end } => (Some(unit), Some(end)),
+        };
+        Self { unit, spot }
+    }
+}
+
+/// What the buttons of a unit do.
+#[derive(Default)]
+struct Buttons {
+    abilities: Vec<AbilityId>,
+    items: Vec<Option<ItemId>>,
+    town_portal: Option<ItemId>,
+    neutral: Option<ItemId>,
+}
+
+impl Buttons {
+    fn of(unit: &UnitView) -> Self {
+        let id = |item: &ItemView| item.id;
+        Self {
+            abilities: unit.abilities.iter().map(|ability| ability.id).collect(),
+            items: unit
+                .items
+                .iter()
+                .map(|item| item.as_ref().map(id))
+                .collect(),
+            town_portal: unit.town_portal.as_ref().map(id),
+            neutral: unit.neutral.map(|neutral| neutral.artifact),
+        }
+    }
+
+    fn ability(&self, slot: AbilitySlot) -> Option<Inflictor> {
+        let ability = self.abilities.get(usize::from(slot.index()));
+        ability.copied().map(Inflictor::Ability)
+    }
+
+    fn item(&self, slot: ItemSlot) -> Option<Inflictor> {
+        let item = match slot {
+            ItemSlot::TOWN_PORTAL => self.town_portal,
+            ItemSlot::NEUTRAL => self.neutral,
+            _ => *self.items.get(usize::from(slot.index()))?,
+        };
+        item.map(Inflictor::Item)
+    }
+}
+
+/// Remembers what each unit was last ordered to aim each of its abilities and items at, for a cast
+/// or a use whose log leaves it out: Dota's names a creep by its kind alone.
+#[derive(Default)]
+pub(super) struct RecentAimTracker {
+    aimed: FxHashMap<(EntityId, Inflictor), (u32, Aim)>,
+    /// As they were when the orders of the next tick were given: what an order uses up is gone
+    /// from its slot by the end of the tick.
+    buttons: FxHashMap<EntityId, Buttons>,
+    /// Who chose the other ward of a Ward Dispenser this tick.
+    switched_wards: Vec<EntityId>,
+}
+
+impl RecentAimTracker {
     pub(super) fn observe_orders(&mut self, tick: u32, view: &WorldView, orders: &[SlotOrder]) {
+        self.switched_wards.clear();
         for slot_order in orders {
             let dotaoss_proto::RecordedOrder::Unit { unit, order, .. } = slot_order.order else {
                 continue;
             };
-            let (Order::Cast { target, .. } | Order::Use { target, .. }) = order else {
+            let actor = unit.or_else(|| view.player(slot_order.slot).and_then(|p| p.unit));
+            let Some((actor, buttons)) = actor.and_then(|id| Some((id, self.buttons.get(&id)?)))
+            else {
                 continue;
             };
-            let point = match target {
-                Target::Pos(p) => p,
-                Target::Vector { start, .. } => start,
+            let (with, target) = match order {
+                Order::Cast { slot, target } => (buttons.ability(slot), target),
+                Order::Use { slot, target } => (buttons.item(slot), target),
+                Order::SwitchWard { .. } => {
+                    self.switched_wards.push(actor);
+                    continue;
+                }
                 _ => continue,
             };
-            let actor = unit.or_else(|| view.player(slot_order.slot).and_then(|p| p.unit));
-            let Some(actor) = actor.and_then(|id| view.unit(id)) else {
-                continue;
-            };
-            let with = match order {
-                Order::Cast { slot, .. } => {
-                    let button = actor.abilities.get(usize::from(slot.index()));
-                    button.map(|ability| Inflictor::Ability(ability.id))
-                }
-                Order::Use { slot, .. } => dotaoss_core::admission::item_in(actor, slot)
-                    .map(|item| Inflictor::Item(item.id)),
-                _ => None,
-            };
             if let Some(with) = with {
-                self.aimed.insert((actor.id, with), (tick, point));
+                self.aimed.insert((actor, with), (tick, target.into()));
             }
         }
         self.aimed
-            .retain(|_, (t, _)| tick.saturating_sub(*t) <= CAST_POINT_STALE_TICKS);
+            .retain(|_, (t, _)| tick.saturating_sub(*t) <= AIM_STALE_TICKS);
+        let holds = |unit: &&UnitView| !unit.abilities.is_empty() || !unit.items.is_empty();
+        self.buttons.clear();
+        self.buttons.extend(
+            view.units
+                .iter()
+                .filter(holds)
+                .map(|unit| (unit.id, Buttons::of(unit))),
+        );
     }
 
-    pub(super) fn lookup(&self, tick: u32, caster: EntityId, with: Inflictor) -> Option<Vec2> {
-        let &(t, pt) = self.aimed.get(&(caster, with))?;
-        (tick.saturating_sub(t) <= CAST_POINT_STALE_TICKS).then_some(pt)
+    pub(super) fn lookup(&self, tick: u32, caster: EntityId, with: Inflictor) -> Aim {
+        self.aimed
+            .get(&(caster, with))
+            .filter(|(ordered, _)| tick.saturating_sub(*ordered) <= AIM_STALE_TICKS)
+            .map_or(Aim::default(), |&(_, aim)| aim)
+    }
+
+    /// Whether Dota logged a use where a player only chose the other ward of a Ward Dispenser.
+    pub(super) fn only_switched_wards(&self, event: &EventKind) -> bool {
+        matches!(
+            event,
+            EventKind::ItemUsed {
+                caster: Some(user),
+                item: ItemId::WARD_DISPENSER,
+                ..
+            } if self.switched_wards.contains(user)
+        )
     }
 }
 

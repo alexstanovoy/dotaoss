@@ -420,7 +420,11 @@ mod tests {
             by(AbilityId::ZEALOT)
         );
         assert_eq!(
-            told("npc_dota_clinkz_skeleton_archer", UnitKind::WardCombat, None),
+            told(
+                "npc_dota_clinkz_skeleton_archer",
+                UnitKind::WardCombat,
+                None
+            ),
             by(AbilityId::SKELETON_WALK)
         );
     }

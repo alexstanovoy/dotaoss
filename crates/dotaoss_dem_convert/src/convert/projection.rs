@@ -14,7 +14,7 @@ use dotaoss_proto::{
 use rustc_hash::FxHashMap;
 
 use crate::catalogue::DOOM_SHARD_GOLEM;
-use crate::convert::combat_state::RecentCastPointTracker;
+use crate::convert::combat_state::RecentAimTracker;
 use crate::fields::secs_to_ticks;
 use crate::map_data::classify_structure;
 use crate::modifiers::UnitModifierFlags;
@@ -787,14 +787,14 @@ pub(super) fn populate_control_hosts(units: &mut [UnitView]) {
     }
 }
 
-/// Tells where each item was used: on the unit aimed at, or at the spot its order named. And
-/// enriches `EventKind::AbilityCast` events emitted from the combat log with caster facing,
-/// ability level fallback, recovered order target point, and visibility-scoped `SceneAudience`.
+/// Tells what each item was used on and where: at the unit aimed at, or at the spot its order named.
+/// And enriches `EventKind::AbilityCast` events emitted from the combat log with caster facing,
+/// ability level fallback, recovered order target, and visibility-scoped `SceneAudience`.
 /// When a dead hero's Scepter Vengeance Illusion casts an ability, remaps `caster` to the live
 /// illusion body; when a hero casts on the exact tick it dies, preserves own-team `SceneAudience`.
 pub(super) fn enrich_ability_cast_events(
     view: &WorldView,
-    recent_cast_points: &RecentCastPointTracker,
+    recent_aims: &RecentAimTracker,
     hero_entity_slot: &FxHashMap<EntityId, (dotaoss_proto::SlotId, Team)>,
     events: &mut [EventKind],
 ) {
@@ -807,9 +807,11 @@ pub(super) fn enrich_ability_cast_events(
         } = ev
             && at.is_none()
         {
+            let aim = recent_aims.lookup(view.tick.index(), *user, Inflictor::Item(*item));
+            *target = target.or(aim.unit);
             *at = match *target {
                 Some(aimed) => view.unit(aimed).map(|unit| unit.pos),
-                None => recent_cast_points.lookup(view.tick.index(), *user, Inflictor::Item(*item)),
+                None => aim.spot,
             };
             continue;
         }
@@ -817,10 +819,10 @@ pub(super) fn enrich_ability_cast_events(
             caster,
             ability,
             point,
+            target,
             facing,
             level,
             audience,
-            ..
         } = ev
         else {
             continue;
@@ -872,8 +874,13 @@ pub(super) fn enrich_ability_cast_events(
             continue;
         };
         if point.is_none() {
-            *point =
-                recent_cast_points.lookup(view.tick.index(), *caster, Inflictor::Ability(*ability));
+            let aim = recent_aims.lookup(view.tick.index(), *caster, Inflictor::Ability(*ability));
+            if target.is_none() {
+                *target = aim.unit.map(Box::new);
+            }
+            if target.as_deref() == aim.unit.as_ref() {
+                *point = aim.spot;
+            }
         }
         if facing.is_none() {
             *facing = Some(unit.facing);
@@ -981,7 +988,8 @@ mod tests {
                 dotaoss_proto::QueueMode::Now,
             ),
         };
-        let mut aims = RecentCastPointTracker::default();
+        let mut aims = RecentAimTracker::default();
+        aims.observe_orders(0, &view, &[]);
         aims.observe_orders(0, &view, &[blink]);
         let used = |item, target| EventKind::ItemUsed {
             caster: Some(user_id),
@@ -1000,6 +1008,113 @@ mod tests {
             _ => None,
         });
         assert_eq!(places, [Some(spot), Some(aimed_pos), None]);
+    }
+
+    #[test]
+    fn what_a_log_leaves_out_of_a_cast_and_of_a_use_is_what_the_order_aimed_at() {
+        use dotaoss_proto::{Order, QueueMode, RecordedOrder, SlotOrder, Target};
+        let mut user = at_pool(UnitKind::Hero, Team::Radiant, 1);
+        user.items[0] = Some(crate::kit::tests::equipped_stat_item(ItemId::HAND_OF_MIDAS));
+        user.items[1] = Some(crate::kit::tests::equipped_stat_item(ItemId::OBSERVER_WARD));
+        user.abilities = vec![crate::kit::held_for_good(AbilityId::PHANTOM_STRIKE, true)];
+        let creep = at_pool(UnitKind::CreepNeutral, Team::Neutral, 2);
+        let (user_id, creep_id, creep_pos) = (user.id, creep.id, creep.pos);
+        let mut view = WorldView {
+            units: vec![user, creep],
+            ..WorldView::default()
+        };
+        let mut aims = RecentAimTracker::default();
+        aims.observe_orders(0, &view, &[]);
+        let order = |order| SlotOrder {
+            slot: dotaoss_proto::SlotId::of::<0>(),
+            order: RecordedOrder::unit(Some(user_id), order, QueueMode::Now),
+        };
+        let spot = Vec2::from_ints(900, 700);
+        let orders = [
+            order(Order::Use {
+                slot: dotaoss_proto::ItemSlot::of::<0>(),
+                target: Target::Unit(creep_id),
+            }),
+            order(Order::Use {
+                slot: dotaoss_proto::ItemSlot::of::<1>(),
+                target: Target::Pos(spot),
+            }),
+            order(Order::Cast {
+                slot: dotaoss_proto::AbilitySlot::of::<0>(),
+                target: Target::Unit(creep_id),
+            }),
+        ];
+        // The last ward leaves its slot in the very tick it is planted.
+        view.units[0].items[1] = None;
+        aims.observe_orders(1, &view, &orders);
+        let used = |item| EventKind::ItemUsed {
+            caster: Some(user_id),
+            item,
+            at: None,
+            target: None,
+        };
+        let mut events = [
+            used(ItemId::HAND_OF_MIDAS),
+            used(ItemId::OBSERVER_WARD),
+            EventKind::AbilityCast {
+                caster: user_id,
+                ability: AbilityId::PHANTOM_STRIKE,
+                point: None,
+                target: None,
+                facing: None,
+                level: None,
+                audience: None,
+            },
+        ];
+        enrich_ability_cast_events(&view, &aims, &FxHashMap::default(), &mut events);
+        let aimed = events.map(|event| match event {
+            EventKind::ItemUsed { at, target, .. } => (target, at),
+            EventKind::AbilityCast { point, target, .. } => (target.map(|unit| *unit), point),
+            _ => (None, None),
+        });
+        assert_eq!(
+            aimed,
+            [
+                (Some(creep_id), Some(creep_pos)),
+                (None, Some(spot)),
+                (Some(creep_id), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn choosing_the_other_ward_of_a_dispenser_is_no_use_of_it() {
+        use dotaoss_proto::{Order, QueueMode, RecordedOrder, SlotOrder};
+        let mut user = at_pool(UnitKind::Hero, Team::Radiant, 1);
+        user.items[0] = Some(crate::kit::tests::equipped_stat_item(
+            ItemId::WARD_DISPENSER,
+        ));
+        let used = EventKind::ItemUsed {
+            caster: Some(user.id),
+            item: ItemId::WARD_DISPENSER,
+            at: None,
+            target: None,
+        };
+        let switched = SlotOrder {
+            slot: dotaoss_proto::SlotId::of::<0>(),
+            order: RecordedOrder::unit(
+                Some(user.id),
+                Order::SwitchWard {
+                    slot: dotaoss_proto::ItemSlot::of::<0>(),
+                },
+                QueueMode::Now,
+            ),
+        };
+        let view = WorldView {
+            units: vec![user],
+            ..WorldView::default()
+        };
+        let mut aims = RecentAimTracker::default();
+        aims.observe_orders(0, &view, &[]);
+        aims.observe_orders(1, &view, &[switched]);
+        assert!(aims.only_switched_wards(&used));
+        aims.observe_orders(2, &view, &[]);
+        assert!(!aims.only_switched_wards(&used));
     }
 
     #[test]
