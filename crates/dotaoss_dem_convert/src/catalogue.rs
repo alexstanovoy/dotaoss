@@ -71,7 +71,7 @@ impl CatalogueIndex {
                 abilities_by_key.entry(alias).or_insert(id);
             }
         }
-        for &(renamed, held) in RENAMED_NEUTRAL_SPELLS {
+        for &(renamed, held) in RENAMED_UNIT_SPELLS {
             if let Some(&id) = abilities_by_key.get(held) {
                 abilities_by_key.insert(renamed, id);
             }
@@ -317,13 +317,15 @@ const ABILITY_KEY_ALIASES: &[(&str, &str)] = &[
     ("kez_shodo_sai_ad", "kez_shodo_sai"),
 ];
 
-/// Neutral spells by the name Dota calls them and the one DotaOSS's creeps hold them under. Dota
-/// has put the new spells under the names of those they replaced, which DotaOSS keeps apart as
+/// Spells of units by the name Dota calls them and the one DotaOSS's units hold them under. Dota
+/// has put new neutral spells under the names of those they replaced, which DotaOSS keeps apart as
 /// retired spells nothing can cast.
-const RENAMED_NEUTRAL_SPELLS: &[(&str, &str)] = &[
+const RENAMED_UNIT_SPELLS: &[(&str, &str)] = &[
     ("black_dragon_fireball", "bota_black_dragon_searing_swoop"),
     ("kobold_disarm", "bota_kobold_steal_weapon"),
     ("warpine_raider_seed_shot", "bota_odobenus_snowball_shot"),
+    // A Psionic Trap springs itself by the button that its owner springs one with.
+    ("templar_assassin_self_trap", "templar_assassin_trap"),
 ];
 
 /// Modifiers of an effect's name that are not what the server wears by that name.
@@ -820,6 +822,14 @@ mod tests {
         for other in [EffectId::STUNNED, EffectId::ORB_OF_CORROSION_DEBUFF] {
             assert!(!wears_health_down(other), "{other:?}");
         }
+    }
+
+    #[test]
+    fn a_trap_springs_itself_by_the_button_the_server_gives_it() {
+        assert_eq!(
+            catalogue().ability_by_key("templar_assassin_self_trap"),
+            Some(AbilityId::PSIONIC_TRAP_SPRING)
+        );
     }
 
     #[test]
