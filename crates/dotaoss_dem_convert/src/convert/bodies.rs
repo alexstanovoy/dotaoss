@@ -64,7 +64,10 @@ fn namesakes(view: &WorldView, named: EntityId) -> Vec<&UnitView> {
     let Some(unit) = view.unit(named).filter(|unit| unit.kind != UnitKind::Hero) else {
         return bodies_of(view, named);
     };
-    let like = |other: &&UnitView| other.template == unit.template && other.team == unit.team;
+    // A unit with no template has no name to share but that of its kind.
+    let like = |other: &&UnitView| {
+        other.team == unit.team && other.template == unit.template && other.kind == unit.kind
+    };
     view.units.iter().filter(like).collect()
 }
 
@@ -206,5 +209,38 @@ mod tests {
         let mut events = [cast(hero)];
         name_who_cast(&view, &mut events);
         assert_eq!(events, [cast(clone)]);
+    }
+
+    #[test]
+    fn a_cast_of_a_unit_with_no_template_is_not_taken_from_it_by_one_of_another_kind() {
+        let cooling = |at: usize, kind: UnitKind| {
+            let mut unit = body(at as u32, 0);
+            unit.kind = kind;
+            unit.hero = None;
+            unit.template = None;
+            unit.abilities.push(AbilityView {
+                cooldown_left: Ticks::new(90),
+                ..crate::kit::tests::stub_ability(AbilityId::POOF)
+            });
+            unit
+        };
+        let mut caster = cooling(10, UnitKind::CreepNeutral);
+        caster.abilities[0].cooldown_left = Ticks::ZERO;
+        let named = caster.id;
+        let view = WorldView {
+            units: vec![caster, cooling(11, UnitKind::Ward)],
+            ..WorldView::default()
+        };
+        let mut events = [EventKind::AbilityCast {
+            caster: named,
+            ability: AbilityId::POOF,
+            point: None,
+            target: None,
+            facing: None,
+            level: None,
+            audience: None,
+        }];
+        name_who_cast(&view, &mut events);
+        assert!(matches!(events, [EventKind::AbilityCast { caster, .. }] if caster == named));
     }
 }
