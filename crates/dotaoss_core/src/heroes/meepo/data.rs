@@ -147,7 +147,7 @@ ability_row! {
         _ = ["required_level": 3],
         _ = ["levels_between_upgrades": 7],
         _ = ["max_level": 4],
-        _ = ["dps_penalty_pct": 50, 66, 75, 80],
+        dps_penalty_pct = [50, 66, 75, 80],
         _ = ["attribute_penalty_pct": 0],
         _ = ["xp_penalty_pct": 50, 66, 75, 80],
         _ = ["xp_penalty_time": 10],

@@ -45,7 +45,6 @@ GRIMSTROKE_INK_CREATURE_V: latched_unit_offset_short
 GRIMSTROKE_INK_TRAIL_V: damage_reduction
 GRIMSTROKE_SOUL_CHAIN_V: leash_radius_buffer
 GYROCOPTER_ROCKET_BARRAGE_V: rockets_per_second
-JUGGERNAUT_BLADE_FURY_V: immunity_resist
 JUGGERNAUT_HEALING_WARD_V: healing_ward_bonus_health
 LARGO_SONG_DOUBLE_TIME_V: double_song radius
 LARGO_SONG_FIGHT_SONG_V: double_song radius

@@ -3,18 +3,16 @@
 use dotaoss_proto::Fixed;
 
 use super::data::{
-    MEEPO_DIVIDED_WE_STAND, MEEPO_FLING_RELEASE_V as FLING_RELEASE, MEEPO_GEOMANCY_V as GEOMANCY,
-    MEEPO_PETRIFY_V as PETRIFY,
+    MEEPO_DIVIDED_WE_STAND_V as DIVIDED_WE_STAND, MEEPO_FLING_RELEASE_V as FLING_RELEASE,
+    MEEPO_GEOMANCY_V as GEOMANCY, MEEPO_PETRIFY_V as PETRIFY,
 };
 use crate::{Carried, EffectStat, Laying, StatDelta, percent_to_bp};
-
-/// What Divided We Stand takes off the items' gifts of each body, by its rank.
-const ITEM_PENALTY_PCT: [i32; 4] = MEEPO_DIVIDED_WE_STAND.value("dps_penalty_pct").ints();
 
 /// Leaves each Meepo his share of what the items he and his clones carry give a fighter, by the
 /// rank (counted from zero) of Divided We Stand.
 pub fn apportion_items(carried: &mut Carried, rank: usize) {
-    let penalty_pct = ITEM_PENALTY_PCT[rank.min(ITEM_PENALTY_PCT.len() - 1)];
+    let penalties: [i32; 4] = DIVIDED_WE_STAND.dps_penalty_pct.value.ints();
+    let penalty_pct = penalties[rank.min(penalties.len() - 1)];
     let share_pct = (100 - penalty_pct).clamp(0, 100);
     let share = |value: Fixed| Fixed {
         raw: (i64::from(value.raw) * i64::from(share_pct) / 100) as i32,

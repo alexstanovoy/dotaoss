@@ -225,7 +225,6 @@ pub const POLICY: Policy = Policy {
         // MegaMeepo's net offset are retired.
         ("meepo_divided_we_stand.AbilityDamage", RETIRED),
         ("meepo_divided_we_stand.attribute_penalty_pct", RETIRED),
-        ("meepo_divided_we_stand.dps_penalty_pct", ELSEWHERE),
         ("meepo_divided_we_stand.levels_between_upgrades", ELSEWHERE),
         ("meepo_divided_we_stand.max_level", ELSEWHERE),
         ("meepo_divided_we_stand.radius_tooltip", TOOLTIP),
