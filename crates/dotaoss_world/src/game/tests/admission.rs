@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 
 use dotaoss_core::{ModifierKind, SCEPTER_ITEM, SHARD_ITEM};
 use dotaoss_proto::{
-    AbilitySlot, Angle, Cheat, EntityId, HeroId, ItemId, ItemSlot, NavTarget, Order, QueueMode,
-    RejectReason, SeatOrder, SlotId, Team, UnitKind, UpgradeKind, Vec2,
+    AbilitySlot, Angle, Cheat, EntityId, HeroId, ItemId, ItemSlot, NavTarget, Order, PutTarget,
+    QueueMode, RejectReason, SeatOrder, SlotId, TalentSlot, Target, Team, UnitKind, UpgradeKind,
+    Vec2,
 };
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
@@ -19,9 +20,10 @@ use crate::game::admission::{
     AbilityRef, ItemRef, OwnedBody, Purchase, Revalidated, Sale, VisibleTarget,
 };
 use crate::game::{
-    BearShardPurchase, BuybackPermit, Command, CraftPermit, DelayLine, Drift, EddaPermit, Entity,
-    GlyphPermit, IllusionLifetime, IllusionSpec, MAX_UPGRADE_CHOICES, Modifier, OrderQueue, Queued,
-    RefusedOrder, ResolvedOrder, ScanPermit, StashedItem, World, wire_id,
+    BearShardPurchase, BookSlot, BuybackPermit, Command, CraftPermit, DelayLine, Drift, EddaPermit,
+    Entity, GlyphPermit, IllusionLifetime, IllusionSpec, MAX_UPGRADE_CHOICES, Modifier, OrderQueue,
+    PendingCast, Queued, RefusedOrder, RelocateSpec, RemovalReason, ResolvedOrder, ScanPermit,
+    StashedItem, Tree, UnitOrder, World, wire_id,
 };
 
 const SEAT: SlotId = SlotId::of::<0>();
@@ -43,8 +45,9 @@ fn hero_of(world: &World) -> Entity {
     world.seats[0].unit.expect("a hero")
 }
 
-/// What changes a world: a tick, a settling, a seat left, a cheat, another order, and what does the same as an order.
-const DOORS: [(&str, Door); 11] = [
+/// What tells the epoch that it changes a world: a tick, a settling, a seat left, a cheat, another order, what does the same as
+/// an order, and what changes by itself what a check looks at.
+const DOORS: [(&str, Door); 37] = [
     ("a tick", |world| drop(world.step())),
     ("a tick with commands", |world| {
         drop(world.advance_trusted(&[]));
@@ -68,6 +71,83 @@ const DOORS: [(&str, Door); 11] = [
     }),
     ("a skill point", |world| {
         assert!(world.learn(hero_of(world), 0));
+    }),
+    ("a sale", |world| {
+        assert!(world.sell_item(SEAT, hero_of(world), 0));
+    }),
+    ("a talent", |world| {
+        world.learn_talent(hero_of(world), TalentSlot::of::<0>());
+    }),
+    ("an Attribute Bonus", |world| {
+        world.learn_attribute_bonus(hero_of(world));
+    }),
+    ("an item laid down", |world| {
+        world.put_item(hero_of(world), 0, PutTarget::None);
+    }),
+    ("an item picked up", |world| {
+        world.take_item(hero_of(world), EntityId::new(9_999, 1));
+    }),
+    ("a hero laid down", |world| world.lay_hero_down(0, 100)),
+    ("experience", |world| {
+        world.grant_xp(0, 100, &mut Vec::new());
+    }),
+    ("a modifier", |world| {
+        let stun = Modifier::new(ModifierKind::Stunned, None, None, Some(30));
+        world.put_modifier(hero_of(world), stun);
+    }),
+    ("a modifier less", |world| {
+        world.take_modifier(hero_of(world), ModifierKind::Stunned, None);
+    }),
+    ("modifiers swept", |world| {
+        world.remove_modifiers_where(hero_of(world), RemovalReason::Removed, |_| true);
+    }),
+    ("an item off the shelf", |world| {
+        let taken = world.take_from_stock(Team::Radiant, ItemId::OBSERVER_WARD);
+        assert_eq!(taken, Ok(()));
+    }),
+    ("an item back on the shelf", |world| {
+        world.return_to_stock(Team::Radiant, ItemId::OBSERVER_WARD, 1);
+    }),
+    ("marked sales", World::settle_sales),
+    ("bags put together", World::assemble_bags),
+    ("a charge spent", |world| {
+        world.spend_charge(hero_of(world), 0);
+    }),
+    ("a relocation", |world| {
+        let aim = Vec2::from_ints(7000, 7000);
+        world.relocate_unit(hero_of(world), aim, RelocateSpec::TELEPORT);
+    }),
+    ("a blink", |world| {
+        let aim = Target::Pos(Vec2::from_ints(7000, 7000));
+        world.blink_to(hero_of(world), aim, 500);
+    }),
+    ("a teleport that lands", |world| {
+        world.teleport_to(hero_of(world), 0);
+    }),
+    ("a change of sides", |world| {
+        world.set_team(hero_of(world), Team::Dire);
+    }),
+    ("an order set", |world| {
+        world.set_order(hero_of(world), UnitOrder::Stand);
+    }),
+    ("an action broken off", |world| {
+        world.cancel_action(hero_of(world));
+    }),
+    ("a tree felled", |world| {
+        world.fell_tree(Tree::Rooted(0), hero_of(world));
+    }),
+    ("an item begun", |world| {
+        world.begin_item(hero_of(world), 0, Target::None);
+    }),
+    ("an item used", |world| {
+        world.use_item(hero_of(world), 0, Target::None, &mut Vec::new());
+    }),
+    ("an ability begun", |world| {
+        world.begin_ability(hero_of(world), BookSlot::new(0), Target::None);
+    }),
+    ("a cast ordered", |world| {
+        let (slot, target) = (BookSlot::new(0), Target::None);
+        world.order_cast(hero_of(world), PendingCast::Ability { slot, target });
     }),
     ("an order", |world| {
         let cmd = unit_order(1, walk());

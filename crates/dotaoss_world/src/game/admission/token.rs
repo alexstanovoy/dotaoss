@@ -11,10 +11,16 @@ use crate::game::{
     PurchasePlan, ResolvedOrder, ScanPermit, StashedItem, World,
 };
 
-/// How often the world has changed: every door into it moves this on ([`World::mark_changed`]). Doors are what code outside
-/// the simulation calls (a tick, the commands before it, a settling, a seat left), an order carried out, whatever stands an
-/// entity up or takes one away, and the public methods that do what an order or a cheat does. Two equal epochs of one world
-/// are the same world.
+/// How often the world was told that it changes ([`World::mark_changed`]). It is told by a tick, the commands before it, a settling,
+/// a seat left and an order carried out, and by the methods that change what checks look at the most: the ones that stand a body
+/// up, take it away, lay it down or move it, give it a side, an order, a modifier or experience, begin or break off its action,
+/// fell a tree, change a bag, a book or a shelf, or do by themselves what an order does. The tests of this module go through all of
+/// them (`DOORS`).
+///
+/// That is not every change. A field of [`World`] written directly moves nothing here, and neither does a method missing from
+/// that list. So different epochs mean that the world was changed, but equal ones do not prove that it was not. What keeps a check
+/// and its order together is [`World::admit`]: it leaves no room between them, and no code outside this module ever holds a
+/// [`Revalidated`]. The epoch is the second guard, against a mistake within it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Epoch(u64);
 

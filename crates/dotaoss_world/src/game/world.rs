@@ -1135,6 +1135,7 @@ impl World {
 
     /// Tells an entity what to do, leaving what it is waiting on and the turn it is making alone.
     pub fn set_order(&mut self, entity: Entity, order: UnitOrder) {
+        self.mark_changed();
         match self.orders.get_mut(entity) {
             Some(orders) => orders.current = order,
             None => {
@@ -1159,6 +1160,7 @@ impl World {
     /// Puts an entity on a side, and gives it its row of sight, seen by that
     /// side from this moment.
     pub fn set_team(&mut self, entity: Entity, team: Team) {
+        self.mark_changed();
         if self
             .team
             .insert(entity, team)

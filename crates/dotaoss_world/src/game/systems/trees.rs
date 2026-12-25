@@ -10,6 +10,7 @@ impl World {
     /// Brings a standing tree down by a unit's hand: what it stopped is
     /// stopped no longer, and the sides that see its spot are told.
     pub fn fell_tree(&mut self, tree: Tree, by: Entity) {
+        self.mark_changed();
         let Some(at) = self.trees.spot(tree) else {
             return;
         };

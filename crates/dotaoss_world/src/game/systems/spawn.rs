@@ -327,6 +327,7 @@ impl World {
     /// [`World::leave_the_map`]). Counting the death and paying for it are
     /// the caller's: an Aegis's rising is a lying down that counts as none.
     pub(crate) fn lay_hero_down(&mut self, index: usize, wait: u32) {
+        self.mark_changed();
         assert!(wait > 0, "a hero lies dead at least a tick");
         let Some(hero) = self.seats[index].unit else {
             return;

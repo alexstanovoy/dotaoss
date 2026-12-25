@@ -572,6 +572,7 @@ impl World {
     /// there is none the hero stays, with its scroll, and the channel is told
     /// as one that did not land.
     pub fn teleport_to(&mut self, user: Entity, slot: usize) {
+        self.mark_changed();
         let Some(teleport) = self.teleport_of(user).filter(|teleport| teleport.live) else {
             return;
         };

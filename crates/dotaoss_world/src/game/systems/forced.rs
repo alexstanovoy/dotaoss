@@ -30,6 +30,7 @@ impl World {
         spec: RelocateSpec,
         tree_source: Entity,
     ) -> RelocateOutcome {
+        self.mark_changed();
         let Some(from) = self.pos(unit).filter(|_| self.alive(unit)) else {
             return RelocateOutcome::Blocked;
         };

@@ -233,6 +233,7 @@ impl World {
         slot: crate::game::BookSlot,
         target: Target,
     ) -> CastOutcome {
+        self.mark_changed();
         let Some(ability) = self.ability_state(entity, slot) else {
             return CastOutcome::Refused;
         };

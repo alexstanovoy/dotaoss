@@ -170,6 +170,7 @@ impl World {
         reason: RemovalReason,
         pred: impl FnMut(&Modifier, &crate::game::ModifierExtra) -> bool,
     ) -> usize {
+        self.mark_changed();
         let mut changes = super::restoration::Changes::of(self.modifiers.get(unit));
         let mut removed = std::mem::take(&mut self.removed_modifiers_scratch);
         removed.clear();
@@ -1121,6 +1122,7 @@ impl World {
         ctx: ApplyCtx,
         input: impl Into<crate::game::ModifierWithExtra>,
     ) {
+        self.mark_changed();
         let mut input = input.into();
         let mut modifier = input.modifier;
         let on = ctx.target;

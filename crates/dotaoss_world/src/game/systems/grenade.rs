@@ -57,6 +57,7 @@ impl World {
     /// [`World::in_stock`] finds no shelf of, is left alone. A shelf that was
     /// full starts refilling. An empty one drifted: nothing is taken.
     pub fn take_from_stock(&mut self, team: Team, item: ItemId) -> Result<(), Drift> {
+        self.mark_changed();
         let shelf = self
             .shop_stock
             .iter_mut()
@@ -77,6 +78,7 @@ impl World {
 
     /// Returns `count` units of a limited-stock item to a side's shop shelf (up to `rule.max`).
     pub fn return_to_stock(&mut self, team: Team, item: ItemId, count: u8) {
+        self.mark_changed();
         let Some(rule) = (count > 0).then(|| item_def(item)?.stock).flatten() else {
             return;
         };

@@ -176,6 +176,7 @@ impl World {
 
     /// Points an entity at the cast it was ordered to make.
     pub fn order_cast(&mut self, entity: Entity, pending: PendingCast) {
+        self.mark_changed();
         let pending = match pending {
             PendingCast::Ability { slot, target } => {
                 let ability = self.ability_in(entity, slot);
@@ -838,6 +839,7 @@ impl World {
     }
 
     pub(crate) fn cancel_action_except(&mut self, entity: Entity, keep_instance: u32) {
+        self.mark_changed();
         self.attack_windup.remove(entity);
         self.cancel_instance_channels_except(entity, keep_instance);
         let Some(action) = self.action.get(entity).copied() else {
@@ -2104,6 +2106,7 @@ impl World {
         target: dotaoss_proto::Target,
         events: &mut Vec<Event>,
     ) -> bool {
+        self.mark_changed();
         let duration = self.item_def_in(entity, slot).map_or(0, |def| {
             if let dotaoss_core::UseSpec::Teleport(scroll) = def.effect {
                 self.teleport_channel_ticks(entity, target, scroll, def.duration)

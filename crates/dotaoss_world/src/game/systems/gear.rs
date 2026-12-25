@@ -653,6 +653,7 @@ impl World {
     /// courier hands them over. The wards of a hero and of its courier come
     /// together into a Ward Dispenser here.
     pub fn assemble_bags(&mut self) {
+        self.mark_changed();
         let mut held = std::mem::take(&mut self.recipe_scratch);
         for seat in 0..self.seats.len() {
             self.assemble_seat_bags(seat, &mut held);
@@ -1285,6 +1286,7 @@ impl World {
     /// A use that does nothing spends nothing: the charge, the cooldown and
     /// the slot are only touched once whatever the item does has been done.
     pub fn begin_item(&mut self, entity: Entity, slot: usize, target: Target) -> bool {
+        self.mark_changed();
         self.sync_mirrored_inventory(entity);
         let Some(bag) = self.inventory.get(entity) else {
             return false;
@@ -2001,6 +2003,7 @@ impl World {
     /// Burns one charge of what sits in a slot, clearing the slot when the
     /// last one goes.
     pub fn spend_charge(&mut self, entity: Entity, slot: usize) {
+        self.mark_changed();
         let holder = self.item_charge_holder(entity, slot);
         if let Some(bag) = self.inventory.get_mut(holder)
             && let Some(held) = bag.slot_mut(slot)
@@ -2266,6 +2269,7 @@ impl World {
     /// the match's shop range ([`dotaoss_proto::MatchRules::shop_range`]) of either fountain, however it got there;
     /// the gold goes to its owner.
     pub fn settle_sales(&mut self) {
+        self.mark_changed();
         for seat in 0..self.seats.len() {
             self.settle_marked_sales(SaleShelf::Stash(seat));
         }
@@ -2380,6 +2384,7 @@ impl World {
     /// ground steps back along that line until it finds open ground, and the
     /// blink fails when it finds none.
     pub fn blink_to(&mut self, user: Entity, target: Target, range: i32) -> bool {
+        self.mark_changed();
         let Target::Pos(pos) = target else {
             return false;
         };
