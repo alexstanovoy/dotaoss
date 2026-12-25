@@ -413,14 +413,27 @@ fn circles_along(start: Vec2, end: Vec2) -> impl Iterator<Item = Vec2> {
         .saturating_add(1)
         .clamp(1, MAX_LINE_CIRCLES);
     (0..circles).map(move |circle| {
-        let share = |of: i64| (of * circle / (circles - 1).max(1)) as i32;
+        let between = |from: Fixed, length: i64| Fixed {
+            raw: (i64::from(from.raw) + length * circle / (circles - 1).max(1)) as i32,
+        };
         Vec2 {
-            x: Fixed {
-                raw: start.x.raw + share(across),
-            },
-            y: Fixed {
-                raw: start.y.raw + share(along),
-            },
+            x: between(start.x, across),
+            y: between(start.y, along),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_from_one_end_of_all_places_to_the_other_goes_through_both() {
+        let [least, most] = [i32::MIN, i32::MAX].map(|raw| Fixed { raw });
+        let (start, end) = (Vec2 { x: least, y: most }, Vec2 { x: most, y: least });
+        let circles: Vec<_> = circles_along(start, end).collect();
+        assert_eq!(circles.len() as i64, MAX_LINE_CIRCLES);
+        assert_eq!(circles.first(), Some(&start));
+        assert_eq!(circles.last(), Some(&end));
+    }
 }

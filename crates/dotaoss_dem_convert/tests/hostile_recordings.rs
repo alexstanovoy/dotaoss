@@ -8,6 +8,7 @@ mod parity_support;
 
 use std::io::{Cursor, Read};
 
+use dotadem::Handle;
 use dotaoss_dem_convert::{ConvertError, ConvertOptions, convert_reader};
 use dotaoss_proto::{FrameReader, FullRecord, ReplayRecord, ServerMsg};
 use dotaoss_replay::reader::UnpackedReplay;
@@ -43,6 +44,22 @@ fn converted(name: &str, dem: Vec<u8>) -> Result<Vec<FullRecord>, ConvertError> 
     }
     assert_eq!(reader.buffered_len(), 0, "no record is cut short");
     Ok(snapshots)
+}
+
+fn opened(name: &str, dem: Vec<u8>) -> Vec<FullRecord> {
+    let snapshots = converted(name, dem).expect("the demo converts");
+    assert!(!snapshots.is_empty(), "{name} shows nothing");
+    snapshots
+}
+
+/// The keys of every effect, which are the names of Source modifiers.
+fn modifier_names() -> Vec<&'static str> {
+    let named = |key: &&str| key.starts_with("modifier_");
+    dotaoss_core::EFFECTS
+        .iter()
+        .map(|row| row.key)
+        .filter(named)
+        .collect()
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -86,6 +103,293 @@ fn a_second_header_is_refused_before_the_match_and_in_the_middle_of_it() {
                 matches!(refused, Err(ConvertError::RepeatedHeader)),
                 "{build} at {at}: {refused:?}"
             );
+        }
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// The numbers
+// -------------------------------------------------------------------------------------------------
+
+/// What a modifier tells of itself at one end of what its fields hold.
+#[derive(Clone, Copy)]
+struct Told {
+    whole: i32,
+    number: f32,
+    created: f32,
+    aura: bool,
+}
+
+const EXTREMES: [Told; 5] = [
+    Told {
+        whole: i32::MAX,
+        number: f32::MAX,
+        created: 0.0,
+        aura: false,
+    },
+    Told {
+        whole: i32::MIN,
+        number: f32::MIN,
+        created: 99.0,
+        aura: false,
+    },
+    Told {
+        whole: i32::MAX,
+        number: 1.0,
+        created: f32::MIN,
+        aura: true,
+    },
+    // As many stacks as a table counts, on something that lasts for years.
+    Told {
+        whole: 65_535,
+        number: 143_165_570.0,
+        created: 60.0,
+        aura: false,
+    },
+    Told {
+        whole: 40_000,
+        number: f32::NAN,
+        created: f32::NAN,
+        aura: true,
+    },
+];
+
+fn extreme_modifier(worn_by: u32, laid_by: u32, class: i32, serial: i32, told: Told) -> Vec<u8> {
+    let whole = |field| pb_i32(field, told.whole);
+    let number = |field| pb_f32(field, told.number);
+    pb_msg(&[
+        pb_varint(1, 1),
+        pb_varint(2, u64::from(worn_by)),
+        pb_i32(3, serial),
+        pb_i32(4, serial),
+        pb_i32(5, class),
+        whole(6),
+        whole(7),
+        pb_f32(8, told.created),
+        number(9),
+        pb_varint(10, u64::from(laid_by)),
+        whole(12),
+        number(13),
+        number(15),
+        whole(22),
+        pb_varint(23, u64::from(told.aura)),
+        whole(24),
+        whole(25),
+        whole(36),
+        number(40),
+        number(45),
+    ])
+}
+
+/// A match whose heroes and a lane creep all wear the modifiers `names`, laid by a foe and by
+/// themselves.
+fn wearing(names: &[&'static str], told: Told) -> SyntheticMatch {
+    let mut demo = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    let creep = demo.add_unit_name("npc_dota_creep_goodguys_melee");
+    let mut lane_creep = NpcSpec::new(30, CLS_CREEP_LANE, TEAM_RADIANT, (400.0, 0.0));
+    lane_creep.unit_name_idx = Some(creep);
+    demo.npcs.push(lane_creep);
+    let [radiant, dire, creep] = [10, 11, 30].map(|index| Handle::new(index, 1).raw());
+    let mut serial = 0;
+    for &name in names {
+        let class = demo.add_modifier_name(name);
+        for (worn_by, laid_by) in [(radiant, dire), (dire, dire), (creep, dire)] {
+            serial += 1;
+            demo.raw_modifiers
+                .push(extreme_modifier(worn_by, laid_by, class, serial, told));
+        }
+    }
+    demo
+}
+
+#[test]
+fn every_modifier_converts_whatever_it_tells() {
+    let names = modifier_names();
+    assert!(names.len() > 1_000, "only {} modifiers", names.len());
+    for (case, told) in EXTREMES.into_iter().enumerate() {
+        for some in names.chunks(60) {
+            opened(&format!("told-{case}"), wearing(some, told).build());
+        }
+    }
+}
+
+/// The effects whose arithmetic a recording could once break, each alone and by name.
+#[test]
+fn stacks_slows_and_times_at_their_ends_do_not_overflow() {
+    for name in [
+        "modifier_warlock_upheaval",
+        "modifier_alchemist_corrosive_weaponry_debuff",
+        "modifier_gyrocopter_afterburner",
+        "modifier_item_bloodslinger_debuff",
+        "modifier_viper_poison_attack_slow",
+        "modifier_queenofpain_shadow_strike",
+        "modifier_bristleback_viscous_nasal_goo",
+        "modifier_batrider_firefly",
+        "modifier_shadow_demon_purge_slow",
+        "modifier_templar_assassin_trap_slow",
+        "modifier_faceless_void_time_dilation_slow",
+        "modifier_rattletrap_armor_power_chainmail",
+    ] {
+        for (case, told) in EXTREMES.into_iter().enumerate() {
+            opened(&format!("{name}-{case}"), wearing(&[name], told).build());
+        }
+    }
+}
+
+#[test]
+fn a_thousand_of_one_modifier_add_up_to_no_overflow() {
+    let told = Told {
+        whole: 65_535,
+        number: 60.0,
+        created: 99.0,
+        aura: false,
+    };
+    for name in [
+        "modifier_gyrocopter_afterburner",
+        "modifier_viper_poison_attack_slow",
+        "modifier_alchemist_corrosive_weaponry_debuff",
+    ] {
+        let mut demo = two_heroes();
+        let class = demo.add_modifier_name(name);
+        let [radiant, dire] = [10, 11].map(|index| Handle::new(index, 1).raw());
+        demo.raw_modifiers = (0..1_000)
+            .map(|serial| extreme_modifier(radiant, dire, class, serial, told))
+            .collect();
+        opened(&format!("thousand-{name}"), demo.build());
+    }
+}
+
+#[test]
+fn units_items_and_gold_at_the_ends_of_their_fields_convert() {
+    for (whole, number) in [
+        (i32::MAX, f32::MAX),
+        (i32::MIN, f32::MIN),
+        (-1, f32::NAN),
+        (i32::MAX, 0.0),
+    ] {
+        let mut demo = two_heroes();
+        let spell = demo.add_entity_name("antimage_mana_void");
+        let item = demo.add_entity_name("item_magic_wand");
+        let mut ability = AbilitySpec::new(40, spell, whole);
+        ability.cooldown = number;
+        ability.mana_cost = whole;
+        ability.in_phase = true;
+        ability.cast_start = number;
+        ability.override_cast_point = number;
+        ability.channel_start = number;
+        demo.abilities.push(ability);
+        let mut wand = ItemSpec::new(41, item, 0);
+        wand.charges = whole;
+        wand.initial_charges = whole;
+        wand.valueless_charges = whole;
+        wand.purchased_price = whole;
+        wand.purchase_time = number;
+        wand.channel_start = number;
+        demo.items.push(wand);
+        demo.rad_gold = (whole, whole, whole);
+        for hero in [&mut demo.rad_hero, &mut demo.dire_hero] {
+            hero.hp = whole.max(1);
+            hero.max_hp = whole;
+            hero.move_speed = whole;
+            hero.level = whole;
+            hero.respawn_time = number;
+            hero.respawn_penalty = whole;
+            hero.last_attack_time = number;
+            hero.network_activity = whole;
+        }
+        demo.rad_hero.abilities = vec![Handle::new(40, 1).raw()];
+        demo.rad_hero.items = vec![(0, Handle::new(41, 1).raw())];
+        let mut creep = NpcSpec::new(30, CLS_CREEP_NEUTRAL, TEAM_NEUTRAL, (300.0, 0.0));
+        creep.hp = whole.max(1);
+        creep.max_hp = whole;
+        creep.vision = Some((whole, whole));
+        demo.npcs.push(creep);
+        opened("fields", demo.build());
+    }
+}
+
+/// A cooldown so long that the tick it ends on is past the last there is.
+#[test]
+fn a_cooldown_that_ends_past_the_last_tick_converts() {
+    for server_tick in [3_000, 1 << 30, u32::MAX - 1_000] {
+        for start in [90.0, 1.0] {
+            let mut demo = two_heroes();
+            demo.base_server_tick = server_tick;
+            demo.game_start_time = start;
+            let spell = demo.add_entity_name("antimage_mana_void");
+            let mut ability = AbilitySpec::new(40, spell, 1);
+            ability.cooldown = f32::MAX;
+            demo.abilities.push(ability);
+            demo.rad_hero.abilities = vec![Handle::new(40, 1).raw()];
+            for step in 1..=3 {
+                demo.extra_ticks.push(ExtraTick {
+                    server_tick: server_tick + step * 2,
+                    ops: vec![DeltaEnt::Update(
+                        40,
+                        vec![(&[2], Val::F32(1.0e9 - step as f32 * 1.0e7))],
+                    )],
+                    msgs: Vec::new(),
+                });
+            }
+            opened("cooldown", demo.build());
+        }
+    }
+}
+
+/// Lines of the combat log about one of several creeps of a name, which the converter tells apart
+/// by the health a line gives.
+#[test]
+fn a_line_of_the_log_converts_whatever_blow_and_health_it_tells() {
+    let ends = [
+        i32::MIN,
+        i32::MIN + 1,
+        -1,
+        0,
+        1,
+        40_000,
+        i32::MAX - 1,
+        i32::MAX,
+    ];
+    // Damage, healing and death; with the value and the health a line tells.
+    for kind in [0, 1, 4] {
+        for value in [0, 1, 1 << 31, u32::MAX - 1, u32::MAX] {
+            let mut demo = two_heroes();
+            let creep = demo.add_unit_name("npc_dota_creep_badguys_melee");
+            for (index, hp) in (30..).zip([1, 550, i32::MAX]) {
+                let mut spec = NpcSpec::new(index, CLS_CREEP_LANE, TEAM_DIRE, (300.0, 0.0));
+                spec.unit_name_idx = Some(creep);
+                spec.hp = hp;
+                spec.max_hp = hp;
+                demo.npcs.push(spec);
+            }
+            let target = demo.add_combat_log_name("");
+            assert_eq!(target, 0, "the log takes its first name for none");
+            let target = demo.add_combat_log_name("npc_dota_creep_badguys_melee");
+            let attacker = demo.add_combat_log_name("npc_dota_hero_antimage");
+            let line = |health: i32| {
+                let entry = pb_msg(&[
+                    pb_varint(1, kind),
+                    pb_varint(2, u64::from(target)),
+                    pb_varint(3, u64::from(target)),
+                    pb_varint(4, u64::from(attacker)),
+                    pb_varint(5, u64::from(attacker)),
+                    pb_varint(8, 1),
+                    pb_varint(13, u64::from(value)),
+                    pb_i32(14, health),
+                    pb_f32(15, 100.0),
+                    pb_varint(28, 2),
+                    pb_varint(29, 3),
+                ]);
+                (DOTA_UM_COMBAT_LOG_DATA_HLTV, entry)
+            };
+            demo.extra_ticks = (1..=4)
+                .map(|step| ExtraTick {
+                    server_tick: demo.base_server_tick + step * 2,
+                    ops: Vec::new(),
+                    msgs: ends.map(line).into(),
+                })
+                .collect();
+            opened("log", demo.build());
         }
     }
 }

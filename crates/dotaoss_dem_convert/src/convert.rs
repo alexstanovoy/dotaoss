@@ -55,10 +55,11 @@ use crate::events::{
     EventContext, RuneActivation, RunePickup, RuneReport, RuneReports, project_combat_log_batch,
 };
 use crate::fields::{
-    PosPaths, deadline_to_ticks_left, entity_name, entity_name_in, f32_to_fixed, game_time_to_tick,
-    indexed, modifier_ticks, paths, pointed_spot, read_ability_id, read_bool, read_f32, read_i32,
-    read_player_id, read_u32, resolve_horn_time, secs_to_ticks, source2_to_vec2, team_from_dota,
-    ticks_since, unit_name, unit_name_in, unit_state,
+    PosPaths, believed, deadline_to_ticks_left, entity_name, entity_name_in, f32_to_fixed,
+    game_time_to_tick, indexed, modifier_ticks, paths, pointed_spot, read_ability_id, read_bool,
+    read_f32, read_i32, read_player_id, read_u32, read_unit_level, resolve_horn_time,
+    secs_to_ticks, source2_to_vec2, team_from_dota, ticks_since, unit_name, unit_name_in,
+    unit_state,
 };
 use crate::ground_effects::GroundEffects;
 #[cfg(feature = "viewer")]
@@ -2034,8 +2035,8 @@ impl UnitStats {
         };
         Self {
             hp: integer(&layout.hp),
-            max_mana: max_mana as i32,
-            mana: mana as i32,
+            max_mana: believed(max_mana as i32),
+            mana: believed(mana as i32),
             mana_fixed: f32_to_fixed(mana),
             hp_regen: float(&layout.hp_regen)
                 .or_else(|| float(&layout.hp_regen_base))

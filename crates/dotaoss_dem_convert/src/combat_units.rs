@@ -99,7 +99,7 @@ const FALL_WINDOW: u32 = 4;
 const MAX_REACH: i64 = 1_600;
 
 /// Health a unit may regain or lose to regeneration between two samples while a line reports it.
-const HEALTH_SLACK: i32 = 8;
+const HEALTH_SLACK: i64 = 8;
 
 /// Units by NPC name and side, from the latest state samples.
 #[derive(Default)]
@@ -283,11 +283,18 @@ impl CombatUnits {
                         at.health
                     })
                 });
-                before.is_some_and(|before| before > 0 && before + change <= HEALTH_SLACK)
+                before.is_some_and(|before| {
+                    before > 0 && i64::from(before) + i64::from(change) <= HEALTH_SLACK
+                })
             })
             .copied()
             .collect();
         if killed.is_empty() { fell } else { killed }
+    }
+
+    /// Whether the latest samples stopped showing a unit so lately that it may have fallen in them.
+    fn fell_lately(&self, seen: &Seen) -> bool {
+        self.latest.saturating_sub(seen.tick) <= FALL_WINDOW
     }
 
     /// The units of `candidates` a line may speak of that left its unit with `left` health after
@@ -304,7 +311,7 @@ impl CombatUnits {
         let fits = |seen: &&Seen| {
             let at = seen.sighting?;
             let stands = seen.tick == self.latest;
-            if !stands && seen.tick + FALL_WINDOW < self.latest {
+            if !stands && !self.fell_lately(seen) {
                 return None;
             }
             let before = booked.get(&seen.unit.id).copied().unwrap_or(if stands {
@@ -312,9 +319,11 @@ impl CombatUnits {
             } else {
                 at.health
             });
-            // Only a heal, which its own line tells, raises what a blow left by more than this.
-            let ends_apart = stands && change < 0 && at.health > left + HEALTH_SLACK;
             let now = if stands { at.health } else { 0 };
+            // A line of the log may tell any numbers, whose sums no `i32` holds.
+            let [before, now, left, change] = [before, now, left, change].map(i64::from);
+            // Only a heal, which its own line tells, raises what a blow left by more than this.
+            let ends_apart = change < 0 && now > left + HEALTH_SLACK;
             let gap = (before + change - left).abs();
             if gap <= HEALTH_SLACK {
                 let goes_on = (now - left).abs() > HEALTH_SLACK;
@@ -323,7 +332,7 @@ impl CombatUnits {
             let passed = before.min(now) - HEALTH_SLACK..=before.max(now) + HEALTH_SLACK;
             (passed.contains(&left) && !ends_apart).then_some((1, false, 0))
         };
-        let ranked: Vec<((u8, bool, i32), &Seen)> = candidates
+        let ranked: Vec<((u8, bool, i64), &Seen)> = candidates
             .iter()
             .filter_map(|&seen| Some((fits(&seen)?, seen)))
             .collect();
@@ -347,7 +356,7 @@ impl CombatUnits {
                 .copied()
         };
         let gone: Vec<&Seen> = open()
-            .filter(|seen| seen.tick < self.latest && seen.tick + FALL_WINDOW >= self.latest)
+            .filter(|seen| seen.tick < self.latest && self.fell_lately(seen))
             .collect();
         if !gone.is_empty() {
             return gone;
@@ -355,9 +364,9 @@ impl CombatUnits {
         open()
             .filter(|seen| {
                 seen.tick == self.latest
-                    && seen
-                        .sighting
-                        .is_some_and(|at| at.health <= blow.max(0) + HEALTH_SLACK)
+                    && seen.sighting.is_some_and(|at| {
+                        i64::from(at.health) <= i64::from(blow.max(0)) + HEALTH_SLACK
+                    })
             })
             .collect()
     }

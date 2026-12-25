@@ -3,13 +3,14 @@
 
 use dotaoss_core::{
     BreakPolicy, ImmunityPolicy, Lv, ModFlags, ModifierKind, NeutralAbility, Odds, StackPolicy,
-    StatDelta, percent_to_bp, rules,
+    StatDelta, percent_to_bp, rules, stat_points,
 };
 use dotaoss_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId, Talents, UnitKind};
 use rustc_hash::FxHashMap;
 
-use super::{ActiveStats, ModifierContext, at_hero_level};
+use super::{ActiveStats, ModifierContext, Sum, at_hero_level, resist_both};
 use crate::catalogue::catalogue;
+use crate::fields::told_amount;
 use crate::modifiers::is_borne_by_its_giver;
 
 /// The hero behind a modifier: what its values hang on besides their rank.
@@ -726,10 +727,11 @@ impl ActiveStats {
             }
             // Its aura lays it anew every moment, and it tells how much it has grown to.
             EffectId::UPHEAVAL => {
-                stat.delta.move_speed_bp = modifier.source_damage.unwrap_or(0) * -100;
+                let slow = modifier.source_damage.unwrap_or(0).clamp(-100, 100);
+                stat.delta.move_speed_bp = slow * -100;
             }
             EffectId::UPHEAVAL_ALLY => {
-                stat.delta.attack_speed = modifier.source_damage.unwrap_or(0) as i16;
+                stat.delta.attack_speed = stat_points(modifier.source_damage.unwrap_or(0));
             }
             // The passive lies on Brewmaster with no time of its own until damage triggers it.
             EffectId::LIQUID_COURAGE => {
@@ -741,12 +743,15 @@ impl ActiveStats {
             }
             // It tells what the attacks on its wearer have added.
             EffectId::POISON_TOUCH => {
-                stat.delta.move_speed_bp += modifier.told_pace.unwrap_or(0);
+                let added = modifier.told_pace.unwrap_or(0);
+                stat.delta.move_speed_bp = stat.delta.move_speed_bp.saturating_add(added);
             }
             EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO => {
                 use dotaoss_core::heroes::bristleback::data::BRISTLEBACK_VISCOUS_NASAL_GOO_V as GOO;
-                stat.delta.move_speed_bp -= laying.int(&GOO.base_move_slow) * 100;
-                stat.delta.armor_tenths -= (laying.int(&GOO.base_armor) * 10) as i16;
+                let slow = laying.int(&GOO.base_move_slow) * 100;
+                stat.delta.move_speed_bp = stat.delta.move_speed_bp.saturating_sub(slow);
+                let armor = stat_points(laying.int(&GOO.base_armor) * 10);
+                stat.delta.armor_tenths = stat.delta.armor_tenths.saturating_sub(armor);
             }
             _ => {
                 if let Some(told) = modifier.told_pace {
@@ -767,7 +772,7 @@ impl ActiveStats {
     fn add_stat(&mut self, stat: dotaoss_core::EffectStat) {
         self.add_delta(stat.delta);
         self.attack_speed_fraction += stat.attack_speed;
-        self.slow_resist = dotaoss_core::resist_both(self.slow_resist, stat.slow_resist_bp);
+        self.slow_resist = resist_both(self.slow_resist, stat.slow_resist_bp);
         self.armor += if self.illusion {
             stat.armor.min(Fixed::ZERO)
         } else {
@@ -776,7 +781,7 @@ impl ActiveStats {
         self.pace_bonus_fraction += stat.pace.max(Fixed::ZERO);
         self.pace_slow_fraction += stat.pace.min(Fixed::ZERO);
         if stat.magic_resist_bp != 0 && (!self.illusion || stat.magic_resist_bp < 0) {
-            self.magic_resist = dotaoss_core::resist_both(self.magic_resist, stat.magic_resist_bp);
+            self.magic_resist = resist_both(self.magic_resist, stat.magic_resist_bp);
         }
     }
 
@@ -949,7 +954,9 @@ impl ActiveStats {
                     delta.attack_speed = 0;
                 }
             }
-            "modifier_gyrocopter_afterburner" => self.pace_flat += modifier.stacks as i32,
+            "modifier_gyrocopter_afterburner" => {
+                self.pace_flat += told_amount(Some(modifier.stacks));
+            }
             "modifier_earthshaker_enchant_totem" => {
                 self.attack_range += rules::ENCHANT_TOTEM_BONUS_RANGE;
             }
@@ -989,9 +996,8 @@ impl ActiveStats {
                     .unwrap_or(0);
             }
             "modifier_elder_titan_natural_order_armor" => {
-                self.base_armor_cut = self
-                    .base_armor_cut
-                    .max(value(&NATURAL_ORDER.armor_reduction_pct, AbilityId::NATURAL_ORDER).int());
+                let cut = value(&NATURAL_ORDER.armor_reduction_pct, AbilityId::NATURAL_ORDER).int();
+                self.base_armor_cut = self.base_armor_cut.max(Sum(cut));
             }
             "modifier_elder_titan_natural_order_magic_resistance" => {
                 self.base_magic_resist_cut = self.base_magic_resist_cut.max(
@@ -1268,8 +1274,9 @@ impl ActiveStats {
                     .map(|edge| edge.value_int("max_movement_speed"));
             }
             "modifier_alchemist_corrosive_weaponry_debuff" if !context.debuff_immune => {
-                let slow = value(&CORROSION.slow_per_stack, AbilityId::CORROSIVE_WEAPONRY);
-                delta.move_speed_bp = -(slow.0 / 10 * modifier.stacks as i32);
+                let each = value(&CORROSION.slow_per_stack, AbilityId::CORROSIVE_WEAPONRY).0 / 10;
+                let slow = i64::from(each) * i64::from(modifier.stacks);
+                delta.move_speed_bp = -(slow.clamp(0, i64::from(rules::NOMINAL_BP)) as i32);
             }
             "modifier_item_meteor_hammer_burn" => {
                 let Some(dotaoss_proto::Inflictor::Item(item)) = modifier.inflictor else {
@@ -1507,7 +1514,13 @@ fn stat_modifier_catalogue() -> &'static FxHashMap<&'static str, Vec<CataloguedM
 
 #[cfg(test)]
 mod tests {
+    use dotaoss_proto::{AbilityView, Attributes, ItemView, UnitKind};
+
+    use super::super::{DerivedUnit, SourceStatFacts, StatInputs, compute_derived_stats};
     use super::*;
+    use crate::fields::MOST;
+    use crate::kit::tests::{equipped_stat_item, stub_ability};
+    use crate::modifiers::UnitModifierFlags;
 
     /// The Source names the arms of the hand list match.
     fn hand_arm_names() -> Vec<String> {
@@ -1559,5 +1572,207 @@ mod tests {
         assert_eq!(damage(240), None);
         assert_eq!(damage(560), Some(4_000));
         assert_eq!(damage(83), None);
+    }
+
+    /// Picks in an order that is fixed by where it starts.
+    struct Picks(u64);
+
+    impl Picks {
+        fn of<T: Clone>(&mut self, held: &[T]) -> T {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            held[(self.0 % held.len() as u64) as usize].clone()
+        }
+
+        fn whole(&mut self) -> i32 {
+            self.of(&[0, 1, -1, 100, 40_000, -40_000, MOST, -MOST])
+        }
+
+        fn count(&mut self) -> u32 {
+            self.of(&[0, 1, 2, 99, 40_000, MOST as u32])
+        }
+
+        fn fixed(&mut self) -> Fixed {
+            self.of(&[
+                Fixed::ZERO,
+                Fixed::ONE,
+                Fixed::from_int(400),
+                Fixed::MAX,
+                Fixed::MIN,
+            ])
+        }
+
+        fn number(&mut self) -> Option<f32> {
+            self.of(&[
+                None,
+                Some(0.0),
+                Some(1.7),
+                Some(-1.0),
+                Some(f32::MAX),
+                Some(f32::MIN),
+                Some(f32::NAN),
+            ])
+        }
+
+        fn modifier(&mut self, name: &'static str) -> StatModifier<'static> {
+            let inflictors = [
+                None,
+                Some(dotaoss_proto::Inflictor::Item(ItemId::SKADI)),
+                Some(dotaoss_proto::Inflictor::Item(ItemId::DIFFUSAL_BLADE)),
+                Some(dotaoss_proto::Inflictor::Ability(AbilityId::THIRST)),
+            ];
+            let caster = CasterFacts {
+                hero: self.of(&dotaoss_core::HEROES).id,
+                talents: Talents::default(),
+                scepter: self.of(&[false, true]),
+                shard: self.of(&[false, true]),
+                level: self.of(&[0, 1, rules::HERO_MAX_LEVEL]),
+            };
+            StatModifier {
+                name,
+                level: self.of(&[0, 1, 4, 255]),
+                stacks: self.count(),
+                source_damage: self.of(&[None, Some(()), Some(())]).map(|()| self.whole()),
+                elapsed: self.count(),
+                ticks_left: self.of(&[None, Some(())]).map(|()| self.count()),
+                ticks_total: self.of(&[None, Some(())]).map(|()| self.count()),
+                inflictor: self.of(&inflictors),
+                source_tower_tier: self.of(&[None, Some(0), Some(usize::MAX)]),
+                caster: self.of(&[None, Some(caster)]),
+                laid_by_summon: self.of(&[false, true]),
+                tether_caster: None,
+                self_cast: self.of(&[false, true]),
+                caster_ability_rank: self.of(&[None, Some(0), Some(255)]),
+                caster_team_is_enemy: self.of(&[false, true]),
+                brew_stance: self.of(&[None, Some(1), Some(MOST), Some(-MOST)]),
+                told_pace: self.of(&[None, Some(100_000), Some(-100_000)]),
+                effectiveness: self.of(&[None, Some(0), Some(100_000)]),
+                charged: self.of(&[None, Some(MOST as u32)]),
+                faces_away: self.of(&[false, true]),
+                orb_levels: self.of(&[None, Some([0; 3]), Some([255; 3])]),
+            }
+        }
+    }
+
+    /// The abilities whose passives a unit has of themselves, each at `level`.
+    fn passives(level: u8) -> Vec<AbilityView> {
+        [
+            AbilityId::TINY_GROW,
+            AbilityId::TINY_INSURMOUNTABLE,
+            AbilityId::IMMATERIAL,
+            AbilityId::EQUILIBRIUM,
+            AbilityId::PSI_BLADES,
+            AbilityId::TAKE_AIM,
+            AbilityId::COLOSSAL,
+            AbilityId::SOLID_CORE,
+            AbilityId::EBB_AND_FLOW,
+            AbilityId::DRAGON_BLOOD,
+            AbilityId::COUNTERSPELL,
+            AbilityId::CORROSIVE_SKIN,
+            AbilityId::GHOUL_FRENZY,
+            AbilityId::BERSERKERS_BLOOD,
+            AbilityId::INTRINSIC_EDGE,
+            AbilityId::AGGRANDIZE,
+            AbilityId::HORSEPOWER,
+            AbilityId::BRIGHT_SPEED,
+            AbilityId::MOMENTUM,
+            AbilityId::SWITCH_STANCE,
+            AbilityId::TAILWIND,
+            AbilityId::DIVIDED_WE_STAND,
+        ]
+        .map(|id| AbilityView {
+            level: Some(level),
+            ..stub_ability(id)
+        })
+        .into()
+    }
+
+    /// The numbers a recording tells are cut to what is [`believed`] as they are read; whatever
+    /// they are within that, and however many modifiers tell them, the stats come out.
+    #[test]
+    fn no_modifier_breaks_the_stats_whatever_it_tells() {
+        const ROUNDS: usize = 40;
+        const MANY: usize = 300;
+        let mut names = HAND_LISTED.to_vec();
+        names.extend(catalogue().effects_by_key.keys());
+        names.extend(catalogue().hidden_effects_by_key.keys());
+        names.sort_unstable();
+        names.dedup();
+        assert!(names.len() > 1_000, "only {} modifiers", names.len());
+        let abilities = [Vec::new(), passives(1), passives(255)];
+        let items: Vec<_> = [ItemId::SKADI, ItemId::POWER_TREADS, ItemId::HAND_OF_MIDAS]
+            .map(|id| {
+                Some(ItemView {
+                    charges: Some(255),
+                    level: 255,
+                    ..equipped_stat_item(id)
+                })
+            })
+            .into();
+        let mut broken = Vec::new();
+        for (index, &name) in names.iter().enumerate() {
+            let mut picks = Picks(index as u64 + 1);
+            let stood = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                for _ in 0..ROUNDS {
+                    let mut worn = vec![picks.modifier(name); picks.of(&[1, 1, 1, MANY])];
+                    for _ in 0..2 {
+                        let other = picks.of(&names);
+                        worn.push(picks.modifier(other));
+                    }
+                    let hero = picks.of(&dotaoss_core::HEROES).id;
+                    let creep = DerivedUnit::Other {
+                        kind: UnitKind::CreepNeutral,
+                        def: None,
+                    };
+                    let inputs = StatInputs {
+                        body: if picks.of(&[true, true, false]) {
+                            DerivedUnit::Hero(hero)
+                        } else {
+                            creep
+                        },
+                        level: picks.of(&[0, 1, rules::HERO_MAX_LEVEL]),
+                        is_ranged: picks.of(&[false, true]),
+                        is_illusion: picks.of(&[false, false, true]),
+                        is_night: picks.of(&[false, true]),
+                        attributes: Attributes {
+                            strength: picks.fixed(),
+                            agility: picks.fixed(),
+                            intelligence: picks.fixed(),
+                        },
+                        base_armor_s2: picks.number(),
+                        base_mr_pct_s2: picks.number(),
+                        base_ms_s2: picks.whole(),
+                        base_range: picks.fixed(),
+                        base_vision_s2: picks.whole(),
+                        base_true_sight: picks.whole(),
+                        bat_s2: picks.number(),
+                        items: picks.of(&[&[][..], &items[..]]),
+                        neutral: None,
+                        talents: None,
+                        abilities: picks.of(&[&abilities[0], &abilities[1], &abilities[2]]),
+                        hidden_abilities: &[],
+                        mod_flags: UnitModifierFlags::default(),
+                        source: SourceStatFacts {
+                            current_mana: picks.fixed(),
+                            health: (picks.fixed(), picks.fixed()),
+                            debuff_immune: picks.of(&[false, false, true]),
+                            hides: picks.of(&[false, true]),
+                            unseen: picks.of(&[false, true]),
+                            in_water: picks.of(&[false, true]),
+                            roshan_stops: picks.of(&[None, Some(255)]),
+                        },
+                    };
+                    let stats = compute_derived_stats(inputs, &worn);
+                    assert!(stats.attack_time > 0, "{name}: {}", stats.attack_time);
+                    let least = stats.move_speed.min(stats.vision_radius);
+                    assert!(least >= Fixed::ZERO, "{name}: {least:?}");
+                }
+            }));
+            if stood.is_err() {
+                broken.push(name);
+            }
+        }
+        assert!(broken.is_empty(), "{broken:#?}");
     }
 }

@@ -22,7 +22,7 @@ use crate::barriers::{Worn, barrier_beside};
 use crate::catalogue::catalogue;
 use crate::derived_stats::CasterFacts;
 use crate::effect_terms::{self, Shown};
-use crate::fields::{deadline_to_ticks_left, modifier_ticks, source2_to_vec2};
+use crate::fields::{believed, deadline_to_ticks_left, modifier_ticks, source2_to_vec2};
 use crate::ground_effects::Spot;
 
 /// Hard bound on `ActiveModifiers` string-table slots to guard against malicious inputs.
@@ -633,14 +633,14 @@ impl ModifierTracker {
                     mod_index: key.index,
                     serial_num: key.serial_num,
                     modifier_class: entry.modifier_class,
-                    ability_level: entry.ability_level.unwrap_or(0),
-                    stack_count: entry.stack_count.unwrap_or(0),
-                    damage: entry.damage,
-                    armor: entry.armor,
-                    bonus_health: entry.bonus_health,
+                    ability_level: believed(entry.ability_level.unwrap_or(0)),
+                    stack_count: believed(entry.stack_count.unwrap_or(0)),
+                    damage: entry.damage.map(believed),
+                    armor: entry.armor.map(believed),
+                    bonus_health: entry.bonus_health.map(believed),
                     move_slow: entry.move_slow,
-                    activity: entry.activity,
-                    movement_speed: entry.movement_speed,
+                    activity: entry.activity.map(believed),
+                    movement_speed: entry.movement_speed.map(believed),
                     creation_time: entry.creation_time.unwrap_or(0.0),
                     duration: entry.duration.unwrap_or(-1.0),
                     channel_time: entry.channel_time.unwrap_or(0.0),

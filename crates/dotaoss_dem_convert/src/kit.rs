@@ -430,11 +430,12 @@ impl KitHistory {
         let first = Countdown {
             told,
             since: now,
-            ends: now + told,
+            ends: now.saturating_add(told),
         };
         let held = self.countdowns.entry(key).or_insert(first);
         if held.told != told {
-            let goes_on = (held.ends..=held.ends + COUNTDOWN_LAG).contains(&first.ends);
+            let latest = held.ends.saturating_add(COUNTDOWN_LAG);
+            let goes_on = (held.ends..=latest).contains(&first.ends);
             let ends = if goes_on { held.ends } else { first.ends };
             *held = Countdown { ends, ..first };
         } else if now.saturating_sub(held.since) > COUNTDOWN_LAG {
@@ -3382,6 +3383,17 @@ pub(crate) mod tests {
         }
         assert_eq!(history.run_down(key, 1, 300), 1);
         assert_eq!(history.run_down(key, 1, 302), 1, "not over before it is");
+    }
+
+    #[test]
+    fn a_countdown_of_any_length_told_at_any_time_runs_down() {
+        let mut history = KitHistory::default();
+        let key = (Handle::new(7, 1), Counted::Cooldown);
+        for now in [0, u32::MAX - 1, u32::MAX] {
+            for told in [u32::MAX, u32::MAX - 1, 1] {
+                assert!((1..=told).contains(&history.run_down(key, told, now)));
+            }
+        }
     }
 
     #[test]

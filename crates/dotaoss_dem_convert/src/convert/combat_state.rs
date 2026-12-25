@@ -35,7 +35,7 @@ use super::source_events::add_at_sample;
 #[cfg(feature = "viewer")]
 use super::{tick_passes::wave_creep_tier, unit_bodies};
 #[cfg(feature = "viewer")]
-use crate::catalogue::catalogue;
+use crate::{catalogue::catalogue, fields::told_amount};
 
 /// How long an order may take to come to its cast: its unit walks into range first.
 const AIM_STALE_TICKS: u32 = 300;
@@ -600,7 +600,7 @@ mod viewer_trackers {
 
                 match kind.raw() {
                     combat_log::DAMAGE => {
-                        let amount = entry.value.unwrap_or(0).min(i32::MAX as u32) as i32;
+                        let amount = told_amount(entry.value);
                         if amount <= 0 {
                             continue;
                         }

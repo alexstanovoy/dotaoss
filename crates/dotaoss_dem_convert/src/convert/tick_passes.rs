@@ -548,9 +548,7 @@ impl Converter {
                 let dead = hero_lies_dead(told_life_state, respawn_secs);
                 seats.hero_is_dead.insert(seat.slot, dead);
                 if dead {
-                    if let Some(level) = read_u32(ent, layout.level.as_ref())
-                        .and_then(|level| u8::try_from(level).ok())
-                    {
+                    if let Some(level) = read_unit_level(ent, layout.level.as_ref()) {
                         observe_hero_level(
                             &mut self.prev_hero_level,
                             seat.slot,
@@ -906,8 +904,7 @@ impl Converter {
             let level = self
                 .layouts
                 .get(&hero.class_id())
-                .and_then(|layout| read_u32(hero, layout.level.as_ref()))
-                .and_then(|level| u8::try_from(level).ok())
+                .and_then(|layout| read_unit_level(hero, layout.level.as_ref()))
                 .unwrap_or(1);
             let flags = self.modifiers.unit_flags(
                 hero.index(),
@@ -1251,9 +1248,7 @@ impl Converter {
                 .unit_flags(idx, ent.handle().raw(), now_secs, env.tables);
         mod_flags.passives_disabled = state64 & unit_state::PASSIVES_DISABLED != 0;
 
-        let level = read_u32(ent, layout.level.as_ref())
-            .unwrap_or(0)
-            .min(u32::from(u8::MAX)) as u8;
+        let level = read_unit_level(ent, layout.level.as_ref()).unwrap_or(0);
 
         // Read abilities, items, talents, cast/channel for heroes, clones, illusions,
         // couriers, Spirit Bear, summons, and dominated neutrals.

@@ -1282,6 +1282,8 @@ pub struct SyntheticMatch {
     pub modifier_names: Vec<&'static str>,
     pub combat_log_names: Vec<&'static str>,
     pub modifiers: Vec<ModSpec>,
+    /// Entries of the modifier table besides those, each as it is on the wire.
+    pub raw_modifiers: Vec<Vec<u8>>,
     pub tick1_msgs: Vec<(u32, Vec<u8>)>,
     pub extra_ticks: Vec<ExtraTick>,
     pub start_paused: bool,
@@ -1305,6 +1307,7 @@ impl SyntheticMatch {
             modifier_names: Vec::new(),
             combat_log_names: Vec::new(),
             modifiers: Vec::new(),
+            raw_modifiers: Vec::new(),
             tick1_msgs: Vec::new(),
             extra_ticks: Vec::new(),
             start_paused: false,
@@ -1375,7 +1378,8 @@ impl SyntheticMatch {
         let cl_pairs: Vec<(&str, Option<&[u8]>)> =
             self.combat_log_names.iter().map(|&n| (n, None)).collect();
         let st_cl = create_string_table("CombatLogNames", &cl_pairs);
-        let mod_blobs: Vec<Vec<u8>> = self.modifiers.iter().map(ModSpec::encode).collect();
+        let mut mod_blobs: Vec<Vec<u8>> = self.modifiers.iter().map(ModSpec::encode).collect();
+        mod_blobs.extend(self.raw_modifiers);
         let mod_keys: Vec<String> = (0..mod_blobs.len()).map(|i| format!("{i}")).collect();
         let active_pairs: Vec<(&str, Option<&[u8]>)> = mod_keys
             .iter()

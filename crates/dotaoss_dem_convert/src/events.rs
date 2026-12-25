@@ -12,7 +12,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::catalogue::catalogue;
 use crate::combat_units::{Clue, CombatUnit, CombatUnits, UnitRole, Wanted};
-use crate::fields::{source2_to_vec2, team_from_dota};
+use crate::fields::{believed, source2_to_vec2, team_from_dota, told_amount};
 use crate::kit::rune_from_dota;
 use crate::map_data::classify_structure;
 
@@ -860,11 +860,9 @@ fn project_combat_log_entry_inner(
     // A line names units by NPC name and side alone. The state tells same-named units apart:
     // the target by the health the line reports (or by having fallen, for a death), the
     // attacker by standing nearest to its target.
-    let amount = entry
-        .value
-        .map_or(0, |value| value.min(i32::MAX as u32) as i32);
+    let amount = told_amount(entry.value);
     let health_after = |change| {
-        let left = entry.health;
+        let left = entry.health.map(believed);
         left.map_or(Clue::Standing, |left| Clue::Health { left, change })
     };
     let target_clue = match kind.raw() {
@@ -951,7 +949,6 @@ fn project_combat_log_entry_inner(
 
     match kind.raw() {
         combat_log::DAMAGE => {
-            let amount = entry.value.unwrap_or(0).min(i32::MAX as u32) as i32;
             if amount <= 0 {
                 return;
             }
@@ -994,7 +991,7 @@ fn project_combat_log_entry_inner(
             });
         }
         combat_log::HEAL => {
-            let amount = (entry.value.unwrap_or(0) as i32).clamp(0, MAX_RESTORATION_REPORT);
+            let amount = amount.min(MAX_RESTORATION_REPORT);
             if amount <= 0
                 || (entry.heal_from_regen.unwrap_or(false)
                     && (inflictor.is_none() || entry.target_is_self == Some(true)))
@@ -1016,7 +1013,7 @@ fn project_combat_log_entry_inner(
             });
         }
         combat_log::MANA_RESTORED => {
-            let mana = (entry.value.unwrap_or(0) as i32).clamp(0, MAX_RESTORATION_REPORT);
+            let mana = amount.min(MAX_RESTORATION_REPORT);
             if mana <= 0 {
                 return;
             }

@@ -29,6 +29,24 @@ const MAP_MAX_RAW: i32 = (rules::GRID_CELLS as i32 * rules::GRID_CELL_SIZE) * 65
 /// Projectile margin outside the map edge (matches `dotaoss_client::limits::PROJECTILE_MAP_MARGIN`).
 const PROJECTILE_MARGIN_RAW: i32 = 2_048 * 65536;
 
+/// The largest whole number, and the longest time in ticks, a recording is believed: far past any
+/// health, gold or clock of a match, and small enough that the rules may add such numbers up and
+/// take percents of them. A recording may be forged, and its numbers are cut to this once, as they
+/// are read.
+pub(crate) const MOST: i32 = 10_000_000;
+
+/// A whole number a recording tells, cut to what it is believed.
+#[inline]
+pub(crate) fn believed(told: i32) -> i32 {
+    told.clamp(-MOST, MOST)
+}
+
+/// How much a line of the combat log tells of, cut to what it is believed.
+#[inline]
+pub(crate) fn told_amount(value: Option<u32>) -> i32 {
+    value.map_or(0, |value| value.min(MOST as u32) as i32)
+}
+
 /// Converts a finite Source 2 `f32` to `dotaoss_proto::Fixed` (Q16.16), clamping safely.
 #[inline]
 pub(crate) fn f32_to_fixed(val: f32) -> Fixed {
@@ -136,14 +154,14 @@ pub(crate) fn delta_secs(now_secs: f32, prev_secs: Option<f32>) -> f64 {
     prev_secs.map_or(1.0 / 30.0, |prev| f64::from((now_secs - prev).max(0.0)))
 }
 
-/// Converts a positive duration in seconds to 30 Hz ticks (rounded).
+/// Converts a positive duration in seconds to 30 Hz ticks (rounded), up to [`MOST`].
 #[inline]
 pub(crate) fn secs_to_ticks(secs: f32) -> u32 {
     if !secs.is_finite() || secs <= 0.0 {
         return 0;
     }
     let ticks = (f64::from(secs) * TICKS_PER_SECOND_F).round();
-    ticks.clamp(0.0, f64::from(u32::MAX)) as u32
+    ticks.clamp(0.0, f64::from(MOST)) as u32
 }
 
 /// Resolves the authoritative 0:00 horn `GameTime_t` across both `DOTA_STATE_PRE_GAME` (4) and
@@ -214,7 +232,7 @@ pub(crate) fn game_time_to_tick(game_time: f32, horn_time: f32, pregame_ticks: u
         -f64::from(pregame_ticks) / TICKS_PER_SECOND_F
     };
     let tick = (rel_secs * TICKS_PER_SECOND_F).round() + f64::from(pregame_ticks);
-    tick.clamp(0.0, f64::from(u32::MAX)) as u32
+    tick.clamp(0.0, f64::from(MOST)) as u32
 }
 
 /// Whole ticks since a Source 2 `GameTime_t`. A strike due between two ticks falls on the later.
@@ -223,7 +241,7 @@ pub(crate) fn ticks_since(then_secs: f32, now_secs: f32) -> u32 {
     // A game time is a multiple of a tick only to within an `f32`'s rounding.
     const ROUNDING: f64 = 0.05;
     let ticks = (f64::from(now_secs) - f64::from(then_secs)) * TICKS_PER_SECOND_F;
-    (ticks + ROUNDING).max(0.0) as u32
+    (ticks + ROUNDING).clamp(0.0, f64::from(MOST)) as u32
 }
 
 /// Converts a Source 2 `GameTime_t` deadline into remaining ticks relative to `now_secs`.
@@ -477,10 +495,18 @@ pub(crate) fn read_u32(entity: &Entity, path: Option<&FieldPath>) -> Option<u32>
     u32::try_from(entity.get(path?)?.as_u64()?).ok()
 }
 
-/// Reads a signed integer stored as `i32`, `u32`, or `i64`.
+/// Reads a signed integer stored as `i32`, `u32`, or `i64`, as far as it is [`believed`].
 #[inline]
 pub(crate) fn read_i32(entity: &Entity, path: Option<&FieldPath>) -> Option<i32> {
-    i32::try_from(entity.get(path?)?.as_i64()?).ok()
+    let told = i32::try_from(entity.get(path?)?.as_i64()?).ok()?;
+    Some(believed(told))
+}
+
+/// Reads the level of a unit, which none has more of than a hero may.
+#[inline]
+pub(crate) fn read_unit_level(entity: &Entity, path: Option<&FieldPath>) -> Option<u8> {
+    let level = read_u32(entity, path)?;
+    Some(level.min(u32::from(rules::HERO_MAX_LEVEL)) as u8)
 }
 
 /// Reads a `f32` value if present and finite.

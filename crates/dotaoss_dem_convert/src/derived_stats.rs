@@ -5,7 +5,7 @@ mod scripted_modifiers;
 use dotaoss_core::heroes::kez::data::KEZ_SWITCH_WEAPONS_V as KEZ_WEAPONS;
 use dotaoss_core::{
     Buff, CarriedItem, MagicResist, MoveFold, MoveRule, Odds, Stat, StatDelta, StatTalent, UnitDef,
-    percent_to_bp, rules,
+    percent_to_bp, rules, stat_points,
 };
 use dotaoss_proto::limits::INVENTORY_SLOTS;
 use dotaoss_proto::{
@@ -14,7 +14,7 @@ use dotaoss_proto::{
 };
 
 use crate::attack_damage::DamageChange;
-use crate::fields::f32_to_fixed;
+use crate::fields::{MOST, believed, f32_to_fixed};
 use crate::kit::fights_with_sai;
 use crate::modifiers::UnitModifierFlags;
 
@@ -162,7 +162,9 @@ impl Pace {
         }
         let speed = dotaoss_core::move_speed::fold(&self.parts);
         let speed = self.share_pct.map_or(speed, |share| speed.scale_pct(share));
-        self.most.map_or(speed, |most| speed.min(most))
+        let speed = self.most.map_or(speed, |most| speed.min(most));
+        // What the river takes comes off after all the rest.
+        speed.max(Fixed::ZERO)
     }
 
     /// The speed of whoever holds another by a Tether: the other's in the place of his own with its
@@ -219,27 +221,49 @@ struct ModifierContext<'a> {
     ability_rank: &'a dyn Fn(AbilityId) -> u8,
 }
 
+/// A sum of what the modifiers of one unit give. However many a recording puts on it, and whatever
+/// they tell, it stays within what is [`believed`].
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Sum(i32);
+
+impl std::ops::AddAssign<i32> for Sum {
+    fn add_assign(&mut self, more: i32) {
+        self.0 = believed(self.0.saturating_add(more));
+    }
+}
+
+impl std::ops::SubAssign<i32> for Sum {
+    fn sub_assign(&mut self, less: i32) {
+        self.0 = believed(self.0.saturating_sub(less));
+    }
+}
+
+/// Two resistances in basis points as one, of which `more` may be told as more than whole.
+fn resist_both(held: i32, more: i32) -> i32 {
+    dotaoss_core::resist_both(held, more.min(rules::NOMINAL_BP))
+}
+
 #[derive(Default)]
 struct ActiveStats {
     damage: DamageChange,
     /// Health and mana a second, in hundredths.
     regen: (i32, i32),
     armor: Fixed,
-    base_armor_cut: i32,
-    total_armor_pct: i32,
+    base_armor_cut: Sum,
+    total_armor_pct: Sum,
     illusion: bool,
-    attack_speed: i32,
-    attack_speed_pct: i32,
-    attack_range: i32,
+    attack_speed: Sum,
+    attack_speed_pct: Sum,
+    attack_range: Sum,
     /// The range that what it swings gives it, however short its own.
     least_range: i32,
     /// The share of its attack range it goes without, in percent.
     range_cut_pct: i32,
-    pace_flat: i32,
+    pace_flat: Sum,
     /// The speed a spell sets, whatever else would change it.
     settled_pace: Option<Fixed>,
-    pace_bonus: i32,
-    pace_slow: i32,
+    pace_bonus: Sum,
+    pace_slow: Sum,
     /// Percent changes finer than a basis point: what is left of a haste or a slow that fades.
     pace_bonus_fraction: Fixed,
     pace_slow_fraction: Fixed,
@@ -257,7 +281,7 @@ struct ActiveStats {
     cooldown_cut: i32,
     mana_cut: i32,
     evasion: Odds,
-    vision: i32,
+    vision: Sum,
     floor: i32,
     cap: i32,
     pace_base: Option<i32>,
@@ -324,8 +348,7 @@ impl ActiveStats {
         } else {
             delta.magic_resist_pct
         };
-        self.magic_resist =
-            dotaoss_core::resist_both(self.magic_resist, i32::from(magic_resist) * 100);
+        self.magic_resist = resist_both(self.magic_resist, i32::from(magic_resist) * 100);
         self.status_resist = dotaoss_core::diminishing_both(
             self.status_resist,
             i32::from(delta.status_resist_pct) * 100,
@@ -342,31 +365,35 @@ impl ActiveStats {
             pace = (i64::from(pace) * i64::from(left.min(total)) / i64::from(total.max(1))) as i32;
         }
         self.add_delta(StatDelta {
-            armor_tenths: (get(Stat::Armor) * 10) as i16,
-            attack_speed: get(Stat::AttackSpeed) as i16,
-            attack_range: get(Stat::AttackRange) as i16,
-            move_speed: get(Stat::MoveFlat) as i16,
-            move_speed_bp: percent_to_bp(pace as i16),
+            armor_tenths: stat_points(get(Stat::Armor).saturating_mul(10)),
+            attack_speed: stat_points(get(Stat::AttackSpeed)),
+            attack_range: stat_points(get(Stat::AttackRange)),
+            move_speed: stat_points(get(Stat::MoveFlat)),
+            move_speed_bp: percent_to_bp(stat_points(pace)),
             magic_resist_pct: {
                 let creep_resist = get(Stat::MagicResistCreepPct);
-                if hero || creep_resist == 0 {
+                stat_points(if hero || creep_resist == 0 {
                     get(Stat::MagicResistPct)
                 } else {
                     creep_resist
-                }
-            } as i16,
-            status_resist_pct: get(Stat::StatusResistPct) as i16,
-            evasion_pct: get(Stat::EvasionPct) as i16,
-            damage: get(Stat::Damage) as i16,
-            damage_bp: get(Stat::DamagePct) * 100,
-            outgoing_damage_pct: get(Stat::OutgoingAttackPct) as i16,
+                })
+            },
+            status_resist_pct: stat_points(get(Stat::StatusResistPct)),
+            evasion_pct: stat_points(get(Stat::EvasionPct)),
+            damage: stat_points(get(Stat::Damage)),
+            damage_bp: percent_to_bp(stat_points(get(Stat::DamagePct))),
+            outgoing_damage_pct: stat_points(get(Stat::OutgoingAttackPct)),
             ..StatDelta::ZERO
         });
         self.base_armor_cut -= get(Stat::BaseArmorPct);
-        self.slow_resist =
-            dotaoss_core::resist_both(self.slow_resist, get(Stat::SlowResistPct) * 100);
-        self.cooldown_cut =
-            dotaoss_core::diminishing_both(self.cooldown_cut, get(Stat::CooldownPct) * 100);
+        self.slow_resist = resist_both(
+            self.slow_resist,
+            get(Stat::SlowResistPct).saturating_mul(100),
+        );
+        self.cooldown_cut = dotaoss_core::diminishing_both(
+            self.cooldown_cut,
+            get(Stat::CooldownPct).saturating_mul(100),
+        );
         self.vision += get(Stat::Vision);
     }
 
@@ -378,7 +405,7 @@ impl ActiveStats {
         slow_talent: i32,
         unbounded: bool,
     ) -> Pace {
-        let bonus = carried.lace_speed + carried.flat_move_speed + talent + self.pace_flat;
+        let bonus = carried.lace_speed + carried.flat_move_speed + talent + self.pace_flat.0;
         let flat = Fixed::from_int(self.pace_base.unwrap_or(base) + bonus)
             + self.boots_speed
             + self.attribute_pace;
@@ -391,9 +418,9 @@ impl ActiveStats {
         } else {
             rules::NOMINAL_BP - resist
         };
-        let slow = i64::from(self.pace_slow) * i64::from(kept) / i64::from(rules::NOMINAL_BP);
+        let slow = i64::from(self.pace_slow.0) * i64::from(kept) / i64::from(rules::NOMINAL_BP);
         let mut parts = MoveFold {
-            pct_bp: carried.move_speed_pct * 100 + self.pace_bonus + slow as i32,
+            pct_bp: carried.move_speed_pct * 100 + self.pace_bonus.0 + slow as i32,
             fractional_pct: self.pace_bonus_fraction
                 + self.pace_slow_fraction.mul_ratio(kept, rules::NOMINAL_BP),
             post_flat: self.stream,
@@ -1005,8 +1032,8 @@ pub(crate) fn compute_derived_stats(
         carried.armor + Fixed::from_int(tal_armor)
     };
     let armor = base_armor + bonus_armor + active.armor;
-    let armor = (armor - base_armor * Fixed::from_ratio(active.base_armor_cut, 100))
-        .scale_pct((100 + active.total_armor_pct).max(0));
+    let armor = (armor - base_armor * Fixed::from_ratio(active.base_armor_cut.0, 100))
+        .scale_pct((100 + active.total_armor_pct.0).max(0));
 
     // 2. Attack Speed & Attack Timings (Q16.16 matching `dotaoss_server`).
     let base_as = unit_def.map_or(rules::BASE_ATTACK_SPEED, |u| u.attack_speed);
@@ -1028,7 +1055,7 @@ pub(crate) fn compute_derived_stats(
     };
     let raw_as = base_and_agi
         + base_pct_bonus
-        + Fixed::from_int(carried.attack_speed + moon_as + tal_as + active.attack_speed)
+        + Fixed::from_int(carried.attack_speed + moon_as + tal_as + active.attack_speed.0)
         + active.attack_speed_fraction;
     let max_as_cap = if active.uncapped_attack_speed {
         Fixed::from_int(1_000)
@@ -1038,7 +1065,7 @@ pub(crate) fn compute_derived_stats(
     let minimum_as = (base_as + rules::MIN_IAS).max(rules::MIN_ATTACK_SPEED);
     let scaled_as = raw_as
         .max(Fixed::from_int(minimum_as))
-        .scale_pct((100 + carried.attack_speed_pct + active.attack_speed_pct).max(0));
+        .scale_pct((100 + carried.attack_speed_pct + active.attack_speed_pct.0).max(0));
     let clamped_as = Fixed {
         raw: scaled_as
             .raw
@@ -1077,8 +1104,8 @@ pub(crate) fn compute_derived_stats(
     } else {
         bat_ms
     };
-    let bat_ms =
-        active.bat.unwrap_or(bat_ms) * (100 - carried.bat_reduce_pct).clamp(1, 200) as u32 / 100;
+    let kept_pct = (100 - carried.bat_reduce_pct).clamp(1, 200) as u32;
+    let bat_ms = active.bat.unwrap_or(bat_ms).min(MOST as u32) * kept_pct / 100;
     let base_pt_ms = unit_def.map_or(350, |u| u.attack_point);
     let attack_time = dotaoss_core::attack_duration(bat_ms, clamped_as).max(1);
     let attack_point = dotaoss_core::attack_duration(base_pt_ms, clamped_as).clamp(1, attack_time);
@@ -1140,7 +1167,7 @@ pub(crate) fn compute_derived_stats(
         carried.melee_range
     };
     let mut attack_range = (base_range
-        + Fixed::from_int(carried_range + tal_range + active.attack_range))
+        + Fixed::from_int(carried_range + tal_range + active.attack_range.0))
     .max(Fixed::from_int(active.least_range))
     .scale_pct(100 - active.range_cut_pct);
     if ebbs_and_flows && ranged {
@@ -1177,7 +1204,7 @@ pub(crate) fn compute_derived_stats(
         }
     } else {
         base_vision_s2
-            .saturating_add(night_bonus + active.vision)
+            .saturating_add(night_bonus + active.vision.0)
             .max(0)
     };
     if carried.vision_reduce_pct != 0 {
@@ -1241,7 +1268,7 @@ pub(crate) fn compute_derived_stats(
             speed_pct: carried.cast_speed_pct,
             time_cut_pct: carried.cast_time_reduction_pct,
         },
-        slowed: active.pace_slow < 0 || mod_flags.has_slow,
+        slowed: active.pace_slow.0 < 0 || mod_flags.has_slow,
         damage: active.damage,
         regen_gained: (
             Fixed::from_ratio(active.regen.0, 100),
