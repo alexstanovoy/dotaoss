@@ -1,0 +1,333 @@
+//! What anybody who sees a unit, or an objective that Dota shows to everybody, is told of it. Read
+//! off Dota 7.42a (build 7029).
+
+use dotaoss_core::{DOTA_ID, HEROES, is_hero_innate, map_of};
+use dotaoss_proto::{
+    AbilityId as Ab, HeroId, ObjectiveReadiness, RuneSet, StatusFlags, UnitKind, UnitView, Vec2,
+};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, IntoActor, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+};
+
+/// The unit that `viewer` sees at the very spot where `actor` stands.
+fn seen_at(s: &TestServer, viewer: SeatHandle, actor: impl IntoActor) -> UnitView {
+    let at = s.actor_view(actor).pos;
+    let units = &s.view_of(viewer).units;
+    let seen = units.iter().find(|unit| unit.pos == at);
+    seen.expect("the viewer sees who stands there").clone()
+}
+
+/// The level that an enemy is told of `ability` of the hero he sees.
+fn level_told(s: &TestServer, viewer: SeatHandle, of: SeatHandle, ability: Ab) -> Option<u8> {
+    let unit = seen_at(s, viewer, of);
+    let held = unit.abilities.iter().find(|held| held.id == ability);
+    held.expect("the ability is on the bar").level
+}
+
+#[test]
+#[ignore = "pv3 RED: an enemy is not told how far Tiny has grown (live: another model at each rank of Grow, tiny_01 to tiny_04, on the unit that both sides get; dotaoss: level None at every rank)"]
+fn an_enemy_who_sees_tiny_is_told_how_far_he_has_grown() {
+    let told = [1u8, 2, 3].map(|rank| {
+        let (s, [tiny, foe]) = TestServer::arena([
+            Seat::rad(HeroId::TINY)
+                .level(18)
+                .skills(&[(Ab::TINY_GROW, rank), (Ab::TINY_AVALANCHE, 2)]),
+            Seat::dire(HeroId::AXE).east(500),
+        ])
+        .passive()
+        .build();
+        // Control: what does not change his body stays his side's alone.
+        assert_eq!(level_told(&s, foe, tiny, Ab::TINY_AVALANCHE), None);
+        assert_eq!(level_told(&s, tiny, tiny, Ab::TINY_GROW), Some(rank));
+        level_told(&s, foe, tiny, Ab::TINY_GROW)
+    });
+    assert_eq!(told, [Some(1), Some(2), Some(3)]);
+}
+
+#[test]
+#[ignore = "pv3 RED: an enemy is not told which dragon he sees (live: the dragon has another look at each rank, on the unit that both sides get; dotaoss: level None in the form)"]
+fn an_enemy_who_sees_the_dragon_is_told_its_rank_and_no_rank_before() {
+    let told = [1u8, 2, 3].map(|rank| {
+        let (mut s, [knight, foe]) = TestServer::arena([
+            Seat::rad(HeroId::DRAGON_KNIGHT)
+                .level(18)
+                .learn(Ab::ELDER_DRAGON_FORM, rank),
+            Seat::dire(HeroId::AXE).east(500),
+        ])
+        .passive()
+        .build();
+        let as_knight = level_told(&s, foe, knight, Ab::ELDER_DRAGON_FORM);
+        s.hero(knight).cast(Ab::ELDER_DRAGON_FORM).until_cast();
+        s.advance(500.ms());
+        [
+            as_knight,
+            level_told(&s, foe, knight, Ab::ELDER_DRAGON_FORM),
+        ]
+    });
+    assert_eq!(told, [[None, Some(1)], [None, Some(2)], [None, Some(3)]]);
+}
+
+#[test]
+#[ignore = "pv3 RED: an enemy Monkey King who hides in the open is told as a lane creep (live: he wears the model of a creep only beside one, and that of a tree elsewhere; dotaoss: CreepMelee in both)"]
+fn mischief_looks_like_a_lane_creep_only_beside_one() {
+    let looks = |creep: bool| {
+        let (mut s, [monkey, foe]) = TestServer::arena([
+            Seat::rad(HeroId::MONKEY_KING).level(10),
+            Seat::dire(HeroId::AXE).east(900),
+        ])
+        .passive()
+        .build();
+        if creep {
+            s.create_creeps(monkey, false, arena_offset(60, 60));
+            s.advance(100.ms());
+        }
+        s.hero(monkey).cast(Ab::MISCHIEF).until_cast();
+        s.advance(1.s());
+        // Control: the disguise is on, and names no hero.
+        let seen = seen_at(&s, foe, monkey);
+        assert_eq!(seen.hero, None);
+        seen.kind == UnitKind::CreepMelee
+    };
+    assert_eq!([looks(true), looks(false)], [true, false]);
+}
+
+#[test]
+#[ignore = "pv3 RED: a Proximity Mine is told with a lifetime of two years (live: its one modifier has no duration; dotaoss: 2147483647 ticks left)"]
+fn a_proximity_mine_is_told_without_an_end() {
+    let (mut s, [techies, _]) = TestServer::arena([
+        Seat::rad(HeroId::TECHIES)
+            .level(18)
+            .at(ARENA_WEST)
+            .learn(Ab::PROXIMITY_MINES, 1),
+        Seat::dire(HeroId::AXE).east(3000),
+    ])
+    .passive()
+    .build();
+    s.hero(techies)
+        .cast_on(Ab::PROXIMITY_MINES, arena_east(300))
+        .until_cast();
+    let mine = s.wait_summons(techies, Ab::PROXIMITY_MINES, 1)[0];
+    s.advance(1.5.s());
+    let clocks: Vec<_> = s
+        .unit_view(mine)
+        .effects
+        .iter()
+        .filter_map(|effect| effect.ticks_left)
+        .collect();
+    assert_eq!(clocks, []);
+}
+
+#[test]
+#[ignore = "pv3 RED: Invoker is the one hero none of whose abilities is told as his innate (the script of build 7029 marks invoker_invoke Innate; dotaoss: innate false)"]
+fn every_hero_has_an_innate() {
+    let without: Vec<_> = HEROES
+        .iter()
+        .filter(|hero| {
+            let on_the_bar = hero
+                .abilities
+                .iter()
+                .any(|&ability| is_hero_innate(ability));
+            !on_the_bar && hero.innate.is_none()
+        })
+        .map(|hero| hero.id)
+        .collect();
+    assert_eq!(without, []);
+}
+
+#[test]
+#[ignore = "pv3 RED: a side is not told that the Watchers in the fog have woken at the horn (live: all ten stand up for both sides, wherever they have sight; dotaoss: state None in the fog)"]
+fn every_side_is_told_that_the_watchers_wake_at_the_horn() {
+    let (mut s, [axe, _]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .rule(|r| r.runes = RuneSet::NONE)
+        .seats([Seat::rad(HeroId::AXE), Seat::dire(HeroId::LINA)])
+        .build();
+    let state = |s: &TestServer, at: Vec2| {
+        let units = &s.view_of(axe).units;
+        let watcher = units
+            .iter()
+            .find(|unit| unit.kind == UnitKind::Watcher && unit.pos == at);
+        watcher
+            .expect("a Watcher is always in the view")
+            .objective_ready
+    };
+    let watchers = map_of(DOTA_ID).watchers;
+    s.start_game();
+    s.advance(1.s());
+    let woken = Some(ObjectiveReadiness {
+        radiant: true,
+        dire: true,
+    });
+    let told: Vec<_> = watchers.iter().map(|&at| state(&s, at)).collect();
+    // Control: standing by one, a hero is told that it is ready.
+    s.hero(axe).at(watchers[0] + Vec2::from_ints(150, 0));
+    s.advance(200.ms());
+    assert_eq!(state(&s, watchers[0]), woken);
+    assert_eq!(told, vec![woken; watchers.len()]);
+}
+
+/// Where the towers, the barracks and the Ancients stand on the map of Dota 7.42a, from the middle
+/// of the map, and the yaw of each in degrees. Read off a live server of build 7029.
+const BUILDINGS: [(i32, i32, f64); 36] = [
+    (4860, -6379, 30.0),
+    (-1234, -1232, 45.0),
+    (-6336, 1856, 90.0),
+    (-360, -6256, 0.0),
+    (-3008, -2744, 45.0),
+    (-6501, -872, 90.0),
+    (-3952, -6112, 0.0),
+    (-4640, -4144, 45.0),
+    (-6592, -3408, 90.0),
+    (-5392, -5192, 45.0),
+    (-5712, -4864, 45.0),
+    (6269, -2240, 79.2),
+    (832, 848, 45.0),
+    (-5275, 6036, 30.0),
+    (6400, 384, 90.0),
+    (2704, 2272, 45.0),
+    (-128, 6016, 0.0),
+    (6336, 3032, 90.0),
+    (4272, 3759, 45.0),
+    (3552, 5776, 0.0),
+    (5280, 4432, 42.0),
+    (4944, 4776, 43.0),
+    (-4280, -6360, 90.0),
+    (-4672, -4552, 135.0),
+    (-6336, -3758, 180.0),
+    (-4279, -5853, 270.0),
+    (-5060, -4199, 315.0),
+    (-6844, -3759, 0.0),
+    (6592, 3392, 0.0),
+    (4702, 3824, 315.0),
+    (3898, 5496, 270.0),
+    (6064, 3376, 180.0),
+    (4336, 4183, 135.0),
+    (3894, 6025, 90.0),
+    (-5920, -5352, 345.0),
+    (5528, 5000, 45.0),
+];
+
+/// From the lower left corner of the map to its middle, along both axes.
+const MIDDLE: i32 = 9216;
+
+#[test]
+#[ignore = "pv3 RED: 30 of the 36 towers, barracks and Ancients face another way than on the map (live: the towers of the middle lane at 45 degrees, those of the top lane at 90, the Radiant Ancient at 345; dotaoss: every building faces along X)"]
+fn every_building_faces_the_way_it_stands_on_the_map() {
+    let (s, [viewer, _]) = TestServer::builder()
+        .no_creeps()
+        .seats([Seat::rad(HeroId::AXE), Seat::dire(HeroId::LINA)])
+        .build();
+    let astray: Vec<_> = BUILDINGS
+        .into_iter()
+        .filter_map(|(x, y, yaw)| {
+            let place = Vec2::from_ints(x + MIDDLE, y + MIDDLE);
+            let units = &s.view_of(viewer).units;
+            let building = units
+                .iter()
+                .filter(|unit| {
+                    matches!(
+                        unit.kind,
+                        UnitKind::Tower | UnitKind::Barracks | UnitKind::Ancient
+                    )
+                })
+                .min_by_key(|unit| (unit.pos - place).length_squared())
+                .expect("the map has buildings");
+            // Control: it is this very building.
+            assert!(
+                (building.pos - place).length_squared() < Vec2::from_ints(64, 0).length_squared()
+            );
+            let faces = f64::from(building.facing.brads()) * 360.0 / 65_536.0;
+            let off = (faces - yaw).rem_euclid(360.0);
+            (off.min(360.0 - off) > 0.5).then_some((x, y, faces, yaw))
+        })
+        .collect();
+    assert!(
+        astray.is_empty(),
+        "{} face another way: {astray:?}",
+        astray.len()
+    );
+}
+
+/// What a foe 250 away goes through in the seven seconds after `hero` turns `ability` on it.
+struct Ordeal {
+    /// Moves slower than before, or has lost health at five moments a tenth of a second apart.
+    slower: bool,
+    hurting: bool,
+    /// The bits of [`StatusFlags`] told of it meanwhile.
+    told: u32,
+}
+
+fn ordeal(hero: HeroId, ability: Ab) -> Ordeal {
+    let (mut s, [caster, foe]) = TestServer::arena([
+        Seat::rad(hero).level(25).max_abilities(),
+        Seat::dire(HeroId::AXE).level(25).east(250),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let speed = s.view(foe).move_speed;
+    let mut hp = s.view(foe).hp;
+    let cast = s.hero(caster).try_cast_on(ability, foe).is_accepted()
+        || s.hero(caster)
+            .try_cast_on(ability, arena_east(250))
+            .is_accepted()
+        || s.hero(caster).try_cast(ability).is_accepted();
+    assert!(cast, "{ability:?} is cast");
+    let (mut slower, mut losses, mut told) = (false, 0, 0);
+    for _ in 0..70 {
+        s.advance(100.ms());
+        let view = s.view(foe);
+        slower |= view.move_speed < speed;
+        losses += usize::from(view.hp < hp);
+        told |= view.statuses.bits;
+        hp = view.hp;
+    }
+    Ordeal {
+        slower,
+        hurting: losses >= 5,
+        told,
+    }
+}
+
+#[test]
+#[ignore = "pv3 RED: a unit that Burning Spears, Flux, Magnetize or Shackles hurt is not told to lose health over time (each deals its damage in ticks in the scripts of build 7029; dotaoss sets the flag for some kinds of modifier alone)"]
+fn whoever_a_debuff_hurts_over_time_is_told_to_lose_health() {
+    let untold: Vec<_> = [
+        (HeroId::HUSKAR, Ab::BURNING_SPEAR),
+        (HeroId::ARC_WARDEN, Ab::FLUX),
+        (HeroId::EARTH_SPIRIT, Ab::MAGNETIZE),
+        (HeroId::SHADOW_SHAMAN, Ab::SHACKLES),
+        // Control: this one is told.
+        (HeroId::VIPER, Ab::VIPER_STRIKE),
+    ]
+    .into_iter()
+    .filter(|&(hero, ability)| {
+        let ordeal = ordeal(hero, ability);
+        assert!(ordeal.hurting, "{ability:?} hurts");
+        ordeal.told & StatusFlags::DOT == 0
+    })
+    .map(|(_, ability)| ability)
+    .collect();
+    assert_eq!(untold, []);
+}
+
+#[test]
+#[ignore = "pv3 RED: a unit that Saltwater Shiv or Corrosive Weaponry slows is not told to be slowed (both take movement speed in the scripts of build 7029; dotaoss lowers its speed and leaves the flag out)"]
+fn whoever_a_debuff_slows_is_told_to_be_slowed() {
+    let untold: Vec<_> = [
+        (HeroId::SLARK, Ab::SALTWATER_SHIV),
+        (HeroId::ALCHEMIST, Ab::ACID_SPRAY),
+        // Control: this one is told.
+        (HeroId::VENOMANCER, Ab::VENOMOUS_GALE),
+    ]
+    .into_iter()
+    .filter(|&(hero, ability)| {
+        let ordeal = ordeal(hero, ability);
+        assert!(ordeal.slower, "{ability:?} slows");
+        ordeal.told & StatusFlags::SLOWED == 0
+    })
+    .map(|(_, ability)| ability)
+    .collect();
+    assert_eq!(untold, []);
+}
