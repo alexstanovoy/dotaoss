@@ -401,8 +401,20 @@ const COUNTDOWN_LAG: u32 = 2;
 /// Countdowns remembered before those that have stopped are forgotten.
 const MAX_COUNTDOWNS: usize = 4_096;
 
+/// Aegises remembered before the one taken first is forgotten: far more than Roshan ever leaves.
+const MAX_AEGISES: usize = 256;
+
 impl KitHistory {
     fn aegis_taken_at(&mut self, aegis: Handle, now_secs: f32) -> f32 {
+        if self.aegis_taken.len() >= MAX_AEGISES && !self.aegis_taken.contains_key(&aegis) {
+            let first = self.aegis_taken.iter().min_by(|one, other| {
+                let by_time = one.1.total_cmp(other.1);
+                by_time.then_with(|| one.0.raw().cmp(&other.0.raw()))
+            });
+            if let Some(first) = first.map(|(&taken, _)| taken) {
+                self.aegis_taken.remove(&first);
+            }
+        }
         *self.aegis_taken.entry(aegis).or_insert(now_secs)
     }
 
@@ -2944,6 +2956,20 @@ pub(crate) mod tests {
         assert_eq!(history.aegis_taken_at(first, 1_200.0), 1_200.0);
         assert_eq!(history.aegis_taken_at(first, 1_260.0), 1_200.0);
         assert_eq!(history.aegis_taken_at(second, 1_260.0), 1_260.0);
+    }
+
+    #[test]
+    fn however_many_aegises_come_and_go_only_so_many_are_remembered() {
+        let mut history = KitHistory::default();
+        for serial in 0..MAX_AEGISES as u32 * 4 {
+            let now = 1_000.0 + serial as f32;
+            assert_eq!(history.aegis_taken_at(Handle::new(9, serial), now), now);
+            assert!(history.aegis_taken.len() <= MAX_AEGISES);
+        }
+        // Of those the last is among them still.
+        let last = Handle::new(9, MAX_AEGISES as u32 * 4 - 1);
+        let taken = 1_000.0 + (MAX_AEGISES * 4 - 1) as f32;
+        assert_eq!(history.aegis_taken_at(last, 9_000.0), taken);
     }
 
     #[test]

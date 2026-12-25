@@ -12,7 +12,15 @@ use rustc_hash::FxHashMap;
 struct Start {
     tick: u32,
     pace: Option<EffectId>,
+    last_seen: u32,
 }
+
+/// Creeps remembered before those no longer seen are forgotten: as many as walk out in all of the
+/// early waves.
+const MAX_STARTS: usize = 1_024;
+
+/// How many ticks a creep may go unseen and still be the one remembered: two samples.
+const UNSEEN_TICKS: u32 = 4;
 
 /// The creeps of the early waves, by their entities' handles.
 #[derive(Default)]
@@ -36,13 +44,26 @@ impl EarlyWaves {
             self.starts.clear();
             return;
         }
-        self.starts.entry(creep).or_insert_with(|| {
-            let due = wave_spawn_tick(wave, schedule);
-            // A replay is read every other tick, and one that turns up later is of no wave.
-            let of_the_wave = tick - due <= 1;
-            let pace = of_the_wave.then(|| pace_of(map, team, at)).flatten();
-            Start { tick: due, pace }
-        });
+        if let Some(start) = self.starts.get_mut(&creep) {
+            start.last_seen = tick;
+            return;
+        }
+        if self.starts.len() >= MAX_STARTS {
+            self.starts
+                .retain(|_, start| tick.saturating_sub(start.last_seen) <= UNSEEN_TICKS);
+        }
+        if self.starts.len() >= MAX_STARTS {
+            return;
+        }
+        let due = wave_spawn_tick(wave, schedule);
+        // A replay is read every other tick, and one that turns up later is of no wave.
+        let of_the_wave = tick - due <= 1;
+        let start = Start {
+            tick: due,
+            pace: of_the_wave.then(|| pace_of(map, team, at)).flatten(),
+            last_seen: tick,
+        };
+        self.starts.insert(creep, start);
     }
 
     /// The effect a creep walks out under, for as long as it does.
@@ -121,6 +142,44 @@ mod tests {
         assert!(hurried(1, 90).is_none());
         assert!(hurried(15, 2).is_some());
         assert!(hurried(16, 2).is_none());
+    }
+
+    #[test]
+    fn however_many_creeps_come_and_go_only_so_many_are_remembered() {
+        let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
+        let due = wave_spawn_tick(1, schedule());
+        let at = creep_spawn_pos(map, Team::Radiant, rules::LANE_BOT);
+        let mut waves = EarlyWaves::default();
+        let samples = (due..).step_by(2).take(100);
+        for (sample, tick) in samples.enumerate() {
+            // Every one is another creep, but for one that stays.
+            for creep in 0..200 {
+                let creep = if creep == 0 {
+                    CREEP
+                } else {
+                    1_000 * (sample as u32 + 1) + creep
+                };
+                waves.observe(creep, (Team::Radiant, at), tick, (map, schedule()));
+                assert!(waves.starts.len() <= MAX_STARTS);
+            }
+        }
+        let first = waves.starts.get(&CREEP).expect("one that is still seen");
+        assert_eq!((first.tick, first.pace), (due, Some(EffectId::CREEP_HASTE)));
+    }
+
+    #[test]
+    fn more_creeps_than_are_remembered_at_once_walk_as_ever() {
+        let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
+        let due = wave_spawn_tick(1, schedule());
+        let at = creep_spawn_pos(map, Team::Radiant, rules::LANE_BOT);
+        let mut waves = EarlyWaves::default();
+        for creep in 0..MAX_STARTS as u32 * 3 {
+            waves.observe(creep, (Team::Radiant, at), due, (map, schedule()));
+        }
+        assert_eq!(waves.starts.len(), MAX_STARTS);
+        let walker = EntityId::new(5, 1);
+        assert!(waves.pace(MAX_STARTS as u32 - 1, due, walker).is_some());
+        assert!(waves.pace(MAX_STARTS as u32, due, walker).is_none());
     }
 
     #[test]
