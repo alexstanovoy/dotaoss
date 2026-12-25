@@ -196,7 +196,7 @@ impl World {
     }
 
     /// The place of a seat among those of the match.
-    pub(super) fn place_of(&self, seat: &Seat) -> Result<usize, RejectReason> {
+    pub(in crate::game) fn place_of(&self, seat: &Seat) -> Result<usize, RejectReason> {
         self.seats
             .iter()
             .position(|held| held.slot == seat.slot)

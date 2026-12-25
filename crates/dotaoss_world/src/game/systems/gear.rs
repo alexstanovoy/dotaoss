@@ -1222,7 +1222,7 @@ impl World {
         })
     }
 
-    /// Pays for `parts` and takes them off the shelf, or does neither.
+    /// Pays for `parts` and takes them off the shelf, or does neither: the shelves are asked before the purse is opened.
     pub(crate) fn pay_for_purchase(
         &mut self,
         index: usize,

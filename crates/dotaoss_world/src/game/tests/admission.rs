@@ -5,20 +5,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use dotaoss_core::{SCEPTER_ITEM, SHARD_ITEM};
+use dotaoss_core::{ModifierKind, SCEPTER_ITEM, SHARD_ITEM};
 use dotaoss_proto::{
-    Angle, Cheat, EntityId, HeroId, ItemId, ItemSlot, NavTarget, Order, QueueMode, RejectReason,
-    SeatOrder, SlotId, Team, UnitKind, UpgradeKind, Vec2,
+    AbilitySlot, Angle, Cheat, EntityId, HeroId, ItemId, ItemSlot, NavTarget, Order, QueueMode,
+    RejectReason, SeatOrder, SlotId, Team, UnitKind, UpgradeKind, Vec2,
 };
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
-use super::support::{config, fresh_stack, hand_item, match_hero, picks};
+use super::support::{
+    HeroTestFixture, config, fresh_stack, give_item_slot, hand_item, match_hero, picks,
+};
 use crate::game::admission::{
     AbilityRef, ItemRef, OwnedBody, Purchase, Revalidated, Sale, VisibleTarget,
 };
 use crate::game::{
     BearShardPurchase, BuybackPermit, Command, CraftPermit, DelayLine, Drift, EddaPermit, Entity,
-    GlyphPermit, IllusionLifetime, IllusionSpec, MAX_UPGRADE_CHOICES, OrderQueue, Queued,
+    GlyphPermit, IllusionLifetime, IllusionSpec, MAX_UPGRADE_CHOICES, Modifier, OrderQueue, Queued,
     RefusedOrder, ResolvedOrder, ScanPermit, StashedItem, World, wire_id,
 };
 
@@ -218,6 +220,72 @@ fn an_order_that_is_refused_leaves_the_world_and_its_epoch_as_they_were() {
         assert_eq!(world.epoch, epoch);
         assert_eq!(world.hash(), before);
     }
+}
+
+// ----------------------------------------------------------------------------------------------- a drift that changes nothing
+
+fn as_book_slot(at: u8) -> AbilitySlot {
+    AbilitySlot::new(at).expect("an ability slot")
+}
+
+/// A hero fresh from the fountain with an Edda in its bag, and the order that drinks it.
+fn risen_with_an_edda() -> (World, Entity, Command) {
+    let HeroTestFixture {
+        mut world, hero, ..
+    } = HeroTestFixture::new(HeroId::SHADOW_FIEND, 250);
+    give_item_slot(&mut world, hero, ItemId::ELDWURMS_EDDA);
+    let guard = Modifier::new(ModifierKind::FountainInvulnerable, Some(hero), None, None);
+    world.put_modifier(hero, guard);
+    let drink = Order::ConsumeEdda {
+        slot: as_book_slot(0),
+    };
+    (world, hero, unit_order(1, drink))
+}
+
+#[test]
+fn an_edda_whose_ability_left_its_slot_changes_nothing() {
+    let (mut world, hero, drink) = risen_with_an_edda();
+    let order = world.check_alone(&drink).expect("it may drink");
+    // A write no method makes: the epoch cannot know of it.
+    let book = world.abilities.get_mut(hero).expect("a book");
+    book.slots.clear();
+    let before = world.hash();
+    let gone = Drift::new("the ability an Edda is to raise left its slot");
+    assert_eq!(world.apply_alone(order, &mut Vec::new()), Err(gone));
+    assert_eq!(world.hash(), before);
+    assert!(world.wears(hero, ModifierKind::FountainInvulnerable));
+}
+
+#[test]
+fn an_edda_that_is_drunk_ends_the_guard_of_the_fountain() {
+    let (mut world, hero, drink) = risen_with_an_edda();
+    let order = world.check_alone(&drink).expect("it may drink");
+    assert_eq!(world.apply_alone(order, &mut Vec::new()), Ok(()));
+    assert!(!world.wears(hero, ModifierKind::FountainInvulnerable));
+}
+
+#[test]
+fn a_build_to_take_apart_that_left_its_slot_changes_nothing() {
+    let (mut world, hero) = match_hero();
+    let build = dotaoss_core::ITEMS
+        .iter()
+        .find(|def| dotaoss_core::disassembly(def.id, 0).is_some());
+    hand_item(&mut world, hero, build.expect("a build").id, 0);
+    let apart = unit_order(
+        1,
+        Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        },
+    );
+    let order = world.check_alone(&apart).expect("it comes apart");
+    let bag = world.inventory.get_mut(hero).expect("a bag");
+    bag.slots[0] = None;
+    // It just came into the backpack, and nothing has noted that yet.
+    bag.slots[6] = Some(fresh_stack(ItemId::CLARITY, 1));
+    let before = world.hash();
+    let gone = Drift::new("the build to take apart left its slot");
+    assert_eq!(world.apply_alone(order, &mut Vec::new()), Err(gone));
+    assert_eq!(world.hash(), before);
 }
 
 // -------------------------------------------------------------------------------------------- what a check has to say itself

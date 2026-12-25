@@ -21,8 +21,8 @@ use dotaoss_core::{
 };
 use dotaoss_proto::RelocationCause;
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, EventKind, Fixed, Inflictor, Period, RejectReason, SlotId,
-    TalentSlot, Talents, Target, UnitKind, Vec2,
+    AbilityId, DamageKind, EffectId, EventKind, Fixed, Inflictor, Period, RejectReason, TalentSlot,
+    Talents, Target, UnitKind, Vec2,
 };
 
 use crate::game::{
@@ -59,7 +59,8 @@ pub(crate) fn true_form_melee_stats(
 /// An Aghanim's Shard a seat can buy its Spirit Bear now. Only [`World::check_buy_bear_shard`] gives one.
 #[derive(Debug)]
 pub(crate) struct BearShardPurchase {
-    slot: SlotId,
+    /// The place of the seat in the match.
+    seat: usize,
     bear: Entity,
     cost: i32,
 }
@@ -242,7 +243,8 @@ impl World {
         let Some(def) = self.catalogue.sold(dotaoss_core::SHARD_ITEM) else {
             return Err(RejectReason::UnknownItem);
         };
-        if self.bear_has_shard(bear) {
+        let waits_for_one = |slot: &BearSlot| slot.bear == Some(bear) && !slot.shard;
+        if !self.lone_druid.bears.iter().any(waits_for_one) {
             return Err(RejectReason::ItemRestricted);
         }
         if seat.gold < def.cost {
@@ -252,7 +254,7 @@ impl World {
             return Err(RejectReason::OutOfStock);
         }
         Ok(BearShardPurchase {
-            slot: seat.slot,
+            seat: self.place_of(seat)?,
             bear,
             cost: def.cost,
         })
@@ -263,22 +265,16 @@ impl World {
         purchase: BearShardPurchase,
         events: &mut Vec<Event>,
     ) -> Result<(), Drift> {
-        let BearShardPurchase { slot, bear, cost } = purchase;
-        let index = self
-            .seats
-            .iter()
-            .position(|seat| seat.slot == slot)
-            .ok_or(Drift::new("a purchase is for no seat of the match"))?;
-        let team = self.seats[index].team;
-        self.pay_for_purchase(index, cost, &[dotaoss_core::SHARD_ITEM])?;
-        if let Some(held) = self
+        let BearShardPurchase { seat, bear, cost } = purchase;
+        let at = self
             .lone_druid
             .bears
-            .iter_mut()
-            .find(|s| s.bear == Some(bear))
-        {
-            held.shard = true;
-        }
+            .iter()
+            .position(|slot| slot.bear == Some(bear))
+            .ok_or(Drift::new("a shard is bought for a bear nobody keeps"))?;
+        self.pay_for_purchase(seat, cost, &[dotaoss_core::SHARD_ITEM])?;
+        self.lone_druid.bears[at].shard = true;
+        let (slot, team) = (self.seats[seat].slot, self.seats[seat].team);
         if let Some(druid) = self.bear_druid(bear) {
             self.sync_bear_levels(druid, bear);
         }

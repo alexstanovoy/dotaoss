@@ -64,10 +64,8 @@ impl World {
     /// hero that lies dead).
     pub(crate) fn disassemble_item(&mut self, item: &ItemRef) -> Result<(), Drift> {
         let (seat, unit, at) = (item.seat(), item.holder(), item.at());
-        self.track_backpack(unit);
-        let mut built = self
-            .stack_at(unit, &self.seats[seat], at)
-            .ok_or(Drift::new("the build to take apart left its slot"))?;
+        let gone = Drift::new("the build to take apart left its slot");
+        let mut built = self.stack_at(unit, &self.seats[seat], at).ok_or(gone)?;
         if let Some(passive) = item_def(built.id).and_then(|def| def.attack_break) {
             let rate = self
                 .stats
@@ -90,14 +88,15 @@ impl World {
         let first = parts
             .next()
             .ok_or(Drift::new("a build to take apart has no parts"))?;
-        let gone = Drift::new("the bag of a build to take apart is gone");
-        let (bag, local) = self.container_for_slot(unit, seat, at).ok_or(gone)?;
-        *bag.slot_mut(local).ok_or(gone)? = Some(first);
-        let mut left = Vec::new();
-        for part in parts {
-            if !bag.receive(part) {
-                left.push(part);
-            }
+        *self.slot_mut(unit, seat, at).ok_or(gone)? = first;
+        // No drift is found past this point. The other parts lay where the first one does.
+        self.track_backpack(unit);
+        let backpack = self
+            .slot_mut(unit, seat, at)
+            .map_or(first.backpack, |first| first.backpack);
+        let mut left: Vec<ItemStack> = parts.map(|part| ItemStack { backpack, ..part }).collect();
+        if let Some((bag, _)) = self.container_for_slot(unit, seat, at) {
+            left.retain(|part| !bag.receive(*part));
         }
         if !left.is_empty()
             && in_stash(at)

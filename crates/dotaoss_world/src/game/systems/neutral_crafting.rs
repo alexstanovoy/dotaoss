@@ -461,11 +461,12 @@ impl World {
             artifact,
             enchantment,
         } = permit;
-        self.ensure_neutral_offers();
         let slot = self.seats[index].slot;
-        let nc = self.neutral_crafting.seats[index];
-        let offer = nc
-            .offer
+        let (nc, offer) = self
+            .neutral_crafting
+            .seats
+            .get(index)
+            .and_then(|nc| Some((*nc, nc.offer?)))
             .ok_or(Drift::new("a craft is from no offer of its seat"))?;
         let cost = neutral_craft_cost(nc.crafted_tier, nc.recrafts)
             .ok_or(Drift::new("a craft past the last tier has no cost"))?;

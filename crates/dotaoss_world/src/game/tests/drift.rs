@@ -401,6 +401,26 @@ fn a_spirit_bears_shard_that_cannot_be_paid_for_is_not_given() {
 }
 
 #[test]
+fn a_shard_for_a_spirit_bear_no_druid_keeps_is_refused_and_never_paid_for() {
+    let mut fx = bear_fixture();
+    let bear = fx.world.spirit_bear_of(fx.hero).expect("a bear");
+    fx.world.seats[0].gold = 50_000;
+    for shelf in &mut fx.world.shop_stock {
+        shelf.left = 1;
+    }
+    let permit = fx.world.check_buy_bear_shard(&fx.world.seats[0], bear);
+    let permit = permit.expect("it may buy one");
+    fx.world.lone_druid.bears.clear();
+    let before = fx.world.hash();
+    let mut events = Vec::new();
+    assert!(fx.world.buy_bear_shard(permit, &mut events).is_err());
+    assert_eq!(fx.world.hash(), before);
+    assert!(events.is_empty());
+    let refused = fx.world.check_buy_bear_shard(&fx.world.seats[0], bear);
+    assert_eq!(refused.map(drop), Err(RejectReason::ItemRestricted));
+}
+
+#[test]
 fn a_part_whose_planned_berth_does_not_take_it_is_put_nowhere() {
     let (mut world, hero) = match_hero();
     let part = fresh_stack(ItemId::TANGO, 3);

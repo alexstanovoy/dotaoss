@@ -798,6 +798,13 @@ impl World {
             slot,
             item_slot,
         } = permit;
+        let gone = Drift::new("the ability an Edda is to raise left its slot");
+        let raised = self
+            .abilities
+            .get(hero)
+            .and_then(|book| book.slot(slot))
+            .ok_or(gone)?;
+        let group = dotaoss_core::learn_group(raised.id);
         self.ensure_stats(hero);
         let level = self.level.get(hero).map_or(1, |level| level.0);
         let attr_bonus = self
@@ -810,10 +817,7 @@ impl World {
         });
         let pct = self.lv_int(hero, &WINTER_WYVERN_ELDWURMS_EDDA_V.tooltip_int_pct, 0);
         let bonus_int = (base_int * Fixed::from_ratio(pct, 100)).to_int() as i16;
-        let gone = Drift::new("the ability an Edda is to raise left its slot");
         let book = self.abilities.get_mut(hero).ok_or(gone)?;
-        let raised = book.slot(slot).ok_or(gone)?;
-        let group = dotaoss_core::learn_group(raised.id);
         book.edda_skill = Some(group);
         for held in &mut book.slots {
             if dotaoss_core::learn_group(held.id) == group {

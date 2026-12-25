@@ -553,6 +553,20 @@ fn a_craft_for_a_seat_without_a_hero_spends_nothing() {
 }
 
 #[test]
+fn a_craft_whose_offer_is_gone_draws_no_other_and_spends_nothing() {
+    let mut world = duel_world(true, 7);
+    start_game(&mut world);
+    grant_madstone(&mut world, RADIANT, 6);
+    let permit = world.craft_permit(RADIANT, 0, 0).expect("it may craft");
+    for seat in &mut world.neutral_crafting.seats {
+        seat.offer = None;
+    }
+    let before = world.hash();
+    assert!(world.craft_neutral(permit).is_err());
+    assert_eq!(world.hash(), before);
+}
+
+#[test]
 fn a_craft_for_an_unknown_seat_is_not_reported_as_a_dead_hero() {
     let mut world = duel_world(true, 7);
     start_game(&mut world);

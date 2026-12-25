@@ -135,8 +135,10 @@ impl World {
             Deed::SetCombineLock { item, locked } => self.set_combine_lock(&item, locked),
             Deed::ToggleAuto(ability) => self.toggle_auto_cast(&ability),
             Deed::ConsumeEdda { seat, permit } => {
-                self.leave_fountain_protection(seat, permit.hero());
-                self.consume_edda(permit)
+                let hero = permit.hero();
+                self.consume_edda(permit)?;
+                self.leave_fountain_protection(seat, hero);
+                Ok(())
             }
         }
     }
