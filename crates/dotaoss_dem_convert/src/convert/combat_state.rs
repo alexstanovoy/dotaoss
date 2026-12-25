@@ -849,6 +849,11 @@ pub(super) struct RecentAimTracker {
 }
 
 impl RecentAimTracker {
+    #[cfg(test)]
+    pub(super) fn is_empty(&self) -> bool {
+        self.aimed.is_empty()
+    }
+
     /// Takes in the `orders` given since the view `before`. A slot is looked up as it was then:
     /// what an order uses up is gone from its slot in `view`, at the end of the tick. A unit that
     /// has just come into the match has no earlier slots.

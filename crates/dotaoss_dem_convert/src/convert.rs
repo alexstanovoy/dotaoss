@@ -4318,6 +4318,10 @@ impl Converter {
         self.kit_history = KitHistory::default();
         self.backpack_seen_items.clear();
         self.projectiles = ProjectileTracker::new();
+        self.ground_effects = GroundEffects::default();
+        self.mana_costs = ManaCosts::default();
+        self.early_waves = EarlyWaves::default();
+        self.recent_aims = RecentAimTracker::default();
         self.orders.clear();
         self.bag_sale_marks.clear();
         self.prev_scan_charges = [None; 2];
@@ -7759,6 +7763,68 @@ mod tests {
             !conv.tick_budget_spent(),
             "a pregame hero swap drops the buffered ticks from the output, so from the budget"
         );
+    }
+
+    /// A particle message that draws an Ice Vortex on the ground.
+    fn a_vortex_is_drawn() -> Vec<u8> {
+        let path = "particles/units/heroes/hero_ancient_apparition/ancient_ice_vortex.vpcf";
+        let mut create = vec![1 << 3 | 1];
+        create.extend(dotadem::name_hash::resource_id(path).to_le_bytes());
+        let kind = dotadem::kinds::particle_messages::CREATE as u8;
+        let mut message = vec![1 << 3, kind, 2 << 3, 7, 4 << 3 | 2, create.len() as u8];
+        message.extend(create);
+        message
+    }
+
+    #[test]
+    fn a_pregame_that_starts_anew_remembers_nothing_of_the_one_before() {
+        let mut conv = converter_with_tick_budget(2);
+        let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
+        let schedule = rules::Schedule::of(rules::DOTA_PREGAME_TICKS);
+        let due = dotaoss_core::wave_spawn_tick(1, schedule);
+        let at = dotaoss_core::creep_spawn_pos(map, Team::Radiant, rules::LANE_BOT);
+        let walker = EntityId::new(5, 1);
+
+        conv.early_waves
+            .observe(77, (Team::Radiant, at), due, (map, schedule));
+        let drawn = a_vortex_is_drawn();
+        let kind = dotadem::kinds::dota_user_messages::PARTICLE_MANAGER;
+        let Ok(Message::ParticleManager(message)) = Message::decode(kind, &drawn) else {
+            panic!("a particle message");
+        };
+        conv.ground_effects.observe(&message);
+        let seat = SlotId::of::<0>();
+        let mut caster = combat_state::tests::minimal_unit(walker);
+        caster.abilities = vec![crate::kit::held_for_good(AbilityId::PHANTOM_STRIKE, true)];
+        let mut view = WorldView {
+            players: vec![test_player_view(seat, Team::Radiant)],
+            units: vec![caster],
+            ..WorldView::default()
+        };
+        conv.mana_costs.settle(&mut view);
+        let strike = dotaoss_proto::SlotOrder {
+            slot: seat,
+            order: dotaoss_proto::RecordedOrder::unit(
+                Some(walker),
+                Order::Cast {
+                    slot: AbilitySlot::of::<0>(),
+                    target: dotaoss_proto::Target::Unit(walker),
+                },
+                dotaoss_proto::QueueMode::Now,
+            ),
+        };
+        conv.recent_aims
+            .observe_orders(due, (Some(&view), &view), &[strike]);
+        assert!(conv.early_waves.pace(77, due, walker).is_some());
+        assert!(!conv.ground_effects.is_empty());
+        assert!(!conv.mana_costs.is_empty());
+        assert!(!conv.recent_aims.is_empty());
+
+        conv.reset_pregame_state();
+        assert!(conv.early_waves.pace(77, due, walker).is_none());
+        assert!(conv.ground_effects.is_empty());
+        assert!(conv.mana_costs.is_empty());
+        assert!(conv.recent_aims.is_empty());
     }
 
     #[test]

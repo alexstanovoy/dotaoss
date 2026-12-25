@@ -263,6 +263,11 @@ pub(crate) struct GroundEffects {
 }
 
 impl GroundEffects {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.drawn.is_empty()
+    }
+
     pub(crate) fn observe(&mut self, message: &ParticleManager<'_>) {
         let (Some(index), Some(kind)) = (message.index, message.event_type) else {
             return;

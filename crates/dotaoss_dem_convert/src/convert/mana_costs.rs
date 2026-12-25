@@ -151,6 +151,11 @@ pub(super) struct ManaCosts {
 }
 
 impl ManaCosts {
+    #[cfg(test)]
+    pub(super) fn is_empty(&self) -> bool {
+        self.payers.is_empty()
+    }
+
     pub(super) fn settle(&mut self, view: &mut WorldView) {
         for player in &view.players {
             let payer = self.payers.entry(player.slot).or_default();
