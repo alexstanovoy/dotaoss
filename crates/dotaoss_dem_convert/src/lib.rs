@@ -20,6 +20,7 @@ mod chat;
 mod combat_units;
 mod convert;
 mod draft;
+mod effect_terms;
 mod events;
 mod fields;
 mod ground_effects;

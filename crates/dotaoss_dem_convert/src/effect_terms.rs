@@ -1,0 +1,199 @@
+//! How the server tells an effect where Dota keeps it otherwise: who laid it, what laid it, and
+//! whether it shows a count.
+
+use dotaoss_proto::{AbilityId, BarrierView, EffectId, EffectView, Inflictor, ItemId};
+
+/// An item that has no constant of its own.
+const POLLIWOG_CHARM: &str = "item_polliwog_charm";
+
+/// What lays an effect whose own ability or item Dota has no longer, or never names: a clarity is
+/// gone as soon as it is drunk, and a spiderling's poison is told as nothing's.
+fn untold_cause(modifier: &str) -> Option<Inflictor> {
+    let item = match modifier {
+        "modifier_clarity_potion" => ItemId::CLARITY,
+        "modifier_flask_healing" => ItemId::HEALING_SALVE,
+        "modifier_foragers_health_buff" => ItemId::FORAGERS_HEALTH,
+        "modifier_item_dustofappearance" => ItemId::DUST_OF_APPEARANCE,
+        "modifier_item_polliwog_charm_buff" => ItemId::from_key(POLLIWOG_CHARM)?,
+        "modifier_smoke_of_deceit" => ItemId::SMOKE_OF_DECEIT,
+        "modifier_tango_heal" => ItemId::TANGO,
+        _ => {
+            return Some(Inflictor::Ability(match modifier {
+                "modifier_broodmother_poison_sting_debuff"
+                | "modifier_broodmother_spawn_spiderite_debuff" => AbilityId::SPAWN_SPIDERLINGS,
+                "modifier_dazzle_nothl_projection_soul_debuff" => AbilityId::NOTHL_PROJECTION,
+                "modifier_elder_titan_natural_order_magic_resistance" => AbilityId::NATURAL_ORDER,
+                "modifier_undying_tombstone_zombie_modifier" => AbilityId::TOMBSTONE,
+                "modifier_warlock_golem_permanent_immolation" => AbilityId::CHAOTIC_OFFERING,
+                _ => return None,
+            }));
+        }
+    };
+    Some(Inflictor::Item(item))
+}
+
+/// Whether the server has an effect come of no one: of the map, or of what the unit is.
+fn comes_of_no_one(effect: &str) -> bool {
+    matches!(
+        effect,
+        "modifier_arc_warden_tempest_double"
+            | "modifier_backdoor_protection_active"
+            | "modifier_creep_haste"
+            | "modifier_creep_slow"
+            | "modifier_furbolg_enrage_attack_speed"
+            | "modifier_naga_siren_eelskin"
+            | "modifier_stacked_neutral"
+            | "modifier_watch_tower_invulnerable"
+    )
+}
+
+/// Whether the server names nothing as what an effect is of: it is what its hero is born with.
+fn is_told_without_cause(effect: &str) -> bool {
+    matches!(
+        effect,
+        "modifier_axe_one_man_army"
+            | "modifier_earthshaker_slugger"
+            | "modifier_item_grisgris_counter"
+            | "modifier_razor_unstable_current"
+            | "modifier_tidehunter_kraken_shell"
+    )
+}
+
+/// Whether the count of an effect in Dota is a number of its spell's own, a share or a sum or the
+/// blows left to strike, which the server keeps with the spell and does not show.
+fn is_told_without_count(effect: &str) -> bool {
+    matches!(
+        effect,
+        "modifier_abyssal_underlord_atrophy_aura_dmg_buff_counter"
+            | "modifier_chaos_knight_armageddon_speed"
+            | "modifier_grimstroke_ink_creature_debuff"
+            | "modifier_gyrocopter_flak_cannon"
+            | "modifier_hoodwink_sharpshooter_windup"
+            | "modifier_keeper_of_the_light_radiant_bind"
+            | "modifier_kez_kazurai_katana_bleed"
+            | "modifier_marci_unleash_flurry"
+            | "modifier_monkey_king_quadruple_tap_bonuses"
+            | "modifier_naga_siren_eelskin"
+            | "modifier_obsidian_destroyer_equilibrium_buff_counter"
+            | "modifier_obsidian_destroyer_equilibrium_debuff_counter"
+            | "modifier_primal_beast_uproar_slow"
+            | "modifier_razor_plasma_field_slow"
+            | "modifier_razor_static_link_buff"
+            | "modifier_razor_static_link_debuff"
+            | "modifier_snapfire_lil_shredder_buff"
+            | "modifier_stacked_neutral"
+            | "modifier_visage_gravekeepers_cloak"
+    )
+}
+
+/// Puts an effect that a modifier of Dota's shows into the server's terms.
+pub(crate) fn told_as_the_server_does(effect: EffectView, modifier: &str) -> EffectView {
+    let key = effect.id.key().unwrap_or_default();
+    EffectView {
+        caster: effect.caster.filter(|_| !comes_of_no_one(key)),
+        inflictor: effect
+            .inflictor
+            .or_else(|| untold_cause(modifier))
+            .filter(|_| !is_told_without_cause(key)),
+        stacks: effect.stacks.filter(|_| !is_told_without_count(key)),
+        ..effect
+    }
+}
+
+/// Counts in an effect that is a barrier what is left of it. A Refraction counts its charges.
+pub(crate) fn count_what_barriers_have_left(effects: &mut [EffectView], barriers: &[BarrierView]) {
+    for effect in effects {
+        if effect.id == EffectId::REFRACTION_ABSORB {
+            continue;
+        }
+        let barrier = barriers
+            .iter()
+            .find(|barrier| barrier.effect == Some(effect.id));
+        if let Some(barrier) = barrier {
+            effect.stacks = Some(barrier.remaining);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dotaoss_proto::{BarrierKind, EntityId, Ticks};
+
+    fn effect(id: EffectId) -> EffectView {
+        EffectView {
+            id,
+            ticks_left: Some(Ticks::new(30)),
+            ticks_total: Some(Ticks::new(60)),
+            stacks: Some(4),
+            caster: Some(EntityId::new(7, 1)),
+            inflictor: None,
+            effective_controls: 0,
+        }
+    }
+
+    fn id(key: &str) -> EffectId {
+        EffectId::from_key(key).unwrap_or_else(|| panic!("no effect {key}"))
+    }
+
+    #[test]
+    fn a_potion_that_is_gone_is_still_what_heals() {
+        let charm = ItemId::from_key(POLLIWOG_CHARM).expect("the charm");
+        for (modifier, shown, item) in [
+            (
+                "modifier_clarity_potion",
+                "modifier_clarity_potion",
+                ItemId::CLARITY,
+            ),
+            (
+                "modifier_item_polliwog_charm_buff",
+                "modifier_flask_healing",
+                charm,
+            ),
+        ] {
+            let told = told_as_the_server_does(effect(id(shown)), modifier);
+            assert_eq!(told.inflictor, Some(Inflictor::Item(item)), "{modifier}");
+        }
+    }
+
+    #[test]
+    fn an_effect_of_the_map_is_no_one_s_and_a_layer_of_the_cloak_is_not_counted() {
+        let backdoor = effect(id("modifier_backdoor_protection_active"));
+        let told = told_as_the_server_does(backdoor, "modifier_backdoor_protection_active");
+        assert_eq!(told.caster, None);
+        assert_eq!(told.stacks, Some(4));
+        let cloak = effect(id("modifier_visage_gravekeepers_cloak"));
+        let told = told_as_the_server_does(cloak, "modifier_visage_gravekeepers_cloak");
+        assert_eq!(told.stacks, None);
+        assert_eq!(told.caster, cloak.caster);
+    }
+
+    #[test]
+    fn a_barrier_counts_what_is_left_of_it_and_a_refraction_its_charges() {
+        let shield = id("modifier_abaddon_aphotic_shield");
+        let barrier = |effect| BarrierView {
+            kind: BarrierKind::All,
+            remaining: 130,
+            maximum: 200,
+            effect: Some(effect),
+            inflictor: None,
+        };
+        let refraction = EffectId::REFRACTION_ABSORB;
+        let mut effects = [effect(shield), effect(refraction)];
+        count_what_barriers_have_left(&mut effects, &[barrier(shield), barrier(refraction)]);
+        assert_eq!(effects.map(|effect| effect.stacks), [Some(130), Some(4)]);
+    }
+
+    #[test]
+    fn every_effect_named_here_is_one_the_server_has() {
+        let source = include_str!("effect_terms.rs");
+        let terms = &source[source.find("fn comes_of_no_one").expect("the terms")..];
+        let terms = &terms[..terms.find("/// Puts an effect").expect("their end")];
+        let named = terms
+            .split('"')
+            .filter(|word| word.starts_with("modifier_"));
+        for key in named {
+            assert!(EffectId::from_key(key).is_some(), "{key}");
+        }
+    }
+}

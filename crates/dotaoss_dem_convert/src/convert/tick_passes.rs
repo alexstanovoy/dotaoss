@@ -2071,6 +2071,7 @@ impl Converter {
             |raw| env.resolve_inflictor(raw),
             |raw| self.facts_of_caster(env.entities, raw),
         );
+        crate::effect_terms::count_what_barriers_have_left(&mut effects, &barriers);
 
         if can_hide_world_body(layout) && effects_bits & unit_state::EF_NODRAW != 0 {
             status_bits |= StatusFlags::HIDDEN_BODY;

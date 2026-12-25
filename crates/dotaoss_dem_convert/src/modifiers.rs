@@ -1213,6 +1213,8 @@ impl ModifierTracker {
                 inflictor,
                 ticks_total: ticks_total.map(dotaoss_proto::Ticks::new),
             };
+            let name = self.modifier_name(m, tables).unwrap_or_default();
+            let effect = crate::effect_terms::told_as_the_server_does(effect, name);
             for id in [Some(effect_id), barrier_beside(effect_id, m)] {
                 let Some(id) = id else { continue };
                 ordered.insert(
