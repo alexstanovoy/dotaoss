@@ -573,7 +573,7 @@ impl World {
         }
         let index = self.place_of(seat)?;
         let plan = self
-            .purchase_plan(seat.slot, item)
+            .plan_purchase(index, item)
             .ok_or(RejectReason::HeroDead)?;
         if seat.gold < plan.cost {
             return Err(RejectReason::NotEnoughGold);
@@ -1076,17 +1076,17 @@ impl World {
             return Err(RejectReason::ItemRestricted);
         }
         let stack = self.stack_at(unit, seat, at);
-        let sold_here = in_stash(at) || self.at_any_shop(unit);
+        // A hero that lies dead sells what it bought since it fell from where it lies.
+        let lies_dead = seat.dead() && seat.unit == Some(unit);
         let at_shop = self.at_any_shop(unit)
-            || (seat.dead() && stack.is_some_and(|s| !seat.unsellable_while_down(&s)));
+            || (lies_dead && stack.is_some_and(|stack| !seat.unsellable_while_down(&stack)));
         let held = stack.map(|stack| dotaoss_core::OrderItemFacts {
             fresh: self.sells_fresh(&stack),
             ..stack.into()
         });
         dotaoss_core::sale_refusal(at, self.copied_inventory(unit), held, seat.slot, at_shop)?;
-        if (in_stash(at) || at_shop)
-            && stack.is_some_and(|stack| seat.unsellable_while_down(&stack))
-        {
+        let sold_here = in_stash(at) || at_shop;
+        if sold_here && stack.is_some_and(|stack| seat.unsellable_while_down(&stack)) {
             return Err(RejectReason::HeroDead);
         }
         Ok(Sale {
@@ -1168,10 +1168,7 @@ impl World {
         if seat.unsellable_while_down(&held) {
             return Err(RejectReason::HeroDead);
         }
-        Ok(Sale {
-            at_shop: true,
-            ..sale
-        })
+        Ok(sale)
     }
 
     /// Whether a unit may lay what a bag slot holds on open ground, underfoot

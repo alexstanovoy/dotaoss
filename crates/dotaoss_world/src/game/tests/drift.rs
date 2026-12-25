@@ -316,7 +316,7 @@ fn a_purchase_that_cannot_be_paid_for_hands_nothing_out() {
 fn a_purchase_with_a_part_that_finds_its_berth_taken_is_undone_whole() {
     let (mut world, _) = match_hero();
     world.seats[0].gold = 50_000;
-    let plan = |world: &World, item| world.purchase_plan(SEAT, item).expect("a plan");
+    let plan = |world: &World, item| world.plan_purchase(0, item).expect("a plan");
     // The first parts land before the last finds no room.
     for item in [ItemId::MAGIC_WAND, ItemId::POWER_TREADS] {
         let mut broken = plan(&world, item);
@@ -342,7 +342,7 @@ fn a_purchase_with_a_part_that_finds_its_berth_taken_is_undone_whole() {
 fn a_purchase_whose_shelf_ran_empty_is_undone_whole() {
     let (mut world, _) = match_hero();
     world.seats[0].gold = 50_000;
-    let planned = world.purchase_plan(SEAT, ItemId::OBSERVER_WARD);
+    let planned = world.plan_purchase(0, ItemId::OBSERVER_WARD);
     for shelf in &mut world.shop_stock {
         shelf.left = 0;
     }

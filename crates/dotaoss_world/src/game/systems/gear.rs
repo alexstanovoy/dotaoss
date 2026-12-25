@@ -1166,12 +1166,7 @@ impl World {
     }
 
     /// Resolves each part's shop access and storage before changing the world.
-    pub(crate) fn purchase_plan(&self, slot: SlotId, item: ItemId) -> Option<PurchasePlan> {
-        let seat = self.seats.iter().position(|seat| seat.slot == slot)?;
-        self.plan_purchase(seat, item)
-    }
-
-    fn plan_purchase(&self, index: usize, item: ItemId) -> Option<PurchasePlan> {
+    pub(crate) fn plan_purchase(&self, index: usize, item: ItemId) -> Option<PurchasePlan> {
         let seat = &self.seats[index];
         item_def(item)?;
         let parts = self.missing_parts(seat, item);
@@ -2181,21 +2176,18 @@ impl World {
             return false;
         };
         let sold = self.carry_out_sale(&sale);
-        self.heed(sold).unwrap_or(false)
+        self.heed(sold).is_some()
     }
 
-    /// Sells or marks an item its seat may sell. `false` when nothing changed: a scroll in its own slot takes no mark.
-    pub(crate) fn carry_out_sale(&mut self, sale: &Sale) -> Result<bool, Drift> {
+    /// Sells or marks an item its seat may sell.
+    pub(crate) fn carry_out_sale(&mut self, sale: &Sale) -> Result<(), Drift> {
         let item = sale.item();
         let (seat, unit, at) = (item.seat(), item.holder(), item.at());
-        if !sale.at_shop() && in_town_portal(at) {
-            return Ok(false);
-        }
         let gone = Drift::new("the stack to sell left its slot");
         if !sale.at_shop() {
             let stack = self.slot_mut(unit, seat, at).ok_or(gone)?;
             stack.for_sale = !stack.for_sale;
-            return Ok(true);
+            return Ok(());
         }
         let stack = self.take_slot(unit, seat, at).ok_or(gone)?;
         if item_def(stack.id).is_none() {
@@ -2203,7 +2195,7 @@ impl World {
             return Err(Drift::new("a stack to sell is no item"));
         }
         self.finish_sale_slot(unit, seat, at, stack);
-        Ok(true)
+        Ok(())
     }
 
     fn finish_sale_slot(&mut self, unit: Entity, seat: usize, at: usize, stack: ItemStack) {

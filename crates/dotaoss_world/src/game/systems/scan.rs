@@ -13,13 +13,14 @@ use dotaoss_proto::{RadarView, RejectReason, ScanView, SlotId, Team, Ticks, Vec2
 
 use crate::game::{Radar, ScanSide, World};
 
-/// The leave a seat's side has to scan now: its Scan as it stands once a charge is spent on it, and the free place of the
-/// radar to come. Only [`World::scan_permit`] gives one.
+/// The leave a seat's side has to scan now: its ledger once a charge is spent on it, and the free place of the radar to
+/// come. Only [`World::scan_permit`] gives one.
+#[must_use = "a permit changes nothing until it is used"]
 #[derive(Debug)]
 pub(crate) struct ScanPermit {
     index: usize,
     team: Team,
-    spent: ScanSide,
+    spent: ScanLedger,
     place: usize,
 }
 
@@ -55,16 +56,13 @@ impl World {
     pub(crate) fn scan_permit(&self, slot: SlotId) -> Result<ScanPermit, RejectReason> {
         let seat = self.seat(slot).ok_or(RejectReason::HeroDead)?;
         let index = side_index(seat.team).ok_or(RejectReason::NotYourUnit)?;
-        let ledger = self.scan_ledger(index);
-        let mut spent = self.scans.0[index].unwrap_or(ScanSide::new(ledger));
-        spent.ledger = ledger;
-        if !spent.ledger.spend(self.clock()) {
+        let mut spent = self.scan_ledger(index);
+        if !spent.spend(self.clock()) {
             return Err(RejectReason::NoScanCharge);
         }
-        let place = spent
-            .radars
-            .iter()
-            .position(Option::is_none)
+        let place = self.scans.0[index]
+            .as_ref()
+            .map_or(Some(0), |held| held.radars.iter().position(Option::is_none))
             .ok_or(RejectReason::NoScanCharge)?;
         Ok(ScanPermit {
             index,
@@ -80,16 +78,18 @@ impl World {
         let ScanPermit {
             index,
             team,
-            spent: mut held,
+            spent,
             place,
         } = permit;
-        held.radars[place] = Some(Radar {
+        let radar = Radar {
             at,
             ticks_left: rules::SCAN_DURATION_TICKS,
             next_look: rules::SCAN_LOOK_TICKS,
             found: self.enemy_hero_within(team, at, rules::units(rules::SCAN_RADIUS)),
-        });
-        self.scans.0[index] = Some(held);
+        };
+        let held = self.scans.0[index].get_or_insert(ScanSide::new(spent));
+        held.ledger = spent;
+        held.radars[place] = Some(radar);
     }
 
     /// Lets the charges arrive that are due, lets every radar that has run out go, and has the

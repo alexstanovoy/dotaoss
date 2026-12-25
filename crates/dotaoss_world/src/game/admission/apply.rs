@@ -117,7 +117,9 @@ impl World {
             Deed::CraftNeutral(permit) => self.craft_neutral(permit),
             Deed::Sell(sale) => {
                 let at = sale.item().at();
-                self.keep_item_in_use(sale.item(), at, |world| world.carry_out_sale(&sale))
+                self.keep_item_in_use(sale.item(), at, |world| {
+                    world.carry_out_sale(&sale).map(|()| true)
+                })
             }
             Deed::Swap { item, to } => {
                 self.keep_item_in_use(&item, to, |world| Ok(world.swap_item(&item, to)))

@@ -494,6 +494,30 @@ fn a_fallen_hero_learns_by_the_level_of_its_body_as_a_standing_one_does() {
     assert_eq!(refused, Err(RejectReason::CannotLearn));
 }
 
+#[test]
+fn a_scroll_a_courier_carries_is_sold_at_a_shop_or_refused_though_its_hero_lies_dead() {
+    let (mut world, _) = match_hero();
+    let courier = world.seats[0].courier.expect("a courier");
+    world.lay_hero_down(0, 100);
+    let bought = world.tick;
+    let sell = |world: &World| {
+        let at = dotaoss_core::rules::TOWN_PORTAL_SLOT;
+        world
+            .check_sale(courier, &world.seats[0], at)
+            .map(|sale| sale.at_shop())
+    };
+    let scroll = crate::game::ItemStack::granted(ItemId::TOWN_PORTAL_SCROLL, SEAT, bought, 1);
+    world.inventory.get_mut(courier).expect("a bag").town_portal = Some(Some(scroll));
+    assert_eq!(sell(&world), Ok(true));
+    let away = (1..18).any(|step| {
+        let body = world.transform.get_mut(courier).expect("a body");
+        body.pos = Vec2::from_ints(step * 1_000, step * 1_000);
+        !world.at_any_shop(courier)
+    });
+    assert!(away, "no spot on the diagonal is away from every shop");
+    assert_eq!(sell(&world), Err(RejectReason::NotAtShop));
+}
+
 // ----------------------------------------------------------------------------------------------------- what cannot be forged
 
 /// Fails to compile when a type is `Clone`: the name below would then mean two things.
@@ -516,8 +540,9 @@ never_clone! {
     ScanPermit, StashedItem, CraftPermit, EddaPermit, BearShardPurchase,
 }
 
-/// An order comes to the world on the stack: nothing of it is allocated on the way.
-const _: () = assert!(core::mem::size_of::<Revalidated<'_>>() <= 256);
+/// An order comes to the world on the stack: nothing of it is allocated on the way, and a planned purchase is the most it holds.
+const _: () = assert!(core::mem::size_of::<Revalidated<'_>>() <= 104);
+const _: () = assert!(core::mem::size_of::<ScanPermit>() < core::mem::size_of::<Purchase>());
 
 /// What may be called only where it says. The compiler holds most of it, by the visibility of these; this holds it against a
 /// change of that.
