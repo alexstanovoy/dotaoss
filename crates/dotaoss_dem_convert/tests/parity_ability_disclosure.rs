@@ -6,7 +6,8 @@
 mod parity_support;
 
 use dotadem::Handle;
-use dotaoss_proto::{AbilityId, Team, UnitKind, WorldView};
+use dotaoss_core::NeutralAbility;
+use dotaoss_proto::{AbilityId, EffectId, Inflictor, Team, UnitKind, WorldView};
 use parity_support::*;
 
 fn ability_demo(class: u32, abilities: &[AbilityId]) -> SyntheticMatch {
@@ -101,4 +102,114 @@ fn an_action_takes_the_button_of_a_granted_ability_that_dota_hides_meanwhile() {
     };
     assert_eq!(bar_without(A::BURROW), [A::UNBURROW, A::VENDETTA]);
     assert_eq!(bar_without(A::UNBURROW), [A::BURROW, A::VENDETTA]);
+}
+
+/// A creep of the jungle that stands by the Radiant hero, its first ability at entity 20 and
+/// another at entity 21, which it does not hold.
+fn idle_neutral(first: AbilityId, other: AbilityId) -> SyntheticMatch {
+    let mut demo = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    for (index, ability) in [(20, first), (21, other)] {
+        let name = demo.add_entity_name(dotaoss_core::ability_def(ability).unwrap().key);
+        demo.abilities.push(AbilitySpec::new(index, name, 1));
+    }
+    let name = demo.add_unit_name("npc_dota_neutral_centaur_khan");
+    let mut creep = NpcSpec::new(30, CLS_CREEP_NEUTRAL, TEAM_NEUTRAL, (150.0, 0.0));
+    creep.unit_name_idx = Some(name);
+    creep.ability = Some(Handle::new(20, 1).raw());
+    demo.npcs.push(creep);
+    demo
+}
+
+fn at_tick(server_tick: u32, ops: Vec<DeltaEnt>) -> ExtraTick {
+    ExtraTick {
+        server_tick,
+        ops,
+        msgs: Vec::new(),
+    }
+}
+
+#[test]
+fn a_neutral_that_stands_idle_shows_every_change_of_what_it_holds() {
+    let (stomp, clap) = (
+        NeutralAbility::WarStomp.id(),
+        NeutralAbility::ThunderClap.id(),
+    );
+    let mut demo = idle_neutral(stomp, clap);
+    demo.extra_ticks = vec![
+        at_tick(3002, Vec::new()),
+        at_tick(
+            3004,
+            vec![DeltaEnt::Update(20, vec![(&[2], Val::F32(10.0))])],
+        ),
+        at_tick(
+            3006,
+            vec![DeltaEnt::Update(20, vec![(&[2], Val::F32(0.0))])],
+        ),
+        at_tick(3008, Vec::new()),
+        at_tick(
+            3010,
+            vec![DeltaEnt::Update(
+                30,
+                vec![(NPC_ABILITY, Val::U32(Handle::new(21, 1).raw()))],
+            )],
+        ),
+    ];
+    let held = |view: &WorldView| {
+        let creep = view.units.iter().find(|unit| unit.id.index() == 30);
+        let [held] = creep.unwrap().abilities[..] else {
+            panic!("the creep holds one ability");
+        };
+        (held.id, held.cooldown_left.count())
+    };
+    let shown: Vec<_> = convert_and_validate(demo.build())
+        .snapshots
+        .iter()
+        .map(held)
+        .collect();
+    let (ready, other) = ((stomp, 0), (clap, 0));
+    assert_eq!(
+        shown,
+        [ready, ready, (stomp, 300), ready, ready, other, other]
+    );
+}
+
+#[test]
+fn an_effect_is_told_as_of_what_its_ability_is_now() {
+    let (stomp, clap) = (
+        NeutralAbility::WarStomp.id(),
+        NeutralAbility::ThunderClap.id(),
+    );
+    let mut demo = idle_neutral(stomp, clap);
+    let class = demo.add_modifier_name("modifier_stunned");
+    demo.modifiers.push(ModSpec {
+        parent_handle: Handle::new(10, 1).raw(),
+        index: 1,
+        serial_num: 1,
+        modifier_class: class,
+        ability_level: 1,
+        creation_time: 99.9,
+        duration: 5.0,
+        caster_handle: Some(Handle::new(30, 1).raw()),
+        ability_handle: Some(Handle::new(20, 1).raw()),
+    });
+    demo.extra_ticks = vec![
+        at_tick(3002, Vec::new()),
+        at_tick(
+            3004,
+            vec![DeltaEnt::Update(20, vec![(&[0, 0], Val::I32(1))])],
+        ),
+    ];
+    let laid_by = |view: &WorldView| {
+        let hero = view.units.iter().find(|unit| unit.id.index() == 10);
+        let mut effects = hero.unwrap().effects.iter();
+        let stun = effects.find(|worn| worn.id == EffectId::STUNNED);
+        stun.unwrap().inflictor.unwrap()
+    };
+    let shown: Vec<_> = convert_and_validate(demo.build())
+        .snapshots
+        .iter()
+        .map(laid_by)
+        .collect();
+    let [stomp, clap] = [stomp, clap].map(Inflictor::Ability);
+    assert_eq!(shown, [stomp, stomp, clap, clap]);
 }

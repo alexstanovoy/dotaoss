@@ -1,6 +1,8 @@
 //! Hero, courier, Spirit Bear, and controllable summon abilities, talents, items,
 //! backpack/stash/TP/neutral slots, and cast/channel state from Source 2 entity tables.
 
+use std::cell::RefCell;
+
 use dotadem::{Entities, Entity, FieldPath, Handle, StringTables};
 use dotaoss_core::{DisassembleRule, StatTalent, rules};
 use dotaoss_proto::limits::{
@@ -247,6 +249,7 @@ impl AbilityPaths {
 pub(crate) struct KitFieldCache {
     items: FxHashMap<u32, ItemPaths>,
     abilities: FxHashMap<u32, AbilityPaths>,
+    ability_levels: RefCell<FxHashMap<u32, Option<FieldPath>>>,
 }
 
 impl KitFieldCache {
@@ -260,6 +263,16 @@ impl KitFieldCache {
         self.abilities
             .entry(class_id)
             .or_insert_with(|| AbilityPaths::resolve(entities, class_id))
+    }
+
+    /// The level an ability's entity tells, for whoever wants nothing else of it.
+    pub(crate) fn ability_level(&self, entities: &Entities, ability: &Entity) -> Option<u32> {
+        let class = ability.class_id();
+        let mut levels = self.ability_levels.borrow_mut();
+        let path = levels
+            .entry(class)
+            .or_insert_with(|| entities.path(class, "m_iLevel").ok());
+        read_u32(ability, path.as_ref())
     }
 }
 
@@ -288,6 +301,7 @@ pub(crate) struct HeroKitSnapshot {
 
 /// Extracted abilities and items for a courier or controllable non-hero unit (Spirit Bear,
 /// summons, dominated neutrals).
+#[derive(Clone)]
 pub(crate) struct UnitKitSnapshot {
     pub abilities: Vec<AbilityView>,
     pub hidden_abilities: Vec<AbilityView>,
@@ -302,6 +316,59 @@ pub(crate) struct UnitKitSnapshot {
     pub items_unmapped: u64,
     pub abilities_mapped: u64,
     pub abilities_unmapped: u64,
+    /// Whether nothing of it runs on time: it stays the same until one of its entities changes.
+    pub at_rest: bool,
+}
+
+/// The kits of the units that are at rest, as a camp of the jungle is for most of a match, each
+/// until an event tells that the unit or an ability of its changed.
+#[derive(Default)]
+pub(crate) struct RestingKits {
+    kits: FxHashMap<u32, (Handle, UnitKitSnapshot)>,
+    /// Which unit holds each ability, by the indices of their entities.
+    holders: FxHashMap<u32, u32>,
+}
+
+impl RestingKits {
+    pub(crate) fn get(&self, unit: Handle) -> Option<&UnitKitSnapshot> {
+        let (handle, kit) = self.kits.get(&unit.index())?;
+        (*handle == unit).then_some(kit)
+    }
+
+    /// Remembers a kit that is at rest. An entity out of the recorder's sight may change without
+    /// an event, so a kit with one is read anew every time.
+    pub(crate) fn keep(
+        &mut self,
+        entities: &Entities,
+        unit: &Entity,
+        abilities: &[Handle],
+        kit: &UnitKitSnapshot,
+    ) {
+        let index = unit.index();
+        let is_told_of = |&ability: &Handle| {
+            entities.by_handle(ability).is_some_and(Entity::is_active)
+                && *self.holders.get(&ability.index()).unwrap_or(&index) == index
+        };
+        if !kit.at_rest || !unit.is_active() || !abilities.iter().all(is_told_of) {
+            return;
+        }
+        let held = abilities.iter().map(|ability| (ability.index(), index));
+        self.holders.extend(held);
+        self.kits.insert(index, (unit.handle(), kit.clone()));
+    }
+
+    /// Forgets what a changed entity had a part in.
+    pub(crate) fn entity_changed(&mut self, index: u32) {
+        self.kits.remove(&index);
+        if let Some(holder) = self.holders.remove(&index) {
+            self.kits.remove(&holder);
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.kits.clear();
+        self.holders.clear();
+    }
 }
 
 /// Resolves an item entity's `ItemId` via `EntityNames` or fallback class name.
@@ -1811,6 +1878,7 @@ pub(crate) fn read_courier_kit(
     let (items, item_entity_to_slot) = pack_courier_items(raw_courier_slots);
 
     UnitKitSnapshot {
+        at_rest: false,
         hidden_abilities: dotaoss_core::COURIER_HIDDEN_ABILITIES
             .into_iter()
             .chain([AbilityId::TWIN_GATE_WARP])
@@ -1864,7 +1932,7 @@ pub(crate) fn read_controllable_unit_kit(
     unit_entity: &Entity,
     owner: Option<SlotId>,
     read_items: bool,
-    ability_handle_paths: &[Option<FieldPath>],
+    ability_handles: &[Handle],
     item_handle_paths: &[Option<FieldPath>],
     entities: &Entities,
     tables: &StringTables,
@@ -1882,17 +1950,12 @@ pub(crate) fn read_controllable_unit_kit(
     let mut abilities_mapped = 0u64;
     let mut abilities_unmapped = 0u64;
     let entity_names = tables.by_name("EntityNames");
+    let mut at_rest = !read_items;
 
-    for path_opt in ability_handle_paths {
+    for &handle in ability_handles {
         if abilities.len() >= MAX_ABILITY_SLOTS {
             break;
         }
-        let Some(path) = path_opt.as_ref() else {
-            continue;
-        };
-        let Some(handle) = unit_entity.handle_at(path).filter(|h| h.is_valid()) else {
-            continue;
-        };
         let Some(ab_ent) = entities.by_handle(handle) else {
             continue;
         };
@@ -1956,6 +2019,10 @@ pub(crate) fn read_controllable_unit_kit(
         active_cast = active_cast.or_else(|| cast_in_progress(ab_ent, ab_paths, ab_id, now_secs));
         active_channel =
             active_channel.or_else(|| channel_in_progress(ab_ent, ab_paths, ab_id, now_secs));
+        let channels_from = read_f32(ab_ent, ab_paths.channel_start.as_ref());
+        at_rest &= cooldown_left == 0
+            && charge_restore_left == 0
+            && channels_from.is_none_or(|start| start <= now_secs);
         if !hidden {
             ability_entity_to_slot.push((ab_ent.index(), abilities.len() as u8));
             abilities.push(view);
@@ -2040,6 +2107,7 @@ pub(crate) fn read_controllable_unit_kit(
         neutral,
         ability_entity_to_slot,
         item_entity_to_slot,
+        at_rest: at_rest && active_cast.is_none() && active_channel.is_none(),
         active_cast,
         active_channel,
         items_mapped,

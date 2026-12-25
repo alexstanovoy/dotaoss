@@ -116,6 +116,7 @@ pub const HERO_REINCARNATING: &[u16] = &[30];
 /// Named non-hero unit field paths for delta entity updates.
 pub const NPC_LIFE_STATE: &[u16] = &[5];
 pub const NPC_HP: &[u16] = &[6];
+pub const NPC_ABILITY: &[u16] = &[19, 0];
 pub const NPC_EFFECTS: &[u16] = &[18];
 
 /// Source 2 `EF_NODRAW` in `m_fEffects`: the entity is networked but not drawn.
@@ -730,6 +731,7 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
         ("int32", "m_iDayTimeVisionRange", None),
         ("int32", "m_iNightTimeVisionRange", None),
         ("uint32", "m_fEffects", None),
+        ("CHandle< CDOTABaseAbility >[8]", "m_vecAbilities", None),
     ];
 
     let hero_fields: &[(&'static str, &'static str, Option<&'static str>)] = &[
@@ -1055,6 +1057,7 @@ pub struct NpcSpec {
     pub owner_handle: u32,
     pub player_id: u32,
     pub items: Vec<(usize, u32)>,
+    pub ability: Option<u32>,
     pub vision: Option<(i32, i32)>,
 }
 
@@ -1075,6 +1078,7 @@ impl NpcSpec {
             owner_handle: 0x00FF_FFFF,
             player_id: 0,
             items: Vec::new(),
+            ability: None,
             vision: None,
         }
     }
@@ -1139,6 +1143,9 @@ impl NpcSpec {
         if let Some((day, night)) = self.vision {
             out.push((&[16], Val::I32(day)));
             out.push((&[17], Val::I32(night)));
+        }
+        if let Some(ability) = self.ability {
+            out.push((NPC_ABILITY, Val::U32(ability)));
         }
         out
     }

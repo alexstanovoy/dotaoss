@@ -1,5 +1,6 @@
 //! Streaming Source 2 `.dem` / `.dem.zst` to `DotaOSS` `.drp` converter.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{BufReader, Read};
@@ -65,8 +66,8 @@ use crate::ground_effects::GroundEffects;
 #[cfg(feature = "viewer")]
 use crate::highlights::{HighlightIndex, HighlightInput};
 use crate::kit::{
-    BackpackHistory, KitFieldCache, KitHistory, fights_with_sai, read_controllable_unit_kit,
-    read_courier_kit, read_hero_kit, resolve_item_id, rune_from_dota,
+    BackpackHistory, KitFieldCache, KitHistory, RestingKits, fights_with_sai,
+    read_controllable_unit_kit, read_courier_kit, read_hero_kit, resolve_item_id, rune_from_dota,
 };
 use crate::map_data::{DotaMapData, build_match_info};
 use crate::modifiers::{ModifierTracker, attribute_terrorblade_illusion};
@@ -105,6 +106,7 @@ use projection::{
     opposing_ability_bar, populate_control_hosts, resolve_summoned_by, resolve_unit_template,
 };
 use source_events::SourceEvents;
+use tick_passes::KnownInflictor;
 
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 const MAX_ZSTD_WINDOW_LOG: u32 = 27;
@@ -2088,10 +2090,12 @@ struct Converter {
     drawn_creeps: FxHashSet<u32>,
     anonymize_names: bool,
     layouts: FxHashMap<u32, UnitClassLayout>,
-    name_idx_paths: std::cell::RefCell<Vec<Option<Option<FieldPath>>>>,
+    name_idx_paths: RefCell<Vec<Option<Option<FieldPath>>>>,
+    known_inflictors: RefCell<FxHashMap<u32, KnownInflictor>>,
     // Inactive entities can update without an event. Cache only active snapshot units.
     unit_stats: FxHashMap<u32, UnitStats>,
     kit_cache: KitFieldCache,
+    resting_kits: RestingKits,
     gamerules: GamerulesPaths,
     draft: Draft,
     radiant_data: TeamDataPaths,
@@ -2150,6 +2154,9 @@ struct Converter {
     prev_talents: FxHashMap<SlotId, (Talents, u8, bool)>,
     /// By raw entity handle, as modifiers name whoever laid them.
     caster_facts: FxHashMap<u32, CasterFacts>,
+    /// What was found out this tick of the casters that are no seat's own hero: summons, creeps,
+    /// towers and second bodies, each of which lays its modifiers on many.
+    other_casters: RefCell<FxHashMap<u32, Option<CasterFacts>>>,
     // Follows each Invoker's orbs until the numbered Scepter option it chose shows (the replay has
     // no order for it): see `upgrade_choice`.
     scepter_choices: FxHashMap<SlotId, ScepterChoiceWatch>,
@@ -2264,9 +2271,11 @@ impl Converter {
             drawn_creeps: FxHashSet::default(),
             anonymize_names: options.anonymize_names,
             layouts: FxHashMap::default(),
-            name_idx_paths: std::cell::RefCell::new(Vec::new()),
+            name_idx_paths: RefCell::default(),
+            known_inflictors: RefCell::default(),
             unit_stats: FxHashMap::default(),
             kit_cache: KitFieldCache::default(),
+            resting_kits: RestingKits::default(),
             gamerules: GamerulesPaths::default(),
             draft: Draft::default(),
             radiant_data: TeamDataPaths::default(),
@@ -2304,6 +2313,7 @@ impl Converter {
             emitted_hero_levels: FxHashMap::default(),
             prev_talents: FxHashMap::default(),
             caster_facts: FxHashMap::default(),
+            other_casters: RefCell::default(),
             scepter_choices: FxHashMap::default(),
             prev_ability_layout: FxHashMap::default(),
             kit_history: KitHistory::default(),
@@ -2506,6 +2516,8 @@ impl Converter {
                         .map_err(|e| ConvertError::Demo(e.to_string()))?;
                     for ev in ents.events() {
                         self.unit_stats.remove(&ev.index);
+                        self.known_inflictors.get_mut().remove(&ev.index);
+                        self.resting_kits.entity_changed(ev.index);
                         let Some(ent) = ents.get(ev.index) else {
                             continue;
                         };
@@ -4316,6 +4328,7 @@ impl Converter {
         self.abandoned_slots.clear();
         self.leaves.clear();
         self.kit_history = KitHistory::default();
+        self.resting_kits.clear();
         self.backpack_seen_items.clear();
         self.projectiles = ProjectileTracker::new();
         self.ground_effects = GroundEffects::default();
@@ -4540,6 +4553,7 @@ impl Converter {
         let vis = self.compute_visibility(&env, &collected, &mut built, &mut events);
         let output = self.step_combat_and_objectives(&env, collected, built, vis, events);
         self.name_idx_paths = env.name_idx_paths;
+        self.known_inflictors = env.known_inflictors;
         output
     }
 

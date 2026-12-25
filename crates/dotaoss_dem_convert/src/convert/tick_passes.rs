@@ -50,8 +50,17 @@ pub(super) struct SnapshotEnv<'a> {
     pub(super) schedule: rules::Schedule,
     pub(super) time_of_day_override: Option<TimeOfDayOverride>,
     pub(super) is_night: bool,
-    pub(super) name_idx_paths: std::cell::RefCell<Vec<Option<Option<FieldPath>>>>,
+    pub(super) name_idx_paths: RefCell<Vec<Option<Option<FieldPath>>>>,
+    /// By entity index, each until an event tells that its entity changed.
+    pub(super) known_inflictors: RefCell<FxHashMap<u32, KnownInflictor>>,
     pub(super) pid_to_slot_snap: FxHashMap<i32, SlotId>,
+}
+
+/// The ability or the item an entity is known to be.
+#[derive(Clone, Copy)]
+pub(super) struct KnownInflictor {
+    handle: Handle,
+    inflictor: Inflictor,
 }
 
 impl<'a> SnapshotEnv<'a> {
@@ -60,7 +69,23 @@ impl<'a> SnapshotEnv<'a> {
         if !handle.is_valid() {
             return None;
         }
+        let known = self.known_inflictors.borrow().get(&handle.index()).copied();
+        if let Some(known) = known.filter(|known| known.handle == handle) {
+            return Some(known.inflictor);
+        }
         let ability = self.entities.by_handle(handle)?;
+        let inflictor = self.named_inflictor(ability)?;
+        // One out of the recorder's sight may change without an event.
+        if ability.is_active() {
+            let known = KnownInflictor { handle, inflictor };
+            let mut all = self.known_inflictors.borrow_mut();
+            all.insert(handle.index(), known);
+        }
+        Some(inflictor)
+    }
+
+    /// The ability or the item an entity is, by its name.
+    fn named_inflictor(&self, ability: &Entity) -> Option<Inflictor> {
         let class_id = ability.class_id() as usize;
         let path = {
             let mut cache = self.name_idx_paths.borrow_mut();
@@ -304,6 +329,7 @@ impl Converter {
             time_of_day_override,
             is_night,
             name_idx_paths: std::mem::take(&mut self.name_idx_paths),
+            known_inflictors: std::mem::take(&mut self.known_inflictors),
             pid_to_slot_snap: self.player_id_to_slot.clone(),
         }
     }
@@ -898,6 +924,7 @@ impl Converter {
     /// talents are those of the tick before: a hero is read only as its own unit is built.
     fn observe_casters(&mut self, env: &SnapshotEnv<'_>, collected: &CollectedEntities<'_>) {
         self.caster_facts.clear();
+        self.other_casters.get_mut().clear();
         for (&handle, seat) in &collected.primary_hero_by_handle {
             let Some(hero) = env.entities.by_handle(handle) else {
                 continue;
@@ -930,21 +957,29 @@ impl Converter {
     /// What the hero behind a modifier's caster brings to its values: the caster, the one that
     /// summoned it, or the one it is a second body of.
     fn facts_of_caster(&self, entities: &Entities, caster: u32) -> Option<CasterFacts> {
-        let known = |handle: u32| self.caster_facts.get(&handle).copied();
-        known(caster).or_else(|| {
-            let body = entities.by_handle(Handle::from_raw(caster))?;
-            let layout = self.layouts.get(&body.class_id())?;
-            let ClassKind::Hero(hero) = layout.kind else {
-                let owner = owner_hero_body(&self.layouts, entities, body, layout)?;
-                return known(owner.handle().raw());
-            };
-            let player = [&layout.hero_player_id, &layout.player_owner]
-                .into_iter()
-                .find_map(|path| read_player_id(body, path.as_ref()))
-                .and_then(|player| self.player_id_to_slot.get(&player).copied());
-            let seat = seat_of_body(&self.active_seats, hero, player)?;
-            known(seat.hero_handle?.raw())
+        let known = self.caster_facts.get(&caster).copied();
+        known.or_else(|| {
+            let mut others = self.other_casters.borrow_mut();
+            *others
+                .entry(caster)
+                .or_insert_with(|| self.facts_of_another(entities, caster))
         })
+    }
+
+    fn facts_of_another(&self, entities: &Entities, caster: u32) -> Option<CasterFacts> {
+        let known = |handle: u32| self.caster_facts.get(&handle).copied();
+        let body = entities.by_handle(Handle::from_raw(caster))?;
+        let layout = self.layouts.get(&body.class_id())?;
+        let ClassKind::Hero(hero) = layout.kind else {
+            let owner = owner_hero_body(&self.layouts, entities, body, layout)?;
+            return known(owner.handle().raw());
+        };
+        let player = [&layout.hero_player_id, &layout.player_owner]
+            .into_iter()
+            .find_map(|path| read_player_id(body, path.as_ref()))
+            .and_then(|player| self.player_id_to_slot.get(&player).copied());
+        let seat = seat_of_body(&self.active_seats, hero, player)?;
+        known(seat.hero_handle?.raw())
     }
 
     /// Pass 2: classify one unit, update structure/summon indices, read its kit and modifier
@@ -1505,20 +1540,26 @@ impl Converter {
                 .and_then(|p| ent.u64(p))
                 .unwrap_or(0),
         ) {
-            let read_items = matches!(layout.kind, ClassKind::SpiritBear);
-            let ukit = read_controllable_unit_kit(
-                ent,
-                owner_opt,
-                read_items,
-                &layout.abilities,
-                &layout.items,
-                env.entities,
-                env.tables,
-                &mut self.kit_cache,
-                now_secs,
-                &pid_lookup,
-                &mut self.kit_history,
-            );
+            let ukit = self.resting_kits.get(handle).cloned().unwrap_or_else(|| {
+                let held = |path: &FieldPath| ent.handle_at(path).filter(|held| held.is_valid());
+                let held: Vec<Handle> =
+                    layout.abilities.iter().flatten().filter_map(held).collect();
+                let kit = read_controllable_unit_kit(
+                    ent,
+                    owner_opt,
+                    matches!(layout.kind, ClassKind::SpiritBear),
+                    &held,
+                    &layout.items,
+                    env.entities,
+                    env.tables,
+                    &mut self.kit_cache,
+                    now_secs,
+                    &pid_lookup,
+                    &mut self.kit_history,
+                );
+                self.resting_kits.keep(env.entities, ent, &held, &kit);
+                kit
+            });
             self.stats.items_mapped += ukit.items_mapped;
             self.stats.items_unmapped += ukit.items_unmapped;
             self.stats.abilities_mapped += ukit.abilities_mapped;
@@ -2424,8 +2465,8 @@ impl Converter {
                         let ability = env
                             .entities
                             .by_handle(Handle::from_raw(modifier.ability_handle?))?;
-                        let path = env.entities.path(ability.class_id(), "m_iLevel").ok()?;
-                        u8::try_from(read_u32(ability, Some(&path))?).ok()
+                        let level = self.kit_cache.ability_level(env.entities, ability)?;
+                        u8::try_from(level).ok()
                     })
                     .flatten();
                 let brew_stance = (name == "modifier_brewmaster_drunken_brawler_passive")
@@ -2469,8 +2510,10 @@ impl Converter {
                     caster: modifier
                         .caster_handle
                         .and_then(|caster| self.facts_of_caster(env.entities, caster)),
+                    // The handles known are those of heroes.
                     laid_by_summon: modifier
                         .caster_handle
+                        .filter(|caster| !self.caster_facts.contains_key(caster))
                         .and_then(|caster| env.entities.by_handle(Handle::from_raw(caster)))
                         .and_then(|caster| self.layouts.get(&caster.class_id()))
                         .is_some_and(|layout| !matches!(layout.kind, ClassKind::Hero(_))),
