@@ -398,3 +398,49 @@ fn ghostship_kaya_backpack_mid_flight_spell_amp() {
             394..=406,
         ));
 }
+
+#[test]
+fn x_marks_the_spot_enemy_duration_scales_with_status_resistance_and_lotus_reflects() {
+    // Live Dota 7029: Sange and Yasha (16% status resistance) shortens enemy X Marks the Spot
+    // from 3.00 s to 2.52 s, and Lotus Orb reflects X Marks onto Kunkka for 3.00 s!
+    let (mut s, [kunkka, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA)
+            .level(12)
+            .learn(Ab::X_MARKS_THE_SPOT, 4),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .item("item_sange_and_yasha")
+            .item("item_lotus_orb"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    s.hero(kunkka)
+        .cast_on(Ab::X_MARKS_THE_SPOT, foe)
+        .until_cast();
+    s.advance(200.ms());
+    // Control: both enemy and Lotus-reflected Kunkka carry X Marks the Spot at +0.2 s.
+    s.observe(foe)
+        .has_effect(Ef::X_MARKS_THE_SPOT)
+        .assert_true();
+    s.observe(kunkka)
+        .has_effect(Ef::X_MARKS_THE_SPOT)
+        .assert_true();
+
+    // At +2.75 s total (past 2.52 s SR-shortened enemy duration, before 3.00 s reflected duration):
+    // foe's mark has already expired while Kunkka's reflected mark is still active!
+    s.advance(2.55.s());
+    s.observe(foe)
+        .has_effect(Ef::X_MARKS_THE_SPOT)
+        .assert_false();
+    s.observe(kunkka)
+        .has_effect(Ef::X_MARKS_THE_SPOT)
+        .assert_true();
+
+    // Control 2: by +3.3 s total, Kunkka's reflected mark has expired too.
+    s.advance(600.ms());
+    s.observe(kunkka)
+        .has_effect(Ef::X_MARKS_THE_SPOT)
+        .assert_false();
+}

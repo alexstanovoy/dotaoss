@@ -5,6 +5,7 @@
 //! VScript (`DOTAOSS_EXPORT_VSCRIPT`) and cross-verifies against live Dota 7029.
 
 mod amphibian_rhapsody;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod lick_stomp_croak;
 mod stats_encore;

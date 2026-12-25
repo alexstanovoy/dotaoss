@@ -833,3 +833,189 @@ fn soulbind_takes_the_speed_of_two_who_pull_apart_at_the_end_of_the_leash() {
         fx(0)..=fx(1),
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: basic-dispelling Ink Swell early drops the buff silently without detonating: \
+            live Dota 7029 immediately explodes on Nullifier dispel (stunned=true, 157 burst \
+            damage), dotaoss leaves stunned=false with 11 tendril damage"]
+fn ink_swell_explodes_and_stuns_when_basic_dispelled_early() {
+    // Live Dota 7029: basic-dispelling Ink Swell early immediately detonates it (dealing accumulated
+    // burst damage and stunning nearby enemies).
+    let (mut s, [grim, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(10)
+            .learn(Ab::INK_SWELL, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .east(200)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .item("item_nullifier")
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    let m_pre = s.checkpoint();
+    s.hero(grim)
+        .cast_on(Ab::INK_SWELL, ally)
+        .until_effect(ally, Ef::INK_SWELL_BUFF);
+    s.advance(1.3.s());
+    // Control: tendrils have damaged foe, and foe is not yet stunned.
+    s.observe_damage_since(m_pre, foe)
+        .by_ability(Ab::INK_SWELL)
+        .assert_in(Interval::data(
+            "Control: ~6 tendril ticks before dispel",
+            50..=85,
+        ));
+    s.observe(foe).stunned.assert_false();
+
+    // Enemy basic-dispels Ink Swell from ally early via Nullifier -> immediate explosion stuns foe!
+    let m_disp = s.checkpoint();
+    s.hero(foe).use_item_on("item_nullifier", ally).until_cast();
+    s.advance(250.ms());
+    s.observe(ally)
+        .has_effect(Ef::INK_SWELL_BUFF)
+        .assert_false();
+    s.observe(foe).stunned.assert_true();
+    s.observe_damage_since(m_disp, foe)
+        .by_ability(Ab::INK_SWELL)
+        .assert_in(Interval::data(
+            "Early-dispel Ink Swell explosion burst",
+            70..=165,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: killing the secondary Soulbind target tears down Soulbind on the surviving \
+            primary: live Dota 7029 keeps modifier_grimstroke_soul_chain=true on primary after \
+            secondary dies, dotaoss drops it to false"]
+fn soulbind_primary_keeps_its_debuff_when_secondary_dies() {
+    // Live Dota 7029: when the secondary Soulbind target dies with no third hero in latch range,
+    // the surviving primary keeps `modifier_grimstroke_soul_chain` for its remaining duration.
+    let (mut s, [grim, primary, secondary]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(18)
+            .learn(Ab::SOULBIND, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(500).held().no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    s.hero(grim)
+        .cast_on(Ab::SOULBIND, primary)
+        .until_effect(secondary, Ef::SOULBIND);
+    // Control: both primary and secondary are soulbound.
+    s.observe(primary).has_effect(Ef::SOULBIND).assert_true();
+    s.observe(secondary).has_effect(Ef::SOULBIND).assert_true();
+
+    // Kill secondary -> primary keeps Soulbind!
+    s.hero(grim)
+        .hit(secondary, 5000, dotaoss_proto::DamageKind::Pure);
+    s.advance(200.ms());
+    s.observe(secondary).alive.assert_false();
+    s.observe(primary).has_effect(Ef::SOULBIND).assert_true();
+}
+
+#[test]
+fn soulbind_l15_talent_amplifies_aoe_stroke_of_fate() {
+    // L15R talent (`+25% Soulbind Spell Damage`): live Dota 7029 amplifies even non-duplicated
+    // AoE spells (Stroke of Fate) on a soulbound target by +25% (190 -> 238).
+    let (mut s, [grim, foe_a, foe_b]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(18)
+            .learn(Ab::STROKE_OF_FATE, 4)
+            .learn(Ab::SOULBIND, 3)
+            .talent(TalentSlot::of::<3>()) // L15R +25% Soulbind Spell Damage
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .offset(350, 400)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // Control: unbound Stroke of Fate R4 (260 raw * 0.73 = 190 on L1 Pudge).
+    let m0 = s.checkpoint();
+    s.hero(grim)
+        .cast_on(Ab::STROKE_OF_FATE, arena_east(350))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(m0, foe_a)
+        .by_ability(Ab::STROKE_OF_FATE)
+        .assert_in(Interval::data(
+            "Control: unbound Stroke R4 on Pudge (~190)",
+            186..=194,
+        ));
+
+    // Bind foe_a to foe_b, refresh, cast Stroke of Fate R4 ONLY hitting foe_a -> amplified +25% (238)!
+    s.hero(grim).refresh_hero(true, true);
+    s.hero(grim)
+        .cast_on(Ab::SOULBIND, foe_a)
+        .until_effect(foe_b, Ef::SOULBIND);
+    let m1 = s.checkpoint();
+    s.hero(grim)
+        .cast_on(Ab::STROKE_OF_FATE, arena_east(350))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(m1, foe_a)
+        .by_ability(Ab::STROKE_OF_FATE)
+        .assert_in(Interval::data(
+            "Stroke of Fate on Soulbound foe with L15R (+25% = 238)",
+            234..=242,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Ink Swell explosion lays its stun before queued burst damage so Aeon Disk \
+            strong-dispels the stun: live Dota 7029 deals burst damage first and leaves the \
+            target stunned=true under Aeon Disk, dotaoss leaves stunned=false"]
+fn ink_swell_explosion_stuns_the_enemy_whose_aeon_disk_it_sets_off() {
+    // Live Dota 7029: Ink Swell burst damage sets off Aeon Disk (strong dispel) BEFORE the stun
+    // is applied, so the target stays stunned while Aeon Disk is active.
+    let (mut s, [grim, foe]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(10)
+            .learn(Ab::INK_SWELL, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(200)
+            .level(20)
+            .item("item_aeon_disk")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(6.5.s());
+    s.set_hp(foe, 1760);
+    s.hero(grim)
+        .cast_on(Ab::INK_SWELL, grim)
+        .until_effect(grim, Ef::INK_SWELL_BUFF);
+    s.advance(3.2.s());
+    // Control: Aeon Disk procced from the explosion.
+    s.observe(foe).has_effect(Ef::AEON_DISK_BUFF).assert_true();
+    // Stun applied after Aeon Disk strong dispel.
+    s.observe(foe).stunned.assert_true();
+}

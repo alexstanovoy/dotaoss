@@ -527,3 +527,66 @@ fn elder_titan_astral_spirit_return_does_not_cancel_tp_scroll() {
     s.observe(et).pos.assert_outside(start_pos, fx(2000));
     let _ = foe;
 }
+
+#[test]
+#[ignore = "pv3 RED: Aghanim's Scepter Astral Spirit return omits Basic Dispel on Elder Titan (live act Crystal Nova removed=false; dotaoss remains true)"]
+fn elder_titan_astral_spirit_scepter_return_basic_dispels_owner() {
+    // Live Dota 7029: when Astral Spirit returns to Elder Titan with Aghanim's Scepter after
+    // passing through an enemy hero, it applies a Basic Dispel (removing Crystal Nova slow).
+    let (mut s, [et, cm]) = TestServer::arena([
+        Seat::rad(HeroId::ELDER_TITAN)
+            .level(18)
+            .learn(Ab::ANCESTRAL_SPIRIT, 4)
+            .scepter(),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .east(350)
+            .level(10)
+            .learn(Ab::CRYSTAL_NOVA, 4),
+    ])
+    .passive()
+    .build();
+
+    s.hero(et)
+        .cast_on(Ab::ANCESTRAL_SPIRIT, arena_east(350))
+        .until_cast();
+    s.hero(cm)
+        .cast_on(Ab::CRYSTAL_NOVA, arena_east(0))
+        .until_effect(et, Ef::CRYSTAL_NOVA);
+    // Positive control: ET is slowed by Crystal Nova right before Spirit returns.
+    s.observe(et).has_effect(Ef::CRYSTAL_NOVA).assert_true();
+
+    s.hero(et)
+        .cast(Ab::RETURN_SPIRIT)
+        .until_effect(et, Ef::ANCESTRAL_SPIRIT_BUFF);
+    // Positive control: Scepter Debuff Immunity was granted from passing through enemy hero.
+    s.observe(et).debuff_immune.assert_true();
+    // Basic Dispel on Scepter return immediately clears Crystal Nova.
+    s.observe(et).has_effect(Ef::CRYSTAL_NOVA).assert_false();
+}
+
+#[test]
+fn elder_titan_return_spirit_preserves_shadow_blade_invisibility() {
+    // Live Dota 7029: commanding Return Spirit while invisible under Shadow Blade does not break
+    // Elder Titan's invisibility.
+    let (mut s, [et, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ELDER_TITAN)
+            .level(18)
+            .learn(Ab::ANCESTRAL_SPIRIT, 4)
+            .item("item_invis_sword"),
+        Seat::dire(HeroId::AXE).east(500),
+    ])
+    .passive()
+    .build();
+
+    s.hero(et)
+        .cast_on(Ab::ANCESTRAL_SPIRIT, arena_east(500))
+        .until_cast();
+    s.hero(et).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(et).invisible.assert_true();
+
+    s.hero(et)
+        .cast(Ab::RETURN_SPIRIT)
+        .until_effect(et, Ef::ANCESTRAL_SPIRIT_BUFF);
+    s.observe(et).invisible.assert_true();
+}

@@ -346,3 +346,89 @@ fn blade_fury_scepter_manual_attack_starts_without_an_attack_period_delay() {
             284..=316,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Aghanim's Scepter Blade Fury does not attack nearby enemies while Juggernaut is moving (live act 99 attack damage while moving past target; dotaoss 0)"]
+fn blade_fury_scepter_attacks_while_moving_at_75_pct_damage() {
+    // Live Dota 7029: Aghanim's Scepter allows Juggernaut to attack nearby enemies during Blade
+    // Fury even while moving, dealing 75% attack damage.
+    let (mut s, [j, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JUGGERNAUT)
+            .level(25)
+            .learn(Ab::BLADE_FURY, 4)
+            .scepter()
+            .item("item_moon_shard")
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .offset(120, 60)
+            .level(25)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+    s.hero(j).break_passives(10.s());
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(j).cast(Ab::BLADE_FURY).until_cast();
+    // Issue a single continuous move past Axe so Juggernaut stays moving through melee range.
+    s.hero(j).move_to(arena_offset(320, 0));
+    s.advance(1.s());
+    // Positive control: Juggernaut actually moved and dealt Blade Fury spin damage.
+    s.observe(j).pos.assert_outside(ARENA_WEST, fx(200));
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::BLADE_FURY)
+        .assert_in(Interval::data(
+            "Blade Fury spin ticks hit while moving",
+            90..=200,
+        ));
+    // Scepter Blade Fury lands attacks even while moving (~1..3 hits of ~75..110 dmg).
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Scepter Blade Fury attacks enemy while moving",
+            75..=300,
+        ));
+}
+
+#[test]
+fn blade_fury_scepter_reduces_diffusal_item_potency_to_75_pct() {
+    // Live Dota 7029: Scepter Blade Fury attacks deal 75% damage AND 75% Item Potency — e.g.,
+    // Diffusal Blade burns 30 mana per attack during Blade Fury instead of the normal 40 mana.
+    let (mut s, [j, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JUGGERNAUT)
+            .level(20)
+            .learn(Ab::BLADE_FURY, 4)
+            .scepter()
+            .item("item_diffusal_blade")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(120)
+            .level(20)
+            .items([ItemId::HEART, item("item_energy_booster")])
+            .passive(),
+    ])
+    .build();
+    s.hero(j).break_passives(15.s());
+    s.advance(100.ms());
+
+    // Positive control: one normal attack outside Blade Fury burns 40 mana from Diffusal Blade (600 -> ~560).
+    s.hero(foe).set_vitals(None, Some(600));
+    s.hero(j).attack(foe).until_hit_on(foe);
+    s.hero(j).hold();
+    s.observe(foe).mana.assert_in(Interval::data(
+        "normal Diffusal Blade burns 40 mana (600 -> ~561)",
+        559..=564,
+    ));
+
+    // During Scepter Blade Fury, one attack burns 75% of 40 = 30 mana (600 -> ~571).
+    s.hero(foe).set_vitals(None, Some(600));
+    s.hero(j).cast(Ab::BLADE_FURY).until_cast();
+    s.hero(j).attack(foe).until_hit_on(foe);
+    s.hero(j).hold();
+    s.observe(foe).mana.assert_in(Interval::data(
+        "Scepter Blade Fury Diffusal Blade burns 75% = 30 mana (600 -> ~571)",
+        569..=574,
+    ));
+}

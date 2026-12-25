@@ -305,3 +305,91 @@ fn rocket_barrage_silenced_cast_rejected() {
     s.observe(g).silenced.assert_true();
     s.hero(g).try_cast(Ab::ROCKET_BARRAGE).expect_any_rejected();
 }
+
+#[test]
+fn rocket_barrage_stops_firing_while_banished_by_astral_imprisonment() {
+    // Positive control: active Rocket Barrage damages enemy Axe at 250u.
+    // Failing contract: when allied Outworld Destroyer banishes Gyrocopter with Astral
+    // Imprisonment, live Dota 7029 stops firing Rocket Barrage rockets while hidden/invulnerable
+    // (0 damage during banish), while dotaoss keeps firing every 0.1s.
+    let (mut s, [gyro, od, axe]) = TestServer::arena([
+        Seat::rad(HeroId::GYROCOPTER)
+            .level(7)
+            .learn(Ab::ROCKET_BARRAGE, 4),
+        Seat::rad(HeroId::OBSIDIAN_DESTROYER)
+            .east(-150)
+            .level(7)
+            .learn(Ab::ASTRAL_IMPRISONMENT, 4),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let m0 = s.checkpoint();
+    s.hero(gyro).cast(Ab::ROCKET_BARRAGE).until_cast();
+    s.advance(250.ms());
+    // Control: Rocket Barrage hits Axe before banish.
+    s.observe_damage_since(m0, axe)
+        .by_ability(Ab::ROCKET_BARRAGE)
+        .assert_in(Interval::data(
+            "Control: 2..3 rockets before Astral",
+            35..=65,
+        ));
+
+    s.hero(od)
+        .cast_on(Ab::ASTRAL_IMPRISONMENT, gyro)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(gyro).invulnerable.assert_true();
+    let m_banish = s.checkpoint();
+    s.advance(1.0.s());
+    s.observe_damage_since(m_banish, axe)
+        .by_ability(Ab::ROCKET_BARRAGE)
+        .assert_eq(0);
+}
+
+#[test]
+fn rocket_barrage_continues_firing_while_cycloned_by_wind_waker() {
+    // Verified live on Dota 7.42a build 7029: unlike Astral Imprisonment (banished/hidden),
+    // self-Cyclone via Wind Waker leaves Gyrocopter on the map and Rocket Barrage continues
+    // firing through the cyclone (10 rockets = 190 post-MR over 1.0s in both engines).
+    let (mut s, [gyro, axe]) = TestServer::arena([
+        Seat::rad(HeroId::GYROCOPTER)
+            .level(7)
+            .learn(Ab::ROCKET_BARRAGE, 4)
+            .item("item_wind_waker"),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let m0 = s.checkpoint();
+    s.hero(gyro).cast(Ab::ROCKET_BARRAGE).until_cast();
+    s.advance(250.ms());
+    s.observe_damage_since(m0, axe)
+        .by_ability(Ab::ROCKET_BARRAGE)
+        .assert_in(Interval::data(
+            "Control: 2..3 rockets before Cyclone",
+            35..=65,
+        ));
+
+    s.hero(gyro)
+        .use_item_on("item_wind_waker", gyro)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(gyro).invulnerable.assert_true();
+    let m_cyc = s.checkpoint();
+    s.advance(1.0.s());
+    s.observe_damage_since(m_cyc, axe)
+        .by_ability(Ab::ROCKET_BARRAGE)
+        .assert_in(Interval::data(
+            "Rocket Barrage continues firing during Wind Waker Cyclone (10 rockets = 190 post-MR)",
+            170..=210,
+        ));
+}

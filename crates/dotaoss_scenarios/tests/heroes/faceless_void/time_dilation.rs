@@ -319,3 +319,63 @@ fn time_dilations_shard_buff_keeps_its_speed_to_the_end() {
         .assert_true();
     s.observe(void).move_speed.assert_eq(fx(336));
 }
+
+#[test]
+#[ignore = "pv3 RED: Shard Time Dilation self-buff counts hit enemy lane creeps instead of heroes only: live selfbuff=false ms=300, dotaoss selfbuff=true ms=408"]
+fn time_dilation_shard_self_buff_ignores_enemy_lane_creeps() {
+    // Live Dota 7029: Shard Time Dilation slows enemy lane creeps (`TIME_DILATION_SLOW`) but
+    // grants Faceless Void NO `TIME_DILATION_SELFBUFF` haste from creeps (MS stays 300).
+    // Control: hitting an enemy hero grants `TIME_DILATION_SELFBUFF` and hastes Void.
+    let (mut s, [fv, foe]) = TestServer::arena([
+        Seat::rad(HeroId::FACELESS_VOID)
+            .level(20)
+            .learn(Ab::TIME_DILATION, 4)
+            .shard(),
+        Seat::dire(HeroId::AXE).east(300),
+    ])
+    .passive()
+    .build();
+
+    // Control: hitting an enemy hero grants the Shard self-buff in both engines.
+    s.hero(fv)
+        .cast(Ab::TIME_DILATION)
+        .until_effect(foe, Ef::TIME_DILATION_SLOW);
+    s.observe(fv)
+        .has_effect(Ef::TIME_DILATION_SELFBUFF)
+        .assert_true();
+    s.observe(fv).move_speed.assert_eq(fx(336));
+
+    // Move enemy hero far outside Time Dilation radius (700u), clear buff, spawn 3 enemy lane creeps nearby.
+    s.hero(foe).at(arena_east(2000)).hold();
+    s.advance(9.5.s());
+    s.hero(fv).refresh_hero(true, true);
+    s.observe(fv)
+        .has_effect(Ef::TIME_DILATION_SELFBUFF)
+        .assert_false();
+    let c1 = s.spawn_demo_melee_creep(fv, dotaoss_proto::Team::Dire, arena_east(150));
+    let c2 = s.spawn_demo_melee_creep(
+        fv,
+        dotaoss_proto::Team::Dire,
+        dotaoss_testkit::arena_offset(150, 80),
+    );
+    let c3 = s.spawn_demo_melee_creep(
+        fv,
+        dotaoss_proto::Team::Dire,
+        dotaoss_testkit::arena_offset(150, -80),
+    );
+    for c in [c1, c2, c3] {
+        s.unit(c).hold();
+    }
+    s.advance(100.ms());
+
+    s.hero(fv)
+        .cast(Ab::TIME_DILATION)
+        .until_effect(c1, Ef::TIME_DILATION_SLOW);
+    s.observe(c1)
+        .has_effect(Ef::TIME_DILATION_SLOW)
+        .assert_true();
+    s.observe(fv)
+        .has_effect(Ef::TIME_DILATION_SELFBUFF)
+        .assert_false();
+    s.observe(fv).move_speed.assert_eq(fx(300));
+}

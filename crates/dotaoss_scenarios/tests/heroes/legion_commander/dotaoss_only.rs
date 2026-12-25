@@ -103,3 +103,38 @@ fn outfight_them_is_told_as_one_row_that_counts_its_spells() {
     let counted = |spells| vec![(Some(spells), Some(6.s()))];
     assert_eq!([after_one, after_two], [counted(1), counted(2)]);
 }
+
+#[test]
+#[ignore = "pv3 RED: Press the Attack AbilityView cast_range omits Aether Lens bonus (live 7029 GetEffectiveCastRange 900, dotaoss Some(700))"]
+fn press_the_attack_reach_includes_an_aether_lens() {
+    let (mut s, [legion]) = TestServer::arena([Seat::rad(HeroId::LEGION_COMMANDER)
+        .level(7)
+        .learn(Ab::PRESS_THE_ATTACK, 1)])
+    .build();
+    let reach = |s: &TestServer| s.view(legion).ability(Ab::PRESS_THE_ATTACK).range;
+    assert_eq!(reach(&s), Some(700));
+    s.hero(legion).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(reach(&s), Some(900));
+}
+
+#[test]
+fn legion_commander_ability_bar_hides_outfight_them() {
+    let (s, [legion]) = TestServer::arena([Seat::rad(HeroId::LEGION_COMMANDER).level(1)]).build();
+    let bar: Vec<Ab> = s
+        .view(legion)
+        .abilities
+        .iter()
+        .filter(|a| a.visible)
+        .map(|a| a.id)
+        .collect();
+    assert_eq!(
+        bar,
+        [
+            Ab::OVERWHELMING_ODDS,
+            Ab::PRESS_THE_ATTACK,
+            Ab::MOMENT_OF_COURAGE,
+            Ab::DUEL,
+        ]
+    );
+}

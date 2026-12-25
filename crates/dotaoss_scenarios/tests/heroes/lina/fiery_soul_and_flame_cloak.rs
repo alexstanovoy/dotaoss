@@ -266,3 +266,39 @@ fn lina_scepter_flame_cloak_immediate_does_not_cancel_tp_scroll() {
             24800.ms()..=25000.ms(),
         ));
 }
+
+/// Live Dota 7029: Break stops Lina from gaining new Fiery Soul stacks, while already-accumulated
+/// stacks keep their full movement speed and attack speed while Broken.
+#[test]
+#[ignore = "pv3 RED: Fiery Soul uses BreakPolicy::SuppressEffect, stripping existing stacks under Break instead of only blocking new stacks (live act 297.25 MS; dotaoss SOFT 290)"]
+fn lina_fiery_soul_existing_stacks_persist_under_break() {
+    let (mut s, [lina, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(18)
+            .skills(&[(Ab::DRAGON_SLAVE, 4), (Ab::FIERY_SOUL, 4)]),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(10)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control: bare MS is 290; hitting Lion with Dragon Slave grants 1 Fiery Soul stack (+2.5% -> 297.25).
+    s.observe(lina).move_speed.assert_eq(fx(290));
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(350))
+        .until_cast();
+    s.advance(600.ms());
+    s.observe(lina)
+        .move_speed
+        .assert_eq(dotaoss_proto::Fixed::from_ratio(29725, 100));
+
+    // Break Lina: existing Fiery Soul stack keeps its 297.25 MS while Broken!
+    s.hero(lina).break_passives(4.s());
+    s.advance(150.ms());
+    s.observe(lina).broken.assert_true();
+    s.observe(lina)
+        .move_speed
+        .assert_eq(dotaoss_proto::Fixed::from_ratio(29725, 100));
+}

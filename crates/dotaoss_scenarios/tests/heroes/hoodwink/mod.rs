@@ -1908,3 +1908,170 @@ fn hoodwink_bushwhack_deals_its_damage_in_equal_beats() {
             263..=267,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: unit-targeted Hunter's Boomerang bypasses Linken's Sphere and Lotus Orb (live act item_sphere cd=12.90s, dmg=0, reflected dmg=158; dotaoss SOFT cd=0.0s, dmg=160, reflected=0)"]
+fn hoodwink_hunters_boomerang_unit_target_triggers_linkens_and_lotus() {
+    let (mut s, [hood, lina]) = duel(
+        me().level(12).shard(),
+        lina_at(500).items(["item_sphere", "item_lotus_orb", "item_heart"]),
+    );
+    s.advance(100.ms());
+
+    // 1. Unit-targeted Hunter's Boomerang on enemy with Linken's Sphere triggers Linken's!
+    let m_lk = s.checkpoint();
+    s.hero(hood)
+        .cast_on(Ab::HOODWINK_HUNTERS_BOOMERANG, lina)
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe(lina)
+        .item("item_sphere")
+        .cooldown
+        .assert_in(Interval::data(
+            "Linken's Sphere triggered by Boomerang",
+            8.s()..=14.s(),
+        ));
+    s.observe_damage_since(m_lk, lina)
+        .by_ability(Ab::HOODWINK_HUNTERS_BOOMERANG)
+        .assert_eq(0);
+
+    // 2. Unit-targeted Hunter's Boomerang on enemy with Lotus Orb reflects back onto Hoodwink!
+    s.hero(hood).refresh_hero(true, true);
+    s.hero(lina)
+        .use_item_on("item_lotus_orb", lina)
+        .until_cast();
+    let m_lot = s.checkpoint();
+    s.hero(hood)
+        .cast_on(Ab::HOODWINK_HUNTERS_BOOMERANG, lina)
+        .until_cast();
+    s.advance(2.0.s());
+    s.observe_damage_since(m_lot, hood)
+        .by_ability(Ab::HOODWINK_HUNTERS_BOOMERANG)
+        .assert_in(Interval::data(
+            "Lotus-reflected Boomerang hits Hoodwink (~145)",
+            135..=170,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Acorn Shot evaded by Windrun still applies its slow debuff (live act modifier_hoodwink_acorn_shot_slow=false; dotaoss SOFT true)"]
+fn hoodwink_acorn_shot_evaded_by_windrun_does_not_apply_slow() {
+    let (mut s, [hood, wr]) = duel(
+        me().level(12).learn(Ab::HOODWINK_ACORN_SHOT, 4),
+        Seat::dire(Hero::WINDRUNNER)
+            .east(400)
+            .level(7)
+            .learn(Ab::WINDRUN, 4)
+            .item(Item::HEART),
+    );
+    s.advance(100.ms());
+
+    // Positive control: un-evaded Acorn Shot slows Windranger.
+    s.hero(hood)
+        .cast_on(Ab::HOODWINK_ACORN_SHOT, wr)
+        .until_effect(wr, Ef::HOODWINK_ACORN_SHOT_SLOW);
+    s.observe(wr)
+        .has_effect(Ef::HOODWINK_ACORN_SHOT_SLOW)
+        .assert_true();
+
+    // Wait for slow to expire, pop Windrun (100% evasion), cast Acorn Shot again -> misses!
+    s.advance(1.0.s());
+    s.hero(hood).refresh_hero(true, true);
+    s.hero(wr).cast(Ab::WINDRUN).until_cast();
+    let m = s.checkpoint();
+    s.hero(hood)
+        .cast_on(Ab::HOODWINK_ACORN_SHOT, wr)
+        .until_cast();
+    s.advance(450.ms());
+    s.observe_damage_since(m, wr).assert_eq(0);
+    s.observe(wr)
+        .has_effect(Ef::HOODWINK_ACORN_SHOT_SLOW)
+        .assert_false();
+}
+
+#[test]
+fn hoodwink_mistwoods_wayfarer_vs_bloodthorn_true_strike() {
+    // Control: Hoodwink next to an Acorn tree redirects ~40% of normal attacks from Lina.
+    // Test: with Bloodthorn Soul Rend (100% True Strike) on Hoodwink, does Mistwoods Wayfarer
+    // still redirect attacks or does True Strike bypass it?
+    let (mut s, [hood, attacker]) = duel(
+        me().level(30).learn(Ab::HOODWINK_ACORN_SHOT, 4).items([
+            Item::HEART,
+            Item::HEART,
+            Item::HEART,
+            Item::HEART,
+        ]),
+        Seat::dire(Hero::SNIPER).east(350).level(1).items([
+            "item_bloodthorn",
+            "item_moon_shard",
+            "item_moon_shard",
+            "item_moon_shard",
+        ]),
+    );
+    s.hero(hood)
+        .cast_on(Ab::HOODWINK_ACORN_SHOT, arena_east(-80))
+        .until_cast();
+    s.advance(400.ms());
+
+    // Apply Bloodthorn Soul Rend (5s True Strike) and attack for 4.5s (~18 attacks).
+    s.hero(attacker)
+        .use_item_on("item_bloodthorn", hood)
+        .until_cast();
+    let m = s.checkpoint();
+    s.hero(attacker).attack(hood);
+    s.advance(4.2.s());
+    s.hero(attacker).hold();
+    s.observe_damage_since(m, hood)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Bloodthorn True Strike attacks vs Mistwoods Wayfarer",
+            100..=3000,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Sharpshooter recoil moves Hoodwink while leashed by Slark Pounce (live act pos_dist=0; dotaoss SOFT pos_dist=311)"]
+fn hoodwink_sharpshooter_recoil_blocked_by_leash() {
+    let (mut s, [hood, slark]) = duel(
+        me().level(18).learn(Ab::HOODWINK_SHARPSHOOTER, 3),
+        Seat::dire(Hero::SLARK)
+            .offset(120, 400)
+            .level(7)
+            .learn(Ab::POUNCE, 4)
+            .item(Item::HEART),
+    );
+    s.advance(100.ms());
+
+    // Control: unleashed Sharpshooter recoils 350u west of ARENA_WEST.
+    s.hero(hood)
+        .cast_on(Ab::HOODWINK_SHARPSHOOTER, arena_east(600))
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(hood).cast(Ab::HOODWINK_SHARPSHOOTER_RELEASE);
+    s.advance(600.ms());
+    s.observe(hood).pos.assert_within(
+        arena_east(-350),
+        Interval::data(
+            "Control: unleashed Sharpshooter recoils 350u west",
+            fx(0)..=fx(40),
+        ),
+    );
+
+    // Test: under Slark Pounce Leash, firing Sharpshooter does not recoil out of ARENA_WEST.
+    s.hero(hood).at(ARENA_WEST).stop().refresh_hero(true, true);
+    s.hero(slark).at(arena_east(120)).face_toward(ARENA_WEST);
+    s.advance(150.ms());
+    s.hero(slark)
+        .cast(Ab::POUNCE)
+        .until_effect(hood, Ef::POUNCE_LEASH);
+    s.hero(hood)
+        .cast_on(Ab::HOODWINK_SHARPSHOOTER, arena_east(600))
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(hood).cast(Ab::HOODWINK_SHARPSHOOTER_RELEASE);
+    s.advance(600.ms());
+    s.observe(hood).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("Leashed Sharpshooter does not recoil", fx(0)..=fx(80)),
+    );
+}

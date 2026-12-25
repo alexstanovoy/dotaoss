@@ -572,3 +572,112 @@ fn spirit_bear_fetch_kaya_spell_amp_applies_to_bear() {
         .by_ability(Ab::SPIRIT_BEAR_FETCH)
         .assert_in(Interval::data("Tick 1 Fetch with Kaya = 63..64", 62..=65));
 }
+
+/// Live Dota 7.42a (`build 7029`): Spirit Bear (`ConsideredHero = 1`, melee) receives melee hero
+/// innate damage block (50% chance to block 16 physical attack damage). Over 32 hits from L1 Lion
+/// (`48..54`, avg `51`) with Moon Shard + Hyperstone (`333` AS) vs L1 Bear (`-1` armor, mult
+/// `1.0566`): unblocked 32 hits = `~1724` dmg (`dotaoss` = `1720`); with 50% 16-block (16.9 saved
+/// per proc, `n=32, p=0.5, sigma=2.83 -> 6..26 blocks`), expected `~1454` dmg (`1260..=1620`).
+#[test]
+#[ignore = "pv3 RED: Spirit Bear lacks innate melee hero 50% 16-damage block: 32 hits from L1 Lion (Moon Shard+Hyperstone) deal 1440/1469 live 7029 (2/2 runs, control armor -1, max_hp 1500), dotaoss 1720"]
+fn spirit_bear_has_innate_melee_damage_block() {
+    let (mut s, [druid, attacker]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID).level(1).passive(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .items(["item_moon_shard", "item_hyperstone"])
+            .passive(),
+    ])
+    .build();
+
+    let bear = summon_bear_bound(&mut s, druid);
+    s.unit(bear).at(arena_east(150)).hold();
+    s.hero(druid).at(arena_east(-400)).hold();
+    s.advance(100.ms());
+
+    // Control: Bear's L1 base armor is -1.0 and max HP is 1500 in both engines.
+    s.observe(bear).armor.assert_eq(fx(-1));
+    s.observe(bear).max_hp.assert_eq(1500);
+
+    let m1 = s.checkpoint();
+    s.hero(attacker).attack(bear).until_hit_on(bear);
+    s.advance(7.8.s());
+    s.unit(bear).set_pools(100, 100);
+    s.advance(8.0.s());
+    s.hero(attacker).stop();
+    s.advance(400.ms());
+    s.observe_damage_since(m1, bear)
+        .by_attack()
+        .assert_in(Interval::data(
+            "32 hits vs Spirit Bear with 50% innate 16-block (n=32, p=0.5 -> 1260..=1620 vs unblocked ~1724)",
+            1260..=1620,
+        ));
+}
+
+/// Live Dota 7.42a (`build 7029`): Lone Druid in True Form counts as a melee hero, so Manta
+/// illusions spawned during True Form deal melee illusion damage (33%) rather than ranged (25%).
+#[test]
+fn true_form_lone_druid_manta_illusions_deal_melee_share() {
+    let (mut s, [ld, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID)
+            .level(18)
+            .learn(Ab::LONE_DRUID_TRUE_FORM, 3)
+            .items(["item_manta", "item_heart"])
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .east(160)
+            .items(["item_heart"; 2])
+            .passive(),
+    ])
+    .build();
+
+    // Control: ranged human Lone Druid Manta illusion deals 25% of white attack damage.
+    s.hero(ld).use_item("item_manta").until_cast();
+    s.advance(200.ms());
+    let ranged_ill = s.illusion(ld, 0);
+    let ranged_ill1 = s.illusion(ld, 1);
+    // Kill the second illusion and move Lone Druid clear so no hull overlaps the teleport spot.
+    s.hero(foe)
+        .hit(ranged_ill1, 10_000, dotaoss_proto::DamageKind::Pure);
+    s.hero(ld).at(arena_east(1000)).hold();
+    s.unit(ranged_ill).at(arena_east(-200)).stop();
+    s.advance(100.ms());
+    let m0 = s.checkpoint();
+    s.unit(ranged_ill).attack(foe).until_hit_on(foe);
+    s.unit(ranged_ill).stop();
+    s.advance(300.ms());
+    // Human L18 LD + Manta (+26 AGI) + Heart (+35 STR): white dmg ~112 * 0.25 * 0.826 = ~25.
+    s.observe_damage_since(m0, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Ranged LD Manta illusion single hit (25%)",
+            22..=28,
+        ));
+
+    // Probe: True Form Lone Druid Manta illusion deals 33% melee share.
+    s.hero(foe)
+        .hit(ranged_ill, 10_000, dotaoss_proto::DamageKind::Pure);
+    s.hero(ld).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(ld).cast(Ab::LONE_DRUID_TRUE_FORM).until_cast();
+    s.advance(2.3.s());
+    s.hero(ld).use_item("item_manta").until_cast();
+    s.advance(200.ms());
+    let melee_ill = s.illusion(ld, 0);
+    let melee_ill1 = s.illusion(ld, 1);
+    s.hero(foe)
+        .hit(melee_ill1, 10_000, dotaoss_proto::DamageKind::Pure);
+    s.hero(ld).at(arena_east(1000)).hold();
+    s.unit(melee_ill).at(arena_east(50)).stop();
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
+    s.unit(melee_ill).attack(foe).until_hit_on(foe);
+    s.unit(melee_ill).stop();
+    s.advance(300.ms());
+    // Melee 33% share on same white dmg (~112 * 0.33 * 0.826 = ~33).
+    s.observe_damage_since(m1, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "True Form LD Manta illusion single hit (33%)",
+            30..=37,
+        ));
+}

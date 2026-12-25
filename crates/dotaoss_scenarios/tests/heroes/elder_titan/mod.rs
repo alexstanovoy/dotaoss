@@ -5,6 +5,7 @@
 //! VScript (`DOTAOSS_EXPORT_VSCRIPT`) and cross-verifies against live Dota 7029.
 
 mod astral_spirit;
+mod dotaoss_only;
 mod earth_splitter;
 mod echo_stomp;
 mod legacy_non_vscript;

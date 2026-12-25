@@ -662,3 +662,50 @@ fn echo_slash_stops_in_clear_space_before_a_foe() {
         Interval::data("before Lion", fx(0)..=fx(2)),
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Raptor Dance slashes can miss through Windrun 100% evasion (live: 732 dmg; dotaoss: 0 dmg)"]
+fn raptor_dance_slashes_hit_through_windrun_evasion() {
+    // Live Dota 7029: Raptor Dance slashes deal Pure damage (`kez_raptor_dance`) directly and
+    // cannot miss through Windranger's 100% Windrun evasion.
+    let (mut s, [kez, wr]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(20)
+            .skills(&[(Ab::RAPTOR_DANCE, 3)])
+            .item(ItemId::RAPIER),
+        Seat::dire(HeroId::WINDRUNNER)
+            .level(7)
+            .east(150)
+            .learn(Ab::WINDRUN, 4)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+
+    // Control: Raptor Dance hits Windranger when Windrun is NOT active.
+    let m_ctrl = s.checkpoint();
+    s.hero(kez).cast(Ab::RAPTOR_DANCE).until_cast();
+    s.advance(1.8.s());
+    s.observe_damage_since(m_ctrl, wr)
+        .by_ability(Ab::RAPTOR_DANCE)
+        .assert_in(Interval::data(
+            "Control: Raptor Dance without Windrun",
+            550..=750,
+        ));
+
+    // Activate 100% evasion Windrun and cast Raptor Dance -> still deals full Pure slash damage!
+    s.hero(kez).refresh_hero(true, true);
+    s.hero(wr)
+        .set_pools(100, 100)
+        .cast(Ab::WINDRUN)
+        .until_cast();
+    let m_wr = s.checkpoint();
+    s.hero(kez).cast(Ab::RAPTOR_DANCE).until_cast();
+    s.advance(1.8.s());
+    s.observe_damage_since(m_wr, wr)
+        .by_ability(Ab::RAPTOR_DANCE)
+        .assert_in(Interval::data(
+            "Raptor Dance slashes hit through 100% Windrun evasion",
+            550..=750,
+        ));
+}

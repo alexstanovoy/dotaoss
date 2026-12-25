@@ -308,3 +308,83 @@ fn eclipse_casts_without_lucent_beam() {
             103.8.s()..=105.0.s(),
         ));
 }
+
+#[test]
+fn eclipse_scepter_ally_continues_when_luna_dies() {
+    let (mut s, [luna, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA)
+            .level(18)
+            .skills(&[(Ab::LUCENT_BEAM, 4), (Ab::ECLIPSE, 3)])
+            .scepter()
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(400).passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(550)
+            .level(20)
+            .items([ItemId::HEART; 4])
+            .passive(),
+    ])
+    .day()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(luna)
+        .cast_on(Ab::ECLIPSE, ally)
+        .until_effect(ally, Ef::ECLIPSE);
+    // Control: by t=0.4s (before Luna dies), 2 beams have struck (~414).
+    s.advance(400.ms());
+    s.observe_damage_since(m, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Control: 2 ally-Eclipse beams hit before Luna dies (~414)",
+            405..=425,
+        ));
+    // Kill Luna while ally Sven lives: unlike ground Eclipse, ally-hosted Eclipse keeps firing all 18 beams (~3726).
+    s.set_hp(luna, 50);
+    s.hero(foe).damage_on(luna, 200, DamageKind::Pure);
+    s.advance(5.5.s());
+    s.observe(luna).alive.assert_false();
+    s.observe(ally).alive.assert_true();
+    s.observe_damage_since(m, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Scepter ally Eclipse continues firing all 18 beams after Luna dies (~3726)",
+            3680..=3780,
+        ));
+}
+
+#[test]
+fn eclipse_gleipnir_widens_beam_radius() {
+    // Bare Eclipse radius = 675 (+24 hull = 699u); foe at east(715) is outside bare, inside Gleipnir (+60/+75).
+    let (mut s, [luna, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA)
+            .level(18)
+            .skills(&[(Ab::LUCENT_BEAM, 4), (Ab::ECLIPSE, 1)])
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .east(715)
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .day()
+    .build();
+
+    // Control: without Gleipnir, Eclipse deals 0 damage to Lina at 715u.
+    let m_bare = s.checkpoint();
+    s.hero(luna).cast(Ab::ECLIPSE).until_cast();
+    s.advance(3.8.s());
+    s.observe_damage_since(m_bare, foe).total().assert_eq(0);
+
+    // With Gleipnir, Eclipse widens and strikes Lina at 715u for 5 beams (~995).
+    s.hero(luna).item("item_gungir").refresh_hero(true, true);
+    let m_gl = s.checkpoint();
+    s.hero(luna).cast(Ab::ECLIPSE).until_cast();
+    s.advance(3.8.s());
+    s.observe_damage_since(m_gl, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Gleipnir widens Eclipse to hit Lina at 715u (5 beams ~995)",
+            950..=1050,
+        ));
+}

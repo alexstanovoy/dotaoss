@@ -4,6 +4,8 @@
 //! and is cross-verified against live Dota 2 (`install-742a-7029`) via
 //! `tools/vscript_oracle.py`.
 
+mod dotaoss_only;
+
 use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId as Hero, ItemId as Item, TalentSlot, Team,
 };
@@ -1676,4 +1678,260 @@ fn chain_frost_keeps_the_rest_of_a_tick_at_every_bounce() {
             "20 hits of 250 and 40 more each time, less 32 %",
             8519..=8539,
         ));
+}
+
+/// Chain Frost does not bounce onto Undying's Tombstone Zombies (`abilities_english.txt`:
+/// "Chain Frost doesn't bounce to Zombies"). Control: with a regular Dire melee creep at the
+/// same distance from Lina, Chain Frost bounces to the creep and back onto Lina (`>= 2` hits).
+#[test]
+#[ignore = "pv3 RED: Chain Frost bounces to Undying Tombstone Zombies (live 7029: 358 single hit on Lina; dotaoss: 1160)"]
+fn lich_chain_frost_skips_undying_tombstone_zombies() {
+    let (mut s, [lich, foe, undying]) = TestServer::arena([
+        me().level(18).learn(Ab::CHAIN_FROST, 3).passive(),
+        lina_at(200).items([Item::HEART; 4]).passive(),
+        Seat::dire(Hero::UNDYING)
+            .east(300)
+            .level(10)
+            .learn(Ab::TOMBSTONE, 4)
+            .passive(),
+    ])
+    .build();
+    // Undying drops Tombstone at east(300) then moves out of jump range; Tombstone spawns a
+    // Dire Zombie right beside Lich (200u from Lina, well inside 550u jump range).
+    s.hero(undying)
+        .cast_on(Ab::TOMBSTONE, arena_east(300))
+        .until_cast();
+    s.hero(undying).at(arena_east(2500)).hold();
+    s.advance(0.5.s());
+
+    // Without any regular creep nearby, Chain Frost hits Lina once (358) and skips the Zombie.
+    let m_zombie = s.checkpoint();
+    s.hero(lich).cast_on(Ab::CHAIN_FROST, foe).until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(m_zombie, foe)
+        .by_ability(Ab::CHAIN_FROST)
+        .assert_in(Interval::data(
+            "Chain Frost hits Lina once (358) and skips Tombstone Zombies",
+            356..=360,
+        ));
+
+    // Control: a regular Dire melee creep at offset(200, 180) (180u from Lina) DOES bounce Chain Frost back.
+    s.hero(lich).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    let creep = s.spawn_demo_melee_creep(lich, Team::Dire, arena_offset(200, 180));
+    s.unit(creep).hold();
+    let m_ctrl = s.checkpoint();
+    s.hero(lich).cast_on(Ab::CHAIN_FROST, foe).until_cast();
+    s.advance(1.5.s());
+    s.observe_damage_since(m_ctrl, foe)
+        .by_ability(Ab::CHAIN_FROST)
+        .assert_in(Interval::data(
+            "Control: Chain Frost bounces off a regular Dire melee creep back onto Lina",
+            720..=1650,
+        ));
+}
+
+/// L20L Chain Frost on death (`special_bonus_unique_lich_7`) is blocked by Linken's Sphere.
+/// Control: an identical killer without Linken's Sphere takes the full death Chain Frost (~329..342).
+#[test]
+#[ignore = "pv3 RED: L20L death Chain Frost bypasses Linken's Sphere (live 7029: 0 dmg, 13.0 s CD; dotaoss: 334 dmg, 0 s CD)"]
+fn lich_l20l_death_chain_frost_is_blocked_by_linkens_sphere() {
+    let (mut s, [lich_blk, lina_blk, lich_ctrl, lina_ctrl]) = TestServer::arena([
+        me().level(20)
+            .learn(Ab::CHAIN_FROST, 3)
+            .talent(TalentSlot::of::<4>())
+            .passive(),
+        lina_at(500)
+            .item(Item::DAGON_5)
+            .item("item_sphere")
+            .items([Item::HEART; 2])
+            .passive(),
+        Seat::rad(Hero::LICH)
+            .offset(0, 800)
+            .level(20)
+            .learn(Ab::CHAIN_FROST, 3)
+            .talent(TalentSlot::of::<4>())
+            .passive(),
+        Seat::dire(Hero::LINA)
+            .offset(500, 800)
+            .item(Item::DAGON_5)
+            .items([Item::HEART; 2])
+            .passive(),
+    ])
+    .build();
+
+    // 1. Linken's Sphere ready: blocks L20L Death Chain Frost (0 damage) and enters 14 s CD.
+    s.hero(lich_blk).set_pools(1, 100);
+    let m_blk = s.checkpoint();
+    s.hero(lina_blk)
+        .use_item_on(Item::DAGON_5, lich_blk)
+        .until_cast();
+    s.wait_for_death(lich_blk, 1.s());
+    s.advance(1.5.s());
+    s.observe_damage_since(m_blk, lina_blk)
+        .by_ability(Ab::CHAIN_FROST)
+        .assert_eq(0);
+    s.observe(lina_blk)
+        .item("item_sphere")
+        .cooldown
+        .assert_in(Interval::data(
+            "Linken's Sphere enters cooldown after blocking Death Chain Frost",
+            11.s()..=14.s(),
+        ));
+
+    // 2. Control: without Linken's Sphere, killing L20L Lich triggers death Chain Frost normally.
+    s.hero(lich_ctrl).set_pools(1, 100);
+    let m_ctrl = s.checkpoint();
+    s.hero(lina_ctrl)
+        .use_item_on(Item::DAGON_5, lich_ctrl)
+        .until_cast();
+    s.wait_for_death(lich_ctrl, 1.s());
+    s.advance(1.5.s());
+    s.observe_damage_since(m_ctrl, lina_ctrl)
+        .by_ability(Ab::CHAIN_FROST)
+        .assert_in(Interval::data(
+            "Control: Death Chain Frost hits killer without Linken's (~329..342)",
+            320..=350,
+        ));
+}
+
+/// Sinister Gaze does not pull a Rooted enemy toward Lich (Rod of Atos).
+/// Control: once Root expires, Sinister Gaze pulls the same enemy toward Lich.
+#[test]
+#[ignore = "pv3 RED: Sinister Gaze pulls a Rooted target (live 7029: stays at east(500), 0 u moved; dotaoss: pulled 125 u to east(375))"]
+fn lich_sinister_gaze_does_not_pull_a_rooted_target() {
+    let (mut s, [lich, foe]) = duel(
+        me().level(15)
+            .learn(Ab::SINISTER_GAZE, 4)
+            .item("item_rod_of_atos"),
+        lina_at(500).items([Item::HEART; 2]),
+    );
+
+    // 1. Rooted by Rod of Atos: Sinister Gaze leaves Lina in place at east(500).
+    s.hero(lich)
+        .use_item_on("item_rod_of_atos", foe)
+        .until_cast();
+    s.advance(0.5.s());
+    s.observe(foe).rooted.assert_true();
+    s.hero(lich)
+        .cast_on(Ab::SINISTER_GAZE, foe)
+        .until_effect(foe, Ef::LICH_SINISTER_GAZE);
+    s.advance(1.0.s());
+    s.observe(foe).pos.assert_eq(arena_east(500));
+
+    // 2. Control: after Root & Gaze end, unrooted Lina IS pulled toward Lich (~125u in 1.0s).
+    s.advance(1.6.s());
+    s.hero(lich).refresh_hero(true, true);
+    s.hero(foe).at(arena_east(500)).hold();
+    s.hero(lich)
+        .cast_on(Ab::SINISTER_GAZE, foe)
+        .until_effect(foe, Ef::LICH_SINISTER_GAZE);
+    s.advance(1.0.s());
+    s.observe(foe).pos.assert_within(
+        arena_east(375),
+        Interval::data(
+            "Control: unrooted Lina is pulled ~125u toward Lich in 1.0s",
+            fx(0)..=fx(25),
+        ),
+    );
+}
+
+/// Sinister Gaze scales its pull speed when Status Resistance shortens the debuff duration, so a
+/// Bulldoze-buffed Spirit Breaker still travels ~189u instead of stopping at ~76u.
+/// Control: without Bulldoze, Spirit Breaker travels the full 50% (250u) in both engines.
+#[test]
+#[ignore = "pv3 RED: Sinister Gaze does not scale pull speed when Status Resistance shortens duration (live 7029: east(287.6), 212 u pulled; dotaoss: east(429.2), 71 u pulled)"]
+fn lich_sinister_gaze_scales_pull_speed_with_status_resistance() {
+    let (mut s, [lich, sb]) = duel(
+        me().level(15).learn(Ab::SINISTER_GAZE, 4),
+        Seat::dire(Hero::SPIRIT_BREAKER)
+            .east(500)
+            .level(10)
+            .learn(Ab::BULLDOZE, 4)
+            .items([Item::HEART; 2]),
+    );
+
+    // 1. Control without Bulldoze: R4 Sinister Gaze pulls 50% of 500u = 250u -> east(250).
+    s.hero(lich)
+        .cast_on(Ab::SINISTER_GAZE, sb)
+        .until_effect(sb, Ef::LICH_SINISTER_GAZE);
+    s.advance(2.2.s());
+    s.observe(sb).pos.assert_within(
+        arena_east(250),
+        Interval::data(
+            "Control: unresisted R4 Sinister Gaze pulls 250u to east(250)",
+            fx(0)..=fx(20),
+        ),
+    );
+
+    // 2. With R4 Bulldoze status resistance: Gaze finishes early yet scales pull speed (~212u -> east(288), not ~71u).
+    s.hero(lich).refresh_hero(true, true);
+    s.hero(sb).at(arena_east(500)).hold();
+    s.hero(sb).cast(Ab::BULLDOZE).until_cast();
+    s.hero(lich)
+        .cast_on(Ab::SINISTER_GAZE, sb)
+        .until_effect(sb, Ef::LICH_SINISTER_GAZE);
+    s.advance(1.5.s());
+    s.observe(sb)
+        .has_effect(Ef::LICH_SINISTER_GAZE)
+        .assert_false();
+    s.observe(sb).pos.assert_within(
+        arena_east(288),
+        Interval::data(
+            "Bulldoze-shortened Sinister Gaze scales pull speed (~212u toward Lich -> east(288))",
+            fx(0)..=fx(25),
+        ),
+    );
+}
+
+/// Frost Shield targets allied player summons (Lycan Wolf) and allied creep-heroes (Lone Druid
+/// Spirit Bear) as well as allied lane creeps, and Ice Spire destroyed with Frost Blast at level 0
+/// deals zero AoE damage.
+#[test]
+fn lich_frost_shield_allied_summons_and_ice_spire_with_unlearned_frost_blast() {
+    let (mut s, [lich, lycan, ld, foe]) = TestServer::arena([
+        me().level(10).learn(Ab::FROST_SHIELD, 4).shard().passive(),
+        Seat::rad(Hero::LYCAN)
+            .offset(0, 150)
+            .learn(Ab::SUMMON_WOLVES, 1)
+            .passive(),
+        Seat::rad(Hero::LONE_DRUID).offset(0, -150).passive(),
+        lina_at(200)
+            .item("item_moon_shard")
+            .items([Item::HEART; 2])
+            .passive(),
+    ])
+    .build();
+
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    let wolf = s.summoned(lycan, Ab::SUMMON_WOLVES, "npc_dota_lycan_wolf1", 0);
+    s.unit(wolf).hold();
+    s.hero(lich).cast_on(Ab::FROST_SHIELD, wolf).until_cast();
+    s.observe(wolf)
+        .has_effect(Ef::LICH_FROST_SHIELD)
+        .assert_true();
+
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    s.advance(0.2.s());
+    let bear = s.summoned(ld, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).hold();
+    s.hero(lich).refresh_hero(true, true);
+    s.hero(lich).cast_on(Ab::FROST_SHIELD, bear).until_cast();
+    s.observe(bear)
+        .has_effect(Ef::LICH_FROST_SHIELD)
+        .assert_true();
+
+    // Ice Spire destroyed when Lich has Frost Blast L0 deals 0 damage.
+    s.hero(lich)
+        .cast_on(Ab::ICE_SPIRE, arena_east(80))
+        .until_cast();
+    let spire = s.summoned(lich, Ab::ICE_SPIRE, "npc_dota_lich_ice_spire", 0);
+    let m_sp = s.checkpoint();
+    s.hero(foe).attack(spire);
+    s.advance(3.5.s());
+    s.hero(foe).hold();
+    s.observe(spire).alive.assert_false();
+    s.observe_damage_since(m_sp, foe)
+        .by_ability(Ab::FROST_BLAST)
+        .assert_eq(0);
 }

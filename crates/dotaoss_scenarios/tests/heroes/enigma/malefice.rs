@@ -295,3 +295,94 @@ fn malefice_cast_again_on_its_victim_keeps_its_beat() {
         .by_ability(Ab::MALEFICE)
         .assert_eq(73);
 }
+
+#[test]
+#[ignore = "pv3 RED: Shard Malefice spawns a rank-1 Eidolon when Demonic Conversion is unlearned (live Dota 7029: damage_taken.__attack__=0; dotaoss SOFT: 15)"]
+fn malefice_shard_does_not_spawn_eidolon_when_demonic_conversion_unlearned() {
+    // Enigma has Aghanim's Shard and Malefice R4, but Demonic Conversion is level 0 (unlearned).
+    // Control: after learning Demonic Conversion R1, Malefice DOES spawn an Eidolon that attacks.
+    let (mut s, [enigma, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA)
+            .level(10)
+            .learn(Ab::MALEFICE, 4)
+            .shard()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(300)
+            .level(1)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // Without Demonic Conversion learned: Malefice ticks, but spawns 0 Eidolons -> 0 attack dmg.
+    let m0 = s.checkpoint();
+    s.hero(enigma).cast_on(Ab::MALEFICE, pudge).until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(m0, pudge)
+        .by_ability(Ab::MALEFICE)
+        .assert_eq(146);
+    s.observe_damage_since(m0, pudge).by_attack().assert_eq(0);
+
+    // Control: learn Demonic Conversion R1, wait for Malefice to clear, cast again -> Eidolon attacks!
+    s.advance(3.s());
+    s.hero(enigma)
+        .learn(Ab::DEMONIC_CONVERSION, 1)
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
+    s.hero(enigma).cast_on(Ab::MALEFICE, pudge).until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(m1, pudge)
+        .by_attack()
+        .assert_in(Interval::data("R1 Shard Eidolon attacks Pudge", 10..=200));
+}
+
+#[test]
+#[ignore = "pv3 RED: Shard Malefice stops spawning Eidolons on remaining ticks after Enigma dies (live Dota 7029: damage_taken.__attack__=9..38 on tick 2; dotaoss SOFT: 0)"]
+fn malefice_shard_continues_spawning_eidolons_after_enigma_dies() {
+    // Enigma has Shard + Malefice R4 + Demonic Conversion R2. Cast Malefice (spawns Eidolon #0
+    // on tick 1), immediately kill Enigma, destroy Eidolon #0, and read at t=3.6s (cleanly after
+    // tick 2 at t=2.0s and before tick 3 at t=4.0s) so only post-death tick-2 spawns can attack.
+    let (mut s, [enigma, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA)
+            .level(10)
+            .learn(Ab::MALEFICE, 4)
+            .learn(Ab::DEMONIC_CONVERSION, 2)
+            .shard()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(300)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART])
+            .passive(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    s.hero(enigma).cast_on(Ab::MALEFICE, pudge).until_cast();
+    s.advance(200.ms());
+    // Bind and remove the tick-1 Eidolon so only post-death tick 2 can deal attack damage.
+    let eid0 = s.summoned(enigma, Ab::DEMONIC_CONVERSION, "npc_dota_eidolon", 0);
+    s.observe(eid0).alive.assert_true();
+    s.hero(enigma).destroy(eid0);
+    s.hero(enigma).suicide();
+    s.wait_death(enigma);
+    s.observe(enigma).alive.assert_false();
+
+    let m_after = s.checkpoint();
+    s.advance(3.4.s());
+    // Control: Malefice tick 2 (at t=2.0s) still dealt 73 spell damage after Enigma's death.
+    s.observe_damage_since(m_after, pudge)
+        .by_ability(Ab::MALEFICE)
+        .assert_eq(73);
+    // Live 7029 spawns an R2 Eidolon on tick 2 after Enigma dies and it attacks Pudge
+    // (1+ Pierce hits at 24..30 * 0.5 vs Hero armor -> >= 8 dmg; dotaoss spawns 0 -> 0 dmg).
+    s.observe_damage_since(m_after, pudge)
+        .by_attack()
+        .assert_in(Interval::data(
+            "post-death Shard Eidolon attacks Pudge after tick 2",
+            8..=250,
+        ));
+}

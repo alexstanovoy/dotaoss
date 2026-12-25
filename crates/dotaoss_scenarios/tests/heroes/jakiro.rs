@@ -1175,3 +1175,422 @@ fn dual_breath_ice_reaches_750_units_within_13_ticks_of_the_cast() {
         .has_effect(Ef::DUAL_BREATH_SLOW)
         .assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: Dual Breath casts immediately at 1800u without walking into its 850u cast range (live: walks east with ability_cd 0 at +0.6s; dotaoss: casts at x=0 with cd > 0)"]
+fn dual_breath_walks_into_850_cast_range_before_casting() {
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(7)
+            .skills(&[(Ab::DUAL_BREATH, 4)]),
+        Seat::dire(HeroId::AXE).east(1800).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: casting within 850u goes off immediately without walking.
+    s.hero(jak)
+        .cast_on(Ab::DUAL_BREATH, arena_east(700))
+        .until_cast();
+    s.observe(jak).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("within 850u casts without walking", fx(0)..=fx(20)),
+    );
+    s.observe(jak)
+        .ability(Ab::DUAL_BREATH)
+        .cooldown
+        .assert_in(Interval::data(
+            "Dual Breath R4 cooldown after immediate cast",
+            8.0.s()..=9.1.s(),
+        ));
+
+    // Ordering Dual Breath at 1800u must walk into 850u range first.
+    s.hero(jak).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(jak).cast_on(Ab::DUAL_BREATH, arena_east(1800));
+    s.advance(700.ms());
+    s.observe(jak)
+        .ability(Ab::DUAL_BREATH)
+        .cooldown
+        .assert_eq(0.ms());
+    s.observe(jak).pos.assert_outside(ARENA_WEST, fx(120));
+    let _ = foe;
+}
+
+#[test]
+#[ignore = "pv3 RED: Ice Path casts immediately at 1800u without walking into its 1100u cast range (live: walks east with ability_cd 0 at +0.8s; dotaoss: casts immediately)"]
+fn ice_path_walks_into_1100_cast_range_before_casting() {
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(7)
+            .skills(&[(Ab::ICE_PATH, 4)]),
+        Seat::dire(HeroId::AXE).east(1800).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: within 1100u casts immediately.
+    s.hero(jak)
+        .cast_on(Ab::ICE_PATH, arena_east(900))
+        .until_cast();
+    s.observe(jak).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("within 1100u casts without walking", fx(0)..=fx(20)),
+    );
+    s.observe(jak)
+        .ability(Ab::ICE_PATH)
+        .cooldown
+        .assert_in(Interval::data(
+            "Ice Path R4 cooldown after immediate cast",
+            10.0.s()..=12.1.s(),
+        ));
+
+    // Ordering Ice Path at 1800u must walk into 1100u range first.
+    s.hero(jak).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(jak).cast_on(Ab::ICE_PATH, arena_east(1800));
+    s.advance(800.ms());
+    s.observe(jak)
+        .ability(Ab::ICE_PATH)
+        .cooldown
+        .assert_eq(0.ms());
+    s.observe(jak).pos.assert_outside(ARENA_WEST, fx(120));
+    let _ = foe;
+}
+
+#[test]
+#[ignore = "pv3 RED: Macropyre casts immediately at 1800u without walking into its 1400u cast range (live: walks east with ability_cd 0 at +0.8s; dotaoss: casts immediately)"]
+fn macropyre_walks_into_1400_cast_range_before_casting() {
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(18)
+            .skills(&[(Ab::MACROPYRE, 3)]),
+        Seat::dire(HeroId::AXE).east(1800).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: within 1400u casts immediately.
+    s.hero(jak)
+        .cast_on(Ab::MACROPYRE, arena_east(1200))
+        .until_cast();
+    s.observe(jak).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("within 1400u casts without walking", fx(0)..=fx(20)),
+    );
+    s.observe(jak)
+        .ability(Ab::MACROPYRE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Macropyre R3 cooldown after immediate cast",
+            68.0.s()..=70.5.s(),
+        ));
+
+    // Ordering Macropyre at 1800u must walk into 1400u range first.
+    s.hero(jak).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(jak).cast_on(Ab::MACROPYRE, arena_east(1800));
+    s.advance(800.ms());
+    s.observe(jak)
+        .ability(Ab::MACROPYRE)
+        .cooldown
+        .assert_eq(0.ms());
+    s.observe(jak).pos.assert_outside(ARENA_WEST, fx(120));
+    let _ = foe;
+}
+
+#[test]
+#[ignore = "pv3 RED: Gleipnir widens Macropyre half-width by +60 instead of total width +60 (live: misses foe at y=315 with 0 dmg; dotaoss: burns foe at y=315)"]
+fn macropyre_gleipnir_adds_60_to_total_width_not_half_width() {
+    // Macropyre path_width is 500; Gleipnir (+60 AoE) widens total width to 560 (half-width 280).
+    // With 24u hero hull: y=295 is inside (<= 304) and burns; y=315 is outside (> 304) and takes 0.
+    let (mut s, [jak, in_foe, out_foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(18)
+            .skills(&[(Ab::MACROPYRE, 3)])
+            .item("item_gungir"),
+        Seat::dire(HeroId::AXE).offset(500, 295).item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .offset(500, -315)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(jak)
+        .cast_on(Ab::MACROPYRE, arena_east(800))
+        .until_cast();
+    s.advance(1.6.s());
+    // Control: lateral 295u is inside the 560-wide widened Macropyre.
+    s.observe_damage_since(m, in_foe)
+        .by_ability(Ab::MACROPYRE)
+        .assert_in(Interval::data(
+            "y=295 burns inside 560-wide Macropyre",
+            150..=450,
+        ));
+    // Lateral 315u is outside half-width 280 + 24 hull = 304.
+    s.observe_damage_since(m, out_foe)
+        .by_ability(Ab::MACROPYRE)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Macropyre L20L (+25 DPS = 102.5/beat) truncates 0.5 damage per 0.5s beat (live: 1025..1030 Pure over 5s; dotaoss: 1020)"]
+fn macropyre_l20l_keeps_half_point_per_beat_without_truncating() {
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(20)
+            .skills(&[(Ab::MACROPYRE, 3)])
+            .scepter(),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .level(20)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: bare R3 Scepter Macropyre (180 DPS = 90/beat) deals exact 900 Pure over 10 beats.
+    s.hero(jak)
+        .cast_on(Ab::MACROPYRE, arena_east(350))
+        .until_cast();
+    s.advance(550.ms());
+    let m0 = s.checkpoint();
+    s.advance(5.0.s());
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::MACROPYRE)
+        .assert_in(Interval::data(
+            "bare R3 Scepter Macropyre 10 beats = 900 Pure",
+            900..=900,
+        ));
+
+    // Wait for first Macropyre + linger to end, learn L20L (+25 DPS -> 205 DPS = 102.5/beat).
+    s.advance(18.s());
+    s.hero(jak)
+        .talent("special_bonus_unique_jakiro_7")
+        .refresh_hero(true, true);
+    s.hero(jak)
+        .cast_on(Ab::MACROPYRE, arena_east(350))
+        .until_cast();
+    s.advance(550.ms());
+    let m1 = s.checkpoint();
+    s.advance(5.0.s());
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::MACROPYRE)
+        .assert_in(Interval::data(
+            "L20L R3 Scepter Macropyre 10 beats = 1025..1030 Pure",
+            1025..=1030,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Liquid Fire L25L (+3.5% max HP) truncates fractional per-beat burn (live: 370 on 1460-HP Sven; dotaoss: 360)"]
+fn liquid_fire_l25l_pct_health_burn_keeps_fractional_damage() {
+    let (mut s, [jak, base_foe, pct_foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(25)
+            .skills(&[(Ab::LIQUID_FIRE, 4)]),
+        Seat::dire(HeroId::SVEN).east(350).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .offset(350, 300)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: bare R4 Liquid Fire (48 DPS * 5s * 0.73 = ~175) matches both engines.
+    let m0 = s.checkpoint();
+    s.hero(jak).cast_on(Ab::LIQUID_FIRE, base_foe).until_cast();
+    s.advance(6.2.s());
+    s.observe_damage_since(m0, base_foe)
+        .by_ability(Ab::LIQUID_FIRE)
+        .assert_in(Interval::data(
+            "bare R4 Liquid Fire 5s burn on 1460-HP Sven",
+            168..=182,
+        ));
+
+    // L25L (+3.5% max HP/s) on 1460-HP Sven: live keeps fractional per-beat damage (370),
+    // whereas dotaoss double-truncates each beat down to 360.
+    s.hero(jak)
+        .talent("special_bonus_unique_jakiro_3")
+        .refresh_hero(true, true);
+    let m1 = s.checkpoint();
+    s.hero(jak).cast_on(Ab::LIQUID_FIRE, pct_foe).until_cast();
+    s.advance(6.2.s());
+    s.observe_damage_since(m1, pct_foe)
+        .by_ability(Ab::LIQUID_FIRE)
+        .assert_in(Interval::data(
+            "L25L R4 Liquid Fire 5s burn on 1460-HP Sven (live 370 vs dotaoss 360)",
+            366..=374,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Jakiro Manta illusions do not inherit Double Trouble (live: reduced attack dmg and 2nd head launches; dotaoss: skips Double Trouble on illusions)"]
+fn jakiro_manta_illusions_inherit_double_trouble_second_attack() {
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO).level(15).item("item_manta"),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(10)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: Jakiro's own Double Trouble reduces hero attack damage stat (live & dotaoss ~74).
+    s.observe(jak).attack_damage.assert_in(Interval::data(
+        "L15 Jakiro + Manta attack damage with Double Trouble reduction",
+        70..=78,
+    ));
+
+    // Spawn Manta illusions and move hero away so only one illusion attacks.
+    s.hero(jak).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill0 = s.illusion(jak, 0);
+    let ill1 = s.illusion(jak, 1);
+    s.hero(jak).at(arena_east(-400)).hold();
+    s.unit(ill1).at(arena_offset(-400, 200)).hold();
+    s.unit(ill0).at(arena_east(50)).hold();
+    s.advance(100.ms());
+
+    // Illusion inherits Double Trouble attack damage reduction (~74, not unreduced ~106).
+    s.observe(ill0).attack_damage.assert_in(Interval::data(
+        "Jakiro Manta illusion attack damage inherits Double Trouble reduction",
+        70..=78,
+    ));
+    let _ = foe;
+}
+
+#[test]
+fn dual_breath_fire_wave_still_launches_when_jakiro_dies_during_delay() {
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(10)
+            .skills(&[(Ab::DUAL_BREATH, 4)]),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .level(10)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(jak)
+        .cast_on(Ab::DUAL_BREATH, arena_east(400))
+        .until_cast();
+    // Kill Jakiro during the 0.2s fire_delay after ice wave launches.
+    s.advance(50.ms());
+    s.hero(foe).hit(jak, 5000, DamageKind::Pure);
+    s.advance(1.5.s());
+
+    s.observe(jak).alive.assert_false();
+    s.observe(foe)
+        .has_effect(Ef::DUAL_BREATH_BURN)
+        .assert_true();
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::DUAL_BREATH)
+        .assert_in(Interval::data(
+            "Dual Breath fire wave burns after Jakiro dies",
+            55..=140,
+        ));
+}
+
+#[test]
+fn jakiro_aether_lens_extends_dual_breath_and_ice_path_reach() {
+    let (mut s, [jak, db_foe, ip_foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(18)
+            .skills(&[(Ab::DUAL_BREATH, 4), (Ab::ICE_PATH, 4)])
+            .item("item_aether_lens"),
+        Seat::dire(HeroId::AXE).east(950).item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .offset(1200, 300)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(jak)
+        .cast_on(Ab::DUAL_BREATH, arena_east(950))
+        .until_cast();
+    s.advance(1.3.s());
+    s.observe(db_foe)
+        .has_effect(Ef::DUAL_BREATH_BURN)
+        .assert_true();
+
+    s.hero(jak)
+        .cast_on(Ab::ICE_PATH, arena_offset(1200, 300))
+        .until_cast();
+    s.advance(1.0.s());
+    s.observe(ip_foe).stunned.assert_true();
+}
+
+mod dotaoss_only {
+    use dotaoss_proto::{AbilityId as Ab, HeroId};
+    use dotaoss_testkit::{DurationExt, Seat, TestServer};
+
+    #[test]
+    #[ignore = "pv3 RED: Jakiro's Dual Breath, Ice Path, and Macropyre report told reach 0 (live: 850/1100/1400 bare and 1900/1300/1600 with L25R + Aether Lens; dotaoss: 0/0/0)"]
+    fn jakiro_point_spells_tell_their_cast_ranges_and_bonuses() {
+        let (mut s, [jak, _]) = TestServer::arena([
+            Seat::rad(HeroId::JAKIRO).level(25).skills(&[
+                (Ab::DUAL_BREATH, 4),
+                (Ab::ICE_PATH, 4),
+                (Ab::MACROPYRE, 3),
+            ]),
+            Seat::dire(HeroId::AXE).east(1500),
+        ])
+        .passive()
+        .with_spectator()
+        .build();
+        let reaches = |s: &TestServer| {
+            let v = s.view(jak);
+            (
+                v.ability(Ab::DUAL_BREATH).range,
+                v.ability(Ab::ICE_PATH).range,
+                v.ability(Ab::MACROPYRE).range,
+            )
+        };
+        assert_eq!(reaches(&s), (Some(850), Some(1100), Some(1400)));
+        s.hero(jak)
+            .talent("special_bonus_unique_jakiro_2")
+            .item("item_aether_lens");
+        s.advance(100.ms());
+        assert_eq!(reaches(&s), (Some(1900), Some(1300), Some(1600)));
+    }
+
+    #[test]
+    #[ignore = "pv3 RED: Liquid Fire and Liquid Ice told reach ignores attack-range and cast-range bonuses (live: 600 bare, 905 with L15R + Dragon Lance + Aether Lens; dotaoss: 600)"]
+    fn jakiro_liquid_orbs_tell_their_attack_and_cast_range_bonuses() {
+        let (mut s, [jak, _]) = TestServer::arena([
+            Seat::rad(HeroId::JAKIRO)
+                .level(15)
+                .skills(&[(Ab::LIQUID_FIRE, 4), (Ab::LIQUID_ICE, 4)]),
+            Seat::dire(HeroId::AXE).east(1500),
+        ])
+        .passive()
+        .with_spectator()
+        .build();
+        assert_eq!(s.view(jak).ability(Ab::LIQUID_FIRE).range, Some(600));
+        assert_eq!(s.view(jak).ability(Ab::LIQUID_ICE).range, Some(600));
+        s.hero(jak)
+            .talent("special_bonus_attack_range_175")
+            .item("item_dragon_lance")
+            .item("item_aether_lens");
+        s.advance(100.ms());
+        assert_eq!(s.view(jak).ability(Ab::LIQUID_FIRE).range, Some(905));
+        assert_eq!(s.view(jak).ability(Ab::LIQUID_ICE).range, Some(905));
+    }
+}

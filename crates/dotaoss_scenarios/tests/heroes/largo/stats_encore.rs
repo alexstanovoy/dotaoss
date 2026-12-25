@@ -182,3 +182,42 @@ fn encore_shard_repeats_croak_lotus_linkens_and_respects_break() {
         .has_effect(Ef::LARGO_CROAK_OF_GENIUS_BUFF)
         .assert_false();
 }
+
+/// Shard Encore repeats targeted consumables Healing Salve (`item_flask`) and Clarity
+/// (`item_clarity`) cast on an ally onto Largo as well.
+/// Control: without Shard, casting Salve and Clarity on an ally leaves Largo without either buff.
+#[test]
+#[ignore = "pv3 RED: Shard Encore does not repeat Healing Salve or Clarity cast on an ally onto Largo (live 7029: both active on Largo; dotaoss: false, false)"]
+fn largo_encore_shard_repeats_healing_salve_and_clarity_onto_largo() {
+    let (mut s, [largo, near, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(10)
+            .item("item_flask")
+            .item("item_clarity"),
+        Seat::rad(HeroId::LION).east(140),
+        Seat::dire(HeroId::LION).east(900),
+    ])
+    .passive()
+    .build();
+
+    // Control without Shard: casting Salve & Clarity on ally applies them to ally only, not Largo.
+    s.hero(largo).use_item_on("item_flask", near).until_cast();
+    s.hero(largo).use_item_on("item_clarity", near).until_cast();
+    s.advance(100.ms());
+    s.observe(near).has_effect(Ef::MENDING).assert_true();
+    s.observe(near).has_effect(Ef::CLARITY).assert_true();
+    s.observe(largo).has_effect(Ef::MENDING).assert_false();
+    s.observe(largo).has_effect(Ef::CLARITY).assert_false();
+
+    // With Shard: casting Salve & Clarity on ally repeats both buffs onto Largo!
+    s.hero(largo)
+        .shard()
+        .item("item_flask")
+        .item("item_clarity");
+    s.advance(100.ms());
+    s.hero(largo).use_item_on("item_flask", near).until_cast();
+    s.hero(largo).use_item_on("item_clarity", near).until_cast();
+    s.advance(100.ms());
+    s.observe(largo).has_effect(Ef::MENDING).assert_true();
+    s.observe(largo).has_effect(Ef::CLARITY).assert_true();
+}

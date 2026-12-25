@@ -38,3 +38,18 @@ fn afterburner_row_counts_its_stacks_and_does_not_run_out() {
     assert!(row.stacks.is_some(), "live counts its stacks");
     assert_eq!(row.ticks_left, None);
 }
+
+#[test]
+#[ignore = "pv3 RED: Rocket Barrage buff duration adds +1 tick; live 7029 dur=3.00s, dotaoss Some(3.033333333s)"]
+fn rocket_barrage_duration_is_exact_three_seconds() {
+    // Live Dota 7029: `modifier_gyrocopter_rocket_barrage` has `GetDuration() == 3.00` (90 ticks).
+    // dotaoss adds +1 tick (91 ticks = 3.033s) to keep the 30th rocket alive past dt=90.
+    let (mut s, [gyro, _]) = gyrocopter_near_pudge();
+    s.hero(gyro).cast(Ab::ROCKET_BARRAGE).until_cast();
+    // Control: modifier row exists immediately on cast.
+    assert!(s.view(gyro).has_effect(Ef::ROCKET_BARRAGE));
+    assert_eq!(
+        s.view(gyro).effect_duration(Ef::ROCKET_BARRAGE),
+        Some(3.s())
+    );
+}

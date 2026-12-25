@@ -383,3 +383,44 @@ fn homing_missile_shard_rockets_land_without_travel_time() {
             228..=247,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Homing Missile self-destructs if target dies mid-flight instead of retargeting; live 7029 retargets for 264 dmg and stun, dotaoss 0/false"]
+fn homing_missile_retargets_nearest_enemy_when_target_dies_mid_flight() {
+    // Positive control: Homing Missile launches toward primary target Axe (700u away).
+    // Failing contract: when Axe dies while the missile is mid-flight, live Dota 7029 re-targets
+    // the nearest living enemy (Sniper at 550u), dealing R4 missile damage (~260) and stunning
+    // him; dotaoss despawns the missile immediately (0 damage, no stun).
+    let (mut s, [gyro, primary, nearby]) = TestServer::arena([
+        Seat::rad(HeroId::GYROCOPTER)
+            .level(7)
+            .learn(Ab::HOMING_MISSILE, 4),
+        Seat::dire(HeroId::AXE).east(750).item(ItemId::HEART),
+        Seat::dire(HeroId::SNIPER).east(550).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(gyro)
+        .cast_on(Ab::HOMING_MISSILE, primary)
+        .until_cast();
+    // Wait until missile has armed (2.5s) and is in flight (~3.0s).
+    s.advance(3.0.s());
+    s.observe(primary).alive.assert_true();
+    s.set_hp(primary, 100);
+    s.hero(gyro)
+        .damage_on(primary, 500, dotaoss_proto::DamageKind::Pure);
+    s.advance(100.ms());
+    // Control: primary target is dead.
+    s.observe(primary).alive.assert_false();
+
+    s.advance(2.5.s());
+    s.observe_damage_since(m, nearby)
+        .by_ability(Ab::HOMING_MISSILE)
+        .assert_in(Interval::data(
+            "Re-targeted R4 Homing Missile (360 raw vs L1 Sniper ~27.1% MR = ~262)",
+            255..=270,
+        ));
+    s.observe(nearby).stunned.assert_true();
+}

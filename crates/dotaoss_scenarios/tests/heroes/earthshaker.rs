@@ -1009,3 +1009,178 @@ fn earthshaker_totem_blow_is_the_damage_of_the_ability() {
         .by_ability(Ab::ENCHANT_TOTEM)
         .assert_in(whole());
 }
+
+/// Aghanim's Scepter Enchant Totem leap grants `modifier_earthshaker_enchant_totem` upon landing,
+/// not at cast start. Interrupting the leap mid-air with Eul's Scepter prevents both the Enchant
+/// Totem buff and Aftershock.
+#[test]
+#[ignore = "pv3 RED: Scepter Enchant Totem grants its buff at cast start instead of on landing (live: false mid-leap; dotaoss: true mid-leap)"]
+fn earthshaker_scepter_totem_leap_grants_buff_on_landing_not_mid_leap() {
+    let (mut s, [es, _foe]) = arena_passive([
+        me().level(10)
+            .skills(&[(Ab::ENCHANT_TOTEM, 4), (Ab::AFTERSHOCK, 4)])
+            .scepter(),
+        lina_at(1100).item("item_heart"),
+    ]);
+    s.advance(200.ms());
+
+    // Control: self-cast Enchant Totem applies the buff right after cast finishes.
+    s.hero(es).cast_on(Ab::ENCHANT_TOTEM, es).until_cast();
+    s.advance(100.ms());
+    s.observe(es).has_effect(Ef::ENCHANT_TOTEM).assert_true();
+
+    // Clear buff & reset cooldown, then leap 800 units east.
+    s.hero(es).refresh_hero(true, true);
+    s.dispel(es, false, true);
+    s.advance(100.ms());
+    s.observe(es).has_effect(Ef::ENCHANT_TOTEM).assert_false();
+
+    s.hero(es).cast_on(Ab::ENCHANT_TOTEM, arena_east(800));
+    // At 0.65s both engines are mid-leap (live starts at 0.0s for ~1.0s; dotaoss at 0.5s for ~1.0s).
+    s.advance(650.ms());
+    s.observe(es).has_effect(Ef::ENCHANT_TOTEM).assert_false();
+
+    // Control: after landing, the Enchant Totem buff is active in both engines.
+    s.advance(1.2.s());
+    s.observe(es).has_effect(Ef::ENCHANT_TOTEM).assert_true();
+}
+
+/// Interrupting an Aghanim's Scepter Enchant Totem leap mid-air with Eul's Scepter aborts the
+/// landing: Earthshaker receives neither the Enchant Totem buff nor Aftershock on nearby foes.
+#[test]
+fn earthshaker_scepter_totem_interrupted_by_euls_grants_no_buff_or_aftershock() {
+    let (mut s, [es, foe]) = arena_passive([
+        me().level(10)
+            .skills(&[(Ab::ENCHANT_TOTEM, 4), (Ab::AFTERSHOCK, 4)])
+            .scepter(),
+        lina_at(500).items(["item_cyclone", "item_heart"]),
+    ]);
+    s.advance(200.ms());
+
+    let leap = s.checkpoint();
+    s.hero(es).cast_on(Ab::ENCHANT_TOTEM, arena_east(800));
+    s.advance(650.ms());
+    // Control: Earthshaker is airborne and has not triggered Aftershock yet.
+    s.observe_damage_since(leap, foe)
+        .by_ability(Ab::AFTERSHOCK)
+        .assert_eq(0);
+
+    // Enemy interrupts the leap with Eul's Scepter mid-air.
+    s.hero(foe).use_item_on("item_cyclone", es).until_cast();
+    s.advance(3.2.s());
+
+    // Control: Cyclone has ended and Aftershock never fired.
+    s.observe(es).invulnerable.assert_false();
+    s.observe_damage_since(leap, foe)
+        .by_ability(Ab::AFTERSHOCK)
+        .assert_eq(0);
+    // Live grants Enchant Totem only on landing, so interrupting mid-leap grants no buff.
+    s.observe(es).has_effect(Ef::ENCHANT_TOTEM).assert_false();
+}
+
+/// Innate Slugger does not launch a damaging corpse body when Earthshaker kills an enemy hero
+/// illusion (such as a Manta Style illusion).
+#[test]
+#[ignore = "pv3 RED: Slugger treats slain enemy Manta illusions as real heroes and launches a hero body (live: 0 Slugger dmg, creep control 86; dotaoss: 371)"]
+fn earthshaker_slugger_does_not_launch_body_on_enemy_illusion_kill() {
+    let (mut s, [es, foe_manta, foe_back]) = arena_facing([
+        me().level(18)
+            .learn(Ab::ENCHANT_TOTEM, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::LINA)
+            .at(arena_offset(120, 140))
+            .items(["item_manta", "item_heart"])
+            .passive(),
+        // 500u east: outside Aftershock (350u), well inside Slugger's 800u travel line.
+        lina_at(500).item("item_heart").passive(),
+    ]);
+
+    // Control: killing a real Dire melee creep at east(120) with Enchant Totem launches a Slugger
+    // body into foe_back ((27 + 3*18) + 7%*550 = 119.5 -> ~85 magical dmg on 28.5% MR Lina).
+    let creep = s.spawn_demo_melee_creep(es, Team::Dire, arena_east(120));
+    s.advance(100.ms());
+    s.unit(creep).root_self(15.s()).disarm_self(15.s());
+    s.hero(es).damage_on(creep, 520, Dk::Pure);
+    s.advance(100.ms());
+    let m_ctrl = s.checkpoint();
+    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
+    s.hero(es).attack(creep).until_death_of(creep);
+    s.hero(es).stop();
+    s.advance(600.ms());
+    s.observe_damage_since(m_ctrl, foe_back)
+        .by_ability(Ab::SLUGGER)
+        .assert_in(Interval::data("L18 Slugger creep body (~85 dmg)", 78..=94));
+
+    // Spawn enemy Manta illusion at east(120), move real foe_manta away, kill illusion with Totem.
+    s.hero(foe_manta).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill0 = s.illusion(foe_manta, 0);
+    let ill1 = s.illusion(foe_manta, 1);
+    s.unit(ill1).at(arena_offset(-300, 140)).hold();
+    s.hero(foe_manta).at(arena_offset(-300, -140)).stop();
+    s.unit(ill0).at(arena_east(120)).hold();
+    s.hero(es).refresh_hero(true, true);
+    s.hero(es).damage_on(ill0, 300, Dk::Pure);
+    s.advance(100.ms());
+
+    let m_ill = s.checkpoint();
+    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
+    s.hero(es).attack(ill0).until_death_of(ill0);
+    s.hero(es).stop();
+    s.advance(600.ms());
+    s.observe_damage_since(m_ill, foe_back)
+        .by_ability(Ab::SLUGGER)
+        .assert_eq(0);
+}
+
+mod dotaoss_only {
+    use dotaoss_core::{Laying, effect_stat};
+    use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId as Hero};
+    use dotaoss_testkit::{DurationExt, Seat, TestServer};
+
+    /// Live Dota 7.42a (`GetEffectiveCastRange`): Scepter Enchant Totem reports 950 cast range.
+    #[test]
+    #[ignore = "pv3 RED: Scepter Enchant Totem tells 0 leap cast range in the client view (live: 950; dotaoss: Some(0))"]
+    fn earthshaker_scepter_enchant_totem_tells_its_950_leap_range() {
+        let (mut s, [es]) = TestServer::arena([Seat::rad(Hero::EARTHSHAKER)
+            .level(10)
+            .learn(Ab::ENCHANT_TOTEM, 4)])
+        .passive()
+        .build();
+        s.advance(100.ms());
+        // Control: without Scepter, Enchant Totem is a no-target self buff with 0 cast range.
+        assert_eq!(s.view(es).ability(Ab::ENCHANT_TOTEM).range, Some(0));
+
+        s.hero(es).scepter();
+        s.advance(100.ms());
+        assert_eq!(s.view(es).ability(Ab::ENCHANT_TOTEM).range, Some(950));
+    }
+
+    /// Live Dota 7.42a (`GetEffectiveCastRange`): Fissure reports 1600 cast range before the level
+    /// 15 right talent (`special_bonus_unique_earthshaker_3`, +200 Fissure range) and 1800 after.
+    #[test]
+    #[ignore = "pv3 RED: Fissure told cast range ignores the +200 L15R talent (live: 1800; dotaoss: 1600)"]
+    fn earthshaker_fissure_l15r_tells_1800_cast_range() {
+        let (mut s, [es]) =
+            TestServer::arena([Seat::rad(Hero::EARTHSHAKER).level(15).learn(Ab::FISSURE, 4)])
+                .passive()
+                .build();
+        s.advance(100.ms());
+        // Control: base Fissure range is 1600.
+        assert_eq!(s.view(es).ability(Ab::FISSURE).range, Some(1600));
+
+        s.hero(es).talent("special_bonus_unique_earthshaker_3");
+        s.advance(100.ms());
+        assert_eq!(s.view(es).ability(Ab::FISSURE).range, Some(1800));
+    }
+
+    /// Live Dota 7.42a: `modifier_earthshaker_enchant_totem` adds +100/200/300/400% base damage
+    /// and +100 attack range, which its tooltip stat row should report.
+    #[test]
+    #[ignore = "pv3 RED: Enchant Totem has no effect_stat row for its damage and attack range bonuses (live: +400% base damage and +100 range at R4; dotaoss: None)"]
+    fn earthshaker_enchant_totem_has_a_stat_row() {
+        let row = effect_stat(Ef::ENCHANT_TOTEM, &Laying::unbonused(3));
+        assert_eq!(row.map(|s| s.delta.damage_bp), Some(40_000));
+    }
+}

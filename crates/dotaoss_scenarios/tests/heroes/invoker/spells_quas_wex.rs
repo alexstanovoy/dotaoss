@@ -781,3 +781,63 @@ fn ghost_walk_lets_invoker_walk_through_units() {
         .until_effect(inv, Ef::GHOST_WALK);
     s.observe(inv).phased.assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: EMP restores mana to Invoker from burning enemy illusions (live act 194 mana after illusions burn; dotaoss 470)"]
+fn emp_does_not_restore_mana_from_enemy_illusions() {
+    let (mut s, [inv_illu, inv_ctrl, foe_illu, _foe_ctrl]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(25)
+            .skills(&[(Q, 1), (W, 7), (E, 1)]),
+        Seat::rad(HeroId::INVOKER)
+            .offset(0, 1200)
+            .level(25)
+            .skills(&[(Q, 1), (W, 7), (E, 1)]),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .level(1)
+            .item(ItemId::MANTA)
+            .item("item_soul_booster"),
+        Seat::dire(HeroId::SVEN)
+            .offset(400, 1200)
+            .level(1)
+            .item("item_soul_booster"),
+    ])
+    .passive()
+    .build();
+    invoke_orbs(&mut s, inv_illu, [W, W, W]);
+    invoke_orbs(&mut s, inv_ctrl, [W, W, W]);
+
+    // Spawn 2 Sven Manta illusions at east(400), then move real foe_illu far outside EMP radius first
+    // so teleporting the illusions to (400, +/-80) never collides with the caster's hull.
+    s.hero(foe_illu).use_item(ItemId::MANTA).until_cast();
+    s.advance(250.ms());
+    let ill0 = s.illusion(foe_illu, 0);
+    let ill1 = s.illusion(foe_illu, 1);
+    s.hero(foe_illu).at(arena_east(1500)).hold();
+    s.unit(ill0).at(arena_offset(400, 80)).hold();
+    s.unit(ill1).at(arena_offset(400, -80)).hold();
+    s.advance(100.ms());
+
+    // Set both Invokers to 300 mana and cast W7 EMP (125 mana -> 175 mana; burns 550 mana, 25% restore = +137 per real hero).
+    s.set_mana(inv_ctrl, 300);
+    s.set_mana(inv_illu, 300);
+    s.hero(inv_ctrl)
+        .cast_on(Ab::EMP, arena_offset(400, 1200))
+        .until_cast();
+    s.hero(inv_illu)
+        .cast_on(Ab::EMP, arena_east(400))
+        .until_cast();
+    s.advance(3.1.s());
+
+    // Control: 175 post-cast + ~137 restored from real Sven + ~25 natural regen (~335..350 mana).
+    s.observe(inv_ctrl).mana.assert_in(Interval::data(
+        "control: real hero EMP burn restores ~137 mana from 175 + 3.1s regen",
+        315..=370,
+    ));
+    // Burning ONLY 2 enemy Manta illusions restores 0 mana (175 + ~25 natural regen = ~195..215, NOT ~470!).
+    s.observe(inv_illu).mana.assert_in(Interval::data(
+        "illusions restore 0 EMP mana (175 + natural regen only over 3.1s)",
+        185..=230,
+    ));
+}

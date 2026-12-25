@@ -636,3 +636,60 @@ fn moment_of_courage_strike_is_the_damage_of_the_ability() {
         .by_ability(Ab::MOMENT_OF_COURAGE)
         .assert_in(blow());
 }
+
+#[test]
+#[ignore = "pv3 RED: Moment of Courage counterattack fires while stunned (live 7029 deals 0 damage to Sniper during Fiend's Grip, dotaoss deals 112)"]
+fn moment_of_courage_does_not_counterattack_while_stunned() {
+    // While stunned (e.g., Bane Fiend's Grip during Duel), Legion Commander cannot execute a
+    // Moment of Courage counterattack even after taking 5+ incoming attacks.
+    let (mut s, [lc, sniper, bane]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(20)
+            .learn(Ab::MOMENT_OF_COURAGE, 4)
+            .learn(Ab::DUEL, 3)
+            .items([ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SNIPER)
+            .east(120)
+            .level(15)
+            .items([
+                "item_hyperstone",
+                "item_hyperstone",
+                "item_heart",
+                "item_heart",
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::BANE)
+            .offset(120, 200)
+            .level(6)
+            .learn(Ab::FIENDS_GRIP, 1)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Start Duel, then immediately Fiend's Grip LC.
+    s.hero(lc)
+        .cast_on(Ab::DUEL, sniper)
+        .until_effect(sniper, Ef::DUEL);
+    s.hero(bane)
+        .cast_on(Ab::FIENDS_GRIP, lc)
+        .until_effect(lc, Ef::BANE_FIENDS_GRIP);
+    s.observe(lc).stunned.assert_true();
+
+    // Measure over 2.2s while LC is continuously stunned and Sniper lands 5+ attacks on LC.
+    let m_stun = s.checkpoint();
+    s.advance(2.2.s());
+    s.observe(lc).stunned.assert_true();
+    // Positive control: Sniper landed multiple hits on stunned LC.
+    s.observe_damage_since(m_stun, lc)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Sniper hits stunned LC during Fiend's Grip",
+            150..=1200,
+        ));
+    // Probe: stunned LC deals 0 counterattack damage to Sniper!
+    s.observe_damage_since(m_stun, sniper).total().assert_eq(0);
+}

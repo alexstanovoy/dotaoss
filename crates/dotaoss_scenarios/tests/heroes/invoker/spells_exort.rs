@@ -930,3 +930,62 @@ fn deafening_blast_throws_back_who_walks_into_it() {
     s.observe(walker).disarmed.assert_true();
     s.observe(walker).pos.assert_outside(ARENA_WEST, fx(450));
 }
+
+#[test]
+#[ignore = "pv3 RED: Deafening Blast pushes away from Invoker's current position instead of along the wave direction (live act east(720); dotaoss east(184) west)"]
+fn deafening_blast_pushes_along_wave_direction_after_invoker_blinks_behind() {
+    let (mut s, [inv, ctrl_foe, foe]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(25)
+            .skills(&[(Q, 7), (W, 7), (E, 7)])
+            .item("item_blink"),
+        Seat::dire(HeroId::SVEN)
+            .east(450)
+            .level(1)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .east(1500)
+            .level(1)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    invoke_orbs(&mut s, inv, [Q, W, E]);
+
+    // Control: without blinking, east-bound Q7 Deafening Blast pushes ctrl_foe from east(450) to ~east(720).
+    s.hero(inv)
+        .cast_on(Ab::DEAFENING_BLAST, arena_east(450))
+        .until_cast();
+    s.advance(2.2.s());
+    s.observe(ctrl_foe).pos.assert_within(
+        arena_east(720),
+        Interval::data("control: normal east push (~east(720))", fx(0)..=fx(70)),
+    );
+
+    // Swap in fresh foe on the same flat y=0 track, refresh Invoker, cast east-bound Deafening Blast,
+    // and Blink behind foe to east(900) before the wave arrives.
+    s.hero(ctrl_foe).at(arena_east(1600)).hold();
+    s.hero(foe).at(arena_east(450)).hold();
+    s.hero(inv).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    s.hero(inv)
+        .cast_on(Ab::DEAFENING_BLAST, arena_east(450))
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(inv)
+        .use_item_on("item_blink", arena_east(900))
+        .until_cast();
+    s.advance(2.2.s());
+
+    s.observe(foe).disarmed.assert_true();
+    // Live Dota 7029 pushes foe east along the wave (~east(720)) even after Invoker blinked to 900;
+    // dotaoss pushes away from Invoker's new pos (west to ~east(184)).
+    s.observe(foe).pos.assert_within(
+        arena_east(720),
+        Interval::data(
+            "blink-behind still pushes east along wave (~east(720))",
+            fx(0)..=fx(70),
+        ),
+    );
+}

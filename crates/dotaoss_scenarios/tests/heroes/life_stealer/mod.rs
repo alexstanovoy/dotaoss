@@ -1458,3 +1458,207 @@ fn infest_drains_a_creep_by_whole_health() {
         .hp
         .assert_in(Interval::data("23 beats of 2, one either way", 903..=907));
 }
+
+/// Aghanim's Shard Infest exit applies Open Wounds only when Open Wounds is learned (`level >= 1`).
+#[test]
+#[ignore = "pv3 RED: Shard Infest exit applies Open Wounds even when Open Wounds is unlearned (live: open_wounds=false, move_speed=290; dotaoss: open_wounds=true, move_speed=145)"]
+fn shard_infest_exit_does_not_apply_unlearned_open_wounds() {
+    let (mut s, [ls, foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).shard(),
+        Seat::dire(Hero::LINA).east(180).item("item_heart"),
+    ]);
+    let creep = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(80));
+    s.advance(100.ms());
+
+    s.hero(ls)
+        .cast_on(Ab::INFEST, creep)
+        .until_effect(ls, Ef::INFEST);
+    s.advance(100.ms());
+
+    let burst = s.checkpoint();
+    s.hero(ls).cast(Ab::CONSUME);
+    s.advance(200.ms());
+
+    // Control: Infest exit still deals R3 burst damage (~286 on L1 Lina 28.5% MR).
+    s.observe_damage_since(burst, foe)
+        .by_ability(Ab::INFEST)
+        .assert_in(Interval::data("Infest R3 burst on Lina", 275..=305));
+    // With Open Wounds at level 0, Shard exit must NOT apply Open Wounds or slow the enemy.
+    s.observe(foe).has_effect(Ef::OPEN_WOUNDS).assert_false();
+    s.observe(foe).move_speed.assert_eq(fixed!(290));
+}
+
+/// Infest Consume AoE deals 40% BKB-mitigated magical burst (`115`) to Debuff Immune (BKB)
+/// enemies and attaches dormant Shard Open Wounds (no MS slow while BKB active) and Infest DoT.
+#[test]
+fn infest_consume_burst_and_shard_debuffs_interact_with_bkb_enemies() {
+    let (mut s, [ls, foe_ctrl, foe_bkb]) = arena_passive([
+        rad(
+            Hero::LIFE_STEALER,
+            18,
+            &[(Ab::INFEST, 3), (Ab::OPEN_WOUNDS, 4)],
+        )
+        .shard(),
+        Seat::dire(Hero::LINA)
+            .east(220)
+            .items(["item_vitality_booster", "item_vitality_booster"]),
+        Seat::dire(Hero::LINA).offset(220, 120).items([
+            "item_black_king_bar",
+            "item_vitality_booster",
+            "item_vitality_booster",
+        ]),
+    ]);
+    let creep = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(80));
+    s.advance(100.ms());
+
+    s.hero(ls)
+        .cast_on(Ab::INFEST, creep)
+        .until_effect(ls, Ef::INFEST);
+    s.hero(foe_bkb).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+
+    let exit = s.checkpoint();
+    s.hero(ls).cast(Ab::CONSUME);
+    s.advance(300.ms());
+
+    // Control: non-BKB enemy takes full R3 burst (~286) and is slowed by Open Wounds.
+    s.observe_damage_since(exit, foe_ctrl)
+        .by_ability(Ab::INFEST)
+        .assert_in(Interval::data("non-BKB R3 Infest burst", 275..=320));
+    s.observe(foe_ctrl)
+        .has_effect(Ef::OPEN_WOUNDS)
+        .assert_true();
+
+    // BKB enemy takes 40% BKB-mitigated magical burst (115), keeps full 290 MS while debuff
+    // immune, and carries dormant Open Wounds and Infest DoT modifiers.
+    s.observe_damage_since(exit, foe_bkb)
+        .by_ability(Ab::INFEST)
+        .assert_in(Interval::data(
+            "BKB 40% mitigated R3 Infest burst (115)",
+            110..=120,
+        ));
+    s.observe(foe_bkb).move_speed.assert_eq(fixed!(290));
+    s.observe(foe_bkb).has_effect(Ef::OPEN_WOUNDS).assert_true();
+    s.observe(foe_bkb).has_effect(Ef::INFEST_DOT).assert_true();
+}
+
+/// Lotus Orb reflected Open Wounds heals the reflecting hero for the original caster's rank
+/// (`50%` at R4), not rank 1 (`20%`).
+#[test]
+#[ignore = "pv3 RED: Lotus-reflected Open Wounds heals at rank 1 20% instead of the original caster's rank 4 50% (live: 95 HP healed; dotaoss: 43 HP)"]
+fn lotus_reflected_open_wounds_heals_at_original_casters_rank() {
+    let (mut s, [ls, lina]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::OPEN_WOUNDS, 4)])
+            .items(["item_vitality_booster", "item_vitality_booster"]),
+        Seat::dire(Hero::LINA)
+            .east(260)
+            .level(10)
+            .learn(Ab::DRAGON_SLAVE, 4)
+            .items([
+                "item_lotus_orb",
+                "item_vitality_booster",
+                "item_vitality_booster",
+            ]),
+    ]);
+    s.advance(100.ms());
+    s.hero(lina)
+        .use_item_on("item_lotus_orb", lina)
+        .until_cast();
+    s.advance(100.ms());
+
+    s.hero(ls).cast_on(Ab::OPEN_WOUNDS, lina).until_cast();
+    s.advance(100.ms());
+    // Control: reflection placed Open Wounds on Lifestealer.
+    s.observe(ls).has_effect(Ef::OPEN_WOUNDS).assert_true();
+
+    // Hurt Lina (no Heart) so heal delta is unmistakable, then cast Dragon Slave R4 on Lifestealer.
+    s.hero(lina).set_vitals(Some(400), None);
+    s.advance(50.ms());
+    let lina_hp0 = s.observe(lina).hp;
+    let nuke = s.checkpoint();
+    s.hero(lina).cast_on(Ab::DRAGON_SLAVE, ls).until_cast();
+    s.advance(500.ms());
+
+    // Control: Dragon Slave R4 instant hit (Slow Burn splits DoT) lands for 170 in both engines.
+    s.observe_damage_since(nuke, ls)
+        .by_ability(Ab::DRAGON_SLAVE)
+        .assert_in(Interval::data(
+            "Dragon Slave R4 instant hit on L18 LS",
+            165..=175,
+        ));
+    // 50% R4 spell lifesteal heals ~95 HP (+ base regen); rank 1 (20%) heals only ~43 HP.
+    (s.observe(lina).hp - lina_hp0).assert_in(Interval::data(
+        "R4 reflected Open Wounds 50% spell lifesteal (~95 HP, not ~43 HP)",
+        85..=110,
+    ));
+}
+
+/// Consuming a Dire lane creep with Infest grants Feast's +1 permanent max HP bonus just like
+/// killing a creep with an attack.
+#[test]
+fn feast_permanent_max_hp_increases_on_infest_consume() {
+    let (mut s, [ls, _foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::FEAST, 4), (Ab::INFEST, 3)]),
+        Seat::dire(Hero::LINA).east(1200),
+    ]);
+    let creep_kill = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(90));
+    let creep_infest =
+        s.spawn_demo_melee_creep(ls, Team::Dire, dotaoss_testkit::arena_offset(0, -140));
+    s.advance(100.ms());
+    s.unit(creep_kill).root_self(15.s()).disarm_self(15.s());
+    s.unit(creep_infest).root_self(15.s()).disarm_self(15.s());
+
+    // Control: L18 Lifestealer starts at 1460 max HP; killing a melee creep by attack raises it to 1461.
+    s.observe(ls).max_hp.assert_eq(1460);
+    s.hero(ls).damage_on(creep_kill, 500, Dk::Pure);
+    s.advance(100.ms());
+    s.hero(ls).attack(creep_kill).until_death_of(creep_kill);
+    s.hero(ls).stop();
+    s.advance(100.ms());
+    s.observe(ls).max_hp.assert_eq(1461);
+
+    // Consuming a Dire melee creep via Infest also grants +1 Feast permanent max HP (1462).
+    s.hero(ls)
+        .cast_on(Ab::INFEST, creep_infest)
+        .until_effect(ls, Ef::INFEST);
+    s.advance(100.ms());
+    s.hero(ls).cast(Ab::CONSUME);
+    s.advance(300.ms());
+    s.observe(creep_infest).alive.assert_false();
+    s.observe(ls).max_hp.assert_eq(1462);
+}
+
+/// Moving Aghanim's Scepter to the backpack while inside an enemy hero keeps the normal `1.25s`
+/// attack cadence rather than clamping the interval to 1 tick (30 attacks/s).
+#[test]
+#[ignore = "pv3 RED: backpacking Scepter while infesting an enemy hero clamps attack_rate_enemy to 1 tick (live: Pudge alive, Infest active, 106..193 total dmg; dotaoss: Pudge killed with 3508 dmg)"]
+fn scepter_infest_backpacking_scepter_inside_enemy_keeps_normal_attack_cadence() {
+    let (mut s, [ls, pudge]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).item("item_ultimate_scepter"),
+        Seat::dire(Hero::PUDGE)
+            .east(120)
+            .level(18)
+            .items(["item_heart", "item_heart"]),
+    ]);
+    s.advance(100.ms());
+    s.hero(ls)
+        .cast_on(Ab::INFEST, pudge)
+        .until_effect(ls, Ef::INFEST);
+
+    // Move Scepter to backpack slot 6 while inside enemy Pudge.
+    s.hero(ls).backpack("item_ultimate_scepter", 0);
+    let inside = s.checkpoint();
+    s.advance(2.5.s());
+
+    // Control: Lifestealer is still inside Pudge and Pudge is alive.
+    s.observe(ls).has_effect(Ef::INFEST).assert_true();
+    s.observe(pudge).alive.assert_true();
+    // Normal 1.25s cadence deals 2-3 hits (~106..193 total dmg with melee block) over 2.5s;
+    // dotaoss attacks every tick (3508 dmg, killing Pudge).
+    s.observe_damage_since(inside, pudge)
+        .total()
+        .assert_in(Interval::data(
+            "normal Scepter Infest cadence over 2.5s (2-3 hits)",
+            90..=210,
+        ));
+}

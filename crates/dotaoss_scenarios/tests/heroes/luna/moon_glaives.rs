@@ -161,3 +161,52 @@ fn moon_glaives_diffusal_potency_manta_illusion_and_cancelled_attack() {
         .by_ability(Ab::MOON_GLAIVE)
         .assert_eq(0);
 }
+
+#[test]
+fn moon_glaives_does_not_bounce_to_invisible_enemy() {
+    let (mut s, [luna, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA)
+            .level(10)
+            .learn(Ab::MOON_GLAIVE, 4)
+            .items(["item_eagle"; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(200)
+            .level(15)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .east(400)
+            .level(15)
+            .item(ItemId::HEART)
+            .item("item_invis_sword")
+            .passive(),
+    ])
+    .build();
+
+    // Control: while foe2 is visible, Moon Glaives bounces from foe1 to foe2.
+    let m_vis = s.checkpoint();
+    s.hero(luna).attack(foe1).until_hit_on(foe1);
+    s.hero(luna).stop();
+    s.advance(1.6.s());
+    s.observe_damage_since(m_vis, foe2)
+        .by_ability(Ab::MOON_GLAIVE)
+        .assert_in(Interval::data(
+            "Control: bounce hits visible foe2",
+            50..=150,
+        ));
+
+    // Turn foe2 invisible with Shadow Blade: Moon Glaives must not bounce to an unseen unit.
+    s.hero(foe2).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(foe2).invisible.assert_true();
+
+    let m_inv = s.checkpoint();
+    s.hero(luna).attack(foe1).until_hit_on(foe1);
+    s.hero(luna).stop();
+    s.advance(1.6.s());
+    s.observe_damage_since(m_inv, foe2)
+        .by_ability(Ab::MOON_GLAIVE)
+        .assert_eq(0);
+}

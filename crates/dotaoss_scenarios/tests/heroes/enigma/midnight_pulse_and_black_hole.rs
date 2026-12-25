@@ -387,3 +387,58 @@ fn black_hole_swirls_its_victims_around_its_centre() {
         Interval::data("the swirl", fx(0)..=fx(6)),
     );
 }
+
+#[test]
+fn black_hole_interrupts_slark_pounce_mid_leap() {
+    // Control: Slark at (400, -100) facing north Pounces 700u to ~(400, +600).
+    // With Enigma channeling Black Hole at (400, +480) (radius 420), Slark's Pounce enters the
+    // southern rim and is immediately interrupted and held inside Black Hole (well short of +600).
+    let (mut s, [enigma, slark]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA).level(18).learn(Ab::BLACK_HOLE, 3),
+        Seat::dire(HeroId::SLARK)
+            .offset(400, -160)
+            .level(7)
+            .learn(Ab::POUNCE, 4),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: walk briefly north so Slark faces north near (400, -100), then Pounce north to ~(400, +600).
+    s.hero(slark).move_to(arena_offset(400, 100));
+    s.advance(200.ms());
+    s.hero(slark).stop();
+    s.advance(100.ms());
+    s.hero(slark).cast(Ab::POUNCE).until_cast();
+    s.advance(900.ms());
+    s.observe(slark).pos.assert_within(
+        arena_offset(400, 600),
+        Interval::data("700u Pounce north", fx(0)..=fx(160)),
+    );
+
+    // Reset Slark south of Black Hole (530u south > 420u radius + hull), walk briefly north to
+    // face north, start Black Hole at (400, 480), then Pounce north into the Black Hole!
+    s.hero(slark)
+        .at(arena_offset(400, -160))
+        .hold()
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(slark).move_to(arena_offset(400, 100));
+    s.advance(200.ms());
+    s.hero(slark).stop();
+    s.advance(100.ms());
+    s.hero(enigma)
+        .cast_on(Ab::BLACK_HOLE, arena_offset(400, 480))
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(slark).cast(Ab::POUNCE).until_cast();
+    s.advance(900.ms());
+    s.observe(slark).stunned.assert_true();
+    s.observe(slark).pos.assert_within(
+        arena_offset(400, 480),
+        Interval::data("caught inside 420u Black Hole", fx(0)..=fx(415)),
+    );
+    s.observe(slark)
+        .pos
+        .assert_outside(arena_offset(400, 600), fx(350));
+}

@@ -389,3 +389,35 @@ fn elder_titan_l10r_cleave_talent_is_not_breakable() {
         40..=46,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Momentum grants bonus armor from move speed to Elder Titan's Manta illusions (live act real 36.37, illusion 14.20; dotaoss illusion 36.37)"]
+fn elder_titan_manta_illusions_do_not_gain_momentum_armor() {
+    // Live Dota 7029: Momentum's bonus armor from bonus move speed applies only to Elder Titan
+    // himself, not to his Manta Style illusions.
+    // L25 ET with Boots of Travel (+90 MS) + Manta (+10% MS, +26 AGI):
+    //   base armor (~14.5) + Manta AGI (+4.3) -> ~18.2 armor on illusions, vs ~40.4 on real ET.
+    let (mut s, [et, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ELDER_TITAN)
+            .level(25)
+            .items(["item_travel_boots", "item_manta"]),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .passive()
+    .build();
+
+    // Positive control: real ET gains Momentum bonus armor (> 35 armor at L25 + Travel + Manta).
+    s.observe(et).armor.assert_in(Interval::data(
+        "real L25 ET with Travel + Manta gains Momentum armor (~38..=42)",
+        fx(35)..=fx(44),
+    ));
+
+    s.hero(et).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let illu = s.illusion(et, 0);
+    // Manta illusion has the same 418 MS but receives 0 Momentum bonus armor (~16..=20).
+    s.observe(illu).armor.assert_in(Interval::data(
+        "Manta illusion gets 0 Momentum bonus armor (~16..=20)",
+        fx(14)..=fx(22),
+    ));
+}

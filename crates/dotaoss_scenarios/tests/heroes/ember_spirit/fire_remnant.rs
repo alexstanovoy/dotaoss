@@ -297,3 +297,125 @@ fn activate_fire_remnant_does_not_shove_an_enemy_on_the_remnant() {
     );
     s.observe(sven).pos.assert_eq(arena_east(900));
 }
+
+/// Live Dota 7029: Activate Fire Remnant scales its dash speed to `max(1300, dist / 0.4)` so even
+/// a 2200 u dash completes within 0.4 s of travel (0.65 s total including the 0.2 s cast point).
+#[test]
+#[ignore = "pv3 RED: Activate Fire Remnant uses fixed 1300 u/s instead of max(1300, dist/0.4) (live Dota 7029 dist to east(2200) at +0.65 s: 0; dotaoss: 1333)"]
+fn activate_fire_remnant_long_distance_dash_finishes_within_max_travel_time() {
+    let (mut s, [ember, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(18)
+            .learn(Ab::FIRE_REMNANT, 3)
+            .scepter(),
+        Seat::dire(HeroId::SVEN).east(2600).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    // Place remnant at east(2200) (within Scepter 3000 range) and wait for it to arrive.
+    s.hero(ember)
+        .cast_on(Ab::FIRE_REMNANT, arena_east(2200))
+        .until_cast();
+    s.advance(1.8.s());
+    // Control: Activate Fire Remnant casts and starts the dash in both engines.
+    s.hero(ember)
+        .cast_on(Ab::ACTIVATE_FIRE_REMNANT, arena_east(2200))
+        .until_cast();
+    s.observe(ember)
+        .has_effect(Ef::FIRE_REMNANT_DASH)
+        .assert_true();
+
+    // 0.65 s after cast settle (> 0.4 s max travel time, < 1.69 s fixed 1300 u/s): arrived!
+    s.advance(0.65.s());
+    s.observe(ember).pos.assert_within(
+        arena_east(2200),
+        Interval::data(
+            "2200 u Activate dash finishes within 0.4 s max travel time",
+            fx(0)..=fx(70),
+        ),
+    );
+}
+
+/// Live Dota 7029: casting Activate Fire Remnant while a remnant is still in flight chases the
+/// moving remnant toward its target point rather than stopping where the remnant stood at cast.
+#[test]
+#[ignore = "pv3 RED: Activate Fire Remnant freezes waypoint at cast-time remnant position instead of chasing a flying remnant (live Dota 7029 dist to east(811): 48.8; dotaoss: stops at east(368.5), dist 442)"]
+fn activate_fire_remnant_chases_a_still_flying_remnant() {
+    let (mut s, [ember, _sven]) = ember_passive_vs_sven(18, &[(Ab::FIRE_REMNANT, 3)], 1600);
+    // Send remnant 1200 u east at 737.5 u/s (~1.63 s flight) and Activate after only 0.25 s (~184 u).
+    s.hero(ember)
+        .cast_on(Ab::FIRE_REMNANT, arena_east(1200))
+        .until_cast();
+    s.observe(ember)
+        .ability(Ab::FIRE_REMNANT)
+        .charges
+        .assert_eq(2);
+    s.advance(0.25.s());
+    s.hero(ember)
+        .cast_on(Ab::ACTIVATE_FIRE_REMNANT, arena_east(1200))
+        .until_cast();
+    s.advance(1.5.s());
+    // Live chases the moving remnant and intercepts it near ~811 u east (far past cast-time ~368 u).
+    s.observe(ember).pos.assert_within(
+        arena_east(811),
+        Interval::data(
+            "Ember intercepts the flying remnant near ~811 u east (not cast-time ~368 u)",
+            fx(0)..=fx(90),
+        ),
+    );
+}
+
+/// Live Dota 7029: with Aghanim's Shard, a Fire Remnant deals zero Immolation damage to enemies
+/// it flies past in transit, and only burns once it arrives at its destination; an arrived Shard
+/// remnant continues burning even after Ember Spirit dies.
+#[test]
+fn fire_remnant_shard_does_not_burn_in_flight_and_keeps_burning_after_ember_dies() {
+    let (mut s, [ember, pudge_mid, pudge_end]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(18)
+            .learn(Ab::FIRE_REMNANT, 3)
+            .shard(),
+        Seat::dire(HeroId::PUDGE).east(450).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE).east(900).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Send remnant 900 u east (737.5 u/s -> ~1.22 s flight); passes pudge_mid at ~0.61 s.
+    let m_fly = s.checkpoint();
+    s.hero(ember)
+        .cast_on(Ab::FIRE_REMNANT, arena_east(900))
+        .until_cast();
+    s.observe(ember)
+        .ability(Ab::FIRE_REMNANT)
+        .charges
+        .assert_eq(2);
+    s.advance(1.5.s());
+    // Flying past pudge_mid deals 0 Immolation damage.
+    s.observe_damage_since(m_fly, pudge_mid)
+        .by_ability(Ab::IMMOLATION)
+        .assert_eq(0);
+
+    // Once arrived at east(900), the Shard remnant burns pudge_end while Ember is alive.
+    let m_alive = s.checkpoint();
+    s.advance(1.2.s());
+    s.observe_damage_since(m_alive, pudge_end)
+        .by_ability(Ab::IMMOLATION)
+        .assert_in(Interval::data(
+            "Arrived Shard remnant burns pudge_end while Ember is alive",
+            25..=60,
+        ));
+
+    // After Ember dies at ARENA_WEST, the arrived Shard remnant continues burning pudge_end.
+    s.hero(ember).suicide();
+    s.wait_death(ember);
+    s.advance(0.6.s());
+    let m_dead = s.checkpoint();
+    s.advance(1.5.s());
+    s.observe_damage_since(m_dead, pudge_end)
+        .by_ability(Ab::IMMOLATION)
+        .assert_in(Interval::data(
+            "Arrived Shard remnant keeps burning pudge_end after Ember dies",
+            30..=60,
+        ));
+}

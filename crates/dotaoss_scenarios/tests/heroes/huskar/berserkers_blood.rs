@@ -179,3 +179,70 @@ fn berserkers_blood_shard_cauterize_mr_cost_basic_dispel_3s_heal_and_bonus_per_d
         110..=165,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Berserker's Blood skips illusions (!wearer.illusion), denying low-HP Manta illusions its HP regen and attack speed: live 120 HP over 2s and 175..195 attack dmg over 3s, dotaoss 16 HP and 65 dmg"]
+fn berserkers_blood_manta_illusion_gains_attack_speed_and_regen_at_low_hp() {
+    // Live Dota 7029: Huskar's Manta illusions inherit Berserker's Blood attack speed and HP
+    // regeneration as their HP drops (though not its bonus magic resistance).
+    // L15 Huskar + Manta: STR = 22 + 14*3.4 + 10 = 79.6 -> 79 STR (max_hp ~1780).
+    //   Full-HP illusion regen: ~8.4 HP/s (~17 HP over 2s).
+    //   10%-HP illusion regen (R4 70% STR = +55.3 HP/s -> ~64 HP/s): ~128 HP over 2s!
+    let (mut s, [h, foe]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR)
+            .level(15)
+            .skills(&[(Ab::BERSERKERS_BLOOD, 4)])
+            .items([ItemId::MANTA])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(350)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(h).use_item(ItemId::MANTA).until_cast();
+    s.advance(250.ms());
+    let ill0 = s.illusion(h, 0);
+    let ill1 = s.illusion(h, 1);
+    s.hero(h).destroy(ill1);
+    s.unit(ill0).stop();
+    s.advance(100.ms());
+
+    // Control: full-HP illusion regens base + STR only (~17 HP over 2s).
+    s.unit(ill0).set_vitals(Some(1400), None);
+    let hp_hi = s.observe(ill0).hp;
+    s.advance(2.s());
+    (s.observe(ill0).hp - hp_hi).assert_in(Interval::data(
+        "High-HP Huskar Manta illusion regen over 2s (~17..26 HP)",
+        14..=30,
+    ));
+
+    // Low-HP (10% HP = 180) illusion gains full Berserker's Blood HP regen (~64 HP/s -> ~125 HP over 2s)!
+    s.unit(ill0).set_vitals(Some(180), None);
+    let hp_lo = s.observe(ill0).hp;
+    s.advance(2.s());
+    (s.observe(ill0).hp - hp_lo).assert_in(Interval::data(
+        "Low-HP Huskar Manta illusion Berserker's Blood regen over 2s (~125 HP)",
+        105..=140,
+    ));
+
+    // Low-HP illusion also gains Berserker's Blood attack speed (~491 AS vs ~179 AS -> ~9 hits in 3s
+    // vs ~3 hits at base AS)!
+    s.unit(ill0).set_vitals(Some(180), None);
+    let m_atk = s.checkpoint();
+    s.unit(ill0).attack(foe);
+    s.advance(3.s());
+    s.unit(ill0).stop();
+    // L15 Huskar + Manta ranged illusion deals 28% damage vs Lina 3.5 armor (~20/hit):
+    // 3 hits at base AS ~60 dmg; 8..10 hits with Berserker's Blood AS ~160..210 dmg!
+    s.observe_damage_since(m_atk, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Low-HP Huskar Manta illusion boosted AS attack damage over 3s (~175)",
+            140..=230,
+        ));
+}

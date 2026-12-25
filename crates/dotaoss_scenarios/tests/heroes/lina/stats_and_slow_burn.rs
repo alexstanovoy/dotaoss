@@ -307,3 +307,127 @@ fn lina_slow_burn_with_flame_cloak_single_amped() {
             142..=156,
         ));
 }
+
+/// Live Dota 7029: Lina's L25L talent (`150%` guaranteed crit on Slow-Burning targets) still
+/// crits after the target activates Black King Bar.
+#[test]
+#[ignore = "pv3 RED: Lina L25L Slow Burn 150% crit is suppressed by debuff immunity in strike.rs (live act 186 crit dmg through BKB; dotaoss SOFT 125 plain hit)"]
+fn lina_l25l_slow_burn_crit_pierces_bkb() {
+    let (mut s, [lina, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(25)
+            .learn(Ab::DRAGON_SLAVE, 4)
+            .talent(TalentSlot::of::<6>()),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART])
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+
+    // Control: without Slow Burn, L25 Lina (25 + 124 = 149 avg, 145..153) vs L1 Lion (3.0 armor ->
+    // 0.8475) deals 123..130; with Slow Burn before BKB she crits 150% for 184..195.
+    let m_plain = s.checkpoint();
+    s.hero(lina).attack(foe).until_hit_on(foe);
+    s.hero(lina).stop();
+    s.observe_damage_since(m_plain, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control: plain L25 Lina hit without Slow Burn (122..131)",
+            122..=131,
+        ));
+
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(350))
+        .until_effect(foe, Ef::LINA_SLOW_BURN);
+    let m_pre = s.checkpoint();
+    s.hero(lina).attack(foe).until_hit_on(foe);
+    s.hero(lina).stop();
+    s.observe_damage_since(m_pre, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control: 150% L25L crit before BKB (183..196)",
+            183..=196,
+        ));
+
+    // Activate BKB on the burning target: L25L STILL crits for 150% (183..196, NOT 123..130).
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.observe(foe).debuff_immune.assert_true();
+    let m_bkb = s.checkpoint();
+    s.hero(lina).attack(foe).until_hit_on(foe);
+    s.hero(lina).stop();
+    s.observe_damage_since(m_bkb, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "L25L 150% crit pierces BKB on Slow-Burning target (183..196)",
+            183..=196,
+        ));
+}
+
+/// Live Dota 7029: Lina's L25L `150%` guaranteed crit against a Slow-Burning target applies to
+/// real Lina's attacks, NOT to her Manta illusions (which deal plain 25% damage with or without
+/// Slow Burn).
+#[test]
+fn lina_l25l_slow_burn_crit_does_not_proc_for_manta_illusions() {
+    let (mut s, [lina, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(25)
+            .learn(Ab::DRAGON_SLAVE, 4)
+            .talent(TalentSlot::of::<6>())
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .passive()
+    .build();
+
+    // L25 Lina + Manta (+10 INT -> 159 avg, 155..163); ranged Manta illusion deals 25% = 38.75..40.75
+    // raw -> vs L1 Lion (3.0 armor -> 0.8475) = 32.8..34.5 plain.
+    s.hero(lina).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill0 = s.illusion(lina, 0);
+    let ill1 = s.illusion(lina, 1);
+    s.hero(lina).destroy(ill1);
+    s.unit(ill0).hold();
+
+    // Control 1: Manta illusion hit without Slow Burn deals plain 25% damage (32..=36).
+    let m_ctrl = s.checkpoint();
+    s.unit(ill0).attack(foe).until_hit_on(foe);
+    s.unit(ill0).stop();
+    s.observe_damage_since(m_ctrl, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control: Manta illusion plain hit without Slow Burn (32..=36)",
+            32..=36,
+        ));
+
+    // Apply Slow Burn: Manta illusion still deals plain 25% (no 150% crit), while real Lina crits!
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(350))
+        .until_effect(foe, Ef::LINA_SLOW_BURN);
+    let m_ill = s.checkpoint();
+    s.unit(ill0).attack(foe).until_hit_on(foe);
+    s.unit(ill0).stop();
+    s.observe_damage_since(m_ill, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Manta illusion does not proc L25L crit on Slow-Burning target (32..=36)",
+            32..=36,
+        ));
+
+    // Control 2: real Lina DOES crit the same Slow-Burning target for 150% (195..=212).
+    let m_real = s.checkpoint();
+    s.hero(lina).attack(foe).until_hit_on(foe);
+    s.hero(lina).stop();
+    s.observe_damage_since(m_real, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Control: real Lina procs 150% L25L crit on Slow-Burning target (195..=212)",
+            195..=212,
+        ));
+}

@@ -332,3 +332,89 @@ fn wolf_bite_takes_the_rank_of_shapeshift() {
     s.observe(lycan).ability(Ab::SHAPESHIFT).level.assert_eq(3);
     s.observe(lycan).ability(Ab::WOLF_BITE).level.assert_eq(3);
 }
+
+/// Live Dota 7029: casting Shapeshift while injured adds the full `+225/+325/+425` bonus health
+/// directly to current HP rather than keeping the current health percentage.
+#[test]
+#[ignore = "pv3 RED: Shapeshift preserves HP percentage instead of adding full +425 bonus health directly to current HP (live act 1385 HP; dotaoss SOFT 1176)"]
+fn lycan_shapeshift_adds_bonus_health_whole_to_injured_lycan() {
+    let (mut s, [lycan, _]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN).level(18).learn(Ab::SHAPESHIFT, 3),
+        Seat::dire(HeroId::LION).east(900),
+    ])
+    .passive()
+    .build();
+
+    // L18 Lycan base max HP: STR 28 + 17*3.4 = 85.8 (85) -> 200 + 85*20 = 1900.
+    // Control: max HP rises by +425 to 2325 in both engines.
+    s.observe(lycan).max_hp.assert_eq(1900);
+    s.set_hp(lycan, 950);
+    s.advance(100.ms());
+    s.hero(lycan)
+        .cast(Ab::SHAPESHIFT)
+        .until_effect(lycan, Ef::SHAPESHIFT);
+    s.observe(lycan).max_hp.assert_eq(2325);
+    // Live adds the full +425 to current HP (950 + 425 = 1375 + ~11 regen over 1.2s -> ~1386),
+    // not half (+212.5 -> ~1173).
+    s.observe(lycan).hp.assert_in(Interval::data(
+        "Injured Lycan gains full +425 bonus HP on Shapeshift (~1375 + regen)",
+        1370..=1405,
+    ));
+}
+
+/// Live Dota 7029: Wolf Bite turns a ranged ally into a melee attacker (`150` range), enabling
+/// melee Battle Fury cleave on nearby enemies; Shapeshift's 1.1s transform self-stun pierces BKB.
+#[test]
+fn lycan_wolf_bite_enables_battle_fury_cleave_on_ranged_ally_and_shapeshift_stuns_through_bkb() {
+    let (mut s, [lycan, ally, foe, behind]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN)
+            .level(18)
+            .learn(Ab::SHAPESHIFT, 3)
+            .scepter()
+            .item("item_black_king_bar"),
+        Seat::rad(HeroId::LION)
+            .east(120)
+            .level(10)
+            .items(["item_bfury", "item_rapier"]),
+        Seat::dire(HeroId::AXE)
+            .east(260)
+            .level(10)
+            .items([ItemId::HEART, ItemId::HEART]),
+        Seat::dire(HeroId::LION)
+            .east(430)
+            .level(10)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .passive()
+    .build();
+
+    // 1. Control: ranged Lion with Battle Fury does NOT cleave behind Axe before Wolf Bite.
+    let m0 = s.checkpoint();
+    s.hero(ally).attack(foe).until_hit_on(foe);
+    s.hero(ally).stop();
+    s.observe_damage_since(m0, behind).total().assert_eq(0);
+
+    // 2. After Wolf Bite transforms Lion to melee (150 range), attacking Axe cleaves Lion behind him.
+    s.hero(lycan)
+        .cast_on(Ab::WOLF_BITE, ally)
+        .until_effect(ally, Ef::SHAPESHIFT);
+    let m1 = s.checkpoint();
+    s.hero(ally).attack(foe).until_hit_on(foe);
+    s.hero(ally).stop();
+    s.observe_damage_since(m1, behind)
+        .total()
+        .assert_in(Interval::data(
+            "Wolf-Bitten ranged Lion cleaves with Battle Fury (non-crit ~218, 230% Shapeshift crit ~520)",
+            190..=550,
+        ));
+
+    // 3. Shapeshift 1.1s self-stun still stuns Lycan through BKB.
+    s.hero(lycan).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.observe(lycan).debuff_immune.assert_true();
+    s.hero(lycan).cast(Ab::SHAPESHIFT).until_cast();
+    s.advance(300.ms());
+    s.observe(lycan).stunned.assert_true();
+    s.wait_effect(lycan, Ef::SHAPESHIFT);
+    s.observe(lycan).stunned.assert_false();
+}

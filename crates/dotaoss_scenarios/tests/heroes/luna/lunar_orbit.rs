@@ -309,3 +309,52 @@ fn lunar_orbit_full_duration_damage_vs_pudge_at_225() {
             260..=350,
         ));
 }
+
+#[test]
+fn lunar_orbit_refresher_recast_refreshes_rather_than_stacks() {
+    let (mut s, [luna, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA)
+            .level(20)
+            .learn(Ab::LUNAR_ORBIT, 4)
+            .item("item_refresher")
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(225)
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+
+    // Break Lunar Blessing so both engines use identical Luna attack damage.
+    s.break_passives(luna, 22.s());
+
+    // Control: single R4 Lunar Orbit deals ~286..350 over 8.2s.
+    let m_one = s.checkpoint();
+    s.hero(luna)
+        .cast(Ab::LUNAR_ORBIT)
+        .until_effect(luna, Ef::LUNAR_ORBIT);
+    s.advance(8.2.s());
+    s.observe_damage_since(m_one, foe)
+        .by_ability(Ab::LUNAR_ORBIT)
+        .assert_in(Interval::data(
+            "Control: single R4 Lunar Orbit (~313..343)",
+            260..=380,
+        ));
+
+    // Recasting immediately via Refresher Orb refreshes the ring rather than stacking a second ring.
+    s.hero(luna).refresh_hero(true, true);
+    let m_two = s.checkpoint();
+    s.hero(luna)
+        .cast(Ab::LUNAR_ORBIT)
+        .until_effect(luna, Ef::LUNAR_ORBIT);
+    s.hero(luna).use_item("item_refresher").until_cast();
+    s.hero(luna).cast(Ab::LUNAR_ORBIT).until_cast();
+    s.advance(8.4.s());
+    s.observe_damage_since(m_two, foe)
+        .by_ability(Ab::LUNAR_ORBIT)
+        .assert_in(Interval::data(
+            "Refresher recast refreshes single Lunar Orbit ring (~325..345)",
+            260..=380,
+        ));
+}

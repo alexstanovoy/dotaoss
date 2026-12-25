@@ -87,3 +87,13 @@ fn the_mark_of_the_boomerang_goes_by_the_name_its_tooltip_has() {
         .collect();
     assert_eq!(marks, ["modifier_hoodwink_hunters_mark"]);
 }
+
+#[test]
+#[ignore = "pv3 RED: Hunter's Boomerang mark has no stat row for its -25% move speed slow (live -2500 bp; dotaoss None)"]
+fn hunters_boomerang_mark_has_a_stat_row_for_its_slow() {
+    let row = dotaoss_core::effect_stat(
+        Ef::HOODWINK_BOOMERANG_MARK,
+        &dotaoss_core::Laying::unbonused(0),
+    );
+    assert_eq!(row.map(|s| s.delta.move_speed_bp), Some(-2500));
+}

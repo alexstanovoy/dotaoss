@@ -1085,3 +1085,254 @@ fn earth_spike_victim_has_no_collision_while_he_is_in_the_air() {
     s.observe(sven).stunned.assert_true();
     s.observe(sven).phased.assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: Aghanim's Scepter Finger of Death blocked by Linken's Sphere on primary fails to splash 325u neighbors (live 7029 deals 657 to neighbor, dotaoss deals 0)"]
+fn scepter_finger_of_death_blocked_by_linkens_still_splashes_neighbors() {
+    // Scepter Finger of Death blocked by Linken's Sphere on the primary target still splashes
+    // enemies within 325u of the primary target on live 7029.
+    let (mut s, [lion, primary, neighbor]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(18)
+            .learn(Ab::FINGER_OF_DEATH, 3)
+            .scepter(),
+        Seat::dire(HeroId::PUDGE)
+            .east(400)
+            .item("item_sphere")
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE).east(500).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, primary)
+        .until_cast();
+    s.advance(500.ms());
+    // Positive control: Linken's Sphere blocked Finger of Death on primary.
+    s.observe_damage_since(m, primary)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_eq(0);
+    s.observe(primary)
+        .item("item_sphere")
+        .cooldown
+        .assert_in(Interval::data(
+            "Linken's popped on primary",
+            13.0.s()..=14.1.s(),
+        ));
+    // Probe: neighbor 100u away takes Scepter R3 Finger splash (900 * 0.73 = 657)!
+    s.observe_damage_since(m, neighbor)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_in(Interval::data(
+            "Scepter R3 Finger splash on neighbor (900 * 0.73 = 657)",
+            645..=670,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Ally Mana Drain truncates half of odd slow percentages at ranks 1 and 3 (live 7029 move_speed 349.375 / 365.625, dotaoss 347.75 / 364.0)"]
+fn mana_drain_ally_rank_1_and_3_give_exact_half_percent_move_speed() {
+    // Ally Mana Drain grants 50% of enemy slow (R1 15% -> +7.5%, R2 20% -> +10%, R3 25% -> +12.5%).
+    // On Sven (325 base MS): R2 = 357.5, R1 = 349.375, R3 = 365.625.
+    let (mut s, [lion, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(7).learn(Ab::MANA_DRAIN, 1),
+        Seat::rad(HeroId::SVEN).east(250),
+        Seat::dire(HeroId::PUDGE).east(900),
+    ])
+    .passive()
+    .build();
+
+    // Probe R1: 325 * 1.075 = 349.375 (2795 / 8).
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, ally).until_cast();
+    s.advance(200.ms());
+    s.observe(ally)
+        .move_speed
+        .assert_ratio(2795, 8, "R1 ally Mana Drain +7.5% on Sven = 349.375");
+    s.hero(lion).stop();
+    s.advance(100.ms());
+
+    // Positive control R2: 325 * 1.10 = 357.5 (715 / 2) matches in both engines.
+    s.hero(lion)
+        .learn(Ab::MANA_DRAIN, 1)
+        .refresh_hero(true, true);
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, ally).until_cast();
+    s.advance(200.ms());
+    s.observe(ally)
+        .move_speed
+        .assert_ratio(715, 2, "R2 ally Mana Drain +10% on Sven = 357.5");
+    s.hero(lion).stop();
+    s.advance(100.ms());
+
+    // Probe R3: 325 * 1.125 = 365.625 (2925 / 8).
+    s.hero(lion)
+        .learn(Ab::MANA_DRAIN, 1)
+        .refresh_hero(true, true);
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, ally).until_cast();
+    s.advance(200.ms());
+    s.observe(ally)
+        .move_speed
+        .assert_ratio(2925, 8, "R3 ally Mana Drain +12.5% on Sven = 365.625");
+}
+
+#[test]
+fn mana_drain_prevents_enemy_hero_from_going_invisible() {
+    // Live Dota 7029: Mana Drain prevents enemy heroes from becoming invisible while tethered.
+    let (mut s, [lion, foe_ctrl, foe_drain]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(7).learn(Ab::MANA_DRAIN, 4),
+        Seat::dire(HeroId::SVEN)
+            .offset(350, 220)
+            .item("item_invis_sword"),
+        Seat::dire(HeroId::SVEN).east(350).item("item_invis_sword"),
+    ])
+    .passive()
+    .build();
+
+    // Positive control: Shadow Blade turns an untethered enemy invisible in both engines.
+    s.hero(foe_ctrl).use_item("item_invis_sword").until_cast();
+    s.advance(400.ms());
+    s.observe(foe_ctrl).invisible.assert_true();
+
+    // Probe: start Mana Drain on foe_drain, then foe_drain activates Shadow Blade -> stays visible!
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, foe_drain).until_cast();
+    s.advance(200.ms());
+    s.observe(foe_drain)
+        .has_effect(Ef::LION_MANA_DRAIN)
+        .assert_true();
+    s.hero(foe_drain).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(foe_drain)
+        .has_effect(Ef::LION_MANA_DRAIN)
+        .assert_true();
+    s.observe(foe_drain).invisible.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Mana Drain break distance omits Aether Lens cast-range bonus (live 7029 keeps modifier_lion_mana_drain true at 1200u, dotaoss false)"]
+fn mana_drain_break_distance_extends_with_aether_lens() {
+    // Base R4 Mana Drain break distance is 1100u; Aether Lens (+200 cast range) extends it to 1300u.
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(7).learn(Ab::MANA_DRAIN, 4),
+        Seat::dire(HeroId::PUDGE).east(500),
+    ])
+    .passive()
+    .build();
+
+    // Positive control: without Aether Lens, moving foe to 1200u breaks Mana Drain.
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, foe).until_cast();
+    s.advance(200.ms());
+    s.observe(foe).has_effect(Ef::LION_MANA_DRAIN).assert_true();
+    s.hero(foe).at(arena_east(1200)).hold();
+    s.advance(200.ms());
+    s.observe(foe)
+        .has_effect(Ef::LION_MANA_DRAIN)
+        .assert_false();
+
+    // Probe: with Aether Lens (+200), moving foe to 1200u keeps Mana Drain active!
+    s.hero(foe).at(arena_east(500)).hold();
+    s.hero(lion)
+        .item("item_aether_lens")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, foe).until_cast();
+    s.advance(200.ms());
+    s.hero(foe).at(arena_east(1200)).hold();
+    s.advance(300.ms());
+    s.observe(foe).has_effect(Ef::LION_MANA_DRAIN).assert_true();
+}
+
+#[test]
+fn finger_punch_turns_lion_melee_for_battle_fury_cleave() {
+    // Under Finger Punch, live Dota 7029 turns Lion into a melee attacker so Battle Fury cleaves
+    // on top of Finger Punch's own 25% cleave (60% BF + 25% Finger Punch = 85% raw cleave).
+    // Uses ranged Lion as `behind` target to eliminate melee innate damage-block RNG.
+    let (mut s, [lion, primary, behind]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(18)
+            .learn(Ab::FINGER_OF_DEATH, 3)
+            .item("item_bfury")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(150)
+            .items([ItemId::HEART, ItemId::HEART])
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .east(280)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    // Control: normal ranged Lion with Battle Fury deals 0 cleave damage to `behind`.
+    let m_ranged = s.checkpoint();
+    s.hero(lion).attack(primary).until_hit_on(primary);
+    s.hero(lion).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_ranged, behind)
+        .total()
+        .assert_eq(0);
+
+    // Cast Finger of Death -> gains Finger Punch (melee) + Battle Fury cleave!
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, primary)
+        .until_effect(lion, Ef::LION_FINGER_PUNCH);
+    s.advance(400.ms());
+    let m_punch = s.checkpoint();
+    s.hero(lion).attack(primary).until_hit_on(primary);
+    s.hero(lion).stop();
+    s.advance(100.ms());
+    // L18 Lion (200 avg dmg w/ BF + R3 Punch) * 85% cleave * L1 Lion armor mult (100/118 = 0.8475) = ~144!
+    s.observe_damage_since(m_punch, behind)
+        .total()
+        .assert_in(Interval::data(
+            "Finger Punch (25%) + Battle Fury (60%) melee cleave on ranged behind (~144)",
+            135..=155,
+        ));
+}
+
+#[test]
+fn finger_punch_turns_lion_melee_for_echo_sabre() {
+    // Under Finger Punch, Lion becomes a true melee attacker on live Dota 7029, enabling melee-only
+    // Echo Sabre (enters 6s CD and applies its 100% move slow on hit).
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(18)
+            .learn(Ab::FINGER_OF_DEATH, 3)
+            .item("item_echo_sabre")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(150)
+            .items([ItemId::HEART, ItemId::HEART])
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    // Control: normal ranged Lion does NOT trigger Echo Sabre (CD stays 0s).
+    s.hero(lion).attack(foe).until_hit_on(foe);
+    s.hero(lion).stop();
+    s.advance(100.ms());
+    s.observe(lion)
+        .item("item_echo_sabre")
+        .cooldown
+        .assert_eq(0.s());
+
+    // Probe: after casting Finger of Death (Finger Punch active), Lion's melee hit triggers Echo Sabre!
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, foe)
+        .until_effect(lion, Ef::LION_FINGER_PUNCH);
+    s.advance(400.ms());
+    s.hero(lion).attack(foe).until_hit_on(foe);
+    s.hero(lion).stop();
+    s.advance(100.ms());
+    s.observe(lion)
+        .item("item_echo_sabre")
+        .cooldown
+        .assert_in(Interval::data(
+            "Echo Sabre triggered by melee Finger Punch (~5s CD)",
+            4.4.s()..=5.1.s(),
+        ));
+}

@@ -439,3 +439,186 @@ fn amphibian_rhapsody_can_be_switched_off_at_once() {
         .cooldown
         .assert_eq(0.s());
 }
+
+/// Strumming a song off-beat (at +0.55s, outside the 0.4s grace window) does not trigger the
+/// song, spend mana, heal, or add a Groovin' stack. Control: the on-beat Beat 1 strum works.
+#[test]
+#[ignore = "pv3 RED: Amphibian Rhapsody accepts an off-beat strum at +0.55 s due to 2x grace window (live 7029: armor 12.017, mana 501, hp 802; dotaoss: 16.017, 457, 881)"]
+fn largo_amphibian_rhapsody_rejects_an_off_beat_song_strum() {
+    let (mut s, [largo, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(18)
+            .learn(Ab::AMPHIBIAN_RHAPSODY, 3),
+        Seat::dire(HeroId::LION).east(900),
+    ])
+    .passive()
+    .build();
+
+    s.hero(largo)
+        .cast(Ab::AMPHIBIAN_RHAPSODY)
+        .until_effect(largo, Ef::LARGO_AMPHIBIAN_RHAPSODY);
+    // Control: Beat 1 on-beat strum grants 1 Groovin' stack (+4 armor: 8.017 -> 12.017).
+    s.hero(largo).cast(Ab::LARGO_SONG_FIGHT_SONG).until_cast();
+    s.advance(100.ms());
+    s.observe(largo).armor.assert_in(Interval::data(
+        "Control: Beat 1 adds 1 Groovin' stack (8.017 + 4 = 12.017)",
+        Fixed::from_ratio(1195, 100)..=Fixed::from_ratio(1208, 100),
+    ));
+
+    // Strum Good Vibrations off-beat at +0.55s: must not heal, spend mana, or add a 2nd stack.
+    s.advance(450.ms());
+    s.set_hp(largo, 800);
+    s.hero(largo).set_vitals(None, Some(500));
+    s.hero(largo)
+        .try_cast(Ab::LARGO_SONG_GOOD_VIBRATIONS)
+        .allow_rejected();
+    s.advance(100.ms());
+    s.observe(largo).armor.assert_in(Interval::data(
+        "Off-beat strum adds no Groovin' stack (stays 12.017)",
+        Fixed::from_ratio(1195, 100)..=Fixed::from_ratio(1208, 100),
+    ));
+    s.observe(largo).mana.assert_in(Interval::data(
+        "Off-beat strum spends no mana (~500)",
+        499..=502,
+    ));
+    s.observe(largo).hp.assert_in(Interval::data(
+        "Off-beat Good Vibrations does not heal (~800..802)",
+        799..=804,
+    ));
+}
+
+/// R1 Double Time with L25R (+30% song effects -> 16% * 1.3 = 20.8% MS) gives allied Lion
+/// 290 * 1.208 = 350.32 MS instead of truncating 20.8% to 20% (348.0 MS).
+/// Control: without L25R, bare R1 Double Time (+16%) gives 290 * 1.16 = 336.4 MS in both engines.
+#[test]
+#[ignore = "pv3 RED: Double Time L25R truncates fractional +20.8% move speed to +20% (live 7029: 350.32 MS; dotaoss: 348.0 MS)"]
+fn largo_double_time_l25r_keeps_fractional_move_speed_bonus() {
+    let (mut s, [largo, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(25)
+            .learn(Ab::AMPHIBIAN_RHAPSODY, 1),
+        Seat::rad(HeroId::LION).east(150),
+        Seat::dire(HeroId::LION).east(900),
+    ])
+    .passive()
+    .build();
+
+    s.hero(largo)
+        .cast(Ab::AMPHIBIAN_RHAPSODY)
+        .until_effect(largo, Ef::LARGO_AMPHIBIAN_RHAPSODY);
+    // Control: bare R1 (+16% -> 290 * 1.16 = 336.4).
+    s.hero(largo).cast(Ab::LARGO_SONG_DOUBLE_TIME).until_cast();
+    s.advance(100.ms());
+    s.observe(ally)
+        .move_speed
+        .assert_ratio(1682, 5, "Control: R1 Double Time +16% = 336.4 MS");
+
+    // Train L25R (+30% -> 20.8% MS) and strum on Beat 2 (+900ms): 290 * 1.208 = 350.32 MS!
+    s.hero(largo).talent(TalentSlot::of::<7>());
+    s.advance(900.ms());
+    s.hero(largo).cast(Ab::LARGO_SONG_DOUBLE_TIME).until_cast();
+    s.advance(100.ms());
+    s.observe(ally)
+        .move_speed
+        .assert_ratio(8758, 25, "R1 + L25R Double Time +20.8% = 350.32 MS");
+}
+
+/// R3 Double Time grants 80% slow resistance for 0.3s, cutting Lich's -25% Frost Blast slow to -5%
+/// (290 * 1.19 = 345.1 MS), then returning to +24% - 25% = 287.1 MS once the 0.3s window ends.
+#[test]
+fn largo_double_time_grants_slow_resistance_for_0_3s() {
+    let (mut s, [largo, ally, lich]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(18)
+            .learn(Ab::AMPHIBIAN_RHAPSODY, 3),
+        Seat::rad(HeroId::LION).east(150),
+        Seat::dire(HeroId::LICH)
+            .east(450)
+            .level(10)
+            .learn(Ab::FROST_BLAST, 4),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lich).cast_on(Ab::FROST_BLAST, ally).until_cast();
+    s.advance(0.1.s());
+    s.observe(ally)
+        .move_speed
+        .assert_ratio(435, 2, "Frost Blast -25% slow: 217.5 MS");
+    s.hero(largo)
+        .cast(Ab::AMPHIBIAN_RHAPSODY)
+        .until_effect(largo, Ef::LARGO_AMPHIBIAN_RHAPSODY);
+    s.hero(largo).cast(Ab::LARGO_SONG_DOUBLE_TIME).until_cast();
+    s.advance(0.1.s());
+    s.observe(ally).move_speed.assert_ratio(
+        3451,
+        10,
+        "R3 Double Time +24% MS & 80% slow resist = 345.1 MS",
+    );
+    s.advance(0.4.s());
+    s.observe(ally).move_speed.assert_ratio(
+        2871,
+        10,
+        "After 0.3s slow resist ends: +24% - 25% = 287.1 MS",
+    );
+}
+
+/// Fight Song's +30% bonus magical attack damage has no ability inflictor on live Dota 7029
+/// (unlike the burst damage when the song is strummed).
+#[test]
+#[ignore = "pv3 RED: Fight Song attack bonus magic damage is attributed to largo_song_fight_song (live 7029: 0 attributed, 81 total; dotaoss: 38 attributed)"]
+fn largo_fight_song_attack_bonus_damage_is_unattributed_to_ability() {
+    let (mut s, [largo, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(18)
+            .learn(Ab::AMPHIBIAN_RHAPSODY, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .east(120)
+            .level(10)
+            .item("item_relic")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(260)
+            .level(10)
+            .item("item_platemail")
+            .item("item_platemail")
+            .item("item_platemail")
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(largo)
+        .cast(Ab::AMPHIBIAN_RHAPSODY)
+        .until_effect(largo, Ef::LARGO_AMPHIBIAN_RHAPSODY);
+    // Control: the Fight Song burst itself IS attributed to LARGO_SONG_FIGHT_SONG (~36..40).
+    let m_burst = s.checkpoint();
+    s.hero(largo).cast(Ab::LARGO_SONG_FIGHT_SONG).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_burst, foe)
+        .by_ability(Ab::LARGO_SONG_FIGHT_SONG)
+        .assert_in(Interval::data(
+            "Control: Fight Song burst attributed",
+            34..=42,
+        ));
+
+    // Ally attack during Fight Song: deals ~82..92 total (~48 phys + ~38 bonus magic),
+    // with 0 attributed to LARGO_SONG_FIGHT_SONG on live Dota 7029.
+    let m_atk = s.checkpoint();
+    s.hero(ally).attack(foe).until_hit_on(foe);
+    s.hero(ally).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_atk, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Ally attack + Fight Song bonus magic deals ~80..95 total",
+            76..=98,
+        ));
+    s.observe_damage_since(m_atk, foe)
+        .by_ability(Ab::LARGO_SONG_FIGHT_SONG)
+        .assert_eq(0);
+}

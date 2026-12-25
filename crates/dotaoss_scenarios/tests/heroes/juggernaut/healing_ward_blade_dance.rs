@@ -190,3 +190,105 @@ fn blade_dance_crit_l20r_mult_l25l_lifesteal_and_break() {
         350..=1400,
     ));
 }
+
+#[test]
+fn blade_dance_l25l_lifesteal_does_not_proc_on_daedalus_crits() {
+    // Live Dota 7029: L25L `+40% Blade Dance Lifesteal` only lifesteals on Blade Dance crits,
+    // not on item crits (Daedalus) when Blade Dance is unlearned.
+    // With 3x Daedalus (each 30%, combined 65.7% crit per hit) and 2x Moon Shard over 2.5s
+    // (~8 swings, P(>=1 crit) > 0.9998): Daedalus crits deal huge damage but heal 0 extra HP.
+    let (mut s, [j, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JUGGERNAUT)
+            .level(25)
+            .items([
+                item("item_greater_crit"),
+                item("item_greater_crit"),
+                item("item_greater_crit"),
+                item("item_moon_shard"),
+                item("item_moon_shard"),
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(120)
+            .level(1)
+            .items([ItemId::HEART; 4])
+            .passive(),
+    ])
+    .build();
+
+    s.hero(j)
+        .talent("special_bonus_unique_juggernaut_blade_dance_lifesteal");
+    s.set_hp(j, 400);
+    let m = s.checkpoint();
+    let hp0 = s.observe(j).hp;
+    s.hero(j).attack(foe);
+    s.advance(2.5.s());
+    s.hero(j).hold();
+    // Positive control: Juggernaut landed Daedalus crits (far above 8x base non-crit damage).
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "3x Daedalus attacks + crits over 2.5s",
+            2000..=12000,
+        ));
+    // Only passive HP regen (~18..25 HP over 2.5s), zero crit lifesteal from Daedalus!
+    (s.observe(j).hp - hp0).assert_in(Interval::data(
+        "0 lifesteal on Daedalus crits without Blade Dance (passive regen only ~15..35)",
+        10..=45,
+    ));
+}
+
+#[test]
+fn blade_dance_l25l_lifesteal_takes_40_pct_creep_penalty() {
+    // Live Dota 7029: L25L `+40% Blade Dance Lifesteal` is true lifesteal and suffers the 40%
+    // creep lifesteal penalty (24% effective lifesteal vs lane creeps instead of 40%).
+    // Over 18 swings (~3.5s, 35% PRD Blade Dance crit -> ~6 crits):
+    //   Hero control heals ~40% of crit damage; creep target heals only ~24% of crit damage.
+    // Use an ancient/high-HP melee creep so it survives ~12 swings (~2.5s), measuring ratio
+    // directly by comparing creep lifesteal total against hero damage bounds.
+    let (mut s, [j, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::JUGGERNAUT)
+            .level(25)
+            .learn(Ab::BLADE_DANCE, 4)
+            .items([
+                item("item_hyperstone"),
+                item("item_hyperstone"),
+                item("item_moon_shard"),
+                ItemId::RAPIER,
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(1400).passive(),
+    ])
+    .build();
+
+    s.hero(j)
+        .talent("special_bonus_unique_juggernaut_blade_dance_lifesteal");
+    // Spawn an enemy Ancient Black Dragon (2000 HP, creep class) right in melee range.
+    let dragon = s.spawn_demo_neutral_at(
+        j,
+        dotaoss_core::NeutralKind::BlackDragon,
+        dotaoss_testkit::arena_east(120),
+    );
+    s.unit(dragon).hold();
+    s.set_hp(j, 300);
+    let m = s.checkpoint();
+    let hp0 = s.observe(j).hp;
+    s.hero(j).attack(dragon);
+    s.advance(1.8.s());
+    s.hero(j).hold();
+    // Positive control: Juggernaut heavily damaged/killed the Black Dragon (~1500..=2600 damage).
+    s.observe_damage_since(m, dragon)
+        .by_attack()
+        .assert_in(Interval::data(
+            "attacks on Ancient Black Dragon",
+            1500..=2600,
+        ));
+    // At 24% creep crit lifesteal on ~1..2 crits of ~900 dmg, heal is ~150..=520 (+ ~15 regen);
+    // without the 40% creep lifesteal penalty (40% heal_from), heal jumps far higher.
+    (s.observe(j).hp - hp0).assert_in(Interval::data(
+        "L25L creep lifesteal with 40% creep penalty (24% effective)",
+        100..=550,
+    ));
+}

@@ -378,3 +378,123 @@ fn lycan_pack_hunter_does_not_proc_from_living_wolves_when_lycan_is_dead() {
         .by_ability(Ab::PACK_HUNTER)
         .assert_eq(0);
 }
+
+/// Live Dota 7029: Pack Hunter's healing is amplified by both Holy Locket (`+10%` heal amp) and
+/// Sange (`+20%` health restoration amp).
+#[test]
+fn lycan_pack_hunter_healing_is_amplified_by_holy_locket_and_sange() {
+    // L19 Lycan (STR 89 -> ~1165 avg with 3x Rapier; Pack Hunter 5% bonus dmg, 9% heal per stack).
+    // Against L1 Lina (3.5 armor -> 0.82645 mult): ~962 attack dmg + ~49 Pack Hunter dmg.
+    let (mut s, [lycan, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN)
+            .level(19)
+            .items(["item_rapier", "item_rapier", "item_rapier"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(130)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // 1. Bare 1-stack Pack Hunter: ~49 bonus dmg, ~91..95 HP healed (+ swing regen).
+    s.set_hp(lycan, 400);
+    let hp_bare0 = s.observe(lycan).hp;
+    let m0 = s.checkpoint();
+    s.hero(lycan).attack(foe).until_hit_on(foe);
+    s.hero(lycan).stop();
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::PACK_HUNTER)
+        .assert_in(Interval::data(
+            "1-stack Pack Hunter 5% bonus dmg (~49)",
+            45..=53,
+        ));
+    (s.observe(lycan).hp - hp_bare0).assert_in(Interval::data(
+        "Bare 1-stack Pack Hunter heal (~87 + regen)",
+        88..=98,
+    ));
+
+    // 2. Holy Locket (+10% heal amp + regen): ~100..107 HP healed.
+    s.hero(lycan).item("item_holy_locket");
+    s.hero(foe).set_pools(100, 100);
+    s.advance(1.8.s());
+    s.set_hp(lycan, 400);
+    let hp_hl0 = s.observe(lycan).hp;
+    s.hero(lycan).attack(foe).until_hit_on(foe);
+    s.hero(lycan).stop();
+    (s.observe(lycan).hp - hp_hl0).assert_in(Interval::data(
+        "Holy Locket +10% heal amp on Pack Hunter (~100..108)",
+        98..=110,
+    ));
+
+    // 3. Sange (+20% restoration amp): ~107..115 HP healed.
+    s.hero(lycan)
+        .drop_item("item_holy_locket", dotaoss_testkit::ARENA_WEST)
+        .item("item_sange");
+    s.hero(foe).set_pools(100, 100);
+    s.advance(1.8.s());
+    s.set_hp(lycan, 400);
+    let hp_sg0 = s.observe(lycan).hp;
+    s.hero(lycan).attack(foe).until_hit_on(foe);
+    s.hero(lycan).stop();
+    (s.observe(lycan).hp - hp_sg0).assert_in(Interval::data(
+        "Sange +20% restoration amp on Pack Hunter (~107..118)",
+        105..=120,
+    ));
+}
+
+/// Live Dota 7029: Pack Hunter's heal (`lifesteal_pct * stacks`) includes Pack Hunter's own bonus
+/// physical damage (`bonus_damage * stacks`), not only the base attack damage. At 3 stacks with
+/// 3x Rapier (~962 attack dmg + ~145 Pack Hunter dmg = ~1107 total), 27% heals ~299 + regen (~304),
+/// whereas healing only off base attack damage yields ~260 + regen (~264).
+#[test]
+#[ignore = "pv3 RED: Pack Hunter computes heal from blow.stolen_damage alone, omitting Pack Hunter's own bonus physical damage (live act 304 HP at 3 stacks; dotaoss SOFT 264)"]
+fn lycan_pack_hunter_heals_off_its_own_bonus_damage() {
+    let (mut s, [lycan, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN)
+            .level(19)
+            .learn(Ab::SUMMON_WOLVES, 4)
+            .items(["item_rapier", "item_rapier", "item_rapier"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(130)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    let w0 = s.summoned_by_template(lycan, "npc_dota_lycan_wolf4", 0);
+    let w1 = s.summoned_by_template(lycan, "npc_dota_lycan_wolf4", 1);
+    s.unit(w0).hold();
+    s.unit(w1).hold();
+    s.advance(100.ms());
+    s.unit(w0).attack(foe).until_hit_on(foe);
+    s.unit(w0).stop().hold();
+    s.unit(w1).attack(foe).until_hit_on(foe);
+    s.unit(w1).stop().hold();
+    s.hero(foe).set_pools(100, 100);
+    s.set_hp(lycan, 400);
+    let hp0 = s.observe(lycan).hp;
+    let m = s.checkpoint();
+    s.hero(lycan).attack(foe).until_hit_on(foe);
+    s.hero(lycan).stop();
+    // Control: 3 stacks of Pack Hunter deal 15% bonus Physical damage (~145).
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::PACK_HUNTER)
+        .assert_in(Interval::data(
+            "Control: 3-stack Pack Hunter 15% bonus dmg (~145)",
+            135..=155,
+        ));
+    // 27% of (attack ~962 + Pack Hunter ~145 = ~1107) = ~299 + ~5 regen -> ~304, NOT ~264!
+    (s.observe(lycan).hp - hp0).assert_in(Interval::data(
+        "3-stack Pack Hunter heals 27% of attack + Pack Hunter bonus damage (~304)",
+        292..=316,
+    ));
+}

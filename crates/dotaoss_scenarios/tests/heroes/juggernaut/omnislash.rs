@@ -305,3 +305,49 @@ fn omnislash_strikes_count_as_omnislash() {
     ));
     s.observe_damage_since(start, foe).by_attack().assert_eq(0);
 }
+
+#[test]
+#[ignore = "pv3 RED: Omnislash jumps onto Elder Titan's invulnerable Astral Spirit instead of respecting ImmuneToOmnislash (live act modifier_juggernaut_omnislash=false after killing Lion; dotaoss true)"]
+fn omnislash_ignores_enemy_astral_spirit() {
+    // Live Dota 7029: Elder Titan's Astral Spirit has `ImmuneToOmnislash = 1`; once the initial
+    // target dies right beside an enemy Astral Spirit, Omnislash ends immediately instead of
+    // jumping onto the invulnerable Astral Spirit.
+    let (mut s, [jugg, et, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JUGGERNAUT)
+            .level(18)
+            .learn(Ab::OMNISLASH, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::ELDER_TITAN)
+            .east(900)
+            .level(18)
+            .learn(Ab::ANCESTRAL_SPIRIT, 4)
+            .passive(),
+        Seat::dire(HeroId::LION).east(250).passive(),
+    ])
+    .build();
+
+    s.hero(et)
+        .cast_on(Ab::ANCESTRAL_SPIRIT, dotaoss_testkit::arena_east(220))
+        .until_cast();
+    let spirit = s.summoned(
+        et,
+        Ab::ANCESTRAL_SPIRIT,
+        "npc_dota_elder_titan_ancestral_spirit",
+        0,
+    );
+    s.advance(100.ms());
+    s.observe_unit(spirit).alive.assert_true();
+
+    s.set_hp(foe, 10);
+    s.hero(jugg)
+        .cast_on(Ab::OMNISLASH, foe)
+        .until_effect(jugg, Ef::OMNISLASH);
+    // Advance 1.0s (well short of 3.5s R3 Omnislash, past grace period):
+    // Positive control: Lion died on the first slash and Astral Spirit is still alive nearby.
+    s.advance(1.s());
+    s.observe(foe).alive.assert_false();
+    s.observe_unit(spirit).alive.assert_true();
+    // Omnislash must have ended immediately instead of bouncing on the Astral Spirit.
+    s.observe(jugg).has_effect(Ef::OMNISLASH).assert_false();
+}

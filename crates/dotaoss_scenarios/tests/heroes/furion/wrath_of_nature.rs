@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
+use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, offset};
 
 #[test]
 fn wrath_of_nature_rank_sweep_mana_cd_ramping_bounces_l10l_l20r_and_scepter_root() {
@@ -209,4 +209,97 @@ fn wrath_of_nature_linkens_blocks_primary_but_still_bounces() {
             "Wrath bounce 2 after Linken's block = floor(110 * 0.73) = 81 (live 81 in 2 runs)",
             81..=81,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Wrath of Nature truncates per-bounce damage in integers and caps scaling one jump early: bounce #17 live act 460, dotaoss 409"]
+fn wrath_of_nature_late_bounce_damage_scales_without_integer_truncation() {
+    // R1 Wrath of Nature (100 base Magical, +10% compounding per bounce up to 16 jumps):
+    // on 0% MR melee creeps (550 HP each), bounce #1 = 100, #2 = 110, #16 = 418 (100 * 1.1^15),
+    // and #17 = 460 (100 * 1.1^16).
+    let (mut s, [np, _pudge]) = TestServer::arena([
+        Seat::rad(HeroId::FURION)
+            .offset(0, -200)
+            .level(6)
+            .learn(Ab::WRATH_OF_NATURE, 1),
+        Seat::dire(HeroId::PUDGE).east(2600).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let mut creeps = Vec::with_capacity(17);
+    for i in 0..17i32 {
+        let c = s.spawn_demo_melee_creep(np, Team::Dire, offset(ARENA_WEST, -100 + i * 100, 0));
+        s.unit(c).hold();
+        creeps.push(c);
+    }
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(np)
+        .cast_on(Ab::WRATH_OF_NATURE, creeps[0])
+        .until_cast();
+    s.advance(3.2.s());
+
+    // Control: bounce #1 = 100 and bounce #2 = 110 match in both engines.
+    s.observe_damage_since(m, creeps[0])
+        .by_ability(Ab::WRATH_OF_NATURE)
+        .assert_in(Interval::data(
+            "Control: R1 Wrath bounce #1 = 100",
+            100..=100,
+        ));
+    s.observe_damage_since(m, creeps[1])
+        .by_ability(Ab::WRATH_OF_NATURE)
+        .assert_in(Interval::data(
+            "Control: R1 Wrath bounce #2 = 110",
+            110..=110,
+        ));
+    // Bounce #17 (16th jump): 100 * 1.1^16 = 459.5 -> 460 on live Dota 7029 (dotaoss truncates to 409).
+    s.observe_damage_since(m, creeps[16])
+        .by_ability(Ab::WRATH_OF_NATURE)
+        .assert_in(Interval::data(
+            "R1 Wrath bounce #17 (16 jumps, 100 * 1.1^16 = 460)",
+            458..=461,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Wrath of Nature snapshots Scepter root ticks at cast instead of checking Scepter per bounce: bounce #4 rooted after backpacking Scepter live act false, dotaoss true"]
+fn wrath_of_nature_dropping_scepter_mid_chain_stops_later_roots() {
+    // Wrath of Nature checks Aghanim's Scepter dynamically on each bounce: dropping Scepter right
+    // after bounce #1 roots the first target but does NOT root later targets in the same chain.
+    let (mut s, [np, f1, f2, f3, f4]) = TestServer::arena([
+        Seat::rad(HeroId::FURION)
+            .level(10)
+            .learn(Ab::WRATH_OF_NATURE, 1)
+            .item("item_ultimate_scepter"),
+        Seat::dire(HeroId::PUDGE).east(350).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).east(650).item(ItemId::HEART),
+        Seat::dire(HeroId::AXE).east(950).item(ItemId::HEART),
+        Seat::dire(HeroId::LION).east(1250).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    // L10 Furion bare STR = 42.4 -> 1040 HP; + Scepter (+175 flat + 10 STR) = 1415 HP.
+    s.observe(np).max_hp.assert_eq(1415);
+
+    // Control: keeping Scepter roots both f1 and f4 (bounce #4 at +0.45s).
+    s.hero(np).cast_on(Ab::WRATH_OF_NATURE, f1).until_cast();
+    s.advance(650.ms());
+    s.observe(f1).rooted.assert_true();
+    s.observe(f4).rooted.assert_true();
+    s.advance(3.0.s());
+    s.observe(f4).rooted.assert_false();
+    let _ = (f2, f3);
+
+    // Refresh, cast Wrath on f1, and immediately backpack Scepter before bounce #4 arrives.
+    s.hero(np).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(np).cast_on(Ab::WRATH_OF_NATURE, f1).until_cast();
+    s.hero(np).backpack("item_ultimate_scepter", 0);
+    s.advance(650.ms());
+    // Confirm Scepter left active inventory (1415 -> 1040 max HP).
+    s.observe(np).max_hp.assert_eq(1040);
+    s.observe(f1).rooted.assert_true();
+    s.observe(f4).rooted.assert_false();
 }

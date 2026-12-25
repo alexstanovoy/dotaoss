@@ -461,3 +461,44 @@ fn will_o_wisp_does_not_silence_whom_it_draws() {
     s.observe(pudge).phased.assert_true();
     s.observe(pudge).silenced.assert_false();
 }
+
+#[test]
+fn kotl_solar_bind_counts_blink_dagger_teleport() {
+    let (mut s, [kotl, walker, blinker]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
+            .level(18)
+            .learn(Ab::SPIRIT_FORM, 3)
+            .shard(),
+        Seat::dire(HeroId::PUDGE).east(300),
+        Seat::dire(HeroId::PUDGE)
+            .offset(300, 180)
+            .item("item_blink"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(kotl)
+        .cast(Ab::SPIRIT_FORM)
+        .until_effect(kotl, Ef::SPIRIT_FORM);
+    s.hero(kotl)
+        .cast_on(Ab::SOLAR_BIND, walker)
+        .until_effect(walker, Ef::SOLAR_BIND);
+    s.hero(kotl)
+        .cast_on(Ab::SOLAR_BIND, blinker)
+        .until_effect(blinker, Ef::SOLAR_BIND);
+
+    s.hero(walker).move_to(arena_east(900));
+    s.advance(1.s());
+    s.hero(walker).stop();
+    s.observe(walker).move_speed.assert_in(Interval::data(
+        "walking 1s under Solar Bind slows Pudge below 240 MS",
+        fx(175)..=fx(240),
+    ));
+
+    // Blinking 900u with Blink Dagger counts toward Solar Bind distance slow (floor 100 MS).
+    s.hero(blinker)
+        .use_item_on("item_blink", arena_offset(1200, 180))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(blinker).move_speed.assert_eq(fx(100));
+}

@@ -55,3 +55,31 @@ fn blinding_light_push_is_told_as_forced() {
         Some((Ab::BLINDING_LIGHT, ForcedPhase::Pushed))
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Will-O-Wisp beacon effect uses an invented key (live 7029 modifier_keeper_of_the_light_will_o_wisp_aura, dotaoss modifier_keeper_of_the_light_will_o_wisp_beacon)"]
+fn will_o_wisp_beacon_effect_has_the_name_of_dota() {
+    let (mut s, [kotl, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
+            .level(18)
+            .learn(Ab::SPIRIT_FORM, 3)
+            .scepter(),
+        Seat::dire(HeroId::PUDGE).east(900),
+    ])
+    .passive()
+    .build();
+    s.hero(kotl)
+        .cast_on(Ab::WILL_O_WISP, arena_east(250))
+        .until_cast();
+    let beacon = s.summoned(kotl, Ab::WILL_O_WISP, super::WISP_KEY, 0);
+    s.advance(200.ms());
+    // Control: the Ignis Fatuus beacon is alive and carries a non-lifetime Will-O-Wisp effect.
+    let key = s
+        .unit_view(beacon)
+        .effects
+        .iter()
+        .filter(|e| e.inflictor == Some(dotaoss_proto::Inflictor::Ability(Ab::WILL_O_WISP)))
+        .filter_map(|e| e.id.key())
+        .find(|&k| k != "modifier_kill");
+    assert_eq!(key, Some("modifier_keeper_of_the_light_will_o_wisp_aura"));
+}

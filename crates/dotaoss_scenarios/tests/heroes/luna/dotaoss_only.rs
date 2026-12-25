@@ -41,3 +41,22 @@ fn eclipse_tells_its_area_around_luna() {
     assert_eq!(told(&mut s, start), [(arena_east(300), 675)]);
     assert_eq!(around_luna, [(ARENA_WEST, 675)]);
 }
+
+#[test]
+#[ignore = "pv3 RED: Eclipse with Aghanim's Scepter tells cast range 0 instead of 2500: live GetEffectiveCastRange 2500, dotaoss 0"]
+fn eclipse_scepter_tells_its_2500_cast_range() {
+    // Dota 7029 `GetEffectiveCastRange`: 0 without Scepter, 2500 with Scepter.
+    let (mut s, [luna, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA)
+            .level(18)
+            .skills(&[(Ab::LUCENT_BEAM, 4), (Ab::ECLIPSE, 3)]),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    // Control: without Scepter, Eclipse is a no-target self cast (range 0).
+    assert_eq!(s.view(luna).ability(Ab::ECLIPSE).range, Some(0));
+    s.hero(luna).scepter();
+    s.advance(100.ms());
+    assert_eq!(s.view(luna).ability(Ab::ECLIPSE).range, Some(2500));
+}

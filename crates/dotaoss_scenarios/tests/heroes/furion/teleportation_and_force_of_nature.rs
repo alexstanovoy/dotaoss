@@ -287,3 +287,93 @@ fn curse_of_the_forest_kaya_drop_updates_dynamically() {
             68..=72,
         ));
 }
+
+#[test]
+fn force_of_nature_on_empty_ground_spends_neither_mana_nor_cooldown() {
+    // Casting Nature's Call on genuinely treeless ground spends neither mana nor cooldown
+    // (both live Dota 7029 and dotaoss refuse the cast cleanly).
+    let (mut s, [np, _pudge]) =
+        furion_passive_vs_pudge(7, &[(Ab::SPROUT, 1), (Ab::FORCE_OF_NATURE, 4)], 1200);
+    s.hero(np).cast_on(Ab::SPROUT, arena_east(250)).until_cast();
+    s.hero(np).set_vitals(None, Some(300));
+    s.advance(100.ms());
+
+    // Control: casting on Sprout trees spends 100 mana and starts the 30s cooldown.
+    s.hero(np)
+        .cast_on(Ab::FORCE_OF_NATURE, arena_east(250))
+        .until_cast();
+    s.observe(np)
+        .ability(Ab::FORCE_OF_NATURE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Control: R4 Force of Nature CD",
+            29.s()..=30.s(),
+        ));
+    s.advance(3.5.s());
+
+    // Refresh and try casting on open treeless ground at ARENA_WEST.
+    s.hero(np)
+        .refresh_hero(true, true)
+        .set_vitals(None, Some(300));
+    s.advance(100.ms());
+    s.hero(np)
+        .try_cast_on(Ab::FORCE_OF_NATURE, ARENA_WEST)
+        .allow_rejected();
+    s.advance(700.ms());
+    s.observe(np)
+        .ability(Ab::FORCE_OF_NATURE)
+        .cooldown
+        .assert_eq(0.s());
+    s.observe(np).mana.assert_in(Interval::data(
+        "No mana spent on treeless ground (300 + 0.7s regen)",
+        300..=304,
+    ));
+}
+
+#[test]
+fn curse_of_the_forest_applies_and_burns_through_bkb() {
+    // Shard Curse of the Oldgrowth applies through BKB: the slow stays dormant under Debuff
+    // Immunity (280 MS on L1 Pudge), while magical DoT ticks still deal BKB-reduced damage
+    // (2 ticks * 24 * 0.73 * 0.40 = 14.0).
+    let (mut s, [np, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::FURION).level(10).shard(),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .item(ItemId::HEART)
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: without BKB, one attack applies Curse, slows Pudge to 252, and burns ~35 over 2 ticks.
+    let m_ctrl = s.checkpoint();
+    s.hero(np).attack(pudge).until_hit().hold();
+    s.observe(pudge)
+        .has_effect(Ef::CURSE_OF_THE_FOREST)
+        .assert_true();
+    s.observe(pudge).move_speed.assert_eq(fx(252));
+    s.advance(2.3.s());
+    s.observe_damage_since(m_ctrl, pudge)
+        .by_ability(Ab::CURSE_OF_THE_FOREST)
+        .assert_in(Interval::data("Control: 2 bare Curse ticks = 35", 33..=37));
+    s.hero(pudge).dispel(false, false);
+    s.advance(100.ms());
+
+    // Activate BKB, then attack Pudge once and observe 2 ticks.
+    s.hero(pudge).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    let m_bkb = s.checkpoint();
+    s.hero(np).attack(pudge).until_hit().hold();
+    s.observe(pudge)
+        .has_effect(Ef::CURSE_OF_THE_FOREST)
+        .assert_true();
+    s.observe(pudge).move_speed.assert_eq(fx(280));
+    s.advance(2.3.s());
+    s.observe_damage_since(m_bkb, pudge)
+        .by_ability(Ab::CURSE_OF_THE_FOREST)
+        .assert_in(Interval::data(
+            "2 Curse ticks through BKB 60% MR = 14",
+            13..=16,
+        ));
+}

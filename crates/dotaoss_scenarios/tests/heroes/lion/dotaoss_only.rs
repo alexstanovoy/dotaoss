@@ -83,3 +83,41 @@ fn mana_drain_is_told_with_its_length() {
         [Some(5.s()); 2]
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Lion ability bar omits non-hidden innate TO_HELL_AND_BACK at index 3 before FINGER_OF_DEATH (live 7029 shows 5 visible slots, dotaoss shows 4)"]
+fn lion_ability_bar_places_to_hell_and_back_before_finger_of_death() {
+    let (s, [lion]) = TestServer::arena([Seat::rad(HeroId::LION).level(1)]).build();
+    let bar: Vec<Ab> = s
+        .view(lion)
+        .abilities
+        .iter()
+        .filter(|a| a.visible)
+        .map(|a| a.id)
+        .collect();
+    assert_eq!(
+        bar,
+        [
+            Ab::EARTH_SPIKE,
+            Ab::HEX,
+            Ab::MANA_DRAIN,
+            Ab::TO_HELL_AND_BACK,
+            Ab::FINGER_OF_DEATH,
+        ]
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: EffectId::LION_MANA_DRAIN has no effect_stat row for its movement slow tooltip (live 7029 -15/-20/-25/-30%, dotaoss [None; 4])"]
+fn lion_mana_drain_slow_has_a_stat_row_for_its_tooltip() {
+    use dotaoss_core::{Laying, effect_stat};
+    use dotaoss_proto::EffectId as Ef;
+    // Control: Overwhelming Odds slow is told via effect_stat.
+    assert!(effect_stat(Ef::OVERWHELMING_ODDS_SLOW, &Laying::unbonused(0)).is_some());
+    // Live 7029: Mana Drain slows enemies by 15 / 20 / 25 / 30% across ranks 1..=4.
+    let slows = [0, 1, 2, 3].map(|rank| {
+        effect_stat(Ef::LION_MANA_DRAIN, &Laying::unbonused(rank))
+            .map(|stat| stat.delta.move_speed_bp)
+    });
+    assert_eq!(slows, [-1500, -2000, -2500, -3000].map(Some));
+}

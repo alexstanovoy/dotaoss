@@ -302,3 +302,48 @@ fn dotaoss_bug_sleight_of_fist_disarms_ember() {
     s.observe(ember).invulnerable.assert_true();
     s.observe(ember).disarmed.assert_true();
 }
+
+/// Live Dota 7029: casting Sleight of Fist while Disarmed (Heaven's Halberd) spends the cast
+/// and starts the 6.5 s cooldown, but deals 0 Sleight of Fist attack damage while Disarmed.
+#[test]
+#[ignore = "pv3 RED: Sleight of Fist performs instant attacks while Disarmed (live Dota 7029 attack damage under Heaven's Halberd: 0, total 3 from Immolation; dotaoss: 166 attack damage)"]
+fn sleight_of_fist_deals_zero_attack_damage_while_disarmed() {
+    let (mut s, [ember, axe]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(7)
+            .learn(Ab::SLEIGHT_OF_FIST, 4),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .item("item_heavens_halberd")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(axe)
+        .use_item_on("item_heavens_halberd", ember)
+        .until_cast();
+    s.advance(100.ms());
+    // Control: Ember is Disarmed, and Sleight of Fist still casts and enters its 6.5 s cooldown.
+    s.observe(ember).disarmed.assert_true();
+    let m = s.checkpoint();
+    s.hero(ember)
+        .cast_on(Ab::SLEIGHT_OF_FIST, arena_east(350))
+        .until_cast();
+    s.advance(0.6.s());
+    s.observe(ember)
+        .ability(Ab::SLEIGHT_OF_FIST)
+        .cooldown
+        .assert_in(Interval::data(
+            "R4 Sleight of Fist 6.5s CD",
+            5.5.s()..=6.6.s(),
+        ));
+    // Live Dota 7029 deals 0 Sleight of Fist attack damage while Disarmed (only 1 tiny Immolation
+    // aura tick of ~3); dotaoss ignores Disarm in perform_instant_attack and deals ~163.
+    s.observe_damage_since(m, axe).by_attack().assert_eq(0);
+    s.observe_damage_since(m, axe)
+        .total()
+        .assert_in(Interval::data(
+            "At most 0..=10 Immolation aura burn during brief blink, zero Sleight slash damage",
+            0..=10,
+        ));
+}

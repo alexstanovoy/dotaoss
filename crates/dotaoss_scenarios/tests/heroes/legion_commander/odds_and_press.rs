@@ -300,3 +300,58 @@ fn press_the_attack_ranks_strong_dispel_overlapping_ms_l15r_and_scepter() {
         .try_cast_on(Ab::PRESS_THE_ATTACK, foe)
         .expect_any_rejected();
 }
+
+#[test]
+#[ignore = "pv3 RED: Overwhelming Odds Shard barrier grants shield from pre-barrier post-MR damage even when Pipe absorbs 100% of OO (live 7029 Dagon hp_delta -274, dotaoss 205)"]
+fn overwhelming_odds_shard_barrier_tracks_actual_hero_damage_past_pipe() {
+    // Aghanim's Shard Overwhelming Odds barrier is 50% of actual damage dealt to enemy heroes.
+    // Control: hitting an unshielded enemy hero grants ~100 Shard barrier, cutting Dagon 1 HP loss
+    // from ~274 down to ~174.
+    // Probe: when Pipe of Insight absorbs 100% of Overwhelming Odds's damage (0 actual hero damage),
+    // live 7029 grants a 0-point barrier so Dagon 1 still deals full ~274 HP loss!
+    let (mut s, [lc, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(15)
+            .learn(Ab::OVERWHELMING_ODDS, 4)
+            .shard(),
+        Seat::dire(HeroId::PUDGE)
+            .east(250)
+            .item("item_pipe")
+            .item("item_dagon")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control: unshielded Pudge takes OO damage and LC's Shard barrier absorbs ~95 of Dagon 1 (~180 loss).
+    s.hero(lc).cast(Ab::OVERWHELMING_ODDS).until_cast();
+    s.advance(100.ms());
+    let hp_ctrl = s.observe(lc).hp;
+    s.hero(foe).use_item_on("item_dagon", lc).until_cast();
+    s.advance(100.ms());
+    (hp_ctrl - s.observe(lc).hp).assert_in(Interval::data(
+        "Control: unshielded OO Shard barrier cuts Dagon 1 loss to ~205",
+        196..=214,
+    ));
+
+    // Wait out the 6s barrier, activate Pipe on Pudge, cast OO again, then measure Dagon 1 HP loss!
+    s.advance(6.3.s());
+    s.hero(lc).refresh();
+    s.hero(foe).refresh();
+    s.hero(foe).use_item("item_pipe").until_cast();
+    let m = s.checkpoint();
+    s.hero(lc).cast(Ab::OVERWHELMING_ODDS).until_cast();
+    s.advance(100.ms());
+    // Control: Pipe absorbed 100% of Overwhelming Odds damage on Pudge.
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::OVERWHELMING_ODDS)
+        .assert_eq(0);
+    // Probe: 0 actual hero damage -> 0 barrier -> Dagon 1 deals full ~274 HP loss (400 * 0.6865)!
+    let hp_pipe = s.observe(lc).hp;
+    s.hero(foe).use_item_on("item_dagon", lc).until_cast();
+    s.advance(100.ms());
+    (hp_pipe - s.observe(lc).hp).assert_in(Interval::data(
+        "Pipe absorbed OO -> 0 Shard barrier -> full Dagon 1 loss (~274)",
+        262..=284,
+    ));
+}

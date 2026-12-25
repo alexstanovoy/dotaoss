@@ -359,3 +359,70 @@ fn leshrac_pulse_nova_toggle_ignore_channel_mid_tp_scroll() {
     s.advance(3.2.s());
     s.observe(lesh).pos.assert_outside(ARENA_WEST, fx(800));
 }
+
+#[test]
+fn leshrac_pulse_nova_continues_during_euls_and_l25_lightning_single_target_needs_ls() {
+    // Live Dota 7.42a build 7029:
+    // 1. With L25L Pulse Nova lightning learned but Lightning Storm at level 0, Pulse Nova deals
+    //    its own damage but emits 0 Lightning Storm strikes.
+    // 2. Once Lightning Storm is learned, L25L strikes one enemy in Pulse Nova radius and does
+    //    NOT bounce to a second enemy outside Pulse Nova radius (even inside 450 LS bounce range).
+    // 3. Self-Eul's Cyclone does NOT pause Pulse Nova waves.
+    let (mut s, [lesh, foe_in, foe_out]) = TestServer::arena([
+        dotaoss_testkit::Seat::rad(dotaoss_proto::HeroId::LESHRAC)
+            .level(25)
+            .learn(Ab::PULSE_NOVA, 3)
+            .item("item_cyclone"),
+        dotaoss_testkit::Seat::dire(dotaoss_proto::HeroId::PUDGE)
+            .east(250)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        dotaoss_testkit::Seat::dire(dotaoss_proto::HeroId::PUDGE)
+            .east(650)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(lesh).talent(TalentSlot::of::<6>());
+    s.advance(100.ms());
+
+    // 1. Lightning Storm unlearned (lv 0): Pulse Nova damages foe_in, 0 Lightning Storm strikes.
+    let m0 = s.checkpoint();
+    toggle_pulse_nova_on(&mut s, lesh);
+    s.advance(2.4.s());
+    s.observe_damage_since(m0, foe_in)
+        .by_ability(Ab::PULSE_NOVA)
+        .assert_in(Interval::data("3 waves of R3 Pulse Nova (~394)", 380..=420));
+    s.observe_damage_since(m0, foe_in)
+        .by_ability(Ab::LIGHTNING_STORM)
+        .assert_eq(0);
+
+    // 2. Learn Lightning Storm R4 and re-toggle Pulse Nova -> strikes foe_in once without bouncing
+    //    to foe_out (400u away, outside Pulse Nova radius, inside 450 LS bounce range).
+    toggle_pulse_nova_off(&mut s, lesh);
+    s.advance(1.1.s());
+    s.hero(lesh).learn(Ab::LIGHTNING_STORM, 4);
+    let m1 = s.checkpoint();
+    toggle_pulse_nova_on(&mut s, lesh);
+    s.advance(2.4.s());
+    s.observe_damage_since(m1, foe_in)
+        .by_ability(Ab::LIGHTNING_STORM)
+        .assert_in(Interval::data(
+            "single R4 Lightning Storm strike (~175)",
+            170..=182,
+        ));
+    s.observe_damage_since(m1, foe_out)
+        .by_ability(Ab::LIGHTNING_STORM)
+        .assert_eq(0);
+
+    // 3. Self-Eul's Cyclone does NOT pause Pulse Nova waves (1.7s mid-window = 2 waves ~264).
+    let m2 = s.checkpoint();
+    s.hero(lesh).use_item_on("item_cyclone", lesh).until_cast();
+    s.advance(1.7.s());
+    s.observe_damage_since(m2, foe_in)
+        .by_ability(Ab::PULSE_NOVA)
+        .assert_in(Interval::data(
+            "2 Pulse Nova waves during Cyclone (~262)",
+            250..=280,
+        ));
+}

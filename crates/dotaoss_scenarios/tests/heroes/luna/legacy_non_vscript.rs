@@ -122,6 +122,33 @@ fn luna_lunar_blessing_day_vs_night_gleipnir_l25r_night_vision_and_break() {
 }
 
 #[test]
+fn luna_lunar_blessing_aura_on_ally_survives_breaking_the_ally() {
+    let (mut s, [luna, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA).level(10).passive(),
+        Seat::rad(HeroId::SVEN).east(300).level(1).passive(),
+        Seat::dire(HeroId::PUDGE).east(-300).passive(),
+    ])
+    .day()
+    .build();
+
+    s.advance(600.ms());
+    // Control: Sven receives +10 Lunar Blessing damage (65 -> 75), and breaking Luna strips it.
+    s.observe(ally).attack_damage.assert_eq(75);
+    s.apply_silver_edge_break(luna);
+    s.advance(700.ms());
+    s.observe(ally).attack_damage.assert_eq(65);
+    s.wait_status_end(luna, Sf::BROKEN);
+    s.advance(600.ms());
+    s.observe(ally).attack_damage.assert_eq(75);
+
+    // Breaking Sven (the ally recipient, not Luna) must NOT disable Luna's incoming aura on Sven.
+    s.apply_silver_edge_break(ally);
+    s.observe(ally).broken.assert_true();
+    s.advance(300.ms());
+    s.observe(ally).attack_damage.assert_eq(75);
+}
+
+#[test]
 fn moon_glaives_bounces_do_not_inherit_primary_target_critical_strike() {
     let (mut s, [luna, axe, sven]) = TestServer::arena([
         rad(HeroId::LUNA, 18, &[(Ab::MOON_GLAIVE, 4)]).item(ItemId::DAEDALUS),

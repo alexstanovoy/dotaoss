@@ -472,3 +472,245 @@ fn ravens_veil_ranks_mana_cd_ms_invis_basic_dispel_mark_bkb_and_gleipnir() {
     s.hero(kez).hold();
     s.observe(kez).invisible.assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: Falcon Rush stops firing echo attacks after switching to Katana with Scepter (live: 292 dmg; dotaoss: 0 dmg)"]
+fn falcon_rush_echoes_continue_after_switching_to_katana_with_scepter() {
+    // Live Dota 7029: casting Falcon Rush in Sai stance and immediately switching to Katana
+    // keeps `modifier_kez_falcon_rush` active AND fires `kez_falcon_rush` echo attacks!
+    let (mut s, [kez, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(20)
+            .skills(&[(Ab::ECHO_SLASH, 4), (Ab::KAZURAI_KATANA, 1)])
+            .scepter()
+            .item(ItemId::RAPIER)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .level(20)
+            .east(120)
+            .items([ItemId::HEART; 4])
+            .passive(),
+    ])
+    .build();
+
+    // Control: in Sai stance, Falcon Rush fires echo attacks attributed to Ab::FALCON_RUSH.
+    s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
+    s.hero(kez)
+        .cast(Ab::FALCON_RUSH)
+        .until_effect(kez, Ef::FALCON_RUSH);
+    let m_ctrl = s.checkpoint();
+    s.hero(kez).attack(foe);
+    s.advance(1.2.s());
+    s.hero(kez).hold();
+    s.observe_damage_since(m_ctrl, foe)
+        .by_ability(Ab::FALCON_RUSH)
+        .assert_in(Interval::data("Control: Sai Falcon Rush echo", 80..=450));
+
+    // Switch back to Katana while Falcon Rush is active -> echo attacks must STILL fire!
+    s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
+    s.advance(100.ms());
+    s.observe(kez).has_effect(Ef::FALCON_RUSH).assert_true();
+    let m_kat = s.checkpoint();
+    s.hero(kez).attack(foe);
+    s.advance(1.2.s());
+    s.hero(kez).hold();
+    s.observe_damage_since(m_kat, foe)
+        .by_ability(Ab::FALCON_RUSH)
+        .assert_in(Interval::data(
+            "Katana stance still fires Falcon Rush echo",
+            80..=450,
+        ));
+}
+
+#[test]
+fn shodo_sai_passive_mark_is_disabled_by_break() {
+    // Live Dota 7029: Shodo Sai's passive mark chance on Sai attacks is breakable;
+    // under Break, Sai attacks must not apply `Ef::SHODO_SAI_MARK`.
+    let (mut s, [kez, foe, nyx]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(20)
+            .skills(&[(Ab::KAZURAI_KATANA, 4)])
+            .items(["item_moon_shard"; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(120)
+            .items([ItemId::HEART; 4])
+            .passive(),
+        Seat::dire(HeroId::NYX_ASSASSIN)
+            .offset(0, 140)
+            .level(6)
+            .skills(&[(Ab::VENDETTA, 1)])
+            .passive(),
+    ])
+    .build();
+    s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
+    s.advance(100.ms());
+
+    // Apply Nyx Vendetta Break (4s) and attack for 3.5s (>10 hits) -> 0 marks!
+    s.hero(nyx).cast(Ab::VENDETTA).until_cast();
+    s.hero(nyx).attack(kez).until_hit_on(kez);
+    s.hero(nyx).stop();
+    s.observe(kez).broken.assert_true();
+    s.hero(kez).attack(foe);
+    s.advance(3.5.s());
+    s.hero(kez).hold();
+    s.observe(foe).has_effect(Ef::SHODO_SAI_MARK).assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Shodo Sai critical strike is emitted as a separate Pure hit attributed to kez_shodo_sai instead of attack damage (live: 0 ability dmg; dotaoss: 398)"]
+fn shodo_sai_crit_is_attributed_to_attack_not_ability() {
+    // Live Dota 7029: consuming a Shodo Sai mark deals the full critical strike as a single
+    // physical attack (`by_attack()`, `by_ability(Ab::SHODO_SAI) == 0`), NOT a separate Pure
+    // damage instance attributed to `kez_shodo_sai`!
+    let (mut s, [kez, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(20)
+            .skills(&[(Ab::KAZURAI_KATANA, 4), (Ab::RAPTOR_DANCE, 3)])
+            .item(ItemId::RAPIER)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(120)
+            .items([ItemId::HEART; 3])
+            .passive(),
+    ])
+    .build();
+
+    s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
+    s.hero(kez).cast(Ab::RAVENS_VEIL).until_cast();
+    s.advance(400.ms());
+    // Control: Raven's Veil applied the Shodo Sai mark to foe.
+    s.observe(foe).has_effect(Ef::SHODO_SAI_MARK).assert_true();
+
+    let m = s.checkpoint();
+    s.hero(kez).attack(foe).until_hit_on(foe);
+    s.hero(kez).hold();
+    s.advance(200.ms());
+    // Control: mark was consumed and foe was stunned.
+    s.observe(foe).has_effect(Ef::SHODO_SAI_MARK).assert_false();
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::SHODO_SAI)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Shodo Sai crit scales post-barrier health_lost instead of pre-barrier attack damage and skips when uncritted hit is absorbed (live: 296 HP lost; dotaoss: 0)"]
+fn shodo_sai_crit_breaks_through_barrier_instead_of_scaling_zero_hp_lost() {
+    // Live Dota 7029: Shodo Sai's 200% critical strike multiplies pre-barrier physical attack
+    // damage, so a ~290-post-armor base hit critting to ~580 breaks through Consecrated Wraps'
+    // 360 barrier in ONE attack and deals ~220 HP damage!
+    // In dotaoss, the uncritted 290 hit is 100% absorbed by the 360 barrier (`blow.amount == 0`),
+    // so `kez_attack_landed` never runs and the single attack deals 0 HP damage!
+    let (mut s, [kez, foe, ctrl]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(20)
+            .skills(&[(Ab::KAZURAI_KATANA, 4), (Ab::RAPTOR_DANCE, 3)])
+            .item(ItemId::RAPIER)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .level(10)
+            .east(120)
+            .item("item_consecrated_wraps")
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .level(10)
+            .offset(0, -120)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+
+    // Trigger Consecrated Wraps' 360 barrier on `foe` with a tiny 10 Pure hit.
+    s.hero(kez).hit(foe, 10, dotaoss_proto::DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(foe)
+        .item("item_consecrated_wraps")
+        .charges
+        .assert_eq(0);
+
+    // Switch to Sai and mark both Svens via Raven's Veil (0 damage -> barrier stays intact at 360).
+    s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
+    s.hero(kez).cast(Ab::RAVENS_VEIL).until_cast();
+    s.advance(400.ms());
+    s.observe(foe).has_effect(Ef::SHODO_SAI_MARK).assert_true();
+    s.observe(ctrl).has_effect(Ef::SHODO_SAI_MARK).assert_true();
+
+    // Single attack on barrier-protected `foe` (L20 Sai Kez attack interval ~0.77s, point ~0.18s:
+    // 550ms lands exactly ONE hit on both dotaoss and live Dota 7029!).
+    let m_foe = s.checkpoint();
+    s.hero(kez).attack(foe);
+    s.advance(550.ms());
+    s.hero(kez).hold();
+    s.advance(100.ms());
+    // L20 Kez + Rapier in Sai (~468 raw * ~0.68 armor on L10 Sven = ~320; 200% crit = ~640 - 360 = ~280!).
+    s.observe_damage_since(m_foe, foe)
+        .total()
+        .assert_in(Interval::data(
+            "200% Shodo Sai crit breaks 360 Wraps barrier (~282 HP lost vs 0 in dotaoss)",
+            240..=320,
+        ));
+
+    // Control: single marked attack on unbarriered `ctrl` deals ~660 in both engines.
+    let m_ctrl = s.checkpoint();
+    s.hero(kez).attack(ctrl);
+    s.wait_effect_end(ctrl, Ef::SHODO_SAI_MARK);
+    s.hero(kez).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m_ctrl, ctrl)
+        .total()
+        .assert_in(Interval::data(
+            "Control: unbarriered 200% Shodo Sai crit (~660)",
+            620..=695,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Shodo Sai crit multiplies on top of Daedalus crit instead of taking the highest crit multiplier (live: 911/909 dmg; dotaoss: 1822 dmg)"]
+fn shodo_sai_crit_does_not_stack_multiplicatively_with_daedalus() {
+    // Live Dota 7029: when Shodo Sai (200% crit) and Daedalus (225% crit) both trigger on a
+    // marked target, only the highest critical multiplier applies (225%, or 200% if Daedalus does
+    // not proc) — NEVER 200% * 225% = 450%!
+    // With 6x Daedalus on L20 Sven (~405 base post-armor):
+    //   - Live: 200% = ~810 or 225% = ~911 (always inside 760..=960!).
+    //   - dotaoss: Daedalus procs -> 225% * 200% = 450% (~1822)!
+    let (mut s, [kez, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(20)
+            .skills(&[(Ab::KAZURAI_KATANA, 4), (Ab::RAPTOR_DANCE, 3)])
+            .items(["item_greater_crit"; 6])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .level(20)
+            .east(120)
+            .items([ItemId::HEART; 4])
+            .passive(),
+    ])
+    .build();
+
+    s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
+    s.hero(kez).cast(Ab::RAVENS_VEIL).until_cast();
+    s.advance(400.ms());
+    // Control: Raven's Veil applied the Shodo Sai mark.
+    s.observe(foe).has_effect(Ef::SHODO_SAI_MARK).assert_true();
+
+    // Hit 1: marked attack with 6x Daedalus (must be max(200%, 225%), never 450%!).
+    let m1 = s.checkpoint();
+    s.hero(kez).attack(foe);
+    s.wait_effect_end(foe, Ef::SHODO_SAI_MARK);
+    s.hero(kez).hold();
+    s.advance(100.ms());
+    // Control: mark was consumed.
+    s.observe(foe).has_effect(Ef::SHODO_SAI_MARK).assert_false();
+    s.observe_damage_since(m1, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Shodo Sai (200%) + 6x Daedalus (225%) takes max (~810..=911), not 450% (~1822)",
+            760..=960,
+        ));
+}

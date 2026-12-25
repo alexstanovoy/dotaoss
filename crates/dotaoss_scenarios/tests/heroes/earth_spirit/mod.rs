@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified black-box E2E tests for
 //! Earth Spirit (`npc_dota_hero_earth_spirit`).
 
+mod dotaoss_only;
 mod grip_petrify_magnetize;
 mod smash_roll;
 

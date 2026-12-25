@@ -174,3 +174,57 @@ fn furion_sprout_during_tp_scroll_completes_tp_and_defers_cast() {
     s.advance(4.5.s()); // Ensure any cast Sprout ring expires cleanly here.
     s.observe(np).alive.assert_true();
 }
+
+#[test]
+fn sprout_unit_target_casts_on_a_bkb_enemy_hero() {
+    // Sprout can directly unit-target a Debuff-Immune (BKB) enemy hero: enters 8s CD, plants
+    // the ring, and deals BKB-reduced magical damage (280 * 0.73 * 0.40 = 82).
+    let (mut s, [np, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::FURION).level(7).learn(Ab::SPROUT, 4),
+        Seat::dire(HeroId::PUDGE)
+            .east(450)
+            .item(ItemId::HEART)
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: ground-cast Sprout at BKB Pudge's position hits for ~82.
+    s.hero(pudge).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    let m_ctrl = s.checkpoint();
+    s.hero(np).cast_on(Ab::SPROUT, arena_east(450)).until_cast();
+    s.advance(150.ms());
+    s.observe_damage_since(m_ctrl, pudge)
+        .by_ability(Ab::SPROUT)
+        .assert_in(Interval::data(
+            "Control: ground Sprout deals 82 through BKB",
+            80..=84,
+        ));
+    s.advance(4.5.s());
+
+    // Unit-target BKB Pudge directly.
+    s.hero(np).refresh_hero(true, true);
+    s.hero(pudge).refresh_hero(true, true);
+    s.hero(pudge).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    let m_unit = s.checkpoint();
+    s.hero(np).try_cast_on(Ab::SPROUT, pudge).allow_rejected();
+    s.advance(600.ms());
+    s.observe(np)
+        .ability(Ab::SPROUT)
+        .cooldown
+        .assert_in(Interval::data(
+            "Unit-target Sprout on BKB enters 8s CD",
+            7.s()..=8.s(),
+        ));
+    s.observe_damage_since(m_unit, pudge)
+        .by_ability(Ab::SPROUT)
+        .assert_in(Interval::data(
+            "Unit-target Sprout on BKB deals 82",
+            80..=84,
+        ));
+    s.advance(4.5.s());
+    s.observe(np).alive.assert_true();
+}

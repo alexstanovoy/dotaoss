@@ -38,3 +38,36 @@ fn the_pull_of_black_hole_is_told_for_the_half_second_it_is_put_on_for() {
     let pull = s.view(axe).effect(Ef::ENIGMA_BLACK_HOLE).unwrap();
     assert_eq!(pull.ticks_total.map(|t| t.count()), Some(15));
 }
+
+#[test]
+#[ignore = "pv3 RED: Scepter Black Hole outer ring lays no modifier on outer-ring victims (live Dota 7029: modifier_enigma_black_hole_pull_scepter dur=0.50; dotaoss: none)"]
+fn black_hole_scepter_outer_pull_lays_scepter_modifier() {
+    // Axe at 700u from Black Hole center (outside 420u inner stun, inside 1000u Scepter pull).
+    let (mut s, [enigma, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA)
+            .level(18)
+            .learn(Ab::BLACK_HOLE, 3)
+            .scepter(),
+        Seat::dire(HeroId::AXE).east(900),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    let start = s.view(axe).pos;
+    s.hero(enigma)
+        .cast_on(Ab::BLACK_HOLE, arena_east(200))
+        .until_cast();
+    s.advance(1.s());
+    // Control: Axe IS pulled inward by the Scepter outer ring and is NOT stunned.
+    assert!(s.view(axe).pos.x < start.x, "outer ring pulls Axe inward");
+    s.observe(axe).stunned.assert_false();
+    let has_scepter_pull = s.view(axe).effects.iter().any(|row| {
+        dotaoss_core::effect_def(row.id)
+            .is_some_and(|def| def.key == "modifier_enigma_black_hole_pull_scepter")
+    });
+    assert!(
+        has_scepter_pull,
+        "live Dota 7029 lays modifier_enigma_black_hole_pull_scepter on outer-ring victims"
+    );
+}

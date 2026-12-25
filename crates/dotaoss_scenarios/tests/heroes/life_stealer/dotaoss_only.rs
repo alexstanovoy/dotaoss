@@ -62,3 +62,19 @@ fn an_infested_enemy_is_told_how_long_it_lasts() {
     let clocks: Vec<_> = told.iter().filter_map(|e| e.ticks_total).collect();
     assert_eq!(clocks.iter().map(|t| t.count()).collect::<Vec<_>>(), [120]);
 }
+
+/// Live Dota 7.42a (`GetEffectiveCastRange`): Open Wounds cast range scales 300/400/500/600 by rank.
+#[test]
+#[ignore = "pv3 RED: Open Wounds told reach stays at rank 1 (live: 300/400/500/600; dotaoss: 300 at every rank)"]
+fn open_wounds_told_reach_grows_with_its_rank() {
+    let (mut s, [ls]) = TestServer::arena([Seat::rad(HeroId::LIFE_STEALER).level(18)])
+        .passive()
+        .build();
+    let told = [(); 4].map(|()| {
+        s.hero(ls).learn(Ab::OPEN_WOUNDS, 1);
+        s.advance(100.ms());
+        s.view(ls).ability(Ab::OPEN_WOUNDS).range
+    });
+    assert_eq!(told[0], Some(300), "rank 1 is told right");
+    assert_eq!(told, [300, 400, 500, 600].map(Some));
+}

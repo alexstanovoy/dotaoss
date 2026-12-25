@@ -56,3 +56,135 @@ fn flame_guard_is_not_told_as_stacked() {
     assert!(s.view(ember).barrier_remaining(Ef::FLAME_GUARD) > 0);
     assert_eq!(s.view(ember).effect_stacks(Ef::FLAME_GUARD).unwrap_or(0), 0);
 }
+
+/// Live build 7029: standing beside Ember Spirit puts `modifier_ember_spirit_immolation_debuff`
+/// on the burned enemy.
+#[test]
+#[ignore = "pv3 RED: Immolation damages enemies without applying modifier_ember_spirit_immolation_debuff (live Dota 7029: present; dotaoss: absent)"]
+fn immolation_lays_its_burn_debuff_on_burned_enemies() {
+    let (mut s, [_ember, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT).level(7),
+        Seat::dire(HeroId::PUDGE).east(140).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let m = s.checkpoint();
+    s.advance(1.5.s());
+    // Control: Immolation is actually damaging Pudge.
+    assert!(
+        s.events_for(pudge)
+            .since(m)
+            .damaged(pudge)
+            .by_ability(Ab::IMMOLATION)
+            .total()
+            > 0
+    );
+    assert!(
+        s.view(pudge).has_effect(Ef::IMMOLATION_DEBUFF),
+        "live 7029 puts modifier_ember_spirit_immolation_debuff on burned enemies"
+    );
+}
+
+/// Live build 7029: Flame Guard puts `modifier_ember_spirit_flame_guard_debuff` (`d = 0.50`) on
+/// enemies burned by the aura.
+#[test]
+#[ignore = "pv3 RED: Flame Guard damages enemies without applying modifier_ember_spirit_flame_guard_debuff (live Dota 7029: present with 0.5 s linger; dotaoss: absent)"]
+fn flame_guard_lays_its_burn_debuff_on_burned_enemies() {
+    let (mut s, [ember, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(7)
+            .learn(Ab::FLAME_GUARD, 4),
+        Seat::dire(HeroId::PUDGE).east(300).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let m = s.checkpoint();
+    s.hero(ember).cast(Ab::FLAME_GUARD).until_cast();
+    s.advance(1.0.s());
+    // Control: Flame Guard is damaging Pudge.
+    assert!(
+        s.events_for(pudge)
+            .since(m)
+            .damaged(pudge)
+            .by_ability(Ab::FLAME_GUARD)
+            .total()
+            > 0
+    );
+    let has_fg_debuff = s.view(pudge).effects.iter().any(|e| {
+        dotaoss_core::effect_def(e.id)
+            .is_some_and(|def| def.key == "modifier_ember_spirit_flame_guard_debuff")
+    });
+    assert!(
+        has_fg_debuff,
+        "live 7029 puts modifier_ember_spirit_flame_guard_debuff on burned enemies"
+    );
+}
+
+/// Live build 7029: `ember_spirit_fire_remnant` tells reach 1400 bare, 3000 with Aghanim's
+/// Scepter, and 3200 with Scepter + Aether Lens.
+#[test]
+#[ignore = "pv3 RED: Fire Remnant told cast range ignores Scepter 3000 and Aether Lens +200 (live Dota 7029 with Scepter: 3000; dotaoss: 1400)"]
+fn fire_remnant_told_reach_includes_scepter_and_aether_lens() {
+    let (mut s, [ember, _]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(18)
+            .learn(Ab::FIRE_REMNANT, 3),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+    // Control: bare cast range is 1400 in both engines.
+    assert_eq!(s.view(ember).ability(Ab::FIRE_REMNANT).range, Some(1400));
+
+    s.hero(ember).scepter();
+    s.advance(100.ms());
+    assert_eq!(s.view(ember).ability(Ab::FIRE_REMNANT).range, Some(3000));
+
+    s.hero(ember).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(s.view(ember).ability(Ab::FIRE_REMNANT).range, Some(3200));
+}
+
+/// Live build 7029: `ember_spirit_sleight_of_fist` tells reach 650 bare and 850 with Aether Lens.
+#[test]
+#[ignore = "pv3 RED: Sleight of Fist told cast range ignores Aether Lens +200 (live Dota 7029: 850; dotaoss: 650)"]
+fn sleight_of_fist_told_reach_includes_aether_lens() {
+    let (mut s, [ember, _]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(7)
+            .learn(Ab::SLEIGHT_OF_FIST, 4),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+    // Control: bare cast range is 650 in both engines.
+    assert_eq!(s.view(ember).ability(Ab::SLEIGHT_OF_FIST).range, Some(650));
+
+    s.hero(ember).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(s.view(ember).ability(Ab::SLEIGHT_OF_FIST).range, Some(850));
+}
+
+/// Live build 7029: `ember_spirit_activate_fire_remnant` tells its global reach (99999 bare,
+/// 100199 with Aether Lens).
+#[test]
+#[ignore = "pv3 RED: Activate Fire Remnant tells cast range 0 instead of global 99999 (live Dota 7029: 99999; dotaoss: 0)"]
+fn activate_fire_remnant_told_reach_is_global() {
+    let (s, [ember, _]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(18)
+            .learn(Ab::FIRE_REMNANT, 3),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+    // Control: Activate Fire Remnant shares Fire Remnant's level (3).
+    assert_eq!(
+        s.view(ember).ability(Ab::ACTIVATE_FIRE_REMNANT).level,
+        Some(3)
+    );
+    assert_eq!(
+        s.view(ember).ability(Ab::ACTIVATE_FIRE_REMNANT).range,
+        Some(99_999)
+    );
+}

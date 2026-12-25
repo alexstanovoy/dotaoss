@@ -557,3 +557,171 @@ fn catchy_lick_does_not_shove_largo() {
     s.advance(1.s());
     s.observe(largo).pos.assert_eq(ARENA_WEST);
 }
+
+/// Frogstomp's slow lingers for 0.5s after a victim leaves the zone and after the final stomp.
+/// Control: inside the zone at +0.8s both engines slow Lion to 203 MS; 0.8s after leaving both
+/// engines clear the slow back to 290 MS.
+#[test]
+#[ignore = "pv3 RED: Frogstomp slow drops immediately on leaving or after final stomp instead of 0.5 s aura linger (live 7029: slow active, 203 MS; dotaoss: false, 290 MS)"]
+fn largo_frogstomp_slow_lingers_after_leaving_and_after_final_stomp() {
+    let (mut s, [largo, leaver, stayer]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO).level(10).learn(Ab::FROGSTOMP, 4),
+        Seat::dire(HeroId::LION).east(300).item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(300, 100)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(largo)
+        .cast_on(Ab::FROGSTOMP, arena_east(300))
+        .until_cast();
+    s.advance(0.8.s());
+    // Control: both enemies are slowed inside Frogstomp.
+    s.observe(leaver)
+        .has_effect(Ef::LARGO_FROGSTOMP_SLOW)
+        .assert_true();
+    s.observe(leaver).move_speed.assert_eq(fx(203));
+
+    // Move leaver out of the zone: 0.25s later slow still lingers at 203 MS; by 0.8s it clears.
+    s.hero(leaver).at(arena_east(1200)).hold();
+    s.advance(0.25.s());
+    s.observe(leaver)
+        .has_effect(Ef::LARGO_FROGSTOMP_SLOW)
+        .assert_true();
+    s.observe(leaver).move_speed.assert_eq(fx(203));
+    s.advance(0.55.s());
+    s.observe(leaver)
+        .has_effect(Ef::LARGO_FROGSTOMP_SLOW)
+        .assert_false();
+    s.observe(leaver).move_speed.assert_eq(fx(290));
+
+    // 0.3s after the 7th (final) stomp at t=6.5s: slow still lingers on stayer at 203 MS.
+    s.advance(5.2.s());
+    s.observe(stayer)
+        .has_effect(Ef::LARGO_FROGSTOMP_SLOW)
+        .assert_true();
+    s.observe(stayer).move_speed.assert_eq(fx(203));
+}
+
+/// Catchy Lick's pull does not cancel a channeling TP Scroll on either an allied or an enemy hero.
+/// Both the enemy Lion (who still takes Catchy Lick damage) and the allied Lion complete their
+/// Town Portal Scroll to their respective fountains.
+#[test]
+#[ignore = "pv3 RED: Catchy Lick interrupts TP Scroll channeling on both enemies and allies (live 7029: both complete TP to fountain; dotaoss: both cancelled at arena)"]
+fn largo_catchy_lick_preserves_tp_scroll_channel_on_allies_and_enemies() {
+    let (mut s, [largo, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO).level(10).learn(Ab::CATCHY_LICK, 4),
+        Seat::rad(HeroId::LION)
+            .east(300)
+            .item(ItemId::TOWN_PORTAL_SCROLL),
+        Seat::dire(HeroId::LION)
+            .offset(300, 200)
+            .item(ItemId::TOWN_PORTAL_SCROLL)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let rad_fountain = s.fountain_pos(Team::Radiant);
+    let dire_fountain = s.fountain_pos(Team::Dire);
+
+    // 1. Enemy hero: takes Catchy Lick damage AND completes TP Scroll to Dire fountain.
+    let m_foe = s.checkpoint();
+    s.hero(foe)
+        .refresh_hero(true, false)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, dire_fountain);
+    s.advance(0.6.s());
+    s.hero(largo).cast_on(Ab::CATCHY_LICK, foe).until_cast();
+    s.advance(2.8.s());
+    s.observe_damage_since(m_foe, foe)
+        .by_ability(Ab::CATCHY_LICK)
+        .assert_in(Interval::data(
+            "Control: Catchy Lick lands on channeling enemy Lion (~247 dmg)",
+            235..=260,
+        ));
+    s.observe(foe).pos.assert_within(
+        dire_fountain,
+        Interval::data(
+            "Enemy TP Scroll completes to Dire fountain after Catchy Lick",
+            fx(0)..=fx(900),
+        ),
+    );
+
+    // 2. Allied hero: Catchy Lick keeps TP Scroll alive so ally arrives at Radiant fountain.
+    s.hero(largo).refresh_hero(true, true);
+    s.hero(ally)
+        .refresh_hero(true, false)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, rad_fountain);
+    s.advance(0.6.s());
+    s.hero(largo).cast_on(Ab::CATCHY_LICK, ally).until_cast();
+    s.advance(2.8.s());
+    s.observe(ally).pos.assert_within(
+        rad_fountain,
+        Interval::data(
+            "Ally TP Scroll completes to Radiant fountain after Catchy Lick",
+            fx(0)..=fx(900),
+        ),
+    );
+}
+
+/// Croak of Genius reverb on an ally is not amplified by Largo's own Kaya & Sange.
+/// Control: without Kaya & Sange on Largo, ally Lina's Dagon 1 triggers ~80 Croak reverb in both
+/// engines; equipping Kaya & Sange on Largo must keep that ally reverb at ~80 (not ~90).
+#[test]
+#[ignore = "pv3 RED: Croak of Genius ally damage reverb is amplified by Largo's own Kaya & Sange (live 7029: 80; dotaoss: 90)"]
+fn largo_croak_of_genius_ally_reverb_ignores_largos_spell_amp() {
+    let (mut s, [largo, ally_lina, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(15)
+            .learn(Ab::CROAK_OF_GENIUS, 4),
+        Seat::rad(HeroId::LINA)
+            .offset(0, 150)
+            .level(10)
+            .item(ItemId::DAGON),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .item(ItemId::CLOAK)
+            .item(ItemId::CLOAK)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control: Largo has no Kaya & Sange -> ally Dagon 1 reverberates ~80.
+    s.hero(largo)
+        .cast_on(Ab::CROAK_OF_GENIUS, ally_lina)
+        .until_effect(ally_lina, Ef::LARGO_CROAK_OF_GENIUS_BUFF);
+    let m_ctrl = s.checkpoint();
+    s.hero(ally_lina)
+        .use_item_on(ItemId::DAGON, foe)
+        .until_cast();
+    s.advance(5.5.s());
+    s.observe_damage_since(m_ctrl, foe)
+        .by_ability(Ab::CROAK_OF_GENIUS)
+        .assert_in(Interval::data(
+            "Control: ally Dagon 1 Croak reverb without Kaya on Largo (~80)",
+            77..=83,
+        ));
+
+    // Equip Kaya & Sange (+10% spell amp) on Largo: ally Dagon 1 reverb stays ~80 (not ~90).
+    s.hero(largo)
+        .item(ItemId::KAYA_AND_SANGE)
+        .refresh_hero(true, true);
+    s.hero(ally_lina).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(largo)
+        .cast_on(Ab::CROAK_OF_GENIUS, ally_lina)
+        .until_effect(ally_lina, Ef::LARGO_CROAK_OF_GENIUS_BUFF);
+    let m_kaya = s.checkpoint();
+    s.hero(ally_lina)
+        .use_item_on(ItemId::DAGON, foe)
+        .until_cast();
+    s.advance(5.5.s());
+    s.observe_damage_since(m_kaya, foe)
+        .by_ability(Ab::CROAK_OF_GENIUS)
+        .assert_in(Interval::data(
+            "Ally Dagon 1 Croak reverb ignores Largo's Kaya & Sange (~80)",
+            77..=83,
+        ));
+}

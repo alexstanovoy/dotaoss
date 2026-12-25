@@ -209,3 +209,125 @@ fn burning_spear_manual_cast_range_exceeds_base_attack_range_when_rooted() {
         .has_effect(Ef::HUSKAR_BURNING_SPEAR)
         .assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: Burning Spear truncates 0.6% target max-HP DPS to an integer per stack (3.84 -> 3 on 640 max HP Lion): 3 stacks deal 389 live vs 378 in dotaoss"]
+fn burning_spear_max_hp_percent_does_not_truncate_fractional_dps() {
+    // Live Dota 7029: R4 Burning Spear deals `16 + 0.6% * target_max_hp` Magical DPS for 9s.
+    // On L1 Lion (max_hp = 560, MR = 26.425% -> keep 0.73575):
+    //   0.6% of 560 = 3.36 DPS (NOT truncated to 3!).
+    //   Each stack: (16 + 3.36) * 0.73575 = 14.24/tick * 8..9 ticks.
+    // Give Lion +1 Ring of Health (still 560 max HP) or 3 stacks on 640 max HP (560 + 4 STR = 640 ->
+    // 0.6% of 640 = 3.84 vs truncated 3 -> 0.84 * 0.73575 * 9 = 5.56 dmg lost per stack!).
+    // With 1 stack on L1 Lion + 1 Gauntlets (+3 STR -> 620 max HP, 0.6% = 3.72) + Heart regen? No,
+    // Heart changes max_hp! Use 2x Ring of Health (0 STR -> stays 640 max HP, +9 HP/s keeps Lion alive!)
+    // + 2x Iron Branch (+2 STR -> 600? Wait 560 + 2*20 = 600 -> 3.6; 4x Iron Branch = +4 STR -> 640 -> 3.84!).
+    // With 3 stacks of R4 Burning Spear on 640-HP Lion (no STR items beyond 4 branches):
+    //   Live: 3 * (16 + 3.84) * 0.73575 * 9 = 394 dmg (vs truncated 3.0 -> 377 dmg, a 17-dmg gap!).
+    let (mut s, [h, foe]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR)
+            .level(12)
+            .skills(&[(Ab::BURNING_SPEAR, 4)])
+            .items(["item_moon_shard"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(1)
+            .items([
+                "item_ring_of_health",
+                "item_ring_of_health",
+                "item_branches",
+                "item_branches",
+                "item_branches",
+                "item_branches",
+            ])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.observe(foe).max_hp.assert_eq(640);
+    s.hero(h).toggle_auto(Ab::BURNING_SPEAR);
+    s.advance(100.ms());
+
+    // Land 3 Burning Spear stacks cleanly; heal Lion mid-way via set_hp so he survives all ticks.
+    let m = s.checkpoint();
+    for _ in 0..3 {
+        s.hero(h).cast_on(Ab::BURNING_SPEAR, foe).until_hit_on(foe);
+        s.hero(h).hold();
+        s.set_hp(foe, 640);
+    }
+    s.advance(5.s());
+    s.set_hp(foe, 640);
+    s.advance(5.5.s());
+    s.observe(foe)
+        .has_effect(Ef::HUSKAR_BURNING_SPEAR)
+        .assert_false();
+    s.observe_damage_since(m, foe)
+        .by(Ab::BURNING_SPEAR)
+        .assert_in(Interval::data(
+            "3 stacks of R4 Burning Spear on 640 max HP Lion without truncating 3.84 -> 3 (live 389)",
+            385..=395,
+        ));
+}
+
+/// Live Dota 7029: Burning Spear's `0.6%` target max-HP burn updates dynamically on every tick
+/// rather than snapshotting the target's max HP at impact. Dropping 2 Hearts (`2300 -> 700` max
+/// HP) right after a single R4 Burning Spear lands drops every subsequent tick from `~22` to `15`
+/// (`~120` total over 8 ticks on live vs `~175` snapshotted in dotaoss).
+#[test]
+#[ignore = "pv3 RED: Burning Spear snapshots target max-HP DPS into tick_damage at impact instead of reading current max HP per tick: dropping 2 Hearts (2300 -> 700 max HP) deals 135 live vs 198 in dotaoss"]
+fn burning_spear_max_hp_damage_updates_dynamically_when_hearts_dropped() {
+    let (mut s, [h, foe]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR)
+            .level(12)
+            .skills(&[(Ab::BURNING_SPEAR, 4)])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.observe(foe).max_hp.assert_eq(2300);
+
+    // Control: keeping both Hearts carried deals ~22/tick * 8..9 ticks (~175..200 dmg).
+    let m_keep = s.checkpoint();
+    s.hero(h)
+        .cast_on(Ab::BURNING_SPEAR, foe)
+        .until_effect(foe, Ef::HUSKAR_BURNING_SPEAR);
+    s.hero(h).hold();
+    s.advance(9.5.s());
+    s.observe_damage_since(m_keep, foe)
+        .by(Ab::BURNING_SPEAR)
+        .assert_in(Interval::data(
+            "Control: R4 Burning Spear with 2 Hearts carried (2300 max HP -> ~175..200 dmg)",
+            170..=205,
+        ));
+
+    // Drop both Hearts immediately after impact (before tick 1): max_hp drops 2300 -> 700, so
+    // dynamic ticks deal 15/tick (~120..135 total on live, NOT ~175..200 snapshotted!).
+    s.hero(foe).set_pools(100, 100);
+    s.advance(100.ms());
+    let m_drop = s.checkpoint();
+    s.hero(h)
+        .cast_on(Ab::BURNING_SPEAR, foe)
+        .until_effect(foe, Ef::HUSKAR_BURNING_SPEAR);
+    s.hero(h).hold();
+    s.hero(foe).drop_item("item_heart", arena_east(350));
+    s.advance(100.ms());
+    s.hero(foe).drop_item("item_heart", arena_east(350));
+    s.advance(100.ms());
+    s.observe(foe).max_hp.assert_eq(700);
+    s.advance(9.5.s());
+    s.observe_damage_since(m_drop, foe)
+        .by(Ab::BURNING_SPEAR)
+        .assert_in(Interval::data(
+            "R4 Burning Spear after dropping 2 Hearts (dynamic 700 max HP -> ~120..138 dmg)",
+            112..=142,
+        ));
+}
