@@ -1015,8 +1015,7 @@ mod tests {
             ),
         };
         let mut aims = RecentAimTracker::default();
-        aims.observe_orders(0, &view, &[]);
-        aims.observe_orders(0, &view, &[blink]);
+        aims.observe_orders(0, (Some(&view), &view), &[blink]);
         let used = |item, target| EventKind::ItemUsed {
             caster: Some(user_id),
             item,
@@ -1049,8 +1048,7 @@ mod tests {
             units: vec![user, creep],
             ..WorldView::default()
         };
-        let mut aims = RecentAimTracker::default();
-        aims.observe_orders(0, &view, &[]);
+        let before = view.clone();
         let order = |order| SlotOrder {
             slot: dotaoss_proto::SlotId::of::<0>(),
             order: RecordedOrder::unit(Some(user_id), order, QueueMode::Now),
@@ -1072,7 +1070,8 @@ mod tests {
         ];
         // The last ward leaves its slot in the very tick it is planted.
         view.units[0].items[1] = None;
-        aims.observe_orders(1, &view, &orders);
+        let mut aims = RecentAimTracker::default();
+        aims.observe_orders(1, (Some(&before), &view), &orders);
         let used = |item| EventKind::ItemUsed {
             caster: Some(user_id),
             item,
@@ -1106,6 +1105,37 @@ mod tests {
                 (Some(creep_id), None),
             ]
         );
+    }
+
+    #[test]
+    fn a_unit_ordered_to_cast_on_its_first_tick_is_taken_to_hold_what_it_does_at_its_end() {
+        use dotaoss_proto::{Order, QueueMode, RecordedOrder, SlotOrder, Target};
+        let mut user = at_pool(UnitKind::Hero, Team::Radiant, 1);
+        user.items[0] = Some(crate::kit::tests::equipped_stat_item(ItemId::HAND_OF_MIDAS));
+        let creep = at_pool(UnitKind::CreepNeutral, Team::Neutral, 2);
+        let (user_id, creep_id) = (user.id, creep.id);
+        let view = WorldView {
+            units: vec![user, creep],
+            ..WorldView::default()
+        };
+        let midas = SlotOrder {
+            slot: dotaoss_proto::SlotId::of::<0>(),
+            order: RecordedOrder::unit(
+                Some(user_id),
+                Order::Use {
+                    slot: dotaoss_proto::ItemSlot::of::<0>(),
+                    target: Target::Unit(creep_id),
+                },
+                QueueMode::Now,
+            ),
+        };
+        let empty = WorldView::default();
+        for before in [None, Some(&empty)] {
+            let mut aims = RecentAimTracker::default();
+            aims.observe_orders(1, (before, &view), std::slice::from_ref(&midas));
+            let aim = aims.lookup(1, user_id, Inflictor::Item(ItemId::HAND_OF_MIDAS));
+            assert_eq!(aim.unit, Some(creep_id));
+        }
     }
 
     #[test]
@@ -1158,10 +1188,9 @@ mod tests {
             ..WorldView::default()
         };
         let mut aims = RecentAimTracker::default();
-        aims.observe_orders(0, &view, &[]);
-        aims.observe_orders(1, &view, &[switched]);
+        aims.observe_orders(1, (Some(&view), &view), &[switched]);
         assert!(aims.only_switched_wards(&used));
-        aims.observe_orders(2, &view, &[]);
+        aims.observe_orders(2, (Some(&view), &view), &[]);
         assert!(!aims.only_switched_wards(&used));
     }
 

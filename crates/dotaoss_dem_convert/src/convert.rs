@@ -3288,8 +3288,17 @@ impl Converter {
         view.scans = self.step_scans(effective_tick, gr_ent, &view);
         self.mana_costs.settle(&mut view);
         let mut tick_orders = self.orders.drain_tick();
+        let buffered = self
+            .pregame_buffer
+            .iter()
+            .rev()
+            .find_map(|item| match item {
+                PregameItem::Tick(tick) => Some(&tick.view),
+                PregameItem::Pause { .. } => None,
+            });
+        let before = buffered.or(self.last_written_view.as_ref());
         self.recent_aims
-            .observe_orders(dotaoss_tick, &view, &tick_orders.told);
+            .observe_orders(dotaoss_tick, (before, &view), &tick_orders.told);
         self.aggro
             .observe_orders(dotaoss_tick, &view, &tick_orders.told);
 

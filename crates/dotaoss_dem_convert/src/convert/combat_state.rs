@@ -18,8 +18,8 @@ use dotaoss_proto::game_limits::MAX_TETHERS;
 use dotaoss_proto::limits::MAX_EVENTS_PER_BATCH;
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Angle, DamageKind, EntityId, EventKind, Fixed, Inflictor, ItemId,
-    ItemSlot, ItemView, Order, SeenBy, SlotOrder, Target, Team, TetherHead, TetherSpan, TetherView,
-    UnitView, Vec2, WorldView,
+    ItemSlot, Order, SeenBy, SlotOrder, Target, Team, TetherHead, TetherSpan, TetherView, UnitView,
+    Vec2, WorldView,
 };
 #[cfg(feature = "viewer")]
 use dotaoss_proto::{
@@ -820,43 +820,23 @@ impl From<Target> for Aim {
     }
 }
 
-/// What the buttons of a unit do.
-#[derive(Default)]
-struct Buttons {
-    abilities: Vec<AbilityId>,
-    items: Vec<Option<ItemId>>,
-    town_portal: Option<ItemId>,
-    neutral: Option<ItemId>,
+/// What the ability button `slot` of a unit does.
+fn ability_button(unit: &UnitView, slot: AbilitySlot) -> Option<Inflictor> {
+    let ability = unit.abilities.get(usize::from(slot.index()));
+    ability.map(|ability| Inflictor::Ability(ability.id))
 }
 
-impl Buttons {
-    fn of(unit: &UnitView) -> Self {
-        let id = |item: &ItemView| item.id;
-        Self {
-            abilities: unit.abilities.iter().map(|ability| ability.id).collect(),
-            items: unit
-                .items
-                .iter()
-                .map(|item| item.as_ref().map(id))
-                .collect(),
-            town_portal: unit.town_portal.as_ref().map(id),
-            neutral: unit.neutral.map(|neutral| neutral.artifact),
+/// What the item button `slot` of a unit does.
+fn item_button(unit: &UnitView, slot: ItemSlot) -> Option<Inflictor> {
+    let item = match slot {
+        ItemSlot::TOWN_PORTAL => unit.town_portal.as_ref().map(|item| item.id),
+        ItemSlot::NEUTRAL => unit.neutral.map(|neutral| neutral.artifact),
+        _ => {
+            let item = unit.items.get(usize::from(slot.index()))?;
+            item.as_ref().map(|item| item.id)
         }
-    }
-
-    fn ability(&self, slot: AbilitySlot) -> Option<Inflictor> {
-        let ability = self.abilities.get(usize::from(slot.index()));
-        ability.copied().map(Inflictor::Ability)
-    }
-
-    fn item(&self, slot: ItemSlot) -> Option<Inflictor> {
-        let item = match slot {
-            ItemSlot::TOWN_PORTAL => self.town_portal,
-            ItemSlot::NEUTRAL => self.neutral,
-            _ => *self.items.get(usize::from(slot.index()))?,
-        };
-        item.map(Inflictor::Item)
-    }
+    };
+    item.map(Inflictor::Item)
 }
 
 /// Remembers what each unit was last ordered to aim each of its abilities and items at, for a cast
@@ -864,48 +844,48 @@ impl Buttons {
 #[derive(Default)]
 pub(super) struct RecentAimTracker {
     aimed: FxHashMap<(EntityId, Inflictor), (u32, Aim)>,
-    /// As they were when the orders of the next tick were given: what an order uses up is gone
-    /// from its slot by the end of the tick.
-    buttons: FxHashMap<EntityId, Buttons>,
     /// Who chose the other ward of a Ward Dispenser this tick.
     switched_wards: Vec<EntityId>,
 }
 
 impl RecentAimTracker {
-    pub(super) fn observe_orders(&mut self, tick: u32, view: &WorldView, orders: &[SlotOrder]) {
+    /// Takes in the `orders` given since the view `before`. A slot is looked up as it was then:
+    /// what an order uses up is gone from its slot in `view`, at the end of the tick. A unit that
+    /// has just come into the match has no earlier slots.
+    pub(super) fn observe_orders(
+        &mut self,
+        tick: u32,
+        (before, view): (Option<&WorldView>, &WorldView),
+        orders: &[SlotOrder],
+    ) {
         self.switched_wards.clear();
         for slot_order in orders {
             let dotaoss_proto::RecordedOrder::Unit { unit, order, .. } = slot_order.order else {
                 continue;
             };
             let actor = unit.or_else(|| view.player(slot_order.slot).and_then(|p| p.unit));
-            let Some((actor, buttons)) = actor.and_then(|id| Some((id, self.buttons.get(&id)?)))
-            else {
+            let as_it_was = |id| {
+                let earlier = before.and_then(|before| before.unit(id));
+                earlier.or_else(|| view.unit(id))
+            };
+            let Some(unit) = actor.and_then(as_it_was) else {
                 continue;
             };
             let (with, target) = match order {
-                Order::Cast { slot, target } => (buttons.ability(slot), target),
-                Order::Use { slot, target } => (buttons.item(slot), target),
+                Order::Cast { slot, target } => (ability_button(unit, slot), target),
+                Order::Use { slot, target } => (item_button(unit, slot), target),
                 Order::SwitchWard { .. } => {
-                    self.switched_wards.push(actor);
+                    self.switched_wards.push(unit.id);
                     continue;
                 }
                 _ => continue,
             };
             if let Some(with) = with {
-                self.aimed.insert((actor, with), (tick, target.into()));
+                self.aimed.insert((unit.id, with), (tick, target.into()));
             }
         }
         self.aimed
             .retain(|_, (t, _)| tick.saturating_sub(*t) <= AIM_STALE_TICKS);
-        let holds = |unit: &&UnitView| !unit.abilities.is_empty() || !unit.items.is_empty();
-        self.buttons.clear();
-        self.buttons.extend(
-            view.units
-                .iter()
-                .filter(holds)
-                .map(|unit| (unit.id, Buttons::of(unit))),
-        );
     }
 
     pub(super) fn lookup(&self, tick: u32, caster: EntityId, with: Inflictor) -> Aim {
