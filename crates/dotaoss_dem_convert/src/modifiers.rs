@@ -176,6 +176,9 @@ impl LiveModifier {
         match effect {
             EffectId::FERVOR_STACKS | EffectId::ARMAGEDDON_SPEED => self.stack_count <= 0,
             EffectId::LIQUID_COURAGE => self.duration <= 0.0,
+            _ if effect.key() == Some("modifier_furbolg_enrage_attack_speed") => {
+                self.duration <= 0.0
+            }
             _ => false,
         }
     }
