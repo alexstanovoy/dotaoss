@@ -4,7 +4,8 @@
 use std::borrow::Cow;
 
 use dotaoss_proto::{
-    AttackTarget, Cheat, EntityId, NavTarget, PutTarget, QueueMode, SlotId, TakeTarget,
+    AttackTarget, Cheat, EntityId, NavTarget, PutTarget, QueueMode, RejectReason, SlotId,
+    TakeTarget,
 };
 
 use super::checks::Asked;
@@ -34,7 +35,7 @@ impl World {
             return events;
         }
         for TrustedCommand(cmd) in cmds {
-            if let Some(cmd) = self.cheat_from_view(cmd)
+            if let Ok(cmd) = self.cheat_from_view(cmd)
                 && let Some(order) = self.trust(&cmd)
             {
                 self.carry_out(order, &mut events);
@@ -106,23 +107,26 @@ impl World {
     }
 
     /// A command whose cheat names an ability by its place on the bar its hero is shown, naming it by its place in the book:
-    /// nothing when the bar has no such place. Any other command is as it was.
+    /// refused when the bar has no such place. Any other command is as it was.
     pub(in crate::game) fn cheat_from_view<'c>(
         &self,
         cmd: &'c Command,
-    ) -> Option<Cow<'c, Command>> {
+    ) -> Result<Cow<'c, Command>, RejectReason> {
         let WorldOrder::Cheat(cheat) = &cmd.order else {
-            return Some(Cow::Borrowed(cmd));
+            return Ok(Cow::Borrowed(cmd));
         };
+        let seat = self.acting_seat(cmd.slot, cmd.unit, &cmd.order);
         let learns = matches!(**cheat, Cheat::LearnAbility { .. });
-        if !learns || self.for_dead_hero(cmd.slot, cmd.unit) {
-            return Some(Cow::Borrowed(cmd));
+        if !learns || self.for_dead_hero(seat, cmd.unit) {
+            return Ok(Cow::Borrowed(cmd));
         }
-        let Some(unit) = self.driven_by(cmd.slot, cmd.unit) else {
-            return Some(Cow::Borrowed(cmd));
+        let Some(unit) = self.driven_by(seat, cmd.unit) else {
+            return Ok(Cow::Borrowed(cmd));
         };
-        let order = self.map_world_ability_order(unit, cmd.order.clone(), true)?;
-        Some(Cow::Owned(Command {
+        let order = self
+            .map_world_ability_order(unit, cmd.order.clone(), true)
+            .ok_or(RejectReason::EmptySlot)?;
+        Ok(Cow::Owned(Command {
             order,
             ..cmd.clone()
         }))

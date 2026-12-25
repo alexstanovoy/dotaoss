@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use dotaoss_core::{ModifierKind, SCEPTER_ITEM, SHARD_ITEM};
 use dotaoss_proto::{
-    AbilitySlot, Angle, Cheat, EntityId, HeroId, ItemId, ItemSlot, NavTarget, Order, PutTarget,
-    QueueMode, RejectReason, SeatOrder, SlotId, TalentSlot, Target, Team, UnitKind, UpgradeKind,
-    Vec2,
+    AbilityListIndex, AbilitySlot, Angle, Cheat, EntityId, HeroId, ItemId, ItemSlot, NavTarget,
+    Order, PutTarget, QueueMode, RejectReason, SeatOrder, SlotId, TalentSlot, Target, Team,
+    UnitKind, UpgradeKind, Vec2,
 };
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
@@ -492,6 +492,22 @@ fn a_fallen_hero_learns_by_the_level_of_its_body_as_a_standing_one_does() {
     world.seats[0].level = 30;
     let refused = world.check_alone(&learn(3)).map(drop);
     assert_eq!(refused, Err(RejectReason::CannotLearn));
+}
+
+#[test]
+fn a_cheat_that_teaches_what_the_bar_does_not_show_is_refused() {
+    // An Invoker's bar shows eight places at most.
+    let (_, mut world, ..) = invokers(0);
+    world.cheats = true;
+    let slot = AbilityListIndex::new(31).expect("the last index");
+    let cheat = Cheat::LearnAbility { slot };
+    world.advance_checked(&[Command::cheat(SEAT, None, cheat, 7)]);
+    let refused = RefusedOrder {
+        slot: SEAT,
+        seq: 7,
+        reason: RejectReason::EmptySlot,
+    };
+    assert_eq!(world.refused, [refused]);
 }
 
 #[test]

@@ -162,8 +162,9 @@ impl World {
         let mut events = Vec::new();
         if self.begin_commands(&mut events) {
             for cmd in cmds {
-                if let Some(cmd) = self.cheat_from_view(cmd) {
-                    self.take_command_of(&cmd, Ok(()), true, &mut events);
+                match self.cheat_from_view(cmd) {
+                    Ok(cmd) => self.take_command_of(&cmd, Ok(()), true, &mut events),
+                    Err(reason) => self.take_command_of(cmd, Err(reason), true, &mut events),
                 }
             }
             self.tick_world_into(&mut events);
