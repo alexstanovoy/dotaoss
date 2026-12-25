@@ -7,6 +7,7 @@ use dotaoss_proto::{BuybackView, EventKind, RejectReason, SlotId};
 use crate::game::{Drift, Event, EventVisibility, Seat, World};
 
 /// The leave a seat has to buy its hero back now, and what it pays. Only [`World::buyback_permit`] gives one.
+#[must_use = "a permit changes nothing until it is used"]
 #[derive(Debug)]
 pub(crate) struct BuybackPermit {
     /// The place of the seat in the match.

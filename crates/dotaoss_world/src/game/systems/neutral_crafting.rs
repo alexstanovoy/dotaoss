@@ -15,6 +15,7 @@ use super::fight::Killer;
 use super::item_runtime::neutral::{DIVINE_REGALIA, DORMANT_CURIO};
 
 /// The leave a seat has to craft a choice of its offer now. Only [`World::craft_permit`] gives one.
+#[must_use = "a permit changes nothing until it is used"]
 #[derive(Debug)]
 pub(crate) struct CraftPermit {
     /// The place of the seat in the match.

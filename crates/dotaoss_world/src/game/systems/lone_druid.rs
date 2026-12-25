@@ -57,6 +57,7 @@ pub(crate) fn true_form_melee_stats(
 }
 
 /// An Aghanim's Shard a seat can buy its Spirit Bear now. Only [`World::check_buy_bear_shard`] gives one.
+#[must_use = "a permit changes nothing until it is used"]
 #[derive(Debug)]
 pub(crate) struct BearShardPurchase {
     /// The place of the seat in the match.

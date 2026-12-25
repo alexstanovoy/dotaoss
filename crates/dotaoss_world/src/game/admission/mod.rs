@@ -22,7 +22,7 @@ pub(crate) use checks::{inventory_dependent, inventory_transaction};
 pub(crate) use token::{AbilityRef, Epoch, ItemRef, Purchase, Sale, VisibleTarget};
 #[cfg(test)]
 pub(crate) use token::{OwnedBody, Revalidated};
-#[cfg(any(test, feature = "bench", feature = "unstable"))]
+#[cfg(any(test, feature = "unstable"))]
 pub use trusted::TrustedCommand;
 
 /// The two halves of the door by themselves, for tests that change the world between them.

@@ -10,6 +10,7 @@ use crate::game::{
 };
 
 /// An item in a seat's stash that may be laid on the ground. Only [`World::stashed_item_for_ejection`] finds one.
+#[must_use = "a permit changes nothing until it is used"]
 #[derive(Debug)]
 pub(crate) struct StashedItem {
     /// The place of the seat in the match.

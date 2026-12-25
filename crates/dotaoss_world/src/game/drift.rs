@@ -11,7 +11,9 @@ use dotaoss_proto::SlotId;
 
 use crate::game::World;
 
-/// Whether a drift stops the process, so that nobody overlooks it.
+/// Whether a drift stops the process, so that nobody overlooks it. `test` is set only for this crate's own unit tests:
+/// `debug_assertions` has the `test-release` profile stop too, for the integration tests, the scenarios and the server's tests
+/// link this crate as a library. The `release` and `bench` profiles have neither, so a released server drops, logs and counts.
 const LOUD: bool = cfg!(any(test, debug_assertions, fuzzing));
 
 /// The drifts of one match that are logged: a bug that strikes every tick must not fill the disk.

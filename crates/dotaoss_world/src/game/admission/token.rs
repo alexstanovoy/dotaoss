@@ -128,6 +128,7 @@ pub(super) enum Occasion {
 }
 
 /// A unit its seat drives now: its hero, standing or dead, or another it controls.
+#[must_use = "what a check found is for the order it checked"]
 #[derive(Debug)]
 pub(crate) struct OwnedBody(pub(super) Entity);
 
@@ -138,6 +139,7 @@ impl OwnedBody {
 }
 
 /// A unit, rune or item on the ground that the seat's side is shown now.
+#[must_use = "what a check found is for the order it checked"]
 #[derive(Debug)]
 pub(crate) struct VisibleTarget(pub(super) Entity);
 
@@ -148,6 +150,7 @@ impl VisibleTarget {
 }
 
 /// An item in one of a seat's slots: in the bag of a unit it drives, or in its stash.
+#[must_use = "what a check found is for the order it checked"]
 #[derive(Debug)]
 pub(crate) struct ItemRef {
     /// The place of the seat in the match.
@@ -171,6 +174,7 @@ impl ItemRef {
 }
 
 /// An ability in the book of a unit its seat drives.
+#[must_use = "what a check found is for the order it checked"]
 #[derive(Debug)]
 pub(crate) struct AbilityRef {
     pub(super) owner: Entity,
@@ -188,6 +192,7 @@ impl AbilityRef {
 }
 
 /// A sale: an item a shop takes from here, or one that is marked until it is brought to one.
+#[must_use = "what a check found is for the order it checked"]
 #[derive(Debug)]
 pub(crate) struct Sale {
     pub(super) item: ItemRef,
@@ -205,6 +210,7 @@ impl Sale {
 }
 
 /// What a seat can pay for, that its shops have, and that finds room: planned whole.
+#[must_use = "what a check found is for the order it checked"]
 #[derive(Debug)]
 pub(crate) struct Purchase {
     /// The place of the seat in the match.

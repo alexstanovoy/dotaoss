@@ -22,6 +22,7 @@ use dotaoss_core::heroes::winter_wyvern::data::{
 };
 
 /// The leave a hero has to consume an Eldwurm's Edda for one of its abilities now. Only [`World::edda_permit`] gives one.
+#[must_use = "a permit changes nothing until it is used"]
 #[derive(Debug)]
 pub(crate) struct EddaPermit {
     hero: Entity,

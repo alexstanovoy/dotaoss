@@ -9,6 +9,7 @@ use crate::engine::Entity;
 use crate::game::{Drift, GLYPH_MELEE_RAX, GLYPH_TIER_ONE, GLYPH_TIER_TWO, Modifier, Stats, World};
 
 /// The leave a seat's side has to use its Glyph now. Only [`World::glyph_permit`] gives one.
+#[must_use = "a permit changes nothing until it is used"]
 #[derive(Debug)]
 pub(crate) struct GlyphPermit {
     index: usize,
