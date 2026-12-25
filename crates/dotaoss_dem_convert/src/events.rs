@@ -1188,8 +1188,10 @@ fn project_combat_log_entry_inner(
             if let Some((slot, _, _)) = target_hero.or(attacker_hero)
                 && let Some(item_name) = names.get(entry.value)
                 && let Some(item) = cat.item_by_key(item_name)
-                // Dota also logs what the parts a player bought built, which no one bought.
-                && dotaoss_core::item_def(item).is_some_and(|def| def.components.is_empty())
+                // Dota also logs what the parts a player bought built, which no one bought, and what
+                // two of a kind made: a Ward Dispenser, a Great Famango.
+                && dotaoss_core::item_def(item)
+                    .is_some_and(|def| def.components.is_empty() && !def.unbuyable)
             {
                 out.push(EventKind::ItemBought { slot, item });
             }
