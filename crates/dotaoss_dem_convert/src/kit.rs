@@ -1598,9 +1598,8 @@ pub(crate) fn read_hero_kit(
     }
 }
 
-/// An ability the server gives every courier for good. Dota's couriers have lost the button that
-/// only returns to base; without it here each button after it would stand a place too early.
-fn what_every_courier_holds(id: AbilityId, visible: bool) -> AbilityView {
+/// An ability that the server gives a unit for good, whatever Dota's holds.
+pub(crate) fn held_for_good(id: AbilityId, visible: bool) -> AbilityView {
     let def = dotaoss_core::ability_def(id);
     AbilityView {
         enabled: Some(true),
@@ -1621,7 +1620,8 @@ fn what_every_courier_holds(id: AbilityId, visible: bool) -> AbilityView {
 }
 
 /// Every button of `dotaoss_core::COURIER_ABILITIES` in its slot, and the slot of each entity of
-/// Dota's that is `read` as one or does the same `also`.
+/// Dota's that is `read` as one or does the same `also`. Dota's couriers have lost the button that
+/// only returns to base; were it missing here, each button after it would stand a place too early.
 fn lay_out_courier_bar(
     mut read: FxHashMap<AbilityId, (u32, AbilityView)>,
     also: Vec<(u32, AbilityId)>,
@@ -1634,7 +1634,7 @@ fn lay_out_courier_bar(
                 slot_of_entity.push((entity, slot));
                 view
             }
-            None => what_every_courier_holds(id, true),
+            None => held_for_good(id, true),
         });
         slot_of_entity.extend(
             also.iter()
@@ -1813,7 +1813,7 @@ pub(crate) fn read_courier_kit(
         hidden_abilities: dotaoss_core::COURIER_HIDDEN_ABILITIES
             .into_iter()
             .chain([AbilityId::TWIN_GATE_WARP])
-            .map(|id| what_every_courier_holds(id, false))
+            .map(|id| held_for_good(id, false))
             .collect(),
         abilities,
         items,
@@ -8140,9 +8140,9 @@ pub(crate) mod tests {
         let burst = AbilityView {
             level: Some(0),
             enabled: Some(false),
-            ..what_every_courier_holds(AbilityId::BURST, true)
+            ..held_for_good(AbilityId::BURST, true)
         };
-        let deliver = what_every_courier_holds(AbilityId::DELIVER, true);
+        let deliver = held_for_good(AbilityId::DELIVER, true);
         let read = FxHashMap::from_iter([
             (AbilityId::BURST, (303, burst)),
             (AbilityId::DELIVER, (304, deliver)),

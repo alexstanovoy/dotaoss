@@ -22,12 +22,52 @@ use rustc_hash::FxHashMap;
 
 #[cfg(feature = "viewer")]
 use super::projection::resolve_npc_template_key;
+use crate::kit::held_for_good;
 
-/// A unit as the server defines it, and what raises it when something does.
+/// A unit as the server defines it, whether a spell or an item raises it, and which when it is
+/// always the same.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Body {
     pub def: &'static UnitDef,
+    pub is_raised: bool,
     pub raised_by: Option<Inflictor>,
+}
+
+impl Body {
+    /// Of what no spell raises.
+    const fn of(def: &'static UnitDef) -> Self {
+        Self {
+            def,
+            is_raised: false,
+            raised_by: None,
+        }
+    }
+
+    /// Whether it is a creep of a lane or of the jungle. What a spell makes of one, or what one
+    /// raises, has no cause on the server.
+    fn is_a_creep_by_birth(&self) -> bool {
+        use UnitKind::{CreepFlagbearer, CreepMelee, CreepNeutral, CreepRanged, CreepSiege};
+        !self.is_raised
+            && matches!(
+                self.def.kind,
+                CreepFlagbearer | CreepMelee | CreepNeutral | CreepRanged | CreepSiege
+            )
+    }
+
+    /// Whether whoever commands it may walk it through a Twin Gate. The server gives a few of what
+    /// spells raise abilities of their own in the place of that one.
+    fn walks_through_gates(&self) -> bool {
+        const LOSE_IT: [Option<Inflictor>; 4] = [
+            by(AbilityId::FORGE_SPIRIT),
+            by(AbilityId::PRIMAL_SPLIT),
+            by(AbilityId::SUMMON_THUNDERHIDE),
+            by(AbilityId::ZEALOT),
+        ];
+        self.is_raised
+            && self.def.move_speed > 0
+            && !dotaoss_core::kind_def(self.def.kind).fixed
+            && !LOSE_IT.contains(&self.raised_by)
+    }
 }
 
 const fn by(ability: AbilityId) -> Option<Inflictor> {
@@ -40,7 +80,7 @@ const fn by(ability: AbilityId) -> Option<Inflictor> {
 static RAISED: &[(&UnitDef, Option<Inflictor>)] = &[
     (&beastmaster::RAZORBACK_UNITS[0], by(AbilityId::SUMMON_RAZORBACK)),
     (&beastmaster::RAPTOR_UNITS[0], by(AbilityId::SUMMON_RAPTOR)),
-    (&beastmaster::THUNDERHIDE_UNIT, None),
+    (&beastmaster::THUNDERHIDE_UNIT, by(AbilityId::SUMMON_THUNDERHIDE)),
     (&bex::BEX_COSMIC_HORROR_UNIT, by(AbilityId::BEX_COSMIC_HORRORS)),
     (&bex::BEX_COSMIC_HORROR_LESSER_UNIT, None),
     (&bex::BEX_TENDRIL_UNIT, None),
@@ -60,7 +100,7 @@ static RAISED: &[(&UnitDef, Option<Inflictor>)] = &[
     (&broodmother::SPIDERITE_UNIT, None),
     (&broodmother::WEB_UNIT, by(AbilityId::SPIN_WEB)),
     (&chen::CHEN_ZEALOT_UNIT, by(AbilityId::ZEALOT)),
-    (&clinkz::SKELETON_ARCHER_UNIT, None),
+    (&clinkz::SKELETON_ARCHER_UNIT, by(AbilityId::SKELETON_WALK)),
     (&crystal_maiden::CRYSTAL_CLONE_UNIT, None),
     (&elder_titan::ASTRAL_SPIRIT_UNIT, by(AbilityId::ANCESTRAL_SPIRIT)),
     (&enigma::EIDOLON_UNITS[0], by(AbilityId::DEMONIC_CONVERSION)),
@@ -72,7 +112,7 @@ static RAISED: &[(&UnitDef, Option<Inflictor>)] = &[
     (&gyrocopter::HOMING_MISSILE_UNIT, by(AbilityId::HOMING_MISSILE)),
     (&invoker::FORGED_SPIRIT_UNITS[0][0], by(AbilityId::FORGE_SPIRIT)),
     (&juggernaut::HEALING_WARD_UNIT, by(AbilityId::HEALING_WARD)),
-    (&keeper_of_the_light::WILL_O_WISP_UNIT, None),
+    (&keeper_of_the_light::WILL_O_WISP_UNIT, by(AbilityId::WILL_O_WISP)),
     (&lich::ICE_SPIRE_UNIT, None),
     (&lone_druid::SPIRIT_BEAR_UNIT, by(AbilityId::SPIRIT_BEAR)),
     (&lycan::LYCAN_WOLF_UNITS[0], by(AbilityId::SUMMON_WOLVES)),
@@ -121,29 +161,37 @@ fn catalogue() -> &'static FxHashMap<UnitTemplateId, Body> {
             .into_iter()
             .chain([&dotaoss_core::DIRE_FOUNTAIN])
             .chain(dotaoss_core::NEUTRALS.iter().map(|row| &row.def))
-            .map(|def| (def, None));
+            .map(Body::of);
+        let raised = RAISED.iter().map(|&(def, raised_by)| Body {
+            def,
+            is_raised: true,
+            raised_by,
+        });
         let mut bodies = FxHashMap::default();
-        let mut enter = |key: Option<&str>, def, raised_by| {
+        let mut enter = |key: Option<&str>, body| {
             if let Some(id) = key.and_then(UnitTemplateId::of_key) {
-                bodies.entry(id).or_insert(Body { def, raised_by });
+                bodies.entry(id).or_insert(body);
             }
         };
         for team in [Team::Radiant, Team::Dire] {
-            for (def, raised_by) in RAISED.iter().copied().chain(standing.clone()) {
-                enter(dotaoss_core::template_key(def, team), def, raised_by);
+            for body in raised.clone().chain(standing.clone()) {
+                enter(dotaoss_core::template_key(body.def, team), body);
             }
             // The maps of older builds stand some of them a little apart from where the server has
             // them, so a place alone does not tell these.
             for lane in 0..3 {
                 for tier in 1..=4 {
                     let key = dotaoss_core::tower_key(team, lane, tier);
-                    enter(key, dotaoss_core::tower_def(tier), None);
+                    enter(key, Body::of(dotaoss_core::tower_def(tier)));
                 }
                 for (ranged, def) in [
                     (false, &dotaoss_core::BARRACKS_MELEE),
                     (true, &dotaoss_core::BARRACKS_RANGED),
                 ] {
-                    enter(dotaoss_core::barracks_key(team, lane, ranged), def, None);
+                    enter(
+                        dotaoss_core::barracks_key(team, lane, ranged),
+                        Body::of(def),
+                    );
                 }
             }
         }
@@ -160,12 +208,7 @@ pub(super) fn body_of(
     let named = template
         .filter(|_| who.hero.is_none())
         .and_then(|id| catalogue().get(&id).copied());
-    named.or_else(|| {
-        dotaoss_core::unit_definition(map, who).map(|def| Body {
-            def,
-            raised_by: None,
-        })
-    })
+    named.or_else(|| dotaoss_core::unit_definition(map, who).map(Body::of))
 }
 
 /// The kind the live server tells a raised unit of this name as.
@@ -233,7 +276,18 @@ pub(super) fn armor_by_the_clock(
 /// Puts what a unit is by itself over what Dota networks of it.
 pub(super) fn settle(unit: &mut UnitView, body: Body) {
     let def = body.def;
-    unit.summoned_by = unit.summoned_by.or(body.raised_by);
+    unit.summoned_by = unit
+        .summoned_by
+        .or(body.raised_by)
+        .filter(|_| !body.is_a_creep_by_birth());
+    let mut held = unit.abilities.iter().chain(&unit.hidden_abilities);
+    if unit.owner.is_some()
+        && body.walks_through_gates()
+        && held.all(|ability| ability.id != AbilityId::TWIN_GATE_WARP)
+    {
+        unit.hidden_abilities
+            .push(held_for_good(AbilityId::TWIN_GATE_WARP, false));
+    }
     if is_a_thing(def) {
         unit.statuses.bits &= !STATES_BY_NATURE;
         if unit.summoned_by == by(AbilityId::PLAGUE_WARD) {
@@ -277,7 +331,7 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_proto::{EntityId, UnitTemplateId, Vec2};
+    use dotaoss_proto::{EntityId, SlotId, UnitTemplateId, Vec2};
 
     fn body(key: &str, kind: UnitKind, team: Team) -> Body {
         let who = UnitIdentity {
@@ -323,6 +377,52 @@ mod tests {
             assert_eq!(ward.level, 0, "{key}");
             assert_eq!(ward.hit_health, Some(Fixed::from_int(3)), "{key}");
         }
+    }
+
+    #[test]
+    fn whoever_commands_what_a_spell_raised_may_walk_it_through_a_gate() {
+        let holds_the_gate = |key, kind, owner| {
+            let mut unit = networked(kind);
+            unit.owner = owner;
+            settle(&mut unit, body(key, kind, Team::Radiant));
+            let held: Vec<_> = unit.hidden_abilities.iter().map(|held| held.id).collect();
+            held == [AbilityId::TWIN_GATE_WARP]
+        };
+        let owner = Some(SlotId::of::<0>());
+        let boar = "npc_dota_beastmaster_boar";
+        assert!(holds_the_gate(boar, UnitKind::Summon, owner));
+        assert!(!holds_the_gate(boar, UnitKind::Summon, None));
+        for (key, kind) in [
+            ("npc_dota_invoker_forged_spirit", UnitKind::Summon),
+            ("npc_dota_brewmaster_earth_1", UnitKind::CreepHero),
+            ("npc_dota_venomancer_plague_ward", UnitKind::WardCombat),
+            ("npc_dota_neutral_ghost", UnitKind::CreepNeutral),
+        ] {
+            assert!(!holds_the_gate(key, kind, owner), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_creep_by_birth_is_told_as_raised_by_nothing() {
+        let told = |key, kind, by_dota| {
+            let mut unit = networked(kind);
+            unit.summoned_by = by_dota;
+            settle(&mut unit, body(key, kind, Team::Radiant));
+            unit.summoned_by
+        };
+        let enchanted = by(AbilityId::ENCHANT);
+        let skeleton = "npc_dota_dark_troll_warlord_skeleton_warrior";
+        assert_eq!(told(skeleton, UnitKind::CreepNeutral, enchanted), None);
+        let ranged = "npc_dota_creep_goodguys_ranged";
+        assert_eq!(told(ranged, UnitKind::CreepRanged, enchanted), None);
+        assert_eq!(
+            told("npc_dota_chen_zealot", UnitKind::CreepMelee, None),
+            by(AbilityId::ZEALOT)
+        );
+        assert_eq!(
+            told("npc_dota_clinkz_skeleton_archer", UnitKind::WardCombat, None),
+            by(AbilityId::SKELETON_WALK)
+        );
     }
 
     #[test]
