@@ -467,6 +467,30 @@ fn item_sell_price_and_alternate_action_match_shop_rules() {
 }
 
 #[test]
+fn a_stack_of_scrolls_sells_once_no_charge_of_it_is_free() {
+    let price = |charges, free| {
+        let mut m = SyntheticMatch::new(CLS_HERO_CLOCKWERK, CLS_HERO_LINA);
+        m.base_server_tick = 200 * 30;
+        m.game_start_time = 90.0;
+        let scroll = m.add_entity_name("item_tpscroll");
+        let mut scrolls = ItemSpec::new(43, scroll, 0);
+        scrolls.charges = charges;
+        scrolls.initial_charges = 1;
+        scrolls.valueless_charges = free;
+        scrolls.purchased_price = 100;
+        scrolls.purchase_time = 150.0;
+        m.items = vec![scrolls];
+        m.rad_hero.items = vec![(15, Handle::new(43, 1).raw())];
+        let replay = convert_and_validate(m.build());
+        let mut units = replay.snapshots[0].units.iter();
+        let hero = units.find(|unit| unit.id.index() == 10).expect("Clockwerk");
+        hero.town_portal.as_ref().expect("a scroll").sell_price
+    };
+    assert_eq!(price(3, 0), Some(150));
+    assert_eq!(price(3, 1), None);
+}
+
+#[test]
 fn ability_enabled_and_alternate_action_reflect_activation_and_targeting() {
     let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_JUGGERNAUT);
     let am_break = m.add_entity_name("antimage_mana_break");

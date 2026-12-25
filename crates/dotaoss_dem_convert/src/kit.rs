@@ -646,10 +646,8 @@ fn compute_item_sell_price(
     {
         return None;
     }
-    let valueless = read_i32(item_entity, item_paths.valueless_charges.as_ref())
-        .unwrap_or(0)
-        .max(0);
-    if valueless > 0 && raw_charges <= valueless {
+    // The server buys no stack that holds a free charge, whatever the others cost.
+    if read_i32(item_entity, item_paths.valueless_charges.as_ref()).is_some_and(|free| free > 0) {
         return None;
     }
     let fresh = read_f32(item_entity, item_paths.purchase_time.as_ref())
@@ -666,16 +664,15 @@ fn compute_item_sell_price(
     } else if raw_charges > 0
         && (def.stack_limit > 0 || (def.charges > 1 && def.max_charges == 0 && !def.kept_empty))
     {
-        let paid_charges = raw_charges.saturating_sub(valueless);
         let initial_charges = read_i32(item_entity, item_paths.initial_charges.as_ref())
             .filter(|&c| c > 0)
             .unwrap_or_else(|| i32::from(def.charges).max(1));
-        let price = if purchased_price > 0 && paid_charges <= initial_charges {
+        let price = if purchased_price > 0 && raw_charges <= initial_charges {
             purchased_price
         } else {
             def.cost
         };
-        price.saturating_mul(paid_charges) / initial_charges.max(1)
+        price.saturating_mul(raw_charges) / initial_charges.max(1)
     } else if purchased_price > 0 {
         purchased_price
     } else {
