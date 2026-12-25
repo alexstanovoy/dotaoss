@@ -1017,3 +1017,41 @@ fn setup_cheats_rejected_when_cheats_disabled() {
         (&init_effects, init_statuses)
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Free Spells suppresses Blink Dagger 3 s hero-damage lockout; live 7029 keeps 2.90 s remaining at +3 ticks, dotaoss 0ns"]
+fn free_spells_preserves_blink_dagger_three_second_damage_lockout() {
+    use dotaoss_testkit::{ARENA_WEST, item};
+
+    let refresher = item("item_refresher");
+    let (mut s, [rad, dire]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .at(ARENA_WEST)
+            .level(10)
+            .items([ItemId::BLINK_DAGGER, refresher]),
+        Seat::dire(HeroId::SVEN)
+            .at(offset(ARENA_WEST, 200, 0))
+            .level(10),
+    ])
+    .wtf(true)
+    .passive()
+    .build();
+    s.start_game();
+
+    // Control: under Free Spells (dota_ability_debug 1), casting Refresher Orb incurs 0.0 s CD.
+    s.hero(rad).use_item(refresher).until_cast();
+    assert_eq!(
+        s.view(rad).item_cooldown(refresher),
+        std::time::Duration::ZERO
+    );
+
+    // Live Dota 7.42a (build 7029): taking hero damage under Free Spells still puts Blink Dagger
+    // on its 3.0 s damage lockout (2.90 s remaining at +3 ticks).
+    s.hero(dire).hit(rad, 50, DamageKind::Pure);
+    s.advance(100.ms());
+    let cd = s.view(rad).item_cooldown(ItemId::BLINK_DAGGER);
+    assert!(
+        (2800.ms()..=3000.ms()).contains(&cd),
+        "expected Blink Dagger ~2.9 s damage lockout under Free Spells, got {cd:?}"
+    );
+}

@@ -1274,3 +1274,56 @@ fn shrine_empty_rewinds_at_1x_while_contested_rewinds_at_2x_and_swap_continues_m
     });
     assert!(s.game_time() - swap_t < 1.5.s());
 }
+
+#[test]
+#[ignore = "pv3 RED: Meepo clone capturing a Shrine of Wisdom grants Meepo 0 Shrine XP; live 7029 meepo_dxp=205 (200 shrine + 5 passive), dotaoss got 2 passive only"]
+fn meepo_clone_capturing_shrine_of_wisdom_grants_xp_to_meepo() {
+    // Live Dota 7.42a (build 7029): a Meepo clone standing alone inside a ready 7:00 Shrine of
+    // Wisdom (with main Meepo and lower-XP ally Sven back at fountain) captures the Shrine and
+    // grants Meepo +200 XP (live: meepo_dxp=205 over 6 s = 200 shrine + 5 passive).
+    let (mut s, [meepo, sven, _dire], shrine_pos) = setup_shrine_scene(
+        7 * 60,
+        true,
+        [
+            Seat::rad(HeroId::MEEPO)
+                .level(6)
+                .learn(AbilityId::DIVIDED_WE_STAND, 1),
+            Seat::rad(HeroId::SVEN).level(1),
+            Seat::dire(HeroId::AXE),
+        ],
+        1,
+    );
+
+    let clone = s
+        .find_unit(meepo, |u| {
+            u.team == Team::Radiant
+                && u.kind == UnitKind::Hero
+                && u.id != s.view(meepo).id
+                && u.id != s.view(sven).id
+        })
+        .expect("Meepo clone spawned at Divided We Stand rank 1");
+    let meepo_xp0 = s.player(meepo).xp;
+    let sven_xp0 = s.player(sven).xp;
+    let mark = s.checkpoint();
+    s.unit(clone).at(shrine_pos + pt(80, 0));
+    s.wait_until(4.5.s(), "Meepo clone captures Shrine of Wisdom", |s| {
+        shrine_event(s, meepo, mark).is_some()
+    });
+    // Controls: the Shrine activation event fires for Radiant (200 XP) and lowest-XP ally Sven
+    // receives the +200 XP partner share.
+    assert_eq!(
+        shrine_event(&s, meepo, mark).map(|(team, xp, _)| (team, xp)),
+        Some((Team::Radiant, 200))
+    );
+    let sven_dxp = s.player(sven).xp - sven_xp0;
+    assert!(
+        (200..=205).contains(&sven_dxp),
+        "control: expected lowest-XP ally Sven to gain ~200 Shrine XP, got {sven_dxp}"
+    );
+    // Meepo must also receive the +200 Shrine XP as the capturer (allowing up to 5 passive XP).
+    let meepo_dxp = s.player(meepo).xp - meepo_xp0;
+    assert!(
+        (200..=205).contains(&meepo_dxp),
+        "expected Meepo to gain ~200 Shrine XP via clone capture, got {meepo_dxp}"
+    );
+}

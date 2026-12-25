@@ -906,3 +906,50 @@ fn clockwerk_eaten_chainmail_preserves_net_worth() {
     assert!(!s.view(cw).has_item(ItemId::CHAINMAIL));
     assert_eq!(s.player(cw).current_net_worth, Some(nw0));
 }
+
+#[test]
+#[ignore = "pv3 RED: enemy carrying a dropped Divine Rapier gains no net worth or buyback cost; live 7029 adds +5600 NW (2893 -> 8496, BB 422 -> 853), dotaoss 1324 vs expected 6924"]
+fn enemy_carrying_dropped_divine_rapier_gains_rapier_net_worth_and_buyback_cost() {
+    use dotaoss_core::buyback_cost;
+    use dotaoss_testkit::ARENA_WEST;
+
+    let (mut s, [rad, dire]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .at(ARENA_WEST)
+            .gold(1000)
+            .items([ItemId::RAPIER, ItemId::GEM_OF_TRUE_SIGHT]),
+        Seat::dire(HeroId::SVEN)
+            .at(offset(ARENA_WEST, 120, 0))
+            .gold(1000),
+    ])
+    .build();
+    s.start_game();
+
+    // Control: picking up an enemy-dropped Gem of True Sight adds 0 to enemy net worth.
+    s.hero(rad)
+        .drop_item(ItemId::GEM_OF_TRUE_SIGHT, offset(ARENA_WEST, 60, 0));
+    let gem_id = s.wait_for_loot(dire, ItemId::GEM_OF_TRUE_SIGHT, 2.s());
+    let dire_nw_before_gem = s.player(dire).current_net_worth.unwrap();
+    let dire_g_before_gem = s.player(dire).gold();
+    s.hero(dire).take(gem_id);
+    s.wait_for_item(dire, ItemId::GEM_OF_TRUE_SIGHT, 2.s());
+    let gem_passive = s.player(dire).gold() - dire_g_before_gem;
+    assert_eq!(
+        s.player(dire).current_net_worth.unwrap(),
+        dire_nw_before_gem + gem_passive
+    );
+
+    // Live Dota 7.42a (build 7029): killing a Rapier carrier and picking up their dropped Divine
+    // Rapier adds +5600 (Rapier cost) to the enemy carrier's net worth and updates buyback cost.
+    s.hero(dire)
+        .hit(rad, 50_000, dotaoss_proto::DamageKind::Pure);
+    let rapier_id = s.wait_for_loot(dire, ItemId::RAPIER, 2.s());
+    let dire_nw0 = s.player(dire).current_net_worth.unwrap();
+    let dire_g0 = s.player(dire).gold();
+    s.hero(dire).take(rapier_id);
+    s.wait_for_item(dire, ItemId::RAPIER, 2.s());
+    let passive_delta = s.player(dire).gold() - dire_g0;
+    let want_nw = dire_nw0 + passive_delta + price_of(ItemId::RAPIER);
+    assert_eq!(s.player(dire).current_net_worth.unwrap(), want_nw);
+    assert_eq!(s.player(dire).buyback.unwrap().cost, buyback_cost(want_nw));
+}

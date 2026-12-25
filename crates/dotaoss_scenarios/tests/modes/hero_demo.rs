@@ -1116,3 +1116,41 @@ fn hero_demo_neutral_item_from_the_shop_is_not_a_craft() {
     assert!(s.view(hero).has_item("item_kobold_cup"));
     assert_eq!(counter(&s), before);
 }
+
+#[test]
+#[ignore = "pv3 RED: Hero Demo Invulnerability sets INVULNERABLE and rejects targeted spells; stock 7029 lm_take_no_damage allows Earth Spike stun at 0 dmg, dotaoss rejects with WrongTargetKind"]
+fn hero_demo_invulnerable_takes_zero_damage_while_remaining_targetable_and_stunnable() {
+    // Stock Dota 7.42a (build 7029) `hero_demo/scripts/vscripts/lm_take_no_damage.lua` grants
+    // ABSOLUTE_NO_DAMAGE_* without MODIFIER_STATE_INVULNERABLE: the hero takes 0 damage while
+    // remaining targetable by enemy spells and stunnable.
+    let at = offset(fountain_landing_aim(map_of(DEMO_ID), Team::Radiant), 300, 0);
+    let (mut s, [hero, foe]) = TestServer::builder()
+        .map(DEMO_ID)
+        .preset(RulePreset::HeroDemo)
+        .no_creeps()
+        .seats([
+            Seat::rad(HeroId::SVEN).at(at).level(10),
+            Seat::dire(HeroId::LION)
+                .at(offset(at, 300, 0))
+                .level(10)
+                .learn(Ab::EARTH_SPIKE, 4),
+        ])
+        .build();
+    s.start_game();
+    s.hero(hero).invulnerable(true);
+    let hp0 = s.view(hero).hp;
+
+    // Control: pure damage deals 0 HP loss under Demo Invulnerability.
+    s.hero(foe).hit(hero, 500, DamageKind::Pure);
+    s.advance(100.ms());
+    assert_eq!(s.view(hero).hp, hp0);
+
+    // Targeted stun must still be accepted and stun the invulnerable Demo hero (while dealing 0 dmg).
+    s.hero(foe).cast_on(Ab::EARTH_SPIKE, hero).until_cast();
+    s.wait_until(
+        2.s(),
+        "Demo invulnerable hero stunned by Earth Spike",
+        |s| s.view(hero).has_status(StatusFlags::STUNNED),
+    );
+    assert_eq!(s.view(hero).hp, hp0);
+}

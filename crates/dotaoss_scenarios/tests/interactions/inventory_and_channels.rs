@@ -328,3 +328,206 @@ fn a_hero_at_the_last_level_earns_no_more_experience() {
     s.observe(sven).xp.assert_eq(58_600 + 2429);
     s.observe(axe).xp.assert_eq(66_600);
 }
+
+/// Non-self player damage from an ally (Oracle's Purifying Flames) puts Blink Dagger on its
+/// 3-second damage mute cooldown.
+#[test]
+#[ignore = "pv3 RED: allied player damage fails to trigger Blink Dagger 3 s damage mute; live 2.900 s, ours SOFT 0 s"]
+fn allied_damage_puts_blink_dagger_on_cooldown() {
+    let (mut s, [oracle, lina, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ORACLE)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .learn(ab("oracle_purifying_flames"), 4),
+        Seat::rad(HeroId::LINA)
+            .east(200)
+            .facing(EAST)
+            .level(20)
+            .item("item_blink"),
+        Seat::dire(HeroId::AXE).east(1200).facing(WEST).level(20),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    // Control: Blink Dagger is ready before Purifying Flames hits.
+    s.observe(lina)
+        .item("item_blink")
+        .cooldown
+        .assert_eq(0.ms());
+
+    s.hero(oracle)
+        .cast_on(ab("oracle_purifying_flames"), lina)
+        .until_damage_on(lina);
+    s.advance(100.ms());
+    // Guarded property: allied Purifying Flames triggers Blink Dagger's 3-second damage cooldown.
+    s.observe(lina)
+        .item("item_blink")
+        .cooldown
+        .assert_in(Interval::data(
+            "Blink 3s damage mute after allied Purifying Flames",
+            2600.ms()..=3000.ms(),
+        ));
+}
+
+/// Live Dota 7.42a (build 7029): killing an Aegis holder with Reaper's Scythe consumes Aegis
+/// (reincarnating the victim) and STILL grants Necrophos permanent Reaper's Scythe HP/mana regen.
+#[test]
+#[ignore = "pv3 RED: Reaper's Scythe grants no permanent regen stack when triggering Aegis; live 7029 act 28 HP/5s (+1 HP/s stack), dotaoss SOFT 23 (0 stacks)"]
+fn necrophos_reapers_scythe_grants_permanent_regen_stack_on_aegis_trigger() {
+    let scythe = ab("necrolyte_reapers_scythe");
+    let (mut s, [necro, sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .east(0)
+            .facing(EAST)
+            .level(12)
+            .learn(scythe, 1),
+        Seat::dire(HeroId::SVEN)
+            .east(250)
+            .facing(WEST)
+            .level(12)
+            .item("item_aegis"),
+        Seat::dire(HeroId::AXE)
+            .offset(0, 600)
+            .facing(WEST)
+            .level(12),
+    ])
+    .passive()
+    .build();
+
+    // Baseline: measure Necrophos's HP regeneration over 5 s with 0 Reaper's Scythe stacks.
+    s.hero(axe).hit(necro, 300, DamageKind::Pure);
+    s.advance(100.ms());
+    let base_hp0 = s.observe(necro).hp;
+    s.advance(5.s());
+    // Base Lv12 Necrophos HP regen ~4.6/s -> ~23 HP over 5 s.
+    (s.observe(necro).hp - base_hp0).assert_in(Interval::data(
+        "baseline Lv12 Necrophos HP regen over 5 s (0 Scythe stacks)",
+        21..=25,
+    ));
+
+    // Kill Aegis-holding Sven with Reaper's Scythe (1.5 s delay + 5.0 s Aegis reincarnation).
+    s.hero(necro).refresh_hero(true, true);
+    s.hero(sven).set_vitals(Some(50), None);
+    s.hero(necro).cast_on(scythe, sven).until_cast();
+    s.advance(7.s());
+    // Control: Aegis was consumed and Sven reincarnated alive.
+    s.observe(sven).alive.assert_true();
+    s.observe(sven).item("item_aegis").has.assert_false();
+    // Move Sven away so Aegis respawn idle-acquire cannot attack Necrophos during the regen read.
+    s.hero(sven).at(EAST).hold();
+
+    // Wait 12 s so any Sadist temporary regen expires, then measure Necrophos's permanent HP regen
+    // over 5 s: +1 Reaper's Scythe Lv1 stack adds +1 HP/s (+5 HP over 5 s -> 28 HP total vs 23).
+    s.advance(12.s());
+    s.hero(axe).hit(necro, 300, DamageKind::Pure);
+    s.advance(100.ms());
+    let post_hp0 = s.observe(necro).hp;
+    s.advance(5.s());
+    (s.observe(necro).hp - post_hp0).assert_in(Interval::data(
+        "Lv12 Necrophos HP regen over 5 s after +1 permanent Reaper's Scythe Lv1 stack (+1 HP/s)",
+        27..=29,
+    ));
+}
+
+/// Live Dota 7.42a (build 7029): Necrophos's Death Pulse evaluates Kaya's spell amplification
+/// dynamically on impact, so swapping Kaya to the backpack mid-flight drops damage from 211 to 199.
+#[test]
+fn necrophos_death_pulse_evaluates_kaya_spell_amp_dynamically_on_backpack_swap() {
+    use dotaoss_proto::{ItemSlot, Order};
+
+    let pulse = ab("necrolyte_death_pulse");
+    let (mut s, [necro, sven]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .east(0)
+            .facing(EAST)
+            .level(12)
+            .learn(pulse, 4)
+            .item("item_kaya"),
+        Seat::dire(HeroId::SVEN).east(450).facing(WEST).level(12),
+    ])
+    .passive()
+    .build();
+
+    // Control 1: Death Pulse with Kaya kept active deals 211 magical damage to Lv12 Sven.
+    s.hero(necro).refresh_hero(true, true);
+    let m0 = s.checkpoint();
+    s.hero(necro).cast(pulse).until_cast();
+    s.advance(2.s());
+    s.observe_damage_since(m0, sven).assert_eq(211);
+
+    // Cast Death Pulse with Kaya active, then move Kaya (slot 0) into backpack (slot 6) mid-flight.
+    s.hero(necro).refresh_hero(true, true);
+    s.hero(sven).refresh_hero(true, true);
+    let m1 = s.checkpoint();
+    s.hero(necro).cast(pulse).until_cast();
+    s.advance(200.ms());
+    s.hero(necro).order(Order::Swap {
+        from: ItemSlot::of::<0>(),
+        to: ItemSlot::of::<6>(),
+    });
+    s.advance(2.s());
+    s.observe_damage_since(m1, sven).assert_eq(199);
+
+    // Control 2: Death Pulse cast while Kaya is already in the backpack deals unamplified 199.
+    s.hero(necro).refresh_hero(true, true);
+    s.hero(sven).refresh_hero(true, true);
+    let m2 = s.checkpoint();
+    s.hero(necro).cast(pulse).until_cast();
+    s.advance(2.s());
+    s.observe_damage_since(m2, sven).assert_eq(199);
+}
+
+/// Live Dota 7.42a (build 7029): Bounty Hunter's Track is cleared when its target triggers Aegis.
+#[test]
+fn bounty_hunter_track_clears_on_aegis_reincarnation() {
+    let track = ab("bounty_hunter_track");
+    let (mut s, [bh, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BOUNTY_HUNTER)
+            .east(-150)
+            .facing(EAST)
+            .level(18)
+            .learn(track, 3)
+            .item("item_dagon"),
+        Seat::rad(HeroId::AXE).east(80).facing(WEST).level(12),
+        Seat::dire(HeroId::SVEN)
+            .east(0)
+            .facing(WEST)
+            .level(1)
+            .item("item_aegis")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+
+    // Control: Track Lv3 amplifies Dagon 1 damage on L1 Sven (+14%: ~292 -> ~333).
+    s.hero(bh).cast_on(track, sven).until_cast();
+    let m_tracked = s.checkpoint();
+    s.hero(bh).use_item_on("item_dagon", sven).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_tracked, sven)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Track Lv3 (+14%) Dagon 1 on L1 Sven",
+            328..=338,
+        ));
+
+    // Trigger Aegis reincarnation via Axe's physical lethal blow.
+    s.hero(axe).hit(sven, 50_000, DamageKind::Physical);
+    s.advance(6.s());
+    // Control: Aegis was consumed and Sven reincarnated alive.
+    s.observe(sven).alive.assert_true();
+    s.observe(sven).item("item_aegis").has.assert_false();
+
+    // After Aegis reincarnation, Track must be gone -> Dagon 1 deals unamplified ~292 (not ~333).
+    s.hero(bh).refresh_hero(true, true);
+    let m_post = s.checkpoint();
+    s.hero(bh).use_item_on("item_dagon", sven).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_post, sven)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Untracked Dagon 1 on L1 Sven after Aegis",
+            288..=296,
+        ));
+}

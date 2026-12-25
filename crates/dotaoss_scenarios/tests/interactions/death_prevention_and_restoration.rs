@@ -278,3 +278,108 @@ fn skills_edges_culling_blade_executes_through_false_promise() {
         .cooldown
         .assert_eq(0.ms());
 }
+
+/// Spell lifesteal heals from the full post-mitigation spell damage even when the blow overkills a
+/// low-HP target, matching the heal against an identical full-HP target.
+#[test]
+#[ignore = "pv3 RED: spell lifesteal caps to target_hp_before on overkill; live hp 605 (control 605), ours SOFT 517"]
+fn spell_lifesteal_heals_from_full_post_mitigation_damage_on_overkill() {
+    let (mut s, [lion, full_target, low_target]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .east(0)
+            .facing(arena_east(400))
+            .level(30)
+            .learn(Ab::FINGER_OF_DEATH, 3)
+            .item("item_bloodstone"),
+        Seat::dire(HeroId::LINA)
+            .east(350)
+            .facing(arena_east(-400))
+            .level(30),
+        Seat::dire(HeroId::LINA)
+            .offset(350, 150)
+            .facing(arena_east(-400))
+            .level(30),
+    ])
+    .passive()
+    .build();
+    // Control: non-lethal Finger of Death on full-HP level-30 Lina.
+    s.hero(lion).set_vitals(Some(500), None);
+    s.advance(34.ms());
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, full_target)
+        .until_damage_on(full_target);
+    s.advance(100.ms());
+    s.observe(full_target).alive.assert_true();
+    // 850 magical damage through level-30 Lina MR leaves ~508; 20% Bloodstone spell lifesteal
+    // heals ~102 HP plus ~3 HP passive regen over ~0.35s (605 exact on both engines).
+    s.observe(lion)
+        .hp
+        .assert_in(dotaoss_testkit::Interval::data(
+            "control non-lethal Bloodstone spell lifesteal from Finger of Death",
+            600..=610,
+        ));
+
+    // Guarded case: lethal overkill Finger of Death on 40-HP level-30 Lina heals the same amount.
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(lion).set_vitals(Some(500), None);
+    s.hero(low_target).set_vitals(Some(40), None);
+    s.advance(34.ms());
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, low_target)
+        .until_damage_on(low_target);
+    s.advance(100.ms());
+    s.observe(low_target).alive.assert_false();
+    s.observe(lion)
+        .hp
+        .assert_in(dotaoss_testkit::Interval::data(
+            "overkill Bloodstone spell lifesteal matches full post-mitigation spell damage",
+            600..=610,
+        ));
+}
+
+/// Non-self player damage from an ally (Oracle's Purifying Flames) cancels Healing Salve, Clarity,
+/// and Bottle regeneration just like hostile player damage.
+#[test]
+#[ignore = "pv3 RED: allied player damage fails to cancel breakable consumables; live false/false/false, ours SOFT true/true/true"]
+fn allied_damage_cancels_healing_salve_clarity_and_bottle() {
+    let (mut s, [oracle, lina, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ORACLE)
+            .east(0)
+            .facing(arena_east(300))
+            .level(20)
+            .learn(Ab::PURIFYING_FLAMES, 4),
+        Seat::rad(HeroId::LINA)
+            .east(200)
+            .facing(arena_east(300))
+            .level(20)
+            .items(["item_flask", "item_clarity", "item_bottle"]),
+        Seat::dire(HeroId::AXE)
+            .east(1200)
+            .facing(arena_east(-300))
+            .level(20),
+    ])
+    .passive()
+    .build();
+    let salve = dotaoss_testkit::effect("modifier_flask_healing");
+    let clarity = dotaoss_testkit::effect("modifier_clarity_potion");
+    let bottle = dotaoss_testkit::effect("modifier_bottle_regeneration");
+    s.hero(lina).set_vitals(Some(600), Some(300));
+    s.advance(34.ms());
+    s.hero(lina).use_item_on("item_flask", lina).until_cast();
+    s.hero(lina).use_item_on("item_clarity", lina).until_cast();
+    s.hero(lina).use_item("item_bottle").until_cast();
+    s.advance(100.ms());
+    // Control: all three breakable regeneration buffs are active before Purifying Flames lands.
+    s.observe(lina).has_effect(salve).assert_true();
+    s.observe(lina).has_effect(clarity).assert_true();
+    s.observe(lina).has_effect(bottle).assert_true();
+
+    s.hero(oracle)
+        .cast_on(Ab::PURIFYING_FLAMES, lina)
+        .until_damage_on(lina);
+    s.advance(100.ms());
+    // Guarded property: allied Purifying Flames cancels all three consumables.
+    s.observe(lina).has_effect(salve).assert_false();
+    s.observe(lina).has_effect(clarity).assert_false();
+    s.observe(lina).has_effect(bottle).assert_false();
+}

@@ -1751,3 +1751,93 @@ fn roshan_fights_on_when_riki_breaks_off_tricks_of_the_trade() {
     s.hero(riki).attack(roshan);
     assert_eq!(hits_in(&mut s, 3.s()), 3);
 }
+
+/// Live Dota 7029: Roshan Slam still deals reduced Magical damage through Black King Bar's Debuff
+/// Immunity and applies its dormant `modifier_roshan_slam` debuff (while the movement slow is
+/// suppressed during Debuff Immunity).
+#[test]
+fn roshan_slam_damages_and_places_dormant_debuff_on_bkb_hero() {
+    let (mut s, [rad, _]) = sf_roshan();
+    let pit = rosh_at(&s);
+    s.hero(rad)
+        .at(pit + pt(100, 0))
+        .item("item_black_king_bar")
+        .stop();
+    s.create_creeps(rad, false, pit + pt(-100, 0));
+    let creep = s
+        .view_of(rad)
+        .units()
+        .find(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepMelee)
+        .unwrap()
+        .id;
+    let base_ms = s.view(rad).move_speed;
+    s.hero(rad).use_item("item_black_king_bar").until_cast();
+    let (rosh_id, slam) = (s.roshan_id(rad).unwrap(), NeutralAbility::RoshanSlam.id());
+    let (creep_hit, bkb_dmg) = {
+        let ev = s.measure(rad, |s| {
+            let m = s.checkpoint();
+            s.hero(rad).attack(Target::Unit(rosh_id));
+            s.wait_until(5.s(), "Roshan casts Slam", |s| {
+                s.events_for(rad).since(m).casts().ability(slam).any()
+            });
+            s.advance(150.ms());
+        });
+        (
+            ev.damaged_unit(creep).by_ability(slam).any(),
+            ev.damaged(rad).by_ability(slam).total(),
+        )
+    };
+    // Control: Roshan cast Slam, damaged the nearby creep, and BKB prevented the movement slow.
+    assert!(creep_hit, "Control: Roshan Slam hit nearby creep");
+    assert_eq!(s.view(rad).move_speed, base_ms);
+    // Through BKB, Slam deals reduced Magical damage and lays dormant `modifier_roshan_slam`.
+    assert!(
+        bkb_dmg > 0,
+        "expected reduced Magical Slam damage through BKB, got {bkb_dmg}"
+    );
+    assert!(
+        s.view(rad).has_effect(spell_fx(NeutralAbility::RoshanSlam)),
+        "expected dormant modifier_roshan_slam on BKB hero"
+    );
+}
+
+/// Live Dota 7029: Basic dispel (Lotus Orb / Manta) removes Roshan's Roar of Retribution damage
+/// amplification (`modifier_roshan_revengeroar`), while the Disarm
+/// (`modifier_roshan_revengeroar_disarm`) remains undispellable.
+#[test]
+#[ignore = "pv3 RED: Roshan Roar of Retribution damage amp (modifier_roshan_revengeroar) is marked undispellable in effect.rs instead of basic-dispellable: live after basic dispel false (disarm stays true), dotaoss true"]
+fn roshan_roar_of_retribution_damage_amp_is_basic_dispellable() {
+    const ROAR_DISARM: EffectId = EffectId(90);
+    const ROAR_AMP: EffectId = EffectId(91);
+
+    let (mut s, [rad, _]) = sf_roshan();
+    kill_roshan(&mut s, rad);
+    let pit = respawn_roshan(&mut s);
+
+    s.hero(rad)
+        .at(pit + pt(100, 0))
+        .item("item_lotus_orb")
+        .stop();
+    let rosh_id = s.roshan_id(rad).unwrap();
+    let mark = s.checkpoint();
+    nuke_and_poke_rosh(&mut s, rad, rosh_id);
+    s.hero(rad).stop();
+    wait_boss_roared(&mut s, rad, mark, "Roshan casts Roar of Retribution");
+    s.advance(700.ms());
+
+    // Control: both Roar debuffs are active on the hero after the windup.
+    assert!(s.view(rad).has_effect(ROAR_DISARM));
+    assert!(s.view(rad).has_effect(ROAR_AMP));
+
+    // Basic dispel via Lotus Orb leaves the Disarm intact while cleansing the damage-amp debuff.
+    s.hero(rad).use_item_on("item_lotus_orb", rad).until_cast();
+    s.advance(100.ms());
+    assert!(
+        s.view(rad).has_effect(ROAR_DISARM),
+        "Control: Roar Disarm is undispellable"
+    );
+    assert!(
+        !s.view(rad).has_effect(ROAR_AMP),
+        "Roar of Retribution damage amp (`modifier_roshan_revengeroar`) must be basic-dispellable"
+    );
+}

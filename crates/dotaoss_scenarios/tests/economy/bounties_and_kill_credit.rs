@@ -1217,3 +1217,102 @@ fn kill_credit_shared_creep_finish_and_respawn_clears_stale_assists() {
     });
     assert_eq!((s.player(r0).assists, s.player(r1).assists), (1, 1));
 }
+
+#[test]
+#[ignore = "pv3 RED: allied hero deny grants no free Town Portal Scroll on respawn; live 7029 grants +1 TP (1 -> 2), dotaoss stays at 1"]
+fn allied_hero_deny_grants_free_tp_scroll() {
+    let (mut s, [victim, ally, qop]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).at(ARENA_WEST).level(5),
+        Seat::rad(HeroId::AXE)
+            .at(offset(ARENA_WEST, -90, 0))
+            .level(15)
+            .item(ItemId::RAPIER),
+        Seat::dire(HeroId::QUEEN_OF_PAIN)
+            .at(offset(ARENA_WEST, 350, 0))
+            .level(5)
+            .learn(Ab::SHADOW_STRIKE, 1),
+    ])
+    .with_spectator()
+    .fixed_respawn(1.s())
+    .build();
+    s.start_game();
+
+    // Control: dying to a neutral camp creep grants no free TP scroll.
+    let (_kobold, cpos) = s.spawn_camp_neutral(victim, NeutralKind::Kobold);
+    let tp_before_neutral = s.view(victim).item_charges(ItemId::TOWN_PORTAL_SCROLL);
+    s.hero(victim)
+        .at(offset(cpos, -60, 0))
+        .set_pools(1, 0)
+        .hold();
+    s.hero(ally).hold();
+    s.hero(qop).hold();
+    s.wait_for_death(victim, 15.s());
+    s.wait_for_respawn(victim, 3.s());
+    break_fountain_invuln(&mut s, victim);
+    assert_eq!(
+        s.view(victim).item_charges(ItemId::TOWN_PORTAL_SCROLL),
+        tp_before_neutral
+    );
+
+    // Live Dota 7.42a (build 7029): an allied hero deny under Shadow Strike grants +1 free TP scroll.
+    s.hero(victim).at(ARENA_WEST).set_pools(10, 0).hold();
+    s.hero(ally).at(offset(ARENA_WEST, -90, 0)).hold();
+    s.hero(qop)
+        .at(offset(ARENA_WEST, 350, 0))
+        .cast_on(Ab::SHADOW_STRIKE, victim)
+        .until_effect(victim, Ef::QOP_SHADOW_STRIKE);
+    s.hero(qop).hold();
+    s.hero(victim).set_pools(1, 0);
+    let tp_before_deny = s.view(victim).item_charges(ItemId::TOWN_PORTAL_SCROLL);
+    s.hero(ally).attack(victim);
+    s.wait_death(victim);
+    s.wait_for_respawn(victim, 3.s());
+    assert_eq!(
+        s.view(victim).item_charges(ItemId::TOWN_PORTAL_SCROLL),
+        tp_before_deny + 1
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Bounty Hunter Track pays no bonus gold on Aegis trigger; live 7029 pays +80g self (+40g ally), dotaoss pays 0"]
+fn bounty_hunter_track_pays_bonus_gold_on_aegis_and_reincarnation() {
+    let (mut s, [bh, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BOUNTY_HUNTER)
+            .at(offset(ARENA_WEST, -120, 0))
+            .level(12)
+            .learn(Ab::TRACK, 1),
+        Seat::rad(HeroId::AXE)
+            .at(offset(ARENA_WEST, 80, 0))
+            .level(12),
+        Seat::dire(HeroId::SVEN)
+            .at(ARENA_WEST)
+            .level(12)
+            .item(ItemId::AEGIS),
+    ])
+    .passive()
+    .build();
+    s.start_game();
+
+    // Live Dota 7.42a (build 7029): killing a Tracked Aegis holder pays Track Lv1 bonus gold
+    // (+80g to Bounty Hunter, +40g to nearby ally Axe) and removes Track.
+    let bh_g0 = s.player(bh).gold();
+    let axe_g0 = s.player(axe).gold();
+    s.hero(bh).cast_on(Ab::TRACK, sven).until_cast();
+    s.advance(100.ms());
+    s.hero(axe).hit(sven, 50_000, DamageKind::Physical);
+    s.advance(100.ms());
+    // Control: Aegis was consumed and Sven is reincarnating (0 deaths recorded).
+    assert!(!s.is_alive(sven) && s.player(sven).is_reincarnating());
+    assert_eq!(s.player(sven).deaths, 0);
+    // Track Lv1 self bonus is 80g; passive gold over ~0.5s is at most 2g.
+    assert!(
+        (80..=82).contains(&(s.player(bh).gold() - bh_g0)),
+        "expected Track bonus gold ~80 on Aegis trigger, got {}",
+        s.player(bh).gold() - bh_g0
+    );
+    assert!(
+        (40..=42).contains(&(s.player(axe).gold() - axe_g0)),
+        "expected ally Track bonus gold ~40 on Aegis trigger, got {}",
+        s.player(axe).gold() - axe_g0
+    );
+}
