@@ -225,3 +225,60 @@ fn spell_steal_does_not_go_off_for_the_soul_of_a_rubick_in_a_stolen_nothl_projec
         .level
         .assert_eq(3);
 }
+
+#[test]
+fn rubick_scepter_second_stolen_spell_persists_when_scepter_is_backpacked_or_dropped() {
+    let (mut s, [rubick, lina, lion]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(18)
+            .learn(Ab::SPELL_STEAL, 3)
+            .item("item_ultimate_scepter"),
+        Seat::dire(HeroId::LINA)
+            .east(350)
+            .level(7)
+            .learn(Ab::DRAGON_SLAVE, 4),
+        Seat::dire(HeroId::LION)
+            .offset(350, 200)
+            .level(7)
+            .learn(Ab::EARTH_SPIKE, 4),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(800))
+        .until_cast();
+    s.hero(lion)
+        .cast_on(Ab::EARTH_SPIKE, arena_east(800))
+        .until_cast();
+    s.advance(500.ms());
+
+    s.hero(rubick).cast_on(Ab::SPELL_STEAL, lina).until_cast();
+    s.advance(600.ms());
+    s.hero(rubick).refresh_hero(true, true);
+    s.hero(rubick).cast_on(Ab::SPELL_STEAL, lion).until_cast();
+    s.advance(600.ms());
+
+    // Control: Rubick holds both stolen spells.
+    s.observe(rubick)
+        .ability(Ab::EARTH_SPIKE)
+        .level
+        .assert_eq(4);
+    s.observe(rubick)
+        .ability(Ab::DRAGON_SLAVE)
+        .level
+        .assert_eq(4);
+
+    // Move Scepter to backpack -> both stolen spells remain on the bar.
+    s.hero(rubick).backpack("item_ultimate_scepter", 0);
+    s.advance(400.ms());
+    s.observe(rubick)
+        .ability(Ab::EARTH_SPIKE)
+        .level
+        .assert_eq(4);
+    s.observe(rubick)
+        .ability(Ab::DRAGON_SLAVE)
+        .level
+        .assert_eq(4);
+}

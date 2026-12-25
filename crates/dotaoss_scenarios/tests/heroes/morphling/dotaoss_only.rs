@@ -2,7 +2,7 @@
 //! Dota 7.42a build 7029.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
-use dotaoss_testkit::{Seat, TestServer};
+use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]
 #[ignore = "pv3 RED: the bar of a morphed Morphling leaves out the spells his victim has not learned, where Dota shows them unlearned (live act 4 spells; dotaoss 3 spells)"]
@@ -37,5 +37,52 @@ fn morphed_bar_shows_the_spells_the_victim_has_not_learned() {
             Ab::STORM_SURGE,
             Ab::MORPH_REPLICATE,
         ]
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: ability_view omits cast_range_bonus so Morphling's told Adaptive Strike range misses Ebb and Flow strength (live act 604/614; dotaoss 600/600)"]
+fn morphling_told_cast_range_includes_ebb_and_flow_strength() {
+    // Live Dota 7029 (`GetEffectiveCastRange`): Adaptive Strike R1 base 600 + floor(0.25 * STR).
+    // At L1 (STR 16 -> +4): 604; with Heart (+40 STR -> 56 -> +14): 614.
+    let (mut s, [morph]) = TestServer::arena([Seat::rad(HeroId::MORPHLING)
+        .level(1)
+        .learn(Ab::ADAPTIVE_STRIKE, 1)])
+    .build();
+    s.advance(100.ms());
+
+    // Control: at rank 1, Adaptive Strike's told reach is at least its bare KV 600.
+    assert!(s.view(morph).ability(Ab::ADAPTIVE_STRIKE).range >= Some(600));
+    assert_eq!(s.view(morph).ability(Ab::ADAPTIVE_STRIKE).range, Some(604));
+
+    s.hero(morph).item("item_heart");
+    s.advance(100.ms());
+    assert_eq!(s.view(morph).ability(Ab::ADAPTIVE_STRIKE).range, Some(614));
+}
+
+#[test]
+#[ignore = "pv3 RED: forced_view omits Morphling's active waveforms so UnitView.forced stays None during Waveform (live IsCurrentlyHorizontalMotionControlled true; dotaoss None)"]
+fn waveform_tells_morphlings_forced_motion() {
+    // Live Dota 7029: during Waveform, `IsCurrentlyHorizontalMotionControlled()` is true.
+    let (mut s, [morph, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(10)
+            .learn(Ab::WAVEFORM, 4),
+        Seat::dire(HeroId::SVEN).east(1500),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    let start = s.view(morph).pos;
+    s.hero(morph)
+        .cast_on(Ab::WAVEFORM, arena_east(850))
+        .until_cast();
+    s.advance(200.ms());
+    // Control: Morphling is invulnerable and traveling along the wave.
+    s.observe(morph).invulnerable.assert_true();
+    assert!(s.view(morph).dist_to(start) > 100.0);
+    assert!(
+        s.view(morph).forced.is_some(),
+        "Waveform motion must populate UnitView.forced"
     );
 }

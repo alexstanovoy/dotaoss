@@ -329,3 +329,83 @@ fn icarus_dive_silenced_cast_rejected() {
         .try_cast_on(Ab::ICARUS_DIVE, arena_east(600))
         .expect_any_rejected();
 }
+
+/// Mid-Icarus Dive disables: Root allows the dive to keep flying, while Cyclone cancels it.
+#[test]
+fn icarus_dive_mid_flight_root_keeps_flying_and_cyclone_cancels() {
+    let (mut s, [phoenix, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(10)
+            .learn(Ab::ICARUS_DIVE, 4)
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .level(7)
+            .item(ItemId::CYCLONE)
+            .passive(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // 1. Root mid-dive does NOT cancel Icarus Dive.
+    s.hero(phoenix)
+        .cast_on(Ab::ICARUS_DIVE, arena_east(600))
+        .until_effect(phoenix, Ef::ICARUS_DIVE);
+    s.advance(250.ms());
+    s.hero(phoenix).root_self(2.s());
+    s.advance(150.ms());
+    s.observe(phoenix).has_effect(Ef::ICARUS_DIVE).assert_true();
+    s.advance(2.0.s());
+
+    // 2. Cyclone (Eul's) mid-dive cancels Icarus Dive.
+    s.hero(phoenix)
+        .at(ARENA_WEST)
+        .hold()
+        .refresh_hero(true, true);
+    s.hero(phoenix)
+        .cast_on(Ab::ICARUS_DIVE, arena_east(600))
+        .until_effect(phoenix, Ef::ICARUS_DIVE);
+    s.advance(250.ms());
+    s.hero(foe)
+        .use_item_on(ItemId::CYCLONE, phoenix)
+        .until_effect(phoenix, Ef::CYCLONE);
+    s.advance(150.ms());
+    s.observe(phoenix)
+        .has_effect(Ef::ICARUS_DIVE)
+        .assert_false();
+}
+
+/// Lion Hex mid-flight cancels Icarus Dive on live Dota 7029 (`modifier_phoenix_icarus_dive`
+/// becomes `false`), whereas `dotaoss` only checks `Control::Stun` and keeps diving (`true`).
+#[test]
+#[ignore = "pv3 RED: Hex mid-flight fails to cancel Icarus Dive: live modifier_phoenix_icarus_dive false, dotaoss true"]
+fn icarus_dive_mid_flight_cancelled_by_hex() {
+    let (mut s, [phoenix, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(10)
+            .learn(Ab::ICARUS_DIVE, 4)
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .level(7)
+            .learn(Ab::HEX, 4)
+            .passive(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // Control: Icarus Dive is active and Lion Hex successfully hexes Phoenix in both engines.
+    s.hero(phoenix)
+        .cast_on(Ab::ICARUS_DIVE, arena_east(600))
+        .until_effect(phoenix, Ef::ICARUS_DIVE);
+    s.advance(250.ms());
+    s.observe(phoenix).has_effect(Ef::ICARUS_DIVE).assert_true();
+    s.hero(foe).cast_on(Ab::HEX, phoenix).until_cast();
+    s.advance(150.ms());
+    s.observe(phoenix).hexed.assert_true();
+
+    // Subject: Hex cancels Icarus Dive on live Dota 7029.
+    s.observe(phoenix)
+        .has_effect(Ef::ICARUS_DIVE)
+        .assert_false();
+}

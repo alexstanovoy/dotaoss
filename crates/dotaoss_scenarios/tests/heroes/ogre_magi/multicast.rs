@@ -167,3 +167,306 @@ fn multicast_l25r_attack_fireblast_proc_is_not_breakable() {
             150..=4500,
         ));
 }
+
+#[test]
+fn multicast_repeats_euls_scepter_on_enemies() {
+    // L30 Ogre Magi + 3x Heart (STR > 200) + R3 Multicast has 100% >=2x Multicast.
+    // Control: Dagon 1 multicasts onto e2 in both engines.
+    // Probe: Eul's Scepter cast on enemy e1 ALSO multicasts Cyclone onto nearby enemy e2 on live 7029!
+    let (mut s, [ogre, e1, e2]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(30)
+            .learn(Ab::MULTICAST, 3)
+            .items([
+                "item_heart",
+                "item_heart",
+                "item_heart",
+                "item_cyclone",
+                "item_dagon",
+            ]),
+        Seat::dire(HeroId::PUDGE).east(250).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(250, 200)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Positive control: Dagon 1 multicasts onto e2 in both engines.
+    let m_dag = s.checkpoint();
+    s.hero(ogre).use_item_on("item_dagon", e1).until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m_dag, e2)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Control: Dagon 1 multicasts onto e2",
+            250..=320,
+        ));
+
+    // Probe: Eul's Scepter cast on enemy e1 multicasts Cyclone onto e2!
+    s.hero(ogre).use_item_on("item_cyclone", e1).until_cast();
+    s.advance(900.ms());
+    s.observe(e1).invulnerable.assert_true();
+    s.observe(e2).invulnerable.assert_true();
+}
+
+#[test]
+fn multicast_repeats_ethereal_blade_on_enemies() {
+    // Live Dota 7029: Ethereal Blade cast on enemy e1 multicasts onto nearby enemy e2!
+    let (mut s, [ogre, e1, e2]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(30)
+            .learn(Ab::MULTICAST, 3)
+            .items([
+                "item_heart",
+                "item_heart",
+                "item_heart",
+                "item_ethereal_blade",
+            ]),
+        Seat::dire(HeroId::PUDGE).east(250).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(250, 200)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.hero(ogre)
+        .use_item_on("item_ethereal_blade", e1)
+        .until_cast();
+    s.advance(1.2.s());
+    // Control: primary target e1 turns Ethereal in both engines.
+    s.observe(e1).ethereal.assert_true();
+    // Probe: secondary target e2 ALSO turns Ethereal via Multicast!
+    s.observe(e2).ethereal.assert_true();
+}
+
+#[test]
+fn multicast_repeats_force_staff_on_enemies() {
+    // Live Dota 7029: Force Staff cast on enemy e1 multicasts onto nearby enemy e2, pushing both 600u!
+    let (mut s, [ogre, e1, e2]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(30)
+            .learn(Ab::MULTICAST, 3)
+            .items(["item_heart", "item_heart", "item_heart", "item_force_staff"]),
+        Seat::dire(HeroId::PUDGE).east(250).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(250, 200)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Face both targets east so Force Staff pushes them 600u east (250 -> 850).
+    s.hero(e1).face_toward(dotaoss_testkit::arena_east(900));
+    s.hero(e2)
+        .face_toward(dotaoss_testkit::arena_offset(900, 200));
+    s.advance(100.ms());
+    s.hero(ogre)
+        .use_item_on("item_force_staff", e1)
+        .until_cast();
+    s.advance(1.5.s());
+    // Control: primary target e1 was pushed 600u east (to ~850) in both engines.
+    s.observe(e1).pos.assert_within(
+        dotaoss_testkit::arena_east(850),
+        Interval::data(
+            "Control: Force Staff pushes primary e1 600u east",
+            dotaoss_proto::Fixed::ZERO..=dotaoss_proto::Fixed::from_int(150),
+        ),
+    );
+    // Probe: secondary target e2 was ALSO pushed 600u east (to ~(850, 200)) by Multicast!
+    s.observe(e2).pos.assert_within(
+        dotaoss_testkit::arena_offset(850, 200),
+        Interval::data(
+            "Force Staff Multicast pushes secondary e2 600u east",
+            dotaoss_proto::Fixed::ZERO..=dotaoss_proto::Fixed::from_int(150),
+        ),
+    );
+}
+
+#[test]
+fn linkens_blocks_fireblast_and_prevents_multicast_waves() {
+    // Live Dota 7029: when Linken's Sphere blocks Fireblast at cast, Multicast does not fire
+    // additional waves (0 damage even with 100% Multicast).
+    let (mut s, [ogre, foe]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(30)
+            .learn(Ab::FIREBLAST, 4)
+            .learn(Ab::MULTICAST, 3)
+            .items(["item_heart", "item_heart", "item_heart", "item_heart"]),
+        Seat::dire(HeroId::PUDGE)
+            .east(250)
+            .item("item_sphere")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(ogre).cast_on(Ab::FIREBLAST, foe).until_cast();
+    s.observe(foe)
+        .item("item_sphere")
+        .cooldown
+        .assert_in(Interval::data(
+            "Linken's popped on Fireblast",
+            13.0.s()..=14.1.s(),
+        ));
+    s.advance(2.2.s());
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::FIREBLAST)
+        .assert_eq(0);
+}
+
+#[test]
+fn multicast_item_secondary_target_triggers_linkens_sphere() {
+    // Live Dota 7029 & dotaoss: multicasted Dagon 1 on a secondary enemy triggers Linken's Sphere
+    // (0 damage, 14s CD) while primary target takes normal Dagon 1 damage (~292).
+    let (mut s, [ogre, e1, e2_lnk]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(30)
+            .learn(Ab::MULTICAST, 3)
+            .talent(TalentSlot::of::<6>())
+            .items([
+                ItemId::HEART,
+                ItemId::HEART,
+                ItemId::HEART,
+                ItemId::HEART,
+                ItemId::DAGON,
+            ]),
+        Seat::dire(HeroId::PUDGE).east(250).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(250, 180)
+            .items(["item_sphere", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(ogre).use_item_on("item_dagon", e1).until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m, e1)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Control: primary e1 took Dagon 1",
+            275..=305,
+        ));
+    s.observe_damage_since(m, e2_lnk)
+        .by_item("item_dagon")
+        .assert_eq(0);
+    s.observe(e2_lnk)
+        .item("item_sphere")
+        .cooldown
+        .assert_in(Interval::data(
+            "Secondary Linken's popped on multicasted Dagon",
+            12.0.s()..=14.1.s(),
+        ));
+}
+
+#[test]
+fn multicast_item_secondary_target_does_not_reflect_off_lotus_orb() {
+    // Live Dota 7029 & dotaoss: a multicasted Dagon 1 hitting a Lotus Orb-shielded secondary
+    // target damages that target (~292) without reflecting back onto Ogre Magi (0 dmg).
+    let (mut s, [ogre, e1, e_lotus]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(30)
+            .learn(Ab::MULTICAST, 3)
+            .talent(TalentSlot::of::<6>())
+            .items([
+                ItemId::HEART,
+                ItemId::HEART,
+                ItemId::HEART,
+                ItemId::HEART,
+                ItemId::DAGON,
+            ]),
+        Seat::dire(HeroId::PUDGE).east(250).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(250, 180)
+            .items(["item_lotus_orb", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    s.hero(e_lotus)
+        .use_item_on("item_lotus_orb", e_lotus)
+        .until_cast();
+    let m = s.checkpoint();
+    s.hero(ogre).use_item_on("item_dagon", e1).until_cast();
+    s.advance(1.2.s());
+    // Positive controls: both primary e1 and secondary e_lotus take Dagon 1 damage (~292).
+    s.observe_damage_since(m, e1)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Control: primary e1 took Dagon 1",
+            275..=305,
+        ));
+    s.observe_damage_since(m, e_lotus)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Control: secondary e_lotus hit by multicasted Dagon",
+            275..=305,
+        ));
+    // Secondary item multicast waves do not reflect off Lotus Orb onto Ogre.
+    s.observe_damage_since(m, ogre)
+        .by_item("item_dagon")
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Ogre Magi item Multicast search radius omits Aether Lens cast-range bonus (live 7029 hits e_far at 1350u for 292 Dagon dmg, dotaoss deals 0)"]
+fn multicast_item_search_radius_extends_with_aether_lens() {
+    // Dagon 1 base cast range is 650; item Multicast searches within cast_range + 600 = 1250u.
+    // On live Dota 7029, Aether Lens (+200 cast range) extends item Multicast search to 1450u so
+    // an enemy at 1350u IS hit (~292), whereas `dotaoss` omits cast-range bonuses (0 dmg).
+    let (mut s, [ogre, e1, e_far]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(30)
+            .learn(Ab::MULTICAST, 3)
+            .talent(TalentSlot::of::<6>())
+            .items([
+                ItemId::HEART,
+                ItemId::HEART,
+                ItemId::HEART,
+                ItemId::HEART,
+                ItemId::DAGON,
+            ]),
+        Seat::dire(HeroId::PUDGE).east(250).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE).east(1350).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control: without Aether Lens, e_far at 1350u (> 650 + 600 = 1250u) is out of range (0 dmg).
+    let m_ctrl = s.checkpoint();
+    s.hero(ogre).use_item_on("item_dagon", e1).until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m_ctrl, e1)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Control: primary e1 hit by Dagon 1",
+            275..=305,
+        ));
+    s.observe_damage_since(m_ctrl, e_far)
+        .by_item("item_dagon")
+        .assert_eq(0);
+
+    // Probe: with Aether Lens (+200 -> 1450u > 1350u), item Multicast hits e_far at 1350u!
+    s.hero(ogre)
+        .item("item_aether_lens")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_probe = s.checkpoint();
+    s.hero(ogre).use_item_on("item_dagon", e1).until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m_probe, e1)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Control: primary e1 hit by Dagon 1 with Lens",
+            275..=305,
+        ));
+    s.observe_damage_since(m_probe, e_far)
+        .by_item("item_dagon")
+        .assert_in(Interval::data(
+            "Probe: Aether Lens extends item Multicast search to e_far at 1350u",
+            275..=305,
+        ));
+}

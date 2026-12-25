@@ -323,3 +323,27 @@ fn dispose_lands_at_the_center_of_the_tree_it_fells() {
     let (s, _, axe, tree) = dispose_onto_tree();
     s.observe(axe).pos.assert_eq(tree);
 }
+
+#[test]
+fn marci_dispose_throws_bkb_ally_behind_marci() {
+    let (mut s, [marci, ally, _]) = TestServer::arena([
+        Seat::rad(HeroId::MARCI)
+            .level(10)
+            .learn(Ab::MARCI_DISPOSE, 4),
+        Seat::rad(HeroId::SVEN)
+            .east(120)
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::PUDGE).east(900),
+    ])
+    .passive()
+    .build();
+
+    s.hero(ally).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.hero(marci).cast_on(Ab::MARCI_DISPOSE, ally).until_cast();
+    s.advance(700.ms());
+    s.observe(ally).pos.assert_within(
+        arena_east(-150),
+        Interval::data("BKB ally thrown behind Marci", fx(0)..=fx(120)),
+    );
+}

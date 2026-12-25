@@ -223,3 +223,141 @@ fn puck_dream_coil_scepter_continues_attacking_after_puck_dies() {
             120..=550,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Dream Coil Scepter rapid-fire strikes are attributed to plain attack rather than puck_dream_coil (live act 293 by puck_dream_coil, 0 by __attack__; dotaoss 0 by puck_dream_coil, 279 by __attack__)"]
+fn puck_dream_coil_scepter_rapid_fire_counts_as_dream_coil() {
+    // Live Dota 7029 attributes Scepter Dream Coil's rapid-fire attacks to `puck_dream_coil`
+    // rather than plain attacks.
+    let (mut s, [puck, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .level(18)
+            .learn(Ab::DREAM_COIL, 3)
+            .scepter()
+            .item("item_hyperstone")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .level(1)
+            .items([ItemId::HEART; 3])
+            .passive(),
+    ])
+    .build();
+
+    s.hero(puck)
+        .cast_on(Ab::DREAM_COIL, arena_east(300))
+        .until_effect(foe, Ef::DREAM_COIL);
+    // Skip past the initial coil damage so only Scepter rapid-fire strikes land in this window.
+    s.advance(400.ms());
+    let m_fire = s.checkpoint();
+    s.advance(2.5.s());
+    // Positive control: Scepter rapid-fire strikes actually land in both engines.
+    s.observe_damage_since(m_fire, foe)
+        .assert_in(Interval::data("Scepter rapid-fire hits land", 120..=600));
+    s.observe_damage_since(m_fire, foe)
+        .by_ability(Ab::DREAM_COIL)
+        .assert_in(Interval::data(
+            "rapid-fire hits attributed to puck_dream_coil",
+            120..=600,
+        ));
+    s.observe_damage_since(m_fire, foe).by_attack().assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Dream Coil Scepter rapid-fire attacks an invisible coiled hero without True Sight (live act 0 damage on invisible target, 285 on visible control; dotaoss 186 on invisible target)"]
+fn puck_dream_coil_scepter_does_not_attack_invisible_target() {
+    // Live Dota 7029: Scepter Dream Coil rapid-fire stops attacking a coiled enemy that turns
+    // invisible without True Sight, while still attacking a visible coiled enemy beside it.
+    let (mut s, [puck, invis_foe, vis_foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .level(18)
+            .learn(Ab::DREAM_COIL, 3)
+            .scepter()
+            .item("item_hyperstone")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .level(1)
+            .items(["item_invis_sword", "item_heart", "item_heart"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .offset(300, 140)
+            .level(1)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .all_vision(false)
+    .build();
+
+    s.hero(puck)
+        .cast_on(Ab::DREAM_COIL, arena_east(300))
+        .until_effect(invis_foe, Ef::DREAM_COIL);
+    s.observe(vis_foe).has_effect(Ef::DREAM_COIL).assert_true();
+    s.hero(invis_foe).use_item("item_invis_sword").until_cast();
+    // Wait for Shadow Blade fade (0.3s) and any pre-fade projectile flight to clear.
+    s.advance(900.ms());
+    s.observe(invis_foe).invisible.assert_true();
+
+    let m_invis = s.checkpoint();
+    s.advance(2.5.s());
+    // Positive control: the visible coiled hero still takes Scepter rapid-fire attacks.
+    s.observe_damage_since(m_invis, vis_foe)
+        .assert_in(Interval::data(
+            "visible coiled hero takes Scepter rapid-fire",
+            120..=600,
+        ));
+    // Invisible coiled hero without True Sight takes 0 rapid-fire attacks.
+    s.observe_damage_since(m_invis, invis_foe).assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Dream Coil skips Lone Druid's Spirit Bear instead of tethering and damaging it (live act coiled=true, dmg=244; dotaoss coiled=false, dmg=0)"]
+fn puck_dream_coil_tethers_spirit_bear() {
+    // Live Dota 7029: Dream Coil treats Lone Druid's Spirit Bear (creep-hero) as a hero target,
+    // applying the coil tether and initial magical damage.
+    let (mut s, [puck, ld]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .level(18)
+            .learn(Ab::DREAM_COIL, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LONE_DRUID)
+            .east(350)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(ld, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(300)).hold();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(puck)
+        .cast_on(Ab::DREAM_COIL, arena_east(300))
+        .until_effect(ld, Ef::DREAM_COIL);
+    s.advance(100.ms());
+    // Positive control: Lone Druid himself is coiled and damaged.
+    s.observe(ld).has_effect(Ef::DREAM_COIL).assert_true();
+    s.observe_damage_since(m, ld)
+        .by_ability(Ab::DREAM_COIL)
+        .assert_in(Interval::data(
+            "Dream Coil initial damage on hero",
+            180..=260,
+        ));
+    // Spirit Bear must also be coiled and take initial Dream Coil damage.
+    s.observe_unit(bear)
+        .has_effect(Ef::DREAM_COIL)
+        .assert_true();
+    s.observe_damage_since(m, bear)
+        .by_ability(Ab::DREAM_COIL)
+        .assert_in(Interval::data(
+            "Dream Coil initial damage on Spirit Bear",
+            180..=260,
+        ));
+}

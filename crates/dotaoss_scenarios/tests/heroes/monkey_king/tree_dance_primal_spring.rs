@@ -513,3 +513,78 @@ fn monkey_king_tree_dance_cooldown_starts_on_cast_not_on_landing() {
             0.6.s()..=1.15.s(),
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Heartstopper Aura HP removal triggers Tree Dance 3.0s damage cooldown (live act cd=0.0s; dotaoss SOFT cd=2.9667s)"]
+fn monkey_king_tree_dance_damage_cd_ignores_heartstopper_hp_removal_and_barrier() {
+    let (mut s, [mk, aba, necro, lion]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(10)
+            .learn(Ab::TREE_DANCE, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::ABADDON)
+            .east(-200)
+            .level(7)
+            .learn(Ab::APHOTIC_SHIELD, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::NECROPHOS)
+            .east(260)
+            .level(7)
+            .learn(Ab::HEARTSTOPPER_AURA, 4)
+            .item(ItemId::DAGON)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(320)
+            .level(1)
+            .learn(Ab::EARTH_SPIKE, 1)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: enemy hero Dagon damage triggers Tree Dance 3.0s cooldown.
+    s.hero(necro).use_item_on(ItemId::DAGON, mk).until_cast();
+    s.advance(150.ms());
+    s.observe(mk)
+        .ability(Ab::TREE_DANCE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Control: Dagon 3.0s Tree Dance CD",
+            2.5.s()..=3.0.s(),
+        ));
+
+    // Test 1: Heartstopper Aura HP removal ticks HP loss on MK without triggering Tree Dance CD.
+    s.hero(mk).refresh_hero(true, true);
+    s.observe(mk)
+        .ability(Ab::TREE_DANCE)
+        .cooldown
+        .assert_eq(0.s());
+    let hp_before = s.observe(mk).hp;
+    s.advance(1.5.s());
+    (hp_before - s.observe(mk).hp).assert_in(Interval::data(
+        "Heartstopper Aura dealt HP removal to MK",
+        10..=200,
+    ));
+    s.observe(mk)
+        .ability(Ab::TREE_DANCE)
+        .cooldown
+        .assert_eq(0.s());
+
+    // Test 2: Enemy hero spell fully absorbed by Aphotic Shield barrier does not trigger CD.
+    s.hero(necro).at(arena_east(1500)).stop();
+    s.advance(600.ms());
+    s.hero(mk).refresh_hero(true, true);
+    s.hero(aba)
+        .cast_on(Ab::APHOTIC_SHIELD, mk)
+        .until_effect(mk, Ef::APHOTIC_SHIELD);
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, mk).until_cast();
+    s.advance(600.ms());
+    s.observe(mk).has_effect(Ef::APHOTIC_SHIELD).assert_true();
+    s.observe(mk)
+        .ability(Ab::TREE_DANCE)
+        .cooldown
+        .assert_eq(0.s());
+}

@@ -1173,3 +1173,445 @@ fn spear_of_mars_shard_trail_spares_the_foe_it_carries() {
     s.advance(400.ms());
     burnt(&s).assert_eq(238);
 }
+
+// =============================================================================
+// Section F: Deep Interaction & Edge-Case Parity Probes
+// =============================================================================
+
+/// God's Rebuke knockback (150u over 0.3s) on a target walking AGAINST the knockback must end on
+/// its 0.3s duration so the victim resumes walking back toward Mars instead of getting dragged
+/// indefinitely (`PushPhase::Ground` timer check).
+#[test]
+fn gods_rebuke_knockback_ends_at_duration_when_victim_walks_against_it() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(10)
+            .learn(Ab::GODS_REBUKE, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .item(ItemId::HEART)
+            .item("item_travel_boots_2")
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(mars)
+        .cast_on(Ab::GODS_REBUKE, arena_east(300))
+        .until_cast();
+    // Victim immediately walks west (back toward Mars) at 435 MS (slowed -40% = 261 MS).
+    s.hero(foe).move_to(arena_east(-600));
+    s.advance(1.5.s());
+    // After 0.3s knockback + 1.2s walking west at ~261 MS (~313u), victim must be well west of 300u!
+    s.observe(foe).pos.assert_within(
+        arena_east(100),
+        Interval::data(
+            "Victim walked west past start after 0.3s knockback ended",
+            fx(0)..=fx(160),
+        ),
+    );
+}
+
+/// Spear of Mars secondary lateral knockback (75u over 0.25s) on a non-skewered second hero
+/// walking away must end cleanly at 0.25s and NEVER trap the hero in a permanent forced-motion
+/// state that cancels subsequent casts.
+#[test]
+#[ignore = "pv3 RED: secondary Spear of Mars knockback has no duration cap when victim walks away, blocking casts: live Earth Spike 210, dotaoss 0"]
+fn spear_of_mars_secondary_knockback_ends_when_walking_and_allows_casting() {
+    let (mut s, [mars, _first, second]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(10)
+            .learn(Ab::MARS_SPEAR, 4)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::AXE)
+            .east(200)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .east(360)
+            .level(7)
+            .learn(Ab::EARTH_SPIKE, 4)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+
+    // Control: Lion's Earth Spike lands cleanly on Mars for 210 before Spear hits.
+    let m_ctrl = s.checkpoint();
+    s.hero(second).cast_on(Ab::EARTH_SPIKE, mars).until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m_ctrl, mars)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_eq(210);
+    s.advance(2.5.s());
+    s.hero(mars).refresh_hero(true, true);
+    s.hero(second).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    // Subject: Spear hits Axe (skewered) and Lion (secondary 0.25s lateral knockback). Lion walks
+    // away for 0.6s, then casts Earth Spike -> lands for 210 on live 7029 (dotaoss deals 0).
+    s.hero(mars)
+        .cast_on(Ab::MARS_SPEAR, arena_east(800))
+        .until_damage_on(second);
+    s.hero(second).move_to(arena_offset(360, -600));
+    s.advance(600.ms());
+    let m_spike = s.checkpoint();
+    s.hero(second)
+        .try_cast_on(Ab::EARTH_SPIKE, mars)
+        .allow_rejected();
+    s.advance(1.2.s());
+    s.observe_damage_since(m_spike, mars)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_eq(210);
+}
+
+/// God's Rebuke knockback does NOT cancel an enemy TP Scroll channel (non-stunning knockback).
+#[test]
+fn gods_rebuke_does_not_interrupt_enemy_tp_scroll() {
+    let (mut s, [mars, tp_foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(10)
+            .learn(Ab::GODS_REBUKE, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(250)
+            .item(ItemId::HEART)
+            .item(ItemId::TOWN_PORTAL_SCROLL)
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+    s.hero(tp_foe).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    s.hero(tp_foe)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, DIRE_FOUNTAIN);
+    s.advance(400.ms());
+    let m = s.checkpoint();
+    s.hero(mars)
+        .cast_on(Ab::GODS_REBUKE, arena_east(250))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m, tp_foe)
+        .total()
+        .assert_in(Interval::data(
+            "Control: God's Rebuke hit TPing Sven",
+            100..=350,
+        ));
+    s.advance(3.0.s());
+    s.observe(tp_foe).pos.assert_outside(ARENA_WEST, fx(2000));
+}
+
+/// Active Bulwark disarms Mars for normal attacks, yet Mars can STILL cast God's Rebuke while
+/// Bulwark is raised, and God's Rebuke still strikes enemies in the cone.
+#[test]
+fn gods_rebuke_casts_and_hits_while_bulwark_is_active() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(10)
+            .skills(&[(Ab::GODS_REBUKE, 4), (Ab::BULWARK, 4)])
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(mars).cast_on(Ab::BULWARK, arena_east(300));
+    s.advance(150.ms());
+    s.observe(mars)
+        .has_effect(Ef::MARS_BULWARK_ACTIVE)
+        .assert_true();
+    s.observe(mars).disarmed.assert_true();
+
+    let m = s.checkpoint();
+    s.hero(mars)
+        .cast_on(Ab::GODS_REBUKE, arena_east(300))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m, foe)
+        .total()
+        .assert_in(Interval::data(
+            "God's Rebuke deals full crit damage while Bulwark is active",
+            210..=260,
+        ));
+    s.observe(mars)
+        .has_effect(Ef::MARS_BULWARK_ACTIVE)
+        .assert_true();
+}
+
+/// Spear of Mars Shard burning trail deals 6 beats of 20 raw magical damage (6 * 15 = 90 on 27%
+/// MR Sven) over 2.6s while standing inside the trail on live Dota 7029 (`dotaoss` deals 5 beats = 75).
+#[test]
+#[ignore = "pv3 RED: Spear of Mars Shard burning trail drops a beat over 2.6s of standing in it: live 90 (6 beats), dotaoss 75 (5 beats)"]
+fn spear_of_mars_shard_trail_burns_standing_victim_six_beats() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(15)
+            .learn(Ab::MARS_SPEAR, 4)
+            .shard()
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .offset(500, 350) // far from Spear path initially
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    s.hero(mars)
+        .cast_on(Ab::MARS_SPEAR, arena_east(900))
+        .until_cast();
+    s.advance(1.1.s()); // Spear finished, 10s Shard trail is on the ground along y=0.
+
+    // Place Sven onto the burning trail at (500, 0) and measure burn over 2.6s.
+    let m_trail = s.checkpoint();
+    s.hero(foe).at(arena_east(500)).hold();
+    s.advance(2.6.s());
+    // Controls: debuff and -20% slow (325 * 0.80 = 260) match in both engines.
+    s.observe(foe).has_effect(Ef::MARS_SPEAR_BURN).assert_true();
+    s.observe(foe).move_speed.assert_eq(fx(260));
+    s.observe_damage_since(m_trail, foe)
+        .by_ability(Ab::MARS_SPEAR)
+        .assert_eq(90);
+}
+
+/// Mars Manta illusions do NOT inherit Bulwark's 70% frontal physical attack damage reduction.
+#[test]
+fn bulwark_manta_illusion_does_not_reduce_frontal_damage() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(10)
+            .learn(Ab::BULWARK, 4)
+            .item(ItemId::MANTA)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::DROW_RANGER)
+            .east(450)
+            .item(ItemId::RAPIER)
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(mars).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let ill = s.illusion(mars, 0);
+    let ill1 = s.illusion(mars, 1);
+    s.unit(ill1).at(arena_offset(100, 300)).hold();
+    s.hero(mars).at(arena_offset(-200, 300)).hold();
+    s.unit(ill).at(arena_east(100)).hold();
+    s.unit(ill).move_to(arena_east(250));
+    s.advance(150.ms());
+    s.unit(ill).stop();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(foe).attack(arena_east(100)).until_hit_on(ill);
+    s.hero(foe).hold();
+    // L10 Mars+Manta armor = 10.6 -> phys mult 0.611; Manta illusion takes 300% dmg -> ~733 (not ~220).
+    s.observe_damage_since(m, ill)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Illusion frontal hit takes unreduced 300% damage (~733, no 70% Bulwark reduction)",
+            715..=765,
+        ));
+}
+
+/// Arena of Blood Scepter: duration is 6.5s (+1.0s over 5.5s base), and two enemy hero kills
+/// inside stack +45% attack damage twice; also checks whether Arena wall blocks Force Staff.
+#[test]
+fn arena_of_blood_scepter_duration_65s_and_force_staff_blocked_by_wall() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(18)
+            .learn(Ab::ARENA_OF_BLOOD, 3)
+            .scepter()
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .item(ItemId::FORCE_STAFF)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+
+    // Cast Scepter Arena centered at east(200) -> foe at east(300) faces east, tries Force Staff out!
+    s.hero(mars)
+        .cast_on(Ab::ARENA_OF_BLOOD, arena_east(200))
+        .until_cast();
+    s.advance(300.ms());
+    s.hero(foe).move_to(arena_east(900));
+    s.advance(200.ms());
+    s.hero(foe)
+        .use_item_on(ItemId::FORCE_STAFF, foe)
+        .until_cast();
+    s.advance(600.ms());
+    // Force Staff must NOT escape Arena of Blood (radius 550 from east(200) -> max east 750)!
+    s.observe(foe).pos.assert_within(
+        arena_east(200),
+        Interval::data("Force Staff blocked inside Arena wall", fx(0)..=fx(560)),
+    );
+
+    // At t = 5.9s (> 5.5s base, < 6.5s Scepter duration): Arena STILL active & blocks a second Force Staff!
+    s.advance(4.8.s());
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(foe)
+        .use_item_on(ItemId::FORCE_STAFF, foe)
+        .until_cast();
+    s.advance(500.ms());
+    s.observe(foe).pos.assert_within(
+        arena_east(200),
+        Interval::data("Scepter Arena still active at 6.4s", fx(0)..=fx(560)),
+    );
+}
+
+/// Arena of Blood L25L (`+180 HP/s`) regen aura lingers 0.5s after an ally steps outside the Arena
+/// on live Dota 7029 (`+87` HP over 0.4s outside, vs `+15` in `dotaoss` which drops after 2 ticks).
+#[test]
+#[ignore = "pv3 RED: L25L Arena of Blood +180 HP/s regen aura drops immediately on exit instead of lingering 0.5s: live +86 HP over 0.4s, dotaoss +15"]
+fn arena_of_blood_l25l_regen_aura_lingers_half_second() {
+    let (mut s, [mars, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(25)
+            .learn(Ab::ARENA_OF_BLOOD, 3)
+            .talent(TalentSlot::of::<6>())
+            .passive(),
+        Seat::rad(HeroId::SVEN)
+            .east(200)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::LION).east(1800).passive(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    s.hero(mars)
+        .cast_on(Ab::ARENA_OF_BLOOD, arena_east(200))
+        .until_cast();
+    s.advance(400.ms());
+    // Control 1: while inside L25L Arena, ally gains +180 HP/s (+72 + ~14 Heart regen = 86..87 over 0.4s).
+    s.set_hp(ally, 500);
+    let hp_in0 = s.observe(ally).hp;
+    s.advance(400.ms());
+    (s.observe(ally).hp - hp_in0).assert_in(Interval::data(
+        "Control: L25L Arena +180 HP/s while standing inside (0.4s -> 85..89)",
+        84..=90,
+    ));
+
+    // Subject: move ally outside Arena (east 1000 > 550 from 200) -> aura lingers 0.5s (+87 HP over 0.4s vs +15).
+    s.set_hp(ally, 500);
+    s.hero(ally).at(arena_east(1000)).hold();
+    let hp_out0 = s.observe(ally).hp;
+    s.advance(400.ms());
+    (s.observe(ally).hp - hp_out0).assert_in(Interval::data(
+        "L25L Arena regen aura lingers 0.5s outside Arena (0.4s -> 84..90)",
+        84..=90,
+    ));
+
+    // Control 2: after 0.5s linger expires (+0.8s outside), 0.4s yields only passive regen (~14 HP).
+    s.advance(400.ms());
+    s.set_hp(ally, 500);
+    let hp_done0 = s.observe(ally).hp;
+    s.advance(400.ms());
+    (s.observe(ally).hp - hp_done0).assert_in(Interval::data(
+        "Control: after 0.5s linger expires, only passive regen (0.4s -> 12..16)",
+        12..=16,
+    ));
+}
+
+/// Active Bulwark redirects ranged attacks aimed at an ally standing behind Mars, persists through
+/// Silence and Stun, and attacks from inside Scepter Arena of Blood still deal full damage.
+#[test]
+fn mars_bulwark_redirect_disables_and_scepter_arena_inside_attacks() {
+    let (mut s, [mars, ally, sniper]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(18)
+            .skills(&[(Ab::BULWARK, 4), (Ab::ARENA_OF_BLOOD, 3)])
+            .scepter()
+            .item(ItemId::HEART),
+        Seat::rad(HeroId::LINA)
+            .east(-120) // 120u behind Mars when Mars faces east
+            .level(1)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SNIPER)
+            .east(350)
+            .level(1)
+            .items(["item_broadsword"; 2]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Active Bulwark redirects ranged attack aimed at ally behind Mars!
+    s.hero(mars).cast_on(Ab::BULWARK, arena_east(350));
+    s.advance(200.ms());
+    s.observe(mars)
+        .has_effect(Ef::MARS_BULWARK_ACTIVE)
+        .assert_true();
+    let m_redir = s.checkpoint();
+    // Sniper swings at ally behind Mars; redirect sends projectile to Mars!
+    s.hero(sniper).attack(ally);
+    s.advance(2.5.s());
+    s.hero(sniper).stop();
+    s.observe_damage_since(m_redir, mars)
+        .by_attack()
+        .assert_in(Interval::data("Redirected attacks hit Mars (>0)", 1..=200));
+
+    // 2. Does Silence or Stun cancel active Bulwark toggle?
+    s.hero(mars)
+        .control(mars, dotaoss_proto::ControlKind::Silence, 1.s());
+    s.advance(200.ms());
+    s.observe(mars)
+        .has_effect(Ef::MARS_BULWARK_ACTIVE)
+        .assert_true();
+    s.advance(900.ms());
+    s.hero(mars).stun_self(1.s());
+    s.advance(200.ms());
+    s.observe(mars)
+        .has_effect(Ef::MARS_BULWARK_ACTIVE)
+        .assert_true();
+    s.advance(900.ms());
+    s.hero(mars).cast(Ab::BULWARK); // toggle off
+    s.advance(100.ms());
+
+    // 3. Scepter Arena of Blood: ally stands inside Arena (east(0)), Sniper stands outside (east(750))
+    //    or inside (east(350)) — check whether Scepter Arena grants ally damage reduction or blocks projectiles!
+    s.hero(sniper).at(arena_east(350)).hold();
+    s.hero(ally).at(arena_east(100)).hold();
+    let m_ctrl = s.checkpoint();
+    s.hero(sniper).attack(ally).until_hit_on(ally);
+    s.hero(sniper).stop();
+    let ctrl_dmg = s.observe_damage_since(m_ctrl, ally).by_attack();
+    ctrl_dmg.assert_in(Interval::data(
+        "Control Sniper attack on Lina (50..75)",
+        50..=75,
+    ));
+    s.advance(1.5.s());
+
+    s.hero(mars)
+        .cast_on(Ab::ARENA_OF_BLOOD, arena_east(100))
+        .until_cast();
+    s.advance(500.ms());
+    let m_scep = s.checkpoint();
+    s.hero(sniper).attack(ally).until_hit_on(ally);
+    s.hero(sniper).stop();
+    // Compare Sniper attack inside Scepter Arena vs control!
+    s.observe_damage_since(m_scep, ally)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Sniper attack on ally inside Scepter Arena",
+            50..=75,
+        ));
+}

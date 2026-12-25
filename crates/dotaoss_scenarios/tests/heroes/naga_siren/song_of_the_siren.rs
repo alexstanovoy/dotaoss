@@ -244,3 +244,84 @@ fn dotaoss_bug_naga_siren_song_of_the_siren_sleep_sets_rooted() {
     obs.stunned.assert_true();
     obs.rooted.assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: Song of the Siren Cancel has no initial 1.0s cooldown (live: Cancel blocked at +0.2s with ~0.8s CD left; dotaoss: cancels Song immediately)"]
+fn song_of_the_siren_cancel_waits_for_its_one_second_cooldown() {
+    let (mut s, [naga, foe]) = TestServer::arena([
+        Seat::rad(HeroId::NAGA_SIREN)
+            .level(18)
+            .skills(&[(Ab::SONG_OF_THE_SIREN, 3)]),
+        Seat::dire(HeroId::AXE).east(300).level(10),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: after the 1.0s cooldown elapses, Cancel ends Song cleanly in both engines.
+    s.hero(naga).cast(Ab::SONG_OF_THE_SIREN).until_cast();
+    s.advance(1.2.s());
+    s.observe(naga)
+        .has_effect(Ef::SONG_OF_THE_SIREN_AURA)
+        .assert_true();
+    s.hero(naga).cast(Ab::SONG_OF_THE_SIREN_CANCEL).until_cast();
+    s.advance(600.ms());
+    s.observe(naga)
+        .has_effect(Ef::SONG_OF_THE_SIREN_AURA)
+        .assert_false();
+    s.observe(foe).invulnerable.assert_false();
+
+    // Refresh and cast Song again: attempting Cancel at +0.2s must be blocked by its 1.0s CD.
+    s.hero(naga).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(naga).cast(Ab::SONG_OF_THE_SIREN).until_cast();
+    s.advance(200.ms());
+    s.hero(naga)
+        .try_cast(Ab::SONG_OF_THE_SIREN_CANCEL)
+        .allow_rejected();
+    s.advance(600.ms());
+    s.observe(naga)
+        .has_effect(Ef::SONG_OF_THE_SIREN_AURA)
+        .assert_true();
+    s.observe(foe).invulnerable.assert_true();
+}
+
+#[test]
+fn song_of_the_siren_sleeps_neutral_and_ancient_creeps_and_heals_allied_lane_creeps() {
+    let (mut s, [naga, foe]) = TestServer::arena([
+        Seat::rad(HeroId::NAGA_SIREN)
+            .level(18)
+            .skills(&[(Ab::SONG_OF_THE_SIREN, 3)])
+            .shard(),
+        Seat::dire(HeroId::AXE).east(600).level(10),
+    ])
+    .passive()
+    .build();
+    // Spawn allied melee creep WEST of Naga (550u away from wild neutrals east) so neutrals do not
+    // attack it during Song's 0.8s cast point.
+    let creep = s.spawn_demo_melee_creep(naga, dotaoss_proto::Team::Radiant, arena_east(-300));
+    let footman = s.spawn_demo_neutral_at(
+        naga,
+        dotaoss_core::NeutralKind::OdobenusFootman,
+        arena_east(250),
+    );
+    let frog = s.spawn_demo_neutral_at(
+        naga,
+        dotaoss_core::NeutralKind::AncientFrogMage,
+        arena_east(320),
+    );
+    s.advance(100.ms());
+
+    // Damage allied lane creep from 550 -> 250 HP before casting Shard Song of the Siren.
+    s.hero(foe).hit(creep, 300, dotaoss_proto::DamageKind::Pure);
+    s.advance(100.ms());
+    s.hero(naga).cast(Ab::SONG_OF_THE_SIREN).until_cast();
+    s.advance(2.5.s());
+
+    s.observe(footman).invulnerable.assert_true();
+    s.observe(frog).invulnerable.assert_true();
+    s.observe(creep).hp.assert_in(Interval::data(
+        "R3 + Shard Song heals allied melee creep from 250 HP (+4%/s over 2.5s = ~55 HP)",
+        290..=330,
+    ));
+}

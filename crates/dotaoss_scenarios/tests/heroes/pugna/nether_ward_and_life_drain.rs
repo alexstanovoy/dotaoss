@@ -477,3 +477,322 @@ fn pugna_ally_life_drain_keeps_healing_while_pugna_sits_at_one_hp() {
     s.observe(pugna).hp.assert_eq(1);
     (s.observe(ally).hp - a0).assert_eq(307);
 }
+
+/// R1 Nether Ward (`attacks_to_destroy = 3` hero hits) takes quarter-pip damage from creep attacks
+/// (12 creep hits to destroy), so 3..4 Kobold hits leave the ward alive.
+#[test]
+fn pugna_nether_ward_takes_quarter_pip_from_creep_attacks() {
+    let (mut s, [pugna, dire]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA).level(6).learn(Ab::NETHER_WARD, 1),
+        Seat::dire(HeroId::CHEN)
+            .east(600)
+            .learn(Ab::HOLY_PERSUASION, 4),
+    ])
+    .passive()
+    .build();
+
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_WARD, arena_east(150))
+        .until_cast();
+    let ward = s.summoned(pugna, Ab::NETHER_WARD, "npc_dota_pugna_nether_ward", 0);
+    let kobold = s.spawn_demo_neutral_at(dire, dotaoss_core::NeutralKind::Kobold, arena_east(230));
+    s.advance(100.ms());
+    s.hero(dire)
+        .cast_on(Ab::HOLY_PERSUASION, kobold)
+        .until_cast();
+    s.unit(kobold).hold();
+
+    s.unit(kobold).attack(ward);
+    s.advance(3.8.s());
+    s.unit(kobold).stop();
+    s.observe(ward).alive.assert_true();
+}
+
+/// Shard Life Drain refracting through allied Nether Ward widens its refract radius from 700u to
+/// 900u with Aether Lens on live Dota 7029 (draining `far_foe` at 800u for `192` dmg), whereas
+/// `dotaoss` hardcodes bare `700u` (`0` dmg on `far_foe`).
+#[test]
+#[ignore = "pv3 RED: Shard Nether Ward Life Drain refract radius ignores Aether Lens (+200): enemy at 800u from ward takes live 192, dotaoss 0"]
+fn pugna_shard_ward_life_drain_refract_widens_with_aether_lens() {
+    let (mut s, [pugna, near_foe, far_foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .level(18)
+            .skills(&[(Ab::NETHER_WARD, 4), (Ab::LIFE_DRAIN, 3)])
+            .shard()
+            .item(ItemId::AETHER_LENS),
+        Seat::dire(HeroId::SVEN)
+            .east(450) // 300u from Ward at 150 (control inside 700u)
+            .level(1)
+            .items([ItemId::HEART; 2]),
+        Seat::dire(HeroId::PUDGE)
+            .east(950) // 800u from Ward at 150 (> 700 base, < 900 with Aether Lens)
+            .level(1)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_WARD, arena_east(150))
+        .until_cast();
+    let ward = s.summoned(pugna, Ab::NETHER_WARD, "npc_dota_pugna_nether_ward", 0);
+    let m = s.checkpoint();
+    s.hero(pugna).cast_on(Ab::LIFE_DRAIN, ward).until_cast();
+    s.advance(1.1.s());
+    s.hero(pugna).stop();
+
+    // Control: enemy at 300u from ward takes 75% R3 drain (~192) in both engines.
+    s.observe_damage_since(m, near_foe)
+        .by_ability(Ab::LIFE_DRAIN)
+        .assert_in(Interval::data(
+            "Control: Shard Ward refract 75% R3 drain on near_foe at 300u (190..194)",
+            190..=194,
+        ));
+    // Subject: Aether Lens widens refract radius to 900u, draining far_foe at 800u for 192 (dotaoss 0).
+    s.observe_damage_since(m, far_foe)
+        .by_ability(Ab::LIFE_DRAIN)
+        .assert_in(Interval::data(
+            "Subject: Shard Ward refract with Aether Lens at 800u from ward (190..194)",
+            190..=194,
+        ));
+}
+
+/// Life Drain completely absorbed by an enemy's Magic Barrier (Glimmer Cape 375 barrier) heals
+/// Pugna for 0 beyond passive HP regeneration (~8 HP over 1.1s).
+#[test]
+fn pugna_life_drain_absorbed_by_magic_barrier_heals_nothing() {
+    let (mut s, [pugna, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA).level(18).learn(Ab::LIFE_DRAIN, 3),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .level(1)
+            .items([ItemId::HEART; 2])
+            .item("item_glimmer_cape"),
+    ])
+    .passive()
+    .build();
+
+    s.set_hp(pugna, 500);
+    s.hero(foe)
+        .use_item_on("item_glimmer_cape", foe)
+        .until_cast();
+    s.advance(100.ms());
+    let hp_before = s.observe(pugna).hp;
+    s.hero(pugna).cast_on(Ab::LIFE_DRAIN, foe).until_cast();
+    s.advance(1.1.s());
+    s.hero(pugna).stop();
+    (s.observe(pugna).hp - hp_before).assert_in(Interval::data(
+        "Pugna gains only passive regen (~7..9) when Life Drain is 100% absorbed by Glimmer barrier",
+        6..=10,
+    ));
+}
+
+/// Life Drain grants True Sight over its target, so activating Shadow Blade mid-drain keeps the
+/// target revealed (`invisible = false`) and preserves `modifier_pugna_life_drain = true` on live
+/// Dota 7029 (`dotaoss` lets the enemy turn invisible and breaks Life Drain).
+#[test]
+#[ignore = "pv3 RED: Life Drain does not grant True Sight over its target, breaking when target activates Shadow Blade: live invisible=false / LIFE_DRAIN=true, dotaoss invisible=true / LIFE_DRAIN=false"]
+fn pugna_life_drain_grants_true_sight_through_shadow_blade() {
+    let (mut s, [pugna, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA).level(18).learn(Ab::LIFE_DRAIN, 3),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .level(1)
+            .items([ItemId::HEART; 2])
+            .item("item_invis_sword"),
+    ])
+    .passive()
+    .build();
+
+    // Control: without Life Drain, Shadow Blade makes foe invisible in both engines.
+    s.hero(foe).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(foe).invisible.assert_true();
+    s.hero(foe).attack(pugna).until_hit_on(pugna);
+    s.hero(foe).hold();
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    // Subject: enemy activates Shadow Blade during Life Drain -> Life Drain True Sight keeps foe
+    // revealed (`invisible = false`) and channeling (`PUGNA_LIFE_DRAIN = true`).
+    s.hero(pugna).cast_on(Ab::LIFE_DRAIN, foe).until_cast();
+    s.advance(300.ms());
+    s.observe(foe)
+        .has_effect(Ef::PUGNA_LIFE_DRAIN)
+        .assert_true();
+    s.hero(foe).use_item("item_invis_sword").until_cast();
+    s.advance(800.ms());
+    s.observe(foe).invisible.assert_false();
+    s.observe(foe)
+        .has_effect(Ef::PUGNA_LIFE_DRAIN)
+        .assert_true();
+    s.hero(pugna).stop();
+}
+
+/// Oblivion Savant allows Pugna to cast Nether Blast during a TP Scroll channel without cancelling
+/// the TP on live Dota 7029 (`234` Nether Blast damage AND TP lands at fountain), whereas `dotaoss`
+/// defers/drops Nether Blast during TP Scroll (`0` damage).
+#[test]
+#[ignore = "pv3 RED: Oblivion Savant fails to cast Nether Blast during a TP Scroll channel: live 234 dmg while TP completes, dotaoss 0"]
+fn pugna_oblivion_savant_casts_nether_blast_during_tp_scroll() {
+    let (mut s, [pugna, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .level(18)
+            .learn(Ab::NETHER_BLAST, 4)
+            .item(ItemId::TOWN_PORTAL_SCROLL),
+        Seat::dire(HeroId::SVEN).east(350).items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    s.hero(pugna).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    // Control: standalone R4 Nether Blast deals 234 to L1 Sven (320 * 0.73 = 233.6 -> 234).
+    let m_ctrl = s.checkpoint();
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_BLAST, arena_east(350))
+        .until_damage_on(foe);
+    s.observe_damage_since(m_ctrl, foe)
+        .by_ability(Ab::NETHER_BLAST)
+        .assert_eq(234);
+    s.hero(pugna).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    // Subject: start TP Scroll to fountain, then cast Nether Blast during the channel.
+    let fountain = dotaoss_scenarios::helpers::fountain(dotaoss_proto::Team::Radiant);
+    s.hero(pugna)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, fountain);
+    s.advance(400.ms());
+    let m = s.checkpoint();
+    s.hero(pugna)
+        .try_cast_on(Ab::NETHER_BLAST, arena_east(350))
+        .allow_rejected();
+    s.advance(1.2.s());
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::NETHER_BLAST)
+        .assert_eq(234);
+    s.advance(2.2.s());
+    s.observe(pugna)
+        .pos
+        .assert_outside(ARENA_WEST, super::fx(1000));
+}
+
+/// Ally Decrepify disarms without magic amp penalty (1.0x), two Nether Wards via Refresher both
+/// zap an enemy hero casting Earth Spike (245 dmg), and draining an enemy while Pugna is at full
+/// HP restores excess drain as mana (243..244 mana).
+#[test]
+fn pugna_double_nether_ward_ally_decrepify_disarm_and_full_hp_drain_mana() {
+    let (mut s, [pugna, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .level(18)
+            .skills(&[
+                (Ab::DECREPIFY, 4),
+                (Ab::NETHER_WARD, 4),
+                (Ab::LIFE_DRAIN, 3),
+            ])
+            .item("item_refresher"),
+        Seat::rad(HeroId::SVEN)
+            .offset(0, -180)
+            .level(1)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(7)
+            .skills(&[(Ab::EARTH_SPIKE, 4)])
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+
+    // 1. Ally Decrepify: disarmed + ethereal, 1.0x magic damage (L1 Sven 27% MR -> 73).
+    s.hero(pugna).cast_on(Ab::DECREPIFY, ally).until_cast();
+    s.observe(ally).ethereal.assert_true();
+    s.observe(ally).disarmed.assert_true();
+    let m_mag = s.checkpoint();
+    s.hero(foe)
+        .damage_on(ally, 100, dotaoss_proto::DamageKind::Magical);
+    s.observe_damage_since(m_mag, ally).total().assert_eq(73);
+    s.advance(3.7.s());
+
+    // 2. Two Nether Wards via Refresher Orb both zap Lion on Earth Spike (245 total).
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_WARD, arena_east(120))
+        .until_cast();
+    s.hero(pugna).use_item("item_refresher").until_cast();
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_WARD, arena_east(180))
+        .until_cast();
+    let m_2w = s.checkpoint();
+    s.hero(foe).cast_on(Ab::EARTH_SPIKE, ally).until_cast();
+    s.advance(300.ms());
+    s.observe_damage_since(m_2w, foe)
+        .by_ability(Ab::NETHER_WARD)
+        .assert_eq(245);
+
+    // 3. Full-HP Pugna draining enemy restores excess heal as mana (400 - 225 + excess -> 243..244).
+    s.hero(pugna).refresh_hero(true, true);
+    s.set_mana(pugna, 400);
+    s.advance(100.ms());
+    s.hero(pugna).cast_on(Ab::LIFE_DRAIN, foe).until_cast();
+    s.advance(1.1.s());
+    s.hero(pugna).stop();
+    s.observe(pugna).mana.assert_in(Interval::data(
+        "Full-HP Pugna draining enemy restores mana to 242..246",
+        242..=246,
+    ));
+}
+
+/// Ally Decrepify (`+25%` heal amp) amplifies direct healing (Omniknight Purification) without
+/// amplifying passive HP regeneration (2x Heart of Tarrasque: `244` over 3.0s on live Dota 7029,
+/// whereas `dotaoss` wrongly boosts passive HP regen by `+25%` to `304`).
+#[test]
+#[ignore = "pv3 RED: ally Decrepify (+25% heal amp) wrongly amplifies passive HP regeneration: live 245 over 3.0s (baseline 245), dotaoss 304"]
+fn pugna_ally_decrepify_does_not_amplify_hp_regeneration() {
+    let (mut s, [pugna, omni, ally]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA).level(10).learn(Ab::DECREPIFY, 4),
+        Seat::rad(HeroId::OMNIKNIGHT)
+            .offset(0, 200)
+            .level(7)
+            .learn(Ab::PURIFICATION, 4),
+        Seat::rad(HeroId::SVEN)
+            .east(250)
+            .level(1)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control 1: baseline passive HP regeneration over 3.0s without Decrepify (245 in both engines).
+    s.set_hp(ally, 500);
+    let base0 = s.observe(ally).hp;
+    s.advance(3.s());
+    let base_regen = s.observe(ally).hp - base0;
+    base_regen.assert_in(Interval::data(
+        "Control: baseline 2x Heart regen over 3.0s (243..247)",
+        243..=247,
+    ));
+
+    // Subject: under R4 ally Decrepify (+25% heal amp, 3.5s duration), passive HP regen over 3.0s
+    // stays at baseline (245 on live 7029), NOT +25% (304 in dotaoss).
+    s.hero(pugna).cast_on(Ab::DECREPIFY, ally).until_cast();
+    s.set_hp(ally, 500);
+    let dec0 = s.observe(ally).hp;
+    s.advance(3.s());
+    (s.observe(ally).hp - dec0).assert_in(Interval::data(
+        "Subject: ally Decrepify does NOT amplify passive HP regen over 3.0s (243..249 vs dotaoss 304)",
+        243..=249,
+    ));
+
+    // Control 2: direct healing (R4 Purification = 300 HP) IS amplified +25% (= 375 + regen) under ally Decrepify.
+    s.advance(1.s());
+    s.hero(pugna).refresh_hero(true, true);
+    s.set_hp(ally, 500);
+    s.hero(pugna).cast_on(Ab::DECREPIFY, ally).until_cast();
+    let heal0 = s.observe(ally).hp;
+    s.hero(omni).cast_on(Ab::PURIFICATION, ally).until_cast();
+    (s.observe(ally).hp - heal0).assert_in(Interval::data(
+        "Control: R4 Purification (300) amplified +25% -> 375 + regen during cast point (388..408)",
+        388..=408,
+    ));
+}

@@ -315,3 +315,52 @@ fn stifling_dagger_slows_the_enemy_whose_aeon_disk_it_sets_off() {
         .move_speed
         .assert_eq(Fixed::from_ratio(325, 2));
 }
+
+#[test]
+fn stifling_dagger_l25l_extra_daggers_widen_with_gleipnir() {
+    // Live Dota 7029: R4 Stifling Dagger with L25L (+2 daggers) + Gleipnir hits secondary enemies
+    // at 1195u (past bare 1150u cast range).
+    let (mut s, [pa, primary, near_e, far_e]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_ASSASSIN)
+            .level(25)
+            .learn(Ab::STIFLING_DAGGER, 4)
+            .talent(TalentSlot::of::<6>()) // L25L +2 Stifling Daggers
+            .item("item_gungir")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(300)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(900)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(1195)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(pa)
+        .cast_on(Ab::STIFLING_DAGGER, primary)
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe_damage_since(m, primary)
+        .total()
+        .assert_in(Interval::data("Primary dagger hits", 100..=500));
+    s.observe_damage_since(m, near_e)
+        .total()
+        .assert_in(Interval::data(
+            "Near L25L secondary dagger hits at 900u",
+            100..=500,
+        ));
+    s.observe_damage_since(m, far_e)
+        .total()
+        .assert_in(Interval::data(
+            "Far L25L secondary dagger with Gleipnir hits at 1195u",
+            100..=500,
+        ));
+}

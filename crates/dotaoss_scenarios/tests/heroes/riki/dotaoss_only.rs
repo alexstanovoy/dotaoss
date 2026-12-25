@@ -85,3 +85,17 @@ fn cloak_and_dagger_pays_its_kill_bonus_xp_by_rank() {
         400..=401,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Riki innate Backstab modifier uses wrong word order (live Dota 7029: modifier_innate_riki_backstab; dotaoss: modifier_riki_innate_backstab)"]
+fn riki_innate_backstab_modifier_has_the_name_of_dota() {
+    // Live Dota 7029 puts `modifier_innate_riki_backstab` on Riki at spawn; dotaoss registers
+    // `EffectId::RIKI_INNATE_BACKSTAB` under `modifier_riki_innate_backstab`.
+    let (mut s, [riki]) = TestServer::arena([Seat::rad(HeroId::RIKI).level(1)]).build();
+    s.advance(100.ms());
+    s.observe(riki).alive.assert_true();
+    let key = dotaoss_core::effect_def(dotaoss_proto::EffectId::RIKI_INNATE_BACKSTAB)
+        .expect("Riki innate backstab effect registered")
+        .key;
+    assert_eq!(key, "modifier_innate_riki_backstab");
+}

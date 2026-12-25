@@ -175,3 +175,38 @@ fn puck_phase_shift_shard_attack_flies_to_its_target() {
     s.advance(3.s());
     volley(&mut s, 100.ms()).assert_eq(0);
 }
+
+#[test]
+#[ignore = "pv3 RED: Phase Shift Shard attack damage is attributed to plain attack instead of puck_phase_shift (live act 83 by puck_phase_shift, 0 by __attack__; dotaoss 0 by puck_phase_shift, 82 by __attack__)"]
+fn puck_phase_shift_shard_attack_counts_as_phase_shift() {
+    // Live Dota 7029 attributes Phase Shift Shard's attack damage to `puck_phase_shift` rather
+    // than plain `__attack__`.
+    let (mut s, [puck, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .level(10)
+            .learn(Ab::PHASE_SHIFT, 4)
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+
+    let mark = s.checkpoint();
+    s.hero(puck).cast(Ab::PHASE_SHIFT).until_cast();
+    s.advance(700.ms());
+    // Positive control: total Shard Phase Shift attack damage lands (~81..=89).
+    s.observe_damage_since(mark, foe)
+        .assert_in(Interval::data("Shard Phase Shift attack lands", 78..=95));
+    // All of that damage is attributed to `puck_phase_shift`, zero to plain `__attack__`.
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::PHASE_SHIFT)
+        .assert_in(Interval::data(
+            "full Shard Phase Shift strike attributed to puck_phase_shift",
+            78..=95,
+        ));
+    s.observe_damage_since(mark, foe).by_attack().assert_eq(0);
+}

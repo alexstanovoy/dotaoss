@@ -399,3 +399,144 @@ fn fire_spirits_are_spent_after_four_launches() {
     launch(&mut s);
     circling(&s).assert_false();
 }
+
+/// Fire Spirits launched onto a BKB enemy still applies `modifier_phoenix_fire_spirit_burn` and
+/// deals MR-mitigated burn damage, while launching an active spirit while Silenced is rejected.
+#[test]
+fn fire_spirits_bkb_burn_and_silenced_launch_rejected() {
+    let (mut s, [phoenix, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(10)
+            .learn(Ab::FIRE_SPIRITS, 4)
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .level(10)
+            .item("item_black_king_bar")
+            .item("item_orchid")
+            .passive(),
+    ])
+    .build();
+
+    // 1. BKB enemy receives dormant Fire Spirit burn and 60% MR-mitigated damage (15 over ~0.6s).
+    s.hero(phoenix)
+        .cast(Ab::FIRE_SPIRITS)
+        .until_effect(phoenix, Ef::FIRE_SPIRIT_COUNT);
+    s.advance(100.ms());
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(phoenix)
+        .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(350));
+    s.advance(1.0.s());
+    s.observe(foe)
+        .has_effect(Ef::FIRE_SPIRIT_BURN)
+        .assert_true();
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::LAUNCH_FIRE_SPIRIT)
+        .assert_eq(15);
+
+    // 2. While Fire Spirits is active, Silence (Orchid) rejects Launch Fire Spirit.
+    s.hero(foe).use_item_on("item_orchid", phoenix).until_cast();
+    s.observe(phoenix).silenced.assert_true();
+    s.hero(phoenix)
+        .try_cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(350))
+        .expect_any_rejected();
+}
+
+/// Casting Supernova clears active `modifier_phoenix_fire_spirit_count` on live Dota 7029
+/// (`false`), whereas `dotaoss` leaves the circling spirits active through and after Supernova (`true`).
+#[test]
+#[ignore = "pv3 RED: casting Supernova does not clear active Fire Spirits: live modifier_phoenix_fire_spirit_count false, dotaoss true"]
+fn fire_spirits_cleared_when_casting_supernova() {
+    let (mut s, [phoenix, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(10)
+            .skills(&[(Ab::FIRE_SPIRITS, 4), (Ab::SUPERNOVA, 1)])
+            .passive(),
+        Seat::dire(HeroId::PUDGE).east(1200).passive(),
+    ])
+    .build();
+
+    // Control: Fire Spirits buff is active before Supernova in both engines.
+    s.hero(phoenix)
+        .cast(Ab::FIRE_SPIRITS)
+        .until_effect(phoenix, Ef::FIRE_SPIRIT_COUNT);
+    s.advance(100.ms());
+    s.observe(phoenix)
+        .has_effect(Ef::FIRE_SPIRIT_COUNT)
+        .assert_true();
+
+    // Subject: casting Supernova clears Fire Spirits on live Dota 7029 (dotaoss leaves it true).
+    s.hero(phoenix).cast(Ab::SUPERNOVA).until_cast();
+    s.advance(6.4.s());
+    s.observe(phoenix)
+        .has_effect(Ef::FIRE_SPIRIT_COUNT)
+        .assert_false();
+}
+
+/// Fire Spirits and Icarus Dive R4 (80 DPS, 0.2s interval, 4.0s duration) deal 0 before the first
+/// 0.2s beat, 12 after the first beat, and 20 full beats (240 damage) by expiry on L15 Sven.
+#[test]
+fn phoenix_fire_spirits_and_icarus_dive_burn_twenty_beats() {
+    let (mut s, [phoenix, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(15)
+            .skills(&[(Ab::ICARUS_DIVE, 4), (Ab::FIRE_SPIRITS, 4)])
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(500)
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+
+    // 1. Fire Spirits R4: 0 at +0.1s, 12 at +0.3s, 20 beats = 240 at expiry.
+    s.hero(phoenix)
+        .cast(Ab::FIRE_SPIRITS)
+        .until_effect(phoenix, Ef::FIRE_SPIRIT_COUNT);
+    s.advance(100.ms());
+    let m_fs = s.checkpoint();
+    s.hero(phoenix)
+        .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(500))
+        .until_effect(foe, Ef::FIRE_SPIRIT_BURN);
+    s.advance(100.ms());
+    s.observe_damage_since(m_fs, foe)
+        .by_ability(Ab::LAUNCH_FIRE_SPIRIT)
+        .assert_eq(0);
+    s.advance(200.ms());
+    s.observe_damage_since(m_fs, foe)
+        .by_ability(Ab::LAUNCH_FIRE_SPIRIT)
+        .assert_eq(12);
+    s.advance(4.2.s());
+    s.observe_damage_since(m_fs, foe)
+        .by_ability(Ab::LAUNCH_FIRE_SPIRIT)
+        .assert_eq(240);
+
+    // 2. Icarus Dive R4: 0 at +0.1s, 12 at +0.3s, 20 beats = 240 at expiry.
+    s.hero(phoenix).at(ARENA_WEST).refresh_hero(true, true);
+    s.hero(foe)
+        .at(dotaoss_testkit::arena_offset(500, 150))
+        .hold();
+    s.advance(100.ms());
+    let m_id = s.checkpoint();
+    s.hero(phoenix)
+        .cast_on(Ab::ICARUS_DIVE, arena_east(1000))
+        .until_effect(foe, Ef::ICARUS_DIVE_BURN);
+    s.advance(100.ms());
+    s.observe_damage_since(m_id, foe)
+        .by_ability(Ab::ICARUS_DIVE)
+        .assert_eq(0);
+    s.advance(200.ms());
+    s.observe_damage_since(m_id, foe)
+        .by_ability(Ab::ICARUS_DIVE)
+        .assert_eq(12);
+    s.advance(4.2.s());
+    // Live Dota 7029 shows ±1-beat (19..=20 beats = 228..=240) jitter across runs on Icarus Dive burn.
+    s.observe_damage_since(m_id, foe)
+        .by_ability(Ab::ICARUS_DIVE)
+        .assert_in(Interval::data(
+            "Icarus Dive R4 19..=20 beats (±1-beat live jitter across runs)",
+            228..=240,
+        ));
+}

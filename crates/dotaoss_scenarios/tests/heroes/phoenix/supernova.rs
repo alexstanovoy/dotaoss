@@ -502,3 +502,168 @@ fn supernova_readies_icarus_dive_as_the_egg_forms() {
     s.advance(500.ms());
     dive(&s).assert_eq(0.s());
 }
+
+/// Supernova Egg destroyed while Phoenix holds Aegis of the Immortal: Aegis reincarnates Phoenix
+/// cleanly after 5s instead of permanently killing Phoenix.
+#[test]
+fn supernova_egg_destroyed_with_aegis_reincarnates_phoenix() {
+    let (mut s, [phoenix, sven]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(6)
+            .learn(Ab::SUPERNOVA, 1)
+            .item(ItemId::AEGIS)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(120)
+            .level(25)
+            .items(["item_moon_shard"; 6])
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    s.hero(phoenix).cast(Ab::SUPERNOVA).until_cast();
+    let sun = s.summoned(phoenix, Ab::SUPERNOVA, "npc_dota_phoenix_sun", 0);
+    s.hero(sven).attack(sun);
+    s.advance(2.2.s());
+    s.hero(sven).stop();
+    // Phoenix died from Egg destruction -> Aegis reincarnates after 5s!
+    s.observe(phoenix).alive.assert_false();
+    s.advance(5.5.s());
+    s.observe(phoenix).alive.assert_true();
+    s.observe(phoenix).item(ItemId::AEGIS).has.assert_false();
+}
+
+/// Supernova Egg attacked by an enemy Manta illusion loses 2/6 health (0.66 health_fraction) over
+/// 2.0s of illusion attacks on both live Dota 7029 and `dotaoss`.
+#[test]
+fn supernova_egg_damaged_by_enemy_manta_illusion() {
+    let (mut s, [phoenix, sven]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(6)
+            .learn(Ab::SUPERNOVA, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(200)
+            .level(25)
+            .item(ItemId::MANTA)
+            .items(["item_moon_shard"; 5])
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    s.hero(sven).use_item(ItemId::MANTA).until_cast();
+    s.advance(250.ms());
+    let ill0 = s.illusion(sven, 0);
+    let ill1 = s.illusion(sven, 1);
+    s.unit(ill1).at(arena_east(-400)).hold();
+    s.hero(sven).at(arena_east(-300)).hold();
+    s.unit(ill0).at(arena_east(120)).hold();
+
+    s.hero(phoenix).cast(Ab::SUPERNOVA).until_cast();
+    let sun = s.summoned(phoenix, Ab::SUPERNOVA, "npc_dota_phoenix_sun", 0);
+    s.unit(ill0).attack(ARENA_WEST);
+    s.advance(2.0.s());
+    s.unit(ill0).stop();
+    s.observe(sun).alive.assert_true();
+    s.observe(sun).health_fraction.assert_in(Interval::data(
+        "Manta illusion drops 6-hit Supernova Egg to 4/6 (0.66..0.67)",
+        Fixed::from_ratio(65, 100)..=Fixed::from_ratio(68, 100),
+    ));
+}
+
+/// Aghanim's Scepter Supernova hatching restores the sheltered ally's mana to 100% and refreshes
+/// basic ability cooldowns (Earth Spike) without refreshing ultimate cooldowns (Finger of Death).
+#[test]
+fn supernova_scepter_restores_ally_mana_and_refreshes_basic_cds_only() {
+    let (mut s, [phoenix, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(18)
+            .learn(Ab::SUPERNOVA, 3)
+            .scepter()
+            .passive(),
+        Seat::rad(HeroId::LION)
+            .offset(0, -180)
+            .level(7)
+            .skills(&[(Ab::EARTH_SPIKE, 4), (Ab::FINGER_OF_DEATH, 1)])
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(450)
+            .level(20)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+
+    s.hero(ally).cast_on(Ab::EARTH_SPIKE, foe).until_cast();
+    s.hero(ally).cast_on(Ab::FINGER_OF_DEATH, foe).until_cast();
+    s.set_mana(ally, 50);
+    s.advance(100.ms());
+
+    s.hero(phoenix).cast_on(Ab::SUPERNOVA, ally).until_cast();
+    s.advance(6.5.s());
+    s.observe(ally).mana.assert_in(Interval::data(
+        "Ally restored to 100% mana on Scepter Supernova hatch (L7 Lion max_mana = 555)",
+        550..=560,
+    ));
+    s.observe(ally)
+        .ability(Ab::EARTH_SPIKE)
+        .cooldown
+        .assert_eq(0.s());
+    s.observe(ally)
+        .ability(Ab::FINGER_OF_DEATH)
+        .cooldown
+        .assert_in(Interval::data(
+            "Ultimate CD NOT refreshed by Scepter Supernova (~103s left)",
+            101.s()..=106.s(),
+        ));
+}
+
+/// Casting Scepter Supernova on an off-axis ally while Sun Ray is active enters Supernova
+/// immediately on live Dota 7029 and (with Aghanim's Shard) keeps Sun Ray active during the Egg
+/// (`modifier_phoenix_sun_ray = true`, `256` Sun Ray damage over `1.5s`), whereas `dotaoss`
+/// blocks turning during Sun Ray and defers Scepter Supernova for 5.6s until Sun Ray expires
+/// (`modifier_phoenix_sun_ray = false`, `1168` Sun Ray damage).
+#[test]
+#[ignore = "pv3 RED: Scepter Supernova on an off-axis ally during Sun Ray is deferred until Sun Ray ends: at +1.5s live SUN_RAY true / 256 dmg, dotaoss false / 1168 dmg"]
+fn supernova_scepter_casts_on_off_axis_ally_during_sun_ray() {
+    let (mut s, [phoenix, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(18)
+            .skills(&[(Ab::SUN_RAY, 4), (Ab::SUPERNOVA, 3)])
+            .scepter()
+            .shard()
+            .passive(),
+        Seat::rad(HeroId::LION)
+            .offset(0, -180) // 90 deg south of east-aimed Sun Ray, within 500u Scepter range
+            .level(7)
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(450)
+            .level(20)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+
+    // Control: Sun Ray is active before ordering Scepter Supernova in both engines.
+    s.hero(phoenix)
+        .cast_on(Ab::SUN_RAY, arena_east(450))
+        .until_effect(phoenix, Ef::SUN_RAY);
+    s.advance(400.ms());
+    s.observe(phoenix).has_effect(Ef::SUN_RAY).assert_true();
+
+    // Subject: casting Scepter Supernova on south ally during east Sun Ray enters Egg immediately
+    // and keeps Sun Ray active (live SUN_RAY = true, 256 dmg; dotaoss defers 5.6s -> false, 1168 dmg).
+    let m_sr = s.checkpoint();
+    s.hero(phoenix).cast_on(Ab::SUPERNOVA, ally).until_cast();
+    s.advance(1.5.s());
+    s.observe(phoenix).has_effect(Ef::SUN_RAY).assert_true();
+    s.observe_damage_since(m_sr, foe)
+        .by_ability(Ab::SUN_RAY)
+        .assert_in(Interval::data(
+            "Preexisting Sun Ray continues during Shard Scepter Supernova (live 256 vs dotaoss 1168)",
+            245..=270,
+        ));
+}

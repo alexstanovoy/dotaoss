@@ -355,3 +355,55 @@ fn storm_surge_attack_proc_rate_and_break_blocks_attack_procs() {
             axe_l1_magic(170)..=axe_l1_magic(170) * 18,
         ));
 }
+
+#[test]
+fn storm_surge_damage_is_amplified_by_kaya_spell_amp() {
+    // R4 Storm Surge (170 magic) against L1 Lion (26.4% MR -> 125 bare, +10% Kaya & Sange -> 137).
+    let (mut s, [r_bare, r_kaya, lion_a, lion_b]) = TestServer::arena([
+        Seat::rad(HeroId::RAZOR)
+            .level(7)
+            .learn(Ab::STORM_SURGE, 4)
+            .item(ItemId::HEART),
+        Seat::rad(HeroId::RAZOR)
+            .offset(0, 1600)
+            .level(7)
+            .learn(Ab::STORM_SURGE, 4)
+            .item(ItemId::HEART)
+            .item("item_kaya_and_sange"),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(1)
+            .learn(Ab::HEX, 1)
+            .item("item_vitality_booster"),
+        Seat::dire(HeroId::LION)
+            .offset(350, 1600)
+            .level(1)
+            .learn(Ab::HEX, 1)
+            .item("item_vitality_booster"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: bare Razor deals unamplified R4 Storm Surge damage (~124..126).
+    let m_bare = s.checkpoint();
+    s.hero(lion_a).cast_on(Ab::HEX, r_bare).until_cast();
+    s.advance(150.ms());
+    s.observe_damage_since(m_bare, lion_a)
+        .by_ability(Ab::STORM_SURGE)
+        .assert_in(Interval::data(
+            "control: bare Storm Surge (~125)",
+            123..=127,
+        ));
+
+    // Kaya & Sange (+10% spell amp) amplifies Storm Surge (~136..139).
+    let m_kaya = s.checkpoint();
+    s.hero(lion_b).cast_on(Ab::HEX, r_kaya).until_cast();
+    s.advance(150.ms());
+    s.observe_damage_since(m_kaya, lion_b)
+        .by_ability(Ab::STORM_SURGE)
+        .assert_in(Interval::data(
+            "Kaya & Sange +10% amplified Storm Surge (~137)",
+            135..=140,
+        ));
+}

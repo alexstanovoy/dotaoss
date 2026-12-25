@@ -1,6 +1,8 @@
 //! Shockwave (`magnataur_shockwave`) and Empower (`magnataur_empower`) tests (7.42a build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_proto::{
+    AbilityId as Ab, CreepTier, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, UnitKind,
+};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;
@@ -504,5 +506,165 @@ fn shockwave_reaches_an_enemy_1150_units_away_within_22_frames() {
         .assert_true();
     s.observe(far)
         .has_effect(Ef::MAGNATAUR_SHOCKWAVE)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Shockwave travel distance ignores cast_range_bonus from Aether Lens (live act: 1460u damage=219; dotaoss SOFT: damage_taken.magnataur_shockwave=0)"]
+fn shockwave_travel_range_scales_with_aether_lens() {
+    // Shockwave travels 1200u bare (width 200u reaches ~1424u); Aether Lens (+200 cast range)
+    // extends its travel distance to 1400u, hitting an enemy at 1460u east.
+    let (mut s, [magnus, near_foe, far_foe]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR)
+            .level(18)
+            .learn(Ab::SHOCKWAVE, 4),
+        Seat::dire(HeroId::AXE).east(1100).items([ItemId::HEART; 2]),
+        Seat::dire(HeroId::AXE).east(1460).items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control without Aether Lens: aim east at 400u (within bare cast range so Magnus does not
+    // walk forward) -> hits near_foe (1100u) and misses far_foe (1460u).
+    let m0 = s.checkpoint();
+    s.hero(magnus)
+        .cast_on(Ab::SHOCKWAVE, arena_east(400))
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe_damage_since(m0, near_foe)
+        .by_ability(Ab::SHOCKWAVE)
+        .assert_in(Interval::data(
+            "Control: bare R4 Shockwave hits 1100u",
+            205..=225,
+        ));
+    s.observe_damage_since(m0, far_foe)
+        .by_ability(Ab::SHOCKWAVE)
+        .assert_eq(0);
+
+    // With Aether Lens (+200 cast range), Shockwave aimed at 400u reaches far_foe at 1460u.
+    s.hero(magnus)
+        .item("item_aether_lens")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
+    s.hero(magnus)
+        .cast_on(Ab::SHOCKWAVE, arena_east(400))
+        .until_cast();
+    s.advance(1.7.s());
+    s.observe_damage_since(m1, far_foe)
+        .by_ability(Ab::SHOCKWAVE)
+        .assert_in(Interval::data(
+            "R4 Shockwave + Aether Lens hits 1460u",
+            205..=225,
+        ));
+}
+
+#[test]
+fn empower_can_target_allied_summons() {
+    // Magnus can cast Empower on allied player summons (such as Nature's Prophet Treants).
+    let (mut s, [magnus, np, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR).level(10).learn(Ab::EMPOWER, 4),
+        Seat::rad(HeroId::FURION)
+            .level(7)
+            .east(200)
+            .skills(&[(Ab::SPROUT, 1), (Ab::FORCE_OF_NATURE, 1)]),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: Empower works on allied hero Nature's Prophet.
+    s.hero(magnus).cast_on(Ab::EMPOWER, np).until_cast();
+    s.observe(np)
+        .has_effect(Ef::MAGNATAUR_EMPOWER)
+        .assert_true();
+
+    // Summon Treants via Sprout + Force of Nature and cast Empower on a Treant.
+    s.hero(np).cast_on(Ab::SPROUT, arena_east(250)).until_cast();
+    s.hero(np)
+        .cast_on(Ab::FORCE_OF_NATURE, arena_east(250))
+        .until_cast();
+    let treant = s.summoned(np, Ab::FORCE_OF_NATURE, "npc_dota_furion_treant", 0);
+    s.hero(magnus).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(magnus)
+        .try_cast_on(Ab::EMPOWER, treant)
+        .allow_rejected();
+    s.advance(500.ms());
+    s.observe(treant)
+        .has_effect(Ef::MAGNATAUR_EMPOWER)
+        .assert_true();
+}
+
+#[test]
+fn empower_can_target_allied_siege_creeps() {
+    // Magnus can cast Empower on both ordinary allied lane creeps (melee) and allied siege creeps
+    // (`npc_dota_goodguys_siege`).
+    let (mut s, [magnus, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR).level(10).learn(Ab::EMPOWER, 4),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let ally_melee = s.spawn_demo_melee_creep(magnus, Team::Radiant, arena_east(180));
+    let ally_siege = s.spawn_demo_lane_creep(
+        magnus,
+        Team::Radiant,
+        UnitKind::CreepSiege,
+        CreepTier::Normal,
+        arena_east(-180),
+    );
+    s.advance(100.ms());
+
+    // Control: Empower succeeds on allied melee creep.
+    s.hero(magnus).cast_on(Ab::EMPOWER, ally_melee).until_cast();
+    s.observe(ally_melee)
+        .has_effect(Ef::MAGNATAUR_EMPOWER)
+        .assert_true();
+
+    // Casting Empower on allied siege creep also succeeds on live Dota 7029.
+    s.hero(magnus).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(magnus).cast_on(Ab::EMPOWER, ally_siege).until_cast();
+    s.observe(ally_siege)
+        .has_effect(Ef::MAGNATAUR_EMPOWER)
+        .assert_true();
+}
+
+#[test]
+fn empower_can_target_allied_spirit_bear() {
+    // Magnus can cast Empower on an allied Lone Druid Spirit Bear (`UnitKind::CreepHero`),
+    // granting `modifier_magnataur_empower` just like on allied heroes.
+    let (mut s, [magnus, druid, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR).level(10).learn(Ab::EMPOWER, 4),
+        Seat::rad(HeroId::LONE_DRUID).level(1).east(180),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: Empower works on allied Lone Druid himself.
+    s.hero(magnus).cast_on(Ab::EMPOWER, druid).until_cast();
+    s.observe(druid)
+        .has_effect(Ef::MAGNATAUR_EMPOWER)
+        .assert_true();
+
+    // Summon Spirit Bear and cast Empower on it.
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).hold();
+    s.hero(magnus).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(magnus)
+        .try_cast_on(Ab::EMPOWER, bear)
+        .allow_rejected();
+    s.advance(500.ms());
+    s.observe(bear)
+        .has_effect(Ef::MAGNATAUR_EMPOWER)
         .assert_true();
 }

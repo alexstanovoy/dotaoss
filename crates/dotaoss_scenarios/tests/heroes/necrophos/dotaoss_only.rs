@@ -1,0 +1,177 @@
+//! What the client is told about Necrophos: modifier stat rows, Sadist stack folding,
+//! and told cast range with Aether Lens (read off live Dota 7.42a build 7029).
+
+use dotaoss_core::effect_def;
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_testkit::{DurationExt, Seat, TestServer, effect};
+
+#[test]
+#[ignore = "pv3 RED: Necrophos modifiers whose tooltips print stats have no effect_stat row (stock: 5/5 true; dotaoss: 0/5 true)"]
+fn necrophos_effects_have_the_numbers_their_tooltips_print() {
+    // Stock `AbilityValues`: Ghost Shroud (-20% MR, +45/55/65/75% heal amp), Ghost Shroud Aura
+    // (-16/19/22/25% MS), Heartstopper Aura (0.8/1.3/1.8/2.3% decay), Sadist (3.3 + 0.2/lvl regen),
+    // Reaper's Scythe kill counter (+1/2/3 HP & mana regen per kill).
+    let told = [
+        "modifier_necrolyte_ghost_shroud_active",
+        "modifier_necrolyte_ghost_shroud_aura_effect",
+        "modifier_necrolyte_heartstopper_aura_effect",
+        "modifier_necrolyte_sadist_counter",
+        "modifier_necrolyte_reapers_scythe_kill_counter",
+    ]
+    .map(|key| {
+        (
+            key,
+            effect_def(effect(key)).is_some_and(|def| def.stat.is_some()),
+        )
+    });
+    assert_eq!(told, told.map(|(key, _)| (key, true)));
+}
+
+#[test]
+#[ignore = "pv3 RED: Sadist stacks are emitted as separate modifier rows instead of folding into one counter row (live: 1 row with stack count 8; dotaoss: 2 rows)"]
+fn sadist_stacks_fold_into_one_counter_row() {
+    // Live Dota 7029: killing a hero (4 stacks) and then a creep (1 stack) leaves ONE
+    // `modifier_necrolyte_sadist_counter` row with `GetStackCount() == 5`, not two separate rows.
+    let (mut s, [necro, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS).level(10),
+        Seat::dire(HeroId::LION).east(300),
+        Seat::dire(HeroId::SVEN).east(450),
+    ])
+    .passive()
+    .build();
+
+    s.kill_credited(necro, foe1);
+    s.wait_death(foe1);
+    s.advance(100.ms());
+    // Control: after 1 kill, one Sadist counter row is shown with 4 stacks.
+    let rows_one: Vec<_> = s
+        .view(necro)
+        .effects
+        .iter()
+        .filter(|e| e.id == Ef::NECROPHOS_SADIST_COUNTER)
+        .copied()
+        .collect();
+    assert_eq!(rows_one.len(), 1);
+    assert_eq!(rows_one[0].stacks, Some(4));
+
+    s.kill_credited(necro, foe2);
+    s.wait_death(foe2);
+    s.advance(100.ms());
+    let rows_two: Vec<_> = s
+        .view(necro)
+        .effects
+        .iter()
+        .filter(|e| e.id == Ef::NECROPHOS_SADIST_COUNTER)
+        .copied()
+        .collect();
+    assert_eq!(rows_two.len(), 1);
+    assert_eq!(rows_two[0].stacks, Some(8));
+}
+
+#[test]
+#[ignore = "pv3 RED: Reaper's Scythe and Death Seeker told reach leaves out Aether Lens cast range bonus (live: [800, 800]; dotaoss: [600, 600])"]
+fn reapers_scythe_and_death_seeker_told_reach_include_an_aether_lens() {
+    // Live Dota 7029: `GetEffectiveCastRange` for Reaper's Scythe and Death Seeker is 600 bare
+    // and 800 with an Aether Lens (+200).
+    let (mut s, [necro, _]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(18)
+            .learn(Ab::REAPERS_SCYTHE, 3)
+            .shard(),
+        Seat::dire(HeroId::SVEN).east(500),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let ranges = |s: &TestServer| {
+        [
+            s.view(necro).ability(Ab::REAPERS_SCYTHE).range,
+            s.view(necro).ability(Ab::DEATH_SEEKER).range,
+        ]
+    };
+    // Control: bare cast range is 600 for both abilities.
+    assert_eq!(ranges(&s), [Some(600), Some(600)]);
+
+    s.hero(necro).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(ranges(&s), [Some(800), Some(800)]);
+}
+
+#[test]
+#[ignore = "pv3 RED: Reaper's Scythe permanent kill counter uses an invented modifier key (live: modifier_necrolyte_reapers_scythe_respawn_time; dotaoss: modifier_necrolyte_reapers_scythe_kill_counter)"]
+fn reapers_scythe_kill_counter_has_the_name_of_dota() {
+    let (mut s, [necro, foe]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(18)
+            .learn(Ab::REAPERS_SCYTHE, 3),
+        Seat::dire(HeroId::LION).east(300),
+    ])
+    .passive()
+    .build();
+    s.set_hp(foe, 10);
+    s.hero(necro).cast_on(Ab::REAPERS_SCYTHE, foe).until_cast();
+    s.wait_death(foe);
+    s.advance(100.ms());
+    // Control: the permanent Reaper's Scythe counter modifier is on Necrophos.
+    assert!(
+        s.view(necro)
+            .has_effect(Ef::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER)
+    );
+    // Live Dota 7029: `modifier_necrolyte_reapers_scythe_respawn_time`.
+    assert_eq!(
+        effect_def(Ef::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER).map(|d| d.key),
+        Some("modifier_necrolyte_reapers_scythe_respawn_time")
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Reaper's Scythe kill counter reports accumulated regen points as stacks instead of kill count (live: 1 after one R3 kill; dotaoss: 3)"]
+fn reapers_scythe_kill_counter_counts_kills_not_regen_points() {
+    // Live Dota 7029: after 1 R3 Reaper's Scythe kill (+3 permanent HP/MP regen),
+    // `modifier_necrolyte_reapers_scythe_respawn_time` reports `GetStackCount() == 1` (kills),
+    // whereas dotaoss reports `Some(3)` (the accumulated HP regen amount).
+    let (mut s, [necro, foe]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(18)
+            .learn(Ab::REAPERS_SCYTHE, 3),
+        Seat::dire(HeroId::LION).east(300),
+    ])
+    .passive()
+    .build();
+    s.set_hp(foe, 10);
+    s.hero(necro).cast_on(Ab::REAPERS_SCYTHE, foe).until_cast();
+    s.wait_death(foe);
+    s.advance(100.ms());
+    assert!(
+        s.view(necro)
+            .has_effect(Ef::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER)
+    );
+    assert_eq!(
+        s.view(necro)
+            .effect_stacks(Ef::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER),
+        Some(1)
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Death Seeker mid-flight hide modifier uses an invented key (live: modifier_death_seeker_out_of_world; dotaoss: modifier_necrolyte_death_seeker)"]
+fn death_seeker_hide_has_the_name_of_dota() {
+    let (mut s, [necro, foe]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(12)
+            .learn(Ab::DEATH_PULSE, 4)
+            .shard(),
+        Seat::dire(HeroId::SVEN).east(550),
+    ])
+    .passive()
+    .build();
+    s.hero(necro).cast_on(Ab::DEATH_SEEKER, foe).until_cast();
+    s.advance(150.ms());
+    // Control: Necrophos carries the Death Seeker hide modifier mid-flight.
+    assert!(s.view(necro).has_effect(Ef::NECROPHOS_DEATH_SEEKER_HIDE));
+    // Live Dota 7029: `modifier_death_seeker_out_of_world`.
+    assert_eq!(
+        effect_def(Ef::NECROPHOS_DEATH_SEEKER_HIDE).map(|d| d.key),
+        Some("modifier_death_seeker_out_of_world")
+    );
+}

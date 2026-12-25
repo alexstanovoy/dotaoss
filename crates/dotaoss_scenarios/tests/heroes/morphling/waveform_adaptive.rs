@@ -588,3 +588,48 @@ fn reflected_adaptive_strike_goes_by_the_reflectors_attributes() {
             90..=91,
         ));
 }
+
+#[test]
+fn adaptive_strike_can_be_cast_during_waveform() {
+    // Morphling can cast Adaptive Strike while traveling inside Waveform.
+    let (mut s, [morph, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(18)
+            .skills(&[(Ab::WAVEFORM, 4), (Ab::ADAPTIVE_STRIKE, 4)]),
+        Seat::dire(HeroId::SVEN)
+            .offset(400, 350)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Start Waveform east to 850u (speed 1250 -> ~0.68s flight); at +200ms Morphling is mid-wave.
+    let m = s.checkpoint();
+    s.hero(morph)
+        .cast_on(Ab::WAVEFORM, arena_east(850))
+        .until_cast();
+    s.advance(200.ms());
+    // Control: Morphling is currently in Waveform (invulnerable).
+    s.observe(morph).invulnerable.assert_true();
+
+    // Cast Adaptive Strike on foe mid-Waveform (0.25s cast point, R4 CD 8.0s)!
+    s.hero(morph)
+        .try_cast_on(Ab::ADAPTIVE_STRIKE, foe)
+        .allow_rejected();
+    s.advance(350.ms());
+    s.observe(morph)
+        .ability(Ab::ADAPTIVE_STRIKE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Adaptive Strike cast mid-Waveform enters 8s CD",
+            7.5.s()..=8.0.s(),
+        ));
+    s.advance(800.ms());
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::ADAPTIVE_STRIKE)
+        .assert_in(Interval::data(
+            "Adaptive Strike launched during Waveform lands on foe",
+            240..=290,
+        ));
+}

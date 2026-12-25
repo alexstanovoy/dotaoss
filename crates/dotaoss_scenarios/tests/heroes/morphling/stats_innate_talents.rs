@@ -185,3 +185,108 @@ fn morphling_ebb_and_flow_innate_reports_level_1_at_spawn() {
         .level
         .assert_eq(1);
 }
+
+#[test]
+#[ignore = "pv3 RED: Ebb and Flow agility move speed is added after percentage bonuses instead of before (live act 338.217; dotaoss 335.97)"]
+fn ebb_and_flow_move_speed_scales_with_percentage_bonuses() {
+    // Ebb and Flow's +0.15 MS per Agility is added BEFORE percentage move-speed bonuses
+    // (Sange and Yasha +10% MS, +16 AGI).
+    // L25 Morphling: base MS 285, AGI = 133.8 -> bare MS = 285 + 0.15*133.8 = 305.07.
+    // With Sange and Yasha (AGI = 149.8 -> +22.47):
+    //   before %: (285 + 22.47) * 1.10 = 338.217
+    //   after  %: 285 * 1.10 + 22.47   = 335.97
+    let (mut s, [morph, _]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING).level(25),
+        Seat::dire(HeroId::SVEN).east(600),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: bare L25 Ebb and Flow MS = 305.07 in both engines.
+    s.observe(morph).move_speed.assert_in(Interval::data(
+        "Control: L25 bare Ebb & Flow MS = 285 + 0.15*133.8 = 305.07",
+        Fixed::from_ratio(30500, 100)..=Fixed::from_ratio(30515, 100),
+    ));
+
+    s.hero(morph).item("item_sange_and_yasha");
+    s.advance(100.ms());
+    s.observe(morph).move_speed.assert_in(Interval::data(
+        "(285 + 0.15*149.8) * 1.10 = 338.217",
+        Fixed::from_ratio(33815, 100)..=Fixed::from_ratio(33830, 100),
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Ebb and Flow agility move speed is applied after the 550 standard move speed cap (live act 550.0; dotaoss 572.47)"]
+fn ebb_and_flow_move_speed_obeys_the_550_speed_cap() {
+    // Ebb and Flow's +0.15 MS per Agility obeys the 550 standard move-speed cap instead of
+    // stacking on top of 550.
+    let (mut s, [morph, _]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING).level(25),
+        Seat::dire(HeroId::SVEN).east(600),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: bare L25 Ebb and Flow MS = 305.07 (> 285) in both engines.
+    s.observe(morph).move_speed.assert_in(Interval::data(
+        "Control: L25 bare Ebb & Flow MS = 305.07",
+        Fixed::from_ratio(30500, 100)..=Fixed::from_ratio(30515, 100),
+    ));
+
+    // Travel Boots 2 (+110) + Wind Waker (+30) + Eul's (+20) + Sange and Yasha (+10%) + Drums active (+13%):
+    // uncapped (285 + 110 + 30 + 20 + 22.47) * 1.23 = 575 -> capped at exactly 550.0.
+    s.hero(morph)
+        .item("item_travel_boots_2")
+        .item("item_wind_waker")
+        .item("item_cyclone")
+        .item("item_sange_and_yasha")
+        .item("item_ancient_janggo");
+    s.advance(100.ms());
+    s.hero(morph).use_item("item_ancient_janggo").until_cast();
+    s.advance(100.ms());
+    s.observe(morph).move_speed.assert_in(Interval::data(
+        "550 move speed cap (live 550.0)",
+        Fixed::from_ratio(54990, 100)..=Fixed::from_ratio(55010, 100),
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Ebb and Flow strength slow resistance is written after slowed move speed is derived (live act 212.863; dotaoss 162.57)"]
+fn ebb_and_flow_strength_slow_resistance_reduces_movement_slows() {
+    // Ebb and Flow grants +0.25% slow resistance per point of Strength, reducing incoming
+    // movement slows (Crystal Nova R4 -50% MS slow).
+    // L25 Morphling + L25L (+35 STR) + Heart (+40 STR):
+    //   STR = 83.2 + 35 + 40 = 158.2 -> 39.55% slow resist -> effective slow = 50% * (1 - 0.3955) = 30.225%.
+    //   AGI = 133.8 -> pre-slow MS = 305.07 -> slowed MS = 305.07 * (1 - 0.30225) = ~212.86.
+    let (mut s, [morph, cm]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(25)
+            .talent(TalentSlot::of::<6>())
+            .item("item_heart"),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .east(450)
+            .level(7)
+            .learn(Ab::CRYSTAL_NOVA, 4),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: pre-slow MS = 305.07 in both engines.
+    s.observe(morph).move_speed.assert_in(Interval::data(
+        "Control: pre-slow L25 Ebb & Flow MS = 305.07",
+        Fixed::from_ratio(30500, 100)..=Fixed::from_ratio(30515, 100),
+    ));
+
+    s.hero(cm)
+        .cast_on(Ab::CRYSTAL_NOVA, ARENA_WEST)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(morph).move_speed.assert_in(Interval::data(
+        "Slowed MS with 158.2 STR slow resist (~212.9)",
+        Fixed::from_ratio(21100, 100)..=Fixed::from_ratio(21500, 100),
+    ));
+}

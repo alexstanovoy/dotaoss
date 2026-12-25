@@ -9,7 +9,6 @@
 //! Break, active devour Night-only targeting & HP/MP restore), Dark Ascension (ranks 1–3,
 //! L15R/L25L, forced Night synergy, flying movement, dispel, death/Aegis persistence), and legacy
 //! non-VScript checks (Ability Draft, vision_radius, reset_hero, item_aghanims_shard_roshan).
-
 mod legacy_non_vscript;
 
 use std::time::Duration;
@@ -1170,4 +1169,54 @@ fn dark_ascension_ranks_forced_night_damage_flying_talents_dispel_and_death_aegi
         .cast_on(Ab::VOID, foe)
         .until_cast();
     s.observe(foe).stunned.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Midnight Feast passive attack heal uses IllusionReaction::RealBody so Manta illusions do not heal on hit (live act hp_delta 26; dotaoss 2)"]
+fn midnight_feast_passive_heal_works_for_manta_illusions() {
+    // Midnight Feast's passive on-hit attack heal (+24 HP at R4 on hero attacks) also heals
+    // Night Stalker's Manta illusions when they land attacks on an enemy hero.
+    let (mut s, [ns, foe]) = TestServer::arena([
+        Seat::rad(HeroId::NIGHT_STALKER)
+            .level(10)
+            .learn(Ab::MIDNIGHT_FEAST, 4)
+            .item("item_manta")
+            .item("item_hyperstone"),
+        Seat::dire(HeroId::LINA)
+            .east(140)
+            .item("item_heart")
+            .item("item_platemail"),
+    ])
+    .day()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: real Night Stalker heals +24 HP (+ regen) on hero attack.
+    s.set_hp(ns, 400);
+    s.advance(100.ms());
+    let hp_real = s.observe(ns).hp;
+    s.hero(ns).attack(foe).until_hit_on(foe);
+    s.hero(ns).stop();
+    (s.observe(ns).hp - hp_real).assert_in(Interval::data(
+        "Control: real NS R4 Midnight Feast hero heal (~24 + regen)",
+        22..=34,
+    ));
+
+    // Spawn Manta illusions, hurt ill0 to 200 HP, land one attack on enemy hero -> heals +24 HP!
+    s.hero(ns).use_item("item_manta").until_cast();
+    s.advance(250.ms());
+    let ill0 = s.illusion(ns, 0);
+    let ill1 = s.illusion(ns, 1);
+    s.unit(ill0).at(arena_east(40)).hold();
+    s.unit(ill1).at(arena_east(-300)).hold();
+    s.set_hp(ill0, 200);
+    s.advance(100.ms());
+    let hp_ill = s.observe(ill0).hp;
+    s.unit(ill0).attack(foe).until_hit_on(foe);
+    s.unit(ill0).stop();
+    (s.observe(ill0).hp - hp_ill).assert_in(Interval::data(
+        "Manta illusion R4 Midnight Feast hero heal (~24 + regen)",
+        20..=34,
+    ));
 }

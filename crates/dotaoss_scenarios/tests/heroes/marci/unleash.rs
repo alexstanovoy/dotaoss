@@ -363,3 +363,46 @@ fn marci_unleash_l25r_does_not_extend_on_untouched_dagon_kill() {
         .has_effect(Ef::MARCI_UNLEASH)
         .assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: Unleash recovery blocks attacks instead of attacking at recovery_fixed_attack_rate 2.0 (live act 74 attack damage during recovery; dotaoss 0)"]
+fn marci_unleash_recovery_allows_slow_attack_at_fixed_rate() {
+    // Live Dota 7.42a (build 7029): after the 5th flurry strike starts
+    // `modifier_marci_unleash_flurry_cooldown`, Marci still delivers an attack at
+    // `recovery_fixed_attack_rate = 2.0` (~0.50 s attack point) while the cooldown is active.
+    let (mut s, [marci, target]) = TestServer::arena([
+        Seat::rad(HeroId::MARCI)
+            .level(20)
+            .learn(Ab::MARCI_UNLEASH, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(120)
+            .level(20)
+            .items([ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(marci).cast(Ab::MARCI_UNLEASH).until_cast();
+    s.hero(marci).attack(target);
+    s.wait_for_effect(marci, Ef::MARCI_UNLEASH_FLURRY_CD, 2.s());
+
+    // Positive control: the flurry cooldown is active on Marci.
+    s.observe(marci)
+        .has_effect(Ef::MARCI_UNLEASH_FLURRY_CD)
+        .assert_true();
+
+    // Keep attacking during the recovery cooldown (read after 0.8 s, still inside recovery):
+    // live lands 1 attack (~100+ phys damage) at ~0.5 s; dotaoss blocks attacks completely (0).
+    let m_recov = s.checkpoint();
+    s.advance(800.ms());
+    s.hero(marci).stop();
+    s.observe_damage_since(m_recov, target)
+        .by_attack()
+        .assert_in(Interval::data(
+            "one recovery attack during flurry cooldown",
+            70..=160,
+        ));
+}

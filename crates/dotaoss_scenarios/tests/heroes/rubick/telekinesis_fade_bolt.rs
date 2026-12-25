@@ -552,3 +552,87 @@ fn telekinesis_carries_its_victim_to_the_landing_spot() {
         Interval::data("half way, three ticks of 27 either way", fx(0)..=fx(81)),
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Telekinesis landing does not destroy trees at the landing spot (live act dist 0u from tree spot; dotaoss stopped at (13652.49, 4992.55), 46u away)"]
+fn rubick_telekinesis_landing_destroys_trees() {
+    let (mut s, [rubick, lina]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(18)
+            .learn(Ab::TELEKINESIS, 4),
+        Seat::dire(HeroId::LINA).east(300),
+    ])
+    .passive()
+    .build();
+
+    let tree = arena_east(450);
+    s.plant_tree(rubick, tree);
+    s.advance(100.ms());
+
+    // Lift Lina and aim Telekinesis Land onto the planted tree.
+    s.hero(rubick).cast_on(Ab::TELEKINESIS, lina).until_cast();
+    s.advance(250.ms());
+    s.hero(rubick).cast_on(Ab::TELEKINESIS_LAND, tree);
+    s.advance(2.2.s());
+
+    // Move Lina out of the way, then walk Rubick onto the tree's spot.
+    // Control: Rubick is alive and moved east from origin; if the tree was destroyed, Rubick reaches `tree`.
+    s.hero(lina).at(arena_east(1200));
+    s.hero(rubick).at(arena_east(250)).move_to(tree);
+    s.advance(1.5.s());
+    s.observe(rubick).pos.assert_within(
+        tree,
+        Interval::data(
+            "tree felled by Telekinesis lets Rubick stand on it",
+            fx(0)..=fx(20),
+        ),
+    );
+}
+
+#[test]
+fn rubick_fade_bolt_reduces_enemy_kaya_spell_amp_additively() {
+    // R4 Fade Bolt reduces enemy spell amp by 24% additively:
+    // L7 Lion with Kaya (+6% spell amp) -> -18% spell amp.
+    // Target L1 Sven (base 25% + 16*0.1% = 26.6% MR -> mult 0.734):
+    //   R4 Earth Spike 300 raw:
+    //     Control (Kaya +6%): 300 * 1.06 * 0.734 = 233
+    //     Under Fade Bolt (-18%): 300 * 0.82 * 0.734 = 180.
+    let (mut s, [rubick, lion, sven]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK).level(18).learn(Ab::FADE_BOLT, 4),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .level(7)
+            .learn(Ab::EARTH_SPIKE, 4)
+            .item("item_kaya"),
+        Seat::rad(HeroId::SVEN)
+            .east(800)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+
+    let m0 = s.checkpoint();
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, sven).until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m0, sven)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_in(Interval::data(
+            "Control Kaya +6% Earth Spike (233)",
+            230..=236,
+        ));
+
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(sven).set_pools(100, 100);
+    s.hero(rubick)
+        .cast_on(Ab::FADE_BOLT, lion)
+        .until_effect(lion, Ef::FADE_BOLT_DEBUFF);
+    let m1 = s.checkpoint();
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, sven).until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m1, sven)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_in(Interval::data(
+            "Fade Bolt -24% + Kaya +6% = -18% Earth Spike (180)",
+            177..=183,
+        ));
+}

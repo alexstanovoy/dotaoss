@@ -582,3 +582,108 @@ fn attribute_shift_under_skadi_gives_eleven_health_a_point() {
         287..=291,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Attribute Shift toggles itself off at zero mana instead of staying on and resuming when mana returns (live act max_hp 2120; dotaoss 1740)"]
+fn attribute_shift_stays_toggled_on_when_out_of_mana_and_resumes() {
+    // When Attribute Shift runs out of mana, the toggle stays ON (pausing point transfer) and
+    // automatically resumes shifting as soon as Morphling regains mana.
+    let (mut s, [morph, _]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(20)
+            .learn(Ab::ATTRIBUTE_SHIFT_AGI, 4),
+        Seat::dire(HeroId::SVEN).east(600),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: toggling STR shift ON with 200 mana raises max_hp from 1580.
+    s.observe(morph).max_hp.assert_eq(1580);
+    s.set_mana(morph, 200);
+    s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_STR);
+    s.advance(500.ms());
+    let hp_after_start = s.observe(morph).max_hp;
+    hp_after_start.assert_in(Interval::data(
+        "Control: 0.5s of R4 STR shift adds ~8 STR (+160 HP -> 1740)",
+        1700..=1780,
+    ));
+
+    // Drain mana to 0 for 0.6s while shift stays toggled ON, then restore mana to 200 without re-toggling!
+    s.set_mana(morph, 0);
+    s.advance(600.ms());
+    s.observe(morph).max_hp.assert_in(Interval::data(
+        "Paused while OOM around 1740 max HP",
+        1700..=1800,
+    ));
+    s.set_mana(morph, 200);
+    s.advance(1.0.s());
+    // Must resume shifting automatically (+16 STR = +320 HP over 1.0s -> ~2060 max HP)!
+    s.observe(morph).max_hp.assert_in(Interval::data(
+        "Resumed R4 STR shift adds ~16 STR (+320 HP -> ~2060) in 1.0s",
+        2000..=2140,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Aghanim's Scepter Morph echoes retarget independently and repeat the second enemy instead of hitting a third distinct enemy (live act f2 46/92, f3 91/46; dotaoss f2 138, f3 0)"]
+fn scepter_morph_echoes_hit_three_distinct_enemies() {
+    // Aghanim's Scepter Morph echoes each copied unit-targeted spell twice (50% then 25%),
+    // retargeting Echo 1 to a second enemy within 450u and Echo 2 to a THIRD distinct enemy
+    // instead of repeating Echo 1's target.
+    let (mut s, [morph, ogre, f2, f3]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(20)
+            .learn(Ab::MORPH, 3)
+            .item("item_ultimate_scepter"),
+        Seat::dire(HeroId::OGRE_MAGI)
+            .east(350)
+            .level(7)
+            .learn(Ab::FIREBLAST, 4)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .offset(350, 200)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .offset(350, -250)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(morph)
+        .cast_on(Ab::MORPH, ogre)
+        .until_effect(morph, Ef::MORPH);
+    s.advance(100.ms());
+
+    // R4 Fireblast = 250 Magical (single-target, zero AoE):
+    //   Primary on Ogre (0 INT Dumb Luck -> 25% MR -> 187.5 -> ~188);
+    //   Echo 1 (50% = 125) on nearer f2 Sven (27% MR -> 91.25 -> ~91);
+    //   Echo 2 (25% = 62.5) on f3 Axe (27.25% MR -> 45.47 -> ~45).
+    let m = s.checkpoint();
+    s.hero(morph).cast_on(Ab::FIREBLAST, ogre).until_cast();
+    s.advance(1.5.s());
+
+    // Control: primary Fireblast hits Ogre (~188).
+    s.observe_damage_since(m, ogre)
+        .by_ability(Ab::FIREBLAST)
+        .assert_in(Interval::data(
+            "Control: primary Fireblast on Ogre (~188)",
+            184..=192,
+        ));
+    // Live chooses randomly which of f2/f3 gets Echo 1 (50% = ~91) and sends Echo 2 (25% = ~46)
+    // to the other distinct enemy; neither takes 0 nor 75% (~138).
+    s.observe_damage_since(m, f2)
+        .by_ability(Ab::FIREBLAST)
+        .assert_in(Interval::data(
+            "f2 receives exactly one echo (50% ~91 or 25% ~46, not both ~138)",
+            43..=95,
+        ));
+    s.observe_damage_since(m, f3)
+        .by_ability(Ab::FIREBLAST)
+        .assert_in(Interval::data(
+            "f3 receives the other distinct echo (50% ~91 or 25% ~46, not 0)",
+            43..=95,
+        ));
+}

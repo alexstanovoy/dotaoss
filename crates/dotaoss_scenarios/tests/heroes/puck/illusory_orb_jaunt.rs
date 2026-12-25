@@ -206,3 +206,100 @@ fn puck_ethereal_jaunt_root_lock_disjoint_and_orb_persists_after_puck_death() {
             195..=225,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Illusory Orb's 3% periodic DoT pulse skips the initial beat on entry (live act 251 on behind-cast target matching 251 front control; dotaoss 243 impact-only)"]
+fn puck_illusory_orb_first_pulse_fires_on_cast() {
+    // Live Dota 7029: Illusory Orb's 3% periodic DoT pulse triggers immediately on entry, so a
+    // hero clipped behind Puck at cast (with Gleipnir +60 AoE) takes the same 251 damage (impact
+    // + 3% pulse) as the hero standing ahead of Puck.
+    let (mut s, [puck, front, behind]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .level(10)
+            .learn(Ab::ILLUSORY_ORB, 4)
+            .items([ItemId::KAYA, dotaoss_testkit::item("item_gungir")])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(1)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .offset(-265, 0)
+            .level(1)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(puck).talent(TalentSlot::of::<1>());
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(puck)
+        .cast_on(Ab::ILLUSORY_ORB, arena_east(850))
+        .until_cast();
+    s.advance(1.2.s());
+    // Positive control: the enemy in front of Puck takes impact + 3% pulse = 251.
+    s.observe_damage_since(m, front)
+        .by_ability(Ab::ILLUSORY_ORB)
+        .assert_in(Interval::data(
+            "front Lion impact + 3% pulse (251)",
+            249..=253,
+        ));
+    // Behind-cast enemy also receives the immediate 3% pulse (251, not impact-only 243).
+    s.observe_damage_since(m, behind)
+        .by_ability(Ab::ILLUSORY_ORB)
+        .assert_in(Interval::data(
+            "behind Lion clipped at cast also takes impact + 3% pulse (251)",
+            249..=253,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: curved vector-targeted Illusory Orb flies linearly to doubled 3900u distance instead of expiring at max cast range (live act Jaunt at 4.0s pos_dist=0; dotaoss teleports 2527u)"]
+fn puck_curved_illusory_orb_ends_within_max_cast_range() {
+    // Live Dota 7029: a curved vector-targeted Illusory Orb curves and is destroyed once it
+    // exceeds max cast range (~3.0-3.5s), rather than flying linearly for 3900 units (5.2s).
+    // Align the drag endpoint to Dota map origin (9216, 9216) for VScript vector parity.
+    let (mut s, [puck, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .level(10)
+            .learn(Ab::ILLUSORY_ORB, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(1400).passive(),
+    ])
+    .build();
+
+    let start = arena_east(300);
+    let drag = dotaoss_proto::Vec2::from_ints(9216, 9216);
+    // Positive control: at 1.2s the curved orb is still alive and Ethereal Jaunt teleports Puck.
+    s.hero(puck)
+        .cast_vector(Ab::ILLUSORY_ORB, start, drag)
+        .until_cast();
+    s.advance(1.2.s());
+    s.hero(puck).cast(Ab::ETHEREAL_JAUNT);
+    s.advance(200.ms());
+    s.observe(puck).pos.assert_outside(ARENA_WEST, fx(200));
+
+    // Reset and cast the identical curved orb: by 4.0s live's curved orb has exceeded max cast
+    // range and disappeared, so Ethereal Jaunt leaves Puck at origin.
+    s.hero(puck).at(ARENA_WEST).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(puck)
+        .cast_vector(Ab::ILLUSORY_ORB, start, drag)
+        .until_cast();
+    s.advance(4.s());
+    s.hero(puck).try_cast(Ab::ETHEREAL_JAUNT).allow_rejected();
+    s.advance(200.ms());
+    s.observe(puck).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "curved orb expired before 4.0s so Jaunt leaves Puck at origin",
+            fx(0)..=fx(25),
+        ),
+    );
+}

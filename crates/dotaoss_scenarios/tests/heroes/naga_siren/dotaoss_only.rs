@@ -51,3 +51,68 @@ fn rip_tide_shows_the_hits_it_has_counted() {
     s.hero(naga).attack(foe).until_hit();
     assert_eq!([first, counted(&s)], [(1, Some(1)), (2, Some(2))]);
 }
+
+#[test]
+#[ignore = "pv3 RED: Mirror Image's split buff goes by an invented name (live: modifier_naga_siren_mirror_image; dotaoss: modifier_naga_siren_mirror_image_invuln)"]
+fn mirror_image_split_wears_the_name_of_dota() {
+    let (mut s, [naga, _]) = TestServer::arena([
+        Seat::rad(HeroId::NAGA_SIREN)
+            .level(18)
+            .learn(Ab::MIRROR_IMAGE, 4),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .build();
+    s.hero(naga).cast(Ab::MIRROR_IMAGE).until_cast();
+    s.advance(150.ms());
+    assert!(s.view(naga).is_invulnerable());
+    let keys: Vec<_> = s
+        .view(naga)
+        .effects
+        .iter()
+        .filter_map(|row| dotaoss_core::effect_def(row.id))
+        .map(|def| def.key)
+        .filter(|key| key.contains("mirror_image"))
+        .collect();
+    assert_eq!(keys, ["modifier_naga_siren_mirror_image"]);
+}
+
+#[test]
+#[ignore = "pv3 RED: Ensnare and Song of the Siren told reaches ignore rank, Scepter, and Aether Lens (live: Ensnare 500 -> 575 -> 862 -> 1062, Song 900 -> 1400; dotaoss: 500 and 900)"]
+fn ensnare_and_song_told_reaches_include_rank_scepter_and_aether_lens() {
+    let (mut s, [naga, _]) = TestServer::arena([
+        Seat::rad(HeroId::NAGA_SIREN)
+            .level(18)
+            .skills(&[(Ab::ENSNARE, 1), (Ab::SONG_OF_THE_SIREN, 1)]),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    assert_eq!(s.view(naga).ability(Ab::ENSNARE).range, Some(500));
+    assert_eq!(s.view(naga).ability(Ab::SONG_OF_THE_SIREN).range, Some(900));
+
+    s.hero(naga)
+        .learn(Ab::ENSNARE, 4)
+        .learn(Ab::SONG_OF_THE_SIREN, 3);
+    s.advance(100.ms());
+    assert_eq!(s.view(naga).ability(Ab::ENSNARE).range, Some(575));
+    assert_eq!(
+        s.view(naga).ability(Ab::SONG_OF_THE_SIREN).range,
+        Some(1400)
+    );
+
+    s.hero(naga).item("item_ultimate_scepter");
+    s.advance(100.ms());
+    assert_eq!(s.view(naga).ability(Ab::ENSNARE).range, Some(862));
+
+    s.hero(naga).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(s.view(naga).ability(Ab::ENSNARE).range, Some(1062));
+}
+
+#[test]
+#[ignore = "pv3 RED: Eelskin has no effect_stat table for the evasion its tooltip prints (stock: 5% per nearby Naga; dotaoss: None)"]
+fn eelskin_effect_has_the_evasion_row_its_tooltip_prints() {
+    assert!(dotaoss_core::effect_def(Ef::NAGA_EELSKIN).is_some_and(|def| def.stat.is_some()));
+}

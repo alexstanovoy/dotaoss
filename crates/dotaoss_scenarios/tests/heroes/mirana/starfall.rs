@@ -211,3 +211,56 @@ fn mirana_starstorm_kaya_drop_mid_delay_is_dynamic() {
             389..=398,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Starstorm secondary meteor searches 675u at impact instead of hitting a target that blinked out 0.1s after cast: live act 394, dotaoss 219"]
+fn starstorm_secondary_meteor_hits_a_target_that_blinks_away_after_cast() {
+    // Once Starstorm's cast completes, a target that was inside the 675u radius still receives
+    // BOTH the primary meteor (~218) AND the 80% secondary meteor (~175, total ~393) even if it
+    // blinks out to 1200u 0.1s after the cast point.
+    let (mut s, [mirana, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MIRANA).level(10).learn(Ab::STARFALL, 4),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_blink"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: standing still inside 675u takes primary + secondary (~393).
+    let m_ctrl = s.checkpoint();
+    s.hero(mirana).cast(Ab::STARFALL).until_cast();
+    s.advance(1.7.s());
+    s.observe_damage_since(m_ctrl, foe)
+        .by_ability(Ab::STARFALL)
+        .assert_in(Interval::data(
+            "Control: stationary Axe takes primary + secondary (~393)",
+            388..=398,
+        ));
+
+    // Wait past Blink Dagger's 3.0s hero-damage lockout, then cast Starstorm and blink out 0.1s after cast.
+    s.advance(3.2.s());
+    s.hero(mirana).refresh_hero(true, true);
+    s.hero(foe).set_pools(100, 100);
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(mirana).cast(Ab::STARFALL).until_cast();
+    s.advance(100.ms());
+    s.hero(foe)
+        .use_item_on("item_blink", arena_east(1200))
+        .until_cast();
+    s.advance(1.7.s());
+    s.observe(foe)
+        .pos
+        .assert_outside(ARENA_WEST, super::fx(900));
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::STARFALL)
+        .assert_in(Interval::data(
+            "Axe blinking to 1200u 0.1s after cast still takes primary + secondary (~393)",
+            388..=398,
+        ));
+}

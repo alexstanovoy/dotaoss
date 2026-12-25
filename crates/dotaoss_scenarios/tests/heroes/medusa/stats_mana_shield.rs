@@ -2,7 +2,7 @@
 //! (`medusa_mana_shield`, Dota 7.42a build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, TalentSlot};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 
 use super::fx;
 
@@ -193,4 +193,109 @@ fn mana_shield_absorption_level_scaling_unbreakable_and_zero_mana() {
         "L20 Medusa mana after 300 Pure (1203 - 73.5 = ~1130)",
         1127..=1134,
     ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Medusa Manta illusion Mana Shield absorbs damage before the 250% ranged illusion incoming multiplier instead of after it (live act mana=232.41; dotaoss 334)"]
+fn mana_shield_manta_illusion_absorbs_post_illusion_multiplier_damage() {
+    // Live Dota 7029: Manta Style ranged illusions take 250% incoming damage BEFORE Mana Shield
+    // (which absorbs 98% at 50% efficiency = 1.05 dmg/mana at L1).
+    // Point-cast Lina R1 Dragon Slave (65 Magical, aimed at ARENA_WEST):
+    // - Control (real L1 Medusa, 2.1 dmg/mana): 65 * 0.98 / 2.1 = 30.33 mana spent (400 -> ~371)!
+    // - Manta illusion (spawns at 507 - 125 = ~382 mana; 65 * 2.50 = 162.5 -> 162.5 * 0.98 / 1.05
+    //   = 151.67 mana spent -> ~232 mana left on live vs ~334 on dotaoss, which absorbs pre-250%!).
+    let (mut s, [medusa, lina]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA).level(1).item("item_manta"),
+        Seat::dire(HeroId::LINA)
+            .east(400)
+            .level(1)
+            .learn(Ab::DRAGON_SLAVE, 1),
+    ])
+    .passive()
+    .build();
+
+    // Control: real L1 Medusa takes R1 Dragon Slave (65 Magical) -> spends 30.33 mana (400 -> ~371).
+    s.hero(medusa).set_vitals(None, Some(400));
+    s.advance(100.ms());
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, ARENA_WEST)
+        .until_cast();
+    s.advance(600.ms());
+    s.observe(medusa).mana.assert_in(Interval::data(
+        "Real Medusa control: 400 - 30.33 = 369.67 (+ ~1.5 regen -> ~371)",
+        369..=375,
+    ));
+
+    // Refresh both, cast Manta (costs 125 from 507 -> ~382 mana), move real Medusa & illu1 north
+    // out of Dragon Slave's path, place illu0 at ARENA_WEST, and point-cast R1 Dragon Slave!
+    s.hero(medusa).refresh();
+    s.hero(lina).refresh();
+    s.advance(100.ms());
+    s.hero(medusa).use_item("item_manta").until_cast();
+    s.advance(250.ms());
+    let illu0 = s.illusion(medusa, 0);
+    let illu1 = s.illusion(medusa, 1);
+    s.hero(medusa)
+        .at(dotaoss_testkit::arena_offset(900, 0))
+        .hold();
+    s.unit(illu1)
+        .at(dotaoss_testkit::arena_offset(1050, 0))
+        .hold();
+    s.unit(illu0).at(ARENA_WEST).hold();
+    s.advance(150.ms());
+    s.observe(illu0).mana.assert_in(Interval::data(
+        "Manta illusion starting mana after 125 Manta cost (~382)",
+        376..=388,
+    ));
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, ARENA_WEST)
+        .until_cast();
+    s.advance(600.ms());
+    // Live: 382 - 151.67 + ~1.5 regen = ~232 mana left! (dotaoss: ~334 mana left!)
+    s.observe(illu0).mana.assert_in(Interval::data(
+        "Manta illusion after 65 * 2.50 = 162.5 Dragon Slave: 382 - 151.67 = ~232",
+        222..=245,
+    ));
+}
+
+#[test]
+fn mana_shield_absorbs_before_raindrop_pipe_and_aphotic_shield() {
+    // Live Dota 7029: Mana Shield absorbs 98% of incoming 400 Magical damage (186.67 mana spent at L1)
+    // BEFORE Infused Raindrops (charges stay 6), Pipe Barrier (remains intact), and Aphotic Shield (remains intact)!
+    let (mut s, [medusa, aba, lina]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(1)
+            .item("item_infused_raindrop")
+            .item("item_pipe"),
+        Seat::rad(HeroId::ABADDON)
+            .offset(0, 150)
+            .level(7)
+            .learn(Ab::APHOTIC_SHIELD, 4),
+        Seat::dire(HeroId::LINA).east(400).item("item_dagon"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(medusa).use_item("item_pipe").until_cast();
+    s.hero(aba)
+        .cast_on(Ab::APHOTIC_SHIELD, medusa)
+        .until_effect(medusa, dotaoss_proto::EffectId::APHOTIC_SHIELD);
+    s.hero(medusa).set_vitals(None, Some(380));
+    s.advance(100.ms());
+
+    s.hero(lina).use_item_on("item_dagon", medusa).until_cast();
+    s.advance(100.ms());
+
+    // 400 * 0.98 / 2.1 = 186.67 mana spent -> 380 - 186.67 = ~193 mana left!
+    s.observe(medusa).mana.assert_in(Interval::data(
+        "Mana Shield soaked 98% of 400 Dagon before Raindrop/Pipe/Aphotic (380 - 186.7 = ~193)",
+        190..=198,
+    ));
+    s.observe(medusa)
+        .item("item_infused_raindrop")
+        .charges
+        .assert_eq(6);
+    s.observe(medusa)
+        .has_effect(dotaoss_proto::EffectId::APHOTIC_SHIELD)
+        .assert_true();
 }

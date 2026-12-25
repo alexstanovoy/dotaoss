@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, ItemId, TalentSlot, Team};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, arena_east};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, rm_passive_vs_pudge};
 
@@ -160,4 +160,58 @@ fn tame_the_beasts_whip_lands_a_fifth_of_a_second_after_the_channel() {
     s.observe(pudge)
         .has_effect(Ef::RINGMASTER_WHIP_FEAR)
         .assert_true();
+}
+
+#[test]
+fn tame_the_beasts_l15l_debuff_immunity_takes_magic_damage_at_50_pct_mr() {
+    // Live Dota 7029: Ringmaster's L15L talent grants Debuff Immunity + 50% magic resistance
+    // while channeling Tame the Beasts — NOT 100% magic immunity!
+    // L25 Ringmaster (~38.9% base MR -> ~69.4% MR with +50% multiplicative MR):
+    //   - Control (not channeling): Dagon 5 (800 Magical) deals ~489 damage.
+    //   - Channeling with L15L: Dagon 5 deals ~245 damage (800 * 0.3056), NOT 0!
+    let (mut s, [rm, lion]) = TestServer::arena([
+        Seat::rad(HeroId::RINGMASTER)
+            .level(25)
+            .learn(Ab::TAME_THE_BEASTS, 4)
+            .talent(TalentSlot::of::<2>())
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .level(10)
+            .item(ItemId::DAGON_5)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: idle Ringmaster takes ~489 Magical damage from Dagon 5.
+    let m_ctrl = s.checkpoint();
+    s.hero(lion).use_item_on(ItemId::DAGON_5, rm).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m_ctrl, rm)
+        .by_item(ItemId::DAGON_5)
+        .assert_in(Interval::data(
+            "Control: idle L25 Ringmaster Dagon 5 damage (~489)",
+            480..=505,
+        ));
+
+    // Channeling Tame the Beasts with L15L: debuff immune AND takes ~245 Magical damage (50% MR).
+    s.hero(rm).refresh_hero(true, true);
+    s.hero(lion).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(rm)
+        .cast_on(Ab::TAME_THE_BEASTS, arena_east(400))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(rm).debuff_immune.assert_true();
+    let m_chan = s.checkpoint();
+    s.hero(lion).use_item_on(ItemId::DAGON_5, rm).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m_chan, rm)
+        .by_item(ItemId::DAGON_5)
+        .assert_in(Interval::data(
+            "L15L channeling Ringmaster takes Dagon 5 at +50% MR (~245, not 0)",
+            235..=255,
+        ));
 }

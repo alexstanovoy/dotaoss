@@ -397,3 +397,69 @@ fn naga_siren_rip_tide_rank_sweep_l10l_armor_dispel_kaya_bkb_break_gleipnir_and_
             59..=62,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: killing Naga Siren while Ensnare is in flight deletes the projectile (live: net still lands and roots foe; dotaoss: net deleted, rooted=false)"]
+fn in_flight_ensnare_still_roots_target_when_naga_dies() {
+    let (mut s, [naga, ctrl, victim]) = TestServer::arena([
+        Seat::rad(HeroId::NAGA_SIREN)
+            .level(10)
+            .skills(&[(Ab::ENSNARE, 4)]),
+        Seat::dire(HeroId::AXE)
+            .east(500)
+            .level(10)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .offset(500, 200)
+            .level(10)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: a living Naga's Ensnare at 500u lands and roots.
+    s.hero(naga).cast_on(Ab::ENSNARE, ctrl).until_cast();
+    s.advance(500.ms());
+    s.observe(ctrl).rooted.assert_true();
+
+    // Launch Ensnare at victim, then kill Naga while net is mid-flight (~1500 u/s -> 0.33s flight).
+    s.hero(naga).refresh_hero(true, true);
+    s.hero(naga).cast_on(Ab::ENSNARE, victim).until_cast();
+    s.advance(60.ms());
+    s.observe(victim).rooted.assert_false();
+    s.hero(ctrl)
+        .hit(naga, 5000, dotaoss_proto::DamageKind::Pure);
+    s.advance(500.ms());
+
+    s.observe(naga).alive.assert_false();
+    s.observe(victim).rooted.assert_true();
+}
+
+#[test]
+fn reel_in_pulls_song_sleeping_ensnared_enemy_without_breaking_channel() {
+    let (mut s, [naga, cm]) = TestServer::arena([
+        Seat::rad(HeroId::NAGA_SIREN)
+            .level(18)
+            .skills(&[(Ab::ENSNARE, 4), (Ab::SONG_OF_THE_SIREN, 3)]),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .east(450)
+            .level(10)
+            .skills(&[(Ab::FREEZING_FIELD, 1)]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(naga).cast_on(Ab::ENSNARE, cm).until_cast();
+    s.advance(500.ms());
+    s.observe(cm).rooted.assert_true();
+
+    // Song sleeps Ensnared CM, and Reel In still pulls her toward Naga.
+    s.hero(naga).cast(Ab::SONG_OF_THE_SIREN).until_cast();
+    s.advance(300.ms());
+    s.observe(cm).invulnerable.assert_true();
+    s.hero(naga).cast(Ab::REEL_IN).until_cast();
+    s.advance(800.ms());
+    s.observe(cm).pos.assert_outside(arena_east(450), fx(120));
+}

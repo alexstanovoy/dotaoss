@@ -275,3 +275,69 @@ fn magnataur_l10r_mana_regen_talent_increases_mana_recovery() {
         445..=449,
     ));
 }
+
+#[test]
+fn solid_core_does_not_halve_self_or_ally_force_staff() {
+    // Solid Core halves enemy Force Staff pushes on Magnus (300u), but self-cast and ally-cast
+    // Force Staff push him the full 600u.
+    let (mut s, [magnus, ally, enemy]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR)
+            .level(10)
+            .item("item_force_staff"),
+        Seat::rad(HeroId::LION)
+            .offset(0, 200)
+            .item("item_force_staff"),
+        Seat::dire(HeroId::LION)
+            .offset(0, -200)
+            .item("item_force_staff"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    // Face Magnus east via a tiny step east before testing Force Staff pushes.
+    s.hero(magnus).move_to(arena_east(400));
+    s.advance(100.ms());
+    s.hero(magnus).at(arena_east(0)).hold();
+    s.advance(100.ms());
+
+    // Control: enemy Force Staff push is halved by Solid Core (300u east).
+    s.hero(enemy)
+        .use_item_on("item_force_staff", magnus)
+        .until_cast();
+    s.advance(800.ms());
+    s.observe(magnus).pos.assert_within(
+        arena_east(300),
+        Interval::data(
+            "Control: enemy Force Staff halved to 300u east",
+            fx(0)..=fx(20),
+        ),
+    );
+
+    // Self-cast Force Staff pushes Magnus the full 600u (300 -> 900 east).
+    s.hero(magnus)
+        .use_item_on("item_force_staff", magnus)
+        .until_cast();
+    s.advance(800.ms());
+    s.observe(magnus).pos.assert_within(
+        arena_east(900),
+        Interval::data(
+            "Self-cast Force Staff pushes full 600u east (300 -> 900)",
+            fx(0)..=fx(20),
+        ),
+    );
+
+    // Ally-cast Force Staff also pushes Magnus the full 600u (0 -> 600 east).
+    s.hero(magnus).at(arena_east(0)).hold();
+    s.advance(100.ms());
+    s.hero(ally)
+        .use_item_on("item_force_staff", magnus)
+        .until_cast();
+    s.advance(800.ms());
+    s.observe(magnus).pos.assert_within(
+        arena_east(600),
+        Interval::data(
+            "Ally-cast Force Staff pushes full 600u east (0 -> 600)",
+            fx(0)..=fx(20),
+        ),
+    );
+}

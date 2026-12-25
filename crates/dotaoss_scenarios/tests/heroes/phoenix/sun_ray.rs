@@ -248,3 +248,158 @@ fn sun_ray_bkb_undispellable_interrupts_and_kaya_drop() {
         .by_ability(Ab::SUN_RAY)
         .assert_in(Interval::data("Sun Ray vs BKB 1.05s (~72..88)", 58..=98));
 }
+
+/// Sun Ray beam width (130u) includes the victim's 24u collision hull (154u total reach), hitting
+/// an enemy hero standing 145u laterally off the beam centerline on live Dota 7029 (`146` damage),
+/// whereas `dotaoss` tests center-to-segment `<= 130` without victim hull (`0` damage).
+#[test]
+#[ignore = "pv3 RED: Sun Ray beam width omits victim collision hull (130u vs 130u+24u): enemy at 145u lateral offset takes live 146, dotaoss 0"]
+fn sun_ray_beam_width_includes_victim_hull() {
+    let (mut s, [phoenix, inside_foe, hull_foe, outside_foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(15)
+            .learn(Ab::SUN_RAY, 4)
+            .item(ItemId::KAYA)
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .offset(500, -100) // 100u lateral (< 130u bare beam radius): control inside
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .offset(500, 145) // 145u lateral (> 130u beam radius, < 130+24=154u): subject
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .offset(500, 200) // 200u lateral (> 154u): control outside
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(phoenix)
+        .cast_on(Ab::SUN_RAY, arena_east(600))
+        .until_effect(phoenix, Ef::SUN_RAY);
+    s.advance(850.ms());
+    s.hero(phoenix).cast(Ab::SUN_RAY_STOP);
+    s.advance(100.ms());
+
+    // Controls: 100u lateral hero is hit (~146), 200u lateral hero is missed (0) in both engines.
+    s.observe_damage_since(m, inside_foe)
+        .by_ability(Ab::SUN_RAY)
+        .assert_in(Interval::data(
+            "Control: 100u lateral inside bare 130u beam (142..150)",
+            142..=150,
+        ));
+    s.observe_damage_since(m, outside_foe)
+        .by_ability(Ab::SUN_RAY)
+        .assert_eq(0);
+
+    // Subject: 145u lateral hero is hit by beam+hull on live Dota 7029 (146), missed in dotaoss (0).
+    s.observe_damage_since(m, hull_foe)
+        .by_ability(Ab::SUN_RAY)
+        .assert_in(Interval::data(
+            "Subject: 145u lateral hit via 130u beam + 24u hero hull (142..150)",
+            142..=150,
+        ));
+}
+
+/// Sun Ray beam length scales with Aether Lens (+200u -> hits enemy at 1300u), and Fear (Savage
+/// Roar) interrupts Sun Ray.
+#[test]
+fn sun_ray_aether_lens_length_and_fear_interrupt() {
+    let (mut s, [phoenix, far_foe, ld]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(15)
+            .learn(Ab::SUN_RAY, 4)
+            .item(ItemId::AETHER_LENS)
+            .item(ItemId::KAYA)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(1300) // > 1200 base length, < 1400 with Aether Lens
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive(),
+        Seat::dire(HeroId::LONE_DRUID)
+            .offset(0, 200)
+            .level(7)
+            .learn(Ab::LONE_DRUID_SAVAGE_ROAR, 4)
+            .passive(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // 1. Aether Lens extends Sun Ray beam to 1400u, hitting enemy at 1300u for 150 dmg.
+    let m1 = s.checkpoint();
+    s.hero(phoenix)
+        .cast_on(Ab::SUN_RAY, arena_east(600))
+        .until_effect(phoenix, Ef::SUN_RAY);
+    s.advance(850.ms());
+    s.hero(phoenix).cast(Ab::SUN_RAY_STOP);
+    s.advance(100.ms());
+    s.observe_damage_since(m1, far_foe)
+        .by_ability(Ab::SUN_RAY)
+        .assert_eq(150);
+
+    // 2. Savage Roar (Fear) cancels active Sun Ray.
+    s.hero(phoenix).refresh_hero(true, true);
+    s.hero(phoenix)
+        .cast_on(Ab::SUN_RAY, arena_east(600))
+        .until_effect(phoenix, Ef::SUN_RAY);
+    s.advance(200.ms());
+    s.hero(ld).cast(Ab::LONE_DRUID_SAVAGE_ROAR).until_cast();
+    s.advance(200.ms());
+    s.observe(phoenix).has_effect(Ef::SUN_RAY).assert_false();
+}
+
+/// Sun Ray slow turn rate (cannot sweep 90 deg in 1.5s) and casting Sun Ray mid-Icarus Dive does
+/// not cancel the dive.
+#[test]
+fn sun_ray_turn_rate_and_cast_during_icarus_dive() {
+    let (mut s, [phoenix, north_foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(15)
+            .skills(&[(Ab::ICARUS_DIVE, 4), (Ab::SUN_RAY, 4)])
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .offset(0, 500) // 90 deg north of initial east aim
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // Cast Sun Ray east, steer north for 1.5s: 25 deg/s only turns ~37.5 deg -> 0 damage at 90 deg.
+    let m_turn = s.checkpoint();
+    s.hero(phoenix)
+        .cast_on(Ab::SUN_RAY, arena_east(600))
+        .until_effect(phoenix, Ef::SUN_RAY);
+    s.hero(phoenix).move_to(arena_offset(0, 600));
+    s.advance(1.5.s());
+    s.hero(phoenix).cast(Ab::SUN_RAY_STOP);
+    s.advance(100.ms());
+    s.observe_damage_since(m_turn, north_foe)
+        .by_ability(Ab::SUN_RAY)
+        .assert_eq(0);
+
+    // Ordering Sun Ray mid-Icarus Dive leaves Icarus Dive active and does not start Sun Ray.
+    s.hero(phoenix)
+        .at(ARENA_WEST)
+        .hold()
+        .refresh_hero(true, true);
+    s.hero(phoenix)
+        .cast_on(Ab::ICARUS_DIVE, arena_east(600))
+        .until_effect(phoenix, Ef::ICARUS_DIVE);
+    s.advance(250.ms());
+    s.hero(phoenix)
+        .try_cast_on(Ab::SUN_RAY, arena_east(600))
+        .allow_rejected();
+    s.advance(250.ms());
+    s.observe(phoenix).has_effect(Ef::ICARUS_DIVE).assert_true();
+    s.observe(phoenix).has_effect(Ef::SUN_RAY).assert_false();
+}

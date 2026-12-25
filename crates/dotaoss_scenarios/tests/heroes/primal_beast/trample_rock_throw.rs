@@ -427,3 +427,63 @@ fn primal_beast_trample_stomps_with_his_average_attack_damage() {
         .by_ability(Ab::TRAMPLE)
         .assert_eq(71);
 }
+
+#[test]
+#[ignore = "pv3 RED: Rock Throw evaluates Primal Beast's Strength dynamically on impact in live Dota 7029 (3x Reaver kept=402, backpacked mid-flight=339), whereas dotaoss snapshots Strength at cast time (SOFT backpacked=402)"]
+fn primal_beast_rock_throw_reads_strength_dynamically_on_impact() {
+    // Rock Throw (Shard): Physical damage = 300 + 100% of Primal Beast's Strength.
+    // Level 18 PB (base STR 99 -> with 3x Reaver = 174 STR) throws rock at 1500u (~1.5s flight)
+    // vs Axe L1 (2.75 armor -> 0.8584 phys mult):
+    //   - Control (3x Reaver kept): (300 + 174) * 0.8584 = 406.9 (~404..412).
+    //   - Backpacking 3x Reaver mid-flight (-75 STR -> 99 STR):
+    //     live Dota 7029 reads STR dynamically on impact -> (300 + 99) * 0.8584 = 342.5 (~339..347);
+    //     dotaoss snapshots STR at cast time -> 407!
+    let (mut s, [pb, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST)
+            .level(18)
+            .shard()
+            .items(["item_reaver", "item_reaver", "item_reaver"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(1500)
+            .items(["item_heart", "item_heart"])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: 3x Reaver kept -> ~407 damage.
+    let m_ctrl = s.checkpoint();
+    s.hero(pb)
+        .cast_on(Ab::ROCK_THROW, arena_east(1500))
+        .until_cast();
+    s.advance(2.2.s());
+    s.observe_damage_since(m_ctrl, foe)
+        .by_ability(Ab::ROCK_THROW)
+        .assert_in(Interval::data(
+            "Rock Throw with 3x Reaver kept: (300 + 174) * 0.8584 = 407",
+            401..=415,
+        ));
+
+    // Repeat and backpack all 3 Reavers 100ms after cast while the rock is mid-flight!
+    s.hero(pb).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_bp = s.checkpoint();
+    s.hero(pb)
+        .cast_on(Ab::ROCK_THROW, arena_east(1500))
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(pb)
+        .backpack("item_reaver", 0)
+        .backpack("item_reaver", 1)
+        .backpack("item_reaver", 2);
+    s.advance(2.1.s());
+    s.observe_damage_since(m_bp, foe)
+        .by_ability(Ab::ROCK_THROW)
+        .assert_in(Interval::data(
+            "Rock Throw with 3x Reaver backpacked mid-flight reads STR on impact: (300 + 99) * 0.8584 = 342.5",
+            337..=350,
+        ));
+}

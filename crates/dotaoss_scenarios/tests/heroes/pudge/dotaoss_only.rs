@@ -31,3 +31,27 @@ fn hooked_unit_shows_the_row_of_meat_hook() {
         .collect();
     assert_eq!(rows, [(Some("modifier_pudge_meat_hook"), None)]);
 }
+
+#[test]
+#[ignore = "pv3 RED: Dismember lays an extra generic modifier_stunned row alongside modifier_pudge_dismember: live Dota 7029 shows only [\"modifier_pudge_dismember\"], Rust shows both"]
+fn dismembered_unit_shows_only_modifier_pudge_dismember() {
+    let (mut s, [pudge, foe]) = arena_of([
+        Seat::rad(Hero::PUDGE)
+            .level(6)
+            .learn(Ab::DISMEMBER, 1)
+            .held()
+            .no_auto_attack(),
+        dire(Hero::AXE, 150)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+    ]);
+    s.hero(pudge).cast_on(Ab::DISMEMBER, foe).until_cast();
+    s.advance(100.ms());
+    // Control: the victim is stunned and wears modifier_pudge_dismember.
+    assert!(s.view(foe).has_effect(Ef::DISMEMBERED));
+    assert!(
+        !s.view(foe).has_effect(Ef::STUNNED),
+        "Dismember must not add a duplicate modifier_stunned row"
+    );
+}

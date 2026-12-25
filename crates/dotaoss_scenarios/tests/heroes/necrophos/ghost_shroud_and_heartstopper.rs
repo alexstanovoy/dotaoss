@@ -382,3 +382,137 @@ fn necrophos_heartstopper_l20l_does_not_reduce_burst_healing() {
         696..=697,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Heartstopper Aura expires after 2 ticks (67 ms) instead of 0.5 s aura linger (live: true at +200 ms; dotaoss: false)"]
+fn heartstopper_aura_lingers_half_second_after_leaving_range() {
+    // Live Dota 7029: `modifier_necrolyte_heartstopper_aura_effect` has 0.50 s aura linger
+    // (still present at +200 ms after leaving 700 u, gone by +700 ms).
+    let (mut s, [_necro, foe]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(7)
+            .skills(&[(Ab::HEARTSTOPPER_AURA, 4)]),
+        Seat::dire(HeroId::SVEN).east(300).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    // Control 1: active inside 700 u.
+    s.observe(foe)
+        .has_effect(Ef::NECROPHOS_HEARTSTOPPER_AURA)
+        .assert_true();
+
+    // Relocate outside 700 u (1500 u): still present at +200 ms during 0.5 s aura linger!
+    s.hero(foe).at(arena_east(1500)).hold();
+    s.advance(200.ms());
+    s.observe(foe)
+        .has_effect(Ef::NECROPHOS_HEARTSTOPPER_AURA)
+        .assert_true();
+
+    // Control 2: expired by +700 ms total.
+    s.advance(500.ms());
+    s.observe(foe)
+        .has_effect(Ef::NECROPHOS_HEARTSTOPPER_AURA)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Ghost Shroud does not amplify instant mana restoration from Arcane Boots (live: 389; dotaoss: 276)"]
+fn ghost_shroud_amplifies_arcane_boots_mana_restoration() {
+    // Live Dota 7029: R4 Ghost Shroud (+75% restoration amp) amplifies Arcane Boots
+    // (+150 -> +262.5 mana: 125 -> 387.5).
+    let (mut s, [necro, _]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(10)
+            .skills(&[(Ab::GHOST_SHROUD, 4)])
+            .item("item_arcane_boots"),
+        Seat::dire(HeroId::SVEN).east(900),
+    ])
+    .passive()
+    .build();
+
+    // Control: Arcane Boots without Ghost Shroud restores +150 mana (200 -> ~350).
+    s.set_mana(necro, 200);
+    s.hero(necro).use_item("item_arcane_boots").until_cast();
+    s.advance(100.ms());
+    s.observe(necro).mana.assert_in(Interval::data(
+        "Control: bare Arcane Boots +150 mana from 200",
+        349..=352,
+    ));
+
+    // Under R4 Ghost Shroud (+75%): Arcane Boots restores 150 * 1.75 = 262.5 mana!
+    s.hero(necro).refresh_hero(true, true);
+    s.set_mana(necro, 200);
+    s.hero(necro).cast(Ab::GHOST_SHROUD).until_cast();
+    s.advance(100.ms());
+    // 200 - 75 Ghost Shroud cost = 125; + 262.5 = 387.5!
+    s.hero(necro).use_item("item_arcane_boots").until_cast();
+    s.advance(100.ms());
+    s.observe(necro).mana.assert_in(Interval::data(
+        "Ghost Shroud R4 (+75%) amplifies Arcane Boots (125 + 262.5 = 387.5)",
+        386..=390,
+    ));
+}
+
+#[test]
+fn ghost_shroud_persists_when_necrophos_activates_black_king_bar() {
+    // Live Dota 7029: activating Black King Bar while in Ghost Shroud does NOT dispel Ghost Shroud.
+    let (mut s, [necro, _]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(10)
+            .skills(&[(Ab::GHOST_SHROUD, 4)])
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::SVEN).east(900),
+    ])
+    .passive()
+    .build();
+
+    s.hero(necro).cast(Ab::GHOST_SHROUD).until_cast();
+    s.advance(100.ms());
+    s.observe(necro)
+        .has_effect(Ef::NECROPHOS_GHOST_SHROUD)
+        .assert_true();
+
+    s.hero(necro).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.observe(necro).debuff_immune.assert_true();
+    s.observe(necro)
+        .has_effect(Ef::NECROPHOS_GHOST_SHROUD)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: R4 Heartstopper Aura under-deals damage over 6.0 s due to pre-rounded tick damage and unrounded HP removal (live: 1474 HP; dotaoss: 1501 HP)"]
+fn heartstopper_aura_r4_decay_over_6s_matches_live() {
+    // Live Dota 7029: R4 Heartstopper (2.3%/s) on 1630 max-HP Sven (27% MR -> 0.73x, ~4.0 HP/s
+    // regen) ticks every 0.2 s for ceil(1630 * 0.023 * 0.2 * 0.73) = 6 HP/tick (180 dmg over 6.0 s,
+    // net -156 HP: 1630 -> ~1474).
+    // In dotaoss, `heartstopper_tick_damage` pre-rounds 7.498 -> 7 and skips per-tick integer
+    // rounding on HP removal (30 * 5.11 = 153.3 dmg -> ~1501 HP, 27 HP short!).
+    let (mut s, [necro, foe, edge_foe]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(20)
+            .skills(&[(Ab::HEARTSTOPPER_AURA, 4)]),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(300)
+            .item(ItemId::VITALITY_BOOSTER)
+            .item(ItemId::VITALITY_BOOSTER)
+            .item(ItemId::VITALITY_BOOSTER)
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::SVEN).level(1).east(730),
+    ])
+    .passive()
+    .build();
+
+    s.set_hp(foe, 1630);
+    s.advance(6.0.s());
+    // Control: outside 700 u radius, edge_foe takes 0 decay.
+    s.observe(edge_foe).hp.assert_eq(680);
+    // Target property: 6.0 s of R4 Heartstopper on 1630 HP Sven leaves ~1474 HP (dotaoss ~1501).
+    s.observe(foe).hp.assert_in(Interval::data(
+        "R4 Heartstopper 6.0 s decay on 1630 HP Sven (1630 - 180 + 24 -> ~1474)",
+        1468..=1482,
+    ));
+    let _ = necro;
+}

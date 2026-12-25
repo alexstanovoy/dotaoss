@@ -337,3 +337,47 @@ fn primal_beast_onslaught_throws_its_victim_for_a_third_of_a_second() {
         Interval::data("7 frames of 20.4 units, one more or less", fx(0)..=fx(21)),
     );
 }
+
+#[test]
+fn primal_beast_onslaught_walking_ally_finishes_knockback_and_casts_spell() {
+    // When Onslaught rushes past a friendly hero who is walking away along the knockback vector,
+    // live Dota 7029 ends the ally's knockback cleanly (~0.33s) and lets the ally cast Storm Bolt.
+    // Control: an enemy hit by the same rush is stunned and damaged.
+    let (mut s, [pb, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST)
+            .level(10)
+            .learn(Ab::ONSLAUGHT, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .east(350)
+            .level(7)
+            .learn(Ab::STORM_BOLT, 1)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(750)
+            .item("item_heart")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(pb)
+        .cast_on(Ab::ONSLAUGHT, arena_east(1200))
+        .until_effect(pb, Ef::ONSLAUGHT_RUSH);
+    // Order the ally to walk further east (away from Primal Beast) as Onslaught passes through!
+    s.hero(ally).move_to(arena_east(950));
+    s.advance(1.2.s());
+    // Control: enemy hit by Onslaught was stunned.
+    s.observe(foe).stunned.assert_true();
+    // Ally finished knockback long ago and can now cast Storm Bolt on the enemy!
+    s.hero(ally).cast_on(Ab::STORM_BOLT, foe).until_cast();
+    s.observe(ally)
+        .ability(Ab::STORM_BOLT)
+        .cooldown
+        .assert_in(Interval::data(
+            "Ally Sven casts Storm Bolt (21s CD)",
+            19.0.s()..=21.5.s(),
+        ));
+}

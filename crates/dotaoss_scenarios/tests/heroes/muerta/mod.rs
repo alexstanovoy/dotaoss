@@ -1278,7 +1278,185 @@ fn muerta_gunslinger_toggle_mid_tp_scroll_keeps_the_channel() {
     s.observe(muerta).pos.assert_outside(ARENA_WEST, fx(500));
 }
 
+mod dotaoss_only;
 mod legacy_non_vscript;
+
+/// Live Dota 7029: Pierce the Veil converts Muerta's physical lifesteal (Morbid Mask) for her
+/// magical attacks ONLY, NEVER granting spell lifesteal to spells such as Dagon 5 (`0` heal live).
+/// Control: during the same Pierce the Veil window, Muerta's magical auto-attack with Morbid Mask
+/// DOES lifesteal (`> 20` HP).
+#[test]
+#[ignore = "pv3 RED: Pierce the Veil converts Morbid Mask into generic SpellLifestealPct, healing from Dagon 5 (live: hp_delta=1; dotaoss: 104)"]
+fn muerta_pierce_the_veil_morbid_mask_does_not_spell_lifesteal_from_dagon() {
+    let (mut s, [muerta, foe]) = duel(
+        me().level(20)
+            .learn(Ab::PIERCE_THE_VEIL, 3)
+            .item(Item::MORBID_MASK)
+            .item(Item::DAGON_5),
+        lina_at(450).items([Item::HEART; 4]),
+    );
+
+    s.hero(muerta)
+        .cast(Ab::PIERCE_THE_VEIL)
+        .until_effect(muerta, Ef::PIERCE_THE_VEIL);
+    s.advance(0.45.s());
+
+    // Control: magical auto-attack lifesteals via Morbid Mask (~30..65 HP).
+    s.set_hp(muerta, 500);
+    let hp_atk = s.observe(muerta).hp;
+    land_one_attack(&mut s, muerta, foe);
+    (s.observe(muerta).hp - hp_atk).assert_in(Interval::data(
+        "Control: Pierce the Veil attack lifesteals with Morbid Mask",
+        25..=75,
+    ));
+
+    // Subject: Dagon 5 (800 raw Magical -> ~572 dmg on Lina) heals 0 HP on live 7029 (+ at most 1 HP regen).
+    s.set_hp(muerta, 500);
+    let hp_dag = s.observe(muerta).hp;
+    let m_dag = s.checkpoint();
+    s.hero(muerta).use_item_on(Item::DAGON_5, foe).until_cast();
+    s.advance(0.1.s());
+    s.observe_damage_since(m_dag, foe).assert_in(Interval::data(
+        "Control: Dagon 5 dealt ~572 Magical damage",
+        550..=610,
+    ));
+    (s.observe(muerta).hp - hp_dag).assert_in(Interval::data(
+        "Morbid Mask grants 0 spell lifesteal to Dagon 5 during Pierce the Veil",
+        0..=3,
+    ));
+}
+
+/// Live Dota 7029: Muerta's Manta illusions inherit the passive ability to attack Ethereal units
+/// (Ghost Scepter) once Pierce the Veil is learned (dealing Magical damage).
+/// Control: real L6 Muerta attacks Ghost Sceptered Lina cleanly in both engines.
+#[test]
+#[ignore = "pv3 RED: Muerta Manta illusions cannot attack Ethereal targets even with Pierce the Veil learned (live: damage_taken=48; dotaoss: 0)"]
+fn muerta_manta_illusion_can_attack_ethereal_targets_with_pierce_the_veil_learned() {
+    let (mut s, [muerta, foe]) = duel(
+        me().level(12)
+            .learn(Ab::PIERCE_THE_VEIL, 2)
+            .item(Item::MANTA),
+        lina_at(350)
+            .item(Item::GHOST_SCEPTER)
+            .items([Item::HEART; 2]),
+    );
+
+    // Control: real Muerta hits Ghost Sceptered Lina for Magical damage.
+    s.hero(foe).use_item(Item::GHOST_SCEPTER).until_cast();
+    s.observe(foe).ethereal.assert_true();
+    let m_real = s.checkpoint();
+    land_one_attack(&mut s, muerta, foe);
+    s.observe_damage_since(m_real, foe)
+        .assert_in(Interval::data(
+            "Control: real Muerta hits Ghost Sceptered Lina",
+            70..=120,
+        ));
+
+    // Subject: Manta illusion attacks Ghost Sceptered Lina and deals Magical damage (~25..40).
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(muerta).use_item(Item::MANTA).until_cast();
+    s.advance(0.25.s());
+    let ill = s.illusion(muerta, 0);
+    let ill1 = s.illusion(muerta, 1);
+    s.hero(muerta).destroy(ill1);
+    s.unit(ill).at(arena_east(50)).hold();
+    s.advance(0.1.s());
+    s.hero(foe).use_item(Item::GHOST_SCEPTER).until_cast();
+    s.observe(foe).ethereal.assert_true();
+    let m_ill = s.checkpoint();
+    s.unit(ill).attack(foe);
+    s.advance(1.2.s());
+    s.unit(ill).hold();
+    s.observe_damage_since(m_ill, foe).assert_in(Interval::data(
+        "Manta illusion attacks Ghost Sceptered Lina for Magical damage (~36..52)",
+        30..=60,
+    ));
+}
+
+/// Live Dota 7029: Tree-targeted Dead Shot fires a 2000 u/s projectile to the tree before
+/// felling it and launching the ricochet (at 800u, ~0.40s travel time + 0.15s cast point).
+/// Control: unit-targeted Dead Shot at 800u has not hit at +0.15s after cast and hits by +0.60s.
+#[test]
+#[ignore = "pv3 RED: Tree-targeted Dead Shot fells the tree and launches the ricochet instantaneously instead of flying a 2000 u/s projectile first (live: damage=0, fear=false at +120ms; dotaoss: damage=233, fear=true)"]
+fn muerta_dead_shot_tree_target_has_projectile_flight_time() {
+    // Align tree + `back` along the vector from ARENA_WEST toward Dota origin `(0, 0)` so
+    // both engines ricochet along the same ray without vector-targeting ambiguity.
+    let tree_spot = arena_offset(-340, 355);
+    let back_spot = arena_offset(-430, 450);
+    let (mut s, [muerta, back]) = duel(
+        me().level(12).learn(Ab::DEAD_SHOT, 4),
+        Seat::dire(Hero::LINA)
+            .at(back_spot)
+            .level(1)
+            .items([Item::HEART; 2]),
+    );
+
+    s.plant_tree(muerta, tree_spot);
+    s.advance(100.ms());
+    let m_tree = s.checkpoint();
+    s.hero(muerta)
+        .cast_on(Ab::DEAD_SHOT, tree_spot)
+        .until_cast();
+    s.advance(120.ms());
+    // At +120ms after cast, 2000 u/s projectile has travelled 240u < 491u -> `back` is NOT hit yet!
+    s.observe_damage_since(m_tree, back).assert_eq(0);
+    s.observe(back)
+        .has_effect(Ef::DEAD_SHOT_FEAR)
+        .assert_false();
+    // By +800ms after cast, projectile hit the tree and ricocheted onto `back` (~232 dmg + Fear).
+    s.advance(680.ms());
+    s.observe_damage_since(m_tree, back)
+        .assert_in(Interval::data(
+            "Tree Dead Shot ricochet hits `back` after flight (~232)",
+            228..=238,
+        ));
+    s.observe(back).has_effect(Ef::DEAD_SHOT_FEAR).assert_true();
+
+    // Control: unit-targeted Dead Shot at `tree_spot` (491u) is also still in flight at +120ms.
+    s.hero(muerta).refresh_hero(true, true);
+    s.hero(back).at(tree_spot).hold().refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_unit = s.checkpoint();
+    s.hero(muerta).cast_on(Ab::DEAD_SHOT, back).until_cast();
+    s.advance(120.ms());
+    s.observe_damage_since(m_unit, back).assert_eq(0);
+    s.advance(480.ms());
+    s.observe_damage_since(m_unit, back)
+        .assert_in(Interval::data(
+            "Control: unit Dead Shot lands at 491u by +0.60s (~232)",
+            228..=238,
+        ));
+}
+
+/// Live Dota 7029: Gunslinger toggle (`IGNORE_SILENCE | IGNORE_INVISIBLE`) can be toggled while
+/// Silenced and toggled while Shadow Blade invisible without breaking invisibility.
+#[test]
+fn muerta_gunslinger_toggles_while_silenced_and_keeps_shadow_blade_invis() {
+    let (mut s, [muerta, foe]) = duel(
+        me().level(10)
+            .learn(Ab::GUNSLINGER, 4)
+            .item(Item::SHADOW_BLADE),
+        lina_at(350).item("item_orchid"),
+    );
+
+    // 1. Toggle OFF while Silenced.
+    s.observe(muerta).ability(Ab::GUNSLINGER).on.assert_true();
+    s.hero(foe).use_item_on("item_orchid", muerta).until_cast();
+    s.observe(muerta).silenced.assert_true();
+    s.hero(muerta).cast(Ab::GUNSLINGER);
+    s.advance(150.ms());
+    s.observe(muerta).ability(Ab::GUNSLINGER).on.assert_false();
+    s.dispel(muerta, false, false);
+
+    // 2. Toggle ON while Shadow Blade invisible without breaking invisibility.
+    s.hero(muerta).use_item(Item::SHADOW_BLADE).until_cast();
+    s.advance(450.ms());
+    s.observe(muerta).invisible.assert_true();
+    s.hero(muerta).cast(Ab::GUNSLINGER);
+    s.advance(150.ms());
+    s.observe(muerta).ability(Ab::GUNSLINGER).on.assert_true();
+    s.observe(muerta).invisible.assert_true();
+}
 
 /// Live Dota 7029: a shot of Pierce the Veil takes the spell amplification Muerta has as it lands,
 /// not the one she had as she fired: one picked up or dropped in flight counts or does not.

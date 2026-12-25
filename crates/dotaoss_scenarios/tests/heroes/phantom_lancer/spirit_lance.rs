@@ -299,3 +299,56 @@ fn pl_spirit_lance_l20r_illusion_lances_use_illusory_armaments_floor() {
             244..=252,
         ));
 }
+
+#[test]
+fn pl_spirit_lance_l20r_measures_675u_radius_from_caster_not_target() {
+    // Live Dota 7.42a build 7029: L20R illusion Spirit Lance (`fake_lance_distance = 675`)
+    // measures distance from Phantom Lancer (the caster), NOT from the target:
+    // 1. Inside 675u from PL: illusion at (500, 120) (514u from PL) fires an extra fake lance (~231).
+    // 2. Beyond 675u from PL (even right beside target): illusion at (720, 120) (730u > 675u from
+    //    PL, 124u from Axe) does NOT fire a fake lance -> bare R4 Spirit Lance only (~204).
+    let (mut s, [pl, foe]) = pl_passive_vs_axe(20, &[(Ab::SPIRIT_LANCE, 4)], 750);
+    s.hero(pl)
+        .talent(TalentSlot::of::<5>()) // L20R illusion lances
+        .item(ItemId::MANTA);
+    s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
+    s.advance(100.ms());
+
+    // Spawn Manta illusions, reset PL to ARENA_WEST (removing Manta +-72u shuffle), and destroy ill1.
+    s.hero(pl).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill0 = s.illusion(pl, 0);
+    let ill1 = s.illusion(pl, 1);
+    s.hero(pl).destroy(ill1);
+    s.hero(pl).at(ARENA_WEST).hold();
+
+    // 1. Inside 675u from PL: ill0 at (500, 120) (514u from PL) fires fake lance (~231).
+    s.unit(ill0).at(offset(ARENA_WEST, 500, 120)).hold();
+    s.advance(100.ms());
+    let m_in = s.checkpoint();
+    s.hero(pl).cast_on(Ab::SPIRIT_LANCE, foe).until_cast();
+    s.advance(1.3.s());
+    s.observe_damage_since(m_in, foe)
+        .by_ability(Ab::SPIRIT_LANCE)
+        .assert_in(Interval::data(
+            "Inside 675u from PL (514u): R4 Spirit Lance (~204) + 1 fake lance (~23..44)",
+            222..=260,
+        ));
+    let ill_q = s.illusion(pl, 1);
+    s.hero(pl).destroy(ill_q);
+
+    // 2. Beyond 675u from PL (730u), even only 124u from Axe: does NOT fire a fake lance (~204).
+    s.unit(ill0).at(offset(ARENA_WEST, 720, 120)).hold();
+    s.hero(pl).refresh_hero(true, true);
+    s.hero(foe).set_pools(100, 100);
+    s.advance(100.ms());
+    let m_out = s.checkpoint();
+    s.hero(pl).cast_on(Ab::SPIRIT_LANCE, foe).until_cast();
+    s.advance(1.3.s());
+    s.observe_damage_since(m_out, foe)
+        .by_ability(Ab::SPIRIT_LANCE)
+        .assert_in(Interval::data(
+            "Beyond 675u from PL (730u, 124u from Axe): bare R4 Spirit Lance only (~204)",
+            200..=208,
+        ));
+}

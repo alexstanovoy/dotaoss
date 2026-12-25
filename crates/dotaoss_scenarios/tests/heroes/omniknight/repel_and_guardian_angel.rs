@@ -279,3 +279,44 @@ fn omniknight_learn_and_cast_guardian_angel_via_wire_orders() {
     s.hero(omni).cast(Ab::GUARDIAN_ANGEL).until_cast();
     s.observe(omni).has_effect(Ef::GUARDIAN_ANGEL).assert_true();
 }
+
+#[test]
+fn guardian_angel_protects_friendly_summons() {
+    // Live Dota 7029: Guardian Angel grants `modifier_omninight_guardian_angel` (Physical damage
+    // immunity) to friendly summons such as Lycan Wolves, just as it does to friendly heroes.
+    let (mut s, [omni, lycan, foe]) = TestServer::arena([
+        Seat::rad(HeroId::OMNIKNIGHT)
+            .level(18)
+            .learn(Ab::GUARDIAN_ANGEL, 3),
+        Seat::rad(HeroId::LYCAN)
+            .east(120)
+            .level(7)
+            .learn(Ab::SUMMON_WOLVES, 4),
+        Seat::dire(HeroId::SVEN).east(240).item(ItemId::RAPIER),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    let wolf = s.summoned(lycan, Ab::SUMMON_WOLVES, "npc_dota_lycan_wolf4", 0);
+    s.unit(wolf).hold();
+    s.advance(100.ms());
+
+    s.hero(omni).cast(Ab::GUARDIAN_ANGEL).until_cast();
+    s.advance(100.ms());
+
+    // Control: allied Lycan hero receives Guardian Angel and takes 0 physical attack damage.
+    s.observe(lycan)
+        .has_effect(Ef::GUARDIAN_ANGEL)
+        .assert_true();
+    let m_hero = s.checkpoint();
+    s.hero(foe).attack(lycan);
+    s.advance(800.ms());
+    s.hero(foe).hold();
+    s.observe_damage_since(m_hero, lycan)
+        .by_attack()
+        .assert_eq(0);
+
+    // Friendly summon (Lycan Wolf) inside Guardian Angel radius also receives Guardian Angel!
+    s.observe(wolf).has_effect(Ef::GUARDIAN_ANGEL).assert_true();
+}

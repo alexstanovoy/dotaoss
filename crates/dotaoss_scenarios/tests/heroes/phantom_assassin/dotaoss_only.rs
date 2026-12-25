@@ -51,3 +51,42 @@ fn phantom_strike_buff_tells_its_attack_speed_at_each_rank() {
         [75, 100, 125, 150].map(|speed| Some(Fixed::from_int(speed)))
     );
 }
+#[test]
+fn phantom_assassin_ability_bar_order_and_fan_of_knives_visibility() {
+    // Live Dota 7029 (`GetAbilityByIndex` + `IsHidden`):
+    // - Base (no Scepter): [Stifling Dagger, Phantom Strike, Blur, Immaterial, Coup de Grace];
+    //   Fan of Knives is hidden in slot 3.
+    // - With Scepter: Fan of Knives becomes visible in slot 3 before Immaterial and Coup de Grace.
+    let (mut s, [pa]) = TestServer::arena([Seat::rad(Hero::PHANTOM_ASSASSIN).level(1)]).build();
+    let bar = |s: &TestServer| -> Vec<Ab> {
+        s.view(pa)
+            .abilities
+            .iter()
+            .filter(|a| a.visible)
+            .map(|a| a.id)
+            .collect()
+    };
+    assert_eq!(
+        bar(&s),
+        [
+            Ab::STIFLING_DAGGER,
+            Ab::PHANTOM_STRIKE,
+            Ab::BLUR,
+            Ab::IMMATERIAL,
+            Ab::COUP_DE_GRACE,
+        ]
+    );
+    s.hero(pa).scepter();
+    s.advance(100.ms());
+    assert_eq!(
+        bar(&s),
+        [
+            Ab::STIFLING_DAGGER,
+            Ab::PHANTOM_STRIKE,
+            Ab::BLUR,
+            Ab::FAN_OF_KNIVES,
+            Ab::IMMATERIAL,
+            Ab::COUP_DE_GRACE,
+        ]
+    );
+}

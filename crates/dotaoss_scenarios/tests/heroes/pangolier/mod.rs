@@ -922,3 +922,251 @@ fn pangolier_rolling_thunder_carries_its_victim_over_two_thirds_of_a_second() {
         Interval::data("10 to 13 steps of 7.7", fixed!(0)..=fixed!(13)),
     );
 }
+
+/// Recasting Shield Crash while its barrier is active stacks the barrier amount (`240 + 240 = 480`)
+/// rather than replacing it.
+#[test]
+#[ignore = "pv3 RED: Shield Crash recast replaces its barrier instead of stacking (live: 220 dmg through stacked 480 barrier; dotaoss: 460 dmg through 240 barrier)"]
+fn pangolier_shield_crash_barrier_stacks_on_recast() {
+    let (mut s, [pango, _foe]) = arena_facing([
+        me().level(10)
+            .learn(Ab::SHIELD_CRASH, 4)
+            .items(["item_heart", "item_refresher"])
+            .passive(),
+        lina_at(225).items(["item_heart", "item_heart"]).passive(),
+    ]);
+
+    // Control: a single R4 Shield Crash absorbs 240 of 700 Pure damage (460 through).
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.wait_effect(pango, Ef::SHIELD_CRASH_BUFF);
+    let m1 = s.checkpoint();
+    s.hero(pango).damage(700, Dk::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m1, pango)
+        .assert_in(Interval::data("700 - 240 single barrier = 460", 455..=465));
+
+    // Cast twice via Refresher Orb while standing next to Lina -> stacked 480 barrier!
+    s.hero(pango).at(ARENA_WEST).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.wait_effect(pango, Ef::SHIELD_CRASH_BUFF);
+    s.hero(pango).use_item("item_refresher").until_cast();
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.advance(550.ms());
+
+    let m2 = s.checkpoint();
+    s.hero(pango).damage(700, Dk::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m2, pango)
+        .assert_in(Interval::data("700 - 480 stacked barrier = 220", 215..=225));
+}
+
+/// Shield Crash deals Physical damage (`DAMAGE_TYPE_PHYSICAL`), so it still damages a Debuff
+/// Immune (BKB) enemy hero and grants Pangolier the Shield Crash barrier.
+#[test]
+fn pangolier_shield_crash_damages_bkb_enemy_and_grants_barrier() {
+    let (mut s, [pango, foe]) = arena_facing([
+        me().level(10).learn(Ab::SHIELD_CRASH, 4).passive(),
+        lina_at(225)
+            .items(["item_black_king_bar", "item_heart"])
+            .passive(),
+    ]);
+
+    // Control: without BKB, Shield Crash damages Lina (~199) and grants Shield Crash barrier.
+    let m_ctrl = s.checkpoint();
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.wait_effect(pango, Ef::SHIELD_CRASH_BUFF);
+    s.observe_damage_since(m_ctrl, foe)
+        .by_ability(Ab::SHIELD_CRASH)
+        .assert_in(Interval::data("Shield Crash R4 on non-BKB Lina", 190..=210));
+
+    // Reset and repeat with BKB active on Lina: Physical damage (199) and barrier still apply.
+    s.hero(pango).at(ARENA_WEST).refresh_hero(true, true);
+    s.dispel(pango, false, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+
+    let m_bkb = s.checkpoint();
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::SHIELD_CRASH)
+        .assert_in(Interval::data(
+            "Shield Crash R4 physical dmg through BKB (199)",
+            190..=210,
+        ));
+    s.observe(pango)
+        .has_effect(Ef::SHIELD_CRASH_BUFF)
+        .assert_true();
+}
+
+/// Casting Shield Crash while Rooted hops in place (`0u` horizontal travel) instead of leaping 225u.
+#[test]
+#[ignore = "pv3 RED: Shield Crash while Rooted hops 225u forward instead of hopping in place (live: stays at ARENA_WEST, 0u travel; dotaoss: (13473, 5000), 225u travel)"]
+fn pangolier_shield_crash_while_rooted_hops_in_place() {
+    let (mut s, [pango, foe]) = arena_facing([
+        me().level(10).learn(Ab::SHIELD_CRASH, 4).passive(),
+        lina_at(400)
+            .items(["item_rod_of_atos", "item_heart"])
+            .passive(),
+    ]);
+
+    // Control: unrooted Shield Crash leaps 225u east.
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.advance(600.ms());
+    s.observe(pango).pos.assert_within(
+        arena_east(225),
+        Interval::data("unrooted 225u hop", fixed!(0)..=fixed!(12)),
+    );
+
+    // Return to ARENA_WEST, root with Rod of Atos, and cast Shield Crash: must land in place.
+    s.hero(pango).at(ARENA_WEST).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe)
+        .use_item_on("item_rod_of_atos", pango)
+        .until_cast();
+    s.wait_effect(pango, Ef::ROD_OF_ATOS_DEBUFF);
+    s.observe(pango).rooted.assert_true();
+
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.advance(600.ms());
+    s.observe(pango).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("rooted Shield Crash stays in place", fixed!(0)..=fixed!(12)),
+    );
+}
+
+/// Rolling Thunder ramps forward speed from Pangolier's move speed up to 550 u/s (reaching ~494u
+/// east at +1.1s), not from 0 u/s (~339u in dotaoss).
+#[test]
+#[ignore = "pv3 RED: Rolling Thunder ramps speed linearly from 0 instead of hero move speed (live: east(494) at +1.1s; dotaoss: east(339), 155u short)"]
+fn pangolier_rolling_thunder_ramps_from_hero_speed_not_zero() {
+    let (mut s, [pango, _foe]) = arena_facing([
+        me().level(10).learn(Ab::GYROSHELL, 1).passive(),
+        lina_at(1400).passive(),
+    ]);
+
+    s.hero(pango).cast(Ab::GYROSHELL).until_cast();
+    s.advance(1.1.s());
+    // Control: Pangolier is rolling.
+    s.observe(pango).has_effect(Ef::GYROSHELL).assert_true();
+    // Live reaches (13742.2, 5000) = east(494); dotaoss reaches only (13587.2, 5000) = east(339).
+    s.observe(pango).pos.assert_within(
+        arena_east(494),
+        Interval::data(
+            "1.1s Rolling Thunder distance (east(494))",
+            fixed!(0)..=fixed!(25),
+        ),
+    );
+}
+
+/// Casting Shield Crash during Rolling Thunder carries Pangolier forward at roll speed (`550 u/s`,
+/// landing ~458u further east at `east(952)` and hitting a foe at `east(1400)` inside its 500u
+/// AoE), whereas dotaoss hops only 225u (`east(601)`, dealing 0 damage to `east(1400)`).
+#[test]
+#[ignore = "pv3 RED: Shield Crash during Rolling Thunder hops only 225u instead of continuing at 550 u/s (live: east(952) and 199 dmg to foe at east(1400); dotaoss: east(601) and 0 dmg)"]
+fn pangolier_shield_crash_during_rolling_thunder_travels_at_roll_speed() {
+    let (mut s, [pango, foe]) = arena_facing([
+        me().level(10)
+            .skills(&[(Ab::SHIELD_CRASH, 4), (Ab::GYROSHELL, 1)])
+            .passive(),
+        lina_at(1400).passive(),
+    ]);
+
+    s.hero(pango).cast(Ab::GYROSHELL).until_cast();
+    s.advance(1.1.s());
+    // Control: Pangolier is rolling and has not damaged foe at east(1400) yet.
+    s.observe(pango).has_effect(Ef::GYROSHELL).assert_true();
+
+    let hop = s.checkpoint();
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.advance(767.ms());
+    s.observe(pango).pos.assert_within(
+        arena_east(952),
+        Interval::data(
+            "rolling Shield Crash lands at east(952) (dotaoss only reaches east(601))",
+            fixed!(0)..=fixed!(30),
+        ),
+    );
+    s.observe_damage_since(hop, foe)
+        .by_ability(Ab::SHIELD_CRASH)
+        .assert_in(Interval::data(
+            "east(952) landing hits east(1400) inside 500u AoE (199)",
+            190..=210,
+        ));
+}
+
+/// Swashbuckle while Disarmed (Heaven's Halberd) still dashes, spends cooldown, and deals full
+/// slash damage (`272` on Lina carrying Halberd).
+#[test]
+fn pangolier_swashbuckle_while_disarmed_still_deals_slash_damage() {
+    let (mut s, [pango, foe]) = arena_passive([
+        me().level(10).learn(Ab::SWASHBUCKLE, 4),
+        Seat::dire(Hero::LINA).offset(-150, 210).items([
+            "item_heavens_halberd",
+            "item_heart",
+            "item_heart",
+        ]),
+    ]);
+
+    // Control: undisarmed Swashbuckle R4 deals 272 physical damage on Lina with Halberd's armor.
+    let m_ctrl = s.checkpoint();
+    s.hero(pango)
+        .cast_vector(Ab::SWASHBUCKLE, arena_east(50), arena_offset(-450, 500))
+        .until_cast();
+    s.advance(800.ms());
+    s.observe_damage_since(m_ctrl, foe)
+        .assert_in(Interval::data("undisarmed R4 Swashbuckle (272)", 260..=284));
+
+    // Reset, disarm Pangolier with Heaven's Halberd, and cast the exact same Swashbuckle.
+    s.hero(pango).at(ARENA_WEST).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe)
+        .use_item_on("item_heavens_halberd", pango)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(pango).disarmed.assert_true();
+
+    let m_dis = s.checkpoint();
+    s.hero(pango)
+        .cast_vector(Ab::SWASHBUCKLE, arena_east(50), arena_offset(-450, 500))
+        .until_cast();
+    s.advance(800.ms());
+    s.observe(pango)
+        .ability(Ab::SWASHBUCKLE)
+        .cooldown
+        .assert_in(Interval::data("R4 Swashbuckle CD spent", 8.5.s()..=10.s()));
+    s.observe_damage_since(m_dis, foe).assert_in(Interval::data(
+        "disarmed R4 Swashbuckle still deals 272",
+        260..=284,
+    ));
+}
+
+/// Scepter Shield Crash fires no Swashbuckle slashes when Swashbuckle is unlearned (`level == 0`).
+#[test]
+#[ignore = "pv3 RED: Scepter Shield Crash fires rank 1 Swashbuckle slashes even when Swashbuckle is unlearned (live: 0 dmg on far foe; dotaoss: 30 dmg)"]
+fn pangolier_scepter_shield_crash_fires_no_slashes_when_swashbuckle_unlearned() {
+    let (mut s, [pango, foe_near, foe_far]) = arena_facing([
+        me().level(10)
+            .learn(Ab::SHIELD_CRASH, 4)
+            .scepter()
+            .passive(),
+        lina_at(225).item("item_heart").passive(),
+        // 700u from landing at east(225): outside 500u Shield Crash, inside 850u Scepter slash ray.
+        lina_at(925).item("item_heart").passive(),
+    ]);
+
+    let mark = s.checkpoint();
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.advance(900.ms());
+
+    // Control: Shield Crash itself still lands and damages the enemy within 500u.
+    s.observe_damage_since(mark, foe_near)
+        .by_ability(Ab::SHIELD_CRASH)
+        .assert_in(Interval::data("Shield Crash R4 on near foe", 190..=210));
+    // With Swashbuckle unlearned, Scepter must NOT fire Swashbuckle slashes at foe_far.
+    s.observe_damage_since(mark, foe_far).total().assert_eq(0);
+}

@@ -136,3 +136,38 @@ fn pl_doppelganger_root_disables_cast() {
         .try_cast_on(Ab::DOPPELGANGER, arena_east(300))
         .expect_any_rejected();
 }
+
+#[test]
+fn pl_doppelganger_gathers_and_relocates_manta_illusions() {
+    // Live Dota 7.42a build 7029: Doppelganger gathers PL's Manta illusions within 900u search
+    // radius and relocates them together with PL to the target area.
+    let (mut s, [pl, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_LANCER)
+            .level(10)
+            .learn(Ab::DOPPELGANGER, 4)
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .passive()
+    .build();
+    s.hero(pl).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill0 = s.illusion(pl, 0);
+    s.unit(ill0).at(arena_east(750)).hold();
+    s.advance(100.ms());
+
+    let dest = offset(ARENA_WEST, 0, 500);
+    s.hero(pl).cast_on(Ab::DOPPELGANGER, dest).until_cast();
+    s.advance(1.3.s());
+    s.observe(pl).pos.assert_within(
+        dest,
+        Interval::data("PL lands in 325u target_aoe", fx(0)..=fx(400)),
+    );
+    s.observe(ill0).pos.assert_within(
+        dest,
+        Interval::data(
+            "Manta illusion gathered from 901u to target_aoe",
+            fx(0)..=fx(400),
+        ),
+    );
+}

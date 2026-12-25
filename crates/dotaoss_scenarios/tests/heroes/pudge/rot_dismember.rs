@@ -414,3 +414,125 @@ fn dismember_lotus_orb_reflect_mutually_cancels_both_channels() {
     s.observe(p).stunned.assert_false();
     s.observe(foe).stunned.assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: Dismember compresses all 6 bites under target status resistance; live 7029 deals 60 (2 bites, control bare=186), dotaoss 186"]
+fn dismember_does_not_compress_bites_under_target_status_resistance() {
+    // Positive control: against bare Spirit Breaker (0% SR), R1 Dismember deals all 6 bites over
+    // 2.75s (still stunned at +1.5s, 186 post-MR).
+    // Failing contract: with Bulldoze active (70% SR), Dismember ends early (~0.825s) and live
+    // Dota 7029 keeps the base bite cadence so only 2 bites land (60 post-MR), whereas dotaoss
+    // compresses all 6 bites into the shortened window (186 post-MR).
+    let (mut s, [p, sb]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).level(6).learn(Ab::DISMEMBER, 1),
+        Seat::dire(HeroId::SPIRIT_BREAKER)
+            .east(150)
+            .level(7)
+            .learn(Ab::BULLDOZE, 4)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control without Bulldoze: full 6 bites over 2.75s.
+    let m0 = s.checkpoint();
+    s.hero(p).cast_on(Ab::DISMEMBER, sb).until_cast();
+    s.advance(1.5.s());
+    s.observe(sb).stunned.assert_true();
+    s.advance(1.8.s());
+    s.observe_damage_since(m0, sb)
+        .by_ability(Ab::DISMEMBER)
+        .assert_in(Interval::data(
+            "Control: bare R1 Dismember 6 bites",
+            182..=192,
+        ));
+
+    // Under Bulldoze (70% SR): Dismember ends by +1.5s and deals only 2 bites (live 60, Rust 186).
+    s.hero(p).refresh_hero(true, true);
+    s.hero(sb).at(arena_east(150)).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(sb).cast(Ab::BULLDOZE).until_cast();
+    let m1 = s.checkpoint();
+    s.hero(p).cast_on(Ab::DISMEMBER, sb).until_cast();
+    s.advance(1.5.s());
+    s.observe(sb).stunned.assert_false();
+    s.observe_damage_since(m1, sb)
+        .by_ability(Ab::DISMEMBER)
+        .assert_in(Interval::data(
+            "R1 Dismember under 70% SR delivers 2 bites (live 60, Rust 186)",
+            56..=66,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Dismember range-breaks when victim is Force Staffed >550u away; live 7029 keeps modifier_pudge_dismember=true, dotaoss false"]
+fn dismember_continues_when_victim_is_force_staffed_away() {
+    // Positive control: Dismember stuns Axe and holds `modifier_pudge_dismember`.
+    // Failing contract: when an enemy ally Force Staffs Axe 600u away (> 450u), live Dota 7029
+    // keeps Dismember channeling (Axe remains stunned at +1.0s), while dotaoss breaks the channel.
+    let (mut s, [p, axe, helper]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).level(6).learn(Ab::DISMEMBER, 1),
+        Seat::dire(HeroId::AXE)
+            .east(120)
+            .facing(arena_east(1000))
+            .item("item_heart"),
+        Seat::dire(HeroId::LION).east(250).item("item_force_staff"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(p).cast_on(Ab::DISMEMBER, axe).until_cast();
+    s.advance(100.ms());
+    // Control: Axe is dismembered before Force Staff.
+    s.observe(axe).has_effect(Ef::DISMEMBERED).assert_true();
+    s.hero(helper)
+        .use_item_on("item_force_staff", axe)
+        .until_cast();
+    s.advance(1.0.s());
+    s.observe(axe).pos.assert_outside(arena_east(0), fx(550));
+    s.observe(axe).has_effect(Ef::DISMEMBERED).assert_true();
+    s.observe(axe).stunned.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Rot widens mid-toggle when Scepter is equipped; live 7029 keeps 250u aura (foe_out modifier_pudge_rot=false, dmg=0), dotaoss true/186"]
+fn rot_does_not_widen_radius_when_scepter_is_equipped_mid_toggle() {
+    // Positive control: without Scepter, active R4 Rot (radius 250) hits foe_in (150u) and misses
+    // foe_out (380u); re-toggling Rot OFF then ON with Scepter equipped widens Rot to 450u and
+    // catches foe_out in both engines.
+    // Failing contract: equipping Aghanim's Scepter WITHOUT re-toggling Rot keeps the 250u radius
+    // on live Dota 7029 (`foe_out` stays un-rotted, 0 dmg), whereas dotaoss widens immediately
+    // (`true`, `186` dmg).
+    let (mut s, [p, foe_in, foe_out]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).level(10).learn(Ab::ROT, 4),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(150)
+            .item("item_vitality_booster")
+            .item("item_vitality_booster"),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(380)
+            .item("item_vitality_booster")
+            .item("item_vitality_booster"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(p).cast(Ab::ROT);
+    s.advance(200.ms());
+    s.observe(foe_in).has_effect(Ef::ROT).assert_true();
+    s.observe(foe_out).has_effect(Ef::ROT).assert_false();
+
+    // Equip Scepter while Rot remains toggled ON (no re-toggle): live keeps 250u (0 dmg on foe_out).
+    let m = s.checkpoint();
+    s.hero(p).item("item_ultimate_scepter");
+    s.advance(1.1.s());
+    s.observe(foe_out).has_effect(Ef::ROT).assert_false();
+    s.observe_damage_since(m, foe_out)
+        .by_ability(Ab::ROT)
+        .assert_eq(0);
+}

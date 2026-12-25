@@ -301,3 +301,60 @@ fn static_link_keeps_draining_while_the_target_is_cycloned() {
     s.advance(9.0.s());
     s.observe(r).attack_damage.assert_eq(89 + 240);
 }
+
+#[test]
+#[ignore = "pv3 RED: Refresher Static Link on a second target breaks the first link and overwrites its buff (live act Razor 227 dmg, axe1 130; dotaoss Razor 139, axe1 180)"]
+fn static_link_refresher_on_a_second_target_stacks_both_links() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::{Seat, TestServer, arena_offset};
+
+    // L15 Razor base attack damage = 89; L1 Axe + 4x Heart (with allied Axe within 354u so OMA is off) = 218.
+    let (mut s, [r, axe1, axe2]) = TestServer::arena([
+        Seat::rad(HeroId::RAZOR)
+            .level(15)
+            .learn(Ab::STATIC_LINK, 4)
+            .item("item_refresher"),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(1)
+            .items([ItemId::HEART; 4]),
+        Seat::dire(HeroId::AXE)
+            .at(arena_offset(0, 250))
+            .level(1)
+            .items([ItemId::HEART; 4]),
+    ])
+    .passive()
+    .build();
+    s.advance(3.5.s());
+    s.observe(r).attack_damage.assert_eq(89);
+    s.observe(axe1).attack_damage.assert_eq(218);
+    s.observe(axe2).attack_damage.assert_eq(218);
+
+    // Control: Link #1 drains +24/s from axe1 (~+24 after 1.05s -> ~113).
+    s.hero(r).cast_on(Ab::STATIC_LINK, axe1).until_cast();
+    s.advance(1.05.s());
+    s.observe(r).attack_damage.assert_in(Interval::data(
+        "control: Link #1 drained ~24 after 1.05s (89 + 24 = ~113)",
+        109..=119,
+    ));
+
+    // Refresh and cast Static Link #2 on axe2: BOTH links drain simultaneously (+24/s each = +48/s!).
+    s.hero(r).use_item("item_refresher").until_cast();
+    s.advance(100.ms());
+    s.hero(r).cast_on(Ab::STATIC_LINK, axe2).until_cast();
+    s.advance(2.1.s());
+
+    // After ~3.25s on axe1 (~78 drained -> ~140) + ~2.1s on axe2 (~50 drained -> ~168) -> Razor ~217!
+    s.observe(axe1).attack_damage.assert_in(Interval::data(
+        "axe1 kept draining through Link #2 (218 - ~78 = ~140)",
+        128..=152,
+    ));
+    s.observe(axe2).attack_damage.assert_in(Interval::data(
+        "axe2 drained simultaneously (218 - ~50 = ~168)",
+        156..=178,
+    ));
+    s.observe(r).attack_damage.assert_in(Interval::data(
+        "Razor holds stacked stolen damage from both links (89 + ~128 = ~217)",
+        203..=236,
+    ));
+}

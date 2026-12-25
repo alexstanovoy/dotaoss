@@ -1,7 +1,8 @@
 //! What Rubick's client is told, read off live Dota 7.42a (build 7029) with `GetAbilityByIndex` +
 //! `IsHidden` and `FindAllModifiers`.
 
-use dotaoss_proto::{AbilityId as Ab, HeroId, Inflictor};
+use dotaoss_core::{Laying, effect_stat};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Inflictor};
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_offset};
 
 fn shown_bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
@@ -64,4 +65,13 @@ fn a_stolen_spell_counts_down_on_rubick() {
         .view(rubick)
         .effect_from(Inflictor::Ability(Ab::SPELL_STEAL));
     assert!(theft.is_some_and(|e| e.ticks_left.is_some()));
+}
+
+/// Curiosity grants +1 attack damage per stack (and +2 AoE, +0.3% modifier duration amp).
+#[test]
+#[ignore = "pv3 RED: effect_stat has no row for Rubick's Curiosity innate bonuses: live +1 dmg per stack, dotaoss None"]
+fn curiosity_has_a_stat_row_for_its_bonuses() {
+    let laying = Laying::unbonused(0).with_stacks(5);
+    let dmg = effect_stat(Ef::CURIOSITY, &laying).map(|st| st.delta.damage);
+    assert_eq!(dmg, Some(5));
 }

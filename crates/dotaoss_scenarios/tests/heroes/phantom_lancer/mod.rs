@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified scenarios for Phantom Lancer.
 
 mod doppelganger;
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod phantom_rush_and_juxtapose;
 mod spirit_lance;

@@ -386,3 +386,201 @@ fn gorgon_grasp_damage_over_time_begins_with_its_blow() {
             243..=255,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: rooted units ignore move_to turn direction in walk_before_standing_order, so Rod of Atos root prevents turning away from Stone Gaze like Gorgon's Grasp (live act modifier_medusa_stone_gaze_facing=false under Atos; dotaoss true)"]
+fn gorgon_grasp_prevents_rooted_target_from_turning_away_from_stone_gaze() {
+    // Live Dota 7029: Gorgon's Grasp root prevents the target from turning ("Rooted and taking
+    // damage over time. Unable to turn."). An enemy facing Medusa when rooted by Gorgon's Grasp
+    // cannot turn away when ordered to walk east, so Stone Gaze still slows them (-35% MS).
+    // Control: the same enemy rooted by Rod of Atos CAN turn away and avoids Stone Gaze!
+    let (mut s, [medusa, axe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(18)
+            .learn(Ab::GORGON_GRASP, 4)
+            .learn(Ab::STONE_GAZE, 3)
+            .item("item_rod_of_atos"),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control 1: unrooted Axe facing Medusa turns EAST on `move_to` and avoids Stone Gaze!
+    s.hero(axe).move_to(arena_east(0));
+    s.advance(450.ms());
+    s.hero(axe).stop();
+    s.hero(axe).move_to(arena_east(1200));
+    s.advance(600.ms());
+    s.hero(axe).stop();
+    s.hero(medusa)
+        .cast(Ab::STONE_GAZE)
+        .until_effect(medusa, Ef::STONE_GAZE);
+    s.advance(500.ms());
+    s.observe(axe)
+        .has_effect(Ef::STONE_GAZE_FACING)
+        .assert_false();
+    s.wait_effect_end(medusa, Ef::STONE_GAZE);
+    s.hero(medusa).refresh();
+    s.hero(axe).at(arena_east(350)).stop();
+
+    // Rod of Atos root lets Axe turn away from Medusa on `move_to` and avoid Stone Gaze slow!
+    s.hero(axe).move_to(arena_east(0));
+    s.advance(450.ms());
+    s.hero(axe).stop();
+    s.hero(medusa)
+        .use_item_on("item_rod_of_atos", axe)
+        .until_effect(axe, Ef::ROD_OF_ATOS_DEBUFF);
+    s.hero(axe).move_to(arena_east(1200)); // order turn EAST away from Medusa while Atos-rooted
+    s.advance(600.ms());
+    s.hero(medusa)
+        .cast(Ab::STONE_GAZE)
+        .until_effect(medusa, Ef::STONE_GAZE);
+    s.advance(500.ms());
+    s.observe(axe)
+        .has_effect(Ef::STONE_GAZE_FACING)
+        .assert_false();
+
+    // Reset after Stone Gaze ends; turn Axe WEST (toward Medusa) again.
+    s.wait_effect_end(medusa, Ef::STONE_GAZE);
+    s.hero(medusa).refresh();
+    s.hero(axe).at(arena_east(350)).stop();
+    s.hero(axe).move_to(arena_east(0));
+    s.advance(450.ms());
+    s.hero(axe).stop();
+
+    // Control 2: Gorgon's Grasp root prevents turning away on `move_to`, so Stone Gaze slows Axe!
+    s.hero(medusa)
+        .cast_on(Ab::GORGON_GRASP, arena_east(350))
+        .until_effect(axe, Ef::GORGON_GRASP_ROOT);
+    s.hero(axe).move_to(arena_east(1200));
+    s.advance(600.ms());
+    s.hero(medusa)
+        .cast(Ab::STONE_GAZE)
+        .until_effect(medusa, Ef::STONE_GAZE);
+    s.advance(500.ms());
+    s.observe(axe)
+        .has_effect(Ef::STONE_GAZE_FACING)
+        .assert_true();
+}
+
+#[test]
+fn gorgon_grasp_prevents_turning_to_attack_target_behind_rooted_hero() {
+    // Live Dota 7029: Gorgon's Grasp locks the rooted victim's facing (`prevent turning`), so
+    // ordering the rooted victim to attack an enemy standing behind them (EAST, opposite Medusa)
+    // does NOT turn them away from Stone Gaze — whereas Rod of Atos root DOES let them turn!
+    let (mut s, [medusa, bait, axe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(18)
+            .learn(Ab::GORGON_GRASP, 4)
+            .learn(Ab::STONE_GAZE, 3)
+            .item("item_rod_of_atos"),
+        Seat::rad(HeroId::LION)
+            .east(600)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control: Rod of Atos root lets Axe turn EAST to attack `bait` behind him -> avoids Stone Gaze!
+    s.hero(axe).move_to(arena_east(0));
+    s.advance(450.ms());
+    s.hero(axe).stop();
+    s.hero(medusa)
+        .use_item_on("item_rod_of_atos", axe)
+        .until_effect(axe, Ef::ROD_OF_ATOS_DEBUFF);
+    s.hero(axe).attack(bait);
+    s.advance(600.ms());
+    s.hero(medusa)
+        .cast(Ab::STONE_GAZE)
+        .until_effect(medusa, Ef::STONE_GAZE);
+    s.advance(500.ms());
+    s.observe(axe)
+        .has_effect(Ef::STONE_GAZE_FACING)
+        .assert_false();
+
+    // Reset after Stone Gaze ends; turn Axe WEST (toward Medusa) again.
+    s.wait_effect_end(medusa, Ef::STONE_GAZE);
+    s.hero(medusa).refresh();
+    s.hero(axe).at(arena_east(350)).stop();
+    s.hero(axe).move_to(arena_east(0));
+    s.advance(450.ms());
+    s.hero(axe).stop();
+
+    // Root Axe with Gorgon's Grasp, order Axe to attack `bait` EAST behind him, then cast Stone Gaze!
+    s.hero(medusa)
+        .cast_on(Ab::GORGON_GRASP, arena_east(350))
+        .until_effect(axe, Ef::GORGON_GRASP_ROOT);
+    s.hero(axe).attack(bait);
+    s.advance(600.ms());
+    s.hero(medusa)
+        .cast(Ab::STONE_GAZE)
+        .until_effect(medusa, Ef::STONE_GAZE);
+    s.advance(500.ms());
+    // Live Dota 7029: Gorgon's Grasp blocks turning even on attack orders -> still faces Stone Gaze!
+    s.observe(axe)
+        .has_effect(Ef::STONE_GAZE_FACING)
+        .assert_true();
+}
+
+#[test]
+fn gorgon_grasp_refresher_overlapping_casts_each_strike_target_once() {
+    // Live Dota 7029: two overlapping Refresher casts of Gorgon's Grasp are independent, so even
+    // when cast 2's volley 0 lands on Axe while cast 1's volley 0 has already fired (missed) and
+    // cast 1's volley 1 is still pending on Axe, BOTH casts deal their 240 raw (175 post-MR) burst!
+    let (mut s, [medusa, axe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(18)
+            .learn(Ab::GORGON_GRASP, 4)
+            .item("item_refresher"),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control: single R4 Gorgon's Grasp deals 1 burst (~175) + 2s DoT (~70..77) = ~245..255 on L1 Axe.
+    let m_ctrl = s.checkpoint();
+    s.hero(medusa)
+        .cast_on(Ab::GORGON_GRASP, arena_east(350))
+        .until_cast();
+    s.advance(3.5.s());
+    s.observe_damage_since(m_ctrl, axe)
+        .by_ability(Ab::GORGON_GRASP)
+        .assert_in(Interval::data(
+            "Single R4 Gorgon's Grasp burst + DoT on L1 Axe",
+            235..=260,
+        ));
+
+    // Cast 1 aimed at east(350) (volley 0 is at ~+95 behind aim, misses Axe at +350; volley 1 is ON +350 at t=1.05s!).
+    // Wait 0.2s, Refresh, Cast 2 aimed at east(605) so cast 2's volley 0 lands ON +350 at t=1.00s (AFTER cast 1
+    // volley 0 at 0.80s and BEFORE cast 1 volley 1 at 1.05s)!
+    s.hero(medusa).refresh();
+    s.hero(axe).refresh();
+    let m_ref = s.checkpoint();
+    s.hero(medusa)
+        .cast_on(Ab::GORGON_GRASP, arena_east(350))
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(medusa).use_item("item_refresher").until_cast();
+    s.hero(medusa)
+        .cast_on(Ab::GORGON_GRASP, arena_east(605))
+        .until_cast();
+    s.advance(3.6.s());
+    // Live Dota 7029: BOTH bursts (2 * 175 = 350) + DoT (~70..84) = ~415..445 total!
+    s.observe_damage_since(m_ref, axe)
+        .by_ability(Ab::GORGON_GRASP)
+        .assert_in(Interval::data(
+            "Two overlapping Gorgon's Grasp bursts (2 * 175) + DoT (~415..450)",
+            405..=455,
+        ));
+}

@@ -604,3 +604,38 @@ fn fortunes_end_target_death_mid_channel_aborts_without_bolt() {
         .by_ability(Ab::FORTUNES_END)
         .assert_eq(0);
 }
+
+#[test]
+#[ignore = "pv3 RED: Fortune's End L25R continuous purge dispels allies only once on impact instead of stripping newly applied debuffs (live act silenced=false after Orchid; dotaoss silenced=true)"]
+fn fortunes_end_l25r_constant_purge_dispels_reapplied_debuffs_on_ally() {
+    // Live Dota 7029: with L25R (`purge_constantly`), Fortune's End cast on an ally continuously
+    // dispels newly applied debuffs (like Orchid Malevolence silence) for its duration.
+    let (mut s, [oracle, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ORACLE)
+            .level(25)
+            .learn(Ab::FORTUNES_END, 4)
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(250).held().no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(450)
+            .item("item_orchid")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(oracle).talent("special_bonus_unique_oracle_7");
+    // Full 2.5s channel on ally -> ~3.0s continuous purge window.
+    s.hero(oracle).cast_on(Ab::FORTUNES_END, ally);
+    s.advance(2.9.s());
+    // Apply Orchid silence after bolt lands on ally.
+    s.hero(foe).use_item_on("item_orchid", ally).until_cast();
+    // Positive control: Orchid actually went on cooldown (was cast on ally).
+    s.observe(foe)
+        .item("item_orchid")
+        .cooldown
+        .assert_in(Interval::data("Orchid cast on ally", 15.s()..=18.s()));
+    s.advance(400.ms());
+    // Continuous purge immediately strips the newly applied Orchid silence.
+    s.observe(ally).silenced.assert_false();
+}

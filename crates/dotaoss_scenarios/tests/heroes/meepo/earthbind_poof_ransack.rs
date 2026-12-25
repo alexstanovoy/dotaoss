@@ -549,3 +549,71 @@ fn meepo_ransack_heal_modified_by_holy_locket_and_skadi() {
         542..=568,
     ));
 }
+
+/// Earthbind does not interrupt non-TP channeling (Lich Sinister Gaze), Poof can teleport onto a
+/// dug-in (`MEEPO_PETRIFY`) clone, and Ransack R3 deals 7 Pure per hit against creeps (5 hits = 35).
+#[test]
+fn meepo_earthbind_non_tp_channel_poof_dug_clone_and_ransack_creep() {
+    let (mut s, [meepo, lich]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(15)
+            .skills(&[
+                (Ab::EARTHBIND, 4),
+                (Ab::POOF, 4),
+                (Ab::RANSACK, 3),
+                (Ab::DIVIDED_WE_STAND, 1),
+            ])
+            .scepter()
+            .item("item_hyperstone"),
+        Seat::dire(HeroId::LICH)
+            .level(10)
+            .east(450)
+            .learn(Ab::SINISTER_GAZE, 4)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 0);
+    s.unit(clone).at(arena_offset(0, -300)).hold();
+
+    // Earthbind does not interrupt non-TP channeling (Sinister Gaze stays active).
+    s.hero(lich)
+        .cast_on(Ab::SINISTER_GAZE, meepo)
+        .until_effect(meepo, Ef::LICH_SINISTER_GAZE);
+    s.unit(clone)
+        .at(arena_east(250))
+        .hold()
+        .cast_on(Ab::EARTHBIND, arena_east(450))
+        .until_effect(lich, Ef::EARTHBIND);
+    s.advance(150.ms());
+    s.observe(meepo)
+        .has_effect(Ef::LICH_SINISTER_GAZE)
+        .assert_true();
+
+    // Main Meepo can Poof onto a dug-in (`MEEPO_PETRIFY`) clone.
+    s.advance(2.5.s());
+    s.unit(clone).at(arena_offset(0, -300)).hold();
+    s.unit(clone).cast(Ab::MEEPO_PETRIFY).until_cast();
+    s.advance(150.ms());
+    s.observe(clone).has_effect(Ef::MEEPO_PETRIFY).assert_true();
+    s.hero(meepo)
+        .cast_on(Ab::POOF, arena_offset(0, -300))
+        .until_cast();
+    s.observe(meepo).pos.assert_within(
+        arena_offset(0, -300),
+        Interval::data("Poof onto dug-in clone", fx(0)..=fx(200)),
+    );
+
+    // Ransack R3 vs creeps: 5 hits deal 35 Pure total.
+    s.hero(meepo).at(ARENA_WEST).hold();
+    let creep = s.spawn_demo_melee_creep(meepo, Team::Dire, arena_offset(0, -110));
+    s.unit(creep).hold();
+    let m_cr = s.checkpoint();
+    for _ in 0..5 {
+        s.hero(meepo).attack(creep).until_hit_on(creep);
+        s.hero(meepo).stop();
+    }
+    s.observe_damage_since(m_cr, creep)
+        .by_ability(Ab::RANSACK)
+        .assert_eq(35);
+}

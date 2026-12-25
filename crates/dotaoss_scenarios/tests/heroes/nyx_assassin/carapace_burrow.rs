@@ -308,3 +308,61 @@ fn dotaoss_bug_burrow_triples_scarab_metabolism_movement_bonus() {
     // Nyx has base speed 310 and gains 3 × (5 + 18) from Scarab Metabolism.
     s.observe(nyx).move_speed.assert_eq(fixed!(379));
 }
+
+/// Burrow can be cast while Rooted, adds +400 cast range to active items (Dagon 1 hits at 850u),
+/// and prevents enemy hero damage from breaking Scarab Metabolism while Burrowed.
+#[test]
+fn burrow_allows_casting_while_rooted_extends_dagon_range_and_keeps_scarab_on_damage() {
+    let (mut s, [nyx, nyx_root, bane, far_sven]) = TestServer::arena([
+        Seat::rad(HeroId::NYX_ASSASSIN)
+            .level(18)
+            .skills(&[(Ab::MIND_FLARE, 4), (Ab::SPIKED_CARAPACE, 4)])
+            .scepter()
+            .item(ItemId::DAGON)
+            .item(ItemId::HEART),
+        Seat::rad(HeroId::NYX_ASSASSIN)
+            .offset(0, 200)
+            .level(18)
+            .scepter(),
+        Seat::dire(HeroId::BANE)
+            .east(350)
+            .level(7)
+            .learn(Ab::BRAIN_SAP, 4)
+            .item("item_ward_sentry")
+            .item("item_rod_of_atos")
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).east(850).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(bane)
+        .use_item_on("item_ward_sentry", ARENA_WEST)
+        .until_cast();
+
+    // Burrow can be cast while Rooted.
+    s.hero(bane)
+        .use_item_on("item_rod_of_atos", nyx_root)
+        .until_cast();
+    s.advance(0.4.s());
+    s.observe(nyx_root).rooted.assert_true();
+    s.hero(nyx_root).cast(Ab::BURROW).until_cast();
+    s.observe(nyx_root).has_effect(Ef::NYX_BURROW).assert_true();
+
+    // Burrow's +400 cast range extends Dagon 1 (600 -> 1000) to hit Sven at 850u.
+    s.hero(nyx).cast(Ab::BURROW).until_cast();
+    s.advance(100.ms());
+    let m_dag = s.checkpoint();
+    s.hero(nyx)
+        .use_item_on(ItemId::DAGON, far_sven)
+        .until_cast();
+    s.advance(0.2.s());
+    s.observe_damage_since(m_dag, far_sven)
+        .assert_in(Interval::data("Burrowed Dagon 1 at 850u (~292)", 288..=296));
+
+    // Enemy hero damage while Burrowed does not break Scarab Metabolism.
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, nyx).until_cast();
+    s.advance(0.3.s());
+    s.observe(nyx)
+        .has_effect(Ef::NYX_SCARAB_METABOLISM)
+        .assert_true();
+}

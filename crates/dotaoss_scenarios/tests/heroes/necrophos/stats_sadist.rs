@@ -167,3 +167,40 @@ fn necrophos_sadist_innate_reports_level_1_at_spawn() {
     s.observe(necro).max_hp.assert_eq(560);
     s.observe(necro).ability(Ab::SADIST).level.assert_eq(1);
 }
+
+#[test]
+fn sadist_grants_a_stack_when_necrophos_denies_an_allied_creep() {
+    // Live Dota 7029: denying an allied lane creep grants 1 Sadist stack (+3.5 HP/s & MP/s at L1),
+    // identical to killing an enemy lane creep.
+    let (mut s, [necro, _]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(1)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN).east(1000).passive(),
+    ])
+    .build();
+
+    // Control: killing an enemy lane creep grants Sadist.
+    let enemy_creep = s.spawn_demo_melee_creep(necro, dotaoss_proto::Team::Dire, arena_east(200));
+    s.unit(enemy_creep).hold().set_vitals(Some(10), None);
+    s.hero(necro).attack(enemy_creep).until_hit_on(enemy_creep);
+    s.advance(200.ms());
+    s.observe(necro)
+        .has_effect(Ef::NECROPHOS_SADIST_COUNTER)
+        .assert_true();
+    s.advance(8.5.s());
+    s.observe(necro)
+        .has_effect(Ef::NECROPHOS_SADIST_COUNTER)
+        .assert_false();
+
+    // Deny an allied lane creep (<50% HP) with a real attack -> must grant Sadist!
+    let ally_creep = s.spawn_demo_melee_creep(necro, dotaoss_proto::Team::Radiant, arena_east(200));
+    s.unit(ally_creep).hold().set_vitals(Some(10), None);
+    s.hero(necro).attack(ally_creep).until_hit_on(ally_creep);
+    s.advance(200.ms());
+    s.observe(ally_creep).alive.assert_false();
+    s.observe(necro)
+        .has_effect(Ef::NECROPHOS_SADIST_COUNTER)
+        .assert_true();
+}

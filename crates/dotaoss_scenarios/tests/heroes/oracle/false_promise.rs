@@ -566,3 +566,51 @@ fn skills_false_promise_defers_lethal_damage_until_expiration() {
     s.advance(8.s());
     s.observe(ally).alive.assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: False Promise settles during Eul's Scepter Cyclone instead of deferring while invulnerable (live act alive=true, invulnerable=true at 7.4s then dies on landing; dotaoss alive=false at 7.4s)"]
+fn false_promise_euls_cyclone_defers_settlement_until_landing() {
+    // Live Dota 7029: False Promise defers settlement while the target is invulnerable in Eul's
+    // Scepter Cyclone, settling and killing the target as soon as Cyclone lands.
+    let (mut s, [oracle, ally, ctrl, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ORACLE)
+            .level(18)
+            .learn(Ab::FALSE_PROMISE, 1)
+            .item("item_refresher")
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .east(200)
+            .item("item_cyclone")
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .offset(200, 150)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA).east(500).passive(),
+    ])
+    .build();
+
+    s.hero(ally).set_vitals(Some(300), None);
+    s.hero(ctrl).set_vitals(Some(300), None);
+    s.hero(oracle).cast_on(Ab::FALSE_PROMISE, ally).until_cast();
+    s.hero(oracle).use_item("item_refresher").until_cast();
+    s.hero(oracle).cast_on(Ab::FALSE_PROMISE, ctrl).until_cast();
+    s.hero(foe).damage_on(ally, 900, DamageKind::Pure);
+    s.hero(foe).damage_on(ctrl, 900, DamageKind::Pure);
+
+    // At 5.7s into the 7.0s False Promise, ally self-casts Eul's Cyclone (2.5s -> lands ~8.2s).
+    s.advance(5.7.s());
+    s.hero(ally).use_item_on("item_cyclone", ally).until_cast();
+    // Advance to 7.4s (past 7.0s False Promise expiry, still mid-Cyclone):
+    // Positive control: non-cycloned ctrl has settled and died; cycloned ally is still alive & invulnerable!
+    s.advance(1.7.s());
+    s.observe(ctrl).alive.assert_false();
+    s.observe(ally).alive.assert_true();
+    s.observe(ally).invulnerable.assert_true();
+
+    // Wait for Cyclone to land (~1.2s more): False Promise settles immediately and kills ally.
+    s.advance(1.4.s());
+    s.observe(ally).invulnerable.assert_false();
+    s.observe(ally).alive.assert_false();
+}

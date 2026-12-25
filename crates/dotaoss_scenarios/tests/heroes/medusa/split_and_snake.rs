@@ -462,3 +462,111 @@ fn split_shot_side_arrow_is_the_damage_of_the_ability() {
         .by_ability(Ab::SPLIT_SHOT)
         .assert_in(arrow());
 }
+
+#[test]
+#[ignore = "pv3 RED: Aghanim's Shard Cold Blooded ignores single-target enemy items like Dagon (live act ability_cd=10.80s, damage_taken=63; dotaoss 0.0000s, 0)"]
+fn cold_blooded_triggers_on_single_target_item_dagon() {
+    // Live Dota 7029: Aghanim's Shard Cold Blooded triggers when targeted by a single-target ITEM
+    // (e.g. Dagon), putting Cold Blooded on 12s CD and firing a Mystic Snake back at the caster!
+    let (mut s, [medusa, lion]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(10)
+            .learn(Ab::MYSTIC_SNAKE, 1)
+            .shard(),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .level(6)
+            .learn(Ab::HEX, 1)
+            .item("item_dagon")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control: Lion's single-target ability (Hex) triggers Cold Blooded in BOTH engines!
+    let m_ctrl = s.checkpoint();
+    s.hero(lion).cast_on(Ab::HEX, medusa).until_cast();
+    s.advance(1.2.s());
+    s.observe(medusa)
+        .ability(Ab::COLD_BLOODED)
+        .cooldown
+        .assert_in(Interval::data(
+            "Cold Blooded on CD after Hex (12s - 1.2s)",
+            10.4.s()..=11.2.s(),
+        ));
+    s.observe_damage_since(m_ctrl, lion)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_in(Interval::data(
+            "Cold Blooded R1 Mystic Snake damages Lion (~65)",
+            58..=70,
+        ));
+
+    // Wait for Hex to end & refresh both; now target Shard Medusa with Dagon (single-target item)!
+    s.advance(2.5.s());
+    s.hero(medusa).refresh();
+    s.hero(lion).refresh();
+    let m_dag = s.checkpoint();
+    s.hero(lion).use_item_on("item_dagon", medusa).until_cast();
+    s.advance(1.2.s());
+    s.observe(medusa)
+        .ability(Ab::COLD_BLOODED)
+        .cooldown
+        .assert_in(Interval::data(
+            "Cold Blooded triggers on enemy Dagon (12s CD - 1.2s elapsed)",
+            10.4.s()..=11.2.s(),
+        ));
+    s.observe_damage_since(m_dag, lion)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_in(Interval::data(
+            "Cold Blooded fires Mystic Snake back at Dagon caster (~65)",
+            58..=70,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Aghanim's Shard Cold Blooded clamps unlearned level-0 Mystic Snake to rank 1 and deals damage (live act damage_taken=0 with cd=10.80s; dotaoss 64)"]
+fn cold_blooded_with_unlearned_mystic_snake_deals_zero_damage() {
+    // Live Dota 7029: when Aghanim's Shard Medusa has Mystic Snake at level 0 (unlearned),
+    // targeting her with a single-target spell (Lion Hex) still puts Cold Blooded on its 12s CD,
+    // but the counter-snake deals 0 damage (whereas dotaoss clamps level to `.max(1)` -> 65 dmg).
+    let (mut s, [medusa, lion]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA).level(10).shard(),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .level(6)
+            .learn(Ab::HEX, 1)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // 1. Unlearned Mystic Snake (level 0): Cold Blooded enters 12s CD in BOTH engines,
+    //    but live deals 0 Mystic Snake damage (dotaoss deals 65!).
+    let m0 = s.checkpoint();
+    s.hero(lion).cast_on(Ab::HEX, medusa).until_cast();
+    s.advance(1.2.s());
+    s.observe(medusa)
+        .ability(Ab::COLD_BLOODED)
+        .cooldown
+        .assert_in(Interval::data(
+            "Control: Cold Blooded enters 12s CD even at Mystic Snake level 0",
+            10.4.s()..=11.2.s(),
+        ));
+    s.observe_damage_since(m0, lion)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_eq(0);
+
+    // 2. Positive control: learn Mystic Snake level 1 -> counter-snake now deals ~65 in BOTH!
+    s.advance(2.5.s());
+    s.hero(medusa).learn(Ab::MYSTIC_SNAKE, 1).refresh();
+    s.hero(lion).refresh();
+    let m1 = s.checkpoint();
+    s.hero(lion).cast_on(Ab::HEX, medusa).until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m1, lion)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_in(Interval::data(
+            "Positive control: R1 Mystic Snake counter-snake deals ~65",
+            58..=70,
+        ));
+}

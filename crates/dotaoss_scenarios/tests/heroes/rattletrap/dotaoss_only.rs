@@ -112,3 +112,66 @@ fn slow_after_overclocking_is_told_as_overheated() {
     );
     assert_eq!(row.id.key(), Some("modifier_rattletrap_overheated"));
 }
+
+#[test]
+#[ignore = "pv3 RED: Hookshot's told reach leaves out the holder's cast range bonuses: live 2200 \
+            with an Aether Lens, Rust 2000"]
+fn rattletrap_hookshot_reach_includes_an_aether_lens() {
+    let (mut s, [clockwerk, _]) = duel(
+        Seat::rad(Hero::RATTLETRAP).level(18).learn(Ab::HOOKSHOT, 1),
+        dire(Hero::PUDGE, 1400),
+    );
+    // Control: bare R1 Hookshot reach is 2000.
+    assert_eq!(s.view(clockwerk).ability_range(Ab::HOOKSHOT), 2000);
+    s.hero(clockwerk).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(s.view(clockwerk).ability_range(Ab::HOOKSHOT), 2200);
+}
+
+#[test]
+#[ignore = "pv3 RED: toggling Jetpack off leaves no tracker effect row on Clockwerk: live \
+            modifier_rattletrap_jetpack_tracker (dur 6s), Rust none"]
+fn rattletrap_jetpack_keeps_a_tracker_row_when_toggled_off() {
+    let (mut s, [clockwerk, _]) = duel(
+        Seat::rad(Hero::RATTLETRAP).level(18).shard(),
+        dire(Hero::PUDGE, 1400),
+    );
+    s.hero(clockwerk).cast(Ab::JETPACK).until_cast();
+    s.advance(1.2.s());
+    // Control: Jetpack is active before toggling off.
+    assert!(s.view(clockwerk).effect(Ef::JETPACK).is_some());
+    s.hero(clockwerk).cast(Ab::JETPACK_TOGGLE).until_cast();
+    s.advance(100.ms());
+    // Live Dota 7029 keeps `modifier_rattletrap_jetpack_tracker` (dur=6.00s) while toggled off.
+    assert!(
+        s.view(clockwerk)
+            .effects
+            .iter()
+            .any(|row| row.id.key() == Some("modifier_rattletrap_jetpack_tracker")),
+        "expected modifier_rattletrap_jetpack_tracker while Jetpack is toggled off: {:?}",
+        s.view(clockwerk)
+            .effects
+            .iter()
+            .map(|r| r.id.key())
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Power Cogs accept player orders instead of rejecting as uncontrollable \
+            summons: Order::Move returns Ok instead of RejectReason::NotYourUnit"]
+fn rattletrap_power_cog_rejects_player_orders() {
+    let (mut s, [clockwerk, _]) = duel(
+        Seat::rad(Hero::RATTLETRAP)
+            .level(7)
+            .learn(Ab::POWER_COGS, 1),
+        dire(Hero::PUDGE, 1400),
+    );
+    s.hero(clockwerk).cast(Ab::POWER_COGS).until_cast();
+    let cog = s.wait_spawn(clockwerk, "Power Cog", |u| u.kind == UnitKind::WardCombat);
+    s.unit(cog)
+        .try_order(dotaoss_proto::Order::Move {
+            target: dotaoss_proto::NavTarget::None,
+        })
+        .expect_rejected(dotaoss_proto::RejectReason::NotYourUnit);
+}

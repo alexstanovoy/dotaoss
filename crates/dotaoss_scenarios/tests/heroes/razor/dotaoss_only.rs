@@ -51,3 +51,82 @@ fn static_link_icons_run_down_while_it_drains() {
         [Some(18.s()), Some(18.s())]
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Scepter Eye of the Storm strips armor off buildings (live act 12.0 armor on Dire T1 mid; dotaoss 9.0)"]
+fn eye_of_the_storm_scepter_damages_a_tower_without_shredding_its_armor() {
+    use dotaoss_proto::{Fixed, Team, Vec2};
+
+    let (mut s, [razor, foe]) = TestServer::arena([
+        Seat::rad(HeroId::RAZOR)
+            .level(18)
+            .learn(Ab::EYE_OF_THE_STORM, 3)
+            .scepter(),
+        Seat::dire(HeroId::PUDGE).east(2200).level(18),
+    ])
+    .immortal_structures(false)
+    .passive()
+    .build();
+    let tower = s.tower(razor, Team::Dire, dotaoss_core::rules::LANE_MID, 1);
+    let tpos = s.unit_view(tower).pos;
+    s.hero(razor)
+        .at(tpos + Vec2::from_ints(-250, 0))
+        .invulnerable(true);
+    s.hero(foe).at(tpos + Vec2::from_ints(-250, 200));
+    s.advance(100.ms());
+
+    let hp0 = s.unit_view(tower).hp;
+    let arm_foe0 = s.view(foe).armor;
+    assert_eq!(s.unit_view(tower).armor, Fixed::from_int(12));
+
+    s.hero(razor).cast(Ab::EYE_OF_THE_STORM).until_cast();
+    s.advance(1.5.s());
+
+    // Control: Scepter Eye damages the tower AND strips armor off the enemy hero.
+    assert!(
+        s.unit_view(tower).hp < hp0,
+        "control: tower took Eye damage"
+    );
+    assert!(
+        s.view(foe).armor < arm_foe0,
+        "control: enemy hero lost armor"
+    );
+    // Live Dota 7029: tower armor stays 12.00 with no modifier_razor_eye_of_the_storm_armor.
+    assert_eq!(s.unit_view(tower).armor, Fixed::from_int(12));
+}
+
+#[test]
+#[ignore = "pv3 RED: Razor's Storm Surge slow and Eye of the Storm armor effects have no effect_stat tables (live -40% MS slow, -3.0 armor at 3 stacks; dotaoss None)"]
+fn razor_effects_tell_their_numbers() {
+    use dotaoss_core::{Laying, StatDelta, effect_stat};
+    use dotaoss_testkit::effect;
+
+    // Stock `AbilityValues` at max rank:
+    //   Storm Surge slow: strike_move_slow_pct = 40 -> -40% MS
+    //   Eye of the Storm armor: armor_reduction = 1 -> -1.0 armor/stack
+    let expected = [
+        (
+            "modifier_razor_storm_surge_slow",
+            Laying::unbonused(3),
+            StatDelta {
+                move_speed_bp: -4000,
+                ..StatDelta::ZERO
+            },
+        ),
+        (
+            "modifier_razor_eye_of_the_storm_armor",
+            Laying::unbonused(2).with_stacks(3),
+            StatDelta {
+                armor_tenths: -30,
+                ..StatDelta::ZERO
+            },
+        ),
+    ];
+    let told = expected.map(|(key, laying, _)| {
+        (
+            key,
+            effect_stat(effect(key), &laying).map(|stat| stat.delta),
+        )
+    });
+    assert_eq!(told, expected.map(|(key, _, delta)| (key, Some(delta))));
+}

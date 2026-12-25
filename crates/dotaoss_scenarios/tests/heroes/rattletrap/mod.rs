@@ -1064,3 +1064,135 @@ fn rattletrap_power_cogs_move_a_unit_clear_of_the_cog_that_rises_under_it() {
     s.observe_damage(foe).assert_eq(0);
     s.observe(foe).pos.assert_eq(arena_east(329));
 }
+
+#[test]
+#[ignore = "pv3 RED: Hookshot ignores cast range bonuses and misses at 2175u with Aether Lens: \
+            Hookshot damage live 57 (Clockwerk pulled), Rust 0 (Clockwerk stays at ARENA_WEST)"]
+fn rattletrap_hookshot_aether_lens_extends_reach_past_2000u() {
+    // Live Dota 7029: R1 Hookshot base cast range 2000u scales with Aether Lens (+200u = 2200u),
+    // reaching and hitting an enemy standing at 2175u (past bare 2000u + 125u latch radius).
+    let (mut s, [cw, foe]) = arena_facing([
+        me().level(18)
+            .learn(Ab::HOOKSHOT, 1)
+            .held()
+            .no_auto_attack(),
+        lina_at(2175).item("item_heart").held().no_auto_attack(),
+    ]);
+    s.advance(100.ms());
+
+    // Control: without Aether Lens, R1 Hookshot aimed straight east stops at 2000u and misses Lina at 2175u.
+    let m0 = s.checkpoint();
+    s.hero(cw)
+        .cast_on(Ab::HOOKSHOT, arena_east(1000))
+        .until_cast();
+    s.advance(1.2.s());
+    s.observe(cw).pos.assert_eq(ARENA_WEST);
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::HOOKSHOT)
+        .assert_eq(0);
+
+    // With Aether Lens (+200u -> 2200u), R1 Hookshot aimed straight east reaches Lina at 2175u and pulls Clockwerk!
+    s.hero(cw).item("item_aether_lens").refresh_hero(true, true);
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
+    s.hero(cw)
+        .cast_on(Ab::HOOKSHOT, arena_east(1000))
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe(cw).pos.assert_outside(ARENA_WEST, fixed!(1500));
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::HOOKSHOT)
+        .assert_in(Interval::data(
+            "R1 Hookshot hits Lina at 2175u with Aether Lens",
+            45..=70,
+        ));
+}
+
+#[test]
+fn rattletrap_armor_power_negative_armor_reduces_spell_damage() {
+    // Live Dota 7029: Armor Power (+0.55845% outgoing damage per armor) goes negative when
+    // Clockwerk's armor is negative (Slardar Corrosive Haze R3 -20 armor), dealing less Rocket
+    // Flare damage than while Broken (0% baseline).
+    let (mut s, [cw, foe, slardar]) = arena_passive([
+        me().level(18).learn(Ab::ROCKET_FLARE, 4),
+        Seat::dire(Hero::PUDGE)
+            .east(500)
+            .item("item_vitality_booster"),
+        Seat::dire(Hero::SLARDAR)
+            .offset(250, 250)
+            .level(18)
+            .learn(Ab::CORROSIVE_HAZE, 3),
+    ]);
+    s.advance(100.ms());
+
+    // Positive armor (+10.68 armor -> +5.97%): 200 * 1.0597 * 0.734 = ~155 (live 154).
+    let m_pos = s.checkpoint();
+    s.hero(cw)
+        .cast_on(Ab::ROCKET_FLARE, arena_east(500))
+        .until_damage_on(foe);
+    s.observe_damage_since(m_pos, foe)
+        .by_ability(Ab::ROCKET_FLARE)
+        .assert_in(Interval::data(
+            "positive armor Armor Power Rocket Flare",
+            153..=156,
+        ));
+
+    // Broken (0% Armor Power baseline): 200 * 0.734 = 146.8 (live 146..147).
+    s.hero(cw).refresh_hero(true, true);
+    s.break_passives(cw, 2.5.s());
+    let m_brk = s.checkpoint();
+    s.hero(cw)
+        .cast_on(Ab::ROCKET_FLARE, arena_east(500))
+        .until_damage_on(foe);
+    s.observe_damage_since(m_brk, foe)
+        .by_ability(Ab::ROCKET_FLARE)
+        .assert_in(Interval::data("Broken 0% baseline Rocket Flare", 145..=148));
+    s.wait_status_end(cw, Sf::BROKEN);
+
+    // Negative armor (Corrosive Haze -20 -> -9.32 armor -> -5.20%): 200 * 0.948 * 0.734 = ~139.
+    s.hero(cw).refresh_hero(true, true);
+    s.hero(slardar).cast_on(Ab::CORROSIVE_HAZE, cw).until_cast();
+    s.advance(100.ms());
+    let m_neg = s.checkpoint();
+    s.hero(cw)
+        .cast_on(Ab::ROCKET_FLARE, arena_east(500))
+        .until_damage_on(foe);
+    s.observe_damage_since(m_neg, foe)
+        .by_ability(Ab::ROCKET_FLARE)
+        .assert_in(Interval::data(
+            "negative armor Armor Power Rocket Flare",
+            138..=141,
+        ));
+}
+
+#[test]
+fn rattletrap_manta_illusion_does_not_gain_consumed_chainmail_armor() {
+    // Live Dota 7029: L18 Clockwerk + Manta has armor 1 + (13 + 17*2.3 + 26)/6 = 14.0167.
+    // Eating 3 Chainmails grants Clockwerk +12 permanent armor (26.0167), which Manta illusions
+    // do NOT inherit as armor (illusion stays at 14.0167).
+    let (mut s, [cw, _foe]) = duel(me().level(18).item("item_manta"), lina_at(900));
+    s.advance(100.ms());
+    s.observe(cw).armor.assert_in(Interval::data(
+        "L18 Clockwerk + Manta baseline armor = 14.0167",
+        fixed!(13.99)..=fixed!(14.05),
+    ));
+    for _ in 0..3 {
+        s.hero(cw).item("item_chainmail");
+        s.advance(100.ms());
+        s.hero(cw).use_item_on("item_chainmail", cw).until_cast();
+        s.advance(100.ms());
+    }
+    // Control: real Clockwerk gained +12 armor (26.0167).
+    s.observe(cw).armor.assert_in(Interval::data(
+        "3 consumed Chainmails grant +12 armor to Clockwerk (26.0167)",
+        fixed!(25.99)..=fixed!(26.05),
+    ));
+
+    s.hero(cw).use_item("item_manta").until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(cw, 0);
+    s.observe(ill).armor.assert_in(Interval::data(
+        "Manta illusion gets +0 armor from eaten Chainmails (14.0167)",
+        fixed!(13.99)..=fixed!(14.05),
+    ));
+}

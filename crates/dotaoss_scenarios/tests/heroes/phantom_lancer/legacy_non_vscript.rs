@@ -181,3 +181,55 @@ fn juxtapose_l20l_reduces_decoy_damage_taken_from_600_to_530_pct() {
         .damage_on(d1, 100, dotaoss_proto::DamageKind::Pure);
     assert_eq!(hp1 - s.unit_view(d1).hp, 530);
 }
+
+#[test]
+fn juxtapose_does_not_proc_when_attacking_enemy_tower() {
+    let (mut s, [pl, foe]) = TestServer::arena([
+        pl().level(18).learn(Ab::JUXTAPOSE, 3).items([
+            "item_moon_shard",
+            "item_moon_shard",
+            "item_moon_shard",
+        ]),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(18)
+            .items([ItemId::HEART, ItemId::HEART])
+            .passive(),
+    ])
+    .build();
+    // Control: attacking an enemy hero procs Juxtapose illusions.
+    s.hero(pl).attack(foe);
+    s.wait_until(4.s(), "Juxtapose procs on hero", |s| {
+        !s.illusions_of(pl).is_empty()
+    });
+    s.hero(pl).hold();
+    for ill in s.illusions_of(pl) {
+        s.hero(pl).destroy(ill);
+    }
+    s.advance(100.ms());
+    assert!(s.illusions_of(pl).is_empty());
+
+    // Attack a Dire tower for 12+ landed hits -> live Dota 7029 spawns 0 Juxtapose illusions.
+    let tower = s.nearest_tower(pl, dotaoss_proto::Team::Dire, ARENA_WEST);
+    let t_pos = s.unit_view(tower).pos;
+    s.hero(pl)
+        .control(tower, dotaoss_proto::ControlKind::Disarm, 20.s());
+    s.hero(pl)
+        .at(t_pos - dotaoss_proto::Vec2::from_ints(180, 0))
+        .hold();
+    let mark = s.checkpoint();
+    s.hero(pl).attack(tower);
+    s.wait_until(10.s(), "PL lands 12 attacks on Dire tower", |s| {
+        s.events_for(pl)
+            .since(mark)
+            .damaged_unit(tower.id())
+            .by_attack()
+            .count()
+            >= 12
+    });
+    assert_eq!(
+        s.illusions_of(pl).len(),
+        0,
+        "Juxtapose must not proc on tower attacks"
+    );
+}

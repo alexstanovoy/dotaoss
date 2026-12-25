@@ -302,3 +302,67 @@ fn mirana_moonlight_shadow_ranks_fade_ms_refade_outgoing_amp_l25l_and_bkb() {
     s.advance(1.6.s());
     s.observe(mirana).invisible.assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: Moonlight Shadow buffs allied Manta illusions instead of real allied heroes only: illusion modifier_mirana_moonlight_shadow live act false, dotaoss true"]
+fn moonlight_shadow_does_not_affect_allied_illusions() {
+    // Moonlight Shadow only buffs allied real heroes, not allied Manta illusions.
+    let (mut s, [mirana, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MIRANA)
+            .level(18)
+            .learn(Ab::MOONLIGHT_SHADOW, 3),
+        Seat::rad(HeroId::AXE).offset(0, 200).item(ItemId::MANTA),
+        Seat::dire(HeroId::AXE).east(2000),
+    ])
+    .passive()
+    .build();
+    s.hero(ally).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let ill0 = s.illusion(ally, 0);
+    let ill1 = s.illusion(ally, 1);
+    s.unit(ill0).hold();
+    s.unit(ill1).hold();
+
+    s.hero(mirana).cast(Ab::MOONLIGHT_SHADOW).until_cast();
+    s.advance(2.0.s());
+
+    // Control: the allied hero itself turns invisible under Moonlight Shadow.
+    s.observe(ally)
+        .has_effect(Ef::MOONLIGHT_SHADOW)
+        .assert_true();
+    s.observe(ally).invisible.assert_true();
+
+    // Allied Manta illusions receive NO Moonlight Shadow buff and do NOT turn invisible.
+    s.observe(ill0)
+        .has_effect(Ef::MOONLIGHT_SHADOW)
+        .assert_false();
+    s.observe(ill0).invisible.assert_false();
+}
+
+#[test]
+fn moonlight_shadow_invisibility_breaks_when_using_bkb() {
+    // Activating an item (Black King Bar) while invisible under Moonlight Shadow breaks
+    // invisibility and restarts the fade delay.
+    let (mut s, [mirana, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MIRANA)
+            .level(18)
+            .learn(Ab::MOONLIGHT_SHADOW, 3)
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::AXE).east(2000),
+    ])
+    .passive()
+    .build();
+
+    s.hero(mirana).cast(Ab::MOONLIGHT_SHADOW).until_cast();
+    s.advance(2.0.s());
+    // Control: invisible after 1.5s fade delay.
+    s.observe(mirana).invisible.assert_true();
+
+    s.hero(mirana).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.observe(mirana).invisible.assert_false();
+
+    // Re-fades back to invisible after 1.5s fade delay.
+    s.advance(1.7.s());
+    s.observe(mirana).invisible.assert_true();
+}

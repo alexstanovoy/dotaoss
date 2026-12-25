@@ -321,3 +321,51 @@ fn od_sanity_eclipse_all_ranks_mana_diff_astral_hit_bkb_gleipnir_and_l25l() {
             828..=842,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Aghanim's Scepter Objurgation auto-trigger still fires while Broken on live Dota 7029 (live act modifier_obsidian_destroyer_equilibrium_barrier=true, dotaoss SOFT false)"]
+fn od_scepter_objurgation_triggers_through_break() {
+    let (mut s, [od_ctrl, od_broken, viper]) = TestServer::arena([
+        Seat::rad(HeroId::OBSIDIAN_DESTROYER)
+            .level(18)
+            .learn(Ab::OBJURGATION, 4)
+            .scepter()
+            .item(ItemId::HEART),
+        Seat::rad(HeroId::OBSIDIAN_DESTROYER)
+            .offset(0, 300)
+            .level(18)
+            .learn(Ab::OBJURGATION, 4)
+            .scepter()
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::VIPER)
+            .east(300)
+            .level(18)
+            .learn(Ab::VIPER_STRIKE, 3),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: without Break, dropping Scepter OD below 20% HP auto-triggers Objurgation barrier.
+    s.hero(od_ctrl).set_vitals(Some(500), None);
+    s.advance(100.ms());
+    s.hero(viper).hit(od_ctrl, 300, DamageKind::Pure);
+    s.advance(150.ms());
+    s.observe(od_ctrl)
+        .has_effect(Ef::OBJURGATION_BARRIER)
+        .assert_true();
+
+    // Subject: while Broken by Viper Strike, dropping Scepter OD below 20% HP STILL triggers
+    // Objurgation's Scepter barrier on live Dota 7029.
+    s.hero(od_broken).set_vitals(Some(500), None);
+    s.hero(viper)
+        .cast_on(Ab::VIPER_STRIKE, od_broken)
+        .until_cast();
+    s.advance(500.ms());
+    s.observe(od_broken).broken.assert_true();
+    s.hero(viper).hit(od_broken, 300, DamageKind::Pure);
+    s.advance(150.ms());
+    s.observe(od_broken)
+        .has_effect(Ef::OBJURGATION_BARRIER)
+        .assert_true();
+}

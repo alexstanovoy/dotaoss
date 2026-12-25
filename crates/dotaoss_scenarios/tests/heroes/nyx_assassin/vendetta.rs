@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, nyx_passive_vs};
@@ -169,4 +169,77 @@ fn vendetta_shard_holds_550_ms_under_lion_hex() {
             "live Dota 7029 adds a flat 200 MS in place of the haste, so Hex slows Nyx to 393 MS",
         )
         .assert_eq(fx(550));
+}
+
+/// Vendetta's Break debuff (`modifier_nyx_assassin_vendetta_break`) is removed by a Basic dispel
+/// (Lotus Orb). Control: without a dispel, the target stays broken for 4.0s.
+#[test]
+#[ignore = "pv3 RED: Vendetta Break debuff is marked undispellable instead of basic-dispellable (live 7029: Lotus Orb clears Break -> false; dotaoss: true)"]
+fn vendetta_break_is_removed_by_basic_dispel() {
+    let (mut s, [nyx, wr]) = TestServer::arena([
+        Seat::rad(HeroId::NYX_ASSASSIN)
+            .level(18)
+            .learn(Ab::VENDETTA, 3),
+        Seat::dire(HeroId::WINDRUNNER)
+            .east(150)
+            .item(ItemId::LOTUS_ORB)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control: Vendetta hit breaks Windranger in both engines.
+    s.hero(nyx).cast(Ab::VENDETTA).until_cast();
+    s.hero(nyx).attack(wr).until_hit_on(wr);
+    s.hero(nyx).stop();
+    s.observe(wr).broken.assert_true();
+
+    // Basic dispel (Lotus Orb) clears Vendetta Break immediately.
+    s.hero(wr).use_item_on(ItemId::LOTUS_ORB, wr).until_cast();
+    s.advance(100.ms());
+    s.observe(wr).broken.assert_false();
+}
+
+/// Vendetta grants True Strike through Windrun (100% evasion), scales its Pure bonus damage with
+/// Kaya & Sange (+10% -> 550 Pure), and keeps a TP Scroll channel alive (`IGNORE_CHANNEL`).
+#[test]
+fn vendetta_kaya_amp_true_strike_and_ignore_channel_tp() {
+    let (mut s, [nyx, wr]) = TestServer::arena([
+        Seat::rad(HeroId::NYX_ASSASSIN)
+            .level(18)
+            .learn(Ab::VENDETTA, 3)
+            .item(ItemId::KAYA_AND_SANGE)
+            .item(ItemId::TOWN_PORTAL_SCROLL),
+        Seat::dire(HeroId::WINDRUNNER)
+            .east(150)
+            .level(10)
+            .learn(Ab::WINDRUN, 4)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let rad_fountain = s.fountain_pos(Team::Radiant);
+
+    s.hero(wr).cast(Ab::WINDRUN).until_cast();
+    s.hero(nyx).cast(Ab::VENDETTA).until_cast();
+    let m_ev = s.checkpoint();
+    s.hero(nyx).attack(wr).until_hit_on(wr);
+    s.hero(nyx).stop();
+    s.observe_damage_since(m_ev, wr)
+        .by_ability(Ab::VENDETTA)
+        .assert_eq(550);
+
+    s.hero(nyx).refresh_hero(true, true);
+    s.hero(nyx)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, rad_fountain);
+    s.advance(0.6.s());
+    s.hero(nyx).cast(Ab::VENDETTA).until_cast();
+    s.advance(2.8.s());
+    s.observe(nyx).pos.assert_within(
+        rad_fountain,
+        Interval::data("Vendetta IGNORE_CHANNEL keeps TP alive", fx(0)..=fx(900)),
+    );
+    s.observe(nyx).invisible.assert_true();
 }

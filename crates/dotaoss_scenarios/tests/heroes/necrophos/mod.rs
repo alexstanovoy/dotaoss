@@ -3,6 +3,7 @@
 use dotaoss_proto::Fixed;
 
 mod death_pulse_and_seeker;
+mod dotaoss_only;
 mod ghost_shroud_and_heartstopper;
 mod legacy_non_vscript;
 mod reapers_scythe;

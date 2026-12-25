@@ -747,3 +747,113 @@ fn meepo_dig_pays_its_first_beat_as_he_digs_in() {
         518..=519,
     ));
 }
+
+/// Divided We Stand does not halve item potency (`apply_effectiveness` effects such as Eye of
+/// Skadi's slow or Evolved's +20% item potency). Control: Meepo without Divided We Stand slows
+/// Lion to 174 MS (-40%); with Divided We Stand R1 he still slows to 174 MS (and 150.8 MS with
+/// Evolved), while dotaoss cuts Skadi's slow to 232 MS (-20%) and 220.4 MS (-24%).
+#[test]
+#[ignore = "pv3 RED: Divided We Stand scales carried.bonus_potency_pct by share_pct, halving Skadi slow on Meepo R1 (live 7029: 174 MS / 150.8 MS with Evolved; dotaoss: 232 MS / 220.4 MS)"]
+fn meepo_divided_we_stand_does_not_halve_item_potency() {
+    let (mut s, [m_no_r, m_r1, m_r1_evo, foe1, foe2, foe3]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(10)
+            .at(ARENA_WEST)
+            .item("item_skadi"),
+        Seat::rad(HeroId::MEEPO)
+            .level(10)
+            .offset(0, 200)
+            .learn(Ab::DIVIDED_WE_STAND, 1)
+            .item("item_skadi"),
+        Seat::rad(HeroId::MEEPO)
+            .level(10)
+            .offset(0, -200)
+            .learn(Ab::DIVIDED_WE_STAND, 1)
+            .item("item_skadi")
+            .neutral(
+                4,
+                "item_fallen_sky",
+                Some(dotaoss_testkit::item("item_enhancement_evolved")),
+            ),
+        Seat::dire(HeroId::LION).east(120).item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(120, 200)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(120, -200)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control: Meepo without Divided We Stand applies full -40% Skadi slow (290 * 0.60 = 174).
+    s.hero(m_no_r).attack(foe1).until_hit_on(foe1);
+    s.hero(m_no_r).stop();
+    s.observe(foe1).move_speed.assert_eq(fx(174));
+
+    // Divided We Stand R1 + Skadi: still full -40% (174 MS), not halved to -20% (232 MS).
+    s.hero(m_r1).attack(foe2).until_hit_on(foe2);
+    s.hero(m_r1).stop();
+    s.observe(foe2).move_speed.assert_eq(fx(174));
+
+    // Divided We Stand R1 + Skadi + Evolved (+20% potency -> -48% = 150.8 MS, not 220.4 MS).
+    s.hero(m_r1_evo).attack(foe3).until_hit_on(foe3);
+    s.hero(m_r1_evo).stop();
+    s.observe(foe3)
+        .move_speed
+        .assert_ratio(754, 5, "Skadi + Evolved on Meepo R1 = 150.8 MS");
+}
+
+/// Shard Divided We Stand (Fling) can lift Meepo's own Manta illusions in addition to allied
+/// summons (Lycan Wolf) and clones. Control: allied Lycan Wolf is lifted cleanly in both engines.
+#[test]
+#[ignore = "pv3 RED: Shard Divided We Stand rejects Meepo's own Manta illusion (live 7029: lifts illusion, 24.9 s CD; dotaoss: rejected, 0 s CD)"]
+fn meepo_shard_fling_lifts_own_manta_illusion() {
+    let (mut s, [meepo, lycan, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(10)
+            .learn(Ab::DIVIDED_WE_STAND, 1)
+            .shard()
+            .item(ItemId::MANTA),
+        Seat::rad(HeroId::LYCAN)
+            .offset(0, 150)
+            .learn(Ab::SUMMON_WOLVES, 1),
+        Seat::dire(HeroId::LION).east(900),
+    ])
+    .passive()
+    .build();
+
+    // 1. Control: allied Lycan Wolf IS lifted in both engines (starts 25 s R1 CD).
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    let wolf = s.summoned(lycan, Ab::SUMMON_WOLVES, "npc_dota_lycan_wolf1", 0);
+    s.unit(wolf).at(arena_offset(0, 120)).hold();
+    s.hero(meepo)
+        .cast_on(Ab::DIVIDED_WE_STAND, wolf)
+        .until_cast();
+    s.observe(meepo)
+        .ability(Ab::DIVIDED_WE_STAND)
+        .cooldown
+        .assert_in(Interval::data(
+            "Control: lifting allied Lycan Wolf starts 25 s R1 CD",
+            23.s()..=25.5.s(),
+        ));
+
+    // 2. Test: Meepo's own Manta Illusion IS also lifted on live 7029 (starts 25 s R1 CD; dotaoss rejects with 0 s CD).
+    s.advance(5.2.s());
+    s.hero(meepo).refresh_hero(true, true);
+    s.hero(meepo).use_item(ItemId::MANTA).until_cast();
+    s.advance(0.3.s());
+    let ill = s.illusion(meepo, 0);
+    s.unit(ill).at(arena_offset(0, -120)).hold();
+    s.hero(meepo)
+        .try_cast_on(Ab::DIVIDED_WE_STAND, ill)
+        .allow_rejected();
+    s.advance(0.4.s());
+    s.observe(meepo)
+        .ability(Ab::DIVIDED_WE_STAND)
+        .cooldown
+        .assert_in(Interval::data(
+            "Lifting own Manta Illusion starts 25 s R1 CD",
+            23.s()..=25.5.s(),
+        ));
+}

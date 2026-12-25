@@ -60,3 +60,32 @@ fn onslaught_release_leaves_the_bar_as_the_rush_starts() {
         ]
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Primal Beast Onslaught rush is told without forced motion (live IsCurrentlyHorizontalMotionControlled=true; dotaoss view.forced=None)"]
+fn onslaught_rush_is_told_as_forced_motion() {
+    // Live Dota 7029: IsCurrentlyHorizontalMotionControlled() == true during Onslaught rush.
+    let (mut s, beast) = onslaught_wound_up();
+    let start = s.view(beast).pos;
+    s.hero(beast).cast(Ab::ONSLAUGHT_RELEASE);
+    s.advance(200.ms());
+    // Control: Primal Beast is rushing forward.
+    assert!(s.view(beast).dist_to(start) > 100.0);
+    assert!(s.view(beast).forced.is_some());
+}
+
+#[test]
+#[ignore = "pv3 RED: Pulverize told reach omits Aether Lens cast range bonus (live GetEffectiveCastRange=400; dotaoss view range=Some(200))"]
+fn pulverize_reach_includes_an_aether_lens() {
+    // Live Dota 7029: primal_beast_pulverize GetEffectiveCastRange is 200 bare, 400 with Aether Lens.
+    let (mut s, [beast, _]) = duel(
+        Seat::rad(Hero::PRIMAL_BEAST)
+            .level(6)
+            .learn(Ab::PULVERIZE, 1),
+        dire(Hero::PUDGE, 600),
+    );
+    assert_eq!(s.view(beast).ability(Ab::PULVERIZE).range, Some(200));
+    s.hero(beast).item("item_aether_lens");
+    s.advance(100.ms());
+    assert_eq!(s.view(beast).ability(Ab::PULVERIZE).range, Some(400));
+}

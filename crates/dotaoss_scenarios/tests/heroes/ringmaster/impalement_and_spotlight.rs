@@ -163,3 +163,45 @@ fn spotlight_shard_illuminates_target_at_cast_center() {
         .has_effect(Ef::RINGMASTER_SPOTLIGHT_DEBUFF)
         .assert_true();
 }
+
+/// Live Dota 7029: Spotlight burns enemy illusions for `30%` max HP/s without multiplying by
+/// the illusion's incoming damage amplification (`350%` for Manta): after `1.8s` inside Spotlight,
+/// a `2500`-HP enemy Axe Manta illusion is still alive around `~1700` HP (vs `0` HP / dead in
+/// `dotaoss`, which multiplies the burn by Manta's incoming illusion multiplier).
+#[test]
+#[ignore = "pv3 RED: Spotlight illusion HP-removal burn is multiplied by Manta's 350% incoming illusion damage multiplier: after 1.8s a 2500-HP Axe illusion survives at 1705..1779 HP live vs 0 HP (dead) in dotaoss"]
+fn spotlight_illusion_burn_does_not_multiply_by_illusion_incoming_damage() {
+    let (mut s, [rm, foe]) = TestServer::arena([
+        Seat::rad(HeroId::RINGMASTER).level(15).shard(),
+        Seat::dire(HeroId::AXE).east(900).level(1).items([
+            "item_heart",
+            "item_heart",
+            "item_manta",
+        ]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(foe).use_item("item_manta").until_completed();
+    s.advance(250.ms());
+    let ill = s.illusion(foe, 0);
+    let ill_other = s.illusion(foe, 1);
+    s.hero(foe).destroy(ill_other);
+    s.unit(ill).at(offset(ARENA_WEST, 420, -100)).hold();
+    s.advance(100.ms());
+    // Control: illusion starts at full 2500 HP.
+    s.observe(ill).max_hp.assert_eq(2500);
+
+    // Cast Spotlight at ARENA_WEST so the 450u orbit ring sweeps over the illusion.
+    s.hero(rm).cast_on(Ab::SPOTLIGHT, ARENA_WEST).until_cast();
+    s.advance(1.8.s());
+
+    // Illusion takes Spotlight damage (well below 2500 HP) yet survives at ~1700 HP on live 7029
+    // instead of dying (0 HP) under Manta's 350% incoming illusion damage multiplier!
+    s.observe(ill).alive.assert_true();
+    s.observe(ill).hp.assert_in(Interval::data(
+        "2500-HP Axe Manta illusion after 1.8s of Spotlight (~1700 HP live, not 0 HP)",
+        1400..=2050,
+    ));
+}

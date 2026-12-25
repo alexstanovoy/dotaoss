@@ -444,3 +444,138 @@ fn monkey_king_transfiguration_modifier_is_not_fur_army_soldier() {
         Interval::data("MK inside ring during Transfiguration", fx(0)..=fx(350)),
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Wukong's Command soldiers proc Skull Basher and interrupt channeling (live act modifier_crystal_maiden_freezing_field=true in 2/2 runs; dotaoss SOFT false)"]
+fn monkey_king_wukongs_command_soldiers_do_not_proc_skull_basher() {
+    // Monkey King holds Skull Basher (25% melee bash, 2.3s CD).
+    // Positive control: MK's own attacks bash and interrupt Crystal Maiden's 10s Freezing Field.
+    // Test: disarmed MK casts Wukong's Command around channeling CM; over 8s soldiers land 16+ hits
+    // (P(0 bashes if soldiers could bash) < 0.01) and CM keeps channeling uninterrupted.
+    let (mut s, [mk, cm]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(18)
+            .learn(Ab::WUKONGS_COMMAND, 3)
+            .items([
+                "item_basher",
+                "item_moon_shard",
+                "item_moon_shard",
+                "item_moon_shard",
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .east(120)
+            .level(18)
+            .learn(Ab::FREEZING_FIELD, 3)
+            .items(["item_heart", "item_heart", "item_heart", "item_heart"])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Control: MK himself bashes and interrupts CM's Freezing Field.
+    s.hero(cm)
+        .cast(Ab::FREEZING_FIELD)
+        .until_effect(cm, Ef::FREEZING_FIELD);
+    s.hero(mk).attack(cm);
+    s.wait_for_effect_end(cm, Ef::FREEZING_FIELD, 7.s());
+    s.hero(mk).stop();
+    s.observe(cm).has_effect(Ef::FREEZING_FIELD).assert_false();
+
+    // Test: disarmed MK casts Wukong's Command; soldiers deal heavy damage without interrupting.
+    s.hero(cm)
+        .at(arena_east(120))
+        .stop()
+        .refresh_hero(true, true)
+        .set_pools(100, 100);
+    s.hero(mk)
+        .at(ARENA_WEST)
+        .stop()
+        .refresh_hero(true, true)
+        .disarm_self(12.s());
+    let m = s.checkpoint();
+    s.hero(cm)
+        .cast(Ab::FREEZING_FIELD)
+        .until_effect(cm, Ef::FREEZING_FIELD);
+    s.hero(mk)
+        .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
+        .until_cast();
+    s.advance(7.5.s());
+    // Positive control: soldiers landed many hits on CM inside the ring.
+    s.observe_damage_since(m, cm).assert_in(Interval::data(
+        "Wukong soldiers land hits on CM over 7.5s",
+        200..=6000,
+    ));
+    s.observe(cm).has_effect(Ef::FREEZING_FIELD).assert_true();
+}
+
+#[test]
+fn monkey_king_wukongs_command_soldiers_attack_manta_illusions() {
+    let (mut s, [mk, lion]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(18)
+            .learn(Ab::WUKONGS_COMMAND, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(240)
+            .level(1)
+            .items([ItemId::MANTA, ItemId::HEART, ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(lion).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let illu = s.illusion(lion, 0);
+    let illu2 = s.illusion(lion, 1);
+    s.hero(lion).at(arena_east(1500)).hold();
+    s.unit(illu2).at(arena_east(1400)).hold();
+    s.unit(illu).at(arena_east(120)).hold();
+
+    let m = s.checkpoint();
+    s.hero(mk)
+        .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
+        .until_cast();
+    s.advance(3.5.s());
+    // Isolated Manta illusion inside the ring is attacked by Wukong soldiers in both engines.
+    s.observe_damage_since(m, illu).assert_in(Interval::data(
+        "Wukong soldiers attack Manta illusion inside the ring",
+        200..=3000,
+    ));
+}
+
+#[test]
+fn monkey_king_wukongs_command_banished_inside_ring_persists() {
+    let (mut s, [mk, od]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(18)
+            .learn(Ab::WUKONGS_COMMAND, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::OBSIDIAN_DESTROYER)
+            .east(400)
+            .level(7)
+            .learn(Ab::ASTRAL_IMPRISONMENT, 4)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(mk)
+        .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe(mk)
+        .has_effect(Ef::WUKONGS_COMMAND_BUFF)
+        .assert_true();
+
+    // Astral Imprisonment banishes MK for 4s inside the ring; arena persists when MK returns.
+    s.hero(od).cast_on(Ab::ASTRAL_IMPRISONMENT, mk).until_cast();
+    s.advance(4.5.s());
+    s.observe(mk)
+        .has_effect(Ef::WUKONGS_COMMAND_BUFF)
+        .assert_true();
+}

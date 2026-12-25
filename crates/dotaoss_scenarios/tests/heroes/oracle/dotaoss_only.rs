@@ -326,3 +326,105 @@ fn false_promise_reach_grows_with_its_rank() {
     assert_eq!(told[0], Some(800), "rank 1 is told right");
     assert_eq!(told, [800, 850, 900].map(Some));
 }
+
+#[test]
+fn oracle_hides_shard_and_scepter_abilities_until_granted() {
+    // Live Dota 7029: bare L12 Oracle hides `oracle_rain_of_destiny` and `oracle_diviners_deck`.
+    let (s, [oracle]) = TestServer::arena([Seat::rad(HeroId::ORACLE).level(12)])
+        .with_spectator()
+        .build();
+    let hero = s.view(oracle);
+    let bar: Vec<_> = hero
+        .abilities
+        .iter()
+        .filter(|a| a.visible)
+        .map(|a| a.id)
+        .collect();
+    assert!(bar.contains(&Ab::FORTUNES_END), "basic abilities are shown");
+    assert!(
+        !bar.contains(&Ab::RAIN_OF_DESTINY),
+        "Rain of Destiny hidden without Shard"
+    );
+    assert!(
+        !bar.contains(&Ab::DIVINERS_DECK),
+        "Diviner's Deck hidden without Scepter"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Fortune's End L25R does not publish modifier_oracle_fortunes_end_purge_repeatedly (live 7029 adds it on both allies and enemies; dotaoss exposes only modifier_oracle_fortunes_end_purge)"]
+fn fortunes_end_l25r_uses_repeated_purge_modifier_name() {
+    // Live Dota 7029 applies `modifier_oracle_fortunes_end_purge_repeatedly` on both allies and
+    // enemies when L25R (`purge_constantly`) is learned.
+    let (mut s, [oracle, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ORACLE)
+            .level(25)
+            .learn(Ab::FORTUNES_END, 4)
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(250).held().no_auto_attack(),
+        Seat::dire(HeroId::LINA).east(450).held().no_auto_attack(),
+    ])
+    .with_spectator()
+    .build();
+    s.hero(oracle).talent("special_bonus_unique_oracle_7");
+    s.hero(oracle).cast_on(Ab::FORTUNES_END, foe);
+    s.advance(2.9.s());
+    let told: Vec<_> = s
+        .view(foe)
+        .effects
+        .iter()
+        .filter_map(|row| dotaoss_core::effect_def(row.id))
+        .map(|def| def.key)
+        .collect();
+    assert!(
+        told.contains(&"modifier_oracle_fortunes_end_purge"),
+        "base purge debuff present on enemy: {told:?}"
+    );
+    assert!(
+        told.contains(&"modifier_oracle_fortunes_end_purge_repeatedly"),
+        "expected live modifier_oracle_fortunes_end_purge_repeatedly, got {told:?}"
+    );
+    let _ = ally;
+}
+
+#[test]
+#[ignore = "pv3 RED: Diviner's Deck The Tower reports barrier capacity as stacks and omits the upcoming *_next card modifier (live 7029 stacks=0 + modifier_oracle_diviners_deck_*_next; dotaoss stacks=400, no *_next)"]
+fn diviners_deck_the_tower_reports_zero_stacks_and_exposes_next_card() {
+    // Live Dota 7029: `modifier_oracle_diviners_deck_the_tower` reports `GetStackCount() == 0`,
+    // and Scepter always publishes a `modifier_oracle_diviners_deck_*_next` modifier for the
+    // upcoming card.
+    let (s, oracle, _, _) = oracle_with_card(Ef::ORACLE_DECK_THE_TOWER);
+    let view = s.view(oracle);
+    let tower = view
+        .effects
+        .iter()
+        .find(|row| row.id == Ef::ORACLE_DECK_THE_TOWER)
+        .expect("The Tower active");
+    assert_eq!(
+        tower.stacks.unwrap_or(0),
+        0,
+        "live modifier_oracle_diviners_deck_the_tower has 0 stacks"
+    );
+    let keys: Vec<_> = view
+        .effects
+        .iter()
+        .filter_map(|row| dotaoss_core::effect_def(row.id))
+        .map(|def| def.key)
+        .collect();
+    assert!(
+        keys.iter()
+            .any(|k| k.starts_with("modifier_oracle_diviners_deck_") && k.ends_with("_next")),
+        "expected upcoming *_next Tarot card modifier, got {keys:?}"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: modifier_oracle_diviners_deck_the_world has no effect_stat row for its stock +150% INT tooltip (dotaoss stat=None)"]
+fn diviners_deck_the_world_has_an_effect_stat_row_for_its_tooltip() {
+    // Stock tooltip: "Intelligence increased by %dMODIFIER_PROPERTY_STATS_INTELLECT_BONUS_PERCENTAGE%%%."
+    let def = dotaoss_core::effect_def(Ef::ORACLE_DECK_THE_WORLD).expect("The World effect def");
+    assert!(
+        def.stat.is_some(),
+        "expected stat table for modifier_oracle_diviners_deck_the_world (+150% INT)"
+    );
+}

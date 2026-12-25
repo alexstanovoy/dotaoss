@@ -1,5 +1,6 @@
 //! Magnus (`npc_dota_hero_magnataur`, Dota 7.42a build 7029) comprehensive oracle-clean E2E tests.
 
+mod dotaoss_only;
 mod legacy_non_vscript;
 mod shock_empower;
 mod skewer_horn_rp;

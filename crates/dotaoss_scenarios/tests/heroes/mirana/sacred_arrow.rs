@@ -272,3 +272,175 @@ fn mirana_sacred_arrow_kaya_drop_mid_flight_is_dynamic() {
             362..=373,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Scepter Sacred Arrow snapshots Scepter at launch instead of checking dynamically in flight: Starstorm dmg after backpacking Scepter live act 0 (flanker) and 0 (center), dotaoss 219 and 383"]
+fn sacred_arrow_dropping_scepter_mid_flight_stops_starstorm() {
+    // Scepter Sacred Arrow checks Scepter dynamically during flight and on impact: dropping
+    // Aghanim's Scepter right after launch leaves only the arrow damage and deals 0 Starstorm
+    // damage along the path or at impact.
+    let (mut s, [mirana, center, flanker]) = TestServer::arena([
+        Seat::rad(HeroId::MIRANA)
+            .level(18)
+            .skills(&[(Ab::STARFALL, 4), (Ab::SACRED_ARROW, 4)])
+            .item("item_ultimate_scepter"),
+        Seat::dire(HeroId::AXE)
+            .east(1200)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .offset(900, 240)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    // L18 Mirana bare STR = 57.4 -> 1340 HP; + Scepter (+175 flat + 10 STR) = 1715 HP.
+    s.observe(mirana).max_hp.assert_eq(1715);
+
+    // Control: keeping Scepter deals path Starstorm to flanker (~219) and path+impact to center (~382).
+    let m_ctrl = s.checkpoint();
+    s.hero(mirana)
+        .cast_on(Ab::SACRED_ARROW, arena_east(1200))
+        .until_cast();
+    s.advance(2.2.s());
+    s.observe_damage_since(m_ctrl, flanker)
+        .by_ability(Ab::STARFALL)
+        .assert_in(Interval::data(
+            "Control: Scepter kept triggers path Starstorm (~219)",
+            214..=224,
+        ));
+    s.observe_damage_since(m_ctrl, center)
+        .by_ability(Ab::STARFALL)
+        .assert_in(Interval::data(
+            "Control: Scepter kept triggers impact Starstorm (~382)",
+            376..=388,
+        ));
+
+    // Launch arrow, then immediately backpack Scepter before arrow reaches 500u of either foe.
+    s.hero(center).dispel(true, false).set_pools(100, 100);
+    s.hero(flanker).set_pools(100, 100);
+    s.hero(mirana).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(mirana)
+        .cast_on(Ab::SACRED_ARROW, arena_east(1200))
+        .until_cast();
+    s.hero(mirana).backpack("item_ultimate_scepter", 0);
+    s.advance(0.35.s());
+    // Confirm Scepter left active inventory (1715 -> 1340 max HP).
+    s.observe(mirana).max_hp.assert_eq(1340);
+    s.advance(2.0.s());
+    s.observe_damage_since(m, center)
+        .by_ability(Ab::SACRED_ARROW)
+        .assert_in(Interval::data(
+            "Arrow itself still lands at 1200u (~367)",
+            360..=374,
+        ));
+    s.observe_damage_since(m, flanker)
+        .by_ability(Ab::STARFALL)
+        .assert_eq(0);
+    s.observe_damage_since(m, center)
+        .by_ability(Ab::STARFALL)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Scepter Sacred Arrow path Starstorm deals damage instantly on the trigger tick instead of after the meteor fall delay: at 0.25s post-cast live act 0, dotaoss 219"]
+fn sacred_arrow_scepter_path_starstorm_has_meteor_fall_delay() {
+    // Scepter Sacred Arrow path Starstorm triggers a meteor that falls after ~0.57s delay
+    // (NOT instant damage on the tick the arrow enters the 500u scepter radius).
+    // Arrow speed = 900 u/s: launched east from (0,0), after 0.20s it is at (180,0), which is
+    // 361u (< 500u) from flanker at (450,240), so the trigger tick has passed, yet the meteor
+    // has not landed yet.
+    let (mut s, [mirana, flanker]) = TestServer::arena([
+        Seat::rad(HeroId::MIRANA)
+            .level(18)
+            .skills(&[(Ab::STARFALL, 4), (Ab::SACRED_ARROW, 4)])
+            .item("item_ultimate_scepter"),
+        Seat::dire(HeroId::SVEN)
+            .offset(450, 240)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(mirana)
+        .cast_on(Ab::SACRED_ARROW, arena_east(1200))
+        .until_cast();
+    // 0.25s post-launch: arrow is at x=225 (329u from flanker, well inside 500u), before 0.57s fall delay.
+    s.advance(250.ms());
+    s.observe_damage_since(m, flanker)
+        .by_ability(Ab::STARFALL)
+        .assert_eq(0);
+
+    // Control: after the meteor fall delay completes (+1.0s), flanker takes full path Starstorm (~219).
+    s.advance(1.0.s());
+    s.observe_damage_since(m, flanker)
+        .by_ability(Ab::STARFALL)
+        .assert_in(Interval::data(
+            "Control: Scepter path Starstorm lands after meteor fall delay (~219)",
+            214..=224,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: L25R Sacred Arrow side arrows still trigger Scepter 75% impact Starstorm on hit: side-arrow Starstorm dmg live act 0, dotaoss 165"]
+fn sacred_arrow_l25r_side_arrows_do_not_trigger_scepter_impact_starstorm() {
+    // With Scepter + L25R (+2 side arrows at +/-25 deg), only the primary center arrow carries
+    // Scepter Starstorm. A hero hit by the +25 deg side arrow OUTSIDE the center arrow's 500u
+    // path Starstorm radius takes Sacred Arrow damage and 0 Starstorm damage.
+    // Center aimed due east toward (1500, 0); flanker at (1300, 606) sits on the +25 deg ray
+    // (atan2(606, 1300) = 25.0 deg) and 606u (> 500u) north of the center arrow path.
+    let (mut s, [mirana, center, flanker]) = TestServer::arena([
+        Seat::rad(HeroId::MIRANA)
+            .level(25)
+            .skills(&[(Ab::STARFALL, 4), (Ab::SACRED_ARROW, 4)])
+            .talent(TalentSlot::of::<7>())
+            .item("item_ultimate_scepter"),
+        Seat::dire(HeroId::AXE)
+            .east(1500)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .offset(1300, 606)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(mirana)
+        .cast_on(Ab::SACRED_ARROW, arena_east(1500))
+        .until_cast();
+    s.advance(2.5.s());
+
+    // Control: center arrow triggers Scepter Starstorm on center Axe (~382), and side arrow hits flanker!
+    s.observe_damage_since(m, center)
+        .by_ability(Ab::STARFALL)
+        .assert_in(Interval::data(
+            "Control: center arrow triggers Scepter Starstorm (~382)",
+            376..=388,
+        ));
+    s.observe_damage_since(m, flanker)
+        .by_ability(Ab::SACRED_ARROW)
+        .assert_in(Interval::data(
+            "Control: +25 deg side arrow hits flanker at ~1434u (~388)",
+            375..=400,
+        ));
+    // Side arrow does NOT trigger 75% impact Starstorm (live 0; dotaoss ~164).
+    s.observe_damage_since(m, flanker)
+        .by_ability(Ab::STARFALL)
+        .assert_eq(0);
+}

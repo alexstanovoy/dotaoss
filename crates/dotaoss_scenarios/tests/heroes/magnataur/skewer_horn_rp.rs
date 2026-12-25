@@ -562,3 +562,44 @@ fn skewer_slow_lies_on_a_debuff_immune_enemy_it_passes() {
         .has_effect(Ef::MAGNATAUR_SKEWER_SLOW)
         .assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: Skewer max travel distance ignores cast_range_bonus from Aether Lens (live act: dist=10 from 1300u; dotaoss SOFT: pos=(14348, 5000), dist=200 from 1300u)"]
+fn skewer_travel_range_scales_with_aether_lens() {
+    // Rank 4 Skewer travels 1100u bare; equipping Aether Lens (+200 cast range) extends max
+    // Skewer travel distance to 1300u.
+    let (mut s, [magnus, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR).level(18).learn(Ab::SKEWER, 4),
+        Seat::dire(HeroId::AXE).offset(0, 800),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control without Aether Lens: R4 Skewer aimed 1600u east stops at ~1100u.
+    s.hero(magnus)
+        .cast_on(Ab::SKEWER, arena_east(1600))
+        .until_cast();
+    s.advance(1.6.s());
+    s.observe(magnus).pos.assert_within(
+        arena_east(1100),
+        Interval::data("Control: bare R4 Skewer stops at 1100u", fx(0)..=fx(40)),
+    );
+
+    // Equip Aether Lens (+200 cast range), reset to ARENA_WEST, and Skewer 1600u east again:
+    // travels ~1300u.
+    s.hero(magnus)
+        .at(ARENA_WEST)
+        .hold()
+        .item("item_aether_lens")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(magnus)
+        .cast_on(Ab::SKEWER, arena_east(1600))
+        .until_cast();
+    s.advance(1.8.s());
+    s.observe(magnus).pos.assert_within(
+        arena_east(1300),
+        Interval::data("R4 Skewer + Aether Lens travels 1300u", fx(0)..=fx(40)),
+    );
+}

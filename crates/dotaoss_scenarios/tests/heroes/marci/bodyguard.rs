@@ -255,3 +255,33 @@ fn marci_bodyguard_applies_bodyguarded_modifier_to_marci_too() {
         .assert_true();
     let _ = fx(0);
 }
+
+#[test]
+fn marci_bodyguard_ally_loses_buff_when_marci_dies() {
+    let (mut s, [marci, ally, _]) = TestServer::arena([
+        Seat::rad(HeroId::MARCI)
+            .level(10)
+            .learn(Ab::MARCI_BODYGUARD, 4),
+        Seat::rad(HeroId::SVEN).east(140),
+        Seat::dire(HeroId::LION).east(900),
+    ])
+    .passive()
+    .build();
+
+    s.hero(marci)
+        .cast_on(Ab::MARCI_BODYGUARD, ally)
+        .until_effect(ally, Ef::MARCI_BODYGUARDED);
+
+    // Positive control: ally holds Bodyguard while Marci lives.
+    s.observe(ally)
+        .has_effect(Ef::MARCI_BODYGUARDED)
+        .assert_true();
+
+    // When Marci dies, `modifier_marci_bodyguarded` drops off her guarded ally.
+    s.hero(marci).suicide();
+    s.advance(300.ms());
+    s.observe(marci).alive.assert_false();
+    s.observe(ally)
+        .has_effect(Ef::MARCI_BODYGUARDED)
+        .assert_false();
+}

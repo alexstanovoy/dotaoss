@@ -325,3 +325,49 @@ fn meat_hook_shard_bonus_is_20_percent_of_880_units_for_an_enemy_1000_away() {
     s.observe_damage_since(cast, foe)
         .assert_in(Interval::data("360 + 0.2 * 880", 536..=536));
 }
+
+#[test]
+#[ignore = "pv3 RED: Meat Hook aborts if Pudge dies mid-flight; live 7029 lands for 360 pure (control alive=360), dotaoss 0"]
+fn meat_hook_continues_and_damages_target_when_pudge_dies_mid_flight() {
+    // Positive control: while Pudge stays alive, R4 Meat Hook at 800u deals 360 Pure damage.
+    // Failing contract: when Pudge is killed mid-flight, live Dota 7029 lets the hook finish its
+    // flight and deal 360 Pure damage, while dotaoss despawns the hook immediately (0 damage).
+    let (mut s, [pudge, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).level(7).learn(Ab::MEAT_HOOK, 4),
+        Seat::dire(HeroId::AXE)
+            .east(800)
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: alive Pudge hook lands for 360 Pure.
+    let m0 = s.checkpoint();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(800))
+        .until_damage_on(foe);
+    s.advance(1.0.s());
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::MEAT_HOOK)
+        .assert_eq(360);
+
+    // Reset, throw hook again, then kill Pudge mid-flight (~200ms after cast -> hook ~290u out).
+    s.hero(pudge).refresh_hero(true, true);
+    s.hero(foe).at(arena_east(800)).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(800))
+        .until_cast();
+    s.advance(150.ms());
+    s.set_hp(pudge, 100);
+    s.hero(foe)
+        .damage_on(pudge, 500, dotaoss_proto::DamageKind::Pure);
+    s.advance(1.2.s());
+    s.observe(pudge).alive.assert_false();
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::MEAT_HOOK)
+        .assert_eq(360);
+}

@@ -358,3 +358,49 @@ fn od_astral_mana_steal_clears_on_death_and_respawn() {
     s.observe(foe).max_mana.assert_eq(591);
     let _ = Vec2::ZERO;
 }
+
+#[test]
+#[ignore = "pv3 RED: Astral Imprisonment fails to banish a Debuff-Immune (BKB) ally (live Dota 7029 act status.invulnerable=true, dotaoss SOFT false)"]
+fn od_astral_imprisonment_banishes_debuff_immune_ally() {
+    let (mut s, [od, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::OBSIDIAN_DESTROYER)
+            .level(12)
+            .learn(Ab::ASTRAL_IMPRISONMENT, 4),
+        Seat::rad(HeroId::SVEN)
+            .east(250)
+            .level(10)
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::AXE)
+            .east(450)
+            .level(10)
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control 1: Astral Imprisonment banishes an ordinary ally.
+    s.hero(od)
+        .cast_on(Ab::ASTRAL_IMPRISONMENT, ally)
+        .until_cast();
+    s.advance(150.ms());
+    s.observe(ally).invulnerable.assert_true();
+    s.advance(4.2.s());
+    s.observe(ally).invulnerable.assert_false();
+
+    // Control 2: Astral Imprisonment does NOT banish a BKB'd enemy.
+    s.hero(od).refresh_hero(true, true);
+    use_bkb(&mut s, foe);
+    s.hero(od).cast_on(Ab::ASTRAL_IMPRISONMENT, foe);
+    s.advance(400.ms());
+    s.observe(foe).invulnerable.assert_false();
+
+    // Subject: Astral Imprisonment DOES banish a BKB'd ally.
+    s.hero(od).refresh_hero(true, true);
+    use_bkb(&mut s, ally);
+    s.hero(od)
+        .cast_on(Ab::ASTRAL_IMPRISONMENT, ally)
+        .until_cast();
+    s.advance(150.ms());
+    s.observe(ally).invulnerable.assert_true();
+}
