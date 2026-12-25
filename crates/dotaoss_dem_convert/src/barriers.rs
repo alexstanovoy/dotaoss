@@ -4,7 +4,6 @@
 //! choice: some what is left, falling to none as it soaks, and some what it has taken so far, from
 //! none up to the whole.
 
-use crate::catalogue::catalogue;
 use crate::derived_stats::CasterFacts;
 use crate::modifiers::LiveModifier;
 use dotaoss_core::{Lv, NeutralAbility, WATER_BUBBLE_EFFECT};
@@ -20,8 +19,9 @@ const MOST_POINTS: f32 = 1_000_000.0;
 /// A modifier that may be a barrier, and who laid it on whom.
 pub(crate) struct Worn<'a> {
     pub modifier: &'a LiveModifier,
-    pub inflictor: Option<Inflictor>,
-    pub caster: Option<CasterFacts>,
+    /// Looked up for what is a barrier alone, as few modifiers are.
+    pub inflictor: &'a dyn Fn() -> Option<Inflictor>,
+    pub caster: &'a dyn Fn() -> Option<CasterFacts>,
     pub max_hp: i32,
 }
 
@@ -66,7 +66,7 @@ impl Worn<'_> {
     /// What is left of a Safety Bubble, which no effect shows. It is whole again once its wearer
     /// has gone unhurt for a while.
     pub(crate) fn safety_bubble(&self) -> Option<BarrierView> {
-        let item = catalogue().item_by_key("item_safety_bubble")?;
+        let item = ItemId::SAFETY_BUBBLE;
         let bubble = dotaoss_core::item_def(item)?;
         let potency = if self.modifier.ability_level > 1 {
             CURIO_PCT
@@ -93,7 +93,7 @@ impl Worn<'_> {
             remaining,
             maximum: remaining.max(u32::try_from(told.whole).unwrap_or(0)),
             effect,
-            inflictor: self.inflictor.or(told.source),
+            inflictor: (self.inflictor)().or(told.source),
         })
     }
 
@@ -154,7 +154,7 @@ impl Worn<'_> {
                 (All, whole, Taken(held.armor), AbilityId::DIVINERS_DECK)
             }
             WATER_BUBBLE_EFFECT => {
-                let Some(Inflictor::Ability(bubble)) = self.inflictor else {
+                let Some(Inflictor::Ability(bubble)) = (self.inflictor)() else {
                     return None;
                 };
                 (Magical, self.bubble(bubble)?, Taken(held.damage), bubble)
@@ -219,23 +219,23 @@ impl Worn<'_> {
         let held = self.modifier;
         let left = Left(held.armor);
         let (kind, whole, amount, item) = match effect {
-            EffectId::PIPE_BARRIER => (Magical, "barrier_block", left, "item_pipe"),
-            EffectId::GLIMMER_CAPE_FADE => (Magical, "barrier_block", left, "item_glimmer_cape"),
+            EffectId::PIPE_BARRIER => (Magical, "barrier_block", left, ItemId::PIPE),
+            EffectId::GLIMMER_CAPE_FADE => (Magical, "barrier_block", left, ItemId::GLIMMER_CAPE),
             EffectId::PAVISE_SHIELD => {
-                let crest = catalogue().item_by_key("item_solar_crest")?;
-                let of_crest = self.inflictor == Some(Inflictor::Item(crest));
+                let of_crest = (self.inflictor)() == Some(Inflictor::Item(ItemId::SOLAR_CREST));
                 let item = if of_crest {
-                    "item_solar_crest"
+                    ItemId::SOLAR_CREST
                 } else {
-                    "item_pavise"
+                    ItemId::PAVISE
                 };
                 (Physical, "absorb_amount", left, item)
             }
             EffectId::ASH_LEGION_SHIELD => {
-                (Physical, "block_amount", left, "item_ash_legion_shield")
+                (Physical, "block_amount", left, ItemId::ASH_LEGION_SHIELD)
             }
             EffectId::ROYALE_WITH_CHEESE_SHIELD => {
-                (All, "shield", Taken(held.armor), "item_royale_with_cheese")
+                let taken = Taken(held.armor);
+                (All, "shield", taken, ItemId::ROYALE_WITH_CHEESE)
             }
             EffectId::CONSECRATED_WRAPS_BARRIER => {
                 return Some(Told {
@@ -247,7 +247,6 @@ impl Worn<'_> {
             }
             _ => return None,
         };
-        let item = catalogue().item_by_key(item)?;
         Some(Told {
             kind,
             whole: dotaoss_core::item_def(item)?.value_int(whole),
@@ -259,7 +258,7 @@ impl Worn<'_> {
     /// So many times a value of the spell, at its level and with what its caster has learned.
     fn value(&self, value: &Lv, times: i32) -> i32 {
         let rank = usize::try_from(self.modifier.ability_level.max(1) - 1).unwrap_or(0);
-        let one = self.caster.map_or_else(
+        let one = (self.caster)().map_or_else(
             || value.at(rank),
             |caster| value.held_at_hero_level(rank, caster.level, |by| caster.holds(by)),
         );
@@ -328,8 +327,8 @@ pub(crate) mod tests {
     fn worn(modifier: &LiveModifier) -> Worn<'_> {
         Worn {
             modifier,
-            inflictor: None,
-            caster: None,
+            inflictor: &|| None,
+            caster: &|| None,
             max_hp: 1_000,
         }
     }
@@ -492,7 +491,7 @@ pub(crate) mod tests {
         let whole = |hero, talent, effect, modifier: LiveModifier| {
             let caster = Some(having_learned(hero, &[talent]));
             let worn = Worn {
-                caster,
+                caster: &|| caster,
                 ..worn(&modifier)
             };
             (worn.barrier(effect)).map(|barrier| (barrier.remaining, barrier.maximum))
@@ -545,7 +544,7 @@ pub(crate) mod tests {
             ..NOTHING_TOLD
         };
         let bubble = Worn {
-            inflictor: Some(Inflictor::Ability(small)),
+            inflictor: &|| Some(Inflictor::Ability(small)),
             ..worn(&struck)
         };
         let whole = bubble.bubble(small).expect("a bubble");

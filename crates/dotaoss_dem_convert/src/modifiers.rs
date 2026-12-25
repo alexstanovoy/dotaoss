@@ -1317,8 +1317,8 @@ impl ModifierTracker {
                 .map_or_else(|| cat.effect_by_key(name), |cached| cached.effect);
             let worn = Worn {
                 modifier,
-                inflictor: modifier.ability_handle.and_then(&resolve_inflictor),
-                caster: modifier.caster_handle.and_then(&facts_of),
+                inflictor: &|| modifier.ability_handle.and_then(&resolve_inflictor),
+                caster: &|| modifier.caster_handle.and_then(&facts_of),
                 max_hp: unit_max_hp,
             };
             if name == "modifier_item_safety_bubble" {
