@@ -2185,6 +2185,8 @@ pub(crate) struct DerivedStats {
     pub cast_speed: CastSpeed,
     pub slowed: bool,
     pub damage: DamageChange,
+    /// The health and the mana a second that the effects it wears give it.
+    pub regen_gained: (Fixed, Fixed),
 }
 
 /// What shortens the casts of a unit.
@@ -2536,6 +2538,8 @@ struct ModifierContext<'a> {
 #[derive(Default)]
 struct ActiveStats {
     damage: DamageChange,
+    /// Health and mana a second, in hundredths.
+    regen: (i32, i32),
     armor: Fixed,
     base_armor_cut: i32,
     total_armor_pct: i32,
@@ -2886,6 +2890,8 @@ impl ActiveStats {
             delta.total_armor_pct
         };
         self.total_armor_pct += i32::from(total_armor);
+        self.regen.0 = (self.regen.0).saturating_add(delta.hp_regen_hundredths);
+        self.regen.1 = (self.regen.1).saturating_add(i32::from(delta.mana_regen_hundredths));
         let gained = i32::from(delta.damage);
         self.damage.whole.add(gained, delta.damage_bp);
         self.damage.outgoing_pct =
@@ -3889,6 +3895,7 @@ impl ActiveStats {
                 let steps = modifier.stacks.min(rules::FLAGBEARER_AURA_MAGIC_RESIST_CAP);
                 delta.magic_resist_pct =
                     (rules::FLAGBEARER_AURA_MAGIC_RESIST_PCT * steps as i32) as i16;
+                delta.hp_regen_hundredths = rules::FLAGBEARER_AURA_REGEN;
             }
             "modifier_razor_unstable_current" if !context.broken => {
                 delta.move_speed_bp = hero_level_value(&UNSTABLE_CURRENT.movespeed_pct) / 10;
@@ -4875,6 +4882,10 @@ pub(crate) fn compute_derived_stats(
         },
         slowed: active.pace_slow < 0 || mod_flags.has_slow,
         damage: active.damage,
+        regen_gained: (
+            Fixed::from_ratio(active.regen.0, 100),
+            Fixed::from_ratio(active.regen.1, 100),
+        ),
     }
 }
 

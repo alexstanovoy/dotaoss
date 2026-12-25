@@ -1760,8 +1760,8 @@ impl Converter {
         let hp = base.hp.unwrap_or(max_hp).clamp(1, max_hp);
         let max_mana = base.max_mana;
         let mana = base.mana;
-        let hp_regen = base.hp_regen;
-        let mana_regen = base.mana_regen;
+        let mut hp_regen = base.hp_regen;
+        let mut mana_regen = base.mana_regen;
         let base_damage = if unit_kind == UnitKind::Hero
             && base.damage_min == 0
             && base.damage_max == 0
@@ -1952,6 +1952,7 @@ impl Converter {
             cast_speed,
             slowed: derived_slowed,
             damage: damage_change,
+            regen_gained,
         } = compute_derived_stats(
             StatInputs {
                 body,
@@ -2001,6 +2002,11 @@ impl Converter {
             },
             &stat_modifiers,
         );
+        // Of a lane creep Dota networks what it mends by itself, whatever mends it besides.
+        if creep_tier.is_some() {
+            hp_regen += regen_gained.0;
+            mana_regen += regen_gained.1;
+        }
         let attack_damage = AttackDamage::of(
             base_damage,
             base.damage_bonus,

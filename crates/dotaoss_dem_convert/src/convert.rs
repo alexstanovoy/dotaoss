@@ -2040,10 +2040,10 @@ impl UnitStats {
             mana_fixed: f32_to_fixed(mana),
             hp_regen: float(&layout.hp_regen)
                 .or_else(|| float(&layout.hp_regen_base))
-                .map_or(Fixed::ZERO, f32_to_fixed),
+                .map_or(Fixed::ZERO, regeneration),
             mana_regen: float(&layout.mana_regen)
                 .or_else(|| float(&layout.mana_regen_base))
-                .map_or(Fixed::ZERO, f32_to_fixed),
+                .map_or(Fixed::ZERO, regeneration),
             move_speed: integer(&layout.move_speed).unwrap_or(0).max(0),
             damage_min,
             damage_max,
@@ -5943,6 +5943,17 @@ fn point_seen_by_geom(
     SeenBy {
         radiant: seen_team(0),
         dire: seen_team(1),
+    }
+}
+
+/// Health or mana a second as Dota networks it: in steps that miss zero, so that what mends nothing
+/// is told as mending a hundredth less.
+fn regeneration(per_second: f32) -> Fixed {
+    const HALF_A_STEP: f32 = 0.0125;
+    if per_second.abs() < HALF_A_STEP {
+        Fixed::ZERO
+    } else {
+        f32_to_fixed(per_second)
     }
 }
 
