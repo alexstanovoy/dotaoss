@@ -20,7 +20,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::barriers::{Worn, barrier_beside};
 use crate::catalogue::catalogue;
-use crate::derived_stats::CasterFacts;
+use crate::derived_stats::{CasterFacts, NamedChange};
 use crate::effect_terms::{self, Shown};
 use crate::fields::{believed, deadline_to_ticks_left, modifier_ticks, source2_to_vec2};
 use crate::ground_effects::Spot;
@@ -326,6 +326,7 @@ struct CachedModClass {
     lies_dormant: bool,
     is_a_lifetime: bool,
     shown: Shown,
+    change: NamedChange,
     flag_tag: ModFlagTag,
 }
 
@@ -506,6 +507,7 @@ impl CachedModClass {
             lies_dormant: lies_dormant(name),
             is_a_lifetime: effect_terms::is_a_lifetime(name),
             shown: effect_terms::shown(name),
+            change: NamedChange::of(name),
             flag_tag,
         }
     }
@@ -560,6 +562,13 @@ impl ModifierTracker {
             return Some(&cached.name);
         }
         m.name(tables)
+    }
+
+    /// What the `name` of a modifier tells of its change of stats.
+    #[inline]
+    pub(crate) fn named_change(&self, modifier: &LiveModifier, name: &str) -> NamedChange {
+        self.cached_class(modifier.modifier_class)
+            .map_or_else(|| NamedChange::of(name), |class| class.change)
     }
 
     /// Observes one write to any string table; tracks `"ActiveModifiers"` and caches `"ModifierNames"`.

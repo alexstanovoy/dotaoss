@@ -43,6 +43,8 @@ impl CasterFacts {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct StatModifier<'a> {
     pub name: &'a str,
+    /// What its name tells, when that is at hand.
+    pub change: Option<NamedChange>,
     pub level: u8,
     pub stacks: u32,
     pub source_damage: Option<i32>,
@@ -191,6 +193,14 @@ impl Grants<'_> {
 }
 
 impl StatModifier<'_> {
+    fn change(&self) -> NamedChange {
+        self.change.unwrap_or_else(|| NamedChange::of(self.name))
+    }
+
+    pub(crate) fn mark(&self) -> Option<Mark> {
+        self.change().mark
+    }
+
     /// How much of an item's own numbers it works with.
     fn potency(&self) -> dotaoss_core::ItemPotency {
         self.effectiveness
@@ -217,21 +227,143 @@ impl StatModifier<'_> {
     }
 }
 
+/// The modifiers the rules ask after by name: passives whose modifiers tell nothing of what they do,
+/// and forms that change what something else does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mark {
+    Aggrandize,
+    BrewedUp,
+    BrightSpeed,
+    Colossal,
+    DragonForm,
+    EbbAndFlow,
+    Equilibrium,
+    GhoulFrenzy,
+    Horsepower,
+    Illusion,
+    Insurmountable,
+    IntrinsicEdge,
+    Invisible,
+    KezKatana,
+    KezSai,
+    Metamorphosis,
+    Overclocking,
+    Shapeshift,
+    SolidCore,
+    SpiritForm,
+    Tether,
+    TetherHaste,
+    Trample,
+    TreeGrab,
+    UnstableCurrent,
+    Vendetta,
+    VendettaFast,
+    WolfBite,
+}
+
+impl Mark {
+    fn of(name: &str) -> Option<Self> {
+        Some(match name {
+            "modifier_dark_seer_aggrandize" => Self::Aggrandize,
+            "modifier_brewmaster_drunken_brawler_brewed_up" => Self::BrewedUp,
+            "modifier_keeper_of_the_light_bright_speed" => Self::BrightSpeed,
+            "modifier_primal_beast_colossal" => Self::Colossal,
+            "modifier_dragon_knight_dragon_form" => Self::DragonForm,
+            "modifier_morphling_ebb_and_flow_intrinsic" => Self::EbbAndFlow,
+            "modifier_obsidian_destroyer_equilibrium" => Self::Equilibrium,
+            "modifier_life_stealer_ghoul_frenzy" => Self::GhoulFrenzy,
+            "modifier_centaur_horsepower" => Self::Horsepower,
+            "modifier_illusion" => Self::Illusion,
+            "modifier_tiny_insurmountable" => Self::Insurmountable,
+            "modifier_void_spirit_intrinsic_edge" => Self::IntrinsicEdge,
+            "modifier_invisible" => Self::Invisible,
+            "modifier_kez_katana" => Self::KezKatana,
+            "modifier_kez_sai" => Self::KezSai,
+            "modifier_terrorblade_metamorphosis" => Self::Metamorphosis,
+            "modifier_rattletrap_overclocking" => Self::Overclocking,
+            "modifier_lycan_shapeshift" => Self::Shapeshift,
+            "modifier_magnataur_solid_core" => Self::SolidCore,
+            "modifier_keeper_of_the_light_spirit_form" => Self::SpiritForm,
+            "modifier_wisp_tether" => Self::Tether,
+            "modifier_wisp_tether_haste" => Self::TetherHaste,
+            "modifier_primal_beast_trample" => Self::Trample,
+            "modifier_tiny_tree_grab" => Self::TreeGrab,
+            "modifier_razor_unstable_current" => Self::UnstableCurrent,
+            "modifier_nyx_assassin_vendetta" => Self::Vendetta,
+            "modifier_nyx_assassin_vendetta_fast" => Self::VendettaFast,
+            "modifier_lycan_wolf_bite" => Self::WolfBite,
+            _ => return None,
+        })
+    }
+}
+
+/// Which [`Mark`]s a unit wears.
+#[derive(Clone, Copy)]
+pub(super) struct Marks(u32);
+
+impl Marks {
+    pub(super) fn of(modifiers: &[StatModifier<'_>]) -> Self {
+        let worn = modifiers.iter().filter_map(StatModifier::mark);
+        Self(worn.fold(0, |marks, mark| marks | 1 << mark as u32))
+    }
+
+    pub(super) fn has(self, mark: Mark) -> bool {
+        self.0 & 1 << mark as u32 != 0
+    }
+}
+
+/// What the name of a Source modifier tells of the change it makes, the same whoever wears it:
+/// worked out once a name, and not for every modifier at every tick.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NamedChange {
+    /// The effects whose stat change it makes on whoever laid it, on a friend and on a foe.
+    effects: [Option<EffectId>; 3],
+    /// With how many stacks it starts to.
+    least_stacks: u32,
+    hand_listed: bool,
+    pub(crate) mark: Option<Mark>,
+}
+
+impl NamedChange {
+    pub(crate) fn of(name: &str) -> Self {
+        let laid = [(true, false), (false, false), (false, true)];
+        let changes_stats = |&effect: &EffectId| {
+            stat_modifier_catalogue().contains_key(&effect)
+                || dotaoss_core::effect_def(effect).is_some_and(|row| row.stat.is_some())
+        };
+        Self {
+            effects: laid.map(|(by_itself, by_foe)| {
+                effect_named(name, by_itself, by_foe).filter(changes_stats)
+            }),
+            // It hides him by a tree from its first stack on, and speeds him up with the second.
+            least_stacks: match name {
+                "modifier_treant_natures_guise_tree_walking" => 2,
+                _ => 0,
+            },
+            hand_listed: HAND_LISTED.contains(&name),
+            mark: Mark::of(name),
+        }
+    }
+
+    /// Whether a modifier of this name leaves every stat as it is, as most of them do.
+    pub(crate) fn changes_nothing(&self) -> bool {
+        self.effects == [None; 3] && !self.hand_listed && self.mark.is_none()
+    }
+}
+
 /// The effect whose stat change a Source modifier makes: the one it names, but for the few that
 /// are one modifier in Dota and several effects here, or the other way round.
-fn stat_effect(modifier: &StatModifier<'_>) -> Option<EffectId> {
-    let name = match modifier.name {
+fn effect_named(name: &str, by_itself: bool, by_foe: bool) -> Option<EffectId> {
+    let name = match name {
         // Dota burns the enemies Scorched Earth reaches with the modifier that hastens Doom.
-        "modifier_doom_bringer_scorched_earth_effect" if !modifier.self_cast => return None,
-        "modifier_spectre_spectral_dagger_in_path" if modifier.self_cast => {
+        "modifier_doom_bringer_scorched_earth_effect" if !by_itself => return None,
+        "modifier_spectre_spectral_dagger_in_path" if by_itself => {
             "modifier_spectre_spectral_dagger_haste"
         }
         "modifier_bounty_hunter_wind_walk_ally" => "modifier_bounty_hunter_wind_walk",
         // Dota lays one modifier on friend and foe alike, and it slows the foe alone.
-        "modifier_shadow_demon_purge_slow" if !modifier.caster_team_is_enemy => return None,
-        "modifier_pugna_decrepify" if !modifier.caster_team_is_enemy => {
-            "modifier_pugna_decrepify_ally"
-        }
+        "modifier_shadow_demon_purge_slow" if !by_foe => return None,
+        "modifier_pugna_decrepify" if !by_foe => "modifier_pugna_decrepify_ally",
         // Whoever faces Medusa wears both, and is slowed by one of them.
         "modifier_medusa_stone_gaze_facing" => return None,
         "modifier_medusa_stone_gaze_slow" => "modifier_medusa_stone_gaze_facing",
@@ -244,8 +376,6 @@ fn stat_effect(modifier: &StatModifier<'_>) -> Option<EffectId> {
         // It counts the others, which slow one by one.
         "modifier_furion_curse_of_the_forest" => return None,
         "modifier_furion_curse_of_the_forest_instance" => "modifier_furion_curse_of_the_forest",
-        // It hides him by a tree from its first stack on, and speeds him up with the second.
-        "modifier_treant_natures_guise_tree_walking" if modifier.stacks < 2 => return None,
         name => name,
     };
     let shown = catalogue().effects_by_key.get(name);
@@ -253,7 +383,7 @@ fn stat_effect(modifier: &StatModifier<'_>) -> Option<EffectId> {
     let effect = shown.or_else(|| catalogue().hidden_effects_by_key.get(name));
     effect
         .copied()
-        .filter(|&effect| !(modifier.self_cast && is_borne_by_its_giver(effect)))
+        .filter(|&effect| !(by_itself && is_borne_by_its_giver(effect)))
 }
 
 /// Whether an effect is of one of Invoker's orbs. Dota has a modifier for each that circles him, and
@@ -460,9 +590,18 @@ impl ActiveStats {
         {
             return;
         }
-        let effect = stat_effect(&modifier);
+        let change = modifier.change();
+        let [on_itself, on_a_friend, on_a_foe] = change.effects;
+        let effect = if modifier.self_cast {
+            on_itself
+        } else if modifier.caster_team_is_enemy {
+            on_a_foe
+        } else {
+            on_a_friend
+        };
+        let effect = effect.filter(|_| modifier.stacks >= change.least_stacks);
         let row = effect.and_then(dotaoss_core::effect_def);
-        let by_effect = row.and_then(|row| stat_modifier_catalogue().get(row.key));
+        let by_effect = row.and_then(|row| stat_modifier_catalogue().get(&row.id));
         if let Some(row) = row
             && (by_effect.is_some() || row.stat.is_some())
         {
@@ -609,32 +748,35 @@ impl ActiveStats {
                 }
             }
         }
-        if by_effect.is_none()
-            && !HAND_LISTED.contains(&modifier.name)
-            && self.add_tabled(modifier, context)
+        if change.hand_listed {
+            self.add_scripted_modifier(modifier, context);
+        } else if by_effect.is_none()
+            && let Some(row) = row
         {
-            return;
+            self.add_tabled(row, modifier, context);
         }
-        self.add_scripted_modifier(modifier, context);
     }
 
     /// What a Source modifier does to its wearer, from the stat table of the effect it names:
-    /// the one table the live server lays the effect with. Whether a table took the modifier.
-    fn add_tabled(&mut self, modifier: StatModifier<'_>, context: &ModifierContext<'_>) -> bool {
-        let Some(effect) = stat_effect(&modifier) else {
-            return false;
-        };
-        let Some(row) = dotaoss_core::effect_def(effect).filter(|row| row.stat.is_some()) else {
-            return false;
+    /// the one table the live server lays the effect with.
+    fn add_tabled(
+        &mut self,
+        row: &dotaoss_core::EffectDef,
+        modifier: StatModifier<'_>,
+        context: &ModifierContext<'_>,
+    ) {
+        let effect = row.id;
+        let Some(table) = row.stat else {
+            return;
         };
         if held_back(row, &modifier, context) {
-            return true;
+            return;
         }
         match effect {
-            EffectId::DUST_OF_APPEARANCE if !context.hides => return true,
-            EffectId::BATTLE_HUNGER if !modifier.faces_away => return true,
+            EffectId::DUST_OF_APPEARANCE if !context.hides => return,
+            EffectId::BATTLE_HUNGER if !modifier.faces_away => return,
             // The Surge that draws it reaches allies immune to magic, and its trail no enemy who is.
-            EffectId::DARK_SEER_SURGE_TRAIL if context.debuff_immune => return true,
+            EffectId::DARK_SEER_SURGE_TRAIL if context.debuff_immune => return,
             _ => {}
         }
         let ability = match modifier.inflictor {
@@ -696,23 +838,20 @@ impl ActiveStats {
         };
         let laying = match in_known_form(effect, laying, &modifier, context) {
             Some(laying) => laying,
-            None if dotaoss_core::depends_on_form(effect, &laying) => return false,
+            None if dotaoss_core::depends_on_form(effect, &laying) => return,
             None => laying,
         };
+        let mut stat = table(&laying);
         // A stack count of none is of an effect that does not stack, or of one waiting for its
         // first stack.
         if modifier.stacks == 0
             && !matches!(effect, EffectId::CLINKZ_STRAFE | EffectId::CHAKRAM_DEBUFF)
             && !is_an_orb(effect)
             && row.stack_policy() != StackPolicy::Multiple
-            && dotaoss_core::effect_stat(effect, &laying)
-                != dotaoss_core::effect_stat(effect, &laying.with_stacks(2))
+            && stat != table(&laying.with_stacks(2))
         {
-            return true;
+            return;
         }
-        let Some(mut stat) = dotaoss_core::effect_stat(effect, &laying) else {
-            return false;
-        };
         match effect {
             // Its table gives one stack's worth beside what is left of all of them.
             EffectId::TAILWIND => stat.delta.move_speed_bp = 0,
@@ -737,7 +876,7 @@ impl ActiveStats {
             EffectId::LIQUID_COURAGE => {
                 let Some(told) = modifier.told_pace.filter(|_| modifier.ticks_left.is_some())
                 else {
-                    return true;
+                    return;
                 };
                 stat.delta.move_speed_bp = told;
             }
@@ -766,7 +905,6 @@ impl ActiveStats {
         }
         self.add_stat(stat);
         self.add_rules(effect, &laying, context);
-        true
     }
 
     fn add_stat(&mut self, stat: dotaoss_core::EffectStat) {
@@ -1463,14 +1601,14 @@ impl CataloguedModifier {
     }
 }
 
-fn stat_modifier_catalogue() -> &'static FxHashMap<&'static str, Vec<CataloguedModifier>> {
-    static CATALOGUE: std::sync::OnceLock<FxHashMap<&str, Vec<CataloguedModifier>>> =
+fn stat_modifier_catalogue() -> &'static FxHashMap<EffectId, Vec<CataloguedModifier>> {
+    static CATALOGUE: std::sync::OnceLock<FxHashMap<EffectId, Vec<CataloguedModifier>>> =
         std::sync::OnceLock::new();
     CATALOGUE.get_or_init(|| {
         let mut modifiers = FxHashMap::<_, Vec<_>>::default();
         let mut insert = |effect, modifier| {
             if let Some(def) = dotaoss_core::effect_def(effect) {
-                modifiers.entry(def.key).or_default().push(modifier);
+                modifiers.entry(def.id).or_default().push(modifier);
             }
         };
         for item in &dotaoss_core::ITEMS {
@@ -1630,6 +1768,7 @@ mod tests {
             };
             StatModifier {
                 name,
+                change: None,
                 level: self.of(&[0, 1, 4, 255]),
                 stacks: self.count(),
                 source_damage: self.of(&[None, Some(()), Some(())]).map(|()| self.whole()),

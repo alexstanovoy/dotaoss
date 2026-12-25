@@ -18,7 +18,8 @@ use crate::fields::{MOST, believed, f32_to_fixed};
 use crate::kit::fights_with_sai;
 use crate::modifiers::UnitModifierFlags;
 
-pub(crate) use scripted_modifiers::{CasterFacts, StatModifier};
+use scripted_modifiers::Marks;
+pub(crate) use scripted_modifiers::{CasterFacts, Mark, NamedChange, StatModifier};
 
 const DIVINE_REGALIA: ItemId = ItemId(214);
 
@@ -448,16 +449,16 @@ impl ActiveStats {
         context: &ModifierContext<'_>,
         attributes: Attributes,
         source: &SourceStatFacts,
-        wears: impl Fn(&str) -> bool,
+        worn: Marks,
     ) {
         use dotaoss_core::heroes::{
             obsidian_destroyer::data::OBSIDIAN_DESTROYER_EQUILIBRIUM_V as EQUILIBRIUM,
             phantom_assassin::data::PHANTOM_ASSASSIN_IMMATERIAL_V as IMMATERIAL,
             tiny::data::{TINY_GROW_V as GROW, TINY_INSURMOUNTABLE_V as INSURMOUNTABLE},
         };
-        self.apply_range_passives(context, &wears);
-        self.apply_slow_resistance_passives(context, attributes, source.health.1, &wears);
-        self.apply_resistance_passives(context, &wears);
+        self.apply_range_passives(context, worn);
+        self.apply_slow_resistance_passives(context, attributes, source.health.1, worn);
+        self.apply_resistance_passives(context, worn);
         if context.broken {
             return;
         }
@@ -470,7 +471,7 @@ impl ActiveStats {
         }
         if !self.illusion
             && ((context.ability_rank)(AbilityId::TINY_INSURMOUNTABLE) > 0
-                || wears("modifier_tiny_insurmountable"))
+                || worn.has(Mark::Insurmountable))
         {
             let strength = attributes.strength.to_int().max(0);
             let slow = strength * INSURMOUNTABLE.str_to_slow_resist_pct.first().int();
@@ -490,11 +491,10 @@ impl ActiveStats {
             self.evasion = self.evasion.or(Odds::percent(evasion.clamp(0, 100) as u8));
         }
         if !self.illusion {
-            self.apply_attack_speed_passives(context, attributes, source.health, &wears);
+            self.apply_attack_speed_passives(context, attributes, source.health, worn);
         }
         if !self.illusion
-            && ((context.ability_rank)(AbilityId::EQUILIBRIUM) > 0
-                || wears("modifier_obsidian_destroyer_equilibrium"))
+            && ((context.ability_rank)(AbilityId::EQUILIBRIUM) > 0 || worn.has(Mark::Equilibrium))
         {
             let mana_as_speed = EQUILIBRIUM.mana_as_ms.value.talented(0, context.learned).0;
             self.attribute_pace += source.current_mana.mul_ratio(mana_as_speed, 100_000);
@@ -502,16 +502,12 @@ impl ActiveStats {
     }
 
     /// The attack range of passives whose modifiers tell nothing of it. Illusions have it too.
-    fn apply_range_passives(
-        &mut self,
-        context: &ModifierContext<'_>,
-        wears: &impl Fn(&str) -> bool,
-    ) {
+    fn apply_range_passives(&mut self, context: &ModifierContext<'_>, worn: Marks) {
         use dotaoss_core::heroes::{
             templar_assassin::data::TEMPLAR_ASSASSIN_PSI_BLADES_V as PSI_BLADES,
             tiny::data::TINY_TREE_GRAB_V as TREE_GRAB,
         };
-        if wears("modifier_tiny_tree_grab") && !context.ranged {
+        if worn.has(Mark::TreeGrab) && !context.ranged {
             self.least_range = TREE_GRAB.attack_range.first().int();
         }
         if context.broken || !context.ranged {
@@ -535,7 +531,7 @@ impl ActiveStats {
         context: &ModifierContext<'_>,
         attributes: Attributes,
         max_health: Fixed,
-        wears: &impl Fn(&str) -> bool,
+        worn: Marks,
     ) {
         use dotaoss_core::heroes::{
             magnataur::data::MAGNATAUR_SOLID_CORE_V as SOLID_CORE,
@@ -546,13 +542,13 @@ impl ActiveStats {
         if self.illusion {
             return;
         }
-        let holds = |ability, name| (context.ability_rank)(ability) > 0 || wears(name);
+        let holds = |ability, mark| (context.ability_rank)(ability) > 0 || worn.has(mark);
         // Unlike the others, it goes on through Break.
-        if holds(AbilityId::COLOSSAL, "modifier_primal_beast_colossal") {
+        if holds(AbilityId::COLOSSAL, Mark::Colossal) {
             let steps = max_health.to_int() / COLOSSAL.hp_per_threshold.first().int().max(1);
             let milli = COLOSSAL.base_slow_resist.first().0
                 + COLOSSAL.slow_resistance_per_threshold.first().0 * steps;
-            let times = if wears("modifier_primal_beast_trample") {
+            let times = if worn.has(Mark::Trample) {
                 let more = COLOSSAL.trample_bonus.value.talented(0, context.learned);
                 more.int().max(1)
             } else {
@@ -564,15 +560,12 @@ impl ActiveStats {
         if context.broken {
             return;
         }
-        if holds(AbilityId::SOLID_CORE, "modifier_magnataur_solid_core") {
+        if holds(AbilityId::SOLID_CORE, Mark::SolidCore) {
             let percent = SOLID_CORE.slow_resistance.first().int() + i32::from(context.level);
             let resist = (percent * 100).clamp(0, MOST_BP);
             self.slow_resist = dotaoss_core::resist_both(self.slow_resist, resist);
         }
-        if holds(
-            AbilityId::EBB_AND_FLOW,
-            "modifier_morphling_ebb_and_flow_intrinsic",
-        ) {
+        if holds(AbilityId::EBB_AND_FLOW, Mark::EbbAndFlow) {
             let resist =
                 attributes.strength.to_int() * EBB_AND_FLOW.slow_resist_per_str.first().int();
             let resist = resist.clamp(0, rules::NOMINAL_BP);
@@ -581,11 +574,7 @@ impl ActiveStats {
     }
 
     /// The armor and the magic resistance of passives whose modifiers tell nothing of them.
-    fn apply_resistance_passives(
-        &mut self,
-        context: &ModifierContext<'_>,
-        wears: &impl Fn(&str) -> bool,
-    ) {
+    fn apply_resistance_passives(&mut self, context: &ModifierContext<'_>, worn: Marks) {
         use dotaoss_core::heroes::{
             antimage::data::ANTIMAGE_COUNTERSPELL_V as COUNTERSPELL,
             dragon_knight::data::DRAGON_KNIGHT_DRAGON_BLOOD_V as DRAGON_BLOOD,
@@ -597,7 +586,7 @@ impl ActiveStats {
         if (context.ability_rank)(AbilityId::DRAGON_BLOOD) > 0 {
             let armor = at_hero_level(DRAGON_BLOOD.armor.value, context.level, context.learned);
             let more = &DRAGON_BLOOD.regen_and_armor_multiplier_during_dragon_form;
-            let share = if wears("modifier_dragon_knight_dragon_form") {
+            let share = if worn.has(Mark::DragonForm) {
                 100 + more.value.talented(0, context.learned).trunc()
             } else {
                 100
@@ -629,14 +618,14 @@ impl ActiveStats {
         context: &ModifierContext<'_>,
         attributes: Attributes,
         (health, max_health): (Fixed, Fixed),
-        wears: &impl Fn(&str) -> bool,
+        worn: Marks,
     ) {
         use dotaoss_core::heroes::{
             dark_seer::data::DARK_SEER_AGGRANDIZE_V as AGGRANDIZE, huskar::stats::berserkers_blood,
             life_stealer::stats::ghoul_frenzy_attack_speed, void_spirit::stats::intrinsic_edge,
         };
         let rank = |ability| (context.ability_rank)(ability);
-        if rank(AbilityId::GHOUL_FRENZY) > 0 || wears("modifier_life_stealer_ghoul_frenzy") {
+        if rank(AbilityId::GHOUL_FRENZY) > 0 || worn.has(Mark::GhoulFrenzy) {
             self.attack_speed += ghoul_frenzy_attack_speed(context.level);
         }
         let blood_rank = rank(AbilityId::BERSERKERS_BLOOD);
@@ -649,10 +638,10 @@ impl ActiveStats {
             self.attack_speed_fraction += blood.attack_speed;
             self.magic_resist = dotaoss_core::resist_both(self.magic_resist, blood.magic_resist_bp);
         }
-        if rank(AbilityId::INTRINSIC_EDGE) > 0 || wears("modifier_void_spirit_intrinsic_edge") {
+        if rank(AbilityId::INTRINSIC_EDGE) > 0 || worn.has(Mark::IntrinsicEdge) {
             self.agility_speed_pct = Some(intrinsic_edge().0);
         }
-        if rank(AbilityId::AGGRANDIZE) > 0 || wears("modifier_dark_seer_aggrandize") {
+        if rank(AbilityId::AGGRANDIZE) > 0 || worn.has(Mark::Aggrandize) {
             self.attack_speed_fraction += attributes
                 .intelligence
                 .mul_ratio(AGGRANDIZE.int_to_atkspd.first().0, 1_000)
@@ -795,13 +784,14 @@ pub(crate) fn compute_derived_stats(
         .iter()
         .find(|ability| ability.id == AbilityId::SWITCH_STANCE)
         .map_or(is_ranged, |stance| !stance.on);
-    for modifier in modifiers.iter().filter(|_| hero_id.is_some()) {
-        match modifier.name {
-            "modifier_lycan_shapeshift" | "modifier_lycan_wolf_bite" => ranged = false,
-            "modifier_dragon_knight_dragon_form" | "modifier_terrorblade_metamorphosis" => {
-                ranged = true
+    let worn = Marks::of(modifiers);
+    if hero_id.is_some() {
+        for mark in modifiers.iter().filter_map(StatModifier::mark) {
+            match mark {
+                Mark::Shapeshift | Mark::WolfBite => ranged = false,
+                Mark::DragonForm | Mark::Metamorphosis => ranged = true,
+                _ => {}
             }
-            _ => {}
         }
     }
     let (mut carried, has_active_gem, boots_speed) = carried_stats(
@@ -836,16 +826,10 @@ pub(crate) fn compute_derived_stats(
         shard: mod_flags.upgrades.shard,
         broken: mod_flags.passives_disabled,
         debuff_immune: source.debuff_immune,
-        brewed_up: modifiers
-            .iter()
-            .any(|modifier| modifier.name == "modifier_brewmaster_drunken_brawler_brewed_up"),
-        overclocked: modifiers
-            .iter()
-            .any(|modifier| modifier.name == "modifier_rattletrap_overclocking"),
+        brewed_up: worn.has(Mark::BrewedUp),
+        overclocked: worn.has(Mark::Overclocking),
         hides: source.hides,
-        faded: modifiers
-            .iter()
-            .any(|modifier| modifier.name == "modifier_invisible"),
+        faded: worn.has(Mark::Invisible),
         unseen: source.unseen,
         in_water: source.in_water,
         missing_health_pct: missing_health_pct(source.health),
@@ -853,15 +837,16 @@ pub(crate) fn compute_derived_stats(
         learned: &learned,
         ability_rank: &ability_rank,
     };
-    for modifier in modifiers.iter().copied().filter(|modifier| {
-        modifier.name != "modifier_razor_unstable_current"
-                // It outlives the Vendetta it quickens.
-                && (modifier.name != "modifier_nyx_assassin_vendetta_fast"
-                    || modifiers
-                        .iter()
-                        .any(|other| other.name == "modifier_nyx_assassin_vendetta"))
-    }) {
-        active.add_modifier(modifier, &context);
+    for modifier in modifiers {
+        let counts = match modifier.mark() {
+            Some(Mark::UnstableCurrent) => false,
+            // It outlives the Vendetta it quickens.
+            Some(Mark::VendettaFast) => worn.has(Mark::Vendetta),
+            _ => true,
+        };
+        if counts {
+            active.add_modifier(*modifier, &context);
+        }
     }
     if hero_id == Some(HeroId::RAZOR) && !mod_flags.passives_disabled {
         active.add_scripted_modifier(
@@ -889,8 +874,7 @@ pub(crate) fn compute_derived_stats(
         }
         DerivedUnit::Other { def, .. } => (def, attributes),
     };
-    let wears = |name: &str| modifiers.iter().any(|modifier| modifier.name == name);
-    active.apply_passives(&context, attributes, &source, wears);
+    active.apply_passives(&context, attributes, &source, worn);
     if let Some(stops) = source.roshan_stops {
         let migration = &dotaoss_core::ROSHAN_MIGRATION;
         active.pace_flat +=
@@ -910,19 +894,17 @@ pub(crate) fn compute_derived_stats(
             boots_speed.max(Fixed::from_int(treads.carried.move_speed))
         });
     if !mod_flags.passives_disabled {
-        if ability_rank(AbilityId::HORSEPOWER) > 0 || wears("modifier_centaur_horsepower") {
+        if ability_rank(AbilityId::HORSEPOWER) > 0 || worn.has(Mark::Horsepower) {
             let data = &dotaoss_core::heroes::centaur::data::CENTAUR_HORSEPOWER_V;
             let fraction = Fixed::from_ratio(data.strength_to_movement_pct.first().int(), 100);
             active.boots_speed = active.boots_speed.max(attributes.strength * fraction);
             active.cap = active.cap.max(600);
         }
-        if ability_rank(AbilityId::BRIGHT_SPEED) > 0
-            || wears("modifier_keeper_of_the_light_bright_speed")
-        {
+        if ability_rank(AbilityId::BRIGHT_SPEED) > 0 || worn.has(Mark::BrightSpeed) {
             use dotaoss_core::heroes::keeper_of_the_light::data::KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V as SPIRIT_FORM;
             use dotaoss_core::heroes::keeper_of_the_light::stats::bright_speed_pace;
             let pace = bright_speed_pace(attributes.intelligence);
-            active.attribute_pace += if wears("modifier_keeper_of_the_light_spirit_form") {
+            active.attribute_pace += if worn.has(Mark::SpiritForm) {
                 pace * Fixed::from_ratio(
                     100 + SPIRIT_FORM
                         .movement_speed
@@ -990,10 +972,7 @@ pub(crate) fn compute_derived_stats(
     let base_ms = base_ms.saturating_add(courier_growth);
     use dotaoss_core::heroes::morphling::data::MORPHLING_EBB_AND_FLOW_V as EBB_AND_FLOW;
     let ebbs_and_flows = !mod_flags.passives_disabled
-        && (ability_rank(AbilityId::EBB_AND_FLOW) > 0
-            || modifiers
-                .iter()
-                .any(|modifier| modifier.name == "modifier_morphling_ebb_and_flow_intrinsic"));
+        && (ability_rank(AbilityId::EBB_AND_FLOW) > 0 || worn.has(Mark::EbbAndFlow));
     if ebbs_and_flows {
         active.attribute_pace += attributes
             .agility
@@ -1093,12 +1072,10 @@ pub(crate) fn compute_derived_stats(
         })
         .filter(|&ms| ms >= 100)
         .unwrap_or_else(|| unit_def.map_or(1_700, |u| u.attack_time));
-    let worn = |name: &str| modifiers.iter().any(|modifier| modifier.name == name);
     // A drafted Kez has none of the abilities that would tell, and then wears one stance alone.
     // Another hero may draft an ability of the sai, and fights with his own weapon all the same.
     let sai = hero_id == Some(HeroId::KEZ)
-        && (fights_with_sai(abilities)
-            || (worn("modifier_kez_sai") && !worn("modifier_kez_katana")));
+        && (fights_with_sai(abilities) || (worn.has(Mark::KezSai) && !worn.has(Mark::KezKatana)));
     let bat_ms = if sai {
         KEZ_WEAPONS.sai_base_attack_time.first().secs().0
     } else {
@@ -1190,7 +1167,7 @@ pub(crate) fn compute_derived_stats(
     };
     let mut vision_int = if is_illusion {
         if modifiers.iter().any(|modifier| {
-            modifier.name == "modifier_illusion"
+            modifier.mark() == Some(Mark::Illusion)
                 && matches!(
                     modifier.inflictor,
                     Some(dotaoss_proto::Inflictor::Ability(

@@ -15,6 +15,7 @@
 
 use super::*;
 use crate::attack_damage::AttackDamage;
+use crate::derived_stats::Mark;
 use crate::ground_effects::Spot;
 use crate::modifiers::{IllusionOrigin, UnitModifierFlags};
 use dotaoss_proto::{AbilityView, Angle, ChannelView, EffectView, ItemView};
@@ -2026,7 +2027,7 @@ impl Converter {
         );
         if stat_modifiers
             .iter()
-            .any(|modifier| modifier.name == "modifier_wisp_tether" && modifier.self_cast)
+            .any(|modifier| modifier.mark() == Some(Mark::Tether) && modifier.self_cast)
         {
             tethers.paces.push((u_vec_idx, pace));
         }
@@ -2407,7 +2408,8 @@ impl Converter {
             .for_entity(idx, ent.handle().raw())
             .filter_map(|modifier| {
                 let name = self.modifiers.modifier_name(modifier, env.tables)?;
-                if !self.modifiers.takes_effect(modifier, now_secs) {
+                let change = self.modifiers.named_change(modifier, name);
+                if change.changes_nothing() || !self.modifiers.takes_effect(modifier, now_secs) {
                     return None;
                 }
                 let inflictor = modifier
@@ -2463,6 +2465,7 @@ impl Converter {
                 };
                 Some(StatModifier {
                     name,
+                    change: Some(change),
                     caster: modifier
                         .caster_handle
                         .and_then(|caster| self.facts_of_caster(env.entities, caster)),
@@ -2511,7 +2514,7 @@ impl Converter {
                     ticks_total: timing.map(|(_, total)| total),
                     inflictor,
                     self_cast: modifier.caster_handle == Some(ent.handle().raw()),
-                    tether_caster: (name == "modifier_wisp_tether_haste")
+                    tether_caster: (change.mark == Some(Mark::TetherHaste))
                         .then(|| {
                             collected
                                 .visible_handle_set
