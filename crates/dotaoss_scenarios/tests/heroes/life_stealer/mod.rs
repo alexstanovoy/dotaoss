@@ -6,7 +6,6 @@
 //! - E — Feast (ranks 1..4 + L25R max-HP physical damage & pre-mitigation heal, BKB pierce, Break, permanent HP, allied creep deny)
 //! - R — Infest + Consume (allied hero ranks 1..3, regen, L15R/L20R, Gleipnir, basic dispel, creep/neutral/ancient/golem takeover & drain, Shard exit Open Wounds + Infest DoT, Scepter enemy hero)
 
-#[path = "life_stealer/dotaoss_only.rs"]
 mod dotaoss_only;
 
 use dotaoss_core::NeutralKind;

@@ -44,7 +44,7 @@ mod legion_commander;
 mod leshrac;
 #[path = "../heroes/lich/mod.rs"]
 mod lich;
-#[path = "../heroes/life_stealer.rs"]
+#[path = "../heroes/life_stealer/mod.rs"]
 mod life_stealer;
 #[path = "../heroes/lina/mod.rs"]
 mod lina;
