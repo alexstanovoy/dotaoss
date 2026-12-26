@@ -68,3 +68,91 @@ fn rapier_secret_shop_5600_unsellable_no_backpack_ownership_drop_and_courier() {
     s.wait_for_item(enemy, "item_rapier", 2.s());
     assert_eq!(s.view(enemy).attack_damage, enemy_dmg0 + 350);
 }
+
+#[test]
+fn stateful_items_project_rapier_level_treads_mode_dispenser_bottle_and_satchel_active() {
+    use dotaoss_proto::{Attribute, RuneKind};
+
+    let (mut s, [hero, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .at(ARENA_WEST)
+            .item("item_rapier")
+            .item("item_power_treads")
+            .item("item_ward_observer")
+            .item("item_ward_sentry")
+            .item("item_bottle")
+            .neutral(
+                1,
+                "item_stonefeather_satchel",
+                Some(item("item_enhancement_mystical")),
+            ),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Divine Rapier projects physical (level 1) vs spell (level 2) mode via ItemView.level.
+    assert_eq!(s.view(hero).item("item_rapier").level, 1);
+    s.hero(hero).use_item("item_rapier").until_cast();
+    assert_eq!(s.view(hero).item("item_rapier").level, 2);
+
+    // 2. Power Treads cycles Strength -> Intelligence -> Agility via ItemView.mode.
+    assert_eq!(
+        s.view(hero).item("item_power_treads").mode,
+        Some(Attribute::Strength)
+    );
+    s.hero(hero).use_item("item_power_treads").until_cast();
+    assert_eq!(
+        s.view(hero).item("item_power_treads").mode,
+        Some(Attribute::Intelligence)
+    );
+
+    // 3. Ward Dispenser exposes counts and active ward kind via ItemView.dispenser.
+    let disp0 = s
+        .view(hero)
+        .item("item_ward_dispenser")
+        .dispenser
+        .expect("Ward Dispenser view");
+    assert_eq!(
+        (disp0.observers, disp0.sentries, disp0.sentry_active),
+        (1, 1, false)
+    );
+    s.hero(hero).switch_ward("item_ward_dispenser");
+    s.advance(100.ms());
+    let disp1 = s
+        .view(hero)
+        .item("item_ward_dispenser")
+        .dispenser
+        .expect("Ward Dispenser view");
+    assert!(disp1.sentry_active);
+
+    // 4. Bottle projects charges and stored rune via ItemView.charges / ItemView.rune.
+    assert_eq!(s.view(hero).item("item_bottle").charges, Some(3));
+    let rune_pos = dotaoss_core::map_of(dotaoss_core::DOTA_ID).rune_spots[0].at;
+    s.hero(hero)
+        .at(rune_pos + dotaoss_proto::Vec2::from_ints(-100, 0));
+    let rune = s.spawn_rune_at(hero, RuneKind::Haste, rune_pos);
+    s.hero(hero).take(rune);
+    s.wait_until(2.s(), "Bottle stores Haste rune", |s| {
+        s.view(hero)
+            .item("item_bottle")
+            .rune
+            .is_some_and(|r| r.kind == RuneKind::Haste)
+    });
+
+    // 5. Stonefeather Satchel projects Feathers (true) -> Rocks (false) via NeutralEquipmentView.active.
+    assert!(
+        s.view(hero)
+            .neutral
+            .expect("equipped Stonefeather Satchel")
+            .active
+    );
+    s.hero(hero).use_neutral().until_cast();
+    assert!(
+        !s.view(hero)
+            .neutral
+            .expect("equipped Stonefeather Satchel")
+            .active
+    );
+}

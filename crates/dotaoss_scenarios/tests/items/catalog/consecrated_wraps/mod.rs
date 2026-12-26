@@ -435,3 +435,51 @@ fn consecrated_wraps_barrier_absorbed_hit_resets_recharge_timer() {
         .charges
         .assert_eq(0);
 }
+
+#[test]
+fn consecrated_wraps_charge_restore_ignores_octarine_core() {
+    // Live Dota 7.42a (build 7029): Octarine Core's 20% CDR reduces active item cooldowns
+    // (Phase Boots 8.0 s -> 6.4 s), but does NOT shorten Consecrated Wraps' 4.0 s charge
+    // restoration timer (still 0 charges at +3.5 s, restored to 1 charge at +4.3 s).
+    let (mut s, [lina, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .item("item_consecrated_wraps")
+            .item("item_octarine_core")
+            .item("item_phase_boots"),
+        Seat::dire(HeroId::EARTHSHAKER).east(500),
+    ])
+    .passive()
+    .build();
+
+    // Positive control: Octarine Core cuts Phase Boots 8.0 s -> 6.4 s.
+    s.hero(lina).use_item("item_phase_boots").until_cast();
+    s.observe(lina)
+        .item("item_phase_boots")
+        .cooldown
+        .assert_in(Interval::data(
+            "Octarine cuts Phase Boots 8.0 s -> 6.4 s",
+            6.1.s()..=6.5.s(),
+        ));
+
+    // Spend all 3 Consecrated Wraps charges.
+    s.hero(foe).hit(lina, 50, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(lina)
+        .item("item_consecrated_wraps")
+        .charges
+        .assert_eq(0);
+
+    // At +3.5 s (> 4.0 * 0.80 = 3.2 s, < 4.0 s): STILL 0 charges!
+    s.advance(3.4.s());
+    s.observe(lina)
+        .item("item_consecrated_wraps")
+        .charges
+        .assert_eq(0);
+
+    // At +4.3 s (> 4.0 s): 1 charge restored.
+    s.advance(800.ms());
+    s.observe(lina)
+        .item("item_consecrated_wraps")
+        .charges
+        .assert_eq(1);
+}

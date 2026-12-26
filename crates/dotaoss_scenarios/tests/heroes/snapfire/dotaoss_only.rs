@@ -123,3 +123,90 @@ fn spit_out_victim_flight_is_told_as_forced_motion() {
     assert!(!s.view(snapfire).has_effect(Ef::SNAPFIRE_GOBBLE_UP_BELLY));
     assert!(s.view(ally).forced.is_some());
 }
+
+#[test]
+#[ignore = "pv3 RED: Mortimer Kisses magma globs are not projected in WorldView.projectiles during flight and emit no EventKind::Landed on impact (dotaoss: 0 projectiles, 0 Landed events, while magma GroundZoneView spawns)"]
+fn snapfire_mortimer_kisses_projects_in_flight_globs_and_tells_landed_impact() {
+    use dotaoss_proto::{EventKind, Inflictor, Team};
+    use dotaoss_scenarios::helpers::fountain;
+    use dotaoss_testkit::{ARENA_WEST, arena_east};
+
+    let target_spot = arena_east(800);
+    let nearby = arena_east(1350);
+    let kisses = Inflictor::Ability(Ab::MORTIMER_KISSES);
+
+    let sampled = [nearby, fountain(Team::Dire)].map(|enemy_at| {
+        let (mut s, [snapfire, foe]) = TestServer::arena([
+            Seat::rad(HeroId::SNAPFIRE)
+                .level(18)
+                .at(ARENA_WEST)
+                .learn(Ab::MORTIMER_KISSES, 3),
+            Seat::dire(HeroId::AXE).at(enemy_at),
+        ])
+        .at_game_time(60)
+        .with_fog()
+        .passive()
+        .build();
+
+        let start = s.checkpoint();
+        s.hero(snapfire)
+            .cast_on(Ab::MORTIMER_KISSES, target_spot)
+            .until_cast();
+        // Sample mid-flight (~0.45 s into ~0.8 s glob travel at 800u).
+        s.advance(450.ms());
+        let own_globs = s
+            .view_of(snapfire)
+            .projectiles
+            .iter()
+            .filter(|p| p.inflictor == Some(kisses))
+            .count();
+        let foe_globs = s
+            .view_of(foe)
+            .projectiles
+            .iter()
+            .filter(|p| p.inflictor == Some(kisses))
+            .count();
+
+        // Advance past first glob impact and verify magma pool positive control.
+        s.advance(1.2.s());
+        let own_pools = s.ground_zone_count(snapfire, Ab::MORTIMER_KISSES);
+        let foe_pools = s.ground_zone_count(foe, Ab::MORTIMER_KISSES);
+        assert!(
+            own_pools >= 1,
+            "control: landed Mortimer Kisses glob creates a magma GroundZoneView"
+        );
+        assert_eq!(
+            foe_pools >= 1,
+            enemy_at == nearby,
+            "control: seeing enemy observes the landed magma pool, fogged enemy does not"
+        );
+
+        let landed_for = |viewer| {
+            s.events_for(viewer)
+                .since(start)
+                .raw()
+                .iter()
+                .filter(|e| matches!(e.kind, EventKind::Landed { inflictor, .. } if inflictor == kisses))
+                .count()
+        };
+        (own_globs, foe_globs, landed_for(snapfire), landed_for(foe))
+    });
+
+    let [
+        (own_globs, seen_globs, own_land, seen_land),
+        (_, fog_globs, _, fog_land),
+    ] = sampled;
+    assert_eq!(
+        (fog_globs, fog_land),
+        (0, 0),
+        "fogged enemy sees neither glob nor landing"
+    );
+    assert!(
+        own_globs >= 1 && seen_globs >= 1,
+        "in-flight Mortimer Kisses globs must be projected to caster ({own_globs}) and seeing enemy ({seen_globs})"
+    );
+    assert!(
+        own_land >= 1 && seen_land >= 1,
+        "glob landing must emit EventKind::Landed to caster ({own_land}) and seeing enemy ({seen_land})"
+    );
+}

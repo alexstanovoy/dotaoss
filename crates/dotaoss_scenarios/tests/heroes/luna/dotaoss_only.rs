@@ -60,3 +60,43 @@ fn eclipse_scepter_tells_its_2500_cast_range() {
     s.advance(100.ms());
     assert_eq!(s.view(luna).ability(Ab::ECLIPSE).range, Some(2500));
 }
+
+#[test]
+#[ignore = "pv3 RED: Eclipse Lucent Beam strikes emit no EventKind::Landed events (expected >= 4 Lucent Beam Landed events at struck enemy; dotaoss: 0)"]
+fn luna_eclipse_tells_each_lucent_beam_strike_as_a_landed_event() {
+    use dotaoss_proto::{EventKind, Inflictor, ItemId};
+
+    let (mut s, [luna, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA)
+            .level(20)
+            .skills(&[(Ab::LUCENT_BEAM, 4), (Ab::ECLIPSE, 3)]),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(20)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let foe_pos = s.view(foe).pos;
+    let start = s.checkpoint();
+    s.hero(luna).cast(Ab::ECLIPSE).until_cast();
+    s.advance(2.5.s());
+
+    // Positive control: multiple Eclipse Lucent Beams struck Axe.
+    assert!(s.events_for(luna).since(start).damaged(foe).total() > 800);
+
+    let beam = Inflictor::Ability(Ab::LUCENT_BEAM);
+    let strikes: Vec<_> = s
+        .events_for(luna)
+        .since(start)
+        .raw()
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::Landed { inflictor, at, .. } if inflictor == beam && at == foe_pos))
+        .collect();
+    assert!(
+        strikes.len() >= 4,
+        "expected >= 4 Lucent Beam Landed events over 2.5 s of Eclipse, got {}",
+        strikes.len()
+    );
+}

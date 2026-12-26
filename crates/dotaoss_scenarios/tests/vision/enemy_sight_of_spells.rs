@@ -247,6 +247,58 @@ fn an_ice_vortex_is_a_zone_in_the_view_of_whoever_sees_it() {
     assert_eq!(seen, [[1, 1], [1, 0]]);
 }
 
+#[test]
+#[ignore = "pv3 RED: a Freezing Field burst that hits nobody is told to no enemy who sees the spot (stock: 30 bursts in 3 s; dotaoss: 0)"]
+fn an_enemy_who_sees_the_spot_is_told_of_a_freezing_field_that_hits_nobody() {
+    // Stock data: 100 explosions over 10 s, 195 to 785 units from Crystal Maiden. An enemy at
+    // NEARBY (950u east of Crystal Maiden) sees the channel area in daytime without being struck
+    // and must receive the burst events; an enemy in the Dire fountain receives none.
+    let seen = near_and_far().map(|enemy_at| {
+        let (mut s, [caster, enemy]) = TestServer::arena([
+            Seat::rad(HeroId::CRYSTAL_MAIDEN)
+                .level(18)
+                .at(arena_east(400))
+                .learn(Ab::FREEZING_FIELD, 1),
+            Seat::dire(HeroId::AXE).at(enemy_at),
+        ])
+        .at_game_time(60)
+        .with_fog()
+        .passive()
+        .build();
+        let start = s.checkpoint();
+        s.hero(caster).cast(Ab::FREEZING_FIELD).until_cast();
+        s.advance(3.05.s());
+        // Control: the channel holds for the full three seconds, and only the nearby enemy sees it.
+        assert!(
+            s.view(caster)
+                .has_effect(dotaoss_proto::EffectId::FREEZING_FIELD)
+        );
+        assert_eq!(s.can_see(enemy, caster), enemy_at == NEARBY);
+        blasts(&s, enemy, start, Ab::FREEZING_FIELD).len()
+    });
+    assert_eq!(seen, [30, 0]);
+}
+
+#[test]
+#[ignore = "pv3 RED: Muerta's The Calling is in no view, neither of its own side nor of an enemy who sees it (live 7029: thinker zone + 4 orbiting revenants; dotaoss: 0 ground zones)"]
+fn muerta_the_calling_is_a_zone_in_the_view_of_whoever_sees_it() {
+    let seen = near_and_far().map(|enemy_at| {
+        let muerta = Seat::rad(HeroId::MUERTA)
+            .level(7)
+            .at(ARENA_WEST)
+            .learn(Ab::THE_CALLING, 4);
+        let (mut s, [caster, enemy]) = caster_and_enemy(muerta, enemy_at);
+        s.hero(caster).cast_on(Ab::THE_CALLING, SPOT).until_cast();
+        s.hero(caster).at(fountain(Team::Radiant));
+        s.advance(500.ms());
+        // Control: The Calling went on cooldown, and the enemy does not see Muerta herself.
+        assert!(s.view(caster).ability(Ab::THE_CALLING).cooldown_left > dotaoss_proto::Ticks::ZERO);
+        assert!(!s.can_see(enemy, caster));
+        [caster, enemy].map(|viewer| s.ground_zone_count(viewer, Ab::THE_CALLING))
+    });
+    assert_eq!(seen, [[1, 1], [1, 0]]);
+}
+
 /// What a client in sight and one in the fog know of the spell that `caster` winds up: the spell
 /// that its [`dotaoss_proto::CastView`] names, once the wind-up is on.
 #[track_caller]

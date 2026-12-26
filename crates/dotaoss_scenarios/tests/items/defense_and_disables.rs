@@ -1463,3 +1463,51 @@ fn skypiercer_disarm_publishes_its_own_modifier_identity_on_kez() {
         "modifier_skypiercer_debuff"
     );
 }
+
+#[test]
+fn item_barriers_project_physical_and_magical_shields_on_unit_view() {
+    use dotaoss_proto::BarrierKind;
+
+    let (mut s, [sven, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .item("item_pavise")
+            .item("item_glimmer_cape")
+            .item("item_pipe"),
+        Seat::rad(HeroId::LION).east(200),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+
+    s.hero(sven).use_item_on("item_pavise", ally).until_cast();
+    s.hero(sven)
+        .use_item_on("item_glimmer_cape", ally)
+        .until_cast();
+    s.hero(sven).use_item("item_pipe").until_cast();
+    s.advance(100.ms());
+
+    let barriers = &s.view(ally).barriers;
+    let phys: Vec<_> = barriers
+        .iter()
+        .filter(|b| b.kind == BarrierKind::Physical)
+        .collect();
+    let mag: Vec<_> = barriers
+        .iter()
+        .filter(|b| b.kind == BarrierKind::Magical)
+        .collect();
+    assert_eq!(
+        phys.len(),
+        1,
+        "Pavise projects 1 physical barrier: {barriers:?}"
+    );
+    assert!(phys[0].remaining > 0 && phys[0].remaining == phys[0].maximum);
+    assert_eq!(
+        mag.len(),
+        2,
+        "Glimmer Cape and Pipe project 2 magical barriers: {barriers:?}"
+    );
+    assert!(
+        mag.iter()
+            .all(|b| b.remaining > 0 && b.remaining == b.maximum)
+    );
+}

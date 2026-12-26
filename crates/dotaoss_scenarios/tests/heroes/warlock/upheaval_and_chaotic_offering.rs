@@ -136,7 +136,7 @@ fn warlock_chaotic_offering_rank_sweep_delay_bkb_stun_gleipnir_golem_immolation_
     .passive()
     .build();
 
-    // 1. R1 Chaotic Offering (mana 200, CD 165s, 0.5s delay, 0.8s BKB-piercing stun, 600 AoE misses edge_foe at 630u)!
+    // 1. Rank 1 Chaotic Offering (mana 200, CD 165s, 0.5s delay, 0.8s BKB-piercing stun, 600 AoE misses edge_foe at 630u)!
     s.set_mana(warlock, 700);
     s.hero(foe).use_item("item_black_king_bar").until_cast();
     s.hero(warlock)
@@ -467,4 +467,154 @@ fn warlock_l25r_golem_on_death_with_scepter_spawns_full_strength_golem() {
         "L25R death golem with Scepter has full R3 damage (190..210, avg 200), not Scepter 160",
         195..=205,
     ));
+}
+
+#[test]
+fn warlock_golem_flaming_fists_pure_aoe_ranks_bkb_and_break() {
+    // Live Dota 7.42a (build 7029) `warlock_golem_flaming_fists`:
+    // 100% proc on Golem attacks, deals 40 / 50 / 60 Pure damage in a 300u circle around the
+    // attacked primary target (independent of direction), pierces Debuff Immunity (BKB), and is
+    // disabled by Break (Silver Edge).
+    // Geometry: Golem attacks Sven at east(260) from west (~east(130)); bystanders sit 240..256u
+    // from Sven (inside 300u Flaming Fists) and >= 348u from Golem (outside 300u Permanent
+    // Immolation), isolating Flaming Fists damage cleanly for live VScript verification.
+    use dotaoss_testkit::arena_offset;
+
+    let (
+        mut s,
+        [
+            warlock,
+            primary,
+            east_bystander,
+            ne_bystander,
+            far_bystander,
+        ],
+    ) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(18)
+            .learn(Ab::CHAOTIC_OFFERING, 1),
+        Seat::dire(HeroId::SVEN)
+            .east(260)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::AXE)
+            .east(500) // 240u east of primary, ~370u from Golem
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::LION)
+            .at(arena_offset(420, 200)) // 256u NE of primary, ~348u from Golem
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LINA)
+            .east(620) // 360u east of primary (outside 300u splash)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // 1. Rank 1 Chaotic Offering Golem: 40 Pure splash in 300u circle around primary, 0 outside.
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(100))
+        .until_cast();
+    s.advance(1.5.s());
+    let g1 = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(g1).hold();
+    s.advance(100.ms());
+
+    let m1 = s.checkpoint();
+    s.unit(g1).attack(primary).until_hit_on(primary);
+    s.unit(g1).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m1, east_bystander).assert_eq(40);
+    s.observe_damage_since(m1, ne_bystander).assert_eq(40);
+    s.observe_damage_since(m1, far_bystander).assert_eq(0);
+    s.hero(warlock).destroy(g1);
+
+    // 2. Rank 3 Chaotic Offering Golem: 60 Pure splash piercing real BKB on bystander.
+    s.hero(warlock)
+        .learn(Ab::CHAOTIC_OFFERING, 2)
+        .refresh_hero(true, true);
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(100))
+        .until_cast();
+    s.advance(1.5.s());
+    let g3 = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(g3).hold();
+    s.hero(primary).use_item("item_black_king_bar").until_cast();
+    s.hero(east_bystander)
+        .use_item("item_black_king_bar")
+        .until_cast();
+    s.advance(100.ms());
+
+    let m3 = s.checkpoint();
+    s.unit(g3).attack(primary).until_hit_on(primary);
+    s.unit(g3).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m3, east_bystander).assert_eq(60);
+    s.observe_damage_since(m3, ne_bystander).assert_eq(60);
+    s.observe_damage_since(m3, far_bystander).assert_eq(0);
+
+    // 3. Silver Edge Break disables Flaming Fists (0 splash damage on bystanders).
+    s.apply_silver_edge_break(g3);
+    s.advance(100.ms());
+    let mb = s.checkpoint();
+    s.unit(g3).attack(primary).until_hit_on(primary);
+    s.unit(g3).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(mb, east_bystander).assert_eq(0);
+    s.observe_damage_since(mb, ne_bystander).assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Warlock Golem Flaming Fists damages Ethereal splash bystanders (live 7029: 0 dmg to Ghost Scepter bystander in 300u splash while non-ethereal takes 60; dotaoss: deals 60 to Ethereal bystander)"]
+fn warlock_golem_flaming_fists_does_not_damage_ethereal_splash_targets() {
+    // Live Dota 7.42a (build 7029): Flaming Fists deals 60 Pure damage to non-ethereal enemies
+    // within 300u of the attacked primary target, and 0 damage to an Ethereal (Ghost Scepter)
+    // enemy in the same splash radius. Both bystanders stand >= 348u from the Golem so Permanent
+    // Immolation (300u around Golem) cannot hit either of them.
+    use dotaoss_testkit::arena_offset;
+
+    let (mut s, [warlock, primary, normal_bystander, ethereal_bystander]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(18)
+            .learn(Ab::CHAOTIC_OFFERING, 3),
+        Seat::dire(HeroId::SVEN)
+            .east(260)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .east(500) // 240u east of primary, ~370u from Golem
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LINA)
+            .at(arena_offset(420, 200)) // 256u NE of primary, ~348u from Golem
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_ghost"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(100))
+        .until_cast();
+    s.advance(1.5.s());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).hold();
+    s.hero(ethereal_bystander)
+        .use_item("item_ghost")
+        .until_cast();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.unit(golem).attack(primary).until_hit_on(primary);
+    s.unit(golem).hold();
+    s.advance(100.ms());
+
+    // Positive control: Flaming Fists dealt 60 Pure to the non-ethereal bystander.
+    s.observe_damage_since(m, normal_bystander).assert_eq(60);
+    // Ethereal bystander takes 0 Flaming Fists splash damage on live Dota 7029.
+    s.observe_damage_since(m, ethereal_bystander).assert_eq(0);
 }

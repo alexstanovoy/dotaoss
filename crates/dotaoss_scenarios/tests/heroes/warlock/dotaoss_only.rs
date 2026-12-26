@@ -73,3 +73,71 @@ fn warlock_golem_shows_flaming_fists_and_permanent_immolation_on_its_bar() {
         ]
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Warlock Golem Flaming Fists Pure splash damage is attributed to warlock_rain_of_chaos instead of warlock_golem_flaming_fists (live 7029 inflictor: warlock_golem_flaming_fists)"]
+fn warlock_golem_flaming_fists_damage_event_names_flaming_fists() {
+    use dotaoss_proto::{DamageKind, EventKind, Inflictor};
+
+    let (mut s, [warlock, primary, bystander]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(18)
+            .learn(Ab::CHAOTIC_OFFERING, 3),
+        Seat::dire(HeroId::SVEN)
+            .east(260)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .east(440)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(160))
+        .until_cast();
+    s.advance(1.5.s());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).hold();
+    s.advance(100.ms());
+    let bystander_id = s.view(bystander).id;
+
+    let start = s.checkpoint();
+    s.unit(golem).attack(primary).until_hit_on(primary);
+    s.unit(golem).hold();
+    s.advance(100.ms());
+
+    let pure_hits: Vec<_> = s
+        .events_for(bystander)
+        .since(start)
+        .raw()
+        .iter()
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged {
+                target,
+                kind: DamageKind::Pure,
+                amount,
+                inflictor,
+                ..
+            } if target == bystander_id => Some((
+                amount,
+                inflictor.and_then(|inf| match inf {
+                    Inflictor::Ability(ab) => dotaoss_core::ability_def(ab).map(|d| d.key),
+                    _ => None,
+                }),
+            )),
+            _ => None,
+        })
+        .collect();
+    // Positive control: bystander took exactly one 60-Pure Flaming Fists splash hit.
+    assert_eq!(
+        pure_hits.len(),
+        1,
+        "expected 1 Pure hit on bystander; all bystander events={:?}",
+        s.events_for(bystander).since(start).raw()
+    );
+    assert_eq!(pure_hits[0].0, 60);
+    assert_eq!(pure_hits[0].1, Some("warlock_golem_flaming_fists"));
+}

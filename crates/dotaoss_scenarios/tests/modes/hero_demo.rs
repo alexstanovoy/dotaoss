@@ -1154,3 +1154,28 @@ fn hero_demo_invulnerable_takes_zero_damage_while_remaining_targetable_and_stunn
     );
     assert_eq!(s.view(hero).hp, hp0);
 }
+
+#[test]
+fn hero_demo_spawns_six_enemy_heroes_without_error() {
+    let spot = rules::DEMO_LANE_CORNERS[1];
+    let (mut s, [p1]) = hero_demo([Seat::rad(HeroId::SVEN).at(offset(spot, -200, 0))]).build();
+    let roster = [
+        HeroId::AXE,
+        HeroId::PUDGE,
+        HeroId::LINA,
+        HeroId::LION,
+        HeroId::SNIPER,
+        HeroId::WARLOCK,
+    ];
+    let mut spawned = Vec::with_capacity(roster.len());
+    for (idx, hero) in roster.into_iter().enumerate() {
+        let pos = offset(spot, (idx as i32) * 120, 0);
+        spawned.push(s.spawn_created_hero(p1, hero, true, pos));
+    }
+    s.advance(100.ms());
+    for (unit, hero) in spawned.into_iter().zip(roster) {
+        let v = s.unit_view(unit);
+        assert_eq!(v.team, Team::Dire);
+        assert_eq!(v.hero, Some(hero));
+    }
+}

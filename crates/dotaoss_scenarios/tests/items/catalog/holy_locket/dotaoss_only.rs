@@ -41,3 +41,31 @@ fn holy_locket_amplification_is_told_under_its_own_name() {
     );
     assert_eq!(row.id.key(), Some("modifier_holy_locket_active_buff"));
 }
+
+#[test]
+#[ignore = "pv3 RED: item_def(ItemId::HOLY_LOCKET).charge_restore_ticks is zeroed to 0 instead of stock 300 ticks (10 s); controls Midas=2700 and Consecrated Wraps=120"]
+fn holy_locket_item_def_exposes_ten_second_charge_restore_ticks() {
+    use dotaoss_core::item_def;
+    use dotaoss_proto::ItemId;
+
+    // Positive controls: the other two auto-recharging items keep their stock KV periods.
+    assert_eq!(
+        item_def(ItemId::HAND_OF_MIDAS)
+            .expect("Hand of Midas def")
+            .charge_restore_ticks,
+        2700
+    );
+    assert_eq!(
+        item_def(ItemId::CONSECRATED_WRAPS)
+            .expect("Consecrated Wraps def")
+            .charge_restore_ticks,
+        120
+    );
+    // Stock KV `item_holy_locket`: `charge_restore_time = 10` (300 ticks at 30 Hz).
+    assert_eq!(
+        item_def(ItemId::HOLY_LOCKET)
+            .expect("Holy Locket def")
+            .charge_restore_ticks,
+        300
+    );
+}

@@ -66,6 +66,33 @@ fn cooldown_cuts_of_different_sources_multiply_and_one_lineage_counts_once() {
     assert_eq!((rule.stack)(core, 1_500), 3_200);
 }
 
+/// Global cooldown rates multiply across distinct sources (`cut_rate` / `cooldown_after`):
+/// Octarine Core (20%) = 0.80, Feverish (15%) = 0.85, Arcane Rune (25%) = 0.75, Nyx Burrow
+/// (25%) = 0.75 -> Octarine+Arcane = 0.60, Octarine+Feverish = 0.68,
+/// Octarine+Feverish+Arcane = 0.51.
+#[test]
+fn cooldown_rate_cut_and_cooldown_after_multiply_across_distinct_sources() {
+    use crate::rules::NOMINAL_BP;
+    use crate::{cooldown_after, cut_rate};
+
+    let oct = cut_rate(NOMINAL_BP, 2_000);
+    let fev = cut_rate(NOMINAL_BP, 1_500);
+    let arc = cut_rate(NOMINAL_BP, 2_500);
+    assert_eq!((oct, fev, arc), (8_000, 8_500, 7_500));
+
+    let oct_arc = cut_rate(oct, 2_500);
+    let oct_fev = cut_rate(oct, 1_500);
+    let all_three = cut_rate(oct_fev, 2_500);
+    assert_eq!((oct_arc, oct_fev, all_three), (6_000, 6_800, 5_100));
+
+    // Base 30 s (900 ticks): 24.0 s (720t), 18.0 s (540t), 20.4 s (612t), 15.3 s (459t).
+    assert_eq!(cooldown_after(900, oct), 720);
+    assert_eq!(cooldown_after(900, oct_arc), 540);
+    assert_eq!(cooldown_after(900, oct_fev), 612);
+    assert_eq!(cooldown_after(900, all_three), 459);
+    assert_eq!(cooldown_after(0, all_three), 0);
+}
+
 /// 7.42a (`S09-23`): duplicate spell lifesteal items (`item_voodoo_mask`, `item_bloodstone`,
 /// `item_veil_of_discord`) stack additively per carried copy (`By::Each`).
 #[test]

@@ -77,3 +77,45 @@ fn ward_sentry_provides_zero_ground_vision_in_fog() {
     );
     assert!(s.entity_of(sniper, foe).is_none());
 }
+
+#[test]
+fn observer_and_sentry_wards_project_distinct_kinds_and_templates() {
+    let (mut s, [hero, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SNIPER)
+            .at(ARENA_WEST)
+            .item("item_ward_observer"),
+        Seat::dire(HeroId::EARTHSHAKER).east(800),
+    ])
+    .passive()
+    .build();
+
+    s.hero(hero)
+        .use_item_on("item_ward_observer", arena_east(150))
+        .until_cast();
+    s.hero(hero).item("item_ward_sentry");
+    s.advance(100.ms());
+    s.hero(hero)
+        .use_item_on("item_ward_sentry", arena_east(260))
+        .until_cast();
+    s.advance(100.ms());
+
+    let view = s.view_of(hero);
+    let obs = view
+        .units()
+        .find(|u| u.kind == UnitKind::Ward)
+        .expect("planted Observer Ward");
+    let sen = view
+        .units()
+        .find(|u| u.kind == UnitKind::WardSentry)
+        .expect("planted Sentry Ward");
+    assert_ne!(obs.kind, sen.kind);
+    assert_ne!(obs.template, sen.template);
+    assert_eq!(
+        obs.template.and_then(|t| t.key()),
+        Some("npc_dota_observer_wards")
+    );
+    assert_eq!(
+        sen.template.and_then(|t| t.key()),
+        Some("npc_dota_sentry_wards")
+    );
+}

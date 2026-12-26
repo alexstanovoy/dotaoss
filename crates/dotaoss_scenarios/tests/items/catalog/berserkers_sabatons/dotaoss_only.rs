@@ -32,3 +32,33 @@ fn berserkers_sabatons_rage_has_the_name_of_dota() {
     // Live. dotaoss: `modifier_item_armlet_unholy_strength`.
     assert_eq!(told, Some("modifier_item_berserkers_sabatons_active"));
 }
+
+#[test]
+#[ignore = "pv3 RED: nothing on ItemView tells whether Berserker's Sabatons is toggled on (live GetToggleState false then true; dotaoss tells the same ItemView twice)"]
+fn berserkers_sabatons_tells_whether_it_is_switched_on() {
+    use dotaoss_proto::{EffectId as Ef, ItemView};
+
+    let (mut s, [sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(10)
+            .item("item_berserkers_sabatons"),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    let snapshot = |s: &TestServer| ItemView {
+        sell_price: None,
+        ..*s.view(sven).item("item_berserkers_sabatons")
+    };
+    s.advance(1.s());
+    let off = snapshot(&s);
+    s.hero(sven)
+        .use_item("item_berserkers_sabatons")
+        .until_cast();
+    s.advance(1.s());
+    let on = snapshot(&s);
+    // Positive control: Unholy Strength toggle activated on Sven.
+    assert!(s.view(sven).has_effect(Ef::UNHOLY_STRENGTH));
+    assert_ne!(off, on);
+}

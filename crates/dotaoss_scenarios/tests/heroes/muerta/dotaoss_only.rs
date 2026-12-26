@@ -117,3 +117,65 @@ fn muerta_abilities_told_reach_includes_aether_lens() {
     assert_eq!(s.view(muerta).ability(Ab::THE_CALLING).range, Some(800));
     assert_eq!(s.view(muerta).ability(Ab::SPECTRAL_SLUG).range, Some(775));
 }
+
+#[test]
+#[ignore = "pv3 RED: Dead Shot rejects Target::Vector aimed off a standing tree (live 7029 vector-targets any ricochet direction from a tree; dotaoss only handles Target::Pos straight away from Muerta)"]
+fn muerta_dead_shot_vector_target_on_tree_ricochets_along_chosen_direction() {
+    use dotaoss_testkit::{arena_east, arena_offset};
+
+    // Tree sits 300u east of Muerta; target sits 250u north of the tree (90 degrees off the
+    // Muerta -> tree line, so a straight-ahead ricochet misses completely).
+    let tree_spot = arena_east(300);
+    let side_spot = arena_offset(300, 250);
+    let (mut s, [muerta, primary, side_foe]) = TestServer::arena([
+        Seat::rad(Hero::MUERTA).level(12).learn(Ab::DEAD_SHOT, 4),
+        Seat::dire(Hero::LINA)
+            .at(tree_spot)
+            .level(1)
+            .items([Item::HEART; 2]),
+        Seat::dire(Hero::LINA)
+            .at(side_spot)
+            .level(1)
+            .items([Item::HEART; 2]),
+    ])
+    .passive()
+    .build();
+
+    // Positive control: unit-targeted vector cast (`Target::VectorUnit`) ricochets north onto
+    // `side_foe` and fears her.
+    let m_unit = s.checkpoint();
+    s.hero(muerta)
+        .cast_vector(Ab::DEAD_SHOT, primary, side_spot)
+        .until_cast();
+    s.advance(1.s());
+    assert!(
+        s.events_for(muerta).since(m_unit).damaged(side_foe).total() > 200,
+        "control: unit vector ricochet hits perpendicular foe"
+    );
+    assert!(s.view(side_foe).has_effect(Ef::DEAD_SHOT_FEAR));
+
+    // Move `primary` far away, plant a standing tree at `tree_spot`, refresh, and vector-cast
+    // `Target::Vector { start: tree_spot, end: side_spot }` off the tree!
+    s.hero(primary).at(arena_east(2500));
+    s.hero(side_foe).refresh_hero(true, true).dispel(true, true);
+    s.hero(muerta).refresh_hero(true, true);
+    s.plant_tree(muerta, tree_spot);
+    s.advance(100.ms());
+
+    let m_tree = s.checkpoint();
+    s.hero(muerta)
+        .try_cast_on(
+            Ab::DEAD_SHOT,
+            dotaoss_proto::Target::Vector {
+                start: tree_spot,
+                end: side_spot,
+            },
+        )
+        .allow_rejected();
+    s.advance(1.2.s());
+    assert!(
+        s.events_for(muerta).since(m_tree).damaged(side_foe).total() > 200,
+        "vector-targeted Dead Shot off a standing tree must ricochet north onto side_foe"
+    );
+    assert!(s.view(side_foe).has_effect(Ef::DEAD_SHOT_FEAR));
+}
