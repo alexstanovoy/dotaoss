@@ -1,0 +1,752 @@
+//! Converter RED tests (`DC-328`..`DC-337`):
+//! - `DC-328`: Empty death-charge items (`URN_OF_SHADOWS`, `SPIRIT_VESSEL`, `ESSENCE_DISTILLER`)
+//!   project `charges: Some(0)` instead of `None` so admission returns `NoCharges`, not `Legal`.
+//! - `DC-329`: Activated or partially spent items within the 10s purchase window drop to 50% `sell_price`.
+//! - `DC-330`: Active `recast_blocking_effect` (`HOODWINK_SCURRY_ACTIVE`, `DARK_WILLOW_BEDLAM`) and
+//!   `EffectId::BALL_LIGHTNING` clear `AbilityView::enabled` to `Some(false)`.
+//! - `DC-331`: Bex's `BEX_SHRIEK` switches `AbilityView::aim` from `Aim::Point` to `Aim::Own`
+//!   during `EffectId::BEX_HOWLING_MASS`.
+//! - `DC-332`: Io Tether and Elder Titan Astral Spirit recompute `ActivityView::rate_bp` and
+//!   `ActivityFlags::HASTE` after `finalize_built_units` updates their `move_speed`.
+//! - `DC-333`: Planted Observer and Sentry Ward `EventKind::UnitSpawned` retains planter `source`.
+//! - `DC-334`: Naturally expired non-hero wards deleted without `EventKind::Died` do not emit
+//!   spurious `EventKind::UnitDeathPose`.
+//! - `DC-335`: Relocated living units reappearing after a hidden/banished tick emit
+//!   `EventKind::PositionDiscontinuity`.
+//! - `DC-336`: Killed Arc Warden Tempest Double (`MODIFIER_REMOVE` at health 0 + `GOLD(12)`)
+//!   emits `EventKind::Died` with killer and bounty.
+//! - `DC-337`: Pudge Meat Shield (`modifier_pudge_flesh_heap_block`) and Regeneration Rune
+//!   (`modifier_rune_regen`) project `EffectView::stacks`.
+
+use crate::support::*;
+use dotadem::Handle;
+use dotaoss_core::admission::{Facts, Verdict};
+use dotaoss_core::match_info::MatchGeometry;
+use dotaoss_proto::{
+    AbilityId, ActivityFlags, Aim, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, ItemSlot,
+    Order, QueueMode, RejectReason, SlotId, Target, Team, UnitKind, UnitView, WorldView,
+};
+
+fn find_hero(view: &WorldView, team: Team) -> &UnitView {
+    view.units
+        .iter()
+        .find(|u| u.kind == UnitKind::Hero && u.team == team)
+        .expect("hero present")
+}
+
+fn add_cl_name(demo: &mut SyntheticDemo, name: &'static str) -> u32 {
+    let idx = demo.combat_log_names.len() as u32;
+    demo.combat_log_names.push(name);
+    idx
+}
+
+const HERO_WISP: HeroClass = HeroClass {
+    class_name: "CDOTA_Unit_Hero_Wisp",
+    valve_id: 91,
+};
+const HERO_HOODWINK: HeroClass = HeroClass {
+    class_name: "CDOTA_Unit_Hero_Hoodwink",
+    valve_id: 123,
+};
+const HERO_STORM_SPIRIT: HeroClass = HeroClass {
+    class_name: "CDOTA_Unit_Hero_StormSpirit",
+    valve_id: 17,
+};
+
+const S2_EF_NODRAW: u32 = 1 << 5;
+const S2_UNTARGETABLE: u64 = 1 << 37;
+
+/// DC-328: `dotaoss_core::ItemDef::tracks_charges()` includes `self.death_charge.is_some()` so
+/// empty Urn of Shadows, Spirit Vessel, and Essence Distiller project `charges: Some(0)`.
+/// `kit::read_item_view_in` omits `def.death_charge.is_some()` from `has_charges`, emitting
+/// `charges: None` when `m_iCurrentCharges == 0` and causing `dotaoss_core::admission` to admit
+/// an empty Spirit Vessel cast as `Verdict::Legal` instead of `RejectReason::NoCharges`.
+#[test]
+#[ignore = "pv3 RED: kit::read_item_view_in omits def.death_charge.is_some(), projecting charges=None instead of Some(0) on empty Urn/Vessel/Distiller"]
+fn empty_death_charge_items_report_zero_charges_instead_of_none() {
+    let run = |charges: i32| {
+        let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+        demo.give_rad_item(30, 0, "item_urn_of_shadows");
+        demo.items.last_mut().unwrap().current_charges = charges;
+        demo.give_rad_item(31, 1, "item_spirit_vessel");
+        demo.items.last_mut().unwrap().current_charges = charges;
+        demo.give_rad_item(32, 2, "item_essence_distiller");
+        demo.items.last_mut().unwrap().current_charges = charges;
+        convert_and_validate(demo.build())
+    };
+
+    let charged = run(2);
+    let charged_hero = find_hero(&charged.snapshots[0], Team::Radiant);
+    assert_eq!(
+        [0, 1, 2].map(|s| charged_hero.items[s].unwrap().charges),
+        [Some(2), Some(2), Some(2)],
+        "sanity: charged death-charge items must project Some(2)"
+    );
+
+    let empty = run(0);
+    let snap = &empty.snapshots[0];
+    let empty_hero = find_hero(snap, Team::Radiant);
+    let empty_charges = [0, 1, 2].map(|s| empty_hero.items[s].unwrap().charges);
+    let geometry = MatchGeometry::new(empty.match_info.as_ref().expect("match info"))
+        .expect("valid MatchGeometry");
+    let dire_id = find_hero(snap, Team::Dire).id;
+    let facts = Facts::for_seat(snap, SlotId::of::<0>(), &geometry).expect("slot 0 facts");
+    let verdict = facts.admit(
+        None,
+        Order::Use {
+            slot: ItemSlot::of::<1>(),
+            target: Target::Unit(dire_id),
+        },
+        QueueMode::Now,
+    );
+
+    assert_eq!(
+        empty_charges,
+        [Some(0), Some(0), Some(0)],
+        "empty Urn of Shadows, Spirit Vessel, and Essence Distiller must project charges=Some(0), got {empty_charges:?} (admission verdict={verdict:?})"
+    );
+    assert_eq!(
+        verdict,
+        Verdict::Illegal(RejectReason::NoCharges),
+        "empty Spirit Vessel use must be rejected as NoCharges rather than Legal, got {verdict:?}"
+    );
+}
+
+/// DC-329: In `dotaoss_world`, `sells_fresh` returns `false` once an item has been activated or
+/// partially spent (`stack.touched == true`), immediately halving its `sell_price` even within
+/// the 10-second purchase window. `kit::compute_item_sell_price` checks only `refunds_in_full`
+/// and keeps 100% full-price refunds on activated Blink Dagger and partially eaten Tango.
+#[test]
+#[ignore = "pv3 RED: kit::compute_item_sell_price ignores activation cooldown and spent charges, keeping full refund sell_price on touched items"]
+fn used_or_partially_spent_fresh_item_drops_to_half_sell_price() {
+    let run = |blink_cd: f32, tango_charges: i32| -> (Option<i32>, Option<i32>) {
+        let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+        demo.base_server_tick = 3000; // now_secs = 100.0
+        demo.give_rad_item(30, 0, "item_blink");
+        {
+            let blink = demo.items.last_mut().unwrap();
+            blink.purchased_price = 2250;
+            blink.purchase_time = 98.0; // 2s ago (inside 10s refund window)
+            blink.cooldown = blink_cd;
+        }
+        demo.give_rad_item(31, 1, "item_tango");
+        {
+            let tango = demo.items.last_mut().unwrap();
+            tango.purchased_price = 90;
+            tango.purchase_time = 98.0;
+            tango.current_charges = tango_charges;
+        }
+        let decoded = convert_and_validate(demo.build());
+        let hero = find_hero(&decoded.snapshots[0], Team::Radiant);
+        (
+            hero.items[0].unwrap().sell_price,
+            hero.items[1].unwrap().sell_price,
+        )
+    };
+
+    let (fresh_blink, fresh_tango) = run(0.0, 3);
+    assert_eq!(
+        (fresh_blink, fresh_tango),
+        (Some(2250), Some(90)),
+        "sanity: untouched fresh Blink and 3-charge Tango within 10s must refund in full"
+    );
+
+    let (used_blink, spent_tango) = run(112.0, 2);
+    assert_eq!(
+        (used_blink, spent_tango),
+        (Some(1125), Some(30)),
+        "activated Blink on cooldown and partially spent 2/3 Tango must drop to 50% sell_price (1125 and 30), got ({used_blink:?}, {spent_tango:?})"
+    );
+}
+
+/// DC-330: In `dotaoss_world` (`cast_admission.rs:197, 312-319`), `AbilityView::enabled` is
+/// `Some(false)` whenever the caster wears an active `dotaoss_core::admission::recast_blocking_effect`
+/// (`HOODWINK_SCURRY_ACTIVE` for `HOODWINK_SCURRY`, `DARK_WILLOW_BEDLAM` for `TERRORIZE`) or
+/// `EffectId::BALL_LIGHTNING` for `BALL_LIGHTNING`. `kit.rs:1276` and `tick_passes.rs:2107` never
+/// consult active effects when computing `AbilityView::enabled`, leaving `enabled == Some(true)`.
+#[test]
+#[ignore = "pv3 RED: kit.rs and tick_passes.rs omit recast_blocking_effect and BALL_LIGHTNING checks when projecting AbilityView::enabled"]
+fn recast_blocking_effect_and_ball_lightning_disable_ability_enabled() {
+    let run_scurry = |active: bool| -> Option<bool> {
+        let mut demo = SyntheticDemo::new(HERO_HOODWINK, HERO_ANTIMAGE);
+        let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+        let scurry_ab = demo.give_rad_ability(30, "hoodwink_scurry", 4);
+        if active {
+            let mod_cls = demo.add_modifier_name("modifier_hoodwink_scurry_active");
+            let mut m = ModSpec::new(rad_h, 0, mod_cls);
+            m.caster_handle = Some(rad_h);
+            m.ability_handle = Some(scurry_ab);
+            m.ability_level = 4;
+            m.creation_time = 98.0;
+            m.duration = 4.0;
+            demo.modifiers.push(m);
+        }
+        let decoded = convert_and_validate(demo.build());
+        let hero = find_hero(&decoded.snapshots[0], Team::Radiant);
+        if active {
+            assert!(
+                hero.effects
+                    .iter()
+                    .any(|e| e.id == EffectId::HOODWINK_SCURRY_ACTIVE),
+                "sanity: HOODWINK_SCURRY_ACTIVE effect must project on Hoodwink"
+            );
+        }
+        hero.abilities
+            .iter()
+            .find(|a| a.id == AbilityId::HOODWINK_SCURRY)
+            .expect("HOODWINK_SCURRY on bar")
+            .enabled
+    };
+
+    let run_ball = |active: bool| -> Option<bool> {
+        let mut demo = SyntheticDemo::new(HERO_STORM_SPIRIT, HERO_ANTIMAGE);
+        let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+        let ball_ab = demo.give_rad_ability(30, "storm_spirit_ball_lightning", 3);
+        if active {
+            let mod_cls = demo.add_modifier_name("modifier_storm_spirit_ball_lightning");
+            let mut m = ModSpec::new(rad_h, 0, mod_cls);
+            m.caster_handle = Some(rad_h);
+            m.ability_handle = Some(ball_ab);
+            m.ability_level = 3;
+            m.creation_time = 98.0;
+            m.duration = 2.0;
+            demo.modifiers.push(m);
+        }
+        let decoded = convert_and_validate(demo.build());
+        let hero = find_hero(&decoded.snapshots[0], Team::Radiant);
+        if active {
+            assert!(
+                hero.effects
+                    .iter()
+                    .any(|e| e.id == EffectId::BALL_LIGHTNING),
+                "sanity: BALL_LIGHTNING effect must project on Storm Spirit"
+            );
+        }
+        hero.abilities
+            .iter()
+            .find(|a| a.id == AbilityId::BALL_LIGHTNING)
+            .expect("BALL_LIGHTNING on bar")
+            .enabled
+    };
+
+    assert_eq!(
+        (run_scurry(false), run_ball(false)),
+        (Some(true), Some(true)),
+        "sanity: idle HOODWINK_SCURRY and BALL_LIGHTNING must project enabled=Some(true)"
+    );
+    assert_eq!(
+        (run_scurry(true), run_ball(true)),
+        (Some(false), Some(false)),
+        "active HOODWINK_SCURRY_ACTIVE and BALL_LIGHTNING must disable AbilityView::enabled to Some(false)"
+    );
+}
+
+/// DC-331: During `EffectId::BEX_HOWLING_MASS`, Bex's `BEX_SHRIEK` becomes a radial no-target
+/// cast (`Aim::Own`, matching `dotaoss_world::bex_effective_targeting` and live replays where
+/// Bex issues `CAST_NO_TARGET`). `kit::read_hero_kit` leaves `BEX_SHRIEK.aim == Aim::Point`,
+/// causing `dotaoss_core::admission` to reject live `Target::None` casts as `WrongTargetKind`.
+#[test]
+#[ignore = "pv3 RED: kit::read_hero_kit keeps BEX_SHRIEK aim=Aim::Point during BEX_HOWLING_MASS instead of switching to Aim::Own"]
+fn bex_shriek_switches_aim_to_own_during_howling_mass() {
+    let run = |howling: bool| -> Aim {
+        let mut demo = SyntheticDemo::new(HERO_BEX, HERO_ANTIMAGE);
+        let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+        demo.give_rad_ability(30, "bex_shriek", 4);
+        let mass_ab = demo.give_rad_ability(31, "bex_howling_mass", 1);
+        if howling {
+            let mass_mod = demo.add_modifier_name("modifier_bex_howling_mass");
+            let mut m = ModSpec::new(rad_h, 0, mass_mod);
+            m.caster_handle = Some(rad_h);
+            m.ability_handle = Some(mass_ab);
+            m.ability_level = 1;
+            m.creation_time = 98.0;
+            m.duration = 14.0;
+            demo.modifiers.push(m);
+        }
+        let decoded = convert_and_validate(demo.build());
+        let hero = find_hero(&decoded.snapshots[0], Team::Radiant);
+        if howling {
+            assert!(
+                hero.effects
+                    .iter()
+                    .any(|e| e.id == EffectId::BEX_HOWLING_MASS),
+                "sanity: BEX_HOWLING_MASS effect must project on transformed Bex"
+            );
+        }
+        hero.abilities
+            .iter()
+            .find(|a| a.id == AbilityId::BEX_SHRIEK)
+            .expect("BEX_SHRIEK on bar")
+            .aim
+    };
+
+    assert_eq!(
+        run(false),
+        Aim::Point,
+        "sanity: untransformed Bex BEX_SHRIEK must be Aim::Point"
+    );
+    assert_eq!(
+        run(true),
+        Aim::Own,
+        "transformed Bex under BEX_HOWLING_MASS must project BEX_SHRIEK aim as Aim::Own"
+    );
+}
+
+/// DC-332: `tick_passes` calls `derive_unit_activity` in Pass 3 before `finalize_built_units`
+/// updates Io's tethered `move_speed` (to match its faster ally) and Elder Titan's Astral Spirit
+/// `move_speed` (to match its owner), leaving `ActivityView::rate_bp` computed from the stale
+/// pre-tether / pre-owner speed.
+#[test]
+#[ignore = "pv3 RED: tick_passes derives ActivityView::rate_bp before finalize_built_units updates Io Tether and Astral Spirit move_speed"]
+fn tethered_io_and_astral_spirit_activity_rate_uses_final_move_speed() {
+    let run_io = |tethered: bool| -> (Fixed, u32, u32) {
+        let mut demo = SyntheticDemo::new(HERO_WISP, HERO_ANTIMAGE);
+        demo.rad_hero.move_speed = 320;
+        let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+        let tether_ab = demo.give_rad_ability(30, "wisp_tether", 4);
+
+        // Add a fast allied Radiant Lina (Haste rune -> 550 MS).
+        let lina_cls = demo.register_hero_class(HERO_LINA);
+        let mut ally = HeroSpec::new(12, lina_cls, TEAM_RADIANT, 2);
+        ally.move_speed = 550;
+        ally.pos = (-900.0, 0.0);
+        let ally_h = Handle::new(ally.idx, 1).raw();
+        demo.extra_heroes.push(ally);
+
+        let haste_mod = demo.add_modifier_name("modifier_rune_haste");
+        let mut mh = ModSpec::new(ally_h, 0, haste_mod);
+        mh.caster_handle = Some(ally_h);
+        mh.creation_time = 95.0;
+        mh.duration = 22.0;
+        demo.modifiers.push(mh);
+
+        if tethered {
+            let tether_mod = demo.add_modifier_name("modifier_wisp_tether");
+            let mut mt = ModSpec::new(rad_h, 1, tether_mod);
+            mt.caster_handle = Some(rad_h);
+            mt.ability_handle = Some(tether_ab);
+            mt.ability_level = 4;
+            mt.creation_time = 98.0;
+            mt.duration = 12.0;
+            demo.modifiers.push(mt);
+
+            let haste_tether = demo.add_modifier_name("modifier_wisp_tether_haste");
+            let mut mth = ModSpec::new(ally_h, 2, haste_tether);
+            mth.caster_handle = Some(rad_h);
+            mth.ability_handle = Some(tether_ab);
+            mth.ability_level = 4;
+            mth.creation_time = 98.0;
+            mth.duration = 12.0;
+            demo.modifiers.push(mth);
+        }
+
+        let decoded = convert_and_validate(demo.build());
+        let io = decoded.snapshots[0]
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::WISP))
+            .expect("Io unit present");
+        (
+            io.move_speed,
+            io.activity.rate_bp,
+            io.activity.modifiers.bits,
+        )
+    };
+
+    let (base_ms, base_rate, base_bits) = run_io(false);
+    let (tether_ms, tether_rate, tether_bits) = run_io(true);
+    assert!(
+        tether_ms > base_ms + Fixed::from_int(150),
+        "sanity: finalize_built_units must raise tethered Io move_speed to match fast ally (base={base_ms:?}, tethered={tether_ms:?})"
+    );
+    assert_eq!(
+        base_bits & ActivityFlags::HASTE,
+        0,
+        "sanity: untethered 320-MS Io must not carry ActivityFlags::HASTE"
+    );
+    assert!(
+        tether_rate > 17_000 && tether_bits & ActivityFlags::HASTE != 0,
+        "tethered Io ActivityView must reflect finalized 550 MS (rate_bp > 17000 and HASTE flag), got rate_bp={tether_rate} (base={base_rate}), bits={tether_bits:#x}"
+    );
+}
+
+/// DC-333: In `dotaoss_world::spawn_ward`, planting an Observer or Sentry Ward emits
+/// `EventKind::UnitSpawned { source: Some(planter_hero), inflictor: Some(Item(WARD)), .. }`.
+/// In `dotaoss_dem_convert`, `tick_passes::is_nobodys` strips `unit.owner = None` on Wards before
+/// `LifecycleAndJumpTracker::step` computes `unit.summoned_by.and(unit.owner)`, wiping
+/// `UnitSpawned::source` to `None` even when `m_hOwnerEntity` and `modifier_item_buff_ward`
+/// identify the planter hero.
+#[test]
+#[ignore = "pv3 RED: tick_passes::is_nobodys clears ward unit.owner before LifecycleAndJumpTracker, wiping UnitSpawned::source to None"]
+fn planted_ward_unit_spawned_event_retains_planter_source() {
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+    let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+    let obs_cls = demo.register_npc_class("CDOTA_NPC_Observer_Ward");
+    let obs_name = demo.add_entity_name("npc_dota_observer_wards");
+    let ward_mod_cls = demo.add_modifier_name("modifier_item_buff_ward");
+
+    let mut ward = NpcSpec::new(40, obs_cls, TEAM_RADIANT, (-900.0, 100.0));
+    ward.hp = 200;
+    ward.max_hp = 200;
+    ward.owner_handle = rad_h;
+    ward.player_id = 0;
+    ward.entity_name_idx = Some(obs_name);
+
+    let ward_h = Handle::new(ward.idx, 1).raw();
+    let mut m_ward = ModSpec::new(ward_h, 0, ward_mod_cls);
+    m_ward.caster_handle = Some(rad_h);
+    m_ward.creation_time = 100.0;
+    m_ward.duration = 360.0;
+
+    // Spawn the ward on tick 2 so `LifecycleAndJumpTracker` is initialized and emits `UnitSpawned`.
+    let mod_payload = update_string_table(ST_ACTIVE_MODIFIERS, &[(0, "0", Some(&m_ward.encode()))]);
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: demo.base_server_tick + 2,
+        ops: vec![DeltaEnt::Create(ward.idx, obs_cls, ward.fields())],
+        msgs: vec![(SVC_UPDATE_STRING_TABLE, mod_payload)],
+    });
+
+    let decoded = convert_and_validate(demo.build());
+    assert!(decoded.snapshots.len() >= 2, "sanity: need 2 ticks");
+    let rad_id = find_hero(&decoded.snapshots[1], Team::Radiant).id;
+    let ward_unit = decoded.snapshots[1]
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Ward)
+        .expect("sanity: planted observer ward must appear on tick 2");
+    assert_eq!(
+        ward_unit.owner, None,
+        "sanity: ward UnitView::owner is None"
+    );
+
+    let spawned = decoded
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .find_map(|ev| match ev {
+            EventKind::UnitSpawned {
+                unit,
+                kind: UnitKind::Ward,
+                source,
+                inflictor,
+                ..
+            } if *unit == ward_unit.id => Some((source.as_deref().copied(), *inflictor)),
+            _ => None,
+        })
+        .expect("sanity: planted ward must emit EventKind::UnitSpawned");
+
+    assert_eq!(
+        spawned.1,
+        Some(Inflictor::Item(ItemId::OBSERVER_WARD)),
+        "sanity: ward UnitSpawned must carry OBSERVER_WARD inflictor"
+    );
+    assert_eq!(
+        spawned.0,
+        Some(rad_id),
+        "planted Observer Ward EventKind::UnitSpawned must attribute source to planter hero {rad_id:?}, got {:?}",
+        spawned.0
+    );
+}
+
+/// DC-334: In `dotaoss_world`, `tick_expiries` calls `self.despawn(entity)` when a Ward or timed
+/// summon expires naturally, emitting neither `EventKind::Died` nor `EventKind::UnitDeathPose`.
+/// `LifecycleAndJumpTracker::step` emits `UnitDeathPose` whenever `reported_dead || prev.kind != UnitKind::Hero`,
+/// spuriously emitting `UnitDeathPose` on naturally expired wards deleted without death.
+#[test]
+#[ignore = "pv3 RED: LifecycleAndJumpTracker emits spurious UnitDeathPose for naturally expired non-hero wards without EventKind::Died"]
+fn expired_non_hero_unit_without_death_does_not_emit_unit_death_pose() {
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+    let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+    let obs_cls = demo.register_npc_class("CDOTA_NPC_Observer_Ward");
+    let obs_name = demo.add_entity_name("npc_dota_observer_wards");
+
+    let mut ward = NpcSpec::new(40, obs_cls, TEAM_RADIANT, (-900.0, 100.0));
+    ward.hp = 200;
+    ward.max_hp = 200;
+    ward.owner_handle = rad_h;
+    ward.entity_name_idx = Some(obs_name);
+    demo.npcs.push(ward);
+
+    // Tick 2: Ward expires naturally (entity deleted, no combat log death).
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: demo.base_server_tick + 2,
+        ops: vec![DeltaEnt::Delete(40)],
+        msgs: Vec::new(),
+    });
+
+    let decoded = convert_and_validate(demo.build());
+    assert!(decoded.snapshots.len() >= 2, "sanity: need 2 snapshots");
+    let ward_id = decoded.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Ward)
+        .expect("sanity: ward must stand on tick 1")
+        .id;
+    assert!(
+        decoded.snapshots[1].unit(ward_id).is_none(),
+        "sanity: expired ward must be absent on tick 2"
+    );
+    assert!(
+        !decoded
+            .events
+            .iter()
+            .flat_map(|(_, evs)| evs.iter())
+            .any(|ev| matches!(ev, EventKind::Died { unit, .. } if *unit == ward_id)),
+        "sanity: naturally expired ward must not emit EventKind::Died"
+    );
+
+    let spurious_pose = decoded
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .any(|ev| matches!(ev, EventKind::UnitDeathPose { unit, .. } if *unit == ward_id));
+    assert!(
+        !spurious_pose,
+        "naturally expired Observer Ward deleted without death must NOT emit EventKind::UnitDeathPose"
+    );
+}
+
+/// DC-335: When a living non-primary unit disappears from `view.units` for one or more ticks
+/// while banished/hidden (`EF_NODRAW | OUT_OF_GAME | INVULNERABLE | UNTARGETABLE`, e.g. a Meepo
+/// clone carried in Tusk Snowball or Pudge Shard Dismember), `LifecycleAndJumpTracker::step`
+/// retains `PrevUnit { present: false, pos }`, and then skips jump detection via
+/// `if !prev.present { continue; }` when the unit reappears at a relocated position, dropping
+/// `EventKind::PositionDiscontinuity`.
+#[test]
+#[ignore = "pv3 RED: LifecycleAndJumpTracker skips jump detection when !prev.present, dropping PositionDiscontinuity after banished relocation"]
+fn relocated_unit_reappearing_after_hidden_tick_emits_position_discontinuity() {
+    let run = |banish_middle_tick: bool| -> bool {
+        let mut demo = SyntheticDemo::new(HERO_MEEPO, HERO_ANTIMAGE);
+        let meepo_cls = demo.rad_hero.class_id;
+        let clone_idx = 40u32;
+        let mut clone = HeroSpec::new(clone_idx, meepo_cls, TEAM_RADIANT, 0);
+        clone.pos = (-1000.0, 0.0);
+        demo.extra_heroes.push(clone);
+
+        let (cx2, cy2, vx2, vy2) = s2_pos(500.0, 0.0);
+
+        if banish_middle_tick {
+            // Tick 2: living Meepo clone hidden while banished -> omitted from view.units while still_alive=true.
+            demo.extra_ticks.push(ExtraTick {
+                server_tick: demo.base_server_tick + 2,
+                ops: vec![DeltaEnt::Update(
+                    clone_idx,
+                    vec![
+                        (&[3], Val::U32(S2_EF_NODRAW)),
+                        (
+                            &[4],
+                            Val::U64(S2_OUT_OF_GAME | S2_INVULNERABLE | S2_UNTARGETABLE),
+                        ),
+                    ],
+                )],
+                msgs: Vec::new(),
+            });
+            // Tick 3: Meepo clone emerges 1500 units away.
+            demo.extra_ticks.push(ExtraTick {
+                server_tick: demo.base_server_tick + 4,
+                ops: vec![DeltaEnt::Update(
+                    clone_idx,
+                    vec![
+                        (&[0, 0], Val::U32(cx2)),
+                        (&[0, 1], Val::U32(cy2)),
+                        (&[0, 2], Val::F32(vx2)),
+                        (&[0, 3], Val::F32(vy2)),
+                        (&[3], Val::U32(0)),
+                        (&[4], Val::U64(0)),
+                    ],
+                )],
+                msgs: Vec::new(),
+            });
+        } else {
+            // Control: direct 1500-unit relocation without a banished middle tick.
+            demo.extra_ticks.push(ExtraTick {
+                server_tick: demo.base_server_tick + 2,
+                ops: vec![DeltaEnt::Update(
+                    clone_idx,
+                    vec![
+                        (&[0, 0], Val::U32(cx2)),
+                        (&[0, 1], Val::U32(cy2)),
+                        (&[0, 2], Val::F32(vx2)),
+                        (&[0, 3], Val::F32(vy2)),
+                    ],
+                )],
+                msgs: Vec::new(),
+            });
+        }
+
+        let decoded = convert_and_validate(demo.build());
+        let primary_id = find_hero(&decoded.snapshots[0], Team::Radiant).id;
+        let clone_id = decoded.snapshots[0]
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::MEEPO) && u.id != primary_id)
+            .expect("sanity: Meepo clone must stand on tick 1")
+            .id;
+        if banish_middle_tick {
+            assert!(
+                decoded.snapshots[1].unit(clone_id).is_none(),
+                "sanity: banished Meepo clone must be absent from middle snapshot"
+            );
+            assert!(
+                decoded.snapshots[2].unit(clone_id).is_some(),
+                "sanity: emerged Meepo clone must reappear on tick 3"
+            );
+        }
+        decoded
+            .events
+            .iter()
+            .flat_map(|(_, evs)| evs.iter())
+            .any(|ev| {
+                matches!(ev, EventKind::PositionDiscontinuity { entity, .. } if *entity == clone_id)
+            })
+    };
+
+    assert!(
+        run(false),
+        "sanity: direct 1500-unit relocation without a banished tick must emit PositionDiscontinuity"
+    );
+    assert!(
+        run(true),
+        "living unit reappearing 1500 units away after a banished/hidden tick must emit EventKind::PositionDiscontinuity"
+    );
+}
+
+/// DC-336: In `dotaoss_world::bury_entity`, killing Arc Warden's Tempest Double emits
+/// `EventKind::Died` attributing the Double entity, killer, and kill bounty. In live Source 2
+/// replays, killing a Tempest Double emits `DOTA_COMBATLOG_MODIFIER_REMOVE` of
+/// `modifier_arc_warden_tempest_double_debuff` at `health == 0` plus `DOTA_COMBATLOG_GOLD`
+/// (`gold_reason == 12`) without a `DOTA_COMBATLOG_DEATH` entry. `events::award_kill_gold`
+/// detects this pattern only to avoid inflating another hero death's gold, never emitting
+/// `EventKind::Died` for the killed Tempest Double.
+#[test]
+#[ignore = "pv3 RED: events.rs detects killed Arc Warden Tempest Double MODIFIER_REMOVE(health=0)+GOLD(12) only to discard gold, omitting EventKind::Died"]
+fn killed_tempest_double_emits_died_event_with_killer_and_bounty() {
+    let mut demo = SyntheticDemo::new(HERO_ARC_WARDEN, HERO_LINA);
+    let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+    let aw_cls = demo.rad_hero.class_id;
+
+    // Spawn Arc Warden's living Tempest Double on tick 1.
+    let double_idx = 40u32;
+    let mut double = HeroSpec::new(double_idx, aw_cls, TEAM_RADIANT, 0);
+    double.pos = (-500.0, 0.0);
+    let double_h = Handle::new(double_idx, 1).raw();
+    demo.extra_heroes.push(double);
+
+    let td_mod = demo.add_modifier_name("modifier_arc_warden_tempest_double");
+    let mut m_td = ModSpec::new(double_h, 0, td_mod);
+    m_td.caster_handle = Some(rad_h);
+    m_td.creation_time = 95.0;
+    m_td.duration = 20.0;
+    demo.modifiers.push(m_td);
+
+    let aw_cl = add_cl_name(&mut demo, "npc_dota_hero_arc_warden");
+    let lina_cl = add_cl_name(&mut demo, "npc_dota_hero_lina");
+    let debuff_cl = add_cl_name(&mut demo, "modifier_arc_warden_tempest_double_debuff");
+
+    // Tick 2: Dire Lina kills the Tempest Double -> Source 2 emits MODIFIER_REMOVE at health 0
+    // + GOLD(reason=12, value=220) without a DEATH entry, and the Double entity dies (life_state=2).
+    let ts = (demo.base_server_tick + 2) as f32 / 30.0;
+    let mod_remove = pb_msg(&[
+        pb_varint(1, 3), // DOTA_COMBATLOG_MODIFIER_REMOVE
+        pb_varint(2, u64::from(aw_cl)),
+        pb_varint(4, u64::from(aw_cl)),
+        pb_varint(6, u64::from(debuff_cl)),
+        pb_i32(14, 0), // health = 0 (killed, not expired)
+        pb_f32(15, ts),
+        pb_f32(24, ts),
+    ]);
+    let bounty_gold = encode_combat_log_gold(lina_cl, 220, 12, ts);
+    let bulk = encode_combat_log_bulk(&[mod_remove, bounty_gold]);
+
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: demo.base_server_tick + 2,
+        ops: vec![DeltaEnt::Update(
+            double_idx,
+            vec![(&[5], Val::I32(2)), (&[6], Val::I32(0))],
+        )],
+        msgs: vec![(DOTA_UM_COMBAT_LOG_BULK_DATA, bulk)],
+    });
+
+    let decoded = convert_and_validate(demo.build());
+    assert!(decoded.snapshots.len() >= 2, "sanity: need 2 snapshots");
+    let rad_primary_id = find_hero(&decoded.snapshots[0], Team::Radiant).id;
+    let lina_id = find_hero(&decoded.snapshots[0], Team::Dire).id;
+    let double_id = decoded.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.hero == Some(HeroId::ARC_WARDEN) && u.id != rad_primary_id)
+        .expect("sanity: living Tempest Double must appear on tick 1")
+        .id;
+    assert!(
+        decoded.snapshots[1].unit(double_id).is_none(),
+        "sanity: killed Tempest Double must be absent on tick 2"
+    );
+
+    let died = decoded
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .find(|ev| matches!(ev, EventKind::Died { unit, .. } if *unit == double_id));
+    assert!(
+        matches!(
+            died,
+            Some(EventKind::Died {
+                killer: Some(k),
+                ..
+            }) if *k == lina_id
+        ),
+        "killed Arc Warden Tempest Double (MODIFIER_REMOVE health=0 + GOLD(12)=220) must emit EventKind::Died attributing double={double_id:?} and killer={lina_id:?}, got {died:?}"
+    );
+}
+
+/// DC-337: In live Source 2 replays, `modifier_pudge_flesh_heap_block` and `modifier_rune_regen`
+/// carry `stack_count == None` (0). In `dotaoss_world`, `ModifierKind::MeatShield::stacks()`
+/// projects the per-hit damage block (`8/14/20/26` by rank) and `ModifierKind::RuneRegeneration::stacks()`
+/// projects the active regen percentage (`REGENERATION_PCT == 6`). The converter leaves both
+/// `EffectView::stacks == None`.
+#[test]
+#[ignore = "pv3 RED: converter leaves EffectView::stacks=None on modifier_pudge_flesh_heap_block and modifier_rune_regen instead of Meat Shield block and Regen Rune percent"]
+fn pudge_meat_shield_and_regeneration_rune_effects_project_stacks() {
+    let mut demo = SyntheticDemo::new(HERO_PUDGE, HERO_ANTIMAGE);
+    let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+    let fh_ab = demo.give_rad_ability(30, "pudge_flesh_heap", 4);
+
+    let block_cls = demo.add_modifier_name("modifier_pudge_flesh_heap_block");
+    let mut m_block = ModSpec::new(rad_h, 0, block_cls);
+    m_block.caster_handle = Some(rad_h);
+    m_block.ability_handle = Some(fh_ab);
+    m_block.ability_level = 4;
+    m_block.creation_time = 98.0;
+    m_block.duration = 7.0;
+    demo.modifiers.push(m_block);
+
+    let regen_cls = demo.add_modifier_name("modifier_rune_regen");
+    let mut m_regen = ModSpec::new(rad_h, 1, regen_cls);
+    m_regen.caster_handle = Some(rad_h);
+    m_regen.creation_time = 98.0;
+    m_regen.duration = 30.0;
+    demo.modifiers.push(m_regen);
+
+    let decoded = convert_and_validate(demo.build());
+    let pudge = find_hero(&decoded.snapshots[0], Team::Radiant);
+    let meat_shield = pudge
+        .effects
+        .iter()
+        .find(|e| e.id == EffectId::MEAT_SHIELD)
+        .expect("sanity: MEAT_SHIELD effect must project on Pudge");
+    let rune_regen = pudge
+        .effects
+        .iter()
+        .find(|e| e.id == EffectId::RUNE_REGENERATION)
+        .expect("sanity: RUNE_REGENERATION effect must project on Pudge");
+
+    let expected_block = dotaoss_core::rules::MEAT_SHIELD_BLOCK[3] as u32;
+    let expected_regen = dotaoss_core::REGENERATION_PCT as u32;
+    assert_eq!(
+        (meat_shield.stacks, rune_regen.stacks),
+        (Some(expected_block), Some(expected_regen)),
+        "Meat Shield level 4 and Regeneration Rune must project stacks (Some({expected_block}), Some({expected_regen})), got ({:?}, {:?})",
+        meat_shield.stacks,
+        rune_regen.stacks
+    );
+}
