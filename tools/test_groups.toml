@@ -188,6 +188,7 @@ paths = [
     "tools/bisect_coverage_determinism.py",
     "tools/bot_api_census.py",
     "tools/bot_api_reference.tsv",
+    "tools/codemods/**",
     "tools/debug_assert_audit.py",
     "tools/no_hand_unitdefs.py",
     "tools/no_systems_gameplay_consts.py",
