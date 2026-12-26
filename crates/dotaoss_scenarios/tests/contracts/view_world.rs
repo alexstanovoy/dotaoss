@@ -1835,3 +1835,214 @@ fn snapshot_skipped_ticks_respects_max_decoded_bytes_cap() {
         assert!(bytes <= MAX_DECODED_BYTES);
     }
 }
+
+#[test]
+#[ignore = "pv3 RED: Earthshaker Fissure barrier and Shard Aftershock pulse are not projected in WorldView (dotaoss never publishes self.fissures to ground_zones and trigger_aftershock emits no Landed event)"]
+fn earthshaker_fissure_and_shard_aftershock_pulse_are_projected() {
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [es, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(7)
+            .skills(&[
+                (Ab::FISSURE, 4),
+                (Ab::ENCHANT_TOTEM, 1),
+                (Ab::AFTERSHOCK, 4),
+            ])
+            .shard(),
+        Seat::dire(HeroId::AXE).east(1800),
+    ])
+    .passive()
+    .build();
+
+    s.hero(es)
+        .cast_on(Ab::FISSURE, arena_east(800))
+        .until_cast();
+    s.advance(200.ms());
+    let has_fissure_zone = s
+        .view_of(es)
+        .ground_zones
+        .iter()
+        .any(|z| z.ability == Ab::FISSURE);
+    assert!(
+        has_fissure_zone,
+        "Active Fissure barrier must be projected in WorldView.ground_zones"
+    );
+
+    let mark = s.checkpoint();
+    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
+    s.advance(200.ms());
+    let aftershock_landed = s
+        .events_for(es)
+        .since(mark)
+        .all()
+        .any(|ev| matches!(ev.kind, EventKind::Landed { inflictor, .. } if inflictor == Inflictor::Ability(Ab::AFTERSHOCK)));
+    assert!(
+        aftershock_landed,
+        "Shard Aftershock pulsing along Fissure must emit an EventKind::Landed event for rendering"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Luna Scepter ally-targeted Eclipse projects GroundZone at Vec2::ZERO instead of tracking host's live position (luna.rs:497 spawns GroundZone at ground_pos.unwrap_or(Vec2::ZERO))"]
+fn luna_scepter_ally_eclipse_ground_zone_tracks_host_position() {
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [luna, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA)
+            .level(18)
+            .skills(&[(Ab::LUCENT_BEAM, 4), (Ab::ECLIPSE, 3)])
+            .scepter(),
+        Seat::rad(HeroId::SVEN).east(400),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .passive()
+    .day()
+    .build();
+
+    s.hero(luna)
+        .cast_on(Ab::ECLIPSE, ally)
+        .until_effect(ally, Ef::ECLIPSE);
+    s.advance(200.ms());
+    let zone0 = s
+        .view_of(luna)
+        .ground_zones
+        .iter()
+        .find(|z| z.ability == Ab::ECLIPSE)
+        .copied()
+        .expect("Eclipse ground zone present");
+    assert_eq!(
+        zone0.center,
+        s.view(ally).pos,
+        "Ally-targeted Eclipse ground zone must center on host Sven, not Vec2::ZERO"
+    );
+
+    s.hero(ally).at(arena_east(900)).hold();
+    s.advance(200.ms());
+    let zone1 = s
+        .view_of(luna)
+        .ground_zones
+        .iter()
+        .find(|z| z.ability == Ab::ECLIPSE)
+        .copied()
+        .expect("Eclipse ground zone still present after host moves");
+    assert_eq!(
+        zone1.center,
+        s.view(ally).pos,
+        "Ally-targeted Eclipse ground zone must follow host Sven as Sven moves"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Dark Seer Wall of Replica, Underlord Firestorm, and Leshrac initial Split Earth are omitted from WorldView.ground_zones"]
+fn dark_seer_wall_underlord_firestorm_and_leshrac_initial_split_earth_project_ground_zones() {
+    use dotaoss_proto::UnitTemplateId;
+    use dotaoss_testkit::{arena_east, arena_offset};
+
+    // Control: Underlord Fiend's Gate DOES project two npc_dota_unit_underlord_portal TwinGate units.
+    {
+        let (mut s, [ul, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+                .level(18)
+                .learn(Ab::DARK_PORTAL, 3),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        s.hero(ul)
+            .cast_on(Ab::DARK_PORTAL, arena_east(2500))
+            .until_cast();
+        s.advance(300.ms());
+        let portal_tpl = UnitTemplateId::of_key("npc_dota_unit_underlord_portal");
+        let portals = s
+            .view_of(ul)
+            .units
+            .iter()
+            .filter(|u| u.kind == Uk::TwinGate && u.template == portal_tpl)
+            .count();
+        assert_eq!(
+            portals, 2,
+            "Control: Fiend's Gate must project two npc_dota_unit_underlord_portal entities"
+        );
+    }
+
+    let mut missing: Vec<&'static str> = Vec::new();
+
+    // 1. Dark Seer Wall of Replica.
+    {
+        let (mut s, [ds, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::DARK_SEER)
+                .level(18)
+                .learn(Ab::WALL_OF_REPLICA, 3),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        s.hero(ds)
+            .cast_vector(Ab::WALL_OF_REPLICA, arena_east(300), arena_offset(300, 250))
+            .until_cast();
+        s.advance(200.ms());
+        if !s
+            .view_of(ds)
+            .ground_zones
+            .iter()
+            .any(|z| z.ability == Ab::WALL_OF_REPLICA)
+        {
+            missing.push("dark_seer_wall_of_replica");
+        }
+    }
+
+    // 2. Underlord Firestorm.
+    {
+        let (mut s, [ul, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+                .level(7)
+                .learn(Ab::FIRESTORM, 4),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        s.hero(ul)
+            .cast_on(Ab::FIRESTORM, arena_east(300))
+            .until_cast();
+        s.advance(200.ms());
+        if !s
+            .view_of(ul)
+            .ground_zones
+            .iter()
+            .any(|z| z.ability == Ab::FIRESTORM)
+        {
+            missing.push("abyssal_underlord_firestorm");
+        }
+    }
+
+    // 3. Leshrac initial Split Earth (0.35s formation before first detonation).
+    {
+        let (mut s, [lesh, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::LESHRAC)
+                .level(7)
+                .learn(Ab::SPLIT_EARTH, 4),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        s.hero(lesh)
+            .cast_on(Ab::SPLIT_EARTH, arena_east(300))
+            .until_cast();
+        s.advance(100.ms());
+        if !s
+            .view_of(lesh)
+            .ground_zones
+            .iter()
+            .any(|z| z.ability == Ab::SPLIT_EARTH)
+        {
+            missing.push("leshrac_initial_split_earth");
+        }
+    }
+
+    assert_eq!(
+        missing,
+        Vec::<&str>::new(),
+        "Active ground-area abilities must be projected in WorldView.ground_zones"
+    );
+}

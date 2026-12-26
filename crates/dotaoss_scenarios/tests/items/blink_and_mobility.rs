@@ -1508,3 +1508,77 @@ fn swift_blink_cast_toward_the_teams_fountain_moves_closer_to_fountain() {
     s.advance(400.ms());
     assert!(home.distance_squared(s.view(axe).pos) < home.distance_squared(from));
 }
+
+/// Live Dota 7.42a (`build 7029`): all four Blink Daggers (`item_blink`, `item_overwhelming_blink`,
+/// `item_swift_blink`, `item_arcane_blink`) require turning into Dota's dynamic `cast_tolerance`
+/// cone before teleporting — neither 0-turn instant nor a full 180-degree turn.
+/// Axe (`turn_rate = 0.6`, facing East): 0/15 deg = 1 tick, 45 deg = 2 ticks, 90 deg = 3 ticks,
+/// 180 deg = 5 ticks; Shadow Fiend (`turn_rate = 0.9`, 180 deg) = 4 ticks.
+#[test]
+fn blink_daggers_require_turning_into_cast_tolerance_cone() {
+    use dotaoss_proto::{HeroId, Vec2};
+    use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
+
+    let measure_ticks = |hero: HeroId, item_key: &str, dx: i32, dy: i32| -> u32 {
+        let (mut s, [caster, _]) = TestServer::arena([
+            Seat::rad(hero).at(ARENA_WEST).level(18).item(item_key),
+            Seat::dire(HeroId::LINA).at(arena_east(1200)),
+        ])
+        .facing_each_other()
+        .passive()
+        .build();
+        let start = s.view(caster).pos;
+        let dst = Vec2::from_ints(start.x.to_int() + dx, start.y.to_int() + dy);
+        let moved = |s: &TestServer| s.view(caster).pos.distance_squared(start) > 100 * 100 * 65536;
+        // `use_item_on` steps the order tick (tick 1); advance 1 tick (33ms at 30 Hz) per iteration.
+        s.hero(caster).use_item_on(item_key, dst);
+        if moved(&s) {
+            return 1;
+        }
+        for tick in 2..=20u32 {
+            s.advance(33.ms());
+            if moved(&s) {
+                return tick;
+            }
+        }
+        panic!("{hero:?} {item_key} ({dx},{dy}) never blinked within 20 ticks");
+    };
+
+    // Standard Blink Dagger across angles on Axe (facing East, turn_rate 0.6):
+    // 0° and 15° execute immediately (1 tick), 90° turns into cone (2-3 ticks), 180° turns further (4-6 ticks),
+    // strictly slower than 0° and strictly faster than a full 180° turn (~9 ticks at 0.6 turn_rate).
+    let t0 = measure_ticks(HeroId::AXE, "item_blink", 600, 0);
+    let t15 = measure_ticks(HeroId::AXE, "item_blink", 580, 155);
+    let t90 = measure_ticks(HeroId::AXE, "item_blink", 0, 600);
+    let t180 = measure_ticks(HeroId::AXE, "item_blink", -600, 0);
+    assert_eq!(t0, 1, "0° Blink executes on tick 1 (got {t0})");
+    assert_eq!(t15, 1, "15° Blink executes on tick 1 (got {t15})");
+    assert!(
+        (2..=4).contains(&t90),
+        "90° Blink on Axe must take 2..=4 ticks (live 7029: 3, got {t90})"
+    );
+    assert!(
+        (4..=6).contains(&t180) && t180 > t90,
+        "180° Blink on Axe must turn into cone (live 7029: 5, got {t180})"
+    );
+
+    // All three upgraded Blink Daggers match standard Blink Dagger on Axe at 180°.
+    for upgraded in [
+        "item_overwhelming_blink",
+        "item_swift_blink",
+        "item_arcane_blink",
+    ] {
+        assert_eq!(
+            measure_ticks(HeroId::AXE, upgraded, -600, 0),
+            t180,
+            "{upgraded} 180° turn ticks must match item_blink ({t180})"
+        );
+    }
+
+    // Higher turn_rate hero (Shadow Fiend 0.9 vs Axe 0.6) blinks 180° strictly faster (live 7029: 4 vs 5).
+    let sf_180 = measure_ticks(HeroId::SHADOW_FIEND, "item_blink", -600, 0);
+    assert!(
+        sf_180 < t180 && (3..=5).contains(&sf_180),
+        "Shadow Fiend (turn_rate 0.9) 180° Blink must be faster than Axe (live 4 vs 5, got {sf_180} vs {t180})"
+    );
+}

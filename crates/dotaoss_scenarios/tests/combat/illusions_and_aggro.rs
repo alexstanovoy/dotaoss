@@ -756,3 +756,127 @@ fn attacking_allied_observer_ward_does_not_deaggro_tower() {
         "A-clicking allied Observer Ward must not de-aggro tower"
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Wall of Replica, Dark Portrait, and Manta illusions spawn in UnitOrder::Stand instead of attacking (live 7029: all three immediately attack nearby/replicated enemies)"]
+fn wall_of_replica_dark_portrait_and_manta_illusions_attack_on_spawn() {
+    // 1. Dark Seer Wall of Replica illusion immediately attacks the replicated enemy hero.
+    {
+        let (mut s, [ds, foe]) = TestServer::arena([
+            Seat::rad(HeroId::DARK_SEER)
+                .level(18)
+                .learn(AbilityId::WALL_OF_REPLICA, 3)
+                .disarmed(),
+            Seat::dire(HeroId::AXE)
+                .east(260)
+                .level(18)
+                .item(ItemId::HEART)
+                .passive(),
+        ])
+        .build();
+        let start = s.checkpoint();
+        s.hero(ds)
+            .cast_vector(
+                AbilityId::WALL_OF_REPLICA,
+                arena_east(260),
+                arena_offset(260, 250),
+            )
+            .until_cast();
+        s.advance(2.5.s());
+        let ill = s.illusion(ds, 0);
+        s.observe(ill).alive.assert_true();
+        let dmg = s.attack_damage_since(ds, start, foe);
+        assert!(
+            dmg > 0,
+            "Wall of Replica illusion must spawn attacking the replicated hero (got {dmg} attack dmg)"
+        );
+    }
+
+    // 2. Grimstroke Scepter Dark Portrait illusion immediately attacks the target hero.
+    {
+        let (mut s, [gs, foe]) = TestServer::arena([
+            Seat::rad(HeroId::GRIMSTROKE).level(18).scepter().disarmed(),
+            Seat::dire(HeroId::AXE)
+                .east(300)
+                .level(18)
+                .item(ItemId::HEART)
+                .passive(),
+        ])
+        .build();
+        let start = s.checkpoint();
+        s.hero(gs)
+            .cast_on(AbilityId::DARK_PORTRAIT, foe)
+            .until_cast();
+        s.advance(2.5.s());
+        let ill = s.illusion(gs, 0);
+        s.observe(ill).alive.assert_true();
+        let dmg = s.attack_damage_since(gs, start, foe);
+        assert!(
+            dmg > 0,
+            "Dark Portrait illusion must spawn attacking its target (got {dmg} attack dmg)"
+        );
+    }
+
+    // 3. Manta Style illusions auto-attack a nearby visible enemy hero on spawn.
+    {
+        let (mut s, [jugg, foe]) = TestServer::arena([
+            Seat::rad(HeroId::JUGGERNAUT)
+                .level(18)
+                .item(ItemId::MANTA)
+                .disarmed(),
+            Seat::dire(HeroId::AXE)
+                .east(260)
+                .level(18)
+                .item(ItemId::HEART)
+                .passive(),
+        ])
+        .build();
+        let start = s.checkpoint();
+        s.hero(jugg).use_item(ItemId::MANTA).until_cast();
+        s.advance(2.5.s());
+        let ill = s.illusion(jugg, 0);
+        s.observe(ill).alive.assert_true();
+        let dmg = s.attack_damage_since(jugg, start, foe);
+        assert!(
+            dmg > 0,
+            "Manta Style illusions must auto-attack nearby visible enemies (got {dmg} attack dmg)"
+        );
+    }
+}
+
+#[test]
+#[ignore = "pv3 RED: dominated neutral creep stands idle beside a visible enemy hero (live 7029: Helm of the Dominator Centaur Khan auto-attacks Axe 220u away; dotaoss: dominate_unit sets UnitOrder::Stand)"]
+fn helm_of_the_dominator_creep_auto_attacks_nearby_enemy_without_orders() {
+    use dotaoss_core::NeutralKind;
+
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(18)
+            .at(arena_east(-220))
+            .item("item_helm_of_the_dominator")
+            .disarmed(),
+        Seat::dire(HeroId::AXE)
+            .east(1200)
+            .level(18)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+    let centaur = s.spawn_demo_neutral_at(sven, NeutralKind::CentaurKhan, ARENA_WEST);
+    s.advance(100.ms());
+    s.hero(sven)
+        .use_item_on("item_helm_of_the_dominator", centaur)
+        .until_cast();
+    s.advance(300.ms());
+    assert_eq!(s.unit_view(centaur).team, Team::Radiant);
+
+    // Move enemy Axe within 220u of the dominated Centaur Khan without issuing any creep order.
+    s.hero(foe).at(arena_east(220)).hold();
+    let start = s.checkpoint();
+    s.advance(2.5.s());
+    let dmg = s.attack_damage_since(sven, start, foe);
+    assert!(
+        dmg > 0,
+        "Dominated Centaur Khan must auto-attack nearby visible enemy hero (got {dmg} attack dmg)"
+    );
+}

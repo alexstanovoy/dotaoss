@@ -633,3 +633,192 @@ fn adaptive_strike_can_be_cast_during_waveform() {
             240..=290,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Morphling Waveform omits HIDDEN_BODY (and verify mid-dash casting/attacking matching live 7029 where Adaptive Strike and attacks both land during Waveform)"]
+fn morphling_waveform_hides_body_and_allows_casting_and_attacking_mid_dash() {
+    let (mut s, [morph, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(18)
+            .skills(&[(Ab::WAVEFORM, 4), (Ab::ADAPTIVE_STRIKE, 4)])
+            .items(["item_moon_shard"; 3]),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .level(18)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let start = s.checkpoint();
+    s.hero(morph)
+        .cast_on(Ab::WAVEFORM, arena_east(900))
+        .until_cast();
+    s.advance(150.ms());
+
+    // Mid-Waveform: invulnerable, phased, NOT out-of-game, AND body hidden (wave replaces hero mesh).
+    let mid = s.view(morph);
+    assert!(mid.has_status(StatusFlags::INVULNERABLE));
+    assert!(mid.has_status(StatusFlags::PHASED));
+    assert!(!mid.has_status(StatusFlags::OUT_OF_GAME));
+    assert!(
+        mid.has_status(StatusFlags::HIDDEN_BODY),
+        "Morphling Waveform must project HIDDEN_BODY during wave travel (bits={:#x})",
+        mid.statuses.bits
+    );
+
+    // Live 7029: Morphling can cast Adaptive Strike AND attack enemies during Waveform.
+    s.hero(morph).cast_on(Ab::ADAPTIVE_STRIKE, foe);
+    s.hero(morph).attack(foe);
+    s.advance(1.2.s());
+    assert!(
+        s.ability_damage_since(morph, start, Ab::ADAPTIVE_STRIKE, foe) > 0,
+        "Morphling must be able to cast Adaptive Strike during Waveform"
+    );
+    assert!(
+        s.attack_damage_since(morph, start, foe) > 0,
+        "Morphling must be able to auto-attack enemies during Waveform"
+    );
+}
+
+/// Live Dota 7.42a (`build 7029`): sibling banish and invulnerable-dash status flags
+/// (Storm Ball Lightning, OD Astral Imprisonment, Puck Phase Shift, Shadow Demon Disruption,
+/// Ember Sleight of Fist, Void Spirit Dissimilate, Faceless Void Time Walk).
+#[test]
+fn banish_and_invulnerable_dash_sibling_status_flags_match_live_7029() {
+    // 1. Storm Spirit Ball Lightning: live 7029 sets INVULNERABLE | PHASED (not OUT_OF_GAME).
+    {
+        let (mut s, [storm, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::STORM_SPIRIT)
+                .level(18)
+                .learn(Ab::BALL_LIGHTNING, 3)
+                .item("item_mystic_staff"),
+            Seat::dire(HeroId::AXE).east(1000),
+        ])
+        .passive()
+        .build();
+        s.hero(storm)
+            .cast_on(Ab::BALL_LIGHTNING, arena_east(800))
+            .until_cast();
+        s.advance(150.ms());
+        let v = s.view(storm);
+        assert!(v.has_status(StatusFlags::INVULNERABLE));
+        assert!(v.has_status(StatusFlags::PHASED));
+        assert!(!v.has_status(StatusFlags::OUT_OF_GAME));
+    }
+
+    // 2. Outworld Destroyer Astral Imprisonment: live 7029 sets INVULNERABLE | OUT_OF_GAME | STUNNED.
+    {
+        let (mut s, [od, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::OBSIDIAN_DESTROYER)
+                .level(18)
+                .learn(Ab::ASTRAL_IMPRISONMENT, 4),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        s.hero(od).cast_on(Ab::ASTRAL_IMPRISONMENT, od).until_cast();
+        s.advance(150.ms());
+        let v = s.view(od);
+        assert!(v.has_status(StatusFlags::INVULNERABLE));
+        assert!(v.has_status(StatusFlags::OUT_OF_GAME));
+        assert!(v.has_status(StatusFlags::STUNNED));
+    }
+
+    // 3. Puck Phase Shift: live 7029 sets INVULNERABLE | OUT_OF_GAME | HIDDEN_BODY (not STUNNED).
+    {
+        let (mut s, [puck, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::PUCK).level(18).learn(Ab::PHASE_SHIFT, 4),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        s.hero(puck).cast(Ab::PHASE_SHIFT).until_cast();
+        s.advance(150.ms());
+        let v = s.view(puck);
+        assert!(v.has_status(StatusFlags::INVULNERABLE));
+        assert!(v.has_status(StatusFlags::OUT_OF_GAME));
+        assert!(v.has_status(StatusFlags::HIDDEN_BODY));
+        assert!(!v.has_status(StatusFlags::STUNNED));
+    }
+
+    // 4. Shadow Demon Disruption: live 7029 sets INVULNERABLE | OUT_OF_GAME | STUNNED.
+    {
+        let (mut s, [sd, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::SHADOW_DEMON)
+                .level(18)
+                .learn(Ab::DISRUPTION, 4),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        s.hero(sd).cast_on(Ab::DISRUPTION, sd).until_cast();
+        s.advance(150.ms());
+        let v = s.view(sd);
+        assert!(v.has_status(StatusFlags::INVULNERABLE));
+        assert!(v.has_status(StatusFlags::OUT_OF_GAME));
+        assert!(v.has_status(StatusFlags::STUNNED));
+    }
+
+    // 5. Ember Spirit Sleight of Fist: live 7029 sets INVULNERABLE | PHASED | DISARMED (not OUT_OF_GAME).
+    {
+        let (mut s, [ember, _f1, _f2, _f3]) = TestServer::arena([
+            Seat::rad(HeroId::EMBER_SPIRIT)
+                .level(18)
+                .learn(Ab::SLEIGHT_OF_FIST, 4),
+            Seat::dire(HeroId::AXE).east(300),
+            Seat::dire(HeroId::SVEN).offset(340, 80),
+            Seat::dire(HeroId::LINA).offset(340, -80),
+        ])
+        .passive()
+        .build();
+        s.hero(ember)
+            .cast_on(Ab::SLEIGHT_OF_FIST, arena_east(320))
+            .until_cast();
+        s.advance(150.ms());
+        let v = s.view(ember);
+        assert!(v.has_status(StatusFlags::INVULNERABLE));
+        assert!(v.has_status(StatusFlags::PHASED));
+        assert!(v.has_status(StatusFlags::DISARMED));
+        assert!(!v.has_status(StatusFlags::OUT_OF_GAME));
+    }
+
+    // 6. Void Spirit Dissimilate: live 7029 sets INVULNERABLE | OUT_OF_GAME | HIDDEN_BODY | DISARMED.
+    {
+        let (mut s, [vs, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::VOID_SPIRIT)
+                .level(18)
+                .learn(Ab::DISSIMILATE, 4),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        s.hero(vs).cast(Ab::DISSIMILATE).until_cast();
+        s.advance(150.ms());
+        let v = s.view(vs);
+        assert!(v.has_status(StatusFlags::INVULNERABLE));
+        assert!(v.has_status(StatusFlags::OUT_OF_GAME));
+        assert!(v.has_status(StatusFlags::HIDDEN_BODY));
+        assert!(v.has_status(StatusFlags::DISARMED));
+    }
+
+    // 7. Faceless Void Time Walk: live 7029 sets INVULNERABLE | PHASED (not OUT_OF_GAME).
+    {
+        let (mut s, [fv, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::FACELESS_VOID)
+                .level(18)
+                .learn(Ab::TIME_WALK, 4),
+            Seat::dire(HeroId::AXE).east(1000),
+        ])
+        .passive()
+        .build();
+        s.hero(fv)
+            .cast_on(Ab::TIME_WALK, arena_east(650))
+            .until_cast();
+        s.advance(66.ms());
+        let v = s.view(fv);
+        assert!(v.has_status(StatusFlags::INVULNERABLE));
+        assert!(v.has_status(StatusFlags::PHASED));
+        assert!(!v.has_status(StatusFlags::OUT_OF_GAME));
+    }
+}

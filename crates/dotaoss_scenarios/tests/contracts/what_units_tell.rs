@@ -331,3 +331,169 @@ fn whoever_a_debuff_slows_is_told_to_be_slowed() {
     .collect();
     assert_eq!(untold, []);
 }
+
+#[test]
+#[ignore = "pv3 RED: Morphling under Morph keeps npc_dota_hero_morphling template instead of projecting the copied hero template (live 7029: model swaps immediately to models/heroes/axe/axe.vmdl; dotaoss project.rs:1275 reads Morphling's static Def)"]
+fn morphling_morph_projects_target_hero_template_for_model_swap() {
+    use dotaoss_proto::UnitTemplateId;
+
+    let (mut s, [morph, axe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING).level(18).learn(Ab::MORPH, 3),
+        Seat::dire(HeroId::AXE).east(400).level(18),
+    ])
+    .passive()
+    .build();
+
+    let morph_tpl = UnitTemplateId::of_key("npc_dota_hero_morphling");
+    let axe_tpl = UnitTemplateId::of_key("npc_dota_hero_axe");
+    assert_eq!(s.view(morph).template, morph_tpl);
+
+    s.hero(morph).cast_on(Ab::MORPH, axe).until_cast();
+    s.advance(300.ms());
+    assert_eq!(
+        s.view(morph).template,
+        axe_tpl,
+        "Morphed Morphling must project target hero template npc_dota_hero_axe for client model swap"
+    );
+    assert_eq!(
+        seen_at(&s, axe, morph).template,
+        axe_tpl,
+        "Enemy viewer must also see morphed Morphling's copied hero template"
+    );
+
+    // Toggling back restores Morphling's own template.
+    s.hero(morph).cast(Ab::MORPH_REPLICATE).until_cast();
+    s.advance(200.ms());
+    assert_eq!(s.view(morph).template, morph_tpl);
+}
+
+/// Live Dota 7.42a (`build 7029`): hero summons project valid `UnitView.template` IDs matching
+/// their Dota unit keys so clients can resolve models, portraits, and animations.
+#[test]
+fn summoned_units_project_valid_dota_unit_templates() {
+    use dotaoss_proto::{ItemId, UnitTemplateId};
+
+    let check = |s: &TestServer, unit: dotaoss_testkit::UnitHandle, key: &str| {
+        assert_eq!(
+            s.unit_view(unit).template,
+            UnitTemplateId::of_key(key),
+            "expected template {key}, got {:?}",
+            s.unit_view(unit).template.and_then(|t| t.key())
+        );
+    };
+
+    // 1. Nature's Prophet Treant.
+    {
+        let (mut s, [np, _]) = TestServer::arena([
+            Seat::rad(HeroId::FURION)
+                .level(7)
+                .learn(Ab::FORCE_OF_NATURE, 4),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        s.plant_tree(np, arena_east(200));
+        s.hero(np)
+            .cast_on(Ab::FORCE_OF_NATURE, arena_east(200))
+            .until_cast();
+        let treant = s.wait_summons(np, Ab::FORCE_OF_NATURE, 1)[0];
+        check(&s, treant, "npc_dota_furion_treant");
+    }
+
+    // 2. Undying Tombstone + Zombie, Wraith King Skeleton, Clinkz Skeleton Archer.
+    {
+        let (mut s, [undying, _]) = TestServer::arena([
+            Seat::rad(HeroId::UNDYING).level(7).learn(Ab::TOMBSTONE, 4),
+            Seat::dire(HeroId::AXE).east(300),
+        ])
+        .passive()
+        .build();
+        s.hero(undying)
+            .cast_on(Ab::TOMBSTONE, arena_east(150))
+            .until_cast();
+        s.advance(1.5.s());
+        let tomb = s.summoned_by_template(undying, "npc_dota_unit_tombstone4", 0);
+        let zombie = s.summoned_by_template(undying, "npc_dota_unit_undying_zombie", 0);
+        check(&s, tomb, "npc_dota_unit_tombstone4");
+        check(&s, zombie, "npc_dota_unit_undying_zombie");
+    }
+    {
+        let (mut s, [wk, _foe, victim]) = TestServer::arena([
+            Seat::rad(HeroId::WRAITH_KING)
+                .level(25)
+                .learn(Ab::BONE_GUARD, 4)
+                .item(ItemId::DAGON_5),
+            Seat::dire(HeroId::AXE).east(600),
+            Seat::dire(HeroId::CRYSTAL_MAIDEN).offset(0, 140).level(1),
+        ])
+        .passive()
+        .build();
+        s.hero(wk).use_item_on(ItemId::DAGON_5, victim).until_cast();
+        s.advance(200.ms());
+        s.hero(wk).cast(Ab::BONE_GUARD).until_cast();
+        let skel = s.wait_summons(wk, Ab::BONE_GUARD, 1)[0];
+        check(&s, skel, "npc_dota_wraith_king_skeleton_warrior");
+    }
+    {
+        let (mut s, [clinkz, foe]) = TestServer::arena([
+            Seat::rad(HeroId::CLINKZ)
+                .level(18)
+                .learn(Ab::SKELETON_WALK, 3),
+            Seat::dire(HeroId::AXE).east(400),
+        ])
+        .passive()
+        .build();
+        s.hero(clinkz).cast(Ab::SKELETON_WALK).until_cast();
+        s.advance(800.ms());
+        s.hero(clinkz).attack(foe).until_hit_on(foe);
+        s.hero(clinkz).stop();
+        let archer = s.wait_summons(clinkz, Ab::SKELETON_WALK, 1)[0];
+        check(&s, archer, "npc_dota_clinkz_skeleton_archer");
+    }
+
+    // 3. Venomancer Plague Ward, Grimstroke Phantom, Lich Ice Spire, Warlock Golem & Imp.
+    {
+        let (mut s, [veno, _]) = TestServer::arena([
+            Seat::rad(HeroId::VENOMANCER)
+                .level(7)
+                .learn(Ab::PLAGUE_WARD, 4),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        s.hero(veno)
+            .cast_on(Ab::PLAGUE_WARD, arena_east(150))
+            .until_cast();
+        let ward = s.summoned(veno, Ab::PLAGUE_WARD, "npc_dota_venomancer_plague_ward", 0);
+        check(&s, ward, "npc_dota_venomancer_plague_ward");
+    }
+    {
+        let (mut s, [lich, _]) = TestServer::arena([
+            Seat::rad(HeroId::LICH).level(7).shard(),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        s.hero(lich)
+            .cast_on(Ab::ICE_SPIRE, arena_east(250))
+            .until_cast();
+        let spire = s.summoned(lich, Ab::ICE_SPIRE, "npc_dota_lich_ice_spire", 0);
+        check(&s, spire, "npc_dota_lich_ice_spire");
+    }
+    {
+        let (mut s, [wl, _]) = TestServer::arena([
+            Seat::rad(HeroId::WARLOCK)
+                .level(18)
+                .skills(&[(Ab::CHAOTIC_OFFERING, 3), (Ab::UPHEAVAL, 4)])
+                .shard(),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        s.hero(wl)
+            .cast_on(Ab::CHAOTIC_OFFERING, arena_east(200))
+            .until_cast();
+        let golem = s.summoned(wl, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+        check(&s, golem, "npc_dota_warlock_golem");
+    }
+}

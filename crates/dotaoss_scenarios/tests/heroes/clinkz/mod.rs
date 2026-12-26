@@ -1820,3 +1820,75 @@ fn clinkz_death_pact_level_up_from_r2_to_r3_grants_second_charge() {
         .charges
         .assert_eq(2);
 }
+
+#[test]
+#[ignore = "pv3 RED: Burning Barrage waves are never projected in WorldView.projectiles and Searing Arrows autocast is folded into the attack hit instead of firing as a separate 75% SEARING_ARROWS damage instance"]
+fn clinkz_burning_barrage_waves_project_as_projectiles_and_separate_searing_arrows() {
+    use dotaoss_proto::Inflictor;
+
+    let (mut s, [c, foe]) = duel(
+        me().level(18)
+            .learn(Ab::SEARING_ARROWS, 4)
+            .shard()
+            .item("item_mystic_staff"),
+        lina_at(450).items([Item::HEART; 2]),
+    );
+    s.hero(c).toggle_auto(Ab::SEARING_ARROWS);
+    let start = s.checkpoint();
+    s.hero(c)
+        .cast_on(Ab::BURNING_BARRAGE, arena_east(600))
+        .until_cast();
+
+    let mut seen_waves = 0usize;
+    for _ in 0..70 {
+        s.advance(34.ms());
+        seen_waves = seen_waves.max(
+            s.view_of(c)
+                .projectiles
+                .iter()
+                .filter(|p| p.inflictor == Some(Inflictor::Ability(Ab::BURNING_BARRAGE)))
+                .count(),
+        );
+    }
+    assert!(
+        seen_waves > 0,
+        "Burning Barrage arrow waves must be projected in WorldView.projectiles (saw {seen_waves})"
+    );
+
+    // Live Dota 7029: with Searing Arrows lvl 4 autocast ON, each of the 6 waves fires a separate
+    // Ab::SEARING_ARROWS physical damage instance (75% * 65 = 48.75 raw).
+    let searing_dmg = s.ability_damage_since(c, start, Ab::SEARING_ARROWS, foe);
+    assert!(
+        searing_dmg > 120,
+        "Burning Barrage with Searing Arrows autocast ON must emit separate Ab::SEARING_ARROWS damage instances (got {searing_dmg})"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Skeleton Archer Searing Arrows bonus is folded into the attack hit instead of emitting a separate 50% Ab::SEARING_ARROWS physical damage instance as on live 7029"]
+fn clinkz_skeleton_archers_emit_separate_50pct_searing_arrows_instance() {
+    let (mut s, [c, foe]) = duel(
+        me().level(18)
+            .skills(&[(Ab::SEARING_ARROWS, 4), (Ab::SKELETON_WALK, 3)])
+            .item(Item::RAPIER),
+        lina_at(400).items([Item::HEART; 3]),
+    );
+    // Keep Searing Arrows autocast OFF: live 7029 archers still fire separate 50% Searing Arrows (32.5 raw).
+    break_skeleton_walk_on(&mut s, c, foe);
+    s.hero(c).at(arena_east(-1800)).hold();
+    let start = s.checkpoint();
+    s.advance(2.5.s());
+    // Control: archers attacked Lina and applied Infernal Shred.
+    s.observe(foe)
+        .has_effect(Ef::CLINKZ_INFERNAL_SHRED)
+        .assert_true();
+    assert!(
+        s.attack_damage_since(c, start, foe) > 0,
+        "Control: Skeleton Archers deal physical attack damage"
+    );
+    let searing_dmg = s.ability_damage_since(c, start, Ab::SEARING_ARROWS, foe);
+    assert!(
+        searing_dmg > 0,
+        "Skeleton Archers must emit separate 50% Ab::SEARING_ARROWS damage instances even with autocast OFF (got {searing_dmg})"
+    );
+}

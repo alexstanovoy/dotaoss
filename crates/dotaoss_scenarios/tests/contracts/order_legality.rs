@@ -789,3 +789,359 @@ fn ringmaster_souvenir_client_legality_matches_server_rejection_while_muted() {
     assert_eq!(verdict, Verdict::Illegal(RejectReason::Disabled));
     outcome.expect_rejected(RejectReason::Disabled);
 }
+
+#[test]
+#[ignore = "pv3 RED: unit_ability_alternate_action emits SelfUnit on 10 abilities rejected as WrongTargetKind across the 128-hero roster (Abaddon Mist Coil, Doom, Marci Dispose/Bodyguard, Tinker Keen Teleport, Earth Spirit Smash/Grip, Riki Scepter Tricks, BH Shard Friendly Shadow, Hoodwink Shard Boomerang)"]
+fn ability_alternate_action_never_emits_order_rejected_as_wrong_target_across_all_128_heroes() {
+    use dotaoss_core::{numbered_upgrade_options_among, unit_ability_alternate_action};
+    use dotaoss_proto::{AlternateAction, QueueMode, UpgradeKind};
+
+    let home = fountain_pos(map_of(DOTA_ID), Team::Radiant);
+    let mut violations: Vec<String> = Vec::new();
+
+    for (mode_name, with_scepter, with_shard) in [
+        ("base", false, false),
+        ("scepter", true, false),
+        ("shard", false, true),
+    ] {
+        for chunk in HEROES.chunks(5) {
+            let specs: Vec<Seat> = chunk
+                .iter()
+                .map(|h| {
+                    let mut seat = Seat::rad(h.id).level(25);
+                    if with_scepter {
+                        seat = seat.scepter();
+                    }
+                    if with_shard {
+                        seat = seat.shard();
+                    }
+                    seat
+                })
+                .collect();
+            let (mut s, handles) = TestServer::builder()
+                .arena_defaults()
+                .seats_vec(specs)
+                .build();
+
+            for (&handle, hero_def) in handles.iter().zip(chunk.iter()) {
+                // Learn every learnable slot on the bar so abilities are active.
+                let slots_len = s.view(handle).abilities.len();
+                for idx in 0..slots_len {
+                    let slot = AbilitySlot::new(idx as u8).expect("slot");
+                    if s.view(handle).abilities[idx].learnable == Some(true) {
+                        drop(s.hero(handle).try_order(Order::Learn { slot }));
+                    }
+                }
+                let upg_options =
+                    numbered_upgrade_options_among(s.view(handle).abilities.iter().map(|a| a.id));
+                if upg_options > 0 && with_scepter {
+                    s.hero(handle).choose_upgrade(UpgradeKind::Scepter, 3);
+                }
+                if upg_options > 0 && with_shard {
+                    s.hero(handle).choose_upgrade(UpgradeKind::Shard, 3);
+                }
+                s.advance(50.ms());
+
+                let world_view = s.view_of(handle).as_view().clone();
+                let unit = s.view(handle);
+                for (idx, ab) in unit.abilities.iter().enumerate() {
+                    if !ab.visible || ab.passive {
+                        continue;
+                    }
+                    let Some(alt) = unit_ability_alternate_action(&world_view, &unit, ab) else {
+                        continue;
+                    };
+                    let slot = AbilitySlot::new(idx as u8).expect("slot");
+                    let order = match alt {
+                        AlternateAction::NoneTarget => Order::Cast {
+                            slot,
+                            target: Target::None,
+                        },
+                        AlternateAction::SelfUnit => Order::Cast {
+                            slot,
+                            target: Target::Unit(unit.id),
+                        },
+                        AlternateAction::SelfPosition => Order::Cast {
+                            slot,
+                            target: Target::Pos(unit.pos),
+                        },
+                        AlternateAction::Fountain => Order::Cast {
+                            slot,
+                            target: Target::Pos(home),
+                        },
+                        AlternateAction::ToggleAuto => Order::ToggleAuto { slot },
+                        AlternateAction::SwitchMode => continue,
+                    };
+                    let (cli, srv) = s.order_parity(handle, None, order, QueueMode::Now);
+                    let cli_mismatch = cli.is_err();
+                    let wrong_target = srv == Err(RejectReason::WrongTargetKind)
+                        || matches!(cli, Ok(Verdict::Illegal(RejectReason::WrongTargetKind)));
+                    if cli_mismatch || wrong_target {
+                        violations.push(format!(
+                            "{mode_name} {:?} {:?} alt={alt:?} cli={cli:?} srv={srv:?}",
+                            hero_def.id, ab.id
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    assert_eq!(
+        violations,
+        Vec::<String>::new(),
+        "unit_ability_alternate_action must never emit an order rejected as WrongTargetKind"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Scepter Enchant Totem and Scepter Cataclysm return alternate_action=None, and client admission rejects Cataclysm Target::Unit(self) as WrongTargetKind"]
+fn scepter_enchant_totem_and_cataclysm_advertise_and_admit_self_unit_double_tap() {
+    use dotaoss_core::unit_ability_alternate_action;
+    use dotaoss_proto::{AlternateAction, QueueMode, UpgradeKind};
+
+    // 1. Earthshaker + Scepter Enchant Totem: live 7029 rejects NO_TARGET and casts in place on SELF_UNIT.
+    {
+        let (mut s, [es, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::EARTHSHAKER)
+                .level(7)
+                .learn(AbilityId::ENCHANT_TOTEM, 4)
+                .scepter(),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        let wv = s.view_of(es).as_view().clone();
+        let u = s.view(es);
+        let (idx, ab) = u
+            .abilities
+            .iter()
+            .enumerate()
+            .find(|(_, a)| a.id == AbilityId::ENCHANT_TOTEM)
+            .expect("enchant totem slot");
+        let slot = AbilitySlot::new(idx as u8).expect("slot");
+
+        assert_eq!(
+            unit_ability_alternate_action(&wv, &u, ab),
+            Some(AlternateAction::SelfUnit),
+            "Scepter Enchant Totem double-tap must resolve to SelfUnit"
+        );
+        let no_tgt = Order::Cast {
+            slot,
+            target: Target::None,
+        };
+        assert_eq!(
+            s.assert_order_parity(es, None, no_tgt),
+            Verdict::Illegal(RejectReason::WrongTargetKind)
+        );
+        let self_unit = Order::Cast {
+            slot,
+            target: Target::Unit(u.id),
+        };
+        assert_eq!(s.assert_order_parity(es, None, self_unit), Verdict::Legal);
+        s.hero(es).order(self_unit);
+        s.advance(700.ms());
+        s.observe(es)
+            .has_effect(EffectId::ENCHANT_TOTEM)
+            .assert_true();
+    }
+
+    // 2. Invoker + Scepter option 3 Sun Strike (Cataclysm): double-tap must resolve to SelfUnit
+    //    and be admitted by both client and server.
+    {
+        let (mut s, [inv, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::INVOKER)
+                .level(25)
+                .skills(&[
+                    (AbilityId::QUAS, 7),
+                    (AbilityId::WEX, 7),
+                    (AbilityId::EXORT, 7),
+                ])
+                .scepter(),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        s.hero(inv).choose_upgrade(UpgradeKind::Scepter, 3);
+        for orb in [AbilityId::EXORT; 3] {
+            s.hero(inv).cast(orb);
+            s.advance(100.ms());
+        }
+        s.hero(inv).cast(AbilityId::INVOKE);
+        s.advance(100.ms());
+
+        let wv = s.view_of(inv).as_view().clone();
+        let u = s.view(inv);
+        let (idx, ab) = u
+            .abilities
+            .iter()
+            .enumerate()
+            .find(|(_, a)| a.id == AbilityId::SUN_STRIKE)
+            .expect("sun strike invoked");
+        let slot = AbilitySlot::new(idx as u8).expect("slot");
+
+        assert_eq!(
+            unit_ability_alternate_action(&wv, &u, ab),
+            Some(AlternateAction::SelfUnit),
+            "Invoker Scepter option 3 Sun Strike double-tap must resolve to SelfUnit (Cataclysm)"
+        );
+        let cataclysm = Order::Cast {
+            slot,
+            target: Target::Unit(u.id),
+        };
+        assert_eq!(
+            s.server_admission(inv, None, cataclysm, QueueMode::Now),
+            Ok(())
+        );
+        assert_eq!(s.assert_order_parity(inv, None, cataclysm), Verdict::Legal);
+    }
+}
+
+#[test]
+#[ignore = "pv3 RED: effective_targeting disagrees with live 7029 on Underlord base Firestorm, Luna Scepter Eclipse, Lich Scepter Sinister Gaze, Legion Scepter Press the Attack, and Warlock Shard Upheaval"]
+fn scepter_and_shard_targeting_contract_matches_live_7029() {
+    use dotaoss_core::unit_ability_alternate_action;
+    use dotaoss_proto::{AlternateAction, QueueMode};
+
+    // 1. Underlord base Firestorm (no Shard): POINT|AOE only -> rejects Target::Unit(self), alt=None.
+    {
+        let (mut s, [ul, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+                .level(7)
+                .learn(AbilityId::FIRESTORM, 4),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        let wv = s.view_of(ul).as_view().clone();
+        let u = s.view(ul);
+        let ul_id = u.id;
+        let (idx, ab) = u
+            .abilities
+            .iter()
+            .enumerate()
+            .find(|(_, a)| a.id == AbilityId::FIRESTORM)
+            .unwrap();
+        let slot = AbilitySlot::new(idx as u8).unwrap();
+        assert_eq!(unit_ability_alternate_action(&wv, &u, ab), None);
+        assert_eq!(
+            s.assert_order_parity(
+                ul,
+                None,
+                Order::Cast {
+                    slot,
+                    target: Target::Unit(ul_id),
+                }
+            ),
+            Verdict::Illegal(RejectReason::WrongTargetKind)
+        );
+        // With Shard: UNIT|POINT|AOE -> accepts Target::Unit(self).
+        s.hero(ul).shard();
+        s.advance(100.ms());
+        assert_eq!(
+            s.server_admission(
+                ul,
+                None,
+                Order::Cast {
+                    slot,
+                    target: Target::Unit(ul_id),
+                },
+                QueueMode::Now,
+            ),
+            Ok(())
+        );
+    }
+
+    // 2. Luna Scepter Eclipse: live 7029 is UNIT|POINT|AOE (NO NO_TARGET) -> alt=SelfUnit, Target::None rejected.
+    {
+        let (s, [luna, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::LUNA)
+                .level(18)
+                .skills(&[(AbilityId::LUCENT_BEAM, 4), (AbilityId::ECLIPSE, 3)])
+                .scepter(),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        let wv = s.view_of(luna).as_view().clone();
+        let u = s.view(luna);
+        let (idx, ab) = u
+            .abilities
+            .iter()
+            .enumerate()
+            .find(|(_, a)| a.id == AbilityId::ECLIPSE)
+            .unwrap();
+        let slot = AbilitySlot::new(idx as u8).unwrap();
+        assert_eq!(
+            unit_ability_alternate_action(&wv, &u, ab),
+            Some(AlternateAction::SelfUnit)
+        );
+        assert_eq!(
+            s.assert_order_parity(
+                luna,
+                None,
+                Order::Cast {
+                    slot,
+                    target: Target::None,
+                }
+            ),
+            Verdict::Illegal(RejectReason::WrongTargetKind)
+        );
+    }
+
+    // 3. Lich Scepter Sinister Gaze: live 7029 is POINT|AOE only -> Target::Unit(foe) rejected.
+    {
+        let (s, [lich, foe]) = TestServer::arena([
+            Seat::rad(HeroId::LICH)
+                .level(7)
+                .learn(AbilityId::SINISTER_GAZE, 4)
+                .scepter(),
+            Seat::dire(HeroId::AXE).east(400),
+        ])
+        .passive()
+        .build();
+        let foe_id = s.entity_of(lich, foe).unwrap();
+        let u = s.view(lich);
+        let idx = u
+            .abilities
+            .iter()
+            .position(|a| a.id == AbilityId::SINISTER_GAZE)
+            .unwrap();
+        let slot = AbilitySlot::new(idx as u8).unwrap();
+        assert_eq!(
+            s.assert_order_parity(
+                lich,
+                None,
+                Order::Cast {
+                    slot,
+                    target: Target::Unit(foe_id),
+                }
+            ),
+            Verdict::Illegal(RejectReason::WrongTargetKind)
+        );
+    }
+
+    // 4. Legion Commander Scepter Press the Attack: live 7029 is POINT|AOE|CAN_SELF_CAST -> alt=SelfPosition.
+    {
+        let (s, [lc, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::LEGION_COMMANDER)
+                .level(7)
+                .learn(AbilityId::PRESS_THE_ATTACK, 4)
+                .scepter(),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        let wv = s.view_of(lc).as_view().clone();
+        let u = s.view(lc);
+        let ab = u
+            .abilities
+            .iter()
+            .find(|a| a.id == AbilityId::PRESS_THE_ATTACK)
+            .unwrap();
+        assert_eq!(
+            unit_ability_alternate_action(&wv, &u, ab),
+            Some(AlternateAction::SelfPosition)
+        );
+    }
+}

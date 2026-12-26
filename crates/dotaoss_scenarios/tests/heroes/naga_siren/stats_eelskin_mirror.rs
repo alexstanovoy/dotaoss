@@ -384,3 +384,68 @@ fn mirror_image_illusions_attack_an_enemy_nearby_on_their_own() {
         180..=270,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Naga Mirror Image and Chaos Knight Phantasm omit OUT_OF_GAME and HIDDEN_BODY during split (live 7029: both set IsOutOfGame=true like Manta Style so client hides body and banishes hero)"]
+fn mirror_image_and_phantasm_project_out_of_game_and_hidden_body_like_manta() {
+    use dotaoss_proto::StatusFlags;
+
+    // Control: Manta Style sets INVULNERABLE | OUT_OF_GAME | HIDDEN_BODY.
+    {
+        let (mut s, [jugg, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::JUGGERNAUT).level(18).item(ItemId::MANTA),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        s.hero(jugg).use_item(ItemId::MANTA).until_cast();
+        s.advance(34.ms());
+        let v = s.view(jugg);
+        assert!(v.has_status(StatusFlags::INVULNERABLE));
+        assert!(v.has_status(StatusFlags::OUT_OF_GAME));
+        assert!(v.has_status(StatusFlags::HIDDEN_BODY));
+        assert!(!v.has_world_body());
+    }
+
+    // 1. Naga Siren Mirror Image (0.5s split): must set OUT_OF_GAME & HIDDEN_BODY.
+    {
+        let (mut s, [naga, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::NAGA_SIREN)
+                .level(18)
+                .learn(Ab::MIRROR_IMAGE, 4),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        s.hero(naga).cast(Ab::MIRROR_IMAGE).until_cast();
+        s.advance(150.ms());
+        let v = s.view(naga);
+        assert!(v.has_status(StatusFlags::INVULNERABLE));
+        assert!(
+            v.has_status(StatusFlags::OUT_OF_GAME) && v.has_status(StatusFlags::HIDDEN_BODY),
+            "Naga Mirror Image must project OUT_OF_GAME and HIDDEN_BODY (bits={:#x})",
+            v.statuses.bits
+        );
+    }
+
+    // 2. Chaos Knight Phantasm (0.5s split): must set OUT_OF_GAME & HIDDEN_BODY.
+    {
+        let (mut s, [ck, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::CHAOS_KNIGHT)
+                .level(18)
+                .learn(Ab::PHANTASM, 3),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        s.hero(ck).cast(Ab::PHANTASM).until_cast();
+        s.advance(150.ms());
+        let v = s.view(ck);
+        assert!(v.has_status(StatusFlags::INVULNERABLE));
+        assert!(
+            v.has_status(StatusFlags::OUT_OF_GAME) && v.has_status(StatusFlags::HIDDEN_BODY),
+            "Chaos Knight Phantasm must project OUT_OF_GAME and HIDDEN_BODY (bits={:#x})",
+            v.statuses.bits
+        );
+    }
+}

@@ -805,3 +805,153 @@ fn orb_of_frost_heal_reduction_counteracted_by_sange() {
         "Sange (+16%) counteracts Orb of Frost (-15%) restoration cut ({heal_frost} -> {heal_sange_frost})"
     );
 }
+
+/// Live Dota 7.42a (`build 7029`): form-switching heroes toggle Echo Sabre procs strictly by their
+/// active melee vs ranged attack form (Troll Warlord melee/ranged, Dragon Knight base/Dragon Form,
+/// Terrorblade base/Metamorphosis, Lone Druid base/True Form, Morphling base vs morphed Axe).
+#[test]
+fn form_switching_heroes_toggle_echo_sabre_with_attack_form() {
+    use dotaoss_proto::EffectId;
+
+    let procs_echo = |s: &mut TestServer, att: SeatHandle, foe: SeatHandle| -> bool {
+        // Wait past Echo Sabre's 5s passive cooldown, 1.5s haste, and 0.8s slow cleanly.
+        s.advance(5.5.s());
+        assert!(
+            !s.view(foe).has_effect(EffectId::ECHO_SABRE_SLOW),
+            "prior Echo Sabre slow must have expired"
+        );
+        s.hero(att).attack(foe).until_hit_on(foe);
+        s.hero(att).stop();
+        s.view(foe).has_effect(EffectId::ECHO_SABRE_SLOW)
+    };
+
+    // 1. Troll Warlord: starts ranged (no Echo), switches to melee (Echo procs).
+    {
+        let (mut s, [troll, foe]) = TestServer::arena([
+            Seat::rad(HeroId::TROLL_WARLORD)
+                .level(18)
+                .item("item_echo_sabre"),
+            Seat::dire(HeroId::AXE)
+                .east(120)
+                .level(18)
+                .item(ItemId::HEART),
+        ])
+        .facing_each_other()
+        .passive()
+        .build();
+        assert!(
+            !procs_echo(&mut s, troll, foe),
+            "Ranged Troll must not proc Echo Sabre"
+        );
+        s.hero(troll).cast(AbilityId::SWITCH_STANCE).until_cast();
+        s.advance(150.ms());
+        assert!(
+            procs_echo(&mut s, troll, foe),
+            "Melee Troll must proc Echo Sabre"
+        );
+    }
+
+    // 2. Dragon Knight: melee procs Echo, Elder Dragon Form (ranged) does NOT.
+    {
+        let (mut s, [dk, foe]) = TestServer::arena([
+            Seat::rad(HeroId::DRAGON_KNIGHT)
+                .level(18)
+                .learn(AbilityId::ELDER_DRAGON_FORM, 3)
+                .item("item_echo_sabre"),
+            Seat::dire(HeroId::AXE)
+                .east(120)
+                .level(18)
+                .item(ItemId::HEART),
+        ])
+        .facing_each_other()
+        .passive()
+        .build();
+        assert!(procs_echo(&mut s, dk, foe), "Melee DK must proc Echo Sabre");
+        s.hero(dk).cast(AbilityId::ELDER_DRAGON_FORM).until_cast();
+        s.advance(200.ms());
+        assert!(
+            !procs_echo(&mut s, dk, foe),
+            "Dragon Form DK must not proc Echo Sabre"
+        );
+    }
+
+    // 3. Terrorblade: melee procs Echo, Metamorphosis (ranged) does NOT.
+    {
+        let (mut s, [tb, foe]) = TestServer::arena([
+            Seat::rad(HeroId::TERRORBLADE)
+                .level(18)
+                .learn(AbilityId::METAMORPHOSIS, 4)
+                .item("item_echo_sabre"),
+            Seat::dire(HeroId::AXE)
+                .east(120)
+                .level(18)
+                .item(ItemId::HEART),
+        ])
+        .facing_each_other()
+        .passive()
+        .build();
+        assert!(procs_echo(&mut s, tb, foe), "Melee TB must proc Echo Sabre");
+        s.hero(tb).cast(AbilityId::METAMORPHOSIS).until_cast();
+        s.advance(600.ms());
+        assert!(
+            !procs_echo(&mut s, tb, foe),
+            "Metamorphosis TB must not proc Echo Sabre"
+        );
+    }
+
+    // 4. Lone Druid: ranged base does NOT proc Echo, True Form (melee) DOES.
+    {
+        let (mut s, [ld, foe]) = TestServer::arena([
+            Seat::rad(HeroId::LONE_DRUID)
+                .level(18)
+                .learn(AbilityId::LONE_DRUID_TRUE_FORM, 3)
+                .item("item_echo_sabre"),
+            Seat::dire(HeroId::AXE)
+                .east(120)
+                .level(18)
+                .item(ItemId::HEART),
+        ])
+        .facing_each_other()
+        .passive()
+        .build();
+        assert!(
+            !procs_echo(&mut s, ld, foe),
+            "Ranged Lone Druid must not proc Echo Sabre"
+        );
+        s.hero(ld)
+            .cast(AbilityId::LONE_DRUID_TRUE_FORM)
+            .until_cast();
+        s.advance(2.2.s());
+        assert!(
+            procs_echo(&mut s, ld, foe),
+            "True Form Lone Druid must proc Echo Sabre"
+        );
+    }
+
+    // 5. Morphling: ranged base does NOT proc Echo, morphed into melee Axe DOES.
+    {
+        let (mut s, [morph, foe]) = TestServer::arena([
+            Seat::rad(HeroId::MORPHLING)
+                .level(18)
+                .learn(AbilityId::MORPH, 3)
+                .item("item_echo_sabre"),
+            Seat::dire(HeroId::AXE)
+                .east(120)
+                .level(18)
+                .item(ItemId::HEART),
+        ])
+        .facing_each_other()
+        .passive()
+        .build();
+        assert!(
+            !procs_echo(&mut s, morph, foe),
+            "Ranged Morphling must not proc Echo Sabre"
+        );
+        s.hero(morph).cast_on(AbilityId::MORPH, foe).until_cast();
+        s.advance(400.ms());
+        assert!(
+            procs_echo(&mut s, morph, foe),
+            "Morphling morphed into melee Axe must proc Echo Sabre"
+        );
+    }
+}

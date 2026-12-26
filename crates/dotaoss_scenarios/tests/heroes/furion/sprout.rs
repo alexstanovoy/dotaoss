@@ -228,3 +228,84 @@ fn sprout_unit_target_casts_on_a_bkb_enemy_hero() {
     s.advance(4.5.s());
     s.observe(np).alive.assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: heroes walk straight out of Nature's Prophet Sprout (live 7029: even hull=8 Naga Siren is trapped with 0 escape while trees stand; dotaoss: clearance.rs closes only 1x1 64x64 cell per planted tree)"]
+fn sprout_traps_standard_and_small_hull_heroes_inside_ring() {
+    use dotaoss_testkit::arena_offset;
+
+    for hero in [HeroId::AXE, HeroId::NAGA_SIREN] {
+        let (mut s, [np, victim]) = TestServer::arena([
+            Seat::rad(HeroId::FURION)
+                .at(arena_east(-350))
+                .level(7)
+                .learn(Ab::SPROUT, 4),
+            Seat::dire(hero).at(ARENA_WEST).level(7),
+        ])
+        .passive()
+        .build();
+        s.hero(np).cast_on(Ab::SPROUT, ARENA_WEST).until_cast();
+        s.advance(100.ms());
+
+        // Attempt to walk out in 4 directions while all 8 Sprout trees (4.5s) remain standing.
+        let targets = [
+            arena_offset(500, 0),
+            arena_offset(500, 500),
+            arena_offset(0, 500),
+            arena_offset(-500, 500),
+        ];
+        for dst in targets {
+            s.hero(victim).move_to(dst);
+            s.advance(800.ms());
+            let pos = s.view(victim).pos;
+            let dist = ((pos.x.to_int() - ARENA_WEST.x.to_int()).pow(2)
+                + (pos.y.to_int() - ARENA_WEST.y.to_int()).pow(2)) as f64;
+            assert!(
+                dist.sqrt() < 140.0,
+                "{hero:?} escaped Sprout ring to {pos:?} (dist={:.1}u >= 140u)",
+                dist.sqrt()
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "pv3 RED: offset Sprout never pushes heroes clear of newly planted trees (live 7029: center +110u pushes inward to dc=23u and +150u pushes clear by >75u; dotaoss: furion.rs plant_sprout_ring leaves unit unmoved at delta=0)"]
+fn sprout_offset_ring_pushes_overlapping_hero_clear_of_trees() {
+    let measure = |dx: i32| {
+        let (mut s, [np, axe]) = TestServer::arena([
+            Seat::rad(HeroId::FURION)
+                .at(arena_east(-350))
+                .level(7)
+                .learn(Ab::SPROUT, 4),
+            Seat::dire(HeroId::AXE).at(ARENA_WEST).level(7),
+        ])
+        .passive()
+        .build();
+        let center = arena_east(dx);
+        s.hero(np).cast_on(Ab::SPROUT, center).until_cast();
+        s.advance(150.ms());
+        let p = s.view(axe).pos;
+        let moved = (((p.x.to_int() - ARENA_WEST.x.to_int()).pow(2)
+            + (p.y.to_int() - ARENA_WEST.y.to_int()).pow(2)) as f64)
+            .sqrt();
+        let dc = (((p.x.to_int() - center.x.to_int()).pow(2)
+            + (p.y.to_int() - center.y.to_int()).pow(2)) as f64)
+            .sqrt();
+        (moved, dc)
+    };
+
+    // Center +110u east overlaps Axe with the west tree -> live pushes Axe inward (dc=23u).
+    let (moved_110, dc_110) = measure(110);
+    assert!(
+        moved_110 > 40.0 && dc_110 < 70.0,
+        "Sprout at +110u must push Axe inward (moved={moved_110:.1}, dc={dc_110:.1})"
+    );
+
+    // Center +150u east places the west tree directly on Axe -> live pushes Axe clear (>70u).
+    let (moved_150, _dc_150) = measure(150);
+    assert!(
+        moved_150 > 70.0,
+        "Sprout tree planted directly on Axe (+150u) must push Axe clear (moved={moved_150:.1})"
+    );
+}

@@ -380,3 +380,160 @@ fn retribution_does_not_mark_owner_when_enemy_manta_illusion_kills_venge() {
         .has_effect(Ef::RETRIBUTION_TRACKER)
         .assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: Vengeful Spirit Retribution fails to trigger melee attack/phase item mechanics (live 7029: Echo Sabre, Harpoon, Battle Fury cleave, Quelling Blade +8, Skull Basher 25%, Phase Boots +20%, Orb of Corrosion -8% all treat VS as melee; dotaoss checks projectile_speed.is_some() instead of !counts_as_melee)"]
+fn vengeful_spirit_retribution_procs_melee_attack_and_phase_items() {
+    use dotaoss_proto::Team;
+    use dotaoss_testkit::arena_offset;
+
+    // 1. Echo Sabre: triggers double-strike cooldown and applies Echo Sabre slow.
+    {
+        let (mut s, [vs, foe]) = TestServer::arena([
+            Seat::rad(HeroId::VENGEFUL_SPIRIT)
+                .level(18)
+                .item("item_echo_sabre"),
+            Seat::dire(HeroId::AXE)
+                .east(260)
+                .level(18)
+                .item(ItemId::HEART),
+        ])
+        .facing_each_other()
+        .passive()
+        .build();
+        s.hero(vs).attack(foe).until_hit_on(foe);
+        s.hero(vs).stop();
+        s.observe(foe).has_effect(Ef::ECHO_SABRE_SLOW).assert_true();
+        s.observe(vs)
+            .item("item_echo_sabre")
+            .cooldown
+            .assert_in(Interval::data("Echo Sabre triggered 5s CD", 4.s()..=5.s()));
+    }
+
+    // 2. Harpoon passive double-strike + Battle Fury cleave onto secondary target behind Axe.
+    {
+        let (mut s, [vs, axe1, axe2]) = TestServer::arena([
+            Seat::rad(HeroId::VENGEFUL_SPIRIT)
+                .level(18)
+                .item("item_harpoon")
+                .item("item_bfury"),
+            Seat::dire(HeroId::AXE)
+                .east(200)
+                .level(18)
+                .item(ItemId::HEART),
+            Seat::dire(HeroId::AXE)
+                .east(350)
+                .level(18)
+                .item(ItemId::HEART),
+        ])
+        .facing_each_other()
+        .passive()
+        .build();
+        let mark = s.checkpoint();
+        s.hero(vs).attack(axe1).until_hit_on(axe1);
+        s.hero(vs).stop();
+        s.observe(axe1)
+            .has_effect(Ef::ECHO_SABRE_SLOW)
+            .assert_true();
+        assert!(
+            s.events_for(vs).since(mark).damaged(axe2).total() > 0,
+            "Battle Fury must cleave onto secondary target behind primary for Vengeful Spirit"
+        );
+    }
+
+    // 3. Phase Boots active MS: live 7029 gives +20% melee boost (not +10% ranged).
+    {
+        let (mut s, [vs, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::VENGEFUL_SPIRIT)
+                .level(18)
+                .item("item_phase_boots"),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        let base_ms = s.view(vs).move_speed;
+        s.hero(vs).use_item("item_phase_boots").until_cast();
+        s.advance(100.ms());
+        let active_ms = s.view(vs).move_speed;
+        // Melee +20% -> ~426 vs ranged +10% -> ~390 on 355 base MS.
+        assert!(
+            active_ms >= Fixed::from_int(base_ms.to_int() * 115 / 100),
+            "Vengeful Spirit Phase Boots active must give +20% melee MS (base={base_ms}, active={active_ms})"
+        );
+    }
+
+    // 4. Quelling Blade melee +8 bonus vs creep (live 7029: +8 raw, not +4 ranged).
+    {
+        let (mut s, [vs, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::VENGEFUL_SPIRIT).level(18),
+            Seat::dire(HeroId::AXE).east(1000),
+        ])
+        .passive()
+        .build();
+        let c1 = s.spawn_demo_melee_creep(vs, Team::Dire, arena_east(220));
+        let c2 = s.spawn_demo_melee_creep(vs, Team::Dire, arena_offset(220, 120));
+        s.advance(100.ms());
+        let m0 = s.checkpoint();
+        s.hero(vs).attack(c1).until_hit_on(c1);
+        s.hero(vs).stop();
+        let d0 = s.events_for(vs).since(m0).damaged(c1).by_attack().total();
+
+        s.hero(vs).item("item_quelling_blade");
+        s.advance(100.ms());
+        let m1 = s.checkpoint();
+        s.hero(vs).attack(c2).until_hit_on(c2);
+        s.hero(vs).stop();
+        let d1 = s.events_for(vs).since(m1).damaged(c2).by_attack().total();
+        // Melee +8 on 2-armor creep (~0.89x) adds ~7 dmg; ranged +4 adds only ~3-4 dmg.
+        assert!(
+            d1 - d0 >= 6,
+            "Quelling Blade must grant melee +8 bonus on VS (d0={d0}, d1={d1})"
+        );
+    }
+}
+
+/// Live Dota 7.42a (`build 7029`): Vengeful Spirit receives NO innate melee hero damage block and
+/// receives the ranged `25` damage block from Vanguard (matching Lina, NOT melee `50`).
+#[test]
+#[ignore = "pv3 RED: Vengeful Spirit Vanguard blocks melee 50 instead of ranged 25 (live 7029: VS and Lina both block 25 raw; dotaoss stats/mod.rs:646 passes counts_as_melee=true into inventory_stats)"]
+fn vengeful_spirit_vanguard_and_innate_block_use_ranged_defense_rules() {
+    let measure_hits = |hero: HeroId, with_vanguard: bool| -> Vec<i32> {
+        let mut seat = Seat::rad(hero).level(18).item(ItemId::HEART);
+        if with_vanguard {
+            seat = seat.item("item_vanguard");
+        }
+        let (mut s, [def, att]) =
+            TestServer::arena([seat, Seat::dire(HeroId::AXE).east(120).level(18)])
+                .facing_each_other()
+                .passive()
+                .build();
+        let mut hits = Vec::new();
+        for _ in 0..14 {
+            let m = s.checkpoint();
+            s.hero(att).attack(def).until_hit_on(def);
+            s.hero(att).stop();
+            hits.push(s.attack_damage_since(att, m, def));
+            let max_hp = s.view(def).max_hp;
+            s.hero(def).set_vitals(Some(max_hp), None);
+            s.advance(100.ms());
+        }
+        hits
+    };
+
+    // 1. Without Vanguard: VS takes uniform unblocked hits (no 16-dmg innate melee hero block dips).
+    let bare = measure_hits(HeroId::VENGEFUL_SPIRIT, false);
+    let bare_spread = bare.iter().max().unwrap() - bare.iter().min().unwrap();
+    assert!(
+        bare_spread <= 6,
+        "VS must not get innate 16-dmg melee hero block (bare hits={bare:?})"
+    );
+
+    // 2. With Vanguard: VS's blocked-vs-unblocked gap matches ranged Lina (~14-16 post-armor = 25 raw),
+    //    NOT melee 50 raw (~28-30 post-armor).
+    let vs_vg = measure_hits(HeroId::VENGEFUL_SPIRIT, true);
+    let vs_gap = vs_vg.iter().max().unwrap() - vs_vg.iter().min().unwrap();
+    assert!(
+        (10..=20).contains(&vs_gap),
+        "VS Vanguard must block ranged 25 raw (~14-16 post-armor), not melee 50 (hits={vs_vg:?}, gap={vs_gap})"
+    );
+}

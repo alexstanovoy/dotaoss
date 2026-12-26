@@ -222,3 +222,263 @@ fn a_morphling_in_the_form_of_earth_spirit_has_stone_caller() {
         ]
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: AI-only summons project owner control and accept player orders (live 7029: IsControllableByAnyPlayer=false or IsCommandRestricted=true/IsUnselectable=true; dotaoss: controllable_by=None and server accepts Move/Attack)"]
+fn ai_only_summons_project_no_player_control_and_refuse_orders() {
+    use dotaoss_proto::{ItemId, NavTarget, RejectReason};
+
+    let move_west = Order::Move {
+        target: NavTarget::Pos(arena_east(-500)),
+    };
+
+    // Controls: Furion Treant accepts player Move; Venomancer Plague Ward accepts player Attack.
+    {
+        let (mut s, [np, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::FURION)
+                .level(7)
+                .at(ARENA_WEST)
+                .learn(Ab::FORCE_OF_NATURE, 4),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        s.plant_tree(np, arena_east(200));
+        s.hero(np)
+            .cast_on(Ab::FORCE_OF_NATURE, arena_east(200))
+            .until_cast();
+        let treant = s.wait_summons(np, Ab::FORCE_OF_NATURE, 1)[0];
+        assert_ne!(s.unit_view(treant).controllable_by, Some(0));
+        s.unit(treant).try_order(move_west).expect_accepted();
+    }
+    {
+        let (mut s, [veno, _axe, sven]) = TestServer::arena([
+            Seat::rad(HeroId::VENOMANCER)
+                .level(7)
+                .at(ARENA_WEST)
+                .learn(Ab::PLAGUE_WARD, 4),
+            Seat::dire(HeroId::AXE).east(350),
+            Seat::dire(HeroId::SVEN).offset(350, 220),
+        ])
+        .passive()
+        .build();
+        s.hero(veno)
+            .cast_on(Ab::PLAGUE_WARD, arena_east(150))
+            .until_cast();
+        let ward = s.summoned(veno, Ab::PLAGUE_WARD, "npc_dota_venomancer_plague_ward", 0);
+        let sven_id = s.entity_of(veno, sven).expect("sven visible");
+        assert_ne!(s.unit_view(ward).controllable_by, Some(0));
+        s.unit(ward)
+            .try_order(Order::Attack {
+                target: AttackTarget::Unit(sven_id),
+            })
+            .expect_accepted();
+    }
+
+    let mut bad: Vec<&'static str> = Vec::new();
+    let mut check_ai_only = |label: &'static str,
+                             s: &mut TestServer,
+                             owner: SeatHandle,
+                             unit: UnitHandle,
+                             order: Order| {
+        let view = s.unit_view(unit);
+        let ctrl_mask = view.controllable_by;
+        let res = s.server_admission(owner, Some(view.id), order, dotaoss_proto::QueueMode::Now);
+        if ctrl_mask != Some(0) || res != Err(RejectReason::NotYourUnit) {
+            bad.push(label);
+        }
+    };
+
+    // 1. Undying Tombstone zombie (live 7029: IsControllableByAnyPlayer=false).
+    {
+        let (mut s, [undying, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::UNDYING)
+                .level(7)
+                .at(ARENA_WEST)
+                .learn(Ab::TOMBSTONE, 4),
+            Seat::dire(HeroId::AXE).east(300),
+        ])
+        .passive()
+        .build();
+        s.hero(undying)
+            .cast_on(Ab::TOMBSTONE, arena_east(150))
+            .until_cast();
+        s.advance(1.5.s());
+        let zombie = s.summoned_by_template(undying, "npc_dota_unit_undying_zombie", 0);
+        check_ai_only("undying_zombie", &mut s, undying, zombie, move_west);
+    }
+
+    // 2. Wraith King Bone Guard skeleton (live 7029: IsCommandRestricted=true).
+    {
+        let (mut s, [wk, foe, victim]) = TestServer::arena([
+            Seat::rad(HeroId::WRAITH_KING)
+                .level(25)
+                .at(ARENA_WEST)
+                .learn(Ab::BONE_GUARD, 4)
+                .item(ItemId::DAGON_5),
+            Seat::dire(HeroId::AXE).east(450),
+            Seat::dire(HeroId::CRYSTAL_MAIDEN).offset(0, 140).level(1),
+        ])
+        .passive()
+        .build();
+        s.hero(wk).use_item_on(ItemId::DAGON_5, victim).until_cast();
+        s.advance(200.ms());
+        s.hero(wk).cast(Ab::BONE_GUARD).until_cast();
+        let skel = s.summoned_by_template(wk, "npc_dota_wraith_king_skeleton_warrior", 0);
+        let foe_id = s.entity_of(wk, foe).expect("foe visible");
+        check_ai_only(
+            "wk_skeleton",
+            &mut s,
+            wk,
+            skel,
+            Order::Attack {
+                target: AttackTarget::Unit(foe_id),
+            },
+        );
+    }
+
+    // 3. Clinkz Skeleton Archer (live 7029: IsCommandRestricted=true).
+    {
+        let (mut s, [clinkz, foe]) = TestServer::arena([
+            Seat::rad(HeroId::CLINKZ)
+                .level(18)
+                .at(ARENA_WEST)
+                .learn(Ab::SKELETON_WALK, 3),
+            Seat::dire(HeroId::AXE).east(400),
+        ])
+        .passive()
+        .build();
+        s.hero(clinkz).cast(Ab::SKELETON_WALK).until_cast();
+        s.advance(800.ms());
+        s.hero(clinkz).attack(foe).until_hit_on(foe);
+        s.hero(clinkz).stop();
+        let archer = s.summoned_by_template(clinkz, "npc_dota_clinkz_skeleton_archer", 0);
+        let foe_id = s.entity_of(clinkz, foe).expect("foe visible");
+        check_ai_only(
+            "clinkz_skeleton_archer",
+            &mut s,
+            clinkz,
+            archer,
+            Order::Attack {
+                target: AttackTarget::Unit(foe_id),
+            },
+        );
+    }
+
+    // 4. Weaver The Swarm beetle (live 7029: IsControllableByAnyPlayer=false).
+    {
+        let (mut s, [weaver, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::WEAVER)
+                .level(7)
+                .at(ARENA_WEST)
+                .learn(Ab::THE_SWARM, 4),
+            Seat::dire(HeroId::AXE).east(300),
+        ])
+        .passive()
+        .build();
+        s.hero(weaver)
+            .cast_on(Ab::THE_SWARM, arena_east(300))
+            .until_cast();
+        s.advance(600.ms());
+        let beetle = s.wait_summons(weaver, Ab::THE_SWARM, 1)[0];
+        check_ai_only("weaver_swarm", &mut s, weaver, beetle, move_west);
+    }
+
+    // 5. Grimstroke Phantom's Embrace (live 7029: IsControllableByAnyPlayer=false).
+    {
+        let (mut s, [gs, foe]) = TestServer::arena([
+            Seat::rad(HeroId::GRIMSTROKE)
+                .level(7)
+                .at(ARENA_WEST)
+                .learn(Ab::PHANTOMS_EMBRACE, 4),
+            Seat::dire(HeroId::AXE).east(500),
+        ])
+        .passive()
+        .build();
+        s.hero(gs).cast_on(Ab::PHANTOMS_EMBRACE, foe).until_cast();
+        let phantom = s.summoned_by_template(gs, "npc_dota_grimstroke_ink_creature", 0);
+        check_ai_only("grimstroke_phantom", &mut s, gs, phantom, move_west);
+    }
+
+    // 6. Lich Ice Spire (live 7029: IsControllableByAnyPlayer=false).
+    {
+        let (mut s, [lich, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::LICH).level(7).at(ARENA_WEST).shard(),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        s.hero(lich)
+            .cast_on(Ab::ICE_SPIRE, arena_east(250))
+            .until_cast();
+        let spire = s.summoned_by_template(lich, "npc_dota_lich_ice_spire", 0);
+        check_ai_only("lich_ice_spire", &mut s, lich, spire, move_west);
+    }
+
+    // Control (uncontrollable via owner=None): Terrorblade Reflection already refuses orders.
+    {
+        let (mut s, [tb, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::TERRORBLADE)
+                .level(7)
+                .at(ARENA_WEST)
+                .learn(Ab::REFLECTION, 4),
+            Seat::dire(HeroId::AXE).east(300),
+        ])
+        .passive()
+        .build();
+        s.hero(tb)
+            .cast_on(Ab::REFLECTION, arena_east(300))
+            .until_cast();
+        let refl = s.wait_spawn(tb, "Reflection illusion", |u| {
+            u.is_illusion && u.hero == Some(HeroId::AXE)
+        });
+        let view = s.unit_view(refl);
+        assert!(view.owner.is_none() || view.controllable_by == Some(0));
+        assert_eq!(
+            s.server_admission(tb, Some(view.id), move_west, dotaoss_proto::QueueMode::Now),
+            Err(RejectReason::NotYourUnit)
+        );
+    }
+
+    // 8. Beastmaster Hawk / Raptor (live 7029: IsControllableByAnyPlayer=false).
+    {
+        let (mut s, [bm, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::BEASTMASTER)
+                .level(7)
+                .at(ARENA_WEST)
+                .learn(Ab::SUMMON_RAPTOR, 4),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        s.hero(bm).cast(Ab::SUMMON_RAPTOR).until_cast();
+        let hawk = s.summoned_by_template(bm, "npc_dota_beastmaster_hawk", 0);
+        check_ai_only("beastmaster_hawk", &mut s, bm, hawk, move_west);
+    }
+
+    // 9. Warlock Shard Upheaval minor imp (live 7029: IsControllableByAnyPlayer=false).
+    {
+        let (mut s, [wl, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::WARLOCK)
+                .level(10)
+                .at(ARENA_WEST)
+                .learn(Ab::UPHEAVAL, 4)
+                .shard(),
+            Seat::dire(HeroId::AXE).east(500),
+        ])
+        .passive()
+        .build();
+        s.hero(wl)
+            .cast_on(Ab::UPHEAVAL, arena_east(250))
+            .until_cast();
+        s.advance(2.5.s());
+        let imp = s.summoned_by_template(wl, "npc_dota_warlock_minor_imp", 0);
+        check_ai_only("warlock_minor_imp", &mut s, wl, imp, move_west);
+    }
+
+    assert_eq!(
+        bad,
+        Vec::<&str>::new(),
+        "AI-only summons must project controllable_by=Some(0) and refuse player orders with NotYourUnit"
+    );
+}
