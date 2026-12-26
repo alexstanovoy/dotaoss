@@ -45,7 +45,7 @@ fn burrow_is_hidden_without_scepter() {
         .as_view()
         .abilities
         .iter()
-        .filter(|a| a.visible)
+        .filter(|a| a.visible())
         .map(|a| a.id)
         .collect();
     assert_eq!(
@@ -59,5 +59,5 @@ fn burrow_is_hidden_without_scepter() {
     );
     s.hero(nyx).scepter();
     s.advance(200.ms());
-    assert!(s.view(nyx).ability(Ab::BURROW).visible);
+    assert!(s.view(nyx).ability(Ab::BURROW).visible());
 }

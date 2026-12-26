@@ -211,8 +211,9 @@ fn map0_and_map2_initial_worlds_have_identical_buildings_heroes_and_shops() {
                 unit.statuses.bits &= !dotaoss_proto::StatusFlags::INVULNERABLE;
             }
             if let Some(scroll) = unit.town_portal.as_mut() {
-                scroll.cooldown_left =
-                    dotaoss_proto::Ticks::new(scroll.cooldown_left.count() + longer);
+                scroll.set_cooldown_left(dotaoss_proto::Ticks::new(
+                    scroll.cooldown_left().count() + longer,
+                ));
             }
         }
         for glyph in &mut view.glyphs {

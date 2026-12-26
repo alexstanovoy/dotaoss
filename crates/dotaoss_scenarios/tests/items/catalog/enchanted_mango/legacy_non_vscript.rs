@@ -21,7 +21,7 @@ fn enchanted_mango_shop_cost_stock_4_restock_120s_stack_cap_3_and_sellback() {
         s.view(hero)
             .try_item("item_enchanted_mango")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(195)
     );
 
@@ -47,7 +47,7 @@ fn enchanted_mango_shop_cost_stock_4_restock_120s_stack_cap_3_and_sellback() {
         s.view(hero)
             .item_in(ItemSlot::of::<0>())
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(97)
     );
     s.hero(hero).sell_slot(ItemSlot::of::<0>());

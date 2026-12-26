@@ -13,8 +13,7 @@ const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
 
 fn dead_bag_charges(s: &TestServer, seat: dotaoss_testkit::SeatHandle, id: ItemId) -> u8 {
     s.player(seat)
-        .kit
-        .as_ref()
+        .kit()
         .expect("dead hero kit")
         .items
         .iter()

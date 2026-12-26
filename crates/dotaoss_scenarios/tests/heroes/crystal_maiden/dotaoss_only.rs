@@ -95,11 +95,11 @@ fn frostbite_told_reach_includes_its_talent() {
     // `special_bonus_unique_crystal_maiden_frostbite_castrange`: 700. dotaoss casts it that far
     // and tells 600.
     let (mut s, [maiden, _]) = maiden_and_sven();
-    assert_eq!(s.view(maiden).ability(Ab::FROSTBITE).range, Some(600));
+    assert_eq!(s.view(maiden).ability(Ab::FROSTBITE).range(), Some(600));
     s.hero(maiden)
         .talent("special_bonus_unique_crystal_maiden_frostbite_castrange");
     s.advance(100.ms());
-    assert_eq!(s.view(maiden).ability(Ab::FROSTBITE).range, Some(700));
+    assert_eq!(s.view(maiden).ability(Ab::FROSTBITE).range(), Some(700));
 }
 
 /// The numbers the stock tooltips of these effects print come from `effect_stat`: a client has no

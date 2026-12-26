@@ -141,14 +141,7 @@ fn hero_demo_free_everywhere_shops_on_demo_and_dota_maps() {
             assert_eq!(s.player(h).gold(), g0);
         }
         assert!(s.view(h).has_item(ItemId::DEMON_EDGE) && s.view(h).has_item(ItemId::BOOTS));
-        assert!(
-            s.player(h)
-                .stash
-                .as_ref()
-                .unwrap()
-                .iter()
-                .all(Option::is_none)
-        );
+        assert!(s.player(h).stash().unwrap().iter().all(Option::is_none));
     }
 }
 
@@ -162,8 +155,7 @@ fn standard_map_away_from_shop_stashes_home_and_rejects_secret() {
     assert!(!s.view(h).has_item(ItemId::BOOTS));
     assert!(
         s.player(h)
-            .stash
-            .as_ref()
+            .stash()
             .unwrap()
             .iter()
             .flatten()
@@ -192,7 +184,14 @@ fn hero_demo_created_hero_shared_control_unlearn_and_removal_cleanup() {
     let pudge = s.spawn_created_hero(p1, HeroId::PUDGE, true, spot);
     let pudge_slot = s.unit_view(pudge).owner.expect("created hero seat slot");
     assert!(s.can_see(p1, pudge));
-    assert!(s.view_of(p1).player(pudge_slot).unwrap().gold.is_some());
+    assert!(
+        s.view_of(p1)
+            .player(pudge_slot)
+            .unwrap()
+            .as_view()
+            .gold()
+            .is_some()
+    );
     assert!(s.view_of(p1).talents.iter().any(|t| t.slot == pudge_slot));
 
     let (unrel0, gold0) = (s.player(p1).unreliable_gold(), s.player(p1).gold());
@@ -320,7 +319,7 @@ fn hero_demo_permissions_refresh_toggle_upgrades_and_non_cheat_hiding() {
 
     // Selective RefreshHero (cooldowns vs vitals), Shard/Scepter toggles, MaxAbilities.
     s.hero(p1).level(30).max_abilities();
-    assert_eq!(s.view(p1).ability(Ab::RAZE_NEAR).learnable, Some(false));
+    assert_eq!(s.view(p1).ability(Ab::RAZE_NEAR).learnable(), Some(false));
     s.hero(p1)
         .set_pools(20, 50)
         .cast(Ab::RAZE_NEAR)
@@ -367,7 +366,7 @@ fn hero_demo_panel_towers_swap_dummy_change_hero_creeps_runes_neutrals_and_meepo
     );
     s.expect_no_status(rad_t1, StatusFlags::OUT_OF_GAME);
     s.expect_status(rad_t1, StatusFlags::DISARMED);
-    assert_eq!(s.unit_view(rad_t1).vision_radius, Some(Fixed::ZERO));
+    assert_eq!(s.unit_view(rad_t1).vision_radius(), Some(Fixed::ZERO));
     s.demo_towers(true);
     assert!(s.unit_view(rad_t1).has_world_body() && s.unit_view(dire_t1).has_world_body());
     s.hero(hero).destroy(dire_t1);
@@ -900,11 +899,11 @@ fn hero_demo_stops_the_day() {
     // Dota 7029, `SetDaynightCycleDisabled( true )`: `GetTimeOfDay` read 0.251 at the start and
     // 0.251 ten seconds later, where a running day reads 0.268. Here night falls after 5 minutes.
     let (mut s, hero, _) = demo_sven(300, 0);
-    let by_day = s.view(hero).vision_radius;
+    let by_day = s.view(hero).vision_radius();
     // Control: day begins with the demo.
     assert_eq!(by_day, Some(Fixed::from_int(1800)));
     s.advance(305.s());
-    assert_eq!(s.view(hero).vision_radius, by_day);
+    assert_eq!(s.view(hero).vision_radius(), by_day);
 }
 
 /// Presses a button of the addon, as the client maps it.
@@ -1020,11 +1019,11 @@ fn hero_demo_xp_gain_button_stops_experience() {
     // like gave 57 gives nothing.
     let (mut s, hero, at) = demo_sven(300, 0);
     let gained = |s: &mut TestServer| {
-        let before = s.player(hero).xp;
+        let before = s.player(hero).xp();
         let creep = s.spawn_demo_melee_creep(hero, Team::Dire, offset(at, 150, 0));
         s.hero(hero).hit(creep, 5000, DamageKind::Pure);
         s.advance(200.ms());
-        s.player(hero).xp - before
+        s.player(hero).xp() - before
     };
     // Control: it does before it is pressed.
     assert_ne!(gained(&mut s), 0);
@@ -1044,10 +1043,7 @@ fn hero_demo_madstone_button_gives_a_bundle() {
     let (mut s, hero) = demo_sven_with_neutral_items();
     let held = |s: &TestServer| {
         let player = s.player(hero);
-        player
-            .neutral_offer
-            .as_ref()
-            .map_or(0, |offer| offer.madstone)
+        player.neutral_offer().map_or(0, |offer| offer.madstone)
     };
     let before = held(&s);
     let calls = words(&["GetSelectedHeroEntity", "AddItemByName", "EmitGlobalSound"]);
@@ -1105,7 +1101,7 @@ fn hero_demo_neutral_item_from_the_shop_is_not_a_craft() {
     s.advance(100.ms());
     let counter = |s: &TestServer| {
         let player = s.player(hero);
-        let offer = player.neutral_offer.as_ref().expect("a hero has a counter");
+        let offer = player.neutral_offer().expect("a hero has a counter");
         (offer.madstone, offer.crafted_tier, offer.offer_tier)
     };
     let before = counter(&s);

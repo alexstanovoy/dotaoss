@@ -15,9 +15,9 @@ fn dispersion_shard_tells_50_mana_cost_in_view() {
         dire(Hero::LION, 500).held().no_auto_attack(),
     ]);
     // Control: without Shard, Dispersion is passive with 0 mana cost.
-    assert_eq!(s.view(spec).ability(Ab::DISPERSION).mana_cost, Some(0));
+    assert_eq!(s.view(spec).ability(Ab::DISPERSION).mana_cost(), Some(0));
 
     s.hero(spec).shard();
     s.advance(100.ms());
-    assert_eq!(s.view(spec).ability(Ab::DISPERSION).mana_cost, Some(50));
+    assert_eq!(s.view(spec).ability(Ab::DISPERSION).mana_cost(), Some(50));
 }

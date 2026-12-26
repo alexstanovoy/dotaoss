@@ -47,7 +47,7 @@ fn monkey_king_tree_dance_perch_lowers_vision_radius() {
         "sanity: Monkey King must wear TREE_DANCE_PERCH effect"
     );
     assert_eq!(
-        mk.vision_radius,
+        mk.vision_radius(),
         Some(Fixed::from_int(700)),
         "perched Monkey King daytime vision must drop to perched_day_vision (700), not static 1800"
     );
@@ -163,7 +163,7 @@ fn nyx_assassin_burrow_grants_cooldown_reduction_cast_rate() {
         "sanity: Nyx must wear NYX_BURROW effect"
     );
     assert_eq!(
-        nyx.cast_rates,
+        nyx.cast_rates(),
         Some((7500, 10_000)),
         "Nyx Assassin Burrow must project 25% cooldown reduction (7500 bp) in UnitView::cast_rates"
     );
@@ -198,7 +198,7 @@ fn tinker_warp_grenade_reduces_ability_cast_range() {
             .iter()
             .find(|a| a.id == AbilityId::LAGUNA_BLADE)
             .expect("Laguna Blade")
-            .range
+            .range()
             .expect("Laguna Blade range");
         (lina.attack_range, laguna)
     };
@@ -244,7 +244,7 @@ fn troll_warlord_scepter_whirling_axes_applies_mana_cost_reduction() {
         .find(|p| p.slot == SlotId::of::<0>())
         .expect("Troll player");
     assert_eq!(
-        player.scepter_active,
+        player.scepter_active(),
         Some(true),
         "sanity: Troll Warlord has active Scepter"
     );
@@ -259,10 +259,10 @@ fn troll_warlord_scepter_whirling_axes_applies_mana_cost_reduction() {
         .find(|a| a.id == AbilityId::WHIRLING_AXES_RANGED)
         .expect("Whirling Axes Ranged");
     assert_eq!(
-        ranged.mana_cost,
+        ranged.mana_cost(),
         Some(20),
         "Troll Warlord Scepter reduces Whirling Axes (Ranged) mana cost from 50 to 20, got {:?}",
-        ranged.mana_cost
+        ranged.mana_cost()
     );
 }
 
@@ -299,7 +299,7 @@ fn visage_alt_cast_summon_familiars_reports_zero_mana_cost() {
         "sanity: alt-cast Summon Familiars must have on == true"
     );
     assert_eq!(
-        summon.mana_cost,
+        summon.mana_cost(),
         Some(0),
         "alt-cast Summon Familiars (teleport familiars to Visage) must report 0 mana cost, not 150"
     );
@@ -349,10 +349,10 @@ fn harmonizer_ignores_zero_cooldown_scepter_arctic_burn() {
     // Counting Scepter Arctic Burn gives 14% discount -> cost_after(105, 8600) = 90.
     let expected = dotaoss_core::cost_after(105, 9300);
     assert_eq!(
-        blast.mana_cost,
+        blast.mana_cost(),
         Some(expected),
         "Scepter Arctic Burn has 0 cooldown and must not count as a ready Harmonizer spell (expected {expected}, got {:?})",
-        blast.mana_cost
+        blast.mana_cost()
     );
 }
 
@@ -450,8 +450,7 @@ fn pause_freeze_boundary_hero_death_preserves_death_recap() {
         .find(|p| p.slot == SlotId::of::<0>())
         .expect("Anti-Mage player");
     let kit = am_player
-        .kit
-        .as_ref()
+        .kit()
         .expect("sanity: dead Anti-Mage after unpause must expose Kit");
     assert!(
         kit.recap.as_ref().is_some_and(|r| r.total == 450),

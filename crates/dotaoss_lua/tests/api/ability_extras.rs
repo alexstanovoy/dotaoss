@@ -93,10 +93,10 @@ fn the_specific_spell_in_a_received_cast_point_is_in_ability_phase() {
     let own = sessions[0].own_hero().unwrap().id;
     support::advance(&mut sessions[0], |view| {
         let unit = view.units.iter_mut().find(|unit| unit.id == own).unwrap();
-        unit.cast = Some(CastView {
+        unit.set_cast(Some(CastView {
             ability: Some(AbilityId::RAZE_NEAR),
             goes_off_in: dotaoss_proto::Ticks::new(2),
-        });
+        }));
         unit.statuses.bits |= dotaoss_proto::StatusFlags::CASTING;
     });
     let mut lua = support::seat_team(

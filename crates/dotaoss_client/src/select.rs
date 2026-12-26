@@ -63,14 +63,14 @@ mod tests {
         let courier = unit_row(2, UnitKind::Courier, 100);
         let mut shared = unit_row(3, UnitKind::Summon, 100);
         shared.owner = None;
-        shared.controllable_by = Some(1);
+        shared.set_controllable_by(Some(1));
         let mut withheld = unit_row(4, UnitKind::Summon, 100);
-        withheld.controllable_by = Some(0);
+        withheld.set_controllable_by(Some(0));
         let mut enemy = unit_row(5, UnitKind::Summon, 100);
         enemy.team = Team::Dire;
         enemy.owner = None;
-        enemy.vision_radius = None;
-        enemy.true_sight_radius = None;
+        enemy.set_vision_radius(None);
+        enemy.set_true_sight_radius(None);
         let expected = [hero.id, courier.id, shared.id];
         let view = view_at(1, vec![hero, courier, shared, withheld, enemy]);
         let record = crate::session::tests::side_record(view);

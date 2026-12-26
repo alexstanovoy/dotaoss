@@ -171,14 +171,14 @@ fn kotl_legacy_chakra_enemy_rejection_wisp_reset_and_overlapping_mid_pulse_non_i
 
     s2.advance(1.15.s());
     s2.hero(cm).cast(Ab::FREEZING_FIELD).until_cast();
-    assert!(s2.view(cm).channel.is_some());
+    assert!(s2.view(cm).channel().is_some());
     s2.hero(dire_ally)
         .use_item_on(ItemId::FORCE_STAFF, cm)
         .until_cast();
     s2.advance(0.55.s());
     s2.expect_effect(cm, Ef::WILL_O_WISP);
     assert!(
-        s2.view(cm).channel.is_some(),
+        s2.view(cm).channel().is_some(),
         "mid-pulse hypnosis keeps channel"
     );
 

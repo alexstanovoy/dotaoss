@@ -38,7 +38,7 @@ fn energy_booster_secret_shop_refund_and_soul_booster_combine() {
         s.view(lion)
             .try_item("item_energy_booster")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(800)
     );
     let g_pre = s.player(lion).gold();
@@ -52,7 +52,7 @@ fn energy_booster_secret_shop_refund_and_soul_booster_combine() {
         s.view(lion)
             .try_item("item_energy_booster")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(400)
     );
     let g_pre = s.player(lion).gold();
@@ -66,7 +66,7 @@ fn energy_booster_secret_shop_refund_and_soul_booster_combine() {
         s.view(lion)
             .try_item("item_energy_booster")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(800)
     );
     s.hero(lion).buy("item_point_booster");
@@ -76,7 +76,7 @@ fn energy_booster_secret_shop_refund_and_soul_booster_combine() {
         s.view(lion)
             .try_item("item_soul_booster")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(3000)
     );
 }

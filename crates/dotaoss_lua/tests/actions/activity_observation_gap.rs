@@ -183,7 +183,7 @@ fn hidden_attack(observer: usize) -> (LocalMatch, Vec<BotSession>) {
             .iter()
             .find(|unit| unit.hero.is_some() && unit.team == team(actor))
             && matches!(
-                seen.action_phase.map(|p| p.phase),
+                seen.action_phase().map(|p| p.phase),
                 Some(UnitActionPhase::AttackWindup)
             )
         {
@@ -277,7 +277,7 @@ fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_af
             .expect("view")
             .unit(attacker)
             .expect("seen")
-            .action_phase
+            .action_phase()
             .expect("phase");
         think(&mut reader, &sessions[observer]);
         let mut advanced = false;
@@ -288,7 +288,7 @@ fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_af
                 .expect("view")
                 .unit(attacker)
                 .expect("seen")
-                .action_phase
+                .action_phase()
                 .expect("phase");
             if phase.phase == UnitActionPhase::AttackWindup && phase.elapsed > first.elapsed {
                 let speed = sessions[observer]
@@ -374,7 +374,7 @@ fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_af
                     if let dotaoss_proto::ServerMsg::Tick(rec) = message {
                         for unit in &mut rec.view.units {
                             if unit.hero.is_some() && unit.team == team(actor) {
-                                unit.action_phase = None;
+                                unit.set_action_phase(None);
                                 omitted = true;
                             }
                         }

@@ -141,9 +141,9 @@ impl SphereState {
             .flatten()
             .filter(|item| item.id == ItemId::LINKENS_SPHERE)
         {
-            if !item.cooldown_left.is_zero() {
+            if !item.cooldown_left().is_zero() {
                 state.cooling += 1;
-            } else if item.mute_left.is_zero() {
+            } else if item.mute_left().is_zero() {
                 state.ready += 1;
             }
         }
@@ -484,7 +484,7 @@ fn carried_critical_item(unit: &UnitView) -> Option<ItemId> {
         .iter()
         .take(rules::INVENTORY_SLOTS)
         .flatten()
-        .filter(|item| item.mute_left.is_zero())
+        .filter(|item| item.mute_left().is_zero())
         .map(|item| item.id)
         .filter(|&id| {
             item_def(id).is_some_and(|def| {

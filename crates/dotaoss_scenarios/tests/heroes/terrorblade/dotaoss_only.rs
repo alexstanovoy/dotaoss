@@ -13,7 +13,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 fn terrorblade_sunder_reach_includes_an_aether_lens() {
     let (mut s, [tb]) =
         TestServer::arena([Seat::rad(HeroId::TERRORBLADE).level(6).learn(Ab::SUNDER, 1)]).build();
-    let reach = |s: &TestServer| s.view(tb).ability(Ab::SUNDER).range;
+    let reach = |s: &TestServer| s.view(tb).ability(Ab::SUNDER).range();
     // Control: bare Sunder reach is 475.
     assert_eq!(reach(&s), Some(475));
     s.hero(tb).item("item_aether_lens");

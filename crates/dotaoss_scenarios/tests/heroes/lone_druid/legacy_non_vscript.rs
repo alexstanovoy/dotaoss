@@ -196,13 +196,16 @@ fn the_killer_of_the_bear_is_paid_its_bounty_and_the_druid_seat_does_not_die() {
 fn bear_items_count_toward_the_owning_seats_net_worth_alive_and_dead() {
     let (mut s, druid, _foe) = druid_duel(2000);
     let bear = summon_bear(&mut s, druid);
-    let base_nw = s.player(druid).current_net_worth.unwrap();
+    let base_nw = s.player(druid).current_net_worth().unwrap();
     give_bear_item(&mut s, druid, bear, ItemId::BOOTS);
-    let worth = s.player(druid).current_net_worth.unwrap() - base_nw;
+    let worth = s.player(druid).current_net_worth().unwrap() - base_nw;
     assert_eq!(worth, dotaoss_core::item_def(ItemId::BOOTS).unwrap().cost);
     s.kill_unit(bear);
     s.wait_gone(bear);
-    assert_eq!(s.player(druid).current_net_worth.unwrap() - base_nw, worth);
+    assert_eq!(
+        s.player(druid).current_net_worth().unwrap() - base_nw,
+        worth
+    );
 }
 
 #[test]
@@ -579,14 +582,14 @@ fn hand_of_midas_on_the_bear_pays_the_owning_seat_what_the_druids_own_midas_pays
         s_bear.unit_view(bear).pos + Vec2::from_ints(100, 0),
     );
     give_bear_item(&mut s_bear, druid1, bear, ItemId::HAND_OF_MIDAS);
-    let (g1, x1) = (s_bear.player(druid1).gold(), s_bear.player(druid1).xp);
+    let (g1, x1) = (s_bear.player(druid1).gold(), s_bear.player(druid1).xp());
     s_bear
         .unit(bear)
         .use_item_on(ItemId::HAND_OF_MIDAS, c1)
         .until_completed();
     let (bear_gold, bear_xp) = (
         s_bear.player(druid1).gold() - g1,
-        s_bear.player(druid1).xp - x1,
+        s_bear.player(druid1).xp() - x1,
     );
     assert!(bear_gold >= 160 && bear_xp > 0);
 
@@ -597,7 +600,7 @@ fn hand_of_midas_on_the_bear_pays_the_owning_seat_what_the_druids_own_midas_pays
         s_hero.view(druid2).pos + Vec2::from_ints(100, 0),
     );
     s_hero.hero(druid2).item(ItemId::HAND_OF_MIDAS);
-    let (g2, x2) = (s_hero.player(druid2).gold(), s_hero.player(druid2).xp);
+    let (g2, x2) = (s_hero.player(druid2).gold(), s_hero.player(druid2).xp());
     s_hero
         .hero(druid2)
         .use_item_on(ItemId::HAND_OF_MIDAS, c2)
@@ -606,7 +609,7 @@ fn hand_of_midas_on_the_bear_pays_the_owning_seat_what_the_druids_own_midas_pays
         (bear_gold, bear_xp),
         (
             s_hero.player(druid2).gold() - g2,
-            s_hero.player(druid2).xp - x2
+            s_hero.player(druid2).xp() - x2
         )
     );
 }
@@ -1081,7 +1084,7 @@ fn bear_carries_passive_gem_sight_and_loses_sale_windows_when_druid_dies() {
         .passive_true_sight;
     assert!(gem_radius > 0);
     assert_eq!(
-        s.unit_view(bear).true_sight_radius,
+        s.unit_view(bear).true_sight_radius(),
         Some(Fixed::from_int(gem_radius))
     );
 
@@ -1096,14 +1099,14 @@ fn bear_carries_passive_gem_sight_and_loses_sale_windows_when_druid_dies() {
         .hold()
         .sell(ItemId::POWER_TREADS);
     let t0 = s.unit_view(bear).item(ItemId::POWER_TREADS);
-    assert_eq!(t0.selling, Some(true));
-    assert!(matches!(t0.disassembly, Some(Disassembly::Window { .. })));
+    assert_eq!(t0.selling(), Some(true));
+    assert!(matches!(t0.disassembly(), Some(Disassembly::Window { .. })));
 
     s.hero(druid).suicide();
     s.wait_death(druid);
     let treads = s.unit_view(bear).item(ItemId::POWER_TREADS);
-    assert_eq!(treads.selling, Some(false));
-    assert!(treads.disassembly.is_none());
+    assert_eq!(treads.selling(), Some(false));
+    assert!(treads.disassembly().is_none());
 }
 
 #[test]

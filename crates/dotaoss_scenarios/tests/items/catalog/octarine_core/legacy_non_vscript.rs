@@ -35,7 +35,7 @@ fn octarine_core_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_octarine_core")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(5100)
     );
 
@@ -62,7 +62,7 @@ fn octarine_core_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_octarine_core")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(2550)
     );
     s.hero(hero).sell("item_octarine_core");
@@ -73,7 +73,7 @@ fn octarine_core_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_recipe_octarine_core")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(400)
     );
     s.advance(11.s());
@@ -81,7 +81,7 @@ fn octarine_core_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_recipe_octarine_core")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(200)
     );
 }
@@ -108,18 +108,18 @@ fn cooldown_reduction_sources_stack_multiplicatively_and_project_cast_rates() {
     .passive()
     .build();
 
-    assert_eq!(s.view(lion).cast_rates, None);
+    assert_eq!(s.view(lion).cast_rates(), None);
 
     // 1x Octarine Core: 8000 bp CDR, 10000 bp mana; enemy sees None.
     s.hero(lion).item("item_octarine_core");
     s.advance(100.ms());
-    assert_eq!(s.view(lion).cast_rates, Some((8_000, 10_000)));
-    assert_eq!(s.seen_hero(foe, lion).cast_rates, None);
+    assert_eq!(s.view(lion).cast_rates(), Some((8_000, 10_000)));
+    assert_eq!(s.seen_hero(foe, lion).cast_rates(), None);
 
     // 2x Octarine Core: non-stacking, stays 8000 bp.
     s.hero(lion).item("item_octarine_core");
     s.advance(100.ms());
-    assert_eq!(s.view(lion).cast_rates, Some((8_000, 10_000)));
+    assert_eq!(s.view(lion).cast_rates(), Some((8_000, 10_000)));
 
     // + Feverish (15% CDR): 0.80 * 0.85 = 0.68 (6800 bp).
     s.hero(lion).equip_neutral(
@@ -129,7 +129,7 @@ fn cooldown_reduction_sources_stack_multiplicatively_and_project_cast_rates() {
         false,
     );
     s.advance(100.ms());
-    assert_eq!(s.view(lion).cast_rates, Some((6_800, 10_000)));
+    assert_eq!(s.view(lion).cast_rates(), Some((6_800, 10_000)));
 
     // + Arcane Rune (25% CDR, 30% mana cost cut): 0.80 * 0.85 * 0.75 = 0.51 (5100 bp)!
     let rune_pos = dotaoss_core::map_of(dotaoss_core::DOTA_ID).rune_spots[0].at;
@@ -138,9 +138,11 @@ fn cooldown_reduction_sources_stack_multiplicatively_and_project_cast_rates() {
     let rune = s.spawn_rune_at(lion, RuneKind::Arcane, rune_pos);
     s.hero(lion).take(rune);
     s.wait_until(2.s(), "Arcane Rune picked up", |s| {
-        s.view(lion).cast_rates.is_some_and(|(cdr, _)| cdr == 5_100)
+        s.view(lion)
+            .cast_rates()
+            .is_some_and(|(cdr, _)| cdr == 5_100)
     });
-    assert_eq!(s.view(lion).cast_rates, Some((5_100, 7_000)));
+    assert_eq!(s.view(lion).cast_rates(), Some((5_100, 7_000)));
 
     // Verify actual cast cooldown reflects 0.51x: Phase Boots 8.0s * 0.51 = 4.08s!
     s.hero(lion).use_item("item_phase_boots").until_cast();

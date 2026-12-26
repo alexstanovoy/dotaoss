@@ -52,7 +52,7 @@ fn demonicon_warrior_and_archer_ability_bars_show_all_three_abilities() {
         s.unit_view(unit)
             .abilities
             .iter()
-            .filter(|a| a.visible)
+            .filter(|a| a.visible())
             .map(|a| a.id.key().unwrap_or_default())
             .collect()
     };

@@ -31,7 +31,10 @@ fn sheepstick_shop_recipe_cost_combine_lock_and_disassemble_grace() {
     s.hero(hero).set_combine_lock("item_mystic_staff", false);
     s.wait_for_item(hero, "item_sheepstick", 1.s());
     assert_eq!(
-        s.view(hero).try_item("item_sheepstick").unwrap().sell_price,
+        s.view(hero)
+            .try_item("item_sheepstick")
+            .unwrap()
+            .sell_price(),
         Some(5200)
     );
 
@@ -55,7 +58,10 @@ fn sheepstick_shop_recipe_cost_combine_lock_and_disassemble_grace() {
             .is_accepted()
     );
     assert_eq!(
-        s.view(hero).try_item("item_sheepstick").unwrap().sell_price,
+        s.view(hero)
+            .try_item("item_sheepstick")
+            .unwrap()
+            .sell_price(),
         Some(2600)
     );
     s.hero(hero).sell("item_sheepstick");
@@ -66,7 +72,7 @@ fn sheepstick_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_recipe_sheepstick")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(700)
     );
     s.advance(11.s());
@@ -74,7 +80,7 @@ fn sheepstick_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_recipe_sheepstick")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(350)
     );
 }

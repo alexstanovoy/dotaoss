@@ -28,7 +28,7 @@ fn morphling_ebb_and_flow_strength_adds_cast_range_bonus_to_abilities() {
             .iter()
             .find(|a| a.id == AbilityId::WAVEFORM)
             .expect("Waveform slot")
-            .range
+            .range()
             .expect("Waveform range")
     };
 
@@ -69,7 +69,7 @@ fn helm_of_the_hivemind_stacks_add_cast_range_bonus_to_abilities() {
             .iter()
             .find(|a| a.id == AbilityId::DRAGON_SLAVE)
             .expect("Dragon Slave slot")
-            .range
+            .range()
             .expect("Dragon Slave range")
     };
 
@@ -145,12 +145,12 @@ fn clockwerk_power_cog_reports_deny_only_for_its_owner() {
     let unit = unit_by_index(&replay, 0, 25);
     assert!(
         matches!(
-            unit.deny,
-            Some(DenyEligibility::Only(ref issuers)) if issuers.iter().any(|id| id.index() == 10)
+            unit.deny(),
+            Some(DenyEligibility::Only(issuers)) if issuers.iter().any(|id| id.index() == 10)
         ),
         "Clockwerk's own full-HP Power Cog must report DenyEligibility::Only([clockwerk]), \
          matching live server project_deny_eligibility; got {:?}",
-        unit.deny
+        unit.deny()
     );
 }
 
@@ -179,11 +179,11 @@ fn bristleback_scepter_activation_mana_cost_is_projected_when_wire_reports_zero(
         .find(|a| a.id == AbilityId::BRISTLEBACK)
         .expect("Bristleback slot");
     assert_eq!(
-        bb.mana_cost,
+        bb.mana_cost(),
         Some(125),
         "Bristleback with Scepter must project activation mana cost 125 even when Source 2 \
          reports m_iManaCost = 0; got {:?}",
-        bb.mana_cost
+        bb.mana_cost()
     );
 }
 
@@ -241,10 +241,10 @@ fn vengeful_spirit_vengeance_illusion_preserves_full_hero_vision() {
     let replay = convert_and_validate(demo.build());
     let unit = unit_by_index(&replay, 0, 25);
     assert_eq!(
-        unit.vision_radius,
+        unit.vision_radius(),
         Some(Fixed::from_int(1800)),
         "Vengeful Spirit Scepter Vengeance illusion has full_vision=true (1800 day vision) \
          matching live server; got {:?}",
-        unit.vision_radius
+        unit.vision_radius()
     );
 }

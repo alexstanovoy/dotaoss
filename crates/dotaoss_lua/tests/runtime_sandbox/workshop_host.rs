@@ -580,8 +580,7 @@ fn a_full_courier_delivers_its_cargo_when_the_stash_has_another_item() {
         .session(bot)
         .own_player()
         .expect("player")
-        .stash
-        .as_ref()
+        .stash()
         .expect("stash")
         .len();
     for loaded in (0..capacity).step_by(stash_capacity) {
@@ -609,8 +608,7 @@ fn a_full_courier_delivers_its_cargo_when_the_stash_has_another_item() {
             .session(bot)
             .own_player()
             .expect("player")
-            .stash
-            .as_ref()
+            .stash()
             .expect("stash")
             .iter()
             .any(Option::is_some)
@@ -642,8 +640,7 @@ fn a_full_courier_delivers_its_cargo_when_the_stash_has_another_item() {
             .session(bot)
             .own_player()
             .expect("player")
-            .stash
-            .as_ref()
+            .stash()
             .expect("stash")
             .iter()
             .flatten()

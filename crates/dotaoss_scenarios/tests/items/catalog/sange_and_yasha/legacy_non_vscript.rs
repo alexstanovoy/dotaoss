@@ -27,7 +27,7 @@ fn sange_and_yasha_shop_cost_combine_lock_and_disassemble_always_past_10s() {
         s.view(hero)
             .try_item("item_sange_and_yasha")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(4000)
     );
 
@@ -38,7 +38,7 @@ fn sange_and_yasha_shop_cost_combine_lock_and_disassemble_always_past_10s() {
         s.view(hero)
             .try_item("item_sange_and_yasha")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(2000)
     );
     s.hero(hero).disassemble("item_sange_and_yasha");

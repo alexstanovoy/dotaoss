@@ -15,12 +15,15 @@ fn essence_distiller_told_reach_includes_aether_lens() {
     .passive()
     .build();
     // Control: bare told cast range is 850.
-    assert_eq!(s.view(hero).item(item("item_essence_distiller")).range, 850);
+    assert_eq!(
+        s.view(hero).item(item("item_essence_distiller")).range(),
+        850
+    );
 
     s.hero(hero).item("item_aether_lens");
     s.advance(100.ms());
     assert_eq!(
-        s.view(hero).item(item("item_essence_distiller")).range,
+        s.view(hero).item(item("item_essence_distiller")).range(),
         1050
     );
 }

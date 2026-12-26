@@ -169,7 +169,7 @@ fn combining_preserves_oldest_purchase_longest_waits_and_unused_refunds_full_wit
         s.view(hero)
             .try_item("item_power_treads")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1400)
     );
     s.hero(hero).sell("item_power_treads");
@@ -183,7 +183,7 @@ fn combining_preserves_oldest_purchase_longest_waits_and_unused_refunds_full_wit
         s.view(hero)
             .try_item("item_power_treads")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(700)
     );
     s.hero(hero).sell("item_power_treads");
@@ -215,7 +215,7 @@ fn disassembly_locks_parts_hides_from_enemy_expires_and_ends_on_use() {
 
     s.hero(hero).buy("item_power_treads");
     assert!(matches!(
-        s.view(hero).try_item("item_power_treads").unwrap().disassembly,
+        s.view(hero).try_item("item_power_treads").unwrap().disassembly(),
         Some(Disassembly::Window { ticks_left }) if !ticks_left.is_zero()
     ));
     assert_eq!(
@@ -224,20 +224,20 @@ fn disassembly_locks_parts_hides_from_enemy_expires_and_ends_on_use() {
             .unwrap()
             .try_item("item_power_treads")
             .unwrap()
-            .disassembly,
+            .disassembly(),
         None
     );
 
     s.hero(hero).disassemble("item_power_treads");
     for part in ["item_boots", "item_gloves", "item_belt_of_strength"] {
-        assert_eq!(s.view(hero).try_item(part).unwrap().locked, Some(true));
+        assert_eq!(s.view(hero).try_item(part).unwrap().locked(), Some(true));
         assert_eq!(
             s.view_of(foe)
                 .seat_hero(hero)
                 .unwrap()
                 .try_item(part)
                 .unwrap()
-                .locked,
+                .locked(),
             None
         );
     }
@@ -253,7 +253,7 @@ fn disassembly_locks_parts_hides_from_enemy_expires_and_ends_on_use() {
         s.view(hero)
             .try_item("item_power_treads")
             .unwrap()
-            .disassembly,
+            .disassembly(),
         None
     );
     let pt_slot = s.view(hero).slot_of("item_power_treads").unwrap();
@@ -267,7 +267,7 @@ fn disassembly_locks_parts_hides_from_enemy_expires_and_ends_on_use() {
         s.view(hero)
             .try_item("item_phase_boots")
             .unwrap()
-            .disassembly
+            .disassembly()
             .is_some()
     );
     s.hero(hero).use_item("item_phase_boots").until_cast();
@@ -275,7 +275,7 @@ fn disassembly_locks_parts_hides_from_enemy_expires_and_ends_on_use() {
         s.view(hero)
             .try_item("item_phase_boots")
             .unwrap()
-            .disassembly,
+            .disassembly(),
         None
     );
 }
@@ -301,7 +301,7 @@ fn disassembly_rules_perseverance_always_midas_never_and_clears_mute() {
         s.view(hero)
             .try_item(ItemId::PERSEVERANCE)
             .unwrap()
-            .disassembly,
+            .disassembly(),
         Some(Disassembly::Always)
     );
     s.hero(hero).disassemble(ItemId::PERSEVERANCE);
@@ -427,7 +427,7 @@ fn disassembly_foreign_carrier_rejection_and_death_window_behavior() {
         s.view(hero)
             .try_item("item_power_treads")
             .unwrap()
-            .disassembly,
+            .disassembly(),
         None
     );
 
@@ -444,10 +444,16 @@ fn disassembly_foreign_carrier_rejection_and_death_window_behavior() {
         s.view(hero)
             .try_item("item_power_treads")
             .unwrap()
-            .disassembly,
+            .disassembly(),
         None
     );
-    assert!(s.player(hero).stash_slot(0).unwrap().disassembly.is_some());
+    assert!(
+        s.player(hero)
+            .stash_slot(0)
+            .unwrap()
+            .disassembly()
+            .is_some()
+    );
 }
 
 #[test]
@@ -498,7 +504,7 @@ fn combine_lock_blocks_assembly_keeps_consumable_merge_and_movement() {
         .set_combine_lock("item_boots", true)
         .set_combine_lock("item_boots", true);
     assert_eq!(
-        s.view(hero).try_item("item_boots").unwrap().locked,
+        s.view(hero).try_item("item_boots").unwrap().locked(),
         Some(true)
     );
     s.hero(hero).buy("item_gloves").buy(ItemId::BELT);
@@ -578,7 +584,13 @@ fn backpack_first_entry_grace_exhaustion_second_visit_shops_and_privacy() {
     // without downtime within 5s; backpack view is own-side only.
     s.hero(hero).item("item_boots");
     assert!(s.player(hero).backpack_grace_left(0) > 4.5.s());
-    assert!(s.view_of(foe).seat_player(hero).unwrap().backpack.is_none());
+    assert!(
+        s.view_of(foe)
+            .seat_player(hero)
+            .unwrap()
+            .backpack()
+            .is_none()
+    );
     s.advance(3.s());
     s.hero(hero).unbackpack("item_boots", 0);
     assert_eq!(s.view(hero).item_mute("item_boots"), Duration::ZERO);
@@ -778,13 +790,13 @@ fn shared_cooldowns_ghost_scepter_stick_wand_and_spirit_bear_rate() {
         s.view(hero)
             .item_in(ItemSlot::of::<0>())
             .unwrap()
-            .cooldown_left,
+            .cooldown_left(),
     );
     let cd1 = s.ticks_to_dur(
         s.view(hero)
             .item_in(ItemSlot::of::<1>())
             .unwrap()
-            .cooldown_left,
+            .cooldown_left(),
     );
     assert!(cd0 > Duration::ZERO && cd0 == cd1);
 
@@ -800,10 +812,10 @@ fn shared_cooldowns_ghost_scepter_stick_wand_and_spirit_bear_rate() {
     // The enemy's cast charges the first of them alone.
     s.hero(hero).use_slot_on(stick_slot, Target::None);
     assert!(
-        s.ticks_to_dur(s.view(hero).item_in(wand_slot).unwrap().cooldown_left) > Duration::ZERO
+        s.ticks_to_dur(s.view(hero).item_in(wand_slot).unwrap().cooldown_left()) > Duration::ZERO
     );
     assert!(
-        s.ticks_to_dur(s.view(hero).item_in(stick_slot).unwrap().cooldown_left) > Duration::ZERO
+        s.ticks_to_dur(s.view(hero).item_in(stick_slot).unwrap().cooldown_left()) > Duration::ZERO
     );
 
     // Spirit Bear active inventory ticks cooldowns at full 1.0x rate.
@@ -903,13 +915,13 @@ fn midas_dual_charges_backpack_half_rate_and_refresher_rules() {
         s.view(hero)
             .item_in(ItemSlot::of::<6>())
             .unwrap()
-            .cooldown_left,
+            .cooldown_left(),
     );
     let cd_bag0 = s.ticks_to_dur(
         s.view(hero)
             .item_in(ItemSlot::of::<1>())
             .unwrap()
-            .cooldown_left,
+            .cooldown_left(),
     );
     s.advance(10.s());
     let bp_elapsed = cd_bp0.saturating_sub(
@@ -917,7 +929,7 @@ fn midas_dual_charges_backpack_half_rate_and_refresher_rules() {
             s.view(hero)
                 .item_in(ItemSlot::of::<6>())
                 .unwrap()
-                .cooldown_left,
+                .cooldown_left(),
         ),
     );
     let bag_elapsed = cd_bag0.saturating_sub(
@@ -925,7 +937,7 @@ fn midas_dual_charges_backpack_half_rate_and_refresher_rules() {
             s.view(hero)
                 .item_in(ItemSlot::of::<1>())
                 .unwrap()
-                .cooldown_left,
+                .cooldown_left(),
         ),
     );
     // The backpack runs a cooldown at half rate, on whole ticks.
@@ -967,21 +979,21 @@ fn shrapnel_ability_charges_and_enemy_privacy() {
         Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
     ])
     .build();
-    assert_eq!(s.view(sniper).ability(AbilityId::SHRAPNEL).charges, 3);
+    assert_eq!(s.view(sniper).ability(AbilityId::SHRAPNEL).charges(), 3);
     assert_eq!(
         s.view_of(dire)
             .seat_hero(sniper)
             .unwrap()
             .ability(AbilityId::SHRAPNEL)
-            .charges,
+            .charges(),
         0
     );
     s.hero(sniper)
         .cast_on(AbilityId::SHRAPNEL, ARENA_EAST)
         .until_cast();
     let shrap = s.view(sniper).ability(AbilityId::SHRAPNEL);
-    assert_eq!(shrap.charges, 2);
-    assert!(!shrap.charge_restore_left.is_zero());
+    assert_eq!(shrap.charges(), 2);
+    assert!(!shrap.charge_restore_left().is_zero());
 }
 
 #[test]
@@ -994,11 +1006,11 @@ fn scepter_pounce_drops_charge_pool_and_demonic_cleanse_preserves_purge_charges(
         Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
     ])
     .build();
-    assert_eq!(s.view(slark).ability(AbilityId::POUNCE).charges, 2);
+    assert_eq!(s.view(slark).ability(AbilityId::POUNCE).charges(), 2);
     s.hero(slark)
         .drop_item("item_ultimate_scepter", arena_east(50));
     s.wait_for_item_gone(slark, "item_ultimate_scepter", 1.s());
-    assert_eq!(s.view(slark).ability(AbilityId::POUNCE).charges, 0);
+    assert_eq!(s.view(slark).ability(AbilityId::POUNCE).charges(), 0);
 
     let (mut s2, [sd, _]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_DEMON)
@@ -1009,11 +1021,11 @@ fn scepter_pounce_drops_charge_pool_and_demonic_cleanse_preserves_purge_charges(
         Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
     ])
     .build();
-    assert_eq!(s2.view(sd).ability(AbilityId::DEMONIC_PURGE).charges, 2);
+    assert_eq!(s2.view(sd).ability(AbilityId::DEMONIC_PURGE).charges(), 2);
     s2.hero(sd)
         .cast_on(AbilityId::DEMONIC_CLEANSE, sd)
         .until_cast();
-    assert_eq!(s2.view(sd).ability(AbilityId::DEMONIC_PURGE).charges, 2);
+    assert_eq!(s2.view(sd).ability(AbilityId::DEMONIC_PURGE).charges(), 2);
     s2.expect_cooldown(sd, AbilityId::DEMONIC_CLEANSE);
 }
 
@@ -1038,14 +1050,7 @@ fn buying_completing_recipe_with_15_full_slots_auto_combines() {
         s.hero(axe).item(ItemId::IRON_BRANCH);
     }
     assert!(s.view(axe).items.iter().all(Option::is_some));
-    assert!(
-        s.player(axe)
-            .stash
-            .as_ref()
-            .unwrap()
-            .iter()
-            .all(Option::is_some)
-    );
+    assert!(s.player(axe).stash().unwrap().iter().all(Option::is_some));
     s.hero(axe).buy("item_recipe_bracer");
     assert!(s.view(axe).has_item(ItemId::BRACER));
 }
@@ -1102,7 +1107,7 @@ fn disassembling_backpack_muted_item_clears_component_mute() {
             .items
             .iter()
             .flatten()
-            .all(|i| s.ticks_to_dur(i.mute_left) == Duration::ZERO)
+            .all(|i| s.ticks_to_dur(i.mute_left()) == Duration::ZERO)
     );
 }
 
@@ -1248,7 +1253,7 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
     let starting_gold = view1
         .player(SlotId::of::<0>())
         .expect("player 0")
-        .gold
+        .gold()
         .expect("own gold");
     assert_eq!(starting_gold, 600);
 
@@ -1293,7 +1298,7 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
         .expect("tick 2 snapshot");
     assert_eq!(view2.tick, dotaoss_proto::Tick::new(2));
     let player2 = view2.player(SlotId::of::<0>()).expect("player 0");
-    assert_eq!(player2.gold, Some(starting_gold - cost));
+    assert_eq!(player2.gold(), Some(starting_gold - cost));
     let hero = view2.unit(player2.unit.expect("hero")).expect("hero view");
     assert_eq!(
         hero.items

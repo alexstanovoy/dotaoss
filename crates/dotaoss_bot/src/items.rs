@@ -19,9 +19,9 @@ pub(super) fn use_item(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) ->
         };
         if Some(item.owner) != state.current_slot
             || item.charges == Some(0)
-            || !item.cooldown_left.is_zero()
-            || !item.mute_left.is_zero()
-            || item.mana_cost.max(0) > own.mana
+            || !item.cooldown_left().is_zero()
+            || !item.mute_left().is_zero()
+            || item.mana_cost().max(0) > own.mana
         {
             continue;
         }

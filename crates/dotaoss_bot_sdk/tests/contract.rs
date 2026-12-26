@@ -315,7 +315,7 @@ fn project_spell(id: AbilityId, kind: UnitKind, immune: bool) -> f64 {
     let mut ability = actor.abilities[0];
     ability.id = id;
     ability.level = Some(1);
-    ability.cooldown_left = Ticks::ZERO;
+    ability.set_cooldown_left(Ticks::ZERO);
     actor.abilities = vec![ability];
     let mut target = actor.clone();
     target.kind = kind;

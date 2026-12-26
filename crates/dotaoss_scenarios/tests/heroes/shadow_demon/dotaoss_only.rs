@@ -58,7 +58,7 @@ fn disseminate_told_reach_grows_with_its_rank() {
     let told = [(); 4].map(|()| {
         s.hero(hero).learn(Ab::DISSEMINATE, 1);
         s.advance(100.ms());
-        s.view(hero).ability(Ab::DISSEMINATE).range
+        s.view(hero).ability(Ab::DISSEMINATE).range()
     });
     assert_eq!(told, [700, 775, 850, 925].map(Some));
 }
@@ -82,7 +82,7 @@ fn demonic_cleanse_is_hidden_until_shadow_demon_holds_a_shard() {
             .as_view()
             .abilities
             .iter()
-            .any(|a| a.id == Ab::DEMONIC_CLEANSE && a.visible)
+            .any(|a| a.id == Ab::DEMONIC_CLEANSE && a.visible())
     };
     assert!(
         !cleanse_visible(&s),

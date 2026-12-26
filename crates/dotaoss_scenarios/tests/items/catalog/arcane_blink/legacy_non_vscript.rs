@@ -37,7 +37,7 @@ fn arcane_blink_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_arcane_blink")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(6800)
     );
 
@@ -66,7 +66,7 @@ fn arcane_blink_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_arcane_blink")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(3400)
     );
     s.hero(hero).sell("item_arcane_blink");
@@ -77,7 +77,7 @@ fn arcane_blink_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_recipe_arcane_blink")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1750)
     );
     s.advance(11.s());
@@ -85,7 +85,7 @@ fn arcane_blink_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_recipe_arcane_blink")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(875)
     );
 }

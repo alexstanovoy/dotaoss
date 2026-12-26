@@ -44,7 +44,7 @@ fn caduceus_recipe_cost_combine_lock_disassemble_and_sellback() {
     s.hero(lion).set_combine_lock("item_recipe_caduceus", false);
     assert!(s.view(lion).has_item("item_caduceus"));
     assert_eq!(
-        s.view(lion).try_item("item_caduceus").unwrap().sell_price,
+        s.view(lion).try_item("item_caduceus").unwrap().sell_price(),
         Some(5400)
     );
 
@@ -64,7 +64,7 @@ fn caduceus_recipe_cost_combine_lock_disassemble_and_sellback() {
     assert!(s.view(lion).has_item("item_caduceus"));
     s.advance(12.s());
     assert_eq!(
-        s.view(lion).try_item("item_caduceus").unwrap().sell_price,
+        s.view(lion).try_item("item_caduceus").unwrap().sell_price(),
         Some(2700)
     );
     let slot = s.view(lion).slot_of("item_caduceus").unwrap();

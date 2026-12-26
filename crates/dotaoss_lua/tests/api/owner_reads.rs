@@ -37,7 +37,7 @@ fn has_scepter_reads_the_scepter_in_effect_for_its_own_seat() {
             .players
             .iter_mut()
             .find(|player| player.slot == SlotId::of::<0>());
-        own.expect("own seat").scepter_active = Some(true);
+        own.expect("own seat").set_scepter_active(Some(true));
     });
     run(
         &sessions[0],

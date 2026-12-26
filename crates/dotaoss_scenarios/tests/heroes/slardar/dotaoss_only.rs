@@ -16,7 +16,7 @@ fn corrosive_haze_reach_includes_an_aether_lens() {
     ])
     .passive()
     .build();
-    let reach = |s: &TestServer| s.view(slardar).ability(Ab::CORROSIVE_HAZE).range;
+    let reach = |s: &TestServer| s.view(slardar).ability(Ab::CORROSIVE_HAZE).range();
     assert_eq!(reach(&s), Some(900));
     s.hero(slardar).item("item_aether_lens");
     s.advance(100.ms());

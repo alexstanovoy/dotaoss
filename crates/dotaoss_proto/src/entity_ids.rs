@@ -223,7 +223,7 @@ impl WorldView {
         } = self;
         units.sort_unstable_by_key(|unit| unit.id);
         for unit in units.iter_mut() {
-            if let Some(crate::DenyEligibility::Only(issuers)) = &mut unit.deny {
+            if let Some(crate::DenyEligibility::Only(issuers)) = unit.deny_mut() {
                 issuers.sort_unstable();
             }
         }

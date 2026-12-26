@@ -364,7 +364,7 @@ fn pregame_hero_swap_clears_viewer_recap_and_lifecycle_trackers() {
         .players
         .iter()
         .find(|p| p.slot == SlotId::of::<0>())
-        .and_then(|p| p.kit.as_ref())
+        .and_then(|p| p.kit())
         .and_then(|k| k.recap.as_ref())
         .expect("sanity: post-swap Sniper death must emit Kit::recap");
 
@@ -532,7 +532,7 @@ fn spirit_bear_and_summon_activity_rate_scales_with_move_speed() {
         "sanity: Spirit Bear with Boots of Speed must have 370 move speed (325 s2 base + 45 boots)"
     );
     assert!(
-        bear_view.action_phase.is_none(),
+        bear_view.action_phase().is_none(),
         "sanity: idle Spirit Bear must use idle/move activity rate"
     );
     let expected_rate = (i64::from(bear_view.move_speed.raw) * 10_000

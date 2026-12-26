@@ -14,7 +14,7 @@ fn nightmare_end_takes_nightmares_slot_while_it_holds() {
     .build();
     let bar = |s: &TestServer| -> Vec<Ab> {
         let hero = s.view(bane);
-        let shown = hero.abilities.iter().filter(|a| a.visible);
+        let shown = hero.abilities.iter().filter(|a| a.visible());
         shown.map(|a| a.id).collect()
     };
     let [enfeeble, sap, grip] = [Ab::ENFEEBLE, Ab::BRAIN_SAP, Ab::FIENDS_GRIP];
@@ -37,10 +37,10 @@ fn enfeeble_shortens_the_told_reach_of_its_victim() {
             .passive(),
     ])
     .build();
-    assert_eq!(s.view(victim).ability(Ab::ENFEEBLE).range, Some(1000));
+    assert_eq!(s.view(victim).ability(Ab::ENFEEBLE).range(), Some(1000));
     s.hero(bane).cast_on(Ab::ENFEEBLE, victim).until_cast();
     s.advance(200.ms());
-    assert_eq!(s.view(victim).ability(Ab::ENFEEBLE).range, Some(700));
+    assert_eq!(s.view(victim).ability(Ab::ENFEEBLE).range(), Some(700));
 }
 
 #[test]

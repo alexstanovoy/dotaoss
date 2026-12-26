@@ -401,8 +401,7 @@ pub fn courier_delivery_setup() -> (LocalMatch, Vec<BotSession>) {
     }
     assert!(
         sessions[0].current().expect("view").players[0]
-            .stash
-            .as_ref()
+            .stash()
             .expect("own stash")
             .iter()
             .flatten()
@@ -779,7 +778,7 @@ pub fn set_gold(
 ) {
     let current = sessions[seat]
         .own_player()
-        .and_then(|p| p.gold)
+        .and_then(|p| p.gold())
         .unwrap_or(0);
     let delta = target_gold - current;
     if delta != 0 {
@@ -869,28 +868,28 @@ pub fn ingest_tick(
 /// `BotSession::ingest`'s FoW validator accepts it as an enemy observation.
 #[allow(dead_code, reason = "shared synthetic enemy unit redaction helper")]
 pub fn redact_enemy_unit(unit: &mut dotaoss_proto::UnitView) {
-    unit.queue.clear();
-    unit.ability_layout_epoch = 0;
-    unit.hidden_abilities.clear();
-    unit.active_item = None;
-    unit.cast_rates = None;
+    unit.queue_mut().clear();
+    unit.set_ability_layout_epoch(0);
+    unit.hidden_abilities_mut().clear();
+    unit.set_active_item(None);
+    unit.set_cast_rates(None);
     unit.vision_grant = None;
-    unit.vision_radius = None;
-    unit.true_sight_radius = None;
-    unit.controllable_by = None;
+    unit.set_vision_radius(None);
+    unit.set_true_sight_radius(None);
+    unit.set_controllable_by(None);
     unit.statuses.bits &= !dotaoss_proto::StatusFlags::PRIVATE;
     if let Some(neutral) = &mut unit.neutral {
         dotaoss_core::redact_neutral_runtime(neutral);
     }
     for ability in &mut unit.abilities {
-        ability.cooldown_left = dotaoss_proto::Ticks::ZERO;
-        ability.learnable = None;
+        ability.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+        ability.set_learnable(None);
         ability.level = None;
-        ability.range = None;
-        ability.mana_cost = None;
+        ability.set_range(None);
+        ability.set_mana_cost(None);
         ability.on &= dotaoss_core::is_public_ability_toggle(ability.id);
-        ability.charges = 0;
-        ability.charge_restore_left = dotaoss_proto::Ticks::ZERO;
+        ability.set_charges(0);
+        ability.set_charge_restore_left(dotaoss_proto::Ticks::ZERO);
     }
     for item in unit
         .items
@@ -898,11 +897,11 @@ pub fn redact_enemy_unit(unit: &mut dotaoss_proto::UnitView) {
         .flatten()
         .chain(unit.town_portal.iter_mut())
     {
-        item.cooldown_left = dotaoss_proto::Ticks::ZERO;
-        item.mute_left = dotaoss_proto::Ticks::ZERO;
-        item.selling = None;
-        item.locked = None;
-        item.disassembly = None;
+        item.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+        item.set_mute_left(dotaoss_proto::Ticks::ZERO);
+        item.set_selling(None);
+        item.set_locked(None);
+        item.set_disassembly(None);
         if let Some(rune) = &mut item.rune {
             rune.ticks_left = None;
         }

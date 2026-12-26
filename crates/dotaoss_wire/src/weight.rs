@@ -257,7 +257,7 @@ fn snapshot_weight(view: &WorldView) -> usize {
 }
 
 fn unit_weight(unit: &UnitView) -> usize {
-    let deniers = match &unit.deny {
+    let deniers = match unit.deny() {
         Some(DenyEligibility::Only(issuers)) => issuers.len().saturating_mul(size_of::<EntityId>()),
         Some(DenyEligibility::AnyAlly) | None => 0,
     };
@@ -268,7 +268,7 @@ fn unit_weight(unit: &UnitView) -> usize {
                 .saturating_mul(size_of::<AbilityView>()),
         )
         .saturating_add(
-            unit.hidden_abilities
+            unit.hidden_abilities()
                 .len()
                 .saturating_mul(size_of::<AbilityView>()),
         )
@@ -278,21 +278,21 @@ fn unit_weight(unit: &UnitView) -> usize {
                 .saturating_mul(size_of::<Option<ItemView>>()),
         )
         .saturating_add(unit.effects.len().saturating_mul(size_of::<EffectView>()))
-        .saturating_add(unit.queue.len().saturating_mul(size_of::<Order>()))
+        .saturating_add(unit.queue().len().saturating_mul(size_of::<Order>()))
         .saturating_add(unit.barriers.len().saturating_mul(size_of::<BarrierView>()))
         .saturating_add(deniers)
 }
 
 fn player_weight(player: &PlayerView) -> usize {
     size_of::<PlayerView>()
-        .saturating_add(player.stash.as_ref().map_or(0, |stash| {
+        .saturating_add(player.stash().map_or(0, |stash| {
             stash.len().saturating_mul(size_of::<Option<ItemView>>())
         }))
-        .saturating_add(player.courier_bag.as_ref().map_or(0, |bag| {
+        .saturating_add(player.courier_bag().map_or(0, |bag| {
             bag.len().saturating_mul(size_of::<Option<ItemView>>())
         }))
-        .saturating_add(player.kit.as_ref().map_or(0, kit_weight))
-        .saturating_add(player.neutral_offer.as_ref().map_or(0, |offer| {
+        .saturating_add(player.kit().map_or(0, kit_weight))
+        .saturating_add(player.neutral_offer().map_or(0, |offer| {
             offer
                 .artifacts
                 .len()
@@ -349,7 +349,7 @@ mod tests {
         let mut expected = size_of::<UnitView>();
         assert_eq!(unit_weight(&unit), expected);
 
-        unit.hidden_abilities = vec![zeros!(); 3];
+        unit.set_hidden_abilities(vec![zeros!(); 3]);
         expected += 3 * size_of::<AbilityView>();
         assert_eq!(unit_weight(&unit), expected);
 
@@ -357,7 +357,7 @@ mod tests {
         expected += 2 * size_of::<BarrierView>();
         assert_eq!(unit_weight(&unit), expected);
 
-        unit.deny = Some(DenyEligibility::Only(vec![EntityId::new(1, 1); 4]));
+        unit.set_deny(Some(DenyEligibility::Only(vec![EntityId::new(1, 1); 4])));
         expected += 4 * size_of::<EntityId>();
         assert_eq!(unit_weight(&unit), expected);
     }

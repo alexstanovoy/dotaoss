@@ -100,12 +100,12 @@ fn dagon_neutral_kill(kind: NeutralKind, game_secs: u32, seed: Option<u64>) -> (
     s.hero(axe).at(camp_pos + pt(0, -250));
     let pos = s.unit_view(unit).pos;
     s.hero(axe).at(pos + pt(200, 0));
-    let (xp0, u0) = (s.player(axe).xp, s.player(axe).unreliable_gold().unwrap());
+    let (xp0, u0) = (s.player(axe).xp(), s.player(axe).unreliable_gold().unwrap());
     s.hero(axe)
         .use_item_on("item_dagon_5", unit)
         .until_death_of(unit);
     (
-        s.player(axe).xp - xp0,
+        s.player(axe).xp() - xp0,
         s.player(axe).unreliable_gold().unwrap() - u0,
     )
 }
@@ -948,7 +948,11 @@ fn stacked_neutral_camp_splits_bounty_and_xp_with_stacker() {
     let ndef = NeutralKind::of(s.unit_view(target).neutral_creep.unwrap())
         .unwrap()
         .def();
-    let (sven_g0, sven_xp0, axe_xp0) = (s.player(sven).gold(), s.player(sven).xp, s.player(axe).xp);
+    let (sven_g0, sven_xp0, axe_xp0) = (
+        s.player(sven).gold(),
+        s.player(sven).xp(),
+        s.player(axe).xp(),
+    );
     let mark = s.checkpoint();
     s.hero(axe).destroy(target);
     s.advance(100.ms());
@@ -963,7 +967,8 @@ fn stacked_neutral_camp_splits_bounty_and_xp_with_stacker() {
         .expect("stacked creep paid Axe");
     assert!((ndef.bounty_gold.min * 80 / 100..=ndef.bounty_gold.max * 80 / 100).contains(&paid));
     let expected_xp = ndef.bounty_xp * 80 / 100;
-    let (axe_xp_gain, sven_xp_gain) = (s.player(axe).xp - axe_xp0, s.player(sven).xp - sven_xp0);
+    let (axe_xp_gain, sven_xp_gain) =
+        (s.player(axe).xp() - axe_xp0, s.player(sven).xp() - sven_xp0);
     assert!((expected_xp..=expected_xp + 1).contains(&axe_xp_gain));
     assert!((axe_xp_gain * 25 / 100..=axe_xp_gain * 25 / 100 + 1).contains(&sven_xp_gain));
     let expected_stack_g = paid * 30 / 100;

@@ -81,7 +81,7 @@ impl Shopping {
 
     fn gold(&self) -> i32 {
         let player = self.sessions[0].own_player().expect("a player");
-        player.gold.expect("own gold")
+        player.gold().expect("own gold")
     }
 
     /// Plays on until the courier holds what it was sent for, and checks that it bought it at the secret shop.

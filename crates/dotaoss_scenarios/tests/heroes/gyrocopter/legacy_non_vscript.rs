@@ -265,7 +265,7 @@ fn gyrocopter_homing_missile_awards_gold_and_xp_when_destroyed_by_enemy_attacks(
     });
     let missile_id = missile.id();
 
-    let xp0 = s.player(axe).xp + s.player(drow).xp;
+    let xp0 = s.player(axe).xp() + s.player(drow).xp();
     let mark = s.checkpoint();
     s.hero(drow).attack(missile_id);
     s.wait_until(3.s(), "Drow destroys Homing Missile", |s| {
@@ -284,7 +284,7 @@ fn gyrocopter_homing_missile_awards_gold_and_xp_when_destroyed_by_enemy_attacks(
             _ => None,
         });
     assert_eq!(
-        (bounty, (s.player(axe).xp + s.player(drow).xp) - xp0),
+        (bounty, (s.player(axe).xp() + s.player(drow).xp()) - xp0),
         (Some(Some(50)), 20)
     );
 }

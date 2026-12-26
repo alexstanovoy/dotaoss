@@ -280,7 +280,7 @@ fn channel_allows_casting_during_pugna_life_drain() {
     s.hero(pugna).cast_on(Ab::LIFE_DRAIN, victim).until_cast();
     assert!(
         s.view(pugna)
-            .channel
+            .channel()
             .is_some_and(|ch| ch.ability == Ab::LIFE_DRAIN)
     );
 
@@ -296,7 +296,7 @@ fn channel_allows_casting_during_pugna_life_drain() {
     s.advance(100.ms());
     assert!(
         s.view(pugna)
-            .channel
+            .channel()
             .is_some_and(|ch| ch.ability == Ab::LIFE_DRAIN),
         "casting Nether Ward during Pugna Life Drain preserves the channel"
     );
@@ -316,7 +316,7 @@ fn channel_preserves_freezing_field_on_ignores_channel_phase_boots_and_stops_on_
     s.hero(cm).cast(Ab::FREEZING_FIELD).until_cast();
     assert!(
         s.view(cm)
-            .channel
+            .channel()
             .is_some_and(|ch| ch.ability == Ab::FREEZING_FIELD)
     );
 
@@ -332,7 +332,7 @@ fn channel_preserves_freezing_field_on_ignores_channel_phase_boots_and_stops_on_
     s.advance(100.ms());
     assert!(
         s.view(cm)
-            .channel
+            .channel()
             .is_some_and(|ch| ch.ability == Ab::FREEZING_FIELD),
         "Phase Boots ignore the channel"
     );
@@ -523,7 +523,7 @@ fn bot_actions_tracks_queued_ability_without_false_completion() {
     });
     assert!(
         s.view(sf)
-            .cast
+            .cast()
             .is_some_and(|c| c.ability == Some(Ab::RAZE_NEAR))
     );
 
@@ -548,7 +548,7 @@ fn bot_actions_tracks_queued_ability_without_false_completion() {
     s.advance(50.ms());
     assert!(
         s.view(sf)
-            .cast
+            .cast()
             .is_some_and(|c| c.ability == Some(Ab::RAZE_NEAR))
     );
     let bot = BotSession::new(s.session(sf).clone());
@@ -712,7 +712,7 @@ fn team_replay_preserves_fogged_killer_bounty_and_roshan_courier_kill() {
             .all(|u| !(u.team == Team::Radiant && u.kind == Uk::Courier))
     );
     sr.wait_until(6.5.s(), "Roshan kills courier", |s| {
-        s.player(lich).courier_respawn_left.is_some()
+        s.player(lich).courier_respawn_left().is_some()
     });
     let (l_rosh, r_rosh) = find_live_and_replay(&mut sr, dire, cp, Team::Dire, |ev| {
         matches!(ev, EventKind::Died { killer: None, .. }).then_some(())
@@ -1075,7 +1075,7 @@ fn replay_disguised_illusion_matches_live_attack_action_phase() {
         |s| {
             s.view_of(axe)
                 .units()
-                .any(|u| u.team == Team::Dire && u.kind == Uk::Hero && u.action_phase.is_some())
+                .any(|u| u.team == Team::Dire && u.kind == Uk::Hero && u.action_phase().is_some())
         },
         |s| s.events_for(axe).since(mark).damaged(axe).by_attack().any(),
     );
@@ -2223,7 +2223,7 @@ fn replay_recorded_orders_follow_moving_ability_bar_across_order_delay() {
             && !s
                 .view(centaur)
                 .ability(Ab::STAMPEDE)
-                .cooldown_left
+                .cooldown_left()
                 .is_zero()
     });
     let stampede_after = hud_slot_of(&s, Ab::STAMPEDE);

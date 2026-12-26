@@ -25,7 +25,7 @@ fn phylactery_recipe_cost_combine_lock_disassemble_and_sellback() {
         s.view(lion)
             .try_item("item_recipe_phylactery")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(200)
     );
 
@@ -47,7 +47,10 @@ fn phylactery_recipe_cost_combine_lock_disassemble_and_sellback() {
     assert!(s.view(lion).has_item("item_phylactery"));
     assert!(!s.view(lion).has_item("item_recipe_phylactery"));
     assert_eq!(
-        s.view(lion).try_item("item_phylactery").unwrap().sell_price,
+        s.view(lion)
+            .try_item("item_phylactery")
+            .unwrap()
+            .sell_price(),
         Some(2600)
     );
 
@@ -68,7 +71,10 @@ fn phylactery_recipe_cost_combine_lock_disassemble_and_sellback() {
     assert!(s.view(lion).has_item("item_phylactery"));
     s.advance(12.s());
     assert_eq!(
-        s.view(lion).try_item("item_phylactery").unwrap().sell_price,
+        s.view(lion)
+            .try_item("item_phylactery")
+            .unwrap()
+            .sell_price(),
         Some(1300)
     );
     let slot = s.view(lion).slot_of("item_phylactery").unwrap();

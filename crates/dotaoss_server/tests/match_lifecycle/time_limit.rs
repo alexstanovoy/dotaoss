@@ -559,7 +559,7 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
         .expect("latest view")
         .player(SlotId::of::<0>())
         .expect("seat 0")
-        .gold
+        .gold()
         .expect("own gold");
     let buy = OutgoingOrder {
         seq: tick * 32,
@@ -586,7 +586,7 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
     let view = client.current().expect("post-buy view");
     let player = view.player(SlotId::of::<0>()).expect("seat 0");
     assert!(
-        player.gold.expect("own gold") < gold_before,
+        player.gold().expect("own gold") < gold_before,
         "the purchase spends gold"
     );
     let hero_id = player.unit.expect("hero unit");

@@ -467,7 +467,7 @@ fn bodies(context: &Facts<'_>, courier: Option<&UnitView>) -> Vec<BodyCandidate>
     if let Some(id) = main {
         if let Some(hero) = context.view().unit(id) {
             bodies.push(live_body(context, hero));
-        } else if let Some(kit) = &context.player().kit {
+        } else if let Some(kit) = context.player().kit() {
             let neutral = kit
                 .neutral
                 .and_then(|eq| neutral_as_item(eq, context.player().slot));
@@ -626,7 +626,7 @@ fn ability_candidate(
         slot,
         descriptor_id: ability.id,
         aim: ability.aim,
-        range: ability.range.unwrap_or(0),
+        range: ability.range().unwrap_or(0),
         target,
         readiness,
         legality: check(Order::Cast {
@@ -648,7 +648,7 @@ fn item_candidate(
         slot,
         descriptor_id: item.id,
         aim: item.aim,
-        range: item.range,
+        range: item.range(),
         target,
         readiness,
         legality: check(Order::Use {
@@ -726,17 +726,11 @@ fn learning(context: &Facts<'_>, main: Option<&BodyCandidate>) -> Vec<LearnCandi
             .view()
             .unit(body.id)
             .map(|unit| unit.abilities.as_slice())
-            .or_else(|| {
-                context
-                    .player()
-                    .kit
-                    .as_ref()
-                    .map(|kit| kit.abilities.as_slice())
-            });
+            .or_else(|| context.player().kit().map(|kit| kit.abilities.as_slice()));
         for ability in &body.abilities {
             let choice = LearnChoice::Ability(ability.slot);
             let learnable =
-                projected.and_then(|slots| slots[usize::from(ability.slot.index())].learnable);
+                projected.and_then(|slots| slots[usize::from(ability.slot.index())].learnable());
             let mut legality = check(choice);
             // Normal play admits a no-op Learn, while Ability Draft refuses an unavailable
             // rank. The mode is absent from MatchInfo, so a closed rank cannot prove admission.

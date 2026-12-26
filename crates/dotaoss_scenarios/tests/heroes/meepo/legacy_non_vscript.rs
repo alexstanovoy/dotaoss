@@ -61,12 +61,12 @@ fn meepo_legacy_kit_slots_learn_levels_and_draft_pool() {
     );
     let (mut s, [meepo, _]) = meepo_passive(400, 2, &[], 0);
     assert_eq!(
-        s.view(meepo).ability(Ab::DIVIDED_WE_STAND).learnable,
+        s.view(meepo).ability(Ab::DIVIDED_WE_STAND).learnable(),
         Some(false)
     );
     s.hero(meepo).level(3);
     assert_eq!(
-        s.view(meepo).ability(Ab::DIVIDED_WE_STAND).learnable,
+        s.view(meepo).ability(Ab::DIVIDED_WE_STAND).learnable(),
         Some(true)
     );
     assert_eq!(
@@ -350,7 +350,7 @@ fn meepo_legacy_cross_hero_clone_deaths_and_urn_vessel() {
     s.hero(duelist)
         .cast_on(Ab::DUEL, clone)
         .until_effect(clone, Ef::DUEL);
-    let (xp_lion0, xp_axe0) = (s.player(lion).xp, s.player(beside_main).xp);
+    let (xp_lion0, xp_axe0) = (s.player(lion).xp(), s.player(beside_main).xp());
     s.kill_credited(pudge, clone);
     s.wait_death(meepo);
     assert_eq!(
@@ -363,7 +363,7 @@ fn meepo_legacy_cross_hero_clone_deaths_and_urn_vessel() {
         (Some(1), Some(1), 1)
     );
     s.expect_effect(duelist, Ef::DUEL_DAMAGE_BOOST);
-    assert!(s.player(lion).xp > xp_lion0 && s.player(beside_main).xp == xp_axe0);
+    assert!(s.player(lion).xp() > xp_lion0 && s.player(beside_main).xp() == xp_axe0);
 
     // Brain Drain + Bane Ichor + Culling Blade vs Aegis + Urn/Vessel
     let (mut s, [meepo, silencer]) = TestServer::arena([

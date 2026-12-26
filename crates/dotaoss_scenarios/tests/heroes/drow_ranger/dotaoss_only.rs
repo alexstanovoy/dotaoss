@@ -100,17 +100,17 @@ fn frost_arrows_and_gust_told_reaches_include_range_bonuses() {
     .passive()
     .with_spectator()
     .build();
-    assert_eq!(s.view(drow).ability(Ab::FROST_ARROWS).range, Some(625));
-    assert_eq!(s.view(drow).ability(Ab::GUST).range, Some(900));
+    assert_eq!(s.view(drow).ability(Ab::FROST_ARROWS).range(), Some(625));
+    assert_eq!(s.view(drow).ability(Ab::GUST).range(), Some(900));
 
     s.hero(drow).talent("special_bonus_attack_range_75");
     s.advance(100.ms());
-    assert_eq!(s.view(drow).ability(Ab::FROST_ARROWS).range, Some(700));
+    assert_eq!(s.view(drow).ability(Ab::FROST_ARROWS).range(), Some(700));
 
     s.hero(drow)
         .item("item_dragon_lance")
         .item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(drow).ability(Ab::FROST_ARROWS).range, Some(830));
-    assert_eq!(s.view(drow).ability(Ab::GUST).range, Some(1100));
+    assert_eq!(s.view(drow).ability(Ab::FROST_ARROWS).range(), Some(830));
+    assert_eq!(s.view(drow).ability(Ab::GUST).range(), Some(1100));
 }

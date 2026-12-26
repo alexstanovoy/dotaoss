@@ -76,7 +76,11 @@ fn write_unit_summary(out: &mut String, label: &str, unit: &UnitView) {
     writeln!(
         out,
         "    statuses={statuses:?} phase={:?} cast={:?} channel={:?} active_item={:?} queue={:?}",
-        unit.action_phase, unit.cast, unit.channel, unit.active_item, unit.queue,
+        unit.action_phase(),
+        unit.cast(),
+        unit.channel(),
+        unit.active_item(),
+        unit.queue(),
     )
     .expect("write to String");
     if !unit.effects.is_empty() {

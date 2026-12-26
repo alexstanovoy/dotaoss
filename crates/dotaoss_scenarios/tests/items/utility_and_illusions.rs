@@ -563,12 +563,12 @@ fn stonefeather_satchel_toggles_cleanly_on_six_second_cooldown() {
     ])
     .seed(501)
     .build();
-    let before = s.view(hero).neutral.unwrap().active;
+    let before = s.view(hero).neutral.unwrap().active();
     s.hero(hero).use_slot_on(ItemSlot::NEUTRAL, Target::None);
-    assert_eq!(s.view(hero).neutral.unwrap().active, !before);
+    assert_eq!(s.view(hero).neutral.unwrap().active(), !before);
     s.advance(6.2.s());
     s.hero(hero).use_slot_on(ItemSlot::NEUTRAL, Target::None);
-    assert_eq!(s.view(hero).neutral.unwrap().active, before);
+    assert_eq!(s.view(hero).neutral.unwrap().active(), before);
 }
 
 // =============================================================================

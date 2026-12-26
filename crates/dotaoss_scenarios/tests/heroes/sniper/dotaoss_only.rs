@@ -24,7 +24,7 @@ fn assassinates_mark_tells_its_four_seconds() {
 #[ignore = "pv3 RED: a cast range bonus is missing from the told reach: live 800 with an Aether Lens, dotaoss 600"]
 fn concussive_grenade_reach_includes_an_aether_lens() {
     let (mut s, [sniper]) = arena_of([me().level(12).shard()]);
-    let reach = |s: &TestServer| s.view(sniper).ability(Ab::CONCUSSIVE_GRENADE).range;
+    let reach = |s: &TestServer| s.view(sniper).ability(Ab::CONCUSSIVE_GRENADE).range();
     assert_eq!(reach(&s), Some(600));
     s.hero(sniper).item("item_aether_lens");
     s.advance(100.ms());

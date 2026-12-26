@@ -204,13 +204,13 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
     if let Some(life) = lives.find(|worn| worn.id == EffectId::TIMED_LIFE) {
         life.inflictor = life.inflictor.or(unit.summoned_by);
     }
-    let mut held = unit.abilities.iter().chain(&unit.hidden_abilities);
+    let mut held = unit.abilities.iter().chain(unit.hidden_abilities());
     if unit.owner.is_some()
-        && unit.hidden_abilities.len() < MAX_HIDDEN_ABILITIES
+        && unit.hidden_abilities().len() < MAX_HIDDEN_ABILITIES
         && body.walks_through_gates()
         && held.all(|ability| ability.id != AbilityId::TWIN_GATE_WARP)
     {
-        unit.hidden_abilities
+        unit.hidden_abilities_mut()
             .push(held_for_good(AbilityId::TWIN_GATE_WARP, false));
     }
     if unit.summoned_by == by(AbilityId::SUMMON_FAMILIARS) {
@@ -252,7 +252,7 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
     unit.collision = Fixed::from_int(def.collision);
     unit.bound = Fixed::from_int(def.bound);
     if unit.kind != UnitKind::Hero {
-        unit.true_sight_radius = Some(Fixed::from_int(def.true_sight));
+        unit.set_true_sight_radius(Some(Fixed::from_int(def.true_sight)));
         unit.hit_health = def.hit_count.map(|_| Fixed::from_int(unit.hp));
         if def.move_speed == 0 {
             unit.move_speed = Fixed::ZERO;
@@ -379,7 +379,7 @@ mod tests {
             let mut unit = networked(kind);
             unit.owner = owner;
             settle(&mut unit, body(key, kind, Team::Radiant));
-            let held: Vec<_> = unit.hidden_abilities.iter().map(|held| held.id).collect();
+            let held: Vec<_> = unit.hidden_abilities().iter().map(|held| held.id).collect();
             held == [AbilityId::TWIN_GATE_WARP]
         };
         let owner = Some(SlotId::of::<0>());
@@ -446,10 +446,11 @@ mod tests {
             let mut spiderling = networked(UnitKind::Summon);
             spiderling.owner = Some(SlotId::of::<0>());
             let other = |id| held_for_good(AbilityId(id), false);
-            spiderling.hidden_abilities = (9_000..).take(others).map(other).collect();
+            spiderling.set_hidden_abilities((9_000..).take(others).map(other).collect());
             let key = "npc_dota_broodmother_spiderling";
             settle(&mut spiderling, body(key, UnitKind::Summon, Team::Radiant));
-            let hidden = read_back(spiderling).hidden_abilities;
+            let body_view = read_back(spiderling);
+            let hidden = body_view.hidden_abilities();
             let warps = hidden
                 .iter()
                 .any(|held| held.id == AbilityId::TWIN_GATE_WARP);

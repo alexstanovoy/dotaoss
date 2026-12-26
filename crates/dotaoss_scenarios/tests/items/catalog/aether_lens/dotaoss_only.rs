@@ -19,8 +19,8 @@ fn told_reach(lens: bool) -> (i32, Option<i32>) {
     let view = s.view(lion);
     let hex = view.as_view().abilities.iter().find(|a| a.id == Ab::HEX);
     (
-        view.item("item_force_staff").range,
-        hex.expect("Hex is on the bar").range,
+        view.item("item_force_staff").range(),
+        hex.expect("Hex is on the bar").range(),
     )
 }
 

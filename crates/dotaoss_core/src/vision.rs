@@ -745,7 +745,7 @@ impl Sight {
                 .take(dotaoss_proto::limits::MAX_VIEW_UNITS)
             {
                 if unit.team == team
-                    && let Some(radius) = unit.true_sight_radius
+                    && let Some(radius) = unit.true_sight_radius()
                     && radius > Fixed::ZERO
                 {
                     side_true.push(TrueSightViewer {
@@ -1501,7 +1501,7 @@ fn unit_viewers<'a>(
                 || unit.kind == UnitKind::Courier;
             let own = if serves_team(unit.team, team, all_vision) {
                 let rad = crate::pit_vision(
-                    unit.vision_radius.unwrap_or(Fixed::ZERO),
+                    unit.vision_radius().unwrap_or(Fixed::ZERO),
                     pit_blind,
                     unit.pos,
                     map.boss_zones,
@@ -1876,7 +1876,7 @@ mod tests {
         let nearby = Vec2::from_ints(spot.x.to_int() + 180, spot.y.to_int() + 180);
         let outside_true_sight = Vec2::from_ints(spot.x.to_int() + 450, spot.y.to_int() + 450);
         let mut rad = unit_at(1, Team::Radiant, spot, 1000);
-        rad.true_sight_radius = Some(Fixed::from_int(300));
+        rad.set_true_sight_radius(Some(Fixed::from_int(300)));
         let view = WorldView {
             tick: Tick::new(5),
             units: vec![rad],

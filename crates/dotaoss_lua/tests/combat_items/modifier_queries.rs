@@ -28,10 +28,10 @@ fn reported_modifiers_supply_names_indices_stacks_remaining_time_and_conditions(
             .find(|unit| unit.id == own)
             .expect("hero");
         unit.statuses.bits |= StatusFlags::STUNNED | StatusFlags::INVISIBLE | StatusFlags::CASTING;
-        unit.cast = Some(CastView {
+        unit.set_cast(Some(CastView {
             ability: Some(AbilityId::RAZE_NEAR),
             goes_off_in: dotaoss_proto::Ticks::new(3),
-        });
+        }));
         unit.effects = vec![
             EffectView {
                 effective_controls: 0,

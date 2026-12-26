@@ -64,7 +64,7 @@ fn magic_wand_shop_cost_460_disassemble_preserves_charges_and_sellback() {
         if let Some(st) = s
             .view(hero)
             .item_in(dotaoss_proto::ItemSlot::new(slot_idx).expect("slot"))
-            && st.locked == Some(true)
+            && st.locked() == Some(true)
         {
             s.hero(hero).order(Order::SetCombineLock {
                 slot: dotaoss_proto::ItemSlot::new(slot_idx).expect("slot"),

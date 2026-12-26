@@ -23,7 +23,7 @@ fn succubus_is_not_told_as_a_hidden_slot() {
         .as_view()
         .abilities
         .iter()
-        .filter(|a| a.visible)
+        .filter(|a| a.visible())
         .map(|a| a.id)
         .collect();
     assert_eq!(

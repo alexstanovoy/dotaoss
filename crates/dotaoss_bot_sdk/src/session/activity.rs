@@ -97,7 +97,7 @@ impl ActivityClock {
         let unit = &track.unit;
         let tick = track.last_seen_tick;
         let phase = Some(
-            unit.action_phase
+            unit.action_phase()
                 .map(|phase| ObservedPhase {
                     phase: phase.phase,
                     elapsed: phase.elapsed.count() / dotaoss_core::BEATS_PER_TICK,
@@ -144,9 +144,9 @@ impl ActivityClock {
             // Recovery carries no current ability observation. Never reuse an
             // earlier spell for a new item recovery that arrives without an idle frame.
             let ability = unit
-                .cast
+                .cast()
                 .and_then(|cast| cast.ability)
-                .or_else(|| unit.channel.map(|channel| channel.ability));
+                .or_else(|| unit.channel().map(|channel| channel.ability));
             {
                 self.point = ability
                     .and_then(dotaoss_core::ability_def)

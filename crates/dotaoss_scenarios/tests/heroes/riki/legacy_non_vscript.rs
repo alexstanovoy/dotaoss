@@ -84,7 +84,7 @@ fn riki_legacy_edda_ground_zone_fog_assist_xp_and_procs() {
         });
         assert!(!s.can_see(foe, riki));
 
-        let xp0 = s.full_view().seat_player(riki).unwrap().xp;
+        let xp0 = s.full_view().seat_player(riki).unwrap().xp();
         let m_hit = s.checkpoint();
         let _ = s.hero(riki).attack(foe);
         s.wait_until(2.s(), "Riki hits foe for assist credit", |s| {
@@ -94,7 +94,7 @@ fn riki_legacy_edda_ground_zone_fog_assist_xp_and_procs() {
         s.hero(foe).damage(350, DamageKind::Pure);
         s.hero(ally).use_item_on(ItemId::DAGON, foe).until_cast();
         s.wait_until(1.s(), "ally kills foe", |s| !s.is_alive(foe));
-        assert_eq!(s.full_view().seat_player(riki).unwrap().xp - xp0, 50);
+        assert_eq!(s.full_view().seat_player(riki).unwrap().xp() - xp0, 50);
     }
 
     // 4. L15 Tricks talent scales ONLY base white damage, excluding Rapier bonus damage.

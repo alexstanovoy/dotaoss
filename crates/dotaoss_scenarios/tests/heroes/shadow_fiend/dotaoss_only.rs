@@ -37,5 +37,5 @@ fn shadow_fiend_presence_told_reach_is_1200() {
     ])
     .passive()
     .build();
-    assert_eq!(s.view(sf).ability(Ab::PRESENCE).range, Some(1200));
+    assert_eq!(s.view(sf).ability(Ab::PRESENCE).range(), Some(1200));
 }

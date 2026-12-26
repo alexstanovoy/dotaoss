@@ -250,9 +250,12 @@ fn order_legality_handles_oversized_and_extreme_public_views_without_panicking()
         .find(|unit| unit.id == hero)
         .expect("unit");
     unit.mana = i32::MIN;
-    unit.abilities[0].mana_cost = Some(i32::MAX);
+    unit.abilities[0].set_mana_cost(Some(i32::MAX));
     assert!(ability_readiness(unit, &unit.abilities[0]).is_illegal());
-    unit.items[0].as_mut().expect("item").mana_cost = i32::MIN;
+    unit.items[0]
+        .as_mut()
+        .expect("item")
+        .set_mana_cost(i32::MIN);
     assert!(
         !item_readiness(
             unit,
@@ -313,7 +316,7 @@ fn order_legality_keeps_fractional_and_exact_one_mana_admission_distinct_from_th
             .find(|unit| Some(unit.id) == view.players[0].unit)
             .expect("hero");
         assert_eq!(unit.mana, 1);
-        assert_eq!(unit.items[5].as_ref().expect("scroll").mana_cost, 1);
+        assert_eq!(unit.items[5].as_ref().expect("scroll").mana_cost(), 1);
     }
     let view = snapshot(&mut exact);
     let fountain = view
@@ -526,10 +529,10 @@ fn a_use_waiting_behind_an_identical_items_cast_point_is_not_reserved_off_cooldo
     let view = snapshot(&mut local);
     let body = hero_view(&view);
     ledger.observe(Some(&body), None);
-    assert!(body.cast.is_some(), "the throw stands in its cast point");
+    assert!(body.cast().is_some(), "the throw stands in its cast point");
     let other = body.items[0].as_ref().expect("the other grenade");
     assert_eq!(
-        other.cooldown_left,
+        other.cooldown_left(),
         dotaoss_proto::Ticks::ZERO,
         "the other stack shows no cooldown yet"
     );

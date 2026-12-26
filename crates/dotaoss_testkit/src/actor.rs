@@ -1063,10 +1063,10 @@ impl<'a> OrderReceipt<'a> {
                 );
             };
             let idle = u
-                .action_phase
+                .action_phase()
                 .is_none_or(|p| p.phase == UnitActionPhase::IdleMove);
             let arrived = u.pos.within(dest, Fixed::from_int(24));
-            if arrived && u.queue.is_empty() && idle {
+            if arrived && u.queue().is_empty() && idle {
                 return true;
             }
             let blocked = u.statuses.bits & (StatusFlags::STUNNED | StatusFlags::ROOTED) != 0;
@@ -1076,7 +1076,7 @@ impl<'a> OrderReceipt<'a> {
                 0
             };
             (prev_pos, prev_facing) = (u.pos, u.facing);
-            if step >= 2 && stationary >= stall_steps && u.queue.is_empty() && !arrived {
+            if step >= 2 && stationary >= stall_steps && u.queue().is_empty() && !arrived {
                 r.fail(
                     seat_idx,
                     uid,
@@ -1121,9 +1121,9 @@ impl<'a> OrderReceipt<'a> {
                         &format!("actor disappeared during {:?}", r.kind),
                     );
                 };
-                let busy = matches!(r.kind, PendingKind::Cast(_)) && u.cast.is_some()
-                    || matches!(r.kind, PendingKind::UseItem(_)) && u.active_item.is_some();
-                r.committed(r.kind) && !busy && u.channel.is_none() && u.queue.is_empty()
+                let busy = matches!(r.kind, PendingKind::Cast(_)) && u.cast().is_some()
+                    || matches!(r.kind, PendingKind::UseItem(_)) && u.active_item().is_some();
+                r.committed(r.kind) && !busy && u.channel().is_none() && u.queue().is_empty()
             }
             PendingKind::Attack => r.attack_landed(),
         })

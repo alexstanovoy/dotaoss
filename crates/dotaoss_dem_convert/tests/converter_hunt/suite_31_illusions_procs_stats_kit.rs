@@ -211,7 +211,7 @@ fn visage_alt_cast_summon_familiars_projects_familiar_recall_cooldown() {
             .units
             .iter()
             .any(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepHero && u.hp > 0);
-        (summon_view.on, summon_view.cooldown_left, fam_alive)
+        (summon_view.on, summon_view.cooldown_left(), fam_alive)
     };
 
     let (off_on, off_cd, off_fam) = run(false);

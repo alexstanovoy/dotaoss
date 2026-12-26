@@ -21,9 +21,9 @@ fn dark_ascension_forces_night_vision_through_death_until_reset_hero() {
     .build();
 
     assert!(!s.is_night());
-    assert_eq!(s.view(ns).vision_radius, Some(Fixed::from_int(800)));
+    assert_eq!(s.view(ns).vision_radius(), Some(Fixed::from_int(800)));
     s.time_of_day(true);
-    assert_eq!(s.view(ns).vision_radius, Some(Fixed::from_int(1800)));
+    assert_eq!(s.view(ns).vision_radius(), Some(Fixed::from_int(1800)));
 
     // Dark Ascension forces night from Day, night survives death, and reset_hero clears night.
     s.time_of_day(false);

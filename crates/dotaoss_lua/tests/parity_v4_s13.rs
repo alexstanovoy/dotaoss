@@ -73,7 +73,7 @@ fn s13_33_lua_has_invisibility_respects_check_cooldown_argument() {
     );
     support::advance_sessions(&mut local, &mut sessions, 25);
     let ult_cd = sessions[0].own_hero().expect("Mirana").abilities[usize::from(ult_slot.index())]
-        .cooldown_left;
+        .cooldown_left();
     assert!(
         !ult_cd.is_zero(),
         "setup: Moonlight Shadow must be on cooldown after casting (got cooldown_left={ult_cd:?})"

@@ -29,7 +29,7 @@ fn storm_can_attack_mid_zip() {
         "Storm swings mid-zip",
         |s| {
             matches!(
-                s.view(hero).action_phase.map(|p| p.phase),
+                s.view(hero).action_phase().map(|p| p.phase),
                 Some(UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing)
             )
         },
@@ -63,7 +63,7 @@ fn ball_lightning_rejects_an_invulnerable_unit_target() {
 fn dotaoss_bug_galvanized_level_milestones_grant_only_temporary_regen() {
     let (mut s, [hero, _]) = duel(me(), pudge_at(1500));
     for level in [3, 6, 9] {
-        let needed = rules::XP_THRESHOLDS[level - 1] - s.player(hero).xp;
+        let needed = rules::XP_THRESHOLDS[level - 1] - s.player(hero).xp();
         s.hero(hero).experience(needed as u32);
         let v = s.view(hero);
         assert_eq!(usize::from(v.level), level);

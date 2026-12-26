@@ -51,14 +51,14 @@ fn passive_gold_and_xp_start_after_horn_continue_while_dead_and_pay_reliable_gol
         .build();
     assert_eq!((s.player(r).gold(), s.player(d).gold()), (600, 600));
     s.advance(1.s());
-    assert_eq!((s.player(r).gold(), s.player(r).xp), (600, 0));
+    assert_eq!((s.player(r).gold(), s.player(r).xp()), (600, 0));
 
     s.start_game();
     s.hero(d).destroy(r);
     assert!(!s.is_alive(r));
-    let (g_dead, xp_dead) = (s.player(r).gold(), s.player(r).xp);
+    let (g_dead, xp_dead) = (s.player(r).gold(), s.player(r).xp());
     s.advance(6.s());
-    assert!(s.player(r).gold() >= g_dead + 8 && s.player(r).xp >= xp_dead + 4);
+    assert!(s.player(r).gold() >= g_dead + 8 && s.player(r).xp() >= xp_dead + 4);
     assert_eq!(passive_gold_by(120 * rules::TICKS_PER_SECOND), 180);
     assert_eq!(passive_gold_by(240 * rules::TICKS_PER_SECOND), 360);
 

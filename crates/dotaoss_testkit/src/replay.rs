@@ -40,11 +40,11 @@ pub fn without_handles(view: &WorldView) -> WorldView {
     let mut norm = view.clone();
     zero_and_sort(&mut norm.units, |u| {
         u.id = NAMELESS;
-        u.control_host = u.control_host.map(|_| NAMELESS);
+        u.set_control_host(u.control_host().map(|_| NAMELESS));
         for e in &mut u.effects {
             e.caster = e.caster.map(|_| NAMELESS);
         }
-        for o in &mut u.queue {
+        for o in u.queue_mut() {
             o.visit_ids(&mut |id| *id = NAMELESS);
         }
     });

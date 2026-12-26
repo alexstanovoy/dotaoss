@@ -15,7 +15,7 @@ fn return_takes_the_slot_of_x_marks_the_spot() {
     .build();
     let bar = |s: &TestServer| -> Vec<Ab> {
         let hero = s.view(kunkka);
-        let shown = hero.abilities.iter().filter(|a| a.visible);
+        let shown = hero.abilities.iter().filter(|a| a.visible());
         shown.map(|a| a.id).collect()
     };
     let around = |third| {
@@ -44,7 +44,7 @@ fn x_marks_the_spot_reach_grows_with_its_rank() {
     for _ in 0..4 {
         s.hero(kunkka).learn(Ab::X_MARKS_THE_SPOT, 1);
         s.advance(100.ms());
-        told.push(s.view(kunkka).ability(Ab::X_MARKS_THE_SPOT).range);
+        told.push(s.view(kunkka).ability(Ab::X_MARKS_THE_SPOT).range());
     }
     assert_eq!(told[0], Some(675), "rank 1 is told right");
     assert_eq!(told, [675, 750, 875, 1000].map(Some));

@@ -264,7 +264,7 @@ fn an_ability_action_remains_current_during_cast_and_finishes_when_it_ends() {
         let turn = lua.think(&sessions[0]).unwrap();
         support::assert_ran_clean(&turn);
         step(&mut local, &mut sessions, &turn.bots[0].orders);
-        casting |= sessions[0].own_hero().unwrap().cast.is_some();
+        casting |= sessions[0].own_hero().unwrap().cast().is_some();
         cast |= sessions[0]
             .recent_events()
             .iter()
@@ -706,7 +706,7 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
         assert!(
             !sessions[0].own_hero().unwrap().items[0]
                 .unwrap()
-                .cooldown_left
+                .cooldown_left()
                 .is_zero()
         );
     }
@@ -739,7 +739,7 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
         assert!(
             !sessions[0].own_hero().unwrap().items[0]
                 .unwrap()
-                .mute_left
+                .mute_left()
                 .is_zero()
         );
     }
@@ -1375,7 +1375,7 @@ fn item_controller_an_unrelated_spell_ending_does_not_fail_a_pending_item_reques
         })],
     );
     assert!(
-        sessions[0].own_hero().unwrap().cast.is_some(),
+        sessions[0].own_hero().unwrap().cast().is_some(),
         "a real earlier spell is still winding up"
     );
     let mut lua=host(b"local done=false function Think() if not done then local bot=GetBot();bot:Action_UseAbility(bot:GetItemInSlot(0));bot:ActionQueue_MoveToLocation(bot:GetLocation()+Vector(256,0,0));done=true end end");
@@ -1395,7 +1395,7 @@ fn item_controller_an_unrelated_spell_ending_does_not_fail_a_pending_item_reques
             "an unrelated cast ending is not a failed item request"
         );
     }
-    assert!(sessions[0].own_hero().unwrap().cast.is_none());
+    assert!(sessions[0].own_hero().unwrap().cast().is_none());
 }
 
 /// Gives seat 0 a Town Portal Scroll and a Lua controller that reads it to its own tier-1 mid tower, then plays `ticks`
@@ -1706,7 +1706,7 @@ fn a_move_given_during_a_spell_channel_still_breaks_it_off() {
     let mut channelling = false;
     for _ in 0..120 {
         step(&mut local, &mut sessions, &[]);
-        if sessions[0].own_hero().unwrap().channel.is_some() {
+        if sessions[0].own_hero().unwrap().channel().is_some() {
             channelling = true;
             break;
         }
@@ -1739,7 +1739,7 @@ fn a_move_given_during_a_spell_channel_still_breaks_it_off() {
         step(&mut local, &mut sessions, &turn.bots[0].orders);
     }
     assert!(
-        sessions[0].own_hero().unwrap().channel.is_none(),
+        sessions[0].own_hero().unwrap().channel().is_none(),
         "the move broke the spell channel off"
     );
 }

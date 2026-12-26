@@ -89,10 +89,10 @@ fn rupture_told_reach_includes_its_talent() {
     .passive()
     .with_spectator()
     .build();
-    assert_eq!(s.view(hero).ability(Ab::RUPTURE).range, Some(800));
+    assert_eq!(s.view(hero).ability(Ab::RUPTURE).range(), Some(800));
     s.hero(hero).talent("special_bonus_unique_bloodseeker_3");
     s.advance(100.ms());
-    assert_eq!(s.view(hero).ability(Ab::RUPTURE).range, Some(1200));
+    assert_eq!(s.view(hero).ability(Ab::RUPTURE).range(), Some(1200));
 }
 
 #[test]
@@ -131,8 +131,8 @@ fn blood_rite_told_reach_includes_aether_lens() {
     .with_spectator()
     .build();
     // Control: bare cast range is 1500 in both engines.
-    assert_eq!(s.view(hero).ability(Ab::BLOOD_RITE).range, Some(1500));
+    assert_eq!(s.view(hero).ability(Ab::BLOOD_RITE).range(), Some(1500));
     s.hero(hero).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(hero).ability(Ab::BLOOD_RITE).range, Some(1700));
+    assert_eq!(s.view(hero).ability(Ab::BLOOD_RITE).range(), Some(1700));
 }

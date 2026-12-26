@@ -12,7 +12,7 @@ fn concoction_throw_takes_the_brews_slot_on_the_bar() {
     .build();
     let bar = |s: &TestServer| -> Vec<Ab> {
         let hero = s.view(alch);
-        let shown = hero.abilities.iter().filter(|a| a.visible);
+        let shown = hero.abilities.iter().filter(|a| a.visible());
         shown.map(|a| a.id).collect()
     };
     let [spray, weaponry, rage] = [Ab::ACID_SPRAY, Ab::CORROSIVE_WEAPONRY, Ab::CHEMICAL_RAGE];
@@ -48,10 +48,10 @@ fn acid_spray_reach_includes_an_aether_lens() {
         .level(10)
         .learn(Ab::ACID_SPRAY, 1)])
     .build();
-    assert_eq!(s.view(alch).ability(Ab::ACID_SPRAY).range, Some(900));
+    assert_eq!(s.view(alch).ability(Ab::ACID_SPRAY).range(), Some(900));
     s.hero(alch).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(alch).ability(Ab::ACID_SPRAY).range, Some(1100));
+    assert_eq!(s.view(alch).ability(Ab::ACID_SPRAY).range(), Some(1100));
 }
 
 /// Live Dota 7.42a (`build 7029`): gifting Aghanim's Scepter places

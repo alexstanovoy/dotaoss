@@ -105,12 +105,12 @@ fn primal_split_cancel_is_hidden_on_brewlings_without_scepter() {
     assert!(
         u.abilities
             .iter()
-            .any(|a| a.id == Ab::HURL_BOULDER && a.visible)
+            .any(|a| a.id == Ab::HURL_BOULDER && a.visible())
     );
     assert!(
         !u.abilities
             .iter()
-            .any(|a| a.id == Ab::PRIMAL_SPLIT_CANCEL && a.visible),
+            .any(|a| a.id == Ab::PRIMAL_SPLIT_CANCEL && a.visible()),
         "PRIMAL_SPLIT_CANCEL should be hidden without Scepter"
     );
 }

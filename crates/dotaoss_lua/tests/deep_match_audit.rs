@@ -1539,7 +1539,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
             let u = p.unit.and_then(|id| view.units.iter().find(|u| u.id == id));
             let items: Vec<&str> = u
                 .map(|u| u.items.as_slice())
-                .or_else(|| p.kit.as_ref().map(|k| k.items.as_slice()))
+                .or_else(|| p.kit().map(|k| k.items.as_slice()))
                 .map(|slice| {
                     slice
                         .iter()
@@ -1551,8 +1551,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                 })
                 .unwrap_or_default();
             let stash: Vec<&str> = p
-                .stash
-                .as_deref()
+                .stash()
                 .unwrap_or(&[])
                 .iter()
                 .flatten()
@@ -1562,7 +1561,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                 .collect();
             let ab_lvls: u32 = u
                 .map(|u| u.abilities.as_slice())
-                .or_else(|| p.kit.as_ref().map(|k| k.abilities.as_slice()))
+                .or_else(|| p.kit().map(|k| k.abilities.as_slice()))
                 .map(|slice| slice.iter().filter_map(|a| a.level).map(u32::from).sum())
                 .unwrap_or(0);
             let talents_learned: u32 = view
@@ -1570,8 +1569,8 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                 .iter()
                 .find(|t| t.slot == SlotId::new(seat as u8).expect("slot"))
                 .map_or(0, |t| t.learned.bits.count_ones());
-            let scep = p.scepter_active.unwrap_or(false);
-            let shard = p.upgrades.is_some_and(|u| u.shard);
+            let scep = p.scepter_active().unwrap_or(false);
+            let shard = p.upgrades().is_some_and(|u| u.shard);
             let neut = sessions[seat]
                 .neutral_item_view(SlotId::new(seat as u8).expect("slot"))
                 .and_then(|it| dotaoss_core::item_def(it.id))
@@ -1586,7 +1585,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                 ss.hero_damage,
                 ss.structure_damage,
                 ss.current_net_worth,
-                p.gold.unwrap_or(0),
+                p.gold().unwrap_or(0),
                 stuck_windows[seat],
                 scep,
                 shard,

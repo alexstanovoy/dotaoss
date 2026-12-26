@@ -624,7 +624,7 @@ fn an_attack_order_destroys_a_rune_for_neither_a_last_hit_nor_a_deny() {
         }
     )));
     s.expect_no_effect(rad, EffectId::RUNE_HASTE);
-    let cs = s.player(rad).creep_score.unwrap();
+    let cs = s.player(rad).creep_score().unwrap();
     assert_eq!((cs.last_hits, cs.denies), (0, 0));
 }
 
@@ -701,9 +701,9 @@ fn a_bounty_rune_pays_every_hero_of_the_side_that_takes_it_and_nobody_else() {
         s.player(d0).gold(),
     ];
     let nw0 = [
-        s.player(r0).current_net_worth.unwrap(),
-        s.player(r1).current_net_worth.unwrap(),
-        s.player(d0).current_net_worth.unwrap(),
+        s.player(r0).current_net_worth().unwrap(),
+        s.player(r1).current_net_worth().unwrap(),
+        s.player(d0).current_net_worth().unwrap(),
     ];
     let unrel0 = [
         s.player(r0).unreliable_gold(),
@@ -743,8 +743,8 @@ fn a_bounty_rune_pays_every_hero_of_the_side_that_takes_it_and_nobody_else() {
         unrel0
     );
     assert_eq!(
-        (s.player(r0).current_net_worth.unwrap() - nw0[0])
-            - (s.player(d0).current_net_worth.unwrap() - nw0[2]),
+        (s.player(r0).current_net_worth().unwrap() - nw0[0])
+            - (s.player(d0).current_net_worth().unwrap() - nw0[2]),
         52
     );
 }
@@ -817,13 +817,17 @@ fn an_arcane_rune_cuts_cooldowns_a_quarter_and_mana_costs_thirty_percent() {
     let (mut s, [rad, _]) = rune_duel();
     let spot = spots()[RIVER_TOP];
     s.hero(rad).at(spot).level(1).learn(AbilityId::RAZE_NEAR, 1);
-    let base_cost = s.view(rad).ability(AbilityId::RAZE_NEAR).mana_cost.unwrap();
+    let base_cost = s
+        .view(rad)
+        .ability(AbilityId::RAZE_NEAR)
+        .mana_cost()
+        .unwrap();
     assert_eq!(base_cost, 75);
 
     take_spawned_rune(&mut s, rad, RuneKind::Arcane, spot);
     s.wait_for_effect(rad, EffectId::RUNE_ARCANE, 1.s());
     assert_eq!(
-        s.view(rad).ability(AbilityId::RAZE_NEAR).mana_cost,
+        s.view(rad).ability(AbilityId::RAZE_NEAR).mana_cost(),
         Some(52)
     );
 
@@ -837,7 +841,7 @@ fn an_arcane_rune_cuts_cooldowns_a_quarter_and_mana_costs_thirty_percent() {
 
     s.wait_for_effect_end(rad, EffectId::RUNE_ARCANE, 45.s());
     assert_eq!(
-        s.view(rad).ability(AbilityId::RAZE_NEAR).mana_cost,
+        s.view(rad).ability(AbilityId::RAZE_NEAR).mana_cost(),
         Some(base_cost)
     );
 }
@@ -1826,10 +1830,10 @@ fn arcane_rune_cast_rates_visible_to_allies_and_spectator_only() {
     .build();
     s.grant_rune(r, RuneKind::Arcane);
     s.wait_effect(r, Ef::RUNE_ARCANE);
-    assert_eq!(s.view(r).cast_rates, Some((7_500, 7_000)));
+    assert_eq!(s.view(r).cast_rates(), Some((7_500, 7_000)));
     assert_eq!(
-        s.full_view().seat_hero(r).unwrap().cast_rates,
+        s.full_view().seat_hero(r).unwrap().cast_rates(),
         Some((7_500, 7_000))
     );
-    assert_eq!(s.seen_hero(d, r).cast_rates, None);
+    assert_eq!(s.seen_hero(d, r).cast_rates(), None);
 }

@@ -62,7 +62,7 @@ fn phantom_assassin_ability_bar_order_and_fan_of_knives_visibility() {
         s.view(pa)
             .abilities
             .iter()
-            .filter(|a| a.visible)
+            .filter(|a| a.visible())
             .map(|a| a.id)
             .collect()
     };

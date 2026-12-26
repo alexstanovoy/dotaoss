@@ -434,7 +434,7 @@ fn has_attribute_bonus(state: &State, unit: EntityId) -> bool {
 fn hidden_entry(state: &State, owner: EntityId, id: AbilityId) -> Option<&AbilityView> {
     state
         .unit(owner)?
-        .hidden_abilities
+        .hidden_abilities()
         .iter()
         .find(|held| held.id == id)
 }
@@ -470,7 +470,7 @@ fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
         mana_cost: dotaoss_core::ability_mana_cost(id, level),
         // Passive innates have no running cooldown. Active ones need a received entry.
         cooldown_left: hidden_entry(state, owner, id)
-            .map(|held| held.cooldown_left.count())
+            .map(|held| held.cooldown_left().count())
             .or(definition.passive.then_some(0)),
         hidden: flagged_hidden(definition),
         ..View::inactive(definition.dota_key(), level)
@@ -530,12 +530,12 @@ fn ability_view(
                 Some(ability.max_level),
             )
         } else {
-            alive && ability.learnable == Some(true)
+            alive && ability.learnable() == Some(true)
         };
         return Some(View {
             key: definition.dota_key(),
             level,
-            range: ability.range.unwrap_or(0),
+            range: ability.range().unwrap_or(0),
             castable: observed.then(|| {
                 alive
                     && unit.is_some_and(|unit| {
@@ -543,11 +543,11 @@ fn ability_view(
                     })
             }),
             learnable,
-            mana_cost: ability.mana_cost.unwrap_or(0),
-            cooldown_left: observed.then_some(ability.cooldown_left.count()),
-            charges: ability.charges,
-            charge_restore_left: ability.charge_restore_left.count(),
-            hidden: !ability.visible,
+            mana_cost: ability.mana_cost().unwrap_or(0),
+            cooldown_left: observed.then_some(ability.cooldown_left().count()),
+            charges: ability.charges(),
+            charge_restore_left: ability.charge_restore_left().count(),
+            hidden: !ability.visible(),
         });
     }
     if !hero_owns_ability(state, owner, id) {
@@ -567,7 +567,7 @@ fn ability_view(
     });
     let swapped_out = book.iter().any(|entry| {
         entry.id != id
-            && entry.visible
+            && entry.visible()
             && (dotaoss_core::learn_group(entry.id) == id
                 || dotaoss_core::replacement_action(id) == Some(entry.id))
     });
@@ -584,9 +584,9 @@ fn ability_view(
         mana_cost,
         castable: observed.then_some(false),
         learnable,
-        cooldown_left: observed.then(|| held.map_or(0, |held| held.cooldown_left.count())),
-        charges: held.map_or(0, |held| held.charges),
-        charge_restore_left: held.map_or(0, |held| held.charge_restore_left.count()),
+        cooldown_left: observed.then(|| held.map_or(0, |held| held.cooldown_left().count())),
+        charges: held.map_or(0, |held| held.charges()),
+        charge_restore_left: held.map_or(0, |held| held.charge_restore_left().count()),
         hidden: script_hidden || swapped_out || grant_missing(state, owner, definition),
         ..View::inactive(definition.dota_key(), level)
     })
@@ -606,7 +606,7 @@ fn item_view(
     Some(View {
         key: dotaoss_core::item_def(id)?.key,
         level: item.level,
-        range: item.range,
+        range: item.range(),
         castable: observed.then(|| {
             alive
                 && ItemSlot::new(slot).is_some_and(|slot| {
@@ -616,8 +616,8 @@ fn item_view(
                 })
         }),
         learnable: false,
-        mana_cost: item.mana_cost,
-        cooldown_left: observed.then_some(item.cooldown_left.count()),
+        mana_cost: item.mana_cost(),
+        cooldown_left: observed.then_some(item.cooldown_left().count()),
         charges: item.charges.unwrap_or(0),
         charge_restore_left: 0,
         hidden: false,
@@ -1255,7 +1255,7 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
             Err(vm.error("active ability is not observed"))
         }
     };
-    if let Some(slot) = unit.active_item {
+    if let Some(slot) = unit.active_item() {
         let Some(item) = state.item(id, slot.index()) else {
             return unresolved(vm);
         };
@@ -1269,12 +1269,12 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
             }),
         );
     }
-    let ability = if let Some(cast) = unit.cast {
+    let ability = if let Some(cast) = unit.cast() {
         let Some(ability) = cast.ability else {
             return unresolved(vm);
         };
         ability
-    } else if let Some(channel) = unit.channel {
+    } else if let Some(channel) = unit.channel() {
         channel.ability
     } else {
         return Ok(Value::Nil);
@@ -1430,11 +1430,11 @@ fn level_ability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
                 .flatten()
                 .filter(|book| {
                     book.get(usize::from(slot.index()))
-                        .is_some_and(|entry| entry.learnable != Some(true))
+                        .is_some_and(|entry| entry.learnable() != Some(true))
                 })
                 .and_then(|book| {
                     book.iter()
-                        .position(|entry| entry.id == group && entry.learnable == Some(true))
+                        .position(|entry| entry.id == group && entry.learnable() == Some(true))
                         .and_then(|at| u8::try_from(at).ok().and_then(AbilitySlot::new))
                 })
                 .unwrap_or(slot);
@@ -1448,7 +1448,7 @@ fn level_ability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
             state.ability_book(id).and_then(|book| {
                 book.iter()
                     .position(|entry| {
-                        entry.learnable == Some(true)
+                        entry.learnable() == Some(true)
                             && (entry.id == group
                                 || dotaoss_core::draft_bundle(entry.id).contains(&sub_id))
                             && (script_visible

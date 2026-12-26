@@ -64,7 +64,7 @@ fn rubick_layout_stats_telekinesis_enemy_ally_self_land_clamp_and_rank_reach() {
             Ab::CURIOSITY,
         ]
     );
-    assert_eq!(s.view(rubick).ability(Ab::TELEKINESIS).range, Some(550));
+    assert_eq!(s.view(rubick).ability(Ab::TELEKINESIS).range(), Some(550));
     s.hero(rubick)
         .learn(Ab::TELEKINESIS, 3)
         .learn(Ab::ARCANE_SUPREMACY, 4);
@@ -480,8 +480,12 @@ fn spell_steal_cooldown_memory_and_talents_mana_and_amp() {
         (orb, fb)
     };
     s.hero(rubick).refresh_hero(true, true);
-    let fade_cost0 = s.view(rubick).ability(Ab::FADE_BOLT).mana_cost.unwrap();
-    let orb_cost0 = s.view(rubick).ability(Ab::ILLUSORY_ORB).mana_cost.unwrap();
+    let fade_cost0 = s.view(rubick).ability(Ab::FADE_BOLT).mana_cost().unwrap();
+    let orb_cost0 = s
+        .view(rubick)
+        .ability(Ab::ILLUSORY_ORB)
+        .mana_cost()
+        .unwrap();
     let (orb_dmg0, fb_dmg0) = measure_pair(&mut s);
 
     s.advance(3.s());
@@ -492,8 +496,8 @@ fn spell_steal_cooldown_memory_and_talents_mana_and_amp() {
     s.advance(50.ms());
     assert_eq!(
         (
-            s.view(rubick).ability(Ab::ILLUSORY_ORB).mana_cost,
-            s.view(rubick).ability(Ab::FADE_BOLT).mana_cost,
+            s.view(rubick).ability(Ab::ILLUSORY_ORB).mana_cost(),
+            s.view(rubick).ability(Ab::FADE_BOLT).mana_cost(),
         ),
         (Some(orb_cost0 - orb_cost0 * 40 / 100), Some(fade_cost0))
     );
@@ -793,7 +797,7 @@ fn spell_steal_draft_layout_queued_click_and_monkey_king_no_extras() {
         slot: AbilitySlot::of::<3>(),
         target: Target::Pos(home_at(0, 400)),
     });
-    assert!(!s.view(thief).queue.is_empty());
+    assert!(!s.view(thief).queue().is_empty());
     s.hero(thief)
         .refresh_hero(true, true)
         .cast_on(Ab::SPELL_STEAL, donor)

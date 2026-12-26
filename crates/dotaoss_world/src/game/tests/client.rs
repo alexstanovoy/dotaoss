@@ -88,7 +88,7 @@ fn crowded(mut view: WorldView, idxs: impl IntoIterator<Item = u32>) -> WorldVie
     let mut template = view
         .units
         .iter()
-        .find(|unit| unit.owner.is_none() && unit.cast.is_none())
+        .find(|unit| unit.owner.is_none() && unit.cast().is_none())
         .expect("a unit nobody owns")
         .clone();
     template.effects.clear();

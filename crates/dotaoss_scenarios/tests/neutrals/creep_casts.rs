@@ -1454,8 +1454,7 @@ fn capturing_wildkin_with_active_tornado_awards_camp_madstone_and_timed_expiry_c
     });
     assert!(
         s.player(ench)
-            .neutral_offer
-            .as_ref()
+            .neutral_offer()
             .is_some_and(|view| view.madstone > 0)
     );
 }
@@ -1650,7 +1649,7 @@ fn wildkin_tornado_channels_10s_and_lingers_10s_after_stop_or_completion() {
         let (mut s, wildkin, tornado) = summon_tornado();
         assert!(s.unit_view(wildkin).is_channeling());
         assert_eq!(
-            s.unit_view(wildkin).channel.map(|c| c.ability),
+            s.unit_view(wildkin).channel().map(|c| c.ability),
             Some(NeutralAbility::Tornado.id())
         );
         s.unit(wildkin).stop();
@@ -2588,7 +2587,7 @@ fn all_five_multi_level_neutral_spells_scale_cast_range_across_levels() {
                 .expect("devoured neutral ability");
             assert_eq!(view.level, Some(lvl));
             assert_eq!(
-                view.range,
+                view.range(),
                 Some(want),
                 "{ability:?} projected cast range at level {lvl}"
             );

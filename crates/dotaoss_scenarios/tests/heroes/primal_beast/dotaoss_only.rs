@@ -6,7 +6,7 @@ use dotaoss_scenarios::helpers::prelude::*;
 /// The buttons on the bar, left to right.
 fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
     let view = s.view(hero).as_view();
-    let shown = view.abilities.iter().filter(|button| button.visible);
+    let shown = view.abilities.iter().filter(|button| button.visible());
     shown.filter_map(|button| button.id.key()).collect()
 }
 
@@ -84,8 +84,8 @@ fn pulverize_reach_includes_an_aether_lens() {
             .learn(Ab::PULVERIZE, 1),
         dire(Hero::PUDGE, 600),
     );
-    assert_eq!(s.view(beast).ability(Ab::PULVERIZE).range, Some(200));
+    assert_eq!(s.view(beast).ability(Ab::PULVERIZE).range(), Some(200));
     s.hero(beast).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(beast).ability(Ab::PULVERIZE).range, Some(400));
+    assert_eq!(s.view(beast).ability(Ab::PULVERIZE).range(), Some(400));
 }

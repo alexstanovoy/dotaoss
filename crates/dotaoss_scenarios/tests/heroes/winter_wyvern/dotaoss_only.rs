@@ -21,7 +21,7 @@ fn cold_embrace_told_reach_grows_with_its_rank() {
     let told = [(); 4].map(|()| {
         s.hero(hero).learn(Ab::COLD_EMBRACE, 1);
         s.advance(100.ms());
-        s.view(hero).ability(Ab::COLD_EMBRACE).range
+        s.view(hero).ability(Ab::COLD_EMBRACE).range()
     });
     assert_eq!(told, [850, 900, 950, 1000].map(Some));
 }

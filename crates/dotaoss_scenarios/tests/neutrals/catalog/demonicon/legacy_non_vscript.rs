@@ -31,7 +31,7 @@ fn demonicon_tier4_curio_84_5s_duration_warrior_true_sight_and_break_disables_la
     let w0 = s.summoned_by_template(rad, "npc_dota_necronomicon_warrior_3", 0);
     let w1 = s.summoned_by_template(rad, "npc_dota_necronomicon_warrior_3", 1);
     assert_eq!(
-        s.unit_view(w0).true_sight_radius.map(|r| r.to_int()),
+        s.unit_view(w0).true_sight_radius().map(|r| r.to_int()),
         Some(1000)
     );
 

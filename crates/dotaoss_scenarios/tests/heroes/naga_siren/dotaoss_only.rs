@@ -89,26 +89,29 @@ fn ensnare_and_song_told_reaches_include_rank_scepter_and_aether_lens() {
     .passive()
     .with_spectator()
     .build();
-    assert_eq!(s.view(naga).ability(Ab::ENSNARE).range, Some(500));
-    assert_eq!(s.view(naga).ability(Ab::SONG_OF_THE_SIREN).range, Some(900));
+    assert_eq!(s.view(naga).ability(Ab::ENSNARE).range(), Some(500));
+    assert_eq!(
+        s.view(naga).ability(Ab::SONG_OF_THE_SIREN).range(),
+        Some(900)
+    );
 
     s.hero(naga)
         .learn(Ab::ENSNARE, 4)
         .learn(Ab::SONG_OF_THE_SIREN, 3);
     s.advance(100.ms());
-    assert_eq!(s.view(naga).ability(Ab::ENSNARE).range, Some(575));
+    assert_eq!(s.view(naga).ability(Ab::ENSNARE).range(), Some(575));
     assert_eq!(
-        s.view(naga).ability(Ab::SONG_OF_THE_SIREN).range,
+        s.view(naga).ability(Ab::SONG_OF_THE_SIREN).range(),
         Some(1400)
     );
 
     s.hero(naga).item("item_ultimate_scepter");
     s.advance(100.ms());
-    assert_eq!(s.view(naga).ability(Ab::ENSNARE).range, Some(862));
+    assert_eq!(s.view(naga).ability(Ab::ENSNARE).range(), Some(862));
 
     s.hero(naga).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(naga).ability(Ab::ENSNARE).range, Some(1062));
+    assert_eq!(s.view(naga).ability(Ab::ENSNARE).range(), Some(1062));
 }
 
 #[test]

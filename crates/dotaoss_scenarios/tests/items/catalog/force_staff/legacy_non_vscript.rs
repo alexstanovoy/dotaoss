@@ -34,7 +34,7 @@ fn force_staff_recipe_cost_combine_lock_disassemble_and_sellback() {
         s.view(lion)
             .try_item("item_force_staff")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(2200)
     );
 
@@ -57,7 +57,7 @@ fn force_staff_recipe_cost_combine_lock_disassemble_and_sellback() {
         s.view(lion)
             .try_item("item_force_staff")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1100)
     );
     let slot = s.view(lion).slot_of("item_force_staff").unwrap();

@@ -139,21 +139,21 @@ fn seen_by(view: &WorldView) -> Result<(), SessionError> {
 }
 
 fn enemy_player_leaks(player: &dotaoss_proto::PlayerView) -> bool {
-    player.xp != 0
-        || player.creep_score.is_some()
-        || player.gold.is_some()
-        || player.reliable_gold.is_some()
-        || player.death_time.is_some()
-        || player.backpack.is_some()
-        || player.buyback.is_some()
-        || player.stash.is_some()
-        || player.kit.is_some()
-        || player.upgrades.is_some()
-        || player.scepter_active.is_some()
-        || player.current_net_worth.is_some()
-        || player.courier_bag.is_some()
-        || player.courier_respawn_left.is_some()
-        || player.neutral_offer.is_some()
+    player.xp() != 0
+        || player.creep_score().is_some()
+        || player.gold().is_some()
+        || player.reliable_gold().is_some()
+        || player.death_time().is_some()
+        || player.backpack().is_some()
+        || player.buyback().is_some()
+        || player.stash().is_some()
+        || player.kit().is_some()
+        || player.upgrades().is_some()
+        || player.scepter_active().is_some()
+        || player.current_net_worth().is_some()
+        || player.courier_bag().is_some()
+        || player.courier_respawn_left().is_some()
+        || player.neutral_offer().is_some()
 }
 
 fn is_public_enemy_illusion(unit: &dotaoss_proto::UnitView) -> bool {
@@ -171,28 +171,28 @@ fn enemy_unit_leaks(unit: &dotaoss_proto::UnitView) -> bool {
                     || (effect.id == dotaoss_proto::EffectId::ILLUSION
                         && effect.ticks_left.is_some())
             }))
-        || !unit.queue.is_empty()
-        || !unit.hidden_abilities.is_empty()
-        || unit.ability_layout_epoch != 0
-        || unit.active_item.is_some()
-        || unit.cast_rates.is_some()
-        || unit.vision_radius.is_some()
-        || unit.true_sight_radius.is_some()
-        || unit.controllable_by.is_some()
-        || unit.control_host.is_some()
+        || !unit.queue().is_empty()
+        || !unit.hidden_abilities().is_empty()
+        || unit.ability_layout_epoch() != 0
+        || unit.active_item().is_some()
+        || unit.cast_rates().is_some()
+        || unit.vision_radius().is_some()
+        || unit.true_sight_radius().is_some()
+        || unit.controllable_by().is_some()
+        || unit.control_host().is_some()
         || unit.statuses.bits & StatusFlags::PRIVATE != 0
         || unit.neutral.is_some_and(|slot| {
-            !slot.cooldown_left.is_zero() || slot.mana_cost.is_some() || slot.active
+            !slot.cooldown_left().is_zero() || slot.mana_cost().is_some() || slot.active()
         })
         || unit.abilities.iter().any(|ability| {
-            !ability.cooldown_left.is_zero()
-                || ability.learnable.is_some()
+            !ability.cooldown_left().is_zero()
+                || ability.learnable().is_some()
                 || ability.level.is_some()
-                || ability.mana_cost.is_some()
-                || ability.range.is_some()
+                || ability.mana_cost().is_some()
+                || ability.range().is_some()
                 || (ability.on && !dotaoss_core::is_public_ability_toggle(ability.id))
-                || ability.charges != 0
-                || !ability.charge_restore_left.is_zero()
+                || ability.charges() != 0
+                || !ability.charge_restore_left().is_zero()
         })
         || unit
             .items
@@ -200,12 +200,12 @@ fn enemy_unit_leaks(unit: &dotaoss_proto::UnitView) -> bool {
             .flatten()
             .chain(&unit.town_portal)
             .any(|item| {
-                !item.cooldown_left.is_zero()
-                    || !item.mute_left.is_zero()
-                    || item.selling.is_some()
-                    || item.locked.is_some()
-                    || item.disassembly.is_some()
-                    || item.sell_price.is_some()
+                !item.cooldown_left().is_zero()
+                    || !item.mute_left().is_zero()
+                    || item.selling().is_some()
+                    || item.locked().is_some()
+                    || item.disassembly().is_some()
+                    || item.sell_price().is_some()
                     || item.rune.is_some_and(|rune| rune.ticks_left.is_some())
             })
         || unit.effects.iter().any(|effect| {
@@ -268,7 +268,7 @@ fn withheld(
             .filter(|unit| {
                 unit.team != team
                     && !unit.owner.is_some_and(&driven)
-                    && !(cheats && unit.controllable_by.is_some())
+                    && !(cheats && unit.controllable_by().is_some())
             })
             .any(enemy_unit_leaks)
         || view.tethers.iter().any(|tether| tether.viewer != team)
@@ -731,7 +731,7 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
         if unit.statuses.bits & !StatusFlags::KNOWN != 0 {
             return Err(SessionError::Stream("unit has an unassigned status bit"));
         }
-        if let Some(mask) = unit.controllable_by {
+        if let Some(mask) = unit.controllable_by() {
             let slots_of = |side| {
                 view.players
                     .iter()
@@ -764,7 +764,7 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
             }
         }
         if unit
-            .active_item
+            .active_item()
             .is_some_and(|slot| !dotaoss_core::valid_item_slot(usize::from(slot.index())))
         {
             return Err(SessionError::Stream("an active item has an invalid slot"));
@@ -778,12 +778,12 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
             }
         }
         unit_limits(unit)?;
-        if unit.action_phase.is_some_and(|phase| {
+        if unit.action_phase().is_some_and(|phase| {
             phase.phase == dotaoss_proto::UnitActionPhase::IdleMove && !phase.elapsed.is_zero()
         }) {
             return Err(SessionError::ActionPhaseOutOfRange(unit.id));
         }
-        if let Some(channel) = unit.channel {
+        if let Some(channel) = unit.channel() {
             let max_ticks = dotaoss_core::max_channel_ticks(channel.ability);
             if max_ticks == 0
                 || channel.elapsed.count() > max_ticks
@@ -814,12 +814,16 @@ fn unit_limits(unit: &dotaoss_proto::UnitView) -> Result<(), SessionError> {
     )?;
     check_limit(
         "UnitView.hidden_abilities",
-        unit.hidden_abilities.len(),
+        unit.hidden_abilities().len(),
         dotaoss_proto::limits::MAX_HIDDEN_ABILITIES,
     )?;
     check_limit("UnitView.items", unit.items.len(), HERO_ITEM_SLOTS)?;
     check_limit("UnitView.effects", unit.effects.len(), MAX_EFFECTS_PER_UNIT)?;
-    check_limit("UnitView.queue", unit.queue.len(), rules::MAX_QUEUED_ORDERS)
+    check_limit(
+        "UnitView.queue",
+        unit.queue().len(),
+        rules::MAX_QUEUED_ORDERS,
+    )
 }
 
 fn forced_movement(unit: &dotaoss_proto::UnitView) -> Result<(), SessionError> {
@@ -850,10 +854,11 @@ fn casts(view: &WorldView) -> Result<(), SessionError> {
     for unit in &view.units {
         let casting = unit.statuses.bits & StatusFlags::CASTING != 0;
         let own = view.viewer.is_none_or(|team| team == unit.team);
-        if (own && unit.cast.is_some() != casting) || (!own && unit.cast.is_some() && !casting) {
+        if (own && unit.cast().is_some() != casting) || (!own && unit.cast().is_some() && !casting)
+        {
             return Err(SessionError::CastOutOfRange(unit.id));
         }
-        let Some(cast) = unit.cast else {
+        let Some(cast) = unit.cast() else {
             continue;
         };
         let point = match cast.ability {
@@ -1016,10 +1021,10 @@ fn player_order(view: &WorldView) -> Result<(), SessionError> {
 
 fn players(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
     for player in &view.players {
-        if let Some(stash) = &player.stash {
+        if let Some(stash) = player.stash() {
             check_limit("PlayerView.stash", stash.len(), STASH_ITEM_SLOTS)?;
         }
-        if let Some(kit) = &player.kit {
+        if let Some(kit) = player.kit() {
             check_limit("Kit.abilities", kit.abilities.len(), MAX_ABILITY_SLOTS)?;
             check_limit("Kit.items", kit.items.len(), HERO_ITEM_SLOTS)?;
             if kit.max_hp < 0 || kit.max_mana < 0 {
@@ -1029,7 +1034,7 @@ fn players(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> 
                 death_recap(player.respawn_left, recap)?;
             }
         }
-        if let Some(offer) = &player.neutral_offer {
+        if let Some(offer) = player.neutral_offer() {
             check_limit(
                 "NeutralOfferView.artifacts",
                 offer.artifacts.len(),
@@ -1172,14 +1177,10 @@ fn own_state(owner: Owner, hero: Option<HeroId>, view: &WorldView) -> Result<(),
     let player = view
         .player(owner.slot)
         .ok_or(SessionError::MissingOwnPlayer(owner.slot.index()))?;
-    if player.gold.is_none() {
+    if player.gold().is_none() {
         return Err(SessionError::MissingOwnGold);
     }
-    let stash_items = player
-        .stash
-        .as_ref()
-        .ok_or(SessionError::MissingOwnStash)?
-        .len();
+    let stash_items = player.stash().ok_or(SessionError::MissingOwnStash)?.len();
     // A dead hero stands nowhere: its handle stays, its kit tells what it
     // carries.
     let dead = !player.respawn_left.is_zero();
@@ -1219,11 +1220,11 @@ fn own_state(owner: Owner, hero: Option<HeroId>, view: &WorldView) -> Result<(),
         {
             return Err(SessionError::InvalidOwnHero(id));
         }
-        player.kit.as_ref().map_or(0, |kit| kit.items.len())
+        player.kit().map_or(0, |kit| kit.items.len())
     };
     own_hero_claims(owner, view, player.unit, player.hero)?;
     let mut courier_items = 0;
-    if let Some(courier) = own_courier(owner, view, player.courier_respawn_left)? {
+    if let Some(courier) = own_courier(owner, view, player.courier_respawn_left())? {
         courier_items = courier.items.len();
         check_limit("own courier items", courier_items, COURIER_ITEM_SLOTS)?;
     }
@@ -1389,7 +1390,7 @@ pub fn validate_snapshot(view: &WorldView) -> Result<(), SessionError> {
         unit_limits(unit)?;
     }
     for player in &view.players {
-        if let Some(offer) = &player.neutral_offer {
+        if let Some(offer) = player.neutral_offer() {
             check_limit(
                 "NeutralOfferView.artifacts",
                 offer.artifacts.len(),
@@ -1604,12 +1605,12 @@ mod leak_tests {
     fn clean_view() -> WorldView {
         let r_unit = base_unit(1, Team::Radiant, SlotId::of::<0>());
         let mut d_unit = base_unit(2, Team::Dire, SlotId::of::<1>());
-        d_unit.vision_radius = None;
-        d_unit.true_sight_radius = None;
+        d_unit.set_vision_radius(None);
+        d_unit.set_true_sight_radius(None);
         for ability in &mut d_unit.abilities {
             ability.level = None;
-            ability.mana_cost = None;
-            ability.range = None;
+            ability.set_mana_cost(None);
+            ability.set_range(None);
         }
         WorldView {
             tick: Tick::new(10),
@@ -1779,7 +1780,7 @@ mod leak_tests {
     fn validate_snapshot_rejects_unsorted_players_before_privacy_lookups() {
         let mut bad = clean_view();
         bad.players.swap(0, 1);
-        bad.players[0].gold = Some(600);
+        bad.players[0].set_gold(Some(600));
         assert_eq!(validate_snapshot(&bad), Err(SessionError::UnsortedPlayers));
     }
 
@@ -1802,50 +1803,52 @@ mod leak_tests {
         ));
         let cases: [LeakCase; 16] = [
             ("enemy.buyback", |v| {
-                v.players[1].buyback = Some(dotaoss_proto::BuybackView::default())
+                v.players[1].set_buyback(Some(dotaoss_proto::BuybackView::default()))
             }),
             ("enemy.zero_creep_score", |v| {
-                v.players[1].creep_score = Some(CreepScore {
+                v.players[1].set_creep_score(Some(CreepScore {
                     last_hits: 0,
                     denies: 0,
-                })
+                }))
             }),
-            ("enemy.xp", |v| v.players[1].xp = 120),
+            ("enemy.xp", |v| v.players[1].set_xp(120)),
             ("enemy.neutral_offer", |v| {
-                v.players[1].neutral_offer = Some(dotaoss_proto::NeutralOfferView::default())
+                v.players[1].set_neutral_offer(Some(dotaoss_proto::NeutralOfferView::default()))
             }),
             ("enemy.death_time", |v| {
-                v.players[1].death_time = Some(Ticks::new(300))
+                v.players[1].set_death_time(Some(Ticks::new(300)))
             }),
-            ("enemy.gold", |v| v.players[1].gold = Some(600)),
+            ("enemy.gold", |v| v.players[1].set_gold(Some(600))),
             ("enemy.reliable_gold", |v| {
-                v.players[1].reliable_gold = Some(100)
+                v.players[1].set_reliable_gold(Some(100))
             }),
             ("enemy.creep_score", |v| {
-                v.players[1].creep_score = Some(CreepScore {
+                v.players[1].set_creep_score(Some(CreepScore {
                     last_hits: 1,
                     denies: 0,
-                })
+                }))
             }),
-            ("enemy.stash", |v| v.players[1].stash = Some(vec![None; 6])),
-            ("enemy.kit", |v| v.players[1].kit = Some(empty_kit())),
+            ("enemy.stash", |v| {
+                v.players[1].set_stash(Some(vec![None; 6]))
+            }),
+            ("enemy.kit", |v| v.players[1].set_kit(Some(empty_kit()))),
             ("enemy.upgrades", |v| {
-                v.players[1].upgrades = Some(HeroUpgrades::default())
+                v.players[1].set_upgrades(Some(HeroUpgrades::default()))
             }),
             ("enemy.scepter_active", |v| {
-                v.players[1].scepter_active = Some(false)
+                v.players[1].set_scepter_active(Some(false))
             }),
             ("enemy.current_net_worth", |v| {
-                v.players[1].current_net_worth = Some(600)
+                v.players[1].set_current_net_worth(Some(600))
             }),
             ("enemy.courier_bag", |v| {
-                v.players[1].courier_bag = Some(vec![None; 6])
+                v.players[1].set_courier_bag(Some(vec![None; 6]))
             }),
             ("enemy.courier_respawn_left", |v| {
-                v.players[1].courier_respawn_left = Some(Ticks::new(30))
+                v.players[1].set_courier_respawn_left(Some(Ticks::new(30)))
             }),
             ("enemy.backpack", |v| {
-                v.players[1].backpack = Some(BackpackView::default())
+                v.players[1].set_backpack(Some(BackpackView::default()))
             }),
         ];
         for (label, mutate) in cases {
@@ -1994,19 +1997,31 @@ mod leak_tests {
         ));
         let cases: [LeakCase; 9] = [
             ("enemy.ability.learnable", |v| {
-                v.units[1].abilities[0].learnable = Some(false)
+                v.units[1].abilities[0].set_learnable(Some(false))
             }),
             ("enemy.item.sell_price", |v| {
-                v.units[1].items[0].as_mut().unwrap().sell_price = Some(1)
+                v.units[1].items[0]
+                    .as_mut()
+                    .unwrap()
+                    .set_sell_price(Some(1))
             }),
             ("enemy.item.selling", |v| {
-                v.units[1].items[0].as_mut().unwrap().selling = Some(false)
+                v.units[1].items[0]
+                    .as_mut()
+                    .unwrap()
+                    .set_selling(Some(false))
             }),
             ("enemy.item.locked", |v| {
-                v.units[1].items[0].as_mut().unwrap().locked = Some(false)
+                v.units[1].items[0]
+                    .as_mut()
+                    .unwrap()
+                    .set_locked(Some(false))
             }),
             ("enemy.item.disassembly", |v| {
-                v.units[1].items[0].as_mut().unwrap().disassembly = Some(Disassembly::Always)
+                v.units[1].items[0]
+                    .as_mut()
+                    .unwrap()
+                    .set_disassembly(Some(Disassembly::Always))
             }),
             ("enemy.item.rune", |v| {
                 v.units[1].items[0].as_mut().unwrap().rune = Some(StoredRune {
@@ -2015,7 +2030,7 @@ mod leak_tests {
                 })
             }),
             ("enemy.unit.queue", |v| {
-                v.units[1].queue.push(Order::Move {
+                v.units[1].queue_mut().push(Order::Move {
                     target: dotaoss_proto::NavTarget::None,
                 })
             }),
@@ -2317,7 +2332,7 @@ mod leak_tests {
         assert_eq!(own_state(owner, Some(HeroId::PUDGE), &standing), Ok(()));
 
         let mut standing_with_wait = standing;
-        standing_with_wait.players[0].courier_respawn_left = Some(Ticks::new(30));
+        standing_with_wait.players[0].set_courier_respawn_left(Some(Ticks::new(30)));
         assert_eq!(
             own_state(owner, Some(HeroId::PUDGE), &standing_with_wait),
             Err(SessionError::Stream(
@@ -2326,7 +2341,7 @@ mod leak_tests {
         );
 
         let mut dead_zero = clean_view();
-        dead_zero.players[0].courier_respawn_left = Some(Ticks::ZERO);
+        dead_zero.players[0].set_courier_respawn_left(Some(Ticks::ZERO));
         assert_eq!(
             own_state(owner, Some(HeroId::PUDGE), &dead_zero),
             Err(SessionError::Stream(
@@ -2335,7 +2350,7 @@ mod leak_tests {
         );
 
         let mut dead_valid = clean_view();
-        dead_valid.players[0].courier_respawn_left = Some(Ticks::new(30));
+        dead_valid.players[0].set_courier_respawn_left(Some(Ticks::new(30)));
         assert_eq!(own_state(owner, Some(HeroId::PUDGE), &dead_valid), Ok(()));
     }
 
@@ -2468,10 +2483,10 @@ mod leak_tests {
             let mut view = clean_view();
             view.units[0].attack_point = dotaoss_proto::GameSpan::from_millis(500);
             view.units[0].statuses.bits |= StatusFlags::CASTING;
-            view.units[0].cast = Some(dotaoss_proto::CastView {
+            view.units[0].set_cast(Some(dotaoss_proto::CastView {
                 ability: Some(ability),
                 goes_off_in: Ticks::new(12),
-            });
+            }));
             assert_eq!(
                 validate_snapshot(&view),
                 Ok(()),
@@ -2489,16 +2504,22 @@ mod leak_tests {
         ));
         let cases: [LeakCase; 8] = [
             ("enemy.cast_rates", |v| {
-                v.units[1].cast_rates = Some((9000, 10000));
+                v.units[1].set_cast_rates(Some((9000, 10000)));
             }),
             ("enemy.ability.cooldown_left", |v| {
-                v.units[1].abilities[0].cooldown_left = Ticks::new(90);
+                v.units[1].abilities[0].set_cooldown_left(Ticks::new(90));
             }),
             ("enemy.item.cooldown_left", |v| {
-                v.units[1].items[0].as_mut().unwrap().cooldown_left = Ticks::new(60);
+                v.units[1].items[0]
+                    .as_mut()
+                    .unwrap()
+                    .set_cooldown_left(Ticks::new(60));
             }),
             ("enemy.item.mute_left", |v| {
-                v.units[1].items[0].as_mut().unwrap().mute_left = Ticks::new(180);
+                v.units[1].items[0]
+                    .as_mut()
+                    .unwrap()
+                    .set_mute_left(Ticks::new(180));
             }),
             ("enemy.own_side_only_smoke", |v| {
                 v.units[1].effects.push(dotaoss_proto::EffectView {

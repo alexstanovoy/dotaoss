@@ -946,8 +946,8 @@ fn compat_predicate(
                     ability.level.is_some_and(|level| level > 0)
                         && abilities.contains(&ability.id)
                         && (!check_cooldown
-                            || (ability.cooldown_left.is_zero()
-                                && ability.mana_cost.is_none_or(|cost| unit.mana >= cost)))
+                            || (ability.cooldown_left().is_zero()
+                                && ability.mana_cost().is_none_or(|cost| unit.mana >= cost)))
                 });
                 let item = !state.workshop_layout
                     && unit
@@ -959,9 +959,9 @@ fn compat_predicate(
                             dotaoss_core::item_def(item.id).is_some_and(|def| {
                                 matches!(def.effect, dotaoss_core::UseSpec::Invisibility(_))
                             }) && (!check_cooldown
-                                || (item.cooldown_left.is_zero()
-                                    && item.mute_left.is_zero()
-                                    && unit.mana >= item.mana_cost))
+                                || (item.cooldown_left().is_zero()
+                                    && item.mute_left().is_zero()
+                                    && unit.mana >= item.mana_cost()))
                         });
                 ability || item
             }
@@ -1105,7 +1105,7 @@ fn numeric_stage3_read(unit: Option<&UnitView>, name: &str) -> f64 {
         "GetOffensivePower" => unit.map_or(0.0, offensive_power),
         "GetMagicResist" => unit.map_or(0.25, |u| fixed_f64(u.magic_resist)),
         "GetCurrentVisionRange" => unit.map_or(0.0, |u| {
-            f64::from(u.vision_radius.unwrap_or_default().to_int())
+            f64::from(u.vision_radius().unwrap_or_default().to_int())
         }),
         _ => 0.0,
     }
@@ -1150,8 +1150,8 @@ fn offensive_power(unit: &UnitView) -> f64 {
             .iter()
             .filter(|ab| {
                 ab.level.is_some_and(|level| level > 0)
-                    && ab.cooldown_left.is_zero()
-                    && ab.mana_cost.is_some_and(|cost| cost <= unit.mana)
+                    && ab.cooldown_left().is_zero()
+                    && ab.mana_cost().is_some_and(|cost| cost <= unit.mana)
             })
             .map(|ab| {
                 f64::from(dotaoss_bot_sdk::ability_base_damage(ab.id, ab.level.unwrap_or(0)).max(0))

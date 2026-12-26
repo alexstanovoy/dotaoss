@@ -102,7 +102,7 @@ fn alchemist_legacy_greed_gold_bounty_net_worth_foreign_scepter_roshan_and_bat_m
     .build();
     s.start_game();
     let (nw0, g0) = (
-        s.player(axe).current_net_worth.unwrap(),
+        s.player(axe).current_net_worth().unwrap(),
         s.player(axe).gold(),
     );
     s.hero(a).use_item_on("item_ultimate_scepter", axe);
@@ -110,7 +110,7 @@ fn alchemist_legacy_greed_gold_bounty_net_worth_foreign_scepter_roshan_and_bat_m
         s.player(axe).has_scepter_blessing()
     });
     assert_eq!(
-        (s.player(axe).current_net_worth.unwrap() - nw0) - (s.player(axe).gold() - g0),
+        (s.player(axe).current_net_worth().unwrap() - nw0) - (s.player(axe).gold() - g0),
         4200
     );
 

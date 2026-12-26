@@ -49,15 +49,15 @@ fn vacuum_told_reach_scales_with_rank_and_aether_lens() {
     .passive()
     .build();
     // Control: rank 1 bare reach is 450 in both engines.
-    assert_eq!(s.view(ds).ability(Ab::VACUUM).range, Some(450));
+    assert_eq!(s.view(ds).ability(Ab::VACUUM).range(), Some(450));
 
     s.hero(ds).learn(Ab::VACUUM, 3);
     s.advance(100.ms());
-    assert_eq!(s.view(ds).ability(Ab::VACUUM).range, Some(600));
+    assert_eq!(s.view(ds).ability(Ab::VACUUM).range(), Some(600));
 
     s.hero(ds).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(ds).ability(Ab::VACUUM).range, Some(800));
+    assert_eq!(s.view(ds).ability(Ab::VACUUM).range(), Some(800));
 }
 
 /// Live build 7029: Aether Lens (+200 cast range) increases told `GetEffectiveCastRange` on
@@ -76,13 +76,13 @@ fn ion_shell_surge_and_wall_told_reach_include_aether_lens() {
     .passive()
     .build();
     // Control: bare cast ranges match live 7029 before Aether Lens.
-    assert_eq!(s.view(ds).ability(Ab::ION_SHELL).range, Some(800));
-    assert_eq!(s.view(ds).ability(Ab::SURGE).range, Some(600));
-    assert_eq!(s.view(ds).ability(Ab::WALL_OF_REPLICA).range, Some(1000));
+    assert_eq!(s.view(ds).ability(Ab::ION_SHELL).range(), Some(800));
+    assert_eq!(s.view(ds).ability(Ab::SURGE).range(), Some(600));
+    assert_eq!(s.view(ds).ability(Ab::WALL_OF_REPLICA).range(), Some(1000));
 
     s.hero(ds).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(ds).ability(Ab::ION_SHELL).range, Some(1000));
-    assert_eq!(s.view(ds).ability(Ab::SURGE).range, Some(800));
-    assert_eq!(s.view(ds).ability(Ab::WALL_OF_REPLICA).range, Some(1200));
+    assert_eq!(s.view(ds).ability(Ab::ION_SHELL).range(), Some(1000));
+    assert_eq!(s.view(ds).ability(Ab::SURGE).range(), Some(800));
+    assert_eq!(s.view(ds).ability(Ab::WALL_OF_REPLICA).range(), Some(1200));
 }

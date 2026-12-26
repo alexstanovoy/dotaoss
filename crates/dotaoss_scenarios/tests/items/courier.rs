@@ -251,7 +251,7 @@ fn courier_skips_marked_bottle_holding_rune() {
     .build();
     let bslot = s.view(hero).item_slot("item_bottle");
     s.hero(hero).sell_slot(bslot);
-    assert_eq!(s.view(hero).item_in(bslot).unwrap().selling, Some(true));
+    assert_eq!(s.view(hero).item_in(bslot).unwrap().selling(), Some(true));
 
     let rune = s.spawn_rune_visible(hero, RuneKind::AmplifyDamage, ARENA_WEST);
     s.hero(hero).at(offset(rune.pos, -50, 0)).take(rune.id);
@@ -426,19 +426,19 @@ fn courier_spell_immunity_ranged_melee_pips_bounty_respawn_and_privacy() {
         s.view_of(ally)
             .seat_player(hero)
             .unwrap()
-            .courier_respawn_left
+            .courier_respawn_left()
             .is_some()
     );
     assert_eq!(
         s.view_of(foe_melee)
             .seat_player(hero)
             .unwrap()
-            .courier_respawn_left,
+            .courier_respawn_left(),
         None
     );
 
     let reborn = s.wait_for_courier_respawn(hero, expected_resp + 3.s());
-    assert_eq!(s.player(hero).courier_respawn_left, None);
+    assert_eq!(s.player(hero).courier_respawn_left(), None);
     assert!(s.unit_view(reborn).has_item(ItemId::BOOTS));
 }
 
@@ -568,7 +568,7 @@ fn shown_bar(s: &TestServer, courier: UnitHandle) -> Vec<&'static str> {
         .as_view()
         .abilities
         .iter()
-        .filter(|a| a.visible)
+        .filter(|a| a.visible())
         .filter_map(|a| ability_def(a.id).map(|d| d.key))
         .collect()
 }
@@ -850,12 +850,12 @@ fn shadow_fiend_courier_kill_adds_zero_cs_and_souls() {
     let cour = s.courier_unit(sven);
     s.unit(cour).at(arena_east(150));
     s.wait_for_effect_end(cour, EffectId::FOUNTAIN, 4.5.s());
-    let lh0 = s.player(sf).creep_score.map_or(0, |cs| cs.last_hits);
+    let lh0 = s.player(sf).creep_score().map_or(0, |cs| cs.last_hits);
     let souls0 = s.view(sf).effect_stack_count(EffectId::SOULS);
     let cour_rad = s.require_unit(sf, |u| u.kind == UnitKind::Courier && u.team == Team::Dire);
     s.hero(sf).attack(cour_rad);
     wait_courier_dead(&mut s, sven, 4.s());
-    assert_eq!(s.player(sf).creep_score.map_or(0, |cs| cs.last_hits), lh0);
+    assert_eq!(s.player(sf).creep_score().map_or(0, |cs| cs.last_hits), lh0);
     assert_eq!(s.view(sf).effect_stack_count(EffectId::SOULS), souls0);
 }
 
@@ -871,7 +871,7 @@ fn riki_courier_kill_announces_killer_and_grants_cloak_and_dagger_xp() {
     let cour = s.courier_unit(sven);
     s.unit(cour).at(arena_east(120));
     s.wait_for_effect_end(cour, EffectId::FOUNTAIN, 4.5.s());
-    let xp0 = s.player(riki).xp;
+    let xp0 = s.player(riki).xp();
     let cour_rad = s.require_unit(riki, |u| {
         u.kind == UnitKind::Courier && u.team == Team::Dire
     });
@@ -880,7 +880,7 @@ fn riki_courier_kill_announces_killer_and_grants_cloak_and_dagger_xp() {
         wait_courier_dead(s, sven, 3.s());
     });
     log.deaths().by_killer_seat(riki).assert_any();
-    assert!(s.player(riki).xp > xp0);
+    assert!(s.player(riki).xp() > xp0);
 }
 
 #[test]

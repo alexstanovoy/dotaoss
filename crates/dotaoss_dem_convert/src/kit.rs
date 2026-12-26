@@ -407,8 +407,8 @@ fn neutral_artifact_in(
     NeutralEquipmentView {
         artifact: view.id,
         enchantment: None,
-        cooldown_left: view.cooldown_left,
-        mana_cost: Some(view.mana_cost),
+        cooldown_left: view.cooldown_left(),
+        mana_cost: Some(view.mana_cost()),
         active: key != Some("item_divine_regalia_broken"),
     }
 }
@@ -1365,14 +1365,14 @@ pub(crate) fn read_hero_kit(
     {
         for (_, _, ab) in &mut raw_visible {
             if ab.id == AbilityId::WHIRLING_AXES_MELEE {
-                ab.learnable = Some(compute_ability_learnable(
+                ab.set_learnable(Some(compute_ability_learnable(
                     AbilityId::WHIRLING_AXES_RANGED,
                     ab.level.unwrap_or(0),
                     ab.max_level,
                     hero_level,
                     ability_points,
                     can_learn_directly,
-                ));
+                )));
             }
         }
     }
@@ -2186,7 +2186,7 @@ fn project_cast_ranges(
             }
             _ => dotaoss_core::ability_cast_range(ability.id, level),
         };
-        ability.range = Some(dotaoss_core::lengthened_reach(base, bonus));
+        ability.set_range(Some(dotaoss_core::lengthened_reach(base, bonus)));
     }
 }
 
@@ -2430,7 +2430,7 @@ fn layout_hero_abilities_with_context(
                 !sub_s2_hidden && sub_view.level.is_some_and(|level| level > 0)
             };
             if active_swap {
-                let parent_learnable = out_abilities[parent_slot].learnable;
+                let parent_learnable = out_abilities[parent_slot].learnable();
                 out_abilities[parent_slot] = AbilityView {
                     learnable: parent_learnable,
                     level: Some(sub_view.level.unwrap_or(0).max(1)),
@@ -2511,7 +2511,7 @@ fn layout_shift_hud(
             bar.places.push((entity, MORPH_HUD));
             continue;
         }
-        let learnable = bar.buttons[ultimate].and_then(|morph| morph.learnable);
+        let learnable = bar.buttons[ultimate].and_then(|morph| morph.learnable());
         bar.put(
             ultimate,
             (entity, hidden, AbilityView { learnable, ..view }),
@@ -2724,7 +2724,7 @@ fn layout_rubick_hud(
                 !sub_s2_hidden && sub_view.level.is_some_and(|level| level > 0)
             };
             if active_swap {
-                let parent_learnable = abilities[parent_slot].learnable;
+                let parent_learnable = abilities[parent_slot].learnable();
                 abilities[parent_slot] = AbilityView {
                     learnable: parent_learnable,
                     level: Some(sub_view.level.unwrap_or(0).max(1)),
@@ -3007,7 +3007,7 @@ pub(crate) mod tests {
         assert_eq!(
             hidden
                 .iter()
-                .map(|ability| (ability.id, ability.visible, ability.learnable))
+                .map(|ability| (ability.id, ability.visible(), ability.learnable()))
                 .collect::<Vec<_>>(),
             [(AbilityId::FALCON_RUSH, false, Some(false))]
         );
@@ -3042,13 +3042,13 @@ pub(crate) mod tests {
 
     #[test]
     fn empty_hero_and_kez_ability_slots_are_never_learnable() {
-        assert_eq!(empty_ability_view().learnable, Some(false));
+        assert_eq!(empty_ability_view().learnable(), Some(false));
         let (abilities, _) = layout_kez_hud(&[], &[]);
         assert!(!abilities.is_empty());
         assert!(
             abilities
                 .iter()
-                .all(|a| a.id == AbilityId::EMPTY && a.learnable == Some(false))
+                .all(|a| a.id == AbilityId::EMPTY && a.learnable() == Some(false))
         );
     }
 
@@ -3228,7 +3228,7 @@ pub(crate) mod tests {
         let largo_expected = dotaoss_core::hero_def(HeroId::LARGO).unwrap().abilities;
         let mut catchy = stub_ability(AbilityId::CATCHY_LICK);
         catchy.aim = dotaoss_proto::Aim::Unit;
-        catchy.learnable = Some(true);
+        catchy.set_learnable(Some(true));
         let mut frog = stub_ability(AbilityId::FROGSTOMP);
         frog.aim = dotaoss_proto::Aim::Point;
         let mut croak = stub_ability(AbilityId::CROAK_OF_GENIUS);
@@ -3256,7 +3256,7 @@ pub(crate) mod tests {
         assert_eq!(hud[0].id, AbilityId::LARGO_SONG_FIGHT_SONG);
         assert_eq!(hud[0].aim, dotaoss_proto::Aim::Own);
         assert_eq!(
-            hud[0].learnable,
+            hud[0].learnable(),
             Some(true),
             "parent learnable must be preserved during contextual swap"
         );

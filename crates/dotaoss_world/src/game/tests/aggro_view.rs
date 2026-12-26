@@ -70,8 +70,8 @@ fn phase_observations_ignore_hidden_target_properties_for_every_stage() {
                 "watcher does not see target"
             );
             assert_eq!(
-                own.unit(wire_id(actor)).expect("actor").action_phase,
-                watcher.unit(wire_id(actor)).expect("actor").action_phase,
+                own.unit(wire_id(actor)).expect("actor").action_phase(),
+                watcher.unit(wire_id(actor)).expect("actor").action_phase(),
                 "phase progress must not depend on whether the observer sees the target"
             );
             let dire_view = world.view(Team::Dire);
@@ -148,7 +148,7 @@ fn phase_observations_ignore_hidden_target_properties_for_every_stage() {
                 },
             );
             let view = world.view(Team::Dire);
-            let now = view.unit(wire_id(actor)).expect("actor").action_phase;
+            let now = view.unit(wire_id(actor)).expect("actor").action_phase();
             if let Some(previous) = observed {
                 assert_eq!(
                     previous, now,
@@ -184,7 +184,7 @@ fn sixty_idle_visible_units_pay_only_the_absent_phase_tag() {
         .iter()
         .map(|unit| {
             let mut unit = unit.clone();
-            unit.action_phase = None;
+            unit.set_action_phase(None);
             encode_frame_to_vec(&unit).expect("unit").len() - 1
         })
         .sum();

@@ -52,7 +52,7 @@ impl Duel {
     }
 
     fn gold(&self) -> i32 {
-        self.me().gold.expect("own gold")
+        self.me().gold().expect("own gold")
     }
 
     fn me(&self) -> &dotaoss_proto::PlayerView {
@@ -191,7 +191,7 @@ fn has_buyback_is_true_on_the_tick_the_cooldown_ends() {
     );
     duel.cheat(Cheat::Suicide);
     duel.step(&[IssuedOrder::seat(SeatOrder::Buyback)]);
-    let ready = duel.me().buyback.expect("own buyback").ready_at;
+    let ready = duel.me().buyback().expect("own buyback").ready_at;
     while duel.tick() < ready {
         duel.step(&[]);
     }
@@ -214,7 +214,7 @@ fn a_bot_cannot_buy_back_while_its_hero_rises_by_an_aegis() {
     });
     duel.cheat(Cheat::Suicide);
     assert!(!duel.me().respawn_left.is_zero());
-    assert!(duel.me().kit.as_ref().expect("what it left").reincarnating);
+    assert!(duel.me().kit().expect("what it left").reincarnating);
     let gold = duel.gold();
     assert_eq!(
         duel.act("function Think() GetBot():ActionImmediate_Buyback() end"),

@@ -21,10 +21,10 @@ fn storm_bolt_told_reach_grows_with_scepter() {
     .build();
     s.advance(100.ms());
     // Control: bare told reach is 600 in both engines.
-    assert_eq!(s.view(sven).ability(Ab::STORM_BOLT).range, Some(600));
+    assert_eq!(s.view(sven).ability(Ab::STORM_BOLT).range(), Some(600));
     s.hero(sven).scepter();
     s.advance(100.ms());
-    assert_eq!(s.view(sven).ability(Ab::STORM_BOLT).range, Some(780));
+    assert_eq!(s.view(sven).ability(Ab::STORM_BOLT).range(), Some(780));
 }
 
 #[test]

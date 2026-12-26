@@ -254,5 +254,8 @@ fn vengeful_spirit_retribution_treads_and_scepter_illusion_vision() {
     let ill = s.wait_spawn(vs, "Scepter Strong Illusion", |u| {
         u.effects.iter().any(|e| e.id == Ef::VENGEANCE_HYBRID)
     });
-    assert_eq!(s.unit_view(ill).vision_radius, Some(Fixed::from_int(1800)));
+    assert_eq!(
+        s.unit_view(ill).vision_radius(),
+        Some(Fixed::from_int(1800))
+    );
 }

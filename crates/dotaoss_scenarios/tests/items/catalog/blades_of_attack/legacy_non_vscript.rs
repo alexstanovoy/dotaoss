@@ -22,7 +22,7 @@ fn blades_of_attack_shop_cost_refund_non_disassemblable_and_phase_boots_combine(
         s.view(axe)
             .try_item("item_blades_of_attack")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(450)
     );
 
@@ -39,7 +39,7 @@ fn blades_of_attack_shop_cost_refund_non_disassemblable_and_phase_boots_combine(
         s.view(axe)
             .try_item("item_blades_of_attack")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(450)
     );
     let g_pre = s.player(axe).gold();
@@ -53,7 +53,7 @@ fn blades_of_attack_shop_cost_refund_non_disassemblable_and_phase_boots_combine(
         s.view(axe)
             .try_item("item_blades_of_attack")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(225)
     );
     let g_pre = s.player(axe).gold();
@@ -69,7 +69,10 @@ fn blades_of_attack_shop_cost_refund_non_disassemblable_and_phase_boots_combine(
     assert!(s.view(axe).has_item("item_phase_boots"));
     assert!(!s.view(axe).has_item("item_blades_of_attack"));
     assert_eq!(
-        s.view(axe).try_item("item_phase_boots").unwrap().sell_price,
+        s.view(axe)
+            .try_item("item_phase_boots")
+            .unwrap()
+            .sell_price(),
         Some(1450)
     );
 }

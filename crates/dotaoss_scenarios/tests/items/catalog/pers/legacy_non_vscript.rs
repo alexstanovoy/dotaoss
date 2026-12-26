@@ -19,14 +19,14 @@ fn pers_shop_combine_always_disassemble_lock_and_sellback() {
         .buy("item_void_stone");
     assert!(s.view(lion).has_item("item_pers"));
     assert_eq!(
-        s.view(lion).try_item("item_pers").unwrap().sell_price,
+        s.view(lion).try_item("item_pers").unwrap().sell_price(),
         Some(1400)
     );
 
     // Wait past 10s grace -> sellback drops to 50% (700g), yet DOTA_ITEM_DISASSEMBLE_ALWAYS still works!
     s.advance(12.s());
     assert_eq!(
-        s.view(lion).try_item("item_pers").unwrap().sell_price,
+        s.view(lion).try_item("item_pers").unwrap().sell_price(),
         Some(700)
     );
     s.hero(lion).disassemble("item_pers");

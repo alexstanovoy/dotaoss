@@ -18,7 +18,7 @@ fn timber_chain_tells_the_reach_of_its_rank() {
     for _ in 1..=4 {
         s.hero(timber).learn(Ab::TIMBER_CHAIN, 1);
         s.advance(100.ms());
-        told.push(s.view(timber).ability(Ab::TIMBER_CHAIN).range);
+        told.push(s.view(timber).ability(Ab::TIMBER_CHAIN).range());
     }
     assert_eq!(told, [Some(750), Some(900), Some(1050), Some(1200)]);
 }

@@ -343,16 +343,16 @@ fn full_vision_illusions_preserve_hero_vision_radius() {
     );
 
     assert_eq!(
-        venge_view.vision_radius,
+        venge_view.vision_radius(),
         Some(Fixed::from_int(1800)),
         "Scepter Vengeance Illusion must preserve full 1800 daytime hero vision (got {:?})",
-        venge_view.vision_radius
+        venge_view.vision_radius()
     );
     assert_eq!(
-        dark_view.vision_radius,
+        dark_view.vision_radius(),
         Some(Fixed::from_int(1800)),
         "Grimstroke Dark Portrait illusion must preserve full 1800 daytime hero vision (got {:?})",
-        dark_view.vision_radius
+        dark_view.vision_radius()
     );
 }
 
@@ -674,7 +674,7 @@ fn windup_aggro_skips_invulnerable_unit_for_attackable_enemy() {
         .id;
 
     assert_eq!(
-        am.action_phase.map(|p| p.phase),
+        am.action_phase().map(|p| p.phase),
         Some(UnitActionPhase::AttackWindup),
         "sanity control: Anti-Mage must be in AttackWindup on tick 1"
     );

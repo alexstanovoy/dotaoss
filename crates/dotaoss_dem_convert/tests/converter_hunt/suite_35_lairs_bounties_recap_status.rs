@@ -398,7 +398,7 @@ fn death_recap_classifies_damage_type_zero_as_pure_not_physical() {
         .players
         .iter()
         .find(|p| p.team == Team::Radiant)
-        .and_then(|p| p.kit.as_ref())
+        .and_then(|p| p.kit())
         .and_then(|k| k.recap.as_ref())
         .expect("sanity: fallen Radiant hero must carry DeathRecap");
 
@@ -515,7 +515,7 @@ fn golden_neutral_creep_death_recap_preserves_neutral_id() {
         .players
         .iter()
         .find(|p| p.team == Team::Radiant)
-        .and_then(|p| p.kit.as_ref())
+        .and_then(|p| p.kit())
         .and_then(|k| k.recap.as_ref())
         .expect("sanity: fallen hero must have DeathRecap");
     assert_eq!(
@@ -839,9 +839,9 @@ fn hero_death_clears_item_disassembly_window_in_fallen_kit() {
         .find(|it| it.id == ItemId::LOTUS_ORB)
         .expect("sanity: Lotus Orb present while alive");
     assert!(
-        matches!(alive_lotus.disassembly, Some(Disassembly::Window { .. })),
+        matches!(alive_lotus.disassembly(), Some(Disassembly::Window { .. })),
         "sanity: fresh Lotus Orb while alive must report Disassembly::Window, got {:?}",
-        alive_lotus.disassembly
+        alive_lotus.disassembly()
     );
 
     // Target: after hero death on tick 1, the disassembly window ends immediately.
@@ -849,7 +849,7 @@ fn hero_death_clears_item_disassembly_window_in_fallen_kit() {
         .players
         .iter()
         .find(|p| p.team == Team::Radiant)
-        .and_then(|p| p.kit.as_ref())
+        .and_then(|p| p.kit())
         .and_then(|kit| {
             kit.items
                 .iter()
@@ -858,9 +858,10 @@ fn hero_death_clears_item_disassembly_window_in_fallen_kit() {
         })
         .expect("sanity: Lotus Orb present in fallen kit");
     assert_eq!(
-        dead_lotus.disassembly, None,
+        dead_lotus.disassembly(),
+        None,
         "hero death must terminate Disassembly::Window on carried items in PlayerView::kit, got {:?}",
-        dead_lotus.disassembly
+        dead_lotus.disassembly()
     );
 }
 

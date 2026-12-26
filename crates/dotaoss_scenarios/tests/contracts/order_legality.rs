@@ -632,9 +632,9 @@ fn order_legality_every_hero_projected_learnable_slot_is_accepted() {
         for (&handle, hero_def) in handles.iter().zip(chunk.iter()) {
             for (idx, ab) in s.view(handle).abilities.iter().enumerate() {
                 if hero_def.id == HeroId::MORPHLING && ab.id == AbilityId::ATTRIBUTE_SHIFT_STR {
-                    assert_eq!(ab.learnable, Some(false));
+                    assert_eq!(ab.learnable(), Some(false));
                 }
-                if ab.learnable == Some(true) {
+                if ab.learnable() == Some(true) {
                     let ord = Order::Learn {
                         slot: AbilitySlot::new(idx as u8).expect("slot"),
                     };
@@ -828,7 +828,7 @@ fn ability_alternate_action_never_emits_order_rejected_as_wrong_target_across_al
                 let slots_len = s.view(handle).abilities.len();
                 for idx in 0..slots_len {
                     let slot = AbilitySlot::new(idx as u8).expect("slot");
-                    if s.view(handle).abilities[idx].learnable == Some(true) {
+                    if s.view(handle).abilities[idx].learnable() == Some(true) {
                         drop(s.hero(handle).try_order(Order::Learn { slot }));
                     }
                 }
@@ -845,7 +845,7 @@ fn ability_alternate_action_never_emits_order_rejected_as_wrong_target_across_al
                 let world_view = s.view_of(handle).as_view().clone();
                 let unit = s.view(handle);
                 for (idx, ab) in unit.abilities.iter().enumerate() {
-                    if !ab.visible || ab.passive {
+                    if !ab.visible() || ab.passive {
                         continue;
                     }
                     let Some(alt) = unit_ability_alternate_action(&world_view, &unit, ab) else {

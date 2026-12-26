@@ -38,7 +38,7 @@ fn a_fresh_script_controller_does_not_adopt_an_external_server_shift_queue() {
     {
         support::fold(session, stream);
     }
-    assert_eq!(sessions[0].own_hero().unwrap().queue.len(), 1);
+    assert_eq!(sessions[0].own_hero().unwrap().queue().len(), 1);
     let turn = reader(0).think(&sessions[0]).unwrap();
     support::assert_ran_clean(&turn);
     let stop = crate::support::issue(
@@ -53,6 +53,6 @@ fn a_fresh_script_controller_does_not_adopt_an_external_server_shift_queue() {
     {
         support::fold(session, stream);
     }
-    assert_eq!(sessions[0].own_hero().unwrap().queue.len(), 0);
+    assert_eq!(sessions[0].own_hero().unwrap().queue().len(), 0);
     assert!(reader(0).think(&sessions[0]).unwrap().failures.is_empty());
 }

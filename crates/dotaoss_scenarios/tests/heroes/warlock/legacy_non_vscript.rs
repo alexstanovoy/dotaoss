@@ -154,12 +154,15 @@ fn warlock_legacy_bonds_groups_fog_blink_golems_bounty_imps_trees_and_reset() {
     s.set_unit_hp(creep, 30);
     let (gold0, cs0) = (
         s.player(w).gold(),
-        s.player(w).creep_score.map_or(0, |c| c.last_hits),
+        s.player(w).creep_score().map_or(0, |c| c.last_hits),
     );
     s.unit(golem).attack(creep);
     s.wait_for_unit_gone(creep, 3.s());
     assert!(s.player(w).gold() > gold0);
-    assert_eq!(s.player(w).creep_score.map_or(0, |c| c.last_hits), cs0 + 1);
+    assert_eq!(
+        s.player(w).creep_score().map_or(0, |c| c.last_hits),
+        cs0 + 1
+    );
     s.hero(w).scepter();
     for _ in 0..3 {
         s.hero(w)

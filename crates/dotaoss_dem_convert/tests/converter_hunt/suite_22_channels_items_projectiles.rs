@@ -157,12 +157,12 @@ fn spirit_bear_item_channel_projects_active_item_and_action_phase() {
         "sanity: Spirit Bear must carry Town Portal Scroll in town_portal slot"
     );
     assert_eq!(
-        last_bear.active_item,
+        last_bear.active_item(),
         Some(ItemSlot::TOWN_PORTAL),
         "Spirit Bear channeling Town Portal Scroll must project active_item = Some(ItemSlot::TOWN_PORTAL)"
     );
     assert_eq!(
-        last_bear.action_phase.map(|p| p.phase),
+        last_bear.action_phase().map(|p| p.phase),
         Some(UnitActionPhase::Channel),
         "Spirit Bear channeling Town Portal Scroll must project UnitActionPhase::Channel"
     );
@@ -199,12 +199,12 @@ fn hero_item_channel_sets_channelling_status_flag() {
                 .iter()
                 .find(|u| u.kind == UnitKind::Hero && u.team == Team::Radiant)
         })
-        .find(|u| u.active_item == Some(ItemSlot::of::<0>()))
+        .find(|u| u.active_item() == Some(ItemSlot::of::<0>()))
         .expect(
             "sanity: Lina must report active_item = Some(slot 0) while channeling Meteor Hammer",
         );
     assert_eq!(
-        lina.action_phase.map(|p| p.phase),
+        lina.action_phase().map(|p| p.phase),
         Some(UnitActionPhase::Channel),
         "sanity: Lina must project UnitActionPhase::Channel while channeling Meteor Hammer"
     );
@@ -255,12 +255,12 @@ fn expired_item_channel_timestamp_does_not_stick_active_item_and_channel_phase()
         .find(|u| u.kind == UnitKind::Hero && u.team == Team::Radiant)
         .expect("sanity: must have snapshot during Meteor Hammer channel");
     assert_eq!(
-        during.active_item,
+        during.active_item(),
         Some(ItemSlot::of::<0>()),
         "sanity: Meteor Hammer must be active_item during its 2.0s channel window"
     );
     assert_eq!(
-        during.action_phase.map(|p| p.phase),
+        during.action_phase().map(|p| p.phase),
         Some(UnitActionPhase::Channel),
         "sanity: Meteor Hammer must be in Channel phase during its 2.0s channel window"
     );
@@ -275,11 +275,12 @@ fn expired_item_channel_timestamp_does_not_stick_active_item_and_channel_phase()
         })
         .expect("sanity: must have late snapshot after channel expired");
     assert_eq!(
-        after.active_item, None,
+        after.active_item(),
+        None,
         "stale m_flChannelStartTime 15s after Meteor Hammer channel started must not leave active_item set"
     );
     assert_ne!(
-        after.action_phase.map(|p| p.phase),
+        after.action_phase().map(|p| p.phase),
         Some(UnitActionPhase::Channel),
         "stale m_flChannelStartTime past item_channel_time must not leave hero stuck in Channel phase"
     );
@@ -544,18 +545,18 @@ fn hero_off_bar_utility_channel_projects_channel_view_and_action_phase() {
         })
         .expect("sanity: Radiant Lina must exist");
     assert!(
-        lina.hidden_abilities
+        lina.hidden_abilities()
             .iter()
             .any(|ab| ab.id == AbilityId::TWIN_GATE_WARP),
         "sanity: twin_gate_portal_warp must appear in hero.hidden_abilities"
     );
     assert_eq!(
-        lina.channel.map(|ch| ch.ability),
+        lina.channel().map(|ch| ch.ability),
         Some(AbilityId::TWIN_GATE_WARP),
         "hero channeling off-the-bar Twin Gate Warp must project UnitView::channel"
     );
     assert_eq!(
-        lina.action_phase.map(|p| p.phase),
+        lina.action_phase().map(|p| p.phase),
         Some(UnitActionPhase::Channel),
         "hero channeling off-the-bar Twin Gate Warp must project UnitActionPhase::Channel"
     );
@@ -607,18 +608,18 @@ fn courier_twin_gate_warp_channel_projects_channel_view_and_action_phase() {
         .expect("sanity: Radiant courier must exist");
     assert!(
         courier_view
-            .hidden_abilities
+            .hidden_abilities()
             .iter()
             .any(|ab| ab.id == AbilityId::TWIN_GATE_WARP),
         "sanity: courier must expose TWIN_GATE_WARP in hidden_abilities"
     );
     assert_eq!(
-        courier_view.channel.map(|ch| ch.ability),
+        courier_view.channel().map(|ch| ch.ability),
         Some(AbilityId::TWIN_GATE_WARP),
         "courier channeling Twin Gate Warp must project UnitView::channel"
     );
     assert_eq!(
-        courier_view.action_phase.map(|p| p.phase),
+        courier_view.action_phase().map(|p| p.phase),
         Some(UnitActionPhase::Channel),
         "courier channeling Twin Gate Warp must project UnitActionPhase::Channel"
     );

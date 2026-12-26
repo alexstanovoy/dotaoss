@@ -36,7 +36,7 @@ fn pipe_shop_recipe_cost_combine_lock_and_disassemble_grace() {
     s.hero(hero).set_combine_lock("item_shawl", false);
     s.wait_for_item(hero, "item_pipe", 1.s());
     assert_eq!(
-        s.view(hero).try_item("item_pipe").unwrap().sell_price,
+        s.view(hero).try_item("item_pipe").unwrap().sell_price(),
         Some(3725)
     );
 
@@ -62,7 +62,7 @@ fn pipe_shop_recipe_cost_combine_lock_and_disassemble_grace() {
             .is_accepted()
     );
     assert_eq!(
-        s.view(hero).try_item("item_pipe").unwrap().sell_price,
+        s.view(hero).try_item("item_pipe").unwrap().sell_price(),
         Some(1862)
     );
     s.hero(hero).sell("item_pipe");
@@ -73,7 +73,7 @@ fn pipe_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_recipe_pipe")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(675)
     );
     s.advance(11.s());
@@ -81,7 +81,7 @@ fn pipe_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_recipe_pipe")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(337)
     );
 }

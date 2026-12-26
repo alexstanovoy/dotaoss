@@ -47,14 +47,14 @@ fn primal_roar_told_reach_includes_its_talent() {
     // `special_bonus_unique_beastmaster_4`. dotaoss tells 600 for both.
     let (mut s, [beastmaster, _]) = beastmaster(&[(Ab::PRIMAL_ROAR, 3)]);
     assert_eq!(
-        s.view(beastmaster).ability(Ab::PRIMAL_ROAR).range,
+        s.view(beastmaster).ability(Ab::PRIMAL_ROAR).range(),
         Some(600)
     );
     s.hero(beastmaster)
         .talent("special_bonus_unique_beastmaster_4");
     s.advance(100.ms());
     assert_eq!(
-        s.view(beastmaster).ability(Ab::PRIMAL_ROAR).range,
+        s.view(beastmaster).ability(Ab::PRIMAL_ROAR).range(),
         Some(800)
     );
 }
@@ -64,7 +64,7 @@ fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
         .as_view()
         .abilities
         .iter()
-        .filter(|b| b.visible)
+        .filter(|b| b.visible())
         .filter_map(|b| b.id.key())
         .collect()
 }
@@ -105,12 +105,12 @@ fn wild_axes_and_primal_roar_told_reach_includes_aether_lens() {
     // Live Dota 7029 (`GetEffectiveCastRange`): Wild Axes 1500 -> 1700, Primal Roar 600 -> 800
     // with Aether Lens (+200 cast range).
     let (mut s, [bm, _]) = beastmaster(&[(Ab::WILD_AXES, 4), (Ab::PRIMAL_ROAR, 3)]);
-    assert_eq!(s.view(bm).ability(Ab::WILD_AXES).range, Some(1500));
-    assert_eq!(s.view(bm).ability(Ab::PRIMAL_ROAR).range, Some(600));
+    assert_eq!(s.view(bm).ability(Ab::WILD_AXES).range(), Some(1500));
+    assert_eq!(s.view(bm).ability(Ab::PRIMAL_ROAR).range(), Some(600));
     s.hero(bm).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(bm).ability(Ab::WILD_AXES).range, Some(1700));
-    assert_eq!(s.view(bm).ability(Ab::PRIMAL_ROAR).range, Some(800));
+    assert_eq!(s.view(bm).ability(Ab::WILD_AXES).range(), Some(1700));
+    assert_eq!(s.view(bm).ability(Ab::PRIMAL_ROAR).range(), Some(800));
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn thunderhide_ability_bar_includes_thunderhide_drum() {
         .unit_view(hide)
         .abilities
         .iter()
-        .filter(|b| b.visible)
+        .filter(|b| b.visible())
         .filter_map(|b| b.id.key())
         .collect();
     assert_eq!(

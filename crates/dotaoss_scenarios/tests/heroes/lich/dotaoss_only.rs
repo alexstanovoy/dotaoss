@@ -10,7 +10,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 fn sinister_gaze_reach_includes_an_aether_lens() {
     let (mut s, [lich]) =
         TestServer::arena([Seat::rad(HeroId::LICH).level(7).learn(Ab::SINISTER_GAZE, 4)]).build();
-    let reach = |s: &TestServer| s.view(lich).ability(Ab::SINISTER_GAZE).range;
+    let reach = |s: &TestServer| s.view(lich).ability(Ab::SINISTER_GAZE).range();
     assert_eq!(reach(&s), Some(600));
     s.hero(lich).item("item_aether_lens");
     s.advance(100.ms());
@@ -29,7 +29,7 @@ fn ice_spire_is_hidden_before_shard() {
             .as_view()
             .abilities
             .iter()
-            .filter(|a| a.visible)
+            .filter(|a| a.visible())
             .map(|a| a.id)
             .collect()
     };
@@ -45,5 +45,5 @@ fn ice_spire_is_hidden_before_shard() {
     );
     s.hero(lich).shard();
     s.advance(200.ms());
-    assert!(s.view(lich).ability(Ab::ICE_SPIRE).visible);
+    assert!(s.view(lich).ability(Ab::ICE_SPIRE).visible());
 }

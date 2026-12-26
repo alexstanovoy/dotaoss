@@ -14,14 +14,14 @@ fn geomagnetic_grip_told_reach_grows_with_rank_and_aether_lens() {
     for _ in 0..4 {
         s.hero(es).learn(Ab::GEOMAGNETIC_GRIP, 1);
         s.advance(100.ms());
-        told.push(s.view(es).ability(Ab::GEOMAGNETIC_GRIP).range);
+        told.push(s.view(es).ability(Ab::GEOMAGNETIC_GRIP).range());
     }
     // Control: rank 1 matches 1000.
     assert_eq!(told[0], Some(1000));
     assert_eq!(told, [1000, 1100, 1200, 1300].map(Some));
     s.hero(es).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(es).ability(Ab::GEOMAGNETIC_GRIP).range, Some(1500));
+    assert_eq!(s.view(es).ability(Ab::GEOMAGNETIC_GRIP).range(), Some(1500));
 }
 
 #[test]

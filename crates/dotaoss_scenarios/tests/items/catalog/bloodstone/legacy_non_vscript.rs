@@ -29,7 +29,10 @@ fn bloodstone_shop_combine_lock_disassemble_and_sellback() {
         .buy("item_energy_booster");
     assert!(s.view(lina).has_item("item_bloodstone"));
     assert_eq!(
-        s.view(lina).try_item("item_bloodstone").unwrap().sell_price,
+        s.view(lina)
+            .try_item("item_bloodstone")
+            .unwrap()
+            .sell_price(),
         Some(4700)
     );
 
@@ -47,7 +50,10 @@ fn bloodstone_shop_combine_lock_disassemble_and_sellback() {
     assert!(s.view(lina).has_item("item_bloodstone"));
     s.advance(12.s());
     assert_eq!(
-        s.view(lina).try_item("item_bloodstone").unwrap().sell_price,
+        s.view(lina)
+            .try_item("item_bloodstone")
+            .unwrap()
+            .sell_price(),
         Some(2350)
     );
     let slot = s.view(lina).slot_of("item_bloodstone").unwrap();

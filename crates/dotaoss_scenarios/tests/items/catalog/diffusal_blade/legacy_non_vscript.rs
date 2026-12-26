@@ -34,7 +34,7 @@ fn diffusal_blade_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_diffusal_blade")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(2500)
     );
 
@@ -61,7 +61,7 @@ fn diffusal_blade_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_diffusal_blade")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1250)
     );
     s.hero(hero).sell("item_diffusal_blade");
@@ -72,7 +72,7 @@ fn diffusal_blade_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_recipe_diffusal_blade")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1050)
     );
     s.advance(11.s());
@@ -80,7 +80,7 @@ fn diffusal_blade_shop_recipe_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_recipe_diffusal_blade")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(525)
     );
 }

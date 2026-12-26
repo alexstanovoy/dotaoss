@@ -354,7 +354,7 @@ pub fn run_in_dotaoss(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String>
                     let hp = server.try_actor_view(aref).map_or(0, |u| u.hp);
                     hp_map.insert(name.clone(), hp);
                     let xp = match aref {
-                        ActorRef::Seat(s) => server.player(s).xp,
+                        ActorRef::Seat(s) => server.player(s).xp(),
                         ActorRef::Unit(_) => 0,
                     };
                     xp_map.insert(name.clone(), xp);
@@ -1344,14 +1344,14 @@ fn eval_dotaoss_assertion(
         }
         AssertionKind::XpEq { expected } => {
             let cur = match aref {
-                ActorRef::Seat(s) => server.player(s).xp,
+                ActorRef::Seat(s) => server.player(s).xp(),
                 ActorRef::Unit(_) => 0,
             };
             (cur == *expected, expected.to_string(), cur.to_string())
         }
         AssertionKind::XpRange { min, max } => {
             let cur = match aref {
-                ActorRef::Seat(s) => server.player(s).xp,
+                ActorRef::Seat(s) => server.player(s).xp(),
                 ActorRef::Unit(_) => 0,
             };
             (
@@ -1370,7 +1370,7 @@ fn eval_dotaoss_assertion(
                 .copied()
                 .unwrap_or(0);
             let cur = match aref {
-                ActorRef::Seat(s) => server.player(s).xp,
+                ActorRef::Seat(s) => server.player(s).xp(),
                 ActorRef::Unit(_) => 0,
             };
             let delta = cur - base;
@@ -1387,7 +1387,7 @@ fn eval_dotaoss_assertion(
                 .copied()
                 .unwrap_or(0);
             let cur = match aref {
-                ActorRef::Seat(s) => server.player(s).xp,
+                ActorRef::Seat(s) => server.player(s).xp(),
                 ActorRef::Unit(_) => 0,
             };
             let delta = cur - base;

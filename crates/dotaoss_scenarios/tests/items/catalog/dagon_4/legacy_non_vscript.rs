@@ -23,7 +23,7 @@ fn dagon_4_upgrade_cost_and_sellback() {
     // Total cost 6300g -> 50% sellback = 3150g after 10s grace; disassemble rejected.
     s.advance(10.5.s());
     assert_eq!(
-        s.view(lion).try_item("item_dagon_4").unwrap().sell_price,
+        s.view(lion).try_item("item_dagon_4").unwrap().sell_price(),
         Some(3150)
     );
     let slot = s.view(lion).slot_of("item_dagon_4").unwrap();

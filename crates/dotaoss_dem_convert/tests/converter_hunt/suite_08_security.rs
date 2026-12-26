@@ -167,9 +167,9 @@ fn negative_reliable_gold_is_clamped_to_non_negative() {
         .find(|p| p.slot == SlotId::of::<0>())
         .expect("Radiant player");
     assert!(
-        rad_player.reliable_gold.unwrap_or(0) >= 0,
+        rad_player.reliable_gold().unwrap_or(0) >= 0,
         "PlayerView::reliable_gold must be clamped to >= 0 like gold and net worth, got {:?}",
-        rad_player.reliable_gold
+        rad_player.reliable_gold()
     );
 }
 

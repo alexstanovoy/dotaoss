@@ -194,7 +194,7 @@ fn interaction_mana(body: &UnitView, def: &AbilityDef, cheats: bool, rates_shown
         return Verdict::Unknown(UnknownReason::RoundedMana);
     }
     let rate = body
-        .cast_rates
+        .cast_rates()
         .map_or(crate::rules::NOMINAL_BP, |(_, mana_rate)| mana_rate)
         .max(1);
     match mana_affordability(mana, cost_after(base, rate)) {
@@ -215,10 +215,10 @@ fn costs_shown(body: &UnitView) -> bool {
     body.abilities
         .iter()
         .take(dotaoss_proto::limits::MAX_ABILITY_SLOTS)
-        .any(|ability| ability.mana_cost.is_some_and(|cost| cost > 0))
+        .any(|ability| ability.mana_cost().is_some_and(|cost| cost > 0))
         || body
             .items
             .iter()
             .flatten()
-            .any(|item: &ItemView| item.mana_cost > 0)
+            .any(|item: &ItemView| item.mana_cost() > 0)
 }

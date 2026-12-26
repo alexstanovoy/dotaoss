@@ -696,11 +696,11 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
     assert_eq!(rad_view9.tick, Tick::new(9));
     let has_rad_neutral = rad_view9
         .player(SlotId::of::<0>())
-        .and_then(|p| p.neutral_offer.as_ref())
+        .and_then(|p| p.neutral_offer())
         .is_some_and(|v| v.crafted_tier == 1);
     let has_dire_neutral = rad_view9
         .player(SlotId::of::<1>())
-        .and_then(|p| p.neutral_offer.as_ref())
+        .and_then(|p| p.neutral_offer())
         .is_some();
     assert!(
         has_rad_neutral,
@@ -714,7 +714,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
         last_snapshot(&step8[0])
             .expect("dire t9")
             .player(SlotId::of::<0>())
-            .and_then(|p| p.neutral_offer.as_ref())
+            .and_then(|p| p.neutral_offer())
             .is_none(),
         "Dire never sees Radiant's neutral offer"
     );
@@ -725,14 +725,14 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
         last_snapshot(&step9[0])
             .expect("rad t10")
             .player(SlotId::of::<0>())
-            .and_then(|p| p.neutral_offer.as_ref())
+            .and_then(|p| p.neutral_offer())
             .is_some_and(|v| v.crafted_tier == 1)
     );
     assert!(
         last_snapshot(&step9[0])
             .expect("rad t10")
             .player(SlotId::of::<1>())
-            .and_then(|p| p.neutral_offer.as_ref())
+            .and_then(|p| p.neutral_offer())
             .is_none()
     );
 

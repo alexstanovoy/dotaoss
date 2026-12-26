@@ -9,7 +9,7 @@ fn bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
     s.view(seat)
         .abilities
         .iter()
-        .filter(|button| button.visible)
+        .filter(|button| button.visible())
         .map(|button| button.id)
         .collect()
 }
@@ -178,7 +178,7 @@ fn bex_tendril_is_uncontrollable() {
     // Control: Tendril has 60 max HP.
     assert_eq!(view.max_hp, 60);
     assert_eq!(
-        view.controllable_by,
+        view.controllable_by(),
         Some(0),
         "Tendril is uncontrollable in live 7029 (ctrl=false)"
     );

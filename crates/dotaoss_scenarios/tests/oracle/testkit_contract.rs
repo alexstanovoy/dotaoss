@@ -104,7 +104,7 @@ fn without_handles_normalizes_entity_ids_but_catches_all_world_and_player_field_
     let fresh = EntityId::new(999, 7);
     for unit in &mut remapped.units {
         unit.id = fresh;
-        unit.control_host = unit.control_host.map(|_| fresh);
+        unit.set_control_host(unit.control_host().map(|_| fresh));
         for eff in &mut unit.effects {
             eff.caster = eff.caster.map(|_| fresh);
         }
@@ -128,7 +128,8 @@ fn without_handles_normalizes_entity_ids_but_catches_all_world_and_player_field_
     assert_ne!(without_handles(&base), without_handles(&with_zone));
 
     let mut diff_gold = base.clone();
-    diff_gold.players[0].gold = Some(diff_gold.players[0].gold.unwrap_or(0) + 1);
+    let next_gold = diff_gold.players[0].gold().unwrap_or(0) + 1;
+    diff_gold.players[0].set_gold(Some(next_gold));
     assert_ne!(without_handles(&base), without_handles(&diff_gold));
 
     let mut with_tree = base.clone();
@@ -136,15 +137,15 @@ fn without_handles_normalizes_entity_ids_but_catches_all_world_and_player_field_
     assert_ne!(without_handles(&base), without_handles(&with_tree));
 
     let mut with_host = base.clone();
-    with_host.units[0].control_host = Some(fresh);
+    with_host.units[0].set_control_host(Some(fresh));
     assert_ne!(without_handles(&base), without_handles(&with_host));
 
     let mut q1 = base.clone();
     let mut q2 = base.clone();
-    q1.units[0].queue.push(Order::Attack {
+    q1.units[0].queue_mut().push(Order::Attack {
         target: dotaoss_proto::AttackTarget::Unit(EntityId::new(1, 1)),
     });
-    q2.units[0].queue.push(Order::Attack {
+    q2.units[0].queue_mut().push(Order::Attack {
         target: dotaoss_proto::AttackTarget::Unit(EntityId::new(42, 9)),
     });
     assert_eq!(without_handles(&q1), without_handles(&q2));
@@ -824,9 +825,9 @@ fn actor_cheat_order_and_staging_wrappers_execute_cleanly_over_wire() {
     // Item orders: buy (to stash when away from shop), set_combine_lock, sell, move_item, drop_item.
     s.hero(sven).item("item_ogre_axe");
     s.hero(sven).set_combine_lock("item_ogre_axe", true);
-    assert_eq!(s.view(sven).item("item_ogre_axe").locked, Some(true));
+    assert_eq!(s.view(sven).item("item_ogre_axe").locked(), Some(true));
     s.hero(sven).set_combine_lock("item_ogre_axe", false);
-    assert_eq!(s.view(sven).item("item_ogre_axe").locked, Some(false));
+    assert_eq!(s.view(sven).item("item_ogre_axe").locked(), Some(false));
     s.hero(sven).move_item(
         dotaoss_proto::ItemSlot::of::<0>(),
         dotaoss_proto::ItemSlot::of::<1>(),

@@ -21,14 +21,20 @@ fn echo_sabre_shop_combine_always_disassemble_and_sellback() {
     s.hero(axe).buy("item_void_stone");
     assert!(s.view(axe).has_item("item_echo_sabre"));
     assert_eq!(
-        s.view(axe).try_item("item_echo_sabre").unwrap().sell_price,
+        s.view(axe)
+            .try_item("item_echo_sabre")
+            .unwrap()
+            .sell_price(),
         Some(2700)
     );
 
     // Past 10s grace: sellback = 50% (1350g), yet DOTA_ITEM_DISASSEMBLE_ALWAYS still works!
     s.advance(12.s());
     assert_eq!(
-        s.view(axe).try_item("item_echo_sabre").unwrap().sell_price,
+        s.view(axe)
+            .try_item("item_echo_sabre")
+            .unwrap()
+            .sell_price(),
         Some(1350)
     );
     s.hero(axe).disassemble("item_echo_sabre");

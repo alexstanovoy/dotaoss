@@ -129,7 +129,7 @@ fn snap_gold(s: &TestServer, seats: &[SeatHandle]) -> Vec<(i32, i32)> {
         .iter()
         .map(|&seat| {
             let p = s.player(seat);
-            (p.reliable_gold.unwrap(), p.unreliable_gold().unwrap())
+            (p.reliable_gold(), p.unreliable_gold().unwrap())
         })
         .collect()
 }
@@ -712,15 +712,12 @@ fn death_rewards_credit_unreliable_gold_only_and_grant_shard_by_net_worth() {
 
     let s0 = snap_gold(&s, &seats);
     slay_tormentor_as(&mut s, sven);
-    let passive0 = s.player(pudge).reliable_gold.unwrap() - s0[5].0;
+    let passive0 = s.player(pudge).reliable_gold() - s0[5].0;
     for (i, &(r0, u0)) in s0.iter().take(5).enumerate() {
         let p = s.player(seats[i]);
         assert!(!p.has_shard());
         assert_eq!(
-            (
-                p.unreliable_gold().unwrap() - u0,
-                p.reliable_gold.unwrap() - r0
-            ),
+            (p.unreliable_gold().unwrap() - u0, p.reliable_gold() - r0),
             (125, passive0)
         );
     }
@@ -731,7 +728,7 @@ fn death_rewards_credit_unreliable_gold_only_and_grant_shard_by_net_worth() {
     respawn_tormentor(&mut s);
     let s1 = snap_gold(&s, &seats);
     slay_tormentor_as(&mut s, sven);
-    let passive1 = s.player(pudge).reliable_gold.unwrap() - s1[5].0;
+    let passive1 = s.player(pudge).reliable_gold() - s1[5].0;
     let sharded: Vec<usize> = (0..5).filter(|&i| s.player(seats[i]).has_shard()).collect();
     assert_eq!(sharded.len(), 1);
     let winner = sharded[0];
@@ -743,10 +740,7 @@ fn death_rewards_credit_unreliable_gold_only_and_grant_shard_by_net_worth() {
     for (i, &(r1, u1)) in s1.iter().take(5).enumerate().filter(|&(i, _)| i != winner) {
         let p = s.player(seats[i]);
         assert_eq!(
-            (
-                p.unreliable_gold().unwrap() - u1,
-                p.reliable_gold.unwrap() - r1
-            ),
+            (p.unreliable_gold().unwrap() - u1, p.reliable_gold() - r1),
             (175, passive1)
         );
     }
@@ -786,14 +780,11 @@ fn death_rewards_grant_sole_dead_unsharded_hero_and_pay_415_unreliable_fallback(
     respawn_tormentor(&mut s);
     let s3 = snap_gold(&s, &seats);
     slay_tormentor_as(&mut s, sven);
-    let passive3 = s.player(pudge).reliable_gold.unwrap() - s3[5].0;
+    let passive3 = s.player(pudge).reliable_gold() - s3[5].0;
     for (i, &(r3, u3)) in s3.iter().take(5).enumerate() {
         let p = s.player(seats[i]);
         assert_eq!(
-            (
-                p.unreliable_gold().unwrap() - u3,
-                p.reliable_gold.unwrap() - r3
-            ),
+            (p.unreliable_gold().unwrap() - u3, p.reliable_gold() - r3),
             (ALL_SHARDED_GOLD, passive3)
         );
     }

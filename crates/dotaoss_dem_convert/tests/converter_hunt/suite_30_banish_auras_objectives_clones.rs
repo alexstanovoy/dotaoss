@@ -326,7 +326,7 @@ fn outpost_being_captured_marks_opposing_team_objective_ready_false() {
         if radiant_capturing {
             let axe = find_hero(snap, Team::Radiant);
             assert!(
-                axe.channel.is_some(),
+                axe.channel().is_some(),
                 "sanity: Radiant Axe must be actively channeling capture"
             );
         }

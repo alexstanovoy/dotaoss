@@ -43,10 +43,10 @@ fn luna_lunar_blessing_night_vision_bonus() {
     let luna = find_hero(&decoded.snapshots[0], Team::Radiant);
     // Level 10 Luna at night: 800 base + (200 + 20 * 10) = 1200.
     assert_eq!(
-        luna.vision_radius,
+        luna.vision_radius(),
         Some(Fixed::from_int(1200)),
         "expected Lunar Blessing to grant +400 night vision at level 10 (total 1200), got {:?}",
-        luna.vision_radius
+        luna.vision_radius()
     );
 }
 
@@ -350,7 +350,7 @@ fn harmonizer_ignores_hidden_abilities_in_ready_count() {
         .find(|a| a.id == AbilityId::UNSTABLE_CONCOCTION)
         .expect("unstable concoction present");
     assert!(
-        !conc.visible,
+        !conc.visible(),
         "sanity: alchemist_unstable_concoction must be hidden while brewing"
     );
     let acid = alch
@@ -363,10 +363,10 @@ fn harmonizer_ignores_hidden_abilities_in_ready_count() {
     let base_cost = dotaoss_core::ability_mana_cost(AbilityId::ACID_SPRAY, 1);
     let one_ready_cost = dotaoss_core::cost_after(base_cost, dotaoss_core::rules::NOMINAL_BP - 700);
     assert_eq!(
-        acid.mana_cost,
+        acid.mana_cost(),
         Some(one_ready_cost),
         "Harmonizer should discount by 1 visible ready spell ({one_ready_cost}), not 2 (counting hidden Unstable Concoction), got {:?}",
-        acid.mana_cost
+        acid.mana_cost()
     );
 }
 
@@ -397,10 +397,10 @@ fn spirit_bear_carrying_gem_preserves_true_sight_radius() {
         .find(|u| u.kind == UnitKind::CreepHero && u.team == Team::Radiant)
         .expect("Spirit Bear present");
     assert_eq!(
-        bear_view.true_sight_radius,
+        bear_view.true_sight_radius(),
         Some(Fixed::from_int(900)),
         "Spirit Bear carrying Gem of True Sight should have 900 true sight radius, got {:?}",
-        bear_view.true_sight_radius
+        bear_view.true_sight_radius()
     );
 }
 

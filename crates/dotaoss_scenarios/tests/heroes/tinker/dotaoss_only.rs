@@ -14,7 +14,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 fn tinker_laser_reach_includes_an_aether_lens() {
     let (mut s, [tinker]) =
         TestServer::arena([Seat::rad(HeroId::TINKER).level(7).learn(Ab::LASER, 1)]).build();
-    let reach = |s: &TestServer| s.view(tinker).ability(Ab::LASER).range;
+    let reach = |s: &TestServer| s.view(tinker).ability(Ab::LASER).range();
     // Control: bare Laser reach is 600.
     assert_eq!(reach(&s), Some(600));
     s.hero(tinker).item("item_aether_lens");

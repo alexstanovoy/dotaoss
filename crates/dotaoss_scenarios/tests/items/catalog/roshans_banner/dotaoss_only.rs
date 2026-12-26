@@ -9,7 +9,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 fn roshans_banner_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_roshans_banner")]).build();
-    let reach = |s: &TestServer| s.view(lion).item("item_roshans_banner").range;
+    let reach = |s: &TestServer| s.view(lion).item("item_roshans_banner").range();
     // Control: bare KV cast range.
     assert_eq!(reach(&s), 1200);
     s.hero(lion).item("item_aether_lens");

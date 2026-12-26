@@ -155,10 +155,10 @@ fn destroying_a_tombstone_gives_no_experience() {
     let stone = s.wait_spawn(und, "Tombstone", |u| {
         u.owner == Some(SlotId::of::<0>()) && u.kind == UnitKind::WardCombat
     });
-    let xp0 = s.player(sven).xp;
+    let xp0 = s.player(sven).xp();
     s.hero(sven).attack(stone);
     s.wait_for_unit_gone(stone, 20.s());
-    assert_eq!(s.player(sven).xp - xp0, 0);
+    assert_eq!(s.player(sven).xp() - xp0, 0);
 }
 
 #[test]

@@ -42,8 +42,8 @@ fn assert_unit_inf(s: &TestServer, u: UnitHandle, id: Ef, want: Inflictor) {
 fn assert_own_deny(s: &TestServer, dire: SeatHandle, u: UnitHandle, want: Option<De>) {
     assert_eq!(
         (
-            s.unit_view(u).deny.clone(),
-            s.try_unit_view_for(dire, u).unwrap().deny.clone()
+            s.unit_view(u).deny().cloned(),
+            s.try_unit_view_for(dire, u).unwrap().deny().cloned()
         ),
         (want, None)
     );
@@ -137,7 +137,7 @@ fn activity_rates_scale_attack_speed_and_hold_nominal_during_cast_point() {
     s.hero(pudge).attack(axe);
     s.wait_until(3.s(), "Pudge enters attack phase", |s| {
         matches!(
-            s.view(pudge).action_phase.map(|p| p.phase),
+            s.view(pudge).action_phase().map(|p| p.phase),
             Some(UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing)
         )
     });
@@ -148,7 +148,7 @@ fn activity_rates_scale_attack_speed_and_hold_nominal_during_cast_point() {
     let aim = s.view(axe).pos;
     s.hero(pudge).cast_on(Ab::MEAT_HOOK, aim);
     s.wait_until(2.s(), "Pudge enters CastPoint", |s| {
-        s.view(pudge).action_phase.map(|p| p.phase) == Some(UnitActionPhase::CastPoint)
+        s.view(pudge).action_phase().map(|p| p.phase) == Some(UnitActionPhase::CastPoint)
     });
     assert_eq!(
         (
@@ -218,16 +218,21 @@ fn alternate_actions_unstable_concoction_visibility_public_enabled_private() {
     let (brew, throw) = (Ab::UNSTABLE_CONCOCTION, Ab::UNSTABLE_CONCOCTION_THROW);
     let (own_b, own_t) = (s.view(alch).ability(brew), s.view(alch).ability(throw));
     assert_eq!(
-        (own_b.visible, own_b.enabled, own_t.visible, own_t.enabled),
+        (
+            own_b.visible(),
+            own_b.enabled(),
+            own_t.visible(),
+            own_t.enabled()
+        ),
         (true, Some(true), false, Some(false))
     );
     let foe_b = s.seen_hero(foe, alch).ability(brew);
-    assert_eq!((foe_b.visible, foe_b.enabled), (true, None));
+    assert_eq!((foe_b.visible(), foe_b.enabled()), (true, None));
 
     s.hero(alch).cast(brew).until_cast();
     let (own_b, own_t) = (s.view(alch).ability(brew), s.view(alch).ability(throw));
     assert_eq!(
-        (own_b.visible, own_t.visible, own_t.enabled),
+        (own_b.visible(), own_t.visible(), own_t.enabled()),
         (false, true, Some(true))
     );
     let (foe_b, foe_t) = (
@@ -235,7 +240,7 @@ fn alternate_actions_unstable_concoction_visibility_public_enabled_private() {
         s.seen_hero(foe, alch).ability(throw),
     );
     assert_eq!(
-        (foe_b.visible, foe_t.visible, foe_t.enabled),
+        (foe_b.visible(), foe_t.visible(), foe_t.enabled()),
         (false, true, None)
     );
     s.assert_all_replay_parity_since(mark);
@@ -266,12 +271,12 @@ fn alternate_actions_named_abilities_redacted_for_enemies_and_replay() {
                     own_unit.as_view(),
                     own_ab
                 ),
-                own_ab.visible
+                own_ab.visible()
             ),
             (Some(expected), true)
         );
         let en_ab = s.seen_hero(en, own).ability(ab);
-        assert_eq!(en_ab.enabled, None);
+        assert_eq!(en_ab.enabled(), None);
         s.assert_all_replay_parity_since(m);
     }
 }
@@ -335,8 +340,8 @@ fn alternate_actions_puck_ethereal_jaunt_tracks_orb_flight_privately() {
         replay_arena([Seat::rad(HeroId::PUCK).level(6), Seat::dire(HeroId::AXE)]).build();
     let enab = |s: &TestServer| {
         (
-            s.view(puck).ability(Ab::ILLUSORY_ORB).enabled,
-            s.view(puck).ability(Ab::ETHEREAL_JAUNT).enabled,
+            s.view(puck).ability(Ab::ILLUSORY_ORB).enabled(),
+            s.view(puck).ability(Ab::ETHEREAL_JAUNT).enabled(),
         )
     };
     assert_eq!(enab(&s), (Some(false), Some(false)));
@@ -347,10 +352,10 @@ fn alternate_actions_puck_ethereal_jaunt_tracks_orb_flight_privately() {
         .cast_on(Ab::ILLUSORY_ORB, arena_east(1200))
         .until_cast();
     s.wait_until(2.s(), "Ethereal Jaunt enables", |s| {
-        s.view(puck).ability(Ab::ETHEREAL_JAUNT).enabled == Some(true)
+        s.view(puck).ability(Ab::ETHEREAL_JAUNT).enabled() == Some(true)
     });
     assert_eq!(
-        s.seen_hero(en, puck).ability(Ab::ETHEREAL_JAUNT).enabled,
+        s.seen_hero(en, puck).ability(Ab::ETHEREAL_JAUNT).enabled(),
         None
     );
     s.assert_all_replay_parity_since(mark);
@@ -594,7 +599,7 @@ fn deny_eligibility_creeps_wards_and_towers_own_side_only() {
     let mark = s.checkpoint();
     let creep = s.spawn_wave_creep_at(axe, false, arena_east(120));
     let c_max = s.unit_view(creep).max_hp;
-    assert_eq!(s.unit_view(creep).deny, None);
+    assert_eq!(s.unit_view(creep).deny(), None);
     s.hero(axe)
         .damage_on(creep, (c_max * 6 / 10) as u16, DamageKind::Pure);
     assert_own_deny(&s, dire, creep, Some(De::AnyAlly));
@@ -604,13 +609,13 @@ fn deny_eligibility_creeps_wards_and_towers_own_side_only() {
         .until_cast();
     let ward = s.require_unit(axe, |u| u.kind == Uk::Ward && u.team == Team::Radiant);
     // All-vision lifts the fog, not invisibility: Dire sees no ward, let alone its deny state.
-    assert_eq!(s.unit_view(ward).deny, Some(De::AnyAlly));
+    assert_eq!(s.unit_view(ward).deny(), Some(&De::AnyAlly));
     assert!(s.try_unit_view_for(dire, ward).is_none());
 
     let tower = s.tower(axe, Team::Radiant, rules::RADIANT_TOWERS[0].0, 1);
     let t_max = s.unit_view(tower).max_hp;
     s.deal_damage_unit(axe, tower, t_max * 85 / 100, DamageKind::Pure);
-    assert_eq!(s.unit_view(tower).deny, None, "15% tower not deniable");
+    assert_eq!(s.unit_view(tower).deny(), None, "15% tower not deniable");
     s.deal_damage_unit(axe, tower, t_max * 7 / 100, DamageKind::Pure);
     assert_own_deny(&s, dire, tower, Some(De::AnyAlly));
     s.assert_all_replay_parity_since(mark);
@@ -635,7 +640,7 @@ fn deny_eligibility_muerta_pierce_the_veil_ethereal_creep_and_tower_exclusion() 
     s.hero(muerta)
         .damage_on(creep, (cm_max * 6 / 10) as u16, DamageKind::Pure);
     s.hero(pugna).cast_on(Ab::DECREPIFY, creep).until_cast();
-    assert_eq!(s.unit_view(creep).deny, None);
+    assert_eq!(s.unit_view(creep).deny(), None);
 
     s.hero(muerta).learn(Ab::PIERCE_THE_VEIL, 1);
     let (m_id, cm_id, p_id) = (
@@ -648,9 +653,9 @@ fn deny_eligibility_muerta_pierce_the_veil_ethereal_creep_and_tower_exclusion() 
     let t1 = s.tower(muerta, Team::Radiant, rules::RADIANT_TOWERS[0].0, 1);
     let t1_max = s.unit_view(t1).max_hp;
     s.deal_damage_unit(muerta, t1, t1_max * 92 / 100, DamageKind::Pure);
-    assert_eq!(s.unit_view(t1).deny, Some(De::AnyAlly));
+    assert_eq!(s.unit_view(t1).deny(), Some(&De::AnyAlly));
     s.hero(muerta).cast(Ab::PIERCE_THE_VEIL).until_cast();
-    let td = s.unit_view(t1).deny.clone().expect("tower deniable");
+    let td = s.unit_view(t1).deny().cloned().expect("tower deniable");
     assert!(td.permits(cm_id) && td.permits(p_id) && !td.permits(m_id));
     s.assert_all_replay_parity_since(mark);
 }
@@ -672,14 +677,14 @@ fn deny_eligibility_hero_dots_bkb_and_piercing_doom() {
             .learn(Ab::DOOM, 1),
     ])
     .build();
-    assert_eq!(s.view(victim).deny, None);
+    assert_eq!(s.view(victim).deny(), None);
 
     s.hero(qop).cast_on(Ab::SHADOW_STRIKE, victim).until_hit();
     s.hero(victim).set_pools(20, 100);
     assert_eq!(
         (
-            s.view(victim).deny.clone(),
-            s.seen_hero(qop, victim).deny.clone()
+            s.view(victim).deny().cloned(),
+            s.seen_hero(qop, victim).deny().cloned()
         ),
         (Some(De::AnyAlly), None)
     );
@@ -689,7 +694,7 @@ fn deny_eligibility_hero_dots_bkb_and_piercing_doom() {
         .until_cast()
         .set_pools(20, 100);
     assert_eq!(
-        s.view(victim).deny,
+        s.view(victim).deny(),
         None,
         "BKB suppresses Shadow Strike deny"
     );
@@ -702,8 +707,8 @@ fn deny_eligibility_hero_dots_bkb_and_piercing_doom() {
     s.hero(victim).set_pools(20, 100);
     assert_eq!(
         (
-            s.view(victim).deny.clone(),
-            s.seen_hero(doom, victim).deny.clone()
+            s.view(victim).deny().cloned(),
+            s.seen_hero(doom, victim).deny().cloned()
         ),
         (None, None)
     );

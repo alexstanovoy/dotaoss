@@ -19,14 +19,14 @@ fn vanguard_shop_combine_always_disassemble_lock_and_sellback() {
         .buy("item_ring_of_health");
     assert!(s.view(axe).has_item("item_vanguard"));
     assert_eq!(
-        s.view(axe).try_item("item_vanguard").unwrap().sell_price,
+        s.view(axe).try_item("item_vanguard").unwrap().sell_price(),
         Some(1700)
     );
 
     // Past 10s grace: sellback drops to 50% (850g), yet DOTA_ITEM_DISASSEMBLE_ALWAYS still disassembles!
     s.advance(12.s());
     assert_eq!(
-        s.view(axe).try_item("item_vanguard").unwrap().sell_price,
+        s.view(axe).try_item("item_vanguard").unwrap().sell_price(),
         Some(850)
     );
     s.hero(axe).disassemble("item_vanguard");

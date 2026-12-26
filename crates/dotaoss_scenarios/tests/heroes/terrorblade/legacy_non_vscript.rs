@@ -43,7 +43,7 @@ fn reflection_has_no_player_authority_or_shared_vision_and_shows_only_its_own_sh
         .find(|u| u.is_illusion && u.hero == Some(Hero::PUDGE))
         .expect("Dire sees Reflection copy");
     assert_eq!(
-        (copy.owner, copy.level, copy.vision_radius),
+        (copy.owner, copy.level, copy.vision_radius()),
         (None, 1, None)
     );
     assert!(copy.effects.iter().any(|e| e.id == Ef::ILLUSION));
@@ -53,7 +53,7 @@ fn reflection_has_no_player_authority_or_shared_vision_and_shows_only_its_own_sh
         .iter()
         .find(|u| u.is_illusion && u.hero == Some(Hero::PUDGE))
         .unwrap();
-    assert_eq!(full_copy.vision_radius, Some(Fixed::ZERO));
+    assert_eq!(full_copy.vision_radius(), Some(Fixed::ZERO));
 }
 
 #[test]

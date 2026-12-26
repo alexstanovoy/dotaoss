@@ -37,7 +37,7 @@ fn point_booster_secret_shop_refund_and_soul_booster_combine() {
         s.view(lion)
             .try_item("item_point_booster")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1200)
     );
     let g_pre = s.player(lion).gold();
@@ -51,7 +51,7 @@ fn point_booster_secret_shop_refund_and_soul_booster_combine() {
         s.view(lion)
             .try_item("item_point_booster")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(600)
     );
     let g_pre = s.player(lion).gold();

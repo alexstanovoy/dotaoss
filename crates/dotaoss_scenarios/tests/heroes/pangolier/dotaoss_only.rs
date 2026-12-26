@@ -11,7 +11,7 @@ fn stop_takes_rolling_thunders_slot_while_he_rolls() {
     .build();
     let bar = |s: &TestServer| -> Vec<Ab> {
         let hero = s.view(pango);
-        let shown = hero.abilities.iter().filter(|a| a.visible);
+        let shown = hero.abilities.iter().filter(|a| a.visible());
         shown.map(|a| a.id).collect()
     };
     let ending = |last| [Ab::SWASHBUCKLE, Ab::SHIELD_CRASH, Ab::LUCKY_SHOT, last];
@@ -42,7 +42,7 @@ fn swashbuckle_reach_grows_with_its_rank() {
     for _ in 0..4 {
         s.hero(pangolier).learn(Ab::SWASHBUCKLE, 1);
         s.advance(100.ms());
-        told.push(s.view(pangolier).ability(Ab::SWASHBUCKLE).range);
+        told.push(s.view(pangolier).ability(Ab::SWASHBUCKLE).range());
     }
     assert_eq!(told[0], Some(575), "rank 1 is told right");
     assert_eq!(told, [575, 650, 725, 800].map(Some));

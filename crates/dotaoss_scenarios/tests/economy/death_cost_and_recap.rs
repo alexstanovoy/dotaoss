@@ -13,8 +13,7 @@ use dotaoss_testkit::{
 
 fn recap_of(s: &TestServer, seat: SeatHandle) -> DeathRecap {
     s.player(seat)
-        .kit
-        .as_ref()
+        .kit()
         .expect("fallen hero carries kit")
         .recap
         .clone()
@@ -68,7 +67,7 @@ fn death_cost_death_time_privacy_and_replay_parity() {
     assert_eq!(
         (
             dotaoss_core::player_death_cost(&foe_row),
-            foe_row.death_time
+            foe_row.as_view().death_time()
         ),
         (None, None)
     );
@@ -218,15 +217,15 @@ fn gold_split_reliable_unreliable_and_sell_price_contract_with_replay_parity() {
     let (_, r2, u2) = split(&s);
     assert!(r2 >= r1, "reliable untouched by Boots purchase");
     assert_eq!(u2, rules::STARTING_GOLD + 400 - 500);
-    assert_eq!(s.view(sf).item(ItemId::BOOTS).sell_price, Some(500));
+    assert_eq!(s.view(sf).item(ItemId::BOOTS).sell_price(), Some(500));
     assert_eq!(
-        s.seen_hero(killer, sf).item(ItemId::BOOTS).sell_price,
+        s.seen_hero(killer, sf).item(ItemId::BOOTS).sell_price(),
         None,
         "enemy must not see sell_price"
     );
 
     s.advance(10.5.s());
-    assert_eq!(s.view(sf).item(ItemId::BOOTS).sell_price, Some(250));
+    assert_eq!(s.view(sf).item(ItemId::BOOTS).sell_price(), Some(250));
 
     // Death deducts strictly from unreliable gold.
     let (_, r3, u3) = split(&s);
@@ -242,8 +241,8 @@ fn gold_split_reliable_unreliable_and_sell_price_contract_with_replay_parity() {
     let dire_sees = s.view_of(killer).seat_player(sf).unwrap();
     assert_eq!(
         (
-            dire_sees.gold,
-            dire_sees.reliable_gold,
+            dire_sees.as_view().gold(),
+            dire_sees.as_view().reliable_gold(),
             dire_sees.unreliable_gold()
         ),
         (None, None, None)
@@ -268,7 +267,7 @@ fn death_recap_sources_damage_kinds_maxima_privacy_and_replay_parity() {
     .build();
 
     let (alive_max_hp, alive_max_mana) = (s.view(sf).max_hp, s.view(sf).max_mana);
-    assert!(s.player(sf).kit.is_none(), "no kit while alive");
+    assert!(s.player(sf).kit().is_none(), "no kit while alive");
 
     let mark = s.checkpoint();
     s.hero(sf).damage(50, DamageKind::Pure); // anonymous -> excluded from recap
@@ -285,7 +284,7 @@ fn death_recap_sources_damage_kinds_maxima_privacy_and_replay_parity() {
     }
 
     let rad_player = s.player(sf);
-    let kit = rad_player.kit.as_ref().expect("fallen hero carries kit");
+    let kit = rad_player.kit().expect("fallen hero carries kit");
     assert_eq!((kit.max_hp, kit.max_mana), (alive_max_hp, alive_max_mana));
     let recap = kit.recap.as_ref().expect("fallen hero carries recap");
 
@@ -318,14 +317,13 @@ fn death_recap_sources_damage_kinds_maxima_privacy_and_replay_parity() {
     );
     assert!(recap_has_hero(recap, HeroId::AXE));
 
-    assert_eq!(s.view_of(axe).seat_player(sf).unwrap().kit, None);
-    assert_eq!(s.view_of(lina).seat_player(sf).unwrap().kit, None);
+    assert_eq!(s.view_of(axe).seat_player(sf).unwrap().kit(), None);
+    assert_eq!(s.view_of(lina).seat_player(sf).unwrap().kit(), None);
     assert_eq!(
         s.full_view()
             .seat_player(sf)
             .unwrap()
-            .kit
-            .as_ref()
+            .kit()
             .and_then(|k| k.recap.as_ref())
             .map(|r| r.total),
         Some(recap.total)
@@ -334,7 +332,7 @@ fn death_recap_sources_damage_kinds_maxima_privacy_and_replay_parity() {
 
     s.hero(sf).respawn();
     s.wait_respawn(sf);
-    assert!(s.player(sf).kit.is_none(), "recap clears on respawn");
+    assert!(s.player(sf).kit().is_none(), "recap clears on respawn");
 }
 
 #[test]
@@ -501,9 +499,9 @@ fn dead_hero_identity_cooldowns_and_fountain_respawn() {
     s.hero(r).suicide();
     assert!(!s.is_alive(r) && s.try_view(r).is_none());
     assert_eq!(s.player(r).unit, Some(r_id));
-    assert!(s.player(r).kit.is_some());
+    assert!(s.player(r).kit().is_some());
     let d_of_r = s.view_of(d).seat_player(r).unwrap();
-    assert!(d_of_r.unit.is_none() && d_of_r.kit.is_none() && !d_of_r.respawn_left.is_zero());
+    assert!(d_of_r.unit.is_none() && d_of_r.kit().is_none() && !d_of_r.respawn_left.is_zero());
 
     s.wait_for_respawn(r, 35.s());
     assert_eq!(s.view(r).id, r_id);

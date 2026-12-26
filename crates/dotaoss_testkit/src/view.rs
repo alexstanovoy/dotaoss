@@ -203,11 +203,11 @@ impl<'a> UnitSnap<'a> {
     }
     #[must_use]
     pub fn cast_remaining(&self) -> Option<Duration> {
-        self.raw.cast.map(|c| self.dur(c.goes_off_in))
+        self.raw.cast().map(|c| self.dur(c.goes_off_in))
     }
     #[must_use]
     pub fn channel_elapsed(&self) -> Option<Duration> {
-        self.raw.channel.map(|c| self.dur(c.elapsed))
+        self.raw.channel().map(|c| self.dur(c.elapsed))
     }
 
     try_and_expect!(
@@ -216,9 +216,9 @@ impl<'a> UnitSnap<'a> {
         pub try_ability_slot / ability_slot(self, ab: AbilityId) -> AbilitySlot : "ability"
             => self.raw.abilities.iter().position(|r| r.id == ab).and_then(|i| AbilitySlot::new(i as u8)),
         pub try_ability_mana_cost / ability_mana_cost(self, ab: AbilityId) -> i32 : "mana cost of"
-            => self.try_ability(ab).and_then(|a| a.mana_cost),
+            => self.try_ability(ab).and_then(|a| a.mana_cost()),
         pub(crate) try_ability_range / ability_range(self, ab: AbilityId) -> i32 : "cast range of"
-            => self.try_ability(ab).and_then(|a| a.range),
+            => self.try_ability(ab).and_then(|a| a.range()),
     );
 
     #[must_use]
@@ -237,7 +237,7 @@ impl<'a> UnitSnap<'a> {
     pub fn ability_ready(&self, ability: AbilityId) -> bool {
         let cd = self
             .try_ability(ability)
-            .map_or(Ticks::ZERO, |ab| ab.cooldown_left);
+            .map_or(Ticks::ZERO, |ab| ab.cooldown_left());
         if let Some(ctx) = self.rec
             && ctx.active()
             && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
@@ -245,7 +245,7 @@ impl<'a> UnitSnap<'a> {
             rec.record_ability_cd_read(ctx.tick, ctx.actor, ability, self.dur(cd));
         }
         self.try_ability(ability)
-            .is_some_and(|ab| ab.cooldown_left == Ticks::ZERO)
+            .is_some_and(|ab| ab.cooldown_left() == Ticks::ZERO)
     }
     #[must_use]
     pub fn ability_bar(&self) -> Vec<AbilityId> {
@@ -255,7 +255,7 @@ impl<'a> UnitSnap<'a> {
     pub fn ability_cooldown_remaining(&self, ability: AbilityId) -> Duration {
         let d = self.dur(
             self.try_ability(ability)
-                .map_or(Ticks::ZERO, |ab| ab.cooldown_left),
+                .map_or(Ticks::ZERO, |ab| ab.cooldown_left()),
         );
         if let Some(ctx) = self.rec
             && ctx.active()
@@ -269,12 +269,12 @@ impl<'a> UnitSnap<'a> {
     pub fn ability_charge_restore_remaining(&self, ability: AbilityId) -> Duration {
         self.dur(
             self.try_ability(ability)
-                .map_or(Ticks::ZERO, |a| a.charge_restore_left),
+                .map_or(Ticks::ZERO, |a| a.charge_restore_left()),
         )
     }
     #[must_use]
     pub fn ability_charges(&self, ability: AbilityId) -> u8 {
-        let charges = self.try_ability(ability).map_or(0, |a| a.charges);
+        let charges = self.try_ability(ability).map_or(0, |a| a.charges());
         if let Some(ctx) = self.rec
             && ctx.active()
             && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
@@ -292,7 +292,7 @@ impl<'a> UnitSnap<'a> {
         self.raw
             .neutral
             .filter(|n| n.artifact == id)
-            .map(|n| n.cooldown_left)
+            .map(|n| n.cooldown_left())
     }
     #[must_use]
     pub fn try_item(&self, item: impl IntoItem) -> Option<&'a ItemView> {
@@ -321,7 +321,7 @@ impl<'a> UnitSnap<'a> {
         let id = item.resolve_item();
         let ready = self.try_item(id).map_or_else(
             || self.neutral_cd(id) == Some(Ticks::ZERO),
-            |h| h.cooldown_left == Ticks::ZERO && h.mute_left == Ticks::ZERO,
+            |h| h.cooldown_left() == Ticks::ZERO && h.mute_left() == Ticks::ZERO,
         );
         if let Some(ctx) = self.rec
             && ctx.active()
@@ -329,7 +329,7 @@ impl<'a> UnitSnap<'a> {
         {
             let ticks = self
                 .try_item(id)
-                .map(|h| h.cooldown_left)
+                .map(|h| h.cooldown_left())
                 .or_else(|| self.neutral_cd(id))
                 .unwrap_or(Ticks::ZERO);
             rec.record_item_cd_read(ctx.tick, ctx.actor, id, self.dur(ticks));
@@ -349,7 +349,7 @@ impl<'a> UnitSnap<'a> {
         let id = item.resolve_item();
         let ticks = self
             .try_item(id)
-            .map(|h| h.cooldown_left)
+            .map(|h| h.cooldown_left())
             .or_else(|| self.neutral_cd(id))
             .unwrap_or(Ticks::ZERO);
         let d = self.dur(ticks);
@@ -363,11 +363,11 @@ impl<'a> UnitSnap<'a> {
     }
     #[must_use]
     pub fn neutral_cooldown_remaining(&self) -> Duration {
-        self.dur(self.raw.neutral.map_or(Ticks::ZERO, |n| n.cooldown_left))
+        self.dur(self.raw.neutral.map_or(Ticks::ZERO, |n| n.cooldown_left()))
     }
     #[must_use]
     pub fn item_mute(&self, item: impl IntoItem) -> Duration {
-        self.dur(self.try_item(item).map_or(Ticks::ZERO, |h| h.mute_left))
+        self.dur(self.try_item(item).map_or(Ticks::ZERO, |h| h.mute_left()))
     }
     #[must_use]
     pub fn item_charges(&self, item: impl IntoItem) -> u8 {
@@ -558,40 +558,42 @@ impl<'a> PlayerSnap<'a> {
     #[track_caller]
     #[must_use]
     pub fn gold(&self) -> i32 {
-        self.raw.gold.expect("player gold hidden")
+        self.raw.gold().expect("player gold hidden")
     }
     #[track_caller]
     #[must_use]
     pub fn reliable_gold(&self) -> i32 {
-        self.raw.reliable_gold.expect("player reliable_gold hidden")
+        self.raw
+            .reliable_gold()
+            .expect("player reliable_gold hidden")
     }
     #[must_use]
     pub fn has_scepter_blessing(&self) -> bool {
-        self.raw.upgrades.is_some_and(|u| u.scepter_blessing)
+        self.raw.upgrades().is_some_and(|u| u.scepter_blessing)
     }
     #[must_use]
     pub fn has_shard(&self) -> bool {
-        self.raw.upgrades.is_some_and(|u| u.shard)
+        self.raw.upgrades().is_some_and(|u| u.shard)
     }
     #[must_use]
     pub fn is_reincarnating(&self) -> bool {
-        self.raw.kit.as_ref().is_some_and(|k| k.reincarnating)
+        self.raw.kit().is_some_and(|k| k.reincarnating)
     }
     #[must_use]
     pub fn buyback_cost(&self) -> Option<i32> {
-        self.raw.buyback.map(|b| b.cost)
+        self.raw.buyback().map(|b| b.cost)
     }
     #[must_use]
     pub fn is_buyback_ready(&self) -> bool {
         self.raw
-            .buyback
+            .buyback()
             .is_some_and(|b| b.ready_at <= self.current_tick)
     }
     #[must_use]
     pub fn buyback_cooldown_remaining(&self) -> Duration {
         let left = self
             .raw
-            .buyback
+            .buyback()
             .and_then(|b| b.ready_at.since(self.current_tick))
             .unwrap_or(Ticks::ZERO);
         ticks_to_duration(left, self.tick_rate)
@@ -603,24 +605,23 @@ impl<'a> PlayerSnap<'a> {
     #[must_use]
     pub fn death_time(&self) -> Option<Duration> {
         self.raw
-            .death_time
+            .death_time()
             .map(|t| ticks_to_duration(t, self.tick_rate))
     }
     #[must_use]
     pub fn stash_item_ids(&self) -> Vec<ItemId> {
-        collect_item_ids(self.raw.stash.as_deref().unwrap_or(&[]))
+        collect_item_ids(self.raw.stash().unwrap_or(&[]))
     }
     #[must_use]
     pub fn stash_slot(&self, idx: usize) -> Option<&'a ItemView> {
-        self.raw.stash.as_deref()?.get(idx)?.as_ref()
+        self.raw.stash()?.get(idx)?.as_ref()
     }
     #[must_use]
     pub fn stash_slot_of(&self, item: impl IntoItem) -> Option<ItemSlot> {
         let want = item.resolve_item();
         let pos = self
             .raw
-            .stash
-            .as_deref()?
+            .stash()?
             .iter()
             .position(|s| s.is_some_and(|v| v.id == want))?;
         ItemSlot::new((dotaoss_proto::HERO_ITEM_SLOTS + pos) as u8)
@@ -629,7 +630,7 @@ impl<'a> PlayerSnap<'a> {
     pub fn backpack_grace_left(&self, bp_idx: usize) -> Duration {
         let ticks = self
             .raw
-            .backpack
+            .backpack()
             .and_then(|bp| bp.grace_left.get(bp_idx).copied())
             .map_or(0, u32::from);
         ticks_to_duration(Ticks::new(ticks), self.tick_rate)
@@ -637,20 +638,19 @@ impl<'a> PlayerSnap<'a> {
     #[must_use]
     pub fn courier_respawn(&self) -> Duration {
         ticks_to_duration(
-            self.raw.courier_respawn_left.unwrap_or(Ticks::ZERO),
+            self.raw.courier_respawn_left().unwrap_or(Ticks::ZERO),
             self.tick_rate,
         )
     }
     #[must_use]
     pub fn dead_courier_item_ids(&self) -> Vec<ItemId> {
-        collect_item_ids(self.raw.courier_bag.as_deref().unwrap_or(&[]))
+        collect_item_ids(self.raw.courier_bag().unwrap_or(&[]))
     }
     #[must_use]
     pub fn dead_slot_sellable(&self, slot: ItemSlot) -> bool {
         let bit = 1u32.checked_shl(u32::from(slot.index())).unwrap_or(0);
         self.raw
-            .kit
-            .as_ref()
+            .kit()
             .is_some_and(|kit| kit.sellable_slots & bit != 0)
     }
 }

@@ -333,7 +333,7 @@ fn nyx_assassin_burrow_adds_cast_range_bonus_and_multiplies_scarab_metabolism_sp
             .iter()
             .find(|a| a.id == AbilityId::NYX_IMPALE)
             .expect("impale ability")
-            .range
+            .range()
             .expect("impale range");
         (impale_range, unit.move_speed)
     };
@@ -464,10 +464,10 @@ fn courier_inside_roshan_pit_reports_zero_vision_radius() {
     let unit = unit_by_index(&replay, 0, 25);
     assert_eq!(unit.kind, UnitKind::Courier);
     assert_eq!(
-        unit.vision_radius,
+        unit.vision_radius(),
         Some(Fixed::ZERO),
         "Courier is pit_blind inside Roshan's pit and must report vision_radius = 0; got {:?}",
-        unit.vision_radius
+        unit.vision_radius()
     );
 }
 

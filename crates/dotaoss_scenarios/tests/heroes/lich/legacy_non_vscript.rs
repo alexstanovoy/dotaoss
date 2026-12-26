@@ -29,7 +29,7 @@ fn ice_spire_destruction_casts_frost_blast_and_pays_20_unreliable_gold() {
     s.hero(drow).at(arena_east(470)).stop();
     let unreliable = |s: &TestServer| {
         let p = s.player(drow);
-        p.gold.unwrap() - p.reliable_gold.unwrap()
+        p.gold() - p.reliable_gold()
     };
     let gold0 = unreliable(&s);
     let hits = s

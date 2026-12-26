@@ -12,7 +12,7 @@ fn sprout_reach_grows_with_its_rank() {
     for _ in 0..4 {
         s.hero(furion).learn(Ab::SPROUT, 1);
         s.advance(100.ms());
-        told.push(s.view(furion).ability(Ab::SPROUT).range);
+        told.push(s.view(furion).ability(Ab::SPROUT).range());
     }
     assert_eq!(told[0], Some(625), "rank 1 is told right");
     assert_eq!(told, [625, 700, 775, 850].map(Some));

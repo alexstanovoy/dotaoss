@@ -85,8 +85,8 @@ fn reapers_scythe_and_death_seeker_told_reach_include_an_aether_lens() {
     s.advance(100.ms());
     let ranges = |s: &TestServer| {
         [
-            s.view(necro).ability(Ab::REAPERS_SCYTHE).range,
-            s.view(necro).ability(Ab::DEATH_SEEKER).range,
+            s.view(necro).ability(Ab::REAPERS_SCYTHE).range(),
+            s.view(necro).ability(Ab::DEATH_SEEKER).range(),
         ]
     };
     // Control: bare cast range is 600 for both abilities.

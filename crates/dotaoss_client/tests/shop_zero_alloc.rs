@@ -287,10 +287,10 @@ fn sample_view(tick: u32, viewer: Option<Team>) -> WorldView {
     );
     let (units, stock) = if viewer == Some(Team::Radiant) {
         dire.unit = None;
-        dire.gold = None;
-        dire.stash = None;
-        dire.reliable_gold = None;
-        dire.upgrades = None;
+        dire.set_gold(None);
+        dire.set_stash(None);
+        dire.set_reliable_gold(None);
+        dire.set_upgrades(None);
         dire.seen_at = None;
         (
             vec![radiant_hero, radiant_courier],
@@ -404,7 +404,7 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
         .expect("tick 1 snapshot");
 
     let mut current_view = sample_view(2, Some(Team::Radiant));
-    current_view.players[0].gold = Some(600);
+    current_view.players[0].set_gold(Some(600));
     session
         .ingest_tick(
             SideRecord::new(

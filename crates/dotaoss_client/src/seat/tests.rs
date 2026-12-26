@@ -296,7 +296,7 @@ fn a_shared_team_view_rejects_enemy_private_fields_before_fanout() {
     match_info.picks = (0..10).map(team_pick).collect();
     let statics = crate::MatchStatic::new(&match_info).unwrap();
     let mut record = team_record(&statics, Team::Radiant, 1);
-    record.view.players[5].gold = Some(700);
+    record.view.players[5].set_gold(Some(700));
     assert_eq!(
         crate::SharedTeamView::new(&statics, record.into()).unwrap_err(),
         SessionError::Stream("a side's view tells what the other side keeps to itself"),

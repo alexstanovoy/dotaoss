@@ -39,7 +39,7 @@ fn mage_slayer_shop_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_mage_slayer")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(3100)
     );
 
@@ -68,7 +68,7 @@ fn mage_slayer_shop_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_mage_slayer")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1550)
     );
 }

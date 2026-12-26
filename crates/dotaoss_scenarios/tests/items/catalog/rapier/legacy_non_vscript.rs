@@ -146,13 +146,13 @@ fn stateful_items_project_rapier_level_treads_mode_dispenser_bottle_and_satchel_
         s.view(hero)
             .neutral
             .expect("equipped Stonefeather Satchel")
-            .active
+            .active()
     );
     s.hero(hero).use_neutral().until_cast();
     assert!(
         !s.view(hero)
             .neutral
             .expect("equipped Stonefeather Satchel")
-            .active
+            .active()
     );
 }

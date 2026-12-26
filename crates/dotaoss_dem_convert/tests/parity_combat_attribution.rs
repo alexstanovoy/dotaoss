@@ -219,8 +219,7 @@ fn reincarnation_does_not_attach_a_death_recap() {
     let kit = replay.snapshots[1]
         .player(SlotId::of::<0>())
         .unwrap()
-        .kit
-        .as_ref()
+        .kit()
         .unwrap();
     assert!(kit.reincarnating);
     assert!(kit.recap.is_none());
@@ -239,8 +238,7 @@ fn missing_kill_evidence_does_not_invent_a_self_kill_recap() {
     let kit = replay.snapshots[1]
         .player(SlotId::of::<0>())
         .unwrap()
-        .kit
-        .as_ref()
+        .kit()
         .unwrap();
     assert!(!kit.reincarnating);
     assert!(kit.recap.is_none());
@@ -283,8 +281,7 @@ fn the_next_death_recap_excludes_damage_from_the_previous_life() {
     let recap = replay.snapshots[3]
         .player(SlotId::of::<0>())
         .unwrap()
-        .kit
-        .as_ref()
+        .kit()
         .unwrap()
         .recap
         .as_ref()

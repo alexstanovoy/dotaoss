@@ -41,10 +41,10 @@ fn unlearned_bristleback_without_scepter_has_zero_mana_cost() {
         .find(|a| a.id == AbilityId::BRISTLEBACK)
         .expect("bristleback passive present");
     assert_eq!(
-        passive.mana_cost,
+        passive.mana_cost(),
         Some(0),
         "level-0 Bristleback without Aghanim's Scepter must cost 0 mana, got {:?}",
-        passive.mana_cost
+        passive.mana_cost()
     );
 }
 
@@ -79,15 +79,15 @@ fn fallen_hero_kit_settles_neutral_artifact_mana_cost() {
     let alive_cost = find_hero(&decoded.snapshots[0], Team::Radiant)
         .neutral
         .expect("alive neutral present")
-        .mana_cost;
+        .mana_cost();
     let dead_cost = decoded.snapshots[1]
         .players
         .iter()
         .find(|p| p.team == Team::Radiant)
-        .and_then(|p| p.kit.as_ref())
+        .and_then(|p| p.kit())
         .and_then(|kit| kit.neutral)
         .expect("fallen kit neutral present")
-        .mana_cost;
+        .mana_cost();
     assert_eq!(
         dead_cost, alive_cost,
         "fallen hero's kit.neutral.mana_cost must apply Kaya and Sange's 25% reduction ({alive_cost:?}), got {dead_cost:?}"
@@ -132,10 +132,10 @@ fn ethereal_deniable_ally_emits_only_muerta() {
         .find(|u| u.kind == UnitKind::CreepMelee && u.team == Team::Radiant)
         .expect("lane creep present");
     assert_eq!(
-        creep_view.deny,
-        Some(DenyEligibility::Only(vec![muerta_id])),
+        creep_view.deny(),
+        Some(&DenyEligibility::Only(vec![muerta_id])),
         "Ethereal deniable creep must be deniable only by allied Muerta ({muerta_id:?}), got {:?}",
-        creep_view.deny
+        creep_view.deny()
     );
 }
 
@@ -163,10 +163,10 @@ fn lifestealer_feast_enables_creep_deny_between_50_and_75_pct() {
         .find(|u| u.kind == UnitKind::CreepMelee && u.team == Team::Radiant)
         .expect("lane creep present");
     assert_eq!(
-        creep_view.deny,
-        Some(DenyEligibility::Only(vec![ls_id])),
+        creep_view.deny(),
+        Some(&DenyEligibility::Only(vec![ls_id])),
         "60%-HP allied lane creep must emit DenyEligibility::Only([lifestealer]), got {:?}",
-        creep_view.deny
+        creep_view.deny()
     );
 }
 
@@ -199,8 +199,8 @@ fn deniable_tower_excludes_muerta_under_pierce_the_veil() {
         .expect("Radiant tower present");
     // Muerta is the sole Radiant hero and cannot attack structures while under Pierce the Veil.
     assert_ne!(
-        tower_view.deny,
-        Some(DenyEligibility::AnyAlly),
+        tower_view.deny(),
+        Some(&DenyEligibility::AnyAlly),
         "deniable tower must not emit AnyAlly when allied Muerta is blocked by Pierce the Veil"
     );
 }
@@ -260,10 +260,10 @@ fn dragon_knight_elder_dragon_form_extends_ability_cast_range() {
         .expect("dragon tail present");
     // Base 150 + Elder Dragon Form bonus_ability_cast_range 350 = 500.
     assert_eq!(
-        tail.range,
+        tail.range(),
         Some(500),
         "Dragon Tail in Elder Dragon Form should have 500 cast range (150 + 350), got {:?}",
-        tail.range
+        tail.range()
     );
 }
 
@@ -319,10 +319,10 @@ fn outworld_destroyer_arcane_orb_range_tracks_attack_range() {
         .expect("arcane orb present");
     let expected = od.attack_range.to_int();
     assert_eq!(
-        orb.range,
+        orb.range(),
         Some(expected),
         "Arcane Orb range should match OD's attack_range ({expected} with Dragon Lance), got {:?}",
-        orb.range
+        orb.range()
     );
 }
 

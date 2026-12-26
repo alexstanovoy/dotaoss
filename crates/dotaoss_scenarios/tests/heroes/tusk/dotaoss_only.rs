@@ -6,7 +6,7 @@ use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 fn shown_bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
     let bar = s.view(seat).as_view().abilities.iter();
-    bar.filter(|a| a.visible).map(|a| a.id).collect()
+    bar.filter(|a| a.visible()).map(|a| a.id).collect()
 }
 
 fn tusk_and_pudge(dx: i32) -> (TestServer, [SeatHandle; 2]) {

@@ -522,12 +522,12 @@ fn hidden_ability_cast_enriches_level_from_hidden_abilities() {
         .expect("Kunkka unit");
     assert!(
         kunkka
-            .hidden_abilities
+            .hidden_abilities()
             .iter()
             .any(|a| a.id == AbilityId::KUNKKA_RETURN && a.level == Some(4)),
         "setup sanity: KUNKKA_RETURN sits in hidden_abilities at level 4 (abilities={:?}, hidden={:?})",
         kunkka.abilities,
-        kunkka.hidden_abilities
+        kunkka.hidden_abilities()
     );
     let cast = replay
         .events

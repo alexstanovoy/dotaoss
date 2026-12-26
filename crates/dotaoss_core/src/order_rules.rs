@@ -238,12 +238,12 @@ fn held_item(unit: &UnitView, slot: ItemSlot) -> Option<ItemId> {
 /// ability of Dota's Teleport Classification ([`AbilityDef::teleport`]).
 #[must_use]
 pub fn channels_teleport(unit: &UnitView) -> bool {
-    if let Some(channel) = unit.channel {
+    if let Some(channel) = unit.channel() {
         return crate::ability_def(channel.ability).is_some_and(|def| def.teleport);
     }
-    unit.action_phase
+    unit.action_phase()
         .is_some_and(|action| action.phase == UnitActionPhase::Channel)
-        && unit.active_item.is_some_and(|slot| {
+        && unit.active_item().is_some_and(|slot| {
             // The scroll's own slot is empty once the last scroll is sold while it is read.
             slot == ItemSlot::TOWN_PORTAL
                 || held_item(unit, slot)

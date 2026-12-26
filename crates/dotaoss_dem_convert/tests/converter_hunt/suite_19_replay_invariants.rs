@@ -173,14 +173,14 @@ fn lagging_net_worth_clamped_to_gold_for_net_worth_and_buyback_cost() {
         .expect("sanity: Radiant player present");
 
     assert_eq!(
-        player.gold,
+        player.gold(),
         Some(600),
         "sanity: carried gold must equal reliable + unreliable (600)"
     );
     let nw = player
-        .current_net_worth
+        .current_net_worth()
         .expect("sanity: current_net_worth present");
-    let bb = player.buyback.expect("sanity: buyback view present");
+    let bb = player.buyback().expect("sanity: buyback view present");
     let expected_min_bb = dotaoss_core::buyback_cost(600);
 
     assert!(
@@ -238,7 +238,7 @@ fn invoker_scepter_option_one_updates_ice_wall_targeting_and_range() {
     let player = snap
         .player(SlotId::of::<0>())
         .expect("sanity: Invoker player");
-    let upgrades = player.upgrades.expect("sanity: player upgrades present");
+    let upgrades = player.upgrades().expect("sanity: player upgrades present");
     assert_eq!(
         upgrades.scepter_option, 1,
         "sanity: ScepterChoiceWatch must detect Invoker Scepter option 1 (Quas)"
@@ -279,10 +279,10 @@ fn invoker_scepter_option_one_updates_ice_wall_targeting_and_range() {
         ice_wall.aim
     );
     assert_eq!(
-        ice_wall.range,
+        ice_wall.range(),
         Some(expected_range),
         "Invoker Scepter Option-1 Ice Wall must expose vector cast range {expected_range}; got {:?}",
-        ice_wall.range
+        ice_wall.range()
     );
 }
 
@@ -322,7 +322,7 @@ fn weaver_scepter_time_lapse_ally_inherits_time_lapse_mana_cost() {
         .find(|a| a.id == AbilityId::TIME_LAPSE)
         .expect("sanity: Time Lapse present");
     assert_eq!(
-        time_lapse.mana_cost,
+        time_lapse.mana_cost(),
         Some(75),
         "sanity: rank-2 Time Lapse costs 75 mana"
     );
@@ -333,10 +333,10 @@ fn weaver_scepter_time_lapse_ally_inherits_time_lapse_mana_cost() {
         .find(|a| a.id == AbilityId::TIME_LAPSE_ALLY)
         .expect("sanity: Time Lapse Ally present");
     assert_eq!(
-        time_lapse_ally.mana_cost,
+        time_lapse_ally.mana_cost(),
         Some(75),
         "TIME_LAPSE_ALLY must inherit TIME_LAPSE's carried rank-2 mana cost (75); got {:?}",
-        time_lapse_ally.mana_cost
+        time_lapse_ally.mana_cost()
     );
 }
 

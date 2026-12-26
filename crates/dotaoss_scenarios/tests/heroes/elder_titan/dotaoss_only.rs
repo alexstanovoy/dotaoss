@@ -21,7 +21,7 @@ fn elder_titan_bar_hides_spirit_subabilities_and_orders_momentum_before_earth_sp
     let shown: Vec<_> = hero
         .abilities
         .iter()
-        .filter(|a| a.visible)
+        .filter(|a| a.visible())
         .map(|a| a.id)
         .collect();
     assert_eq!(
@@ -301,7 +301,7 @@ fn elder_titan_earth_splitter_is_projected_during_delay_and_tells_detonation() {
         s.advance(1.s());
 
         // Positive control: Earth Splitter is on cooldown, and only `nearby` sees Elder Titan.
-        assert!(s.view(et).ability(Ab::EARTH_SPLITTER).cooldown_left > dotaoss_proto::Ticks::ZERO);
+        assert!(s.view(et).ability(Ab::EARTH_SPLITTER).cooldown_left() > dotaoss_proto::Ticks::ZERO);
         assert_eq!(s.can_see(foe, et), enemy_at == nearby);
 
         let mid_own = s.ground_zone_count(et, Ab::EARTH_SPLITTER);

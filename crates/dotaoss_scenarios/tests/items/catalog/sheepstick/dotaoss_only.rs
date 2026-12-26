@@ -21,5 +21,5 @@ fn scythe_of_vyse_tells_its_reach_with_aether_lens() {
     s.wait_status(foe, StatusFlags::HEXED);
     // Control: used from where Lion stood.
     assert_eq!(s.view(lion).pos, from);
-    assert_eq!(s.view(lion).item("item_sheepstick").range, 1000);
+    assert_eq!(s.view(lion).item("item_sheepstick").range(), 1000);
 }

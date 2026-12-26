@@ -25,7 +25,7 @@ fn ring_of_regen_shop_cost_refund_and_headdress_combine() {
         s.view(axe)
             .try_item("item_ring_of_regen")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(175)
     );
     let g_pre = s.player(axe).gold();
@@ -39,7 +39,7 @@ fn ring_of_regen_shop_cost_refund_and_headdress_combine() {
         s.view(axe)
             .try_item("item_ring_of_regen")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(87)
     );
     let g_pre = s.player(axe).gold();

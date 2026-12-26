@@ -21,7 +21,7 @@ fn shop_view() -> WorldView {
     courier.pos = Vec2::from_ints(5000, 5000);
     courier.items = vec![None];
     let mut view = view_at(1, vec![hero, courier]);
-    view.players[0].gold = Some(5000);
+    view.players[0].set_gold(Some(5000));
     view
 }
 
@@ -64,7 +64,7 @@ fn normal_respawn_keeps_stash_access_and_reincarnation_does_not() {
     let mut view = shop_view();
     let player = &mut view.players[0];
     player.respawn_left = Ticks::new(30);
-    player.kit = Some(Kit {
+    player.set_kit(Some(Kit {
         abilities: Vec::new(),
         items: vec![None],
         town_portal: None,
@@ -74,9 +74,9 @@ fn normal_respawn_keeps_stash_access_and_reincarnation_does_not() {
         max_hp: 0,
         max_mana: 0,
         recap: None,
-    });
+    }));
     assert!(stash_accessible(&view, &view.players[0], &statics));
-    view.players[0].kit.as_mut().unwrap().reincarnating = true;
+    view.players[0].kit_mut().as_mut().unwrap().reincarnating = true;
     assert!(!stash_accessible(&view, &view.players[0], &statics));
 }
 
@@ -192,10 +192,10 @@ fn only_what_the_seat_bought_and_keeps_counts_toward_the_price() {
     body.items = vec![Some(kept), Some(sold), Some(found)];
     let mut view = view_at(1, vec![body]);
     let seat = &mut view.players[0];
-    seat.stash = Some(vec![Some(ItemView {
+    seat.set_stash(Some(vec![Some(ItemView {
         id: ItemId::BLADES_OF_ATTACK,
         ..kept
-    })]);
+    })]));
 
     assert_eq!(
         held_items(&view, &view.players[0]),

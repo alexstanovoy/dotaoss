@@ -8,7 +8,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 fn flask_told_reach_includes_an_aether_lens() {
     // Live Dota 7029: Healing Salve GetEffectiveCastRange is 250 bare and 450 with Aether Lens.
     let (mut s, [hero]) = TestServer::arena([Seat::rad(HeroId::LION).item("item_flask")]).build();
-    let reach = |s: &TestServer| s.view(hero).item(item("item_flask")).range;
+    let reach = |s: &TestServer| s.view(hero).item(item("item_flask")).range();
     // Control: bare reach is 250.
     assert_eq!(reach(&s), 250);
     s.hero(hero).item("item_aether_lens");

@@ -142,8 +142,8 @@ fn invoker_legacy_scepter_and_shard_purchase_choice_validation_and_non_invoker_r
     }
 
     s.hero(inv).buy(SHARD_ITEM);
-    assert!(s.view(inv).has_item(SHARD_ITEM) && !s.player(inv).upgrades.unwrap().shard);
-    assert_eq!(s.player(inv).upgrades.unwrap().shard_option, 0);
+    assert!(s.view(inv).has_item(SHARD_ITEM) && !s.player(inv).upgrades().unwrap().shard);
+    assert_eq!(s.player(inv).upgrades().unwrap().shard_option, 0);
     assert_eq!(s.assert_order_parity(inv, None, choose_sh1), Verdict::Legal);
     assert_eq!(
         s.assert_order_parity(inv, None, Order::Buy { item: SHARD_ITEM }),
@@ -157,7 +157,7 @@ fn invoker_legacy_scepter_and_shard_purchase_choice_validation_and_non_invoker_r
         .expect_rejected(RejectReason::NoUpgradeToChoose);
 
     s.hero(inv).item(SCEPTER_ITEM);
-    assert_eq!(s.player(inv).scepter_active, Some(false));
+    assert_eq!(s.player(inv).scepter_active(), Some(false));
     assert_eq!(orb_rows(&s, inv), [(Some(7), 8); 3]);
     // Option 0 fails wire decode; option 4 is out of range for Invoker's 3 options.
     let bad_zero =
@@ -176,8 +176,8 @@ fn invoker_legacy_scepter_and_shard_purchase_choice_validation_and_non_invoker_r
     s.hero(inv)
         .choose_upgrade(UpgradeKind::Scepter, 3)
         .choose_upgrade(UpgradeKind::Shard, 3);
-    let upg = s.player(inv).upgrades.unwrap();
-    assert_eq!(s.player(inv).scepter_active, Some(true));
+    let upg = s.player(inv).upgrades().unwrap();
+    assert_eq!(s.player(inv).scepter_active(), Some(true));
     assert!(upg.shard && !s.view(inv).has_item(SHARD_ITEM));
     assert_eq!((upg.scepter_option, upg.shard_option), (3, 3));
     assert_eq!(
@@ -224,8 +224,8 @@ fn invoker_legacy_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs
 
     s.hero(inv).drop_item(SCEPTER_ITEM, ARENA_WEST);
     s.advance(100.ms());
-    assert_eq!(s.player(inv).scepter_active, Some(false));
-    assert!(s.player(inv).upgrades.unwrap().shard);
+    assert_eq!(s.player(inv).scepter_active(), Some(false));
+    assert!(s.player(inv).upgrades().unwrap().shard);
     assert_eq!(orb_rows(&s, inv), [(Some(7), 8); 3]);
 
     let loot_id = s
@@ -241,7 +241,7 @@ fn invoker_legacy_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs
     s.wait_until(2.s(), "Invoker picks up Scepter", |s| {
         s.view(inv).has_item(SCEPTER_ITEM)
     });
-    assert_eq!(s.player(inv).scepter_active, Some(true));
+    assert_eq!(s.player(inv).scepter_active(), Some(true));
     assert_eq!(
         orb_rows(&s, inv),
         [(Some(7), 8), (Some(7), 8), (Some(8), 9)]
@@ -255,7 +255,7 @@ fn invoker_legacy_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs
     assert_eq!(orb_rows(&s, inv), [(Some(7), 8); 3]);
     s.hero(inv).item(SCEPTER_ITEM);
     s.advance(100.ms());
-    assert_eq!(s.player(inv).scepter_active, Some(true));
+    assert_eq!(s.player(inv).scepter_active(), Some(true));
     assert_eq!(
         orb_rows(&s, inv),
         [(Some(7), 8), (Some(7), 8), (Some(8), 9)]
@@ -275,7 +275,7 @@ fn invoker_legacy_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs
     s.wait_respawn(inv);
     s.hero(inv).at(ARENA_WEST);
     s.advance(3.2.s());
-    assert_eq!(s.player(inv).scepter_active, Some(true));
+    assert_eq!(s.player(inv).scepter_active(), Some(true));
     assert_eq!(
         orb_rows(&s, inv),
         [(Some(7), 8), (Some(7), 8), (Some(8), 9)]
@@ -627,10 +627,10 @@ fn invoker_legacy_ability_draft_rubick_snapshot_melting_cap_and_bonus_skill_poin
         ARENA_WEST
     };
     sx.hero(inv_x).at(far_spot).hold();
-    let xp_before = sx.player(inv_x).xp;
+    let xp_before = sx.player(inv_x).xp();
     sx.hero(inv_x).cast_on(Ab::SUN_STRIKE, target).until_cast();
     sx.advance(2.2.s());
-    assert_eq!(sx.player(inv_x).xp - xp_before, 18);
+    assert_eq!(sx.player(inv_x).xp() - xp_before, 18);
 }
 
 /// Invoker at night, who sees 800 around him, with every orb at rank one, and an enemy out of his sight at `foe`.

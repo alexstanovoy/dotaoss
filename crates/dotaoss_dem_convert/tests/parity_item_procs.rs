@@ -88,8 +88,8 @@ fn passive_linkens_block_emits_one_item_proc_for_its_carrier() {
             .unwrap()
     };
     assert_eq!(item(0).id, ItemId::LINKENS_SPHERE);
-    assert_eq!(item(0).cooldown_left, dotaoss_proto::Ticks::ZERO);
-    assert!(item(1).cooldown_left.count() > 0);
+    assert_eq!(item(0).cooldown_left(), dotaoss_proto::Ticks::ZERO);
+    assert!(item(1).cooldown_left().count() > 0);
     assert_eq!(sphere_procs(&replay), [(Some(owner), None)]);
 }
 

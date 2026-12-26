@@ -27,8 +27,8 @@ impl StoredItem {
             },
             owner: item.owner,
             mode: item.mode,
-            selling: item.selling == Some(true),
-            locked: item.locked == Some(true),
+            selling: item.selling() == Some(true),
+            locked: item.locked() == Some(true),
         }
     }
     fn bought(id: ItemId, owner: SlotId) -> Option<Self> {

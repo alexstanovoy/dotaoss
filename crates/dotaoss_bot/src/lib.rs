@@ -425,7 +425,7 @@ pub(crate) fn pending_cast_or_use(state: &Seat<'_>) -> bool {
 }
 
 pub(crate) fn busy(state: &Seat<'_>, own: &UnitView) -> bool {
-    !state.orders.is_empty() || !own.queue.is_empty() || is_blocked(own)
+    !state.orders.is_empty() || !own.queue().is_empty() || is_blocked(own)
 }
 
 pub(crate) fn is_allied_lane_creep(known: &KnownUnit, team: Team) -> bool {

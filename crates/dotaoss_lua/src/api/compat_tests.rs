@@ -136,7 +136,7 @@ fn invisibility_comes_from_a_learned_ability_or_an_inventory_item() {
         let mut walk = unit_mut(snapshot, own).abilities[0];
         walk.id = AbilityId::SHADOW_WALK;
         walk.level = Some(1);
-        walk.cooldown_left = dotaoss_proto::Ticks::ZERO;
+        walk.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
         unit_mut(snapshot, entity(SUMMON)).abilities.push(walk);
 
         let backpack = unit_mut(snapshot, entity(ILLUSION));
@@ -167,11 +167,11 @@ fn invisibility_comes_from_a_learned_ability_or_an_inventory_item() {
             .abilities
             .last_mut()
             .expect("shadow walk")
-            .cooldown_left = dotaoss_proto::Ticks::new(150);
+            .set_cooldown_left(dotaoss_proto::Ticks::new(150));
         unit_mut(snapshot, entity(WARD)).items[0]
             .as_mut()
             .expect("shadow amulet")
-            .cooldown_left = dotaoss_proto::Ticks::new(150);
+            .set_cooldown_left(dotaoss_proto::Ticks::new(150));
     }
     rig.run(
         "assert(walker:HasInvisibility(false)) assert(not walker:HasInvisibility(true)) \

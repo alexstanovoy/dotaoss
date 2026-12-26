@@ -159,7 +159,7 @@ fn a_neutral_that_stands_idle_shows_every_change_of_what_it_holds() {
         let [held] = creep.unwrap().abilities[..] else {
             panic!("the creep holds one ability");
         };
-        (held.id, held.cooldown_left.count())
+        (held.id, held.cooldown_left().count())
     };
     let shown: Vec<_> = convert_and_validate(demo.build())
         .snapshots

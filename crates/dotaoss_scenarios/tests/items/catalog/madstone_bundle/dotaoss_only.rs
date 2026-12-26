@@ -50,7 +50,7 @@ fn gain_of_madstone_is_told_by_an_event() {
     s.hero(sven).madstone(2);
     s.advance(100.ms());
     // Control: the two are his.
-    let offer = s.player(sven).neutral_offer.clone().expect("an offer");
+    let offer = s.player(sven).neutral_offer().cloned().expect("an offer");
     assert_eq!(offer.madstone, 2);
     // No kind of event is there yet to match on, so the test looks for its name.
     let events = s.events_for(sven).since(before);

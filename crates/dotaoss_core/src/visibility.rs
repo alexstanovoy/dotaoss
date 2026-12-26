@@ -371,9 +371,6 @@ pub fn team_knows_prognosticate(view: &WorldView, team: Team) -> bool {
     }) || view.players.iter().any(|player| {
         player.team == team
             && (player.hero == HeroId::ORACLE
-                || player
-                    .kit
-                    .as_ref()
-                    .is_some_and(|kit| carries(&kit.abilities)))
+                || player.kit().is_some_and(|kit| carries(&kit.abilities)))
     })
 }

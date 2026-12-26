@@ -22,7 +22,7 @@ fn gris_gris_is_not_told_as_a_hidden_slot() {
         .as_view()
         .abilities
         .iter()
-        .filter(|a| a.visible)
+        .filter(|a| a.visible())
         .map(|a| a.id)
         .collect();
     assert_eq!(
@@ -81,8 +81,8 @@ fn paralyzing_cask_reach_includes_an_aether_lens() {
     ])
     .passive()
     .build();
-    assert_eq!(s.view(wd).ability(Ab::PARALYZING_CASK).range, Some(600));
+    assert_eq!(s.view(wd).ability(Ab::PARALYZING_CASK).range(), Some(600));
     s.hero(wd).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(wd).ability(Ab::PARALYZING_CASK).range, Some(800));
+    assert_eq!(s.view(wd).ability(Ab::PARALYZING_CASK).range(), Some(800));
 }

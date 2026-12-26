@@ -25,7 +25,7 @@ fn aegis_unpurchasable_unsellable_no_backpack_no_courier_and_300s_expiry_regen()
     // Cheat-grant Aegis: unsellable (sell_price == None), cannot backpack, cannot put on courier.
     s.hero(pudge).item("item_aegis");
     assert_eq!(
-        s.view(pudge).try_item("item_aegis").unwrap().sell_price,
+        s.view(pudge).try_item("item_aegis").unwrap().sell_price(),
         None
     );
     let slot = s.view(pudge).item_slot("item_aegis");

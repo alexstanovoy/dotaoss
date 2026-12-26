@@ -8,7 +8,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 fn bloodthorn_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_bloodthorn")]).build();
-    let reach = |s: &TestServer| s.view(lion).item("item_bloodthorn").range;
+    let reach = |s: &TestServer| s.view(lion).item("item_bloodthorn").range();
     assert_eq!(reach(&s), 900);
     s.hero(lion).item("item_aether_lens");
     s.advance(100.ms());

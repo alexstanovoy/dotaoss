@@ -550,7 +550,7 @@ fn dawnbreaker_break_of_dawn_adds_daytime_vision_bonus() {
         dawn.effects.iter().any(|e| e.id == EffectId::BREAK_OF_DAWN),
         "sanity: BREAK_OF_DAWN effect active during day"
     );
-    let vis = dawn.vision_radius.expect("vision_radius present");
+    let vis = dawn.vision_radius().expect("vision_radius present");
     assert!(
         vis > Fixed::from_int(1800),
         "Dawnbreaker Break of Dawn must raise daytime vision above static 1800 (got {vis})"
@@ -590,8 +590,8 @@ fn ringmaster_escape_act_boxed_ally_is_not_deniable() {
 
     let unboxed = build_case(false);
     assert_eq!(
-        unboxed.deny,
-        Some(DenyEligibility::AnyAlly),
+        unboxed.deny(),
+        Some(&DenyEligibility::AnyAlly),
         "sanity: 20% HP Shadow-Struck ally is deniable when unboxed"
     );
 
@@ -604,7 +604,8 @@ fn ringmaster_escape_act_boxed_ally_is_not_deniable() {
         "sanity: RINGMASTER_ESCAPE_ACT effect active"
     );
     assert_eq!(
-        boxed.deny, None,
+        boxed.deny(),
+        None,
         "ally inside Ringmaster Escape Act box must not be deniable"
     );
 }

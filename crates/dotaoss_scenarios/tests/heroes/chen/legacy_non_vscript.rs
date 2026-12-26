@@ -50,7 +50,7 @@ fn rank_four_persuasion_takes_the_same_centaur_like_the_b17_control() {
     let (mana0, unrel0, xp0) = (
         s.unit_view(centaur).mana,
         s.player(c).unreliable_gold().unwrap(),
-        s.player(c).xp,
+        s.player(c).xp(),
     );
 
     persuade(&mut s, c, centaur);
@@ -64,7 +64,7 @@ fn rank_four_persuasion_takes_the_same_centaur_like_the_b17_control() {
             mana0
         )
     );
-    assert_eq!(s.player(c).xp, xp0);
+    assert_eq!(s.player(c).xp(), xp0);
     assert!(s.player(c).unreliable_gold().unwrap() > unrel0);
     assert!(
         cv.abilities.iter().any(|a| a.id == Ab::ANOINT) && cv.abilities.len() <= MAX_ABILITY_SLOTS
@@ -94,15 +94,15 @@ fn a_persuaded_centaur_pays_its_creep_gold_and_withholds_chens_xp_share() {
         let start = s.game_time();
         let (g0, cxp0, fxp0) = (
             s.player(foe).unreliable_gold().unwrap(),
-            s.player(c).xp,
-            s.player(foe).xp,
+            s.player(c).xp(),
+            s.player(foe).xp(),
         );
         s.hero(foe).attack(centaur);
         s.wait_gone(centaur);
         let (paid, fxp, cxp) = (
             s.player(foe).unreliable_gold().unwrap() - g0,
-            s.player(foe).xp - fxp0,
-            s.player(c).xp - cxp0,
+            s.player(foe).xp() - fxp0,
+            s.player(c).xp() - cxp0,
         );
         // Centaur Conqueror pays 49..54 unreliable gold. Halve its 90 XP,
         // subtracting the passive XP shared by both heroes (first at 1s, then every 1.2s).

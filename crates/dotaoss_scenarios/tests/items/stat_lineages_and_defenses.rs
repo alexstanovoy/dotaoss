@@ -137,7 +137,7 @@ fn kaya_sange_mana_cost_and_octarine_cdr() {
             .iter()
             .find(|a| a.id == AbilityId::RAZE_NEAR)
             .unwrap()
-            .mana_cost
+            .mana_cost()
             .unwrap()
     };
     assert_eq!(cost_of(&s, sf_ks), cost_of(&s, sf_base) * 75 / 100);
@@ -471,7 +471,7 @@ fn infused_raindrops_threshold_shared_cooldown_physical_and_illusion() {
             s.view(hero)
                 .item_in(ItemSlot::of::<0>())
                 .unwrap()
-                .cooldown_left
+                .cooldown_left()
         ) > Duration::ZERO
     );
     assert_eq!(

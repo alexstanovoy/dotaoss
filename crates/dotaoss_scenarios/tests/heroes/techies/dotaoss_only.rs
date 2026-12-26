@@ -9,7 +9,7 @@ fn detonate_takes_the_tazers_slot_while_it_runs() {
     let (mut s, [tech]) = arena_of([me().level(12).learn(Ab::REACTIVE_TAZER, 4)]);
     let bar = |s: &TestServer| -> Vec<Ab> {
         let hero = s.view(tech);
-        let shown = hero.abilities.iter().filter(|a| a.visible);
+        let shown = hero.abilities.iter().filter(|a| a.visible());
         shown.map(|a| a.id).collect()
     };
     let around = |second| [Ab::STICKY_BOMB, second, Ab::BLAST_OFF, Ab::PROXIMITY_MINES];
@@ -24,8 +24,8 @@ fn detonate_takes_the_tazers_slot_while_it_runs() {
 #[ignore = "pv3 RED: the told reach of the Minefield Sign is that of its KV: live 150, dotaoss 10"]
 fn minefield_sign_tells_its_150_reach() {
     let (s, [tech]) = arena_of([me().level(12).learn(Ab::STICKY_BOMB, 1).scepter()]);
-    assert_eq!(s.view(tech).ability(Ab::STICKY_BOMB).range, Some(1000));
-    assert_eq!(s.view(tech).ability(Ab::MINEFIELD_SIGN).range, Some(150));
+    assert_eq!(s.view(tech).ability(Ab::STICKY_BOMB).range(), Some(1000));
+    assert_eq!(s.view(tech).ability(Ab::MINEFIELD_SIGN).range(), Some(150));
 }
 
 /// The replay reads no gold, so the barrel's bounty is checked here alone.
@@ -72,7 +72,7 @@ fn techies_shard_ability_bar_order_and_focused_detonate_swap() {
         s.view(tech)
             .abilities
             .iter()
-            .filter(|a| a.visible)
+            .filter(|a| a.visible())
             .map(|a| a.id)
             .collect()
     };

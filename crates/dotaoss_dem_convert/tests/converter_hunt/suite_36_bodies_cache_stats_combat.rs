@@ -72,7 +72,7 @@ fn clone_charge_based_ability_cast_attributes_clone_via_charge_restore_left() {
                 u.id == double_id
                     && u.abilities
                         .iter()
-                        .any(|a| a.id == AbilityId::SHRAPNEL && a.charge_restore_left.count() > 0)
+                        .any(|a| a.id == AbilityId::SHRAPNEL && a.charge_restore_left().count() > 0)
             })
         })
         .expect("sanity: Tempest Double must show Shrapnel charge_restore_left > 0");
@@ -83,12 +83,12 @@ fn clone_charge_based_ability_cast_attributes_clone_via_charge_restore_left() {
         .and_then(|u| u.abilities.iter().find(|a| a.id == AbilityId::SHRAPNEL))
         .expect("sanity: primary hero holds Shrapnel");
     assert_eq!(
-        primary_shrapnel.cooldown_left.count(),
+        primary_shrapnel.cooldown_left().count(),
         0,
         "sanity: primary Shrapnel cooldown_left must be 0"
     );
     assert_eq!(
-        primary_shrapnel.charge_restore_left.count(),
+        primary_shrapnel.charge_restore_left().count(),
         0,
         "sanity: primary Shrapnel charge_restore_left must be 0"
     );
@@ -99,7 +99,7 @@ fn clone_charge_based_ability_cast_attributes_clone_via_charge_restore_left() {
         .and_then(|u| u.abilities.iter().find(|a| a.id == AbilityId::SHRAPNEL))
         .expect("sanity: Tempest Double holds Shrapnel");
     assert_eq!(
-        double_shrapnel.cooldown_left.count(),
+        double_shrapnel.cooldown_left().count(),
         0,
         "sanity: charge-based cast with remaining charges keeps cooldown_left == 0"
     );

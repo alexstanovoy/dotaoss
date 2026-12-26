@@ -293,7 +293,7 @@ impl<'s> Buyer<'s> {
         let mut owned_len = 0;
         let mut owned_overflow = false;
         for stack in view_own_stacks(view, player, true) {
-            if stack.owner == player.slot && stack.selling != Some(true) {
+            if stack.owner == player.slot && stack.selling() != Some(true) {
                 if let Some(slot) = owned.get_mut(owned_len) {
                     *slot = stack.id;
                     owned_len += 1;
@@ -317,7 +317,7 @@ impl<'s> Buyer<'s> {
             owned_len,
             owned_overflow,
             access,
-            gold: player.gold,
+            gold: player.gold(),
             free_purchases: statics.metadata().rules.free_purchases,
         })
     }
@@ -342,7 +342,7 @@ impl<'s> Buyer<'s> {
             return self.owned[..self.owned_len].contains(&item);
         }
         view_own_stacks(self.view, self.player, true).any(|stack| {
-            stack.id == item && stack.owner == self.player.slot && stack.selling != Some(true)
+            stack.id == item && stack.owner == self.player.slot && stack.selling() != Some(true)
         })
     }
 
@@ -423,7 +423,7 @@ pub fn purchase_availability(
     let prepared = PreparedBuy::build(view, player, context);
     let parts = missing_for(item, prepared.held(), prepared.primary());
     let affordable = statics.metadata().rules.free_purchases
-        || player.gold.is_none_or(|gold| parts_price(&parts) <= gold);
+        || player.gold().is_none_or(|gold| parts_price(&parts) <= gold);
     availability_from_result(dotaoss_core::purchase_order_of_checks(
         statics.catalogue(),
         item,
@@ -454,7 +454,7 @@ pub fn purchase_fits(
 /// can reach it through the kept kit.
 pub fn stash_accessible(view: &WorldView, player: &PlayerView, statics: &MatchStatic) -> bool {
     if !player.respawn_left.is_zero() {
-        return player.kit.as_ref().is_some_and(|kit| !kit.reincarnating);
+        return player.kit().is_some_and(|kit| !kit.reincarnating);
     }
     player
         .unit

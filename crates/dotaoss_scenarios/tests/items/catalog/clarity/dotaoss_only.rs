@@ -16,10 +16,10 @@ fn clarity_reach_includes_an_aether_lens() {
     );
     s.advance(100.ms());
     // Control: bare Clarity cast range is 250.
-    assert_eq!(s.view(lina).item("item_clarity").range, 250);
+    assert_eq!(s.view(lina).item("item_clarity").range(), 250);
     s.hero(lina).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(lina).item("item_clarity").range, 450);
+    assert_eq!(s.view(lina).item("item_clarity").range(), 450);
 }
 
 #[test]

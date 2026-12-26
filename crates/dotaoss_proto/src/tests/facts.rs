@@ -118,8 +118,8 @@ fn activity_and_alternate_actions_roundtrip_and_keep_their_wire_positions() {
         },
         rate_bp: 18_500,
     };
-    unit.abilities[0].visible = false;
-    unit.abilities[0].enabled = Some(true);
+    unit.abilities[0].set_visible(false);
+    unit.abilities[0].set_enabled(Some(true));
     assert_eq!(roundtrip(&unit), Some(unit));
 
     for (tag, action) in [
@@ -150,13 +150,13 @@ fn objective_readiness_and_deny_eligibility_roundtrip_visit_ids_and_keep_wire_ta
         radiant: true,
         dire: false,
     });
-    unit.deny = Some(DenyEligibility::Only(vec![id(9), id(3)]));
+    unit.set_deny(Some(DenyEligibility::Only(vec![id(9), id(3)])));
     assert_eq!(roundtrip(&unit), Some(unit.clone()));
     assert!(unit.objective_ready.unwrap().for_team(Team::Radiant));
     assert!(!unit.objective_ready.unwrap().for_team(Team::Dire));
     assert!(!unit.objective_ready.unwrap().for_team(Team::Neutral));
-    assert!(unit.deny.as_ref().unwrap().permits(id(9)));
-    assert!(!unit.deny.as_ref().unwrap().permits(id(4)));
+    assert!(unit.deny().unwrap().permits(id(9)));
+    assert!(!unit.deny().unwrap().permits(id(4)));
     assert!(DenyEligibility::AnyAlly.permits(id(4)));
 
     assert_eq!(
@@ -176,8 +176,8 @@ fn objective_readiness_and_deny_eligibility_roundtrip_visit_ids_and_keep_wire_ta
     assert!(visited.contains(&id(3)));
     view.canonicalize_after_rename();
     assert_eq!(
-        view.units[0].deny,
-        Some(DenyEligibility::Only(vec![id(3), id(9)]))
+        view.units[0].deny(),
+        Some(&DenyEligibility::Only(vec![id(3), id(9)]))
     );
 }
 

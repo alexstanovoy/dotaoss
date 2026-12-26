@@ -162,7 +162,7 @@ fn broken_regalia_does_not_contribute_carried_damage() {
             .outgoing_damage_pct,
         0
     );
-    neutral.active = true;
+    neutral.set_active(true);
     // item_divine_regalia: outgoing_damage 25 (%).
     assert_eq!(
         carried_stats(&[], Some(neutral), false, false, 0)

@@ -30,7 +30,10 @@ fn invis_sword_shop_cost_combine_lock_disassemble_and_sellback() {
     s.hero(am).set_combine_lock("item_claymore", false);
     assert!(s.view(am).has_item("item_invis_sword"));
     assert_eq!(
-        s.view(am).try_item("item_invis_sword").unwrap().sell_price,
+        s.view(am)
+            .try_item("item_invis_sword")
+            .unwrap()
+            .sell_price(),
         Some(3250)
     );
 
@@ -50,7 +53,10 @@ fn invis_sword_shop_cost_combine_lock_disassemble_and_sellback() {
 
     s.advance(10.5.s());
     assert_eq!(
-        s.view(am).try_item("item_invis_sword").unwrap().sell_price,
+        s.view(am)
+            .try_item("item_invis_sword")
+            .unwrap()
+            .sell_price(),
         Some(1625)
     );
     let sb_slot = s.view(am).slot_of("item_invis_sword").unwrap();

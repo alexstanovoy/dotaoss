@@ -98,8 +98,8 @@ fn caduceus_told_reach_includes_aether_lens() {
     ])
     .passive()
     .build();
-    assert_eq!(s.view(ogre).item("item_caduceus").range, 550);
+    assert_eq!(s.view(ogre).item("item_caduceus").range(), 550);
     s.hero(ogre).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(ogre).item("item_caduceus").range, 750);
+    assert_eq!(s.view(ogre).item("item_caduceus").range(), 750);
 }

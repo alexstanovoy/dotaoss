@@ -55,10 +55,10 @@ fn eclipse_scepter_tells_its_2500_cast_range() {
     .passive()
     .build();
     // Control: without Scepter, Eclipse is a no-target self cast (range 0).
-    assert_eq!(s.view(luna).ability(Ab::ECLIPSE).range, Some(0));
+    assert_eq!(s.view(luna).ability(Ab::ECLIPSE).range(), Some(0));
     s.hero(luna).scepter();
     s.advance(100.ms());
-    assert_eq!(s.view(luna).ability(Ab::ECLIPSE).range, Some(2500));
+    assert_eq!(s.view(luna).ability(Ab::ECLIPSE).range(), Some(2500));
 }
 
 #[test]

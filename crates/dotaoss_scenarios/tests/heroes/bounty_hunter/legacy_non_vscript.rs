@@ -96,10 +96,7 @@ fn bounty_hunter_legacy_gold_steal_track_payouts_big_game_hunter_and_visibility(
                 s.hero(b).cast_on(Ab::TRACK, foe).until_cast();
                 assert!(is_tracked(&s, b, foe));
             }
-            let r0 = [
-                s.player(b).reliable_gold.unwrap(),
-                s.player(ally).reliable_gold.unwrap(),
-            ];
+            let r0 = [s.player(b).reliable_gold(), s.player(ally).reliable_gold()];
             let u0 = [
                 s.player(b).unreliable_gold().unwrap(),
                 s.player(ally).unreliable_gold().unwrap(),
@@ -109,8 +106,8 @@ fn bounty_hunter_legacy_gold_steal_track_payouts_big_game_hunter_and_visibility(
             s.wait_death(foe);
             (
                 [
-                    s.player(b).reliable_gold.unwrap() - r0[0],
-                    s.player(ally).reliable_gold.unwrap() - r0[1],
+                    s.player(b).reliable_gold() - r0[0],
+                    s.player(ally).reliable_gold() - r0[1],
                 ],
                 [
                     s.player(b).unreliable_gold().unwrap() - u0[0],
@@ -309,7 +306,7 @@ fn bounty_hunter_legacy_gold_steal_track_payouts_big_game_hunter_and_visibility(
             5.s()
         );
         assert_eq!(
-            s.view(ember).ability(Ab::ACTIVATE_FIRE_REMNANT).mana_cost,
+            s.view(ember).ability(Ab::ACTIVATE_FIRE_REMNANT).mana_cost(),
             Some(150)
         );
     }

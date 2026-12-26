@@ -18,7 +18,7 @@ fn chasm_stone_shop_cost_full_refund_and_half_sellback() {
         s.view(hero)
             .try_item("item_chasm_stone")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(900)
     );
 
@@ -34,7 +34,7 @@ fn chasm_stone_shop_cost_full_refund_and_half_sellback() {
         s.view(hero)
             .try_item("item_chasm_stone")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(450)
     );
     s.hero(hero).sell("item_chasm_stone");

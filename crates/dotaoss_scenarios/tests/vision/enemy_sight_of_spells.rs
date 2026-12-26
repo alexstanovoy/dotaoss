@@ -292,7 +292,9 @@ fn muerta_the_calling_is_a_zone_in_the_view_of_whoever_sees_it() {
         s.hero(caster).at(fountain(Team::Radiant));
         s.advance(500.ms());
         // Control: The Calling went on cooldown, and the enemy does not see Muerta herself.
-        assert!(s.view(caster).ability(Ab::THE_CALLING).cooldown_left > dotaoss_proto::Ticks::ZERO);
+        assert!(
+            s.view(caster).ability(Ab::THE_CALLING).cooldown_left() > dotaoss_proto::Ticks::ZERO
+        );
         assert!(!s.can_see(enemy, caster));
         [caster, enemy].map(|viewer| s.ground_zone_count(viewer, Ab::THE_CALLING))
     });
@@ -311,13 +313,13 @@ fn spell_known_in_the_wind_up(
         cast(&mut s, caster);
         s.advance(200.ms());
         // Controls: the caster is in his wind-up, and his own side is told of which spell.
-        let own = s.view(caster).cast.expect("a wind-up is on");
+        let own = s.view(caster).cast().expect("a wind-up is on");
         assert!(own.ability.is_some());
         let caster_seen = s.can_see(enemy, caster);
         assert_eq!(caster_seen, enemy_at == NEARBY);
         caster_seen.then(|| {
             s.seen_hero(enemy, caster)
-                .cast
+                .cast()
                 .and_then(|cast| cast.ability)
         })
     })

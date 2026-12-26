@@ -37,9 +37,9 @@ impl BotActionType {
 /// Whether a unit stands in an item's channel, such as a Town Portal read. A spell's channel shows a
 /// [`ChannelView`](dotaoss_proto::ChannelView); an item's does not.
 fn reads_item_channel(unit: &UnitView) -> bool {
-    unit.channel.is_none()
+    unit.channel().is_none()
         && unit
-            .action_phase
+            .action_phase()
             .is_some_and(|action| action.phase == UnitActionPhase::Channel)
 }
 
@@ -47,16 +47,17 @@ fn reads_item_channel(unit: &UnitView) -> bool {
 fn action_cast_active(unit: &UnitView, effect: Option<BotActionEffect>) -> bool {
     match effect {
         Some(BotActionEffect::Ability(ability)) => {
-            unit.cast.is_some_and(|cast| cast.ability == Some(ability))
+            unit.cast()
+                .is_some_and(|cast| cast.ability == Some(ability))
                 || unit
-                    .channel
+                    .channel()
                     .is_some_and(|channel| channel.ability == ability)
         }
         Some(BotActionEffect::Item(_)) => {
-            unit.cast.is_some_and(|cast| cast.ability.is_none()) || reads_item_channel(unit)
+            unit.cast().is_some_and(|cast| cast.ability.is_none()) || reads_item_channel(unit)
         }
         Some(BotActionEffect::DelayTicks(_)) => false,
-        None => unit.cast.is_some() || unit.channel.is_some(),
+        None => unit.cast().is_some() || unit.channel().is_some(),
     }
 }
 
@@ -66,12 +67,12 @@ fn unit_item_in_slot(unit: &UnitView, slot: dotaoss_proto::ItemSlot) -> Option<(
         unit.neutral.map(|eq| (eq.artifact, 0))
     } else if slot == dotaoss_proto::ItemSlot::TOWN_PORTAL {
         unit.town_portal
-            .map(|item| (item.id, item.mute_left.count()))
+            .map(|item| (item.id, item.mute_left().count()))
     } else {
         unit.items
             .get(usize::from(slot.index()))
             .and_then(Option::as_ref)
-            .map(|item| (item.id, item.mute_left.count()))
+            .map(|item| (item.id, item.mute_left().count()))
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -522,8 +523,8 @@ impl BotActions {
             if let Some(current) = &mut self.current
                 && let Some(unit) = view.visible_unit(source)
             {
-                let busy = unit.cast.is_some()
-                    || unit.channel.is_some()
+                let busy = unit.cast().is_some()
+                    || unit.channel().is_some()
                     || reads_item_channel(unit)
                     || unit.statuses.bits & (StatusFlags::CASTING | StatusFlags::CHANNELLING) != 0;
                 current.queue = if busy && next.mode == BotActionMode::Queue {
@@ -991,11 +992,11 @@ mod r7_action_tests {
     /// `unit` two seconds into the read of a Town Portal Scroll.
     fn reading_a_scroll(mut unit: UnitView) -> UnitView {
         unit.statuses.bits |= StatusFlags::CHANNELLING;
-        unit.active_item = Some(ItemSlot::TOWN_PORTAL);
-        unit.action_phase = Some(dotaoss_proto::ActionPhaseView {
+        unit.set_active_item(Some(ItemSlot::TOWN_PORTAL));
+        unit.set_action_phase(Some(dotaoss_proto::ActionPhaseView {
             phase: UnitActionPhase::Channel,
             elapsed: Ticks::new(60),
-        });
+        }));
         unit
     }
 

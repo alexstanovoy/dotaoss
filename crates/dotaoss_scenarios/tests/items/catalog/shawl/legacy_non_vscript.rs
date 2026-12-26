@@ -15,14 +15,14 @@ fn shawl_shop_cost_full_refund_and_half_sellback() {
     s.hero(hero).buy("item_shawl");
     assert_eq!(g0 - s.player(hero).gold(), 450);
     assert_eq!(
-        s.view(hero).try_item("item_shawl").unwrap().sell_price,
+        s.view(hero).try_item("item_shawl").unwrap().sell_price(),
         Some(450)
     );
 
     // Sell within 10s refunds 100% (450 gold).
     s.advance(2.s());
     assert_eq!(
-        s.view(hero).try_item("item_shawl").unwrap().sell_price,
+        s.view(hero).try_item("item_shawl").unwrap().sell_price(),
         Some(450)
     );
     s.hero(hero).sell("item_shawl");
@@ -32,7 +32,7 @@ fn shawl_shop_cost_full_refund_and_half_sellback() {
     s.hero(hero).buy("item_shawl");
     s.advance(11.s());
     assert_eq!(
-        s.view(hero).try_item("item_shawl").unwrap().sell_price,
+        s.view(hero).try_item("item_shawl").unwrap().sell_price(),
         Some(225)
     );
     s.hero(hero).sell("item_shawl");

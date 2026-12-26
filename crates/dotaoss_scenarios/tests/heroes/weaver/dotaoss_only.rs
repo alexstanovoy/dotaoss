@@ -64,7 +64,7 @@ fn weaver_time_lapse_ally_is_hidden_until_weaver_holds_a_scepter() {
             .as_view()
             .abilities
             .iter()
-            .any(|a| a.id == Ab::TIME_LAPSE_ALLY && a.visible)
+            .any(|a| a.id == Ab::TIME_LAPSE_ALLY && a.visible())
     };
     assert!(
         !ally_visible(&s),

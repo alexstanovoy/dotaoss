@@ -832,7 +832,7 @@ impl<'a> MatchDriver<'a> {
     fn swinging(&mut self, seat: SlotId) -> bool {
         let side = self.side_record(Self::side_of(seat));
         unit_of(&side.view, seat)
-            .and_then(|u| u.action_phase)
+            .and_then(|u| u.action_phase())
             .is_some_and(|action| {
                 matches!(
                     action.phase,
@@ -859,7 +859,7 @@ impl<'a> MatchDriver<'a> {
         seats
             .iter()
             .filter_map(|&s| player_of(sv, s))
-            .filter_map(|p| p.neutral_offer.as_ref().map(|o| u32::from(o.madstone)))
+            .filter_map(|p| p.neutral_offer().map(|o| u32::from(o.madstone)))
             .sum()
     }
 
@@ -1436,7 +1436,7 @@ fn buy_item_genuinely(d: &mut MatchDriver<'_>, seat: SlotId, item: ItemId, depth
         if let Some(u) = hero_unit {
             h.extend(u.items.iter().flatten().map(|s| s.id));
         }
-        if let Some(st) = &player.stash {
+        if let Some(st) = player.stash() {
             h.extend(st.iter().flatten().map(|s| s.id));
         }
         (h, hero_unit.and_then(|u| u.primary))
@@ -1501,7 +1501,7 @@ fn clear_bag_at_home(d: &mut MatchDriver<'_>, seat: SlotId) {
                 }
             }
         }
-        if let Some(st) = player_of(&side.view, seat).and_then(|p| p.stash.as_ref()) {
+        if let Some(st) = player_of(&side.view, seat).and_then(|p| p.stash()) {
             for (i, item) in st.iter().enumerate() {
                 if item.is_some() {
                     out.push(ItemSlot::new((9 + i) as u8).expect("slot fits"));
@@ -1761,7 +1761,7 @@ fn level_and_learn_slice(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
             let v = if s < 5 { &rad.view } else { &dire.view };
             if let Some(u) = unit_of(v, seat) {
                 for (i, ab) in u.abilities.iter().enumerate() {
-                    if ab.learnable == Some(true) {
+                    if ab.learnable() == Some(true) {
                         let ord = Order::Learn {
                             slot: AbilitySlot::new(i as u8).expect("slot fits"),
                         };
@@ -2087,7 +2087,7 @@ fn activate_freshly_bought_item(
             );
             for (i, ab) in ou.abilities.iter().enumerate() {
                 if !ab.passive
-                    && ab.visible
+                    && ab.visible()
                     && ab.level.unwrap_or(0) > 0
                     && let Some(ord) = find_legal_cast_order(
                         d,
@@ -2190,7 +2190,7 @@ fn craft_neutrals_and_buy_shop(d: &mut MatchDriver<'_>, slice_idx: usize, spec: 
             let Some(player) = player_of(v, seat) else {
                 continue;
             };
-            let Some(offer) = &player.neutral_offer else {
+            let Some(offer) = player.neutral_offer() else {
                 continue;
             };
             if offer.offer_tier != Some(tier)
@@ -2392,7 +2392,7 @@ fn run_cast_drill(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
                 let Some(me) = unit_of(&side_rec.view, seat) else {
                     continue;
                 };
-                if me.cast.is_some() || me.channel.is_some() {
+                if me.cast().is_some() || me.channel().is_some() {
                     continue;
                 }
                 let probe = build_probe(&side_rec.view, me, tree, tower);
@@ -2401,9 +2401,9 @@ fn run_cast_drill(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
                     let ab_idx = (cursor[ci] + offset) % count;
                     let ab = &me.abilities[ab_idx];
                     if ab.passive
-                        || !ab.visible
+                        || !ab.visible()
                         || ab.level.unwrap_or(0) == 0
-                        || ab.cooldown_left.count() > 0
+                        || ab.cooldown_left().count() > 0
                     {
                         continue;
                     }
@@ -2582,10 +2582,10 @@ fn run_movement_and_skirmish(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
             let Some(me) = unit_of(v, seat) else {
                 continue;
             };
-            if me.cast.is_some()
-                || me.channel.is_some()
+            if me.cast().is_some()
+                || me.channel().is_some()
                 || me
-                    .action_phase
+                    .action_phase()
                     .is_some_and(|p| p.phase != UnitActionPhase::IdleMove)
             {
                 continue;
@@ -2994,7 +2994,7 @@ fn obj_stash_and_backpack(ctx: &mut ObjectivesCtx<'_>) {
     {
         let side = ctx.d.side_record(Side::Radiant);
         let in_stash = player_of(&side.view, ctx.r0)
-            .and_then(|p| p.stash.as_ref())
+            .and_then(|p| p.stash())
             .and_then(|st| st.first())
             .and_then(|s| s.as_ref())
             .is_some_and(|i| i.id == ItemId::IRON_BRANCH);
@@ -3010,7 +3010,7 @@ fn obj_stash_and_backpack(ctx: &mut ObjectivesCtx<'_>) {
     ctx.d.step_n(2);
     let side = ctx.d.side_record(Side::Radiant);
     let stash_empty = player_of(&side.view, ctx.r0)
-        .and_then(|p| p.stash.as_ref())
+        .and_then(|p| p.stash())
         .and_then(|st| st.first())
         .is_some_and(Option::is_none);
     let on_ground = ctx
@@ -3050,7 +3050,7 @@ fn obj_disassemble_and_lock(ctx: &mut ObjectivesCtx<'_>) {
             bs,
             u.items[usize::from(bs.index())]
                 .as_ref()
-                .and_then(|i| i.locked),
+                .and_then(|i| i.locked()),
         )
     };
     assert_eq!(
@@ -3072,7 +3072,7 @@ fn obj_disassemble_and_lock(ctx: &mut ObjectivesCtx<'_>) {
         let side = ctx.d.side_record(Side::Radiant);
         unit_of(&side.view, ctx.r0)
             .and_then(|u| u.items[usize::from(boots_slot.index())].as_ref())
-            .and_then(|i| i.locked)
+            .and_then(|i| i.locked())
     };
     assert_eq!(
         locked_after,
@@ -3132,7 +3132,7 @@ fn obj_courier_delivery(ctx: &mut ObjectivesCtx<'_>) {
     ctx.d.step_one();
     let side = ctx.d.side_record(Side::Radiant);
     let stashed = player_of(&side.view, ctx.r0)
-        .and_then(|p| p.stash.as_ref())
+        .and_then(|p| p.stash())
         .is_some_and(|st| st.iter().flatten().any(|i| i.id == circlet));
     assert!(stashed, "away-from-base purchase must land in stash");
     dispatch_courier_deliver(&mut ctx.d, ctx.r0);
@@ -3942,7 +3942,7 @@ fn obj_rune_power(ctx: &mut ObjectivesCtx<'_>) {
 }
 
 fn obj_shrine_of_wisdom(ctx: &mut ObjectivesCtx<'_>) {
-    let xp_before = player_of(ctx.d.spectator(), ctx.r0).expect("r0").xp;
+    let xp_before = player_of(ctx.d.spectator(), ctx.r0).expect("r0").xp();
     ctx.d.submit_cheat(
         ctx.r0,
         None,
@@ -3958,7 +3958,7 @@ fn obj_shrine_of_wisdom(ctx: &mut ObjectivesCtx<'_>) {
         ),
         "Shrine of Wisdom must activate at 7:00"
     );
-    let xp_after = player_of(ctx.d.spectator(), ctx.r0).expect("r0").xp;
+    let xp_after = player_of(ctx.d.spectator(), ctx.r0).expect("r0").xp();
     assert!(
         xp_after > xp_before,
         "Shrine of Wisdom must grant XP ({xp_before} -> {xp_after})"
@@ -4046,7 +4046,7 @@ fn obj_tormentor_kill_and_shard(ctx: &mut ObjectivesCtx<'_>) {
         .spectator()
         .players
         .iter()
-        .filter(|p| p.team == Team::Radiant && p.upgrades.is_some_and(|u| u.shard))
+        .filter(|p| p.team == Team::Radiant && p.upgrades().is_some_and(|u| u.shard))
         .count();
     ctx.kill_boss_at_time(Some(1515), UnitKind::Tormentor);
     let shards_after = ctx
@@ -4054,7 +4054,7 @@ fn obj_tormentor_kill_and_shard(ctx: &mut ObjectivesCtx<'_>) {
         .spectator()
         .players
         .iter()
-        .filter(|p| p.team == Team::Radiant && p.upgrades.is_some_and(|u| u.shard))
+        .filter(|p| p.team == Team::Radiant && p.upgrades().is_some_and(|u| u.shard))
         .count();
     assert!(
         shards_after > shards_before,
@@ -4119,14 +4119,14 @@ fn exercise_legacy_unbuyables(ctx: &mut ObjectivesCtx<'_>) {
     for &key in LEGACY_UNBUYABLE_KEYS {
         let id = item_by_key(key).expect("legacy item exists");
         let (shard_before, scepter_before) = player_of(ctx.d.spectator(), ctx.r4)
-            .and_then(|p| p.upgrades)
+            .and_then(|p| p.upgrades())
             .map_or((false, false), |u| (u.shard, u.scepter_blessing));
         ctx.d.submit_cheat(ctx.r4, None, Cheat::Item { item: id });
         ctx.d.step_one();
         let granted_in_bag =
             unit_of(ctx.d.spectator(), ctx.r4).is_some_and(|u| find_item_slot(u, id).is_some());
         let (shard_after, scepter_after) = player_of(ctx.d.spectator(), ctx.r4)
-            .and_then(|p| p.upgrades)
+            .and_then(|p| p.upgrades())
             .map_or((false, false), |u| (u.shard, u.scepter_blessing));
         let auto_consumed = (!shard_before && shard_after) || (!scepter_before && scepter_after);
         assert!(

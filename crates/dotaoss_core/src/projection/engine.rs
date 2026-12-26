@@ -176,7 +176,8 @@ impl<'a> SightOracle<'a> {
                 || (all_vision
                     && team != Team::Neutral
                     && matches!(u.team, Team::Radiant | Team::Dire));
-            if serves && let Some(radius) = u.vision_radius.filter(|&radius| radius > Fixed::ZERO) {
+            if serves && let Some(radius) = u.vision_radius().filter(|&radius| radius > Fixed::ZERO)
+            {
                 sources.push((u.pos, radius.min(max_vis), crate::SightCone::from_unit(u)));
             }
             if let Some((side, rad)) = u.vision_grant {
@@ -748,14 +749,14 @@ pub(super) fn project_view_inner_into(
                     unit_attack_animation_ms(u),
                     unit_attack_animation_ms(real_sheet),
                 ) {
-                    u.action_phase = worn_attack_phase(
-                        u.action_phase,
+                    u.set_action_phase(worn_attack_phase(
+                        u.action_phase(),
                         crate::exact_attack_speed(u),
                         actual_point,
                         crate::exact_attack_speed(real_sheet),
                         shown_point,
                         shown_backswing,
-                    );
+                    ));
                 }
                 let hero_activity = real_sheet.activity;
                 let hero_move_speed = real_sheet.move_speed;
@@ -770,7 +771,7 @@ pub(super) fn project_view_inner_into(
                     hero_move_speed,
                     hero_base_ms,
                     hero_attack_speed,
-                    u.action_phase.map(|phase| phase.phase),
+                    u.action_phase().map(|phase| phase.phase),
                 );
             } else {
                 u.owner = Some(slot);
@@ -778,10 +779,10 @@ pub(super) fn project_view_inner_into(
         }
         u.seen_by = None;
         if u.team != team
-            || u.control_host
+            || u.control_host()
                 .is_some_and(|host| !visible_units.contains(&host))
         {
-            u.control_host = None;
+            u.set_control_host(None);
         }
         u.vision_grant = u.vision_grant.filter(|(side, _)| *side == team);
         let is_illusion = unit_is_illusion(u);
@@ -844,47 +845,47 @@ pub(super) fn project_view_inner_into(
             }
         }
         if u.team != team {
-            u.deny = None;
-            u.queue.clear();
-            u.hidden_abilities.clear();
-            u.vision_radius = None;
-            u.true_sight_radius = None;
-            u.controllable_by = None;
+            u.set_deny(None);
+            u.queue_mut().clear();
+            u.hidden_abilities_mut().clear();
+            u.set_vision_radius(None);
+            u.set_true_sight_radius(None);
+            u.set_controllable_by(None);
             if let Some(neutral) = &mut u.neutral {
                 crate::redact_neutral_runtime(neutral);
             }
-            u.ability_layout_epoch = 0;
-            u.active_item = None;
-            u.cast_rates = None;
+            u.set_ability_layout_epoch(0);
+            u.set_active_item(None);
+            u.set_cast_rates(None);
             if u.team != Team::Neutral {
-                u.cast = None;
+                u.set_cast(None);
             }
             for ab in &mut u.abilities {
                 crate::redact_enemy_ability(ab);
-                ab.visible = crate::ability_visible(ab.id, false, |effect| {
+                ab.set_visible(crate::ability_visible(ab.id, false, |effect| {
                     u.effects.iter().any(|held| held.id == effect)
-                });
+                }));
             }
             for it in u.items.iter_mut().flatten().chain(&mut u.town_portal) {
-                it.cooldown_left = Ticks::ZERO;
-                it.mute_left = Ticks::ZERO;
-                it.selling = None;
-                it.locked = None;
-                it.disassembly = None;
-                it.sell_price = None;
+                it.set_cooldown_left(Ticks::ZERO);
+                it.set_mute_left(Ticks::ZERO);
+                it.set_selling(None);
+                it.set_locked(None);
+                it.set_disassembly(None);
+                it.set_sell_price(None);
                 it.aim = crate::item_def(it.id).and_then(|def| def.aim);
                 if let Some(rune) = &mut it.rune {
                     rune.ticks_left = None;
                 }
-                it.mana_cost = crate::item_def(it.id).map_or(0, |def| def.mana_cost);
+                it.set_mana_cost(crate::item_def(it.id).map_or(0, |def| def.mana_cost));
             }
             if has_sighted_state(u) && !oracle.sees_point(u.pos) {
                 redact_fogged_objective(u, team);
             }
-        } else if let Some(dotaoss_proto::DenyEligibility::Only(issuers)) = &mut u.deny {
+        } else if let Some(dotaoss_proto::DenyEligibility::Only(issuers)) = u.deny_mut() {
             issuers.retain(|id| visible_units.contains(id));
             if issuers.is_empty() {
-                u.deny = None;
+                u.set_deny(None);
             }
         }
         // A barrier is told with the effect that shows it, and one no effect shows to its own
@@ -1113,21 +1114,21 @@ pub(super) fn project_view_inner_into(
                     mem.enemy_sightings.insert(pl.slot, (pl.level, src.tick));
                 }
             }
-            pl.xp = 0;
-            pl.creep_score = None;
-            pl.gold = None;
-            pl.reliable_gold = None;
-            pl.death_time = None;
-            pl.backpack = None;
-            pl.buyback = None;
-            pl.stash = None;
-            pl.kit = None;
-            pl.upgrades = None;
-            pl.scepter_active = None;
-            pl.current_net_worth = None;
-            pl.courier_bag = None;
-            pl.courier_respawn_left = None;
-            pl.neutral_offer = None;
+            pl.set_xp(0);
+            pl.set_creep_score(None);
+            pl.set_gold(None);
+            pl.set_reliable_gold(None);
+            pl.set_death_time(None);
+            pl.set_backpack(None);
+            pl.set_buyback(None);
+            pl.set_stash(None);
+            pl.set_kit(None);
+            pl.set_upgrades(None);
+            pl.set_scepter_active(None);
+            pl.set_current_net_worth(None);
+            pl.set_courier_bag(None);
+            pl.set_courier_respawn_left(None);
+            pl.set_neutral_offer(None);
         }
     }
 

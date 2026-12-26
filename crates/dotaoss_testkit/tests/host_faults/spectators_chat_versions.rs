@@ -228,7 +228,7 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
     assert!(
         dire_snap
             .player(SlotId::of::<1>())
-            .is_some_and(|p| p.neutral_offer.is_some()),
+            .is_some_and(|p| p.neutral_offer().is_some()),
         "Dire seat must hold a private neutral offer on tick 9"
     );
     let joiner_msgs = drain_replies(&mut oh, joiner);
@@ -240,7 +240,7 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
         .expect("hero");
     assert!(snap.unit(rad_hero).expect("u").neutral.is_some());
     assert!(
-        snap.players.iter().all(|p| p.neutral_offer.is_none()),
+        snap.players.iter().all(|p| p.neutral_offer().is_none()),
         "open spectator never sees private neutral offers"
     );
 }

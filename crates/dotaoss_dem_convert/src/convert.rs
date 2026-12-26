@@ -4989,7 +4989,9 @@ impl Converter {
             let Some(item) = unit.items.get(usize::from(slot.index())).copied().flatten() else {
                 continue;
             };
-            let Some(marked) = item.selling else { continue };
+            let Some(marked) = item.selling() else {
+                continue;
+            };
             if item.rune.is_some()
                 || unit.effects.iter().any(|effect| {
                     matches!(

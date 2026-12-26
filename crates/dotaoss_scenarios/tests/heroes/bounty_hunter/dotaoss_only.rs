@@ -14,7 +14,7 @@ fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
     let view = s.view(hero).as_view();
     view.abilities
         .iter()
-        .filter(|button| button.visible)
+        .filter(|button| button.visible())
         .filter_map(|button| button.id.key())
         .collect()
 }

@@ -20,7 +20,7 @@ fn tiny_insurmountable_is_hidden_from_the_bar() {
         .as_view()
         .abilities
         .iter()
-        .filter(|b| b.visible)
+        .filter(|b| b.visible())
         .filter_map(|b| b.id.key())
         .collect();
     // Control: Tiny's three basic abilities stand first.
@@ -47,7 +47,7 @@ fn tiny_toss_told_reach_grows_with_its_rank() {
     let told = [(); 4].map(|()| {
         s.hero(tiny).learn(Ab::TINY_TOSS, 1);
         s.advance(100.ms());
-        s.view(tiny).ability(Ab::TINY_TOSS).range
+        s.view(tiny).ability(Ab::TINY_TOSS).range()
     });
     // Control: rank 1 tells 800 in both engines.
     assert_eq!(told[0], Some(800));

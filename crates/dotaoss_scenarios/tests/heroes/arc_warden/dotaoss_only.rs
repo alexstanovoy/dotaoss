@@ -46,7 +46,7 @@ fn flux_told_reach_grows_with_its_rank() {
     let told = [(); 4].map(|()| {
         s.hero(hero).learn(Ab::FLUX, 1);
         s.advance(100.ms());
-        s.view(hero).ability(Ab::FLUX).range
+        s.view(hero).ability(Ab::FLUX).range()
     });
     assert_eq!(told, [625, 700, 775, 850].map(Some));
 }
@@ -81,7 +81,7 @@ fn tempest_double_shows_tempest_double_at_level_zero_on_its_bar() {
     let shown: Vec<(Ab, Option<u8>)> = td_view
         .abilities
         .iter()
-        .filter(|a| a.visible)
+        .filter(|a| a.visible())
         .map(|a| (a.id, a.level))
         .collect();
     assert_eq!(

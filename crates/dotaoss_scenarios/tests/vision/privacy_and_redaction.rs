@@ -161,7 +161,7 @@ fn privacy_scoreboard_blink_discontinuity_and_visible_enemy_ui_hiding() {
     assert!(
         !s.view(dire)
             .item(ItemId::BLINK_DAGGER)
-            .cooldown_left
+            .cooldown_left()
             .is_zero()
     );
     s.hero(dire)
@@ -180,11 +180,11 @@ fn privacy_scoreboard_blink_discontinuity_and_visible_enemy_ui_hiding() {
     let call = seen.ability(Ab::BERSERKERS_CALL);
     assert_eq!(
         (
-            seen.item(ItemId::BLINK_DAGGER).cooldown_left,
-            call.cooldown_left,
-            call.mana_cost,
-            call.learnable,
-            seen.cast
+            seen.item(ItemId::BLINK_DAGGER).cooldown_left(),
+            call.cooldown_left(),
+            call.mana_cost(),
+            call.learnable(),
+            seen.cast()
         ),
         (
             dotaoss_proto::Ticks::ZERO,
@@ -388,8 +388,8 @@ fn visible_enemy_privacy_upgraded_range_sub_swaps_and_aggro_swing() {
     ])
     .with_spectator()
     .build();
-    assert!(s.view(bane).ability(Ab::ENFEEBLE).range.is_some());
-    assert_eq!(s.seen_hero(rad, bane).ability(Ab::ENFEEBLE).range, None);
+    assert!(s.view(bane).ability(Ab::ENFEEBLE).range().is_some());
+    assert_eq!(s.seen_hero(rad, bane).ability(Ab::ENFEEBLE).range(), None);
 
     s.hero(io).cast_on(Ab::WISP_TETHER, ally).until_cast();
     assert!(s.view(io).ability_bar().contains(&Ab::WISP_TETHER_BREAK));

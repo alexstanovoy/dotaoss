@@ -99,9 +99,9 @@ fn cooling(body: &UnitView, with: Inflictor) -> Option<u32> {
         Inflictor::Ability(ability) => body
             .abilities
             .iter()
-            .chain(&body.hidden_abilities)
+            .chain(body.hidden_abilities())
             .find(|held| held.id == ability)?
-            .cooldown_left
+            .cooldown_left()
             .count(),
         Inflictor::Item(item) => body
             .items
@@ -109,7 +109,7 @@ fn cooling(body: &UnitView, with: Inflictor) -> Option<u32> {
             .flatten()
             .chain(&body.town_portal)
             .find(|held| held.id == item)?
-            .cooldown_left
+            .cooldown_left()
             .count(),
         Inflictor::MapRule(_) => return None,
     };
@@ -220,7 +220,7 @@ mod tests {
             unit
         };
         let mut caster = cooling(10, UnitKind::CreepNeutral);
-        caster.abilities[0].cooldown_left = Ticks::ZERO;
+        caster.abilities[0].set_cooldown_left(Ticks::ZERO);
         let named = caster.id;
         let view = WorldView {
             units: vec![caster, cooling(11, UnitKind::Ward)],

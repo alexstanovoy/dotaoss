@@ -93,12 +93,12 @@ fn lobby_pick_clock_late_gold_tactical_forced_pool_and_name_truncation() {
         .expect("p snap")
         .players
         .iter()
-        .find_map(|p| p.gold);
+        .find_map(|p| p.gold());
     let t_gold = last_snapshot(&drain_replies(&mut host, tardy2))
         .expect("t snap")
         .players
         .iter()
-        .find_map(|p| p.gold);
+        .find_map(|p| p.gold());
     assert_eq!(p_gold, Some(rules::STARTING_GOLD));
     assert_eq!(t_gold, Some(rules::STARTING_GOLD - 6));
 

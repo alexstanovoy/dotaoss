@@ -543,14 +543,14 @@ impl Recorder {
     fn hold(&mut self, view: &WorldView, player: &PlayerView, at: usize) {
         let tally = self.tallies[at];
         let (last_hits, denies) = player
-            .creep_score
+            .creep_score()
             .map_or((0, 0), |c| (c.last_hits, c.denies));
         let items = carried(view, player);
         let held = &mut self.seats[at];
         held.stats.clear();
         held.stats.extend([
-            (stat::GOLD, i64::from(player.gold.unwrap_or(0))),
-            (stat::XP, i64::from(player.xp)),
+            (stat::GOLD, i64::from(player.gold().unwrap_or(0))),
+            (stat::XP, i64::from(player.xp())),
             (stat::LEVEL, i64::from(player.level)),
             (stat::KILLS, i64::from(player.kills)),
             (stat::DEATHS, i64::from(player.deaths)),
@@ -561,7 +561,7 @@ impl Recorder {
             (stat::STRUCTURE_DAMAGE, tally.structure_damage),
             (stat::HEALING, tally.healing),
         ]);
-        if let Some(worth) = player.current_net_worth {
+        if let Some(worth) = player.current_net_worth() {
             held.stats.push((stat::NET_WORTH, i64::from(worth)));
         }
         held.items = items;
@@ -865,18 +865,18 @@ fn carried(view: &WorldView, player: &PlayerView) -> Vec<Option<u16>> {
             unit.town_portal.as_ref(),
             unit.neutral,
         )
-    } else if let Some(kit) = player.kit.as_ref() {
+    } else if let Some(kit) = player.kit() {
         (kit.items.as_slice(), kit.town_portal.as_ref(), kit.neutral)
     } else {
         (&[][..], None, None)
     };
-    let stash = player.stash.as_deref().unwrap_or(&[]);
+    let stash = player.stash().unwrap_or(&[]);
     let courier = view
         .units
         .iter()
         .find(|u| u.kind == UnitKind::Courier && u.owner == Some(player.slot))
         .map(|u| u.items.as_slice())
-        .or(player.courier_bag.as_deref())
+        .or(player.courier_bag())
         .unwrap_or(&[]);
 
     let mut out = Vec::with_capacity(HERO_ITEM_SLOTS + 1 + STASH_SLOTS + COURIER_ITEM_SLOTS + 2);

@@ -113,10 +113,16 @@ fn nasal_goo_told_reach_includes_its_talent() {
     .passive()
     .with_spectator()
     .build();
-    assert_eq!(s.view(hero).ability(Ab::VISCOUS_NASAL_GOO).range, Some(650));
+    assert_eq!(
+        s.view(hero).ability(Ab::VISCOUS_NASAL_GOO).range(),
+        Some(650)
+    );
     s.hero(hero).talent("special_bonus_unique_bristleback_5");
     s.advance(100.ms());
-    assert_eq!(s.view(hero).ability(Ab::VISCOUS_NASAL_GOO).range, Some(900));
+    assert_eq!(
+        s.view(hero).ability(Ab::VISCOUS_NASAL_GOO).range(),
+        Some(900)
+    );
 }
 
 #[test]
@@ -176,8 +182,8 @@ fn hairball_told_reach_includes_an_aether_lens() {
     .passive()
     .with_spectator()
     .build();
-    assert_eq!(s.view(bb).ability(Ab::HAIRBALL).range, Some(750));
+    assert_eq!(s.view(bb).ability(Ab::HAIRBALL).range(), Some(750));
     s.hero(bb).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(bb).ability(Ab::HAIRBALL).range, Some(950));
+    assert_eq!(s.view(bb).ability(Ab::HAIRBALL).range(), Some(950));
 }

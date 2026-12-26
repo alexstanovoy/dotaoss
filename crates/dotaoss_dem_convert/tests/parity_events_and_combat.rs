@@ -461,7 +461,7 @@ fn dead_hero_kit_populates_validated_death_recap() {
         .expect("dead snapshot");
     let recap = dead_snap
         .player(SlotId::of::<0>())
-        .and_then(|p| p.kit.as_ref())
+        .and_then(|p| p.kit())
         .and_then(|k| k.recap.as_ref())
         .expect("dead hero Kit::recap must be populated");
 
@@ -592,7 +592,7 @@ fn ability_cast_point_from_order_infest_control_host_and_summon_template() {
         .find(|u| u.id.index() == 10)
         .expect("Naix");
     assert_eq!(
-        naix.control_host.map(|id| id.index()),
+        naix.control_host().map(|id| id.index()),
         Some(20),
         "Infest must populate Lifestealer's UnitView::control_host"
     );

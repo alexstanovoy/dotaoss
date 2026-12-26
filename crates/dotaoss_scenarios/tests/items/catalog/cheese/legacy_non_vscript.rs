@@ -27,14 +27,14 @@ fn cheese_unpurchasable_500g_sellback_and_dropped_net_worth_exclusion() {
     s.hero(axe).item("item_cheese");
     s.advance(100.ms());
     assert_eq!(
-        s.view(axe).try_item("item_cheese").unwrap().sell_price,
+        s.view(axe).try_item("item_cheese").unwrap().sell_price(),
         Some(500)
     );
-    let nw_with = s.player(axe).current_net_worth.unwrap();
+    let nw_with = s.player(axe).current_net_worth().unwrap();
     s.hero(axe)
         .drop_item("item_cheese", home + dotaoss_proto::Vec2::from_ints(40, 0));
     s.wait_for_loot(axe, "item_cheese", 1.s());
-    assert!(s.player(axe).current_net_worth.unwrap() <= nw_with - 500);
+    assert!(s.player(axe).current_net_worth().unwrap() <= nw_with - 500);
 
     // Fresh Cheese sold at shop yields +500g.
     s.hero(axe).item("item_cheese");

@@ -40,8 +40,8 @@ fn ability_session(id: AbilityId, level: u8) -> BotSession {
         let mut ability = actor.abilities[0];
         ability.id = id;
         ability.level = Some(level);
-        ability.cooldown_left = dotaoss_proto::Ticks::ZERO;
-        ability.mana_cost = Some(dotaoss_core::ability_mana_cost(id, level));
+        ability.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+        ability.set_mana_cost(Some(dotaoss_core::ability_mana_cost(id, level)));
         actor.abilities = vec![ability];
         actor.mana = actor.max_mana;
         actor.attack_damage = 0;
@@ -54,7 +54,7 @@ fn ability_session(id: AbilityId, level: u8) -> BotSession {
         target.items.clear();
         target.town_portal = None;
         target.effects.clear();
-        target.queue.clear();
+        target.queue_mut().clear();
         view.units.push(target);
         view.units.sort_by_key(|unit| unit.id);
     });

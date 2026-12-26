@@ -20,7 +20,7 @@ fn quelling_blade_shop_cost_refund_sellback_and_chop_tree_cd_silence_root_mute()
         s.view(hero)
             .try_item("item_quelling_blade")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(100)
     );
 
@@ -33,7 +33,7 @@ fn quelling_blade_shop_cost_refund_sellback_and_chop_tree_cd_silence_root_mute()
         s.view(hero)
             .try_item("item_quelling_blade")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(50)
     );
 

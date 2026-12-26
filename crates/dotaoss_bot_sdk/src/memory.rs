@@ -274,7 +274,7 @@ impl Snapshot {
                 let owner = player.map(|player| player.slot).or_else(|| unit?.owner)?;
                 let equipment = kit.and_then(|kit| kit.neutral).or_else(|| unit?.neutral)?;
                 if !workshop {
-                    equipment.mana_cost?;
+                    equipment.mana_cost()?;
                 }
                 if slot == ItemSlot::NEUTRAL.index() {
                     return dotaoss_client::neutral_as_item(equipment, owner);
@@ -558,11 +558,12 @@ fn capture_players(
 /// A copy of `source` in the memory of `held`.
 fn copy_stash(
     held: Option<Vec<Option<ItemView>>>,
-    source: Option<&Vec<Option<ItemView>>>,
+    source: Option<&[Option<ItemView>]>,
 ) -> Option<Vec<Option<ItemView>>> {
     let source = source?;
     let mut stash = held.unwrap_or_default();
-    stash.clone_from(source);
+    stash.clear();
+    stash.extend_from_slice(source);
     Some(stash)
 }
 
@@ -609,11 +610,11 @@ fn capture_player(
         team: player.team,
         hero: player.hero,
         level: player.level,
-        xp: player.xp,
+        xp: player.xp(),
         deaths: player.deaths,
         kills: player.kills,
         assists: player.assists,
-        creep_score: own.then_some(player.creep_score).flatten(),
+        creep_score: own.then_some(player.creep_score()).flatten(),
         last_seen: known.map(|(unit, age)| (tick.saturating_sub(age), unit.pos)),
         statistics: if own {
             known.map(|(unit, _)| UnitStatistics::from(unit))
@@ -628,14 +629,14 @@ fn capture_player(
                 let unit = session.known(id)?.0;
                 Some((id, unit.pos, unit.bound))
             }),
-        gold: own.then_some(player.gold).flatten(),
-        net_worth: own.then_some(player.current_net_worth).flatten(),
-        kit: copy_kit(kit, player.kit.as_ref().filter(|_| own)),
-        stash: copy_stash(stash, player.stash.as_ref().filter(|_| own)),
+        gold: own.then_some(player.gold()).flatten(),
+        net_worth: own.then_some(player.current_net_worth()).flatten(),
+        kit: copy_kit(kit, player.kit().filter(|_| own)),
+        stash: copy_stash(stash, player.stash().filter(|_| own)),
         respawn_left: player.respawn_left.count(),
-        buyback: own.then_some(player.buyback).flatten(),
-        scepter_active: own.then_some(player.scepter_active).flatten(),
-        upgrades: own.then_some(player.upgrades).flatten(),
+        buyback: own.then_some(player.buyback()).flatten(),
+        scepter_active: own.then_some(player.scepter_active()).flatten(),
+        upgrades: own.then_some(player.upgrades()).flatten(),
     }
 }
 
@@ -780,13 +781,13 @@ fn snapshot_bytes(session: &BotSession, view: &dotaoss_proto::WorldView) -> Opti
         bytes
             .checked_add(std::mem::size_of::<Player>())?
             .checked_add(rows::<Option<ItemView>>(
-                player.stash.as_ref().map_or(0, Vec::len),
+                player.stash().map_or(0, <[Option<ItemView>]>::len),
             )?)?
             .checked_add(rows::<AbilityView>(
-                player.kit.as_ref().map_or(0, |kit| kit.abilities.len()),
+                player.kit().map_or(0, |kit| kit.abilities.len()),
             )?)?
             .checked_add(rows::<Option<ItemView>>(
-                player.kit.as_ref().map_or(0, |kit| kit.items.len()),
+                player.kit().map_or(0, |kit| kit.items.len()),
             )?)
     })?;
     session.entities().iter().try_fold(bytes, |bytes, track| {
@@ -796,7 +797,7 @@ fn snapshot_bytes(session: &BotSession, view: &dotaoss_proto::WorldView) -> Opti
             .checked_add(rows::<AbilityView>(unit.abilities.len())?)?
             .checked_add(rows::<Option<ItemView>>(unit.items.len())?)?
             .checked_add(rows::<dotaoss_proto::EffectView>(unit.effects.len())?)?
-            .checked_add(rows::<dotaoss_proto::Order>(unit.queue.len())?)
+            .checked_add(rows::<dotaoss_proto::Order>(unit.queue().len())?)
     })
 }
 

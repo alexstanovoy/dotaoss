@@ -31,7 +31,10 @@ fn blade_mail_recipe_cost_combine_lock_disassemble_and_sellback() {
         .set_combine_lock("item_recipe_blade_mail", false);
     assert!(s.view(axe).has_item("item_blade_mail"));
     assert_eq!(
-        s.view(axe).try_item("item_blade_mail").unwrap().sell_price,
+        s.view(axe)
+            .try_item("item_blade_mail")
+            .unwrap()
+            .sell_price(),
         Some(2350)
     );
 
@@ -51,7 +54,10 @@ fn blade_mail_recipe_cost_combine_lock_disassemble_and_sellback() {
     assert!(s.view(axe).has_item("item_blade_mail"));
     s.advance(12.s());
     assert_eq!(
-        s.view(axe).try_item("item_blade_mail").unwrap().sell_price,
+        s.view(axe)
+            .try_item("item_blade_mail")
+            .unwrap()
+            .sell_price(),
         Some(1175)
     );
     let slot = s.view(axe).slot_of("item_blade_mail").unwrap();

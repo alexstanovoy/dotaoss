@@ -297,8 +297,8 @@ impl World {
             .flatten();
         for (index, seat) in self.seats.iter().enumerate() {
             if let Some(previous) = players.get_mut(index) {
-                let prev_stash = previous.stash.take();
-                let prev_offer = previous.neutral_offer.take();
+                let prev_stash = previous.stash_mut().take();
+                let prev_offer = previous.neutral_offer_mut().take();
                 *previous = self.project_player(
                     viewer,
                     index,
@@ -1097,7 +1097,7 @@ impl World {
                 // the hero's own side: it keeps the seat that commands it, not the hero's.
                 let commander = unit.owner;
                 let cross_side = self.team.get(shown) != self.team.get(entity);
-                unit.action_phase = self.worn_attack_phase(entity, shown, unit.action_phase);
+                unit.set_action_phase(self.worn_attack_phase(entity, shown, unit.action_phase()));
                 let mut hero = sheet.body.clone();
                 hero.abilities = core::mem::take(&mut unit.abilities);
                 hero.abilities.clone_from(&sheet.abilities);
@@ -1113,7 +1113,7 @@ impl World {
                     self.stats
                         .get(shown)
                         .map_or(Fixed::ZERO, |stats| stats.attack_speed),
-                    unit.action_phase.map(|phase| phase.phase),
+                    unit.action_phase().map(|phase| phase.phase),
                 );
                 if cross_side {
                     unit.owner = commander;
@@ -1263,26 +1263,27 @@ impl World {
         let mut view = self.project_body(entity, stats, &transform, kind);
         buffers.put_into(&mut view);
         if viewer.is_none_or(|side| side == view.team) {
-            view.control_host = self
-                .control_host_of(entity)
-                .filter(|&host| self.carried(viewer, host))
-                .map(wire_id);
+            view.set_control_host(
+                self.control_host_of(entity)
+                    .filter(|&host| self.carried(viewer, host))
+                    .map(wire_id),
+            );
         }
         view.summoned_by = self.summoned_by.get(entity).copied();
         let def = self.def.get(entity);
         // A body of the Demo team still wears the model of the side it was made on.
         let model_side = self.model_team.get(entity).copied().unwrap_or(view.team);
         view.template = def.and_then(|def| def.template(self.map, model_side, transform.pos));
-        view.vision_radius = Some(world_transform.map_or(Fixed::ZERO, |_| {
+        view.set_vision_radius(Some(world_transform.map_or(Fixed::ZERO, |_| {
             dotaoss_core::pit_vision(
                 stats.vision,
                 stats.pit_blind,
                 transform.pos,
                 self.map.boss_zones,
             )
-        }));
+        })));
         if world_transform.is_none() {
-            view.true_sight_radius = Some(Fixed::ZERO);
+            view.set_true_sight_radius(Some(Fixed::ZERO));
         }
         view.owner = self
             .owner
@@ -1297,15 +1298,17 @@ impl World {
             );
         }
         let own_side = viewer.is_none() || self.own_to(viewer, entity);
-        view.controllable_by = own_side
-            .then(|| {
-                if world_transform.is_none() {
-                    Some(0)
-                } else {
-                    self.project_control_mask(entity, &view, viewer)
-                }
-            })
-            .flatten();
+        view.set_controllable_by(
+            own_side
+                .then(|| {
+                    if world_transform.is_none() {
+                        Some(0)
+                    } else {
+                        self.project_control_mask(entity, &view, viewer)
+                    }
+                })
+                .flatten(),
+        );
         let castability = self.project_equipment(
             entity,
             own_side,
@@ -1339,7 +1342,7 @@ impl World {
         }
         view.statuses.bits =
             dotaoss_core::disclosure::wearer_statuses(statuses, own_side, wearer_only);
-        view.cast_rates = self.cast_rates_shown(viewer, entity, stats);
+        view.set_cast_rates(self.cast_rates_shown(viewer, entity, stats));
         self.effects_on(viewer, entity, &mut view.effects, &mut view.barriers);
         view.is_illusion = dotaoss_core::disclosure::shown_illusion(&view.effects);
         if !own_side && self.wears_illusion(entity) {
@@ -1360,7 +1363,7 @@ impl World {
         }
         self.project_activity(entity, own_side, &mut view);
         view.objective_ready = self.project_objective_ready(entity);
-        view.deny = self.project_deny_eligibility(entity, own_side, deny_buf, scratch);
+        view.set_deny(self.project_deny_eligibility(entity, own_side, deny_buf, scratch));
         Some((view, castability))
     }
 
@@ -1546,10 +1549,10 @@ impl World {
     }
 
     fn project_activity(&self, entity: Entity, own_side: bool, view: &mut UnitView) {
-        view.cast = self.cast_of(entity);
+        view.set_cast(self.cast_of(entity));
         view.forced = self.forced_view(entity);
-        view.channel = self.channel_view(entity);
-        view.action_phase = self.action_phase_view(entity);
+        view.set_channel(self.channel_view(entity));
+        view.set_action_phase(self.action_phase_view(entity));
         if let Some(stats) = self.stats.get(entity) {
             let base_move_speed = self.def.get(entity).map_or(0, |d| d.0.move_speed);
             let min_as = Fixed::from_int(rules::MIN_ATTACK_SPEED);
@@ -1562,23 +1565,24 @@ impl World {
                 move_speed_modifiers: dotaoss_core::move_speed_activity_modifiers(
                     view.hero, view.kind,
                 ),
-                action_phase: view.action_phase.map(|p| p.phase),
+                action_phase: view.action_phase().map(|p| p.phase),
                 attack_speed: stats.attack_speed.clamp(min_as, max_as),
                 cast_speed_pct: stats.cast_speed_pct,
                 cast_time_reduction_pct: stats.cast_time_reduction_pct,
             });
         }
-        view.active_item = self
-            .action
-            .get(entity)
-            .and_then(|action| match action.state {
-                ActionState::UseItem {
-                    slot,
-                    phase: ActionPhase::Before { .. } | ActionPhase::During { .. },
-                    ..
-                } => Some(slot),
-                _ => None,
-            });
+        view.set_active_item(
+            self.action
+                .get(entity)
+                .and_then(|action| match action.state {
+                    ActionState::UseItem {
+                        slot,
+                        phase: ActionPhase::Before { .. } | ActionPhase::During { .. },
+                        ..
+                    } => Some(slot),
+                    _ => None,
+                }),
+        );
         view.gathering = self.zone.get(entity).and_then(|zone| {
             Some(dotaoss_proto::GatheringView {
                 side: zone.side?,
@@ -1586,9 +1590,9 @@ impl World {
                 ticks: Ticks::new(zone.ticks),
             })
         });
-        view.queue.clear();
+        view.queue_mut().clear();
         if own_side && let Some(queue) = self.queue.get(entity) {
-            view.queue.extend(queue.iter().filter_map(|queued| {
+            view.queue_mut().extend(queue.iter().filter_map(|queued| {
                 self.map_resolved_ability_order(entity, queued.order, false)
                     .and_then(crate::game::ResolvedOrder::try_into_hud)
             }));
@@ -1817,10 +1821,11 @@ impl World {
         );
         let (visible, hidden) = view.split_abilities_mut();
         self.hidden_ability_views(entity, mode, visible, hidden);
-        view.ability_layout_epoch = self
-            .abilities
-            .get(entity)
-            .map_or(0, crate::game::AbilityBook::layout_epoch);
+        view.set_ability_layout_epoch(
+            self.abilities
+                .get(entity)
+                .map_or(0, crate::game::AbilityBook::layout_epoch),
+        );
         view.neutral = self.project_neutral(entity);
         view.items.clear();
         if let Some(bag) = self.inventory.get(entity) {
@@ -1859,7 +1864,7 @@ impl World {
         }
         let mana = self.mana.get(entity).map_or(0, |mana| mana.mana.to_int());
         let castable = |item: &ItemView| {
-            item.cooldown_left == Ticks::ZERO && mana >= self.item_mana_cost(entity, item.id)
+            item.cooldown_left() == Ticks::ZERO && mana >= self.item_mana_cost(entity, item.id)
         };
         let mut ready = 0;
         for (at, item) in view.items.iter().enumerate() {
@@ -1871,7 +1876,7 @@ impl World {
             ready |= 1 << dotaoss_proto::ItemSlot::TOWN_PORTAL.index();
         }
         if view.neutral.is_some_and(|neutral| {
-            neutral.cooldown_left == Ticks::ZERO && mana >= neutral.mana_cost.unwrap_or(0)
+            neutral.cooldown_left() == Ticks::ZERO && mana >= neutral.mana_cost().unwrap_or(0)
         }) {
             ready |= 1 << dotaoss_proto::ItemSlot::NEUTRAL.index();
         }
@@ -1882,7 +1887,7 @@ impl World {
     fn price_sales(&self, bag: &Inventory, views: &mut [Option<dotaoss_proto::ItemView>]) {
         for (view, stack) in views.iter_mut().zip(&bag.slots) {
             if let (Some(view), Some(stack)) = (view, stack) {
-                view.sell_price = self.sell_price(stack);
+                view.set_sell_price(self.sell_price(stack));
             }
         }
     }
@@ -2007,12 +2012,12 @@ struct UnitBuffers {
 
 impl UnitBuffers {
     fn take(unit: &mut UnitView) -> Self {
-        let mut deny_issuers = match unit.deny.take() {
+        let mut deny_issuers = match unit.deny_mut().take() {
             Some(dotaoss_proto::DenyEligibility::Only(issuers)) => issuers,
             _ => Vec::new(),
         };
         deny_issuers.clear();
-        let mut hidden_abilities = core::mem::take(&mut unit.hidden_abilities);
+        let mut hidden_abilities = core::mem::take(unit.hidden_abilities_mut());
         hidden_abilities.clear();
         Self {
             abilities: core::mem::take(&mut unit.abilities),
@@ -2020,18 +2025,18 @@ impl UnitBuffers {
             items: core::mem::take(&mut unit.items),
             effects: core::mem::take(&mut unit.effects),
             barriers: core::mem::take(&mut unit.barriers),
-            queue: core::mem::take(&mut unit.queue),
+            queue: core::mem::take(unit.queue_mut()),
             deny_issuers,
         }
     }
 
     fn put_into(self, unit: &mut UnitView) {
         unit.abilities = self.abilities;
-        unit.hidden_abilities = self.hidden_abilities;
+        unit.set_hidden_abilities(self.hidden_abilities);
         unit.items = self.items;
         unit.effects = self.effects;
         unit.barriers = self.barriers;
-        unit.queue = self.queue;
+        unit.set_queue(self.queue);
     }
 }
 
@@ -2073,11 +2078,11 @@ fn bound_entities(
         projectiles
             .retain(|shot| shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept));
         for unit in units.iter_mut() {
-            unit.control_host = unit.control_host.filter(|&host| carried(host));
-            if let Some(dotaoss_proto::DenyEligibility::Only(issuers)) = &mut unit.deny {
+            unit.set_control_host(unit.control_host().filter(|&host| carried(host)));
+            if let Some(dotaoss_proto::DenyEligibility::Only(issuers)) = unit.deny_mut() {
                 issuers.retain(|&id| carried(id));
                 if issuers.is_empty() {
-                    unit.deny = None;
+                    unit.set_deny(None);
                 }
             }
             for effect in &mut unit.effects {
@@ -2125,7 +2130,7 @@ fn references_are_carried(view: &WorldView) -> bool {
             unit.effects
                 .iter()
                 .all(|effect| effect.caster.is_none_or(carried))
-                && match &unit.deny {
+                && match unit.deny() {
                     Some(dotaoss_proto::DenyEligibility::Only(issuers)) => {
                         !issuers.is_empty() && issuers.iter().all(|&id| carried(id))
                     }
@@ -2203,7 +2208,7 @@ fn within_limits(view: &WorldView) -> bool {
             .iter()
             .all(|scan| scan.radars.len() <= MAX_SCAN_RADARS)
         && view.players.iter().all(|player| {
-            player.neutral_offer.as_ref().is_none_or(|offer| {
+            player.neutral_offer().is_none_or(|offer| {
                 offer.artifacts.len() <= MAX_NEUTRAL_ARTIFACTS
                     && offer.enchantments.len() <= MAX_NEUTRAL_ENCHANTMENTS
             })
@@ -2218,10 +2223,10 @@ fn within_limits(view: &WorldView) -> bool {
         .all(|len| len <= MAX_SEATS)
         && view.units.iter().all(|unit| {
             unit.abilities.len() <= MAX_ABILITY_SLOTS
-                && unit.hidden_abilities.len() <= MAX_HIDDEN_ABILITIES
+                && unit.hidden_abilities().len() <= MAX_HIDDEN_ABILITIES
                 && unit.items.len() <= HERO_ITEM_SLOTS
                 && unit.effects.len() <= MAX_EFFECTS_PER_UNIT
-                && unit.queue.len() <= MAX_QUEUED_ORDERS
+                && unit.queue().len() <= MAX_QUEUED_ORDERS
         })
 }
 
@@ -2235,9 +2240,9 @@ fn keep_within_bounds(viewer: Option<Team>, units: &mut Vec<UnitView>) -> bool {
         MAX_EFFECTS_PER_UNIT, MAX_HIDDEN_ABILITIES, MAX_QUEUED_ORDERS, MAX_VIEW_UNITS,
     };
     for unit in units.iter_mut() {
-        unit.hidden_abilities.truncate(MAX_HIDDEN_ABILITIES);
+        unit.hidden_abilities_mut().truncate(MAX_HIDDEN_ABILITIES);
         unit.effects.truncate(MAX_EFFECTS_PER_UNIT);
-        unit.queue.truncate(MAX_QUEUED_ORDERS);
+        unit.queue_mut().truncate(MAX_QUEUED_ORDERS);
     }
     if units.len() <= MAX_VIEW_UNITS {
         return false;
@@ -2781,8 +2786,9 @@ impl World {
             rules::NOMINAL_BP,
             dotaoss_proto::HeroUpgrades::default(),
         );
-        view.visible =
-            dotaoss_core::ability_visible(ability.id, false, |e| self.has_effect(entity, e));
+        view.set_visible(dotaoss_core::ability_visible(ability.id, false, |e| {
+            self.has_effect(entity, e)
+        }));
         view
     }
 
@@ -2816,17 +2822,19 @@ impl World {
             .ensnare_reel_in_slot(entity, index)
             .and_then(|extra| book.slot(extra))
             .is_some_and(|held| held.auto_cast);
-        view.learnable = Some(
+        view.set_learnable(Some(
             holder.learns
                 && ability.id != AbilityId::SONG_OF_THE_SIREN_CANCEL
                 && dotaoss_core::ability_def(ability.id).is_some_and(|def| !def.hidden)
                 && book.can_raise_with_points(index, holder.level, || {
                     *points_spent.get_or_init(|| book.points_spent())
                 }),
-        );
-        view.visible = dotaoss_core::ability_visible(ability.id, holder.scepter, |e| {
-            self.has_effect(entity, e)
-        });
+        ));
+        view.set_visible(dotaoss_core::ability_visible(
+            ability.id,
+            holder.scepter,
+            |e| self.has_effect(entity, e),
+        ));
         if !self.linked_command_active(entity, ability.id) {
             view.level = Some(0);
         }
@@ -2888,7 +2896,12 @@ impl World {
                     | AbilityId::REALITY
             )
         {
-            view.range = Some(self.ability_cast_range(entity, ability.id, ability.level, false));
+            view.set_range(Some(self.ability_cast_range(
+                entity,
+                ability.id,
+                ability.level,
+                false,
+            )));
         }
         self.project_familiar_command(entity, &mut view);
         let edda_extended = ability.level == 5 && book.edda_level(ability.id) != 0;
@@ -2909,7 +2922,7 @@ impl World {
         edda_extended: bool,
     ) {
         if let Some(range) = self.ad_cast_range_override(ability.id) {
-            view.range = Some(range);
+            view.set_range(Some(range));
         } else if ability.id == AbilityId::DEAD_SHOT
             || edda_extended
             || (dotaoss_core::NeutralAbility::of(ability.id).is_some()
@@ -2917,7 +2930,12 @@ impl World {
                     matches!(def.cast_range, dotaoss_core::CastRange::Levels(_))
                 }))
         {
-            view.range = Some(self.ability_cast_range(entity, ability.id, ability.level, false));
+            view.set_range(Some(self.ability_cast_range(
+                entity,
+                ability.id,
+                ability.level,
+                false,
+            )));
         }
     }
 
@@ -3085,7 +3103,7 @@ impl World {
         match view.id {
             AbilityId::STONE_FORM_SELF_CAST => view.aim = dotaoss_proto::Aim::Point,
             AbilityId::SUMMON_FAMILIARS => {
-                view.cooldown_left = Ticks::new(self.familiar_recall_cooldown(unit));
+                view.set_cooldown_left(Ticks::new(self.familiar_recall_cooldown(unit)));
             }
             _ => {}
         }
@@ -4134,10 +4152,10 @@ mod ground_sight_tests {
             deny: Some(dotaoss_proto::DenyEligibility::Only(vec![dropped_issuer])),
             ..template.clone()
         };
-        hero_unit.deny = Some(dotaoss_proto::DenyEligibility::Only(vec![
+        hero_unit.set_deny(Some(dotaoss_proto::DenyEligibility::Only(vec![
             kept_ally,
             dropped_issuer,
-        ]));
+        ])));
         view.units.push(hero_unit);
         view.units.push(kept_ally_unit);
         view.units.push(UnitView {
@@ -4192,10 +4210,10 @@ mod ground_sight_tests {
 
         // S10-45: truncated deny issuers are pruned; empty `Only` collapses to `None`.
         assert_eq!(
-            view.unit(hero_id).unwrap().deny,
-            Some(dotaoss_proto::DenyEligibility::Only(vec![kept_ally]))
+            view.unit(hero_id).unwrap().deny(),
+            Some(&dotaoss_proto::DenyEligibility::Only(vec![kept_ally]))
         );
-        assert_eq!(view.unit(kept_ally).unwrap().deny, None);
+        assert_eq!(view.unit(kept_ally).unwrap().deny(), None);
     }
 
     #[test]
@@ -4231,8 +4249,8 @@ mod ground_sight_tests {
         let mut view = WorldView::default();
         let mut scratch = ProjectScratch::default();
         world.project_into(Some(Team::Radiant), &mut view, &mut scratch, None);
-        assert_eq!(view.unit(wire_id(creep)).unwrap().deny, None);
-        assert_eq!(view.unit(wire_id(tower)).unwrap().deny, None);
+        assert_eq!(view.unit(wire_id(creep)).unwrap().deny(), None);
+        assert_eq!(view.unit(wire_id(tower)).unwrap().deny(), None);
 
         // Full-HP creep targeted by Enchantress Little Friends: only the ordered ally may attack.
         world
@@ -4247,8 +4265,8 @@ mod ground_sight_tests {
             });
         world.project_into(Some(Team::Radiant), &mut view, &mut scratch, None);
         assert_eq!(
-            view.unit(wire_id(creep)).unwrap().deny,
-            Some(dotaoss_proto::DenyEligibility::Only(vec![wire_id(ls)]))
+            view.unit(wire_id(creep)).unwrap().deny(),
+            Some(&dotaoss_proto::DenyEligibility::Only(vec![wire_id(ls)]))
         );
         world.enchantress.little_friends.clear();
 
@@ -4258,8 +4276,8 @@ mod ground_sight_tests {
         world.settle();
         world.project_into(Some(Team::Radiant), &mut view, &mut scratch, None);
         assert_eq!(
-            view.unit(wire_id(creep)).unwrap().deny,
-            Some(dotaoss_proto::DenyEligibility::AnyAlly)
+            view.unit(wire_id(creep)).unwrap().deny(),
+            Some(&dotaoss_proto::DenyEligibility::AnyAlly)
         );
 
         // Tower below 10% HP while Muerta wears Pierce the Veil: only non-restricted allies may deny.
@@ -4280,8 +4298,8 @@ mod ground_sight_tests {
         world.settle();
         world.project_into(Some(Team::Radiant), &mut view, &mut scratch, None);
         assert_eq!(
-            view.unit(wire_id(tower)).unwrap().deny,
-            Some(dotaoss_proto::DenyEligibility::Only(vec![wire_id(ls)]))
+            view.unit(wire_id(tower)).unwrap().deny(),
+            Some(&dotaoss_proto::DenyEligibility::Only(vec![wire_id(ls)]))
         );
 
         // Ethereal deniable creep: only Muerta (Pierce the Veil) can attack it.
@@ -4297,8 +4315,8 @@ mod ground_sight_tests {
         world.settle();
         world.project_into(Some(Team::Radiant), &mut view, &mut scratch, None);
         assert_eq!(
-            view.unit(wire_id(creep)).unwrap().deny,
-            Some(dotaoss_proto::DenyEligibility::Only(vec![wire_id(muerta)]))
+            view.unit(wire_id(creep)).unwrap().deny(),
+            Some(&dotaoss_proto::DenyEligibility::Only(vec![wire_id(muerta)]))
         );
     }
 }
@@ -4348,7 +4366,7 @@ mod ability_roster_tests {
         let mut told: Vec<AbilityId> = view
             .abilities
             .iter()
-            .chain(&view.hidden_abilities)
+            .chain(view.hidden_abilities())
             .map(|ability| ability.id)
             .filter(|&id| id != AbilityId::EMPTY)
             .collect();
@@ -4407,7 +4425,7 @@ mod ability_roster_tests {
             let Some(innate) = def.innate else { continue };
             let fixture = HeroTestFixture::new(def.id, 900);
             let view = own_view(&fixture);
-            let mut told = view.abilities.iter().chain(&view.hidden_abilities);
+            let mut told = view.abilities.iter().chain(view.hidden_abilities());
             let held = told.find(|held| held.id == innate);
             assert_eq!(held.and_then(|held| held.level), Some(1), "{}", def.key);
             slotless += usize::from(!def.abilities.contains(&innate));
@@ -4434,7 +4452,7 @@ mod ability_roster_tests {
         every_hero_fresh_and_grown(|key, fixture| {
             let view = shown(&fixture.world, Some(Team::Dire), fixture.hero);
             assert!(!view.abilities.is_empty(), "{key} is seen");
-            assert_eq!(view.hidden_abilities, [], "{key}");
+            assert_eq!(view.hidden_abilities(), [], "{key}");
         });
     }
 
@@ -4448,9 +4466,9 @@ mod ability_roster_tests {
         let hero = world.seats[0].unit.expect("stood up");
         let view = shown(&world, Some(Team::Radiant), hero);
         for id in interactions {
-            let hidden = view.hidden_abilities.iter().find(|held| held.id == id);
+            let hidden = view.hidden_abilities().iter().find(|held| held.id == id);
             assert_eq!(
-                hidden.map(|held| (held.level, held.visible, held.learnable)),
+                hidden.map(|held| (held.level, held.visible(), held.learnable())),
                 Some((Some(1), false, Some(false))),
                 "{id:?}"
             );
@@ -4483,7 +4501,7 @@ mod ability_roster_tests {
         assert!(on_bar(AbilityId::UNTRANSFORM));
         assert!(!on_bar(AbilityId::MISCHIEF));
         let mischief = view
-            .hidden_abilities
+            .hidden_abilities()
             .iter()
             .find(|held| held.id == AbilityId::MISCHIEF)
             .expect("hidden behind Untransform");
@@ -4494,9 +4512,9 @@ mod ability_roster_tests {
             .expect("in the book");
         assert!(held.cooldown > 0, "the cast put it on cooldown");
         assert_eq!(mischief.level, Some(held.level));
-        assert_eq!(mischief.cooldown_left, Ticks::new(held.cooldown));
-        assert_eq!(mischief.learnable, Some(false));
-        assert!(!mischief.visible);
+        assert_eq!(mischief.cooldown_left(), Ticks::new(held.cooldown));
+        assert_eq!(mischief.learnable(), Some(false));
+        assert!(!mischief.visible());
     }
 
     /// Phoenix, Pangolier and Bex hold an ability and its action in one entry of their book.
@@ -4547,7 +4565,7 @@ mod ability_roster_tests {
                 let on = |list: &[AbilityView], id| list.iter().find(|held| held.id == id).copied();
                 let (button, hidden) = (
                     on(&view.abilities, ability),
-                    on(&view.hidden_abilities, ability),
+                    on(view.hidden_abilities(), ability),
                 );
                 assert_ne!(
                     button.is_some(),
@@ -4558,7 +4576,7 @@ mod ability_roster_tests {
                     assert!(on(&view.abilities, action).is_some(), "behind {action:?}");
                     assert_eq!(hidden.level, rank, "{ability:?}");
                 }
-                let told = button.or(hidden).expect("told").cooldown_left.count();
+                let told = button.or(hidden).expect("told").cooldown_left().count();
                 if let Some(&before) = hidden_at.last() {
                     assert_eq!(told, before - 1, "{ability:?} cools down as time passes");
                 }
@@ -4585,10 +4603,10 @@ mod ability_roster_tests {
             (AbilityId::MOVE_SPIRIT, 1),
             (AbilityId::RETURN_SPIRIT, 1),
         ] {
-            let mut told = view.abilities.iter().chain(&view.hidden_abilities);
+            let mut told = view.abilities.iter().chain(view.hidden_abilities());
             let held = told.find(|held| held.id == id).expect("in the book");
             assert_eq!(held.level, Some(level), "{id:?}");
-            assert_ne!(held.enabled, Some(true), "{id:?} cannot be used yet");
+            assert_ne!(held.enabled(), Some(true), "{id:?} cannot be used yet");
         }
     }
 
@@ -4629,7 +4647,7 @@ mod ability_roster_tests {
             0,
         )
         .into()]);
-        assert_eq!(own_view(&fixture).queue, [axes], "in melee stance");
+        assert_eq!(own_view(&fixture).queue(), [axes], "in melee stance");
 
         fixture.world.remove_effect(
             fixture.hero,
@@ -4637,7 +4655,7 @@ mod ability_roster_tests {
             dotaoss_proto::EffectId::TROLL_MELEE_STANCE,
         );
         assert_eq!(button_of(&fixture, AbilityId::WHIRLING_AXES_RANGED), slot);
-        assert_eq!(own_view(&fixture).queue, [axes], "back in ranged stance");
+        assert_eq!(own_view(&fixture).queue(), [axes], "back in ranged stance");
     }
 
     /// Voodoo Restoration heals its own caster for a moment after it is switched off, and Attribute

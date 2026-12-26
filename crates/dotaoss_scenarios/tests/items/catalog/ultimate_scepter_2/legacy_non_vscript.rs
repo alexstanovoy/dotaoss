@@ -21,7 +21,7 @@ fn ultimate_scepter_2_shop_recipe_cost_lock_combine_and_permanent_consumption() 
         s.view(hero)
             .try_item("item_recipe_ultimate_scepter_2")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1600)
     );
     s.advance(11.s());
@@ -29,7 +29,7 @@ fn ultimate_scepter_2_shop_recipe_cost_lock_combine_and_permanent_consumption() 
         s.view(hero)
             .try_item("item_recipe_ultimate_scepter_2")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(800)
     );
     s.hero(hero).sell("item_recipe_ultimate_scepter_2");

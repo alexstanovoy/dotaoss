@@ -53,7 +53,7 @@ fn dagon_5_full_five_tier_upgrade_chain_costs_and_sellback() {
     // Total cost 7400g -> 50% sellback = 3700g after 10s grace; disassemble rejected.
     s.advance(10.5.s());
     assert_eq!(
-        s.view(lion).try_item("item_dagon_5").unwrap().sell_price,
+        s.view(lion).try_item("item_dagon_5").unwrap().sell_price(),
         Some(3700)
     );
     let slot = s.view(lion).slot_of("item_dagon_5").unwrap();

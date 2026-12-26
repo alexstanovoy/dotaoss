@@ -31,7 +31,7 @@ fn foragers_mana_unpurchasable_unsellable_and_stack_cap_five() {
         s.view(pudge)
             .try_item("item_foragers_mana")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         None
     );
 

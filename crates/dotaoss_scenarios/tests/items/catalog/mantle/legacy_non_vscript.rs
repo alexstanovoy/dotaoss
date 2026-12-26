@@ -22,7 +22,7 @@ fn mantle_shop_cost_refund_and_null_talisman_combine() {
     // Within 10s: full 140g refund.
     s.advance(4.s());
     assert_eq!(
-        s.view(lion).try_item("item_mantle").unwrap().sell_price,
+        s.view(lion).try_item("item_mantle").unwrap().sell_price(),
         Some(140)
     );
     let g_pre = s.player(lion).gold();
@@ -33,7 +33,7 @@ fn mantle_shop_cost_refund_and_null_talisman_combine() {
     s.hero(lion).buy("item_mantle");
     s.advance(11.s());
     assert_eq!(
-        s.view(lion).try_item("item_mantle").unwrap().sell_price,
+        s.view(lion).try_item("item_mantle").unwrap().sell_price(),
         Some(70)
     );
     let g_pre = s.player(lion).gold();

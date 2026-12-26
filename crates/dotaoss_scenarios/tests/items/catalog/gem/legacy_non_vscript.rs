@@ -36,7 +36,7 @@ fn gem_shop_stock_initial_sell_window_no_backpack_and_death_drop_loot() {
 
     // ItemInitiallySellable = 1: full 900g refund within 10s grace window.
     assert_eq!(
-        s.view(pudge).try_item("item_gem").unwrap().sell_price,
+        s.view(pudge).try_item("item_gem").unwrap().sell_price(),
         Some(900)
     );
     s.advance(3.s());
@@ -48,7 +48,10 @@ fn gem_shop_stock_initial_sell_window_no_backpack_and_death_drop_loot() {
     s.set_game_time(620);
     s.hero(pudge).buy("item_gem");
     s.advance(11.s());
-    assert_eq!(s.view(pudge).try_item("item_gem").unwrap().sell_price, None);
+    assert_eq!(
+        s.view(pudge).try_item("item_gem").unwrap().sell_price(),
+        None
+    );
     let slot2 = s.view(pudge).item_slot("item_gem");
     s.hero(pudge)
         .try_order(Order::Sell { slot: slot2 })

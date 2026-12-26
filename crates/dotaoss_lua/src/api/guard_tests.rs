@@ -434,7 +434,9 @@ fn location_visibility_counts_the_vision_of_bodies_in_view_only() {
             .iter_mut()
             .find(|known| known.unit.id.index() == 70_001)
             .unwrap();
-        creep.unit.vision_radius = Some(dotaoss_proto::Fixed::from_int(800));
+        creep
+            .unit
+            .set_vision_radius(Some(dotaoss_proto::Fixed::from_int(800)));
         creep.unit.pos.y = hero_y + dotaoss_proto::Fixed::from_int(3000);
     });
     let at = "local p = GetBot():GetLocation(); local q = Vector(p.x + 3000, p.y + 3000, 0); return IsLocationVisible(q)";
@@ -878,7 +880,7 @@ fn courier_burst_requires_a_learned_ready_ability() {
             .find(|(_, entry)| entry.id == AbilityId::BURST)
             .unwrap();
         burst.level = Some(level);
-        burst.cooldown_left = dotaoss_proto::Ticks::new(cooldown);
+        burst.set_cooldown_left(dotaoss_proto::Ticks::new(cooldown));
         let order = dotaoss_client::IssuedOrder::courier(
             unit.id,
             Order::Cast {

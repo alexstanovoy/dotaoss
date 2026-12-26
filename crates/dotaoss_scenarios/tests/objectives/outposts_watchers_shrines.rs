@@ -653,7 +653,7 @@ fn a_shrine_gathered_in_three_seconds_gives_two_hundred_then_four_hundred() {
     s.advance(3.5.s());
     assert_eq!(full_unit_at(&s, UnitKind::Shrine, pos).gathering, None);
 
-    let (mark, xp_gap0) = (s.checkpoint(), s.player(rad).xp - s.player(dire).xp);
+    let (mark, xp_gap0) = (s.checkpoint(), s.player(rad).xp() - s.player(dire).xp());
     s.wait_until(2.s(), "Shrine starts at 7:00", |s| {
         full_unit_at(s, UnitKind::Shrine, pos).gathering.is_some()
     });
@@ -664,7 +664,7 @@ fn a_shrine_gathered_in_three_seconds_gives_two_hundred_then_four_hundred() {
         shrine_event(&s, rad, mark),
         Some((Team::Radiant, 200, s.entity_of(rad, rad)))
     );
-    assert_eq!((s.player(rad).xp - s.player(dire).xp) - xp_gap0, 200);
+    assert_eq!((s.player(rad).xp() - s.player(dire).xp()) - xp_gap0, 200);
     assert!(shrine_event(&s, dire, mark).is_none());
 
     let (mut s, [rad, dire], pos) = shrine_duel(14 * 60, true);
@@ -691,15 +691,15 @@ fn a_shrine_rewards_a_gatherer_and_the_least_experienced_ally() {
         1,
     );
     s.hero(r0).experience(100);
-    let before = [s.player(r0).xp, s.player(r1).xp, s.player(d0).xp];
+    let before = [s.player(r0).xp(), s.player(r1).xp(), s.player(d0).xp()];
     let mark = s.checkpoint();
     s.hero(r0).at(pos + pt(200, 0));
     wait_shrine(&mut s, r0, mark, 5.0, "Shrine activates");
-    let passive = s.player(d0).xp - before[2];
+    let passive = s.player(d0).xp() - before[2];
     assert_eq!(
         [
-            s.player(r0).xp - before[0] - passive,
-            s.player(r1).xp - before[1] - passive
+            s.player(r0).xp() - before[0] - passive,
+            s.player(r1).xp() - before[1] - passive
         ],
         [200, 200]
     );
@@ -724,7 +724,7 @@ fn an_enemy_in_the_shrine_runs_its_countdown_back() {
         matches!(shrine_event(s, dire, mark), Some((Team::Dire, ..)))
     });
     assert!(s.game_time() - start < 2.7.s());
-    assert_eq!(s.player(dire).xp - s.player(rad).xp, 200);
+    assert_eq!(s.player(dire).xp() - s.player(rad).xp(), 200);
 }
 
 #[test]
@@ -1049,7 +1049,7 @@ fn spirit_bear_and_summons_channel_map_objectives() {
     s.unit(bear).at(op_pos + pt(-120, 0)).attack(dire_op);
     s.wait_until(1.5.s(), "Spirit Bear channels Outpost", |s| {
         s.unit_view(bear)
-            .channel
+            .channel()
             .is_some_and(|c| c.ability == AbilityId::CAPTURE)
     });
 
@@ -1058,7 +1058,7 @@ fn spirit_bear_and_summons_channel_map_objectives() {
     s.unit(bear).at(w_pos + pt(-90, 0)).attack(watcher);
     s.wait_until(1.5.s(), "Spirit Bear channels Watcher", |s| {
         s.unit_view(bear)
-            .channel
+            .channel()
             .is_some_and(|c| c.ability == AbilityId::LAMP_USE)
     });
 
@@ -1071,10 +1071,10 @@ fn spirit_bear_and_summons_channel_map_objectives() {
     s.unit(wolf).at(g_pos + pt(140, 0)).attack(gate_ly);
     s.wait_until(1.5.s(), "Bear & Wolf channel Twin Gate", |s| {
         s.unit_view(bear)
-            .channel
+            .channel()
             .is_some_and(|c| c.ability == AbilityId::TWIN_GATE_WARP)
             && s.unit_view(wolf)
-                .channel
+                .channel()
                 .is_some_and(|c| c.ability == AbilityId::TWIN_GATE_WARP)
     });
 }
@@ -1302,8 +1302,8 @@ fn meepo_clone_capturing_shrine_of_wisdom_grants_xp_to_meepo() {
                 && u.id != s.view(sven).id
         })
         .expect("Meepo clone spawned at Divided We Stand rank 1");
-    let meepo_xp0 = s.player(meepo).xp;
-    let sven_xp0 = s.player(sven).xp;
+    let meepo_xp0 = s.player(meepo).xp();
+    let sven_xp0 = s.player(sven).xp();
     let mark = s.checkpoint();
     s.unit(clone).at(shrine_pos + pt(80, 0));
     s.wait_until(4.5.s(), "Meepo clone captures Shrine of Wisdom", |s| {
@@ -1315,13 +1315,13 @@ fn meepo_clone_capturing_shrine_of_wisdom_grants_xp_to_meepo() {
         shrine_event(&s, meepo, mark).map(|(team, xp, _)| (team, xp)),
         Some((Team::Radiant, 200))
     );
-    let sven_dxp = s.player(sven).xp - sven_xp0;
+    let sven_dxp = s.player(sven).xp() - sven_xp0;
     assert!(
         (200..=205).contains(&sven_dxp),
         "control: expected lowest-XP ally Sven to gain ~200 Shrine XP, got {sven_dxp}"
     );
     // Meepo must also receive the +200 Shrine XP as the capturer (allowing up to 5 passive XP).
-    let meepo_dxp = s.player(meepo).xp - meepo_xp0;
+    let meepo_dxp = s.player(meepo).xp() - meepo_xp0;
     assert!(
         (200..=205).contains(&meepo_dxp),
         "expected Meepo to gain ~200 Shrine XP via clone capture, got {meepo_dxp}"

@@ -1268,12 +1268,12 @@ impl ClientSession {
         if self.viewer().is_some_and(|viewer| player.team != viewer) {
             return None;
         }
-        player.neutral_offer.as_ref()
+        player.neutral_offer()
     }
 
     /// This seat's private neutral crafting state, if seated and neutral items are enabled.
     pub fn my_neutral_crafting(&self) -> Option<&NeutralOfferView> {
-        self.own_player()?.neutral_offer.as_ref()
+        self.own_player()?.neutral_offer()
     }
 
     /// This seat's current Madstone balance, if known.
@@ -1320,7 +1320,7 @@ impl ClientSession {
     /// Whether a seat's neutral artifact toggle is active, when its runtime is disclosed.
     pub fn neutral_active(&self, slot: SlotId) -> Option<bool> {
         let equipment = self.neutral_slot(slot)?;
-        equipment.mana_cost.map(|_| equipment.active)
+        equipment.mana_cost().map(|_| equipment.active())
     }
 
     /// Whether this seat may issue [`dotaoss_proto::Order::Use`] for [`dotaoss_proto::ItemSlot::NEUTRAL`] right now, using
@@ -1368,7 +1368,7 @@ fn neutral_in_view(view: &WorldView, slot: SlotId) -> Option<NeutralEquipmentVie
     {
         return unit.neutral;
     }
-    player.kit.as_ref().and_then(|kit| kit.neutral)
+    player.kit().and_then(|kit| kit.neutral)
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -1887,10 +1887,10 @@ pub(crate) mod tests {
             next_charge_in: Some(Ticks::new(100)),
             radars: Vec::new(),
         });
-        view.players[0].neutral_offer = Some(NeutralOfferView {
+        view.players[0].set_neutral_offer(Some(NeutralOfferView {
             madstone: 5,
             ..Default::default()
-        });
+        }));
         session.ingest_tick(side_record(view), &mut ()).unwrap();
         assert_eq!(session.scan(Team::Radiant).unwrap().charges, 1);
         assert_eq!(session.scan(Team::Dire), None);

@@ -321,7 +321,7 @@ fn rubick_ability_draft_non_stolen_spell_omits_stolen_mana_reduction() {
     );
 
     assert_eq!(
-        ds_view.mana_cost,
+        ds_view.mana_cost(),
         Some(120),
         "drafted non-stolen Dragon Slave (m_bIsStolen=false, no SPELL_STEAL) must keep full 120 mana cost instead of Rubick's -40% stolen-spell discount (72)"
     );
@@ -374,7 +374,7 @@ fn hidden_abilities_project_cast_ranges_and_alt_cast_targeting() {
         "sanity: Kez must carry Aether Lens"
     );
     let talon = kez
-        .hidden_abilities
+        .hidden_abilities()
         .iter()
         .find(|ab| ab.id == AbilityId::TALON_TOSS)
         .expect("sanity: off-stance Talon Toss must appear in Kez hidden_abilities");
@@ -385,7 +385,7 @@ fn hidden_abilities_project_cast_ranges_and_alt_cast_targeting() {
     );
 
     let spring_view = morph
-        .hidden_abilities
+        .hidden_abilities()
         .iter()
         .find(|ab| ab.id == AbilityId::PSIONIC_TRAP_SPRING)
         .expect("sanity: hidden Psionic Trap Spring must appear in Morphling hidden_abilities");
@@ -396,7 +396,7 @@ fn hidden_abilities_project_cast_ranges_and_alt_cast_targeting() {
 
     // Rank-4 Talon Toss base cast range is 950; with Aether Lens (+225), expected range is 1175.
     assert_eq!(
-        talon.range,
+        talon.range(),
         Some(1175),
         "hidden Talon Toss must run project_cast_ranges (950 rank-4 base + 225 Aether Lens = 1175)"
     );
@@ -458,7 +458,8 @@ fn lifestealer_infesting_allied_hero_does_not_set_control_host() {
     );
 
     assert_eq!(
-        ls.control_host, None,
+        ls.control_host(),
+        None,
         "Lifestealer infesting an allied hero does not control the hero and must report control_host == None"
     );
 }

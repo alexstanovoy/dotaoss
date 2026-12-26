@@ -619,7 +619,7 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
             .find(|u| u.hero == Some(HeroId::SVEN))
             .unwrap()
             .items[0]
-            .and_then(|item| item.selling)
+            .and_then(|item| item.selling())
     };
 
     send_sell(&mut local, &mut sessions, &mut sell_lua);

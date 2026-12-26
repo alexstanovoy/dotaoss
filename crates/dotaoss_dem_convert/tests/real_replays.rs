@@ -138,7 +138,7 @@ impl Watch {
         });
         self.swings = swings.collect();
         let casts = view.units.iter().filter_map(|unit| {
-            let cast = unit.cast?;
+            let cast = unit.cast()?;
             Some((unit.id, (cast.ability?, tick + cast.goes_off_in.count())))
         });
         self.casts = casts.collect();

@@ -118,7 +118,7 @@ fn a_unit_told_to_see_past_the_farthest_sight_there_is_lights_no_farther() {
     let centre = (rules::GRID_CELLS / 2, rules::GRID_CELLS / 2);
     let mut unit = unit_row(1, UnitKind::Hero, 600);
     unit.pos = CellGrid::cell_center(centre);
-    unit.vision_radius = Some(Fixed::MAX);
+    unit.set_vision_radius(Some(Fixed::MAX));
     let mut lit = vec![false; cells];
     let mut lit_without_the_unit = vec![false; cells];
     ground.lit(&view(vec![unit]), Team::Radiant, &mut lit);
@@ -149,10 +149,10 @@ fn a_declared_delayed_roar_windup_is_accepted_but_a_longer_one_breaks_the_stream
     boss.statuses.bits = StatusFlags::CASTING | StatusFlags::STUNNED;
     for (ticks, accepted) in [(15, true), (16, false)] {
         let mut boss = boss.clone();
-        boss.cast = Some(dotaoss_proto::CastView {
+        boss.set_cast(Some(dotaoss_proto::CastView {
             ability: Some(dotaoss_core::NeutralAbility::RevengeRoar.id()),
             goes_off_in: Ticks::new(ticks),
-        });
+        }));
         let expected = if accepted {
             Ok(())
         } else {
@@ -203,10 +203,10 @@ fn forced_motion_and_channel_snapshots_reject_unknown_abilities_heights_and_inco
         (AbilityId::MEAT_HOOK, 0, true, false),
     ] {
         let mut body = body.clone();
-        body.channel = Some(ChannelView {
+        body.set_channel(Some(ChannelView {
             ability,
             elapsed: Ticks::new(elapsed),
-        });
+        }));
         body.statuses.bits = if channeling {
             StatusFlags::CHANNELLING
         } else {
@@ -225,10 +225,10 @@ fn forced_motion_and_channel_snapshots_reject_unknown_abilities_heights_and_inco
 fn action_phase_snapshots_reject_elapsed_time_for_idle() {
     for (elapsed, accepted) in [(0, true), (1, false)] {
         let mut body = unit_row(1, UnitKind::Hero, 600);
-        body.action_phase = Some(dotaoss_proto::ActionPhaseView {
+        body.set_action_phase(Some(dotaoss_proto::ActionPhaseView {
             phase: dotaoss_proto::UnitActionPhase::IdleMove,
             elapsed: Ticks::new(elapsed),
-        });
+        }));
         let expected = if accepted {
             Ok(())
         } else {
@@ -894,7 +894,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         let mut hero = unit_row(1, UnitKind::Hero, 600);
         hero.pos = fountain;
         let mut view = view_at(tick, vec![hero]);
-        view.players[0].gold = Some(1_000);
+        view.players[0].set_gold(Some(1_000));
         view.glyphs.push(GlyphView {
             team: Team::Radiant,
             active_for: Ticks::ZERO,

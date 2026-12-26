@@ -111,7 +111,7 @@ fn press_the_attack_reach_includes_an_aether_lens() {
         .level(7)
         .learn(Ab::PRESS_THE_ATTACK, 1)])
     .build();
-    let reach = |s: &TestServer| s.view(legion).ability(Ab::PRESS_THE_ATTACK).range;
+    let reach = |s: &TestServer| s.view(legion).ability(Ab::PRESS_THE_ATTACK).range();
     assert_eq!(reach(&s), Some(700));
     s.hero(legion).item("item_aether_lens");
     s.advance(100.ms());
@@ -125,7 +125,7 @@ fn legion_commander_ability_bar_hides_outfight_them() {
         .view(legion)
         .abilities
         .iter()
-        .filter(|a| a.visible)
+        .filter(|a| a.visible())
         .map(|a| a.id)
         .collect();
     assert_eq!(

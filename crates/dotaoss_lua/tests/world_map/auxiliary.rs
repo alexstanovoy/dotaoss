@@ -66,7 +66,7 @@ fn missing_auxiliary_hooks_learn_and_cast_through_real_orders() {
         cast_went |= sessions[0].own_hero().is_some_and(|own| {
             own.abilities
                 .iter()
-                .any(|ability| !ability.cooldown_left.is_zero())
+                .any(|ability| !ability.cooldown_left().is_zero())
         });
         if cast_went || ended {
             break;
@@ -174,7 +174,7 @@ fn default_items_use_ready_carried_regeneration_without_repeating_its_active_eff
 fn missing_purchase_hooks_equip_the_bot_without_rebuying_completed_starting_goals() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let initial = sessions[0].current().expect("view").players[0]
-        .gold
+        .gold()
         .expect("own gold");
     let mut lua = team(None);
     let mut branch_buys = 0;
@@ -205,7 +205,7 @@ fn missing_purchase_hooks_equip_the_bot_without_rebuying_completed_starting_goal
     assert_eq!(branch_buys, 2);
     assert!(
         sessions[0].current().expect("view").players[0]
-            .gold
+            .gold()
             .expect("own gold")
             < initial
     );
@@ -239,7 +239,7 @@ fn upgraded_equipment_satisfies_its_component_goals() {
     let source = own.id;
     let template = *own.items.iter().flatten().next().expect("item template");
     support::advance(&mut sessions[0], |view| {
-        view.players[0].gold = Some(10000);
+        view.players[0].set_gold(Some(10000));
         let own = view
             .units
             .iter_mut()
@@ -327,18 +327,18 @@ fn native_casting_requires_zero_cooldown_and_enough_observed_mana() {
             .expect("hero");
         hero.pos = Vec2::from_ints(9216, 9216);
         hero.facing = dotaoss_proto::Angle { brads: 0 };
-        hero.queue.clear();
+        hero.queue_mut().clear();
         hero.statuses.bits = 0;
         for ability in &mut hero.abilities {
             ability.level = Some(0);
-            ability.learnable = Some(false);
+            ability.set_learnable(Some(false));
         }
         let ability = &mut hero.abilities[0];
         assert_eq!(ability.id, dotaoss_proto::AbilityId::RAZE_NEAR);
         ability.level = Some(1);
         ability.passive = false;
-        ability.cooldown_left = dotaoss_proto::Ticks::new(cooldown);
-        let cost = ability.mana_cost.unwrap();
+        ability.set_cooldown_left(dotaoss_proto::Ticks::new(cooldown));
+        let cost = ability.mana_cost().unwrap();
         assert!(cost > 0);
         hero.mana = if enough { cost } else { cost - 1 };
         hero.max_mana = hero.max_mana.max(cost);
@@ -348,7 +348,7 @@ fn native_casting_requires_zero_cooldown_and_enough_observed_mana() {
             .iter_mut()
             .find(|player| player.slot == SlotId::of::<0>())
             .expect("player")
-            .kit
+            .kit_mut()
             .as_mut()
         {
             kit.abilities = book;
@@ -409,8 +409,7 @@ fn an_exhausted_equipment_projection_keeps_the_scripted_body_order() {
         .iter()
         .find(|player| player.slot == SlotId::of::<0>())
         .expect("player")
-        .stash
-        .as_ref()
+        .stash()
         .expect("stash")
         .iter()
         .flatten()
@@ -447,10 +446,10 @@ fn an_exhausted_equipment_projection_keeps_the_scripted_body_order() {
         .iter_mut()
         .find(|player| player.slot == SlotId::of::<0>())
         .expect("player");
-    if let Some(kit) = &mut player.kit {
+    if let Some(kit) = player.kit_mut() {
         kit.items = bag;
     }
-    player.stash = Some(vec![Some(item(heavy)); 6]);
+    player.set_stash(Some(vec![Some(item(heavy)); 6]));
     let courier = view
         .units
         .iter_mut()

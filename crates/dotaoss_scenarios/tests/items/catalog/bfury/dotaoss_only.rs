@@ -9,7 +9,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
             reads 550 (350 + 200), dotaoss reads 350"]
 fn bfury_reach_includes_an_aether_lens() {
     let (mut s, [pudge]) = TestServer::arena([Seat::rad(HeroId::PUDGE).item("item_bfury")]).build();
-    let reach = |s: &TestServer| s.view(pudge).item("item_bfury").range;
+    let reach = |s: &TestServer| s.view(pudge).item("item_bfury").range();
     assert_eq!(reach(&s), 350);
     s.hero(pudge).item("item_aether_lens");
     s.advance(100.ms());

@@ -885,7 +885,7 @@ impl ScenarioBuilder {
                 .map(|i| {
                     server
                         .own_player_view(i)
-                        .and_then(|p| p.upgrades)
+                        .and_then(|p| p.upgrades())
                         .is_some_and(|u| u.shard)
                 })
                 .collect();
@@ -893,7 +893,7 @@ impl ScenarioBuilder {
                 .map(|i| {
                     server
                         .own_player_view(i)
-                        .and_then(|p| p.upgrades)
+                        .and_then(|p| p.upgrades())
                         .is_some_and(|u| u.scepter_blessing)
                 })
                 .collect();

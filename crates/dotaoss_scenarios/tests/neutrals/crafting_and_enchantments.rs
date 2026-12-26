@@ -97,7 +97,7 @@ fn knob_off_by_default_blocks_crafting_and_emits_no_neutral_events() {
             enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
         })
         .expect_rejected(RejectReason::NeutralItemsDisabled);
-    assert!(s.player(rad).neutral_offer.is_none());
+    assert!(s.player(rad).neutral_offer().is_none());
     assert!(s.session(rad).my_neutral_crafting().is_none());
 }
 
@@ -581,15 +581,15 @@ fn neutral_crafting_stays_stable_when_idle_and_private_from_enemies() {
     let (mut s, [rad, dire]) = sf_duel();
     s.start_game();
     s.hero(rad).madstone(6);
-    let before = s.player(rad).neutral_offer.clone();
+    let before = s.player(rad).neutral_offer().cloned();
     assert!(before.is_some());
     s.advance(2.s());
-    assert_eq!(s.player(rad).neutral_offer, before);
+    assert_eq!(s.player(rad).neutral_offer(), before.as_ref());
     assert!(
         s.view_of(dire)
             .seat_player(rad)
             .unwrap()
-            .neutral_offer
+            .neutral_offer()
             .is_none()
     );
 }
@@ -734,7 +734,7 @@ fn enemy_neutral_slot_state_hides_cooldown_and_fog_craft() {
     let eq = seen.neutral.expect("artifact visible once sighted");
     assert_eq!(eq.artifact, item("item_kobold_cup"));
     assert_eq!(seen.neutral_cooldown_remaining(), Duration::ZERO);
-    assert_eq!(eq.mana_cost, None);
+    assert_eq!(eq.mana_cost(), None);
 }
 
 // ── 5. Forager's Kit & Enchantments ──────────────────────────────────────────
@@ -1469,8 +1469,7 @@ fn madstone_bundle_is_collected_when_a_hero_walks_over_it() {
     let _ = mark;
     let madstone = s
         .player(sven)
-        .neutral_offer
-        .as_ref()
+        .neutral_offer()
         .map_or(0, |view| view.madstone);
     assert!(
         madstone >= 2,
@@ -1751,7 +1750,10 @@ fn recrafting_tier_4_keeping_disgraced_regalia_keeps_new_enchantment_active() {
         "broken Divine Regalia disables its pre-death enchantment"
     );
     assert!(
-        !s.view(rad).neutral.expect("Disgraced Regalia slot").active,
+        !s.view(rad)
+            .neutral
+            .expect("Disgraced Regalia slot")
+            .active(),
         "Disgraced Regalia artifact is inactive"
     );
 
@@ -1782,7 +1784,7 @@ fn recrafting_tier_4_keeping_disgraced_regalia_keeps_new_enchantment_active() {
     let slot = s.view(rad).neutral.expect("recrafted neutral slot");
     assert_eq!(slot.artifact, regalia_id);
     assert!(
-        !slot.active,
+        !slot.active(),
         "Disgraced Regalia artifact stays broken after recraft"
     );
     assert_eq!(

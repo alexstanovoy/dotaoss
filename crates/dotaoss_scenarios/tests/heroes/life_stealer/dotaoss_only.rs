@@ -6,7 +6,7 @@ use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 fn shown_bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
     let bar = s.view(seat).as_view().abilities.iter();
-    bar.filter(|a| a.visible).map(|a| a.id).collect()
+    bar.filter(|a| a.visible()).map(|a| a.id).collect()
 }
 
 fn infested(host: Seat) -> (TestServer, [SeatHandle; 2]) {
@@ -73,7 +73,7 @@ fn open_wounds_told_reach_grows_with_its_rank() {
     let told = [(); 4].map(|()| {
         s.hero(ls).learn(Ab::OPEN_WOUNDS, 1);
         s.advance(100.ms());
-        s.view(ls).ability(Ab::OPEN_WOUNDS).range
+        s.view(ls).ability(Ab::OPEN_WOUNDS).range()
     });
     assert_eq!(told[0], Some(300), "rank 1 is told right");
     assert_eq!(told, [300, 400, 500, 600].map(Some));

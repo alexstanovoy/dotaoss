@@ -40,7 +40,10 @@ fn lotus_orb_recipe_cost_combine_lock_disassemble_and_sellback() {
         .set_combine_lock("item_recipe_lotus_orb", false);
     assert!(s.view(lion).has_item("item_lotus_orb"));
     assert_eq!(
-        s.view(lion).try_item("item_lotus_orb").unwrap().sell_price,
+        s.view(lion)
+            .try_item("item_lotus_orb")
+            .unwrap()
+            .sell_price(),
         Some(3850)
     );
 
@@ -62,7 +65,10 @@ fn lotus_orb_recipe_cost_combine_lock_disassemble_and_sellback() {
     assert!(s.view(lion).has_item("item_lotus_orb"));
     s.advance(12.s());
     assert_eq!(
-        s.view(lion).try_item("item_lotus_orb").unwrap().sell_price,
+        s.view(lion)
+            .try_item("item_lotus_orb")
+            .unwrap()
+            .sell_price(),
         Some(1925)
     );
     let slot = s.view(lion).slot_of("item_lotus_orb").unwrap();

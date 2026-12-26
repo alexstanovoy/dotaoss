@@ -297,8 +297,8 @@ mod reconcile_tests {
         let mut enemy = test_fixtures::unit_row(2, UnitKind::CreepMelee, 400);
         enemy.team = Team::Dire;
         enemy.owner = None;
-        enemy.vision_radius = None;
-        enemy.true_sight_radius = None;
+        enemy.set_vision_radius(None);
+        enemy.set_true_sight_radius(None);
         enemy.pos = Vec2::from_ints(900, 700);
         let enemy_id = enemy.id;
         let order = IssuedOrder::hero(Order::Attack {

@@ -76,20 +76,20 @@ fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_remova
                 .find(|unit| unit.id == own)
                 .expect("hero");
             unit.abilities[0].level = Some(1);
-            unit.abilities[0].mana_cost = Some(37);
-            unit.abilities[0].cooldown_left = dotaoss_proto::Ticks::new(match phase {
+            unit.abilities[0].set_mana_cost(Some(37));
+            unit.abilities[0].set_cooldown_left(dotaoss_proto::Ticks::new(match phase {
                 1 => 75,
                 2 => 1,
                 _ => 0,
-            });
+            }));
             if phase < 4 {
                 let item = unit.items[0].as_mut().expect("tango");
-                item.mana_cost = 19;
-                item.cooldown_left = dotaoss_proto::Ticks::new(match phase {
+                item.set_mana_cost(19);
+                item.set_cooldown_left(dotaoss_proto::Ticks::new(match phase {
                     1 => 45,
                     2 => 1,
                     _ => 0,
-                });
+                }));
                 item.charges = Some(if phase == 1 { 7 } else { 2 });
             } else {
                 unit.items[0] = None;
@@ -111,7 +111,7 @@ fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_remova
                     .iter_mut()
                     .find(|player| player.slot == slot)
                     .expect("player");
-                player.kit = Some(kit);
+                player.set_kit(Some(kit));
                 player.respawn_left = dotaoss_proto::Ticks::new(600);
                 player.deaths = 1;
                 view.units.retain(|unit| unit.id != own);
@@ -186,7 +186,7 @@ fn enemy_item_cooldown_and_castability_are_unobserved_even_when_the_item_is_visi
         sessions[1].own_hero().expect("hero").items[0]
             .as_ref()
             .expect("boots")
-            .cooldown_left,
+            .cooldown_left(),
         // Phase Boots AbilityCooldown 8 s = 240 ticks, three ticks after the use.
         dotaoss_proto::Ticks::new(237)
     );
@@ -201,7 +201,7 @@ fn enemy_item_cooldown_and_castability_are_unobserved_even_when_the_item_is_visi
             .items[0]
             .as_ref()
             .expect("seen boots")
-            .cooldown_left,
+            .cooldown_left(),
         dotaoss_proto::Ticks::ZERO
     );
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
@@ -267,8 +267,8 @@ fn charge_queries_follow_the_received_pool_and_restore_timer() {
     for (charges, left) in [(2, 45), (3, 0)] {
         view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
         let hero = view.units.iter_mut().find(|unit| unit.id == own).unwrap();
-        hero.abilities[0].charges = charges;
-        hero.abilities[0].charge_restore_left = dotaoss_proto::Ticks::new(left);
+        hero.abilities[0].set_charges(charges);
+        hero.abilities[0].set_charge_restore_left(dotaoss_proto::Ticks::new(left));
         support::ingest_tick(session, view.clone(), Vec::new());
         let turn = lua.think(session).unwrap();
         support::assert_ran_clean(&turn);
@@ -311,7 +311,7 @@ fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
         &[IssuedOrder::hero(Order::Learn { slot })],
     );
     assert_eq!(
-        sessions[0].own_hero().unwrap().abilities[usize::from(slot.index())].charges,
+        sessions[0].own_hero().unwrap().abilities[usize::from(slot.index())].charges(),
         3
     );
     support::step_issued(
@@ -324,14 +324,14 @@ fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
 
     let own = sessions[0].own_hero().unwrap();
     let spent = own.abilities[usize::from(slot.index())];
-    assert_eq!(spent.charges, 2);
+    assert_eq!(spent.charges(), 2);
     // AbilityChargeRestoreTime 35 s = 1050 ticks, 15 ticks after the cast.
-    assert_eq!(spent.charge_restore_left, dotaoss_proto::Ticks::new(1035));
+    assert_eq!(spent.charge_restore_left(), dotaoss_proto::Ticks::new(1035));
     let enemy_view = sessions[1].current().unwrap();
     let seen_id = enemy_view.player(seat).unwrap().unit.unwrap();
     let hidden = enemy_view.unit(seen_id).unwrap().abilities[usize::from(slot.index())];
     assert_eq!(
-        (hidden.charges, hidden.charge_restore_left),
+        (hidden.charges(), hidden.charge_restore_left()),
         (0, dotaoss_proto::Ticks::ZERO)
     );
     check_fire_remnant_lua(&sessions[0], heroes[0], seat, "GetBot()", spent);
@@ -361,8 +361,8 @@ fn check_fire_remnant_lua(
             assert(ability:GetCurrentCharges() == {charges})
             assert(ability:GetChargeRestoreTimeRemaining() == {restore} / 30)
         end"#,
-        charges = ability.charges,
-        restore = ability.charge_restore_left.count()
+        charges = ability.charges(),
+        restore = ability.charge_restore_left().count()
     );
     let mut lua = support::default_team(side, slot, hero);
     lua.add_script(

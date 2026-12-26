@@ -34,7 +34,7 @@ fn relic_secret_shop_refund_and_radiance_combine() {
     // Within 10s: full 3400g refund.
     s.advance(4.s());
     assert_eq!(
-        s.view(axe).try_item("item_relic").unwrap().sell_price,
+        s.view(axe).try_item("item_relic").unwrap().sell_price(),
         Some(3400)
     );
     let g_pre = s.player(axe).gold();
@@ -45,7 +45,7 @@ fn relic_secret_shop_refund_and_radiance_combine() {
     s.hero(axe).buy("item_relic");
     s.advance(11.s());
     assert_eq!(
-        s.view(axe).try_item("item_relic").unwrap().sell_price,
+        s.view(axe).try_item("item_relic").unwrap().sell_price(),
         Some(1700)
     );
     let g_pre = s.player(axe).gold();

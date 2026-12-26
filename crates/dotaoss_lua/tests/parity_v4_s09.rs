@@ -37,7 +37,7 @@ fn enemy_ability_cooldown_and_castability_are_unobserved_even_when_visible() {
     );
     support::advance_sessions(&mut local, &mut sessions, 25);
 
-    let dire_cd = sessions[1].own_hero().expect("dire hero").abilities[0].cooldown_left;
+    let dire_cd = sessions[1].own_hero().expect("dire hero").abilities[0].cooldown_left();
     assert!(
         !dire_cd.is_zero(),
         "setup precondition: Dire's own slot 0 must be on cooldown, got {dire_cd:?}"
@@ -50,7 +50,7 @@ fn enemy_ability_cooldown_and_castability_are_unobserved_even_when_visible() {
         .find(|u| u.team == Team::Dire && u.hero.is_some())
         .expect("visible dire hero")
         .abilities[0]
-        .cooldown_left;
+        .cooldown_left();
     assert_eq!(
         radiant_seen_cd,
         dotaoss_proto::Ticks::ZERO,
@@ -161,7 +161,7 @@ fn dead_hero_retained_statistics_keep_attribute_and_bounty_formulas_after_body_t
     view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(481));
     view.players[0].deaths = 1;
     view.players[0].respawn_left = dotaoss_proto::Ticks::new(600);
-    view.players[0].kit = kit;
+    view.players[0].set_kit(kit);
     view.units.retain(|unit| unit.id != own);
     view.aggro.clear();
     support::ingest_tick(&mut sessions[0], view, Vec::new());

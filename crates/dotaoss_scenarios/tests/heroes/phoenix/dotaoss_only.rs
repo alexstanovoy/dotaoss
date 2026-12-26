@@ -9,7 +9,7 @@ fn stop_takes_sun_rays_slot_while_it_burns() {
         TestServer::arena([Seat::rad(HeroId::PHOENIX).level(12).learn(Ab::SUN_RAY, 4)]).build();
     let bar = |s: &TestServer| -> Vec<Ab> {
         let hero = s.view(phoenix);
-        let shown = hero.abilities.iter().filter(|a| a.visible);
+        let shown = hero.abilities.iter().filter(|a| a.visible());
         shown.map(|a| a.id).collect()
     };
     let around = |third| {
@@ -40,7 +40,7 @@ fn launch_fire_spirit_counts_the_spirits_left() {
     s.hero(phoenix).cast(Ab::FIRE_SPIRITS).until_cast();
     s.advance(300.ms());
     assert!(s.view(phoenix).has_effect(Ef::FIRE_SPIRIT_COUNT));
-    let launch = s.view(phoenix).ability(Ab::LAUNCH_FIRE_SPIRIT).charges;
+    let launch = s.view(phoenix).ability(Ab::LAUNCH_FIRE_SPIRIT).charges();
     assert_eq!(launch, 4);
 }
 
@@ -50,7 +50,7 @@ fn sun_ray_reach_includes_an_aether_lens() {
     // Live Dota 7029 `GetEffectiveCastRange`: 1200 base, 1400 with Aether Lens.
     let (mut s, [phoenix]) =
         TestServer::arena([Seat::rad(HeroId::PHOENIX).level(12).learn(Ab::SUN_RAY, 4)]).build();
-    let reach = |s: &TestServer| s.view(phoenix).ability(Ab::SUN_RAY).range;
+    let reach = |s: &TestServer| s.view(phoenix).ability(Ab::SUN_RAY).range();
     assert_eq!(reach(&s), Some(1200));
     s.hero(phoenix).item("item_aether_lens");
     s.advance(100.ms());

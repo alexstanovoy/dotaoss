@@ -542,10 +542,10 @@ fn hoodwink_bushwhack_trap_sets_target_vision_radius_to_zero() {
         "sanity: HOODWINK_BUSHWHACK_TRAP must be projected on target"
     );
     assert_eq!(
-        u.vision_radius,
+        u.vision_radius(),
         Some(Fixed::ZERO),
         "Bushwhack trap must reduce target vision_radius to 0; got {:?}",
-        u.vision_radius
+        u.vision_radius()
     );
 }
 
@@ -578,9 +578,9 @@ fn bane_nightmare_sets_target_vision_radius_to_zero() {
         "sanity: BANE_NIGHTMARE must be projected on target"
     );
     assert_eq!(
-        u.vision_radius,
+        u.vision_radius(),
         Some(Fixed::ZERO),
         "Bane Nightmare must reduce target vision_radius to 0 (not 200); got {:?}",
-        u.vision_radius
+        u.vision_radius()
     );
 }

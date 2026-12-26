@@ -20,7 +20,7 @@ fn skywrath_legacy_fog_creeps_centaur_barrier_and_ground_zone_count() {
                 .facing_each_other()
                 .passive()
                 .build();
-        assert_eq!(s.view(hero).ability(Ab::ARCANE_BOLT).range, Some(875));
+        assert_eq!(s.view(hero).ability(Ab::ARCANE_BOLT).range(), Some(875));
         let dmg = s
             .hero(hero)
             .cast_on(Ab::ARCANE_BOLT, foe)

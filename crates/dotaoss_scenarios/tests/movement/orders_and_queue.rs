@@ -56,7 +56,7 @@ fn same_tick_queued_orders_fill_the_remaining_space_then_report_queue_full() {
         s.step_seat_orders_raw(&[(rad, queued_move.clone()), (rad, queued_move)])[0],
         [RejectReason::QueueFull]
     );
-    assert_eq!(s.view(rad).queue.len(), rules::MAX_QUEUED_ORDERS);
+    assert_eq!(s.view(rad).queue().len(), rules::MAX_QUEUED_ORDERS);
 }
 
 #[test]
@@ -154,9 +154,9 @@ fn shift_queue_chains_walks_casts_runs_with_courier_and_waits_out_disables() {
     s.hero(sf).order_queued(Order::Move {
         target: dotaoss_proto::NavTarget::Pos(p2),
     });
-    assert!(!s.view(sf).queue.is_empty());
+    assert!(!s.view(sf).queue().is_empty());
     s.hero(sf).move_to(p1);
-    assert!(s.view(sf).queue.is_empty());
+    assert!(s.view(sf).queue().is_empty());
 
     // Queued Shadowraze commits only after reaching p1.
     s.hero(sf).order_queued(Order::Cast {
@@ -233,7 +233,7 @@ fn refused_shift_queued_order_preserves_move_on_session_resume() {
     let queued = s.issue(sf, IssuedOrder::hero(raze).queued());
     let rejected = s.step_orders_raw(&[&[queued], &[]]);
     assert_eq!(rejected[0], vec![RejectReason::NotLearned]);
-    assert!(s.view(sf).queue.is_empty());
+    assert!(s.view(sf).queue().is_empty());
     let resumed: Vec<Order> = s
         .resume_seat(sf)
         .into_iter()
@@ -293,7 +293,7 @@ fn replace_queued_keeps_tp_channel_replaces_pending_queue_and_fires_on_landing()
             target: dotaoss_proto::NavTarget::Pos(p2),
         });
     assert!(s.view(rad).statuses.bits & StatusFlags::CHANNELLING != 0);
-    assert_eq!(s.view(rad).queue.len(), 2);
+    assert_eq!(s.view(rad).queue().len(), 2);
 
     // ReplaceQueued keeps the TP channel intact and replaces both queued moves with p3.
     s.hero(rad).order_replace_queued(Order::Move {
@@ -301,7 +301,7 @@ fn replace_queued_keeps_tp_channel_replaces_pending_queue_and_fires_on_landing()
     });
     assert!(s.view(rad).statuses.bits & StatusFlags::CHANNELLING != 0);
     assert_eq!(
-        s.view(rad).queue,
+        s.view(rad).queue(),
         vec![Order::Move {
             target: dotaoss_proto::NavTarget::Pos(p3)
         }]
@@ -313,7 +313,7 @@ fn replace_queued_keeps_tp_channel_replaces_pending_queue_and_fires_on_landing()
     });
     assert!(s.view(rad).statuses.bits & StatusFlags::CHANNELLING != 0);
     assert_eq!(
-        s.view(rad).queue,
+        s.view(rad).queue(),
         vec![Order::Move {
             target: dotaoss_proto::NavTarget::Pos(p4)
         }]
@@ -349,7 +349,7 @@ fn replace_queued_keeps_tp_channel_replaces_pending_queue_and_fires_on_landing()
     // Zero-latency handoff: on the very next simulation beat after landing, the hero starts moving toward p4.
     s.advance(34.ms());
     assert!(
-        s.view(rad).queue.is_empty(),
+        s.view(rad).queue().is_empty(),
         "queued ReplaceQueued move must be taken up immediately after TP landing"
     );
     assert!(
@@ -374,7 +374,7 @@ fn replace_queued_non_channeling_states_and_full_queue_override() {
     s.hero(sf).order_replace_queued(Order::Move {
         target: dotaoss_proto::NavTarget::Pos(p1),
     });
-    assert!(s.view(sf).queue.is_empty());
+    assert!(s.view(sf).queue().is_empty());
     s.advance(100.ms());
     assert!(
         dist(s.view(sf).pos, p1) < dist(start, p1),
@@ -393,7 +393,7 @@ fn replace_queued_non_channeling_states_and_full_queue_override() {
         s.step_seat_orders(&vec![(sf, fill_move.clone()); n]);
         rem -= n;
     }
-    assert_eq!(s.view(sf).queue.len(), rules::MAX_QUEUED_ORDERS);
+    assert_eq!(s.view(sf).queue().len(), rules::MAX_QUEUED_ORDERS);
     assert_eq!(
         s.server_admission(
             sf,
@@ -420,7 +420,7 @@ fn replace_queued_non_channeling_states_and_full_queue_override() {
         target: dotaoss_proto::NavTarget::Pos(p2),
     });
     assert_eq!(
-        s.view(sf).queue,
+        s.view(sf).queue(),
         vec![Order::Move {
             target: dotaoss_proto::NavTarget::Pos(p2)
         }]
@@ -438,9 +438,9 @@ fn replace_queued_non_channeling_states_and_full_queue_override() {
         .order_replace_queued(Order::Move {
             target: dotaoss_proto::NavTarget::Pos(p3),
         });
-    assert_eq!(s.view(sf).queue.len(), 1);
+    assert_eq!(s.view(sf).queue().len(), 1);
     s.hero(sf).order(Order::Move {
         target: dotaoss_proto::NavTarget::None,
     });
-    assert!(s.view(sf).queue.is_empty());
+    assert!(s.view(sf).queue().is_empty());
 }

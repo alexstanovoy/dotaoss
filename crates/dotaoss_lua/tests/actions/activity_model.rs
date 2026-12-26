@@ -303,7 +303,7 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
                 .expect("visible attacker");
             if body
                 .unit
-                .action_phase
+                .action_phase()
                 .is_some_and(|phase| phase.phase == dotaoss_proto::UnitActionPhase::AttackBackswing)
             {
                 let sample = body.activity.sample(profile()).expect("backswing model");
@@ -453,14 +453,14 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
         commands[actor].push(cast);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
         let unit = sessions[actor].own_hero().expect("caster");
-        let point = unit.action_phase.expect("phase");
+        let point = unit.action_phase().expect("phase");
         assert_eq!(point.phase, Kind::CastPoint);
         // Requiem of Souls AbilityCastPoint 1.67 s = 50.1 ticks, rounded up to whole ticks.
         let cast_ticks = 51;
         assert_eq!(point.elapsed.count() % dotaoss_core::BEATS_PER_TICK, 0);
         assert_eq!(
             point.elapsed.count() / dotaoss_core::BEATS_PER_TICK
-                + unit.cast.expect("cast observation").goes_off_in.count(),
+                + unit.cast().expect("cast observation").goes_off_in.count(),
             cast_ticks,
             "elapsed plus observed time left equals the catalogue cast point"
         );
@@ -470,7 +470,7 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
             let phase = sessions[actor]
                 .own_hero()
                 .expect("caster")
-                .action_phase
+                .action_phase()
                 .expect("phase");
             if phase.phase == Kind::CastBackswing {
                 assert_eq!(
@@ -541,7 +541,7 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
         for _ in 0..30 {
             // A reader first comes round to where the scroll carries him: no phase until the
             // channel starts.
-            let phase = sessions[actor].own_hero().expect("hero").action_phase;
+            let phase = sessions[actor].own_hero().expect("hero").action_phase();
             if let Some(phase) = phase
                 && phase.phase == Kind::Channel
             {
@@ -558,7 +558,7 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
         );
         let hero = sessions[actor].own_hero().expect("hero");
         assert!(
-            hero.channel.is_none(),
+            hero.channel().is_none(),
             "an item channel has no ability identity"
         );
         let activity = sessions[actor]
@@ -590,7 +590,7 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
         let next = sessions[actor]
             .own_hero()
             .expect("hero")
-            .action_phase
+            .action_phase()
             .expect("phase");
         assert_eq!(next.phase, Kind::Channel);
         assert_eq!(
@@ -604,7 +604,7 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
             let phase = sessions[actor]
                 .own_hero()
                 .expect("hero")
-                .action_phase
+                .action_phase()
                 .expect("channel not over early");
             assert_eq!(phase.phase, Kind::Channel);
             assert_eq!(
@@ -617,7 +617,7 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
             sessions[actor]
                 .own_hero()
                 .expect("hero")
-                .action_phase
+                .action_phase()
                 .is_none(),
             "channel ends on its exact catalogue tick"
         );

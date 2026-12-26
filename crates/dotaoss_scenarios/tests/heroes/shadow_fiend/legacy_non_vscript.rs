@@ -109,11 +109,11 @@ fn raze_hits_exact_reach_projects_cast_view_and_pays_at_end_of_cast_point() {
     s.advance(150.ms());
 
     assert!(matches!(
-        s.view(sf).cast,
+        s.view(sf).cast(),
         Some(CastView { ability: Some(Ab::RAZE_NEAR), goes_off_in }) if !goes_off_in.is_zero()
     ));
     let enemy_sf = s.seen_hero(foe, sf);
-    assert_eq!(enemy_sf.cast, None, "enemy must not receive CastView");
+    assert_eq!(enemy_sf.cast(), None, "enemy must not receive CastView");
     assert!(enemy_sf.statuses.bits & StatusFlags::CASTING != 0);
     assert_eq!(s.view(sf).mana, mana0);
 

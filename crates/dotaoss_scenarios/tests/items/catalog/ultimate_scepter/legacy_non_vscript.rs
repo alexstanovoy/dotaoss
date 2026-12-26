@@ -41,7 +41,7 @@ fn ultimate_scepter_shop_secret_component_combine_lock_disassemble_blessing_and_
         s.view(lion)
             .try_item("item_ultimate_scepter")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(4200)
     );
 
@@ -66,7 +66,7 @@ fn ultimate_scepter_shop_secret_component_combine_lock_disassemble_blessing_and_
         s.view(lion)
             .try_item("item_ultimate_scepter")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(2100)
     );
     let slot = s.view(lion).slot_of("item_ultimate_scepter").unwrap();

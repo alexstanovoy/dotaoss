@@ -110,14 +110,14 @@ fn basic_fog_buildings_day_night_tower_vision_and_ancient_fall_fog_lift() {
     s.start_game();
     assert!(
         !s.is_night()
-            && s.view(rad).vision_radius == Some(Fixed::from_int(1800))
+            && s.view(rad).vision_radius() == Some(Fixed::from_int(1800))
             && s.can_see(rad, dire)
     );
     s.hero(dire).at(offset(ARENA_WEST, 1900, 0));
     assert!(!s.can_see(rad, dire));
 
     s.time_of_day(true);
-    assert_eq!(s.view(rad).vision_radius, Some(Fixed::from_int(800)));
+    assert_eq!(s.view(rad).vision_radius(), Some(Fixed::from_int(800)));
     s.hero(dire).at(offset(ARENA_WEST, 950, 0));
     assert!(!s.can_see(rad, dire));
 
@@ -648,12 +648,12 @@ fn hoodwink_bushwhack_prevents_a_trapped_hero_from_granting_vision() {
         Seat::dire(HeroId::AXE).at(center + Vec2::from_ints(0, -100)),
     ]);
     s.plant_tree(hoodwink, center);
-    assert!(s.view(axe).vision_radius.is_some_and(|r| r > Fixed::ZERO));
+    assert!(s.view(axe).vision_radius().is_some_and(|r| r > Fixed::ZERO));
     s.hero(hoodwink)
         .cast_on(AbilityId::HOODWINK_BUSHWHACK, center)
         .until_cast_within(1.5.s());
     s.wait_for_status(axe, StatusFlags::STUNNED, 1.5.s());
-    assert_eq!(s.view(axe).vision_radius, Some(Fixed::ZERO));
+    assert_eq!(s.view(axe).vision_radius(), Some(Fixed::ZERO));
 }
 
 #[test]
@@ -730,7 +730,7 @@ fn monkey_king_tree_dance_limits_daytime_vision_while_perched() {
     s.hero(mk)
         .cast_on(AbilityId::TREE_DANCE, tree)
         .until_effect(mk, EffectId::TREE_DANCE_PERCH);
-    assert_eq!(s.view(mk).vision_radius.map(Fixed::to_int), Some(700));
+    assert_eq!(s.view(mk).vision_radius().map(Fixed::to_int), Some(700));
 }
 
 #[test]

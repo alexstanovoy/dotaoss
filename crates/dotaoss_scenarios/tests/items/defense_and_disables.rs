@@ -632,7 +632,7 @@ fn soul_ring_temp_mana_and_moon_shard_consume_self_vs_ally() {
     s.hero(sven)
         .use_item_on("item_moon_shard", sven)
         .until_cast();
-    assert!(s.player(sven).upgrades.unwrap().moon_shard);
+    assert!(s.player(sven).upgrades().unwrap().moon_shard);
     assert_eq!(as_car - s.view(sven).attack_speed, 80);
 
     // Second Moon Shard cannot be consumed on self, can be consumed on ally (+60 AS).
@@ -652,7 +652,7 @@ fn soul_ring_temp_mana_and_moon_shard_consume_self_vs_ally() {
     s.hero(sven)
         .use_item_on("item_moon_shard", ally)
         .until_cast();
-    assert!(s.player(ally).upgrades.unwrap().moon_shard);
+    assert!(s.player(ally).upgrades().unwrap().moon_shard);
     assert_eq!(s.view(ally).attack_speed - ally_as0, 60);
 }
 
@@ -1222,9 +1222,9 @@ fn moon_shard_night_vision_does_not_stack() {
     .night()
     .immortal_heroes(true)
     .build();
-    let v1 = s.view(sven).vision_radius.unwrap().to_int();
+    let v1 = s.view(sven).vision_radius().unwrap().to_int();
     s.hero(sven).item("item_moon_shard");
-    assert_eq!(s.view(sven).vision_radius.unwrap().to_int(), v1);
+    assert_eq!(s.view(sven).vision_radius().unwrap().to_int(), v1);
 }
 
 #[test]

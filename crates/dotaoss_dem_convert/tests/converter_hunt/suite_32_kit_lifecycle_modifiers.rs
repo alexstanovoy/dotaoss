@@ -139,8 +139,8 @@ fn used_or_partially_spent_fresh_item_drops_to_half_sell_price() {
         let decoded = convert_and_validate(demo.build());
         let hero = find_hero(&decoded.snapshots[0], Team::Radiant);
         (
-            hero.items[0].unwrap().sell_price,
-            hero.items[1].unwrap().sell_price,
+            hero.items[0].unwrap().sell_price(),
+            hero.items[1].unwrap().sell_price(),
         )
     };
 
@@ -195,7 +195,7 @@ fn recast_blocking_effect_and_ball_lightning_disable_ability_enabled() {
             .iter()
             .find(|a| a.id == AbilityId::HOODWINK_SCURRY)
             .expect("HOODWINK_SCURRY on bar")
-            .enabled
+            .enabled()
     };
 
     let run_ball = |active: bool| -> Option<bool> {
@@ -226,7 +226,7 @@ fn recast_blocking_effect_and_ball_lightning_disable_ability_enabled() {
             .iter()
             .find(|a| a.id == AbilityId::BALL_LIGHTNING)
             .expect("BALL_LIGHTNING on bar")
-            .enabled
+            .enabled()
     };
 
     assert_eq!(

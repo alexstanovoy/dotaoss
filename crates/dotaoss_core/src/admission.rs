@@ -499,7 +499,7 @@ impl<'a> Facts<'a> {
 
     #[must_use]
     pub const fn neutral_offer(&self) -> Option<&'a NeutralOfferView> {
-        self.player.neutral_offer.as_ref()
+        self.player.neutral_offer()
     }
 
     /// Checks one unit order against these facts (shorthand for [`admit`]).
@@ -550,7 +550,7 @@ impl<'a> Facts<'a> {
     /// the other side only in a cheat match, where it is a hero a cheat created.
     #[must_use]
     pub fn controls(&self, body: &UnitView) -> bool {
-        body.controllable_by.map_or(
+        body.controllable_by().map_or(
             body.team == self.player.team && body.owner == Some(self.player.slot),
             |mask| {
                 1u16.checked_shl(u32::from(self.player.slot.index()))
@@ -785,11 +785,11 @@ impl<'a> Facts<'a> {
         if verdict.is_legal()
             && queue == QueueMode::Append
             && crate::order_queues(order)
-            && body.queue.len() >= crate::rules::MAX_QUEUED_ORDERS
+            && body.queue().len() >= crate::rules::MAX_QUEUED_ORDERS
         {
             return Verdict::Illegal(RejectReason::QueueFull);
         }
-        if body.cast.is_some()
+        if body.cast().is_some()
             && ((queue != QueueMode::Now && crate::order_queues(order))
                 || self.waits_for_cast(body, order))
         {
@@ -834,7 +834,7 @@ impl<'a> Facts<'a> {
             Some(enabled) => craft_neutral_legality(
                 enabled,
                 game_seconds,
-                self.player.neutral_offer.as_ref(),
+                self.player.neutral_offer(),
                 artifact.index(),
                 enchantment.index(),
             ),
@@ -849,7 +849,7 @@ impl<'a> Facts<'a> {
         if ability.id == AbilityId::EMPTY {
             return Verdict::Illegal(RejectReason::EmptySlot);
         }
-        match ability.learnable {
+        match ability.learnable() {
             Some(true) => Verdict::Legal,
             Some(false) => Verdict::Illegal(RejectReason::CannotLearn),
             None => Verdict::Unknown(UnknownReason::HiddenState),
@@ -940,7 +940,7 @@ impl<'a> Facts<'a> {
             .neutral
             .filter(|neutral| neutral.artifact == ItemId::ELDWURMS_EDDA)
         {
-            if neutral.cooldown_left > Ticks::ZERO {
+            if neutral.cooldown_left() > Ticks::ZERO {
                 return Verdict::Illegal(RejectReason::OnCooldown);
             }
             return readiness::item_handling_control(body);
@@ -958,7 +958,7 @@ impl<'a> Facts<'a> {
         let Some(edda) = edda else {
             return Verdict::Illegal(RejectReason::NotCastable);
         };
-        if edda.cooldown_left > Ticks::ZERO {
+        if edda.cooldown_left() > Ticks::ZERO {
             return Verdict::Illegal(RejectReason::OnCooldown);
         }
         readiness::item_handling_control(body)
@@ -1253,7 +1253,7 @@ impl<'a> Facts<'a> {
         if self.player.unit == Some(body.id)
             || readiness::has_effect(body, EffectId::VENGEANCE_HYBRID)
         {
-            self.player.upgrades
+            self.player.upgrades()
         } else {
             Some(HeroUpgrades::default())
         }
@@ -1365,7 +1365,7 @@ impl<'a> Facts<'a> {
         }
         if def.id == AbilityId::DISMEMBER && allied {
             let illusion = readiness::illusion(mark);
-            let Some(upgrades) = self.player.upgrades else {
+            let Some(upgrades) = self.player.upgrades() else {
                 return Some(
                     ready
                         .and(Verdict::Unknown(UnknownReason::HiddenState))
@@ -1406,7 +1406,7 @@ impl<'a> Facts<'a> {
             let Some(neutral) = body.neutral else {
                 return Verdict::Illegal(RejectReason::EmptySlot);
             };
-            if neutral.mana_cost.is_none() {
+            if neutral.mana_cost().is_none() {
                 return Verdict::Unknown(UnknownReason::HiddenState);
             }
             let Some(item) = neutral_as_item(neutral, body.owner.unwrap_or(self.player.slot))
@@ -1467,7 +1467,7 @@ impl<'a> Facts<'a> {
             .players
             .iter()
             .find(|player| player.unit == Some(id))
-            .and_then(|player| player.upgrades)
+            .and_then(|player| player.upgrades())
         {
             Some(upgrades) => ally_block.and(Verdict::from_check(
                 !upgrades.scepter_blessing,
@@ -1640,11 +1640,11 @@ impl<'a> Facts<'a> {
     /// dead, its gold, the cost, the cooldown, and from what the dead hero
     /// left whether it is rising by a reincarnation.
     fn buyback(&self) -> Verdict {
-        let (Some(gold), Some(buyback)) = (self.player.gold, self.player.buyback) else {
+        let (Some(gold), Some(buyback)) = (self.player.gold(), self.player.buyback()) else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
         let dead = self.player.respawn_left > Ticks::ZERO;
-        let reincarnating = self.player.kit.as_ref().map(|kit| kit.reincarnating);
+        let reincarnating = self.player.kit().map(|kit| kit.reincarnating);
         let told = |reincarnating| {
             crate::buyback_refusal(
                 dead,
@@ -1696,7 +1696,7 @@ impl<'a> Facts<'a> {
         if self.player.unit != Some(body.id) {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
-        let Some(upgrades) = self.player.upgrades else {
+        let Some(upgrades) = self.player.upgrades() else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
         let (held, chosen) = match upgrade {
@@ -1797,11 +1797,10 @@ impl<'a> Facts<'a> {
         if Act::of(order) == Act::Learn {
             return self.learn_while_dead(order);
         }
-        let Some(kit) = self.player.kit.as_ref() else {
+        let Some(kit) = self.player.kit() else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        let inventory =
-            InventoryContext::fallen(kit, self.player.stash.as_deref(), self.player.slot);
+        let inventory = InventoryContext::fallen(kit, self.player.stash(), self.player.slot);
         match *order {
             Order::Sell { slot } => inventory.sell(slot),
             Order::Swap { from, to } => inventory.swap(from, to),
@@ -1817,8 +1816,7 @@ impl<'a> Facts<'a> {
             Order::LearnAttributeBonus => self.attribute_bonus_in_seat(),
             Order::Learn { slot } => self
                 .player
-                .kit
-                .as_ref()
+                .kit()
                 .map_or(Verdict::Unknown(UnknownReason::HiddenState), |kit| {
                     Self::learn_in_abilities(&kit.abilities, slot)
                 }),
@@ -1891,17 +1889,15 @@ fn check_player_bounded(player: &PlayerView) -> bool {
     use dotaoss_proto::limits::*;
     usize::from(player.slot.index()) < MAX_SEATS
         && player
-            .stash
-            .as_ref()
+            .stash()
             .is_none_or(|stash| stash.len() <= STASH_SLOTS)
-        && player.kit.as_ref().is_none_or(|kit| {
+        && player.kit().is_none_or(|kit| {
             kit.items.len() <= HERO_ITEM_SLOTS && kit.abilities.len() <= MAX_ABILITY_SLOTS
         })
         && player
-            .courier_bag
-            .as_ref()
+            .courier_bag()
             .is_none_or(|bag| bag.len() <= COURIER_ITEM_SLOTS)
-        && player.neutral_offer.as_ref().is_none_or(|offer| {
+        && player.neutral_offer().is_none_or(|offer| {
             offer.artifacts.len() <= dotaoss_proto::MAX_NEUTRAL_ARTIFACTS
                 && offer.enchantments.len() <= dotaoss_proto::MAX_NEUTRAL_ENCHANTMENTS
         })
@@ -1931,10 +1927,10 @@ fn check_bounded(view: &WorldView, player: &PlayerView) -> bool {
         && view.runes.windows(2).all(|pair| pair[0].id < pair[1].id)
         && view.units.iter().all(|unit| {
             unit.abilities.len() <= MAX_ABILITY_SLOTS
-                && unit.hidden_abilities.len() <= MAX_HIDDEN_ABILITIES
+                && unit.hidden_abilities().len() <= MAX_HIDDEN_ABILITIES
                 && unit.items.len() <= HERO_ITEM_SLOTS
                 && unit.effects.len() <= MAX_EFFECTS_PER_UNIT
-                && unit.queue.len() <= MAX_QUEUED_ORDERS
+                && unit.queue().len() <= MAX_QUEUED_ORDERS
                 && [unit.pos.x.raw, unit.pos.y.raw, unit.bound.raw]
                     .into_iter()
                     .all(|raw| (0..=Fixed::from_int(crate::rules::MAP_SIZE).raw).contains(&raw))

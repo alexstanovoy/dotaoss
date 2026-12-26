@@ -22,7 +22,7 @@ fn poison_touch_tells_the_reach_of_its_rank() {
         .until_damage_on(foe);
     // Control: cast from where Dazzle stood.
     assert_eq!(s.view(dazzle).pos, from);
-    assert_eq!(s.view(dazzle).ability(Ab::POISON_TOUCH).range, Some(800));
+    assert_eq!(s.view(dazzle).ability(Ab::POISON_TOUCH).range(), Some(800));
 }
 
 #[test]
@@ -39,12 +39,12 @@ fn nothl_projection_shard_tells_its_650_cast_range() {
     .build();
     // Control: bare Nothl Projection tells 450.
     assert_eq!(
-        s.view(dazzle).ability(Ab::NOTHL_PROJECTION).range,
+        s.view(dazzle).ability(Ab::NOTHL_PROJECTION).range(),
         Some(450)
     );
     s.hero(dazzle).shard();
     assert_eq!(
-        s.view(dazzle).ability(Ab::NOTHL_PROJECTION).range,
+        s.view(dazzle).ability(Ab::NOTHL_PROJECTION).range(),
         Some(650)
     );
 }

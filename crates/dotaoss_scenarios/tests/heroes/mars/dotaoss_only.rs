@@ -11,7 +11,7 @@ fn arena_of_blood_reach_includes_an_aether_lens() {
         .level(12)
         .learn(Ab::ARENA_OF_BLOOD, 1)])
     .build();
-    let reach = |s: &TestServer| s.view(mars).ability(Ab::ARENA_OF_BLOOD).range;
+    let reach = |s: &TestServer| s.view(mars).ability(Ab::ARENA_OF_BLOOD).range();
     assert_eq!(reach(&s), Some(400));
     s.hero(mars).item("item_aether_lens");
     s.advance(100.ms());

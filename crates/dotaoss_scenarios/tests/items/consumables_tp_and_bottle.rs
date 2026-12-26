@@ -473,7 +473,7 @@ fn bottle_water_rune_refill_90s_auto_activate_and_inactive_bottle_rules() {
             .rune
             .is_none()
     );
-    assert!(s.view(hero).cast_rates.is_some());
+    assert!(s.view(hero).cast_rates().is_some());
 
     // Backpacked or muted Bottle activates runes immediately instead of storing.
     s.hero(hero).backpack(ItemId::BOTTLE, 0);
@@ -564,7 +564,10 @@ fn town_portal_start_charge_channel_queue_and_interrupts() {
     // Free scroll spent before paid scroll; unsellable while free scroll sits in stack.
     s.hero(hero).set_gold(5000).buy(ItemId::TOWN_PORTAL_SCROLL);
     assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 2);
-    assert_eq!(s.view(hero).town_portal.as_ref().unwrap().sell_price, None);
+    assert_eq!(
+        s.view(hero).town_portal.as_ref().unwrap().sell_price(),
+        None
+    );
 
     let home = s.fountain_pos(Team::Radiant);
     s.hero(hero)
@@ -627,7 +630,7 @@ fn town_portal_start_charge_channel_queue_and_interrupts() {
             .town_portal
             .as_ref()
             .unwrap()
-            .sell_price
+            .sell_price()
             .is_some()
     );
 
@@ -944,14 +947,14 @@ fn moon_shard_immediate_consumption_on_self_and_distant_ally() {
     s.hero(hero)
         .use_item_on("item_moon_shard", ally)
         .until_cast();
-    assert!(s.player(ally).upgrades.unwrap().moon_shard);
+    assert!(s.player(ally).upgrades().unwrap().moon_shard);
     assert!(!s.view(hero).has_item("item_moon_shard"));
 
     s.hero(hero)
         .item("item_moon_shard")
         .use_item_on("item_moon_shard", hero)
         .until_cast();
-    assert!(s.player(hero).upgrades.unwrap().moon_shard);
+    assert!(s.player(hero).upgrades().unwrap().moon_shard);
 }
 
 #[test]
@@ -1114,7 +1117,7 @@ fn boots_of_travel_outpost_tp_channels_4s_without_penalizing_ally_tp() {
         .pos;
     s.hero(axe).use_slot_on(ItemSlot::TOWN_PORTAL, op_pos);
     s.advance(3.17.s());
-    assert_eq!(s.view(axe).active_item, Some(ItemSlot::TOWN_PORTAL));
+    assert_eq!(s.view(axe).active_item(), Some(ItemSlot::TOWN_PORTAL));
     s.wait_within_timeout(axe, op_pos, 800, 1.5.s());
 
     // Ally TP Scroll right after BoT avoids +2s multi-TP penalty (6.0s vs 8.0s).

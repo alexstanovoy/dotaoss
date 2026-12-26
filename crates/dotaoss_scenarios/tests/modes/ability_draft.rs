@@ -743,13 +743,15 @@ fn ad_slot_stability_eyes_in_the_forest_and_learn_refusals() {
     );
     let tree_at = offset(ARENA_WEST, 90, 0);
     s.plant_tree(axe, tree_at);
-    let charges0 = s.view(axe).ability(Ab::EYES_IN_THE_FOREST).charges;
+    let charges0 = s.view(axe).ability(Ab::EYES_IN_THE_FOREST).charges();
     s.hero(axe)
         .cast_on(Ab::EYES_IN_THE_FOREST, tree_at)
         .until_cast();
     let ab = s.view(axe).ability(Ab::EYES_IN_THE_FOREST);
     assert!(
-        !ab.cooldown_left.is_zero() || ab.charges < charges0 || !ab.charge_restore_left.is_zero()
+        !ab.cooldown_left().is_zero()
+            || ab.charges() < charges0
+            || !ab.charge_restore_left().is_zero()
     );
 
     // 2. Learn refuses Shard children but raises all 3 Shadowrazes from Raze Far.
@@ -833,12 +835,12 @@ fn ad_slot_stability_freezing_field_and_enchantress_shard_scepter() {
     assert_eq!(both.len(), MAX_ABILITY_SLOTS);
     assert!(both.contains_key(&Ab::LITTLE_FRIENDS) && both.contains_key(&Ab::LIGHTNING_HANDS));
     assert_eq!(
-        s2.view(pudge).abilities[usize::from(parent_slot.index())].learnable,
+        s2.view(pudge).abilities[usize::from(parent_slot.index())].learnable(),
         Some(true)
     );
     learn_slot(&mut s2, pudge, parent_slot);
     assert_eq!(
-        s2.view(pudge).abilities[usize::from(parent_slot.index())].learnable,
+        s2.view(pudge).abilities[usize::from(parent_slot.index())].learnable(),
         Some(false)
     );
     assert_cannot_learn(&mut s2, pudge, parent_slot);
@@ -1037,13 +1039,13 @@ fn ad_planar_pocket_redirect_spends_original_caster_charge() {
     ])
     .build();
     s.hero(sb).cast_on(Ab::PLANAR_POCKET, sven).until_cast();
-    let charges0 = s.view(bs).ability(Ab::RUPTURE).charges;
+    let charges0 = s.view(bs).ability(Ab::RUPTURE).charges();
     assert!(charges0 > 0);
     s.hero(bs)
         .cast_on(Ab::RUPTURE, sven)
         .until_effect(sb, Ef::BLOODSEEKER_RUPTURE);
     s.expect_no_effect(sven, Ef::BLOODSEEKER_RUPTURE);
-    assert_eq!(s.view(bs).ability(Ab::RUPTURE).charges, charges0 - 1);
+    assert_eq!(s.view(bs).ability(Ab::RUPTURE).charges(), charges0 - 1);
 }
 
 #[test]

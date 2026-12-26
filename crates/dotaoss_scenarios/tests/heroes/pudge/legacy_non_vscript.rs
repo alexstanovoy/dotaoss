@@ -1075,18 +1075,22 @@ fn shard_shop_stock_consumption_privacy_and_death_persistence() {
 
     let (gold0, nw0, bb0) = {
         let pl = full_player(&s, p);
-        (pl.gold(), pl.current_net_worth.unwrap(), pl.buyback_cost())
+        (
+            pl.gold(),
+            pl.current_net_worth().unwrap(),
+            pl.buyback_cost(),
+        )
     };
     s.hero(p).buy(shard);
     s.advance(100.ms());
     let pa = full_player(&s, p);
     assert_eq!(
-        (pa.gold(), pa.current_net_worth, pa.buyback_cost()),
+        (pa.gold(), pa.current_net_worth(), pa.buyback_cost()),
         (gold0 - 1400, Some(nw0), bb0)
     );
     assert!(s.player(p).has_shard() && !s.view(p).has_item(shard));
-    assert_eq!(s.view_of(foe).seat_player(p).unwrap().upgrades, None);
-    assert_eq!(s.view(p).ability(Ab::MEAT_HOOK).range, Some(1400));
+    assert_eq!(s.view_of(foe).seat_player(p).unwrap().upgrades(), None);
+    assert_eq!(s.view(p).ability(Ab::MEAT_HOOK).range(), Some(1400));
     s.hero(p)
         .try_order(Order::Buy { item: shard })
         .expect_rejected(RejectReason::ItemRestricted);
@@ -1095,14 +1099,14 @@ fn shard_shop_stock_consumption_privacy_and_death_persistence() {
     s.hero(p).at(HOME);
     s.hero(foe).at(home_dx(250));
     s.advance(100.ms());
-    assert_eq!(s.view_of(foe).seat_player(p).unwrap().upgrades, None);
+    assert_eq!(s.view_of(foe).seat_player(p).unwrap().upgrades(), None);
     let pid = s.view(p).id;
     assert_eq!(
         s.view_of(foe)
             .unit(pid)
             .expect("visible Pudge")
             .try_ability(Ab::MEAT_HOOK)
-            .and_then(|a| a.range),
+            .and_then(|a| a.range()),
         None
     );
 
@@ -1112,14 +1116,13 @@ fn shard_shop_stock_consumption_privacy_and_death_persistence() {
     assert!(s.player(p).has_shard());
     let dead_range = s
         .player(p)
-        .kit
-        .as_ref()
+        .kit()
         .expect("dead kit")
         .abilities
         .iter()
         .find(|a| a.id == Ab::MEAT_HOOK)
         .unwrap()
-        .range;
+        .range();
     assert_eq!(dead_range, Some(1400));
 }
 
@@ -1131,30 +1134,33 @@ fn scepter_bag_backpack_blessing_and_buying_shard_while_dead() {
     let (mut s, [p, foe]) = shop_world(Seat::rad(HeroId::PUDGE).gold(9000));
     s.set_game_time(901);
     s.advance(100.ms());
-    assert_eq!(s.player(p).scepter_active, Some(false));
+    assert_eq!(s.player(p).scepter_active(), Some(false));
     s.hero(p).item(scepter);
-    assert_eq!(s.player(p).scepter_active, Some(true));
+    assert_eq!(s.player(p).scepter_active(), Some(true));
     s.hero(p).move_item_to(scepter, ItemSlot::of::<6>());
     s.advance(100.ms());
-    assert_eq!(s.player(p).scepter_active, Some(false));
+    assert_eq!(s.player(p).scepter_active(), Some(false));
     s.hero(p).move_item_to(scepter, ItemSlot::of::<0>());
     s.advance(100.ms());
 
     let (g0, nw0) = (
         full_player(&s, p).gold(),
-        full_player(&s, p).current_net_worth.unwrap(),
+        full_player(&s, p).current_net_worth().unwrap(),
     );
     s.hero(p).buy(blessing_recipe);
     s.advance(100.ms());
     assert_eq!(
         (
             full_player(&s, p).gold(),
-            full_player(&s, p).current_net_worth
+            full_player(&s, p).current_net_worth()
         ),
         (g0 - 1600, Some(nw0))
     );
-    assert!(s.player(p).has_scepter_blessing() && s.player(p).scepter_active == Some(true));
-    assert_eq!(s.view_of(foe).seat_player(p).unwrap().scepter_active, None);
+    assert!(s.player(p).has_scepter_blessing() && s.player(p).scepter_active() == Some(true));
+    assert_eq!(
+        s.view_of(foe).seat_player(p).unwrap().scepter_active(),
+        None
+    );
     assert!(s.view(p).items.iter().all(Option::is_none));
 
     s.hero(p).suicide();
@@ -1195,13 +1201,16 @@ fn roshan_free_upgrades_keep_net_worth_and_transfer_to_ally() {
             TestServer::arena([pudge(), Seat::rad(HeroId::PUDGE).at(home_dx(100)), sf(3000)])
                 .with_spectator()
                 .build();
-        let nw0 = full_player(&s, giver).current_net_worth.unwrap();
+        let nw0 = full_player(&s, giver).current_net_worth().unwrap();
         s.hero(giver).item(item);
-        assert_eq!(full_player(&s, giver).current_net_worth, Some(nw0 + value));
+        assert_eq!(
+            full_player(&s, giver).current_net_worth(),
+            Some(nw0 + value)
+        );
         s.hero(giver).use_item(item).until_cast();
         assert_eq!(
             (
-                full_player(&s, giver).current_net_worth,
+                full_player(&s, giver).current_net_worth(),
                 full_player(&s, giver).buyback_cost(),
             ),
             (Some(nw0 + value), Some(200 + (nw0 + value) / 13))

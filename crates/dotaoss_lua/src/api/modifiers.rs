@@ -90,7 +90,7 @@ fn workshop_modifiers(state: &State, unit: &UnitView) -> [Option<Modifier>; 8] {
             .take(dotaoss_core::rules::INVENTORY_SLOTS)
             .flatten()
             .any(|item| {
-                item.mute_left.is_zero()
+                item.mute_left().is_zero()
                     && dotaoss_core::item_def(item.id)
                         .is_some_and(|definition| definition.key == key)
             })

@@ -229,10 +229,10 @@ fn cheat_gold_levels_item_wtf_refresh_and_reset_hero() {
     s.expect_cooldown(hero, Ab::RAZE_NEAR);
     s.wtf(true);
     assert!(s.view(hero).ability_ready(Ab::RAZE_NEAR));
-    assert_eq!(s.view(hero).ability(Ab::RAZE_NEAR).mana_cost, Some(0));
+    assert_eq!(s.view(hero).ability(Ab::RAZE_NEAR).mana_cost(), Some(0));
     s.wtf(false);
     assert_eq!(
-        s.view(hero).ability(Ab::RAZE_NEAR).mana_cost,
+        s.view(hero).ability(Ab::RAZE_NEAR).mana_cost(),
         Some(full_cost)
     );
 
@@ -253,7 +253,7 @@ fn cheat_gold_levels_item_wtf_refresh_and_reset_hero() {
     assert_eq!(
         (
             s.player(hero).level,
-            s.player(hero).xp,
+            s.player(hero).xp(),
             s.player(hero).gold()
         ),
         (1, 0, rules::STARTING_GOLD)
@@ -515,7 +515,7 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
     s.hero(rad)
         .apply_modifier(Target::None, mod_spec(|m| m.mana_cost_rate = 5_000), 30.s());
     assert_eq!(
-        s.view(rad).ability(Ab::RAZE_NEAR).mana_cost,
+        s.view(rad).ability(Ab::RAZE_NEAR).mana_cost(),
         Some(full_mana / 2)
     );
     let m0 = s.view(rad).mana;
@@ -525,12 +525,12 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
 
     s.hero(rad).suicide();
     assert_eq!(
-        s.player(rad).kit.as_ref().unwrap().abilities[0].mana_cost,
+        s.player(rad).kit().unwrap().abilities[0].mana_cost(),
         Some(full_mana)
     );
     s.wait_for_respawn(rad, 2.s());
     assert_eq!(
-        s.view(rad).ability(Ab::RAZE_NEAR).mana_cost,
+        s.view(rad).ability(Ab::RAZE_NEAR).mana_cost(),
         Some(full_mana)
     );
 }
@@ -573,8 +573,8 @@ fn modifier_cheat_gold_income_scales_kill_and_assist_only() {
         .at(offset(ARENA_WEST, 150, 0))
         .set_pools(1, 0);
     let (g_kill0, t_kill0) = (s.player(killer).gold(), s.game_time());
-    let k_nw = s.player(killer).current_net_worth.unwrap();
-    let v_nw = s.player(victim).current_net_worth.unwrap();
+    let k_nw = s.player(killer).current_net_worth().unwrap();
+    let v_nw = s.player(victim).current_net_worth().unwrap();
     let loss = (v_nw / rules::DEATH_GOLD_LOSS_SHARE).min(s.player(victim).gold());
     let fallen_nw = v_nw - loss;
     let kb = hero_bounty(1, 0, true) * 15_000 / 10_000;
@@ -685,14 +685,14 @@ fn has_item(u: Option<&UnitView>, item: ItemId) -> bool {
 fn all_cheat_steps() -> Vec<CheatStep> {
     vec![
         (Typed("-gold 5000"), |v, _| {
-            p0(v).gold.is_some_and(|g| g >= 5000)
+            p0(v).gold().is_some_and(|g| g >= 5000)
         }),
         (Typed("dota_dev hero_level 3"), |v, _| p0(v).level == 4),
         (
             Button(Cheat::Experience {
                 amount: dotaoss_proto::CheatExperience::of::<1_000>(),
             }),
-            |v, _| p0(v).xp == rules::XP_THRESHOLDS[3] + 1_000,
+            |v, _| p0(v).xp() == rules::XP_THRESHOLDS[3] + 1_000,
         ),
         (Typed("-item item_blink"), |v, _| {
             has_item(h0(v), ItemId::BLINK_DAGGER)
@@ -744,13 +744,13 @@ fn all_cheat_steps() -> Vec<CheatStep> {
         }),
         (Typed("-spawnneutrals"), |v, _| count_neutrals(v) > 0),
         (Typed("-wtf"), |v, _| {
-            h0(v).is_some_and(|h| h.abilities.iter().all(|a| a.mana_cost == Some(0)))
+            h0(v).is_some_and(|h| h.abilities.iter().all(|a| a.mana_cost() == Some(0)))
         }),
         (Typed("-unwtf"), |v, _| {
             h0(v).is_some_and(|h| {
                 h.abilities
                     .iter()
-                    .any(|a| a.mana_cost.is_some_and(|c| c > 0))
+                    .any(|a| a.mana_cost().is_some_and(|c| c > 0))
             })
         }),
         (
@@ -806,13 +806,13 @@ fn all_cheat_steps() -> Vec<CheatStep> {
         }),
         (Typed("-resetbuyback"), |v, _| {
             p0(v)
-                .buyback
+                .buyback()
                 .is_some_and(|b| b.ready_at > dotaoss_proto::Tick::ZERO)
         }),
         (Button(Cheat::ResetHero), |v, _| {
             p0(v).level == 1
                 && p0(v)
-                    .gold
+                    .gold()
                     .is_some_and(|g| (rules::STARTING_GOLD..=rules::STARTING_GOLD + 1).contains(&g))
         }),
         (

@@ -81,7 +81,7 @@ fn viper_predator_stands_before_viper_strike_on_the_bar() {
         .as_view()
         .abilities
         .iter()
-        .filter(|button| button.visible)
+        .filter(|button| button.visible())
         .filter_map(|button| button.id.key())
         .collect();
     assert_eq!(

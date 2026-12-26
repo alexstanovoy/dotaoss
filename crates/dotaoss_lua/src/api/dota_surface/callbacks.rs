@@ -240,7 +240,7 @@ fn cast_ability(
             let identity =
                 abilities::lookup_ability(vm, state, caster, |_| definition.dota_key().as_bytes())?;
             let channel_start = body
-                .and_then(|body| body.channel)
+                .and_then(|body| body.channel())
                 .is_some_and(|channel| channel.ability == id);
             Ok((identity, channel_start))
         }
@@ -260,9 +260,9 @@ fn cast_ability(
             });
             let channel_start = slot.is_some()
                 && body.is_some_and(|body| {
-                    body.active_item == slot
+                    body.active_item() == slot
                         && body
-                            .action_phase
+                            .action_phase()
                             .is_some_and(|phase| phase.phase == UnitActionPhase::Channel)
                 });
             Ok((identity, channel_start))

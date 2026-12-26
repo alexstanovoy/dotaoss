@@ -21,7 +21,7 @@ fn living_armor_counts_the_block_it_has_left() {
 #[ignore = "pv3 RED: a cast range bonus is missing from the told reach: live 1700 with an Aether Lens, dotaoss 1500"]
 fn natures_grasp_reach_includes_an_aether_lens() {
     let (mut s, [treant]) = arena_of([me().level(12).learn(Ab::NATURES_GRASP, 1)]);
-    let reach = |s: &TestServer| s.view(treant).ability(Ab::NATURES_GRASP).range;
+    let reach = |s: &TestServer| s.view(treant).ability(Ab::NATURES_GRASP).range();
     assert_eq!(reach(&s), Some(1500));
     s.hero(treant).item("item_aether_lens");
     s.advance(100.ms());

@@ -40,7 +40,7 @@ fn solar_crest_recipe_cost_combine_lock_disassemble_and_sellback() {
         s.view(lion)
             .try_item("item_solar_crest")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(2575)
     );
 
@@ -65,7 +65,7 @@ fn solar_crest_recipe_cost_combine_lock_disassemble_and_sellback() {
         s.view(lion)
             .try_item("item_solar_crest")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1287)
     );
     let slot = s.view(lion).slot_of("item_solar_crest").unwrap();

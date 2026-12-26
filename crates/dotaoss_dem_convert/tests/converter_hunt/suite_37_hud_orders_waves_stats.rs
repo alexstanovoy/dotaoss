@@ -537,17 +537,17 @@ fn manic_enchantment_does_not_reduce_standard_illusion_vision_below_800() {
 
     // Sanity control: real hero daytime vision (1800) IS cut by Manic -20% to 1440.
     assert_eq!(
-        hero_u.vision_radius,
+        hero_u.vision_radius(),
         Some(Fixed::from_int(1440)),
         "sanity: real hero with Manic must have 1440 daytime vision; got {:?}",
-        hero_u.vision_radius
+        hero_u.vision_radius()
     );
 
     assert_eq!(
-        illu_u.vision_radius,
+        illu_u.vision_radius(),
         Some(Fixed::from_int(800)),
         "standard illusion carrying Manic must retain 800 daytime vision matching dotaoss_world, not {:?}",
-        illu_u.vision_radius
+        illu_u.vision_radius()
     );
 }
 

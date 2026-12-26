@@ -22,7 +22,7 @@ fn psionic_trap_told_reach_grows_with_its_rank() {
     let told = [(); 3].map(|()| {
         s.hero(hero).learn(Ab::PSIONIC_TRAP, 1);
         s.advance(100.ms());
-        s.view(hero).ability(Ab::PSIONIC_TRAP).range
+        s.view(hero).ability(Ab::PSIONIC_TRAP).range()
     });
     assert_eq!(told, [1600, 1800, 2000].map(Some));
 }

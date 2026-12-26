@@ -199,7 +199,7 @@ fn purchase_merge_preserves_touched_mute_cooldown_and_skips_foreign_or_marked_st
         s.view(hero)
             .item_in(ItemSlot::of::<0>())
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(32)
     );
     s.hero(hero).buy(ItemId::MANGO);
@@ -208,7 +208,7 @@ fn purchase_merge_preserves_touched_mute_cooldown_and_skips_foreign_or_marked_st
         s.view(hero)
             .item_in(ItemSlot::of::<0>())
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(65)
     );
 
@@ -252,7 +252,10 @@ fn purchase_merge_preserves_touched_mute_cooldown_and_skips_foreign_or_marked_st
         })
         .unwrap();
     s.hero(hero).at(ARENA_WEST).sell_slot(own_slot);
-    assert_eq!(s.view(hero).item_in(own_slot).unwrap().selling, Some(true));
+    assert_eq!(
+        s.view(hero).item_in(own_slot).unwrap().selling(),
+        Some(true)
+    );
     s.hero(hero).buy(ItemId::MANGO);
     assert_eq!(s.view(hero).item_in(own_slot).unwrap().charges, Some(1));
     assert!(s.player(hero).stash_item_ids().contains(&ItemId::MANGO));
@@ -263,17 +266,17 @@ fn sell_price_pregame_30s_posthorn_10s_odd_halving_and_enemy_redaction() {
     let (mut s, [hero, foe]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s.hero(hero).set_gold(5000).buy(ItemId::BOOTS);
     assert_eq!(
-        s.view(hero).try_item(ItemId::BOOTS).unwrap().sell_price,
+        s.view(hero).try_item(ItemId::BOOTS).unwrap().sell_price(),
         Some(500)
     );
     s.advance(29.s());
     assert_eq!(
-        s.view(hero).try_item(ItemId::BOOTS).unwrap().sell_price,
+        s.view(hero).try_item(ItemId::BOOTS).unwrap().sell_price(),
         Some(500)
     );
     s.advance(2.s());
     assert_eq!(
-        s.view(hero).try_item(ItemId::BOOTS).unwrap().sell_price,
+        s.view(hero).try_item(ItemId::BOOTS).unwrap().sell_price(),
         Some(250)
     );
     assert_eq!(
@@ -282,13 +285,16 @@ fn sell_price_pregame_30s_posthorn_10s_odd_halving_and_enemy_redaction() {
             .unwrap()
             .try_item(ItemId::BOOTS)
             .unwrap()
-            .sell_price,
+            .sell_price(),
         None
     );
 
     s.start_game();
     s.hero(hero).sell(ItemId::BOOTS).set_gold(10_000);
-    assert_eq!(s.view(hero).town_portal.as_ref().unwrap().sell_price, None);
+    assert_eq!(
+        s.view(hero).town_portal.as_ref().unwrap().sell_price(),
+        None
+    );
     s.hero(hero)
         .buy(ItemId::IRON_BRANCH)
         .buy(ItemId::MANGO)
@@ -298,15 +304,15 @@ fn sell_price_pregame_30s_posthorn_10s_odd_halving_and_enemy_redaction() {
         s.view(hero)
             .try_item(ItemId::IRON_BRANCH)
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(55)
     );
     assert_eq!(
-        s.view(hero).try_item(ItemId::MANGO).unwrap().sell_price,
+        s.view(hero).try_item(ItemId::MANGO).unwrap().sell_price(),
         Some(130)
     );
     assert_eq!(
-        s.view(hero).try_item(ItemId::TANGO).unwrap().sell_price,
+        s.view(hero).try_item(ItemId::TANGO).unwrap().sell_price(),
         Some(90)
     );
 
@@ -316,7 +322,7 @@ fn sell_price_pregame_30s_posthorn_10s_odd_halving_and_enemy_redaction() {
         s.view(hero)
             .try_item(ItemId::IRON_BRANCH)
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(55)
     );
     s.hero(hero).buy(ItemId::MANGO);
@@ -326,19 +332,19 @@ fn sell_price_pregame_30s_posthorn_10s_odd_halving_and_enemy_redaction() {
         s.view(hero)
             .try_item(ItemId::IRON_BRANCH)
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(27)
     );
     assert_eq!(
-        s.view(hero).try_item(ItemId::MANGO).unwrap().sell_price,
+        s.view(hero).try_item(ItemId::MANGO).unwrap().sell_price(),
         Some(97)
     );
     assert_eq!(
-        s.view(hero).try_item(ItemId::TANGO).unwrap().sell_price,
+        s.view(hero).try_item(ItemId::TANGO).unwrap().sell_price(),
         Some(45)
     );
     for it in [ItemId::IRON_BRANCH, ItemId::MANGO, ItemId::TANGO] {
-        let told = s.view(hero).try_item(it).unwrap().sell_price.unwrap();
+        let told = s.view(hero).try_item(it).unwrap().sell_price().unwrap();
         let g0 = s.player(hero).gold();
         s.hero(hero).sell(it);
         assert!((told..=told + 2).contains(&(s.player(hero).gold() - g0)));
@@ -351,7 +357,7 @@ fn sell_price_aegis_gem_window_and_remote_stash_sale() {
     s.start_game();
     s.hero(hero).set_gold(10_000).item("item_aegis");
     assert_eq!(
-        s.view(hero).try_item("item_aegis").unwrap().sell_price,
+        s.view(hero).try_item("item_aegis").unwrap().sell_price(),
         None
     );
 
@@ -362,7 +368,7 @@ fn sell_price_aegis_gem_window_and_remote_stash_sale() {
         s.view(hero)
             .try_item(ItemId::GEM_OF_TRUE_SIGHT)
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(900)
     );
     let g0 = s.player(hero).gold();
@@ -376,7 +382,7 @@ fn sell_price_aegis_gem_window_and_remote_stash_sale() {
         s.view(hero)
             .try_item(ItemId::GEM_OF_TRUE_SIGHT)
             .unwrap()
-            .sell_price,
+            .sell_price(),
         None
     );
     let gem_slot = s.view(hero).slot_of(ItemId::GEM_OF_TRUE_SIGHT).unwrap();
@@ -386,7 +392,10 @@ fn sell_price_aegis_gem_window_and_remote_stash_sale() {
 
     // Stash sells from away at full refund inside 10s.
     s.hero(hero).at(ARENA_WEST).buy(ItemId::BOOTS);
-    assert_eq!(s.player(hero).stash_slot(0).unwrap().sell_price, Some(500));
+    assert_eq!(
+        s.player(hero).stash_slot(0).unwrap().sell_price(),
+        Some(500)
+    );
     let g1 = s.player(hero).gold();
     s.hero(hero).sell(ItemId::BOOTS);
     assert!(s.player(hero).gold() - g1 >= 500 && s.player(hero).stash_item_ids().is_empty());
@@ -420,12 +429,12 @@ fn away_sale_marks_unmarks_settles_at_shop_and_courier_collects_and_pays_owner()
     let boots_slot = s.view(hero).slot_of(ItemId::BOOTS).unwrap();
     s.hero(hero).sell_slot(boots_slot);
     assert_eq!(
-        s.view(hero).item_in(boots_slot).unwrap().selling,
+        s.view(hero).item_in(boots_slot).unwrap().selling(),
         Some(true)
     );
     s.hero(hero).sell_slot(boots_slot);
     assert_eq!(
-        s.view(hero).item_in(boots_slot).unwrap().selling,
+        s.view(hero).item_in(boots_slot).unwrap().selling(),
         Some(false)
     );
 
@@ -500,7 +509,7 @@ fn gem_marked_fresh_arriving_stale_stays_unsold_and_cannot_enter_backpack() {
         .at(ARENA_WEST);
     let slot = s.view(hero).slot_of(ItemId::GEM_OF_TRUE_SIGHT).unwrap();
     s.hero(hero).sell_slot(slot);
-    assert_eq!(s.view(hero).item_in(slot).unwrap().selling, Some(true));
+    assert_eq!(s.view(hero).item_in(slot).unwrap().selling(), Some(true));
     s.advance(11.s());
     s.hero(hero).at(home);
     s.advance(200.ms());
@@ -813,8 +822,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
     s.hero(hero).buy("item_power_treads");
     assert!(
         s.player(hero)
-            .kit
-            .as_ref()
+            .kit()
             .unwrap()
             .items
             .iter()
@@ -830,8 +838,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
     // Merging dead Mango into pre-death stack keeps it unsellable; enemy sees no kit.
     let mango_slot = s
         .player(hero)
-        .kit
-        .as_ref()
+        .kit()
         .unwrap()
         .items
         .iter()
@@ -844,7 +851,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
     assert!(!s.player(hero).dead_slot_sellable(mango_slot));
     s.hero(hero).buy(ItemId::MANGO);
     assert!(!s.player(hero).dead_slot_sellable(mango_slot));
-    assert!(s.view_of(foe).seat_player(hero).unwrap().kit.is_none());
+    assert!(s.view_of(foe).seat_player(hero).unwrap().kit().is_none());
     s.hero(hero)
         .try_order(Order::Sell { slot: mango_slot })
         .expect_rejected(RejectReason::HeroDead);
@@ -853,8 +860,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
     s.hero(hero).buy("item_gloves");
     let gloves_slot = s
         .player(hero)
-        .kit
-        .as_ref()
+        .kit()
         .unwrap()
         .items
         .iter()
@@ -883,8 +889,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
         .expect_rejected(RejectReason::HeroDead);
     while s
         .player(hero)
-        .kit
-        .as_ref()
+        .kit()
         .unwrap()
         .items
         .iter()
@@ -900,7 +905,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
 
     // Dead hero swap survives respawn; pre-death Mango drops to half price.
     let swap_dst = ItemSlot::new(HERO_ITEM_SLOTS as u8).expect("slot");
-    let bag0 = s.player(hero).kit.as_ref().unwrap().items[0].unwrap().id;
+    let bag0 = s.player(hero).kit().unwrap().items[0].unwrap().id;
     let st0 = s.player(hero).stash_slot(0).unwrap().id;
     s.hero(hero)
         .move_item(ItemSlot::of::<0>(), swap_dst)
@@ -915,7 +920,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
                 .contains(&item("item_power_treads"))
     );
     assert_eq!(
-        s.view(hero).try_item(ItemId::MANGO).unwrap().sell_price,
+        s.view(hero).try_item(ItemId::MANGO).unwrap().sell_price(),
         Some(65)
     );
 }
@@ -945,8 +950,7 @@ fn dead_seat_blocks_selling_pre_death_stash_and_courier_cargo() {
 
     let gl_slot = s
         .player(hero)
-        .kit
-        .as_ref()
+        .kit()
         .unwrap()
         .items
         .iter()
@@ -983,7 +987,7 @@ fn dead_seat_unmarks_pre_fall_cargo_sells_post_fall_and_protects_second_death() 
     let c_belt = s.unit_view(cour).slot_of(ItemId::BELT).unwrap();
     s.unit(cour).sell_slot(c_belt);
     assert_eq!(
-        s.unit_view(cour).try_item(ItemId::BELT).unwrap().selling,
+        s.unit_view(cour).try_item(ItemId::BELT).unwrap().selling(),
         Some(true)
     );
 
@@ -993,7 +997,7 @@ fn dead_seat_unmarks_pre_fall_cargo_sells_post_fall_and_protects_second_death() 
     s.advance(200.ms());
     assert!(s.unit_view(cour).has_item(ItemId::BELT));
     assert_eq!(
-        s.unit_view(cour).try_item(ItemId::BELT).unwrap().selling,
+        s.unit_view(cour).try_item(ItemId::BELT).unwrap().selling(),
         Some(false)
     );
 
@@ -1659,7 +1663,7 @@ fn flagbearer_player_kill_pays_bounty_and_ally_bonus_and_hides_from_enemy() {
         s.player(killer).gold(),
         s.player(ally).gold(),
         s.player(dire).gold(),
-        s.player(killer).creep_score.unwrap().last_hits,
+        s.player(killer).creep_score().unwrap().last_hits,
     );
     let mark = s.checkpoint();
     s.hero(killer).attack(flag_id);
@@ -1712,7 +1716,7 @@ fn flagbearer_player_kill_pays_bounty_and_ally_bonus_and_hides_from_enemy() {
             gross: bonus_k.amount,
         }
     );
-    assert_eq!(s.player(killer).creep_score.unwrap().last_hits, lh0 + 1);
+    assert_eq!(s.player(killer).creep_score().unwrap().last_hits, lh0 + 1);
     assert!(s.player(killer).gold() - gk0 >= *total);
     assert!(s.player(ally).gold() - ga0 >= bonus_a.amount);
     assert!(s.player(dire).gold() - gd0 <= 5);
@@ -1837,7 +1841,7 @@ fn mark_for_sell_survives_death_and_auto_sells_on_respawn() {
     .build();
     let slot = s.view(axe).slot_of(ItemId::IRON_BRANCH).unwrap();
     s.hero(axe).sell_slot(slot);
-    assert_eq!(s.view(axe).item_in(slot).unwrap().selling, Some(true));
+    assert_eq!(s.view(axe).item_in(slot).unwrap().selling(), Some(true));
     s.hero(sven).destroy(axe);
     s.wait_for_death(axe, 1.s());
     s.hero(axe).respawn();
@@ -1910,10 +1914,10 @@ fn dropped_cheese_exits_net_worth_and_hexed_hero_cannot_drop_items() {
             .learn(AbilityId::HEX, 4),
     ])
     .build();
-    let nw0 = s.player(axe).current_net_worth.unwrap();
+    let nw0 = s.player(axe).current_net_worth().unwrap();
     s.hero(axe).drop_item("item_cheese", arena_east(40));
     s.wait_for_loot(axe, "item_cheese", 1.s());
-    assert!(s.player(axe).current_net_worth.unwrap() <= nw0 - 500);
+    assert!(s.player(axe).current_net_worth().unwrap() <= nw0 - 500);
 
     s.hero(lion)
         .cast_on(AbilityId::HEX, axe)

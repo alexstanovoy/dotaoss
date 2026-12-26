@@ -79,7 +79,7 @@ fn saltwater_shiv_told_reach_includes_melee_range_buffer() {
     .build();
     // Control: Saltwater Shiv is learned at level 4.
     assert_eq!(s.view(slark).ability(Ab::SALTWATER_SHIV).level, Some(4));
-    assert_eq!(s.view(slark).ability(Ab::SALTWATER_SHIV).range, Some(200));
+    assert_eq!(s.view(slark).ability(Ab::SALTWATER_SHIV).range(), Some(200));
 }
 
 /// Live build 7029: `slark_depth_shroud` tells 400 bare and 600 with Aether Lens (+200).
@@ -95,10 +95,10 @@ fn depth_shroud_told_reach_includes_aether_lens() {
     .passive()
     .build();
     // Control: bare Depth Shroud reach is 400 in both engines.
-    assert_eq!(s.view(slark).ability(Ab::DEPTH_SHROUD).range, Some(400));
+    assert_eq!(s.view(slark).ability(Ab::DEPTH_SHROUD).range(), Some(400));
     s.hero(slark).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(slark).ability(Ab::DEPTH_SHROUD).range, Some(600));
+    assert_eq!(s.view(slark).ability(Ab::DEPTH_SHROUD).range(), Some(600));
 }
 
 /// Live build 7029: standing inside Depth Shroud puts `modifier_slark_depth_shroud` on Slark and

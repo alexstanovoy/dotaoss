@@ -86,7 +86,7 @@ fn kez_legacy_hud_wtf_respawn_and_stale_queued_slot() {
         .cast(Ab::SWITCH_DISCIPLINE)
         .until_cast();
     assert_eq!(
-        s.view(kez).ability(Ab::SWITCH_DISCIPLINE).cooldown_left,
+        s.view(kez).ability(Ab::SWITCH_DISCIPLINE).cooldown_left(),
         dotaoss_proto::Ticks::ZERO
     );
     s.wtf(false);
@@ -262,7 +262,7 @@ fn kez_legacy_trees_deny_tower_cleave_rubick_vision_and_ability_draft() {
     );
     sad.hero(had).cast(Ab::ECHO_SLASH).until_cast();
     assert_eq!(
-        sad.view(had).ability(Ab::ECHO_SLASH).cooldown_left,
+        sad.view(had).ability(Ab::ECHO_SLASH).cooldown_left(),
         dotaoss_proto::Ticks::new(21 * 30)
     );
     let _ = StatusFlags::STUNNED;

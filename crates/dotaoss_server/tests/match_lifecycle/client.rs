@@ -146,13 +146,13 @@ fn the_attack_move_bot_plays_a_lockstep_match_to_its_end() {
     let outcome = play(&mut link, seated, &mut (), |session| {
         let enemy = fountain_pos(session.map(), session.enemy());
         let me = session.own_player();
-        carried |= me.and_then(|me| me.kit.as_ref()).is_some_and(|kit| {
+        carried |= me.and_then(|me| me.kit()).is_some_and(|kit| {
             kit.items
                 .iter()
                 .flatten()
                 .any(|item| item.id == ItemId::TANGO)
         });
-        let stash = me.and_then(|me| me.stash.as_ref());
+        let stash = me.and_then(|me| me.stash());
         stashed |=
             stash.is_some_and(|stash| stash.iter().flatten().any(|item| item.id == ItemId::TANGO));
         let dead = session.own_hero().is_none();

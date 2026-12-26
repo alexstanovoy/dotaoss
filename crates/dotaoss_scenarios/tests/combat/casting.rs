@@ -158,7 +158,7 @@ fn instant_zero_point_cast_fires_mid_swing_and_dismember_channel_lifecycle() {
     // 1. Zero-cast-point Rot toggles immediately mid-attack-windup.
     s.hero(pudge).attack(foe);
     s.wait_until(0.5.s(), "Pudge enters attack windup", |s| {
-        s.view(pudge).action_phase.is_some()
+        s.view(pudge).action_phase().is_some()
     });
     let t0 = s.game_time();
     s.hero(pudge).cast(AbilityId::ROT).until_cast();
@@ -172,7 +172,7 @@ fn instant_zero_point_cast_fires_mid_swing_and_dismember_channel_lifecycle() {
         .cast_on(AbilityId::DISMEMBER, foe)
         .until_cast();
     let ch_start = s.game_time();
-    assert!(s.view(pudge).channel.is_some());
+    assert!(s.view(pudge).channel().is_some());
     s.expect_status(foe, StatusFlags::STUNNED);
     s.wait_for_channel_end(pudge, 4.5.s());
     let ch_dur = s.game_time() - ch_start;
@@ -188,10 +188,10 @@ fn instant_zero_point_cast_fires_mid_swing_and_dismember_channel_lifecycle() {
     s.hero(pudge)
         .cast_on(AbilityId::DISMEMBER, foe)
         .until_cast();
-    assert!(s.view(pudge).channel.is_some());
+    assert!(s.view(pudge).channel().is_some());
     s.hero(foe).stun(pudge, 1.s());
     s.wait_until(0.5.s(), "stun interrupts Dismember", |s| {
-        s.view(pudge).channel.is_none() && !s.view(foe).has_status(StatusFlags::STUNNED)
+        s.view(pudge).channel().is_none() && !s.view(foe).has_status(StatusFlags::STUNNED)
     });
 
     // 4. Target displaced out of break range breaks Dismember channel.
@@ -201,7 +201,7 @@ fn instant_zero_point_cast_fires_mid_swing_and_dismember_channel_lifecycle() {
     s.hero(pudge)
         .cast_on(AbilityId::DISMEMBER, foe)
         .until_cast();
-    assert!(s.view(pudge).channel.is_some());
+    assert!(s.view(pudge).channel().is_some());
     s.hero(foe).at(arena_east(1500));
     s.wait_for_channel_end(pudge, 0.5.s());
 }
@@ -348,7 +348,7 @@ fn tp_scroll_and_meat_hook_follow_dota_742a_cast_start_turn_rules() {
         let t0 = s.game_time();
         s.hero(pudge).cast_on(AbilityId::MEAT_HOOK, aim);
         s.wait_until(1.s(), "Meat Hook cast point opens", |s| {
-            s.view(pudge).cast.is_some()
+            s.view(pudge).cast().is_some()
         });
         let got = s.game_time() - t0;
         assert_eq!(
@@ -433,7 +433,7 @@ fn tricks_of_the_trade_sets_out_of_game_and_completes_channel() {
         .cast_on(AbilityId::TRICKS_OF_THE_TRADE, ARENA_WEST)
         .until_cast();
     s.expect_status(riki, StatusFlags::OUT_OF_GAME);
-    assert!(s.view(riki).channel.is_some());
+    assert!(s.view(riki).channel().is_some());
     s.wait_for_status_end(riki, StatusFlags::OUT_OF_GAME, 3.5.s());
     assert!(s.view(foe).hp < s.view(foe).max_hp);
 }
@@ -605,7 +605,7 @@ fn force_staff_preserves_channel_while_item_channel_and_silence_end_fiends_grip(
     s.hero(bane)
         .cast_on(AbilityId::FIENDS_GRIP, foe)
         .until_cast();
-    assert!(s.view(bane).channel.is_some());
+    assert!(s.view(bane).channel().is_some());
     s.expect_effect(foe, EffectId::BANE_FIENDS_GRIP);
 
     // Force Staff displaces channeling Bane without interrupting Fiend's Grip.
@@ -614,7 +614,7 @@ fn force_staff_preserves_channel_while_item_channel_and_silence_end_fiends_grip(
         .use_item_on(ItemId::FORCE_STAFF, bane)
         .until_cast();
     s.advance(500.ms());
-    assert!(s.view(bane).channel.is_some());
+    assert!(s.view(bane).channel().is_some());
     assert!(dist(s.view(bane).pos, pos0) > 100.0);
 
     // Replacing Fiend's Grip with Meteor Hammer finishes Fiend's Grip cleanly.
@@ -864,12 +864,12 @@ fn stun_interrupting_cast_point_preserves_queued_burrowstrike() {
         })
         .queued()],
     );
-    assert_eq!(s.view(sk).queue.len(), 1);
+    assert_eq!(s.view(sk).queue().len(), 1);
     s.hero(sk).stun_self(1.s());
     s.advance(150.ms());
     s.expect_status(sk, StatusFlags::STUNNED);
     s.expect_no_status(sk, StatusFlags::CASTING);
-    assert_eq!(s.view(sk).queue.len(), 1, "Burrowstrike stays queued");
+    assert_eq!(s.view(sk).queue().len(), 1, "Burrowstrike stays queued");
     s.wait_until(4.5.s(), "queued Burrowstrike casts after stun ends", |s| {
         !s.view(sk).ability_ready(AbilityId::BURROWSTRIKE)
     });

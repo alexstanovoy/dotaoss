@@ -31,18 +31,18 @@ impl Facts<'_> {
         let copied = self.copied_bag_for(body);
         InventoryContext::new(
             body,
-            self.player.stash.as_deref(),
+            self.player.stash(),
             self.player.slot,
             shops,
             self.player.respawn_left > Ticks::ZERO,
         )
-        .with_dead_sellable_slots(self.player.kit.as_ref().map(|kit| kit.sellable_slots))
+        .with_dead_sellable_slots(self.player.kit().map(|kit| kit.sellable_slots))
         .copying(copied)
     }
 
     pub(super) fn stash_ejection(&self, slot: dotaoss_proto::StashSlot) -> Verdict {
         let at = usize::from(slot.index());
-        let Some(stash) = self.player.stash.as_deref() else {
+        let Some(stash) = self.player.stash() else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
         let held = stash
@@ -307,7 +307,7 @@ impl<'a> InventoryContext<'a> {
             self.seat_dead,
             self.shops.base,
             self.held(slot)
-                .is_some_and(|item| item.disassembly.is_some()),
+                .is_some_and(|item| item.disassembly().is_some()),
         )
         .into()
     }

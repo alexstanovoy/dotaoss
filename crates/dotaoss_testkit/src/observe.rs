@@ -1748,7 +1748,7 @@ impl<'a> ObservedActor<'a> {
         let xp = {
             let _guard = server.suppress_vscript_recording();
             match actor {
-                ActorRef::Seat(seat) => server.player(seat).xp,
+                ActorRef::Seat(seat) => server.player(seat).xp(),
                 ActorRef::Unit(_) => 0,
             }
         };
@@ -1895,12 +1895,12 @@ impl<'a> ObservedActor<'a> {
     fn told_abilities(&self) -> (&[AbilityView], &[AbilityView]) {
         if let ActorRef::Seat(seat) = self.actor
             && let Some(player) = self.server.own_player_view(seat.index())
-            && let Some(kit) = &player.kit
+            && let Some(kit) = player.kit()
         {
             return (&kit.abilities, &[]);
         }
         let unit = self.server.actor_view(self.actor).as_view();
-        (&unit.abilities, &unit.hidden_abilities)
+        (&unit.abilities, unit.hidden_abilities())
     }
 
     /// Observes an ability's level, remaining cooldown, charges and toggle on this actor, whether it
@@ -1936,8 +1936,8 @@ impl<'a> ObservedActor<'a> {
                 self.actor
             )
         });
-        let cooldown = crate::ticks_to_duration(held.cooldown_left, self.server.tick_rate());
-        let (charges, on) = (held.charges, held.on);
+        let cooldown = crate::ticks_to_duration(held.cooldown_left(), self.server.tick_rate());
+        let (charges, on) = (held.charges(), held.on);
         ObservedAbility {
             level: Observed::new(level, self.meta(PropKind::AbilityLevel(key.clone()))),
             cooldown: Observed::new(cooldown, self.meta(PropKind::AbilityCooldown(key.clone()))),

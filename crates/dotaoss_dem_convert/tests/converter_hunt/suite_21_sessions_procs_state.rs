@@ -600,7 +600,7 @@ fn dead_hero_kit_does_not_keep_stale_pre_death_arcane_rune_mana_rate() {
     );
     let discounted_cost = dotaoss_core::cost_after(base_cost, 7000);
     assert_eq!(
-        ds0.mana_cost,
+        ds0.mana_cost(),
         Some(discounted_cost),
         "sanity: alive Dragon Slave with Arcane Rune costs {discounted_cost} (30% off {base_cost})"
     );
@@ -613,8 +613,7 @@ fn dead_hero_kit_does_not_keep_stale_pre_death_arcane_rune_mana_rate() {
         "sanity: Lina must be dead on tick 1"
     );
     let kit1 = player1
-        .kit
-        .as_ref()
+        .kit()
         .expect("sanity: dead hero must project PlayerView::kit");
     let ds1 = kit1
         .abilities
@@ -622,10 +621,10 @@ fn dead_hero_kit_does_not_keep_stale_pre_death_arcane_rune_mana_rate() {
         .find(|a| a.id == AbilityId::DRAGON_SLAVE)
         .expect("sanity: Dragon Slave present in dead hero kit");
     assert_eq!(
-        ds1.mana_cost,
+        ds1.mana_cost(),
         Some(base_cost),
         "dead hero Kit must reflect nominal {base_cost} mana cost after Arcane Rune dispels on death, got {:?}",
-        ds1.mana_cost
+        ds1.mana_cost()
     );
 }
 

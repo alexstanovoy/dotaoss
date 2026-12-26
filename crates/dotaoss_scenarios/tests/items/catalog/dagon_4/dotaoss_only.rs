@@ -15,5 +15,5 @@ fn dagon_4_told_reach_includes_its_own_cast_range_bonus() {
     .passive()
     .build();
     s.advance(100.ms());
-    assert_eq!(s.view(lion).item("item_dagon_4").range, 790);
+    assert_eq!(s.view(lion).item("item_dagon_4").range(), 790);
 }

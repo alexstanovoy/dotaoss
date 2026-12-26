@@ -702,7 +702,7 @@ fn wave_and_scepter_base_cast_range_abilities_project_dynamic_range() {
             .find(|a| a.id == AbilityId::SWASHBUCKLE)
             .expect("sanity: Swashbuckle present");
         assert_eq!(ab.level, Some(4), "sanity: Swashbuckle must be level 4");
-        ab.range
+        ab.range()
     };
 
     // 2. Earthshaker Enchant Totem with Aghanim's Scepter: ENCHANT_TOTEM_SCEPTER_DISTANCE = 900.
@@ -732,7 +732,7 @@ fn wave_and_scepter_base_cast_range_abilities_project_dynamic_range() {
             .find(|a| a.id == AbilityId::ENCHANT_TOTEM)
             .expect("sanity: Enchant Totem present");
         assert_eq!(ab.level, Some(4), "sanity: Enchant Totem must be level 4");
-        ab.range
+        ab.range()
     };
 
     // 3. Ember Spirit Fire Remnant with Aghanim's Scepter: scepter_range = 3000.
@@ -762,7 +762,7 @@ fn wave_and_scepter_base_cast_range_abilities_project_dynamic_range() {
             .find(|a| a.id == AbilityId::FIRE_REMNANT)
             .expect("sanity: Fire Remnant present");
         assert_eq!(ab.level, Some(3), "sanity: Fire Remnant must be level 3");
-        ab.range
+        ab.range()
     };
 
     assert_eq!(

@@ -536,7 +536,7 @@ fn allied_action(state: &State, id: EntityId) -> Option<BotActionType> {
     {
         return Some(kind);
     }
-    Some(match ally.unit.action_phase.map(|action| action.phase) {
+    Some(match ally.unit.action_phase().map(|action| action.phase) {
         Some(UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing) => {
             BotActionType::Attack
         }

@@ -24,7 +24,7 @@ fn the_reach_told_of_dagon_holds_its_own_cast_range_bonus() {
         .build();
         s.advance(100.ms());
         s.observe(lina).alive.assert_true();
-        told.push(s.view(lina).item(tier).range);
+        told.push(s.view(lina).item(tier).range());
     }
     assert_eq!(told, [700, 730, 760, 790, 820]);
 }

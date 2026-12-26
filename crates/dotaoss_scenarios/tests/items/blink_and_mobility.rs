@@ -1170,13 +1170,13 @@ fn linkens_sphere_passive_block_puts_second_sphere_on_cooldown() {
         s.view(axe)
             .item_in(ItemSlot::of::<0>())
             .unwrap()
-            .cooldown_left,
+            .cooldown_left(),
     );
     let s1_cd = s.ticks_to_dur(
         s.view(axe)
             .item_in(ItemSlot::of::<1>())
             .unwrap()
-            .cooldown_left,
+            .cooldown_left(),
     );
     assert!(s0_cd > Duration::ZERO && s1_cd > Duration::ZERO);
 }

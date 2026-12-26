@@ -135,7 +135,7 @@ fn phantom_lancer_scepter_phantom_rush_illusions_do_not_spawn_juxtapose() {
         },
         |s| {
             s.try_unit_view(ill).is_none_or(|u| {
-                u.action_phase.is_some_and(|phase| {
+                u.action_phase().is_some_and(|phase| {
                     phase.phase == dotaoss_proto::UnitActionPhase::AttackWindup
                 })
             })

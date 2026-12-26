@@ -17,7 +17,7 @@ fn moon_shard_secret_shop_cost_4000_night_vision_and_sellback() {
     s.hero(hero)
         .cheat(dotaoss_proto::Cheat::TimeOfDay { night: true });
     let secret = s.secret_shop_pos(Team::Radiant);
-    let base_night = s.view(hero).vision_radius.unwrap().to_int();
+    let base_night = s.view(hero).vision_radius().unwrap().to_int();
 
     // 2x Hyperstone (2000 each at Secret Shop = 4000 total) auto-combine into Moon Shard.
     s.hero(hero).at(secret);
@@ -29,12 +29,12 @@ fn moon_shard_secret_shop_cost_4000_night_vision_and_sellback() {
 
     // Carried grants +400 night vision (non-stacking with 2nd Moon Shard).
     assert_eq!(
-        s.view(hero).vision_radius.unwrap().to_int(),
+        s.view(hero).vision_radius().unwrap().to_int(),
         base_night + 400
     );
     s.hero(hero).item("item_moon_shard");
     assert_eq!(
-        s.view(hero).vision_radius.unwrap().to_int(),
+        s.view(hero).vision_radius().unwrap().to_int(),
         base_night + 400
     );
 
@@ -53,7 +53,7 @@ fn moon_shard_secret_shop_cost_4000_night_vision_and_sellback() {
         .until_cast();
     assert!(!s.view(hero).has_item("item_moon_shard"));
     assert_eq!(
-        s.view(hero).vision_radius.unwrap().to_int(),
+        s.view(hero).vision_radius().unwrap().to_int(),
         base_night + 200
     );
 }

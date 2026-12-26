@@ -179,7 +179,7 @@ fn aegis_reincarnates_at_the_death_position_without_rewards_death_counts_or_cool
     assert!(s.view(rad).ability_cooldown_remaining(AbilityId::RAZE_NEAR) > Duration::ZERO);
 
     let (dire_g0, dire_xp0, death_pos) =
-        (s.player(dire).gold(), s.player(dire).xp, s.view(rad).pos);
+        (s.player(dire).gold(), s.player(dire).xp(), s.view(rad).pos);
     s.hero(rad).set_pools(5, 10);
     let mark = s.checkpoint();
     s.hero(dire).attack(rad);
@@ -189,7 +189,10 @@ fn aegis_reincarnates_at_the_death_position_without_rewards_death_counts_or_cool
     s.hero(dire).stop();
 
     assert!(s.player(dire).gold() - dire_g0 < 10);
-    assert_eq!((s.player(dire).xp - dire_xp0, s.player(rad).deaths), (0, 0));
+    assert_eq!(
+        (s.player(dire).xp() - dire_xp0, s.player(rad).deaths),
+        (0, 0)
+    );
     s.events_for(rad)
         .since(mark)
         .deaths()
@@ -268,7 +271,7 @@ fn an_attack_can_deny_a_ground_aegis_without_a_creep_bounty_or_last_hit() {
     let gold0 = s.player(rad).gold();
     let cs = |s: &TestServer| {
         s.player(rad)
-            .creep_score
+            .creep_score()
             .map_or((0, 0), |c| (c.last_hits, c.denies))
     };
     let cs0 = cs(&s);

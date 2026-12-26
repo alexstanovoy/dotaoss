@@ -23,7 +23,7 @@ fn abyssal_blade_recipe_cost_combine_lock_disassemble_and_sellback() {
         s.view(axe)
             .try_item("item_recipe_abyssal_blade")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1275)
     );
     s.hero(axe)
@@ -34,7 +34,7 @@ fn abyssal_blade_recipe_cost_combine_lock_disassemble_and_sellback() {
         s.view(axe)
             .try_item("item_recipe_abyssal_blade")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(637)
     );
     s.hero(axe).sell("item_recipe_abyssal_blade");
@@ -71,7 +71,7 @@ fn abyssal_blade_recipe_cost_combine_lock_disassemble_and_sellback() {
         s.view(axe)
             .try_item("item_abyssal_blade")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(3075)
     );
     let slot = s.view(axe).slot_of("item_abyssal_blade").unwrap();

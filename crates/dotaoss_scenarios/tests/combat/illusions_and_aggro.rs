@@ -215,7 +215,7 @@ fn visible_illusion_masks_fogged_hero_actions_levels_talents_and_keeps_own_phase
         seen_talents_before,
         "fogged hero talent must not leak"
     );
-    assert!(ill_seen.cast.is_none(), "fogged hero cast must not leak");
+    assert!(ill_seen.cast().is_none(), "fogged hero cast must not leak");
 
     // Visible illusion projects its own AttackWindup phase.
     s.unit(ill).attack(dire);
@@ -223,7 +223,7 @@ fn visible_illusion_masks_fogged_hero_actions_levels_talents_and_keeps_own_phase
         s.view_of(dire)
             .units_of_hero(HeroId::SHADOW_FIEND)
             .any(|u| {
-                u.action_phase
+                u.action_phase()
                     .is_some_and(|p| p.phase == UnitActionPhase::AttackWindup)
             })
     });
@@ -332,7 +332,7 @@ fn creep_aggro_draw_is_projected_and_expires_on_wire() {
     s.wait_until(4.s(), "Pudge begins melee attack windup", |s| {
         s.view_of(dire)
             .unit(rad_id_for_dire)
-            .and_then(|u| u.action_phase)
+            .and_then(|u| u.action_phase())
             .is_some_and(|p| p.phase == UnitActionPhase::AttackWindup)
     });
     let windup_time = s.game_time();
@@ -646,10 +646,16 @@ fn illusions_keep_vengeance_aura_percent_base_damage_and_800_400_vision() {
 
     let illu = s.spawn_manta_illusions(axe)[0];
     let dmg_no_aura = s.unit_view(illu).attack_damage;
-    assert_eq!(s.unit_view(illu).vision_radius, Some(Fixed::from_int(800)));
+    assert_eq!(
+        s.unit_view(illu).vision_radius(),
+        Some(Fixed::from_int(800))
+    );
     s.time_of_day(true);
     s.advance(150.ms());
-    assert_eq!(s.unit_view(illu).vision_radius, Some(Fixed::from_int(400)));
+    assert_eq!(
+        s.unit_view(illu).vision_radius(),
+        Some(Fixed::from_int(400))
+    );
     let illu_pos = s.unit_view(illu).pos;
     s.hero(vs).at(offset(illu_pos, 100, 0));
     s.advance(200.ms());

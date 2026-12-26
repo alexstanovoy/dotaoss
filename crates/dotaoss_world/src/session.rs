@@ -3413,10 +3413,11 @@ mod tests {
                 if u.kind == UnitKind::Hero && (u.statuses.bits & StatusFlags::INVISIBLE) != 0 {
                     saw_invisible_hero = true;
                 }
-                if u.kind == UnitKind::Ward && u.vision_radius.is_some_and(|r| r.raw > 0) {
+                if u.kind == UnitKind::Ward && u.vision_radius().is_some_and(|r| r.raw > 0) {
                     saw_observer_ward = true;
                 }
-                if u.kind == UnitKind::WardSentry && u.true_sight_radius.is_some_and(|r| r.raw > 0)
+                if u.kind == UnitKind::WardSentry
+                    && u.true_sight_radius().is_some_and(|r| r.raw > 0)
                 {
                     saw_sentry_ward = true;
                 }

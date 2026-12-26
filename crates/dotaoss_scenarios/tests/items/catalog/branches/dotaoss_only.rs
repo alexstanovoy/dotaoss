@@ -8,7 +8,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 fn branches_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_branches")]).build();
-    let reach = |s: &TestServer| s.view(lion).item("item_branches").range;
+    let reach = |s: &TestServer| s.view(lion).item("item_branches").range();
     assert_eq!(reach(&s), 400);
     s.hero(lion).item("item_aether_lens");
     s.advance(100.ms());

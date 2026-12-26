@@ -338,11 +338,11 @@ fn ability_draft_poof_uses_drafted_cast_range_override() {
         .find(|a| a.id == AbilityId::POOF)
         .expect("POOF ability");
     assert_eq!(
-        poof.range,
+        poof.range(),
         Some(dotaoss_core::AD_POOF_RANGE),
         "POOF in Ability Draft must project AD_POOF_RANGE ({}), got {:?}",
         dotaoss_core::AD_POOF_RANGE,
-        poof.range
+        poof.range()
     );
 }
 
@@ -389,15 +389,15 @@ fn item_sell_price_drops_to_half_after_hero_death() {
         .iter()
         .find(|p| p.slot == SlotId::of::<0>())
         .expect("Radiant player");
-    let item = player.kit.as_ref().expect("Radiant kit while dead").items[0]
+    let item = player.kit().expect("Radiant kit while dead").items[0]
         .as_ref()
         .expect("Ogre Axe in slot 0 while dead");
     assert_eq!(item.id, ItemId::OGRE_AXE);
     assert_eq!(
-        item.sell_price,
+        item.sell_price(),
         Some(500),
         "dying ends the 10s full-refund window; Ogre Axe bought before death must sell for 50% (500), got {:?}",
-        item.sell_price
+        item.sell_price()
     );
 }
 
@@ -434,14 +434,15 @@ fn dead_hero_sellable_slots_excludes_unsellable_items() {
         .iter()
         .find(|p| p.slot == SlotId::of::<0>())
         .expect("Radiant player");
-    let kit = player.kit.as_ref().expect("Radiant kit while dead");
+    let kit = player.kit().expect("Radiant kit while dead");
     let tp_view = kit
         .town_portal
         .as_ref()
         .expect("free TP scroll in town_portal slot while dead");
     assert_eq!(tp_view.id, ItemId::TOWN_PORTAL_SCROLL);
     assert_eq!(
-        tp_view.sell_price, None,
+        tp_view.sell_price(),
+        None,
         "sanity: free death TP scroll with valueless_charges must have sell_price == None"
     );
     assert_eq!(
@@ -484,10 +485,10 @@ fn dormant_curio_scales_neutral_artifact_cast_range_bonus() {
     // Helm of the Hivemind base cast_range = 120; at 130% Curio potency = 156.
     let expected = base + 156;
     assert_eq!(
-        slave.range,
+        slave.range(),
         Some(expected),
         "Dormant Curio-boosted Helm of the Hivemind must grant +156 cast range (expected {expected}, got {:?})",
-        slave.range
+        slave.range()
     );
 }
 

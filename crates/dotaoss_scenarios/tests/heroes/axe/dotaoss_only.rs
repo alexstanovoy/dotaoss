@@ -9,7 +9,7 @@ use super::{axe_passive_vs_sven, land_one_hit};
 fn told_range(s: &TestServer, axe: dotaoss_testkit::SeatHandle) -> Option<i32> {
     let view = s.view(axe).as_view();
     let hunger = view.abilities.iter().find(|a| a.id == Ab::BATTLE_HUNGER);
-    hunger.expect("Battle Hunger is on the bar").range
+    hunger.expect("Battle Hunger is on the bar").range()
 }
 
 #[test]

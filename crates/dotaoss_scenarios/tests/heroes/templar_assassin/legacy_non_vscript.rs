@@ -93,7 +93,10 @@ fn psionic_trap_does_not_block_camps_and_has_fragile_pips() {
 
     s.hero(hero).cast_on(Ab::PSIONIC_TRAP, at).until_cast();
     let trap = s.wait_summons(hero, Ab::PSIONIC_TRAP, 1)[0];
-    assert_eq!(s.unit_view(trap).vision_radius, Some(Fixed::from_int(250)));
+    assert_eq!(
+        s.unit_view(trap).vision_radius(),
+        Some(Fixed::from_int(250))
+    );
 
     s.spawn_neutrals();
     assert!(

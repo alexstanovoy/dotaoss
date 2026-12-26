@@ -26,9 +26,9 @@ fn castable_with_cost(
         slot.id = item;
         slot.aim = Some(Aim::Own);
         slot.charges = Some(charges);
-        slot.cooldown_left = dotaoss_proto::Ticks::ZERO;
-        slot.mute_left = dotaoss_proto::Ticks::ZERO;
-        slot.mana_cost = mana_cost.unwrap_or(0);
+        slot.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+        slot.set_mute_left(dotaoss_proto::Ticks::ZERO);
+        slot.set_mana_cost(mana_cost.unwrap_or(0));
         slot.rune = rune.then_some(StoredRune {
             kind: RuneKind::Haste,
             ticks_left: Some(dotaoss_proto::Ticks::new(100)),
@@ -41,14 +41,14 @@ fn castable_with_cost(
             shown.items[0]
                 .as_ref()
                 .expect("scroll")
-                .cooldown_left
+                .cooldown_left()
                 .count(),
             0,
             "no shared startup cooldown"
         );
         assert_eq!(shown.mana, mana, "fixture shows a rounded fractional pool");
         assert_eq!(
-            shown.items[0].as_ref().expect("scroll").mana_cost,
+            shown.items[0].as_ref().expect("scroll").mana_cost(),
             cost,
             "fixture must exercise a one-point cost"
         );
@@ -84,9 +84,9 @@ fn fully_castable_accepts_mango_at_full_mana_and_rejects_zero_max_mana() {
         mango.id = ItemId::MANGO;
         mango.aim = Some(Aim::Own);
         mango.charges = Some(1);
-        mango.cooldown_left = dotaoss_proto::Ticks::ZERO;
-        mango.mute_left = dotaoss_proto::Ticks::ZERO;
-        mango.mana_cost = 0;
+        mango.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+        mango.set_mute_left(dotaoss_proto::Ticks::ZERO);
+        mango.set_mana_cost(0);
         unit.items[0] = Some(mango);
     });
     assert_lua(
@@ -128,15 +128,15 @@ fn fully_castable_keeps_a_ready_ability_available_when_hidden_control_is_unknown
 fn fully_castable_rejects_illusion_abilities_and_copied_inventory() {
     let session = session_with_view(|unit| {
         unit.abilities[0].level = Some(1);
-        unit.abilities[0].cooldown_left = dotaoss_proto::Ticks::ZERO;
-        unit.abilities[0].mana_cost = Some(0);
+        unit.abilities[0].set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+        unit.abilities[0].set_mana_cost(Some(0));
         let mut stick = unit.items[0].expect("catalogue item");
         stick.id = ItemId::MAGIC_STICK;
         stick.aim = Some(Aim::Own);
         stick.charges = Some(1);
-        stick.cooldown_left = dotaoss_proto::Ticks::ZERO;
-        stick.mute_left = dotaoss_proto::Ticks::ZERO;
-        stick.mana_cost = 0;
+        stick.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+        stick.set_mute_left(dotaoss_proto::Ticks::ZERO);
+        stick.set_mana_cost(0);
         unit.items[0] = Some(stick);
         unit.effects.push(EffectView {
             effective_controls: 0,
@@ -199,9 +199,9 @@ fn session_with_view(mut change: impl FnMut(&mut dotaoss_proto::UnitView)) -> Bo
 fn fully_castable_rejects_negative_mana_costs_from_a_server_view() {
     let session = session_with_view(|unit| {
         unit.abilities[0].level = Some(1);
-        unit.abilities[0].cooldown_left = dotaoss_proto::Ticks::ZERO;
-        unit.abilities[0].mana_cost = Some(-1);
-        unit.items[0].as_mut().expect("grenade").mana_cost = -1;
+        unit.abilities[0].set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+        unit.abilities[0].set_mana_cost(Some(-1));
+        unit.items[0].as_mut().expect("grenade").set_mana_cost(-1);
     });
     assert_lua(
         &session,
@@ -221,8 +221,8 @@ fn fully_castable_respects_an_abilitys_cast_while_stunned_exception() {
         let ability = &mut unit.abilities[0];
         ability.id = dotaoss_proto::AbilityId(85);
         ability.level = Some(1);
-        ability.cooldown_left = dotaoss_proto::Ticks::ZERO;
-        ability.mana_cost = Some(0);
+        ability.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+        ability.set_mana_cost(Some(0));
         unit.statuses.bits |= dotaoss_proto::StatusFlags::STUNNED;
     });
     assert_lua(
@@ -265,15 +265,15 @@ fn available_damage_refuses_unproven_resources_and_disabled_casters() {
                     grenade.id = ItemId::BLOOD_GRENADE;
                     grenade.aim = Some(dotaoss_proto::Aim::Point);
                     grenade.charges = Some(1);
-                    grenade.cooldown_left = dotaoss_proto::Ticks::ZERO;
-                    grenade.mute_left = dotaoss_proto::Ticks::ZERO;
-                    grenade.mana_cost = cost;
+                    grenade.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+                    grenade.set_mute_left(dotaoss_proto::Ticks::ZERO);
+                    grenade.set_mana_cost(cost);
                     unit.items[0] = Some(grenade);
                 } else {
                     unit.items.fill(None);
                     unit.abilities[0].level = Some(1);
-                    unit.abilities[0].cooldown_left = dotaoss_proto::Ticks::ZERO;
-                    unit.abilities[0].mana_cost = Some(cost);
+                    unit.abilities[0].set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+                    unit.abilities[0].set_mana_cost(Some(cost));
                 }
             });
             assert_lua(
@@ -307,8 +307,8 @@ fn available_damage_includes_passive_continuous_projections_even_when_the_caster
                 ability.id = id;
                 ability.level = Some(level);
                 ability.passive = true;
-                ability.cooldown_left = dotaoss_proto::Ticks::ZERO;
-                ability.mana_cost = Some(0);
+                ability.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+                ability.set_mana_cost(Some(0));
                 unit.abilities = vec![ability];
                 unit.items.fill(None);
                 unit.effects.clear();
@@ -346,9 +346,9 @@ fn available_damage_includes_a_ready_grenade_but_excludes_disables_and_missing_c
         let session = session_with_view(|unit| {
             let mut grenade = unit.items[0].expect("grenade");
             grenade.charges = charges;
-            grenade.cooldown_left = dotaoss_proto::Ticks::ZERO;
-            grenade.mute_left = dotaoss_proto::Ticks::ZERO;
-            grenade.mana_cost = 0;
+            grenade.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+            grenade.set_mute_left(dotaoss_proto::Ticks::ZERO);
+            grenade.set_mana_cost(0);
             unit.items.fill(None);
             unit.items[0] = Some(grenade);
             unit.abilities.clear();

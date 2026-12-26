@@ -1271,7 +1271,7 @@ fn reincarnation_tells_zero_cast_range() {
     .passive()
     .build();
     // Control: Wraithfire Blast tells its 525 cast range.
-    assert_eq!(s.view(wk).ability(Ab::WRAITHFIRE_BLAST).range, Some(525));
+    assert_eq!(s.view(wk).ability(Ab::WRAITHFIRE_BLAST).range(), Some(525));
     // Live Dota 7029: skeleton_king_reincarnation reports GetCastRange = 0.
-    assert_eq!(s.view(wk).ability(Ab::REINCARNATION).range, Some(0));
+    assert_eq!(s.view(wk).ability(Ab::REINCARNATION).range(), Some(0));
 }

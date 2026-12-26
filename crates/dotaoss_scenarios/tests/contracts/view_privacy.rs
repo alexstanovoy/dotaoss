@@ -795,7 +795,7 @@ fn infest_allied_hero_privacy_and_replay_parity() {
     s.wait_until(2.s(), "Lifestealer enters Sven", |s| {
         !s.view(ls).has_world_body()
     });
-    assert_eq!(s.view(ls).control_host, None);
+    assert_eq!(s.view(ls).control_host(), None);
     let host_v = s.view_of(ls).unit(sven_id).unwrap();
     assert!(host_v.has_world_body() && s.view(ls).pos == host_v.pos);
     let eff = host_v
@@ -846,7 +846,7 @@ fn infest_enemy_creep_privacy_and_replay_parity() {
     let creep_rad_id = s.unit_view(creep).id;
     s.hero(ls).cast_on(Ab::INFEST, creep);
     s.wait_until(2.s(), "Lifestealer infests Dire creep", |s| {
-        s.view(ls).control_host == Some(creep_rad_id)
+        s.view(ls).control_host() == Some(creep_rad_id)
     });
     let own_c = s.unit_view(creep);
     assert_eq!(
@@ -1323,7 +1323,7 @@ fn hidden_body_brewmaster_primal_split() {
     });
     a.hidden(bm);
     assert_eq!(
-        (a.s.view(bm).controllable_by, a.s.view(bm).vision_radius),
+        (a.s.view(bm).controllable_by(), a.s.view(bm).vision_radius()),
         (Some(0), Some(Fixed::ZERO))
     );
     for ab in [Ab::HURL_BOULDER, Ab::DISPEL_MAGIC, Ab::CINDER_DASH] {
@@ -1362,7 +1362,7 @@ fn hidden_body_lone_druid_stored_spirit_and_wk_bone_guard_reincarnation() {
     assert_eq!(
         (
             a.s.view(ld).hp,
-            a.s.view(ld).vision_radius,
+            a.s.view(ld).vision_radius(),
             a.s.player(ld).deaths
         ),
         (1, Some(Fixed::ZERO), 0)
@@ -1984,7 +1984,7 @@ fn enemy_ability_bar_does_not_leak_hidden_shard_upgrade() {
         s.view_of(axe)
             .player(SlotId::of::<1>())
             .unwrap()
-            .upgrades
+            .upgrades()
             .is_none()
     );
     assert!(s.seen_hero(axe, drow).try_ability(Ab::GLACIER).is_none());

@@ -877,7 +877,7 @@ mod tests {
         let cfg = crate::game::tests::support::config();
         let (mut game, _) = LocalMatch::new_shared(&cfg, &[], false).unwrap();
         let mut unit = game.world().view_full().units.remove(0);
-        unit.queue.push(Order::Move {
+        unit.queue_mut().push(Order::Move {
             target: dotaoss_proto::NavTarget::None,
         });
 
@@ -934,11 +934,11 @@ mod tests {
             .expect("hero ability");
         let base_unit = full.units[0].clone();
         let mut queue_unit = base_unit.clone();
-        queue_unit.queue = Vec::with_capacity(2 * MAX_QUEUED_ORDERS + 1);
+        queue_unit.set_queue(Vec::with_capacity(2 * MAX_QUEUED_ORDERS + 1));
         let mut hidden_cap_unit = base_unit.clone();
-        hidden_cap_unit.hidden_abilities = Vec::with_capacity(2 * MAX_HIDDEN_ABILITIES + 1);
+        hidden_cap_unit.set_hidden_abilities(Vec::with_capacity(2 * MAX_HIDDEN_ABILITIES + 1));
         let mut hidden_len_unit = base_unit;
-        hidden_len_unit.hidden_abilities = vec![sample_ability; MAX_HIDDEN_ABILITIES + 8];
+        hidden_len_unit.set_hidden_abilities(vec![sample_ability; MAX_HIDDEN_ABILITIES + 8]);
         for (viewer, units) in [
             (Team::Radiant, Vec::with_capacity(2 * MAX_VIEW_UNITS + 1)),
             (Team::Radiant, vec![queue_unit]),
@@ -976,10 +976,10 @@ mod tests {
         view.viewer = Some(viewer);
         view.units.extend_from_within(..);
         for unit in &mut view.units {
-            unit.hidden_abilities = vec![hidden];
-            unit.queue = vec![Order::Move {
+            unit.set_hidden_abilities(vec![hidden]);
+            unit.set_queue(vec![Order::Move {
                 target: dotaoss_proto::NavTarget::Unit(unit.id),
-            }];
+            }]);
             unit.effects = vec![EffectView {
                 effective_controls: 0,
                 id: EffectId::DARK_ASCENSION,
@@ -992,7 +992,7 @@ mod tests {
             unit.items = vec![Some(item)];
         }
         for player in &mut view.players {
-            player.stash = Some(vec![Some(item)]);
+            player.set_stash(Some(vec![Some(item)]));
         }
         view.players.extend_from_within(..);
         view.clock = Some(ClockShift {
@@ -1400,7 +1400,7 @@ mod tests {
             .players
             .iter()
             .find(|p| p.slot.index() == 0)
-            .and_then(|p| p.gold);
+            .and_then(|p| p.gold());
         assert_eq!(gold, Some(4321));
         assert!(record.events.is_empty());
     }
@@ -1663,7 +1663,7 @@ mod tests {
             let phase = view
                 .unit(attacker)
                 .expect("attacker")
-                .action_phase
+                .action_phase()
                 .expect("visible phase");
             assert_eq!(phase.phase, UnitActionPhase::AttackWindup);
             assert_eq!(phase.elapsed, dotaoss_proto::Ticks::ZERO);

@@ -185,13 +185,13 @@ fn infused_raindrops_and_dandelion_amulet_magic_block_emit_item_proc() {
     assert!(
         after.items[0]
             .as_ref()
-            .is_some_and(|i| i.cooldown_left.count() > 0),
+            .is_some_and(|i| i.cooldown_left().count() > 0),
         "setup sanity: Raindrops enters cooldown"
     );
     assert!(
         after
             .neutral
-            .is_some_and(|n| n.artifact == dandelion && n.cooldown_left.count() > 0),
+            .is_some_and(|n| n.artifact == dandelion && n.cooldown_left().count() > 0),
         "setup sanity: Dandelion Amulet enters cooldown"
     );
     assert!(
@@ -273,7 +273,7 @@ fn rubick_stolen_and_morphling_morphed_abilities_report_learnable_false() {
         .find(|a| a.id == AbilityId::FADE_BOLT)
         .expect("setup sanity: Rubick native Fade Bolt");
     assert_eq!(
-        fade_bolt.learnable,
+        fade_bolt.learnable(),
         Some(true),
         "setup sanity: Rubick native level-1 Fade Bolt is learnable with 1 unspent point"
     );
@@ -295,12 +295,12 @@ fn rubick_stolen_and_morphling_morphed_abilities_report_learnable_false() {
         .expect("setup sanity: replicated Light Strike Array appears on Morphling bar");
 
     assert_eq!(
-        stolen_view.learnable,
+        stolen_view.learnable(),
         Some(false),
         "Rubick stolen spell must report learnable: Some(false)"
     );
     assert_eq!(
-        morphed_view.learnable,
+        morphed_view.learnable(),
         Some(false),
         "Morphling replicated spell must report learnable: Some(false)"
     );
@@ -659,8 +659,7 @@ fn death_recap_maps_warlock_golem_spells_to_chaotic_offering() {
         .find(|p| p.slot == SlotId::of::<0>())
         .expect("Radiant player");
     let recap = am_player
-        .kit
-        .as_ref()
+        .kit()
         .and_then(|k| k.recap.as_ref())
         .expect("setup sanity: dead Anti-Mage must have DeathRecap");
     assert_eq!(
@@ -751,8 +750,7 @@ fn death_recap_falls_back_to_fallen_hero_when_killer_unknown() {
         .find(|p| p.slot == SlotId::of::<0>())
         .expect("Radiant player");
     let kit = am_player
-        .kit
-        .as_ref()
+        .kit()
         .expect("setup sanity: dead Anti-Mage exposes Kit");
 
     let recap = kit.recap.as_ref().expect(

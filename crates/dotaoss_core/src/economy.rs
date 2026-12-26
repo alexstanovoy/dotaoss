@@ -23,7 +23,7 @@ pub const fn death_gold_loss(net_worth: i32, unreliable_gold: i32) -> i32 {
 #[inline]
 pub fn player_death_cost(player: &dotaoss_proto::PlayerView) -> Option<i32> {
     Some(death_gold_loss(
-        player.current_net_worth?,
+        player.current_net_worth()?,
         player.unreliable_gold()?,
     ))
 }

@@ -173,10 +173,10 @@ fn a_hero_with_active_motion_channel_and_item_lifetime_fits_361_bytes() {
         height: crate::Fixed::from_int(100),
         inflictor: None,
     });
-    hero.channel = Some(crate::ChannelView {
+    hero.set_channel(Some(crate::ChannelView {
         ability: crate::AbilityId::DISMEMBER,
         elapsed: Ticks::new(80),
-    });
+    }));
     let len = encoded_len(&hero);
     assert!(len <= 361, "active hero unit grew to {len} bytes");
 }
@@ -186,10 +186,10 @@ fn an_active_action_phase_fits_its_seven_byte_wire_budget() {
     let mut hero = hero_unit();
     let absent = encoded_len(&hero);
     // One Some tag, one enum tag and one maximal-width u32 varint.
-    hero.action_phase = Some(crate::ActionPhaseView {
+    hero.set_action_phase(Some(crate::ActionPhaseView {
         phase: crate::UnitActionPhase::Channel,
         elapsed: Ticks::new(1 << 28),
-    });
+    }));
     assert_eq!(
         encoded_len(&hero) - absent,
         6,

@@ -9,7 +9,7 @@ fn bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
     s.view(seat)
         .abilities
         .iter()
-        .filter(|button| button.visible)
+        .filter(|button| button.visible())
         .map(|button| button.id)
         .collect()
 }
@@ -64,10 +64,10 @@ fn cold_feet_and_ice_vortex_told_reach_follows_rank_and_aether_lens() {
         .level(18)
         .skills(&[(Ab::COLD_FEET, 4), (Ab::ICE_VORTEX, 4)])])
     .build();
-    assert_eq!(s.view(aa).ability(Ab::COLD_FEET).range, Some(1000));
-    assert_eq!(s.view(aa).ability(Ab::ICE_VORTEX).range, Some(1200));
+    assert_eq!(s.view(aa).ability(Ab::COLD_FEET).range(), Some(1000));
+    assert_eq!(s.view(aa).ability(Ab::ICE_VORTEX).range(), Some(1200));
     s.hero(aa).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(aa).ability(Ab::COLD_FEET).range, Some(1200));
-    assert_eq!(s.view(aa).ability(Ab::ICE_VORTEX).range, Some(1400));
+    assert_eq!(s.view(aa).ability(Ab::COLD_FEET).range(), Some(1200));
+    assert_eq!(s.view(aa).ability(Ab::ICE_VORTEX).range(), Some(1400));
 }

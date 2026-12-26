@@ -1768,14 +1768,12 @@ fn red_aegis_regen_and_wraith_delay_must_not_mark_dead_hero_as_reincarnating() {
     let rad_kit = view
         .player(SlotId::of::<0>())
         .expect("Radiant player")
-        .kit
-        .as_ref()
+        .kit()
         .expect("dead Radiant hero must have Kit");
     let dire_kit = view
         .player(SlotId::of::<5>())
         .expect("Dire player")
-        .kit
-        .as_ref()
+        .kit()
         .expect("dead Dire hero must have Kit");
     assert!(
         !rad_kit.reincarnating && !dire_kit.reincarnating,
@@ -2501,7 +2499,7 @@ fn red_ability_draft_standalone_whirling_axes_melee_must_be_learnable() {
         .find(|a| a.id == AbilityId::WHIRLING_AXES_MELEE)
         .expect("Treant must carry WHIRLING_AXES_MELEE");
     assert_eq!(
-        ad_melee.learnable,
+        ad_melee.learnable(),
         Some(true),
         "standalone AD whirling_axes_melee must be learnable"
     );
@@ -2515,11 +2513,11 @@ fn red_ability_draft_standalone_whirling_axes_melee_must_be_learnable() {
     let troll_melee = troll
         .abilities
         .iter()
-        .chain(&troll.hidden_abilities)
+        .chain(troll.hidden_abilities())
         .find(|a| a.id == AbilityId::WHIRLING_AXES_MELEE)
         .expect("Troll must carry WHIRLING_AXES_MELEE");
     assert_eq!(
-        troll_melee.learnable,
+        troll_melee.learnable(),
         Some(false),
         "paired Troll Warlord whirling_axes_melee must remain non-learnable directly"
     );

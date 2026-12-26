@@ -36,7 +36,7 @@ fn orb_of_corrosion_implicit_recipe_lock_disassemble_and_sellback() {
         let slot = ItemSlot::new(idx).expect("slot");
         if s.view(hero)
             .item_in(slot)
-            .is_some_and(|it| it.locked == Some(true))
+            .is_some_and(|it| it.locked() == Some(true))
         {
             s.hero(hero)
                 .try_order(Order::SetCombineLock {

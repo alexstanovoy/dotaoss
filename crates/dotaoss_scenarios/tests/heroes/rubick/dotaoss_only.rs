@@ -7,7 +7,7 @@ use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_offset};
 
 fn shown_bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
     let bar = s.view(seat).as_view().abilities.iter();
-    bar.filter(|a| a.visible).map(|a| a.id).collect()
+    bar.filter(|a| a.visible()).map(|a| a.id).collect()
 }
 
 /// Rubick beside a Lina whose Light Strike Array he has just stolen.

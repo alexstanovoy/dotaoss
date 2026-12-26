@@ -106,14 +106,14 @@ fn all_pick_7029_timings_and_late_gold_penalty() {
         .view
         .player(SlotId::of::<0>())
         .expect("slot 0")
-        .gold
+        .gold()
         .expect("own gold");
     let dire_gold = m
         .side(Side::Dire)
         .view
         .player(SlotId::of::<1>())
         .expect("slot 1")
-        .gold
+        .gold()
         .expect("own gold");
 
     assert_eq!(rad_gold, rules::STARTING_GOLD);

@@ -496,8 +496,7 @@ fn beastmaster_thunderhide_death_recap_reports_summon_kind() {
         .find(|p| p.team == Team::Dire)
         .expect("Dire player");
     let recap = dire_player
-        .kit
-        .as_ref()
+        .kit()
         .and_then(|k| k.recap.as_ref())
         .expect("sanity: dead Dire hero must have DeathRecap populated");
     assert_eq!(recap.total, 600, "sanity: recap must include 600 damage");

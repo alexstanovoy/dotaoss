@@ -163,7 +163,7 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
     view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(481));
     view.players[0].deaths = 1;
     view.players[0].respawn_left = dotaoss_proto::Ticks::new(600);
-    view.players[0].kit = kit;
+    view.players[0].set_kit(kit);
     view.units.retain(|unit| unit.id != own);
     view.aggro.clear();
     support::ingest_tick(&mut sessions[0], view, Vec::new());

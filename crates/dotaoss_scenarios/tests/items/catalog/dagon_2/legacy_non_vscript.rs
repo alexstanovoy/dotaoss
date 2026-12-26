@@ -35,7 +35,7 @@ fn dagon_2_upgrade_cost_mid_cd_inheritance_and_sellback() {
     // 2. Total value 4100g -> 50% sellback 2050g after 10s grace; disassemble rejected post-10s.
     s.advance(10.5.s());
     assert_eq!(
-        s.view(lion).try_item("item_dagon_2").unwrap().sell_price,
+        s.view(lion).try_item("item_dagon_2").unwrap().sell_price(),
         Some(2050)
     );
     let slot = s.view(lion).slot_of("item_dagon_2").unwrap();

@@ -198,13 +198,13 @@ fn rubick_illusion_does_not_inherit_arcane_supremacy_cast_range() {
         .abilities
         .iter()
         .find(|a| a.id == AbilityId::FADE_BOLT)
-        .and_then(|a| a.range)
+        .and_then(|a| a.range())
         .expect("real Fade Bolt range");
     let illu_fb = illu_rubick
         .abilities
         .iter()
         .find(|a| a.id == AbilityId::FADE_BOLT)
-        .and_then(|a| a.range)
+        .and_then(|a| a.range())
         .expect("illusion Fade Bolt range");
     let base_fb = dotaoss_core::ability_cast_range(AbilityId::FADE_BOLT, 4);
     assert!(
@@ -255,7 +255,7 @@ fn bane_enfeeble_reduces_target_ability_cast_range() {
         lina.abilities
             .iter()
             .find(|a| a.id == AbilityId::LAGUNA_BLADE)
-            .and_then(|a| a.range)
+            .and_then(|a| a.range())
             .expect("Laguna Blade range")
     };
 
@@ -484,7 +484,7 @@ fn clone_casting_linear_projectile_preserves_inflictor_from_cast_phase() {
         "setup sanity: Tempest Double is classified as a clone, not an illusion"
     );
     assert_eq!(
-        double0.cast.map(|c| c.ability),
+        double0.cast().map(|c| c.ability),
         Some(Some(AbilityId::DRAGON_SLAVE)),
         "setup sanity: Tempest Double is in DRAGON_SLAVE cast phase on snapshot 0"
     );

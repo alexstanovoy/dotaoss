@@ -81,7 +81,7 @@ fn ancient_seal_told_reach_grows_with_its_rank() {
     let told = [(); 4].map(|()| {
         s.hero(hero).learn(Ab::ANCIENT_SEAL, 1);
         s.advance(100.ms());
-        s.view(hero).ability(Ab::ANCIENT_SEAL).range
+        s.view(hero).ability(Ab::ANCIENT_SEAL).range()
     });
     assert_eq!(told, [700, 750, 800, 850].map(Some));
 }
@@ -102,13 +102,13 @@ fn arcane_bolt_told_reach_includes_aether_lens_and_l10l_talent() {
     .with_spectator()
     .build();
     // Control: bare ranges match live (875 and 1200).
-    assert_eq!(s.view(hero).ability(Ab::ARCANE_BOLT).range, Some(875));
-    assert_eq!(s.view(hero).ability(Ab::MYSTIC_FLARE).range, Some(1200));
+    assert_eq!(s.view(hero).ability(Ab::ARCANE_BOLT).range(), Some(875));
+    assert_eq!(s.view(hero).ability(Ab::MYSTIC_FLARE).range(), Some(1200));
 
     s.hero(hero)
         .item("item_aether_lens")
         .talent("special_bonus_unique_skywrath_6");
     s.advance(100.ms());
-    assert_eq!(s.view(hero).ability(Ab::ARCANE_BOLT).range, Some(1200));
-    assert_eq!(s.view(hero).ability(Ab::MYSTIC_FLARE).range, Some(1400));
+    assert_eq!(s.view(hero).ability(Ab::ARCANE_BOLT).range(), Some(1200));
+    assert_eq!(s.view(hero).ability(Ab::MYSTIC_FLARE).range(), Some(1400));
 }

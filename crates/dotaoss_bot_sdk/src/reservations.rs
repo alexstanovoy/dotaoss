@@ -85,7 +85,7 @@ impl Reservations {
     }
 
     pub fn of_with_neutral(unit: &UnitView, owed: &OwedOrders, neutral: Option<&ItemView>) -> Self {
-        let casting = unit.cast.is_some();
+        let casting = unit.cast().is_some();
         let mut ahead = [None; MAX_QUEUED_ORDERS + 1];
         let init_mana = i64::from(unit.mana.max(0));
         let mut sim_mana = init_mana;
@@ -93,7 +93,7 @@ impl Reservations {
         let mut seen_emptied = 0_u32;
         let mut ahead_spent_mana = 0_i64;
         let mut emptied = None;
-        if let Some(cast) = unit.cast {
+        if let Some(cast) = unit.cast() {
             let in_hand = match cast.ability {
                 Some(ability) => Some(Spent::Ability(ability)),
                 None => owed.item_in_hand().map(Spent::Item),
@@ -182,7 +182,7 @@ impl Reservations {
             return false;
         };
         if def.immediate {
-            return affords_reserved(mana, self.owed_mana, item.mana_cost);
+            return affords_reserved(mana, self.owed_mana, item.mana_cost());
         }
         let uses_ahead = self
             .ahead
@@ -207,7 +207,7 @@ impl Reservations {
                     }));
         !self.queue_full
             && lasts
-            && affords_reserved(mana, self.ahead_mana, item.mana_cost)
+            && affords_reserved(mana, self.ahead_mana, item.mana_cost())
             && !(def.mana_deficit && self.casting && self.ahead_spent_mana <= 0)
     }
 
@@ -251,10 +251,10 @@ fn mana_of(unit: &UnitView, neutral: Option<&ItemView>, spent: Spent) -> i64 {
             .iter()
             .take(dotaoss_proto::limits::MAX_ABILITY_SLOTS)
             .find(|ability| ability.id == id)
-            .and_then(|ability| ability.mana_cost)
+            .and_then(|ability| ability.mana_cost())
             .unwrap_or(0),
         Spent::Item(slot) => {
-            item_in_with_neutral(unit, slot, neutral).map_or(0, |item| item.mana_cost)
+            item_in_with_neutral(unit, slot, neutral).map_or(0, |item| item.mana_cost())
         }
     })
     .max(0)
@@ -342,7 +342,7 @@ pub fn order_mana_is_affordable_with_neutral(
                     let immediate =
                         dotaoss_core::ability_def(ability.id).is_some_and(|def| def.immediate());
                     ability
-                        .mana_cost
+                        .mana_cost()
                         .is_some_and(|cost| owing.allows_cast(mana, ability.id, cost, immediate))
                 })
         }
@@ -447,18 +447,18 @@ mod tests {
         use dotaoss_proto::{Aim, Order, Target, Vec2};
 
         let mut tp = a_stack(ItemId::TOWN_PORTAL_SCROLL);
-        tp.mana_cost = 75;
+        tp.set_mana_cost(75);
         tp.aim = Some(Aim::Point);
         let mut branch = a_stack(ItemId::IRON_BRANCH);
-        branch.mana_cost = 0;
+        branch.set_mana_cost(0);
         branch.aim = Some(Aim::Point);
 
         let mut body = dummy_body(75, true);
         body.max_mana = 300;
-        body.cast = Some(dotaoss_proto::CastView {
+        body.set_cast(Some(dotaoss_proto::CastView {
             ability: None,
             goes_off_in: Ticks::new(3),
-        });
+        }));
         body.items[0] = Some(branch);
         body.town_portal = Some(tp);
 
@@ -505,7 +505,7 @@ mod tests {
         use dotaoss_proto::{Aim, Order, Target, Vec2};
 
         let mut tp = a_stack(ItemId::TOWN_PORTAL_SCROLL);
-        tp.mana_cost = 75;
+        tp.set_mana_cost(75);
         tp.aim = Some(Aim::Point);
         let mut branch = a_stack(ItemId::IRON_BRANCH);
         branch.aim = Some(Aim::Point);
@@ -515,10 +515,10 @@ mod tests {
 
         let mut body = dummy_body(80, true);
         body.max_mana = 300;
-        body.cast = Some(dotaoss_proto::CastView {
+        body.set_cast(Some(dotaoss_proto::CastView {
             ability: None,
             goes_off_in: Ticks::new(3),
-        });
+        }));
         body.items[0] = Some(branch);
         body.items[1] = Some(branch);
         body.items[2] = Some(mango);
@@ -628,10 +628,10 @@ mod tests {
             charges: 0,
             charge_restore_left: Ticks::ZERO,
         });
-        unit.cast = Some(CastView {
+        unit.set_cast(Some(CastView {
             ability: Some(AbilityId::RAZE_NEAR),
             goes_off_in: Ticks::new(10),
-        });
+        }));
         let mut ledger = PseudoQueue::default();
         ledger.observe(Some(&unit), None);
         ledger.give(
@@ -660,7 +660,7 @@ mod tests {
             2,
             &unit,
         );
-        unit.cast = None;
+        unit.set_cast(None);
         ledger.observe(Some(&unit), None);
         let free = Reservations::of(&unit, ledger.owed(ControlledUnit::Hero));
         assert!(!free.names(2));

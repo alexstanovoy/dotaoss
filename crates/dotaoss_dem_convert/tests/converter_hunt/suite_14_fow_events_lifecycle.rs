@@ -386,11 +386,11 @@ fn eldwurms_edda_rank_five_arcane_supremacy_extrapolates_cast_range() {
 
     let base_range = dotaoss_core::ability_cast_range(AbilityId::FADE_BOLT, 4);
     assert!(
-        fade_bolt.range.unwrap_or(0) > base_range,
+        fade_bolt.range().unwrap_or(0) > base_range,
         "Arcane Supremacy must add cast range bonus above base {base_range}"
     );
     assert_eq!(
-        fade_bolt.range,
+        fade_bolt.range(),
         Some(base_range + 250),
         "rank-5 Eldwurm's Edda Arcane Supremacy must extrapolate +250 cast range (base {base_range})"
     );
@@ -608,11 +608,11 @@ fn huskar_zero_max_mana_twin_gate_warp_reports_zero_mana_cost() {
     let warp_ab = huskar
         .abilities
         .iter()
-        .chain(&huskar.hidden_abilities)
+        .chain(huskar.hidden_abilities())
         .find(|a| a.id == AbilityId::TWIN_GATE_WARP)
         .expect("TWIN_GATE_WARP must be present on Huskar");
     assert_eq!(
-        warp_ab.mana_cost,
+        warp_ab.mana_cost(),
         Some(0),
         "free_without_mana TWIN_GATE_WARP must report 0 mana cost on zero-mana Huskar"
     );

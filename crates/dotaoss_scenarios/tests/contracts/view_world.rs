@@ -90,7 +90,7 @@ fn observe_channel(
     let (mut max_own, mut max_enemy, mut started) = (0u32, 0u32, false);
     while s.game_time() - start_t < max_dur {
         s.advance(50.ms());
-        let own_ch = s.try_view(caster).and_then(|u| u.channel);
+        let own_ch = s.try_view(caster).and_then(|u| u.channel());
         let foe_v = s.view_of(foe);
         let foe_bodies: Vec<_> = foe_v
             .units()
@@ -112,7 +112,7 @@ fn observe_channel(
         }
         if let Some(el) = foe_bodies
             .iter()
-            .filter_map(|u| u.channel)
+            .filter_map(|u| u.channel())
             .filter(|ch| ch.ability == ab)
             .map(|ch| ch.elapsed)
             .max()
@@ -187,7 +187,7 @@ fn channels_outpost_teleport_and_fiends_gate_warp() {
     let (mut max_warp, start) = (0u32, s.game_time());
     while s.game_time() - start < 3.6.s() {
         s.advance(50.ms());
-        if let Some(ch) = s.view(st[0]).channel
+        if let Some(ch) = s.view(st[0]).channel()
             && ch.ability == Ab::TWIN_GATE_WARP
         {
             max_warp = max_warp.max(ch.elapsed.count());
@@ -216,10 +216,10 @@ fn channels_edda_rank5_gaze_validation_boundary_and_orb_casts() {
         view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
         let h = view.units.iter_mut().find(|u| u.id == uid).unwrap();
         h.statuses.bits |= Sf::CHANNELLING;
-        h.channel = Some(ChannelView {
+        h.set_channel(Some(ChannelView {
             ability: Ab::SHACKLES,
             elapsed: dotaoss_proto::Ticks::new(elapsed),
-        });
+        }));
         let tick = view.tick;
         let team = view.viewer.unwrap_or(Team::Radiant);
         s.session(st[0]).clone().ingest(

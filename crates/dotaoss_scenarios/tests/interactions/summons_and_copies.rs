@@ -116,7 +116,7 @@ fn passes_the_gate(s: &mut TestServer, owner: SeatHandle, unit: UnitHandle) -> b
     };
     let taken = s.unit(unit).at(at_the_gate()).try_order(warp).is_accepted();
     s.advance(500.ms());
-    let channel = s.unit_view(unit).channel;
+    let channel = s.unit_view(unit).channel();
     taken && channel.is_some_and(|channel| channel.ability == Ab::TWIN_GATE_WARP)
 }
 
@@ -248,7 +248,7 @@ fn ai_only_summons_project_no_player_control_and_refuse_orders() {
             .cast_on(Ab::FORCE_OF_NATURE, arena_east(200))
             .until_cast();
         let treant = s.wait_summons(np, Ab::FORCE_OF_NATURE, 1)[0];
-        assert_ne!(s.unit_view(treant).controllable_by, Some(0));
+        assert_ne!(s.unit_view(treant).controllable_by(), Some(0));
         s.unit(treant).try_order(move_west).expect_accepted();
     }
     {
@@ -267,7 +267,7 @@ fn ai_only_summons_project_no_player_control_and_refuse_orders() {
             .until_cast();
         let ward = s.summoned(veno, Ab::PLAGUE_WARD, "npc_dota_venomancer_plague_ward", 0);
         let sven_id = s.entity_of(veno, sven).expect("sven visible");
-        assert_ne!(s.unit_view(ward).controllable_by, Some(0));
+        assert_ne!(s.unit_view(ward).controllable_by(), Some(0));
         s.unit(ward)
             .try_order(Order::Attack {
                 target: AttackTarget::Unit(sven_id),
@@ -282,7 +282,7 @@ fn ai_only_summons_project_no_player_control_and_refuse_orders() {
                              unit: UnitHandle,
                              order: Order| {
         let view = s.unit_view(unit);
-        let ctrl_mask = view.controllable_by;
+        let ctrl_mask = view.controllable_by();
         let res = s.server_admission(owner, Some(view.id), order, dotaoss_proto::QueueMode::Now);
         if ctrl_mask != Some(0) || res != Err(RejectReason::NotYourUnit) {
             bad.push(label);
@@ -433,7 +433,7 @@ fn ai_only_summons_project_no_player_control_and_refuse_orders() {
             u.is_illusion && u.hero == Some(HeroId::AXE)
         });
         let view = s.unit_view(refl);
-        assert!(view.owner.is_none() || view.controllable_by == Some(0));
+        assert!(view.owner.is_none() || view.controllable_by() == Some(0));
         assert_eq!(
             s.server_admission(tb, Some(view.id), move_west, dotaoss_proto::QueueMode::Now),
             Err(RejectReason::NotYourUnit)

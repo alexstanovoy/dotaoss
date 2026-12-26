@@ -21,7 +21,10 @@ fn yasha_recipe_cost_combine_lock_disassemble_and_sellback() {
     assert!(s.view(am).has_item("item_recipe_yasha"));
     assert_eq!(s.view(am).attack_damage, 56);
     assert_eq!(
-        s.view(am).try_item("item_recipe_yasha").unwrap().sell_price,
+        s.view(am)
+            .try_item("item_recipe_yasha")
+            .unwrap()
+            .sell_price(),
         Some(550)
     );
 
@@ -36,7 +39,7 @@ fn yasha_recipe_cost_combine_lock_disassemble_and_sellback() {
     assert!(!s.view(am).has_item("item_recipe_yasha"));
     // Blade of Alacrity (1000) + Band of Elvenskin (450) + Recipe (550) = 2000g.
     assert_eq!(
-        s.view(am).try_item("item_yasha").unwrap().sell_price,
+        s.view(am).try_item("item_yasha").unwrap().sell_price(),
         Some(2000)
     );
 
@@ -57,7 +60,7 @@ fn yasha_recipe_cost_combine_lock_disassemble_and_sellback() {
     assert!(s.view(am).has_item("item_yasha"));
     s.advance(12.s());
     assert_eq!(
-        s.view(am).try_item("item_yasha").unwrap().sell_price,
+        s.view(am).try_item("item_yasha").unwrap().sell_price(),
         Some(1000)
     );
     let slot = s.view(am).slot_of("item_yasha").unwrap();

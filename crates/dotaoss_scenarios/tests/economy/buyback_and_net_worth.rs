@@ -168,7 +168,7 @@ fn buyback_cooldown_480s_next_death_25s_penalty_one_shot_and_no_ability_cd_refre
     assert!(
         delta >= 24.5.s()
             && delta <= 25.5.s()
-            && s.player(rad).buyback.unwrap().respawn_penalty.is_zero()
+            && s.player(rad).buyback().unwrap().respawn_penalty.is_zero()
     );
     reject_bb(&mut s, rad, Rj::OnCooldown);
 
@@ -351,7 +351,7 @@ fn reincarnating_hero_blocks_buyback_checks_gold_first_and_preserves_penalty() {
     s.wait_respawn(rad);
     assert!(
         s.player(rad).gold() == saved_gold
-            && !s.player(rad).buyback.unwrap().respawn_penalty.is_zero()
+            && !s.player(rad).buyback().unwrap().respawn_penalty.is_zero()
     );
     s.hero(rad).suicide();
     s.wait_death(rad);
@@ -372,7 +372,7 @@ fn buyback_visibility_replay_parity_and_determinism() {
             ])
             .build();
         let before = s.view_of(dire).seat_player(rad).unwrap();
-        assert_eq!((before.bought_back_at, before.buyback), (None, None));
+        assert_eq!((before.bought_back_at, before.buyback()), (None, None));
         let mark = s.checkpoint();
         s.advance(1.s());
         die_and_buyback(&mut s, rad);
@@ -381,10 +381,14 @@ fn buyback_visibility_replay_parity_and_determinism() {
             (vec![SlotId::of::<0>()], vec![SlotId::of::<0>()])
         );
         let enemy = s.view_of(dire).seat_player(rad).unwrap();
-        assert!(enemy.bought_back_at.is_some() && enemy.buyback.is_none() && enemy.gold.is_none());
         assert!(
-            s.full_view().seat_player(rad).unwrap().buyback.is_some()
-                && s.full_view().seat_player(dire).unwrap().buyback.is_some()
+            enemy.bought_back_at.is_some()
+                && enemy.buyback().is_none()
+                && enemy.as_view().gold().is_none()
+        );
+        assert!(
+            s.full_view().seat_player(rad).unwrap().buyback().is_some()
+                && s.full_view().seat_player(dire).unwrap().buyback().is_some()
         );
         let records = s.replay_records();
         assert!(records.iter().any(|r| matches!(r, ReplayRecord::Orders { orders, .. } if orders.iter().any(|o| o.order == dotaoss_proto::RecordedOrder::Seat(dotaoss_proto::SeatOrder::Buyback)))));
@@ -449,7 +453,7 @@ fn buyback_last_moment_succeeds_and_post_respawn_is_refused() {
     assert!(
         s1.is_alive(h1)
             && s1.player(h1).gold() == g1 - c1
-            && !s1.player(h1).buyback.unwrap().respawn_penalty.is_zero()
+            && !s1.player(h1).buyback().unwrap().respawn_penalty.is_zero()
     );
 
     let (mut s2, h2) = demo_solo(Seat::rad(HeroId::SHADOW_FIEND).gold(50_000));
@@ -477,10 +481,10 @@ fn buyback_cheats_refresh_wtf_reset_and_suicide_while_dead() {
     s.hero(rad).buyback();
     s.wait_respawn(rad);
     s.hero(rad).reset_buyback();
-    assert!(!s.player(rad).buyback.unwrap().respawn_penalty.is_zero());
+    assert!(!s.player(rad).buyback().unwrap().respawn_penalty.is_zero());
     s.hero(rad).respawn();
     assert_eq!(
-        s.player(rad).buyback.unwrap().respawn_penalty,
+        s.player(rad).buyback().unwrap().respawn_penalty,
         dotaoss_proto::Ticks::ZERO
     );
 }
@@ -596,8 +600,7 @@ fn buyback_dead_disassemble_and_combine_preserve_pre_death_unsellability() {
     s_u.hero(h).order(unlock(0)).order(unlock(1));
     assert!(
         s_u.player(h)
-            .kit
-            .as_ref()
+            .kit()
             .unwrap()
             .items
             .iter()
@@ -620,7 +623,7 @@ fn buyback_for_sale_item_waits_until_respawn_at_fountain() {
             .fixed_respawn(2.s())
             .build();
     s.hero(h).sell(ItemId::BOOTS);
-    assert_eq!(s.view(h).item(ItemId::BOOTS).selling, Some(true));
+    assert_eq!(s.view(h).item(ItemId::BOOTS).selling(), Some(true));
     die(&mut s, h);
     let gold_dead = s.player(h).gold();
     s.advance(1.s());
@@ -651,7 +654,7 @@ fn magic_stick_vision_priority_mute_and_backpack_rules() {
     s.advance(7.s());
     s.hero(dire)
         .move_item(ItemSlot::of::<7>(), ItemSlot::of::<2>());
-    assert!(!s.view(dire).items[2].unwrap().mute_left.is_zero() && !s.can_see(dire, rad));
+    assert!(!s.view(dire).items[2].unwrap().mute_left().is_zero() && !s.can_see(dire, rad));
 
     s.hero(rad).cast(Ab::RAZE_NEAR).until_cast();
     assert_eq!(
@@ -700,8 +703,7 @@ fn courier_return_items_stashes_only_owners_items() {
     });
     assert!(
         s.player(ally0)
-            .stash
-            .as_ref()
+            .stash()
             .unwrap()
             .iter()
             .flatten()
@@ -817,46 +819,49 @@ fn net_worth_and_buyback_track_half_price_sales_ground_items_and_charges() {
     .with_replay_parity()
     .build();
     s.hero(r).buy(ItemId::BOOTS);
-    assert_eq!(s.player(r).current_net_worth, Some(1200));
+    assert_eq!(s.player(r).current_net_worth(), Some(1200));
     assert_eq!(
-        s.full_view().seat_player(r).unwrap().current_net_worth,
+        s.full_view().seat_player(r).unwrap().current_net_worth(),
         Some(1200)
     );
-    assert_eq!(s.view_of(d).seat_player(r).unwrap().current_net_worth, None);
+    assert_eq!(
+        s.view_of(d).seat_player(r).unwrap().current_net_worth(),
+        None
+    );
 
     s.start_game();
     s.advance(11.s());
-    let (g0, nw0) = (s.player(r).gold(), s.player(r).current_net_worth.unwrap());
+    let (g0, nw0) = (s.player(r).gold(), s.player(r).current_net_worth().unwrap());
     s.hero(r).sell(ItemId::BOOTS);
     let refund = price_of(ItemId::BOOTS) * rules::SELL_PCT / 100;
     // Passive income pays at most one gold in the tick the sale takes.
     assert!((0..=1).contains(&(s.player(r).gold() - g0 - refund)));
     // The only non-item change, including any passive income, is the observed gold delta.
     assert_eq!(
-        s.player(r).current_net_worth.unwrap(),
+        s.player(r).current_net_worth().unwrap(),
         nw0 - price_of(ItemId::BOOTS) + (s.player(r).gold() - g0)
     );
 
     // Owned ground item preserves owner's NW.
     s.hero(r).buy(ItemId::BOOTS);
-    let nw_drop = s.player(r).current_net_worth.unwrap();
+    let nw_drop = s.player(r).current_net_worth().unwrap();
     let drop_pos = offset(s.view(r).pos, 50, 0);
     s.hero(r).drop_item(ItemId::BOOTS, drop_pos);
     s.wait_until(1.s(), "Boots dropped", |s| {
         !s.view(r).has_item(ItemId::BOOTS)
     });
-    let nw_after = s.player(r).current_net_worth.unwrap();
+    let nw_after = s.player(r).current_net_worth().unwrap();
     assert!((nw_drop..=nw_drop + 2).contains(&nw_after));
 
     // Consuming Iron Branch + 1 Tango charge reduces NW while keeping remaining charges.
     s.hero(r).buy(ItemId::TANGO).buy(ItemId::IRON_BRANCH);
-    let nw_t = s.player(r).current_net_worth.unwrap();
+    let nw_t = s.player(r).current_net_worth().unwrap();
     let tree_spot = offset(s.view(r).pos, 120, 0);
     s.hero(r)
         .use_item_on(ItemId::IRON_BRANCH, tree_spot)
         .until_cast();
     s.hero(r).use_item_on(ItemId::TANGO, tree_spot).until_cast();
-    let nw_charge = s.player(r).current_net_worth.unwrap();
+    let nw_charge = s.player(r).current_net_worth().unwrap();
     assert!(
         nw_charge < nw_t
             && nw_charge >= nw_t - price_of(ItemId::IRON_BRANCH) - price_of(ItemId::TANGO)
@@ -873,7 +878,7 @@ fn net_worth_and_buyback_track_half_price_sales_ground_items_and_charges() {
 
     // Death + Buyback conserves gold.
     s.hero(r).add_gold(2000);
-    let (nw_pre, g_pre) = (s.player(r).current_net_worth.unwrap(), s.player(r).gold());
+    let (nw_pre, g_pre) = (s.player(r).current_net_worth().unwrap(), s.player(r).gold());
     s.hero(r).suicide();
     let loss = nw_pre / rules::DEATH_GOLD_LOSS_SHARE;
     // Passive income pays at most one gold in the tick the death takes.
@@ -898,13 +903,13 @@ fn clockwerk_eaten_chainmail_preserves_net_worth() {
         ],
     )
     .build();
-    let nw0 = s.player(cw).current_net_worth.unwrap();
+    let nw0 = s.player(cw).current_net_worth().unwrap();
     s.hero(cw)
         .buy(ItemId::CHAINMAIL)
         .use_item_on(ItemId::CHAINMAIL, cw)
         .until_cast();
     assert!(!s.view(cw).has_item(ItemId::CHAINMAIL));
-    assert_eq!(s.player(cw).current_net_worth, Some(nw0));
+    assert_eq!(s.player(cw).current_net_worth(), Some(nw0));
 }
 
 #[test]
@@ -929,13 +934,13 @@ fn enemy_carrying_dropped_divine_rapier_gains_rapier_net_worth_and_buyback_cost(
     s.hero(rad)
         .drop_item(ItemId::GEM_OF_TRUE_SIGHT, offset(ARENA_WEST, 60, 0));
     let gem_id = s.wait_for_loot(dire, ItemId::GEM_OF_TRUE_SIGHT, 2.s());
-    let dire_nw_before_gem = s.player(dire).current_net_worth.unwrap();
+    let dire_nw_before_gem = s.player(dire).current_net_worth().unwrap();
     let dire_g_before_gem = s.player(dire).gold();
     s.hero(dire).take(gem_id);
     s.wait_for_item(dire, ItemId::GEM_OF_TRUE_SIGHT, 2.s());
     let gem_passive = s.player(dire).gold() - dire_g_before_gem;
     assert_eq!(
-        s.player(dire).current_net_worth.unwrap(),
+        s.player(dire).current_net_worth().unwrap(),
         dire_nw_before_gem + gem_passive
     );
 
@@ -944,12 +949,15 @@ fn enemy_carrying_dropped_divine_rapier_gains_rapier_net_worth_and_buyback_cost(
     s.hero(dire)
         .hit(rad, 50_000, dotaoss_proto::DamageKind::Pure);
     let rapier_id = s.wait_for_loot(dire, ItemId::RAPIER, 2.s());
-    let dire_nw0 = s.player(dire).current_net_worth.unwrap();
+    let dire_nw0 = s.player(dire).current_net_worth().unwrap();
     let dire_g0 = s.player(dire).gold();
     s.hero(dire).take(rapier_id);
     s.wait_for_item(dire, ItemId::RAPIER, 2.s());
     let passive_delta = s.player(dire).gold() - dire_g0;
     let want_nw = dire_nw0 + passive_delta + price_of(ItemId::RAPIER);
-    assert_eq!(s.player(dire).current_net_worth.unwrap(), want_nw);
-    assert_eq!(s.player(dire).buyback.unwrap().cost, buyback_cost(want_nw));
+    assert_eq!(s.player(dire).current_net_worth().unwrap(), want_nw);
+    assert_eq!(
+        s.player(dire).buyback().unwrap().cost,
+        buyback_cost(want_nw)
+    );
 }

@@ -53,7 +53,7 @@ fn arcane_orb_tells_the_mana_its_next_cast_takes() {
     s.hero(od).set_vitals(None, Some(500));
     s.advance(33.ms());
     s.observe(lina).alive.assert_true();
-    assert_eq!(s.view(od).ability(Ab::ARCANE_ORB).mana_cost, Some(100));
+    assert_eq!(s.view(od).ability(Ab::ARCANE_ORB).mana_cost(), Some(100));
 }
 
 #[test]

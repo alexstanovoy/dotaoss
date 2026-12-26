@@ -27,7 +27,10 @@ fn desolator_shop_cost_combine_lock_and_disassemble_grace() {
     s.hero(hero).set_combine_lock("item_blight_stone", false);
     s.wait_for_item(hero, "item_desolator", 1.s());
     assert_eq!(
-        s.view(hero).try_item("item_desolator").unwrap().sell_price,
+        s.view(hero)
+            .try_item("item_desolator")
+            .unwrap()
+            .sell_price(),
         Some(3500)
     );
 
@@ -61,7 +64,10 @@ fn desolator_shop_cost_combine_lock_and_disassemble_grace() {
             .is_accepted()
     );
     assert_eq!(
-        s.view(hero).try_item("item_desolator").unwrap().sell_price,
+        s.view(hero)
+            .try_item("item_desolator")
+            .unwrap()
+            .sell_price(),
         Some(1750)
     );
 

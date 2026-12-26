@@ -215,10 +215,10 @@ fn water_bubble_large_told_reach_includes_an_aether_lens() {
     s.wait_until(1.s(), "Doom acquires Water Bubble (Large)", |s| {
         s.view(doom).try_ability(bubble).is_some()
     });
-    assert_eq!(s.view(doom).ability(bubble).range, Some(550));
+    assert_eq!(s.view(doom).ability(bubble).range(), Some(550));
     s.hero(doom).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(doom).ability(bubble).range, Some(750));
+    assert_eq!(s.view(doom).ability(bubble).range(), Some(750));
 }
 
 /// Stock tooltip for `modifier_black_drake_magic_amplification` prints incoming spell damage

@@ -171,7 +171,7 @@ fn player_death_cost_and_death_time_match_economy_rules() {
     assert_eq!(dotaoss_core::player_death_cost(rad), Some(200));
     assert_eq!(dotaoss_core::player_death_cost(dire), Some(40));
     assert_eq!(
-        rad.death_time,
+        rad.death_time(),
         Some(dotaoss_proto::Ticks::new(dotaoss_core::respawn_wait(
             12,
             25 * 30,
@@ -179,7 +179,7 @@ fn player_death_cost_and_death_time_match_economy_rules() {
         )))
     );
     assert_eq!(
-        dire.death_time,
+        dire.death_time(),
         Some(dotaoss_proto::Ticks::new(dotaoss_core::respawn_wait(
             6, 0, false
         )))
@@ -244,8 +244,8 @@ fn unit_deny_eligibility_matches_creep_tower_and_hero_debuff_rules() {
             .iter()
             .find(|u| u.id.index() == idx)
             .expect("unit present")
-            .deny
-            .clone()
+            .deny()
+            .cloned()
     };
 
     assert_eq!(deny_of(20), Some(DenyEligibility::AnyAlly));
@@ -275,8 +275,8 @@ fn a_scepter_that_an_alchemist_gave_is_a_blessing_of_its_hero() {
         let replay = convert_and_validate(m.build());
         let seat = replay.snapshots[0].player(SlotId::of::<0>());
         let seat = seat.expect("Radiant seat");
-        let upgrades = seat.upgrades.expect("the full view tells them");
-        (seat.scepter_active, upgrades.scepter_blessing)
+        let upgrades = seat.upgrades().expect("the full view tells them");
+        (seat.scepter_active(), upgrades.scepter_blessing)
     };
     assert_eq!(blessing_of("modifier_item_kaya"), (Some(false), false));
     assert_eq!(
@@ -438,28 +438,28 @@ fn item_sell_price_and_alternate_action_match_shop_rules() {
         .expect("Clockwerk");
 
     let item0 = hero.items[0].as_ref().expect("Blink");
-    assert_eq!(item0.sell_price, Some(2250));
+    assert_eq!(item0.sell_price(), Some(2250));
     assert_eq!(
         dotaoss_core::item_view_alternate_action(item0),
         Some(AlternateAction::Fountain)
     );
 
     let item1 = hero.items[1].as_ref().expect("Force Staff");
-    assert_eq!(item1.sell_price, Some(1100));
+    assert_eq!(item1.sell_price(), Some(1100));
     assert_eq!(
         dotaoss_core::item_view_alternate_action(item1),
         Some(AlternateAction::SelfUnit)
     );
 
     let item2 = hero.items[2].as_ref().expect("Chainmail");
-    assert_eq!(item2.sell_price, Some(275));
+    assert_eq!(item2.sell_price(), Some(275));
     assert_eq!(
         dotaoss_core::item_view_alternate_action(item2),
         Some(AlternateAction::SelfUnit)
     );
 
     let tp_view = hero.town_portal.as_ref().expect("TP scroll");
-    assert_eq!(tp_view.sell_price, None);
+    assert_eq!(tp_view.sell_price(), None);
     assert_eq!(
         dotaoss_core::item_view_alternate_action(tp_view),
         Some(AlternateAction::Fountain)
@@ -484,7 +484,7 @@ fn a_stack_of_scrolls_sells_once_no_charge_of_it_is_free() {
         let replay = convert_and_validate(m.build());
         let mut units = replay.snapshots[0].units.iter();
         let hero = units.find(|unit| unit.id.index() == 10).expect("Clockwerk");
-        hero.town_portal.as_ref().expect("a scroll").sell_price
+        hero.town_portal.as_ref().expect("a scroll").sell_price()
     };
     assert_eq!(price(3, 0), Some(150));
     assert_eq!(price(3, 1), None);
@@ -529,15 +529,15 @@ fn ability_enabled_and_alternate_action_reflect_activation_and_targeting() {
             .expect("ability present")
     };
 
-    assert_eq!(find_ab(am, AbilityId::MANA_BREAK).enabled, Some(false));
+    assert_eq!(find_ab(am, AbilityId::MANA_BREAK).enabled(), Some(false));
     let am_blink = find_ab(am, AbilityId::ANTIMAGE_BLINK);
-    assert_eq!(am_blink.enabled, Some(true));
+    assert_eq!(am_blink.enabled(), Some(true));
     assert_eq!(
         dotaoss_core::unit_ability_alternate_action(view, am, &am_blink),
         Some(AlternateAction::Fountain)
     );
-    assert_eq!(find_ab(jugg, AbilityId::BLADE_FURY).enabled, Some(false));
-    assert_eq!(find_ab(jugg, AbilityId::OMNISLASH).enabled, Some(false));
+    assert_eq!(find_ab(jugg, AbilityId::BLADE_FURY).enabled(), Some(false));
+    assert_eq!(find_ab(jugg, AbilityId::OMNISLASH).enabled(), Some(false));
 }
 
 #[test]
@@ -569,9 +569,9 @@ fn unit_action_phase_active_item_and_activity_reflect_combat_and_movement() {
         .expect("Lina");
     let am = view.units.iter().find(|u| u.id.index() == 11).expect("AM");
 
-    assert_eq!(lina.active_item, Some(ItemSlot::of::<15>()));
+    assert_eq!(lina.active_item(), Some(ItemSlot::of::<15>()));
     assert_eq!(
-        lina.action_phase.map(|p| p.phase),
+        lina.action_phase().map(|p| p.phase),
         Some(UnitActionPhase::Channel)
     );
     #[cfg(feature = "viewer")]
@@ -583,7 +583,7 @@ fn unit_action_phase_active_item_and_activity_reflect_combat_and_movement() {
     assert_eq!(lina.activity, ActivityView::default());
 
     assert_eq!(
-        am.action_phase.map(|p| p.phase),
+        am.action_phase().map(|p| p.phase),
         Some(UnitActionPhase::AttackWindup)
     );
     #[cfg(feature = "viewer")]
@@ -801,7 +801,7 @@ fn a_used_item_sells_for_the_charges_it_has_left() {
         .items
         .iter()
         .flatten()
-        .map(|item| item.sell_price)
+        .map(|item| item.sell_price())
         .collect();
     assert_eq!(told, sold.map(|(.., price)| Some(price)));
 }
@@ -1353,7 +1353,7 @@ fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
                     }
                 }
                 for player in &mut full.view.players {
-                    if let Some(kit) = player.kit.as_mut()
+                    if let Some(kit) = player.kit_mut().as_mut()
                         && kit.recap.take().is_some()
                     {
                         viewer_recaps += 1;

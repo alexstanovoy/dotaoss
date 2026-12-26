@@ -657,7 +657,7 @@ mod viewer_trackers {
                 if player.respawn_left.is_zero() {
                     ledger.frozen_recap = None;
                 }
-                if let Some(kit) = &mut player.kit {
+                if let Some(kit) = player.kit_mut() {
                     kit.recap = (!kit.reincarnating)
                         .then(|| ledger.frozen_recap.clone())
                         .flatten();
@@ -1316,7 +1316,7 @@ fn hook_range(owner: &UnitView) -> i32 {
         .abilities
         .iter()
         .find(|ability| ability.id == AbilityId::MEAT_HOOK)
-        .and_then(|ability| ability.range)
+        .and_then(|ability| ability.range())
         .filter(|&range| range > 0)
         .map_or(rules::HOOK_RANGE, i32::from)
 }

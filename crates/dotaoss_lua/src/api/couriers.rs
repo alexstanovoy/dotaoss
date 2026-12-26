@@ -290,7 +290,7 @@ fn resolve_courier_order(
                 entry.id == ability
                     && (ability != AbilityId::BURST
                         || (entry.level.is_some_and(|level| level > 0)
-                            && entry.cooldown_left.is_zero()))
+                            && entry.cooldown_left().is_zero()))
             })?;
             Some(Order::Cast {
                 slot: u8::try_from(slot).ok().and_then(AbilitySlot::new)?,

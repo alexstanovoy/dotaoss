@@ -12,7 +12,7 @@ fn wolf_bar(lycan: Seat) -> Vec<&'static str> {
     s.advance(300.ms());
     let wolf = s.summoned(lycan, Ab::SUMMON_WOLVES, WOLF_KEYS[3], 0);
     let wolf = s.unit_view(wolf);
-    let shown = wolf.abilities.iter().filter(|a| a.visible);
+    let shown = wolf.abilities.iter().filter(|a| a.visible());
     shown.map(|a| a.id.key().unwrap_or_default()).collect()
 }
 

@@ -112,7 +112,7 @@ impl TestServer {
         timeout: Duration,
     ) {
         self.wait_item_state(seat, item, timeout, "item unmuted", |v, id| {
-            v.is_some_and(|u| u.try_item(id).is_some_and(|i| i.mute_left.is_zero()))
+            v.is_some_and(|u| u.try_item(id).is_some_and(|i| i.mute_left().is_zero()))
         });
     }
 
@@ -150,7 +150,7 @@ impl TestServer {
         let cur_unrel = self
             .player(seat)
             .gold()
-            .saturating_sub(self.player(seat).reliable_gold.unwrap_or(0));
+            .saturating_sub(self.player(seat).as_view().reliable_gold().unwrap_or(0));
         let delta = amount.saturating_sub(cur_unrel);
         if delta != 0 {
             self.hero(seat).cheat(Cheat::Gold {
@@ -163,7 +163,7 @@ impl TestServer {
     /// [`Cheat::ReliableGold`], preserving unreliable gold and elapsed clock.
     #[track_caller]
     pub fn grant_reliable_gold(&mut self, seat: SeatHandle, min_reliable: i32) {
-        let cur = self.player(seat).reliable_gold.unwrap_or(0);
+        let cur = self.player(seat).as_view().reliable_gold().unwrap_or(0);
         let delta = min_reliable.saturating_sub(cur);
         if delta > 0 {
             self.hero(seat).cheat(Cheat::ReliableGold {

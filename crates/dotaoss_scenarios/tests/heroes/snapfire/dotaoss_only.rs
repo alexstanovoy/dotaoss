@@ -82,17 +82,23 @@ fn scatterblast_and_cookie_tell_their_cast_range() {
     .build();
     // Control: bare Firesnap Cookie tells 650.
     assert_eq!(
-        s.view(snapfire).ability(Ab::FIRESNAP_COOKIE).range,
+        s.view(snapfire).ability(Ab::FIRESNAP_COOKIE).range(),
         Some(650)
     );
-    assert_eq!(s.view(snapfire).ability(Ab::SCATTERBLAST).range, Some(800));
+    assert_eq!(
+        s.view(snapfire).ability(Ab::SCATTERBLAST).range(),
+        Some(800)
+    );
     s.hero(snapfire).item("item_aether_lens");
     s.advance(100.ms());
     assert_eq!(
-        s.view(snapfire).ability(Ab::FIRESNAP_COOKIE).range,
+        s.view(snapfire).ability(Ab::FIRESNAP_COOKIE).range(),
         Some(850)
     );
-    assert_eq!(s.view(snapfire).ability(Ab::SCATTERBLAST).range, Some(1000));
+    assert_eq!(
+        s.view(snapfire).ability(Ab::SCATTERBLAST).range(),
+        Some(1000)
+    );
 }
 
 #[test]

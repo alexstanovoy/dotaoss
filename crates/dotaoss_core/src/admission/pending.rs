@@ -321,7 +321,8 @@ impl PendingOrders {
                     )
                 })
                 .count();
-            if body.queue.len().saturating_add(pending_queued) >= crate::rules::MAX_QUEUED_ORDERS {
+            if body.queue().len().saturating_add(pending_queued) >= crate::rules::MAX_QUEUED_ORDERS
+            {
                 return Verdict::Unknown(UnknownReason::QueueState);
             }
         }

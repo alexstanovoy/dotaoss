@@ -22,7 +22,10 @@ fn wind_lace_shop_cost_refund_and_combine() {
     // Within 10s: full 225g refund.
     s.advance(4.s());
     assert_eq!(
-        s.view(lion).try_item("item_wind_lace").unwrap().sell_price,
+        s.view(lion)
+            .try_item("item_wind_lace")
+            .unwrap()
+            .sell_price(),
         Some(225)
     );
     let g_pre = s.player(lion).gold();
@@ -33,7 +36,10 @@ fn wind_lace_shop_cost_refund_and_combine() {
     s.hero(lion).buy("item_wind_lace");
     s.advance(11.s());
     assert_eq!(
-        s.view(lion).try_item("item_wind_lace").unwrap().sell_price,
+        s.view(lion)
+            .try_item("item_wind_lace")
+            .unwrap()
+            .sell_price(),
         Some(112)
     );
     let g_pre = s.player(lion).gold();

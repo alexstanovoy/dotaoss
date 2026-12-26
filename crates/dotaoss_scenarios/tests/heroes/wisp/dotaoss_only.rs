@@ -10,7 +10,7 @@ fn tether_told_reach_includes_an_aether_lens() {
     // Live Dota 7029: Tether GetEffectiveCastRange is 1600 bare and 1800 with Aether Lens.
     let (mut s, [io]) =
         TestServer::arena([Seat::rad(HeroId::WISP).level(7).learn(Ab::WISP_TETHER, 4)]).build();
-    let reach = |s: &TestServer| s.view(io).ability(Ab::WISP_TETHER).range;
+    let reach = |s: &TestServer| s.view(io).ability(Ab::WISP_TETHER).range();
     // Control: bare reach is 1600.
     assert_eq!(reach(&s), Some(1600));
     s.hero(io).item("item_aether_lens");

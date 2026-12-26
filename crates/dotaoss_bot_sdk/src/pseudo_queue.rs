@@ -222,7 +222,7 @@ impl PseudoQueue {
         if halt {
             record.taken = None;
             record.owed = OwedOrders::default();
-        } else if body.cast.is_some() {
+        } else if body.cast().is_some() {
             record.owed.wait(owed);
         } else {
             if !has_status(body, StatusFlags::CHANNELLING)
@@ -280,7 +280,7 @@ impl PseudoQueue {
         };
         let record = self.record_mut(selector);
         record.follow(body.id);
-        let began = match (record.cast, body.cast) {
+        let began = match (record.cast, body.cast()) {
             (was, None) => {
                 record.owed.in_hand = None;
                 let taken_up =
@@ -296,7 +296,7 @@ impl PseudoQueue {
         if let Some(cast) = began {
             record.begin(cast);
         }
-        record.cast = body.cast;
+        record.cast = body.cast();
     }
 
     fn record_mut(&mut self, selector: Option<EntityId>) -> &mut BodyRecord {
@@ -611,10 +611,10 @@ pub(crate) mod tests {
             charges: 0,
             charge_restore_left: Ticks::ZERO,
         });
-        unit.cast = Some(CastView {
+        unit.set_cast(Some(CastView {
             ability: Some(AbilityId::MEAT_HOOK),
             goes_off_in: Ticks::new(10),
-        });
+        }));
         let cast = IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot::of::<0>(),
             target: Target::Pos(unit.pos),

@@ -18,7 +18,7 @@ fn paid<const N: usize>(bought: u64, sold: [f64; N]) -> [Option<i32>; N] {
     sold.map(|at| {
         s.advance((at - now).s());
         now = at;
-        s.view(axe).item("item_blades_of_attack").sell_price
+        s.view(axe).item("item_blades_of_attack").sell_price()
     })
 }
 

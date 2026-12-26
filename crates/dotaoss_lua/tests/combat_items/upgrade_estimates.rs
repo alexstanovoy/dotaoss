@@ -46,17 +46,17 @@ fn estimate(shard: bool) -> i32 {
         let mut held = unit.abilities[0];
         held.id = ability;
         held.level = Some(1);
-        held.cooldown_left = dotaoss_proto::Ticks::ZERO;
+        held.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
         unit.abilities = vec![held];
         let player = view
             .players
             .iter_mut()
             .find(|p| p.slot == SlotId::of::<0>())
             .expect("seat");
-        player.upgrades = Some(HeroUpgrades {
+        player.set_upgrades(Some(HeroUpgrades {
             shard,
-            ..player.upgrades.unwrap_or_default()
-        });
+            ..player.upgrades().unwrap_or_default()
+        }));
     });
     let mut lua = support::seat_team(
         Team::Radiant,

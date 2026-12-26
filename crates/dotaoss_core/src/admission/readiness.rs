@@ -40,8 +40,8 @@ impl OwnerUpgrades {
             return Self::default();
         };
         Self {
-            scepter_active: player.scepter_active,
-            upgrades: player.upgrades,
+            scepter_active: player.scepter_active(),
+            upgrades: player.upgrades(),
             talents: talents
                 .iter()
                 .find(|talent| talent.slot == owner)
@@ -217,16 +217,16 @@ pub fn neutral_as_item(eq: NeutralEquipmentView, owner: SlotId) -> Option<ItemVi
         // When the equipped Gris-Gris is used its only charge removes the artifact.
         // The accumulated gold is a modifier counter, never an item charge.
         charges: (eq.artifact == ItemId::GRISGRIS).then_some(1),
-        cooldown_left: eq.cooldown_left,
+        cooldown_left: eq.cooldown_left(),
         mute_left: Ticks::ZERO,
         mode: None,
-        mana_cost: eq.mana_cost.unwrap_or(def.mana_cost),
+        mana_cost: eq.mana_cost().unwrap_or(def.mana_cost),
         range: def.cast_range,
         aim: def.aim,
         owner,
-        selling: eq.mana_cost.map(|_| false),
+        selling: eq.mana_cost().map(|_| false),
         dispenser: None,
-        locked: eq.mana_cost.map(|_| false),
+        locked: eq.mana_cost().map(|_| false),
         disassembly: None,
         rune: None,
         expires_in: None,
@@ -357,7 +357,7 @@ pub(super) fn active_items(unit: &UnitView) -> impl Iterator<Item = &ItemView> {
         .iter()
         .take(crate::rules::INVENTORY_SLOTS)
         .flatten()
-        .filter(|item| item.mute_left == Ticks::ZERO)
+        .filter(|item| item.mute_left() == Ticks::ZERO)
 }
 
 /// Whether `unit` carries an active Aghanim's Scepter in its inventory.
@@ -490,7 +490,7 @@ pub(super) fn ability_blocked_and_mana(
         CastConditions {
             illusion: illusion(unit) && !has_effect(unit, EffectId::VENGEANCE_HYBRID),
             level: ability.level.unwrap_or(0),
-            cooldown: ability.cooldown_left.count(),
+            cooldown: ability.cooldown_left().count(),
             feared: (control.feared && !disable_exempt) || (control.taunted && !oo_in_duel),
             hexed: control.hexed,
             rooted: control.rooted || control.leashed,
@@ -516,7 +516,7 @@ pub(super) fn ability_blocked_and_mana(
         blocked = blocked.and(Verdict::Unknown(UnknownReason::HiddenState));
     }
     let mana = ability
-        .mana_cost
+        .mana_cost()
         .map_or(Verdict::Unknown(UnknownReason::HiddenState), |cost| {
             mana_affordability(mana_for_costs(unit), cost)
         });
@@ -556,7 +556,7 @@ pub(super) fn item_stages(
         Err(reason) => return (Verdict::Illegal(reason), Verdict::Legal, Verdict::Legal),
     };
     // The projected aim is the effective one: an upgrade can make a passive entry usable.
-    if let Err(reason) = crate::item_usability(item.aim, item.mute_left.count(), illusion(unit)) {
+    if let Err(reason) = crate::item_usability(item.aim, item.mute_left().count(), illusion(unit)) {
         return (Verdict::Illegal(reason), Verdict::Legal, Verdict::Legal);
     }
     let needs_charge = def.charges > 0 || def.cast_charges > 0;
@@ -568,7 +568,7 @@ pub(super) fn item_stages(
         );
     }
     let pre = if let Err(reason) = crate::item_readiness(
-        item.cooldown_left > Ticks::ZERO,
+        item.cooldown_left() > Ticks::ZERO,
         gives,
         item.charges.is_some(),
         item.charges.unwrap_or(0),
@@ -581,7 +581,7 @@ pub(super) fn item_stages(
     let mana = if gives {
         Verdict::Legal
     } else {
-        mana_affordability(mana_for_costs(unit), item.mana_cost)
+        mana_affordability(mana_for_costs(unit), item.mana_cost())
     };
     let control = refusing_control(unit);
     let ctrl = if !control.allows(Act::Item)
@@ -657,11 +657,11 @@ pub fn mana_deficit(unit: &UnitView) -> Verdict {
 /// Resource-only readiness for a slot hint or a projected mana budget. Caster state and
 /// targets need the full readiness/order APIs. Unknown mana is deliberately retained.
 pub fn ability_resources(ability: &AbilityView, mana: i32) -> Verdict {
-    let (Some(level), Some(cost)) = (ability.level, ability.mana_cost) else {
+    let (Some(level), Some(cost)) = (ability.level, ability.mana_cost()) else {
         return Verdict::Unknown(UnknownReason::HiddenState);
     };
     if let Some(reason) =
-        crate::ability_resource_refusal(ability.passive, level, ability.cooldown_left.count())
+        crate::ability_resource_refusal(ability.passive, level, ability.cooldown_left().count())
     {
         return Verdict::Illegal(reason);
     }
@@ -672,7 +672,7 @@ pub fn ability_resources(ability: &AbilityView, mana: i32) -> Verdict {
 /// about caster control, inventory copies or the recipient's mana deficit.
 pub fn item_resources(item: &ItemView, slot: ItemSlot, mana: i32) -> Verdict {
     match item_in_usable_slot(item, slot)
-        .and_then(|_| crate::item_usability(item.aim, item.mute_left.count(), false))
+        .and_then(|_| crate::item_usability(item.aim, item.mute_left().count(), false))
     {
         Ok(_) => item_resource_check(item, mana, false),
         Err(reason) => Verdict::Illegal(reason),
@@ -698,7 +698,7 @@ fn self_petrified_smash(unit: &UnitView, ability: &AbilityView) -> bool {
 
 fn item_resource_check(item: &ItemView, mana: i32, gives: bool) -> Verdict {
     if let Err(reason) = crate::item_readiness(
-        item.cooldown_left > Ticks::ZERO,
+        item.cooldown_left() > Ticks::ZERO,
         gives,
         item.charges.is_some(),
         item.charges.unwrap_or(0),
@@ -709,6 +709,6 @@ fn item_resource_check(item: &ItemView, mana: i32, gives: bool) -> Verdict {
     if gives {
         Verdict::Legal
     } else {
-        mana_affordability(mana, item.mana_cost)
+        mana_affordability(mana, item.mana_cost())
     }
 }

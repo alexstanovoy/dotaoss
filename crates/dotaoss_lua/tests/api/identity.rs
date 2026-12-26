@@ -63,7 +63,7 @@ fn cached_ability_and_item_handles_read_the_owned_kit_after_death_and_track_expi
         .expect("player");
     player.respawn_left = dotaoss_proto::Ticks::new(600);
     player.level = 7;
-    player.kit = Some(Kit {
+    player.set_kit(Some(Kit {
         abilities: hero.abilities,
         items: hero.items,
         town_portal: hero.town_portal,
@@ -73,7 +73,7 @@ fn cached_ability_and_item_handles_read_the_owned_kit_after_death_and_track_expi
         max_hp: 0,
         max_mana: 0,
         recap: None,
-    });
+    }));
     support::ingest_tick(&mut sessions[0], view, Vec::new());
     let turn = lua.think(&sessions[0]).expect("dead think");
     support::assert_ran_clean(&turn);
@@ -174,7 +174,7 @@ fn respawn_time_converts_six_hundred_protocol_ticks_to_twenty_seconds() {
             .find(|player| player.slot == SlotId::of::<0>())
             .expect("player");
         player.respawn_left = dotaoss_proto::Ticks::new(600);
-        player.kit = Some(Kit {
+        player.set_kit(Some(Kit {
             abilities: hero.abilities,
             items: hero.items,
             town_portal: hero.town_portal,
@@ -184,7 +184,7 @@ fn respawn_time_converts_six_hundred_protocol_ticks_to_twenty_seconds() {
             max_hp: 0,
             max_mana: 0,
             recap: None,
-        });
+        }));
     });
     let mut lua = team(&[0]);
     lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"respawn",b"function Think() assert(not GetBot():IsAlive()) assert(GetBot():GetRespawnTime()==20) end").expect("script");
@@ -215,7 +215,7 @@ fn bot_state_survives_the_dead_heros_unit_track_expiring() {
         .find(|player| player.slot == SlotId::of::<0>())
         .expect("player");
     player.respawn_left = dotaoss_proto::Ticks::new(600);
-    player.kit = Some(Kit {
+    player.set_kit(Some(Kit {
         abilities: hero.abilities,
         items: hero.items,
         town_portal: hero.town_portal,
@@ -225,7 +225,7 @@ fn bot_state_survives_the_dead_heros_unit_track_expiring() {
         max_hp: 0,
         max_mana: 0,
         recap: None,
-    });
+    }));
     support::ingest_tick(&mut sessions[0], view, Vec::new());
     assert!(
         !sessions[0]

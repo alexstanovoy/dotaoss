@@ -44,7 +44,7 @@ fn techies_mines_ignore_remote_true_sight_and_become_visible_at_proximity() {
     s.hero(hero).cast_on(Ab::PROXIMITY_MINES, at).until_cast();
     s.advance(1.2.s());
     let mine = s.wait_summons(hero, Ab::PROXIMITY_MINES, 1)[0];
-    assert_eq!(s.unit_view(mine).vision_radius, Some(Fixed::from_int(64)));
+    assert_eq!(s.unit_view(mine).vision_radius(), Some(Fixed::from_int(64)));
 
     // Remote Gem True Sight (650u away, outside mine reveal radius) does NOT show the mine.
     let foe_sees_mine = |s: &TestServer| {

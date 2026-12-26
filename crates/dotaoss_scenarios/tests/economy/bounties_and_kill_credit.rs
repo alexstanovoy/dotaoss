@@ -131,9 +131,9 @@ fn creep_bounty_ranges_upgrades_privacy_and_public_hero_kill_gold() {
         assert!(!creeps.is_empty());
         for c in creeps {
             let (kind, cid) = (s.unit_view(c).kind, s.unit_view(c).id);
-            let (g0, xp0, mark) = (s.player(rad).gold(), s.player(rad).xp, s.checkpoint());
+            let (g0, xp0, mark) = (s.player(rad).gold(), s.player(rad).xp(), s.checkpoint());
             s.hero(rad).destroy(c);
-            let (dg, dxp) = (s.player(rad).gold() - g0, s.player(rad).xp - xp0);
+            let (dg, dxp) = (s.player(rad).gold() - g0, s.player(rad).xp() - xp0);
             // A creep's bounty is drawn from its `BountyGoldMin..=BountyGoldMax`: 34..=39 melee,
             // 43..=52 ranged (7.42a `npc_units.txt`).
             if kind == Uk::CreepMelee {
@@ -157,9 +157,9 @@ fn creep_bounty_ranges_upgrades_privacy_and_public_hero_kill_gold() {
     s.set_game_time(15 * 60 + 5);
     for c in s.spawn_wave_creeps_at(rad, true, arena_east(120)) {
         let kind = s.unit_view(c).kind;
-        let (g0, xp0) = (s.player(rad).gold(), s.player(rad).xp);
+        let (g0, xp0) = (s.player(rad).gold(), s.player(rad).xp());
         s.hero(rad).destroy(c);
-        let (dg, dxp) = (s.player(rad).gold() - g0, s.player(rad).xp - xp0);
+        let (dg, dxp) = (s.player(rad).gold() - g0, s.player(rad).xp() - xp0);
         // Two upgrades by 15:05, one every 15 waves (7:30): melee +1 gold to both ends a step,
         // ranged +3 gold and +8 experience.
         if kind == Uk::CreepMelee {
@@ -224,7 +224,7 @@ fn flagbearer_bonus_radius_xp_and_enemy_privacy() {
     s.hero(dire).at(offset(flag_pos, 100, 0));
 
     let g_before = [killer, near_ally, far_ally, dire].map(|h| s.player(h).gold());
-    let (xp_killer0, mark) = (s.player(killer).xp, s.checkpoint());
+    let (xp_killer0, mark) = (s.player(killer).xp(), s.checkpoint());
     s.hero(killer).destroy(flag);
     let dg: Vec<i32> = [killer, near_ally, far_ally, dire]
         .into_iter()
@@ -251,7 +251,7 @@ fn flagbearer_bonus_radius_xp_and_enemy_privacy() {
     // 10 gold plus 100% of the flagbearer's own bounty, drawn from the melee 34..=39.
     assert!((44..=49).contains(&bonus_amt), "bonus={bonus_amt}");
     assert!(dg[0] >= kill_aw.amount + bonus_amt && dg[1] >= bonus_amt && dg[2] <= 1 && dg[3] <= 1);
-    assert_eq!(s.player(killer).xp, xp_killer0, "2000u killer gets 0 XP");
+    assert_eq!(s.player(killer).xp(), xp_killer0, "2000u killer gets 0 XP");
     assert!(matches!(
         any_died_event(&s, dire, mark),
         EventKind::Died {
@@ -290,7 +290,7 @@ fn flagbearer_deny_pays_zero_gold_and_half_xp() {
     let (flag, f_pos, f_id) = spawn_flagbearer(&mut s, dire_den);
     s.hero(rad_obs).at(offset(f_pos, 200, 0));
     s.hero(dire_den).at(offset(f_pos, 80, 0));
-    let (xp0, mark) = (s.player(rad_obs).xp, s.checkpoint());
+    let (xp0, mark) = (s.player(rad_obs).xp(), s.checkpoint());
     s.hero(dire_den).destroy(flag);
     let EventKind::Died {
         bounty,
@@ -303,7 +303,7 @@ fn flagbearer_deny_pays_zero_gold_and_half_xp() {
     };
     assert!(denied && bounty == Some(0) && awards.as_deref().is_none_or(Vec::is_empty));
     assert_eq!(
-        s.player(rad_obs).xp - xp0,
+        s.player(rad_obs).xp() - xp0,
         rules::FLAGBEARER_XP * rules::DENIED_XP_PCT / 100
     );
 }
@@ -348,7 +348,10 @@ fn hero_first_blood_assist_tower_roshan_and_courier_pay_only_unreliable_gold() {
     .build();
 
     assert_eq!(
-        (s.player(killer).reliable_gold, s.player(ally).reliable_gold),
+        (
+            s.player(killer).as_view().reliable_gold(),
+            s.player(ally).as_view().reliable_gold()
+        ),
         (Some(0), Some(0))
     );
 
@@ -359,7 +362,8 @@ fn hero_first_blood_assist_tower_roshan_and_courier_pay_only_unreliable_gold() {
     assert_eq!(s.player(ally).assists, 1);
     for (h, old_u) in [killer, ally].into_iter().zip(u0) {
         assert!(
-            s.player(h).reliable_gold == Some(0) && s.player(h).unreliable_gold().unwrap() > old_u
+            s.player(h).as_view().reliable_gold() == Some(0)
+                && s.player(h).unreliable_gold().unwrap() > old_u
         );
     }
 
@@ -384,7 +388,7 @@ fn hero_first_blood_assist_tower_roshan_and_courier_pay_only_unreliable_gold() {
         s.hero(killer).destroy(target);
         for (h, old_u) in [killer, ally].into_iter().zip(u_before) {
             assert_eq!(
-                s.player(h).reliable_gold,
+                s.player(h).as_view().reliable_gold(),
                 Some(0),
                 "{label} pays 0 reliable"
             );
@@ -695,7 +699,7 @@ fn kill_credit_neutral_finish_grants_no_gold_xp_or_tp_with_min_respawn() {
     s.hero(v).at(offset(neut_pos, 70, 0)).set_pools(1, 100);
     let (g_rad, xp_rad, tp0) = (
         s.player(rad).gold(),
-        s.player(rad).xp,
+        s.player(rad).xp(),
         s.view(v).item_charges(ItemId::TOWN_PORTAL_SCROLL),
     );
     let neut = s.require_unit(v, |u| {
@@ -704,7 +708,11 @@ fn kill_credit_neutral_finish_grants_no_gold_xp_or_tp_with_min_respawn() {
     s.hero(v).attack(neut);
     s.wait_death(v);
     assert_eq!(
-        (s.player(rad).kills, s.player(rad).gold(), s.player(rad).xp),
+        (
+            s.player(rad).kills,
+            s.player(rad).gold(),
+            s.player(rad).xp()
+        ),
         (0, g_rad, xp_rad)
     );
     assert!(s.player(v).respawn_remaining() >= 25.5.s());
@@ -784,17 +792,17 @@ fn kill_credit_streak_xp_requires_hero_credit() {
     }
     let dp = s.view(d).pos;
     s.hero(r).at(offset(dp, 200, 0));
-    let xp0 = s.player(r).xp;
+    let xp0 = s.player(r).xp();
     finish_with_rad_creeps(&mut s, r, d, dp);
-    let xp_unassisted = s.player(r).xp - xp0;
+    let xp_unassisted = s.player(r).xp() - xp0;
 
     respawn_now(&mut s, d);
     s.hero(d).at(dp).stop();
-    let xp1 = s.player(r).xp;
+    let xp1 = s.player(r).xp();
     s.hero(r).attack(d).until_hit().stop();
     s.hero(d).set_pools(1, 100);
     s.wait_death(d);
-    assert!(s.player(r).xp - xp1 > xp_unassisted);
+    assert!(s.player(r).xp() - xp1 > xp_unassisted);
 }
 
 #[test]
@@ -915,10 +923,10 @@ fn neutral_creep_death_splits_xp_across_both_teams() {
     let khan = s.require_unit(axe, |u| {
         u.neutral_creep == Some(NeutralKind::CentaurKhan.id())
     });
-    let sven_xp0 = s.player(sven).xp;
+    let sven_xp0 = s.player(sven).xp();
     s.hero(axe).destroy(khan);
     s.wait_gone(khan);
-    assert_eq!(s.player(sven).xp - sven_xp0, 45);
+    assert_eq!(s.player(sven).xp() - sven_xp0, 45);
 }
 
 #[test]
@@ -939,7 +947,7 @@ fn late_pick_gold_penalty_clamps_to_zero_without_panicking() {
         .seats([Seat::rad(HeroId::AXE), Seat::dire(HeroId::LION).east(500)])
         .build();
     assert_eq!(s.player(rad).gold(), 0);
-    assert_eq!(s.player(rad).current_net_worth, Some(0));
+    assert_eq!(s.player(rad).current_net_worth(), Some(0));
     assert_eq!(s.player(dire).gold(), rules::STARTING_GOLD);
 
     s.start_game();
@@ -1028,29 +1036,29 @@ fn creep_last_hit_allied_xp_split_and_deny_rules() {
 
     let spot = offset(ARENA_WEST, 80, 120);
     let creep = spawn_melee(&mut s, r0, true, spot);
-    let (g0, xp0, xp1) = (s.player(r0).gold(), s.player(r0).xp, s.player(r1).xp);
+    let (g0, xp0, xp1) = (s.player(r0).gold(), s.player(r0).xp(), s.player(r1).xp());
     s.hero(r0).destroy(creep);
     let paid = s.player(r0).gold() - g0;
     assert!((rules::MELEE_CREEP_BOUNTY.min..=rules::MELEE_CREEP_BOUNTY.max).contains(&paid));
-    assert_eq!(s.player(r0).creep_score.unwrap().last_hits, 1);
+    assert_eq!(s.player(r0).creep_score().unwrap().last_hits, 1);
     assert_eq!(
-        (s.player(r0).xp - xp0, s.player(r1).xp - xp1),
+        (s.player(r0).xp() - xp0, s.player(r1).xp() - xp1),
         (rules::MELEE_CREEP_XP / 2, rules::MELEE_CREEP_XP / 2)
     );
 
     let own = spawn_melee(&mut s, r0, false, spot);
-    let (g0_b, xp0_b, d_xp_b) = (s.player(r0).gold(), s.player(r0).xp, s.player(d0).xp);
+    let (g0_b, xp0_b, d_xp_b) = (s.player(r0).gold(), s.player(r0).xp(), s.player(d0).xp());
     s.hero(r0).destroy(own);
     assert_eq!(
         (
-            s.player(r0).creep_score.unwrap().denies,
+            s.player(r0).creep_score().unwrap().denies,
             s.player(r0).gold(),
-            s.player(r0).xp
+            s.player(r0).xp()
         ),
         (1, g0_b, xp0_b)
     );
     assert_eq!(
-        s.player(d0).xp - d_xp_b,
+        s.player(d0).xp() - d_xp_b,
         rules::MELEE_CREEP_XP * rules::DENIED_XP_PCT / 100
     );
 }
@@ -1093,11 +1101,11 @@ fn hero_kill_bounty_first_blood_streak_and_assist_gold() {
     assert_eq!(
         (
             s.player(r).kills,
-            s.player(r).creep_score.unwrap().last_hits
+            s.player(r).creep_score().unwrap().last_hits
         ),
         (1, 0)
     );
-    assert_eq!(s.player(r).xp, hero_kill_xp(s.player(d).xp, 0, 4));
+    assert_eq!(s.player(r).xp(), hero_kill_xp(s.player(d).xp(), 0, 4));
     let died_bounty = s.events_for(r).since(cp).all().find_map(|e| match e.kind {
         EventKind::Died { unit, bounty, .. } if unit == d_id => bounty,
         _ => None,
@@ -1116,10 +1124,10 @@ fn hero_kill_bounty_first_blood_streak_and_assist_gold() {
     assert_eq!(s.player(r).kills, 3);
     respawn_d(&mut s);
 
-    let (r_lvl, r_xp, d_xp0) = (s.player(r).level, s.player(r).xp, s.player(d).xp);
+    let (r_lvl, r_xp, d_xp0) = (s.player(r).level, s.player(r).xp(), s.player(d).xp());
     s.hero(d).destroy(r);
     assert_eq!(
-        s.player(d).xp - d_xp0,
+        s.player(d).xp() - d_xp0,
         hero_kill_xp(r_xp, 3, i32::from(r_lvl))
     );
 }

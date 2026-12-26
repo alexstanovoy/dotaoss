@@ -32,9 +32,9 @@ fn solar_crest_told_reach_includes_aether_lens() {
     .passive()
     .build();
     // Control: bare told cast range is 1000.
-    assert_eq!(s.view(hero).item(item("item_solar_crest")).range, 1000);
+    assert_eq!(s.view(hero).item(item("item_solar_crest")).range(), 1000);
 
     s.hero(hero).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(hero).item(item("item_solar_crest")).range, 1200);
+    assert_eq!(s.view(hero).item(item("item_solar_crest")).range(), 1200);
 }

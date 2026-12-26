@@ -81,7 +81,7 @@ impl PointSight {
             flying: false,
         };
         [
-            unit.vision_radius.map(|radius| {
+            unit.vision_radius().map(|radius| {
                 (
                     unit.team,
                     Self {

@@ -66,7 +66,7 @@ fn attack_windup_uses_animation_beats_at_the_units_attack_speed() {
         .find(|unit| unit.id.index() == 10)
         .unwrap();
     let phase = unit
-        .action_phase
+        .action_phase()
         .expect("second sample of the attack windup");
     assert_eq!(phase.phase, UnitActionPhase::AttackWindup);
     assert_eq!(
@@ -104,7 +104,7 @@ fn recycled_units_start_a_fresh_attack_windup() {
         .find(|u| u.id.index() == 15)
         .unwrap();
     assert_ne!(before.id, after.id);
-    assert_eq!(after.action_phase.unwrap().elapsed.count(), 0);
+    assert_eq!(after.action_phase().unwrap().elapsed.count(), 0);
 }
 
 #[test]
@@ -125,10 +125,10 @@ fn an_ability_cannot_channel_before_its_source_start_time() {
             .find(|u| u.id.index() == 10)
             .unwrap()
     };
-    assert!(caster(0).channel.is_none());
-    let channel = caster(1).channel.expect("channel after its start time");
+    assert!(caster(0).channel().is_none());
+    let channel = caster(1).channel().expect("channel after its start time");
     assert_eq!(
-        caster(1).action_phase.unwrap().elapsed.count(),
+        caster(1).action_phase().unwrap().elapsed.count(),
         channel.elapsed.count() * dotaoss_core::BEATS_PER_TICK
     );
 }

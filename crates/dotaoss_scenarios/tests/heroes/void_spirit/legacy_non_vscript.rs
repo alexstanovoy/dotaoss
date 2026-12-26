@@ -275,7 +275,7 @@ fn void_spirit_dissimilate_steering_pulse_origin_quill_spray_astral_unseen_and_a
         .try_cast_on(Ab::ASTRAL_STEP, foe_id)
         .expect_any_rejected();
     assert_eq!(sf.view(vsf).pos, start_pos);
-    assert_eq!(sf.view(vsf).ability(Ab::ASTRAL_STEP).charges, 2);
+    assert_eq!(sf.view(vsf).ability(Ab::ASTRAL_STEP).charges(), 2);
 
     let (mut sr, [vsr, foer]) = duel(me().level(25).learn(Ab::ASTRAL_STEP, 3), pudge_at(400));
     sr.hero(vsr)

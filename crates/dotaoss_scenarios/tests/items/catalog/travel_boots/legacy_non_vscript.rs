@@ -28,7 +28,7 @@ fn travel_boots_shop_recipe_cost_t1_t2_upgrade_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_travel_boots")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(2500)
     );
 
@@ -53,7 +53,7 @@ fn travel_boots_shop_recipe_cost_t1_t2_upgrade_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_travel_boots_2")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(4500)
     );
 
@@ -69,7 +69,7 @@ fn travel_boots_shop_recipe_cost_t1_t2_upgrade_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_travel_boots_2")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(2250)
     );
     s.hero(hero).sell("item_travel_boots_2");
@@ -80,7 +80,7 @@ fn travel_boots_shop_recipe_cost_t1_t2_upgrade_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_recipe_travel_boots")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(2000)
     );
     s.advance(11.s());
@@ -88,7 +88,7 @@ fn travel_boots_shop_recipe_cost_t1_t2_upgrade_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_recipe_travel_boots")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1000)
     );
 }

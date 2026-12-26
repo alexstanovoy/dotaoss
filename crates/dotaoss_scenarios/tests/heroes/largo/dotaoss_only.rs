@@ -11,7 +11,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 fn catchy_lick_reach_includes_l15l_talent() {
     let (mut s, [largo]) =
         TestServer::arena([Seat::rad(HeroId::LARGO).level(15).learn(Ab::CATCHY_LICK, 4)]).build();
-    let reach = |s: &TestServer| s.view(largo).ability(Ab::CATCHY_LICK).range;
+    let reach = |s: &TestServer| s.view(largo).ability(Ab::CATCHY_LICK).range();
     assert_eq!(reach(&s), Some(700));
     s.hero(largo).talent(TalentSlot::of::<2>());
     s.advance(100.ms());
@@ -34,7 +34,7 @@ fn largo_songs_are_hidden_outside_amphibian_rhapsody() {
         .as_view()
         .abilities
         .iter()
-        .filter(|a| a.visible)
+        .filter(|a| a.visible())
         .map(|a| a.id)
         .collect();
     assert_eq!(

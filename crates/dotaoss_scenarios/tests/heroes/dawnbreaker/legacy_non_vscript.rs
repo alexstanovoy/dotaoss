@@ -20,7 +20,7 @@ fn dawnbreaker_legacy_clock_decay_ground_zones_self_stun_and_wire_views() {
         s.expect_effect(d, Ef::BREAK_OF_DAWN);
         assert_eq!(
             (
-                s.view(d).vision_radius.map(|v| v.to_int()),
+                s.view(d).vision_radius().map(|v| v.to_int()),
                 s.view(d).attack_damage_min
             ),
             (Some(2070), 100)
@@ -28,13 +28,13 @@ fn dawnbreaker_legacy_clock_decay_ground_zones_self_stun_and_wire_views() {
 
         s.set_game_time(150);
         s.advance(150.ms());
-        assert_eq!(s.view(d).vision_radius.map(|v| v.to_int()), Some(1935));
+        assert_eq!(s.view(d).vision_radius().map(|v| v.to_int()), Some(1935));
         assert_eq!(s.view(d).attack_damage_min, 85 + 85 * 9 / 100);
 
         s.set_game_time(298);
         s.advance(150.ms());
         assert_eq!(
-            s.view(d).vision_radius.unwrap().to_int(),
+            s.view(d).vision_radius().unwrap().to_int(),
             1800 + (270 * 2 + 150) / 300
         );
 
@@ -63,12 +63,12 @@ fn dawnbreaker_legacy_clock_decay_ground_zones_self_stun_and_wire_views() {
         assert!(
             s.view(d)
                 .try_ability(Ab::CONVERGE)
-                .is_none_or(|a| a.learnable == Some(false))
+                .is_none_or(|a| a.learnable() == Some(false))
         );
         assert!(
             s.view(d)
                 .try_ability(Ab::DAWNBREAKER_LAND)
-                .is_none_or(|a| a.learnable == Some(false))
+                .is_none_or(|a| a.learnable() == Some(false))
         );
         s.hero(d)
             .cast_on(Ab::STARBREAKER, arena_east(200))

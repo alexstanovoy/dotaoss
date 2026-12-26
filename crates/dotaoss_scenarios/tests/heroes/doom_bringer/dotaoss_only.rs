@@ -58,10 +58,10 @@ fn devour_told_reach_includes_an_aether_lens() {
     ])
     .passive()
     .build();
-    assert_eq!(s.view(doom).ability(Ab::DEVOUR).range, Some(300));
-    assert_eq!(s.view(doom).ability(Ab::INFERNAL_BLADE).range, Some(200));
+    assert_eq!(s.view(doom).ability(Ab::DEVOUR).range(), Some(300));
+    assert_eq!(s.view(doom).ability(Ab::INFERNAL_BLADE).range(), Some(200));
     s.hero(doom).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(doom).ability(Ab::DEVOUR).range, Some(500));
-    assert_eq!(s.view(doom).ability(Ab::INFERNAL_BLADE).range, Some(200));
+    assert_eq!(s.view(doom).ability(Ab::DEVOUR).range(), Some(500));
+    assert_eq!(s.view(doom).ability(Ab::INFERNAL_BLADE).range(), Some(200));
 }

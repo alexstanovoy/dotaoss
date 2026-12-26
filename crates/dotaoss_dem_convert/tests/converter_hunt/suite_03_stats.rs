@@ -138,11 +138,11 @@ fn gem_of_true_sight_radius_widens_with_aoe_bonus_items() {
     let replay = convert_and_validate(demo.build());
     let lina = unit_by_index(&replay, 0, 10);
     assert_eq!(
-        lina.true_sight_radius,
+        lina.true_sight_radius(),
         Some(Fixed::from_int(960)),
         "Gem of True Sight (900) + Gleipnir (+60 AoE) must project true_sight_radius=960, \
          got {:?}",
-        lina.true_sight_radius
+        lina.true_sight_radius()
     );
 }
 
@@ -187,7 +187,7 @@ fn harmonizer_dormant_curio_potency_increases_mana_cost_reduction() {
         lina.abilities
             .iter()
             .find(|ab| ab.id == AbilityId::LAGUNA_BLADE)
-            .and_then(|ab| ab.mana_cost)
+            .and_then(|ab| ab.mana_cost())
             .expect("Laguna Blade mana_cost")
     };
 

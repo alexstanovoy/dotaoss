@@ -16,7 +16,7 @@ fn told_reach(item: &str) -> i32 {
     .with_spectator()
     .build();
     s.advance(100.ms());
-    s.view(lion).item(item).range
+    s.view(lion).item(item).range()
 }
 
 #[test]

@@ -180,11 +180,11 @@ impl HeldItem for dotaoss_proto::ItemView {
     }
 
     fn for_sale(&self) -> bool {
-        self.selling == Some(true)
+        self.selling() == Some(true)
     }
 
     fn locked(&self) -> bool {
-        self.locked == Some(true)
+        self.locked() == Some(true)
     }
 }
 
@@ -760,7 +760,7 @@ pub fn view_courier_items<'a>(
 ) -> Option<&'a [Option<dotaoss_proto::ItemView>]> {
     courier
         .map(|unit| unit.items.as_slice())
-        .or(player.courier_bag.as_deref())
+        .or(player.courier_bag())
 }
 
 /// Iterates all item stacks in `player`'s hero bag (or fallen kit while dead), stash, and courier
@@ -773,17 +773,17 @@ pub fn view_own_stacks<'a>(
     let [hero, courier] = view_carriers(view, player);
     let bag = hero
         .map(|unit| unit.items.as_slice())
-        .or_else(|| player.kit.as_ref().map(|kit| kit.items.as_slice()))
+        .or_else(|| player.kit().map(|kit| kit.items.as_slice()))
         .unwrap_or_default();
     let courier_bag = view_courier_items(courier, player).unwrap_or_default();
     let town_portal = include_town_portal
         .then(|| {
             hero.and_then(|unit| unit.town_portal.as_ref())
-                .or_else(|| player.kit.as_ref().and_then(|kit| kit.town_portal.as_ref()))
+                .or_else(|| player.kit().and_then(|kit| kit.town_portal.as_ref()))
         })
         .flatten();
     bag.iter()
-        .chain(player.stash.iter().flatten())
+        .chain(player.stash().into_iter().flatten())
         .chain(courier_bag)
         .flatten()
         .chain(town_portal)
@@ -796,20 +796,22 @@ pub fn view_effective_upgrades(
     view: &dotaoss_proto::WorldView,
     player: &dotaoss_proto::PlayerView,
 ) -> Option<dotaoss_proto::HeroUpgrades> {
-    let waiting_shard = match (&player.kit, player.unit.and_then(|id| view.unit(id))) {
+    let waiting_shard = match (player.kit(), player.unit.and_then(|id| view.unit(id))) {
         (Some(kit), _) => kit
             .items
             .iter()
             .take(rules::INVENTORY_SLOTS)
             .flatten()
-            .any(|item| item.id == crate::SHARD_ITEM && item.mute_left == Ticks::ZERO),
+            .any(|item| item.id == crate::SHARD_ITEM && item.mute_left() == Ticks::ZERO),
         (None, Some(unit)) => crate::admission::carries_shard(unit),
         (None, None) => false,
     };
-    player.upgrades.map(|upgrades| dotaoss_proto::HeroUpgrades {
-        shard: upgrades.shard || waiting_shard,
-        ..upgrades
-    })
+    player
+        .upgrades()
+        .map(|upgrades| dotaoss_proto::HeroUpgrades {
+            shard: upgrades.shard || waiting_shard,
+            ..upgrades
+        })
 }
 
 /// Physical shop access of a living unit against `geometry`.
@@ -856,7 +858,7 @@ fn shard_waits_for_choice(
                 .map(|ability| ability.id),
         ) > 0
     };
-    match (hero, &player.kit) {
+    match (hero, player.kit()) {
         (Some(unit), _) => offered(&unit.abilities),
         (None, Some(kit)) => offered(&kit.abilities),
         (None, None) => false,
@@ -874,7 +876,7 @@ pub fn view_purchase_context<'a>(
     let [hero, courier] = view_carriers(view, player);
     PurchaseContext {
         hero: if player.respawn_left > Ticks::ZERO {
-            player.kit.as_ref().map(|kit| PurchaseCarrier {
+            player.kit().map(|kit| PurchaseCarrier {
                 bag: Shelf {
                     slots: &kit.items,
                     town_portal: Some(&kit.town_portal),
@@ -887,7 +889,7 @@ pub fn view_purchase_context<'a>(
         },
         courier: match courier {
             Some(unit) => view_purchase_carrier(unit, geometry),
-            None => player.courier_bag.as_deref().map(|slots| PurchaseCarrier {
+            None => player.courier_bag().map(|slots| PurchaseCarrier {
                 bag: Shelf {
                     slots,
                     town_portal: None,
@@ -897,13 +899,13 @@ pub fn view_purchase_context<'a>(
             }),
         },
         stash: Shelf {
-            slots: player.stash.as_deref().unwrap_or_default(),
+            slots: player.stash().unwrap_or_default(),
             town_portal: None,
             combines: false,
         },
         universal_shop,
         respawning: player.respawn_left > Ticks::ZERO
-            && player.kit.as_ref().is_some_and(|kit| !kit.reincarnating),
+            && player.kit().is_some_and(|kit| !kit.reincarnating),
         shard_waits_for_choice: shard_waits_for_choice(hero, player),
     }
 }
@@ -914,7 +916,7 @@ pub fn view_place_parts(
     parts: &[ItemId],
     context: &PurchaseContext<'_, dotaoss_proto::ItemView>,
 ) -> Result<(), RejectReason> {
-    if player.stash.is_none() {
+    if player.stash().is_none() {
         return Err(RejectReason::InventoryFull);
     }
     let mut berths = [Berth::Bag(0); crate::MAX_PURCHASE_TREE];

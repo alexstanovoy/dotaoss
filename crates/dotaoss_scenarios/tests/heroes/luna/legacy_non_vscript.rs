@@ -101,7 +101,7 @@ fn luna_lunar_blessing_day_vs_night_gleipnir_l25r_night_vision_and_break() {
     s.advance(600.ms());
     s.observe(ally).has_effect(Ef::LUNAR_BLESSING).assert_true();
     s.observe(ally).attack_damage.assert_eq(75);
-    assert_eq!(s.view(luna).vision_radius, Some(Fixed::from_int(1275)));
+    assert_eq!(s.view(luna).vision_radius(), Some(Fixed::from_int(1275)));
 
     // L25 (+25 ally -> 90, +50 self -> 179) + L25R (+50 ally -> 115, +100 self -> 229).
     s.hero(luna).level(25);
@@ -118,7 +118,7 @@ fn luna_lunar_blessing_day_vs_night_gleipnir_l25r_night_vision_and_break() {
     s.advance(700.ms());
     s.observe(luna).attack_damage.assert_eq(129);
     s.observe(ally).attack_damage.assert_eq(65);
-    assert_eq!(s.view(luna).vision_radius, Some(Fixed::from_int(800)));
+    assert_eq!(s.view(luna).vision_radius(), Some(Fixed::from_int(800)));
 }
 
 #[test]

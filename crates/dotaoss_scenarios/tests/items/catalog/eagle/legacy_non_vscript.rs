@@ -25,14 +25,14 @@ fn eagle_secret_shop_only_cost_full_refund_and_half_sellback() {
     assert_eq!(g0 - s.player(hero).gold(), 2800);
     assert_eq!(s.view(hero).armor, Fixed::from_ratio(52, 6));
     assert_eq!(
-        s.view(hero).try_item("item_eagle").unwrap().sell_price,
+        s.view(hero).try_item("item_eagle").unwrap().sell_price(),
         Some(2800)
     );
 
     // Sell within 10s grace window at Secret Shop refunds 100% (2800 gold).
     s.advance(2.s());
     assert_eq!(
-        s.view(hero).try_item("item_eagle").unwrap().sell_price,
+        s.view(hero).try_item("item_eagle").unwrap().sell_price(),
         Some(2800)
     );
     s.hero(hero).sell("item_eagle");
@@ -43,7 +43,7 @@ fn eagle_secret_shop_only_cost_full_refund_and_half_sellback() {
     s.hero(hero).buy("item_eagle");
     s.advance(11.s());
     assert_eq!(
-        s.view(hero).try_item("item_eagle").unwrap().sell_price,
+        s.view(hero).try_item("item_eagle").unwrap().sell_price(),
         Some(1400)
     );
     s.hero(hero).sell("item_eagle");

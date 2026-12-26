@@ -35,7 +35,7 @@ pub(crate) fn carried_stats(
             .iter()
             .take(INVENTORY_SLOTS)
             .flatten()
-            .filter(|item| item.mute_left.is_zero())
+            .filter(|item| item.mute_left().is_zero())
     };
     // Most units of a match are creeps, which carry nothing.
     if neutral.is_none() && active_items().next().is_none() {
@@ -49,12 +49,12 @@ pub(crate) fn carried_stats(
             level: item.level,
             charges: item.charges.unwrap_or(0),
             // What an attack breaks is the item's cooldown, and no illusion ever has it whole.
-            passive: item.cooldown_left.is_zero() && !is_illusion,
+            passive: item.cooldown_left().is_zero() && !is_illusion,
             mode: item.mode,
         })
         .chain(
             neutral
-                .filter(|n| n.active || n.artifact != DIVINE_REGALIA)
+                .filter(|n| n.active() || n.artifact != DIVINE_REGALIA)
                 .map(|n| CarriedItem {
                     id: n.artifact,
                     level: 1,
@@ -810,7 +810,7 @@ pub(crate) fn compute_derived_stats(
         mod_flags.bauble_rank,
     );
     if let Some(neutral) = neutral.filter(|n| n.artifact == dotaoss_core::STONEFEATHER_SATCHEL) {
-        let satchel = dotaoss_core::stonefeather_bonus(neutral.active, 100);
+        let satchel = dotaoss_core::stonefeather_bonus(neutral.active(), 100);
         carried.armor += satchel.armor;
         carried.flat_move_speed += satchel.flat_move_speed;
     }
@@ -890,7 +890,7 @@ pub(crate) fn compute_derived_stats(
     let treads = items.iter().take(INVENTORY_SLOTS).flatten().find(|item| {
         hero_id == Some(HeroId::VENGEFUL_SPIRIT)
             && item.id == ItemId::POWER_TREADS
-            && item.mute_left.is_zero()
+            && item.mute_left().is_zero()
     });
     active.boots_speed = treads
         .and_then(|treads| dotaoss_core::item_def(treads.id))

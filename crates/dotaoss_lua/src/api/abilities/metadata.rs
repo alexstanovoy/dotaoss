@@ -444,7 +444,7 @@ fn item_toggle_state(state: &State, identity: Identity) -> bool {
     let Some(item) = state.item(unit, slot).filter(|item| item.id == id) else {
         return false;
     };
-    if !item.mute_left.is_zero() {
+    if !item.mute_left().is_zero() {
         return false;
     }
     match def.effect {
@@ -469,9 +469,9 @@ fn is_channeling(state: &State, identity: Identity) -> bool {
         return false;
     }
     if let Some(id) = identity.ability_id() {
-        unit.channel.is_some_and(|channel| channel.ability == id)
+        unit.channel().is_some_and(|channel| channel.ability == id)
     } else if let Identity::Item { slot, .. } = identity {
-        unit.active_item
+        unit.active_item()
             .is_some_and(|active| active.index() == slot)
     } else {
         false
@@ -691,23 +691,23 @@ fn is_activated(
                 })
             })
         });
-        return has_familiar && active.is_some_and(|ability| ability.enabled == Some(true));
+        return has_familiar && active.is_some_and(|ability| ability.enabled() == Some(true));
     }
     match id {
         AbilityId::ARMAGEDDON | AbilityId::ZEALOT | AbilityId::ETHEREAL_JAUNT => {
-            active.is_some_and(|ability| ability.enabled == Some(true))
+            active.is_some_and(|ability| ability.enabled() == Some(true))
         }
         AbilityId::SUN_RAY_TOGGLE_MOVE => active
-            .and_then(|ability| ability.enabled)
+            .and_then(|ability| ability.enabled())
             .unwrap_or_else(|| has_effect(EffectId::SUN_RAY)),
         AbilityId::THROUGH_THE_REALM => has_effect(EffectId::NOTHL_PROJECTION_SOUL),
         AbilityId::PRIMAL_SPRING => has_effect(EffectId::TREE_DANCE_PERCH),
         AbilityId::PRIMAL_SPRING_EARLY | AbilityId::TRANSFIGURATION => {
-            active.is_some_and(|ability| ability.enabled.unwrap_or(true))
+            active.is_some_and(|ability| ability.enabled().unwrap_or(true))
         }
         AbilityId::SPIT_CREEP => has_effect(EffectId::SNAPFIRE_GOBBLE_UP_BELLY),
         AbilityId::GOBBLE_UP => !has_effect(EffectId::SNAPFIRE_GOBBLE_UP_BELLY),
-        AbilityId::LAUNCH_SNOWBALL => active.is_some_and(|ability| ability.enabled == Some(true)),
+        AbilityId::LAUNCH_SNOWBALL => active.is_some_and(|ability| ability.enabled() == Some(true)),
         _ => true,
     }
 }

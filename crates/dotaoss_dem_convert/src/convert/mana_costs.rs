@@ -136,7 +136,7 @@ impl Payer {
             return;
         }
         let learned = self.stolen_discount() > 0;
-        let held = unit.abilities.iter().chain(&unit.hidden_abilities);
+        let held = unit.abilities.iter().chain(unit.hidden_abilities());
         let stolen = held.map(|held| held.id).filter(|&held| is_stolen(held));
         self.dear = stolen
             .filter(|spell| !learned || self.dear.contains(spell))
@@ -162,8 +162,8 @@ impl ManaCosts {
             let talents = view.talents.iter().find(|held| held.slot == player.slot);
             payer.hero = Some(player.hero);
             payer.talents = talents.map(|held| held.learned).unwrap_or_default();
-            payer.upgrades = player.upgrades.unwrap_or_default();
-            payer.upgrades.scepter_blessing = player.scepter_active.unwrap_or(false);
+            payer.upgrades = player.upgrades().unwrap_or_default();
+            payer.upgrades.scepter_blessing = player.scepter_active().unwrap_or(false);
         }
         let nobody = Payer::default();
         for unit in &mut view.units {
@@ -184,13 +184,13 @@ impl ManaCosts {
         }
         for player in &mut view.players {
             let payer = self.payers.get(&player.slot).unwrap_or(&nobody);
-            let bags = [&mut player.stash, &mut player.courier_bag];
-            bags.into_iter()
-                .flatten()
-                .flatten()
-                .flatten()
-                .for_each(|item| settle_item(item, payer.rate));
-            if let Some(kit) = &mut player.kit {
+            for item in player.stash_mut().iter_mut().flatten().flatten() {
+                settle_item(item, payer.rate);
+            }
+            for item in player.courier_bag_mut().iter_mut().flatten().flatten() {
+                settle_item(item, payer.rate);
+            }
+            if let Some(kit) = player.kit_mut() {
                 let mana = (0, kit.max_mana);
                 for ability in &mut kit.abilities {
                     settle_ability(ability, payer, payer.rate, 0, mana);
@@ -218,13 +218,13 @@ fn seat_of<'a>(players: &'a [PlayerView], unit: &UnitView) -> Option<&'a PlayerV
 
 /// Whether anything a unit has may cost it mana. Most of what stands on the map has nothing.
 fn may_pay(unit: &UnitView) -> bool {
-    let mut abilities = unit.abilities.iter().chain(&unit.hidden_abilities);
+    let mut abilities = unit.abilities.iter().chain(unit.hidden_abilities());
     let mut items = unit.items.iter().flatten().chain(&unit.town_portal);
-    abilities.any(|held| held.level == Some(0) || held.mana_cost.is_some_and(|told| told > 0))
-        || items.any(|item| item.mana_cost > 0)
+    abilities.any(|held| held.level == Some(0) || held.mana_cost().is_some_and(|told| told > 0))
+        || items.any(|item| item.mana_cost() > 0)
         || unit
             .neutral
-            .is_some_and(|neutral| neutral.mana_cost.is_some())
+            .is_some_and(|neutral| neutral.mana_cost().is_some())
 }
 
 fn settle_unit(unit: &mut UnitView, payer: &Payer) {
@@ -234,7 +234,10 @@ fn settle_unit(unit: &mut UnitView, payer: &Payer) {
     let rate = rate_of(unit);
     let songs = effect_stacks(unit, EffectId::LARGO_GROOVIN);
     let mana = (unit.mana, unit.max_mana);
-    for ability in unit.abilities.iter_mut().chain(&mut unit.hidden_abilities) {
+    for ability in &mut unit.abilities {
+        settle_ability(ability, payer, rate, songs, mana);
+    }
+    for ability in unit.hidden_abilities_mut() {
         settle_ability(ability, payer, rate, songs, mana);
     }
     let items = unit.items.iter_mut().flatten();
@@ -242,9 +245,9 @@ fn settle_unit(unit: &mut UnitView, payer: &Payer) {
         .chain(&mut unit.town_portal)
         .for_each(|item| settle_item(item, rate));
     if let Some(neutral) = &mut unit.neutral
-        && let Some(cost) = &mut neutral.mana_cost
+        && let Some(cost) = neutral.mana_cost()
     {
-        *cost = item_cost(neutral.artifact, *cost, rate);
+        neutral.set_mana_cost(Some(item_cost(neutral.artifact, cost, rate)));
     }
 }
 
@@ -259,7 +262,7 @@ fn effect_stacks(unit: &UnitView, effect: EffectId) -> i32 {
 /// What a unit pays of a cost, in basis points: its own rate, and what is counted at the cast
 /// alone: a Harmonizer it wears and a Croak of Genius it is under.
 fn rate_of(unit: &UnitView) -> i32 {
-    let mut rate = unit.cast_rates.map_or(NOMINAL_BP, |(_, mana)| mana);
+    let mut rate = unit.cast_rates().map_or(NOMINAL_BP, |(_, mana)| mana);
     rate = cut_rate(rate, harmonizer_cut(unit));
     if unit
         .effects
@@ -286,7 +289,8 @@ fn harmonizer_cut(unit: &UnitView) -> i32 {
         let active = ability_def(ability.id).is_some_and(|def| !def.passive);
         let cools =
             ability_cooldown(ability.id, level) > 0 || ability_charge_spec(ability.id).is_some();
-        let cooling = ability.cooldown_left.count() > 0 || ability.charge_restore_left.count() > 0;
+        let cooling =
+            ability.cooldown_left().count() > 0 || ability.charge_restore_left().count() > 0;
         level > 0 && active && cools && !cooling
     });
     let ready = i32::try_from(ready.count()).unwrap_or(0);
@@ -294,7 +298,7 @@ fn harmonizer_cut(unit: &UnitView) -> i32 {
 }
 
 fn settle_item(item: &mut ItemView, rate: i32) {
-    item.mana_cost = item_cost(item.id, item.mana_cost, rate);
+    item.set_mana_cost(item_cost(item.id, item.mana_cost(), rate));
 }
 
 fn item_cost(item: ItemId, told: i32, rate: i32) -> i32 {
@@ -311,7 +315,7 @@ fn settle_ability(
     songs: i32,
     mana: (i32, i32),
 ) {
-    let (Some(told), Some(level)) = (ability.mana_cost, ability.level) else {
+    let (Some(told), Some(level)) = (ability.mana_cost(), ability.level) else {
         return;
     };
     // Dota prices nothing before it is learned, where the live server tells what its first level
@@ -321,7 +325,7 @@ fn settle_ability(
         return;
     }
     if let Some(cost) = own_cost(ability.id, level, payer, songs, mana) {
-        ability.mana_cost = Some(cost_after(cost, rate));
+        ability.set_mana_cost(Some(cost_after(cost, rate)));
     }
 }
 
@@ -418,14 +422,14 @@ mod tests {
 
     fn costs_of(view: &WorldView) -> Vec<i32> {
         let spells = view.units[0].abilities.iter();
-        spells.filter_map(|spell| spell.mana_cost).collect()
+        spells.filter_map(|spell| spell.mana_cost()).collect()
     }
 
     #[test]
     fn a_kaya_cuts_a_cost_before_the_next_cast() {
         let remnant = |told| vec![spell(AbilityId::STATIC_REMNANT, 4, told)];
         let mut view = view_of(HeroId::STORM_SPIRIT, remnant(100));
-        view.units[0].cast_rates = Some((NOMINAL_BP, 7_500));
+        view.units[0].set_cast_rates(Some((NOMINAL_BP, 7_500)));
         assert_eq!(settled(&mut view), [75]);
     }
 
@@ -435,12 +439,12 @@ mod tests {
         let mut view = view_of(HeroId::STORM_SPIRIT, remnant);
         let bar = dotaoss_core::item_by_key("item_black_king_bar").expect("a known item");
         let mut bar = equipped_stat_item(bar);
-        bar.mana_cost = 35;
+        bar.set_mana_cost(35);
         view.units[0].items.push(Some(bar));
         assert_eq!(settled(&mut view), [100]);
         let bar = view.units[0].items[0].expect("the bar is still held");
         assert_eq!(
-            Some(bar.mana_cost),
+            Some(bar.mana_cost()),
             item_def(bar.id).map(|def| def.mana_cost)
         );
     }
@@ -458,7 +462,7 @@ mod tests {
             spell(AbilityId::GALVANIZED, 0, 0),
         ];
         let mut view = view_of(HeroId::STORM_SPIRIT, spells);
-        view.units[0].cast_rates = Some((NOMINAL_BP, 7_500));
+        view.units[0].set_cast_rates(Some((NOMINAL_BP, 7_500)));
         let first = ability_mana_cost(AbilityId::STATIC_REMNANT, 1);
         assert_eq!(settled(&mut view), [cost_after(first, 7_500), 0]);
     }
@@ -466,7 +470,7 @@ mod tests {
     #[test]
     fn a_harmonizer_cuts_a_cost_for_each_spell_that_is_ready() {
         let mut spent = spell(AbilityId::ELECTRIC_VORTEX, 4, 90);
-        spent.cooldown_left = Ticks::new(20);
+        spent.set_cooldown_left(Ticks::new(20));
         let spells = vec![
             spell(AbilityId::STATIC_REMNANT, 4, 100),
             spell(AbilityId::BALL_LIGHTNING, 0, 0),
@@ -481,7 +485,7 @@ mod tests {
             active: false,
         });
         assert_eq!(settled(&mut view)[0], 93);
-        view.units[0].abilities[2].cooldown_left = Ticks::ZERO;
+        view.units[0].abilities[2].set_cooldown_left(Ticks::ZERO);
         assert_eq!(settled(&mut view)[0], 86);
     }
 
@@ -526,7 +530,7 @@ mod tests {
             view.players.push(player);
         }
         ManaCosts::default().settle(&mut view);
-        let costs = view.units.iter().map(|unit| unit.abilities[0].mana_cost);
+        let costs = view.units.iter().map(|unit| unit.abilities[0].mana_cost());
         let [first, second, illusion] = costs.collect::<Vec<_>>()[..] else {
             panic!("three units");
         };
@@ -556,11 +560,11 @@ mod tests {
         let remnant = spell(AbilityId::STATIC_REMNANT, 4, 100);
         let mut costs = ManaCosts::default();
         let mut standing = view_of(HeroId::STORM_SPIRIT, vec![remnant]);
-        standing.units[0].cast_rates = Some((NOMINAL_BP, 7_500));
+        standing.units[0].set_cast_rates(Some((NOMINAL_BP, 7_500)));
         costs.settle(&mut standing);
         let mut fallen = view_of(HeroId::STORM_SPIRIT, Vec::new());
         fallen.units.clear();
-        fallen.players[0].kit = Some(Kit {
+        fallen.players[0].set_kit(Some(Kit {
             abilities: vec![remnant],
             items: Vec::new(),
             town_portal: None,
@@ -570,9 +574,9 @@ mod tests {
             max_hp: 1,
             max_mana: 1,
             recap: None,
-        });
+        }));
         costs.settle(&mut fallen);
-        let kit = fallen.players[0].kit.as_ref().expect("the kit is told");
-        assert_eq!(kit.abilities[0].mana_cost, Some(75));
+        let kit = fallen.players[0].kit().expect("the kit is told");
+        assert_eq!(kit.abilities[0].mana_cost(), Some(75));
     }
 }

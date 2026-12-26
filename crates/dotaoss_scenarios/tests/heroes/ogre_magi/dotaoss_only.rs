@@ -15,7 +15,7 @@ fn ogre_magi_ability_bar_hides_unrefined_fireblast_fire_shield_and_dumb_luck() {
         s.view(ogre)
             .abilities
             .iter()
-            .filter(|a| a.visible)
+            .filter(|a| a.visible())
             .map(|a| a.id)
             .collect()
     };
@@ -46,7 +46,7 @@ fn ignite_told_reach_grows_with_its_rank() {
     let told = [(); 4].map(|()| {
         s.hero(ogre).learn(Ab::IGNITE, 1);
         s.advance(100.ms());
-        s.view(ogre).ability(Ab::IGNITE).range
+        s.view(ogre).ability(Ab::IGNITE).range()
     });
     assert_eq!(told, [700, 800, 900, 1000].map(Some));
 }
@@ -59,7 +59,7 @@ fn fireblast_told_reach_includes_an_aether_lens() {
         .level(7)
         .learn(Ab::FIREBLAST, 1)])
     .build();
-    let reach = |s: &TestServer| s.view(ogre).ability(Ab::FIREBLAST).range;
+    let reach = |s: &TestServer| s.view(ogre).ability(Ab::FIREBLAST).range();
     assert_eq!(reach(&s), Some(525));
     s.hero(ogre).item("item_aether_lens");
     s.advance(100.ms());

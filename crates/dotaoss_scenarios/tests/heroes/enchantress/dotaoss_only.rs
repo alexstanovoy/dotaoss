@@ -10,7 +10,7 @@ fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
     let view = s.view(hero).as_view();
     view.abilities
         .iter()
-        .filter(|button| button.visible)
+        .filter(|button| button.visible())
         .filter_map(|button| button.id.key())
         .collect()
 }
@@ -23,7 +23,7 @@ fn enchant_tells_the_cast_range_of_its_rank() {
         let (s, [ench, _]) = ench_passive_vs(HeroId::SVEN, 800, 7, &[(Ab::ENCHANT, rank)]);
         let view = s.view(ench).as_view();
         let enchant = view.abilities.iter().find(|a| a.id == Ab::ENCHANT);
-        let told = enchant.expect("Enchant is on the bar").range;
+        let told = enchant.expect("Enchant is on the bar").range();
         assert_eq!(told, Some(range), "at rank {rank}");
     }
 }

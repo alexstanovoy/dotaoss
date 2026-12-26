@@ -48,7 +48,7 @@ fn hex_told_reach_grows_with_its_rank() {
     let told = [(); 4].map(|()| {
         s.hero(hero).learn(Ab::HEX, 1);
         s.advance(100.ms());
-        s.view(hero).ability(Ab::HEX).range
+        s.view(hero).ability(Ab::HEX).range()
     });
     assert_eq!(told, [575, 600, 625, 650].map(Some));
 }
@@ -92,7 +92,7 @@ fn lion_ability_bar_places_to_hell_and_back_before_finger_of_death() {
         .view(lion)
         .abilities
         .iter()
-        .filter(|a| a.visible)
+        .filter(|a| a.visible())
         .map(|a| a.id)
         .collect();
     assert_eq!(

@@ -2105,10 +2105,11 @@ impl Converter {
         };
 
         for button in &mut abilities {
-            button.visible =
-                dotaoss_core::ability_visible(button.id, mod_flags.scepter_active, |effect| {
-                    effects.iter().any(|worn| worn.id == effect)
-                });
+            button.set_visible(dotaoss_core::ability_visible(
+                button.id,
+                mod_flags.scepter_active,
+                |effect| effects.iter().any(|worn| worn.id == effect),
+            ));
         }
 
         // Build `StatusFlags` strictly consistent with `cast` and `channel`!
@@ -2426,11 +2427,11 @@ impl Converter {
             let mut worn = self
                 .modifiers
                 .for_entity(wearer.index(), wearer.handle().raw());
-            neutral.active = !worn.any(|modifier| {
+            neutral.set_active(!worn.any(|modifier| {
                 modifier.damage == Some(0)
                     && self.modifiers.modifier_name(modifier, env.tables)
                         == Some("modifier_item_stonefeather_satchel")
-            });
+            }));
         }
         Some(neutral)
     }

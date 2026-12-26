@@ -47,7 +47,7 @@ fn echo_sabre_procs_cooldown_and_haste_on_enemy_observer_ward() {
         .flatten()
         .find(|it| it.id == item("item_echo_sabre"))
         .expect("ranged Echo Sabre")
-        .cooldown_left;
+        .cooldown_left();
     assert_eq!(lion_cd, Ticks::ZERO);
 
     // Live Dota 7029: melee hero attacking an enemy Observer Ward triggers Echo Sabre's 5.0s CD
@@ -65,7 +65,7 @@ fn echo_sabre_procs_cooldown_and_haste_on_enemy_observer_ward() {
         .flatten()
         .find(|it| it.id == item("item_echo_sabre"))
         .expect("melee Echo Sabre")
-        .cooldown_left;
+        .cooldown_left();
     assert!(
         has_haste && axe_cd >= Ticks::new(135),
         "Echo Sabre must proc haste and 5s CD on enemy Observer Ward (got has_haste={has_haste}, cd={axe_cd:?})"

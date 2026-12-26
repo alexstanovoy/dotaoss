@@ -1558,9 +1558,9 @@ mod dotaoss_only {
         let reaches = |s: &TestServer| {
             let v = s.view(jak);
             (
-                v.ability(Ab::DUAL_BREATH).range,
-                v.ability(Ab::ICE_PATH).range,
-                v.ability(Ab::MACROPYRE).range,
+                v.ability(Ab::DUAL_BREATH).range(),
+                v.ability(Ab::ICE_PATH).range(),
+                v.ability(Ab::MACROPYRE).range(),
             )
         };
         assert_eq!(reaches(&s), (Some(850), Some(1100), Some(1400)));
@@ -1583,14 +1583,14 @@ mod dotaoss_only {
         .passive()
         .with_spectator()
         .build();
-        assert_eq!(s.view(jak).ability(Ab::LIQUID_FIRE).range, Some(600));
-        assert_eq!(s.view(jak).ability(Ab::LIQUID_ICE).range, Some(600));
+        assert_eq!(s.view(jak).ability(Ab::LIQUID_FIRE).range(), Some(600));
+        assert_eq!(s.view(jak).ability(Ab::LIQUID_ICE).range(), Some(600));
         s.hero(jak)
             .talent("special_bonus_attack_range_175")
             .item("item_dragon_lance")
             .item("item_aether_lens");
         s.advance(100.ms());
-        assert_eq!(s.view(jak).ability(Ab::LIQUID_FIRE).range, Some(905));
-        assert_eq!(s.view(jak).ability(Ab::LIQUID_ICE).range, Some(905));
+        assert_eq!(s.view(jak).ability(Ab::LIQUID_FIRE).range(), Some(905));
+        assert_eq!(s.view(jak).ability(Ab::LIQUID_ICE).range(), Some(905));
     }
 }

@@ -82,7 +82,9 @@ fn wait_boss_roared(s: &mut TestServer, viewer: SeatHandle, mark: Checkpoint, ms
 }
 
 fn wait_grab(s: &mut TestServer) {
-    s.wait_until(4.s(), "Roshan grabs victim", |s| rosh(s).channel.is_some());
+    s.wait_until(4.s(), "Roshan grabs victim", |s| {
+        rosh(s).channel().is_some()
+    });
 }
 
 fn wait_throw_lands(s: &mut TestServer, victim: SeatHandle, mark: Checkpoint, msg: &str) {
@@ -387,14 +389,14 @@ fn roshans_npc_level_attack_speed_and_bounty_are_the_boss_rows() {
 
     s.hero(rad).at(r.pos + pt(100, 0)).stop();
     s.hero(dire).at(r.pos + pt(180, 0)).stop();
-    let (rad_xp0, dire_xp0) = (s.player(rad).xp, s.player(dire).xp);
+    let (rad_xp0, dire_xp0) = (s.player(rad).xp(), s.player(dire).xp());
     let (rad_g0, dire_g0) = (s.player(rad).gold(), s.player(dire).gold());
     let rosh_id = s.roshan_id(rad).unwrap();
     s.hero(rad).destroy(Target::Unit(rosh_id));
     s.advance(100.ms());
 
     assert_eq!(
-        (s.player(rad).xp - rad_xp0, s.player(dire).xp - dire_xp0),
+        (s.player(rad).xp() - rad_xp0, s.player(dire).xp() - dire_xp0),
         (400, 0)
     );
     // Both players receive the same passive gold. Roshan pays 200..290 to
@@ -616,7 +618,7 @@ fn pit_a_courier_has_no_ground_or_flying_vision_inside_either_pit() {
         s.unit(courier).at(pit).stop();
         s.advance(150.ms());
         assert!(s.entity_of(rad, dire).is_none());
-        assert_eq!(s.unit_view(courier).vision_radius, Some(Fixed::ZERO));
+        assert_eq!(s.unit_view(courier).vision_radius(), Some(Fixed::ZERO));
 
         s.unit(courier).at(ARENA_WEST).stop();
         s.hero(dire).at(ARENA_WEST + pt(60, 0)).stop();
@@ -845,7 +847,7 @@ fn spell_block_spends_dismembers_mana_and_cooldown_without_starting_a_channel() 
             .ability_cooldown_remaining(AbilityId::DISMEMBER)
             >= 28.s()
     );
-    assert!(s.view(pudge).channel.is_none());
+    assert!(s.view(pudge).channel().is_none());
 }
 
 #[test]
@@ -929,9 +931,9 @@ fn unblocked_dismember_releases_roshan_after_his_status_resisted_duration() {
     s.hero(pudge)
         .cast_on(AbilityId::DISMEMBER, Target::Unit(rosh_id))
         .until_cast_within(2.s());
-    assert!(s.view(pudge).channel.is_some());
+    assert!(s.view(pudge).channel().is_some());
     s.wait_until(3.5.s(), "status-resisted Dismember finishes", |s| {
-        s.view(pudge).channel.is_none()
+        s.view(pudge).channel().is_none()
     });
 }
 
@@ -1322,10 +1324,10 @@ fn roars_strong_dispel_cancels_a_normal_dismember_without_a_final_pull_or_bite()
     s.hero(pudge)
         .cast_on(AbilityId::DISMEMBER, Target::Unit(rosh_id))
         .until_cast_within(2.s());
-    assert!(s.view(pudge).channel.is_some());
+    assert!(s.view(pudge).channel().is_some());
     wait_boss_roared(&mut s, pudge, mark, "Roar fires and cancels Dismember");
     s.advance(100.ms());
-    assert!(s.view(pudge).channel.is_none());
+    assert!(s.view(pudge).channel().is_none());
 }
 
 // ── 4. On-The-Move Migration (Grab & Throw, stops, 570 cap, contact push) ────
@@ -1474,7 +1476,7 @@ fn migration_caster_death_releases_a_grip_but_does_not_cancel_a_launched_throw()
         let mark = s.checkpoint();
         wait_grab(&mut s);
         s.wait_until(3.s(), "Roshan launches throw", |s| {
-            rosh(s).channel.is_none()
+            rosh(s).channel().is_none()
         });
         let rosh_id = s.roshan_id(killer).unwrap();
         s.hero(killer).destroy(Target::Unit(rosh_id));
@@ -1503,7 +1505,7 @@ fn migration_victim_death_and_aegis_reincarnation_clear_the_grip_and_airborne_st
     wait_grab(&mut s);
     s.hero(victim).suicide();
     s.advance(150.ms());
-    assert!(!s.is_alive(victim) && rosh(&s).channel.is_none());
+    assert!(!s.is_alive(victim) && rosh(&s).channel().is_none());
 }
 
 #[test]
@@ -1538,7 +1540,7 @@ fn migration_throw_is_absorbed_at_cast_point_and_a_blocked_attempt_only_consumes
         s.advance(300.ms());
     });
     ev.damaged(rad).kind(DamageKind::Pure).assert_none();
-    assert!(rosh(&s).channel.is_none());
+    assert!(rosh(&s).channel().is_none());
 }
 
 #[test]
@@ -1605,7 +1607,7 @@ fn migration_a_passive_spell_block_during_grab_does_not_replace_the_visible_chan
     s.hero(caster)
         .use_item_on("item_dagon", Target::Unit(rosh_id))
         .until_cast_within(2.s());
-    assert!(rosh(&s).channel.is_some());
+    assert!(rosh(&s).channel().is_some());
 }
 
 #[test]
@@ -1686,7 +1688,7 @@ fn silencing_roshan_during_grab_releases_the_victim() {
         s.advance(1.s());
     });
     ev.damaged(victim).kind(DamageKind::Pure).assert_none();
-    assert!(rosh(&s).channel.is_none());
+    assert!(rosh(&s).channel().is_none());
 }
 
 #[test]

@@ -321,7 +321,7 @@ fn false_promise_reach_grows_with_its_rank() {
     for _ in 0..3 {
         s.hero(oracle).learn(Ab::FALSE_PROMISE, 1);
         s.advance(100.ms());
-        told.push(s.view(oracle).ability(Ab::FALSE_PROMISE).range);
+        told.push(s.view(oracle).ability(Ab::FALSE_PROMISE).range());
     }
     assert_eq!(told[0], Some(800), "rank 1 is told right");
     assert_eq!(told, [800, 850, 900].map(Some));
@@ -337,7 +337,7 @@ fn oracle_hides_shard_and_scepter_abilities_until_granted() {
     let bar: Vec<_> = hero
         .abilities
         .iter()
-        .filter(|a| a.visible)
+        .filter(|a| a.visible())
         .map(|a| a.id)
         .collect();
     assert!(bar.contains(&Ab::FORTUNES_END), "basic abilities are shown");

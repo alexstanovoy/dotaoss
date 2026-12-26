@@ -86,7 +86,7 @@ fn hero_attack_windup_facing_enemy_observer_ward_sets_aggro_target_and_swing() {
         "sanity control: enemy ward must be visible to Radiant"
     );
     assert_eq!(
-        am.action_phase.map(|p| p.phase),
+        am.action_phase().map(|p| p.phase),
         Some(UnitActionPhase::AttackWindup),
         "sanity control: Anti-Mage must be in AttackWindup"
     );
@@ -142,7 +142,7 @@ fn rank_three_weaver_time_lapse_clears_stale_nonzero_source2_mana_cost() {
         .expect("Weaver Shukuchi must be projected");
     let expected_shukuchi = dotaoss_core::ability_mana_cost(AbilityId::SHUKUCHI, 2);
     assert_eq!(
-        shukuchi_view.mana_cost,
+        shukuchi_view.mana_cost(),
         Some(expected_shukuchi),
         "sanity control: ManaCosts::settle must overwrite stale non-zero Shukuchi cost"
     );
@@ -163,7 +163,7 @@ fn rank_three_weaver_time_lapse_clears_stale_nonzero_source2_mana_cost() {
         "sanity control: rank-3 Time Lapse table cost is 0"
     );
     assert_eq!(
-        lapse_view.mana_cost,
+        lapse_view.mana_cost(),
         Some(0),
         "rank-3 Time Lapse must settle mana_cost to Some(0) instead of keeping stale Some(75)"
     );
@@ -641,15 +641,15 @@ fn invoker_scepter_active_is_false_before_scepter_option_is_chosen() {
         .find(|p| p.team == Team::Radiant && p.hero == HeroId::INVOKER)
         .expect("Invoker PlayerView must exist");
     assert_eq!(
-        player.upgrades.map(|u| u.scepter_option),
+        player.upgrades().map(|u| u.scepter_option),
         Some(0),
         "sanity control: Invoker has not yet chosen a numbered Scepter option"
     );
     assert_eq!(
-        player.scepter_active,
+        player.scepter_active(),
         Some(false),
         "Invoker awaiting Scepter option choice (scepter_option == 0) must report scepter_active = Some(false), got {:?}",
-        player.scepter_active
+        player.scepter_active()
     );
 }
 

@@ -92,14 +92,14 @@ fn grimstroke_dark_portrait_suffers_illusion_vision_penalty() {
     ])
     .day()
     .build();
-    let sven_vis = s.view(sven).vision_radius.unwrap().to_int();
+    let sven_vis = s.view(sven).vision_radius().unwrap().to_int();
     assert_eq!(sven_vis, 1800);
     s.hero(grim).cast_on(Ab::DARK_PORTRAIT, sven).until_cast();
     let portrait = s.wait_spawn(grim, "Dark Portrait Sven illusion", |u| {
         u.team == Team::Radiant && u.is_illusion && u.hero == Some(HeroId::SVEN)
     });
     assert_eq!(
-        s.unit_view(portrait).vision_radius.unwrap().to_int(),
+        s.unit_view(portrait).vision_radius().unwrap().to_int(),
         sven_vis
     );
 }

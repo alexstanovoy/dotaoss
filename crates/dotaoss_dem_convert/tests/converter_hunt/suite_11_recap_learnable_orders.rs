@@ -91,7 +91,7 @@ fn linked_sub_abilities_report_learnable_false_with_unspent_points() {
         .find(|a| a.id == AbilityId::ILLUSORY_ORB)
         .expect("sanity: Illusory Orb on bar");
     assert_eq!(
-        orb.learnable,
+        orb.learnable(),
         Some(true),
         "sanity: Puck level 6 with 1 skill point can learn Illusory Orb rank 2"
     );
@@ -102,7 +102,7 @@ fn linked_sub_abilities_report_learnable_false_with_unspent_points() {
         .find(|a| a.id == AbilityId::ETHEREAL_JAUNT)
         .expect("sanity: Ethereal Jaunt on bar");
     assert_eq!(
-        jaunt.learnable,
+        jaunt.learnable(),
         Some(false),
         "linked sub-ability Ethereal Jaunt cannot be learned directly and must project learnable=Some(false)"
     );
@@ -137,7 +137,7 @@ fn invoker_orbs_use_ability_points_floor_for_learnable() {
         .find(|a| a.id == AbilityId::WEX)
         .expect("sanity: Wex on bar");
     assert_eq!(
-        wex.learnable,
+        wex.learnable(),
         Some(true),
         "sanity: Invoker level 6 with 1 unspent point can raise Wex from 2 to 3"
     );
@@ -148,7 +148,7 @@ fn invoker_orbs_use_ability_points_floor_for_learnable() {
         .find(|a| a.id == AbilityId::QUAS)
         .expect("sanity: Quas on bar");
     assert_eq!(
-        quas.learnable,
+        quas.learnable(),
         Some(true),
         "at hero level 6 Invoker has ability_points_at(6)=7 >= level_floor(QUAS, 3)=7, so Quas must be learnable"
     );
@@ -192,7 +192,7 @@ fn invoker_scepter_raised_orb_recomputes_learnable_at_eight_of_nine() {
         .find(|a| a.id == AbilityId::EXORT)
         .expect("sanity: Exort on bar");
     assert_eq!(
-        exort.learnable,
+        exort.learnable(),
         Some(true),
         "sanity: Exort at 7/8 with 1 unspent skill point must be learnable"
     );
@@ -208,7 +208,7 @@ fn invoker_scepter_raised_orb_recomputes_learnable_at_eight_of_nine() {
         "sanity: ScepterChoiceWatch must raise Quas max_level to 9"
     );
     assert_eq!(
-        quas.learnable,
+        quas.learnable(),
         Some(true),
         "Scepter-raised Quas at 8/9 (7 paid ranks) with 1 unspent point must recompute learnable=Some(true)"
     );
@@ -288,8 +288,7 @@ fn meepo_clone_cascade_death_preserves_real_death_recap() {
         .find(|p| p.slot == SlotId::of::<0>())
         .expect("Meepo player");
     let recap = meepo_player
-        .kit
-        .as_ref()
+        .kit()
         .and_then(|k| k.recap.as_ref())
         .expect("sanity: dead Meepo player must expose Kit::recap");
 
@@ -430,7 +429,7 @@ fn death_recap_retains_pre_buyback_blows_within_window() {
             s.players
                 .iter()
                 .find(|p| p.slot == SlotId::of::<0>())
-                .and_then(|p| p.kit.as_ref())
+                .and_then(|p| p.kit())
                 .and_then(|k| k.recap.as_ref())
         })
         .collect();
@@ -507,7 +506,7 @@ fn recap_classifies_skeleton_warrior_neutral_as_creep_neutral() {
         .players
         .iter()
         .find(|p| p.slot == SlotId::of::<0>())
-        .and_then(|p| p.kit.as_ref())
+        .and_then(|p| p.kit())
         .and_then(|k| k.recap.as_ref())
         .expect("sanity: dead hero must expose Kit::recap");
     assert_eq!(recap.total, 120, "sanity: recap damage total matches");
@@ -586,7 +585,7 @@ fn recap_killer_level_reflects_non_hero_unit_level() {
         .players
         .iter()
         .find(|p| p.slot == SlotId::of::<0>())
-        .and_then(|p| p.kit.as_ref())
+        .and_then(|p| p.kit())
         .and_then(|k| k.recap.as_ref())
         .expect("sanity: dead hero must expose Kit::recap");
     assert_eq!(
@@ -670,7 +669,7 @@ fn tempest_double_active_neutral_item_cast_credits_double() {
     assert!(
         double
             .neutral
-            .is_some_and(|n| n.artifact == cup_id && !n.cooldown_left.is_zero()),
+            .is_some_and(|n| n.artifact == cup_id && !n.cooldown_left().is_zero()),
         "sanity: Tempest Double must hold Kobold Cup on cooldown: {:?}",
         double.neutral
     );

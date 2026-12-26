@@ -11,7 +11,7 @@ fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
         .as_view()
         .abilities
         .iter()
-        .filter(|b| b.visible)
+        .filter(|b| b.visible())
         .filter_map(|b| b.id.key())
         .collect()
 }
@@ -90,10 +90,10 @@ fn dead_shot_told_reach_includes_l10r_talent() {
     ])
     .passive()
     .build();
-    assert_eq!(s.view(muerta).ability(Ab::DEAD_SHOT).range, Some(1000));
+    assert_eq!(s.view(muerta).ability(Ab::DEAD_SHOT).range(), Some(1000));
     s.hero(muerta).talent(TalentSlot::of::<1>());
     s.advance(100.ms());
-    assert_eq!(s.view(muerta).ability(Ab::DEAD_SHOT).range, Some(1300));
+    assert_eq!(s.view(muerta).ability(Ab::DEAD_SHOT).range(), Some(1300));
 }
 
 #[test]
@@ -110,12 +110,12 @@ fn muerta_abilities_told_reach_includes_aether_lens() {
     ])
     .passive()
     .build();
-    assert_eq!(s.view(muerta).ability(Ab::THE_CALLING).range, Some(600));
-    assert_eq!(s.view(muerta).ability(Ab::SPECTRAL_SLUG).range, Some(575));
+    assert_eq!(s.view(muerta).ability(Ab::THE_CALLING).range(), Some(600));
+    assert_eq!(s.view(muerta).ability(Ab::SPECTRAL_SLUG).range(), Some(575));
     s.hero(muerta).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(muerta).ability(Ab::THE_CALLING).range, Some(800));
-    assert_eq!(s.view(muerta).ability(Ab::SPECTRAL_SLUG).range, Some(775));
+    assert_eq!(s.view(muerta).ability(Ab::THE_CALLING).range(), Some(800));
+    assert_eq!(s.view(muerta).ability(Ab::SPECTRAL_SLUG).range(), Some(775));
 }
 
 #[test]

@@ -224,8 +224,10 @@ fn read(
         _ => None,
     };
     let value = match name {
-        "CanBeDisassembled" => Value::Boolean(item.is_some_and(|item| item.disassembly.is_some())),
-        "IsCombineLocked" => Value::Boolean(item.is_some_and(|item| item.locked == Some(true))),
+        "CanBeDisassembled" => {
+            Value::Boolean(item.is_some_and(|item| item.disassembly().is_some()))
+        }
+        "IsCombineLocked" => Value::Boolean(item.is_some_and(|item| item.locked() == Some(true))),
         "GetInitialCharges" | "GetSecondaryCharges" => Value::Number(charges(
             identity,
             item.as_ref(),

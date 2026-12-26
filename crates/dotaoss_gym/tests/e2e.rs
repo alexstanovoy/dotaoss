@@ -295,7 +295,7 @@ fn setup_cheats_reach_the_seats_before_the_first_decision() {
     let env = SeatEpisode::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
     let plain =
         SeatEpisode::<()>::start(&seeded_plain(), GameId { slot: 0, game: 0 }, ()).expect("a game");
-    let gold = |env: &SeatEpisode<()>, seat| env.seat(seat).own_player().and_then(|p| p.gold);
+    let gold = |env: &SeatEpisode<()>, seat| env.seat(seat).own_player().and_then(|p| p.gold());
     assert_eq!(gold(&env, 0), gold(&plain, 0).map(|gold| gold + 5000));
     let carries_clarity = env.seat(1).own_hero().is_some_and(|hero| {
         hero.items
@@ -602,7 +602,7 @@ fn a_player_stream_holds_exactly_what_its_seat_is_told() {
         view.players
             .iter()
             .find(|p| p.slot.index() == slot)
-            .and_then(|p| p.gold)
+            .and_then(|p| p.gold())
     };
     assert!(gold(radiant, 0).is_some() && gold(radiant, 1).is_none());
     assert!(gold(dire, 1).is_some() && gold(dire, 0).is_none());
@@ -884,7 +884,7 @@ fn rosters_with_gaps_in_their_slot_ids_play_through_seat_episode() {
             assert!(
                 session
                     .own_player()
-                    .is_some_and(|player| player.gold.is_some())
+                    .is_some_and(|player| player.gold().is_some())
             );
         }
     }
@@ -905,7 +905,7 @@ fn a_restated_world_is_told_to_every_seat_as_a_fresh_snapshot() {
         .truth()
         .full_view()
         .player(dotaoss_proto::SlotId::of::<0>())
-        .and_then(|p| p.gold);
+        .and_then(|p| p.gold());
     let told = game.restate();
     let ServerMsg::Tick(record) = &told[0][0] else {
         panic!("a restated tick opens with the Tick record");
@@ -916,7 +916,7 @@ fn a_restated_world_is_told_to_every_seat_as_a_fresh_snapshot() {
         .players
         .iter()
         .find(|p| p.slot.index() == 0)
-        .and_then(|p| p.gold);
+        .and_then(|p| p.gold());
     assert_eq!(gold, expected_gold);
     assert!(record.events.is_empty());
 }

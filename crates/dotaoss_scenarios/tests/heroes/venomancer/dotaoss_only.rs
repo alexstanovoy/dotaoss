@@ -12,7 +12,7 @@ fn snakebite_reach_grows_with_its_rank() {
     for _ in 0..4 {
         s.hero(venomancer).learn(Ab::SNAKEBITE, 1);
         s.advance(100.ms());
-        told.push(s.view(venomancer).ability(Ab::SNAKEBITE).range);
+        told.push(s.view(venomancer).ability(Ab::SNAKEBITE).range());
     }
     assert_eq!(told[0], Some(600), "rank 1 is told right");
     assert_eq!(told, [600, 650, 700, 750].map(Some));
@@ -25,7 +25,7 @@ fn venomous_gale_reach_grows_with_a_shard() {
         .level(12)
         .learn(Ab::VENOMOUS_GALE, 1)])
     .build();
-    let reach = |s: &TestServer| s.view(venomancer).ability(Ab::VENOMOUS_GALE).range;
+    let reach = |s: &TestServer| s.view(venomancer).ability(Ab::VENOMOUS_GALE).range();
     assert_eq!(reach(&s), Some(800));
     s.hero(venomancer).shard();
     s.advance(100.ms());
@@ -43,10 +43,10 @@ fn venomancer_abilities_told_reach_includes_aether_lens() {
         (Ab::NOXIOUS_PLAGUE, 3),
     ])])
     .build();
-    assert_eq!(s.view(v).ability(Ab::PLAGUE_WARD).range, Some(850));
-    assert_eq!(s.view(v).ability(Ab::NOXIOUS_PLAGUE).range, Some(900));
+    assert_eq!(s.view(v).ability(Ab::PLAGUE_WARD).range(), Some(850));
+    assert_eq!(s.view(v).ability(Ab::NOXIOUS_PLAGUE).range(), Some(900));
     s.hero(v).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(v).ability(Ab::PLAGUE_WARD).range, Some(1050));
-    assert_eq!(s.view(v).ability(Ab::NOXIOUS_PLAGUE).range, Some(1100));
+    assert_eq!(s.view(v).ability(Ab::PLAGUE_WARD).range(), Some(1050));
+    assert_eq!(s.view(v).ability(Ab::NOXIOUS_PLAGUE).range(), Some(1100));
 }

@@ -30,14 +30,14 @@ fn refresher_shard_unpurchasable_500g_sellback_and_dropped_net_worth_exclusion()
         s.view(lina)
             .try_item("item_refresher_shard")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(500)
     );
-    let nw_with = s.player(lina).current_net_worth.unwrap();
+    let nw_with = s.player(lina).current_net_worth().unwrap();
     s.hero(lina)
         .drop_item("item_refresher_shard", home + Vec2::from_ints(40, 0));
     s.wait_for_loot(lina, "item_refresher_shard", 1.s());
-    assert!(s.player(lina).current_net_worth.unwrap() <= nw_with - 500);
+    assert!(s.player(lina).current_net_worth().unwrap() <= nw_with - 500);
 
     s.hero(lina).item("item_refresher_shard");
     s.advance(100.ms());

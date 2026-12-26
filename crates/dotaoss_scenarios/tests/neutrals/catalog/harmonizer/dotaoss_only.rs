@@ -22,7 +22,7 @@ fn harmonizer_shows_an_effect_on_its_owner() {
     // Control: it is at work on the mana cost, 120 less 7 % for the one ability ready.
     let slave = s.view(lina).as_view().abilities[0];
     assert_eq!(slave.id, Ab::DRAGON_SLAVE);
-    assert_eq!(slave.mana_cost, Some(111));
+    assert_eq!(slave.mana_cost(), Some(111));
     let harmonizer = Inflictor::Item(item("item_harmonizer"));
     assert!(s.view(lina).has_effect_from(harmonizer));
 }

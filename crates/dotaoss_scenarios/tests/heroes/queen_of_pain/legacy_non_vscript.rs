@@ -20,9 +20,9 @@ fn qop_legacy_shadow_strike_deny_scream_fog_redaction_and_timeless_relic() {
     s.hero(qop).cast_on(Ab::SHADOW_STRIKE, foe).until_hit();
     s.expect_effect(foe, Ef::QOP_SHADOW_STRIKE);
     s.hero(foe).set_pools(30, 100);
-    assert!(s.view_of(foe2).seat_hero(foe).unwrap().deny.is_none());
+    assert!(s.view_of(foe2).seat_hero(foe).unwrap().deny().is_none());
     s.hero(foe).set_pools(20, 100);
-    assert!(s.view_of(foe2).seat_hero(foe).unwrap().deny.is_some());
+    assert!(s.view_of(foe2).seat_hero(foe).unwrap().deny().is_some());
 
     // 2. Scream of Pain hits invisible enemy in fog without leaking projectile or Landed event to QoP.
     let (mut sf, [qf, ff]) = TestServer::arena([

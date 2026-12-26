@@ -182,7 +182,7 @@ fn run(resist: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Vec<Vec<u8>>) {
         .id;
     for _ in 0..80 {
         let v = sessions[0].current().unwrap();
-        if let Some(p) = v.unit(pudge_handle).and_then(|u| u.action_phase)
+        if let Some(p) = v.unit(pudge_handle).and_then(|u| u.action_phase())
             && p.phase == UnitActionPhase::Channel
         {
             // the target is hidden for the observer once cheat vision goes away
@@ -215,7 +215,7 @@ fn run(resist: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Vec<Vec<u8>>) {
                 .map(|m| dotaoss_proto::encode_frame_to_vec(m).unwrap())
                 .collect();
             return (
-                rad_view.unit(pudge_handle).and_then(|u| u.action_phase),
+                rad_view.unit(pudge_handle).and_then(|u| u.action_phase()),
                 stream,
             );
         }

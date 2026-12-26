@@ -241,7 +241,7 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                                                         .or_else(|| {
                                                             (actor_id == player.unit)
                                                                 .then(|| {
-                                                                    player.kit.as_ref().map(|kit| {
+                                                                    player.kit().map(|kit| {
                                                                         kit.abilities.as_slice()
                                                                     })
                                                                 })
@@ -252,7 +252,7 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                                                         .copied()
                                                 };
                                                 if let Some(before) = observed(prev) {
-                                                    if before.learnable == Some(true) {
+                                                    if before.learnable() == Some(true) {
                                                         learn_learnable_true += 1;
                                                     }
                                                     if observed(view).is_some_and(|after| {
@@ -276,9 +276,9 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                                             }
                                             Order::Buy { .. } => {
                                                 let prev_gold =
-                                                    prev.player(rec.slot).and_then(|p| p.gold);
+                                                    prev.player(rec.slot).and_then(|p| p.gold());
                                                 let curr_gold =
-                                                    view.player(rec.slot).and_then(|p| p.gold);
+                                                    view.player(rec.slot).and_then(|p| p.gold());
                                                 if let (Some(pg), Some(cg)) = (prev_gold, curr_gold)
                                                     && cg < pg
                                                 {
@@ -308,11 +308,11 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                                     == Some(dotaoss_proto::TimeOfDayOverride::Night),
                             );
                             for player in &view.players {
-                                count("reliable_gold", player.reliable_gold.is_some());
+                                count("reliable_gold", player.reliable_gold().is_some());
                                 count("abandoned", player.abandoned);
                                 count(
                                     "fallen_neutral",
-                                    player.kit.as_ref().is_some_and(|kit| kit.neutral.is_some()),
+                                    player.kit().is_some_and(|kit| kit.neutral.is_some()),
                                 );
                             }
                             for u in &view.units {
@@ -325,18 +325,19 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                                 }
                                 count(
                                     "vision_radius",
-                                    u.vision_radius.is_some_and(|radius| radius > Fixed::ZERO),
+                                    u.vision_radius().is_some_and(|radius| radius > Fixed::ZERO),
                                 );
                                 count(
                                     "true_sight_radius",
-                                    u.true_sight_radius
+                                    u.true_sight_radius()
                                         .is_some_and(|radius| radius > Fixed::ZERO),
                                 );
                                 count(
                                     "shared_control",
-                                    u.controllable_by.is_some_and(|mask| mask.count_ones() > 1),
+                                    u.controllable_by()
+                                        .is_some_and(|mask| mask.count_ones() > 1),
                                 );
-                                count("controllable_by", u.controllable_by.is_some());
+                                count("controllable_by", u.controllable_by().is_some());
                                 count("neutral_equipment", u.neutral.is_some());
                                 count(
                                     "neutral_unenchanted",
@@ -344,9 +345,13 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                                 );
                                 count(
                                     "neutral_cooldown",
-                                    u.neutral.is_some_and(|slot| slot.cooldown_left.count() > 0),
+                                    u.neutral
+                                        .is_some_and(|slot| slot.cooldown_left().count() > 0),
                                 );
-                                count("neutral_active", u.neutral.is_some_and(|slot| slot.active));
+                                count(
+                                    "neutral_active",
+                                    u.neutral.is_some_and(|slot| slot.active()),
+                                );
                                 count(
                                     "illusion",
                                     u.effects
@@ -363,8 +368,8 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                                     "ability_rank_cost_and_range",
                                     u.abilities.iter().any(|ability| {
                                         ability.level.is_some()
-                                            && ability.mana_cost.is_some()
-                                            && ability.range.is_some()
+                                            && ability.mana_cost().is_some()
+                                            && ability.range().is_some()
                                     }),
                                 );
                                 let extra = u.statuses.bits >> 16;
@@ -454,8 +459,8 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                         count("projected_team_snapshots", true);
                         for p in &tv.players {
                             if p.team != team {
-                                assert_eq!(p.reliable_gold, None);
-                                assert_eq!(p.neutral_offer, None);
+                                assert_eq!(p.reliable_gold(), None);
+                                assert_eq!(p.neutral_offer(), None);
                                 let prev_lvl =
                                     prev_team_enemy_level[team_idx].get(&p.slot).copied();
                                 if p.seen_at != Some(tv.tick)
@@ -473,16 +478,22 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                         for u in &tv.units {
                             if u.team != team {
                                 assert_eq!(
-                                    (u.vision_radius, u.true_sight_radius, u.controllable_by),
+                                    (
+                                        u.vision_radius(),
+                                        u.true_sight_radius(),
+                                        u.controllable_by()
+                                    ),
                                     (None, None, None)
                                 );
                                 assert_eq!(u.statuses.bits & StatusFlags::PRIVATE, 0);
-                                assert!(u.neutral.is_none_or(|slot| slot.cooldown_left.is_zero()
-                                    && slot.mana_cost.is_none()
-                                    && !slot.active));
+                                assert!(u.neutral.is_none_or(
+                                    |slot| slot.cooldown_left().is_zero()
+                                        && slot.mana_cost().is_none()
+                                        && !slot.active()
+                                ));
                                 assert!(u.abilities.iter().all(|ability| ability.level.is_none()
-                                    && ability.mana_cost.is_none()
-                                    && ability.range.is_none()
+                                    && ability.mana_cost().is_none()
+                                    && ability.range().is_none()
                                     && (!ability.on
                                         || dotaoss_core::is_public_ability_toggle(ability.id))));
                                 assert!(u.items.iter().flatten().chain(&u.town_portal).all(
@@ -497,7 +508,7 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                                 );
                                 count("checked_enemy_ability", !u.abilities.is_empty());
                                 assert!(
-                                    u.abilities.iter().all(|ab| ab.cooldown_left.is_zero()),
+                                    u.abilities.iter().all(|ab| ab.cooldown_left().is_zero()),
                                     "enemy ability cooldown leaked at tick {:?} for {:?}",
                                     tv.tick,
                                     team
@@ -507,14 +518,15 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                                         .iter()
                                         .flatten()
                                         .chain(&u.town_portal)
-                                        .all(|it| it.cooldown_left.is_zero()
-                                            && it.mute_left.is_zero()),
+                                        .all(|it| it.cooldown_left().is_zero()
+                                            && it.mute_left().is_zero()),
                                     "enemy item cooldown or mute_left leaked at tick {:?} for {:?}",
                                     tv.tick,
                                     team
                                 );
                                 assert_eq!(
-                                    u.cast_rates, None,
+                                    u.cast_rates(),
+                                    None,
                                     "enemy cast_rates leaked at tick {:?}",
                                     tv.tick
                                 );
@@ -1095,38 +1107,41 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
 
     // Own cooldowns preserved.
     let own = rad.unit(own_id).unwrap();
-    assert_eq!(own.abilities[0].cooldown_left, Ticks::new(120));
-    assert_eq!(own.items[0].as_ref().unwrap().cooldown_left, Ticks::new(90));
-    assert_eq!(own.items[0].as_ref().unwrap().mute_left, Ticks::new(60));
+    assert_eq!(own.abilities[0].cooldown_left(), Ticks::new(120));
+    assert_eq!(
+        own.items[0].as_ref().unwrap().cooldown_left(),
+        Ticks::new(90)
+    );
+    assert_eq!(own.items[0].as_ref().unwrap().mute_left(), Ticks::new(60));
 
     // Visible enemy cooldowns, mutes, and cast_rates MUST be zeroed/cleared.
     let enemy = rad.unit(enemy_vis_id).unwrap();
     assert_eq!(
-        enemy.abilities[0].cooldown_left,
+        enemy.abilities[0].cooldown_left(),
         Ticks::ZERO,
         "enemy ability cooldown must never leak"
     );
     assert_eq!(
-        enemy.items[0].as_ref().unwrap().cooldown_left,
+        enemy.items[0].as_ref().unwrap().cooldown_left(),
         Ticks::ZERO,
         "enemy item cooldown must never leak"
     );
     assert_eq!(
-        enemy.items[0].as_ref().unwrap().mute_left,
+        enemy.items[0].as_ref().unwrap().mute_left(),
         Ticks::ZERO,
         "enemy item mute_left must never leak"
     );
     assert_eq!(
-        enemy.town_portal.as_ref().unwrap().cooldown_left,
+        enemy.town_portal.as_ref().unwrap().cooldown_left(),
         Ticks::ZERO,
         "enemy TP cooldown must never leak"
     );
     assert_eq!(
-        enemy.town_portal.as_ref().unwrap().mute_left,
+        enemy.town_portal.as_ref().unwrap().mute_left(),
         Ticks::ZERO,
         "enemy TP mute_left must never leak"
     );
-    assert_eq!(enemy.cast_rates, None, "enemy cast_rates must never leak");
+    assert_eq!(enemy.cast_rates(), None, "enemy cast_rates must never leak");
     assert_eq!(
         rad.order_delays.len(),
         1,
@@ -1338,23 +1353,22 @@ fn real_round_two_lens_extends_shadow_demons_disruption_range() {
             let ServerMsg::Spectate(full) = msg else {
                 continue;
             };
-            if let Some(ability) = full.view.units.iter().find_map(|unit| {
-                (unit.hero == Some(HeroId::SHADOW_DEMON)
-                    && unit
-                        .items
-                        .iter()
-                        .take(6)
-                        .flatten()
-                        .any(|item| item.id == ItemId::AETHER_LENS && item.mute_left.is_zero()))
-                .then(|| {
-                    unit.abilities.iter().find(|ability| {
-                        ability.id == AbilityId::DISRUPTION && ability.level == Some(4)
+            if let Some(ability) =
+                full.view.units.iter().find_map(|unit| {
+                    (unit.hero == Some(HeroId::SHADOW_DEMON)
+                        && unit.items.iter().take(6).flatten().any(|item| {
+                            item.id == ItemId::AETHER_LENS && item.mute_left().is_zero()
+                        }))
+                    .then(|| {
+                        unit.abilities.iter().find(|ability| {
+                            ability.id == AbilityId::DISRUPTION && ability.level == Some(4)
+                        })
                     })
+                    .flatten()
                 })
-                .flatten()
-            }) {
+            {
                 assert_eq!(
-                    ability.range,
+                    ability.range(),
                     Some(875),
                     "Aether Lens adds 200u to Disruption"
                 );
@@ -1384,7 +1398,7 @@ fn real_round_two_spirit_bear_uses_stats_from_its_own_inventory() {
                         .iter()
                         .take(6)
                         .flatten()
-                        .filter(|item| item.id == ItemId::IRON_BRANCH && item.mute_left.is_zero())
+                        .filter(|item| item.id == ItemId::IRON_BRANCH && item.mute_left().is_zero())
                         .count()
                         >= 3
             }) {

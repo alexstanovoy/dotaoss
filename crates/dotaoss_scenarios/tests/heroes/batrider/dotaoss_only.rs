@@ -8,7 +8,7 @@ fn bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
     s.view(seat)
         .abilities
         .iter()
-        .filter(|button| button.visible)
+        .filter(|button| button.visible())
         .map(|button| button.id)
         .collect()
 }

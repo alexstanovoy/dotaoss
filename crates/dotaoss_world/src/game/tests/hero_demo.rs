@@ -169,7 +169,7 @@ fn with_cheats_off_a_created_hero_of_the_other_side_is_told_as_an_enemys_again()
     let row = pair.view(0).players.last().expect("the created seat's row");
     assert_eq!(row.unit, None, "a hero in the fog is not told");
     assert_eq!(
-        (row.gold, row.upgrades, row.stash.is_some()),
+        (row.gold(), row.upgrades(), row.stash().is_some()),
         (None, None, false)
     );
     assert!(

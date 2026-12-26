@@ -1204,11 +1204,11 @@ fn hero_value(
 
 /// Whether a named spell is the observed cast point. O(1); an item cast is known not to be it.
 pub fn spell_in_cast_point(unit: &UnitView, id: AbilityId) -> bool {
-    unit.cast.is_some_and(|cast| cast.ability == Some(id))
+    unit.cast().is_some_and(|cast| cast.ability == Some(id))
 }
 /// No cast point is false. An observed item cast does not identify which item was used.
 pub fn item_in_cast_point(unit: &UnitView) -> Option<bool> {
-    match unit.cast {
+    match unit.cast() {
         None => Some(false),
         Some(cast) if cast.ability.is_some() => Some(false),
         Some(_) => None,

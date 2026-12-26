@@ -20,7 +20,7 @@ fn the_reach_told_of_glimpse_grows_with_its_rank() {
         s.hero(disruptor).learn(Ab::GLIMPSE, 1);
         s.advance(100.ms());
         s.observe(axe).alive.assert_true();
-        told.push(s.view(disruptor).ability(Ab::GLIMPSE).range);
+        told.push(s.view(disruptor).ability(Ab::GLIMPSE).range());
     }
     assert_eq!(told, [Some(600), Some(1000), Some(1400), Some(1800)]);
 }
@@ -41,14 +41,14 @@ fn the_reach_told_of_thunder_strike_grows_with_an_aether_lens() {
     s.observe(axe).alive.assert_true();
     // Control: its own reach.
     assert_eq!(
-        s.view(disruptor).ability(Ab::THUNDER_STRIKE).range,
+        s.view(disruptor).ability(Ab::THUNDER_STRIKE).range(),
         Some(800)
     );
     s.hero(disruptor).item("item_aether_lens");
     s.advance(100.ms());
     s.observe(axe).alive.assert_true();
     assert_eq!(
-        s.view(disruptor).ability(Ab::THUNDER_STRIKE).range,
+        s.view(disruptor).ability(Ab::THUNDER_STRIKE).range(),
         Some(1000)
     );
 }
@@ -103,7 +103,7 @@ fn kinetic_fence_stays_hidden_before_shard() {
             .abilities
             .iter()
             .find(|a| a.id == Ab::KINETIC_FENCE)
-            .is_some_and(|a| a.visible)
+            .is_some_and(|a| a.visible())
     };
     // Control: Thunder Strike is visible on the bar.
     assert!(
@@ -111,7 +111,7 @@ fn kinetic_fence_stays_hidden_before_shard() {
             .as_view()
             .abilities
             .iter()
-            .any(|a| a.id == Ab::THUNDER_STRIKE && a.visible)
+            .any(|a| a.id == Ab::THUNDER_STRIKE && a.visible())
     );
     assert!(!fence_visible(&s));
     s.hero(disruptor).shard();

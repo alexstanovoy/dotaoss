@@ -1150,11 +1150,11 @@ mod dotaoss_only {
         .build();
         s.advance(100.ms());
         // Control: without Scepter, Enchant Totem is a no-target self buff with 0 cast range.
-        assert_eq!(s.view(es).ability(Ab::ENCHANT_TOTEM).range, Some(0));
+        assert_eq!(s.view(es).ability(Ab::ENCHANT_TOTEM).range(), Some(0));
 
         s.hero(es).scepter();
         s.advance(100.ms());
-        assert_eq!(s.view(es).ability(Ab::ENCHANT_TOTEM).range, Some(950));
+        assert_eq!(s.view(es).ability(Ab::ENCHANT_TOTEM).range(), Some(950));
     }
 
     /// Live Dota 7.42a (`GetEffectiveCastRange`): Fissure reports 1600 cast range before the level
@@ -1168,11 +1168,11 @@ mod dotaoss_only {
                 .build();
         s.advance(100.ms());
         // Control: base Fissure range is 1600.
-        assert_eq!(s.view(es).ability(Ab::FISSURE).range, Some(1600));
+        assert_eq!(s.view(es).ability(Ab::FISSURE).range(), Some(1600));
 
         s.hero(es).talent("special_bonus_unique_earthshaker_3");
         s.advance(100.ms());
-        assert_eq!(s.view(es).ability(Ab::FISSURE).range, Some(1800));
+        assert_eq!(s.view(es).ability(Ab::FISSURE).range(), Some(1800));
     }
 
     /// Live Dota 7.42a: `modifier_earthshaker_enchant_totem` adds +100/200/300/400% base damage

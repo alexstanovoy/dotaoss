@@ -325,9 +325,9 @@ fn talent_level_gates_free_points_attribute_bonus_privacy_and_level_27_unlock() 
     let mark = s.checkpoint();
     s.hero(sf).cast(AbilityId::RAZE_NEAR);
     s.advance(100.ms());
-    assert!(s.view(sf).cast.is_some());
+    assert!(s.view(sf).cast().is_some());
     s.hero(sf).talent(TalentSlot::of::<2>());
-    assert!(s.view(sf).cast.is_some());
+    assert!(s.view(sf).cast().is_some());
     s.wait_until(1.s(), "Shadowraze finishes after mid-cast talent", |s| {
         s.events_for(sf)
             .since(mark)

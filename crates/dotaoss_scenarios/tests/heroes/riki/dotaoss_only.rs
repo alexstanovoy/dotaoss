@@ -12,7 +12,7 @@ fn blink_strike_reach_grows_with_its_rank() {
     for _ in 0..4 {
         s.hero(riki).learn(Ab::BLINK_STRIKE, 1);
         s.advance(100.ms());
-        told.push(s.view(riki).ability(Ab::BLINK_STRIKE).range);
+        told.push(s.view(riki).ability(Ab::BLINK_STRIKE).range());
     }
     assert_eq!(told[0], Some(600), "rank 1 is told right");
     assert_eq!(told, [600, 700, 800, 900].map(Some));
@@ -25,7 +25,7 @@ fn tricks_of_the_trade_reach_grows_with_a_scepter() {
         .level(12)
         .learn(Ab::TRICKS_OF_THE_TRADE, 1)])
     .build();
-    let reach = |s: &TestServer| s.view(riki).ability(Ab::TRICKS_OF_THE_TRADE).range;
+    let reach = |s: &TestServer| s.view(riki).ability(Ab::TRICKS_OF_THE_TRADE).range();
     assert_eq!(reach(&s), Some(400));
     s.hero(riki).scepter();
     s.advance(100.ms());

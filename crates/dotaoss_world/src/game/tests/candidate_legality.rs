@@ -417,7 +417,7 @@ fn a_visible_enemys_private_or_non_candidate_state_does_not_change_the_table() {
     let show_enemy = |session: &ClientSession| {
         let view = session.current().unwrap();
         let player = view.player(SlotId::of::<1>()).unwrap();
-        assert!(player.gold.is_none() && player.stash.is_none() && player.backpack.is_none());
+        assert!(player.gold().is_none() && player.stash().is_none() && player.backpack().is_none());
         assert!(session.neutral_crafting(SlotId::of::<1>()).is_none());
         let body = view.unit(player.unit.unwrap()).expect("enemy is visible");
         body.items[dotaoss_core::rules::INVENTORY_SLOTS].map(|item| item.id)
@@ -2072,7 +2072,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
         lina_offer
             .view()
             .player(SlotId::of::<0>())
-            .and_then(|player| player.neutral_offer.as_ref())
+            .and_then(|player| player.neutral_offer())
             .is_some(),
         "from_spectator must carry PlayerView::neutral_offer directly"
     );

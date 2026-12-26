@@ -180,6 +180,6 @@ fn bane_nightmare_disables_target_vision() {
         .move_to(arena_east(-200));
     s.advance(1.9.s());
     s.expect_effect(axe, Ef::BANE_NIGHTMARE);
-    assert_eq!(s.view(axe).vision_radius, Some(Fixed::ZERO));
+    assert_eq!(s.view(axe).vision_radius(), Some(Fixed::ZERO));
     assert!(s.view_of(axe).units().all(|u| u.hero != Some(HeroId::BANE)));
 }

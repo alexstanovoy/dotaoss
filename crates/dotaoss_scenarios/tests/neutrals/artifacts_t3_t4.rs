@@ -847,7 +847,7 @@ fn item_demonicon_summons_lack_mana_break_last_will_and_purge() {
         .find(|&&u| s.unit_view(u).attack_range.to_int() <= 200)
         .unwrap();
     assert_eq!(
-        s.unit_view(warrior).true_sight_radius.map(Fixed::to_int),
+        s.unit_view(warrior).true_sight_radius().map(Fixed::to_int),
         Some(1000)
     );
 

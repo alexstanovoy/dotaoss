@@ -31,7 +31,7 @@ fn phase_boots_shop_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_phase_boots")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1450)
     );
 
@@ -60,7 +60,7 @@ fn phase_boots_shop_cost_combine_lock_and_disassemble_grace() {
         s.view(hero)
             .try_item("item_phase_boots")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(725)
     );
 }

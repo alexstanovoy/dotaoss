@@ -46,7 +46,7 @@ fn windrunner_shackleshot_reach_includes_an_aether_lens() {
         .level(7)
         .learn(Ab::SHACKLESHOT, 1)])
     .build();
-    let reach = |s: &TestServer| s.view(wr).ability(Ab::SHACKLESHOT).range;
+    let reach = |s: &TestServer| s.view(wr).ability(Ab::SHACKLESHOT).range();
     // Control: bare Shackleshot reach is 800.
     assert_eq!(reach(&s), Some(800));
     s.hero(wr).item("item_aether_lens");

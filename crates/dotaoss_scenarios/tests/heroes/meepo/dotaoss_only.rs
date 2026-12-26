@@ -17,7 +17,7 @@ fn fling_takes_the_slot_of_divided_we_stand_while_carrying() {
     let clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 0);
     let bar = |s: &TestServer| -> Vec<Ab> {
         let hero = s.view(meepo);
-        let shown = hero.abilities.iter().filter(|a| a.visible);
+        let shown = hero.abilities.iter().filter(|a| a.visible());
         shown.map(|a| a.id).collect()
     };
     let ending = |last| [Ab::EARTHBIND, Ab::POOF, Ab::RANSACK, last];
@@ -38,7 +38,7 @@ fn earthbind_reach_grows_with_its_rank() {
     for _ in 0..4 {
         s.hero(meepo).learn(Ab::EARTHBIND, 1);
         s.advance(100.ms());
-        told.push(s.view(meepo).ability(Ab::EARTHBIND).range);
+        told.push(s.view(meepo).ability(Ab::EARTHBIND).range());
     }
     assert_eq!(told[0], Some(750), "rank 1 is told right");
     assert_eq!(told, [750, 900, 1050, 1200].map(Some));

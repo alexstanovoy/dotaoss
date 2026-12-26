@@ -8,7 +8,7 @@ fn purchase_failures_report_missing_names_gold_and_received_stock_without_orders
     let gold = sessions[0]
         .own_player()
         .expect("player")
-        .gold
+        .gold()
         .expect("gold");
     let expensive = dotaoss_core::Catalogue::FULL
         .sold_items()
@@ -105,7 +105,7 @@ fn purchases_in_one_think_reserve_gold_before_reporting_success() {
     let gold = sessions[0]
         .own_player()
         .expect("player")
-        .gold
+        .gold()
         .expect("gold");
     let item = dotaoss_core::Catalogue::FULL
         .sold_items()
@@ -200,7 +200,7 @@ fn purchases_in_one_think_reserve_the_last_inventory_space() {
             .iter_mut()
             .find(|player| player.slot == SlotId::of::<0>())
             .expect("player")
-            .stash = Some(vec![item; 6]);
+            .set_stash(Some(vec![item; 6]));
     });
     let turn = run_script(&sessions[0], b"function Think() local b=GetBot() assert(b:ActionImmediate_PurchaseItem('item_branches')==PURCHASE_ITEM_SUCCESS) assert(b:ActionImmediate_PurchaseItem('item_branches')==PURCHASE_ITEM_OUT_OF_STOCK,'last slot is reserved') end");
     support::assert_ran_clean(&turn);
@@ -360,21 +360,14 @@ fn down_shopper(
     assert!(sessions[0].own_hero().is_none());
     let player = sessions[0].own_player().expect("player");
     assert!(!player.respawn_left.is_zero());
-    let kit = player.kit.as_ref().expect("private saved kit");
+    let kit = player.kit().expect("private saved kit");
     assert_eq!(kit.reincarnating, reincarnating);
     assert_eq!(
         kit.items.iter().filter(|slot| slot.is_none()).count(),
         1,
         "exactly one carried slot is empty"
     );
-    assert!(
-        player
-            .stash
-            .as_ref()
-            .expect("stash")
-            .iter()
-            .all(Option::is_some)
-    );
+    assert!(player.stash().expect("stash").iter().all(Option::is_some));
     (local, sessions)
 }
 
@@ -385,7 +378,7 @@ fn normal_respawn_purchases_reserve_the_saved_kit_before_reporting_success() {
     let gold = sessions[0]
         .own_player()
         .expect("player")
-        .gold
+        .gold()
         .expect("gold");
     let price = 500; // item_boots ItemCost
     let source = format!(
@@ -420,11 +413,10 @@ fn normal_respawn_purchases_reserve_the_saved_kit_before_reporting_success() {
         support::fold(session, stream);
     }
     let player = sessions[0].own_player().expect("player");
-    assert_eq!(player.gold, Some(gold - price));
+    assert_eq!(player.gold(), Some(gold - price));
     assert_eq!(
         player
-            .kit
-            .as_ref()
+            .kit()
             .expect("still respawning")
             .items
             .last()
@@ -434,8 +426,7 @@ fn normal_respawn_purchases_reserve_the_saved_kit_before_reporting_success() {
     );
     assert!(
         player
-            .stash
-            .as_ref()
+            .stash()
             .expect("stash")
             .iter()
             .flatten()
@@ -449,7 +440,7 @@ fn reincarnation_does_not_grant_the_saved_kit_purchase_space() {
     let gold = sessions[0]
         .own_player()
         .expect("player")
-        .gold
+        .gold()
         .expect("gold");
     let source = format!(
         "function Think() local b=GetBot() assert(b:ActionImmediate_PurchaseItem('item_boots')==PURCHASE_ITEM_OUT_OF_STOCK,'reincarnation still needs room in the stash') assert(b:GetGold()=={gold}) end"
@@ -465,7 +456,7 @@ fn respawning_without_a_shop_does_not_allow_secret_shop_purchases() {
     let gold = sessions[0]
         .own_player()
         .expect("player")
-        .gold
+        .gold()
         .expect("gold");
     let source = format!(
         "function Think() local b=GetBot() assert(b:ActionImmediate_PurchaseItem('item_demon_edge')==PURCHASE_ITEM_NOT_AT_SECRET_SHOP,'the saved kit is not a physical carrier') assert(b:GetGold()=={gold}) end"
@@ -526,7 +517,7 @@ fn a_recipe_waits_for_the_stock_of_each_component_it_buys() {
             .players
             .iter_mut()
             .find(|player| player.slot == SlotId::of::<0>());
-        own.expect("own seat").gold = Some(99_999);
+        own.expect("own seat").set_gold(Some(99_999));
         let shelf = view
             .stock
             .iter_mut()
@@ -546,7 +537,7 @@ fn a_free_purchase_map_charges_no_gold() {
     let (_, sessions) = support::local_hero_demo_with_cheats(&[Team::Radiant, Team::Dire]);
     let gold = sessions[0]
         .own_player()
-        .and_then(|player| player.gold)
+        .and_then(|player| player.gold())
         .expect("gold");
     let expensive = dotaoss_core::Catalogue::FULL
         .sold_items()

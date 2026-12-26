@@ -716,10 +716,10 @@ pub(crate) mod tests {
     fn pseudo_queue_normalizes_explicit_hero_id_to_primary_hero() {
         let mut hero = unit_row(1, UnitKind::Hero, 600);
         hero.statuses.bits |= StatusFlags::CASTING;
-        hero.cast = Some(CastView {
+        hero.set_cast(Some(CastView {
             ability: Some(dotaoss_proto::AbilityId::MEAT_HOOK),
             goes_off_in: Ticks::new(10),
-        });
+        }));
         let first = IssuedOrder::hero(Order::Move {
             target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(600, 600)),
         });

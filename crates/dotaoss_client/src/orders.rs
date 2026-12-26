@@ -770,8 +770,14 @@ mod tests {
         assert_eq!(session.own_hero().unwrap().town_portal, Some(tp));
 
         hero.items.swap(6, 0);
-        hero.items[0].as_mut().unwrap().mute_left = dotaoss_proto::Ticks::new(1);
-        hero.town_portal.as_mut().unwrap().cooldown_left = dotaoss_proto::Ticks::new(1);
+        hero.items[0]
+            .as_mut()
+            .unwrap()
+            .set_mute_left(dotaoss_proto::Ticks::new(1));
+        hero.town_portal
+            .as_mut()
+            .unwrap()
+            .set_cooldown_left(dotaoss_proto::Ticks::new(1));
         session
             .ingest_tick(
                 crate::session::tests::side_record(crate::session::tests::view_at(

@@ -18,7 +18,7 @@ fn spiderling_shows_its_two_passives() {
     let spiderling = spawn_single_spiderling(&mut s, brood, ARENA_WEST, 1, 0);
     s.advance(100.ms());
     let hatched = s.unit_view(spiderling);
-    let shown = hatched.abilities.iter().filter(|a| a.visible);
+    let shown = hatched.abilities.iter().filter(|a| a.visible());
     let keys: Vec<_> = shown.map(|a| a.id.key().unwrap_or_default()).collect();
     assert_eq!(
         keys,
@@ -59,7 +59,7 @@ fn spawn_spiderlings_reach_includes_an_aether_lens() {
         .level(10)
         .learn(Ab::SPAWN_SPIDERLINGS, 1)])
     .build();
-    let reach = |s: &TestServer| s.view(brood).ability(Ab::SPAWN_SPIDERLINGS).range;
+    let reach = |s: &TestServer| s.view(brood).ability(Ab::SPAWN_SPIDERLINGS).range();
     assert_eq!(reach(&s), Some(900));
     s.hero(brood).item("item_aether_lens");
     s.advance(100.ms());

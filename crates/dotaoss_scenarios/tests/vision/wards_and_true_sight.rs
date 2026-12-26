@@ -84,7 +84,7 @@ fn ward_placement_walk_in_timed_life_and_pass_through() {
             && !spot.within(far_obs, rules::units(500))
     );
     assert_eq!(
-        s.unit_view(obs).true_sight_radius.unwrap().to_int(),
+        s.unit_view(obs).true_sight_radius().unwrap().to_int(),
         OBSERVER_WARD.true_sight
     );
     assert!(
@@ -110,7 +110,7 @@ fn ward_placement_walk_in_timed_life_and_pass_through() {
     assert_eq!(
         (
             s.unit_view(sen).pos,
-            s.unit_view(sen).true_sight_radius.unwrap().to_int()
+            s.unit_view(sen).true_sight_radius().unwrap().to_int()
         ),
         (far_sen, SENTRY_WARD.true_sight)
     );
@@ -398,14 +398,7 @@ fn ward_dispenser_shop_stacking_selling_switching_and_transfer() {
     }
     s.hero(rad).buy(SEN);
     assert_eq!(disp_of(&s, rad).sentries, 3);
-    assert!(
-        s.player(rad)
-            .stash
-            .as_ref()
-            .unwrap()
-            .iter()
-            .all(Option::is_none)
-    );
+    assert!(s.player(rad).stash().unwrap().iter().all(Option::is_none));
 
     let g_pre = s.player(rad).gold();
     s.hero(rad).sell(DISP);
@@ -462,8 +455,7 @@ fn ward_dispenser_stash_merges_on_courier_pickup() {
     s.hero(hero).buy(OBS).buy(SEN).buy(SEN);
     let stash: Vec<_> = s
         .player(hero)
-        .stash
-        .as_ref()
+        .stash()
         .unwrap()
         .iter()
         .flatten()
@@ -548,7 +540,7 @@ fn roshans_banner_backpack_rules_fortification_and_glyph_independence() {
     assert_eq!(
         s.view(rad).items[usize::from(BP.index())]
             .unwrap()
-            .mute_left,
+            .mute_left(),
         dotaoss_proto::Ticks::ZERO
     );
 

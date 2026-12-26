@@ -133,8 +133,8 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
             sb[enemy].own_hero().unwrap().attack_speed
         );
         assert_ne!(
-            sa[enemy].own_hero().unwrap().queue.len(),
-            sb[enemy].own_hero().unwrap().queue.len()
+            sa[enemy].own_hero().unwrap().queue().len(),
+            sb[enemy].own_hero().unwrap().queue().len()
         );
         let felled_a = a.full_view().felled_trees;
         let (tree, tree_pos) = sa[observer]

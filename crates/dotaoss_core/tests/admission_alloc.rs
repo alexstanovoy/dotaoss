@@ -213,7 +213,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         UnitKind::Hero,
         map.fountains[0],
     );
-    shared_ally.controllable_by = Some(0b11);
+    shared_ally.set_controllable_by(Some(0b11));
     let enemy = sample_unit(
         4,
         Team::Dire,
@@ -226,7 +226,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     let shared_ally_id = shared_ally.id;
     let enemy_id = enemy.id;
     let mut player0 = sample_player(SlotId::of::<0>(), Team::Radiant, Some(hero_id));
-    player0.neutral_offer = Some(NeutralOfferView {
+    player0.set_neutral_offer(Some(NeutralOfferView {
         madstone: 10,
         madstone_cap: Some(15),
         crafted_tier: 0,
@@ -238,7 +238,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
             item: ItemId::GRISGRIS,
             level: 1,
         }],
-    });
+    }));
     let player1 = sample_player(SlotId::of::<1>(), Team::Radiant, Some(shared_ally_id));
     let mut dead_player = sample_player(SlotId::of::<2>(), Team::Dire, Some(enemy_id));
     dead_player.respawn_left = Ticks::new(120);
@@ -246,7 +246,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     if let Some(item) = dead_items[0].as_mut() {
         item.owner = SlotId::of::<2>();
     }
-    dead_player.kit = Some(Kit {
+    dead_player.set_kit(Some(Kit {
         abilities: hero.abilities.clone(),
         items: dead_items,
         town_portal: None,
@@ -256,7 +256,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         max_hp: 600,
         max_mana: 400,
         recap: None,
-    });
+    }));
 
     // Include 38 (> INLINE_STOCK_CAP = 32) stock shelves to exercise the overflow fallback.
     let stock: Vec<StockView> = Catalogue::FULL

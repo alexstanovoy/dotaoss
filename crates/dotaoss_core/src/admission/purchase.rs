@@ -179,7 +179,7 @@ impl Facts<'_> {
         if purchase_upgrade_restricted(def, held) {
             return Verdict::Illegal(RejectReason::ItemRestricted);
         }
-        if self.player.stash.is_none() || self.player.gold.is_none() {
+        if self.player.stash().is_none() || self.player.gold().is_none() {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
         let prepared = self.purchase.get_or_init(|| {
@@ -206,7 +206,7 @@ impl Facts<'_> {
             item,
             held,
             parts,
-            self.player.gold.is_some_and(|gold| gold >= price),
+            self.player.gold().is_some_and(|gold| gold >= price),
             || view_place_parts(self.player, parts, prepared.context()),
             || {
                 purchase_stock_available(parts, |id| {
@@ -231,8 +231,8 @@ impl Facts<'_> {
 
 fn purchase_facts_valid(item: &ItemView) -> bool {
     item_def(item.id).is_some_and(|def| {
-        item.selling.is_some()
-            && item.locked.is_some()
+        item.selling().is_some()
+            && item.locked().is_some()
             && (def.stack_limit == 0 || item.charges() <= def.stack_limit)
     })
 }

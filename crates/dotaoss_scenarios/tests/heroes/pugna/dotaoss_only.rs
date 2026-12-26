@@ -23,7 +23,7 @@ fn life_drain_tells_its_reach_with_aether_lens() {
         .until_damage_on(foe);
     // Control: cast from where Pugna stood.
     assert_eq!(s.view(pugna).pos, from);
-    assert_eq!(s.view(pugna).ability(Ab::LIFE_DRAIN).range, Some(900));
+    assert_eq!(s.view(pugna).ability(Ab::LIFE_DRAIN).range(), Some(900));
 }
 
 #[test]

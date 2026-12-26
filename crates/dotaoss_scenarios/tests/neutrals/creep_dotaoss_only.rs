@@ -69,7 +69,9 @@ fn forest_troll_high_priest_heal_reach_is_350_at_level_1() {
         .until_cast();
     s.advance(100.ms());
     assert_eq!(
-        s.unit_view(priest).ability(NeutralAbility::Heal.id()).range,
+        s.unit_view(priest)
+            .ability(NeutralAbility::Heal.id())
+            .range(),
         Some(350)
     );
 }

@@ -60,7 +60,7 @@ fn spectre_haunt_fog_400u_vision_scripted_orders_reality_travel_and_reset_teardo
             .shard(),
         axe_at(600),
     ]);
-    assert_eq!(s2.view(spec).ability(Ab::REALITY).learnable, Some(false));
+    assert_eq!(s2.view(spec).ability(Ab::REALITY).learnable(), Some(false));
     let far = arena_east(600);
     s2.hero(spec).cast_on(Ab::SHADOW_STEP, axe).until_cast();
     s2.wait_until(1.s(), "Shadow Step illusion spawns", |s| {

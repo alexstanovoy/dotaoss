@@ -133,7 +133,7 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
             sessions[caster]
                 .own_hero()
                 .expect("casting hero")
-                .cast
+                .cast()
                 .expect("windup")
                 .ability,
             Some(AbilityId::RAZE_NEAR)
@@ -154,7 +154,7 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
         commands[0].push(fog_off);
         commands[caster].push(stop);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
-        assert!(sessions[caster].own_hero().expect("hero").cast.is_none());
+        assert!(sessions[caster].own_hero().expect("hero").cast().is_none());
         assert!(
             !sessions[1 - caster]
                 .current()
@@ -168,7 +168,7 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
                 .known(id)
                 .expect("remembered body")
                 .0
-                .cast
+                .cast()
                 .is_none()
         );
         let orders = think(&mut readers, &sessions, true);
@@ -286,22 +286,22 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                 } else {
                     dotaoss_proto::StatusFlags::CASTING
                 };
-                unit.channel = if phase == 1 {
+                unit.set_channel(if phase == 1 {
                     Some(dotaoss_proto::ChannelView {
                         ability: AbilityId::DISMEMBER,
                         elapsed: dotaoss_proto::Ticks::new(1),
                     })
                 } else {
                     None
-                };
-                unit.cast = if phase == 2 {
+                });
+                unit.set_cast(if phase == 2 {
                     Some(dotaoss_proto::CastView {
                         ability: None,
                         goes_off_in: dotaoss_proto::Ticks::new(2),
                     })
                 } else {
                     None
-                };
+                });
             } else {
                 let unit = view.units.iter().find(|unit| unit.id == own).expect("hero");
                 let kit = dotaoss_proto::Kit {
@@ -324,7 +324,7 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                     .expect("player");
                 player.respawn_left = dotaoss_proto::Ticks::new(100);
                 player.deaths = 1;
-                player.kit = Some(kit);
+                player.set_kit(Some(kit));
             }
             support::ingest_tick(&mut sessions[index], view.clone(), Vec::new());
             if phase == 3 {
@@ -333,7 +333,7 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                         .known(own)
                         .expect("remembered body")
                         .0
-                        .cast
+                        .cast()
                         .is_some()
                 );
             }
@@ -480,7 +480,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
             sessions[caster]
                 .own_hero()
                 .expect("caster")
-                .cast
+                .cast()
                 .expect("cast underway")
                 .ability,
             Some(ultimate)
@@ -529,7 +529,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                 sessions[caster]
                     .own_hero()
                     .expect("alive caster")
-                    .cast
+                    .cast()
                     .is_some(),
                 "death must occur before the cast finishes: tick={} hp={} attacker={:?} aggro={:?}",
                 sessions[caster].current().expect("view").tick.index(),
@@ -552,7 +552,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
             .0
             .clone();
         assert!(
-            remembered.cast.is_none(),
+            remembered.cast().is_none(),
             "enemy cast view is withheld on the wire"
         );
         assert!(
@@ -639,11 +639,11 @@ fn active_item_uses_the_received_physical_slot() {
     for phase in 1..=3 {
         view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
         let hero = view.units.iter_mut().find(|unit| unit.id == own).unwrap();
-        hero.active_item = (phase < 3).then_some(dotaoss_proto::ItemSlot::of::<0>());
-        hero.cast = (phase == 1).then_some(dotaoss_proto::CastView {
+        hero.set_active_item((phase < 3).then_some(dotaoss_proto::ItemSlot::of::<0>()));
+        hero.set_cast((phase == 1).then_some(dotaoss_proto::CastView {
             ability: None,
             goes_off_in: dotaoss_proto::Ticks::new(1),
-        });
+        }));
         hero.statuses.bits &= !dotaoss_proto::StatusFlags::CASTING;
         if phase == 1 {
             hero.statuses.bits |= dotaoss_proto::StatusFlags::CASTING;
@@ -680,19 +680,19 @@ fn a_visible_enemys_active_item_is_withheld_during_its_cast_point() {
     };
     support::step_issued(&mut local, &mut sessions, 0, &[IssuedOrder::hero(use_item)]);
     for _ in 0..10 {
-        if sessions[0].own_hero().unwrap().active_item.is_some() {
+        if sessions[0].own_hero().unwrap().active_item().is_some() {
             break;
         }
         support::advance_sessions(&mut local, &mut sessions, 1);
     }
     assert_eq!(
-        sessions[0].own_hero().unwrap().active_item,
+        sessions[0].own_hero().unwrap().active_item(),
         Some(ItemSlot::of::<0>())
     );
     let id = seen_unit(&sessions[1], usize::from(seat.index()));
     let enemy = sessions[1].current().unwrap().unit(id).unwrap();
     assert_ne!(enemy.statuses.bits & StatusFlags::CASTING, 0);
-    assert_eq!(enemy.active_item, None);
+    assert_eq!(enemy.active_item(), None);
 
     let slot = SlotId::of::<1>();
     let mut lua = support::default_team(Team::Dire, slot, HeroId::SHADOW_FIEND);

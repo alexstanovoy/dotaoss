@@ -86,7 +86,7 @@ fn learning(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Ord
         .ability_book(own.id)?
         .iter()
         .enumerate()
-        .filter(|(_, ability)| ability.learnable == Some(true))
+        .filter(|(_, ability)| ability.learnable() == Some(true))
         .filter_map(|(slot, ability)| {
             Some((
                 AbilitySlot::new(u8::try_from(slot).ok()?)?,
@@ -111,7 +111,7 @@ fn raze_radius(target: &UnitView) -> i128 {
 
 fn casting(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Order> {
     if mode_is(state, "retreat")
-        || !own.queue.is_empty()
+        || !own.queue().is_empty()
         || is_blocked(own)
         || pending_cast_or_use(state)
     {
@@ -128,8 +128,8 @@ fn casting(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Orde
     for (slot, ability) in state.ability_book(own.id)?.iter().enumerate() {
         if !ability.level.is_some_and(|level| level > 0)
             || ability.passive
-            || !ability.cooldown_left.is_zero()
-            || ability.mana_cost.unwrap_or(i32::MAX).max(0) > own.mana
+            || !ability.cooldown_left().is_zero()
+            || ability.mana_cost().unwrap_or(i32::MAX).max(0) > own.mana
         {
             continue;
         }
@@ -145,7 +145,7 @@ fn casting(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Orde
                 .or_else(|| {
                     creep.filter(|target| {
                         i64::from(own.mana)
-                            >= i64::from(ability.mana_cost.unwrap_or(i32::MAX).max(0)) * 2
+                            >= i64::from(ability.mana_cost().unwrap_or(i32::MAX).max(0)) * 2
                             && radial_fit(own, target, reach)
                             && creep_cluster(snapshot, own, target) >= 2
                     })

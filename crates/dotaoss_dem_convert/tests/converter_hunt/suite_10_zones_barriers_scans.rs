@@ -365,10 +365,10 @@ fn active_toggle_on_voodoo_restoration_reports_zero_mana_cost() {
         .expect("sanity: Voodoo Restoration must be projected");
     assert!(ab.on, "sanity: Voodoo Restoration must project on=true");
     assert_eq!(
-        ab.mana_cost,
+        ab.mana_cost(),
         Some(0),
         "toggled-ON Voodoo Restoration must report mana_cost=Some(0), got {:?}",
-        ab.mana_cost
+        ab.mana_cost()
     );
 }
 

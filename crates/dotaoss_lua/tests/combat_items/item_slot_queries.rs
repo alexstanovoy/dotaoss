@@ -135,7 +135,7 @@ fn named_item_slots_follow_real_swaps_sales_and_the_owned_dead_kit() {
             .iter_mut()
             .find(|player| player.slot == slot)
             .expect("player");
-        player.kit = Some(kit);
+        player.set_kit(Some(kit));
         player.respawn_left = dotaoss_proto::Ticks::new(600);
         view.units.retain(|unit| unit.id != own);
         view.aggro.clear();

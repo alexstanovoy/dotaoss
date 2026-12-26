@@ -27,7 +27,7 @@ fn tiara_of_selemene_secret_shop_only_cost_refund_and_sellback() {
         s.view(hero)
             .try_item("item_tiara_of_selemene")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1700)
     );
 
@@ -37,7 +37,7 @@ fn tiara_of_selemene_secret_shop_only_cost_refund_and_sellback() {
         s.view(hero)
             .try_item("item_tiara_of_selemene")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1700)
     );
     s.hero(hero).sell("item_tiara_of_selemene");
@@ -50,7 +50,7 @@ fn tiara_of_selemene_secret_shop_only_cost_refund_and_sellback() {
         s.view(hero)
             .try_item("item_tiara_of_selemene")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(850)
     );
     s.hero(hero).sell("item_tiara_of_selemene");

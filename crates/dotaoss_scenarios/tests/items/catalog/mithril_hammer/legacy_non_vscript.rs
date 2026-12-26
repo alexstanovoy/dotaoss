@@ -25,7 +25,7 @@ fn mithril_hammer_shop_cost_refund_and_desolator_combine() {
         s.view(axe)
             .try_item("item_mithril_hammer")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1600)
     );
     let g_pre = s.player(axe).gold();
@@ -39,7 +39,7 @@ fn mithril_hammer_shop_cost_refund_and_desolator_combine() {
         s.view(axe)
             .try_item("item_mithril_hammer")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(800)
     );
     let g_pre = s.player(axe).gold();

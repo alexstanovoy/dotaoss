@@ -418,8 +418,8 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
     };
     for hero in [&mut own_hero, &mut enemy_real] {
         hero.statuses.bits |= StatusFlags::MUTED | StatusFlags::PRIVATE;
-        hero.true_sight_radius = Some(Fixed::from_int(500));
-        hero.controllable_by = Some(1 << hero.owner.unwrap().index());
+        hero.set_true_sight_radius(Some(Fixed::from_int(500)));
+        hero.set_controllable_by(Some(1 << hero.owner.unwrap().index()));
         hero.neutral = Some(neutral);
         let bottle = hero.items[0].as_mut().unwrap();
         bottle.id = ItemId::BOTTLE;
@@ -618,21 +618,21 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
     assert_eq!(own.effects.len(), 1);
     assert_eq!(own.effects[0].id, EffectId::ILLUSION);
     assert_eq!(own.effects[0].caster, None);
-    assert_eq!(own.abilities[0].cooldown_left, Ticks::new(150));
+    assert_eq!(own.abilities[0].cooldown_left(), Ticks::new(150));
     assert_eq!(
-        own.items[0].as_ref().unwrap().cooldown_left,
+        own.items[0].as_ref().unwrap().cooldown_left(),
         Ticks::new(120)
     );
-    assert_eq!(own.items[0].as_ref().unwrap().mute_left, Ticks::new(90));
-    assert_eq!(own.cast_rates, Some((8500, 10000)));
+    assert_eq!(own.items[0].as_ref().unwrap().mute_left(), Ticks::new(90));
+    assert_eq!(own.cast_rates(), Some((8500, 10000)));
     assert_eq!(
         own.vision_grant,
         Some((Team::Radiant, Fixed::from_int(300)))
     );
 
-    assert!(own.vision_radius.is_some());
-    assert_eq!(own.true_sight_radius, Some(Fixed::from_int(500)));
-    assert_eq!(own.controllable_by, Some(1));
+    assert!(own.vision_radius().is_some());
+    assert_eq!(own.true_sight_radius(), Some(Fixed::from_int(500)));
+    assert_eq!(own.controllable_by(), Some(1));
     assert_eq!(
         own.statuses.bits & StatusFlags::PRIVATE,
         StatusFlags::PRIVATE
@@ -641,19 +641,19 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
     assert_eq!(own.neutral, Some(neutral));
     assert_eq!(own.items[0].unwrap().rune, Some(rune));
     assert_eq!(
-        rad.player(SlotId::of::<0>()).unwrap().reliable_gold,
+        rad.player(SlotId::of::<0>()).unwrap().reliable_gold(),
         Some(350)
     );
-    assert_eq!(rad.player(SlotId::of::<5>()).unwrap().reliable_gold, None);
+    assert_eq!(rad.player(SlotId::of::<5>()).unwrap().reliable_gold(), None);
     assert!(rad.player(SlotId::of::<5>()).unwrap().abandoned);
     assert_eq!(rad.time_of_day_override, view.time_of_day_override);
 
     let enemy = rad.unit(enemy_id).unwrap();
     assert_eq!(
         (
-            enemy.vision_radius,
-            enemy.true_sight_radius,
-            enemy.controllable_by
+            enemy.vision_radius(),
+            enemy.true_sight_radius(),
+            enemy.controllable_by()
         ),
         (None, None, None)
     );
@@ -675,24 +675,27 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
     assert_eq!(
         (
             enemy.abilities[0].level,
-            enemy.abilities[0].mana_cost,
-            enemy.abilities[0].range
+            enemy.abilities[0].mana_cost(),
+            enemy.abilities[0].range()
         ),
         (None, None, None)
     );
-    assert_eq!(enemy.abilities[0].cooldown_left, Ticks::ZERO);
-    assert_eq!(enemy.abilities[0].learnable, None);
-    assert_eq!(enemy.abilities[0].charges, 0);
-    assert_eq!(enemy.abilities[0].charge_restore_left, Ticks::ZERO);
-    assert_eq!(enemy.items[0].as_ref().unwrap().cooldown_left, Ticks::ZERO);
-    assert_eq!(enemy.items[0].as_ref().unwrap().mute_left, Ticks::ZERO);
+    assert_eq!(enemy.abilities[0].cooldown_left(), Ticks::ZERO);
+    assert_eq!(enemy.abilities[0].learnable(), None);
+    assert_eq!(enemy.abilities[0].charges(), 0);
+    assert_eq!(enemy.abilities[0].charge_restore_left(), Ticks::ZERO);
     assert_eq!(
-        enemy.town_portal.as_ref().unwrap().cooldown_left,
+        enemy.items[0].as_ref().unwrap().cooldown_left(),
         Ticks::ZERO
     );
-    assert_eq!(enemy.town_portal.as_ref().unwrap().mute_left, Ticks::ZERO);
-    assert_eq!(enemy.cast, None);
-    assert_eq!(enemy.cast_rates, None);
+    assert_eq!(enemy.items[0].as_ref().unwrap().mute_left(), Ticks::ZERO);
+    assert_eq!(
+        enemy.town_portal.as_ref().unwrap().cooldown_left(),
+        Ticks::ZERO
+    );
+    assert_eq!(enemy.town_portal.as_ref().unwrap().mute_left(), Ticks::ZERO);
+    assert_eq!(enemy.cast(), None);
+    assert_eq!(enemy.cast_rates(), None);
     assert_eq!(enemy.vision_grant, None);
 
     // Enemy illusion tag stripped & PlayerView::unit withheld while same-side illusion is live.
@@ -950,7 +953,7 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
     ];
 
     let mut own_player = test_player(SlotId::of::<0>(), Team::Radiant, HeroId::PUDGE, own_id);
-    own_player.neutral_offer = Some(NeutralOfferView {
+    own_player.set_neutral_offer(Some(NeutralOfferView {
         madstone: 6,
         madstone_cap: Some(10),
         crafted_tier: 0,
@@ -959,14 +962,14 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
         craft_cost: Some(6),
         artifacts: vec![ItemId::GRISGRIS],
         enchantments: Vec::new(),
-    });
+    }));
     let mut enemy_player = test_player(
         SlotId::of::<5>(),
         Team::Dire,
         HeroId::NAGA_SIREN,
         enemy_vis_id,
     );
-    enemy_player.neutral_offer = Some(NeutralOfferView {
+    enemy_player.set_neutral_offer(Some(NeutralOfferView {
         madstone: 5,
         madstone_cap: Some(10),
         crafted_tier: 1,
@@ -975,7 +978,7 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
         craft_cost: None,
         artifacts: Vec::new(),
         enchantments: Vec::new(),
-    });
+    }));
     let view = WorldView {
         tick: Tick::new(100),
         viewer: None,
@@ -1013,14 +1016,14 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
     assert!(
         rad.player(SlotId::of::<0>())
             .unwrap()
-            .neutral_offer
+            .neutral_offer()
             .is_some(),
         "own NeutralOfferView must survive"
     );
     assert!(
         rad.player(SlotId::of::<5>())
             .unwrap()
-            .neutral_offer
+            .neutral_offer()
             .is_none(),
         "enemy NeutralOfferView must be stripped"
     );
@@ -1406,7 +1409,7 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     );
     own.pos = low_pos;
     own.effects.clear();
-    own.cast = None;
+    own.set_cast(None);
     let mut enemy_fog = test_hero(
         enemy_raw,
         Team::Dire,
@@ -1420,7 +1423,7 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     enemy_fog.pos = high_pos;
     enemy_fog.level = 5;
     enemy_fog.effects.clear();
-    enemy_fog.cast = None;
+    enemy_fog.set_cast(None);
     let mut pool_u = enemy_fog.clone();
     pool_u.id = pool_raw;
     pool_u.kind = UnitKind::LotusPool;
@@ -1513,7 +1516,7 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     );
     enemy_ill.pos = low_pos;
     enemy_ill.level = 4; // stale spawn level -> wear_sheet must copy visible real hero's level 7!
-    enemy_ill.cast = None;
+    enemy_ill.set_cast(None);
     enemy_ill.effects.push(EffectView {
         effective_controls: 0,
         id: EffectId::TIMED_LIFE,
@@ -1630,7 +1633,7 @@ fn enemy_teleport_to_fogged_enemy_tower_is_hidden_in_view_and_events() {
         },
     );
     own.pos = Vec2::from_ints(2000, 2000);
-    own.vision_radius = Some(Fixed::from_int(1800));
+    own.set_vision_radius(Some(Fixed::from_int(1800)));
 
     let mut enemy_fog = test_hero(
         enemy_id,
@@ -1660,7 +1663,7 @@ fn enemy_teleport_to_fogged_enemy_tower_is_hidden_in_view_and_events() {
     dire_tower.hero = None;
     dire_tower.owner = None;
     dire_tower.pos = Vec2::from_ints(13500, 13500);
-    dire_tower.vision_radius = Some(Fixed::from_int(1900));
+    dire_tower.set_vision_radius(Some(Fixed::from_int(1900)));
 
     let tp = TeleportView {
         slot: SlotId::of::<5>(),
@@ -1724,7 +1727,7 @@ fn enemy_teleport_to_fogged_enemy_tower_is_hidden_in_view_and_events() {
     ward.kind = UnitKind::Ward;
     ward.hero = None;
     ward.pos = tp.destination;
-    ward.vision_radius = Some(Fixed::from_int(1600));
+    ward.set_vision_radius(Some(Fixed::from_int(1600)));
     let raw_seen = WorldView {
         tick: Tick::new(101),
         units: vec![own, enemy_fog, dire_tower, ward],
@@ -1792,7 +1795,7 @@ fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
         },
     );
     own.pos = Vec2::from_ints(1000, 1000);
-    own.vision_radius = Some(Fixed::from_int(1800));
+    own.set_vision_radius(Some(Fixed::from_int(1800)));
 
     let mut pool_u = own.clone();
     pool_u.id = pool_id;
@@ -1801,7 +1804,7 @@ fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
     pool_u.hero = None;
     pool_u.owner = None;
     pool_u.pos = Vec2::from_ints(1200, 1000);
-    pool_u.vision_radius = Some(Fixed::ZERO);
+    pool_u.set_vision_radius(Some(Fixed::ZERO));
     pool_u.vision_grant = None;
     pool_u.effects.clear();
     pool_u.seen_by = Some(SeenBy {
@@ -2422,7 +2425,7 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
             charge_restore_left: Ticks::new(0),
         },
     ];
-    own.town_portal.as_mut().unwrap().mana_cost = 55;
+    own.town_portal.as_mut().unwrap().set_mana_cost(55);
 
     let mut enemy = test_hero(
         enemy_id,
@@ -2485,7 +2488,7 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
             charge_restore_left: Ticks::new(0),
         },
     ];
-    enemy.town_portal.as_mut().unwrap().mana_cost = 55;
+    enemy.town_portal.as_mut().unwrap().set_mana_cost(55);
 
     let raw = WorldView {
         tick: Tick::new(50),
@@ -2501,12 +2504,12 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
     let own_v = rad.unit(own_id).unwrap();
     assert!(own_v.abilities[0].on, "own autocast state must remain");
     assert_eq!(
-        own_v.abilities[1].mana_cost,
+        own_v.abilities[1].mana_cost(),
         Some(82),
         "own reduced ability mana_cost must remain"
     );
     assert_eq!(
-        own_v.town_portal.as_ref().unwrap().mana_cost,
+        own_v.town_portal.as_ref().unwrap().mana_cost(),
         55,
         "own reduced item mana_cost must remain"
     );
@@ -2521,11 +2524,12 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
         "enemy public toggle Pulse Nova ab.on must be preserved"
     );
     assert_eq!(
-        en_v.abilities[2].mana_cost, None,
+        en_v.abilities[2].mana_cost(),
+        None,
         "enemy ability mana_cost must be normalized to nominal level cost"
     );
     assert_eq!(
-        en_v.town_portal.as_ref().unwrap().mana_cost,
+        en_v.town_portal.as_ref().unwrap().mana_cost(),
         crate::item_def(ItemId::TOWN_PORTAL_SCROLL)
             .unwrap()
             .mana_cost,
@@ -2804,7 +2808,7 @@ fn event_sight_fixture() -> WorldView {
         HeroId::PUDGE,
         visible,
     );
-    eye.vision_radius = Some(Fixed::from_int(800));
+    eye.set_vision_radius(Some(Fixed::from_int(800)));
     let caster = test_hero(
         EntityId::new(2, 1),
         Team::Dire,
@@ -3011,7 +3015,7 @@ fn visible_enemy_caster_does_not_disclose_a_fogged_landing() {
 #[test]
 fn a_landing_at_a_visible_target_does_not_name_an_unseen_missile() {
     let mut view = event_sight_fixture();
-    view.units[0].vision_radius = None;
+    view.units[0].set_vision_radius(None);
     let target = &view.units[0];
     let caster = view.units[2].id;
     let at = target.pos;
@@ -3203,7 +3207,7 @@ fn enemy_ground_zone_is_visible_at_its_rim_with_its_timer_redacted() {
         HeroId::PUDGE,
         SeenBy::default(),
     );
-    eye.vision_radius = Some(Fixed::from_int(600));
+    eye.set_vision_radius(Some(Fixed::from_int(600)));
     let raw = WorldView {
         units: vec![eye],
         ground_zones: vec![
@@ -3713,9 +3717,9 @@ fn cross_seat_disguising_illusion_of_fogged_teammate_masks_owner_slot() {
     );
     let equipment = vis_gyro.neutral.expect("visible illusion equipment");
     assert_eq!(equipment.artifact, ItemId::BLINK_DAGGER);
-    assert_eq!(equipment.mana_cost, None);
-    assert_eq!(equipment.cooldown_left, Ticks::ZERO);
-    assert!(!equipment.active);
+    assert_eq!(equipment.mana_cost(), None);
+    assert_eq!(equipment.cooldown_left(), Ticks::ZERO);
+    assert!(!equipment.active());
 }
 
 #[test]
@@ -4076,9 +4080,9 @@ fn side_facts_give_the_enemy_the_bar_it_is_told_in_place_of_the_songs_it_is_not(
         assert_eq!(
             (
                 ability.level,
-                ability.mana_cost,
-                ability.range,
-                ability.cooldown_left
+                ability.mana_cost(),
+                ability.range(),
+                ability.cooldown_left()
             ),
             (None, None, None, Ticks::ZERO),
             "{:?} stays redacted for the other side",
@@ -4214,7 +4218,7 @@ fn side_projector_new_resume_state_matches_continuous_stream() {
         SEEN_BY_BOTH,
     );
     rad.pos = Vec2::from_ints(1200, 1200);
-    rad.vision_radius = Some(Fixed::from_int(800));
+    rad.set_vision_radius(Some(Fixed::from_int(800)));
     let mut dire = test_hero(
         dire_id,
         Team::Dire,
@@ -4315,7 +4319,7 @@ fn side_projector_project_into_precomputed_sight_matches_internal_sight() {
         SEEN_BY_BOTH,
     );
     rad.pos = Vec2::from_ints(1200, 1200);
-    rad.vision_radius = Some(Fixed::from_int(800));
+    rad.set_vision_radius(Some(Fixed::from_int(800)));
 
     let rec = SpectatorRecord {
         tick: Tick::new(10),
@@ -4379,7 +4383,7 @@ fn redact_open_view_strips_settled_and_private_neutral_offers() {
 
     let unit_id = EntityId::new(1, 1);
     let mut seated = test_player(SlotId::of::<0>(), Team::Radiant, HeroId::AXE, unit_id);
-    seated.neutral_offer = Some(NeutralOfferView {
+    seated.set_neutral_offer(Some(NeutralOfferView {
         madstone: 6,
         madstone_cap: Some(10),
         crafted_tier: 0,
@@ -4388,7 +4392,7 @@ fn redact_open_view_strips_settled_and_private_neutral_offers() {
         craft_cost: Some(6),
         artifacts: vec![ItemId::GRISGRIS],
         enchantments: Vec::new(),
-    });
+    }));
     let view = WorldView {
         tick: Tick::new(5),
         players: vec![seated],
@@ -4411,7 +4415,8 @@ fn redact_open_view_strips_settled_and_private_neutral_offers() {
     assert_eq!(open.tick, Tick::new(5));
     assert_eq!(open.order_delays[0].settled, None);
     assert_eq!(
-        open.players[0].neutral_offer, None,
+        open.players[0].neutral_offer(),
+        None,
         "open-spectator view must strip private neutral_offer"
     );
 }
@@ -4528,7 +4533,7 @@ fn fog_indistinguishability_hidden_enemy_mutations_leave_side_record_identical()
                 SEEN_BY_BOTH,
             );
             rad.pos = Vec2::from_ints(1200, 1200);
-            rad.vision_radius = Some(Fixed::from_int(800));
+            rad.set_vision_radius(Some(Fixed::from_int(800)));
             let mut dire = test_hero(
                 enemy_id,
                 Team::Dire,
@@ -4543,7 +4548,7 @@ fn fog_indistinguishability_hidden_enemy_mutations_leave_side_record_identical()
             let mut dire_player =
                 test_player(SlotId::of::<5>(), Team::Dire, HeroId::LINA, enemy_id);
             dire_player.level = level;
-            dire_player.gold = Some(hp);
+            dire_player.set_gold(Some(hp));
             SpectatorRecord {
                 tick: Tick::new(2),
                 view: WorldView {
@@ -4628,7 +4633,7 @@ fn project_into_precomputed_sight_preserves_essence_distiller_extra_sights() {
         SEEN_BY_BOTH,
     );
     rad_unit.pos = rad_pos;
-    rad_unit.vision_radius = Some(Fixed::from_int(800));
+    rad_unit.set_vision_radius(Some(Fixed::from_int(800)));
     let mut dire_unit = test_hero(
         dire_id,
         Team::Dire,
@@ -4637,7 +4642,7 @@ fn project_into_precomputed_sight_preserves_essence_distiller_extra_sights() {
         SEEN_BY_DIRE,
     );
     dire_unit.pos = dire_pos;
-    dire_unit.vision_radius = Some(Fixed::from_int(800));
+    dire_unit.set_vision_radius(Some(Fixed::from_int(800)));
 
     let make_view = |tick: u32, extra_zone: bool| {
         let mut view = WorldView {

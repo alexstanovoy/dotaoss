@@ -12,7 +12,7 @@ fn skypiercer_reach_includes_an_aether_lens() {
     // `GetEffectiveCastRange` to 700.
     let (mut s, [es]) =
         TestServer::arena([Seat::rad(HeroId::EARTHSHAKER).item("item_skypiercer")]).build();
-    let reach = |s: &TestServer| s.view(es).item("item_skypiercer").range;
+    let reach = |s: &TestServer| s.view(es).item("item_skypiercer").range();
     assert_eq!(reach(&s), 500);
     s.hero(es).item("item_aether_lens");
     s.advance(100.ms());

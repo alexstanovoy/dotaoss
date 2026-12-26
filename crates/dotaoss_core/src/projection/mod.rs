@@ -57,7 +57,7 @@ pub fn open_view_needs_redaction(view: &WorldView) -> bool {
         || view
             .players
             .iter()
-            .any(|player| player.neutral_offer.is_some())
+            .any(|player| player.neutral_offer().is_some())
 }
 
 /// Redacts a [`WorldView`] for an open-eyed spectator.
@@ -71,7 +71,7 @@ pub fn redact_open_view(view: &WorldView) -> WorldView {
         delay.settled = None;
     }
     for player in &mut open.players {
-        player.neutral_offer = None;
+        player.set_neutral_offer(None);
     }
     open
 }

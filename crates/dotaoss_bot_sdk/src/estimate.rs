@@ -143,7 +143,7 @@ pub fn spell_damage(
     let magic_reaches = magic_reaches(target);
     let mut mana = actor.mana.max(0);
     for ability in &actor.abilities {
-        let (Some(level @ 1..), Some(mana_cost)) = (ability.level, ability.mana_cost) else {
+        let (Some(level @ 1..), Some(mana_cost)) = (ability.level, ability.mana_cost()) else {
             continue;
         };
         let Some(definition) = dotaoss_core::ability_def(ability.id) else {
@@ -253,7 +253,7 @@ fn item_damage(
                     actor,
                     dotaoss_proto::ItemSlot::new(slot as u8)?,
                     item,
-                )) || !budget_readiness(actor, mana, item.mana_cost).is_legal())
+                )) || !budget_readiness(actor, mana, item.mana_cost()).is_legal())
             {
                 return None;
             }
@@ -266,7 +266,7 @@ fn item_damage(
                 return None;
             }
             if available {
-                mana = mana.saturating_sub(item.mana_cost.max(0));
+                mana = mana.saturating_sub(item.mana_cost().max(0));
             }
             let burn = duration
                 .min(f64::from(grenade.debuff_ticks) / f64::from(rules::TICKS_PER_SECOND))

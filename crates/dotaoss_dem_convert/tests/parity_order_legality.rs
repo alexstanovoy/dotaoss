@@ -47,7 +47,7 @@ fn telekinesis_verdict(shard: bool, target: i32) -> Verdict {
     let replay = convert_and_validate(demo.build());
     assert_eq!(
         replay.team_snapshots[0][0].players[0]
-            .upgrades
+            .upgrades()
             .unwrap()
             .shard,
         shard

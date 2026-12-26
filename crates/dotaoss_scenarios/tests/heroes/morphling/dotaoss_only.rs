@@ -52,12 +52,18 @@ fn morphling_told_cast_range_includes_ebb_and_flow_strength() {
     s.advance(100.ms());
 
     // Control: at rank 1, Adaptive Strike's told reach is at least its bare KV 600.
-    assert!(s.view(morph).ability(Ab::ADAPTIVE_STRIKE).range >= Some(600));
-    assert_eq!(s.view(morph).ability(Ab::ADAPTIVE_STRIKE).range, Some(604));
+    assert!(s.view(morph).ability(Ab::ADAPTIVE_STRIKE).range() >= Some(600));
+    assert_eq!(
+        s.view(morph).ability(Ab::ADAPTIVE_STRIKE).range(),
+        Some(604)
+    );
 
     s.hero(morph).item("item_heart");
     s.advance(100.ms());
-    assert_eq!(s.view(morph).ability(Ab::ADAPTIVE_STRIKE).range, Some(614));
+    assert_eq!(
+        s.view(morph).ability(Ab::ADAPTIVE_STRIKE).range(),
+        Some(614)
+    );
 }
 
 #[test]

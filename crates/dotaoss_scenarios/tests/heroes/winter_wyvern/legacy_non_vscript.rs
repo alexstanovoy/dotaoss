@@ -92,7 +92,7 @@ fn arctic_burn_scepter_toggle_off_and_mana_drain_legacy() {
     s.hero(ww).cast(Ab::ARCTIC_BURN).until_cast();
     assert_eq!(s.view(ww).mana, mp0 - 115);
     assert!(s.view(ww).ability(Ab::ARCTIC_BURN).on);
-    assert_eq!(s.view(ww).ability(Ab::ARCTIC_BURN).mana_cost, Some(0));
+    assert_eq!(s.view(ww).ability(Ab::ARCTIC_BURN).mana_cost(), Some(0));
     assert_eq!(s.view(ww).move_speed.to_int(), ms0 * 125 / 100);
     let mp_start = s.view(ww).mana;
     s.advance(1.s());

@@ -782,7 +782,7 @@ pub(super) fn populate_control_hosts(units: &mut [UnitView]) {
     }
     for (rider, host_id) in rider_hosts {
         if let Some(unit) = units.iter_mut().find(|u| u.id == rider) {
-            unit.control_host = Some(host_id);
+            unit.set_control_host(Some(host_id));
         }
     }
 }

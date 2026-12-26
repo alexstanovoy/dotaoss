@@ -204,12 +204,12 @@ fn owned_dead_position_survives_track_expiry_and_purchase_reaches_the_server() {
             34 * 30 - 483,
             "the purchase step is one tick past the expiry stretch"
         );
-        let kit = player.kit.as_ref().expect("owned dead kit");
+        let kit = player.kit().expect("owned dead kit");
         let purchased = kit
             .items
             .iter()
             .flatten()
-            .chain(player.stash.as_ref().expect("stash").iter().flatten())
+            .chain(player.stash().expect("stash").iter().flatten())
             .filter(|item| item.id == ItemId::IRON_BRANCH)
             .count();
         assert_eq!(

@@ -57,7 +57,7 @@ fn sniper_take_aim_active_adds_bonus_vision() {
         sniper.effects
     );
     assert_eq!(
-        base_sniper.vision_radius,
+        base_sniper.vision_radius(),
         Some(Fixed::from_int(1800)),
         "sanity: baseline Sniper daytime vision must be 1800"
     );
@@ -69,7 +69,7 @@ fn sniper_take_aim_active_adds_bonus_vision() {
 
     // Rank-4 active Take Aim adds +1250 vision on top of 1800 daytime vision -> 3050.
     assert_eq!(
-        sniper.vision_radius,
+        sniper.vision_radius(),
         Some(Fixed::from_int(1800 + 1250)),
         "active rank-4 Take Aim must add +1250 bonus vision (1800 -> 3050)"
     );
@@ -120,13 +120,13 @@ fn train_ability_on_learn_group_sub_maps_to_primary_learnable_slot() {
         .expect("sanity: Morphling must have slot 4");
     assert_eq!(slot3.id, AbilityId::ATTRIBUTE_SHIFT_AGI);
     assert_eq!(
-        slot3.learnable,
+        slot3.learnable(),
         Some(true),
         "sanity: primary slot ATTRIBUTE_SHIFT_AGI must be learnable"
     );
     assert_eq!(slot4.id, AbilityId::ATTRIBUTE_SHIFT_STR);
     assert_eq!(
-        slot4.learnable,
+        slot4.learnable(),
         Some(false),
         "sanity: sub-ability slot ATTRIBUTE_SHIFT_STR must not be directly learnable"
     );

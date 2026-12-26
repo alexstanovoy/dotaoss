@@ -103,10 +103,10 @@ fn query_snapshot(
     body.effects = query_effects();
     if active {
         assert_eq!(body.abilities.len(), 6, "six received Shadow Fiend slots");
-        body.cast = Some(dotaoss_proto::CastView {
+        body.set_cast(Some(dotaoss_proto::CastView {
             ability: Some(body.abilities[0].id),
             goes_off_in: dotaoss_proto::Ticks::new(1),
-        });
+        }));
         body.statuses.bits |= dotaoss_proto::StatusFlags::CASTING;
     }
     let position = body.pos;

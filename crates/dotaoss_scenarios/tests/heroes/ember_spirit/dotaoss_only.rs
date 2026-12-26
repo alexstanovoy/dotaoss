@@ -134,15 +134,15 @@ fn fire_remnant_told_reach_includes_scepter_and_aether_lens() {
     .passive()
     .build();
     // Control: bare cast range is 1400 in both engines.
-    assert_eq!(s.view(ember).ability(Ab::FIRE_REMNANT).range, Some(1400));
+    assert_eq!(s.view(ember).ability(Ab::FIRE_REMNANT).range(), Some(1400));
 
     s.hero(ember).scepter();
     s.advance(100.ms());
-    assert_eq!(s.view(ember).ability(Ab::FIRE_REMNANT).range, Some(3000));
+    assert_eq!(s.view(ember).ability(Ab::FIRE_REMNANT).range(), Some(3000));
 
     s.hero(ember).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(ember).ability(Ab::FIRE_REMNANT).range, Some(3200));
+    assert_eq!(s.view(ember).ability(Ab::FIRE_REMNANT).range(), Some(3200));
 }
 
 /// Live build 7029: `ember_spirit_sleight_of_fist` tells reach 650 bare and 850 with Aether Lens.
@@ -158,11 +158,17 @@ fn sleight_of_fist_told_reach_includes_aether_lens() {
     .passive()
     .build();
     // Control: bare cast range is 650 in both engines.
-    assert_eq!(s.view(ember).ability(Ab::SLEIGHT_OF_FIST).range, Some(650));
+    assert_eq!(
+        s.view(ember).ability(Ab::SLEIGHT_OF_FIST).range(),
+        Some(650)
+    );
 
     s.hero(ember).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(ember).ability(Ab::SLEIGHT_OF_FIST).range, Some(850));
+    assert_eq!(
+        s.view(ember).ability(Ab::SLEIGHT_OF_FIST).range(),
+        Some(850)
+    );
 }
 
 /// Live build 7029: `ember_spirit_activate_fire_remnant` tells its global reach (99999 bare,
@@ -184,7 +190,7 @@ fn activate_fire_remnant_told_reach_is_global() {
         Some(3)
     );
     assert_eq!(
-        s.view(ember).ability(Ab::ACTIVATE_FIRE_REMNANT).range,
+        s.view(ember).ability(Ab::ACTIVATE_FIRE_REMNANT).range(),
         Some(99_999)
     );
 }

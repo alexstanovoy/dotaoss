@@ -127,7 +127,7 @@ fn spirit_bear_ability_bar_matches_dota_slot_order() {
         .unit_view(bear)
         .abilities
         .iter()
-        .filter(|a| a.visible)
+        .filter(|a| a.visible())
         .map(|a| a.id)
         .collect();
     assert_eq!(

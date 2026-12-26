@@ -100,8 +100,7 @@ fn check(game: &LocalDriver<2>, hero: Entity, stage: usize, failures: &mut Vec<S
         .key;
     let player = game.view(0).player(SlotId::of::<0>()).unwrap();
     let abilities = player
-        .kit
-        .as_ref()
+        .kit()
         .map(|kit| &kit.abilities)
         .or_else(|| {
             player
@@ -277,13 +276,13 @@ fn new_grant_state(game: &LocalDriver<2>, scepter: bool) {
             continue;
         }
         assert_eq!(
-            ability.cooldown_left,
+            ability.cooldown_left(),
             dotaoss_proto::Ticks::ZERO,
             "{} new grant has no running cooldown",
             def.key
         );
         assert_eq!(
-            ability.charge_restore_left,
+            ability.charge_restore_left(),
             dotaoss_proto::Ticks::ZERO,
             "{} new grant has no running recharge",
             def.key
@@ -292,7 +291,7 @@ fn new_grant_state(game: &LocalDriver<2>, scepter: bool) {
             dotaoss_core::ability_data(def.key).and_then(|data| data.find("AbilityCharges"))
         {
             assert_eq!(
-                i32::from(ability.charges),
+                i32::from(ability.charges()),
                 capacity.at(0).int(),
                 "{} initial charges",
                 def.key

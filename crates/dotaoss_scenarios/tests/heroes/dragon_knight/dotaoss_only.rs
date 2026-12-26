@@ -11,7 +11,7 @@ fn bar(s: &TestServer, dk: dotaoss_testkit::SeatHandle) -> Vec<Ab> {
         .as_view()
         .abilities
         .iter()
-        .filter(|a| a.visible)
+        .filter(|a| a.visible())
         .map(|a| a.id)
         .collect()
 }
@@ -71,13 +71,13 @@ fn breathe_fire_reach_includes_aether_lens_and_elder_dragon_form() {
     ])
     .passive()
     .build();
-    assert_eq!(s.view(dk).ability(Ab::BREATHE_FIRE).range, Some(1000));
+    assert_eq!(s.view(dk).ability(Ab::BREATHE_FIRE).range(), Some(1000));
     s.hero(dk).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(dk).ability(Ab::BREATHE_FIRE).range, Some(1200));
+    assert_eq!(s.view(dk).ability(Ab::BREATHE_FIRE).range(), Some(1200));
     s.hero(dk).cast(Ab::ELDER_DRAGON_FORM).until_cast();
     s.advance(100.ms());
-    assert_eq!(s.view(dk).ability(Ab::BREATHE_FIRE).range, Some(1550));
+    assert_eq!(s.view(dk).ability(Ab::BREATHE_FIRE).range(), Some(1550));
 }
 
 /// Live Dota 7.42a (`build 7029`): casting Elder Dragon Form with Aghanim's Scepter lays

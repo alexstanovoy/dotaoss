@@ -32,7 +32,7 @@ fn refresher_recipe_cost_secret_shop_combine_lock_disassemble_and_sellback() {
         s.view(lina)
             .try_item("item_recipe_refresher")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(1600)
     );
     s.hero(lina)
@@ -43,7 +43,7 @@ fn refresher_recipe_cost_secret_shop_combine_lock_disassemble_and_sellback() {
         s.view(lina)
             .try_item("item_recipe_refresher")
             .unwrap()
-            .sell_price,
+            .sell_price(),
         Some(800)
     );
     s.hero(lina).sell("item_recipe_refresher");
@@ -76,7 +76,10 @@ fn refresher_recipe_cost_secret_shop_combine_lock_disassemble_and_sellback() {
 
     s.advance(10.5.s());
     assert_eq!(
-        s.view(lina).try_item("item_refresher").unwrap().sell_price,
+        s.view(lina)
+            .try_item("item_refresher")
+            .unwrap()
+            .sell_price(),
         Some(2500)
     );
     let slot = s.view(lina).slot_of("item_refresher").unwrap();

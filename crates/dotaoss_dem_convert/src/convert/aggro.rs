@@ -372,7 +372,7 @@ impl AggroTracker {
 
     /// Whether a unit goes on foot: it attacks nobody, is not thrown, and stands where it did not.
     fn walks(&self, unit: &UnitView) -> bool {
-        unit.action_phase
+        unit.action_phase()
             .is_none_or(|phase| phase.phase == UnitActionPhase::IdleMove)
             && unit.forced.is_none()
             && self.stood.get(&unit.id).is_some_and(|&at| at != unit.pos)
@@ -384,14 +384,14 @@ fn of_the_jungle(unit: &UnitView) -> bool {
 }
 
 fn winds_up(unit: &UnitView) -> bool {
-    unit.action_phase
+    unit.action_phase()
         .is_some_and(|phase| phase.phase == UnitActionPhase::AttackWindup)
 }
 
 fn attacks(unit: &UnitView) -> bool {
     winds_up(unit)
         || unit
-            .action_phase
+            .action_phase()
             .is_some_and(|phase| phase.phase == UnitActionPhase::AttackBackswing)
 }
 
@@ -458,7 +458,7 @@ fn attackable(view: &WorldView, target: EntityId) -> bool {
 
 /// The swing of a unit in its windup at `target`.
 fn swing_at(unit: &UnitView, target: EntityId) -> Option<SwingView> {
-    let beats = unit.action_phase?.elapsed.count();
+    let beats = unit.action_phase()?.elapsed.count();
     // The attack point is told at the speed of the attack, which the beats are counted at too.
     let elapsed = beats / attack_gain_uncapped(exact_attack_speed(unit)).max(1);
     let point = TickRate::DOTA.ticks(unit.attack_point).count();
@@ -560,7 +560,9 @@ mod tests {
         let left = |attack_speed: i32, beats: u32| {
             let mut unit = winding_up(minimal_unit(HERO));
             unit.attack_speed = attack_speed;
-            unit.action_phase.as_mut().unwrap().elapsed = Ticks::new(beats);
+            let mut phase = unit.action_phase().unwrap();
+            phase.elapsed = Ticks::new(beats);
+            unit.set_action_phase(Some(phase));
             swing_at(&unit, AHEAD).unwrap().strike_in.count()
         };
         assert_eq!(left(100, 0), 9);

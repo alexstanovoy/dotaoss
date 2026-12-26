@@ -24,7 +24,7 @@ fn grave_chill_reach_includes_an_aether_lens() {
         .level(12)
         .learn(Ab::GRAVE_CHILL, 1)])
     .build();
-    let reach = |s: &TestServer| s.view(visage).ability(Ab::GRAVE_CHILL).range;
+    let reach = |s: &TestServer| s.view(visage).ability(Ab::GRAVE_CHILL).range();
     assert_eq!(reach(&s), Some(625));
     s.hero(visage).item("item_aether_lens");
     s.advance(100.ms());

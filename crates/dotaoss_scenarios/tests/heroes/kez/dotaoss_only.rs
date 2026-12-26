@@ -13,7 +13,7 @@ fn grappling_claw_reach_grows_with_its_rank() {
     for _ in 0..4 {
         s.hero(kez).learn(Ab::GRAPPLING_CLAW, 1);
         s.advance(100.ms());
-        told.push(s.view(kez).ability(Ab::GRAPPLING_CLAW).range);
+        told.push(s.view(kez).ability(Ab::GRAPPLING_CLAW).range());
     }
     assert_eq!(told[0], Some(650), "rank 1 is told right");
     assert_eq!(told, [650, 750, 850, 950].map(Some));
@@ -125,7 +125,7 @@ fn kez_shodo_sai_parry_cancel_replaces_shodo_sai_on_the_bar() {
         s.view(kez)
             .abilities
             .iter()
-            .filter(|a| a.visible)
+            .filter(|a| a.visible())
             .map(|a| a.id)
             .collect()
     };

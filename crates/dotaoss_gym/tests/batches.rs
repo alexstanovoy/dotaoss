@@ -189,7 +189,7 @@ fn in_a_mixed_batch_only_the_refused_order_is_answered_and_the_others_take_effec
     let mut client = session(0, &opening[0]);
     let gold = client
         .own_player()
-        .and_then(|player| player.gold)
+        .and_then(|player| player.gold())
         .expect("own gold");
     let orders = [
         Order::Buy {
@@ -228,7 +228,7 @@ fn in_a_mixed_batch_only_the_refused_order_is_answered_and_the_others_take_effec
     );
     // item_tango costs 90.
     assert_eq!(
-        client.own_player().and_then(|player| player.gold),
+        client.own_player().and_then(|player| player.gold()),
         Some(gold - 90)
     );
     assert!(
@@ -428,7 +428,7 @@ fn assert_shared_seats(env: &SeatEpisode<()>, wire: &[BotSession]) {
             view.players
                 .iter()
                 .filter(|player| player.team != local.team())
-                .all(|player| player.gold.is_none() && player.stash.is_none())
+                .all(|player| player.gold().is_none() && player.stash().is_none())
         );
     }
 }
