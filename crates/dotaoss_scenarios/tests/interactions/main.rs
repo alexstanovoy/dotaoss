@@ -9,6 +9,7 @@ mod dotaoss_only;
 mod forced_motion;
 mod hero_vs_hero;
 mod inventory_and_channels;
+mod leaps_and_interrupts;
 mod orders_through_control;
 mod spell_block_and_reflection;
 mod status_resistance;
