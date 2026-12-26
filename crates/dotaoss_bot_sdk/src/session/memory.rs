@@ -3,8 +3,6 @@
 
 use dotaoss_proto::{EffectId, EntityId, SlotId, UnitKind, UnitView, WorldView};
 
-use crate::session::copy_unit_view;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum BodyRole {
     PrimaryHero,
@@ -94,7 +92,7 @@ impl BodyMemory {
                     let role = classify_role(view, unit, Some(self.bodies[at].role));
                     self.bodies[at].tick = view.tick.index();
                     self.bodies[at].role = role;
-                    copy_unit_view(&mut self.bodies[at].unit, unit);
+                    self.bodies[at].unit.copy_from(unit);
                 }
                 Err(_) => self.bodies.push(Remembered {
                     tick: view.tick.index(),

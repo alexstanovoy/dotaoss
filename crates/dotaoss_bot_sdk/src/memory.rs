@@ -3,7 +3,6 @@ use crate::{
     ActivityClock, BotSession, DirectionHistory, EntityTrack, ItemUseObservation, ItemUseRefusal,
     OwnerUpgrades, RecentDamage, VelocityEstimate,
     bot_actions::{BotActionImpact, BotActionView},
-    session::copy_unit_view,
 };
 use dotaoss_proto::{
     AbilityView, Audience, Body, EntityId, EventKind, HeroId, Inflictor, ItemSlot, ItemView, Kit,
@@ -649,7 +648,7 @@ fn capture_units(
     held.truncate(tracks.len());
     let (over, new) = tracks.split_at(held.len());
     for (known, track) in held.iter_mut().zip(over) {
-        copy_unit_view(&mut known.unit, &track.unit);
+        known.unit.copy_from(&track.unit);
         known.observe(view, track);
     }
     held.extend(new.iter().map(|track| KnownUnit::capture(view, track)));

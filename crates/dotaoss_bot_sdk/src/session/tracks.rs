@@ -648,39 +648,8 @@ fn update_entity(entity: &mut EntityTrack, tick: u32, unit: &UnitView) {
         true => entity.casting_since.or(Some(tick)),
         false => None,
     };
-    copy_unit_view(&mut entity.unit, unit);
+    entity.unit.copy_from(unit);
     entity.visible = true;
-}
-
-/// Overwrites `target` with `source`, reusing every nested allocation.
-///
-/// The struct update copies every other field, so a new field is either
-/// copied or, if it owns memory, a compile error here.
-pub(crate) fn copy_unit_view(target: &mut UnitView, source: &UnitView) {
-    let mut abilities = std::mem::take(&mut target.abilities);
-    let mut items = std::mem::take(&mut target.items);
-    let mut effects = std::mem::take(&mut target.effects);
-    let mut barriers = std::mem::take(&mut target.barriers);
-    let mut queue = std::mem::take(&mut target.queue);
-    let mut hidden_abilities = std::mem::take(&mut target.hidden_abilities);
-    let mut deny = std::mem::take(&mut target.deny);
-    abilities.clone_from(&source.abilities);
-    hidden_abilities.clone_from(&source.hidden_abilities);
-    items.clone_from(&source.items);
-    effects.clone_from(&source.effects);
-    barriers.clone_from(&source.barriers);
-    queue.clone_from(&source.queue);
-    deny.clone_from(&source.deny);
-    *target = UnitView {
-        abilities,
-        hidden_abilities,
-        items,
-        effects,
-        barriers,
-        queue,
-        deny,
-        ..*source
-    };
 }
 
 #[cfg(test)]

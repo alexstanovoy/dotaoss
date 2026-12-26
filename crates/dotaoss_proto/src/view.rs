@@ -1336,8 +1336,8 @@ impl PlayerView {
     /// [`reliable_gold`](Self::reliable_gold), clamped to non-negative. Absent where either is.
     #[must_use]
     pub fn unreliable_gold(&self) -> Option<i32> {
-        self.gold?
-            .checked_sub(self.reliable_gold?)
+        self.gold()?
+            .checked_sub(self.reliable_gold()?)
             .map(|gold| gold.max(0))
     }
 }

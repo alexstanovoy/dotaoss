@@ -1815,7 +1815,8 @@ impl World {
             slots,
             observe_castability,
         );
-        self.hidden_ability_views(entity, mode, &view.abilities, &mut view.hidden_abilities);
+        let (visible, hidden) = view.split_abilities_mut();
+        self.hidden_ability_views(entity, mode, visible, hidden);
         view.ability_layout_epoch = self
             .abilities
             .get(entity)
@@ -1975,7 +1976,7 @@ impl ProjectScratch {
     }
 
     fn save(&mut self, unit: &mut UnitView) {
-        if self.units.len() >= dotaoss_proto::limits::MAX_VIEW_UNITS || !unit_buffers_fit(unit) {
+        if self.units.len() >= dotaoss_proto::limits::MAX_VIEW_UNITS || !unit.buffers_fit() {
             return;
         }
         let buffers = UnitBuffers::take(unit);
@@ -2133,48 +2134,7 @@ fn references_are_carried(view: &WorldView) -> bool {
         })
 }
 
-/// Only retain bounded allocations, with room for ordinary geometric Vec growth: a list that fits
-/// the limit doubles to less than twice of it, from whatever capacity it began with
-/// (`alloc::raw_vec::MIN_NON_ZERO_CAP` = 4 for small limits like `scans`).
-pub(crate) fn recyclable_buffer<T>(buffer: &Vec<T>, limit: usize) -> bool {
-    buffer.len() <= limit && buffer.capacity() <= 2 * limit.max(2)
-}
-
-fn unit_buffers_fit(unit: &UnitView) -> bool {
-    use dotaoss_proto::game_limits::*;
-    recyclable_buffer(&unit.abilities, MAX_ABILITY_SLOTS)
-        && recyclable_buffer(&unit.hidden_abilities, MAX_HIDDEN_ABILITIES)
-        && recyclable_buffer(&unit.items, HERO_ITEM_SLOTS)
-        && recyclable_buffer(&unit.effects, MAX_EFFECTS_PER_UNIT)
-        && recyclable_buffer(&unit.barriers, MAX_BARRIERS_PER_UNIT)
-        && recyclable_buffer(&unit.queue, MAX_QUEUED_ORDERS)
-        && match &unit.deny {
-            Some(dotaoss_proto::DenyEligibility::Only(issuers)) => {
-                recyclable_buffer(issuers, dotaoss_proto::limits::MAX_DENY_ISSUERS)
-            }
-            _ => true,
-        }
-}
-
-fn player_buffers_fit(player: &PlayerView) -> bool {
-    use dotaoss_proto::game_limits::*;
-    player
-        .stash
-        .as_ref()
-        .is_none_or(|stash| recyclable_buffer(stash, STASH_SLOTS))
-        && player
-            .courier_bag
-            .as_ref()
-            .is_none_or(|bag| recyclable_buffer(bag, COURIER_ITEM_SLOTS))
-        && player.kit.as_ref().is_none_or(|kit| {
-            recyclable_buffer(&kit.abilities, MAX_ABILITY_SLOTS)
-                && recyclable_buffer(&kit.items, HERO_ITEM_SLOTS)
-        })
-        && player.neutral_offer.as_ref().is_none_or(|offer| {
-            recyclable_buffer(&offer.artifacts, MAX_NEUTRAL_ARTIFACTS)
-                && recyclable_buffer(&offer.enchantments, MAX_NEUTRAL_ENCHANTMENTS)
-        })
-}
+pub(crate) use dotaoss_proto::recyclable_buffer;
 
 pub(crate) fn prepare_recycled_view(view: &mut WorldView) -> bool {
     use dotaoss_proto::game_limits::*;
@@ -2203,8 +2163,8 @@ pub(crate) fn prepare_recycled_view(view: &mut WorldView) -> bool {
         && recyclable_buffer(&view.tethers, MAX_TETHERS)
         && recyclable_buffer(&view.relocate_warnings, MAX_RELOCATE_WARNINGS)
         && recyclable_buffer(&view.ground_zones, MAX_GROUND_ZONES_VIEW)
-        && view.units.iter().all(unit_buffers_fit)
-        && view.players.iter().all(player_buffers_fit)
+        && view.units.iter().all(UnitView::buffers_fit)
+        && view.players.iter().all(PlayerView::buffers_fit)
         && view
             .tethers
             .iter()
@@ -2299,110 +2259,7 @@ fn keep_within_bounds(viewer: Option<Team>, units: &mut Vec<UnitView>) -> bool {
 /// for sale, how long its items wait, and (for opposing-side units) its
 /// exact cast-point ability and countdown.
 fn keep_to_its_side(unit: &mut UnitView) {
-    let UnitView {
-        id: _,
-        kind: _,
-        team,
-        pos: _,
-        facing: _,
-        hp: _,
-        max_hp: _,
-        mana: _,
-        max_mana: _,
-        move_speed: _,
-        attack_damage: _,
-        attack_range: _,
-        attack_time: _,
-        attack_point: _,
-        attack_speed: _,
-        armor: _,
-        magic_resist: _,
-        collision: _,
-        bound: _,
-        vision_radius,
-        true_sight_radius,
-        statuses: _,
-        attributes: _,
-        primary: _,
-        hero: _,
-        owner: _,
-        level: _,
-        abilities,
-        items,
-        effects: _,
-        attack_damage_min: _,
-        attack_damage_max: _,
-        hp_regen: _,
-        mana_regen: _,
-        town_portal,
-        neutral_creep: _,
-        cast,
-        queue,
-        status_resist: _,
-        evasion: _,
-        seen_by: _,
-        hit_health: _,
-        vision_grant: _,
-        cast_rates: _,
-        gathering: _,
-        lit_for: _,
-        forced: _,
-        channel: _,
-        creep_tier: _,
-        action_phase: _,
-        attack_speed_fraction: _,
-        ability_layout_epoch,
-        active_item,
-        controllable_by,
-        neutral,
-        is_illusion: _,
-        model_team_override: _,
-        barriers,
-        activity: _,
-        control_host,
-        summoned_by: _,
-        template: _,
-        objective_ready: _,
-        deny,
-        hidden_abilities,
-    } = unit;
-    *deny = None;
-    hidden_abilities.clear();
-    barriers.retain(|barrier| barrier.effect.is_some());
-    *vision_radius = None;
-    *true_sight_radius = None;
-    *controllable_by = None;
-    *control_host = None;
-    if let Some(neutral) = neutral {
-        dotaoss_core::redact_neutral_runtime(neutral);
-    }
-    *ability_layout_epoch = 0;
-    *active_item = None;
-    queue.clear();
-    if *team != Team::Neutral {
-        *cast = None;
-    }
-    redact_equipment(abilities, items.iter_mut().flatten().chain(town_portal));
-}
-
-fn redact_equipment<'a>(
-    abilities: &mut [AbilityView],
-    items: impl Iterator<Item = &'a mut ItemView>,
-) {
-    for ability in abilities {
-        dotaoss_core::redact_enemy_ability(ability);
-    }
-    for item in items {
-        item.cooldown_left = Ticks::ZERO;
-        item.mute_left = Ticks::ZERO;
-        item.selling = None;
-        item.locked = None;
-        item.disassembly = None;
-        item.sell_price = None;
-        if let Some(rune) = &mut item.rune {
-            rune.ticks_left = None;
-        }
-    }
+    unit.scrub_enemy_fields(dotaoss_core::redact_enemy_ability);
 }
 
 /// A pool as a number to show: anything above zero shows as at least one

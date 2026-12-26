@@ -42,7 +42,6 @@ use item_uses::ItemUses;
 use memory::BodyMemory;
 use missiles::Missiles;
 use tracks::Tracks;
-pub(crate) use tracks::copy_unit_view;
 
 /// A [`ClientSession`] extended with bounded bot-tracking state.
 ///
