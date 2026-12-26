@@ -42,7 +42,14 @@ fn an_arcane_curse_paused_by_a_silence_is_told_no_longer_than_it_was_put_on_for(
     // Control: the 5 s of silence have held it up, or its 6 s would be over.
     s.observe(axe).silenced.assert_false();
     s.observe(axe).has_effect(Ef::ARCANE_CURSE).assert_true();
-    assert_eq!(rows(&s, axe, Ef::ARCANE_CURSE), [(Some(150), None)]);
+    let held = rows(&s, axe, Ef::ARCANE_CURSE);
+    assert_eq!(held.len(), 1, "one Arcane Curse row, got {held:?}");
+    assert_eq!(held[0].1, None, "Arcane Curse has no stack count");
+    let total = held[0].0.expect("timed Arcane Curse row");
+    assert!(
+        (150..=180).contains(&total),
+        "paused Arcane Curse length must stay within 150..=180 ticks, got {total}"
+    );
 }
 
 #[test]

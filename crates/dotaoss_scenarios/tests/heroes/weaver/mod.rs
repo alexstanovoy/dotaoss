@@ -611,14 +611,15 @@ fn weaver_the_swarm_shard_does_not_reduce_cooldown_on_beetle_death() {
 }
 
 /// Weaver and a Pudge 400 units east of him, both told to hold, with a rank 4 beetle on Pudge.
-/// Pudge faces east, away from Weaver, and his Hearts let him outlast the whole ride.
-fn swarmed_and_holding() -> (TestServer, SeatHandle, SeatHandle, UnitHandle) {
+/// Pudge faces `arena_east(facing_east)`, and his Hearts let him outlast the whole ride.
+fn swarmed_and_holding(facing_east: i32) -> (TestServer, SeatHandle, SeatHandle, UnitHandle) {
     let (mut s, [w, foe]) = arena_of([
         me().level(7)
             .learn(Ab::THE_SWARM, 4)
             .held()
             .no_auto_attack(),
         pudge_at(400)
+            .facing(arena_east(facing_east))
             .items([Item::HEART, Item::HEART, Item::HEART])
             .held()
             .no_auto_attack(),
@@ -636,7 +637,7 @@ fn swarmed_and_holding() -> (TestServer, SeatHandle, SeatHandle, UnitHandle) {
 #[ignore = "pv3 RED: the beetle pushes its host along: after 3 s live at 13648 where he stood, \
             Rust 13291"]
 fn weaver_the_swarm_beetle_does_not_push_a_host_that_holds_its_ground() {
-    let (mut s, _w, foe, beetle) = swarmed_and_holding();
+    let (mut s, _w, foe, beetle) = swarmed_and_holding(900);
     s.advance(3.s());
     // Control: the beetle is riding and has bitten, so it has been on the host all along.
     s.observe(beetle).alive.assert_true();
@@ -650,7 +651,7 @@ fn weaver_the_swarm_beetle_does_not_push_a_host_that_holds_its_ground() {
 #[test]
 #[ignore = "pv3 RED: the beetle stands where it caught its host: east live 13712, Rust 13624"]
 fn weaver_the_swarm_beetle_stands_64_units_in_front_of_its_host() {
-    let (mut s, _w, foe, beetle) = swarmed_and_holding();
+    let (mut s, _w, foe, beetle) = swarmed_and_holding(900);
     s.advance(200.ms());
     // Control: the same latch has bitten once.
     s.observe(foe)
@@ -665,7 +666,7 @@ fn weaver_the_swarm_beetle_stands_64_units_in_front_of_its_host() {
 #[ignore = "pv3 RED: a beetle bites every 23 ticks instead of every 0.75 s: armor after 15 s live \
             -18.8333, Rust -17.8333"]
 fn weaver_the_swarm_rank_4_beetle_bites_21_times_in_15_seconds() {
-    let (mut s, _w, foe, _beetle) = swarmed_and_holding();
+    let (mut s, _w, foe, _beetle) = swarmed_and_holding(900);
     // Control: the first bite lands with the latch and the second within a frame of 0.75 seconds.
     s.advance(900.ms());
     s.observe(foe)
@@ -682,7 +683,8 @@ fn weaver_the_swarm_rank_4_beetle_bites_21_times_in_15_seconds() {
 #[ignore = "pv3 RED: the host does not hurt its own beetle: still on him after five attacks live \
             false, Rust true"]
 fn weaver_the_swarm_host_destroys_its_own_beetle_with_five_attacks() {
-    let (mut s, _w, foe, beetle) = swarmed_and_holding();
+    // Face west toward Weaver so separation nudges the beetle behind the host.
+    let (mut s, _w, foe, beetle) = swarmed_and_holding(0);
     s.advance(500.ms());
     s.hero(foe).attack(beetle);
     s.advance(1.s());

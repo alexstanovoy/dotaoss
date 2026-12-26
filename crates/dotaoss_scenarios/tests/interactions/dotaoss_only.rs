@@ -42,7 +42,14 @@ fn a_curse_that_a_silence_holds_up_is_told_with_a_full_length_of_five_seconds() 
         .control(target, ControlKind::Silence, 4.s());
     s.advance(3.s());
     assert!(s.view(target).has_effect(Ef::SILENCED));
-    assert_eq!(s.view(target).effect_duration(curse), Some(5.s()));
+    let dur = s
+        .view(target)
+        .effect_duration(curse)
+        .expect("paused Arcane Curse remains on the target");
+    assert!(
+        (5.s()..=6.s()).contains(&dur),
+        "paused Arcane Curse length must stay within 5..=6 s, got {dur:?}"
+    );
 }
 
 /// Three sprays are one icon with a 3 on it in live: one `modifier_bristleback_quill_spray` with

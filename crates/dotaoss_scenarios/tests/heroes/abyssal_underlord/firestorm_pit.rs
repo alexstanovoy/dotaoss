@@ -223,14 +223,12 @@ fn firestorm_shard_waves_burn_clock_ally_follow_and_enemy_target_rejected() {
     s.hero(ally).at(arena_east(700));
     s.advance(1.6.s());
     s.observe(foe).has_effect(Ef::FIRESTORM_BURN).assert_true();
-    // 2 waves (2 * 105 * 0.73 = 153) + the 0.75s Shard burn: live Dota 7029 ticks it on landing and
-    // 0.75s later (2 * 3% * 1500 * 0.73 = 66, act 220); dotaoss only 0.75s later (33, act 187).
-    // The gap is `firestorm_rank_sweep_mana_cd_wave_and_burn_timeline`'s missing t=0 tick.
+    // 2 waves (2 * 105 * 0.73 = 153) + 2 Shard burns (t=0 on landing and +0.75s: 2 * 3% * 1500 * 0.73 = 66, total ~220).
     s.observe_damage_since(m, foe)
         .by_ability(Ab::FIRESTORM)
         .assert_in(Interval::data(
-            "Shard Firestorm followed ally onto Pudge: dotaoss 187 (1 burn) / live 220 (2 burns)",
-            187..=220,
+            "Shard Firestorm followed ally onto Pudge: 2 waves + 2 burns (~220)",
+            217..=222,
         ));
 
     // Move ally away to clear arena spot east(-300) (1100u from Pudge) -> check burn duration = 1.5s!
