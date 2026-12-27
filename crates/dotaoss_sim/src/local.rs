@@ -17,7 +17,12 @@ use dotaoss_proto::{
 };
 
 use crate::chat::SeatChat;
-#[cfg(any(test, feature = "testing", feature = "unstable", feature = "test-support"))]
+#[cfg(any(
+    test,
+    feature = "testing",
+    feature = "unstable",
+    feature = "test-support"
+))]
 use crate::game::{Entity, World};
 use crate::game::{Event, HeroVisionAudit, MatchConfig, OrderDelay, prepare_recycled_view};
 use crate::session::{Match, MatchCommand, Side, SubmitError};
@@ -1398,14 +1403,24 @@ impl LocalMatch {
             .and_then(|held| held.unit)
     }
 
-    #[cfg(any(test, feature = "testing", feature = "unstable", feature = "test-support"))]
+    #[cfg(any(
+        test,
+        feature = "testing",
+        feature = "unstable",
+        feature = "test-support"
+    ))]
     fn seat_handle_of(&self, seat: usize, entity: Entity) -> Option<dotaoss_proto::EntityId> {
         let team = *self.teams.get(seat)?;
         self.machine
             .handle_of_wire(team, crate::game::wire_id(entity))
     }
 
-    #[cfg(any(test, feature = "testing", feature = "unstable", feature = "test-support"))]
+    #[cfg(any(
+        test,
+        feature = "testing",
+        feature = "unstable",
+        feature = "test-support"
+    ))]
     fn seat_entity_named(&self, seat: usize, handle: dotaoss_proto::EntityId) -> Option<Entity> {
         let team = *self.teams.get(seat)?;
         self.machine.entity_named(team, handle)
@@ -1441,7 +1456,10 @@ impl LocalMatch {
         self.seat_entity_named(seat, handle)
     }
 
-    #[cfg(all(any(test, feature = "testing"), not(any(feature = "unstable", feature = "test-support"))))]
+    #[cfg(all(
+        any(test, feature = "testing"),
+        not(any(feature = "unstable", feature = "test-support"))
+    ))]
     pub fn world(&self) -> &World {
         self.machine
             .world
@@ -1449,7 +1467,10 @@ impl LocalMatch {
             .expect("LocalMatch always has a spawned world")
     }
 
-    #[cfg(all(any(test, feature = "testing"), not(any(feature = "unstable", feature = "test-support"))))]
+    #[cfg(all(
+        any(test, feature = "testing"),
+        not(any(feature = "unstable", feature = "test-support"))
+    ))]
     pub fn world_mut(&mut self) -> &mut World {
         self.machine
             .world
@@ -1457,22 +1478,27 @@ impl LocalMatch {
             .expect("LocalMatch always has a spawned world")
     }
 
-    #[cfg(all(any(test, feature = "testing"), not(any(feature = "unstable", feature = "test-support"))))]
+    #[cfg(all(
+        any(test, feature = "testing"),
+        not(any(feature = "unstable", feature = "test-support"))
+    ))]
     pub fn hero_of(&self, seat: usize) -> Option<Entity> {
         self.seat_hero(seat)
     }
 
-    #[cfg(all(any(test, feature = "testing"), not(any(feature = "unstable", feature = "test-support"))))]
+    #[cfg(all(
+        any(test, feature = "testing"),
+        not(any(feature = "unstable", feature = "test-support"))
+    ))]
     pub fn handle_of(&self, seat: usize, entity: Entity) -> Option<dotaoss_proto::EntityId> {
         self.seat_handle_of(seat, entity)
     }
 
-    #[cfg(all(any(test, feature = "testing"), not(any(feature = "unstable", feature = "test-support"))))]
-    pub fn entity_named(
-        &self,
-        seat: usize,
-        handle: dotaoss_proto::EntityId,
-    ) -> Option<Entity> {
+    #[cfg(all(
+        any(test, feature = "testing"),
+        not(any(feature = "unstable", feature = "test-support"))
+    ))]
+    pub fn entity_named(&self, seat: usize, handle: dotaoss_proto::EntityId) -> Option<Entity> {
         self.seat_entity_named(seat, handle)
     }
 
@@ -1487,6 +1513,31 @@ impl LocalMatch {
             .collect::<Vec<_>>();
         self.publish(&mut streams, false);
         wire_streams(streams)
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_snapshots(&self) -> &[WorldView; 2] {
+        &self.snapshots
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_streams(&self) -> &[Vec<LocalMessage>] {
+        &self.streams
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_machine(&self) -> &Match {
+        &self.machine
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_machine_mut(&mut self) -> &mut Match {
+        &mut self.machine
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_record_tick(&mut self, before: u32, workshop: Vec<WorkshopCastabilityView>) {
+        self.record_tick(before, workshop);
     }
 
     /// Keeps the finished tick for the replay from [`Match::record`], matching the server's tape.
@@ -1601,4 +1652,3 @@ impl LocalMatch {
         }
     }
 }
-

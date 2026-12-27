@@ -2063,7 +2063,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
     }
     world.cheats = false;
     world.settle();
-    m.invalidate_projections();
+    m.test_invalidate_projections();
     let _ = m.step();
 
     // Neutral offer state lives directly on `PlayerView::neutral_offer` on every tick.
@@ -2180,7 +2180,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
     let world = m.test_world_mut();
     world.kill_by_hp_removal(dire_hero, rad_hero);
     world.settle();
-    m.invalidate_projections();
+    m.test_invalidate_projections();
     let _ = m.step();
     let _ = assert_spectator_phase(&mut m, "dead_hero");
 }

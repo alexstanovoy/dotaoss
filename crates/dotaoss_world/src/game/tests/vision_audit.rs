@@ -7,12 +7,12 @@ use dotaoss_core::{
     OBJECTIVES_OPEN_AFTER_HORN, OBSERVER_WARD, SENTRY_WARD, map_of, rules,
 };
 use dotaoss_proto::{
-    EffectId, HeroId, Inflictor, ItemId, MapId, Order, Pick, SlotId, Target, Team, UnitKind, Vec2,
+    EffectId, EntityId, HeroId, Inflictor, ItemId, MapId, Order, Pick, SlotId, Target, Team,
+    UnitKind, Vec2,
 };
 
 use crate::game::{
-    Command, Entity, HeroVisionAudit, Modifier, TrustedCommand, VisionCreditSource,
-    VisionSourceKind, World, wire_id,
+    Command, Entity, HeroVisionAudit, Modifier, TrustedCommand, VisionSourceKind, World, wire_id,
 };
 
 use super::support::*;
@@ -27,7 +27,8 @@ fn audit_of(world: &World, slot: u8) -> HeroVisionAudit {
         } else {
             Team::Radiant
         };
-        assert_eq!(row.seen_by_enemy, world.shows(enemy, row.hero), "{row:?}");
+        let hero = world.of_wire(row.hero_id()).expect("audited hero");
+        assert_eq!(row.seen_by_enemy, world.shows(enemy, hero), "{row:?}");
         if row.seen_without_wards_or_watchers {
             assert!(
                 row.seen_by_enemy,
@@ -53,12 +54,22 @@ fn sentry(world: &mut World, planter: Option<Entity>, team: Team, at: Vec2) -> E
     world.spawn_ward(&SENTRY_WARD, (team, at), 6000, by)
 }
 
-fn ward_source(ward: Entity, owner_seat: Option<SlotId>) -> VisionCreditSource {
-    VisionCreditSource {
-        kind: VisionSourceKind::ObserverWard,
-        entity: ward,
-        owner_seat,
-    }
+type CreditRow = (VisionSourceKind, EntityId, Option<SlotId>);
+
+fn credit_rows(audit: &HeroVisionAudit) -> Vec<CreditRow> {
+    audit
+        .marginal_sources
+        .iter()
+        .map(|src| (src.kind, src.entity_id(), src.owner_seat))
+        .collect()
+}
+
+fn ward_source(ward: Entity, owner_seat: Option<SlotId>) -> CreditRow {
+    (VisionSourceKind::ObserverWard, wire_id(ward), owner_seat)
+}
+
+fn watcher_source(watcher: Entity, owner_seat: Option<SlotId>) -> CreditRow {
+    (VisionSourceKind::Watcher, wire_id(watcher), owner_seat)
 }
 
 fn hidden_by(world: &mut World, hero: Entity, flags: ModFlags) {
@@ -120,7 +131,7 @@ fn an_observer_on_the_cliff_alone_sees_the_hero_a_low_viewer_misses_uphill() {
     let radiant = seat_hero(&mut world, 1, Team::Radiant, high);
     world.settle();
     let audit = audit_of(&world, 1);
-    assert_eq!(audit.hero, radiant);
+    assert_eq!(audit.hero_id(), wire_id(radiant));
     assert!(!audit.seen_by_enemy, "no sight uphill");
     let ward = observer(&mut world, Some(fiend), Team::Dire, high);
     world.settle();
@@ -128,7 +139,7 @@ fn an_observer_on_the_cliff_alone_sees_the_hero_a_low_viewer_misses_uphill() {
     assert!(audit.seen_by_enemy, "the ward on the cliff sees it");
     assert!(!audit.seen_without_wards_or_watchers);
     assert_eq!(
-        audit.marginal_sources,
+        credit_rows(&audit),
         vec![ward_source(ward, Some(SlotId::of::<0>()))]
     );
 }
@@ -146,7 +157,7 @@ fn an_observer_outside_the_roshan_pit_does_not_see_into_it() {
     let outer = observer(&mut world, None, Team::Dire, outside);
     world.settle();
     let audit = audit_of(&world, 0);
-    assert_eq!(audit.hero, radiant);
+    assert_eq!(audit.hero_id(), wire_id(radiant));
     assert!(!audit.seen_by_enemy, "the pit's rim hides it");
     world.despawn(outer);
     let inner = observer(&mut world, None, Team::Dire, inside);
@@ -154,7 +165,7 @@ fn an_observer_outside_the_roshan_pit_does_not_see_into_it() {
     let audit = audit_of(&world, 0);
     assert!(audit.seen_by_enemy);
     assert!(!audit.seen_without_wards_or_watchers);
-    assert_eq!(audit.marginal_sources, vec![ward_source(inner, None)]);
+    assert_eq!(credit_rows(&audit), vec![ward_source(inner, None)]);
 }
 
 #[test]
@@ -185,7 +196,7 @@ fn an_invisible_hero_needs_both_an_observer_and_a_sentry_and_an_ally_frees_the_w
         "a Sentry gives no ordinary sight"
     );
     assert_eq!(
-        audit.marginal_sources,
+        credit_rows(&audit),
         vec![ward_source(ward, Some(SlotId::of::<1>()))]
     );
     world.transform.get_mut(dire).expect("standing").pos = at + Vec2::from_ints(500, 0);
@@ -197,7 +208,7 @@ fn an_invisible_hero_needs_both_an_observer_and_a_sentry_and_an_ally_frees_the_w
         "the Dire hero sees it too"
     );
     assert_eq!(
-        audit.marginal_sources,
+        credit_rows(&audit),
         vec![ward_source(ward, Some(SlotId::of::<1>()))]
     );
 }
@@ -227,7 +238,7 @@ fn a_planted_sentrys_placement_sight_lasts_twelve_seconds_and_is_never_credited(
     assert!(audit.seen_by_enemy);
     assert!(audit.seen_without_wards_or_watchers, "150 placement sight");
     assert_eq!(
-        audit.marginal_sources,
+        credit_rows(&audit),
         vec![ward_source(ward, Some(SlotId::of::<1>()))]
     );
     run(&mut world, rules::SENTRY_PLACEMENT_VISION_TICKS + 1);
@@ -348,15 +359,11 @@ fn a_lit_watcher_credits_its_lighter_past_death_until_it_is_put_out() {
     place_seat(&mut world, 0, map_of(MapId(0)).fountains[0]);
     let spot = lit_spot(&world, at);
     place_seat(&mut world, 0, spot);
-    let source = VisionCreditSource {
-        kind: VisionSourceKind::Watcher,
-        entity: watcher,
-        owner_seat: Some(SlotId::of::<1>()),
-    };
+    let source = watcher_source(watcher, Some(SlotId::of::<1>()));
     let audit = audit_of(&world, 0);
     assert!(audit.seen_by_enemy, "the lit Watcher sees it for Dire");
     assert!(!audit.seen_without_wards_or_watchers);
-    assert_eq!(audit.marginal_sources, vec![source]);
+    assert_eq!(credit_rows(&audit), vec![source]);
     let lighter = world.seats[1].unit.expect("standing");
     world.kill_by_hp_removal_from(None, lighter, None);
     world.settle();
@@ -366,7 +373,7 @@ fn a_lit_watcher_credits_its_lighter_past_death_until_it_is_put_out() {
         Some(SlotId::of::<1>()),
         "kept past death"
     );
-    assert_eq!(audit_of(&world, 0).marginal_sources, vec![source]);
+    assert_eq!(credit_rows(&audit_of(&world, 0)), vec![source]);
     light(&mut world, 0, watcher, at);
     assert_eq!(world.lit_for(watcher), None, "put out");
     assert_eq!(world.watcher_lighter(watcher), None);
@@ -389,14 +396,7 @@ fn a_watcher_lit_by_no_channel_is_credited_to_no_seat() {
     assert_eq!(world.watcher_lighter(watcher), None);
     let audit = audit_of(&world, 0);
     assert!(audit.seen_by_enemy);
-    assert_eq!(
-        audit.marginal_sources,
-        vec![VisionCreditSource {
-            kind: VisionSourceKind::Watcher,
-            entity: watcher,
-            owner_seat: None,
-        }]
-    );
+    assert_eq!(credit_rows(&audit), vec![watcher_source(watcher, None)]);
 }
 
 #[test]
@@ -579,7 +579,7 @@ fn an_observer_killed_on_the_tick_keeps_its_credit_for_that_ticks_pass() {
     );
     world.settle();
     let credit = vec![ward_source(ward, Some(SlotId::of::<1>()))];
-    assert_eq!(audit_of(&world, 0).marginal_sources, credit);
+    assert_eq!(credit_rows(&audit_of(&world, 0)), credit);
     ordered(
         &mut world,
         2,
@@ -593,7 +593,8 @@ fn an_observer_killed_on_the_tick_keeps_its_credit_for_that_ticks_pass() {
     assert!(killed.seen_by_enemy, "the pass ran while the ward stood");
     assert!(!killed.seen_without_wards_or_watchers);
     assert_eq!(
-        killed.marginal_sources, credit,
+        credit_rows(&killed),
+        credit,
         "still the ward's, and its planter's"
     );
     world.step();
@@ -609,12 +610,8 @@ fn a_watcher_put_out_on_the_tick_keeps_its_lighters_credit_for_that_ticks_pass()
     light(&mut world, 1, watcher, at);
     place_seat(&mut world, 1, map_of(MapId(0)).fountains[1]);
     place_seat(&mut world, 0, at + Vec2::from_ints(100, 0));
-    let credit = vec![VisionCreditSource {
-        kind: VisionSourceKind::Watcher,
-        entity: watcher,
-        owner_seat: Some(SlotId::of::<1>()),
-    }];
-    assert_eq!(audit_of(&world, 0).marginal_sources, credit);
+    let credit = vec![watcher_source(watcher, Some(SlotId::of::<1>()))];
+    assert_eq!(credit_rows(&audit_of(&world, 0)), credit);
     ordered(
         &mut world,
         0,
@@ -629,7 +626,8 @@ fn a_watcher_put_out_on_the_tick_keeps_its_lighters_credit_for_that_ticks_pass()
     assert!(out.seen_by_enemy, "the pass ran while it was lit");
     assert!(!out.seen_without_wards_or_watchers);
     assert_eq!(
-        out.marginal_sources, credit,
+        credit_rows(&out),
+        credit,
         "credited to the seat that lit it"
     );
 }
@@ -669,7 +667,7 @@ fn an_observer_planted_by_a_tempest_double_keeps_its_seat_after_the_double_expir
     assert!(after.seen_by_enemy, "the double's ward still sees Pudge");
     assert!(!after.seen_without_wards_or_watchers);
     assert_eq!(
-        after.marginal_sources,
+        credit_rows(&after),
         vec![ward_source(ward, Some(SlotId::of::<0>()))]
     );
 }

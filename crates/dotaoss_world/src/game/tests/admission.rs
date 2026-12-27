@@ -771,9 +771,7 @@ fn test_only(tokens: &[TokenTree]) -> bool {
         return false;
     }
     let normalized = attribute.to_string().replace(' ', "");
-    normalized == "[cfg(test)]"
-        || normalized == r#"[cfg(any(test,feature="testing"))]"#
-        || normalized == r#"[cfg(all(test,feature="testing"))]"#
+    normalized == "[cfg(test)]" || normalized == r#"[cfg(any(test,feature="testing"))]"#
 }
 
 fn ends_item(token: &TokenTree) -> bool {

@@ -1086,7 +1086,7 @@ impl Match {
     }
 
     /// Clears the unpause lock on an active debug pause (`LocalMatch` debug-pause parity).
-    pub fn clear_pause_lock(&mut self) {
+    pub(crate) fn clear_pause_lock(&mut self) {
         self.pause.clear_unpause_lock(u64::from(self.host_tick));
         self.sync_pause_view();
     }
@@ -1889,7 +1889,7 @@ impl Match {
 
     /// Swap a recycled `WorldView` buffer into `team`'s active `SideRecord` slot before
     /// projecting, invalidating that side's cached tick so the next projection writes into it.
-    pub fn replace_side_view(&mut self, team: Side, view: WorldView) {
+    pub(crate) fn replace_side_view(&mut self, team: Side, view: WorldView) {
         let idx = team.index();
         if let Some(record) = Arc::get_mut(&mut self.sides[idx]) {
             record.view = view;
@@ -1904,7 +1904,7 @@ impl Match {
 
     /// Move the projected `WorldView` out of `team`'s active `SideRecord` slot without cloning,
     /// invalidating that side's cache so any later `side()` call projects afresh.
-    pub fn take_side_view(&mut self, team: Side) -> WorldView {
+    pub(crate) fn take_side_view(&mut self, team: Side) -> WorldView {
         let idx = team.index();
         self.side_ticks[idx] = None;
         if let Some(record) = Arc::get_mut(&mut self.sides[idx]) {
@@ -1916,7 +1916,7 @@ impl Match {
 
     /// Project only `team`'s view (and optional castability) without running event/order handle
     /// renaming — used by [`crate::local::LocalMatch::restate`] after out-of-band world edits.
-    pub fn project_side_view_only(
+    pub(crate) fn project_side_view_only(
         &mut self,
         team: Side,
         mut view: WorldView,
@@ -1950,7 +1950,7 @@ impl Match {
     }
 
     /// Project a non-playable team (`Team::Neutral` / `Team::Demo`) view and optional events.
-    pub fn project_other_team(
+    pub(crate) fn project_other_team(
         &mut self,
         team: Team,
         with_events: bool,
@@ -1987,13 +1987,19 @@ impl Match {
     }
 
     /// Re-learn disguises and invalidate cached tick projections after external world mutation.
-    pub fn invalidate_projections(&mut self) {
+    pub(crate) fn invalidate_projections(&mut self) {
         if let (Some(world), Some(handles)) = (self.world.as_deref(), self.handles.as_mut()) {
             handles.learn_disguises(world);
         }
         self.spectator_tick = None;
         self.side_ticks = [None, None];
         self.castability_ticks = [None, None];
+    }
+
+    /// Test-only projection cache invalidation after `test_world_mut` edits.
+    #[cfg(feature = "testing")]
+    pub fn test_invalidate_projections(&mut self) {
+        self.invalidate_projections();
     }
 
     /// Whether a cheat toggles persistent match-level or seat-level cheat state that would outlive
@@ -2095,12 +2101,12 @@ impl Match {
     }
 
     /// Side-projected handle `team` knows authoritative `world_id` by, once told of it.
-    pub fn handle_of_wire(&self, team: Team, world_id: EntityId) -> Option<EntityId> {
+    pub(crate) fn handle_of_wire(&self, team: Team, world_id: EntityId) -> Option<EntityId> {
         self.handles.as_ref()?.name_of(team, world_id)
     }
 
     /// Authoritative wire [`EntityId`] named by `team`'s projected `handle`, while it still stands.
-    pub fn wire_named(&self, team: Team, handle: EntityId) -> Option<EntityId> {
+    pub(crate) fn wire_named(&self, team: Team, handle: EntityId) -> Option<EntityId> {
         let order = Order::Move {
             target: dotaoss_proto::NavTarget::None,
         };

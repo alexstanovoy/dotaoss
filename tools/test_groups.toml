@@ -1526,7 +1526,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::bounty::",
     "game::tests::death_recap::",
     "game::tests::systems_tests::cheats::",
-] }, { crate = "dotaoss_world", target = "doc", filters = ["local::LocalMatch"] }, { crate = "dotaoss_scenarios", target = "test:economy" }, { crate = "dotaoss_scenarios", target = "test:modes" }]
+] }, { crate = "dotaoss_scenarios", target = "test:economy" }, { crate = "dotaoss_scenarios", target = "test:modes" }]
 
 [[group]]
 name = "scenario_contracts"
