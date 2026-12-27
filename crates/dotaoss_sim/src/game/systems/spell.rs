@@ -667,6 +667,36 @@ impl World {
         WENT_OFF
     }
 
+    /// Whether `body` currently holds `ability` learned (`level > 0`) in an active ability-book slot.
+    ///
+    /// Replaces ad-hoc "is this a neutral creep?" checks so any body carrying the ability in its
+    /// book (neutral creeps, dominated creeps, Doom via Devour, Rubick via Spell Steal, summons)
+    /// answers uniformly.
+    #[must_use]
+    pub fn knows(&self, body: Entity, ability: dotaoss_proto::AbilityId) -> bool {
+        self.abilities
+            .get(body)
+            .is_some_and(|book| book.knows(ability))
+    }
+
+    /// Whether `body` currently holds `ability` learned (`level > 0`) in an active ability-book slot.
+    #[must_use]
+    pub fn knows_neutral(&self, body: Entity, ability: NeutralAbility) -> bool {
+        self.knows(body, ability.id())
+    }
+
+    /// Whether `body` currently holds any learned neutral ability satisfying `predicate`.
+    #[must_use]
+    pub fn knows_neutral_matching(
+        &self,
+        body: Entity,
+        predicate: impl Fn(NeutralAbility) -> bool,
+    ) -> bool {
+        self.abilities
+            .get(body)
+            .is_some_and(|book| book.knows_neutral_matching(predicate))
+    }
+
     /// Puts every other wild neutral within a hold's radius
     /// that carries a spell of its family on the hold's cooldown, unless it
     /// waits longer already.
@@ -682,7 +712,15 @@ impl World {
             .filter(|other| {
                 *other != caster
                     && self.team.get(*other) == Some(&Team::Neutral)
-                    && self.neutral.get(*other).is_some()
+                    && self.knows_neutral_matching(*other, |ability| {
+                        matches!(
+                            ability.spell(),
+                            Spell::Cast {
+                                shared: Some(shared),
+                                ..
+                            } if shared.family == hold.family
+                        )
+                    })
                     && self.pos(*other).is_some_and(|pos| pos.within(at, reach))
             })
             .collect();
@@ -800,5 +838,60 @@ impl World {
                 cast.inflictor(),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod map_seam_tests {
+    use dotaoss_core::{NeutralAbility, NeutralKind, Spell};
+    use dotaoss_proto::{AbilityId, HeroId, SlotId, Team, Vec2};
+
+    use crate::game::{AbilityState, World};
+
+    #[test]
+    fn knows_answers_by_learned_ability_book_for_neutrals_and_heroes_alike() {
+        let mut world = World::new(&crate::game::systems::kit_calls::STUB_KITS);
+        let golem =
+            world.spawn_neutral_home(NeutralKind::MudGolem, Vec2::from_ints(1000, 1000), None, 0);
+        assert!(world.knows(golem, NeutralAbility::HurlBigBoulder.id()));
+        assert!(world.knows_neutral(golem, NeutralAbility::ShardSplit));
+        assert!(world.knows_neutral_matching(golem, |a| matches!(a.spell(), Spell::Throe(_))));
+        assert!(!world.knows(golem, AbilityId::STORM_BOLT));
+
+        let doom = world.spawn_hero(
+            Team::Radiant,
+            Vec2::from_ints(1200, 1000),
+            SlotId::of::<0>(),
+            HeroId::DOOM_BRINGER,
+        );
+        // Unlearned hero ability slot is not known until leveled.
+        assert!(!world.knows(doom, AbilityId::DEVOUR));
+        assert!(!world.knows_neutral(doom, NeutralAbility::ShardSplit));
+
+        // Granting a neutral ability to a hero (e.g. via Devour / Spell Steal) makes `knows` true
+        // without requiring a `self.neutral` tag on the body.
+        if let Some(book) = world.abilities.get_mut(doom) {
+            book.slots.push(AbilityState {
+                id: NeutralAbility::ShardSplit.id(),
+                level: 0,
+                cooldown: 0,
+                auto_cast: false,
+            });
+        }
+        assert!(
+            !world.knows_neutral(doom, NeutralAbility::ShardSplit),
+            "level 0 slot must not report known"
+        );
+        if let Some(book) = world.abilities.get_mut(doom)
+            && let Some(slot) = book
+                .slots
+                .iter_mut()
+                .find(|s| s.id == NeutralAbility::ShardSplit.id())
+        {
+            slot.level = 1;
+        }
+        assert!(world.knows_neutral(doom, NeutralAbility::ShardSplit));
+        assert!(world.knows_neutral_matching(doom, |a| matches!(a.spell(), Spell::Throe(_))));
+        assert!(world.neutral.get(doom).is_none());
     }
 }

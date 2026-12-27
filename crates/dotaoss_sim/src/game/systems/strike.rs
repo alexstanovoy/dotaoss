@@ -581,11 +581,7 @@ impl World {
         target: Entity,
         orb_ability: Option<dotaoss_proto::AbilityId>,
     ) {
-        let petrifies = self.abilities.get(by).is_some_and(|book| {
-            book.slots
-                .iter()
-                .any(|slot| slot.id == NeutralAbility::Petrify.id() && slot.level > 0)
-        });
+        let petrifies = self.knows_neutral(by, NeutralAbility::Petrify);
         let petrify = petrifies.then(|| {
             let Spell::Strike(Strike::Petrify { below_pct, .. }) = *NeutralAbility::Petrify.spell()
             else {
@@ -892,12 +888,7 @@ impl World {
         let (Some(&from), Some(&to)) = (self.kind.get(attacker), self.kind.get(on)) else {
             return 100;
         };
-        let piercing = (self.neutral.get(attacker).is_some()
-            && self.abilities.get(attacker).is_some_and(|book| {
-                book.active_entries().any(|(_, state)| {
-                    NeutralAbility::of(state.id) == Some(NeutralAbility::Piercing)
-                })
-            }))
+        let piercing = self.knows_neutral(attacker, NeutralAbility::Piercing)
             || self.modifiers.get(attacker).is_some_and(|m| {
                 m.active()
                     .any(|h| h.kind.effect_id() == dotaoss_proto::EffectId::SERPENT_WARD)
@@ -999,11 +990,16 @@ impl World {
     /// item waits after.
     fn sources(&self, entity: Entity) -> SourceList {
         let mut sources = SourceList::new();
-        if self.neutral.get(entity).is_some()
+        // Keep the neutral-body gate intact until the dedicated Doom Devour parity pass lifts it.
+        if self.neutral.contains(entity)
+            && self.knows_neutral_matching(entity, |ability| {
+                matches!(ability.spell(), Spell::Strike(_))
+            })
             && let Some(book) = self.abilities.get(entity)
         {
             for (slot, state) in book.active_entries() {
-                if let Some(ability) = NeutralAbility::of(state.id)
+                if state.level > 0
+                    && let Some(ability) = NeutralAbility::of(state.id)
                     && let Spell::Strike(strike) = *ability.spell()
                     && self.passive_active(entity, state.id)
                 {

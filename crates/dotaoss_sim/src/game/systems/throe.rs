@@ -13,7 +13,12 @@ impl World {
     /// it stands. A broken one has none, and a neutral that merely goes
     /// from the world (a shard whose time ran out) never gets here.
     pub fn death_throes(&mut self, dead: Entity, was_broken: bool) {
-        if self.neutral.get(dead).is_none() || was_broken {
+        // Keep the neutral-body gate intact until the dedicated Doom Devour parity pass lifts it.
+        if was_broken
+            || !self.neutral.contains(dead)
+            || !self
+                .knows_neutral_matching(dead, |ability| matches!(ability.spell(), Spell::Throe(_)))
+        {
             return;
         }
         let held = self.abilities.get(dead).map_or(0, |book| book.slots.len());
@@ -22,6 +27,9 @@ impl World {
                 continue;
             };
             let level = state.level;
+            if level == 0 {
+                continue;
+            }
             let Some(ability) = NeutralAbility::of(state.id) else {
                 continue;
             };

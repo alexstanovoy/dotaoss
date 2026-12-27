@@ -34,7 +34,18 @@ impl World {
         self.tick_searing_swoops();
         let entities = self.take_entity_snapshot();
         for caster in entities.iter().copied() {
-            if self.neutral.get(caster).is_none() || self.little_friend(caster).is_some() {
+            if self.little_friend(caster).is_some()
+                || self.hero.contains(caster)
+                || !self.knows_neutral_matching(caster, |ability| {
+                    matches!(
+                        ability.spell(),
+                        Spell::Cast {
+                            when: When::Think(_),
+                            ..
+                        }
+                    )
+                })
+            {
                 continue;
             }
             if self
@@ -330,7 +341,15 @@ impl World {
                             .camp_home
                             .get(*mate)
                             .is_some_and(|h| home.camp.is_some() && h.camp == home.camp)
-                        && self.neutral.get(*mate).is_some()
+                        && self.knows_neutral_matching(*mate, |ability| {
+                            matches!(
+                                ability.spell(),
+                                Spell::Cast {
+                                    when: When::MateFalls { kind: target, .. },
+                                    ..
+                                } if *target == kind
+                            )
+                        })
                 })
                 .collect();
             for mate in mates {

@@ -349,6 +349,24 @@ impl AbilityBook {
             .filter(|(index, _)| self.is_entry_active(*index))
     }
 
+    /// Whether this book holds `ability` learned (`level > 0`) in an active slot.
+    #[must_use]
+    pub fn knows(&self, ability: AbilityId) -> bool {
+        self.active_entries()
+            .any(|(_, slot)| slot.id == ability && slot.level > 0)
+    }
+
+    /// Whether this book holds any learned neutral ability satisfying `predicate`.
+    #[must_use]
+    pub fn knows_neutral_matching(
+        &self,
+        predicate: impl Fn(dotaoss_core::NeutralAbility) -> bool,
+    ) -> bool {
+        self.active_entries().any(|(_, slot)| {
+            slot.level > 0 && dotaoss_core::NeutralAbility::of(slot.id).is_some_and(&predicate)
+        })
+    }
+
     /// The explicit wire layout, including empty positions up to its last button.
     pub fn hud_entries(&self) -> Option<impl Iterator<Item = Option<(usize, &AbilityState)>>> {
         let hud = self.explicit_hud()?;

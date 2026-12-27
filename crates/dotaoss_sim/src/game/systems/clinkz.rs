@@ -98,10 +98,9 @@ impl ArmorShred {
         let broken = modifiers.get(clinkz).is_some_and(crate::game::has_break);
         let works = !(broken && is_breakable(Ab::INFERNAL_SHRED))
             && teams.get(clinkz) != teams.get(blow.target)
-            && books.get(clinkz).is_some_and(|book| {
-                book.active_entries()
-                    .any(|(_, slot)| slot.id == Ab::INFERNAL_SHRED && slot.level > 0)
-            });
+            && books
+                .get(clinkz)
+                .is_some_and(|book| book.knows(Ab::INFERNAL_SHRED));
         let stacks = if owner.is_some() {
             &CLINKZ_INFERNAL_SHRED_V.skeleton_stacks
         } else {
