@@ -953,37 +953,51 @@ class RedLedgerTests(unittest.TestCase):
             src_dir.mkdir(parents=True)
             wire_txt = "variant LaterFact 0 Reserved\n"
             wire_hash = hashlib.sha256(wire_txt.encode("utf-8")).hexdigest()
+            fix0_bytes = b"DOTAOSSR" + b"\x00" * 48
+            fix0_hash = hashlib.sha256(fix0_bytes).hexdigest()
             (src_dir / "preamble.rs").write_text(
                 "pub const CURRENT: Self = Self { epoch: 2, minor: 0 };\n", encoding="utf-8"
             )
             (reg_dir / "wire.txt").write_text(wire_txt, encoding="utf-8")
-            (reg_dir / "wire-revisions.txt").write_text(f"2.0 {wire_hash}\n", encoding="utf-8")
-            (fix_dir / "rev_2_0.bin").write_bytes(b"DOTAOSSR" + b"\x00" * 48)
+            (reg_dir / "wire-revisions.txt").write_text(
+                f"2.0 {wire_hash} {fix0_hash}\n", encoding="utf-8"
+            )
+            (fix_dir / "rev_2_0.bin").write_bytes(fix0_bytes)
 
             # 1. Frozen 2.0 passes cleanly.
             self.assertEqual(ledger.check_wire_freeze(root), [])
 
-            # 2. Appending a LaterFact variant without bumping minor MUST fail!
+            # 2. Modifying rev_2_0.bin without matching pinned hash MUST fail!
+            (fix_dir / "rev_2_0.bin").write_bytes(b"DOTAOSSR" + b"\x01" * 48)
+            probs = ledger.check_wire_freeze(root)
+            self.assertTrue(probs, "modified rev_2_0.bin must fail wire freeze check")
+            self.assertIn("rev_2_0.bin", probs[0])
+            (fix_dir / "rev_2_0.bin").write_bytes(fix0_bytes)
+            self.assertEqual(ledger.check_wire_freeze(root), [])
+
+            # 3. Appending a LaterFact variant without bumping minor MUST fail!
             grown_wire = wire_txt + "variant LaterFact 1 Note {}\nfield LaterFact::Note 0 code: u32\n"
             (reg_dir / "wire.txt").write_text(grown_wire, encoding="utf-8")
             probs = ledger.check_wire_freeze(root)
             self.assertTrue(probs, "appending LaterFact without bumping minor must fail")
             self.assertIn("bump WireRevision::CURRENT.minor", probs[0])
 
-            # 3. Bumping minor to 2.1 + appending new hash without rev_2_1.bin MUST fail!
+            # 4. Bumping minor to 2.1 + appending new hashes without rev_2_1.bin MUST fail!
             grown_hash = hashlib.sha256(grown_wire.encode("utf-8")).hexdigest()
+            fix1_bytes = b"DOTAOSSR" + b"\x02" * 48
+            fix1_hash = hashlib.sha256(fix1_bytes).hexdigest()
             (src_dir / "preamble.rs").write_text(
                 "pub const CURRENT: Self = Self { epoch: 2, minor: 1 };\n", encoding="utf-8"
             )
             (reg_dir / "wire-revisions.txt").write_text(
-                f"2.0 {wire_hash}\n2.1 {grown_hash}\n", encoding="utf-8"
+                f"2.0 {wire_hash} {fix0_hash}\n2.1 {grown_hash} {fix1_hash}\n", encoding="utf-8"
             )
             probs = ledger.check_wire_freeze(root)
             self.assertTrue(probs, "missing rev_2_1.bin must fail")
             self.assertIn("rev_2_1.bin", probs[0])
 
-            # 4. Adding rev_2_1.bin makes 2.1 pass cleanly.
-            (fix_dir / "rev_2_1.bin").write_bytes(b"DOTAOSSR" + b"\x00" * 48)
+            # 5. Adding matching rev_2_1.bin makes 2.1 pass cleanly.
+            (fix_dir / "rev_2_1.bin").write_bytes(fix1_bytes)
             self.assertEqual(ledger.check_wire_freeze(root), [])
 
 

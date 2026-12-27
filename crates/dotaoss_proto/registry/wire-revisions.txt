@@ -1,5 +1,6 @@
-# Frozen SHA-256 of crates/dotaoss_proto/registry/wire.txt for each Protocol v2 minor revision.
+# Frozen SHA-256 of crates/dotaoss_proto/registry/wire.txt and registry/fixtures/rev_<epoch>_<minor>.bin
+# for each Protocol v2 minor revision: `<epoch>.<minor> <wire_sha256> <fixture_sha256>`.
 # Append-only: existing rows are immutable once frozen.
-# Any change to wire.txt requires bumping WireRevision::CURRENT.minor, appending the new
-# revision's SHA-256 here, and committing registry/fixtures/rev_<epoch>_<minor>.bin.
-2.0 e9bf110c8dc42df7e4469eb26cebc4a75b1264755540caeee40586d779b1b370
+# Any change to wire.txt requires bumping WireRevision::CURRENT.minor, committing
+# registry/fixtures/rev_<epoch>_<minor>.bin, and appending the new revision's hashes here.
+2.0 e9bf110c8dc42df7e4469eb26cebc4a75b1264755540caeee40586d779b1b370 2a74c5d6fe559e334923dbeaf3d121957ac70efc744b4678108a0cc7804a97a7

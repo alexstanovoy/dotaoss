@@ -311,5 +311,20 @@ pub fn redact_enemy_action(
     }
 }
 
+/// Withhold both the private `inflictor` and spell-dependent `activity.rate_bp` on an opposing
+/// unit's active cast so enemies cannot infer the spell from cast-point speed overrides.
+pub fn redact_enemy_cast(unit: &mut dotaoss_proto::UnitView) {
+    let casts = unit.action.is_some_and(|a| {
+        matches!(
+            a.phase,
+            dotaoss_proto::ActionPhase::CastPoint | dotaoss_proto::ActionPhase::CastBackswing
+        )
+    });
+    if casts && enemy_action_leaks(unit.team, unit.action) {
+        unit.activity.rate_bp = dotaoss_proto::ActivityView::NOMINAL_RATE_BP;
+    }
+    redact_enemy_action(unit.team, &mut unit.action);
+}
+
 #[cfg(test)]
 mod proofs;

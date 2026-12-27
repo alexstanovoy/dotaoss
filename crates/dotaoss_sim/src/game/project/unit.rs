@@ -777,9 +777,6 @@ impl World {
     fn project_activity(&self, entity: Entity, own_side: bool, view: &mut UnitView) {
         view.forced = self.forced_view(entity);
         view.action = self.unit_action_view(entity);
-        if !own_side {
-            dotaoss_core::redact_enemy_action(view.team, &mut view.action);
-        }
         if let Some(stats) = self.stats.get(entity) {
             let base_move_speed = self.def.get(entity).map_or(0, |d| d.0.move_speed);
             let min_as = Fixed::from_int(rules::MIN_ATTACK_SPEED);
@@ -798,6 +795,12 @@ impl World {
                 cast_speed_pct: stats.cast_speed_pct,
                 cast_time_reduction_pct: stats.cast_time_reduction_pct,
             });
+            if let Some(rate_bp) = self.cast_activity_rate_bp(entity) {
+                view.activity.rate_bp = rate_bp;
+            }
+        }
+        if !own_side {
+            dotaoss_core::redact_enemy_cast(view);
         }
         view.set_active_item(
             self.action

@@ -134,18 +134,58 @@ pub fn cast_point_ms_with_reduction(ms: u32, cast_speed_pct: i32, linear_red_pct
     (ms * (100 - clamped as u32)).div_ceil(100)
 }
 
-/// Effective cast-point duration in milliseconds for `inflictor` as cast by `unit`, accounting
-/// for Aghanim's Scepter cast-point overrides, carried cast-speed / cast-time-reduction items and
-/// enchantments (e.g. Yasha and Kaya, Manic), and `unit.activity.rate_bp` for buff/talent speed.
+/// Playback rate in basis points (`10_000 = 1.0x`) for a cast phase whose nominal duration is
+/// `nominal_ms` and whose true effective duration is `effective_ms`.
+///
+/// Uses round-to-nearest so scaling `nominal_ms` back by `rate_bp` recovers `effective_ms`
+/// cleanly across both faster (`rate_bp > 10_000`) and slower (`rate_bp < 10_000`) overrides,
+/// and stays at [`ActivityView::NOMINAL_RATE_BP`] whenever `effective_ms == nominal_ms`.
+#[must_use]
+pub fn cast_rate_bp(nominal_ms: u32, effective_ms: u32) -> u32 {
+    if nominal_ms == 0 || effective_ms == 0 || nominal_ms == effective_ms {
+        return ActivityView::NOMINAL_RATE_BP;
+    }
+    let num = u64::from(nominal_ms) * u64::from(ActivityView::NOMINAL_RATE_BP);
+    let den = u64::from(effective_ms);
+    ((num + den / 2) / den).clamp(1, u64::from(u32::MAX)) as u32
+}
+
+/// Effective cast-point duration in milliseconds for `inflictor` as cast by `unit`.
+///
+/// When `unit` is actively in [`ActionPhase::CastPoint`] for `inflictor` and carries a
+/// non-nominal `unit.activity.rate_bp` (faster OR slower than `10_000` bp), that rate is treated
+/// as the authoritative combined cast-point multiplier emitted by the simulator (covering talent,
+/// Scepter, stolen-spell, controlled-neutral, and carried-item reductions without double-counting).
+/// When `rate_bp == ActivityView::NOMINAL_RATE_BP` (or outside a matching `CastPoint`, such as
+/// synthetic views), falls back to Aghanim's Scepter overrides and carried cast-speed /
+/// cast-time-reduction items and enchantments (e.g. Yasha and Kaya, Manic).
 #[must_use]
 pub fn unit_cast_point_ms(unit: &UnitView, inflictor: Inflictor) -> Option<u32> {
+    let raw_nominal = match inflictor {
+        Inflictor::Ability(id) => ability_def(id)?.point,
+        Inflictor::Item(id) => item_def(id)?.point,
+        Inflictor::MapRule(_) => return None,
+    };
+    if raw_nominal == 0 {
+        return Some(0);
+    }
+    let in_matching_cast_point = unit
+        .action
+        .is_some_and(|a| a.phase == ActionPhase::CastPoint && a.inflictor == Some(inflictor));
+    if in_matching_cast_point
+        && unit.activity.rate_bp > 0
+        && unit.activity.rate_bp != ActivityView::NOMINAL_RATE_BP
+    {
+        let num = u64::from(raw_nominal) * u64::from(ActivityView::NOMINAL_RATE_BP);
+        let den = u64::from(unit.activity.rate_bp);
+        let scaled = (num + den / 2) / den;
+        return Some(scaled.clamp(1, u64::from(u32::MAX)) as u32);
+    }
     let nominal = match inflictor {
         Inflictor::Ability(AbilityId::ASSASSINATE) if unit.upgrades.scepter => {
             rules::ASSASSINATE_SCEPTER_CAST_POINT_MS
         }
-        Inflictor::Ability(id) => ability_def(id)?.point,
-        Inflictor::Item(id) => item_def(id)?.point,
-        Inflictor::MapRule(_) => return None,
+        _ => raw_nominal,
     };
     if nominal == 0 {
         return Some(0);
@@ -191,11 +231,6 @@ pub fn unit_cast_point_ms(unit: &UnitView, inflictor: Inflictor) -> Option<u32> 
             carried.cast_speed_pct,
             carried.cast_time_reduction_pct,
         ));
-    }
-    if unit.activity.rate_bp > ActivityView::NOMINAL_RATE_BP {
-        let scaled = (u64::from(nominal) * u64::from(ActivityView::NOMINAL_RATE_BP))
-            .div_ceil(u64::from(unit.activity.rate_bp));
-        return Some(scaled.clamp(1, u64::from(u32::MAX)) as u32);
     }
     Some(nominal)
 }
@@ -378,5 +413,71 @@ mod cast_point_tests {
             phase_zero: Beat::at(Tick::new(10)),
         });
         assert_eq!(cast_ticks_left_at(&unit, Tick::new(12), rate), None);
+    }
+
+    #[test]
+    fn unit_cast_point_ms_respects_faster_and_slower_rate_bp_without_double_counting_items() {
+        let rate = TickRate::DOTA;
+        let inflictor = Inflictor::Ability(AbilityId::EARTH_SPIKE);
+        let nominal_ms = ability_def(AbilityId::EARTH_SPIKE).expect("def").point;
+        assert!(nominal_ms > 0);
+
+        let mut unit = sample_lion();
+        unit.items[0] = Some(ItemView {
+            id: ItemId::YASHA_AND_KAYA,
+            level: 1,
+            charges: None,
+            mode: None,
+            aim: None,
+            owner: SlotId::of::<0>(),
+            dispenser: None,
+            rune: None,
+            expires_in: None,
+            on: None,
+            own: None,
+        });
+        unit.action = Some(UnitActionView {
+            phase: ActionPhase::CastPoint,
+            inflictor: Some(inflictor),
+            began: Tick::new(10),
+            phase_zero: Beat::at(Tick::new(10)),
+        });
+
+        // Faster combined rate_bp (e.g. talent + YnK producing 150 ms effective cast point):
+        // unit_cast_point_ms must decode 150 ms directly without re-applying YnK.
+        unit.activity.rate_bp = cast_rate_bp(nominal_ms, 150);
+        assert_eq!(unit_cast_point_ms(&unit, inflictor), Some(150));
+        assert_eq!(
+            cast_ticks_left_at(&unit, Tick::new(10), rate),
+            phase_ticks_left_at(
+                GameSpan::from_millis(150),
+                0,
+                Fixed::from_int(rules::BASE_ATTACK_SPEED),
+                rate,
+            )
+        );
+
+        // Slower rate_bp (< 10_000, e.g. longer cast point override -> 2x nominal):
+        let slower_ms = nominal_ms * 2;
+        unit.activity.rate_bp = cast_rate_bp(nominal_ms, slower_ms);
+        assert!(unit.activity.rate_bp < ActivityView::NOMINAL_RATE_BP);
+        assert_eq!(unit_cast_point_ms(&unit, inflictor), Some(slower_ms));
+        assert_eq!(
+            cast_ticks_left_at(&unit, Tick::new(10), rate),
+            phase_ticks_left_at(
+                GameSpan::from_millis(slower_ms),
+                0,
+                Fixed::from_int(rules::BASE_ATTACK_SPEED),
+                rate,
+            )
+        );
+
+        // Outside CastPoint, move-speed / attack-speed rate_bp must NOT distort cast-point queries.
+        unit.action = None;
+        unit.activity.rate_bp = 19_000;
+        assert_eq!(
+            unit_cast_point_ms(&unit, inflictor),
+            Some(cast_point_ms_with_reduction(nominal_ms, 25, 0))
+        );
     }
 }

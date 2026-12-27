@@ -1285,4 +1285,121 @@ mod matches {
             "enemy unready considered picks must be redacted for Dire"
         );
     }
+
+    #[test]
+    fn late_order_refusal_does_not_reset_committed_window_across_reconnects() {
+        use dotaoss_proto::ItemId;
+
+        let (mut game, [first, _steady]) = Match::two_seats(TickMode::Realtime, 30);
+        game.step();
+        let initial = output(&game.server, first);
+        let (seated, rejoin) = initial
+            .iter()
+            .find_map(seated_with_rejoin)
+            .expect("seated welcome with rejoin key");
+
+        let mut seat = Seat::new(seated, SessionOptions::default());
+        for msg in initial {
+            if matches!(msg, ServerMsg::MatchStart { .. } | ServerMsg::Tick(_)) {
+                let _ = seat.ingest(msg, &mut ()).expect("ingest initial");
+            }
+        }
+        let session = seat.session_mut().expect("active session");
+        let _rebound = session.bind_connection(first);
+        let seen = session.tick().expect("baseline tick");
+
+        let buy = |item| IssuedOrder::Unit {
+            unit: None,
+            order: Order::Buy { item },
+            queue: dotaoss_proto::QueueMode::Now,
+        };
+        let blades = ItemId::from_key("item_blades_of_attack").expect("blades of attack");
+        // Starting gold pays for one Blades of Attack and one Clarity; the second Blades of Attack
+        // is accepted at intake and refused with NotEnoughGold when the tick executes.
+        for item in [blades, blades, ItemId::CLARITY] {
+            let mut captured = None;
+            session
+                .seated()
+                .expect("ready seat")
+                .issue_unchecked(buy(item), seen, |sent| -> Result<(), ()> {
+                    captured = Some(sent.clone());
+                    Ok(())
+                })
+                .expect("issue buy order");
+            game.input(first, captured.expect("captured order").message());
+        }
+
+        // First link drops; a second link greets before the tick executes, then drops before
+        // sending any orders or before the client reads its Resumed frame.
+        game.event(NetEvent::Disconnected(first));
+        let second = peer(&mut game.server);
+        game.input(second, hello("player", rejoin));
+        let second_committed = output(&game.server, second)
+            .into_iter()
+            .find_map(|msg| match msg {
+                ServerMsg::Resumed { committed, .. } => Some(committed),
+                _ => None,
+            });
+        assert_eq!(second_committed, Some(3));
+
+        // The tick settles orders 1..=3 and refuses seq 2 (NotEnoughGold) on the second link.
+        game.step();
+        let tick_refusals: Vec<_> = output(&game.server, second)
+            .into_iter()
+            .filter_map(|msg| match msg {
+                ServerMsg::OrderRejected { seq, reason } => Some((seq, reason)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            tick_refusals,
+            vec![(2, dotaoss_proto::RejectReason::NotEnoughGold)]
+        );
+        game.event(NetEvent::Disconnected(second));
+
+        // Third connection must still see committed == 3 and schedule zero resends, so Clarity is
+        // never purchased twice.
+        let third = peer(&mut game.server);
+        assert!(session.bind_connection(third));
+        game.input(third, hello("player", rejoin));
+        let mut third_committed = None;
+        let mut resent = Vec::new();
+        for msg in output(&game.server, third) {
+            if let ServerMsg::Resumed { committed, .. } = &msg {
+                third_committed = Some(*committed);
+            }
+            if matches!(msg, ServerMsg::Resumed { .. })
+                && let Ingested::Resumed { resend } =
+                    session.ingest(msg, &mut ()).expect("ingest third resumed")
+            {
+                resent = resend;
+            }
+        }
+        assert_eq!(
+            third_committed,
+            Some(3),
+            "late tick refusal from prior connection must not drop committed below 3"
+        );
+        assert!(
+            resent.is_empty(),
+            "client must not resend already-settled Clarity order: {resent:?}"
+        );
+
+        let gold_after_resume = session
+            .own_player()
+            .and_then(|p| p.own.as_ref().map(|o| o.gold));
+        game.step();
+        for msg in output(&game.server, third) {
+            if matches!(msg, ServerMsg::Tick(_)) {
+                let _ = session.ingest(msg, &mut ()).expect("ingest tick");
+            }
+        }
+        let gold_after_step = session
+            .own_player()
+            .and_then(|p| p.own.as_ref().map(|o| o.gold));
+        assert!(
+            gold_after_step >= gold_after_resume,
+            "gold must not drop from a duplicate purchase: {gold_after_resume:?} -> {gold_after_step:?}"
+        );
+    }
 }

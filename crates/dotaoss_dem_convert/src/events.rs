@@ -407,12 +407,100 @@ pub(crate) fn project_combat_log_batch(
         award_kill_gold(entries, names, ctx, &deaths, out);
     }
     award_unit_kill_gold(entries, names, ctx, &unit_falls, out);
+    award_bounty_and_midas_gold(entries, names, ctx, &unit_falls, out);
     attack_events
 }
 
 /// Gold reasons of a kill that is no hero's: a building, a lane or neutral creep, Roshan, a
 /// courier and a ward (`DOTA_ModifyGold_*`).
 const UNIT_KILL_GOLD_REASONS: [u32; 7] = [11, 13, 14, 15, 16, 20, 21];
+
+/// `EDOTA_ModifyGold_Reason::DOTA_ModifyGold_BountyRune` (verified from Dota 2 build 7029).
+const GOLD_REASON_BOUNTY_RUNE: u32 = 17;
+
+/// `EDOTA_ModifyGold_Reason::DOTA_ModifyGold_Midas` (verified from Dota 2 build 7029).
+const GOLD_REASON_MIDAS: u32 = 23;
+
+/// Emits [`EventKind::Paid`] payouts for Bounty Rune gold (`DOTA_ModifyGold_BountyRune`, reason
+/// 17) and Hand of Midas gold (`DOTA_ModifyGold_Midas`, reason 23). Neither overlaps with hero
+/// kill gold (reason 12) or [`UNIT_KILL_GOLD_REASONS`].
+fn award_bounty_and_midas_gold(
+    entries: &[CombatLogEntry<'_>],
+    names: &CombatLogNames<'_>,
+    ctx: &EventContext<'_>,
+    falls: &[(usize, usize)],
+    out: &mut Vec<EventKind>,
+) {
+    let mut used_falls = vec![false; falls.len()];
+    for entry in entries {
+        if !entry
+            .kind
+            .is_some_and(|kind| kind.raw() == combat_log::GOLD)
+            || entry.is_target_illusion == Some(true)
+        {
+            continue;
+        }
+        let reason = entry.gold_reason;
+        if reason != Some(GOLD_REASON_BOUNTY_RUNE) && reason != Some(GOLD_REASON_MIDAS) {
+            continue;
+        }
+        let Some((recipient, _, team)) =
+            names.get(entry.target_name).and_then(ctx.hero_slot_by_key)
+        else {
+            continue;
+        };
+        let Some(amount) = entry
+            .value
+            .and_then(|value| i32::try_from(value).ok())
+            .filter(|&value| value > 0)
+        else {
+            continue;
+        };
+        if out.len() >= MAX_EVENTS_PER_BATCH {
+            break;
+        }
+        let (why, from) = if reason == Some(GOLD_REASON_BOUNTY_RUNE) {
+            (GoldWhy::Rune, None)
+        } else {
+            let gold_time = combat_time(entry);
+            let matched = falls.iter().enumerate().position(|(idx, &(_, line))| {
+                if used_falls[idx] {
+                    return false;
+                }
+                let death = &entries[line];
+                combat_time(death) == gold_time
+                    && names.get(death.inflictor_name) == Some("item_hand_of_midas")
+                    && names
+                        .get(death.attacker_name)
+                        .and_then(ctx.hero_slot_by_key)
+                        .or_else(|| {
+                            names
+                                .get(death.damage_source_name)
+                                .and_then(ctx.hero_slot_by_key)
+                        })
+                        .is_some_and(|(slot, _, _)| slot == recipient)
+            });
+            let from = matched.and_then(|idx| {
+                used_falls[idx] = true;
+                match out[falls[idx].0] {
+                    EventKind::Died { unit, .. } => Some(unit),
+                    _ => None,
+                }
+            });
+            (GoldWhy::Item(ItemId::HAND_OF_MIDAS), from)
+        };
+        out.push(EventKind::Paid {
+            to: recipient,
+            team,
+            payment: Payment::Gold {
+                amount,
+                gross: amount,
+                why,
+            },
+            from,
+        });
+    }
+}
 
 /// Pays each non-hero `Died` (`falls`: its event and the DEATH line it came from) the gold its
 /// killer's seat earned for it: a same-stretch GOLD line of a unit-kill reason to the killing
@@ -1624,6 +1712,191 @@ mod tests {
             paid,
             vec![(0, 260, GoldWhy::KillBounty), (1, 95, GoldWhy::Assist),],
             "hero death must emit Paid with killer + assist gold, got {out:?}"
+        );
+    }
+
+    #[test]
+    fn bounty_rune_gold_reason_17_emits_paid_gold_why_rune_for_each_allied_seat() {
+        let tables = test_tables_with_names(&[
+            "npc_dota_hero_lion",
+            "npc_dota_hero_puck",
+            "npc_dota_hero_sven",
+        ]);
+        let names = CombatLogNames::new(&tables);
+        let hero_lookup = |k: &str| match k {
+            "npc_dota_hero_lion" => Some((SlotId::of::<0>(), EntityId::new(10, 1), Team::Radiant)),
+            "npc_dota_hero_puck" => Some((SlotId::of::<1>(), EntityId::new(11, 1), Team::Radiant)),
+            "npc_dota_hero_sven" => Some((SlotId::of::<5>(), EntityId::new(20, 1), Team::Dire)),
+            _ => None,
+        };
+        let ctx = EventContext {
+            hero_slot_by_key: &hero_lookup,
+            summon_owner_by_name: &|_, _| None,
+            structure_by_name_team: &|_, _| None,
+            roshan_entity: None,
+            tormentor_entity: None,
+            slot_from_player_id: &|_| None,
+            units: &CombatUnits::default(),
+        };
+
+        let mut pickup = CombatLogEntry::decode(&[]).expect("empty");
+        pickup.kind = Some(dotadem::combat_log::CombatLogKind::from(
+            combat_log::PICKUP_RUNE,
+        ));
+        pickup.attacker_name = Some(0);
+        pickup.value = Some(5); // Bounty rune
+
+        let gold_for = |target: u32, amount: u32, illusion: bool| {
+            let mut row = CombatLogEntry::decode(&[]).expect("empty");
+            row.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::GOLD));
+            row.target_name = Some(target);
+            row.value = Some(amount);
+            row.gold_reason = Some(GOLD_REASON_BOUNTY_RUNE);
+            row.is_target_illusion = Some(illusion);
+            row
+        };
+
+        let mut out = Vec::new();
+        project_combat_log_batch(
+            &[
+                pickup,
+                gold_for(0, 40, false),
+                gold_for(1, 40, false),
+                gold_for(0, 40, true), // illusions must not duplicate seat payout
+            ],
+            &names,
+            &ctx,
+            &mut out,
+        );
+        let paid: Vec<_> = out
+            .iter()
+            .filter_map(|ev| match *ev {
+                EventKind::Paid {
+                    to,
+                    team,
+                    payment: Payment::Gold { amount, gross, why },
+                    from,
+                } => Some((to.index(), team, amount, gross, why, from)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            paid,
+            vec![
+                (0, Team::Radiant, 40, 40, GoldWhy::Rune, None),
+                (1, Team::Radiant, 40, 40, GoldWhy::Rune, None),
+            ],
+            "bounty rune gold_reason=17 must emit Paid(GoldWhy::Rune) once per real allied hero, got {out:?}"
+        );
+        assert!(
+            out.iter().any(|ev| matches!(
+                ev,
+                EventKind::RuneActivated {
+                    kind: RuneKind::Bounty,
+                    ..
+                }
+            )),
+            "RuneActivated must remain emitted alongside Paid, got {out:?}"
+        );
+    }
+
+    #[test]
+    fn hand_of_midas_gold_reason_23_emits_paid_item_midas_without_double_counting() {
+        let tables = test_tables_with_names(&[
+            "npc_dota_hero_invoker",
+            "npc_dota_creep_badguys_melee",
+            "item_hand_of_midas",
+        ]);
+        let names = CombatLogNames::new(&tables);
+        let invoker_id = EntityId::new(10, 1);
+        let creep_id = EntityId::new(99, 1);
+        let hero_lookup = |k: &str| match k {
+            "npc_dota_hero_invoker" => Some((SlotId::of::<0>(), invoker_id, Team::Radiant)),
+            _ => None,
+        };
+        let mut units = CombatUnits::default();
+        units.observe(
+            0,
+            "npc_dota_creep_badguys_melee",
+            Team::Dire,
+            CombatUnit {
+                id: creep_id,
+                role: UnitRole::Companion,
+                owner: None,
+            },
+        );
+        let ctx = EventContext {
+            hero_slot_by_key: &hero_lookup,
+            summon_owner_by_name: &|_, _| None,
+            structure_by_name_team: &|_, _| None,
+            roshan_entity: None,
+            tormentor_entity: None,
+            slot_from_player_id: &|_| None,
+            units: &units,
+        };
+
+        let mut death = CombatLogEntry::decode(&[]).expect("empty");
+        death.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::DEATH));
+        death.attacker_name = Some(0);
+        death.target_name = Some(1);
+        death.target_team = Some(3); // Dire
+        death.inflictor_name = Some(2);
+        death.timestamp_raw = Some(420.0);
+
+        let mut midas_gold = CombatLogEntry::decode(&[]).expect("empty");
+        midas_gold.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::GOLD));
+        midas_gold.target_name = Some(0);
+        midas_gold.value = Some(160);
+        midas_gold.gold_reason = Some(GOLD_REASON_MIDAS);
+        midas_gold.timestamp_raw = Some(420.0);
+
+        let mut out = Vec::new();
+        project_combat_log_batch(&[death, midas_gold], &names, &ctx, &mut out);
+        let paid: Vec<_> = out
+            .iter()
+            .filter_map(|ev| match *ev {
+                EventKind::Paid {
+                    to,
+                    team,
+                    payment: Payment::Gold { amount, gross, why },
+                    from,
+                } => Some((to.index(), team, amount, gross, why, from)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            paid,
+            vec![(
+                0,
+                Team::Radiant,
+                160,
+                160,
+                GoldWhy::Item(ItemId::HAND_OF_MIDAS),
+                Some(creep_id),
+            )],
+            "Midas gold_reason=23 must emit one Paid(GoldWhy::Item(HAND_OF_MIDAS)) referencing the transmuted creep, got {out:?}"
+        );
+
+        // Standalone Midas gold entry without a paired DEATH still emits Paid with from = None.
+        let mut standalone_out = Vec::new();
+        let mut standalone = CombatLogEntry::decode(&[]).expect("empty");
+        standalone.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::GOLD));
+        standalone.target_name = Some(0);
+        standalone.value = Some(160);
+        standalone.gold_reason = Some(GOLD_REASON_MIDAS);
+        project_combat_log_batch(&[standalone], &names, &ctx, &mut standalone_out);
+        assert_eq!(
+            standalone_out,
+            vec![EventKind::Paid {
+                to: SlotId::of::<0>(),
+                team: Team::Radiant,
+                payment: Payment::Gold {
+                    amount: 160,
+                    gross: 160,
+                    why: GoldWhy::Item(ItemId::HAND_OF_MIDAS),
+                },
+                from: None,
+            }]
         );
     }
 

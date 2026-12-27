@@ -301,12 +301,12 @@ pub fn dota_terrain() -> &'static Terrain {
     dota_7023_terrain()
 }
 
-/// The earlier Dota 7.42a map revision (builds up to 6999), derived from [`dota_terrain`]
-/// plus the committed edition delta in [`earlier_map`].
+/// The earlier Dota 7.42a map revision (builds up to 6999, [`MapEdition::Until6999`]), derived
+/// from [`dota_7023_terrain`] plus the committed edition delta in [`earlier_map`].
 pub fn dota_earlier_terrain() -> &'static Terrain {
     static EARLIER: OnceLock<Terrain> = OnceLock::new();
     EARLIER.get_or_init(|| {
-        let mut terrain = dota_terrain().clone();
+        let mut terrain = dota_7023_terrain().clone();
         let mut trees: Vec<(i16, i16)> = (0u16..)
             .zip(TRM_TO_MAP_TREE)
             .filter(|(number, _)| !earlier_map::TREES_OF_NOW.contains(number))

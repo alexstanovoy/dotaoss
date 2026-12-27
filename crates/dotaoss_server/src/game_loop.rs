@@ -1551,8 +1551,9 @@ impl Inbox {
         }
     }
 
-    fn begin_connection_orders_if_needed(&mut self, idx: usize) {
-        if self.pending_reset[idx] {
+    fn begin_connection_orders_if_needed(&mut self, slot: SlotId) {
+        let idx = usize::from(slot.index());
+        if idx < dotaoss_proto::limits::MAX_SEATS && self.pending_reset[idx] {
             self.committed[idx] = 0;
             self.fates[idx].clear();
             self.pending_reset[idx] = false;
@@ -1564,7 +1565,6 @@ impl Inbox {
         if idx >= dotaoss_proto::limits::MAX_SEATS {
             return;
         }
-        self.begin_connection_orders_if_needed(idx);
         self.committed[idx] = self.committed[idx].max(seq);
         let fates = &mut self.fates[idx];
         if let Some(existing) = fates.iter_mut().find(|f| f.seq == seq) {
@@ -1587,7 +1587,6 @@ impl Inbox {
         if idx >= dotaoss_proto::limits::MAX_SEATS {
             return;
         }
-        self.begin_connection_orders_if_needed(idx);
         self.committed[idx] = self.committed[idx].max(seq);
         let fates = &mut self.fates[idx];
         if let Some(existing) = fates.iter_mut().find(|f| f.seq == seq) {
@@ -3695,6 +3694,7 @@ impl Server {
         }
         let slot = seat.slot;
         let tick = sim_tick(game);
+        inbox.begin_connection_orders_if_needed(slot);
         if game.pause().is_some() {
             inbox.note_rejected(slot, seq, tick, RejectReason::NotReady);
             if let Some(conn) = self.conn(id) {

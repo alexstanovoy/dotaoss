@@ -299,26 +299,29 @@ fn sha256_hex(data: &[u8]) -> String {
     out
 }
 
-/// Every wire layout change must bump `WireRevision::CURRENT.minor` and append its SHA-256
-/// to `registry/wire-revisions.txt`.
-#[test]
-fn wire_layout_hash_is_pinned_to_wire_revision_minor() {
-    let rows: Vec<(&str, &str)> = WIRE_REVISIONS
+fn parse_wire_revisions() -> Vec<(&'static str, &'static str, &'static str)> {
+    let is_sha256 = |hash: &str| {
+        hash.len() == 64
+            && hash
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    };
+    let rows: Vec<(&str, &str, &str)> = WIRE_REVISIONS
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| {
             let mut parts = line.split_whitespace();
             let rev = parts.next().expect("revision column");
-            let hash = parts.next().expect("sha256 column");
+            let wire_hash = parts.next().expect("wire sha256 column");
+            let fixture_hash = parts.next().expect("fixture sha256 column");
             assert!(parts.next().is_none(), "extra columns on line: {line}");
-            assert_eq!(hash.len(), 64, "invalid sha256 length on line: {line}");
+            assert!(is_sha256(wire_hash), "invalid wire sha256 on line: {line}");
             assert!(
-                hash.bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-                "non-lowercase-hex sha256 on line: {line}"
+                is_sha256(fixture_hash),
+                "invalid fixture sha256 on line: {line}"
             );
-            (rev, hash)
+            (rev, wire_hash, fixture_hash)
         })
         .collect();
     let expected_count = usize::from(WireRevision::CURRENT.minor) + 1;
@@ -330,10 +333,18 @@ fn wire_layout_hash_is_pinned_to_wire_revision_minor() {
         WireRevision::CURRENT.epoch,
         WireRevision::CURRENT.minor
     );
-    for (minor, (rev, _)) in rows.iter().enumerate() {
+    for (minor, (rev, _, _)) in rows.iter().enumerate() {
         let want = format!("{}.{minor}", WireRevision::CURRENT.epoch);
         assert_eq!(*rev, want, "wire-revisions.txt rows must be contiguous");
     }
+    rows
+}
+
+/// Every wire layout change must bump `WireRevision::CURRENT.minor` and append its SHA-256
+/// hashes to `registry/wire-revisions.txt`.
+#[test]
+fn wire_layout_hash_is_pinned_to_wire_revision_minor() {
+    let rows = parse_wire_revisions();
     let live_hash = sha256_hex(WIRE.as_bytes());
     let pinned_hash = rows[usize::from(WireRevision::CURRENT.minor)].1;
     assert_eq!(
@@ -342,11 +353,13 @@ fn wire_layout_hash_is_pinned_to_wire_revision_minor() {
     );
 }
 
-/// Every committed revision fixture in `registry/fixtures/` decodes cleanly under the live
-/// Protocol v2 types, round-trips byte-for-byte identically, covers the core record families,
-/// and exists for every minor revision `0..=WireRevision::CURRENT.minor`.
+/// Every committed revision fixture in `registry/fixtures/` matches its pinned SHA-256 in
+/// `registry/wire-revisions.txt`, decodes cleanly under the live Protocol v2 types, round-trips
+/// byte-for-byte identically, covers the core record families, and exists for every minor revision
+/// `0..=WireRevision::CURRENT.minor`.
 #[test]
 fn committed_revision_fixtures_decode_forever() {
+    let rows = parse_wire_revisions();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("registry/fixtures");
     for minor in 0..=WireRevision::CURRENT.minor {
         let name = format!("rev_{}_{minor}.bin", WireRevision::CURRENT.epoch);
@@ -359,6 +372,13 @@ fn committed_revision_fixtures_decode_forever() {
             minor
         );
         let bytes = std::fs::read(&path).expect("read fixture");
+        let pinned_fixture_hash = rows[usize::from(minor)].2;
+        assert_eq!(
+            sha256_hex(&bytes),
+            pinned_fixture_hash,
+            "fixture {} SHA-256 disagrees with registry/wire-revisions.txt",
+            path.display()
+        );
         assert!(
             bytes.len() >= REPLAY_HEADER_LEN,
             "fixture {} shorter than ReplayHeader",
@@ -398,7 +418,7 @@ fn committed_revision_fixtures_decode_forever() {
             path.display()
         );
 
-        // Exact round-trip byte equality catches swapped same-typed fields and encoding drift.
+        // Exact round-trip byte equality catches encoder drift (`wire.txt` catches swapped same-typed fields).
         let mut reencoded = encode_replay_header(header).to_vec();
         for rec in &decoded {
             reencoded.extend_from_slice(&encode_frame_to_vec(rec).expect("re-encode record"));

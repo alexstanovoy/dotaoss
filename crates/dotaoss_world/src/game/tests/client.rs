@@ -217,11 +217,7 @@ fn crowded_hero(sources: usize) -> (Result<(), SessionError>, usize, usize) {
     assert!(NeutralAbility::DragonhideAura.per_source());
     for carrier in carriers {
         let modifier = Modifier::new(aura, Some(carrier), None, Some(600));
-        world
-            .modifiers
-            .get_mut(hero)
-            .expect("a hero wears")
-            .put(modifier);
+        world.modifiers.put_raw(hero, modifier);
     }
     let step = local.step(&[&[], &[]]).expect("a step");
     let folded = step[0].iter().try_for_each(|message| {

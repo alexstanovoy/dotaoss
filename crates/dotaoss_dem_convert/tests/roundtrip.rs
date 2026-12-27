@@ -1711,26 +1711,37 @@ fn real_scan_looks_each_second_and_expires_after_240_game_ticks() {
 
 #[test]
 fn real_rune_pickup_names_the_seat_hero_and_per_hero_bounty_once() {
-    use dotaoss_proto::{HeroId, RuneKind};
+    use dotaoss_proto::{GoldWhy, HeroId, Payment, RuneKind};
 
     let Some((_work, mut playback)) = round_four_witness("9106106650", "rune") else {
         return;
     };
     let mut pick = Vec::new();
+    let mut paid = Vec::new();
     while !playback.finished() {
         for msg in playback.read_messages_through(u32::MAX) {
             if let ServerMsg::Spectate(full) = msg {
                 let tick = full.tick.index();
                 if tick > 2710 {
                     assert_eq!(pick, [(2706, false, Some(40))]);
+                    assert_eq!(
+                        paid.len(),
+                        5,
+                        "Brewmaster's bounty rune pickup must pay all 5 allied seats via Paid(GoldWhy::Rune), got {paid:?}"
+                    );
+                    assert!(
+                        paid.iter().all(|&(_, amount)| amount == 40),
+                        "expected 40 gold Paid(GoldWhy::Rune) per allied seat, got {paid:?}"
+                    );
                     return;
                 }
-                let hero = full
+                let brew = full
                     .view
                     .players
                     .iter()
-                    .find(|player| player.hero == HeroId::BREWMASTER)
-                    .and_then(|player| player.unit);
+                    .find(|player| player.hero == HeroId::BREWMASTER);
+                let hero = brew.and_then(|player| player.unit);
+                let brew_team = brew.map(|player| player.team);
                 if (2700..=2710).contains(&tick) {
                     for event in full.events {
                         if let EventKind::RuneActivated {
@@ -1742,6 +1753,20 @@ fn real_rune_pickup_names_the_seat_hero_and_per_hero_bounty_once() {
                             && Some(unit) == hero
                         {
                             pick.push((tick, bottled, gold));
+                        } else if let EventKind::Paid {
+                            to,
+                            team,
+                            payment:
+                                Payment::Gold {
+                                    amount,
+                                    why: GoldWhy::Rune,
+                                    ..
+                                },
+                            ..
+                        } = event
+                            && Some(team) == brew_team
+                        {
+                            paid.push((to, amount));
                         }
                     }
                 }

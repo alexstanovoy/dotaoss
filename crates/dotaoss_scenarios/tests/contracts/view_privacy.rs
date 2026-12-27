@@ -2286,3 +2286,97 @@ fn illusion_keeps_upgrades_hero_held_at_creation_when_hero_enters_fog() {
         "illusions must keep their hero's creation-time upgrades when the hero enters fog"
     );
 }
+
+#[test]
+fn withheld_enemy_cast_rate_stays_nominal_in_live_and_replay_views() {
+    use dotaoss_proto::{ActionPhase, ActivityView};
+
+    // 1. Ogre Magi with Scepter: Fireblast has faster cast speed, which must not leak to foes.
+    let (mut s, [ogre, foe]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(18)
+            .skills(&[(Ab::FIREBLAST, 4)]),
+        Seat::dire(HeroId::SVEN).east(350).level(18),
+    ])
+    .day()
+    .with_replay_parity()
+    .passive()
+    .build();
+    s.hero(ogre).scepter();
+    s.advance(200.ms());
+    let mark = s.checkpoint();
+    s.hero(ogre).cast_on(Ab::FIREBLAST, foe);
+    s.wait_until(2.s(), "Ogre Magi enters CastPoint for Fireblast", |s| {
+        s.view(ogre).action.map(|a| a.phase) == Some(ActionPhase::CastPoint)
+    });
+    let own = s.view(ogre);
+    let seen = s.seen_hero(foe, ogre);
+    assert!(
+        own.activity.rate_bp > ActivityView::NOMINAL_RATE_BP,
+        "own Ogre Scepter Fireblast cast rate must remain elevated, got {}",
+        own.activity.rate_bp
+    );
+    assert_eq!(
+        seen.action.and_then(|a| a.inflictor),
+        None,
+        "enemy must not see cast inflictor"
+    );
+    assert_eq!(
+        seen.activity.rate_bp,
+        ActivityView::NOMINAL_RATE_BP,
+        "enemy must see nominal cast rate when inflictor is withheld"
+    );
+    s.advance(500.ms());
+    s.assert_all_replay_parity_since(mark);
+
+    // 2. Rubick casting stolen Shadowraze: stolen cast-point override must not leak to foes.
+    let (mut s, [rubick, sf]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(18)
+            .skills(&[(Ab::SPELL_STEAL, 3)]),
+        Seat::dire(HeroId::SHADOW_FIEND)
+            .east(350)
+            .level(18)
+            .skills(&[(Ab::RAZE_NEAR, 4)]),
+    ])
+    .day()
+    .with_replay_parity()
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(200.ms());
+    s.hero(sf).cast(Ab::RAZE_NEAR).until_cast();
+    s.hero(rubick).cast_on(Ab::SPELL_STEAL, sf).until_cast();
+    s.wait_until(2.s(), "Rubick steals Shadowraze", |s| {
+        s.view(rubick)
+            .abilities
+            .iter()
+            .any(|ab| ab.id == Ab::RAZE_NEAR)
+    });
+    let mark = s.checkpoint();
+    s.hero(rubick).cast(Ab::RAZE_NEAR);
+    s.wait_until(
+        2.s(),
+        "Rubick enters CastPoint for stolen Shadowraze",
+        |s| s.view(rubick).action.map(|a| a.phase) == Some(ActionPhase::CastPoint),
+    );
+    let own = s.view(rubick);
+    let seen = s.seen_hero(sf, rubick);
+    assert!(
+        own.activity.rate_bp > ActivityView::NOMINAL_RATE_BP,
+        "own Rubick stolen Shadowraze cast rate must remain elevated, got {}",
+        own.activity.rate_bp
+    );
+    assert_eq!(
+        seen.action.and_then(|a| a.inflictor),
+        None,
+        "enemy must not see stolen cast inflictor"
+    );
+    assert_eq!(
+        seen.activity.rate_bp,
+        ActivityView::NOMINAL_RATE_BP,
+        "enemy must see nominal cast rate for withheld stolen cast"
+    );
+    s.advance(500.ms());
+    s.assert_all_replay_parity_since(mark);
+}

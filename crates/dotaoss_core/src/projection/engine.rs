@@ -691,7 +691,6 @@ pub(super) fn project_view_inner_into(
     out.cheats = src.cheats;
     out.predicted_power_rune = src.predicted_power_rune;
     out.relocate_warnings.clone_from(&src.relocate_warnings);
-    out.ground_zones.clone_from(&src.ground_zones);
     out.portals.clear();
     for portal in &src.portals {
         if crate::visibility::portal_visible_to(
@@ -902,7 +901,7 @@ pub(super) fn project_view_inner_into(
         if u.team != team {
             // Single-line `own = None` fog redaction: every private unit field lives in `own`.
             u.own = None;
-            crate::redact_enemy_action(u.team, &mut u.action);
+            crate::redact_enemy_cast(u);
             if let Some(neutral) = &mut u.neutral {
                 crate::redact_neutral_runtime(neutral);
             }
@@ -1170,8 +1169,8 @@ pub(super) fn project_view_inner_into(
         })
     });
 
-    let raw_zones = core::mem::take(&mut v.ground_zones);
-    for zone in raw_zones {
+    v.ground_zones.clear();
+    for &zone in &src.ground_zones {
         project_ground_zones_into(
             zone,
             team,

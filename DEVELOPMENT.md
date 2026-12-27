@@ -189,7 +189,7 @@ across later builds within the same epoch. Postcard encodes enum variants and st
   both live projection and replay projection).
 - **Mandatory `WireRevision` minor bump & CI freeze gate:** any change to `crates/dotaoss_proto/registry/wire.txt`
   (including appending a new `LaterFact` or enum variant) **must** bump `WireRevision::CURRENT.minor`, append the new
-  `epoch.minor <sha256>` row to `crates/dotaoss_proto/registry/wire-revisions.txt`, and commit a matching byte-exact
+  `epoch.minor <wire_sha256> <fixture_sha256>` row to `crates/dotaoss_proto/registry/wire-revisions.txt`, and commit a matching byte-exact
   forever-read fixture `crates/dotaoss_proto/registry/fixtures/rev_2_<minor>.bin`. Because postcard fails decoding a
   frame containing an unknown variant rather than skipping it, bumping `minor` ensures older readers refuse newer `.drp`
   files cleanly at the header (`IncompatibleRevision`) instead of failing mid-stream. Both `dotaoss_proto` tests and

@@ -1459,13 +1459,13 @@ impl PartialEq for ModifierIds {
 impl Eq for ModifierIds {}
 
 #[cfg(any(test, feature = "testing"))]
-impl Specimen for ModifierIds {
+impl Specimen for Modifiers {
     fn low() -> Self {
-        Self::default()
+        Self::from_vec(Vec::low())
     }
 
     fn high() -> Self {
-        Self::default()
+        Self::from_vec(Vec::high())
     }
 }
 
@@ -1475,12 +1475,8 @@ impl Specimen for ModifierIds {
 /// Invariant: callers in `systems/` must remove modifiers through
 /// [`crate::game::World::remove_modifiers_where`] rather than mutating `.0` directly so
 /// cleanup hooks (`temp_mana`, restoration sync, health-pool floor, expiry triggers) always run.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
-pub struct Modifiers(
-    pub Vec<Modifier>,
-    #[state_hash(skip = "derived modifier state cache")] pub ModStateCache,
-    #[state_hash(skip = "projection-only modifier instance ids")] pub ModifierIds,
-);
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Modifiers(pub Vec<Modifier>, pub ModStateCache, pub ModifierIds);
 
 impl std::ops::Deref for Modifiers {
     type Target = [Modifier];
@@ -1619,27 +1615,29 @@ impl Modifiers {
 
     /// Every active modifier paired with its creation-time instance id (`0` if unallocated).
     pub fn active_with_ids(&self) -> impl Iterator<Item = (&Modifier, u32)> {
+        self.assert_ids_in_sync();
         self.0
             .iter()
-            .enumerate()
-            .filter(|(_, held)| held.ticks_left != Some(0))
-            .map(|(at, held)| (held, self.2.0.get(at).copied().unwrap_or(0)))
+            .zip(self.2.0.iter().copied())
+            .filter(|(held, _)| held.ticks_left != Some(0))
     }
 
-    fn sync_ids_len(&mut self) {
-        if self.2.0.len() != self.0.len() {
-            self.2.0.resize(self.0.len(), 0);
-        }
+    fn assert_ids_in_sync(&self) {
+        assert_eq!(
+            self.2.0.len(),
+            self.0.len(),
+            "modifier instance id table fell out of sync with modifiers"
+        );
     }
 
     fn remove_index(&mut self, index: usize) -> Modifier {
-        self.sync_ids_len();
+        self.assert_ids_in_sync();
         self.2.0.remove(index);
         self.0.remove(index)
     }
 
     fn retain_in_lockstep(&mut self, mut keep: impl FnMut(&Modifier) -> bool) {
-        self.sync_ids_len();
+        self.assert_ids_in_sync();
         let mut write = 0usize;
         for read in 0..self.0.len() {
             if keep(&self.0[read]) {
@@ -1943,7 +1941,7 @@ impl Modifiers {
         protected: impl Fn(&Modifier) -> bool,
     ) -> (bool, Option<Modifier>) {
         self.invalidate_cache();
-        self.sync_ids_len();
+        self.assert_ids_in_sync();
         let displaced = if self.0.len() >= rules::MAX_MODIFIERS_PER_UNIT {
             let soonest = self
                 .0
@@ -2249,7 +2247,7 @@ impl ModifierTable {
 
     pub fn insert(&mut self, target: Entity, mut row: Modifiers) -> Option<Modifiers> {
         row.invalidate_cache();
-        row.sync_ids_len();
+        row.assert_ids_in_sync();
         for id in &mut row.2.0 {
             if *id == 0 {
                 *id = self.alloc_instance_id();

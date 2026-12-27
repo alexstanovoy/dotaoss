@@ -617,7 +617,7 @@ APPEND_ONLY_REGISTRIES = (
     "crates/dotaoss_proto/registry/wire-revisions.txt",
 )
 
-_WIRE_REV_LINE_RE = re.compile(r"^(\d+)\.(\d+)\s+([0-9a-f]{64})$")
+_WIRE_REV_LINE_RE = re.compile(r"^(\d+)\.(\d+)\s+([0-9a-f]{64})\s+([0-9a-f]{64})$")
 _WIRE_REV_CURRENT_RE = re.compile(
     r"pub\s+const\s+CURRENT\s*:\s*Self\s*=\s*Self\s*\{\s*epoch\s*:\s*(\d+)\s*,\s*minor\s*:\s*(\d+)\s*,?\s*\}\s*;"
 )
@@ -2103,8 +2103,8 @@ def check_append_only_diff(
 
 
 def check_wire_freeze(root: Path) -> list[str]:
-    """Verifies that `wire.txt`'s SHA-256 matches the pinned row for `WireRevision::CURRENT` in
-    `wire-revisions.txt` and that a forever-read fixture exists for every minor `0..=minor`."""
+    """Verifies that `wire.txt` and every `rev_<epoch>_<minor>.bin` fixture match their pinned
+    SHA-256 hashes in `wire-revisions.txt` for every minor `0..=WireRevision::CURRENT.minor`."""
     problems: list[str] = []
     preamble_path = root / "crates/dotaoss_proto/src/preamble.rs"
     wire_path = root / "crates/dotaoss_proto/registry/wire.txt"
@@ -2121,7 +2121,7 @@ def check_wire_freeze(root: Path) -> list[str]:
             f"missing {revs_path.relative_to(root).as_posix()} pinning wire.txt SHA-256 for "
             f"WireRevision {epoch}.{minor}"
         ]
-    rows: list[tuple[int, int, str]] = []
+    rows: list[tuple[int, int, str, str]] = []
     seen_revs: set[tuple[int, int]] = set()
     for lineno, raw in enumerate(revs_path.read_text(encoding="utf-8").splitlines(), start=1):
         line = raw.strip()
@@ -2131,15 +2131,20 @@ def check_wire_freeze(root: Path) -> list[str]:
         if not mr:
             problems.append(f"wire-revisions.txt:{lineno}: malformed line {line!r}")
             continue
-        r_epoch, r_minor, digest = int(mr.group(1)), int(mr.group(2)), mr.group(3)
+        r_epoch, r_minor, wire_digest, fixture_digest = (
+            int(mr.group(1)),
+            int(mr.group(2)),
+            mr.group(3),
+            mr.group(4),
+        )
         if (r_epoch, r_minor) in seen_revs:
             problems.append(f"wire-revisions.txt:{lineno}: duplicate revision {r_epoch}.{r_minor}")
             continue
         seen_revs.add((r_epoch, r_minor))
-        rows.append((r_epoch, r_minor, digest))
+        rows.append((r_epoch, r_minor, wire_digest, fixture_digest))
 
     expected_revs = [(epoch, m_idx) for m_idx in range(minor + 1)]
-    actual_revs = [(r_e, r_m) for r_e, r_m, _ in rows]
+    actual_revs = [(r_e, r_m) for r_e, r_m, _, _ in rows]
     if actual_revs != expected_revs:
         problems.append(
             f"wire-revisions.txt: expected contiguous revisions {epoch}.0..={epoch}.{minor}, "
@@ -2151,10 +2156,11 @@ def check_wire_freeze(root: Path) -> list[str]:
         if live_digest != pinned_digest:
             problems.append(
                 f"wire.txt SHA-256 {live_digest} disagrees with pinned {epoch}.{minor} hash "
-                f"{pinned_digest}; bump WireRevision::CURRENT.minor, append the new hash to "
+                f"{pinned_digest}; bump WireRevision::CURRENT.minor, append the new hashes to "
                 f"wire-revisions.txt, and add rev_{epoch}_{minor + 1}.bin"
             )
 
+    pinned_fixtures = {r_m: f_hash for r_e, r_m, _, f_hash in rows if r_e == epoch}
     for m_idx in range(minor + 1):
         fixture = fixtures_dir / f"rev_{epoch}_{m_idx}.bin"
         if not fixture.is_file() or fixture.stat().st_size == 0:
@@ -2162,6 +2168,16 @@ def check_wire_freeze(root: Path) -> list[str]:
                 f"missing required forever-read fixture "
                 f"{fixture.relative_to(root).as_posix()} for WireRevision {epoch}.{m_idx}"
             )
+            continue
+        expected_fixture_digest = pinned_fixtures.get(m_idx)
+        if expected_fixture_digest is not None:
+            actual_fixture_digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
+            if actual_fixture_digest != expected_fixture_digest:
+                problems.append(
+                    f"fixture {fixture.relative_to(root).as_posix()} SHA-256 "
+                    f"{actual_fixture_digest} disagrees with pinned {epoch}.{m_idx} fixture hash "
+                    f"{expected_fixture_digest} in wire-revisions.txt"
+                )
     return problems
 
 

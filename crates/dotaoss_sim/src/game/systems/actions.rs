@@ -2268,6 +2268,69 @@ impl World {
         }
     }
 
+    fn ability_nominal_backswing(id: AbilityId, def: &dotaoss_core::AbilityDef) -> u32 {
+        if id == AbilityId::ASTRAL_STEP && def.backswing == 0 {
+            400
+        } else {
+            def.backswing
+        }
+    }
+
+    /// True effective playback rate (`rate_bp`) for an active cast point or cast backswing,
+    /// incorporating talent, Scepter, stolen-spell, controlled-neutral, and carried-item cast
+    /// point overrides relative to the ability/item's nominal definition duration.
+    pub(crate) fn cast_activity_rate_bp(&self, entity: Entity) -> Option<u32> {
+        let state = self.action.get(entity)?.state;
+        let (what, phase) = match state {
+            ActionState::CastAbility {
+                slot,
+                target,
+                phase,
+            } => (PendingCast::Ability { slot, target }, phase),
+            ActionState::UseItem {
+                slot,
+                target,
+                phase,
+            } => (PendingCast::Item { slot, target }, phase),
+            ActionState::Ready | ActionState::Attack { .. } => return None,
+        };
+        let timing = self.timing_of(entity, what)?;
+        match phase {
+            ActionPhase::Before { .. } => {
+                let nominal = match what {
+                    PendingCast::Ability { slot, .. } => {
+                        let def = ability_def(self.ability_in(entity, slot))?;
+                        if def.behavior.has(dotaoss_core::Behavior::ATTACK) {
+                            return None;
+                        }
+                        def.point
+                    }
+                    PendingCast::Item { slot, .. } => {
+                        self.active_item_def(entity, usize::from(slot.index()))?
+                            .point
+                    }
+                };
+                (nominal > 0 && timing.point > 0)
+                    .then(|| dotaoss_core::cast_rate_bp(nominal, timing.point))
+            }
+            ActionPhase::After { .. } => {
+                let nominal = match what {
+                    PendingCast::Ability { slot, .. } => {
+                        let id = self.ability_in(entity, slot);
+                        Self::ability_nominal_backswing(id, ability_def(id)?)
+                    }
+                    PendingCast::Item { slot, .. } => {
+                        self.active_item_def(entity, usize::from(slot.index()))?
+                            .backswing
+                    }
+                };
+                (nominal > 0 && timing.backswing > 0)
+                    .then(|| dotaoss_core::cast_rate_bp(nominal, timing.backswing))
+            }
+            ActionPhase::During { .. } => None,
+        }
+    }
+
     /// How long a cast holds the body. Absent when the slot holds nothing.
     fn timing_of(&self, entity: Entity, what: PendingCast) -> Option<Timing> {
         if self.is_tidebringer_cast(entity, what) {
@@ -2296,11 +2359,7 @@ impl World {
                 } else {
                     base
                 };
-                let backswing = if id == AbilityId::ASTRAL_STEP && def.backswing == 0 {
-                    400
-                } else {
-                    def.backswing
-                };
+                let backswing = Self::ability_nominal_backswing(id, def);
                 (
                     self.base_ability_cast_point(entity, id, def.point),
                     backswing,

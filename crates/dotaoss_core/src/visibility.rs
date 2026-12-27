@@ -167,14 +167,16 @@ pub fn ground_zone_is_public(inflictor: Inflictor) -> bool {
 }
 
 /// Clips a wall segment `start..end` (half-width `half_width`) to its contiguous visible
-/// sub-segments under `sees_circle`. Every returned endpoint satisfies `sees_circle(p, half_width)`
-/// so fogged origins and ends never leak, and dense sampling avoids gaps along long walls.
+/// sub-segments under `sees_circle`, invoking `on_segment` for each visible sub-segment without
+/// heap allocation. Every emitted endpoint satisfies `sees_circle(p, half_width)` so fogged
+/// origins and ends never leak, and dense sampling avoids gaps along long walls.
 fn clip_wall_segments(
     start: Vec2,
     end: Vec2,
     half_width: i32,
     mut sees_circle: impl FnMut(Vec2, i32) -> bool,
-) -> Vec<(Vec2, Vec2)> {
+    mut on_segment: impl FnMut(Vec2, Vec2),
+) {
     let max_steps: usize = 64;
     let step_world_units: i64 = 48;
     let refine_scale: i64 = 32;
@@ -200,7 +202,6 @@ fn clip_wall_segments(
         *slot = sees_circle(point_at((i as i64) * refine_scale), half_width);
     }
 
-    let mut out = Vec::new();
     let mut i = 0usize;
     while i <= steps {
         if !vis[i] {
@@ -246,9 +247,8 @@ fn clip_wall_segments(
             lo
         };
 
-        out.push((point_at(start_param), point_at(end_param)));
+        on_segment(point_at(start_param), point_at(end_param));
     }
-    out
 }
 
 /// Projects one ground zone for `viewer`, clipping enemy [`ZoneShape::Wall`] zones to their
@@ -294,44 +294,32 @@ pub fn project_ground_zones_into(
             out.push(zone);
         }
         ZoneShape::Wall { end, half_width } => {
-            let segments = clip_wall_segments(zone.at, end, half_width, sees_circle);
-            if segments.is_empty() {
-                return;
-            }
             let base_id = zone.id;
-            for (seg_idx, (seg_start, seg_end)) in segments.into_iter().enumerate() {
-                let mut part = zone;
-                if seg_idx > 0 {
-                    part.id = ((seg_idx as u32) << 28) | (base_id & 0x0FFF_FFFF);
-                }
-                part.at = seg_start;
-                part.shape = ZoneShape::Wall {
-                    end: seg_end,
-                    half_width,
-                };
-                part.remaining = Ticks::ZERO;
-                part.formation = Ticks::ZERO;
-                out.push(part);
-            }
+            let mut seg_idx = 0u32;
+            clip_wall_segments(
+                zone.at,
+                end,
+                half_width,
+                sees_circle,
+                |seg_start, seg_end| {
+                    let mut part = zone;
+                    if seg_idx > 0 {
+                        // `clip_wall_segments` samples at most 65 points (at most 33 disjoint
+                        // visible segments), so the upper 8 bits avoid wrap collisions cleanly.
+                        part.id = (seg_idx << 24) | (base_id & 0x00FF_FFFF);
+                    }
+                    part.at = seg_start;
+                    part.shape = ZoneShape::Wall {
+                        end: seg_end,
+                        half_width,
+                    };
+                    part.remaining = Ticks::ZERO;
+                    part.formation = Ticks::ZERO;
+                    out.push(part);
+                    seg_idx += 1;
+                },
+            );
         }
-    }
-}
-
-/// Public markers and zones in sight are visible to opponents with their timers removed.
-/// For an opposing [`ZoneShape::Wall`], clips `zone.at` and `end` to the first visible sub-segment.
-pub fn project_ground_zone(
-    zone: &mut GroundZoneView,
-    viewer: Team,
-    sees_circle: impl FnMut(Vec2, i32) -> bool,
-    sees_host: impl FnOnce(EntityId) -> bool,
-) -> bool {
-    let mut out = Vec::with_capacity(1);
-    project_ground_zones_into(*zone, viewer, sees_circle, sees_host, &mut out);
-    if let Some(first) = out.into_iter().next() {
-        *zone = first;
-        true
-    } else {
-        false
     }
 }
 
@@ -577,4 +565,50 @@ pub fn team_knows_prognosticate(view: &WorldView, team: Team) -> bool {
             && (player.hero == HeroId::ORACLE
                 || player.kit().is_some_and(|kit| carries(&kit.abilities)))
     })
+}
+
+#[cfg(test)]
+mod wall_clip_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn wall_part_ids_remain_distinct_beyond_sixteen_visible_segments() {
+        let base_id = 42u32;
+        let zone = GroundZoneView {
+            id: base_id,
+            team: Team::Dire,
+            host: None,
+            inflictor: Inflictor::Ability(AbilityId::MACROPYRE),
+            at: Vec2::from_ints(0, 0),
+            shape: ZoneShape::Wall {
+                end: Vec2::from_ints(64 * 48, 0),
+                half_width: 20,
+            },
+            remaining: Ticks::new(300),
+            formation: Ticks::ZERO,
+        };
+        // Alternating 48-unit visibility bands along 64*48 units yield 33 disjoint visible parts.
+        let mut out = Vec::new();
+        project_ground_zones_into(
+            zone,
+            Team::Radiant,
+            |p, _| (p.x.to_int().div_euclid(48)) % 2 == 0,
+            |_| false,
+            &mut out,
+        );
+        assert!(
+            out.len() > 16,
+            "expected more than 16 disjoint wall segments, got {}",
+            out.len()
+        );
+        assert_eq!(out[0].id, base_id);
+        let ids: BTreeSet<u32> = out.iter().map(|z| z.id).collect();
+        assert_eq!(
+            ids.len(),
+            out.len(),
+            "every clipped wall segment must have a unique id: {:?}",
+            out.iter().map(|z| z.id).collect::<Vec<_>>()
+        );
+    }
 }

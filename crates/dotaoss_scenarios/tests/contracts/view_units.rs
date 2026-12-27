@@ -1188,3 +1188,277 @@ fn neutral_offers_project_every_unlocked_tier() {
     let tiers: Vec<u8> = own.neutral_offers.iter().map(|o| o.tier).collect();
     assert_eq!(tiers, vec![1, 2, 3, 4]);
 }
+
+#[test]
+fn cast_ticks_left_at_matches_simulator_cast_ticks_across_all_overrides() {
+    use dotaoss_core::{NeutralAbility, NeutralKind, cast_ticks_left_at};
+    use dotaoss_proto::{TalentSlot, TickRate};
+
+    fn assert_cast_countdown_exact(
+        s: &mut TestServer,
+        viewer: SeatHandle,
+        caster_unit: impl Fn(&TestServer) -> UnitView,
+        ability: Ab,
+        label: &str,
+    ) -> u32 {
+        let mut entered = false;
+        let mut start_tick = None;
+        let mut samples: Vec<(u32, u32)> = Vec::new();
+        for _ in 0..180 {
+            s.advance(1.ms());
+            let now = s.view_of(viewer).as_view().tick;
+            let view = caster_unit(s);
+            let in_cast = view.action.is_some_and(|a| {
+                a.phase == ActionPhase::CastPoint
+                    && a.inflictor == Some(Inflictor::Ability(ability))
+            });
+            if in_cast {
+                entered = true;
+                start_tick.get_or_insert(now.index());
+                let predicted = cast_ticks_left_at(&view, now, TickRate::DOTA)
+                    .unwrap_or_else(|| panic!("{label}: cast_ticks_left_at returned None"));
+                samples.push((now.index(), predicted.count()));
+            } else if entered {
+                let fire_tick = now.index();
+                let total_ticks = fire_tick - start_tick.expect("start tick");
+                for &(sample_tick, predicted) in &samples {
+                    let actual_left = fire_tick - sample_tick;
+                    assert_eq!(
+                        predicted, actual_left,
+                        "{label}: cast_ticks_left_at={predicted} disagreed with simulator remaining={actual_left} at tick {sample_tick} (fire={fire_tick})"
+                    );
+                }
+                return total_ticks;
+            }
+        }
+        panic!("{label}: cast did not enter and finish CastPoint within 180 ticks");
+    }
+
+    // 1 & 2. Shadow Fiend Raze without Feast vs during Feast with L25 cast-speed talent.
+    {
+        let (mut s, [sf, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::SHADOW_FIEND)
+                .level(25)
+                .learn(Ab::RAZE_NEAR, 4)
+                .learn(Ab::FEAST_OF_SOULS, 4)
+                .talent(TalentSlot::of::<7>()),
+            Seat::dire(HeroId::AXE).east(400).level(18),
+        ])
+        .passive()
+        .immortal_heroes(true)
+        .facing_each_other()
+        .build();
+        s.hero(sf).cast(Ab::RAZE_NEAR);
+        let no_feast = assert_cast_countdown_exact(
+            &mut s,
+            sf,
+            |s| s.view(sf).as_view().clone(),
+            Ab::RAZE_NEAR,
+            "SF Raze without Feast",
+        );
+
+        s.hero(sf).refresh_hero(true, true);
+        s.hero(sf).cast(Ab::FEAST_OF_SOULS).until_cast();
+        s.hero(sf).cast(Ab::RAZE_NEAR);
+        let with_feast = assert_cast_countdown_exact(
+            &mut s,
+            sf,
+            |s| s.view(sf).as_view().clone(),
+            Ab::RAZE_NEAR,
+            "SF Raze during Feast w/ L25 talent",
+        );
+        assert!(
+            with_feast < no_feast,
+            "Feast + L25 talent must shorten SF Raze cast point ({with_feast} < {no_feast})"
+        );
+    }
+
+    // 3. Ogre Magi Fireblast with Aghanim's Scepter bonus cast speed.
+    {
+        let (mut s, [ogre, foe]) = TestServer::arena([
+            Seat::rad(HeroId::OGRE_MAGI)
+                .level(25)
+                .learn(Ab::FIREBLAST, 4)
+                .learn(Ab::MULTICAST, 3),
+            Seat::dire(HeroId::AXE).east(300).level(18),
+        ])
+        .passive()
+        .immortal_heroes(true)
+        .facing_each_other()
+        .build();
+        s.hero(ogre).cast_on(Ab::FIREBLAST, foe);
+        let base_ticks = assert_cast_countdown_exact(
+            &mut s,
+            ogre,
+            |s| s.view(ogre).as_view().clone(),
+            Ab::FIREBLAST,
+            "Ogre Magi Fireblast base",
+        );
+
+        s.hero(ogre).scepter().refresh_hero(true, true);
+        s.hero(ogre).cast_on(Ab::FIREBLAST, foe);
+        let scepter_ticks = assert_cast_countdown_exact(
+            &mut s,
+            ogre,
+            |s| s.view(ogre).as_view().clone(),
+            Ab::FIREBLAST,
+            "Ogre Magi Fireblast w/ Scepter",
+        );
+        assert!(
+            scepter_ticks < base_ticks,
+            "Scepter must shorten Fireblast cast point ({scepter_ticks} < {base_ticks})"
+        );
+    }
+
+    // 4. Meepo Poof with L25 cast-point talent.
+    {
+        let (mut s, [meepo, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::MEEPO)
+                .level(25)
+                .learn(Ab::POOF, 4)
+                .talent(TalentSlot::of::<6>()),
+            Seat::dire(HeroId::AXE).east(400).level(18),
+        ])
+        .passive()
+        .immortal_heroes(true)
+        .build();
+        s.hero(meepo).cast_on(Ab::POOF, meepo);
+        let poof_ticks = assert_cast_countdown_exact(
+            &mut s,
+            meepo,
+            |s| s.view(meepo).as_view().clone(),
+            Ab::POOF,
+            "Meepo Poof w/ L25 talent",
+        );
+        assert!(
+            poof_ticks < 30,
+            "Meepo Poof w/ talent should cast in ~0.75s (~23 ticks), got {poof_ticks}"
+        );
+    }
+
+    // 5 & 6. Yasha and Kaya, Manic neutral enchantment, and both combined.
+    {
+        let manic = ItemId::from_key("item_enhancement_manic").expect("manic");
+        let (mut s, [lion, foe]) = TestServer::arena([
+            Seat::rad(HeroId::LION).level(18).learn(Ab::EARTH_SPIKE, 4),
+            Seat::dire(HeroId::AXE).east(300).level(18),
+        ])
+        .passive()
+        .immortal_heroes(true)
+        .facing_each_other()
+        .build();
+        s.hero(lion)
+            .equip_neutral(4, "item_kobold_cup", Some(manic), false);
+        s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe);
+        let manic_ticks = assert_cast_countdown_exact(
+            &mut s,
+            lion,
+            |s| s.view(lion).as_view().clone(),
+            Ab::EARTH_SPIKE,
+            "Lion Earth Spike w/ Manic",
+        );
+
+        let (mut s, [lion, foe]) = TestServer::arena([
+            Seat::rad(HeroId::LION)
+                .level(18)
+                .learn(Ab::EARTH_SPIKE, 4)
+                .item(ItemId::YASHA_AND_KAYA),
+            Seat::dire(HeroId::AXE).east(300).level(18),
+        ])
+        .passive()
+        .immortal_heroes(true)
+        .facing_each_other()
+        .build();
+        s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe);
+        let ynk_ticks = assert_cast_countdown_exact(
+            &mut s,
+            lion,
+            |s| s.view(lion).as_view().clone(),
+            Ab::EARTH_SPIKE,
+            "Lion Earth Spike w/ Yasha and Kaya",
+        );
+
+        s.hero(lion)
+            .equip_neutral(4, "item_kobold_cup", Some(manic), false)
+            .refresh_hero(true, true);
+        s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe);
+        let both_ticks = assert_cast_countdown_exact(
+            &mut s,
+            lion,
+            |s| s.view(lion).as_view().clone(),
+            Ab::EARTH_SPIKE,
+            "Lion Earth Spike w/ Yasha and Kaya + Manic",
+        );
+        assert!(
+            both_ticks < ynk_ticks && both_ticks < manic_ticks,
+            "Manic + Yasha and Kaya must shorten cast ticks ({both_ticks} < {ynk_ticks}, {manic_ticks})"
+        );
+    }
+
+    // 7. Rubick stolen spell (Shadow Fiend Raze: 550 ms nominal -> 150 ms stolen).
+    {
+        let (mut s, [rubick, sf]) = TestServer::arena([
+            Seat::rad(HeroId::RUBICK)
+                .level(18)
+                .learn(Ab::SPELL_STEAL, 3),
+            Seat::dire(HeroId::SHADOW_FIEND)
+                .east(350)
+                .level(18)
+                .learn(Ab::RAZE_NEAR, 4),
+        ])
+        .passive()
+        .immortal_heroes(true)
+        .facing_each_other()
+        .build();
+        s.hero(sf).cast(Ab::RAZE_NEAR).until_cast();
+        s.hero(rubick).cast_on(Ab::SPELL_STEAL, sf).until_cast();
+        s.advance(1.s());
+        s.hero(rubick).cast(Ab::RAZE_NEAR);
+        let stolen_ticks = assert_cast_countdown_exact(
+            &mut s,
+            rubick,
+            |s| s.view(rubick).as_view().clone(),
+            Ab::RAZE_NEAR,
+            "Rubick stolen Shadowraze",
+        );
+        assert!(
+            stolen_ticks <= 6,
+            "Rubick stolen Shadowraze should take ~150 ms (5 ticks), got {stolen_ticks}"
+        );
+    }
+
+    // 8. Controlled neutral (Ogre Mauler dominated via Helm of the Dominator: 2.8s -> 1.4s).
+    {
+        let (mut s, [rad, _dire]) = TestServer::arena([
+            Seat::rad(HeroId::AXE)
+                .level(18)
+                .item(ItemId::HELM_OF_THE_DOMINATOR),
+            Seat::dire(HeroId::SVEN).east(600).level(18),
+        ])
+        .passive()
+        .immortal_heroes(true)
+        .build();
+        let ogre = s.spawn_demo_neutral_at(rad, NeutralKind::OgreMauler, arena_east(160));
+        s.unit(ogre).hold();
+        s.advance(100.ms());
+        s.hero(rad)
+            .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, ogre)
+            .until_cast();
+        s.unit(ogre).hold();
+        s.advance(100.ms());
+
+        let smash = NeutralAbility::OgreSmash.id();
+        s.unit(ogre).cast_on(smash, arena_east(360));
+        let neutral_ticks = assert_cast_countdown_exact(
+            &mut s,
+            rad,
+            |s| s.unit_view(ogre).as_view().clone(),
+            smash,
+            "Controlled Ogre Mauler Ogre Smash",
+        );
+        assert!(
+            (40..=45).contains(&neutral_ticks),
+            "Controlled Ogre Smash should take ~1.4s (42 ticks), got {neutral_ticks}"
+        );
+    }
+}
