@@ -219,6 +219,7 @@ paths = [
     "tools/live_f32_growth.tsv",
     "tools/no_amp_snapshot.py",
     "tools/no_wall_clock_tests.py",
+    "tools/oracle_calibration/*.lua",
     "tools/oracle_diff.py",
     "tools/panic_audit.py",
     "tools/panic_audit/**",
