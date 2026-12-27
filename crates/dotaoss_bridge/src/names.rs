@@ -801,7 +801,7 @@ pub const fn lane_creep_key(team: Team, kind: LaneCreepKind, tier: CreepTier) ->
         | UnitKind::Summon
         | UnitKind::TargetDummy => {
             // `LaneCreepKind` only constructs the 4 lane creep `UnitKind` variants above.
-            unreachable!()
+            panic!("LaneCreepKind validates its unit kind on construction")
         }
     };
     match tier {

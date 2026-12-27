@@ -79,13 +79,14 @@ pub fn resolve_item_key(key: &str) -> Option<ItemId> {
 /// Resolves an [`AbilityId`] to its canonical Dota 7.42a ability key.
 #[must_use]
 pub fn ability_key(id: AbilityId) -> Option<&'static str> {
+    dotaoss_core::ability_def(id)?;
     dotaoss_bridge::ability_key(id)
 }
 
 /// Resolves a Dota 7.42a ability key to its [`AbilityId`].
 #[must_use]
 pub fn resolve_ability_key(key: &str) -> Option<AbilityId> {
-    dotaoss_bridge::ability_by_key(key)
+    dotaoss_bridge::ability_by_key(key).filter(|&id| dotaoss_core::ability_def(id).is_some())
 }
 
 /// Resolves a hero's [`TalentSlot`] to its Dota 7.42a `"special_bonus_..."` ability key.
@@ -401,4 +402,18 @@ pub fn ir_to_demo_unit(unit: &SpawnUnitKindIr) -> Option<DemoUnit> {
 #[must_use]
 pub(crate) fn is_toggle_item(item_key: &str) -> bool {
     super::order_encode::is_toggle_item(item_key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replay_only_abilities_are_refused_by_testkit_catalog() {
+        let id = dotaoss_bridge::ability_by_key("grimstroke_return")
+            .expect("grimstroke_return exists as a replay-only registry ability");
+        assert!(dotaoss_core::ability_def(id).is_none());
+        assert_eq!(resolve_ability_key("grimstroke_return"), None);
+        assert_eq!(ability_key(id), None);
+    }
 }

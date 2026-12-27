@@ -1315,7 +1315,7 @@ mod tests {
     }
 
     #[test]
-    fn p1_tree_targeting_drop_underfoot_and_ward_dispenser_guards() {
+    fn tree_targeting_drop_underfoot_and_ward_dispenser_guards() {
         let open_pos = Vec2::from_ints(8_000, 12_000);
 
         // 1. Point-only spell/item cast at a tree's position emits CastPosition, never CastTargetTree.
