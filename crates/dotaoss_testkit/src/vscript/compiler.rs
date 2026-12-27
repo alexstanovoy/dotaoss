@@ -716,7 +716,10 @@ local function find_team_fountain_pos(team)
 end
 
 -- What a unit looks like before an order, so the next tick can tell whether Dota took it.
-local function order_state(u, kind, obj, name)
+-- `ev_seq_fn` (when provided) reads the per-ability cast/use event sequence so mode-switching
+-- `NO_TARGET` items (e.g. Power Treads, Stonefeather Satchel) prove acceptance via cast events
+-- rather than unrelated hero stat changes.
+local function order_state(u, kind, obj, name, ev_seq_fn)
   if kind ~= "move" and kind ~= "attack" and kind ~= "buy" and not safe_valid(obj) then
     error("missing ability or item for " .. kind)
   end
@@ -738,19 +741,14 @@ local function order_state(u, kind, obj, name)
     s.alt_cast = obj.GetAltCastState and obj:GetAltCastState() or false
     s.charges = obj.GetCurrentCharges and obj:GetCurrentCharges() or 0
     s.slot = obj.GetItemSlot and obj:GetItemSlot() or -1
-    s.pt_stat = obj.GetPowerTreadsStat and obj:GetPowerTreadsStat() or nil
-    if kind == "item" then
-      s.str = u.GetStrength and u:GetStrength() or nil
-      s.agi = u.GetAgility and u:GetAgility() or nil
-      s.max_hp = u:GetMaxHealth()
-      s.max_mp = u:GetMaxMana()
-    end
+    s.ab_name = obj.GetAbilityName and obj:GetAbilityName() or nil
+    s.ev_seq = (ev_seq_fn and s.ab_name ~= nil) and ev_seq_fn(u, s.ab_name) or 0
   end
   return s
 end
 
 -- Whether Dota took an order: its effect on the unit, the ability or the item one tick later.
-local function order_taken(u, s)
+local function order_taken(u, s, ev_seq_fn)
   if not safe_valid(u) then return nil end
   local obj = s.obj
   local started = (s.idle and not u:IsIdle()) or (not s.moving and u:IsMoving())
@@ -766,17 +764,13 @@ local function order_taken(u, s)
     local active = obj:IsInAbilityPhase() or obj:IsChanneling() or u:GetCurrentActiveAbility() == obj
     if s.active and active then return nil end
     return started or active
+      or (ev_seq_fn ~= nil and s.ab_name ~= nil and ev_seq_fn(u, s.ab_name) > (s.ev_seq or 0))
       or obj:GetCooldownTimeRemaining() > s.cd + 0.01 or u:GetMana() < s.mana - 0.5
       or (obj.IsHidden and obj:IsHidden() ~= s.hidden)
       or (obj.GetToggleState and obj:GetToggleState() ~= s.toggle)
       or (obj.GetAutoCastState and obj:GetAutoCastState() ~= s.auto_cast)
       or (obj.GetAltCastState and obj:GetAltCastState() ~= s.alt_cast)
-      or (obj.GetCurrentCharges and obj:GetCurrentCharges() ~= s.charges)
-      or (s.pt_stat ~= nil and obj.GetPowerTreadsStat and obj:GetPowerTreadsStat() ~= s.pt_stat)
-      or (s.str ~= nil and u.GetStrength and u:GetStrength() ~= s.str)
-      or (s.agi ~= nil and u.GetAgility and u:GetAgility() ~= s.agi)
-      or (s.max_hp ~= nil and u:GetMaxHealth() ~= s.max_hp)
-      or (s.max_mp ~= nil and math.abs(u:GetMaxMana() - s.max_mp) > 0.5) or false
+      or (obj.GetCurrentCharges and obj:GetCurrentCharges() ~= s.charges) or false
   elseif s.kind == "learn" then
     return obj ~= nil and not obj:IsNull() and obj:GetLevel() > s.level
   elseif s.kind == "buy" then
@@ -1159,29 +1153,6 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
   -- Each hit and the final sum can round by half a point. Never absorb a missing hit.
   local function damage_rounding(hits) return 0.5 * ((hits or 0) + 1) end
 
-  local function resolve_order_checks()
-    local keep = {}
-    for _, c in ipairs(pending_order_checks) do
-      if current_tick >= c.due then
-        local taken = order_taken(c.unit, c.obs)
-        if taken == nil then
-          if c.expect_rejected ~= nil then
-            error("cannot determine outcome of " .. c.obs.kind .. " order for " .. c.actor)
-          end
-          raw_read_count = raw_read_count + 1
-        else
-          last_order_rejected[c.actor] = not taken
-          if c.expect_rejected ~= nil then
-            assert_bool("order", "order_rejected_" .. c.due, c.actor, "order_rejected." .. c.obs.kind, not taken, c.expect_rejected)
-          end
-        end
-      else
-        keep[#keep + 1] = c
-      end
-    end
-    pending_order_checks = keep
-  end
-
   local ability_ev_seq = {}
   local channel_fin_seq = {}
   local attack_ev_seq = {}
@@ -1198,6 +1169,33 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
   local function get_attack_ev_seq(u)
     if not safe_valid(u) then return 0 end
     return attack_ev_seq[u:entindex()] or 0
+  end
+  local _base_order_state = order_state
+  local function order_state(u, kind, obj, name)
+    return _base_order_state(u, kind, obj, name, get_ability_ev_seq)
+  end
+
+  local function resolve_order_checks()
+    local keep = {}
+    for _, c in ipairs(pending_order_checks) do
+      if current_tick >= c.due then
+        local taken = order_taken(c.unit, c.obs, get_ability_ev_seq)
+        if taken == nil then
+          if c.expect_rejected ~= nil then
+            error("cannot determine outcome of " .. c.obs.kind .. " order for " .. c.actor)
+          end
+          raw_read_count = raw_read_count + 1
+        else
+          last_order_rejected[c.actor] = not taken
+          if c.expect_rejected ~= nil then
+            assert_bool("order", "order_rejected_" .. c.due, c.actor, "order_rejected." .. c.obs.kind, not taken, c.expect_rejected)
+          end
+        end
+      else
+        keep[#keep + 1] = c
+      end
+    end
+    pending_order_checks = keep
   end
   _G.__oracle_on_attack = function(params)
     if not params or not safe_valid(params.attacker) then return end
@@ -1626,57 +1624,37 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         writeln!(out, "  end }}").expect("write to String");
     }
     for (step_idx, step) in scenario.steps.iter().enumerate() {
-        // An accepted cast or item order followed immediately by a 1-tick sync and
-        // `WaitUntil(CastComplete | ItemUsed | LeftPosition)` can fire on the order tick:
-        // advancing 1 tick before polling shifts instant casts/items/takeoffs +1 tick late
-        // relative to `DotaOSS`. Polling immediately starting on the order tick resolves instant
-        // events at `dt = 0` while non-instant actions still wait tick-by-tick.
+        // An accepted `UseItem*`/`ToggleItem` order followed immediately by a 1-tick sync and
+        // `WaitUntil(ItemUsed)` executes synchronously inside Dota's `ExecuteOrderFromTable`:
+        // advancing 1 tick before `ItemUsed` shifts instant items +1 tick late relative to
+        // `DotaOSS`. Polling `ItemUsed` starting on the order tick resolves instant items at
+        // `dt = 0` (matching `DotaOSS`) while non-instant items still wait tick-by-tick.
+        // Regular spell casts (`CastComplete`) and takeoff waits (`LeftPosition`) keep their
+        // post-order tick so subsequent checks or orders never run before an instant cast takes
+        // effect.
         if let StepIr::AdvanceTicks { ticks: 1 } = step
             && step_idx > 0
             && let Some(StepIr::Order {
                 actor: order_actor,
-                order,
-                expect_rejected: None,
-            }) = scenario.steps.get(step_idx - 1)
-            && let Some(StepIr::WaitUntil { event, .. }) = scenario.steps.get(step_idx + 1)
-        {
-            let matches_item = matches!(
-                (order, event),
-                (
+                order:
                     OrderIr::UseItemNoTarget { item_key }
                     | OrderIr::UseItemTarget { item_key, .. }
                     | OrderIr::UseItemPoint { item_key, .. }
                     | OrderIr::ToggleItem { item_key },
+                expect_rejected: None,
+            }) = scenario.steps.get(step_idx - 1)
+            && let Some(StepIr::WaitUntil {
+                event:
                     WaitEventIr::ItemUsed {
                         actor: wait_actor,
                         item_key: wait_item,
-                    }
-                ) if wait_actor == order_actor && wait_item == item_key
-            );
-            let matches_cast = matches!(
-                (order, event),
-                (
-                    OrderIr::CastNoTarget { ability_key }
-                    | OrderIr::CastTarget { ability_key, .. }
-                    | OrderIr::CastPoint { ability_key, .. }
-                    | OrderIr::ToggleAbility { ability_key },
-                    WaitEventIr::CastComplete {
-                        actor: wait_actor,
-                        ability_key: wait_ab,
-                        ..
-                    }
-                ) if wait_actor == order_actor && wait_ab == ability_key
-            );
-            let matches_left = matches!(
-                event,
-                WaitEventIr::LeftPosition {
-                    actor: wait_actor,
-                    ..
-                } if wait_actor == order_actor
-            );
-            if matches_item || matches_cast || matches_left {
-                continue;
-            }
+                    },
+                ..
+            }) = scenario.steps.get(step_idx + 1)
+            && wait_actor == order_actor
+            && wait_item == item_key
+        {
+            continue;
         }
         match step {
             StepIr::AdvanceTicks { ticks } => {
@@ -2180,11 +2158,11 @@ fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comment
             let wait_ch = if *wait_channel { "true" } else { "false" };
             writeln!(
                 out,
-                "    init = function(ctx) local u = actors[{a}]; local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; local sk = {a} .. \":\" .. {ak}; local sn = pre_cast_snap[sk]; pre_cast_snap[sk] = nil; ctx.ent = sn and sn.ent or (ab and ab:entindex() or nil); ctx.base_ev_seq = sn and sn.ev_seq or get_ability_ev_seq(u, {ak}); ctx.base_fin_seq = sn and sn.fin_seq or get_channel_fin_seq(u, {ak}); ctx.base_atk_seq = sn and sn.atk_seq or get_attack_ev_seq(u); ctx.is_orb = ability_is_attack_orb(ab); ctx.saw_phase = false; ctx.cancel_ticks = 0 end,"
+                "    init = function(ctx) local u = actors[{a}]; local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; local sk = {a} .. \":\" .. {ak}; local sn = pre_cast_snap[sk]; pre_cast_snap[sk] = nil; ctx.ent = sn and sn.ent or (ab and ab:entindex() or nil); ctx.base_ev_seq = sn and sn.ev_seq or get_ability_ev_seq(u, {ak}); ctx.base_fin_seq = sn and sn.fin_seq or get_channel_fin_seq(u, {ak}); ctx.seen_atk_seq = sn and sn.atk_seq or get_attack_ev_seq(u); ctx.orb_cd = sn and sn.cd or (ab and ab:GetCooldownTimeRemaining() or 0); ctx.orb_mana = sn and sn.mana or (safe_alive(u) and u:GetMana() or 0); ctx.orb_hploss = sn and sn.hploss or (hp_loss_taken[{a}] or 0); ctx.is_orb = ability_is_attack_orb(ab); ctx.saw_phase = false; ctx.cancel_ticks = 0 end,"
             ).expect("write to String");
             writeln!(
                 out,
-                "    done = function(ctx) local u = actors[{a}]; if not safe_valid(u) then error(\"cast cancelled/interrupted: \" .. {ak}) end; local ab = nil; if ctx.ent ~= nil then ab = EntIndexToHScript(ctx.ent) else ab = u:FindAbilityByName({ak}) end; if not safe_valid(ab) then return false end; if ctx.is_orb and get_attack_ev_seq(u) > ctx.base_atk_seq then return true end; if ab:IsInAbilityPhase() then ctx.saw_phase = true; ctx.cancel_ticks = 0 end; if get_channel_fin_seq(u, {ak}) > ctx.base_fin_seq then return true end; if get_ability_ev_seq(u, {ak}) > ctx.base_ev_seq then if not {wait_ch} or (not ab:IsChanneling() and not u:IsChanneling()) then return true end; return false end; if ctx.saw_phase and not ab:IsInAbilityPhase() and not ab:IsChanneling() and not u:IsChanneling() then ctx.cancel_ticks = ctx.cancel_ticks + 1; if ctx.cancel_ticks >= 2 or not safe_alive(u) then error(\"cast cancelled/interrupted: \" .. {ak}) end end; return false end,"
+                "    done = function(ctx) local u = actors[{a}]; if not safe_valid(u) then error(\"cast cancelled/interrupted: \" .. {ak}) end; local ab = nil; if ctx.ent ~= nil then ab = EntIndexToHScript(ctx.ent) else ab = u:FindAbilityByName({ak}) end; if not safe_valid(ab) then return false end; if ctx.is_orb then local cur_atk = get_attack_ev_seq(u); if cur_atk > ctx.seen_atk_seq then ctx.seen_atk_seq = cur_atk; local cd_started = ab:GetCooldownTimeRemaining() > ctx.orb_cd + 0.05; local mana_spent = safe_alive(u) and (not u:IsSilenced()) and (u:GetMana() < ctx.orb_mana - 0.5); local hp_spent = safe_alive(u) and (not u:IsSilenced()) and ((hp_loss_taken[{a}] or 0) > ctx.orb_hploss); local wtf_on = Convars and Convars.GetInt and Convars:GetInt(\"dota_ability_debug\") == 1; local usable_wtf = wtf_on and safe_alive(u) and (not u:IsSilenced()) and ab:IsCooldownReady() and ab:IsActivated(); if cd_started or mana_spent or hp_spent or usable_wtf then return true end end; ctx.orb_cd = ab:GetCooldownTimeRemaining(); if safe_alive(u) then ctx.orb_mana = u:GetMana() end; ctx.orb_hploss = hp_loss_taken[{a}] or 0 end; if ab:IsInAbilityPhase() then ctx.saw_phase = true; ctx.cancel_ticks = 0 end; if get_channel_fin_seq(u, {ak}) > ctx.base_fin_seq then return true end; if get_ability_ev_seq(u, {ak}) > ctx.base_ev_seq then if not {wait_ch} or (not ab:IsChanneling() and not u:IsChanneling()) then return true end; return false end; if ctx.saw_phase and not ab:IsInAbilityPhase() and not ab:IsChanneling() and not u:IsChanneling() then ctx.cancel_ticks = ctx.cancel_ticks + 1; if ctx.cancel_ticks >= 2 or not safe_alive(u) then error(\"cast cancelled/interrupted: \" .. {ak}) end end; return false end,"
             ).expect("write to String");
         }
         WaitEventIr::ItemUsed { actor, item_key } => {
@@ -4036,12 +4014,21 @@ mod tests {
         assert!(!lua.contains("ctx.base_cd"));
         assert!(!lua.contains("ctx.base_mana"));
         assert!(lua.contains("cast cancelled/interrupted: "));
+        // Orb CastComplete must require orb evidence (cd_started/mana_spent/hp_spent/usable_wtf),
+        // never completing on a bare plain OnAttack.
+        assert!(lua.contains("if cd_started or mana_spent or hp_spent or usable_wtf then"));
+        assert!(!lua.contains("ctx.is_orb and get_attack_ev_seq(u) > ctx.base_atk_seq"));
+        // order_taken must rely on ability/item state & cast events, never hero str/agi/max_hp/max_mp.
+        assert!(lua.contains("ev_seq_fn(u, s.ab_name) > (s.ev_seq or 0)"));
+        assert!(!lua.contains("s.max_hp"));
+        assert!(!lua.contains("s.str ~="));
         // Damage-by-kind & HP loss must be wired through both assertions and captures.
         assert!(lua.contains("damage_taken_by_kind[\"rad_0\"][DAMAGE_TYPE_PURE]"));
         assert!(lua.contains("hp_loss_taken = "));
         assert!(lua.contains("damage_taken_by_kind = by_kind"));
 
-        // 2. Native DotaOSS execution of DamageTakenEq with damage_kind: Some(Pure) & capture breakdown.
+        // 2. Native DotaOSS execution of DamageTakenEq with damage_kind: Some(Pure) & capture breakdown,
+        // plus real Damaged.removal -> hp_loss_taken separation (Heartstopper Aura HP removal).
         let mut dotaoss_sc = brk.clone();
         dotaoss_sc
             .steps
@@ -4054,6 +4041,98 @@ mod tests {
                 .expect("damage_taken_by_kind captured")
                 .pure,
             100
+        );
+        assert_eq!(res.captures[0].actors[0].hp_loss_taken, 0);
+
+        let mut hp_loss_sc = ScenarioIr::new("hp_loss_capture_wire_check");
+        let mut necro = HeroSetupIr::new(
+            "rad_0",
+            TeamIr::Radiant,
+            "npc_dota_hero_necrolyte",
+            Pos2::from_vec2(ARENA_WEST),
+        );
+        necro.level = 7;
+        necro.held = true;
+        necro.no_auto_attack = true;
+        necro.abilities.push(crate::vscript::LearnedAbilityIr {
+            ability_key: "necrolyte_heartstopper_aura".into(),
+            level: 4,
+        });
+        let mut cent = HeroSetupIr::new(
+            "dire_1",
+            TeamIr::Dire,
+            "npc_dota_hero_centaur",
+            Pos2::from_vec2(arena_east(250)),
+        );
+        cent.level = 20;
+        cent.held = true;
+        cent.no_auto_attack = true;
+        hp_loss_sc.setup.heroes = vec![necro, cent];
+        hp_loss_sc.steps = vec![
+            StepIr::AdvanceTicks { ticks: 45 },
+            StepIr::Checkpoint(CheckpointIr {
+                label: "after_heartstopper".into(),
+                capture_actors: vec!["dire_1".into()],
+                assertions: Vec::new(),
+            }),
+        ];
+        let hpl_res = run_in_dotaoss(&hp_loss_sc).expect("run Heartstopper HP loss in DotaOSS");
+        let cent_cap = &hpl_res.captures[0].actors[0];
+        assert!(
+            cent_cap.hp_loss_taken > 0,
+            "Damaged.removal must accumulate into ActorProps.hp_loss_taken: {cent_cap:?}"
+        );
+        assert_eq!(
+            cent_cap.damage_taken_total, 0,
+            "HP removal must not leak into combat damage_taken_total: {cent_cap:?}"
+        );
+
+        // 2b. CastNoTarget + AdvanceTicks(1) + CastComplete must preserve the post-order tick so
+        // instant spells take effect before subsequent checks/orders run.
+        let mut cast_tick_sc = ScenarioIr::new("cast_post_order_tick_preserved");
+        let mut dw = HeroSetupIr::new(
+            "rad_0",
+            TeamIr::Radiant,
+            "npc_dota_hero_dark_willow",
+            Pos2::from_vec2(ARENA_WEST),
+        );
+        dw.level = 18;
+        dw.held = true;
+        dw.no_auto_attack = true;
+        dw.abilities.push(crate::vscript::LearnedAbilityIr {
+            ability_key: "dark_willow_bedlam".into(),
+            level: 3,
+        });
+        cast_tick_sc.setup.heroes = vec![dw];
+        cast_tick_sc.steps = vec![
+            StepIr::Order {
+                actor: "rad_0".into(),
+                order: OrderIr::CastNoTarget {
+                    ability_key: "dark_willow_bedlam".into(),
+                },
+                expect_rejected: None,
+            },
+            StepIr::AdvanceTicks { ticks: 1 },
+            StepIr::WaitUntil {
+                event: WaitEventIr::CastComplete {
+                    actor: "rad_0".into(),
+                    ability_key: "dark_willow_bedlam".into(),
+                    wait_channel: false,
+                },
+                max_ticks: 30,
+            },
+        ];
+        let cast_lua =
+            compile_to_vscript(&cast_tick_sc, &VscriptOptions::default()).expect("compile cast");
+        let ord_pos = cast_lua
+            .find("DOTA_UNIT_ORDER_CAST_NO_TARGET")
+            .expect("cast order emitted");
+        let wait_pos = cast_lua[ord_pos..]
+            .find("kind = \"wait\"")
+            .expect("CastComplete wait emitted");
+        assert!(
+            cast_lua[ord_pos..ord_pos + wait_pos].contains("kind = \"advance\", ticks = 1"),
+            "CastComplete must preserve the post-order 1-tick advance"
         );
 
         // 3. Unknown rune kind must fail compilation instead of silently defaulting to haste.

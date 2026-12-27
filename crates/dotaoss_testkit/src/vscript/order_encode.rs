@@ -381,12 +381,13 @@ pub const VALVE_ITEM_KEYS: &[(u32, &str)] = &[
 ];
 
 /// Shop metadata for an item key used when lowering purchase orders.
+///
+/// [`item_shop_info`] returns `None` for retired or unbuyable items, so every `Some(ItemShopInfo)`
+/// represents a shop-purchasable item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ItemShopInfo {
     /// Numeric Valve item definition ID (`AbilityIndex` for purchase orders).
     pub valve_id: u32,
-    /// True when the item can be bought from a shop (`ItemPurchasable`).
-    pub purchasable: bool,
     /// True when purchasing requires physical proximity to a Secret Shop.
     pub secret_shop: bool,
     /// Initial team stock count when the item is stock-limited.
@@ -420,7 +421,6 @@ pub fn item_shop_info(item_key: &str) -> Option<ItemShopInfo> {
     }
     Some(ItemShopInfo {
         valve_id,
-        purchasable: !def.unbuyable,
         secret_shop: def.secret_shop,
         initial_stock: def.stock.map(|s| s.initial),
     })
@@ -439,19 +439,36 @@ pub fn is_toggle_item(item_key: &str) -> bool {
         .is_some_and(|def| def.behavior.has(Behavior::TOGGLE))
 }
 
-/// Returns `true` when `ability_key` is alt-castable (`Behavior::ALT_CASTABLE`) rather than
-/// classic orb autocast, requiring `DOTA_UNIT_ORDER_CAST_TOGGLE_ALT`.
+/// Returns `true` when `ability_key` is a classic autocast ability (`Behavior::AUTOCAST`),
+/// requiring `DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO`.
+#[must_use]
+pub fn is_autocast(ability_key: &str) -> bool {
+    resolve_ability_key(ability_key)
+        .and_then(ability_def)
+        .is_some_and(|def| def.behavior.has(Behavior::AUTOCAST))
+}
+
+/// Returns `true` when `ability_key` uses alt-cast (`Behavior::ALT_CASTABLE` without
+/// `Behavior::AUTOCAST`), requiring `DOTA_UNIT_ORDER_CAST_TOGGLE_ALT`.
 #[must_use]
 pub fn is_alt_castable(ability_key: &str) -> bool {
     resolve_ability_key(ability_key)
         .and_then(ability_def)
-        .is_some_and(|def| def.behavior.has(Behavior::ALT_CASTABLE))
+        .is_some_and(|def| {
+            !def.behavior.has(Behavior::AUTOCAST) && def.behavior.has(Behavior::ALT_CASTABLE)
+        })
 }
 
 /// Returns the Dota VScript order constant for toggling `ability_key`'s auto/alt-cast state.
+///
+/// Checks `Behavior::AUTOCAST` first so autocast orbs that also carry `Behavior::ALT_CASTABLE`
+/// in `dotaoss_core` (e.g., `viper_poison_attack`, `slark_saltwater_shiv`) emit
+/// `DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO` rather than `DOTA_UNIT_ORDER_CAST_TOGGLE_ALT`.
 #[must_use]
 pub fn toggle_auto_order_const(ability_key: &str) -> &'static str {
-    if is_alt_castable(ability_key) {
+    if is_autocast(ability_key) {
+        "DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO"
+    } else if is_alt_castable(ability_key) {
         "DOTA_UNIT_ORDER_CAST_TOGGLE_ALT"
     } else {
         "DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO"
@@ -548,7 +565,7 @@ pub(crate) fn emit_order_lua(
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0, ev_seq = get_ability_ev_seq(u, {ak}), fin_seq = get_channel_fin_seq(u, {ak}), atk_seq = get_attack_ev_seq(u) }}"
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0, hploss = hp_loss_taken[{a}] or 0, ev_seq = get_ability_ev_seq(u, {ak}), fin_seq = get_channel_fin_seq(u, {ak}), atk_seq = get_attack_ev_seq(u) }}"
             ).expect("write to String");
             writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
                 .expect("write to String");
@@ -566,7 +583,7 @@ pub(crate) fn emit_order_lua(
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0, ev_seq = get_ability_ev_seq(u, {ak}), fin_seq = get_channel_fin_seq(u, {ak}), atk_seq = get_attack_ev_seq(u) }}"
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0, hploss = hp_loss_taken[{a}] or 0, ev_seq = get_ability_ev_seq(u, {ak}), fin_seq = get_channel_fin_seq(u, {ak}), atk_seq = get_attack_ev_seq(u) }}"
             ).expect("write to String");
             writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
             writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
@@ -595,7 +612,7 @@ pub(crate) fn emit_order_lua(
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0, ev_seq = get_ability_ev_seq(u, {ak}), fin_seq = get_channel_fin_seq(u, {ak}), atk_seq = get_attack_ev_seq(u) }}"
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0, hploss = hp_loss_taken[{a}] or 0, ev_seq = get_ability_ev_seq(u, {ak}), fin_seq = get_channel_fin_seq(u, {ak}), atk_seq = get_attack_ev_seq(u) }}"
             ).expect("write to String");
             writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
                 .expect("write to String");
@@ -740,7 +757,7 @@ pub(crate) fn emit_order_lua(
             let ik = lua_str(item_key);
             let info = item_shop_info(item_key);
             let valve_id = info.map_or_else(|| "nil".to_string(), |i| i.valve_id.to_string());
-            let purchasable = info.is_some_and(|i| i.purchasable);
+            let purchasable = info.is_some();
             let secret_shop = info.is_some_and(|i| i.secret_shop);
             let init_stock = info
                 .and_then(|i| i.initial_stock)
@@ -866,16 +883,13 @@ mod tests {
         }
 
         let branches = item_shop_info("item_branches").expect("branches purchasable");
-        assert!(branches.purchasable);
         assert!(!branches.secret_shop);
         assert_eq!(branches.valve_id, 16);
 
         let roh = item_shop_info("item_ring_of_health").expect("ring of health purchasable");
-        assert!(roh.purchasable);
         assert!(roh.secret_shop);
 
         let ward = item_shop_info("item_ward_observer").expect("observer ward purchasable");
-        assert!(ward.purchasable);
         assert!(ward.initial_stock.is_some());
     }
 
@@ -893,10 +907,28 @@ mod tests {
             toggle_auto_order_const("doom_bringer_devour"),
             "DOTA_UNIT_ORDER_CAST_TOGGLE_ALT"
         );
-        assert!(!is_alt_castable("drow_ranger_frost_arrows"));
+        assert!(is_alt_castable("hoodwink_acorn_shot"));
         assert_eq!(
-            toggle_auto_order_const("drow_ranger_frost_arrows"),
-            "DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO"
+            toggle_auto_order_const("hoodwink_acorn_shot"),
+            "DOTA_UNIT_ORDER_CAST_TOGGLE_ALT"
         );
+        // Classic autocast orbs (including those with both AUTOCAST and ALT_CASTABLE in core)
+        // must always use TOGGLE_AUTO in Dota 7.42a.
+        for orb in [
+            "drow_ranger_frost_arrows",
+            "viper_poison_attack",
+            "slark_saltwater_shiv",
+        ] {
+            assert!(is_autocast(orb), "{orb} must be classified as autocast");
+            assert!(
+                !is_alt_castable(orb),
+                "{orb} must not be routed to TOGGLE_ALT"
+            );
+            assert_eq!(
+                toggle_auto_order_const(orb),
+                "DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO",
+                "{orb} must emit DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO"
+            );
+        }
     }
 }

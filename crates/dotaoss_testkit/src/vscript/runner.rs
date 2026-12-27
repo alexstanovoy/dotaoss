@@ -938,11 +938,21 @@ fn capture_dotaoss_actor(
     aref: ActorRef,
 ) -> ActorProps {
     let base_q = || server.events_for(viewer).since(start_mark).damaged(aref);
-    let dmg = base_q().total();
+    let dmg = base_q().removal(false).total();
+    let hp_loss = base_q().removal(true).total();
     let dmg_by_kind = DamageByKind {
-        physical: base_q().kind(dotaoss_proto::DamageKind::Physical).total(),
-        magical: base_q().kind(dotaoss_proto::DamageKind::Magical).total(),
-        pure: base_q().kind(dotaoss_proto::DamageKind::Pure).total(),
+        physical: base_q()
+            .removal(false)
+            .kind(dotaoss_proto::DamageKind::Physical)
+            .total(),
+        magical: base_q()
+            .removal(false)
+            .kind(dotaoss_proto::DamageKind::Magical)
+            .total(),
+        pure: base_q()
+            .removal(false)
+            .kind(dotaoss_proto::DamageKind::Pure)
+            .total(),
     };
     match server.try_actor_view(aref) {
         Some(u) => ActorProps {
@@ -960,7 +970,7 @@ fn capture_dotaoss_actor(
             attack_damage_max: u.attack_damage_max,
             statuses: active_statuses(u),
             damage_taken_total: dmg,
-            hp_loss_taken: 0,
+            hp_loss_taken: hp_loss,
             damage_taken_by_kind: Some(dmg_by_kind),
         },
         None => ActorProps {
@@ -978,7 +988,7 @@ fn capture_dotaoss_actor(
             attack_damage_max: 0,
             statuses: Vec::new(),
             damage_taken_total: dmg,
-            hp_loss_taken: 0,
+            hp_loss_taken: hp_loss,
             damage_taken_by_kind: Some(dmg_by_kind),
         },
     }
