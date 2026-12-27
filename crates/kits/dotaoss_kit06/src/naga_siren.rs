@@ -190,7 +190,7 @@ impl World {
             || self.is_casting(caster)
             || self.is_channelling(caster)
             || self.pending_cast(caster).is_some()
-            || self.item_wave_c.reflecting
+            || self.is_reflecting_cast()
         {
             return;
         }

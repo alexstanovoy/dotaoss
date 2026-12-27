@@ -200,6 +200,7 @@ pub use progress::*;
 pub use protect::*;
 pub use purchase::*;
 pub use raised_units::RAISED_UNITS;
+pub use rank::Rank;
 pub use rates::*;
 pub use regen::*;
 pub use roshan::*;

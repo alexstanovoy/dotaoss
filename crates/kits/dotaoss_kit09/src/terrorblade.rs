@@ -372,7 +372,8 @@ impl World {
         };
         let d = &TERRORBLADE_TERROR_WAVE_V;
         let meta_dur = self.lv_ticks(caster, &d.scepter_meta_duration, 0).max(1);
-        let meta_lvl = usize::from(self.carried_level(caster, Ab::METAMORPHOSIS).max(1) - 1);
+        let meta_lvl = dotaoss_core::Rank::learned(self.carried_level(caster, Ab::METAMORPHOSIS))
+            .map_or(0, dotaoss_core::Rank::index);
         self.apply_metamorphosis_buff(caster, caster, meta_lvl, meta_dur);
         if let Some(level) = self.active_metamorphosis_level(caster) {
             self.pulse_metamorphosis_aura(caster, level);
@@ -436,7 +437,7 @@ impl World {
         }
         let own = self.team.get(uc.target) == Some(&uc.side);
         if !own
-            && self.item_wave_c.reflecting
+            && self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, uc.target, Ab::SUNDER, true)
         {
             return true;

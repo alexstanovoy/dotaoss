@@ -51,7 +51,9 @@ impl World {
                 ..SummonSpec::default()
             },
         );
-        let ww_lvl = usize::from(self.carried_level(owner, Ab::SKELETON_WALK).max(1) - 1).min(2);
+        let ww_lvl = dotaoss_core::Rank::learned(self.carried_level(owner, Ab::SKELETON_WALK))
+            .map_or(0, dotaoss_core::Rank::index)
+            .min(2);
         let dmg_pct = self.lv_int(owner, &CLINKZ_WIND_WALK_V.damage_percent, ww_lvl);
         let owner_dmg = self.stats.get(owner).map_or(50, |s| s.damage);
         let archer_dmg = (owner_dmg * dmg_pct / 100).max(1);

@@ -461,7 +461,9 @@ impl World {
         let impact_radius = self.lv_int(caster, &URNACONDA_V.impact_radius, 0);
         let impact_damage = self.lv_int(caster, &URNACONDA_V.impact_damage, 0);
         let ward_duration = self.lv_ticks(caster, &URNACONDA_V.ward_duration, 0).max(1);
-        let ward_level = self.carried_level(caster, Ab::MASS_SERPENT_WARD).max(1) - 1;
+        let ward_level =
+            dotaoss_core::Rank::learned(self.carried_level(caster, Ab::MASS_SERPENT_WARD))
+                .map_or(0, |rank| rank.level() - 1);
         push_bounded(
             &mut self.shadow_shaman.urnacondas,
             MAX_URNACONDAS,

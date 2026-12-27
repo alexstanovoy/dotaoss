@@ -224,7 +224,7 @@ impl World {
     /// Shares cooldown between Liquid Fire and Liquid Ice unless Aghanim's Shard sets
     /// `shares_cooldown` to 0.
     fn sync_shared_liquid_cooldown(&mut self, caster: Entity, cast_ab: Ab, level_1: u8) {
-        let lvl = usize::from(level_1.max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(level_1).map_or(0, dotaoss_core::Rank::index);
         let shares_cooldown = if cast_ab == Ab::LIQUID_FIRE {
             &LIQUID_FIRE_V.shares_cooldown
         } else {

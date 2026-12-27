@@ -132,7 +132,9 @@ impl World {
             && self.alive(caster)
             && let Some(tpos) = self.pos(target)
         {
-            let dc_lvl = usize::from(self.carried_level(caster, Ab::DEMONIC_CONVERSION).max(1) - 1);
+            let dc_lvl =
+                dotaoss_core::Rank::learned(self.carried_level(caster, Ab::DEMONIC_CONVERSION))
+                    .map_or(0, dotaoss_core::Rank::index);
             let dur = self
                 .lv_ticks(
                     caster,

@@ -261,7 +261,8 @@ impl World {
             self.lay_mod(u, barrier, u, Ab::SHIELD_CRASH, dur);
         }
         if self.has_scepter(u) {
-            let swash_lvl = usize::from(self.carried_level(u, Ab::SWASHBUCKLE).max(1) - 1);
+            let swash_lvl = dotaoss_core::Rank::learned(self.carried_level(u, Ab::SWASHBUCKLE))
+                .map_or(0, dotaoss_core::Rank::index);
             let out_pct = self.lv_int(u, &d.scepter_damage_outgoing_tooltip, hop.lvl);
             let scale_bp = ((out_pct.clamp(1, 200) as u32) * 100) as u16;
             let base_facing = self.facing_of(u);

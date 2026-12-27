@@ -91,7 +91,8 @@ impl World {
         {
             return;
         }
-        let level = usize::from(self.carried_level(caster, Ab::MIST_COIL).max(1) - 1);
+        let level = dotaoss_core::Rank::learned(self.carried_level(caster, Ab::MIST_COIL))
+            .map_or(0, dotaoss_core::Rank::index);
         let base_val = self.lv_int(caster, &MIST_COIL_V.damage_heal, level);
         let effect_dur = self.lv_ticks(caster, &MIST_COIL_V.duration, level);
         let perform_attack = self.lv_int(caster, &MIST_COIL_V.perform_attack, level) > 0;

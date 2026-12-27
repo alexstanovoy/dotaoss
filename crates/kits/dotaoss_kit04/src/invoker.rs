@@ -50,7 +50,8 @@ impl World {
     /// An invoked spell's value at the level of the orb its `levelkey` names.
     pub fn invoked_value(&self, unit: Entity, value: &Lv) -> Dec {
         let at = match orb_of(value.value.level_key) {
-            Some(orb) => usize::from(self.orb_level(unit, orb).max(1) - 1),
+            Some(orb) => dotaoss_core::Rank::learned(self.orb_level(unit, orb))
+                .map_or(0, dotaoss_core::Rank::index),
             None => 0,
         };
         self.lv_talented(unit, value, at)
@@ -181,7 +182,7 @@ impl World {
     /// grows with every level, Aghanim's Scepter's included ("current and max level").
     fn orb_delta(&self, unit: Entity, at: usize, count: u8) -> StatDelta {
         let level = self.orb_level(unit, ORBS[at]);
-        let index = usize::from(level.max(1) - 1);
+        let index = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
         let values = self.caster_values(unit);
         let laying = Laying::new(index, &values).with_stacks(u16::from(count));
         Self::effect_stat(ORB_EFFECTS[at], &laying).delta

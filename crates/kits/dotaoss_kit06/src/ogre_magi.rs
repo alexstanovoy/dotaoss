@@ -152,7 +152,7 @@ impl World {
         let (caster, lvl) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
         self.apply_fireblast_hit(caster, lvl, uc.target, Ab::FIREBLAST);
-        if !self.item_wave_c.reflecting {
+        if !self.is_reflecting_cast() {
             let delay = self.lv_ticks(caster, &FIREBLAST_V.multicast_delay, lvl);
             self.enqueue_multicast(
                 caster,
@@ -176,7 +176,7 @@ impl World {
         }
         let uc = self.unit_aimed(cast)?;
         self.apply_fireblast_hit(caster, 0, uc.target, Ab::UNREFINED_FIREBLAST);
-        if !self.item_wave_c.reflecting {
+        if !self.is_reflecting_cast() {
             let delay = self.lv_ticks(caster, &UNREFINED_V.multicast_delay, 0);
             self.enqueue_multicast(
                 caster,
@@ -252,7 +252,7 @@ impl World {
         if let Some(secondary) = self.pick_ignite_secondary(caster, uc.from, aoe, Some(uc.target)) {
             self.launch_ignite_projectile(caster, lvl, secondary, false);
         }
-        if !self.item_wave_c.reflecting {
+        if !self.is_reflecting_cast() {
             let delay = self.lv_ticks(caster, &IGNITE_V.multicast_delay, lvl);
             self.enqueue_multicast(
                 caster,
@@ -278,7 +278,8 @@ impl World {
         {
             return;
         }
-        let lvl = usize::from(self.carried_level(owner, Ab::IGNITE).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(owner, Ab::IGNITE))
+            .map_or(0, dotaoss_core::Rank::index);
         let dur = self.lv_ticks(owner, &IGNITE_V.duration, lvl);
         let mut burn = self.lv_int(owner, &IGNITE_V.burn_damage, lvl);
         // Each impact restarts the one-second burn interval, carrying over
@@ -359,7 +360,7 @@ impl World {
             return None;
         }
         self.apply_bloodlust_to(caster, lvl, uc.target);
-        if !self.item_wave_c.reflecting {
+        if !self.is_reflecting_cast() {
             let delay = self
                 .lv_ticks(caster, &FIREBLAST_V.multicast_delay, 0)
                 .max(1);
@@ -404,7 +405,7 @@ impl World {
             return None;
         }
         self.apply_fire_shield_to(caster, uc.target);
-        if !self.item_wave_c.reflecting {
+        if !self.is_reflecting_cast() {
             let delay = self
                 .lv_ticks(caster, &FIREBLAST_V.multicast_delay, 0)
                 .max(1);
@@ -663,10 +664,9 @@ impl World {
                             .position(|s| s.as_ref().is_some_and(|st| st.id == id))
                     })
                     .unwrap_or(0);
-                let prev = self.item_wave_c.reflecting;
-                self.item_wave_c.reflecting = true;
-                let _ = self.use_effect(caster, slot, (id, def), Target::Unit(wire_id(t)));
-                self.item_wave_c.reflecting = prev;
+                let _ = self.with_reflected_cast(|world| {
+                    world.use_effect(caster, slot, (id, def), Target::Unit(wire_id(t)))
+                });
             }
         }
     }

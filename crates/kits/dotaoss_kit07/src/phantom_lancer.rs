@@ -176,7 +176,7 @@ impl World {
     ) {
         let d = &PHANTOM_LANCER_SPIRIT_LANCE_V;
         let ill_pct = self.lv_int(caster, &d.illusion_lance_damage_pct, lvl);
-        if ill_pct <= 0 || self.item_wave_c.reflecting {
+        if ill_pct <= 0 || self.is_reflecting_cast() {
             return;
         }
         let fake_dist = r::units(self.lv_int(caster, &d.fake_lance_distance, lvl));

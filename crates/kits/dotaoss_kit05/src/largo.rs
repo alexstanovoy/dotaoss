@@ -81,7 +81,7 @@ impl World {
         (item, def): (dotaoss_proto::ItemId, &dotaoss_core::ItemDef),
         target: Target,
     ) {
-        if !self.encore_has_shard_repeat(caster) || self.item_wave_c.reflecting {
+        if !self.encore_has_shard_repeat(caster) || self.is_reflecting_cast() {
             return;
         }
         let original = match target {
@@ -245,7 +245,7 @@ impl World {
         let on = uc.target;
         let is_ally = self.team.get(on) == self.team.get(caster);
         if !is_ally
-            && self.item_wave_c.reflecting
+            && self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, on, AbilityId::CATCHY_LICK, true)
         {
             return WENT_OFF;

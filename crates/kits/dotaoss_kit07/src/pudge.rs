@@ -116,7 +116,8 @@ impl World {
     pub fn dismember_takes_hold(&mut self, cast: CastCx) -> CastResult {
         let (caster, target) = (cast.caster, cast.target);
         let on = self.dismember_mark(target)?;
-        let level = usize::from(self.carried_level(caster, AbilityId::DISMEMBER).max(1) - 1);
+        let level = dotaoss_core::Rank::learned(self.carried_level(caster, AbilityId::DISMEMBER))
+            .map_or(0, dotaoss_core::Rank::index);
         let with = Some(Inflictor::Ability(AbilityId::DISMEMBER));
         let channel = self
             .talented(caster, rules::DISMEMBER_CHANNEL_VALUE, level)

@@ -373,7 +373,8 @@ impl World {
     /// The attack Assassinate lands with the damage Sniper's attack had at the cast: it never
     /// misses, and its item effects work at Assassinate's item potency.
     fn assassinate_attack(&mut self, sniper: Entity, target: Entity, damage: i32) {
-        let rank = usize::from(self.carried_level(sniper, A::ASSASSINATE).max(1) - 1);
+        let rank = dotaoss_core::Rank::learned(self.carried_level(sniper, A::ASSASSINATE))
+            .map_or(0, dotaoss_core::Rank::index);
         let potencies = r::ASSASSINATE_BONUS_POTENCY_PCT;
         let potency = potencies[rank.min(potencies.len() - 1)];
         self.perform_instant_attack(dotaoss_sim::game::systems::strike::InstantAttackSpec {

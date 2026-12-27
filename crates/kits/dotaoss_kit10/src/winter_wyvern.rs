@@ -213,7 +213,7 @@ impl World {
                     level: idx as u8 + 1,
                     source_team,
                     blockable: self.foes(caster, on),
-                    reflected: self.item_wave_c.reflecting,
+                    reflected: self.is_reflecting_cast(),
                 },
             },
         );
@@ -436,7 +436,7 @@ impl World {
         let (caster, lvl) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
         let on = uc.target;
-        if self.item_wave_c.reflecting
+        if self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, on, AbilityId::WINTERS_CURSE, true)
         {
             return WENT_OFF;

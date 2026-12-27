@@ -342,13 +342,14 @@ impl World {
             let dropped = self.huskar.leaps.remove(0);
             self.end_life_break_charge(dropped.caster);
         }
+        let reflected = self.is_reflecting_cast();
         self.huskar.leaps.push(LifeBreakLeap {
             caster,
             target: uc.target,
             level: level as u8,
             speed_per_tick: per_tick(rules::units(speed)),
             remaining_ticks: LIFE_BREAK_MAX_TICKS,
-            reflected: self.item_wave_c.reflecting,
+            reflected,
             dmg_milli,
             cost_milli,
             slow_ticks,

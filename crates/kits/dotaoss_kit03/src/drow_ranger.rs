@@ -182,7 +182,8 @@ impl World {
         let Some(center) = self.pos(host) else {
             return;
         };
-        let lvl = usize::from(self.carried_level(caster, Ab::FROST_ARROWS).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(caster, Ab::FROST_ARROWS))
+            .map_or(0, dotaoss_core::Rank::index);
         let radius = self.lv_int(caster, &FROST_ARROWS_V.shard_burst_radius, lvl);
         let dmg_per = self.lv_int(caster, &FROST_ARROWS_V.shard_burst_damage_per_stack, lvl);
         let burst_dmg = i32::from(stacks).saturating_mul(dmg_per);

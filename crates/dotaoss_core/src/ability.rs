@@ -159,6 +159,17 @@ impl ChannelPolicy {
     };
 }
 
+/// Declarative second-press / sub-ability recast metadata on an ability row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recast {
+    /// No second-press recast behavior.
+    None,
+    /// Pressing the companion or recast button invokes `AbilityId` while active.
+    SubAbility(AbilityId),
+    /// Pressing the same button again stops or releases the active effect.
+    StopSelf,
+}
+
 /// How far a cast reaches at each level, as its script gives it.
 #[derive(Clone, Copy, Debug)]
 pub enum CastRange {
@@ -275,6 +286,8 @@ pub struct AbilityDef {
     pub granted_by_scepter: bool,
     /// When the bar shows it, apart from the two grants above.
     pub bar: BarRule,
+    /// Declarative second-press / sub-ability recast rule.
+    pub recast: Recast,
     /// Maximum charges per level for charge-based abilities, when configured on the definition.
     pub max_charges: &'static [u8],
     /// Ticks to restore one charge per level for charge-based abilities, when configured.
@@ -344,6 +357,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     granted_by_shard: false,
     granted_by_scepter: false,
     bar: BarRule::Ordinary,
+    recast: Recast::None,
     max_charges: &[],
     charge_restore_time: &[],
     target_team: None,
@@ -1168,6 +1182,12 @@ impl AbilityDef {
     }
 
     #[must_use]
+    pub const fn with_recast(mut self, recast: Recast) -> Self {
+        self.recast = recast;
+        self
+    }
+
+    #[must_use]
     pub const fn with_charges(
         mut self,
         max_charges: &'static [u8],
@@ -1184,5 +1204,30 @@ impl AbilityDef {
     pub const fn with_breakable(mut self, breakable: bool) -> Self {
         self.breakable = breakable;
         self
+    }
+}
+
+#[cfg(test)]
+mod recast_tests {
+    use super::*;
+
+    #[test]
+    fn declarative_recast_column_maps_companion_sub_abilities() {
+        assert_eq!(
+            ability_def(AbilityId::ILLUSORY_ORB)
+                .expect("illusory_orb")
+                .recast,
+            Recast::SubAbility(AbilityId::ETHEREAL_JAUNT)
+        );
+        assert_eq!(
+            ability_def(AbilityId::X_MARKS_THE_SPOT)
+                .expect("x_marks_the_spot")
+                .recast,
+            Recast::SubAbility(AbilityId::KUNKKA_RETURN)
+        );
+        assert_eq!(
+            ability_def(AbilityId::MIST_COIL).expect("mist_coil").recast,
+            Recast::None
+        );
     }
 }

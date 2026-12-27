@@ -2915,7 +2915,9 @@ fn stone_gaze_damage_amp(
                 .slots
                 .iter()
                 .find(|s| s.id == dotaoss_proto::AbilityId::STONE_GAZE)
-                .map_or(0, |s| usize::from(s.level.max(1) - 1));
+                .map_or(0, |s| {
+                    dotaoss_core::Rank::learned(s.level).map_or(0, dotaoss_core::Rank::index)
+                });
             STONE_GAZE_V
                 .bonus_physical_damage
                 .value

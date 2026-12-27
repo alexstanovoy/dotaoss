@@ -121,7 +121,7 @@ impl World {
                 && let Some(pos) = self.pos(t)
                 && let Some(side) = self.team.get(caster).copied()
             {
-                let idx = usize::from(lvl.max(1) - 1);
+                let idx = dotaoss_core::Rank::learned(lvl).map_or(0, dotaoss_core::Rank::index);
                 let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V;
                 let vis_rad = self.lv_aoe(caster, &data.vision_radius, idx);
                 let vis_ticks = self.lv_ticks(caster, &data.vision_duration, idx).max(1);

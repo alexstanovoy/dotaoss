@@ -217,15 +217,15 @@ impl World {
         target: Target,
         redirected: bool,
     ) -> Option<crate::game::CooldownAdjust> {
-        if !redirected || self.item_wave_c.reflecting {
+        if !redirected || self.is_reflecting_cast() {
             return self.apply_ability_cast(entity, ability.id, ability.level, target);
         }
         // Handlers validate their specific targets before spending a charge.
         // Keep the redirect's targeting rules active during that validation.
         self.planar_redirect = Some((entity, ability.id));
-        self.item_wave_c.reflecting = true;
-        let result = self.apply_ability_cast(entity, ability.id, ability.level, target);
-        self.item_wave_c.reflecting = false;
+        let result = self.with_reflected_cast(|world| {
+            world.apply_ability_cast(entity, ability.id, ability.level, target)
+        });
         self.planar_redirect = None;
         result
     }

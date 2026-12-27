@@ -488,7 +488,7 @@ impl World {
         // When reflected by Lotus Orb, `reflect_ability_if_echo_shell` invokes `on_cast` directly
         // without starting an `ActionState::CastAbility` channel on the reflector. Apply a single
         // immediate slam + stun without pushing a leaked `PulverizeChannel` or disarming reflector.
-        if self.item_wave_c.reflecting {
+        if self.is_reflecting_cast() {
             self.grab_for_pulverize(caster, victim, u32::from(interval));
             self.ensure_stats(victim);
             self.pulverize_slam(caster, victim, level, 0);
@@ -819,7 +819,8 @@ impl World {
                     let count = usize::from(w.stacks) * usize::from(w.projectiles_per_stack);
                     let break_mod = Mk::Broken.into();
                     let uproar_lvl =
-                        usize::from(self.carried_level(w.owner, Ab::UPROAR).max(1) - 1);
+                        dotaoss_core::Rank::learned(self.carried_level(w.owner, Ab::UPROAR))
+                            .map_or(0, dotaoss_core::Rank::index);
                     let splinter_deg = self.lv_int(w.owner, &UPROAR_V.splinter_angle, uproar_lvl);
                     let split_amount = self.lv_int(w.owner, &UPROAR_V.max_split_amount, uproar_lvl);
                     let split_dist = ((i64::from(w.speed) * i64::from(w.delay_ticks))

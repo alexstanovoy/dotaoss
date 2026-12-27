@@ -32,7 +32,7 @@ impl World {
     pub fn cast_laser(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
-        if self.item_wave_c.reflecting
+        if self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, uc.target, Ab::LASER, true)
         {
             return WENT_OFF;
@@ -188,7 +188,7 @@ impl World {
             level: level as u8,
             damage: self.lv_int(caster, &TINKER_WARP_GRENADE_V.damage, level),
             duration: self.lv_ticks(caster, &TINKER_WARP_GRENADE_V.debuff_duration, level),
-            reflected: self.item_wave_c.reflecting,
+            reflected: self.is_reflecting_cast(),
         };
         self.spawn_tracking_projectile(
             uc.from,

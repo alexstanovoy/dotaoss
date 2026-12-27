@@ -140,7 +140,7 @@ impl World {
                 return false;
             };
             let max_reach = self.reach_of(user, reach) + rules::CAST_RANGE_MOTION_BUFFER;
-            if !self.item_wave_c.reflecting && !from.within(tree_at, rules::units(max_reach)) {
+            if !self.is_reflecting_cast() && !from.within(tree_at, rules::units(max_reach)) {
                 return false;
             }
             let dist =
@@ -177,7 +177,7 @@ impl World {
         }
         if matches!(kind, ForceKind::Harpoon { .. })
             && def.value_int("projectile_speed") > 0
-            && !self.item_wave_c.reflecting
+            && !self.is_reflecting_cast()
         {
             return self.spawn_unit_tracking(
                 user,

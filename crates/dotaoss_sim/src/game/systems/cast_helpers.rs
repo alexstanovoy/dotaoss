@@ -258,7 +258,7 @@ impl World {
         match target {
             Target::Pos(raw_to) => {
                 let mut to = dotaoss_core::clamp_to_map(raw_to);
-                if range > 0 && !self.item_wave_c.reflecting {
+                if range > 0 && !self.is_reflecting_cast() {
                     let reach = rules::units(self.reach_of(caster, range));
                     if !from.within(to, reach) {
                         if range_override.is_none()
@@ -278,7 +278,7 @@ impl World {
             }
             Target::Unit(id) => {
                 let on = self.of_wire(id).filter(|&u| self.alive(u))?;
-                if !self.item_wave_c.reflecting && !self.can_see_of(caster, on) {
+                if !self.is_reflecting_cast() && !self.can_see_of(caster, on) {
                     return None;
                 }
                 if let Some(def) = ability_def(ability) {
@@ -300,7 +300,7 @@ impl World {
                 }
                 let to = dotaoss_core::clamp_to_map(self.pos(on)?);
                 if range > 0
-                    && !self.item_wave_c.reflecting
+                    && !self.is_reflecting_cast()
                     && !self.within_reach(
                         caster,
                         on,

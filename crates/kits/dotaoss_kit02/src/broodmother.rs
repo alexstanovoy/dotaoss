@@ -177,7 +177,7 @@ impl World {
         let payload = SpiderlingPayload {
             level: level.min(2) as u8,
             damage: self.lv_int(caster, &data.damage, level),
-            reflected: self.item_wave_c.reflecting,
+            reflected: self.is_reflecting_cast(),
             count: self.lv_int(caster, &data.count, level).clamp(1, 8) as u8,
             summon_ticks: self.lv_ticks(caster, &data.spiderling_duration, level),
             health_bonus: self.lv_int(caster, &data.hp_bonus, level),

@@ -34,7 +34,7 @@ impl World {
             .move_speed_pct();
         let slow_ticks = self.lv_ticks(caster, &SHURIKEN_TOSS_V.slow_duration, level);
         let bounce_aoe = self.lv_int(caster, &SHURIKEN_TOSS_V.bounce_aoe, level);
-        let reflected = self.item_wave_c.reflecting;
+        let reflected = self.is_reflecting_cast();
 
         self.spawn_tracking_projectile(
             uc.from,
@@ -202,7 +202,8 @@ impl World {
         else {
             return 0;
         };
-        let track_lvl = usize::from(self.carried_level(tracker, Ab::TRACK).max(1) - 1);
+        let track_lvl = dotaoss_core::Rank::learned(self.carried_level(tracker, Ab::TRACK))
+            .map_or(0, dotaoss_core::Rank::index);
         self.lv(tracker, &TRACK_V.gold_steal, track_lvl).0
     }
 
@@ -341,7 +342,7 @@ impl World {
         let (caster, level, target) = (cast.caster, cast.level, cast.target);
         let uc = self.validate_unit_cast(caster, Ab::TRACK, target, None, true)?;
         let on = uc.target;
-        let reflecting = self.item_wave_c.reflecting;
+        let reflecting = self.is_reflecting_cast();
         if !self.resolve_unit_spell_target(caster, on, Ab::TRACK, reflecting) {
             return WENT_OFF;
         }
@@ -427,7 +428,8 @@ impl World {
         if Some(tracker_team) == fallen_team {
             return;
         }
-        let track_lvl = usize::from(self.carried_level(tracker, Ab::TRACK).max(1) - 1);
+        let track_lvl = dotaoss_core::Rank::learned(self.carried_level(tracker, Ab::TRACK))
+            .map_or(0, dotaoss_core::Rank::index);
         let gold_self = self
             .lv_int(tracker, &TRACK_V.bonus_gold_self, track_lvl)
             .max(0);

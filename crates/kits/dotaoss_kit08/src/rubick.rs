@@ -72,7 +72,7 @@ impl World {
             return Some((on, true));
         }
         let uc = self.validate_unit_cast(caster, Ab::TELEKINESIS, target, None, false)?;
-        let blocked = self.item_wave_c.reflecting
+        let blocked = self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, uc.target, Ab::TELEKINESIS, true);
         (!blocked).then_some((uc.target, false))
     }
@@ -186,7 +186,7 @@ impl World {
     pub fn cast_fade_bolt(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
-        if self.item_wave_c.reflecting
+        if self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, uc.target, Ab::FADE_BOLT, true)
         {
             return WENT_OFF;

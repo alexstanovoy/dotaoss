@@ -65,7 +65,7 @@ impl World {
 
         // Initial casts already handled Linken's pre-cast and Lotus post-cast in `cast.rs`.
         // Only reflected casts need to check the original caster's Linken's Sphere here.
-        if self.item_wave_c.reflecting
+        if self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, on, Ab::RUPTURE, true)
         {
             return Some(adjust);

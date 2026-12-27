@@ -115,16 +115,20 @@ impl World {
             if !self.has_scepter(entity) {
                 return 0;
             }
-            let at = usize::from(level.max(1) - 1);
+            let at = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
             let base = self.lv_int(entity, &BRISTLEBACK_V.activation_manacost, at);
             return self.cost_after_rate(entity, base);
         }
         if id == AbilityId::BALL_LIGHTNING {
-            let idx = usize::from(level.max(1) - 1).min(2);
+            let idx = dotaoss_core::Rank::learned(level)
+                .map_or(0, dotaoss_core::Rank::index)
+                .min(2);
             return self.cost_after_rate(entity, self.ball_lightning_initial_mana(entity, idx));
         }
         if id == AbilityId::OVERLOAD && self.has_shard(entity) {
-            let idx = usize::from(level.max(1) - 1).min(3);
+            let idx = dotaoss_core::Rank::learned(level)
+                .map_or(0, dotaoss_core::Rank::index)
+                .min(3);
             let cost = self.lv_int(entity, &STORM_SPIRIT_OVERLOAD_V.shard_manacost, idx);
             return self.cost_after_rate(entity, cost);
         }
@@ -135,7 +139,7 @@ impl World {
             return 0;
         }
         if id == AbilityId::DISPERSION && self.has_shard(entity) {
-            let at = usize::from(level.max(1) - 1);
+            let at = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
             let base = self.lv_int(entity, &SPECTRE_DISPERSION_V.activation_manacost, at);
             return self.cost_after_rate(entity, base);
         }
@@ -165,7 +169,7 @@ impl World {
         let level = ability_def(id).map_or(level, |def| level.min(def.max_level));
         let base = match imported(id, "AbilityManaCost") {
             Some(value) => {
-                let at = usize::from(level.max(1) - 1);
+                let at = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
                 value
                     .talented(at, |bonus| self.has_bonus_key(entity, bonus))
                     .trunc()
@@ -201,7 +205,11 @@ impl World {
                 | AbilityId::DEMONIC_PURGE
                 | AbilityId::RESONANT_PULSE
         ) && let Some(spec) = dotaoss_core::ability_charges::ability_charge_spec(id)
-            && self.lv_int(entity, spec.capacity, usize::from(level.max(1) - 1)) > 1
+            && self.lv_int(
+                entity,
+                spec.capacity,
+                dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index),
+            ) > 1
             && let Some(interval) = dotaoss_core::ability_charges::charged_cast_interval(id)
         {
             return self.cooldown_after_rate(entity, interval);
@@ -214,7 +222,11 @@ impl World {
                 &dotaoss_core::heroes::huskar::data::HUSKAR_BERSERKERS_BLOOD_V.activation_cooldown;
             return self.cooldown_after_rate(
                 entity,
-                self.lv_ticks(entity, value, usize::from(level.max(1) - 1)),
+                self.lv_ticks(
+                    entity,
+                    value,
+                    dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index),
+                ),
             );
         }
         if id == AbilityId::GUSH && self.has_scepter(entity) {
@@ -235,14 +247,16 @@ impl World {
             return self.cooldown_after_rate(entity, cd);
         }
         if id == AbilityId::WUKONGS_COMMAND && self.has_scepter(entity) {
-            let at = usize::from(level.max(1) - 1).min(2);
+            let at = dotaoss_core::Rank::learned(level)
+                .map_or(0, dotaoss_core::Rank::index)
+                .min(2);
             let cd = self.lv_ticks(entity, &MONKEY_KING_WUKONGS_COMMAND_V.cooldown_scepter, at);
             if cd > 0 {
                 return self.cooldown_after_rate(entity, cd);
             }
         }
         if id == AbilityId::DISPERSION && self.has_shard(entity) {
-            let at = usize::from(level.max(1) - 1);
+            let at = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
             let base = self.lv_ticks(entity, &SPECTRE_DISPERSION_V.activation_cooldown, at);
             return self.cooldown_after_rate(entity, base);
         }
@@ -255,16 +269,18 @@ impl World {
             if !self.has_scepter(entity) {
                 return 0;
             }
-            let at = usize::from(level.max(1) - 1);
+            let at = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
             let base = self.lv_ticks(entity, &BRISTLEBACK_V.activation_cooldown, at);
             return self.cooldown_after_rate(entity, base);
         }
         if id == AbilityId::OVERLOAD && self.has_shard(entity) {
-            let idx = usize::from(level.max(1) - 1).min(3);
+            let idx = dotaoss_core::Rank::learned(level)
+                .map_or(0, dotaoss_core::Rank::index)
+                .min(3);
             let cd = self.lv_ticks(entity, &STORM_SPIRIT_OVERLOAD_V.shard_cooldown, idx);
             return self.cooldown_after_rate(entity, cd);
         }
-        let idx = usize::from(level.max(1) - 1);
+        let idx = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
         let mut base = match imported(id, "AbilityCooldown") {
             Some(value) => Dec(self.talented(entity, value, idx).0.max(0))
                 .secs()
@@ -272,7 +288,9 @@ impl World {
             None => table_cooldown(id, idx),
         };
         if id == AbilityId::MARCI_UNLEASH && self.has_scepter(entity) {
-            let idx = usize::from(level.max(1) - 1).min(2);
+            let idx = dotaoss_core::Rank::learned(level)
+                .map_or(0, dotaoss_core::Rank::index)
+                .min(2);
             base = base.saturating_sub(self.lv_ticks(
                 entity,
                 &MARCI_UNLEASH_V.scepter_cooldown_reduction,
@@ -280,7 +298,7 @@ impl World {
             ));
         }
         let mut base = if id == AbilityId::WALL_OF_REPLICA {
-            let at = usize::from(level.max(1) - 1);
+            let at = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
             let cut = self.lv_ticks(entity, &WALL_OF_REPLICA_V.cooldown_reduction, at);
             base.saturating_sub(cut)
         } else {
@@ -317,16 +335,18 @@ impl World {
             );
         }
         if id == AbilityId::SHACKLES {
-            let at = usize::from(level.max(1) - 1);
+            let at = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
             return self.lv_ticks(entity, &SHACKLES_V.channel_time, at);
         }
         if id == AbilityId::UPHEAVAL {
             let ch = dotaoss_core::heroes::warlock::data::WARLOCK_UPHEAVAL.channel;
-            let at = usize::from(level.max(1) - 1).min(ch.len() - 1);
+            let at = dotaoss_core::Rank::learned(level)
+                .map_or(0, dotaoss_core::Rank::index)
+                .min(ch.len() - 1);
             return ch[at].ticks();
         }
         if id == AbilityId::PULVERIZE {
-            let at = usize::from(level.max(1) - 1);
+            let at = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
             return self.lv_ticks(entity, &PULVERIZE_V.channel_time, at);
         }
         if id == AbilityId::PRIMAL_SPRING {
@@ -335,11 +355,13 @@ impl World {
         }
         if matches!(id, AbilityId::REEL_IN | AbilityId::REEL_IN_AD) {
             let ch = dotaoss_core::heroes::naga_siren::data::NAGA_SIREN_REEL_IN.channel;
-            let at = usize::from(level.max(1) - 1).min(ch.len() - 1);
+            let at = dotaoss_core::Rank::learned(level)
+                .map_or(0, dotaoss_core::Rank::index)
+                .min(ch.len() - 1);
             return ch[at].ticks();
         }
         if let Some(value) = imported(id, "AbilityChannelTime") {
-            let at = usize::from(level.max(1) - 1);
+            let at = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
             return self.talented(entity, value, at).secs().ticks();
         }
         ability_def(id).map_or(0, |def| def.duration)

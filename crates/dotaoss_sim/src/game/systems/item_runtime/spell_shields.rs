@@ -541,6 +541,40 @@ impl World {
         self.item_wave_c.executing.last().copied().unwrap_or(0)
     }
 
+    /// The currently executing secondary [`CastInstance`], if a reflected or Soulbound cast is on
+    /// the execution stack.
+    pub fn active_cast(&self) -> Option<&CastInstance> {
+        let id = *self.item_wave_c.executing.last()?;
+        self.cast_instance(id)
+    }
+
+    /// Whether the active cast is executing as a reflected copy (`CastInstance` reflection seam).
+    #[inline]
+    pub fn is_reflecting_cast(&self) -> bool {
+        self.item_wave_c.reflecting
+    }
+
+    /// Runs `run` with the active reflected-cast flag enabled, restoring the prior state on exit.
+    pub fn with_reflected_cast<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> R {
+        let prev = self.item_wave_c.reflecting;
+        self.item_wave_c.reflecting = true;
+        let out = run(self);
+        self.item_wave_c.reflecting = prev;
+        out
+    }
+
+    /// Whether the active cast is an Echo Shell / Counterspell return cast.
+    #[inline]
+    pub fn is_echo_cast(&self) -> bool {
+        self.item_wave_c.echo_cast
+    }
+
+    /// Debuff duration amplification (%) carried by the active reflected cast shield.
+    #[inline]
+    pub fn reflect_debuff_amp_pct(&self) -> i16 {
+        self.item_wave_c.reflect_debuff_amp_pct
+    }
+
     /// Whether the currently executing cast is a reflected copy (either at cast time or later
     /// during its channel / projectile impact).
     pub fn running_reflected_cast(&self) -> bool {
@@ -991,3 +1025,39 @@ const MAX_RUNNING_CASTS: usize = 8;
 
 /// How many cast instances the world holds at once: one per missile or channel in flight.
 const MAX_CAST_INSTANCES: usize = 4096;
+
+#[cfg(test)]
+mod order_seam_tests {
+    use super::*;
+    use dotaoss_core::Rank;
+    use dotaoss_proto::AbilityId;
+
+    #[test]
+    fn cast_instance_tracks_active_reflected_cast_without_leaking_after_exit() {
+        let mut world = World::new(&crate::game::systems::kit_calls::STUB_KITS);
+        let caster = world.spawn();
+        let reflector = world.spawn();
+
+        assert_eq!(world.current_cast_instance(), 0);
+        assert!(world.active_cast().is_none());
+        assert!(!world.is_reflecting_cast());
+
+        let id = world.open_reflected_cast(caster, reflector, AbilityId::MIST_COIL, 3, 25);
+        let seen = world.run_cast_instance(id, CastMoment::Cast, |w| {
+            let active = w.active_cast().expect("active cast instance");
+            (
+                active.id,
+                active.role,
+                active.level,
+                w.is_reflecting_cast(),
+                w.is_echo_cast(),
+                w.reflect_debuff_amp_pct(),
+            )
+        });
+        assert_eq!(seen, Some((id, CastRole::Reflected, 3, true, true, 25)));
+        assert!(world.active_cast().is_none());
+        assert!(!world.is_reflecting_cast());
+        assert_eq!(Rank::learned(0), None);
+        assert_eq!(Rank::learned(3).map(Rank::index), Some(2));
+    }
+}

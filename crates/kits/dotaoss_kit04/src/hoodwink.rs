@@ -153,7 +153,7 @@ impl World {
                 caster,
                 on,
                 Ab::HOODWINK_ACORN_SHOT,
-                self.item_wave_c.reflecting,
+                self.is_reflecting_cast(),
             )
         {
             return Some(adjust);

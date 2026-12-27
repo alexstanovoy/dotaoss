@@ -253,7 +253,9 @@ impl World {
             return 0;
         };
         let data = &PUDGE_MEAT_HOOK_V;
-        let level = usize::from(self.carried_level(hook.owner, AbilityId::MEAT_HOOK).max(1) - 1);
+        let level =
+            dotaoss_core::Rank::learned(self.carried_level(hook.owner, AbilityId::MEAT_HOOK))
+                .map_or(0, dotaoss_core::Rank::index);
         let pct = self.lv_int(hook.owner, &data.distance_to_damage, level);
         if pct <= 0 {
             return 0;

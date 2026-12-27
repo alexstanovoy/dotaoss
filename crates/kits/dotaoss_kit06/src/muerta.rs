@@ -109,7 +109,8 @@ impl World {
             return (usize::from(aim.level), aim.direction);
         }
         (
-            usize::from(self.carried_level(owner, Ab::DEAD_SHOT).max(1) - 1),
+            dotaoss_core::Rank::learned(self.carried_level(owner, Ab::DEAD_SHOT))
+                .map_or(0, dotaoss_core::Rank::index),
             None,
         )
     }

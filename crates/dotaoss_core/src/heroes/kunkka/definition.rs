@@ -29,7 +29,8 @@ pub const X_MARKS_THE_SPOT: AbilityDef = ability_from_data(
     )
     .with_targets(TargetFilter::of(&[UnitKind::Hero], true))
     .with_block(BlockTiming::Cast)
-    .with_cast_range(CastRange::Levels(data::KUNKKA_X_MARKS_THE_SPOT.cast_range));
+    .with_cast_range(CastRange::Levels(data::KUNKKA_X_MARKS_THE_SPOT.cast_range))
+    .with_recast(crate::Recast::SubAbility(AbilityId::KUNKKA_RETURN));
 pub const ADMIRALS_RUM: AbilityDef = ability_from_data(
         AbilityId::ADMIRALS_RUM,
         &data::KUNKKA_ADMIRALS_RUM,

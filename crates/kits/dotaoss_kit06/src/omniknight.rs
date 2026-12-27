@@ -337,7 +337,7 @@ impl World {
             return;
         };
         let lvl = self.carried_level(caster, AbilityId::GUARDIAN_ANGEL);
-        let idx = usize::from(lvl.max(1) - 1);
+        let idx = dotaoss_core::Rank::learned(lvl).map_or(0, dotaoss_core::Rank::index);
         let radius = self.lv_int(caster, &GUARDIAN_ANGEL_V.radius, idx);
         let reach = self.ability_reach(caster, AbilityId::GUARDIAN_ANGEL, radius);
         let global = self.lv_int(caster, &GUARDIAN_ANGEL_V.is_global, idx) > 0;

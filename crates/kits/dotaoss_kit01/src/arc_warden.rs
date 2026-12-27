@@ -24,7 +24,7 @@ impl World {
     pub fn cast_flux(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
         let aimed = self.unit_aimed(cast)?;
-        if self.item_wave_c.reflecting
+        if self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, aimed.target, AbilityId::FLUX, true)
         {
             return WENT_OFF;

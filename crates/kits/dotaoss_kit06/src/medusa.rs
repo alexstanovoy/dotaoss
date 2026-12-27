@@ -147,7 +147,7 @@ impl World {
     pub fn cast_mystic_snake(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
-        let reflected = self.item_wave_c.reflecting;
+        let reflected = self.is_reflecting_cast();
         self.launch_mystic_snake(caster, uc.target, level, false, reflected);
         WENT_OFF
     }
@@ -268,7 +268,9 @@ impl World {
         if !ready {
             return;
         }
-        let snake_level = usize::from(self.carried_level(defender, Ab::MYSTIC_SNAKE).max(1) - 1);
+        let snake_level =
+            dotaoss_core::Rank::learned(self.carried_level(defender, Ab::MYSTIC_SNAKE))
+                .map_or(0, dotaoss_core::Rank::index);
         self.launch_mystic_snake(defender, caster, snake_level, true, true);
     }
 

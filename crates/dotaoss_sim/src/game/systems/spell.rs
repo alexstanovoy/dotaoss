@@ -252,7 +252,7 @@ impl World {
             TrackingPayload::Neutral {
                 ability: cast.ability.id(),
                 level: cast.level,
-                reflected: self.item_wave_c.reflecting,
+                reflected: self.is_reflecting_cast(),
             },
         )
     }

@@ -298,7 +298,7 @@ impl World {
                         speed: missile.speed,
                         disjointable: missile.disjointable,
                         blockable: !ally,
-                        reflected: self.item_wave_c.reflecting,
+                        reflected: self.is_reflecting_cast(),
                     },
                 )
             });
@@ -361,7 +361,7 @@ impl World {
                         speed: missile.speed,
                         disjointable: missile.disjointable,
                         blockable: true,
-                        reflected: self.item_wave_c.reflecting,
+                        reflected: self.is_reflecting_cast(),
                     },
                 );
             } else {

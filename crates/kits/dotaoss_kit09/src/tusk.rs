@@ -136,6 +136,7 @@ impl World {
             self.release_snowball(&evicted);
         }
         let origin = self.running_cast_origin(Some(caster));
+        let reflected = self.is_reflecting_cast();
         self.tusk.snowballs.push(SnowballFlight {
             owner: caster,
             team: uc.side,
@@ -156,7 +157,7 @@ impl World {
             grow_rate_per_sec: grow_rate,
             grab_radius,
             rolled_ticks: 0,
-            reflected: self.item_wave_c.reflecting,
+            reflected,
             passengers: Vec::new(),
             hit: Vec::new(),
         });

@@ -507,7 +507,7 @@ impl World {
         // (Dota 7.42a, build 7029). A drafted Eclipse, which may come without it, has rank 1's.
         let beam_level = match self.carried_level(luna, AbilityId::LUCENT_BEAM) {
             0 if !self.drafted_kits.enabled => return,
-            learned => usize::from(learned.max(1) - 1),
+            learned => dotaoss_core::Rank::learned(learned).map_or(0, dotaoss_core::Rank::index),
         };
         self.strike_lucent_beam(luna, foe, beam_level, false);
     }

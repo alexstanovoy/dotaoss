@@ -81,7 +81,8 @@ impl World {
         if let Some(side) = self.team.get(owner).copied() {
             self.add_ground_fow_viewer(side, proj.last_pos, 400, 100);
         }
-        let lvl = usize::from(self.carried_level(owner, Ab::STIFLING_DAGGER).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(owner, Ab::STIFLING_DAGGER))
+            .map_or(0, dotaoss_core::Rank::index);
         if !self.is_spell_blocked(on, false) {
             let dur = self.lv_ticks(owner, &DAGGER_V.duration, lvl);
             if dur > 0 {
@@ -110,7 +111,7 @@ impl World {
     pub fn cast_phantom_strike(&mut self, cast: CastCx) -> CastResult {
         let (c, lvl, t) = (cast.caster, cast.level, cast.target);
         if !self.wtf
-            && !self.item_wave_c.reflecting
+            && !self.is_reflecting_cast()
             && self.remaining_charges(c, Ab::PHANTOM_STRIKE) == Some(0)
         {
             return None;

@@ -208,7 +208,7 @@ impl World {
                     caster,
                     uc.target,
                     AbilityId::LIGHTNING_BOLT,
-                    self.item_wave_c.reflecting,
+                    self.is_reflecting_cast(),
                 ) {
                     return WENT_OFF;
                 }
@@ -232,7 +232,7 @@ impl World {
                         caster,
                         on,
                         AbilityId::LIGHTNING_BOLT,
-                        self.item_wave_c.reflecting,
+                        self.is_reflecting_cast(),
                     )
                 {
                     return WENT_OFF;

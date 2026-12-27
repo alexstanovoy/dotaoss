@@ -401,7 +401,7 @@ impl World {
         level: u8,
         allied: bool,
     ) -> i32 {
-        let idx = usize::from(level.max(1) - 1);
+        let idx = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
         if let Some(range) = self.dynamic_cast_range(entity, id, level, allied) {
             return range;
         }
@@ -444,7 +444,7 @@ impl World {
         _allied: bool,
     ) -> Option<i32> {
         use dotaoss_proto::AbilityId as Ab;
-        let idx = usize::from(level.max(1) - 1);
+        let idx = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
         let attack_range = |unarmed: i32| {
             self.stats
                 .get(entity)

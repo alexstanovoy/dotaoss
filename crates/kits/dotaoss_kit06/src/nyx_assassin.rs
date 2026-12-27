@@ -130,7 +130,8 @@ impl World {
         if !self.alive(trig.attacker) {
             return;
         }
-        let lvl = usize::from(self.carried_level(trig.wearer, Ab::SPIKED_CARAPACE).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(trig.wearer, Ab::SPIKED_CARAPACE))
+            .map_or(0, dotaoss_core::Rank::index);
         let reflect_pct = self.lv_int(
             trig.wearer,
             &NYX_ASSASSIN_SPIKED_CARAPACE_V.damage_reflect_pct,
@@ -265,7 +266,8 @@ impl World {
             return None;
         }
         self.break_vendetta(attacker);
-        let lvl = usize::from(self.carried_level(attacker, Ab::VENDETTA).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(attacker, Ab::VENDETTA))
+            .map_or(0, dotaoss_core::Rank::index);
         let bonus_damage = self.lv_int(attacker, &NYX_ASSASSIN_VENDETTA_V.bonus_damage, lvl);
         let break_ticks = self.lv_ticks(attacker, &NYX_ASSASSIN_VENDETTA_V.break_duration, lvl);
         Some(VendettaStrike {

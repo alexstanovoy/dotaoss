@@ -136,7 +136,7 @@ impl World {
         if !self.enchant_target_eligible(c, uc.target, lvl) {
             return None;
         }
-        if self.item_wave_c.reflecting
+        if self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(c, uc.target, Ab::ENCHANT, true)
         {
             return WENT_OFF;
@@ -481,11 +481,11 @@ impl World {
     /// F (Scepter) — Little Friends: roots enemy unit and forces all nearby creeps to attack it.
     pub fn cast_little_friends(&mut self, cast: CastCx) -> CastResult {
         let c = cast.caster;
-        if !self.item_wave_c.reflecting && !self.has_scepter(c) {
+        if !self.is_reflecting_cast() && !self.has_scepter(c) {
             return None;
         }
         let uc = self.unit_aimed(cast)?;
-        if self.item_wave_c.reflecting
+        if self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(c, uc.target, Ab::LITTLE_FRIENDS, true)
         {
             return WENT_OFF;

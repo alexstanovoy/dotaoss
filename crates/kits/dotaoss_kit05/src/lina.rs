@@ -150,7 +150,7 @@ impl World {
     /// Base Fiery Soul max stacks for `caster` (without Supercharged).
     fn fiery_soul_base_cap(&self, caster: Entity) -> u16 {
         let lvl = self.carried_level(caster, AbilityId::FIERY_SOUL);
-        let idx = usize::from(lvl.max(1) - 1);
+        let idx = dotaoss_core::Rank::learned(lvl).map_or(0, dotaoss_core::Rank::index);
         self.lv_int(caster, &FIERY_SOUL_V.fiery_soul_max_stacks, idx)
             .max(1) as u16
     }

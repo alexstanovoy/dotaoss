@@ -636,7 +636,7 @@ impl World {
         let from = self.pos(caster).unwrap_or(Vec2::ZERO);
         let last_pos = self.pos(target).unwrap_or(from);
         let source_team = self.team.get(caster).copied().unwrap_or(Team::Neutral);
-        let reflected = self.item_wave_c.reflecting;
+        let reflected = self.is_reflecting_cast();
         self.spawn_tracking_projectile(
             from,
             source_team,

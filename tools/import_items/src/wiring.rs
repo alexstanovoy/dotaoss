@@ -133,7 +133,7 @@ const DYNAMIC: [Dynamic; 5] = [
         shape: "imported(id,\"AbilityManaCost\"){",
         key: "AbilityManaCost",
         reach: Reach::Abilities { except: &[] },
-        body: 0x39692a8191e9878e,
+        body: 0x414c0350f0d0258e,
         helpers: &IMPORTED_PINS,
     },
     Dynamic {
@@ -149,7 +149,7 @@ const DYNAMIC: [Dynamic; 5] = [
                 "TREANT_NATURES_GUISE",
             ],
         },
-        body: 0x9b4b540c84c68f61,
+        body: 0xbf976261763ba761,
         helpers: &IMPORTED_PINS,
     },
     Dynamic {
@@ -158,7 +158,7 @@ const DYNAMIC: [Dynamic; 5] = [
         shape: "imported(id,\"AbilityChannelTime\"){",
         key: "AbilityChannelTime",
         reach: Reach::Abilities { except: &[] },
-        body: 0x55272df60577a799,
+        body: 0x4cd4a8100dce5151,
         helpers: &IMPORTED_PINS,
     },
     Dynamic {

@@ -224,7 +224,7 @@ impl World {
         let Some(uc) = self.validate_unit_cast(jugg, Ab::OMNISLASH, target, None, answered) else {
             return false;
         };
-        let slashes = !answered && !self.item_wave_c.reflecting;
+        let slashes = !answered && !self.is_reflecting_cast();
         self.enter_omnislash(jugg, lvl, uc.target, slashes);
         true
     }
@@ -409,7 +409,8 @@ impl World {
 
     fn tick_blade_fury(&mut self, unit: Entity, tick_damage: u16, radius: u16, since: u32) {
         let elapsed = self.tick.saturating_sub(since);
-        let level = usize::from(self.carried_level(unit, Ab::BLADE_FURY).max(1) - 1);
+        let level = dotaoss_core::Rank::learned(self.carried_level(unit, Ab::BLADE_FURY))
+            .map_or(0, dotaoss_core::Rank::index);
         let beat = self
             .lv_ticks(unit, &BLADE_FURY_V.blade_fury_damage_tick, level)
             .max(1);
@@ -434,7 +435,8 @@ impl World {
             };
             let victim = candidates[pick];
             self.perform_omnislash_step(unit, victim);
-            let lvl = usize::from(self.carried_level(unit, Ab::OMNISLASH).max(1) - 1);
+            let lvl = dotaoss_core::Rank::learned(self.carried_level(unit, Ab::OMNISLASH))
+                .map_or(0, dotaoss_core::Rank::index);
             let rate_milli = self
                 .lv(unit, &OMNI_SLASH_V.attack_rate_multiplier, lvl)
                 .0

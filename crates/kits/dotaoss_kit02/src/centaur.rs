@@ -268,7 +268,8 @@ impl World {
             None
         };
         let holder = source?;
-        let lvl = usize::from(self.carried_level(holder, Ab::RETALIATE).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(holder, Ab::RETALIATE))
+            .map_or(0, dotaoss_core::Rank::index);
         let base = self.lv_int(holder, &RETALIATE_V.return_damage, lvl);
         let str_pct = self.lv_int(holder, &RETALIATE_V.return_damage_str, lvl);
         // Under the aura each ally strikes back with its own strength. The share is taken of all of
@@ -316,7 +317,8 @@ impl World {
             Ab::WORK_HORSE,
             duration,
         );
-        let stampede_lvl = usize::from(self.carried_level(caster, Ab::STAMPEDE).max(1) - 1);
+        let stampede_lvl = dotaoss_core::Rank::learned(self.carried_level(caster, Ab::STAMPEDE))
+            .map_or(0, dotaoss_core::Rank::index);
         let stampede_dur = self
             .lv_ticks(caster, &STAMPEDE_V.duration, stampede_lvl)
             .max(1);

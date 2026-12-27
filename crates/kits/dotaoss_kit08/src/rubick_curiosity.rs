@@ -174,7 +174,8 @@ impl World {
         if self.carried_level(thief, Ab::CURIOSITY) == 0 || !self.entities.contains(donor) {
             return;
         }
-        let rank = usize::from(self.carried_level(thief, Ab::SPELL_STEAL).max(1) - 1);
+        let rank = dotaoss_core::Rank::learned(self.carried_level(thief, Ab::SPELL_STEAL))
+            .map_or(0, dotaoss_core::Rank::index);
         let factor = RUBICK_SPELL_STEAL_V.curiosity_steal_factor.at(rank).0;
         self.add_curiosity_charge(thief, donor, factor);
     }

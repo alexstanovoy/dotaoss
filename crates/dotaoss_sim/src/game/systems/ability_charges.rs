@@ -176,8 +176,7 @@ impl World {
         let Some(pool) = self.charge_pool(unit, ability) else {
             return Some(CooldownAdjust::None);
         };
-        if self.wtf
-            || (self.item_wave_c.reflecting && self.planar_redirect != Some((unit, ability)))
+        if self.wtf || (self.is_reflecting_cast() && self.planar_redirect != Some((unit, ability)))
         {
             return Some(CooldownAdjust::None);
         }

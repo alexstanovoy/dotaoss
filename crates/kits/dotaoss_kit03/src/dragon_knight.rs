@@ -17,7 +17,9 @@ use std::num::NonZeroU32;
 #[dotaoss_derive::kit(DragonKnightKit)]
 impl World {
     fn elder_dragon_form_rank(&self, u: Entity) -> usize {
-        usize::from(self.carried_level(u, Ab::ELDER_DRAGON_FORM).max(1) - 1).min(3)
+        dotaoss_core::Rank::learned(self.carried_level(u, Ab::ELDER_DRAGON_FORM))
+            .map_or(0, dotaoss_core::Rank::index)
+            .min(3)
     }
 
     /// Q — Breathe Fire: expanding cone Magical wave that reduces enemy total attack damage.
@@ -80,7 +82,7 @@ impl World {
             dk,
             uc.target,
             Ab::DRAGON_TAIL,
-            self.item_wave_c.reflecting,
+            self.is_reflecting_cast(),
         ) {
             return WENT_OFF;
         }

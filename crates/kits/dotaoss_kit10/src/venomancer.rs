@@ -90,7 +90,7 @@ impl World {
         let (caster, level) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
         let on = uc.target;
-        let reflecting = self.item_wave_c.reflecting;
+        let reflecting = self.is_reflecting_cast();
         if !self.resolve_unit_spell_target(caster, on, Ab::SNAKEBITE, reflecting) {
             return WENT_OFF;
         }
@@ -325,7 +325,8 @@ impl World {
         }
         let lvl = match proj.payload {
             TrackingPayload::SpellHit { modifier_ticks, .. } => (modifier_ticks as usize).min(2),
-            _ => usize::from(self.carried_level(caster, Ab::NOXIOUS_PLAGUE).max(1) - 1),
+            _ => dotaoss_core::Rank::learned(self.carried_level(caster, Ab::NOXIOUS_PLAGUE))
+                .map_or(0, dotaoss_core::Rank::index),
         };
         let impact_dmg = self.lv_int(caster, &NOXIOUS_PLAGUE_V.impact_damage, lvl);
         self.strike_with_plague(caster, victim, impact_dmg);
@@ -506,8 +507,10 @@ impl World {
                     && self.is_hero(other)
                     && self.entities.contains(wave.owner)
                 {
-                    let ward_lvl =
-                        usize::from(self.carried_level(wave.owner, Ab::PLAGUE_WARD).max(1) - 1);
+                    let ward_lvl = dotaoss_core::Rank::learned(
+                        self.carried_level(wave.owner, Ab::PLAGUE_WARD),
+                    )
+                    .map_or(0, dotaoss_core::Rank::index);
                     let ward_dur = self
                         .lv_ticks(wave.owner, &PLAGUE_WARD_V.duration, ward_lvl)
                         .max(1);

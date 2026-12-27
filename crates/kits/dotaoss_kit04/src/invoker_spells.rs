@@ -318,8 +318,10 @@ impl World {
 
     /// One Forged Spirit at `at`, made at the caster's Quas and Exort levels.
     pub fn spawn_forged_spirit(&mut self, caster: Entity, at: Vec2) -> Option<Entity> {
-        let quas = usize::from(self.orb_level(caster, Ab::QUAS).max(1) - 1);
-        let exort = usize::from(self.orb_level(caster, Ab::EXORT).max(1) - 1);
+        let quas = dotaoss_core::Rank::learned(self.orb_level(caster, Ab::QUAS))
+            .map_or(0, dotaoss_core::Rank::index);
+        let exort = dotaoss_core::Rank::learned(self.orb_level(caster, Ab::EXORT))
+            .map_or(0, dotaoss_core::Rank::index);
         let def = FORGED_SPIRIT_UNITS.get(quas)?.get(exort)?;
         let duration = self.invoked_ticks(caster, &d::INVOKER_FORGE_SPIRIT_V.spirit_duration);
         let spirit = self.spawn_timed_summon(

@@ -132,7 +132,9 @@ impl World {
             return None;
         }
         self.break_meld(attacker);
-        let lvl = usize::from(self.carried_level(attacker, Ab::MELD).max(1) - 1).min(3);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(attacker, Ab::MELD))
+            .map_or(0, dotaoss_core::Rank::index)
+            .min(3);
         let d = &TEMPLAR_ASSASSIN_MELD_V;
         let bonus_damage = self.lv_int(attacker, &d.bonus_damage, lvl);
         let armor_red = self.lv_int(attacker, &d.bonus_armor, lvl).abs();

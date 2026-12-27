@@ -19,7 +19,7 @@ impl World {
     pub fn cast_spell_steal(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
-        if self.item_wave_c.reflecting
+        if self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, uc.target, Ab::SPELL_STEAL, true)
         {
             return WENT_OFF;
@@ -64,7 +64,8 @@ impl World {
         if !matches!(book.provenance(at), SlotProvenance::Stolen { .. }) {
             return;
         }
-        let rank = usize::from(self.carried_level(caster, Ab::SPELL_STEAL).max(1) - 1);
+        let rank = dotaoss_core::Rank::learned(self.carried_level(caster, Ab::SPELL_STEAL))
+            .map_or(0, dotaoss_core::Rank::index);
         let cut = self.lv_int(
             caster,
             &RUBICK_SPELL_STEAL_V.stolen_spell_cooldown_percent,
@@ -163,7 +164,8 @@ impl World {
         level: u8,
         donor_orbs: [u8; 3],
     ) -> bool {
-        let rank = usize::from(self.carried_level(thief, Ab::SPELL_STEAL).max(1) - 1);
+        let rank = dotaoss_core::Rank::learned(self.carried_level(thief, Ab::SPELL_STEAL))
+            .map_or(0, dotaoss_core::Rank::index);
         let duration = self
             .lv_ticks(thief, &RUBICK_SPELL_STEAL_V.duration, rank)
             .max(1);
@@ -319,7 +321,7 @@ impl World {
         let costs = ability_def(ability)
             .and_then(|def| dotaoss_core::ability_data(def.key))
             .map_or(&[][..], |data| data.mana);
-        let rank = usize::from(level.max(1) - 1);
+        let rank = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
         let base = costs.get(rank).or(costs.last()).copied().unwrap_or(0);
         base * pct.clamp(0, 100) / 100
     }

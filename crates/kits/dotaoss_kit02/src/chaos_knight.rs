@@ -74,7 +74,8 @@ impl World {
     ) -> Option<Entity> {
         self.enforce_phantasm_illusion_cap(owner, 1);
         let (dealt_bp, taken_bp) = if inflictor == Inflictor::Ability(Ab::CHAOS_BOLT) {
-            let bolt_lvl = usize::from(self.carried_level(owner, Ab::CHAOS_BOLT).max(1) - 1);
+            let bolt_lvl = dotaoss_core::Rank::learned(self.carried_level(owner, Ab::CHAOS_BOLT))
+                .map_or(0, dotaoss_core::Rank::index);
             let red = self
                 .lv_int(owner, &BOLT_V.illusion_damage_reduction_pct, bolt_lvl)
                 .clamp(0, 100);
@@ -192,10 +193,12 @@ impl World {
             };
             self.lay_stat_mod(target, stun, owner, Ab::CHAOS_BOLT, u32::from(stun_ticks));
         }
-        let lvl = usize::from(self.carried_level(owner, Ab::CHAOS_BOLT).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(owner, Ab::CHAOS_BOLT))
+            .map_or(0, dotaoss_core::Rank::index);
         let ill_dur = self.lv_ticks(owner, &BOLT_V.illusion_duration, lvl);
         if ill_dur > 0 && self.alive(owner) && !self.wears_illusion(owner) {
-            let ph_lvl = usize::from(self.carried_level(owner, Ab::PHANTASM).max(1) - 1);
+            let ph_lvl = dotaoss_core::Rank::learned(self.carried_level(owner, Ab::PHANTASM))
+                .map_or(0, dotaoss_core::Rank::index);
             let target_pos = self.pos(target).unwrap_or(proj.last_pos);
             let owner_pos = self.pos(owner).unwrap_or(target_pos);
             let spawn_pos = clamp_to_map(move_towards(target_pos, owner_pos, units(72)));

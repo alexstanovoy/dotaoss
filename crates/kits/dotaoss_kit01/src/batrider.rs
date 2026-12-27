@@ -353,7 +353,7 @@ impl World {
     pub fn cast_flaming_lasso(&mut self, cast: CastCx) -> CastResult {
         let (caster, lvl) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
-        if self.item_wave_c.reflecting
+        if self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, uc.target, Ab::FLAMING_LASSO, true)
         {
             return WENT_OFF;
@@ -362,7 +362,7 @@ impl World {
             return None;
         }
         if self.lasso_already_holds(caster, uc.target) {
-            if self.grimstroke.soulbound_copy.is_some() && !self.item_wave_c.reflecting {
+            if self.grimstroke.soulbound_copy.is_some() && !self.is_reflecting_cast() {
                 return WENT_OFF;
             }
             // Another cast leaves everybody but its own target in the lasso that holds them.

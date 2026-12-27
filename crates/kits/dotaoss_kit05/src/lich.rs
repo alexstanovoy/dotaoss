@@ -35,7 +35,7 @@ impl World {
     pub fn cast_frost_blast(&mut self, cast: CastCx) -> CastResult {
         let (caster, lvl) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
-        if self.item_wave_c.reflecting
+        if self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, uc.target, AbilityId::FROST_BLAST, true)
         {
             return WENT_OFF;
@@ -127,7 +127,8 @@ impl World {
                 Inflictor::Ability(AbilityId::FROST_SHIELD),
             );
         }
-        let lvl = usize::from(self.carried_level(lich, AbilityId::FROST_SHIELD).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(lich, AbilityId::FROST_SHIELD))
+            .map_or(0, dotaoss_core::Rank::index);
         let rad = self.lv_int(lich, &LICH_FROST_SHIELD_V.radius, lvl);
         let slow_dur = self.lv_ticks(lich, &LICH_FROST_SHIELD_V.slow_duration, lvl);
         let slow_mod = self.laid_mod(EffectId::LICH_FROST_SHIELD_SLOW, lich, lvl);
@@ -144,14 +145,15 @@ impl World {
             return None;
         }
         let cpos = self.pos(caster)?;
-        let lvl = usize::from(self.carried_level(caster, AbilityId::SINISTER_GAZE).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(caster, AbilityId::SINISTER_GAZE))
+            .map_or(0, dotaoss_core::Rank::index);
         let victims = if self.has_scepter(caster) {
             let (_, spot, _) = self.point_aimed(cast)?;
             let aoe = self.lv_int(caster, &LICH_SINISTER_GAZE_V.aoe_scepter, lvl);
             self.enemy_area_targets(caster, spot, dotaoss_sim::game::Radius::aoe(aoe), true)
         } else {
             let uc = self.unit_aimed(cast)?;
-            if !self.item_wave_c.reflecting
+            if !self.is_reflecting_cast()
                 || self.resolve_unit_spell_target(caster, uc.target, AbilityId::SINISTER_GAZE, true)
             {
                 self.area_targets_from([uc.target])
@@ -222,7 +224,8 @@ impl World {
         let Some(cpos) = self.alive(caster).then(|| self.pos(caster)).flatten() else {
             return false;
         };
-        let lvl = usize::from(self.carried_level(caster, AbilityId::SINISTER_GAZE).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(caster, AbilityId::SINISTER_GAZE))
+            .map_or(0, dotaoss_core::Rank::index);
         let mut active_any = false;
         let entities: Vec<Entity> = self.entities.iter().collect();
         for v in entities {
@@ -428,7 +431,7 @@ impl World {
                 aoe_radius: jump_range,
                 pierces_bkb: false,
                 blockable,
-                reflected: self.item_wave_c.reflecting,
+                reflected: self.is_reflecting_cast(),
                 source_team: side,
                 lance_summon: None,
             },

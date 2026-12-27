@@ -276,7 +276,7 @@ impl World {
         (i64::from(bp) * i64::from(100 + bonus_pct) / 100) as i32
     }
     pub fn unrestricted_cast_target(&self) -> bool {
-        self.item_wave_c.reflecting
+        self.is_reflecting_cast()
             || self.grimstroke.soulbound_copy.is_some()
             || self.planar_item_redirect
             || self.cast_origin.is_some()

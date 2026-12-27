@@ -142,7 +142,7 @@ impl World {
         let on = uc.target;
         let same_team = self.team.get(on) == Some(&uc.side);
         if !same_team
-            && self.item_wave_c.reflecting
+            && self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, on, AbilityId::ASTRAL_IMPRISONMENT, true)
         {
             return WENT_OFF;

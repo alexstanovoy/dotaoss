@@ -722,7 +722,7 @@ impl World {
 
     pub fn tick_item_effects(&mut self) {
         debug_assert!(
-            !self.item_wave_c.reflecting,
+            !self.is_reflecting_cast(),
             "reflecting re-entrancy guard must be false at tick boundary"
         );
         self.item_wave_c

@@ -112,7 +112,7 @@ impl World {
                 u,
                 uc.target,
                 Ab::SOUL_RIP,
-                self.item_wave_c.reflecting,
+                self.is_reflecting_cast(),
             )
         {
             return WENT_OFF;
@@ -417,7 +417,8 @@ impl World {
     }
 
     fn lay_undying_bite(&mut self, by: Entity, on: Entity) {
-        let lvl = usize::from(self.carried_level(by, Ab::UNDYING_BITE).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(by, Ab::UNDYING_BITE))
+            .map_or(0, dotaoss_core::Rank::index);
         let bite = self.laid_mod(Ef::UNDYING_BITE, by, lvl);
         let duration = self.lv_ticks(by, &UNDYING_BITE_V.zombie_duration, lvl);
         self.lay_stat_mod(on, bite, by, Ab::UNDYING_BITE, duration);
@@ -483,7 +484,9 @@ impl World {
                     continue;
                 };
                 let elapsed = total.saturating_sub(left);
-                let lvl = usize::from(self.carried_level(s.owner, Ab::TOMBSTONE).max(1) - 1).min(3);
+                let lvl = dotaoss_core::Rank::learned(self.carried_level(s.owner, Ab::TOMBSTONE))
+                    .map_or(0, dotaoss_core::Rank::index)
+                    .min(3);
                 let interval = self
                     .lv_ticks(s.owner, &UNDYING_TOMBSTONE_V.zombie_interval, lvl)
                     .max(1);
@@ -549,7 +552,9 @@ impl World {
                     .find(|s| s.entity == by)
                     .map(|s| s.owner);
                 let tomb_lvl = owner.map_or(0, |u| {
-                    usize::from(self.carried_level(u, Ab::TOMBSTONE).max(1) - 1).min(3)
+                    dotaoss_core::Rank::learned(self.carried_level(u, Ab::TOMBSTONE))
+                        .map_or(0, dotaoss_core::Rank::index)
+                        .min(3)
                 });
                 let frenzy = Mk::stat_mod(
                     Ef::TOMBSTONE_ZOMBIE_DEATHLUST,
@@ -566,7 +571,9 @@ impl World {
     }
 
     fn lay_flesh_golem_plague(&mut self, by: Entity, on: Entity) {
-        let lvl = usize::from(self.carried_level(by, Ab::FLESH_GOLEM).max(1) - 1).min(2);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(by, Ab::FLESH_GOLEM))
+            .map_or(0, dotaoss_core::Rank::index)
+            .min(2);
         let d = &UNDYING_FLESH_GOLEM_V;
         let dur = self.lv_ticks(by, &d.slow_duration, lvl);
         let plague = self.laid_mod(Ef::FLESH_GOLEM_PLAGUE, by, lvl);
@@ -575,7 +582,9 @@ impl World {
 
     fn apply_flesh_golem_attack(&mut self, by: Entity, on: Entity) {
         self.lay_flesh_golem_plague(by, on);
-        let lvl = usize::from(self.carried_level(by, Ab::FLESH_GOLEM).max(1) - 1).min(2);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(by, Ab::FLESH_GOLEM))
+            .map_or(0, dotaoss_core::Rank::index)
+            .min(2);
         let d = &UNDYING_FLESH_GOLEM_V;
         if self.lv_int(by, &d.spawn_zombie_on_attack, lvl) > 0 {
             let z_dur = self.lv_ticks(by, &d.zombie_duration, lvl).max(30);

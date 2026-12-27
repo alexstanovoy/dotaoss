@@ -586,7 +586,9 @@ impl World {
                 else {
                     continue;
                 };
-                let lvl = usize::from(self.carried_level(caster, Ab::SPECTRAL_DAGGER).max(1) - 1);
+                let lvl =
+                    dotaoss_core::Rank::learned(self.carried_level(caster, Ab::SPECTRAL_DAGGER))
+                        .map_or(0, dotaoss_core::Rank::index);
                 let path_radius = self.lv_int(caster, &SPECTRE_SPECTRAL_DAGGER_V.path_radius, lvl);
                 let path_duration = self
                     .lv_ticks(caster, &SPECTRE_SPECTRAL_DAGGER_V.dagger_path_duration, lvl)
@@ -808,7 +810,8 @@ impl World {
 
     fn reflect_dispersion(&mut self, blow: &Landed) {
         let victim = blow.target;
-        let lvl = usize::from(self.carried_level(victim, Ab::DISPERSION).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(victim, Ab::DISPERSION))
+            .map_or(0, dotaoss_core::Rank::index);
         let min_radius = self.lv_int(victim, &SPECTRE_DISPERSION_V.min_radius, lvl);
         let max_radius = self.lv_int(victim, &SPECTRE_DISPERSION_V.max_radius, lvl);
         let inner = self.ability_reach(victim, Ab::DISPERSION, min_radius);

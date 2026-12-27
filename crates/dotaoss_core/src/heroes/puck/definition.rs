@@ -5,7 +5,8 @@ pub const ILLUSORY_ORB: AbilityDef = ability_from_data(
         &data::PUCK_ILLUSORY_ORB,
     )
     .with_aim(dotaoss_proto::Aim::Vector)
-    .with_behavior_flags(crate::Behavior::POINT);
+    .with_behavior_flags(crate::Behavior::POINT)
+    .with_recast(crate::Recast::SubAbility(AbilityId::ETHEREAL_JAUNT));
 pub const WANING_RIFT: AbilityDef = ability_from_data(
     AbilityId::WANING_RIFT,
     &data::PUCK_WANING_RIFT,

@@ -212,7 +212,7 @@ impl World {
         let arrival = dotaoss_sim::game::WaveArrival::DeathSeeker {
             target: aimed.target,
             level,
-            reflected: self.item_wave_c.reflecting,
+            reflected: self.is_reflecting_cast(),
         };
         self.spawn_ground_missile(
             caster,

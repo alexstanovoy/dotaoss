@@ -330,7 +330,7 @@ impl World {
             )
         } else {
             let aimed = self.unit_aimed(cast)?;
-            if self.item_wave_c.reflecting
+            if self.is_reflecting_cast()
                 && !self.resolve_unit_spell_target(caster, aimed.target, AbilityId::LAST_WORD, true)
             {
                 return WENT_OFF;
@@ -448,7 +448,8 @@ impl World {
             })
         });
         if let Some(src) = curse_source {
-            let lvl = usize::from(self.carried_level(src, AbilityId::ARCANE_CURSE).max(1) - 1);
+            let lvl = dotaoss_core::Rank::learned(self.carried_level(src, AbilityId::ARCANE_CURSE))
+                .map_or(0, dotaoss_core::Rank::index);
             let penalty = self.lv_ticks(src, &SILENCER_CURSE_OF_THE_SILENT_V.penalty_duration, lvl);
             if let Some(mods) = self.modifiers.get_mut(caster) {
                 for h in mods.iter_mut() {

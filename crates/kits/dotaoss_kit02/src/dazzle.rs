@@ -246,7 +246,7 @@ impl World {
             return;
         }
         let lvl = self.carried_level(atk, AbilityId::POISON_TOUCH);
-        let idx = usize::from(lvl.max(1) - 1);
+        let idx = dotaoss_core::Rank::learned(lvl).map_or(0, dotaoss_core::Rank::index);
         let base_slow_milli = self.lv(atk, &DAZZLE_POISON_TOUCH_V.slow, idx).0;
         let bonus_slow_milli = self.lv(atk, &DAZZLE_POISON_TOUCH_V.bonus_slow, idx).0;
         let mut refreshed = false;
@@ -691,7 +691,9 @@ impl World {
 
     fn nothl_rank(&self, soul: Entity) -> usize {
         let level = self.carried_level(soul, AbilityId::NOTHL_PROJECTION);
-        usize::from(level.max(1) - 1).min(2)
+        dotaoss_core::Rank::learned(level)
+            .map_or(0, dotaoss_core::Rank::index)
+            .min(2)
     }
 
     /// D (Aghanim's Shard) — Through the Realm (`dazzle_through_the_realm`): pulls Dazzle's body

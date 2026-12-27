@@ -159,7 +159,8 @@ impl World {
                 &shift.points_per_tick,
             )
         };
-        let level = usize::from(self.carried_level(unit, ability).max(1) - 1);
+        let level = dotaoss_core::Rank::learned(self.carried_level(unit, ability))
+            .map_or(0, dotaoss_core::Rank::index);
         let rate = self.lv_int(unit, rate, level).max(1);
         let entry = &mut self.morphling.shifted[at];
         entry.progress += u32::try_from(rate).unwrap_or(1);

@@ -312,7 +312,7 @@ impl World {
             speed,
             dotaoss_sim::game::TrackingPayload::GrapplingClaw {
                 level: level as u8,
-                reflected: self.item_wave_c.reflecting,
+                reflected: self.is_reflecting_cast(),
             },
         ))
     }

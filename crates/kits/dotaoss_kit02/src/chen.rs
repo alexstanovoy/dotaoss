@@ -757,7 +757,7 @@ impl World {
                 .health()
         };
         let attribution = self.main_hero_of(caster).unwrap_or(caster);
-        let reflected = self.item_wave_c.reflecting;
+        let reflected = self.is_reflecting_cast();
         if aimed.target != caster {
             let missile = self.spawn_tracking_projectile(
                 aimed.from,

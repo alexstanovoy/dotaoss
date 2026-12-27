@@ -44,7 +44,7 @@ impl World {
                     np,
                     uc.target,
                     Ab::SPROUT,
-                    self.item_wave_c.reflecting,
+                    self.is_reflecting_cast(),
                 ) {
                     return WENT_OFF;
                 }
@@ -286,7 +286,7 @@ impl World {
             Target::Unit(wid) => {
                 let ent = self.of_wire(wid)?;
                 if !self.is_valid_wrath_target(side, ent)
-                    || (!self.item_wave_c.reflecting && !self.shows(side, ent))
+                    || (!self.is_reflecting_cast() && !self.shows(side, ent))
                 {
                     return None;
                 }
@@ -295,7 +295,7 @@ impl World {
                     np,
                     ent,
                     Ab::WRATH_OF_NATURE,
-                    self.item_wave_c.reflecting,
+                    self.is_reflecting_cast(),
                 );
                 (pos, Some(ent), !lands)
             }

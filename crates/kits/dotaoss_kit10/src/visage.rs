@@ -41,7 +41,7 @@ impl World {
     pub fn cast_grave_chill(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
-        if self.item_wave_c.reflecting
+        if self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, uc.target, AbilityId::GRAVE_CHILL, true)
         {
             return WENT_OFF;
@@ -86,7 +86,7 @@ impl World {
     pub fn cast_soul_assumption(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
-        if self.item_wave_c.reflecting
+        if self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, uc.target, AbilityId::SOUL_ASSUMPTION, true)
         {
             return WENT_OFF;

@@ -101,7 +101,7 @@ impl World {
         if !self.alive(caster)
             || !self.alive(unit)
             || dotaoss_core::cast_unit_refusal(ability, unit == caster, allied, status).is_some()
-            || (!self.item_wave_c.reflecting && !self.can_see_of(caster, unit))
+            || (!self.is_reflecting_cast() && !self.can_see_of(caster, unit))
             || (allied && caster != unit && self.blocks_ally_targeting(unit))
             || !self.spell_reaches(ability, unit)
             || (!allied && self.blocks_instant_effect(unit, false))
@@ -141,7 +141,7 @@ impl World {
         let range =
             self.earth_spirit_cast_range(caster, ability, level, Target::Unit(wire_id(unit)))?;
         let reach = self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER;
-        (self.item_wave_c.reflecting || self.within_reach(caster, unit, rules::units(reach)))
+        (self.is_reflecting_cast() || self.within_reach(caster, unit, rules::units(reach)))
             .then_some(target)
     }
 
@@ -307,7 +307,7 @@ impl World {
                     self.earth_spirit_unit_in_reach(caster, AbilityId::BOULDER_SMASH, level, u)
                 })?;
                 if unit.shieldable()
-                    && self.item_wave_c.reflecting
+                    && self.is_reflecting_cast()
                     && !self.resolve_unit_spell_target(
                         caster,
                         unit.entity,
@@ -669,7 +669,7 @@ impl World {
         let unit =
             self.earth_spirit_unit_in_reach(caster, AbilityId::PETRIFY, level, self.of_wire(id)?)?;
         if unit.shieldable()
-            && self.item_wave_c.reflecting
+            && self.is_reflecting_cast()
             && !self.resolve_unit_spell_target(caster, unit.entity, AbilityId::PETRIFY, true)
         {
             return WENT_OFF;

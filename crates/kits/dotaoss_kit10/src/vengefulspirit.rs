@@ -108,7 +108,8 @@ impl World {
             return;
         }
         *blockable = false;
-        let level = usize::from(self.carried_level(proj.owner, Ab::MAGIC_MISSILE).max(1) - 1);
+        let level = dotaoss_core::Rank::learned(self.carried_level(proj.owner, Ab::MAGIC_MISSILE))
+            .map_or(0, dotaoss_core::Rank::index);
         let range = self.lv_int(proj.owner, &MAGIC_MISSILE_V.ability_cast_range, level);
         let range = self.reach_of(proj.owner, range);
         let percent = self.lv_int(proj.owner, &MAGIC_MISSILE_V.bounce_range_pct, level);
@@ -188,7 +189,8 @@ impl World {
         {
             return;
         }
-        let lvl = usize::from(self.carried_level(owner, Ab::WAVE_OF_TERROR).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(owner, Ab::WAVE_OF_TERROR))
+            .map_or(0, dotaoss_core::Rank::index);
         let steal_pct = self.lv_int(owner, &WAVE_OF_TERROR_V.steal_pct, lvl);
         if steal_pct <= 0 {
             return;

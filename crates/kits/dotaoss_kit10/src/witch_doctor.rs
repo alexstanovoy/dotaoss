@@ -119,7 +119,7 @@ impl World {
                 source_team: side,
                 primary: true,
                 level: (level + 1) as u8,
-                reflected: self.item_wave_c.reflecting,
+                reflected: self.is_reflecting_cast(),
             },
         };
         self.spawn_tracking_projectile(from, side, proj);
@@ -620,7 +620,9 @@ impl World {
         interval_third_ms: u16,
         ability: AbilityId,
     ) {
-        let lvl = usize::from(self.carried_level(caster, AbilityId::DEATH_WARD).max(1) - 1).min(2);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(caster, AbilityId::DEATH_WARD))
+            .map_or(0, dotaoss_core::Rank::index)
+            .min(2);
         let bounce = self
             .talented(caster, rules::DEATH_WARD_BOUNCE_RADIUS_VALUE, lvl)
             .trunc();

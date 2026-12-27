@@ -84,7 +84,8 @@ impl World {
         let Some(ow_caster) = self.allied_open_wounds_caster(attacker, target) else {
             return 0;
         };
-        let lvl = usize::from(self.carried_level(ow_caster, Ab::OPEN_WOUNDS).max(1) - 1);
+        let lvl = dotaoss_core::Rank::learned(self.carried_level(ow_caster, Ab::OPEN_WOUNDS))
+            .map_or(0, dotaoss_core::Rank::index);
         self.lv_int(
             ow_caster,
             &LIFE_STEALER_OPEN_WOUNDS_V.attack_speed_on_target,

@@ -85,7 +85,7 @@ impl World {
                 AbilityId::STORM_BOLT,
                 (level + 1) as u8,
                 side,
-                self.item_wave_c.reflecting,
+                self.is_reflecting_cast(),
             )
         {
             return WENT_OFF;
@@ -117,7 +117,7 @@ impl World {
                     scepter,
                     carrying_sven,
                     level: (level + 1) as u8,
-                    reflected: self.item_wave_c.reflecting,
+                    reflected: self.is_reflecting_cast(),
                 },
             },
         );

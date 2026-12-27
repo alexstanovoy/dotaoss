@@ -60,7 +60,8 @@ impl World {
             return;
         }
         let data = &d::KEZ_FALCON_RUSH_V;
-        let level = usize::from(self.carried_level(kez, Ab::FALCON_RUSH).max(1) - 1);
+        let level = dotaoss_core::Rank::learned(self.carried_level(kez, Ab::FALCON_RUSH))
+            .map_or(0, dotaoss_core::Rank::index);
         let units = |value: &Lv| dotaoss_core::rules::units(self.lv_int(kez, value, level));
         let hulls = [kez, target].map(|unit| self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound));
         let reach =
@@ -127,7 +128,8 @@ impl World {
             if echo.next_in > 0 {
                 return true;
             }
-            let level = usize::from(self.carried_level(echo.owner, Ab::ECHO_SLASH).max(1) - 1);
+            let level = dotaoss_core::Rank::learned(self.carried_level(echo.owner, Ab::ECHO_SLASH))
+                .map_or(0, dotaoss_core::Rank::index);
             let base_damage = self.lv_int(echo.owner, &d::KEZ_ECHO_SLASH_V.echo_base_damage, level);
             self.strike_echo_line(echo, base_damage);
             echo.strikes_left = echo.strikes_left.saturating_sub(1);
@@ -310,7 +312,8 @@ impl World {
 
     /// Raven's Veil briefly takes away part of a marked hero's vision.
     fn blind_with_ravens_veil(&mut self, owner: Entity, target: Entity) {
-        let level = usize::from(self.carried_level(owner, Ab::RAVENS_VEIL).max(1) - 1);
+        let level = dotaoss_core::Rank::learned(self.carried_level(owner, Ab::RAVENS_VEIL))
+            .map_or(0, dotaoss_core::Rank::index);
         let ticks = self.lv_ticks(owner, &d::KEZ_RAVENS_VEIL_V.blind_duration, level);
         let blind = kez_debuff(Ef::RAVENS_VEIL_BLIND, StatDelta::ZERO, ModFlags::NONE);
         self.lay_mod(target, blind, owner, Ab::RAVENS_VEIL, ticks);
@@ -392,7 +395,8 @@ impl World {
             && self.has_effect(kez, Ef::FALCON_RUSH)
             && self.discipline_holds(kez, Ab::FALCON_RUSH)
         {
-            let level = usize::from(self.carried_level(kez, Ab::FALCON_RUSH).max(1) - 1);
+            let level = dotaoss_core::Rank::learned(self.carried_level(kez, Ab::FALCON_RUSH))
+                .map_or(0, dotaoss_core::Rank::index);
             let echo_pct = self.lv_int(kez, &d::KEZ_FALCON_RUSH_V.base_echo_damage, level);
             let potency = blow
                 .item_potency
@@ -425,7 +429,8 @@ impl World {
     /// second anew.
     fn add_bleed(&mut self, kez: Entity, target: Entity, amount: Fixed) {
         let data = &d::KEZ_KAZURAI_KATANA_V;
-        let level = usize::from(self.carried_level(kez, Ab::KAZURAI_KATANA).max(1) - 1);
+        let level = dotaoss_core::Rank::learned(self.carried_level(kez, Ab::KAZURAI_KATANA))
+            .map_or(0, dotaoss_core::Rank::index);
         let pct_milli = self.lv(kez, &data.katana_bleed_attack_damage_pct, level).0;
         let lasts = self.lv_ticks(kez, &data.katana_bleed_duration, level);
         let seconds = i32::try_from(lasts / dotaoss_core::rules::TICKS_PER_SECOND).unwrap_or(0);
@@ -462,7 +467,8 @@ impl World {
     /// be marked.
     fn shodo_sai_strike(&mut self, kez: Entity, target: Entity, amount: Fixed) {
         let data = &d::KEZ_SHODO_SAI_V;
-        let level = usize::from(self.carried_level(kez, Ab::SHODO_SAI).max(1) - 1);
+        let level = dotaoss_core::Rank::learned(self.carried_level(kez, Ab::SHODO_SAI))
+            .map_or(0, dotaoss_core::Rank::index);
         if self.has_effect(target, Ef::SHODO_SAI_MARK) {
             self.remove_effect(
                 target,
@@ -564,7 +570,8 @@ impl World {
     /// crits harder.
     fn riposte(&mut self, kez: Entity, attacker: Entity) {
         let data = &d::KEZ_SHODO_SAI_V;
-        let level = usize::from(self.carried_level(kez, Ab::SHODO_SAI).max(1) - 1);
+        let level = dotaoss_core::Rank::learned(self.carried_level(kez, Ab::SHODO_SAI))
+            .map_or(0, dotaoss_core::Rank::index);
         let stun = self.lv_ticks(kez, &data.parry_stun_duration, level);
         self.lay_mod(attacker, ModifierKind::Stunned, kez, Ab::SHODO_SAI, stun);
         self.ensure_stats(attacker);

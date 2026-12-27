@@ -85,7 +85,8 @@ impl World {
             let Some(ow_caster) = self.allied_open_wounds_caster(attacker, blow.target) else {
                 continue;
             };
-            let lvl = usize::from(self.carried_level(ow_caster, Ab::OPEN_WOUNDS).max(1) - 1);
+            let lvl = dotaoss_core::Rank::learned(self.carried_level(ow_caster, Ab::OPEN_WOUNDS))
+                .map_or(0, dotaoss_core::Rank::index);
             let heal_pct = self.lv_int(ow_caster, &LIFE_STEALER_OPEN_WOUNDS_V.heal_percent, lvl);
             if heal_pct > 0 {
                 let heal_raw = blow.health_lost.scale_pct(heal_pct);
@@ -178,12 +179,7 @@ impl World {
             return None;
         }
         if is_enemy_hero
-            && !self.resolve_unit_spell_target(
-                caster,
-                host,
-                Ab::INFEST,
-                self.item_wave_c.reflecting,
-            )
+            && !self.resolve_unit_spell_target(caster, host, Ab::INFEST, self.is_reflecting_cast())
         {
             return WENT_OFF;
         }

@@ -335,7 +335,7 @@ impl World {
                 ally,
                 ward_refract,
                 ward_pct,
-                channeled: !self.item_wave_c.reflecting,
+                channeled: !self.is_reflecting_cast(),
                 break_distance,
                 dps,
                 period,

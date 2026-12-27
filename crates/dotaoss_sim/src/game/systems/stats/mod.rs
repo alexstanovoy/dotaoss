@@ -1682,10 +1682,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 .effect(EffectId::REFRACTION_DAMAGE)
                 .any(|h| matches!(h.kind, ModifierKind::Stacks { stacks, .. } if stacks > 0))
         {
-            let idx = self
-                .ranks
-                .slot(AbilityId::REFRACTION)
-                .map_or(0, |s| usize::from(s.level.max(1) - 1).min(3));
+            let idx = self.ranks.slot(AbilityId::REFRACTION).map_or(0, |s| {
+                dotaoss_core::Rank::learned(s.level)
+                    .map_or(0, dotaoss_core::Rank::index)
+                    .min(3)
+            });
             let has_shard = self.seat_upgrades().shard;
             self.now.damage += TEMPLAR_ASSASSIN_REFRACTION_V
                 .bonus_damage
@@ -1708,10 +1709,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
             );
         }
         if self.working.has(EffectId::BATTLE_TRANCE) {
-            let idx = self
-                .ranks
-                .slot(AbilityId::BATTLE_TRANCE)
-                .map_or(0, |s| usize::from(s.level.max(1) - 1).min(2));
+            let idx = self.ranks.slot(AbilityId::BATTLE_TRANCE).map_or(0, |s| {
+                dotaoss_core::Rank::learned(s.level)
+                    .map_or(0, dotaoss_core::Rank::index)
+                    .min(2)
+            });
             self.now.lifesteal_pct += TROLL_WARLORD_BATTLE_TRANCE_V.lifesteal.at(idx).int();
         }
     }
@@ -2577,10 +2579,9 @@ fn base_stat_block(
     modifiers: Option<&Modifiers>,
 ) -> (Stats, i32, i32) {
     let held = |of: fn(u32) -> ModifierKind| modifiers.map_or(0, |row| row.count_of(of));
-    let levels = cx
-        .level
-        .get(entity)
-        .map_or(0, |level| i32::from(level.0.max(1) - 1));
+    let levels = cx.level.get(entity).map_or(0, |level| {
+        dotaoss_core::Rank::learned(level.0).map_or(0, |rank| rank.index() as i32)
+    });
     let upgrades = cx.upgrades.get(entity).map_or(0, |upgrades| upgrades.0)
         + held(ModifierKind::neutral_upgrade);
     let steps = i32::try_from(upgrades).unwrap_or(i32::MAX);

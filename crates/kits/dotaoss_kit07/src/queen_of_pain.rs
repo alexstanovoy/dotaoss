@@ -51,7 +51,7 @@ impl World {
                 (Some(on), from, target_pos, side)
             };
 
-        let reflected = self.item_wave_c.reflecting;
+        let reflected = self.is_reflecting_cast();
         let cast_level = (level + 1) as u8;
         let make = |target: Entity, last_pos: Vec2, primary: bool| TrackingProjectile {
             owner: caster,
@@ -168,7 +168,9 @@ impl World {
             return;
         }
         // The Scepter that promised the scream at the cast must still be there to give it.
-        let strike = self.carried_level(caster, AbilityId::SHADOW_STRIKE).max(1) - 1;
+        let strike =
+            dotaoss_core::Rank::learned(self.carried_level(caster, AbilityId::SHADOW_STRIKE))
+                .map_or(0, |rank| rank.level() - 1);
         let screams = rules::SHADOW_STRIKE_GENERATE_SCREAM_VALUE;
         if self.talented(caster, screams, usize::from(strike)).trunc() <= 0 {
             return;
