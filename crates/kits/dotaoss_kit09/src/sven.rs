@@ -64,12 +64,15 @@ impl World {
             return None;
         }
         let range = dotaoss_core::storm_bolt_range(scepter);
+        let reach_row = dotaoss_core::cast_plan::Reach::Units {
+            base: range,
+            takes_bonus: true,
+            buffer: rules::CAST_RANGE_MOTION_BUFFER,
+        };
         if !self.unrestricted_cast_target()
-            && !self.within_reach(
-                caster,
-                on,
-                rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
-            )
+            && self
+                .spell_cast_reach(caster, reach_row, self.hulls(caster, on))
+                .is_some_and(|reach| !from.within(to, reach.finishes))
         {
             return None;
         }

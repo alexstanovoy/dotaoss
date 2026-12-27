@@ -7,7 +7,82 @@
 //! swing an attack modifier rides. A plan names one of them and the world settles the cast there,
 //! once.
 
+use dotaoss_proto::{Fixed, Vec2};
+
 use crate::{AbilityDef, Behavior, ability_data};
+
+/// Where a cast begins and up to where it finishes, measured from the caster's centre to the
+/// target's centre.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CastReach {
+    pub begins: Fixed,
+    pub finishes: Fixed,
+}
+
+/// How far a cast reaches before bonus cast range and target hull are added.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// Reaches anywhere on the map.
+    Global,
+    /// Finite range in world units with cast-range bonus flag and motion buffer.
+    Units {
+        base: i32,
+        takes_bonus: bool,
+        buffer: i32,
+    },
+}
+
+/// Shared cast-reach formula for world admission, view projection, converter, and bots.
+///
+/// Returns `None` for [`Reach::Global`].
+#[must_use]
+pub fn cast_reach(row: Reach, bonus: i32, target_hull: Fixed) -> Option<CastReach> {
+    let Reach::Units {
+        base,
+        takes_bonus,
+        buffer,
+    } = row
+    else {
+        return None;
+    };
+    let effective = if takes_bonus {
+        base.saturating_add(bonus)
+    } else {
+        base
+    };
+    let begins = Fixed::from_int(effective) + target_hull;
+    Some(CastReach {
+        begins,
+        finishes: begins + Fixed::from_int(buffer),
+    })
+}
+
+/// Extra reach granted against a target running away, in whole world units.
+/// Zero at or below 133 units/s; otherwise `(3/4 * speed - 100)` clamped to `24..=150`.
+#[must_use]
+pub const fn runner_lead(speed: i32) -> i32 {
+    use dotaoss_data::measured::{
+        RUNNER_LEAD_CAP, RUNNER_LEAD_DEN, RUNNER_LEAD_FLOOR, RUNNER_LEAD_MIN_SPEED,
+        RUNNER_LEAD_NUM, RUNNER_LEAD_OFFSET, RUNNER_LEAD_ZERO,
+    };
+    if speed <= RUNNER_LEAD_MIN_SPEED {
+        return RUNNER_LEAD_ZERO;
+    }
+    let lead = speed * RUNNER_LEAD_NUM / RUNNER_LEAD_DEN - RUNNER_LEAD_OFFSET;
+    if lead < RUNNER_LEAD_FLOOR {
+        RUNNER_LEAD_FLOOR
+    } else if lead > RUNNER_LEAD_CAP {
+        RUNNER_LEAD_CAP
+    } else {
+        lead
+    }
+}
+
+/// Whether `step` moves away from the caster along the `from_caster` displacement vector.
+#[must_use]
+pub fn away(step: Vec2, from_caster: Vec2) -> bool {
+    (step.x * from_caster.x + step.y * from_caster.y) > Fixed::ZERO
+}
 
 /// What a cast is to the rules that watch casts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,5 +238,55 @@ mod tests {
                 "{key} {row:?}"
             );
         }
+    }
+
+    #[test]
+    fn cast_reach_handles_global_bonus_and_motion_buffer() {
+        let hull = Fixed::from_int(24);
+        assert!(cast_reach(Reach::Global, 225, hull).is_none());
+
+        let with_bonus = cast_reach(
+            Reach::Units {
+                base: 525,
+                takes_bonus: true,
+                buffer: 250,
+            },
+            225,
+            hull,
+        )
+        .expect("finite cast reach");
+        assert_eq!(with_bonus.begins, Fixed::from_int(774));
+        assert_eq!(with_bonus.finishes, Fixed::from_int(1024));
+
+        let fixed_range = cast_reach(
+            Reach::Units {
+                base: 600,
+                takes_bonus: false,
+                buffer: 250,
+            },
+            225,
+            hull,
+        )
+        .expect("fixed cast reach");
+        assert_eq!(fixed_range.begins, Fixed::from_int(624));
+        assert_eq!(fixed_range.finishes, Fixed::from_int(874));
+    }
+
+    #[test]
+    fn runner_lead_and_away_match_measured_chase_reach_law() {
+        assert_eq!(runner_lead(0), 0);
+        assert_eq!(runner_lead(100), 0);
+        assert_eq!(runner_lead(133), 0);
+        assert_eq!(runner_lead(134), 24);
+        assert_eq!(runner_lead(165), 24);
+        assert_eq!(runner_lead(200), 50);
+        assert_eq!(runner_lead(300), 125);
+        assert_eq!(runner_lead(334), 150);
+        assert_eq!(runner_lead(550), 150);
+
+        assert!(away(Vec2::from_ints(10, 0), Vec2::from_ints(100, 0)));
+        assert!(!away(Vec2::from_ints(-10, 0), Vec2::from_ints(100, 0)));
+        assert!(!away(Vec2::from_ints(0, 10), Vec2::from_ints(100, 0)));
+        assert!(!away(Vec2::ZERO, Vec2::from_ints(100, 0)));
     }
 }

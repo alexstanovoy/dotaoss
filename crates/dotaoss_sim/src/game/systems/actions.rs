@@ -503,13 +503,63 @@ impl World {
         (level > 0).then(|| usize::from(level - 1))
     }
 
+    /// Computes [`dotaoss_core::CastReach`] for `caster` through the shared
+    /// [`dotaoss_core::cast_reach`] function while preserving cast-range reductions.
+    pub fn spell_cast_reach(
+        &self,
+        caster: Entity,
+        row: dotaoss_core::cast_plan::Reach,
+        target_hull: Fixed,
+    ) -> Option<dotaoss_core::CastReach> {
+        let bonus = self
+            .stats
+            .get(caster)
+            .map_or(0, |stats| stats.cast_range_bonus);
+        match row {
+            dotaoss_core::cast_plan::Reach::Global => {
+                dotaoss_core::cast_reach(row, bonus, target_hull)
+            }
+            dotaoss_core::cast_plan::Reach::Units {
+                base,
+                takes_bonus,
+                buffer,
+            } => {
+                if !takes_bonus {
+                    return dotaoss_core::cast_reach(row, 0, target_hull);
+                }
+                let effective = self.reach_of(caster, base);
+                if base > 0 && effective == base.saturating_add(bonus) {
+                    dotaoss_core::cast_reach(row, bonus, target_hull)
+                } else {
+                    dotaoss_core::cast_reach(
+                        dotaoss_core::cast_plan::Reach::Units {
+                            base: effective,
+                            takes_bonus: false,
+                            buffer,
+                        },
+                        0,
+                        target_hull,
+                    )
+                }
+            }
+        }
+    }
+
     /// How far a pending cast reaches: its range and, at a unit, the hulls it is measured past
     /// ([`World::cast_hulls`]), so that what is in reach is cast at from where the caster stands.
     /// Zero for casts that never walk.
     pub fn cast_reach(&self, entity: Entity, pending: PendingCast) -> i32 {
         let range = self.pending_cast_range(entity, pending);
         match self.unit_aimed_at(pending.target()) {
-            Some(on) if range > 0 => range + self.cast_hulls(entity, pending, on).to_int(),
+            Some(on) if range > 0 => {
+                let row = dotaoss_core::cast_plan::Reach::Units {
+                    base: range,
+                    takes_bonus: false,
+                    buffer: rules::CAST_RANGE_MOTION_BUFFER,
+                };
+                dotaoss_core::cast_reach(row, 0, self.cast_hulls(entity, pending, on))
+                    .map_or(range, |reach| reach.begins.to_int())
+            }
             _ => range,
         }
     }
@@ -3559,5 +3609,65 @@ fn cast_state(what: PendingCast, phase: ActionPhase) -> ActionState {
             slot,
             phase,
         },
+    }
+}
+
+#[cfg(test)]
+mod view_seam_tests {
+    use dotaoss_core::cast_plan::Reach;
+    use dotaoss_proto::{Fixed, HeroId, SlotId, Team, Vec2};
+
+    use crate::game::{Stats, World};
+
+    #[test]
+    fn spell_cast_reach_uses_shared_core_formula_and_bonus_range() {
+        let mut world = World::new(&crate::game::systems::kit_calls::STUB_KITS);
+        let caster = world.spawn_hero(
+            Team::Radiant,
+            Vec2::from_ints(1000, 1000),
+            SlotId::of::<0>(),
+            HeroId::SVEN,
+        );
+        world.stats.insert(
+            caster,
+            Stats {
+                cast_range_bonus: 225,
+                ..crate::game::systems::stats::empty_for_test()
+            },
+        );
+        let hull = Fixed::from_int(24);
+        assert!(
+            world
+                .spell_cast_reach(caster, Reach::Global, hull)
+                .is_none()
+        );
+
+        let bolt = world
+            .spell_cast_reach(
+                caster,
+                Reach::Units {
+                    base: 600,
+                    takes_bonus: true,
+                    buffer: 250,
+                },
+                hull,
+            )
+            .expect("finite cast reach");
+        assert_eq!(bolt.begins, Fixed::from_int(849));
+        assert_eq!(bolt.finishes, Fixed::from_int(1099));
+
+        let unbonused = world
+            .spell_cast_reach(
+                caster,
+                Reach::Units {
+                    base: 600,
+                    takes_bonus: false,
+                    buffer: 250,
+                },
+                hull,
+            )
+            .expect("unbonused cast reach");
+        assert_eq!(unbonused.begins, Fixed::from_int(624));
+        assert_eq!(unbonused.finishes, Fixed::from_int(874));
     }
 }

@@ -131,6 +131,56 @@ measured! {
     pub DEFAULT_HERO_ATTR_GAIN: (Dec, Dec, Dec) = (Dec::of("2.0"), Dec::of("2.8"), Dec::of("1.8")),
     live = "crates/dotaoss_scenarios/tests/combat/modifiers_and_stats.rs",
 }
+
+measured! {
+    /// Moving-target cast-reach lead law measured on build 7029: zero lead at or below
+    /// `min_speed`, otherwise `(speed * num / den - offset)` clamped to `floor..=cap`.
+    pub RUNNER_LEAD_ZERO: i32 = 0,
+    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+}
+
+measured! {
+    /// Speed threshold (units/s) at or below which a running target receives no cast-reach lead.
+    pub RUNNER_LEAD_MIN_SPEED: i32 = 133,
+    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+}
+
+measured! {
+    /// Numerator of the `3/4` runner-lead slope measured on build 7029.
+    pub RUNNER_LEAD_NUM: i32 = 3,
+    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+}
+
+measured! {
+    /// Denominator of the `3/4` runner-lead slope measured on build 7029.
+    pub RUNNER_LEAD_DEN: i32 = 4,
+    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+}
+
+measured! {
+    /// Constant intercept subtracted in `(speed * 3 / 4 - 100)` for runner lead on build 7029.
+    pub RUNNER_LEAD_OFFSET: i32 = 100,
+    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+}
+
+measured! {
+    /// Minimum non-zero runner lead (units) above the speed threshold on build 7029.
+    pub RUNNER_LEAD_FLOOR: i32 = 24,
+    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+}
+
+measured! {
+    /// Maximum runner lead (units) on build 7029.
+    pub RUNNER_LEAD_CAP: i32 = 150,
+    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+}
+
+measured! {
+    /// Primary ability-bar button slots (`Q/W/E/D/F/R`) on the hero HUD panel.
+    pub ABILITY_BAR_PRIMARY_SLOTS: usize = 6,
+    live = "crates/dotaoss_scenarios/tests/heroes/techies/dotaoss_only.rs::techies_shard_ability_bar_order_and_focused_detonate_swap",
+}
+
 measured! {
     /// Measured peak height of Scepter Enchant Totem leap (`607.5` units, build 7029).
     pub ENCHANT_TOTEM_FLIGHT_PEAK: Fixed = fixed(Dec::of("607.5")),

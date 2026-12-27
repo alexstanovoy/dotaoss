@@ -3876,6 +3876,11 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
     }
 }
 
+#[cfg(test)]
+pub(crate) const fn empty_for_test() -> Stats {
+    BASE_STATS
+}
+
 const BASE_STATS: Stats = Stats {
     attributes: Attributes::all(0),
     primary: None,
