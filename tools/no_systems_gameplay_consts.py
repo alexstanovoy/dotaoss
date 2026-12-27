@@ -99,7 +99,7 @@ VALUE_CTOR_RE = re.compile(
     r"\b(?:(?:dotaoss_data|dotaoss_core)::)?Dec\s*\(|\b(?:(?:dotaoss_data|dotaoss_core)::)?Lv::new\s*\("
 )
 LEGACY_MILLI_RE = re.compile(r"\bfrom_legacy_milli\b")
-DEC_ALIAS_RE = re.compile(r"\buse\b[^;]*\bDec\s+as\s+[A-Za-z_][A-Za-z0-9_]*")
+DEC_ALIAS_RE = re.compile(r"\buse\b[^;]*\b(?:Dec|Lv)\s+as\s+[A-Za-z_][A-Za-z0-9_]*")
 # Only pure array/level indexing and trivial `.max(0|1)` floor guards on VPK sources are benign;
 # mixed arithmetic (`FOO_V.x + 150`) and arbitrary clamps (`FOO_V.x.min(1200)`) are flagged!
 BENIGN_DATA_INDEX_RE = re.compile(
@@ -487,6 +487,15 @@ LEGACY_NUMERIC_CONST_FNS: frozenset[tuple[str, str]] = frozenset(
     }
 )
 
+# Pure mathematical/structural/hash const fn helpers (never game balance numbers).
+VERIFIED_INTERNAL_CONST_FNS: dict[tuple[str, str], str] = {
+    ("crates/dotaoss_world/src/lib.rs", "hex_nibble"): "ASCII hex digit decoder for build-time SIM_ID",
+}
+
+ALLOWED_CONST_FNS: frozenset[tuple[str, str]] = (
+    frozenset(VERIFIED_INTERNAL_CONST_FNS.keys()) | LEGACY_NUMERIC_CONST_FNS
+)
+
 # Exact per-file counts of pre-existing inline `Radius::*(N)`, `r::units(N)` / `rules::units(N)`,
 # `ticks_of_ms(N)`, `Fixed::from_int(N)`, and `GameSpan::from_millis(N)` literals in `systems/`
 # (strict monotonic-shrink ratchet).
@@ -780,7 +789,7 @@ def canonical_baseline_lines(
 def check(
     root: Path = ROOT,
     allowlist: frozenset[tuple[str, str]] = ALLOWED_CONSTS,
-    const_fn_allowlist: frozenset[tuple[str, str]] = LEGACY_NUMERIC_CONST_FNS,
+    const_fn_allowlist: frozenset[tuple[str, str]] = ALLOWED_CONST_FNS,
     inline_caps: dict[str, int] = LEGACY_INLINE_LITERAL_CAPS,
     extra_baseline_path: Path | None = None,
     *,

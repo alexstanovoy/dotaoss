@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
 import unittest
@@ -22,9 +23,21 @@ def _git_commit_all(root: Path, msg: str) -> None:
     subprocess.run(["git", "-C", str(root), "commit", "-q", "-m", msg], check=True)
 
 
+def _detected_dota_dir() -> Path | None:
+    env_dir = os.environ.get("DOTA_DIR") or os.environ.get("DOTAOSS_DOTA_PATH")
+    if not env_dir:
+        return None
+    cand = Path(env_dir)
+    try:
+        cem.locate_libserver(cand)
+        return cand
+    except FileNotFoundError:
+        return None
+
+
 class CheckEffectModifiersTest(unittest.TestCase):
     def test_repo_passes_offline_check(self) -> None:
-        errors, stats = cem.check()
+        errors, stats = cem.check(dota_dir=_detected_dota_dir())
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
         self.assertGreater(stats["verified"], 900)
         self.assertLessEqual(stats["non_libserver"], 101)

@@ -198,7 +198,7 @@ def assert_test_names_preserved(
 
 def discover_heroes(crates_dir: Path) -> set[str]:
     return {
-        p.parent.name for p in crates_dir.glob("dotaoss_core/src/heroes/*/data.rs")
+        p.parent.name for p in crates_dir.glob("dotaoss_data/src/heroes/*/data.rs")
     }
 
 
@@ -216,7 +216,7 @@ def partition_heroes(
 
     heroes = discover_heroes(crates_dir)
     if not heroes:
-        raise SystemExit(f"recut: no heroes discovered under {crates_dir}/dotaoss_core/src/heroes")
+        raise SystemExit(f"recut: no heroes discovered under {crates_dir}/dotaoss_data/src/heroes")
 
     system_owners: set[str] = set()
     for path in sorted(systems_dir.glob("*.rs")):

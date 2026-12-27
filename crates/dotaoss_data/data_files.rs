@@ -11,7 +11,10 @@ use sha2::{Digest, Sha256};
 pub struct DataFiles {
     pub data_id: [u8; 32],
     pub files: BTreeSet<String>,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "shared between build.rs and core rules_source test"
+    )]
     pub dirs: BTreeSet<String>,
 }
 

@@ -261,6 +261,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
         for crate in (
             "dotaoss_proto",
             "dotaoss_wire",
+            "dotaoss_data",
             "dotaoss_core",
             "dotaoss_derive",
             "dotaoss_replay",
@@ -276,6 +277,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
             '[workspace]\nresolver = "3"\nmembers = [\n'
             '    "crates/dotaoss_proto",\n'
             '    "crates/dotaoss_wire",\n'
+            '    "crates/dotaoss_data",\n'
             '    "crates/dotaoss_core",\n'
             '    "crates/dotaoss_derive",\n'
             '    "crates/dotaoss_replay",\n'

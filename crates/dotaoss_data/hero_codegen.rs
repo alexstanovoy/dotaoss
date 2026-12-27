@@ -143,13 +143,13 @@ pub mod rows {
                 .collect::<Result<Vec<_>, _>>()?;
             let beside = &self.beside;
             syn::parse2(quote! {
-                #[allow(unused_imports)]
+                #[allow(unused_imports, reason = "generated hero module imports vary by hero")]
                 use crate::{
                     AbilityData, AbilityValue, Behavior, Bonus, BonusRef, DamageTypeTooltip, Dec,
                     Dispel, DisplayType, HeroData, HeroRole, LevelKey, Lv, Ms, PerSecond,
                     TargetFlags, TargetTeam, UnitTargets,
                 };
-                #[allow(unused_imports)]
+                #[allow(unused_imports, reason = "generated hero module imports vary by hero")]
                 use dotaoss_proto::{Attribute, DamageKind};
                 #hero
                 #(#abilities)*

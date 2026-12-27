@@ -15,9 +15,9 @@ pub mod hero_codegen;
 pub struct DataIdentity {
     pub data_id: [u8; 32],
     pub files: BTreeSet<String>,
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "shared between build.rs and data_identity test")]
     pub dirs: BTreeSet<String>,
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "shared between build.rs and data_identity test")]
     pub generated: BTreeMap<String, String>,
 }
 

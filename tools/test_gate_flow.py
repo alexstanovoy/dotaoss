@@ -172,7 +172,7 @@ class GateFlow(unittest.TestCase):
 
     def test_a_standard_gate_runs_every_static_check_and_the_affected_groups(self):
         self.assertEqual(self.passes(), sorted([*STATIC.values(), BUILT, "test_groups.py run core", "test_groups.py pending core"]))
-        self.assertIn("GATE-OK standard (23 steps ran, 0 had passed", self.told)
+        self.assertIn("GATE-OK standard (24 steps ran, 0 had passed", self.told)
 
     def test_every_static_check_runs_whatever_is_selected(self):
         for selection in (("standard", "--all"), ("extended", "--all"), ("full",), ("standard", "--base", "work")):
@@ -294,9 +294,9 @@ class GateFlow(unittest.TestCase):
     def test_nothing_that_passed_runs_again_with_the_same_tree(self):
         self.passes()
         self.assertEqual(self.passes(), [])
-        self.assertIn("GATE-OK standard (0 steps ran, 23 had passed", self.told)
-        self.assertEqual(len(self.passes("--again")), 23)
-        self.assertEqual(len(self.passes("--no-cache")), 23)
+        self.assertIn("GATE-OK standard (0 steps ran, 24 had passed", self.told)
+        self.assertEqual(len(self.passes("--again")), 24)
+        self.assertEqual(len(self.passes("--no-cache")), 24)
 
     def test_a_run_after_a_failure_goes_on_where_it_stopped(self):
         # `deny` still runs when the gate fails, and is stopped. Which other static checks have ended by then depends on the load.
@@ -307,7 +307,7 @@ class GateFlow(unittest.TestCase):
         reused = set(re.findall(r"^  passed  (\S+):", self.told, re.MULTILINE))
         self.assertLessEqual(passed, reused)
         self.assertLessEqual({"cargo deny check", "test_groups.py pending core"}, set(calls))
-        self.assertEqual(len(calls) + len(reused), 23)
+        self.assertEqual(len(calls) + len(reused), 24)
 
     def test_extended_and_full_run_only_what_no_earlier_tier_did(self):
         standard = self.passes(**WHOLE)
@@ -361,7 +361,7 @@ class GateFlow(unittest.TestCase):
     def test_any_change_of_the_tree_checks_it_anew_and_going_back_does_not(self):
         self.passes()
         self.write("tools/import_items/src/main.rs", "fn main() {}\n")
-        self.assertEqual(len(self.passes()), 23)
+        self.assertEqual(len(self.passes()), 24)
         (self.repo / "tools/import_items/src/main.rs").unlink()
         self.assertEqual(self.passes(), [])
         self.commit()
@@ -374,9 +374,9 @@ class GateFlow(unittest.TestCase):
         kept = {path: path.read_bytes() for path in (near / ".git").rglob("*") if path.is_file()}
         self.assertEqual(self.passes("--all"), [])
         (near / "src/lib.rs").write_text("fn near() { changed() }\n")
-        self.assertEqual(len(self.passes("--all")), 23)
+        self.assertEqual(len(self.passes("--all")), 24)
         (near / "src/more.rs").write_text("fn more() {}\n")
-        self.assertEqual(len(self.passes("--all")), 23, "a file it does not track yet counts, too")
+        self.assertEqual(len(self.passes("--all")), 24, "a file it does not track yet counts, too")
         (near / "src/more.rs").unlink()
         (near / "src/lib.rs").write_text("fn near() {}\n")
         self.assertEqual(self.passes("--all"), [])
@@ -391,16 +391,16 @@ class GateFlow(unittest.TestCase):
         self.passes()
         self.assertEqual(self.passes(), [])
         self.write("../far/src/lib.rs", "fn far() {}\n")
-        self.assertEqual(len(self.passes()), 23)
+        self.assertEqual(len(self.passes()), 24)
         self.neighbour("absent")
-        self.assertEqual(len(self.passes()), 23, "a crate that was not there is there now")
+        self.assertEqual(len(self.passes()), 24, "a crate that was not there is there now")
 
     def test_a_source_file_that_a_target_takes_from_outside_counts(self):
         self.neighbour("shared", repository=False)
         self.write("crates/sample/Cargo.toml", '[[bin]]\nname = "sample"\npath = "../../../shared/src/lib.rs"\n')
         self.passes()
         self.write("../shared/src/lib.rs", "fn shared() {}\n")
-        self.assertEqual(len(self.passes()), 23)
+        self.assertEqual(len(self.passes()), 24)
 
     def test_a_neighbour_that_changes_while_it_is_built_on_does_not_pass(self):
         self.neighbour()
@@ -424,7 +424,7 @@ class GateFlow(unittest.TestCase):
         self.passes()
         edited.write_text("fn extra() { 2 }\n")
         os.utime(edited, (10**9, 10**9))
-        self.assertEqual(len(self.passes()), 23)
+        self.assertEqual(len(self.passes()), 24)
 
     def test_a_tree_that_changes_while_it_is_checked_does_not_pass(self):
         self.refused(1, "the tree changed while it ran", FLOW_CHANGES="test_groups.py run")
@@ -449,7 +449,7 @@ class GateFlow(unittest.TestCase):
         self.assertEqual(self.trace.read_text(), "")
         self.assertIn("  would   pins", done.stdout.replace("workshop-pin-prefix", "pins"))
         self.assertNotIn("GATE-OK", done.stdout)
-        self.assertEqual(len(self.passes()), 23)
+        self.assertEqual(len(self.passes()), 24)
 
     # --- what is refused
 

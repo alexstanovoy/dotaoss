@@ -404,8 +404,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    env_dir = os.environ.get("DOTA_DIR")
-    dota_dir = args.dota_dir or (Path(env_dir) if env_dir else None)
+    env_dir = os.environ.get("DOTA_DIR") or os.environ.get("DOTAOSS_DOTA_PATH")
+    dota_dir = args.dota_dir
+    if dota_dir is None and env_dir:
+        cand = Path(env_dir)
+        try:
+            locate_libserver(cand)
+            dota_dir = cand
+        except FileNotFoundError:
+            dota_dir = None
 
     if args.bootstrap_baseline:
         if dota_dir is None:

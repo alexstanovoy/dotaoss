@@ -2283,10 +2283,14 @@ fn within_base_tables(
         return Ok(());
     }
     let mut added = Vec::new();
+    let base_item_values = base.get("item_values").expect("base item_values section");
     for section in SECTIONS {
         let cur = current.get(section).expect("section");
         let b = base.get(section).expect("base section");
         for item in cur.difference(b) {
+            if section == "item_values_key_only" && base_item_values.contains(item) {
+                continue;
+            }
             added.push(format!("[{section}] {item}"));
         }
     }

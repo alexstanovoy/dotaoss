@@ -30,7 +30,7 @@ ROOT = TOOLS.parent
 # strict monotonic-shrink ratchet (NEVER add new entries or increase any cap).
 LEGACY_ALLOW_WITHOUT_REASON_CAPS: dict[str, int] = {
     "crates/dotaoss_bot_sdk/src/test_support.rs": 1,
-    "crates/dotaoss_core/hero_codegen.rs": 2,
+    "crates/dotaoss_core/hero_codegen.rs": 1,
     "crates/dotaoss_core/src/ability.rs": 1,
     "crates/dotaoss_core/src/ability_neutral.rs": 1,
     "crates/dotaoss_core/src/modifier.rs": 4,

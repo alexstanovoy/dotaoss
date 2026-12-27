@@ -3,7 +3,7 @@
 //!
 //! Evaluated purely at compile time into a single `usize` length sum (zero bytes emitted in `.rodata`).
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "build.rs source-watch shim for dotaoss_data")]
 const DATA_WATCH_BYTES: usize = include_bytes!("../../dotaoss_data/build.rs").len()
     + include_bytes!("../../dotaoss_data/data/unit_facing.tsv").len()
     + include_bytes!("../../dotaoss_data/data_files.rs").len()

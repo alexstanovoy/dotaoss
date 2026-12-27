@@ -851,7 +851,7 @@ impl AbilityValue {
     }
 
     /// The same value, read at the level of the orb `key` names.
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "helper for orb-keyed AbilityValue declarations")]
     pub(crate) const fn keyed(self, key: LevelKey) -> Self {
         Self {
             level_key: key,
