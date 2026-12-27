@@ -2,8 +2,9 @@
 
 use crate::{
     AbilityDraftSnapshot, AbilityId, AbilitySlot, Cheat, DraftChoice, EntityId, EventKind, Fixed,
-    GameSpan, Heard, HeroId, ItemId, ItemSlot, Line, MapId, MatchRules, Order, PlayerId, QueueMode,
-    SayRefusal, SeatKey, SeatOrder, SeatSlot, SlotId, Team, Tick, Ticks, Vec2, WorldView,
+    GameSpan, Heard, HeroId, ItemId, ItemSlot, LaneId, Line, MapId, MatchRules, Order, PlayerId,
+    QueueMode, SayRefusal, SeatKey, SeatOrder, SeatSlot, SlotId, Team, Tick, Ticks, Vec2,
+    WorldView,
 };
 use serde::{Deserialize, Serialize};
 
@@ -143,92 +144,68 @@ pub enum PickPhase {
     AbilityDraft(Box<AbilityDraftSnapshot>),
 }
 
-/// What the shop asks for one item.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct ShopEntry {
-    pub id: ItemId,
-    /// What it costs whole, in gold.
-    pub cost: i32,
-    /// What it is built from. Empty for one bought whole.
-    #[serde(
-        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SHOP_COMPONENTS }>"
-    )]
-    pub components: Vec<ItemId>,
-    /// Other sets of parts it is built from as well. Empty for one with a
-    /// single recipe.
-    #[serde(
-        deserialize_with = "crate::bounded::seq_of_seq::<_, _, { crate::limits::MAX_SHOP_RECIPES }, { crate::limits::MAX_SHOP_COMPONENTS }>"
-    )]
-    pub alternatives: Vec<Vec<ItemId>>,
-    /// Sold only at a secret shop unless the match uses universal shops.
-    pub secret_shop: bool,
+/// Which map tree/terrain edition this match or recording uses.
+///
+/// The map's static trees, terrain grid, opaque cells, fountains, secret shops, and shop tables
+/// are served locally from `dotaoss_data` keyed by `(map, map_edition)`.
+///
+/// Each variant is permanently bound to its map geometry edition and never moves to a future map
+/// layout: a future map change appends a new variant rather than reinterpreting an existing one.
+#[derive(
+    Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
+pub enum MapEdition {
+    /// Dota 7.42a map layout for builds 7023..=7029 (`CDemoFileHeader::build_num == 10_996`).
+    #[default]
+    From7023,
+    /// Earlier Dota 7.42a map layout for builds up to 6999 (`CDemoFileHeader::build_num == 10_982`).
+    Until6999,
 }
 
-/// A neutral secret shop: its shopkeeper and convex counter-clockwise trigger footprint.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct ShopZoneView {
-    pub pos: Vec2,
-    #[serde(
-        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SHOP_ZONE_CORNERS }>"
-    )]
-    pub corners: Vec<Vec2>,
+impl MapEdition {
+    /// Replay header build number (`CDemoFileHeader::build_num`) for builds up to 6999.
+    pub const BUILD_UNTIL_6999: i32 = 10_982;
+    /// Replay header build number (`CDemoFileHeader::build_num`) for builds 7023..=7029.
+    pub const BUILD_FROM_7023: i32 = 10_996;
+
+    /// Resolves a replay header build number to its known map edition.
+    #[must_use]
+    pub const fn from_replay_build(header_build: i32) -> Option<Self> {
+        match header_build {
+            Self::BUILD_UNTIL_6999 => Some(Self::Until6999),
+            Self::BUILD_FROM_7023 => Some(Self::From7023),
+            _ => None,
+        }
+    }
 }
 
 /// The public description of a match.
 ///
 /// Sent when the match begins and to anyone joining later.
-///
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct MatchInfo {
     /// Identifies this match in logs and replay files.
     pub match_id: u64,
     /// Which map is being played.
     pub map: MapId,
+    /// Which static map edition (trees/terrain/blockers) is used.
+    pub map_edition: MapEdition,
     /// Simulation ticks per second.
     pub tick_rate: u16,
-    /// Every tree the map starts with.
-    /// [`WorldView::felled_trees`](crate::WorldView::felled_trees) indexes
-    /// into this.
-    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_STATIC_TREES }>")]
-    pub trees: Vec<Vec2>,
-    /// Cells per terrain axis.
-    pub terrain_cells: u32,
-    /// Run-length encoded terrain cells, row-major from the south-west
-    /// corner, one byte each: bit 7 walkable ground, bit 6 river water, the
-    /// low bits the elevation tier.
-    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_TERRAIN_RUNS }>")]
-    pub terrain_rle: Vec<(u16, u8)>,
-    /// `(x, y)` cells of the terrain grid that block sight lines regardless of
-    /// elevation: the map's own fog blocker walls. Trees block by elevation
-    /// and come and go, so they are not here: a client lays them from
-    /// [`MatchInfo::trees`] and the view's felled and planted trees.
-    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_OPAQUE_CELLS }>")]
-    pub opaque_cells: Vec<(u16, u16)>,
     /// How the server advances ticks.
     pub mode: TickMode,
     /// Every seat and its hero, sorted by [`SlotId`].
     #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SEATS }>")]
     pub picks: Vec<Pick>,
-    /// Everything the shop sells, in item id order. Derived: the build's
-    /// rules state the same shop (`dotaoss_core::sold_items`, and the wire
-    /// fingerprint pins the two equal), which a client that has them reads
-    /// instead; this is the statement for a client that has not.
-    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SHOP_ENTRIES }>")]
-    pub shop: Vec<ShopEntry>,
-    /// Fountain of each team, Radiant then Dire.
-    pub fountains: [Vec2; 2],
     /// Whether the match honours cheat orders, as its host set it: a client
     /// and a replay tell a cheat match by it, as Dota marks one.
     pub cheats: bool,
     /// How many item ids (from `0`) the match plays with. No id at or past
     /// this count is sold, held or told in the match.
     pub catalogue: u16,
-    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SECRET_SHOPS }>")]
-    pub secret_shops: Vec<ShopZoneView>,
     /// Whether neutral item crafting and Madstone are enabled in this match.
     pub neutral_items: bool,
-    /// Authoritative match rules layered on top of the map geometry. Last on the wire:
-    /// append new fields after it to keep the wire order.
+    /// Authoritative match rules layered on top of the map geometry.
     pub rules: MatchRules,
 }
 
@@ -521,6 +498,8 @@ pub struct OutgoingOrder {
     /// The tick of the snapshot it was decided on, from which the server
     /// measures the order delay.
     pub seen: Tick,
+    /// Ability-bar layout revision observed by the sender for ability-slot orders.
+    pub layout: Option<u32>,
     /// The order payload to send.
     pub order: RecordedOrder,
 }
@@ -536,6 +515,23 @@ impl OutgoingOrder {
         Self {
             seq,
             seen,
+            layout: None,
+            order: RecordedOrder::Unit { unit, order, queue },
+        }
+    }
+
+    pub const fn unit_with_layout(
+        seq: u32,
+        unit: Option<EntityId>,
+        order: Order,
+        seen: Tick,
+        layout: Option<u32>,
+        queue: QueueMode,
+    ) -> Self {
+        Self {
+            seq,
+            seen,
+            layout,
             order: RecordedOrder::Unit { unit, order, queue },
         }
     }
@@ -544,6 +540,7 @@ impl OutgoingOrder {
         Self {
             seq,
             seen,
+            layout: None,
             order: RecordedOrder::Seat(order),
         }
     }
@@ -552,6 +549,7 @@ impl OutgoingOrder {
         Self {
             seq,
             seen,
+            layout: None,
             order: RecordedOrder::cheat(unit, cheat),
         }
     }
@@ -565,6 +563,7 @@ impl OutgoingOrder {
                 order,
                 seen: Some(self.seen),
                 queue,
+                layout: self.layout,
             },
             RecordedOrder::Seat(order) => ClientMsg::SeatOrder {
                 seq: self.seq,
@@ -795,6 +794,9 @@ pub enum ClientMsg {
         seen: Option<Tick>,
         /// How the order interacts with the unit's current action and pending queue.
         queue: QueueMode,
+        /// Observed [`OwnUnitView::ability_layout_epoch`](crate::OwnUnitView::ability_layout_epoch)
+        /// for ability-slot orders so a button rebind mid-flight is refused instead of misfiring.
+        layout: Option<u32>,
     },
     /// Declare that this participant has finished thinking about a tick.
     ///
@@ -985,24 +987,10 @@ pub enum ServerMsg {
         /// monotonic clock.
         at_us: u64,
     },
-    /// The map and its trees, sent right after [`ServerMsg::Welcome`] to a participant who joins
-    /// before the match starts, so that a client builds the scenery before the hero is picked.
-    /// The trees are those [`MatchInfo::trees`] states, in the same order. A participant who
-    /// joins a match under way is sent [`ServerMsg::MatchStart`] instead.
-    Scenery {
-        /// Which map the match is played on.
-        map: MapId,
-        /// Every tree the map starts with.
-        #[serde(
-            deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_STATIC_TREES }>"
-        )]
-        trees: Vec<Vec2>,
-    },
     /// The match was ended from outside, before it was played to a winner or a draw: the last
     /// message of the connection, as [`ServerMsg::MatchOver`] is of a match played out, and it
     /// ends the match for the client the same way (nothing is dialled again). The ending is
-    /// nobody's win or loss; `reason` says who ended it. Appended: a server of an earlier wire
-    /// never sends it.
+    /// nobody's win or loss; `reason` says who ended it.
     MatchAborted {
         /// Who ended the match.
         reason: AbortReason,
@@ -1014,7 +1002,6 @@ pub enum ServerMsg {
     /// connection, a few minutes ahead to those held then, and on admission, with the time that
     /// is left, to one admitted after (a seat dialing again, a mid-match spectator). It follows the
     /// server's wall clock, not the game's, and is no part of the simulation or of a replay.
-    /// Appended.
     TimeLimitNear {
         /// Seconds left until the match is ended by [`AbortReason::TimeLimit`].
         remaining_secs: u32,
@@ -1023,6 +1010,27 @@ pub enum ServerMsg {
     SeatIdentity(crate::SeatIdentity),
     /// Sparse readiness for currently visible foreign units sent to a bot seat.
     WorkshopCastability(WorkshopCastabilityView),
+    /// Authoritative reconnect handoff sent to a returning seat in place of guessing which
+    /// prior orders were committed vs lost.
+    Resumed {
+        /// Contiguous sequence number committed by the server for the seat's prior connection.
+        committed: u32,
+        /// Explicit recent order outcomes up to `baseline.tick`.
+        #[serde(
+            deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_RESUMED_FATES }>"
+        )]
+        fates: Vec<OrderFate>,
+        /// Pinned side snapshot and events baseline at the tick of resumption (including `scans`).
+        baseline: Box<SideRecord>,
+    },
+}
+
+/// Authoritative fate of one submitted order reported during [`ServerMsg::Resumed`].
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct OrderFate {
+    pub seq: u32,
+    pub tick: Tick,
+    pub rejected: Option<RejectReason>,
 }
 
 impl ServerMsg {
@@ -1165,12 +1173,10 @@ pub enum ReplayCamera {
 
 /// One frame of a replay file.
 ///
-/// A replay file begins with a raw 40-byte build preamble
-/// (`DOTAOSSR` followed by the 32-byte `BUILD_ID`), followed by a sequence of
-/// frames carrying one record each, framed like the socket. A server writes
-/// the frames as one Zstandard stream (RFC 8878); a player takes them so or
-/// plain, telling the two apart by the bytes immediately after the preamble
-/// (see the [`contract`](crate::contract)).
+/// A replay file begins with a raw 56-byte [`ReplayHeader`](crate::ReplayHeader), followed by a
+/// sequence of frames carrying one record each, framed like the socket. A server writes the frames
+/// as one Zstandard stream (RFC 8878); a player takes them so or plain, telling the two apart by
+/// the bytes immediately after the header (see the [`contract`](crate::contract)).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum ReplayRecord {
     /// A message from the recorded match, usually of the fogless spectator stream.
@@ -1193,13 +1199,6 @@ pub enum ReplayRecord {
     Heard(Heard),
     /// A permanent departure accepted at this tick. Recorded even if the match has no result.
     Leave { tick: Tick, slot: SlotId },
-    /// The public identity of a seated player, when known. Never identifies an observer.
-    SeatName {
-        slot: SlotId,
-        #[serde(deserialize_with = "crate::deserialize_seat_name")]
-        name: String,
-        bot: bool,
-    },
     /// What the fogless recording of a tick cannot tell a side's replay, on the record before
     /// that tick's snapshot. Written only when there is a fact to tell, and never sent to a
     /// seat: a seat's own view already carries what it tells.
@@ -1241,6 +1240,26 @@ pub enum ReplayRecord {
         )]
         items: Vec<QuickbuyItem>,
     },
+    /// Wall time elapsed since the lobby opened, emitted alongside pre-match lobby records.
+    LobbyClock { since_open: GameSpan },
+    /// Additional pre-match draft facts (public bans, team-hidden bans/intentions, lane plans).
+    /// Enemy `considered`, `inspected`, and `lanes` entries are stripped in team-POV replays.
+    DraftFacts(Box<DraftFacts>),
+}
+
+/// Additional pre-match draft facts stored in [`ReplayRecord::DraftFacts`].
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct DraftFacts {
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_DRAFT_HEROES }>")]
+    pub bans: Vec<(Option<Team>, HeroId)>,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_DRAFT_HEROES }>")]
+    pub hidden: Vec<(Team, HeroId)>,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SEATS }>")]
+    pub considered: Vec<(SlotId, HeroId)>,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SEATS }>")]
+    pub inspected: Vec<(SlotId, HeroId)>,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SEATS }>")]
+    pub lanes: Vec<(SlotId, LaneId)>,
 }
 
 /// One item of a quickbuy (see [`ReplayRecord::Quickbuy`]).

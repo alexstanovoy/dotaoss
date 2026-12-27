@@ -17,12 +17,12 @@ use crate::trailer;
 /// The layout as committed: one line a struct field or enum variant, with its position.
 const META: &str = include_str!("../registry/meta.txt");
 
-/// The layout schema 1 was released with, which files were written in: frozen, so that neither a
+/// The layout schema 2 was released with, which files are written in: frozen, so that neither a
 /// change to the registry nor to the code moves what a released container holds.
-const RELEASED_SCHEMA_1: &str = include_str!("../registry/meta-schema-1.txt");
+const RELEASED_SCHEMA_2: &str = include_str!("../registry/meta-schema-2.txt");
 
-/// The FNV-1a hash of [`RELEASED_SCHEMA_1`]: an edit of the released layout is no edit to make.
-const RELEASED_SCHEMA_1_HASH: u64 = 0x6a05_3a0a_4ea2_5657;
+/// The FNV-1a hash of [`RELEASED_SCHEMA_2`]: an edit of the released layout is no edit to make.
+const RELEASED_SCHEMA_2_HASH: u64 = 0xa35d_2edf_aad3_0184;
 
 fn positions(layout: &str) -> Vec<&str> {
     layout
@@ -32,19 +32,19 @@ fn positions(layout: &str) -> Vec<&str> {
 }
 
 #[test]
-fn the_released_schema_1_layout_is_frozen() {
-    let hash = RELEASED_SCHEMA_1
+fn the_released_schema_2_layout_is_frozen() {
+    let hash = RELEASED_SCHEMA_2
         .bytes()
         .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
         });
-    assert_eq!(hash, RELEASED_SCHEMA_1_HASH);
+    assert_eq!(hash, RELEASED_SCHEMA_2_HASH);
     assert_eq!(
         MetaHeader::SCHEMA,
-        1,
+        2,
         "a new schema releases a layout of its own"
     );
-    let (released, registered) = (positions(RELEASED_SCHEMA_1), positions(META));
+    let (released, registered) = (positions(RELEASED_SCHEMA_2), positions(META));
     assert!(
         registered.starts_with(&released),
         "the registry keeps the released layout first and only appends to it"
@@ -119,6 +119,9 @@ fn the_meta_layout_only_grows() {
         .trace_simple_type::<crate::meta::Origin>()
         .expect("traces");
     tracer
+        .trace_simple_type::<crate::meta::DraftStepKind>()
+        .expect("traces");
+    tracer
         .trace_simple_type::<crate::meta::Who>()
         .expect("traces");
     let registry = tracer.registry().expect("whole");
@@ -127,6 +130,7 @@ fn the_meta_layout_only_grows() {
     };
     assert_eq!(kinds.keys().max().copied(), Some(MetaRecord::LAST_KIND));
     assert_eq!(kinds[&MetaRecord::ORIGIN_KIND].name, "Origin");
+    assert_eq!(kinds[&MetaRecord::DRAFT_STEP_KIND].name, "DraftStep");
     let ContainerFormat::Enum(origins) = &registry["Origin"] else {
         panic!("origin enum");
     };
@@ -134,8 +138,15 @@ fn the_meta_layout_only_grows() {
         origins.keys().max().copied(),
         Some(crate::meta::Origin::LAST_KIND)
     );
+    let ContainerFormat::Enum(step_kinds) = &registry["DraftStepKind"] else {
+        panic!("draft step kind enum");
+    };
+    assert_eq!(
+        step_kinds.keys().max().copied(),
+        Some(crate::meta::DraftStepKind::LAST_KIND)
+    );
     let live = layout_lines(&registry);
-    let drift = layout_drift(&positions(RELEASED_SCHEMA_1), &positions(META), &live);
+    let drift = layout_drift(&positions(RELEASED_SCHEMA_2), &positions(META), &live);
     assert!(
         drift.changed.is_empty(),
         "these positions changed or disappeared; keep them and retire them instead:\n{}",
@@ -159,7 +170,7 @@ fn the_meta_layout_only_grows() {
     );
     assert!(
         drift.unpublished.is_empty(),
-        "publish these registered positions in registry/meta-schema-1.txt and its hash, once \
+        "publish these registered positions in registry/meta-schema-2.txt and its hash, once \
          nothing may change them:\n{}",
         drift.unpublished.join("\n")
     );
@@ -249,11 +260,11 @@ fn seat_identity() -> SeatIdentity {
     }
 }
 
-/// The bytes schema 1 released a seat identity with: the frame of record kind 14, slot 0, the
+/// The bytes schema 2 released a seat identity with: the frame of record kind 12, slot 0, the
 /// name "engine", a bot, version "v1". Pinned as bytes, so neither the code nor the wire's own
 /// types can move them.
 const RELEASED_IDENTITY_FRAME: [u8; 18] = [
-    14, 0, 0, 0, 14, 0, 6, b'e', b'n', b'g', b'i', b'n', b'e', 1, 1, 2, b'v', b'1',
+    14, 0, 0, 0, 12, 0, 6, b'e', b'n', b'g', b'i', b'n', b'e', 1, 1, 2, b'v', b'1',
 ];
 
 /// Files written with the released identity read as it, and the format still writes those bytes.
@@ -280,10 +291,10 @@ fn damaged(record: MetaRecord) -> bool {
     meta.damaged
 }
 
-/// Schema 1 reads the names and versions it was released with, by limits of its own: what the
+/// Schema 2 reads the names and versions it was released with, by limits of its own: what the
 /// wire takes later neither widens nor narrows them.
 #[test]
-fn seat_names_and_versions_read_by_schema_1_limits() {
+fn seat_names_and_versions_read_by_schema_2_limits() {
     use crate::meta::{MAX_SEAT_NAME_BYTES, MAX_SEAT_VERSION_BYTES};
     assert_eq!((MAX_SEAT_NAME_BYTES, MAX_SEAT_VERSION_BYTES), (32, 32));
     for (name, refused) in [("n".repeat(32), false), ("n".repeat(33), true)] {
@@ -296,12 +307,6 @@ fn seat_names_and_versions_read_by_schema_1_limits() {
             refused,
             "{name}"
         );
-        let seat = MetaRecord::SeatName {
-            slot: 0,
-            name: name.clone(),
-            bot: true,
-        };
-        assert_eq!(damaged(seat), refused, "{name}");
     }
     for (version, refused) in [
         ("x".repeat(32), false),
@@ -429,7 +434,7 @@ const RELEASED: [&str; 6] = [
 /// the editable registry, says which containers files were written with.
 #[test]
 fn a_field_appended_to_a_released_container_is_refused_even_once_registered() {
-    let released = positions(RELEASED_SCHEMA_1);
+    let released = positions(RELEASED_SCHEMA_2);
     let extra = "field SeatIdentity 4 team: u8";
     let live = lines(&[&released[..], &[extra]].concat());
     let registered: Vec<&str> = [&released[..], &[extra]].concat();
@@ -695,7 +700,7 @@ fn a_file_of_another_schema_is_refused() {
     );
     assert_eq!(
         refused.to_string(),
-        "a metadata file of schema 2, and this build reads schema 1"
+        "a metadata file of schema 3, and this build reads schema 2"
     );
 }
 
@@ -720,14 +725,15 @@ fn the_writer_stops_at_its_bound_and_keeps_room_to_close() {
 }
 
 #[test]
-fn an_oversized_optional_name_does_not_hide_the_legacy_match_end() {
+fn an_oversized_optional_identity_does_not_hide_the_match_end() {
     let bytes = file(&[
         MetaRecord::Header(header()),
-        MetaRecord::SeatName {
-            slot: 0,
+        MetaRecord::SeatIdentity(SeatIdentity {
+            slot: SlotId(0),
             name: "x".repeat(crate::meta::MAX_SEAT_NAME_BYTES + 1),
             bot: false,
-        },
+            version: None,
+        }),
         MetaRecord::End {
             tick: 900,
             winner: Some(0),
@@ -740,7 +746,7 @@ fn an_oversized_optional_name_does_not_hide_the_legacy_match_end() {
         !meta
             .records
             .iter()
-            .any(|record| matches!(record, MetaRecord::SeatName { .. }))
+            .any(|record| matches!(record, MetaRecord::SeatIdentity(_)))
     );
 }
 
@@ -773,7 +779,7 @@ fn the_trailer_carries_the_file_whole_and_a_replay_without_one_gives_none() {
 
 // The variant number and field order are independent byte-level format expectations.
 fn profile_frame(maker: Option<&str>, seats: &[(u8, Option<u64>)]) -> Vec<u8> {
-    dotaoss_proto::encode_frame_to_vec(&(13_u8, maker, seats)).expect("profile frame")
+    dotaoss_proto::encode_frame_to_vec(&(11_u8, maker, seats)).expect("profile frame")
 }
 
 #[test]
@@ -1043,18 +1049,12 @@ fn origin_provenance_roundtrips_live_server_dota_dem_and_legacy_defaults_live_se
     let info = MatchInfo {
         match_id: 77,
         map: dotaoss_core::DOTA_ID,
+        map_edition: dotaoss_proto::MapEdition::From7023,
         tick_rate: 30,
-        trees: Vec::new(),
-        terrain_cells: 0,
-        terrain_rle: Vec::new(),
-        opaque_cells: Vec::new(),
         mode: dotaoss_proto::TickMode::Realtime,
         picks: Vec::new(),
-        shop: Vec::new(),
-        fountains: [dotaoss_proto::Vec2::ZERO; 2],
         cheats: false,
         catalogue: dotaoss_core::Catalogue::FULL.items(),
-        secret_shops: Vec::new(),
         neutral_items: false,
         rules: dotaoss_core::solo_mid_rules(dotaoss_core::map_of(dotaoss_core::DOTA_ID)),
     };
@@ -1111,18 +1111,12 @@ fn keyframe_match_info() -> dotaoss_proto::MatchInfo {
     MatchInfo {
         match_id: 77,
         map: dotaoss_core::DOTA_ID,
+        map_edition: dotaoss_proto::MapEdition::From7023,
         tick_rate: 30,
-        trees: Vec::new(),
-        terrain_cells: 0,
-        terrain_rle: Vec::new(),
-        opaque_cells: Vec::new(),
         mode: dotaoss_proto::TickMode::Realtime,
         picks: Vec::new(),
-        shop: Vec::new(),
-        fountains: [dotaoss_proto::Vec2::ZERO; 2],
         cheats: false,
         catalogue: dotaoss_core::Catalogue::FULL.items(),
-        secret_shops: Vec::new(),
         neutral_items: false,
         rules: dotaoss_core::solo_mid_rules(dotaoss_core::map_of(dotaoss_core::DOTA_ID)),
     }
@@ -1182,65 +1176,123 @@ fn a_long_replay_is_cut_into_keyframes_its_trailer_lists_and_a_header_scan_finds
     );
 }
 
-/// A converted Dota replay keeps its demo's mode and draft, each step in the order it was told, and
-/// a live server's replay holds none.
+/// Both live server and converted Dota replays record unified draft metadata (`DraftOpened`,
+/// `DraftStep`, `DraftPhase`) through the shared [`crate::draft`] helper in chronological order.
 #[test]
-fn a_converted_replay_keeps_its_draft_in_order_and_a_live_one_has_none() {
-    use crate::meta::Origin;
-    use dotaoss_proto::{ReplayRecord, ServerMsg};
+fn unified_draft_meta_records_work_for_both_live_and_converted_replays() {
+    use crate::meta::{DraftStepKind, Origin};
+    use dotaoss_proto::{AbilityId, HeroId, ReplayRecord, ServerMsg, SlotId, Team};
 
-    let draft = |origin: Origin| -> Vec<MetaRecord> {
+    for origin in [Origin::DotaDem, Origin::LiveServer] {
         let mut writer = crate::writer::ReplayWriter::buffered(None, true).expect("writer");
         writer.set_origin(origin);
+        crate::draft::record_draft_opened(&mut writer, 18, Some(Team::Radiant));
+        crate::draft::record_draft_phase(&mut writer, 100, crate::draft::phase::CM_BAN);
+        crate::draft::record_draft_step(
+            &mut writer,
+            200,
+            DraftStepKind::Ban,
+            None,
+            None,
+            Some(HeroId(7)),
+            None,
+        );
+        crate::draft::record_draft_step(
+            &mut writer,
+            300,
+            DraftStepKind::Ban,
+            Some(Team::Dire),
+            None,
+            Some(HeroId(8)),
+            None,
+        );
+        crate::draft::record_draft_step(
+            &mut writer,
+            400,
+            DraftStepKind::Pick,
+            Some(Team::Radiant),
+            None,
+            Some(HeroId(9)),
+            None,
+        );
+        crate::draft::record_draft_step(
+            &mut writer,
+            500,
+            DraftStepKind::AbilityPick,
+            None,
+            Some(SlotId::of::<4>()),
+            None,
+            Some(AbilityId(300)),
+        );
         writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
             info: Box::new(keyframe_match_info()),
         }));
-        writer.record_dota_game_mode(18);
-        writer.record_dota_ban(None, 7);
-        writer.record_dota_ban(Some(1), 8);
-        writer.record_dota_pick(0, 9);
-        writer.record_dota_ability_pick(4, 300);
         let (_, buffers) = writer.finish_buffered();
-        decode(&buffers.expect("buffers").meta)
+        let draft: Vec<MetaRecord> = decode(&buffers.expect("buffers").meta)
             .expect("meta")
             .records
             .into_iter()
             .filter(|record| {
                 matches!(
                     record,
-                    MetaRecord::DotaGameMode { .. }
-                        | MetaRecord::DotaBan { .. }
-                        | MetaRecord::DotaPick { .. }
-                        | MetaRecord::DotaAbilityPick { .. }
+                    MetaRecord::DraftOpened { .. }
+                        | MetaRecord::DraftStep { .. }
+                        | MetaRecord::DraftPhase { .. }
                 )
             })
-            .collect()
-    };
-    assert_eq!(
-        draft(Origin::DotaDem),
-        vec![
-            MetaRecord::DotaGameMode { mode: 18 },
-            MetaRecord::DotaBan {
-                team: None,
-                hero: 7
-            },
-            MetaRecord::DotaBan {
-                team: Some(1),
-                hero: 8
-            },
-            MetaRecord::DotaPick { team: 0, hero: 9 },
-            MetaRecord::DotaAbilityPick {
-                slot: 4,
-                ability: 300
-            },
-        ]
-    );
-    assert_eq!(draft(Origin::LiveServer), Vec::new());
+            .collect();
+        assert_eq!(
+            draft,
+            vec![
+                MetaRecord::DraftOpened {
+                    mode: 18,
+                    first_pick: Some(0),
+                },
+                MetaRecord::DraftPhase {
+                    at_ms: 100,
+                    phase: crate::draft::phase::CM_BAN,
+                },
+                MetaRecord::DraftStep {
+                    at_ms: 200,
+                    kind: DraftStepKind::Ban,
+                    team: None,
+                    slot: None,
+                    hero: Some(7),
+                    ability: None,
+                },
+                MetaRecord::DraftStep {
+                    at_ms: 300,
+                    kind: DraftStepKind::Ban,
+                    team: Some(1),
+                    slot: None,
+                    hero: Some(8),
+                    ability: None,
+                },
+                MetaRecord::DraftStep {
+                    at_ms: 400,
+                    kind: DraftStepKind::Pick,
+                    team: Some(0),
+                    slot: None,
+                    hero: Some(9),
+                    ability: None,
+                },
+                MetaRecord::DraftStep {
+                    at_ms: 500,
+                    kind: DraftStepKind::AbilityPick,
+                    team: None,
+                    slot: Some(4),
+                    hero: None,
+                    ability: Some(300),
+                },
+            ],
+            "origin {origin:?}"
+        );
+    }
 }
 
 #[test]
 fn a_draft_step_of_a_side_or_a_seat_no_match_has_is_left_out() {
-    use crate::meta::Origin;
+    use crate::meta::{DraftStepKind, Origin};
     use dotaoss_proto::{ReplayRecord, ServerMsg, limits::MAX_SEATS};
 
     let mut writer = crate::writer::ReplayWriter::buffered(None, true).expect("writer");
@@ -1250,34 +1302,66 @@ fn a_draft_step_of_a_side_or_a_seat_no_match_has_is_left_out() {
     }));
     let last_seat = MAX_SEATS as u8 - 1;
     for team in [1, 2, u8::MAX] {
-        writer.record_dota_ban(Some(team), 8);
-        writer.record_dota_pick(team, 9);
+        writer.record_draft_meta(MetaRecord::DraftStep {
+            at_ms: 0,
+            kind: DraftStepKind::Ban,
+            team: Some(team),
+            slot: None,
+            hero: Some(8),
+            ability: None,
+        });
+        writer.record_draft_meta(MetaRecord::DraftStep {
+            at_ms: 0,
+            kind: DraftStepKind::Pick,
+            team: Some(team),
+            slot: None,
+            hero: Some(9),
+            ability: None,
+        });
     }
     for slot in [last_seat, last_seat + 1, u8::MAX] {
-        writer.record_dota_ability_pick(slot, 300);
+        writer.record_draft_meta(MetaRecord::DraftStep {
+            at_ms: 0,
+            kind: DraftStepKind::AbilityPick,
+            team: None,
+            slot: Some(slot),
+            hero: None,
+            ability: Some(300),
+        });
     }
     let (_, buffers) = writer.finish_buffered();
     let meta = decode(&buffers.expect("buffers").meta).expect("meta");
     let steps: Vec<_> = (meta.records.into_iter())
-        .filter(|record| {
-            matches!(
-                record,
-                MetaRecord::DotaBan { .. }
-                    | MetaRecord::DotaPick { .. }
-                    | MetaRecord::DotaAbilityPick { .. }
-            )
-        })
+        .filter(|record| matches!(record, MetaRecord::DraftStep { .. }))
         .collect();
     let (team, slot) = (1, last_seat);
     assert_eq!(
         steps,
         [
-            MetaRecord::DotaBan {
+            MetaRecord::DraftStep {
+                at_ms: 0,
+                kind: DraftStepKind::Ban,
                 team: Some(team),
-                hero: 8
+                slot: None,
+                hero: Some(8),
+                ability: None,
             },
-            MetaRecord::DotaPick { team, hero: 9 },
-            MetaRecord::DotaAbilityPick { slot, ability: 300 },
+            MetaRecord::DraftStep {
+                at_ms: 0,
+                kind: DraftStepKind::Pick,
+                team: Some(team),
+                slot: None,
+                hero: Some(9),
+                ability: None,
+            },
+            MetaRecord::DraftStep {
+                at_ms: 0,
+                kind: DraftStepKind::AbilityPick,
+                team: None,
+                slot: Some(slot),
+                hero: None,
+                ability: Some(300),
+            },
         ]
     );
 }

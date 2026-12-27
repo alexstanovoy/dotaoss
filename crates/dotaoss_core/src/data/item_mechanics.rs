@@ -3341,7 +3341,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         // It regains charges by its own rule below, in a living hero's hands, and not as Hand of
         // Midas does.
         max_charges: 0,
-        charge_restore_ticks: 0,
+        charge_restore_ticks: ITEM_HOLY_LOCKET.charge_restore_time.ticks(),
         cooldown: ticks(&ITEM_HOLY_LOCKET, "use_cooldown"),
         carried: Carried {
             attributes: Attributes::all(int(&ITEM_HOLY_LOCKET, "bonus_all_stats")),

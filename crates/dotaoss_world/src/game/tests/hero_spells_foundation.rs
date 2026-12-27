@@ -1389,13 +1389,14 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
     });
     let visible = world.view(Team::Radiant).ground_zones;
     assert_eq!(visible.len(), 1);
-    assert_eq!((visible[0].id, visible[0].center), (0, near));
+    assert!(visible[0].id > 0);
+    assert_eq!(visible[0].at, near);
     assert!(
         world
             .view_full()
             .ground_zones
             .iter()
-            .any(|zone| zone.center == far)
+            .any(|zone| zone.at == far)
     );
 
     let own = GroundZone {
@@ -1418,18 +1419,27 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
 
     let radiant = world.view(Team::Radiant).ground_zones;
     let expected = std::iter::once(90).chain((2..=cap as i32).rev());
-    assert!(radiant.iter().map(|zone| zone.radius).eq(expected));
     assert!(
         radiant
             .iter()
-            .enumerate()
-            .all(|(index, zone)| { zone.id as usize == index && zone.team == Team::Radiant })
+            .map(|zone| match zone.shape {
+                dotaoss_proto::ZoneShape::Circle { radius } => radius,
+                dotaoss_proto::ZoneShape::Ring { outer, .. } => outer,
+                dotaoss_proto::ZoneShape::Wall { half_width, .. } => half_width,
+            })
+            .eq(expected)
+    );
+    let mut seen_ids = std::collections::BTreeSet::new();
+    assert!(
+        radiant
+            .iter()
+            .all(|zone| zone.id > 0 && seen_ids.insert(zone.id) && zone.team == Team::Radiant)
     );
     assert_eq!(world.view(Team::Radiant).ground_zones, radiant);
 
     let full = world.view_full().ground_zones;
     assert_eq!(full.len(), cap);
-    assert_eq!((full[0].team, full[0].center), (Team::Dire, near));
+    assert_eq!((full[0].team, full[0].at), (Team::Dire, near));
 
     // Preserve even an echo on its last tick when both snapshots reach the zone cap.
     world.spawn_ground_zone(
@@ -1445,12 +1455,15 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
     let full = world.view_full().ground_zones;
     let radiant = world.view(Team::Radiant).ground_zones;
     assert_eq!((full.len(), radiant.len()), (cap, cap));
-    assert_eq!(full[0].ability, AbilityId::SPLIT_EARTH);
-    assert_eq!(full[0].remaining_ticks, dotaoss_proto::Ticks::new(1));
+    assert_eq!(
+        full[0].inflictor,
+        dotaoss_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH)
+    );
+    assert_eq!(full[0].remaining, dotaoss_proto::Ticks::new(1));
     assert_eq!(
         radiant[0],
         dotaoss_proto::GroundZoneView {
-            remaining_ticks: dotaoss_proto::Ticks::ZERO,
+            remaining: dotaoss_proto::Ticks::ZERO,
             ..full[0]
         }
     );

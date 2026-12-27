@@ -323,28 +323,29 @@ fn out_of_domain_cheats_and_demo_units_fail_decode() {
             .expect("encode");
         assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
     }
-    for (h, m, t) in [
-        (0u16, 0u16, 10u32),
-        (10_001, 0, 10),
-        (0, 10_001, 10),
-        (100, 0, 0),
+    for (tag, bp, t) in [
+        (0u8, 0u16, 10u32),
+        (0u8, 10_001, 10),
+        (1u8, 0, 10),
+        (1u8, 10_001, 10),
+        (0u8, 100, 0),
     ] {
-        let bytes = postcard::to_allocvec(&(33u8, h, m, Ticks::new(t))).expect("encode");
+        let bytes = postcard::to_allocvec(&(33u8, tag, bp, Ticks::new(t))).expect("encode");
         assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
     }
-    let bad_refresh = postcard::to_allocvec(&(39u8, false, false)).expect("encode");
+    let bad_refresh = postcard::to_allocvec(&(39u8, 3u8)).expect("encode");
     assert_eq!(
         decode_payload::<Cheat>(&bad_refresh),
         Err(CodecError::Malformed)
     );
-    for (hp, mana) in [
-        (None, None),
-        (Some(0i32), None),
-        (Some(MAX_CHEAT_VITALS + 1), None),
-        (None, Some(-1i32)),
-        (None, Some(MAX_CHEAT_VITALS + 1)),
+    for (tag, val) in [
+        (0u8, 0i32),
+        (0u8, MAX_CHEAT_VITALS + 1),
+        (1u8, -1i32),
+        (1u8, MAX_CHEAT_VITALS + 1),
+        (3u8, 100i32),
     ] {
-        let bytes = postcard::to_allocvec(&(47u8, Target::None, hp, mana)).expect("encode");
+        let bytes = postcard::to_allocvec(&(47u8, Target::None, tag, val)).expect("encode");
         assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
     }
     let bad_time = postcard::to_allocvec(&(37u8, MAX_CHEAT_GAME_TIME_SECS + 1)).expect("encode");
@@ -358,8 +359,14 @@ fn out_of_domain_cheats_and_demo_units_fail_decode() {
         Err(CodecError::Malformed)
     );
     for bad_tier in [0u8, MAX_NEUTRAL_TIER + 1] {
-        let bytes = postcard::to_allocvec(&(50u8, bad_tier, ItemId(164), None::<ItemId>, false))
-            .expect("encode");
+        let bytes = postcard::to_allocvec(&(
+            50u8,
+            Some(bad_tier),
+            Some(ItemId(164)),
+            None::<NeutralEnchantmentView>,
+            false,
+        ))
+        .expect("encode");
         assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
     }
     // DemoUnit: non-lane-creep UnitKind and unregistered NeutralId fail decode.

@@ -1,14 +1,14 @@
 use std::io::Cursor;
 
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::{IssuedOrder, Lobby, MatchStatic, ReplayPlayer};
+use dotaoss_client_sdk::{IssuedOrder, Lobby, MatchStatic, ReplayPlayer};
 use dotaoss_lua::{
     BotSeat, Keys, ModuleBank, SCRIPT_LIMITS, TeamTurn,
     native::{NativeConfig, NativeTeam, refeed_team},
 };
 use dotaoss_proto::{
-    AbilityId, EventKind, HeroId, ItemId, LobbySlot, MapId, Order, REPLAY_PREAMBLE_MAGIC,
-    ReplayRecord, Role, ServerMsg, SlotId, Team, encode_preamble,
+    AbilityId, EventKind, HeroId, ItemId, LobbySlot, MapId, Order, ReplayHeader, ReplayRecord,
+    Role, ServerMsg, SlotId, Team, encode_replay_header,
 };
 
 const MAP: MapId = MapId(0);
@@ -351,10 +351,9 @@ fn observe_opening(
     let mut expected = [vec![], vec![]];
     let mut observed = Observed::default();
     for tape in &mut tapes {
-        tape.extend_from_slice(&encode_preamble(
-            REPLAY_PREAMBLE_MAGIC,
+        tape.extend_from_slice(&encode_replay_header(ReplayHeader::current(
             dotaoss_core::BUILD_ID,
-        ));
+        )));
     }
     for frame in 0..=LAST_FRAME {
         fold_streams(&mut sessions, &mut tapes, streams.drain(..), &mut observed);
@@ -565,7 +564,7 @@ fn recorded_public_draft_frames_restore_team_module_state_before_five_seat_refee
         heroes: lobby.heroes,
         pick: Box::new(lobby.pick),
     };
-    let mut tape = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
+    let mut tape = encode_replay_header(ReplayHeader::current(dotaoss_core::BUILD_ID)).to_vec();
     for _ in 0..2 {
         record(&mut tape, &ReplayRecord::Msg(frame.clone()));
     }

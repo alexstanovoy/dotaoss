@@ -49,4 +49,7 @@ pub struct SwoopFire {
     pub at: Vec2,
     /// The tick it goes out on.
     pub until: u32,
+    /// Creation-time zone identity for stable `GroundZoneView::id` (projection-only).
+    #[state_hash(skip = "projection-only zone identity")]
+    pub zone_id: u32,
 }

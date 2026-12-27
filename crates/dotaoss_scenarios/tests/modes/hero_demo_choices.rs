@@ -1,6 +1,6 @@
 //! The demo's Scepter and Shard buttons for a hero that has to choose what they do.
 
-use dotaoss_client::hero_demo::{AddonEffect, DemoState, hero_demo_cheats};
+use dotaoss_client_sdk::hero_demo::{AddonEffect, DemoState, hero_demo_cheats};
 use dotaoss_core::DEMO_ID;
 use dotaoss_proto::{HeroId, RulePreset};
 use dotaoss_scenarios::Build as _;

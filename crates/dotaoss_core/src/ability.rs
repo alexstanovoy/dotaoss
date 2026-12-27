@@ -7,6 +7,32 @@ use dotaoss_proto::{AbilityId, Aim, UnitKind};
 use crate::heroes::REGISTERED_HEROES;
 use crate::{Aura, Behavior, NEUTRAL_ABILITIES, UNIT_KINDS, objective, rules};
 
+/// The functional role of a courier ability slot so clients can bind courier commands and icons
+/// without hard-coding ability identifiers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CourierAbilityRole {
+    /// Return to base and put carried cargo back in the owner's stash (`courier_return_to_base`).
+    ReturnToBase,
+    /// Move to the team's secret shop (`courier_go_to_secretshop`).
+    GoToSecretShop,
+    /// Put carried cargo back in the stash (`courier_return_stash_items`).
+    ReturnStash,
+    /// Retrieve items from the owner's stash (`courier_take_stash_items`).
+    TakeStash,
+    /// Deliver carried cargo to the owner (`courier_transfer_items`).
+    Deliver,
+    /// Speed burst (`courier_burst`).
+    SpeedBurst,
+    /// Invulnerability shield (`courier_shield`).
+    Shield,
+    /// Toggle automatic delivery (`courier_autodeliver`).
+    AutoDeliver,
+    /// Retrieve from stash and deliver to owner (`courier_take_stash_and_transfer_items`).
+    RetrieveAndDeliver,
+    /// Transfer carried items to another allied hero (`courier_transfer_items_to_other_player`).
+    TransferToOther,
+}
+
 /// Whether an ability reaches an enemy that is spell immune: its
 /// `SpellImmunityType` in Dota's ability files, and the extra protection
 /// couriers have against a few that pierce (Liquipedia, Courier, "Pierce
@@ -279,7 +305,7 @@ pub struct AbilityDef {
     /// Dota's `ProcsMagicStick`, which most abilities do.
     pub procs_magic_stick: bool,
     /// Functional role when this is a courier ability.
-    pub courier_role: Option<dotaoss_proto::CourierAbilityRole>,
+    pub courier_role: Option<CourierAbilityRole>,
     /// Whether this ability is unlocked at level 1 by Aghanim's Shard (`IsGrantedByShard = 1`).
     pub granted_by_shard: bool,
     /// Whether this ability is unlocked at level 1 by Aghanim's Scepter (`IsGrantedByScepter = 1`).
@@ -374,7 +400,7 @@ const fn courier(
     id: AbilityId,
     key: &'static str,
     cooldown: &'static [u32],
-    role: dotaoss_proto::CourierAbilityRole,
+    role: CourierAbilityRole,
 ) -> AbilityDef {
     AbilityDef {
         id,
@@ -510,26 +536,26 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
             AbilityId::BURST,
             "courier_burst",
             &[rules::COURIER_BURST_COOLDOWN],
-            dotaoss_proto::CourierAbilityRole::SpeedBurst,
+            CourierAbilityRole::SpeedBurst,
         )
     },
     courier(
         AbilityId::RETURN_ITEMS,
         "courier_return_to_base",
         &[0],
-        dotaoss_proto::CourierAbilityRole::ReturnToBase,
+        CourierAbilityRole::ReturnToBase,
     ),
     courier(
         AbilityId::TAKE_STASH,
         "courier_take_stash_items",
         &[0],
-        dotaoss_proto::CourierAbilityRole::TakeStash,
+        CourierAbilityRole::TakeStash,
     ),
     courier(
         AbilityId::DELIVER,
         "courier_transfer_items",
         &[0],
-        dotaoss_proto::CourierAbilityRole::Deliver,
+        CourierAbilityRole::Deliver,
     ),
     AbilityDef {
         behavior: Behavior::IMMEDIATE,
@@ -538,7 +564,7 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
             AbilityId::SHIELD,
             "courier_shield",
             &[rules::COURIER_SHIELD_COOLDOWN],
-            dotaoss_proto::CourierAbilityRole::Shield,
+            CourierAbilityRole::Shield,
         )
     },
     // Additional courier abilities reserved on wire for M09B (`COUR-07`).
@@ -546,7 +572,7 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
         AbilityId::COURIER_GO_TO_SECRET_SHOP,
         "courier_go_to_secretshop",
         &[0],
-        dotaoss_proto::CourierAbilityRole::GoToSecretShop,
+        CourierAbilityRole::GoToSecretShop,
     ),
     AbilityDef {
         behavior: Behavior::NO_TARGET
@@ -559,20 +585,20 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
             AbilityId::COURIER_AUTODELIVER,
             "courier_autodeliver",
             &[0],
-            dotaoss_proto::CourierAbilityRole::AutoDeliver,
+            CourierAbilityRole::AutoDeliver,
         )
     },
     courier(
         AbilityId::COURIER_TAKE_STASH_AND_TRANSFER,
         "courier_take_stash_and_transfer_items",
         &[0],
-        dotaoss_proto::CourierAbilityRole::RetrieveAndDeliver,
+        CourierAbilityRole::RetrieveAndDeliver,
     ),
     courier(
         AbilityId::COURIER_RETURN_STASH,
         "courier_return_stash_items",
         &[0],
-        dotaoss_proto::CourierAbilityRole::ReturnStash,
+        CourierAbilityRole::ReturnStash,
     ),
     AbilityDef {
         aim: Aim::Unit,
@@ -590,7 +616,7 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
             AbilityId::COURIER_TRANSFER_TO_OTHER,
             "courier_transfer_items_to_other_player",
             &[0],
-            dotaoss_proto::CourierAbilityRole::TransferToOther,
+            CourierAbilityRole::TransferToOther,
         )
     },
     // Book of the Dead Demonic Archer active Purge (build 6997: 600 range, 0.3s cast point,
@@ -651,7 +677,7 @@ pub const fn ability_def(id: AbilityId) -> Option<&'static AbilityDef> {
 /// Functional courier role of `id`, or `None` for non-courier abilities.
 #[must_use]
 #[inline]
-pub fn courier_ability_role(id: AbilityId) -> Option<dotaoss_proto::CourierAbilityRole> {
+pub fn courier_ability_role(id: AbilityId) -> Option<CourierAbilityRole> {
     ability_def(id).and_then(|def| def.courier_role)
 }
 

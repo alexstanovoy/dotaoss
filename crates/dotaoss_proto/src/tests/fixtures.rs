@@ -15,20 +15,24 @@ fn fixed(units: i32) -> Fixed {
 
 pub fn ability_view(slot: u16) -> AbilityView {
     AbilityView {
-        enabled: None,
-        visible: true,
         id: AbilityId(slot),
         level: Some(2),
         max_level: 4,
-        cooldown_left: Ticks::new(40),
-        mana_cost: Some(90),
-        range: Some(600),
         aim: Aim::Unit,
         passive: false,
         on: false,
-        learnable: Some(true),
-        charges: 0,
-        charge_restore_left: Ticks::ZERO,
+        own: Some(OwnAbilityView {
+            cooldown: Some(CooldownView {
+                left: Ticks::new(40),
+                total: Ticks::new(120),
+            }),
+            mana_cost: 90,
+            range: Some(600),
+            learnable: true,
+            enabled: true,
+            charges: 0,
+            charge_restore: None,
+        }),
     }
 }
 
@@ -38,22 +42,24 @@ pub fn item_view(slot: u16) -> ItemView {
         level: 1,
         id: ItemId(slot),
         charges: Some(3),
-        cooldown_left: Ticks::ZERO,
-        mute_left: Ticks::new(15),
         mode: None,
-        mana_cost: 25,
-        range: 400,
         aim: Some(Aim::Point),
         owner: SlotId::of::<0>(),
-        selling: Some(false),
         dispenser: None,
-        locked: Some(false),
-        disassembly: None,
-        rune: (slot == 55).then_some(StoredRune {
-            kind: RuneKind::Haste,
-            ticks_left: Some(Ticks::new(900)),
+        rune: (slot == 55).then_some(RuneKind::Haste),
+        on: None,
+        own: Some(OwnItemView {
+            cooldown: None,
+            mute_left: Ticks::new(15),
+            mana_cost: 25,
+            range: Some(400),
+            recharge_left: Ticks::ZERO,
+            selling: false,
+            locked: false,
+            disassembly: None,
+            sell_price: None,
+            rune_left: (slot == 55).then_some(Ticks::new(900)),
         }),
-        sell_price: None,
     }
 }
 
@@ -88,7 +94,6 @@ pub fn loot_view() -> LootView {
 pub fn hero_unit() -> UnitView {
     UnitView {
         objective_ready: None,
-        deny: None,
         activity: Default::default(),
         barriers: Vec::new(),
         id: entity(7),
@@ -108,29 +113,14 @@ pub fn hero_unit() -> UnitView {
         mana_regen: Fixed::ZERO,
         town_portal: Some(item_view(8)),
         neutral_creep: None,
-        cast: Some(CastView {
-            ability: Some(AbilityId(9)),
-            goes_off_in: Ticks::new(12),
-        }),
-        queue: vec![
-            Order::Move {
-                target: NavTarget::Pos(Vec2::from_ints(5000, 3300)),
-            },
-            Order::Attack {
-                target: AttackTarget::Unit(entity(12)),
-            },
-        ],
         status_resist: Fixed { raw: 6553 },
         evasion: Fixed { raw: 9830 },
         hit_health: None,
         vision_grant: None,
-        cast_rates: None,
         gathering: None,
         lit_for: None,
         forced: None,
-        channel: None,
         creep_tier: None,
-        action_phase: None,
         seen_by: Some(SeenBy {
             radiant: true,
             dire: true,
@@ -138,18 +128,13 @@ pub fn hero_unit() -> UnitView {
         attack_range: fixed(550),
         attack_time: GameSpan::from_millis(1700),
         attack_point: GameSpan::from_millis(500),
-        attack_speed: 100,
-        attack_speed_fraction: 0,
-        ability_layout_epoch: 0,
-        active_item: None,
+        attack_speed: fixed(100),
         attributes: Attributes::ZERO,
         primary: None,
         armor: fixed(3),
         magic_resist: Fixed { raw: 16384 },
         collision: fixed(27),
         bound: fixed(24),
-        vision_radius: Some(fixed(1800)),
-        true_sight_radius: Some(fixed(0)),
         statuses: StatusFlags {
             bits: StatusFlags::SLOWED | StatusFlags::DOT,
         },
@@ -164,37 +149,64 @@ pub fn hero_unit() -> UnitView {
             EffectView {
                 effective_controls: 0,
                 id: EffectId(0),
-                ticks_left: Some(Ticks::new(120)),
+                key: 1,
+                time: Some(CooldownView {
+                    left: Ticks::new(120),
+                    total: Ticks::new(300),
+                }),
                 stacks: None,
                 caster: Some(entity(2)),
                 inflictor: Some(Inflictor::Item(ItemId::HEALING_SALVE)),
-                ticks_total: Some(Ticks::new(300)),
             },
             EffectView {
                 effective_controls: 0,
                 id: EffectId(11),
-                ticks_left: None,
+                key: 2,
+                time: None,
                 stacks: Some(21),
                 caster: None,
                 inflictor: Some(Inflictor::Ability(AbilityId::NECROMASTERY)),
-                ticks_total: None,
             },
         ],
-        controllable_by: None,
         is_illusion: false,
-        model_team_override: None,
         neutral: None,
-        control_host: None,
         template: None,
         summoned_by: None,
-        hidden_abilities: Vec::new(),
+        action: Some(UnitActionView {
+            began: Tick::new(5388),
+            phase: ActionPhase::CastPoint,
+            phase_zero: Beat::at(Tick::new(5388)),
+            inflictor: Some(Inflictor::Ability(AbilityId(9))),
+        }),
+        host: None,
+        look: 0,
+        upgrades: UnitUpgrades::default(),
+        own: Some(OwnUnitView {
+            vision_radius: fixed(1800),
+            true_sight_radius: fixed(0),
+            queue: vec![
+                Order::Move {
+                    target: NavTarget::Pos(Vec2::from_ints(5000, 3300)),
+                },
+                Order::Attack {
+                    target: AttackTarget::Unit(entity(12)),
+                },
+            ],
+            hidden_abilities: Vec::new(),
+            ability_layout_epoch: 0,
+            active_item: None,
+            controllable_by: None,
+            deny: None,
+            rates: CastRates::NOMINAL,
+            panel: None,
+            courier: None,
+        }),
     }
 }
 
 pub fn creep_unit(idx: u32) -> UnitView {
     UnitView {
         objective_ready: None,
-        deny: None,
         activity: Default::default(),
         barriers: Vec::new(),
         id: entity(idx),
@@ -214,35 +226,25 @@ pub fn creep_unit(idx: u32) -> UnitView {
         mana_regen: Fixed::ZERO,
         town_portal: None,
         neutral_creep: None,
-        cast: None,
-        queue: Vec::new(),
         status_resist: Fixed::ZERO,
         evasion: Fixed::ZERO,
         hit_health: None,
         vision_grant: None,
-        cast_rates: None,
         gathering: None,
         lit_for: None,
         forced: None,
-        channel: None,
         creep_tier: Some(CreepTier::Normal),
-        action_phase: None,
         seen_by: None,
         attack_range: fixed(100),
         attack_time: GameSpan::from_millis(1000),
         attack_point: GameSpan::from_millis(466),
-        attack_speed: 100,
-        attack_speed_fraction: 0,
-        ability_layout_epoch: 0,
-        active_item: None,
+        attack_speed: fixed(100),
         attributes: Attributes::ZERO,
         primary: None,
         armor: fixed(2),
         magic_resist: Fixed { raw: 0 },
         collision: fixed(36),
         bound: fixed(16),
-        vision_radius: Some(fixed(1100)),
-        true_sight_radius: Some(fixed(0)),
         statuses: StatusFlags::default(),
         hero: None,
         owner: None,
@@ -250,14 +252,15 @@ pub fn creep_unit(idx: u32) -> UnitView {
         abilities: Vec::new(),
         items: Vec::new(),
         effects: Vec::new(),
-        controllable_by: None,
         is_illusion: false,
-        model_team_override: None,
         neutral: None,
-        control_host: None,
         template: None,
         summoned_by: None,
-        hidden_abilities: Vec::new(),
+        action: None,
+        host: None,
+        look: 0,
+        upgrades: UnitUpgrades::default(),
+        own: None,
     }
 }
 
@@ -278,108 +281,107 @@ pub fn projectile() -> ProjectileView {
 }
 
 pub fn player_view(slot: u8) -> PlayerView {
+    let mut stashed = item_view(9);
+    if let Some(own) = stashed.own.as_mut() {
+        own.sell_price = Some(250);
+    }
     PlayerView {
         slot: SlotId::new(slot).expect("fixture slot"),
         team: Team::Radiant,
         hero: HeroId(0),
         unit: Some(entity(7)),
         level: 6,
-        xp: 2400,
-        gold: Some(1200),
-        stash: Some(
-            (0..6)
-                .map(|i| {
-                    (i == 0).then(|| ItemView {
-                        sell_price: Some(250),
-                        ..item_view(9)
-                    })
-                })
-                .collect(),
-        ),
-        kit: Some(Kit {
-            abilities: vec![ability_view(0)],
-            items: vec![Some(item_view(55)), None],
-            town_portal: Some(item_view(8)),
-            sellable_slots: 1,
-            reincarnating: false,
-            neutral: None,
-            max_hp: 1400,
-            max_mana: 603,
-            recap: Some(DeathRecap {
-                fell_at: Tick::new(1490),
-                killer: RecapKiller {
-                    attacker: RecapAttacker::Hero(HeroId(3)),
-                    player: Some(SlotId::of::<5>()),
-                    level: 12,
-                },
-                rows: vec![
-                    RecapRow {
-                        attacker: RecapAttacker::Hero(HeroId(3)),
-                        attack: 300,
-                        entries: vec![RecapEntry {
-                            source: Inflictor::Ability(AbilityId(7)),
-                            damage: 120,
-                        }],
-                        total: 420,
-                    },
-                    RecapRow {
-                        attacker: RecapAttacker::Unit {
-                            kind: UnitKind::CreepNeutral,
-                            neutral: Some(NeutralId(2)),
-                            tier: None,
-                        },
-                        attack: 60,
-                        entries: Vec::new(),
-                        total: 60,
-                    },
-                ],
-                physical: 360,
-                magical: 120,
-                pure: 0,
-                total: 480,
-            }),
-        }),
         kills: 3,
         deaths: 1,
         assists: 0,
         respawn_left: Ticks::ZERO,
-        creep_score: Some(CreepScore {
-            last_hits: 42,
-            denies: 7,
-        }),
         seen_at: Some(Tick::new(1500)),
-        backpack: None,
         bought_back_at: Some(Tick::new(900)),
-        buyback: Some(BuybackView {
-            cost: 246,
-            ready_at: Tick::new(15_300),
-            respawn_penalty: Ticks::new(750),
-        }),
-        upgrades: Some(HeroUpgrades {
-            shard: true,
-            scepter_blessing: true,
-            moon_shard: false,
-            scepter_option: 2,
-            shard_option: 0,
-        }),
-        scepter_active: Some(true),
-        current_net_worth: Some(540),
-        courier_bag: Some(vec![None, Some(item_view(9)), None, None, None, None]),
-        courier_respawn_left: Some(Ticks::new(1500)),
-        reliable_gold: None,
         abandoned: false,
-        death_time: Some(Ticks::new(480)),
-        neutral_offer: Some(NeutralOfferView {
-            madstone: 6,
-            madstone_cap: Some(6),
-            crafted_tier: 0,
-            recrafts: 0,
-            offer_tier: Some(1),
-            craft_cost: Some(6),
-            artifacts: vec![ItemId(164), ItemId(165)],
-            enchantments: vec![NeutralEnchantmentView {
-                item: ItemId(176),
-                level: 1,
+        connected: true,
+        own: Some(OwnPlayerView {
+            xp: 2400,
+            gold: 1200,
+            reliable_gold: 0,
+            net_worth: 540,
+            creep_score: CreepScore {
+                last_hits: 42,
+                denies: 7,
+            },
+            buyback: BuybackView {
+                ready_at: Tick::new(15_300),
+                respawn_penalty: Ticks::new(750),
+            },
+            backpack: BackpackView::default(),
+            upgrades: HeroUpgrades {
+                shard: true,
+                scepter_blessing: true,
+                moon_shard: false,
+                scepter_option: 2,
+                shard_option: 0,
+            },
+            stash: Some((0..6).map(|i| (i == 0).then_some(stashed)).collect()),
+            kit: Some(Kit {
+                abilities: vec![ability_view(0)],
+                items: vec![Some(item_view(55)), None],
+                town_portal: Some(item_view(8)),
+                sellable_slots: 1,
+                reincarnating: false,
+                neutral: None,
+                max_hp: 1400,
+                max_mana: 603,
+                recap: Some(DeathRecap {
+                    fell_at: Tick::new(1490),
+                    killer: RecapKiller {
+                        attacker: RecapAttacker::Hero(HeroId(3)),
+                        player: Some(SlotId::of::<5>()),
+                        level: 12,
+                    },
+                    rows: vec![
+                        RecapRow {
+                            attacker: RecapAttacker::Hero(HeroId(3)),
+                            attack: 300,
+                            entries: vec![RecapEntry {
+                                source: Inflictor::Ability(AbilityId(7)),
+                                damage: 120,
+                            }],
+                            total: 420,
+                        },
+                        RecapRow {
+                            attacker: RecapAttacker::Unit {
+                                kind: UnitKind::CreepNeutral,
+                                neutral: Some(NeutralId(2)),
+                                tier: None,
+                            },
+                            attack: 60,
+                            entries: Vec::new(),
+                            total: 60,
+                        },
+                    ],
+                    physical: 360,
+                    magical: 120,
+                    pure: 0,
+                    total: 480,
+                }),
+            }),
+            kit_mana: Some(250),
+            courier_bag: Some(vec![None, Some(item_view(9)), None, None, None, None]),
+            courier_respawn_left: Some(Ticks::new(1500)),
+            neutral_offers: vec![NeutralOfferView {
+                tier: 1,
+                madstone: 6,
+                madstone_cap: Some(6),
+                crafted_tier: 0,
+                recrafts: 0,
+                offer_tier: Some(1),
+                craft_cost: Some(6),
+                artifacts: vec![ItemId(164), ItemId(165)],
+                enchantments: vec![NeutralEnchantmentView {
+                    item: ItemId(176),
+                    level: 1,
+                }],
+                selected_artifact: None,
+                selected_enchantment: None,
             }],
         }),
     }
@@ -397,7 +399,6 @@ pub fn world_view(creeps: u32) -> WorldView {
         players: (0..2).map(player_view).collect(),
         felled_trees: Vec::new(),
         planted_trees: Vec::new(),
-        planted_tree_states: Vec::new(),
         loot: vec![loot_view()],
         aggro: (0..creeps).map(|i| aggro_view(100 + i)).collect(),
         order_delays: vec![OrderDelayView {
@@ -444,26 +445,43 @@ pub fn world_view(creeps: u32) -> WorldView {
             ready_after: Some(Ticks::new(9000)),
             charges: Some(1),
         }],
-        clock: Some(ClockShift {
-            game: Ticks::new(600),
+        clock: MatchClock {
+            game: 4500,
+            paused: false,
             day: Ticks::new(9000),
-        }),
+            light: None,
+        },
+        scores: [3, 1],
         runes: vec![rune_view()],
         pools: vec![PoolView {
             id: entity(23),
-            tier: LotusTier::Great,
             lotuses: 4,
-            next_in: Some(Ticks::new(1200)),
         }],
         tethers: Vec::new(),
         ground_zones: vec![GroundZoneView {
             id: 1,
-            ability: AbilityId::MEAT_HOOK,
+            inflictor: Inflictor::Ability(AbilityId::MEAT_HOOK),
             team: Team::Radiant,
-            center: Vec2::from_ints(5, 10),
-            radius: 50,
-            remaining_ticks: Ticks::new(60),
-            formation_ticks: Ticks::ZERO,
+            at: Vec2::from_ints(5, 10),
+            shape: ZoneShape::Circle { radius: 50 },
+            host: None,
+            remaining: Ticks::new(60),
+            formation: Ticks::ZERO,
+        }],
+        portals: vec![PortalView {
+            team: Team::Radiant,
+            entry: Vec2::from_ints(3000, 3000),
+            exit: Vec2::from_ints(12000, 12000),
+            endpoints: [Some(entity(50)), Some(entity(51))],
+            remaining: Ticks::new(600),
+        }],
+        sights: vec![SightView {
+            team: Team::Radiant,
+            at: Vec2::from_ints(5000, 5000),
+            radius: 600,
+            until: Tick::new(5500),
+            flying: true,
+            true_sight: Fixed::ZERO,
         }],
         pause: Some(PauseView {
             paused_by: Some(SlotId::of::<0>()),
@@ -480,8 +498,11 @@ pub fn world_view(creeps: u32) -> WorldView {
             creeps: false,
             free_spells: true,
             towers: true,
+            regen: true,
+            xp: true,
         }),
         lairs: vec![LairView {
+            objective: ObjectiveKind::Roshan,
             predicted_respawn_at: Some(Tick::new(9000)),
             lair: 0,
             fell_at: Some(Tick::new(1200)),
@@ -491,7 +512,6 @@ pub fn world_view(creeps: u32) -> WorldView {
                 dire: false,
             },
         }],
-        time_of_day_override: None,
         scans: vec![ScanView {
             team: Team::Radiant,
             charges: 1,
@@ -502,6 +522,7 @@ pub fn world_view(creeps: u32) -> WorldView {
                 found: true,
             }],
         }],
+        later: Vec::new(),
     }
 }
 
@@ -511,7 +532,6 @@ pub fn stock_view() -> StockView {
         team: Team::Radiant,
         item: ItemId(53),
         left: 1,
-        max: 3,
         restock_left: Ticks::new(1800),
     }
 }
@@ -538,14 +558,9 @@ pub fn match_info() -> MatchInfo {
     MatchInfo {
         match_id: 0xdead_beef,
         map: MapId(1),
+        map_edition: MapEdition::From7023,
         tick_rate: 30,
-        trees: vec![Vec2::from_ints(5000, 4000), Vec2::from_ints(11384, 12384)],
-        terrain_cells: 4,
-        terrain_rle: vec![(12, 0x81), (4, 0xc0)],
-        opaque_cells: vec![(1, 1), (2, 1)],
         mode: TickMode::Lockstep,
-        fountains: [Vec2::from_ints(1760, 2278), Vec2::from_ints(16624, 16064)],
-        secret_shops: Vec::new(),
         neutral_items: false,
         cheats: false,
         rules: MatchRules {
@@ -571,25 +586,6 @@ pub fn match_info() -> MatchInfo {
             needs_cheats: false,
         },
         catalogue: 54,
-        shop: vec![
-            ShopEntry {
-                id: ItemId(0),
-                cost: 500,
-                components: Vec::new(),
-                alternatives: Vec::new(),
-                secret_shop: false,
-            },
-            ShopEntry {
-                id: ItemId(29),
-                cost: 1400,
-                components: vec![ItemId(0), ItemId(19), ItemId(13)],
-                alternatives: vec![
-                    vec![ItemId(0), ItemId(19), ItemId(15)],
-                    vec![ItemId(0), ItemId(19), ItemId(14)],
-                ],
-                secret_shop: false,
-            },
-        ],
         picks: vec![
             Pick {
                 slot: SlotId::of::<0>(),
@@ -778,8 +774,10 @@ pub fn all_cheats() -> Vec<Cheat> {
             amount: CheatExperience::of::<500>(),
         },
         Cheat::Restore {
-            health_bp: CheatRestoreBp::of::<3500>(),
-            mana_bp: CheatRestoreBp::of::<3500>(),
+            amounts: CheatRestore::Both {
+                health: NonZeroCheatRestoreBp::of::<3500>(),
+                mana: NonZeroCheatRestoreBp::of::<3500>(),
+            },
             ticks: ModifierTicks::of::<240>(),
         },
         Cheat::Destroy {
@@ -790,6 +788,9 @@ pub fn all_cheats() -> Vec<Cheat> {
         },
         Cheat::SetGameTime {
             seconds: CheatGameTime::of::<900>(),
+        },
+        Cheat::RefreshHero {
+            what: RefreshWhat::Both,
         },
         Cheat::DemoTowers { on: false },
         Cheat::DemoSwapTeam,
@@ -810,8 +811,10 @@ pub fn all_cheats() -> Vec<Cheat> {
         },
         Cheat::SetVitals {
             target: Target::Unit(entity(7)),
-            hp: Some(CheatHp::of::<400>()),
-            mana: Some(CheatMana::of::<150>()),
+            vitals: CheatVitals::Both {
+                hp: CheatHp::of::<400>(),
+                mana: CheatMana::of::<150>(),
+            },
         },
         Cheat::SetFacing {
             target: Target::Unit(entity(7)),
@@ -823,9 +826,12 @@ pub fn all_cheats() -> Vec<Cheat> {
             buffs: false,
         },
         Cheat::EquipNeutral {
-            tier: CheatNeutralTier::of::<2>(),
-            artifact: ItemId(182),
-            enchantment: Some(ItemId(176)),
+            tier: Some(CheatNeutralTier::of::<2>()),
+            artifact: Some(ItemId(182)),
+            enchantment: Some(NeutralEnchantmentView {
+                item: ItemId(176),
+                level: 2,
+            }),
             curio_boost: true,
         },
         Cheat::Hit {
@@ -848,6 +854,8 @@ pub fn all_cheats() -> Vec<Cheat> {
         Cheat::ReliableGold {
             amount: CheatGold::of::<1200>(),
         },
+        Cheat::DemoRegen { on: false },
+        Cheat::DemoXp { on: false },
     ]
 }
 
@@ -919,38 +927,18 @@ pub fn all_events() -> Vec<EventKind> {
             unit: entity(100),
             killer: Some(entity(7)),
             denied: false,
-            gold: 0,
-            bounty: Some(86),
             assists: 0b0000_0110,
-            awards: Some(Box::new(vec![
-                GoldAward {
-                    recipient: SlotId::of::<0>(),
-                    team: Team::Radiant,
-                    kind: GoldAwardKind::KillBounty,
-                    amount: 37,
-                    gross: 37,
-                },
-                GoldAward {
-                    recipient: SlotId::of::<0>(),
-                    team: Team::Radiant,
-                    kind: GoldAwardKind::FlagbearerBonus,
-                    amount: 49,
-                    gross: 49,
-                },
-                GoldAward {
-                    recipient: SlotId::of::<2>(),
-                    team: Team::Radiant,
-                    kind: GoldAwardKind::FlagbearerBonus,
-                    amount: 49,
-                    gross: 49,
-                },
-            ])),
-            bounty_gross: None,
+            pose: Some(DeathPose {
+                at: Vec2::from_ints(2048, 2048),
+                facing: Angle { brads: 0 },
+            }),
+            audience: None,
         },
         EventKind::AbilityCast {
             caster: entity(7),
             ability: AbilityId(3),
             point: None,
+            aim_end: None,
             target: None,
             facing: None,
             level: None,
@@ -1006,10 +994,6 @@ pub fn all_events() -> Vec<EventKind> {
             at: Some(Vec2::from_ints(7904, 8976)),
             target: Some(entity(9)),
         },
-        EventKind::RuneSpawned {
-            kind: RuneKind::Arcane,
-            at: Vec2::from_ints(7576, 10328),
-        },
         EventKind::RuneActivated {
             unit: entity(7),
             kind: RuneKind::Haste,
@@ -1026,10 +1010,6 @@ pub fn all_events() -> Vec<EventKind> {
             at: Vec2::from_ints(10396, 8000),
             team: Team::Dire,
         },
-        EventKind::LotusGrown {
-            pool: entity(23),
-            tier: LotusTier::Healing,
-        },
         EventKind::LotusPlucked {
             pool: entity(23),
             unit: Some(entity(7)),
@@ -1038,6 +1018,37 @@ pub fn all_events() -> Vec<EventKind> {
         EventKind::AttackLaunched {
             attacker: entity(7),
             target: Some(entity(9)),
+        },
+        EventKind::Paid {
+            to: SlotId::of::<0>(),
+            team: Team::Radiant,
+            payment: Payment::Gold {
+                amount: 37,
+                gross: 37,
+                why: GoldWhy::KillBounty,
+            },
+            from: Some(entity(100)),
+        },
+        EventKind::Paid {
+            to: SlotId::of::<0>(),
+            team: Team::Radiant,
+            payment: Payment::Gold {
+                amount: 40,
+                gross: 40,
+                why: GoldWhy::Rune,
+            },
+            from: None,
+        },
+        EventKind::Paid {
+            to: SlotId::of::<0>(),
+            team: Team::Radiant,
+            payment: Payment::Madstone { amount: 2 },
+            from: Some(entity(101)),
+        },
+        EventKind::Proc {
+            inflictor: Inflictor::Item(ItemId::MAELSTROM),
+            carrier: Some(entity(7)),
+            target: Some(entity(100)),
         },
     ]
 }
@@ -1070,6 +1081,7 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
             },
             seen: Some(Tick::new(5399)),
             queue: QueueMode::Append,
+            layout: None,
         },
         ClientMsg::Order {
             unit: None,
@@ -1079,6 +1091,7 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
             },
             seen: Some(Tick::new(5399)),
             queue: QueueMode::ReplaceQueued,
+            layout: Some(2),
         },
         ClientMsg::SeatOrder {
             seq: 12347,
@@ -1260,9 +1273,14 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
             tick: Tick::new(5401),
             at_us: 9_000_000_123,
         },
-        ServerMsg::Scenery {
-            map: MapId(0),
-            trees: vec![Vec2::from_ints(128, -256), Vec2::from_ints(7552, 9024)],
+        ServerMsg::Resumed {
+            committed: 41,
+            fates: vec![OrderFate {
+                seq: 41,
+                tick: Tick::new(5400),
+                rejected: None,
+            }],
+            baseline: Box::new(SideRecord::empty(Team::Radiant)),
         },
         ServerMsg::MatchAborted {
             reason: AbortReason::TimeLimit,
@@ -1329,11 +1347,6 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
             tick: Tick::new(5400),
             slot: SlotId::of::<0>(),
         },
-        ReplayRecord::SeatName {
-            slot: SlotId::of::<0>(),
-            name: "recorded player".to_owned(),
-            bot: false,
-        },
         ReplayRecord::SideFacts(SideFacts {
             tick: Tick::new(5400),
             images: vec![(entity(7), entity(3)), (entity(8), entity(3))],
@@ -1350,6 +1363,10 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
                 ground: Fixed::from_int(128),
                 zoom: Fixed::from_ratio(1, 2),
             },
+        },
+        ReplayRecord::Keyframe {
+            tick: Tick::new(5400),
+            records: 1,
         },
         ReplayRecord::InferredOrders {
             tick: Tick::new(5400),
@@ -1369,6 +1386,16 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
                 },
             ],
         },
+        ReplayRecord::LobbyClock {
+            since_open: GameSpan::from_millis(12_500),
+        },
+        ReplayRecord::DraftFacts(Box::new(DraftFacts {
+            bans: vec![(Some(Team::Radiant), HeroId(0))],
+            hidden: vec![(Team::Dire, HeroId(1))],
+            considered: vec![(SlotId::of::<0>(), HeroId(0))],
+            inspected: vec![(SlotId::of::<0>(), HeroId(1))],
+            lanes: vec![(SlotId::of::<0>(), LaneId::Mid)],
+        })),
     ]
 }
 
@@ -1412,10 +1439,10 @@ pub fn server_msg_name(msg: &ServerMsg) -> &'static str {
         ServerMsg::Compressed(_) => "Compressed",
         ServerMsg::Echo { .. } => "Echo",
         ServerMsg::OrderReceived { .. } => "OrderReceived",
-        ServerMsg::Scenery { .. } => "Scenery",
         ServerMsg::MatchAborted { .. } => "MatchAborted",
         ServerMsg::TimeLimitNear { .. } => "TimeLimitNear",
         ServerMsg::SeatIdentity(_) => "SeatIdentity",
         ServerMsg::WorkshopCastability(_) => "WorkshopCastability",
+        ServerMsg::Resumed { .. } => "Resumed",
     }
 }

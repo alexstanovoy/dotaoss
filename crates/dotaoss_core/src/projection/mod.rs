@@ -57,13 +57,13 @@ pub fn open_view_needs_redaction(view: &WorldView) -> bool {
         || view
             .players
             .iter()
-            .any(|player| player.neutral_offer().is_some())
+            .any(|player| !player.neutral_offers().is_empty())
 }
 
 /// Redacts a [`WorldView`] for an open-eyed spectator.
 ///
 /// Open spectators borrow sight, never per-seat input acknowledgements (`order_delays[*].settled`)
-/// or private neutral crafting offers (`players[*].neutral_offer`).
+/// or private neutral crafting offers (`players[*].own.neutral_offers`).
 #[must_use]
 pub fn redact_open_view(view: &WorldView) -> WorldView {
     let mut open = view.clone();
@@ -71,7 +71,9 @@ pub fn redact_open_view(view: &WorldView) -> WorldView {
         delay.settled = None;
     }
     for player in &mut open.players {
-        player.set_neutral_offer(None);
+        if let Some(own) = &mut player.own {
+            own.neutral_offers.clear();
+        }
     }
     open
 }
@@ -102,11 +104,11 @@ struct ProjectorSnapshot {
     illusion_first_seen: BTreeMap<EntityId, u32>,
     enemy_sightings: BTreeMap<SlotId, (u8, Tick)>,
     known_felled: BTreeSet<u32>,
-    known_planted: Vec<Vec2>,
-    known_planted_set: BTreeSet<(i32, i32)>,
-    known_planted_states: BTreeMap<u32, PlantedTreeView>,
+    known_planted: BTreeMap<u32, PlantedTreeView>,
     planted_raw_to_local: BTreeMap<u32, u32>,
     next_planted_id: u32,
+    effect_keys: crate::disclosure::EffectKeyMap,
+    zone_keys: crate::disclosure::ZoneKeyMap,
     known_pools: BTreeMap<EntityId, PoolView>,
     known_effect_caster_teams: BTreeMap<(EntityId, EffectId), Team>,
     ground_distillers: GroundDistillerTracker,
@@ -154,11 +156,11 @@ impl ProjectorState {
                 illusion_first_seen: BTreeMap::new(),
                 enemy_sightings: BTreeMap::new(),
                 known_felled: BTreeSet::new(),
-                known_planted: Vec::new(),
-                known_planted_set: BTreeSet::new(),
-                known_planted_states: BTreeMap::new(),
+                known_planted: BTreeMap::new(),
                 planted_raw_to_local: BTreeMap::new(),
                 next_planted_id: 0,
+                effect_keys: crate::disclosure::EffectKeyMap::default(),
+                zone_keys: crate::disclosure::ZoneKeyMap::default(),
                 known_pools: BTreeMap::new(),
                 known_effect_caster_teams: BTreeMap::new(),
                 ground_distillers: GroundDistillerTracker::default(),
@@ -181,8 +183,6 @@ impl ProjectorState {
         }
     }
 }
-
-use dotaoss_proto::Vec2;
 
 fn default_replay_key(team: Team) -> ProjectionKey {
     let seed = match team {
@@ -264,11 +264,11 @@ pub struct SideProjector {
     // Stateful fog memory.
     enemy_sightings: BTreeMap<SlotId, (u8, Tick)>,
     known_felled: BTreeSet<u32>,
-    known_planted: Vec<Vec2>,
-    known_planted_set: BTreeSet<(i32, i32)>,
-    known_planted_states: BTreeMap<u32, PlantedTreeView>,
+    known_planted: BTreeMap<u32, PlantedTreeView>,
     planted_raw_to_local: BTreeMap<u32, u32>,
     next_planted_id: u32,
+    effect_keys: crate::disclosure::EffectKeyMap,
+    zone_keys: crate::disclosure::ZoneKeyMap,
     known_pools: BTreeMap<EntityId, PoolView>,
     known_effect_caster_teams: BTreeMap<(EntityId, EffectId), Team>,
     ground_distillers: GroundDistillerTracker,
@@ -317,10 +317,10 @@ impl SideProjector {
             projector.enemy_sightings = snap.enemy_sightings.clone();
             projector.known_felled = snap.known_felled.clone();
             projector.known_planted = snap.known_planted.clone();
-            projector.known_planted_set = snap.known_planted_set.clone();
-            projector.known_planted_states = snap.known_planted_states.clone();
             projector.planted_raw_to_local = snap.planted_raw_to_local.clone();
             projector.next_planted_id = snap.next_planted_id;
+            projector.effect_keys = snap.effect_keys.clone();
+            projector.zone_keys = snap.zone_keys.clone();
             projector.known_pools = snap.known_pools.clone();
             projector.known_effect_caster_teams = snap.known_effect_caster_teams.clone();
             projector.ground_distillers = snap.ground_distillers.clone();
@@ -361,10 +361,10 @@ impl SideProjector {
                 enemy_sightings: self.enemy_sightings.clone(),
                 known_felled: self.known_felled.clone(),
                 known_planted: self.known_planted.clone(),
-                known_planted_set: self.known_planted_set.clone(),
-                known_planted_states: self.known_planted_states.clone(),
                 planted_raw_to_local: self.planted_raw_to_local.clone(),
                 next_planted_id: self.next_planted_id,
+                effect_keys: self.effect_keys.clone(),
+                zone_keys: self.zone_keys.clone(),
                 known_pools: self.known_pools.clone(),
                 known_effect_caster_teams: self.known_effect_caster_teams.clone(),
                 ground_distillers: self.ground_distillers.clone(),
@@ -417,11 +417,11 @@ impl SideProjector {
             illusion_first_seen: BTreeMap::new(),
             enemy_sightings: BTreeMap::new(),
             known_felled: BTreeSet::new(),
-            known_planted: Vec::new(),
-            known_planted_set: BTreeSet::new(),
-            known_planted_states: BTreeMap::new(),
+            known_planted: BTreeMap::new(),
             planted_raw_to_local: BTreeMap::new(),
             next_planted_id: 0,
+            effect_keys: crate::disclosure::EffectKeyMap::default(),
+            zone_keys: crate::disclosure::ZoneKeyMap::default(),
             known_pools: BTreeMap::new(),
             known_effect_caster_teams: BTreeMap::new(),
             ground_distillers: GroundDistillerTracker::default(),
@@ -658,17 +658,14 @@ impl SideProjector {
             enemy_sightings: &mut self.enemy_sightings,
             known_felled: &mut self.known_felled,
             known_planted: &mut self.known_planted,
-            known_planted_set: &mut self.known_planted_set,
-            known_planted_states: &mut self.known_planted_states,
             planted_raw_to_local: &mut self.planted_raw_to_local,
             next_planted_id: &mut self.next_planted_id,
+            effect_keys: &mut self.effect_keys,
+            zone_keys: &mut self.zone_keys,
             known_pools: &mut self.known_pools,
             known_effect_caster_teams: &mut self.known_effect_caster_teams,
             extra_sights: &extra_sights,
-            prev_clock: self
-                .last_raw
-                .as_ref()
-                .map(|previous| (previous.game_tick, previous.clock_shift)),
+            prev_clock_game: self.last_raw.as_ref().map(|previous| previous.clock_game),
             prev_raw_units: &self.curr_raw_units,
             prev_projectiles: self.last_raw.as_ref().map_or(&[], |last| &last.projectiles),
             prev_visible_units: &self.curr_visible_units,
@@ -983,7 +980,8 @@ impl SideProjector {
                 None
             }
             ReplayRecord::Leave { .. }
-            | ReplayRecord::SeatName { .. }
+            | ReplayRecord::LobbyClock { .. }
+            | ReplayRecord::DraftFacts(_)
             | ReplayRecord::Camera { .. }
             | ReplayRecord::Keyframe { .. }
             | ReplayRecord::InferredOrders { .. }

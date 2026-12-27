@@ -1,19 +1,267 @@
-//! Raw 40-byte build preamble exchanged before any postcard decoding.
+//! Raw wire preamble and `.drp` replay header exchanged before any postcard decoding.
 //!
 //! Every live wire connection (TCP byte stream, first WebSocket binary message, or memory pipe)
-//! sends `8B b"DOTAOSS1" || 32B BUILD_ID` in both directions. Every `.drp` replay starts with
-//! `8B b"DOTAOSSR" || 32B BUILD_ID` before its Zstandard stream or plain records.
+//! sends `8B b"DOTAOSS1" || 32B BUILD_ID` (`PREAMBLE_LEN = 40`) in both directions.
+//! Every `.drp` replay starts with a raw 56-byte [`ReplayHeader`] (`REPLAY_HEADER_LEN = 56`):
+//! `8B b"DOTAOSSR" || 2B epoch || 2B minor || 12B id_counts || 32B build_id` before its
+//! Zstandard stream or plain records.
 
 use core::fmt;
 
-/// Byte length of the raw wire or replay preamble (`8B magic || 32B BUILD_ID`).
+use crate::{IdSpace, registered_count};
+
+/// Byte length of the raw wire preamble (`8B magic || 32B BUILD_ID`).
 pub const PREAMBLE_LEN: usize = 40;
+
+/// Byte length of the raw `.drp` replay header
+/// (`8B magic || 2B epoch || 2B minor || 6x2B id_counts || 32B build_id`).
+pub const REPLAY_HEADER_LEN: usize = 56;
 
 /// Magic bytes for a live wire connection preamble.
 pub const WIRE_PREAMBLE_MAGIC: [u8; 8] = *b"DOTAOSS1";
 
-/// Magic bytes for a `.drp` replay preamble.
+/// Magic bytes for a `.drp` replay header.
 pub const REPLAY_PREAMBLE_MAGIC: [u8; 8] = *b"DOTAOSSR";
+
+/// Wire format revision: frozen structs, enums that grow only at the end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WireRevision {
+    pub epoch: u16,
+    pub minor: u16,
+}
+
+impl WireRevision {
+    /// Current frozen Protocol v2 revision.
+    pub const CURRENT: Self = Self { epoch: 2, minor: 0 };
+
+    /// Frozen structs, enums that grow at the end: a reader reads its own epoch up to its own minor.
+    #[must_use]
+    pub const fn reads(self, written: Self) -> bool {
+        self.epoch == written.epoch && self.minor >= written.minor
+    }
+}
+
+/// Registered ID table sizes in each of the six dense ID spaces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ReplayIdCounts {
+    pub heroes: u16,
+    pub abilities: u16,
+    pub items: u16,
+    pub effects: u16,
+    pub neutrals: u16,
+    pub units: u16,
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "const assert verifies each registered_count fits u16"
+)]
+const fn count_u16(space: IdSpace) -> u16 {
+    let n = registered_count(space);
+    assert!(n <= u16::MAX as usize);
+    n as u16
+}
+
+impl ReplayIdCounts {
+    /// Registered ID counts for this build.
+    pub const CURRENT: Self = Self {
+        heroes: count_u16(IdSpace::Hero),
+        abilities: count_u16(IdSpace::Ability),
+        items: count_u16(IdSpace::Item),
+        effects: count_u16(IdSpace::Effect),
+        neutrals: count_u16(IdSpace::Neutral),
+        units: count_u16(IdSpace::Unit),
+    };
+
+    /// Whether a reader with `self` ID tables knows every ID that `written` may reference.
+    #[must_use]
+    pub const fn reads(self, written: Self) -> bool {
+        self.heroes >= written.heroes
+            && self.abilities >= written.abilities
+            && self.items >= written.items
+            && self.effects >= written.effects
+            && self.neutrals >= written.neutrals
+            && self.units >= written.units
+    }
+}
+
+/// Raw 56-byte `.drp` replay header decoded before reading any postcard frame.
+///
+/// Compatibility is gated by `revision` and `ids` alone so rule/hero edits do not break existing
+/// recordings; `build_id` is retained as provenance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ReplayHeader {
+    pub revision: WireRevision,
+    pub ids: ReplayIdCounts,
+    pub build_id: [u8; 32],
+}
+
+impl ReplayHeader {
+    /// Header for a `.drp` replay written by this build with the given `build_id` provenance.
+    #[must_use]
+    pub const fn current(build_id: [u8; 32]) -> Self {
+        Self {
+            revision: WireRevision::CURRENT,
+            ids: ReplayIdCounts::CURRENT,
+            build_id,
+        }
+    }
+}
+
+/// Why a raw 56-byte `.drp` replay header was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplayHeaderError {
+    /// Opening 8 bytes did not match [`REPLAY_PREAMBLE_MAGIC`].
+    BadMagic([u8; 8]),
+    /// Replay was written with an incompatible epoch or newer minor revision.
+    IncompatibleRevision {
+        reader: WireRevision,
+        file: WireRevision,
+    },
+    /// Replay was written with larger ID tables than this build recognizes.
+    UnknownIds {
+        reader: ReplayIdCounts,
+        file: ReplayIdCounts,
+    },
+}
+
+impl fmt::Display for ReplayHeaderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BadMagic(_) => f.write_str("unexpected replay header magic"),
+            Self::IncompatibleRevision { reader, file } => write!(
+                f,
+                "incompatible replay wire revision: file is {}.{}, reader supports {}.0..={}.{}",
+                file.epoch, file.minor, reader.epoch, reader.epoch, reader.minor
+            ),
+            Self::UnknownIds { reader, file } => write!(
+                f,
+                "replay references newer ID tables ({file:?}) than this build supports ({reader:?})"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ReplayHeaderError {}
+
+/// Encodes a [`ReplayHeader`] into its raw 56-byte representation.
+#[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "const fn loop over fixed literals into [u8; 56]"
+)]
+pub const fn encode_replay_header(header: ReplayHeader) -> [u8; REPLAY_HEADER_LEN] {
+    let mut out = [0u8; REPLAY_HEADER_LEN];
+    let mut i = 0;
+    while i < 8 {
+        out[i] = REPLAY_PREAMBLE_MAGIC[i];
+        i += 1;
+    }
+    let words = [
+        header.revision.epoch,
+        header.revision.minor,
+        header.ids.heroes,
+        header.ids.abilities,
+        header.ids.items,
+        header.ids.effects,
+        header.ids.neutrals,
+        header.ids.units,
+    ];
+    let mut w = 0;
+    while w < 8 {
+        let le = words[w].to_le_bytes();
+        out[8 + w * 2] = le[0];
+        out[8 + w * 2 + 1] = le[1];
+        w += 1;
+    }
+    let mut j = 0;
+    while j < 32 {
+        out[24 + j] = header.build_id[j];
+        j += 1;
+    }
+    out
+}
+
+/// Decodes a raw 56-byte `.drp` replay header and checks its magic bytes.
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "const fn loop over fixed literals from [u8; 56]"
+)]
+pub const fn decode_replay_header(
+    bytes: &[u8; REPLAY_HEADER_LEN],
+) -> Result<ReplayHeader, ReplayHeaderError> {
+    let mut magic = [0u8; 8];
+    let mut i = 0;
+    while i < 8 {
+        magic[i] = bytes[i];
+        i += 1;
+    }
+    let mut same = true;
+    let mut k = 0;
+    while k < 8 {
+        if magic[k] != REPLAY_PREAMBLE_MAGIC[k] {
+            same = false;
+        }
+        k += 1;
+    }
+    if !same {
+        return Err(ReplayHeaderError::BadMagic(magic));
+    }
+    let mut words = [0u16; 8];
+    let mut w = 0;
+    while w < 8 {
+        words[w] = u16::from_le_bytes([bytes[8 + w * 2], bytes[8 + w * 2 + 1]]);
+        w += 1;
+    }
+    let mut build_id = [0u8; 32];
+    let mut j = 0;
+    while j < 32 {
+        build_id[j] = bytes[24 + j];
+        j += 1;
+    }
+    Ok(ReplayHeader {
+        revision: WireRevision {
+            epoch: words[0],
+            minor: words[1],
+        },
+        ids: ReplayIdCounts {
+            heroes: words[2],
+            abilities: words[3],
+            items: words[4],
+            effects: words[5],
+            neutrals: words[6],
+            units: words[7],
+        },
+        build_id,
+    })
+}
+
+/// Decodes and checks a `.drp` replay header against the reader's revision and ID counts.
+pub const fn check_replay_header(
+    bytes: &[u8; REPLAY_HEADER_LEN],
+    reader_revision: WireRevision,
+    reader_ids: ReplayIdCounts,
+) -> Result<ReplayHeader, ReplayHeaderError> {
+    let header = match decode_replay_header(bytes) {
+        Ok(header) => header,
+        Err(err) => return Err(err),
+    };
+    if !reader_revision.reads(header.revision) {
+        return Err(ReplayHeaderError::IncompatibleRevision {
+            reader: reader_revision,
+            file: header.revision,
+        });
+    }
+    if !reader_ids.reads(header.ids) {
+        return Err(ReplayHeaderError::UnknownIds {
+            reader: reader_ids,
+            file: header.ids,
+        });
+    }
+    Ok(header)
+}
 
 /// Why a raw 40-byte preamble was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

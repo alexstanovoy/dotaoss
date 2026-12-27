@@ -6,14 +6,14 @@ use dotaoss_scenarios::ServerKits as _;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use dotaoss_client::{IssuedOrder, purchase_context, purchase_fits, sold_items};
+use dotaoss_client_sdk::{IssuedOrder, purchase_context, purchase_fits, sold_items};
 use dotaoss_core::{
     Catalogue, DEMO_ID, DOTA_HOME_SHOPS, DOTA_ID, ITEMS, item_by_key, map_of, rules,
 };
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, Cheat, DamageKind, EffectId, EntityId, EventKind, Fixed, GoldAward,
-    GoldAwardKind, HERO_ITEM_SLOTS, HeroId, ItemId, ItemSlot, MapId, ObjectiveSet, Order,
-    RejectReason, RulePreset, RuneKind, RuneSet, STASH_SLOTS, SlotId, Target, Team, UnitKind, Vec2,
+    AbilityId, AbilitySlot, Cheat, DamageKind, EffectId, EntityId, EventKind, Fixed, GoldWhy,
+    HERO_ITEM_SLOTS, HeroId, ItemId, ItemSlot, MapId, ObjectiveSet, Order, Payment, RejectReason,
+    RulePreset, RuneKind, RuneSet, STASH_SLOTS, SlotId, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item, offset,
@@ -1677,65 +1677,72 @@ fn flagbearer_player_kill_pays_bounty_and_ally_bonus_and_hides_from_enemy() {
             .any()
     });
 
-    let ev_rad = s
+    assert!(
+        s.events_for(killer)
+            .since(mark)
+            .find(|e| matches!(e, EventKind::Died { unit, .. } if *unit == flag_id))
+            .is_some()
+    );
+    let payments: Vec<_> = s
         .events_for(killer)
         .since(mark)
-        .find(|e| matches!(e, EventKind::Died { unit, .. } if *unit == flag_id))
-        .unwrap();
-    let EventKind::Died {
-        bounty: Some(total),
-        awards: Some(awards),
-        ..
-    } = &ev_rad.kind
-    else {
-        panic!("expected bounty + awards: {:?}", ev_rad.kind);
-    };
-    let kill_award = awards
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Paid {
+                to,
+                team,
+                payment: Payment::Gold { amount, gross, why },
+                from,
+            } if from == Some(flag_id) => Some((to, team, why, amount, gross)),
+            _ => None,
+        })
+        .collect();
+    let kill_award = payments
         .iter()
-        .find(|a| a.recipient == SlotId::of::<0>() && a.kind == GoldAwardKind::KillBounty)
+        .find(|&&(to, _, why, _, _)| to == SlotId::of::<0>() && why == GoldWhy::KillBounty)
+        .copied()
         .unwrap();
-    let bonus_k = awards
+    let bonus_k = payments
         .iter()
-        .find(|a| a.recipient == SlotId::of::<0>() && a.kind == GoldAwardKind::FlagbearerBonus)
+        .find(|&&(to, _, why, _, _)| to == SlotId::of::<0>() && why == GoldWhy::FlagbearerBonus)
+        .copied()
         .unwrap();
-    let bonus_a = awards
+    let bonus_a = payments
         .iter()
-        .find(|a| a.recipient == SlotId::of::<2>() && a.kind == GoldAwardKind::FlagbearerBonus)
+        .find(|&&(to, _, why, _, _)| to == SlotId::of::<2>() && why == GoldWhy::FlagbearerBonus)
+        .copied()
         .unwrap();
-    assert_eq!(bonus_k.amount, bonus_a.amount);
+    assert_eq!(bonus_k.3, bonus_a.3);
     // Melee flagbearer bounty drawn from 34..=39; the bonus is 10 plus a draw of its own from the
     // same range, made as the flagbearer spawned.
-    assert!((34..=39).contains(&kill_award.amount));
-    assert!((44..=49).contains(&bonus_k.amount));
-    assert_eq!(*total, kill_award.amount + bonus_k.amount);
+    assert!((34..=39).contains(&kill_award.3));
+    assert!((44..=49).contains(&bonus_k.3));
+    let total = kill_award.3 + bonus_k.3;
     assert_eq!(
-        *bonus_a,
-        GoldAward {
-            recipient: SlotId::of::<2>(),
-            team: Team::Radiant,
-            kind: GoldAwardKind::FlagbearerBonus,
-            amount: bonus_k.amount,
-            gross: bonus_k.amount,
-        }
+        bonus_a,
+        (
+            SlotId::of::<2>(),
+            Team::Radiant,
+            GoldWhy::FlagbearerBonus,
+            bonus_k.3,
+            bonus_k.3,
+        )
     );
     assert_eq!(s.player(killer).creep_score().unwrap().last_hits, lh0 + 1);
-    assert!(s.player(killer).gold() - gk0 >= *total);
-    assert!(s.player(ally).gold() - ga0 >= bonus_a.amount);
+    assert!(s.player(killer).gold() - gk0 >= total);
+    assert!(s.player(ally).gold() - ga0 >= bonus_a.3);
     assert!(s.player(dire).gold() - gd0 <= 5);
 
-    let ev_dire = s
-        .events_for(dire)
-        .since(mark)
-        .find(|e| matches!(e, EventKind::Died { unit, .. } if *unit == dire_flag_id))
-        .unwrap();
-    assert!(matches!(
-        ev_dire.kind,
-        EventKind::Died {
-            bounty: None,
-            awards: None,
-            ..
-        }
-    ));
+    assert!(
+        s.events_for(dire)
+            .since(mark)
+            .find(|e| matches!(e, EventKind::Died { unit, .. } if *unit == dire_flag_id))
+            .is_some()
+    );
+    assert!(s.events_for(dire).since(mark).all().all(|e| !matches!(
+        e.kind,
+        EventKind::Paid { from: Some(u), .. } if u == dire_flag_id
+    )));
 }
 
 #[test]
@@ -1753,38 +1760,33 @@ fn flagbearer_lane_creep_kill_grants_zero_bonus_and_hides_from_enemy() {
             .of_unit(flag_id)
             .any()
     });
-    let ev_rad = s
-        .events_for(killer)
-        .since(mark)
-        .find(|e| matches!(e, EventKind::Died { unit, .. } if *unit == flag_id))
-        .unwrap();
-    let EventKind::Died {
-        bounty: Some(0),
-        awards,
-        ..
-    } = &ev_rad.kind
-    else {
-        panic!("expected zero bounty: {:?}", ev_rad.kind);
-    };
     assert!(
-        awards
-            .iter()
-            .flat_map(|list| list.iter())
-            .all(|a| a.kind != GoldAwardKind::FlagbearerBonus)
+        s.events_for(killer)
+            .since(mark)
+            .find(|e| matches!(e, EventKind::Died { unit, .. } if *unit == flag_id))
+            .is_some()
     );
-    let ev_dire = s
-        .events_for(dire)
-        .since(mark)
-        .find(|e| matches!(e, EventKind::Died { unit, .. } if *unit == dire_flag_id))
-        .unwrap();
-    assert!(matches!(
-        ev_dire.kind,
-        EventKind::Died {
-            bounty: None,
-            awards: None,
+    assert!(s.events_for(killer).since(mark).all().all(|e| !matches!(
+        e.kind,
+        EventKind::Paid {
+            payment: Payment::Gold {
+                why: GoldWhy::FlagbearerBonus | GoldWhy::KillBounty,
+                ..
+            },
+            from: Some(u),
             ..
-        }
-    ));
+        } if u == flag_id
+    )));
+    assert!(
+        s.events_for(dire)
+            .since(mark)
+            .find(|e| matches!(e, EventKind::Died { unit, .. } if *unit == dire_flag_id))
+            .is_some()
+    );
+    assert!(s.events_for(dire).since(mark).all().all(|e| !matches!(
+        e.kind,
+        EventKind::Paid { from: Some(u), .. } if u == dire_flag_id
+    )));
 }
 
 // =============================================================================

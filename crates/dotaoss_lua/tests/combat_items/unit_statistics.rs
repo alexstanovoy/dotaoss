@@ -111,7 +111,7 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
             .find(|unit| unit.id == own)
             .expect("hero");
         body.mana = 73;
-        body.attack_speed = 250;
+        body.attack_speed = dotaoss_proto::Fixed::from_int(250);
         body.max_mana = 1000;
         kit = Some(dotaoss_proto::Kit {
             abilities: body.abilities.clone(),

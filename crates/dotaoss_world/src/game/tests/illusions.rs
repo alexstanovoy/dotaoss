@@ -47,6 +47,8 @@ pub fn stand_in_illusion(world: &mut World, hero: Entity, at: Vec2) -> Entity {
             item_potency: dotaoss_core::ItemPotency::ILLUSION,
             strong: false,
             full_vision: false,
+            snapshot_scepter: false,
+            snapshot_shard: false,
         },
     );
     world.put_modifier(
@@ -74,12 +76,10 @@ fn hidden_dealer_non_hero_death_clears_credited_hero() {
             unit: id(10),
             killer: Some(id(1)),
             denied: false,
-            gold: 0,
-            bounty: Some(40),
             assists: 0b10,
-            awards: None,
             credited_hero: Some(Box::new(id(2))),
-            bounty_gross: None,
+            pose: None,
+            audience: None,
         },
         visible_to: EventVisibility::Everyone,
         gold_hidden_from: Some(Team::Dire),
@@ -88,7 +88,6 @@ fn hidden_dealer_non_hero_death_clears_credited_hero() {
     let dire = crate::game::perspective::visible_events(&events, Some(Team::Dire));
     let Some(EventKind::Died {
         killer,
-        bounty,
         assists,
         credited_hero,
         ..
@@ -97,8 +96,8 @@ fn hidden_dealer_non_hero_death_clears_credited_hero() {
         panic!("expected Died event");
     };
     assert_eq!(
-        (*killer, *bounty, *assists, credited_hero.as_deref()),
-        (None, None, 0, None)
+        (*killer, *assists, credited_hero.as_deref()),
+        (None, 0, None)
     );
 }
 

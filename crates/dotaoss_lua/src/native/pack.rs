@@ -4,7 +4,7 @@ use super::{
     worker::{draft_frame, replay_draft_frames, setup},
 };
 use crate::{BindingError, BotSeat, Keys, Limits, LuaTeam, ModuleBank, modules::Sources};
-use dotaoss_client::Lobby;
+use dotaoss_client_sdk::Lobby;
 use dotaoss_proto::{MapId, RulePreset, ServerMsg, Team};
 use std::sync::Arc;
 

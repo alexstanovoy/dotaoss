@@ -15,22 +15,18 @@ newtype AbilitySlot u8
 field AbilityView 0 id: AbilityId
 field AbilityView 1 level: Option<u8>
 field AbilityView 2 max_level: u8
-field AbilityView 3 cooldown_left: Ticks
-field AbilityView 4 mana_cost: Option<i32>
-field AbilityView 5 range: Option<i32>
-field AbilityView 6 aim: Aim
-field AbilityView 7 passive: bool
-field AbilityView 8 on: bool
-field AbilityView 9 learnable: Option<bool>
-field AbilityView 10 charges: u8
-field AbilityView 11 charge_restore_left: Ticks
-field AbilityView 12 visible: bool
-field AbilityView 13 enabled: Option<bool>
+field AbilityView 3 aim: Aim
+field AbilityView 4 passive: bool
+field AbilityView 5 on: bool
+field AbilityView 6 own: Option<OwnAbilityView>
 variant AbortReason 0 TimeLimit
 variant AbortReason 1 Stopped
 variant AbortReason 2 Internal
-field ActionPhaseView 0 phase: UnitActionPhase
-field ActionPhaseView 1 elapsed: Ticks
+variant ActionPhase 0 AttackWindup
+variant ActionPhase 1 AttackBackswing
+variant ActionPhase 2 CastPoint
+variant ActionPhase 3 Channel
+variant ActionPhase 4 CastBackswing
 field ActivityFlags 0 bits: u32
 field ActivityView 0 modifiers: ActivityFlags
 field ActivityView 1 rate_bp: u32
@@ -73,13 +69,13 @@ field BarrierView 1 remaining: u32
 field BarrierView 2 maximum: u32
 field BarrierView 3 effect: Option<EffectId>
 field BarrierView 4 inflictor: Option<Inflictor>
+newtype Beat u64
 variant Body 0 Text(String)
 variant Body 1 Ping(Ping)
 variant Body 2 Call(TeamCall)
 newtype BoundedModifierSpec ModifierSpec
-field BuybackView 0 cost: i32
-field BuybackView 1 ready_at: Tick
-field BuybackView 2 respawn_penalty: Ticks
+field BuybackView 0 ready_at: Tick
+field BuybackView 1 respawn_penalty: Ticks
 variant CallObjective 0 Roshan
 variant CallObjective 1 Tormentor
 variant CallObjective 2 SmokeGank
@@ -110,10 +106,9 @@ field CaptainsModeState 6 dire_picks: Vec<HeroId>
 field CaptainsModeState 7 phase_left: GameSpan
 field CaptainsModeState 8 radiant_reserve: GameSpan
 field CaptainsModeState 9 dire_reserve: GameSpan
-field CastView 0 ability: Option<AbilityId>
-field CastView 1 goes_off_in: Ticks
-field ChannelView 0 ability: AbilityId
-field ChannelView 1 elapsed: Ticks
+field CastRates 0 cooldown_bp: i32
+field CastRates 1 item_cooldown_bp: i32
+field CastRates 2 mana_cost_bp: i32
 variant Cheat 0 Gold {}
 field Cheat::Gold 0 amount: i32
 variant Cheat 1 Levels {}
@@ -183,9 +178,8 @@ field Cheat::Control 2 ticks: ModifierTicks
 variant Cheat 32 Experience {}
 field Cheat::Experience 0 amount: u32
 variant Cheat 33 Restore {}
-field Cheat::Restore 0 health_bp: u16
-field Cheat::Restore 1 mana_bp: u16
-field Cheat::Restore 2 ticks: ModifierTicks
+field Cheat::Restore 0 amounts: CheatRestore
+field Cheat::Restore 1 ticks: ModifierTicks
 variant Cheat 34 Destroy {}
 field Cheat::Destroy 0 target: Target
 variant Cheat 35 LearnAbility {}
@@ -197,8 +191,7 @@ field Cheat::SetGameTime 0 seconds: u32
 variant Cheat 38 ToggleUpgrade {}
 field Cheat::ToggleUpgrade 0 scepter: bool
 variant Cheat 39 RefreshHero {}
-field Cheat::RefreshHero 0 spells: bool
-field Cheat::RefreshHero 1 health: bool
+field Cheat::RefreshHero 0 what: RefreshWhat
 variant Cheat 40 DemoTowers {}
 field Cheat::DemoTowers 0 on: bool
 variant Cheat 41 DemoSwapTeam
@@ -213,8 +206,7 @@ variant Cheat 46 DemoSpawnUnit {}
 field Cheat::DemoSpawnUnit 0 unit: DemoUnit
 variant Cheat 47 SetVitals {}
 field Cheat::SetVitals 0 target: Target
-field Cheat::SetVitals 1 hp: Option<i32>
-field Cheat::SetVitals 2 mana: Option<i32>
+field Cheat::SetVitals 1 vitals: CheatVitals
 variant Cheat 48 SetFacing {}
 field Cheat::SetFacing 0 target: Target
 field Cheat::SetFacing 1 toward: Vec2
@@ -223,9 +215,9 @@ field Cheat::Dispel 0 target: Target
 field Cheat::Dispel 1 strong: bool
 field Cheat::Dispel 2 buffs: bool
 variant Cheat 50 EquipNeutral {}
-field Cheat::EquipNeutral 0 tier: u8
-field Cheat::EquipNeutral 1 artifact: ItemId
-field Cheat::EquipNeutral 2 enchantment: Option<ItemId>
+field Cheat::EquipNeutral 0 tier: Option<u8>
+field Cheat::EquipNeutral 1 artifact: Option<ItemId>
+field Cheat::EquipNeutral 2 enchantment: Option<NeutralEnchantmentView>
 field Cheat::EquipNeutral 3 curio_boost: bool
 variant Cheat 51 Hit {}
 field Cheat::Hit 0 target: Target
@@ -240,10 +232,26 @@ variant Cheat 53 PlantTree {}
 field Cheat::PlantTree 0 at: Vec2
 variant Cheat 54 ReliableGold {}
 field Cheat::ReliableGold 0 amount: i32
+variant Cheat 55 DemoRegen {}
+field Cheat::DemoRegen 0 on: bool
+variant Cheat 56 DemoXp {}
+field Cheat::DemoXp 0 on: bool
+variant CheatRestore 0 Health(u16)
+variant CheatRestore 1 Mana(u16)
+variant CheatRestore 2 Both {}
+field CheatRestore::Both 0 health: u16
+field CheatRestore::Both 1 mana: u16
 field CheatSwitches 0 all_vision: bool
 field CheatSwitches 1 creeps: bool
 field CheatSwitches 2 free_spells: bool
 field CheatSwitches 3 towers: bool
+field CheatSwitches 4 regen: bool
+field CheatSwitches 5 xp: bool
+variant CheatVitals 0 Hp(i32)
+variant CheatVitals 1 Mana(i32)
+variant CheatVitals 2 Both {}
+field CheatVitals::Both 0 hp: i32
+field CheatVitals::Both 1 mana: i32
 variant ClientMsg 0 Hello {}
 field ClientMsg::Hello 0 role: Role
 field ClientMsg::Hello 1 name: String
@@ -257,6 +265,7 @@ field ClientMsg::Order 1 unit: Option<EntityId>
 field ClientMsg::Order 2 order: Order
 field ClientMsg::Order 3 seen: Option<Tick>
 field ClientMsg::Order 4 queue: QueueMode
+field ClientMsg::Order 5 layout: Option<u32>
 variant ClientMsg 4 Ack {}
 field ClientMsg::Ack 0 tick: Tick
 variant ClientMsg 5 ViewAs {}
@@ -276,8 +285,6 @@ field ClientMsg::Cheat 0 seq: u32
 field ClientMsg::Cheat 1 unit: Option<EntityId>
 field ClientMsg::Cheat 2 cheat: Cheat
 field ClientMsg::Cheat 3 seen: Option<Tick>
-field ClockShift 0 game: Ticks
-field ClockShift 1 day: Ticks
 variant Codec 0 Deflate
 variant ControlKind 0 Stun
 variant ControlKind 1 Root
@@ -287,6 +294,17 @@ variant ControlKind 4 Break
 variant ControlKind 5 Mute
 variant ControlKind 6 Hex
 variant ControlKind 7 Ethereal
+field CooldownView 0 left: Ticks
+field CooldownView 1 total: Ticks
+variant CourierPhase 0 AtBase
+variant CourierPhase 1 ToHero
+variant CourierPhase 2 ToBase
+variant CourierPhase 3 ToSecretShop
+variant CourierPhase 4 ToOtherHero
+variant CourierPhase 5 Waiting
+field CourierView 0 phase: CourierPhase
+field CourierView 1 auto_deliver: bool
+field CourierView 2 carries_for_others: bool
 field CreepScore 0 last_hits: u16
 field CreepScore 1 denies: u16
 variant CreepSide 0 Radiant
@@ -299,6 +317,8 @@ variant CreepTier 2 Mega
 variant DamageKind 0 Physical
 variant DamageKind 1 Magical
 variant DamageKind 2 Pure
+field DeathPose 0 at: Vec2
+field DeathPose 1 facing: Angle
 field DeathRecap 0 fell_at: Tick
 field DeathRecap 1 killer: RecapKiller
 field DeathRecap 2 rows: Vec<RecapRow>
@@ -331,15 +351,20 @@ variant DraftAction 4 Draft(HeroId)
 variant DraftAction 5 TakeAbility(DraftChoice)
 variant DraftChoice 0 Hero(HeroId)
 variant DraftChoice 1 Ability(AbilityId)
+field DraftFacts 0 bans: Vec<(Option<Team>, HeroId)>
+field DraftFacts 1 hidden: Vec<(Team, HeroId)>
+field DraftFacts 2 considered: Vec<(SlotId, HeroId)>
+field DraftFacts 3 inspected: Vec<(SlotId, HeroId)>
+field DraftFacts 4 lanes: Vec<(SlotId, LaneId)>
 field DraftHeroSlot 0 hero: HeroId
 field DraftHeroSlot 1 taken_by: Option<SlotId>
 newtype EffectId u16
 field EffectView 0 id: EffectId
-field EffectView 1 ticks_left: Option<Ticks>
-field EffectView 2 stacks: Option<u32>
-field EffectView 3 caster: Option<EntityId>
-field EffectView 4 inflictor: Option<Inflictor>
-field EffectView 5 ticks_total: Option<Ticks>
+field EffectView 1 key: u32
+field EffectView 2 time: Option<CooldownView>
+field EffectView 3 stacks: Option<u32>
+field EffectView 4 caster: Option<EntityId>
+field EffectView 5 inflictor: Option<Inflictor>
 field EffectView 6 effective_controls: u32
 newtype EnchantmentIndex u8
 field EntityId 0 idx: u32
@@ -365,20 +390,19 @@ variant EventKind 3 Died {}
 field EventKind::Died 0 unit: EntityId
 field EventKind::Died 1 killer: Option<EntityId>
 field EventKind::Died 2 denied: bool
-field EventKind::Died 3 gold: i32
-field EventKind::Died 4 bounty: Option<i32>
-field EventKind::Died 5 assists: u16
-field EventKind::Died 6 awards: Option<Vec<GoldAward>>
-field EventKind::Died 7 credited_hero: Option<EntityId>
-field EventKind::Died 8 bounty_gross: Option<u16>
+field EventKind::Died 3 assists: u16
+field EventKind::Died 4 credited_hero: Option<EntityId>
+field EventKind::Died 5 pose: Option<DeathPose>
+field EventKind::Died 6 audience: Option<SceneAudience>
 variant EventKind 4 AbilityCast {}
 field EventKind::AbilityCast 0 caster: EntityId
 field EventKind::AbilityCast 1 ability: AbilityId
 field EventKind::AbilityCast 2 point: Option<Vec2>
-field EventKind::AbilityCast 3 target: Option<EntityId>
-field EventKind::AbilityCast 4 facing: Option<Angle>
-field EventKind::AbilityCast 5 level: Option<u8>
-field EventKind::AbilityCast 6 audience: Option<SceneAudience>
+field EventKind::AbilityCast 3 aim_end: Option<Vec2>
+field EventKind::AbilityCast 4 target: Option<EntityId>
+field EventKind::AbilityCast 5 facing: Option<Angle>
+field EventKind::AbilityCast 6 level: Option<u8>
+field EventKind::AbilityCast 7 audience: Option<SceneAudience>
 variant EventKind 5 LevelUp {}
 field EventKind::LevelUp 0 unit: EntityId
 field EventKind::LevelUp 1 level: u8
@@ -419,71 +443,60 @@ field EventKind::ItemUsed 0 caster: Option<EntityId>
 field EventKind::ItemUsed 1 item: ItemId
 field EventKind::ItemUsed 2 at: Option<Vec2>
 field EventKind::ItemUsed 3 target: Option<EntityId>
-variant EventKind 15 RuneSpawned {}
-field EventKind::RuneSpawned 0 kind: RuneKind
-field EventKind::RuneSpawned 1 at: Vec2
-variant EventKind 16 RuneActivated {}
+variant EventKind 15 RuneActivated {}
 field EventKind::RuneActivated 0 unit: EntityId
 field EventKind::RuneActivated 1 kind: RuneKind
 field EventKind::RuneActivated 2 bottled: bool
 field EventKind::RuneActivated 3 gold: Option<i32>
-variant EventKind 17 RuneBottled {}
+variant EventKind 16 RuneBottled {}
 field EventKind::RuneBottled 0 unit: EntityId
 field EventKind::RuneBottled 1 kind: RuneKind
-variant EventKind 18 RuneDenied {}
+variant EventKind 17 RuneDenied {}
 field EventKind::RuneDenied 0 unit: EntityId
 field EventKind::RuneDenied 1 kind: RuneKind
 field EventKind::RuneDenied 2 at: Vec2
 field EventKind::RuneDenied 3 team: Team
-variant EventKind 19 LotusGrown {}
-field EventKind::LotusGrown 0 pool: EntityId
-field EventKind::LotusGrown 1 tier: LotusTier
-variant EventKind 20 LotusPlucked {}
+variant EventKind 18 LotusPlucked {}
 field EventKind::LotusPlucked 0 pool: EntityId
 field EventKind::LotusPlucked 1 unit: Option<EntityId>
 field EventKind::LotusPlucked 2 tier: LotusTier
-variant EventKind 21 BossFell {}
+variant EventKind 19 BossFell {}
 field EventKind::BossFell 0 objective: ObjectiveKind
 field EventKind::BossFell 1 team: Option<Team>
 field EventKind::BossFell 2 killer: Option<EntityId>
-variant EventKind 22 ItemDestroyed {}
+variant EventKind 20 ItemDestroyed {}
 field EventKind::ItemDestroyed 0 item: ItemId
 field EventKind::ItemDestroyed 1 by: Option<SlotId>
 field EventKind::ItemDestroyed 2 team: Team
-variant EventKind 23 ItemTaken {}
+variant EventKind 21 ItemTaken {}
 field EventKind::ItemTaken 0 item: ItemId
 field EventKind::ItemTaken 1 by: SlotId
 field EventKind::ItemTaken 2 team: Team
-variant EventKind 24 ItemPlaced {}
+variant EventKind 22 ItemPlaced {}
 field EventKind::ItemPlaced 0 item: ItemId
 field EventKind::ItemPlaced 1 team: Team
 field EventKind::ItemPlaced 2 at: Vec2
-variant EventKind 25 BossRoared {}
+variant EventKind 23 BossRoared {}
 field EventKind::BossRoared 0 objective: ObjectiveKind
 field EventKind::BossRoared 1 team: Team
-variant EventKind 26 AttackLaunched {}
+variant EventKind 24 AttackLaunched {}
 field EventKind::AttackLaunched 0 attacker: EntityId
 field EventKind::AttackLaunched 1 target: Option<EntityId>
-variant EventKind 27 GateWarped {}
+variant EventKind 25 GateWarped {}
 field EventKind::GateWarped 0 from: EntityId
 field EventKind::GateWarped 1 to: EntityId
 field EventKind::GateWarped 2 unit: Option<EntityId>
-variant EventKind 28 MegaCreeps {}
+variant EventKind 26 MegaCreeps {}
 field EventKind::MegaCreeps 0 team: Team
-variant EventKind 29 BoughtBack {}
+variant EventKind 27 BoughtBack {}
 field EventKind::BoughtBack 0 slot: SlotId
-variant EventKind 30 RetiredItemState {}
-field EventKind::RetiredItemState 0 unit: EntityId
-field EventKind::RetiredItemState 1 slot: ItemSlot
-field EventKind::RetiredItemState 2 item: ItemId
-field EventKind::RetiredItemState 3 active: bool
-variant EventKind 31 PositionDiscontinuity {}
+variant EventKind 28 PositionDiscontinuity {}
 field EventKind::PositionDiscontinuity 0 entity: EntityId
 field EventKind::PositionDiscontinuity 1 from: Option<Vec2>
 field EventKind::PositionDiscontinuity 2 to: Option<Vec2>
 field EventKind::PositionDiscontinuity 3 cause: RelocationCause
 field EventKind::PositionDiscontinuity 4 inflictor: Option<Inflictor>
-variant EventKind 32 ProjectileLaunched {}
+variant EventKind 29 ProjectileLaunched {}
 field EventKind::ProjectileLaunched 0 missile: EntityId
 field EventKind::ProjectileLaunched 1 team: Team
 field EventKind::ProjectileLaunched 2 source: Option<EntityId>
@@ -493,14 +506,14 @@ field EventKind::ProjectileLaunched 5 from: Vec2
 field EventKind::ProjectileLaunched 6 facing: Angle
 field EventKind::ProjectileLaunched 7 speed: Fixed
 field EventKind::ProjectileLaunched 8 audience: Option<SceneAudience>
-variant EventKind 33 ProjectileEnded {}
+variant EventKind 30 ProjectileEnded {}
 field EventKind::ProjectileEnded 0 missile: EntityId
 field EventKind::ProjectileEnded 1 team: Team
 field EventKind::ProjectileEnded 2 at: Vec2
 field EventKind::ProjectileEnded 3 target: Option<EntityId>
 field EventKind::ProjectileEnded 4 reason: FlightEnd
 field EventKind::ProjectileEnded 5 audience: Option<SceneAudience>
-variant EventKind 34 UnitSpawned {}
+variant EventKind 31 UnitSpawned {}
 field EventKind::UnitSpawned 0 unit: EntityId
 field EventKind::UnitSpawned 1 kind: UnitKind
 field EventKind::UnitSpawned 2 hero: Option<HeroId>
@@ -509,20 +522,20 @@ field EventKind::UnitSpawned 4 inflictor: Option<Inflictor>
 field EventKind::UnitSpawned 5 at: Vec2
 field EventKind::UnitSpawned 6 facing: Angle
 field EventKind::UnitSpawned 7 audience: Option<SceneAudience>
-variant EventKind 35 UnitRespawned {}
+variant EventKind 32 UnitRespawned {}
 field EventKind::UnitRespawned 0 unit: EntityId
 field EventKind::UnitRespawned 1 at: Vec2
 field EventKind::UnitRespawned 2 facing: Angle
 field EventKind::UnitRespawned 3 audience: Option<SceneAudience>
-variant EventKind 36 UnitDeathPose {}
-field EventKind::UnitDeathPose 0 unit: EntityId
-field EventKind::UnitDeathPose 1 at: Vec2
-field EventKind::UnitDeathPose 2 facing: Angle
-field EventKind::UnitDeathPose 3 audience: Option<SceneAudience>
-variant EventKind 37 ItemProc {}
-field EventKind::ItemProc 0 item: ItemId
-field EventKind::ItemProc 1 carrier: Option<EntityId>
-field EventKind::ItemProc 2 target: Option<EntityId>
+variant EventKind 33 Paid {}
+field EventKind::Paid 0 to: SlotId
+field EventKind::Paid 1 team: Team
+field EventKind::Paid 2 payment: Payment
+field EventKind::Paid 3 from: Option<EntityId>
+variant EventKind 34 Proc {}
+field EventKind::Proc 0 inflictor: Inflictor
+field EventKind::Proc 1 carrier: Option<EntityId>
+field EventKind::Proc 2 target: Option<EntityId>
 field Fixed 0 raw: i32
 variant FlightEnd 0 Expired
 variant FlightEnd 1 Impact
@@ -530,10 +543,9 @@ variant FlightEnd 2 Disjointed
 variant ForcedPhase 0 Held
 variant ForcedPhase 1 Airborne
 variant ForcedPhase 2 Pushed
-field ForcedView 0 ability: AbilityId
-field ForcedView 1 phase: ForcedPhase
-field ForcedView 2 height: Fixed
-field ForcedView 3 inflictor: Option<Inflictor>
+field ForcedView 0 phase: ForcedPhase
+field ForcedView 1 height: Fixed
+field ForcedView 2 inflictor: Option<Inflictor>
 field FullRecord 0 tick: Tick
 field FullRecord 1 view: WorldView
 field FullRecord 2 events: Vec<EventKind>
@@ -545,21 +557,22 @@ field GlyphView 0 team: Team
 field GlyphView 1 active_for: Ticks
 field GlyphView 2 ready_after: Option<Ticks>
 field GlyphView 3 charges: Option<u8>
-field GoldAward 0 recipient: SlotId
-field GoldAward 1 team: Team
-field GoldAward 2 kind: GoldAwardKind
-field GoldAward 3 amount: i32
-field GoldAward 4 gross: i32
-variant GoldAwardKind 0 KillBounty
-variant GoldAwardKind 1 FlagbearerBonus
-variant GoldAwardKind 2 AssistGold
+variant GoldWhy 0 KillBounty
+variant GoldWhy 1 FlagbearerBonus
+variant GoldWhy 2 Assist
+variant GoldWhy 3 Team
+variant GoldWhy 4 Boss
+variant GoldWhy 5 Ability(AbilityId)
+variant GoldWhy 6 Item(ItemId)
+variant GoldWhy 7 Rune
 field GroundZoneView 0 id: u32
-field GroundZoneView 1 ability: AbilityId
+field GroundZoneView 1 inflictor: Inflictor
 field GroundZoneView 2 team: Team
-field GroundZoneView 3 center: Vec2
-field GroundZoneView 4 radius: i32
-field GroundZoneView 5 remaining_ticks: Ticks
-field GroundZoneView 6 formation_ticks: Ticks
+field GroundZoneView 3 at: Vec2
+field GroundZoneView 4 shape: ZoneShape
+field GroundZoneView 5 host: Option<EntityId>
+field GroundZoneView 6 remaining: Ticks
+field GroundZoneView 7 formation: Ticks
 field Heard 0 tick: Option<Tick>
 field Heard 1 from: Speaker
 field Heard 2 line: Line
@@ -575,22 +588,16 @@ variant Inflictor 2 MapRule(MapRuleSource)
 newtype ItemId u16
 newtype ItemSlot u8
 field ItemView 0 id: ItemId
-field ItemView 1 charges: Option<u8>
-field ItemView 2 cooldown_left: Ticks
-field ItemView 3 mute_left: Ticks
-field ItemView 4 mode: Option<Attribute>
-field ItemView 5 mana_cost: i32
-field ItemView 6 range: i32
-field ItemView 7 aim: Option<Aim>
-field ItemView 8 owner: SlotId
-field ItemView 9 selling: Option<bool>
-field ItemView 10 dispenser: Option<DispenserView>
-field ItemView 11 locked: Option<bool>
-field ItemView 12 disassembly: Option<Disassembly>
-field ItemView 13 rune: Option<StoredRune>
-field ItemView 14 expires_in: Option<Ticks>
-field ItemView 15 level: u8
-field ItemView 16 sell_price: Option<i32>
+field ItemView 1 level: u8
+field ItemView 2 charges: Option<u8>
+field ItemView 3 mode: Option<Attribute>
+field ItemView 4 aim: Option<Aim>
+field ItemView 5 owner: SlotId
+field ItemView 6 dispenser: Option<DispenserView>
+field ItemView 7 rune: Option<RuneKind>
+field ItemView 8 expires_in: Option<Ticks>
+field ItemView 9 on: Option<bool>
+field ItemView 10 own: Option<OwnItemView>
 field Kit 0 abilities: Vec<AbilityView>
 field Kit 1 items: Vec<Option<ItemView>>
 field Kit 2 town_portal: Option<ItemView>
@@ -600,11 +607,12 @@ field Kit 5 neutral: Option<NeutralEquipmentView>
 field Kit 6 max_hp: i32
 field Kit 7 max_mana: i32
 field Kit 8 recap: Option<DeathRecap>
-field LairView 0 lair: u8
-field LairView 1 fell_at: Option<Tick>
-field LairView 2 alive_known_by: SeenBy
-field LairView 3 falls: u32
-field LairView 4 predicted_respawn_at: Option<Tick>
+field LairView 0 objective: ObjectiveKind
+field LairView 1 lair: u8
+field LairView 2 fell_at: Option<Tick>
+field LairView 3 alive_known_by: SeenBy
+field LairView 4 falls: u32
+field LairView 5 predicted_respawn_at: Option<Tick>
 newtype LaneCreepKind UnitKind
 variant LaneId 0 Top
 variant LaneId 1 Mid
@@ -613,6 +621,7 @@ variant LaneKind 0 Mid
 variant LaneKind 1 Top
 variant LaneKind 2 Bot
 field LaneSet 0 bits: u16
+variant LaterFact 0 Reserved
 field Line 0 to: Audience
 field Line 1 body: Body
 field LobbySlot 0 slot: SlotId
@@ -630,6 +639,8 @@ field LootView 5 level: u8
 variant LotusTier 0 Healing
 variant LotusTier 1 Great
 variant LotusTier 2 Greater
+variant MapEdition 0 From7023
+variant MapEdition 1 Until6999
 newtype MapId u16
 newtype MapPos Vec2
 variant MapRuleSource 0 FountainAura
@@ -641,22 +652,20 @@ variant MatchAction 0 Pause
 variant MatchAction 1 Unpause
 variant MatchAction 2 Leave
 variant MatchAction 3 DebugPause
+field MatchClock 0 game: i32
+field MatchClock 1 paused: bool
+field MatchClock 2 day: Ticks
+field MatchClock 3 light: Option<TimeOfDayOverride>
 field MatchInfo 0 match_id: u64
 field MatchInfo 1 map: MapId
-field MatchInfo 2 tick_rate: u16
-field MatchInfo 3 trees: Vec<Vec2>
-field MatchInfo 4 terrain_cells: u32
-field MatchInfo 5 terrain_rle: Vec<(u16, u8)>
-field MatchInfo 6 opaque_cells: Vec<[u16; 2]>
-field MatchInfo 7 mode: TickMode
-field MatchInfo 8 picks: Vec<Pick>
-field MatchInfo 9 shop: Vec<ShopEntry>
-field MatchInfo 10 fountains: [Vec2; 2]
-field MatchInfo 11 cheats: bool
-field MatchInfo 12 catalogue: u16
-field MatchInfo 13 secret_shops: Vec<ShopZoneView>
-field MatchInfo 14 neutral_items: bool
-field MatchInfo 15 rules: MatchRules
+field MatchInfo 2 map_edition: MapEdition
+field MatchInfo 3 tick_rate: u16
+field MatchInfo 4 mode: TickMode
+field MatchInfo 5 picks: Vec<Pick>
+field MatchInfo 6 cheats: bool
+field MatchInfo 7 catalogue: u16
+field MatchInfo 8 neutral_items: bool
+field MatchInfo 9 rules: MatchRules
 field MatchLeave 0 slot: SlotId
 field MatchLeave 1 tick: Tick
 field MatchReport 0 picks: Vec<Pick>
@@ -702,20 +711,21 @@ variant NavTarget 1 Pos(Vec2)
 variant NavTarget 2 Unit(EntityId)
 field NeutralEnchantmentView 0 item: ItemId
 field NeutralEnchantmentView 1 level: u8
-field NeutralEquipmentView 0 artifact: ItemId
+field NeutralEquipmentView 0 artifact: Option<ItemId>
 field NeutralEquipmentView 1 enchantment: Option<NeutralEnchantmentView>
-field NeutralEquipmentView 2 cooldown_left: Ticks
-field NeutralEquipmentView 3 mana_cost: Option<i32>
-field NeutralEquipmentView 4 active: bool
+field NeutralEquipmentView 2 own: Option<OwnNeutralView>
 newtype NeutralId u16
-field NeutralOfferView 0 madstone: u16
-field NeutralOfferView 1 madstone_cap: Option<u16>
-field NeutralOfferView 2 crafted_tier: u8
-field NeutralOfferView 3 recrafts: u16
-field NeutralOfferView 4 offer_tier: Option<u8>
-field NeutralOfferView 5 craft_cost: Option<u16>
-field NeutralOfferView 6 artifacts: Vec<ItemId>
-field NeutralOfferView 7 enchantments: Vec<NeutralEnchantmentView>
+field NeutralOfferView 0 tier: u8
+field NeutralOfferView 1 madstone: u16
+field NeutralOfferView 2 madstone_cap: Option<u16>
+field NeutralOfferView 3 crafted_tier: u8
+field NeutralOfferView 4 recrafts: u16
+field NeutralOfferView 5 offer_tier: Option<u8>
+field NeutralOfferView 6 craft_cost: Option<u16>
+field NeutralOfferView 7 artifacts: Vec<ItemId>
+field NeutralOfferView 8 enchantments: Vec<NeutralEnchantmentView>
+field NeutralOfferView 9 selected_artifact: Option<ItemId>
+field NeutralOfferView 10 selected_enchantment: Option<NeutralEnchantmentView>
 variant ObjectiveKind 0 Roshan
 variant ObjectiveKind 1 Tormentor
 variant ObjectiveKind 2 Watchers
@@ -777,13 +787,69 @@ field Order::ChooseUpgrade 1 option: u8
 field OrderDelayView 0 slot: SlotId
 field OrderDelayView 1 ticks: Ticks
 field OrderDelayView 2 settled: Option<OrderSettlement>
+field OrderFate 0 seq: u32
+field OrderFate 1 tick: Tick
+field OrderFate 2 rejected: Option<RejectReason>
 field OrderSettlement 0 connection: Option<PlayerId>
 field OrderSettlement 1 sequence: u32
 field OrderSettlement 2 seen: Option<Tick>
 field OrderSettlement 3 tick: Tick
+field OwnAbilityView 0 cooldown: Option<CooldownView>
+field OwnAbilityView 1 mana_cost: i32
+field OwnAbilityView 2 range: Option<i32>
+field OwnAbilityView 3 learnable: bool
+field OwnAbilityView 4 enabled: bool
+field OwnAbilityView 5 charges: u8
+field OwnAbilityView 6 charge_restore: Option<CooldownView>
+field OwnItemView 0 cooldown: Option<CooldownView>
+field OwnItemView 1 mute_left: Ticks
+field OwnItemView 2 mana_cost: i32
+field OwnItemView 3 range: Option<i32>
+field OwnItemView 4 recharge_left: Ticks
+field OwnItemView 5 selling: bool
+field OwnItemView 6 locked: bool
+field OwnItemView 7 disassembly: Option<Disassembly>
+field OwnItemView 8 sell_price: Option<i32>
+field OwnItemView 9 rune_left: Option<Ticks>
+field OwnNeutralView 0 cooldown: Option<CooldownView>
+field OwnNeutralView 1 mana_cost: i32
+field OwnNeutralView 2 range: Option<i32>
+field OwnNeutralView 3 on: Option<bool>
+field OwnNeutralView 4 crafted_tier: Option<u8>
+field OwnPlayerView 0 xp: i32
+field OwnPlayerView 1 gold: i32
+field OwnPlayerView 2 reliable_gold: i32
+field OwnPlayerView 3 net_worth: i32
+field OwnPlayerView 4 creep_score: CreepScore
+field OwnPlayerView 5 buyback: BuybackView
+field OwnPlayerView 6 backpack: BackpackView
+field OwnPlayerView 7 upgrades: HeroUpgrades
+field OwnPlayerView 8 stash: Option<Vec<Option<ItemView>>>
+field OwnPlayerView 9 kit: Option<Kit>
+field OwnPlayerView 10 kit_mana: Option<i32>
+field OwnPlayerView 11 courier_bag: Option<Vec<Option<ItemView>>>
+field OwnPlayerView 12 courier_respawn_left: Option<Ticks>
+field OwnPlayerView 13 neutral_offers: Vec<NeutralOfferView>
+field OwnUnitView 0 vision_radius: Fixed
+field OwnUnitView 1 true_sight_radius: Fixed
+field OwnUnitView 2 queue: Vec<Order>
+field OwnUnitView 3 hidden_abilities: Vec<AbilityView>
+field OwnUnitView 4 ability_layout_epoch: u32
+field OwnUnitView 5 active_item: Option<ItemSlot>
+field OwnUnitView 6 controllable_by: Option<u16>
+field OwnUnitView 7 deny: Option<DenyEligibility>
+field OwnUnitView 8 rates: CastRates
+field OwnUnitView 9 panel: Option<StatPanelView>
+field OwnUnitView 10 courier: Option<CourierView>
 field PauseView 0 paused_by: Option<SlotId>
 field PauseView 1 resume_countdown: Ticks
 field PauseView 2 unpause_lock: Ticks
+variant Payment 0 Gold {}
+field Payment::Gold 0 amount: i32
+field Payment::Gold 1 gross: i32
+field Payment::Gold 2 why: GoldWhy
+variant Payment 1 Madstone {}
+field Payment::Madstone 0 amount: u16
 field Pick 0 slot: SlotId
 field Pick 1 team: Team
 field Pick 2 hero: HeroId
@@ -817,32 +883,22 @@ field PlayerView 1 team: Team
 field PlayerView 2 hero: HeroId
 field PlayerView 3 unit: Option<EntityId>
 field PlayerView 4 level: u8
-field PlayerView 5 xp: i32
-field PlayerView 6 gold: Option<i32>
-field PlayerView 7 stash: Option<Vec<Option<ItemView>>>
-field PlayerView 8 kit: Option<Kit>
-field PlayerView 9 kills: u16
-field PlayerView 10 deaths: u16
-field PlayerView 11 assists: u16
-field PlayerView 12 respawn_left: Ticks
-field PlayerView 13 creep_score: Option<CreepScore>
-field PlayerView 14 seen_at: Option<Tick>
-field PlayerView 15 backpack: Option<BackpackView>
-field PlayerView 16 bought_back_at: Option<Tick>
-field PlayerView 17 buyback: Option<BuybackView>
-field PlayerView 18 upgrades: Option<HeroUpgrades>
-field PlayerView 19 scepter_active: Option<bool>
-field PlayerView 20 current_net_worth: Option<i32>
-field PlayerView 21 courier_bag: Option<Vec<Option<ItemView>>>
-field PlayerView 22 courier_respawn_left: Option<Ticks>
-field PlayerView 23 reliable_gold: Option<i32>
-field PlayerView 24 abandoned: bool
-field PlayerView 25 death_time: Option<Ticks>
-field PlayerView 26 neutral_offer: Option<NeutralOfferView>
+field PlayerView 5 kills: u16
+field PlayerView 6 deaths: u16
+field PlayerView 7 assists: u16
+field PlayerView 8 respawn_left: Ticks
+field PlayerView 9 seen_at: Option<Tick>
+field PlayerView 10 bought_back_at: Option<Tick>
+field PlayerView 11 abandoned: bool
+field PlayerView 12 connected: bool
+field PlayerView 13 own: Option<OwnPlayerView>
 field PoolView 0 id: EntityId
-field PoolView 1 tier: LotusTier
-field PoolView 2 lotuses: u8
-field PoolView 3 next_in: Option<Ticks>
+field PoolView 1 lotuses: u8
+field PortalView 0 team: Team
+field PortalView 1 entry: Vec2
+field PortalView 2 exit: Vec2
+field PortalView 3 endpoints: [Option<EntityId>; 2]
+field PortalView 4 remaining: Ticks
 variant ProjectileModel 0 RangedCreep
 variant ProjectileModel 1 SiegeCreep
 variant ProjectileModel 2 Tower
@@ -893,6 +949,9 @@ variant RecordedOrder 1 Seat(SeatOrder)
 variant RecordedOrder 2 Cheat {}
 field RecordedOrder::Cheat 0 unit: Option<EntityId>
 field RecordedOrder::Cheat 1 cheat: Cheat
+variant RefreshWhat 0 Spells
+variant RefreshWhat 1 Health
+variant RefreshWhat 2 Both
 variant RejectReason 0 HeroDead
 variant RejectReason 1 UnknownTarget
 variant RejectReason 2 WrongTargetKind
@@ -957,25 +1016,24 @@ variant ReplayRecord 2 Heard(Heard)
 variant ReplayRecord 3 Leave {}
 field ReplayRecord::Leave 0 tick: Tick
 field ReplayRecord::Leave 1 slot: SlotId
-variant ReplayRecord 4 SeatName {}
-field ReplayRecord::SeatName 0 slot: SlotId
-field ReplayRecord::SeatName 1 name: String
-field ReplayRecord::SeatName 2 bot: bool
-variant ReplayRecord 5 SideFacts(SideFacts)
-variant ReplayRecord 6 Camera {}
+variant ReplayRecord 4 SideFacts(SideFacts)
+variant ReplayRecord 5 Camera {}
 field ReplayRecord::Camera 0 tick: Tick
 field ReplayRecord::Camera 1 slot: SlotId
 field ReplayRecord::Camera 2 view: ReplayCamera
-variant ReplayRecord 7 Keyframe {}
+variant ReplayRecord 6 Keyframe {}
 field ReplayRecord::Keyframe 0 tick: Tick
 field ReplayRecord::Keyframe 1 records: u32
-variant ReplayRecord 8 InferredOrders {}
+variant ReplayRecord 7 InferredOrders {}
 field ReplayRecord::InferredOrders 0 tick: Tick
 field ReplayRecord::InferredOrders 1 orders: Vec<u16>
-variant ReplayRecord 9 Quickbuy {}
+variant ReplayRecord 8 Quickbuy {}
 field ReplayRecord::Quickbuy 0 tick: Tick
 field ReplayRecord::Quickbuy 1 slot: SlotId
 field ReplayRecord::Quickbuy 2 items: Vec<QuickbuyItem>
+variant ReplayRecord 9 LobbyClock {}
+field ReplayRecord::LobbyClock 0 since_open: GameSpan
+variant ReplayRecord 10 DraftFacts(DraftFacts)
 variant ResourceCall 0 Buyback
 variant ResourceCall 1 Glyph
 variant ResourceCall 2 Scan
@@ -1075,23 +1133,17 @@ variant ServerMsg 15 OrderReceived {}
 field ServerMsg::OrderReceived 0 seq: u32
 field ServerMsg::OrderReceived 1 tick: Tick
 field ServerMsg::OrderReceived 2 at_us: u64
-variant ServerMsg 16 Scenery {}
-field ServerMsg::Scenery 0 map: MapId
-field ServerMsg::Scenery 1 trees: Vec<Vec2>
-variant ServerMsg 17 MatchAborted {}
+variant ServerMsg 16 MatchAborted {}
 field ServerMsg::MatchAborted 0 reason: AbortReason
 field ServerMsg::MatchAborted 1 stats: Option<MatchStats>
-variant ServerMsg 18 TimeLimitNear {}
+variant ServerMsg 17 TimeLimitNear {}
 field ServerMsg::TimeLimitNear 0 remaining_secs: u32
-variant ServerMsg 19 SeatIdentity(SeatIdentity)
-variant ServerMsg 20 WorkshopCastability(WorkshopCastabilityView)
-field ShopEntry 0 id: ItemId
-field ShopEntry 1 cost: i32
-field ShopEntry 2 components: Vec<ItemId>
-field ShopEntry 3 alternatives: Vec<Vec<ItemId>>
-field ShopEntry 4 secret_shop: bool
-field ShopZoneView 0 pos: Vec2
-field ShopZoneView 1 corners: Vec<Vec2>
+variant ServerMsg 18 SeatIdentity(SeatIdentity)
+variant ServerMsg 19 WorkshopCastability(WorkshopCastabilityView)
+variant ServerMsg 20 Resumed {}
+field ServerMsg::Resumed 0 committed: u32
+field ServerMsg::Resumed 1 fates: Vec<OrderFate>
+field ServerMsg::Resumed 2 baseline: SideRecord
 field SideFacts 0 tick: Tick
 field SideFacts 1 images: Vec<[EntityId; 2]>
 field SideFacts 2 enemy_bars: Vec<(EntityId, Vec<AbilityId>)>
@@ -1100,6 +1152,12 @@ field SideRecord 1 team: Team
 field SideRecord 2 view: WorldView
 field SideRecord 3 events: Vec<EventKind>
 field SideRecord 4 orders: Vec<SlotOrder>
+field SightView 0 team: Team
+field SightView 1 at: Vec2
+field SightView 2 radius: i32
+field SightView 3 until: Tick
+field SightView 4 flying: bool
+field SightView 5 true_sight: Fixed
 field SkippedTick 0 tick: Tick
 field SkippedTick 1 events: Vec<EventKind>
 newtype SlotId u8
@@ -1118,14 +1176,22 @@ field SlotStats 9 current_net_worth: i32
 variant Speaker 0 Seat(SlotId)
 variant Speaker 1 Spectator(String)
 newtype StashSlot u8
+field StatPanelView 0 base_damage_min: i32
+field StatPanelView 1 base_damage_max: i32
+field StatPanelView 2 bonus_damage: i32
+field StatPanelView 3 base_armor: Fixed
+field StatPanelView 4 base_move_speed: Fixed
+field StatPanelView 5 base_attack_range: Fixed
+field StatPanelView 6 base_hp_regen: Fixed
+field StatPanelView 7 base_mana_regen: Fixed
+field StatPanelView 8 base_attributes: Option<Attributes>
+field StatPanelView 9 spell_amp_bp: i32
+field StatPanelView 10 slow_resist_bp: i32
 field StatusFlags 0 bits: u32
 field StockView 0 team: Team
 field StockView 1 item: ItemId
 field StockView 2 left: u8
-field StockView 3 max: u8
-field StockView 4 restock_left: Ticks
-field StoredRune 0 kind: RuneKind
-field StoredRune 1 ticks_left: Option<Ticks>
+field StockView 3 restock_left: Ticks
 field SwingView 0 target: EntityId
 field SwingView 1 strike_in: Ticks
 newtype TakeTarget EntityId
@@ -1198,12 +1264,10 @@ variant TimeOfDayOverride 0 Day
 variant TimeOfDayOverride 1 Night
 variant TreeKind 0 Ordinary
 variant TreeKind 1 Acorn
-variant UnitActionPhase 0 IdleMove
-variant UnitActionPhase 1 AttackWindup
-variant UnitActionPhase 2 AttackBackswing
-variant UnitActionPhase 3 CastPoint
-variant UnitActionPhase 4 Channel
-variant UnitActionPhase 5 CastBackswing
+field UnitActionView 0 began: Tick
+field UnitActionView 1 phase: ActionPhase
+field UnitActionView 2 phase_zero: Beat
+field UnitActionView 3 inflictor: Option<Inflictor>
 variant UnitKind 0 Hero
 variant UnitKind 1 CreepMelee
 variant UnitKind 2 CreepFlagbearer
@@ -1231,6 +1295,8 @@ variant UnitKind 23 CreepHero
 variant UnitKind 24 Summon
 variant UnitKind 25 TargetDummy
 newtype UnitTemplateId u16
+field UnitUpgrades 0 scepter: bool
+field UnitUpgrades 1 shard: bool
 field UnitView 0 id: EntityId
 field UnitView 1 kind: UnitKind
 field UnitView 2 team: Team
@@ -1245,57 +1311,47 @@ field UnitView 10 attack_damage: i32
 field UnitView 11 attack_range: Fixed
 field UnitView 12 attack_time: GameSpan
 field UnitView 13 attack_point: GameSpan
-field UnitView 14 attack_speed: i32
+field UnitView 14 attack_speed: Fixed
 field UnitView 15 armor: Fixed
 field UnitView 16 magic_resist: Fixed
 field UnitView 17 collision: Fixed
 field UnitView 18 bound: Fixed
-field UnitView 19 vision_radius: Option<Fixed>
-field UnitView 20 true_sight_radius: Option<Fixed>
-field UnitView 21 statuses: StatusFlags
-field UnitView 22 attributes: Attributes
-field UnitView 23 primary: Option<Attribute>
-field UnitView 24 hero: Option<HeroId>
-field UnitView 25 owner: Option<SlotId>
-field UnitView 26 level: u8
-field UnitView 27 abilities: Vec<AbilityView>
-field UnitView 28 items: Vec<Option<ItemView>>
-field UnitView 29 effects: Vec<EffectView>
-field UnitView 30 attack_damage_min: i32
-field UnitView 31 attack_damage_max: i32
-field UnitView 32 hp_regen: Fixed
-field UnitView 33 mana_regen: Fixed
-field UnitView 34 town_portal: Option<ItemView>
-field UnitView 35 neutral_creep: Option<NeutralId>
-field UnitView 36 cast: Option<CastView>
-field UnitView 37 queue: Vec<Order>
-field UnitView 38 status_resist: Fixed
-field UnitView 39 evasion: Fixed
-field UnitView 40 seen_by: Option<SeenBy>
-field UnitView 41 hit_health: Option<Fixed>
-field UnitView 42 vision_grant: Option<(Team, Fixed)>
-field UnitView 43 cast_rates: Option<[i32; 2]>
-field UnitView 44 gathering: Option<GatheringView>
-field UnitView 45 lit_for: Option<Team>
-field UnitView 46 forced: Option<ForcedView>
-field UnitView 47 channel: Option<ChannelView>
-field UnitView 48 creep_tier: Option<CreepTier>
-field UnitView 49 action_phase: Option<ActionPhaseView>
-field UnitView 50 attack_speed_fraction: u16
-field UnitView 51 ability_layout_epoch: u32
-field UnitView 52 active_item: Option<ItemSlot>
-field UnitView 53 controllable_by: Option<u16>
-field UnitView 54 neutral: Option<NeutralEquipmentView>
-field UnitView 55 is_illusion: bool
-field UnitView 56 model_team_override: Option<Team>
-field UnitView 57 barriers: Vec<BarrierView>
-field UnitView 58 activity: ActivityView
-field UnitView 59 summoned_by: Option<Inflictor>
-field UnitView 60 control_host: Option<EntityId>
-field UnitView 61 template: Option<UnitTemplateId>
-field UnitView 62 objective_ready: Option<ObjectiveReadiness>
-field UnitView 63 deny: Option<DenyEligibility>
-field UnitView 64 hidden_abilities: Vec<AbilityView>
+field UnitView 19 statuses: StatusFlags
+field UnitView 20 attributes: Attributes
+field UnitView 21 primary: Option<Attribute>
+field UnitView 22 hero: Option<HeroId>
+field UnitView 23 owner: Option<SlotId>
+field UnitView 24 level: u8
+field UnitView 25 abilities: Vec<AbilityView>
+field UnitView 26 items: Vec<Option<ItemView>>
+field UnitView 27 effects: Vec<EffectView>
+field UnitView 28 attack_damage_min: i32
+field UnitView 29 attack_damage_max: i32
+field UnitView 30 hp_regen: Fixed
+field UnitView 31 mana_regen: Fixed
+field UnitView 32 town_portal: Option<ItemView>
+field UnitView 33 neutral_creep: Option<NeutralId>
+field UnitView 34 status_resist: Fixed
+field UnitView 35 evasion: Fixed
+field UnitView 36 seen_by: Option<SeenBy>
+field UnitView 37 hit_health: Option<Fixed>
+field UnitView 38 vision_grant: Option<(Team, Fixed)>
+field UnitView 39 gathering: Option<GatheringView>
+field UnitView 40 lit_for: Option<Team>
+field UnitView 41 forced: Option<ForcedView>
+field UnitView 42 creep_tier: Option<CreepTier>
+field UnitView 43 neutral: Option<NeutralEquipmentView>
+field UnitView 44 is_illusion: bool
+field UnitView 45 barriers: Vec<BarrierView>
+field UnitView 46 activity: ActivityView
+field UnitView 47 summoned_by: Option<Inflictor>
+field UnitView 48 template: Option<UnitTemplateId>
+field UnitView 49 objective_ready: Option<ObjectiveReadiness>
+field UnitView 50 action: Option<UnitActionView>
+field UnitView 51 host: Option<EntityId>
+field UnitView 52 look: u8
+field UnitView 53 upgrades: UnitUpgrades
+field UnitView 54 own: Option<OwnUnitView>
 variant UpgradeKind 0 Scepter
 variant UpgradeKind 1 Shard
 field Vec2 0 x: Fixed
@@ -1311,7 +1367,7 @@ field WorldView 2 units: Vec<UnitView>
 field WorldView 3 projectiles: Vec<ProjectileView>
 field WorldView 4 players: Vec<PlayerView>
 field WorldView 5 felled_trees: Vec<u32>
-field WorldView 6 planted_trees: Vec<Vec2>
+field WorldView 6 planted_trees: Vec<PlantedTreeView>
 field WorldView 7 loot: Vec<LootView>
 field WorldView 8 aggro: Vec<AggroView>
 field WorldView 9 order_delays: Vec<OrderDelayView>
@@ -1320,16 +1376,26 @@ field WorldView 11 stock: Vec<StockView>
 field WorldView 12 talents: Vec<TalentView>
 field WorldView 13 teleports: Vec<TeleportView>
 field WorldView 14 glyphs: Vec<GlyphView>
-field WorldView 15 clock: Option<ClockShift>
-field WorldView 16 runes: Vec<RuneView>
-field WorldView 17 pools: Vec<PoolView>
-field WorldView 18 lairs: Vec<LairView>
-field WorldView 19 tethers: Vec<TetherView>
-field WorldView 20 cheats: Option<CheatSwitches>
-field WorldView 21 predicted_power_rune: Option<Vec2>
-field WorldView 22 relocate_warnings: Vec<RelocateWarning>
-field WorldView 23 ground_zones: Vec<GroundZoneView>
-field WorldView 24 pause: Option<PauseView>
-field WorldView 25 planted_tree_states: Vec<PlantedTreeView>
-field WorldView 26 time_of_day_override: Option<TimeOfDayOverride>
-field WorldView 27 scans: Vec<ScanView>
+field WorldView 15 clock: MatchClock
+field WorldView 16 scores: [u16; 2]
+field WorldView 17 runes: Vec<RuneView>
+field WorldView 18 pools: Vec<PoolView>
+field WorldView 19 lairs: Vec<LairView>
+field WorldView 20 tethers: Vec<TetherView>
+field WorldView 21 cheats: Option<CheatSwitches>
+field WorldView 22 predicted_power_rune: Option<Vec2>
+field WorldView 23 relocate_warnings: Vec<RelocateWarning>
+field WorldView 24 ground_zones: Vec<GroundZoneView>
+field WorldView 25 portals: Vec<PortalView>
+field WorldView 26 sights: Vec<SightView>
+field WorldView 27 pause: Option<PauseView>
+field WorldView 28 scans: Vec<ScanView>
+field WorldView 29 later: Vec<LaterFact>
+variant ZoneShape 0 Circle {}
+field ZoneShape::Circle 0 radius: i32
+variant ZoneShape 1 Ring {}
+field ZoneShape::Ring 0 inner: i32
+field ZoneShape::Ring 1 outer: i32
+variant ZoneShape 2 Wall {}
+field ZoneShape::Wall 0 end: Vec2
+field ZoneShape::Wall 1 half_width: i32

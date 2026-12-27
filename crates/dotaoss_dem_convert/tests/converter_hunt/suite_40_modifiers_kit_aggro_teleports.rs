@@ -319,12 +319,13 @@ fn rubick_stolen_invoker_alacrity_scales_attack_speed_by_ability_level() {
     let buffed_as = build_as(true);
     let bonus = buffed_as - base_as;
     assert!(
-        bonus > 0,
+        bonus > Fixed::ZERO,
         "sanity control: stolen Alacrity must increase Rubick attack_speed (base={base_as}, buffed={buffed_as})"
     );
     // `INVOKER_ALACRITY_V.bonus_attack_speed` = [10, 22, 34, 46, 58, 70, 82, 94, 106].
     assert_eq!(
-        bonus, 82,
+        bonus,
+        Fixed::from_int(82),
         "level-7 stolen Invoker Alacrity must grant +82 attack speed, got +{bonus}"
     );
 }

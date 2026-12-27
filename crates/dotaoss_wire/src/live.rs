@@ -86,7 +86,14 @@ impl<B: crate::Build> LiveLink for crate::socket::Net<B> {
     }
 
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
-        crate::transport::Transport::send(self, msg)
+        crate::transport::Transport::send(self, msg)?;
+        if matches!(msg, ClientMsg::Hello { .. }) {
+            crate::transport::Transport::send(
+                self,
+                &ClientMsg::Compress(dotaoss_proto::Codec::Deflate),
+            )?;
+        }
+        Ok(())
     }
 
     fn is_closed(&self) -> bool {

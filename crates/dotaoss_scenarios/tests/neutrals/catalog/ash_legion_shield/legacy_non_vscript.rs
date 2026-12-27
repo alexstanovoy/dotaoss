@@ -43,5 +43,5 @@ fn ash_legion_shield_tier1_metadata_owned_creep_barrier_and_recraft_removal() {
     let pick = arts.iter().position(|&id| id != ash_id).unwrap();
     s.hero(rad).craft_neutral(pick as u8, 0);
     s.advance(100.ms());
-    assert_ne!(s.view(rad).neutral.unwrap().artifact, ash_id);
+    assert_ne!(s.view(rad).neutral.unwrap().artifact, Some(ash_id));
 }

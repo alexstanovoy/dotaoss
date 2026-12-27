@@ -16,7 +16,7 @@ default = ["world"]
 # simulator-free plumbing: seeding, opponent pools, workers, drivers and pinning.
 world = [
     "dep:dotaoss_bot_sdk",
-    "dep:dotaoss_client",
+    "dep:dotaoss_client_sdk",
     "dep:dotaoss_core",
     "dep:dotaoss_replay",
     "dep:dotaoss_world",
@@ -24,7 +24,7 @@ world = [
 
 [dependencies]
 dotaoss_bot_sdk = { workspace = true, optional = true }
-dotaoss_client = { workspace = true, optional = true }
+dotaoss_client_sdk = { workspace = true, optional = true }
 dotaoss_core = { workspace = true, optional = true }
 dotaoss_proto = { workspace = true }
 dotaoss_replay = { workspace = true, optional = true }
@@ -70,7 +70,7 @@ workspace = true
 [dev-dependencies]
 # its tests build the client core with the features its own test builds use (one build of each)
 dotaoss_bot.workspace = true
-dotaoss_client = { workspace = true, features = ["replay", "websocket"] }
+dotaoss_client_sdk = { workspace = true, features = ["replay", "websocket"] }
 dotaoss_dev_features.workspace = true
 dotaoss_lua = { workspace = true, features = ["native"] }
 serde = { workspace = true, features = ["derive"] }

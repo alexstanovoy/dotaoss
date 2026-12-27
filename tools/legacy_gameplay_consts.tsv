@@ -1355,7 +1355,6 @@ inline_cap	crates/dotaoss_core/src/proofs.rs	2
 inline_cap	crates/dotaoss_sim/src/bench_support.rs	2
 inline_cap	crates/dotaoss_sim/src/game/admission/checks.rs	1
 inline_cap	crates/dotaoss_sim/src/game/components/sniper.rs	1
-inline_cap	crates/dotaoss_sim/src/game/owned_effect_records.rs	1
 inline_cap	crates/dotaoss_sim/src/game/path.rs	1
 value_ctor_cap	crates/dotaoss_bot_sdk/src/ability_read.rs	49
 value_ctor_cap	crates/dotaoss_core/src/tactics.rs	3

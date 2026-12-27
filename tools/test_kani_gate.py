@@ -211,46 +211,46 @@ class BeyondTheStampTest(unittest.TestCase):
             #[cfg(test)] mod helpers;
             #[cfg(all(test, feature = "server"))] pub(crate) mod rig { pub fn dial() { client::dial() } }
             #[cfg(any(test, feature = "test-support"))] mod parts { pub fn size() -> usize { 4 } }
-            #[cfg(test)] #[expect(dead_code)] pub(crate) fn dial() { dotaoss_client::dial() }
-            #[cfg(test)] use dotaoss_client::{Session, play as begin};
+            #[cfg(test)] #[expect(dead_code)] pub(crate) fn dial() { dotaoss_client_sdk::dial() }
+            #[cfg(test)] use dotaoss_client_sdk::{Session, play as begin};
             #[cfg(test)] pub(crate) fn len() -> usize { 1 }
             #[cfg(all(test, kani))] fn kani_dial() { self::dial() }
             pub mod server;
         """,
         "tests/mod": "pub mod support;",
-        "tests/support": "pub fn play() { dotaoss_client::play() }",
+        "tests/support": "pub fn play() { dotaoss_client_sdk::play() }",
         "helpers": "pub fn play() { crate::tests::support::play() }",
         "server/mod": "#[cfg(test)] mod sockets;",
-        "server/sockets": "pub fn open() { dotaoss_client::open() }",
+        "server/sockets": "pub fn open() { dotaoss_client_sdk::open() }",
     }
 
     def named(self, proof: str) -> list[str]:
         items = test_only_items({path: rust_code(code) for path, code in self.CRATE.items()})
-        return beyond_the_stamp(rust_code(proof), {"dotaoss_client", "client"}, items)
+        return beyond_the_stamp(rust_code(proof), {"dotaoss_client_sdk", "client"}, items)
 
     def test_a_crate_is_found_however_a_proof_brings_it_in(self) -> None:
         for proof in (
-            "let frame = dotaoss_client::frame();",
-            "use dotaoss_client;",
-            "use dotaoss_client as c;",
-            "use {core::fmt, dotaoss_client as c};",
-            "extern crate dotaoss_client;",
-            "extern crate dotaoss_client as c;",
+            "let frame = dotaoss_client_sdk::frame();",
+            "use dotaoss_client_sdk;",
+            "use dotaoss_client_sdk as c;",
+            "use {core::fmt, dotaoss_client_sdk as c};",
+            "extern crate dotaoss_client_sdk;",
+            "extern crate dotaoss_client_sdk as c;",
         ):
             with self.subTest(proof=proof):
-                self.assertEqual(self.named(proof), ["dotaoss_client"])
+                self.assertEqual(self.named(proof), ["dotaoss_client_sdk"])
 
     def test_a_renamed_crate_and_one_at_second_hand_are_found(self) -> None:
         def need(name: str, kind: str | None, rename: str | None = None) -> dict:
             return {"name": name, "kind": kind, "rename": rename, "path": f"/{name}"}
 
         packages = {name: {"dependencies": needs} for name, needs in {
-            "dotaoss_core": [need("dotaoss_proto", None), need("dotaoss-client", "dev", "client"), need("serde", "dev")],
-            "dotaoss-client": [need("dotaoss_proto", None), need("dotaoss_wire", None, "line-up")],
+            "dotaoss_core": [need("dotaoss_proto", None), need("dotaoss-client-sdk", "dev", "client"), need("serde", "dev")],
+            "dotaoss-client-sdk": [need("dotaoss_proto", None), need("dotaoss_wire", None, "line-up")],
             "dotaoss_wire": [need("dotaoss_proto", None), need("dotaoss_testkit", "dev")],
             "dotaoss_proto": [], "dotaoss_testkit": [],
         }.items()}
-        self.assertEqual(test_only_crates(packages, "dotaoss_core"), {"dotaoss_client", "client", "dotaoss_wire", "line_up"})
+        self.assertEqual(test_only_crates(packages, "dotaoss_core"), {"dotaoss_client_sdk", "client", "dotaoss_wire", "line_up"})
         self.assertEqual(self.named("client::frame();"), ["client"])
 
     def test_a_crate_behind_a_helper_that_only_the_tests_have_is_found(self) -> None:
@@ -269,9 +269,9 @@ class BeyondTheStampTest(unittest.TestCase):
 
     def test_what_leads_to_no_such_crate_may_be_named(self) -> None:
         for proof in (
-            "// as dotaoss_client::play does\nlet a = 1;",
-            "/* dotaoss_client */ let a = 1;",
-            'let name = "dotaoss_client"; let raw = r#"use "dotaoss_client""#;',
+            "// as dotaoss_client_sdk::play does\nlet a = 1;",
+            "/* dotaoss_client_sdk */ let a = 1;",
+            'let name = "dotaoss_client_sdk"; let raw = r#"use "dotaoss_client_sdk""#;',
             "let (quote, a) = ('\"', dotaoss_clients::play::<'a'>);",
             "assert_eq!(super::len(), crate::parts::size());",
         ):
@@ -570,11 +570,11 @@ CRATES = {
     "dotaoss_proto": [],
     "dotaoss_wire": ["dotaoss_proto"],
     "dotaoss_core": ["dotaoss_proto"],
-    "dotaoss_client": ["dotaoss_wire"],
+    "dotaoss_client_sdk": ["dotaoss_wire"],
     "dotaoss_sim": ["dotaoss_core"],
     "dotaoss_server": ["dotaoss_sim", "dotaoss_wire"],
 }
-TESTS_BUILD_ON = {"dotaoss_sim": ["dotaoss_dev_features", "dotaoss_client"], "dotaoss_dev_features": []}
+TESTS_BUILD_ON = {"dotaoss_sim": ["dotaoss_dev_features", "dotaoss_client_sdk"], "dotaoss_dev_features": []}
 FIXTURE_HARNESSES = (
     ("P1", "gate", "dotaoss_proto", "proofs::one"),
     ("P2", "ext", "dotaoss_proto", "proofs::two"),
@@ -983,7 +983,7 @@ class KaniStampTest(RunnerFixture):
             ("crates/dotaoss_wire/src/new.rs", ["dotaoss_wire"]),
             ("crates/dotaoss_proto/src/lib.rs", ["dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim"]),
             ("crates/dotaoss_sim/src/lib.rs", ["dotaoss_sim"]),
-            ("crates/dotaoss_client/src/lib.rs", []),
+            ("crates/dotaoss_client_sdk/src/lib.rs", []),
             ("crates/dotaoss_server/src/lib.rs", []),
             ("crates/dotaoss_core/README.md", []),
             ("Cargo.toml", ["dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim"]),
@@ -1008,7 +1008,7 @@ class KaniStampTest(RunnerFixture):
                 self.assertEqual(self.proved(), [("dotaoss_sim", [harness])])
 
     def test_a_change_above_the_simulation_proves_nothing_even_without_a_stamp(self) -> None:
-        for crate in ("dotaoss_server", "dotaoss_client"):
+        for crate in ("dotaoss_server", "dotaoss_client_sdk"):
             self.write(f"crates/{crate}/src/lib.rs", "// changed\n")
         for lane in ("gate", "ext"):
             proc = self.run_kani("--lane", lane, "--affected", "--base", "main")
@@ -1073,10 +1073,10 @@ class ProofInputsTest(unittest.TestCase):
 
     def test_what_only_the_tests_build_on_reaches_the_proofs_by_its_features_alone(self) -> None:
         self.assertEqual(self.changed_by("crates/dotaoss_dev_features/Cargo.toml"), set(kani.CRATE_FLAGS))
-        self.assertEqual(self.changed_by("crates/dotaoss_client/src/lib.rs"), set())
+        self.assertEqual(self.changed_by("crates/dotaoss_client_sdk/src/lib.rs"), set())
 
     def test_no_change_to_a_crate_above_the_proofs_reaches_them(self) -> None:
-        for crate in ("dotaoss_world", "dotaoss_server", "dotaoss_scenarios", "dotaoss_bot", "dotaoss_client", "dotaoss_lua"):
+        for crate in ("dotaoss_world", "dotaoss_server", "dotaoss_scenarios", "dotaoss_bot", "dotaoss_client_sdk", "dotaoss_lua"):
             with self.subTest(crate=crate):
                 self.assertEqual(self.changed_by(f"crates/{crate}/src/lib.rs"), set())
 

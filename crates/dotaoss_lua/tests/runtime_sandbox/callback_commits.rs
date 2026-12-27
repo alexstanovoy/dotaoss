@@ -1,5 +1,5 @@
 use crate::support;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{BotSeat, Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{HeroId, ItemId, Order, SlotId, Team, Vec2};
 fn host() -> LuaTeam {

@@ -28,7 +28,7 @@ impl SelectionLobby {
     pub fn new(
         map: MapId,
         rules: dotaoss_proto::RulePreset,
-        lobby: &dotaoss_client::Lobby,
+        lobby: &dotaoss_client_sdk::Lobby,
         state: &State,
     ) -> Result<Self, BindingError> {
         let invalid = BindingError::Configuration("invalid Lua selection lobby");

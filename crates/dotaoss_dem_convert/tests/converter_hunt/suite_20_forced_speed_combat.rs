@@ -20,7 +20,6 @@ use dotaoss_proto::{AbilityId, EffectId, EventKind, Fixed, ForcedPhase, HeroId, 
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: CombatUnits::fallen never clears when a dead Spirit Bear is resummoned alive within RETAIN_TICKS, permanently dropping subsequent EventKind::Died"]
 fn resummoned_spirit_bear_second_death_not_dropped_by_stale_fallen_set() {
     let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_AXE);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -131,7 +130,10 @@ fn marci_rebound_lunge_arc_projects_forced_airborne_view() {
     let forced = marci.forced.expect(
         "Marci mid-Rebound (modifier_marci_lunge_arc, stunned) must project ForcedView; got None",
     );
-    assert_eq!(forced.ability, AbilityId::MARCI_REBOUND);
+    assert_eq!(
+        forced.inflictor,
+        Some(dotaoss_proto::Inflictor::Ability(AbilityId::MARCI_REBOUND))
+    );
     assert_eq!(forced.phase, ForcedPhase::Airborne);
     assert!(
         forced.height > Fixed::ZERO
@@ -172,7 +174,10 @@ fn crystal_maiden_crystal_clone_hop_projects_forced_airborne_view() {
     let forced = cm.forced.expect(
         "Crystal Maiden mid-Crystal Clone hop must project ForcedView without requiring stun; got None",
     );
-    assert_eq!(forced.ability, AbilityId::CRYSTAL_CLONE);
+    assert_eq!(
+        forced.inflictor,
+        Some(dotaoss_proto::Inflictor::Ability(AbilityId::CRYSTAL_CLONE))
+    );
     assert_eq!(forced.phase, ForcedPhase::Airborne);
     assert!(
         forced.height > Fixed::ZERO
@@ -214,7 +219,12 @@ fn monkey_king_shard_boundless_strike_projects_forced_airborne_view() {
     let forced = mk
         .forced
         .expect("Monkey King Shard Boundless Strike spring must project ForcedView; got None");
-    assert_eq!(forced.ability, AbilityId::BOUNDLESS_STRIKE);
+    assert_eq!(
+        forced.inflictor,
+        Some(dotaoss_proto::Inflictor::Ability(
+            AbilityId::BOUNDLESS_STRIKE
+        ))
+    );
     assert_eq!(forced.phase, ForcedPhase::Airborne);
     assert!(
         forced.height > Fixed::ZERO
@@ -288,7 +298,10 @@ fn roshan_grab_and_throw_projects_forced_held_and_airborne_views() {
     let forced_held = sven_grab
         .forced
         .expect("Sven held by modifier_roshan_grab must project ForcedPhase::Held; got None");
-    assert_eq!(forced_held.ability, roshan_grab);
+    assert_eq!(
+        forced_held.inflictor,
+        Some(dotaoss_proto::Inflictor::Ability(roshan_grab))
+    );
     assert_eq!(forced_held.phase, ForcedPhase::Held);
     assert_eq!(forced_held.height, Fixed::ZERO);
 
@@ -300,7 +313,10 @@ fn roshan_grab_and_throw_projects_forced_held_and_airborne_views() {
     let forced_thrown = sven_thrown.forced.expect(
         "Sven thrown by modifier_roshan_grab_thrown must project ForcedPhase::Airborne; got None",
     );
-    assert_eq!(forced_thrown.ability, roshan_grab);
+    assert_eq!(
+        forced_thrown.inflictor,
+        Some(dotaoss_proto::Inflictor::Ability(roshan_grab))
+    );
     assert_eq!(forced_thrown.phase, ForcedPhase::Airborne);
     assert!(
         forced_thrown.height > Fixed::ZERO,

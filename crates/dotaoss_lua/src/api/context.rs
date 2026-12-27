@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::Shared;
 use crate::{BindingError, statistics::SharedStatistics, vector::Vectors};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{EntityId, Order};
 use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 

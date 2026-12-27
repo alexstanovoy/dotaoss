@@ -2,16 +2,16 @@
 //! `activity`, `alternate_actions`, `barriers`, `buff_sources_and_courier_roles`,
 //! `deny_eligibility`, `effective_controls`, and `toggles`.
 
-use dotaoss_client::courier::CourierCommand;
+use dotaoss_client_sdk::courier::CourierCommand;
 use dotaoss_core::{
-    DOTA_ID, ITEM_DEBUFF_IMMUNITY_EFFECT, UNHOLY_RAMP_TICKS, item_def, map_of, rules,
+    AlternateAction as Aa, CourierAbilityRole as Car, DOTA_ID, ITEM_DEBUFF_IMMUNITY_EFFECT,
+    UNHOLY_RAMP_TICKS, item_def, map_of, rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, AbilitySlot, ActivityFlags as Af, ActivityView, Aim, AlternateAction as Aa,
-    BarrierKind as Bk, ControlKind as Ck, CourierAbilityRole as Car, DamageKind,
-    DenyEligibility as De, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, MapRuleSource as Mrs,
-    ModifierSpec, ObjectiveKind, ObjectiveSet, Order, RulePreset, RuneKind, StatusFlags as Sf,
-    Target, Team, UnitActionPhase, UnitKind as Uk, UnitView, Vec2,
+    AbilityId as Ab, AbilitySlot, ActionPhase, ActivityFlags as Af, ActivityView, Aim,
+    BarrierKind as Bk, ControlKind as Ck, DamageKind, DenyEligibility as De, EffectId as Ef, Fixed,
+    HeroId, Inflictor, ItemId, MapRuleSource as Mrs, ModifierSpec, ObjectiveKind, ObjectiveSet,
+    Order, RulePreset, RuneKind, StatusFlags as Sf, Target, Team, UnitKind as Uk, UnitView, Vec2,
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
@@ -138,18 +138,18 @@ fn activity_rates_scale_attack_speed_and_hold_nominal_during_cast_point() {
     s.hero(pudge).attack(axe);
     s.wait_until(3.s(), "Pudge enters attack phase", |s| {
         matches!(
-            s.view(pudge).action_phase().map(|p| p.phase),
-            Some(UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing)
+            s.view(pudge).action.map(|p| p.phase),
+            Some(ActionPhase::AttackWindup | ActionPhase::AttackBackswing)
         )
     });
     let atk_view = s.view(pudge);
-    assert!(atk_view.attack_speed >= 250 && atk_view.activity.rate_bp >= 25_000);
+    assert!(atk_view.attack_speed >= Fixed::from_int(250) && atk_view.activity.rate_bp >= 25_000);
     assert_eq!(s.seen_hero(axe, pudge).activity, atk_view.activity);
 
     let aim = s.view(axe).pos;
     s.hero(pudge).cast_on(Ab::MEAT_HOOK, aim);
     s.wait_until(2.s(), "Pudge enters CastPoint", |s| {
-        s.view(pudge).action_phase().map(|p| p.phase) == Some(UnitActionPhase::CastPoint)
+        s.view(pudge).action.map(|p| p.phase) == Some(ActionPhase::CastPoint)
     });
     assert_eq!(
         (
@@ -217,31 +217,41 @@ fn alternate_actions_unstable_concoction_visibility_public_enabled_private() {
     .build();
     let mark = s.checkpoint();
     let (brew, throw) = (Ab::UNSTABLE_CONCOCTION, Ab::UNSTABLE_CONCOCTION_THROW);
-    let (own_b, own_t) = (s.view(alch).ability(brew), s.view(alch).ability(throw));
+    let (own_u, foe_u) = (s.view(alch), s.seen_hero(foe, alch));
+    let (own_b, own_t) = (own_u.ability(brew), own_u.ability(throw));
     assert_eq!(
         (
-            own_b.visible(),
+            own_u.ability_visible(own_b),
             own_b.enabled(),
-            own_t.visible(),
+            own_u.ability_visible(own_t),
             own_t.enabled()
         ),
         (true, Some(true), false, Some(false))
     );
-    let foe_b = s.seen_hero(foe, alch).ability(brew);
-    assert_eq!((foe_b.visible(), foe_b.enabled()), (true, None));
+    let foe_b = foe_u.ability(brew);
+    assert_eq!(
+        (foe_u.ability_visible(foe_b), foe_b.enabled()),
+        (true, None)
+    );
 
     s.hero(alch).cast(brew).until_cast();
-    let (own_b, own_t) = (s.view(alch).ability(brew), s.view(alch).ability(throw));
+    let (own_u, foe_u) = (s.view(alch), s.seen_hero(foe, alch));
+    let (own_b, own_t) = (own_u.ability(brew), own_u.ability(throw));
     assert_eq!(
-        (own_b.visible(), own_t.visible(), own_t.enabled()),
+        (
+            own_u.ability_visible(own_b),
+            own_u.ability_visible(own_t),
+            own_t.enabled()
+        ),
         (false, true, Some(true))
     );
-    let (foe_b, foe_t) = (
-        s.seen_hero(foe, alch).ability(brew),
-        s.seen_hero(foe, alch).ability(throw),
-    );
+    let (foe_b, foe_t) = (foe_u.ability(brew), foe_u.ability(throw));
     assert_eq!(
-        (foe_b.visible(), foe_t.visible(), foe_t.enabled()),
+        (
+            foe_u.ability_visible(foe_b),
+            foe_u.ability_visible(foe_t),
+            foe_t.enabled()
+        ),
         (false, true, None)
     );
     s.assert_all_replay_parity_since(mark);
@@ -272,7 +282,7 @@ fn alternate_actions_named_abilities_redacted_for_enemies_and_replay() {
                     own_unit.as_view(),
                     own_ab
                 ),
-                own_ab.visible()
+                own_unit.ability_visible(own_ab)
             ),
             (Some(expected), true)
         );
@@ -985,4 +995,196 @@ fn effects_go_by_the_names_dota_gives_them() {
             && !active_keys.contains(&"modifier_pugna_decrepify_ally"),
         "expected ally Decrepify to emit modifier_pugna_decrepify (not modifier_pugna_decrepify_ally), got {active_keys:?}"
     );
+}
+
+#[test]
+fn effect_instance_key_remains_stable_when_earlier_stack_expires() {
+    let (mut s, [bb, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(20)
+            .skills(&[(Ab::QUILL_SPRAY, 1)]),
+        Seat::dire(HeroId::AXE).east(300).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    for _ in 0..3 {
+        s.hero(bb).refresh_hero(true, true);
+        s.hero(bb).cast(Ab::QUILL_SPRAY).until_cast();
+        s.advance(3.s());
+    }
+    let rows = |s: &TestServer| {
+        let tick = s.view_of(foe).as_view().tick.index();
+        s.view(foe)
+            .effects
+            .iter()
+            .filter_map(|e| e.time.map(|t| (e.id, e.key, tick + t.left.count())))
+            .collect::<Vec<_>>()
+    };
+    let mut last = rows(&s);
+    assert!(
+        last.len() >= 3,
+        "expected 3 independent Quill Spray stacks, got {last:?}"
+    );
+    let mut saw_expiry = false;
+    for _ in 0..420 {
+        s.advance(34.ms());
+        let now = rows(&s);
+        if now.len() < last.len() {
+            saw_expiry = true;
+        }
+        for (id, key, ends) in &now {
+            if let Some((_, old_key, _)) = last.iter().find(|(i, _, e)| i == id && e == ends) {
+                assert_eq!(
+                    old_key, key,
+                    "standing effect {id:?} ending at tick {ends} changed key from {old_key} to {key}"
+                );
+            }
+        }
+        last = now;
+    }
+    assert!(
+        saw_expiry,
+        "expected earliest Quill Spray stack to expire during observation"
+    );
+}
+
+#[test]
+fn ground_zone_id_remains_stable_across_new_zones_and_expiry() {
+    let (mut s, [snp, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SNIPER)
+            .level(20)
+            .skills(&[(Ab::SHRAPNEL, 4)]),
+        Seat::dire(HeroId::SVEN).east(600),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    let shrapnel_rows = |s: &TestServer| {
+        s.view_of(snp)
+            .as_view()
+            .ground_zones
+            .iter()
+            .filter(|z| z.inflictor == Inflictor::Ability(Ab::SHRAPNEL))
+            .map(|z| (z.id, z.at))
+            .collect::<Vec<_>>()
+    };
+    s.hero(snp)
+        .cast_on(Ab::SHRAPNEL, arena_east(300))
+        .until_cast();
+    s.advance(5.s());
+    s.hero(snp)
+        .cast_on(Ab::SHRAPNEL, arena_east(900))
+        .until_cast();
+    s.advance(300.ms());
+    let two = shrapnel_rows(&s);
+    assert_eq!(two.len(), 2);
+
+    s.hero(snp).refresh_hero(true, true);
+    s.hero(snp)
+        .cast_on(Ab::SHRAPNEL, arena_east(600))
+        .until_cast();
+    s.advance(300.ms());
+    let three = shrapnel_rows(&s);
+    assert_eq!(three.len(), 3);
+    for row in &two {
+        assert!(
+            three.contains(row),
+            "existing Shrapnel zone {row:?} changed id when third zone spawned: {three:?}"
+        );
+    }
+
+    // Wait for the oldest Shrapnel (first cast at arena_east(300)) to expire; the remaining two
+    // must keep their exact ids.
+    let oldest_pos = arena_east(300);
+    let newest_two: Vec<_> = three
+        .iter()
+        .copied()
+        .filter(|(_, at)| *at != oldest_pos)
+        .collect();
+    assert_eq!(newest_two.len(), 2);
+    s.advance(6.s());
+    let after_expiry = shrapnel_rows(&s);
+    assert_eq!(after_expiry.len(), 2);
+    for row in &newest_two {
+        assert!(
+            after_expiry.contains(row),
+            "surviving Shrapnel zone {row:?} changed id after oldest expired: {after_expiry:?}"
+        );
+    }
+}
+
+#[test]
+fn courier_view_tracks_auto_deliver_and_secret_shop_and_waiting_phases() {
+    use dotaoss_proto::CourierPhase;
+
+    let (mut s, [axe]) = TestServer::builder()
+        .no_creeps()
+        .seats([Seat::rad(HeroId::AXE).level(10)])
+        .build();
+    let courier = s.courier_unit(axe);
+    s.advance(300.ms());
+
+    let before = s.unit_view(courier);
+    let courier_before = before.courier().expect("courier view");
+    assert_eq!(courier_before.phase, CourierPhase::AtBase);
+    assert!(!courier_before.auto_deliver);
+
+    // Toggling auto-deliver reflects the ability toggle state immediately.
+    s.unit(courier).cast(Ab::COURIER_AUTODELIVER);
+    s.advance(300.ms());
+    let toggled = s.unit_view(courier);
+    let ability_on = toggled
+        .abilities
+        .iter()
+        .find(|a| a.id == Ab::COURIER_AUTODELIVER)
+        .map(|a| a.on);
+    assert_eq!(ability_on, Some(true));
+    assert_eq!(
+        toggled.courier().map(|c| c.auto_deliver),
+        Some(true),
+        "CourierView.auto_deliver must mirror COURIER_AUTODELIVER toggle"
+    );
+
+    // Ordering the courier to the secret shop reports ToSecretShop while in flight.
+    s.unit(courier).cast(Ab::COURIER_GO_TO_SECRET_SHOP);
+    s.advance(1.s());
+    let flying = s.unit_view(courier);
+    assert_eq!(
+        flying.courier().map(|c| c.phase),
+        Some(CourierPhase::ToSecretShop),
+        "courier flying toward secret shop must report CourierPhase::ToSecretShop"
+    );
+
+    // Moving the courier to an open spot on the map away from base and secret shop reports Waiting.
+    s.unit(courier).move_to(Vec2::from_ints(7500, 7500));
+    s.advance(2.s());
+    let waiting = s.unit_view(courier);
+    assert_eq!(
+        waiting.courier().map(|c| c.phase),
+        Some(CourierPhase::Waiting),
+        "courier moving/standing away from base and secret shop must report CourierPhase::Waiting"
+    );
+}
+
+#[test]
+fn neutral_offers_project_every_unlocked_tier() {
+    let (mut s, [axe]) = TestServer::builder()
+        .no_creeps()
+        .neutral_items(true)
+        .at_game_time(61 * 60)
+        .seats([Seat::rad(HeroId::AXE).level(10)])
+        .build();
+    s.advance(1.s());
+    let own = s.view_of(axe).as_view().players[0]
+        .own
+        .as_ref()
+        .expect("own seat");
+    assert_eq!(
+        own.neutral_offers.len(),
+        4,
+        "all four unlocked neutral tiers must be projected at 61:00"
+    );
+    let tiers: Vec<u8> = own.neutral_offers.iter().map(|o| o.tier).collect();
+    assert_eq!(tiers, vec![1, 2, 3, 4]);
 }

@@ -16,7 +16,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_client::{Endpoint, Ingested, Link, Redial, Seat, Seated, SessionOptions, Transport};
+use dotaoss_client_sdk::{
+    Endpoint, Ingested, Link, Redial, Seat, Seated, SessionOptions, Transport,
+};
 use dotaoss_proto::{AbortReason, ClientMsg, HeroId, ReplayRecord, Role, ServerMsg};
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run_with};
 use dotaoss_server::net::{HeldTime, Listeners};
@@ -238,7 +240,7 @@ fn a_lobby_the_service_ends_before_the_match_is_told_so_without_numbers() {
     let outside = Outside::new(None, StopRequest::on(Arc::clone(&flag)));
     let server = thread::spawn(move || run_with(listener, opts(None), outside));
     let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
-    dotaoss_client::greet(&mut link, Role::Player, "waiting", None).expect("a seat");
+    dotaoss_client_sdk::greet(&mut link, Role::Player, "waiting", None).expect("a seat");
     flag.store(true, Ordering::Relaxed);
     let told = loop {
         match link.recv().expect("the line holds") {
@@ -385,7 +387,7 @@ fn a_seat_that_joins_after_the_warning_is_told_what_is_left_once() {
     options.dummy_seat = false;
     let server = thread::spawn(move || run_with(listener, options, outside));
     let mut early = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
-    dotaoss_client::greet(&mut early, Role::Player, "early", None).expect("a seat");
+    dotaoss_client_sdk::greet(&mut early, Role::Player, "early", None).expect("a seat");
     // The warning (at most half the limit ahead of it: four seconds) falls due four seconds in;
     // the lobby is still waiting for its second seat.
     clock.set_elapsed(Duration::from_secs(4));
@@ -394,7 +396,7 @@ fn a_seat_that_joins_after_the_warning_is_told_what_is_left_once() {
         Some(ServerMsg::TimeLimitNear { remaining_secs: 4 })
     ) {}
     let mut late = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
-    dotaoss_client::greet(&mut late, Role::Player, "late", None).expect("a seat");
+    dotaoss_client_sdk::greet(&mut late, Role::Player, "late", None).expect("a seat");
     clock.set_elapsed(Duration::from_secs(8));
     let warned = warnings_until_abort(&mut late);
     assert_eq!(
@@ -529,11 +531,11 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
     let Some(ServerMsg::MatchStart { info }) = first.next() else {
         panic!("match starts")
     };
-    let mut client = dotaoss_client::ClientSession::seat(
-        dotaoss_client::MatchStatic::new(&info).expect("match description"),
+    let mut client = dotaoss_client_sdk::ClientSession::seat(
+        dotaoss_client_sdk::MatchStatic::new(&info).expect("match description"),
         SlotId::of::<0>(),
         Some(HeroId::SHADOW_FIEND),
-        dotaoss_client::SessionOptions::default(),
+        dotaoss_client_sdk::SessionOptions::default(),
     )
     .expect("strict player stream");
     for message in first {
@@ -549,6 +551,7 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
             }),
         },
         seen: dotaoss_proto::Tick::new(game.tick()),
+        layout: None,
     };
     for message in game.step(&[&[jump]]).expect("clock jump tick").remove(0) {
         client.ingest(message, &mut ()).expect("clock jump stream");
@@ -572,6 +575,7 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
             queue: dotaoss_proto::QueueMode::Now,
         },
         seen: dotaoss_proto::Tick::new(tick),
+        layout: None,
     };
     let messages = game.step(&[&[buy]]).expect("one server tick").remove(0);
     assert_eq!(game.tick(), tick + 1);

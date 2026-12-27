@@ -8,13 +8,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// Visible ability slots on Dragon Knight's bar, left to right.
 fn bar(s: &TestServer, dk: dotaoss_testkit::SeatHandle) -> Vec<Ab> {
-    s.view(dk)
-        .as_view()
-        .abilities
-        .iter()
-        .filter(|a| a.visible())
-        .map(|a| a.id)
-        .collect()
+    s.view(dk).visible_abilities().map(|a| a.id).collect()
 }
 
 /// Live Dota 7.42a (`build 7029`): `dragon_knight_fireball` is `IsHidden() == true` before

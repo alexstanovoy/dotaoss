@@ -789,7 +789,7 @@ fn warm_vision_matches_fresh_sight_when_a_viewer_moves_uphill_or_gains_flying_vi
 
 #[test]
 fn the_client_pictures_the_servers_sight_cell_for_cell() {
-    use dotaoss_client::{AckPolicy, ClientSession, MatchStatic, SessionOptions, SightGround};
+    use dotaoss_client_sdk::{AckPolicy, ClientSession, MatchStatic, SessionOptions, SightGround};
     let map = map_of(MapId(0));
     let mut world = World::on_map(&crate::KITS, map);
     let camp = Vec2::from_ints(10280, 11796);
@@ -857,7 +857,7 @@ fn the_client_pictures_the_servers_sight_cell_for_cell() {
 
 #[test]
 fn a_dire_grant_lights_only_dires_cells_as_the_server_sees_them() {
-    use dotaoss_client::{MatchStatic, SightGround};
+    use dotaoss_client_sdk::{MatchStatic, SightGround};
     use dotaoss_core::{WATCHER, WATCHER_DAY_VISION, WATCHER_NIGHT_VISION};
 
     let mut world = World::on_map(&crate::KITS, map_of(MapId(0)));
@@ -960,7 +960,7 @@ fn every_kind_of_unit_sees_within_the_farthest_sight_there_is() {
 
 #[test]
 fn pit_client_fog_matches_server_point_and_grid_sight_across_each_boundary_in_both_directions() {
-    use dotaoss_client::{AckPolicy, ClientSession, MatchStatic, SessionOptions, SightGround};
+    use dotaoss_client_sdk::{AckPolicy, ClientSession, MatchStatic, SessionOptions, SightGround};
     let map = map_of(MapId(0));
     let cfg = super::support::config_on(MapId(0));
     let statics = MatchStatic::new(&cfg.info()).expect("real full-map metadata");

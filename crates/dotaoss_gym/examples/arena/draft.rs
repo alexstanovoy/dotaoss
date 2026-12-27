@@ -2,7 +2,7 @@ use dotaoss_bot_sdk::draft::{
     MAX_FRAMES, cm_captain_for as cm_captain, cm_fallback, cm_team_picks,
 };
 
-use dotaoss_client::Lobby;
+use dotaoss_client_sdk::Lobby;
 use dotaoss_gym::LocalLobby;
 use dotaoss_proto::{CaptainsModePhase, CaptainsModeState, ServerMsg, Team};
 

@@ -486,7 +486,7 @@ name = "dotaoss_bot"
 version = "0.1.0"
 dependencies = [
  "dotaoss_bot_sdk",
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_dev_features",
  "dotaoss_proto",
@@ -502,7 +502,7 @@ dependencies = [
 name = "dotaoss_bot_sdk"
 version = "0.1.0"
 dependencies = [
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_dev_features",
  "dotaoss_proto",
@@ -523,7 +523,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "dotaoss_client"
+name = "dotaoss_client_sdk"
 version = "0.1.0"
 dependencies = [
  "dotaoss_core",
@@ -571,7 +571,7 @@ dependencies = [
  "clap",
  "dotadem",
  "dotaoss_bridge",
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_dev_features",
  "dotaoss_proto",
@@ -643,7 +643,7 @@ version = "0.1.0"
 dependencies = [
  "dotaoss_bot",
  "dotaoss_bot_sdk",
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_dev_features",
  "dotaoss_lua",
@@ -803,7 +803,7 @@ dependencies = [
  "criterion",
  "dotaoss_bot",
  "dotaoss_bot_sdk",
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_dev_features",
  "dotaoss_proto",
@@ -836,7 +836,7 @@ name = "dotaoss_radovid"
 version = "0.1.0"
 dependencies = [
  "dotaoss_bot_sdk",
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_dev_features",
  "dotaoss_proto",
@@ -869,7 +869,7 @@ name = "dotaoss_scenarios"
 version = "0.1.0"
 dependencies = [
  "dotaoss_bot_sdk",
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_dev_features",
  "dotaoss_proto",
@@ -886,7 +886,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "dotaoss_bot_sdk",
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_dev_features",
  "dotaoss_proto",
@@ -926,7 +926,7 @@ name = "dotaoss_testkit"
 version = "0.1.0"
 dependencies = [
  "dotaoss_bridge",
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_dev_features",
  "dotaoss_proto",
@@ -967,7 +967,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "dotaoss_bot_sdk",
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_dev_features",
  "dotaoss_kit01",

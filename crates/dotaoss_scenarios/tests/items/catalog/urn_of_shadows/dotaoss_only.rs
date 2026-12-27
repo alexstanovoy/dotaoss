@@ -10,7 +10,12 @@ fn urn_of_shadows_told_reach_includes_an_aether_lens() {
     // Live Dota 7029: Urn of Shadows GetEffectiveCastRange is 750 bare and 950 with Aether Lens.
     let (mut s, [hero]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_urn_of_shadows")]).build();
-    let reach = |s: &TestServer| s.view(hero).item(item("item_urn_of_shadows")).range();
+    let reach = |s: &TestServer| {
+        s.view(hero)
+            .item(item("item_urn_of_shadows"))
+            .range()
+            .unwrap()
+    };
     // Control: bare reach is 750.
     assert_eq!(reach(&s), 750);
     s.hero(hero).item("item_aether_lens");

@@ -24,7 +24,7 @@ SERVER_CLIENTS = ("dotaoss_radovid", "dotaoss_lua")  # linted with their own fea
 # by itself, but only for a crate that is linted beside the ones that use them: a crate that passed alone would stand for code
 # that nothing linted.
 CLIPPY_FEATURES = {
-    "dotaoss_client": ("replay", "tokio", "websocket", "test-support"),
+    "dotaoss_client_sdk": ("replay", "tokio", "websocket", "test-support"),
     "dotaoss_replay": ("reader", "writer"),
     "dotaoss_server": ("test-support",),
     "dotaoss_testkit": ("parity", "host"),
@@ -124,6 +124,7 @@ def static_steps(plan: Plan) -> list[Step]:
         Step("no-amp-snapshot", STATIC, python("no_amp_snapshot.py")),
         Step("no-wall-clock-tests", STATIC, python("no_wall_clock_tests.py")),
         Step("red-ledger", STATIC, python("red_ledger.py", "check")),
+        Step("registries", STATIC, python("red_ledger.py", "registries")),
         Step("crate-graph", STATIC, python("crate_graph.py")),
         Step("feature-forks", STATIC, python("feature_forks.py")),
         Step("tcb-audit", STATIC, python("tcb_audit.py")),
@@ -151,8 +152,8 @@ def lint_steps(plan: Plan) -> list[Step]:
     plain = tuple(crate for crate in plan.crates if crate not in SERVER_CLIENTS)
     return [
         Step("clippy", "lint", packages, bool(plain), "no crate changed", units=plain),
-        variant("clippy-client-default", "dotaoss_client", "--no-default-features"),
-        variant("clippy-client-tokio", "dotaoss_client", "--features", "tokio"),
+        variant("clippy-client-default", "dotaoss_client_sdk", "--no-default-features"),
+        variant("clippy-client-tokio", "dotaoss_client_sdk", "--features", "tokio"),
         variant("clippy-bot-sdk-default", "dotaoss_bot_sdk", "--no-default-features"),
         variant("clippy-bot-sdk-cli", "dotaoss_bot_sdk", "--all-features"),
         variant("clippy-bot-default", "dotaoss_bot", "--no-default-features"),
@@ -181,7 +182,7 @@ def test_steps(plan: Plan) -> list[Step]:
     return [
         Step("test-groups-built", "test", python("test_groups.py", "check", *plan.reach, *plan.selection), units=(plan.scope,), also_checked_by=("test-groups-built:full",)),
         Step("test", "test", groups("run"), any_group, "no test group", units=plan.groups),
-        minimal("test-client-default", "dotaoss_client", "--lib"),
+        minimal("test-client-default", "dotaoss_client_sdk", "--lib"),
         minimal("test-dem-convert-minimal", "dotaoss_dem_convert"),
         Step("pending-contracts", "test", groups("pending"), any_group, "no test group", units=plan.groups),
     ]
@@ -210,13 +211,13 @@ def wasm_steps(plan: Plan, release: bool) -> list[Step]:
         return Step(f"{kind}{name}", "wasm", fixed(*command), not set(crates).isdisjoint(plan.crates), plan.unchanged(*crates))
 
     return [
-        checked("", ("dotaoss_bridge", "dotaoss_client", "dotaoss_core", "dotaoss_data", "dotaoss_proto"), "-p", "dotaoss_bridge", "-p", "dotaoss_client", "-p", "dotaoss_proto"),
+        checked("", ("dotaoss_bridge", "dotaoss_client_sdk", "dotaoss_core", "dotaoss_data", "dotaoss_proto"), "-p", "dotaoss_bridge", "-p", "dotaoss_client_sdk", "-p", "dotaoss_proto"),
         checked("-world", ("dotaoss_world", "dotaoss_sim", *KIT_CRATES, "dotaoss_derive"), "-p", "dotaoss_world", "--no-default-features"),
         checked("-bot-sdk", ("dotaoss_bot_sdk",), "-p", "dotaoss_bot_sdk", "--no-default-features"),
         checked("-bot", ("dotaoss_bot",), "-p", "dotaoss_bot", "--no-default-features"),
         checked("-lua", ("dotaoss_lua", "dotaoss_replay"), "-p", "dotaoss_lua", "--no-default-features"),
         checked("-radovid", ("dotaoss_radovid",), "-p", "dotaoss_radovid", "--features", "web"),
-        checked("-web", ("dotaoss_client", "dotaoss_wire"), "-p", "dotaoss_client", "--features", "dotaoss_client/web"),
+        checked("-web", ("dotaoss_client_sdk", "dotaoss_wire"), "-p", "dotaoss_client_sdk", "--features", "dotaoss_client_sdk/web"),
     ]
 
 

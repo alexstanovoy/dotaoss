@@ -19,42 +19,82 @@ fn unpack(packed: Vec<u8>) -> std::io::Result<Vec<u8>> {
 }
 
 #[test]
-fn unpacked_replay_validates_raw_40_byte_preamble_before_zstd() {
-    use dotaoss_proto::{REPLAY_PREAMBLE_MAGIC, build_id_short_hex, encode_preamble};
+fn unpacked_replay_validates_raw_56_byte_header_before_zstd() {
+    use dotaoss_proto::{
+        REPLAY_HEADER_LEN, ReplayHeader, ReplayIdCounts, WireRevision, encode_replay_header,
+    };
 
     let body = compress_to_vec(&b"hello replay"[..], CompressionLevel::Fastest);
-    let mut valid = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
+    let mut valid = encode_replay_header(ReplayHeader::current(dotaoss_core::BUILD_ID)).to_vec();
     valid.extend_from_slice(&body);
     let mut out = Vec::new();
     UnpackedReplay::new(Cursor::new(valid))
         .read_to_end(&mut out)
-        .expect("valid preamble unpacks");
+        .expect("valid header unpacks");
     assert_eq!(out, b"hello replay");
 
-    let mut wrong_build = dotaoss_core::BUILD_ID;
-    wrong_build[0] ^= 1;
-    let mut mismatched = encode_preamble(REPLAY_PREAMBLE_MAGIC, wrong_build).to_vec();
-    mismatched.extend_from_slice(&body);
-    let err = UnpackedReplay::new(Cursor::new(mismatched))
+    // Different build_id with compatible WireRevision and ReplayIdCounts STILL opens and plays!
+    let mut other_build = dotaoss_core::BUILD_ID;
+    other_build[0] ^= 1;
+    let mut different_build = encode_replay_header(ReplayHeader::current(other_build)).to_vec();
+    different_build.extend_from_slice(&body);
+    let mut out2 = Vec::new();
+    UnpackedReplay::new(Cursor::new(different_build))
+        .read_to_end(&mut out2)
+        .expect("compatible header from another build unpacks");
+    assert_eq!(out2, b"hello replay");
+
+    // Newer minor revision is refused cleanly.
+    let newer_rev = WireRevision {
+        epoch: WireRevision::CURRENT.epoch,
+        minor: WireRevision::CURRENT.minor + 1,
+    };
+    let mut mismatched_rev = encode_replay_header(ReplayHeader {
+        revision: newer_rev,
+        ..ReplayHeader::current(dotaoss_core::BUILD_ID)
+    })
+    .to_vec();
+    mismatched_rev.extend_from_slice(&body);
+    let err = UnpackedReplay::new(Cursor::new(mismatched_rev))
         .read_to_end(&mut Vec::new())
-        .expect_err("wrong build must fail");
+        .expect_err("newer minor rev must fail");
     assert_eq!(err.kind(), ErrorKind::InvalidData);
     assert_eq!(
         err.get_ref()
             .and_then(|e| e.downcast_ref::<super::ReplayRefusal>()),
-        Some(&super::ReplayRefusal::OtherVersion {
-            recorded: wrong_build,
-            plays: dotaoss_core::BUILD_ID,
+        Some(&super::ReplayRefusal::IncompatibleRevision {
+            reader: WireRevision::CURRENT,
+            file: newer_rev,
         })
     );
-    assert!(
-        err.to_string().contains(&build_id_short_hex(&wrong_build)),
-        "{err}"
+
+    // Larger ID table counts are refused cleanly.
+    let bigger_ids = ReplayIdCounts {
+        heroes: ReplayIdCounts::CURRENT.heroes + 1,
+        ..ReplayIdCounts::CURRENT
+    };
+    let mut mismatched_ids = encode_replay_header(ReplayHeader {
+        ids: bigger_ids,
+        ..ReplayHeader::current(dotaoss_core::BUILD_ID)
+    })
+    .to_vec();
+    mismatched_ids.extend_from_slice(&body);
+    let err = UnpackedReplay::new(Cursor::new(mismatched_ids))
+        .read_to_end(&mut Vec::new())
+        .expect_err("unknown ids must fail");
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+    assert_eq!(
+        err.get_ref()
+            .and_then(|e| e.downcast_ref::<super::ReplayRefusal>()),
+        Some(&super::ReplayRefusal::UnknownIds {
+            reader: ReplayIdCounts::CURRENT,
+            file: bigger_ids,
+        })
     );
 
     let err = UnpackedReplay::new(Cursor::new(body.clone()))
         .read_to_end(&mut Vec::new())
-        .expect_err("truncated preamble must fail");
+        .expect_err("truncated header must fail");
     assert_eq!(err.kind(), ErrorKind::InvalidData);
     assert_eq!(
         err.get_ref()
@@ -71,7 +111,7 @@ fn unpacked_replay_validates_raw_40_byte_preamble_before_zstd() {
         Some(&super::ReplayRefusal::NoHeader)
     );
 
-    let err = UnpackedReplay::new(Cursor::new(vec![0u8; 64]))
+    let err = UnpackedReplay::new(Cursor::new(vec![0u8; REPLAY_HEADER_LEN + 8]))
         .read_to_end(&mut Vec::new())
         .expect_err("bad magic must fail");
     assert_eq!(err.kind(), ErrorKind::InvalidData);

@@ -37,7 +37,7 @@ pub struct MetaHeader {
 impl MetaHeader {
     pub const MAGIC: [u8; 8] = *b"dota.met";
     /// The version this build writes.
-    pub const SCHEMA: u16 = 1;
+    pub const SCHEMA: u16 = 2;
 }
 
 /// Provenance of a match recording.
@@ -63,6 +63,20 @@ pub enum Who {
     Hero(u8),
     /// Anything else: a creep, a building.
     Other,
+}
+
+/// Kind of step recorded in [`MetaRecord::DraftStep`].
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DraftStepKind {
+    Ban,
+    Pick,
+    AbilityPick,
+    Captain,
+}
+
+impl DraftStepKind {
+    /// Kept in step with the append-only registry by the layout contract.
+    pub(crate) const LAST_KIND: u32 = 3;
 }
 
 /// A fact of the match.
@@ -105,13 +119,16 @@ pub enum MetaRecord {
         slot: u8,
         level: u8,
     },
-    /// A building fell.
+    /// A building fell, with its map location merged inline in schema 2.
     Structure {
         tick: u32,
         /// The wire's unit kind, by its index (`Tower`, `Barracks`, `Ancient`, …).
         kind: u8,
         /// The side that lost it: 0 Radiant, 1 Dire.
         team: u8,
+        lane: Option<u8>,
+        tier: Option<u8>,
+        ranged: Option<bool>,
     },
     /// What a seat's hero held at the end: hero inventory (6), backpack (3), town portal (1),
     /// stash (6), courier (6), neutral artifact (1), neutral enchantment (1), each an item id.
@@ -135,22 +152,6 @@ pub enum MetaRecord {
     Leave {
         tick: u32,
         slot: u8,
-    },
-    /// An optional public seat identity; absent in older files or when unknown.
-    SeatName {
-        slot: u8,
-        #[serde(deserialize_with = "read_seat_name")]
-        name: String,
-        bot: bool,
-    },
-    /// Location of the zero-based `index`th successfully written `Structure` record.
-    /// A companion keeps the original building record readable by older metadata readers,
-    /// without ambiguously pairing simultaneous falls of the same side and kind.
-    StructureLocation {
-        index: u32,
-        lane: Option<u8>,
-        tier: Option<u8>,
-        ranged: Option<bool>,
     },
     /// Public profile provenance; never authority to contact the named service.
     Profiles {
@@ -194,27 +195,29 @@ pub enum MetaRecord {
         #[serde(deserialize_with = "read_team_name")]
         name: String,
     },
-    /// The mode a Dota demo's match was played in: its number in Dota's `DOTA_GameMode`.
-    DotaGameMode {
+    /// Unified draft opener shared by live servers and replay converters.
+    DraftOpened {
+        /// Game mode code (Dota's `DOTA_GameMode` or lobby rule preset mode).
         mode: u32,
+        /// 0 Radiant, 1 Dire; absent when no team holds first pick.
+        first_pick: Option<u8>,
     },
-    /// A hero banned in a Dota demo's draft. The bans, picks and drafted abilities of a file are in
-    /// the order the demo tells them.
-    DotaBan {
-        /// 0 Radiant, 1 Dire; none where the ban is of no side.
+    /// One chronological step in the draft (ban, pick, ability pick, or captain claim).
+    DraftStep {
+        /// Milliseconds elapsed since the lobby opened.
+        at_ms: u32,
+        kind: DraftStepKind,
+        /// 0 Radiant, 1 Dire; absent for side-less bans.
         team: Option<u8>,
-        hero: u16,
+        slot: Option<u8>,
+        hero: Option<u16>,
+        ability: Option<u16>,
     },
-    /// A hero picked in a Dota demo's draft.
-    DotaPick {
-        /// 0 Radiant, 1 Dire.
-        team: u8,
-        hero: u16,
-    },
-    /// An ability a seat took in a Dota demo's Ability Draft.
-    DotaAbilityPick {
-        slot: u8,
-        ability: u16,
+    /// Chronological transition into a draft phase (see [`crate::draft::phase`]).
+    DraftPhase {
+        /// Milliseconds elapsed since the lobby opened.
+        at_ms: u32,
+        phase: u8,
     },
 }
 
@@ -398,9 +401,11 @@ fn read_version<'de, D: serde::Deserializer<'de>>(
 
 impl MetaRecord {
     /// Kept in step with the append-only registry by the layout contract.
-    pub(crate) const LAST_KIND: u32 = 25;
+    pub(crate) const LAST_KIND: u32 = 22;
     /// Wire discriminant of [`MetaRecord::Origin`], checked for forward-compatible future origins.
-    pub(crate) const ORIGIN_KIND: u32 = 16;
+    pub(crate) const ORIGIN_KIND: u32 = 14;
+    /// Wire discriminant of [`MetaRecord::DraftStep`], checked for forward-compatible step kinds.
+    pub(crate) const DRAFT_STEP_KIND: u32 = 21;
 }
 
 /// The ids of the values of a [`MetaRecord::Sample`]. Append-only: a retired id stays reserved.

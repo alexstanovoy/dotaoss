@@ -1,17 +1,17 @@
 //! Deterministic synthetic `.dem` -> `.drp` projection parity tests verified through
-//! `dotaoss_client` (`ClientSession`) and `dotaoss_core::projection` (`SideProjector`).
+//! `dotaoss_client_sdk` (`ClientSession`) and `dotaoss_core::projection` (`SideProjector`).
 
 #![forbid(unsafe_code)]
 
 mod parity_support;
 
 use dotadem::Handle;
+use dotaoss_core::AlternateAction;
 #[cfg(feature = "viewer")]
 use dotaoss_proto::ActivityFlags;
 use dotaoss_proto::{
-    AbilityId, ActivityView, AlternateAction, DenyEligibility, EntityId, EventKind, Inflictor,
-    ItemId, ItemSlot, ObjectiveReadiness, ReplayRecord, ServerMsg, SlotId, Team, UnitActionPhase,
-    UnitTemplateId,
+    AbilityId, ActionPhase, ActivityView, DenyEligibility, EntityId, EventKind, Inflictor, ItemId,
+    ItemSlot, ObjectiveReadiness, ReplayRecord, ServerMsg, SlotId, Team, UnitTemplateId,
 };
 use parity_support::*;
 
@@ -171,18 +171,20 @@ fn player_death_cost_and_death_time_match_economy_rules() {
     assert_eq!(dotaoss_core::player_death_cost(rad), Some(200));
     assert_eq!(dotaoss_core::player_death_cost(dire), Some(40));
     assert_eq!(
-        rad.death_time(),
-        Some(dotaoss_proto::Ticks::new(dotaoss_core::respawn_wait(
-            12,
-            25 * 30,
-            false
-        )))
+        dotaoss_core::respawn_wait(
+            rad.level,
+            rad.buyback().map_or(0, |b| b.respawn_penalty.count()),
+            false,
+        ),
+        dotaoss_core::respawn_wait(12, 25 * 30, false)
     );
     assert_eq!(
-        dire.death_time(),
-        Some(dotaoss_proto::Ticks::new(dotaoss_core::respawn_wait(
-            6, 0, false
-        )))
+        dotaoss_core::respawn_wait(
+            dire.level,
+            dire.buyback().map_or(0, |b| b.respawn_penalty.count()),
+            false,
+        ),
+        dotaoss_core::respawn_wait(6, 0, false)
     );
 }
 
@@ -275,13 +277,18 @@ fn a_scepter_that_an_alchemist_gave_is_a_blessing_of_its_hero() {
         let replay = convert_and_validate(m.build());
         let seat = replay.snapshots[0].player(SlotId::of::<0>());
         let seat = seat.expect("Radiant seat");
+        let unit = replay.snapshots[0]
+            .units
+            .iter()
+            .find(|u| Some(u.id) == seat.unit)
+            .expect("Radiant hero");
         let upgrades = seat.upgrades().expect("the full view tells them");
-        (seat.scepter_active(), upgrades.scepter_blessing)
+        (unit.upgrades.scepter, upgrades.scepter_blessing)
     };
-    assert_eq!(blessing_of("modifier_item_kaya"), (Some(false), false));
+    assert_eq!(blessing_of("modifier_item_kaya"), (false, false));
     assert_eq!(
         blessing_of("modifier_item_ultimate_scepter_consumed_alchemist"),
-        (Some(true), true)
+        (true, true)
     );
 }
 
@@ -570,10 +577,7 @@ fn unit_action_phase_active_item_and_activity_reflect_combat_and_movement() {
     let am = view.units.iter().find(|u| u.id.index() == 11).expect("AM");
 
     assert_eq!(lina.active_item(), Some(ItemSlot::of::<15>()));
-    assert_eq!(
-        lina.action_phase().map(|p| p.phase),
-        Some(UnitActionPhase::Channel)
-    );
+    assert_eq!(lina.action.map(|p| p.phase), Some(ActionPhase::Channel));
     #[cfg(feature = "viewer")]
     {
         assert_ne!(lina.activity.modifiers.bits & ActivityFlags::FLYING, 0);
@@ -582,10 +586,7 @@ fn unit_action_phase_active_item_and_activity_reflect_combat_and_movement() {
     #[cfg(not(feature = "viewer"))]
     assert_eq!(lina.activity, ActivityView::default());
 
-    assert_eq!(
-        am.action_phase().map(|p| p.phase),
-        Some(UnitActionPhase::AttackWindup)
-    );
+    assert_eq!(am.action.map(|p| p.phase), Some(ActionPhase::AttackWindup));
     #[cfg(feature = "viewer")]
     assert_ne!(am.activity, ActivityView::default());
     #[cfg(not(feature = "viewer"))]
@@ -913,7 +914,7 @@ fn ability_cast_event_populates_spatial_details_and_pause_tracks_pauser() {
                 target.as_deref().copied(),
                 *facing,
                 *level,
-                *audience,
+                audience.as_deref().copied(),
             )),
             _ => None,
         })
@@ -1089,7 +1090,7 @@ fn build_rich_buffered_test_demo() -> Vec<u8> {
 }
 
 fn decode_drp_bytes_and_validate(bytes: &[u8]) -> (Vec<ReplayRecord>, usize) {
-    use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+    use dotaoss_client_sdk::{ClientSession, MatchStatic, SessionOptions};
     use dotaoss_core::projection::SideProjector;
     use dotaoss_proto::FrameReader;
     use dotaoss_replay::reader::UnpackedReplay;
@@ -1179,7 +1180,7 @@ fn convert_reader_buffered_matches_file_and_skips_trailer_and_keyframes_when_dis
     use dotaoss_dem_convert::{
         ConvertOptions, convert_buffered, convert_file, convert_reader_buffered,
     };
-    use dotaoss_proto::{PREAMBLE_LEN, REPLAY_PREAMBLE_MAGIC, decode_preamble};
+    use dotaoss_proto::{REPLAY_HEADER_LEN, ReplayHeader, decode_replay_header};
     use std::io::Cursor;
 
     let dem = build_rich_buffered_test_demo();
@@ -1221,14 +1222,13 @@ fn convert_reader_buffered_matches_file_and_skips_trailer_and_keyframes_when_dis
     );
 
     assert_eq!(
-        decode_preamble(
-            reader_bytes[..PREAMBLE_LEN]
+        decode_replay_header(
+            reader_bytes[..REPLAY_HEADER_LEN]
                 .try_into()
-                .expect("preamble len"),
-            REPLAY_PREAMBLE_MAGIC,
+                .expect("replay header len"),
         ),
-        Ok(dotaoss_core::BUILD_ID),
-        "buffered replay must carry current BUILD_ID preamble"
+        Ok(ReplayHeader::current(dotaoss_core::BUILD_ID)),
+        "buffered replay must carry current BUILD_ID header"
     );
     assert_eq!(reader_bytes, file_buf.replay);
     assert_eq!(reader_bytes, disk_bytes);
@@ -1264,11 +1264,12 @@ fn convert_reader_buffered_matches_file_and_skips_trailer_and_keyframes_when_dis
     assert_eq!(fast_stats.input_bytes, dem.len() as u64);
     assert_eq!(fast_stats.output_drp_bytes, fast_bytes.len() as u64);
     assert_eq!(
-        decode_preamble(
-            fast_bytes[..PREAMBLE_LEN].try_into().expect("preamble len"),
-            REPLAY_PREAMBLE_MAGIC,
+        decode_replay_header(
+            fast_bytes[..REPLAY_HEADER_LEN]
+                .try_into()
+                .expect("replay header len"),
         ),
-        Ok(dotaoss_core::BUILD_ID)
+        Ok(ReplayHeader::current(dotaoss_core::BUILD_ID))
     );
     assert!(
         dotaoss_replay::trailer::find(&mut Cursor::new(&fast_bytes))
@@ -1312,10 +1313,9 @@ fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
     let is_viewer_only_event = |ev: &EventKind| {
         matches!(
             ev,
-            EventKind::ItemProc { .. }
+            EventKind::Proc { .. }
                 | EventKind::UnitSpawned { .. }
                 | EventKind::UnitRespawned { .. }
-                | EventKind::UnitDeathPose { .. }
                 | EventKind::PositionDiscontinuity { .. }
         )
     };
@@ -1360,14 +1360,20 @@ fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
                     }
                 }
                 let mut gameplay_evs = Vec::with_capacity(full.events.len());
-                for ev in full.events {
+                for mut ev in full.events {
                     if is_viewer_only_event(&ev) {
                         viewer_events += 1;
                         continue;
                     }
-                    match ev {
+                    match &mut ev {
                         EventKind::Damaged { .. } => gameplay_damaged += 1,
-                        EventKind::Died { .. } => gameplay_died += 1,
+                        EventKind::Died { pose, audience, .. } => {
+                            if pose.take().is_some() {
+                                viewer_events += 1;
+                            }
+                            *audience = None;
+                            gameplay_died += 1;
+                        }
                         EventKind::AbilityCast { .. } => gameplay_casts += 1,
                         _ => {}
                     }
@@ -1441,7 +1447,7 @@ fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
         .map(|b| format!("{b:02x}"))
         .collect();
     const EXPECTED_GAMEPLAY_DIGEST: &str =
-        "a75db138f179c8b2d6735f2e3a4a90c02a066c0c7e15c7cb159cd647b0057ce3";
+        "3ce294a32f9e0a712f4045a6167a318afa4b6ee17a2763ba18ca988224cce0de";
     assert_eq!(
         digest, EXPECTED_GAMEPLAY_DIGEST,
         "canonical gameplay stream digest must match identically under minimal and viewer builds (viewer_cameras={viewer_cameras})"

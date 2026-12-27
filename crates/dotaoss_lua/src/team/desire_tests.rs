@@ -149,7 +149,7 @@ fn malformed_team_desires_preserve_callback_orders_without_partial_desire_update
         );
         assert_eq!(
             rejected.bots[0].orders,
-            vec![dotaoss_client::IssuedOrder::hero(
+            vec![dotaoss_client_sdk::IssuedOrder::hero(
                 dotaoss_proto::Order::Move {
                     target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(
                         9216, 9216
@@ -319,7 +319,7 @@ fn malformed_team_desires_preserve_each_configured_seats_callback_orders() {
     assert_eq!(turn.bots[0].slot, SlotId::of::<1>());
     assert_eq!(
         turn.bots[0].orders,
-        vec![dotaoss_client::IssuedOrder::hero(
+        vec![dotaoss_client_sdk::IssuedOrder::hero(
             dotaoss_proto::Order::Move {
                 target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9313, 9216)),
             }
@@ -380,7 +380,7 @@ fn restarted_teams_query_empty_desires_after_the_previous_interpreter_published(
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
         assert_eq!(
             turn.bots[0].orders,
-            vec![dotaoss_client::IssuedOrder::hero(
+            vec![dotaoss_client_sdk::IssuedOrder::hero(
                 dotaoss_proto::Order::Move {
                     target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(
                         9277, 9216

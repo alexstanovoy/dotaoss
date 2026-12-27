@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use dotadem::Handle;
 use dotadem::kinds::particle_messages;
 use dotadem::message::particles::ParticleManager;
-use dotaoss_proto::{AbilityId, Fixed, GroundZoneView, Team, Ticks, Vec2};
+use dotaoss_proto::{AbilityId, Fixed, GroundZoneView, Inflictor, Team, Ticks, Vec2, ZoneShape};
 use rustc_hash::FxHashMap;
 
 use crate::catalogue::catalogue;
@@ -387,18 +387,20 @@ impl GroundEffects {
                 continue;
             };
             let end = line_end.and_then(|point| drawn.at(point));
+            let base_id = 0x8000_0000 | ((drawn.index.unwrap_or(0) & 0x07FF_FFFF) << 4);
             zones.extend(
-                circles_along(spot.center, end.unwrap_or(spot.center)).map(|center| {
-                    GroundZoneView {
-                        id: 0,
-                        ability: drawn.ability,
+                circles_along(spot.center, end.unwrap_or(spot.center))
+                    .enumerate()
+                    .map(|(seg, center)| GroundZoneView {
+                        id: base_id | ((seg as u32) & 0xF),
+                        inflictor: Inflictor::Ability(drawn.ability),
                         team,
-                        center,
-                        radius,
-                        remaining_ticks: Ticks::new(ticks_left),
-                        formation_ticks: Ticks::ZERO,
-                    }
-                }),
+                        at: center,
+                        shape: ZoneShape::Circle { radius },
+                        host: None,
+                        remaining: Ticks::new(ticks_left),
+                        formation: Ticks::ZERO,
+                    }),
             );
         }
         zones

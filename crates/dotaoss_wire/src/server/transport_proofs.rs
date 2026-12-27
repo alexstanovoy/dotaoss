@@ -503,6 +503,7 @@ fn any_client_msg() -> ClientMsg {
             },
             seen: Some(Tick::new(kani::any())),
             queue: QueueMode::Now,
+            layout: None,
         },
         4 => ClientMsg::Draft(DraftAction::SetReady(kani::any())),
         5 => ClientMsg::Ack {

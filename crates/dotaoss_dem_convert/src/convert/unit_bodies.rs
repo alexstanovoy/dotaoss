@@ -223,7 +223,7 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
         let shows_as = (unit.summoned_by == by(AbilityId::PLAGUE_WARD))
             .then_some(EffectId::VENOMANCER_PLAGUE_WARD);
         unit.effects.retain_mut(|worn| {
-            if worn.id != EffectId::ROOTED || worn.ticks_left.is_some() {
+            if worn.id != EffectId::ROOTED || worn.time.is_some() {
                 return true;
             }
             worn.id = shows_as.unwrap_or(worn.id);
@@ -259,8 +259,6 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
         }
         if def.attack_time == 0 {
             unit.attack_damage = 0;
-            unit.attack_damage_min = 0;
-            unit.attack_damage_max = 0;
             unit.attack_range = Fixed::ZERO;
             unit.attack_time = GameSpan::ZERO;
         }
@@ -302,8 +300,8 @@ pub(super) fn settle_objective(unit: &mut UnitView, map: &MapDef, gates_are_in_u
     };
     let shown = shown.map(|id| EffectView {
         id,
-        ticks_left: None,
-        ticks_total: None,
+        key: 0,
+        time: None,
         stacks: None,
         caster: None,
         inflictor: None,
@@ -347,8 +345,6 @@ mod tests {
             level: 1,
             move_speed: Fixed::from_int(300),
             attack_damage: 1,
-            attack_damage_min: 1,
-            attack_damage_max: 1,
             attack_range: Fixed::from_int(600),
             attack_time: GameSpan::from_millis(1700),
             attack_point: GameSpan::from_millis(350),
@@ -365,7 +361,7 @@ mod tests {
             let mut ward = networked(kind);
             settle(&mut ward, body(key, kind, Team::Radiant));
             assert_eq!(ward.move_speed, Fixed::ZERO, "{key}");
-            assert_eq!(ward.attack_damage_max, 0, "{key}");
+            assert_eq!(ward.attack_damage, 0, "{key}");
             assert_eq!(ward.attack_range, Fixed::ZERO, "{key}");
             assert_eq!(ward.attack_time, GameSpan::ZERO, "{key}");
             assert_eq!(ward.level, 0, "{key}");
@@ -399,8 +395,8 @@ mod tests {
     fn worn(id: EffectId) -> EffectView {
         EffectView {
             id,
-            ticks_left: None,
-            ticks_total: None,
+            key: 0,
+            time: None,
             stacks: None,
             caster: None,
             inflictor: None,

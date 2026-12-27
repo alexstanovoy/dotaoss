@@ -350,7 +350,10 @@ fn harmonizer_ignores_hidden_abilities_in_ready_count() {
         .find(|a| a.id == AbilityId::UNSTABLE_CONCOCTION)
         .expect("unstable concoction present");
     assert!(
-        !conc.visible(),
+        !dotaoss_core::ability_visible(conc.id, alch.upgrades.scepter, |ef| alch
+            .effects
+            .iter()
+            .any(|e| e.id == ef)),
         "sanity: alchemist_unstable_concoction must be hidden while brewing"
     );
     let acid = alch

@@ -197,6 +197,7 @@ fn a_threaded_clients_ping_and_order_latency_track_the_lines_round_trip() {
                 },
                 seen: Some(dotaoss_proto::Tick::new(1)),
                 queue: dotaoss_proto::QueueMode::Now,
+                layout: None,
             })
             .unwrap();
             assert!(

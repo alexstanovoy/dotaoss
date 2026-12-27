@@ -666,6 +666,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
             },
             seen: None,
             queue: dotaoss_proto::QueueMode::Now,
+            layout: None,
         },
     );
     step_lockstep(&mut host, &[p0, p1], 6);

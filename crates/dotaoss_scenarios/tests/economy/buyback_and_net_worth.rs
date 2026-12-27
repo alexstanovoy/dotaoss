@@ -9,11 +9,11 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::SeatedBuilder;
 use std::time::Duration;
 
-use dotaoss_client::IssuedOrder;
-use dotaoss_core::{DEMO_ID, fountain_landing_aim, item_def, map_of};
+use dotaoss_client_sdk::IssuedOrder;
+use dotaoss_core::{CourierAbilityRole, DEMO_ID, fountain_landing_aim, item_def, map_of};
 use dotaoss_proto::{
-    AbilityId as Ab, Cheat, CourierAbilityRole, EventKind, HeroId, ItemId, ItemSlot, Order,
-    RejectReason as Rj, ReplayRecord, RulePreset, ServerMsg, SlotId, Target, Team,
+    AbilityId as Ab, Cheat, EventKind, HeroId, ItemId, ItemSlot, Order, RejectReason as Rj,
+    ReplayRecord, RulePreset, ServerMsg, SlotId, Target, Team,
 };
 use dotaoss_testkit::{
     DurationExt, EconomyEvent, Seat, SeatHandle, TestServer, item, offset, without_handles,
@@ -957,8 +957,5 @@ fn enemy_carrying_dropped_divine_rapier_gains_rapier_net_worth_and_buyback_cost(
     let passive_delta = s.player(dire).gold() - dire_g0;
     let want_nw = dire_nw0 + passive_delta + price_of(ItemId::RAPIER);
     assert_eq!(s.player(dire).current_net_worth().unwrap(), want_nw);
-    assert_eq!(
-        s.player(dire).buyback().unwrap().cost,
-        buyback_cost(want_nw)
-    );
+    assert_eq!(s.player(dire).buyback_cost(), Some(buyback_cost(want_nw)));
 }

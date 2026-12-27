@@ -195,6 +195,15 @@ impl World {
                 *known |= seen;
             }
         }
+        if let Some(unit) = self.tormentor.unit.filter(|&u| self.alive(u)) {
+            let observed = [
+                self.shows(dotaoss_proto::Team::Radiant, unit),
+                self.shows(dotaoss_proto::Team::Dire, unit),
+            ];
+            for (known, seen) in self.tormentor_known_alive.iter_mut().zip(observed) {
+                *known |= seen;
+            }
+        }
     }
     pub fn project_lairs(
         &self,
@@ -211,11 +220,27 @@ impl World {
             definitions.clone().count(),
             "enabled lairs match their definitions"
         );
-        assert!(self.lairs.len() <= dotaoss_proto::limits::MAX_LAIRS);
         let prognosticate = self.knows_prognostications(viewer);
-        definitions
+        let tormentor = self
+            .objectives
+            .has(dotaoss_proto::ObjectiveKind::Tormentor)
+            .then(|| dotaoss_proto::LairView {
+                objective: dotaoss_proto::ObjectiveKind::Tormentor,
+                lair: 0,
+                fell_at: self.tormentor_fell_at.map(dotaoss_proto::Tick::new),
+                alive_known_by: dotaoss_proto::SeenBy {
+                    radiant: self.tormentor_known_alive[0]
+                        && viewer.is_none_or(|t| t == dotaoss_proto::Team::Radiant),
+                    dire: self.tormentor_known_alive[1]
+                        && viewer.is_none_or(|t| t == dotaoss_proto::Team::Dire),
+                },
+                falls: self.tormentor.falls,
+                predicted_respawn_at: None,
+            });
+        let rows = definitions
             .zip(&self.lairs)
             .map(move |((index, def), lair)| dotaoss_proto::LairView {
+                objective: def.objective,
                 predicted_respawn_at: (prognosticate
                     && def.objective == dotaoss_proto::ObjectiveKind::Roshan
                     && lair.fell_at.is_some())
@@ -229,6 +254,7 @@ impl World {
                         && viewer.is_none_or(|t| t == dotaoss_proto::Team::Dire),
                 },
                 falls: lair.falls,
-            })
+            });
+        rows.chain(tormentor)
     }
 }

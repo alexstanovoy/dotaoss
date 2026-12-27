@@ -12,14 +12,8 @@ fn ogre_magi_ability_bar_hides_unrefined_fireblast_fire_shield_and_dumb_luck() {
     //   Unrefined Fireblast, Fire Shield, and Dumb Luck are hidden.
     // - With Scepter + Shard: [Fireblast, Ignite, Bloodlust, Unrefined Fireblast, Fire Shield, Multicast].
     let (mut s, [ogre]) = TestServer::arena([Seat::rad(HeroId::OGRE_MAGI).level(1)]).build();
-    let bar = |s: &TestServer| -> Vec<Ab> {
-        s.view(ogre)
-            .abilities
-            .iter()
-            .filter(|a| a.visible())
-            .map(|a| a.id)
-            .collect()
-    };
+    let bar =
+        |s: &TestServer| -> Vec<Ab> { s.view(ogre).visible_abilities().map(|a| a.id).collect() };
     assert_eq!(
         bar(&s),
         [Ab::FIREBLAST, Ab::IGNITE, Ab::BLOODLUST, Ab::MULTICAST]

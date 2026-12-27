@@ -149,7 +149,7 @@ fn eye_of_skadi_stats_bkb_pierce_slow_and_heal_reduction() {
     s.hero(sf).item(ItemId::SKADI);
     assert_eq!(s.view(sf).max_hp - hp0, 32 * 20);
     assert_eq!(s.view(sf).max_mana - mp0, 32 * 12);
-    assert_eq!(s.view(sf).attack_speed - as0, 32);
+    assert_eq!(s.view(sf).attack_speed - as0, Fixed::from_int(32));
 
     s.hero(foe).spell_immune(10.s());
     let (ms0, fas0) = (s.view(foe).move_speed, s.view(foe).attack_speed);
@@ -158,7 +158,7 @@ fn eye_of_skadi_stats_bkb_pierce_slow_and_heal_reduction() {
     // Skadi's -40% movement and -25 attack speed in percent: to one fixed-point step, and the
     // whole attack speed.
     assert_eq!(s.view(foe).move_speed, ms0.scale_pct(60));
-    assert_eq!(s.view(foe).attack_speed, fas0 * 75 / 100);
+    assert_eq!(s.view(foe).attack_speed.to_int(), fas0.to_int() * 75 / 100);
 
     // -50% heal cut via Mekansm (250 -> 125).
     s.hero(foe).item("item_mekansm").set_pools(25, 100);
@@ -768,9 +768,12 @@ fn eye_of_skadi_reduces_attack_speed_by_percentage_not_flat_25() {
     .seed(27)
     .build();
     let as_before = s.view(axe).attack_speed;
-    assert!(as_before >= 350);
+    assert!(as_before >= Fixed::from_int(350));
     s.hero(sniper).attack(axe).until_hit_on(axe);
-    assert_eq!(s.view(axe).attack_speed, as_before * 75 / 100);
+    assert_eq!(
+        s.view(axe).attack_speed.to_int(),
+        as_before.to_int() * 75 / 100
+    );
 }
 
 #[test]

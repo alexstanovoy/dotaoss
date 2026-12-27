@@ -7,8 +7,8 @@
 use crate::support::*;
 use dotadem::Handle;
 use dotaoss_proto::{
-    AbilityId, DamageKind, EventKind, FlightEnd, Inflictor, ItemId, ItemSlot, StatusFlags, Team,
-    UnitActionPhase, UnitKind,
+    AbilityId, ActionPhase, DamageKind, EventKind, FlightEnd, Inflictor, ItemId, ItemSlot,
+    StatusFlags, Team, UnitKind,
 };
 
 fn encode_point_tracking_projectile(
@@ -162,9 +162,9 @@ fn spirit_bear_item_channel_projects_active_item_and_action_phase() {
         "Spirit Bear channeling Town Portal Scroll must project active_item = Some(ItemSlot::TOWN_PORTAL)"
     );
     assert_eq!(
-        last_bear.action_phase().map(|p| p.phase),
-        Some(UnitActionPhase::Channel),
-        "Spirit Bear channeling Town Portal Scroll must project UnitActionPhase::Channel"
+        last_bear.action.map(|p| p.phase),
+        Some(ActionPhase::Channel),
+        "Spirit Bear channeling Town Portal Scroll must project ActionPhase::Channel"
     );
 }
 
@@ -174,7 +174,6 @@ fn spirit_bear_item_channel_projects_active_item_and_action_phase() {
 /// a hero channeling Meteor Hammer or Town Portal Scroll has `UnitActionPhase::Channel` and
 /// `active_item` set while `StatusFlags::CHANNELLING` remains unset.
 #[test]
-#[ignore = "pv3 RED: tick_passes omits item_channel_elapsed from StatusFlags::CHANNELLING"]
 fn hero_item_channel_sets_channelling_status_flag() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_SVEN);
     demo.give_rad_item(60, 0, "item_meteor_hammer");
@@ -204,9 +203,9 @@ fn hero_item_channel_sets_channelling_status_flag() {
             "sanity: Lina must report active_item = Some(slot 0) while channeling Meteor Hammer",
         );
     assert_eq!(
-        lina.action_phase().map(|p| p.phase),
-        Some(UnitActionPhase::Channel),
-        "sanity: Lina must project UnitActionPhase::Channel while channeling Meteor Hammer"
+        lina.action.map(|p| p.phase),
+        Some(ActionPhase::Channel),
+        "sanity: Lina must project ActionPhase::Channel while channeling Meteor Hammer"
     );
     assert_ne!(
         lina.statuses.bits & StatusFlags::CHANNELLING,
@@ -260,8 +259,8 @@ fn expired_item_channel_timestamp_does_not_stick_active_item_and_channel_phase()
         "sanity: Meteor Hammer must be active_item during its 2.0s channel window"
     );
     assert_eq!(
-        during.action_phase().map(|p| p.phase),
-        Some(UnitActionPhase::Channel),
+        during.action.map(|p| p.phase),
+        Some(ActionPhase::Channel),
         "sanity: Meteor Hammer must be in Channel phase during its 2.0s channel window"
     );
 
@@ -280,8 +279,8 @@ fn expired_item_channel_timestamp_does_not_stick_active_item_and_channel_phase()
         "stale m_flChannelStartTime 15s after Meteor Hammer channel started must not leave active_item set"
     );
     assert_ne!(
-        after.action_phase().map(|p| p.phase),
-        Some(UnitActionPhase::Channel),
+        after.action.map(|p| p.phase),
+        Some(ActionPhase::Channel),
         "stale m_flChannelStartTime past item_channel_time must not leave hero stuck in Channel phase"
     );
 }
@@ -515,7 +514,7 @@ fn point_targeted_tracking_spell_emits_landed_on_ground_impact() {
 /// true (`!shown_on_bar && sub_parent.is_none()`). Hidden utility abilities such as
 /// `AbilityId::TWIN_GATE_WARP` (`twin_gate_portal_warp`) live in `UnitView::hidden_abilities`,
 /// so channeling a Twin Gate drops `UnitView::channel`, `UnitActionPhase::Channel`, and
-/// `StatusFlags::CHANNELLING` (despite `dotaoss_world` projecting them and `dotaoss_client`
+/// `StatusFlags::CHANNELLING` (despite `dotaoss_world` projecting them and `dotaoss_client_sdk`
 /// accepting `max_channel_ticks(TWIN_GATE_WARP) > 0`).
 #[test]
 #[ignore = "pv3 RED: read_hero_kit skips channel_in_progress for off-the-bar utility abilities like Twin Gate Warp"]
@@ -551,14 +550,14 @@ fn hero_off_bar_utility_channel_projects_channel_view_and_action_phase() {
         "sanity: twin_gate_portal_warp must appear in hero.hidden_abilities"
     );
     assert_eq!(
-        lina.channel().map(|ch| ch.ability),
-        Some(AbilityId::TWIN_GATE_WARP),
-        "hero channeling off-the-bar Twin Gate Warp must project UnitView::channel"
+        lina.action.and_then(|a| a.inflictor),
+        Some(Inflictor::Ability(AbilityId::TWIN_GATE_WARP)),
+        "hero channeling off-the-bar Twin Gate Warp must project UnitView::action inflictor"
     );
     assert_eq!(
-        lina.action_phase().map(|p| p.phase),
-        Some(UnitActionPhase::Channel),
-        "hero channeling off-the-bar Twin Gate Warp must project UnitActionPhase::Channel"
+        lina.action.map(|p| p.phase),
+        Some(ActionPhase::Channel),
+        "hero channeling off-the-bar Twin Gate Warp must project ActionPhase::Channel"
     );
 }
 
@@ -614,13 +613,13 @@ fn courier_twin_gate_warp_channel_projects_channel_view_and_action_phase() {
         "sanity: courier must expose TWIN_GATE_WARP in hidden_abilities"
     );
     assert_eq!(
-        courier_view.channel().map(|ch| ch.ability),
-        Some(AbilityId::TWIN_GATE_WARP),
-        "courier channeling Twin Gate Warp must project UnitView::channel"
+        courier_view.action.and_then(|a| a.inflictor),
+        Some(Inflictor::Ability(AbilityId::TWIN_GATE_WARP)),
+        "courier channeling Twin Gate Warp must project UnitView::action inflictor"
     );
     assert_eq!(
-        courier_view.action_phase().map(|p| p.phase),
-        Some(UnitActionPhase::Channel),
-        "courier channeling Twin Gate Warp must project UnitActionPhase::Channel"
+        courier_view.action.map(|p| p.phase),
+        Some(ActionPhase::Channel),
+        "courier channeling Twin Gate Warp must project ActionPhase::Channel"
     );
 }

@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use dotaoss_bot_sdk::{Outcome, play_seat};
-use dotaoss_client::{ClientSession, IssuedOrder, Link};
+use dotaoss_client_sdk::{ClientSession, IssuedOrder, Link};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{
     AbortReason, HeroId, MatchReport, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Team,
@@ -279,10 +279,19 @@ fn truncated_replay_under_limit(version: &str) {
     assert!(size <= u64::from(limit_kib) << 10, "{size} bytes");
     let records = replay_records(&path);
     std::fs::remove_file(&path).expect("remove temp launcher file");
-    assert!(matches!(
-        records[0],
-        ReplayRecord::Msg(ServerMsg::MatchStart { .. })
-    ));
+    let start_pos = records
+        .iter()
+        .position(|record| matches!(record, ReplayRecord::Msg(ServerMsg::MatchStart { .. })))
+        .expect("MatchStart is recorded before tick frames");
+    assert!(
+        records[..start_pos].iter().all(|record| matches!(
+            record,
+            ReplayRecord::LobbyClock { .. }
+                | ReplayRecord::DraftFacts(_)
+                | ReplayRecord::Msg(ServerMsg::LobbyState { .. })
+        )),
+        "only pre-match lobby records precede MatchStart"
+    );
     assert!(
         !records
             .iter()
@@ -319,15 +328,15 @@ fn play_until_told(
     let (started, ticking) = mpsc::channel();
     let seat = thread::spawn(move || {
         let (mut link, seated) = join_seat(&addr, hero, key);
-        let mut seat = dotaoss_client::Seat::new(seated, Default::default());
+        let mut seat = dotaoss_client_sdk::Seat::new(seated, Default::default());
         let mut started = Some(started);
         loop {
             match seat.ingest(link_recv(&mut link), &mut ()).unwrap() {
-                dotaoss_client::Ingested::Tick { tick, .. } if tick.index() == 1 => {
+                dotaoss_client_sdk::Ingested::Tick { tick, .. } if tick.index() == 1 => {
                     started.take().unwrap().send(()).unwrap();
                 }
-                dotaoss_client::Ingested::Aborted { reason, .. } => return Some(reason),
-                dotaoss_client::Ingested::Over { .. } => return None,
+                dotaoss_client_sdk::Ingested::Aborted { reason, .. } => return Some(reason),
+                dotaoss_client_sdk::Ingested::Over { .. } => return None,
                 _ => {}
             }
         }
@@ -414,12 +423,12 @@ fn a_match_everyone_left_is_abandoned_with_exit_code_3() {
     );
 }
 
-fn join_seat(addr: &str, hero: HeroId, key: SeatKey) -> (Link, dotaoss_client::Seated) {
+fn join_seat(addr: &str, hero: HeroId, key: SeatKey) -> (Link, dotaoss_client_sdk::Seated) {
     crate::common::join_seat(addr, "bot", hero, Some(key)).expect("a seat")
 }
 
 fn link_recv(link: &mut Link) -> ServerMsg {
-    use dotaoss_client::Transport;
+    use dotaoss_client_sdk::Transport;
     link.recv()
         .expect("the link holds")
         .expect("the server speaks")
@@ -467,7 +476,7 @@ fn a_launched_match_cannot_carry_economic_events() {
 
 #[test]
 fn a_pick_phase_departure_is_reported_before_the_abandoned_server_exits() {
-    use dotaoss_client::{Transport, greet};
+    use dotaoss_client_sdk::{Transport, greet};
     use dotaoss_proto::{ClientMsg, Role};
     let mut server = start(&["--mode", "lockstep"]);
     let mut link = Link::connect(&server.addr, WAIT).expect("connected");

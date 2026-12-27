@@ -9,7 +9,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 fn mjollnir_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_mjollnir")]).build();
-    let reach = |s: &TestServer| s.view(lion).item("item_mjollnir").range();
+    let reach = |s: &TestServer| s.view(lion).item("item_mjollnir").range().unwrap();
     assert_eq!(reach(&s), 800);
     s.hero(lion).item("item_aether_lens");
     s.advance(100.ms());

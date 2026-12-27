@@ -1,7 +1,9 @@
 //! Item, equipment, backpack, shop stock, loot, and neutral projection.
 
 use dotaoss_core::rules;
-use dotaoss_proto::{Fixed, ItemView, Team, Ticks, UnitView, WorkshopCastability};
+use dotaoss_proto::{
+    CooldownView, Fixed, ItemView, OwnNeutralView, Team, Ticks, UnitView, WorkshopCastability,
+};
 
 use super::ability::AbilityProjectionMode;
 use super::wire_id;
@@ -44,9 +46,6 @@ impl World {
                 team: held.team,
                 item: held.item,
                 left: held.left,
-                max: dotaoss_core::item_def(held.item)
-                    .and_then(|def| def.stock)
-                    .map_or(0, |rule| rule.max),
                 restock_left: Ticks::new(held.restock_left),
             })
     }
@@ -90,19 +89,29 @@ impl World {
 
     pub fn project_neutral(&self, entity: Entity) -> Option<dotaoss_proto::NeutralEquipmentView> {
         let slot = self.inventory.get(entity)?.neutral?;
+        let artifact = slot.artifact_id();
+        let def = artifact.and_then(dotaoss_core::item_def);
+        let cd_left = if artifact.is_none() || self.foraged_item_ready(entity) {
+            0
+        } else {
+            slot.artifact.cooldown
+        };
+        let cooldown = (cd_left > 0).then(|| CooldownView {
+            left: Ticks::new(cd_left),
+            total: Ticks::new(def.map_or(cd_left, |d| d.cooldown.max(cd_left))),
+        });
+        let enchantment = slot.enchantment_view();
+        let on = artifact.map(|_| slot.artifact.active);
         Some(dotaoss_proto::NeutralEquipmentView {
-            artifact: slot.artifact.id,
-            enchantment: Some(dotaoss_proto::NeutralEnchantmentView {
-                item: slot.enchantment.id,
-                level: slot.enchantment.level,
+            artifact,
+            enchantment,
+            own: Some(OwnNeutralView {
+                cooldown,
+                mana_cost: artifact.map_or(0, |id| self.item_mana_cost(entity, id)),
+                range: artifact.map(|_| def.map_or(0, |d| d.cast_range)),
+                on,
+                crafted_tier: (slot.tier > 0).then_some(slot.tier),
             }),
-            cooldown_left: if self.foraged_item_ready(entity) {
-                Ticks::ZERO
-            } else {
-                Ticks::new(slot.artifact.cooldown)
-            },
-            mana_cost: Some(self.item_mana_cost(entity, slot.artifact.id)),
-            active: slot.artifact.active,
         })
     }
 
@@ -151,6 +160,13 @@ impl World {
         view.items.clear();
         if let Some(bag) = self.inventory.get(entity) {
             refill_items(&mut view.items, bag, mana_rate, clocks, self.tick);
+            for (slot_idx, item) in view.items.iter_mut().enumerate() {
+                if let Some(item) = item
+                    && item.on.is_some()
+                {
+                    item.on = Some(self.item_slot_active(entity, slot_idx));
+                }
+            }
             if own_side {
                 self.price_sales(bag, &mut view.items);
             }
@@ -219,9 +235,8 @@ impl World {
         mana_rate: i32,
         clocks: &[(dotaoss_proto::ItemId, u32)],
     ) -> dotaoss_proto::ItemView {
-        dotaoss_proto::ItemView {
-            sell_price: self.sell_price(stack),
-            ..item_view(stack, mana_rate, clocks, self.tick)
-        }
+        let mut view = item_view(stack, mana_rate, clocks, self.tick);
+        view.set_sell_price(self.sell_price(stack));
+        view
     }
 }

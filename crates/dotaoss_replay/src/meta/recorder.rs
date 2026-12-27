@@ -9,12 +9,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dotaoss_proto::{
-    EntityId, EventKind, MatchInfo, MatchStats, PlayerView, ReplayRecord, ServerMsg, SlotId, Team,
-    Tick, UnitKind, WorldView,
+    EntityId, EventKind, GoldWhy, MatchInfo, MatchStats, Payment, PickPhase, PlayerView,
+    ReplayRecord, ServerMsg, SlotId, Team, Tick, UnitKind, WorldView,
 };
 
 use super::record::{
-    self, MatchRulesMeta, MetaHeader, MetaRecord, Origin, SeatIdentity, Who, stat,
+    self, DraftStepKind, MatchRulesMeta, MetaHeader, MetaRecord, Origin, SeatIdentity, Who, stat,
 };
 use super::write::Writer;
 use crate::limits::{MAX_MINUTES, MAX_TRACKED};
@@ -67,13 +67,18 @@ pub struct Recorder {
     healable: BTreeSet<EntityId>,
     /// The buildings seen on the map, with their kind and side.
     structures: BTreeMap<EntityId, (UnitKind, Team)>,
-    structure_records: u32,
     recorded_leaves: [bool; dotaoss_proto::limits::MAX_SEATS],
-    recorded_names: [bool; dotaoss_proto::limits::MAX_SEATS],
     identities: [Option<SeatIdentity>; dotaoss_proto::limits::MAX_SEATS],
     pending_leaves: [Option<Tick>; dotaoss_proto::limits::MAX_SEATS],
-    pending_names: [Option<(String, bool)>; dotaoss_proto::limits::MAX_SEATS],
     pending_identities: [Option<SeatIdentity>; dotaoss_proto::limits::MAX_SEATS],
+    pending_draft: Vec<MetaRecord>,
+    draft_at_ms: u32,
+    draft_last_phase: Option<u8>,
+    draft_seen_bans: Vec<(Option<u8>, u16)>,
+    draft_seen_picks: Vec<(u8, u16)>,
+    draft_seen_captains: [Option<u8>; 2],
+    draft_seen_abilities: Vec<(u8, u16)>,
+    draft_opened: bool,
     tick: Tick,
     next_minute: u32,
     pending_minute: Option<u32>,
@@ -93,13 +98,18 @@ impl Default for Recorder {
             heroes: BTreeMap::new(),
             healable: BTreeSet::new(),
             structures: BTreeMap::new(),
-            structure_records: 0,
             recorded_leaves: [false; dotaoss_proto::limits::MAX_SEATS],
-            recorded_names: [false; dotaoss_proto::limits::MAX_SEATS],
             identities: std::array::from_fn(|_| None),
             pending_leaves: [None; dotaoss_proto::limits::MAX_SEATS],
-            pending_names: std::array::from_fn(|_| None),
             pending_identities: std::array::from_fn(|_| None),
+            pending_draft: Vec::new(),
+            draft_at_ms: 0,
+            draft_last_phase: None,
+            draft_seen_bans: Vec::new(),
+            draft_seen_picks: Vec::new(),
+            draft_seen_captains: [None; 2],
+            draft_seen_abilities: Vec::new(),
+            draft_opened: false,
             tick: Tick::ZERO,
             next_minute: 0,
             pending_minute: None,
@@ -168,9 +178,154 @@ impl Recorder {
                 stats: Some(stats), ..
             }) => self.conclude(Some(stats), None),
             ReplayRecord::Leave { tick, slot } => self.leave(*tick, slot.index()),
-            ReplayRecord::SeatName { slot, name, bot } => self.name(slot.index(), name, *bot),
             ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)) => self.identity(identity),
+            ReplayRecord::LobbyClock { since_open } => {
+                self.draft_at_ms = since_open.millis();
+            }
+            ReplayRecord::Msg(ServerMsg::LobbyState { pick, .. }) => {
+                self.observe_lobby_pick(pick);
+            }
+            ReplayRecord::DraftFacts(facts) => {
+                for &(team, hero) in &facts.bans {
+                    let key = (team.and_then(side), hero.0);
+                    if !self.draft_seen_bans.contains(&key) {
+                        self.draft_seen_bans.push(key);
+                        self.draft_meta(MetaRecord::DraftStep {
+                            at_ms: self.draft_at_ms,
+                            kind: DraftStepKind::Ban,
+                            team: key.0,
+                            slot: None,
+                            hero: Some(key.1),
+                            ability: None,
+                        });
+                    }
+                }
+            }
             _ => {}
+        }
+    }
+
+    fn observe_lobby_pick(&mut self, pick: &PickPhase) {
+        if !self.draft_opened {
+            let (mode, first_pick) = match pick {
+                PickPhase::CaptainsMode(cm) => (2, side(cm.first_pick)),
+                PickPhase::AbilityDraft(_) => (18, None),
+                _ => (1, None),
+            };
+            self.draft_meta(MetaRecord::DraftOpened { mode, first_pick });
+        }
+        let code = crate::draft::phase_code(pick);
+        if self.draft_last_phase != Some(code) {
+            self.draft_last_phase = Some(code);
+            self.draft_meta(MetaRecord::DraftPhase {
+                at_ms: self.draft_at_ms,
+                phase: code,
+            });
+        }
+        match pick {
+            PickPhase::CaptainsMode(cm) => {
+                for (team_idx, cap) in [cm.radiant_captain, cm.dire_captain]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if let Some(slot) = cap.map(SlotId::index)
+                        && self.draft_seen_captains[team_idx] != Some(slot)
+                    {
+                        self.draft_seen_captains[team_idx] = Some(slot);
+                        self.draft_meta(MetaRecord::DraftStep {
+                            at_ms: self.draft_at_ms,
+                            kind: DraftStepKind::Captain,
+                            team: Some(team_idx as u8),
+                            slot: Some(slot),
+                            hero: None,
+                            ability: None,
+                        });
+                    }
+                }
+                for &hero in &cm.bans {
+                    let key = (None, hero.0);
+                    if !self.draft_seen_bans.contains(&key) {
+                        self.draft_seen_bans.push(key);
+                        self.draft_meta(MetaRecord::DraftStep {
+                            at_ms: self.draft_at_ms,
+                            kind: DraftStepKind::Ban,
+                            team: None,
+                            slot: None,
+                            hero: Some(hero.0),
+                            ability: None,
+                        });
+                    }
+                }
+                for (team_idx, picks) in [&cm.radiant_picks, &cm.dire_picks].into_iter().enumerate()
+                {
+                    for &hero in picks {
+                        let key = (team_idx as u8, hero.0);
+                        if !self.draft_seen_picks.contains(&key) {
+                            self.draft_seen_picks.push(key);
+                            self.draft_meta(MetaRecord::DraftStep {
+                                at_ms: self.draft_at_ms,
+                                kind: DraftStepKind::Pick,
+                                team: Some(team_idx as u8),
+                                slot: None,
+                                hero: Some(hero.0),
+                                ability: None,
+                            });
+                        }
+                    }
+                }
+            }
+            PickPhase::AbilityDraft(ad) => {
+                for entry in &ad.pool.abilities {
+                    if let Some(slot) = entry.taken_by.map(SlotId::index) {
+                        let key = (slot, entry.ability.0);
+                        if !self.draft_seen_abilities.contains(&key) {
+                            self.draft_seen_abilities.push(key);
+                            self.draft_meta(MetaRecord::DraftStep {
+                                at_ms: self.draft_at_ms,
+                                kind: DraftStepKind::AbilityPick,
+                                team: None,
+                                slot: Some(slot),
+                                hero: None,
+                                ability: Some(entry.ability.0),
+                            });
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Records a unified draft metadata entry (`DraftOpened`, `DraftStep`, or `DraftPhase`),
+    /// buffering before `MatchStart` and emitting directly once the match has started.
+    pub fn draft_meta(&mut self, record: MetaRecord) {
+        let valid = match record {
+            MetaRecord::DraftOpened { first_pick, .. } => first_pick.is_none_or(|t| t < 2),
+            MetaRecord::DraftStep { team, slot, .. } => {
+                team.is_none_or(|t| t < 2)
+                    && slot.is_none_or(|s| usize::from(s) < dotaoss_proto::limits::MAX_SEATS)
+            }
+            MetaRecord::DraftPhase { .. } => true,
+            _ => false,
+        };
+        if !valid {
+            return;
+        }
+        if matches!(record, MetaRecord::DraftOpened { .. }) {
+            if self.draft_opened {
+                return;
+            }
+            self.draft_opened = true;
+        }
+        if self.phase == Phase::Waiting {
+            const MAX_PENDING_DRAFT: usize = 256;
+            if self.pending_draft.len() < MAX_PENDING_DRAFT {
+                self.pending_draft.push(record);
+            }
+            return;
+        }
+        if self.running() {
+            self.out.push(&record, false);
         }
     }
 
@@ -245,34 +400,6 @@ impl Recorder {
         self.record_identity(SeatIdentity::from(identity));
     }
 
-    fn name(&mut self, slot: u8, name: &str, bot: bool) {
-        let idx = usize::from(slot);
-        if idx >= dotaoss_proto::limits::MAX_SEATS
-            || name.is_empty()
-            || name.len() > record::MAX_SEAT_NAME_BYTES
-        {
-            return;
-        }
-        if self.phase == Phase::Waiting {
-            self.pending_names[idx].get_or_insert_with(|| (name.to_owned(), bot));
-            return;
-        }
-        if !self.running() {
-            return;
-        }
-        let recorded = &mut self.recorded_names[idx];
-        if !*recorded {
-            *recorded = self.out.push(
-                &MetaRecord::SeatName {
-                    slot,
-                    name: name.to_owned(),
-                    bot,
-                },
-                false,
-            );
-        }
-    }
-
     // A prefix can end before MatchStart. In that case no map or clock is known:
     // use the unassigned map number and zero the absent match and catalogue fields.
     fn write_header(
@@ -342,12 +469,13 @@ impl Recorder {
             false,
         );
         self.out.push(&MetaRecord::Origin(self.origin), false);
+        let pending_draft = std::mem::take(&mut self.pending_draft);
+        for record in pending_draft {
+            self.out.push(&record, false);
+        }
         for slot in 0..dotaoss_proto::limits::MAX_SEATS {
             if let Some(identity) = self.pending_identities[slot].take() {
                 self.record_identity(identity);
-            }
-            if let Some((name, bot)) = self.pending_names[slot].take() {
-                self.name(slot as u8, &name, bot);
             }
             if let Some(tick) = self.pending_leaves[slot].take() {
                 self.leave(tick, slot as u8);
@@ -422,9 +550,8 @@ impl Recorder {
                 self.hold(view, player, at);
             }
         }
-        if let Ok(clock) = view.game_time(schedule.pregame())
-            && let Ok(elapsed) = u32::try_from(clock.since_horn())
-        {
+        let clock = view.game_time();
+        if let Ok(elapsed) = u32::try_from(clock.since_horn()) {
             let minute = elapsed
                 / schedule
                     .tick_rate()
@@ -462,22 +589,6 @@ impl Recorder {
         {
             self.out
                 .push(&MetaRecord::DotaTeamName { team, name }, false);
-        }
-    }
-
-    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
-    pub(crate) fn dota_draft(&mut self, record: MetaRecord) {
-        // A side or a seat no match has is left out, as the name of one is.
-        let is_of_the_match = match record {
-            MetaRecord::DotaBan { team, .. } => team.is_none_or(|team| team < 2),
-            MetaRecord::DotaPick { team, .. } => team < 2,
-            MetaRecord::DotaAbilityPick { slot, .. } => {
-                usize::from(slot) < dotaoss_proto::limits::MAX_SEATS
-            }
-            _ => true,
-        };
-        if self.running() && self.origin == Origin::DotaDem && is_of_the_match {
-            self.out.push(&record, false);
         }
     }
 
@@ -616,11 +727,11 @@ impl Recorder {
             self.close_minute();
         }
         for event in events {
-            self.event(tick.index(), event);
+            self.event(tick.index(), event, events);
         }
     }
 
-    fn event(&mut self, tick: u32, event: &EventKind) {
+    fn event(&mut self, tick: u32, event: &EventKind, batch: &[EventKind]) {
         match event {
             EventKind::Damaged {
                 source: Some(source),
@@ -637,15 +748,32 @@ impl Recorder {
             EventKind::Died {
                 unit,
                 killer,
-                bounty,
                 credited_hero,
                 ..
-            } => self.death(
-                tick,
-                *unit,
-                credited_hero.as_deref().copied().or(*killer),
-                bounty.unwrap_or(0),
-            ),
+            } => {
+                let bounty = batch
+                    .iter()
+                    .find_map(|ev| match *ev {
+                        EventKind::Paid {
+                            payment:
+                                Payment::Gold {
+                                    amount,
+                                    why: GoldWhy::KillBounty,
+                                    ..
+                                },
+                            from: Some(victim),
+                            ..
+                        } if victim == *unit => Some(amount),
+                        _ => None,
+                    })
+                    .unwrap_or(0);
+                self.death(
+                    tick,
+                    *unit,
+                    credited_hero.as_deref().copied().or(*killer),
+                    bounty,
+                );
+            }
             EventKind::ItemBought { slot, item } => {
                 self.out.push(
                     &MetaRecord::Purchase {
@@ -678,26 +806,17 @@ impl Recorder {
                 ..
             } => {
                 if let (Some((kind, _)), Some(team)) = (self.structures.get(unit), side(*team)) {
-                    let written = self.out.push(
+                    self.out.push(
                         &MetaRecord::Structure {
                             tick,
                             kind: *kind as u8,
                             team,
+                            lane: *lane,
+                            tier: *tier,
+                            ranged: *ranged,
                         },
                         false,
                     );
-                    if written {
-                        self.out.push(
-                            &MetaRecord::StructureLocation {
-                                index: self.structure_records,
-                                lane: *lane,
-                                tier: *tier,
-                                ranged: *ranged,
-                            },
-                            false,
-                        );
-                        self.structure_records += 1;
-                    }
                 }
             }
             _ => {}
@@ -910,7 +1029,7 @@ fn carried(view: &WorldView, player: &PlayerView) -> Vec<Option<u16>> {
     out.push(town_portal.map(|i| i.id.0));
     push_fixed(&mut out, stash, STASH_SLOTS);
     push_fixed(&mut out, courier, COURIER_ITEM_SLOTS);
-    out.push(neutral.map(|slot| slot.artifact.0));
+    out.push(neutral.and_then(|slot| slot.artifact).map(|id| id.0));
     out.push(
         neutral
             .and_then(|slot| slot.enchantment)

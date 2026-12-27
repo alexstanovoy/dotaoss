@@ -224,7 +224,7 @@ name = "dotaoss_bot"
 version = "0.1.0"
 dependencies = [
  "dotaoss_bot_sdk",
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_proto",
 ]
@@ -233,14 +233,14 @@ dependencies = [
 name = "dotaoss_bot_sdk"
 version = "0.1.0"
 dependencies = [
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_proto",
  "rand_chacha",
 ]
 
 [[package]]
-name = "dotaoss_client"
+name = "dotaoss_client_sdk"
 version = "0.1.0"
 dependencies = [
  "dotaoss_core",
@@ -289,7 +289,7 @@ name = "dotaoss_fuzz"
 version = "0.0.0"
 dependencies = [
  "dotaoss_bot_sdk",
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_proto",
  "dotaoss_replay",
@@ -437,7 +437,7 @@ version = "0.1.0"
 dependencies = [
  "dotaoss_bot",
  "dotaoss_bot_sdk",
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_proto",
  "luagee",
@@ -450,7 +450,7 @@ name = "dotaoss_lua_fuzz"
 version = "0.0.0"
 dependencies = [
  "dotaoss_bot_sdk",
- "dotaoss_client",
+ "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_lua",
  "dotaoss_proto",

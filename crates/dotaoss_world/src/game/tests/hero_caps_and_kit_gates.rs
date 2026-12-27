@@ -448,9 +448,11 @@ mod meepo {
 
     fn meepo_seat_session(
         strip_clone_books: bool,
-    ) -> Result<dotaoss_client::ClientSession, dotaoss_client::IngestError<core::convert::Infallible>>
-    {
-        use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+    ) -> Result<
+        dotaoss_client_sdk::ClientSession,
+        dotaoss_client_sdk::IngestError<core::convert::Infallible>,
+    > {
+        use dotaoss_client_sdk::{ClientSession, MatchStatic, SessionOptions};
         use dotaoss_proto::{Cheat, OutgoingOrder, ServerMsg, SlotId};
         let mut config = super::super::local::mid_config();
         config.picks[0].hero = HeroId::MEEPO;
@@ -500,8 +502,8 @@ mod meepo {
         assert!(
             matches!(
                 refused,
-                dotaoss_client::IngestError::Session(
-                    dotaoss_client::SessionError::AmbiguousOwnHero { .. }
+                dotaoss_client_sdk::IngestError::Session(
+                    dotaoss_client_sdk::SessionError::AmbiguousOwnHero { .. }
                 )
             ),
             "{refused:?}"

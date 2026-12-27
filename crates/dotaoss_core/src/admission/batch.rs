@@ -267,7 +267,11 @@ impl<'a> Facts<'a> {
         let pending =
             self.pending
                 .pending_for_body(body, self.player.unit, &sample, QueueMode::Now);
-        let queue_prefix = if body.cast().is_some() && self.waits_for_cast(body, &sample) {
+        let queue_prefix = if body
+            .action
+            .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::CastPoint)
+            && self.waits_for_cast(body, &sample)
+        {
             Verdict::Unknown(UnknownReason::QueueState)
         } else {
             Verdict::Legal

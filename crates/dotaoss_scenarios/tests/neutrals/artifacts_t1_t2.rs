@@ -109,7 +109,7 @@ fn artifact01_possessed_mask_stops_healing_when_recrafted_away() {
     let (mut s, [rad, dire]) = sf_neutral_at(1, "item_possessed_mask", 300);
     let mask = item("item_possessed_mask");
     craft_other_neutral(&mut s, rad, 900, 10, "item_possessed_mask");
-    assert_ne!(s.view(rad).neutral.unwrap().artifact, mask);
+    assert_ne!(s.view(rad).neutral.unwrap().artifact, Some(mask));
     s.hero(rad).set_pools(50, 100).stop();
     let ev = s.measure(rad, |s| {
         s.hero(rad).attack(dire).until_hit();
@@ -353,7 +353,7 @@ fn artifact03_kobold_cup_is_gone_with_a_recraft() {
     craft_other_neutral(&mut s, rad, 900, 10, "item_kobold_cup");
     assert_ne!(
         s.view(rad).neutral.unwrap().artifact,
-        item("item_kobold_cup")
+        Some(item("item_kobold_cup"))
     );
 }
 
@@ -1023,19 +1023,32 @@ fn red_ledger_lists_two_enemies_and_auto_renews_when_exhausted() {
         s.hero(lina).refresh_hero(true, true);
         s.hero(victim).set_pools(1, 100);
         let gold0 = s.player(lina).gold();
+        let lina_slot = s.player(lina).slot;
         let v_id = s.seen_hero(lina, victim).id;
         let ev = s.measure(lina, |s| {
             s.hero(lina)
                 .cast_on(AbilityId::LAGUNA_BLADE, victim)
                 .until_death_of(victim);
         });
-        let bounty = ev
+        let bounty: i32 = ev
             .all()
-            .find_map(|e| match e.kind {
-                EventKind::Died { unit, bounty, .. } if unit == v_id => bounty,
+            .filter_map(|e| match e.kind {
+                EventKind::Paid {
+                    to,
+                    payment:
+                        dotaoss_proto::Payment::Gold {
+                            amount,
+                            why:
+                                dotaoss_proto::GoldWhy::KillBounty | dotaoss_proto::GoldWhy::Assist,
+                            ..
+                        },
+                    from: Some(u),
+                    ..
+                } if to == lina_slot && u == v_id => Some(amount),
                 _ => None,
             })
-            .expect("kill bounty");
+            .sum();
+        assert!(bounty > 0, "kill bounty");
         s.player(lina).gold() - gold0 - bounty
     };
 
@@ -1223,7 +1236,7 @@ fn foragers_kit_places_a_food_reward_in_an_empty_inventory_slot() {
             .build();
     s.plant_tree(lina, arena_east(85));
     s.hero(lina).equip_neutral(1, kit, None, false);
-    assert_eq!(s.view(lina).neutral.map(|n| n.artifact), Some(kit));
+    assert_eq!(s.view(lina).neutral.and_then(|n| n.artifact), Some(kit));
     let gold0 = s.player(lina).gold();
     s.wait_until(3.s(), "Forager's Kit forages beside tree", |s| {
         has_forager_food(s, lina) || s.player(lina).gold() > gold0 + 25

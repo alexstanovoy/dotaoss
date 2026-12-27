@@ -335,8 +335,7 @@ fn refresh_resets_internal_cooldowns_and_charges() {
         &mut fx,
         0,
         Cheat::RefreshHero {
-            spells: true,
-            health: true,
+            what: dotaoss_proto::RefreshWhat::Both,
         },
     );
 
@@ -1309,6 +1308,7 @@ fn spell_loss_ends_searing_swoop_flight_and_leaves_its_trail() {
         fires: vec![crate::game::SwoopFire {
             at: fx.mid,
             until: fx.world.tick + 120,
+            zone_id: 0,
         }],
         ..Specimen::high()
     });

@@ -1,7 +1,7 @@
 use crate::support;
 
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{GcStress, LuaTeam, ScriptKind};
 use dotaoss_proto::{
     Cheat, EntityId, HeroId, ItemId, ModifierSpec, Order, SlotId, Target, Team, Vec2,

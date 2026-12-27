@@ -78,6 +78,7 @@ pub(crate) fn move_order_seen(seq: u32, x: i32, y: i32, seen: Option<u32>) -> Cl
         },
         seen: seen.map(Tick::new),
         queue: dotaoss_proto::QueueMode::Now,
+        layout: None,
     }
 }
 

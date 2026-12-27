@@ -283,6 +283,7 @@ impl World {
         let interval = (duration / u32::from(pulses)).max(1) as u16;
         let scepter = self.has_scepter(caster);
 
+        let zone_id = self.alloc_zone_id();
         push_bounded(
             &mut self.disruptor.storms,
             MAX_STATIC_STORMS,
@@ -298,6 +299,7 @@ impl World {
                 damage_max,
                 remaining_ticks: duration,
                 scepter,
+                zone_id,
             },
         );
         WENT_OFF

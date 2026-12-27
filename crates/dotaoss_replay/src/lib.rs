@@ -20,6 +20,7 @@
     clippy::unreachable
 )]
 
+pub mod draft;
 pub mod keyframes;
 pub mod limits;
 pub mod meta;

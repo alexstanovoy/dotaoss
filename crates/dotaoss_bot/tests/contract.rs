@@ -13,7 +13,7 @@ use dotaoss_bot_sdk::{
         run_match_with_bots, solo_mid_roster,
     },
 };
-use dotaoss_client::{Ingested, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{Ingested, MatchStatic, SessionOptions};
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{
     HeroId, MapId, Pick, ReplayRecord, RulePreset, ServerMsg, SlotId, Team, TickMode, Ticks,

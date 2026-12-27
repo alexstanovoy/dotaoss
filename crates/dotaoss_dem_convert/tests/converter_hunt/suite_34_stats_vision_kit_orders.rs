@@ -22,8 +22,8 @@ use crate::support::{
 };
 use dotadem::Handle;
 use dotaoss_proto::{
-    AbilityId, Aim, BarrierKind, EffectId, Fixed, HeroId, Inflictor, Order, RecordedOrder,
-    StatusFlags, Target, UnitActionPhase, UnitKind, UnitView, WorldView,
+    AbilityId, ActionPhase, Aim, BarrierKind, EffectId, Fixed, HeroId, Inflictor, Order,
+    RecordedOrder, StatusFlags, Target, UnitKind, UnitView, WorldView,
 };
 
 const HERO_FURION: HeroClass = HeroClass {
@@ -674,8 +674,8 @@ fn windup_aggro_skips_invulnerable_unit_for_attackable_enemy() {
         .id;
 
     assert_eq!(
-        am.action_phase().map(|p| p.phase),
-        Some(UnitActionPhase::AttackWindup),
+        am.action.map(|p| p.phase),
+        Some(ActionPhase::AttackWindup),
         "sanity control: Anti-Mage must be in AttackWindup on tick 1"
     );
 

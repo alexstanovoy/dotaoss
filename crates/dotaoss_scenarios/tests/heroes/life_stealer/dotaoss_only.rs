@@ -6,8 +6,7 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 fn shown_bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
-    let bar = s.view(seat).as_view().abilities.iter();
-    bar.filter(|a| a.visible()).map(|a| a.id).collect()
+    s.view(seat).visible_abilities().map(|a| a.id).collect()
 }
 
 fn infested(host: Seat) -> (TestServer, [SeatHandle; 2]) {
@@ -60,7 +59,10 @@ fn an_infested_enemy_is_told_how_long_it_lasts() {
         .filter(|e| e.inflictor == Some(Inflictor::Ability(Ab::INFEST)))
         .collect();
     assert!(!told.is_empty(), "the host is told of Infest");
-    let clocks: Vec<_> = told.iter().filter_map(|e| e.ticks_total).collect();
+    let clocks: Vec<_> = told
+        .iter()
+        .filter_map(|e| e.time.map(|t| t.total))
+        .collect();
     assert_eq!(clocks.iter().map(|t| t.count()).collect::<Vec<_>>(), [120]);
 }
 

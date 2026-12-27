@@ -1,14 +1,14 @@
 use crate::support;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, Cheat, Fixed, HeroId, ItemId, ItemSlot, ModifierSpec, Order, Target,
-    Team, UnitActionPhase, UnitKind, Vec2,
+    AbilityId, AbilitySlot, ActionPhase, Cheat, Fixed, HeroId, ItemId, ItemSlot, ModifierSpec,
+    Order, Target, Team, UnitKind, Vec2,
 };
 
 use crate::support::step_sessions as step;
 
 /// Radiant sees Pudge channel on a hidden neutral; compare the same observed instant.
-fn run(resist: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Vec<Vec<u8>>) {
+fn run(resist: i32) -> (Option<dotaoss_proto::UnitActionView>, Vec<Vec<u8>>) {
     let heroes = [
         (Team::Radiant, HeroId::SHADOW_FIEND),
         (Team::Dire, HeroId::PUDGE),
@@ -182,8 +182,8 @@ fn run(resist: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Vec<Vec<u8>>) {
         .id;
     for _ in 0..80 {
         let v = sessions[0].current().unwrap();
-        if let Some(p) = v.unit(pudge_handle).and_then(|u| u.action_phase())
-            && p.phase == UnitActionPhase::Channel
+        if let Some(p) = v.unit(pudge_handle).and_then(|u| u.action)
+            && p.phase == ActionPhase::Channel
         {
             // the target is hidden for the observer once cheat vision goes away
             support::apply_cheats(
@@ -214,10 +214,7 @@ fn run(resist: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Vec<Vec<u8>>) {
                 .iter()
                 .map(|m| dotaoss_proto::encode_frame_to_vec(m).unwrap())
                 .collect();
-            return (
-                rad_view.unit(pudge_handle).and_then(|u| u.action_phase()),
-                stream,
-            );
+            return (rad_view.unit(pudge_handle).and_then(|u| u.action), stream);
         }
         step(&mut local, &mut sessions, &[&[], &[]]);
     }

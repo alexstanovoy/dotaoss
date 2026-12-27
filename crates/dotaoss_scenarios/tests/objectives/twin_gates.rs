@@ -573,12 +573,15 @@ fn the_warp_channelled_is_told_with_the_unit() {
         Seat::rad(HeroId::SHADOW_FIEND).at(before_gate(1)),
         Seat::dire(HeroId::SHADOW_FIEND),
     ]);
-    assert_eq!(s.view(rad).channel(), None);
+    assert!(!s.view(rad).is_channeling());
     let se_id = gate_id(&s, rad, 1);
     let mark = begin_warp(&mut s, rad, se_id);
     assert_eq!(
-        s.view(rad).channel().map(|c| c.ability),
-        Some(AbilityId::TWIN_GATE_WARP)
+        s.view(rad)
+            .action
+            .filter(|a| a.phase == dotaoss_proto::ActionPhase::Channel)
+            .and_then(|a| a.inflictor),
+        Some(dotaoss_proto::Inflictor::Ability(AbilityId::TWIN_GATE_WARP))
     );
     let spec_ch = s
         .full_view()
@@ -586,11 +589,15 @@ fn the_warp_channelled_is_told_with_the_unit() {
         .iter()
         .find(|u| u.kind == UnitKind::Hero && u.team == Team::Radiant)
         .unwrap()
-        .channel()
-        .map(|c| c.ability);
-    assert_eq!(spec_ch, Some(AbilityId::TWIN_GATE_WARP));
+        .action
+        .filter(|a| a.phase == dotaoss_proto::ActionPhase::Channel)
+        .and_then(|a| a.inflictor);
+    assert_eq!(
+        spec_ch,
+        Some(dotaoss_proto::Inflictor::Ability(AbilityId::TWIN_GATE_WARP))
+    );
     wait_warped(&mut s, rad, mark, 5.5, "warp finishes");
-    assert_eq!(s.view(rad).channel(), None);
+    assert!(!s.view(rad).is_channeling());
 }
 
 #[test]
@@ -614,7 +621,11 @@ fn an_illusion_in_sight_tells_the_other_side_nothing_of_its_heros_warp() {
         .filter(|u| u.kind == UnitKind::Hero && u.team == Team::Radiant)
         .collect();
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].channel(), None);
+    assert!(
+        !seen[0]
+            .action
+            .is_some_and(|a| a.phase == dotaoss_proto::ActionPhase::Channel)
+    );
 }
 
 #[test]
@@ -743,7 +754,7 @@ fn twin_gate_channel_cancels_when_displaced_beyond_500u() {
     s.hero(cm).at(gate_pos + pt(0, -260));
     s.hero(axe).attack(gate);
     s.wait_until(1.s(), "Axe channels Twin Gate", |s| {
-        s.view(axe).channel().is_some()
+        s.view(axe).is_channeling()
     });
     s.hero(axe).face_toward(gate_pos + pt(0, -1000));
     s.hero(cm).use_item_on(item("item_force_staff"), axe);
@@ -751,7 +762,7 @@ fn twin_gate_channel_cancels_when_displaced_beyond_500u() {
         !s.view(axe).pos.within(gate_pos, Fixed::from_int(500))
     });
     s.advance(100.ms());
-    assert!(s.view(axe).channel().is_none());
+    assert!(!s.view(axe).is_channeling());
 }
 
 fn dota_immortal<const N: usize>(seats: [SeatSpec; N]) -> (TestServer, [SeatHandle; N]) {
@@ -818,9 +829,15 @@ fn a_hero_warps_from_the_south_east_gate_to_the_north_west_exit_in_four_seconds(
     s.wait_until(5.5.s(), "Twin Gate warp completes", |s| {
         let hero = s.view(rad);
         if hero.has_status(StatusFlags::CHANNELLING) {
-            channels
-                .borrow_mut()
-                .push(hero.channel().map(|c| c.ability));
+            channels.borrow_mut().push(
+                hero.action
+                    .filter(|a| a.phase == dotaoss_proto::ActionPhase::Channel)
+                    .and_then(|a| a.inflictor)
+                    .and_then(|inf| match inf {
+                        dotaoss_proto::Inflictor::Ability(ab) => Some(ab),
+                        _ => None,
+                    }),
+            );
             for u in &s.view_of(rad).units {
                 if let Some(idx) = twin_gate_index(u) {
                     glowed.borrow_mut()[idx] |= gate_glows(u);

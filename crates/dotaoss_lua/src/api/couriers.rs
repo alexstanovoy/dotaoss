@@ -1,6 +1,6 @@
 //! Team courier roster, state, value, and immediate courier commands.
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{AbilityId, AbilitySlot, EffectId, EntityId, Order, Target, Team, UnitKind};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 

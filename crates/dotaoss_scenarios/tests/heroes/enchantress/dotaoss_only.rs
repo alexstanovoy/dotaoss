@@ -7,10 +7,8 @@ use dotaoss_testkit::{SeatHandle, TestServer};
 use super::ench_passive_vs;
 
 fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
-    let view = s.view(hero).as_view();
-    view.abilities
-        .iter()
-        .filter(|button| button.visible())
+    s.view(hero)
+        .visible_abilities()
         .filter_map(|button| button.id.key())
         .collect()
 }

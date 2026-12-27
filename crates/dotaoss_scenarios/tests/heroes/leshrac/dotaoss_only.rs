@@ -57,8 +57,17 @@ fn leshrac_shard_split_earth_projects_expanding_repeat_ground_zones() {
         s.view_of(viewer)
             .ground_zones
             .iter()
-            .filter(|z| z.ability == Ab::SPLIT_EARTH && z.center == spot)
-            .map(|z| (z.radius, z.remaining_ticks))
+            .filter(|z| {
+                z.inflictor == dotaoss_proto::Inflictor::Ability(Ab::SPLIT_EARTH) && z.at == spot
+            })
+            .map(|z| {
+                let radius = match z.shape {
+                    dotaoss_proto::ZoneShape::Circle { radius } => radius,
+                    dotaoss_proto::ZoneShape::Ring { outer, .. } => outer,
+                    dotaoss_proto::ZoneShape::Wall { half_width, .. } => half_width,
+                };
+                (radius, z.remaining)
+            })
             .collect()
     };
 

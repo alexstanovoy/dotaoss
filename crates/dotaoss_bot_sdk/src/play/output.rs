@@ -220,9 +220,8 @@ mod tests {
         writer.record(&ping);
         output.commit(writer, true).unwrap();
         let bytes = std::fs::read(&path).unwrap();
-        assert!(bytes.starts_with(&dotaoss_proto::encode_preamble(
-            dotaoss_proto::REPLAY_PREAMBLE_MAGIC,
-            dotaoss_core::BUILD_ID,
+        assert!(bytes.starts_with(&dotaoss_proto::encode_replay_header(
+            dotaoss_proto::ReplayHeader::current(dotaoss_core::BUILD_ID),
         )));
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
         std::fs::remove_file(path).unwrap();

@@ -1,7 +1,7 @@
 //! Hero Demo mode, shared created-hero control, easybuy/every-shop-in-range, removal cleanup,
 //! and Demo Panel command E2E tests (verified against Dota 2 7.42a).
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::admission::Verdict;
 use dotaoss_core::{
     DEMO_ID, DOTA_ID, NeutralKind, attackable_from, fountain_landing_aim, hero_starts, map_of,
@@ -461,8 +461,8 @@ fn addon<'a>(
     strings: &'a [String],
     constants: &'a [String],
     argument: Option<&'a str>,
-) -> dotaoss_client::hero_demo::AddonEffect<'a> {
-    dotaoss_client::hero_demo::AddonEffect {
+) -> dotaoss_client_sdk::hero_demo::AddonEffect<'a> {
+    dotaoss_client_sdk::hero_demo::AddonEffect {
         event,
         calls,
         strings,
@@ -478,7 +478,7 @@ fn words(list: &[&str]) -> Vec<String> {
 
 #[test]
 fn hero_demo_addon_buttons_in_the_addons_own_words_drive_the_demo_rules() {
-    use dotaoss_client::hero_demo::{
+    use dotaoss_client_sdk::hero_demo::{
         DemoState, HostCommand, hero_demo_acts_on_entity, hero_demo_cheats, hero_demo_host_command,
         hero_demo_switch,
     };
@@ -623,9 +623,17 @@ fn hero_demo_addon_buttons_in_the_addons_own_words_drive_the_demo_rules() {
         ]
     );
 
+    // dota_enable_xp_gain toggles the demo XP freeze rule.
+    let xp_calls = words(&["SendToServerConsole", "SetBool"]);
+    let xp_strings = words(&["dota_enable_xp_gain"]);
+    let xp_toggle = addon("Unknown", &xp_calls, &xp_strings, &none, None);
+    assert_eq!(
+        hero_demo_cheats(&xp_toggle, &state(&s)),
+        [Cheat::DemoXp { on: false }]
+    );
+
     // Settings and commands the demo rules have nothing for answer nothing.
     for strings in [
-        words(&["dota_enable_xp_gain"]),
         words(&["host_timescale 1", "host_timescale_inc"]),
         words(&["dota_save_scenario demo_mode"]),
     ] {
@@ -911,15 +919,15 @@ fn hero_demo_stops_the_day() {
 fn press(
     s: &mut TestServer,
     hero: dotaoss_testkit::SeatHandle,
-    button: &dotaoss_client::hero_demo::AddonEffect<'_>,
+    button: &dotaoss_client_sdk::hero_demo::AddonEffect<'_>,
 ) {
-    let state = dotaoss_client::hero_demo::DemoState {
+    let state = dotaoss_client_sdk::hero_demo::DemoState {
         cheats: s.view_of(hero).cheats.expect("a demo reports its switches"),
         night: false,
         invulnerable: false,
         hero_at: s.view(hero).pos,
     };
-    for cheat in dotaoss_client::hero_demo::hero_demo_cheats(button, &state) {
+    for cheat in dotaoss_client_sdk::hero_demo::hero_demo_cheats(button, &state) {
         s.hero(hero).cheat(cheat);
     }
 }
@@ -991,7 +999,6 @@ fn hero_demo_ultra_max_gives_both_aghanim_upgrades() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the demo's Regeneration button does nothing, where Dota's stops all regeneration (live act 0 in 3 s; dotaoss 10 in 3 s)"]
 fn hero_demo_regeneration_button_stops_regeneration() {
     // Dota 7029, `OnEnableRegenButtonPressed`: `dota_enable_regeneration` goes to 0, and a hero who
     // gained 9 health in three seconds gains nothing in the next three.
@@ -1014,7 +1021,6 @@ fn hero_demo_regeneration_button_stops_regeneration() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the demo's XP Gain button does nothing, where Dota's stops all experience (live act 0; dotaoss 57)"]
 fn hero_demo_xp_gain_button_stops_experience() {
     // Dota 7029, `OnEnableXPGainButtonPressed`: `dota_enable_xp_gain` goes to 0, and a creep whose
     // like gave 57 gives nothing.

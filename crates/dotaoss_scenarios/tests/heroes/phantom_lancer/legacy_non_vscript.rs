@@ -50,7 +50,7 @@ fn doppelganger_extends_ungathered_illusion_clears_trees_and_reset_hero() {
     assert!(s.unit_view(far_ill).effect_remaining(Ef::ILLUSION).unwrap() > ill_life0 + 1.5.s());
 
     s.wait_status_end(pl, StatusFlags::OUT_OF_GAME);
-    assert!(s.view_of(pl).planted_trees.iter().all(|&t| t != dest));
+    assert!(s.view_of(pl).planted_trees.iter().all(|t| t.pos != dest));
     assert!(
         s.unit_view(far_ill).dist_to(settled_far) < 100.0
             && s.unit_view(far_ill).dist_to(dest) > 1000.0
@@ -137,9 +137,8 @@ fn phantom_lancer_scepter_phantom_rush_illusions_do_not_spawn_juxtapose() {
         },
         |s| {
             s.try_unit_view(ill).is_none_or(|u| {
-                u.action_phase().is_some_and(|phase| {
-                    phase.phase == dotaoss_proto::UnitActionPhase::AttackWindup
-                })
+                u.action
+                    .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::AttackWindup)
             })
         },
     );

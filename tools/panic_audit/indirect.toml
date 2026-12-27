@@ -42,6 +42,13 @@ calls = 3
 reason = """
 The log's subscriber, which the server installs, is told of a standing that no code stores. Nothing of a peer's is in it."""
 
+[audited."<postcard::de::deserializer::SeqAccess<postcard::de::flavors::Slice> as serde_core::de::SeqAccess>::next_element::<<<dotaoss_proto::view::WorldView as serde_core::de::Deserialize>::deserialize::__Visitor as serde_core::de::Visitor>::visit_seq::__DeserializeWith>"]
+calls = 1
+reason = """
+LLVM hoists the GOT load of libc `malloc` out of the `skipped_ticks` event-deserialization loop in `dotaoss_proto::bounded`
+and calls it through a callee-saved register for `Vec::with_capacity` (size capped by `RESERVE_BYTES` and the decoded budget).
+libc `malloc` neither unwinds nor calls back."""
+
 [assumed."<tokio::sync::batch_semaphore::Semaphore>::add_permits_locked"]
 calls = 2
 reason = """

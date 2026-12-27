@@ -25,7 +25,6 @@ fn heavenly_jump_forced_view_names_heavenly_jump() {
         .view(zeus)
         .forced
         .expect("mid-hop Heavenly Jump sets forced motion");
-    assert_eq!(forced.ability, Ab::HEAVENLY_JUMP);
     assert_eq!(
         forced.inflictor,
         Some(Inflictor::Ability(Ab::HEAVENLY_JUMP))

@@ -553,7 +553,6 @@ fn configured_server(init: ServerInit) -> std::io::Result<Server> {
         );
     }
     Ok(Server {
-        scenery: scenery(opts.map),
         rates: Rates::new(clock.now()),
         heard: Vec::new(),
         lobby_dirty: false,
@@ -1096,19 +1095,6 @@ fn match_roster(opts: &ServerOpts) -> Roster {
     }
 }
 
-/// The map and its trees, as whoever joins before the match starts is told them.
-fn scenery(map: MapId) -> ServerMsg {
-    let map_def = dotaoss_core::map_of(map);
-    let trees = dotaoss_core::map::terrain_of(map_def).tree_positions();
-    assert!(
-        trees.len() <= dotaoss_proto::limits::MAX_STATIC_TREES,
-        "the map holds {} trees, more than the wire carries ({})",
-        trees.len(),
-        dotaoss_proto::limits::MAX_STATIC_TREES
-    );
-    ServerMsg::Scenery { map, trees }
-}
-
 impl Server {
     /// Plays the match the lobby set up, or ends the server as the lobby ended.
     fn after_lobby(&mut self, lobby: Lobby) -> std::io::Result<MatchEnd> {
@@ -1415,8 +1401,6 @@ enum Admission {
 
 struct Server {
     opts: ServerOpts,
-    /// The map and its trees, told to whoever joins before the match starts.
-    scenery: ServerMsg,
     /// When the lobby opened, by [`Server::clock`].
     started: MonoTime,
     /// The lobby's time.
@@ -1539,12 +1523,87 @@ struct PauseClock {
 struct Inbox {
     /// The latest snapshot tick sent to and acknowledged by each seat.
     acks: AckLedger,
+    /// Highest order sequence settled (accepted or rejected) per seat for reconnect handoff.
+    committed: [u32; dotaoss_proto::limits::MAX_SEATS],
+    /// Recent bounded order fates per seat reported in [`ServerMsg::Resumed`].
+    fates: [std::collections::VecDeque<dotaoss_proto::OrderFate>; dotaoss_proto::limits::MAX_SEATS],
+    /// Whether the seat has reconnected and is waiting for its new connection's first order
+    /// before clearing the prior connection's `committed` / `fates` window.
+    pending_reset: [bool; dotaoss_proto::limits::MAX_SEATS],
     /// Last `PauseView` broadcast to clients (used to suppress redundant per-tick notices).
     last_pause_notice: Option<dotaoss_proto::PauseView>,
     /// Active host-tick pacing bridge while the match is paused.
     pause_clock: Option<PauseClock>,
     /// The last camera recorded for each seat. Reports are independent of orders and visibility.
     cameras: [Option<(u32, dotaoss_proto::CameraTarget)>; dotaoss_proto::limits::MAX_SEATS],
+}
+
+impl Inbox {
+    fn new(seats: usize) -> Self {
+        Self {
+            acks: AckLedger::new(seats),
+            committed: [0; dotaoss_proto::limits::MAX_SEATS],
+            fates: std::array::from_fn(|_| std::collections::VecDeque::new()),
+            pending_reset: [false; dotaoss_proto::limits::MAX_SEATS],
+            last_pause_notice: None,
+            pause_clock: None,
+            cameras: [None; dotaoss_proto::limits::MAX_SEATS],
+        }
+    }
+
+    fn begin_connection_orders_if_needed(&mut self, idx: usize) {
+        if self.pending_reset[idx] {
+            self.committed[idx] = 0;
+            self.fates[idx].clear();
+            self.pending_reset[idx] = false;
+        }
+    }
+
+    fn note_accepted(&mut self, slot: SlotId, seq: u32, tick: u32) {
+        let idx = usize::from(slot.index());
+        if idx >= dotaoss_proto::limits::MAX_SEATS {
+            return;
+        }
+        self.begin_connection_orders_if_needed(idx);
+        self.committed[idx] = self.committed[idx].max(seq);
+        let fates = &mut self.fates[idx];
+        if let Some(existing) = fates.iter_mut().find(|f| f.seq == seq) {
+            existing.tick = Tick::new(tick);
+            existing.rejected = None;
+            return;
+        }
+        if fates.len() >= dotaoss_proto::limits::MAX_RESUMED_FATES {
+            fates.pop_front();
+        }
+        fates.push_back(dotaoss_proto::OrderFate {
+            seq,
+            tick: Tick::new(tick),
+            rejected: None,
+        });
+    }
+
+    fn note_rejected(&mut self, slot: SlotId, seq: u32, tick: u32, reason: RejectReason) {
+        let idx = usize::from(slot.index());
+        if idx >= dotaoss_proto::limits::MAX_SEATS {
+            return;
+        }
+        self.begin_connection_orders_if_needed(idx);
+        self.committed[idx] = self.committed[idx].max(seq);
+        let fates = &mut self.fates[idx];
+        if let Some(existing) = fates.iter_mut().find(|f| f.seq == seq) {
+            existing.tick = Tick::new(tick);
+            existing.rejected = Some(reason);
+            return;
+        }
+        if fates.len() >= dotaoss_proto::limits::MAX_RESUMED_FATES {
+            fates.pop_front();
+        }
+        fates.push_back(dotaoss_proto::OrderFate {
+            seq,
+            tick: Tick::new(tick),
+            rejected: Some(reason),
+        });
+    }
 }
 
 #[derive(Default)]
@@ -1617,8 +1676,51 @@ impl Server {
         if !std::mem::take(&mut self.lobby_dirty) {
             return;
         }
-        self.last_lobby_flush = Some(self.clock.now());
+        let now = self.clock.now();
+        self.last_lobby_flush = Some(now);
         let msg = self.lobby_state_for(pick);
+        if let ServerMsg::LobbyState {
+            slots,
+            same_heroes,
+            pick,
+            heroes,
+        } = &msg
+            && self.draft_origin.is_some()
+        {
+            let since_ms = u32::try_from(now.saturating_duration_since(self.started).as_millis())
+                .unwrap_or(u32::MAX);
+            let mut facts = dotaoss_proto::DraftFacts::default();
+            if let PickPhase::CaptainsMode(cm) = pick.as_ref() {
+                facts.bans = cm.bans.iter().map(|&hero| (None, hero)).collect();
+            }
+            for row in slots {
+                if let Some(hero) = row.hero
+                    && !row.ready
+                {
+                    facts.considered.push((row.slot, hero));
+                }
+            }
+            let facts = (!facts.bans.is_empty()
+                || !facts.hidden.is_empty()
+                || !facts.considered.is_empty()
+                || !facts.inspected.is_empty()
+                || !facts.lanes.is_empty())
+            .then_some(facts);
+            dotaoss_replay::draft::record_draft_update(
+                &mut self.replay,
+                dotaoss_replay::draft::DraftUpdate {
+                    since_open: dotaoss_proto::GameSpan::from_millis(since_ms),
+                    lobby: Some(dotaoss_replay::draft::LobbySnapshot {
+                        slots: slots.clone(),
+                        same_heroes: *same_heroes,
+                        pick: (**pick).clone(),
+                        heroes: heroes.clone(),
+                    }),
+                    facts,
+                },
+                None,
+            );
+        }
         for conn in self.conns.iter().filter(|c| self.greeted(c.id)) {
             conn.send_lobby(&msg);
         }
@@ -2026,11 +2128,10 @@ impl Server {
                 mode: self.opts.mode,
                 rejoin,
             });
-            match info {
-                Some(info) => conn.send(&ServerMsg::MatchStart {
+            if let Some(info) = info {
+                conn.send(&ServerMsg::MatchStart {
                     info: Box::new(info.clone()),
-                }),
-                None => conn.send(&self.scenery),
+                });
             }
             // A connection that comes after the warning went out (a seat dialing again, a mid-match
             // spectator) is told what is left, as the others were.
@@ -2721,12 +2822,7 @@ impl Server {
             clock: self.clock.clone(),
             now: None,
         };
-        let inbox = Inbox {
-            acks: AckLedger::new(self.roster.seats.len()),
-            last_pause_notice: None,
-            pause_clock: None,
-            cameras: [None; dotaoss_proto::limits::MAX_SEATS],
-        };
+        let inbox = Inbox::new(self.roster.seats.len());
         (pace, inbox)
     }
 
@@ -2853,7 +2949,7 @@ impl Server {
             }
         }
         self.world_tick.store(after, Ordering::Relaxed);
-        self.refuse(game.last_refused());
+        self.refuse(after, game.last_refused(), inbox);
         let taken = game.last_taken_orders().to_vec();
         if after != before || !taken.is_empty() {
             replay.record(&ReplayRecord::Orders {
@@ -3487,17 +3583,20 @@ impl Server {
                 order,
                 seen,
                 queue,
+                layout,
             } => {
                 self.receive_order(
                     id,
                     seq,
                     seen,
+                    layout,
                     MatchCommand::Unit { unit, order, queue },
                     game,
+                    inbox,
                 );
             }
             NonHello::SeatOrder { seq, order, seen } => {
-                self.receive_order(id, seq, seen, MatchCommand::Seat(order), game);
+                self.receive_order(id, seq, seen, None, MatchCommand::Seat(order), game, inbox);
             }
             NonHello::Cheat {
                 seq,
@@ -3509,11 +3608,13 @@ impl Server {
                     id,
                     seq,
                     seen,
+                    None,
                     MatchCommand::Cheat {
                         unit,
                         cheat: *cheat,
                     },
                     game,
+                    inbox,
                 );
             }
             NonHello::Ack { tick } => {
@@ -3571,13 +3672,19 @@ impl Server {
         }
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "order intake unpacks wire fields alongside mutable match state"
+    )]
     fn receive_order(
         &self,
         id: PlayerId,
         seq: u32,
         seen: Option<Tick>,
+        layout: Option<u32>,
         command: MatchCommand,
         game: &mut WorldMatch,
+        inbox: &mut Inbox,
     ) {
         let Some(seat) = self.roster.seat_of(id) else {
             return;
@@ -3587,7 +3694,9 @@ impl Server {
             panic!("simulated receive_order panic");
         }
         let slot = seat.slot;
+        let tick = sim_tick(game);
         if game.pause().is_some() {
+            inbox.note_rejected(slot, seq, tick, RejectReason::NotReady);
             if let Some(conn) = self.conn(id) {
                 conn.send(&ServerMsg::OrderRejected {
                     seq,
@@ -3596,21 +3705,34 @@ impl Server {
             }
             return;
         }
+        if let MatchCommand::Unit { unit, order, .. } = &command
+            && let Err(reason) = game.check_ability_layout(slot, *unit, order, layout)
+        {
+            inbox.note_rejected(slot, seq, tick, reason);
+            if let Some(conn) = self.conn(id) {
+                conn.send(&ServerMsg::OrderRejected { seq, reason });
+            }
+            return;
+        }
         let Some(connection) = self.told.get(id) else {
             return;
         };
         let res = game.submit_from(slot, seq, seen, Some(connection), command);
-        if let Err(err) = res
-            && let Some(conn) = self.conn(id)
-        {
-            let reason = match err {
-                SubmitError::Order(reason) => reason,
-                SubmitError::MatchOver
-                | SubmitError::NoSuchSeat(_)
-                | SubmitError::Draft(_)
-                | SubmitError::Chat(_) => RejectReason::NotReady,
-            };
-            conn.send(&ServerMsg::OrderRejected { seq, reason });
+        match res {
+            Ok(()) => inbox.note_accepted(slot, seq, tick),
+            Err(err) => {
+                let reason = match err {
+                    SubmitError::Order(reason) => reason,
+                    SubmitError::MatchOver
+                    | SubmitError::NoSuchSeat(_)
+                    | SubmitError::Draft(_)
+                    | SubmitError::Chat(_) => RejectReason::NotReady,
+                };
+                inbox.note_rejected(slot, seq, tick, reason);
+                if let Some(conn) = self.conn(id) {
+                    conn.send(&ServerMsg::OrderRejected { seq, reason });
+                }
+            }
         }
     }
 
@@ -3629,12 +3751,27 @@ impl Server {
         let tick = sim_tick(game);
         if let Some(seat) = self.roster.seat_of_mut(id) {
             let slot = seat.slot;
+            let team = seat.team;
             let identity = seat.identity();
             // The joining seat can acknowledge from the next simulation tick.
             inbox.acks.reset_on_reconnect(slot, tick);
             self.advance_pause_ticks(game, inbox, self.clock.now());
             game.host(HostFact::Reconnected(slot));
             replay.record(&ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)));
+            if let Some(side) = Side::from_team(team) {
+                let baseline = (**game.side(side)).clone();
+                let slot_idx = usize::from(slot.index());
+                let committed = inbox.committed[slot_idx];
+                let fates = inbox.fates[slot_idx].iter().copied().collect();
+                inbox.pending_reset[slot_idx] = true;
+                if let Some(conn) = self.conn(id) {
+                    conn.send(&ServerMsg::Resumed {
+                        committed,
+                        fates,
+                        baseline: Box::new(baseline),
+                    });
+                }
+            }
         }
         let broadcast = self.maybe_broadcast_pause(game, inbox, replay);
         if !broadcast && game.pause().is_some() && self.watches_pause(id) {
@@ -3643,8 +3780,9 @@ impl Server {
     }
 
     /// Tells each seat of its orders that no longer held when their tick came.
-    fn refuse(&self, refused: &[RefusedOrder]) {
+    fn refuse(&self, tick: u32, refused: &[RefusedOrder], inbox: &mut Inbox) {
         for refusal in refused {
+            inbox.note_rejected(refusal.slot, refusal.seq, tick, refusal.reason);
             let seat = self.roster.seats.get(usize::from(refusal.slot.index()));
             let holder = seat.and_then(|seat| seat.player);
             if let Some(conn) = holder.and_then(|id| self.conn(id)) {
@@ -3978,11 +4116,14 @@ mod tests {
             EffectView {
                 effective_controls: 0,
                 id: EffectId::SHADOWRAZE,
-                ticks_left: Some(Ticks::new(u32::MAX)),
+                key: 0,
+                time: Some(dotaoss_proto::CooldownView {
+                    left: Ticks::new(u32::MAX),
+                    total: Ticks::new(u32::MAX),
+                }),
                 stacks: Some(u32::MAX),
                 caster: Some(EntityId::new(u32::MAX, u32::MAX)),
                 inflictor: None,
-                ticks_total: Some(Ticks::new(u32::MAX)),
             };
             MAX_EFFECTS_PER_UNIT
         ];
@@ -4091,7 +4232,7 @@ mod tests {
             use dotaoss_world::MatchKits as _;
             let mut game = super::WorldMatch::from_config(&cfg, &[], crate::chat::SeatChat::Pings)
                 .expect("valid match");
-            let fountains = game.info().fountains;
+            let fountains = dotaoss_core::map_of(game.info().map).fountains;
             let mut seq = 1u32;
             // Level every hero to 6 and learn all four abilities so illusions stand from the first fights.
             for &slot in &seats {
@@ -4415,12 +4556,7 @@ mod tests {
             });
         };
         let mut check_game = game.clone();
-        let mut check_inbox = super::Inbox {
-            acks: super::AckLedger::new(2),
-            last_pause_notice: None,
-            pause_clock: None,
-            cameras: [None; dotaoss_proto::limits::MAX_SEATS],
-        };
+        let mut check_inbox = super::Inbox::new(2);
         start_pause(&mut game, &mut inbox);
         start_pause(&mut check_game, &mut check_inbox);
 
@@ -4441,6 +4577,7 @@ mod tests {
                 order: move_order,
                 seen: Some(Tick::new(1)),
                 queue: dotaoss_proto::QueueMode::Now,
+                layout: None,
             },
         );
         send(ids[0], ClientMsg::Ack { tick: Tick::new(1) });
@@ -4740,6 +4877,7 @@ mod tests {
             },
             seen: Some(Tick::new(1)),
             queue: dotaoss_proto::QueueMode::Now,
+            layout: None,
         })
         .expect("order frame");
         let mut slice = order_frame.as_slice();
@@ -4845,6 +4983,7 @@ mod tests {
                 },
                 seen: Some(Tick::ZERO),
                 queue: dotaoss_proto::QueueMode::Now,
+                layout: None,
             });
         tx.send(event).expect("send order event");
         let end = server.run_ticks(&mut game, &mut replay, &mut pace, &mut inbox);
@@ -5016,7 +5155,13 @@ mod tests {
             reader.push(&chunk[..read]).expect("push");
         }
         assert!(
-            records.is_empty(),
+            !records.iter().any(|rec| matches!(
+                rec,
+                dotaoss_proto::ReplayRecord::Msg(
+                    dotaoss_proto::ServerMsg::MatchAborted { .. }
+                        | dotaoss_proto::ServerMsg::MatchStart { .. }
+                )
+            )),
             "setup panic before MatchStart must not emit orphan MatchAborted into replay, got {records:?}"
         );
     }

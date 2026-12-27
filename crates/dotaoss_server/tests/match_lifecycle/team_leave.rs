@@ -10,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use dotaoss_bot_sdk::{PlayError, play_seat as play};
-use dotaoss_client::{Link, Transport, join};
+use dotaoss_client_sdk::{Link, Transport, join};
 use dotaoss_proto::{ClientMsg, HeroId, SeatKey, ServerMsg, Team};
 use dotaoss_server::OrderDelay;
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run};

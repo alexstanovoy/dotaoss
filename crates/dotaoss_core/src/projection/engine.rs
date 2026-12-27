@@ -9,20 +9,20 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::disclosure::{
-    attack_target, enemy_seat_hero_visible, has_sighted_state, infer_lotuses, knows_unit_event,
-    lotus_next_growth, objective_actor, project_planted_trees, redact_fogged_objective,
-    sees_rooted_tree, unit_attack_animation_ms, wear_disguise_activity, wear_sheet,
-    wearer_only_stun, wearer_statuses, worn_attack_phase,
+    EffectKeyMap, ZoneKeyMap, attack_target, enemy_seat_hero_visible, has_sighted_state,
+    infer_lotuses, knows_unit_event, objective_actor, project_planted_trees,
+    redact_fogged_objective, sees_rooted_tree, unit_attack_animation_ms, wear_disguise_activity,
+    wear_sheet, wearer_only_stun, wearer_statuses, worn_attack_phase,
 };
 use crate::visibility::{
     breaks_disguise, finalize_ground_zones, item_used_visibility, jump_visibility,
-    mischief_disguise, mischief_revealed_to, project_ground_zone, redact_item_used, redact_jump,
-    team_knows_prognosticate, teleport_visible_to,
+    mischief_disguise, mischief_revealed_to, project_ground_zones_into, redact_item_used,
+    redact_jump, team_knows_prognosticate, teleport_visible_to,
 };
 use dotaoss_proto::{
-    AbilityId, AbilityView, Aim, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard,
-    LotusTier, PlantedTreeView, PoolView, ProjectileView, SeenBy, SideFacts, SlotId, Speaker, Team,
-    TeleportView, Tick, Ticks, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, AbilityView, ActivityFlags, Aim, Audience, Body, EffectId, EntityId, EventKind,
+    Fixed, Heard, PlantedTreeView, PoolView, ProjectileView, SeenBy, SideFacts, SlotId, Speaker,
+    Team, TeleportView, Tick, Ticks, UnitKind, UnitView, Vec2, WorldView,
 };
 
 use crate::match_info::MatchGeometry;
@@ -31,8 +31,7 @@ use crate::vision::{ExtraSight, Sight, SightGround, SightViewers};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct LastRawSnapshot {
     pub(super) tick: Tick,
-    pub(super) game_tick: Tick,
-    pub(super) clock_shift: Ticks,
+    pub(super) clock_game: i32,
     pub(super) all_vision: bool,
     pub(super) players: Vec<(SlotId, Team, Option<EntityId>)>,
     pub(super) projectiles: Vec<ProjectileView>,
@@ -51,8 +50,7 @@ impl LastRawSnapshot {
         };
         Self {
             tick: raw.tick,
-            game_tick: raw.game_tick(),
-            clock_shift: raw.clock.map_or(Ticks::ZERO, |shift| shift.game),
+            clock_game: raw.clock.game,
             all_vision: raw.cheats.is_some_and(|c| c.all_vision),
             players: raw
                 .players
@@ -321,15 +319,15 @@ pub(super) struct RawUnitMeta {
 pub(super) struct StatefulMemory<'a> {
     pub(super) enemy_sightings: &'a mut BTreeMap<SlotId, (u8, Tick)>,
     pub(super) known_felled: &'a mut BTreeSet<u32>,
-    pub(super) known_planted: &'a mut Vec<Vec2>,
-    pub(super) known_planted_set: &'a mut BTreeSet<(i32, i32)>,
-    pub(super) known_planted_states: &'a mut BTreeMap<u32, PlantedTreeView>,
+    pub(super) known_planted: &'a mut BTreeMap<u32, PlantedTreeView>,
     pub(super) planted_raw_to_local: &'a mut BTreeMap<u32, u32>,
     pub(super) next_planted_id: &'a mut u32,
+    pub(super) effect_keys: &'a mut EffectKeyMap,
+    pub(super) zone_keys: &'a mut ZoneKeyMap,
     pub(super) known_pools: &'a mut BTreeMap<EntityId, PoolView>,
     pub(super) known_effect_caster_teams: &'a mut BTreeMap<(EntityId, EffectId), Team>,
     pub(super) extra_sights: &'a [ExtraSight],
-    pub(super) prev_clock: Option<(Tick, Ticks)>,
+    pub(super) prev_clock_game: Option<i32>,
     pub(super) prev_raw_units: &'a BTreeMap<EntityId, RawUnitMeta>,
     pub(super) prev_projectiles: &'a [ProjectileView],
     pub(super) prev_visible_units: &'a BTreeSet<EntityId>,
@@ -373,7 +371,7 @@ pub(super) struct ProjectedMeta {
 /// - opposing `order_delays`, `stock`, `glyphs` cooldown/charges, fogged enemy `talents` and
 ///   enemy `may_learn*`, opposing `tethers`, opposing `lairs.alive_known_by`, unowned
 ///   Prognosticate predictions, hidden enemy fountain `teleports`, fogged enemy `ground_zones`,
-///   unsighted `planted_trees`/`planted_tree_states`, and unsighted `pools` lotus counts.
+///   unsighted `planted_trees`, and unsighted `pools` lotus counts.
 ///
 /// For sequential streams (`.drp` replay playback / pretrain pipelines), prefer
 /// [`super::SideProjector`], which also uses geometric vision, freezes enemy `PlayerView::level`
@@ -562,20 +560,13 @@ fn tell_enemy_bars(units: &mut [UnitView], team: Team, enemy_bars: &[(EntityId, 
 /// other.
 fn ability_in_bar(id: AbilityId) -> AbilityView {
     AbilityView {
-        enabled: None,
-        visible: true,
         id,
         level: None,
         max_level: crate::ability_def(id).map_or(0, |def| def.max_level),
-        cooldown_left: Ticks::ZERO,
-        mana_cost: None,
-        range: None,
         aim: Aim::Own,
         passive: false,
         on: false,
-        learnable: None,
-        charges: 0,
-        charge_restore_left: Ticks::ZERO,
+        own: None,
     }
 }
 
@@ -606,13 +597,18 @@ pub(super) fn project_view_inner_into(
 
     out.tick = src.tick;
     out.viewer = Some(team);
-    out.units.clear();
-    out.units.extend(
-        src.units
-            .iter()
-            .filter(|u| visible_units.contains(&u.id))
-            .cloned(),
-    );
+    {
+        let mut written = 0usize;
+        for unit in src.units.iter().filter(|u| visible_units.contains(&u.id)) {
+            if let Some(dst) = out.units.get_mut(written) {
+                dst.clone_from(unit);
+            } else {
+                out.units.push(unit.clone());
+            }
+            written += 1;
+        }
+        out.units.truncate(written);
+    }
     out.projectiles.clear();
     out.projectiles.extend(
         src.projectiles
@@ -620,7 +616,25 @@ pub(super) fn project_view_inner_into(
             .filter(|p| p.seen_by.is_none_or(|s| s.by(team)))
             .cloned(),
     );
-    out.players.clone_from(&src.players);
+    {
+        let mut written = 0usize;
+        for pl in &src.players {
+            if let Some(dst) = out.players.get_mut(written) {
+                if pl.team == team {
+                    dst.clone_from(pl);
+                } else {
+                    *dst = dotaoss_proto::PlayerView { own: None, ..*pl };
+                }
+            } else if pl.team == team {
+                out.players.push(pl.clone());
+            } else {
+                out.players
+                    .push(dotaoss_proto::PlayerView { own: None, ..*pl });
+            }
+            written += 1;
+        }
+        out.players.truncate(written);
+    }
     out.felled_trees.clear();
     if state.is_none() {
         out.felled_trees.extend_from_slice(&src.felled_trees);
@@ -645,10 +659,23 @@ pub(super) fn project_view_inner_into(
     out.talents.clone_from(&src.talents);
     out.teleports.clone_from(&src.teleports);
     out.glyphs.clone_from(&src.glyphs);
-    out.scans.clear();
-    out.scans
-        .extend(src.scans.iter().filter(|s| s.team == team).cloned());
+    {
+        let mut written = 0usize;
+        for scan in src.scans.iter().filter(|s| s.team == team) {
+            if let Some(dst) = out.scans.get_mut(written) {
+                dst.team = scan.team;
+                dst.charges = scan.charges;
+                dst.next_charge_in = scan.next_charge_in;
+                dst.radars.clone_from(&scan.radars);
+            } else {
+                out.scans.push(scan.clone());
+            }
+            written += 1;
+        }
+        out.scans.truncate(written);
+    }
     out.clock = src.clock;
+    out.scores = src.scores;
     out.runes.clear();
     out.runes.extend(
         src.runes
@@ -665,13 +692,35 @@ pub(super) fn project_view_inner_into(
     out.predicted_power_rune = src.predicted_power_rune;
     out.relocate_warnings.clone_from(&src.relocate_warnings);
     out.ground_zones.clone_from(&src.ground_zones);
-    out.pause = src.pause;
-    out.planted_tree_states.clear();
-    if state.is_none() {
-        out.planted_tree_states
-            .extend_from_slice(&src.planted_tree_states);
+    out.portals.clear();
+    for portal in &src.portals {
+        if crate::visibility::portal_visible_to(
+            Some(team),
+            portal,
+            |at| oracle.sees_point(at),
+            |id| visible_units.contains(&id),
+        ) {
+            let mut portal = *portal;
+            for endpoint in &mut portal.endpoints {
+                if endpoint.is_some_and(|id| !visible_units.contains(&id)) {
+                    *endpoint = None;
+                }
+            }
+            out.portals.push(portal);
+        }
     }
-    out.time_of_day_override = src.time_of_day_override;
+    out.sights.clear();
+    out.sights
+        .extend(src.sights.iter().filter(|s| s.team == team).copied());
+    out.pause = src.pause;
+    crate::visibility::project_later_facts(
+        Some(team),
+        &src.later,
+        &mut out.later,
+        |at| oracle.sees_point(at),
+        |id| visible_units.contains(&id),
+    );
+    let watchers_awake = src.clock.game >= crate::OBJECTIVES_OPEN_AFTER_HORN as i32;
     let v = out;
     for u in v.units.iter_mut().filter(|u| u.team != team) {
         // Consume on the bearer identifies a controlled creep, unlike a hero host.
@@ -745,18 +794,20 @@ pub(super) fn project_view_inner_into(
         // illusion's spawn sheet and mask its controller to the mimicked hero's slot.
         if let Some(&slot) = disguising_illusion_slots.get(&u.id) {
             if let Some(real_sheet) = visible_real_enemy_sheets.get(&slot) {
+                let illusion_moving = (u.activity.modifiers.bits & ActivityFlags::MOVING) != 0;
                 if let (Some((actual_point, _)), Some((shown_point, shown_backswing))) = (
                     unit_attack_animation_ms(u),
                     unit_attack_animation_ms(real_sheet),
                 ) {
-                    u.set_action_phase(worn_attack_phase(
-                        u.action_phase(),
-                        crate::exact_attack_speed(u),
+                    u.action = worn_attack_phase(
+                        u.action,
+                        src.tick,
+                        u.attack_speed,
                         actual_point,
-                        crate::exact_attack_speed(real_sheet),
+                        real_sheet.attack_speed,
                         shown_point,
                         shown_backswing,
-                    ));
+                    );
                 }
                 let hero_activity = real_sheet.activity;
                 let hero_move_speed = real_sheet.move_speed;
@@ -764,25 +815,29 @@ pub(super) fn project_view_inner_into(
                     .hero
                     .and_then(crate::hero_def)
                     .map_or(0, |def| def.unit.move_speed);
-                let hero_attack_speed = crate::exact_attack_speed(real_sheet);
+                let hero_attack_speed = real_sheet.attack_speed;
                 wear_sheet(u, real_sheet.clone());
                 u.activity = wear_disguise_activity(
                     hero_activity,
+                    illusion_moving,
                     hero_move_speed,
                     hero_base_ms,
                     hero_attack_speed,
-                    u.action_phase().map(|phase| phase.phase),
+                    u.action.map(|action| action.phase),
                 );
             } else {
                 u.owner = Some(slot);
             }
         }
         u.seen_by = None;
-        if u.team != team
-            || u.control_host()
-                .is_some_and(|host| !visible_units.contains(&host))
+        let infested = u
+            .effects
+            .iter()
+            .any(|effect| effect.id == EffectId::INFEST_EFFECT);
+        if u.host
+            .is_some_and(|host| !visible_units.contains(&host) || (u.team != team && infested))
         {
-            u.set_control_host(None);
+            u.host = None;
         }
         u.vision_grant = u.vision_grant.filter(|(side, _)| *side == team);
         let is_illusion = unit_is_illusion(u);
@@ -845,38 +900,21 @@ pub(super) fn project_view_inner_into(
             }
         }
         if u.team != team {
-            u.set_deny(None);
-            if let Some(queue) = u.queue_mut() {
-                queue.clear();
-            }
-            if let Some(hidden) = u.hidden_abilities_mut() {
-                hidden.clear();
-            }
-            u.set_vision_radius(None);
-            u.set_true_sight_radius(None);
-            u.set_controllable_by(None);
+            // Single-line `own = None` fog redaction: every private unit field lives in `own`.
+            u.own = None;
+            crate::redact_enemy_action(u.team, &mut u.action);
             if let Some(neutral) = &mut u.neutral {
                 crate::redact_neutral_runtime(neutral);
             }
-            u.set_ability_layout_epoch(0);
-            u.set_active_item(None);
-            u.set_cast_rates(None);
-            if u.team != Team::Neutral {
-                u.set_cast(None);
-            }
             for ab in &mut u.abilities {
                 crate::redact_enemy_ability(ab);
-                ab.set_visible(crate::ability_visible(ab.id, false, |effect| {
-                    u.effects.iter().any(|held| held.id == effect)
-                }));
             }
             for it in u.items.iter_mut().flatten().chain(&mut u.town_portal) {
-                it.clear_own();
+                it.own = None;
                 it.aim = crate::item_def(it.id).and_then(|def| def.aim);
-                it.set_mana_cost(crate::item_def(it.id).map_or(0, |def| def.mana_cost));
             }
             if has_sighted_state(u) && !oracle.sees_point(u.pos) {
-                redact_fogged_objective(u, team);
+                redact_fogged_objective(u, team, watchers_awake);
             }
         } else {
             u.retain_deny_issuers(|id| visible_units.contains(&id));
@@ -889,6 +927,15 @@ pub(super) fn project_view_inner_into(
                 Some(effect) => u.effects.iter().any(|held| held.id == effect),
                 None => own_side,
             });
+        }
+    }
+    if let Some(mem) = state.as_mut() {
+        mem.effect_keys.remap_units(&mut v.units);
+    } else {
+        for u in &mut v.units {
+            for (idx, effect) in u.effects.iter_mut().enumerate() {
+                effect.key = (idx as u32).saturating_add(1);
+            }
         }
     }
 
@@ -967,7 +1014,7 @@ pub(super) fn project_view_inner_into(
         !quiet
     });
 
-    // Forest (`felled_trees`, `planted_trees`, `planted_tree_states`) and Lotus `pools` FoW.
+    // Forest (`felled_trees`, `planted_trees`) and Lotus `pools` FoW.
     if let Some(mem) = state.as_mut() {
         if let Some(trees) = oracle.static_trees() {
             let raw_felled: BTreeSet<u32> = src.felled_trees.iter().copied().collect();
@@ -993,35 +1040,13 @@ pub(super) fn project_view_inner_into(
         }
         v.felled_trees.clear();
         v.felled_trees.extend(mem.known_felled.iter().copied());
-        project_planted_trees(
+        v.planted_trees = project_planted_trees(
             mem.known_planted,
-            mem.known_planted_set,
+            mem.planted_raw_to_local,
+            mem.next_planted_id,
             &src.planted_trees,
             |p| oracle.sees_point(p),
         );
-        v.planted_trees.clone_from(mem.known_planted);
-
-        let raw_state_ids: BTreeSet<u32> = src.planted_tree_states.iter().map(|s| s.id).collect();
-        for st in &src.planted_tree_states {
-            if oracle.sees_point(st.pos) {
-                let local_id = *mem.planted_raw_to_local.entry(st.id).or_insert_with(|| {
-                    let id = *mem.next_planted_id;
-                    *mem.next_planted_id = id.saturating_add(1);
-                    id
-                });
-                let mut local_st = *st;
-                local_st.id = local_id;
-                mem.known_planted_states.insert(st.id, local_st);
-            }
-        }
-        mem.known_planted_states
-            .retain(|id, st| raw_state_ids.contains(id) || !oracle.sees_point(st.pos));
-        mem.planted_raw_to_local
-            .retain(|id, _| mem.known_planted_states.contains_key(id));
-        v.planted_tree_states.clear();
-        v.planted_tree_states
-            .extend(mem.known_planted_states.values().copied());
-        v.planted_tree_states.sort_unstable_by_key(|st| st.id);
     } else {
         let trees = oracle.static_trees();
         v.felled_trees.retain(|&ti| {
@@ -1033,31 +1058,36 @@ pub(super) fn project_view_inner_into(
                     })
                 })
         });
-        v.planted_trees.retain(|&p| oracle.sees_point(p));
-        v.planted_tree_states.retain(|st| oracle.sees_point(st.pos));
-        for (idx, st) in v.planted_tree_states.iter_mut().enumerate() {
+        v.planted_trees.retain(|st| oracle.sees_point(st.pos));
+        for (idx, st) in v.planted_trees.iter_mut().enumerate() {
             st.id = idx as u32;
         }
     }
     let schedule = oracle.schedule();
-    let clock = src.game_tick().index();
-    let shift = src.clock.map_or(Ticks::ZERO, |shift| shift.game);
-    let before = state.as_ref().and_then(|mem| mem.prev_clock).map_or_else(
-        || {
-            if shift == Ticks::ZERO {
-                0
-            } else {
-                clock.saturating_sub(1)
-            }
-        },
-        |(previous, old_shift)| {
-            if old_shift == shift {
-                previous.index()
-            } else {
-                clock.saturating_sub(1)
-            }
-        },
-    );
+    let horn = schedule.map_or(0, |schedule| schedule.horn().index());
+    let game_tick_of = |game: i32| -> u32 {
+        (i64::from(horn) + i64::from(game)).clamp(0, i64::from(u32::MAX)) as u32
+    };
+    let clock = game_tick_of(src.clock.game);
+    let before = state
+        .as_ref()
+        .and_then(|mem| mem.prev_clock_game)
+        .map_or_else(
+            || {
+                if src.clock.game <= -(horn as i32) {
+                    0
+                } else {
+                    clock.saturating_sub(1)
+                }
+            },
+            |prev_game| {
+                if src.clock.game >= prev_game && src.clock.game - prev_game <= 1 {
+                    game_tick_of(prev_game)
+                } else {
+                    clock.saturating_sub(1)
+                }
+            },
+        );
     for pool in &mut v.pools {
         let sees_pool = raw_unit_meta
             .get(&pool.id)
@@ -1065,13 +1095,10 @@ pub(super) fn project_view_inner_into(
         if !sees_pool {
             let last = state.as_ref().and_then(|mem| mem.known_pools.get(&pool.id));
             let held = last.map_or(0, |pool| pool.lotuses);
-            let tier = last.map_or(LotusTier::Healing, |pool| pool.tier);
             pool.lotuses = schedule.map_or(held, |schedule| {
+                let tier = crate::pool_tier(before, schedule);
                 infer_lotuses(held, tier, before, clock, schedule)
             });
-            pool.next_in = schedule
-                .and_then(|schedule| lotus_next_growth(pool.lotuses, clock, schedule))
-                .map(Ticks::new);
         }
         if let Some(mem) = state.as_mut() {
             mem.known_pools.insert(pool.id, *pool);
@@ -1107,21 +1134,8 @@ pub(super) fn project_view_inner_into(
                     mem.enemy_sightings.insert(pl.slot, (pl.level, src.tick));
                 }
             }
-            pl.set_xp(0);
-            pl.set_creep_score(None);
-            pl.set_gold(None);
-            pl.set_reliable_gold(None);
-            pl.set_death_time(None);
-            pl.set_backpack(None);
-            pl.set_buyback(None);
-            pl.set_stash(None);
-            pl.set_kit(None);
-            pl.set_upgrades(None);
-            pl.set_scepter_active(None);
-            pl.set_current_net_worth(None);
-            pl.set_courier_bag(None);
-            pl.set_courier_respawn_left(None);
-            pl.set_neutral_offer(None);
+            // Single-line `own = None` fog redaction: every private seat field lives in `own`.
+            pl.own = None;
         }
     }
 
@@ -1156,10 +1170,24 @@ pub(super) fn project_view_inner_into(
         })
     });
 
-    v.ground_zones.retain_mut(|zone| {
-        project_ground_zone(zone, team, |at, radius| oracle.sees_circle(at, radius))
-    });
+    let raw_zones = core::mem::take(&mut v.ground_zones);
+    for zone in raw_zones {
+        project_ground_zones_into(
+            zone,
+            team,
+            |at, radius| oracle.sees_circle(at, radius),
+            |host| visible_units.contains(&host),
+            &mut v.ground_zones,
+        );
+    }
     finalize_ground_zones(Some(team), &mut v.ground_zones);
+    if let Some(mem) = state.as_mut() {
+        mem.zone_keys.remap_zones(&mut v.ground_zones);
+    } else {
+        for (idx, zone) in v.ground_zones.iter_mut().enumerate() {
+            zone.id = (idx as u32).saturating_add(1);
+        }
+    }
 
     let scoreboard_units: BTreeSet<EntityId> = src.players.iter().filter_map(|p| p.unit).collect();
 
@@ -1301,18 +1329,18 @@ pub(super) fn project_events_inner(
             EventKind::Died {
                 unit,
                 killer,
-                bounty,
-                bounty_gross,
                 assists,
-                awards,
                 credited_hero,
+                pose,
+                audience,
                 ..
             } => {
-                if let Some(list) = awards {
-                    list.retain(|award| award.team == ctx.team);
-                    if list.is_empty() {
-                        *awards = None;
-                    }
+                let seen_pose = audience.take();
+                if !seen_pose
+                    .as_deref()
+                    .is_some_and(|seen| seen.event.by(ctx.team))
+                {
+                    *pose = None;
                 }
                 let raw = ctx.raw_meta(*unit);
                 let is_seated_hero = ctx.scoreboard_units.contains(unit);
@@ -1324,7 +1352,6 @@ pub(super) fn project_events_inner(
                 if announced.is_none()
                     && !ctx.is_own_unit(*unit)
                     && !ctx.was_visible(*unit)
-                    && awards.is_none()
                     && !killed_by_own
                 {
                     false
@@ -1349,9 +1376,7 @@ pub(super) fn project_events_inner(
                     {
                         *credited_hero = None;
                     }
-                    if !is_seated_hero && !killed_by_own && awards.is_none() {
-                        *bounty = None;
-                        *bounty_gross = None;
+                    if !is_seated_hero && !killed_by_own {
                         *assists = 0;
                         if killer.is_none() {
                             *credited_hero = None;
@@ -1360,11 +1385,26 @@ pub(super) fn project_events_inner(
                     true
                 }
             }
+            EventKind::Paid {
+                team: paid_team,
+                from,
+                ..
+            } => {
+                if *paid_team != ctx.team {
+                    false
+                } else {
+                    if from.is_some_and(|source| {
+                        !ctx.is_own_unit(source) && !ctx.was_identified(source)
+                    }) {
+                        *from = None;
+                    }
+                    true
+                }
+            }
             EventKind::ProjectileLaunched { .. }
             | EventKind::ProjectileEnded { .. }
             | EventKind::UnitSpawned { .. }
-            | EventKind::UnitRespawned { .. }
-            | EventKind::UnitDeathPose { .. } => {
+            | EventKind::UnitRespawned { .. } => {
                 crate::visibility::project_scene_event(&mut ev, ctx.team)
             }
             EventKind::AbilityCast {
@@ -1439,7 +1479,7 @@ pub(super) fn project_events_inner(
                     true
                 }
             }
-            EventKind::ItemProc {
+            EventKind::Proc {
                 carrier, target, ..
             } => {
                 let sees = |id: EntityId| ctx.is_own_unit(id) || ctx.was_identified(id);
@@ -1523,7 +1563,7 @@ pub(super) fn project_events_inner(
                     true
                 }
             }
-            EventKind::TreeGrew { at } | EventKind::RuneSpawned { at, .. } => ctx.sees_point(*at),
+            EventKind::TreeGrew { at } => ctx.sees_point(*at),
             EventKind::RuneDenied { unit, team, at, .. } => {
                 *team == ctx.team || (ctx.visible_units.contains(unit) && ctx.sees_point(*at))
             }
@@ -1580,7 +1620,6 @@ pub(super) fn project_events_inner(
                 redact_jump(from, to, told);
                 told.deliver
             }
-            EventKind::LotusGrown { pool, .. } => ctx.sees_unit_pos(*pool),
             EventKind::LotusPlucked { pool, unit, .. } => {
                 let own_plucker = unit.is_some_and(|u| ctx.is_own_unit(u));
                 if !own_plucker && !ctx.sees_unit_pos(*pool) {
@@ -1619,8 +1658,7 @@ pub(super) fn project_events_inner(
             EventKind::StructureDestroyed { .. }
             | EventKind::BossRoared { .. }
             | EventKind::MegaCreeps { .. }
-            | EventKind::BoughtBack { .. }
-            | EventKind::RetiredItemState { .. } => true,
+            | EventKind::BoughtBack { .. } => true,
         };
         if keep {
             let start = out.len();
@@ -1653,8 +1691,7 @@ pub(super) fn project_events_without_view(events: &[EventKind]) -> Vec<EventKind
             EventKind::StructureDestroyed { .. }
             | EventKind::BossRoared { .. }
             | EventKind::MegaCreeps { .. }
-            | EventKind::BoughtBack { .. }
-            | EventKind::RetiredItemState { .. } => Some(ev.clone()),
+            | EventKind::BoughtBack { .. } => Some(ev.clone()),
             _ => None,
         })
         .collect()

@@ -37,7 +37,7 @@ fn a_victim_drawn_into_black_hole_is_told_as_moved_by_it() {
 fn the_pull_of_black_hole_is_told_for_the_half_second_it_is_put_on_for() {
     let (s, axe) = drawn_in();
     let pull = s.view(axe).effect(Ef::ENIGMA_BLACK_HOLE).unwrap();
-    assert_eq!(pull.ticks_total.map(|t| t.count()), Some(15));
+    assert_eq!(pull.time.map(|t| t.total.count()), Some(15));
 }
 
 #[test]

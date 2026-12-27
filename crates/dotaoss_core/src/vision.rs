@@ -9,8 +9,8 @@ use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 use dotaoss_proto::{
-    EntityId, EventKind, Fixed, ItemId, MapId, MatchRules, RulePreset, StatusFlags, Team,
-    TetherSpan, Tick, UnitKind, UnitView, Vec2, WorldView,
+    EntityId, EventKind, Fixed, ItemId, MapId, MatchRules, PlantedTreeView, RulePreset,
+    StatusFlags, Team, TetherSpan, Tick, UnitKind, UnitView, Vec2, WorldView,
 };
 
 use crate::match_info::{MatchGeometry, cell_xy};
@@ -433,7 +433,7 @@ impl GroundDistillerTracker {
 pub struct VisionFrame<'a> {
     pub units: &'a [UnitView],
     pub felled_trees: &'a [u32],
-    pub planted_trees: &'a [Vec2],
+    pub planted_trees: &'a [PlantedTreeView],
     pub all_vision: bool,
     pub extra_sights: &'a [ExtraSight],
 }
@@ -495,7 +495,7 @@ impl SightCache {
         &mut self,
         map: &SightMap,
         felled: &[u32],
-        planted: &[Vec2],
+        planted: &[PlantedTreeView],
     ) -> Result<&SightBlock, SightError> {
         if felled.len() > dotaoss_proto::limits::MAX_STATIC_TREES {
             return Err(SightError::TooManyFelledTrees {
@@ -518,7 +518,13 @@ impl SightCache {
                 Some(cached) => cached,
                 None => return Err(SightError::UnsupportedMap(map.map)),
             };
-            if cached.felled != felled || cached.planted != planted {
+            let same_planted = cached.planted.len() == planted.len()
+                && cached
+                    .planted
+                    .iter()
+                    .zip(planted)
+                    .all(|(&pos, tree)| pos == tree.pos);
+            if cached.felled != felled || !same_planted {
                 update_cached_forest(cached, map, felled, planted);
             }
             cached
@@ -535,14 +541,16 @@ impl SightCache {
                 .zip(&down)
                 .filter(|(_, is_down)| !**is_down)
                 .map(|(at, _)| *at);
-            let block =
-                map.terrain
-                    .with_trees(&|at| map.tier(at), standing, planted.iter().copied());
+            let block = map.terrain.with_trees(
+                &|at| map.tier(at),
+                standing,
+                planted.iter().map(|tree| tree.pos),
+            );
             self.forest.insert(CachedForest {
                 terrain: map.terrain.clone(),
                 block,
                 felled: felled.to_vec(),
-                planted: planted.to_vec(),
+                planted: planted.iter().map(|tree| tree.pos).collect(),
                 down,
                 old_down: vec![false; map.trees.len()],
                 changed_rooted: Vec::new(),
@@ -558,7 +566,7 @@ fn update_cached_forest(
     cached: &mut CachedForest,
     map: &SightMap,
     felled: &[u32],
-    planted: &[Vec2],
+    planted: &[PlantedTreeView],
 ) {
     let trees = &map.trees;
     cached.down.resize(trees.len(), false);
@@ -583,13 +591,13 @@ fn update_cached_forest(
     }
     cached.changed_planted.clear();
     for &p in &cached.planted {
-        if !planted.contains(&p) {
+        if !planted.iter().any(|tree| tree.pos == p) {
             cached.changed_planted.push(p);
         }
     }
-    for &p in planted {
-        if !cached.planted.contains(&p) {
-            cached.changed_planted.push(p);
+    for tree in planted {
+        if !cached.planted.contains(&tree.pos) {
+            cached.changed_planted.push(tree.pos);
         }
     }
     if cached.changed_rooted.len() + cached.changed_planted.len() <= 32 {
@@ -610,7 +618,7 @@ fn update_cached_forest(
             .zip(&cached.down)
             .filter(|&(&at, &is_down)| !is_down && nearby(at))
             .map(|(&at, _)| at);
-        let nearby_planted = planted.iter().copied().filter(|&at| nearby(at));
+        let nearby_planted = planted.iter().map(|tree| tree.pos).filter(|&at| nearby(at));
         cached.block.relay_trees(
             &cached.terrain,
             &|at| map.tier(at),
@@ -624,15 +632,16 @@ fn update_cached_forest(
             .zip(&cached.down)
             .filter(|(_, is_down)| !**is_down)
             .map(|(at, _)| *at);
-        cached.block =
-            cached
-                .terrain
-                .with_trees(&|at| map.tier(at), standing, planted.iter().copied());
+        cached.block = cached.terrain.with_trees(
+            &|at| map.tier(at),
+            standing,
+            planted.iter().map(|tree| tree.pos),
+        );
     }
     cached.felled.clear();
     cached.felled.extend_from_slice(felled);
     cached.planted.clear();
-    cached.planted.extend_from_slice(planted);
+    cached.planted.extend(planted.iter().map(|tree| tree.pos));
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1013,7 +1022,7 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
         cache: &mut Option<Self>,
         statics: &Arc<G>,
         felled: &[u32],
-        planted: &[Vec2],
+        planted: &[PlantedTreeView],
     ) {
         if let Some(ground) = cache.as_mut()
             && Arc::ptr_eq(&ground.statics, statics)
@@ -1033,7 +1042,7 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
         *cache = Self::lay_forest(statics, felled, planted);
     }
 
-    fn update_forest(&mut self, felled: &[u32], planted: &[Vec2]) {
+    fn update_forest(&mut self, felled: &[u32], planted: &[PlantedTreeView]) {
         let geometry = self.statics.as_ref().as_ref();
         let trees = geometry.trees();
         let mut down = vec![false; trees.len()];
@@ -1056,13 +1065,13 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
         }
         let mut changed_planted = Vec::new();
         for &p in &self.planted {
-            if !planted.contains(&p) {
+            if !planted.iter().any(|tree| tree.pos == p) {
                 changed_planted.push(p);
             }
         }
-        for &p in planted {
-            if !self.planted.contains(&p) {
-                changed_planted.push(p);
+        for tree in planted {
+            if !self.planted.contains(&tree.pos) {
+                changed_planted.push(tree.pos);
             }
         }
         if changed_rooted.len() + changed_planted.len() <= 32 {
@@ -1081,7 +1090,7 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
                 .zip(&down)
                 .filter(|&(&at, &is_down)| !is_down && nearby(at))
                 .map(|(&at, _)| at);
-            let nearby_planted = planted.iter().copied().filter(|&at| nearby(at));
+            let nearby_planted = planted.iter().map(|tree| tree.pos).filter(|&at| nearby(at));
             self.block.relay_trees(
                 &self.terrain,
                 &|at| geometry.ground_tier(at),
@@ -1098,13 +1107,13 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
             self.block = self.terrain.with_trees(
                 &|at| geometry.ground_tier(at),
                 standing,
-                planted.iter().copied(),
+                planted.iter().map(|tree| tree.pos),
             );
         }
         self.felled.clear();
         self.felled.extend_from_slice(felled);
         self.planted.clear();
-        self.planted.extend_from_slice(planted);
+        self.planted.extend(planted.iter().map(|tree| tree.pos));
     }
 
     /// The ground with the forest as `view` tells it; the map's own forest
@@ -1114,15 +1123,19 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
         if statics.as_ref().as_ref().terrain_cells() as usize != rules::GRID_CELLS {
             return None;
         }
-        let (felled, planted) = view.map_or((Vec::new(), Vec::new()), |view| {
-            (view.felled_trees.clone(), view.planted_trees.clone())
+        let (felled, planted) = view.map_or((&[][..], &[][..]), |view| {
+            (&view.felled_trees[..], &view.planted_trees[..])
         });
-        Self::lay_forest(statics, &felled, &planted)
+        Self::lay_forest(statics, felled, planted)
     }
 
     /// O(GRID_CELLS² + static trees + planted trees); build once per received forest.
     /// Only the receiving seat's forest changes belong in these slices.
-    pub fn lay_forest(statics: &Arc<G>, felled: &[u32], planted: &[Vec2]) -> Option<Self> {
+    pub fn lay_forest(
+        statics: &Arc<G>,
+        felled: &[u32],
+        planted: &[PlantedTreeView],
+    ) -> Option<Self> {
         let geometry = statics.as_ref().as_ref();
         if geometry.terrain_cells() as usize != rules::GRID_CELLS
             || felled.len() > dotaoss_proto::limits::MAX_STATIC_TREES
@@ -1150,14 +1163,14 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
         let block = terrain.with_trees(
             &|at| geometry.ground_tier(at),
             standing,
-            planted.iter().copied(),
+            planted.iter().map(|tree| tree.pos),
         );
         Some(Self {
             statics: Arc::clone(statics),
             terrain,
             block,
             felled: felled.to_vec(),
-            planted: planted.to_vec(),
+            planted: planted.iter().map(|tree| tree.pos).collect(),
         })
     }
 
@@ -1166,8 +1179,14 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
         self.fits_forest(&view.felled_trees, &view.planted_trees)
     }
 
-    pub fn fits_forest(&self, felled: &[u32], planted: &[Vec2]) -> bool {
-        self.felled == felled && self.planted == planted
+    pub fn fits_forest(&self, felled: &[u32], planted: &[PlantedTreeView]) -> bool {
+        self.felled == felled
+            && self.planted.len() == planted.len()
+            && self
+                .planted
+                .iter()
+                .zip(planted)
+                .all(|(&pos, tree)| pos == tree.pos)
     }
 
     /// Number of 64-bit words needed to store one visibility bit per map cell.
@@ -1699,11 +1718,8 @@ mod tests {
         let info = MatchInfo {
             match_id: 1,
             map: MapId(0),
+            map_edition: dotaoss_proto::MapEdition::From7023,
             tick_rate: 30,
-            trees: Vec::new(),
-            terrain_cells: rules::GRID_CELLS as u32,
-            terrain_rle: rle,
-            opaque_cells: Vec::new(),
             mode: TickMode::Lockstep,
             picks: vec![
                 Pick {
@@ -1717,9 +1733,6 @@ mod tests {
                     hero: HeroId::PUDGE,
                 },
             ],
-            shop: Vec::new(),
-            fountains: [Vec2::ZERO; 2],
-            secret_shops: Vec::new(),
             neutral_items: false,
             cheats: true,
             catalogue: crate::Catalogue::FULL.items(),
@@ -1732,14 +1745,20 @@ mod tests {
                 ..crate::rules_for(MapId(0), RulePreset::SoloMid)
             },
         };
-        MatchGeometry::new(&info).expect("valid match geometry")
+        MatchGeometry::with_custom_terrain(
+            &info,
+            Vec::new(),
+            rules::GRID_CELLS as u32,
+            rle,
+            Vec::new(),
+        )
+        .expect("valid match geometry")
     }
 
     fn unit_at(id: u32, team: Team, pos: Vec2, vision: i32) -> UnitView {
         UnitView {
             activity: Default::default(),
             objective_ready: None,
-            deny: None,
             barriers: Vec::new(),
             id: EntityId::new(id, 1),
             kind: UnitKind::Hero,
@@ -1759,16 +1778,13 @@ mod tests {
             attack_range: Fixed::from_int(150),
             attack_time: dotaoss_proto::GameSpan::from_millis(1700),
             attack_point: dotaoss_proto::GameSpan::from_millis(300),
-            attack_speed: 100,
-            attack_speed_fraction: 0,
+            attack_speed: Fixed::from_int(100),
             armor: Fixed::ZERO,
             magic_resist: Fixed::ZERO,
             status_resist: Fixed::ZERO,
             evasion: Fixed::ZERO,
             collision: Fixed::from_int(24),
             bound: Fixed::from_int(24),
-            vision_radius: Some(Fixed::from_int(vision)),
-            true_sight_radius: Some(Fixed::ZERO),
             statuses: StatusFlags::default(),
             attributes: Attributes::ZERO,
             primary: None,
@@ -1780,28 +1796,26 @@ mod tests {
             effects: Vec::new(),
             town_portal: None,
             neutral_creep: None,
-            cast: None,
-            queue: Vec::new(),
             seen_by: None,
             hit_health: None,
             vision_grant: None,
-            cast_rates: None,
             gathering: None,
             lit_for: None,
             forced: None,
-            channel: None,
             creep_tier: None,
-            action_phase: None,
-            ability_layout_epoch: 0,
-            active_item: None,
-            controllable_by: None,
+            action: None,
             is_illusion: false,
-            model_team_override: None,
             neutral: None,
-            control_host: None,
+            host: None,
+            look: 0,
+            upgrades: dotaoss_proto::UnitUpgrades::default(),
             template: None,
             summoned_by: None,
-            hidden_abilities: Vec::new(),
+            own: Some(dotaoss_proto::OwnUnitView {
+                vision_radius: Fixed::from_int(vision),
+                true_sight_radius: Fixed::ZERO,
+                ..Default::default()
+            }),
         }
     }
 
@@ -1856,6 +1870,8 @@ mod tests {
             creeps: true,
             free_spells: false,
             towers: true,
+            regen: true,
+            xp: true,
         });
         assert!(ground.sees(&view, Team::Radiant, far_dire));
         Sight::compute_into(
@@ -1953,19 +1969,11 @@ mod tests {
 
     #[test]
     fn incremental_refresh_forest_matches_full_lay_forest_exactly() {
-        let mut info = MatchInfo {
+        let info = MatchInfo {
             match_id: 2,
             map: MapId(0),
+            map_edition: dotaoss_proto::MapEdition::From7023,
             tick_rate: 30,
-            trees: vec![
-                Vec2::from_ints(8000, 8000),
-                Vec2::from_ints(8128, 8000),
-                Vec2::from_ints(8256, 8000),
-                Vec2::from_ints(9500, 9500),
-            ],
-            terrain_cells: rules::GRID_CELLS as u32,
-            terrain_rle: Vec::new(),
-            opaque_cells: vec![(120, 120)],
             mode: TickMode::Lockstep,
             picks: vec![
                 Pick {
@@ -1979,9 +1987,6 @@ mod tests {
                     hero: HeroId::PUDGE,
                 },
             ],
-            shop: Vec::new(),
-            fountains: [Vec2::ZERO; 2],
-            secret_shops: Vec::new(),
             neutral_items: false,
             cheats: false,
             catalogue: crate::Catalogue::FULL.items(),
@@ -1995,19 +2000,32 @@ mod tests {
             rle.push((chunk as u16, 0x80u8));
             remaining -= chunk;
         }
-        info.terrain_rle = rle;
-        let statics = MatchGeometry::new(&info).expect("geometry");
+        let statics = MatchGeometry::with_custom_terrain(
+            &info,
+            vec![
+                Vec2::from_ints(8000, 8000),
+                Vec2::from_ints(8128, 8000),
+                Vec2::from_ints(8256, 8000),
+                Vec2::from_ints(9500, 9500),
+            ],
+            rules::GRID_CELLS as u32,
+            rle,
+            vec![(120, 120)],
+        )
+        .expect("geometry");
         let sight_map = SightMap::from_geometry(&statics).expect("sight map");
         let mut ground_cache = None;
         let mut sight_cache = SightCache::new();
-        let steps: &[(&[u32], &[Vec2])] = &[
+        let tree = |id, x, y| PlantedTreeView {
+            id,
+            pos: Vec2::from_ints(x, y),
+            kind: dotaoss_proto::TreeKind::Ordinary,
+        };
+        let steps: &[(&[u32], &[PlantedTreeView])] = &[
             (&[], &[]),
             (&[1], &[]),
-            (&[0, 1], &[Vec2::from_ints(8128, 8064)]),
-            (
-                &[0],
-                &[Vec2::from_ints(8128, 8064), Vec2::from_ints(9500, 9564)],
-            ),
+            (&[0, 1], &[tree(0, 8128, 8064)]),
+            (&[0], &[tree(0, 8128, 8064), tree(1, 9500, 9564)]),
             (&[2, 3], &[]),
             (&[], &[]),
         ];

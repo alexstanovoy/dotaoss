@@ -1,6 +1,6 @@
 //! Dota 7.42a (build 6997) conformance tests from the Round-10 Workshop bots closure audit.
 use crate::{dota_conformance::workshop_team, support};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{BotSeat, LuaTeam, ModuleBank, SCRIPT_LIMITS};
 use dotaoss_proto::{AbilitySlot, Cheat, HeroId, Order, SlotId, Team, Vec2};
 

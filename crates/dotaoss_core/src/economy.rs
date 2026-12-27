@@ -61,6 +61,19 @@ pub fn respawn_wait_at(level: u8, penalty: Ticks, by_neutrals: bool, rate: TickR
     }
 }
 
+/// Expected respawn duration if a hero at `level` dies right now, accounting for a fixed-respawn
+/// rule (e.g. Hero Demo) or its level wait plus buyback `penalty`.
+#[inline]
+#[must_use]
+pub fn death_time(
+    level: u8,
+    penalty: Ticks,
+    fixed_respawn: Option<Ticks>,
+    rate: TickRate,
+) -> Ticks {
+    fixed_respawn.unwrap_or_else(|| respawn_wait_at(level, penalty, false, rate))
+}
+
 /// Total passive income after the horn. Dota's reset timer loses pulses to rounding.
 /// Count cumulative payment deadlines strictly before the next half-tick boundary.
 pub fn passive_gold_through(elapsed: Ticks, rate: TickRate) -> i32 {

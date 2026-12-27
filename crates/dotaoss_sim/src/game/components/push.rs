@@ -382,18 +382,21 @@ impl Push {
     /// The states this push holds its unit in ([`dotaoss_core::forced_motion_states`]): phased
     /// always, stunned where the client bounds pin a stun for what it is told as.
     pub fn states(self) -> dotaoss_core::State {
-        dotaoss_core::forced_motion_states(
-            self.forced_view(0).map(|view| (view.ability, view.phase)),
-        )
+        dotaoss_core::forced_motion_states(self.forced_view(0).map(|view| {
+            let ability = match view.inflictor {
+                Some(Inflictor::Ability(ability)) => ability,
+                _ => AbilityId(0),
+            };
+            (ability, view.phase)
+        }))
     }
 
     /// What a client is told while this push moves its unit, and nothing during a rebound dash,
-    /// which shows as the dash. An item has no ability to name, so the wire says `AbilityId(0)`
-    /// as Cyclone does.
+    /// which shows as the dash.
     pub fn forced_view(self, tick: u32) -> Option<ForcedView> {
-        let (ability, airborne) = match self.inflictor {
-            Inflictor::Ability(ability) => (ability, ForcedPhase::Airborne),
-            Inflictor::Item(_) | Inflictor::MapRule(_) => (AbilityId(0), ForcedPhase::Pushed),
+        let airborne = match self.inflictor {
+            Inflictor::Ability(_) => ForcedPhase::Airborne,
+            Inflictor::Item(_) | Inflictor::MapRule(_) => ForcedPhase::Pushed,
         };
         let phase = match self.phase {
             PushPhase::ReboundDash { .. } => return None,
@@ -406,7 +409,6 @@ impl Push {
             | PushPhase::Orbit { .. } => ForcedPhase::Pushed,
         };
         Some(ForcedView {
-            ability,
             phase,
             height: self.height(tick),
             inflictor: Some(self.inflictor),
@@ -420,16 +422,18 @@ impl Push {
         let Some(view) = self.forced_view(0) else {
             return true;
         };
+        let ability = match view.inflictor {
+            Some(Inflictor::Ability(ability)) => ability,
+            _ => AbilityId(0),
+        };
         let peak = match self.phase {
             PushPhase::Arc { height, .. } => height.max(0),
             _ => 0,
         };
-        dotaoss_core::forced_movement_bounds(view.ability, view.phase, false).is_some_and(
-            |bounds| {
-                peak <= bounds.max_height
-                    && (!bounds.needs_stun || self.states().contains(dotaoss_core::State::STUNNED))
-            },
-        )
+        dotaoss_core::forced_movement_bounds(ability, view.phase, false).is_some_and(|bounds| {
+            peak <= bounds.max_height
+                && (!bounds.needs_stun || self.states().contains(dotaoss_core::State::STUNNED))
+        })
     }
     pub fn height(self, tick: u32) -> Fixed {
         let PushPhase::Arc {

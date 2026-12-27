@@ -114,12 +114,20 @@ fn zones(replay: &DecodedReplay, ability: AbilityId) -> Vec<GroundZoneView> {
             snapshot
                 .ground_zones
                 .iter()
-                .filter(|zone| zone.ability == ability)
+                .filter(|zone| zone.inflictor == dotaoss_proto::Inflictor::Ability(ability))
                 .cloned()
                 .collect::<Vec<_>>()
         })
         .find(|zones| !zones.is_empty())
         .unwrap_or_default()
+}
+
+fn zone_radius(zone: &GroundZoneView) -> i32 {
+    match zone.shape {
+        dotaoss_proto::ZoneShape::Circle { radius } => radius,
+        dotaoss_proto::ZoneShape::Ring { outer, .. } => outer,
+        dotaoss_proto::ZoneShape::Wall { half_width, .. } => half_width,
+    }
 }
 
 #[test]
@@ -140,11 +148,11 @@ fn shrapnel_lies_where_its_shells_come_down() {
     let [zone] = zones(&replay, AbilityId::SHRAPNEL)[..] else {
         panic!("one Shrapnel");
     };
-    assert_eq!(zone.center, cast_at);
+    assert_eq!(zone.at, cast_at);
     assert_eq!(zone.team, Team::Radiant);
-    assert_eq!(zone.radius, 425);
-    assert_eq!(zone.remaining_ticks.count(), 339);
-    assert_eq!(zone.formation_ticks.count(), 36);
+    assert_eq!(zone_radius(&zone), 425);
+    assert_eq!(zone.remaining.count(), 339);
+    assert_eq!(zone.formation.count(), 36);
 }
 
 #[test]
@@ -165,8 +173,8 @@ fn a_skins_effect_places_its_spell_and_says_how_wide_it_is() {
     let [zone] = zones(&replay, AbilityId::ICE_VORTEX)[..] else {
         panic!("one Ice Vortex");
     };
-    assert_eq!(zone.center, cast_at);
-    assert_eq!(zone.radius, 310);
+    assert_eq!(zone.at, cast_at);
+    assert_eq!(zone_radius(&zone), 310);
 }
 
 #[test]
@@ -215,11 +223,11 @@ fn macropyre_is_a_row_of_circles_from_end_to_end() {
     let (replay, cast_at) = cast(None, fire);
     let row = zones(&replay, AbilityId::MACROPYRE);
     assert_eq!(row.len(), 5, "one circle for every 200 units of 800");
-    assert!(row.iter().any(|zone| zone.center == cast_at));
+    assert!(row.iter().any(|zone| zone.at == cast_at));
     for zone in &row {
         assert_eq!(zone.team, Team::Radiant);
-        assert_eq!(zone.radius, 250);
-        assert_eq!(zone.remaining_ticks.count(), 300);
+        assert_eq!(zone_radius(zone), 250);
+        assert_eq!(zone.remaining.count(), 300);
     }
 }
 
@@ -249,10 +257,10 @@ fn a_surge_trail_is_of_the_side_whose_unit_runs_there() {
     let [zone] = zones(&replay, AbilityId::SURGE)[..] else {
         panic!("one puddle of the trail");
     };
-    assert_eq!(zone.center, cast_at);
+    assert_eq!(zone.at, cast_at);
     assert_eq!(zone.team, Team::Radiant);
-    assert_eq!(zone.radius, 150);
-    assert_eq!(zone.remaining_ticks.count(), 210);
+    assert_eq!(zone_radius(&zone), 150);
+    assert_eq!(zone.remaining.count(), 210);
 }
 
 #[test]

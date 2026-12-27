@@ -13,7 +13,7 @@ categories.workspace = true
 [dependencies]
 dotaoss_bot.workspace = true
 dotaoss_bot_sdk.workspace = true
-dotaoss_client = { workspace = true, features = ["replay"] }
+dotaoss_client_sdk = { workspace = true, features = ["replay"] }
 dotaoss_core.workspace = true
 dotaoss_proto.workspace = true
 luagee.workspace = true
@@ -34,13 +34,13 @@ criterion.workspace = true
 dotaoss_dev_features.workspace = true
 dotaoss_server = { workspace = true, features = ["websocket", "test-support"] }   # its tests build the server as its other test builds do
 dotaoss_world.workspace = true
-dotaoss_client = { workspace = true, features = ["websocket"] }
+dotaoss_client_sdk = { workspace = true, features = ["websocket"] }
 dotaoss_testkit = { workspace = true, features = ["parity"] }
 sha2.workspace = true
 
 [features]
 default = []
-native = ["dotaoss_bot_sdk/cli", "dep:rustix", "dep:getrandom", "dep:heatel", "dep:heatel_dota", "dep:tracing", "dotaoss_client/transport"]
+native = ["dotaoss_bot_sdk/cli", "dep:rustix", "dep:getrandom", "dep:heatel", "dep:heatel_dota", "dep:tracing", "dotaoss_client_sdk/transport"]
 
 [lints]
 workspace = true

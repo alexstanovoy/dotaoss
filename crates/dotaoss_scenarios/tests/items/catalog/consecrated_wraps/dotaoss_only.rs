@@ -19,7 +19,6 @@ fn wrapped() -> (TestServer, [SeatHandle; 2]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: an item with charges tells no clock for the charge it is regaining (stock: one back every 4 s; dotaoss: the same view 1 s and 3 s after the hit)"]
 fn consecrated_wraps_tell_how_far_their_next_charge_is() {
     // Stock data: a charge comes back every 4 s. Dota draws the sweep of it over the icon; live
     // the charge is there 4 s after the last hit. dotaoss tells the same item one second and

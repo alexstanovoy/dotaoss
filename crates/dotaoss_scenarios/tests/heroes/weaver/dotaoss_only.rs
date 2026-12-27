@@ -20,7 +20,7 @@ fn the_swarm_debuff_row_has_neither_a_count_nor_a_timer() {
         .until_cast();
     s.wait_effect(foe, Ef::WEAVER_SWARM_DEBUFF);
     let row = s.view(foe).effect(Ef::WEAVER_SWARM_DEBUFF).expect("on");
-    assert_eq!((row.stacks, row.ticks_left), (None, None));
+    assert_eq!((row.stacks, row.time.map(|t| t.left)), (None, None));
 }
 
 #[test]
@@ -61,10 +61,8 @@ fn weaver_time_lapse_ally_is_hidden_until_weaver_holds_a_scepter() {
     s.advance(100.ms());
     let ally_visible = |s: &TestServer| {
         s.view(weaver)
-            .as_view()
-            .abilities
-            .iter()
-            .any(|a| a.id == Ab::TIME_LAPSE_ALLY && a.visible())
+            .visible_abilities()
+            .any(|a| a.id == Ab::TIME_LAPSE_ALLY)
     };
     assert!(
         !ally_visible(&s),

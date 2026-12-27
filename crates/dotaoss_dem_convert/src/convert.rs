@@ -2201,7 +2201,7 @@ struct Converter {
     said: Vec<SaidLine>,
     // Where each hero's enemies last saw it.
     last_seen: FxHashMap<HeroId, Vec2>,
-    // Diff trackers for world events (RuneSpawned, LotusGrown/Plucked, Captured, MegaCreeps).
+    // Diff trackers for world events (runes, LotusPlucked, Captured, MegaCreeps).
     prev_rune_ids: BTreeSet<EntityId>,
     lotus_stock: LotusStock,
     prev_lotuses_taken: FxHashMap<SlotId, u32>,
@@ -4007,28 +4007,30 @@ impl Converter {
                         hero: pick.hero,
                         unit: None,
                         level: 1,
-                        xp: 0,
-                        gold: Some(0),
-                        stash: Some(vec![None; STASH_SLOTS]),
-                        kit: None,
                         kills: 0,
                         deaths: 0,
                         assists: 0,
                         respawn_left: Ticks::ZERO,
-                        creep_score: None,
                         seen_at: None,
-                        backpack: None,
                         bought_back_at: None,
-                        buyback: None,
-                        upgrades: Some(dotaoss_proto::HeroUpgrades::default()),
-                        scepter_active: Some(false),
-                        current_net_worth: Some(0),
-                        courier_bag: None,
-                        courier_respawn_left: None,
-                        reliable_gold: Some(0),
                         abandoned: false,
-                        death_time: None,
-                        neutral_offer: None,
+                        connected: true,
+                        own: Some(dotaoss_proto::OwnPlayerView {
+                            xp: 0,
+                            gold: 0,
+                            reliable_gold: 0,
+                            net_worth: 0,
+                            creep_score: CreepScore::default(),
+                            buyback: BuybackView::default(),
+                            backpack: dotaoss_proto::BackpackView::default(),
+                            upgrades: dotaoss_proto::HeroUpgrades::default(),
+                            stash: Some(vec![None; STASH_SLOTS]),
+                            kit: None,
+                            kit_mana: None,
+                            courier_bag: None,
+                            courier_respawn_left: None,
+                            neutral_offers: Vec::new(),
+                        }),
                     })
                     .collect();
                 players.sort_by_key(|p| p.slot.index());
@@ -4103,11 +4105,14 @@ impl Converter {
             } else {
                 format!("Player {}", pick.slot.index() + 1)
             };
-            writer.record(&ReplayRecord::SeatName {
-                slot: pick.slot,
-                name,
-                bot: false,
-            });
+            writer.record(&ReplayRecord::Msg(ServerMsg::SeatIdentity(
+                dotaoss_proto::SeatIdentity {
+                    slot: pick.slot,
+                    name,
+                    bot: false,
+                    version: None,
+                },
+            )));
         }
         self.match_started = true;
 
@@ -5520,7 +5525,6 @@ impl Converter {
                     team,
                     item,
                     left,
-                    max,
                     restock_left: Ticks::new(restock_left),
                 },
             );
@@ -5633,7 +5637,10 @@ impl Converter {
                     };
                     let equipped = seat_current_neutral.get(&seat.slot).copied();
                     let artifact_idx = equipped
-                        .and_then(|eq| tier_artifacts.iter().position(|&a| a == eq.artifact))
+                        .and_then(|eq| {
+                            let art = eq.artifact?;
+                            tier_artifacts.iter().position(|&a| a == art)
+                        })
                         .or_else(|| {
                             read_i32(td, td_paths.selected_trinkets[ts][tier_idx].as_ref())
                                 .and_then(|i| usize::try_from(i).ok())
@@ -5687,6 +5694,7 @@ impl Converter {
             let told_options =
                 dotaoss_core::neutral_offer_open(game_secs, madstone, crafted_tier, recrafts);
             let view = NeutralOfferView {
+                tier: offer_tier.unwrap_or(crafted_tier.max(1)),
                 madstone,
                 madstone_cap,
                 crafted_tier,
@@ -5703,6 +5711,8 @@ impl Converter {
                 } else {
                     Vec::new()
                 },
+                selected_artifact: None,
+                selected_enchantment: None,
             };
 
             let prev_view = self.prev_neutral_crafting.get(&seat.slot);
@@ -5781,11 +5791,11 @@ fn find_bottled_rune(
     items: &[Option<dotaoss_proto::ItemView>],
     stash: &[Option<dotaoss_proto::ItemView>],
 ) -> Option<RuneKind> {
-    items.iter().chain(stash).flatten().find_map(|item| {
-        (item.id == ItemId::BOTTLE)
-            .then_some(item.rune)?
-            .map(|r| r.kind)
-    })
+    items
+        .iter()
+        .chain(stash)
+        .flatten()
+        .find_map(|item| (item.id == ItemId::BOTTLE).then_some(item.rune).flatten())
 }
 
 /// What the Lotus Pools hold, counted from what they grow and what is plucked: a pool's entity
@@ -5851,14 +5861,6 @@ fn advance_lotus_pools(
                 .saturating_sub(*entry)
                 .min(cycles);
             *entry = entry.saturating_add(added);
-            for _ in 0..added {
-                if events.len() < MAX_EVENTS_PER_BATCH {
-                    events.push(EventKind::LotusGrown {
-                        pool: pool.id,
-                        tier,
-                    });
-                }
-            }
         }
     }
     for &(_slot, hero_eid, hero_pos, delta) in plucks {
@@ -5906,10 +5908,7 @@ fn advance_lotus_pools(
         }
     }
     for pool in pools.iter_mut() {
-        let lotuses = pool_counts.get(&pool.id).copied().unwrap_or(0);
-        pool.lotuses = lotuses;
-        pool.next_in = (lotuses < dotaoss_core::POOL_MAX_LOTUSES)
-            .then(|| Ticks::new(dotaoss_core::next_growth_in(dotaoss_tick, schedule)));
+        pool.lotuses = pool_counts.get(&pool.id).copied().unwrap_or(0);
     }
 }
 
@@ -6208,9 +6207,7 @@ fn compute_unit_status_bits(
     if (effects.iter()).any(|effect| crate::catalogue::wears_health_down(effect.id)) {
         status_bits |= StatusFlags::DOT;
     }
-    if has_cast {
-        status_bits |= StatusFlags::CASTING;
-    }
+    let _ = has_cast;
     if has_channel {
         status_bits |= StatusFlags::CHANNELLING;
     }
@@ -6734,98 +6731,28 @@ mod tests {
             hero: HeroId::AXE,
             unit: None,
             level: 1,
-            xp: 0,
-            gold: Some(600),
-            stash: None,
-            kit: None,
             kills: 0,
             deaths: 0,
             assists: 0,
             respawn_left: Ticks::ZERO,
-            creep_score: None,
             seen_at: Some(Tick::new(100)),
-            backpack: None,
             bought_back_at: None,
-            buyback: None,
-            upgrades: None,
-            scepter_active: None,
-            current_net_worth: None,
-            courier_bag: None,
-            courier_respawn_left: None,
-            reliable_gold: None,
             abandoned: false,
-            death_time: None,
-            neutral_offer: None,
+            connected: true,
+            own: Some(dotaoss_proto::OwnPlayerView {
+                gold: 600,
+                ..Default::default()
+            }),
         }
     }
 
     fn test_unit_view(id: EntityId, team: Team, seen_by: SeenBy) -> UnitView {
         UnitView {
-            activity: Default::default(),
-            objective_ready: None,
-            deny: None,
-            barriers: Vec::new(),
-            id,
             kind: UnitKind::Hero,
             team,
-            pos: Vec2::from_ints(5000, 5000),
-            facing: dotaoss_proto::Angle::default(),
-            hp: 500,
-            max_hp: 500,
-            mana: 0,
-            max_mana: 0,
-            move_speed: Fixed::from_int(300),
-            attack_damage: 50,
-            attack_damage_min: 50,
-            attack_damage_max: 50,
-            hp_regen: Fixed::ZERO,
-            mana_regen: Fixed::ZERO,
-            attack_range: Fixed::from_int(150),
-            attack_time: GameSpan::from_millis(1700),
-            attack_point: GameSpan::from_millis(300),
-            attack_speed: 100,
-            attack_speed_fraction: 0,
-            armor: Fixed::ZERO,
-            magic_resist: Fixed::ZERO,
-            status_resist: Fixed::ZERO,
-            evasion: Fixed::ZERO,
-            collision: Fixed::from_int(24),
-            bound: Fixed::from_int(24),
-            vision_radius: Some(Fixed::from_int(800)),
-            true_sight_radius: Some(Fixed::ZERO),
-            statuses: StatusFlags::default(),
-            attributes: Attributes::ZERO,
-            primary: None,
             hero: Some(HeroId::AXE),
-            owner: None,
-            level: 1,
-            abilities: Vec::new(),
-            items: Vec::new(),
-            effects: Vec::new(),
-            town_portal: None,
-            neutral_creep: None,
-            cast: None,
-            queue: Vec::new(),
             seen_by: Some(seen_by),
-            hit_health: None,
-            vision_grant: None,
-            cast_rates: None,
-            gathering: None,
-            lit_for: None,
-            forced: None,
-            channel: None,
-            creep_tier: None,
-            action_phase: None,
-            ability_layout_epoch: 0,
-            active_item: None,
-            controllable_by: None,
-            is_illusion: false,
-            model_team_override: None,
-            neutral: None,
-            control_host: None,
-            template: None,
-            summoned_by: None,
-            hidden_abilities: Vec::new(),
+            ..combat_state::tests::minimal_unit(id)
         }
     }
 
@@ -7333,155 +7260,33 @@ mod tests {
         let pool_a = EntityId::new(1017, 1);
         let pool_b = EntityId::new(1018, 1);
         let hero_id = EntityId::new(10, 1);
+        let mk_pool = |id: EntityId, pos: Vec2| UnitView {
+            kind: UnitKind::LotusPool,
+            team: Team::Neutral,
+            pos,
+            hp: 450,
+            max_hp: 450,
+            move_speed: Fixed::ZERO,
+            attack_damage: 0,
+            attack_range: Fixed::ZERO,
+            collision: Fixed::from_int(80),
+            bound: Fixed::from_int(80),
+            seen_by: None,
+            ..combat_state::tests::minimal_unit(id)
+        };
         let mut units = vec![
-            UnitView {
-                activity: Default::default(),
-                objective_ready: None,
-                deny: None,
-                barriers: Vec::new(),
-                id: pool_a,
-                kind: UnitKind::LotusPool,
-                team: Team::Neutral,
-                pos: Vec2::from_ints(1500, 12000),
-                facing: dotaoss_proto::Angle::default(),
-                hp: 450,
-                max_hp: 450,
-                mana: 0,
-                max_mana: 0,
-                move_speed: Fixed::ZERO,
-                attack_damage: 0,
-                attack_damage_min: 0,
-                attack_damage_max: 0,
-                hp_regen: Fixed::ZERO,
-                mana_regen: Fixed::ZERO,
-                attack_range: Fixed::ZERO,
-                attack_time: GameSpan::from_millis(1700),
-                attack_point: GameSpan::from_millis(300),
-                attack_speed: 100,
-                attack_speed_fraction: 0,
-                armor: Fixed::ZERO,
-                magic_resist: Fixed::ZERO,
-                status_resist: Fixed::ZERO,
-                evasion: Fixed::ZERO,
-                collision: Fixed::from_int(80),
-                bound: Fixed::from_int(80),
-                vision_radius: Some(Fixed::from_int(500)),
-                true_sight_radius: Some(Fixed::ZERO),
-                statuses: StatusFlags::default(),
-                attributes: Attributes::ZERO,
-                primary: None,
-                hero: None,
-                owner: None,
-                level: 1,
-                abilities: Vec::new(),
-                items: Vec::new(),
-                effects: Vec::new(),
-                town_portal: None,
-                neutral_creep: None,
-                cast: None,
-                queue: Vec::new(),
-                seen_by: None,
-                hit_health: None,
-                vision_grant: None,
-                cast_rates: None,
-                gathering: None,
-                lit_for: None,
-                forced: None,
-                channel: None,
-                creep_tier: None,
-                action_phase: None,
-                ability_layout_epoch: 0,
-                active_item: None,
-                controllable_by: None,
-                is_illusion: false,
-                model_team_override: None,
-                neutral: None,
-                control_host: None,
-                template: None,
-                summoned_by: None,
-                hidden_abilities: Vec::new(),
-            },
-            UnitView {
-                activity: Default::default(),
-                objective_ready: None,
-                deny: None,
-                barriers: Vec::new(),
-                id: pool_b,
-                kind: UnitKind::LotusPool,
-                team: Team::Neutral,
-                pos: Vec2::from_ints(14500, 3500),
-                facing: dotaoss_proto::Angle::default(),
-                hp: 450,
-                max_hp: 450,
-                mana: 0,
-                max_mana: 0,
-                move_speed: Fixed::ZERO,
-                attack_damage: 0,
-                attack_damage_min: 0,
-                attack_damage_max: 0,
-                hp_regen: Fixed::ZERO,
-                mana_regen: Fixed::ZERO,
-                attack_range: Fixed::ZERO,
-                attack_time: GameSpan::from_millis(1700),
-                attack_point: GameSpan::from_millis(300),
-                attack_speed: 100,
-                attack_speed_fraction: 0,
-                armor: Fixed::ZERO,
-                magic_resist: Fixed::ZERO,
-                status_resist: Fixed::ZERO,
-                evasion: Fixed::ZERO,
-                collision: Fixed::from_int(80),
-                bound: Fixed::from_int(80),
-                vision_radius: Some(Fixed::from_int(500)),
-                true_sight_radius: Some(Fixed::ZERO),
-                statuses: StatusFlags::default(),
-                attributes: Attributes::ZERO,
-                primary: None,
-                hero: None,
-                owner: None,
-                level: 1,
-                abilities: Vec::new(),
-                items: Vec::new(),
-                effects: Vec::new(),
-                town_portal: None,
-                neutral_creep: None,
-                cast: None,
-                queue: Vec::new(),
-                seen_by: None,
-                hit_health: None,
-                vision_grant: None,
-                cast_rates: None,
-                gathering: None,
-                lit_for: None,
-                forced: None,
-                channel: None,
-                creep_tier: None,
-                action_phase: None,
-                ability_layout_epoch: 0,
-                active_item: None,
-                controllable_by: None,
-                is_illusion: false,
-                model_team_override: None,
-                neutral: None,
-                control_host: None,
-                template: None,
-                summoned_by: None,
-                hidden_abilities: Vec::new(),
-            },
+            mk_pool(pool_a, Vec2::from_ints(1500, 12000)),
+            mk_pool(pool_b, Vec2::from_ints(14500, 3500)),
         ];
         units.sort_unstable_by_key(|u| u.id);
         let mut pools = vec![
             PoolView {
                 id: pool_a,
-                tier: dotaoss_proto::LotusTier::Healing,
                 lotuses: 0,
-                next_in: None,
             },
             PoolView {
                 id: pool_b,
-                tier: dotaoss_proto::LotusTier::Healing,
                 lotuses: 0,
-                next_in: None,
             },
         ];
         let mut stock = LotusStock::default();
@@ -7500,13 +7305,6 @@ mod tests {
         );
         assert_eq!(pools[0].lotuses, 1);
         assert_eq!(pools[1].lotuses, 1);
-        assert_eq!(
-            events
-                .iter()
-                .filter(|e| matches!(e, EventKind::LotusGrown { .. }))
-                .count(),
-            2
-        );
 
         // Hero standing near pool_a plucks 1 lotus (`m_iLotusesTaken` delta = 1).
         events.clear();
@@ -7549,9 +7347,7 @@ mod tests {
             };
             let mut pools = [PoolView {
                 id: pool,
-                tier: dotaoss_proto::LotusTier::Healing,
                 lotuses: 0,
-                next_in: None,
             }];
             let mut told = Vec::new();
             for tick in [changes - 1, changes, changes + 1] {
@@ -7701,7 +7497,7 @@ mod tests {
         let mut reader = dotaoss_proto::FrameReader::new();
         let mut chunk = [0u8; 64 * 1024];
         let mut pauses = Vec::new();
-        let mut session: Option<dotaoss_client::ClientSession> = None;
+        let mut session: Option<dotaoss_client_sdk::ClientSession> = None;
         let mut join = dotaoss_replay::keyframes::JoinSkip::default();
         loop {
             while let Ok(Some(rec)) = reader.next_message::<ReplayRecord>() {
@@ -7710,10 +7506,11 @@ mod tests {
                 }
                 if let ReplayRecord::Msg(msg) = rec {
                     if let ServerMsg::MatchStart { ref info } = msg {
-                        let statics = dotaoss_client::MatchStatic::new(info).expect("match static");
-                        session = Some(dotaoss_client::ClientSession::spectator(
+                        let statics =
+                            dotaoss_client_sdk::MatchStatic::new(info).expect("match static");
+                        session = Some(dotaoss_client_sdk::ClientSession::spectator(
                             statics,
-                            dotaoss_client::SessionOptions::default(),
+                            dotaoss_client_sdk::SessionOptions::default(),
                         ));
                     } else if let ServerMsg::Spectate(ref full) = msg {
                         let pause = full.view.pause;
@@ -7904,8 +7701,11 @@ mod tests {
         let ptv = dotaoss_proto::EffectView {
             effective_controls: 0,
             id: EffectId::PIERCE_THE_VEIL,
-            ticks_left: Some(Ticks::new(100)),
-            ticks_total: Some(Ticks::new(180)),
+            key: 0,
+            time: Some(dotaoss_proto::CooldownView {
+                left: Ticks::new(100),
+                total: Ticks::new(180),
+            }),
             stacks: None,
             caster: None,
             inflictor: None,
@@ -7926,8 +7726,11 @@ mod tests {
         let ghost = dotaoss_proto::EffectView {
             effective_controls: 0,
             id: EffectId::GHOST_FORM,
-            ticks_left: Some(Ticks::new(100)),
-            ticks_total: Some(Ticks::new(120)),
+            key: 0,
+            time: Some(dotaoss_proto::CooldownView {
+                left: Ticks::new(100),
+                total: Ticks::new(120),
+            }),
             stacks: None,
             caster: None,
             inflictor: None,
@@ -7990,71 +7793,18 @@ mod tests {
         let pool_b = EntityId::new(1018, 1);
         let hero_id = EntityId::new(10, 1);
         let mk_pool_unit = |id: EntityId, pos: Vec2| UnitView {
-            activity: Default::default(),
-            objective_ready: None,
-            deny: None,
-            barriers: Vec::new(),
-            id,
             kind: UnitKind::LotusPool,
             team: Team::Neutral,
             pos,
-            facing: dotaoss_proto::Angle::default(),
             hp: 450,
             max_hp: 450,
-            mana: 0,
-            max_mana: 0,
             move_speed: Fixed::ZERO,
             attack_damage: 0,
-            attack_damage_min: 0,
-            attack_damage_max: 0,
-            hp_regen: Fixed::ZERO,
-            mana_regen: Fixed::ZERO,
             attack_range: Fixed::ZERO,
-            attack_time: GameSpan::from_millis(1700),
-            attack_point: GameSpan::from_millis(300),
-            attack_speed: 100,
-            attack_speed_fraction: 0,
-            armor: Fixed::ZERO,
-            magic_resist: Fixed::ZERO,
-            status_resist: Fixed::ZERO,
-            evasion: Fixed::ZERO,
             collision: Fixed::from_int(80),
             bound: Fixed::from_int(80),
-            vision_radius: Some(Fixed::from_int(500)),
-            true_sight_radius: Some(Fixed::ZERO),
-            statuses: StatusFlags::default(),
-            attributes: Attributes::ZERO,
-            primary: None,
-            hero: None,
-            owner: None,
-            level: 1,
-            abilities: Vec::new(),
-            items: Vec::new(),
-            effects: Vec::new(),
-            channel: None,
-            town_portal: None,
-            neutral_creep: None,
-            cast: None,
-            queue: Vec::new(),
             seen_by: None,
-            hit_health: None,
-            vision_grant: None,
-            cast_rates: None,
-            gathering: None,
-            lit_for: None,
-            forced: None,
-            ability_layout_epoch: 0,
-            active_item: None,
-            creep_tier: None,
-            action_phase: None,
-            controllable_by: None,
-            is_illusion: false,
-            model_team_override: None,
-            neutral: None,
-            control_host: None,
-            template: None,
-            summoned_by: None,
-            hidden_abilities: Vec::new(),
+            ..combat_state::tests::minimal_unit(id)
         };
         let units = vec![
             mk_pool_unit(pool_a, Vec2::from_ints(1500, 12000)),
@@ -8063,15 +7813,11 @@ mod tests {
         let mut pools = vec![
             PoolView {
                 id: pool_a,
-                tier: dotaoss_proto::LotusTier::Healing,
                 lotuses: 0,
-                next_in: None,
             },
             PoolView {
                 id: pool_b,
-                tier: dotaoss_proto::LotusTier::Healing,
                 lotuses: 1,
-                next_in: None,
             },
         ];
         let mut stock = LotusStock {

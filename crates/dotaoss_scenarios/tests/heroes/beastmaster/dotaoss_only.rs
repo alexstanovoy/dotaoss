@@ -62,10 +62,7 @@ fn primal_roar_told_reach_includes_its_talent() {
 
 fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
     s.view(hero)
-        .as_view()
-        .abilities
-        .iter()
-        .filter(|b| b.visible())
+        .visible_abilities()
         .filter_map(|b| b.id.key())
         .collect()
 }
@@ -156,9 +153,7 @@ fn thunderhide_ability_bar_includes_thunderhide_drum() {
     );
     let shown: Vec<&'static str> = s
         .unit_view(hide)
-        .abilities
-        .iter()
-        .filter(|b| b.visible())
+        .visible_abilities()
         .filter_map(|b| b.id.key())
         .collect();
     assert_eq!(

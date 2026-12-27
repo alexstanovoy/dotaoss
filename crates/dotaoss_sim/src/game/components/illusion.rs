@@ -32,6 +32,14 @@ pub struct Illusion {
     /// Spirit Scepter Vengeance illusion) instead of the 7.40+ 800/400 illusion vision cap.
     #[state_hash(ext = 0xDD)]
     pub full_vision: bool,
+    /// Hero Aghanim's Scepter state captured at illusion creation for `UnitView::upgrades`
+    /// disguise parity when the real hero enters fog (projection-only, never hashed).
+    #[state_hash(skip = "projection-only illusion upgrade disguise")]
+    pub snapshot_scepter: bool,
+    /// Hero Aghanim's Shard state captured at illusion creation for `UnitView::upgrades`
+    /// disguise parity when the real hero enters fog (projection-only, never hashed).
+    #[state_hash(skip = "projection-only illusion upgrade disguise")]
+    pub snapshot_shard: bool,
 }
 
 impl Illusion {

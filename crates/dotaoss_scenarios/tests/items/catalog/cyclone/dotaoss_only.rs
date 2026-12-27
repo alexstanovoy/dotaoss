@@ -24,7 +24,7 @@ fn reach_told(item: &'static str, lens: bool) -> i32 {
         lion
     };
     let (s, [lion, _]) = duel(lion, dire(Hero::LINA, 900));
-    s.view(lion).item(item).range()
+    s.view(lion).item(item).range().unwrap()
 }
 
 #[test]

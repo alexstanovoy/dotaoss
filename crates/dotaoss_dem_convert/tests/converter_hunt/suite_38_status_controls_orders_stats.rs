@@ -588,7 +588,7 @@ fn slardar_puddle_thinker_zone_activates_polliwog_charm_water_speed() {
         puddle_replay.snapshots[0]
             .ground_zones
             .iter()
-            .any(|z| z.ability == AbilityId::SLITHEREEN_CRUSH),
+            .any(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::SLITHEREEN_CRUSH)),
         "sanity: Slardar puddle thinker must project a SLITHEREEN_CRUSH GroundZone; zones={:?}",
         puddle_replay.snapshots[0].ground_zones
     );

@@ -112,27 +112,20 @@ fn simultaneous_same_kind_building_falls_have_distinct_location_companions() {
         },
     ))));
     let records = frames(&recorder.finish());
-    assert_eq!(
-        records
-            .iter()
-            .filter(|record| matches!(record, MetaRecord::Structure { .. }))
-            .count(),
-        2
-    );
     let locations: Vec<_> = records
         .into_iter()
         .filter_map(|record| match record {
-            MetaRecord::StructureLocation {
-                index, lane, tier, ..
-            } => Some((index, lane, tier)),
+            MetaRecord::Structure {
+                lane, tier, ranged, ..
+            } => Some((lane, tier, ranged)),
             _ => None,
         })
         .collect();
     assert_eq!(
         locations,
         [
-            (0, Some(dotaoss_core::rules::LANE_MID), Some(1)),
-            (1, Some(dotaoss_core::rules::LANE_TOP), Some(2))
+            (Some(dotaoss_core::rules::LANE_MID), Some(1), None),
+            (Some(dotaoss_core::rules::LANE_TOP), Some(2), None),
         ]
     );
 }
@@ -179,11 +172,8 @@ fn test_info(tick_rate: u16, pregame_ticks: u32) -> MatchInfo {
     MatchInfo {
         match_id: 42,
         map: dotaoss_core::DOTA_ID,
+        map_edition: dotaoss_proto::MapEdition::From7023,
         tick_rate,
-        trees: Vec::new(),
-        terrain_cells: 0,
-        terrain_rle: Vec::new(),
-        opaque_cells: Vec::new(),
         mode: dotaoss_proto::TickMode::Realtime,
         picks: vec![
             dotaoss_proto::Pick {
@@ -202,11 +192,8 @@ fn test_info(tick_rate: u16, pregame_ticks: u32) -> MatchInfo {
                 hero: dotaoss_proto::HeroId::AXE,
             },
         ],
-        shop: Vec::new(),
-        fountains: [dotaoss_proto::Vec2::ZERO; 2],
         cheats: false,
         catalogue: dotaoss_core::Catalogue::FULL.items(),
-        secret_shops: Vec::new(),
         neutral_items: true,
         rules,
     }
@@ -219,53 +206,40 @@ fn test_player(slot: u8, team: Team, hero: dotaoss_proto::HeroId, unit: EntityId
         hero,
         unit: Some(unit),
         level: 1,
-        xp: 0,
-        gold: Some(600),
-        stash: Some(vec![None; dotaoss_proto::limits::STASH_SLOTS]),
-        kit: None,
         kills: 0,
         deaths: 0,
         assists: 0,
         respawn_left: dotaoss_proto::Ticks::ZERO,
-        creep_score: Some(dotaoss_proto::CreepScore {
-            last_hits: 0,
-            denies: 0,
-        }),
         seen_at: Some(Tick::ZERO),
-        backpack: None,
         bought_back_at: None,
-        buyback: None,
-        upgrades: None,
-        scepter_active: None,
-        current_net_worth: Some(600),
-        courier_bag: None,
-        courier_respawn_left: None,
-        reliable_gold: None,
         abandoned: false,
-        death_time: None,
-        neutral_offer: None,
+        connected: true,
+        own: Some(dotaoss_proto::OwnPlayerView {
+            gold: 600,
+            net_worth: 600,
+            stash: Some(vec![None; dotaoss_proto::limits::STASH_SLOTS]),
+            creep_score: dotaoss_proto::CreepScore {
+                last_hits: 0,
+                denies: 0,
+            },
+            ..dotaoss_proto::OwnPlayerView::default()
+        }),
     }
 }
 
 fn test_item(id: dotaoss_proto::ItemId, owner: SlotId) -> dotaoss_proto::ItemView {
     dotaoss_proto::ItemView {
         id,
+        level: 1,
         charges: Some(1),
-        cooldown_left: dotaoss_proto::Ticks::ZERO,
-        mute_left: dotaoss_proto::Ticks::ZERO,
         mode: None,
-        mana_cost: 0,
-        range: 0,
         aim: None,
         owner,
-        selling: Some(false),
         dispenser: None,
-        locked: Some(false),
-        disassembly: None,
         rune: None,
         expires_in: None,
-        level: 1,
-        sell_price: None,
+        on: None,
+        own: Some(dotaoss_proto::OwnItemView::default()),
     }
 }
 
@@ -278,7 +252,6 @@ fn test_unit(
     dotaoss_proto::UnitView {
         activity: Default::default(),
         objective_ready: None,
-        deny: None,
         barriers: Vec::new(),
         id,
         kind,
@@ -294,13 +267,11 @@ fn test_unit(
         attack_range: dotaoss_proto::Fixed::from_int(150),
         attack_time: dotaoss_proto::GameSpan::from_millis(1700),
         attack_point: dotaoss_proto::GameSpan::from_millis(300),
-        attack_speed: 100,
+        attack_speed: dotaoss_proto::Fixed::from_int(100),
         armor: dotaoss_proto::Fixed::ZERO,
         magic_resist: dotaoss_proto::Fixed::ZERO,
         collision: dotaoss_proto::Fixed::from_int(24),
         bound: dotaoss_proto::Fixed::from_int(24),
-        vision_radius: Some(dotaoss_proto::Fixed::from_int(1800)),
-        true_sight_radius: Some(dotaoss_proto::Fixed::ZERO),
         statuses: dotaoss_proto::StatusFlags::default(),
         attributes: dotaoss_proto::Attributes {
             strength: dotaoss_proto::Fixed::from_int(20),
@@ -311,6 +282,8 @@ fn test_unit(
         hero: None,
         owner,
         level: 1,
+        look: 0,
+        upgrades: dotaoss_proto::UnitUpgrades::default(),
         abilities: Vec::new(),
         items: vec![None; dotaoss_proto::limits::HERO_ITEM_SLOTS],
         effects: Vec::new(),
@@ -320,31 +293,26 @@ fn test_unit(
         mana_regen: dotaoss_proto::Fixed::ZERO,
         town_portal: None,
         neutral_creep: None,
-        cast: None,
-        queue: Vec::new(),
+        action: None,
         status_resist: dotaoss_proto::Fixed::ZERO,
         evasion: dotaoss_proto::Fixed::ZERO,
         seen_by: None,
         hit_health: None,
         vision_grant: None,
-        cast_rates: None,
         gathering: None,
         lit_for: None,
         forced: None,
-        channel: None,
         creep_tier: None,
-        action_phase: None,
-        attack_speed_fraction: 0,
-        ability_layout_epoch: 0,
-        active_item: None,
-        controllable_by: None,
         is_illusion: false,
-        model_team_override: None,
         neutral: None,
-        control_host: None,
+        host: None,
         template: None,
         summoned_by: None,
-        hidden_abilities: Vec::new(),
+        own: Some(dotaoss_proto::OwnUnitView {
+            vision_radius: dotaoss_proto::Fixed::from_int(1800),
+            true_sight_radius: dotaoss_proto::Fixed::ZERO,
+            ..dotaoss_proto::OwnUnitView::default()
+        }),
     }
 }
 
@@ -381,11 +349,14 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
     u_pl_illu.effects.push(dotaoss_proto::EffectView {
         effective_controls: 0,
         id: dotaoss_proto::EffectId::ILLUSION,
-        ticks_left: Some(dotaoss_proto::Ticks::new(300)),
+        key: 1,
+        time: Some(dotaoss_proto::CooldownView {
+            left: dotaoss_proto::Ticks::new(300),
+            total: dotaoss_proto::Ticks::new(300),
+        }),
         stacks: None,
         caster: Some(pl),
         inflictor: None,
-        ticks_total: Some(dotaoss_proto::Ticks::new(300)),
     });
     let mut u_axe_illu = test_unit(
         axe_illu,
@@ -396,11 +367,14 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
     u_axe_illu.effects.push(dotaoss_proto::EffectView {
         effective_controls: 0,
         id: dotaoss_proto::EffectId::ILLUSION,
-        ticks_left: Some(dotaoss_proto::Ticks::new(300)),
+        key: 2,
+        time: Some(dotaoss_proto::CooldownView {
+            left: dotaoss_proto::Ticks::new(300),
+            total: dotaoss_proto::Ticks::new(300),
+        }),
         stacks: None,
         caster: Some(axe),
         inflictor: None,
-        ticks_total: Some(dotaoss_proto::Ticks::new(300)),
     });
 
     let view = WorldView {
@@ -498,24 +472,30 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
                     unit: axe_illu,
                     killer: Some(pl),
                     denied: false,
-                    gold: 0,
-                    bounty: None,
                     assists: 0,
-                    awards: None,
                     credited_hero: None,
-                    bounty_gross: None,
+                    pose: None,
+                    audience: None,
                 },
                 // Real Axe killed by PL's summon -> killer must be Hero(0), not Other!
                 EventKind::Died {
                     unit: axe,
                     killer: Some(treant),
                     denied: false,
-                    gold: 0,
-                    bounty: Some(220),
                     assists: 0,
-                    awards: None,
                     credited_hero: None,
-                    bounty_gross: None,
+                    pose: None,
+                    audience: None,
+                },
+                EventKind::Paid {
+                    to: SlotId::of::<0>(),
+                    team: Team::Radiant,
+                    payment: Payment::Gold {
+                        amount: 220,
+                        gross: 220,
+                        why: GoldWhy::KillBounty,
+                    },
+                    from: Some(axe),
                 },
             ],
         },
@@ -568,17 +548,27 @@ fn died_event_prefers_credited_hero_and_conclude_reconciles_match_stats() {
         dotaoss_proto::FullRecord {
             tick: Tick::new(100),
             view,
-            events: vec![EventKind::Died {
-                unit: axe,
-                killer: Some(rad_tower),
-                denied: false,
-                gold: 0,
-                bounty: Some(300),
-                assists: 0,
-                awards: None,
-                credited_hero: Some(Box::new(pl)),
-                bounty_gross: None,
-            }],
+            events: vec![
+                EventKind::Died {
+                    unit: axe,
+                    killer: Some(rad_tower),
+                    denied: false,
+                    assists: 0,
+                    credited_hero: Some(Box::new(pl)),
+                    pose: None,
+                    audience: None,
+                },
+                EventKind::Paid {
+                    to: SlotId::of::<0>(),
+                    team: Team::Radiant,
+                    payment: Payment::Gold {
+                        amount: 300,
+                        gross: 300,
+                        why: GoldWhy::KillBounty,
+                    },
+                    from: Some(axe),
+                },
+            ],
         },
     ))));
 
@@ -635,7 +625,7 @@ fn died_event_prefers_credited_hero_and_conclude_reconciles_match_stats() {
 #[test]
 fn minute_sampling_pre_match_start_and_full_inventory_slots() {
     let mut rec = Recorder::new();
-    // Pre-MatchStart identity & name must be preserved instead of dropped.
+    // Pre-MatchStart identity must be preserved instead of dropped.
     rec.push(&ReplayRecord::Msg(ServerMsg::SeatIdentity(
         dotaoss_proto::SeatIdentity {
             slot: SlotId::of::<0>(),
@@ -644,11 +634,6 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
             version: Some("v1".to_owned()),
         },
     )));
-    rec.push(&ReplayRecord::SeatName {
-        slot: SlotId::of::<1>(),
-        name: "beta".to_owned(),
-        bot: false,
-    });
     // Non-default tick_rate (20 Hz => 1200 ticks/min) and pregame = 600 ticks.
     rec.start(&test_info(20, 600));
 
@@ -656,14 +641,12 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
     let courier = EntityId::new(20, 1);
     let mut u_pl = test_unit(pl, UnitKind::Hero, Team::Radiant, Some(SlotId::of::<0>()));
     u_pl.neutral = Some(dotaoss_proto::NeutralEquipmentView {
-        artifact: dotaoss_proto::ItemId(164),
+        artifact: Some(dotaoss_proto::ItemId(164)),
         enchantment: Some(dotaoss_proto::NeutralEnchantmentView {
             item: dotaoss_proto::ItemId(176),
             level: 1,
         }),
-        cooldown_left: dotaoss_proto::Ticks::ZERO,
-        mana_cost: Some(0),
-        active: false,
+        own: Some(dotaoss_proto::OwnNeutralView::default()),
     });
     u_pl.items[0] = Some(test_item(dotaoss_proto::ItemId::TANGO, SlotId::of::<0>()));
     u_pl.town_portal = Some(test_item(
@@ -684,19 +667,27 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
         SlotId::of::<0>(),
     ));
 
-    // Tick 10 (pregame < 600): must NOT take the 0-minute sample yet!
+    // Tick 10 (pregame < 600, clock.game = -590): must NOT take the 0-minute sample yet!
     let mut view = WorldView {
         tick: Tick::new(10),
+        clock: dotaoss_proto::MatchClock {
+            game: -590,
+            paused: false,
+            day: dotaoss_proto::Ticks::new(10),
+            light: None,
+        },
         players: vec![p0],
         units: vec![u_pl, u_cour],
         ..WorldView::default()
     };
     rec.view(&view);
 
-    // Tick 600 (horn => minute 0) and tick 1800 (600 + 1200 => minute 1 at 20 Hz).
+    // Tick 600 (horn => minute 0, clock.game = 0) and tick 1800 (clock.game = 1200 => minute 1 at 20 Hz).
     view.tick = Tick::new(600);
+    view.clock.game = 0;
     rec.view(&view);
     view.tick = Tick::new(1800);
+    view.clock.game = 1200;
     rec.view(&view);
 
     let bytes = rec.finish();
@@ -718,10 +709,6 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
     assert!(decoded.records.iter().any(|r| matches!(
         r,
         MetaRecord::SeatIdentity(id) if id.slot.0 == 0 && id.name == "alpha"
-    )));
-    assert!(decoded.records.iter().any(|r| matches!(
-        r,
-        MetaRecord::SeatName { slot: 1, name, bot: false } if name == "beta"
     )));
 
     let inv = decoded

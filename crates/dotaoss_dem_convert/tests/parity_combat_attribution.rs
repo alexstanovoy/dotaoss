@@ -197,7 +197,7 @@ fn a_living_units_network_leave_and_return_emit_no_death_or_spawn() {
     assert!(replay.snapshots[1].unit(id).is_none());
     assert!(replay.snapshots[2].unit(id).is_some());
     assert!(!events(&replay).any(|event| matches!(event,
-        EventKind::UnitSpawned { unit, .. } | EventKind::UnitDeathPose { unit, .. } if *unit == id
+        EventKind::UnitSpawned { unit, .. } | EventKind::Died { unit, pose: Some(_), .. } if *unit == id
     )));
 }
 

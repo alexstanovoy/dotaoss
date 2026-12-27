@@ -1,6 +1,7 @@
 use super::fixtures::match_info;
 use crate::{
-    ClockShift, GameSpan, NumberError, Period, Tick, TickRate, TickRateError, Ticks, WorldView,
+    Beat, GameSpan, MatchClock, NumberError, Period, Tick, TickRate, TickRateError, Ticks,
+    WorldView,
 };
 
 #[test]
@@ -84,21 +85,29 @@ fn match_instants_reject_regression_and_exhaustion() {
 }
 
 #[test]
-fn game_clock_shifts_do_not_change_the_match_instant() {
+fn game_clock_and_beats_keep_their_domains() {
     let mut view = WorldView {
         tick: Tick::new(10),
+        clock: MatchClock {
+            game: -30,
+            paused: false,
+            day: Ticks::new(100),
+            light: None,
+        },
         ..WorldView::default()
     };
     let pregame = Ticks::new(40);
-    assert_eq!(view.game_time(pregame).unwrap().since_horn(), -30);
-    view.clock = Some(ClockShift {
-        game: Ticks::new(30),
-        day: Ticks::new(100),
-    });
-    assert_eq!(view.game_time(pregame).unwrap().since_horn(), 0);
+    assert_eq!(view.game_time().since_horn(), -30);
+    assert_eq!(view.game_tick(pregame), Tick::new(10));
+    view.clock.game = 0;
+    assert_eq!(view.game_time().since_horn(), 0);
+    assert_eq!(view.game_tick(pregame), Tick::new(40));
     assert_eq!(view.tick, Tick::new(10));
-    view.tick = Tick::new(u32::MAX);
-    assert_eq!(view.game_time(pregame), Err(NumberError::Overflow));
+
+    let b = Beat::at(Tick::new(5));
+    assert_eq!(b.get(), 5_000);
+    assert_eq!(b.until(Tick::new(7)), 2_000);
+    assert_eq!(b.until(Tick::new(3)), 0);
 }
 
 #[test]
@@ -127,7 +136,8 @@ fn welcome_and_match_start_share_the_checked_rate_contract() {
 #[test]
 fn timed_cheats_reject_empty_and_overlong_durations_before_use() {
     use crate::{
-        BoundedModifierSpec, Cheat, CheatRestoreBp, MAX_MODIFIER_TICKS, ModifierTicks, Target,
+        BoundedModifierSpec, Cheat, CheatRestore, MAX_MODIFIER_TICKS, ModifierTicks,
+        NonZeroCheatRestoreBp, Target,
     };
     assert_eq!(ModifierTicks::new(0), None);
     assert_eq!(ModifierTicks::new(MAX_MODIFIER_TICKS + 1), None);
@@ -154,8 +164,7 @@ fn timed_cheats_reject_empty_and_overlong_durations_before_use() {
                 ticks: ticks_val,
             },
             Cheat::Restore {
-                health_bp: CheatRestoreBp::of::<1>(),
-                mana_bp: CheatRestoreBp::of::<0>(),
+                amounts: CheatRestore::Health(NonZeroCheatRestoreBp::of::<1>()),
                 ticks: ticks_val,
             },
         ] {

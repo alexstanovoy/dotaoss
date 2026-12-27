@@ -12,7 +12,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 fn arcane_blink_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_arcane_blink")]).build();
-    let reach = |s: &TestServer| s.view(lion).item("item_arcane_blink").range();
+    let reach = |s: &TestServer| s.view(lion).item("item_arcane_blink").range().unwrap();
     // Control: bare Arcane Blink reach is 1400 in both engines.
     assert_eq!(reach(&s), 1400);
     s.hero(lion).item("item_aether_lens");

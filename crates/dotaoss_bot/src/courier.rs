@@ -1,6 +1,6 @@
 use super::{Budget, NativeCourierCommand, Seat};
 use super::{COMMAND_RETRY_TICKS, is_blocked, supported};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{AbilityId, AbilitySlot, Fixed, Order, Target, UnitKind};
 
 pub fn run<B: Budget>(meter: &mut B, state: &mut Seat<'_>) -> Result<(), B::Error> {

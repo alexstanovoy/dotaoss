@@ -4,14 +4,14 @@
 use std::io::{Cursor, ErrorKind};
 
 use dotaoss_proto::{
-    REPLAY_PREAMBLE_MAGIC, ReplayRecord, ServerMsg, encode_frame_to_vec, encode_preamble,
+    ReplayHeader, ReplayRecord, ServerMsg, encode_frame_to_vec, encode_replay_header,
 };
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use super::{ReplayMeta, meta_of_replay};
 
 fn preamble() -> Vec<u8> {
-    encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec()
+    encode_replay_header(ReplayHeader::current(dotaoss_core::BUILD_ID)).to_vec()
 }
 
 /// Enough empty event frames to exceed a minimal 1 KiB zstd window, so a

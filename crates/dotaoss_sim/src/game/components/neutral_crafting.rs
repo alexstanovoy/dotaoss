@@ -18,6 +18,42 @@ pub struct NeutralSlot {
     pub tier: u8,
 }
 
+impl NeutralSlot {
+    /// Sentinel `ItemId` representing an omitted half when `Cheat::EquipNeutral` equips only an
+    /// artifact or only an enchantment. Never a valid catalog item (`item_def` returns `None`).
+    pub const EMPTY_ITEM: dotaoss_proto::ItemId = dotaoss_proto::ItemId(u16::MAX);
+
+    #[inline]
+    pub fn artifact_id(&self) -> Option<dotaoss_proto::ItemId> {
+        if self.artifact.id == Self::EMPTY_ITEM {
+            None
+        } else {
+            Some(self.artifact.id)
+        }
+    }
+
+    #[inline]
+    pub fn enchantment_view(&self) -> Option<dotaoss_proto::NeutralEnchantmentView> {
+        if self.enchantment.id == Self::EMPTY_ITEM {
+            None
+        } else {
+            Some(dotaoss_proto::NeutralEnchantmentView {
+                item: self.enchantment.id,
+                level: self.enchantment.level,
+            })
+        }
+    }
+}
+
+/// Completed craft snapshot for one tier, retained for multi-tier [`NeutralOfferView`] projection
+/// (projection-only, excluded from `StateHash`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CraftedTierRecord {
+    pub offer: NeutralOffer,
+    pub selected_artifact: dotaoss_proto::ItemId,
+    pub selected_enchantment: dotaoss_proto::NeutralEnchantmentView,
+}
+
 /// One seat's Madstone balance, tier progression, and current offer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NeutralCraftingSeat {
@@ -31,6 +67,8 @@ pub struct NeutralCraftingSeat {
     /// The tick of the seat's last craft. Any other craft order applied on that tick was sent
     /// before its sender could see the offer that craft put up, so it is refused.
     pub crafted_at: Option<u32>,
+    /// Previously crafted tier offers and choices (`index = tier - 1`, projection-only).
+    pub tier_history: [Option<CraftedTierRecord>; dotaoss_proto::limits::MAX_NEUTRAL_TIERS],
 }
 
 impl StateHash for NeutralCraftingSeat {
@@ -99,6 +137,7 @@ impl crate::engine::Specimen for NeutralCraftingWorld {
                 recrafts: 2,
                 offer: Some(offer),
                 crafted_at: Some(u32::MAX),
+                tier_history: [None; dotaoss_proto::limits::MAX_NEUTRAL_TIERS],
             }],
         }
     }

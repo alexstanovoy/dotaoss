@@ -278,7 +278,7 @@ fn primal_spring_early_point_order_and_transfiguration_ult_slot() {
         .until_effect(mk, Ef::TREE_DANCE_PERCH);
     s.hero(mk).cast_on(Ab::PRIMAL_SPRING, target);
     s.wait_until(0.6.s(), "Primal Spring channeling", |s| {
-        s.view(mk).channel().is_some()
+        s.view(mk).is_channeling()
     });
     s.advance(0.25.s());
     let early_slot = s.view(mk).ability_slot(Ab::PRIMAL_SPRING_EARLY);
@@ -287,7 +287,7 @@ fn primal_spring_early_point_order_and_transfiguration_ult_slot() {
         target: Target::Pos(tree),
     });
     s.wait_until(0.2.s(), "early release ends channel", |s| {
-        s.view(mk).channel().is_none()
+        !s.view(mk).is_channeling()
     });
     s.wait_until(1.5.s(), "MK lands at original target", |s| {
         s.view(mk).forced.is_none() && s.view(mk).pos.within(target, Fixed::from_int(40))

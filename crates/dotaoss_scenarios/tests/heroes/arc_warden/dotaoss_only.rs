@@ -80,9 +80,7 @@ fn tempest_double_shows_tempest_double_at_level_zero_on_its_bar() {
     s.advance(100.ms());
     let td_view = s.unit_view(td);
     let shown: Vec<(Ab, Option<u8>)> = td_view
-        .abilities
-        .iter()
-        .filter(|a| a.visible())
+        .visible_abilities()
         .map(|a| (a.id, a.level))
         .collect();
     assert_eq!(

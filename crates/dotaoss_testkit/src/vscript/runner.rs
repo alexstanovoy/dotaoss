@@ -1725,7 +1725,7 @@ fn run_dotaoss_wait_until(
                         });
                         let committed = cast_ev
                             || u.ability_cooldown_remaining(ab).as_secs_f64() > base_cd + 0.05;
-                        committed && (!*wait_channel || u.channel().is_none())
+                        committed && (!*wait_channel || !u.is_channeling())
                     }
                     _ => true,
                 }

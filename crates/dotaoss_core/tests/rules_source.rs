@@ -526,7 +526,7 @@ fn source_discovery_ignores_tests_and_unrelated_client_files() {
     for path in [
         "crates/dotaoss_server/src/tests.rs",
         "crates/dotaoss_world/src/game/tests/new.rs",
-        "crates/dotaoss_client/src/lib.rs",
+        "crates/dotaoss_client_sdk/src/lib.rs",
     ] {
         sources.write(path, "not even Rust");
     }

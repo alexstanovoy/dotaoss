@@ -8,7 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use dotaoss_bot_sdk::{BotSession, PlayError, play_seat as play};
-use dotaoss_client::{ClientSession, IssuedOrder, Link, Observer, Transport};
+use dotaoss_client_sdk::{ClientSession, IssuedOrder, Link, Observer, Transport};
 use dotaoss_proto::{Cheat, HeroId, MapId, Order, UnitKind, Vec2};
 use dotaoss_server::game_loop::{ServerOpts, run};
 use dotaoss_server::spectators::Spectators;

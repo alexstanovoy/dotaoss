@@ -1,10 +1,8 @@
 //! Hero Demo panel actions, distinct from console cheats with different semantics.
 
-use crate::game::{
-    Entity, Event, EventVisibility, Place, Rune, Transform, UnitOrder, Visibility, World,
-};
+use crate::game::{Entity, Place, Rune, Transform, UnitOrder, Visibility, World};
 use dotaoss_core::{NeutralKind, UnitDef};
-use dotaoss_proto::{Angle, DemoUnit, EventKind, HeroId, RuneKind, Team, UnitKind, Vec2};
+use dotaoss_proto::{Angle, DemoUnit, HeroId, RuneKind, Team, UnitKind, Vec2};
 
 pub fn demo_unit_def(unit: DemoUnit) -> Option<&'static UnitDef> {
     dotaoss_core::demo_unit_def(unit)
@@ -313,12 +311,6 @@ impl World {
                 away: true,
             },
         );
-        self.events.push(Event::Fact {
-            kind: EventKind::RuneSpawned { kind, at },
-            visible_to: EventVisibility::Nobody,
-            gold_hidden_from: None,
-            source_told_to: EventVisibility::Everyone,
-        });
         self.settle();
     }
 }

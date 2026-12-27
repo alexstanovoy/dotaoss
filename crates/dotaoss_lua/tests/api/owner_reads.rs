@@ -34,10 +34,10 @@ fn has_scepter_reads_the_scepter_in_effect_for_its_own_seat() {
     );
     support::advance(&mut sessions[0], |view| {
         let own = view
-            .players
+            .units
             .iter_mut()
-            .find(|player| player.slot == SlotId::of::<0>());
-        own.expect("own seat").set_scepter_active(Some(true));
+            .find(|unit| unit.owner == Some(SlotId::of::<0>()) && unit.hero.is_some());
+        own.expect("own hero").upgrades.scepter = true;
     });
     run(
         &sessions[0],

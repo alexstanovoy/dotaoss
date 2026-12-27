@@ -20,6 +20,6 @@ fn keen_eyed_cast_range_bonus_appears_in_told_reach() {
     .passive()
     .build();
     // Control: bare Blink Dagger reports 1200.
-    assert_eq!(s.view(bare).item("item_blink").range(), 1200);
-    assert_eq!(s.view(keen).item("item_blink").range(), 1300);
+    assert_eq!(s.view(bare).item("item_blink").range().unwrap(), 1200);
+    assert_eq!(s.view(keen).item("item_blink").range().unwrap(), 1300);
 }

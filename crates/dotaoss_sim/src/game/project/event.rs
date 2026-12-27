@@ -1,15 +1,86 @@
 //! World-level side facts, clock shift, forest, rune, and switch projection.
 
-use dotaoss_proto::{SideFacts, Team, Tick, WorldView};
+use dotaoss_proto::{
+    MatchClock, PlantedTreeView, PortalView, SideFacts, SightView, Team, Tick, Ticks, WorldView,
+};
 
 use super::{ProjectScratch, wire_id};
 use crate::game::{Entity, World};
 
 impl World {
-    /// The world through one side's fog of war.
-    /// How far cheats moved the clocks, absent while they never did.
-    pub fn clock_shift(&self) -> Option<dotaoss_proto::ClockShift> {
-        (self.clock_shift != dotaoss_proto::ClockShift::default()).then_some(self.clock_shift)
+    /// Authoritative match clock: signed ticks relative to the horn, pause state, day/night clock,
+    /// and any temporary lighting override.
+    pub fn project_match_clock(&self) -> MatchClock {
+        let horn = self.schedule().horn;
+        let game = (i64::from(self.clock()) - i64::from(horn))
+            .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        let day = self.clock().saturating_add(self.clock_shift.day.count());
+        MatchClock {
+            game,
+            paused: self.pause.is_some(),
+            day: Ticks::new(day),
+            light: self.time_of_day_override(),
+        }
+    }
+
+    /// Authoritative team kill scores `[Radiant, Dire]`.
+    pub fn project_scores(&self) -> [u16; 2] {
+        let mut scores = [0u16; 2];
+        for seat in &self.seats {
+            match seat.team {
+                Team::Radiant => scores[0] = scores[0].saturating_add(seat.kills),
+                Team::Dire => scores[1] = scores[1].saturating_add(seat.kills),
+                Team::Neutral | Team::Demo => {}
+            }
+        }
+        scores
+    }
+
+    /// Active paired hero portals (Fiend's Gate) disclosed to `viewer`.
+    pub fn project_portals(&self, viewer: Option<Team>, portals: &mut Vec<PortalView>) {
+        portals.clear();
+        for pair in &self.underlord.portals {
+            let endpoints = pair
+                .endpoints
+                .map(|end| self.carried(viewer, end).then(|| wire_id(end)));
+            let portal = PortalView {
+                team: pair.team,
+                entry: pair.entry,
+                exit: pair.exit,
+                endpoints,
+                remaining: Ticks::new(pair.remaining_ticks),
+            };
+            if dotaoss_core::visibility::portal_visible_to(
+                viewer,
+                &portal,
+                |at| viewer.is_none_or(|team| self.can_see_point(team, at)),
+                |id| self.of_wire(id).is_some_and(|e| self.carried(viewer, e)),
+            ) {
+                portals.push(portal);
+            }
+        }
+        portals.truncate(dotaoss_proto::limits::MAX_PORTALS);
+    }
+
+    /// Active temporary fog-of-war viewers (`AddFOWViewer`) disclosed to `viewer`.
+    pub fn project_sights(&self, viewer: Option<Team>, sights: &mut Vec<SightView>) {
+        sights.clear();
+        for fow in &self.fow_viewers {
+            if fow.until <= self.tick {
+                continue;
+            }
+            if viewer.is_none_or(|team| fow.side == team) {
+                sights.push(SightView {
+                    team: fow.side,
+                    at: fow.at,
+                    radius: fow.radius,
+                    until: Tick::new(fow.until),
+                    flying: fow.flying,
+                    true_sight: fow.true_sight_radius,
+                });
+            }
+        }
+        sights.truncate(dotaoss_proto::limits::MAX_SIGHTS);
     }
 
     /// What the snapshot of everything `full` cannot tell a side's replay: the hero each illusion
@@ -55,23 +126,27 @@ impl World {
     }
 
     /// The forest as the viewer last saw it, or as it stands: which of the
-    /// map's trees are down, and where the planted ones stand.
+    /// map's trees are down, and the planted trees with viewer-local stable identities.
     pub fn project_forest(
         &self,
         viewer: Option<Team>,
         down: &mut Vec<u32>,
-        planted: &mut Vec<dotaoss_proto::Vec2>,
+        planted: &mut Vec<PlantedTreeView>,
     ) {
         down.clear();
         planted.clear();
         if let Some(team) = viewer {
             if let Some(known) = self.trees.known(team) {
                 down.extend_from_slice(&known.down);
-                planted.extend_from_slice(&known.planted);
+                planted.extend(known.planted_states.iter().map(|tree| tree.view));
             }
         } else {
             down.extend(self.trees.felled());
-            planted.extend(self.trees.planted().iter().map(|tree| tree.at));
+            planted.extend(self.trees.planted().iter().map(|tree| PlantedTreeView {
+                id: tree.id,
+                pos: tree.at,
+                kind: tree.kind,
+            }));
         }
     }
 
@@ -107,33 +182,14 @@ impl World {
         })
     }
 
-    pub fn project_planted_tree_states(
-        &self,
-        viewer: Option<Team>,
-        planted_tree_states: &mut Vec<dotaoss_proto::PlantedTreeView>,
-    ) {
-        planted_tree_states.clear();
-        if let Some(team) = viewer {
-            if let Some(known) = self.trees.known(team) {
-                planted_tree_states.extend(known.planted_states.iter().map(|tree| tree.view));
-            }
-        } else {
-            planted_tree_states.extend(self.trees.planted().iter().map(|tree| {
-                dotaoss_proto::PlantedTreeView {
-                    id: tree.id,
-                    pos: tree.at,
-                    kind: tree.kind,
-                }
-            }));
-        }
-    }
-
     pub fn project_cheats(&self) -> Option<dotaoss_proto::CheatSwitches> {
         self.cheats.then_some(dotaoss_proto::CheatSwitches {
             all_vision: self.all_vision,
             creeps: !self.creeps_halted,
             free_spells: self.wtf,
             towers: !self.demo_settings.towers_disabled,
+            regen: !self.demo_settings.regen_disabled,
+            xp: !self.demo_settings.xp_disabled,
         })
     }
 }

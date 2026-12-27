@@ -8,7 +8,9 @@ use dotaoss_core::admission::{
     item_in_with_neutral, mana_affordability, mana_for_costs, neutral_as_item,
 };
 use dotaoss_core::rules::MAX_QUEUED_ORDERS;
-use dotaoss_proto::{AbilityId, ItemId, ItemSlot, ItemView, Order, UnitView};
+use dotaoss_proto::{
+    AbilityId, ActionPhase, Inflictor, ItemId, ItemSlot, ItemView, Order, UnitView,
+};
 
 use crate::pseudo_queue::OwedOrders;
 
@@ -85,7 +87,10 @@ impl Reservations {
     }
 
     pub fn of_with_neutral(unit: &UnitView, owed: &OwedOrders, neutral: Option<&ItemView>) -> Self {
-        let casting = unit.cast().is_some();
+        let cast = unit
+            .action
+            .filter(|action| action.phase == ActionPhase::CastPoint);
+        let casting = cast.is_some();
         let mut ahead = [None; MAX_QUEUED_ORDERS + 1];
         let init_mana = i64::from(unit.mana.max(0));
         let mut sim_mana = init_mana;
@@ -93,10 +98,10 @@ impl Reservations {
         let mut seen_emptied = 0_u32;
         let mut ahead_spent_mana = 0_i64;
         let mut emptied = None;
-        if let Some(cast) = unit.cast() {
-            let in_hand = match cast.ability {
-                Some(ability) => Some(Spent::Ability(ability)),
-                None => owed.item_in_hand().map(Spent::Item),
+        if let Some(cast) = cast {
+            let in_hand = match cast.inflictor {
+                Some(Inflictor::Ability(ability)) => Some(Spent::Ability(ability)),
+                _ => owed.item_in_hand().map(Spent::Item),
             };
             ahead[0] = in_hand;
             if let Some(spent) = in_hand {
@@ -362,27 +367,21 @@ fn affords_reserved(mana: i32, reserved: i64, cost: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::AheadWait;
-    use dotaoss_proto::{ItemId, ItemSlot, ItemView, SlotId, Ticks};
+    use dotaoss_proto::{ItemId, ItemSlot, ItemView, SlotId};
 
     fn a_stack(id: ItemId) -> ItemView {
         ItemView {
             id,
+            level: 1,
             charges: Some(1),
-            cooldown_left: Ticks::ZERO,
-            mute_left: Ticks::ZERO,
             mode: None,
-            mana_cost: 0,
-            range: 0,
             aim: None,
             owner: SlotId::of::<0>(),
-            selling: Some(false),
             dispenser: None,
-            locked: Some(false),
-            disassembly: None,
             rune: None,
             expires_in: None,
-            level: 1,
-            sell_price: None,
+            on: None,
+            own: Some(dotaoss_proto::OwnItemView::default()),
         }
     }
 
@@ -443,7 +442,7 @@ mod tests {
         use super::{Reservations, order_mana_is_affordable};
         use crate::pseudo_queue::PseudoQueue;
         use crate::pseudo_queue::tests::dummy_body;
-        use dotaoss_client::{ControlledUnit, IssuedOrder};
+        use dotaoss_client_sdk::{ControlledUnit, IssuedOrder};
         use dotaoss_proto::{Aim, Order, Target, Vec2};
 
         let mut tp = a_stack(ItemId::TOWN_PORTAL_SCROLL);
@@ -455,10 +454,12 @@ mod tests {
 
         let mut body = dummy_body(75, true);
         body.max_mana = 300;
-        body.set_cast(Some(dotaoss_proto::CastView {
-            ability: None,
-            goes_off_in: Ticks::new(3),
-        }));
+        body.action = Some(dotaoss_proto::UnitActionView {
+            began: dotaoss_proto::Tick::new(0),
+            phase: dotaoss_proto::ActionPhase::CastPoint,
+            phase_zero: dotaoss_proto::Beat::ZERO,
+            inflictor: None,
+        });
         body.items[0] = Some(branch);
         body.town_portal = Some(tp);
 
@@ -501,7 +502,7 @@ mod tests {
         use super::{Reservations, order_mana_is_affordable};
         use crate::pseudo_queue::PseudoQueue;
         use crate::pseudo_queue::tests::dummy_body;
-        use dotaoss_client::{ControlledUnit, IssuedOrder};
+        use dotaoss_client_sdk::{ControlledUnit, IssuedOrder};
         use dotaoss_proto::{Aim, Order, Target, Vec2};
 
         let mut tp = a_stack(ItemId::TOWN_PORTAL_SCROLL);
@@ -515,10 +516,12 @@ mod tests {
 
         let mut body = dummy_body(80, true);
         body.max_mana = 300;
-        body.set_cast(Some(dotaoss_proto::CastView {
-            ability: None,
-            goes_off_in: Ticks::new(3),
-        }));
+        body.action = Some(dotaoss_proto::UnitActionView {
+            began: dotaoss_proto::Tick::new(0),
+            phase: dotaoss_proto::ActionPhase::CastPoint,
+            phase_zero: dotaoss_proto::Beat::ZERO,
+            inflictor: None,
+        });
         body.items[0] = Some(branch);
         body.items[1] = Some(branch);
         body.items[2] = Some(mango);
@@ -609,29 +612,32 @@ mod tests {
     fn reservations_keep_pending_mana_and_item_slots_until_a_halt() {
         use super::Reservations;
         use crate::pseudo_queue::PseudoQueue;
-        use dotaoss_client::{ControlledUnit, IssuedOrder};
-        use dotaoss_proto::{AbilityId, AbilityView, Aim, CastView, ItemSlot, Order, UnitKind};
+        use dotaoss_client_sdk::{ControlledUnit, IssuedOrder};
+        use dotaoss_proto::{
+            AbilityId, AbilityView, ActionPhase, Aim, Beat, Inflictor, ItemSlot, Order,
+            OwnAbilityView, Tick, UnitActionView, UnitKind,
+        };
         let mut unit = crate::session::tests::unit_row(1, UnitKind::Hero, 600);
         unit.abilities.push(AbilityView {
-            enabled: None,
-            visible: true,
             id: AbilityId::RAZE_NEAR,
             level: Some(1),
             max_level: 4,
-            cooldown_left: Ticks::ZERO,
-            mana_cost: Some(100),
-            range: Some(200),
             aim: Aim::Own,
             passive: false,
             on: false,
-            learnable: None,
-            charges: 0,
-            charge_restore_left: Ticks::ZERO,
+            own: Some(OwnAbilityView {
+                mana_cost: 100,
+                range: Some(200),
+                enabled: true,
+                ..Default::default()
+            }),
         });
-        unit.set_cast(Some(CastView {
-            ability: Some(AbilityId::RAZE_NEAR),
-            goes_off_in: Ticks::new(10),
-        }));
+        unit.action = Some(UnitActionView {
+            began: Tick::new(0),
+            phase: ActionPhase::CastPoint,
+            phase_zero: Beat::ZERO,
+            inflictor: Some(Inflictor::Ability(AbilityId::RAZE_NEAR)),
+        });
         let mut ledger = PseudoQueue::default();
         ledger.observe(Some(&unit), None);
         ledger.give(
@@ -660,7 +666,7 @@ mod tests {
             2,
             &unit,
         );
-        unit.set_cast(None);
+        unit.action = None;
         ledger.observe(Some(&unit), None);
         let free = Reservations::of(&unit, ledger.owed(ControlledUnit::Hero));
         assert!(!free.names(2));

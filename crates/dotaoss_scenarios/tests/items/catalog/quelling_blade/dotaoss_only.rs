@@ -16,6 +16,7 @@ fn quelling_blade_reach_includes_an_aether_lens() {
             .try_item("item_quelling_blade")
             .unwrap()
             .range()
+            .unwrap()
     };
     assert_eq!(reach(&s), 350);
     s.hero(lion).item("item_aether_lens");

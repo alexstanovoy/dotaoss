@@ -144,6 +144,11 @@ fn is_future_record(payload: &[u8]) -> bool {
         return decode_varint_u32(rest)
             .is_some_and(|(origin_kind, _)| origin_kind > Origin::LAST_KIND);
     }
+    if record_kind == MetaRecord::DRAFT_STEP_KIND {
+        return decode_varint_u32(rest)
+            .and_then(|(_, after_at_ms)| decode_varint_u32(after_at_ms))
+            .is_some_and(|(step_kind, _)| step_kind > super::record::DraftStepKind::LAST_KIND);
+    }
     false
 }
 

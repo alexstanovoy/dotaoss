@@ -1,7 +1,7 @@
 use super::NativeTeam;
 use crate::{HookActivity, TeamTurn};
 use dotaoss_bot_sdk::{BotSession, Outcome};
-use dotaoss_client::{Seated, Transport};
+use dotaoss_client_sdk::{Seated, Transport};
 use dotaoss_proto::AbortReason;
 use std::io;
 

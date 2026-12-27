@@ -5,7 +5,7 @@
 //!   and Brewmaster Storm Brewling dispel test parked in this hero module.
 
 use dotaoss_core::rules;
-use dotaoss_proto::{DraftedKit, SlotId, Target, UnitActionPhase};
+use dotaoss_proto::{ActionPhase, DraftedKit, SlotId, Target};
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::arena_offset;
@@ -30,8 +30,8 @@ fn storm_can_attack_mid_zip() {
         "Storm swings mid-zip",
         |s| {
             matches!(
-                s.view(hero).action_phase().map(|p| p.phase),
-                Some(UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing)
+                s.view(hero).action.map(|p| p.phase),
+                Some(ActionPhase::AttackWindup | ActionPhase::AttackBackswing)
             )
         },
         |s| !s.view(hero).has_effect(Ef::BALL_LIGHTNING),

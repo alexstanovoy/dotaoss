@@ -1,8 +1,9 @@
 //! Disclosure rules shared by live views and replay projection.
 
 use dotaoss_proto::{
-    AbilityId, Angle, EffectId, EntityId, Fixed, GameSpan, GroundZoneView, HeroId, ItemId, Team,
-    Ticks, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, Angle, EffectId, EntityId, Fixed, GameSpan, GroundZoneView, HeroId, Inflictor,
+    ItemId, LaterFact, LaterFactAudience, PortalView, Team, Ticks, UnitKind, UnitUpgrades,
+    UnitView, Vec2, WorldView, ZoneShape,
 };
 
 use crate::{Behavior, item_def};
@@ -90,7 +91,7 @@ pub fn redact_jump(from: &mut Option<Vec2>, to: &mut Option<Vec2>, told: JumpVis
     }
 }
 
-/// Blanks unseen unit handles on an item proc and reports whether the event remains visible.
+/// Blanks unseen unit handles on a proc event and reports whether the event remains visible.
 pub fn redact_item_proc(
     carrier: &mut Option<dotaoss_proto::EntityId>,
     target: &mut Option<dotaoss_proto::EntityId>,
@@ -106,6 +107,51 @@ pub fn redact_item_proc(
     carrier.is_some() || target.is_some()
 }
 
+/// Shared [`LaterFact`] visibility filter used by both live projection and replay projection.
+pub fn project_later_facts(
+    viewer: Option<Team>,
+    src: &[LaterFact],
+    out: &mut Vec<LaterFact>,
+    mut sees_point: impl FnMut(Vec2) -> bool,
+    mut sees_unit: impl FnMut(EntityId) -> bool,
+) {
+    out.clear();
+    for fact in src {
+        let keep = match fact.audience() {
+            LaterFactAudience::Drop => false,
+            LaterFactAudience::Public => true,
+            LaterFactAudience::Team(team) => viewer.is_none_or(|v| v == team),
+            LaterFactAudience::Point(at) => viewer.is_none() || sees_point(at),
+            LaterFactAudience::Unit(id) => viewer.is_none() || sees_unit(id),
+        };
+        if keep {
+            out.push(fact.clone());
+        }
+    }
+}
+
+/// Shared [`PortalView`] visibility check used by both live projection and replay projection.
+///
+/// A portal pair is disclosed to `viewer` only when `viewer` is fogless, owns the portal, sees
+/// either endpoint's ground spot, or carries either portal endpoint entity.
+pub fn portal_visible_to(
+    viewer: Option<Team>,
+    portal: &PortalView,
+    mut sees_point: impl FnMut(Vec2) -> bool,
+    mut sees_endpoint: impl FnMut(EntityId) -> bool,
+) -> bool {
+    viewer.is_none_or(|team| {
+        portal.team == team
+            || sees_point(portal.entry)
+            || sees_point(portal.exit)
+            || portal
+                .endpoints
+                .into_iter()
+                .flatten()
+                .any(&mut sees_endpoint)
+    })
+}
+
 /// Opponents need sight of the landing point to learn where a channel goes.
 pub fn teleport_visible_to(
     viewer: Team,
@@ -116,34 +162,203 @@ pub fn teleport_visible_to(
 }
 
 /// Split Earth ground-zone views represent pending Shard echoes.
-pub fn ground_zone_is_public(ability: AbilityId) -> bool {
-    ability == AbilityId::SPLIT_EARTH
+pub fn ground_zone_is_public(inflictor: Inflictor) -> bool {
+    matches!(inflictor, Inflictor::Ability(AbilityId::SPLIT_EARTH))
+}
+
+/// Clips a wall segment `start..end` (half-width `half_width`) to its contiguous visible
+/// sub-segments under `sees_circle`. Every returned endpoint satisfies `sees_circle(p, half_width)`
+/// so fogged origins and ends never leak, and dense sampling avoids gaps along long walls.
+fn clip_wall_segments(
+    start: Vec2,
+    end: Vec2,
+    half_width: i32,
+    mut sees_circle: impl FnMut(Vec2, i32) -> bool,
+) -> Vec<(Vec2, Vec2)> {
+    let max_steps: usize = 64;
+    let step_world_units: i64 = 48;
+    let refine_scale: i64 = 32;
+
+    let dx = i64::from(end.x.raw) - i64::from(start.x.raw);
+    let dy = i64::from(end.y.raw) - i64::from(start.y.raw);
+    let span_units = (dx.abs().max(dy.abs()) >> Fixed::FRAC_BITS).max(1);
+    let steps = (span_units / step_world_units).clamp(1, max_steps as i64) as usize;
+    let den = (steps as i64) * refine_scale;
+    let point_at = |num: i64| -> Vec2 {
+        Vec2 {
+            x: Fixed {
+                raw: (i64::from(start.x.raw) + dx * num / den) as i32,
+            },
+            y: Fixed {
+                raw: (i64::from(start.y.raw) + dy * num / den) as i32,
+            },
+        }
+    };
+
+    let mut vis = [false; 65];
+    for (i, slot) in vis.iter_mut().take(steps + 1).enumerate() {
+        *slot = sees_circle(point_at((i as i64) * refine_scale), half_width);
+    }
+
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i <= steps {
+        if !vis[i] {
+            i += 1;
+            continue;
+        }
+        let first = i;
+        while i < steps && vis[i + 1] {
+            i += 1;
+        }
+        let last = i;
+        i += 1;
+
+        let start_param = if first == 0 {
+            0
+        } else {
+            let mut lo = ((first - 1) as i64) * refine_scale;
+            let mut hi = (first as i64) * refine_scale;
+            while lo + 1 < hi {
+                let mid = (lo + hi) / 2;
+                if sees_circle(point_at(mid), half_width) {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            hi
+        };
+
+        let end_param = if last == steps {
+            den
+        } else {
+            let mut lo = (last as i64) * refine_scale;
+            let mut hi = ((last + 1) as i64) * refine_scale;
+            while lo + 1 < hi {
+                let mid = (lo + hi) / 2;
+                if sees_circle(point_at(mid), half_width) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            lo
+        };
+
+        out.push((point_at(start_param), point_at(end_param)));
+    }
+    out
+}
+
+/// Projects one ground zone for `viewer`, clipping enemy [`ZoneShape::Wall`] zones to their
+/// contiguous visible sub-segment(s) and zeroing enemy timers, pushing all disclosed rows into
+/// `out`.
+pub fn project_ground_zones_into(
+    mut zone: GroundZoneView,
+    viewer: Team,
+    mut sees_circle: impl FnMut(Vec2, i32) -> bool,
+    sees_host: impl FnOnce(EntityId) -> bool,
+    out: &mut Vec<GroundZoneView>,
+) {
+    if let Some(host) = zone.host
+        && !sees_host(host)
+    {
+        zone.host = None;
+    }
+    if zone.team == viewer {
+        out.push(zone);
+        return;
+    }
+    if ground_zone_is_public(zone.inflictor) {
+        zone.remaining = Ticks::ZERO;
+        zone.formation = Ticks::ZERO;
+        out.push(zone);
+        return;
+    }
+    match zone.shape {
+        ZoneShape::Circle { radius } => {
+            if !sees_circle(zone.at, radius) {
+                return;
+            }
+            zone.remaining = Ticks::ZERO;
+            zone.formation = Ticks::ZERO;
+            out.push(zone);
+        }
+        ZoneShape::Ring { outer, .. } => {
+            if !sees_circle(zone.at, outer) {
+                return;
+            }
+            zone.remaining = Ticks::ZERO;
+            zone.formation = Ticks::ZERO;
+            out.push(zone);
+        }
+        ZoneShape::Wall { end, half_width } => {
+            let segments = clip_wall_segments(zone.at, end, half_width, sees_circle);
+            if segments.is_empty() {
+                return;
+            }
+            let base_id = zone.id;
+            for (seg_idx, (seg_start, seg_end)) in segments.into_iter().enumerate() {
+                let mut part = zone;
+                if seg_idx > 0 {
+                    part.id = ((seg_idx as u32) << 28) | (base_id & 0x0FFF_FFFF);
+                }
+                part.at = seg_start;
+                part.shape = ZoneShape::Wall {
+                    end: seg_end,
+                    half_width,
+                };
+                part.remaining = Ticks::ZERO;
+                part.formation = Ticks::ZERO;
+                out.push(part);
+            }
+        }
+    }
 }
 
 /// Public markers and zones in sight are visible to opponents with their timers removed.
+/// For an opposing [`ZoneShape::Wall`], clips `zone.at` and `end` to the first visible sub-segment.
 pub fn project_ground_zone(
     zone: &mut GroundZoneView,
     viewer: Team,
-    sees_circle: impl FnOnce(Vec2, i32) -> bool,
+    sees_circle: impl FnMut(Vec2, i32) -> bool,
+    sees_host: impl FnOnce(EntityId) -> bool,
 ) -> bool {
-    if zone.team == viewer {
-        return true;
+    let mut out = Vec::with_capacity(1);
+    project_ground_zones_into(*zone, viewer, sees_circle, sees_host, &mut out);
+    if let Some(first) = out.into_iter().next() {
+        *zone = first;
+        true
+    } else {
+        false
     }
-    if !ground_zone_is_public(zone.ability) && !sees_circle(zone.center, zone.radius) {
-        return false;
-    }
-    zone.remaining_ticks = Ticks::ZERO;
-    zone.formation_ticks = Ticks::ZERO;
-    true
 }
 
-/// Deterministically orders, caps, and viewer-locally numbers `ground_zones` across live views,
-/// replay projection, and `.dem` conversion without consulting hidden enemy timers or pool order.
+fn inflictor_sort_key(inflictor: Inflictor) -> (u8, u16) {
+    match inflictor {
+        Inflictor::Ability(id) => (0, id.0),
+        Inflictor::Item(id) => (1, id.0),
+        Inflictor::MapRule(id) => (2, id as u16),
+    }
+}
+
+fn shape_sort_key(shape: ZoneShape) -> (u8, i32, i32, i32) {
+    match shape {
+        ZoneShape::Circle { radius } => (0, -radius, 0, 0),
+        ZoneShape::Ring { inner, outer } => (1, -outer, -inner, 0),
+        ZoneShape::Wall { end, half_width } => (2, end.x.raw, end.y.raw, -half_width),
+    }
+}
+
+/// Deterministically orders and caps `ground_zones` across live views, replay projection, and
+/// `.dem` conversion without consulting hidden enemy timers or pool order, preserving each zone's
+/// stable creation identity (`zone.id`) for viewer-local remapping.
 pub fn finalize_ground_zones(viewer: Option<Team>, zones: &mut Vec<GroundZoneView>) {
     use core::cmp::Reverse;
 
     zones.sort_unstable_by_key(|zone| {
-        let priority = if ground_zone_is_public(zone.ability) {
+        let priority = if ground_zone_is_public(zone.inflictor) {
             0u8
         } else if viewer.is_none() || viewer == Some(zone.team) {
             1u8
@@ -152,12 +367,12 @@ pub fn finalize_ground_zones(viewer: Option<Team>, zones: &mut Vec<GroundZoneVie
         };
         let disclosed_timing = viewer.is_none() || viewer == Some(zone.team);
         let remaining = if disclosed_timing {
-            zone.remaining_ticks
+            zone.remaining
         } else {
             Ticks::ZERO
         };
         let formation = if disclosed_timing {
-            zone.formation_ticks
+            zone.formation
         } else {
             Ticks::ZERO
         };
@@ -165,18 +380,15 @@ pub fn finalize_ground_zones(viewer: Option<Team>, zones: &mut Vec<GroundZoneVie
             priority,
             Reverse(remaining),
             Reverse(formation),
-            zone.ability.0,
+            inflictor_sort_key(zone.inflictor),
             zone.team as u8,
-            zone.center.x.raw,
-            zone.center.y.raw,
-            Reverse(zone.radius),
+            zone.at.x.raw,
+            zone.at.y.raw,
+            shape_sort_key(zone.shape),
+            zone.id,
         )
     });
     zones.truncate(dotaoss_proto::MAX_GROUND_ZONES_VIEW);
-    for (index, zone) in zones.iter_mut().enumerate() {
-        debug_assert!(zone.radius >= 0);
-        zone.id = index as u32;
-    }
 }
 
 /// Applies the publication permissions measured when a spatial event happened.
@@ -185,6 +397,7 @@ pub fn project_scene_event(event: &mut dotaoss_proto::EventKind, viewer: Team) -
     match event {
         EventKind::AbilityCast {
             point,
+            aim_end,
             target,
             facing,
             level,
@@ -192,19 +405,20 @@ pub fn project_scene_event(event: &mut dotaoss_proto::EventKind, viewer: Team) -
             ..
         } => {
             let seen = audience.take();
-            if !seen.is_some_and(|seen| seen.point.by(viewer)) {
+            if !seen.as_deref().is_some_and(|seen| seen.point.by(viewer)) {
                 *point = None;
+                *aim_end = None;
             }
-            if !seen.is_some_and(|seen| seen.target.by(viewer)) {
+            if !seen.as_deref().is_some_and(|seen| seen.target.by(viewer)) {
                 *target = None;
             }
-            if !seen.is_some_and(|seen| seen.source.by(viewer)) {
+            if !seen.as_deref().is_some_and(|seen| seen.source.by(viewer)) {
                 *facing = None;
             }
-            if !seen.is_some_and(|seen| seen.level.by(viewer)) {
+            if !seen.as_deref().is_some_and(|seen| seen.level.by(viewer)) {
                 *level = None;
             }
-            seen.is_none_or(|seen| seen.event.by(viewer))
+            seen.as_deref().is_none_or(|seen| seen.event.by(viewer))
         }
         EventKind::ProjectileLaunched {
             source,
@@ -249,7 +463,7 @@ pub fn project_scene_event(event: &mut dotaoss_proto::EventKind, viewer: Team) -
             }
             seen.event.by(viewer)
         }
-        EventKind::UnitRespawned { audience, .. } | EventKind::UnitDeathPose { audience, .. } => {
+        EventKind::UnitRespawned { audience, .. } => {
             audience.take().is_some_and(|seen| seen.event.by(viewer))
         }
         _ => false,
@@ -284,7 +498,6 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
     UnitView {
         activity: Default::default(),
         objective_ready: None,
-        deny: None,
         barriers: Vec::new(),
         id,
         kind: def.kind,
@@ -304,10 +517,7 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
         attack_range: Fixed::from_int(def.attack_range),
         attack_time: GameSpan::from_millis(def.attack_time),
         attack_point: GameSpan::from_millis(def.attack_point),
-        attack_speed: def.attack_speed,
-        attack_speed_fraction: 0,
-        ability_layout_epoch: 0,
-        active_item: None,
+        attack_speed: Fixed::from_int(def.attack_speed),
         armor: Fixed::from_int(def.armor),
         magic_resist: Fixed::from_ratio(def.magic_resist_pct, 100),
         status_resist: Fixed::ZERO,
@@ -315,9 +525,6 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
         hit_health: None,
         collision: Fixed::from_int(def.collision),
         bound: Fixed::from_int(def.bound),
-        vision_radius: None,
-        vision_grant: None,
-        true_sight_radius: None,
         statuses: Default::default(),
         attributes: def.attributes,
         primary: def.primary,
@@ -328,25 +535,22 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
         creep_tier: def.tier,
         neutral_creep: None,
         seen_by: None,
-        cast_rates: None,
+        vision_grant: None,
         gathering: None,
         forced: None,
-        channel: None,
-        action_phase: None,
-        cast: None,
+        action: None,
         town_portal: None,
         abilities: Vec::new(),
         items: Vec::new(),
         effects: Vec::new(),
-        queue: Vec::new(),
-        controllable_by: None,
         is_illusion: false,
-        model_team_override: None,
         neutral: None,
-        control_host: None,
+        host: None,
+        look: 0,
+        upgrades: UnitUpgrades::default(),
         template: crate::template_key(def, team).and_then(dotaoss_proto::UnitTemplateId::of_key),
         summoned_by: None,
-        hidden_abilities: Vec::new(),
+        own: None,
     }
 }
 

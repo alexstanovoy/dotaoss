@@ -59,18 +59,38 @@ fn pool_duel() -> (TestServer, [SeatHandle; 2]) {
     )
 }
 
+fn pool_tier_of(v: &dotaoss_proto::WorldView) -> LotusTier {
+    let rules = dotaoss_core::default_rules(map_of(DOTA_ID));
+    let sched = rules::Schedule {
+        horn: rules.pregame_ticks.count(),
+    };
+    let clock = v.game_tick(rules.pregame_ticks).index();
+    dotaoss_core::pool_tier(clock, sched)
+}
+
 fn cross_minute(s: &mut TestServer, minute: u32) -> Vec<LotusTier> {
-    let prev = s.spectator().recent_events().len();
+    let before: Vec<(dotaoss_proto::EntityId, u8)> = s
+        .full_view()
+        .as_view()
+        .pools
+        .iter()
+        .map(|p| (p.id, p.lotuses))
+        .collect();
     s.set_game_time(minute * 60 - 1);
     s.wait_for_game_clock((minute * 60) as i32, 3.s());
-    s.spectator()
-        .recent_events()
+    let view = s.full_view();
+    let raw = view.as_view();
+    let tier = pool_tier_of(raw);
+    raw.pools
         .iter()
-        .skip(prev)
-        .filter_map(|e| match e.kind {
-            EventKind::LotusGrown { tier, .. } => Some(tier),
-            _ => None,
+        .filter(|p| {
+            let prev = before
+                .iter()
+                .find(|&&(id, _)| id == p.id)
+                .map_or(0, |&(_, c)| c);
+            p.lotuses > prev
         })
+        .map(|_| tier)
         .collect()
 }
 
@@ -85,8 +105,10 @@ fn pool0_lotuses(s: &TestServer, seat: SeatHandle) -> u8 {
 }
 
 fn pool0_state(s: &TestServer, seat: SeatHandle) -> (LotusTier, u8) {
+    let view = s.view_of(seat);
+    let tier = pool_tier_of(view.as_view());
     let p = s.pool_near(seat, DOTA_LOTUS_POOLS[0]).unwrap();
-    (p.tier, p.lotuses)
+    (tier, p.lotuses)
 }
 
 fn wait_pool0(s: &mut TestServer, seat: SeatHandle, want: u8, limit: f64, msg: &str) {
@@ -125,7 +147,8 @@ fn two_pools_stand_at_the_dota_spots_empty_and_neutral() {
     let (s, [rad, _]) = pool_duel();
     for &spot in &DOTA_LOTUS_POOLS {
         let pool = s.pool_near(rad, spot).expect("pool view at spot");
-        assert_eq!((pool.tier, pool.lotuses), (LotusTier::Healing, 0));
+        let tier = pool_tier_of(s.view_of(rad).as_view());
+        assert_eq!((tier, pool.lotuses), (LotusTier::Healing, 0));
         let unit = s.view_of(rad).unit(pool.id).expect("pool unit");
         assert_eq!((unit.kind, unit.team), (UnitKind::LotusPool, Team::Neutral));
         assert!(unit.max_hp > 0);
@@ -165,15 +188,9 @@ fn a_pool_grows_a_lotus_every_three_minutes_from_3_00_up_to_six() {
         assert_eq!(cross_minute(&mut s, minute), vec![LotusTier::Healing; 2]);
         assert_eq!(pool0_state(&s, rad), (LotusTier::Healing, round as u8 + 1));
 
-        let prev = s.spectator().recent_events().len();
+        let prev_lotuses = pool0_lotuses(&s, rad);
         s.advance(1.s());
-        assert!(
-            !s.spectator()
-                .recent_events()
-                .iter()
-                .skip(prev)
-                .any(|e| matches!(e.kind, EventKind::LotusGrown { .. }))
-        );
+        assert_eq!(pool0_lotuses(&s, rad), prev_lotuses);
     }
 
     assert!(
@@ -190,10 +207,15 @@ fn both_sides_are_told_what_both_pools_hold_wherever_their_heroes_are() {
     for viewer in [rad, dire] {
         let view = s.view_of(viewer);
         let raw = view.as_view();
+        let rules = dotaoss_core::default_rules(map_of(DOTA_ID));
+        let sched = rules::Schedule {
+            horn: rules.pregame_ticks.count(),
+        };
+        let clock = raw.game_tick(rules.pregame_ticks).index();
         assert_eq!(raw.pools.len(), 2);
         assert!(raw.pools.iter().all(|p| p.lotuses == 1
-            && p.tier == LotusTier::Healing
-            && p.next_in.is_some_and(|t| !t.is_zero())
+            && dotaoss_core::pool_tier(clock, sched) == LotusTier::Healing
+            && dotaoss_core::pool_next_in(p.lotuses, clock, sched).is_some_and(|t| !t.is_zero())
             && raw.units.iter().any(|u| u.id == p.id)));
     }
 }
@@ -659,7 +681,16 @@ fn team_replay_counts_a_scheduled_lotus_growth_while_the_pool_stays_in_fog() {
             .find(|u| u.kind == UnitKind::LotusPool && u.pos == pool)
             .unwrap();
         let p = v.pools.iter().find(|p| p.id == u.id).unwrap();
-        (p.lotuses, p.tier, p.next_in)
+        let rules = dotaoss_core::default_rules(map_of(DOTA_ID));
+        let sched = rules::Schedule {
+            horn: rules.pregame_ticks.count(),
+        };
+        let clock = v.as_view().game_tick(rules.pregame_ticks).index();
+        (
+            p.lotuses,
+            dotaoss_core::pool_tier(clock, sched),
+            dotaoss_core::pool_next_in(p.lotuses, clock, sched),
+        )
     };
     assert_eq!(pool_facts(s.view_of(axe)).0, 0);
     s.hero(axe).at(ARENA_WEST);

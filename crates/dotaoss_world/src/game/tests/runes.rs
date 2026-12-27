@@ -101,7 +101,7 @@ fn a_watcher_leaving_vision_on_the_spawn_tick_gets_no_hidden_rune_event() {
     let from = last_seen.expect("an edge of the rune spot's vision");
     place(&mut world, viewer, from);
     assert!(world.can_see_point(Team::Radiant, at));
-    let events = advance_validated(
+    let _ = advance_validated(
         &mut world,
         None,
         Order::Move {
@@ -113,26 +113,16 @@ fn a_watcher_leaving_vision_on_the_spawn_tick_gets_no_hidden_rune_event() {
         "the real move order took a step"
     );
     assert!(
+        world.view_full().runes.iter().any(|rune| rune.pos == at),
+        "the rune really spawned on this tick"
+    );
+    assert!(
         !world
             .view(Team::Radiant)
             .runes
             .iter()
             .any(|rune| rune.pos == at),
         "the post-movement snapshot hides this spawn"
-    );
-    let spawned_here =
-        |event: &EventKind| matches!(event, EventKind::RuneSpawned { at: spot, .. } if *spot == at);
-    assert!(
-        crate::game::perspective::visible_events(&events, None)
-            .iter()
-            .any(spawned_here),
-        "the rune really spawned on this tick"
-    );
-    assert!(
-        !crate::game::perspective::visible_events(&events, Some(Team::Radiant))
-            .iter()
-            .any(spawned_here),
-        "the event must use the snapshot's post-movement sight"
     );
 }
 
@@ -280,7 +270,7 @@ fn true_sight_and_a_revealing_effect_cannot_disclose_disguise() {
                 .unwrap()
                 .effects
                 .iter()
-                .any(|effect| effect.id == EffectId::RUNE_DISGUISE && effect.ticks_left.is_some())
+                .any(|effect| effect.id == EffectId::RUNE_DISGUISE && effect.time.is_some())
         );
         assert!(
             !world.can_see(Team::Dire, taker),

@@ -464,7 +464,7 @@ fn bounded_random_ground_orders_never_cross_enemy_base_fields() {
 
 #[test]
 fn base_field_sight_is_grounded_700_for_its_side_day_and_night_in_server_and_client() {
-    use dotaoss_client::{MatchStatic, SightGround};
+    use dotaoss_client_sdk::{MatchStatic, SightGround};
     use dotaoss_core::{CellGrid, point_ahead};
     use dotaoss_proto::Angle;
     let cfg = config_on(MapId(0));

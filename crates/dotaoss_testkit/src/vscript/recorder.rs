@@ -299,10 +299,11 @@ impl ScenarioRecorder {
                     }
                 }
                 if let Some(n) = v.neutral
-                    && let Some(ak) = item_key(n.artifact)
+                    && let Some(artifact) = n.artifact
+                    && let Some(ak) = item_key(artifact)
                 {
                     h.neutral_item = Some(NeutralItemIr {
-                        tier: neutral_tier_of(n.artifact).unwrap_or(1),
+                        tier: neutral_tier_of(artifact).unwrap_or(1),
                         artifact_key: ak.to_string(),
                         enchantment_key: n
                             .enchantment
@@ -514,7 +515,7 @@ impl ScenarioRecorder {
             }
         };
         let op = match cheat {
-            Cheat::SetVitals { target, hp, mana } => {
+            Cheat::SetVitals { target, vitals } => {
                 let Some(t) = resolve_target_actor(target) else {
                     self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(
                         "SetVitals target".into(),
@@ -523,8 +524,8 @@ impl ScenarioRecorder {
                 };
                 CheatOpIr::SetVitals {
                     actor: t,
-                    hp: hp.map(dotaoss_proto::CheatHp::get),
-                    mana: mana.map(dotaoss_proto::CheatMana::get),
+                    hp: vitals.hp().map(dotaoss_proto::CheatHp::get),
+                    mana: vitals.mana().map(dotaoss_proto::CheatMana::get),
                 }
             }
             Cheat::SetPools { health, mana } => CheatOpIr::SetPools {
@@ -605,10 +606,10 @@ impl ScenarioRecorder {
                 }
             }
             Cheat::Refresh => CheatOpIr::RefreshAll,
-            Cheat::RefreshHero { spells, health } => CheatOpIr::ResetCooldowns {
+            Cheat::RefreshHero { what } => CheatOpIr::ResetCooldowns {
                 actor: actor_name.to_string(),
-                spells,
-                restore_vitals: health,
+                spells: what.spells(),
+                restore_vitals: what.health(),
             },
             Cheat::Control {
                 target,
@@ -760,6 +761,8 @@ impl ScenarioRecorder {
             | Cheat::DemoCreeps { .. }
             | Cheat::DemoRune { .. }
             | Cheat::DemoSpawnUnit { .. }
+            | Cheat::DemoRegen { .. }
+            | Cheat::DemoXp { .. }
             | Cheat::EquipNeutral { .. } => {
                 self.mark_unsupported(UnsupportedReason::DemoOnlyCheat(format!("{cheat:?}")));
                 return;
@@ -1514,7 +1517,7 @@ fn lower_order(
         let it = if slot == ItemSlot::TOWN_PORTAL {
             v.town_portal.as_ref()?
         } else if slot == ItemSlot::NEUTRAL {
-            return item_key(v.neutral?.artifact).map(str::to_string);
+            return item_key(v.neutral?.artifact?).map(str::to_string);
         } else {
             v.items.get(usize::from(slot.index()))?.as_ref()?
         };

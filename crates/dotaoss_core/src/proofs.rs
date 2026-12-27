@@ -11,14 +11,15 @@ use dotaoss_proto::{
     AbilityId, AbilityListIndex, AbilitySlot, AbilityView, ActivityView, Aim, Angle, ArtifactIndex,
     AttackTarget, Attributes, BoundedModifierSpec, Cheat, CheatDamage, CheatExperience,
     CheatGameTime, CheatGold, CheatHealthPct, CheatHitDamage, CheatHp, CheatMadstone, CheatMana,
-    CheatManaPct, CheatNeutralTier, CheatRestoreBp, ControlKind, CreepSide, CreepTier, DamageKind,
-    DemoUnit, EffectId, EffectView, EnchantmentIndex, EntityId, Fixed, GameSpan, HeroId,
-    HeroUpgrades, ItemId, ItemSlot, ItemView, LaneCreepKind, LootView, MAX_CHEAT_EXPERIENCE,
-    MAX_CHEAT_GAME_TIME_SECS, MAX_CHEAT_HIT_DAMAGE, MAX_CHEAT_MADSTONE, MAX_CHEAT_VITALS, MapPos,
-    MatchRules, ModifierSpec, ModifierTicks, NEUTRAL_SLOT, NavTarget, NeutralId, Order, PauseView,
-    PlayerView, PutTarget, QueueMode, RejectReason, RuneKind, RuneView, SeatOrder, SeenBy, SlotId,
-    StashSlot, StatusFlags, TakeTarget, TalentSlot, Target, Team, Ticks, UnitKind, UnitView,
-    UpgradeKind, Vec2, WorldView, modifier_ticks_bounded,
+    CheatManaPct, CheatNeutralTier, CheatRestore, CheatRestoreBp, CheatVitals, ControlKind,
+    CooldownView, CreepSide, CreepTier, DamageKind, DemoUnit, EffectId, EffectView,
+    EnchantmentIndex, EntityId, Fixed, GameSpan, HeroId, HeroUpgrades, ItemId, ItemSlot, ItemView,
+    LaneCreepKind, LootView, MAX_CHEAT_EXPERIENCE, MAX_CHEAT_GAME_TIME_SECS, MAX_CHEAT_HIT_DAMAGE,
+    MAX_CHEAT_MADSTONE, MAX_CHEAT_VITALS, MapPos, MatchRules, ModifierSpec, ModifierTicks,
+    NEUTRAL_SLOT, NavTarget, NeutralEnchantmentView, NeutralId, Order, OwnAbilityView, OwnItemView,
+    PauseView, PlayerView, PutTarget, QueueMode, RefreshWhat, RejectReason, RuneKind, RuneView,
+    SeatOrder, SeenBy, SlotId, StashSlot, StatusFlags, TakeTarget, TalentSlot, Target, Team, Ticks,
+    UnitKind, UnitUpgrades, UnitView, UpgradeKind, Vec2, WorldView, modifier_ticks_bounded,
 };
 
 use crate::admission::{Facts, UnknownReason, Verdict, admit, admit_cheat, admit_seat};
@@ -329,7 +330,7 @@ fn any_option_item_id() -> Option<ItemId> {
 /// Symbolic constructor covering all 55 [`Cheat`] variants over every value their fields admit.
 fn any_cheat() -> Cheat {
     let tag: u8 = kani::any();
-    kani::assume(tag < 55);
+    kani::assume(tag < 57);
     match tag {
         0 => Cheat::Gold {
             amount: assume_some(CheatGold::new(kani::any())),
@@ -406,8 +407,7 @@ fn any_cheat() -> Cheat {
             amount: assume_some(CheatExperience::new(kani::any())),
         },
         33 => Cheat::Restore {
-            health_bp: assume_some(CheatRestoreBp::new(kani::any())),
-            mana_bp: assume_some(CheatRestoreBp::new(kani::any())),
+            amounts: assume_some(CheatRestore::from_bps(kani::any(), kani::any())),
             ticks: any_modifier_ticks(),
         },
         34 => Cheat::Destroy {
@@ -426,8 +426,7 @@ fn any_cheat() -> Cheat {
             scepter: kani::any(),
         },
         39 => Cheat::RefreshHero {
-            spells: kani::any(),
-            health: kani::any(),
+            what: assume_some(RefreshWhat::from_flags(kani::any(), kani::any())),
         },
         40 => Cheat::DemoTowers { on: kani::any() },
         41 => Cheat::DemoSwapTeam,
@@ -444,8 +443,10 @@ fn any_cheat() -> Cheat {
         },
         47 => Cheat::SetVitals {
             target: any_target(),
-            hp: kani::any::<Option<i32>>().map(|hp| assume_some(CheatHp::new(hp))),
-            mana: kani::any::<Option<i32>>().map(|mana| assume_some(CheatMana::new(mana))),
+            vitals: assume_some(CheatVitals::from_options(
+                kani::any::<Option<i32>>().map(|hp| assume_some(CheatHp::new(hp))),
+                kani::any::<Option<i32>>().map(|mana| assume_some(CheatMana::new(mana))),
+            )),
         },
         48 => Cheat::SetFacing {
             target: any_target(),
@@ -457,9 +458,12 @@ fn any_cheat() -> Cheat {
             buffs: kani::any(),
         },
         50 => Cheat::EquipNeutral {
-            tier: assume_some(CheatNeutralTier::new(kani::any())),
-            artifact: ItemId(kani::any()),
-            enchantment: any_option_item_id(),
+            tier: kani::any::<Option<u8>>().map(|t| assume_some(CheatNeutralTier::new(t))),
+            artifact: any_option_item_id(),
+            enchantment: any_option_item_id().map(|item| NeutralEnchantmentView {
+                item,
+                level: kani::any(),
+            }),
             curio_boost: kani::any(),
         },
         51 => Cheat::Hit {
@@ -474,9 +478,11 @@ fn any_cheat() -> Cheat {
             at: any_vec2(),
         },
         53 => Cheat::PlantTree { at: any_vec2() },
-        _ => Cheat::ReliableGold {
+        54 => Cheat::ReliableGold {
             amount: assume_some(CheatGold::new(kani::any())),
         },
+        55 => Cheat::DemoRegen { on: kani::any() },
+        _ => Cheat::DemoXp { on: kani::any() },
     }
 }
 
@@ -565,8 +571,8 @@ fn cheat_bounds() {
                 Cheat::SpawnRune { .. } => {
                     assert!(has_rune_spots);
                 }
-                Cheat::RefreshHero { spells, health } => {
-                    assert!(spells || health);
+                Cheat::RefreshHero { what } => {
+                    assert!(what.spells() || what.health());
                 }
                 Cheat::Experience { amount } => {
                     assert!((1..=MAX_CHEAT_EXPERIENCE).contains(&amount.get()));
@@ -577,12 +583,10 @@ fn cheat_bounds() {
                 Cheat::SetGameTime { seconds } => {
                     assert!(seconds.get() <= MAX_CHEAT_GAME_TIME_SECS);
                 }
-                Cheat::Restore {
-                    health_bp, mana_bp, ..
-                } => {
-                    assert!(health_bp.get() <= 10_000);
-                    assert!(mana_bp.get() <= 10_000);
-                    assert!(health_bp.get() > 0 || mana_bp.get() > 0);
+                Cheat::Restore { amounts, .. } => {
+                    assert!(amounts.health_bp() <= 10_000);
+                    assert!(amounts.mana_bp() <= 10_000);
+                    assert!(amounts.health_bp() > 0 || amounts.mana_bp() > 0);
                 }
                 Cheat::SetPools { health, mana } => {
                     assert!((1..=100).contains(&health.get()));
@@ -594,12 +598,12 @@ fn cheat_bounds() {
                 Cheat::LearnAbility { slot } => {
                     assert!(slot.index() < 32);
                 }
-                Cheat::SetVitals { hp, mana, .. } => {
-                    assert!(hp.is_some() || mana.is_some());
-                    if let Some(hp) = hp {
+                Cheat::SetVitals { vitals, .. } => {
+                    assert!(vitals.hp().is_some() || vitals.mana().is_some());
+                    if let Some(hp) = vitals.hp() {
                         assert!((1..=MAX_CHEAT_VITALS).contains(&hp.get()));
                     }
-                    if let Some(mana) = mana {
+                    if let Some(mana) = vitals.mana() {
                         assert!((0..=MAX_CHEAT_VITALS).contains(&mana.get()));
                     }
                 }
@@ -609,11 +613,19 @@ fn cheat_bounds() {
                     enchantment,
                     ..
                 } => {
-                    let tier = tier.get();
-                    assert!(tier >= 1 && usize::from(tier) <= NEUTRAL_CRAFTING.tiers.len());
-                    assert!(neutral_artifact_tier(artifact).is_some_and(|t| t <= tier));
+                    assert!(artifact.is_some() || enchantment.is_some());
+                    if let Some(t) = tier {
+                        let tier = t.get();
+                        assert!(tier >= 1 && usize::from(tier) <= NEUTRAL_CRAFTING.tiers.len());
+                    }
+                    if let Some(art) = artifact {
+                        assert!(
+                            neutral_artifact_tier(art)
+                                .is_some_and(|at| { tier.is_none_or(|t| at <= t.get()) })
+                        );
+                    }
                     if let Some(ench) = enchantment {
-                        assert!(neutral_enchantment_level(tier, ench).is_some());
+                        assert!(ench.level >= 1);
                     }
                 }
                 Cheat::Hit { amount, .. } => {
@@ -1238,13 +1250,11 @@ fn quiet_unit() -> UnitView {
         attack_range: Fixed::ZERO,
         attack_time: GameSpan::from_millis(1700),
         attack_point: GameSpan::from_millis(500),
-        attack_speed: 100,
+        attack_speed: Fixed::from_int(crate::rules::BASE_ATTACK_SPEED),
         armor: Fixed::ZERO,
         magic_resist: Fixed::ZERO,
         collision: Fixed::ZERO,
         bound: Fixed::ZERO,
-        vision_radius: None,
-        true_sight_radius: None,
         statuses: StatusFlags::default(),
         attributes: Attributes::ZERO,
         primary: None,
@@ -1260,35 +1270,27 @@ fn quiet_unit() -> UnitView {
         mana_regen: Fixed::ZERO,
         town_portal: None,
         neutral_creep: None,
-        cast: None,
-        queue: Vec::new(),
         status_resist: Fixed::ZERO,
         evasion: Fixed::ZERO,
         seen_by: None,
         hit_health: None,
         vision_grant: None,
-        cast_rates: None,
         gathering: None,
         lit_for: None,
         forced: None,
-        channel: None,
         creep_tier: None,
-        action_phase: None,
-        attack_speed_fraction: 0,
-        ability_layout_epoch: 0,
-        active_item: None,
-        controllable_by: None,
         neutral: None,
         is_illusion: false,
-        model_team_override: None,
         barriers: Vec::new(),
         activity: ActivityView::default(),
         summoned_by: None,
-        control_host: None,
         template: None,
         objective_ready: None,
-        deny: None,
-        hidden_abilities: Vec::new(),
+        action: None,
+        host: None,
+        look: 0,
+        upgrades: UnitUpgrades::default(),
+        own: None,
     }
 }
 
@@ -1300,28 +1302,15 @@ fn quiet_player() -> PlayerView {
         hero: HeroId(0),
         unit: Some(HERO),
         level: 1,
-        xp: 0,
-        gold: None,
-        stash: None,
-        kit: None,
         kills: 0,
         deaths: 0,
         assists: 0,
         respawn_left: Ticks::ZERO,
-        creep_score: None,
         seen_at: None,
-        backpack: None,
         bought_back_at: None,
-        buyback: None,
-        upgrades: None,
-        scepter_active: None,
-        current_net_worth: None,
-        courier_bag: None,
-        courier_respawn_left: None,
-        reliable_gold: None,
         abandoned: false,
-        death_time: None,
-        neutral_offer: None,
+        connected: true,
+        own: None,
     }
 }
 
@@ -1400,12 +1389,16 @@ fn admission_refuses_foreign_and_fallen_units() {
         refuses_the_seat_in_a_pause();
         return;
     }
+    let controllable_by: Option<u16> = kani::any();
     let unit = UnitView {
         id: any_entity(),
         team: any_team(),
         hp: kani::any(),
         owner: kani::any::<bool>().then(any_owner),
-        controllable_by: kani::any(),
+        own: controllable_by.map(|cb| dotaoss_proto::OwnUnitView {
+            controllable_by: Some(cb),
+            ..Default::default()
+        }),
         ..quiet_unit()
     };
     let player = PlayerView {
@@ -1555,43 +1548,57 @@ fn ordinary(id: AbilityId) -> bool {
 }
 
 fn any_ability() -> AbilityView {
+    let cd = Ticks::new(kani::any());
     AbilityView {
         id: AbilityId(kani::any()),
         level: kani::any(),
         max_level: 4,
-        cooldown_left: Ticks::new(kani::any()),
-        mana_cost: Some(any_cost()),
-        range: None,
         aim: aim_of(ROW.load(Ordering::Relaxed)),
         passive: kani::any(),
         on: kani::any(),
-        learnable: None,
-        charges: 0,
-        charge_restore_left: Ticks::ZERO,
-        visible: true,
-        enabled: None,
+        own: Some(OwnAbilityView {
+            cooldown: (!cd.is_zero()).then_some(CooldownView {
+                left: cd,
+                total: cd,
+            }),
+            mana_cost: any_cost(),
+            range: None,
+            learnable: false,
+            enabled: true,
+            charges: 0,
+            charge_restore: None,
+        }),
     }
 }
 
 fn any_item() -> ItemView {
+    let cd = Ticks::new(kani::any());
     ItemView {
         id: ItemId(kani::any()),
+        level: 1,
         charges: kani::any(),
-        cooldown_left: Ticks::new(kani::any()),
-        mute_left: Ticks::new(kani::any()),
         mode: None,
-        mana_cost: any_cost(),
-        range: 0,
         aim: kani::any::<bool>().then_some(aim_of(ROW.load(Ordering::Relaxed))),
         owner: SEAT,
-        selling: None,
         dispenser: None,
-        locked: None,
-        disassembly: None,
         rune: None,
         expires_in: None,
-        level: 1,
-        sell_price: None,
+        on: None,
+        own: Some(OwnItemView {
+            cooldown: (!cd.is_zero()).then_some(CooldownView {
+                left: cd,
+                total: cd,
+            }),
+            mute_left: Ticks::new(kani::any()),
+            mana_cost: any_cost(),
+            range: Some(0),
+            recharge_left: Ticks::ZERO,
+            selling: false,
+            locked: false,
+            disassembly: None,
+            sell_price: None,
+            rune_left: None,
+        }),
     }
 }
 
@@ -2135,11 +2142,11 @@ fn admission_refuses_items_at_an_unseen_unit() {
 fn quiet_effect(id: EffectId) -> EffectView {
     EffectView {
         id,
-        ticks_left: None,
+        key: 0,
+        time: None,
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: None,
         effective_controls: 0,
     }
 }

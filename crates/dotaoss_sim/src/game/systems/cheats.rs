@@ -303,7 +303,8 @@ impl World {
                     self.settle();
                 }
             }
-            Cheat::RefreshHero { spells, health } => {
+            Cheat::RefreshHero { what } => {
+                let (spells, health) = (what.spells(), what.health());
                 if let Some(bear) = unit.filter(|&u| self.bear_druid(u).is_some()) {
                     self.refresh_hero(bear, spells, health);
                 } else if let Some(hero) = hero_seat.and_then(|seat| self.seats[seat].unit) {
@@ -320,13 +321,13 @@ impl World {
                     self.grant_xp(seat, amount.as_i32(), events);
                 }
             }
-            Cheat::Restore {
-                health_bp,
-                mana_bp,
-                ticks,
-            } => {
+            Cheat::Restore { amounts, ticks } => {
                 if let Some(unit) = unit {
-                    self.restore_over(unit, (health_bp.get(), mana_bp.get()), ticks.count());
+                    self.restore_over(
+                        unit,
+                        (amounts.health_bp(), amounts.mana_bp()),
+                        ticks.count(),
+                    );
                 }
             }
             Cheat::Madstone { amount } => {
@@ -349,11 +350,11 @@ impl World {
                 }
                 self.ensure_neutral_offers();
             }
-            Cheat::SetVitals { target, hp, mana } => {
+            Cheat::SetVitals { target, vitals } => {
                 if let Some(mark) = unit.and_then(|u| self.cheat_target(u, target).ok())
                     && let Some(stats) = self.stats.get(mark).copied()
                 {
-                    if let Some(hp) = hp.map(dotaoss_proto::CheatHp::get)
+                    if let Some(hp) = vitals.hp().map(dotaoss_proto::CheatHp::get)
                         && let Some(pool) = self.health.get_mut(mark)
                     {
                         let ceil = stats.max_hp.max(dotaoss_proto::Fixed::ONE);
@@ -363,7 +364,7 @@ impl World {
                             dotaoss_proto::Fixed::from_int(hp.max(1)).min(ceil)
                         };
                     }
-                    if let Some(mana) = mana.map(dotaoss_proto::CheatMana::get)
+                    if let Some(mana) = vitals.mana().map(dotaoss_proto::CheatMana::get)
                         && let Some(pool) = self.mana.get_mut(mark)
                     {
                         let ceil = stats.max_mana.max(dotaoss_proto::Fixed::ZERO);
@@ -412,7 +413,13 @@ impl World {
                 curio_boost,
             } => {
                 if let Some(seat) = hero_seat {
-                    self.cheat_equip_neutral(seat, tier.get(), artifact, enchantment, curio_boost);
+                    self.cheat_equip_neutral(
+                        seat,
+                        tier.map(dotaoss_proto::CheatNeutralTier::get),
+                        artifact,
+                        enchantment,
+                        curio_boost,
+                    );
                 }
             }
             Cheat::Hit {
@@ -450,6 +457,12 @@ impl World {
                 if let Some(seat) = hero_seat {
                     self.seats[seat].adjust_reliable_gold(amount.get());
                 }
+            }
+            Cheat::DemoRegen { on } => {
+                self.demo_settings.regen_disabled = !on;
+            }
+            Cheat::DemoXp { on } => {
+                self.demo_settings.xp_disabled = !on;
             }
         }
         Ok(())
@@ -706,13 +719,13 @@ impl World {
                     return Err(RejectReason::BadCheat);
                 }
             }
-            Cheat::SetVitals { target, hp, mana } => {
+            Cheat::SetVitals { target, vitals } => {
                 let mark = self.cheat_target(living(unit)?, *target)?;
                 living(Some(mark))?;
-                if hp.is_some() && self.health.get(mark).is_none() {
+                if vitals.hp().is_some() && self.health.get(mark).is_none() {
                     return Err(RejectReason::BadCheat);
                 }
-                if mana.is_some() && self.mana.get(mark).is_none() {
+                if vitals.mana().is_some() && self.mana.get(mark).is_none() {
                     return Err(RejectReason::BadCheat);
                 }
             }
@@ -791,7 +804,9 @@ impl World {
             | Cheat::KillCreeps { .. }
             | Cheat::StartGame
             | Cheat::AllVision { .. }
-            | Cheat::TimeOfDay { .. } => {}
+            | Cheat::TimeOfDay { .. }
+            | Cheat::DemoRegen { .. }
+            | Cheat::DemoXp { .. } => {}
         }
         Ok(())
     }

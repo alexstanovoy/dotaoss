@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::admission::Verdict;
 use dotaoss_core::{NeutralKind, Talent, item_by_key};
 use dotaoss_proto::{
@@ -107,7 +107,7 @@ fn without_handles_normalizes_entity_ids_but_catches_all_world_and_player_field_
     let fresh = EntityId::new(999, 7);
     for unit in &mut remapped.units {
         unit.id = fresh;
-        unit.set_control_host(unit.control_host().map(|_| fresh));
+        unit.host = unit.host.map(|_| fresh);
         for eff in &mut unit.effects {
             eff.caster = eff.caster.map(|_| fresh);
         }
@@ -121,12 +121,13 @@ fn without_handles_normalizes_entity_ids_but_catches_all_world_and_player_field_
     let mut with_zone = base.clone();
     with_zone.ground_zones.push(GroundZoneView {
         id: 0,
-        ability: AbilityId::SPLIT_EARTH,
+        inflictor: dotaoss_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH),
         team: Team::Radiant,
-        center: ARENA_WEST,
-        radius: 225,
-        remaining_ticks: dotaoss_proto::Ticks::new(30),
-        formation_ticks: dotaoss_proto::Ticks::ZERO,
+        at: ARENA_WEST,
+        shape: dotaoss_proto::ZoneShape::Circle { radius: 225 },
+        host: None,
+        remaining: dotaoss_proto::Ticks::new(30),
+        formation: dotaoss_proto::Ticks::ZERO,
     });
     assert_ne!(without_handles(&base), without_handles(&with_zone));
 
@@ -136,11 +137,17 @@ fn without_handles_normalizes_entity_ids_but_catches_all_world_and_player_field_
     assert_ne!(without_handles(&base), without_handles(&diff_gold));
 
     let mut with_tree = base.clone();
-    with_tree.planted_trees.push(ARENA_EAST);
+    with_tree
+        .planted_trees
+        .push(dotaoss_proto::PlantedTreeView {
+            id: 0,
+            pos: ARENA_EAST,
+            kind: dotaoss_proto::TreeKind::Ordinary,
+        });
     assert_ne!(without_handles(&base), without_handles(&with_tree));
 
     let mut with_host = base.clone();
-    with_host.units[0].set_control_host(Some(fresh));
+    with_host.units[0].host = Some(fresh);
     assert_ne!(without_handles(&base), without_handles(&with_host));
 
     let mut q1 = base.clone();
@@ -674,7 +681,10 @@ fn neutral_equip_and_dedicated_tp_and_neutral_slots_work_over_wire() {
     s.hero(lina).equip_neutral(tier, target, None, false);
     assert!(s.view(axe).has_item(target));
     assert!(s.view(lina).has_item(target));
-    assert_ne!(s.view(axe).neutral.expect("axe neutral").artifact, curio);
+    assert_ne!(
+        s.view(axe).neutral.expect("axe neutral").artifact,
+        Some(curio)
+    );
 
     let (s2, [axe2, _]) = neutral_duel(HeroId::AXE, HeroId::LINA, tier, target, None, true);
     assert!(s2.view(axe2).has_item(target));
@@ -902,7 +912,8 @@ fn v2_arena_dsl_fountain_duel_and_decoupled_match_start() {
     assert!(s.can_see(sven, axe));
 
     // match_start_msg() works without `.with_replay_parity()` and primes a watching session.
-    let mut watcher = dotaoss_client::Seat::watching(dotaoss_client::SessionOptions::default());
+    let mut watcher =
+        dotaoss_client_sdk::Seat::watching(dotaoss_client_sdk::SessionOptions::default());
     watcher
         .ingest(s.match_start_msg(), &mut ())
         .expect("match start ingests cleanly");

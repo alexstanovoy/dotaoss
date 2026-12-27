@@ -1,5 +1,5 @@
 //! Bot-oriented typed reads over observed snapshots, stash, paths, creeps, and incoming damage.
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{ItemView, Team, UnitView};
 
 /// Sum of item catalogue costs, independent of remaining charges.
@@ -112,7 +112,7 @@ pub fn observed_incoming_damage(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_client::test_fixtures::unit_row;
+    use dotaoss_client_sdk::test_fixtures::unit_row;
     use dotaoss_proto::{Fixed, UnitKind, Vec2};
 
     fn creep(idx: u32, team: Team, by: i32) -> UnitView {

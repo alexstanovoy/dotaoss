@@ -2,8 +2,10 @@
 
 use dotaoss_core::{ModifierKind, kind_def, phase_ticks_left, rules};
 use dotaoss_proto::{
-    AbilityId, AggroView, CastView, CreepTier, Fixed, GameSpan, StatusFlags, SwingView, Team,
-    Ticks, UnitKind, UnitView, WorkshopCastability,
+    AbilityId, ActionPhase as WireActionPhase, ActivityFlags, AggroView, Beat, CastRates,
+    CourierPhase, CourierView, CreepTier, Fixed, GameSpan, Inflictor, OwnUnitView, StatPanelView,
+    StatusFlags, SwingView, Team, Tick, Ticks, UnitActionView, UnitKind, UnitUpgrades, UnitView,
+    WorkshopCastability,
 };
 
 use super::{
@@ -217,7 +219,8 @@ impl World {
                 // the hero's own side: it keeps the seat that commands it, not the hero's.
                 let commander = unit.owner;
                 let cross_side = self.team.get(shown) != self.team.get(entity);
-                unit.set_action_phase(self.worn_attack_phase(entity, shown, unit.action_phase()));
+                let illusion_moving = (unit.activity.modifiers.bits & ActivityFlags::MOVING) != 0;
+                unit.action = self.worn_attack_phase(entity, shown, unit.action);
                 let mut hero = sheet.body.clone();
                 hero.abilities = core::mem::take(&mut unit.abilities);
                 hero.abilities.clone_from(&sheet.abilities);
@@ -228,12 +231,13 @@ impl World {
                 castability = sheet.castability;
                 unit.activity = dotaoss_core::disclosure::wear_disguise_activity(
                     hero_activity,
+                    illusion_moving,
                     unit.move_speed,
                     self.def.get(shown).map_or(0, |d| d.0.move_speed),
                     self.stats
                         .get(shown)
                         .map_or(Fixed::ZERO, |stats| stats.attack_speed),
-                    unit.action_phase().map(|phase| phase.phase),
+                    unit.action.map(|action| action.phase),
                 );
                 if cross_side {
                     unit.owner = commander;
@@ -249,7 +253,9 @@ impl World {
             && dotaoss_core::disclosure::has_sighted_state(&unit)
             && !self.can_see_point(team, unit.pos)
         {
-            dotaoss_core::disclosure::redact_fogged_objective(&mut unit, team);
+            let watchers_awake =
+                self.clock() >= self.schedule().horn + dotaoss_core::OBJECTIVES_OPEN_AFTER_HORN;
+            dotaoss_core::disclosure::redact_fogged_objective(&mut unit, team, watchers_awake);
         }
         unit.vision_grant = unit.vision_grant.filter(|(side, _)| Some(*side) == viewer);
         keep_to_its_side(&mut unit);
@@ -297,12 +303,13 @@ impl World {
         &self,
         body: Entity,
         hero: Entity,
-        phase: Option<dotaoss_proto::ActionPhaseView>,
-    ) -> Option<dotaoss_proto::ActionPhaseView> {
+        action: Option<UnitActionView>,
+    ) -> Option<UnitActionView> {
         let actual = self.stats.get(body)?;
         let shown = self.stats.get(hero)?;
         dotaoss_core::disclosure::worn_attack_phase(
-            phase,
+            action,
+            Tick::new(self.tick),
             actual.attack_speed,
             actual.attack_point,
             shown.attack_speed,
@@ -330,19 +337,116 @@ impl World {
         Some(tier)
     }
 
-    /// What a unit's cooldowns and mana costs come to, when they are not the table's own, told to
-    /// its own side and to a view of the whole map. Another side is not told: what shortens them
-    /// can be a setup (a cheat's modifier) that is no business of the enemy's.
-    fn cast_rates_shown(
-        &self,
-        viewer: Option<Team>,
-        entity: Entity,
-        stats: &Stats,
-    ) -> Option<(i32, i32)> {
-        let own = viewer.is_none() || self.own_to(viewer, entity);
-        (own && (stats.cooldown_rate_bp != rules::NOMINAL_BP
-            || stats.mana_cost_rate_bp != rules::NOMINAL_BP))
-            .then_some((stats.cooldown_rate_bp, stats.mana_cost_rate_bp))
+    /// What a unit's cooldowns and mana costs come to, told to its own side and full views.
+    fn cast_rates_shown(&self, stats: &Stats) -> CastRates {
+        CastRates {
+            cooldown_bp: stats.cooldown_rate_bp,
+            item_cooldown_bp: stats.cooldown_rate_bp,
+            mana_cost_bp: stats.mana_cost_rate_bp,
+        }
+    }
+
+    fn stat_panel_shown(&self, entity: Entity, stats: &Stats) -> Option<StatPanelView> {
+        let def = self.def.get(entity)?.0;
+        let base_mid = stats.base_attack_damage + stats.base_attack_spread / 2;
+        let base_attributes = self.hero.get(entity).map(|_| {
+            let level = self.level.get(entity).map_or(1, |l| l.0);
+            let gain = def
+                .per_level
+                .attributes
+                .over(i32::from(level.saturating_sub(1)));
+            dotaoss_proto::Attributes {
+                strength: def.attributes.strength + gain.strength,
+                agility: def.attributes.agility + gain.agility,
+                intelligence: def.attributes.intelligence + gain.intelligence,
+            }
+        });
+        let spell_amp_bp = stats
+            .spell_amp_pct
+            .saturating_mul(100)
+            .saturating_add(stats.spell_amp_bonus_bp)
+            .saturating_sub(stats.spell_amp_debuff_bp);
+        Some(StatPanelView {
+            base_damage_min: stats.base_attack_damage,
+            base_damage_max: stats.base_attack_damage + stats.base_attack_spread,
+            bonus_damage: stats.shown_attack_damage.saturating_sub(base_mid),
+            base_armor: stats.base_armor,
+            base_move_speed: Fixed::from_int(def.move_speed),
+            base_attack_range: Fixed::from_int(def.attack_range),
+            base_hp_regen: per_second_view(def.hp_regen),
+            base_mana_regen: per_second_view(def.mana_regen),
+            base_attributes,
+            spell_amp_bp,
+            slow_resist_bp: stats.slow_resist_bp,
+        })
+    }
+
+    fn courier_view_shown(&self, entity: Entity) -> CourierView {
+        use dotaoss_core::ShopGeometry as _;
+        let phase = match self.errand.get(entity).copied().unwrap_or_default() {
+            crate::game::Errand::ToOwner | crate::game::Errand::Whistled => CourierPhase::ToHero,
+            crate::game::Errand::ToAlly(_) => CourierPhase::ToOtherHero,
+            crate::game::Errand::ToStash
+            | crate::game::Errand::PutBack
+            | crate::game::Errand::GoingHome => CourierPhase::ToBase,
+            crate::game::Errand::None => {
+                let bound = self.hull.get(entity).map_or(Fixed::ZERO, |h| h.bound);
+                let shop = self.shop_geometry();
+                let at_secret = |pos: dotaoss_proto::Vec2| {
+                    shop.secret_shop_corners()
+                        .any(|corners| dotaoss_core::shop_zone_touches(corners, pos, bound))
+                };
+                let at_home = |pos: dotaoss_proto::Vec2| {
+                    shop.home_shop_corners()
+                        .any(|corners| dotaoss_core::shop_zone_touches(corners, pos, bound))
+                        || self.team.get(entity).copied().is_some_and(|team| {
+                            let fountain = dotaoss_core::fountain_pos(self.map, team);
+                            pos.within(fountain, Fixed::from_int(shop.shop_range()) + bound)
+                        })
+                };
+                let moving_to = match self.orders.get(entity).map(|orders| orders.current) {
+                    Some(crate::game::UnitOrder::Move { pos }) => Some(pos),
+                    _ => None,
+                };
+                if moving_to.is_some_and(at_secret) || self.pos(entity).is_some_and(at_secret) {
+                    CourierPhase::ToSecretShop
+                } else if self.pos(entity).is_some_and(at_home) && moving_to.is_none_or(at_home) {
+                    CourierPhase::AtBase
+                } else {
+                    CourierPhase::Waiting
+                }
+            }
+        };
+        let owner = self.owner.get(entity).copied();
+        let carries_for_others = self.inventory.get(entity).is_some_and(|bag| {
+            bag.slots
+                .iter()
+                .flatten()
+                .any(|stack| owner.is_some_and(|slot| stack.owner != slot))
+        });
+        let auto_deliver = self.abilities.get(entity).is_some_and(|book| {
+            book.slots.iter().any(|slot| {
+                slot.auto_cast
+                    && dotaoss_core::courier_ability_role(slot.id)
+                        == Some(dotaoss_core::CourierAbilityRole::AutoDeliver)
+            })
+        });
+        CourierView {
+            phase,
+            auto_deliver,
+            carries_for_others,
+        }
+    }
+
+    /// Single source of truth for the faction model a unit wears (handles Demo lane creeps and
+    /// Infested enemy lane creeps alike).
+    fn model_side(&self, entity: Entity, kind: UnitKind, view_team: Team) -> Team {
+        if kind_def(kind).lane_creep
+            && self.infest_host_original_team(entity) == Some(view_team.enemy())
+        {
+            return view_team.enemy();
+        }
+        self.model_team.get(entity).copied().unwrap_or(view_team)
     }
 
     /// One unit, or nothing when the entity is not one.
@@ -383,16 +487,14 @@ impl World {
         let mut view = self.project_body(entity, stats, &transform, kind);
         buffers.put_into(&mut view);
         if viewer.is_none_or(|side| side == view.team) {
-            view.set_control_host(
-                self.control_host_of(entity)
-                    .filter(|&host| self.carried(viewer, host))
-                    .map(wire_id),
-            );
+            view.host = self
+                .control_host_of(entity)
+                .filter(|&host| self.carried(viewer, host))
+                .map(wire_id);
         }
         view.summoned_by = self.summoned_by.get(entity).copied();
         let def = self.def.get(entity);
-        // A body of the Demo team still wears the model of the side it was made on.
-        let model_side = self.model_team.get(entity).copied().unwrap_or(view.team);
+        let model_side = self.model_side(entity, kind, view.team);
         view.template = def.and_then(|def| def.template(self.map, model_side, transform.pos));
         view.set_vision_radius(Some(world_transform.map_or(Fixed::ZERO, |_| {
             dotaoss_core::pit_vision(
@@ -437,7 +539,6 @@ impl World {
             observe_castability,
         );
         view.seen_by = self.seen_by_sides(viewer, entity, true);
-        view.model_team_override = self.model_team.get(entity).copied();
         let private_stun = self.modifiers.get(entity).and_then(|modifiers| {
             modifiers
                 .active()
@@ -454,15 +555,16 @@ impl World {
         } else {
             states
         };
-        let mut statuses = self.statuses_of(entity, stats, shown);
-        if kind_def(kind).lane_creep
-            && self.infest_host_original_team(entity) == Some(view.team.enemy())
-        {
-            statuses |= StatusFlags::OPPOSITE_CREEP_MODEL;
-        }
+        let statuses = self.statuses_of(entity, stats, shown);
         view.statuses.bits =
             dotaoss_core::disclosure::wearer_statuses(statuses, own_side, wearer_only);
-        view.set_cast_rates(self.cast_rates_shown(viewer, entity, stats));
+        if own_side {
+            let is_courier = view.kind == UnitKind::Courier;
+            let own = view.own_mut();
+            own.rates = self.cast_rates_shown(stats);
+            own.panel = self.stat_panel_shown(entity, stats);
+            own.courier = is_courier.then(|| self.courier_view_shown(entity));
+        }
         self.effects_on(viewer, entity, &mut view.effects, &mut view.barriers);
         view.is_illusion = dotaoss_core::disclosure::shown_illusion(&view.effects);
         if !own_side && self.wears_illusion(entity) {
@@ -474,10 +576,14 @@ impl World {
             && wearer_only
             && let Some(held) = private_stun
         {
+            let id = held.effect_id();
+            let occ = view.effects.iter().filter(|e| e.id == id).count() as u32;
+            let raw_key = ((u32::from(id.0) + 1) << 16) | occ;
             view.effects.push(self.project_effect(
                 viewer,
                 held,
-                held.effect_id(),
+                id,
+                raw_key,
                 self.is_debuff_immune(entity),
             ));
         }
@@ -669,10 +775,11 @@ impl World {
     }
 
     fn project_activity(&self, entity: Entity, own_side: bool, view: &mut UnitView) {
-        view.set_cast(self.cast_of(entity));
         view.forced = self.forced_view(entity);
-        view.set_channel(self.channel_view(entity));
-        view.set_action_phase(self.action_phase_view(entity));
+        view.action = self.unit_action_view(entity);
+        if !own_side {
+            dotaoss_core::redact_enemy_action(view.team, &mut view.action);
+        }
         if let Some(stats) = self.stats.get(entity) {
             let base_move_speed = self.def.get(entity).map_or(0, |d| d.0.move_speed);
             let min_as = Fixed::from_int(rules::MIN_ATTACK_SPEED);
@@ -680,12 +787,13 @@ impl World {
             view.activity = dotaoss_core::derive_activity(dotaoss_core::ActivityFacts {
                 move_speed: view.move_speed,
                 base_move_speed,
+                moving: self.walk_unfinished(entity),
                 hasted: stats.hasted,
                 flies: stats.flies,
                 move_speed_modifiers: dotaoss_core::move_speed_activity_modifiers(
                     view.hero, view.kind,
                 ),
-                action_phase: view.action_phase().map(|p| p.phase),
+                action_phase: view.action.map(|action| action.phase),
                 attack_speed: stats.attack_speed.clamp(min_as, max_as),
                 cast_speed_pct: stats.cast_speed_pct,
                 cast_time_reduction_pct: stats.cast_time_reduction_pct,
@@ -761,10 +869,7 @@ impl World {
                 attack_point,
                 stats.attack_speed,
             )),
-            attack_speed: stats.attack_speed.to_int(),
-            attack_speed_fraction: (stats.attack_speed.raw & 0xffff) as u16,
-            ability_layout_epoch: 0,
-            active_item: None,
+            attack_speed: stats.attack_speed,
             armor: stats.armor,
             magic_resist: stats.magic_resist.shown(),
             status_resist: Fixed::from_ratio(stats.status_resist_bp, rules::NOMINAL_BP),
@@ -772,9 +877,7 @@ impl World {
             hit_health: None,
             collision: hull.map_or(Fixed::ZERO, |h| h.collision),
             bound: hull.map_or(Fixed::ZERO, |h| h.bound),
-            vision_radius: Some(Fixed::ZERO),
             vision_grant: stats.vision_grant,
-            true_sight_radius: Some(stats.true_sight),
             statuses: StatusFlags::default(),
             attributes: stats.attributes,
             primary: stats.primary,
@@ -785,29 +888,37 @@ impl World {
             creep_tier: self.creep_tier_shown(entity),
             neutral_creep: self.neutral.get(entity).map(|kind| kind.id()),
             seen_by: None,
-            cast_rates: None,
             gathering: None,
             forced: None,
-            channel: None,
-            action_phase: None,
-            cast: None,
+            action: None,
             town_portal: None,
             abilities: Vec::new(),
             items: Vec::new(),
             effects: Vec::new(),
-            queue: Vec::new(),
-            controllable_by: None,
             is_illusion: false,
-            model_team_override: None,
             barriers: Vec::new(),
             activity: dotaoss_proto::ActivityView::default(),
             objective_ready: None,
-            deny: None,
             neutral: None,
-            control_host: None,
+            host: None,
+            look: 0,
+            upgrades: self.illusion.get(entity).map_or_else(
+                || UnitUpgrades {
+                    scepter: self.has_scepter(entity),
+                    shard: self.has_shard(entity),
+                },
+                |illusion| UnitUpgrades {
+                    scepter: illusion.snapshot_scepter,
+                    shard: illusion.snapshot_shard,
+                },
+            ),
             template: None,
             summoned_by: None,
-            hidden_abilities: Vec::new(),
+            own: Some(OwnUnitView {
+                vision_radius: Fixed::ZERO,
+                true_sight_radius: stats.true_sight,
+                ..Default::default()
+            }),
         }
     }
 
@@ -874,121 +985,90 @@ impl World {
         (mask != 1u16 << owner.index()).then_some(mask)
     }
 
-    /// Only the visible body's present animation stage and raw progress.
-    fn action_phase_view(&self, entity: Entity) -> Option<dotaoss_proto::ActionPhaseView> {
-        use dotaoss_proto::{ActionPhaseView, UnitActionPhase as Kind};
-        let (phase, progress) = match self.action.get(entity)?.state {
-            ActionState::Ready => return None,
-            ActionState::Attack {
-                phase: ActionPhase::Before { progress },
-                ..
-            } => (Kind::AttackWindup, progress),
-            ActionState::Attack {
-                phase: ActionPhase::During { progress } | ActionPhase::After { progress },
-                ..
-            } => (Kind::AttackBackswing, progress),
-            ActionState::CastAbility { phase, .. } | ActionState::UseItem { phase, .. } => {
-                match phase {
-                    ActionPhase::Before { progress } => (Kind::CastPoint, progress),
-                    ActionPhase::During { progress } => (Kind::Channel, progress),
-                    ActionPhase::After { progress } => (Kind::CastBackswing, progress),
-                }
-            }
-        };
-        Some(ActionPhaseView {
-            phase,
-            elapsed: Ticks::new(progress),
-        })
-    }
-
-    fn channel_view(&self, entity: Entity) -> Option<dotaoss_proto::ChannelView> {
-        let ActionState::CastAbility {
-            slot,
-            phase: ActionPhase::During { progress },
-            ..
-        } = self.action.get(entity)?.state
-        else {
-            return None;
-        };
-        let ability = self.ability_in(entity, slot);
-        let elapsed = progress / dotaoss_core::BEATS_PER_TICK;
-        debug_assert!(
-            elapsed <= dotaoss_core::max_channel_ticks(ability),
-            "channel {ability:?} elapsed {elapsed} exceeds max_channel_ticks {}",
-            dotaoss_core::max_channel_ticks(ability)
-        );
-        Some(dotaoss_proto::ChannelView {
-            ability,
-            elapsed: Ticks::new(elapsed),
-        })
-    }
-
-    /// The cast point an entity stands in: the ability it casts, none for
-    /// an item, and the ticks before it goes off.
-    fn cast_of(&self, entity: Entity) -> Option<CastView> {
+    /// The visible body's active action stage, with no duration, remaining time, or target.
+    fn unit_action_view(&self, entity: Entity) -> Option<UnitActionView> {
+        let now = Tick::new(self.tick);
+        let now_beats = Beat::at(now).get();
         if let Some(held) = self.modifiers.get(entity).and_then(|mods| {
             mods.active()
                 .find(|m| matches!(m.kind, ModifierKind::DelayedSpell { .. }))
         }) && let ModifierKind::DelayedSpell { ability, .. } = held.kind
         {
-            return Some(CastView {
-                ability: Some(ability.id()),
-                goes_off_in: Ticks::new(held.ticks_left.unwrap_or(0)),
+            let total = held.ticks_total.unwrap_or(0);
+            let left = held.ticks_left.unwrap_or(0);
+            let elapsed = total.saturating_sub(left);
+            let began = Tick::new(self.tick.saturating_sub(elapsed));
+            return Some(UnitActionView {
+                began,
+                phase: WireActionPhase::CastPoint,
+                phase_zero: Beat::at(began),
+                inflictor: Some(Inflictor::Ability(ability.id())),
             });
         }
-        let (ability, point, progress) = match self.action.get(entity)?.state {
-            ActionState::CastAbility {
-                slot,
-                phase: ActionPhase::Before { progress },
-                ..
-            } => {
+        let began = Tick::new(self.action_began.get(entity).map_or(self.tick, |s| s.began));
+        match self.action.get(entity)?.state {
+            ActionState::Ready => None,
+            ActionState::Attack { phase, .. } => {
+                let stats = self.stats.get(entity)?;
+                let (phase_kind, progress) = match phase {
+                    ActionPhase::Before { progress } => (WireActionPhase::AttackWindup, progress),
+                    ActionPhase::During { progress } | ActionPhase::After { progress } => {
+                        (WireActionPhase::AttackBackswing, progress)
+                    }
+                };
+                let gain = u64::from(dotaoss_core::attack_gain(stats.attack_speed).max(1));
+                let elapsed_clock = u64::from(progress).saturating_mul(Beat::PER_TICK) / gain;
+                Some(UnitActionView {
+                    began,
+                    phase: phase_kind,
+                    phase_zero: Beat::new(now_beats.saturating_sub(elapsed_clock)),
+                    inflictor: None,
+                })
+            }
+            ActionState::CastAbility { slot, phase, .. } => {
                 let ability = self.ability_in(entity, slot);
-                if ability == AbilityId::GLAIVES_OF_WISDOM {
-                    let stats = self.stats.get(entity)?;
-                    return Some(CastView {
-                        ability: Some(ability),
-                        goes_off_in: Ticks::new(phase_ticks_left(
-                            stats.attack_point,
-                            progress,
-                            stats.attack_speed,
-                        )),
-                    });
-                }
-                if ability == dotaoss_proto::AbilityId::ARCANE_ORB {
-                    let stats = self.stats.get(entity)?;
-                    return Some(CastView {
-                        ability: Some(ability),
-                        goes_off_in: Ticks::new(phase_ticks_left(
-                            stats.attack_point,
-                            progress,
-                            stats.attack_speed,
-                        )),
-                    });
-                }
-                let point = dotaoss_core::ability_def(ability).map_or(0, |def| {
-                    self.base_ability_cast_point(entity, ability, def.point)
-                });
-                (Some(ability), point, progress)
+                let (phase_kind, progress) = match phase {
+                    ActionPhase::Before { progress } => (WireActionPhase::CastPoint, progress),
+                    ActionPhase::During { progress } => (WireActionPhase::Channel, progress),
+                    ActionPhase::After { progress } => (WireActionPhase::CastBackswing, progress),
+                };
+                let gain = if phase_kind == WireActionPhase::CastPoint
+                    && matches!(
+                        ability,
+                        AbilityId::GLAIVES_OF_WISDOM | AbilityId::ARCANE_ORB
+                    ) {
+                    self.stats.get(entity).map_or(Beat::PER_TICK, |stats| {
+                        u64::from(dotaoss_core::attack_gain(stats.attack_speed).max(1))
+                    })
+                } else {
+                    Beat::PER_TICK
+                };
+                let elapsed_clock = u64::from(progress).saturating_mul(Beat::PER_TICK) / gain;
+                Some(UnitActionView {
+                    began,
+                    phase: phase_kind,
+                    phase_zero: Beat::new(now_beats.saturating_sub(elapsed_clock)),
+                    inflictor: Some(Inflictor::Ability(ability)),
+                })
             }
-            ActionState::UseItem {
-                slot,
-                phase: ActionPhase::Before { progress },
-                ..
-            } => {
-                let def = self.item_def_in(entity, usize::from(slot.index()));
-                (None, def.map_or(0, |def| def.point), progress)
+            ActionState::UseItem { slot, phase, .. } => {
+                let item = self
+                    .item_def_in(entity, usize::from(slot.index()))
+                    .map(|def| def.id);
+                let (phase_kind, progress) = match phase {
+                    ActionPhase::Before { progress } => (WireActionPhase::CastPoint, progress),
+                    ActionPhase::During { progress } => (WireActionPhase::Channel, progress),
+                    ActionPhase::After { progress } => (WireActionPhase::CastBackswing, progress),
+                };
+                let elapsed_clock = u64::from(progress);
+                Some(UnitActionView {
+                    began,
+                    phase: phase_kind,
+                    phase_zero: Beat::new(now_beats.saturating_sub(elapsed_clock)),
+                    inflictor: item.map(Inflictor::Item),
+                })
             }
-            _ => return None,
-        };
-        let point = self.cast_point_of(entity, point);
-        Some(CastView {
-            ability,
-            goes_off_in: Ticks::new(phase_ticks_left(
-                point,
-                progress,
-                Fixed::from_int(rules::BASE_ATTACK_SPEED),
-            )),
-        })
+        }
     }
 
     /// The [`StatusFlags`] bits of a unit in `states` ([`World::unit_states`]): the controls and
@@ -1044,7 +1124,7 @@ impl World {
             (stats.song_sleep_only, StatusFlags::SONG_SLEEP_ONLY),
             (stats.spell_immune, StatusFlags::MAGIC_IMMUNE),
             (self.is_channelling(entity), StatusFlags::CHANNELLING),
-            (self.cast_of(entity).is_some(), StatusFlags::CASTING),
+            (self.is_reflection(entity), StatusFlags::NO_HEALTH_BAR),
             (self.disarmed(entity), StatusFlags::DISARMED),
             (stats.ethereal, StatusFlags::ETHEREAL),
             (stats.phased, StatusFlags::PHASED),

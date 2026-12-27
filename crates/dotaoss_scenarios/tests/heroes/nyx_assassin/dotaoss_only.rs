@@ -40,14 +40,7 @@ fn mind_flare_reach_grows_by_400_while_burrowed() {
 fn burrow_is_hidden_without_scepter() {
     let (mut s, [nyx, _]) = duel(Seat::rad(Hero::NYX_ASSASSIN), dire(Hero::SVEN, 900));
     s.advance(200.ms());
-    let bar: Vec<Ab> = s
-        .view(nyx)
-        .as_view()
-        .abilities
-        .iter()
-        .filter(|a| a.visible())
-        .map(|a| a.id)
-        .collect();
+    let bar: Vec<Ab> = s.view(nyx).visible_abilities().map(|a| a.id).collect();
     assert_eq!(
         bar,
         [
@@ -59,5 +52,5 @@ fn burrow_is_hidden_without_scepter() {
     );
     s.hero(nyx).scepter();
     s.advance(200.ms());
-    assert!(s.view(nyx).ability(Ab::BURROW).visible());
+    assert!(s.view(nyx).visible_abilities().any(|a| a.id == Ab::BURROW));
 }

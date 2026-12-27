@@ -6,16 +6,17 @@ use dotaoss_core::{UnitIdentity, disclosure::own_side_ability_swap, rules};
 #[cfg(feature = "viewer")]
 use dotaoss_proto::ActivityView;
 use dotaoss_proto::{
-    AbilityId, ActionPhaseView, ChannelView, DenyEligibility, EffectId, EffectView, EntityId,
-    EventKind, Fixed, ForcedPhase, ForcedView, GatheringView, HeroId, Inflictor, ItemId, NeutralId,
-    ObjectiveReadiness, SceneAudience, SeenBy, StatusFlags, Team, Ticks, UnitActionPhase, UnitKind,
-    UnitTemplateId, UnitView, Vec2, WorldView,
+    AbilityId, ActionPhase, Beat, DenyEligibility, EffectId, EffectView, EntityId, EventKind,
+    Fixed, ForcedPhase, ForcedView, GatheringView, HeroId, Inflictor, ItemId, NeutralId,
+    ObjectiveReadiness, SceneAudience, SeenBy, StatusFlags, Team, Tick, Ticks, UnitActionView,
+    UnitKind, UnitTemplateId, UnitView, Vec2, WorldView,
 };
 use rustc_hash::FxHashMap;
 
 use crate::catalogue::DOOM_SHARD_GOLEM;
 use crate::convert::combat_state::RecentAimTracker;
 use crate::fields::secs_to_ticks;
+use crate::kit::ChannelInProgress;
 use crate::map_data::classify_structure;
 use crate::modifiers::UnitModifierFlags;
 
@@ -217,11 +218,19 @@ impl GatheringTracker {
         &mut self,
         units: &mut [UnitView],
         pools: &[dotaoss_proto::PoolView],
+        lotus_tier: dotaoss_proto::LotusTier,
         events: &[EventKind],
         dt_ticks: u32,
     ) {
         for index in 0..units.len() {
-            let gathering = self.step(units, &units[index], pools, events, dt_ticks.clamp(1, 30));
+            let gathering = self.step(
+                units,
+                &units[index],
+                pools,
+                lotus_tier,
+                events,
+                dt_ticks.clamp(1, 30),
+            );
             units[index].gathering = gathering;
         }
     }
@@ -231,6 +240,7 @@ impl GatheringTracker {
         units: &[UnitView],
         objective: &UnitView,
         pools: &[dotaoss_proto::PoolView],
+        lotus_tier: dotaoss_proto::LotusTier,
         events: &[EventKind],
         step: u32,
     ) -> Option<GatheringView> {
@@ -243,8 +253,8 @@ impl GatheringTracker {
             UnitKind::LotusPool => pools
                 .iter()
                 .find(|pool| pool.id == id && pool.lotuses > 0)
-                .map(|pool| {
-                    let lotus = dotaoss_core::lotus_item(pool.tier);
+                .map(|_| {
+                    let lotus = dotaoss_core::lotus_item(lotus_tier);
                     standing_in(units, at, dotaoss_core::POOL_RADIUS, |hero| {
                         let takes = |slot: &Option<dotaoss_proto::ItemView>| {
                             slot.as_ref().is_none_or(|item| item.id == lotus)
@@ -406,7 +416,7 @@ struct UnitPhaseMemory {
     cast_backswing_start_tick: Option<u32>,
 }
 
-/// Tracks per-entity attack windup & cast backswing onset ticks for `UnitView::action_phase`.
+/// Tracks per-entity attack windup & cast backswing onset ticks for `UnitView::action`.
 #[derive(Default)]
 pub(super) struct ActionPhaseTracker {
     by_entity: FxHashMap<EntityId, UnitPhaseMemory>,
@@ -423,42 +433,51 @@ impl ActionPhaseTracker {
         entity: EntityId,
         dotaoss_tick: u32,
         now_secs: f32,
-        cast_elapsed: Option<u32>,
-        channel: Option<ChannelView>,
+        cast: Option<&crate::kit::CastInProgress>,
+        channel: Option<ChannelInProgress>,
         item_channel_elapsed: Option<u32>,
+        active_item_id: Option<ItemId>,
         network_activity: Option<i32>,
         last_attack_time: Option<f32>,
         attack_point_ms: u32,
         attack_time_ms: u32,
-        attack_gain: u32,
-    ) -> Option<ActionPhaseView> {
+    ) -> Option<UnitActionView> {
         let mem = self.by_entity.entry(entity).or_default();
         if let Some(ch) = channel {
             mem.windup_start_tick = None;
             mem.cast_backswing_start_tick = None;
-            return Some(ActionPhaseView {
-                phase: UnitActionPhase::Channel,
-                elapsed: Ticks::new(
-                    ch.elapsed
-                        .count()
-                        .saturating_mul(dotaoss_core::BEATS_PER_TICK),
-                ),
+            let began = Tick::new(dotaoss_tick.saturating_sub(ch.elapsed.count()));
+            return Some(UnitActionView {
+                began,
+                phase: ActionPhase::Channel,
+                phase_zero: Beat::at(began),
+                inflictor: Some(Inflictor::Ability(ch.ability)),
             });
         }
         if let Some(elapsed) = item_channel_elapsed {
             mem.windup_start_tick = None;
             mem.cast_backswing_start_tick = None;
-            return Some(ActionPhaseView {
-                phase: UnitActionPhase::Channel,
-                elapsed: Ticks::new(elapsed.saturating_mul(dotaoss_core::BEATS_PER_TICK)),
+            let began = Tick::new(dotaoss_tick.saturating_sub(elapsed));
+            return Some(UnitActionView {
+                began,
+                phase: ActionPhase::Channel,
+                phase_zero: Beat::at(began),
+                inflictor: active_item_id.map(Inflictor::Item),
             });
         }
-        if let Some(cast_elapsed) = cast_elapsed {
+        if let Some(cast) = cast {
             mem.windup_start_tick = None;
             mem.cast_backswing_start_tick = None;
-            return Some(ActionPhaseView {
-                phase: UnitActionPhase::CastPoint,
-                elapsed: Ticks::new(cast_elapsed.saturating_mul(dotaoss_core::BEATS_PER_TICK)),
+            let elapsed = cast.elapsed.unwrap_or(0);
+            let began = Tick::new(dotaoss_tick.saturating_sub(elapsed));
+            return Some(UnitActionView {
+                began,
+                phase: ActionPhase::CastPoint,
+                phase_zero: Beat::at(began),
+                inflictor: cast
+                    .ability
+                    .map(Inflictor::Ability)
+                    .or_else(|| active_item_id.map(Inflictor::Item)),
             });
         }
         let act = network_activity.unwrap_or(0);
@@ -473,9 +492,13 @@ impl ActionPhaseTracker {
                 && (now_secs - lat) < backswing_secs
             {
                 mem.windup_start_tick = None;
-                return Some(ActionPhaseView {
-                    phase: UnitActionPhase::AttackBackswing,
-                    elapsed: Ticks::new(secs_to_ticks(now_secs - lat).saturating_mul(attack_gain)),
+                let elapsed = secs_to_ticks(now_secs - lat);
+                let began = Tick::new(dotaoss_tick.saturating_sub(elapsed));
+                return Some(UnitActionView {
+                    began,
+                    phase: ActionPhase::AttackBackswing,
+                    phase_zero: Beat::at(began),
+                    inflictor: None,
                 });
             }
             let start = *mem.windup_start_tick.get_or_insert(dotaoss_tick);
@@ -483,22 +506,24 @@ impl ActionPhaseTracker {
                 .div_ceil(1000)
                 .max(1);
             let elapsed = dotaoss_tick.saturating_sub(start).min(max_windup);
-            return Some(ActionPhaseView {
-                phase: UnitActionPhase::AttackWindup,
-                elapsed: Ticks::new(elapsed.saturating_mul(attack_gain)),
+            let began = Tick::new(dotaoss_tick.saturating_sub(elapsed));
+            return Some(UnitActionView {
+                began,
+                phase: ActionPhase::AttackWindup,
+                phase_zero: Beat::at(began),
+                inflictor: None,
             });
         }
         mem.windup_start_tick = None;
         if (ACT_DOTA_CAST_ABILITY_1..=ACT_DOTA_CAST_ABILITY_6).contains(&act) {
             let start = *mem.cast_backswing_start_tick.get_or_insert(dotaoss_tick);
-            return Some(ActionPhaseView {
-                phase: UnitActionPhase::CastBackswing,
-                elapsed: Ticks::new(
-                    dotaoss_tick
-                        .saturating_sub(start)
-                        .min(60)
-                        .saturating_mul(dotaoss_core::BEATS_PER_TICK),
-                ),
+            let elapsed = dotaoss_tick.saturating_sub(start).min(60);
+            let began = Tick::new(dotaoss_tick.saturating_sub(elapsed));
+            return Some(UnitActionView {
+                began,
+                phase: ActionPhase::CastBackswing,
+                phase_zero: Beat::at(began),
+                inflictor: None,
             });
         }
         mem.cast_backswing_start_tick = None;
@@ -526,10 +551,11 @@ pub(super) fn derive_unit_activity(
     team: Team,
     pos: Vec2,
     move_speed: Fixed,
+    moving: bool,
     hasted: bool,
     flies: bool,
-    action_phase: Option<ActionPhaseView>,
-    attack_speed: i32,
+    action: Option<UnitActionView>,
+    attack_speed: Fixed,
     cast_speed: crate::derived_stats::CastSpeed,
 ) -> ActivityView {
     let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
@@ -550,11 +576,12 @@ pub(super) fn derive_unit_activity(
     dotaoss_core::derive_activity(dotaoss_core::ActivityFacts {
         move_speed,
         base_move_speed,
+        moving,
         hasted,
         flies,
         move_speed_modifiers: dotaoss_core::move_speed_activity_modifiers(hero, kind),
-        action_phase: action_phase.map(|p| p.phase),
-        attack_speed: Fixed::from_int(attack_speed).clamp(min_as, max_as),
+        action_phase: action.map(|a| a.phase),
+        attack_speed: attack_speed.clamp(min_as, max_as),
         cast_speed_pct: cast_speed.speed_pct,
         cast_time_reduction_pct: cast_speed.time_cut_pct,
     })
@@ -650,17 +677,16 @@ fn forced_arc_candidate(
             _ => return None,
         };
         let total = held
-            .ticks_total
-            .map(Ticks::count)
+            .time
+            .map(|t| t.total.count())
             .unwrap_or(default_ticks)
             .max(1);
         let left = held
-            .ticks_left
-            .map(Ticks::count)
+            .time
+            .map(|t| t.left.count())
             .unwrap_or(1)
             .clamp(1, total);
         Some(ForcedView {
-            ability,
             phase: ForcedPhase::Airborne,
             height: parabolic_arc_height(peak, total, left),
             inflictor: Some(Inflictor::Ability(ability)),
@@ -692,7 +718,6 @@ fn forced_arc_candidate(
     let total = secs_to_ticks(dur_secs).max(1);
     let left = secs_to_ticks(rem_secs).clamp(1, total);
     Some(ForcedView {
-        ability,
         phase: ForcedPhase::Airborne,
         height: parabolic_arc_height(peak, total, left),
         inflictor: Some(Inflictor::Ability(ability)),
@@ -702,10 +727,6 @@ fn forced_arc_candidate(
 /// Moved along the ground, as whatever no ability lifts its unit with is told.
 fn pushed_by(inflictor: Inflictor) -> ForcedView {
     ForcedView {
-        ability: match inflictor {
-            Inflictor::Ability(ability) => ability,
-            Inflictor::Item(_) | Inflictor::MapRule(_) => AbilityId(0),
-        },
         phase: ForcedPhase::Pushed,
         height: Fixed::ZERO,
         inflictor: Some(inflictor),
@@ -726,10 +747,10 @@ pub(super) fn derive_forced_view(
         .iter()
         .find(|e| dotaoss_core::lifts_as_cyclone(e.id))
     {
-        let total = held.ticks_total.map(Ticks::count).unwrap_or(1).max(1);
+        let total = held.time.map(|t| t.total.count()).unwrap_or(1).max(1);
         let left = held
-            .ticks_left
-            .map(Ticks::count)
+            .time
+            .map(|t| t.left.count())
             .unwrap_or(1)
             .clamp(1, total);
         let elapsed = total.saturating_sub(left).max(1);
@@ -741,7 +762,6 @@ pub(super) fn derive_forced_view(
             / i64::from(ramp))
         .clamp(0, i64::from(i32::MAX)) as i32;
         Some(ForcedView {
-            ability: AbilityId(0),
             phase: ForcedPhase::Airborne,
             height: Fixed { raw },
             inflictor: held.inflictor,
@@ -756,7 +776,11 @@ pub(super) fn derive_forced_view(
     };
 
     let forced = candidate?;
-    let bounds = dotaoss_core::forced_movement_bounds(forced.ability, forced.phase, has_cyclone)?;
+    let ability = match forced.inflictor {
+        Some(Inflictor::Ability(ability)) => ability,
+        _ => AbilityId(0),
+    };
+    let bounds = dotaoss_core::forced_movement_bounds(ability, forced.phase, has_cyclone)?;
     if forced.height < Fixed::ZERO
         || forced.height > Fixed::from_int(bounds.max_height)
         || (bounds.needs_stun && status_bits & StatusFlags::STUNNED == 0)
@@ -782,7 +806,7 @@ pub(super) fn populate_control_hosts(units: &mut [UnitView]) {
     }
     for (rider, host_id) in rider_hosts {
         if let Some(unit) = units.iter_mut().find(|u| u.id == rider) {
-            unit.set_control_host(Some(host_id));
+            unit.host = Some(host_id);
         }
     }
 }
@@ -819,6 +843,7 @@ pub(super) fn enrich_ability_cast_events(
             caster,
             ability,
             point,
+            aim_end: _,
             target,
             facing,
             level,
@@ -857,13 +882,13 @@ pub(super) fn enrich_ability_cast_events(
                         radiant: team == Team::Radiant,
                         dire: team == Team::Dire,
                     };
-                    *audience = Some(SceneAudience {
+                    *audience = Some(Box::new(SceneAudience {
                         event: own,
                         source: own,
                         target: own,
                         point: own,
                         level: own,
-                    });
+                    }));
                 }
                 None
             }
@@ -902,13 +927,13 @@ pub(super) fn enrich_ability_cast_events(
                 radiant: true,
                 dire: true,
             });
-            *audience = Some(SceneAudience {
+            *audience = Some(Box::new(SceneAudience {
                 event: visible,
                 source: visible,
                 target: own,
                 point: own,
                 level: own,
-            });
+            }));
         }
     }
 }
@@ -946,8 +971,11 @@ mod tests {
     fn effect_view(id: EffectId, ticks_total: u32, ticks_left: u32) -> EffectView {
         EffectView {
             id,
-            ticks_left: Some(Ticks::new(ticks_left)),
-            ticks_total: Some(Ticks::new(ticks_total)),
+            key: 0,
+            time: Some(dotaoss_proto::CooldownView {
+                left: Ticks::new(ticks_left),
+                total: Ticks::new(ticks_total),
+            }),
             stacks: None,
             caster: None,
             inflictor: None,
@@ -977,12 +1005,7 @@ mod tests {
     }
 
     fn holding(lotuses: u8) -> [dotaoss_proto::PoolView; 1] {
-        [dotaoss_proto::PoolView {
-            id: POOL,
-            tier: dotaoss_proto::LotusTier::Healing,
-            lotuses,
-            next_in: None,
-        }]
+        [dotaoss_proto::PoolView { id: POOL, lotuses }]
     }
 
     fn countdown(units: &[UnitView]) -> Option<(Team, u32, u32)> {
@@ -1085,6 +1108,7 @@ mod tests {
                 caster: user_id,
                 ability: AbilityId::PHANTOM_STRIKE,
                 point: None,
+                aim_end: None,
                 target: None,
                 facing: None,
                 level: None,
@@ -1203,16 +1227,23 @@ mod tests {
             unit: None,
             tier: dotaoss_proto::LotusTier::Healing,
         };
+        let tier = dotaoss_proto::LotusTier::Healing;
         for ticks in [45, 32, 22, 15, 11, 9, 9] {
-            tracker.step_and_project(&mut units, &holding(6), &[], 2);
+            tracker.step_and_project(&mut units, &holding(6), tier, &[], 2);
             assert_eq!(countdown(&units), Some((Team::Dire, 2, ticks)));
-            tracker.step_and_project(&mut units, &holding(6), std::slice::from_ref(&plucked), 2);
+            tracker.step_and_project(
+                &mut units,
+                &holding(6),
+                tier,
+                std::slice::from_ref(&plucked),
+                2,
+            );
             assert_eq!(countdown(&units), None);
         }
         units[1].pos = Vec2::ZERO;
-        tracker.step_and_project(&mut units, &holding(6), &[], 2);
+        tracker.step_and_project(&mut units, &holding(6), tier, &[], 2);
         units[1].pos = units[0].pos;
-        tracker.step_and_project(&mut units, &holding(6), &[], 2);
+        tracker.step_and_project(&mut units, &holding(6), tier, &[], 2);
         assert_eq!(countdown(&units), Some((Team::Dire, 2, 45)));
     }
 
@@ -1221,12 +1252,13 @@ mod tests {
         let mut tracker = GatheringTracker::default();
         let mut units = a_pool_with(&[Team::Radiant, Team::Dire]);
         let away = Vec2::ZERO;
+        let tier = dotaoss_proto::LotusTier::Healing;
         let mut told = Vec::new();
         for (radiant, dire) in [(true, false), (false, false), (true, true), (false, true)] {
             units[1].pos = if radiant { units[0].pos } else { away };
             units[2].pos = if dire { units[0].pos } else { away };
-            tracker.step_and_project(&mut units, &holding(1), &[], 10);
-            tracker.step_and_project(&mut units, &holding(1), &[], 2);
+            tracker.step_and_project(&mut units, &holding(1), tier, &[], 10);
+            tracker.step_and_project(&mut units, &holding(1), tier, &[], 2);
             told.push(countdown(&units));
         }
         assert_eq!(
@@ -1246,11 +1278,12 @@ mod tests {
         let mut units = a_pool_with(&[Team::Radiant]);
         units[1].items = vec![item(ItemId::IRON_BRANCH); 9];
         let mut tracker = GatheringTracker::default();
-        tracker.step_and_project(&mut units, &holding(1), &[], 2);
+        let tier = dotaoss_proto::LotusTier::Healing;
+        tracker.step_and_project(&mut units, &holding(1), tier, &[], 2);
         assert_eq!(countdown(&units), None);
 
         units[1].items[8] = item(ItemId::HEALING_LOTUS);
-        tracker.step_and_project(&mut units, &holding(1), &[], 2);
+        tracker.step_and_project(&mut units, &holding(1), tier, &[], 2);
         assert_eq!(countdown(&units), Some((Team::Radiant, 2, 45)));
     }
 
@@ -1262,22 +1295,19 @@ mod tests {
                 ..UnitModifierFlags::default()
             };
             derive_forced_view(status_bits, 10.2, &[], flags, Some(by))
-                .map(|forced| (forced.ability, forced.phase, forced.inflictor))
+                .map(|forced| (forced.phase, forced.inflictor))
         };
         let bash = Inflictor::Ability(AbilityId::GREATER_BASH);
-        assert_eq!(
-            shove(0, bash),
-            Some((AbilityId::GREATER_BASH, ForcedPhase::Pushed, Some(bash)))
-        );
+        assert_eq!(shove(0, bash), Some((ForcedPhase::Pushed, Some(bash))));
         let harpoon = Inflictor::Item(ItemId::HARPOON);
         assert_eq!(
             shove(0, harpoon),
-            Some((AbilityId(0), ForcedPhase::Pushed, Some(harpoon)))
+            Some((ForcedPhase::Pushed, Some(harpoon)))
         );
         let roar = Inflictor::Ability(AbilityId::PRIMAL_ROAR);
         assert_eq!(
             shove(StatusFlags::STUNNED, roar),
-            Some((AbilityId::PRIMAL_ROAR, ForcedPhase::Airborne, Some(roar)))
+            Some((ForcedPhase::Airborne, Some(roar)))
         );
         assert_eq!(shove(0, roar), None, "no client accepts it unstunned");
     }
@@ -1290,7 +1320,10 @@ mod tests {
         };
         let fb = derive_forced_view(0, 10.17, &[], flamebreak_flags, None)
             .expect("unstunned Flamebreak knockback must project ForcedView");
-        assert_eq!(fb.ability, AbilityId::FLAMEBREAK);
+        assert_eq!(
+            fb.inflictor,
+            Some(Inflictor::Ability(AbilityId::FLAMEBREAK))
+        );
         assert_eq!(fb.phase, ForcedPhase::Airborne);
         assert!(fb.height > Fixed::ZERO);
         assert!(fb.height <= Fixed::from_int(dotaoss_core::FLAMEBREAK_KNOCKBACK_HEIGHT));
@@ -1298,7 +1331,10 @@ mod tests {
         let hop_effects = [effect_view(EffectId::BUNNY_HOP, 12, 6)];
         let hop = derive_forced_view(0, 10.0, &hop_effects, UnitModifierFlags::default(), None)
             .expect("unstunned Sproink must project ForcedView");
-        assert_eq!(hop.ability, AbilityId::BUNNY_HOP);
+        assert_eq!(
+            hop.inflictor,
+            Some(Inflictor::Ability(AbilityId::BUNNY_HOP))
+        );
         assert_eq!(hop.phase, ForcedPhase::Airborne);
         assert_eq!(hop.height, Fixed::ZERO);
 
@@ -1322,7 +1358,10 @@ mod tests {
             None,
         )
         .expect("stunned Marci Dispose must project ForcedView");
-        assert_eq!(dispose.ability, AbilityId::MARCI_DISPOSE);
+        assert_eq!(
+            dispose.inflictor,
+            Some(Inflictor::Ability(AbilityId::MARCI_DISPOSE))
+        );
         assert_eq!(dispose.phase, ForcedPhase::Airborne);
     }
 }

@@ -13,6 +13,9 @@ use crate::*;
 /// enum variant, with its position. Fed directly into `dotaoss_core::BUILD_ID`.
 const WIRE: &str = include_str!("../../registry/wire.txt");
 
+/// Committed SHA-256 of `registry/wire.txt` per `(epoch, minor)` revision.
+const WIRE_REVISIONS: &str = include_str!("../../registry/wire-revisions.txt");
+
 #[test]
 fn appended_cheats_keep_their_wire_positions() {
     let orders = [
@@ -40,8 +43,7 @@ fn appended_cheats_keep_their_wire_positions() {
         (
             33,
             Cheat::Restore {
-                health_bp: CheatRestoreBp::of::<1>(),
-                mana_bp: CheatRestoreBp::of::<0>(),
+                amounts: CheatRestore::Health(NonZeroCheatRestoreBp::of::<1>()),
                 ticks: ModifierTicks::of::<1>(),
             },
         ),
@@ -61,16 +63,17 @@ fn appended_cheats_keep_their_wire_positions() {
         (
             39,
             Cheat::RefreshHero {
-                spells: true,
-                health: false,
+                what: RefreshWhat::Spells,
             },
         ),
         (
             47,
             Cheat::SetVitals {
                 target: Target::None,
-                hp: Some(CheatHp::of::<500>()),
-                mana: Some(CheatMana::of::<200>()),
+                vitals: CheatVitals::Both {
+                    hp: CheatHp::of::<500>(),
+                    mana: CheatMana::of::<200>(),
+                },
             },
         ),
         (
@@ -91,9 +94,12 @@ fn appended_cheats_keep_their_wire_positions() {
         (
             50,
             Cheat::EquipNeutral {
-                tier: CheatNeutralTier::of::<1>(),
-                artifact: ItemId(164),
-                enchantment: Some(ItemId(176)),
+                tier: Some(CheatNeutralTier::of::<1>()),
+                artifact: Some(ItemId(164)),
+                enchantment: Some(NeutralEnchantmentView {
+                    item: ItemId(176),
+                    level: 1,
+                }),
                 curio_boost: false,
             },
         ),
@@ -129,6 +135,8 @@ fn appended_cheats_keep_their_wire_positions() {
                 amount: CheatGold::of::<500>(),
             },
         ),
+        (55, Cheat::DemoRegen { on: false }),
+        (56, Cheat::DemoXp { on: false }),
     ];
     for (index, cheat) in orders {
         let encoded = postcard::to_allocvec(&cheat).expect("encode cheat");
@@ -219,6 +227,364 @@ fn the_wire_layout_matches_the_committed_snapshot() {
     );
 }
 
+/// Minimal SHA-256 (FIPS 180-4) for verifying `registry/wire.txt` against
+/// `registry/wire-revisions.txt` without adding a dependency to `dotaoss_proto`.
+fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.as_chunks::<64>().0 {
+        let mut w = [0u32; 64];
+        for (i, word) in chunk.as_chunks::<4>().0.iter().enumerate() {
+            w[i] = u32::from_be_bytes(*word);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        for (dst, add) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
+            *dst = dst.wrapping_add(add);
+        }
+    }
+    let mut out = String::with_capacity(64);
+    for word in h {
+        use std::fmt::Write as _;
+        write!(out, "{word:08x}").expect("write sha256");
+    }
+    out
+}
+
+/// Every wire layout change must bump `WireRevision::CURRENT.minor` and append its SHA-256
+/// to `registry/wire-revisions.txt`.
+#[test]
+fn wire_layout_hash_is_pinned_to_wire_revision_minor() {
+    let rows: Vec<(&str, &str)> = WIRE_REVISIONS
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| {
+            let mut parts = line.split_whitespace();
+            let rev = parts.next().expect("revision column");
+            let hash = parts.next().expect("sha256 column");
+            assert!(parts.next().is_none(), "extra columns on line: {line}");
+            assert_eq!(hash.len(), 64, "invalid sha256 length on line: {line}");
+            assert!(
+                hash.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                "non-lowercase-hex sha256 on line: {line}"
+            );
+            (rev, hash)
+        })
+        .collect();
+    let expected_count = usize::from(WireRevision::CURRENT.minor) + 1;
+    assert_eq!(
+        rows.len(),
+        expected_count,
+        "registry/wire-revisions.txt must have contiguous entries {}.0..={}.{}",
+        WireRevision::CURRENT.epoch,
+        WireRevision::CURRENT.epoch,
+        WireRevision::CURRENT.minor
+    );
+    for (minor, (rev, _)) in rows.iter().enumerate() {
+        let want = format!("{}.{minor}", WireRevision::CURRENT.epoch);
+        assert_eq!(*rev, want, "wire-revisions.txt rows must be contiguous");
+    }
+    let live_hash = sha256_hex(WIRE.as_bytes());
+    let pinned_hash = rows[usize::from(WireRevision::CURRENT.minor)].1;
+    assert_eq!(
+        live_hash, pinned_hash,
+        "registry/wire.txt changed without bumping WireRevision::CURRENT.minor and updating registry/wire-revisions.txt"
+    );
+}
+
+/// Every committed revision fixture in `registry/fixtures/` decodes cleanly under the live
+/// Protocol v2 types, round-trips byte-for-byte identically, covers the core record families,
+/// and exists for every minor revision `0..=WireRevision::CURRENT.minor`.
+#[test]
+fn committed_revision_fixtures_decode_forever() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("registry/fixtures");
+    for minor in 0..=WireRevision::CURRENT.minor {
+        let name = format!("rev_{}_{minor}.bin", WireRevision::CURRENT.epoch);
+        let path = dir.join(&name);
+        assert!(
+            path.is_file(),
+            "missing required revision fixture {} for WireRevision {}.{}",
+            path.display(),
+            WireRevision::CURRENT.epoch,
+            minor
+        );
+        let bytes = std::fs::read(&path).expect("read fixture");
+        assert!(
+            bytes.len() >= REPLAY_HEADER_LEN,
+            "fixture {} shorter than ReplayHeader",
+            path.display()
+        );
+        let head: [u8; REPLAY_HEADER_LEN] =
+            bytes[..REPLAY_HEADER_LEN].try_into().expect("header slice");
+        let header = check_replay_header(&head, WireRevision::CURRENT, ReplayIdCounts::CURRENT)
+            .unwrap_or_else(|err| panic!("fixture {} header: {err}", path.display()));
+        assert_eq!(
+            header.revision,
+            WireRevision {
+                epoch: WireRevision::CURRENT.epoch,
+                minor,
+            },
+            "fixture {} header revision must match filename",
+            path.display()
+        );
+
+        let mut reader = FrameReader::new();
+        reader.push(&bytes[REPLAY_HEADER_LEN..]).expect("push");
+        let mut decoded = Vec::new();
+        while let Some(rec) = reader
+            .next_message::<ReplayRecord>()
+            .unwrap_or_else(|err| panic!("fixture {} decode: {err}", path.display()))
+        {
+            decoded.push(rec);
+        }
+        assert!(
+            reader.is_empty(),
+            "fixture {} left trailing bytes",
+            path.display()
+        );
+        assert!(
+            !decoded.is_empty(),
+            "fixture {} held no records",
+            path.display()
+        );
+
+        // Exact round-trip byte equality catches swapped same-typed fields and encoding drift.
+        let mut reencoded = encode_replay_header(header).to_vec();
+        for rec in &decoded {
+            reencoded.extend_from_slice(&encode_frame_to_vec(rec).expect("re-encode record"));
+        }
+        assert_eq!(
+            reencoded,
+            bytes,
+            "fixture {} must re-encode byte-for-byte identically",
+            path.display()
+        );
+
+        assert!(
+            decoded
+                .iter()
+                .any(|r| matches!(r, ReplayRecord::Msg(ServerMsg::MatchStart { .. }))),
+            "fixture {} must cover ServerMsg::MatchStart (MatchInfo + MatchRules)",
+            path.display()
+        );
+        assert!(
+            decoded
+                .iter()
+                .any(|r| matches!(r, ReplayRecord::Keyframe { .. })),
+            "fixture {} must cover ReplayRecord::Keyframe",
+            path.display()
+        );
+        assert!(
+            decoded
+                .iter()
+                .any(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Tick(_)))),
+            "fixture {} must cover ServerMsg::Tick (SideRecord)",
+            path.display()
+        );
+        assert!(
+            decoded
+                .iter()
+                .any(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Spectate(_)))),
+            "fixture {} must cover ServerMsg::Spectate (FullRecord)",
+            path.display()
+        );
+        assert!(
+            decoded
+                .iter()
+                .any(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Resumed { .. }))),
+            "fixture {} must cover ServerMsg::Resumed",
+            path.display()
+        );
+        assert!(
+            decoded
+                .iter()
+                .any(|r| matches!(r, ReplayRecord::Orders { .. })),
+            "fixture {} must cover ReplayRecord::Orders (SlotOrder / Order)",
+            path.display()
+        );
+    }
+}
+
+/// Regenerates `registry/fixtures/rev_<epoch>_<minor>.bin` when run explicitly with
+/// `DOTAOSS_WRITE_REV_FIXTURE=1`.
+#[test]
+fn write_current_revision_fixture_when_requested() {
+    if std::env::var_os("DOTAOSS_WRITE_REV_FIXTURE").is_none() {
+        return;
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("registry/fixtures");
+    let path = dir.join(format!(
+        "rev_{}_{}.bin",
+        WireRevision::CURRENT.epoch,
+        WireRevision::CURRENT.minor
+    ));
+    let mut records = Vec::new();
+    for msg in super::fixtures::all_server_msgs() {
+        records.push(ReplayRecord::Msg(msg));
+    }
+    records.extend(super::fixtures::all_replay_records());
+    let mut bytes = encode_replay_header(ReplayHeader::current([0u8; 32])).to_vec();
+    for rec in &records {
+        bytes.extend_from_slice(&encode_frame_to_vec(rec).expect("encode fixture record"));
+    }
+    std::fs::write(&path, &bytes).expect("write fixture");
+}
+
+/// Post-freeze evolution contract: appending a variant to an enum reads old recordings whole,
+/// while appending an optional field to an existing struct breaks them; `WorldView::later` costs
+/// one empty-vec byte per frame.
+#[test]
+fn post_freeze_evolution_rule_holds_on_postcard_bytes() {
+    use serde::Serialize;
+
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    struct OldUnit {
+        id: u32,
+        hp: i32,
+    }
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    enum OldFact {
+        Reserved,
+    }
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    enum OldEvent {
+        Damaged { amount: i32 },
+        Died { unit: u32 },
+    }
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    struct OldView {
+        units: Vec<OldUnit>,
+        events: Vec<OldEvent>,
+        later: Vec<OldFact>,
+    }
+
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    struct BrokenUnit {
+        id: u32,
+        hp: i32,
+        mana: Option<i32>,
+    }
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    struct BrokenView {
+        units: Vec<BrokenUnit>,
+        events: Vec<OldEvent>,
+        later: Vec<OldFact>,
+    }
+
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    enum GrownFact {
+        Reserved,
+        UnitGlow { unit: u32, level: u8 },
+    }
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    enum GrownEvent {
+        Damaged { amount: i32 },
+        Died { unit: u32 },
+        Paid { to: u8, amount: i32 },
+    }
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    struct GrownView {
+        units: Vec<OldUnit>,
+        events: Vec<GrownEvent>,
+        later: Vec<GrownFact>,
+    }
+
+    let raw = postcard::to_allocvec(&OldView {
+        units: vec![OldUnit { id: 7, hp: 640 }, OldUnit { id: 9, hp: 1 }],
+        events: vec![OldEvent::Damaged { amount: 12 }, OldEvent::Died { unit: 9 }],
+        later: Vec::new(),
+    })
+    .expect("encode old");
+
+    let broken_ok = postcard::from_bytes::<BrokenView>(&raw)
+        .is_ok_and(|v| v.units.len() == 2 && v.units[1].id == 9 && v.units[1].hp == 1);
+    assert!(
+        !broken_ok,
+        "an optional field at the end of a struct must not read an old recording intact"
+    );
+
+    let grown = postcard::from_bytes::<GrownView>(&raw).expect("trailing enum variants read whole");
+    assert_eq!(
+        grown.units,
+        [OldUnit { id: 7, hp: 640 }, OldUnit { id: 9, hp: 1 }]
+    );
+    assert_eq!(
+        grown.events,
+        [
+            GrownEvent::Damaged { amount: 12 },
+            GrownEvent::Died { unit: 9 }
+        ]
+    );
+    assert!(grown.later.is_empty());
+
+    #[derive(Serialize)]
+    struct Without {
+        units: Vec<u8>,
+    }
+    #[derive(Serialize)]
+    struct With {
+        units: Vec<u8>,
+        later: Vec<LaterFact>,
+    }
+    let a = postcard::to_allocvec(&Without { units: vec![1] }).expect("encode");
+    let b = postcard::to_allocvec(&With {
+        units: vec![1],
+        later: Vec::new(),
+    })
+    .expect("encode");
+    assert_eq!(b.len() - a.len(), 1);
+}
+
 /// Every type reachable from the things that cross the wire, the report a
 /// launcher reads among them, each enum traced on its own so that no variant
 /// goes unseen.
@@ -262,10 +628,15 @@ fn trace_wire() -> Registry {
     trace::<AttackTarget>(&mut tracer, &samples, &mut enums);
     trace::<PutTarget>(&mut tracer, &samples, &mut enums);
     trace::<Cheat>(&mut tracer, &samples, &mut enums);
+    trace::<CheatRestore>(&mut tracer, &samples, &mut enums);
+    trace::<RefreshWhat>(&mut tracer, &samples, &mut enums);
+    trace::<CheatVitals>(&mut tracer, &samples, &mut enums);
     trace::<DemoUnit>(&mut tracer, &samples, &mut enums);
     trace::<ControlKind>(&mut tracer, &samples, &mut enums);
     trace::<EventKind>(&mut tracer, &samples, &mut enums);
-    trace::<GoldAwardKind>(&mut tracer, &samples, &mut enums);
+    trace::<GoldWhy>(&mut tracer, &samples, &mut enums);
+    trace::<Payment>(&mut tracer, &samples, &mut enums);
+    trace::<MapEdition>(&mut tracer, &samples, &mut enums);
     trace::<RejectReason>(&mut tracer, &samples, &mut enums);
     trace::<DamageKind>(&mut tracer, &samples, &mut enums);
     trace::<Inflictor>(&mut tracer, &samples, &mut enums);
@@ -300,7 +671,10 @@ fn trace_wire() -> Registry {
     trace::<Disassembly>(&mut tracer, &samples, &mut enums);
     trace::<LotusTier>(&mut tracer, &samples, &mut enums);
     trace::<ForcedPhase>(&mut tracer, &samples, &mut enums);
-    trace::<UnitActionPhase>(&mut tracer, &samples, &mut enums);
+    trace::<ActionPhase>(&mut tracer, &samples, &mut enums);
+    trace::<CourierPhase>(&mut tracer, &samples, &mut enums);
+    trace::<ZoneShape>(&mut tracer, &samples, &mut enums);
+    trace::<LaterFact>(&mut tracer, &samples, &mut enums);
     trace::<AbortReason>(&mut tracer, &samples, &mut enums);
     trace::<UpgradeKind>(&mut tracer, &samples, &mut enums);
     trace::<BarrierKind>(&mut tracer, &samples, &mut enums);

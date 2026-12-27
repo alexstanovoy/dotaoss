@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use std::path::{Path, PathBuf};
 
-use dotaoss_client::{IssuedOrder, Link, Transport};
+use dotaoss_client_sdk::{IssuedOrder, Link, Transport};
 use dotaoss_proto::{
     Cheat, HeroId, ItemId, MapId, Order, ReplayRecord, ServerMsg, Team, UnitKind, Vec2,
 };
@@ -108,7 +108,7 @@ fn scripted() -> Left {
 
 fn observer(address: &str) -> thread::JoinHandle<()> {
     let mut link = Link::connect(address, crate::common::IO_GUARD).expect("observer connected");
-    let lobby = dotaoss_client::greet(
+    let lobby = dotaoss_client_sdk::greet(
         &mut link,
         dotaoss_proto::Role::Spectator,
         "not-a-seat",
@@ -226,13 +226,6 @@ fn metadata_keeps_the_seated_player_name_for_a_standalone_replay() {
         [(0, "meta", true, None)],
         "only the held seat, not the observer"
     );
-    assert!(
-        !meta
-            .records
-            .iter()
-            .any(|record| matches!(record, MetaRecord::SeatName { .. })),
-        "the identity is the one record of who sat"
-    );
     let rebuilt = dotaoss_replay::reader::meta_of_replay_with_rules_identity(
         std::fs::File::open(&files.replay).expect("replay"),
         dotaoss_world::SIM_FINGERPRINT,
@@ -286,22 +279,21 @@ fn metadata_keeps_the_destroyed_towers_lane_and_tier() {
         .records
         .iter()
         .filter_map(|record| match record {
-            MetaRecord::StructureLocation {
-                index,
-                lane,
-                tier,
-                ranged,
-            } => Some((*index, *lane, *tier, *ranged)),
+            MetaRecord::Structure {
+                lane, tier, ranged, ..
+            } => Some((*lane, *tier, *ranged)),
             _ => None,
         })
         .collect();
     assert_eq!(locations.len(), falls.len());
     for (index, (_, _, _, lane, tier, ranged)) in falls.iter().enumerate() {
-        assert_eq!(locations[index], (index as u32, *lane, *tier, *ranged));
+        assert_eq!(locations[index], (*lane, *tier, *ranged));
     }
-    assert!(locations.iter().any(|(_, lane, tier, _)| *lane
-        == Some(dotaoss_core::rules::LANE_MID)
-        && *tier == Some(1)));
+    assert!(
+        locations.iter().any(
+            |(lane, tier, _)| *lane == Some(dotaoss_core::rules::LANE_MID) && *tier == Some(1)
+        )
+    );
 }
 
 #[test]
@@ -352,7 +344,11 @@ fn a_match_leaves_its_metadata_in_a_file_and_in_its_replay_and_the_recorder_writ
     let last_tick = records
         .iter()
         .filter_map(|r| match r {
-            ReplayRecord::Msg(ServerMsg::Spectate(rec)) => Some(rec.view.game_tick().index()),
+            ReplayRecord::Msg(ServerMsg::Spectate(rec)) => Some(
+                rec.view
+                    .game_tick(dotaoss_proto::Ticks::new(pregame))
+                    .index(),
+            ),
             _ => None,
         })
         .next_back()

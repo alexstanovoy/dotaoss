@@ -311,6 +311,7 @@ impl<A: Access> Game<A> {
                     cheat: Box::new(setup.cheat),
                 },
                 seen,
+                layout: None,
             });
         }
         let empty: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seats];

@@ -32,10 +32,10 @@ use dotaoss_core::{
     neutral_artifact_tier, purchase_parts, rules, rules_for, sold_items,
 };
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, Aim, Attribute, Cheat, EffectId, EntityId, EventKind, Fixed, HeroId,
-    ItemId, ItemSlot, Order, OutgoingOrder, Pick, PlayerView, RulePreset, RuneKind, SideFacts,
-    SlotId, TalentSlot, Target, Team, TickMode, UnitActionPhase, UnitKind, UnitView, Vec2,
-    WorldView, encode_frame_to_vec,
+    AbilityId, AbilitySlot, ActionPhase, Aim, Attribute, Cheat, EffectId, EntityId, EventKind,
+    Fixed, HeroId, ItemId, ItemSlot, Order, OutgoingOrder, Pick, PlayerView, RulePreset, RuneKind,
+    SideFacts, SlotId, TalentSlot, Target, Team, TickMode, UnitKind, UnitView, Vec2, WorldView,
+    encode_frame_to_vec,
 };
 use dotaoss_world::chat::SeatChat;
 use dotaoss_world::{
@@ -947,11 +947,11 @@ impl<'a> MatchDriver<'a> {
     fn swinging(&mut self, seat: SlotId) -> bool {
         let side = self.side_record(Self::side_of(seat));
         unit_of(&side.view, seat)
-            .and_then(|u| u.action_phase())
+            .and_then(|u| u.action)
             .is_some_and(|action| {
                 matches!(
                     action.phase,
-                    UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing
+                    ActionPhase::AttackWindup | ActionPhase::AttackBackswing
                 )
             })
     }
@@ -1233,16 +1233,18 @@ impl<'a> MatchDriver<'a> {
                     self.cov.items_used.insert(ItemId::ELDWURMS_EDDA);
                 }
                 if let Some(n) = u.neutral {
-                    if crafted.contains(&p.slot) {
-                        if neutral_artifact_tier(n.artifact).is_some() {
-                            self.cov.neutral_artifacts.insert(n.artifact);
+                    if let Some(artifact) = n.artifact {
+                        if crafted.contains(&p.slot) && neutral_artifact_tier(artifact).is_some() {
+                            self.cov.neutral_artifacts.insert(artifact);
                         }
-                        if let Some(e) = n.enchantment {
-                            self.cov.neutral_enchantments.insert(e.item);
+                        if is_gameplay_unbuyable(artifact) {
+                            self.cov.objective_and_gameplay_items.insert(artifact);
                         }
                     }
-                    if is_gameplay_unbuyable(n.artifact) {
-                        self.cov.objective_and_gameplay_items.insert(n.artifact);
+                    if crafted.contains(&p.slot)
+                        && let Some(e) = n.enchantment
+                    {
+                        self.cov.neutral_enchantments.insert(e.item);
                     }
                 }
                 for st in u.items.iter().flatten() {
@@ -2000,7 +2002,7 @@ fn drill_tier_neutral_actives(d: &mut MatchDriver<'_>, allied_rad_t1: Vec2, alli
         .filter_map(|s| {
             let seat = SlotId::new(s).expect("slot fits");
             let side = d.side_record(MatchDriver::side_of(seat));
-            let art = unit_of(&side.view, seat)?.neutral?.artifact;
+            let art = unit_of(&side.view, seat)?.neutral?.artifact?;
             let active = item_def(art).is_some_and(|def| def.aim.is_some());
             (active && !d.cov.items_used.contains(&art)).then_some((seat, art))
         })
@@ -2065,7 +2067,7 @@ fn forage_three_foods_if_present(d: &mut MatchDriver<'_>, slice_idx: usize) {
         sv.players.iter().find_map(|p| {
             let u = p.unit.and_then(|id| sv.units.iter().find(|u| u.id == id))?;
             u.neutral
-                .is_some_and(|n| n.artifact == foragers_kit)
+                .is_some_and(|n| n.artifact == Some(foragers_kit))
                 .then_some(p.slot)
         })
     };
@@ -2206,7 +2208,9 @@ fn activate_freshly_bought_item(
             );
             for (i, ab) in ou.abilities.iter().enumerate() {
                 if !ab.passive
-                    && ab.visible()
+                    && dotaoss_core::ability_visible(ab.id, ou.upgrades.scepter, |ef| {
+                        ou.effects.iter().any(|e| e.id == ef)
+                    })
                     && ab.level.unwrap_or(0) > 0
                     && let Some(ord) = find_legal_cast_order(
                         d,
@@ -2511,7 +2515,9 @@ fn run_cast_drill(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
                 let Some(me) = unit_of(&side_rec.view, seat) else {
                     continue;
                 };
-                if me.cast().is_some() || me.channel().is_some() {
+                if me.action.is_some_and(|a| {
+                    matches!(a.phase, ActionPhase::CastPoint | ActionPhase::Channel)
+                }) {
                     continue;
                 }
                 let probe = build_probe(&side_rec.view, me, tree, tower);
@@ -2520,7 +2526,9 @@ fn run_cast_drill(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
                     let ab_idx = (cursor[ci] + offset) % count;
                     let ab = &me.abilities[ab_idx];
                     if ab.passive
-                        || !ab.visible()
+                        || !dotaoss_core::ability_visible(ab.id, me.upgrades.scepter, |ef| {
+                            me.effects.iter().any(|e| e.id == ef)
+                        })
                         || ab.level.unwrap_or(0) == 0
                         || ab.cooldown_left().count() > 0
                     {
@@ -2586,7 +2594,7 @@ fn run_active_item_drill(d: &mut MatchDriver<'_>) {
             let side = d.side_record(MatchDriver::side_of(seat));
             match unit_of(&side.view, seat) {
                 Some(u) => {
-                    let neut = u.neutral.map(|n| n.artifact);
+                    let neut = u.neutral.and_then(|n| n.artifact);
                     let gris = find_item_slot(u, ItemId::GRISGRIS);
                     let edda = neut == Some(ItemId::ELDWURMS_EDDA)
                         || find_item_slot(u, ItemId::ELDWURMS_EDDA).is_some();
@@ -2701,12 +2709,7 @@ fn run_movement_and_skirmish(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
             let Some(me) = unit_of(v, seat) else {
                 continue;
             };
-            if me.cast().is_some()
-                || me.channel().is_some()
-                || me
-                    .action_phase()
-                    .is_some_and(|p| p.phase != UnitActionPhase::IdleMove)
-            {
+            if me.action.is_some() {
                 continue;
             }
             if let Some(enemy) = v
@@ -5195,31 +5198,31 @@ fn run_kit_slices_parallel(specs: &[KitSliceSpec]) -> Vec<PinRunOutcome> {
 /// full-coverage matches. Independent of internal `StateHash` / ECS layout.
 const COVERAGE_BEHAVIORAL_PINS: &[(&str, u64, u64)] = &[
     // BEGIN_COVERAGE_BEHAVIORAL_PINS
-    ("heroes_00", 0x319c_9575_4b7a_3ad2, 0x71c8_2db8_52da_bf34),
-    ("heroes_01", 0x1667_effc_6cac_5302, 0x5a4a_b6d0_f7ed_d87f),
-    ("heroes_02", 0xd3dd_9960_c908_c4c2, 0x6271_fc1c_2474_14e1),
-    ("heroes_03", 0xcc73_735f_1563_2dd3, 0xb4bb_a2c1_62bd_8c85),
-    ("heroes_04", 0x266b_ac41_b2e8_0470, 0x5366_08e7_923b_b675),
-    ("heroes_05", 0x7df9_6269_1c8d_9702, 0x5005_0185_3874_df1c),
-    ("heroes_06", 0x3f01_7563_6b60_e339, 0x2c1f_9967_511b_5260),
-    ("heroes_07", 0x637b_95aa_bfd1_cc3f, 0x1603_e855_1547_ec5d),
-    ("heroes_08", 0x7da2_51d2_b533_03b7, 0x6c92_7b29_f456_c5f8),
-    ("heroes_09", 0xcf57_58ba_2cc7_ec6e, 0x3937_3b5c_9053_152a),
-    ("heroes_10", 0xe1a6_cc61_817a_0848, 0x3984_baba_6edc_f957),
-    ("heroes_11", 0x9498_d33e_c39f_163e, 0x83cb_d21b_8ff0_e278),
-    ("heroes_12", 0x60f1_bece_462f_7019, 0x2ae8_dd36_859b_ee64),
-    ("heroes_13", 0x79f5_2a88_c68d_4e5c, 0xac8f_d5a2_bd36_a187),
-    ("heroes_14", 0x7df4_c54f_e6bc_ce9e, 0xe862_36ec_2d6e_8ad4),
-    ("heroes_15", 0x963f_6008_1df8_6140, 0x5b87_5f92_833d_a4b4),
+    ("heroes_00", 0xb914_8c57_4974_d531, 0x8ef6_9bce_49eb_de52),
+    ("heroes_01", 0x6466_6520_641f_e59f, 0x0ff4_7b6a_2c17_fab7),
+    ("heroes_02", 0xf00f_a776_b758_fe31, 0xa03d_370c_0897_8dae),
+    ("heroes_03", 0x425c_cdc7_d982_4c26, 0xe202_ad53_74db_83fb),
+    ("heroes_04", 0x849e_8fd6_5478_7fc8, 0xc4b2_b8c2_1b66_87d0),
+    ("heroes_05", 0x1306_acb9_f569_5def, 0x5c52_1ce2_09dc_5cfc),
+    ("heroes_06", 0x900b_963b_ca31_caaa, 0x1efa_aca1_17c6_d424),
+    ("heroes_07", 0x59f2_d917_bb51_314b, 0x0083_6074_e2ff_fbcd),
+    ("heroes_08", 0xb843_40f4_7dfd_4e2a, 0x6a64_d78b_1dcf_5d6b),
+    ("heroes_09", 0xc7e1_6346_9c99_3744, 0x18e0_1d88_e5cd_4a60),
+    ("heroes_10", 0x5f48_08a5_dd0e_c2d3, 0xa074_0875_468c_e4d3),
+    ("heroes_11", 0x163e_e81f_3644_0433, 0x1187_75e3_f3ae_2f42),
+    ("heroes_12", 0x8b43_1e56_1437_33bb, 0xe598_5f3c_5154_69bb),
+    ("heroes_13", 0x5f84_7b45_1ff0_cd4c, 0xc0d1_19a3_2996_b131),
+    ("heroes_14", 0x92fa_7ebe_a9ac_b71e, 0x37e8_5af7_5255_235c),
+    ("heroes_15", 0xd5b4_7b07_48ef_b95d, 0xf0b7_5956_cfcd_e571),
     (
         "heroes_overflow_00",
-        0xadd0_4c5f_6108_9494,
-        0xf51c_c38b_9376_d29e,
+        0xec75_0470_d3d8_cdf6,
+        0x91b6_9061_6108_84e6,
     ),
     (
         "objectives_all",
-        0x8280_c64d_780f_925b,
-        0xad83_672d_16ea_9de9,
+        0x977c_6620_5d88_a331,
+        0xe5ee_40e8_456f_ad0f,
     ),
     // END_COVERAGE_BEHAVIORAL_PINS
 ];
@@ -5233,180 +5236,180 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         name: "kit01_a",
         final_tick: 139,
         world_hash: 0x7274_3c0a_35ce_da81,
-        orders_hash: 0x6dcd_47ee_307d_2104,
-        view_hash: 0x7558_0323_08b2_0bda,
-        events_hash: 0x747b_5988_88a4_24e7,
+        orders_hash: 0x1775_e227_0b57_7bda,
+        view_hash: 0x2b0e_1ebb_4abe_c0dd,
+        events_hash: 0x7128_efab_e5f8_cf02,
     },
     KitPin {
         kit: "kit01",
         name: "kit01_b",
         final_tick: 151,
         world_hash: 0x2208_f879_daba_02b6,
-        orders_hash: 0xdbbe_5573_11cf_5d36,
-        view_hash: 0xe516_8435_b936_5744,
-        events_hash: 0xfa49_f2e9_a559_4064,
+        orders_hash: 0x9e59_8a63_6147_fca4,
+        view_hash: 0x0609_50e7_1e58_2ef7,
+        events_hash: 0x6104_7e92_879b_ed16,
     },
     KitPin {
         kit: "kit02",
         name: "kit02_a",
         final_tick: 158,
         world_hash: 0x1442_ee16_2821_783a,
-        orders_hash: 0x32b6_2fa7_2747_96db,
-        view_hash: 0x1888_f071_2760_1853,
-        events_hash: 0xf54e_de82_f9a7_4bf9,
+        orders_hash: 0xbb51_9a44_b95b_ab49,
+        view_hash: 0x6a4f_3deb_5529_c442,
+        events_hash: 0xec96_e3bd_7e4a_269c,
     },
     KitPin {
         kit: "kit02",
         name: "kit02_b",
         final_tick: 153,
         world_hash: 0x5b1f_0a6a_87f2_9c37,
-        orders_hash: 0x4585_5280_45c5_8a34,
-        view_hash: 0xf174_c59d_33e6_111f,
-        events_hash: 0x1820_e284_1e45_6e63,
+        orders_hash: 0xd8dd_e790_8094_f68e,
+        view_hash: 0xfe0a_4839_a7ba_6851,
+        events_hash: 0x1ae0_1473_d37d_ffed,
     },
     KitPin {
         kit: "kit03",
         name: "kit03_a",
         final_tick: 257,
         world_hash: 0xe167_b759_fd3f_0d26,
-        orders_hash: 0x0b07_f6bf_1e6a_42ea,
-        view_hash: 0x796c_37d2_2dcf_9407,
-        events_hash: 0xe891_77d9_bf1b_e880,
+        orders_hash: 0xfd12_8ec5_c756_d056,
+        view_hash: 0x78a3_32b5_ab37_7470,
+        events_hash: 0x9245_3210_554e_6dd1,
     },
     KitPin {
         kit: "kit03",
         name: "kit03_b",
         final_tick: 155,
         world_hash: 0xa1f6_7ef6_e24c_071e,
-        orders_hash: 0x401e_3c6f_9bbb_d6a6,
-        view_hash: 0x44c2_a647_0b21_e73c,
-        events_hash: 0x80b9_8c8b_a2ef_29ae,
+        orders_hash: 0xb6dd_b2f6_d650_513e,
+        view_hash: 0x32fd_cd60_42c4_f6c1,
+        events_hash: 0xa872_79b3_92e6_bcb8,
     },
     KitPin {
         kit: "kit04",
         name: "kit04_a",
         final_tick: 145,
         world_hash: 0xe443_9248_2f77_c5fd,
-        orders_hash: 0x11ba_05da_d92b_ea30,
-        view_hash: 0x84b0_13e8_e8a0_90cb,
-        events_hash: 0x22aa_9e93_d40a_9a98,
+        orders_hash: 0x3b58_fc4a_e38c_ec0e,
+        view_hash: 0xa303_e864_0ec1_5037,
+        events_hash: 0x8e0b_f83d_3b88_5a2b,
     },
     KitPin {
         kit: "kit04",
         name: "kit04_b",
         final_tick: 146,
         world_hash: 0x4f77_4427_11dc_aad3,
-        orders_hash: 0x9568_5e4d_04d6_2c87,
-        view_hash: 0x9e95_23f7_7ba3_7308,
-        events_hash: 0xf5db_b7ae_b063_8820,
+        orders_hash: 0x6464_52f0_e806_68ff,
+        view_hash: 0x88d5_8879_0b5d_3fdd,
+        events_hash: 0x131a_3a2a_250c_3930,
     },
     KitPin {
         kit: "kit05",
         name: "kit05_a",
         final_tick: 235,
         world_hash: 0xc7ef_d541_2775_dc7a,
-        orders_hash: 0x8518_e8bb_da79_b129,
-        view_hash: 0x2bb5_2b74_d976_3d83,
-        events_hash: 0x1637_5fd1_7175_76b4,
+        orders_hash: 0xf5d2_3173_6b07_5399,
+        view_hash: 0x9cee_448b_8780_408d,
+        events_hash: 0x16a6_d1ab_d540_0cfb,
     },
     KitPin {
         kit: "kit05",
         name: "kit05_b",
         final_tick: 159,
         world_hash: 0x7bae_f202_1e01_df07,
-        orders_hash: 0x0bb7_d091_b73e_7e08,
-        view_hash: 0x6c91_13cf_3623_31b4,
-        events_hash: 0xd7d2_bf81_217c_054b,
+        orders_hash: 0xb5e9_f2c8_1d23_57ce,
+        view_hash: 0xcd62_0e58_ca61_9cd0,
+        events_hash: 0x6b96_15d7_d014_d3cb,
     },
     KitPin {
         kit: "kit06",
         name: "kit06_a",
         final_tick: 138,
         world_hash: 0xf32c_04d3_cdc2_9cb1,
-        orders_hash: 0xba93_511e_ddd6_49bb,
-        view_hash: 0xcf1e_14fc_8344_74ee,
-        events_hash: 0xeaf9_ffbc_10ab_a5b0,
+        orders_hash: 0x42c3_0587_5d92_5db7,
+        view_hash: 0x3dca_0840_2f86_65e9,
+        events_hash: 0xb6a0_204f_1653_f68d,
     },
     KitPin {
         kit: "kit06",
         name: "kit06_b",
         final_tick: 161,
         world_hash: 0x8980_a7b9_1722_d346,
-        orders_hash: 0x03ef_083e_0db7_b77a,
-        view_hash: 0x448b_07ed_7bf3_1446,
-        events_hash: 0x1f2c_51bb_24fa_7ebb,
+        orders_hash: 0x974e_4d26_f101_8568,
+        view_hash: 0x3a22_7969_1b74_b474,
+        events_hash: 0x8d03_4243_ae6b_bf14,
     },
     KitPin {
         kit: "kit07",
         name: "kit07_a",
         final_tick: 135,
         world_hash: 0x4c4b_5309_361c_c177,
-        orders_hash: 0xb0cd_5c67_3780_f2f2,
-        view_hash: 0xfb09_9364_be4e_72d5,
-        events_hash: 0x318f_01a7_954b_b26b,
+        orders_hash: 0x413d_1e58_65df_0184,
+        view_hash: 0x71d9_798c_290b_b2d2,
+        events_hash: 0x5330_e32e_6edc_5dfb,
     },
     KitPin {
         kit: "kit07",
         name: "kit07_b",
         final_tick: 244,
         world_hash: 0x23c1_d947_7469_d116,
-        orders_hash: 0x2d0e_6b17_8c65_d11d,
-        view_hash: 0x5d66_ef23_1502_0a4b,
-        events_hash: 0x206e_69ff_6b39_704b,
+        orders_hash: 0x2315_fee9_7e8b_8cbf,
+        view_hash: 0x424d_4fcd_09f6_441f,
+        events_hash: 0x0786_46d4_7ccd_3320,
     },
     KitPin {
         kit: "kit08",
         name: "kit08_a",
         final_tick: 142,
         world_hash: 0xb09e_44e9_7cae_fb32,
-        orders_hash: 0x868b_4cd8_1d84_4734,
-        view_hash: 0x3dff_7bcd_da34_2090,
-        events_hash: 0x9bf0_59f2_05cd_1823,
+        orders_hash: 0xa054_21f1_07aa_dd12,
+        view_hash: 0x53eb_8f9e_6677_2d9e,
+        events_hash: 0x30b1_882e_5ca9_f552,
     },
     KitPin {
         kit: "kit08",
         name: "kit08_b",
         final_tick: 142,
         world_hash: 0xd3fd_8554_318a_5a4a,
-        orders_hash: 0xb1e5_56a0_ea00_0629,
-        view_hash: 0x6e90_c88a_3a82_7c27,
-        events_hash: 0xc1d7_c71d_238b_acb9,
+        orders_hash: 0x40f4_7529_f7e1_ec0d,
+        view_hash: 0xf76a_64f0_39c8_705e,
+        events_hash: 0x0ae4_5751_1a35_c2c6,
     },
     KitPin {
         kit: "kit09",
         name: "kit09_a",
         final_tick: 138,
         world_hash: 0x1b55_06ba_0bb0_1db3,
-        orders_hash: 0xb499_a20f_86fd_82ef,
-        view_hash: 0x52a0_e6a9_912a_737e,
-        events_hash: 0xbf58_3772_eb2d_8fad,
+        orders_hash: 0x5c45_e45d_8f51_1473,
+        view_hash: 0x2bd8_004e_f14c_47df,
+        events_hash: 0x7799_e5c3_8721_1e5b,
     },
     KitPin {
         kit: "kit09",
         name: "kit09_b",
         final_tick: 234,
         world_hash: 0xc144_2afd_cfff_1fd5,
-        orders_hash: 0x19a2_ae56_00f8_ec6c,
-        view_hash: 0x6156_45e1_8439_ee08,
-        events_hash: 0x9aa4_6042_ae9d_3d05,
+        orders_hash: 0x88cd_bc55_e128_5576,
+        view_hash: 0xb909_2395_ea77_e7c0,
+        events_hash: 0xf462_6818_d877_e90f,
     },
     KitPin {
         kit: "kit10",
         name: "kit10_a",
         final_tick: 135,
         world_hash: 0x2fd7_6f7a_afd2_8d4b,
-        orders_hash: 0xa357_632f_d9bd_1942,
-        view_hash: 0xeaab_76b0_87da_3f99,
-        events_hash: 0xcfcd_9029_92c2_c433,
+        orders_hash: 0x0616_684e_30c7_abca,
+        view_hash: 0x88a1_99ef_5a77_f7e3,
+        events_hash: 0xf335_e731_5af5_8a33,
     },
     KitPin {
         kit: "kit10",
         name: "kit10_b",
         final_tick: 136,
         world_hash: 0x72db_060f_7ab7_1f86,
-        orders_hash: 0x3879_d767_5b9a_5f0e,
-        view_hash: 0x01f6_c950_fb05_36c0,
-        events_hash: 0x7c10_cec3_a5f4_a42a,
+        orders_hash: 0x4baa_13d3_eb04_c4c0,
+        view_hash: 0x74ea_110f_bb33_58d1,
+        events_hash: 0x52da_054a_de14_0e53,
     },
     // END_KIT_COVERAGE_PINS
 ];

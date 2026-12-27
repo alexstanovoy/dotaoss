@@ -22,8 +22,8 @@ fn moonlight_shadow_keeps_its_full_length_once_the_fade_is_over() {
     let clock = |s: &TestServer| {
         let shadow = s.view(mirana).effect(Ef::MOONLIGHT_SHADOW).unwrap();
         (
-            shadow.ticks_left.unwrap().count(),
-            shadow.ticks_total.unwrap().count(),
+            shadow.time.unwrap().left.count(),
+            shadow.time.unwrap().total.count(),
         )
     };
     s.advance(1.s());

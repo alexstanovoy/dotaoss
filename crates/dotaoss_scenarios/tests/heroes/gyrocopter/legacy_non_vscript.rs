@@ -4,7 +4,7 @@
 //!
 //! All standard Dota 7.42a gameplay coverage lives in the sibling oracle-verified modules.
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::Talent;
 use dotaoss_proto::{
     AbilityId as Ab, DraftedKit, EffectId as Ef, EventKind, HeroId, Inflictor, ItemId,
@@ -281,7 +281,16 @@ fn gyrocopter_homing_missile_awards_gold_and_xp_when_destroyed_by_enemy_attacks(
         .since(mark)
         .all()
         .find_map(|ev| match ev.kind {
-            EventKind::Died { unit, bounty, .. } if unit == missile_id => Some(bounty),
+            EventKind::Paid {
+                payment:
+                    dotaoss_proto::Payment::Gold {
+                        amount,
+                        why: dotaoss_proto::GoldWhy::KillBounty,
+                        ..
+                    },
+                from: Some(u),
+                ..
+            } if u == missile_id => Some(Some(amount)),
             _ => None,
         });
     assert_eq!(

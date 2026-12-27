@@ -19,7 +19,6 @@ const STATUS_TABLE: &[(u32, &str)] = &[
     (StatusFlags::INVULNERABLE, "INVULNERABLE"),
     (StatusFlags::CHANNELLING, "CHANNELLING"),
     (StatusFlags::FEARED, "FEARED"),
-    (StatusFlags::CASTING, "CASTING"),
     (StatusFlags::SILENCED, "SILENCED"),
     (StatusFlags::ROOTED, "ROOTED"),
     (StatusFlags::DISARMED, "DISARMED"),
@@ -75,10 +74,8 @@ fn write_unit_summary(out: &mut String, label: &str, unit: &UnitView) {
     .expect("write to String");
     writeln!(
         out,
-        "    statuses={statuses:?} phase={:?} cast={:?} channel={:?} active_item={:?} queue={:?}",
-        unit.action_phase(),
-        unit.cast(),
-        unit.channel(),
+        "    statuses={statuses:?} action={:?} active_item={:?} queue={:?}",
+        unit.action,
         unit.active_item(),
         unit.queue(),
     )
@@ -87,7 +84,7 @@ fn write_unit_summary(out: &mut String, label: &str, unit: &UnitView) {
         let effects: Vec<_> = unit
             .effects
             .iter()
-            .map(|e| format!("{:?}(left={:?},stacks={:?})", e.id, e.ticks_left, e.stacks))
+            .map(|e| format!("{:?}(time={:?},stacks={:?})", e.id, e.time, e.stacks))
             .collect();
         writeln!(out, "    effects=[{}]", effects.join(", ")).expect("write to String");
     }

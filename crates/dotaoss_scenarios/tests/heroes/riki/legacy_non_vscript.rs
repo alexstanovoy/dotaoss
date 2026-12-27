@@ -54,8 +54,12 @@ fn riki_legacy_edda_ground_zone_fog_assist_xp_and_procs() {
         let zone = |v: &WorldView| {
             v.ground_zones
                 .iter()
-                .find(|z| z.ability == Ab::SMOKE_SCREEN && z.center == center && z.radius == 400)
-                .map(|z| z.remaining_ticks)
+                .find(|z| {
+                    z.inflictor == dotaoss_proto::Inflictor::Ability(Ab::SMOKE_SCREEN)
+                        && z.at == center
+                        && z.shape == dotaoss_proto::ZoneShape::Circle { radius: 400 }
+                })
+                .map(|z| z.remaining)
         };
         assert_eq!(zone(&s.view_of(riki)), Some(dotaoss_proto::Ticks::new(135)));
         assert_eq!(zone(&s.view_of(axe)), Some(dotaoss_proto::Ticks::ZERO));

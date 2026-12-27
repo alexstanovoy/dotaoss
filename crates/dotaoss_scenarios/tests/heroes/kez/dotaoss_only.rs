@@ -122,14 +122,8 @@ fn kez_shodo_sai_parry_cancel_replaces_shodo_sai_on_the_bar() {
     .build();
     s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
     s.advance(100.ms());
-    let bar = |s: &TestServer| -> Vec<Ab> {
-        s.view(kez)
-            .abilities
-            .iter()
-            .filter(|a| a.visible())
-            .map(|a| a.id)
-            .collect()
-    };
+    let bar =
+        |s: &TestServer| -> Vec<Ab> { s.view(kez).visible_abilities().map(|a| a.id).collect() };
     let expected = |third| {
         vec![
             Ab::FALCON_RUSH,

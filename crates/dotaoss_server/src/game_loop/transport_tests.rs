@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use dotaoss_client::{Ingested, IssuedOrder, Seat, Seated, SessionOptions};
+use dotaoss_client_sdk::{Ingested, IssuedOrder, Seat, Seated, SessionOptions};
 use dotaoss_proto::{AttackTarget, FrameReader, Order, SkippedTick};
 
 use super::*;
@@ -227,6 +227,7 @@ fn a_stalled_client_slows_neither_the_tick_nor_the_other_player() {
                         unit: None,
                         seen: Some(dotaoss_proto::Tick::new(BEFORE)),
                         queue: dotaoss_proto::QueueMode::Now,
+                        layout: None,
                         order: Order::Buy {
                             item: dotaoss_proto::ItemId::HEALING_SALVE,
                         },
@@ -968,6 +969,320 @@ mod matches {
         assert!(
             welcomed,
             "honest peer behind shared proxy IP must be welcomed"
+        );
+    }
+
+    #[test]
+    fn resumed_resets_sequence_window_after_client_restart() {
+        let (mut game, [lost, _steady]) = Match::two_seats(TickMode::Realtime, 30);
+        game.step();
+        let (_, rejoin) = output(&game.server, lost)
+            .iter()
+            .find_map(seated_with_rejoin)
+            .unwrap();
+        let glyph = |seq| ClientMsg::SeatOrder {
+            seq,
+            order: dotaoss_proto::SeatOrder::Buyback,
+            seen: Some(dotaoss_proto::Tick::new(1)),
+        };
+        for seq in 1..=40 {
+            game.input(lost, glyph(seq));
+        }
+        game.step();
+        game.event(NetEvent::Disconnected(lost));
+
+        // Fresh process restarts and numbers orders from 1 again.
+        let second = peer(&mut game.server);
+        game.input(second, hello("player", rejoin));
+        let resumed = |msgs: Vec<ServerMsg>| {
+            msgs.into_iter()
+                .find_map(|m| match m {
+                    ServerMsg::Resumed {
+                        committed, fates, ..
+                    } => Some((committed, fates.len())),
+                    _ => None,
+                })
+                .expect("Resumed")
+        };
+        assert_eq!(resumed(output(&game.server, second)), (40, 40));
+
+        game.input(second, glyph(1));
+        game.input(second, glyph(2));
+        game.step();
+        // Orders 3 and 4 are lost on the wire when connection 2 drops.
+        game.event(NetEvent::Disconnected(second));
+
+        let third = peer(&mut game.server);
+        game.input(third, hello("player", rejoin));
+        assert_eq!(
+            resumed(output(&game.server, third)),
+            (2, 2),
+            "only orders 1 and 2 of the prior connection were committed"
+        );
+    }
+
+    #[test]
+    fn resumed_restarted_client_session_adopts_next_seq_and_recovers_lost_orders() {
+        let (mut game, [lost, _steady]) = Match::two_seats(TickMode::Realtime, 30);
+        game.step();
+        let initial = output(&game.server, lost);
+        let (seated, rejoin) = initial.iter().find_map(seated_with_rejoin).unwrap();
+        let seat_order = |seq| ClientMsg::SeatOrder {
+            seq,
+            order: dotaoss_proto::SeatOrder::Buyback,
+            seen: Some(dotaoss_proto::Tick::new(1)),
+        };
+        for seq in 1..=40 {
+            game.input(lost, seat_order(seq));
+        }
+        game.step();
+        game.event(NetEvent::Disconnected(lost));
+
+        // Fresh Seat/ClientSession reconnects and adopts committed + 1 (41) without colliding with 1..=40.
+        let second = peer(&mut game.server);
+        game.input(second, hello("player", rejoin));
+        let mut seat = Seat::new(seated, SessionOptions::default());
+        for msg in output(&game.server, second) {
+            if matches!(
+                msg,
+                ServerMsg::MatchStart { .. } | ServerMsg::Resumed { .. } | ServerMsg::Tick(_)
+            ) {
+                let _ = seat.ingest(msg, &mut ()).expect("ingest resumed");
+            }
+        }
+        let session = seat.session_mut().expect("active ClientSession");
+        let _rebound = session.bind_connection(second);
+        let seen = session.tick().expect("baseline tick");
+        let issue = |session: &mut dotaoss_client_sdk::ClientSession| {
+            let issued = IssuedOrder::Seat(dotaoss_proto::SeatOrder::Buyback);
+            let mut captured = None;
+            let _seq = session
+                .seated()
+                .expect("ready seat")
+                .issue_unchecked(issued, seen, |sent| -> Result<(), ()> {
+                    captured = Some(sent.clone());
+                    Ok(())
+                })
+                .expect("issue_unchecked");
+            captured.expect("captured outgoing order")
+        };
+        let o41 = issue(session);
+        let o42 = issue(session);
+        let o43 = issue(session);
+        let o44 = issue(session);
+        assert_eq!([o41.seq, o42.seq, o43.seq, o44.seq], [41, 42, 43, 44]);
+
+        // Deliver 41 and 42 to server; 43 and 44 are lost when connection 2 drops.
+        for sent in [o41, o42] {
+            game.input(second, sent.message());
+        }
+        game.step();
+        game.event(NetEvent::Disconnected(second));
+
+        let third = peer(&mut game.server);
+        assert!(session.bind_connection(third));
+        game.input(third, hello("player", rejoin));
+        let mut resent_count = 0usize;
+        for msg in output(&game.server, third) {
+            if let ServerMsg::Resumed { committed, .. } = &msg {
+                assert_eq!(*committed, 42);
+            }
+            if matches!(msg, ServerMsg::Resumed { .. } | ServerMsg::Tick(_))
+                && let Ingested::Resumed { resend } =
+                    session.ingest(msg, &mut ()).expect("ingest third resumed")
+            {
+                resent_count = resend.len();
+            }
+        }
+        assert_eq!(
+            resent_count, 2,
+            "exactly the two uncommitted orders (43 and 44) must be scheduled for resend"
+        );
+    }
+
+    #[test]
+    fn server_ability_layout_check_returns_uniform_not_your_unit_for_foreign_unit() {
+        let (mut game, [p0, _p1]) = Match::two_seats(TickMode::Realtime, 30);
+        game.step();
+        let p0_msgs = output(&game.server, p0);
+        // Use a real non-owned unit visible to p0 (Radiant tower) and an unknown handle.
+        let tower_wire = p0_msgs
+            .iter()
+            .find_map(|m| match m {
+                ServerMsg::Tick(rec) => rec
+                    .view
+                    .units
+                    .iter()
+                    .find(|u| u.kind == dotaoss_proto::UnitKind::Tower)
+                    .map(|u| u.id),
+                _ => None,
+            })
+            .expect("p0 sees a tower");
+        let unknown_wire = dotaoss_proto::EntityId::new(999, 1);
+        for guess in 0u32..8 {
+            game.input(
+                p0,
+                ClientMsg::Order {
+                    seq: guess + 1,
+                    unit: Some(tower_wire),
+                    seen: Some(dotaoss_proto::Tick::new(1)),
+                    queue: dotaoss_proto::QueueMode::Now,
+                    layout: Some(guess),
+                    order: Order::Cast {
+                        slot: dotaoss_proto::AbilitySlot::of::<0>(),
+                        target: dotaoss_proto::Target::None,
+                    },
+                },
+            );
+            game.input(
+                p0,
+                ClientMsg::Order {
+                    seq: guess + 9,
+                    unit: Some(unknown_wire),
+                    seen: Some(dotaoss_proto::Tick::new(1)),
+                    queue: dotaoss_proto::QueueMode::Now,
+                    layout: Some(guess),
+                    order: Order::Cast {
+                        slot: dotaoss_proto::AbilitySlot::of::<0>(),
+                        target: dotaoss_proto::Target::None,
+                    },
+                },
+            );
+        }
+        game.input(
+            p0,
+            ClientMsg::Order {
+                seq: 17,
+                unit: None,
+                seen: Some(dotaoss_proto::Tick::new(1)),
+                queue: dotaoss_proto::QueueMode::Now,
+                layout: Some(99),
+                order: Order::Cast {
+                    slot: dotaoss_proto::AbilitySlot::of::<0>(),
+                    target: dotaoss_proto::Target::None,
+                },
+            },
+        );
+        game.step();
+        let rejections: Vec<(u32, dotaoss_proto::RejectReason)> = output(&game.server, p0)
+            .into_iter()
+            .filter_map(|m| match m {
+                ServerMsg::OrderRejected { seq, reason } => Some((seq, reason)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rejections.len(), 17);
+        assert!(
+            rejections[..16]
+                .iter()
+                .all(|&(_, r)| r == dotaoss_proto::RejectReason::NotYourUnit),
+            "every layout guess on a foreign unit must return NotYourUnit, got {rejections:?}"
+        );
+        assert_eq!(
+            rejections[16],
+            (17, dotaoss_proto::RejectReason::EmptySlot),
+            "stale layout on own unit must return EmptySlot"
+        );
+    }
+
+    #[test]
+    fn server_records_draft_opened_phases_and_draft_facts() {
+        let opts = ServerOpts {
+            mode: TickMode::Realtime,
+            tick_rate: 30,
+            idle_timeout: None,
+            rules: dotaoss_proto::RulePreset::SoloMid,
+            ack_timeout_ticks: 900,
+            ..crate::net::tests::realtime(5)
+        };
+        let secrets = draw_secrets(opts.seed, None).unwrap();
+        let mut srv = configured_server(ServerInit {
+            opts,
+            secrets,
+            replay: ReplayWriter::buffered(None, true).expect("buffered replay"),
+            channels: channel(),
+            outside: Outside::default(),
+            clock: Clock::Wall,
+            admission_deadlines: HeldTime::start().expect("test runtime").deadlines(),
+            cm_config: None,
+            ad_config: None,
+            hooks: TestHooks::default(),
+        })
+        .expect("configured server");
+
+        let [p0, p1] = KEYS.map(|key| {
+            let id = peer(&mut srv);
+            lobby_send(&mut srv, id, hello("player", key));
+            id
+        });
+        // Open the draft once all seats have joined.
+        assert!(!srv.run_draft_clock(srv.clock.now()));
+        // Seat 0 hovers a hero (not yet locked in), seat 1 picks and readies.
+        lobby_send(
+            &mut srv,
+            p0,
+            ClientMsg::Draft(dotaoss_proto::DraftAction::PickHero(HeroId::AXE)),
+        );
+        srv.force_flush_lobby_for(srv.draft_pick_phase());
+        ready(&mut srv, p1);
+        // Now seat 0 readies to complete the draft.
+        lobby_send(
+            &mut srv,
+            p0,
+            ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true)),
+        );
+        assert!(srv.run_draft_clock(srv.clock.now()));
+        let Lobby::Match(mut game) = srv.close_lobby() else {
+            panic!("both seats ready");
+        };
+        srv.spawn_match(&mut game);
+        let mut replay = std::mem::replace(&mut srv.replay, ReplayWriter::disabled());
+        let (_pace, _inbox) = srv.begin_match(&game, &mut replay);
+        let (_stats, buffers) = replay.finish_buffered();
+        let bufs = buffers.expect("buffered replay outputs");
+
+        let meta = dotaoss_replay::meta::decode(&bufs.meta).expect("decode meta");
+        assert!(
+            meta.records
+                .iter()
+                .any(|r| matches!(r, dotaoss_replay::meta::MetaRecord::DraftOpened { .. })),
+            "meta must record DraftOpened when lobby draft begins"
+        );
+        assert!(
+            meta.records
+                .iter()
+                .any(|r| matches!(r, dotaoss_replay::meta::MetaRecord::DraftPhase { .. })),
+            "meta must record DraftPhase transitions"
+        );
+
+        let mut player = dotaoss_replay::reader::ReplayPlayer::from_bytes(bufs.replay);
+        let records = player.read_through(1);
+        let captured_facts: Vec<_> = records
+            .iter()
+            .filter_map(|r| match r {
+                dotaoss_proto::ReplayRecord::DraftFacts(facts) => Some(facts.as_ref().clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            captured_facts.iter().any(|f| !f.considered.is_empty()),
+            "server must record non-empty DraftFacts.considered while an unready hero pick is hovered"
+        );
+
+        // Verify redaction hides Radiant's unready considered pick from Dire.
+        let sample = captured_facts
+            .into_iter()
+            .find(|f| !f.considered.is_empty())
+            .expect("sample facts");
+        let roster = [
+            (dotaoss_proto::SlotId::of::<0>(), Team::Radiant),
+            (dotaoss_proto::SlotId::of::<1>(), Team::Dire),
+        ];
+        let dire_view =
+            dotaoss_replay::draft::redact_draft_facts_for_team(&sample, Team::Dire, &roster);
+        assert!(
+            dire_view.considered.is_empty(),
+            "enemy unready considered picks must be redacted for Dire"
         );
     }
 }

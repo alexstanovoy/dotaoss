@@ -59,14 +59,8 @@ fn phantom_assassin_ability_bar_order_and_fan_of_knives_visibility() {
     //   Fan of Knives is hidden in slot 3.
     // - With Scepter: Fan of Knives becomes visible in slot 3 before Immaterial and Coup de Grace.
     let (mut s, [pa]) = TestServer::arena([Seat::rad(Hero::PHANTOM_ASSASSIN).level(1)]).build();
-    let bar = |s: &TestServer| -> Vec<Ab> {
-        s.view(pa)
-            .abilities
-            .iter()
-            .filter(|a| a.visible())
-            .map(|a| a.id)
-            .collect()
-    };
+    let bar =
+        |s: &TestServer| -> Vec<Ab> { s.view(pa).visible_abilities().map(|a| a.id).collect() };
     assert_eq!(
         bar(&s),
         [

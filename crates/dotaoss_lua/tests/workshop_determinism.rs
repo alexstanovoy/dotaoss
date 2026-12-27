@@ -7,7 +7,6 @@
 #[path = "support/mod.rs"]
 mod support;
 
-use dotaoss_world::LocalMatchKits as _;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,11 +17,11 @@ use dotaoss_bot_sdk::{
     BotSession,
     orders::{Delivery, delivery},
 };
-use dotaoss_client::{MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{MatchStatic, SessionOptions};
 use dotaoss_lua::{BotSeat, Keys, Limits, LuaTeam, ModuleBank, ModuleName};
 use dotaoss_proto::{HeroId, OutgoingOrder, Pick, ServerMsg, SlotId, Team, encode_frame_to_vec};
 use dotaoss_world::{
-    Event as GameEvent,
+    Event as GameEvent, LocalMatchKits as _,
     local::{LocalMatch, LocalMessage},
 };
 use serde::{Deserialize, Serialize};
@@ -30,7 +29,7 @@ use sha2::{Digest, Sha256};
 
 #[cfg(all(feature = "native", target_os = "linux"))]
 use {
-    dotaoss_client::Lobby,
+    dotaoss_client_sdk::Lobby,
     dotaoss_core::{Catalogue, DOTA_ID, rules_for},
     dotaoss_lua::SCRIPT_LIMITS,
     dotaoss_lua::native::{

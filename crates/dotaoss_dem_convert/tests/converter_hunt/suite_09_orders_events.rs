@@ -36,23 +36,21 @@ fn summoned_unit_kill_bounty_uses_gold_reason_22() {
     });
 
     let replay = convert_and_validate(demo.build());
-    let boar_death = replay
+    let boar_paid = replay
         .events
         .iter()
         .flat_map(|(_, evs)| evs.iter())
         .find_map(|ev| match ev {
-            EventKind::Died {
-                unit,
-                bounty,
-                bounty_gross,
+            EventKind::Paid {
+                payment: dotaoss_proto::Payment::Gold { amount, gross, .. },
+                from: Some(unit),
                 ..
-            } if unit.index() == 25 => Some((*bounty, *bounty_gross)),
+            } if unit.index() == 25 => Some((*amount, *gross)),
             _ => None,
-        })
-        .expect("boar kill must emit EventKind::Died");
+        });
     assert_eq!(
-        boar_death,
-        (Some(34), Some(34)),
+        boar_paid,
+        Some((34, 34)),
         "summon kill paired with gold_reason 22 (DOTA_ModifyGold_SummonedUnit) must report bounty 34"
     );
 }
@@ -707,8 +705,8 @@ fn transferred_linkens_sphere_proc_on_spirit_bear_emits_item_proc() {
         .any(|ev| {
             matches!(
                 ev,
-                EventKind::ItemProc {
-                    item: ItemId::LINKENS_SPHERE,
+                EventKind::Proc {
+                    inflictor: dotaoss_proto::Inflictor::Item(ItemId::LINKENS_SPHERE),
                     carrier: Some(c),
                     ..
                 } if c.index() == 25

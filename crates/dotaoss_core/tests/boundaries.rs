@@ -274,18 +274,18 @@ fn cheat_bounds_match_the_simulation() {
         },
         Cheat::SetVitals {
             target: Target::None,
-            hp: Some(CheatHp::of::<1>()),
-            mana: None,
+            vitals: dotaoss_proto::CheatVitals::Hp(CheatHp::of::<1>()),
         },
         Cheat::SetVitals {
             target: Target::None,
-            hp: None,
-            mana: Some(CheatMana::of::<0>()),
+            vitals: dotaoss_proto::CheatVitals::Mana(CheatMana::of::<0>()),
         },
         Cheat::SetVitals {
             target: Target::None,
-            hp: Some(CheatHp::of::<{ dotaoss_proto::MAX_CHEAT_VITALS }>()),
-            mana: Some(CheatMana::of::<{ dotaoss_proto::MAX_CHEAT_VITALS }>()),
+            vitals: dotaoss_proto::CheatVitals::Both {
+                hp: CheatHp::of::<{ dotaoss_proto::MAX_CHEAT_VITALS }>(),
+                mana: CheatMana::of::<{ dotaoss_proto::MAX_CHEAT_VITALS }>(),
+            },
         },
         Cheat::Hit {
             target: Target::None,
@@ -300,15 +300,18 @@ fn cheat_bounds_match_the_simulation() {
             attributed: false,
         },
         Cheat::EquipNeutral {
-            tier: CheatNeutralTier::of::<1>(),
-            artifact: ItemId(164),
+            tier: Some(CheatNeutralTier::of::<1>()),
+            artifact: Some(ItemId(164)),
             enchantment: None,
             curio_boost: false,
         },
         Cheat::EquipNeutral {
-            tier: CheatNeutralTier::of::<2>(),
-            artifact: ItemId(164),
-            enchantment: Some(ItemId(176)),
+            tier: Some(CheatNeutralTier::of::<2>()),
+            artifact: Some(ItemId(164)),
+            enchantment: Some(dotaoss_proto::NeutralEnchantmentView {
+                item: ItemId(176),
+                level: 1,
+            }),
             curio_boost: true,
         },
         Cheat::SpawnUnit {
@@ -322,28 +325,33 @@ fn cheat_bounds_match_the_simulation() {
     ] {
         assert_eq!(check(cheat), Ok(()), "{cheat:?}");
     }
+    assert_eq!(dotaoss_proto::CheatVitals::from_options(None, None), None);
     for bad in [
-        Cheat::SetVitals {
-            target: Target::None,
-            hp: None,
-            mana: None,
-        },
         Cheat::EquipNeutral {
-            tier: CheatNeutralTier::of::<1>(),
-            artifact: ItemId::BLINK_DAGGER,
+            tier: Some(CheatNeutralTier::of::<1>()),
+            artifact: Some(ItemId::BLINK_DAGGER),
             enchantment: None,
             curio_boost: false,
         },
         Cheat::EquipNeutral {
-            tier: CheatNeutralTier::of::<1>(),
-            artifact: ItemId(182),
+            tier: Some(CheatNeutralTier::of::<1>()),
+            artifact: Some(ItemId(182)),
             enchantment: None,
             curio_boost: false,
         },
         Cheat::EquipNeutral {
-            tier: CheatNeutralTier::of::<1>(),
-            artifact: ItemId(164),
-            enchantment: Some(ItemId::BLINK_DAGGER),
+            tier: Some(CheatNeutralTier::of::<1>()),
+            artifact: Some(ItemId(164)),
+            enchantment: Some(dotaoss_proto::NeutralEnchantmentView {
+                item: ItemId::BLINK_DAGGER,
+                level: 1,
+            }),
+            curio_boost: false,
+        },
+        Cheat::EquipNeutral {
+            tier: None,
+            artifact: None,
+            enchantment: None,
             curio_boost: false,
         },
     ] {

@@ -23,15 +23,15 @@ const TICK_RATE: usize = TickRate::DOTA.per_second() as usize;
 // and ForcedView::inflictor; wire v9 adds an empty Option tag per ItemView (sell_price).
 /// Full-view hero with three abilities, inventory, two effects and a queued order.
 #[test]
-fn a_hero_with_an_active_item_lifetime_fits_352_bytes() {
+fn a_hero_with_an_active_item_lifetime_fits_384_bytes() {
     let mut hero = hero_unit();
     hero.items[0].as_mut().expect("fixture item").expires_in =
         Some(Ticks::new(300 * TICK_RATE as u32));
     let len = encoded_len(&hero);
-    assert!(len <= 352, "hero unit grew to {len} bytes");
+    assert!(len <= 384, "hero unit grew to {len} bytes");
 }
 
-/// Full-view creep with present vision and true-sight radii (+1 byte for `UnitView::hidden_abilities`).
+/// Full-view creep with no private block (`own = None`).
 #[test]
 fn a_creep_fits_108_bytes() {
     let len = encoded_len(&creep_unit(1));
@@ -65,6 +65,7 @@ fn an_order_stays_small() {
             order,
             seen: Some(Tick::new(u32::MAX)),
             queue: QueueMode::Append,
+            layout: None,
         };
         let len = encoded_len(&msg);
         assert!(len <= 32, "order encoded to {len} bytes: {msg:?}");
@@ -159,42 +160,42 @@ fn an_empty_view_costs_almost_nothing() {
         events: Vec::new(),
     }));
     let len = encoded_len(&msg);
-    assert!(len <= 36, "an empty spectate record cost {len} bytes");
+    assert!(len <= 44, "an empty spectate record cost {len} bytes");
 }
 
 /// The hero fixture with a forced-movement phase and an active channel.
 #[test]
-fn a_hero_with_active_motion_channel_and_item_lifetime_fits_361_bytes() {
+fn a_hero_with_active_motion_channel_and_item_lifetime_fits_392_bytes() {
     let mut hero = hero_unit();
     hero.items[0].as_mut().expect("item").expires_in = Some(Ticks::new(300 * TICK_RATE as u32));
     hero.forced = Some(crate::ForcedView {
-        ability: crate::AbilityId(86),
         phase: crate::ForcedPhase::Airborne,
         height: crate::Fixed::from_int(100),
-        inflictor: None,
+        inflictor: Some(crate::Inflictor::Ability(crate::AbilityId(86))),
     });
-    hero.set_channel(Some(crate::ChannelView {
-        ability: crate::AbilityId::DISMEMBER,
-        elapsed: Ticks::new(80),
-    }));
+    hero.action = Some(crate::UnitActionView {
+        began: Tick::new(5320),
+        phase: crate::ActionPhase::Channel,
+        phase_zero: crate::Beat::at(Tick::new(5320)),
+        inflictor: Some(crate::Inflictor::Ability(crate::AbilityId::DISMEMBER)),
+    });
     let len = encoded_len(&hero);
-    assert!(len <= 361, "active hero unit grew to {len} bytes");
+    assert!(len <= 392, "active hero unit grew to {len} bytes");
 }
 
 #[test]
-fn an_active_action_phase_fits_its_seven_byte_wire_budget() {
+fn an_active_unit_action_fits_its_compact_wire_budget() {
     let mut hero = hero_unit();
+    hero.action = None;
     let absent = encoded_len(&hero);
-    // One Some tag, one enum tag and one maximal-width u32 varint.
-    hero.set_action_phase(Some(crate::ActionPhaseView {
-        phase: crate::UnitActionPhase::Channel,
-        elapsed: Ticks::new(1 << 28),
-    }));
-    assert_eq!(
-        encoded_len(&hero) - absent,
-        6,
-        "7 bytes replace the one-byte None tag"
-    );
+    hero.action = Some(crate::UnitActionView {
+        began: Tick::new(5400),
+        phase: crate::ActionPhase::Channel,
+        phase_zero: crate::Beat::at(Tick::new(5400)),
+        inflictor: Some(crate::Inflictor::Ability(crate::AbilityId::DISMEMBER)),
+    });
+    let growth = encoded_len(&hero) - absent;
+    assert!(growth <= 16, "UnitActionView added {growth} bytes");
 }
 
 #[test]
@@ -217,7 +218,7 @@ fn boxed_variants_preserve_exact_postcard_wire_bytes() {
     assert_eq!(tick_bytes, tick_direct);
     assert_eq!(
         (tick_bytes.len(), fnv64(&tick_bytes)),
-        (38, 0x55d0_4898_8e41_7de6)
+        (44, 0xfbf9_7a3f_19bf_de8c)
     );
 
     let full = FullRecord {
@@ -232,7 +233,7 @@ fn boxed_variants_preserve_exact_postcard_wire_bytes() {
     assert_eq!(spec_bytes, spec_direct);
     assert_eq!(
         (spec_bytes.len(), fnv64(&spec_bytes)),
-        (36, 0x1aec_5492_1bc7_ba73)
+        (42, 0x9b45_c4d6_8ef4_c5ed)
     );
 
     let start_msg = ServerMsg::MatchStart {
@@ -241,14 +242,14 @@ fn boxed_variants_preserve_exact_postcard_wire_bytes() {
     let start_bytes = encode_frame_to_vec(&start_msg).expect("encode match_start");
     assert_eq!(
         (start_bytes.len(), fnv64(&start_bytes)),
-        (121, 0x9735_cb0e_3e3a_440a)
+        (46, 0x3a30_0b88_b062_813a)
     );
 
     let replay_msg = ReplayRecord::Msg(tick_msg);
     let replay_bytes = encode_frame_to_vec(&replay_msg).expect("encode replay_msg");
     assert_eq!(
         (replay_bytes.len(), fnv64(&replay_bytes)),
-        (39, 0xee31_6c9e_20f1_43eb)
+        (45, 0xa1e8_6cb1_470d_8685)
     );
 
     let cheat_msg = ClientMsg::Cheat {

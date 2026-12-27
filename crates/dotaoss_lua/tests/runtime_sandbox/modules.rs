@@ -191,7 +191,7 @@ fn module_scope_rejects_traversal_before_resolving_dotted_names() {
 
 #[test]
 fn chat_delivery_replaces_a_seat_callback_and_bounds_its_filtered_input() {
-    use dotaoss_client::Lobby;
+    use dotaoss_client_sdk::Lobby;
     use dotaoss_proto::{Audience, Body, Heard, Line, LobbySlot, MapId, Speaker};
     let mut lua = support::seat_team(
         Team::Radiant,

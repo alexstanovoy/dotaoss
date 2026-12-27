@@ -12,7 +12,7 @@ use dotaoss_bot_sdk::{
     orders::{Delivery, delivery},
     test_support::{CONTRACT_PREGAME_TICKS, open_sessions, run_match_with_bots, solo_mid_roster},
 };
-use dotaoss_client::{Ingested, IssuedOrder, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{Ingested, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_core::{Catalogue, DOTA_ID, ITEM_DEBUFF_IMMUNITY_EFFECT, rules, rules_for};
 use dotaoss_proto::{
     AbilityId, DamageKind, Fixed, HeroId, MapId, Order, Pick, ReplayRecord, RulePreset, ServerMsg,
@@ -345,11 +345,11 @@ fn nonpiercing_magic_estimates_use_avatar_resistance_without_applying_it_twice()
     target.effects.push(dotaoss_proto::EffectView {
         effective_controls: 0,
         id: ITEM_DEBUFF_IMMUNITY_EFFECT,
-        ticks_left: None,
+        key: 0,
+        time: None,
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: None,
     });
     assert!(spell_reaches(
         definition,
@@ -457,11 +457,11 @@ fn ability_eval_context_reads_innate_aoe_bonuses_accurately() {
     rubick.level = 10;
     rubick.effects.push(dotaoss_proto::EffectView {
         id: dotaoss_proto::EffectId::CURIOSITY,
-        ticks_left: None,
+        key: 0,
+        time: None,
         stacks: Some(15),
         caster: Some(rubick.id),
         inflictor: Some(dotaoss_proto::Inflictor::Ability(AbilityId::CURIOSITY)),
-        ticks_total: None,
         effective_controls: 0,
     });
     let rubick_ctx = AbilityEvalContext::from_unit(&rubick);

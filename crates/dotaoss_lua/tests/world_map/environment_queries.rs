@@ -62,7 +62,7 @@ fn no_current_item_is_sold_from_a_side_shop() {
 
 #[test]
 fn game_state_changes_on_startgame_without_waiting_for_the_horn() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::Cheat;
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
@@ -96,7 +96,7 @@ fn game_state_changes_on_startgame_without_waiting_for_the_horn() {
 #[test]
 fn hidden_enemy_inventory_changes_do_not_change_query_answers() {
     use dotaoss_bot_sdk::BotSession;
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::Cheat;
     let (base, sessions) = support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let mut a = base.clone();

@@ -19,7 +19,7 @@ pub use worker::{
 };
 
 use crate::{BindingError, BotSeat, Limits, ModuleBank};
-use dotaoss_client::Seated;
+use dotaoss_client_sdk::Seated;
 
 pub const WORKER_STACK_SIZE: usize = 16 << 20;
 
@@ -96,7 +96,7 @@ pub fn random_keys() -> Result<crate::Keys, NativeError> {
 mod tests {
     use super::{Delivery, delivery};
     use crate::test_support as support;
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{NavTarget, Order, Team, Vec2};
 
     #[test]

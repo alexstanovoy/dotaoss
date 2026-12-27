@@ -96,6 +96,24 @@ pub fn grown_at(clock: u32, schedule: impl Into<MatchSchedule>) -> LotusTier {
     }
 }
 
+/// Alias for [`grown_at`]: the lotus tier grown at `clock`.
+#[inline]
+#[must_use]
+pub fn pool_tier(clock: u32, schedule: impl Into<MatchSchedule>) -> LotusTier {
+    grown_at(clock, schedule)
+}
+
+/// Ticks until a pool holding `lotuses` grows its next lotus, or `None` when full.
+#[inline]
+#[must_use]
+pub fn pool_next_in(
+    lotuses: u8,
+    clock: u32,
+    schedule: impl Into<MatchSchedule>,
+) -> Option<dotaoss_proto::Ticks> {
+    (lotuses < POOL_MAX_LOTUSES).then(|| dotaoss_proto::Ticks::new(next_growth_in(clock, schedule)))
+}
+
 /// The item a lotus of a tier is.
 pub const fn lotus_item(tier: LotusTier) -> ItemId {
     match tier {

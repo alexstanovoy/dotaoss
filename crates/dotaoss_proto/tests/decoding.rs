@@ -6,8 +6,7 @@ use std::cell::Cell;
 
 use dotaoss_proto::{
     ClientMsg, CodecError, EventKind, FrameReader, FullRecord, Kit, MAX_DECODED_BYTES,
-    MAX_PAYLOAD_LEN, ServerMsg, ShopEntry, Tick, Vec2, WorldView, decode_payload,
-    encode_frame_to_vec,
+    MAX_PAYLOAD_LEN, ServerMsg, Tick, Vec2, WorldView, decode_payload, encode_frame_to_vec,
 };
 
 thread_local! {
@@ -16,6 +15,7 @@ thread_local! {
     /// the other tests allocate, too, whenever they get to run.
     static LIVE: Cell<isize> = const { Cell::new(0) };
     static PEAK: Cell<isize> = const { Cell::new(0) };
+    static ALLOCS: Cell<usize> = const { Cell::new(0) };
 }
 
 struct Counting;
@@ -31,6 +31,7 @@ fn count(change: isize) {
 // SAFETY: forwards every call to the system allocator and only counts the sizes.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCS.set(ALLOCS.get() + 1);
         count(layout.size().cast_signed());
         unsafe { System.alloc(layout) }
     }
@@ -41,6 +42,7 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        ALLOCS.set(ALLOCS.get() + 1);
         count(new_size.cast_signed() - layout.size().cast_signed());
         unsafe { System.realloc(ptr, layout, new_size) }
     }
@@ -87,34 +89,16 @@ fn kit_of_empty_slots(claimed: usize) -> Vec<u8> {
     payload
 }
 
-/// A `ShopEntry` whose alternatives claim `claimed` recipes and hold that many empty ones: a byte
-/// each on the wire and a `Vec` header each in memory.
-fn shop_entry_of_empty_recipes(claimed: usize) -> Vec<u8> {
-    let mut payload = vec![1, 0, 0]; // item 1, cost 0, no components
-    payload.extend(varint(claimed));
-    payload.resize(payload.len() + claimed, 0);
-    payload.push(0); // base-shop availability
-    payload
-}
-
 #[test]
 fn a_frame_of_the_largest_size_allocates_little_more_than_itself_whatever_it_claims() {
-    let hostile: [(&str, Vec<u8>); 2] = [
-        ("items", kit_of_empty_slots(MAX_PAYLOAD_LEN - 14)),
-        ("recipes", shop_entry_of_empty_recipes(MAX_PAYLOAD_LEN - 8)),
-    ];
-    for (name, payload) in hostile {
-        assert!(payload.len() <= MAX_PAYLOAD_LEN);
-        let (read, peak) = peak_of(|| match name {
-            "items" => decode_payload::<Kit>(&payload).map(drop),
-            _ => decode_payload::<ShopEntry>(&payload).map(drop),
-        });
-        assert_eq!(read, Err(CodecError::Malformed), "{name}");
-        assert!(
-            peak <= 64 * 1024,
-            "{name}: {peak} bytes allocated reading it"
-        );
-    }
+    let payload = kit_of_empty_slots(MAX_PAYLOAD_LEN - 14);
+    assert!(payload.len() <= MAX_PAYLOAD_LEN);
+    let (read, peak) = peak_of(|| decode_payload::<Kit>(&payload).map(drop));
+    assert_eq!(read, Err(CodecError::Malformed), "items");
+    assert!(
+        peak <= 64 * 1024,
+        "items: {peak} bytes allocated reading it"
+    );
 }
 
 /// The largest legal event collection, with the unchanged decoded-memory ceiling.
@@ -165,12 +149,6 @@ fn a_collection_at_its_bound_is_read_and_one_past_it_is_not() {
         decode_payload::<Kit>(&kit_of_empty_slots(most + 1)),
         Err(CodecError::Malformed)
     );
-    let most = dotaoss_proto::MAX_SHOP_RECIPES;
-    assert!(decode_payload::<ShopEntry>(&shop_entry_of_empty_recipes(most)).is_ok());
-    assert_eq!(
-        decode_payload::<ShopEntry>(&shop_entry_of_empty_recipes(most + 1)),
-        Err(CodecError::Malformed)
-    );
 }
 
 #[test]
@@ -209,30 +187,23 @@ fn a_frame_has_one_encoding_so_bytes_after_the_message_are_refused() {
 }
 
 #[test]
-fn a_full_frame_of_death_awards_fits_the_same_decoded_memory_budget() {
-    use dotaoss_proto::{EntityId, GoldAward, GoldAwardKind, MAX_DEATH_GOLD_AWARDS, SlotId, Team};
-    let award = GoldAward {
-        recipient: SlotId::of::<0>(),
+fn a_full_frame_of_paid_events_fits_the_same_decoded_memory_budget() {
+    use dotaoss_proto::{EntityId, GoldWhy, Payment, SlotId, Team};
+    let event = EventKind::Paid {
+        to: SlotId::of::<0>(),
         team: Team::Radiant,
-        kind: GoldAwardKind::FlagbearerBonus,
-        amount: 49,
-        gross: 49,
-    };
-    let event = EventKind::Died {
-        credited_hero: Some(Box::new(EntityId::new(2, 1))),
-        unit: EntityId::new(1, 1),
-        killer: None,
-        denied: false,
-        gold: 0,
-        bounty: Some(86),
-        assists: 0,
-        awards: Some(Box::new(vec![award; MAX_DEATH_GOLD_AWARDS])),
-        bounty_gross: None,
+        payment: Payment::Gold {
+            amount: 49,
+            gross: 49,
+            why: GoldWhy::FlagbearerBonus,
+        },
+        from: Some(EntityId::new(1, 1)),
     };
     let size = postcard::to_allocvec(&event)
-        .expect("an encoded death")
+        .expect("an encoded payment")
         .len();
-    let events = vec![event; (MAX_PAYLOAD_LEN - 64) / size];
+    let count = ((MAX_PAYLOAD_LEN - 64) / size).min(dotaoss_proto::MAX_EVENTS_PER_BATCH);
+    let events = vec![event; count];
     let payload = postcard::to_allocvec(&ServerMsg::Spectate(Box::new(FullRecord {
         tick: Tick::new(1),
         view: WorldView::default(),
@@ -244,6 +215,144 @@ fn a_full_frame_of_death_awards_fits_the_same_decoded_memory_budget() {
     assert!(matches!(read, Ok(ServerMsg::Spectate(_))));
     assert!(
         peak <= MAX_DECODED_BYTES,
-        "{peak} decoded bytes for a full death-award frame"
+        "{peak} decoded bytes for a full paid-event frame"
     );
+}
+
+#[test]
+fn unknown_later_fact_variant_fails_decode_so_minor_bumps_are_mandatory() {
+    let view = WorldView {
+        tick: Tick::new(7),
+        ..WorldView::default()
+    };
+    let mut raw = postcard::to_allocvec(&view).expect("encode");
+    assert_eq!(raw.pop(), Some(0), "empty later vec ends with length 0");
+    raw.extend([1, 1]); // one fact of unknown variant index 1
+    assert_eq!(
+        decode_payload::<WorldView>(&raw),
+        Err(CodecError::Malformed)
+    );
+    raw.pop();
+    raw.push(0); // variant 0 (LaterFact::Reserved) decodes cleanly
+    let decoded = decode_payload::<WorldView>(&raw).expect("reserved variant decodes");
+    assert_eq!(decoded.later, vec![dotaoss_proto::LaterFact::Reserved]);
+}
+
+#[test]
+fn warmed_player_clone_from_makes_zero_allocations() {
+    use dotaoss_proto::{
+        AbilityId, AbilityView, Aim, DeathRecap, HeroId, Inflictor, ItemId, NeutralEnchantmentView,
+        NeutralOfferView, OwnPlayerView, PlayerView, RecapAttacker, RecapEntry, RecapKiller,
+        RecapRow, SlotId, Team, Ticks,
+    };
+
+    let make_player = |own: OwnPlayerView| PlayerView {
+        slot: SlotId::of::<0>(),
+        team: Team::Radiant,
+        hero: HeroId::PUDGE,
+        unit: None,
+        level: 1,
+        kills: 0,
+        deaths: 0,
+        assists: 0,
+        respawn_left: Ticks::ZERO,
+        seen_at: None,
+        bought_back_at: None,
+        abandoned: false,
+        connected: true,
+        own: Some(own),
+    };
+    let offers = (1..=4u8)
+        .map(|tier| NeutralOfferView {
+            tier,
+            artifacts: vec![ItemId(1); 4],
+            enchantments: vec![
+                NeutralEnchantmentView {
+                    item: ItemId(2),
+                    level: 1,
+                };
+                4
+            ],
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+    let kit = Kit {
+        abilities: vec![
+            AbilityView {
+                id: AbilityId::ROT,
+                level: Some(1),
+                max_level: 4,
+                aim: Aim::Own,
+                passive: false,
+                on: false,
+                own: None,
+            };
+            6
+        ],
+        items: vec![None; 9],
+        town_portal: None,
+        sellable_slots: 0,
+        reincarnating: false,
+        neutral: None,
+        max_hp: 1000,
+        max_mana: 400,
+        recap: Some(DeathRecap {
+            fell_at: Tick::new(900),
+            killer: RecapKiller {
+                attacker: RecapAttacker::Hero(HeroId::AXE),
+                player: Some(SlotId::of::<1>()),
+                level: 10,
+            },
+            rows: vec![RecapRow {
+                attacker: RecapAttacker::Hero(HeroId::AXE),
+                attack: 120,
+                entries: vec![RecapEntry {
+                    source: Inflictor::Ability(AbilityId::ROT),
+                    damage: 250,
+                }],
+                total: 370,
+            }],
+            physical: 120,
+            magical: 250,
+            pure: 0,
+            total: 370,
+        }),
+    };
+    for (name, own) in [
+        (
+            "plain",
+            OwnPlayerView {
+                stash: Some(vec![None; 6]),
+                ..Default::default()
+            },
+        ),
+        (
+            "neutral offers",
+            OwnPlayerView {
+                stash: Some(vec![None; 6]),
+                neutral_offers: offers,
+                ..Default::default()
+            },
+        ),
+        (
+            "dead hero kit with recap",
+            OwnPlayerView {
+                stash: Some(vec![None; 6]),
+                kit: Some(kit),
+                ..Default::default()
+            },
+        ),
+    ] {
+        let src = make_player(own);
+        let mut dst = src.clone();
+        dst.clone_from(&src);
+        ALLOCS.set(0);
+        dst.clone_from(&src);
+        assert_eq!(
+            ALLOCS.get(),
+            0,
+            "clone_from on warmed PlayerView ({name}) must allocate 0 times"
+        );
+        assert_eq!(dst, src);
+    }
 }

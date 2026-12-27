@@ -10,14 +10,15 @@ mod support;
 
 #[cfg(feature = "native")]
 use dotaoss_world::LocalMatchKits as _;
+#[cfg(feature = "native")]
 use std::collections::BTreeMap;
 #[cfg(feature = "native")]
 use std::path::Path;
 
 use dotaoss_bot_sdk::BotSession;
 #[cfg(feature = "native")]
-use dotaoss_client::Lobby;
-use dotaoss_client::{MatchStatic, SessionOptions};
+use dotaoss_client_sdk::Lobby;
+use dotaoss_client_sdk::{MatchStatic, SessionOptions};
 use dotaoss_core::DOTA_ID;
 #[cfg(feature = "native")]
 use dotaoss_core::{Catalogue, rules_for};
@@ -181,7 +182,7 @@ fn minion_think_excludes_courier_and_keeps_native_courier_delivery() {
     );
     let place_ward = support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::hero(Order::Use {
+        dotaoss_client_sdk::IssuedOrder::hero(Order::Use {
             slot: ProtoItemSlot::of::<1>(),
             target: Target::Pos(mid_pos + Vec2::from_ints(-120, 0)),
         }),
@@ -214,7 +215,7 @@ fn minion_think_excludes_courier_and_keeps_native_courier_delivery() {
     }
     let use_manta = support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::hero(Order::Use {
+        dotaoss_client_sdk::IssuedOrder::hero(Order::Use {
             slot: ProtoItemSlot::of::<0>(),
             target: Target::None,
         }),
@@ -222,7 +223,7 @@ fn minion_think_excludes_courier_and_keeps_native_courier_delivery() {
     // Buy an iron branch while away from fountain so it lands in stash.
     let buy = crate::support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::hero(Order::Buy {
+        dotaoss_client_sdk::IssuedOrder::hero(Order::Buy {
             item: ItemId::IRON_BRANCH,
         }),
     );
@@ -779,13 +780,13 @@ fn dominated_ranged_neutral_projectile_ingests_cleanly_in_client_session() {
         .id;
     let learn = crate::support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::hero(Order::Learn {
+        dotaoss_client_sdk::IssuedOrder::hero(Order::Learn {
             slot: dotaoss_proto::AbilitySlot::new(hp_slot).expect("slot"),
         }),
     );
     let cast = crate::support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::hero(Order::Cast {
+        dotaoss_client_sdk::IssuedOrder::hero(Order::Cast {
             slot: dotaoss_proto::AbilitySlot::new(hp_slot).expect("slot"),
             target: Target::Unit(harpy_id),
         }),
@@ -800,7 +801,7 @@ fn dominated_ranged_neutral_projectile_ingests_cleanly_in_client_session() {
         } else if tick == 20
             && let Ok(atk) = support::try_issue(
                 &mut sessions[0],
-                dotaoss_client::IssuedOrder::Unit {
+                dotaoss_client_sdk::IssuedOrder::Unit {
                     unit: Some(harpy_id),
                     order: Order::Attack {
                         target: dotaoss_proto::AttackTarget::Unit(enemy_id),
@@ -1157,7 +1158,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                 for bot in &turn.bots {
                     for issued in &bot.orders {
                         let tag = match issued {
-                            dotaoss_client::IssuedOrder::Unit { order, .. } => match order {
+                            dotaoss_client_sdk::IssuedOrder::Unit { order, .. } => match order {
                                 Order::Move { .. } => "Move",
                                 Order::Attack { .. } => "Attack",
                                 Order::Cast { .. } => "Cast",
@@ -1170,18 +1171,20 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                                 Order::Put { .. } => "Put",
                                 _ => "Other",
                             },
-                            dotaoss_client::IssuedOrder::Seat(
+                            dotaoss_client_sdk::IssuedOrder::Seat(
                                 dotaoss_proto::SeatOrder::Buyback,
                             ) => {
                                 buybacks[side] += 1;
                                 "Buyback"
                             }
-                            dotaoss_client::IssuedOrder::Seat(dotaoss_proto::SeatOrder::Glyph) => {
+                            dotaoss_client_sdk::IssuedOrder::Seat(
+                                dotaoss_proto::SeatOrder::Glyph,
+                            ) => {
                                 glyphs[side] += 1;
                                 "Glyph"
                             }
-                            dotaoss_client::IssuedOrder::Seat(_)
-                            | dotaoss_client::IssuedOrder::Cheat { .. } => "Other",
+                            dotaoss_client_sdk::IssuedOrder::Seat(_)
+                            | dotaoss_client_sdk::IssuedOrder::Cheat { .. } => "Other",
                         };
                         *order_counts[side].entry(tag).or_default() += 1;
                         if let Some(Order::Attack {
@@ -1565,7 +1568,8 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                 .iter()
                 .find(|t| t.slot == SlotId::new(seat as u8).expect("slot"))
                 .map_or(0, |t| t.learned.bits.count_ones());
-            let scep = p.scepter_active().unwrap_or(false);
+            let scep = u.is_some_and(|u| u.upgrades.scepter)
+                || p.upgrades().is_some_and(|up| up.scepter_blessing);
             let shard = p.upgrades().is_some_and(|u| u.shard);
             let neut = sessions[seat]
                 .neutral_item_view(SlotId::new(seat as u8).expect("slot"))

@@ -10,13 +10,15 @@ use super::{me, persuade};
 fn persuaded_creep_shows_its_neutral_upgrade() {
     let (mut s, [chen]) = arena_of([me().level(10).learn(Ab::HOLY_PERSUASION, 4).passive()]);
     let creep = s.spawn_demo_neutral_at(chen, NeutralKind::CentaurKhan, arena_east(300));
-    assert!(s.view(chen).ability(Ab::HOLY_PERSUASION).visible());
+    assert!(
+        s.view(chen)
+            .visible_abilities()
+            .any(|a| a.id == Ab::HOLY_PERSUASION)
+    );
     persuade(&mut s, chen, creep);
     let shown = s.unit_view(creep);
     let keys: Vec<_> = shown
-        .abilities
-        .iter()
-        .filter(|a| a.visible())
+        .visible_abilities()
         .map(|a| a.id.key().unwrap_or_default())
         .collect();
     assert_eq!(

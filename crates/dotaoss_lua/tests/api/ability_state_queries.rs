@@ -140,7 +140,7 @@ fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_remova
 
 #[test]
 fn enemy_item_cooldown_and_castability_are_unobserved_even_when_the_item_is_visible() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::ItemSlot;
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
@@ -277,7 +277,7 @@ fn charge_queries_follow_the_received_pool_and_restore_timer() {
 
 #[test]
 fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{AbilityId, AbilitySlot};
 
     let heroes = [

@@ -567,10 +567,7 @@ const LIVE_COURIER_BAR: [&str; 7] = [
 
 fn shown_bar(s: &TestServer, courier: UnitHandle) -> Vec<&'static str> {
     s.unit_view(courier)
-        .as_view()
-        .abilities
-        .iter()
-        .filter(|a| a.visible())
+        .visible_abilities()
         .filter_map(|a| ability_def(a.id).map(|d| d.key))
         .collect()
 }

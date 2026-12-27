@@ -5,7 +5,8 @@
 use std::io::{self, ErrorKind, Read};
 
 use dotaoss_proto::{
-    MAX_PAYLOAD_LEN, PREAMBLE_LEN, PreambleError, REPLAY_PREAMBLE_MAGIC, check_preamble,
+    MAX_PAYLOAD_LEN, REPLAY_HEADER_LEN, ReplayHeader, ReplayHeaderError, ReplayIdCounts,
+    WireRevision, check_replay_header,
 };
 use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
 
@@ -247,16 +248,16 @@ impl<R: Read> UnpackedReplay<R> {
     }
 
     fn read_preamble(&mut self) -> io::Result<()> {
-        if !self.fill(PREAMBLE_LEN)? {
+        if !self.fill(REPLAY_HEADER_LEN)? {
             return Err(io::Error::new(
                 ErrorKind::InvalidData,
                 ReplayRefusal::NoHeader,
             ));
         }
-        let preamble: [u8; PREAMBLE_LEN] = self.staged[..PREAMBLE_LEN]
+        let header: [u8; REPLAY_HEADER_LEN] = self.staged[..REPLAY_HEADER_LEN]
             .try_into()
             .map_err(|_| io::Error::new(ErrorKind::InvalidData, ReplayRefusal::NoHeader))?;
-        check_replay_preamble(&preamble)
+        check_replay_preamble(&header)
             .map_err(|refusal| io::Error::new(ErrorKind::InvalidData, refusal))?;
         self.staged_read = 0;
         self.stage = Stage::FrameHeader;
@@ -453,28 +454,32 @@ pub(crate) enum ReplayFrames {
     Plain(Capped<Box<dyn Read>>),
 }
 
-pub(crate) fn check_replay_preamble(raw: &[u8; PREAMBLE_LEN]) -> Result<(), ReplayRefusal> {
-    match check_preamble(raw, REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID) {
-        Ok(()) => Ok(()),
-        Err(PreambleError::BadMagic(_)) => Err(ReplayRefusal::NotDotaOSS),
-        Err(PreambleError::BuildMismatch { ours, theirs }) => Err(ReplayRefusal::OtherVersion {
-            recorded: theirs,
-            plays: ours,
-        }),
+pub(crate) fn check_replay_preamble(
+    raw: &[u8; REPLAY_HEADER_LEN],
+) -> Result<ReplayHeader, ReplayRefusal> {
+    match check_replay_header(raw, WireRevision::CURRENT, ReplayIdCounts::CURRENT) {
+        Ok(header) => Ok(header),
+        Err(ReplayHeaderError::BadMagic(_)) => Err(ReplayRefusal::NotDotaOSS),
+        Err(ReplayHeaderError::IncompatibleRevision { reader, file }) => {
+            Err(ReplayRefusal::IncompatibleRevision { reader, file })
+        }
+        Err(ReplayHeaderError::UnknownIds { reader, file }) => {
+            Err(ReplayRefusal::UnknownIds { reader, file })
+        }
     }
 }
 
 impl ReplayFrames {
     pub(crate) fn new(mut file: impl Read + 'static) -> io::Result<Self> {
-        let mut preamble = [0u8; PREAMBLE_LEN];
-        let got = read_up_to(&mut file, &mut preamble)?;
-        if got < PREAMBLE_LEN {
+        let mut header = [0u8; REPLAY_HEADER_LEN];
+        let got = read_up_to(&mut file, &mut header)?;
+        if got < REPLAY_HEADER_LEN {
             return Err(io::Error::new(
                 ErrorKind::InvalidData,
                 ReplayRefusal::NoHeader,
             ));
         }
-        check_replay_preamble(&preamble)
+        check_replay_preamble(&header)
             .map_err(|refusal| io::Error::new(ErrorKind::InvalidData, refusal))?;
         let mut magic = [0u8; ZSTD_MAGIC.len()];
         let got = read_up_to(&mut file, &mut magic)?;
@@ -482,10 +487,10 @@ impl ReplayFrames {
         Ok(if got == ZSTD_MAGIC.len() && magic == ZSTD_MAGIC {
             Self::Packed(Box::new(UnpackedReplay::with_reader_at(
                 file,
-                PREAMBLE_LEN as u64,
+                REPLAY_HEADER_LEN as u64,
             )))
         } else {
-            Self::Plain(Capped::with_taken(file, PREAMBLE_LEN as u64))
+            Self::Plain(Capped::with_taken(file, REPLAY_HEADER_LEN as u64))
         })
     }
 

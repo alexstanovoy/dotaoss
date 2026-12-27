@@ -1,5 +1,5 @@
 use dotaoss_bot_sdk::{BotRng, CommandError, Commands};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{NavTarget, Order, SlotId, limits::MAX_ORDERS_PER_TICK};
 
 #[test]

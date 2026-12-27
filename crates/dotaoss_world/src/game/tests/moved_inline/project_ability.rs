@@ -150,8 +150,8 @@ mod ability_roster_tests {
         for id in interactions {
             let hidden = view.hidden_abilities().iter().find(|held| held.id == id);
             assert_eq!(
-                hidden.map(|held| (held.level, held.visible(), held.learnable())),
-                Some((Some(1), false, Some(false))),
+                hidden.map(|held| (held.level, held.learnable())),
+                Some((Some(1), Some(false))),
                 "{id:?}"
             );
         }
@@ -196,7 +196,6 @@ mod ability_roster_tests {
         assert_eq!(mischief.level, Some(held.level));
         assert_eq!(mischief.cooldown_left(), Ticks::new(held.cooldown));
         assert_eq!(mischief.learnable(), Some(false));
-        assert!(!mischief.visible());
     }
 
     /// Phoenix, Pangolier and Bex hold an ability and its action in one entry of their book.

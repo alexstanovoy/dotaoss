@@ -113,7 +113,7 @@ fn a_proximity_mine_is_told_without_an_end() {
         .unit_view(mine)
         .effects
         .iter()
-        .filter_map(|effect| effect.ticks_left)
+        .filter_map(|effect| effect.time.map(|t| t.left))
         .collect();
     assert_eq!(clocks, []);
 }
@@ -136,7 +136,6 @@ fn every_hero_has_an_innate() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a side is not told that the Watchers in the fog have woken at the horn (live: all ten stand up for both sides, wherever they have sight; dotaoss: state None in the fog)"]
 fn every_side_is_told_that_the_watchers_wake_at_the_horn() {
     let (mut s, [axe, _]) = TestServer::builder()
         .no_creeps()

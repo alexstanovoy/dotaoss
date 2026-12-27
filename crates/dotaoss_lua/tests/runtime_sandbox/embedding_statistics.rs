@@ -1,7 +1,7 @@
 use crate::support;
-use dotaoss_client::ReplayPlayer;
+use dotaoss_client_sdk::ReplayPlayer;
 use dotaoss_lua::{BotSeat, Keys, LuaTeam, ModuleBank, SCRIPT_LIMITS, native::refeed};
-use dotaoss_proto::{HeroId, REPLAY_PREAMBLE_MAGIC, ReplayRecord, SlotId, Team, encode_preamble};
+use dotaoss_proto::{HeroId, ReplayHeader, ReplayRecord, SlotId, Team, encode_replay_header};
 use std::io::Cursor;
 fn keys() -> Keys {
     support::DEFAULT_KEYS
@@ -22,13 +22,13 @@ fn modules() -> ModuleBank {
 fn frame(bytes: &mut Vec<u8>, record: ReplayRecord) {
     dotaoss_proto::encode_frame(&record, bytes).unwrap();
 }
-type Played = (Vec<u8>, Vec<(u32, Vec<dotaoss_client::IssuedOrder>)>);
+type Played = (Vec<u8>, Vec<(u32, Vec<dotaoss_client_sdk::IssuedOrder>)>);
 fn play(measured: bool) -> Played {
     play_with(measured, keys())
 }
 fn play_with(measured: bool, keys: Keys) -> Played {
     let (mut local, opening) = support::opening(&[Team::Radiant, Team::Dire]);
-    let mut bytes = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
+    let mut bytes = encode_replay_header(ReplayHeader::current(dotaoss_core::BUILD_ID)).to_vec();
     for msg in &opening[0] {
         frame(&mut bytes, ReplayRecord::Msg(msg.clone()));
     }
@@ -40,7 +40,7 @@ fn play_with(measured: bool, keys: Keys) -> Played {
                 panic!("start")
             };
             let mut session = dotaoss_bot_sdk::BotSession::seat(
-                dotaoss_client::MatchStatic::new(info).unwrap(),
+                dotaoss_client_sdk::MatchStatic::new(info).unwrap(),
                 SlotId::new(index as u8).expect("slot"),
                 Some(HeroId::SHADOW_FIEND),
                 Default::default(),
@@ -257,7 +257,7 @@ fn measured_native_turn_reports_exhaustion_on_its_exact_tick() {
 #[test]
 fn fogless_recording_is_rejected_instead_of_granting_hidden_state() {
     let (_, opening) = support::opening(&[Team::Radiant, Team::Dire]);
-    let mut bytes = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
+    let mut bytes = encode_replay_header(ReplayHeader::current(dotaoss_core::BUILD_ID)).to_vec();
     for mut message in opening[0].clone() {
         if let dotaoss_proto::ServerMsg::Tick(rec) = &mut message {
             rec.view.viewer = None;
@@ -311,7 +311,7 @@ fn native_fallback_work_is_measured_as_host_work_without_changing_orders() {
 #[test]
 fn item_refusal_reproduces_the_live_controller_queue_in_an_offline_refeed() {
     use dotaoss_bot_sdk::BotSession;
-    use dotaoss_client::MatchStatic;
+    use dotaoss_client_sdk::MatchStatic;
     use dotaoss_proto::{Order, RejectReason, ServerMsg};
     let source=br#"local frame=0 function Think() frame=frame+1;local bot=GetBot();if frame==1 then bot:ActionImmediate_PurchaseItem('item_magic_stick') elseif frame==2 then bot:Action_UseAbility(bot:GetItemInSlot(0));bot:ActionQueue_MoveToLocation(bot:GetLocation()+Vector(256,0,0)) elseif frame==3 then assert(bot:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO,'refusal must advance the item queue') end end"#;
     let make_modules = || {
@@ -331,7 +331,7 @@ fn item_refusal_reproduces_the_live_controller_queue_in_an_offline_refeed() {
     )
     .unwrap();
     support::fold(&mut session, opening[0].iter().skip(1).cloned());
-    let mut bytes = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
+    let mut bytes = encode_replay_header(ReplayHeader::current(dotaoss_core::BUILD_ID)).to_vec();
     for message in &opening[0] {
         frame(&mut bytes, ReplayRecord::Msg(message.clone()));
     }

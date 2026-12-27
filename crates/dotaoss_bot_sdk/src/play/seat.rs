@@ -4,7 +4,7 @@
 use core::convert::Infallible;
 use core::fmt;
 
-use dotaoss_client::{
+use dotaoss_client_sdk::{
     IngestError, Ingested, IssueError, IssuedOrder, Observer, Seat, Seated, SessionError,
     SessionOptions, SubmitError, Transport,
 };
@@ -364,7 +364,7 @@ pub fn play_link<I: IntoIterator<Item = IssuedOrder>>(
     decide: impl FnMut(&BotSession) -> I,
 ) -> Result<Outcome, PlayError> {
     play_at(
-        dotaoss_client::Endpoint::parse(address)?,
+        dotaoss_client_sdk::Endpoint::parse(address)?,
         name,
         hero,
         decide,
@@ -374,18 +374,18 @@ pub fn play_link<I: IntoIterator<Item = IssuedOrder>>(
 /// Connects to `endpoint` and plays, as [`play_link`] does.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn play_at<I: IntoIterator<Item = IssuedOrder>>(
-    endpoint: dotaoss_client::Endpoint,
+    endpoint: dotaoss_client_sdk::Endpoint,
     name: &str,
     hero: dotaoss_proto::HeroId,
     decide: impl FnMut(&BotSession) -> I,
 ) -> Result<Outcome, PlayError> {
-    let (mut link, seated) = dotaoss_client::Link::join_at(
+    let (mut link, seated) = dotaoss_client_sdk::Link::join_at(
         endpoint,
         name,
         hero,
         None,
-        dotaoss_client::DEFAULT_IO_TIMEOUT,
-        dotaoss_client::Redial::DEFAULT,
+        dotaoss_client_sdk::DEFAULT_IO_TIMEOUT,
+        dotaoss_client_sdk::Redial::DEFAULT,
     )?;
     play_seat(&mut link, seated, &mut (), decide)
 }

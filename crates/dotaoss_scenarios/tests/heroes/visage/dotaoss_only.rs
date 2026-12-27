@@ -13,7 +13,10 @@ fn gravekeepers_cloak_counts_its_layers() {
     .build();
     s.advance(300.ms());
     let cloak = s.view(visage).effect(Ef::GRAVEKEEPERS_CLOAK);
-    assert_eq!(cloak.expect("worn from the start").ticks_total, None);
+    assert_eq!(
+        cloak.expect("worn from the start").time.map(|t| t.total),
+        None
+    );
     let layers = s.view(visage).effect_stacks(Ef::GRAVEKEEPERS_CLOAK);
     assert_eq!(layers, Some(4));
 }
@@ -52,7 +55,8 @@ fn soul_assumption_charges_appear_as_a_counted_modifier_on_visage() {
     let sa_row = |s: &TestServer| {
         s.view(visage).effects.iter().find_map(|row| {
             let def = effect_def(row.id)?;
-            (def.key == "modifier_visage_soul_assumption").then_some((row.stacks, row.ticks_total))
+            (def.key == "modifier_visage_soul_assumption")
+                .then_some((row.stacks, row.time.map(|t| t.total)))
         })
     };
     s.hero(visage).hit(foe, 300, DamageKind::Pure);

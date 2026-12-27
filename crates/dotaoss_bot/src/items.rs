@@ -30,7 +30,7 @@ pub(super) fn use_item(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) ->
         };
         let active = own.effects.iter().any(|effect| {
             effect.inflictor == Some(Inflictor::Item(item.id))
-                && effect.ticks_left.is_none_or(|left| !left.is_zero())
+                && effect.time.is_none_or(|time| !time.left.is_zero())
         });
         let useful = match definition.effect {
             UseSpec::Mend(mend)

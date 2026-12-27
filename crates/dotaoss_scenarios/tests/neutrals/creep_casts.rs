@@ -509,7 +509,7 @@ fn the_thunderhide_frenzies_itself_when_fighting_and_slams_a_crowd() {
         .until_effect(lizard, spell_fx(NeutralAbility::Frenzy));
     assert_eq!(
         s.unit_view(lizard).attack_speed,
-        plain_as + 75,
+        plain_as + Fixed::from_int(75),
         "Frenzy adds +75 AS"
     );
 
@@ -1226,7 +1226,10 @@ fn searing_swoop_drops_nine_fires_round_its_loop_the_first_150_ahead_of_where_it
         .full_view()
         .ground_zones
         .iter()
-        .filter(|z| z.ability == NeutralAbility::SearingSwoop.id() && z.radius == 150)
+        .filter(|z| {
+            z.inflictor == dotaoss_proto::Inflictor::Ability(NeutralAbility::SearingSwoop.id())
+                && z.shape == dotaoss_proto::ZoneShape::Circle { radius: 150 }
+        })
         .count();
     assert_eq!(
         swoop_zones, 9,
@@ -1255,18 +1258,19 @@ fn searing_swoop_burns_65_75_85_85_a_second_for_5_6_7_9_seconds() {
         .until_cast();
     s.hero(rad).control(dragon, ControlKind::Disarm, 15.s());
     s.wait_until(1.s(), "first Searing Swoop fire dropped", |s| {
-        s.full_view()
-            .ground_zones
-            .iter()
-            .any(|z| z.ability == NeutralAbility::SearingSwoop.id())
+        s.full_view().ground_zones.iter().any(|z| {
+            z.inflictor == dotaoss_proto::Inflictor::Ability(NeutralAbility::SearingSwoop.id())
+        })
     });
     let first_fire = s
         .full_view()
         .ground_zones
         .iter()
-        .find(|z| z.ability == NeutralAbility::SearingSwoop.id())
+        .find(|z| {
+            z.inflictor == dotaoss_proto::Inflictor::Ability(NeutralAbility::SearingSwoop.id())
+        })
         .unwrap()
-        .center;
+        .at;
     s.hero(dire).at(first_fire).stop();
     s.observe(dire).pos.assert_eq(first_fire);
     s.advance(8.s());
@@ -1306,8 +1310,10 @@ fn a_foe_in_two_fires_of_one_trail_burns_once_a_half_second() {
         .full_view()
         .ground_zones
         .iter()
-        .filter(|z| z.ability == NeutralAbility::SearingSwoop.id())
-        .map(|z| z.center)
+        .filter(|z| {
+            z.inflictor == dotaoss_proto::Inflictor::Ability(NeutralAbility::SearingSwoop.id())
+        })
+        .map(|z| z.at)
         .collect();
     assert!(zones.len() >= 5);
     let placed = zones.windows(2).any(|w| {
@@ -1361,7 +1367,9 @@ fn a_stun_ends_the_swoop_where_the_dragon_is_and_its_fires_burn_on() {
         s.full_view()
             .ground_zones
             .iter()
-            .filter(|z| z.ability == NeutralAbility::SearingSwoop.id())
+            .filter(|z| {
+                z.inflictor == dotaoss_proto::Inflictor::Ability(NeutralAbility::SearingSwoop.id())
+            })
             .count()
     };
     let fires_at_stun = count_fires(&s);
@@ -1652,8 +1660,13 @@ fn wildkin_tornado_channels_10s_and_lingers_10s_after_stop_or_completion() {
         let (mut s, wildkin, tornado) = summon_tornado();
         assert!(s.unit_view(wildkin).is_channeling());
         assert_eq!(
-            s.unit_view(wildkin).channel().map(|c| c.ability),
-            Some(NeutralAbility::Tornado.id())
+            s.unit_view(wildkin)
+                .action
+                .filter(|a| a.phase == dotaoss_proto::ActionPhase::Channel)
+                .and_then(|a| a.inflictor),
+            Some(dotaoss_proto::Inflictor::Ability(
+                NeutralAbility::Tornado.id()
+            ))
         );
         s.unit(wildkin).stop();
         assert!(!s.unit_view(wildkin).is_channeling());
@@ -2056,7 +2069,7 @@ fn ogre_frostmage_ice_armor_slows_a_ranged_attacker_on_a_landed_hit() {
     let after = (s.view(drow).move_speed, s.view(drow).attack_speed);
     let (move_pct, attack_slow, _) = ogre_ice_armor_slow(1);
     assert_eq!(after.0, before.0.mul_ratio(100 + move_pct, 100));
-    assert_eq!(after.1, before.1 + attack_slow);
+    assert_eq!(after.1, before.1 + Fixed::from_int(attack_slow));
 }
 
 #[test]
@@ -2767,7 +2780,7 @@ fn thunderhide_frenzy_buffs_the_selected_allied_hero() {
     s.unit(thunderhide)
         .cast_on(NeutralAbility::Frenzy.id(), sven)
         .until_cast_within(1.5.s());
-    assert_eq!(s.view(sven).attack_speed - before, 75);
+    assert_eq!(s.view(sven).attack_speed - before, Fixed::from_int(75));
 }
 
 #[test]

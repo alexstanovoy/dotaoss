@@ -2438,22 +2438,10 @@ impl World {
     }
 
     fn cast_sped_with(&self, entity: Entity, ms: u32, extra_linear_red_pct: i32) -> u32 {
-        if ms == 0 {
-            return 0;
-        }
         let (speed_pct, linear_pct) = self.stats.get(entity).map_or((0, 0), |stats| {
             (stats.cast_speed_pct, stats.cast_time_reduction_pct)
         });
-        let rate_red = if speed_pct > 0 {
-            speed_pct * 100 / (100 + speed_pct)
-        } else {
-            0
-        };
-        let total_red = (linear_pct + extra_linear_red_pct + rate_red).clamp(0, 99);
-        if total_red <= 0 {
-            return ms;
-        }
-        (ms * (100 - total_red as u32)).div_ceil(100)
+        dotaoss_core::cast_point_ms_with_reduction(ms, speed_pct, linear_pct + extra_linear_red_pct)
     }
 
     /// Whether what runs on still has something to do.

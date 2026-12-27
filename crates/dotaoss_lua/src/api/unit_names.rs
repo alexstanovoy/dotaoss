@@ -35,10 +35,14 @@ pub(super) fn key(state: &State, id: EntityId) -> Option<String> {
         UnitKind::WardSentry => return Some("npc_dota_sentry_wards".to_owned()),
         _ => {}
     }
-    let faction = match unit.model_team() {
-        Team::Radiant => "goodguys",
-        Team::Dire => "badguys",
-        Team::Neutral | Team::Demo => return None,
+    let faction = match unit.template.and_then(|template| template.key()) {
+        Some(key) if key.contains("goodguys") => "goodguys",
+        Some(key) if key.contains("badguys") => "badguys",
+        _ => match unit.team {
+            Team::Radiant => "goodguys",
+            Team::Dire => "badguys",
+            Team::Neutral | Team::Demo => return None,
+        },
     };
     if let Some(&(_, suffix, creep_prefix)) =
         LANE_UNITS.iter().find(|&&(kind, _, _)| kind == unit.kind)

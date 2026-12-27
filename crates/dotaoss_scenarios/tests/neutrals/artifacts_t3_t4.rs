@@ -566,7 +566,10 @@ fn balmhook_procs_on_marci_vector_rebound_anchor() {
         Seat::dire(HeroId::SVEN).east(1200),
     ])
     .build();
-    assert_eq!(s.view(marci).neutral.expect("neutral").artifact, balmhook);
+    assert_eq!(
+        s.view(marci).neutral.expect("neutral").artifact,
+        Some(balmhook)
+    );
     let ally_id = s.seen_hero(marci, ally).id;
     let end = s.view(ally).pos + Vec2::from_ints(300, 0);
     s.hero(marci)
@@ -601,7 +604,7 @@ fn helm_of_the_hivemind_counts_spirit_bear_copy() {
     s.wait_spawn(ld, "Spirit Bear spawns with copied Helm", |u| {
         u.kind == UnitKind::CreepHero
             && u.owner == Some(SlotId::of::<0>())
-            && u.neutral.is_some_and(|n| n.artifact == helm)
+            && u.neutral.is_some_and(|n| n.artifact == Some(helm))
     });
     s.advance(0.6.s());
     assert_eq!(s.view(ld).max_hp, (hp_one * 84 * 2 + 92) / (92 * 2));
@@ -820,7 +823,7 @@ fn helm_of_the_hivemind_does_not_count_tempest_double() {
         u.id != aw_id
             && u.kind == UnitKind::Hero
             && u.owner == Some(SlotId::new(aw.index() as u8).expect("slot"))
-            && u.neutral.is_some_and(|n| n.artifact == helm)
+            && u.neutral.is_some_and(|n| n.artifact == Some(helm))
     });
     assert_eq!(s.view(aw).max_hp, before);
 }
@@ -1024,7 +1027,10 @@ fn vile_phial_toxic_tincture_scales_heal_reduction_by_illusion_potency() {
     .build();
     s.hero(tb).cast(AbilityId::CONJURE_IMAGE).until_cast();
     let ill = s.require_unit(tb, |u| u.is_illusion);
-    assert_eq!(s.unit_view(ill).neutral.map(|n| n.artifact), Some(phial));
+    assert_eq!(
+        s.unit_view(ill).neutral.and_then(|n| n.artifact),
+        Some(phial)
+    );
     s.hero(tb).at(arena_east(-1500)).stop();
     s.unit(ill).attack(axe);
     s.wait_effect(axe, EffectId::VILE_PHIAL_POISON);

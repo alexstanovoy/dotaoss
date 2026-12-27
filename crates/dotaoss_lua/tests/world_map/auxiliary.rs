@@ -1,6 +1,6 @@
 use crate::support;
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{Limits, LuaTeam, ModuleBank};
 use dotaoss_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
 

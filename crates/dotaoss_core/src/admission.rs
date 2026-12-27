@@ -498,7 +498,7 @@ impl<'a> Facts<'a> {
     }
 
     #[must_use]
-    pub const fn neutral_offer(&self) -> Option<&'a NeutralOfferView> {
+    pub fn neutral_offer(&self) -> Option<&'a NeutralOfferView> {
         self.player.neutral_offer()
     }
 
@@ -681,7 +681,7 @@ impl<'a> Facts<'a> {
         }
         match order {
             Order::Cast { .. } | Order::Use { .. } => {
-                readiness::cast_def(body, body.neutral.map(|item| item.artifact), order)
+                readiness::cast_def(body, body.neutral.and_then(|item| item.artifact), order)
                     .is_some_and(|def| !def.immediate)
             }
             _ => crate::order_queues(order),
@@ -789,7 +789,9 @@ impl<'a> Facts<'a> {
         {
             return Verdict::Illegal(RejectReason::QueueFull);
         }
-        if body.cast().is_some()
+        if body
+            .action
+            .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::CastPoint)
             && ((queue != QueueMode::Now && crate::order_queues(order))
                 || self.waits_for_cast(body, order))
         {
@@ -824,7 +826,7 @@ impl<'a> Facts<'a> {
             };
         }
         let game_seconds = crate::neutral_game_seconds(
-            self.view.game_tick().index(),
+            self.view.game_tick(self.rules.pregame_ticks).index(),
             crate::rules::Schedule::of(self.rules.pregame_ticks.count()),
         );
         if let Some(reason) = crate::craft_neutral_observable(self.neutral_items, game_seconds) {
@@ -938,7 +940,7 @@ impl<'a> Facts<'a> {
         }
         if let Some(neutral) = body
             .neutral
-            .filter(|neutral| neutral.artifact == ItemId::ELDWURMS_EDDA)
+            .filter(|neutral| neutral.artifact == Some(ItemId::ELDWURMS_EDDA))
         {
             if neutral.cooldown_left() > Ticks::ZERO {
                 return Verdict::Illegal(RejectReason::OnCooldown);
@@ -1640,16 +1642,21 @@ impl<'a> Facts<'a> {
     /// dead, its gold, the cost, the cooldown, and from what the dead hero
     /// left whether it is rising by a reincarnation.
     fn buyback(&self) -> Verdict {
-        let (Some(gold), Some(buyback)) = (self.player.gold(), self.player.buyback()) else {
+        let (Some(gold), Some(buyback), Some(net_worth)) = (
+            self.player.gold(),
+            self.player.buyback(),
+            self.player.current_net_worth(),
+        ) else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
+        let cost = crate::buyback_cost(net_worth);
         let dead = self.player.respawn_left > Ticks::ZERO;
         let reincarnating = self.player.kit().map(|kit| kit.reincarnating);
         let told = |reincarnating| {
             crate::buyback_refusal(
                 dead,
                 gold,
-                buyback.cost,
+                cost,
                 self.view.tick.index(),
                 buyback.ready_at.index(),
                 reincarnating,

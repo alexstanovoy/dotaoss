@@ -1,7 +1,7 @@
 //! Catalogue metadata, bitmasks, toggle/phase observations, autocast, and named item slot lookup.
 
 use dotaoss_bot_sdk::AbilityEvalContext;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::{Behavior, TargetFlags, TargetTeam, UnitTargets};
 use dotaoss_proto::{Attribute, ItemId, ItemSlot, Order};
 use luagee::{Args, Lua, LuaError, Value, Vm};
@@ -469,7 +469,10 @@ fn is_channeling(state: &State, identity: Identity) -> bool {
         return false;
     }
     if let Some(id) = identity.ability_id() {
-        unit.channel().is_some_and(|channel| channel.ability == id)
+        unit.action.is_some_and(|action| {
+            action.phase == dotaoss_proto::ActionPhase::Channel
+                && action.inflictor == Some(dotaoss_proto::Inflictor::Ability(id))
+        })
     } else if let Identity::Item { slot, .. } = identity {
         unit.active_item()
             .is_some_and(|active| active.index() == slot)

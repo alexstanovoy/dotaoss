@@ -6,11 +6,12 @@
 use dotaoss_core::admission::cast_def;
 use dotaoss_core::{order_halts as is_halt, order_is_cast as is_cast, rules::MAX_QUEUED_ORDERS};
 use dotaoss_proto::{
-    AbilityId, CastView, EntityId, ItemSlot, ItemView, Order, StatusFlags, UnitView,
+    AbilityId, ActionPhase, EntityId, Inflictor, ItemSlot, ItemView, Order, StatusFlags,
+    UnitActionView, UnitView,
 };
 
 use crate::reservations::order_mana_is_affordable_with_neutral;
-use dotaoss_client::{ControlledUnit, IssuedOrder, neutral_as_item, upsert_bounded_body};
+use dotaoss_client_sdk::{ControlledUnit, IssuedOrder, neutral_as_item, upsert_bounded_body};
 
 /// One order a body owes: its sequence, the order, and the cast point it shows once it is
 /// taken up, if it shows one.
@@ -20,7 +21,7 @@ pub struct Owed {
     pub order: Order,
     /// Public mana, including orders ahead, covered its cost when it was issued.
     mana_affordable_at_issue: bool,
-    /// The cast point taking it up shows: [`CastView::ability`], absent for an item's use.
+    /// The cast point taking it up shows: the cast ability, or `None` for an item's use.
     /// Absent for an order that shows none (a use or cast with no cast point, or no cast).
     shows: Option<Option<AbilityId>>,
 }
@@ -98,7 +99,7 @@ struct BodyRecord {
     /// The body the record is of; another body owes nothing of it.
     body: Option<EntityId>,
     /// The cast point the last snapshot showed.
-    cast: Option<CastView>,
+    cast: Option<UnitActionView>,
     /// A cast or use carried out at once whose cast point has not been seen to begin.
     taken: Option<Owed>,
     owed: OwedOrders,
@@ -222,7 +223,7 @@ impl PseudoQueue {
         if halt {
             record.taken = None;
             record.owed = OwedOrders::default();
-        } else if body.cast().is_some() {
+        } else if unit_cast_action(body).is_some() {
             record.owed.wait(owed);
         } else {
             if !has_status(body, StatusFlags::CHANNELLING)
@@ -280,7 +281,8 @@ impl PseudoQueue {
         };
         let record = self.record_mut(selector);
         record.follow(body.id);
-        let began = match (record.cast, body.cast()) {
+        let now_cast = unit_cast_action(body);
+        let began = match (record.cast, now_cast) {
             (was, None) => {
                 record.owed.in_hand = None;
                 let taken_up =
@@ -291,12 +293,15 @@ impl PseudoQueue {
                 None
             }
             (None, Some(now)) => Some(now),
-            (Some(was), Some(now)) => (now.goes_off_in > was.goes_off_in).then_some(now),
+            (Some(was), Some(now)) => (now.began != was.began
+                || now.phase_zero != was.phase_zero
+                || now.inflictor != was.inflictor)
+                .then_some(now),
         };
         if let Some(cast) = began {
             record.begin(cast);
         }
-        record.cast = body.cast();
+        record.cast = now_cast;
     }
 
     fn record_mut(&mut self, selector: Option<EntityId>) -> &mut BodyRecord {
@@ -318,8 +323,11 @@ impl BodyRecord {
         }
     }
 
-    fn begin(&mut self, cast: CastView) {
-        let shown = Some(cast.ability);
+    fn begin(&mut self, cast: UnitActionView) {
+        let shown = Some(match cast.inflictor {
+            Some(Inflictor::Ability(id)) => Some(id),
+            _ => None,
+        });
         let mut rest = OwedOrders::default();
         let mut in_hand = None;
         for owed in self
@@ -352,6 +360,13 @@ impl OwedOrders {
     }
 }
 
+const fn unit_cast_action(unit: &UnitView) -> Option<UnitActionView> {
+    match unit.action {
+        Some(action) if matches!(action.phase, ActionPhase::CastPoint) => Some(action),
+        _ => None,
+    }
+}
+
 const fn has_status(unit: &UnitView, flag: u32) -> bool {
     unit.statuses.bits & flag != 0
 }
@@ -362,81 +377,36 @@ pub(crate) mod tests {
     use crate::reservations::{Reservations, order_mana_is_affordable_with_neutral};
     use dotaoss_core::admission::item_in_with_neutral;
     use dotaoss_proto::{
-        AbilitySlot, AbilityView, Aim, Angle, Attributes, Fixed, GameSpan, HeroId, ItemSlot,
-        SlotId, Target, Team, Ticks, UnitKind, Vec2,
+        AbilitySlot, AbilityView, Aim, Fixed, GameSpan, HeroId, ItemSlot, SlotId, Target, UnitKind,
+        Vec2,
     };
 
     pub(crate) fn dummy_body(mana: i32, casting: bool) -> UnitView {
-        UnitView {
-            activity: Default::default(),
-            objective_ready: None,
-            deny: None,
-            barriers: Vec::new(),
-            id: EntityId::new(1, 1),
-            kind: UnitKind::Hero,
-            team: Team::Radiant,
-            pos: Vec2::ZERO,
-            facing: Angle::default(),
-            hp: 500,
-            max_hp: 500,
-            mana,
-            max_mana: 500,
-            move_speed: Fixed::from_int(300),
-            attack_damage: 50,
-            attack_damage_min: 50,
-            attack_damage_max: 50,
-            hp_regen: Fixed::ZERO,
-            mana_regen: Fixed::ZERO,
-            town_portal: None,
-            neutral_creep: None,
-            cast: casting.then_some(CastView {
-                ability: Some(AbilityId::RAZE_NEAR),
-                goes_off_in: Ticks::new(5),
-            }),
-            queue: Vec::new(),
-            status_resist: Fixed::ZERO,
-            evasion: Fixed::ZERO,
-            hit_health: None,
-            vision_grant: None,
-            cast_rates: None,
-            gathering: None,
-            lit_for: None,
-            forced: None,
-            channel: None,
-            creep_tier: None,
-            action_phase: None,
-            seen_by: None,
-            attack_range: Fixed::from_int(500),
-            attack_time: GameSpan::from_millis(1700),
-            attack_point: GameSpan::from_millis(500),
-            attack_speed: 100,
-            attack_speed_fraction: 0,
-            ability_layout_epoch: 0,
-            active_item: None,
-            armor: Fixed::from_int(2),
-            magic_resist: Fixed::from_ratio(25, 100),
-            collision: Fixed::from_int(27),
-            bound: Fixed::from_int(24),
-            vision_radius: Some(Fixed::from_int(1800)),
-            true_sight_radius: Some(Fixed::ZERO),
-            statuses: StatusFlags::default(),
-            attributes: Attributes::ZERO,
-            primary: None,
-            hero: Some(HeroId::SHADOW_FIEND),
-            owner: Some(SlotId::of::<0>()),
-            level: 1,
-            abilities: Vec::new(),
-            items: vec![None; 9],
-            effects: Vec::new(),
-            controllable_by: None,
-            is_illusion: false,
-            model_team_override: None,
-            neutral: None,
-            control_host: None,
-            template: None,
-            summoned_by: None,
-            hidden_abilities: Vec::new(),
-        }
+        let mut unit = crate::session::tests::unit_row(1, UnitKind::Hero, 500);
+        unit.max_hp = 500;
+        unit.mana = mana;
+        unit.max_mana = 500;
+        unit.move_speed = Fixed::from_int(300);
+        unit.attack_damage = 50;
+        unit.attack_damage_min = 50;
+        unit.attack_damage_max = 50;
+        unit.attack_range = Fixed::from_int(500);
+        unit.attack_time = GameSpan::from_millis(1700);
+        unit.attack_point = GameSpan::from_millis(500);
+        unit.armor = Fixed::from_int(2);
+        unit.magic_resist = Fixed::from_ratio(25, 100);
+        unit.collision = Fixed::from_int(27);
+        unit.bound = Fixed::from_int(24);
+        unit.hero = Some(HeroId::SHADOW_FIEND);
+        unit.owner = Some(SlotId::of::<0>());
+        unit.items = vec![None; 9];
+        unit.action = casting.then_some(UnitActionView {
+            began: dotaoss_proto::Tick::new(0),
+            phase: ActionPhase::CastPoint,
+            phase_zero: dotaoss_proto::Beat::ZERO,
+            inflictor: Some(Inflictor::Ability(AbilityId::RAZE_NEAR)),
+        });
+        unit
     }
 
     fn neutral_view(key: &str) -> ItemView {
@@ -444,22 +414,20 @@ pub(crate) mod tests {
         let def = dotaoss_core::item_def(id).expect("def");
         ItemView {
             id,
+            level: 1,
             charges: None,
-            cooldown_left: Ticks::ZERO,
-            mute_left: Ticks::ZERO,
             mode: None,
-            mana_cost: def.mana_cost,
-            range: def.cast_range,
             aim: def.aim,
             owner: SlotId::of::<0>(),
-            selling: Some(false),
             dispenser: None,
-            locked: Some(false),
-            disassembly: None,
             rune: None,
             expires_in: None,
-            level: 1,
-            sell_price: None,
+            on: None,
+            own: Some(dotaoss_proto::OwnItemView {
+                mana_cost: def.mana_cost,
+                range: Some(def.cast_range),
+                ..Default::default()
+            }),
         }
     }
 
@@ -510,20 +478,18 @@ pub(crate) mod tests {
     fn reservations_and_item_in_with_neutral_resolve_neutral_slot() {
         let mut body = dummy_body(100, true);
         body.abilities.push(AbilityView {
-            enabled: None,
-            visible: true,
             id: AbilityId::RAZE_NEAR,
             level: Some(1),
             max_level: 4,
-            cooldown_left: Ticks::ZERO,
-            mana_cost: Some(75),
-            range: Some(200),
             aim: Aim::Own,
             passive: false,
             on: false,
-            learnable: Some(false),
-            charges: 0,
-            charge_restore_left: Ticks::ZERO,
+            own: Some(dotaoss_proto::OwnAbilityView {
+                mana_cost: 75,
+                range: Some(200),
+                enabled: true,
+                ..Default::default()
+            }),
         });
         let cup = neutral_view("item_kobold_cup");
         assert_eq!(
@@ -596,25 +562,25 @@ pub(crate) mod tests {
     fn ledger_replaces_same_tick_orders_and_forgets_rejections() {
         let mut unit = crate::session::tests::unit_row(1, UnitKind::Hero, 600);
         unit.abilities.push(AbilityView {
-            enabled: None,
-            visible: true,
             id: AbilityId::MEAT_HOOK,
             level: Some(1),
             max_level: 4,
-            cooldown_left: Ticks::ZERO,
-            mana_cost: Some(50),
-            range: Some(200),
             aim: Aim::Own,
             passive: false,
             on: false,
-            learnable: None,
-            charges: 0,
-            charge_restore_left: Ticks::ZERO,
+            own: Some(dotaoss_proto::OwnAbilityView {
+                mana_cost: 50,
+                range: Some(200),
+                enabled: true,
+                ..Default::default()
+            }),
         });
-        unit.set_cast(Some(CastView {
-            ability: Some(AbilityId::MEAT_HOOK),
-            goes_off_in: Ticks::new(10),
-        }));
+        unit.action = Some(UnitActionView {
+            began: dotaoss_proto::Tick::new(0),
+            phase: ActionPhase::CastPoint,
+            phase_zero: dotaoss_proto::Beat::ZERO,
+            inflictor: Some(Inflictor::Ability(AbilityId::MEAT_HOOK)),
+        });
         let cast = IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot::of::<0>(),
             target: Target::Pos(unit.pos),

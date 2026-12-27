@@ -64,6 +64,7 @@ pub enum NonHello {
         order: Order,
         seen: Option<Tick>,
         queue: QueueMode,
+        layout: Option<u32>,
     },
     Ack {
         tick: Tick,
@@ -121,12 +122,14 @@ impl Greeting {
                 order,
                 seen,
                 queue,
+                layout,
             } => Err(NonHello::Order {
                 seq,
                 unit,
                 order,
                 seen,
                 queue,
+                layout,
             }),
             ClientMsg::Ack { tick } => Err(NonHello::Ack { tick }),
             ClientMsg::ViewAs { seat } => Err(NonHello::ViewAs { seat }),
@@ -244,6 +247,9 @@ impl ClientConfig {
     ) -> Result<Welcome, HandshakeError> {
         let hello = greeting.into_message()?;
         link.send(&hello)?;
+        if link.wants_compression() {
+            link.send(&ClientMsg::Compress(Codec::Deflate))?;
+        }
         for _ in 0..MAX_MESSAGES_BEFORE_WELCOME {
             match link.recv()? {
                 None => {

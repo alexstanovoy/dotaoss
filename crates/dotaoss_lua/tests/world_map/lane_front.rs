@@ -36,7 +36,7 @@ fn lane_front_empty_creeps_and_tower_fronts_are_viewer_relative_on_both_sides() 
 
 #[test]
 fn observed_creeps_advance_the_front_without_waiting_for_waves() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{Cheat, Vec2};
     for index in 0..2 {
         let (mut local, mut sessions) =

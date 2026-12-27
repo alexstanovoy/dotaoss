@@ -114,8 +114,8 @@ fn game_state(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, L
     let state = context.state.borrow();
     let value = if let Some(snapshot) = &state.snapshot {
         match snapshot.ended {
-            Some(dotaoss_client::SessionEnd::Completed) => 6,
-            Some(dotaoss_client::SessionEnd::Aborted) => 7,
+            Some(dotaoss_client_sdk::SessionEnd::Completed) => 6,
+            Some(dotaoss_client_sdk::SessionEnd::Aborted) => 7,
             None => {
                 if snapshot.game_tick < snapshot.horn {
                     4
@@ -180,7 +180,7 @@ fn bounds(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError>
         [-10208.0, -10720.0, 10208.0, 10208.0]
     } else {
         let terrain_cells = state.snapshot(vm)?.statics.metadata().terrain_cells;
-        let extent = dotaoss_client::map_maximum_raw(terrain_cells);
+        let extent = dotaoss_client_sdk::map_maximum_raw(terrain_cells);
         let maximum = extent as f64 / 65536.0 - 9216.0;
         [-9216.0, -9216.0, maximum, maximum]
     };
@@ -249,7 +249,7 @@ fn passable(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
         return vm.results(&[Value::Boolean(false)]);
     }
     let originals = statics.trees();
-    let search = dotaoss_client::TreeQuery::search_work(originals.len());
+    let search = dotaoss_client_sdk::TreeQuery::search_work(originals.len());
     vm.charge_fuel(search)?;
     let reach = dotaoss_proto::Fixed::from_int(dotaoss_core::rules::GRID_CELL_SIZE * 3);
     let query = statics.tree_query(at, reach);
@@ -270,7 +270,7 @@ fn passable(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
     if snapshot
         .planted_trees
         .iter()
-        .any(|&tree| statics.cell_of(tree) == Some(cell))
+        .any(|tree| statics.cell_of(tree.pos) == Some(cell))
     {
         return vm.results(&[Value::Boolean(false)]);
     }
@@ -297,49 +297,16 @@ fn passable(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
 /// Checks whether `at` is known walkable and clear of trees and structures using only client
 /// snapshot facts (matching `stands_clear_known` on the server).
 fn is_drop_spot_clear(snapshot: &Snapshot, at: dotaoss_proto::Vec2) -> bool {
-    let statics = &snapshot.statics;
-    let Some(cell) = statics.cell_of(at) else {
-        return false;
-    };
-    let walkable_terrain = statics
-        .terrain()
-        .get(cell.1 * statics.metadata().terrain_cells as usize + cell.0)
-        .is_some_and(|&terrain_cell| dotaoss_core::cell_is_walkable(terrain_cell));
-    if !walkable_terrain {
-        return false;
-    }
-    let tree_radius = dotaoss_proto::Fixed::from_int(dotaoss_core::rules::TREE_RADIUS);
-    let originals = statics.trees();
-    let reach = dotaoss_proto::Fixed::from_int(dotaoss_core::rules::GRID_CELL_SIZE * 3);
-    if statics
-        .tree_query(at, reach)
-        .ids(&snapshot.felled_trees)
-        .into_iter()
-        .any(|id| {
-            originals.get(id as usize).is_some_and(|&tree| {
-                at.within(tree, tree_radius)
-                    || dotaoss_core::tree_cells(tree).any(|occupied| occupied == cell)
-            })
-        })
-    {
-        return false;
-    }
-    if snapshot
-        .planted_trees
-        .iter()
-        .any(|&tree| at.within(tree, tree_radius) || statics.cell_of(tree) == Some(cell))
-    {
-        return false;
-    }
-    !snapshot.units.iter().any(|known| {
-        let kind = dotaoss_core::kind_def(known.unit.kind);
-        known.visible
-            && known.unit.hp > 0
-            && kind.structure
-            && !kind.walkable
-            && known.unit.collision > dotaoss_proto::Fixed::ZERO
-            && at.within(known.unit.pos, known.unit.collision)
-    })
+    snapshot.statics.stands_clear_parts(
+        &snapshot.felled_trees,
+        snapshot.planted_trees.iter().map(|tree| tree.pos),
+        snapshot
+            .units
+            .iter()
+            .filter(|known| known.visible)
+            .map(|known| &known.unit),
+        at,
+    )
 }
 
 /// Resolves a Workshop `Action*_DropItem` target onto clear ground when the requested point lies on
@@ -512,10 +479,11 @@ fn stock(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErro
     let item = crate::catalogue_keys::item_by_key(key);
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(snapshot.stock.len() as u64)?;
-    let count = item.and_then(|item| dotaoss_client::item_stock(&snapshot.stock, state.team, item));
+    let count =
+        item.and_then(|item| dotaoss_client_sdk::item_stock(&snapshot.stock, state.team, item));
     let value = match count {
         // Dota 7.42a counts the stock of an item it keeps none of (boots, dust, components) as 0, not as unlimited.
-        Some(dotaoss_client::UNLIMITED_STOCK) if state.workshop_layout => Value::Number(0.0),
+        Some(dotaoss_client_sdk::UNLIMITED_STOCK) if state.workshop_layout => Value::Number(0.0),
         Some(count) => Value::Number(f64::from(count)),
         None if state.workshop_layout => Value::Number(0.0),
         None => Value::Nil,

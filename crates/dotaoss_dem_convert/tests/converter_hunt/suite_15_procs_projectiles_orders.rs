@@ -7,8 +7,8 @@
 use crate::support::*;
 use dotadem::Handle;
 use dotaoss_proto::{
-    AbilityId, EffectId, EventKind, Fixed, FlightEnd, ItemId, Order, RecordedOrder, SlotId,
-    StatusFlags, Team, UnitActionPhase,
+    AbilityId, ActionPhase, EffectId, EventKind, Fixed, FlightEnd, ItemId, Order, RecordedOrder,
+    SlotId, StatusFlags, Team,
 };
 
 /// `ChainLink::proc_event` omits `.filter(|item| item.mute_left.is_zero())`, unlike
@@ -83,8 +83,8 @@ fn muted_maelstrom_does_not_suppress_active_mjollnir_chain_item_proc() {
         .filter(|ev| {
             matches!(
                 ev,
-                EventKind::ItemProc {
-                    item: ItemId::MJOLLNIR,
+                EventKind::Proc {
+                    inflictor: dotaoss_proto::Inflictor::Item(ItemId::MJOLLNIR),
                     carrier: Some(c),
                     target: Some(t),
                 } if *c == lina_id && *t == am_id
@@ -528,13 +528,9 @@ fn hero_casting_spell_between_attacks_is_not_reported_engaged() {
     let cast_snap = &replay.snapshots[2];
     let lina_cast = cast_snap.unit(lina_id).unwrap();
     assert_eq!(
-        lina_cast.action_phase().map(|p| p.phase),
-        Some(UnitActionPhase::CastPoint),
-        "Lina must be in UnitActionPhase::CastPoint on tick 3004"
-    );
-    assert!(
-        lina_cast.cast().is_some(),
-        "Lina must have active cast view"
+        lina_cast.action.map(|p| p.phase),
+        Some(ActionPhase::CastPoint),
+        "Lina must be in ActionPhase::CastPoint on tick 3004"
     );
 
     let engaged_during_cast = cast_snap

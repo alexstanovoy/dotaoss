@@ -1,8 +1,11 @@
 //! Current action observations and clocks, independent of a renderer or script API.
 
 use super::tracks::EntityTrack;
-use dotaoss_client::INSTANT_MOVE_DISTANCE;
-use dotaoss_proto::{AbilityId, AbilitySlot, EntityId, Fixed, StatusFlags, UnitView};
+use dotaoss_client_sdk::INSTANT_MOVE_DISTANCE;
+use dotaoss_proto::{
+    AbilityId, AbilitySlot, ActionPhase, ActivityView, Beat, EntityId, Fixed, Inflictor,
+    StatusFlags, Tick, UnitView,
+};
 
 /// Which observable activity a body is performing. These are not engine activity ids.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +69,8 @@ pub struct CurrentActivity {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ObservedPhase {
-    phase: dotaoss_proto::UnitActionPhase,
+    phase: Option<ActionPhase>,
+    began: Option<Tick>,
     elapsed: u32,
 }
 
@@ -93,17 +97,29 @@ pub struct ActivityClock {
 
 impl ActivityClock {
     pub(super) fn observe(&mut self, track: &EntityTrack, map: &dotaoss_core::MapDef, rate: u16) {
-        use dotaoss_proto::UnitActionPhase as Kind;
+        use ActionPhase as Kind;
         let unit = &track.unit;
         let tick = track.last_seen_tick;
         let phase = Some(
-            unit.action_phase()
-                .map(|phase| ObservedPhase {
-                    phase: phase.phase,
-                    elapsed: phase.elapsed.count() / dotaoss_core::BEATS_PER_TICK,
+            unit.action
+                .map(|action| {
+                    let elapsed_beats = action.phase_zero.until(Tick::new(tick));
+                    let rate_bp = u128::from(unit.activity.rate_bp.max(1));
+                    let elapsed = u32::try_from(
+                        u128::from(elapsed_beats) * rate_bp
+                            / (u128::from(Beat::PER_TICK)
+                                * u128::from(ActivityView::NOMINAL_RATE_BP)),
+                    )
+                    .unwrap_or(u32::MAX);
+                    ObservedPhase {
+                        phase: Some(action.phase),
+                        began: Some(action.began),
+                        elapsed,
+                    }
                 })
                 .unwrap_or(ObservedPhase {
-                    phase: Kind::IdleMove,
+                    phase: None,
+                    began: None,
                     elapsed: 0,
                 }),
         );
@@ -115,11 +131,17 @@ impl ActivityClock {
         if stunned && !self.stunned {
             self.stunned_since = tick;
         }
-        let current = phase.map(|phase| phase.phase);
-        let previous = self.phase.map(|phase| phase.phase);
+        let current = phase.and_then(|phase| phase.phase);
+        let previous = self.phase.and_then(|phase| phase.phase);
         let attack = matches!(current, Some(Kind::AttackWindup | Kind::AttackBackswing));
         let was_attack = matches!(previous, Some(Kind::AttackWindup | Kind::AttackBackswing));
-        let restarted = matches!((phase,self.phase),(Some(now),Some(old)) if now.phase==Kind::AttackWindup && old.phase==Kind::AttackWindup && now.elapsed<old.elapsed);
+        let restarted = matches!(
+            (phase, self.phase),
+            (Some(now), Some(old))
+                if now.phase == Some(Kind::AttackWindup)
+                    && old.phase == Some(Kind::AttackWindup)
+                    && (now.began != old.began || now.elapsed < old.elapsed)
+        );
         if attack
             && (!was_attack
                 || current == Some(Kind::AttackWindup) && previous == Some(Kind::AttackBackswing)
@@ -128,7 +150,7 @@ impl ActivityClock {
             self.attack_ordinal = self.attack_ordinal.wrapping_add(1);
         }
         if attack {
-            let definition = dotaoss_client::unit_definition(map, unit);
+            let definition = dotaoss_client_sdk::unit_definition(map, unit);
             self.point = definition.map_or_else(
                 || ms_ticks(unit.attack_point.millis(), rate),
                 |def| ms_ticks(def.attack_point, rate),
@@ -141,12 +163,12 @@ impl ActivityClock {
             current,
             Some(Kind::CastPoint | Kind::CastBackswing | Kind::Channel)
         ) {
-            // Recovery carries no current ability observation. Never reuse an
+            // Recovery carries no current ability observation when absent. Never reuse an
             // earlier spell for a new item recovery that arrives without an idle frame.
-            let ability = unit
-                .cast()
-                .and_then(|cast| cast.ability)
-                .or_else(|| unit.channel().map(|channel| channel.ability));
+            let ability = unit.action.and_then(|action| match action.inflictor {
+                Some(Inflictor::Ability(id)) => Some(id),
+                _ => None,
+            });
             {
                 self.point = ability
                     .and_then(dotaoss_core::ability_def)
@@ -161,9 +183,8 @@ impl ActivityClock {
             self.ability = None;
             self.slot = None;
         }
-        let busy = forced || stunned || current.is_some_and(|phase| phase != Kind::IdleMove);
-        let was_busy =
-            self.forced || self.stunned || previous.is_some_and(|phase| phase != Kind::IdleMove);
+        let busy = forced || stunned || current.is_some();
+        let was_busy = self.forced || self.stunned || previous.is_some();
         let moving = !busy && is_running(track, rate) && !dotaoss_core::kind_def(unit.kind).fixed;
         if self.id.is_none() || self.run_since.is_some() != moving || busy || was_busy {
             self.idle_since = tick;
@@ -187,7 +208,7 @@ impl ActivityClock {
 
     /// Samples received action progress, using a profile only for local loop timing.
     pub fn sample(&self, profile: ActivityProfile) -> Option<CurrentActivity> {
-        use dotaoss_proto::UnitActionPhase as Kind;
+        use ActionPhase as Kind;
         let phase = self.phase?;
         if self.forced {
             return Some(self.loop_sample(Activity::Flail, profile.flail_ms, self.forced_since));
@@ -201,9 +222,12 @@ impl ActivityClock {
         }
         let start = self.tick.saturating_sub(phase.elapsed);
         let alternate = profile.alternate_attacks && self.attack_ordinal.is_multiple_of(2);
-        let sample = match phase.phase {
+        let Some(active_phase) = phase.phase else {
+            return Some(self.rest_sample(profile));
+        };
+        let sample = match active_phase {
             Kind::AttackWindup | Kind::AttackBackswing => {
-                let recovery = phase.phase == Kind::AttackBackswing;
+                let recovery = active_phase == Kind::AttackBackswing;
                 let elapsed = phase
                     .elapsed
                     .saturating_add(if recovery { self.point } else { 0 });
@@ -221,7 +245,7 @@ impl ActivityClock {
                 )
             }
             Kind::CastPoint | Kind::CastBackswing => {
-                let recovery = phase.phase == Kind::CastBackswing;
+                let recovery = active_phase == Kind::CastBackswing;
                 if self.ability.is_none() {
                     return Some(CurrentActivity {
                         activity: Activity::Cast {
@@ -288,8 +312,6 @@ impl ActivityClock {
                     }
                 }
             }
-
-            Kind::IdleMove => return Some(self.rest_sample(profile)),
         };
         Some(sample)
     }

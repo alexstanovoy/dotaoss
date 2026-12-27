@@ -75,21 +75,17 @@ fn wait_no_runes(s: &mut TestServer, limit: f64, msg: &str) {
 }
 
 fn cross_minute(s: &mut TestServer, minute: u32) -> Vec<(RuneKind, Vec2)> {
-    let prev = s.spectator().recent_events().len();
+    let before: BTreeSet<EntityId> = full_runes(s).into_iter().map(|r| r.id).collect();
     if minute == 0 {
         s.start_game();
     } else {
         s.set_game_time(minute * 60 - 1);
         s.wait_for_game_clock((minute * 60) as i32, 3.s());
     }
-    s.spectator()
-        .recent_events()
-        .iter()
-        .skip(prev)
-        .filter_map(|e| match e.kind {
-            EventKind::RuneSpawned { kind, at } => Some((kind, at)),
-            _ => None,
-        })
+    full_runes(s)
+        .into_iter()
+        .filter(|r| !before.contains(&r.id))
+        .map(|r| (r.kind, r.pos))
         .collect()
 }
 
@@ -181,9 +177,7 @@ fn assert_spawn_audience(team: Team, kind: RuneKind, spot: usize, minute: u32) {
         seat_for(other_team, HeroId::SHADOW_FIEND),
     ]);
 
-    let mark = s.checkpoint();
     let spec_spawns = cross_minute(&mut s, minute);
-    let names = |e: &EventKind| matches!(e, EventKind::RuneSpawned { kind: g, at: w } if *g == kind && *w == at);
 
     assert!(
         s.view_of(viewer)
@@ -193,18 +187,6 @@ fn assert_spawn_audience(team: Team, kind: RuneKind, spot: usize, minute: u32) {
             .any(|r| r.kind == kind && r.pos == at)
     );
     assert!(!s.view_of(other).as_view().runes.iter().any(|r| r.pos == at));
-    assert!(
-        s.events_for(viewer)
-            .since(mark)
-            .all()
-            .any(|e| names(&e.kind))
-    );
-    assert!(
-        !s.events_for(other)
-            .since(mark)
-            .all()
-            .any(|e| names(&e.kind))
-    );
     assert!(spec_spawns.contains(&(kind, at)));
 }
 
@@ -1278,19 +1260,14 @@ fn a_cheat_puts_a_rune_at_the_spot_nearest_the_cursor_as_the_schedule_does() {
             Seat::dire(HeroId::SHADOW_FIEND),
         ],
     );
-    let prev = s.spectator().recent_events().len();
+    let before: BTreeSet<EntityId> = full_runes(&s).into_iter().map(|r| r.id).collect();
     s.hero(rad)
         .try_cheat(cheat_order(RuneKind::Haste))
         .expect_accepted();
-    let spawned: Vec<_> = s
-        .spectator()
-        .recent_events()
-        .iter()
-        .skip(prev)
-        .filter_map(|e| match e.kind {
-            EventKind::RuneSpawned { kind, at } => Some((kind, at)),
-            _ => None,
-        })
+    let spawned: Vec<_> = full_runes(&s)
+        .into_iter()
+        .filter(|r| !before.contains(&r.id))
+        .map(|r| (r.kind, r.pos))
         .collect();
     assert_eq!(spawned, [(RuneKind::Haste, jungle)]);
     assert_eq!(full_runes(&s).len(), 1);

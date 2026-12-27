@@ -250,12 +250,13 @@ fn a_tango_off_a_sprout_tree_lasts_the_ordinary_16_seconds() {
     s.wait_until(1.s(), "Sprout planted trees", |s| {
         !s.view_of(np).planted_trees.is_empty()
     });
-    let tree = *s
+    let tree = s
         .view_of(np)
         .planted_trees
         .iter()
-        .min_by_key(|t| t.distance_squared(ARENA_WEST))
-        .unwrap();
+        .min_by_key(|t| t.pos.distance_squared(ARENA_WEST))
+        .unwrap()
+        .pos;
     s.hero(np)
         .use_item_on(ItemId::TANGO, tree)
         .until_cast_within(2.s());
@@ -264,7 +265,7 @@ fn a_tango_off_a_sprout_tree_lasts_the_ordinary_16_seconds() {
         .effects
         .iter()
         .find(|e| e.inflictor == Some(Inflictor::Item(ItemId::TANGO)))
-        .and_then(|e| e.ticks_total);
+        .and_then(|e| e.time.map(|t| t.total));
     assert_eq!(
         dur,
         Some(dotaoss_proto::Ticks::new(16 * rules::TICKS_PER_SECOND))
@@ -315,11 +316,19 @@ fn furion_treant_gold_bounty_is_18_to_24() {
         .measure(axe, |s| {
             s.hero(axe).destroy(treant);
         })
-        .deaths()
-        .of_unit(treant.id())
+        .raw()
         .iter()
         .find_map(|e| match e.kind {
-            EventKind::Died { bounty, .. } => bounty,
+            EventKind::Paid {
+                payment:
+                    dotaoss_proto::Payment::Gold {
+                        amount,
+                        why: dotaoss_proto::GoldWhy::KillBounty,
+                        ..
+                    },
+                from: Some(u),
+                ..
+            } if u == treant.id() => Some(amount),
             _ => None,
         })
         .expect("Treant death bounty");

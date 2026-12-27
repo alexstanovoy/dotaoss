@@ -8,9 +8,8 @@ use std::time::Duration;
 
 use dotaoss_proto::{
     Audience, Body, EntityId, EventKind, FrameReader, FullRecord, Heard, ItemId, Line,
-    MAX_SKIPPED_TICKS, MatchInfo, PauseView, PickPhase, RulePreset, SeatOrder, ServerMsg,
-    SideRecord, SkippedTick, SlotId, SlotOrder, Speaker, Team, Tick, TickMode, Ticks, WorldView,
-    encode_frame_to_vec,
+    MAX_SKIPPED_TICKS, PauseView, PickPhase, SeatOrder, ServerMsg, SideRecord, SkippedTick, SlotId,
+    SlotOrder, Speaker, Team, Tick, Ticks, WorldView, encode_frame_to_vec,
 };
 use dotaoss_wire::server::{
     Linger, MAX_OUTBOX_BYTES, MAX_OUTBOX_CHANNEL_BYTES, Outbox, OutboxDriver, OutboxPoll,
@@ -52,33 +51,27 @@ fn frame(msg: &ServerMsg) -> Vec<u8> {
     encode_frame_to_vec(msg).expect("a message of the server encodes")
 }
 
-/// About 400 KiB of a message the peer decodes.
+/// About 400 KiB of a non-tick message the peer decodes.
 fn large_frame() -> &'static [u8] {
     static FRAME: OnceLock<Vec<u8>> = OnceLock::new();
     FRAME.get_or_init(|| {
-        let info = MatchInfo {
-            match_id: 1,
-            map: dotaoss_core::DEMO_ID,
-            tick_rate: 30,
-            trees: Vec::new(),
-            terrain_cells: 4,
-            terrain_rle: vec![(u16::MAX, 0x80); 100_000],
-            opaque_cells: Vec::new(),
-            mode: TickMode::Lockstep,
-            picks: Vec::new(),
-            shop: Vec::new(),
-            fountains: [
-                dotaoss_proto::Vec2::from_ints(500, 500),
-                dotaoss_proto::Vec2::from_ints(3500, 3500),
-            ],
-            cheats: false,
-            catalogue: 0,
-            secret_shops: Vec::new(),
-            neutral_items: false,
-            rules: dotaoss_core::rules_for(dotaoss_core::DEMO_ID, RulePreset::HeroDemo),
+        let dmg = EventKind::Damaged {
+            source: Some(EntityId::new(1, 1)),
+            target: EntityId::new(2, 1),
+            amount: 100,
+            kind: dotaoss_proto::DamageKind::Physical,
+            inflictor: Some(dotaoss_proto::Inflictor::Ability(dotaoss_proto::AbilityId(
+                1,
+            ))),
+            removal: false,
+            critical: false,
         };
-        frame(&ServerMsg::MatchStart {
-            info: Box::new(info),
+        let mut baseline = SideRecord::empty(Team::Radiant);
+        baseline.events = vec![dmg; 28_000];
+        frame(&ServerMsg::Resumed {
+            committed: 0,
+            fates: Vec::new(),
+            baseline: Box::new(baseline),
         })
     })
 }

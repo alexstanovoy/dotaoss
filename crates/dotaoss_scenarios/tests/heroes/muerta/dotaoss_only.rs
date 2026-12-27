@@ -9,10 +9,7 @@ use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
     s.view(hero)
-        .as_view()
-        .abilities
-        .iter()
-        .filter(|b| b.visible())
+        .visible_abilities()
         .filter_map(|b| b.id.key())
         .collect()
 }

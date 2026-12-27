@@ -416,21 +416,26 @@ fn ground_zone_radius_scales_with_caster_aoe_item_and_talent() {
     let mp_zone = view
         .ground_zones
         .iter()
-        .find(|z| z.ability == AbilityId::MIDNIGHT_PULSE)
+        .find(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::MIDNIGHT_PULSE))
         .expect("sanity: Midnight Pulse GroundZoneView must project");
     let arena_zone = view
         .ground_zones
         .iter()
-        .find(|z| z.ability == AbilityId::ARENA_OF_BLOOD)
+        .find(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::ARENA_OF_BLOOD))
         .expect("sanity: Arena of Blood GroundZoneView must project");
+    let zone_r = |z: &dotaoss_proto::GroundZoneView| match z.shape {
+        dotaoss_proto::ZoneShape::Circle { radius } => radius,
+        dotaoss_proto::ZoneShape::Ring { outer, .. } => outer,
+        dotaoss_proto::ZoneShape::Wall { half_width, .. } => half_width,
+    };
     assert!(
-        mp_zone.radius >= 600 && arena_zone.radius >= 550,
+        zone_r(mp_zone) >= 600 && zone_r(arena_zone) >= 550,
         "sanity: base radii must project (mp={}, arena={})",
-        mp_zone.radius,
-        arena_zone.radius
+        zone_r(mp_zone),
+        zone_r(arena_zone)
     );
     assert_eq!(
-        (mp_zone.radius, arena_zone.radius),
+        (zone_r(mp_zone), zone_r(arena_zone)),
         (800, 610),
         "Midnight Pulse with +200 talent must project radius 800 and Arena of Blood with Shiva's Guard (+60 AoE) must project radius 610"
     );
@@ -475,7 +480,7 @@ fn recast_ground_zone_at_same_spot_not_dropped_behind_older_thinker() {
     let puddles: Vec<_> = out.snapshots[0]
         .ground_zones
         .iter()
-        .filter(|z| z.ability == AbilityId::SLITHEREEN_CRUSH)
+        .filter(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::SLITHEREEN_CRUSH))
         .collect();
     assert!(
         !puddles.is_empty(),
@@ -483,7 +488,7 @@ fn recast_ground_zone_at_same_spot_not_dropped_behind_older_thinker() {
     );
     let max_left = puddles
         .iter()
-        .map(|z| z.remaining_ticks.count())
+        .map(|z| z.remaining.count())
         .max()
         .unwrap_or(0);
     assert!(

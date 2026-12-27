@@ -167,6 +167,7 @@ fn full_map_workshop_defaults_retreat_at_low_hp_and_attack_enemy_structures_when
     view.tick = dotaoss_proto::Tick::new(
         sessions[0].statics().metadata().rules.pregame_ticks.count() + 600,
     );
+    view.clock.game = 600;
     assert_eq!(
         sessions[0].statics().metadata().rules.preset,
         RulePreset::Default
@@ -226,6 +227,7 @@ fn full_map_workshop_defaults_retreat_at_low_hp_and_attack_enemy_structures_when
     // Drop HP below 25% and advance past arbitration interval: must retreat toward Radiant fountain.
     let mut low_view = view;
     low_view.tick = low_view.tick.saturating_add(dotaoss_proto::Ticks::new(20));
+    low_view.clock.game += 20;
     let hero = low_view
         .units
         .iter_mut()
@@ -548,7 +550,7 @@ fn workshop_stale_item_handles_fall_back_safely_stale_unit_handles_raise_and_for
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let buy = crate::support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::hero(Order::Buy {
+        dotaoss_client_sdk::IssuedOrder::hero(Order::Buy {
             item: dotaoss_proto::ItemId::IRON_BRANCH,
         }),
     );
@@ -652,7 +654,7 @@ fn workshop_stale_item_handles_fall_back_safely_stale_unit_handles_raise_and_for
     // Invalidate both handles: swap item out of slot 0 and drop the enemy tower from the view.
     let swap = crate::support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::hero(Order::Swap {
+        dotaoss_client_sdk::IssuedOrder::hero(Order::Swap {
             from: dotaoss_proto::ItemSlot::of::<0>(),
             to: dotaoss_proto::ItemSlot::of::<1>(),
         }),
@@ -798,7 +800,7 @@ fn slow_workshop_draft_completes_picks_at_65_seconds_within_75_second_window() {
             ready: false,
         })
         .collect();
-    let lobby = dotaoss_client::Lobby {
+    let lobby = dotaoss_client_sdk::Lobby {
         me: None,
         slot: None,
         rejoin: None,

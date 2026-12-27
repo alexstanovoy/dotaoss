@@ -1,6 +1,6 @@
 //! Solo Mid (map2) victory/draw rules, rule overrides, Ancient fall, match stats, and numbered hero starts.
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::DEMO_ID;
 use dotaoss_core::DOTA_ID;
 use dotaoss_core::rules;
@@ -75,7 +75,7 @@ fn record_meta(s: &TestServer, with_view: bool) -> Vec<MetaRecord> {
 }
 
 fn cheat_ord(cheat: Cheat) -> IssuedOrder {
-    dotaoss_client::IssuedOrder::cheat(cheat)
+    dotaoss_client_sdk::IssuedOrder::cheat(cheat)
 }
 
 fn break_fountain_invuln(s: &mut TestServer, seat: SeatHandle) {

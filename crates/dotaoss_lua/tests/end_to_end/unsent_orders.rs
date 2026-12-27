@@ -1,6 +1,6 @@
 //! A host that asks a team what it would do, and plays the hero by a plan of its own.
 use crate::support;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::DOTA_ID;
 use dotaoss_lua::ScriptKind;
 use dotaoss_proto::{AttackTarget, Cheat, Order, SlotId, Team, Vec2};

@@ -8,7 +8,7 @@ pub mod seats;
 use crate::{Bot, BotRng, BotSession, Commands, Turn};
 #[cfg(all(feature = "cli", not(target_arch = "wasm32")))]
 pub use cli::{init_tracing, write_stdout_line};
-use dotaoss_client::{IssuedOrder, Seated, Transport};
+use dotaoss_client_sdk::{IssuedOrder, Seated, Transport};
 use dotaoss_proto::{AbortReason, ClientMsg, Order, ServerMsg, Tick};
 pub use dotaoss_replay::writer::ReplayWriter;
 pub use output::{AtomicOutput, ReplayOutput};
@@ -379,13 +379,12 @@ mod recording_tests {
         let (stats, buffers) = writer.finish_buffered();
         assert!(!stats.truncated);
         let replay = buffers.expect("buffered replay").replay;
-        let expected_preamble = dotaoss_proto::encode_preamble(
-            dotaoss_proto::REPLAY_PREAMBLE_MAGIC,
-            dotaoss_core::BUILD_ID,
+        let expected_preamble = dotaoss_proto::encode_replay_header(
+            dotaoss_proto::ReplayHeader::current(dotaoss_core::BUILD_ID),
         );
         assert!(replay.starts_with(&expected_preamble));
 
-        let mut capped = ReplayWriter::buffered_with_keyframes(Some(48), false, false).unwrap();
+        let mut capped = ReplayWriter::buffered_with_keyframes(Some(64), false, false).unwrap();
         let mut hit_cap = None;
         for _ in 0..32 {
             if let Err(err) = record_msg(&mut capped, &ServerMsg::Ping) {
@@ -400,7 +399,7 @@ mod recording_tests {
 
     #[test]
     fn drive_survives_locally_refused_order_and_plays_to_completion() {
-        use dotaoss_client::test_fixtures::{side_record, test_match_info, unit_row, view_at};
+        use dotaoss_client_sdk::test_fixtures::{side_record, test_match_info, unit_row, view_at};
         use dotaoss_proto::{
             ItemSlot, MatchStats, PlayerId, SlotId, Team, TickMode, Ticks, UnitKind,
         };
@@ -673,7 +672,7 @@ mod recording_tests {
         .unwrap();
         record_msg(&mut probe, &make_view(1)).unwrap();
         let (probe_stats, _) = probe.finish_buffered();
-        let cap_past_tick_1 = (dotaoss_proto::PREAMBLE_LEN as u64)
+        let cap_past_tick_1 = (dotaoss_proto::REPLAY_HEADER_LEN as u64)
             .saturating_add(probe_stats.unpacked_bytes)
             .saturating_add(64);
         let mut inbound = VecDeque::new();

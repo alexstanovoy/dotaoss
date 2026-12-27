@@ -35,7 +35,7 @@ fn eldwurms_edda_unlock_600s_consume_rank5_base_int_25pct_persist_and_restrictio
         })
         .expect_any_rejected();
     assert_eq!(
-        s.view(ww).neutral.map(|n| n.artifact),
+        s.view(ww).neutral.and_then(|n| n.artifact),
         Some(ItemId::ELDWURMS_EDDA)
     );
     assert!(!s.view(ww).bag_item_ids().contains(&ItemId::ELDWURMS_EDDA));

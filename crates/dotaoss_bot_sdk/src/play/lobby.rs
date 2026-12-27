@@ -1,9 +1,9 @@
 //! Draft decision driver over the client session's timed lobby wait.
-//! The lobby remains authoritative; transport, framing, and deadlines live in `dotaoss_client`.
+//! The lobby remains authoritative; transport, framing, and deadlines live in `dotaoss_client_sdk`.
 use crate::draft::{
     BotSeat, CmAction, MAX_CM_FRAMES, MAX_FRAMES, cm_captain_for, cm_fallback, cm_team_picks,
 };
-use dotaoss_client::{
+use dotaoss_client_sdk::{
     DRAFT_FRAME_TICKS, Lobby, LobbyEvent, LobbyTiming, Seated, TimedTransport, Transport,
     wait_for_start,
 };
@@ -514,10 +514,9 @@ impl<'a> LiveDraft<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_client::LobbyLink;
+    use dotaoss_client_sdk::LobbyLink;
     use dotaoss_proto::{
         GameSpan, LobbySlot, MapId, ObjectiveSet, Pick, PlayerId, Role, RuneSet, TickMode, Ticks,
-        Vec2,
     };
     use std::cell::Cell;
     use std::collections::VecDeque;
@@ -587,16 +586,10 @@ mod tests {
         MatchInfo {
             match_id: 42,
             map: MapId(0),
+            map_edition: dotaoss_proto::MapEdition::From7023,
             tick_rate: 30,
-            trees: Vec::new(),
-            terrain_cells: 128,
-            terrain_rle: vec![(16_384, 0x80)],
-            opaque_cells: Vec::new(),
             mode: TickMode::Lockstep,
             picks,
-            shop: Vec::new(),
-            fountains: [Vec2::ZERO; 2],
-            secret_shops: Vec::new(),
             neutral_items: false,
             cheats: false,
             catalogue: dotaoss_core::Catalogue::FULL.items(),

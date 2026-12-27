@@ -48,7 +48,7 @@ pub enum BindingError {
     Configuration(&'static str),
     Session {
         slot: dotaoss_proto::SlotId,
-        error: dotaoss_client::SessionError,
+        error: dotaoss_client_sdk::SessionError,
     },
     Source {
         path: String,

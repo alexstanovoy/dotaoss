@@ -159,90 +159,33 @@ impl BodyMemory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_proto::{
-        Angle, Attributes, EffectId, EffectView, Fixed, GameSpan, HeroId, PlayerView, StatusFlags,
-        Team, Tick, Ticks, Vec2,
-    };
+    use dotaoss_proto::{EffectId, EffectView, HeroId, PlayerView, Team, Tick, Ticks, Vec2};
 
     fn hero_unit(idx: u32, slot: SlotId, team: Team, illusion: bool) -> UnitView {
-        UnitView {
-            activity: Default::default(),
-            objective_ready: None,
-            deny: None,
-            barriers: Vec::new(),
-            id: EntityId::new(idx, 1),
-            kind: UnitKind::Hero,
-            team,
-            pos: Vec2::from_ints(100, 100),
-            facing: Angle::default(),
-            hp: 500,
-            max_hp: 500,
-            mana: 200,
-            max_mana: 200,
-            move_speed: Fixed::from_int(300),
-            attack_damage: 50,
-            attack_damage_min: 50,
-            attack_damage_max: 50,
-            hp_regen: Fixed::ZERO,
-            mana_regen: Fixed::ZERO,
-            attack_range: Fixed::from_int(150),
-            attack_time: GameSpan::from_millis(1700),
-            attack_point: GameSpan::from_millis(300),
-            attack_speed: 100,
-            attack_speed_fraction: 0,
-            armor: Fixed::ZERO,
-            magic_resist: Fixed::ZERO,
-            status_resist: Fixed::ZERO,
-            evasion: Fixed::ZERO,
-            collision: Fixed::from_int(24),
-            bound: Fixed::from_int(24),
-            vision_radius: Some(Fixed::from_int(1800)),
-            true_sight_radius: Some(Fixed::ZERO),
-            statuses: StatusFlags::default(),
-            attributes: Attributes::ZERO,
-            primary: None,
-            hero: Some(HeroId::PUDGE),
-            owner: Some(slot),
-            level: 1,
-            abilities: Vec::new(),
-            items: Vec::new(),
-            effects: illusion
-                .then_some(EffectView {
-                    effective_controls: 0,
-                    id: EffectId::ILLUSION,
-                    ticks_left: Some(Ticks::new(200)),
-                    stacks: None,
-                    caster: None,
-                    inflictor: None,
-                    ticks_total: Some(Ticks::new(200)),
-                })
-                .into_iter()
-                .collect(),
-            town_portal: None,
-            neutral_creep: None,
-            cast: None,
-            queue: Vec::new(),
-            seen_by: None,
-            hit_health: None,
-            vision_grant: None,
-            cast_rates: None,
-            gathering: None,
-            lit_for: None,
-            forced: None,
-            channel: None,
-            creep_tier: None,
-            action_phase: None,
-            ability_layout_epoch: 0,
-            active_item: None,
-            controllable_by: None,
-            is_illusion: false,
-            model_team_override: None,
-            neutral: None,
-            control_host: None,
-            template: None,
-            summoned_by: None,
-            hidden_abilities: Vec::new(),
-        }
+        let mut unit = crate::session::tests::unit_row(idx, UnitKind::Hero, 500);
+        unit.team = team;
+        unit.pos = Vec2::from_ints(100, 100);
+        unit.max_hp = 500;
+        unit.mana = 200;
+        unit.max_mana = 200;
+        unit.hero = Some(HeroId::PUDGE);
+        unit.owner = Some(slot);
+        unit.effects = illusion
+            .then_some(EffectView {
+                effective_controls: 0,
+                id: EffectId::ILLUSION,
+                key: 0,
+                time: Some(dotaoss_proto::CooldownView {
+                    left: Ticks::new(200),
+                    total: Ticks::new(200),
+                }),
+                stacks: None,
+                caster: None,
+                inflictor: None,
+            })
+            .into_iter()
+            .collect();
+        unit
     }
 
     fn player(slot: SlotId, team: Team, unit: Option<EntityId>) -> PlayerView {
@@ -252,28 +195,15 @@ mod tests {
             hero: HeroId::PUDGE,
             unit,
             level: 1,
-            xp: 0,
-            gold: None,
-            stash: None,
-            kit: None,
             kills: 0,
             deaths: 0,
             assists: 0,
             respawn_left: Ticks::ZERO,
-            creep_score: None,
             seen_at: Some(Tick::new(1)),
-            backpack: None,
             bought_back_at: None,
-            buyback: None,
-            upgrades: None,
-            scepter_active: None,
-            current_net_worth: None,
-            courier_bag: None,
-            courier_respawn_left: None,
-            reliable_gold: None,
             abandoned: false,
-            death_time: None,
-            neutral_offer: None,
+            connected: true,
+            own: None,
         }
     }
 

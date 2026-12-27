@@ -124,20 +124,17 @@ fn workshop_slot_layout_never_exposes_four_ability_ultimate_in_bonus_slots() {
             .filter(|&&ab| def.innate != Some(ab) && !dotaoss_core::is_linked_sub_ability(ab))
             .take(4)
             .map(|&id| AbilityView {
-                enabled: None,
-                visible: true,
                 id,
                 level: Some(1),
                 max_level: 4,
-                cooldown_left: dotaoss_proto::Ticks::ZERO,
-                mana_cost: Some(0),
-                range: Some(300),
                 aim: Aim::Own,
                 passive: false,
                 on: false,
-                learnable: Some(false),
-                charges: 0,
-                charge_restore_left: dotaoss_proto::Ticks::ZERO,
+                own: Some(dotaoss_proto::OwnAbilityView {
+                    range: Some(300),
+                    enabled: true,
+                    ..Default::default()
+                }),
             })
             .collect();
     });
@@ -234,20 +231,26 @@ fn stage3_combat_reads_and_item_sale_use_the_observed_hero() {
         hero.unit.effects.push(EffectView {
             effective_controls: 0,
             id: EffectId::GHOST_FORM,
-            ticks_left: Some(dotaoss_proto::Ticks::new(60)),
+            key: 0,
+            time: Some(dotaoss_proto::CooldownView {
+                left: dotaoss_proto::Ticks::new(60),
+                total: dotaoss_proto::Ticks::new(60),
+            }),
             stacks: None,
             caster: None,
             inflictor: None,
-            ticks_total: Some(dotaoss_proto::Ticks::new(60)),
         });
         hero.unit.effects.push(EffectView {
             effective_controls: 0,
             id: EffectId::RIKI_SMOKE_SCREEN,
-            ticks_left: Some(dotaoss_proto::Ticks::new(30)),
+            key: 0,
+            time: Some(dotaoss_proto::CooldownView {
+                left: dotaoss_proto::Ticks::new(30),
+                total: dotaoss_proto::Ticks::new(30),
+            }),
             stacks: None,
             caster: None,
             inflictor: None,
-            ticks_total: Some(dotaoss_proto::Ticks::new(30)),
         });
     });
     rig.run(
@@ -315,20 +318,18 @@ fn stage3_ability_reads_and_autocast_use_the_observed_ability_slots() {
             .find(|u| u.unit.id == own)
             .unwrap();
         hero.unit.abilities.push(AbilityView {
-            enabled: None,
-            visible: true,
             id: AbilityId::POISON_ATTACK,
             level: Some(1),
             max_level: 4,
-            cooldown_left: dotaoss_proto::Ticks::ZERO,
-            mana_cost: Some(20),
-            range: Some(600),
             aim: Aim::Unit,
             passive: false,
             on: false,
-            learnable: Some(false),
-            charges: 0,
-            charge_restore_left: dotaoss_proto::Ticks::ZERO,
+            own: Some(dotaoss_proto::OwnAbilityView {
+                mana_cost: 20,
+                range: Some(600),
+                enabled: true,
+                ..Default::default()
+            }),
         });
     });
     let poison_slot = rig

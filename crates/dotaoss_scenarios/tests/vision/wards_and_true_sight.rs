@@ -91,8 +91,8 @@ fn ward_placement_walk_in_timed_life_and_pass_through() {
     assert!(
         s.unit_view(obs)
             .effect(Ef::TIMED_LIFE)
-            .and_then(|e| e.ticks_left)
-            .is_some_and(|t| !t.is_zero())
+            .and_then(|e| e.time)
+            .is_some_and(|t| !t.left.is_zero())
     );
 
     s.hero(rad)

@@ -11,7 +11,7 @@ use dotaoss_proto::{
     TalentSlot, Target, Team, UnitKind, UnitView, Vec2,
 };
 
-use dotaoss_client::{ClientSession, IssuedOrder, neutral_as_item};
+use dotaoss_client_sdk::{ClientSession, IssuedOrder, neutral_as_item};
 pub use dotaoss_core::admission::Verdict as OrderLegality;
 use dotaoss_core::admission::{Facts, UnknownReason, admit, item_readiness};
 
@@ -648,7 +648,9 @@ fn item_candidate(
         slot,
         descriptor_id: item.id,
         aim: item.aim,
-        range: item.range(),
+        range: item
+            .range()
+            .unwrap_or_else(|| dotaoss_core::item_def(item.id).map_or(0, |d| d.cast_range)),
         target,
         readiness,
         legality: check(Order::Use {

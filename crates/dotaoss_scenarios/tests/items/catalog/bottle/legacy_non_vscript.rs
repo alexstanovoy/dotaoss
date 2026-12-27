@@ -68,18 +68,19 @@ fn bottle_shop_cost_sellback_stored_rune_lock_water_refill_and_90s_expiry() {
             .try_item("item_bottle")
             .is_some_and(|b| b.rune.is_some())
     });
-    let own = s.view(pudge).try_item("item_bottle").unwrap().rune.unwrap();
+    let own = s.view(pudge).try_item("item_bottle").unwrap();
     let seen = s
         .view_of(foe)
         .seat_hero(pudge)
         .unwrap()
         .try_item("item_bottle")
-        .unwrap()
-        .rune
         .unwrap();
-    assert_eq!(own.kind, RuneKind::Haste);
-    assert!(own.ticks_left.is_some());
-    assert_eq!((seen.kind, seen.ticks_left), (RuneKind::Haste, None));
+    assert_eq!(own.rune, Some(RuneKind::Haste));
+    assert!(own.own.and_then(|o| o.rune_left).is_some());
+    assert_eq!(
+        (seen.rune, seen.own.and_then(|o| o.rune_left)),
+        (Some(RuneKind::Haste), None)
+    );
 
     let slot = s.view(pudge).item_slot("item_bottle");
     s.hero(pudge)

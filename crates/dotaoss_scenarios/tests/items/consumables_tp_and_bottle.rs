@@ -372,20 +372,18 @@ fn bottle_stored_rune_redaction_lock_second_rune_and_release() {
             .try_item(ItemId::BOTTLE)
             .is_some_and(|v| v.rune.is_some())
     });
-    let own = s.view(hero).try_item(ItemId::BOTTLE).unwrap().rune.unwrap();
+    let own = s.view(hero).try_item(ItemId::BOTTLE).unwrap();
     let seen = s
         .view_of(foe)
         .seat_hero(hero)
         .unwrap()
         .try_item(ItemId::BOTTLE)
-        .unwrap()
-        .rune
         .unwrap();
-    assert_eq!(own.kind, RuneKind::AmplifyDamage);
-    assert!(own.ticks_left.is_some());
+    assert_eq!(own.rune, Some(RuneKind::AmplifyDamage));
+    assert!(own.own.and_then(|o| o.rune_left).is_some());
     assert_eq!(
-        (seen.kind, seen.ticks_left),
-        (RuneKind::AmplifyDamage, None)
+        (seen.rune, seen.own.and_then(|o| o.rune_left)),
+        (Some(RuneKind::AmplifyDamage), None)
     );
 
     // Bottle holding a rune cannot be dropped or backpacked.
@@ -408,13 +406,8 @@ fn bottle_stored_rune_redaction_lock_second_rune_and_release() {
     s.hero(hero).at(offset(hrune.pos, -50, 0)).take(hrune.id);
     s.wait_for_effect(hero, EffectId::RUNE_HASTE, 3.s());
     assert_eq!(
-        s.view(hero)
-            .try_item(ItemId::BOTTLE)
-            .unwrap()
-            .rune
-            .unwrap()
-            .kind,
-        RuneKind::AmplifyDamage
+        s.view(hero).try_item(ItemId::BOTTLE).unwrap().rune,
+        Some(RuneKind::AmplifyDamage)
     );
 
     // Using empty Bottle releases stored DD rune and refills to 3 charges.
@@ -783,7 +776,7 @@ fn blood_grenade_projectile_burst_slow_dot_non_lethal_stock_and_boots_lace_stack
         .view_of(h2)
         .stock_of(Team::Radiant, ItemId::BLOOD_GRENADE)
         .unwrap();
-    assert_eq!((st0.left, st0.max), (2, 3));
+    assert_eq!((st0.left, dotaoss_core::stock_max(st0.item)), (2, Some(3)));
     let home = s2.fountain_pos(Team::Radiant);
     s2.hero(h2)
         .at(home)
@@ -867,7 +860,7 @@ fn tango_planted_tree_reach_drink_breaks_and_quelling_blade() {
         s.view_of(hero)
             .planted_trees
             .iter()
-            .all(|&p| !p.within(tree2, Fixed::from_int(30)))
+            .all(|p| !p.pos.within(tree2, Fixed::from_int(30)))
     );
     let kobold = s.spawn_demo_neutral_at(foe, NeutralKind::Kobold, arena_east(-80));
     let dmg_qb = s
@@ -1267,10 +1260,10 @@ fn magic_stick_is_immediate_and_does_not_cancel_cast_point() {
     s.hero(bb).cast(AbilityId::QUILL_SPRAY).until_cast();
     assert!(s.view(sf).item_charges(ItemId::MAGIC_STICK) >= 1);
     s.hero(sf).set_pools(60, 100).cast(AbilityId::REQUIEM);
-    s.wait_status(sf, StatusFlags::CASTING);
+    s.wait_until(2.s(), "SF casting Requiem", |s| s.view(sf).is_casting());
     s.hero(sf).use_item(ItemId::MAGIC_STICK);
     assert_eq!(s.view(sf).item_charges(ItemId::MAGIC_STICK), 0);
-    s.expect_status(sf, StatusFlags::CASTING);
+    assert!(s.view(sf).is_casting());
 }
 
 #[test]

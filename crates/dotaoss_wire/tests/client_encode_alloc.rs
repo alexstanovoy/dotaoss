@@ -45,6 +45,7 @@ fn move_order(seq: u32) -> ClientMsg {
         },
         seen: Some(Tick::new(seq)),
         queue: QueueMode::Now,
+        layout: None,
     }
 }
 

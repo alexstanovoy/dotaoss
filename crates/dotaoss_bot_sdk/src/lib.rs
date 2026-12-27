@@ -2,7 +2,7 @@
 //!
 //! ```rust
 //! use dotaoss_bot_sdk::{Bot, BotError, Commands, Turn};
-//! use dotaoss_client::IssuedOrder;
+//! use dotaoss_client_sdk::IssuedOrder;
 //! use dotaoss_proto::{AttackTarget, Order, SlotId};
 //!
 //! struct Advance([SlotId; 1]);
@@ -72,7 +72,7 @@ pub use reservations::{
 pub use session::*;
 pub use unit_queries::*;
 
-use dotaoss_client::{IssuedOrder, Lobby};
+use dotaoss_client_sdk::{IssuedOrder, Lobby};
 use dotaoss_proto::{
     Line, MatchAction, SlotId, Tick,
     limits::{MAX_ORDERS_PER_TICK, MAX_SEATS},

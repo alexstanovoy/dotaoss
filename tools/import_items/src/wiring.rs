@@ -45,7 +45,7 @@ const SOURCES: [&str; 6] = [
     "crates/dotaoss_sim/src",
     "crates/dotaoss_world/src",
     "crates/dotaoss_server/src",
-    "crates/dotaoss_client/src",
+    "crates/dotaoss_client_sdk/src",
     "crates/dotaoss_core/src",
     "crates/dotaoss_data/src",
 ];

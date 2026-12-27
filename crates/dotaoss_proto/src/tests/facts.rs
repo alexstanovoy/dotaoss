@@ -110,37 +110,31 @@ fn the_controls_an_effect_can_hold_are_bits_the_unit_statuses_know() {
 }
 
 #[test]
-fn activity_and_alternate_actions_roundtrip_and_keep_their_wire_positions() {
+fn activity_and_moving_flags_roundtrip() {
     let mut unit = hero_unit();
     unit.activity = ActivityView {
         modifiers: ActivityFlags {
-            bits: ActivityFlags::HASTE | ActivityFlags::INJURED | ActivityFlags::FLYING,
+            bits: ActivityFlags::HASTE
+                | ActivityFlags::INJURED
+                | ActivityFlags::FLYING
+                | ActivityFlags::MOVING,
         },
         rate_bp: 18_500,
     };
-    unit.abilities[0].set_visible(false);
     unit.abilities[0].set_enabled(Some(true));
     assert_eq!(roundtrip(&unit), Some(unit));
 
-    for (tag, action) in [
-        (0, AlternateAction::NoneTarget),
-        (1, AlternateAction::SelfUnit),
-        (2, AlternateAction::SelfPosition),
-        (3, AlternateAction::Fountain),
-        (4, AlternateAction::ToggleAuto),
-        (5, AlternateAction::SwitchMode),
-    ] {
-        assert_eq!(postcard::to_allocvec(&action).unwrap(), [tag], "{action:?}");
-    }
     assert_eq!(
         (ActivityFlags::HASTE
             | ActivityFlags::INJURED
             | ActivityFlags::RUN_FAST
             | ActivityFlags::WALK
-            | ActivityFlags::FLYING)
+            | ActivityFlags::FLYING
+            | ActivityFlags::MOVING)
             & !ActivityFlags::KNOWN,
         0
     );
+    assert_eq!(StatusFlags::NO_HEALTH_BAR & !StatusFlags::KNOWN, 0);
 }
 
 #[test]
@@ -182,7 +176,7 @@ fn objective_readiness_and_deny_eligibility_roundtrip_visit_ids_and_keep_wire_ta
 }
 
 #[test]
-fn map_rule_sources_courier_roles_forced_inflictor_and_item_proc_roundtrip_and_visit_ids() {
+fn map_rule_sources_forced_inflictor_and_proc_roundtrip_and_visit_ids() {
     for (tag, rule) in [
         (0, MapRuleSource::FountainAura),
         (1, MapRuleSource::TowerGuard),
@@ -195,31 +189,15 @@ fn map_rule_sources_courier_roles_forced_inflictor_and_item_proc_roundtrip_and_v
         assert_eq!(roundtrip(&inf), Some(inf));
     }
 
-    for (tag, role) in [
-        (0, CourierAbilityRole::ReturnToBase),
-        (1, CourierAbilityRole::GoToSecretShop),
-        (2, CourierAbilityRole::ReturnStash),
-        (3, CourierAbilityRole::TakeStash),
-        (4, CourierAbilityRole::Deliver),
-        (5, CourierAbilityRole::SpeedBurst),
-        (6, CourierAbilityRole::Shield),
-        (7, CourierAbilityRole::AutoDeliver),
-        (8, CourierAbilityRole::RetrieveAndDeliver),
-        (9, CourierAbilityRole::TransferToOther),
-    ] {
-        assert_eq!(postcard::to_allocvec(&role).unwrap(), [tag], "{role:?}");
-    }
-
     let forced = ForcedView {
-        ability: AbilityId(0),
         phase: ForcedPhase::Pushed,
         height: Fixed::ZERO,
         inflictor: Some(Inflictor::Item(ItemId::FORCE_STAFF)),
     };
     assert_eq!(roundtrip(&forced), Some(forced));
 
-    let mut proc_ev = EventKind::ItemProc {
-        item: ItemId::MAELSTROM,
+    let mut proc_ev = EventKind::Proc {
+        inflictor: Inflictor::Item(ItemId::MAELSTROM),
         carrier: Some(id(7)),
         target: Some(id(12)),
     };

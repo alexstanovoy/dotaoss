@@ -232,7 +232,10 @@ pub fn seat_hero(world: &mut World, slot: u8, team: Team, at: Vec2) -> Entity {
 /// What the death the events tell of paid its killer.
 pub fn paid(events: &[Event]) -> Option<i32> {
     events.iter().find_map(|event| match event.kind() {
-        EventKind::Died { bounty, .. } => bounty,
+        EventKind::Paid {
+            payment: dotaoss_proto::Payment::Gold { amount, .. },
+            ..
+        } => Some(amount),
         _ => None,
     })
 }
@@ -531,6 +534,7 @@ impl<const N: usize> LocalDriver<N> {
                     dotaoss_proto::OutgoingOrder {
                         seq: self.seq,
                         seen,
+                        layout: None,
                         order: order.clone(),
                     }
                 })

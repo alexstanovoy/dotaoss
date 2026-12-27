@@ -5,8 +5,7 @@ use dotaoss_scenarios::helpers::prelude::*;
 
 /// The buttons on the bar, left to right.
 fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
-    let view = s.view(hero).as_view();
-    let shown = view.abilities.iter().filter(|button| button.visible());
+    let shown = s.view(hero).visible_abilities();
     shown.filter_map(|button| button.id.key()).collect()
 }
 

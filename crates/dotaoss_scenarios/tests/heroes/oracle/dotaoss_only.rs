@@ -310,7 +310,7 @@ fn oracle_rain_of_destiny_published_in_world_view_zones() {
         s.full_view()
             .ground_zones
             .iter()
-            .any(|z| z.ability == Ab::RAIN_OF_DESTINY)
+            .any(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(Ab::RAIN_OF_DESTINY))
     );
 }
 
@@ -335,12 +335,7 @@ fn oracle_hides_shard_and_scepter_abilities_until_granted() {
         .with_spectator()
         .build();
     let hero = s.view(oracle);
-    let bar: Vec<_> = hero
-        .abilities
-        .iter()
-        .filter(|a| a.visible())
-        .map(|a| a.id)
-        .collect();
+    let bar: Vec<_> = hero.visible_abilities().map(|a| a.id).collect();
     assert!(bar.contains(&Ab::FORTUNES_END), "basic abilities are shown");
     assert!(
         !bar.contains(&Ab::RAIN_OF_DESTINY),

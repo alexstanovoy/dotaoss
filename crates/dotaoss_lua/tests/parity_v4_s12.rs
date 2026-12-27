@@ -2,7 +2,7 @@
 
 mod support;
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{Limits, ModuleBank, ScriptKind};
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Cheat, HeroId, ItemId, Order, SlotId, Target, Team, Vec2,

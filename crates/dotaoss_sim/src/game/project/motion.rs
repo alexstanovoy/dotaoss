@@ -36,7 +36,6 @@ impl World {
                         / i64::from(ramp))
                     .clamp(0, i32::MAX.into()) as i32;
                 return Some(dotaoss_proto::ForcedView {
-                    ability: AbilityId(0),
                     phase: dotaoss_proto::ForcedPhase::Airborne,
                     height: Fixed { raw },
                     inflictor: held.inflictor,
@@ -81,7 +80,6 @@ impl World {
                 as i32;
             let ability = AbilityId::POUNCE;
             return Some(dotaoss_proto::ForcedView {
-                ability,
                 phase: dotaoss_proto::ForcedPhase::Airborne,
                 height: Fixed { raw },
                 inflictor: Some(dotaoss_proto::Inflictor::Ability(ability)),
@@ -104,7 +102,6 @@ impl World {
                 as i32;
             let ability = AbilityId::CRYSTAL_CLONE;
             return Some(dotaoss_proto::ForcedView {
-                ability,
                 phase: dotaoss_proto::ForcedPhase::Airborne,
                 height: Fixed { raw },
                 inflictor: Some(dotaoss_proto::Inflictor::Ability(ability)),

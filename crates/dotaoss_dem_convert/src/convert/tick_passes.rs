@@ -17,8 +17,12 @@ use super::*;
 use crate::attack_damage::AttackDamage;
 use crate::derived_stats::Mark;
 use crate::ground_effects::Spot;
+use crate::kit::ChannelInProgress;
 use crate::modifiers::{IllusionOrigin, UnitModifierFlags};
-use dotaoss_proto::{AbilityView, Angle, ChannelView, EffectView, ItemView};
+use dotaoss_proto::{
+    AbilityView, Angle, CastRates, EffectView, ItemView, MatchClock, ObjectiveKind, OwnPlayerView,
+    OwnUnitView, UnitUpgrades,
+};
 
 /// Whether a unit of this kind is told as nobody's, though someone planted it: a ward or a banner
 /// obeys no one.
@@ -203,7 +207,7 @@ struct UnitKitAndModifiers<'a> {
     items: Vec<Option<ItemView>>,
     town_portal: Option<ItemView>,
     cast: Option<crate::kit::CastInProgress>,
-    channel: Option<ChannelView>,
+    channel: Option<ChannelInProgress>,
     active_item: Option<ItemSlot>,
     item_channel_elapsed: Option<u32>,
     hero_neutral_snap: Option<NeutralEquipmentView>,
@@ -228,8 +232,7 @@ pub(super) struct BuiltUnits {
 /// Output of Pass 4 (`compute_visibility`).
 pub(super) struct VisibilityPassOutput {
     felled_trees: Vec<u32>,
-    planted_trees: Vec<Vec2>,
-    planted_tree_states: Vec<PlantedTreeView>,
+    planted_trees: Vec<PlantedTreeView>,
     team_vision_sources: [Vec<PointSight>; 2],
     loot: Vec<LootView>,
     runes: Vec<RuneView>,
@@ -1776,7 +1779,7 @@ impl Converter {
             lit_for,
             mod_flags,
             level,
-            mut abilities,
+            abilities,
             hidden_abilities,
             items,
             town_portal,
@@ -2112,14 +2115,6 @@ impl Converter {
             }
         };
 
-        for button in &mut abilities {
-            button.set_visible(dotaoss_core::ability_visible(
-                button.id,
-                mod_flags.scepter_active,
-                |effect| effects.iter().any(|worn| worn.id == effect),
-            ));
-        }
-
         // Build `StatusFlags` strictly consistent with `cast` and `channel`!
         let mut status_bits = compute_unit_status_bits(
             state64,
@@ -2127,7 +2122,7 @@ impl Converter {
             &effects,
             derived_slowed,
             cast.is_some(),
-            channel.is_some(),
+            channel.is_some() || item_channel_elapsed.is_some(),
         );
         crate::modifiers::populate_effective_controls(&mut effects, status_bits);
         let barriers = self.modifiers.project_barriers(
@@ -2143,15 +2138,6 @@ impl Converter {
 
         if can_hide_world_body(layout) && effects_bits & unit_state::EF_NODRAW != 0 {
             status_bits |= StatusFlags::HIDDEN_BODY;
-        }
-        if creep_tier.is_some()
-            && npc_name.is_some_and(|key| match team {
-                Team::Radiant => key.contains("_badguys_"),
-                Team::Dire => key.contains("_goodguys_") || key == DEFAULT_ZEALOT,
-                Team::Neutral | Team::Demo => false,
-            })
-        {
-            status_bits |= StatusFlags::OPPOSITE_CREEP_MODEL;
         }
         if flying_vision {
             status_bits |= StatusFlags::FLYING_VISION;
@@ -2190,15 +2176,7 @@ impl Converter {
         if unit_kind == UnitKind::LotusPool && built.pools.len() < MAX_LOTUS_POOLS {
             let lotuses =
                 Self::read_lotus_count(&mut self.kit_cache, ent, &layout.items, env.entities);
-            let tier = dotaoss_core::grown_at(dotaoss_tick, env.schedule);
-            let next_in = (lotuses < dotaoss_core::POOL_MAX_LOTUSES)
-                .then(|| dotaoss_core::next_growth_in(dotaoss_tick, env.schedule));
-            built.pools.push(PoolView {
-                id: eid,
-                tier,
-                lotuses,
-                next_in: next_in.map(Ticks::new),
-            });
+            built.pools.push(PoolView { id: eid, lotuses });
         }
 
         *self.unit_observations.entry(unit_kind).or_default() += 1;
@@ -2286,27 +2264,38 @@ impl Converter {
             .or(shoved_by)
             .and_then(|raw| env.resolve_inflictor(raw));
         let forced = derive_forced_view(status_bits, now_secs, &effects, mod_flags, push_inflictor);
-        let attack_gain = dotaoss_core::attack_gain_uncapped(Fixed {
+        let exact_attack_speed = Fixed {
             raw: (attack_speed << Fixed::FRAC_BITS) | i32::from(attack_speed_fraction),
+        };
+        let active_item_id = active_item.and_then(|slot| {
+            let idx = usize::from(slot.index());
+            if slot == ItemSlot::TOWN_PORTAL {
+                town_portal.map(|item| item.id)
+            } else {
+                items.get(idx).and_then(|item| item.map(|i| i.id))
+            }
         });
-        let action_phase = self.action_phases.derive(
+        let action = self.action_phases.derive(
             eid,
             dotaoss_tick,
             now_secs,
-            cast.map(|cast| cast.elapsed.unwrap_or(1)),
+            cast.as_ref(),
             channel,
             item_channel_elapsed,
+            active_item_id,
             network_activity,
             last_attack_time,
             attack_point,
             attack_time,
-            attack_gain,
         );
         #[cfg(feature = "viewer")]
         let activity = {
             let hasted =
                 mod_flags.haste_rune || move_speed >= Fixed::from_int(rules::MAX_MOVE_SPEED);
             let flies = flying_courier || state64 & unit_state::FLYING != 0;
+            let moving = action.is_none()
+                && forced.is_none()
+                && matches!(network_activity, Some(1502 | 1506));
             derive_unit_activity(
                 unit_kind,
                 hero_opt,
@@ -2314,15 +2303,19 @@ impl Converter {
                 team,
                 pos,
                 move_speed,
+                moving,
                 hasted,
                 flies,
-                action_phase,
-                attack_speed,
+                action,
+                exact_attack_speed,
                 cast_speed,
             )
         };
         #[cfg(not(feature = "viewer"))]
-        let activity = dotaoss_proto::ActivityView::default();
+        let activity = {
+            let _ = cast_speed;
+            dotaoss_proto::ActivityView::default()
+        };
         let deny = compute_deny_eligibility(
             unit_body.map_or(unit_kind, |body| body.def.kind),
             team,
@@ -2342,10 +2335,14 @@ impl Converter {
             is_illusion_body,
             summon_inflictor,
         );
+        let rates = cast_rates.map_or(CastRates::NOMINAL, |(cd, mana)| CastRates {
+            cooldown_bp: cd,
+            item_cooldown_bp: cd,
+            mana_cost_bp: mana,
+        });
         let mut view = UnitView {
             activity,
             objective_ready: None,
-            deny,
             barriers,
             id: eid,
             kind: unit_kind,
@@ -2358,16 +2355,16 @@ impl Converter {
             max_mana,
             move_speed,
             attack_damage: attack_damage.shown,
+            attack_damage_min: attack_damage.least,
+            attack_damage_max: attack_damage.most,
             attack_range,
             attack_time: GameSpan::from_millis(attack_time),
             attack_point: GameSpan::from_millis(attack_point),
-            attack_speed,
+            attack_speed: exact_attack_speed,
             armor,
             magic_resist,
             collision: UNKNOWN_HULL,
             bound: UNKNOWN_HULL,
-            vision_radius: Some(vision_radius),
-            true_sight_radius: Some(true_sight_radius),
             statuses: StatusFlags { bits: status_bits },
             attributes,
             primary,
@@ -2377,14 +2374,10 @@ impl Converter {
             abilities,
             items,
             effects,
-            attack_damage_min: attack_damage.least,
-            attack_damage_max: attack_damage.most,
             hp_regen,
             mana_regen,
             town_portal,
             neutral_creep: neutral_opt,
-            cast: cast.map(|cast| cast.view(cast_speed)),
-            queue: Vec::new(),
             status_resist,
             evasion,
             seen_by: Some(seen_by),
@@ -2397,24 +2390,34 @@ impl Converter {
                 };
                 (side, Fixed::from_int(radius))
             }),
-            cast_rates,
             gathering: None,
             lit_for,
             forced,
-            channel,
             creep_tier,
-            action_phase,
-            attack_speed_fraction,
-            ability_layout_epoch,
-            active_item,
-            controllable_by,
+            action,
+            host: None,
+            look: 0,
+            upgrades: UnitUpgrades {
+                scepter: mod_flags.scepter_active,
+                shard: mod_flags.upgrades.shard,
+            },
             is_illusion,
-            model_team_override: None,
             neutral: hero_neutral_snap,
-            control_host: None,
             template,
             summoned_by,
-            hidden_abilities,
+            own: Some(OwnUnitView {
+                vision_radius,
+                true_sight_radius,
+                queue: Vec::new(),
+                hidden_abilities,
+                ability_layout_epoch,
+                active_item,
+                controllable_by,
+                deny,
+                rates,
+                panel: None,
+                courier: None,
+            }),
         };
         if let Some(body) = unit_body {
             unit_bodies::settle(&mut view, body);
@@ -2431,7 +2434,7 @@ impl Converter {
         env: &SnapshotEnv<'_>,
     ) -> Option<NeutralEquipmentView> {
         let mut neutral = neutral?;
-        if neutral.artifact == dotaoss_core::STONEFEATHER_SATCHEL {
+        if neutral.artifact == Some(dotaoss_core::STONEFEATHER_SATCHEL) {
             let mut worn = self
                 .modifiers
                 .for_entity(wearer.index(), wearer.handle().raw());
@@ -2689,8 +2692,8 @@ impl Converter {
         self.stats.trees_felled_max = self.stats.trees_felled_max.max(felled_trees.len() as u32);
         self.emit_tree_diffs(&felled_trees, events);
 
-        let mut planted_trees: Vec<Vec2> = Vec::new();
-        let mut planted_tree_states: Vec<PlantedTreeView> = Vec::new();
+        let mut planted_positions: Vec<Vec2> = Vec::new();
+        let mut planted_trees: Vec<PlantedTreeView> = Vec::new();
         let mut acorn_sites = None;
         let mut live_temp_tree_handles = FxHashSet::default();
         for &ent in &collected.active_entities {
@@ -2721,8 +2724,8 @@ impl Converter {
             let handle = ent.handle();
             live_temp_tree_handles.insert(handle.raw());
             let tree_id = self.planted_tree_id(handle);
-            planted_trees.push(pos);
-            planted_tree_states.push(PlantedTreeView {
+            planted_positions.push(pos);
+            planted_trees.push(PlantedTreeView {
                 id: tree_id,
                 pos,
                 kind: if is_acorn {
@@ -2918,7 +2921,6 @@ impl Converter {
         VisibilityPassOutput {
             felled_trees,
             planted_trees,
-            planted_tree_states,
             team_vision_sources,
             loot,
             runes,
@@ -2952,22 +2954,16 @@ impl Converter {
         );
         self.diff_teleports(&teleports, &built.units, &mut events);
 
-        // Emit `EventKind::RuneSpawned` for newly appeared ground runes.
+        // Track current ground rune ids.
         let mut cur_rune_ids = BTreeSet::new();
         for r in &vis.runes {
             cur_rune_ids.insert(r.id);
-            if !self.prev_rune_ids.contains(&r.id) && events.len() < MAX_EVENTS_PER_BATCH {
-                events.push(EventKind::RuneSpawned {
-                    kind: r.kind,
-                    at: r.pos,
-                });
-            }
         }
         self.prev_rune_ids = cur_rune_ids;
 
         // Track Lotus Pool growth (`dotaoss_core::POOL_GROWTH` schedule) and plucks
         // (`DataTeamPlayer_t::m_iLotusesTaken`), updating `PoolView::{lotuses, next_in}` and
-        // emitting `EventKind::LotusGrown` / `EventKind::LotusPlucked`.
+        // emitting `EventKind::LotusPlucked`.
         self.step_lotus_pools(
             dotaoss_tick,
             env.schedule,
@@ -2977,8 +2973,13 @@ impl Converter {
             env.dire_ent,
             &mut events,
         );
-        self.gathering
-            .step_and_project(&mut built.units, &built.pools, &events, env.dt_ticks);
+        self.gathering.step_and_project(
+            &mut built.units,
+            &built.pools,
+            dotaoss_core::grown_at(dotaoss_tick, env.schedule),
+            &events,
+            env.dt_ticks,
+        );
 
         // Synthesize `Order::LearnTalent` & `Order::LearnAttributeBonus` on entity transitions.
         self.synthesize_talent_orders(&collected.seats.hero_talents);
@@ -3017,6 +3018,7 @@ impl Converter {
 
         // Roshan LairView (index 0 on DOTA map).
         let lairs = vec![LairView {
+            objective: ObjectiveKind::Roshan,
             lair: 0,
             fell_at: self
                 .roshan_fell_at
@@ -3031,11 +3033,24 @@ impl Converter {
             predicted_respawn_at: None,
         }];
 
-        // Match `dotaoss_server`: `WorldView::clock` only encodes permanent cheat shifts (`-day` /
-        // `-night`), never temporary night/day overrides (Luna Eclipse, Night Stalker Dark
-        // Ascension, Phoenix Supernova), which are already represented via active modifiers and
-        // `is_night`-adjusted hero vision.
-        let clock = None;
+        let clock = MatchClock {
+            game: (dotaoss_tick as i32).saturating_sub(env.schedule.horn as i32),
+            paused: false,
+            day: Ticks::new(dotaoss_tick),
+            light: env.time_of_day_override,
+        };
+        let scores = [
+            players
+                .iter()
+                .filter(|p| p.team == Team::Radiant)
+                .map(|p| p.kills)
+                .sum(),
+            players
+                .iter()
+                .filter(|p| p.team == Team::Dire)
+                .map(|p| p.kills)
+                .sum(),
+        ];
 
         let pos_of_entity = |ent_idx: u32| -> Option<(f64, f64)> {
             let ent = env.entities.get(ent_idx)?;
@@ -3113,6 +3128,7 @@ impl Converter {
             glyphs,
             scans: Vec::new(),
             clock,
+            scores,
             runes: vis.runes,
             pools: built.pools,
             lairs,
@@ -3121,9 +3137,10 @@ impl Converter {
             predicted_power_rune: None,
             relocate_warnings,
             ground_zones,
+            portals: Vec::new(),
+            sights: Vec::new(),
             pause: None,
-            planted_tree_states: vis.planted_tree_states,
-            time_of_day_override: env.time_of_day_override,
+            later: Vec::new(),
         };
         self.project_forecasts(env.entities, now_secs, &mut view);
 
@@ -3292,7 +3309,7 @@ impl Converter {
                 .seat_stash
                 .remove(&seat.slot)
                 .unwrap_or_else(|| vec![None; STASH_SLOTS]);
-            let (mut upgrades, scepter_active) = seats
+            let (mut upgrades, _scepter_active) = seats
                 .hero_upgrades
                 .get(&seat.slot)
                 .copied()
@@ -3309,7 +3326,6 @@ impl Converter {
             let bought_back_at = (last_bb_time > 0.0).then_some(
                 dotaoss_tick.saturating_sub(deadline_to_ticks_left(now_secs, last_bb_time)),
             );
-            let bb_cost = dotaoss_core::buyback_cost(current_net_worth);
 
             let (courier_bag, courier_respawn_left) =
                 match seats.dead_courier_info.remove(&seat.slot) {
@@ -3330,6 +3346,7 @@ impl Converter {
                 .map(|&u_idx| units[u_idx].level)
                 .or_else(|| seats.dead_hero_level.get(&seat.slot).copied())
                 .unwrap_or(pr_level);
+            let abandoned = self.abandoned_slots.contains(&seat.slot);
 
             players.push(PlayerView {
                 slot: seat.slot,
@@ -3337,37 +3354,35 @@ impl Converter {
                 hero: seat.hero,
                 unit: unit_eid,
                 level,
-                xp,
-                gold: Some(gold),
-                stash: Some(stash),
-                kit,
                 kills,
                 deaths,
                 assists,
                 respawn_left: Ticks::new(respawn_left),
-                creep_score: Some(CreepScore { last_hits, denies }),
                 seen_at: Some(Tick::new(dotaoss_tick)),
-                backpack,
                 bought_back_at: bought_back_at.map(Tick::new),
-                buyback: Some(BuybackView {
-                    cost: bb_cost,
-                    ready_at: Tick::new(bb_ready_at),
-                    respawn_penalty: Ticks::new(respawn_penalty),
+                abandoned,
+                connected: !abandoned,
+                own: Some(OwnPlayerView {
+                    xp,
+                    gold,
+                    reliable_gold: td_ent
+                        .and_then(|td| read_i32(td, td_paths.reliable_gold[ts].as_ref()))
+                        .unwrap_or(0),
+                    net_worth: current_net_worth,
+                    creep_score: CreepScore { last_hits, denies },
+                    buyback: BuybackView {
+                        ready_at: Tick::new(bb_ready_at),
+                        respawn_penalty: Ticks::new(respawn_penalty),
+                    },
+                    backpack: backpack.unwrap_or_default(),
+                    upgrades,
+                    stash: Some(stash),
+                    kit,
+                    kit_mana: None,
+                    courier_bag,
+                    courier_respawn_left: courier_respawn_left.map(Ticks::new),
+                    neutral_offers: neutral_offers.remove(&seat.slot).into_iter().collect(),
                 }),
-                upgrades: Some(upgrades),
-                scepter_active: Some(scepter_active),
-                current_net_worth: Some(current_net_worth),
-                courier_bag,
-                courier_respawn_left: courier_respawn_left.map(Ticks::new),
-                reliable_gold: td_ent
-                    .and_then(|td| read_i32(td, td_paths.reliable_gold[ts].as_ref())),
-                abandoned: self.abandoned_slots.contains(&seat.slot),
-                death_time: Some(Ticks::new(dotaoss_core::respawn_wait(
-                    level,
-                    respawn_penalty,
-                    false,
-                ))),
-                neutral_offer: neutral_offers.remove(&seat.slot),
             });
 
             slot_stats.push(SlotStats {

@@ -66,16 +66,29 @@ def _make_member_hit(
     }
 
 
+def _synthetic_v1_view_rs() -> str:
+    by_struct: dict[str, list[str]] = {}
+    for st, field, _, _ in access.FIELDS:
+        by_struct.setdefault(st, []).append(field)
+    chunks: list[str] = []
+    for st, fields in by_struct.items():
+        body = "\n".join(f"    pub {f}: u32," for f in fields)
+        chunks.append(f"pub struct {st} {{\n{body}\n}}\n")
+    return "\n".join(chunks)
+
+
 class AccessCodemodTests(unittest.TestCase):
     def test_field_inventory_has_all_47_fields_and_injects_into_live_view(self) -> None:
         self.assertEqual(len(access.FIELDS), 47)
         self.assertEqual(len({(st, f) for st, f, _, _ in access.FIELDS}), 47)
-        view_src = access.VIEW_PATH.read_text(encoding="utf-8")
-        probed = access.inject_probe_attributes(view_src)
+        probed = access.inject_probe_attributes(_synthetic_v1_view_rs())
         self.assertEqual(
             probed.count(f'#[deprecated(note = "{access.PROBE_NOTE}")]'),
             47,
         )
+        live_view = access.VIEW_PATH.read_text(encoding="utf-8")
+        self.assertTrue(access.is_grouped_layout(live_view))
+        self.assertEqual(access.verify_grouped(live_view), [])
 
     def test_classify_hits_distinguishes_struct_literals_ending_in_same_field_name(
         self,
@@ -272,7 +285,7 @@ class AccessCodemodTests(unittest.TestCase):
             repo = base / "repo"
             view_file = repo / access.VIEW_REL
             view_file.parent.mkdir(parents=True)
-            original = access.VIEW_PATH.read_bytes()
+            original = _synthetic_v1_view_rs().encode("utf-8")
             view_file.write_bytes(original)
             mtime_before = view_file.stat().st_mtime_ns
 
@@ -317,6 +330,7 @@ class AccessCodemodTests(unittest.TestCase):
         # 0 hits in workspace -> cmd_check MUST exit 1 loudly!
         err = io.StringIO()
         with (
+            mock.patch.object(access, "is_grouped_layout", return_value=False),
             mock.patch.object(
                 access,
                 "run_probe",
@@ -334,6 +348,7 @@ class AccessCodemodTests(unittest.TestCase):
         missing_st, missing_f, _, _ = access.FIELDS[-1]
         err2 = io.StringIO()
         with (
+            mock.patch.object(access, "is_grouped_layout", return_value=False),
             mock.patch.object(
                 access,
                 "run_probe",

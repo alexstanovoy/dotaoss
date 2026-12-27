@@ -3,7 +3,7 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::{DOTA_ID, barracks_ranged_at, fountain_pos, map_of, rules};
 use dotaoss_proto::{
     AbilityId as Ab, CreepSide, CreepTier, DamageKind, EffectId as Ef, EntityId, EventKind, Fixed,
@@ -39,7 +39,7 @@ fn has_backdoor(s: &TestServer, viewer: SeatHandle, unit: UnitHandle) -> bool {
     s.try_unit_view_for(viewer, unit).is_some_and(|u| {
         u.effects
             .iter()
-            .any(|e| e.id == Ef::BACKDOOR_PROTECTION && e.ticks_left.is_none())
+            .any(|e| e.id == Ef::BACKDOOR_PROTECTION && e.time.is_none())
     })
 }
 
@@ -77,13 +77,29 @@ fn assert_died_bounty(
         .since(mark)
         .find(|ev| matches!(ev, EventKind::Died { unit, .. } if *unit == id))
         .map(|e| &e.kind);
+    let seat_slot = s.player(seat).slot;
+    let bounty: i32 = s
+        .events_for(seat)
+        .since(mark)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Paid {
+                to,
+                payment:
+                    dotaoss_proto::Payment::Gold {
+                        amount,
+                        why: dotaoss_proto::GoldWhy::KillBounty | dotaoss_proto::GoldWhy::Team,
+                        ..
+                    },
+                from: Some(u),
+                ..
+            } if to == seat_slot && u == id => Some(amount),
+            _ => None,
+        })
+        .sum();
     match kind {
-        Some(EventKind::Died {
-            bounty: Some(b),
-            denied,
-            ..
-        }) => {
-            assert_eq!(*b, want_bounty);
+        Some(EventKind::Died { denied, .. }) => {
+            assert_eq!(bounty, want_bounty);
             if let Some(d) = want_denied {
                 assert_eq!(*denied, d);
             }

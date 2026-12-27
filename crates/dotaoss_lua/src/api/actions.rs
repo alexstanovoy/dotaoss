@@ -1,7 +1,7 @@
 //! Unit action orders, persistent controller queues, and inventory/cast action requests.
 
 use dotaoss_bot_sdk::bot_actions::{BotAction, BotActionEffect, BotActionMode, BotActionType};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{
     AttackTarget, EntityId, ItemId, ItemSlot, NavTarget, Order, PutTarget, TakeTarget, Target,
 };
@@ -521,7 +521,7 @@ fn read_controller(
 }
 
 fn allied_action(state: &State, id: EntityId) -> Option<BotActionType> {
-    use dotaoss_proto::UnitActionPhase;
+    use dotaoss_proto::ActionPhase;
 
     let ally = state
         .visible_unit(id)
@@ -536,13 +536,11 @@ fn allied_action(state: &State, id: EntityId) -> Option<BotActionType> {
     {
         return Some(kind);
     }
-    Some(match ally.unit.action_phase().map(|action| action.phase) {
-        Some(UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing) => {
-            BotActionType::Attack
+    Some(match ally.unit.action.map(|action| action.phase) {
+        Some(ActionPhase::AttackWindup | ActionPhase::AttackBackswing) => BotActionType::Attack,
+        Some(ActionPhase::CastPoint | ActionPhase::Channel | ActionPhase::CastBackswing) => {
+            BotActionType::UseAbility
         }
-        Some(
-            UnitActionPhase::CastPoint | UnitActionPhase::Channel | UnitActionPhase::CastBackswing,
-        ) => BotActionType::UseAbility,
         _ if ally
             .velocity
             .is_some_and(|velocity| velocity.delta != dotaoss_proto::Vec2::ZERO) =>

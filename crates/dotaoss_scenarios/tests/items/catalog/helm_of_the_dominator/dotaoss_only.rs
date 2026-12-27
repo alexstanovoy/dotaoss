@@ -12,7 +12,12 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 fn helm_of_the_dominator_reach_includes_an_aether_lens() {
     let (mut s, [mars]) =
         TestServer::arena([Seat::rad(HeroId::MARS).item("item_helm_of_the_dominator")]).build();
-    let reach = |s: &TestServer| s.view(mars).item("item_helm_of_the_dominator").range();
+    let reach = |s: &TestServer| {
+        s.view(mars)
+            .item("item_helm_of_the_dominator")
+            .range()
+            .unwrap()
+    };
     assert_eq!(reach(&s), 700);
     s.hero(mars).item("item_aether_lens");
     s.advance(100.ms());

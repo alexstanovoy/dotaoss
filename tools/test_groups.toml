@@ -29,7 +29,7 @@ features = ["reader", "writer"]
 [crate.dotaoss_lua]
 features = ["native"]
 
-[crate.dotaoss_client]
+[crate.dotaoss_client_sdk]
 # `web` is the browser's (wasm32 only; the gate's wasm steps check it).
 features = ["replay", "tokio", "websocket", "test-support"]
 wasm_only_features = ["web"]
@@ -138,7 +138,7 @@ groups = ["lua", "tooling"]
 paths = ["tools/coverage_determinism_pins.json"]
 groups = ["game_determinism", "tooling"]
 
-# dotaoss_proto, dotaoss_wire, dotaoss_core, dotaoss_replay and dotaoss_client: each crate is one group, and a change to any
+# dotaoss_proto, dotaoss_wire, dotaoss_core, dotaoss_replay and dotaoss_client_sdk: each crate is one group, and a change to any
 # of them runs everything above it.
 [[group]]
 name = "proto"
@@ -181,7 +181,7 @@ tests = [{ crate = "dotaoss_lua", features = ["native"] }]
 [[group]]
 name = "client"
 about = "what clients share: sessions, sockets, playback adapters, and 7.42a client parity"
-tests = [{ crate = "dotaoss_client" }]
+tests = [{ crate = "dotaoss_client_sdk" }]
 
 [[group]]
 name = "bot_sdk"
@@ -215,7 +215,7 @@ name = "import_items"
 about = "the item and hero importer: its own checks, and that the committed item and hero tables are what a Dota 2 install gives"
 # the files it reads: the item table it writes and checks, and the ids it registers items under; the script that runs it;
 # the hand sources its coverage gate scans for the values a rule reads
-also_paths = ["crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_data/hero_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_sim/src/**", "crates/kits/*/src/**", "crates/dotaoss_world/src/**", "crates/dotaoss_server/src/**", "crates/dotaoss_client/src/**", "crates/dotaoss_core/src/**", "crates/dotaoss_data/src/**", "crates/dotaoss_bridge/src/**", "crates/dotaoss_bot/src/**", "crates/dotaoss_bot_sdk/src/**", "crates/dotaoss_lua/src/**", "crates/dotaoss_dem_convert/src/**", "tools/patch_move.sh", "crates/dotaoss_proto/registry/ids.txt"]
+also_paths = ["crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_data/hero_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_sim/src/**", "crates/kits/*/src/**", "crates/dotaoss_world/src/**", "crates/dotaoss_server/src/**", "crates/dotaoss_client_sdk/src/**", "crates/dotaoss_core/src/**", "crates/dotaoss_data/src/**", "crates/dotaoss_bridge/src/**", "crates/dotaoss_bot/src/**", "crates/dotaoss_bot_sdk/src/**", "crates/dotaoss_lua/src/**", "crates/dotaoss_dem_convert/src/**", "tools/patch_move.sh", "crates/dotaoss_proto/registry/ids.txt"]
 tests = [{ crate = "import_items", args = ["--include-ignored"] }]
 
 [[group]]

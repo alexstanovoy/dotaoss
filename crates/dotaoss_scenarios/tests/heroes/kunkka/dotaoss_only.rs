@@ -15,8 +15,7 @@ fn return_takes_the_slot_of_x_marks_the_spot() {
     ])
     .build();
     let bar = |s: &TestServer| -> Vec<Ab> {
-        let hero = s.view(kunkka);
-        let shown = hero.abilities.iter().filter(|a| a.visible());
+        let shown = s.view(kunkka).visible_abilities();
         shown.map(|a| a.id).collect()
     };
     let around = |third| {

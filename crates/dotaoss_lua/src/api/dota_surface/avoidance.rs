@@ -145,15 +145,26 @@ fn list_zones(context: &ApiContext, vm: &mut Vm) -> Result<usize, LuaError> {
     let table = vm.new_table()?;
     for (index, zone) in zones.into_iter().enumerate() {
         let row = vm.new_table()?;
-        let location = context.vectors.location(vm, zone.center)?;
+        let location = context.vectors.location(vm, zone.at)?;
         vm.raw_set_field(row, b"location", location)?;
-        vm.raw_set_field(row, b"radius", Value::Number(f64::from(zone.radius)))?;
-        let caster_id = state.snapshot.as_ref().and_then(|snapshot| {
-            snapshot.units.iter().find_map(|known| {
-                (known.visible
-                    && known.unit.team == zone.team
-                    && known.unit.abilities.iter().any(|ab| ab.id == zone.ability))
-                .then_some(known.unit.id)
+        let radius = match zone.shape {
+            dotaoss_proto::ZoneShape::Circle { radius } => radius,
+            dotaoss_proto::ZoneShape::Ring { outer, .. } => outer,
+            dotaoss_proto::ZoneShape::Wall { half_width, .. } => half_width,
+        };
+        vm.raw_set_field(row, b"radius", Value::Number(f64::from(radius)))?;
+        let ability = match zone.inflictor {
+            dotaoss_proto::Inflictor::Ability(id) => Some(id),
+            _ => None,
+        };
+        let caster_id = ability.and_then(|ability| {
+            state.snapshot.as_ref().and_then(|snapshot| {
+                snapshot.units.iter().find_map(|known| {
+                    (known.visible
+                        && known.unit.team == zone.team
+                        && known.unit.abilities.iter().any(|ab| ab.id == ability))
+                    .then_some(known.unit.id)
+                })
             })
         });
         let caster = state.handle(vm, caster_id)?;
@@ -168,7 +179,7 @@ fn list_zones(context: &ApiContext, vm: &mut Vm) -> Result<usize, LuaError> {
             })
             .unwrap_or(-1);
         vm.raw_set_field(row, b"playerid", Value::Number(f64::from(player_id)))?;
-        let identity = match (caster_id, dotaoss_core::ability_def(zone.ability)) {
+        let identity = match (caster_id, ability.and_then(dotaoss_core::ability_def)) {
             (Some(source), Some(def)) => {
                 abilities::lookup_ability(vm, &state, source, |_| def.dota_key().as_bytes())?
             }

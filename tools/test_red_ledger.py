@@ -363,14 +363,16 @@ class RedLedgerTests(unittest.TestCase):
         dup_diff = hero_append_diff + "+hero 128 live npc_dota_hero_dup\n"
         self.assertEqual(len(ledger.check_append_only_diff(dup_diff)), 1)
 
-        # `wire.txt` keys entries by `(field|variant:<Type>, n)` so field 0 of TypeB does not collide with TypeA.
-        wire_diff = (
+        # Post-freeze `wire.txt`: trailing enum variants and brand-new types PASS; adding a field
+        # to an existing frozen struct or adding a non-trailing enum variant FAILS.
+        wire_ok_diff = (
             "diff --git a/crates/dotaoss_proto/registry/wire.txt b/crates/dotaoss_proto/registry/wire.txt\n"
             "--- a/crates/dotaoss_proto/registry/wire.txt\n"
             "+++ b/crates/dotaoss_proto/registry/wire.txt\n"
-            "@@ -10,0 +11,2 @@\n"
-            "+field AbilityView 14 extra: bool\n"
+            "@@ -10,0 +11,3 @@\n"
             "+variant Cheat 5 Extra\n"
+            "+variant LaterFact 0 Note {}\n"
+            "+field LaterFact::Note 0 code: u32\n"
         )
         base_wire = {
             "crates/dotaoss_proto/registry/wire.txt": {
@@ -382,13 +384,41 @@ class RedLedgerTests(unittest.TestCase):
         }
         self.assertEqual(
             ledger.check_append_only_diff(
-                wire_diff,
+                wire_ok_diff,
                 existing_ids_by_file=base_wire,
-                claimed_ids={("field:AbilityView", "14"), ("variant:Cheat", "5")},
+                claimed_ids={
+                    ("variant:Cheat", "5"),
+                    ("variant:LaterFact", "0"),
+                    ("field:LaterFact::Note", "0"),
+                },
             ),
             [],
         )
-        wire_dup = wire_diff + "+field AbilityView 13 clash: bool\n"
+        # Adding a new field to an already-frozen struct FAILS.
+        wire_frozen_field = (
+            "diff --git a/crates/dotaoss_proto/registry/wire.txt b/crates/dotaoss_proto/registry/wire.txt\n"
+            "--- a/crates/dotaoss_proto/registry/wire.txt\n"
+            "+++ b/crates/dotaoss_proto/registry/wire.txt\n"
+            "@@ -10,0 +11,1 @@\n"
+            "+field AbilityView 14 extra: bool\n"
+        )
+        self.assertEqual(
+            len(ledger.check_append_only_diff(wire_frozen_field, existing_ids_by_file=base_wire)),
+            1,
+        )
+        # Non-trailing (gapped or earlier) enum variant FAILS.
+        wire_gapped_variant = (
+            "diff --git a/crates/dotaoss_proto/registry/wire.txt b/crates/dotaoss_proto/registry/wire.txt\n"
+            "--- a/crates/dotaoss_proto/registry/wire.txt\n"
+            "+++ b/crates/dotaoss_proto/registry/wire.txt\n"
+            "@@ -10,0 +11,1 @@\n"
+            "+variant Cheat 6 SkippedFive\n"
+        )
+        self.assertEqual(
+            len(ledger.check_append_only_diff(wire_gapped_variant, existing_ids_by_file=base_wire)),
+            1,
+        )
+        wire_dup = wire_ok_diff + "+field AbilityView 13 clash: bool\n"
         self.assertEqual(
             len(ledger.check_append_only_diff(wire_dup, existing_ids_by_file=base_wire)),
             1,
@@ -910,6 +940,51 @@ class RedLedgerTests(unittest.TestCase):
                     ),
                     expected_target,
                 )
+
+    def test_wire_freeze_rejects_unbumped_later_fact_and_missing_fixture(self) -> None:
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            reg_dir = root / "crates/dotaoss_proto/registry"
+            fix_dir = reg_dir / "fixtures"
+            src_dir = root / "crates/dotaoss_proto/src"
+            fix_dir.mkdir(parents=True)
+            src_dir.mkdir(parents=True)
+            wire_txt = "variant LaterFact 0 Reserved\n"
+            wire_hash = hashlib.sha256(wire_txt.encode("utf-8")).hexdigest()
+            (src_dir / "preamble.rs").write_text(
+                "pub const CURRENT: Self = Self { epoch: 2, minor: 0 };\n", encoding="utf-8"
+            )
+            (reg_dir / "wire.txt").write_text(wire_txt, encoding="utf-8")
+            (reg_dir / "wire-revisions.txt").write_text(f"2.0 {wire_hash}\n", encoding="utf-8")
+            (fix_dir / "rev_2_0.bin").write_bytes(b"DOTAOSSR" + b"\x00" * 48)
+
+            # 1. Frozen 2.0 passes cleanly.
+            self.assertEqual(ledger.check_wire_freeze(root), [])
+
+            # 2. Appending a LaterFact variant without bumping minor MUST fail!
+            grown_wire = wire_txt + "variant LaterFact 1 Note {}\nfield LaterFact::Note 0 code: u32\n"
+            (reg_dir / "wire.txt").write_text(grown_wire, encoding="utf-8")
+            probs = ledger.check_wire_freeze(root)
+            self.assertTrue(probs, "appending LaterFact without bumping minor must fail")
+            self.assertIn("bump WireRevision::CURRENT.minor", probs[0])
+
+            # 3. Bumping minor to 2.1 + appending new hash without rev_2_1.bin MUST fail!
+            grown_hash = hashlib.sha256(grown_wire.encode("utf-8")).hexdigest()
+            (src_dir / "preamble.rs").write_text(
+                "pub const CURRENT: Self = Self { epoch: 2, minor: 1 };\n", encoding="utf-8"
+            )
+            (reg_dir / "wire-revisions.txt").write_text(
+                f"2.0 {wire_hash}\n2.1 {grown_hash}\n", encoding="utf-8"
+            )
+            probs = ledger.check_wire_freeze(root)
+            self.assertTrue(probs, "missing rev_2_1.bin must fail")
+            self.assertIn("rev_2_1.bin", probs[0])
+
+            # 4. Adding rev_2_1.bin makes 2.1 pass cleanly.
+            (fix_dir / "rev_2_1.bin").write_bytes(b"DOTAOSSR" + b"\x00" * 48)
+            self.assertEqual(ledger.check_wire_freeze(root), [])
 
 
 if __name__ == "__main__":

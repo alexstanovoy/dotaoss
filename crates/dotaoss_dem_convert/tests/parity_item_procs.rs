@@ -64,8 +64,8 @@ fn sphere_procs(replay: &DecodedReplay) -> Vec<(Option<EntityId>, Option<EntityI
         .iter()
         .flat_map(|(_, events)| events)
         .filter_map(|event| match *event {
-            EventKind::ItemProc {
-                item: ItemId::LINKENS_SPHERE,
+            EventKind::Proc {
+                inflictor: dotaoss_proto::Inflictor::Item(ItemId::LINKENS_SPHERE),
                 carrier,
                 target,
             } => Some((carrier, target)),
@@ -245,8 +245,8 @@ fn recorded_chain(
         .iter()
         .flat_map(|(_, events)| events)
         .filter_map(|event| match *event {
-            EventKind::ItemProc {
-                item,
+            EventKind::Proc {
+                inflictor: dotaoss_proto::Inflictor::Item(item),
                 carrier: Some(carrier),
                 target: Some(target),
             } => Some((item, carrier.index(), target.index())),
@@ -339,8 +339,8 @@ fn item_procs(replay: &DecodedReplay) -> Vec<(ItemId, Option<EntityId>, Option<E
         .iter()
         .flat_map(|(_, events)| events)
         .filter_map(|event| match *event {
-            EventKind::ItemProc {
-                item,
+            EventKind::Proc {
+                inflictor: dotaoss_proto::Inflictor::Item(item),
                 carrier,
                 target,
             } => Some((item, carrier, target)),

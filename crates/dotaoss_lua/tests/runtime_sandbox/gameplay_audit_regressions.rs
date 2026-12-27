@@ -1,5 +1,5 @@
 use crate::support;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::DOTA_ID;
 use dotaoss_lua::{BotSeat, FuelBudgetClass, Keys, Limits, LuaTeam, ModuleBank, ScriptKind};
 use dotaoss_proto::{
@@ -1611,11 +1611,12 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
         .map(|&id| full_after.unit(id).map_or(0, |u| u.hp))
         .sum();
     let view = sessions[0].current().expect("view");
+    let pregame = sessions[0].statics().metadata().rules.pregame_ticks;
     assert!(
         hero_structure_attacks > 0 && after_rax_total_hp < initial_rax_total_hp,
         "after a 5-hero wipe, native heroes must attack and damage exposed barracks: orders={hero_structure_attacks} hp={initial_rax_total_hp}->{after_rax_total_hp} game_tick={} horn={} rax={rax_wire_ids:?} sample_orders={sample_orders:?}",
-        view.game_tick().index(),
-        sessions[0].statics().metadata().rules.pregame_ticks.count(),
+        view.game_tick(pregame).index(),
+        pregame.count(),
     );
 
     // Stage scenario (2): Enemy hero threatens Radiant Ancient; Radiant heroes nearby must enter

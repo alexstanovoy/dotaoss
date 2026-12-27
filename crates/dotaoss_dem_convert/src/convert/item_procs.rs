@@ -9,7 +9,8 @@ use dotadem::message::sound::SoundEventStart;
 use dotaoss_core::{Strike, item_def, rules, segment_distance_below};
 use dotaoss_proto::limits::MAX_EVENTS_PER_BATCH;
 use dotaoss_proto::{
-    DamageKind, EffectId, EntityId, EventKind, Fixed, ItemId, UnitKind, UnitView, Vec2, WorldView,
+    DamageKind, EffectId, EntityId, EventKind, Fixed, Inflictor, ItemId, UnitKind, UnitView, Vec2,
+    WorldView,
 };
 use rustc_hash::FxHashMap;
 
@@ -84,13 +85,11 @@ impl ChainLink {
                 })
             });
         let item = chain_items.next()?;
-        chain_items
-            .all(|id| id == item)
-            .then(|| EventKind::ItemProc {
-                item,
-                carrier: Some(carrier),
-                target: self.target.and_then(resolve),
-            })
+        chain_items.all(|id| id == item).then(|| EventKind::Proc {
+            inflictor: Inflictor::Item(item),
+            carrier: Some(carrier),
+            target: self.target.and_then(resolve),
+        })
     }
 }
 
@@ -344,8 +343,8 @@ impl ItemProcs {
                 return (before.transferred && after.transferred)
                     || (before.ready > 0 && after.ready > 0);
             }
-            events.push(EventKind::ItemProc {
-                item: ItemId::LINKENS_SPHERE,
+            events.push(EventKind::Proc {
+                inflictor: Inflictor::Item(ItemId::LINKENS_SPHERE),
                 carrier: Some(carrier),
                 target: None,
             });
@@ -430,8 +429,8 @@ impl ItemProcs {
                 {
                     *critical = true;
                 }
-                events.push(EventKind::ItemProc {
-                    item: hit.item,
+                events.push(EventKind::Proc {
+                    inflictor: Inflictor::Item(hit.item),
                     carrier: Some(hit.carrier),
                     target: Some(target),
                 });
@@ -471,8 +470,8 @@ fn modifier_proc(
         EffectId::AEON_DISK_BUFF if item == ItemId::AEON_DISK => (target, None),
         _ => return None,
     };
-    Some(EventKind::ItemProc {
-        item,
+    Some(EventKind::Proc {
+        inflictor: Inflictor::Item(item),
         carrier: Some(carrier),
         target,
     })

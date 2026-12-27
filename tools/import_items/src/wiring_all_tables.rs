@@ -11,7 +11,7 @@
 //! - `[neutral_ability_values]`: every active `(ABILITY_*, key)` in `neutral_data.rs`.
 //!
 //! Scans all non-test production Rust code across workspace crates (`dotaoss_world`,
-//! `dotaoss_server`, `dotaoss_client`, `dotaoss_core`, `dotaoss_data` non-generated,
+//! `dotaoss_server`, `dotaoss_client_sdk`, `dotaoss_core`, `dotaoss_data` non-generated,
 //! `dotaoss_bridge`, `dotaoss_bot`, `dotaoss_bot_sdk`, `dotaoss_lua`, `dotaoss_dem_convert`) in a
 //! single `syn::visit::Visit` pass
 //! per file, excluding `#[cfg(test)]` items, `tests/` trees, generated tables, `const _`
@@ -39,7 +39,7 @@ const ALL_SOURCES: [&str; 11] = [
     "crates/dotaoss_sim/src",
     "crates/dotaoss_world/src",
     "crates/dotaoss_server/src",
-    "crates/dotaoss_client/src",
+    "crates/dotaoss_client_sdk/src",
     "crates/dotaoss_core/src",
     "crates/dotaoss_data/src",
     "crates/dotaoss_bridge/src",

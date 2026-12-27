@@ -2,11 +2,12 @@
 
 use dotaoss_core::rules;
 use dotaoss_proto::{
-    NeutralOfferView, PlayerView, TalentSlot, TalentView, Talents, Team, Tick, Ticks,
+    CreepScore, NeutralOfferView, OwnPlayerView, PlayerView, TalentSlot, TalentView, Talents, Team,
+    Tick, Ticks,
 };
 
 use super::ability::AbilityProjectionMode;
-use super::wire_id;
+use super::{shown, wire_id};
 use crate::game::{Entity, Seat, World, item_views, refill_items};
 
 impl World {
@@ -24,14 +25,14 @@ impl World {
         for (index, seat) in self.seats.iter().enumerate() {
             if let Some(previous) = players.get_mut(index) {
                 let prev_stash = previous.take_stash();
-                let prev_offer = previous.take_neutral_offer();
+                let prev_offers = previous.take_neutral_offers();
                 *previous = self.project_player(
                     viewer,
                     index,
                     seat,
                     neutral_seconds,
                     prev_stash,
-                    prev_offer,
+                    prev_offers,
                     ability_slots,
                 );
             } else {
@@ -41,7 +42,7 @@ impl World {
                     seat,
                     neutral_seconds,
                     None,
-                    None,
+                    Vec::new(),
                     ability_slots,
                 ));
             }
@@ -64,14 +65,13 @@ impl World {
         seat: &Seat,
         neutral_seconds: Option<u32>,
         stash: Option<Vec<Option<dotaoss_proto::ItemView>>>,
-        neutral_offer: Option<NeutralOfferView>,
+        mut neutral_offers: Vec<NeutralOfferView>,
         ability_slots: &mut Vec<usize>,
     ) -> PlayerView {
         let mana_rate = self.mana_cost_rate_of(seat.unit);
         let own = viewer.is_none_or(|team| team == seat.team || self.seat_driven_from(team, seat));
-        let net_worth = own.then(|| self.owned_net_worth(seat));
-        let shown = self.project_sighting(viewer, seat, own);
-        let stash = own.then(|| {
+        let sighting = self.project_sighting(viewer, seat, own);
+        let own_view = own.then(|| {
             let mut items = stash.unwrap_or_default();
             refill_items(
                 &mut items,
@@ -81,11 +81,47 @@ impl World {
                 self.tick,
             );
             self.price_sales(&seat.stash, &mut items);
-            items
+            self.project_neutral_offers(index, neutral_seconds, &mut neutral_offers);
+            let dead = seat.dead();
+            let kit = seat
+                .unit
+                .filter(|_| dead)
+                .map(|hero| self.kit_of(hero, seat, mana_rate, &seat.item_clocks, ability_slots));
+            let kit_mana = seat
+                .unit
+                .filter(|_| dead)
+                .and_then(|hero| self.mana.get(hero))
+                .map(|mana| shown(mana.mana));
+            let courier_bag = seat
+                .courier
+                .filter(|courier| !self.alive(*courier))
+                .and_then(|courier| self.inventory.get(courier))
+                .map(|bag| {
+                    let mut items = item_views(bag, mana_rate, &seat.item_clocks, self.tick);
+                    self.price_sales(bag, &mut items);
+                    items
+                });
+            OwnPlayerView {
+                xp: sighting.xp,
+                gold: seat.gold,
+                reliable_gold: seat.reliable_gold(),
+                net_worth: self.owned_net_worth(seat),
+                creep_score: CreepScore {
+                    last_hits: seat.last_hits,
+                    denies: seat.denies,
+                },
+                buyback: self.buyback_view(seat),
+                backpack: self.backpack_view(seat).unwrap_or_default(),
+                upgrades: self.upgrades_chosen_by(seat),
+                stash: Some(items),
+                kit,
+                kit_mana,
+                courier_bag,
+                courier_respawn_left: (seat.courier_left > 0)
+                    .then_some(Ticks::new(seat.courier_left)),
+                neutral_offers,
+            }
         });
-        let neutral_offer = own
-            .then(|| self.project_neutral_offer(index, neutral_seconds, neutral_offer))
-            .flatten();
         PlayerView {
             slot: seat.slot,
             team: seat.team,
@@ -100,48 +136,19 @@ impl World {
                     )
                 })
                 .map(wire_id),
-            level: shown.level,
-            xp: if own { shown.xp } else { 0 },
-            // A side is told its own gold, stash and what a fallen body
-            // left, nobody else's.
-            gold: own.then_some(seat.gold),
-            reliable_gold: own.then_some(seat.reliable_gold()),
-            abandoned: seat.abandoned,
-            stash,
-            kit: seat
-                .unit
-                .filter(|_| own && seat.dead())
-                .map(|hero| self.kit_of(hero, seat, mana_rate, &seat.item_clocks, ability_slots)),
+            level: sighting.level,
             kills: seat.kills,
             deaths: seat.deaths,
             assists: seat.assists,
             respawn_left: Ticks::new(seat.respawn_left),
-            creep_score: own.then_some(dotaoss_proto::CreepScore {
-                last_hits: seat.last_hits,
-                denies: seat.denies,
-            }),
-            seen_at: shown.at.map(Tick::new),
-            backpack: own.then(|| self.backpack_view(seat)).flatten(),
-            bought_back_at: seat.buyback.last.map(Tick::new),
-            buyback: own.then(|| self.buyback_view(seat)),
-            upgrades: own.then(|| self.upgrades_chosen_by(seat)),
-            scepter_active: own.then(|| seat.unit.is_some_and(|hero| self.has_scepter(hero))),
-            current_net_worth: net_worth,
-            courier_bag: seat
-                .courier
-                .filter(|courier| own && !self.alive(*courier))
-                .and_then(|courier| self.inventory.get(courier))
-                .map(|bag| {
-                    let mut items = item_views(bag, mana_rate, &seat.item_clocks, self.tick);
-                    self.price_sales(bag, &mut items);
-                    items
-                }),
-            courier_respawn_left: (own && seat.courier_left > 0)
-                .then_some(Ticks::new(seat.courier_left)),
-            death_time: own.then(|| {
-                Ticks::new(self.respawn_wait_of(seat.level, seat.buyback.respawn_penalty, false))
-            }),
-            neutral_offer,
+            seen_at: sighting.at.map(Tick::new),
+            bought_back_at: seat
+                .buyback
+                .last
+                .map(|tick| Tick::new(tick.saturating_add(1))),
+            abandoned: seat.abandoned,
+            connected: !seat.abandoned,
+            own: own_view,
         }
     }
 

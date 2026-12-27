@@ -377,7 +377,7 @@ fn observed_fronts<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_client::test_fixtures::unit_row;
+    use dotaoss_client_sdk::test_fixtures::unit_row;
     use dotaoss_core::{DOTA_ID, map_of, rules_for};
     use dotaoss_proto::{MapId, RulePreset};
 

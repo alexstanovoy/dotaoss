@@ -28,7 +28,7 @@ fn ent_handle(idx: u32) -> u32 {
 #[test]
 #[ignore = "pv3 RED: Razor Static Link level-25 talent attack speed steal missing in derived_stats"]
 fn razor_static_link_talent_transfers_attack_speed_between_caster_and_target() {
-    let run = |with_link: bool| -> (i32, i32) {
+    let run = |with_link: bool| -> (Fixed, Fixed) {
         let mut demo = SyntheticDemo::new(HERO_RAZOR, HERO_ANTIMAGE);
         demo.rad_hero.level = 25;
         demo.rad_hero.agility = 60.0;
@@ -76,13 +76,13 @@ fn razor_static_link_talent_transfers_attack_speed_between_caster_and_target() {
     let (linked_razor_as, linked_victim_as) = run(true);
     assert_eq!(
         linked_razor_as,
-        base_razor_as + 180,
+        base_razor_as + Fixed::from_int(180),
         "Razor with L25 Static Link talent and 180 stacks must gain +180 AS \
          (base={base_razor_as}, got={linked_razor_as})"
     );
     assert_eq!(
         linked_victim_as,
-        base_victim_as - 180,
+        base_victim_as - Fixed::from_int(180),
         "Static Link debuff victim under L25 talent must lose 180 AS \
          (base={base_victim_as}, got={linked_victim_as})"
     );
@@ -112,7 +112,7 @@ fn marci_unleash_flurry_exceeds_caps_for_both_attack_speed_and_attack_time() {
     let replay = convert_and_validate(demo.build());
     let marci = unit_by_index(&replay, 0, 10);
     assert!(
-        marci.attack_speed > 1_000,
+        marci.attack_speed > Fixed::from_int(1_000),
         "Lv3 Unleash Flurry (+1150 AS) must exceed 1000 AS, got {}",
         marci.attack_speed
     );
@@ -284,7 +284,7 @@ fn ceremonial_robe_aura_dormant_curio_potency_scales_resistance_debuffs() {
 #[test]
 #[ignore = "pv3 RED: Storm Spirit Electric Rave Shard attack speed bonus missing in derived_stats"]
 fn storm_spirit_electric_rave_adds_shard_attack_speed_bonus() {
-    let run = |with_rave: bool| -> i32 {
+    let run = |with_rave: bool| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_STORM_SPIRIT, HERO_ANTIMAGE);
         demo.rad_hero.agility = 40.0;
 
@@ -317,7 +317,7 @@ fn storm_spirit_electric_rave_adds_shard_attack_speed_bonus() {
     let rave_as = run(true);
     assert_eq!(
         rave_as,
-        base_as + 40,
+        base_as + Fixed::from_int(40),
         "Electric Rave with 3 charges must grant +40 AS (base={base_as}, got={rave_as})"
     );
 }
@@ -351,7 +351,8 @@ fn legion_commander_moment_of_courage_lifesteal_grants_bonus_attack_speed() {
         lc.effects
     );
     assert_eq!(
-        lc.attack_speed, 700,
+        lc.attack_speed,
+        Fixed::from_int(700),
         "Moment of Courage lifesteal (+1000 AS) must hit 700 AS cap, got {}",
         lc.attack_speed
     );

@@ -2187,7 +2187,7 @@ toml.workspace = true
 [dev-dependencies]
 criterion = {{ workspace = true }}
 dotaoss_bot_sdk = {{ workspace = true }}
-dotaoss_client = {{ workspace = true }}
+dotaoss_client_sdk = {{ workspace = true }}
 dotaoss_dev_features.workspace = true
 prettyplease.workspace = true
 proc-macro2 = {{ workspace = true, features = ["span-locations"] }}

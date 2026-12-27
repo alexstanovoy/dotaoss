@@ -1,5 +1,5 @@
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::{AckPolicy, Ingested, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{AckPolicy, Ingested, MatchStatic, SessionOptions};
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{HeroId, MapId, Pick, RulePreset, ServerMsg, SlotId, Team, TickMode, Vec2};
 use dotaoss_world::LocalMatchKits as _;
@@ -17,8 +17,8 @@ pub const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
 #[allow(dead_code, reason = "shared transactional seat issue helper for tests")]
 pub fn try_issue(
     session: &mut BotSession,
-    order: dotaoss_client::IssuedOrder,
-) -> Result<dotaoss_proto::OutgoingOrder, dotaoss_client::IssueError> {
+    order: dotaoss_client_sdk::IssuedOrder,
+) -> Result<dotaoss_proto::OutgoingOrder, dotaoss_client_sdk::IssueError> {
     let mut ready = session.seated()?;
     let seen = ready.latest();
     let mut outgoing = None;
@@ -28,8 +28,8 @@ pub fn try_issue(
             Ok::<_, core::convert::Infallible>(())
         })
         .map_err(|err| match err {
-            dotaoss_client::SubmitError::Issue(issue) => issue,
-            dotaoss_client::SubmitError::Enqueue(never) => match never {},
+            dotaoss_client_sdk::SubmitError::Issue(issue) => issue,
+            dotaoss_client_sdk::SubmitError::Enqueue(never) => match never {},
         })?;
     Ok(outgoing.expect("enqueued"))
 }
@@ -38,7 +38,7 @@ pub fn try_issue(
 #[track_caller]
 pub fn issue(
     session: &mut BotSession,
-    order: dotaoss_client::IssuedOrder,
+    order: dotaoss_client_sdk::IssuedOrder,
 ) -> dotaoss_proto::OutgoingOrder {
     try_issue(session, order).expect("issue order")
 }
@@ -298,7 +298,7 @@ pub fn bare_native_call_fuel() -> u64 {
 pub fn durable_creep_encounter(
     hero: HeroId,
 ) -> (LocalMatch, Vec<BotSession>, dotaoss_proto::EntityId) {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{Fixed, ModifierSpec, Order};
     use dotaoss_world::{
         ModifierDuration, SpawnCategory, SpawnModifier, SpawnSelector, SpawnTarget,
@@ -369,7 +369,7 @@ pub fn durable_creep_encounter(
     reason = "shared by courier integration and worker continuation contracts"
 )]
 pub fn courier_delivery_setup() -> (LocalMatch, Vec<BotSession>) {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{ItemId, Order, Vec2};
     let (mut local, mut sessions) = local(&[Team::Radiant, Team::Dire]);
     let walk = issue(
@@ -529,7 +529,7 @@ pub fn local_for_heroes_with_cheats(heroes: &[(Team, HeroId)]) -> (LocalMatch, V
 pub fn stationary_creep_encounter(
     hero: HeroId,
 ) -> (LocalMatch, Vec<BotSession>, dotaoss_proto::EntityId) {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{Cheat, ControlKind, Fixed, ModifierSpec, Target, Vec2};
     let (mut local, mut sessions) =
         local_for_heroes_with_cheats(&[(Team::Radiant, hero), (Team::Dire, HeroId::SHADOW_FIEND)]);
@@ -687,7 +687,7 @@ pub fn step_issued(
     local: &mut LocalMatch,
     sessions: &mut [BotSession],
     seat: usize,
-    orders: &[dotaoss_client::IssuedOrder],
+    orders: &[dotaoss_client_sdk::IssuedOrder],
 ) {
     let sent: Vec<_> = orders
         .iter()
@@ -765,7 +765,7 @@ pub fn apply_cheats(
 ) {
     let orders: Vec<_> = cheats
         .iter()
-        .map(|&cheat| dotaoss_client::IssuedOrder::cheat(cheat))
+        .map(|&cheat| dotaoss_client_sdk::IssuedOrder::cheat(cheat))
         .collect();
     step_issued(local, sessions, seat, &orders);
 }
@@ -803,8 +803,11 @@ pub fn teleport_courier(
 ) {
     let courier = sessions[seat].own_courier().expect("seat courier").id;
     let orders = [
-        dotaoss_client::IssuedOrder::cheat_on(Some(courier), dotaoss_proto::Cheat::Teleport { at }),
-        dotaoss_client::IssuedOrder::courier(
+        dotaoss_client_sdk::IssuedOrder::cheat_on(
+            Some(courier),
+            dotaoss_proto::Cheat::Teleport { at },
+        ),
+        dotaoss_client_sdk::IssuedOrder::courier(
             courier,
             dotaoss_proto::Order::Move {
                 target: dotaoss_proto::NavTarget::None,
@@ -817,8 +820,8 @@ pub fn teleport_courier(
 #[allow(dead_code, reason = "shared hero teleport + stop staging helper")]
 pub fn teleport(local: &mut LocalMatch, sessions: &mut [BotSession], seat: usize, at: Vec2) {
     let orders = [
-        dotaoss_client::IssuedOrder::cheat(dotaoss_proto::Cheat::Teleport { at }),
-        dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Move {
+        dotaoss_client_sdk::IssuedOrder::cheat(dotaoss_proto::Cheat::Teleport { at }),
+        dotaoss_client_sdk::IssuedOrder::hero(dotaoss_proto::Order::Move {
             target: dotaoss_proto::NavTarget::None,
         }),
     ];
@@ -869,32 +872,17 @@ pub fn ingest_tick(
 /// `BotSession::ingest`'s FoW validator accepts it as an enemy observation.
 #[allow(dead_code, reason = "shared synthetic enemy unit redaction helper")]
 pub fn redact_enemy_unit(unit: &mut dotaoss_proto::UnitView) {
-    if let Some(queue) = unit.queue_mut() {
-        queue.clear();
-    }
-    unit.set_ability_layout_epoch(0);
-    if let Some(hidden) = unit.hidden_abilities_mut() {
-        hidden.clear();
-    }
-    unit.set_active_item(None);
-    unit.set_cast_rates(None);
+    unit.own = None;
+    dotaoss_core::redact_enemy_action(unit.team, &mut unit.action);
     unit.vision_grant = None;
-    unit.set_vision_radius(None);
-    unit.set_true_sight_radius(None);
-    unit.set_controllable_by(None);
     unit.statuses.bits &= !dotaoss_proto::StatusFlags::PRIVATE;
     if let Some(neutral) = &mut unit.neutral {
         dotaoss_core::redact_neutral_runtime(neutral);
     }
     for ability in &mut unit.abilities {
-        ability.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
-        ability.set_learnable(None);
         ability.level = None;
-        ability.set_range(None);
-        ability.set_mana_cost(None);
         ability.on &= dotaoss_core::is_public_ability_toggle(ability.id);
-        ability.set_charges(0);
-        ability.set_charge_restore_left(dotaoss_proto::Ticks::ZERO);
+        ability.own = None;
     }
     for item in unit
         .items
@@ -902,14 +890,7 @@ pub fn redact_enemy_unit(unit: &mut dotaoss_proto::UnitView) {
         .flatten()
         .chain(unit.town_portal.iter_mut())
     {
-        item.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
-        item.set_mute_left(dotaoss_proto::Ticks::ZERO);
-        item.set_selling(None);
-        item.set_locked(None);
-        item.set_disassembly(None);
-        if let Some(rune) = &mut item.rune {
-            rune.ticks_left = None;
-        }
+        item.own = None;
     }
     unit.effects.retain(|effect| {
         dotaoss_core::effect_def(effect.id).is_none_or(|definition| {

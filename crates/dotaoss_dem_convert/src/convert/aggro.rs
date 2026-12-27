@@ -1,14 +1,11 @@
 //! Whom each unit fights. A replay tells it of towers only. Of others it is worked out as the
 //! live server would: from attack orders, from strikes, and from whom a unit faces as it winds up.
 
-use dotaoss_core::{
-    attack_gain_uncapped, degrees_to_brads, exact_attack_speed, facing_gap, facing_towards,
-    kind_def, rules,
-};
+use dotaoss_core::{degrees_to_brads, facing_gap, facing_towards, kind_def, rules};
 use dotaoss_proto::{
-    AggroView, AttackTarget, EntityId, EventKind, Order, QueueMode, RecordedOrder, SlotOrder,
-    StatusFlags, SwingView, Team, TickRate, Ticks, UnitActionPhase, UnitKind, UnitView, Vec2,
-    WorldView,
+    ActionPhase, AggroView, AttackTarget, Beat, EntityId, EventKind, Order, QueueMode,
+    RecordedOrder, SlotOrder, StatusFlags, SwingView, Team, Tick, TickRate, Ticks, UnitKind,
+    UnitView, Vec2, WorldView,
 };
 use rustc_hash::FxHashMap;
 
@@ -356,7 +353,7 @@ impl AggroTracker {
             target: fight.map(|fight| fight.target),
             swing: fight
                 .filter(|_| winds_up(unit))
-                .and_then(|fight| swing_at(unit, fight.target)),
+                .and_then(|fight| swing_at(Tick::new(tick), unit, fight.target)),
             returning,
             held_for,
             draw_wait: Some(draw_wait),
@@ -376,8 +373,7 @@ impl AggroTracker {
 
     /// Whether a unit goes on foot: it attacks nobody, is not thrown, and stands where it did not.
     fn walks(&self, unit: &UnitView) -> bool {
-        unit.action_phase()
-            .is_none_or(|phase| phase.phase == UnitActionPhase::IdleMove)
+        unit.action.is_none()
             && unit.forced.is_none()
             && self.stood.get(&unit.id).is_some_and(|&at| at != unit.pos)
     }
@@ -388,15 +384,15 @@ fn of_the_jungle(unit: &UnitView) -> bool {
 }
 
 fn winds_up(unit: &UnitView) -> bool {
-    unit.action_phase()
-        .is_some_and(|phase| phase.phase == UnitActionPhase::AttackWindup)
+    unit.action
+        .is_some_and(|action| action.phase == ActionPhase::AttackWindup)
 }
 
 fn attacks(unit: &UnitView) -> bool {
     winds_up(unit)
         || unit
-            .action_phase()
-            .is_some_and(|phase| phase.phase == UnitActionPhase::AttackBackswing)
+            .action
+            .is_some_and(|action| action.phase == ActionPhase::AttackBackswing)
 }
 
 /// How far `other` is off the way `unit` faces.
@@ -461,10 +457,9 @@ fn attackable(view: &WorldView, target: EntityId) -> bool {
 }
 
 /// The swing of a unit in its windup at `target`.
-fn swing_at(unit: &UnitView, target: EntityId) -> Option<SwingView> {
-    let beats = unit.action_phase()?.elapsed.count();
-    // The attack point is told at the speed of the attack, which the beats are counted at too.
-    let elapsed = beats / attack_gain_uncapped(exact_attack_speed(unit)).max(1);
+fn swing_at(now: Tick, unit: &UnitView, target: EntityId) -> Option<SwingView> {
+    let elapsed_beats = unit.action?.phase_zero.until(now);
+    let elapsed = (elapsed_beats / Beat::PER_TICK) as u32;
     let point = TickRate::DOTA.ticks(unit.attack_point).count();
     Some(SwingView {
         target,
@@ -476,7 +471,7 @@ fn swing_at(unit: &UnitView, target: EntityId) -> Option<SwingView> {
 mod tests {
     use super::super::combat_state::tests::minimal_unit;
     use super::*;
-    use dotaoss_proto::{ActionPhaseView, Fixed, NavTarget, SeenBy, SkippedTick, SlotId, Tick};
+    use dotaoss_proto::{Fixed, NavTarget, SeenBy, SkippedTick, SlotId, UnitActionView};
 
     const HERO: EntityId = EntityId::new(1, 0);
     const AHEAD: EntityId = EntityId::new(2, 0);
@@ -499,9 +494,11 @@ mod tests {
 
     fn winding_up(unit: UnitView) -> UnitView {
         UnitView {
-            action_phase: Some(ActionPhaseView {
-                phase: UnitActionPhase::AttackWindup,
-                elapsed: Ticks::new(2),
+            action: Some(UnitActionView {
+                began: Tick::new(100),
+                phase: ActionPhase::AttackWindup,
+                phase_zero: Beat::at(Tick::new(100)),
+                inflictor: None,
             }),
             ..unit
         }
@@ -561,17 +558,21 @@ mod tests {
     #[test]
     fn a_swing_is_counted_down_in_ticks_at_the_speed_of_the_attack() {
         // 0.3 seconds from the start of the attack to the blow, 9 ticks, at any speed.
-        let left = |attack_speed: i32, beats: u32| {
+        let left = |attack_speed: i32, elapsed_clock_beats: u64| {
             let mut unit = winding_up(minimal_unit(HERO));
-            unit.attack_speed = attack_speed;
-            let mut phase = unit.action_phase().unwrap();
-            phase.elapsed = Ticks::new(beats);
-            unit.set_action_phase(Some(phase));
-            swing_at(&unit, AHEAD).unwrap().strike_in.count()
+            unit.attack_speed = Fixed::from_int(attack_speed);
+            let now = Tick::new(100);
+            unit.action = Some(UnitActionView {
+                began: now,
+                phase: ActionPhase::AttackWindup,
+                phase_zero: Beat::new(Beat::at(now).get().saturating_sub(elapsed_clock_beats)),
+                inflictor: None,
+            });
+            swing_at(now, &unit, AHEAD).unwrap().strike_in.count()
         };
         assert_eq!(left(100, 0), 9);
         assert_eq!(left(100, 4_000), 5);
-        assert_eq!(left(200, 8_000), 5);
+        assert_eq!(left(200, 4_000), 5);
         assert_eq!(left(100, 12_000), 1);
     }
 

@@ -669,7 +669,7 @@ fn tempest_double_active_neutral_item_cast_credits_double() {
     assert!(
         double
             .neutral
-            .is_some_and(|n| n.artifact == cup_id && !n.cooldown_left().is_zero()),
+            .is_some_and(|n| n.artifact == Some(cup_id) && !n.cooldown_left().is_zero()),
         "sanity: Tempest Double must hold Kobold Cup on cooldown: {:?}",
         double.neutral
     );

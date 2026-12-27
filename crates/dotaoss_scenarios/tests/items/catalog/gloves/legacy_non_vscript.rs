@@ -16,7 +16,10 @@ fn gloves_shop_cost_full_refund_and_half_sellback() {
     let g0 = s.player(hero).gold();
     s.hero(hero).buy("item_gloves");
     assert_eq!(g0 - s.player(hero).gold(), 450);
-    assert_eq!(s.view(hero).attack_speed, as0 + 20);
+    assert_eq!(
+        s.view(hero).attack_speed,
+        as0 + dotaoss_proto::Fixed::from_int(20)
+    );
 
     // Sell within 10s refunds 100% (450 gold).
     s.advance(2.s());

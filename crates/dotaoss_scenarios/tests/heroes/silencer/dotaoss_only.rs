@@ -11,7 +11,7 @@ fn rows(s: &TestServer, seat: SeatHandle, effect: Ef) -> Vec<(Option<u32>, Optio
         .effects
         .iter()
         .filter(|row| row.id == effect)
-        .map(|row| (row.ticks_total.map(|t| t.count()), row.stacks))
+        .map(|row| (row.time.map(|t| t.total.count()), row.stacks))
         .collect()
 }
 

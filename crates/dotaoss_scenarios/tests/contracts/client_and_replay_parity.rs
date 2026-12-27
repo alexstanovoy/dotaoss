@@ -2,11 +2,11 @@
 //! `TestServer` wire snapshots and replays (zero synthetic `WorldView` / `UnitView` stubs).
 
 use core::convert::Infallible;
-use dotaoss_client::AckPolicy;
-use dotaoss_client::ClientSession;
-use dotaoss_client::Observer;
-use dotaoss_client::SessionError;
-use dotaoss_client::SessionOptions;
+use dotaoss_client_sdk::AckPolicy;
+use dotaoss_client_sdk::ClientSession;
+use dotaoss_client_sdk::Observer;
+use dotaoss_client_sdk::SessionError;
+use dotaoss_client_sdk::SessionOptions;
 use dotaoss_proto::RulePreset;
 use dotaoss_scenarios::Build as _;
 use std::collections::VecDeque;
@@ -17,9 +17,9 @@ use dotaoss_bot_sdk::bot_actions::{
     BotAction, BotActionEffect, BotActionMode, BotActionType, BotActions,
 };
 use dotaoss_bot_sdk::{BotSession, play_seat};
-use dotaoss_client::courier::CourierCommand;
-use dotaoss_client::shop::{PurchaseAvailability, purchase_availability};
-use dotaoss_client::{IssuedOrder, Seated, Transport};
+use dotaoss_client_sdk::courier::CourierCommand;
+use dotaoss_client_sdk::shop::{PurchaseAvailability, purchase_availability};
+use dotaoss_client_sdk::{IssuedOrder, Seated, Transport};
 use dotaoss_core::admission::{UnknownReason, Verdict};
 use dotaoss_core::projection::{SideProjector, project_view_for_team};
 use dotaoss_core::{BAG_SLOTS, DOTA_ID, map_of};
@@ -279,11 +279,10 @@ fn channel_allows_casting_during_pugna_life_drain() {
     ])
     .build();
     s.hero(pugna).cast_on(Ab::LIFE_DRAIN, victim).until_cast();
-    assert!(
-        s.view(pugna)
-            .channel()
-            .is_some_and(|ch| ch.ability == Ab::LIFE_DRAIN)
-    );
+    assert!(s.view(pugna).action.is_some_and(|ch| {
+        ch.phase == dotaoss_proto::ActionPhase::Channel
+            && ch.inflictor == Some(dotaoss_proto::Inflictor::Ability(Ab::LIFE_DRAIN))
+    }));
 
     let cast_ward = Order::Cast {
         slot: s.view(pugna).ability_slot(Ab::NETHER_WARD),
@@ -296,9 +295,10 @@ fn channel_allows_casting_during_pugna_life_drain() {
     s.hero(pugna).order(cast_ward);
     s.advance(100.ms());
     assert!(
-        s.view(pugna)
-            .channel()
-            .is_some_and(|ch| ch.ability == Ab::LIFE_DRAIN),
+        s.view(pugna).action.is_some_and(|ch| {
+            ch.phase == dotaoss_proto::ActionPhase::Channel
+                && ch.inflictor == Some(dotaoss_proto::Inflictor::Ability(Ab::LIFE_DRAIN))
+        }),
         "casting Nether Ward during Pugna Life Drain preserves the channel"
     );
 }
@@ -315,11 +315,10 @@ fn channel_preserves_freezing_field_on_ignores_channel_phase_boots_and_stops_on_
     ])
     .build();
     s.hero(cm).cast(Ab::FREEZING_FIELD).until_cast();
-    assert!(
-        s.view(cm)
-            .channel()
-            .is_some_and(|ch| ch.ability == Ab::FREEZING_FIELD)
-    );
+    assert!(s.view(cm).action.is_some_and(|ch| {
+        ch.phase == dotaoss_proto::ActionPhase::Channel
+            && ch.inflictor == Some(dotaoss_proto::Inflictor::Ability(Ab::FREEZING_FIELD))
+    }));
 
     let use_boots = Order::Use {
         slot: s.view(cm).item_slot(boots),
@@ -332,9 +331,10 @@ fn channel_preserves_freezing_field_on_ignores_channel_phase_boots_and_stops_on_
     s.hero(cm).order(use_boots);
     s.advance(100.ms());
     assert!(
-        s.view(cm)
-            .channel()
-            .is_some_and(|ch| ch.ability == Ab::FREEZING_FIELD),
+        s.view(cm).action.is_some_and(|ch| {
+            ch.phase == dotaoss_proto::ActionPhase::Channel
+                && ch.inflictor == Some(dotaoss_proto::Inflictor::Ability(Ab::FREEZING_FIELD))
+        }),
         "Phase Boots ignore the channel"
     );
 
@@ -522,11 +522,10 @@ fn bot_actions_tracks_queued_ability_without_false_completion() {
         slot: near,
         target: Target::None,
     });
-    assert!(
-        s.view(sf)
-            .cast()
-            .is_some_and(|c| c.ability == Some(Ab::RAZE_NEAR))
-    );
+    assert!(s.view(sf).action.is_some_and(|c| {
+        c.phase == dotaoss_proto::ActionPhase::CastPoint
+            && c.inflictor == Some(dotaoss_proto::Inflictor::Ability(Ab::RAZE_NEAR))
+    }));
 
     let mut actions = BotActions::default();
     actions.bind(Some(sf_id));
@@ -547,11 +546,10 @@ fn bot_actions_tracks_queued_ability_without_false_completion() {
     assert_eq!(actions.current_type(), BotActionType::UseAbility);
 
     s.advance(50.ms());
-    assert!(
-        s.view(sf)
-            .cast()
-            .is_some_and(|c| c.ability == Some(Ab::RAZE_NEAR))
-    );
+    assert!(s.view(sf).action.is_some_and(|c| {
+        c.phase == dotaoss_proto::ActionPhase::CastPoint
+            && c.inflictor == Some(dotaoss_proto::Inflictor::Ability(Ab::RAZE_NEAR))
+    }));
     let bot = BotSession::new(s.session(sf).clone());
     let _ = actions.update(&bot);
     assert_eq!(actions.current_type(), BotActionType::UseAbility);
@@ -651,7 +649,17 @@ fn fogged_watcher_does_not_leak_lamp_modifiers_in_live_stateless_and_replay_team
                 .iter()
                 .find(|u| u.kind == Uk::Watcher && u.pos == pos)
                 .unwrap_or_else(|| panic!("{label}: watcher at {pos:?}"));
-            assert_eq!((w.lit_for, w.objective_ready), (None, None), "{label}");
+            assert_eq!(
+                (w.lit_for, w.objective_ready),
+                (
+                    None,
+                    Some(dotaoss_proto::ObjectiveReadiness {
+                        radiant: true,
+                        dire: true
+                    })
+                ),
+                "{label}"
+            );
             assert!(
                 !w.effects
                     .iter()
@@ -689,10 +697,10 @@ fn team_replay_preserves_fogged_killer_bounty_and_roshan_courier_kill() {
     let mark = s.checkpoint();
     s.hero(zeus).cast(Ab::THUNDERGODS_WRATH).until_death_of(axe);
     let (live, replay) = find_live_and_replay(&mut s, axe, mark, Team::Dire, |ev| match ev {
-        EventKind::Died { killer, bounty, .. } => Some((killer.is_some(), *bounty)),
+        EventKind::Died { killer, .. } => Some(killer.is_some()),
         _ => None,
     });
-    assert!(live.is_some_and(|(k, b)| k && b.is_some_and(|g| g > 0)));
+    assert_eq!(live, Some(true));
     assert_eq!(replay, live);
 
     let (mut sr, [lich, dire]) = TestServer::builder()
@@ -1047,7 +1055,7 @@ fn replay_planted_trees_preserve_live_sighting_order() {
         });
     }
     let live = s.view_of(axe).planted_trees.clone();
-    assert!(live[0].x > live[1].x);
+    assert!(live[0].pos.x > live[1].pos.x);
     s.assert_replay_view_matches_at_current(Team::Radiant, |v| v.planted_trees.clone());
 }
 
@@ -1076,7 +1084,7 @@ fn replay_disguised_illusion_matches_live_attack_action_phase() {
         |s| {
             s.view_of(axe)
                 .units()
-                .any(|u| u.team == Team::Dire && u.kind == Uk::Hero && u.action_phase().is_some())
+                .any(|u| u.team == Team::Dire && u.kind == Uk::Hero && u.action.is_some())
         },
         |s| s.events_for(axe).since(mark).damaged(axe).by_attack().any(),
     );
@@ -1151,7 +1159,9 @@ fn live_and_replay_team_views_agree_on_ground_zones_lit_by_essence_distiller_bot
         s.ground_zone_count(lina, Ab::ACID_SPRAY) > 0
     });
     s.assert_replay_view_matches_at_current(Team::Radiant, |v| {
-        v.ground_zones.iter().any(|z| z.ability == Ab::ACID_SPRAY)
+        v.ground_zones
+            .iter()
+            .any(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(Ab::ACID_SPRAY))
     });
 }
 
@@ -1191,11 +1201,11 @@ fn item_proc_does_not_leak_real_hero_among_illusions_and_matches_replay() {
         .face_toward(axe)
         .cast_on(Ab::HEX, axe)
         .until_cast();
-    let _ = s.wait_event(axe, mark, "Phylactery ItemProc", |ev| {
-        matches!(ev, EventKind::ItemProc { .. })
+    let _ = s.wait_event(axe, mark, "Phylactery Proc", |ev| {
+        matches!(ev, EventKind::Proc { .. })
     });
     let (live_c, replay_c) = find_live_and_replay(&mut s, axe, mark, Team::Dire, |ev| match ev {
-        EventKind::ItemProc { carrier, .. } => Some(*carrier),
+        EventKind::Proc { carrier, .. } => Some(*carrier),
         _ => None,
     });
     assert_eq!((live_c, replay_c), (Some(None), Some(None)));
@@ -1357,14 +1367,15 @@ fn played_messages(mut player: dotaoss_replay::reader::ReplayPlayer) -> Vec<Serv
 
 /// The world a viewer who took `messages` in holds at their end.
 fn world_after(messages: &[ServerMsg]) -> WorldView {
-    let mut seat = dotaoss_client::Seat::watching(dotaoss_client::SessionOptions::default());
+    let mut seat =
+        dotaoss_client_sdk::Seat::watching(dotaoss_client_sdk::SessionOptions::default());
     for message in messages {
         if let Err(error) = seat.ingest(message.clone(), &mut ()) {
             panic!("the viewer refuses {message:?}: {error:?}");
         }
     }
     seat.session()
-        .and_then(dotaoss_client::ClientSession::current)
+        .and_then(dotaoss_client_sdk::ClientSession::current)
         .expect("a world")
         .clone()
 }
@@ -1433,7 +1444,7 @@ fn sf_solomid() -> (TestServer, [SeatHandle; 2]) {
 }
 
 fn sf_session(
-    statics: &std::sync::Arc<dotaoss_client::MatchStatic>,
+    statics: &std::sync::Arc<dotaoss_client_sdk::MatchStatic>,
     ack: Option<AckPolicy>,
 ) -> ClientSession {
     let mut opts = SessionOptions::default();
@@ -1493,7 +1504,7 @@ fn standing_order(s: &TestServer, seat: SeatHandle) -> Option<Order> {
 
 #[test]
 fn client_session_ledger_standing_orders_and_tp_events() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_core::rules;
     use dotaoss_proto::AbilityId as Ab;
     use dotaoss_proto::EntityId;
@@ -1578,8 +1589,8 @@ fn client_session_ledger_standing_orders_and_tp_events() {
 fn client_session_attack_launch_bursts_do_not_evict_recent_events() {
     use dotaoss_bot_sdk::AttackLaunchObservation;
     use dotaoss_bot_sdk::BotSession;
-    use dotaoss_client::AckPolicy;
-    use dotaoss_client::MAX_RECENT_EVENTS;
+    use dotaoss_client_sdk::AckPolicy;
+    use dotaoss_client_sdk::MAX_RECENT_EVENTS;
     use dotaoss_proto::AbilityId as Ab;
     use dotaoss_proto::EventKind;
     use dotaoss_proto::SkippedTick;
@@ -1599,6 +1610,7 @@ fn client_session_attack_launch_bursts_do_not_evict_recent_events() {
             caster: attacker,
             ability: Ab::RAZE_NEAR,
             point: None,
+            aim_end: None,
             target: None,
             facing: None,
             level: None,
@@ -1643,9 +1655,9 @@ fn client_session_attack_launch_bursts_do_not_evict_recent_events() {
 
 #[test]
 fn client_session_hostile_snapshot_validation_rejects_tampering() {
-    use dotaoss_client::AckPolicy;
-    use dotaoss_client::IngestError;
-    use dotaoss_client::SessionError;
+    use dotaoss_client_sdk::AckPolicy;
+    use dotaoss_client_sdk::IngestError;
+    use dotaoss_client_sdk::SessionError;
     use dotaoss_core::rules;
     use dotaoss_proto::AggroView;
     use dotaoss_proto::Angle;
@@ -1705,13 +1717,13 @@ fn client_session_hostile_snapshot_validation_rejects_tampering() {
 
     let (mut cs, mut v) = (make_session(), later(&base_view, 1));
     let eff = EffectView {
+        key: 0,
         effective_controls: 0,
         id: Ef(0),
-        ticks_left: None,
+        time: None,
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: None,
     };
     v.units
         .iter_mut()
@@ -1738,7 +1750,6 @@ fn client_session_hostile_snapshot_validation_rejects_tampering() {
                 team,
                 item: ItemId::HEALING_SALVE,
                 left: 1,
-                max: 1,
                 restock_left: dotaoss_proto::Ticks::ZERO,
             };
             v.stock = vec![shelf(Team::Dire), shelf(Team::Radiant)];
@@ -1795,8 +1806,8 @@ fn client_session_hostile_snapshot_validation_rejects_tampering() {
 
 #[test]
 fn client_session_lair_snapshot_validation() {
-    use dotaoss_client::IngestError;
-    use dotaoss_client::SessionError;
+    use dotaoss_client_sdk::IngestError;
+    use dotaoss_client_sdk::SessionError;
     use dotaoss_proto::HeroId;
     use dotaoss_proto::ObjectiveKind;
     use dotaoss_proto::ObjectiveSet;
@@ -1820,8 +1831,12 @@ fn client_session_lair_snapshot_validation() {
         (|v| v.lairs[0].lair = 255, SessionError::LairOutOfRange(255)),
         (
             |v| {
-                v.lairs[0].fell_at =
-                    Some(v.game_tick().saturating_add(dotaoss_proto::Ticks::new(1)))
+                v.lairs[0].fell_at = Some(
+                    v.game_tick(dotaoss_proto::Ticks::new(
+                        dotaoss_core::rules::DOTA_PREGAME_TICKS,
+                    ))
+                    .saturating_add(dotaoss_proto::Ticks::new(1)),
+                )
             },
             SessionError::LairTimeOutOfRange(0),
         ),
@@ -1853,9 +1868,9 @@ fn client_session_lair_snapshot_validation() {
 
 #[test]
 fn client_inbox_does_not_fold_events_across_spectator_viewer_switch() {
-    use dotaoss_client::ClientSession;
-    use dotaoss_client::Inbox;
-    use dotaoss_client::SessionOptions;
+    use dotaoss_client_sdk::ClientSession;
+    use dotaoss_client_sdk::Inbox;
+    use dotaoss_client_sdk::SessionOptions;
     use dotaoss_proto::EventKind;
     use dotaoss_proto::HeroId;
     use dotaoss_proto::ServerMsg;
@@ -1962,7 +1977,7 @@ fn client_session_chat_and_passive_slot_admission() {
         });
         assert!(matches!(
             session.ingest(msg, &mut ()),
-            Ok(dotaoss_client::Ingested::Passed(_))
+            Ok(dotaoss_client_sdk::Ingested::Passed(_))
         ));
         let player = session.current().unwrap().player(slot).unwrap();
         assert_eq!(!player.respawn_left.is_zero(), expect_dead);
@@ -2011,7 +2026,7 @@ fn client_session_chat_and_passive_slot_admission() {
 
 #[test]
 fn replay_recorded_orders_preserve_hud_slots_for_hidden_slot_heroes() {
-    use dotaoss_client::MatchStatic;
+    use dotaoss_client_sdk::MatchStatic;
 
     for (hero, ability) in [
         (HeroId::RATTLETRAP, Ab::HOOKSHOT),
@@ -2162,7 +2177,7 @@ fn replay_recorded_orders_preserve_hud_slots_for_hidden_slot_heroes() {
 
 #[test]
 fn replay_recorded_orders_follow_moving_ability_bar_across_order_delay() {
-    use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+    use dotaoss_client_sdk::{ClientSession, MatchStatic, SessionOptions};
     use dotaoss_core::admission::Verdict;
 
     let (mut s, [centaur, _]) = TestServer::builder()

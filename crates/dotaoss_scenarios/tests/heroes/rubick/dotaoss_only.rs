@@ -7,8 +7,7 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_offset};
 
 fn shown_bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
-    let bar = s.view(seat).as_view().abilities.iter();
-    bar.filter(|a| a.visible()).map(|a| a.id).collect()
+    s.view(seat).visible_abilities().map(|a| a.id).collect()
 }
 
 /// Rubick beside a Lina whose Light Strike Array he has just stolen.
@@ -65,7 +64,7 @@ fn a_stolen_spell_counts_down_on_rubick() {
     let theft = s
         .view(rubick)
         .effect_from(Inflictor::Ability(Ab::SPELL_STEAL));
-    assert!(theft.is_some_and(|e| e.ticks_left.is_some()));
+    assert!(theft.is_some_and(|e| e.time.is_some()));
 }
 
 /// Curiosity grants +1 attack damage per stack (and +2 AoE, +0.3% modifier duration amp).

@@ -3,7 +3,7 @@
 //! 7029).
 
 use dotaoss_core::neutral_enchantment_level;
-use dotaoss_proto::{Fixed, HeroId, Order, Team};
+use dotaoss_proto::{HeroId, Order, Team};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer, item};
 
@@ -55,9 +55,7 @@ fn enhancement_titanic_tier_levels_minus_9pct_attack_speed_and_unpurchasable() {
         .passive()
         .build();
         let v = s.view(h);
-        Fixed {
-            raw: v.attack_speed * Fixed::ONE.raw + i32::from(v.attack_speed_fraction),
-        }
+        v.attack_speed
     };
     let normal = read_as("item_enhancement_mystical");
     let titanic = read_as("item_enhancement_titanic");

@@ -1,6 +1,6 @@
 use crate::support;
 use dotaoss_bot_sdk::{BotSession, DamageSource};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{Limits, ScriptKind};
 use dotaoss_proto::{Cheat, EntityId, HeroId, Order, SlotId, Target, Team, Vec2};
 use dotaoss_world::local::LocalMatch;

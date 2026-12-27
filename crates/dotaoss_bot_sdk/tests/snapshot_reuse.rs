@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use dotaoss_bot_sdk::{BotSession, memory::Snapshot, test_support::open_sessions};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{
     AbilitySlot, AttackTarget, Audience, Body, Cheat, CheatGold, HeroId, ItemId, ItemSlot, Line,

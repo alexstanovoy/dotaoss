@@ -6,15 +6,12 @@ use dotaoss_scenarios::helpers::prelude::*;
 
 /// The item as it is told, less its price at the shop, which falls once the refund window is over.
 fn told(s: &TestServer, hero: SeatHandle) -> ItemView {
-    ItemView {
-        sell_price: None,
-        ..*s.view(hero).item("item_radiance")
-    }
+    let mut item = *s.view(hero).item("item_radiance");
+    item.set_sell_price(None);
+    item
 }
 
 #[test]
-#[ignore = "pv3 RED: nothing tells whether Radiance burns, so its icon never changes: live toggle \
-            state false, then true, Rust the same item twice"]
 fn radiance_tells_whether_it_is_switched_on() {
     let (mut s, [sven, foe]) = duel(
         Seat::rad(Hero::SVEN).item("item_radiance"),

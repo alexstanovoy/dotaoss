@@ -3,7 +3,7 @@
 #![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_gym::{Game, MatchSpec, Player, Seated};
 use dotaoss_lua::{BotSeat, Limits, LuaTeam, ScriptKind, TeamTurn};
 use dotaoss_proto::{

@@ -43,18 +43,30 @@ fn red_ledger_unpurchasable_tier1_craft_kill_assist_gold_renewal_and_curio() {
 
     let kill_bonus = |s: &mut TestServer, actor: SeatHandle, victim: SeatHandle| -> i32 {
         let g0 = s.player(actor).gold();
+        let actor_slot = s.player(actor).slot;
         let vid = s.seen_hero(actor, victim).id;
         let ev = s.measure(actor, |s| {
             s.hero(actor).hit(victim, 10_000, DamageKind::Pure);
             s.wait_for_death(victim, 1.s());
         });
-        let bounty = ev
+        let bounty: i32 = ev
             .all()
-            .find_map(|e| match e.kind {
-                EventKind::Died { unit, bounty, .. } if unit == vid => bounty,
+            .filter_map(|e| match e.kind {
+                EventKind::Paid {
+                    to,
+                    payment:
+                        dotaoss_proto::Payment::Gold {
+                            amount,
+                            why:
+                                dotaoss_proto::GoldWhy::KillBounty | dotaoss_proto::GoldWhy::Assist,
+                            ..
+                        },
+                    from: Some(u),
+                    ..
+                } if to == actor_slot && u == vid => Some(amount),
                 _ => None,
             })
-            .unwrap_or(0);
+            .sum();
         // Net bonus above standard kill bounty (allow 1g passive gold tick during instant kill).
         s.player(actor).gold() - g0 - bounty
     };

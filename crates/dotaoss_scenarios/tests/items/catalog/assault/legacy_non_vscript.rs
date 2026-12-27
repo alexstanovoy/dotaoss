@@ -109,7 +109,7 @@ fn assault_cuirass_aura_buffs_allied_tower_and_debuffs_enemy_tower() {
     s.advance(100.ms());
     let at_now = s.view_of(lion).unit(at_id).unwrap();
     assert_eq!(at_now.armor - at_arm0, Fixed::from_int(5));
-    assert_eq!(at_now.attack_speed - at_as0, 30);
+    assert_eq!(at_now.attack_speed - at_as0, Fixed::from_int(30));
 
     s.hero(lion).at(offset(et_pos, -200, 0));
     s.advance(100.ms());

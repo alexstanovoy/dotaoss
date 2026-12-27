@@ -10,7 +10,7 @@
 //! `SeatEpisode::truth`, which only a `SeatEpisode<_, Privileged>` has. Swap `Privileged` for
 //! `Player` and the signal no longer compiles, while the policy still does.
 
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_client_sdk::{ClientSession, IssuedOrder};
 use dotaoss_core::{DOTA_ID, map_of, rules_for};
 use dotaoss_gym::{
     Episode, EpisodeConfig, GameId, MAX_SEATS, MatchSpec, Privileged, SeatEpisode, SeatOrders,

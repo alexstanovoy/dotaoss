@@ -43,7 +43,7 @@ fn quelling_blade_shop_cost_refund_sellback_and_chop_tree_cd_silence_root_mute()
     s.advance(3.5.s()); // let fountain mana-regen linger expire
     let tree = arena_east(200);
     s.plant_tree(hero, tree);
-    assert!(s.view_of(hero).planted_trees.contains(&tree));
+    assert!(s.view_of(hero).planted_trees.iter().any(|t| t.pos == tree));
     s.set_mana(hero, 100);
     s.hero(hero)
         .control(hero, ControlKind::Silence, 2.s())
@@ -53,7 +53,7 @@ fn quelling_blade_shop_cost_refund_sellback_and_chop_tree_cd_silence_root_mute()
     s.hero(hero)
         .use_item_on("item_quelling_blade", tree)
         .until_cast();
-    assert!(!s.view_of(hero).planted_trees.contains(&tree));
+    assert!(!s.view_of(hero).planted_trees.iter().any(|t| t.pos == tree));
     assert_eq!(s.view(hero).mana, mana_before);
     Interval::data("Quelling Chop Tree CD = 4.0s", 3800.ms()..=4050.ms())
         .assert_contains(s.view(hero).item_cooldown("item_quelling_blade"), "qb_cd");
@@ -66,5 +66,5 @@ fn quelling_blade_shop_cost_refund_sellback_and_chop_tree_cd_silence_root_mute()
     s.hero(hero)
         .try_use_item_on("item_quelling_blade", tree)
         .expect_any_rejected();
-    assert!(s.view_of(hero).planted_trees.contains(&tree));
+    assert!(s.view_of(hero).planted_trees.iter().any(|t| t.pos == tree));
 }

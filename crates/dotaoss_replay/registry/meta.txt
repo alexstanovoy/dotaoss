@@ -1,5 +1,5 @@
-# The layout of the match metadata file, one line a position postcard encodes. Append only: a released
-# position never changes or moves. A frozen first line is the header.
+# The layout of the match metadata file (schema 2), one line a position postcard encodes.
+# Append only: a released position never changes or moves. A frozen first line is the header.
 field MetaHeader 0 magic: [u8; 8]
 field MetaHeader 1 schema: u16
 field MetaHeader 2 wire_fingerprint: u64
@@ -36,6 +36,9 @@ variant MetaRecord 6 Structure {}
 field MetaRecord::Structure 0 tick: u32
 field MetaRecord::Structure 1 kind: u8
 field MetaRecord::Structure 2 team: u8
+field MetaRecord::Structure 3 lane: Option<u8>
+field MetaRecord::Structure 4 tier: Option<u8>
+field MetaRecord::Structure 5 ranged: Option<bool>
 variant MetaRecord 7 Inventory {}
 field MetaRecord::Inventory 0 tick: u32
 field MetaRecord::Inventory 1 slot: u8
@@ -50,27 +53,16 @@ field MetaRecord::RulesIdentity 0 identity: u64
 variant MetaRecord 10 Leave {}
 field MetaRecord::Leave 0 tick: u32
 field MetaRecord::Leave 1 slot: u8
-variant MetaRecord 11 SeatName {}
-field MetaRecord::SeatName 0 slot: u8
-field MetaRecord::SeatName 1 name: String
-field MetaRecord::SeatName 2 bot: bool
-variant MetaRecord 12 StructureLocation {}
-field MetaRecord::StructureLocation 0 index: u32
-field MetaRecord::StructureLocation 1 lane: Option<u8>
-field MetaRecord::StructureLocation 2 tier: Option<u8>
-field MetaRecord::StructureLocation 3 ranged: Option<bool>
-variant MetaRecord 13 Profiles {}
+variant MetaRecord 11 Profiles {}
 field MetaRecord::Profiles 0 matchmaker: Option<String>
 field MetaRecord::Profiles 1 seats: Vec<(u8, Option<u64>)>
-# Public seat identity is the same fact as on the game wire.
-variant MetaRecord 14 SeatIdentity(SeatIdentity)
+variant MetaRecord 12 SeatIdentity(SeatIdentity)
 field SeatIdentity 0 slot: SlotId
 field SeatIdentity 1 name: String
 field SeatIdentity 2 bot: bool
 field SeatIdentity 3 version: Option<String>
 newtype SlotId u8
-# Match rules layered on top of the map geometry.
-variant MetaRecord 15 MatchRules(MatchRulesMeta)
+variant MetaRecord 13 MatchRules(MatchRulesMeta)
 field MatchRulesMeta 0 preset: u8
 field MatchRulesMeta 1 wave_lanes: u16
 field MatchRulesMeta 2 objectives: u16
@@ -89,14 +81,13 @@ field MatchRulesMeta 14 fixed_respawn_ticks: Option<u32>
 field MatchRulesMeta 15 respawn_where_fell: bool
 field MatchRulesMeta 16 use_hero_starts: bool
 field MatchRulesMeta 17 needs_cheats: bool
-# Recording provenance: native server recording vs converted external replay.
-variant MetaRecord 16 Origin(Origin)
+variant MetaRecord 14 Origin(Origin)
 variant Origin 0 LiveServer
 variant Origin 1 DotaDem
-variant MetaRecord 17 DotaHighlight {}
+variant MetaRecord 15 DotaHighlight {}
 field MetaRecord::DotaHighlight 0 tick: u32
 field MetaRecord::DotaHighlight 1 demo_tick: u32
-variant MetaRecord 18 DotaShowcase(DotaShowcase)
+variant MetaRecord 16 DotaShowcase(DotaShowcase)
 field DotaShowcase 0 start_demo_tick: u32
 field DotaShowcase 1 end_demo_tick: u32
 field DotaShowcase 2 scenes: [Option<DotaShowcaseScene>; 2]
@@ -107,25 +98,31 @@ field DotaShowcasePlayer 2 hero_badge_xp: Option<u32>
 field DotaShowcasePlayer 3 accolades: [Option<(i32, u64)>; 3]
 field DotaShowcaseScene 0 item_def: u32
 field DotaShowcaseScene 1 duration_ticks: u32
-variant MetaRecord 19 DotaShowcaseWearable {}
+variant MetaRecord 17 DotaShowcaseWearable {}
 field MetaRecord::DotaShowcaseWearable 0 slot: u8
 field MetaRecord::DotaShowcaseWearable 1 equip_slot: u32
 field MetaRecord::DotaShowcaseWearable 2 item_def: u32
 field MetaRecord::DotaShowcaseWearable 3 style: Option<u32>
-variant MetaRecord 20 Keyframe {}
+variant MetaRecord 18 Keyframe {}
 field MetaRecord::Keyframe 0 tick: u32
 field MetaRecord::Keyframe 1 offset: u64
-variant MetaRecord 21 DotaTeamName {}
+variant MetaRecord 19 DotaTeamName {}
 field MetaRecord::DotaTeamName 0 team: u8
 field MetaRecord::DotaTeamName 1 name: String
-variant MetaRecord 22 DotaGameMode {}
-field MetaRecord::DotaGameMode 0 mode: u32
-variant MetaRecord 23 DotaBan {}
-field MetaRecord::DotaBan 0 team: Option<u8>
-field MetaRecord::DotaBan 1 hero: u16
-variant MetaRecord 24 DotaPick {}
-field MetaRecord::DotaPick 0 team: u8
-field MetaRecord::DotaPick 1 hero: u16
-variant MetaRecord 25 DotaAbilityPick {}
-field MetaRecord::DotaAbilityPick 0 slot: u8
-field MetaRecord::DotaAbilityPick 1 ability: u16
+variant MetaRecord 20 DraftOpened {}
+field MetaRecord::DraftOpened 0 mode: u32
+field MetaRecord::DraftOpened 1 first_pick: Option<u8>
+variant MetaRecord 21 DraftStep {}
+field MetaRecord::DraftStep 0 at_ms: u32
+field MetaRecord::DraftStep 1 kind: DraftStepKind
+field MetaRecord::DraftStep 2 team: Option<u8>
+field MetaRecord::DraftStep 3 slot: Option<u8>
+field MetaRecord::DraftStep 4 hero: Option<u16>
+field MetaRecord::DraftStep 5 ability: Option<u16>
+variant DraftStepKind 0 Ban
+variant DraftStepKind 1 Pick
+variant DraftStepKind 2 AbilityPick
+variant DraftStepKind 3 Captain
+variant MetaRecord 22 DraftPhase {}
+field MetaRecord::DraftPhase 0 at_ms: u32
+field MetaRecord::DraftPhase 1 phase: u8

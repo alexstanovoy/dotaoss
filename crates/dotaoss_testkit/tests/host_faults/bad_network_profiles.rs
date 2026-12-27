@@ -12,7 +12,7 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
-use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{ClientSession, MatchStatic, SessionOptions};
 use dotaoss_core::BUILD_ID;
 use dotaoss_proto::{
     ClientMsg, Codec, DraftAction, HeroId, MAX_CLIENT_PAYLOAD_LEN, MatchAction, PREAMBLE_LEN,

@@ -90,9 +90,9 @@ pub fn side_events_into(
     }
 }
 
-/// Clears physical handles on `EventKind::Died` and `EventKind::ItemProc` for any body in an
-/// opposing hero's standing disguise group (both the real hero and its disguising illusions),
-/// so neither kills nor item procs distinguish real vs illusion.
+/// Clears physical handles on `EventKind::Died`, `EventKind::Paid`, and `EventKind::Proc`
+/// for any body in an opposing hero's standing disguise group (both the real hero and its
+/// disguising illusions), so neither kills, payouts, nor procs distinguish real vs illusion.
 fn mask_disguised_events(events: &mut Vec<EventKind>, handles: &Handles, team: Team) {
     events.retain_mut(|event| match event {
         EventKind::BossFell { killer, .. } => {
@@ -115,7 +115,13 @@ fn mask_disguised_events(events: &mut Vec<EventKind>, handles: &Handles, team: T
             }
             true
         }
-        EventKind::ItemProc {
+        EventKind::Paid { from, .. } => {
+            if from.is_some_and(|id| handles.is_disguise_body(team, id)) {
+                *from = None;
+            }
+            true
+        }
+        EventKind::Proc {
             carrier, target, ..
         } => {
             let show_carrier = carrier.is_some_and(|id| !handles.is_disguise_body(team, id));
@@ -180,12 +186,7 @@ pub fn visible_events(events: &[Event], viewing: Option<Team>) -> Vec<EventKind>
 fn visible_events_raw_into(events: &[Event], viewing: Option<Team>, out: &mut Vec<EventKind>) {
     out.clear();
     for event in events {
-        let visible = viewing.is_none_or(|mine| {
-            event.visible_to().tells(mine)
-                || matches!(event,
-                    Event::Fact { kind: EventKind::Died { awards: Some(awards), .. }, .. }
-                        if awards.iter().any(|award| award.team == mine))
-        });
+        let visible = viewing.is_none_or(|mine| event.visible_to().tells(mine));
         if !visible {
             continue;
         }
@@ -201,22 +202,20 @@ fn visible_events_raw_into(events: &[Event], viewing: Option<Team>, out: &mut Ve
 
 const fn event_priority(event: &EventKind) -> u8 {
     match event {
-        EventKind::RetiredItemState { .. }
-        | EventKind::StructureDestroyed { .. }
+        EventKind::StructureDestroyed { .. }
         | EventKind::BossFell { .. }
         | EventKind::MegaCreeps { .. }
         | EventKind::BoughtBack { .. }
         | EventKind::Died { .. } => 0,
-        EventKind::ItemBought { .. }
+        EventKind::Paid { .. }
+        | EventKind::ItemBought { .. }
         | EventKind::LevelUp { .. }
         | EventKind::Captured { .. }
         | EventKind::ShrineActivated { .. }
         | EventKind::Teleported { .. }
-        | EventKind::RuneSpawned { .. }
         | EventKind::RuneActivated { .. }
         | EventKind::RuneBottled { .. }
         | EventKind::RuneDenied { .. }
-        | EventKind::LotusGrown { .. }
         | EventKind::LotusPlucked { .. }
         | EventKind::BossRoared { .. } => 1,
         EventKind::AbilityCast { .. }
@@ -228,7 +227,7 @@ const fn event_priority(event: &EventKind) -> u8 {
         | EventKind::TreeFelled { .. }
         | EventKind::TreeGrew { .. }
         | EventKind::PositionDiscontinuity { .. }
-        | EventKind::ItemProc { .. }
+        | EventKind::Proc { .. }
         | EventKind::GateWarped { .. } => 2,
         EventKind::Damaged { .. }
         | EventKind::Healed { .. }
@@ -237,8 +236,7 @@ const fn event_priority(event: &EventKind) -> u8 {
         EventKind::ProjectileLaunched { .. }
         | EventKind::ProjectileEnded { .. }
         | EventKind::UnitSpawned { .. }
-        | EventKind::UnitRespawned { .. }
-        | EventKind::UnitDeathPose { .. } => 4,
+        | EventKind::UnitRespawned { .. } => 4,
     }
 }
 
@@ -312,8 +310,7 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
         EventKind::ProjectileLaunched { .. }
         | EventKind::ProjectileEnded { .. }
         | EventKind::UnitSpawned { .. }
-        | EventKind::UnitRespawned { .. }
-        | EventKind::UnitDeathPose { .. } => {
+        | EventKind::UnitRespawned { .. } => {
             return dotaoss_core::visibility::project_scene_event(kind, mine);
         }
         EventKind::AbilityCast { .. } => {
@@ -366,13 +363,13 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
                 );
             }
         }
-        EventKind::ItemProc {
-            item: _,
+        EventKind::Proc {
+            inflictor: _,
             carrier,
             target,
         } => {
             let (show_carrier, show_target) = match event {
-                Event::ItemProc {
+                Event::Proc {
                     carrier_told_to,
                     target_told_to,
                     ..
@@ -426,13 +423,15 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
             unit: _,
             killer,
             denied: _,
-            gold: _,
-            bounty,
             assists,
-            awards,
             credited_hero,
-            bounty_gross,
+            pose,
+            audience,
         } => {
+            let seen_pose = audience.take();
+            if !seen_pose.as_deref().is_some_and(|seen| seen.event.by(mine)) {
+                *pose = None;
+            }
             if hide_dealer {
                 *killer = None;
                 *assists = 0;
@@ -440,15 +439,18 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
                     *credited_hero = None;
                 }
             }
-            if event.gold_hidden_from() == Some(mine) {
-                *bounty = None;
-                *bounty_gross = None;
+        }
+        EventKind::Paid {
+            to: _,
+            team,
+            payment: _,
+            from,
+        } => {
+            if *team != mine {
+                return false;
             }
-            if let Some(disclosed) = awards {
-                disclosed.retain(|award| award.team == mine);
-                if disclosed.is_empty() {
-                    *awards = None;
-                }
+            if hide_dealer {
+                *from = None;
             }
         }
         other => redact_actor_event(other, mine, hide_dealer),
@@ -519,7 +521,6 @@ fn assert_passthrough_world_event(kind: &EventKind) {
         }
         | EventKind::Teleported { slot: _, landed: _ }
         | EventKind::TreeGrew { at: _ }
-        | EventKind::RuneSpawned { kind: _, at: _ }
         | EventKind::RuneActivated {
             unit: _,
             kind: _,
@@ -533,7 +534,6 @@ fn assert_passthrough_world_event(kind: &EventKind) {
             at: _,
             team: _,
         }
-        | EventKind::LotusGrown { pool: _, tier: _ }
         | EventKind::ItemDestroyed {
             item: _,
             by: _,
@@ -560,28 +560,22 @@ fn assert_passthrough_meta_event(kind: &EventKind) {
             team: _,
         }
         | EventKind::MegaCreeps { team: _ }
-        | EventKind::BoughtBack { slot: _ }
-        | EventKind::RetiredItemState {
-            unit: _,
-            slot: _,
-            item: _,
-            active: _,
-        } => {}
+        | EventKind::BoughtBack { slot: _ } => {}
         EventKind::AbilityCast { .. }
         | EventKind::ProjectileLaunched { .. }
         | EventKind::ProjectileEnded { .. }
         | EventKind::UnitSpawned { .. }
         | EventKind::UnitRespawned { .. }
-        | EventKind::UnitDeathPose { .. }
         | EventKind::Damaged { .. }
         | EventKind::Healed { .. }
         | EventKind::Missed { .. }
         | EventKind::Died { .. }
+        | EventKind::Paid { .. }
         | EventKind::Landed { .. }
         | EventKind::TreeFelled { .. }
         | EventKind::ItemUsed { .. }
         | EventKind::PositionDiscontinuity { .. }
-        | EventKind::ItemProc { .. }
+        | EventKind::Proc { .. }
         | EventKind::AttackLaunched { .. }
         | EventKind::Captured { .. }
         | EventKind::ShrineActivated { .. }
@@ -592,11 +586,9 @@ fn assert_passthrough_meta_event(kind: &EventKind) {
         | EventKind::StructureDestroyed { .. }
         | EventKind::Teleported { .. }
         | EventKind::TreeGrew { .. }
-        | EventKind::RuneSpawned { .. }
         | EventKind::RuneActivated { .. }
         | EventKind::RuneBottled { .. }
         | EventKind::RuneDenied { .. }
-        | EventKind::LotusGrown { .. }
         | EventKind::BossFell { .. }
         | EventKind::ItemDestroyed { .. }
         | EventKind::ItemTaken { .. }

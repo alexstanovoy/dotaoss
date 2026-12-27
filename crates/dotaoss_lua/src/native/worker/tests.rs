@@ -258,7 +258,7 @@ fn marker_turn(tick: u32) -> TeamTurn {
             chat: Vec::new(),
             actions: Vec::new(),
             slot: dotaoss_proto::SlotId::of::<0>(),
-            orders: vec![dotaoss_client::IssuedOrder::hero(
+            orders: vec![dotaoss_client_sdk::IssuedOrder::hero(
                 dotaoss_proto::Order::Move {
                     target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(
                         tick as i32,

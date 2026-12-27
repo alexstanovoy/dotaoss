@@ -1,7 +1,7 @@
 //! What the client can ask for and is told about Madstone. `observe()` does not see it; the button
 //! below is the stock Hero Demo addon's, in its own words.
 
-use dotaoss_client::hero_demo::{AddonEffect, DemoState, hero_demo_cheats};
+use dotaoss_client_sdk::hero_demo::{AddonEffect, DemoState, hero_demo_cheats};
 use dotaoss_core::DEMO_ID;
 use dotaoss_proto::{Cheat, RulePreset};
 use dotaoss_scenarios::Build as _;
@@ -42,8 +42,6 @@ fn hero_demo_madstone_button_gives_madstone() {
 }
 
 #[test]
-#[ignore = "pv3 RED: no event tells of a gain of Madstone: live flashes its amount at the counter, \
-            Rust sends no event that names it"]
 fn gain_of_madstone_is_told_by_an_event() {
     let (mut s, [sven, _]) = duel(Seat::rad(Hero::SVEN), dire(Hero::LINA, 900));
     s.advance(100.ms());

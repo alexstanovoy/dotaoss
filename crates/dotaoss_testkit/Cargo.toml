@@ -13,7 +13,7 @@ doctest = false
 [features]
 default = []
 parity = [
-    "dep:dotaoss_client",
+    "dep:dotaoss_client_sdk",
     "dep:dotaoss_replay",
     "dotaoss_replay/reader",
     "dotaoss_replay/writer",
@@ -28,7 +28,7 @@ host = [
 
 [dependencies]
 dotaoss_bridge.workspace = true
-dotaoss_client = { workspace = true, optional = true }
+dotaoss_client_sdk = { workspace = true, optional = true }
 dotaoss_core.workspace = true
 dotaoss_proto.workspace = true
 dotaoss_replay = { workspace = true, optional = true }

@@ -314,14 +314,22 @@ fn spell_known_in_the_wind_up(
         cast(&mut s, caster);
         s.advance(200.ms());
         // Controls: the caster is in his wind-up, and his own side is told of which spell.
-        let own = s.view(caster).cast().expect("a wind-up is on");
-        assert!(own.ability.is_some());
+        let own = s
+            .view(caster)
+            .action
+            .filter(|a| a.phase == dotaoss_proto::ActionPhase::CastPoint)
+            .expect("a wind-up is on");
+        assert!(own.inflictor.is_some());
         let caster_seen = s.can_see(enemy, caster);
         assert_eq!(caster_seen, enemy_at == NEARBY);
         caster_seen.then(|| {
             s.seen_hero(enemy, caster)
-                .cast()
-                .and_then(|cast| cast.ability)
+                .action
+                .filter(|a| a.phase == dotaoss_proto::ActionPhase::CastPoint)
+                .and_then(|a| match a.inflictor {
+                    Some(dotaoss_proto::Inflictor::Ability(ab)) => Some(ab),
+                    _ => None,
+                })
         })
     })
 }

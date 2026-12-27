@@ -37,21 +37,15 @@ fn item(key: &str) -> ItemView {
     ItemView {
         id: dotaoss_core::item_by_key(key).expect("item"),
         charges: None,
-        cooldown_left: dotaoss_proto::Ticks::ZERO,
-        mute_left: dotaoss_proto::Ticks::ZERO,
         mode: None,
-        mana_cost: 0,
-        range: 0,
+        on: None,
         aim: None,
         owner: SlotId::of::<0>(),
-        selling: None,
         dispenser: None,
-        locked: None,
-        disassembly: None,
         rune: None,
         expires_in: None,
         level: 1,
-        sell_price: None,
+        own: Some(dotaoss_proto::OwnItemView::default()),
     }
 }
 
@@ -90,8 +84,11 @@ fn minion_rig() -> Rig {
             .push(EffectView {
                 effective_controls: 0,
                 id: EffectId::ILLUSION,
-                ticks_left: Some(dotaoss_proto::Ticks::new(300)),
-                ticks_total: Some(dotaoss_proto::Ticks::new(300)),
+                key: 0,
+                time: Some(dotaoss_proto::CooldownView {
+                    left: dotaoss_proto::Ticks::new(300),
+                    total: dotaoss_proto::Ticks::new(300),
+                }),
                 stacks: None,
                 caster: None,
                 inflictor: None,

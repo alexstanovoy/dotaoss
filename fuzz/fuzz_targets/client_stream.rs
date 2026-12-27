@@ -5,7 +5,7 @@
 #![no_main]
 
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::{Seat, Seated, SessionOptions};
+use dotaoss_client_sdk::{Seat, Seated, SessionOptions};
 use dotaoss_proto::{HeroId, ItemId, PlayerId, ServerMsg, SlotId, TickMode, decode_payload};
 use libfuzzer_sys::fuzz_target;
 
@@ -23,7 +23,7 @@ fn read_back(session: &BotSession) {
     let statics = session.statics();
     if let Some(entry) = statics.shop().first() {
         let held: Vec<ItemId> = statics.shop().iter().take(6).map(|e| e.id).collect();
-        let _ = dotaoss_client::missing_for(entry.id, &held, None);
+        let _ = dotaoss_client_sdk::missing_for(entry.id, &held, None);
     }
     if let Some(view) = session.current() {
         for unit in &view.units {

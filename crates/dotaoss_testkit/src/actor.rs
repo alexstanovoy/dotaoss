@@ -11,7 +11,7 @@ use dotaoss_proto::{
     AbilityId, AbilitySlot, AttackTarget, Cheat, ControlKind, DamageKind, DemoUnit, EffectId,
     EntityId, EventKind, Fixed, FlightEnd, HeroId, Inflictor, ItemId, ItemSlot, MapPos,
     ModifierSpec, NavTarget, Order, PutTarget, QueueMode, RecordedOrder, RejectReason, RuneKind,
-    SeatOrder, StatusFlags, TakeTarget, Target, Team, UnitActionPhase, UnitView, UpgradeKind, Vec2,
+    SeatOrder, StatusFlags, TakeTarget, Target, Team, UnitView, UpgradeKind, Vec2,
 };
 
 use crate::diag::format_duration;
@@ -516,14 +516,14 @@ impl<'a> ActorCmd<'a> {
         pub shard() => Cheat::ToggleUpgrade { scepter: false },
         pub scepter() => Cheat::ToggleUpgrade { scepter: true },
         pub refresh() => Cheat::Refresh,
-        pub refresh_hero(spells: bool, health: bool) => Cheat::RefreshHero { spells, health },
+        pub refresh_hero(spells: bool, health: bool) => Cheat::RefreshHero { what: dotaoss_proto::RefreshWhat::from_flags(spells, health).expect("refresh_hero requires spells or health") },
         pub reset_hero() => Cheat::ResetHero,
         pub remove_hero() => Cheat::RemoveHero,
         pub add_gold(amount: i32) => Cheat::Gold { amount: dotaoss_proto::CheatGold::new(amount).expect("gold delta within bounds") },
         pub reliable_gold(amount: i32) => Cheat::ReliableGold { amount: dotaoss_proto::CheatGold::new(amount).expect("reliable gold delta within bounds") },
         pub damage(amount: u16, kind: DamageKind) => Cheat::Damage { target: Target::None, amount: dotaoss_proto::CheatDamage::new(amount).expect("cheat damage within bounds"), kind },
         pub set_pools(health: u8, mana: u8) => Cheat::SetPools { health: dotaoss_proto::CheatHealthPct::new(health).expect("health pct within bounds"), mana: dotaoss_proto::CheatManaPct::new(mana).expect("mana pct within bounds") },
-        pub set_vitals(hp: Option<i32>, mana: Option<i32>) => Cheat::SetVitals { target: Target::None, hp: hp.map(|v| dotaoss_proto::CheatHp::new(v).expect("hp within bounds")), mana: mana.map(|v| dotaoss_proto::CheatMana::new(v).expect("mana within bounds")) },
+        pub set_vitals(hp: Option<i32>, mana: Option<i32>) => Cheat::SetVitals { target: Target::None, vitals: dotaoss_proto::CheatVitals::from_options(hp.map(|v| dotaoss_proto::CheatHp::new(v).expect("hp within bounds")), mana.map(|v| dotaoss_proto::CheatMana::new(v).expect("mana within bounds"))).expect("set_vitals requires hp or mana") },
         pub dispel(strong: bool, buffs: bool) => Cheat::Dispel { target: Target::None, strong, buffs },
         pub madstone(amount: u16) => Cheat::Madstone { amount: dotaoss_proto::CheatMadstone::new(amount).expect("madstone within bounds") },
         pub respawn() => Cheat::Respawn,
@@ -563,12 +563,9 @@ impl<'a> ActorCmd<'a> {
     pub fn restore(self, health_bp: u16, mana_bp: u16, dur: Duration) -> Self {
         let ticks = dotaoss_proto::ModifierTicks::new(self.ticks_min1(dur))
             .expect("modifier duration within bounds");
-        self.cheat(Cheat::Restore {
-            health_bp: dotaoss_proto::CheatRestoreBp::new(health_bp)
-                .expect("health_bp within bounds"),
-            mana_bp: dotaoss_proto::CheatRestoreBp::new(mana_bp).expect("mana_bp within bounds"),
-            ticks,
-        })
+        let amounts = dotaoss_proto::CheatRestore::from_bps(health_bp, mana_bp)
+            .expect("restore requires non-zero health_bp or mana_bp within bounds");
+        self.cheat(Cheat::Restore { amounts, ticks })
     }
     #[track_caller]
     pub fn reset_buyback(self) -> Self {
@@ -789,10 +786,12 @@ impl<'a> ActorCmd<'a> {
     #[track_caller]
     pub fn use_neutral_on(self, target: impl IntoTarget) -> OrderReceipt<'a> {
         let snap = self.current_snap();
-        let id = snap
-            .neutral
-            .unwrap_or_else(|| panic!("seat {} unit {:?} has no neutral", self.seat.seat, snap.id))
-            .artifact;
+        let id = snap.neutral.and_then(|n| n.artifact).unwrap_or_else(|| {
+            panic!(
+                "seat {} unit {:?} has no neutral artifact",
+                self.seat.seat, snap.id
+            )
+        });
         let target = self.resolve(target);
         self.send_order(
             Order::Use {
@@ -1123,9 +1122,7 @@ impl<'a> OrderReceipt<'a> {
                     &format!("actor disappeared while moving to {dest:?}"),
                 );
             };
-            let idle = u
-                .action_phase()
-                .is_none_or(|p| p.phase == UnitActionPhase::IdleMove);
+            let idle = u.action.is_none();
             let arrived = u.pos.within(dest, Fixed::from_int(24));
             if arrived && u.queue().is_empty() && idle {
                 return true;
@@ -1184,9 +1181,15 @@ impl<'a> OrderReceipt<'a> {
                         &format!("actor disappeared during {:?}", r.kind),
                     );
                 };
-                let busy = matches!(r.kind, PendingKind::Cast(_)) && u.cast().is_some()
+                let in_cast = u
+                    .action
+                    .is_some_and(|a| a.phase == dotaoss_proto::ActionPhase::CastPoint);
+                let in_channel = u
+                    .action
+                    .is_some_and(|a| a.phase == dotaoss_proto::ActionPhase::Channel);
+                let busy = matches!(r.kind, PendingKind::Cast(_)) && in_cast
                     || matches!(r.kind, PendingKind::UseItem(_)) && u.active_item().is_some();
-                r.committed(r.kind) && !busy && u.channel().is_none() && u.queue().is_empty()
+                r.committed(r.kind) && !busy && !in_channel && u.queue().is_empty()
             }
             PendingKind::Attack => r.attack_landed(),
         });

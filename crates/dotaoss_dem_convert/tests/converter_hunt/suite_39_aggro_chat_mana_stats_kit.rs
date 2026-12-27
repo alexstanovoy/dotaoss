@@ -13,8 +13,8 @@ use crate::support::{
 };
 use dotadem::Handle;
 use dotaoss_proto::{
-    AbilityId, Body, EventKind, Fixed, HeroId, ItemId, NavTarget, Order, RecordedOrder, RuneKind,
-    Team, TeamCall, UnitActionPhase, UnitKind, UnitView, WorldView,
+    AbilityId, ActionPhase, Body, EventKind, Fixed, HeroId, ItemId, NavTarget, Order,
+    RecordedOrder, RuneKind, Team, TeamCall, UnitKind, UnitView, WorldView,
 };
 
 fn find_hero(snapshots: &[WorldView], idx: usize, hero: HeroId) -> &UnitView {
@@ -86,8 +86,8 @@ fn hero_attack_windup_facing_enemy_observer_ward_sets_aggro_target_and_swing() {
         "sanity control: enemy ward must be visible to Radiant"
     );
     assert_eq!(
-        am.action_phase().map(|p| p.phase),
-        Some(UnitActionPhase::AttackWindup),
+        am.action.map(|p| p.phase),
+        Some(ActionPhase::AttackWindup),
         "sanity control: Anti-Mage must be in AttackWindup"
     );
 
@@ -645,11 +645,10 @@ fn invoker_scepter_active_is_false_before_scepter_option_is_chosen() {
         Some(0),
         "sanity control: Invoker has not yet chosen a numbered Scepter option"
     );
-    assert_eq!(
-        player.scepter_active(),
-        Some(false),
-        "Invoker awaiting Scepter option choice (scepter_option == 0) must report scepter_active = Some(false), got {:?}",
-        player.scepter_active()
+    assert!(
+        !invoker_unit.upgrades.scepter,
+        "Invoker awaiting Scepter option choice (scepter_option == 0) must report upgrades.scepter = false, got {:?}",
+        invoker_unit.upgrades
     );
 }
 

@@ -3,6 +3,8 @@
 
 use dotadem::{Entities, Entity, FieldPath, Handle};
 use dotaoss_proto::{AbilityId, HeroId, SlotId, Team};
+use dotaoss_replay::draft::{record_draft_opened, record_draft_step};
+use dotaoss_replay::meta::DraftStepKind;
 use dotaoss_replay::writer::ReplayWriter;
 
 use crate::catalogue::catalogue;
@@ -246,52 +248,71 @@ impl Draft {
         let Some(mode) = self.mode.and_then(|mode| u32::try_from(mode).ok()) else {
             return;
         };
-        writer.record_dota_game_mode(mode);
+        record_draft_opened(writer, mode, None);
         let mut told_picks = false;
         for &step in &self.steps {
             match step {
-                Step::Ban { team, hero } => writer.record_dota_ban(team.and_then(side_of), hero.0),
+                Step::Ban { team, hero } => {
+                    record_draft_step(writer, 0, DraftStepKind::Ban, team, None, Some(hero), None);
+                }
                 Step::Pick { team, hero } => {
                     told_picks = true;
-                    record_pick(writer, team, hero);
+                    record_draft_step(
+                        writer,
+                        0,
+                        DraftStepKind::Pick,
+                        Some(team),
+                        None,
+                        Some(hero),
+                        None,
+                    );
                 }
                 Step::Body { player, hero } => {
                     told_picks = true;
-                    if let Some((_, team)) = seat_of(player) {
-                        record_pick(writer, team, hero);
+                    if let Some((slot, team)) = seat_of(player) {
+                        record_draft_step(
+                            writer,
+                            0,
+                            DraftStepKind::Pick,
+                            Some(team),
+                            Some(slot),
+                            Some(hero),
+                            None,
+                        );
                     }
                 }
                 Step::Ability { player, place } => {
                     let on_hero = self.ability_places.get(place).copied().flatten();
-                    if let Some((slot, _)) = seat_of(player)
+                    if let Some((slot, team)) = seat_of(player)
                         && let Some(&at) = on_hero.and_then(|at| ABILITY_PLACES.get(at))
                         && let Some(ability) = ability_at(player, at)
                     {
-                        writer.record_dota_ability_pick(slot.index(), ability.0);
+                        record_draft_step(
+                            writer,
+                            0,
+                            DraftStepKind::AbilityPick,
+                            Some(team),
+                            Some(slot),
+                            None,
+                            Some(ability),
+                        );
                     }
                 }
             }
         }
         if !told_picks {
             for &(team, hero) in picks {
-                record_pick(writer, team, hero);
+                record_draft_step(
+                    writer,
+                    0,
+                    DraftStepKind::Pick,
+                    Some(team),
+                    None,
+                    Some(hero),
+                    None,
+                );
             }
         }
-    }
-}
-
-fn record_pick(writer: &mut ReplayWriter, team: Team, hero: HeroId) {
-    if let Some(side) = side_of(team) {
-        writer.record_dota_pick(side, hero.0);
-    }
-}
-
-/// A side as a match's metadata tells it.
-fn side_of(team: Team) -> Option<u8> {
-    match team {
-        Team::Radiant => Some(0),
-        Team::Dire => Some(1),
-        Team::Neutral | Team::Demo => None,
     }
 }
 

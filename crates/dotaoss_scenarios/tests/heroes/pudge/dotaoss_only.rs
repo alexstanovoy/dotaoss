@@ -27,7 +27,7 @@ fn hooked_unit_shows_the_row_of_meat_hook() {
         .as_view()
         .effects
         .iter()
-        .map(|row| (row.id.key(), row.ticks_left))
+        .map(|row| (row.id.key(), row.time.map(|t| t.left)))
         .collect();
     assert_eq!(rows, [(Some("modifier_pudge_meat_hook"), None)]);
 }

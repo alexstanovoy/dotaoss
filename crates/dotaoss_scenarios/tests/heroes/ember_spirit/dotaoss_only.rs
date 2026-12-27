@@ -33,7 +33,7 @@ fn each_fire_remnant_counts_down_on_ember() {
         .effects
         .iter()
         .filter(|e| e.inflictor == Some(Inflictor::Ability(Ab::FIRE_REMNANT)))
-        .filter_map(|e| e.ticks_total)
+        .filter_map(|e| e.time.map(|t| t.total))
         .map(|t| t.count())
         .collect();
     assert_eq!(clocks, [45 * 30; 2]);

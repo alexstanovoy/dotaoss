@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dotaoss_proto::{EntityId, Inflictor, ItemSlot, SlotId, UnitActionPhase, UnitKind};
+use dotaoss_proto::{ActionPhase, EntityId, Inflictor, ItemSlot, SlotId, UnitKind};
 use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 
 use crate::{
@@ -239,9 +239,10 @@ fn cast_ability(
             };
             let identity =
                 abilities::lookup_ability(vm, state, caster, |_| definition.dota_key().as_bytes())?;
-            let channel_start = body
-                .and_then(|body| body.channel())
-                .is_some_and(|channel| channel.ability == id);
+            let channel_start = body.and_then(|body| body.action).is_some_and(|action| {
+                action.phase == ActionPhase::Channel
+                    && action.inflictor == Some(Inflictor::Ability(id))
+            });
             Ok((identity, channel_start))
         }
         Inflictor::Item(id) => {
@@ -262,8 +263,8 @@ fn cast_ability(
                 && body.is_some_and(|body| {
                     body.active_item() == slot
                         && body
-                            .action_phase()
-                            .is_some_and(|phase| phase.phase == UnitActionPhase::Channel)
+                            .action
+                            .is_some_and(|action| action.phase == ActionPhase::Channel)
                 });
             Ok((identity, channel_start))
         }

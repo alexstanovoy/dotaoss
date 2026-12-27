@@ -7,7 +7,7 @@ use std::io::{Cursor, Read};
 
 use crate::support::*;
 use dotadem::Handle;
-use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{ClientSession, MatchStatic, SessionOptions};
 use dotaoss_core::projection::SideProjector;
 use dotaoss_dem_convert::{ConvertOptions, convert_reader_buffered};
 use dotaoss_proto::{
@@ -248,23 +248,23 @@ fn combat_log_signaled_passive_item_procs_emit_item_proc_events() {
 
     let procs: Vec<EventKind> = all_events
         .into_iter()
-        .filter(|e| matches!(e, EventKind::ItemProc { .. }))
+        .filter(|e| matches!(e, EventKind::Proc { .. }))
         .collect();
     assert!(
-        procs.contains(&EventKind::ItemProc {
-            item: catalyst_id,
+        procs.contains(&EventKind::Proc {
+            inflictor: dotaoss_proto::Inflictor::Item(catalyst_id),
             carrier: Some(lina_id),
             target: Some(am_id),
         }),
-        "Conjurer's Catalyst passive blast must emit EventKind::ItemProc; got {procs:?}"
+        "Conjurer's Catalyst passive blast must emit EventKind::Proc; got {procs:?}"
     );
     assert!(
-        procs.contains(&EventKind::ItemProc {
-            item: ItemId::MJOLLNIR,
+        procs.contains(&EventKind::Proc {
+            inflictor: dotaoss_proto::Inflictor::Item(ItemId::MJOLLNIR),
             carrier: Some(lina_id),
             target: Some(am_id),
         }),
-        "Mjollnir Static Charge zap must emit EventKind::ItemProc; got {procs:?}"
+        "Mjollnir Static Charge zap must emit EventKind::Proc; got {procs:?}"
     );
 }
 
@@ -713,14 +713,14 @@ fn crystalys_unambiguous_critical_hit_emits_item_proc() {
     );
     let procs: Vec<EventKind> = all_events
         .into_iter()
-        .filter(|e| matches!(e, EventKind::ItemProc { .. }))
+        .filter(|e| matches!(e, EventKind::Proc { .. }))
         .collect();
     assert!(
-        procs.contains(&EventKind::ItemProc {
-            item: ItemId::CRYSTALYS,
+        procs.contains(&EventKind::Proc {
+            inflictor: dotaoss_proto::Inflictor::Item(ItemId::CRYSTALYS),
             carrier: Some(lina.id),
             target: Some(am_id),
         }),
-        "unambiguous Crystalys critical hit by hero with no crit abilities must emit EventKind::ItemProc; got {procs:?}"
+        "unambiguous Crystalys critical hit by hero with no crit abilities must emit EventKind::Proc; got {procs:?}"
     );
 }

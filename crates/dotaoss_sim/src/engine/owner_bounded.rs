@@ -74,13 +74,27 @@ impl TeardownPolicy {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Copy, Debug, StateHash, Specimen)]
 pub struct OwnedEntry<T> {
     pub owner: Entity,
     pub team: Team,
     pub policy: TeardownPolicy,
     pub data: T,
+    /// Creation-time zone instance id for stable `GroundZoneView::id` (projection-only).
+    #[state_hash(skip = "projection-only zone identity")]
+    pub instance_id: u32,
 }
+
+impl<T: PartialEq> PartialEq for OwnedEntry<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.owner == other.owner
+            && self.team == other.team
+            && self.policy == other.policy
+            && self.data == other.data
+    }
+}
+
+impl<T: Eq> Eq for OwnedEntry<T> {}
 
 #[derive(Clone, Debug, PartialEq, Eq, StateHash)]
 pub struct OwnerBoundedVec<T, const PER_OWNER: usize, const GLOBAL: usize> {
@@ -113,6 +127,7 @@ impl<T: Specimen, const PER_OWNER: usize, const GLOBAL: usize> Specimen
             team,
             policy,
             data,
+            instance_id: _,
         } = OwnedEntry::high();
         assert!(entries.push_owned(owner, team, policy, data).is_none());
         entries
@@ -157,6 +172,19 @@ impl<T, const PER_OWNER: usize, const GLOBAL: usize> OwnerBoundedVec<T, PER_OWNE
         policy: TeardownPolicy,
         data: T,
     ) -> Option<OwnedEntry<T>> {
+        self.push_owned_fifo_with_id(owner, team, policy, data, 0)
+    }
+
+    /// Match-wide FIFO attaching a creation-time projection `instance_id`.
+    #[must_use]
+    pub fn push_owned_fifo_with_id(
+        &mut self,
+        owner: Entity,
+        team: Team,
+        policy: TeardownPolicy,
+        data: T,
+        instance_id: u32,
+    ) -> Option<OwnedEntry<T>> {
         const { assert!(PER_OWNER == GLOBAL) };
         let evicted = (self.entries.len() == GLOBAL).then(|| self.entries.remove(0));
         self.entries.push(OwnedEntry {
@@ -164,6 +192,7 @@ impl<T, const PER_OWNER: usize, const GLOBAL: usize> OwnerBoundedVec<T, PER_OWNE
             team,
             policy,
             data,
+            instance_id,
         });
         evicted
     }
@@ -184,6 +213,7 @@ impl<T, const PER_OWNER: usize, const GLOBAL: usize> OwnerBoundedVec<T, PER_OWNE
             team,
             policy,
             data,
+            instance_id: 0,
         });
         debug_assert!(self.entries.len() <= GLOBAL);
         Ok(evicted)
@@ -226,6 +256,7 @@ impl<T, const PER_OWNER: usize, const GLOBAL: usize> OwnerBoundedVec<T, PER_OWNE
                     team: entry.team,
                     policy: entry.policy,
                     data: (),
+                    instance_id: entry.instance_id,
                 };
                 remove(&metadata, &mut entry.data)
             })

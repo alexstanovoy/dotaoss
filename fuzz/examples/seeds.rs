@@ -7,11 +7,11 @@ use std::path::Path;
 
 use dotaoss_proto::{
     AbilitySlot, AttackTarget, Audience, Body, CameraTarget, Cheat, ClientMsg, Codec, DraftAction,
-    EntityId, EventKind, Fixed, FullRecord, HeroId, ItemId, ItemSlot, Line, LobbySlot, MapPos,
-    MatchAction, MatchInfo, MatchReport, MatchStats, NavTarget, Order, Pick, PickPhase, PlayerId,
-    QueueMode, RecordedOrder, RejectReason, ReplayRecord, Role, RulePreset, SeatIdentity, SeatKey,
-    SeatOrder, ServerMsg, ShopEntry, SideRecord, SkippedTick, SlotId, SlotOrder, Target, Team,
-    Tick, TickMode, Ticks, Vec2, WorldView, encode_frame_to_vec, encode_match_report,
+    EntityId, EventKind, Fixed, FullRecord, HeroId, ItemId, ItemSlot, Line, LobbySlot, MapEdition,
+    MapPos, MatchAction, MatchInfo, MatchReport, MatchStats, NavTarget, Order, Pick, PickPhase,
+    PlayerId, QueueMode, RecordedOrder, RejectReason, ReplayRecord, Role, RulePreset, SeatIdentity,
+    SeatKey, SeatOrder, ServerMsg, SideRecord, SkippedTick, SlotId, SlotOrder, Target, Team, Tick,
+    TickMode, Ticks, Vec2, WorldView, encode_frame_to_vec, encode_match_report,
 };
 
 const MAX_COMMITTED_SEED_BYTES: usize = 4 * 1024;
@@ -72,6 +72,7 @@ fn order(seq: u32, order: Order) -> ClientMsg {
             2 => dotaoss_proto::QueueMode::ReplaceQueued,
             _ => dotaoss_proto::QueueMode::Now,
         },
+        layout: None,
     }
 }
 
@@ -89,11 +90,8 @@ fn compact_match_info() -> MatchInfo {
     MatchInfo {
         match_id: 1,
         map: dotaoss_core::DEMO_ID,
+        map_edition: MapEdition::From7023,
         tick_rate: 30,
-        trees: vec![Vec2::from_ints(1000, 1000), Vec2::from_ints(1200, 1000)],
-        terrain_cells: 4,
-        terrain_rle: vec![(16, 0x80)],
-        opaque_cells: Vec::new(),
         mode: TickMode::Lockstep,
         picks: vec![
             Pick {
@@ -107,17 +105,8 @@ fn compact_match_info() -> MatchInfo {
                 hero: HeroId::PUDGE,
             },
         ],
-        shop: vec![ShopEntry {
-            id: ItemId::BOOTS,
-            cost: 500,
-            components: Vec::new(),
-            alternatives: Vec::new(),
-            secret_shop: false,
-        }],
-        fountains: [Vec2::from_ints(500, 500), Vec2::from_ints(3500, 3500)],
         cheats: true,
         catalogue: dotaoss_core::Catalogue::FULL.items(),
-        secret_shops: Vec::new(),
         neutral_items: true,
         rules,
     }
@@ -195,6 +184,7 @@ fn proto_decode_seeds() {
                 },
                 seen: Some(Tick::new(10)),
                 queue: dotaoss_proto::QueueMode::Append,
+                layout: None,
             }),
         ),
         (
@@ -490,6 +480,7 @@ fn server_session_seeds() {
         (3u8, 200u8, Target::None),
         Some(Tick::new(6)),
         QueueMode::Now,
+        None::<u32>,
     ));
     let valid_slot_body = payload_of(&ClientMsg::Order {
         seq: 6,
@@ -500,6 +491,7 @@ fn server_session_seeds() {
         },
         seen: Some(Tick::new(6)),
         queue: QueueMode::Now,
+        layout: None,
     });
     assert_eq!(
         bad_slot_body.len(),
@@ -708,7 +700,7 @@ fn profile_seeds() {
     use dotaoss_replay::meta::{MetaHeader, MetaRecord};
     let header = MetaRecord::Header(MetaHeader {
         magic: MetaHeader::MAGIC,
-        schema: 1,
+        schema: MetaHeader::SCHEMA,
         wire_fingerprint: 7,
         rules_version: 0,
         match_id: 42,

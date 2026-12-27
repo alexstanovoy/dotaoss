@@ -12,7 +12,7 @@
 
 use std::time::Instant;
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::{DOTA_ID, map_of, rules_for};
 use dotaoss_gym::{
     EpisodeConfig, GameId, Lockstep, MAX_SEATS, MatchSpec, SeatEpisode, SeatOrders, SplitMix64,

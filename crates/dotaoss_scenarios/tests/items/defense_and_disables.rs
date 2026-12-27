@@ -311,7 +311,7 @@ fn mask_of_madness_silences_self_adds_as_and_reduces_armor() {
     let (as0, arm0) = (s.view(sven).attack_speed, s.view(sven).armor);
     s.hero(sven).use_item("item_mask_of_madness").until_cast();
     s.expect_status(sven, StatusFlags::SILENCED);
-    assert_eq!(s.view(sven).attack_speed - as0, 100);
+    assert_eq!(s.view(sven).attack_speed - as0, Fixed::from_int(100));
     assert_eq!(arm0 - s.view(sven).armor, Fixed::from_int(7));
 }
 
@@ -350,13 +350,13 @@ fn crimson_guard_skips_creeps_pavise_soaks_phys_and_solar_crest_self_halving() {
     s.hero(hero)
         .use_item_on("item_solar_crest", ally)
         .until_cast();
-    assert_eq!(s.view(ally).attack_speed - ally_as0, 60);
+    assert_eq!(s.view(ally).attack_speed - ally_as0, Fixed::from_int(60));
     s.hero(hero).refresh_hero(true, true);
     let self_as0 = s.view(hero).attack_speed;
     s.hero(hero)
         .use_item_on("item_solar_crest", hero)
         .until_cast();
-    assert_eq!(s.view(hero).attack_speed - self_as0, 30);
+    assert_eq!(s.view(hero).attack_speed - self_as0, Fixed::from_int(30));
 }
 
 #[test]
@@ -634,7 +634,7 @@ fn soul_ring_temp_mana_and_moon_shard_consume_self_vs_ally() {
         .use_item_on("item_moon_shard", sven)
         .until_cast();
     assert!(s.player(sven).upgrades().unwrap().moon_shard);
-    assert_eq!(as_car - s.view(sven).attack_speed, 80);
+    assert_eq!(as_car - s.view(sven).attack_speed, Fixed::from_int(80));
 
     // Second Moon Shard cannot be consumed on self, can be consumed on ally (+60 AS).
     s.hero(sven).item("item_moon_shard");
@@ -654,7 +654,7 @@ fn soul_ring_temp_mana_and_moon_shard_consume_self_vs_ally() {
         .use_item_on("item_moon_shard", ally)
         .until_cast();
     assert!(s.player(ally).upgrades().unwrap().moon_shard);
-    assert_eq!(s.view(ally).attack_speed - ally_as0, 60);
+    assert_eq!(s.view(ally).attack_speed - ally_as0, Fixed::from_int(60));
 }
 
 #[test]
@@ -1148,7 +1148,7 @@ fn black_king_bar_avatar_ignores_buff_duration_amplification() {
         .view(largo)
         .effect_from(Inflictor::Item(item("item_black_king_bar")))
         .unwrap();
-    let dur = s.ticks_to_dur(bkb.ticks_total.or(bkb.ticks_left).unwrap());
+    let dur = s.ticks_to_dur(bkb.time.map(|t| t.total).unwrap());
     assert_eq!(dur, 9.s());
 }
 

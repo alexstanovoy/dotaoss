@@ -92,7 +92,15 @@ fn active_abyssal_blade_cast_does_not_emit_false_item_proc() {
         .events
         .iter()
         .flat_map(|(_, evs)| evs.iter())
-        .filter(|ev| matches!(ev, EventKind::ItemProc { item, .. } if *item == abyssal))
+        .filter(|ev| {
+            matches!(
+                ev,
+                EventKind::Proc {
+                    inflictor: dotaoss_proto::Inflictor::Item(item),
+                    ..
+                } if *item == abyssal
+            )
+        })
         .collect();
     assert!(
         false_procs.is_empty(),
@@ -191,7 +199,7 @@ fn infused_raindrops_and_dandelion_amulet_magic_block_emit_item_proc() {
     assert!(
         after
             .neutral
-            .is_some_and(|n| n.artifact == dandelion && n.cooldown_left().count() > 0),
+            .is_some_and(|n| n.artifact == Some(dandelion) && n.cooldown_left().count() > 0),
         "setup sanity: Dandelion Amulet enters cooldown"
     );
     assert!(
@@ -208,8 +216,8 @@ fn infused_raindrops_and_dandelion_amulet_magic_block_emit_item_proc() {
         .iter()
         .flat_map(|(_, evs)| evs.iter())
         .filter_map(|ev| match *ev {
-            EventKind::ItemProc {
-                item,
+            EventKind::Proc {
+                inflictor: dotaoss_proto::Inflictor::Item(item),
                 carrier: Some(c),
                 ..
             } if c.index() == 10 => Some(item),
@@ -820,24 +828,22 @@ fn pause_freeze_boundary_building_death_preserves_bounty_gold() {
     });
 
     let replay = convert_and_validate(demo.build());
-    let died = replay
+    let paid = replay
         .events
         .iter()
         .flat_map(|(_, evs)| evs.iter())
         .find_map(|ev| match *ev {
-            EventKind::Died {
-                unit,
-                bounty,
-                bounty_gross,
+            EventKind::Paid {
+                payment: dotaoss_proto::Payment::Gold { amount, gross, .. },
+                from: Some(unit),
                 ..
-            } if unit.index() == 50 => Some((bounty, bounty_gross)),
+            } if unit.index() == 50 => Some((amount, gross)),
             _ => None,
-        })
-        .expect("setup sanity: freeze-boundary tower destruction must emit EventKind::Died");
+        });
 
     assert_eq!(
-        died,
-        (Some(220), Some(220)),
-        "pause-freeze building destruction must preserve GOLD(11) bounty on EventKind::Died"
+        paid,
+        Some((220, 220)),
+        "pause-freeze building destruction must preserve GOLD(11) bounty on EventKind::Paid"
     );
 }

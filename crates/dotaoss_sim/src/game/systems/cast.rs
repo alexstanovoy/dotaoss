@@ -123,21 +123,26 @@ impl World {
             Target::VectorUnit { .. } => commit.vector_end,
             Target::None | Target::Unit(_) => None,
         };
+        let aim_end = match commit.target {
+            Target::Vector { .. } => commit.vector_end.map(Box::new),
+            _ => None,
+        };
         self.events.push(Event::Fact {
             kind: EventKind::AbilityCast {
                 caster: wire_id(commit.caster),
                 ability: commit.ability,
                 point,
+                aim_end,
                 target: commit.unit.map(|unit| Box::new(wire_id(unit))),
                 facing: commit.facing,
                 level: rank.filter(|&level| level > 0),
-                audience: Some(SceneAudience {
+                audience: Some(Box::new(SceneAudience {
                     event: visible.seen_by(),
                     source: commit.facing_told_to.seen_by(),
                     target: own.seen_by(),
                     point: own.seen_by(),
                     level: own.seen_by(),
-                }),
+                })),
             },
             visible_to: visible,
             gold_hidden_from: None,

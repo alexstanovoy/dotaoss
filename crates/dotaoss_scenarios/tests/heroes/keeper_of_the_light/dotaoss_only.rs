@@ -52,8 +52,11 @@ fn blinding_light_push_is_told_as_forced() {
     assert!(s.view(pudge).pos.x > arena_east(500).x);
     let forced = s.view(pudge).as_view().forced;
     assert_eq!(
-        forced.map(|f| (f.ability, f.phase)),
-        Some((Ab::BLINDING_LIGHT, ForcedPhase::Pushed))
+        forced.map(|f| (f.inflictor, f.phase)),
+        Some((
+            Some(dotaoss_proto::Inflictor::Ability(Ab::BLINDING_LIGHT)),
+            ForcedPhase::Pushed
+        ))
     );
 }
 

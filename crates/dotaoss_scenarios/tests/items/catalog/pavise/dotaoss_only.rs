@@ -27,7 +27,7 @@ fn pavise_shows_no_count_beside_its_barrier() {
 #[ignore = "pv3 RED: Pavise told reach omits Aether Lens cast range bonus (live GetEffectiveCastRange=1200; dotaoss view range=1000)"]
 fn pavise_reach_includes_an_aether_lens() {
     let (mut s, [lina]) = TestServer::arena([Seat::rad(HeroId::LINA).item("item_pavise")]).build();
-    let reach = |s: &TestServer| s.view(lina).item("item_pavise").range();
+    let reach = |s: &TestServer| s.view(lina).item("item_pavise").range().unwrap();
     assert_eq!(reach(&s), 1000);
     s.hero(lina).item("item_aether_lens");
     s.advance(100.ms());

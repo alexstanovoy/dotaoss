@@ -1,11 +1,11 @@
-//! A replay file played into a watching session: raw 40-byte build preamble,
+//! A replay file played into a watching session: 56-byte replay header,
 //! framing, records and every message the session folds in, batch after batch.
 //! No file panics the player.
 #![no_main]
 
-use dotaoss_client::{Seat, SessionOptions};
+use dotaoss_client_sdk::{Seat, SessionOptions};
 use dotaoss_proto::{
-    REPLAY_PREAMBLE_MAGIC, ReplayRecord, ServerMsg, encode_frame_to_vec, encode_preamble,
+    ReplayHeader, ReplayRecord, ServerMsg, encode_frame_to_vec, encode_replay_header,
 };
 use dotaoss_replay::reader::{ReplayPlayer, ZSTD_MAGIC};
 use libfuzzer_sys::fuzz_target;
@@ -17,7 +17,7 @@ fuzz_target!(|data: &[u8]| {
     let Some((&mode, data)) = data.split_first() else {
         return;
     };
-    let mut bytes = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
+    let mut bytes = encode_replay_header(ReplayHeader::current(dotaoss_core::BUILD_ID)).to_vec();
     match mode % 3 {
         0 => {}
         1 => bytes.extend_from_slice(&ZSTD_MAGIC),

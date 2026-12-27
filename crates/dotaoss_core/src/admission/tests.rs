@@ -2,16 +2,16 @@ use super::objective::{cast_verdict, interaction_verdict};
 use super::*;
 use crate::TargetFlags;
 use dotaoss_proto::{
-    Angle, AttackTarget, Attributes, CastView, DamageKind, EffectView, GameSpan, HeroId, MapId,
-    NeutralEquipmentView, RadarView, RulePreset, RuneKind, ScanView, SeenBy, StockView, StoredRune,
-    Team, Tick, Vec2,
+    ActionPhase, Angle, AttackTarget, Attributes, Beat, CastRates, CooldownView, DamageKind,
+    EffectView, GameSpan, HeroId, Inflictor, MapId, NeutralEquipmentView, OwnAbilityView,
+    OwnItemView, OwnNeutralView, OwnPlayerView, OwnUnitView, RadarView, RulePreset, RuneKind,
+    ScanView, SeenBy, StockView, Team, Tick, UnitActionView, UnitUpgrades, Vec2,
 };
 
 fn dummy_body(mana: i32, casting: bool) -> UnitView {
     UnitView {
         activity: Default::default(),
         objective_ready: None,
-        deny: None,
         barriers: Vec::new(),
         id: EntityId::new(1, 1),
         kind: UnitKind::Hero,
@@ -30,36 +30,29 @@ fn dummy_body(mana: i32, casting: bool) -> UnitView {
         mana_regen: Fixed::ZERO,
         town_portal: None,
         neutral_creep: None,
-        cast: casting.then_some(CastView {
-            ability: Some(AbilityId::RAZE_NEAR),
-            goes_off_in: Ticks::new(5),
-        }),
-        queue: Vec::new(),
         status_resist: Fixed::ZERO,
         evasion: Fixed::ZERO,
         hit_health: None,
         vision_grant: None,
-        cast_rates: None,
         gathering: None,
         lit_for: None,
         forced: None,
-        channel: None,
         creep_tier: None,
-        action_phase: None,
+        action: casting.then_some(UnitActionView {
+            began: Tick::ZERO,
+            phase: ActionPhase::CastPoint,
+            phase_zero: Beat::ZERO,
+            inflictor: Some(Inflictor::Ability(AbilityId::RAZE_NEAR)),
+        }),
         seen_by: None,
         attack_range: Fixed::from_int(500),
         attack_time: GameSpan::from_millis(1700),
         attack_point: GameSpan::from_millis(500),
-        attack_speed: 100,
-        attack_speed_fraction: 0,
-        ability_layout_epoch: 0,
-        active_item: None,
+        attack_speed: Fixed::from_int(100),
         armor: Fixed::from_int(2),
         magic_resist: Fixed::from_ratio(25, 100),
         collision: Fixed::from_int(27),
         bound: Fixed::from_int(24),
-        vision_radius: Some(Fixed::from_int(1800)),
-        true_sight_radius: Some(Fixed::ZERO),
         statuses: StatusFlags::default(),
         attributes: Attributes::ZERO,
         primary: None,
@@ -69,14 +62,18 @@ fn dummy_body(mana: i32, casting: bool) -> UnitView {
         abilities: Vec::new(),
         items: vec![None; 9],
         effects: Vec::new(),
-        controllable_by: None,
         is_illusion: false,
-        model_team_override: None,
         neutral: None,
-        control_host: None,
+        host: None,
+        look: 0,
+        upgrades: UnitUpgrades::default(),
         template: None,
         summoned_by: None,
-        hidden_abilities: Vec::new(),
+        own: Some(OwnUnitView {
+            vision_radius: Fixed::from_int(1800),
+            true_sight_radius: Fixed::ZERO,
+            ..Default::default()
+        }),
     }
 }
 
@@ -88,20 +85,21 @@ fn sample_ability_slot(
     learnable: Option<bool>,
 ) -> AbilityView {
     AbilityView {
-        enabled: None,
-        visible: true,
         id,
         level: Some(level),
         max_level,
-        cooldown_left: Ticks::ZERO,
-        mana_cost: Some(50),
-        range: Some(200),
         aim: Aim::Own,
         passive,
         on: false,
-        learnable,
-        charges: 0,
-        charge_restore_left: Ticks::ZERO,
+        own: Some(OwnAbilityView {
+            cooldown: None,
+            mana_cost: 50,
+            range: Some(200),
+            learnable: learnable.unwrap_or(false),
+            enabled: true,
+            charges: 0,
+            charge_restore: None,
+        }),
     }
 }
 
@@ -112,28 +110,19 @@ fn sample_learn_player(unit: EntityId) -> PlayerView {
         hero: HeroId::SHADOW_FIEND,
         unit: Some(unit),
         level: 1,
-        xp: 0,
-        gold: Some(600),
-        stash: Some(vec![None; 6]),
-        kit: None,
         kills: 0,
         deaths: 0,
         assists: 0,
         respawn_left: Ticks::ZERO,
-        creep_score: None,
         seen_at: Some(Tick::new(1)),
-        backpack: None,
         bought_back_at: None,
-        buyback: None,
-        upgrades: None,
-        scepter_active: None,
-        current_net_worth: None,
-        courier_bag: None,
-        courier_respawn_left: None,
-        reliable_gold: None,
         abandoned: false,
-        death_time: None,
-        neutral_offer: None,
+        connected: true,
+        own: Some(OwnPlayerView {
+            gold: 600,
+            stash: Some(vec![None; 6]),
+            ..Default::default()
+        }),
     }
 }
 
@@ -141,22 +130,27 @@ fn ready_item(id: ItemId) -> ItemView {
     let def = item_def(id).expect("item definition");
     ItemView {
         id,
+        level: 1,
         charges: (def.charges > 0).then_some(def.charges),
-        cooldown_left: Ticks::ZERO,
-        mute_left: Ticks::ZERO,
         mode: None,
-        mana_cost: def.mana_cost,
-        range: def.cast_range,
         aim: def.aim,
         owner: SlotId::of::<0>(),
-        selling: Some(false),
         dispenser: None,
-        locked: Some(false),
-        disassembly: None,
         rune: None,
         expires_in: None,
-        level: 1,
-        sell_price: None,
+        on: None,
+        own: Some(OwnItemView {
+            cooldown: None,
+            mute_left: Ticks::ZERO,
+            mana_cost: def.mana_cost,
+            range: Some(def.cast_range),
+            recharge_left: Ticks::ZERO,
+            selling: false,
+            locked: false,
+            disassembly: None,
+            sell_price: None,
+            rune_left: None,
+        }),
     }
 }
 
@@ -170,10 +164,12 @@ fn reading_a_scroll() -> UnitView {
     unit.items[1] = Some(ready_item(item("item_shivas_guard")));
     unit.items[2] = Some(ready_item(ItemId::BLINK_DAGGER));
     unit.set_active_item(Some(ItemSlot::TOWN_PORTAL));
-    unit.set_action_phase(Some(dotaoss_proto::ActionPhaseView {
-        phase: dotaoss_proto::UnitActionPhase::Channel,
-        elapsed: Ticks::new(10),
-    }));
+    unit.action = Some(UnitActionView {
+        began: Tick::ZERO,
+        phase: ActionPhase::Channel,
+        phase_zero: Beat::ZERO,
+        inflictor: None,
+    });
     unit
 }
 
@@ -197,7 +193,7 @@ fn only_a_teleport_channel_makes_orders_wait_for_it() {
     assert_eq!(crate::teleport_halt_mode(&hammer), QueueMode::Now);
 
     let mut standing = reading_a_scroll();
-    standing.set_action_phase(None);
+    standing.action = None;
     standing.set_active_item(None);
     assert!(!crate::channels_teleport(&standing));
 
@@ -207,10 +203,12 @@ fn only_a_teleport_channel_makes_orders_wait_for_it() {
         (AbilityId::FREEZING_FIELD, false),
     ] {
         let mut channelling = dummy_body(500, false);
-        channelling.set_channel(Some(dotaoss_proto::ChannelView {
-            ability,
-            elapsed: Ticks::new(10),
-        }));
+        channelling.action = Some(UnitActionView {
+            began: Tick::ZERO,
+            phase: ActionPhase::Channel,
+            phase_zero: Beat::ZERO,
+            inflictor: Some(Inflictor::Ability(ability)),
+        });
         assert_eq!(
             crate::channels_teleport(&channelling),
             teleport,
@@ -271,25 +269,7 @@ fn shop_view(map: &MapDef) -> WorldView {
     let mut hero = dummy_body(300, true);
     hero.pos = map.fountains[0];
     hero.abilities = vec![sample_ability_slot(AbilityId::RAZE_NEAR, 1, 4, false, None)];
-    hero.items[0] = Some(ItemView {
-        id: ItemId::BLINK_DAGGER,
-        charges: None,
-        cooldown_left: Ticks::ZERO,
-        mute_left: Ticks::ZERO,
-        mode: None,
-        mana_cost: 0,
-        range: 1200,
-        aim: Some(Aim::Point),
-        owner: SlotId::of::<0>(),
-        selling: Some(false),
-        dispenser: None,
-        locked: Some(false),
-        disassembly: None,
-        rune: None,
-        expires_in: None,
-        level: 1,
-        sell_price: None,
-    });
+    hero.items[0] = Some(ready_item(ItemId::BLINK_DAGGER));
     let mut player = sample_learn_player(hero.id);
     player.set_gold(Some(10_000));
     let mut courier = dummy_body(0, false);
@@ -481,7 +461,11 @@ fn learn_order_validates_slot_bounds_and_learnable_state() {
     hero.abilities = vec![
         sample_ability_slot(AbilityId::RAZE_NEAR, 0, 4, false, Some(true)),
         sample_ability_slot(AbilityId::NECROMASTERY, 4, 4, true, Some(false)),
-        sample_ability_slot(AbilityId::REQUIEM, 0, 3, false, None),
+        {
+            let mut hidden = sample_ability_slot(AbilityId::REQUIEM, 0, 3, false, None);
+            hidden.own = None;
+            hidden
+        },
         sample_ability_slot(AbilityId::EMPTY, 0, 0, true, None),
     ];
     let player = sample_learn_player(hero.id);
@@ -522,11 +506,15 @@ fn learn_order_validates_slot_bounds_and_learnable_state() {
 fn grisgris_in_the_neutral_slot_can_be_consumed() {
     let mut hero = dummy_body(300, false);
     hero.neutral = Some(NeutralEquipmentView {
-        artifact: ItemId::GRISGRIS,
+        artifact: Some(ItemId::GRISGRIS),
         enchantment: None,
-        cooldown_left: Ticks::ZERO,
-        mana_cost: Some(0),
-        active: false,
+        own: Some(OwnNeutralView {
+            cooldown: None,
+            mana_cost: 0,
+            range: None,
+            on: Some(false),
+            crafted_tier: Some(1),
+        }),
     });
     let player = sample_learn_player(hero.id);
     let view = WorldView {
@@ -573,20 +561,21 @@ fn ability_readiness_checks_root_only_for_root_sensitive_casts() {
         .expect("non-root-disabled ability");
     let mut unit = dummy_body(500, false);
     let ability = AbilityView {
-        enabled: None,
-        visible: true,
         id: root_blocked.id,
         level: Some(1),
         max_level: root_blocked.max_level,
-        cooldown_left: Ticks::ZERO,
-        mana_cost: Some(50),
-        range: Some(1000),
         aim: root_blocked.aim,
         passive: false,
         on: false,
-        learnable: Some(false),
-        charges: 0,
-        charge_restore_left: Ticks::ZERO,
+        own: Some(OwnAbilityView {
+            cooldown: None,
+            mana_cost: 50,
+            range: Some(1000),
+            learnable: false,
+            enabled: true,
+            charges: 0,
+            charge_restore: None,
+        }),
     };
     let mut free_ability = ability;
     free_ability.id = unblocked.id;
@@ -605,20 +594,21 @@ fn ability_readiness_allows_castable_hidden_abilities_in_active_hud_slots() {
     let mk_view = |id: AbilityId| {
         let def = crate::ability_def(id);
         AbilityView {
-            enabled: None,
-            visible: true,
             id,
             level: Some(1),
             max_level: def.map_or(1, |d| d.max_level),
-            cooldown_left: Ticks::ZERO,
-            mana_cost: Some(50),
-            range: Some(def.map_or(0, |d| d.range)),
             aim: def.map_or(Aim::Own, |d| d.aim),
             passive: false,
             on: false,
-            learnable: Some(false),
-            charges: 0,
-            charge_restore_left: Ticks::ZERO,
+            own: Some(OwnAbilityView {
+                cooldown: None,
+                mana_cost: 50,
+                range: Some(def.map_or(0, |d| d.range)),
+                learnable: false,
+                enabled: true,
+                charges: 0,
+                charge_restore: None,
+            }),
         }
     };
     for castable_hidden in [
@@ -692,20 +682,24 @@ fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
 
     let mut infested_hero = hero.clone();
     infested_hero.neutral = Some(NeutralEquipmentView {
-        artifact: neutral_item.id,
+        artifact: Some(neutral_item.id),
         enchantment: None,
-        cooldown_left: Ticks::ZERO,
-        mana_cost: Some(neutral_item.mana_cost()),
-        active: true,
+        own: Some(OwnNeutralView {
+            cooldown: None,
+            mana_cost: neutral_item.mana_cost(),
+            range: neutral_item.range(),
+            on: Some(true),
+            crafted_tier: Some(1),
+        }),
     });
     infested_hero.effects.push(EffectView {
-        effective_controls: 0,
         id: EffectId::INFEST,
-        ticks_left: None,
+        key: 0,
+        time: None,
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: None,
+        effective_controls: 0,
     });
     let view_infest = WorldView {
         tick: Tick::new(10),
@@ -775,11 +769,12 @@ fn shard_poison_attack_allows_enemy_structures() {
     let mut viper = dummy_body(500, false);
     viper.id = EntityId::new(1, 0);
     viper.hero = Some(HeroId::VIPER);
-    viper.abilities = vec![AbilityView {
-        aim: Aim::Unit,
-        mana_cost: Some(24),
-        range: Some(600),
-        ..sample_ability_slot(AbilityId::POISON_ATTACK, 4, 4, false, Some(false))
+    viper.abilities = vec![{
+        let mut ab = sample_ability_slot(AbilityId::POISON_ATTACK, 4, 4, false, Some(false));
+        ab.aim = Aim::Unit;
+        ab.set_mana_cost(Some(24));
+        ab.set_range(Some(600));
+        ab
     }];
     let mut enemy_tower = dummy_body(0, false);
     enemy_tower.id = EntityId::new(2, 0);
@@ -797,7 +792,11 @@ fn shard_poison_attack_allows_enemy_structures() {
         let mut player = sample_learn_player(viper.id);
         player.hero = HeroId::VIPER;
         player.level = 15;
-        player.set_upgrades(upgrades);
+        if let Some(upgrades) = upgrades {
+            player.set_upgrades(Some(upgrades));
+        } else {
+            player.own = None;
+        }
         let view = WorldView {
             tick: Tick::new(100),
             viewer: Some(Team::Radiant),
@@ -873,29 +872,32 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
     let mut caster = dummy_body(500, false);
     caster.id = EntityId::new(1, 0);
     caster.hero = Some(HeroId::ABADDON);
-    caster.abilities = vec![AbilityView {
-        aim: Aim::Unit,
-        mana_cost: Some(95),
-        range: Some(500),
-        ..sample_ability_slot(AbilityId::APHOTIC_SHIELD, 1, 4, false, Some(false))
+    caster.abilities = vec![{
+        let mut ab = sample_ability_slot(AbilityId::APHOTIC_SHIELD, 1, 4, false, Some(false));
+        ab.aim = Aim::Unit;
+        ab.set_mana_cost(Some(95));
+        ab.set_range(Some(500));
+        ab
     }];
     let smoke = EffectView {
-        effective_controls: 0,
         id: EffectId::RIKI_SMOKE_SCREEN,
-        ticks_left: Some(Ticks::new(30)),
+        key: 0,
+        time: Some(CooldownView {
+            left: Ticks::new(30),
+            total: Ticks::new(30),
+        }),
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: None,
+        effective_controls: 0,
     };
     caster.effects = vec![smoke];
     let force_staff = crate::item_by_key("item_force_staff").expect("Force Staff");
-    caster.items[0] = Some(ItemView {
-        aim: Some(Aim::Unit),
-        mana_cost: 150,
-        range: 550,
-        ..ready_item(force_staff)
-    });
+    let mut fs = ready_item(force_staff);
+    fs.aim = Some(Aim::Unit);
+    fs.set_mana_cost(150);
+    fs.set_range(Some(550));
+    caster.items[0] = Some(fs);
 
     let mut ally = dummy_body(500, false);
     ally.id = EntityId::new(2, 0);
@@ -1002,8 +1004,7 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
     for cheat in [
         Cheat::SetVitals {
             target: Target::None,
-            hp: Some(dotaoss_proto::CheatHp::of::<100>()),
-            mana: None,
+            vitals: dotaoss_proto::CheatVitals::Hp(dotaoss_proto::CheatHp::of::<100>()),
         },
         Cheat::SetFacing {
             target: Target::None,
@@ -1660,21 +1661,18 @@ fn prepared_buy_prefix_matches_uncached_across_full_catalogue_and_stock() {
             team: Team::Dire,
             item: ItemId::OBSERVER_WARD,
             left: 0,
-            max: 4,
             restock_left: Ticks::new(100),
         },
         StockView {
             team: Team::Radiant,
             item: ItemId::OBSERVER_WARD,
             left: 2,
-            max: 4,
             restock_left: Ticks::ZERO,
         },
         StockView {
             team: Team::Radiant,
             item: ItemId::SMOKE_OF_DECEIT,
             left: 0,
-            max: 3,
             restock_left: Ticks::new(300),
         },
     ];
@@ -1723,7 +1721,6 @@ fn buy_checks_payment_and_placement_before_relying_on_private_stock() {
         team: Team::Radiant,
         item: ItemId::SMOKE_OF_DECEIT,
         left: 0,
-        max: 3,
         restock_left: Ticks::new(300),
     });
     assert_eq!(check(&view), Verdict::Illegal(RejectReason::OutOfStock));
@@ -1750,10 +1747,8 @@ fn slot_hints_require_proven_resources_and_accept_a_stored_rune() {
     let mut bottle = ready_item(ItemId::BOTTLE);
     bottle.aim = Some(Aim::Own);
     bottle.charges = Some(0);
-    bottle.rune = Some(StoredRune {
-        kind: RuneKind::Haste,
-        ticks_left: Some(Ticks::new(100)),
-    });
+    bottle.rune = Some(RuneKind::Haste);
+    bottle.own_mut().rune_left = Some(Ticks::new(100));
     assert_eq!(
         item_resources(&bottle, ItemSlot::of::<0>(), 0),
         Verdict::Legal
@@ -1848,12 +1843,11 @@ fn pudge_with_hook() -> UnitView {
     let mut unit = dummy_body(500, false);
     unit.hero = Some(HeroId::PUDGE);
     let hook = crate::ability_def(AbilityId::MEAT_HOOK).expect("Meat Hook");
-    unit.abilities.push(AbilityView {
-        mana_cost: Some(crate::ability_mana_cost(hook.id, 1)),
-        range: Some(hook.range),
-        aim: hook.aim,
-        ..sample_ability_slot(hook.id, 1, hook.max_level, false, Some(false))
-    });
+    let mut ab = sample_ability_slot(hook.id, 1, hook.max_level, false, Some(false));
+    ab.aim = hook.aim;
+    ab.set_mana_cost(Some(crate::ability_mana_cost(hook.id, 1)));
+    ab.set_range(Some(hook.range));
+    unit.abilities.push(ab);
     unit
 }
 
@@ -1890,13 +1884,13 @@ fn body_with_mana(mana: i32) -> UnitView {
 
 fn effect(id: EffectId) -> EffectView {
     EffectView {
-        effective_controls: 0,
         id,
-        ticks_left: None,
+        key: 0,
+        time: None,
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: None,
+        effective_controls: 0,
     }
 }
 
@@ -1923,18 +1917,20 @@ fn warp_costs_the_twin_gate_mana_and_a_lamp_costs_nothing() {
 #[test]
 fn warp_mana_follows_the_shown_cost_rate() {
     let mut unit = body_with_mana(20);
-    unit.set_cast_rates(Some((
-        crate::rules::NOMINAL_BP,
-        crate::rules::NOMINAL_BP / 2,
-    )));
+    unit.set_rates(CastRates {
+        cooldown_bp: crate::rules::NOMINAL_BP,
+        item_cooldown_bp: crate::rules::NOMINAL_BP,
+        mana_cost_bp: crate::rules::NOMINAL_BP / 2,
+    });
     assert_eq!(
         interaction_verdict(&unit, warp(), false, true),
         Verdict::Legal
     );
-    unit.set_cast_rates(Some((
-        crate::rules::NOMINAL_BP,
-        crate::rules::NOMINAL_BP * 2,
-    )));
+    unit.set_rates(CastRates {
+        cooldown_bp: crate::rules::NOMINAL_BP,
+        item_cooldown_bp: crate::rules::NOMINAL_BP,
+        mana_cost_bp: crate::rules::NOMINAL_BP * 2,
+    });
     unit.mana = 59;
     assert_eq!(
         interaction_verdict(&unit, warp(), false, true),
@@ -1950,11 +1946,10 @@ fn short_warp_mana_is_unknown_with_cheats_unless_a_cost_is_shown() {
         Verdict::Unknown(UnknownReason::HiddenState)
     );
     let mut costed = unit;
-    costed.abilities.push(AbilityView {
-        mana_cost: Some(75),
-        range: Some(0),
-        ..sample_ability_slot(AbilityId::RAZE_NEAR, 1, 4, false, Some(false))
-    });
+    let mut ab = sample_ability_slot(AbilityId::RAZE_NEAR, 1, 4, false, Some(false));
+    ab.set_mana_cost(Some(75));
+    ab.set_range(Some(0));
+    costed.abilities.push(ab);
     assert_eq!(
         interaction_verdict(&costed, warp(), true, true),
         Verdict::Illegal(RejectReason::NotEnoughMana)
@@ -2204,7 +2199,7 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
     let map = crate::map_of(MapId(0));
     let rules = crate::default_rules(map);
     let mut view = shop_view(map);
-    view.units[0].set_cast(None);
+    view.units[0].action = None;
     let hero_id = view.units[0].id;
     let courier_id = view.units[1].id;
     view.units[0].abilities = vec![
@@ -2367,6 +2362,7 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
     let rules = crate::default_rules(map);
     let mut view = shop_view(map);
     view.tick = Tick::new(20_000);
+    view.clock.game = 20_000;
     view.viewer = None;
     let courier_id = view.units[1].id;
     let mut ally = dummy_body(500, false);
@@ -2386,7 +2382,8 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
     ally_player.unit = Some(ally.id);
     view.players.push(ally_player);
 
-    view.players[0].set_neutral_offer(Some(NeutralOfferView {
+    view.players[0].own_mut().neutral_offers = vec![NeutralOfferView {
+        tier: 1,
         madstone: 10,
         madstone_cap: Some(15),
         crafted_tier: 0,
@@ -2398,7 +2395,9 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
             item: ItemId::GRISGRIS,
             level: 1,
         }],
-    }));
+        selected_artifact: None,
+        selected_enchantment: None,
+    }];
     let order = Order::CraftNeutral {
         artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
         enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
@@ -2490,7 +2489,7 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
     }
 
     // 3. Pin `may_admit_vector_unit` for Use: no item definition uses `Aim::Vector`.
-    for def in crate::ITEMS {
+    for def in &crate::ITEMS {
         assert_ne!(
             def.aim,
             Some(Aim::Vector),
@@ -2504,7 +2503,6 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
     buy_view.players[0].respawn_left = Ticks::new(100);
     buy_view.players[0].set_gold(Some(5_000));
     buy_view.players[0].set_buyback(Some(dotaoss_proto::BuybackView {
-        cost: 500,
         ready_at: Tick::ZERO,
         respawn_penalty: Ticks::ZERO,
     }));
@@ -2636,7 +2634,6 @@ fn prepared_buy_stock_overflow_and_first_report_dedup_match_uncached_reference()
             team: Team::Radiant,
             item,
             left: u8::from(idx % 2 == 0),
-            max: 4,
             restock_left: Ticks::ZERO,
         });
     }
@@ -2645,28 +2642,24 @@ fn prepared_buy_stock_overflow_and_first_report_dedup_match_uncached_reference()
         team: Team::Radiant,
         item: ItemId::OBSERVER_WARD,
         left: 0,
-        max: 4,
         restock_left: Ticks::new(100),
     });
     stock.push(StockView {
         team: Team::Radiant,
         item: ItemId::OBSERVER_WARD,
         left: 3,
-        max: 4,
         restock_left: Ticks::ZERO,
     });
     stock.push(StockView {
         team: Team::Radiant,
         item: ItemId::SMOKE_OF_DECEIT,
         left: 2,
-        max: 3,
         restock_left: Ticks::ZERO,
     });
     stock.push(StockView {
         team: Team::Radiant,
         item: ItemId::SMOKE_OF_DECEIT,
         left: 0,
-        max: 3,
         restock_left: Ticks::new(100),
     });
 

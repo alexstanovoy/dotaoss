@@ -8,7 +8,7 @@ use dotaoss_core::{
 };
 #[cfg(any(test, feature = "testing"))]
 use dotaoss_proto::Order;
-use dotaoss_proto::{AbilityId, AbilityView, Inflictor, Ticks};
+use dotaoss_proto::{AbilityId, AbilityView, CooldownView, Inflictor, OwnAbilityView, Ticks};
 
 use crate::game::{Entity, World};
 
@@ -37,17 +37,21 @@ fn ability_view(
         id: held.id,
         level: Some(held.level),
         max_level: def.map_or(0, |def| def.max_level),
-        cooldown_left: Ticks::new(held.cooldown),
-        mana_cost: Some(crate::game::cost_after(raw_mana, mana_rate_bp)),
-        range: Some(dotaoss_core::ability_range(held.id, upgrades)),
         aim: dotaoss_core::ability_aim(held.id, upgrades),
         passive: dotaoss_core::ability_passive(held.id, upgrades),
         on,
-        learnable: Some(can_level),
-        charges: 0,
-        charge_restore_left: Ticks::ZERO,
-        visible: true,
-        enabled: None,
+        own: Some(OwnAbilityView {
+            cooldown: (held.cooldown > 0).then(|| CooldownView {
+                left: Ticks::new(held.cooldown),
+                total: Ticks::new(held.cooldown),
+            }),
+            mana_cost: crate::game::cost_after(raw_mana, mana_rate_bp),
+            range: Some(dotaoss_core::ability_range(held.id, upgrades)),
+            learnable: can_level,
+            enabled: true,
+            charges: 0,
+            charge_restore: None,
+        }),
     }
 }
 
@@ -69,17 +73,18 @@ fn empty_ability_view() -> AbilityView {
         id: AbilityId::EMPTY,
         level: Some(0),
         max_level: 0,
-        cooldown_left: Ticks::ZERO,
-        mana_cost: Some(0),
-        range: Some(0),
         aim: dotaoss_proto::Aim::Own,
         passive: true,
         on: false,
-        learnable: Some(false),
-        charges: 0,
-        charge_restore_left: Ticks::ZERO,
-        visible: false,
-        enabled: Some(false),
+        own: Some(OwnAbilityView {
+            cooldown: None,
+            mana_cost: 0,
+            range: Some(0),
+            learnable: false,
+            enabled: false,
+            charges: 0,
+            charge_restore: None,
+        }),
     }
 }
 
@@ -141,9 +146,6 @@ const EVERY_UPGRADE: dotaoss_proto::HeroUpgrades = dotaoss_proto::HeroUpgrades {
 pub struct AbilityHolder {
     level: u8,
     upgrades: dotaoss_proto::HeroUpgrades,
-    /// Whether it has a Scepter in effect. The upgrades do not tell it for every body: a Spirit Bear
-    /// carries a Scepter of its own.
-    scepter: bool,
     /// Whether ability points are its to spend.
     learns: bool,
     /// Whether it is in Elder Dragon Form, which lengthens its casts.
@@ -514,7 +516,7 @@ impl World {
     }
 
     /// Enemy ability projection emits only static base ability slot IDs and
-    /// un-upgraded static base ranges, never querying hidden upgrades,
+    /// un-upgraded static base metadata (`own = None`), never querying hidden upgrades,
     /// `linked_command_active`, or fogged sub-entities.
     fn project_enemy_ability(
         &self,
@@ -530,9 +532,7 @@ impl World {
             rules::NOMINAL_BP,
             dotaoss_proto::HeroUpgrades::default(),
         );
-        view.set_visible(dotaoss_core::ability_visible(ability.id, false, |e| {
-            self.has_effect(entity, e)
-        }));
+        view.own = None;
         view
     }
 
@@ -545,7 +545,6 @@ impl World {
         AbilityHolder {
             level,
             upgrades,
-            scepter: self.has_scepter(entity),
             learns: self.may_learn_directly(entity),
             elder_dragon: self.has_elder_dragon_form(entity),
         }
@@ -574,11 +573,6 @@ impl World {
                     *points_spent.get_or_init(|| book.points_spent())
                 }),
         ));
-        view.set_visible(dotaoss_core::ability_visible(
-            ability.id,
-            holder.scepter,
-            |e| self.has_effect(entity, e),
-        ));
         if !self.linked_command_active(entity, ability.id) {
             view.level = Some(0);
         }
@@ -598,19 +592,27 @@ impl World {
         let def = dotaoss_core::ability_def(ability.id);
         let never_cast = dotaoss_core::ability_passive(ability.id, EVERY_UPGRADE);
         let (charges, charge_restore_left) = self.project_ability_charges(entity, ability);
+        let cd_left = def.map_or(ability.cooldown, |def| {
+            self.cast_wait(entity, *ability, def)
+        });
+        let cooldown = (cd_left > 0).then(|| CooldownView {
+            left: Ticks::new(cd_left),
+            total: Ticks::new(
+                self.ability_cooldown(entity, ability.id, ability.level)
+                    .max(cd_left),
+            ),
+        });
+        let charge_restore = (charge_restore_left > 0).then(|| CooldownView {
+            left: Ticks::new(charge_restore_left),
+            total: Ticks::new(
+                self.ability_recharge_period(entity, ability.id)
+                    .max(charge_restore_left),
+            ),
+        });
         let mut view = AbilityView {
             id: ability.id,
             level: Some(ability.level),
             max_level: book.max_level(ability.id),
-            cooldown_left: Ticks::new(def.map_or(ability.cooldown, |def| {
-                self.cast_wait(entity, *ability, def)
-            })),
-            mana_cost: Some(if never_cast {
-                0
-            } else {
-                self.ability_mana_cost(entity, ability.id, ability.level)
-            }),
-            range: Some(dotaoss_core::ability_range(ability.id, upgrades)),
             aim: def.map_or(dotaoss_proto::Aim::Own, |def| {
                 dotaoss_core::effective_targeting(def, upgrades, ability.auto_cast, |key| {
                     book.has_talent_key(key)
@@ -619,11 +621,19 @@ impl World {
             }),
             passive: dotaoss_core::ability_passive(ability.id, upgrades),
             on: self.ability_on(entity, ability.id) || ability.auto_cast,
-            learnable: Some(false),
-            charges,
-            charge_restore_left: Ticks::new(charge_restore_left),
-            visible: false,
-            enabled: def.map(|_| !never_cast && self.ability_enabled(entity, *ability)),
+            own: Some(OwnAbilityView {
+                cooldown,
+                mana_cost: if never_cast {
+                    0
+                } else {
+                    self.ability_mana_cost(entity, ability.id, ability.level)
+                },
+                range: Some(dotaoss_core::ability_range(ability.id, upgrades)),
+                learnable: false,
+                enabled: def.is_some_and(|_| !never_cast && self.ability_enabled(entity, *ability)),
+                charges,
+                charge_restore,
+            }),
         };
         if holder.elder_dragon
             || matches!(

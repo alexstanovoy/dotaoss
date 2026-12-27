@@ -61,11 +61,11 @@ fn workshop_unit_reads_use_only_current_enemy_observations() {
         enemy.unit.effects.push(EffectView {
             effective_controls: 0,
             id: EffectId::LION_VOODOO,
-            ticks_left: None,
+            key: 0,
+            time: None,
             stacks: None,
             caster: None,
             inflictor: None,
-            ticks_total: None,
         });
         let neutral = snapshot
             .units

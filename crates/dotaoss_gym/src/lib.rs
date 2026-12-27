@@ -17,7 +17,7 @@
 //!   instead of a copy each: the way to step in process.
 //! - [`Episode`]: the caller's code for one game of one slot (its match and whatever its seats'
 //!   clients make of their streams), run on the [`Workers`]. [`SeatEpisode`] is a ready-made one:
-//!   each seat's [`ClientSession`](dotaoss_client::ClientSession) folds its stream, the policy
+//!   each seat's [`ClientSession`](dotaoss_client_sdk::ClientSession) folds its stream, the policy
 //!   reads the sessions and answers with one order per seat.
 //! - [`Lockstep`]: a fixed set of slots stepped together, each slot playing game after game
 //!   (the next one starts on the worker, in the same job that finished the last). For training.

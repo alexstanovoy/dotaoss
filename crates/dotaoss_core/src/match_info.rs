@@ -3,13 +3,12 @@
 use std::fmt;
 use std::sync::Arc;
 
-use dotaoss_proto::limits::{
-    MAX_OPAQUE_CELLS, MAX_SEATS, MAX_SHOP_COMPONENTS, MAX_SHOP_RECIPES, MAX_STATIC_TREES,
-    MAX_TERRAIN_RUNS,
+use dotaoss_proto::limits::MAX_SEATS;
+use dotaoss_proto::{
+    Fixed, ItemId, MapEdition, MapId, MatchInfo, MatchRules, Pick, TickRate, Vec2,
 };
-use dotaoss_proto::{Fixed, ItemId, MapId, MatchInfo, MatchRules, Pick, ShopEntry, TickRate, Vec2};
 
-use crate::{Catalogue, CellGrid, cell_tier, rules};
+use crate::{Catalogue, CellGrid, ShopEntry, ShopZone, Terrain, cell_tier, rules};
 
 /// Maximum number of shop entries, one for each item there is.
 pub const MAX_SHOP_ITEMS: usize = crate::ITEMS.len();
@@ -22,6 +21,7 @@ pub const MAX_TERRAIN_AXIS: u32 = 512;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MatchGeometry {
     map: MapId,
+    map_edition: MapEdition,
     rules: MatchRules,
     schedule: rules::MatchSchedule,
     roster: Vec<Pick>,
@@ -30,13 +30,17 @@ pub struct MatchGeometry {
     terrain_rle: Vec<(u16, u8)>,
     opaque_cells: Vec<(u16, u16)>,
     terrain: Vec<u8>,
+    fountains: [Vec2; 2],
+    secret_shops: Vec<ShopZone>,
+    shop: Vec<ShopEntry>,
     catalogue: Catalogue,
     cheats: bool,
     neutral_items: bool,
 }
 
 impl MatchGeometry {
-    /// Validates the match opener before decoding its terrain or using its rules.
+    /// Validates the match opener and populates static geometry and shop tables from
+    /// `dotaoss_data` keyed by `(info.map, info.map_edition, info.catalogue)`.
     pub fn new(info: &MatchInfo) -> Result<Arc<Self>, MatchInfoError> {
         let rate = info.tick_rate().map_err(|_| {
             if info.tick_rate == 0 {
@@ -55,18 +59,27 @@ impl MatchGeometry {
         }
         validate_picks(&info.picks)?;
         let (catalogue, schedule) = validate_static_inputs(info, rate)?;
+        let map = crate::map_of(info.map);
+        let terrain_data = Terrain::of_edition(info.map, info.map_edition)
+            .ok_or(MatchInfoError::UnsupportedMap(info.map))?;
         let mut roster = info.picks.clone();
         roster.sort_by_key(|pick| pick.slot);
+        let shop = crate::shop_entries(catalogue);
+        validate_recipes(&shop)?;
         Ok(Arc::new(Self {
             map: info.map,
+            map_edition: info.map_edition,
             rules: info.rules,
             schedule,
             roster,
-            trees: info.trees.clone(),
-            terrain_cells: info.terrain_cells,
-            terrain_rle: info.terrain_rle.clone(),
-            opaque_cells: info.opaque_cells.clone(),
-            terrain: decode_terrain(info),
+            trees: terrain_data.tree_positions(),
+            terrain_cells: crate::TERRAIN_CELLS as u32,
+            terrain_rle: terrain_data.terrain_rle.to_vec(),
+            opaque_cells: terrain_data.fow_wall_cells(),
+            terrain: terrain_data.cells.to_vec(),
+            fountains: map.fountains,
+            secret_shops: map.secret_shops.to_vec(),
+            shop,
             catalogue,
             cheats: info.cheats,
             neutral_items: info.neutral_items,
@@ -80,6 +93,10 @@ impl MatchGeometry {
 
     pub const fn map(&self) -> MapId {
         self.map
+    }
+
+    pub const fn map_edition(&self) -> MapEdition {
+        self.map_edition
     }
 
     pub const fn rules(&self) -> &MatchRules {
@@ -113,6 +130,21 @@ impl MatchGeometry {
         &self.terrain
     }
 
+    /// Fountain positions `[Radiant, Dire]` from static map data.
+    pub const fn fountains(&self) -> [Vec2; 2] {
+        self.fountains
+    }
+
+    /// Neutral secret-shop trigger volumes from static map data.
+    pub fn secret_shops(&self) -> &[ShopZone] {
+        &self.secret_shops
+    }
+
+    /// Shop catalogue entries derived from [`Self::catalogue`].
+    pub fn shop(&self) -> &[ShopEntry] {
+        &self.shop
+    }
+
     /// Elevation tier for sight and uphill misses, zero off the map.
     #[inline]
     pub fn ground_tier(&self, at: Vec2) -> u8 {
@@ -134,6 +166,28 @@ impl MatchGeometry {
     /// Whether neutral-item drops and crafting are enabled in this match.
     pub const fn neutral_items(&self) -> bool {
         self.neutral_items
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_custom_terrain(
+        info: &MatchInfo,
+        trees: Vec<Vec2>,
+        terrain_cells: u32,
+        terrain_rle: Vec<(u16, u8)>,
+        opaque_cells: Vec<(u16, u16)>,
+    ) -> Result<Arc<Self>, MatchInfoError> {
+        let mut geom = (*Self::new(info)?).clone();
+        let axis = terrain_cells as usize;
+        let mut terrain = Vec::with_capacity(axis * axis);
+        for &(run, cell) in &terrain_rle {
+            terrain.resize(terrain.len() + usize::from(run), cell);
+        }
+        geom.trees = trees;
+        geom.terrain_cells = terrain_cells;
+        geom.terrain_rle = terrain_rle;
+        geom.opaque_cells = opaque_cells;
+        geom.terrain = terrain;
+        Ok(Arc::new(geom))
     }
 }
 
@@ -349,26 +403,10 @@ fn validate_static_inputs(
     info: &MatchInfo,
     rate: TickRate,
 ) -> Result<(Catalogue, rules::MatchSchedule), MatchInfoError> {
-    check_limit("MatchInfo.trees", info.trees.len(), MAX_STATIC_TREES)?;
-    check_limit(
-        "MatchInfo.terrain_rle",
-        info.terrain_rle.len(),
-        MAX_TERRAIN_RUNS,
-    )?;
-    check_limit(
-        "MatchInfo.opaque_cells",
-        info.opaque_cells.len(),
-        MAX_OPAQUE_CELLS,
-    )?;
-    check_limit("MatchInfo.shop", info.shop.len(), MAX_SHOP_ITEMS)?;
-    validate_shop_zones(info)?;
     let catalogue =
         crate::Catalogue::first(info.catalogue).ok_or(MatchInfoError::OtherCatalogue {
             told: info.catalogue,
         })?;
-    if let Some(entry) = info.shop.iter().find(|entry| !catalogue.holds(entry.id)) {
-        return Err(MatchInfoError::ShopPastCatalogue(entry.id));
-    }
     for (field, valid, bits) in [
         (
             "MatchInfo.rules.wave_lanes",
@@ -403,97 +441,11 @@ fn validate_static_inputs(
     }
     let schedule =
         rules::MatchSchedule::new(&info.rules, rate).map_err(MatchInfoError::RuleOutOfRange)?;
-    if info.terrain_cells == 0 || info.terrain_cells > MAX_TERRAIN_AXIS {
-        return Err(MatchInfoError::TerrainAxis(info.terrain_cells));
-    }
-    if let Some(index) = info.terrain_rle.iter().position(|(run, _)| *run == 0) {
-        return Err(MatchInfoError::ZeroTerrainRun(index));
-    }
-    let expected = u64::from(info.terrain_cells) * u64::from(info.terrain_cells);
-    let actual = info
-        .terrain_rle
-        .iter()
-        .fold(0u64, |sum, (run, _)| sum.saturating_add(u64::from(*run)));
-    if actual != expected {
-        return Err(MatchInfoError::TerrainCoverage { actual, expected });
-    }
-    for &(x, y) in &info.opaque_cells {
-        if u32::from(x) >= info.terrain_cells || u32::from(y) >= info.terrain_cells {
-            return Err(MatchInfoError::OpaqueCellOutOfRange {
-                x,
-                y,
-                cells: info.terrain_cells,
-            });
-        }
-    }
-    validate_positions(
-        "MatchInfo.trees",
-        info.trees.iter().copied(),
-        RawExtent::map(info.terrain_cells),
-    )?;
-    for entry in &info.shop {
-        check_limit(
-            "ShopEntry.components",
-            entry.components.len(),
-            MAX_SHOP_COMPONENTS,
-        )?;
-        check_limit(
-            "ShopEntry.alternatives",
-            entry.alternatives.len(),
-            MAX_SHOP_RECIPES,
-        )?;
-        for parts in &entry.alternatives {
-            check_limit(
-                "ShopEntry.alternatives parts",
-                parts.len(),
-                MAX_SHOP_COMPONENTS,
-            )?;
-        }
-    }
-    validate_recipes(&info.shop)?;
     Ok((catalogue, schedule))
 }
 
-fn validate_shop_zones(info: &MatchInfo) -> Result<(), MatchInfoError> {
-    check_limit(
-        "MatchInfo.secret_shops",
-        info.secret_shops.len(),
-        dotaoss_proto::MAX_SECRET_SHOPS,
-    )?;
-    for shop in &info.secret_shops {
-        check_limit(
-            "ShopZoneView.corners",
-            shop.corners.len(),
-            dotaoss_proto::MAX_SHOP_ZONE_CORNERS,
-        )?;
-        validate_positions(
-            "ShopZoneView.pos",
-            [shop.pos],
-            RawExtent::map(info.terrain_cells),
-        )?;
-        validate_positions(
-            "ShopZoneView.corners",
-            shop.corners.iter().copied(),
-            RawExtent::map(info.terrain_cells),
-        )?;
-        if !crate::shop_zone_is_convex(&shop.corners) {
-            return Err(MatchInfoError::Stream(
-                "shop zone must be a convex counter-clockwise polygon",
-            ));
-        }
-        if !crate::shop_zone_touches(&shop.corners, shop.pos, Fixed::ZERO) {
-            return Err(MatchInfoError::Stream(
-                "shopkeeper must be inside its shop zone",
-            ));
-        }
-    }
-    Ok(())
-}
-
 /// Every item once, every part of a recipe sold, no item built from itself,
-/// and no recipe tree past [`MAX_RECIPE_TREE`]: a client lays a tree out
-/// whole, and a shop of items each made of many of the next would make that
-/// exponential.
+/// and no recipe tree past [`MAX_RECIPE_TREE`].
 fn validate_recipes(shop: &[ShopEntry]) -> Result<(), MatchInfoError> {
     if (1..shop.len()).any(|at| shop[..at].iter().any(|other| other.id == shop[at].id)) {
         return Err(MatchInfoError::InvalidShop("repeats an item"));
@@ -503,9 +455,6 @@ fn validate_recipes(shop: &[ShopEntry]) -> Result<(), MatchInfoError> {
     (0..shop.len()).try_for_each(|root| visit_recipes(shop, root, &mut colors, &mut trees))
 }
 
-/// Depth first over recipe parts, `colors` 1 on the path and 2 once done; the
-/// depth is at most the shop's size. `trees` holds, once an item is done,
-/// the items its first recipe lays out, itself included.
 fn visit_recipes(
     shop: &[ShopEntry],
     at: usize,
@@ -541,14 +490,4 @@ fn visit_recipes(
     trees[at] = tree;
     colors[at] = 2;
     Ok(())
-}
-
-fn decode_terrain(info: &MatchInfo) -> Vec<u8> {
-    let axis = info.terrain_cells as usize;
-    let mut terrain = Vec::with_capacity(axis * axis);
-    for &(run, cell) in &info.terrain_rle {
-        terrain.resize(terrain.len() + usize::from(run), cell);
-    }
-    debug_assert_eq!(terrain.len(), axis * axis);
-    terrain
 }

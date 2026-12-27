@@ -163,7 +163,6 @@ impl ManaCosts {
             payer.hero = Some(player.hero);
             payer.talents = talents.map(|held| held.learned).unwrap_or_default();
             payer.upgrades = player.upgrades().unwrap_or_default();
-            payer.upgrades.scepter_blessing = player.scepter_active().unwrap_or(false);
         }
         let nobody = Payer::default();
         for unit in &mut view.units {
@@ -251,9 +250,10 @@ fn settle_unit(unit: &mut UnitView, payer: &Payer) {
         .chain(&mut unit.town_portal)
         .for_each(|item| settle_item(item, rate));
     if let Some(neutral) = &mut unit.neutral
+        && let Some(artifact) = neutral.artifact
         && let Some(cost) = neutral.mana_cost()
     {
-        neutral.set_mana_cost(Some(item_cost(neutral.artifact, cost, rate)));
+        neutral.set_mana_cost(Some(item_cost(artifact, cost, rate)));
     }
 }
 
@@ -284,7 +284,8 @@ fn rate_of(unit: &UnitView) -> i32 {
 fn harmonizer_cut(unit: &UnitView) -> i32 {
     let worn = unit
         .neutral
-        .and_then(|neutral| item_def(neutral.artifact))
+        .and_then(|neutral| neutral.artifact)
+        .and_then(item_def)
         .filter(|item| item.key == "item_harmonizer")
         .filter(|item| !unit.is_illusion || item.works_on_illusions);
     let Some(harmonizer) = worn else {
@@ -398,11 +399,10 @@ mod tests {
     }
 
     fn spell(id: AbilityId, level: u8, told: i32) -> AbilityView {
-        AbilityView {
-            level: Some(level),
-            mana_cost: Some(told),
-            ..stub_ability(id)
-        }
+        let mut ability = stub_ability(id);
+        ability.level = Some(level);
+        ability.set_mana_cost(Some(told));
+        ability
     }
 
     /// A view of one hero with these spells, each told at the cost its entity holds.
@@ -435,7 +435,11 @@ mod tests {
     fn a_kaya_cuts_a_cost_before_the_next_cast() {
         let remnant = |told| vec![spell(AbilityId::STATIC_REMNANT, 4, told)];
         let mut view = view_of(HeroId::STORM_SPIRIT, remnant(100));
-        view.units[0].set_cast_rates(Some((NOMINAL_BP, 7_500)));
+        view.units[0].set_rates(dotaoss_proto::CastRates {
+            cooldown_bp: NOMINAL_BP,
+            item_cooldown_bp: NOMINAL_BP,
+            mana_cost_bp: 7_500,
+        });
         assert_eq!(settled(&mut view), [75]);
     }
 
@@ -468,7 +472,11 @@ mod tests {
             spell(AbilityId::GALVANIZED, 0, 0),
         ];
         let mut view = view_of(HeroId::STORM_SPIRIT, spells);
-        view.units[0].set_cast_rates(Some((NOMINAL_BP, 7_500)));
+        view.units[0].set_rates(dotaoss_proto::CastRates {
+            cooldown_bp: NOMINAL_BP,
+            item_cooldown_bp: NOMINAL_BP,
+            mana_cost_bp: 7_500,
+        });
         let first = ability_mana_cost(AbilityId::STATIC_REMNANT, 1);
         assert_eq!(settled(&mut view), [cost_after(first, 7_500), 0]);
     }
@@ -484,11 +492,9 @@ mod tests {
         ];
         let mut view = view_of(HeroId::STORM_SPIRIT, spells);
         view.units[0].neutral = Some(NeutralEquipmentView {
-            artifact: dotaoss_core::item_by_key("item_harmonizer").expect("a known item"),
+            artifact: Some(dotaoss_core::item_by_key("item_harmonizer").expect("a known item")),
             enchantment: None,
-            cooldown_left: Ticks::ZERO,
-            mana_cost: None,
-            active: false,
+            own: Some(dotaoss_proto::OwnNeutralView::default()),
         });
         assert_eq!(settled(&mut view)[0], 93);
         view.units[0].abilities[2].set_cooldown_left(Ticks::ZERO);
@@ -566,7 +572,11 @@ mod tests {
         let remnant = spell(AbilityId::STATIC_REMNANT, 4, 100);
         let mut costs = ManaCosts::default();
         let mut standing = view_of(HeroId::STORM_SPIRIT, vec![remnant]);
-        standing.units[0].set_cast_rates(Some((NOMINAL_BP, 7_500)));
+        standing.units[0].set_rates(dotaoss_proto::CastRates {
+            cooldown_bp: NOMINAL_BP,
+            item_cooldown_bp: NOMINAL_BP,
+            mana_cost_bp: 7_500,
+        });
         costs.settle(&mut standing);
         let mut fallen = view_of(HeroId::STORM_SPIRIT, Vec::new());
         fallen.units.clear();

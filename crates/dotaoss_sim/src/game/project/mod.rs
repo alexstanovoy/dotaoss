@@ -80,6 +80,7 @@ impl World {
             teleports,
             glyphs,
             clock,
+            scores,
             runes: _,
             pools,
             lairs,
@@ -88,12 +89,12 @@ impl World {
             predicted_power_rune,
             relocate_warnings,
             ground_zones,
+            portals,
+            sights,
             pause,
-            planted_tree_states,
-            time_of_day_override,
             scans,
+            later,
         } = view;
-        *time_of_day_override = self.time_of_day_override();
         *tick = Tick::new(self.tick);
         *viewed_as = viewer;
         talents.clear();
@@ -101,7 +102,6 @@ impl World {
         self.project_players(viewer, players, &mut scratch.ability_slots);
         self.project_scans(viewer, scans);
         self.project_forest(viewer, felled_trees, planted_trees);
-        self.project_planted_tree_states(viewer, planted_tree_states);
         order_delays.clear();
         skipped_ticks.clear();
         stock.clear();
@@ -110,7 +110,8 @@ impl World {
         teleports.extend(self.teleport_view_rows(viewer));
         glyphs.clear();
         glyphs.extend(self.glyph_views(viewer));
-        *clock = self.clock_shift();
+        *clock = self.project_match_clock();
+        *scores = self.project_scores();
         self.project_pools(viewer, pools);
         lairs.clear();
         lairs.extend(self.project_lairs(viewer));
@@ -121,8 +122,18 @@ impl World {
         relocate_warnings.clear();
         relocate_warnings.extend(self.relocate_warnings());
         self.project_ground_zones(viewer, ground_zones);
+        self.project_portals(viewer, portals);
+        self.project_sights(viewer, sights);
         *pause = self.pause;
         *cheats = self.project_cheats();
+        let raw_later: [dotaoss_proto::LaterFact; 0] = [];
+        dotaoss_core::visibility::project_later_facts(
+            viewer,
+            &raw_later,
+            later,
+            |at| viewer.is_none_or(|team| self.can_see_point(team, at)),
+            |id| self.of_wire(id).is_some_and(|e| self.carried(viewer, e)),
+        );
         debug_assert!(within_limits(view), "a view past the protocol's bounds");
     }
 
@@ -414,8 +425,8 @@ fn bound_entities(
         projectiles
             .retain(|shot| shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept));
         for unit in units.iter_mut() {
-            if unit.control_host().is_some_and(|host| !carried(host)) {
-                unit.set_control_host(None);
+            if unit.host.is_some_and(|host| !carried(host)) {
+                unit.host = None;
             }
             unit.retain_deny_issuers(carried);
             for effect in &mut unit.effects {
@@ -484,7 +495,6 @@ pub fn prepare_recycled_view(view: &mut WorldView) -> bool {
         && recyclable_buffer(&view.players, MAX_SEATS)
         && recyclable_buffer(&view.felled_trees, MAX_STATIC_TREES)
         && recyclable_buffer(&view.planted_trees, MAX_PLANTED_TREES)
-        && recyclable_buffer(&view.planted_tree_states, MAX_PLANTED_TREES)
         && recyclable_buffer(&view.loot, MAX_SNAPSHOT_LOOT)
         && recyclable_buffer(&view.aggro, MAX_VIEW_UNITS)
         && recyclable_buffer(&view.order_delays, MAX_SEATS)
@@ -504,6 +514,9 @@ pub fn prepare_recycled_view(view: &mut WorldView) -> bool {
         && recyclable_buffer(&view.tethers, MAX_TETHERS)
         && recyclable_buffer(&view.relocate_warnings, MAX_RELOCATE_WARNINGS)
         && recyclable_buffer(&view.ground_zones, MAX_GROUND_ZONES_VIEW)
+        && recyclable_buffer(&view.portals, dotaoss_proto::limits::MAX_PORTALS)
+        && recyclable_buffer(&view.sights, dotaoss_proto::limits::MAX_SIGHTS)
+        && recyclable_buffer(&view.later, dotaoss_proto::limits::MAX_LATER_FACTS)
         && view.units.iter().all(UnitView::buffers_fit)
         && view.players.iter().all(PlayerView::buffers_fit)
         && view
@@ -535,7 +548,9 @@ fn within_limits(view: &WorldView) -> bool {
         && view.lairs.len() <= MAX_LAIRS
         && view.felled_trees.len() <= MAX_STATIC_TREES
         && view.planted_trees.len() <= MAX_PLANTED_TREES
-        && view.planted_tree_states.len() <= MAX_PLANTED_TREES
+        && view.portals.len() <= dotaoss_proto::limits::MAX_PORTALS
+        && view.sights.len() <= dotaoss_proto::limits::MAX_SIGHTS
+        && view.later.len() <= dotaoss_proto::limits::MAX_LATER_FACTS
         && view.stock.len() <= 2 * MAX_SHOP_ENTRIES
         && view.skipped_ticks.len() <= MAX_SKIPPED_TICKS
         && view.scans.len() <= 2
@@ -544,10 +559,11 @@ fn within_limits(view: &WorldView) -> bool {
             .iter()
             .all(|scan| scan.radars.len() <= MAX_SCAN_RADARS)
         && view.players.iter().all(|player| {
-            player.neutral_offer().is_none_or(|offer| {
-                offer.artifacts.len() <= MAX_NEUTRAL_ARTIFACTS
-                    && offer.enchantments.len() <= MAX_NEUTRAL_ENCHANTMENTS
-            })
+            player.neutral_offers().len() <= MAX_NEUTRAL_TIERS
+                && player.neutral_offers().iter().all(|offer| {
+                    offer.artifacts.len() <= MAX_NEUTRAL_ARTIFACTS
+                        && offer.enchantments.len() <= MAX_NEUTRAL_ENCHANTMENTS
+                })
         })
         && [
             view.order_delays.len(),

@@ -6,8 +6,8 @@
 
 use core::hint::black_box;
 
-use dotaoss_client::shop::Buyer;
-use dotaoss_client::{AckPolicy, ClientSession, IssuedOrder, Seat, Seated, SessionOptions};
+use dotaoss_client_sdk::shop::Buyer;
+use dotaoss_client_sdk::{AckPolicy, ClientSession, IssuedOrder, Seat, Seated, SessionOptions};
 use dotaoss_proto::{
     ItemId, MapPos, NavTarget, Order, PlayerId, SeatOrder, ServerMsg, SlotId, Tick, TickMode, Vec2,
     decode_payload,

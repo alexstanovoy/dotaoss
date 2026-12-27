@@ -23,6 +23,13 @@ pub trait Transport {
     fn take_receive_wait(&mut self) -> Option<Duration> {
         None
     }
+
+    /// Whether this transport crosses a real network link and should ask the server for
+    /// stream compression (`ClientMsg::Compress(Codec::Deflate)`) by default after `Hello`.
+    /// In-memory transports return `false`.
+    fn wants_compression(&self) -> bool {
+        false
+    }
 }
 
 /// A receive with a bounded wait. None means the interval expired.
@@ -73,5 +80,9 @@ impl<T: Transport> Transport for LobbyLink<T> {
 
     fn take_receive_wait(&mut self) -> Option<Duration> {
         self.link.take_receive_wait()
+    }
+
+    fn wants_compression(&self) -> bool {
+        self.link.wants_compression()
     }
 }

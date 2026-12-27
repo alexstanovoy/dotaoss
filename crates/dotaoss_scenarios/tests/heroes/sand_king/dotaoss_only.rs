@@ -60,8 +60,11 @@ fn sand_storm_publishes_its_area_in_ground_zones() {
         .view_of(sk)
         .ground_zones
         .iter()
-        .filter(|z| z.ability == Ab::SAND_STORM)
-        .map(|z| (z.center, z.radius))
+        .filter(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(Ab::SAND_STORM))
+        .map(|z| (z.at, z.shape))
         .collect();
-    assert_eq!(zones, [(ARENA_WEST, 700)]);
+    assert_eq!(
+        zones,
+        [(ARENA_WEST, dotaoss_proto::ZoneShape::Circle { radius: 700 })]
+    );
 }

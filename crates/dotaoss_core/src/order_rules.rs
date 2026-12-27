@@ -37,10 +37,27 @@
 
 use crate::{AbilityDef, Behavior, ItemDef, TargetTeam};
 use dotaoss_proto::{
-    AbilityId, ActivityFlags, ActivityView, Aim, AlternateAction, AttackTarget, EffectId, EntityId,
-    Fixed, HeroUpgrades, ItemId, ItemSlot, NavTarget, Order, QueueMode, RejectReason, SlotId,
-    StatusFlags, Target, Team, UnitActionPhase, UnitView, Vec2,
+    AbilityId, ActionPhase, ActivityFlags, ActivityView, Aim, AttackTarget, EffectId, EntityId,
+    Fixed, HeroUpgrades, Inflictor, ItemId, ItemSlot, NavTarget, Order, QueueMode, RejectReason,
+    SlotId, StatusFlags, Target, Team, UnitView, Vec2,
 };
+
+/// What an alternate press (double-tap or self-cast) of an ability or item slot resolves to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AlternateAction {
+    /// Cast or use with no target (`Target::None`).
+    NoneTarget,
+    /// Cast or use aimed at the acting unit itself (`Target::Unit(self)`).
+    SelfUnit,
+    /// Cast or use aimed at the acting unit's ground position (`Target::Pos(self.pos)`).
+    SelfPosition,
+    /// Cast or use aimed at or towards the acting unit's own fountain.
+    Fountain,
+    /// Toggle the ability's auto-cast or alt-cast mode (`Order::ToggleAuto`).
+    ToggleAuto,
+    /// Switch the item's mode (Ward Dispenser active ward or attribute switch).
+    SwitchMode,
+}
 
 /// What an order asks of the body it is given to, by the behaviour flags of what it casts or uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,7 +246,7 @@ pub const fn dispose(order: OrderClass, body: BodyState, queue: QueueMode) -> Di
 
 fn held_item(unit: &UnitView, slot: ItemSlot) -> Option<ItemId> {
     if slot == ItemSlot::NEUTRAL {
-        return unit.neutral.map(|equipped| equipped.artifact);
+        return unit.neutral.and_then(|equipped| equipped.artifact);
     }
     crate::admission::item_in(unit, slot).map(|item| item.id)
 }
@@ -238,18 +255,24 @@ fn held_item(unit: &UnitView, slot: ItemSlot) -> Option<ItemId> {
 /// ability of Dota's Teleport Classification ([`AbilityDef::teleport`]).
 #[must_use]
 pub fn channels_teleport(unit: &UnitView) -> bool {
-    if let Some(channel) = unit.channel() {
-        return crate::ability_def(channel.ability).is_some_and(|def| def.teleport);
+    let Some(action) = unit.action else {
+        return false;
+    };
+    if action.phase != ActionPhase::Channel {
+        return false;
     }
-    unit.action_phase()
-        .is_some_and(|action| action.phase == UnitActionPhase::Channel)
-        && unit.active_item().is_some_and(|slot| {
+    match action.inflictor {
+        Some(Inflictor::Ability(id)) => crate::ability_def(id).is_some_and(|def| def.teleport),
+        Some(Inflictor::Item(id)) => crate::item_def(id).is_some_and(|def| def.scroll().is_some()),
+        Some(Inflictor::MapRule(_)) => false,
+        None => unit.active_item().is_some_and(|slot| {
             // The scroll's own slot is empty once the last scroll is sold while it is read.
             slot == ItemSlot::TOWN_PORTAL
                 || held_item(unit, slot)
                     .and_then(crate::item_def)
                     .is_some_and(|def| def.scroll().is_some())
-        })
+        }),
+    }
 }
 
 /// How a client whose player has "Teleports Require Hold/Stop to Cancel" on, as Dota has by
@@ -696,7 +719,7 @@ pub fn purchase_upgrade_restricted(
         .is_some_and(|(grant, u)| grant.upgrade.refuses_another(u))
 }
 
-/// Server-canonical purchase check priority shared between `dotaoss_server` and `dotaoss_client`:
+/// Server-canonical purchase check priority shared between `dotaoss_server` and `dotaoss_client_sdk`:
 /// catalogue -> duplicate permanent upgrade -> non-empty parts -> gold -> parts in catalogue
 /// -> shop access & placement -> stock.
 pub fn purchase_order_of_checks(
@@ -1011,22 +1034,27 @@ pub fn cheat_refusal(
             crate::hero_def(hero).is_some()
         }
         Cheat::SpawnRune { .. } => has_rune_spots,
-        Cheat::RefreshHero { spells, health } => spells || health,
-        Cheat::Restore {
-            health_bp, mana_bp, ..
-        } => health_bp.get().max(mana_bp.get()) > 0,
-        Cheat::SetVitals { hp, mana, .. } => hp.is_some() || mana.is_some(),
+        Cheat::RefreshHero { .. } | Cheat::Restore { .. } | Cheat::SetVitals { .. } => true,
         Cheat::EquipNeutral {
             tier,
             artifact,
             enchantment,
             ..
         } => {
-            let tier = tier.get();
-            let art_ok = crate::neutral_artifact_tier(artifact).is_some_and(|t| t <= tier);
-            let ench_ok =
-                enchantment.is_none_or(|e| crate::neutral_enchantment_level(tier, e).is_some());
-            art_ok && ench_ok
+            let has_piece = artifact.is_some() || enchantment.is_some();
+            let art_ok = artifact.is_none_or(|a| {
+                crate::neutral_artifact_tier(a).is_some_and(|at| tier.is_none_or(|t| at <= t.get()))
+            });
+            let ench_ok = enchantment.is_none_or(|e| {
+                e.level >= 1
+                    && match tier {
+                        Some(t) => crate::neutral_enchantment_level(t.get(), e.item).is_some(),
+                        None => {
+                            (1..=4).any(|t| crate::neutral_enchantment_level(t, e.item).is_some())
+                        }
+                    }
+            });
+            has_piece && art_ok && ench_ok
         }
         Cheat::SpawnUnit { unit, .. } => demo_unit_def(unit).is_some(),
         Cheat::ApplyModifier { .. }
@@ -1074,7 +1102,9 @@ pub fn cheat_refusal(
         | Cheat::SetFacing { .. }
         | Cheat::Dispel { .. }
         | Cheat::PlantTree { .. }
-        | Cheat::ReliableGold { .. } => true,
+        | Cheat::ReliableGold { .. }
+        | Cheat::DemoRegen { .. }
+        | Cheat::DemoXp { .. } => true,
     };
     if valid {
         Ok(())
@@ -1272,9 +1302,11 @@ pub struct ActivityFacts {
     pub hasted: bool,
     /// Visual flight (`Stats::flies`), distinct from ground unobstructed movement.
     pub flies: bool,
+    /// True when the unit is actively walking/moving (even if blocked by body collision).
+    pub moving: bool,
     /// Unit's authored KV `MovementSpeedActivityModifiers` `(name, min_speed)` sorted ascending.
     pub move_speed_modifiers: &'static [(&'static str, i32)],
-    pub action_phase: Option<UnitActionPhase>,
+    pub action_phase: Option<ActionPhase>,
     /// Effective attack speed (already clamped to `MIN_ATTACK_SPEED..=MAX_ATTACK_SPEED`).
     pub attack_speed: Fixed,
     pub cast_speed_pct: i32,
@@ -1285,8 +1317,8 @@ pub struct ActivityFacts {
 /// basis points (`10_000` = 1.0x) solely from simulation rules and authored KV tables.
 ///
 /// Only thresholds present in Dota's KV (`MovementSpeedActivityModifiers`) and active simulation
-/// states (`hasted`, `flies`) set modifier bits; unprobed global cutoffs (such as `INJURED` HP
-/// fraction or universal speed ratios) are never fabricated.
+/// states (`hasted`, `flies`, `moving`) set modifier bits; unprobed global cutoffs (such as
+/// `INJURED` HP fraction or universal speed ratios) are never fabricated.
 pub fn derive_activity(facts: ActivityFacts) -> ActivityView {
     let mut bits = 0u32;
     let kv_mod = facts
@@ -1308,6 +1340,9 @@ pub fn derive_activity(facts: ActivityFacts) -> ActivityView {
     if facts.flies {
         bits |= ActivityFlags::FLYING;
     }
+    if facts.moving {
+        bits |= ActivityFlags::MOVING;
+    }
 
     let nominal = i64::from(ActivityView::NOMINAL_RATE_BP);
     #[expect(
@@ -1317,7 +1352,7 @@ pub fn derive_activity(facts: ActivityFacts) -> ActivityView {
         reason = "divisors are strictly positive (> 0 / BASE_ATTACK_SPEED / clamp(1, 100)); products are widened to i64 and clamped to u32 before casting"
     )]
     let rate_bp = match facts.action_phase {
-        None | Some(UnitActionPhase::IdleMove) => {
+        None => {
             if facts.base_move_speed > 0 {
                 let base_raw = i64::from(Fixed::from_int(facts.base_move_speed).raw);
                 let speed_raw = i64::from(facts.move_speed.raw.max(0));
@@ -1326,17 +1361,17 @@ pub fn derive_activity(facts: ActivityFacts) -> ActivityView {
                 ActivityView::NOMINAL_RATE_BP
             }
         }
-        Some(UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing) => {
+        Some(ActionPhase::AttackWindup | ActionPhase::AttackBackswing) => {
             let base_as_raw = i64::from(Fixed::from_int(crate::rules::BASE_ATTACK_SPEED).raw);
             let as_raw = i64::from(facts.attack_speed.raw.max(0));
             ((as_raw * nominal) / base_as_raw).clamp(1, i64::from(u32::MAX)) as u32
         }
-        Some(UnitActionPhase::CastPoint | UnitActionPhase::CastBackswing) => {
+        Some(ActionPhase::CastPoint | ActionPhase::CastBackswing) => {
             let num = i64::from((100 + facts.cast_speed_pct).max(1)) * nominal;
             let den = i64::from((100 - facts.cast_time_reduction_pct).clamp(1, 100));
             (num / den).clamp(1, i64::from(u32::MAX)) as u32
         }
-        Some(UnitActionPhase::Channel) => ActivityView::NOMINAL_RATE_BP,
+        Some(ActionPhase::Channel) => ActivityView::NOMINAL_RATE_BP,
     };
 
     ActivityView {
@@ -1750,6 +1785,7 @@ mod tests {
             base_move_speed: 280,
             hasted: false,
             flies: false,
+            moving: false,
             move_speed_modifiers: cm_mods,
             action_phase: None,
             attack_speed: Fixed::from_int(100),
@@ -1816,14 +1852,14 @@ mod tests {
         );
 
         let attack = derive_activity(ActivityFacts {
-            action_phase: Some(UnitActionPhase::AttackWindup),
+            action_phase: Some(ActionPhase::AttackWindup),
             attack_speed: Fixed::from_int(250),
             ..base
         });
         assert_eq!(attack.rate_bp, 25_000);
 
         let cast = derive_activity(ActivityFacts {
-            action_phase: Some(UnitActionPhase::CastPoint),
+            action_phase: Some(ActionPhase::CastPoint),
             cast_speed_pct: 50,
             cast_time_reduction_pct: 20,
             ..base

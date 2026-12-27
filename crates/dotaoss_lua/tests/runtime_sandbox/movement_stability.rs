@@ -50,7 +50,7 @@ fn the_observation_history_query_does_not_replace_the_scripts_movement_intent() 
 
 #[test]
 fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{Cheat, Order, Vec2};
     fn setup() -> (
         dotaoss_world::local::LocalMatch,
@@ -191,7 +191,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
 
 #[test]
 fn the_entity_tracker_restarts_observed_history_after_a_death_and_respawn_gap() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::Cheat;
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
@@ -279,7 +279,7 @@ fn the_entity_tracker_restarts_observed_history_after_a_death_and_respawn_gap() 
 
 #[test]
 fn the_entity_tracker_keeps_consecutive_positions_across_a_death_and_immediate_respawn() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::Cheat;
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);

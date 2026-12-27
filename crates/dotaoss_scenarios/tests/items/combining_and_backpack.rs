@@ -1274,11 +1274,13 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
             seq: 10,
             order: recorded_buy.clone(),
             seen: dotaoss_proto::Tick::new(1),
+            layout: None,
         },
         OutgoingOrder {
             seq: 11,
             order: recorded_buy.clone(),
             seen: dotaoss_proto::Tick::new(1),
+            layout: None,
         },
     ];
     let step2 = local.step(&[&orders]).expect("tick 2");

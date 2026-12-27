@@ -8,7 +8,7 @@ pub struct Tls {
     #[cfg(feature = "native")]
     pub(crate) control: radovid_client::TlsConfig,
     #[cfg(feature = "native")]
-    pub(crate) game: dotaoss_client::TlsConfig,
+    pub(crate) game: dotaoss_client_sdk::TlsConfig,
 }
 
 #[cfg(feature = "native")]
@@ -17,7 +17,7 @@ impl Tls {
     pub fn webpki() -> Tls {
         Tls {
             control: radovid_client::TlsConfig::webpki(),
-            game: dotaoss_client::TlsConfig::webpki(),
+            game: dotaoss_client_sdk::TlsConfig::webpki(),
         }
     }
 
@@ -25,7 +25,7 @@ impl Tls {
     pub fn trust_pem(pem: &str) -> std::io::Result<Tls> {
         Ok(Tls {
             control: radovid_client::TlsConfig::trust_pem(pem)?,
-            game: dotaoss_client::TlsConfig::trust_pem(pem)?,
+            game: dotaoss_client_sdk::TlsConfig::trust_pem(pem)?,
         })
     }
 }

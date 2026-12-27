@@ -2,7 +2,7 @@
 
 mod support;
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{Limits, ModuleBank, ScriptKind};
 use dotaoss_proto::{
     Audience, Body, Cheat, HeroId, Line, Ping, PingAt, PingKind, SlotId, Speaker, Team, Vec2,
@@ -91,13 +91,13 @@ fn dota_time_follows_the_match_clock_after_a_clock_advance() {
     let view = session.current().expect("shifted game view");
     let horn = session.statics().metadata().rules.pregame_ticks;
     assert_eq!(
-        (view.game_tick().index() - horn.count()) / 30,
+        (view.game_tick(horn).index() - horn.count()) / 30,
         720,
         "received match clock has advanced to 12:00"
     );
 
     // Rule (`WorldView::game_tick` doc): the clock shows the game tick less the pregame horn.
-    let shown = f64::from(view.game_tick().index() - horn.count()) / 30.0;
+    let shown = f64::from(view.game_tick(horn).index() - horn.count()) / 30.0;
     let source = format!(
         r#"
         function Think()

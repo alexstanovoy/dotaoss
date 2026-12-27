@@ -1,7 +1,7 @@
 //! Effect, modifier, and damage-barrier projection.
 
 use dotaoss_core::{ModifierKind, effect_def};
-use dotaoss_proto::{BarrierView, EffectView, StatusFlags, Team, Ticks};
+use dotaoss_proto::{BarrierView, CooldownView, EffectView, StatusFlags, Team, Ticks};
 
 use super::wire_id;
 use crate::game::{Entity, World};
@@ -35,10 +35,10 @@ impl World {
             .modifiers
             .get(entity)
             .into_iter()
-            .flat_map(|on_it| on_it.active())
-            .chain(journey.iter())
-            .filter(|held| !held.kind.seal_slow_suppressed(spell_immune));
-        for held in visible {
+            .flat_map(|on_it| on_it.active_with_ids())
+            .chain(journey.iter().map(|held| (held, 0)))
+            .filter(|(held, _)| !held.kind.seal_slow_suppressed(spell_immune));
+        for (held, instance_id) in visible {
             let id = held.effect_id();
             if effect_def(id).is_some_and(|def| {
                 def.hidden
@@ -55,7 +55,12 @@ impl World {
             {
                 continue;
             }
-            let mut effect = self.project_effect(viewer, held, id, debuff_immune);
+            let raw_key = if instance_id != 0 {
+                instance_id
+            } else {
+                0x8000_0000 | u32::from(id.0)
+            };
+            let mut effect = self.project_effect(viewer, held, id, raw_key, debuff_immune);
             barriers.extend(self.barrier_of(entity, held));
             let count = match held.kind {
                 dotaoss_core::ModifierKind::BoneChill { stacks, .. } => Some(u32::from(stacks)),
@@ -66,8 +71,10 @@ impl World {
                 if let Some(counter) = effects.iter_mut().find(|counter| counter.id == id) {
                     let stacks = counter.stacks.unwrap_or(0) + strength;
                     let controls = counter.effective_controls | effect.effective_controls;
-                    if effect.ticks_left >= counter.ticks_left {
+                    let keep_key = counter.key;
+                    if effect.time.map(|t| t.left) >= counter.time.map(|t| t.left) {
                         *counter = effect;
+                        counter.key = keep_key;
                     }
                     counter.stacks = Some(stacks);
                     counter.effective_controls = controls;
@@ -93,8 +100,8 @@ impl World {
         {
             effects.push(EffectView {
                 id: effect,
-                ticks_left: None,
-                ticks_total: None,
+                key: 0xC000_0000 | u32::from(effect.0),
+                time: None,
                 stacks: None,
                 caster: Some(push.source)
                     .filter(|by| self.carried(viewer, *by))
@@ -142,13 +149,14 @@ impl World {
         viewer: Option<Team>,
         held: &crate::game::Modifier,
         id: dotaoss_proto::EffectId,
+        key: u32,
         bearer_immune: bool,
     ) -> EffectView {
-        let (ticks_left, ticks_total) = effect_clock(held);
         EffectView {
             effective_controls: self.held_controls(held, bearer_immune),
             id,
-            ticks_left,
+            key,
+            time: effect_clock(held),
             stacks: if self.disabled(held) {
                 Some(0)
             } else {
@@ -164,7 +172,6 @@ impl World {
             inflictor: held
                 .inflictor
                 .or_else(|| fallback_effect_inflictor(held.kind)),
-            ticks_total,
         }
     }
 }
@@ -195,7 +202,7 @@ fn fallback_effect_inflictor(kind: ModifierKind) -> Option<dotaoss_proto::Inflic
 /// [`Modifier::prolong`](crate::game::Modifier::prolong), a refresh by setting
 /// both. The widening below only keeps a view publishable should a new path
 /// forget that; tests assert it never has to.
-fn effect_clock(held: &crate::game::Modifier) -> (Option<Ticks>, Option<Ticks>) {
+fn effect_clock(held: &crate::game::Modifier) -> Option<CooldownView> {
     debug_assert!(
         held.ticks_left.is_none()
             || matches!(
@@ -205,11 +212,9 @@ fn effect_clock(held: &crate::game::Modifier) -> (Option<Ticks>, Option<Ticks>) 
         "{:?} has more time left than its full length: {held:?}",
         held.effect_id(),
     );
-    let Some(left) = held.ticks_left.get() else {
-        return (None, None);
-    };
-    (
-        Some(Ticks::new(left)),
-        Some(Ticks::new(held.ticks_total.unwrap_or(left).max(left))),
-    )
+    let left = held.ticks_left.get()?;
+    Some(CooldownView {
+        left: Ticks::new(left),
+        total: Ticks::new(held.ticks_total.unwrap_or(left).max(left)),
+    })
 }

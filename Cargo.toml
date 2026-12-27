@@ -6,7 +6,7 @@ members = [
     "crates/dotaoss_bot_sdk",
     "crates/dotaoss_bridge",
     "crates/dotaoss_dem_convert",
-    "crates/dotaoss_client",
+    "crates/dotaoss_client_sdk",
     "crates/dotaoss_core",
     "crates/dotaoss_data",
     "crates/dotaoss_derive",
@@ -30,7 +30,7 @@ default-members = [
     "crates/dotaoss_bot",
     "crates/dotaoss_bot_sdk",
     "crates/dotaoss_bridge",
-    "crates/dotaoss_client",
+    "crates/dotaoss_client_sdk",
     "crates/dotaoss_core",
     "crates/dotaoss_data",
     "crates/dotaoss_derive",
@@ -78,7 +78,7 @@ luagee = { version = "1.0.0", default-features = false }
 dotaoss_bot = { path = "crates/dotaoss_bot", version = "=0.1.0", default-features = false }
 dotaoss_bot_sdk = { path = "crates/dotaoss_bot_sdk", version = "=0.1.0", default-features = false }
 dotaoss_bridge = { path = "crates/dotaoss_bridge", version = "=0.1.0", default-features = false }
-dotaoss_client = { path = "crates/dotaoss_client", version = "=0.1.0", default-features = false }
+dotaoss_client_sdk = { path = "crates/dotaoss_client_sdk", version = "=0.1.0", default-features = false }
 dotaoss_core = { path = "crates/dotaoss_core", version = "=0.1.0", default-features = false }
 dotaoss_data = { path = "crates/dotaoss_data", version = "=0.1.0", default-features = false }
 dotaoss_derive = { path = "crates/dotaoss_derive", version = "=0.1.0", default-features = false }

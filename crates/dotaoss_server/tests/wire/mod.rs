@@ -56,8 +56,8 @@ pub enum Wire {
 
 /// Where a client reaches `target`, which speaks `wire`, by the client
 /// library's own transport.
-pub fn endpoint(wire: Wire, target: &str) -> dotaoss_client::Endpoint {
-    let endpoint = |text: &str| dotaoss_client::Endpoint::parse(text).expect("an endpoint");
+pub fn endpoint(wire: Wire, target: &str) -> dotaoss_client_sdk::Endpoint {
+    let endpoint = |text: &str| dotaoss_client_sdk::Endpoint::parse(text).expect("an endpoint");
     match wire {
         Wire::Tcp => endpoint(target),
         #[cfg(feature = "websocket")]
@@ -66,7 +66,7 @@ pub fn endpoint(wire: Wire, target: &str) -> dotaoss_client::Endpoint {
         Wire::Wss => {
             let port = target.rsplit(':').next().expect("a port");
             let pem = std::fs::read_to_string(CERT).expect("the test certificate");
-            let tls = dotaoss_client::TlsConfig::trust_pem(&pem).expect("a trusted cert");
+            let tls = dotaoss_client_sdk::TlsConfig::trust_pem(&pem).expect("a trusted cert");
             endpoint(&format!("wss://localhost:{port}")).with_tls(tls)
         }
     }

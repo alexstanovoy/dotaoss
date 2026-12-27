@@ -26,7 +26,7 @@ pub(crate) fn source2_cell_coordinate(cell: u32, fraction: f32) -> f64 {
 
 /// Maximum valid raw coordinate inside the 288-cell DotaOSS map (`18432 * 65536 - 1`).
 const MAP_MAX_RAW: i32 = (rules::GRID_CELLS as i32 * rules::GRID_CELL_SIZE) * 65536 - 1;
-/// Projectile margin outside the map edge (matches `dotaoss_client::limits::PROJECTILE_MAP_MARGIN`).
+/// Projectile margin outside the map edge (matches `dotaoss_client_sdk::limits::PROJECTILE_MAP_MARGIN`).
 const PROJECTILE_MARGIN_RAW: i32 = 2_048 * 65536;
 
 /// The largest whole number, and the longest time in ticks, a recording is believed: far past any

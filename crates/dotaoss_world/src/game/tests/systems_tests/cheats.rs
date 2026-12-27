@@ -45,10 +45,12 @@ fn repeated_experience_grants_cannot_overflow_the_seat_total() {
 
 #[test]
 fn an_unbounded_cheat_is_turned_away_even_when_it_skips_the_gate() {
-    let (mut world, hero) = world_with(true);
+    let (world, hero) = world_with(true);
+    let _ = (world, hero);
     let unbounded = spec(|s| s.max_hp = ModifierSpec::MAX_SCALE + 1);
     assert!(dotaoss_proto::BoundedModifierSpec::new(unbounded).is_none());
     assert!(dotaoss_proto::ModifierTicks::new(0).is_none());
+    assert!(dotaoss_proto::CheatVitals::from_options(None, None).is_none());
     // Both unbounded spec and zero ticks fail wire decode before reaching World.
     for raw in [
         dotaoss_proto::encode_frame_to_vec(&(
@@ -71,19 +73,6 @@ fn an_unbounded_cheat_is_turned_away_even_when_it_skips_the_gate() {
             Err(dotaoss_proto::CodecError::Malformed)
         );
     }
-    // Cross-field invalid SetVitals is still turned away even if constructed in memory.
-    let hp_before = world.health.get(hero).unwrap().hp;
-    world.cheat(
-        SlotId::of::<0>(),
-        Some(hero),
-        Cheat::SetVitals {
-            target: Target::None,
-            hp: None,
-            mana: None,
-        },
-        &mut Vec::new(),
-    );
-    assert_eq!(world.health.get(hero).unwrap().hp, hp_before);
 }
 
 #[test]
@@ -231,24 +220,15 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
     cheat(&mut world, Cheat::Teleport { at: arena });
 
     // 1. SetVitals sets HP and mana directly without firing EventKind::Damaged.
-    assert_eq!(
-        world.check_cheat(
-            SlotId::of::<0>(),
-            Some(hero),
-            &Cheat::SetVitals {
-                target: Target::None,
-                hp: None,
-                mana: None,
-            },
-        ),
-        Err(RejectReason::BadCheat)
-    );
+    assert!(dotaoss_proto::CheatVitals::from_options(None, None).is_none());
     let ev = cheat(
         &mut world,
         Cheat::SetVitals {
             target: Target::None,
-            hp: Some(dotaoss_proto::CheatHp::of::<123>()),
-            mana: Some(dotaoss_proto::CheatMana::of::<45>()),
+            vitals: dotaoss_proto::CheatVitals::Both {
+                hp: dotaoss_proto::CheatHp::of::<123>(),
+                mana: dotaoss_proto::CheatMana::of::<45>(),
+            },
         },
     );
     assert!(
@@ -263,8 +243,10 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
         &mut world,
         Cheat::SetVitals {
             target: Target::None,
-            hp: Some(dotaoss_proto::CheatHp::of::<999_999>()),
-            mana: Some(dotaoss_proto::CheatMana::of::<999_999>()),
+            vitals: dotaoss_proto::CheatVitals::Both {
+                hp: dotaoss_proto::CheatHp::of::<999_999>(),
+                mana: dotaoss_proto::CheatMana::of::<999_999>(),
+            },
         },
     );
     let max_hp = world.stats.get(hero).unwrap().max_hp;
@@ -369,8 +351,8 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
             SlotId::of::<0>(),
             Some(hero),
             &Cheat::EquipNeutral {
-                tier: dotaoss_proto::CheatNeutralTier::of::<1>(),
-                artifact: ItemId::BLINK_DAGGER,
+                tier: Some(dotaoss_proto::CheatNeutralTier::of::<1>()),
+                artifact: Some(ItemId::BLINK_DAGGER),
                 enchantment: None,
                 curio_boost: false,
             },
@@ -380,9 +362,12 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
     cheat(
         &mut world,
         Cheat::EquipNeutral {
-            tier: dotaoss_proto::CheatNeutralTier::of::<2>(),
-            artifact: bubble,
-            enchantment: Some(quick),
+            tier: Some(dotaoss_proto::CheatNeutralTier::of::<2>()),
+            artifact: Some(bubble),
+            enchantment: Some(dotaoss_proto::NeutralEnchantmentView {
+                item: quick,
+                level: 2,
+            }),
             curio_boost: true,
         },
     );
@@ -407,8 +392,8 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
     cheat(
         &mut world,
         Cheat::EquipNeutral {
-            tier: dotaoss_proto::CheatNeutralTier::of::<2>(),
-            artifact: mask,
+            tier: Some(dotaoss_proto::CheatNeutralTier::of::<2>()),
+            artifact: Some(mask),
             enchantment: None,
             curio_boost: false,
         },

@@ -6,9 +6,9 @@
 use dotaoss_core::{NeutralKind, rules};
 use dotaoss_proto::{
     AbilityId as Ab, CreepSide, DamageKind, EffectId as Ef, EntityId, EventKind, Fixed,
-    FrameReader, GoldAward, GoldAwardKind as Gak, HeroId, Inflictor, ItemId, MAX_DEATH_GOLD_AWARDS,
-    MAX_EVENTS_PER_BATCH, MAX_ORDERS_PER_TICK, MAX_PLANTED_TREES, MAX_SEATS, MAX_STATIC_TREES,
-    ModifierSpec, ServerMsg, SlotId, Team, UnitKind as Uk, Vec2, encode_frame_to_vec,
+    FrameReader, GoldWhy, HeroId, Inflictor, ItemId, MAX_EVENTS_PER_BATCH, MAX_ORDERS_PER_TICK,
+    MAX_PLANTED_TREES, MAX_SEATS, MAX_STATIC_TREES, ModifierSpec, Payment, ServerMsg, SlotId, Team,
+    UnitKind as Uk, Vec2, encode_frame_to_vec,
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::ServerKits as _;
@@ -42,15 +42,26 @@ fn any_died_event(s: &TestServer, viewer: SeatHandle, mark: Checkpoint) -> Event
         .clone()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GoldPayment {
+    recipient: SlotId,
+    team: Team,
+    why: GoldWhy,
+    amount: i32,
+    gross: i32,
+}
+
 fn assert_hidden_bounty(s: &TestServer, viewer: SeatHandle, mark: Checkpoint) {
     assert!(matches!(
         any_died_event(s, viewer, mark),
-        EventKind::Died {
-            bounty: None,
-            bounty_gross: None,
-            ..
-        }
+        EventKind::Died { .. }
     ));
+    assert!(
+        s.events_for(viewer)
+            .since(mark)
+            .all()
+            .all(|e| !matches!(e.kind, EventKind::Paid { .. }))
+    );
 }
 
 fn died_bounties(
@@ -59,14 +70,24 @@ fn died_bounties(
     mark: Checkpoint,
     unit_id: EntityId,
 ) -> (Option<i32>, Option<u16>) {
-    match died_event(s, viewer, mark, unit_id) {
-        EventKind::Died {
-            bounty,
-            bounty_gross,
-            ..
-        } => (bounty, bounty_gross),
-        _ => unreachable!(),
-    }
+    let _ = died_event(s, viewer, mark, unit_id);
+    s.events_for(viewer)
+        .since(mark)
+        .all()
+        .find_map(|e| match e.kind {
+            EventKind::Paid {
+                payment:
+                    Payment::Gold {
+                        amount,
+                        gross,
+                        why: GoldWhy::KillBounty,
+                    },
+                from: Some(u),
+                ..
+            } if u == unit_id => Some((Some(amount), u16::try_from(gross).ok())),
+            _ => None,
+        })
+        .unwrap_or((None, None))
 }
 
 fn died_awards(
@@ -74,11 +95,29 @@ fn died_awards(
     viewer: SeatHandle,
     mark: Checkpoint,
     unit_id: EntityId,
-) -> Option<Vec<GoldAward>> {
-    match died_event(s, viewer, mark, unit_id) {
-        EventKind::Died { awards, .. } => awards.map(|b| *b),
-        _ => unreachable!(),
-    }
+) -> Option<Vec<GoldPayment>> {
+    let _ = died_event(s, viewer, mark, unit_id);
+    let list: Vec<GoldPayment> = s
+        .events_for(viewer)
+        .since(mark)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Paid {
+                to,
+                team,
+                payment: Payment::Gold { amount, gross, why },
+                from: Some(u),
+            } if u == unit_id => Some(GoldPayment {
+                recipient: to,
+                team,
+                why,
+                amount,
+                gross,
+            }),
+            _ => None,
+        })
+        .collect();
+    (!list.is_empty()).then_some(list)
 }
 
 fn respawn_now(s: &mut TestServer, hero: SeatHandle) {
@@ -86,7 +125,7 @@ fn respawn_now(s: &mut TestServer, hero: SeatHandle) {
     s.wait_respawn(hero);
 }
 
-fn award_sum(awards: &[GoldAward], slot: u8) -> i32 {
+fn award_sum(awards: &[GoldPayment], slot: u8) -> i32 {
     awards
         .iter()
         .filter(|a| a.recipient == SlotId::new(slot).expect("slot"))
@@ -180,10 +219,8 @@ fn creep_bounty_ranges_upgrades_privacy_and_public_hero_kill_gold() {
     let (mark_h, dire_id) = (s.checkpoint(), s.seen_hero(rad, dire).id);
     s.hero(rad).destroy(dire);
     let rad_b = died_bounties(&s, rad, mark_h, dire_id).0;
-    let EventKind::Died { bounty: dire_b, .. } = any_died_event(&s, dire, mark_h) else {
-        unreachable!()
-    };
-    assert!(rad_b.is_some_and(|b| b > 0) && rad_b == dire_b);
+    assert!(rad_b.is_some_and(|b| b > 0));
+    assert_hidden_bounty(&s, dire, mark_h);
 }
 
 #[test]
@@ -237,11 +274,11 @@ fn flagbearer_bonus_radius_xp_and_enemy_privacy() {
     let awards = died_awards(&s, killer, mark, flag_id).expect("Radiant awards");
     let kill_aw = awards
         .iter()
-        .find(|a| a.kind == Gak::KillBounty)
+        .find(|a| a.why == GoldWhy::KillBounty)
         .expect("KillBounty");
     let bonus: Vec<_> = awards
         .iter()
-        .filter(|a| a.kind == Gak::FlagbearerBonus)
+        .filter(|a| a.why == GoldWhy::FlagbearerBonus)
         .collect();
     assert_eq!((kill_aw.recipient, bonus.len()), (SlotId::of::<0>(), 2));
     assert!(
@@ -254,14 +291,7 @@ fn flagbearer_bonus_radius_xp_and_enemy_privacy() {
     assert!((44..=49).contains(&bonus_amt), "bonus={bonus_amt}");
     assert!(dg[0] >= kill_aw.amount + bonus_amt && dg[1] >= bonus_amt && dg[2] <= 1 && dg[3] <= 1);
     assert_eq!(s.player(killer).xp(), xp_killer0, "2000u killer gets 0 XP");
-    assert!(matches!(
-        any_died_event(&s, dire, mark),
-        EventKind::Died {
-            bounty: None,
-            awards: None,
-            ..
-        }
-    ));
+    assert_hidden_bounty(&s, dire, mark);
 }
 
 #[test]
@@ -276,12 +306,12 @@ fn flagbearer_full_purse_reports_zero_paid_and_positive_gross() {
     assert!(
         awards
             .iter()
-            .any(|a| a.kind == Gak::KillBounty && a.amount == 0 && a.gross >= 34)
+            .any(|a| a.why == GoldWhy::KillBounty && a.amount == 0 && a.gross >= 34)
     );
     assert!(
         awards
             .iter()
-            .any(|a| a.kind == Gak::FlagbearerBonus && a.amount == 0 && a.gross >= 44)
+            .any(|a| a.why == GoldWhy::FlagbearerBonus && a.amount == 0 && a.gross >= 44)
     );
 }
 
@@ -294,16 +324,10 @@ fn flagbearer_deny_pays_zero_gold_and_half_xp() {
     s.hero(dire_den).at(offset(f_pos, 80, 0));
     let (xp0, mark) = (s.player(rad_obs).xp(), s.checkpoint());
     s.hero(dire_den).destroy(flag);
-    let EventKind::Died {
-        bounty,
-        denied,
-        awards,
-        ..
-    } = died_event(&s, dire_den, mark, f_id)
-    else {
+    let EventKind::Died { denied, .. } = died_event(&s, dire_den, mark, f_id) else {
         unreachable!()
     };
-    assert!(denied && bounty == Some(0) && awards.as_deref().is_none_or(Vec::is_empty));
+    assert!(denied && died_awards(&s, dire_den, mark, f_id).is_none());
     assert_eq!(
         s.player(rad_obs).xp() - xp0,
         rules::FLAGBEARER_XP * rules::DENIED_XP_PCT / 100
@@ -327,15 +351,14 @@ fn flagbearer_player_illusion_kill_awards_bonus() {
     assert!(
         awards
             .iter()
-            .any(|a| a.kind == Gak::FlagbearerBonus && a.amount >= 44)
+            .any(|a| a.why == GoldWhy::FlagbearerBonus && a.amount >= 44)
     );
-    if let Some(ev) = s
-        .events_for(dire)
-        .since(mark)
-        .find(|ev| matches!(ev, EventKind::Died { unit, .. } if *unit == f_id))
-    {
-        assert!(matches!(ev.kind, EventKind::Died { awards: None, .. }));
-    }
+    assert!(
+        s.events_for(dire)
+            .since(mark)
+            .all()
+            .all(|ev| !matches!(ev.kind, EventKind::Paid { .. }))
+    );
 }
 
 #[test]
@@ -487,7 +510,7 @@ fn kill_credit_multiple_damagers_split_bounty_and_spend_first_blood() {
     let kb = died_awards(&s, h1, mark_fb, vid2)
         .unwrap()
         .into_iter()
-        .find(|a| a.kind == Gak::KillBounty)
+        .find(|a| a.why == GoldWhy::KillBounty)
         .expect("KillBounty");
     assert_eq!(kb.amount, 110);
 }
@@ -600,7 +623,7 @@ fn kill_credit_scaled_assist_gold_and_team_award_privacy() {
         awards
             .iter()
             .find(|aw| {
-                aw.recipient == SlotId::new(slot).expect("slot") && aw.kind == Gak::AssistGold
+                aw.recipient == SlotId::new(slot).expect("slot") && aw.why == GoldWhy::Assist
             })
             .unwrap()
             .amount
@@ -610,10 +633,7 @@ fn kill_credit_scaled_assist_gold_and_team_award_privacy() {
         (award_sum(&awards, 0), award_sum(&awards, 1)),
         (s.player(k).gold() - g_k, s.player(a).gold() - g_a)
     );
-    assert!(matches!(
-        any_died_event(&s, v, mark),
-        EventKind::Died { awards: None, .. }
-    ));
+    assert_hidden_bounty(&s, v, mark);
 }
 
 #[test]
@@ -630,7 +650,7 @@ fn kill_credit_ten_seat_match_awards_within_cap() {
     let (v_id, mark) = (s.seen_hero(k, v).id, s.checkpoint());
     s.hero(k).destroy(v);
     let awards = died_awards(&s, k, mark, v_id).unwrap();
-    assert!(awards.len() <= MAX_DEATH_GOLD_AWARDS && awards.len() == 10);
+    assert_eq!(awards.len(), 10);
 }
 
 #[test]
@@ -852,58 +872,23 @@ fn ten_hero_fight_event_budget_survives_frame_roundtrip() {
         removal: false,
         critical: false,
     };
-    let aw = GoldAward {
-        recipient: SlotId::of::<0>(),
-        team: Team::Radiant,
-        kind: Gak::AssistGold,
-        amount: 1,
-        gross: 1,
-    };
     let mut events = vec![dmg; total];
     for (slot, event) in events.iter_mut().take(MAX_SEATS).enumerate() {
         *event = EventKind::Died {
             unit: eid(slot as u32),
             killer: None,
             denied: false,
-            gold: 0,
-            bounty: Some(100),
             assists: 0,
             credited_hero: None,
-            awards: Some(Box::new(vec![aw; MAX_DEATH_GOLD_AWARDS])),
-            bounty_gross: None,
+            pose: None,
+            audience: None,
         };
     }
     let message = ServerMsg::Spectate(Box::new(dotaoss_proto::FullRecord::new(
         dotaoss_proto::Tick::new(1),
         dotaoss_proto::WorldView {
             tick: dotaoss_proto::Tick::new(1),
-            viewer: None,
-            units: Vec::new(),
-            projectiles: Vec::new(),
-            players: Vec::new(),
-            felled_trees: Vec::new(),
-            planted_trees: Vec::new(),
-            loot: Vec::new(),
-            aggro: Vec::new(),
-            order_delays: Vec::new(),
-            skipped_ticks: Vec::new(),
-            stock: Vec::new(),
-            talents: Vec::new(),
-            teleports: Vec::new(),
-            glyphs: Vec::new(),
-            clock: None,
-            runes: Vec::new(),
-            pools: Vec::new(),
-            lairs: Vec::new(),
-            tethers: Vec::new(),
-            cheats: None,
-            predicted_power_rune: None,
-            relocate_warnings: Vec::new(),
-            ground_zones: Vec::new(),
-            pause: None,
-            planted_tree_states: Vec::new(),
-            time_of_day_override: None,
-            scans: Vec::new(),
+            ..dotaoss_proto::WorldView::default()
         },
         events,
     )));
@@ -1108,11 +1093,20 @@ fn hero_kill_bounty_first_blood_streak_and_assist_gold() {
         (1, 0)
     );
     assert_eq!(s.player(r).xp(), hero_kill_xp(s.player(d).xp(), 0, 4));
-    let died_bounty = s.events_for(r).since(cp).all().find_map(|e| match e.kind {
-        EventKind::Died { unit, bounty, .. } if unit == d_id => bounty,
-        _ => None,
-    });
-    assert_eq!(died_bounty, Some(r_gain));
+    let died_bounty: i32 = s
+        .events_for(r)
+        .since(cp)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Paid {
+                payment: Payment::Gold { amount, .. },
+                from: Some(u),
+                ..
+            } if u == d_id => Some(amount),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(died_bounty, r_gain);
 
     let respawn_d = |s: &mut TestServer| {
         s.wait_for_respawn(d, 3.s());

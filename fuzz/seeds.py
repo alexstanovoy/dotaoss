@@ -13,7 +13,7 @@ import sys
 
 RECORDS = 400
 PACKED_SEED = 64 * 1024
-PREAMBLE_LEN = 40
+PREAMBLE_LEN = 56
 REPLAY_PREAMBLE_MAGIC = b"DOTAOSSR"
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,7 +32,7 @@ def records(path):
     with open(path, "rb") as replay:
         preamble = replay.read(PREAMBLE_LEN)
         if len(preamble) < PREAMBLE_LEN or not preamble.startswith(REPLAY_PREAMBLE_MAGIC):
-            raise SystemExit(f"{path}: missing 40-byte DOTAOSSR replay preamble")
+            raise SystemExit(f"{path}: missing 56-byte DOTAOSSR replay header")
         head = replay.read(len(ZSTD_MAGIC))
         packed = head == ZSTD_MAGIC
         if not packed:

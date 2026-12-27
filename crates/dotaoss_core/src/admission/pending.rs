@@ -24,6 +24,8 @@ pub const MAX_PENDING_ORDERS: usize =
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingOrder {
     pub seq: u32,
+    /// Original ability-bar layout revision observed when this order was created.
+    pub layout: Option<u32>,
     pub order: RecordedOrder,
 }
 
@@ -31,6 +33,21 @@ impl PendingOrder {
     pub const fn unit(seq: u32, unit: Option<EntityId>, order: Order, queue: QueueMode) -> Self {
         Self {
             seq,
+            layout: None,
+            order: RecordedOrder::Unit { unit, order, queue },
+        }
+    }
+
+    pub const fn unit_with_layout(
+        seq: u32,
+        unit: Option<EntityId>,
+        order: Order,
+        layout: Option<u32>,
+        queue: QueueMode,
+    ) -> Self {
+        Self {
+            seq,
+            layout,
             order: RecordedOrder::Unit { unit, order, queue },
         }
     }
@@ -38,6 +55,7 @@ impl PendingOrder {
     pub const fn seat(seq: u32, order: SeatOrder) -> Self {
         Self {
             seq,
+            layout: None,
             order: RecordedOrder::Seat(order),
         }
     }
@@ -45,6 +63,7 @@ impl PendingOrder {
     pub fn cheat(seq: u32, unit: Option<EntityId>, cheat: dotaoss_proto::Cheat) -> Self {
         Self {
             seq,
+            layout: None,
             order: RecordedOrder::cheat(unit, cheat),
         }
     }
@@ -344,7 +363,7 @@ impl PendingOrders {
                     ..
                 } if super::readiness::cast_def(
                     body,
-                    body.neutral.map(|item| item.artifact),
+                    body.neutral.and_then(|item| item.artifact),
                     pending_order,
                 )
                 .is_some_and(|def| !def.immediate)

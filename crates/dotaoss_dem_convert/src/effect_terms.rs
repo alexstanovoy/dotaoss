@@ -184,8 +184,7 @@ pub(crate) fn told_as_the_server_does(effect: EffectView, modifier: &str) -> Eff
     let key = effect.id.key().unwrap_or_default();
     let is_timed = !is_told_without_time(key);
     EffectView {
-        ticks_left: effect.ticks_left.filter(|_| is_timed),
-        ticks_total: effect.ticks_total.filter(|_| is_timed),
+        time: effect.time.filter(|_| is_timed),
         caster: effect.caster.filter(|_| !comes_of_no_one(key)),
         inflictor: effect
             .inflictor
@@ -217,13 +216,16 @@ pub(crate) fn count_what_barriers_have_left(effects: &mut [EffectView], barriers
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_proto::{BarrierKind, EntityId, Ticks};
+    use dotaoss_proto::{BarrierKind, CooldownView, EntityId, Ticks};
 
     fn effect(id: EffectId) -> EffectView {
         EffectView {
             id,
-            ticks_left: Some(Ticks::new(30)),
-            ticks_total: Some(Ticks::new(60)),
+            key: 0,
+            time: Some(CooldownView {
+                left: Ticks::new(30),
+                total: Ticks::new(60),
+            }),
             stacks: Some(4),
             caster: Some(EntityId::new(7, 1)),
             inflictor: None,
@@ -263,8 +265,7 @@ mod tests {
             ("modifier_rattletrap_cog", true),
         ] {
             let told = told_as_the_server_does(effect(id(key)), key);
-            assert_eq!(told.ticks_left.is_some(), timed, "{key}");
-            assert_eq!(told.ticks_total.is_some(), timed, "{key}");
+            assert_eq!(told.time.is_some(), timed, "{key}");
         }
     }
 

@@ -7,15 +7,12 @@ use dotaoss_testkit::arena_offset;
 
 /// The item as it is told, less its price at the shop, which falls once the refund window is over.
 fn told(s: &TestServer, hero: SeatHandle) -> ItemView {
-    ItemView {
-        sell_price: None,
-        ..*s.view(hero).item("item_hand_of_midas")
-    }
+    let mut item = *s.view(hero).item("item_hand_of_midas");
+    item.set_sell_price(None);
+    item
 }
 
 #[test]
-#[ignore = "pv3 RED: nothing tells when the next charge comes: live runs a 90 s clock around the \
-            charges, Rust tells the same item 30 s apart"]
 fn hand_of_midas_tells_how_long_its_next_charge_takes() {
     let (mut s, [sven, _]) = duel(
         Seat::rad(Hero::SVEN).item("item_hand_of_midas"),
@@ -31,8 +28,6 @@ fn hand_of_midas_tells_how_long_its_next_charge_takes() {
 }
 
 #[test]
-#[ignore = "pv3 RED: nothing tells the gold of Transmute: live +160 over the creep, Rust an \
-            EventKind::Died of 0 gold and no award"]
 fn transmute_tells_its_160_gold() {
     let (mut s, [sven, _]) = duel(
         Seat::rad(Hero::SVEN).item("item_hand_of_midas"),
@@ -48,15 +43,17 @@ fn transmute_tells_its_160_gold() {
     s.advance(100.ms());
     // Control: the purse took it.
     assert_eq!(s.player(sven).gold() - gold, 160);
+    let slot = s.player(sven).slot;
     let told: i32 = s
         .events_for(sven)
         .since(cast)
         .all()
         .filter_map(|event| match &event.kind {
-            EventKind::Died { gold, awards, .. } => {
-                let awards = awards.iter().flat_map(|awards| awards.iter());
-                Some(gold + awards.map(|award| award.amount).sum::<i32>())
-            }
+            EventKind::Paid {
+                to,
+                payment: dotaoss_proto::Payment::Gold { amount, .. },
+                ..
+            } if *to == slot => Some(*amount),
             _ => None,
         })
         .sum();

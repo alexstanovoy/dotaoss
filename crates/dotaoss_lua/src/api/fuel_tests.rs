@@ -103,11 +103,12 @@ fn query_snapshot(
     body.effects = query_effects();
     if active {
         assert_eq!(body.abilities.len(), 6, "six received Shadow Fiend slots");
-        body.set_cast(Some(dotaoss_proto::CastView {
-            ability: Some(body.abilities[0].id),
-            goes_off_in: dotaoss_proto::Ticks::new(1),
-        }));
-        body.statuses.bits |= dotaoss_proto::StatusFlags::CASTING;
+        body.action = Some(dotaoss_proto::UnitActionView {
+            began: dotaoss_proto::Tick::new(0),
+            phase: dotaoss_proto::ActionPhase::CastPoint,
+            phase_zero: dotaoss_proto::Beat::ZERO,
+            inflictor: Some(dotaoss_proto::Inflictor::Ability(body.abilities[0].id)),
+        });
     }
     let position = body.pos;
     if unrelated || populated {
@@ -137,8 +138,11 @@ fn query_effects() -> Vec<EffectView> {
         EffectView {
             effective_controls: 0,
             id: EffectId::STUNNED,
-            ticks_left: Some(dotaoss_proto::Ticks::new(75)),
-            ticks_total: Some(dotaoss_proto::Ticks::new(75)),
+            key: 0,
+            time: Some(dotaoss_proto::CooldownView {
+                left: dotaoss_proto::Ticks::new(75),
+                total: dotaoss_proto::Ticks::new(75),
+            }),
             stacks: Some(7),
             caster: None,
             inflictor: None,
@@ -146,8 +150,8 @@ fn query_effects() -> Vec<EffectView> {
         EffectView {
             effective_controls: 0,
             id: EffectId::ILLUSION,
-            ticks_left: None,
-            ticks_total: None,
+            key: 0,
+            time: None,
             stacks: None,
             caster: None,
             inflictor: None,
@@ -514,7 +518,7 @@ fn environment_queries_pay_exact_native_and_host_prices() {
 
 #[test]
 fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{Cheat, Fixed};
     fn fixture() -> Snapshot {
         let (mut local, mut sessions) =
@@ -688,7 +692,7 @@ fn courier_count_pins_scan_fuel_in_a_populated_server_world() {
     let position = sessions[0].own_hero().unwrap().pos;
     let command = crate::test_support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::cheat(dotaoss_proto::Cheat::CreateCreeps {
+        dotaoss_client_sdk::IssuedOrder::cheat(dotaoss_proto::Cheat::CreateCreeps {
             enemy: false,
             at: position,
         }),

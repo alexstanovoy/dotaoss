@@ -1,5 +1,5 @@
 use crate::support;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{
     BotSeat, Limits,
     native::{HeroSelection, NativeConfig, NativeTeam, load_modules, random_keys},

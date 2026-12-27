@@ -10,7 +10,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 fn rod_of_atos_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_rod_of_atos")]).build();
-    let reach = |s: &TestServer| s.view(lion).item("item_rod_of_atos").range();
+    let reach = |s: &TestServer| s.view(lion).item("item_rod_of_atos").range().unwrap();
     // Control: bare KV cast range.
     assert_eq!(reach(&s), 1100);
     s.hero(lion).item("item_aether_lens");

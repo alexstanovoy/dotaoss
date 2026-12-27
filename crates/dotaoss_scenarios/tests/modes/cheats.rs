@@ -3,11 +3,11 @@
 use CheatAsk::AtCreated;
 use CheatAsk::Button;
 use CheatAsk::Typed;
-use dotaoss_client::CommandContext;
-use dotaoss_client::IssuedOrder;
-use dotaoss_client::Plain;
-use dotaoss_client::is_chat_command;
-use dotaoss_client::parse_command;
+use dotaoss_client_sdk::CommandContext;
+use dotaoss_client_sdk::IssuedOrder;
+use dotaoss_client_sdk::Plain;
+use dotaoss_client_sdk::is_chat_command;
+use dotaoss_client_sdk::parse_command;
 use dotaoss_core::DEMO_ID;
 use dotaoss_core::DOTA_ID;
 use dotaoss_core::ITEMS;
@@ -45,7 +45,6 @@ use dotaoss_proto::UnitView;
 use dotaoss_proto::Vec2;
 use dotaoss_proto::WorldView;
 use dotaoss_scenarios::Build as _;
-use dotaoss_scenarios::helpers::has_ev;
 use dotaoss_scenarios::helpers::is_lane_creep;
 use dotaoss_scenarios::helpers::pt;
 use dotaoss_testkit::ARENA_EAST;
@@ -131,8 +130,7 @@ fn cheats_refusal_without_flag_and_dead_hero_gate_across_all_commands() {
         },
         Cheat::ToggleUpgrade { scepter: false },
         Cheat::RefreshHero {
-            spells: true,
-            health: true,
+            what: dotaoss_proto::RefreshWhat::Both,
         },
     ];
 
@@ -502,7 +500,7 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
     let base_as = s.view(rad).attack_speed;
     s.hero(rad)
         .apply_modifier(Target::None, mod_spec(|m| m.attack_speed = 600), 5.s());
-    assert_eq!(s.view(rad).attack_speed - base_as, 600);
+    assert_eq!(s.view(rad).attack_speed - base_as, Fixed::from_int(600));
     s.hero(rad)
         .apply_modifier(Target::None, mod_spec(|m| m.max_hp = 12_000), 5.s());
     assert_eq!(s.view(rad).attack_speed, base_as);
@@ -581,6 +579,8 @@ fn modifier_cheat_gold_income_scales_kill_and_assist_only() {
     let kb = hero_bounty(1, 0, true) * 15_000 / 10_000;
     let ag = assist_gold(fallen_nw, 1, i64::from(k_nw + kb), i64::from(fallen_nw));
     let expected = kb + ag * 15_000 / 10_000;
+    let killer_slot = s.player(killer).slot;
+    let victim_id = s.seen_hero(killer, victim).id;
     let mark = s.checkpoint();
     s.hero(killer).attack(victim).until_hit();
     s.wait_death(victim);
@@ -594,10 +594,26 @@ fn modifier_cheat_gold_income_scales_kill_and_assist_only() {
         u64::try_from(ticks).expect("elapsed ticks fit u64") * rules::PASSIVE_GOLD_PER_MINUTE;
     let passive = (scaled / denom) as i32..=scaled.div_ceil(denom) as i32;
     assert!(passive.contains(&(s.player(killer).gold() - g_kill0 - expected)));
-    assert!(has_ev(&s, killer, mark, |ev| matches!(
-        ev,
-        EventKind::Died { bounty: Some(b), .. } if *b == expected
-    )));
+    let paid_gold: i32 = s
+        .events_for(killer)
+        .since(mark)
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Paid {
+                to,
+                payment:
+                    dotaoss_proto::Payment::Gold {
+                        amount,
+                        why: dotaoss_proto::GoldWhy::KillBounty | dotaoss_proto::GoldWhy::Assist,
+                        ..
+                    },
+                from: Some(u),
+                ..
+            } if to == killer_slot && u == victim_id => Some(amount),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(paid_gold, expected);
 }
 
 fn map1_solo(cheats: bool) -> (TestServer, SeatHandle) {
@@ -702,10 +718,8 @@ fn all_cheat_steps() -> Vec<CheatStep> {
             has_item(h0(v), ItemId::HEALING_SALVE)
         }),
         (Typed("-startgame"), |v, _| {
-            v.game_tick().index()
-                >= dotaoss_core::default_rules(map_of(MapId(1)))
-                    .pregame_ticks
-                    .count()
+            let pregame = dotaoss_core::default_rules(map_of(MapId(1))).pregame_ticks;
+            v.game_tick(pregame).index() >= pregame.count()
         }),
         (Typed("-createhero pudge enemy"), |v, _| {
             v.player(SlotId::of::<1>())
@@ -737,7 +751,8 @@ fn all_cheat_steps() -> Vec<CheatStep> {
         (Typed("-killcreeps"), |v, _| count_lane_creeps(v) == 0),
         (Typed("-disablecreepspawn"), |v, sent| {
             assert_eq!(count_lane_creeps(v), 0);
-            v.game_tick().index() >= sent.index() + rules::WAVE_PERIOD_TICKS + 5
+            let pregame = dotaoss_core::default_rules(map_of(MapId(1))).pregame_ticks;
+            v.game_tick(pregame).index() >= sent.index() + rules::WAVE_PERIOD_TICKS + 5
         }),
         (Typed("-enablecreepspawn"), |v, _| count_lane_creeps(v) > 0),
         (Typed("-killcreeps"), |v, _| {
@@ -763,8 +778,7 @@ fn all_cheat_steps() -> Vec<CheatStep> {
         ),
         (
             Button(Cheat::Restore {
-                health_bp: dotaoss_proto::CheatRestoreBp::of::<3_500>(),
-                mana_bp: dotaoss_proto::CheatRestoreBp::of::<3_500>(),
+                amounts: dotaoss_proto::CheatRestore::from_bps(3_500, 3_500).unwrap(),
                 ticks: dotaoss_proto::ModifierTicks::of::<30>(),
             }),
             |v, _| {
@@ -793,7 +807,7 @@ fn all_cheat_steps() -> Vec<CheatStep> {
             |v, _| h0(v).is_some_and(|h| h.statuses.bits & StatusFlags::STUNNED != 0),
         ),
         (Button(Cheat::TimeOfDay { night: true }), |v, _| {
-            v.clock.is_some_and(|c| !c.day.is_zero())
+            !v.clock.day.is_zero()
         }),
         (
             Button(Cheat::CreateCreeps {
@@ -855,7 +869,8 @@ fn every_command_does_what_dotas_does_and_the_replay_keeps_them() {
                     .and_then(|p| p.unit)
             })
             .flatten();
-        let sent_tick = s.view_of(rad).game_tick();
+        let pregame = dotaoss_core::default_rules(map_of(MapId(1))).pregame_ticks;
+        let sent_tick = s.view_of(rad).game_tick(pregame);
         s.step_seat_orders(&[(rad, IssuedOrder::cheat_on(aimed, cheat))]);
         s.wait_until(45.s(), &format!("cheat step #{idx} holds"), |s| {
             holds(s.session(rad).current().unwrap(), sent_tick)

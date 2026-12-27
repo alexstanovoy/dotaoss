@@ -229,7 +229,8 @@ fn dark_seer_illusion_inherits_aggrandize_int_attack_speed() {
         .expect("sanity: Dark Seer illusion must be present in snapshot");
 
     assert_eq!(
-        real.attack_speed, 180,
+        real.attack_speed,
+        Fixed::from_int(180),
         "sanity: real Dark Seer must have 100 base + 20 AGI + 60 Aggrandize = 180 AS"
     );
     assert_eq!(

@@ -40,7 +40,7 @@ impl OwnerUpgrades {
             return Self::default();
         };
         Self {
-            scepter_active: player.scepter_active(),
+            scepter_active: Some(actor.upgrades.scepter),
             upgrades: player.upgrades(),
             talents: talents
                 .iter()
@@ -211,27 +211,33 @@ pub fn item_in_with_neutral<'a>(
 /// Represents the equipped neutral artifact in the inventory slot API.
 #[must_use]
 pub fn neutral_as_item(eq: NeutralEquipmentView, owner: SlotId) -> Option<ItemView> {
-    let def = item_def(eq.artifact)?;
+    let artifact = eq.artifact?;
+    let def = item_def(artifact)?;
     Some(ItemView {
-        id: eq.artifact,
+        id: artifact,
+        level: 1,
         // When the equipped Gris-Gris is used its only charge removes the artifact.
         // The accumulated gold is a modifier counter, never an item charge.
-        charges: (eq.artifact == ItemId::GRISGRIS).then_some(1),
-        cooldown_left: eq.cooldown_left(),
-        mute_left: Ticks::ZERO,
+        charges: (artifact == ItemId::GRISGRIS).then_some(1),
         mode: None,
-        mana_cost: eq.mana_cost().unwrap_or(def.mana_cost),
-        range: def.cast_range,
         aim: def.aim,
         owner,
-        selling: eq.mana_cost().map(|_| false),
         dispenser: None,
-        locked: eq.mana_cost().map(|_| false),
-        disassembly: None,
         rune: None,
         expires_in: None,
-        level: 1,
-        sell_price: None,
+        on: eq.own.and_then(|own| own.on),
+        own: eq.own.map(|own| dotaoss_proto::OwnItemView {
+            cooldown: own.cooldown,
+            mute_left: Ticks::ZERO,
+            mana_cost: own.mana_cost,
+            range: own.range.or(Some(def.cast_range)),
+            recharge_left: Ticks::ZERO,
+            selling: false,
+            locked: false,
+            disassembly: None,
+            sell_price: None,
+            rune_left: None,
+        }),
     })
 }
 

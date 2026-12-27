@@ -35,16 +35,16 @@ fn minion_think_moves_its_courier_through_the_real_order_path() {
     assert_eq!(
         hero,
         vec![
-            dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Move {
+            dotaoss_client_sdk::IssuedOrder::hero(dotaoss_proto::Order::Move {
                 target: dotaoss_proto::NavTarget::Pos(support::pregame_laning_goal(
                     sessions[0].map(),
                     Team::Radiant
                 ))
             }),
-            dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Learn {
+            dotaoss_client_sdk::IssuedOrder::hero(dotaoss_proto::Order::Learn {
                 slot: dotaoss_proto::AbilitySlot::of::<0>()
             }),
-            dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Buy {
+            dotaoss_client_sdk::IssuedOrder::hero(dotaoss_proto::Order::Buy {
                 item: dotaoss_proto::ItemId::IRON_BRANCH
             }),
         ],
@@ -52,7 +52,7 @@ fn minion_think_moves_its_courier_through_the_real_order_path() {
     );
     assert_eq!(
         courier_orders,
-        vec![dotaoss_client::IssuedOrder::courier(
+        vec![dotaoss_client_sdk::IssuedOrder::courier(
             courier.id,
             dotaoss_proto::Order::Move {
                 target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9216, 9216))
@@ -169,7 +169,7 @@ fn a_cached_courier_absent_from_the_current_view_cannot_be_moved() {
 /// is shown to MinionThink and moved through the order that names it, which the world takes.
 #[test]
 fn minion_think_drives_an_owned_summon_through_the_real_order_path() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{AbilitySlot, Cheat, HeroId, Order, Target, Vec2};
     let (mut local, mut sessions) = support::local_with_modifiers(
         &[

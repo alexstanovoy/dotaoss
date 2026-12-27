@@ -8,9 +8,7 @@ use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east};
 /// The buttons shown, in order.
 fn bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
     s.view(seat)
-        .abilities
-        .iter()
-        .filter(|button| button.visible())
+        .visible_abilities()
         .map(|button| button.id)
         .collect()
 }

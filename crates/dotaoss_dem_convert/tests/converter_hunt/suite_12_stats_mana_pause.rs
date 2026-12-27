@@ -238,21 +238,15 @@ fn troll_warlord_scepter_whirling_axes_applies_mana_cost_reduction() {
 
     let decoded = convert_and_validate(demo.build());
     let snap = decoded.snapshots.last().expect("snapshot");
-    let player = snap
-        .players
-        .iter()
-        .find(|p| p.slot == SlotId::of::<0>())
-        .expect("Troll player");
-    assert_eq!(
-        player.scepter_active(),
-        Some(true),
-        "sanity: Troll Warlord has active Scepter"
-    );
     let troll = snap
         .units
         .iter()
         .find(|u| u.hero == Some(HeroId::TROLL_WARLORD))
         .expect("Troll unit");
+    assert!(
+        troll.upgrades.scepter,
+        "sanity: Troll Warlord has active Scepter"
+    );
     let ranged = troll
         .abilities
         .iter()

@@ -4,10 +4,12 @@ use super::engine::{
 };
 use super::*;
 use dotaoss_proto::{
-    AbilityId, AbilityView, AggroView, Aim, Angle, Attributes, CastView, EffectView, Fixed,
-    GameSpan, GlyphView, GroundZoneView, HeroId, Inflictor, ItemId, ItemView, LairView,
-    NeutralOfferView, OrderDelayView, PlayerView, QueueMode, ScanView, SeenBy, StatusFlags,
-    StockView, SwingView, TalentView, Talents, TeleportView, TetherView, Ticks, UnitKind, UnitView,
+    AbilityId, AbilityView, ActionPhase, AggroView, Aim, Angle, Attributes, Beat, CastRates,
+    CooldownView, EffectView, Fixed, GameSpan, GlyphView, GroundZoneView, HeroId, Inflictor,
+    ItemId, ItemView, LairView, NeutralOfferView, ObjectiveKind, OrderDelayView, OwnAbilityView,
+    OwnItemView, OwnNeutralView, OwnPlayerView, OwnUnitView, Payment, PlayerView, QueueMode,
+    ScanView, SeenBy, StatusFlags, StockView, SwingView, TalentView, Talents, TeleportView,
+    TetherView, Ticks, UnitActionView, UnitKind, UnitUpgrades, UnitView, Vec2, ZoneShape,
 };
 
 fn project_events_for_team(events: &[EventKind], view: &WorldView, team: Team) -> Vec<EventKind> {
@@ -115,7 +117,6 @@ fn test_hero(id: EntityId, team: Team, slot: SlotId, hero: HeroId, seen_by: Seen
     UnitView {
         activity: Default::default(),
         objective_ready: None,
-        deny: None,
         barriers: Vec::new(),
         id,
         kind: UnitKind::Hero,
@@ -135,16 +136,13 @@ fn test_hero(id: EntityId, team: Team, slot: SlotId, hero: HeroId, seen_by: Seen
         attack_range: Fixed::from_int(150),
         attack_time: GameSpan::from_millis(1700),
         attack_point: GameSpan::from_millis(300),
-        attack_speed: 100,
-        attack_speed_fraction: 0,
+        attack_speed: Fixed::from_int(100),
         armor: Fixed::ZERO,
         magic_resist: Fixed::ZERO,
         status_resist: Fixed::ZERO,
         evasion: Fixed::ZERO,
         collision: Fixed::from_int(24),
         bound: Fixed::from_int(24),
-        vision_radius: Some(Fixed::from_int(1800)),
-        true_sight_radius: Some(Fixed::ZERO),
         statuses: StatusFlags::default(),
         attributes: Attributes::ZERO,
         primary: None,
@@ -152,94 +150,135 @@ fn test_hero(id: EntityId, team: Team, slot: SlotId, hero: HeroId, seen_by: Seen
         owner: Some(slot),
         level: 10,
         abilities: vec![AbilityView {
-            enabled: None,
-            visible: true,
             id: AbilityId::MEAT_HOOK,
             level: Some(4),
             max_level: 4,
-            cooldown_left: Ticks::new(150),
-            mana_cost: Some(110),
-            range: Some(1300),
             aim: Aim::Point,
             passive: false,
             on: false,
-            learnable: Some(true),
-            charges: 2,
-            charge_restore_left: Ticks::new(40),
+            own: Some(OwnAbilityView {
+                cooldown: Some(CooldownView {
+                    left: Ticks::new(150),
+                    total: Ticks::new(150),
+                }),
+                mana_cost: 110,
+                range: Some(1300),
+                learnable: true,
+                enabled: true,
+                charges: 2,
+                charge_restore: Some(CooldownView {
+                    left: Ticks::new(40),
+                    total: Ticks::new(40),
+                }),
+            }),
         }],
         items: vec![Some(ItemView {
             id: ItemId::BLINK_DAGGER,
+            level: 1,
             charges: None,
-            cooldown_left: Ticks::new(120),
-            mute_left: Ticks::new(90),
             mode: None,
-            mana_cost: 0,
-            range: 1200,
             aim: Some(Aim::Point),
             owner: slot,
-            selling: Some(true),
             dispenser: None,
-            locked: Some(true),
-            disassembly: None,
             rune: None,
             expires_in: None,
-            level: 1,
-            sell_price: None,
+            on: None,
+            own: Some(OwnItemView {
+                cooldown: Some(CooldownView {
+                    left: Ticks::new(120),
+                    total: Ticks::new(120),
+                }),
+                mute_left: Ticks::new(90),
+                mana_cost: 0,
+                range: Some(1200),
+                recharge_left: Ticks::ZERO,
+                selling: true,
+                locked: true,
+                disassembly: None,
+                sell_price: None,
+                rune_left: None,
+            }),
         })],
         effects: vec![EffectView {
-            effective_controls: 0,
             id: EffectId::ILLUSION,
-            ticks_left: Some(Ticks::new(200)),
+            key: 1,
+            time: Some(CooldownView {
+                left: Ticks::new(200),
+                total: Ticks::new(200),
+            }),
             stacks: None,
             caster: None,
             inflictor: None,
-            ticks_total: Some(Ticks::new(200)),
+            effective_controls: 0,
         }],
         town_portal: Some(ItemView {
             id: ItemId::TOWN_PORTAL_SCROLL,
+            level: 1,
             charges: Some(1),
-            cooldown_left: Ticks::new(240),
-            mute_left: Ticks::new(30),
             mode: None,
-            mana_cost: 75,
-            range: 0,
             aim: Some(Aim::Building),
             owner: slot,
-            selling: Some(false),
             dispenser: None,
-            locked: Some(false),
-            disassembly: None,
             rune: None,
             expires_in: None,
-            level: 1,
-            sell_price: None,
+            on: None,
+            own: Some(OwnItemView {
+                cooldown: Some(CooldownView {
+                    left: Ticks::new(240),
+                    total: Ticks::new(240),
+                }),
+                mute_left: Ticks::new(30),
+                mana_cost: 75,
+                range: Some(0),
+                recharge_left: Ticks::ZERO,
+                selling: false,
+                locked: false,
+                disassembly: None,
+                sell_price: None,
+                rune_left: None,
+            }),
         }),
         neutral_creep: None,
-        cast: Some(CastView {
-            ability: Some(AbilityId::MEAT_HOOK),
-            goes_off_in: Ticks::new(5),
+        action: Some(UnitActionView {
+            began: Tick::ZERO,
+            phase: ActionPhase::CastPoint,
+            phase_zero: Beat::ZERO,
+            inflictor: Some(Inflictor::Ability(AbilityId::MEAT_HOOK)),
         }),
-        queue: Vec::new(),
         seen_by: Some(seen_by),
         hit_health: None,
         vision_grant: Some((team, Fixed::from_int(300))),
-        cast_rates: Some((8500, 10000)),
         gathering: None,
         lit_for: None,
         forced: None,
-        channel: None,
         creep_tier: None,
-        action_phase: None,
-        ability_layout_epoch: 2,
-        active_item: None,
-        controllable_by: None,
         is_illusion: false,
-        model_team_override: None,
         neutral: None,
-        control_host: None,
+        host: None,
+        look: 0,
+        upgrades: UnitUpgrades {
+            scepter: true,
+            shard: false,
+        },
         template: None,
         summoned_by: None,
-        hidden_abilities: Vec::new(),
+        own: Some(OwnUnitView {
+            vision_radius: Fixed::from_int(1800),
+            true_sight_radius: Fixed::ZERO,
+            queue: Vec::new(),
+            hidden_abilities: Vec::new(),
+            ability_layout_epoch: 2,
+            active_item: None,
+            controllable_by: None,
+            deny: None,
+            rates: CastRates {
+                cooldown_bp: 8500,
+                item_cooldown_bp: 8500,
+                mana_cost_bp: 10000,
+            },
+            panel: None,
+            courier: None,
+        }),
     }
 }
 
@@ -250,28 +289,22 @@ fn test_player(slot: SlotId, team: Team, hero: HeroId, unit: EntityId) -> Player
         hero,
         unit: Some(unit),
         level: 10,
-        xp: 4000,
-        gold: Some(1200),
-        stash: Some(vec![None; 6]),
-        kit: None,
         kills: 1,
         deaths: 0,
         assists: 0,
         respawn_left: Ticks::ZERO,
-        creep_score: None,
         seen_at: Some(Tick::new(50)),
-        backpack: None,
         bought_back_at: None,
-        buyback: None,
-        upgrades: None,
-        scepter_active: Some(true),
-        current_net_worth: Some(3000),
-        courier_bag: None,
-        courier_respawn_left: None,
-        reliable_gold: Some(350),
         abandoned: team == Team::Dire,
-        death_time: None,
-        neutral_offer: None,
+        connected: true,
+        own: Some(OwnPlayerView {
+            xp: 4000,
+            gold: 1200,
+            reliable_gold: 350,
+            net_worth: 3000,
+            stash: Some(vec![None; 6]),
+            ..Default::default()
+        }),
     }
 }
 
@@ -384,13 +417,16 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
     // (matching `dotaoss_server/src/game/project.rs::project_effect`), preserving debuffs and
     // cross-hero `EffectId::ILLUSION` tags when the enemy hero steps into fog.
     own_hero.effects = vec![EffectView {
-        effective_controls: 0,
         id: EffectId::ILLUSION,
-        ticks_left: Some(Ticks::new(100)),
+        key: 1,
+        time: Some(CooldownView {
+            left: Ticks::new(100),
+            total: Ticks::new(100),
+        }),
         stacks: None,
         caster: Some(enemy_fog_id),
         inflictor: None,
-        ticks_total: Some(Ticks::new(100)),
+        effective_controls: 0,
     }];
     let mut enemy_real = test_hero(
         enemy_id,
@@ -403,19 +439,23 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
         },
     );
     let neutral = dotaoss_proto::NeutralEquipmentView {
-        artifact: ItemId::BLINK_DAGGER,
+        artifact: Some(ItemId::BLINK_DAGGER),
         enchantment: Some(dotaoss_proto::NeutralEnchantmentView {
             item: ItemId::IRON_BRANCH,
             level: 1,
         }),
-        cooldown_left: Ticks::new(90),
-        mana_cost: Some(40),
-        active: true,
+        own: Some(OwnNeutralView {
+            cooldown: Some(CooldownView {
+                left: Ticks::new(90),
+                total: Ticks::new(90),
+            }),
+            mana_cost: 40,
+            range: Some(1200),
+            on: Some(true),
+            crafted_tier: Some(1),
+        }),
     };
-    let rune = dotaoss_proto::StoredRune {
-        kind: dotaoss_proto::RuneKind::Haste,
-        ticks_left: Some(Ticks::new(60)),
-    };
+    let rune = dotaoss_proto::RuneKind::Haste;
     for hero in [&mut own_hero, &mut enemy_real] {
         hero.statuses.bits |= StatusFlags::MUTED | StatusFlags::PRIVATE;
         hero.set_true_sight_radius(Some(Fixed::from_int(500)));
@@ -424,6 +464,7 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
         let bottle = hero.items[0].as_mut().unwrap();
         bottle.id = ItemId::BOTTLE;
         bottle.rune = Some(rune);
+        bottle.own_mut().rune_left = Some(Ticks::new(60));
     }
     enemy_real.effects.clear();
     let enemy_ill = test_hero(
@@ -488,14 +529,12 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
                 team: Team::Radiant,
                 item: ItemId::OBSERVER_WARD,
                 left: 2,
-                max: 4,
                 restock_left: Ticks::new(100),
             },
             StockView {
                 team: Team::Dire,
                 item: ItemId::OBSERVER_WARD,
                 left: 1,
-                max: 4,
                 restock_left: Ticks::new(50),
             },
         ],
@@ -559,6 +598,7 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
             spans: Vec::new(),
         }],
         lairs: vec![LairView {
+            objective: ObjectiveKind::Roshan,
             lair: 0,
             fell_at: Some(Tick::new(10)),
             alive_known_by: SeenBy {
@@ -580,33 +620,39 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
         ground_zones: vec![
             GroundZoneView {
                 id: 0,
-                ability: AbilityId::MACROPYRE,
+                inflictor: Inflictor::Ability(AbilityId::MACROPYRE),
                 team: Team::Dire,
-                center: Vec2::from_ints(14000, 14000),
-                radius: 260,
-                remaining_ticks: Ticks::new(100),
-                formation_ticks: Ticks::new(0),
+                at: Vec2::from_ints(14000, 14000),
+                shape: ZoneShape::Circle { radius: 260 },
+                host: None,
+                remaining: Ticks::new(100),
+                formation: Ticks::new(0),
             },
             GroundZoneView {
                 id: 1,
-                ability: AbilityId::MACROPYRE,
+                inflictor: Inflictor::Ability(AbilityId::MACROPYRE),
                 team: Team::Dire,
-                center: own_pos,
-                radius: 260,
-                remaining_ticks: Ticks::new(100),
-                formation_ticks: Ticks::new(0),
+                at: own_pos,
+                shape: ZoneShape::Circle { radius: 260 },
+                host: None,
+                remaining: Ticks::new(100),
+                formation: Ticks::new(0),
             },
             GroundZoneView {
                 id: 2,
-                ability: AbilityId::MACROPYRE,
+                inflictor: Inflictor::Ability(AbilityId::MACROPYRE),
                 team: Team::Radiant,
-                center: own_pos,
-                radius: 260,
-                remaining_ticks: Ticks::new(75),
-                formation_ticks: Ticks::new(0),
+                at: own_pos,
+                shape: ZoneShape::Circle { radius: 260 },
+                host: None,
+                remaining: Ticks::new(75),
+                formation: Ticks::new(0),
             },
         ],
-        time_of_day_override: Some(dotaoss_proto::TimeOfDayOverride::Night),
+        clock: dotaoss_proto::MatchClock {
+            light: Some(dotaoss_proto::TimeOfDayOverride::Night),
+            ..Default::default()
+        },
         ..Default::default()
     };
 
@@ -641,12 +687,16 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
     assert_eq!(own.neutral, Some(neutral));
     assert_eq!(own.items[0].unwrap().rune, Some(rune));
     assert_eq!(
+        own.items[0].unwrap().own.unwrap().rune_left,
+        Some(Ticks::new(60))
+    );
+    assert_eq!(
         rad.player(SlotId::of::<0>()).unwrap().reliable_gold(),
         Some(350)
     );
     assert_eq!(rad.player(SlotId::of::<5>()).unwrap().reliable_gold(), None);
     assert!(rad.player(SlotId::of::<5>()).unwrap().abandoned);
-    assert_eq!(rad.time_of_day_override, view.time_of_day_override);
+    assert_eq!(rad.clock.light, view.clock.light);
 
     let enemy = rad.unit(enemy_id).unwrap();
     assert_eq!(
@@ -665,13 +715,8 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
     crate::redact_neutral_runtime(&mut disclosed);
     assert_eq!(enemy.neutral, Some(disclosed));
     assert_eq!(rad.unit(enemy_ill_id).unwrap().neutral, Some(disclosed));
-    assert_eq!(
-        enemy.items[0].unwrap().rune,
-        Some(dotaoss_proto::StoredRune {
-            ticks_left: None,
-            ..rune
-        })
-    );
+    assert_eq!(enemy.items[0].unwrap().rune, Some(rune));
+    assert_eq!(enemy.items[0].unwrap().own, None);
     assert_eq!(
         (
             enemy.abilities[0].level,
@@ -694,7 +739,7 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
         Ticks::ZERO
     );
     assert_eq!(enemy.town_portal.as_ref().unwrap().mute_left(), Ticks::ZERO);
-    assert_eq!(enemy.cast(), None);
+    assert!(enemy.own.is_none());
     assert_eq!(enemy.cast_rates(), None);
     assert_eq!(enemy.vision_grant, None);
 
@@ -765,19 +810,19 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
     assert_eq!(rad.predicted_power_rune, None);
     assert!(rad.teleports.is_empty());
     assert_eq!(rad.ground_zones.len(), 2);
-    assert_eq!(rad.ground_zones[0].id, 0);
+    assert_eq!(rad.ground_zones[0].id, 1);
     assert_eq!(rad.ground_zones[0].team, Team::Radiant);
     assert_eq!(
-        rad.ground_zones[0].remaining_ticks,
+        rad.ground_zones[0].remaining,
         Ticks::new(75),
-        "allied ground zone sorts first with viewer priority and preserves remaining_ticks"
+        "allied ground zone sorts first with viewer priority and preserves remaining"
     );
-    assert_eq!(rad.ground_zones[1].id, 1);
+    assert_eq!(rad.ground_zones[1].id, 2);
     assert_eq!(rad.ground_zones[1].team, Team::Dire);
     assert_eq!(
-        rad.ground_zones[1].remaining_ticks,
+        rad.ground_zones[1].remaining,
         Ticks::ZERO,
-        "visible enemy ground zone sorts after own-side zone and redacts remaining_ticks"
+        "visible enemy ground zone sorts after own-side zone and redacts remaining"
     );
 
     // Event filtering without a view keeps only public BossFell (with killer cleared).
@@ -799,7 +844,7 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
 
 #[test]
 fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event_fow() {
-    use dotaoss_proto::{GatheringView, GoldAward, GoldAwardKind, Order, SkippedTick, SlotOrder};
+    use dotaoss_proto::{GatheringView, GoldWhy, Order, SkippedTick, SlotOrder};
 
     let own_id = EntityId::new(1, 1);
     let enemy_vis_id = EntityId::new(2, 1);
@@ -819,13 +864,13 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
         },
     );
     own.effects = vec![EffectView {
-        effective_controls: 0,
         id: EffectId::NAGA_EELSKIN,
-        ticks_left: None,
+        key: 1,
+        time: None,
         stacks: None,
         caster: Some(enemy_vis_id),
         inflictor: None,
-        ticks_total: None,
+        effective_controls: 0,
     }];
 
     let mut enemy_vis = test_hero(
@@ -863,13 +908,16 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
         },
     );
     slark_sd.effects = vec![EffectView {
-        effective_controls: 0,
         id: EffectId::SHADOW_DANCE,
-        ticks_left: Some(Ticks::new(90)),
+        key: 2,
+        time: Some(CooldownView {
+            left: Ticks::new(90),
+            total: Ticks::new(120),
+        }),
         stacks: None,
         caster: Some(slark_sd_id),
         inflictor: None,
-        ticks_total: Some(Ticks::new(120)),
+        effective_controls: 0,
     }];
 
     let mut far_gate = test_hero(
@@ -887,13 +935,16 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
     far_gate.owner = None;
     far_gate.pos = Vec2::from_ints(14000, 14000);
     far_gate.effects = vec![EffectView {
-        effective_controls: 0,
         id: EffectId::TWIN_GATE_ACTIVE,
-        ticks_left: Some(Ticks::new(60)),
+        key: 3,
+        time: Some(CooldownView {
+            left: Ticks::new(60),
+            total: Ticks::new(90),
+        }),
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: Some(Ticks::new(90)),
+        effective_controls: 0,
     }];
 
     let mut far_shrine = far_gate.clone();
@@ -919,6 +970,7 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
             caster: enemy_fog_id,
             ability: AbilityId::LAGUNA_BLADE,
             point: None,
+            aim_end: None,
             target: None,
             facing: None,
             level: None,
@@ -928,32 +980,36 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
             unit: enemy_vis_id,
             killer: Some(own_id),
             denied: false,
-            gold: 0,
-            bounty: Some(250),
             assists: 0,
-            awards: Some(Box::new(vec![
-                GoldAward {
-                    recipient: SlotId::of::<0>(),
-                    team: Team::Radiant,
-                    kind: GoldAwardKind::KillBounty,
-                    amount: 250,
-                    gross: 250,
-                },
-                GoldAward {
-                    recipient: SlotId::of::<5>(),
-                    team: Team::Dire,
-                    kind: GoldAwardKind::AssistGold,
-                    amount: 50,
-                    gross: 50,
-                },
-            ])),
             credited_hero: Some(Box::new(own_id)),
-            bounty_gross: None,
+            pose: None,
+            audience: None,
+        },
+        EventKind::Paid {
+            to: SlotId::of::<0>(),
+            team: Team::Radiant,
+            payment: Payment::Gold {
+                amount: 250,
+                gross: 250,
+                why: GoldWhy::KillBounty,
+            },
+            from: Some(enemy_vis_id),
+        },
+        EventKind::Paid {
+            to: SlotId::of::<5>(),
+            team: Team::Dire,
+            payment: Payment::Gold {
+                amount: 50,
+                gross: 50,
+                why: GoldWhy::Assist,
+            },
+            from: Some(enemy_vis_id),
         },
     ];
 
     let mut own_player = test_player(SlotId::of::<0>(), Team::Radiant, HeroId::PUDGE, own_id);
-    own_player.set_neutral_offer(Some(NeutralOfferView {
+    own_player.own_mut().neutral_offers = vec![NeutralOfferView {
+        tier: 1,
         madstone: 6,
         madstone_cap: Some(10),
         crafted_tier: 0,
@@ -962,14 +1018,17 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
         craft_cost: Some(6),
         artifacts: vec![ItemId::GRISGRIS],
         enchantments: Vec::new(),
-    }));
+        selected_artifact: None,
+        selected_enchantment: None,
+    }];
     let mut enemy_player = test_player(
         SlotId::of::<5>(),
         Team::Dire,
         HeroId::NAGA_SIREN,
         enemy_vis_id,
     );
-    enemy_player.set_neutral_offer(Some(NeutralOfferView {
+    enemy_player.own_mut().neutral_offers = vec![NeutralOfferView {
+        tier: 1,
         madstone: 5,
         madstone_cap: Some(10),
         crafted_tier: 1,
@@ -978,7 +1037,9 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
         craft_cost: None,
         artifacts: Vec::new(),
         enchantments: Vec::new(),
-    }));
+        selected_artifact: None,
+        selected_enchantment: None,
+    }];
     let view = WorldView {
         tick: Tick::new(100),
         viewer: None,
@@ -1063,15 +1124,18 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
                 .any(|e| matches!(e, EventKind::AbilityCast { .. })),
             "fogged enemy AbilityCast must be stripped"
         );
-        let died = evs
+        assert!(
+            evs.iter().any(|e| matches!(e, EventKind::Died { .. })),
+            "Died preserved"
+        );
+        let paid: Vec<_> = evs
             .iter()
-            .find(|e| matches!(e, EventKind::Died { .. }))
-            .expect("Died preserved");
-        if let EventKind::Died { awards, .. } = died {
-            let awards = awards.as_ref().expect("own award kept");
-            assert_eq!(awards.len(), 1);
-            assert_eq!(awards[0].team, Team::Radiant);
-        }
+            .filter_map(|e| match e {
+                EventKind::Paid { team, .. } => Some(*team),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(paid, vec![Team::Radiant], "only own Paid preserved");
     };
 
     check_events(&rad.skipped_ticks[0].events);
@@ -1140,13 +1204,16 @@ fn project_closes_smoke_blur_mischief_neutral_active_nonhero_died_tp_pools_and_n
         },
     );
     pa.effects = vec![EffectView {
-        effective_controls: 0,
         id: EffectId::BLUR_ACTIVE,
-        ticks_left: Some(Ticks::new(60)),
+        key: 1,
+        time: Some(CooldownView {
+            left: Ticks::new(60),
+            total: Ticks::new(60),
+        }),
         stacks: None,
         caster: Some(pa_blur_id),
         inflictor: None,
-        ticks_total: Some(Ticks::new(60)),
+        effective_controls: 0,
     }];
     let mut smoked = test_hero(
         smoked_id,
@@ -1159,13 +1226,16 @@ fn project_closes_smoke_blur_mischief_neutral_active_nonhero_died_tp_pools_and_n
         },
     );
     smoked.effects = vec![EffectView {
-        effective_controls: 0,
         id: EffectId::RUNE_DISGUISE,
-        ticks_left: Some(Ticks::new(60)),
+        key: 2,
+        time: Some(CooldownView {
+            left: Ticks::new(60),
+            total: Ticks::new(60),
+        }),
         stacks: None,
         caster: Some(smoked_id),
         inflictor: None,
-        ticks_total: Some(Ticks::new(60)),
+        effective_controls: 0,
     }];
     let mut mk = test_hero(
         mk_id,
@@ -1178,13 +1248,13 @@ fn project_closes_smoke_blur_mischief_neutral_active_nonhero_died_tp_pools_and_n
         },
     );
     mk.effects = vec![EffectView {
-        effective_controls: 0,
         id: EffectId::MISCHIEF_TRANSFORM,
-        ticks_left: None,
+        key: 3,
+        time: None,
         stacks: None,
         caster: Some(mk_id),
         inflictor: None,
-        ticks_total: None,
+        effective_controls: 0,
     }];
     let mut fog_creep = test_hero(
         fog_creep_id,
@@ -1226,9 +1296,7 @@ fn project_closes_smoke_blur_mischief_neutral_active_nonhero_died_tp_pools_and_n
         ],
         pools: vec![PoolView {
             id: far_pool_id,
-            tier: dotaoss_proto::LotusTier::Healing,
             lotuses: 3,
-            next_in: Some(Ticks::new(100)),
         }],
         ..Default::default()
     };
@@ -1259,12 +1327,10 @@ fn project_closes_smoke_blur_mischief_neutral_active_nonhero_died_tp_pools_and_n
             unit: fog_creep_id,
             killer: None,
             denied: false,
-            gold: 0,
-            bounty: Some(40),
             assists: 0,
-            awards: None,
             credited_hero: None,
-            bounty_gross: None,
+            pose: None,
+            audience: None,
         },
         EventKind::Teleported {
             slot: SlotId::of::<6>(),
@@ -1351,11 +1417,8 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     let info = MatchInfo {
         match_id: 42,
         map: MapId(0),
+        map_edition: dotaoss_proto::MapEdition::From7023,
         tick_rate: 30,
-        trees: vec![low_pos, high_pos],
-        terrain_cells: rules::GRID_CELLS as u32,
-        terrain_rle: rle,
-        opaque_cells: Vec::new(),
         mode: TickMode::Lockstep,
         picks: vec![
             Pick {
@@ -1369,9 +1432,6 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
                 hero: HeroId::LINA,
             },
         ],
-        shop: Vec::new(),
-        fountains: [Vec2::ZERO; 2],
-        secret_shops: Vec::new(),
         neutral_items: false,
         cheats: false,
         catalogue: crate::Catalogue::FULL.items(),
@@ -1384,13 +1444,15 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
             ..crate::rules_for(MapId(0), RulePreset::SoloMid)
         },
     };
-    let mut proj = SideProjector::for_replay(Team::Radiant);
-    assert!(
-        proj.project_msg(&ServerMsg::MatchStart {
-            info: Box::new(info),
-        })
-        .is_some()
-    );
+    let statics = MatchGeometry::with_custom_terrain(
+        &info,
+        vec![low_pos, high_pos],
+        rules::GRID_CELLS as u32,
+        rle,
+        Vec::new(),
+    )
+    .expect("custom cliff geometry");
+    let mut proj = SideProjector::with_statics(Team::Radiant, statics);
 
     let own_raw = EntityId::new(100, 2);
     let enemy_raw = EntityId::new(200, 3);
@@ -1409,7 +1471,7 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     );
     own.pos = low_pos;
     own.effects.clear();
-    own.set_cast(None);
+    own.action = None;
     let mut enemy_fog = test_hero(
         enemy_raw,
         Team::Dire,
@@ -1423,7 +1485,7 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     enemy_fog.pos = high_pos;
     enemy_fog.level = 5;
     enemy_fog.effects.clear();
-    enemy_fog.set_cast(None);
+    enemy_fog.action = None;
     let mut pool_u = enemy_fog.clone();
     pool_u.id = pool_raw;
     pool_u.kind = UnitKind::LotusPool;
@@ -1444,16 +1506,29 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     // High-ground tree & pool are behind the cliff despite being within 1800 circle radius!
     let snap1 = WorldView {
         tick: Tick::new(1),
+        clock: dotaoss_proto::MatchClock {
+            game: 1,
+            ..Default::default()
+        },
         viewer: None,
         units: vec![own.clone(), enemy_fog.clone(), pool_u.clone()],
         players: vec![pl0.clone(), pl1.clone()],
         felled_trees: vec![0, 1],
-        planted_trees: vec![low_pos, high_pos],
+        planted_trees: vec![
+            PlantedTreeView {
+                id: 1,
+                pos: low_pos,
+                kind: dotaoss_proto::TreeKind::Ordinary,
+            },
+            PlantedTreeView {
+                id: 2,
+                pos: high_pos,
+                kind: dotaoss_proto::TreeKind::Ordinary,
+            },
+        ],
         pools: vec![PoolView {
             id: pool_raw,
-            tier: dotaoss_proto::LotusTier::Healing,
             lotuses: 4,
-            next_in: Some(Ticks::new(100)),
         }],
         ..Default::default()
     };
@@ -1474,7 +1549,7 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
         "high-ground felled tree behind cliff must not leak"
     );
     assert_eq!(
-        v1.planted_trees,
+        v1.planted_trees.iter().map(|t| t.pos).collect::<Vec<_>>(),
         vec![low_pos],
         "high-ground planted tree behind cliff must not leak"
     );
@@ -1516,19 +1591,26 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     );
     enemy_ill.pos = low_pos;
     enemy_ill.level = 4; // stale spawn level -> wear_sheet must copy visible real hero's level 7!
-    enemy_ill.set_cast(None);
+    enemy_ill.action = None;
     enemy_ill.effects.push(EffectView {
-        effective_controls: 0,
         id: EffectId::TIMED_LIFE,
-        ticks_left: Some(Ticks::new(137)),
-        ticks_total: Some(Ticks::new(180)),
+        key: 9,
+        time: Some(CooldownView {
+            left: Ticks::new(137),
+            total: Ticks::new(180),
+        }),
         stacks: None,
         caster: None,
         inflictor: Some(Inflictor::Item(ItemId(221))),
+        effective_controls: 0,
     });
     pl1.level = 7;
     let snap2 = WorldView {
         tick: Tick::new(2),
+        clock: dotaoss_proto::MatchClock {
+            game: 2,
+            ..Default::default()
+        },
         viewer: None,
         units: vec![own.clone(), enemy_vis, enemy_ill, pool_u.clone()],
         players: vec![pl0.clone(), pl1.clone()],
@@ -1577,14 +1659,16 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     pl1.level = 9;
     let snap3 = WorldView {
         tick: Tick::new(crate::POOL_GROWTH.first),
+        clock: dotaoss_proto::MatchClock {
+            game: crate::POOL_GROWTH.first as i32,
+            ..Default::default()
+        },
         viewer: None,
         units: vec![own, enemy_fog, pool_u],
         players: vec![pl0, pl1],
         pools: vec![PoolView {
             id: pool_raw,
-            tier: dotaoss_proto::LotusTier::Healing,
             lotuses: 5,
-            next_in: Some(Ticks::new(100)),
         }],
         ..Default::default()
     };
@@ -1609,10 +1693,6 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
         Some(Tick::new(2))
     );
     assert_eq!(v3.pools[0].lotuses, 1, "only the scheduled bloom is known");
-    assert_eq!(
-        v3.pools[0].next_in,
-        Some(Ticks::new(crate::POOL_GROWTH.period))
-    );
 }
 
 #[test]
@@ -1777,7 +1857,7 @@ fn enemy_teleport_to_fogged_enemy_tower_is_hidden_in_view_and_events() {
 
 #[test]
 fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
-    use dotaoss_proto::{LotusTier, PoolView};
+    use dotaoss_proto::PoolView;
 
     let own_id = EntityId::new(1, 1);
     let pool_id = EntityId::new(10, 1);
@@ -1827,7 +1907,7 @@ fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
 
     let mut proj = SideProjector::for_replay(Team::Radiant);
 
-    // Tick 1: Radiant sees pool FULL (6 lotuses, next_in: None), Watcher is fogged Dire.
+    // Tick 1: Radiant sees pool FULL (6 lotuses), Watcher is fogged Dire.
     let raw1 = WorldView {
         tick: Tick::new(100),
         viewer: None,
@@ -1845,24 +1925,12 @@ fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
         )],
         pools: vec![PoolView {
             id: pool_id,
-            tier: LotusTier::Healing,
             lotuses: crate::POOL_MAX_LOTUSES,
-            next_in: None,
         }],
         ..Default::default()
     };
     let v1 = proj.project_view(&raw1);
     assert_eq!(v1.pools[0].lotuses, crate::POOL_MAX_LOTUSES);
-    assert_eq!(v1.pools[0].next_in, None);
-    let sighted_grown = proj.project_events(&[EventKind::LotusGrown {
-        pool: pool_id,
-        tier: LotusTier::Healing,
-    }]);
-    assert_eq!(
-        sighted_grown.len(),
-        1,
-        "sighted LotusGrown must be delivered to a team with vision of the pool"
-    );
     let w_remapped = proj.remapped_id(watcher_id).expect("watcher mapped");
     let w_view = v1.unit(w_remapped).expect("watcher present");
     assert_eq!(
@@ -1891,8 +1959,7 @@ fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
         "fogged enemy Watcher Captured must be stripped while Outpost Captured stays public"
     );
 
-    // Tick 2: Radiant moves away; enemy plucks full pool in fog (5 lotuses, next_in: Some(Ticks::new(300)))
-    // and later LotusGrown fires in fog.
+    // Tick 2: Radiant moves away; enemy plucks full pool in fog (5 lotuses).
     own.pos = Vec2::from_ints(9000, 9000);
     let raw2 = WorldView {
         tick: Tick::new(101),
@@ -1906,34 +1973,12 @@ fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
         )],
         pools: vec![PoolView {
             id: pool_id,
-            tier: LotusTier::Healing,
             lotuses: crate::POOL_MAX_LOTUSES - 1,
-            next_in: Some(Ticks::new(300)),
         }],
         ..Default::default()
     };
     let v2 = proj.project_view(&raw2);
     assert_eq!(v2.pools[0].lotuses, crate::POOL_MAX_LOTUSES);
-    assert_eq!(
-        v2.pools[0].next_in, None,
-        "fogged full pool must not leak pluck via PoolView::next_in flipping to Some"
-    );
-    let grown = proj.project_events(&[EventKind::LotusGrown {
-        pool: pool_id,
-        tier: LotusTier::Healing,
-    }]);
-    assert!(
-        grown.is_empty(),
-        "fogged EventKind::LotusGrown must not leak fogged pluck on full pool"
-    );
-    let none_grown = project_events_without_view(&[EventKind::LotusGrown {
-        pool: pool_id,
-        tier: LotusTier::Healing,
-    }]);
-    assert!(
-        none_grown.is_empty(),
-        "view == None must fail closed on EventKind::LotusGrown"
-    );
 }
 
 #[test]
@@ -2062,13 +2107,13 @@ fn illusion_fog_and_levelup_and_handle_order_do_not_leak_real_hero() {
     mk.hero = Some(HeroId::MONKEY_KING);
     mk.pos = own.pos + Vec2::from_ints(300, 0);
     mk.effects.push(EffectView {
-        effective_controls: 0,
         id: EffectId::MISCHIEF_TRANSFORM,
-        ticks_left: None,
+        key: 5,
+        time: None,
         stacks: None,
         caster: Some(real_id),
         inflictor: None,
-        ticks_total: None,
+        effective_controls: 0,
     });
     let raw3 = WorldView {
         tick: Tick::new(12),
@@ -2173,13 +2218,16 @@ fn fail_closed_project_events_remaps_ids_and_reflection_died_is_hidden() {
         },
     );
     refl.effects = vec![EffectView {
-        effective_controls: 0,
         id: EffectId::REFLECTION_ILLUSION,
-        ticks_left: Some(Ticks::new(30)),
+        key: 1,
+        time: Some(CooldownView {
+            left: Ticks::new(30),
+            total: Ticks::new(150),
+        }),
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: Some(Ticks::new(150)),
+        effective_controls: 0,
     }];
     let raw = WorldView {
         tick: Tick::new(50),
@@ -2198,12 +2246,10 @@ fn fail_closed_project_events_remaps_ids_and_reflection_died_is_hidden() {
         unit: refl_id,
         killer: None,
         denied: false,
-        gold: 0,
-        bounty: None,
         assists: 0,
-        awards: None,
         credited_hero: None,
-        bounty_gross: None,
+        pose: None,
+        audience: None,
     }]);
     assert!(
         died.is_empty(),
@@ -2393,36 +2439,32 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
     );
     own.abilities = vec![
         AbilityView {
-            enabled: None,
-            visible: true,
             id: AbilityId::TIDEBRINGER,
             level: Some(4),
             max_level: 4,
-            cooldown_left: Ticks::new(0),
-            mana_cost: Some(0),
-            range: Some(0),
             aim: Aim::Unit,
             passive: false,
             on: true,
-            learnable: Some(false),
-            charges: 0,
-            charge_restore_left: Ticks::new(0),
+            own: Some(OwnAbilityView {
+                mana_cost: 0,
+                range: Some(0),
+                enabled: true,
+                ..Default::default()
+            }),
         },
         AbilityView {
-            enabled: None,
-            visible: true,
             id: AbilityId::STORM_BOLT,
             level: Some(4),
             max_level: 4,
-            cooldown_left: Ticks::new(0),
-            mana_cost: Some(82),
-            range: Some(600),
             aim: Aim::Unit,
             passive: false,
             on: false,
-            learnable: Some(false),
-            charges: 0,
-            charge_restore_left: Ticks::new(0),
+            own: Some(OwnAbilityView {
+                mana_cost: 82,
+                range: Some(600),
+                enabled: true,
+                ..Default::default()
+            }),
         },
     ];
     own.town_portal.as_mut().unwrap().set_mana_cost(55);
@@ -2440,52 +2482,46 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
     enemy.effects.clear();
     enemy.abilities = vec![
         AbilityView {
-            enabled: None,
-            visible: true,
             id: AbilityId::TIDEBRINGER,
             level: Some(4),
             max_level: 4,
-            cooldown_left: Ticks::new(0),
-            mana_cost: Some(0),
-            range: Some(0),
             aim: Aim::Unit,
             passive: false,
             on: true,
-            learnable: Some(false),
-            charges: 0,
-            charge_restore_left: Ticks::new(0),
+            own: Some(OwnAbilityView {
+                mana_cost: 0,
+                range: Some(0),
+                enabled: true,
+                ..Default::default()
+            }),
         },
         AbilityView {
-            enabled: None,
-            visible: true,
             id: AbilityId::PULSE_NOVA,
             level: Some(3),
             max_level: 3,
-            cooldown_left: Ticks::new(0),
-            mana_cost: Some(50),
-            range: Some(0),
             aim: Aim::Own,
             passive: false,
             on: true,
-            learnable: Some(false),
-            charges: 0,
-            charge_restore_left: Ticks::new(0),
+            own: Some(OwnAbilityView {
+                mana_cost: 50,
+                range: Some(0),
+                enabled: true,
+                ..Default::default()
+            }),
         },
         AbilityView {
-            enabled: None,
-            visible: true,
             id: AbilityId::STORM_BOLT,
             level: Some(4),
             max_level: 4,
-            cooldown_left: Ticks::new(0),
-            mana_cost: Some(82),
-            range: Some(600),
             aim: Aim::Unit,
             passive: false,
             on: false,
-            learnable: Some(false),
-            charges: 0,
-            charge_restore_left: Ticks::new(0),
+            own: Some(OwnAbilityView {
+                mana_cost: 82,
+                range: Some(600),
+                enabled: true,
+                ..Default::default()
+            }),
         },
     ];
     enemy.town_portal.as_mut().unwrap().set_mana_cost(55);
@@ -2526,14 +2562,12 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
     assert_eq!(
         en_v.abilities[2].mana_cost(),
         None,
-        "enemy ability mana_cost must be normalized to nominal level cost"
+        "enemy ability mana_cost must be withheld"
     );
     assert_eq!(
-        en_v.town_portal.as_ref().unwrap().mana_cost(),
-        crate::item_def(ItemId::TOWN_PORTAL_SCROLL)
-            .unwrap()
-            .mana_cost,
-        "enemy item mana_cost must be normalized to nominal item cost"
+        en_v.town_portal.as_ref().unwrap().own,
+        None,
+        "enemy item own must be withheld"
     );
 }
 
@@ -2958,13 +2992,13 @@ fn charge_indicator_uses_caster_side_even_on_allied_bodies() {
     for wearer_team in [Team::Radiant, Team::Dire] {
         view.units[0].team = wearer_team;
         view.units[0].effects = vec![EffectView {
-            effective_controls: 0,
             id: EffectId::CHARGE_OF_DARKNESS_TARGET,
+            key: 1,
+            time: None,
+            stacks: None,
             caster: Some(caster.id),
             inflictor: None,
-            ticks_left: None,
-            ticks_total: None,
-            stacks: None,
+            effective_controls: 0,
         }];
         let dire = project_view_for_team(&view, Team::Dire, None);
         assert_eq!(dire.unit(wearer).unwrap().effects.len(), 1);
@@ -3213,21 +3247,23 @@ fn enemy_ground_zone_is_visible_at_its_rim_with_its_timer_redacted() {
         ground_zones: vec![
             GroundZoneView {
                 id: 15,
-                ability: AbilityId::SAND_STORM,
+                inflictor: Inflictor::Ability(AbilityId::SAND_STORM),
                 team: Team::Dire,
-                center: Vec2::from_ints(1301, 500),
-                radius: 200,
-                remaining_ticks: Ticks::new(80),
-                formation_ticks: Ticks::new(0),
+                at: Vec2::from_ints(1301, 500),
+                shape: ZoneShape::Circle { radius: 200 },
+                host: None,
+                remaining: Ticks::new(80),
+                formation: Ticks::new(0),
             },
             GroundZoneView {
                 id: 39,
-                ability: AbilityId::SAND_STORM,
+                inflictor: Inflictor::Ability(AbilityId::SAND_STORM),
                 team: Team::Dire,
-                center: Vec2::from_ints(1300, 500),
-                radius: 200,
-                remaining_ticks: Ticks::new(95),
-                formation_ticks: Ticks::new(0),
+                at: Vec2::from_ints(1300, 500),
+                shape: ZoneShape::Circle { radius: 200 },
+                host: None,
+                remaining: Ticks::new(95),
+                formation: Ticks::new(0),
             },
         ],
         ..Default::default()
@@ -3236,15 +3272,15 @@ fn enemy_ground_zone_is_visible_at_its_rim_with_its_timer_redacted() {
     assert_eq!(
         view.ground_zones,
         [GroundZoneView {
-            id: 0,
-            remaining_ticks: Ticks::new(0),
+            id: 1,
+            remaining: Ticks::new(0),
             ..raw.ground_zones[1]
         }]
     );
 }
 
 #[test]
-fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
+fn a5_ground_zones_are_viewer_local_and_stable_and_planted_tree_ids_are_viewer_local() {
     let own_id = EntityId::new(1, 1);
     let enemy_id = EntityId::new(2, 1);
     let mut own = test_hero(
@@ -3282,25 +3318,26 @@ fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
         ground_zones: vec![
             GroundZoneView {
                 id: 0,
-                ability: AbilityId::MEAT_HOOK,
+                inflictor: Inflictor::Ability(AbilityId::MEAT_HOOK),
                 team: Team::Dire,
-                center: Vec2::from_ints(10000, 10000),
-                radius: 300,
-                remaining_ticks: Ticks::new(60),
-                formation_ticks: Ticks::new(0),
+                at: Vec2::from_ints(10000, 10000),
+                shape: ZoneShape::Circle { radius: 300 },
+                host: None,
+                remaining: Ticks::new(60),
+                formation: Ticks::new(0),
             },
             GroundZoneView {
                 id: 1,
-                ability: AbilityId::MEAT_HOOK,
+                inflictor: Inflictor::Ability(AbilityId::MEAT_HOOK),
                 team: Team::Radiant,
-                center: Vec2::from_ints(1000, 1000),
-                radius: 300,
-                remaining_ticks: Ticks::new(60),
-                formation_ticks: Ticks::new(0),
+                at: Vec2::from_ints(1000, 1000),
+                shape: ZoneShape::Circle { radius: 300 },
+                host: None,
+                remaining: Ticks::new(60),
+                formation: Ticks::new(0),
             },
         ],
-        planted_trees: vec![Vec2::from_ints(1100, 1100), Vec2::from_ints(10100, 10100)],
-        planted_tree_states: vec![
+        planted_trees: vec![
             PlantedTreeView {
                 id: 2519,
                 pos: Vec2::from_ints(1100, 1100),
@@ -3321,17 +3358,21 @@ fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
     let dv1 = dire_proj.project_view(&raw1);
     assert_eq!(rv1.ground_zones.len(), 1);
     assert_eq!(
-        rv1.ground_zones[0].id, 0,
-        "surviving ground zone must be renumbered contiguously from 0"
+        rv1.ground_zones[0].id, 1,
+        "viewer-local ground zone id must start at 1 without revealing fogged enemy zones"
     );
-    assert_eq!(rv1.planted_tree_states.len(), 1);
     assert_eq!(
-        rv1.planted_tree_states[0].id, 0,
+        dv1.ground_zones[0].id, 1,
+        "Dire viewer-local ground zone id must start at 1 independently"
+    );
+    assert_eq!(rv1.planted_trees.len(), 1);
+    assert_eq!(
+        rv1.planted_trees[0].id, 0,
         "Radiant planted tree id must start at viewer-local 0"
     );
-    assert_eq!(dv1.planted_tree_states.len(), 1);
+    assert_eq!(dv1.planted_trees.len(), 1);
     assert_eq!(
-        dv1.planted_tree_states[0].id, 0,
+        dv1.planted_trees[0].id, 0,
         "Dire planted tree id must start at viewer-local 0 independently"
     );
 
@@ -3339,40 +3380,41 @@ fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
     let mut raw2 = raw1.clone();
     raw2.tick = Tick::new(110);
     raw2.planted_trees.remove(0);
-    raw2.planted_tree_states.remove(0);
     let rv2 = rad_proj.project_view(&raw2);
-    assert!(rv2.planted_tree_states.is_empty());
+    assert!(rv2.planted_trees.is_empty());
 
     let mut raw3 = raw1;
     raw3.tick = Tick::new(120);
     let rv3 = rad_proj.project_view(&raw3);
-    assert_eq!(rv3.planted_tree_states.len(), 1);
+    assert_eq!(rv3.planted_trees.len(), 1);
     assert_eq!(
-        rv3.planted_tree_states[0].id, 1,
+        rv3.planted_trees[0].id, 1,
         "replanted tree reusing raw id must allocate fresh monotonic viewer-local id"
     );
 
-    // Mixed-team visible ground zones sort own-side first before contiguous renumbering.
+    // Mixed-team visible ground zones sort own-side first while preserving viewer-local stable ids.
     let mut mixed = raw3;
     mixed.tick = Tick::new(130);
     mixed.ground_zones = vec![
         GroundZoneView {
             id: 0,
-            ability: AbilityId::MACROPYRE,
+            inflictor: Inflictor::Ability(AbilityId::MACROPYRE),
             team: Team::Dire,
-            center: Vec2::from_ints(1000, 1000),
-            radius: 300,
-            remaining_ticks: Ticks::new(90),
-            formation_ticks: Ticks::new(0),
+            at: Vec2::from_ints(1000, 1000),
+            shape: ZoneShape::Circle { radius: 300 },
+            host: None,
+            remaining: Ticks::new(90),
+            formation: Ticks::new(0),
         },
         GroundZoneView {
             id: 1,
-            ability: AbilityId::MACROPYRE,
+            inflictor: Inflictor::Ability(AbilityId::MACROPYRE),
             team: Team::Radiant,
-            center: Vec2::from_ints(1000, 1000),
-            radius: 300,
-            remaining_ticks: Ticks::new(45),
-            formation_ticks: Ticks::new(0),
+            at: Vec2::from_ints(1000, 1000),
+            shape: ZoneShape::Circle { radius: 300 },
+            host: None,
+            remaining: Ticks::new(45),
+            formation: Ticks::new(0),
         },
     ];
     mixed.units[1].pos = Vec2::from_ints(1050, 1000);
@@ -3382,23 +3424,36 @@ fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
         rv_mixed
             .ground_zones
             .iter()
-            .map(|z| (z.id, z.team, z.remaining_ticks))
+            .map(|z| (z.id, z.team, z.remaining))
             .collect::<Vec<_>>(),
         vec![
-            (0, Team::Radiant, Ticks::new(45)),
-            (1, Team::Dire, Ticks::ZERO)
+            (1, Team::Radiant, Ticks::new(45)),
+            (2, Team::Dire, Ticks::ZERO)
         ]
     );
     assert_eq!(
         dv_mixed
             .ground_zones
             .iter()
-            .map(|z| (z.id, z.team, z.remaining_ticks))
+            .map(|z| (z.id, z.team, z.remaining))
             .collect::<Vec<_>>(),
         vec![
-            (0, Team::Dire, Ticks::new(90)),
-            (1, Team::Radiant, Ticks::ZERO)
+            (1, Team::Dire, Ticks::new(90)),
+            (2, Team::Radiant, Ticks::ZERO)
         ]
+    );
+    // When the first zone expires, the surviving second zone keeps its exact viewer-local id (2).
+    let mut after_expiry = mixed;
+    after_expiry.tick = Tick::new(131);
+    after_expiry.ground_zones.retain(|z| z.team == Team::Dire);
+    let rv_after = rad_proj.project_view(&after_expiry);
+    assert_eq!(
+        rv_after
+            .ground_zones
+            .iter()
+            .map(|z| (z.id, z.team, z.remaining))
+            .collect::<Vec<_>>(),
+        vec![(2, Team::Dire, Ticks::ZERO)]
     );
 }
 
@@ -3427,13 +3482,13 @@ fn a14_mischief_disguise_uses_melee_lane_creep_template() {
         },
     );
     mk.effects = vec![EffectView {
-        effective_controls: 0,
         id: EffectId::MISCHIEF_TRANSFORM,
-        ticks_left: None,
+        key: 1,
+        time: None,
         stacks: None,
         caster: Some(mk_id),
         inflictor: None,
-        ticks_total: None,
+        effective_controls: 0,
     }];
     let raw = WorldView {
         tick: Tick::new(100),
@@ -3498,28 +3553,30 @@ fn a_creep_kills_gross_bounty_is_told_to_the_side_that_earned_it_alone() {
         )],
         ..Default::default()
     };
-    let died = EventKind::Died {
-        unit: creep_id,
-        killer: Some(hero_id),
-        denied: false,
-        gold: 0,
-        bounty: Some(0),
-        assists: 0,
-        awards: None,
-        credited_hero: None,
-        bounty_gross: Some(40),
+    let paid = EventKind::Paid {
+        to: SlotId::of::<0>(),
+        team: Team::Radiant,
+        payment: Payment::Gold {
+            amount: 0,
+            gross: 40,
+            why: dotaoss_proto::GoldWhy::KillBounty,
+        },
+        from: Some(creep_id),
     };
     let told = |team| {
         let seen = project_view_for_team(&raw, team, None);
-        project_events_for_team(std::slice::from_ref(&died), &seen, team)
+        project_events_for_team(std::slice::from_ref(&paid), &seen, team)
     };
     let killers = told(Team::Radiant);
     assert!(
         matches!(
             killers.as_slice(),
-            [EventKind::Died {
-                bounty: Some(0),
-                bounty_gross: Some(40),
+            [EventKind::Paid {
+                payment: Payment::Gold {
+                    amount: 0,
+                    gross: 40,
+                    ..
+                },
                 ..
             }]
         ),
@@ -3527,14 +3584,7 @@ fn a_creep_kills_gross_bounty_is_told_to_the_side_that_earned_it_alone() {
     );
     let fallen = told(Team::Dire);
     assert!(
-        matches!(
-            fallen.as_slice(),
-            [EventKind::Died {
-                bounty: None,
-                bounty_gross: None,
-                ..
-            }]
-        ),
+        fallen.is_empty(),
         "the side that lost the creep is told neither: {fallen:?}"
     );
 }
@@ -3599,13 +3649,13 @@ fn terrorblade_copy_needs_conjure_image_origin_to_show_illusion_to_the_enemy() {
         (Some(Inflictor::Ability(AbilityId::CONJURE_IMAGE)), true),
     ] {
         copy.effects = vec![EffectView {
-            effective_controls: 0,
             id: EffectId::ILLUSION,
-            ticks_left: None,
+            key: 1,
+            time: None,
             stacks: None,
             caster: None,
             inflictor,
-            ticks_total: None,
+            effective_controls: 0,
         }];
         let raw = WorldView {
             units: vec![copy.clone()],
@@ -3670,26 +3720,36 @@ fn cross_seat_disguising_illusion_of_fogged_teammate_masks_owner_slot() {
         },
     );
     gyro_ill.effects = vec![EffectView {
-        effective_controls: 0,
         id: EffectId::ILLUSION,
-        ticks_left: Some(Ticks::new(200)),
-        ticks_total: Some(Ticks::new(300)),
+        key: 1,
+        time: Some(CooldownView {
+            left: Ticks::new(200),
+            total: Ticks::new(300),
+        }),
         stacks: None,
         caster: None,
         inflictor: None,
+        effective_controls: 0,
     }];
 
     gyro_ill.neutral = Some(dotaoss_proto::NeutralEquipmentView {
-        artifact: ItemId::BLINK_DAGGER,
+        artifact: Some(ItemId::BLINK_DAGGER),
         enchantment: None,
-        cooldown_left: Ticks::new(45),
-        mana_cost: Some(40),
-        active: true,
+        own: Some(OwnNeutralView {
+            cooldown: Some(CooldownView {
+                left: Ticks::new(45),
+                total: Ticks::new(45),
+            }),
+            mana_cost: 40,
+            range: Some(1200),
+            on: Some(true),
+            crafted_tier: Some(1),
+        }),
     });
     gyro_fog.neutral = gyro_ill
         .neutral
         .map(|slot| dotaoss_proto::NeutralEquipmentView {
-            artifact: ItemId::IRON_BRANCH,
+            artifact: Some(ItemId::IRON_BRANCH),
             ..slot
         });
 
@@ -3716,10 +3776,10 @@ fn cross_seat_disguising_illusion_of_fogged_teammate_masks_owner_slot() {
         "disguising illusion of fogged teammate must mask owner to mimicked hero's slot, not caster's slot"
     );
     let equipment = vis_gyro.neutral.expect("visible illusion equipment");
-    assert_eq!(equipment.artifact, ItemId::BLINK_DAGGER);
+    assert_eq!(equipment.artifact, Some(ItemId::BLINK_DAGGER));
+    assert_eq!(equipment.own, None);
     assert_eq!(equipment.mana_cost(), None);
     assert_eq!(equipment.cooldown_left(), Ticks::ZERO);
-    assert!(!equipment.active());
 }
 
 #[test]
@@ -3981,20 +4041,24 @@ fn a_seen_image_of_a_seen_hero_hides_that_hero_seat_unit_as_the_live_side_does()
 /// A Dire Largo seen by Radiant, in Amphibian Rhapsody: its own side's bar shows the songs.
 fn largo_in_rhapsody(tick: u32, seen_by: SeenBy) -> WorldView {
     let row = |id| AbilityView {
-        enabled: None,
-        visible: true,
         id,
         level: Some(3),
         max_level: 4,
-        cooldown_left: Ticks::new(9),
-        mana_cost: Some(50),
-        range: Some(600),
         aim: Aim::Unit,
         passive: false,
         on: false,
-        learnable: Some(false),
-        charges: 0,
-        charge_restore_left: Ticks::new(0),
+        own: Some(OwnAbilityView {
+            cooldown: Some(CooldownView {
+                left: Ticks::new(9),
+                total: Ticks::new(9),
+            }),
+            mana_cost: 50,
+            range: Some(600),
+            learnable: false,
+            enabled: true,
+            charges: 0,
+            charge_restore: None,
+        }),
     };
     let mut largo = test_hero(
         entity(1),
@@ -4149,30 +4213,16 @@ fn project_record_takes_side_facts_into_the_next_snapshot_and_other_records_into
 }
 
 fn flat_match_info() -> MatchInfo {
-    use crate::rules;
-    use dotaoss_proto::{MapId, ObjectiveSet, Pick, RulePreset, RuneSet, TickMode};
+    use dotaoss_proto::{MapEdition, MapId, ObjectiveSet, Pick, RulePreset, RuneSet, TickMode};
 
-    let cells = vec![0x80u8; rules::GRID_CELLS * rules::GRID_CELLS];
-    let mut terrain_rle = Vec::new();
-    let mut run_len = 0u16;
-    for _ in 0..cells.len() {
-        run_len += 1;
-        if run_len == u16::MAX {
-            terrain_rle.push((run_len, 0x80u8));
-            run_len = 0;
-        }
-    }
-    if run_len > 0 {
-        terrain_rle.push((run_len, 0x80u8));
-    }
     let mut match_rules = crate::rules_for(MapId::DOTA, RulePreset::Default);
     match_rules.objectives = ObjectiveSet::NONE;
     match_rules.runes = RuneSet::NONE;
     MatchInfo {
         match_id: 77,
         map: MapId::DOTA,
+        map_edition: MapEdition::From7023,
         tick_rate: 30,
-        terrain_cells: rules::GRID_CELLS as u32,
         mode: TickMode::Realtime,
         picks: vec![
             Pick {
@@ -4186,12 +4236,6 @@ fn flat_match_info() -> MatchInfo {
                 hero: HeroId::LINA,
             },
         ],
-        shop: Vec::new(),
-        secret_shops: Vec::new(),
-        fountains: [Vec2::from_ints(1000, 1000), Vec2::from_ints(15000, 15000)],
-        trees: vec![Vec2::from_ints(1200, 1200), Vec2::from_ints(14000, 14000)],
-        terrain_rle,
-        opaque_cells: Vec::new(),
         cheats: false,
         neutral_items: false,
         catalogue: crate::Catalogue::FULL.items(),
@@ -4318,7 +4362,14 @@ fn side_projector_project_into_precomputed_sight_matches_internal_sight() {
         HeroId::AXE,
         SEEN_BY_BOTH,
     );
-    rad.pos = Vec2::from_ints(1200, 1200);
+    let near_tree_pos = geometry.trees()[0];
+    let far_tree_idx = geometry
+        .trees()
+        .iter()
+        .position(|&p| !p.within(near_tree_pos, Fixed::from_int(4000)))
+        .expect("far tree") as u32;
+    let far_tree_pos = geometry.trees()[far_tree_idx as usize];
+    rad.pos = near_tree_pos;
     rad.set_vision_radius(Some(Fixed::from_int(800)));
 
     let rec = SpectatorRecord {
@@ -4332,7 +4383,7 @@ fn side_projector_project_into_precomputed_sight_matches_internal_sight() {
                 HeroId::AXE,
                 rad_id,
             )],
-            felled_trees: vec![0, 1],
+            felled_trees: vec![0, far_tree_idx],
             ..Default::default()
         },
         side_facts: SideFacts {
@@ -4341,11 +4392,11 @@ fn side_projector_project_into_precomputed_sight_matches_internal_sight() {
         },
         events: vec![
             EventKind::TreeFelled {
-                at: Vec2::from_ints(1200, 1200),
+                at: near_tree_pos,
                 by: Some(rad_id),
             },
             EventKind::TreeFelled {
-                at: Vec2::from_ints(14000, 14000),
+                at: far_tree_pos,
                 by: None,
             },
         ],
@@ -4383,7 +4434,8 @@ fn redact_open_view_strips_settled_and_private_neutral_offers() {
 
     let unit_id = EntityId::new(1, 1);
     let mut seated = test_player(SlotId::of::<0>(), Team::Radiant, HeroId::AXE, unit_id);
-    seated.set_neutral_offer(Some(NeutralOfferView {
+    seated.own_mut().neutral_offers = vec![NeutralOfferView {
+        tier: 1,
         madstone: 6,
         madstone_cap: Some(10),
         crafted_tier: 0,
@@ -4392,7 +4444,9 @@ fn redact_open_view_strips_settled_and_private_neutral_offers() {
         craft_cost: Some(6),
         artifacts: vec![ItemId::GRISGRIS],
         enchantments: Vec::new(),
-    }));
+        selected_artifact: None,
+        selected_enchantment: None,
+    }];
     let view = WorldView {
         tick: Tick::new(5),
         players: vec![seated],
@@ -4577,22 +4631,30 @@ fn fog_indistinguishability_hidden_enemy_mutations_leave_side_record_identical()
         15,
         vec![Some(ItemView {
             id: ItemId::BLINK_DAGGER,
+            level: 1,
             charges: None,
-            cooldown_left: Ticks::new(5),
-            mute_left: Ticks::new(0),
             mode: None,
-            mana_cost: 0,
-            range: 1200,
             aim: Some(Aim::Point),
             owner: SlotId::of::<5>(),
-            selling: Some(false),
             dispenser: None,
-            locked: Some(false),
-            disassembly: None,
             rune: None,
             expires_in: None,
-            level: 1,
-            sell_price: None,
+            on: None,
+            own: Some(OwnItemView {
+                cooldown: Some(CooldownView {
+                    left: Ticks::new(5),
+                    total: Ticks::new(5),
+                }),
+                mute_left: Ticks::new(0),
+                mana_cost: 0,
+                range: Some(1200),
+                recharge_left: Ticks::ZERO,
+                selling: false,
+                locked: false,
+                disassembly: None,
+                sell_price: None,
+                rune_left: None,
+            }),
         })],
     );
 
@@ -4658,12 +4720,13 @@ fn project_into_precomputed_sight_preserves_essence_distiller_extra_sights() {
         if extra_zone {
             view.ground_zones.push(dotaoss_proto::GroundZoneView {
                 id: 1,
-                ability: AbilityId::LIGHT_STRIKE_ARRAY,
+                inflictor: Inflictor::Ability(AbilityId::LIGHT_STRIKE_ARRAY),
                 team: Team::Dire,
-                center: dire_pos,
-                radius: 200,
-                remaining_ticks: Ticks::new(30),
-                formation_ticks: Ticks::new(30),
+                at: dire_pos,
+                shape: ZoneShape::Circle { radius: 200 },
+                host: None,
+                remaining: Ticks::new(30),
+                formation: Ticks::new(30),
             });
         }
         view
@@ -4698,6 +4761,7 @@ fn project_into_precomputed_sight_preserves_essence_distiller_extra_sights() {
             caster: dire_id,
             ability: AbilityId::LIGHT_STRIKE_ARRAY,
             point: Some(dire_pos),
+            aim_end: None,
             target: None,
             facing: None,
             level: Some(1),

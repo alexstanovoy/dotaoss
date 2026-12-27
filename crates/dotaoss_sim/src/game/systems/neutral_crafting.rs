@@ -4,11 +4,16 @@
 use dotaoss_core::{
     camp_madstone_award, craft_neutral_refusal, draw_neutral_offer, hero_def, madstone_cap,
     neutral_craft_cost, neutral_game_seconds, neutral_offer_open, next_neutral_tier, rules,
+    unlocked_neutral_tiers,
 };
-use dotaoss_proto::{ItemId, NeutralOfferView, RejectReason, SlotId, Team};
+use dotaoss_proto::{
+    EventKind, ItemId, NeutralEnchantmentView, NeutralOfferView, Payment, RejectReason, SlotId,
+    Team,
+};
 
 use crate::game::{
-    Drift, Entity, ItemStack, NeutralCraftingSeat, NeutralCraftingWorld, NeutralSlot, World,
+    Drift, Entity, Event, EventVisibility, ItemStack, NeutralCraftingSeat, NeutralCraftingWorld,
+    NeutralSlot, World,
 };
 
 use super::fight::Killer;
@@ -297,6 +302,27 @@ impl World {
         }
     }
 
+    fn emit_madstone_paid(&mut self, seat_idx: usize, amount: u16) {
+        if amount == 0 {
+            return;
+        }
+        let Some(seat) = self.seats.get(seat_idx) else {
+            return;
+        };
+        let (to, team) = (seat.slot, seat.team);
+        self.events.push(Event::Fact {
+            kind: EventKind::Paid {
+                to,
+                team,
+                payment: Payment::Madstone { amount },
+                from: None,
+            },
+            visible_to: EventVisibility::OneTeam(team),
+            gold_hidden_from: None,
+            source_told_to: EventVisibility::OneTeam(team),
+        });
+    }
+
     fn grant_madstone_capped(&mut self, seat_idx: usize, amount: u16, seconds: Option<u32>) -> u16 {
         let headroom = self.madstone_headroom(seat_idx, seconds);
         let gained = amount.min(headroom);
@@ -304,6 +330,7 @@ impl World {
             && let Some(nc) = self.neutral_crafting.seats.get_mut(seat_idx)
         {
             nc.madstone = nc.madstone.saturating_add(gained);
+            self.emit_madstone_paid(seat_idx, gained);
             gained
         } else {
             0
@@ -322,30 +349,61 @@ impl World {
         }
         let nc = &mut self.neutral_crafting.seats[seat_idx];
         nc.madstone = nc.madstone.saturating_add(amount);
+        self.emit_madstone_paid(seat_idx, amount);
         self.ensure_neutral_offers();
     }
 
-    /// Directly equips a validated neutral artifact + enchantment via [`dotaoss_proto::Cheat::EquipNeutral`].
+    /// Directly equips a validated neutral artifact and/or enchantment via [`dotaoss_proto::Cheat::EquipNeutral`].
     pub fn cheat_equip_neutral(
         &mut self,
         seat_idx: usize,
-        tier: u8,
-        artifact: ItemId,
-        enchantment: Option<ItemId>,
+        tier: Option<u8>,
+        artifact: Option<ItemId>,
+        enchantment: Option<NeutralEnchantmentView>,
         curio_boost: bool,
     ) {
         if !self.neutral_crafting.enabled {
             return;
         }
-        let Some(art_tier) = dotaoss_core::neutral_artifact_tier(artifact).filter(|&t| t <= tier)
-        else {
+        if artifact.is_none() && enchantment.is_none() {
             return;
+        }
+        let art_tier = match artifact {
+            Some(art) => {
+                let Some(t) = dotaoss_core::neutral_artifact_tier(art)
+                    .filter(|&t| tier.is_none_or(|cap| t <= cap))
+                else {
+                    return;
+                };
+                Some(t)
+            }
+            None => None,
         };
-        let Some((ench_id, ench_level)) = (match enchantment {
-            Some(id) => dotaoss_core::neutral_enchantment_level(tier, id).map(|lvl| (id, lvl)),
-            None => dotaoss_core::default_neutral_enchantment(tier).map(|e| (e.item, e.level)),
-        }) else {
-            return;
+        let resolved_ench = match (enchantment, tier) {
+            (Some(ench), Some(t)) => {
+                let Some(lvl) = dotaoss_core::neutral_enchantment_level(t, ench.item) else {
+                    return;
+                };
+                Some(NeutralEnchantmentView {
+                    item: ench.item,
+                    level: if ench.level > 0 { ench.level } else { lvl },
+                })
+            }
+            (Some(ench), None) => {
+                if ench.level < 1
+                    || !(1..=4)
+                        .any(|t| dotaoss_core::neutral_enchantment_level(t, ench.item).is_some())
+                {
+                    return;
+                }
+                Some(ench)
+            }
+            (None, Some(t)) if artifact.is_some() => dotaoss_core::default_neutral_enchantment(t)
+                .map(|e| NeutralEnchantmentView {
+                    item: e.item,
+                    level: e.level,
+                }),
+            (None, _) => None,
         };
         if self.neutral_crafting.seats.len() <= seat_idx {
             self.neutral_crafting
@@ -359,32 +417,66 @@ impl World {
         let Some(bag) = self.inventory.get_mut(hero) else {
             return;
         };
-        if let Some(innate) = bag.neutral.filter(|held| held.tier == 0)
+        if tier.is_some()
+            && let Some(innate) = bag.neutral.filter(|held| held.tier == 0)
             && let Some(free) = bag.slots.iter_mut().find(|entry| entry.is_none())
         {
             *free = Some(innate.artifact);
         }
+        let prev = bag.neutral;
         self.neutral_items_rt.broken_regalia.retain(|&e| e != hero);
-        let mut art_stack = ItemStack::granted(artifact, slot, self.tick, 0);
-        art_stack.level = tier.saturating_sub(art_tier).saturating_add(1);
-        let mut ench_stack = ItemStack::granted(ench_id, slot, self.tick, 0);
-        ench_stack.level = ench_level;
+        let art_stack = match artifact {
+            Some(art_id) => {
+                let mut s = ItemStack::granted(art_id, slot, self.tick, 0);
+                s.level = match (tier, art_tier) {
+                    (Some(t), Some(at)) => t.saturating_sub(at).saturating_add(1),
+                    _ => 1,
+                };
+                s
+            }
+            None => prev.map_or_else(
+                || {
+                    let mut s = ItemStack::granted(NeutralSlot::EMPTY_ITEM, slot, self.tick, 0);
+                    s.active = false;
+                    s
+                },
+                |held| held.artifact,
+            ),
+        };
+        let ench_stack = match resolved_ench {
+            Some(ench) => {
+                let mut s = ItemStack::granted(ench.item, slot, self.tick, 0);
+                s.level = ench.level;
+                s
+            }
+            None => prev.map_or_else(
+                || {
+                    let mut s = ItemStack::granted(NeutralSlot::EMPTY_ITEM, slot, self.tick, 0);
+                    s.active = false;
+                    s
+                },
+                |held| held.enchantment,
+            ),
+        };
+        let slot_tier = tier.unwrap_or_else(|| prev.map_or(0, |held| held.tier));
         bag.neutral = Some(NeutralSlot {
             artifact: art_stack,
             enchantment: ench_stack,
-            tier,
+            tier: slot_tier,
         });
         self.neutral_items_rt
             .curio_boost
             .retain(|&(owner, _)| owner != slot);
-        if curio_boost && artifact != DORMANT_CURIO {
+        if curio_boost && artifact.is_some_and(|a| a != DORMANT_CURIO) {
             let bonus =
                 dotaoss_core::item_def(DORMANT_CURIO).map_or(30, |d| d.value_int("item_potency"));
             self.neutral_items_rt.curio_boost.push((slot, bonus));
         }
-        let nc = &mut self.neutral_crafting.seats[seat_idx];
-        nc.crafted_tier = nc.crafted_tier.max(tier);
-        nc.offer = None;
+        if let Some(t) = tier {
+            let nc = &mut self.neutral_crafting.seats[seat_idx];
+            nc.crafted_tier = nc.crafted_tier.max(t);
+            nc.offer = None;
+        }
         self.invalidate_curio_carriers(slot);
         self.ensure_stats(hero);
         self.ensure_neutral_offers();
@@ -477,6 +569,16 @@ impl World {
         let tick = self.tick;
         let nc_mut = &mut self.neutral_crafting.seats[index];
         nc_mut.madstone = nc_mut.madstone.saturating_sub(cost);
+        if let Some(slot_hist) = nc_mut
+            .tier_history
+            .get_mut(usize::from(offer.tier.saturating_sub(1)))
+        {
+            *slot_hist = Some(crate::game::CraftedTierRecord {
+                offer,
+                selected_artifact: artifact_id,
+                selected_enchantment: ench,
+            });
+        }
         if nc_mut.crafted_tier < offer.tier {
             nc_mut.crafted_tier = offer.tier;
         } else {
@@ -545,17 +647,20 @@ impl World {
         self.recycle_entity_snapshot(carriers);
     }
 
-    /// Projects one seat's neutral crafting state into a reusable [`NeutralOfferView`]
-    /// (`None` when neutral items are disabled). The offer's item options are revealed only while
-    /// the seat can craft ([`neutral_offer_open`]).
-    pub fn project_neutral_offer(
+    /// Projects all unlocked and crafted neutral tiers (`1..=tier_count`) for one seat into a
+    /// reusable `Vec<NeutralOfferView>` (empty when neutral items are disabled).
+    ///
+    /// Previously crafted tiers preserve their rolled pools and selections, while the next active
+    /// tier reveals its rolled options only once the seat can craft ([`neutral_offer_open`]).
+    pub fn project_neutral_offers(
         &self,
         index: usize,
         seconds: Option<u32>,
-        reuse: Option<NeutralOfferView>,
-    ) -> Option<NeutralOfferView> {
+        out: &mut Vec<NeutralOfferView>,
+    ) {
         if !self.neutral_crafting.enabled {
-            return None;
+            out.clear();
+            return;
         }
         let nc = self
             .neutral_crafting
@@ -565,27 +670,60 @@ impl World {
             .unwrap_or_default();
         let offer_tier = nc.offer.map(|offer| offer.tier);
         let open = neutral_offer_open(seconds, nc.madstone, nc.crafted_tier, nc.recrafts);
-        let (mut artifacts, mut enchantments) = match reuse {
-            Some(mut prev) => {
-                prev.artifacts.clear();
-                prev.enchantments.clear();
-                (prev.artifacts, prev.enchantments)
-            }
-            None => (Vec::new(), Vec::new()),
-        };
-        if let Some(offer) = nc.offer.filter(|_| open) {
-            artifacts.extend_from_slice(offer.artifacts());
-            enchantments.extend_from_slice(offer.enchantments());
+        let equipped = self
+            .seats
+            .get(index)
+            .and_then(|seat| seat.unit)
+            .and_then(|hero| self.inventory.get(hero))
+            .and_then(|bag| bag.neutral);
+        let max_tiers = dotaoss_proto::limits::MAX_NEUTRAL_TIERS as u8;
+        let tier_count = unlocked_neutral_tiers(seconds)
+            .max(nc.crafted_tier)
+            .max(offer_tier.unwrap_or(1))
+            .clamp(1, max_tiers);
+        let cap = madstone_cap(nc.crafted_tier, seconds);
+        let craft_cost = offer_tier.and_then(|_| neutral_craft_cost(nc.crafted_tier, nc.recrafts));
+        let target_len = usize::from(tier_count);
+        while out.len() < target_len {
+            out.push(NeutralOfferView::default());
         }
-        Some(NeutralOfferView {
-            madstone: nc.madstone,
-            madstone_cap: madstone_cap(nc.crafted_tier, seconds),
-            crafted_tier: nc.crafted_tier,
-            recrafts: nc.recrafts,
-            offer_tier,
-            craft_cost: offer_tier.and_then(|_| neutral_craft_cost(nc.crafted_tier, nc.recrafts)),
-            artifacts,
-            enchantments,
-        })
+        out.truncate(target_len);
+        for (row_idx, row) in out.iter_mut().enumerate() {
+            let tier = (row_idx + 1) as u8;
+            row.artifacts.clear();
+            row.enchantments.clear();
+            let history = nc.tier_history.get(row_idx).copied().flatten();
+            let is_active = offer_tier == Some(tier);
+            if is_active {
+                if let Some(offer) = nc.offer.filter(|_| open) {
+                    row.artifacts.extend_from_slice(offer.artifacts());
+                    row.enchantments.extend_from_slice(offer.enchantments());
+                }
+            } else if let Some(hist) = history {
+                row.artifacts.extend_from_slice(hist.offer.artifacts());
+                row.enchantments
+                    .extend_from_slice(hist.offer.enchantments());
+            }
+            let (selected_artifact, selected_enchantment) =
+                if let Some(slot) = equipped.filter(|slot| slot.tier == tier) {
+                    (slot.artifact_id(), slot.enchantment_view())
+                } else if let Some(hist) = history {
+                    (
+                        Some(hist.selected_artifact),
+                        Some(hist.selected_enchantment),
+                    )
+                } else {
+                    (None, None)
+                };
+            row.tier = tier;
+            row.madstone = nc.madstone;
+            row.madstone_cap = cap;
+            row.crafted_tier = nc.crafted_tier;
+            row.recrafts = nc.recrafts;
+            row.offer_tier = offer_tier;
+            row.craft_cost = craft_cost;
+            row.selected_artifact = selected_artifact;
+            row.selected_enchantment = selected_enchantment;
+        }
     }
 }

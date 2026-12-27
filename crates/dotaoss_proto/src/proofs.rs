@@ -12,14 +12,14 @@ use serde::de::{self, Deserializer, EnumAccess, SeqAccess, VariantAccess, Visito
 use crate::bounded::kani_support::{BudgetHarness, KANI_RESERVE_BYTES};
 use crate::{
     AbilitySlot, ArtifactIndex, AttackTarget, BoundedModifierSpec, CameraTarget, Cheat, CheatGold,
-    CheatRestoreBp, ClientMsg, CodecError, ControlKind, DraftAction, EnchantmentIndex, EventKind,
+    CheatRestore, ClientMsg, CodecError, ControlKind, DraftAction, EnchantmentIndex, EventKind,
     Fixed, FrameReader, HeroId, ItemId, ItemSlot, LEN_PREFIX, Line, MAX_ABILITY_SLOTS,
     MAX_CLIENT_PAYLOAD_LEN, MAX_MODIFIER_TICKS, MAX_PAYLOAD_LEN, MAX_SEATS, MAX_VERSION_LEN, MapId,
-    MapPos, MatchAction, ModifierTicks, NEUTRAL_SLOT, NavTarget, NeutralId, NumberError, Order,
-    PREAMBLE_LEN, PreambleAccumulator, PreambleError, PreambleStep, PutTarget, QueueMode, SeatKey,
-    SeatOrder, SeatSlot, SlotId, StashSlot, TakeTarget, TalentSlot, Talents, Target, Vec2,
-    build_fingerprint, check_preamble, decode_payload, decode_preamble, encode_preamble,
-    valid_version,
+    MapPos, MatchAction, ModifierTicks, NEUTRAL_SLOT, NavTarget, NeutralId, NonZeroCheatRestoreBp,
+    NumberError, Order, PREAMBLE_LEN, PreambleAccumulator, PreambleError, PreambleStep, PutTarget,
+    QueueMode, SeatKey, SeatOrder, SeatSlot, SlotId, StashSlot, TakeTarget, TalentSlot, Talents,
+    Target, Vec2, build_fingerprint, check_preamble, decode_payload, decode_preamble,
+    encode_preamble, valid_version,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -296,8 +296,8 @@ impl<'de> EnumAccess<'de> for BoughtBackEnumAccess {
     where
         V: de::DeserializeSeed<'de>,
     {
-        // Append-only EventKind variant index 29 == EventKind::BoughtBack.
-        let variant = seed.deserialize(U64Deserializer(29))?;
+        // EventKind variant index 27 == EventKind::BoughtBack.
+        let variant = seed.deserialize(U64Deserializer(27))?;
         Ok((variant, BoughtBackVariantAccess(self.0)))
     }
 }
@@ -570,22 +570,42 @@ fn client_msg_control_decode_no_panic() {
 #[kani::unwind(10)]
 fn client_msg_order_decode_no_panic() {
     // The ClientMsg::Order envelope: 1-byte and 2-byte seq, unit None and Some, and symbolic
-    // trailing seen (Option<Tick>) and queue (QueueMode) bytes. The concrete prefix keeps the
-    // cursor constant-folded, so CBMC prunes every Order variant but the one written.
+    // trailing seen (Option<Tick>), queue (QueueMode), and layout (Option<u32>) bytes. The
+    // concrete prefix keeps the cursor constant-folded, so CBMC prunes every Order variant
+    // but the one written.
     let accepted = match kani::any::<u8>() % 3 {
         // seq 7, no unit, LearnAttributeBonus.
         0 => {
-            let payload = [3, 7, 0, 11, kani::any(), kani::any(), kani::any()];
+            let payload = [
+                3,
+                7,
+                0,
+                11,
+                kani::any(),
+                kani::any(),
+                kani::any(),
+                kani::any(),
+            ];
             decode_tag!(ClientMsg, 3 Order, &payload)
         }
         // seq 129, no unit, Buy item 3.
         1 => {
-            let payload = [3, 0x81, 0x01, 0, 6, 3, kani::any(), kani::any()];
+            let payload = [
+                3,
+                0x81,
+                0x01,
+                0,
+                6,
+                3,
+                kani::any(),
+                kani::any(),
+                kani::any(),
+            ];
             decode_tag!(ClientMsg, 3 Order, &payload)
         }
         // seq 1, unit (5, 1), LearnAttributeBonus.
         _ => {
-            let payload = [3, 1, 1, 5, 1, 11, kani::any(), kani::any()];
+            let payload = [3, 1, 1, 5, 1, 11, kani::any(), kani::any(), kani::any()];
             decode_tag!(ClientMsg, 3 Order, &payload)
         }
     };
@@ -638,9 +658,9 @@ fn client_msg_cheat_decode_no_panic() {
             let payload = [12, 0x81, 0x01, 1, 5, 1, 1, kani::any(), kani::any()];
             decode_tag!(ClientMsg, 12 Cheat, &payload)
         }
-        // seq 7, no unit, RefreshHero, which is refused when it asks for nothing.
+        // seq 7, no unit, RefreshHero, which rejects unknown RefreshWhat tags.
         _ => {
-            let payload = [12, 7, 0, 39, kani::any(), kani::any(), kani::any()];
+            let payload = [12, 7, 0, 39, kani::any(), kani::any()];
             decode_tag!(ClientMsg, 12 Cheat, &payload)
         }
     };
@@ -1026,9 +1046,9 @@ fn cheat_37_38_decode_no_panic() {
 #[kani::proof]
 #[kani::unwind(10)]
 fn cheat_39_40_decode_no_panic() {
-    let mut bytes: [u8; 3] = kani::any();
+    let mut bytes: [u8; 2] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
-        39 RefreshHero[3],
+        39 RefreshHero[2],
         40 DemoTowers[2],
     );
     kani::cover!(!accepted, "malformed Cheat (39, 40) rejected");
@@ -1060,10 +1080,10 @@ fn cheat_44_45_decode_no_panic() {
 #[kani::proof]
 #[kani::unwind(10)]
 fn cheat_46_47_decode_no_panic() {
-    let mut bytes: [u8; 5] = kani::any();
+    let mut bytes: [u8; 6] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
         46 DemoSpawnUnit[4],
-        47 SetVitals[5],
+        47 SetVitals[6],
     );
     kani::cover!(!accepted, "malformed Cheat (46, 47) rejected");
 }
@@ -1082,9 +1102,9 @@ fn cheat_48_49_decode_no_panic() {
 #[kani::proof]
 #[kani::unwind(10)]
 fn cheat_50_decode_no_panic() {
-    let mut bytes: [u8; 6] = kani::any();
+    let mut bytes: [u8; 7] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
-        50 EquipNeutral[6],
+        50 EquipNeutral[7],
     );
     kani::cover!(!accepted, "malformed Cheat (50) rejected");
 }
@@ -1116,14 +1136,16 @@ fn cheat_53_54_decode_no_panic() {
     let accepted = decode_tags!(Cheat, bytes:
         53 PlantTree[5],
         54 ReliableGold[4],
+        55 DemoRegen[2],
+        56 DemoXp[2],
     );
-    kani::cover!(!accepted, "malformed Cheat (53, 54) rejected");
+    kani::cover!(!accepted, "malformed Cheat (53..=56) rejected");
 }
 
 #[kani::proof]
 #[kani::unwind(10)]
 fn cheat_unknown_tags_refused() {
-    check_unknown_tags_refused::<Cheat>(55);
+    check_unknown_tags_refused::<Cheat>(57);
     kani::cover!(true, "every unknown Cheat tag was refused");
 }
 
@@ -1307,38 +1329,41 @@ fn client_msg_control_roundtrip() {
 #[kani::proof]
 #[kani::unwind(10)]
 fn client_msg_order_roundtrip() {
-    // The ClientMsg::Order envelope: 1-byte and 2-byte seq, unit and seen None and Some, queue.
+    // The ClientMsg::Order envelope: 1-byte and 2-byte seq, unit and seen None and Some, queue, layout.
     let queue = any_queue_mode();
     let pick = kani::any::<u8>() % 3;
     match pick {
         0 => roundtrip!(
-            ClientMsg[6] = [3, 7, 0, 11, 0],
+            ClientMsg[7] = [3, 7, 0, 11, 0],
             ClientMsg::Order {
                 seq: 7,
                 unit: None,
                 order: Order::LearnAttributeBonus,
                 seen: None,
                 queue,
+                layout: None,
             }
         ),
         1 => roundtrip!(
-            ClientMsg[9] = [3, 0x81, 0x01, 0, 6, 3, 1],
+            ClientMsg[10] = [3, 0x81, 0x01, 0, 6, 3, 1],
             ClientMsg::Order {
                 seq: 129,
                 unit: None,
                 order: Order::Buy { item: ItemId(3) },
                 seen: Some(small_tick_1b()),
                 queue,
+                layout: None,
             }
         ),
         _ => roundtrip!(
-            ClientMsg[8] = [3, 1, 1, 5, 1, 11, 0],
+            ClientMsg[10] = [3, 1, 1, 5, 1, 11, 0],
             ClientMsg::Order {
                 seq: 1,
                 unit: Some(crate::EntityId::new(5, 1)),
                 order: Order::LearnAttributeBonus,
                 seen: None,
                 queue,
+                layout: Some(u32::from(kani::any::<u8>() & 0x7F)),
             }
         ),
     }
@@ -1348,7 +1373,7 @@ fn client_msg_order_roundtrip() {
     );
     kani::cover!(
         pick == 2 && queue == QueueMode::ReplaceQueued,
-        "ClientMsg::Order(Some(unit), replacing the queue) roundtripped"
+        "ClientMsg::Order(Some(unit), replacing the queue, layout) roundtripped"
     );
 }
 
@@ -2654,8 +2679,10 @@ fn cheat_modifier_duration() {
             ticks,
         },
         4 => Cheat::Restore {
-            health_bp: CheatRestoreBp::of::<1000>(),
-            mana_bp: CheatRestoreBp::of::<1000>(),
+            amounts: CheatRestore::Both {
+                health: NonZeroCheatRestoreBp::of::<1000>(),
+                mana: NonZeroCheatRestoreBp::of::<1000>(),
+            },
             ticks,
         },
         5 => Cheat::Gold {

@@ -1,7 +1,7 @@
 //! Behaviour of the bot API as Dota 2 7.42a shows it to the same Lua, observed on the game's own dedicated server.
 //! Each test names the Dota result it expects; a script that leans on that result plays differently here otherwise.
 use crate::support;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::DOTA_ID;
 use dotaoss_lua::{LuaTeam, ModuleBank, SCRIPT_LIMITS, TeamTurn};
 use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Team, Vec2};

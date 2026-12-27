@@ -1,6 +1,6 @@
 use crate::support;
 use dotaoss_bot_sdk::{Activity, ActivityPhase, ActivityProfile};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{AbilitySlot, Cheat, Order, SlotId, Target, Team, Vec2};
 
 use crate::support::step_sessions as step;
@@ -303,8 +303,8 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
                 .expect("visible attacker");
             if body
                 .unit
-                .action_phase()
-                .is_some_and(|phase| phase.phase == dotaoss_proto::UnitActionPhase::AttackBackswing)
+                .action
+                .is_some_and(|phase| phase.phase == dotaoss_proto::ActionPhase::AttackBackswing)
             {
                 let sample = body.activity.sample(profile()).expect("backswing model");
                 assert_eq!(sample.phase, ActivityPhase::Recovery);
@@ -411,7 +411,7 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
 
 #[test]
 fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
-    use dotaoss_proto::{ItemId, ItemSlot, UnitActionPhase as Kind};
+    use dotaoss_proto::{ActionPhase as Kind, Beat, Inflictor, ItemId, ItemSlot};
     for actor in [0, 1] {
         let (mut local, mut sessions) =
             support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
@@ -452,36 +452,37 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
         let mut commands = [Vec::new(), Vec::new()];
         commands[actor].push(cast);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
+        let point_tick = sessions[actor].current().expect("view").tick;
         let unit = sessions[actor].own_hero().expect("caster");
-        let point = unit.action_phase().expect("phase");
+        let point = unit.action.expect("action");
         assert_eq!(point.phase, Kind::CastPoint);
-        // Requiem of Souls AbilityCastPoint 1.67 s = 50.1 ticks, rounded up to whole ticks.
-        let cast_ticks = 51;
-        assert_eq!(point.elapsed.count() % dotaoss_core::BEATS_PER_TICK, 0);
         assert_eq!(
-            point.elapsed.count() / dotaoss_core::BEATS_PER_TICK
-                + unit.cast().expect("cast observation").goes_off_in.count(),
-            cast_ticks,
-            "elapsed plus observed time left equals the catalogue cast point"
+            point.inflictor,
+            Some(Inflictor::Ability(dotaoss_proto::AbilityId::REQUIEM))
         );
+        // Requiem of Souls AbilityCastPoint 1.67 s = 50.1 ticks, rounded up to whole ticks.
+        let cast_ticks = 51u64;
+        let point_elapsed = point.phase_zero.until(point_tick);
+        assert_eq!(point_elapsed % Beat::PER_TICK, 0);
         let mut recovered = false;
-        for steps in 1..=90 {
+        for steps in 1..=90u64 {
             step(&mut local, &mut sessions, &[&[], &[]]);
+            let cur_tick = sessions[actor].current().expect("view").tick;
             let phase = sessions[actor]
                 .own_hero()
                 .expect("caster")
-                .action_phase()
-                .expect("phase");
+                .action
+                .expect("action");
             if phase.phase == Kind::CastBackswing {
                 assert_eq!(
                     steps,
-                    cast_ticks - point.elapsed.count() / dotaoss_core::BEATS_PER_TICK,
+                    cast_ticks - point_elapsed / Beat::PER_TICK,
                     "exact cast-to-recovery tick"
                 );
                 // The cast point ends 0.9 of a tick into the 51st tick (51 - 50.1).
                 assert_eq!(
-                    phase.elapsed.count(),
-                    dotaoss_core::BEATS_PER_TICK * 9 / 10,
+                    phase.phase_zero.until(cur_tick),
+                    Beat::PER_TICK * 9 / 10,
                     "recovery begins with exactly the cast-point overshoot"
                 );
                 let observed = sessions[actor]
@@ -494,11 +495,12 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
                     matches!(
                         observed.activity,
                         Activity::Cast {
-                            ability: None,
-                            slot: None
+                            ability: Some(dotaoss_proto::AbilityId::REQUIEM),
+                            slot: Some(_),
                         }
                     ),
-                    "a recovery without an ability observation must not reuse the previous spell"
+                    "cast recovery keeps its own spell identity: {:?}",
+                    observed.activity
                 );
                 recovered = true;
                 break;
@@ -541,25 +543,25 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
         for _ in 0..30 {
             // A reader first comes round to where the scroll carries him: no phase until the
             // channel starts.
-            let phase = sessions[actor].own_hero().expect("hero").action_phase();
+            let phase = sessions[actor].own_hero().expect("hero").action;
             if let Some(phase) = phase
                 && phase.phase == Kind::Channel
             {
-                channel = Some(phase);
+                channel = Some((phase, sessions[actor].current().expect("view").tick));
                 break;
             }
             step(&mut local, &mut sessions, &[&[], &[]]);
         }
-        let channel = channel.expect("real item channel");
+        let (channel, channel_tick) = channel.expect("real item channel");
+        let channel_elapsed = channel.phase_zero.until(channel_tick);
         assert_eq!(
-            channel.elapsed.count(),
-            0,
+            channel_elapsed, 0,
             "the first channel observation begins at zero elapsed beats"
         );
         let hero = sessions[actor].own_hero().expect("hero");
         assert!(
-            hero.channel().is_none(),
-            "an item channel has no ability identity"
+            matches!(channel.inflictor, Some(Inflictor::Item(_))),
+            "an item channel has an item inflictor, not an ability"
         );
         let activity = sessions[actor]
             .entity(hero.id)
@@ -587,38 +589,33 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
             .collect();
         assert_eq!(modes, [dotaoss_proto::QueueMode::ReplaceQueued]);
         step(&mut local, &mut sessions, &[&[], &[]]);
+        let next_tick = sessions[actor].current().expect("view").tick;
         let next = sessions[actor]
             .own_hero()
             .expect("hero")
-            .action_phase()
-            .expect("phase");
+            .action
+            .expect("action");
         assert_eq!(next.phase, Kind::Channel);
         assert_eq!(
-            next.elapsed.count(),
-            channel.elapsed.count() + dotaoss_core::BEATS_PER_TICK
+            next.phase_zero.until(next_tick),
+            channel_elapsed + Beat::PER_TICK
         );
         // item_tpscroll AbilityChannelTime 3.0 s.
-        let duration = 90;
+        let duration = 90u64;
         for elapsed in 2..duration {
             step(&mut local, &mut sessions, &[&[], &[]]);
+            let cur_tick = sessions[actor].current().expect("view").tick;
             let phase = sessions[actor]
                 .own_hero()
                 .expect("hero")
-                .action_phase()
+                .action
                 .expect("channel not over early");
             assert_eq!(phase.phase, Kind::Channel);
-            assert_eq!(
-                phase.elapsed.count(),
-                elapsed * dotaoss_core::BEATS_PER_TICK
-            );
+            assert_eq!(phase.phase_zero.until(cur_tick), elapsed * Beat::PER_TICK);
         }
         step(&mut local, &mut sessions, &[&[], &[]]);
         assert!(
-            sessions[actor]
-                .own_hero()
-                .expect("hero")
-                .action_phase()
-                .is_none(),
+            sessions[actor].own_hero().expect("hero").action.is_none(),
             "channel ends on its exact catalogue tick"
         );
     }

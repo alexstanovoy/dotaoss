@@ -100,19 +100,14 @@ fn kinetic_fence_stays_hidden_before_shard() {
     s.advance(100.ms());
     let fence_visible = |s: &TestServer| {
         s.view(disruptor)
-            .as_view()
-            .abilities
-            .iter()
-            .find(|a| a.id == Ab::KINETIC_FENCE)
-            .is_some_and(|a| a.visible())
+            .visible_abilities()
+            .any(|a| a.id == Ab::KINETIC_FENCE)
     };
     // Control: Thunder Strike is visible on the bar.
     assert!(
         s.view(disruptor)
-            .as_view()
-            .abilities
-            .iter()
-            .any(|a| a.id == Ab::THUNDER_STRIKE && a.visible())
+            .visible_abilities()
+            .any(|a| a.id == Ab::THUNDER_STRIKE)
     );
     assert!(!fence_visible(&s));
     s.hero(disruptor).shard();

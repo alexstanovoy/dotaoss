@@ -1,7 +1,10 @@
 use crate::support;
 
 use dotaoss_lua::{Limits, LuaTeam, ScriptKind};
-use dotaoss_proto::{AbilityId, CastView, EffectId, EffectView, HeroId, SlotId, StatusFlags, Team};
+use dotaoss_proto::{
+    AbilityId, ActionPhase, Beat, CooldownView, EffectId, EffectView, HeroId, Inflictor, SlotId,
+    StatusFlags, Team, UnitActionView,
+};
 
 fn team() -> LuaTeam {
     support::seat_team(
@@ -22,34 +25,40 @@ fn reported_modifiers_supply_names_indices_stacks_remaining_time_and_conditions(
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let own = sessions[0].own_hero().expect("hero").id;
     support::advance(&mut sessions[0], |view| {
+        let tick = view.tick;
         let unit = view
             .units
             .iter_mut()
             .find(|unit| unit.id == own)
             .expect("hero");
-        unit.statuses.bits |= StatusFlags::STUNNED | StatusFlags::INVISIBLE | StatusFlags::CASTING;
-        unit.set_cast(Some(CastView {
-            ability: Some(AbilityId::RAZE_NEAR),
-            goes_off_in: dotaoss_proto::Ticks::new(3),
-        }));
+        unit.statuses.bits |= StatusFlags::STUNNED | StatusFlags::INVISIBLE;
+        unit.action = Some(UnitActionView {
+            began: tick,
+            phase: ActionPhase::CastPoint,
+            phase_zero: Beat::at(tick),
+            inflictor: Some(Inflictor::Ability(AbilityId::RAZE_NEAR)),
+        });
         unit.effects = vec![
             EffectView {
                 effective_controls: 0,
                 id: EffectId::STUNNED,
-                ticks_left: Some(dotaoss_proto::Ticks::new(75)),
+                key: 0,
+                time: Some(CooldownView {
+                    left: dotaoss_proto::Ticks::new(75),
+                    total: dotaoss_proto::Ticks::new(150),
+                }),
                 stacks: None,
                 caster: None,
                 inflictor: None,
-                ticks_total: Some(dotaoss_proto::Ticks::new(150)),
             },
             EffectView {
                 effective_controls: 0,
                 id: EffectId::ILLUSION,
-                ticks_left: None,
+                key: 0,
+                time: None,
                 stacks: Some(7),
                 caster: Some(own),
                 inflictor: None,
-                ticks_total: None,
             },
         ];
     });
@@ -157,11 +166,14 @@ fn effect(id: EffectId) -> EffectView {
     EffectView {
         effective_controls: 0,
         id,
-        ticks_left: Some(dotaoss_proto::Ticks::new(90)),
+        key: 0,
+        time: Some(CooldownView {
+            left: dotaoss_proto::Ticks::new(90),
+            total: dotaoss_proto::Ticks::new(90),
+        }),
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: Some(dotaoss_proto::Ticks::new(90)),
     }
 }
 

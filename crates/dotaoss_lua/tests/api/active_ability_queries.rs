@@ -1,6 +1,6 @@
 use crate::support;
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{GcStress, LuaTeam, ScriptKind};
 use dotaoss_proto::{AbilityId, AbilitySlot, Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 
@@ -133,10 +133,10 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
             sessions[caster]
                 .own_hero()
                 .expect("casting hero")
-                .cast()
+                .action
                 .expect("windup")
-                .ability,
-            Some(AbilityId::RAZE_NEAR)
+                .inflictor,
+            Some(dotaoss_proto::Inflictor::Ability(AbilityId::RAZE_NEAR))
         );
         think(&mut readers, &sessions, false);
         let id = seen_unit(&sessions[1 - caster], caster);
@@ -154,7 +154,13 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
         commands[0].push(fog_off);
         commands[caster].push(stop);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
-        assert!(sessions[caster].own_hero().expect("hero").cast().is_none());
+        assert!(
+            !sessions[caster]
+                .own_hero()
+                .expect("hero")
+                .action
+                .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::CastPoint)
+        );
         assert!(
             !sessions[1 - caster]
                 .current()
@@ -168,7 +174,8 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
                 .known(id)
                 .expect("remembered body")
                 .0
-                .cast()
+                .action
+                .and_then(|action| action.inflictor)
                 .is_none()
         );
         let orders = think(&mut readers, &sessions, true);
@@ -279,28 +286,28 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                     .find(|entry| entry.id == AbilityId::DISMEMBER)
                     .expect("dismember slot")
                     .level = Some(1);
-                unit.statuses.bits &= !(dotaoss_proto::StatusFlags::CHANNELLING
-                    | dotaoss_proto::StatusFlags::CASTING);
-                unit.statuses.bits |= if phase == 1 {
-                    dotaoss_proto::StatusFlags::CHANNELLING
+                unit.statuses.bits &= !dotaoss_proto::StatusFlags::CHANNELLING;
+                if phase == 1 {
+                    unit.statuses.bits |= dotaoss_proto::StatusFlags::CHANNELLING;
+                }
+                unit.action = Some(if phase == 1 {
+                    dotaoss_proto::UnitActionView {
+                        began: view.tick,
+                        phase: dotaoss_proto::ActionPhase::Channel,
+                        phase_zero: dotaoss_proto::Beat::new(
+                            dotaoss_proto::Beat::at(view.tick)
+                                .get()
+                                .saturating_sub(dotaoss_proto::Beat::PER_TICK),
+                        ),
+                        inflictor: Some(dotaoss_proto::Inflictor::Ability(AbilityId::DISMEMBER)),
+                    }
                 } else {
-                    dotaoss_proto::StatusFlags::CASTING
-                };
-                unit.set_channel(if phase == 1 {
-                    Some(dotaoss_proto::ChannelView {
-                        ability: AbilityId::DISMEMBER,
-                        elapsed: dotaoss_proto::Ticks::new(1),
-                    })
-                } else {
-                    None
-                });
-                unit.set_cast(if phase == 2 {
-                    Some(dotaoss_proto::CastView {
-                        ability: None,
-                        goes_off_in: dotaoss_proto::Ticks::new(2),
-                    })
-                } else {
-                    None
+                    dotaoss_proto::UnitActionView {
+                        began: view.tick,
+                        phase: dotaoss_proto::ActionPhase::CastPoint,
+                        phase_zero: dotaoss_proto::Beat::at(view.tick),
+                        inflictor: None,
+                    }
                 });
             } else {
                 let unit = view.units.iter().find(|unit| unit.id == own).expect("hero");
@@ -333,8 +340,8 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                         .known(own)
                         .expect("remembered body")
                         .0
-                        .cast()
-                        .is_some()
+                        .action
+                        .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::CastPoint)
                 );
             }
             let turn = lua.think(&sessions[index]).expect("think");
@@ -480,10 +487,10 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
             sessions[caster]
                 .own_hero()
                 .expect("caster")
-                .cast()
+                .action
                 .expect("cast underway")
-                .ability,
-            Some(ultimate)
+                .inflictor,
+            Some(dotaoss_proto::Inflictor::Ability(ultimate))
         );
         let observer = 1 - caster;
         let side = if observer == 0 {
@@ -529,8 +536,8 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                 sessions[caster]
                     .own_hero()
                     .expect("alive caster")
-                    .cast()
-                    .is_some(),
+                    .action
+                    .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::CastPoint),
                 "death must occur before the cast finishes: tick={} hp={} attacker={:?} aggro={:?}",
                 sessions[caster].current().expect("view").tick.index(),
                 sessions[caster].own_hero().expect("caster").hp,
@@ -552,7 +559,10 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
             .0
             .clone();
         assert!(
-            remembered.cast().is_none(),
+            remembered
+                .action
+                .and_then(|action| action.inflictor)
+                .is_none(),
             "enemy cast view is withheld on the wire"
         );
         assert!(
@@ -640,14 +650,12 @@ fn active_item_uses_the_received_physical_slot() {
         view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
         let hero = view.units.iter_mut().find(|unit| unit.id == own).unwrap();
         hero.set_active_item((phase < 3).then_some(dotaoss_proto::ItemSlot::of::<0>()));
-        hero.set_cast((phase == 1).then_some(dotaoss_proto::CastView {
-            ability: None,
-            goes_off_in: dotaoss_proto::Ticks::new(1),
-        }));
-        hero.statuses.bits &= !dotaoss_proto::StatusFlags::CASTING;
-        if phase == 1 {
-            hero.statuses.bits |= dotaoss_proto::StatusFlags::CASTING;
-        }
+        hero.action = (phase == 1).then_some(dotaoss_proto::UnitActionView {
+            began: view.tick,
+            phase: dotaoss_proto::ActionPhase::CastPoint,
+            phase_zero: dotaoss_proto::Beat::at(view.tick),
+            inflictor: None,
+        });
         support::ingest_tick(session, view.clone(), Vec::new());
         let turn = lua.think(session).unwrap();
         support::assert_ran_clean(&turn);
@@ -656,7 +664,7 @@ fn active_item_uses_the_received_physical_slot() {
 
 #[test]
 fn a_visible_enemys_active_item_is_withheld_during_its_cast_point() {
-    use dotaoss_proto::{ItemId, ItemSlot, StatusFlags};
+    use dotaoss_proto::{ActionPhase, ItemId, ItemSlot};
 
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
@@ -691,7 +699,10 @@ fn a_visible_enemys_active_item_is_withheld_during_its_cast_point() {
     );
     let id = seen_unit(&sessions[1], usize::from(seat.index()));
     let enemy = sessions[1].current().unwrap().unit(id).unwrap();
-    assert_ne!(enemy.statuses.bits & StatusFlags::CASTING, 0);
+    assert_eq!(
+        enemy.action.map(|action| action.phase),
+        Some(ActionPhase::CastPoint)
+    );
     assert_eq!(enemy.active_item(), None);
 
     let slot = SlotId::of::<1>();

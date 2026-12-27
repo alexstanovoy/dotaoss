@@ -3,11 +3,11 @@ use super::worker::{WorkerPermit, prepare_draft, setup, validate_config};
 use super::{HeroSelection, NativeConfig, NativeError, NativeTeam};
 use crate::{BotSeat, LuaTeam, ModuleBank};
 use dotaoss_bot_sdk::play::lobby::{DraftConfig, LiveDraft, Proposals, Selection};
-use dotaoss_client::{Lobby, LobbyTiming, Net, Seated, monotonic_clock};
+use dotaoss_client_sdk::{Lobby, LobbyTiming, Net, Seated, monotonic_clock};
 use dotaoss_proto::{MapId, MatchInfo};
 use std::io;
 
-pub type LobbyLink = dotaoss_client::LobbyLink<Net>;
+pub type LobbyLink = dotaoss_client_sdk::LobbyLink<Net>;
 
 impl Selection for LuaTeam {
     fn has_script(&self) -> bool {

@@ -112,7 +112,7 @@ class Routing(unittest.TestCase):
         self.assertEqual(test_groups.plan(ROUTER, ["DEVELOPMENT.md", "crates/dotaoss_server/README.md"]), (set(), set(), False))
 
     def test_a_change_to_a_crate_the_fuzz_targets_build_on_checks_the_fuzz_targets(self):
-        for crate in ("dotaoss_proto", "dotaoss_core", "dotaoss_replay", "dotaoss_server", "dotaoss_client"):
+        for crate in ("dotaoss_proto", "dotaoss_core", "dotaoss_replay", "dotaoss_server", "dotaoss_client_sdk"):
             self.assertTrue(test_groups.plan(ROUTER, [f"crates/{crate}/src/lib.rs"])[2], crate)
 
     def test_a_change_to_the_fuzz_targets_checks_the_fuzz_targets(self):
@@ -168,7 +168,7 @@ class DirectRouting(unittest.TestCase):
             ("crates/dotaoss_proto/src/lib.rs", {"proto"}, "dotaoss_proto"),
             ("crates/dotaoss_wire/src/frame.rs", {"wire"}, "dotaoss_wire"),
             ("crates/dotaoss_lua/src/lib.rs", {"lua"}, "dotaoss_lua"),
-            ("crates/dotaoss_client/src/lib.rs", {"client"}, "dotaoss_client"),
+            ("crates/dotaoss_client_sdk/src/lib.rs", {"client"}, "dotaoss_client_sdk"),
             (f"{SIM}/game/systems/walk.rs", {"game_movement"}, "dotaoss_sim"),
             (f"{SIM}/chat.rs", {"game_match", "game_sim"}, "dotaoss_sim"),
             (f"{SERVER}/net/conn.rs", {"server_net", "server_launch", "server_transport", "server_matches", "server_practice"}, "dotaoss_server"),
@@ -1433,17 +1433,17 @@ class BatchingAndDagTest(unittest.TestCase):
 
     def test_assign_doc_tests_maps_batched_rustdoc_output_to_owning_crates(self):
         proto = test_groups.plain_build(CRATES["dotaoss_proto"])
-        client = test_groups.plain_build(CRATES["dotaoss_client"])
+        client = test_groups.plain_build(CRATES["dotaoss_client_sdk"])
         core = test_groups.plain_build(CRATES["dotaoss_core"])
         stdout = (
-            "   Doc-tests dotaoss_client\n"
-            "crates/dotaoss_client/src/lib.rs - (line 7): test\n"
+            "   Doc-tests dotaoss_client_sdk\n"
+            "crates/dotaoss_client_sdk/src/lib.rs - (line 7): test\n"
             "   Doc-tests dotaoss_core\n"
             "   Doc-tests dotaoss_proto\n"
             "crates/dotaoss_proto/src/codec.rs - codec::FrameReader (line 102): test\n"
         )
         assigned = test_groups.assign_doc_tests(CRATES, [proto, client, core], stdout)
-        self.assertEqual(assigned[client], ["crates/dotaoss_client/src/lib.rs - (line 7)"])
+        self.assertEqual(assigned[client], ["crates/dotaoss_client_sdk/src/lib.rs - (line 7)"])
         self.assertEqual(assigned[core], [])
         self.assertEqual(assigned[proto], ["crates/dotaoss_proto/src/codec.rs - codec::FrameReader (line 102)"])
 
@@ -1555,7 +1555,7 @@ class BatchingAndDagTest(unittest.TestCase):
             runs = test_groups.invocations(CRATES, heavy_only, {"target_dir": "/fake"}, build_scope=all_chosen)
         self.assertEqual(len(seen_batches), 1)
         batch_crates, inspected = seen_batches[0]
-        self.assertEqual(batch_crates, {"dotaoss_client", "dotaoss_bot_sdk", "dotaoss_world", "dotaoss_radovid"})
+        self.assertEqual(batch_crates, {"dotaoss_client_sdk", "dotaoss_bot_sdk", "dotaoss_world", "dotaoss_radovid"})
         self.assertEqual(inspected, {"dotaoss_world", "dotaoss_radovid"})
         self.assertTrue(runs)
 

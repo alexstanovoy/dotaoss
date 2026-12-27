@@ -1,7 +1,9 @@
 //! What Dota 7.42a answers for the unit and ability reads a Workshop pack leans on, over a hand-edited opening view.
 
 use super::guard_tests::{Rig, add_body};
-use dotaoss_proto::{CastView, CreepScore, EntityId, Order, SlotId, Team, UnitKind};
+use dotaoss_proto::{
+    ActionPhase, Beat, CreepScore, EntityId, Order, SlotId, Team, Tick, UnitActionView, UnitKind,
+};
 
 const ENEMY_HERO: u32 = 501;
 
@@ -210,10 +212,12 @@ fn current_active_ability_is_nil_in_a_workshop_pack_when_the_cast_names_no_abili
             .iter_mut()
             .find(|known| known.unit.id == own)
             .unwrap();
-        hero.unit.set_cast(Some(CastView {
-            ability: None,
-            goes_off_in: dotaoss_proto::Ticks::new(5),
-        }));
+        hero.unit.action = Some(UnitActionView {
+            began: Tick::new(0),
+            phase: ActionPhase::CastPoint,
+            phase_zero: Beat::ZERO,
+            inflictor: None,
+        });
     });
     rig.state.borrow_mut().workshop_layout = true;
     rig.run("assert(GetBot():GetCurrentActiveAbility() == nil)")
@@ -228,10 +232,12 @@ fn current_active_ability_raises_in_a_strict_embedding_when_the_cast_names_no_ab
             .iter_mut()
             .find(|known| known.unit.id == own)
             .unwrap();
-        hero.unit.set_cast(Some(CastView {
-            ability: None,
-            goes_off_in: dotaoss_proto::Ticks::new(5),
-        }));
+        hero.unit.action = Some(UnitActionView {
+            began: Tick::new(0),
+            phase: ActionPhase::CastPoint,
+            phase_zero: Beat::ZERO,
+            inflictor: None,
+        });
     });
     let error = rig.error("return GetBot():GetCurrentActiveAbility()");
     assert!(

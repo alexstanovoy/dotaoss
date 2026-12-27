@@ -11,7 +11,7 @@ fn planted_tree_kind_and_identity_survive_snapshot_restore_after_later_removal()
     world.trees.plant_kind(acorn, 90, TreeKind::Acorn);
     let saved = world.view_full();
     assert_eq!(
-        saved.planted_tree_states,
+        saved.planted_trees,
         vec![
             PlantedTreeView {
                 id: 0,
@@ -27,10 +27,9 @@ fn planted_tree_kind_and_identity_survive_snapshot_restore_after_later_removal()
     );
     let bytes = dotaoss_proto::encode_frame_to_vec(&saved).expect("snapshot frame");
     world.trees.tick(90, |_| false);
-    assert!(world.view_full().planted_tree_states.is_empty());
+    assert!(world.view_full().planted_trees.is_empty());
     let restored: WorldView =
         dotaoss_proto::decode_payload(&bytes[dotaoss_proto::LEN_PREFIX..]).expect("seek snapshot");
-    assert_eq!(restored.planted_tree_states, saved.planted_tree_states);
     assert_eq!(restored.planted_trees, saved.planted_trees);
 }
 
@@ -45,7 +44,7 @@ fn planted_tree_memory_retains_seen_kind_but_does_not_disclose_unseen_creation_i
     world.trees.learn(Team::Radiant, |cell| cell == seen_cell);
     let snapshot = world.view(Team::Radiant);
     assert_eq!(
-        snapshot.planted_tree_states,
+        snapshot.planted_trees,
         vec![PlantedTreeView {
             id: 0,
             pos: seen,
@@ -55,13 +54,13 @@ fn planted_tree_memory_retains_seen_kind_but_does_not_disclose_unseen_creation_i
     world.trees.tick(90, |_| false);
     world.trees.learn(Team::Radiant, |_| false);
     assert_eq!(
-        world.view(Team::Radiant).planted_tree_states,
-        snapshot.planted_tree_states,
+        world.view(Team::Radiant).planted_trees,
+        snapshot.planted_trees,
         "fog retains the last observed source kind"
     );
     world.trees.learn(Team::Radiant, |cell| cell == seen_cell);
     assert!(
-        world.view(Team::Radiant).planted_tree_states.is_empty(),
+        world.view(Team::Radiant).planted_trees.is_empty(),
         "visible removal clears the remembered instance"
     );
 }

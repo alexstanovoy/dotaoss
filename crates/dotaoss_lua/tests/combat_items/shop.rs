@@ -58,7 +58,7 @@ fn town_portal_and_stash_slots_resolve_without_becoming_active_bag_slots() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let scroll = crate::support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::hero(Order::Buy {
+        dotaoss_client_sdk::IssuedOrder::hero(Order::Buy {
             item: dotaoss_proto::ItemId::TOWN_PORTAL_SCROLL,
         }),
     );
@@ -69,7 +69,7 @@ fn town_portal_and_stash_slots_resolve_without_becoming_active_bag_slots() {
     for _ in 0..180 {
         let order = crate::support::issue(
             &mut sessions[0],
-            dotaoss_client::IssuedOrder::hero(Order::Move {
+            dotaoss_client_sdk::IssuedOrder::hero(Order::Move {
                 target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9216, 9216)),
             }),
         );
@@ -81,7 +81,7 @@ fn town_portal_and_stash_slots_resolve_without_becoming_active_bag_slots() {
     let item = dotaoss_core::item_by_key("item_branches").expect("item");
     let buy = crate::support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::hero(Order::Buy { item }),
+        dotaoss_client_sdk::IssuedOrder::hero(Order::Buy { item }),
     );
     let streams = local.step(&[&[buy], &[]]).expect("step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -176,7 +176,7 @@ fn purchases_in_one_think_reserve_the_last_inventory_space() {
     let branches = dotaoss_core::item_by_key("item_branches").expect("item");
     let buy = crate::support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::hero(Order::Buy { item: branches }),
+        dotaoss_client_sdk::IssuedOrder::hero(Order::Buy { item: branches }),
     );
     let streams = local.step(&[&[buy], &[]]).expect("step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -328,7 +328,7 @@ fn down_shopper(
                  count: usize| {
         let orders: Vec<_> = (0..count)
             .map(|_| {
-                dotaoss_client::IssuedOrder::hero(Order::Buy {
+                dotaoss_client_sdk::IssuedOrder::hero(Order::Buy {
                     item: ItemId::QUELLING_BLADE,
                 })
             })
@@ -341,7 +341,7 @@ fn down_shopper(
             local,
             sessions,
             0,
-            &[dotaoss_client::IssuedOrder::courier(
+            &[dotaoss_client_sdk::IssuedOrder::courier(
                 courier.id,
                 Order::Cast {
                     slot: take_stash_slot,

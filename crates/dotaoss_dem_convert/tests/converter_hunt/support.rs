@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use dotadem::{FieldOp, Handle};
-use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{ClientSession, MatchStatic, SessionOptions};
 use dotaoss_core::projection::SideProjector;
 use dotaoss_dem_convert::{ConvertOptions, ConvertStats, convert_reader};
 use dotaoss_proto::{
@@ -3509,9 +3509,6 @@ pub fn try_convert_and_validate_with_opts(
             ReplayRecord::Heard(line) => {
                 heard.push(line);
             }
-            ReplayRecord::SeatName { slot, name, .. } => {
-                seat_names.push((slot, name));
-            }
             ReplayRecord::Orders {
                 orders: tick_orders,
                 ..
@@ -3519,6 +3516,9 @@ pub fn try_convert_and_validate_with_opts(
                 orders.extend(tick_orders);
             }
             ReplayRecord::Msg(msg) => {
+                if let ServerMsg::SeatIdentity(ref identity) = msg {
+                    seat_names.push((identity.slot, identity.name.clone()));
+                }
                 if let ServerMsg::MatchStart { ref info } = msg {
                     match_info = Some(info.as_ref().clone());
                     let st = MatchStatic::new(info).map_err(|e| format!("MatchStatic: {e:?}"))?;

@@ -343,28 +343,16 @@ impl MatchConfig {
 
     /// The projection onto the wire. Carries no secret.
     pub fn info(&self) -> MatchInfo {
-        let map = dotaoss_core::map_of(self.map);
-        let terrain = crate::game::terrain_of(map);
         let rules = self.effective_rules();
         MatchInfo {
             match_id: self.match_id,
             map: self.map,
+            map_edition: dotaoss_proto::MapEdition::From7023,
             tick_rate: dotaoss_core::rules::TICKS_PER_SECOND as u16,
-            trees: crate::game::tree_positions(map, terrain),
-            terrain_cells: crate::game::TERRAIN_CELLS as u32,
-            terrain_rle: crate::game::Ground::wire_rle(terrain),
-            opaque_cells: crate::game::fow_wall_cells(terrain),
             mode: self.mode,
             picks: self.picks.clone(),
-            shop: dotaoss_core::shop_entries(self.catalogue),
-            fountains: map.fountains,
             cheats: self.cheats,
             catalogue: self.catalogue.items(),
-            secret_shops: map
-                .secret_shops
-                .iter()
-                .map(dotaoss_core::ShopZone::view)
-                .collect(),
             neutral_items: self.neutral_items,
             rules,
         }
@@ -585,8 +573,8 @@ pub enum Event {
         from_told_to: EventVisibility,
         to_told_to: EventVisibility,
     },
-    ItemProc {
-        item: dotaoss_proto::ItemId,
+    Proc {
+        inflictor: Inflictor,
         carrier: EntityId,
         target: Option<EntityId>,
         visible_to: EventVisibility,
@@ -631,13 +619,13 @@ impl Event {
                 at: *at,
                 target: *target,
             },
-            Self::ItemProc {
-                item,
+            Self::Proc {
+                inflictor,
                 carrier,
                 target,
                 ..
-            } => EventKind::ItemProc {
-                item: *item,
+            } => EventKind::Proc {
+                inflictor: *inflictor,
                 carrier: Some(*carrier),
                 target: *target,
             },
@@ -649,7 +637,7 @@ impl Event {
             Self::Fact { visible_to, .. }
             | Self::ItemUsed { visible_to, .. }
             | Self::Jump { visible_to, .. }
-            | Self::ItemProc { visible_to, .. }
+            | Self::Proc { visible_to, .. }
             | Self::AttackLaunched { visible_to, .. } => *visible_to,
         }
     }
@@ -657,7 +645,7 @@ impl Event {
     pub fn source_told_to(&self) -> EventVisibility {
         match self {
             Self::AttackLaunched { visible_to, .. } | Self::Jump { visible_to, .. } => *visible_to,
-            Self::ItemProc {
+            Self::Proc {
                 carrier_told_to, ..
             } => *carrier_told_to,
             Self::Fact { source_told_to, .. } | Self::ItemUsed { source_told_to, .. } => {
@@ -674,7 +662,7 @@ impl Event {
             Self::ItemUsed { .. }
             | Self::AttackLaunched { .. }
             | Self::Jump { .. }
-            | Self::ItemProc { .. } => None,
+            | Self::Proc { .. } => None,
         }
     }
 
@@ -691,7 +679,7 @@ impl Event {
                 *from_told_to = told;
                 *to_told_to = told;
             }
-            Self::ItemProc {
+            Self::Proc {
                 visible_to,
                 carrier_told_to,
                 target_told_to,

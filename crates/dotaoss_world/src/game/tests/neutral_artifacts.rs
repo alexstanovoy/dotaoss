@@ -224,9 +224,9 @@ fn artifact09_weighted_dice_real_creep_last_hits_roll_bounty_twice_through_world
         for _ in 0..120 {
             let events = world.advance_trusted(&[]);
             for event in visible_events(&events, None) {
-                if let EventKind::Died {
-                    unit,
-                    bounty: Some(amount),
+                if let EventKind::Paid {
+                    payment: dotaoss_proto::Payment::Gold { amount, .. },
+                    from: Some(unit),
                     ..
                 } = event
                     && unit == wire_id(creep)

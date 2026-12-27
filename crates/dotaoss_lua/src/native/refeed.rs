@@ -1,7 +1,7 @@
 //! Re-executes recorded seat views without sockets, deadlines or a game simulation.
 use crate::{BotSeat, Keys, LuaTeam, ModuleBank, TeamTurn};
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::{Ingested, MatchStatic, ReplayPlayer, SessionOptions};
+use dotaoss_client_sdk::{Ingested, MatchStatic, ReplayPlayer, SessionOptions};
 use dotaoss_proto::{AbortReason, MatchInfo, ServerMsg, SlotId, Team};
 use std::io;
 #[derive(Default)]

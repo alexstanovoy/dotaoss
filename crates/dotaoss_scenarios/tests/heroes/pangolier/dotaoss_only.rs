@@ -12,7 +12,7 @@ fn stop_takes_rolling_thunders_slot_while_he_rolls() {
     .build();
     let bar = |s: &TestServer| -> Vec<Ab> {
         let hero = s.view(pango);
-        let shown = hero.abilities.iter().filter(|a| a.visible());
+        let shown = hero.visible_abilities();
         shown.map(|a| a.id).collect()
     };
     let ending = |last| [Ab::SWASHBUCKLE, Ab::SHIELD_CRASH, Ab::LUCKY_SHOT, last];

@@ -26,21 +26,19 @@ mod unit_projection_tests {
             id: hero_id,
             kind: UnitKind::Hero,
             team: Team::Radiant,
-            deny: Some(dotaoss_proto::DenyEligibility::Only(vec![
-                kept_ally,
-                dropped_issuer,
-            ])),
             ..template.clone()
         };
-        let kept_ally_unit = UnitView {
+        let mut kept_ally_unit = UnitView {
             id: kept_ally,
             kind: UnitKind::Hero,
             team: Team::Radiant,
-            deny: Some(dotaoss_proto::DenyEligibility::Only(vec![dropped_issuer])),
             ..template.clone()
         };
         hero_unit.set_deny(Some(dotaoss_proto::DenyEligibility::Only(vec![
             kept_ally,
+            dropped_issuer,
+        ])));
+        kept_ally_unit.set_deny(Some(dotaoss_proto::DenyEligibility::Only(vec![
             dropped_issuer,
         ])));
         view.units.push(hero_unit);

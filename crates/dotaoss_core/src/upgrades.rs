@@ -131,7 +131,7 @@ pub fn redact_enemy_ability(ability: &mut AbilityView) {
     if let Some(def) = crate::ability_def(ability.id) {
         ability.max_level = def.max_level;
     }
-    ability.clear_own();
+    ability.own = None;
     ability.level = None;
     ability.aim = ability_aim(ability.id, upgrades);
     ability.passive = ability_passive(ability.id, upgrades);

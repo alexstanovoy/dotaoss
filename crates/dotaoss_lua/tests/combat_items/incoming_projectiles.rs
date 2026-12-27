@@ -1,5 +1,5 @@
 use crate::support;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{LuaTeam, ScriptKind};
 use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Team, Vec2};
 

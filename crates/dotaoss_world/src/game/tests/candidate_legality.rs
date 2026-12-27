@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use super::candidate_table::{
     BodyVerb, CandidateOrder, CandidateTarget, OrderLegality, SeatCandidateTable,
 };
-use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{ClientSession, MatchStatic, SessionOptions};
 use dotaoss_core::{Control, HEROES, ModFlags, ModifierKind};
 use dotaoss_proto::{
     AbilityId, Angle, Cheat, EffectId, EntityId, Fixed, HeroId, ItemId, ItemSlot, Order,
@@ -100,7 +100,7 @@ impl Counts {
     ) -> Option<Result<(), dotaoss_proto::RejectReason>> {
         let issued = resolved.issued;
         let admission = match issued {
-            dotaoss_client::IssuedOrder::Unit {
+            dotaoss_client_sdk::IssuedOrder::Unit {
                 unit,
                 mut order,
                 queue,
@@ -154,10 +154,10 @@ impl Counts {
                     local.world().validate_order(SEAT, named, &order)
                 }
             }
-            dotaoss_client::IssuedOrder::Seat(order) => {
+            dotaoss_client_sdk::IssuedOrder::Seat(order) => {
                 local.world().validate_seat_order(SEAT, order)
             }
-            dotaoss_client::IssuedOrder::Cheat { unit, mut cheat } => {
+            dotaoss_client_sdk::IssuedOrder::Cheat { unit, mut cheat } => {
                 let behind =
                     |id: EntityId| wire_id(local.entity_named(0, id).expect("projected handle"));
                 let named = unit.map(behind);
@@ -236,7 +236,7 @@ fn differential_admission_from_projected_seat_candidates() {
                     }
                     if let Some(admission) = counts.compare(&local, &facts, resolved.clone()) {
                         let shape = match resolved.issued {
-                            dotaoss_client::IssuedOrder::Unit { order, .. } => {
+                            dotaoss_client_sdk::IssuedOrder::Unit { order, .. } => {
                                 order_shape(&table, candidate, order)
                             }
                             other => format!("{candidate:?} {other:?}"),
@@ -2187,7 +2187,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
 
 #[test]
 fn candidate_table_observes_pending_orders_from_session() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_core::admission::UnknownReason;
     use dotaoss_proto::PlayerId;
 

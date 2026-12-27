@@ -26,9 +26,13 @@ impl<'a> ActorCmd<'a> {
         enchantment: Option<ItemId>,
         curio_boost: bool,
     ) -> Self {
+        let enchantment = enchantment.map(|item| dotaoss_proto::NeutralEnchantmentView {
+            item,
+            level: dotaoss_core::neutral_enchantment_level(tier, item).unwrap_or(1),
+        });
         self.cheat(Cheat::EquipNeutral {
-            tier: dotaoss_proto::CheatNeutralTier::new(tier).expect("neutral tier in 1..=4"),
-            artifact: artifact.resolve_item(),
+            tier: Some(dotaoss_proto::CheatNeutralTier::new(tier).expect("neutral tier in 1..=4")),
+            artifact: Some(artifact.resolve_item()),
             enchantment,
             curio_boost,
         })

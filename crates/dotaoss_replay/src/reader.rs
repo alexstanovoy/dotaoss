@@ -7,8 +7,9 @@ use std::io::{self, BufReader, Chain, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use dotaoss_proto::{
-    LEN_PREFIX, MAX_PAYLOAD_LEN, PREAMBLE_LEN, ReplayCamera, ReplayRecord, ServerMsg, SideFacts,
-    SlotId, Tick, build_id_short_hex, decode_payload, limits::MAX_SEATS,
+    LEN_PREFIX, MAX_PAYLOAD_LEN, REPLAY_HEADER_LEN, ReplayCamera, ReplayHeader, ReplayIdCounts,
+    ReplayRecord, ServerMsg, SideFacts, SlotId, Tick, WireRevision, decode_payload,
+    limits::MAX_SEATS,
 };
 
 mod file;
@@ -44,19 +45,19 @@ const MAX_SCANNED_FRAMES: usize = 1 << 16;
 /// whose trailer, which lists them, is missing.
 pub fn scan_keyframes(reader: &mut (impl Read + Seek)) -> io::Result<Vec<(u32, u64)>> {
     let end = reader.seek(SeekFrom::End(0))?.min(MAX_REPLAY_FILE_BYTES);
-    if end < PREAMBLE_LEN as u64 {
+    if end < REPLAY_HEADER_LEN as u64 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             ReplayRefusal::NoHeader,
         ));
     }
     reader.seek(SeekFrom::Start(0))?;
-    let mut preamble = [0u8; PREAMBLE_LEN];
-    reader.read_exact(&mut preamble)?;
-    check_replay_preamble(&preamble)
+    let mut header = [0u8; REPLAY_HEADER_LEN];
+    reader.read_exact(&mut header)?;
+    check_replay_preamble(&header)
         .map_err(|refusal| io::Error::new(io::ErrorKind::InvalidData, refusal))?;
     let mut keyframes = Vec::new();
-    let mut offset = PREAMBLE_LEN as u64;
+    let mut offset = REPLAY_HEADER_LEN as u64;
     for frame in 0..MAX_SCANNED_FRAMES {
         if offset + 4 > end {
             break;
@@ -170,9 +171,9 @@ impl Read for SourceReader {
 
 struct ReplayStream {
     reader: SourceReader,
-    preamble: [u8; PREAMBLE_LEN],
+    preamble: [u8; REPLAY_HEADER_LEN],
     preamble_read: usize,
-    preamble_ok: bool,
+    header: Option<ReplayHeader>,
     prefix: [u8; LEN_PREFIX],
     prefix_read: usize,
     payload: Vec<u8>,
@@ -237,9 +238,9 @@ impl ReplayPlayer {
                         remaining: 0,
                     }),
                 )),
-                preamble: [0; PREAMBLE_LEN],
+                preamble: [0; REPLAY_HEADER_LEN],
                 preamble_read: 0,
-                preamble_ok: false,
+                header: None,
                 prefix: [0; LEN_PREFIX],
                 prefix_read: 0,
                 payload: Vec::new(),
@@ -261,16 +262,16 @@ impl ReplayPlayer {
     }
 
     /// Plays the replay from the keyframe whose frame starts at byte `offset` (see
-    /// [`crate::meta::MetaRecord::Keyframe`] and [`scan_keyframes`]): the file's raw 40-byte
-    /// preamble is validated from its start first, then everything comes from the keyframe on,
-    /// its join set included, as if the match had been joined at its tick.
+    /// [`crate::meta::MetaRecord::Keyframe`] and [`scan_keyframes`]): the file's raw 56-byte
+    /// replay header is validated from its start first, then everything comes from the keyframe
+    /// on, its join set included, as if the match had been joined at its tick.
     pub fn from_keyframe(
         mut reader: impl Read + Seek + Send + 'static,
         offset: u64,
     ) -> io::Result<Self> {
         reader.seek(SeekFrom::Start(0))?;
-        let mut preamble = [0u8; PREAMBLE_LEN];
-        if let Err(err) = reader.read_exact(&mut preamble) {
+        let mut header_bytes = [0u8; REPLAY_HEADER_LEN];
+        if let Err(err) = reader.read_exact(&mut header_bytes) {
             if err.kind() == io::ErrorKind::UnexpectedEof {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -279,11 +280,11 @@ impl ReplayPlayer {
             }
             return Err(err);
         }
-        check_replay_preamble(&preamble)
+        let header = check_replay_preamble(&header_bytes)
             .map_err(|refusal| io::Error::new(io::ErrorKind::InvalidData, refusal))?;
         reader.seek(SeekFrom::Start(offset))?;
         let mut player = Self::from_reader(reader);
-        player.stream.preamble_ok = true;
+        player.stream.header = Some(header);
         player.stream.at_keyframe = true;
         player.expect_keyframe = true;
         Ok(player)
@@ -292,6 +293,11 @@ impl ReplayPlayer {
     /// Plays packed or plain replay frames held in memory.
     pub fn from_bytes(bytes: Vec<u8>) -> Self {
         Self::from_reader(Cursor::new(bytes))
+    }
+
+    /// The decoded 56-byte `.drp` header, once read from the start of the stream.
+    pub const fn header(&self) -> Option<ReplayHeader> {
+        self.stream.header
     }
 
     /// The most recent due camera sample for this seat.
@@ -426,7 +432,9 @@ impl ReplayPlayer {
                 }
                 record @ (ReplayRecord::SideFacts(_)
                 | ReplayRecord::InferredOrders { .. }
-                | ReplayRecord::Quickbuy { .. }) => {
+                | ReplayRecord::Quickbuy { .. }
+                | ReplayRecord::LobbyClock { .. }
+                | ReplayRecord::DraftFacts(_)) => {
                     due.push(record);
                     continue;
                 }
@@ -439,9 +447,7 @@ impl ReplayPlayer {
                     due.push(ReplayRecord::Camera { tick, slot, view });
                     continue;
                 }
-                ReplayRecord::Leave { .. }
-                | ReplayRecord::SeatName { .. }
-                | ReplayRecord::Keyframe { .. } => continue,
+                ReplayRecord::Leave { .. } | ReplayRecord::Keyframe { .. } => continue,
             };
             if !self.started && matches!(message, ServerMsg::Spectate(_) | ServerMsg::Tick(_)) {
                 self.started = true;
@@ -472,9 +478,17 @@ fn invalid_seat(of: &str, tick: Tick, slot: SlotId) -> io::Error {
 pub enum ReplayRefusal {
     /// The opening magic bytes are not `DOTAOSSR`.
     NotDotaOSS,
-    /// Recorded with another 256-bit `BUILD_ID` than this build plays.
-    OtherVersion { recorded: [u8; 32], plays: [u8; 32] },
-    /// The file ended before its 40-byte raw preamble.
+    /// Recorded with an incompatible wire epoch or newer minor revision.
+    IncompatibleRevision {
+        reader: WireRevision,
+        file: WireRevision,
+    },
+    /// Recorded with larger ID tables than this build recognizes.
+    UnknownIds {
+        reader: ReplayIdCounts,
+        file: ReplayIdCounts,
+    },
+    /// The file ended before its 56-byte raw replay header.
     NoHeader,
 }
 
@@ -482,11 +496,14 @@ impl std::fmt::Display for ReplayRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NotDotaOSS => f.write_str("not a DotaOSS replay"),
-            Self::OtherVersion { recorded, plays } => write!(
+            Self::IncompatibleRevision { reader, file } => write!(
                 f,
-                "recorded with build {}; this build plays {}",
-                build_id_short_hex(recorded),
-                build_id_short_hex(plays)
+                "incompatible replay wire revision: file is {}.{}, reader supports {}.0..={}.{}",
+                file.epoch, file.minor, reader.epoch, reader.epoch, reader.minor
+            ),
+            Self::UnknownIds { reader, file } => write!(
+                f,
+                "replay references newer ID tables ({file:?}) than this build supports ({reader:?})"
             ),
             Self::NoHeader => f.write_str(
                 "no replay header this build reads: not a DotaOSS replay, or one recorded before \
@@ -513,12 +530,13 @@ fn messages_of(played: Vec<ReplayRecord>) -> Vec<ServerMsg> {
 impl ReplayStream {
     fn poll_record(&mut self, budget: &mut ReadBudget) -> io::Result<RecordPoll> {
         for _ in 0..=MAX_READS_PER_POLL {
-            if !self.preamble_ok && self.preamble_read == PREAMBLE_LEN {
-                check_replay_preamble(&self.preamble)
-                    .map_err(|refusal| io::Error::new(io::ErrorKind::InvalidData, refusal))?;
-                self.preamble_ok = true;
+            if self.header.is_none() && self.preamble_read == REPLAY_HEADER_LEN {
+                self.header = Some(
+                    check_replay_preamble(&self.preamble)
+                        .map_err(|refusal| io::Error::new(io::ErrorKind::InvalidData, refusal))?,
+                );
             }
-            if self.preamble_ok && self.prefix_read == LEN_PREFIX {
+            if self.header.is_some() && self.prefix_read == LEN_PREFIX {
                 if (self.records == 0 || self.at_keyframe)
                     && !self.unpacked
                     && self.prefix == ZSTD_MAGIC
@@ -580,7 +598,7 @@ impl ReplayStream {
         let base_offset = if self.at_keyframe {
             0
         } else {
-            PREAMBLE_LEN as u64
+            REPLAY_HEADER_LEN as u64
         };
         self.reader = SourceReader::Unpacked(Box::new(BufReader::with_capacity(
             REPLAY_BUFFER_CAPACITY,
@@ -608,7 +626,7 @@ impl ReplayStream {
     }
 
     fn read_chunk(&mut self, budget: &mut ReadBudget) -> io::Result<usize> {
-        let (target, progress) = if !self.preamble_ok {
+        let (target, progress) = if self.header.is_none() {
             (&mut self.preamble[..], &mut self.preamble_read)
         } else if self.prefix_read < LEN_PREFIX {
             (&mut self.prefix[..], &mut self.prefix_read)
@@ -627,7 +645,7 @@ impl ReplayStream {
     }
 
     fn end_of_input(&self) -> io::Result<RecordPoll> {
-        if !self.preamble_ok {
+        if self.header.is_none() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 ReplayRefusal::NoHeader,
@@ -657,7 +675,7 @@ impl ReplayStream {
     }
 
     fn failure(&self, kind: io::ErrorKind, detail: impl std::fmt::Display) -> io::Error {
-        let partial = if !self.preamble_ok {
+        let partial = if self.header.is_none() {
             self.preamble_read
         } else {
             self.prefix_read + self.payload_read

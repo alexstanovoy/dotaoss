@@ -38,7 +38,10 @@ fn electric_rave_tells_its_attack_speed_bonus() {
     s.advance(100.ms());
     // Control: Electric Rave is active and grants +40 attack speed in the simulation.
     assert!(s.view(storm).has_effect(Ef::ELECTRIC_RAVE));
-    assert_eq!(s.view(storm).attack_speed - base_as, 40);
+    assert_eq!(
+        s.view(storm).attack_speed - base_as,
+        dotaoss_proto::Fixed::from_int(40)
+    );
     // Stock `AbilityValues`: shard_attack_speed_bonus 40.
     assert_eq!(
         effect_stat(Ef::ELECTRIC_RAVE, &Laying::unbonused(3)).map(|st| st.delta.attack_speed),

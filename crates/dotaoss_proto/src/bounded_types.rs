@@ -968,3 +968,111 @@ impl<'de> Deserialize<'de> for MapPos {
         )
     }
 }
+
+/// Non-zero restoration share in basis points (`1..=MAX_CHEAT_RESTORE_BP`).
+pub type NonZeroCheatRestoreBp = BoundedU16<1, MAX_CHEAT_RESTORE_BP>;
+
+/// Validated non-empty health/mana restoration target for [`crate::Cheat::Restore`].
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CheatRestore {
+    Health(NonZeroCheatRestoreBp),
+    Mana(NonZeroCheatRestoreBp),
+    Both {
+        health: NonZeroCheatRestoreBp,
+        mana: NonZeroCheatRestoreBp,
+    },
+}
+
+impl CheatRestore {
+    pub const fn from_bps(health_bp: u16, mana_bp: u16) -> Option<Self> {
+        match (
+            NonZeroCheatRestoreBp::new(health_bp),
+            NonZeroCheatRestoreBp::new(mana_bp),
+        ) {
+            (Some(health), Some(mana)) => Some(Self::Both { health, mana }),
+            (Some(health), None) if mana_bp == 0 => Some(Self::Health(health)),
+            (None, Some(mana)) if health_bp == 0 => Some(Self::Mana(mana)),
+            _ => None,
+        }
+    }
+
+    pub const fn health_bp(self) -> u16 {
+        match self {
+            Self::Health(h) | Self::Both { health: h, .. } => h.get(),
+            Self::Mana(_) => 0,
+        }
+    }
+
+    pub const fn mana_bp(self) -> u16 {
+        match self {
+            Self::Mana(m) | Self::Both { mana: m, .. } => m.get(),
+            Self::Health(_) => 0,
+        }
+    }
+}
+
+/// Validated non-empty refresh selection for [`crate::Cheat::RefreshHero`].
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RefreshWhat {
+    Spells,
+    Health,
+    Both,
+}
+
+impl RefreshWhat {
+    pub const fn from_flags(spells: bool, health: bool) -> Option<Self> {
+        match (spells, health) {
+            (true, true) => Some(Self::Both),
+            (true, false) => Some(Self::Spells),
+            (false, true) => Some(Self::Health),
+            (false, false) => None,
+        }
+    }
+
+    pub const fn spells(self) -> bool {
+        matches!(self, Self::Spells | Self::Both)
+    }
+
+    pub const fn health(self) -> bool {
+        matches!(self, Self::Health | Self::Both)
+    }
+}
+
+/// Validated non-empty vitals selection for [`crate::Cheat::SetVitals`].
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CheatVitals {
+    Hp(crate::CheatHp),
+    Mana(crate::CheatMana),
+    Both {
+        hp: crate::CheatHp,
+        mana: crate::CheatMana,
+    },
+}
+
+impl CheatVitals {
+    pub const fn from_options(
+        hp: Option<crate::CheatHp>,
+        mana: Option<crate::CheatMana>,
+    ) -> Option<Self> {
+        match (hp, mana) {
+            (Some(hp), Some(mana)) => Some(Self::Both { hp, mana }),
+            (Some(hp), None) => Some(Self::Hp(hp)),
+            (None, Some(mana)) => Some(Self::Mana(mana)),
+            (None, None) => None,
+        }
+    }
+
+    pub const fn hp(self) -> Option<crate::CheatHp> {
+        match self {
+            Self::Hp(hp) | Self::Both { hp, .. } => Some(hp),
+            Self::Mana(_) => None,
+        }
+    }
+
+    pub const fn mana(self) -> Option<crate::CheatMana> {
+        match self {
+            Self::Mana(mana) | Self::Both { mana, .. } => Some(mana),
+            Self::Hp(_) => None,
+        }
+    }
+}

@@ -270,6 +270,9 @@ impl LiveLink for WebSocketLink {
 
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
         let frame = encode(msg)?;
+        let compress = matches!(msg, ClientMsg::Hello { .. })
+            .then(|| encode(&ClientMsg::Compress(dotaoss_proto::Codec::Deflate)))
+            .transpose()?;
         let mut shared = self.shared.borrow_mut();
         shared.controls.sent(now(), msg);
         if shared.closed {
@@ -280,12 +283,24 @@ impl LiveLink for WebSocketLink {
         }
         if !shared.open {
             shared.unopened.push(frame);
+            if let Some(compress_frame) = compress {
+                shared.unopened.push(compress_frame);
+            }
             return Ok(());
         }
         self.socket.send_with_u8_array(&frame).map_err(|error| {
             shared.closed = true;
             js_error(error)
-        })
+        })?;
+        if let Some(compress_frame) = compress {
+            self.socket
+                .send_with_u8_array(&compress_frame)
+                .map_err(|error| {
+                    shared.closed = true;
+                    js_error(error)
+                })?;
+        }
+        Ok(())
     }
 
     fn is_closed(&self) -> bool {

@@ -1,6 +1,6 @@
 //! Bounded records for effects that run in their existing kit or world phase.
 
-use dotaoss_core::visibility::project_ground_zone;
+use dotaoss_core::visibility::project_ground_zones_into;
 use dotaoss_proto::{AbilityId, Fixed, GroundZoneView, Team};
 
 use crate::engine::{OwnerBoundedVec, Specimen, StateHash, TeardownPolicy, TeardownReason};
@@ -145,6 +145,10 @@ impl<T, const CAPACITY: usize> OwnedEffectPool<T, CAPACITY> {
         self.0.iter().map(|entry| &entry.data)
     }
 
+    pub fn iter_with_ids(&self) -> impl ExactSizeIterator<Item = (u32, &T)> {
+        self.0.iter().map(|entry| (entry.instance_id, &entry.data))
+    }
+
     pub fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = &mut T> {
         self.0.iter_data_mut()
     }
@@ -182,9 +186,19 @@ impl<T, const CAPACITY: usize> OwnedEffectPool<T, CAPACITY> {
 
 impl<T: OwnedRecord<CAPACITY>, const CAPACITY: usize> OwnedEffectPool<T, CAPACITY> {
     pub fn register(&mut self, data: T) -> Option<T> {
+        self.register_with_id(data, 0)
+    }
+
+    pub fn register_with_id(&mut self, data: T, instance_id: u32) -> Option<T> {
         let (owner, team) = data.owner_and_team();
         self.0
-            .push_owned_fifo(owner, team, TeardownPolicy::UNTIL_DESPAWN, data)
+            .push_owned_fifo_with_id(
+                owner,
+                team,
+                TeardownPolicy::UNTIL_DESPAWN,
+                data,
+                instance_id,
+            )
             .map(|entry| entry.data)
     }
 }
@@ -274,17 +288,41 @@ impl OwnedEffectRecords {
     ) {
         let published = self
             .ground_zones
-            .iter()
-            .map(OwnedRecord::publication)
-            .chain(self.searing_swoops.iter().map(OwnedRecord::publication))
-            .chain(self.nethertoxin_pools.iter().map(OwnedRecord::publication))
-            .chain(self.blood_rites.iter().map(OwnedRecord::publication))
-            .chain(self.rain_zones.iter().map(OwnedRecord::publication))
-            .chain(self.macropyres.iter().map(OwnedRecord::publication))
-            .chain(self.shrapnel_zones.iter().map(OwnedRecord::publication));
-        for publication in published {
+            .iter_with_ids()
+            .map(|(id, r)| (id, OwnedRecord::publication(r)))
+            .chain(
+                self.searing_swoops
+                    .iter_with_ids()
+                    .map(|(id, r)| (id, OwnedRecord::publication(r))),
+            )
+            .chain(
+                self.nethertoxin_pools
+                    .iter_with_ids()
+                    .map(|(id, r)| (id, OwnedRecord::publication(r))),
+            )
+            .chain(
+                self.blood_rites
+                    .iter_with_ids()
+                    .map(|(id, r)| (id, OwnedRecord::publication(r))),
+            )
+            .chain(
+                self.rain_zones
+                    .iter_with_ids()
+                    .map(|(id, r)| (id, OwnedRecord::publication(r))),
+            )
+            .chain(
+                self.macropyres
+                    .iter_with_ids()
+                    .map(|(id, r)| (id, OwnedRecord::publication(r))),
+            )
+            .chain(
+                self.shrapnel_zones
+                    .iter_with_ids()
+                    .map(|(id, r)| (id, OwnedRecord::publication(r))),
+            );
+        for (zone_id, publication) in published {
             match publication {
-                OwnedPublication::Zone(zone) => publish_zone(world, viewer, zone, views),
+                OwnedPublication::Zone(zone) => publish_zone(world, viewer, zone_id, zone, views),
                 OwnedPublication::Swoop(swoop) => {
                     for fire in swoop.fires.iter().filter(|fire| fire.until > world.tick) {
                         push_ground(
@@ -292,13 +330,16 @@ impl OwnedEffectRecords {
                             viewer,
                             views,
                             GroundZoneView {
-                                id: 0,
-                                ability: swoop.ability,
+                                id: fire.zone_id,
+                                inflictor: dotaoss_proto::Inflictor::Ability(swoop.ability),
                                 team: swoop.team,
-                                center: fire.at,
-                                radius: swoop.fire_radius.to_int(),
-                                remaining_ticks: dotaoss_proto::Ticks::new(fire.until - world.tick),
-                                formation_ticks: dotaoss_proto::Ticks::ZERO,
+                                at: fire.at,
+                                shape: dotaoss_proto::ZoneShape::Circle {
+                                    radius: swoop.fire_radius.to_int(),
+                                },
+                                host: None,
+                                remaining: dotaoss_proto::Ticks::new(fire.until - world.tick),
+                                formation: dotaoss_proto::Ticks::ZERO,
                             },
                         );
                     }
@@ -308,13 +349,16 @@ impl OwnedEffectRecords {
                     viewer,
                     views,
                     GroundZoneView {
-                        id: 0,
-                        ability: AbilityId::NETHERTOXIN,
+                        id: zone_id,
+                        inflictor: dotaoss_proto::Inflictor::Ability(AbilityId::NETHERTOXIN),
                         team: pool.team,
-                        center: pool.pos,
-                        radius: pool.radius,
-                        remaining_ticks: dotaoss_proto::Ticks::new(u32::from(pool.ticks_left)),
-                        formation_ticks: dotaoss_proto::Ticks::ZERO,
+                        at: pool.pos,
+                        shape: dotaoss_proto::ZoneShape::Circle {
+                            radius: pool.radius,
+                        },
+                        host: None,
+                        remaining: dotaoss_proto::Ticks::new(u32::from(pool.ticks_left)),
+                        formation: dotaoss_proto::Ticks::ZERO,
                     },
                 ),
                 OwnedPublication::BloodRite(rite) if rite.remaining_ticks > 0 => push_ground(
@@ -322,13 +366,16 @@ impl OwnedEffectRecords {
                     viewer,
                     views,
                     GroundZoneView {
-                        id: 0,
-                        ability: AbilityId::BLOOD_RITE,
+                        id: zone_id,
+                        inflictor: dotaoss_proto::Inflictor::Ability(AbilityId::BLOOD_RITE),
                         team: rite.team,
-                        center: rite.center,
-                        radius: rite.radius,
-                        remaining_ticks: dotaoss_proto::Ticks::new(rite.remaining_ticks),
-                        formation_ticks: dotaoss_proto::Ticks::new(rite.remaining_ticks),
+                        at: rite.center,
+                        shape: dotaoss_proto::ZoneShape::Circle {
+                            radius: rite.radius,
+                        },
+                        host: None,
+                        remaining: dotaoss_proto::Ticks::new(rite.remaining_ticks),
+                        formation: dotaoss_proto::Ticks::new(rite.remaining_ticks),
                     },
                 ),
                 OwnedPublication::RainOfDestiny(zone) if zone.remaining_ticks > 0 => push_ground(
@@ -336,30 +383,36 @@ impl OwnedEffectRecords {
                     viewer,
                     views,
                     GroundZoneView {
-                        id: 0,
-                        ability: AbilityId::RAIN_OF_DESTINY,
+                        id: zone_id,
+                        inflictor: dotaoss_proto::Inflictor::Ability(AbilityId::RAIN_OF_DESTINY),
                         team: zone.team,
-                        center: zone.center,
-                        radius: zone.radius,
-                        remaining_ticks: dotaoss_proto::Ticks::new(zone.remaining_ticks),
-                        formation_ticks: dotaoss_proto::Ticks::ZERO,
+                        at: zone.center,
+                        shape: dotaoss_proto::ZoneShape::Circle {
+                            radius: zone.radius,
+                        },
+                        host: None,
+                        remaining: dotaoss_proto::Ticks::new(zone.remaining_ticks),
+                        formation: dotaoss_proto::Ticks::ZERO,
                     },
                 ),
                 OwnedPublication::Macropyre(zone) if zone.remaining_ticks > 0 => {
-                    publish_macropyre(world, viewer, zone, views);
+                    publish_macropyre(world, viewer, zone_id, zone, views);
                 }
                 OwnedPublication::Shrapnel(zone) if zone.expires_at > world.tick => push_ground(
                     world,
                     viewer,
                     views,
                     GroundZoneView {
-                        id: 0,
-                        ability: AbilityId::SHRAPNEL,
+                        id: zone_id,
+                        inflictor: dotaoss_proto::Inflictor::Ability(AbilityId::SHRAPNEL),
                         team: zone.team,
-                        center: zone.center,
-                        radius: zone.radius,
-                        remaining_ticks: dotaoss_proto::Ticks::new(zone.expires_at - world.tick),
-                        formation_ticks: dotaoss_proto::Ticks::new(
+                        at: zone.center,
+                        shape: dotaoss_proto::ZoneShape::Circle {
+                            radius: zone.radius,
+                        },
+                        host: None,
+                        remaining: dotaoss_proto::Ticks::new(zone.expires_at - world.tick),
+                        formation: dotaoss_proto::Ticks::new(
                             zone.active_at.saturating_sub(world.tick),
                         ),
                     },
@@ -383,13 +436,16 @@ impl OwnedEffectRecords {
                 viewer,
                 views,
                 GroundZoneView {
-                    id: 0,
-                    ability: AbilityId::STATIC_STORM,
+                    id: storm.zone_id,
+                    inflictor: dotaoss_proto::Inflictor::Ability(AbilityId::STATIC_STORM),
                     team: storm.team,
-                    center: storm.center,
-                    radius: storm.radius,
-                    remaining_ticks: dotaoss_proto::Ticks::new(storm.remaining_ticks),
-                    formation_ticks: dotaoss_proto::Ticks::ZERO,
+                    at: storm.center,
+                    shape: dotaoss_proto::ZoneShape::Circle {
+                        radius: storm.radius,
+                    },
+                    host: None,
+                    remaining: dotaoss_proto::Ticks::new(storm.remaining_ticks),
+                    formation: dotaoss_proto::Ticks::ZERO,
                 },
             );
         }
@@ -399,51 +455,38 @@ impl OwnedEffectRecords {
 fn publish_macropyre(
     world: &World,
     viewer: Option<Team>,
+    zone_id: u32,
     zone: &MacropyreZone,
     views: &mut Vec<GroundZoneView>,
 ) {
-    let radius = world
+    let half_width = world
         .ability_reach(zone.owner, AbilityId::MACROPYRE, zone.half_width)
         .to_int()
         .max(1);
-    let dx = i64::from(zone.end.x.raw) - i64::from(zone.start.x.raw);
-    let dy = i64::from(zone.end.y.raw) - i64::from(zone.start.y.raw);
-    let dist = (i128::from(dx) * i128::from(dx) + i128::from(dy) * i128::from(dy))
-        .unsigned_abs()
-        .isqrt();
-    let step = u128::from(Fixed::from_int(200).raw as u32);
-    let segments = ((dist / step) as usize + 1).clamp(1, 8);
-    let denom = (segments - 1).max(1) as i64;
-    for index in 0..segments {
-        let num = index as i64;
-        let center = dotaoss_proto::Vec2 {
-            x: Fixed {
-                raw: (i64::from(zone.start.x.raw) + dx * num / denom) as i32,
+    push_ground(
+        world,
+        viewer,
+        views,
+        GroundZoneView {
+            id: zone_id,
+            inflictor: dotaoss_proto::Inflictor::Ability(AbilityId::MACROPYRE),
+            team: zone.team,
+            at: zone.start,
+            shape: dotaoss_proto::ZoneShape::Wall {
+                end: zone.end,
+                half_width,
             },
-            y: Fixed {
-                raw: (i64::from(zone.start.y.raw) + dy * num / denom) as i32,
-            },
-        };
-        push_ground(
-            world,
-            viewer,
-            views,
-            GroundZoneView {
-                id: 0,
-                ability: AbilityId::MACROPYRE,
-                team: zone.team,
-                center,
-                radius,
-                remaining_ticks: dotaoss_proto::Ticks::new(u32::from(zone.remaining_ticks)),
-                formation_ticks: dotaoss_proto::Ticks::ZERO,
-            },
-        );
-    }
+            host: None,
+            remaining: dotaoss_proto::Ticks::new(u32::from(zone.remaining_ticks)),
+            formation: dotaoss_proto::Ticks::ZERO,
+        },
+    );
 }
 
 fn publish_zone(
     world: &World,
     viewer: Option<Team>,
+    zone_id: u32,
     zone: &GroundZone,
     views: &mut Vec<GroundZoneView>,
 ) {
@@ -464,13 +507,16 @@ fn publish_zone(
         viewer,
         views,
         GroundZoneView {
-            id: 0,
-            ability: zone.ability,
+            id: zone_id,
+            inflictor: dotaoss_proto::Inflictor::Ability(zone.ability),
             team: zone.team,
-            center: zone.center,
-            radius: zone.radius,
-            remaining_ticks: dotaoss_proto::Ticks::new(zone.remaining_ticks),
-            formation_ticks: dotaoss_proto::Ticks::ZERO,
+            at: zone.center,
+            shape: dotaoss_proto::ZoneShape::Circle {
+                radius: zone.radius,
+            },
+            host: None,
+            remaining: dotaoss_proto::Ticks::new(zone.remaining_ticks),
+            formation: dotaoss_proto::Ticks::ZERO,
         },
     );
 }
@@ -479,15 +525,21 @@ fn push_ground(
     world: &World,
     viewer: Option<Team>,
     views: &mut Vec<GroundZoneView>,
-    mut zone: GroundZoneView,
+    zone: GroundZoneView,
 ) {
-    if viewer.is_none_or(|team| {
-        project_ground_zone(&mut zone, team, |at, radius| {
-            world.can_see_circle(team, at, radius)
-        })
-    }) {
-        zone.id = views.len() as u32;
-        views.push(zone);
+    match viewer {
+        None => views.push(zone),
+        Some(team) => project_ground_zones_into(
+            zone,
+            team,
+            |at, radius| world.can_see_circle(team, at, radius),
+            |host| {
+                world
+                    .of_wire(host)
+                    .is_some_and(|e| world.carried(Some(team), e))
+            },
+            views,
+        ),
     }
 }
 
@@ -517,7 +569,8 @@ impl World {
         &mut self,
         data: T,
     ) {
-        let _ = T::pool(&mut self.owned_effects.records).register(data);
+        let id = self.alloc_zone_id();
+        let _ = T::pool(&mut self.owned_effects.records).register_with_id(data, id);
     }
 
     /// Runs a phase's records in insertion order, retaining only those still active.

@@ -19,14 +19,7 @@ fn succubus_is_not_told_as_a_hidden_slot() {
     .passive()
     .build();
     s.advance(300.ms());
-    let bar: Vec<Ab> = s
-        .view(hero)
-        .as_view()
-        .abilities
-        .iter()
-        .filter(|a| a.visible())
-        .map(|a| a.id)
-        .collect();
+    let bar: Vec<Ab> = s.view(hero).visible_abilities().map(|a| a.id).collect();
     assert_eq!(
         bar,
         [
@@ -60,8 +53,11 @@ fn sonic_wave_push_is_told_as_forced() {
     assert!(s.view(pudge).pos.x > arena_east(400).x);
     let forced = s.view(pudge).as_view().forced;
     assert_eq!(
-        forced.map(|f| (f.ability, f.phase)),
-        Some((Ab::SONIC_WAVE, ForcedPhase::Pushed))
+        forced.map(|f| (f.inflictor, f.phase)),
+        Some((
+            Some(dotaoss_proto::Inflictor::Ability(Ab::SONIC_WAVE)),
+            ForcedPhase::Pushed
+        ))
     );
 }
 

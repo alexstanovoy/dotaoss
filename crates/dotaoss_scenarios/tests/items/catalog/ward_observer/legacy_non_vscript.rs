@@ -23,7 +23,7 @@ fn ward_observer_free_stock_2_of_4_restock_135s_and_lock_combine() {
         .view_of(hero)
         .stock_of(Team::Radiant, item("item_ward_observer"))
         .unwrap();
-    assert_eq!((st0.left, st0.max), (2, 4));
+    assert_eq!((st0.left, dotaoss_core::stock_max(st0.item)), (2, Some(4)));
     let g0 = s.player(hero).gold();
     s.hero(hero)
         .buy("item_ward_observer")

@@ -213,7 +213,7 @@ fn linear_fade_item_slow_preserves_fractional_percentage_until_expiry() {
             .find(|e| e.id == EffectId::CRIPPLING_CROSSBOW)
             .expect("sanity: CRIPPLING_CROSSBOW must be active");
         assert_eq!(
-            eff.ticks_left.map(|t| t.count()),
+            eff.time.map(|t| t.left.count()),
             Some(left_ticks),
             "sanity: CRIPPLING_CROSSBOW must have exactly {left_ticks} ticks left"
         );
@@ -326,7 +326,8 @@ fn outpost_being_captured_marks_opposing_team_objective_ready_false() {
         if radiant_capturing {
             let axe = find_hero(snap, Team::Radiant);
             assert!(
-                axe.channel().is_some(),
+                axe.action
+                    .is_some_and(|a| a.phase == dotaoss_proto::ActionPhase::Channel),
                 "sanity: Radiant Axe must be actively channeling capture"
             );
         }

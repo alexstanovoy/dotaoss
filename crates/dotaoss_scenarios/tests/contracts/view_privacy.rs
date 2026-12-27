@@ -796,7 +796,7 @@ fn infest_allied_hero_privacy_and_replay_parity() {
     s.wait_until(2.s(), "Lifestealer enters Sven", |s| {
         !s.view(ls).has_world_body()
     });
-    assert_eq!(s.view(ls).control_host(), None);
+    assert_eq!(s.view(ls).host, None);
     let host_v = s.view_of(ls).unit(sven_id).unwrap();
     assert!(host_v.has_world_body() && s.view(ls).pos == host_v.pos);
     let eff = host_v
@@ -847,12 +847,13 @@ fn infest_enemy_creep_privacy_and_replay_parity() {
     let creep_rad_id = s.unit_view(creep).id;
     s.hero(ls).cast_on(Ab::INFEST, creep);
     s.wait_until(2.s(), "Lifestealer infests Dire creep", |s| {
-        s.view(ls).control_host() == Some(creep_rad_id)
+        s.view(ls).host == Some(creep_rad_id)
     });
     let own_c = s.unit_view(creep);
+    let dire_melee_tpl = dotaoss_proto::UnitTemplateId::of_key("npc_dota_creep_badguys_melee");
     assert_eq!(
-        (own_c.team, own_c.model_team()),
-        (Team::Radiant, Team::Dire)
+        (own_c.team, own_c.template),
+        (Team::Radiant, dire_melee_tpl)
     );
     assert_eq!((own_c.owner, own_c.max_hp), (Some(SlotId::of::<0>()), 950));
     assert!(own_c.try_ability(Ab::CONSUME).is_some());
@@ -862,8 +863,8 @@ fn infest_enemy_creep_privacy_and_replay_parity() {
         .find(|u| u.kind == Uk::CreepMelee && u.team == Team::Radiant)
         .expect("Dire sees converted creep");
     assert_eq!(
-        (dire_c.team, dire_c.model_team()),
-        (Team::Radiant, Team::Dire)
+        (dire_c.team, dire_c.template),
+        (Team::Radiant, dire_melee_tpl)
     );
     assert!(dire_c.owner.is_none() && dire_c.abilities.is_empty());
     assert!(!dire_c.has_effect(Ef::INFEST_EFFECT));
@@ -960,7 +961,8 @@ impl HiddenArena {
             .view(seat)
             .effect(eff)
             .unwrap_or_else(|| panic!("missing {eff:?}"))
-            .ticks_total;
+            .time
+            .map(|t| t.total);
         assert_eq!(got, Some(dotaoss_proto::Ticks::new(ticks)), "{eff:?}");
     }
 
@@ -1488,7 +1490,7 @@ fn item_procs_for(
         .item(it)
         .iter()
         .filter_map(|ev| match ev.kind {
-            EventKind::ItemProc {
+            EventKind::Proc {
                 carrier, target, ..
             } => Some((carrier, target)),
             _ => None,
@@ -1862,9 +1864,12 @@ fn legality_parity_returning_astral_spirit_and_pudge_swallow_hide() {
         .unwrap()
         .effects
         .push(EffectView {
+            key: 0,
             id: Ef::PUDGE_SWALLOW_HIDE,
-            ticks_left: Some(dotaoss_proto::Ticks::new(60)),
-            ticks_total: Some(dotaoss_proto::Ticks::new(90)),
+            time: Some(dotaoss_proto::CooldownView {
+                left: dotaoss_proto::Ticks::new(60),
+                total: dotaoss_proto::Ticks::new(90),
+            }),
             stacks: None,
             caster: None,
             inflictor: Some(Inflictor::Ability(Ab::DISMEMBER)),
@@ -2091,4 +2096,193 @@ fn live_enemy_view_activity_does_not_unmask_disguising_illusion() {
         .map(|u| (u.activity.rate_bp, u.activity.modifiers))
         .collect();
     assert!(rates.windows(2).all(|p| p[0] == p[1]), "rates={rates:?}");
+}
+
+#[test]
+fn wall_zone_clips_to_visible_segment_without_revealing_fogged_caster() {
+    use dotaoss_proto::{GroundZoneView, ZoneShape};
+
+    let macropyre_zones = |s: &TestServer, seat: SeatHandle| -> Vec<GroundZoneView> {
+        s.view_of(seat)
+            .as_view()
+            .ground_zones
+            .iter()
+            .copied()
+            .filter(|z| z.inflictor == Inflictor::Ability(Ab::MACROPYRE))
+            .collect()
+    };
+
+    // 1. Viewer near the far end at night: caster and start circle are beyond night vision.
+    let mut observed_far_offsets = 0usize;
+    for (dx, dy) in [
+        (1400, 700),
+        (1400, -700),
+        (1500, 600),
+        (1500, -600),
+        (1300, 720),
+        (1600, 500),
+        (1600, -500),
+    ] {
+        let (mut s, [jak, foe]) = TestServer::arena([
+            Seat::rad(HeroId::JAKIRO)
+                .level(20)
+                .skills(&[(Ab::MACROPYRE, 1)]),
+            Seat::dire(HeroId::SVEN).at(offset(ARENA_WEST, dx, dy)),
+        ])
+        .with_fog()
+        .night()
+        .with_replay_parity()
+        .passive()
+        .build();
+        s.advance(300.ms());
+        let mark = s.checkpoint();
+        let caster_pos = s.view(jak).pos;
+        s.hero(jak)
+            .cast_on(Ab::MACROPYRE, arena_east(500))
+            .until_cast();
+        s.advance(200.ms());
+        let viewer_pos = s.view(foe).pos;
+        let vision = s.view(foe).vision_radius().map(Fixed::to_int).unwrap_or(0);
+        let sees_caster = s
+            .view_of(foe)
+            .as_view()
+            .units
+            .iter()
+            .any(|u| u.hero == Some(HeroId::JAKIRO));
+        let told = macropyre_zones(&s, foe);
+        if !told.is_empty() {
+            observed_far_offsets += 1;
+        }
+        for z in &told {
+            let ZoneShape::Wall { end, half_width } = z.shape else {
+                panic!("Macropyre must project ZoneShape::Wall, got {:?}", z.shape);
+            };
+            if !sees_caster {
+                assert_ne!(
+                    z.at, caster_pos,
+                    "wall start must be clipped and not reveal fogged caster at ({dx},{dy})"
+                );
+            }
+            for pt in [z.at, end] {
+                let d_x = i64::from(viewer_pos.x.to_int() - pt.x.to_int());
+                let d_y = i64::from(viewer_pos.y.to_int() - pt.y.to_int());
+                let dist = ((d_x * d_x + d_y * d_y) as f64).sqrt();
+                assert!(
+                    dist <= f64::from(vision + half_width + 4),
+                    "clipped wall endpoint {pt:?} exceeds viewer sight {vision}+{half_width} at ({dx},{dy}): dist={dist}"
+                );
+            }
+        }
+        s.assert_all_replay_parity_since(mark);
+    }
+    assert!(
+        observed_far_offsets >= 6,
+        "expected at least 6 far-end offsets to observe the clipped wall, got {observed_far_offsets}"
+    );
+
+    // 2. Viewer positioned beside the middle of a long wall (both ends in fog) still sees the visible middle.
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(20)
+            .scepter()
+            .skills(&[(Ab::MACROPYRE, 3)]),
+        Seat::dire(HeroId::SVEN).at(offset(ARENA_WEST, 900, 700)),
+    ])
+    .with_fog()
+    .night()
+    .passive()
+    .build();
+    s.advance(300.ms());
+    let caster_pos = s.view(jak).pos;
+    s.hero(jak)
+        .cast_on(Ab::MACROPYRE, arena_east(500))
+        .until_cast();
+    s.advance(200.ms());
+    let own = macropyre_zones(&s, jak);
+    let ZoneShape::Wall { end: full_end, .. } = own[0].shape else {
+        panic!("expected Wall");
+    };
+    let told = macropyre_zones(&s, foe);
+    assert!(
+        !told.is_empty(),
+        "viewer seeing only the middle of a long wall must receive the clipped middle segment"
+    );
+    let ZoneShape::Wall {
+        end: clipped_end, ..
+    } = told[0].shape
+    else {
+        panic!("expected Wall");
+    };
+    assert_ne!(told[0].at, caster_pos);
+    assert_ne!(clipped_end, full_end);
+}
+
+#[test]
+fn illusion_hides_upgrades_hero_consumes_in_fog() {
+    let (mut s, [axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::AXE),
+        Seat::dire(HeroId::SVEN).level(20).east(400),
+    ])
+    .with_fog()
+    .passive()
+    .build();
+    s.advance(300.ms());
+    let images = s.spawn_manta_illusions(sven);
+    assert!(!images.is_empty());
+    s.hero(sven).at(FAR_FOG);
+    s.advance(500.ms());
+    let seen_upgrades = |s: &TestServer| {
+        s.view_of(axe)
+            .as_view()
+            .units
+            .iter()
+            .filter(|u| u.hero == Some(HeroId::SVEN))
+            .map(|u| u.upgrades)
+            .collect::<Vec<_>>()
+    };
+    let before = seen_upgrades(&s);
+    assert!(!before.is_empty());
+    s.hero(sven).shard();
+    s.hero(sven).scepter();
+    s.advance(500.ms());
+    let after = seen_upgrades(&s);
+    assert_eq!(
+        before, after,
+        "an illusion in sight must not reveal upgrades consumed by its fogged hero"
+    );
+}
+
+#[test]
+fn illusion_keeps_upgrades_hero_held_at_creation_when_hero_enters_fog() {
+    let (mut s, [axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::AXE),
+        Seat::dire(HeroId::SVEN).level(20).east(400),
+    ])
+    .with_fog()
+    .passive()
+    .build();
+    s.hero(sven).shard();
+    s.hero(sven).scepter();
+    s.advance(300.ms());
+    s.spawn_manta_illusions(sven);
+    let seen_upgrades = |s: &TestServer| {
+        s.view_of(axe)
+            .as_view()
+            .units
+            .iter()
+            .filter(|u| u.hero == Some(HeroId::SVEN))
+            .map(|u| u.upgrades)
+            .collect::<Vec<_>>()
+    };
+    let with_hero = seen_upgrades(&s);
+    assert_eq!(with_hero.len(), 3);
+    assert!(with_hero.iter().all(|u| u.shard && u.scepter));
+    s.hero(sven).at(FAR_FOG);
+    s.advance(500.ms());
+    let in_fog = seen_upgrades(&s);
+    assert_eq!(in_fog.len(), 2);
+    assert!(
+        in_fog.iter().all(|u| u.shard && u.scepter),
+        "illusions must keep their hero's creation-time upgrades when the hero enters fog"
+    );
 }

@@ -104,10 +104,30 @@ impl crate::engine::StateHash for DarkAscensionNight {
     }
 }
 
+/// Internal cheat-driven clock offsets (game clock and day/night clock), preserving exact
+/// `StateHash` layout after `dotaoss_proto::ClockShift` was replaced by `MatchClock` on the wire.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+pub struct ClockShift {
+    pub game: dotaoss_proto::Ticks,
+    pub day: dotaoss_proto::Ticks,
+}
+
+/// Projection-only action-begin tracking (stored in `World` scratch; never hashed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActionStamp {
+    pub kind: u8,
+    pub id: u16,
+    pub phase_ord: u8,
+    pub progress: u32,
+    pub began: u32,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 #[state_hash(ext = 0xA2)]
 pub struct DemoSettings {
     pub towers_disabled: bool,
+    pub regen_disabled: bool,
+    pub xp_disabled: bool,
 }
 
 /// Server-local startup option: when `true`, `Cheat::Teleport` strips lingering fountain aura.
@@ -171,7 +191,7 @@ world_tables! {
         pub demo_settings: DemoSettings = DemoSettings::default();
         /// How far cheats moved the game clock and the time of day ahead of the
         /// tick (`-startgame`, the night toggle).
-        pub clock_shift: dotaoss_proto::ClockShift = dotaoss_proto::ClockShift::default();
+        pub clock_shift: ClockShift = ClockShift::default();
         /// Whether structures keep at least 1 hp and never fall.
         pub immortal_structures: bool = false;
         /// Whether heroes keep at least 1 hp and never die.
@@ -888,6 +908,13 @@ world_tables! {
         /// Reused scratch buffers for modifier removal and replacement hooks.
         pub removed_modifiers_scratch: Vec<Modifier> = Vec::new();
         pub replaced_modifiers_scratch: Vec<Modifier> = Vec::new();
+        /// Projection-only tracking of when each entity's current action began (never hashed).
+        pub action_began: SparseTable<ActionStamp> = SparseTable::new();
+        /// Projection-only Tormentor last death clock and per-side alive sighting flags (never hashed).
+        pub tormentor_fell_at: Option<u32> = None;
+        pub tormentor_known_alive: [bool; 2] = [false, false];
+        /// Projection-only monotonic ground-zone instance counter (never hashed).
+        pub next_zone_id: u32 = 0;
     }
 }
 
@@ -899,6 +926,16 @@ impl Default for World {
 }
 
 impl World {
+    /// Allocates a monotonic non-zero creation-time identity for a ground zone (projection-only).
+    #[inline]
+    pub fn alloc_zone_id(&mut self) -> u32 {
+        self.next_zone_id = self.next_zone_id.wrapping_add(1);
+        if self.next_zone_id == 0 {
+            self.next_zone_id = 1;
+        }
+        self.next_zone_id
+    }
+
     /// Starts timing a region of the tick, for the phase profile.
     pub fn scope(&self, phase: Phase) -> ScopeGuard {
         ScopeGuard::new(phase, self.tick, self.entities.len())
@@ -2201,7 +2238,6 @@ impl World {
         self.timed(Phase::Damage, |world| world.step_damage(events));
         self.note_what_is_shown();
         self.flush_jumps(events);
-        self.note_rune_spawns(events);
         self.tick_applied();
         // What Movement, Actions, Damage and the applied stat changes ran down moved settles
         // before anything shows it: the view reads the stat table as the tick leaves it, and the
@@ -2461,6 +2497,61 @@ impl World {
         self.note_sightings();
         self.note_lair_sightings();
         self.note_pool_sightings();
+        self.note_action_begans();
+    }
+
+    /// Updates projection-only action begin ticks so `UnitActionView::began` stays constant
+    /// throughout each attack, cast, channel, or backswing without touching simulation state.
+    pub fn note_action_begans(&mut self) {
+        let now = self.tick;
+        let entities = self.take_entity_snapshot();
+        for &entity in &entities {
+            let entry = self
+                .action
+                .get(entity)
+                .and_then(|action| match action.state {
+                    crate::game::ActionState::Ready => None,
+                    crate::game::ActionState::Attack { phase, .. } => Some((1u8, 0u16, phase)),
+                    crate::game::ActionState::CastAbility { slot, phase, .. } => {
+                        let id = self.ability_in(entity, slot).0;
+                        Some((2u8, id, phase))
+                    }
+                    crate::game::ActionState::UseItem { slot, phase, .. } => {
+                        Some((3u8, u16::from(slot.index()), phase))
+                    }
+                });
+            let Some((kind, id, phase)) = entry else {
+                self.action_began.remove(entity);
+                continue;
+            };
+            let (phase_ord, progress) = match phase {
+                crate::game::ActionPhase::Before { progress } => (0u8, progress),
+                crate::game::ActionPhase::During { progress } => (1u8, progress),
+                crate::game::ActionPhase::After { progress } => (2u8, progress),
+            };
+            let began = match self.action_began.get(entity) {
+                Some(prev)
+                    if prev.kind == kind
+                        && prev.id == id
+                        && (phase_ord > prev.phase_ord
+                            || (phase_ord == prev.phase_ord && progress >= prev.progress)) =>
+                {
+                    prev.began
+                }
+                _ => now,
+            };
+            self.action_began.insert(
+                entity,
+                ActionStamp {
+                    kind,
+                    id,
+                    phase_ord,
+                    progress,
+                    began,
+                },
+            );
+        }
+        self.recycle_entity_snapshot(entities);
     }
 
     /// Returns the deterministic visible same-team illusion of `hero` seen by `team`, if any.
@@ -2539,13 +2630,15 @@ impl World {
         self.tick_rush_trackers(true);
         self.tend_attack_orders();
         self.tend_spectre_illusions();
-        regenerate(
-            &self.entities,
-            &self.stats,
-            &mut self.health,
-            &mut self.mana,
-            &mut self.modifiers,
-        );
+        if !self.demo_settings.regen_disabled {
+            regenerate(
+                &self.entities,
+                &self.stats,
+                &mut self.health,
+                &mut self.mana,
+                &mut self.modifiers,
+            );
+        }
         self.run_actions();
         self.block_arena_projectiles();
         let distortion_fields = self.active_distortion_fields();

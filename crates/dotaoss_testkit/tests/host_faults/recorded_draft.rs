@@ -105,8 +105,6 @@ fn course<T: PartialEq>(
 }
 
 #[test]
-#[ignore = "pv3 RED: Dota 7.42a (7029) replays hold every pick of the hero selection as it is made; \
-            dotaoss records nothing of the lobby before the match starts"]
 fn a_recording_tells_each_pick_of_the_lobby_in_order() {
     let mut host = MemoryHost::new_recorded(recorded_opts(611)).expect("host");
     let (first, _) = seat(&mut host, "first");
@@ -138,8 +136,6 @@ fn a_recording_tells_each_pick_of_the_lobby_in_order() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Dota 7.42a (7029) replay holds what is said during the hero selection among \
-            its picks; a dotaoss recording has the line alone, with no pick on either side of it"]
 fn a_line_said_in_the_lobby_stands_between_the_picks_around_it() {
     let mut host = MemoryHost::new_recorded(recorded_opts(612)).expect("host");
     let (first, _) = seat(&mut host, "first");
@@ -176,8 +172,6 @@ fn a_line_said_in_the_lobby_stands_between_the_picks_around_it() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Dota 7.42a (7029) replay shows the strategy time between the last pick and \
-            the match; a dotaoss recording has no trace of it"]
 fn a_recording_tells_of_the_strategy_time() {
     let mut options = recorded_opts(613);
     options.tactical_time = Duration::from_secs(30);
@@ -243,8 +237,6 @@ fn captains_course(told: &[Told]) -> Vec<(CmRuleAction, Team, HeroId)> {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Dota 7.42a (7029) replay of Captains Mode holds its fourteen bans and ten \
-            picks in the order the captains made them; a dotaoss recording has none"]
 fn a_recording_of_captains_mode_tells_every_ban_and_pick_in_order() {
     let mut options = recorded_opts(614);
     options.map = DOTA_ID;
@@ -318,8 +310,6 @@ fn taken(snapshot: &AbilityDraftSnapshot) -> usize {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Dota 7.42a replay of Ability Draft holds which player took which ability, \
-            turn by turn; a dotaoss recording has none of the turns"]
 fn a_recording_of_an_ability_draft_tells_every_turn_of_it() {
     let mut options = recorded_opts(615);
     options.ability_draft = true;

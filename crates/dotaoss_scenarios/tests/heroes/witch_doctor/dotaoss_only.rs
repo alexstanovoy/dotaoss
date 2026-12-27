@@ -18,14 +18,7 @@ fn gris_gris_is_not_told_as_a_hidden_slot() {
     .passive()
     .build();
     s.advance(300.ms());
-    let bar: Vec<Ab> = s
-        .view(hero)
-        .as_view()
-        .abilities
-        .iter()
-        .filter(|a| a.visible())
-        .map(|a| a.id)
-        .collect();
+    let bar: Vec<Ab> = s.view(hero).visible_abilities().map(|a| a.id).collect();
     assert_eq!(
         bar,
         [

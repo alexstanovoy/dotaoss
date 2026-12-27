@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import csv
 import fcntl
+import hashlib
 import os
 import re
 import subprocess
@@ -613,6 +614,12 @@ APPEND_ONLY_REGISTRIES = (
     "crates/dotaoss_proto/registry/ids.txt",
     "crates/dotaoss_proto/registry/rust-names.txt",
     "crates/dotaoss_proto/registry/wire.txt",
+    "crates/dotaoss_proto/registry/wire-revisions.txt",
+)
+
+_WIRE_REV_LINE_RE = re.compile(r"^(\d+)\.(\d+)\s+([0-9a-f]{64})$")
+_WIRE_REV_CURRENT_RE = re.compile(
+    r"pub\s+const\s+CURRENT\s*:\s*Self\s*=\s*Self\s*\{\s*epoch\s*:\s*(\d+)\s*,\s*minor\s*:\s*(\d+)\s*,?\s*\}\s*;"
 )
 
 _IGNORE_PV3_RE = re.compile(r'^\s*#\[[^\]]*\bignore\s*=\s*"pv3 RED:')
@@ -621,7 +628,7 @@ _ATTR_OR_BLANK_RE = re.compile(r"^\s*(?:#\[|//|$)")
 _SHOULD_PANIC_RE = re.compile(r"#\[(?:[^\]]*[\[(,\s:])?should_panic\b", re.S)
 _ANY_IGNORE_RE = re.compile(r"#\[(?:[^\]]*[\[(,\s:])?ignore(?:\s*=|\s*[\]),])", re.S)
 _IDS_ENTRY_RE = re.compile(r"^([a-z_]+)\s+(\d+)\b")
-_WIRE_ENTRY_RE = re.compile(r"^(field|variant)\s+([A-Za-z0-9_:]+)\s+(\d+)\b")
+_WIRE_ENTRY_RE = re.compile(r"^(field|variant|element)\s+([A-Za-z0-9_:]+)\s+(\d+)\b")
 _WIRE_NEWTYPE_RE = re.compile(r"^newtype\s+([A-Za-z0-9_:]+)\b")
 _IDS_KINDS = frozenset({"hero", "ability", "item", "effect", "neutral", "unit", "reject"})
 _TEST_OK_RE = re.compile(r"^test\s+([A-Za-z0-9_:]+)\s+\.\.\.\s+ok\s*$")
@@ -956,7 +963,7 @@ def check_row_lane_ownership(row: dict[str, str]) -> str | None:
         return None
 
     if wave in SHARED_LANES:
-        if wave == "MAP" and norm_site.startswith("crates/dotaoss_client/src/"):
+        if wave == "MAP" and norm_site.startswith("crates/dotaoss_client_sdk/src/"):
             return None
         if norm_site == "crates/dotaoss_world/src/game/project.rs" and wave in (
             "VIEW",
@@ -976,7 +983,7 @@ def check_row_lane_ownership(row: dict[str, str]) -> str | None:
                 "crates/dotaoss_proto/",
                 "crates/dotaoss_replay/",
                 "crates/dotaoss_wire/",
-                "crates/dotaoss_client/",
+                "crates/dotaoss_client_sdk/",
                 "crates/dotaoss_world/",
                 "crates/dotaoss_core/",
             )
@@ -1911,6 +1918,11 @@ def parse_registry_entry_id(rel_file: str, line: str) -> tuple[str, str] | None:
     stripped = line.strip()
     if not stripped or stripped.startswith("#"):
         return None
+    if rel_file.endswith("wire-revisions.txt"):
+        mr = _WIRE_REV_LINE_RE.match(stripped)
+        if mr:
+            return ("wire_rev", f"{mr.group(1)}.{mr.group(2)}")
+        return None
     if rel_file.endswith("wire.txt"):
         mw = _WIRE_ENTRY_RE.match(stripped)
         if mw:
@@ -2005,8 +2017,15 @@ def check_append_only_diff(
 
     Rejects any deleted/modified lines (`-` lines outside `---` header), rejects duplicate
     namespaced IDs within the appended lines or colliding with `existing_ids_by_file` (keyed by
-    `(kind, id)` in `ids.txt` and `(field|variant:<Type>, n)` in `wire.txt`), and verifies every
-    appended entry is present in `claimed_ids` when provided.
+    `(kind, id)` in `ids.txt` and `(field|variant|element:<Type>, n)` in `wire.txt`), and verifies
+    every appended entry is present in `claimed_ids` when provided.
+
+    Post-freeze rules for `wire.txt`:
+    - Existing structs, tuple structs, and struct/tuple variants are frozen: adding a `field` or
+      `element` line to any owner that already has fields/elements in the base registry is refused.
+      (New types and fields belonging to a brand-new enum variant are allowed.)
+    - Existing enums may grow strictly by trailing variant index (`max_existing + 1`, then `+ 2`,
+      ...); inserting an out-of-order or gapped variant index is refused.
     """
     problems: list[str] = []
     cur_file = ""
@@ -2017,6 +2036,25 @@ def check_append_only_diff(
         if existing_ids_by_file
         else {}
     )
+    frozen_wire_owners: dict[str, set[str]] = {}
+    wire_variant_max: dict[str, dict[str, int]] = {}
+    for path, entries in norm_existing.items():
+        if not path.endswith("wire.txt"):
+            continue
+        owners: set[str] = set()
+        vmax: dict[str, int] = {}
+        for ns, ident in entries:
+            if ns.startswith(("field:", "element:")):
+                owners.add(ns.split(":", 1)[1])
+            elif ns.startswith("variant:") and ident.isdigit():
+                enum_name = ns.split(":", 1)[1]
+                idx = int(ident)
+                prev = vmax.get(enum_name, -1)
+                if idx > prev:
+                    vmax[enum_name] = idx
+        frozen_wire_owners[path] = owners
+        wire_variant_max[path] = vmax
+
     for line in diff_text.splitlines():
         if line.startswith("+++ b/"):
             cur_file = line[len("+++ b/") :].strip()
@@ -2038,31 +2076,141 @@ def check_append_only_diff(
                     problems.append(f"{cur_file}: duplicate appended id {label}")
                 elif entry in existing_set or ("", entry[1]) in existing_set:
                     problems.append(f"{cur_file}: appended id {label} already exists in base registry")
+                elif cur_file.endswith("wire.txt"):
+                    ns, ident = entry
+                    if ns.startswith(("field:", "element:")):
+                        owner = ns.split(":", 1)[1]
+                        if owner in frozen_wire_owners.get(cur_file, set()):
+                            problems.append(
+                                f"{cur_file}: frozen struct {owner} cannot add {label} post-freeze"
+                            )
+                    elif ns.startswith("variant:") and ident.isdigit():
+                        enum_name = ns.split(":", 1)[1]
+                        idx = int(ident)
+                        vmax = wire_variant_max.setdefault(cur_file, {})
+                        expected = vmax.get(enum_name, -1) + 1
+                        if idx != expected:
+                            problems.append(
+                                f"{cur_file}: non-trailing enum variant {enum_name} {idx} "
+                                f"(expected {expected})"
+                            )
+                        else:
+                            vmax[enum_name] = idx
                 seen.add(entry)
                 if norm_claims is not None and entry not in norm_claims and ("", entry[1]) not in norm_claims:
                     problems.append(f"{cur_file}: appended id {label} is not in claims")
     return problems
 
 
-def cmd_registries(root: Path, base: str, claims_file: Path | None, *, lane: str | None = None) -> int:
-    existing = [p for p in APPEND_ONLY_REGISTRIES if (root / p).exists()]
-    if not existing:
-        print("red_ledger registries: no registry files found")
-        return 0
+def check_wire_freeze(root: Path) -> list[str]:
+    """Verifies that `wire.txt`'s SHA-256 matches the pinned row for `WireRevision::CURRENT` in
+    `wire-revisions.txt` and that a forever-read fixture exists for every minor `0..=minor`."""
+    problems: list[str] = []
+    preamble_path = root / "crates/dotaoss_proto/src/preamble.rs"
+    wire_path = root / "crates/dotaoss_proto/registry/wire.txt"
+    revs_path = root / "crates/dotaoss_proto/registry/wire-revisions.txt"
+    fixtures_dir = root / "crates/dotaoss_proto/registry/fixtures"
+    if not preamble_path.is_file() or not wire_path.is_file():
+        return problems
+    m = _WIRE_REV_CURRENT_RE.search(preamble_path.read_text(encoding="utf-8"))
+    if not m:
+        return [f"{preamble_path}: could not locate WireRevision::CURRENT"]
+    epoch, minor = int(m.group(1)), int(m.group(2))
+    if not revs_path.is_file():
+        return [
+            f"missing {revs_path.relative_to(root).as_posix()} pinning wire.txt SHA-256 for "
+            f"WireRevision {epoch}.{minor}"
+        ]
+    rows: list[tuple[int, int, str]] = []
+    seen_revs: set[tuple[int, int]] = set()
+    for lineno, raw in enumerate(revs_path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        mr = _WIRE_REV_LINE_RE.match(line)
+        if not mr:
+            problems.append(f"wire-revisions.txt:{lineno}: malformed line {line!r}")
+            continue
+        r_epoch, r_minor, digest = int(mr.group(1)), int(mr.group(2)), mr.group(3)
+        if (r_epoch, r_minor) in seen_revs:
+            problems.append(f"wire-revisions.txt:{lineno}: duplicate revision {r_epoch}.{r_minor}")
+            continue
+        seen_revs.add((r_epoch, r_minor))
+        rows.append((r_epoch, r_minor, digest))
+
+    expected_revs = [(epoch, m_idx) for m_idx in range(minor + 1)]
+    actual_revs = [(r_e, r_m) for r_e, r_m, _ in rows]
+    if actual_revs != expected_revs:
+        problems.append(
+            f"wire-revisions.txt: expected contiguous revisions {epoch}.0..={epoch}.{minor}, "
+            f"found {[f'{e}.{mi}' for e, mi in actual_revs]}"
+        )
+    else:
+        live_digest = hashlib.sha256(wire_path.read_bytes()).hexdigest()
+        pinned_digest = rows[minor][2]
+        if live_digest != pinned_digest:
+            problems.append(
+                f"wire.txt SHA-256 {live_digest} disagrees with pinned {epoch}.{minor} hash "
+                f"{pinned_digest}; bump WireRevision::CURRENT.minor, append the new hash to "
+                f"wire-revisions.txt, and add rev_{epoch}_{minor + 1}.bin"
+            )
+
+    for m_idx in range(minor + 1):
+        fixture = fixtures_dir / f"rev_{epoch}_{m_idx}.bin"
+        if not fixture.is_file() or fixture.stat().st_size == 0:
+            problems.append(
+                f"missing required forever-read fixture "
+                f"{fixture.relative_to(root).as_posix()} for WireRevision {epoch}.{m_idx}"
+            )
+    return problems
+
+
+def _resolve_registries_base(root: Path, requested: str) -> str:
+    if requested != "auto":
+        return requested
+    for ref in ("origin/main", "main"):
+        mb = subprocess.run(
+            ["git", "-C", str(root), "merge-base", "HEAD", ref],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if mb.returncode == 0 and mb.stdout.strip():
+            return mb.stdout.strip()
+    return "HEAD"
+
+
+def _git_has_file(root: Path, rev: str, rel: str) -> bool:
     proc = subprocess.run(
-        ["git", "-C", str(root), "diff", "--unified=0", base, "--", *existing],
+        ["git", "-C", str(root), "cat-file", "-e", f"{rev}:{rel}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.returncode == 0
+
+
+def _diff_append_only_against(
+    root: Path,
+    rev: str,
+    files: list[str],
+    claimed_ids: set[tuple[str, str]] | None,
+) -> tuple[int, list[str]]:
+    if not files:
+        return 0, []
+    proc = subprocess.run(
+        ["git", "-C", str(root), "diff", "--unified=0", rev, "--", *files],
         capture_output=True,
         text=True,
         check=False,
     )
     if proc.returncode != 0:
-        print(f"red_ledger registries: git diff failed: {proc.stderr.strip()}", file=sys.stderr)
-        return 2
+        return 2, [f"git diff failed against {rev}: {proc.stderr.strip()}"]
 
     existing_ids_by_file: dict[str, set[tuple[str, str]]] = {}
-    for rel in existing:
+    for rel in files:
         base_show = subprocess.run(
-            ["git", "-C", str(root), "show", f"{base}:{rel}"],
+            ["git", "-C", str(root), "show", f"{rev}:{rel}"],
             capture_output=True,
             text=True,
             check=False,
@@ -2075,20 +2223,62 @@ def cmd_registries(root: Path, base: str, claims_file: Path | None, *, lane: str
                     ids.add(entry)
             existing_ids_by_file[rel] = ids
 
-    claimed_ids: set[tuple[str, str]] | None = None
-    if claims_file is not None and claims_file.exists():
-        claimed_ids = parse_id_claims(claims_file.read_text(encoding="utf-8"), lane=lane)
-
-    problems = check_append_only_diff(
+    return 0, check_append_only_diff(
         proc.stdout,
         claimed_ids=claimed_ids,
         existing_ids_by_file=existing_ids_by_file,
     )
+
+
+def cmd_registries(root: Path, base: str, claims_file: Path | None, *, lane: str | None = None) -> int:
+    existing = [p for p in APPEND_ONLY_REGISTRIES if (root / p).exists()]
+    if not existing:
+        print("red_ledger registries: no registry files found")
+        return 0
+    resolved_base = _resolve_registries_base(root, base)
+
+    claimed_ids: set[tuple[str, str]] | None = None
+    if claims_file is not None and claims_file.exists():
+        claimed_ids = parse_id_claims(claims_file.read_text(encoding="utf-8"), lane=lane)
+
+    wire_revs_rel = "crates/dotaoss_proto/registry/wire-revisions.txt"
+    wire_rel = "crates/dotaoss_proto/registry/wire.txt"
+    base_is_frozen = _git_has_file(root, resolved_base, wire_revs_rel)
+    if base_is_frozen:
+        base_files = existing
+        head_only_files: list[str] = []
+    else:
+        # Pre-freeze -> Protocol v2 transition branch: enforce append-only on ID/name registries
+        # against the pre-freeze base, and enforce wire freeze against HEAD once frozen locally.
+        base_files = [p for p in existing if p not in (wire_rel, wire_revs_rel)]
+        head_only_files = (
+            [p for p in existing if p in (wire_rel, wire_revs_rel)]
+            if _git_has_file(root, "HEAD", wire_revs_rel)
+            else []
+        )
+
+    rc, problems = _diff_append_only_against(root, resolved_base, base_files, claimed_ids)
+    if rc != 0:
+        for p in problems:
+            print(f"red_ledger registries: FAIL {p}", file=sys.stderr)
+        return rc
+    if head_only_files:
+        rc2, head_problems = _diff_append_only_against(root, "HEAD", head_only_files, claimed_ids)
+        if rc2 != 0:
+            for p in head_problems:
+                print(f"red_ledger registries: FAIL {p}", file=sys.stderr)
+            return rc2
+        problems.extend(head_problems)
+
+    problems.extend(check_wire_freeze(root))
     if problems:
         for p in problems:
             print(f"red_ledger registries: FAIL {p}", file=sys.stderr)
         return 1
-    print(f"red_ledger registries: OK ({len(existing)} append-only registries checked against {base})")
+    print(
+        f"red_ledger registries: OK ({len(existing)} append-only registries + wire freeze checked "
+        f"against {resolved_base})"
+    )
     return 0
 
 
@@ -2121,8 +2311,12 @@ def main(argv: list[str] | None = None) -> int:
     p_cl.add_argument("--release", action="store_true", help="Release claims held by lane (or lane+file).")
     p_cl.add_argument("--list", action="store_true", help="List active claims.")
 
-    p_reg = sub.add_parser("registries", help="Verify append-only diffs on protocol registries.")
-    p_reg.add_argument("--base", default="HEAD", help="Git revision to diff against (default: HEAD).")
+    p_reg = sub.add_parser("registries", help="Verify append-only diffs and wire freeze on protocol registries.")
+    p_reg.add_argument(
+        "--base",
+        default="auto",
+        help="Git revision to diff against (default: auto merge-base with origin/main or main).",
+    )
     p_reg.add_argument("--claims-file", default="", help="Optional ID claims file to validate appended IDs.")
     p_reg.add_argument("--lane", default="", help="Optional lane filter when validating --claims-file.")
 

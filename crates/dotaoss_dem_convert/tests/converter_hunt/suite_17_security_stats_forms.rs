@@ -6,7 +6,7 @@ use std::io::{Cursor, Read};
 
 use crate::support::*;
 use dotadem::Handle;
-use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{ClientSession, MatchStatic, SessionOptions};
 use dotaoss_core::projection::SideProjector;
 use dotaoss_dem_convert::{ConvertOptions, convert_reader_buffered};
 use dotaoss_proto::{
@@ -136,18 +136,18 @@ fn view_unit_truncation_prioritizes_primary_heroes_over_creeps() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ReplayWriter::close_at_cap_flushed appends ZSTD_EMPTY_LAST_BLOCK after preamble with no zstd frame header when max_drp_bytes truncates MatchStart"]
 fn small_max_drp_bytes_cap_produces_readable_replay_stream() {
     let bytes = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE).build();
+    let cap = 96;
     let opts = ConvertOptions {
-        max_drp_bytes: Some(16_384),
+        max_drp_bytes: Some(cap),
         trailer: false,
         ..ConvertOptions::default()
     };
     if let Ok((stats, drp)) = convert_reader_buffered(Cursor::new(bytes), &opts) {
         assert!(stats.truncated, "sanity: cap truncated output");
         assert!(
-            drp.len() <= 16_384,
+            drp.len() <= cap as usize,
             "sanity: output stays within max_drp_bytes"
         );
         let mut unpacked = UnpackedReplay::new(Cursor::new(drp));
@@ -202,7 +202,8 @@ fn tiny_grow_bonuses_and_attack_speed_penalty_persist_through_break() {
         "sanity: unbroken Grow lvl 3 adds +{grow_ms} move speed"
     );
     assert_eq!(
-        unbroken.attack_speed, 55,
+        unbroken.attack_speed,
+        Fixed::from_int(55),
         "sanity: unbroken Grow applies -35% attack speed (Tiny 85 base AS * 0.65 = 55)"
     );
 
@@ -425,7 +426,11 @@ fn lycan_level_25_talent_reduces_summoned_wolf_base_attack_time() {
         .iter()
         .find(|u| u.effects.iter().any(|e| e.id == EffectId::LYCAN_WOLF))
         .expect("summoned Lycan wolf");
-    assert_eq!(wolf_view.attack_speed, 100, "sanity: wolf at 100 AS");
+    assert_eq!(
+        wolf_view.attack_speed,
+        Fixed::from_int(100),
+        "sanity: wolf at 100 AS"
+    );
     assert_eq!(
         wolf_view.attack_time,
         GameSpan::from_millis(675),

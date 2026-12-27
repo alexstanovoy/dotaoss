@@ -21,7 +21,10 @@ fn blitz_knuckles_shop_cost_refund_sellback_disassemble_and_exact_as_view() {
     // Costs 1000 at main shop (not Secret Shop) and adds exact +35 attack speed.
     s.hero(sven).buy("item_blitz_knuckles");
     assert_eq!(g0 - s.player(sven).gold(), 1000);
-    assert_eq!(s.view(sven).attack_speed - as0, 35);
+    assert_eq!(
+        s.view(sven).attack_speed - as0,
+        dotaoss_proto::Fixed::from_int(35)
+    );
 
     // Component cannot be disassembled.
     let slot = s.view(sven).item_slot("item_blitz_knuckles");

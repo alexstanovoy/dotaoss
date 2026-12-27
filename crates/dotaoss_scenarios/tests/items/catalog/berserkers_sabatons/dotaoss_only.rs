@@ -35,9 +35,8 @@ fn berserkers_sabatons_rage_has_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: nothing on ItemView tells whether Berserker's Sabatons is toggled on (live GetToggleState false then true; dotaoss tells the same ItemView twice)"]
 fn berserkers_sabatons_tells_whether_it_is_switched_on() {
-    use dotaoss_proto::{EffectId as Ef, ItemView};
+    use dotaoss_proto::EffectId as Ef;
 
     let (mut s, [sven, _]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
@@ -48,9 +47,10 @@ fn berserkers_sabatons_tells_whether_it_is_switched_on() {
     .passive()
     .with_spectator()
     .build();
-    let snapshot = |s: &TestServer| ItemView {
-        sell_price: None,
-        ..*s.view(sven).item("item_berserkers_sabatons")
+    let snapshot = |s: &TestServer| {
+        let mut item = *s.view(sven).item("item_berserkers_sabatons");
+        item.set_sell_price(None);
+        item
     };
     s.advance(1.s());
     let off = snapshot(&s);

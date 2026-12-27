@@ -125,10 +125,10 @@ CHECK_FEATURES = (
     "dotaoss_bot/cli",
     "dotaoss_bot_sdk/cli",
     "dotaoss_bot_sdk/test-support",
-    "dotaoss_client/replay",
-    "dotaoss_client/tokio",
-    "dotaoss_client/websocket",
-    "dotaoss_client/test-support",
+    "dotaoss_client_sdk/replay",
+    "dotaoss_client_sdk/tokio",
+    "dotaoss_client_sdk/websocket",
+    "dotaoss_client_sdk/test-support",
     "dotaoss_lua/native",
     "dotaoss_radovid/e2e",
     "dotaoss_replay/reader",
@@ -247,6 +247,49 @@ MULTI_PUNCT = (
     "|=",
     "^=",
 )
+
+
+OWN_SUBVIEWS: tuple[tuple[str, str], ...] = (
+    ("AbilityView", "OwnAbilityView"),
+    ("ItemView", "OwnItemView"),
+    ("NeutralEquipmentView", "OwnNeutralView"),
+    ("UnitView", "OwnUnitView"),
+    ("PlayerView", "OwnPlayerView"),
+)
+
+
+def is_grouped_layout(source: str) -> bool:
+    """Returns True once all five view structs declare `pub own: Option<Own*View>`."""
+    for struct_name, own_type in OWN_SUBVIEWS:
+        m = re.search(rf"pub struct {struct_name} \{{(.*?)\n\}}\n", source, re.DOTALL)
+        if not m or not re.search(
+            rf"(?m)^    pub own: Option<{own_type}>,$", m.group(1)
+        ):
+            return False
+    return True
+
+
+def verify_grouped(source: str) -> list[str]:
+    """Verifies Protocol v2 `own` grouping: all 5 structs carry `own`, 0 legacy fields remain."""
+    problems: list[str] = []
+    blocks: dict[str, str] = {}
+    for struct_name, own_type in OWN_SUBVIEWS:
+        m = re.search(rf"pub struct {struct_name} \{{(.*?)\n\}}\n", source, re.DOTALL)
+        if not m:
+            problems.append(f"struct {struct_name} not found in {VIEW_REL}")
+            continue
+        blocks[struct_name] = m.group(1)
+        if not re.search(rf"(?m)^    pub own: Option<{own_type}>,$", m.group(1)):
+            problems.append(f"struct {struct_name} missing `pub own: Option<{own_type}>`")
+    for struct_name, field_name, _, _ in FIELDS:
+        block = blocks.get(struct_name)
+        if block is None:
+            continue
+        if re.search(rf"(?m)^    pub {field_name}: [^\n]+,$", block):
+            problems.append(
+                f"retired top-level field {struct_name}.{field_name} still present in {VIEW_REL}"
+            )
+    return problems
 
 
 def inject_probe_attributes(source: str) -> str:
@@ -1795,6 +1838,19 @@ def check_probe_positive_control(
 
 
 def cmd_check(repo: Path, extra_features: bool, cargo_prefix: list[str]) -> int:
+    view_src = (repo / VIEW_REL).read_text(encoding="utf-8")
+    if is_grouped_layout(view_src):
+        problems = verify_grouped(view_src)
+        if problems:
+            for msg in problems:
+                print(f"access-check: FAILED — {msg}", file=sys.stderr)
+            return 1
+        print(
+            f"ACCESS-CHECK-OK: all {len(FIELDS)} legacy fields removed from top-level views "
+            f"and encapsulated behind `own: Option<Own*View>` / `action` / derived helpers"
+        )
+        return 0
+
     started = time.time()
     rc, hits, errors, hits_by_pass = run_probe(repo, extra_features, cargo_prefix)
     direct, literals = classify_hits(repo, hits)

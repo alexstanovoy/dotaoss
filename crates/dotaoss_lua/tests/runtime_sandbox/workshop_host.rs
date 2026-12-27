@@ -760,7 +760,7 @@ fn all_pick_accepts_a_pick_ninety_seconds_into_hero_selection() {
         false,
     )
     .expect("All Pick lobby");
-    let mut lobby = dotaoss_client::Lobby::default();
+    let mut lobby = dotaoss_client_sdk::Lobby::default();
     lobby.observe(&server.state(90_000));
     lua.set_selection_lobby(dotaoss_core::DOTA_ID, RulePreset::Default, &lobby)
         .expect("lobby");

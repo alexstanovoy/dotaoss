@@ -117,8 +117,12 @@ fn passes_the_gate(s: &mut TestServer, owner: SeatHandle, unit: UnitHandle) -> b
     };
     let taken = s.unit(unit).at(at_the_gate()).try_order(warp).is_accepted();
     s.advance(500.ms());
-    let channel = s.unit_view(unit).channel();
-    taken && channel.is_some_and(|channel| channel.ability == Ab::TWIN_GATE_WARP)
+    let action = s.unit_view(unit).action;
+    taken
+        && action.is_some_and(|action| {
+            action.phase == dotaoss_proto::ActionPhase::Channel
+                && action.inflictor == Some(dotaoss_proto::Inflictor::Ability(Ab::TWIN_GATE_WARP))
+        })
 }
 
 #[test]
@@ -879,7 +883,7 @@ fn moon_shard_can_be_consumed_onto_allied_spirit_bear() {
         .allow_rejected();
     s.advance(200.ms());
     assert!(
-        s.unit_view(bear).attack_speed >= as_before + 50,
+        s.unit_view(bear).attack_speed >= as_before + dotaoss_proto::Fixed::from_int(50),
         "consuming Moon Shard onto allied Spirit Bear must grant Bear +60 AS (before={as_before}, after={})",
         s.unit_view(bear).attack_speed
     );

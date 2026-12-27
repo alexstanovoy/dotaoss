@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Team, UnitView};
+use crate::UnitView;
 
 /// Conditions currently affecting a unit, as a bit set of the associated
 /// constants.
@@ -17,6 +17,8 @@ pub struct StatusFlags {
 impl StatusFlags {
     /// Cannot act, move or turn.
     pub const STUNNED: u32 = 1 << 0;
+    /// No overhead health bar is shown (e.g. untouchable Reflection images).
+    pub const NO_HEALTH_BAR: u32 = 1 << 1;
     /// Movement speed is reduced.
     pub const SLOWED: u32 = 1 << 4;
     /// Losing health over time.
@@ -33,9 +35,6 @@ impl StatusFlags {
     pub const CHANNELLING: u32 = 1 << 10;
     /// Running from whoever put the fear on; cannot attack or cast.
     pub const FEARED: u32 = 1 << 11;
-    /// In the cast point of an ability or an item: a new order to the body
-    /// breaks the cast off before anything is spent.
-    pub const CASTING: u32 = 1 << 12;
     /// Cannot cast abilities because a silence control is active.
     pub const SILENCED: u32 = 1 << 13;
     /// Cannot move because a root control is active.
@@ -70,8 +69,6 @@ impl StatusFlags {
     pub const TRUESIGHT_IMMUNE: u32 = 1 << 28;
     /// This unit has no visible world model. Its own side can still hold its unit sheet.
     pub const HIDDEN_BODY: u32 = 1 << 29;
-    /// A converted lane creep still has the model of its spawning side.
-    pub const OPPOSITE_CREEP_MODEL: u32 = 1 << 30;
     /// Conditions restricted to the body's side and full views.
     pub const PRIVATE: u32 = Self::FLYING_VISION | Self::TRUESIGHT_IMMUNE;
     /// The conditions an effect can hold on its bearer for a time of its own, as
@@ -87,24 +84,39 @@ impl StatusFlags {
         | Self::TAUNTED
         | Self::LEASHED;
     /// Every bit currently assigned a wire meaning.
-    pub const KNOWN: u32 = ((1 << 31) - 1) & !0b1110;
+    pub const KNOWN: u32 = Self::STUNNED
+        | Self::NO_HEALTH_BAR
+        | Self::SLOWED
+        | Self::DOT
+        | Self::INVISIBLE
+        | Self::MAGIC_IMMUNE
+        | Self::SONG_SLEEP_ONLY
+        | Self::INVULNERABLE
+        | Self::CHANNELLING
+        | Self::FEARED
+        | Self::SILENCED
+        | Self::ROOTED
+        | Self::DISARMED
+        | Self::MUTED
+        | Self::HEXED
+        | Self::BROKEN
+        | Self::TAUNTED
+        | Self::LEASHED
+        | Self::ETHEREAL
+        | Self::DEBUFF_IMMUNE
+        | Self::PHASED
+        | Self::FLYING_MOVEMENT
+        | Self::FLYING_VISION
+        | Self::UNTARGETABLE
+        | Self::OUT_OF_GAME
+        | Self::TRUESIGHT_IMMUNE
+        | Self::HIDDEN_BODY;
 }
 
 impl UnitView {
     /// Whether the model can be drawn and picked in the scene.
     pub const fn has_world_body(&self) -> bool {
         self.statuses.bits & StatusFlags::HIDDEN_BODY == 0
-    }
-
-    /// The faction of the model, which a lane creep retains when it changes allegiance.
-    pub const fn model_team(&self) -> Team {
-        if let Some(team) = self.model_team_override {
-            team
-        } else if self.statuses.bits & StatusFlags::OPPOSITE_CREEP_MODEL != 0 {
-            self.team.enemy()
-        } else {
-            self.team
-        }
     }
 }
 
@@ -134,8 +146,10 @@ impl ActivityFlags {
     /// Visually flying (native flyer, flying courier, or flight modifier), distinct from ground
     /// unobstructed movement (`StatusFlags::FLYING_MOVEMENT`).
     pub const FLYING: u32 = 1 << 4;
+    /// Actively trying to walk or run, even when blocked against another body.
+    pub const MOVING: u32 = 1 << 5;
     /// Every bit currently assigned a wire meaning.
-    pub const KNOWN: u32 = (1 << 5) - 1;
+    pub const KNOWN: u32 = (1 << 6) - 1;
 }
 
 /// Effective public animation state of a visible unit: which activity modifier classes hold and
@@ -227,30 +241,4 @@ impl DenyEligibility {
             Self::Only(issuers) => issuers.contains(&issuer),
         }
     }
-}
-
-/// The functional role of a courier ability slot so clients can bind courier commands and icons
-/// without hard-coding ability identifiers. Variants are append-only.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CourierAbilityRole {
-    /// Return to base and put carried cargo back in the owner's stash (`courier_return_to_base`).
-    ReturnToBase,
-    /// Move to the team's secret shop (`courier_go_to_secretshop`).
-    GoToSecretShop,
-    /// Put carried cargo back in the stash (`courier_return_stash_items`).
-    ReturnStash,
-    /// Retrieve items from the owner's stash (`courier_take_stash_items`).
-    TakeStash,
-    /// Deliver carried cargo to the owner (`courier_transfer_items`).
-    Deliver,
-    /// Speed burst (`courier_burst`).
-    SpeedBurst,
-    /// Invulnerability shield (`courier_shield`).
-    Shield,
-    /// Toggle automatic delivery (`courier_autodeliver`).
-    AutoDeliver,
-    /// Retrieve from stash and deliver to owner (`courier_take_stash_and_transfer_items`).
-    RetrieveAndDeliver,
-    /// Transfer carried items to another allied hero (`courier_transfer_items_to_other_player`).
-    TransferToOther,
 }

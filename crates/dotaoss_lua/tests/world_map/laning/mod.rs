@@ -2,7 +2,7 @@ mod conditions;
 use crate::support;
 
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{Limits, LuaTeam, ModuleBank};
 use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 use dotaoss_world::local::LocalMatch;
@@ -69,14 +69,14 @@ fn pregame_laning_moves_without_attacking_for_either_side() {
             seat,
             &[IssuedOrder::cheat(Cheat::Teleport { at: OPEN_MID })],
         );
+        let horn = sessions[seat].statics().metadata().rules.pregame_ticks;
         assert!(
-            sessions[seat].current().expect("view").game_tick().index()
-                < sessions[seat]
-                    .statics()
-                    .metadata()
-                    .rules
-                    .pregame_ticks
-                    .count()
+            sessions[seat]
+                .current()
+                .expect("view")
+                .game_tick(horn)
+                .index()
+                < horn.count()
         );
         let sent = orders(
             &mut laning(side, SlotId::new(seat as u8).expect("slot"), ""),
@@ -224,8 +224,9 @@ fn startgame_leaves_the_pregame_slice_using_the_public_game_clock() {
         view.tick.index() < sessions[0].statics().metadata().rules.pregame_ticks.count(),
         "wall tick is still pregame-sized"
     );
+    let horn = sessions[0].statics().metadata().rules.pregame_ticks;
     assert!(
-        view.game_tick().index() >= sessions[0].statics().metadata().rules.pregame_ticks.count(),
+        view.game_tick(horn).index() >= horn.count(),
         "cheat advances the game clock"
     );
     let sent = orders(&mut team, &sessions[0]);

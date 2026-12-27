@@ -14,8 +14,8 @@ use crate::support::{
 };
 use dotadem::Handle;
 use dotaoss_proto::{
-    Disassembly, EffectId, EventKind, Fixed, GoldAwardKind, ItemId, ObjectiveKind, RecapAttacker,
-    SeenBy, SlotId, StatusFlags, Team, UnitKind, UnitView, Vec2, WorldView,
+    Disassembly, EffectId, EventKind, Fixed, GoldWhy, ItemId, ObjectiveKind, Payment,
+    RecapAttacker, SeenBy, SlotId, StatusFlags, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 
 fn find_hero(view: &WorldView, team: Team) -> &UnitView {
@@ -181,51 +181,39 @@ fn flagbearer_creep_kill_emits_flagbearer_bonus_awards_and_total_bounty() {
         .expect("sanity: Flagbearer creep must stand on tick 0")
         .id;
 
-    let died = decoded
+    assert!(
+        decoded
+            .events
+            .iter()
+            .flat_map(|(_, evs)| evs.iter())
+            .any(|ev| matches!(ev, EventKind::Died { unit, .. } if *unit == fb_eid)),
+        "sanity: Flagbearer creep Died event must be emitted"
+    );
+    let paid: Vec<_> = decoded
         .events
         .iter()
         .flat_map(|(_, evs)| evs.iter())
-        .find_map(|ev| match ev {
-            EventKind::Died {
-                unit,
-                bounty,
-                bounty_gross,
-                awards,
+        .filter_map(|ev| match *ev {
+            EventKind::Paid {
+                to,
+                payment: Payment::Gold { amount, gross, why },
+                from: Some(unit),
                 ..
-            } if *unit == fb_eid => Some((*bounty, *bounty_gross, awards.clone())),
+            } if unit == fb_eid => Some((to, why, amount, gross)),
             _ => None,
         })
-        .expect("sanity: Flagbearer creep Died event must be emitted");
-
-    let (bounty, bounty_gross, awards) = died;
-    assert_eq!(
-        bounty,
-        Some(84),
-        "Flagbearer killer bounty must include both creep bounty (36) and Flagbearer bonus (48) = 84, got {bounty:?}"
-    );
-    assert_eq!(
-        bounty_gross,
-        Some(84),
-        "Flagbearer bounty_gross must be 84, got {bounty_gross:?}"
-    );
-    let awards = awards.expect("Flagbearer Died event must populate EventKind::Died::awards");
+        .collect();
     assert!(
-        awards.iter().any(|a| a.recipient == SlotId::of::<0>()
-            && a.kind == GoldAwardKind::KillBounty
-            && a.amount == 36),
-        "awards must contain KillBounty(36) for Lina, got {awards:?}"
+        paid.contains(&(SlotId::of::<0>(), GoldWhy::KillBounty, 36, 36)),
+        "paid must contain KillBounty(36) for Lina, got {paid:?}"
     );
     assert!(
-        awards.iter().any(|a| a.recipient == SlotId::of::<0>()
-            && a.kind == GoldAwardKind::FlagbearerBonus
-            && a.amount == 48),
-        "awards must contain FlagbearerBonus(48) for Lina, got {awards:?}"
+        paid.contains(&(SlotId::of::<0>(), GoldWhy::FlagbearerBonus, 48, 48)),
+        "paid must contain FlagbearerBonus(48) for Lina, got {paid:?}"
     );
     assert!(
-        awards.iter().any(|a| a.recipient == SlotId::of::<1>()
-            && a.kind == GoldAwardKind::FlagbearerBonus
-            && a.amount == 48),
-        "awards must contain FlagbearerBonus(48) for nearby ally Sniper, got {awards:?}"
+        paid.contains(&(SlotId::of::<1>(), GoldWhy::FlagbearerBonus, 48, 48)),
+        "paid must contain FlagbearerBonus(48) for nearby ally Sniper, got {paid:?}"
     );
 }
 
@@ -312,26 +300,24 @@ fn allied_truesight_observer_deward_credits_ward_bounty_to_died_event() {
             .iter()
             .filter(|(t, _)| *t == tick.index())
             .flat_map(|(_, evs)| evs.iter())
-            .find_map(|ev| match ev {
-                EventKind::Died {
-                    bounty,
-                    bounty_gross,
+            .find_map(|ev| match *ev {
+                EventKind::Paid {
+                    payment: Payment::Gold { amount, gross, .. },
                     ..
-                } => Some((*bounty, *bounty_gross)),
+                } => Some((amount, gross)),
                 _ => None,
             })
-            .expect("ward Died event emitted")
     };
 
     assert_eq!(
         bounty_on(tick1),
-        (Some(168), Some(168)),
-        "sanity: self-deward WardKill gold must attach 168 to Died::bounty"
+        Some((168, 168)),
+        "sanity: self-deward WardKill gold must emit 168 on EventKind::Paid"
     );
     assert_eq!(
         bounty_on(tick2),
-        (Some(168), Some(168)),
-        "allied True-Sight Observer Ward deward must attach Sniper's 168 WardKill gold to Died::bounty"
+        Some((168, 168)),
+        "allied True-Sight Observer Ward deward must emit Sniper's 168 WardKill gold on EventKind::Paid"
     );
 }
 

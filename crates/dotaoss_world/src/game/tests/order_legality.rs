@@ -166,7 +166,7 @@ fn order_legality_reports_rounded_mana_as_unknown() {
 #[test]
 fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
     use dotaoss_bot_sdk::pseudo_queue::PseudoQueue;
-    use dotaoss_client::{ControlledUnit, IssuedOrder};
+    use dotaoss_client_sdk::{ControlledUnit, IssuedOrder};
     let (mut local, _) = base(HeroId::SHADOW_FIEND);
     let mut ledger = PseudoQueue::default();
     for index in 0..=dotaoss_core::rules::MAX_QUEUED_ORDERS {
@@ -496,7 +496,7 @@ fn order_legality_does_not_equate_a_shown_target_with_cached_hostility_sight() {
 fn a_use_waiting_behind_an_identical_items_cast_point_is_not_reserved_off_cooldown() {
     use dotaoss_bot_sdk::Reservations;
     use dotaoss_bot_sdk::pseudo_queue::PseudoQueue;
-    use dotaoss_client::{ControlledUnit, IssuedOrder};
+    use dotaoss_client_sdk::{ControlledUnit, IssuedOrder};
     let (mut local, hero) = base(HeroId::SHADOW_FIEND);
     let tick = local.tick();
     let bag = local.world_mut().inventory.get_mut(hero).expect("bag");
@@ -530,7 +530,11 @@ fn a_use_waiting_behind_an_identical_items_cast_point_is_not_reserved_off_cooldo
     let view = snapshot(&mut local);
     let body = hero_view(&view);
     ledger.observe(Some(&body), None);
-    assert!(body.cast().is_some(), "the throw stands in its cast point");
+    assert!(
+        body.action
+            .is_some_and(|a| a.phase == dotaoss_proto::ActionPhase::CastPoint),
+        "the throw stands in its cast point"
+    );
     let other = body.items[0].as_ref().expect("the other grenade");
     assert_eq!(
         other.cooldown_left(),

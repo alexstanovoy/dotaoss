@@ -1,6 +1,6 @@
 //! Buyback queries and the buyback action, from what the bot's own side is told.
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{BuybackView, EntityId, SeatOrder};
 
 use super::{
@@ -29,6 +29,7 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 /// other side's buyback is never received.
 struct Told {
     buyback: BuybackView,
+    cost: i32,
     gold: i32,
     tick: u32,
     may: bool,
@@ -44,9 +45,12 @@ fn told(state: &State, vm: &mut Vm, unit: EntityId) -> Result<Option<Told>, LuaE
     else {
         return Ok(None);
     };
-    let (Some(buyback), Some(held)) = (player.buyback, player.gold) else {
+    let (Some(buyback), Some(held), Some(net_worth)) =
+        (player.buyback, player.gold, player.net_worth)
+    else {
         return Ok(None);
     };
+    let cost = dotaoss_core::buyback_cost(net_worth);
     let gold = state
         .purchases
         .as_ref()
@@ -56,7 +60,7 @@ fn told(state: &State, vm: &mut Vm, unit: EntityId) -> Result<Option<Told>, LuaE
     let may = dotaoss_core::buyback_refusal(
         player.respawn_left > 0,
         gold,
-        buyback.cost,
+        cost,
         snapshot.tick,
         buyback.ready_at.index(),
         reincarnating,
@@ -64,6 +68,7 @@ fn told(state: &State, vm: &mut Vm, unit: EntityId) -> Result<Option<Told>, LuaE
     .is_ok();
     Ok(Some(Told {
         buyback,
+        cost,
         gold,
         tick: snapshot.tick,
         may,
@@ -84,7 +89,7 @@ fn cost(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     let unit = context.receiver(vm, args)?;
     let told = told(&context.state.borrow(), vm, unit)?;
     vm.results(&[Value::Number(
-        told.map_or(-1.0, |told| f64::from(told.buyback.cost)),
+        told.map_or(-1.0, |told| f64::from(told.cost)),
     )])
 }
 
@@ -94,7 +99,7 @@ fn has(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError>
     let unit = context.receiver(vm, args)?;
     let told = told(&context.state.borrow(), vm, unit)?;
     vm.results(&[Value::Boolean(told.is_some_and(|told| {
-        told.buyback.ready_at.index() <= told.tick && told.gold >= told.buyback.cost
+        told.buyback.ready_at.index() <= told.tick && told.gold >= told.cost
     }))])
 }
 

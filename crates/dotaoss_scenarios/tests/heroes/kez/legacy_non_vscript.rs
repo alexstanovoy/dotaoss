@@ -134,7 +134,12 @@ fn kez_legacy_trees_deny_tower_cleave_rubick_vision_and_ability_draft() {
         .cast_on(Ab::GRAPPLING_CLAW, tree_at)
         .until_cast();
     s.advance(1.5.s());
-    assert!(!s.view_of(kez).planted_trees.contains(&tree_at));
+    assert!(
+        !s.view_of(kez)
+            .planted_trees
+            .iter()
+            .any(|t| t.pos == tree_at)
+    );
 
     let (tree_idx, map_tree) = s
         .map_trees()

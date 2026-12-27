@@ -31,7 +31,7 @@ fn nearby(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErr
         return vm.results(&[Value::Table(table)]);
     };
     let radius = Fixed::from_int(radius);
-    let search = dotaoss_client::TreeQuery::search_work(originals.len());
+    let search = dotaoss_client_sdk::TreeQuery::search_work(originals.len());
     vm.charge_fuel(search)?;
     let query = snapshot.statics.tree_query(position, radius);
     vm.charge_fuel(
@@ -42,7 +42,7 @@ fn nearby(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErr
     let planted = snapshot
         .planted_trees
         .iter()
-        .copied()
+        .map(|tree| tree.pos)
         .filter(|&tree| position.within(tree, radius))
         .collect::<Vec<_>>();
     for tree in planted {
@@ -95,7 +95,7 @@ pub(crate) fn prune(state: &mut crate::state::State, snapshot: &crate::state::Sn
     {
         return;
     }
-    let mut standing = snapshot.planted_trees.clone();
+    let mut standing: Vec<_> = snapshot.planted_trees.iter().map(|tree| tree.pos).collect();
     standing.sort_unstable();
     state
         .planted_tree_ids

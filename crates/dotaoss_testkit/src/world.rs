@@ -78,12 +78,12 @@ impl TestServer {
 
     #[must_use]
     pub fn map_trees(&self) -> &[Vec2] {
-        &self.info.trees
+        self.geometry.trees()
     }
 
     #[must_use]
     pub fn map_fountains(&self) -> [Vec2; 2] {
-        self.info.fountains
+        self.geometry.fountains()
     }
 
     #[track_caller]
@@ -114,7 +114,7 @@ impl TestServer {
     pub fn is_night(&self) -> bool {
         self.note_raw_read(|| "is_night".into());
         let view = self.raw_view(0);
-        if let Some(ov) = view.time_of_day_override {
+        if let Some(ov) = view.clock.light {
             return ov == TimeOfDayOverride::Night;
         }
         dotaoss_core::time_of_day(view.day_tick().index(), self.schedule).night
@@ -126,7 +126,7 @@ impl TestServer {
         self.view_of(viewer)
             .ground_zones
             .iter()
-            .filter(|z| z.ability == ability)
+            .filter(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(ability))
             .count()
     }
 

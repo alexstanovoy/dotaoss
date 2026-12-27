@@ -73,11 +73,14 @@ impl EarlyWaves {
         let id = start.pace.filter(|_| left > 0)?;
         Some(EffectView {
             id,
-            ticks_left: Some(Ticks::new(left)),
+            key: 0,
+            time: Some(dotaoss_proto::CooldownView {
+                left: Ticks::new(left),
+                total: Ticks::new(rules::EARLY_CREEP_SPEED_TICKS),
+            }),
             stacks: None,
             caster: Some(wearer),
             inflictor: None,
-            ticks_total: Some(Ticks::new(rules::EARLY_CREEP_SPEED_TICKS)),
             effective_controls: 0,
         })
     }
@@ -114,7 +117,7 @@ mod tests {
         waves.observe(CREEP, (team, at), due + seen_late, (map, schedule()));
         let pace = waves.pace(CREEP, due + after, EntityId::new(5, 1))?;
         assert_eq!(
-            pace.ticks_left,
+            pace.time.map(|time| time.left),
             Some(Ticks::new(rules::EARLY_CREEP_SPEED_TICKS - after))
         );
         Some(pace.id)

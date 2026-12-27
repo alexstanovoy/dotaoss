@@ -144,7 +144,7 @@ fn native_auxiliary_and_courier_callbacks_charge_their_exact_work() {
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 #[test]
 fn native_laning_cancellation_rewinds_with_a_discarded_outbox() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{Cheat, Order, ServerMsg};
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);

@@ -23,7 +23,7 @@ fn blood_grenade_shop_cost_50_stock_2_of_3_restock_150s_stack_max_2_and_sellback
         .view_of(hero)
         .stock_of(Team::Radiant, item("item_blood_grenade"))
         .unwrap();
-    assert_eq!((st0.left, st0.max), (2, 3));
+    assert_eq!((st0.left, dotaoss_core::stock_max(st0.item)), (2, Some(3)));
 
     // Buy both stocked grenades (50 gold each = 100 total) -> 1 stack of 2 charges!
     let g0 = s.player(hero).gold();

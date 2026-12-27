@@ -85,8 +85,8 @@ W5	gate	dotaoss_wire	proofs::groups_shape	39028	191	490	139
 W8	gate	dotaoss_wire	proofs::standing_fail_closed	1691	20	47	19
 W9	gate	dotaoss_wire	proofs::inbound_counters	263223	608	5109	1755
 W2	ext	dotaoss_wire	proofs::frame_decoder_chunks	75280	533	3030	758
-W3a	ext	dotaoss_wire	proofs::unpacker_bomb_bound	878173	1886	31215	6293
-W3b	ext	dotaoss_wire	proofs::unpacker_plain_and_nested	797664	1903	20793	4464
+W3a	ext	dotaoss_wire	proofs::unpacker_bomb_bound	1151081	1886	45682	9732
+W3b	ext	dotaoss_wire	proofs::unpacker_plain_and_nested	950443	1903	29184	6361
 W6	ext	dotaoss_wire	proofs::places_balance	1007876	649	31571	3449
 W7a	ext	dotaoss_wire	proofs::handshake_table	1041914	1119	36560	4083
 W7b	ext	dotaoss_wire	proofs::handshake_eviction_order	324855	1004	13089	1254
@@ -100,8 +100,8 @@ W11c	ext	dotaoss_wire	server::transport_proofs::conn_receive_frame_total	494006	
 W12	ext	dotaoss_wire	proofs::deflate_part_bounds	216513	1638	5552	3051
 W13a	ext	dotaoss_wire	proofs::inbox_push_bounds	368578	1037	15051	7649
 W13b	ext	dotaoss_wire	proofs::inbox_shed_bounds	235907	1020	10484	5845
-C1	gate	dotaoss_core	proofs::cheats_off_rejects_all	334666	481	862	706
-C2	gate	dotaoss_core	proofs::cheat_bounds	350373	694	1434	853
+C1	gate	dotaoss_core	proofs::cheats_off_rejects_all	375435	648	883	781
+C2	gate	dotaoss_core	proofs::cheat_bounds	396887	875	1754	963
 C3	gate	dotaoss_core	proofs::swap_refusal_safe	13368	219	545	59
 C4	gate	dotaoss_core	proofs::slot_partition	778	8	14	17
 C5a	gate	dotaoss_core	proofs::geometry_map_clamp	426762	2671	2087	1245

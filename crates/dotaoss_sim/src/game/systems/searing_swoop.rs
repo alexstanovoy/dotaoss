@@ -155,6 +155,7 @@ impl World {
         while swoop.fires.len() < MAX_SWOOP_FIRES
             && swoop.flown.raw >= gap * swoop.fires.len() as i32
         {
+            let zone_id = self.alloc_zone_id();
             swoop.fires.push(SwoopFire {
                 at: clamp_to_map(point_ahead(
                     next,
@@ -162,6 +163,7 @@ impl World {
                     dotaoss_core::rules::units(ahead),
                 )),
                 until: self.tick + burns,
+                zone_id,
             });
         }
         if swoop.flown_ticks >= swoop.flight {

@@ -10,7 +10,7 @@ fn stop_takes_sun_rays_slot_while_it_burns() {
         TestServer::arena([Seat::rad(HeroId::PHOENIX).level(12).learn(Ab::SUN_RAY, 4)]).build();
     let bar = |s: &TestServer| -> Vec<Ab> {
         let hero = s.view(phoenix);
-        let shown = hero.abilities.iter().filter(|a| a.visible());
+        let shown = hero.visible_abilities();
         shown.map(|a| a.id).collect()
     };
     let around = |third| {

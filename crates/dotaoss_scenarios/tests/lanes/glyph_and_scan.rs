@@ -1,6 +1,6 @@
 //! Glyph of Fortification and Scan E2E tests (verified against Dota 2 7.42a).
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::admission::{UnknownReason, Verdict, scan_legality};
 use dotaoss_core::{DOTA_ID, fountain_landing_aim, map_of, rules};
 use dotaoss_proto::{
@@ -667,7 +667,7 @@ fn scan_detects_spirit_bear_and_spirit_bear_breaks_smoke() {
 
 #[test]
 fn a_second_glyph_in_one_tick_is_refused_against_the_first_glyphs_cooldown() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::HeroId;
     use dotaoss_proto::MapId;
     use dotaoss_proto::RejectReason;

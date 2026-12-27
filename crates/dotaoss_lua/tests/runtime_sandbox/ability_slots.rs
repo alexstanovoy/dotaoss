@@ -591,7 +591,7 @@ fn a_placeholder_key_resolves_by_name_to_an_ability_no_point_learns() {
 #[test]
 fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps() {
     use crate::support;
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{AbilitySlot, Cheat, HeroId, ItemSlot, Order, SlotId, Target, Team};
 
     // 1. Shard acquire / drop: Sniper's Concussive Grenade flips hidden -> visible -> hidden.

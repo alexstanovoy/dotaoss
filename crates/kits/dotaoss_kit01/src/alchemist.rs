@@ -616,7 +616,21 @@ impl World {
             .map_or_else(|| self.least_greed(killer), |(stacks, _)| i32::from(stacks));
         let bonus = gold + synth_count as i32 * per_scepter;
         if bonus > 0 {
-            self.seats[seat_idx].earn_gold(bonus, GoldPool::Unreliable);
+            let before_gross = self.seats[seat_idx].gold_gross();
+            let amount = self.seats[seat_idx].earn_gold(bonus, GoldPool::Unreliable);
+            let gross = i32::try_from(
+                self.seats[seat_idx]
+                    .gold_gross()
+                    .saturating_sub(before_gross),
+            )
+            .unwrap_or(i32::MAX);
+            self.emit_gold_paid(
+                seat_idx,
+                amount,
+                gross,
+                dotaoss_proto::GoldWhy::Ability(Ab::GOBLINS_GREED),
+                Some(fallen),
+            );
         }
         self.wear_greed(killer, (gold + step_gold).min(cap_gold), Some(dur));
     }
@@ -720,7 +734,21 @@ impl World {
         for (seat_idx, bearer) in bearers {
             let mult = self.lv_int(bearer, &ALCHEMIST_GOBLINS_GREED_V.bounty_multiplier, 0);
             if mult > 1 {
-                self.seats[seat_idx].earn_gold(gold * (mult - 1), GoldPool::Reliable);
+                let before_gross = self.seats[seat_idx].gold_gross();
+                let amount = self.seats[seat_idx].earn_gold(gold * (mult - 1), GoldPool::Reliable);
+                let gross = i32::try_from(
+                    self.seats[seat_idx]
+                        .gold_gross()
+                        .saturating_sub(before_gross),
+                )
+                .unwrap_or(i32::MAX);
+                self.emit_gold_paid(
+                    seat_idx,
+                    amount,
+                    gross,
+                    dotaoss_proto::GoldWhy::Ability(Ab::GOBLINS_GREED),
+                    None,
+                );
             }
         }
     }

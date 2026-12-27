@@ -11,7 +11,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, ability};
 fn starforge_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_starforge")]).build();
-    let reach = |s: &TestServer| s.view(lion).item("item_starforge").range();
+    let reach = |s: &TestServer| s.view(lion).item("item_starforge").range().unwrap();
     assert_eq!(reach(&s), 600);
     s.hero(lion).item("item_aether_lens");
     s.advance(100.ms());

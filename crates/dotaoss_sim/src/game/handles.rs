@@ -4,6 +4,7 @@
 //! [`dotaoss_core::projection::SideHandles`], seeded from [`MatchConfig::projection_key`], so
 //! live team feeds and projected replay feeds use the exact same handle bijection.
 
+use dotaoss_core::disclosure::{EffectKeyMap, ZoneKeyMap};
 use dotaoss_core::projection::{DisguiseGroup, ProjectionKey, SWEEP_TICKS, Side, SideHandles};
 use dotaoss_proto::{Cheat, EntityId, EventKind, Order, SlotOrder, Team, WorldView};
 
@@ -53,6 +54,8 @@ impl HeardCheat {
 pub struct Handles {
     key: ProjectionKey,
     sides: [SideHandles; 2],
+    effect_keys: [EffectKeyMap; 2],
+    zone_keys: [ZoneKeyMap; 2],
     /// Every hero with illusions of it standing, as of the tick last told.
     disguised: Vec<DisguiseGroup>,
     /// The tick `disguised` was learned on.
@@ -76,6 +79,8 @@ impl Handles {
                 SideHandles::new(Team::Radiant, key, founding),
                 SideHandles::new(Team::Dire, key, founding),
             ],
+            effect_keys: [EffectKeyMap::default(), EffectKeyMap::default()],
+            zone_keys: [ZoneKeyMap::default(), ZoneKeyMap::default()],
             disguised: Vec::new(),
             disguised_at: None,
         }
@@ -131,6 +136,8 @@ impl Handles {
         let Some(side_idx) = Side::from_team(viewer).map(Side::index) else {
             return;
         };
+        self.effect_keys[side_idx].remap_units(&mut view.units);
+        self.zone_keys[side_idx].remap_zones(&mut view.ground_zones);
         let side = &mut self.sides[side_idx];
         let view_tick = view.tick.index();
         if beats(view_tick, period_of(SWEEP_TICKS)) {

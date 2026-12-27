@@ -45,7 +45,7 @@ fn creep_aoe_search_excludes_allied_buildings_during_a_solo_mid_tick_loop() {
 fn a_session_with_a_visible_moving_opponent() -> dotaoss_bot_sdk::BotSession {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for _ in 0..2000 {
-        let order = dotaoss_client::IssuedOrder::hero(Order::Move {
+        let order = dotaoss_client_sdk::IssuedOrder::hero(Order::Move {
             target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9216, 9216)),
         });
         let radiant = crate::support::issue(&mut sessions[0], order.clone());
@@ -301,7 +301,7 @@ fn an_aoe_query_exhausts_a_small_budget_after_preserving_the_accepted_prefix() {
     );
     assert_eq!(
         turn.bots[0].orders,
-        vec![dotaoss_client::IssuedOrder::hero(Order::Swap {
+        vec![dotaoss_client_sdk::IssuedOrder::hero(Order::Swap {
             from: dotaoss_proto::ItemSlot::of::<0>(),
             to: dotaoss_proto::ItemSlot::of::<0>()
         })],

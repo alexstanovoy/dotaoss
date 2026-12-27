@@ -55,7 +55,6 @@ fn sample_unit(id: u32, team: Team, owner: Option<SlotId>, kind: UnitKind, pos: 
     UnitView {
         activity: Default::default(),
         objective_ready: None,
-        deny: None,
         barriers: Vec::new(),
         id: EntityId::new(id, 1),
         kind,
@@ -74,33 +73,24 @@ fn sample_unit(id: u32, team: Team, owner: Option<SlotId>, kind: UnitKind, pos: 
         mana_regen: Fixed::ZERO,
         town_portal: None,
         neutral_creep: None,
-        cast: None,
-        queue: Vec::new(),
         status_resist: Fixed::ZERO,
         evasion: Fixed::ZERO,
         hit_health: None,
         vision_grant: None,
-        cast_rates: None,
         gathering: None,
         lit_for: None,
         forced: None,
-        channel: None,
         creep_tier: None,
-        action_phase: None,
+        action: None,
         seen_by: None,
         attack_range: Fixed::from_int(500),
         attack_time: GameSpan::from_millis(1700),
         attack_point: GameSpan::from_millis(500),
-        attack_speed: 100,
-        attack_speed_fraction: 0,
-        ability_layout_epoch: 0,
-        active_item: None,
+        attack_speed: Fixed::from_int(100),
         armor: Fixed::from_int(2),
         magic_resist: Fixed::try_from_ratio(25, 100).expect("nonzero denominator"),
         collision: Fixed::from_int(27),
         bound: Fixed::from_int(24),
-        vision_radius: Some(Fixed::from_int(1800)),
-        true_sight_radius: Some(Fixed::ZERO),
         statuses: StatusFlags::default(),
         attributes: Attributes::ZERO,
         primary: None,
@@ -110,14 +100,18 @@ fn sample_unit(id: u32, team: Team, owner: Option<SlotId>, kind: UnitKind, pos: 
         abilities: Vec::new(),
         items: vec![None; 9],
         effects: Vec::new(),
-        controllable_by: None,
         is_illusion: false,
-        model_team_override: None,
         neutral: None,
-        control_host: None,
+        host: None,
+        look: 0,
+        upgrades: dotaoss_proto::UnitUpgrades::default(),
         template: None,
         summoned_by: None,
-        hidden_abilities: Vec::new(),
+        own: Some(dotaoss_proto::OwnUnitView {
+            vision_radius: Fixed::from_int(1800),
+            true_sight_radius: Fixed::ZERO,
+            ..Default::default()
+        }),
     }
 }
 
@@ -128,28 +122,20 @@ fn sample_player(slot: SlotId, team: Team, unit: Option<EntityId>) -> PlayerView
         hero: HeroId::LINA,
         unit,
         level: 6,
-        xp: 0,
-        gold: Some(10_000),
-        stash: Some(vec![None; 6]),
-        kit: None,
         kills: 0,
         deaths: 0,
         assists: 0,
         respawn_left: Ticks::ZERO,
-        creep_score: None,
         seen_at: Some(Tick::new(1)),
-        backpack: None,
         bought_back_at: None,
-        buyback: None,
-        upgrades: Some(HeroUpgrades::default()),
-        scepter_active: Some(false),
-        current_net_worth: None,
-        courier_bag: None,
-        courier_respawn_left: None,
-        reliable_gold: None,
         abandoned: false,
-        death_time: None,
-        neutral_offer: None,
+        connected: true,
+        own: Some(dotaoss_proto::OwnPlayerView {
+            gold: 10_000,
+            stash: Some(vec![None; 6]),
+            upgrades: HeroUpgrades::default(),
+            ..Default::default()
+        }),
     }
 }
 
@@ -165,39 +151,38 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         map.fountains[0],
     );
     hero.abilities.push(AbilityView {
-        enabled: None,
-        visible: true,
         id: AbilityId::LAGUNA_BLADE,
         level: Some(1),
         max_level: 3,
-        cooldown_left: Ticks::ZERO,
-        mana_cost: Some(280),
-        range: Some(600),
         aim: Aim::Unit,
         passive: false,
         on: false,
-        learnable: Some(true),
-        charges: 0,
-        charge_restore_left: Ticks::ZERO,
+        own: Some(dotaoss_proto::OwnAbilityView {
+            cooldown: None,
+            mana_cost: 280,
+            range: Some(600),
+            learnable: true,
+            enabled: true,
+            charges: 0,
+            charge_restore: None,
+        }),
     });
     hero.items[0] = Some(ItemView {
         id: ItemId::BLINK_DAGGER,
+        level: 1,
         charges: None,
-        cooldown_left: Ticks::ZERO,
-        mute_left: Ticks::ZERO,
         mode: None,
-        mana_cost: 0,
-        range: 1200,
         aim: Some(Aim::Point),
         owner: SlotId::of::<0>(),
-        selling: Some(false),
         dispenser: None,
-        locked: Some(false),
-        disassembly: None,
         rune: None,
         expires_in: None,
-        level: 1,
-        sell_price: None,
+        on: None,
+        own: Some(dotaoss_proto::OwnItemView {
+            mana_cost: 0,
+            range: Some(1200),
+            ..Default::default()
+        }),
     });
     let courier = sample_unit(
         2,
@@ -226,7 +211,8 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     let shared_ally_id = shared_ally.id;
     let enemy_id = enemy.id;
     let mut player0 = sample_player(SlotId::of::<0>(), Team::Radiant, Some(hero_id));
-    player0.set_neutral_offer(Some(NeutralOfferView {
+    player0.own_mut().neutral_offers = vec![NeutralOfferView {
+        tier: 1,
         madstone: 10,
         madstone_cap: Some(15),
         crafted_tier: 0,
@@ -238,7 +224,9 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
             item: ItemId::GRISGRIS,
             level: 1,
         }],
-    }));
+        selected_artifact: None,
+        selected_enchantment: None,
+    }];
     let player1 = sample_player(SlotId::of::<1>(), Team::Radiant, Some(shared_ally_id));
     let mut dead_player = sample_player(SlotId::of::<2>(), Team::Dire, Some(enemy_id));
     dead_player.respawn_left = Ticks::new(120);
@@ -266,12 +254,15 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
             team: Team::Radiant,
             item,
             left: 2,
-            max: 4,
             restock_left: Ticks::ZERO,
         })
         .collect();
     let view = WorldView {
         tick: Tick::new(15_000),
+        clock: dotaoss_proto::MatchClock {
+            game: 15_000,
+            ..Default::default()
+        },
         viewer: Some(Team::Radiant),
         units: vec![hero, courier, shared_ally, enemy],
         players: vec![player0, player1, dead_player],
@@ -302,11 +293,8 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     let match_info = MatchInfo {
         match_id: 1,
         map: MapId(0),
+        map_edition: dotaoss_proto::MapEdition::From7023,
         tick_rate: 30,
-        trees: Vec::new(),
-        terrain_cells: 128,
-        terrain_rle: vec![(16_384, 0x80)],
-        opaque_cells: Vec::new(),
         mode: TickMode::Lockstep,
         picks: vec![
             Pick {
@@ -325,9 +313,6 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
                 hero: HeroId::LINA,
             },
         ],
-        shop: Vec::new(),
-        fountains: map.fountains,
-        secret_shops: Vec::new(),
         neutral_items: true,
         cheats: false,
         catalogue: Catalogue::FULL.items(),

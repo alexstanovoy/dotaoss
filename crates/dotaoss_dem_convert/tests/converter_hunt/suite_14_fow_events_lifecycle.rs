@@ -156,18 +156,12 @@ fn summon_creep_kill_bounty_attributes_gold_to_died_event() {
     });
 
     let decoded = convert_and_validate(demo.build());
-    let (killer, bounty, bounty_gross) = decoded
+    let killer = decoded
         .events
         .iter()
         .flat_map(|(_, evs)| evs)
         .find_map(|e| match *e {
-            EventKind::Died {
-                unit,
-                killer,
-                bounty,
-                bounty_gross,
-                ..
-            } if unit.index() == 36 => Some((killer, bounty, bounty_gross)),
+            EventKind::Died { unit, killer, .. } if unit.index() == 36 => Some(killer),
             _ => None,
         })
         .expect("creep Died event must be emitted");
@@ -176,10 +170,22 @@ fn summon_creep_kill_bounty_attributes_gold_to_died_event() {
         Some(35),
         "Spirit Bear must be attributed as the creep's physical killer"
     );
+    let paid = decoded
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs)
+        .find_map(|e| match *e {
+            EventKind::Paid {
+                payment: dotaoss_proto::Payment::Gold { amount, gross, .. },
+                from: Some(unit),
+                ..
+            } if unit.index() == 36 => Some((amount, gross)),
+            _ => None,
+        });
     assert_eq!(
-        (bounty, bounty_gross),
-        (Some(42), Some(42)),
-        "summon creep last-hit must populate Died::bounty and bounty_gross from owner's GOLD row"
+        paid,
+        Some((42, 42)),
+        "summon creep last-hit must emit EventKind::Paid from owner's GOLD row"
     );
 }
 
@@ -325,30 +331,33 @@ fn illusion_death_in_combat_log_batch_does_not_steal_hero_kill_gold() {
     });
 
     let decoded = convert_and_validate(demo.build());
-    let mut real_awards = None;
-    let mut ill_awards = None;
+    let mut real_total = 0i32;
+    let mut ill_paid = Vec::new();
     let mut saw_real = false;
     let mut saw_ill = false;
     for ev in decoded.events.iter().flat_map(|(_, evs)| evs) {
-        if let EventKind::Died { unit, awards, .. } = ev {
-            if unit.index() == 11 {
-                saw_real = true;
-                real_awards = awards.clone();
-            } else if unit.index() == 35 {
-                saw_ill = true;
-                ill_awards = awards.clone();
-            }
+        match ev {
+            EventKind::Died { unit, .. } if unit.index() == 11 => saw_real = true,
+            EventKind::Died { unit, .. } if unit.index() == 35 => saw_ill = true,
+            EventKind::Paid {
+                payment: dotaoss_proto::Payment::Gold { amount, .. },
+                from: Some(unit),
+                ..
+            } if unit.index() == 11 => real_total += *amount,
+            EventKind::Paid {
+                payment: dotaoss_proto::Payment::Gold { amount, .. },
+                from: Some(unit),
+                ..
+            } if unit.index() == 35 => ill_paid.push(*amount),
+            _ => {}
         }
     }
     assert!(saw_real, "real Dire hero Died event must be emitted");
     assert!(saw_ill, "Dire hero illusion Died event must be emitted");
     assert!(
-        ill_awards.is_none(),
-        "illusion Died event must never receive hero-kill GoldAward entries: {ill_awards:?}"
+        ill_paid.is_empty(),
+        "illusion death must never receive hero-kill Paid entries: {ill_paid:?}"
     );
-    let real_total: i32 = real_awards
-        .as_deref()
-        .map_or(0, |list| list.iter().map(|a| a.amount).sum());
     assert_eq!(
         real_total, 200,
         "real hero death must retain the full 200 kill gold without splitting onto the illusion"

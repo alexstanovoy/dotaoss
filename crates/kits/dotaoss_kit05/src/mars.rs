@@ -339,6 +339,7 @@ impl World {
         {
             self.mars.arenas.remove(pos);
         }
+        let zone_id = self.alloc_zone_id();
         push_bounded(
             &mut self.mars.arenas,
             MAX_ARENAS,
@@ -359,6 +360,7 @@ impl World {
                 kill_buff_heal_pct,
                 trapped: Vec::new(),
                 spear_cooldowns: Vec::new(),
+                zone_id,
             },
         );
         WENT_OFF

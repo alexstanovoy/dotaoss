@@ -36,7 +36,7 @@ fn afterburner_row_counts_its_stacks_and_does_not_run_out() {
     s.wait_effect(gyro, Ef::AFTERBURNER);
     let row = s.view(gyro).effect(Ef::AFTERBURNER).expect("on");
     assert!(row.stacks.is_some(), "live counts its stacks");
-    assert_eq!(row.ticks_left, None);
+    assert_eq!(row.time, None);
 }
 
 #[test]

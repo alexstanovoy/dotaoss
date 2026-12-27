@@ -179,23 +179,24 @@ mod tests {
                 id: AbilityId::POOF,
                 level: Some(1),
                 max_level: 4,
-                cooldown_left: Ticks::new(left),
-                mana_cost: None,
-                range: None,
                 aim: Aim::Own,
                 passive: false,
                 on: false,
-                learnable: None,
-                charges: 0,
-                charge_restore_left: Ticks::ZERO,
-                visible: true,
-                enabled: None,
+                own: Some(dotaoss_proto::OwnAbilityView {
+                    cooldown: Some(dotaoss_proto::CooldownView {
+                        left: Ticks::new(left),
+                        total: Ticks::new(left),
+                    }),
+                    enabled: true,
+                    ..Default::default()
+                }),
             });
         }
         let cast = |caster| EventKind::AbilityCast {
             caster,
             ability: AbilityId::POOF,
             point: None,
+            aim_end: None,
             target: None,
             facing: None,
             level: None,
@@ -213,10 +214,9 @@ mod tests {
             unit.kind = kind;
             unit.hero = None;
             unit.template = None;
-            unit.abilities.push(AbilityView {
-                cooldown_left: Ticks::new(90),
-                ..crate::kit::tests::stub_ability(AbilityId::POOF)
-            });
+            let mut ab = crate::kit::tests::stub_ability(AbilityId::POOF);
+            ab.set_cooldown_left(Ticks::new(90));
+            unit.abilities.push(ab);
             unit
         };
         let mut caster = cooling(10, UnitKind::CreepNeutral);
@@ -230,6 +230,7 @@ mod tests {
             caster: named,
             ability: AbilityId::POOF,
             point: None,
+            aim_end: None,
             target: None,
             facing: None,
             level: None,

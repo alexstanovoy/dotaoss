@@ -2,7 +2,7 @@
 
 use dotaoss_bot_sdk::play::seats::{BotCredential, SEATS_ENV_VAR, select_bot_credentials};
 use dotaoss_bot_sdk::play::{init_tracing, write_stdout_line};
-use dotaoss_client::{Net, Seated, join_seat};
+use dotaoss_client_sdk::{Net, Seated, join_seat};
 use dotaoss_lua::{
     BotSeat, SCRIPT_LIMITS,
     native::{
@@ -121,7 +121,7 @@ fn run_recorded(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let path = options.replay.as_ref().expect("recorded input");
     let modules = load_modules(&options.scripts, options.runtime.as_deref(), SCRIPT_LIMITS)?;
-    let player = dotaoss_client::ReplayPlayer::load(path)?;
+    let player = dotaoss_client_sdk::ReplayPlayer::load(path)?;
     let slot = dotaoss_proto::SlotId::new(options.seat)
         .ok_or_else(|| format!("seat {} out of range (0..10)", options.seat))?;
     let result = if options.replay_team {

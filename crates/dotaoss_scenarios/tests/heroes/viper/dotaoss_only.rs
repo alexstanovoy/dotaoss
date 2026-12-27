@@ -79,10 +79,7 @@ fn viper_predator_stands_before_viper_strike_on_the_bar() {
             .build();
     let shown: Vec<&'static str> = s
         .view(viper)
-        .as_view()
-        .abilities
-        .iter()
-        .filter(|button| button.visible())
+        .visible_abilities()
         .filter_map(|button| button.id.key())
         .collect();
     assert_eq!(

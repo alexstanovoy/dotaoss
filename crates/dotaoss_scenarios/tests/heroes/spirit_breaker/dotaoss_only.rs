@@ -105,7 +105,11 @@ fn empowering_haste_duration_does_not_grow_during_charge_of_darkness() {
         .until_effect(breaker, Ef::BULL_RUSH);
     // Control: before Charge, BULL_RUSH has a 2.0 s (60-tick) total duration.
     assert_eq!(
-        s.view(breaker).effect(Ef::BULL_RUSH).unwrap().ticks_total,
+        s.view(breaker)
+            .effect(Ef::BULL_RUSH)
+            .unwrap()
+            .time
+            .map(|t| t.total),
         Some(Ticks::new(60))
     );
 
@@ -117,5 +121,5 @@ fn empowering_haste_duration_does_not_grow_during_charge_of_darkness() {
         .has_effect(Ef::CHARGE_OF_DARKNESS)
         .assert_true();
     let row = s.view(breaker).effect(Ef::BULL_RUSH).unwrap();
-    assert_eq!(row.ticks_total, Some(Ticks::new(60)));
+    assert_eq!(row.time.map(|t| t.total), Some(Ticks::new(60)));
 }

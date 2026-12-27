@@ -2555,6 +2555,7 @@ mod tests {
                 },
                 seen: Some(Tick::new(0)),
                 queue: QueueMode::Now,
+                layout: None,
             },
             ClientMsg::SeatOrder {
                 seq: 2,

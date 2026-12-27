@@ -76,12 +76,12 @@ STATIC = {
     "debug-assert-audit": "debug_assert_audit.py", "check-allow-reasons": "check_allow_reasons.py",
     "no-hand-unitdefs": "no_hand_unitdefs.py", "check-measured": "check_measured.py", "check-effect-modifiers": "check_effect_modifiers.py",
     "no-systems-gameplay-consts": "no_systems_gameplay_consts.py", "no-amp-snapshot": "no_amp_snapshot.py",
-    "no-wall-clock-tests": "no_wall_clock_tests.py", "red-ledger": "red_ledger.py check", "crate-graph": "crate_graph.py",
+    "no-wall-clock-tests": "no_wall_clock_tests.py", "red-ledger": "red_ledger.py check", "registries": "red_ledger.py registries", "crate-graph": "crate_graph.py",
     "feature-forks": "feature_forks.py", "tcb-audit": "tcb_audit.py", "test-groups": "test_groups.py check --no-build --all",
     "deny": "cargo deny check",
 }
 BUILT = "test_groups.py check --direct --base origin/main"
-WHOLE = {"FLOW_CRATES": "dotaoss_bot dotaoss_bot_sdk dotaoss_client dotaoss_core dotaoss_dem_convert dotaoss_lua dotaoss_proto dotaoss_radovid "
+WHOLE = {"FLOW_CRATES": "dotaoss_bot dotaoss_bot_sdk dotaoss_client_sdk dotaoss_core dotaoss_dem_convert dotaoss_lua dotaoss_proto dotaoss_radovid "
          "dotaoss_sim dotaoss_wire dotaoss_world", "FLOW_GROUPS": "core game_world game_determinism radovid", "FLOW_FUZZ": "1"}
 
 
@@ -172,7 +172,7 @@ class GateFlow(unittest.TestCase):
 
     def test_a_standard_gate_runs_every_static_check_and_the_affected_groups(self):
         self.assertEqual(self.passes(), sorted([*STATIC.values(), BUILT, "test_groups.py run core", "test_groups.py pending core"]))
-        self.assertIn("GATE-OK standard (24 steps ran, 0 had passed", self.told)
+        self.assertIn("GATE-OK standard (25 steps ran, 0 had passed", self.told)
 
     def test_every_static_check_runs_whatever_is_selected(self):
         for selection in (("standard", "--all"), ("extended", "--all"), ("full",), ("standard", "--base", "work")):
@@ -198,15 +198,15 @@ class GateFlow(unittest.TestCase):
         self.assertEqual(self.passes(FLOW_GROUPS=""), sorted([*STATIC.values(), BUILT]))
 
     def test_the_features_a_plain_build_leaves_out_are_linted_and_tested_for_the_crates_that_changed(self):
-        calls = self.passes(FLOW_CRATES="dotaoss_client dotaoss_dem_convert dotaoss_lua")
+        calls = self.passes(FLOW_CRATES="dotaoss_client_sdk dotaoss_dem_convert dotaoss_lua")
         for call in (
-            "cargo clippy -p dotaoss_client -p dotaoss_dem_convert --features "
-            "dotaoss_client/replay,dotaoss_client/tokio,dotaoss_client/websocket,dotaoss_client/test-support --all-targets -- -D warnings",
-            "cargo clippy -p dotaoss_client --no-default-features --all-targets -- -D warnings",
-            "cargo clippy -p dotaoss_client --features tokio --all-targets -- -D warnings",
+            "cargo clippy -p dotaoss_client_sdk -p dotaoss_dem_convert --features "
+            "dotaoss_client_sdk/replay,dotaoss_client_sdk/tokio,dotaoss_client_sdk/websocket,dotaoss_client_sdk/test-support --all-targets -- -D warnings",
+            "cargo clippy -p dotaoss_client_sdk --no-default-features --all-targets -- -D warnings",
+            "cargo clippy -p dotaoss_client_sdk --features tokio --all-targets -- -D warnings",
             "cargo clippy -p dotaoss_dem_convert --no-default-features --all-targets -- -D warnings",
             "cargo clippy -p dotaoss_lua --all-features --all-targets -- -D warnings",
-            "cargo test --profile test-release -p dotaoss_client --no-default-features --lib --quiet",
+            "cargo test --profile test-release -p dotaoss_client_sdk --no-default-features --lib --quiet",
             "cargo test --profile test-release -p dotaoss_dem_convert --no-default-features --quiet",
         ):
             self.assertIn(call, calls)
@@ -221,11 +221,11 @@ class GateFlow(unittest.TestCase):
 
     def test_the_panic_audit_runs_for_what_a_peer_reaches_and_for_itself(self):
         lint = "cargo clippy --manifest-path tools/panic_audit/Cargo.toml --locked -- -D warnings"
-        self.assertNotIn("panic_audit.py", self.passes(FLOW_CRATES="dotaoss_core dotaoss_client"))
+        self.assertNotIn("panic_audit.py", self.passes(FLOW_CRATES="dotaoss_core dotaoss_client_sdk"))
         self.assertIn("panic-audit: not affected (dotaoss_proto, dotaoss_wire and the audit are unchanged)", self.told)
         self.assertIn("panic_audit.py", self.passes(FLOW_CRATES="dotaoss_proto"))
         self.write("crates/sample/src/extra.rs", "fn extra() { again() }\n")
-        calls = self.passes(FLOW_CRATES="dotaoss_client dotaoss_wire")
+        calls = self.passes(FLOW_CRATES="dotaoss_client_sdk dotaoss_wire")
         self.assertIn("panic_audit.py", calls)
         self.assertIn(lint, calls)
         for name in ("tools/panic_audit.py", "tools/panic_audit/indirect.toml"):
@@ -237,7 +237,7 @@ class GateFlow(unittest.TestCase):
         def proofs(calls):
             return [call for call in calls if call.startswith("kani")]
 
-        for crates in ("dotaoss_client dotaoss_server", "dotaoss_bot", "dotaoss_scenarios"):
+        for crates in ("dotaoss_client_sdk dotaoss_server", "dotaoss_bot", "dotaoss_scenarios"):
             for tier in ("standard", "extended"):
                 self.assertEqual(proofs(self.passes(tier, FLOW_CRATES=crates)), [], (crates, tier))
         self.assertEqual(proofs(self.passes(FLOW_CRATES="dotaoss_sim dotaoss_server")), ["kani.sh --lane gate --crate dotaoss_sim"])
@@ -252,7 +252,7 @@ class GateFlow(unittest.TestCase):
         def wasm(calls):
             return [call for call in calls if "wasm32" in call]
 
-        crates = {"FLOW_CRATES": "dotaoss_client dotaoss_world dotaoss_lua dotaoss_radovid"}
+        crates = {"FLOW_CRATES": "dotaoss_client_sdk dotaoss_world dotaoss_lua dotaoss_radovid"}
         for tier in ("standard", "extended"):
             self.assertEqual(wasm(self.passes(tier, **crates)), [])
             self.assertNotIn("wasm", self.told)
@@ -294,9 +294,9 @@ class GateFlow(unittest.TestCase):
     def test_nothing_that_passed_runs_again_with_the_same_tree(self):
         self.passes()
         self.assertEqual(self.passes(), [])
-        self.assertIn("GATE-OK standard (0 steps ran, 24 had passed", self.told)
-        self.assertEqual(len(self.passes("--again")), 24)
-        self.assertEqual(len(self.passes("--no-cache")), 24)
+        self.assertIn("GATE-OK standard (0 steps ran, 25 had passed", self.told)
+        self.assertEqual(len(self.passes("--again")), 25)
+        self.assertEqual(len(self.passes("--no-cache")), 25)
 
     def test_a_run_after_a_failure_goes_on_where_it_stopped(self):
         # `deny` still runs when the gate fails, and is stopped. Which other static checks have ended by then depends on the load.
@@ -307,7 +307,7 @@ class GateFlow(unittest.TestCase):
         reused = set(re.findall(r"^  passed  (\S+):", self.told, re.MULTILINE))
         self.assertLessEqual(passed, reused)
         self.assertLessEqual({"cargo deny check", "test_groups.py pending core"}, set(calls))
-        self.assertEqual(len(calls) + len(reused), 24)
+        self.assertEqual(len(calls) + len(reused), 25)
 
     def test_extended_and_full_run_only_what_no_earlier_tier_did(self):
         standard = self.passes(**WHOLE)
@@ -361,7 +361,7 @@ class GateFlow(unittest.TestCase):
     def test_any_change_of_the_tree_checks_it_anew_and_going_back_does_not(self):
         self.passes()
         self.write("tools/import_items/src/main.rs", "fn main() {}\n")
-        self.assertEqual(len(self.passes()), 24)
+        self.assertEqual(len(self.passes()), 25)
         (self.repo / "tools/import_items/src/main.rs").unlink()
         self.assertEqual(self.passes(), [])
         self.commit()
@@ -374,9 +374,9 @@ class GateFlow(unittest.TestCase):
         kept = {path: path.read_bytes() for path in (near / ".git").rglob("*") if path.is_file()}
         self.assertEqual(self.passes("--all"), [])
         (near / "src/lib.rs").write_text("fn near() { changed() }\n")
-        self.assertEqual(len(self.passes("--all")), 24)
+        self.assertEqual(len(self.passes("--all")), 25)
         (near / "src/more.rs").write_text("fn more() {}\n")
-        self.assertEqual(len(self.passes("--all")), 24, "a file it does not track yet counts, too")
+        self.assertEqual(len(self.passes("--all")), 25, "a file it does not track yet counts, too")
         (near / "src/more.rs").unlink()
         (near / "src/lib.rs").write_text("fn near() {}\n")
         self.assertEqual(self.passes("--all"), [])
@@ -391,16 +391,16 @@ class GateFlow(unittest.TestCase):
         self.passes()
         self.assertEqual(self.passes(), [])
         self.write("../far/src/lib.rs", "fn far() {}\n")
-        self.assertEqual(len(self.passes()), 24)
+        self.assertEqual(len(self.passes()), 25)
         self.neighbour("absent")
-        self.assertEqual(len(self.passes()), 24, "a crate that was not there is there now")
+        self.assertEqual(len(self.passes()), 25, "a crate that was not there is there now")
 
     def test_a_source_file_that_a_target_takes_from_outside_counts(self):
         self.neighbour("shared", repository=False)
         self.write("crates/sample/Cargo.toml", '[[bin]]\nname = "sample"\npath = "../../../shared/src/lib.rs"\n')
         self.passes()
         self.write("../shared/src/lib.rs", "fn shared() {}\n")
-        self.assertEqual(len(self.passes()), 24)
+        self.assertEqual(len(self.passes()), 25)
 
     def test_a_neighbour_that_changes_while_it_is_built_on_does_not_pass(self):
         self.neighbour()
@@ -424,7 +424,7 @@ class GateFlow(unittest.TestCase):
         self.passes()
         edited.write_text("fn extra() { 2 }\n")
         os.utime(edited, (10**9, 10**9))
-        self.assertEqual(len(self.passes()), 24)
+        self.assertEqual(len(self.passes()), 25)
 
     def test_a_tree_that_changes_while_it_is_checked_does_not_pass(self):
         self.refused(1, "the tree changed while it ran", FLOW_CHANGES="test_groups.py run")
@@ -449,7 +449,7 @@ class GateFlow(unittest.TestCase):
         self.assertEqual(self.trace.read_text(), "")
         self.assertIn("  would   pins", done.stdout.replace("workshop-pin-prefix", "pins"))
         self.assertNotIn("GATE-OK", done.stdout)
-        self.assertEqual(len(self.passes()), 24)
+        self.assertEqual(len(self.passes()), 25)
 
     # --- what is refused
 

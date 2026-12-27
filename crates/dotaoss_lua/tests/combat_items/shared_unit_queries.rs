@@ -26,7 +26,7 @@ fn unspent_points_count_one_shared_raze_rank_group() {
         );
         let issued = crate::support::issue(
             &mut sessions[index],
-            dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Learn {
+            dotaoss_client_sdk::IssuedOrder::hero(dotaoss_proto::Order::Learn {
                 slot: dotaoss_proto::AbilitySlot::of::<0>(),
             }),
         );
@@ -100,7 +100,7 @@ fn secret_shop_distance_uses_public_shop_geometry() {
 }
 #[test]
 fn populated_nearby_queries_and_attack_target_follow_a_received_encounter() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{Cheat, DemoUnit, Order, Target, Vec2};
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
@@ -162,7 +162,7 @@ fn populated_nearby_queries_and_attack_target_follow_a_received_encounter() {
 }
 #[test]
 fn extrapolation_projects_the_received_nonzero_velocity() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{Order, Vec2};
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let at = sessions[0].own_hero().unwrap().pos;

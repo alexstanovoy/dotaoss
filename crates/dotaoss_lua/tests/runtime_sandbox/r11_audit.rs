@@ -1,6 +1,6 @@
 //! Dota 7.42a (build 6997) conformance tests for the final 4-hero 127/127 sweep closure (Round-11).
 use crate::{dota_conformance::workshop_team, support};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{AbilitySlot, Cheat, HeroId, Order, SlotId, Team};
 
 fn hero(key: &str) -> HeroId {

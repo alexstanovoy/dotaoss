@@ -95,9 +95,13 @@ pub fn effects(world: &World, target: Entity) -> Vec<EffectView> {
                 .iter()
                 .filter(|effect| effect.id == RAZE_EFFECT)
                 .map(|effect| EffectView {
+                    key: 0,
+                    time: effect.time.map(|time| dotaoss_proto::CooldownView {
+                        left: time.left,
+                        total: dotaoss_proto::Ticks::ZERO,
+                    }),
                     caster: None,
                     inflictor: None,
-                    ticks_total: None,
                     ..*effect
                 })
                 .collect()
@@ -109,10 +113,13 @@ pub fn effect(stacks: u32, ticks: u32) -> EffectView {
     EffectView {
         effective_controls: 0,
         id: RAZE_EFFECT,
-        ticks_left: Some(dotaoss_proto::Ticks::new(ticks)),
+        key: 0,
+        time: Some(dotaoss_proto::CooldownView {
+            left: dotaoss_proto::Ticks::new(ticks),
+            total: dotaoss_proto::Ticks::ZERO,
+        }),
         stacks: Some(stacks),
         caster: None,
         inflictor: None,
-        ticks_total: None,
     }
 }

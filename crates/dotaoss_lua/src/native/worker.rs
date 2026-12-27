@@ -35,7 +35,7 @@ pub struct NativeConfig {
     pub startup_timeout: Duration,
     pub hero_selection: HeroSelection,
     /// Map, rule preset, and public roster captured before the host runs the pack's selection callbacks.
-    pub selection_lobby: Option<(MapId, dotaoss_proto::RulePreset, dotaoss_client::Lobby)>,
+    pub selection_lobby: Option<(MapId, dotaoss_proto::RulePreset, dotaoss_client_sdk::Lobby)>,
     /// Trusted wire-seat declarations. Undeclared foreign seats are treated as human.
     pub declared_bot_slots: Vec<SlotId>,
     pub statistics: bool,
@@ -605,7 +605,7 @@ pub(super) fn replay_draft_frames(
     frames: &[ServerMsg],
 ) -> Result<(), NativeError> {
     lua.prepare_selection().map_err(setup)?;
-    let mut lobby = dotaoss_client::Lobby::default();
+    let mut lobby = dotaoss_client_sdk::Lobby::default();
     let mut failures = 0u32;
     for (index, frame) in frames.iter().enumerate() {
         lobby.observe(frame);

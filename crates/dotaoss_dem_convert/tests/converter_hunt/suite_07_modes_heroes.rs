@@ -224,11 +224,27 @@ fn ability_draft_hero_swap_does_not_duplicate_meta_draft() {
     let (_decoded, _stats, meta) = convert_and_validate_full(demo.build());
     let picks: Vec<_> = meta
         .iter()
-        .filter(|r| matches!(r, MetaRecord::DotaPick { .. }))
+        .filter(|r| {
+            matches!(
+                r,
+                MetaRecord::DraftStep {
+                    kind: dotaoss_replay::meta::DraftStepKind::Pick,
+                    ..
+                }
+            )
+        })
         .collect();
     let ab_picks: Vec<_> = meta
         .iter()
-        .filter(|r| matches!(r, MetaRecord::DotaAbilityPick { .. }))
+        .filter(|r| {
+            matches!(
+                r,
+                MetaRecord::DraftStep {
+                    kind: dotaoss_replay::meta::DraftStepKind::AbilityPick,
+                    ..
+                }
+            )
+        })
         .collect();
 
     assert_eq!(
@@ -294,7 +310,12 @@ fn ability_draft_meta_records_base_ability_not_end_sub_ability() {
     let picked_ids: Vec<AbilityId> = meta
         .iter()
         .filter_map(|r| match *r {
-            MetaRecord::DotaAbilityPick { slot: 0, ability } => Some(AbilityId(ability)),
+            MetaRecord::DraftStep {
+                kind: dotaoss_replay::meta::DraftStepKind::AbilityPick,
+                slot: Some(0),
+                ability: Some(ability),
+                ..
+            } => Some(AbilityId(ability)),
             _ => None,
         })
         .collect();

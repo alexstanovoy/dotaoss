@@ -282,7 +282,7 @@ fn lifespan(unit: &UnitView) -> f64 {
         .filter(|effect| {
             dotaoss_core::effect_def(effect.id).is_some_and(|definition| definition.ends_its_wearer)
         })
-        .filter_map(|effect| effect.ticks_left)
+        .filter_map(|effect| effect.time.map(|time| time.left))
         .min()
         .map_or(-1.0, |ticks| seconds(ticks.count()))
 }
@@ -352,7 +352,13 @@ fn ability_target(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
     vm.charge_fuel(CALL_FUEL)?;
     let target = state
         .visible_unit(id)
-        .filter(|known| known.unit.team == state.team && known.unit.channel().is_none())
+        .filter(|known| {
+            known.unit.team == state.team
+                && !known
+                    .unit
+                    .action
+                    .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::Channel)
+        })
         .and_then(|known| state.seat_index(known.unit.owner?))
         .and_then(|index| state.bots[index].actions.for_unit(id)?.use_target())
         .filter(|&target| state.askable(target));

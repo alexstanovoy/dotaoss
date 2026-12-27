@@ -42,7 +42,7 @@ fn power_treads_reports_the_received_selected_attribute_and_non_treads_sentinel(
 }
 #[test]
 fn power_treads_attribute_changes_after_real_item_uses() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{ItemSlot, Order, Target};
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
@@ -88,16 +88,18 @@ fn power_treads_attribute_changes_after_real_item_uses() {
 }
 #[test]
 fn the_specific_spell_in_a_received_cast_point_is_in_ability_phase() {
-    use dotaoss_proto::{AbilityId, CastView};
+    use dotaoss_proto::{AbilityId, ActionPhase, Beat, Inflictor, UnitActionView};
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let own = sessions[0].own_hero().unwrap().id;
     support::advance(&mut sessions[0], |view| {
+        let tick = view.tick;
         let unit = view.units.iter_mut().find(|unit| unit.id == own).unwrap();
-        unit.set_cast(Some(CastView {
-            ability: Some(AbilityId::RAZE_NEAR),
-            goes_off_in: dotaoss_proto::Ticks::new(2),
-        }));
-        unit.statuses.bits |= dotaoss_proto::StatusFlags::CASTING;
+        unit.action = Some(UnitActionView {
+            began: tick,
+            phase: ActionPhase::CastPoint,
+            phase_zero: Beat::at(tick),
+            inflictor: Some(Inflictor::Ability(AbilityId::RAZE_NEAR)),
+        });
     });
     let mut lua = support::seat_team(
         Team::Radiant,

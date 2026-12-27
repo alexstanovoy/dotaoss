@@ -2,7 +2,7 @@
 
 mod support;
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::NeutralKind;
 use dotaoss_lua::ScriptKind;
 use dotaoss_proto::{Cheat, DemoUnit, SlotId, Team};

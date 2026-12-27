@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 #[cfg(feature = "parity")]
-use dotaoss_client::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_core::NeutralKind;
 #[cfg(feature = "parity")]
 use dotaoss_core::admission::Verdict;
@@ -204,13 +204,19 @@ impl SeatFeed {
         let seq = self.next_seq;
         self.next_seq = self.next_seq.wrapping_add(1).max(1);
         let seen = self.current.as_ref().map_or(Tick::ZERO, |v| v.tick);
-        OutgoingOrder { seq, order, seen }
+        OutgoingOrder {
+            seq,
+            order,
+            seen,
+            layout: None,
+        }
     }
 }
 
 pub struct TestServer {
     pub(crate) local: LocalMatch,
     pub(crate) info: MatchInfo,
+    pub(crate) geometry: std::sync::Arc<dotaoss_core::match_info::MatchGeometry>,
     pub(crate) schedule: MatchSchedule,
     pub(crate) sessions: Vec<SeatFeed>,
     pub(crate) spectator: Option<SeatFeed>,
@@ -337,9 +343,12 @@ impl TestServer {
             with_spectator.then(SeatFeed::spectator),
         );
         let n = seats.len();
+        let geometry =
+            dotaoss_core::match_info::MatchGeometry::new(&info).expect("valid match info geometry");
         let mut server = Self {
             local,
             info: *info,
+            geometry,
             schedule,
             sessions,
             spectator,
@@ -798,10 +807,7 @@ impl TestServer {
 
     #[must_use]
     pub fn clock_secs(&self) -> i32 {
-        let game = self
-            .raw_view(0)
-            .game_time(self.schedule.pregame())
-            .expect("game time fits");
+        let game = self.raw_view(0).game_time();
         game.since_horn()
             .div_euclid(i32::from(self.schedule.tick_rate().per_second()))
     }
@@ -1111,7 +1117,7 @@ impl TestServer {
         wait_charges / wait_charges_within (a: impl IntoActor, ab: AbilityId, min: u8) => |s| format!("{:?} {ab:?} >= {min} charges", a.into_actor())
             => s.try_actor_view(a).is_some_and(|u| u.ability_charges(ab) >= min),
         wait_ground_zone_formed / wait_ground_zone_formed_within (v: SeatHandle, ab: AbilityId) => |s| format!("ground zone {ab:?} formed")
-            => s.view_of(v).ground_zones.iter().any(|z| z.ability == ab && z.formation_ticks == Ticks::ZERO),
+            => s.view_of(v).ground_zones.iter().any(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(ab) && z.formation == Ticks::ZERO),
         wait_forced_move / wait_forced_move_within (a: impl IntoActor) => |s| format!("{:?} starts forced move", a.into_actor())
             => s.try_actor_view(a).is_some_and(|u| u.is_forced_moving()),
         wait_forced_move_end / wait_forced_move_end_within (a: impl IntoActor) => |s| format!("{:?} ends forced move", a.into_actor())
@@ -1878,11 +1884,21 @@ impl TestServer {
         });
         UnitSnap::with_rec(view, self.tick_rate(), rec_ctx)
     }
+    fn fixed_respawn_ticks(&self) -> Option<dotaoss_proto::Ticks> {
+        match &self.match_start {
+            ServerMsg::MatchStart { info } => info.rules.fixed_respawn_ticks,
+            _ => None,
+        }
+    }
     #[track_caller]
     #[must_use]
     pub fn view_of(&self, seat: SeatHandle) -> TeamView<'_> {
         self.note_raw_read(|| format!("world view of seat {}", seat.seat));
-        TeamView::new(self.raw_view(seat.index()), self.tick_rate())
+        TeamView::with_fixed_respawn(
+            self.raw_view(seat.index()),
+            self.tick_rate(),
+            self.fixed_respawn_ticks(),
+        )
     }
     #[track_caller]
     #[must_use]
@@ -1892,6 +1908,7 @@ impl TestServer {
             self.own_player_view(seat.index()).expect("own PlayerView"),
             self.raw_view(seat.index()).tick,
             self.tick_rate(),
+            self.fixed_respawn_ticks(),
         )
     }
     #[track_caller]

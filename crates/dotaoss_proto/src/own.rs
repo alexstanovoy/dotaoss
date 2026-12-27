@@ -1,1013 +1,1447 @@
-//! Accessors and whole-view helpers for view fields that belong to a unit's or
-//! player's own side, action state, or derived presentation.
+//! Accessors, zero-allocation `clone_from`, and single-line `own = None` fog redaction for
+//! Protocol v2 view types.
 //!
-//! Keeping these methods in their own module leaves [`view`](crate::view) free
-//! of extra `impl` blocks while callers migrate away from direct field reads
-//! and writes ahead of any wire-layout change.
-//!
-//! # Scrubbing vs. setters and mutators
-//!
-//! - `set_<field>` methods populate own-side fields during view construction or
-//!   test setup. Opposing-side redaction must go through
-//!   [`UnitView::scrub_enemy_fields`], [`AbilityView::clear_own`],
-//!   [`ItemView::clear_own`], or [`NeutralEquipmentView::clear_own`] rather
-//!   than writing `None` or default values field-by-field.
-//! - `<field>_mut` methods return `Option<&mut _>` and do nothing when own-side
-//!   state is absent, so post-redaction passes cannot reopen a closed unit or
-//!   player view.
-//! - `open_<field>_mut` methods (and [`UnitView::split_abilities_mut`]) return
-//!   a direct `&mut` handle for view builders and test fixtures that populate
-//!   own-side state.
+//! Keeping these implementations in their own module leaves [`view`](crate::view) free of
+//! extra `impl` blocks.
 
 use crate::{
-    AbilityView, ActionPhaseView, BackpackView, BuybackView, CastView, ChannelView, CreepScore,
-    DenyEligibility, Disassembly, EntityId, Fixed, HeroUpgrades, ItemSlot, ItemView, Kit,
-    NeutralEquipmentView, NeutralOfferView, Order, PlayerView, Team, Ticks, UnitView,
+    AbilityView, BackpackView, BuybackView, CastRates, CooldownView, CourierView, CreepScore,
+    DeathRecap, DenyEligibility, Disassembly, EntityId, Fixed, HeroUpgrades, ItemSlot, ItemView,
+    Kit, NeutralEquipmentView, NeutralOfferView, Order, OwnAbilityView, OwnItemView,
+    OwnNeutralView, OwnPlayerView, OwnUnitView, PlayerView, RecapRow, StatPanelView, Ticks,
+    UnitView,
 };
 
-/// Only retain bounded allocations, with room for ordinary geometric `Vec` growth:
-/// a list that fits `limit` doubles to less than twice of it, from whatever capacity
-/// it began with (`alloc::raw_vec::MIN_NON_ZERO_CAP` = 4 for small limits like `scans`).
+/// Only retain bounded allocations, with room for ordinary geometric `Vec` growth.
 #[must_use]
 #[inline]
 pub fn recyclable_buffer<T>(buffer: &Vec<T>, limit: usize) -> bool {
-    buffer.len() <= limit && buffer.capacity() <= limit.max(2).saturating_mul(2)
+    buffer.len() <= limit
+        && (core::mem::size_of::<T>() == 0 || buffer.capacity() <= limit.max(2).saturating_mul(2))
+}
+
+/// Exhaustive visibility classification for [`LaterFact`](crate::LaterFact) entries during
+/// team-POV projection.
+///
+/// Every variant added to [`LaterFact`](crate::LaterFact) must map into this enum without a
+/// wildcard `_`, forcing its fog-of-war audience to be declared at compile time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LaterFactAudience {
+    /// Never delivered to any team view (reserved placeholder).
+    Drop,
+    /// Public to both teams regardless of fog.
+    Public,
+    /// Disclosed only to the named team.
+    Team(crate::Team),
+    /// Disclosed only to teams that see the named world point.
+    Point(crate::Vec2),
+    /// Disclosed only to teams that see the named unit.
+    Unit(EntityId),
+}
+
+impl crate::LaterFact {
+    /// Visibility audience of this post-freeze fact. Matched without `_` so any newly appended
+    /// variant must declare its fog-of-war audience before `dotaoss_proto` compiles.
+    #[must_use]
+    pub const fn audience(&self) -> LaterFactAudience {
+        match *self {
+            Self::Reserved => LaterFactAudience::Drop,
+        }
+    }
+}
+
+impl CastRates {
+    /// Nominal 1.0x rates (10 000 basis points each).
+    pub const NOMINAL: Self = Self {
+        cooldown_bp: 10_000,
+        item_cooldown_bp: 10_000,
+        mana_cost_bp: 10_000,
+    };
+
+    #[must_use]
+    #[inline]
+    pub const fn is_nominal(self) -> bool {
+        self.cooldown_bp == 10_000 && self.item_cooldown_bp == 10_000 && self.mana_cost_bp == 10_000
+    }
+}
+
+impl Default for CastRates {
+    #[inline]
+    fn default() -> Self {
+        Self::NOMINAL
+    }
+}
+
+impl Clone for RecapRow {
+    fn clone(&self) -> Self {
+        let Self {
+            attacker,
+            attack,
+            entries,
+            total,
+        } = self;
+        Self {
+            attacker: *attacker,
+            attack: *attack,
+            entries: entries.clone(),
+            total: *total,
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        let Self {
+            attacker,
+            attack,
+            entries,
+            total,
+        } = source;
+        self.attacker = *attacker;
+        self.attack = *attack;
+        self.entries.clone_from(entries);
+        self.total = *total;
+    }
+}
+
+impl Clone for DeathRecap {
+    fn clone(&self) -> Self {
+        let Self {
+            fell_at,
+            killer,
+            rows,
+            physical,
+            magical,
+            pure,
+            total,
+        } = self;
+        Self {
+            fell_at: *fell_at,
+            killer: *killer,
+            rows: rows.clone(),
+            physical: *physical,
+            magical: *magical,
+            pure: *pure,
+            total: *total,
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        let Self {
+            fell_at,
+            killer,
+            rows,
+            physical,
+            magical,
+            pure,
+            total,
+        } = source;
+        self.fell_at = *fell_at;
+        self.killer = *killer;
+        self.rows.clone_from(rows);
+        self.physical = *physical;
+        self.magical = *magical;
+        self.pure = *pure;
+        self.total = *total;
+    }
+}
+
+impl Clone for Kit {
+    fn clone(&self) -> Self {
+        let Self {
+            abilities,
+            items,
+            town_portal,
+            sellable_slots,
+            reincarnating,
+            neutral,
+            max_hp,
+            max_mana,
+            recap,
+        } = self;
+        Self {
+            abilities: abilities.clone(),
+            items: items.clone(),
+            town_portal: *town_portal,
+            sellable_slots: *sellable_slots,
+            reincarnating: *reincarnating,
+            neutral: *neutral,
+            max_hp: *max_hp,
+            max_mana: *max_mana,
+            recap: recap.clone(),
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        let Self {
+            abilities,
+            items,
+            town_portal,
+            sellable_slots,
+            reincarnating,
+            neutral,
+            max_hp,
+            max_mana,
+            recap,
+        } = source;
+        self.abilities.clone_from(abilities);
+        self.items.clone_from(items);
+        self.town_portal = *town_portal;
+        self.sellable_slots = *sellable_slots;
+        self.reincarnating = *reincarnating;
+        self.neutral = *neutral;
+        self.max_hp = *max_hp;
+        self.max_mana = *max_mana;
+        self.recap.clone_from(recap);
+    }
+}
+
+impl Clone for NeutralOfferView {
+    fn clone(&self) -> Self {
+        let Self {
+            tier,
+            madstone,
+            madstone_cap,
+            crafted_tier,
+            recrafts,
+            offer_tier,
+            craft_cost,
+            artifacts,
+            enchantments,
+            selected_artifact,
+            selected_enchantment,
+        } = self;
+        Self {
+            tier: *tier,
+            madstone: *madstone,
+            madstone_cap: *madstone_cap,
+            crafted_tier: *crafted_tier,
+            recrafts: *recrafts,
+            offer_tier: *offer_tier,
+            craft_cost: *craft_cost,
+            artifacts: artifacts.clone(),
+            enchantments: enchantments.clone(),
+            selected_artifact: *selected_artifact,
+            selected_enchantment: *selected_enchantment,
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        let Self {
+            tier,
+            madstone,
+            madstone_cap,
+            crafted_tier,
+            recrafts,
+            offer_tier,
+            craft_cost,
+            artifacts,
+            enchantments,
+            selected_artifact,
+            selected_enchantment,
+        } = source;
+        self.tier = *tier;
+        self.madstone = *madstone;
+        self.madstone_cap = *madstone_cap;
+        self.crafted_tier = *crafted_tier;
+        self.recrafts = *recrafts;
+        self.offer_tier = *offer_tier;
+        self.craft_cost = *craft_cost;
+        self.artifacts.clone_from(artifacts);
+        self.enchantments.clone_from(enchantments);
+        self.selected_artifact = *selected_artifact;
+        self.selected_enchantment = *selected_enchantment;
+    }
+}
+
+impl Clone for OwnUnitView {
+    fn clone(&self) -> Self {
+        let Self {
+            vision_radius,
+            true_sight_radius,
+            queue,
+            hidden_abilities,
+            ability_layout_epoch,
+            active_item,
+            controllable_by,
+            deny,
+            rates,
+            panel,
+            courier,
+        } = self;
+        Self {
+            vision_radius: *vision_radius,
+            true_sight_radius: *true_sight_radius,
+            queue: queue.clone(),
+            hidden_abilities: hidden_abilities.clone(),
+            ability_layout_epoch: *ability_layout_epoch,
+            active_item: *active_item,
+            controllable_by: *controllable_by,
+            deny: deny.clone(),
+            rates: *rates,
+            panel: *panel,
+            courier: *courier,
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        let Self {
+            vision_radius,
+            true_sight_radius,
+            queue,
+            hidden_abilities,
+            ability_layout_epoch,
+            active_item,
+            controllable_by,
+            deny,
+            rates,
+            panel,
+            courier,
+        } = source;
+        self.vision_radius = *vision_radius;
+        self.true_sight_radius = *true_sight_radius;
+        self.queue.clone_from(queue);
+        self.hidden_abilities.clone_from(hidden_abilities);
+        self.ability_layout_epoch = *ability_layout_epoch;
+        self.active_item = *active_item;
+        self.controllable_by = *controllable_by;
+        match (&mut self.deny, deny) {
+            (Some(DenyEligibility::Only(dst)), Some(DenyEligibility::Only(src))) => {
+                dst.clone_from(src);
+            }
+            (dst, src) => dst.clone_from(src),
+        }
+        self.rates = *rates;
+        self.panel = *panel;
+        self.courier = *courier;
+    }
+}
+
+impl Clone for OwnPlayerView {
+    fn clone(&self) -> Self {
+        let Self {
+            xp,
+            gold,
+            reliable_gold,
+            net_worth,
+            creep_score,
+            buyback,
+            backpack,
+            upgrades,
+            stash,
+            kit,
+            kit_mana,
+            courier_bag,
+            courier_respawn_left,
+            neutral_offers,
+        } = self;
+        Self {
+            xp: *xp,
+            gold: *gold,
+            reliable_gold: *reliable_gold,
+            net_worth: *net_worth,
+            creep_score: *creep_score,
+            buyback: *buyback,
+            backpack: *backpack,
+            upgrades: *upgrades,
+            stash: stash.clone(),
+            kit: kit.clone(),
+            kit_mana: *kit_mana,
+            courier_bag: courier_bag.clone(),
+            courier_respawn_left: *courier_respawn_left,
+            neutral_offers: neutral_offers.clone(),
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        let Self {
+            xp,
+            gold,
+            reliable_gold,
+            net_worth,
+            creep_score,
+            buyback,
+            backpack,
+            upgrades,
+            stash,
+            kit,
+            kit_mana,
+            courier_bag,
+            courier_respawn_left,
+            neutral_offers,
+        } = source;
+        self.xp = *xp;
+        self.gold = *gold;
+        self.reliable_gold = *reliable_gold;
+        self.net_worth = *net_worth;
+        self.creep_score = *creep_score;
+        self.buyback = *buyback;
+        self.backpack = *backpack;
+        self.upgrades = *upgrades;
+        match (&mut self.stash, stash) {
+            (Some(dst), Some(src)) => dst.clone_from(src),
+            (dst, src) => dst.clone_from(src),
+        }
+        self.kit.clone_from(kit);
+        self.kit_mana = *kit_mana;
+        match (&mut self.courier_bag, courier_bag) {
+            (Some(dst), Some(src)) => dst.clone_from(src),
+            (dst, src) => dst.clone_from(src),
+        }
+        self.courier_respawn_left = *courier_respawn_left;
+        self.neutral_offers.clone_from(neutral_offers);
+    }
 }
 
 impl AbilityView {
-    /// Ticks remaining before this ability can be cast again.
+    #[inline]
+    pub fn own_mut(&mut self) -> &mut OwnAbilityView {
+        self.own.get_or_insert_default()
+    }
+
+    #[must_use]
+    #[inline]
+    pub const fn cooldown(&self) -> Option<CooldownView> {
+        match self.own {
+            Some(own) => own.cooldown,
+            None => None,
+        }
+    }
+
     #[must_use]
     #[inline]
     pub const fn cooldown_left(&self) -> Ticks {
-        self.cooldown_left
+        match self.cooldown() {
+            Some(cd) => cd.left,
+            None => Ticks::ZERO,
+        }
     }
 
-    /// Sets [`Self::cooldown_left`].
+    #[inline]
+    pub fn set_cooldown(&mut self, value: Option<CooldownView>) {
+        self.own_mut().cooldown = value;
+    }
+
     #[inline]
     pub fn set_cooldown_left(&mut self, value: Ticks) {
-        self.cooldown_left = value;
+        let own = self.own_mut();
+        own.cooldown = if value.is_zero() {
+            None
+        } else {
+            let total = own
+                .cooldown
+                .map_or(value, |cd| Ticks::new(cd.total.count().max(value.count())));
+            Some(CooldownView { left: value, total })
+        };
     }
 
-    /// Mana the next cast would cost at the current level, absent on the opposing side.
     #[must_use]
     #[inline]
     pub const fn mana_cost(&self) -> Option<i32> {
-        self.mana_cost
+        match self.own {
+            Some(own) => Some(own.mana_cost),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::mana_cost`].
-    ///
-    /// For opposing-side redaction, use [`Self::clear_own`] or
-    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_mana_cost(&mut self, value: Option<i32>) {
-        self.mana_cost = value;
+        if let Some(cost) = value {
+            self.own_mut().mana_cost = cost;
+        } else if let Some(own) = &mut self.own {
+            own.mana_cost = 0;
+        }
     }
 
-    /// Cast range in whole world units, absent on the opposing side.
     #[must_use]
     #[inline]
     pub const fn range(&self) -> Option<i32> {
-        self.range
+        match self.own {
+            Some(own) => own.range,
+            None => None,
+        }
     }
 
-    /// Sets [`Self::range`].
-    ///
-    /// For opposing-side redaction, use [`Self::clear_own`] or
-    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_range(&mut self, value: Option<i32>) {
-        self.range = value;
+        self.own_mut().range = value;
     }
 
-    /// Whether a skill point could be spent on this ability right now.
     #[must_use]
     #[inline]
     pub const fn learnable(&self) -> Option<bool> {
-        self.learnable
+        match self.own {
+            Some(own) => Some(own.learnable),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::learnable`].
-    ///
-    /// For opposing-side redaction, use [`Self::clear_own`] or
-    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_learnable(&mut self, value: Option<bool>) {
-        self.learnable = value;
+        if let Some(v) = value {
+            self.own_mut().learnable = v;
+        } else if let Some(own) = &mut self.own {
+            own.learnable = false;
+        }
     }
 
-    /// Current charges, zero for an uncharged ability or a foreign unit.
     #[must_use]
     #[inline]
     pub const fn charges(&self) -> u8 {
-        self.charges
+        match self.own {
+            Some(own) => own.charges,
+            None => 0,
+        }
     }
 
-    /// Sets [`Self::charges`].
     #[inline]
     pub fn set_charges(&mut self, value: u8) {
-        self.charges = value;
+        self.own_mut().charges = value;
     }
 
-    /// Ticks until the next charge restores.
+    #[must_use]
+    #[inline]
+    pub const fn charge_restore(&self) -> Option<CooldownView> {
+        match self.own {
+            Some(own) => own.charge_restore,
+            None => None,
+        }
+    }
+
     #[must_use]
     #[inline]
     pub const fn charge_restore_left(&self) -> Ticks {
-        self.charge_restore_left
+        match self.charge_restore() {
+            Some(cd) => cd.left,
+            None => Ticks::ZERO,
+        }
     }
 
-    /// Sets [`Self::charge_restore_left`].
     #[inline]
     pub fn set_charge_restore_left(&mut self, value: Ticks) {
-        self.charge_restore_left = value;
+        let own = self.own_mut();
+        own.charge_restore = if value.is_zero() {
+            None
+        } else {
+            let total = own
+                .charge_restore
+                .map_or(value, |cd| Ticks::new(cd.total.count().max(value.count())));
+            Some(CooldownView { left: value, total })
+        };
     }
 
-    /// Whether this ability button is currently shown on the unit's bar.
-    #[must_use]
-    #[inline]
-    pub const fn visible(&self) -> bool {
-        self.visible
-    }
-
-    /// Sets [`Self::visible`].
-    #[inline]
-    pub fn set_visible(&mut self, value: bool) {
-        self.visible = value;
-    }
-
-    /// Whether this ability slot is currently enabled by the simulation's rules.
     #[must_use]
     #[inline]
     pub const fn enabled(&self) -> Option<bool> {
-        self.enabled
+        match self.own {
+            Some(own) => Some(own.enabled),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::enabled`].
-    ///
-    /// For opposing-side redaction, use [`Self::clear_own`] or
-    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_enabled(&mut self, value: Option<bool>) {
-        self.enabled = value;
-    }
-
-    /// Clears the own-side runtime fields of this ability for opposing-side disclosure.
-    #[inline]
-    pub fn clear_own(&mut self) {
-        self.cooldown_left = Ticks::ZERO;
-        self.learnable = None;
-        self.mana_cost = None;
-        self.range = None;
-        self.charges = 0;
-        self.charge_restore_left = Ticks::ZERO;
-        self.enabled = None;
+        if let Some(v) = value {
+            self.own_mut().enabled = v;
+        } else if let Some(own) = &mut self.own {
+            own.enabled = false;
+        }
     }
 }
 
 impl ItemView {
-    /// Ticks remaining before this item can be used again.
+    #[inline]
+    pub fn own_mut(&mut self) -> &mut OwnItemView {
+        self.own.get_or_insert_default()
+    }
+
+    #[must_use]
+    #[inline]
+    pub const fn cooldown(&self) -> Option<CooldownView> {
+        match self.own {
+            Some(own) => own.cooldown,
+            None => None,
+        }
+    }
+
     #[must_use]
     #[inline]
     pub const fn cooldown_left(&self) -> Ticks {
-        self.cooldown_left
+        match self.cooldown() {
+            Some(cd) => cd.left,
+            None => Ticks::ZERO,
+        }
     }
 
-    /// Sets [`Self::cooldown_left`].
+    #[inline]
+    pub fn set_cooldown(&mut self, value: Option<CooldownView>) {
+        self.own_mut().cooldown = value;
+    }
+
     #[inline]
     pub fn set_cooldown_left(&mut self, value: Ticks) {
-        self.cooldown_left = value;
+        let own = self.own_mut();
+        own.cooldown = if value.is_zero() {
+            None
+        } else {
+            let total = own
+                .cooldown
+                .map_or(value, |cd| Ticks::new(cd.total.count().max(value.count())));
+            Some(CooldownView { left: value, total })
+        };
     }
 
-    /// Ticks this item stays inert after leaving the backpack.
     #[must_use]
     #[inline]
     pub const fn mute_left(&self) -> Ticks {
-        self.mute_left
+        match self.own {
+            Some(own) => own.mute_left,
+            None => Ticks::ZERO,
+        }
     }
 
-    /// Sets [`Self::mute_left`].
     #[inline]
     pub fn set_mute_left(&mut self, value: Ticks) {
-        self.mute_left = value;
+        self.own_mut().mute_left = value;
     }
 
-    /// Mana one use of this item would cost.
     #[must_use]
     #[inline]
     pub const fn mana_cost(&self) -> i32 {
-        self.mana_cost
+        match self.own {
+            Some(own) => own.mana_cost,
+            None => 0,
+        }
     }
 
-    /// Sets [`Self::mana_cost`].
     #[inline]
     pub fn set_mana_cost(&mut self, value: i32) {
-        self.mana_cost = value;
+        self.own_mut().mana_cost = value;
     }
 
-    /// Cast range of one use in whole world units.
     #[must_use]
     #[inline]
-    pub const fn range(&self) -> i32 {
-        self.range
+    pub const fn range(&self) -> Option<i32> {
+        match self.own {
+            Some(own) => own.range,
+            None => None,
+        }
     }
 
-    /// Sets [`Self::range`].
     #[inline]
-    pub fn set_range(&mut self, value: i32) {
-        self.range = value;
+    pub fn set_range(&mut self, value: Option<i32>) {
+        self.own_mut().range = value;
     }
 
-    /// Whether this item is marked to be sold when it next reaches the shop.
+    #[must_use]
+    #[inline]
+    pub const fn recharge_left(&self) -> Ticks {
+        match self.own {
+            Some(own) => own.recharge_left,
+            None => Ticks::ZERO,
+        }
+    }
+
+    #[inline]
+    pub fn set_recharge_left(&mut self, value: Ticks) {
+        self.own_mut().recharge_left = value;
+    }
+
     #[must_use]
     #[inline]
     pub const fn selling(&self) -> Option<bool> {
-        self.selling
+        match self.own {
+            Some(own) => Some(own.selling),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::selling`].
-    ///
-    /// For opposing-side redaction, use [`Self::clear_own`] or
-    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_selling(&mut self, value: Option<bool>) {
-        self.selling = value;
+        if let Some(v) = value {
+            self.own_mut().selling = v;
+        } else if let Some(own) = &mut self.own {
+            own.selling = false;
+        }
     }
 
-    /// Whether this item is locked against combining.
     #[must_use]
     #[inline]
     pub const fn locked(&self) -> Option<bool> {
-        self.locked
+        match self.own {
+            Some(own) => Some(own.locked),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::locked`].
-    ///
-    /// For opposing-side redaction, use [`Self::clear_own`] or
-    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_locked(&mut self, value: Option<bool>) {
-        self.locked = value;
+        if let Some(v) = value {
+            self.own_mut().locked = v;
+        } else if let Some(own) = &mut self.own {
+            own.locked = false;
+        }
     }
 
-    /// Whether and until when disassembling this item is allowed.
     #[must_use]
     #[inline]
     pub const fn disassembly(&self) -> Option<Disassembly> {
-        self.disassembly
+        match self.own {
+            Some(own) => own.disassembly,
+            None => None,
+        }
     }
 
-    /// Sets [`Self::disassembly`].
-    ///
-    /// For opposing-side redaction, use [`Self::clear_own`] or
-    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_disassembly(&mut self, value: Option<Disassembly>) {
-        self.disassembly = value;
+        if let Some(own) = &mut self.own {
+            own.disassembly = value;
+        } else if value.is_some() {
+            self.own_mut().disassembly = value;
+        }
     }
 
-    /// Gold a sale of this item would pay right now, absent on opposing units.
     #[must_use]
     #[inline]
     pub const fn sell_price(&self) -> Option<i32> {
-        self.sell_price
+        match self.own {
+            Some(own) => own.sell_price,
+            None => None,
+        }
     }
 
-    /// Sets [`Self::sell_price`].
-    ///
-    /// For opposing-side redaction, use [`Self::clear_own`] or
-    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_sell_price(&mut self, value: Option<i32>) {
-        self.sell_price = value;
+        if let Some(own) = &mut self.own {
+            own.sell_price = value;
+        } else if value.is_some() {
+            self.own_mut().sell_price = value;
+        }
     }
 
-    /// Clears the own-side runtime fields of this item for opposing-side disclosure.
-    ///
-    /// Intentionally preserves [`Self::mana_cost`] and [`Self::range`] to match
-    /// pre-existing opposing-side item redaction parity (unlike
-    /// [`AbilityView::clear_own`] and [`NeutralEquipmentView::clear_own`], which
-    /// clear `mana_cost`).
+    #[must_use]
     #[inline]
-    pub fn clear_own(&mut self) {
-        self.cooldown_left = Ticks::ZERO;
-        self.mute_left = Ticks::ZERO;
-        self.selling = None;
-        self.locked = None;
-        self.disassembly = None;
-        self.sell_price = None;
-        if let Some(rune) = &mut self.rune {
-            rune.ticks_left = None;
+    pub const fn rune_left(&self) -> Option<Ticks> {
+        match self.own {
+            Some(own) => own.rune_left,
+            None => None,
         }
     }
 }
 
 impl NeutralEquipmentView {
-    /// Ticks remaining before this neutral artifact can be used again.
+    #[inline]
+    pub fn own_mut(&mut self) -> &mut OwnNeutralView {
+        self.own.get_or_insert_default()
+    }
+
+    #[must_use]
+    #[inline]
+    pub const fn cooldown(&self) -> Option<CooldownView> {
+        match self.own {
+            Some(own) => own.cooldown,
+            None => None,
+        }
+    }
+
     #[must_use]
     #[inline]
     pub const fn cooldown_left(&self) -> Ticks {
-        self.cooldown_left
+        match self.cooldown() {
+            Some(cd) => cd.left,
+            None => Ticks::ZERO,
+        }
     }
 
-    /// Sets [`Self::cooldown_left`].
+    #[inline]
+    pub fn set_cooldown(&mut self, value: Option<CooldownView>) {
+        self.own_mut().cooldown = value;
+    }
+
     #[inline]
     pub fn set_cooldown_left(&mut self, value: Ticks) {
-        self.cooldown_left = value;
+        let own = self.own_mut();
+        own.cooldown = if value.is_zero() {
+            None
+        } else {
+            let total = own
+                .cooldown
+                .map_or(value, |cd| Ticks::new(cd.total.count().max(value.count())));
+            Some(CooldownView { left: value, total })
+        };
     }
 
-    /// Effective mana cost, absent on the opposing side.
     #[must_use]
     #[inline]
     pub const fn mana_cost(&self) -> Option<i32> {
-        self.mana_cost
+        match self.own {
+            Some(own) => Some(own.mana_cost),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::mana_cost`].
-    ///
-    /// For opposing-side redaction, use [`Self::clear_own`] or
-    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_mana_cost(&mut self, value: Option<i32>) {
-        self.mana_cost = value;
+        if let Some(v) = value {
+            self.own_mut().mana_cost = v;
+        } else if let Some(own) = &mut self.own {
+            own.mana_cost = 0;
+        }
     }
 
-    /// Whether the artifact's toggle is enabled.
+    #[must_use]
+    #[inline]
+    pub const fn range(&self) -> Option<i32> {
+        match self.own {
+            Some(own) => own.range,
+            None => None,
+        }
+    }
+
+    #[must_use]
+    #[inline]
+    pub const fn on(&self) -> Option<bool> {
+        match self.own {
+            Some(own) => own.on,
+            None => None,
+        }
+    }
+
     #[must_use]
     #[inline]
     pub const fn active(&self) -> bool {
-        self.active
+        matches!(self.on(), Some(true))
     }
 
-    /// Sets [`Self::active`].
     #[inline]
     pub fn set_active(&mut self, value: bool) {
-        self.active = value;
+        self.own_mut().on = Some(value);
     }
 
-    /// Clears the own-side runtime fields of this neutral artifact for opposing-side disclosure.
+    #[must_use]
     #[inline]
-    pub fn clear_own(&mut self) {
-        self.cooldown_left = Ticks::ZERO;
-        self.mana_cost = None;
-        self.active = false;
+    pub const fn crafted_tier(&self) -> Option<u8> {
+        match self.own {
+            Some(own) => own.crafted_tier,
+            None => None,
+        }
+    }
+}
+
+impl Clone for UnitView {
+    fn clone(&self) -> Self {
+        Self {
+            abilities: self.abilities.clone(),
+            items: self.items.clone(),
+            effects: self.effects.clone(),
+            barriers: self.barriers.clone(),
+            own: self.own.clone(),
+            ..*self
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.copy_from(source);
+    }
+}
+
+impl Clone for PlayerView {
+    fn clone(&self) -> Self {
+        Self {
+            own: self.own.clone(),
+            ..*self
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        let mut own = core::mem::take(&mut self.own);
+        match (&mut own, &source.own) {
+            (Some(dst), Some(src)) => dst.clone_from(src),
+            (dst, src) => dst.clone_from(src),
+        }
+        *self = Self { own, ..*source };
     }
 }
 
 impl UnitView {
-    /// Current fog-clearing vision radius, absent on the opposing side.
+    /// Opens and returns a mutable reference to own-side unit state.
+    #[inline]
+    pub fn own_mut(&mut self) -> &mut OwnUnitView {
+        self.own.get_or_insert_default()
+    }
+
     #[must_use]
     #[inline]
     pub const fn vision_radius(&self) -> Option<Fixed> {
-        self.vision_radius
+        match &self.own {
+            Some(own) => Some(own.vision_radius),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::vision_radius`].
-    ///
-    /// For opposing-side redaction, use [`Self::scrub_enemy_fields`] rather than
-    /// passing `None`.
     #[inline]
     pub fn set_vision_radius(&mut self, value: Option<Fixed>) {
-        self.vision_radius = value;
+        if let Some(v) = value {
+            self.own_mut().vision_radius = v;
+        } else if let Some(own) = &mut self.own {
+            own.vision_radius = Fixed::ZERO;
+        }
     }
 
-    /// Current True Sight radius, absent on the opposing side.
     #[must_use]
     #[inline]
     pub const fn true_sight_radius(&self) -> Option<Fixed> {
-        self.true_sight_radius
+        match &self.own {
+            Some(own) => Some(own.true_sight_radius),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::true_sight_radius`].
-    ///
-    /// For opposing-side redaction, use [`Self::scrub_enemy_fields`] rather than
-    /// passing `None`.
     #[inline]
     pub fn set_true_sight_radius(&mut self, value: Option<Fixed>) {
-        self.true_sight_radius = value;
+        if let Some(v) = value {
+            self.own_mut().true_sight_radius = v;
+        } else if let Some(own) = &mut self.own {
+            own.true_sight_radius = Fixed::ZERO;
+        }
     }
 
-    /// Active cast point, if any.
-    #[must_use]
-    #[inline]
-    pub const fn cast(&self) -> Option<CastView> {
-        self.cast
-    }
-
-    /// Sets [`Self::cast`].
-    #[inline]
-    pub fn set_cast(&mut self, value: Option<CastView>) {
-        self.cast = value;
-    }
-
-    /// Queued orders waiting on this unit.
     #[must_use]
     #[inline]
     pub fn queue(&self) -> &[Order] {
-        self.queue.as_slice()
+        match &self.own {
+            Some(own) => own.queue.as_slice(),
+            None => &[],
+        }
     }
 
-    /// Sets [`Self::queue`].
     #[inline]
     pub fn set_queue(&mut self, value: Vec<Order>) {
-        self.queue = value;
+        if let Some(own) = &mut self.own {
+            own.queue = value;
+        } else if !value.is_empty() {
+            self.own_mut().queue = value;
+        }
     }
 
-    /// Non-opening mutable access to [`Self::queue`], returning `None` when
-    /// own-side state is absent.
     #[inline]
     pub fn queue_mut(&mut self) -> Option<&mut Vec<Order>> {
-        Some(&mut self.queue)
+        self.own.as_mut().map(|own| &mut own.queue)
     }
 
-    /// Builder/fixture mutable access to [`Self::queue`], initializing own-side
-    /// state if absent.
-    ///
-    /// Post-redaction passes must use [`Self::queue_mut`] or
-    /// [`Self::truncate_own_buffers`] instead.
     #[inline]
     pub fn open_queue_mut(&mut self) -> &mut Vec<Order> {
-        &mut self.queue
+        &mut self.own_mut().queue
     }
 
-    /// Effective cooldown and mana-cost rate pair in basis points, when non-nominal.
+    #[must_use]
+    #[inline]
+    pub const fn rates(&self) -> Option<CastRates> {
+        match &self.own {
+            Some(own) => Some(own.rates),
+            None => None,
+        }
+    }
+
     #[must_use]
     #[inline]
     pub const fn cast_rates(&self) -> Option<(i32, i32)> {
-        self.cast_rates
+        match &self.own {
+            Some(own) if !own.rates.is_nominal() => {
+                Some((own.rates.cooldown_bp, own.rates.mana_cost_bp))
+            }
+            _ => None,
+        }
     }
 
-    /// Sets [`Self::cast_rates`].
     #[inline]
-    pub fn set_cast_rates(&mut self, value: Option<(i32, i32)>) {
-        self.cast_rates = value;
+    pub fn set_rates(&mut self, value: CastRates) {
+        self.own_mut().rates = value;
     }
 
-    /// Active ability channel, if any.
     #[must_use]
     #[inline]
-    pub const fn channel(&self) -> Option<ChannelView> {
-        self.channel
+    pub const fn panel(&self) -> Option<&StatPanelView> {
+        match &self.own {
+            Some(own) => own.panel.as_ref(),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::channel`].
-    #[inline]
-    pub fn set_channel(&mut self, value: Option<ChannelView>) {
-        self.channel = value;
-    }
-
-    /// Active body action phase, if any.
     #[must_use]
     #[inline]
-    pub const fn action_phase(&self) -> Option<ActionPhaseView> {
-        self.action_phase
+    pub const fn courier(&self) -> Option<CourierView> {
+        match &self.own {
+            Some(own) => own.courier,
+            None => None,
+        }
     }
 
-    /// Sets [`Self::action_phase`].
-    #[inline]
-    pub fn set_action_phase(&mut self, value: Option<ActionPhaseView>) {
-        self.action_phase = value;
-    }
-
-    /// Revision counter of the unit's ability layout.
     #[must_use]
     #[inline]
     pub const fn ability_layout_epoch(&self) -> u32 {
-        self.ability_layout_epoch
+        match &self.own {
+            Some(own) => own.ability_layout_epoch,
+            None => 0,
+        }
     }
 
-    /// Sets [`Self::ability_layout_epoch`].
     #[inline]
     pub fn set_ability_layout_epoch(&mut self, value: u32) {
-        self.ability_layout_epoch = value;
+        if let Some(own) = &mut self.own {
+            own.ability_layout_epoch = value;
+        } else if value != 0 {
+            self.own_mut().ability_layout_epoch = value;
+        }
     }
 
-    /// Item slot currently in its cast point or channel, if any.
     #[must_use]
     #[inline]
     pub const fn active_item(&self) -> Option<ItemSlot> {
-        self.active_item
+        match &self.own {
+            Some(own) => own.active_item,
+            None => None,
+        }
     }
 
-    /// Sets [`Self::active_item`].
     #[inline]
     pub fn set_active_item(&mut self, value: Option<ItemSlot>) {
-        self.active_item = value;
+        if let Some(own) = &mut self.own {
+            own.active_item = value;
+        } else if value.is_some() {
+            self.own_mut().active_item = value;
+        }
     }
 
-    /// Explicit seat-control bitmask, when control differs from owner-only.
     #[must_use]
     #[inline]
     pub const fn controllable_by(&self) -> Option<u16> {
-        self.controllable_by
+        match &self.own {
+            Some(own) => own.controllable_by,
+            None => None,
+        }
     }
 
-    /// Sets [`Self::controllable_by`].
-    ///
-    /// For opposing-side redaction, use [`Self::scrub_enemy_fields`] rather than
-    /// passing `None`.
     #[inline]
     pub fn set_controllable_by(&mut self, value: Option<u16>) {
-        self.controllable_by = value;
+        if let Some(own) = &mut self.own {
+            own.controllable_by = value;
+        } else if value.is_some() {
+            self.own_mut().controllable_by = value;
+        }
     }
 
-    /// Visible host driven by this hidden body's controller during occupancy.
-    #[must_use]
-    #[inline]
-    pub const fn control_host(&self) -> Option<EntityId> {
-        self.control_host
-    }
-
-    /// Sets [`Self::control_host`].
-    ///
-    /// For opposing-side redaction, use [`Self::scrub_enemy_fields`] rather than
-    /// passing `None`.
-    #[inline]
-    pub fn set_control_host(&mut self, value: Option<EntityId>) {
-        self.control_host = value;
-    }
-
-    /// Non-opening mutable access to the active [`Self::control_host`], returning
-    /// `None` when unset or when own-side state is absent.
-    #[inline]
-    pub fn control_host_mut(&mut self) -> Option<&mut EntityId> {
-        self.control_host.as_mut()
-    }
-
-    /// Who on this unit's own side may currently deny it.
     #[must_use]
     #[inline]
     pub const fn deny(&self) -> Option<&DenyEligibility> {
-        self.deny.as_ref()
+        match &self.own {
+            Some(own) => own.deny.as_ref(),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::deny`].
-    ///
-    /// For opposing-side redaction, use [`Self::scrub_enemy_fields`] rather than
-    /// passing `None`.
     #[inline]
     pub fn set_deny(&mut self, value: Option<DenyEligibility>) {
-        self.deny = value;
+        if let Some(own) = &mut self.own {
+            own.deny = value;
+        } else if value.is_some() {
+            self.own_mut().deny = value;
+        }
     }
 
-    /// Non-opening mutable access to [`Self::deny`], returning `None` when unset
-    /// or when own-side state is absent.
     #[inline]
     pub fn deny_mut(&mut self) -> Option<&mut DenyEligibility> {
-        self.deny.as_mut()
+        self.own.as_mut().and_then(|own| own.deny.as_mut())
     }
 
-    /// Removes and returns [`Self::deny`] without initializing own-side state if
-    /// absent.
     #[inline]
     pub fn take_deny(&mut self) -> Option<DenyEligibility> {
-        self.deny.take()
+        self.own.as_mut().and_then(|own| own.deny.take())
     }
 
-    /// Keeps only deny issuers matching `keep`, clearing [`Self::deny`] if an
-    /// [`DenyEligibility::Only`] list becomes empty.
-    ///
-    /// Does nothing when own-side state is absent.
     #[inline]
     pub fn retain_deny_issuers(&mut self, mut keep: impl FnMut(EntityId) -> bool) {
-        if let Some(DenyEligibility::Only(issuers)) = &mut self.deny {
+        if let Some(own) = &mut self.own
+            && let Some(DenyEligibility::Only(issuers)) = &mut own.deny
+        {
             issuers.retain(|&id| keep(id));
             if issuers.is_empty() {
-                self.deny = None;
+                own.deny = None;
             }
         }
     }
 
-    /// Hidden abilities in the unit's book, disclosed to its own side and full views.
     #[must_use]
     #[inline]
     pub fn hidden_abilities(&self) -> &[AbilityView] {
-        self.hidden_abilities.as_slice()
+        match &self.own {
+            Some(own) => own.hidden_abilities.as_slice(),
+            None => &[],
+        }
     }
 
-    /// Sets [`Self::hidden_abilities`].
     #[inline]
     pub fn set_hidden_abilities(&mut self, value: Vec<AbilityView>) {
-        self.hidden_abilities = value;
+        if let Some(own) = &mut self.own {
+            own.hidden_abilities = value;
+        } else if !value.is_empty() {
+            self.own_mut().hidden_abilities = value;
+        }
     }
 
-    /// Non-opening mutable access to [`Self::hidden_abilities`], returning `None`
-    /// when own-side state is absent.
     #[inline]
     pub fn hidden_abilities_mut(&mut self) -> Option<&mut Vec<AbilityView>> {
-        Some(&mut self.hidden_abilities)
+        self.own.as_mut().map(|own| &mut own.hidden_abilities)
     }
 
-    /// Builder/fixture mutable access to [`Self::hidden_abilities`], initializing
-    /// own-side state if absent.
-    ///
-    /// Post-redaction passes must use [`Self::hidden_abilities_mut`] or
-    /// [`Self::truncate_own_buffers`] instead.
     #[inline]
     pub fn open_hidden_abilities_mut(&mut self) -> &mut Vec<AbilityView> {
-        &mut self.hidden_abilities
+        &mut self.own_mut().hidden_abilities
     }
 
-    /// Builder-only opening borrow of the visible abilities slice alongside a
-    /// mutable handle to [`Self::hidden_abilities`].
     #[inline]
     pub fn split_abilities_mut(&mut self) -> (&[AbilityView], &mut Vec<AbilityView>) {
-        (&self.abilities, &mut self.hidden_abilities)
+        let own = self.own.get_or_insert_default();
+        (&self.abilities, &mut own.hidden_abilities)
     }
 
-    /// Truncates own-side variable-length buffers ([`Self::hidden_abilities`] and
-    /// [`Self::queue`]) to their protocol wire limits without initializing
-    /// own-side state if absent.
     #[inline]
     pub fn truncate_own_buffers(&mut self) {
         use crate::game_limits::{MAX_HIDDEN_ABILITIES, MAX_QUEUED_ORDERS};
-        self.hidden_abilities.truncate(MAX_HIDDEN_ABILITIES);
-        self.queue.truncate(MAX_QUEUED_ORDERS);
+        if let Some(own) = &mut self.own {
+            own.hidden_abilities.truncate(MAX_HIDDEN_ABILITIES);
+            own.queue.truncate(MAX_QUEUED_ORDERS);
+        }
     }
 
-    /// Returns whether every owned buffer on this unit fits its wire limit and
-    /// retains only ordinary geometric capacity for recycling.
     #[must_use]
     pub fn buffers_fit(&self) -> bool {
         use crate::game_limits::*;
         recyclable_buffer(&self.abilities, MAX_ABILITY_SLOTS)
-            && recyclable_buffer(&self.hidden_abilities, MAX_HIDDEN_ABILITIES)
             && recyclable_buffer(&self.items, HERO_ITEM_SLOTS)
             && recyclable_buffer(&self.effects, MAX_EFFECTS_PER_UNIT)
             && recyclable_buffer(&self.barriers, MAX_BARRIERS_PER_UNIT)
-            && recyclable_buffer(&self.queue, MAX_QUEUED_ORDERS)
-            && match &self.deny {
-                Some(DenyEligibility::Only(issuers)) => {
-                    recyclable_buffer(issuers, crate::limits::MAX_DENY_ISSUERS)
-                }
-                _ => true,
-            }
+            && self.own.as_ref().is_none_or(|own| {
+                recyclable_buffer(&own.hidden_abilities, MAX_HIDDEN_ABILITIES)
+                    && recyclable_buffer(&own.queue, MAX_QUEUED_ORDERS)
+                    && match &own.deny {
+                        Some(DenyEligibility::Only(issuers)) => {
+                            recyclable_buffer(issuers, crate::limits::MAX_DENY_ISSUERS)
+                        }
+                        _ => true,
+                    }
+            })
     }
 
-    /// Overwrites `self` with `source`, reusing every top-level `Vec` allocation
-    /// on `self` (`abilities`, `hidden_abilities`, `items`, `effects`, `barriers`,
-    /// `queue`). [`DenyEligibility::Only`] derives [`Clone`] and therefore clones
-    /// its inner issuer `Vec`.
-    ///
-    /// Struct update syntax copies every `Copy` field so adding a new field
-    /// that owns memory produces a compile error here.
+    /// Overwrites `self` with `source`, reusing every owned `Vec` allocation on `self`
+    /// (including `queue`, `hidden_abilities`, and `deny` inside `own`).
     pub fn copy_from(&mut self, source: &Self) {
         let mut abilities = core::mem::take(&mut self.abilities);
         let mut items = core::mem::take(&mut self.items);
         let mut effects = core::mem::take(&mut self.effects);
         let mut barriers = core::mem::take(&mut self.barriers);
-        let mut queue = core::mem::take(&mut self.queue);
-        let mut hidden_abilities = core::mem::take(&mut self.hidden_abilities);
-        let mut deny = core::mem::take(&mut self.deny);
+        let mut own = core::mem::take(&mut self.own);
         abilities.clone_from(&source.abilities);
-        hidden_abilities.clone_from(&source.hidden_abilities);
         items.clone_from(&source.items);
         effects.clone_from(&source.effects);
         barriers.clone_from(&source.barriers);
-        queue.clone_from(&source.queue);
-        deny.clone_from(&source.deny);
+        match (&mut own, &source.own) {
+            (Some(dst), Some(src)) => dst.clone_from(src),
+            (dst, src) => dst.clone_from(src),
+        }
         *self = Self {
             abilities,
-            hidden_abilities,
             items,
             effects,
             barriers,
-            queue,
-            deny,
+            own,
             ..*source
         };
     }
 
-    /// Scrubs the fields that only a unit's own side is told for opposing-side
-    /// disclosure, delegating rule-dependent ability redaction to `redact_ability`.
+    /// Single-line `own = None` fog redaction for opposing-side units, plus public-bar ability
+    /// scrubbing (`level = None`, non-public toggles off) and barrier filtering.
     pub fn scrub_enemy_fields(&mut self, mut redact_ability: impl FnMut(&mut AbilityView)) {
-        let Self {
-            id: _,
-            kind: _,
-            team,
-            pos: _,
-            facing: _,
-            hp: _,
-            max_hp: _,
-            mana: _,
-            max_mana: _,
-            move_speed: _,
-            attack_damage: _,
-            attack_range: _,
-            attack_time: _,
-            attack_point: _,
-            attack_speed: _,
-            armor: _,
-            magic_resist: _,
-            collision: _,
-            bound: _,
-            vision_radius,
-            true_sight_radius,
-            statuses: _,
-            attributes: _,
-            primary: _,
-            hero: _,
-            owner: _,
-            level: _,
-            abilities,
-            items,
-            effects: _,
-            attack_damage_min: _,
-            attack_damage_max: _,
-            hp_regen: _,
-            mana_regen: _,
-            town_portal,
-            neutral_creep: _,
-            cast,
-            queue,
-            status_resist: _,
-            evasion: _,
-            seen_by: _,
-            hit_health: _,
-            vision_grant: _,
-            cast_rates: _,
-            gathering: _,
-            lit_for: _,
-            forced: _,
-            channel: _,
-            creep_tier: _,
-            action_phase: _,
-            attack_speed_fraction: _,
-            ability_layout_epoch,
-            active_item,
-            controllable_by,
-            neutral,
-            is_illusion: _,
-            model_team_override: _,
-            barriers,
-            activity: _,
-            control_host,
-            summoned_by: _,
-            template: _,
-            objective_ready: _,
-            deny,
-            hidden_abilities,
-        } = self;
-        *deny = None;
-        hidden_abilities.clear();
-        barriers.retain(|barrier| barrier.effect.is_some());
-        *vision_radius = None;
-        *true_sight_radius = None;
-        *controllable_by = None;
-        *control_host = None;
-        if let Some(neutral) = neutral {
-            neutral.clear_own();
+        self.own = None;
+        self.barriers.retain(|barrier| barrier.effect.is_some());
+        if let Some(neutral) = &mut self.neutral {
+            neutral.own = None;
         }
-        *ability_layout_epoch = 0;
-        *active_item = None;
-        queue.clear();
-        if *team != Team::Neutral {
-            *cast = None;
-        }
-        for ability in abilities {
+        for ability in &mut self.abilities {
+            ability.own = None;
             redact_ability(ability);
         }
-        for item in items.iter_mut().flatten().chain(town_portal) {
-            item.clear_own();
+        for item in self.items.iter_mut().flatten().chain(&mut self.town_portal) {
+            item.own = None;
         }
     }
 }
 
 impl PlayerView {
-    /// Experience gathered over the whole match.
+    #[inline]
+    pub fn own_mut(&mut self) -> &mut OwnPlayerView {
+        self.own.get_or_insert_default()
+    }
+
     #[must_use]
     #[inline]
     pub const fn xp(&self) -> i32 {
-        self.xp
+        match &self.own {
+            Some(own) => own.xp,
+            None => 0,
+        }
     }
 
-    /// Sets [`Self::xp`].
     #[inline]
     pub fn set_xp(&mut self, value: i32) {
-        self.xp = value;
+        self.own_mut().xp = value;
     }
 
-    /// Unspent gold including the reliable share, absent for the opposing team.
     #[must_use]
     #[inline]
     pub const fn gold(&self) -> Option<i32> {
-        self.gold
+        match &self.own {
+            Some(own) => Some(own.gold),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::gold`].
     #[inline]
     pub fn set_gold(&mut self, value: Option<i32>) {
-        self.gold = value;
+        if let Some(v) = value {
+            self.own_mut().gold = v;
+        } else if let Some(own) = &mut self.own {
+            own.gold = 0;
+        }
     }
 
-    /// Six stash slots at the home shop, absent for the opposing team.
     #[must_use]
     #[inline]
     pub fn stash(&self) -> Option<&[Option<ItemView>]> {
-        self.stash.as_deref()
+        self.own.as_ref().and_then(|own| own.stash.as_deref())
     }
 
-    /// Sets [`Self::stash`].
     #[inline]
     pub fn set_stash(&mut self, value: Option<Vec<Option<ItemView>>>) {
-        self.stash = value;
+        if let Some(own) = &mut self.own {
+            own.stash = value;
+        } else if value.is_some() {
+            self.own_mut().stash = value;
+        }
     }
 
-    /// Non-opening mutable access to [`Self::stash`], returning `None` when unset
-    /// or when own-side state is absent.
     #[inline]
     pub fn stash_mut(&mut self) -> Option<&mut Vec<Option<ItemView>>> {
-        self.stash.as_mut()
+        self.own.as_mut().and_then(|own| own.stash.as_mut())
     }
 
-    /// Removes and returns [`Self::stash`] without initializing own-side state if
-    /// absent.
     #[inline]
     pub fn take_stash(&mut self) -> Option<Vec<Option<ItemView>>> {
-        self.stash.take()
+        self.own.as_mut().and_then(|own| own.stash.take())
     }
 
-    /// Fallen hero kit and kill cam, absent while alive or for the opposing team.
     #[must_use]
     #[inline]
     pub const fn kit(&self) -> Option<&Kit> {
-        self.kit.as_ref()
+        match &self.own {
+            Some(own) => own.kit.as_ref(),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::kit`].
+    #[must_use]
+    #[inline]
+    pub const fn kit_mana(&self) -> Option<i32> {
+        match &self.own {
+            Some(own) => own.kit_mana,
+            None => None,
+        }
+    }
+
     #[inline]
     pub fn set_kit(&mut self, value: Option<Kit>) {
-        self.kit = value;
+        if let Some(own) = &mut self.own {
+            own.kit = value;
+        } else if value.is_some() {
+            self.own_mut().kit = value;
+        }
     }
 
-    /// Non-opening mutable access to [`Self::kit`], returning `None` when unset
-    /// or when own-side state is absent.
     #[inline]
     pub fn kit_mut(&mut self) -> Option<&mut Kit> {
-        self.kit.as_mut()
+        self.own.as_mut().and_then(|own| own.kit.as_mut())
     }
 
-    /// Last hits and denies, absent for the opposing team.
     #[must_use]
     #[inline]
     pub const fn creep_score(&self) -> Option<CreepScore> {
-        self.creep_score
+        match &self.own {
+            Some(own) => Some(own.creep_score),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::creep_score`].
     #[inline]
     pub fn set_creep_score(&mut self, value: Option<CreepScore>) {
-        self.creep_score = value;
+        if let Some(v) = value {
+            self.own_mut().creep_score = v;
+        } else if let Some(own) = &mut self.own {
+            own.creep_score = CreepScore::default();
+        }
     }
 
-    /// Backpack grace history, absent for the opposing team.
     #[must_use]
     #[inline]
     pub const fn backpack(&self) -> Option<BackpackView> {
-        self.backpack
+        match &self.own {
+            Some(own) => Some(own.backpack),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::backpack`].
     #[inline]
     pub fn set_backpack(&mut self, value: Option<BackpackView>) {
-        self.backpack = value;
+        if let Some(v) = value {
+            self.own_mut().backpack = v;
+        } else if let Some(own) = &mut self.own {
+            own.backpack = BackpackView::default();
+        }
     }
 
-    /// Buyback cost, readiness, and penalty, absent for the opposing team.
     #[must_use]
     #[inline]
     pub const fn buyback(&self) -> Option<BuybackView> {
-        self.buyback
+        match &self.own {
+            Some(own) => Some(own.buyback),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::buyback`].
     #[inline]
     pub fn set_buyback(&mut self, value: Option<BuybackView>) {
-        self.buyback = value;
+        if let Some(v) = value {
+            self.own_mut().buyback = v;
+        } else if let Some(own) = &mut self.own {
+            own.buyback = BuybackView::default();
+        }
     }
 
-    /// Consumed hero upgrades, absent for the opposing team.
     #[must_use]
     #[inline]
     pub const fn upgrades(&self) -> Option<HeroUpgrades> {
-        self.upgrades
+        match &self.own {
+            Some(own) => Some(own.upgrades),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::upgrades`].
     #[inline]
     pub fn set_upgrades(&mut self, value: Option<HeroUpgrades>) {
-        self.upgrades = value;
+        if let Some(v) = value {
+            self.own_mut().upgrades = v;
+        } else if let Some(own) = &mut self.own {
+            own.upgrades = HeroUpgrades::default();
+        }
     }
 
-    /// Effective Scepter upgrade flag, absent for the opposing team.
-    #[must_use]
-    #[inline]
-    pub const fn scepter_active(&self) -> Option<bool> {
-        self.scepter_active
-    }
-
-    /// Sets [`Self::scepter_active`].
-    #[inline]
-    pub fn set_scepter_active(&mut self, value: Option<bool>) {
-        self.scepter_active = value;
-    }
-
-    /// Current net worth, absent for the opposing team.
     #[must_use]
     #[inline]
     pub const fn current_net_worth(&self) -> Option<i32> {
-        self.current_net_worth
+        match &self.own {
+            Some(own) => Some(own.net_worth),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::current_net_worth`].
     #[inline]
     pub fn set_current_net_worth(&mut self, value: Option<i32>) {
-        self.current_net_worth = value;
+        if let Some(v) = value {
+            self.own_mut().net_worth = v;
+        } else if let Some(own) = &mut self.own {
+            own.net_worth = 0;
+        }
     }
 
-    /// Dead courier's carried items, absent while alive, without a courier, or for opponents.
     #[must_use]
     #[inline]
     pub fn courier_bag(&self) -> Option<&[Option<ItemView>]> {
-        self.courier_bag.as_deref()
+        self.own.as_ref().and_then(|own| own.courier_bag.as_deref())
     }
 
-    /// Sets [`Self::courier_bag`].
     #[inline]
     pub fn set_courier_bag(&mut self, value: Option<Vec<Option<ItemView>>>) {
-        self.courier_bag = value;
+        if let Some(own) = &mut self.own {
+            own.courier_bag = value;
+        } else if value.is_some() {
+            self.own_mut().courier_bag = value;
+        }
     }
 
-    /// Non-opening mutable access to [`Self::courier_bag`], returning `None` when
-    /// unset or when own-side state is absent.
     #[inline]
     pub fn courier_bag_mut(&mut self) -> Option<&mut Vec<Option<ItemView>>> {
-        self.courier_bag.as_mut()
+        self.own.as_mut().and_then(|own| own.courier_bag.as_mut())
     }
 
-    /// Ticks remaining before the seat's dead courier respawns.
     #[must_use]
     #[inline]
     pub const fn courier_respawn_left(&self) -> Option<Ticks> {
-        self.courier_respawn_left
+        match &self.own {
+            Some(own) => own.courier_respawn_left,
+            None => None,
+        }
     }
 
-    /// Sets [`Self::courier_respawn_left`].
     #[inline]
     pub fn set_courier_respawn_left(&mut self, value: Option<Ticks>) {
-        self.courier_respawn_left = value;
+        if let Some(own) = &mut self.own {
+            own.courier_respawn_left = value;
+        } else if value.is_some() {
+            self.own_mut().courier_respawn_left = value;
+        }
     }
 
-    /// Reliable share of [`Self::gold`], absent on the opposing side.
     #[must_use]
     #[inline]
     pub const fn reliable_gold(&self) -> Option<i32> {
-        self.reliable_gold
+        match &self.own {
+            Some(own) => Some(own.reliable_gold),
+            None => None,
+        }
     }
 
-    /// Sets [`Self::reliable_gold`].
     #[inline]
     pub fn set_reliable_gold(&mut self, value: Option<i32>) {
-        self.reliable_gold = value;
+        if let Some(v) = value {
+            self.own_mut().reliable_gold = v;
+        } else if let Some(own) = &mut self.own {
+            own.reliable_gold = 0;
+        }
     }
 
-    /// Projected respawn wait on a hero death right now, absent for opponents.
+    /// All rolled neutral offer tiers for this seat (empty when disabled or opposing).
     #[must_use]
     #[inline]
-    pub const fn death_time(&self) -> Option<Ticks> {
-        self.death_time
+    pub fn neutral_offers(&self) -> &[NeutralOfferView] {
+        match &self.own {
+            Some(own) => own.neutral_offers.as_slice(),
+            None => &[],
+        }
     }
 
-    /// Sets [`Self::death_time`].
-    #[inline]
-    pub fn set_death_time(&mut self, value: Option<Ticks>) {
-        self.death_time = value;
-    }
-
-    /// Private Madstone balance and current neutral crafting offer.
+    /// The active neutral offer row (matching `offer_tier`, or the first row when no offer is open).
     #[must_use]
     #[inline]
-    pub const fn neutral_offer(&self) -> Option<&NeutralOfferView> {
-        self.neutral_offer.as_ref()
+    pub fn neutral_offer(&self) -> Option<&NeutralOfferView> {
+        let offers = self.neutral_offers();
+        offers
+            .iter()
+            .find(|offer| offer.offer_tier == Some(offer.tier))
+            .or_else(|| offers.first())
     }
 
-    /// Sets [`Self::neutral_offer`].
     #[inline]
-    pub fn set_neutral_offer(&mut self, value: Option<NeutralOfferView>) {
-        self.neutral_offer = value;
-    }
-
-    /// Non-opening mutable access to [`Self::neutral_offer`], returning `None`
-    /// when unset or when own-side state is absent.
-    #[inline]
-    pub fn neutral_offer_mut(&mut self) -> Option<&mut NeutralOfferView> {
-        self.neutral_offer.as_mut()
-    }
-
-    /// Removes and returns [`Self::neutral_offer`] without initializing own-side
-    /// state if absent.
-    #[inline]
-    pub fn take_neutral_offer(&mut self) -> Option<NeutralOfferView> {
-        self.neutral_offer.take()
+    pub fn take_neutral_offers(&mut self) -> Vec<NeutralOfferView> {
+        self.own
+            .as_mut()
+            .map_or_else(Vec::new, |own| core::mem::take(&mut own.neutral_offers))
     }
 
     /// Returns whether every owned buffer on this player fits its wire limit and
@@ -1015,20 +1449,23 @@ impl PlayerView {
     #[must_use]
     pub fn buffers_fit(&self) -> bool {
         use crate::game_limits::*;
-        self.stash
-            .as_ref()
-            .is_none_or(|stash| recyclable_buffer(stash, STASH_SLOTS))
-            && self
-                .courier_bag
+        self.own.as_ref().is_none_or(|own| {
+            own.stash
                 .as_ref()
-                .is_none_or(|bag| recyclable_buffer(bag, COURIER_ITEM_SLOTS))
-            && self.kit.as_ref().is_none_or(|kit| {
-                recyclable_buffer(&kit.abilities, MAX_ABILITY_SLOTS)
-                    && recyclable_buffer(&kit.items, HERO_ITEM_SLOTS)
-            })
-            && self.neutral_offer.as_ref().is_none_or(|offer| {
-                recyclable_buffer(&offer.artifacts, MAX_NEUTRAL_ARTIFACTS)
-                    && recyclable_buffer(&offer.enchantments, MAX_NEUTRAL_ENCHANTMENTS)
-            })
+                .is_none_or(|stash| recyclable_buffer(stash, STASH_SLOTS))
+                && own
+                    .courier_bag
+                    .as_ref()
+                    .is_none_or(|bag| recyclable_buffer(bag, COURIER_ITEM_SLOTS))
+                && own.kit.as_ref().is_none_or(|kit| {
+                    recyclable_buffer(&kit.abilities, MAX_ABILITY_SLOTS)
+                        && recyclable_buffer(&kit.items, HERO_ITEM_SLOTS)
+                })
+                && recyclable_buffer(&own.neutral_offers, MAX_NEUTRAL_TIERS)
+                && own.neutral_offers.iter().all(|offer| {
+                    recyclable_buffer(&offer.artifacts, MAX_NEUTRAL_ARTIFACTS)
+                        && recyclable_buffer(&offer.enchantments, MAX_NEUTRAL_ENCHANTMENTS)
+                })
+        })
     }
 }

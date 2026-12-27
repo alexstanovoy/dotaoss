@@ -3,7 +3,7 @@ use crate::{
     dota_conformance::{assert_body_completes, assert_body_completes_as, workshop_team},
     support,
 };
-use dotaoss_client::{IssuedOrder, Lobby};
+use dotaoss_client_sdk::{IssuedOrder, Lobby};
 use dotaoss_core::{CaptainsModeConfig, DOTA_ID};
 use dotaoss_lua::{BotSeat, LuaTeam, ModuleBank, SCRIPT_LIMITS};
 use dotaoss_proto::{

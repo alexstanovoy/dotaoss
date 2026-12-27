@@ -122,13 +122,7 @@ fn press_the_attack_reach_includes_an_aether_lens() {
 #[test]
 fn legion_commander_ability_bar_hides_outfight_them() {
     let (s, [legion]) = TestServer::arena([Seat::rad(HeroId::LEGION_COMMANDER).level(1)]).build();
-    let bar: Vec<Ab> = s
-        .view(legion)
-        .abilities
-        .iter()
-        .filter(|a| a.visible())
-        .map(|a| a.id)
-        .collect();
+    let bar: Vec<Ab> = s.view(legion).visible_abilities().map(|a| a.id).collect();
     assert_eq!(
         bar,
         [

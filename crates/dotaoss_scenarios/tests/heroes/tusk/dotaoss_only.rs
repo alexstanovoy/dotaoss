@@ -6,8 +6,7 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 fn shown_bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
-    let bar = s.view(seat).as_view().abilities.iter();
-    bar.filter(|a| a.visible()).map(|a| a.id).collect()
+    s.view(seat).visible_abilities().map(|a| a.id).collect()
 }
 
 fn tusk_and_pudge(dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -58,7 +57,7 @@ fn tag_team_counts_down_on_tusk_himself() {
     assert!(s.view(pudge).has_effect_from(tag_team));
     let own = s.view(tusk).effect_from(tag_team);
     assert_eq!(
-        own.and_then(|e| e.ticks_total).map(|t| t.count()),
+        own.and_then(|e| e.time.map(|t| t.total)).map(|t| t.count()),
         Some(180)
     );
 }

@@ -18,7 +18,7 @@ pub mod laning;
 mod workshop;
 const COMMAND_RETRY_TICKS: u32 = dotaoss_core::rules::TICKS_PER_SECOND;
 pub(crate) const BLOCKED_STATUS: u32 =
-    StatusFlags::STUNNED | StatusFlags::FEARED | StatusFlags::CASTING | StatusFlags::CHANNELLING;
+    StatusFlags::STUNNED | StatusFlags::FEARED | StatusFlags::CHANNELLING;
 
 pub use auxiliary::{AuxiliaryHook, auxiliary};
 use dotaoss_bot_sdk::{
@@ -28,7 +28,7 @@ use dotaoss_bot_sdk::{
     orders::Controllers,
     shop::{Buyer, Plan, Purchase},
 };
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{
     AbilityView, EntityId, Fixed, ItemId, ItemSlot, ItemView, Order, SlotId, StatusFlags, Team,
     UnitKind, UnitView, Vec2,
@@ -409,6 +409,12 @@ pub(crate) fn hero_context<'a>(
 
 pub(crate) fn is_blocked(unit: &UnitView) -> bool {
     unit.statuses.bits & BLOCKED_STATUS != 0
+        || unit.action.is_some_and(|action| {
+            matches!(
+                action.phase,
+                dotaoss_proto::ActionPhase::CastPoint | dotaoss_proto::ActionPhase::Channel
+            )
+        })
 }
 
 pub(crate) fn pending_cast_or_use(state: &Seat<'_>) -> bool {

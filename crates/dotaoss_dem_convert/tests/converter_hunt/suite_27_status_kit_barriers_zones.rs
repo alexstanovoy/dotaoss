@@ -458,9 +458,8 @@ fn lifestealer_infesting_allied_hero_does_not_set_control_host() {
     );
 
     assert_eq!(
-        ls.control_host(),
-        None,
-        "Lifestealer infesting an allied hero does not control the hero and must report control_host == None"
+        ls.host, None,
+        "Lifestealer infesting an allied hero does not control the hero and must report host == None"
     );
 }
 
@@ -650,22 +649,26 @@ fn mars_spear_shard_fire_trail_and_luna_ground_eclipse_emit_ground_zones() {
         "sanity: Mars and Luna must stand in snapshot"
     );
 
-    let mars_zone = snap
-        .ground_zones
-        .iter()
-        .find(|z| z.ability == AbilityId::MARS_SPEAR && z.team == Team::Radiant);
+    let mars_zone = snap.ground_zones.iter().find(|z| {
+        z.inflictor == Inflictor::Ability(AbilityId::MARS_SPEAR) && z.team == Team::Radiant
+    });
     let luna_zone = snap
         .ground_zones
         .iter()
-        .find(|z| z.ability == AbilityId::ECLIPSE && z.team == Team::Dire);
+        .find(|z| z.inflictor == Inflictor::Ability(AbilityId::ECLIPSE) && z.team == Team::Dire);
+    let zone_r = |z: &dotaoss_proto::GroundZoneView| match z.shape {
+        dotaoss_proto::ZoneShape::Circle { radius } => radius,
+        dotaoss_proto::ZoneShape::Ring { outer, .. } => outer,
+        dotaoss_proto::ZoneShape::Wall { half_width, .. } => half_width,
+    };
 
     assert_eq!(
-        mars_zone.map(|z| z.radius),
+        mars_zone.map(zone_r),
         Some(200),
         "Mars Spear Shard fire trail thinker must project a 200-radius MARS_SPEAR GroundZoneView"
     );
     assert_eq!(
-        luna_zone.map(|z| z.radius),
+        luna_zone.map(zone_r),
         Some(675),
         "Luna Scepter ground Eclipse thinker must project a 675-radius ECLIPSE GroundZoneView"
     );

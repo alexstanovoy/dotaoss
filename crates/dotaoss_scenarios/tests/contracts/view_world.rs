@@ -10,12 +10,12 @@ use std::time::Duration;
 use dotaoss_core::admission::{UnknownReason, Verdict};
 use dotaoss_core::{DOTA_ID, DOTA_TWIN_GATES, map_of, max_channel_ticks, rules};
 use dotaoss_proto::{
-    AbilityId as Ab, AbilitySlot, Angle, ChannelView, Cheat, ControlKind as Ck, EffectId as Ef,
-    EffectView, EntityId, EventKind, Fixed, FlightEnd, ForcedPhase as Fp, HeroId, Inflictor,
-    ItemId, ItemSlot, MAX_DECODED_BYTES, MAX_PAYLOAD_LEN, ObjectiveKind, ObjectiveReadiness,
-    ObjectiveSet, Order, RejectReason as Rj, RelocationCause as Rc, RulePreset, ServerMsg,
-    SkippedTick, SlotId, StatusFlags as Sf, TalentSlot, Target, Team, UnitKind as Uk, Vec2,
-    decode_payload, encode_frame_to_vec,
+    AbilityId as Ab, AbilitySlot, ActionPhase, Angle, Beat, Cheat, ControlKind as Ck,
+    EffectId as Ef, EffectView, EntityId, EventKind, Fixed, FlightEnd, ForcedPhase as Fp, HeroId,
+    Inflictor, ItemId, ItemSlot, MAX_DECODED_BYTES, MAX_PAYLOAD_LEN, ObjectiveKind,
+    ObjectiveReadiness, ObjectiveSet, Order, RejectReason as Rj, RelocationCause as Rc, RulePreset,
+    ServerMsg, SkippedTick, SlotId, StatusFlags as Sf, TalentSlot, Target, Team, UnitActionView,
+    UnitKind as Uk, Vec2, ZoneShape, decode_payload, encode_frame_to_vec,
 };
 use dotaoss_testkit::{
     ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, offset,
@@ -92,17 +92,23 @@ fn observe_channel(
     let (mut max_own, mut max_enemy, mut started) = (0u32, 0u32, false);
     while s.game_time() - start_t < max_dur {
         s.advance(50.ms());
-        let own_ch = s.try_view(caster).and_then(|u| u.channel());
+        let own_tick = s.view_of(caster).tick;
+        let own_ch = s
+            .try_view(caster)
+            .and_then(|u| u.action)
+            .filter(|a| a.phase == ActionPhase::Channel);
         let foe_v = s.view_of(foe);
+        let foe_tick = foe_v.tick;
         let foe_bodies: Vec<_> = foe_v
             .units()
             .filter(|u| u.owner == Some(c_slot) && u.kind == Uk::Hero)
             .collect();
         if let Some(ch) = own_ch
-            && ch.ability == ab
+            && ch.inflictor == Some(Inflictor::Ability(ab))
         {
             started = true;
-            max_own = max_own.max(ch.elapsed.count());
+            let elapsed = (ch.phase_zero.until(own_tick) / Beat::PER_TICK) as u32;
+            max_own = max_own.max(elapsed);
             if hides {
                 assert!(
                     foe_v.player(c_slot).unwrap().unit.is_none() && foe_bodies.is_empty(),
@@ -114,12 +120,14 @@ fn observe_channel(
         }
         if let Some(el) = foe_bodies
             .iter()
-            .filter_map(|u| u.channel())
-            .filter(|ch| ch.ability == ab)
-            .map(|ch| ch.elapsed)
+            .filter_map(|u| u.action)
+            .filter(|ch| {
+                ch.phase == ActionPhase::Channel && ch.inflictor == Some(Inflictor::Ability(ab))
+            })
+            .map(|ch| (ch.phase_zero.until(foe_tick) / Beat::PER_TICK) as u32)
             .max()
         {
-            max_enemy = max_enemy.max(el.count());
+            max_enemy = max_enemy.max(el);
         }
     }
     assert!(
@@ -189,10 +197,13 @@ fn channels_outpost_teleport_and_fiends_gate_warp() {
     let (mut max_warp, start) = (0u32, s.game_time());
     while s.game_time() - start < 3.6.s() {
         s.advance(50.ms());
-        if let Some(ch) = s.view(st[0]).channel()
-            && ch.ability == Ab::TWIN_GATE_WARP
+        let now = s.view_of(st[0]).tick;
+        if let Some(ch) = s.view(st[0]).action
+            && ch.phase == ActionPhase::Channel
+            && ch.inflictor == Some(Inflictor::Ability(Ab::TWIN_GATE_WARP))
         {
-            max_warp = max_warp.max(ch.elapsed.count());
+            let elapsed = (ch.phase_zero.until(now) / Beat::PER_TICK) as u32;
+            max_warp = max_warp.max(elapsed);
         }
     }
     assert!(
@@ -211,17 +222,21 @@ fn channels_edda_rank5_gaze_validation_boundary_and_orb_casts() {
     let foe = Target::Unit(s.entity_of(st[0], st[1]).unwrap());
     observe_channel(&mut s, st[0], st[1], Ab::SINISTER_GAZE, foe, 65);
 
-    let (s, st) = channel_arena(true, HeroId::SHADOW_SHAMAN, None);
+    let (mut s, st) = channel_arena(true, HeroId::SHADOW_SHAMAN, None);
     let (bound, uid) = (max_channel_ticks(Ab::SHACKLES), s.view(st[0]).id);
+    s.advance(Duration::from_secs(u64::from(bound) / 30 + 2));
     let ingest = |elapsed: u32| {
         let mut view = s.view_of(st[0]).as_view().clone();
         view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
+        let began = dotaoss_proto::Tick::new(view.tick.index().saturating_sub(elapsed));
         let h = view.units.iter_mut().find(|u| u.id == uid).unwrap();
         h.statuses.bits |= Sf::CHANNELLING;
-        h.set_channel(Some(ChannelView {
-            ability: Ab::SHACKLES,
-            elapsed: dotaoss_proto::Ticks::new(elapsed),
-        }));
+        h.action = Some(UnitActionView {
+            began,
+            phase: ActionPhase::Channel,
+            phase_zero: Beat::at(began),
+            inflictor: Some(Inflictor::Ability(Ab::SHACKLES)),
+        });
         let tick = view.tick;
         let team = view.viewer.unwrap_or(Team::Radiant);
         s.session(st[0]).clone().ingest(
@@ -301,13 +316,16 @@ fn client_facts_arena_of_blood_ground_zone_and_fog() {
         .view_of(mars)
         .ground_zones
         .iter()
-        .find(|z| z.ability == Ab::ARENA_OF_BLOOD)
+        .find(|z| z.inflictor == Inflictor::Ability(Ab::ARENA_OF_BLOOD))
         .expect("Arena zone");
-    assert_eq!((zone.center, zone.radius), (center, 550));
+    assert_eq!(
+        (zone.at, zone.shape),
+        (center, ZoneShape::Circle { radius: 550 })
+    );
     assert!(
-        zone.remaining_ticks.count() > 150
-            && zone.remaining_ticks.count() <= 165
-            && zone.formation_ticks.count() <= 3
+        zone.remaining.count() > 150
+            && zone.remaining.count() <= 165
+            && zone.formation.count() <= 3
     );
     assert_eq!(s.ground_zone_count(dire, Ab::ARENA_OF_BLOOD), 0);
 }
@@ -464,15 +482,16 @@ fn client_facts_fogged_death_pose_and_respawn_events() {
     s.hero(mars).suicide();
     assert!(has_ev(&s, mars, mark, |e| matches!(
         e,
-        EventKind::UnitDeathPose { unit, at, facing, audience: None } if (*unit, *at, *facing) == (m_id, m_pos, m_face)
+        EventKind::Died {
+            unit,
+            pose: Some(pose),
+            audience: None,
+            ..
+        } if (*unit, pose.at, pose.facing) == (m_id, m_pos, m_face)
     )));
     assert!(has_ev(&s, dire, mark, |e| matches!(
         e,
-        EventKind::Died { .. }
-    )));
-    assert!(!has_ev(&s, dire, mark, |e| matches!(
-        e,
-        EventKind::UnitDeathPose { .. }
+        EventKind::Died { pose: None, .. }
     )));
 
     s.hero(mars).respawn();
@@ -553,10 +572,14 @@ fn record_forced_for(s: &mut TestServer, dur: Duration, seen: &mut Vec<(Ab, Fp)>
     while s.game_time() - start < dur {
         s.advance(50.ms());
         for u in s.full_view().units() {
-            if let Some(f) = u.forced
-                && !seen.contains(&(f.ability, f.phase))
-            {
-                seen.push((f.ability, f.phase));
+            if let Some(f) = u.forced {
+                let ab = match f.inflictor {
+                    Some(Inflictor::Ability(ab)) => ab,
+                    _ => Ab(0),
+                };
+                if !seen.contains(&(ab, f.phase)) {
+                    seen.push((ab, f.phase));
+                }
             }
         }
     }
@@ -567,9 +590,12 @@ fn record_lifts_for(s: &mut TestServer, dur: Duration) -> Vec<Ef> {
     while s.game_time() - start < dur {
         s.advance(50.ms());
         for u in s.full_view().units() {
-            if u.forced
-                .is_some_and(|f| f.ability == Ab(0) && f.phase == Fp::Airborne)
-            {
+            if u.forced.is_some_and(|f| {
+                f.phase == Fp::Airborne
+                    && u.effects
+                        .iter()
+                        .any(|e| dotaoss_core::lifts_as_cyclone(e.id))
+            }) {
                 for e in &u.effects {
                     if !lifts.contains(&e.id) {
                         lifts.push(e.id);
@@ -979,12 +1005,12 @@ fn objective_readiness_watcher_fog_lighting_and_lamp_off_replay() {
     let mark = s.checkpoint();
     assert_obj_pair(&s, rad, dire, Uk::Watcher, pos, LOCKED, None);
     s.start_game();
-    assert_obj_pair(&s, rad, dire, Uk::Watcher, pos, BOTH_READY, None);
+    assert_obj_pair(&s, rad, dire, Uk::Watcher, pos, BOTH_READY, BOTH_READY);
 
     let rad_w = obj_near(&s, rad, Uk::Watcher, pos);
     s.hero(rad).attack(rad_w);
     wait_obj(&mut s, rad, Uk::Watcher, pos, DIRE_READY, 3.s());
-    assert_eq!(obj_readiness(&s, dire, Uk::Watcher, pos), None);
+    assert_eq!(obj_readiness(&s, dire, Uk::Watcher, pos), BOTH_READY);
     s.hero(dire).at(offset(pos, -120, 0));
     assert_eq!(obj_readiness(&s, dire, Uk::Watcher, pos), DIRE_READY);
     let dire_w = obj_near(&s, dire, Uk::Watcher, pos);
@@ -1616,10 +1642,8 @@ fn timed_clocks(s: &TestServer, seat: SeatHandle, ab: Ab) -> Vec<(u32, u32)> {
         .flat_map(|u| u.effects.iter())
         .filter(|e| e.id == Ef::TIMED_LIFE && e.inflictor == Some(Inflictor::Ability(ab)))
         .map(|e| {
-            (
-                e.ticks_left.unwrap().count(),
-                e.ticks_total.unwrap().count(),
-            )
+            let t = e.time.unwrap();
+            (t.left.count(), t.total.count())
         })
         .collect()
 }
@@ -1680,13 +1704,9 @@ fn tb_sheet(s: &TestServer, seat: SeatHandle) -> TbImageSheet {
                 .filter_map(|e| match e {
                     EffectView {
                         id: Ef::ILLUSION | Ef::TIMED_LIFE,
-                        ticks_left,
-                        ticks_total,
+                        time,
                         ..
-                    } => Some((
-                        ticks_left.map(dotaoss_proto::Ticks::count),
-                        ticks_total.map(dotaoss_proto::Ticks::count),
-                    )),
+                    } => Some((time.map(|t| t.left.count()), time.map(|t| t.total.count()))),
                     _ => None,
                 })
                 .collect();
@@ -1720,10 +1740,10 @@ fn summon_lifetimes_serpent_wards_and_leviathans_catch() {
 
     let (mut s, [th, foe]) = summon_arena(HeroId::TIDEHUNTER, false);
     let foe_id = s.entity_of(th, foe).unwrap();
-    let destroy = dotaoss_client::IssuedOrder::cheat(Cheat::Destroy {
+    let destroy = dotaoss_client_sdk::IssuedOrder::cheat(Cheat::Destroy {
         target: Target::Unit(foe_id),
     });
-    let tp = dotaoss_client::IssuedOrder::cheat(Cheat::Teleport {
+    let tp = dotaoss_client_sdk::IssuedOrder::cheat(Cheat::Teleport {
         at: offset(ARENA_WEST, -600, 0),
     });
     s.step_seat_orders(&[(th, destroy), (th, tp)]);
@@ -1865,7 +1885,7 @@ fn earthshaker_fissure_and_shard_aftershock_pulse_are_projected() {
         .view_of(es)
         .ground_zones
         .iter()
-        .any(|z| z.ability == Ab::FISSURE);
+        .any(|z| z.inflictor == Inflictor::Ability(Ab::FISSURE));
     assert!(
         has_fissure_zone,
         "Active Fissure barrier must be projected in WorldView.ground_zones"
@@ -1910,11 +1930,11 @@ fn luna_scepter_ally_eclipse_ground_zone_tracks_host_position() {
         .view_of(luna)
         .ground_zones
         .iter()
-        .find(|z| z.ability == Ab::ECLIPSE)
+        .find(|z| z.inflictor == Inflictor::Ability(Ab::ECLIPSE))
         .copied()
         .expect("Eclipse ground zone present");
     assert_eq!(
-        zone0.center,
+        zone0.at,
         s.view(ally).pos,
         "Ally-targeted Eclipse ground zone must center on host Sven, not Vec2::ZERO"
     );
@@ -1925,11 +1945,11 @@ fn luna_scepter_ally_eclipse_ground_zone_tracks_host_position() {
         .view_of(luna)
         .ground_zones
         .iter()
-        .find(|z| z.ability == Ab::ECLIPSE)
+        .find(|z| z.inflictor == Inflictor::Ability(Ab::ECLIPSE))
         .copied()
         .expect("Eclipse ground zone still present after host moves");
     assert_eq!(
-        zone1.center,
+        zone1.at,
         s.view(ally).pos,
         "Ally-targeted Eclipse ground zone must follow host Sven as Sven moves"
     );
@@ -1984,7 +2004,7 @@ fn dark_seer_wall_projects_ground_zone() {
         s.view_of(ds)
             .ground_zones
             .iter()
-            .any(|z| z.ability == Ab::WALL_OF_REPLICA),
+            .any(|z| z.inflictor == Inflictor::Ability(Ab::WALL_OF_REPLICA)),
         "Dark Seer Wall of Replica must be projected in WorldView.ground_zones"
     );
 }
@@ -2010,7 +2030,7 @@ fn underlord_firestorm_projects_ground_zone() {
         s.view_of(ul)
             .ground_zones
             .iter()
-            .any(|z| z.ability == Ab::FIRESTORM),
+            .any(|z| z.inflictor == Inflictor::Ability(Ab::FIRESTORM)),
         "Underlord Firestorm must be projected in WorldView.ground_zones"
     );
 }
@@ -2036,7 +2056,7 @@ fn leshrac_initial_split_earth_projects_ground_zone() {
         s.view_of(lesh)
             .ground_zones
             .iter()
-            .any(|z| z.ability == Ab::SPLIT_EARTH),
+            .any(|z| z.inflictor == Inflictor::Ability(Ab::SPLIT_EARTH)),
         "Leshrac initial Split Earth (0.35s formation) must be projected in WorldView.ground_zones"
     );
 }

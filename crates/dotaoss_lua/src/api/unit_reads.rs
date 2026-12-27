@@ -93,7 +93,7 @@ pub(super) fn base_definition(state: &State, id: EntityId) -> Option<&'static Un
     if let Some(hero) = state.hero(id).and_then(dotaoss_core::hero_def) {
         return Some(hero.unit);
     }
-    dotaoss_client::unit_definition(state.snapshot.as_ref()?.map, state.unit(id)?)
+    dotaoss_client_sdk::unit_definition(state.snapshot.as_ref()?.map, state.unit(id)?)
 }
 
 pub(super) fn item_value(vm: &mut Vm, items: &[Option<ItemView>]) -> Result<i32, LuaError> {
@@ -320,15 +320,18 @@ fn unit_read(
                     unit.is_some_and(|unit| AbilityEvalContext::from_unit(unit).scepter)
                 }),
         ),
-        "IsInvulnerable" | "IsMagicImmune" | "IsChanneling" | "IsUsingAbility" => {
+        "IsInvulnerable" | "IsMagicImmune" | "IsChanneling" => {
             let flag = match name {
                 "IsInvulnerable" => StatusFlags::INVULNERABLE,
                 "IsMagicImmune" => StatusFlags::MAGIC_IMMUNE,
-                "IsChanneling" => StatusFlags::CHANNELLING,
-                _ => StatusFlags::CASTING,
+                _ => StatusFlags::CHANNELLING,
             };
             Value::Boolean(unit.is_some_and(|unit| unit.statuses.bits & flag != 0))
         }
+        "IsUsingAbility" => Value::Boolean(unit.is_some_and(|unit| {
+            unit.action
+                .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::CastPoint)
+        })),
         "IsNull" => Value::Boolean(if state.workshop_layout {
             !state.askable(id)
         } else {
@@ -467,9 +470,9 @@ fn control_state(
     }
     let on = !state.is_dead_hero(id)
         && state.unit(id).is_some_and(|unit| match name {
-            "IsSilenced" => dotaoss_client::unit_state::is_silenced(unit),
-            "IsRooted" => dotaoss_client::unit_state::is_rooted(unit),
-            "IsDisarmed" => dotaoss_client::unit_state::is_disarmed(unit),
+            "IsSilenced" => dotaoss_client_sdk::unit_state::is_silenced(unit),
+            "IsRooted" => dotaoss_client_sdk::unit_state::is_rooted(unit),
+            "IsDisarmed" => dotaoss_client_sdk::unit_state::is_disarmed(unit),
             _ => unreachable!(),
         });
     vm.results(&[Value::Boolean(on)])
@@ -801,13 +804,13 @@ fn ability_points(
         .find(|talent| talent.slot == player.slot);
     // A retained body that is out of view (a dead hero's) is frozen; the player record is live.
     if let Some(known) = known.filter(|known| known.visible) {
-        return dotaoss_client::ability_points(&known.unit, talent, state.team).map(i32::from);
+        return dotaoss_client_sdk::ability_points(&known.unit, talent, state.team).map(i32::from);
     }
     state
         .ability_book(id)
         .zip(talent)
         .map(|(abilities, talent)| {
-            i32::from(dotaoss_client::unspent_points(
+            i32::from(dotaoss_client_sdk::unspent_points(
                 player.level,
                 abilities,
                 talent.attribute_bonus,

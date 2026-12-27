@@ -30,14 +30,7 @@ fn largo_songs_are_hidden_outside_amphibian_rhapsody() {
     .passive()
     .build();
     s.advance(200.ms());
-    let bar: Vec<Ab> = s
-        .view(largo)
-        .as_view()
-        .abilities
-        .iter()
-        .filter(|a| a.visible())
-        .map(|a| a.id)
-        .collect();
+    let bar: Vec<Ab> = s.view(largo).visible_abilities().map(|a| a.id).collect();
     assert_eq!(
         bar,
         [

@@ -55,7 +55,7 @@ dotaoss_bot_sdk = { workspace = true, features = ["play"] }
 dotaoss_wire = { workspace = true, features = ["test-support"] }
 dotaoss_dev_features.workspace = true
 dotaoss_replay = { workspace = true, features = ["reader"] }
-dotaoss_client = { workspace = true, features = ["replay", "tokio", "websocket"] }
+dotaoss_client_sdk = { workspace = true, features = ["replay", "tokio", "websocket"] }
 proc-macro2 = { workspace = true, features = ["span-locations"] }
 syn.workspace = true
 

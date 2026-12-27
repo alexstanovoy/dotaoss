@@ -1,6 +1,6 @@
 use crate::support;
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::{IssuedOrder, MatchStatic, Seated, SessionOptions, Transport};
+use dotaoss_client_sdk::{IssuedOrder, MatchStatic, Seated, SessionOptions, Transport};
 use dotaoss_lua::native::{NativeConfig, NativeTeam, play_team};
 use dotaoss_lua::{BotSeat, Limits, ModuleBank};
 use dotaoss_proto::{
@@ -28,6 +28,7 @@ impl Transport for LocalTransport {
                 order,
                 seen: Some(seen),
                 queue,
+                layout,
             } => {
                 self.sent.lock().expect("trace").push(*order);
                 self.pending.push(OutgoingOrder {
@@ -38,6 +39,7 @@ impl Transport for LocalTransport {
                         queue: *queue,
                     },
                     seen: *seen,
+                    layout: *layout,
                 });
             }
             ClientMsg::SeatOrder {
@@ -49,6 +51,7 @@ impl Transport for LocalTransport {
                     seq: *seq,
                     order: dotaoss_proto::RecordedOrder::Seat(*order),
                     seen: *seen,
+                    layout: None,
                 });
             }
             ClientMsg::Ack { .. } => {

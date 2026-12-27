@@ -28,12 +28,12 @@ impl TestServer {
     pub fn secret_shop_pos(&self, team: Team) -> Vec2 {
         let fountain = self.fountain_pos(team);
         let zone = self
-            .info
-            .secret_shops
+            .geometry
+            .secret_shops()
             .iter()
-            .min_by_key(|z| zone_centroid(&z.corners).distance_squared(fountain))
+            .min_by_key(|z| zone_centroid(z.corners).distance_squared(fountain))
             .expect("map has secret shops");
-        zone_centroid(&zone.corners)
+        zone_centroid(zone.corners)
     }
 
     /// Panicking convenience accessor for `seat`'s standing courier.

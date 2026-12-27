@@ -3,7 +3,9 @@
 use std::time::{Duration, Instant};
 
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::{AckPolicy, MAX_TRACKED_ENTITIES, MatchStatic, SessionError, SessionOptions};
+use dotaoss_client_sdk::{
+    AckPolicy, MAX_TRACKED_ENTITIES, MatchStatic, SessionError, SessionOptions,
+};
 use dotaoss_core::{ModifierKind, NeutralAbility, rules};
 use dotaoss_proto::{EntityId, HeroId, MatchInfo, ServerMsg, SlotId, Team, WorldView};
 
@@ -89,7 +91,7 @@ fn crowded(mut view: WorldView, idxs: impl IntoIterator<Item = u32>) -> WorldVie
     let mut template = view
         .units
         .iter()
-        .find(|unit| unit.owner.is_none() && unit.cast().is_none())
+        .find(|unit| unit.owner.is_none() && unit.action.is_none())
         .expect("a unit nobody owns")
         .clone();
     template.effects.clear();

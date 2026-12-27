@@ -1,7 +1,7 @@
 //! Lua source and filtered game-state variations through the public binding API.
 #![no_main]
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ModuleBank, ScriptKind};
 use dotaoss_proto::{EventKind, HeroId, ItemId, Order, ServerMsg, SlotId, Team};
 use libfuzzer_sys::fuzz_target;
@@ -90,7 +90,10 @@ fuzz_target!(|data: &[u8]| {
     } else {
         ScriptKind::Mode(1)
     };
-    if lua.add_script(SlotId::of::<0>(), kind, "fuzz", &source).is_err() {
+    if lua
+        .add_script(SlotId::of::<0>(), kind, "fuzz", &source)
+        .is_err()
+    {
         return;
     }
     lua.set_gc_stress(match data[1] % 3 {

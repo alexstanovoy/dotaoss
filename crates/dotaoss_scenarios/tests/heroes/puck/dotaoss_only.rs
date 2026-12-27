@@ -9,7 +9,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 fn puckish_sits_before_dream_coil() {
     let (s, [puck]) = TestServer::arena([Seat::rad(HeroId::PUCK).level(12)]).build();
     let hero = s.view(puck);
-    let shown = hero.abilities.iter().filter(|a| a.visible());
+    let shown = hero.visible_abilities();
     let bar: Vec<_> = shown.map(|a| a.id).collect();
     let basics = [
         Ab::ILLUSORY_ORB,

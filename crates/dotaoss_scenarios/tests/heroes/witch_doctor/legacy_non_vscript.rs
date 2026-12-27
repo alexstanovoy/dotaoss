@@ -20,7 +20,10 @@ fn witch_doctor_grisgris_lifecycle_gold_death_capture_and_consume() {
         .fixed_respawn(2.s())
         .facing_each_other()
         .build();
-    assert_eq!(s.view(wd).neutral.map(|n| n.artifact), Some(Item::GRISGRIS));
+    assert_eq!(
+        s.view(wd).neutral.and_then(|n| n.artifact),
+        Some(Item::GRISGRIS)
+    );
 
     // Gris-Gris cannot be dropped, sold, or moved to backpack.
     for bad in [
@@ -37,7 +40,10 @@ fn witch_doctor_grisgris_lifecycle_gold_death_capture_and_consume() {
         },
     ] {
         s.hero(wd).try_order(bad).allow_rejected();
-        assert_eq!(s.view(wd).neutral.map(|n| n.artifact), Some(Item::GRISGRIS));
+        assert_eq!(
+            s.view(wd).neutral.and_then(|n| n.artifact),
+            Some(Item::GRISGRIS)
+        );
     }
 
     // +1 gold every 3s (9s -> +3 gold) and captures 100% of unreliable death gold loss.

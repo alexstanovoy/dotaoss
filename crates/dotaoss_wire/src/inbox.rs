@@ -575,9 +575,7 @@ impl Inbox {
 
 #[cfg(test)]
 mod tests {
-    use dotaoss_proto::{
-        EntityId, EventKind, FullRecord, GoldAward, GoldAwardKind, ItemId, SlotId, Team,
-    };
+    use dotaoss_proto::{EntityId, EventKind, FullRecord, ItemId, SceneAudience, SlotId, Team};
 
     use super::*;
     use crate::weight::event_cost;
@@ -839,31 +837,21 @@ mod tests {
             at: None,
             target: None,
         };
-        let award = GoldAward {
-            recipient: SlotId::of::<0>(),
-            team: Team::Radiant,
-            kind: GoldAwardKind::KillBounty,
-            amount: 100,
-            gross: 100,
-        };
         let died = EventKind::Died {
             unit: EntityId::new(1, 1),
             killer: None,
             denied: false,
-            gold: 0,
-            bounty: Some(100),
             assists: 0,
-            awards: Some(Box::new(vec![award; 4])),
             credited_hero: Some(Box::new(EntityId::new(2, 1))),
-            bounty_gross: None,
+            pose: None,
+            audience: Some(Box::new(SceneAudience::default())),
         };
         assert_eq!(event_cost(&plain), std::mem::size_of::<EventKind>());
         assert_eq!(
             event_cost(&died),
             std::mem::size_of::<EventKind>()
-                + std::mem::size_of::<Vec<GoldAward>>()
-                + 4 * std::mem::size_of::<GoldAward>()
                 + std::mem::size_of::<EntityId>()
+                + std::mem::size_of::<SceneAudience>()
         );
     }
 

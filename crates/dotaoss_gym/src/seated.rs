@@ -7,7 +7,7 @@ use dotaoss_bot_sdk::{
     Bot, BotRng, BotSession, Commands, Turn,
     orders::{Delivery, delivery},
 };
-use dotaoss_client::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions, SharedTeamView};
+use dotaoss_client_sdk::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions, SharedTeamView};
 use dotaoss_proto::{Line, MatchInfo, MatchStats, OutgoingOrder, ServerMsg, SlotId, Team};
 use dotaoss_world::local::{LocalMatch, LocalMessage};
 use std::sync::Arc;

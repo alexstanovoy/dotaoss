@@ -2,7 +2,7 @@
 //! known Dota 7.42a bug test, Ability Draft Firefly tree-felling, Manta banish tree-felling,
 //! Astral Imprisonment transferred Linken's, exact 16-pulse Cold Embrace heal log).
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{AbilitySlot, Cheat, DraftedKit, ItemSlot, ModifierSpec, Order, SlotId};
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
@@ -26,7 +26,10 @@ fn winter_wyvern_l1_stats_and_eldwurms_edda_unlock_consume_respawn_and_reset() {
         assert_eq!(st.max_mana, 387);
         assert_eq!(st.move_speed, Fixed::from_int(285));
         assert_eq!(st.attack_range, Fixed::from_int(450));
-        assert_eq!(st.neutral.map(|n| n.artifact), Some(Item::ELDWURMS_EDDA));
+        assert_eq!(
+            st.neutral.and_then(|n| n.artifact),
+            Some(Item::ELDWURMS_EDDA)
+        );
     }
 
     s.hero(ww).level(7).skills(&[

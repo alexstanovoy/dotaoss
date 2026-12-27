@@ -71,6 +71,9 @@ pub struct ArenaOfBlood {
     pub kill_buff_heal_pct: i16,
     pub trapped: Vec<Entity>,
     pub spear_cooldowns: Vec<ArenaSpearCooldown>,
+    /// Creation-time zone identity for stable `GroundZoneView::id` (projection-only).
+    #[state_hash(skip = "projection-only zone identity")]
+    pub zone_id: u32,
 }
 
 /// Match-scoped Mars runtime state. Emits zero bytes to `StateHash` when empty.

@@ -248,23 +248,16 @@ fn paid_and_told(
     purse_before: i32,
 ) -> (i32, i32) {
     let slot = s.player(seat).slot;
-    let hero = s.entity_of(seat, seat);
     let told = s
         .events_for(seat)
         .since(start)
         .all()
         .map(|told| match &told.kind {
-            EventKind::Died {
-                killer,
-                bounty,
-                awards,
+            EventKind::Paid {
+                to,
+                payment: dotaoss_proto::Payment::Gold { amount, .. },
                 ..
-            } => {
-                let shares = awards.iter().flat_map(|awards| awards.iter());
-                let own = shares.filter(|award| award.recipient == slot);
-                let as_killer = bounty.filter(|_| *killer == hero).unwrap_or(0);
-                own.map(|award| award.amount).sum::<i32>().max(as_killer)
-            }
+            } if *to == slot => *amount,
             _ => 0,
         })
         .sum();
@@ -272,7 +265,6 @@ fn paid_and_told(
 }
 
 #[test]
-#[ignore = "pv3 RED: a seat is not told of its share of an enemy tower that another of its side brought down (live shows and rings the coins to each; dotaoss pays and tells nothing)"]
 fn a_seat_is_told_of_its_share_of_a_tower_that_an_ally_brought_down() {
     let (mut s, [killer, ally, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE).level(10),
@@ -300,7 +292,6 @@ fn a_seat_is_told_of_its_share_of_a_tower_that_an_ally_brought_down() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a seat is not told of its share of a Roshan that another of its side killed (live shows and rings the coins to each; dotaoss pays and tells nothing)"]
 fn a_seat_is_told_of_its_share_of_a_roshan_that_an_ally_killed() {
     let (mut s, [killer, ally, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE).level(30),
@@ -327,7 +318,6 @@ fn a_seat_is_told_of_its_share_of_a_roshan_that_an_ally_killed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Alchemist is not told what Greevil's Greed adds to a kill (live shows and rings it over the creep; dotaoss pays and tells of the bounty alone)"]
 fn alchemist_is_told_what_greevils_greed_pays_him() {
     let (mut s, [alchemist, _]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST).level(10),
@@ -356,7 +346,6 @@ fn alchemist_is_told_what_greevils_greed_pays_him() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a seat is not told what Track adds to the death of its target (live shows and rings it to Bounty Hunter and to each ally near; dotaoss pays and tells of the bounty alone)"]
 fn a_side_is_told_what_track_pays_for_its_target() {
     let (mut s, [hunter, ally, prey]) = TestServer::arena([
         Seat::rad(HeroId::BOUNTY_HUNTER)
@@ -387,7 +376,6 @@ fn a_side_is_told_what_track_pays_for_its_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: `BoughtBack` comes a tick after the tick that the scoreboard gives for the same buyback (dotaoss: the event is of the tick after `bought_back_at`)"]
 fn a_buyback_is_told_on_the_tick_that_the_scoreboard_gives_it() {
     let (mut s, [axe, lina]) = TestServer::arena_duel(HeroId::AXE, HeroId::LINA);
     s.hero(axe).set_gold(9000);
@@ -408,7 +396,6 @@ fn a_buyback_is_told_on_the_tick_that_the_scoreboard_gives_it() {
 }
 
 #[test]
-#[ignore = "pv3 RED: no view tells that the Tormentor has fallen, so a client that comes later shows it alive (Roshan's fall is in `lairs`; dotaoss: the view of before and of after the fall tell the same)"]
 fn the_view_tells_of_the_last_fall_of_the_tormentor() {
     let (mut s, [axe, _]) = TestServer::builder()
         .no_creeps()
@@ -501,4 +488,66 @@ fn a_cataclysm_tells_where_its_two_strikes_beside_each_enemy_hero_fall() {
         told.iter().filter(near).count()
     });
     assert_eq!((told.len(), beside), (4, [2, 2]), "{told:?}");
+}
+
+#[test]
+fn bounty_rune_pickup_emits_paid_gold_why_rune_for_every_allied_seat() {
+    use dotaoss_proto::{GoldWhy, Payment, RuneKind, Target};
+
+    let (mut s, [picker, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).level(10),
+        Seat::rad(HeroId::SVEN).level(10).east(300),
+        Seat::dire(HeroId::LINA).level(10).east(900),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let spot = s.view(picker).pos;
+    let (rune, rpos) = s.spawn_and_find_rune(picker, RuneKind::Bounty, spot);
+    s.hero(picker).at(rpos).hold();
+    let start = s.checkpoint();
+    let picker_gold_before = s.player(picker).gold();
+    let ally_gold_before = s.player(ally).gold();
+    s.hero(picker).take(Target::Unit(rune));
+    s.wait_until(1.5.s(), "bounty rune gold paid", |s| {
+        s.player(picker).gold() > picker_gold_before && s.player(ally).gold() > ally_gold_before
+    });
+
+    let rune_payments = |seat: SeatHandle| -> Vec<i32> {
+        let target_slot = s.player(seat).slot;
+        s.events_for(seat)
+            .since(start)
+            .all()
+            .filter_map(|ev| match ev.kind {
+                EventKind::Paid {
+                    to,
+                    payment:
+                        Payment::Gold {
+                            amount,
+                            why: GoldWhy::Rune,
+                            ..
+                        },
+                    ..
+                } if to == target_slot => Some(amount),
+                _ => None,
+            })
+            .collect()
+    };
+    let picker_paid = rune_payments(picker);
+    let ally_paid = rune_payments(ally);
+    let foe_paid = rune_payments(foe);
+    assert_eq!(
+        picker_paid.len(),
+        1,
+        "picker must receive Paid(GoldWhy::Rune)"
+    );
+    assert!(picker_paid[0] > 0);
+    assert_eq!(
+        ally_paid, picker_paid,
+        "allied seat must receive matching Paid(GoldWhy::Rune)"
+    );
+    assert!(
+        foe_paid.is_empty(),
+        "opposing team must not receive allied bounty rune Paid events"
+    );
 }

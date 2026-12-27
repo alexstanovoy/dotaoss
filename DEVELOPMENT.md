@@ -12,16 +12,16 @@ dotaoss_kit01..10    10 isolated hero kit crates (crates/kits/*)  deps: dotaoss_
 dotaoss_world        thin facade assembling sim + KITS + SIM_ID   deps: dotaoss_proto, dotaoss_core, dotaoss_sim, dotaoss_kit01..10
 dotaoss_wire         framing, sockets, WebSocket/TLS, redial      deps: dotaoss_proto
 dotaoss_server       server loop, network, lobby, CLI             deps: dotaoss_proto, dotaoss_core, dotaoss_world, dotaoss_wire, dotaoss_replay
-dotaoss_client       logic every client shares                    deps: dotaoss_proto, dotaoss_core (+ optional dotaoss_wire, dotaoss_replay)
-dotaoss_bot_sdk      bot SDK and tracking session                 deps: dotaoss_client, dotaoss_core, dotaoss_proto (+ optional dotaoss_replay)
-dotaoss_bot          built-in default bot (`StockBot`) and CLI    deps: dotaoss_bot_sdk, dotaoss_client, dotaoss_core, dotaoss_proto
+dotaoss_client_sdk   logic every client shares                    deps: dotaoss_proto, dotaoss_core (+ optional dotaoss_wire, dotaoss_replay)
+dotaoss_bot_sdk      bot SDK and tracking session                 deps: dotaoss_client_sdk, dotaoss_core, dotaoss_proto (+ optional dotaoss_replay)
+dotaoss_bot          built-in default bot (`StockBot`) and CLI    deps: dotaoss_bot_sdk, dotaoss_client_sdk, dotaoss_core, dotaoss_proto
 dotaoss_replay       replay I/O, metadata and team sight          deps: dotaoss_proto, dotaoss_core
-dotaoss_radovid      optional matchmaking helper                  deps: optional dotaoss_client, dotaoss_core, dotaoss_proto, radovid_client
-dotaoss_gym          in-process training and evaluation           deps: dotaoss_proto (+ optional dotaoss_world, dotaoss_bot_sdk, dotaoss_client, dotaoss_core, dotaoss_replay)
-dotaoss_lua          bot-script host                              deps: dotaoss_bot, dotaoss_bot_sdk, dotaoss_client, dotaoss_core, dotaoss_proto, luagee
+dotaoss_radovid      optional matchmaking helper                  deps: optional dotaoss_client_sdk, dotaoss_core, dotaoss_proto, radovid_client
+dotaoss_gym          in-process training and evaluation           deps: dotaoss_proto (+ optional dotaoss_world, dotaoss_bot_sdk, dotaoss_client_sdk, dotaoss_core, dotaoss_replay)
+dotaoss_lua          bot-script host                              deps: dotaoss_bot, dotaoss_bot_sdk, dotaoss_client_sdk, dotaoss_core, dotaoss_proto, luagee
 dotaoss_dem_convert  Source 2 .dem to .drp replay converter       deps: dotaoss_core, dotaoss_proto, dotaoss_replay, dotadem
 dotaoss_testkit      black-box causal E2E test framework          deps: dotaoss_sim, dotaoss_core, dotaoss_proto (+ optional client, replay, server, wire; dev: dotaoss_world)
-dotaoss_scenarios    black-box E2E gameplay/view/replay suites    deps: dotaoss_testkit, dotaoss_world, dotaoss_core, dotaoss_proto (+ dev-deps: dotaoss_bot_sdk, dotaoss_client, dotaoss_replay)
+dotaoss_scenarios    black-box E2E gameplay/view/replay suites    deps: dotaoss_testkit, dotaoss_world, dotaoss_core, dotaoss_proto (+ dev-deps: dotaoss_bot_sdk, dotaoss_client_sdk, dotaoss_replay)
 dotaoss_dev_features dev-only unified third-party feature set     dev-dep of every workspace crate
 ```
 
@@ -48,7 +48,7 @@ also use the client library.
   unit tests behind `--features testing`.
 - `dotaoss_server`: the network server loop, transport listeners, replay recording, spectators, and CLI binary
   `dotaoss_server` (re-exporting `dotaoss_world::local` and lobby/config types).
-- `dotaoss_client`: the core match reducer (`ClientSession`, `Seat`, order admission, shop, frame interpolation) and
+- `dotaoss_client_sdk`: the core match reducer (`ClientSession`, `Seat`, order admission, shop, frame interpolation) and
   optional TCP/WebSocket connections (`Link`, `Net`, `join`). Default build is pure and I/O-free (`dotaoss_core`,
   `dotaoss_proto` only); `transport` adds polling through `MatchSource`, `websocket` adds native WS/WSS, `web` adds
   the browser's `WebSocketLink`, and `replay` adds file and in-memory playback.
@@ -152,9 +152,9 @@ transports answer pings and redial on a broken connection (`Redial`); the server
 once the old connection is gone, and standing move or attack orders are sent again. A player who leaves is absent,
 not beaten.
 
-For more control, the parts compose: `dotaoss_client::join(transport, name, hero, key)` takes a seat over any
+For more control, the parts compose: `dotaoss_client_sdk::join(transport, name, hero, key)` takes a seat over any
 `Transport`; `dotaoss_bot_sdk::play_seat(transport, seated, observer, decide)` drives it with an `Observer` on every
-snapshot and event batch (or `dotaoss_bot_sdk::play` drives a `Bot` across one team); `dotaoss_client::Seat` turns the
+snapshot and event batch (or `dotaoss_bot_sdk::play` drives a `Bot` across one team); `dotaoss_client_sdk::Seat` turns the
 lobby and `MatchStart` into a session for a loop of your own.
 
 `dotaoss_server::local::LocalMatch` runs a lockstep match inside your process with no sockets: `step` takes each seat's
@@ -174,24 +174,39 @@ for an item (registry line, table row, catalogue agreement, new stats, actives o
 `UnitKind` variant plus its `UNIT_KINDS` row. Registry lines name ids by Dota's internal names (`item_blink`,
 `npc_dota_hero_nevermore`), which each table row carries as its `key`.
 
-## Protocol: append-only
+## Protocol v2: frozen layout & additive evolution
 
-Ids and wire positions are append-only, like protobuf field numbers, because postcard encodes variants and fields by
-position. This covers hero, ability, item and effect ids, the variant index of every wire enum and the field order of
-every wire struct.
+Protocol v2 (`WireRevision::CURRENT = 2.0`) freezes every wire struct layout so recorded `.drp` streams remain readable
+across later builds within the same epoch. Postcard encodes enum variants and struct fields by position without field tags:
 
-- A new id takes the next number; a new variant or field goes last.
-- A removed id is retired for good, never reused; tables indexed by id keep a placeholder.
-- `crates/dotaoss_proto/registry/ids.txt` (every id, its Dota key, live or retired) and `wire.txt` (every variant index
-  and field position) only grow. Tests fail on a position that changed, disappeared or isn't registered yet, and on a
-  table that disagrees with `ids.txt`.
-  The protocol build generates the Rust ID constants from `ids.txt`. Record Rust spellings that differ from the
-  defaults and the item keys that need named constants in `registry/rust-names.txt`.
+- **Frozen wire structs:** never add, remove, rename, reorder, or change the type of a field on any registered wire
+  struct within epoch 2. Adding a struct field shifts subsequent bytes and breaks decoding of existing recordings.
+- **Append-only wire enums and IDs:** a new ID takes the next dense number in `crates/dotaoss_proto/registry/ids.txt`
+  (retired IDs are never reused; tables keep placeholders), and a new variant on an open wire enum goes strictly last.
+  Record custom Rust constant spellings in `registry/rust-names.txt`.
+- **Post-freeze extension (`LaterFact`):** additive per-tick facts introduced after v2.0 are carried in `WorldView.later`
+  as trailing variants of `LaterFact`, each declaring its disclosure scope through `LaterFact::audience()` (shared by
+  both live projection and replay projection).
+- **Mandatory `WireRevision` minor bump & CI freeze gate:** any change to `crates/dotaoss_proto/registry/wire.txt`
+  (including appending a new `LaterFact` or enum variant) **must** bump `WireRevision::CURRENT.minor`, append the new
+  `epoch.minor <sha256>` row to `crates/dotaoss_proto/registry/wire-revisions.txt`, and commit a matching byte-exact
+  forever-read fixture `crates/dotaoss_proto/registry/fixtures/rev_2_<minor>.bin`. Because postcard fails decoding a
+  frame containing an unknown variant rather than skipping it, bumping `minor` ensures older readers refuse newer `.drp`
+  files cleanly at the header (`IncompatibleRevision`) instead of failing mid-stream. Both `dotaoss_proto` tests and
+  `python3 tools/red_ledger.py registries` (run in the static gate) enforce the append-only registries, SHA-256 pin, and
+  revision fixtures.
+- **Immutable map editions:** `MapEdition` variants (starting with `MapEdition::From7023`) are permanently bound to the
+  terrain/tree edition they name and never move when a future map changes.
 
-There is no version negotiation and no cross-build admission. Before any postcard frame is decoded, both peers exchange a
-raw 40-byte preamble (`8B b"DOTAOSS1" || 32B dotaoss_core::BUILD_ID`, carried as the first binary message on WebSockets;
-replays begin with `8B b"DOTAOSSR" || 32B BUILD_ID` before the Zstd stream). A mismatch closes immediately on both sides
-and reports both 12-hex build prefixes, so any wire or rule change fails at the door instead of in mid-match.
+Live network peers still exchange a raw 40-byte preamble (`8B b"DOTAOSS1" || 32B dotaoss_core::BUILD_ID`, carried as the
+first binary message on WebSockets) before any postcard frame is decoded; a mismatch closes immediately on both sides and
+reports both 12-hex build prefixes, so live play requires equal rule builds.
+
+Replays (`.drp`) begin with a 56-byte `ReplayHeader` (`8B b"DOTAOSSR" || u16 epoch || u16 minor || 6×u16 ReplayIdCounts ||
+32B BUILD_ID`) before the Zstd stream. A `.drp` reader checks `ReplayHeader` before decoding any payload and accepts any
+recording with the same `epoch`, `file.minor <= WireRevision::CURRENT.minor`, and per-space `ReplayIdCounts` within the
+reader's registered tables (`BUILD_ID` is preserved in the header for provenance rather than rejecting cross-build
+replays within epoch 2).
 `dotaoss_core::BUILD_FINGERPRINT` (`u64::from_le_bytes(BUILD_ID[..8])`, printed by `dotaoss_server --wire-fingerprint`)
 provides the compact 64-bit fingerprint for matchmaker handoffs.
 
@@ -200,7 +215,7 @@ checks in generated values, or renumbers it after merging another rule change. `
 `crates/dotaoss_proto/registry/wire.txt`, the transport codec files (`crates/dotaoss_wire/src/{unpack,frame,server/deflate}.rs`),
 and canonicalized production module declarations from `dotaoss_core/src/lib.rs` (including `src/data/`) and
 `dotaoss_proto/src/lib.rs`. `dotaoss_core::BUILD_ID` is intentionally decoupled from `dotaoss_world`, so editing
-simulation or hero mechanics leaves `dotaoss_core`, `dotaoss_client`, and `dotaoss_replay` cached without rebuilding.
+simulation or hero mechanics leaves `dotaoss_core`, `dotaoss_client_sdk`, and `dotaoss_replay` cached without rebuilding.
 
 Simulation identity is tracked separately by `dotaoss_world::SIM_ID` (`SHA-256("dotaoss-sim/v1" || dotaoss_core::BUILD_ID || SIM_SOURCES_ID)`)
 and its 64-bit little-endian prefix `dotaoss_world::SIM_FINGERPRINT`. `dotaoss_world/build.rs` and `crates/dotaoss_world/sim_source.rs`
@@ -279,7 +294,7 @@ A replay (`--replay FILE`) is one Zstandard stream of framed `ReplayRecord`s (so
 with the wire fingerprint, then the fogless spectator messages, the accepted orders and the chat. It plays without a
 server. The `dotaoss_replay` crate's `reader` feature decodes in pure Rust, including in the browser, and caps playback
 memory. It plays replays matching this build's `BUILD_ID` (other builds are refused up front). `TeamProjector` uses the recording's terrain and visibility
-data to produce a team's view. The `dotaoss_client` feature `replay` enables this reader for client playback. The
+data to produce a team's view. The `dotaoss_client_sdk` feature `replay` enables this reader for client playback. The
 `dotaoss_replay` feature `writer` enables recording on native targets.
 
 The metadata file (`--meta FILE`), like Dota's `.meta`, is a small log of the match (what each seat held and earned

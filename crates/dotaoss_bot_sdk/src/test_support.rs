@@ -10,7 +10,7 @@ use crate::{
     Bot, BotRng, BotSession, Commands, Turn,
     orders::{Delivery, delivery},
 };
-use dotaoss_client::{IssuedOrder, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_core::admission::Verdict;
 use dotaoss_proto::{HeroId, Order, OutgoingOrder, ServerMsg, SlotId, Team};
 

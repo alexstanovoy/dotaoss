@@ -1,7 +1,7 @@
 //! Controller intent belongs to the client that issues it, independently of unit animation.
 use dotaoss_proto::{
-    AbilityId, EntityId, EventKind, Fixed, Inflictor, ItemId, Order, QueueMode, StatusFlags,
-    Target, UnitActionPhase, UnitView,
+    AbilityId, ActionPhase, EntityId, EventKind, Fixed, Inflictor, ItemId, Order, QueueMode,
+    StatusFlags, Target, UnitView,
 };
 
 /// Maximum waiting entries per controlled body.
@@ -34,37 +34,28 @@ impl BotActionType {
     }
 }
 
-/// Whether a unit stands in an item's channel, such as a Town Portal read. A spell's channel shows a
-/// [`ChannelView`](dotaoss_proto::ChannelView); an item's does not.
-fn reads_item_channel(unit: &UnitView) -> bool {
-    unit.channel().is_none()
-        && unit
-            .action_phase()
-            .is_some_and(|action| action.phase == UnitActionPhase::Channel)
-}
-
 /// Whether `unit` is actively casting or channeling the exact ability or item in `effect`.
 fn action_cast_active(unit: &UnitView, effect: Option<BotActionEffect>) -> bool {
     match effect {
-        Some(BotActionEffect::Ability(ability)) => {
-            unit.cast()
-                .is_some_and(|cast| cast.ability == Some(ability))
-                || unit
-                    .channel()
-                    .is_some_and(|channel| channel.ability == ability)
-        }
-        Some(BotActionEffect::Item(_)) => {
-            unit.cast().is_some_and(|cast| cast.ability.is_none()) || reads_item_channel(unit)
-        }
+        Some(BotActionEffect::Ability(ability)) => unit.action.is_some_and(|action| {
+            matches!(action.phase, ActionPhase::CastPoint | ActionPhase::Channel)
+                && action.inflictor == Some(Inflictor::Ability(ability))
+        }),
+        Some(BotActionEffect::Item(_)) => unit.action.is_some_and(|action| {
+            matches!(action.phase, ActionPhase::CastPoint | ActionPhase::Channel)
+                && !matches!(action.inflictor, Some(Inflictor::Ability(_)))
+        }),
         Some(BotActionEffect::DelayTicks(_)) => false,
-        None => unit.cast().is_some() || unit.channel().is_some(),
+        None => unit.action.is_some_and(|action| {
+            matches!(action.phase, ActionPhase::CastPoint | ActionPhase::Channel)
+        }),
     }
 }
 
 /// The item ID and remaining backpack mute ticks in `slot`, covering bag, scroll, and neutral slots.
 fn unit_item_in_slot(unit: &UnitView, slot: dotaoss_proto::ItemSlot) -> Option<(ItemId, u32)> {
     if slot == dotaoss_proto::ItemSlot::NEUTRAL {
-        unit.neutral.map(|eq| (eq.artifact, 0))
+        unit.neutral.and_then(|eq| eq.artifact).map(|id| (id, 0))
     } else if slot == dotaoss_proto::ItemSlot::TOWN_PORTAL {
         unit.town_portal
             .map(|item| (item.id, item.mute_left().count()))
@@ -523,10 +514,9 @@ impl BotActions {
             if let Some(current) = &mut self.current
                 && let Some(unit) = view.visible_unit(source)
             {
-                let busy = unit.cast().is_some()
-                    || unit.channel().is_some()
-                    || reads_item_channel(unit)
-                    || unit.statuses.bits & (StatusFlags::CASTING | StatusFlags::CHANNELLING) != 0;
+                let busy = unit.action.is_some_and(|action| {
+                    matches!(action.phase, ActionPhase::CastPoint | ActionPhase::Channel)
+                }) || unit.statuses.bits & StatusFlags::CHANNELLING != 0;
                 current.queue = if busy && next.mode == BotActionMode::Queue {
                     QueueMode::Append
                 } else {
@@ -835,7 +825,7 @@ mod tests {
 #[cfg(test)]
 mod r7_action_tests {
     use super::*;
-    use dotaoss_proto::{Fixed, GameSpan, ItemSlot, ItemView, SlotId, Ticks, UnitKind, Vec2};
+    use dotaoss_proto::{Fixed, GameSpan, ItemSlot, ItemView, SlotId, UnitKind, Vec2};
 
     fn a_unit() -> UnitView {
         UnitView {
@@ -882,22 +872,16 @@ mod r7_action_tests {
         let mut unit = a_unit();
         unit.items = vec![item.map(|id| ItemView {
             id,
+            level: 1,
             charges: None,
-            cooldown_left: Ticks::ZERO,
-            mute_left: Ticks::ZERO,
             mode: None,
-            mana_cost: 0,
-            range: 0,
             aim: None,
             owner: SlotId::of::<0>(),
-            selling: Some(false),
             dispenser: None,
-            locked: Some(false),
-            disassembly: None,
             rune: None,
             expires_in: None,
-            level: 1,
-            sell_price: None,
+            on: None,
+            own: Some(dotaoss_proto::OwnItemView::default()),
         })];
         unit
     }
@@ -993,10 +977,12 @@ mod r7_action_tests {
     fn reading_a_scroll(mut unit: UnitView) -> UnitView {
         unit.statuses.bits |= StatusFlags::CHANNELLING;
         unit.set_active_item(Some(ItemSlot::TOWN_PORTAL));
-        unit.set_action_phase(Some(dotaoss_proto::ActionPhaseView {
-            phase: UnitActionPhase::Channel,
-            elapsed: Ticks::new(60),
-        }));
+        unit.action = Some(dotaoss_proto::UnitActionView {
+            began: dotaoss_proto::Tick::new(0),
+            phase: ActionPhase::Channel,
+            phase_zero: dotaoss_proto::Beat::ZERO,
+            inflictor: Some(Inflictor::Item(ItemId::TOWN_PORTAL_SCROLL)),
+        });
         unit
     }
 

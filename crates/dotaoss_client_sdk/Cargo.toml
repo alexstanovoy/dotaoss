@@ -1,0 +1,40 @@
+[package]
+name = "dotaoss_client_sdk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Match observations, order tracking and optional client connections."
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+dotaoss_core = { workspace = true }
+dotaoss_proto = { workspace = true }
+dotaoss_replay = { workspace = true, optional = true }
+dotaoss_wire = { workspace = true, optional = true }
+
+[features]
+default = []
+transport = ["dep:dotaoss_wire", "dotaoss_wire/native"]
+replay = ["dep:dotaoss_replay", "dotaoss_replay/reader"]
+# WebSocket (ws:// and wss://) for the socket transports.
+websocket = ["transport", "dotaoss_wire/websocket"]
+# Async tokio TCP client (`AsyncLink`); keeps `transport` and `websocket` tokio-free.
+tokio = ["transport", "dotaoss_wire/tokio"]
+# The browser's WebSocket as a `LiveLink`; wasm32 only.
+web = ["dep:dotaoss_wire", "dotaoss_wire/web"]
+# Shared session/view test fixtures for downstream workspace crate tests only.
+test-support = []
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+dotaoss_dev_features.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }

@@ -24,6 +24,6 @@ fn force_staff_active_row_is_told_during_the_push() {
         .iter()
         .find(|def| !def.retired && def.key == "modifier_item_forcestaff_active")
         .and_then(|def| s.view(lion).effect(def.id))
-        .map(|row| (row.stacks, row.ticks_left));
+        .map(|row| (row.stacks, row.time.map(|t| t.left)));
     assert_eq!(row, Some((None, None)));
 }

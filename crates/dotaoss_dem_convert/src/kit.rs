@@ -10,15 +10,18 @@ use dotaoss_proto::limits::{
     MAX_HIDDEN_ABILITIES, STASH_SLOTS,
 };
 use dotaoss_proto::{
-    AbilityId, AbilityView, Attribute, BackpackView, CastView, ChannelView, Disassembly,
-    DispenserView, HeroId, HeroUpgrades, ItemId, ItemSlot, ItemView, NeutralEnchantmentView,
-    NeutralEquipmentView, RuneKind, SlotId, StoredRune, TalentSlot, TalentView, Talents, Ticks,
+    AbilityId, AbilityView, Attribute, BackpackView, CooldownView, Disassembly, DispenserView,
+    HeroId, HeroUpgrades, ItemId, ItemSlot, ItemView, NeutralEnchantmentView, NeutralEquipmentView,
+    OwnAbilityView, OwnItemView, OwnNeutralView, RuneKind, SlotId, TalentSlot, TalentView, Talents,
+    Ticks,
 };
 use rustc_hash::FxHashMap;
 
 use crate::ability_bar::{self, Held};
 use crate::catalogue::catalogue;
-use crate::derived_stats::{CastSpeed, carried_stats};
+#[cfg(test)]
+use crate::derived_stats::CastSpeed;
+use crate::derived_stats::carried_stats;
 use crate::fields::{
     aegis_expires_in, bottle_rune_ticks_left, deadline_to_ticks_left, disassembly_window_left,
     entity_name, entity_name_in, paths, read_bool, read_f32, read_i32, read_player_id, read_u32,
@@ -276,6 +279,13 @@ impl KitFieldCache {
     }
 }
 
+/// An ability channel read from Source 2 entity fields before unified `UnitActionView` projection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ChannelInProgress {
+    pub ability: AbilityId,
+    pub elapsed: Ticks,
+}
+
 /// Everything extracted from a hero's ability and item slots on one tick.
 pub(crate) struct HeroKitSnapshot {
     pub abilities: Vec<AbilityView>,
@@ -288,7 +298,7 @@ pub(crate) struct HeroKitSnapshot {
     pub talents: TalentView,
     pub backpack: Option<BackpackView>,
     pub active_cast: Option<CastInProgress>,
-    pub active_channel: Option<ChannelView>,
+    pub active_channel: Option<ChannelInProgress>,
     pub active_item: Option<ItemSlot>,
     pub active_item_channel_elapsed: Option<u32>,
     pub ability_entity_to_slot: Vec<(u32, u8)>,
@@ -311,7 +321,7 @@ pub(crate) struct UnitKitSnapshot {
     pub ability_entity_to_slot: Vec<(u32, u8)>,
     pub item_entity_to_slot: Vec<(u32, u8, ItemId)>,
     pub active_cast: Option<CastInProgress>,
-    pub active_channel: Option<ChannelView>,
+    pub active_channel: Option<ChannelInProgress>,
     pub items_mapped: u64,
     pub items_unmapped: u64,
     pub abilities_mapped: u64,
@@ -405,11 +415,15 @@ fn neutral_artifact_in(
 ) -> NeutralEquipmentView {
     let key = entity_name_in(entity, paths.name_idx.as_ref(), entity_names);
     NeutralEquipmentView {
-        artifact: view.id,
+        artifact: Some(view.id),
         enchantment: None,
-        cooldown_left: view.cooldown_left(),
-        mana_cost: Some(view.mana_cost()),
-        active: key != Some("item_divine_regalia_broken"),
+        own: Some(OwnNeutralView {
+            cooldown: view.cooldown(),
+            mana_cost: view.mana_cost(),
+            range: view.range(),
+            on: Some(key != Some("item_divine_regalia_broken")),
+            crafted_tier: None,
+        }),
     }
 }
 
@@ -615,7 +629,7 @@ fn read_item_view_in(
         def.mode
     };
 
-    let rune = if id == ItemId::BOTTLE {
+    let (rune, rune_left) = if id == ItemId::BOTTLE {
         if let Some(kind) =
             read_i32(item_entity, item_paths.stored_rune.as_ref()).and_then(rune_from_dota)
         {
@@ -627,23 +641,23 @@ fn read_item_view_in(
                     now_secs
                 }
             };
-            Some(StoredRune {
-                kind,
-                ticks_left: Some(Ticks::new(bottle_rune_ticks_left(stored_at, now_secs))),
-            })
+            (
+                Some(kind),
+                Some(Ticks::new(bottle_rune_ticks_left(stored_at, now_secs))),
+            )
         } else {
             history.runes_bottled.remove(&item_entity.index());
-            None
+            (None, None)
         }
     } else {
-        None
+        (None, None)
     };
 
     let owner = read_player_id(item_entity, item_paths.player_owner.as_ref())
         .and_then(player_id_to_slot)
         .unwrap_or(default_owner);
-    let selling = Some(read_bool(item_entity, item_paths.mark_for_sell.as_ref()).unwrap_or(false));
-    let locked = Some(read_bool(item_entity, item_paths.combine_locked.as_ref()).unwrap_or(false));
+    let selling = read_bool(item_entity, item_paths.mark_for_sell.as_ref()).unwrap_or(false);
+    let locked = read_bool(item_entity, item_paths.combine_locked.as_ref()).unwrap_or(false);
 
     let disassembly = compute_disassembly(item_entity, item_paths, def, now_secs);
     let expires_in = (id == ItemId::AEGIS)
@@ -665,21 +679,29 @@ fn read_item_view_in(
     Some(ItemView {
         id,
         charges,
-        cooldown_left: Ticks::new(cooldown_left),
-        mute_left: Ticks::new(mute_left),
         mode,
-        mana_cost,
-        range: def.cast_range,
+        on: None,
         aim: def.aim,
         owner,
-        selling,
         dispenser,
-        locked,
-        disassembly,
         rune,
         expires_in,
         level,
-        sell_price,
+        own: Some(OwnItemView {
+            cooldown: (cooldown_left > 0).then_some(CooldownView {
+                left: Ticks::new(cooldown_left),
+                total: Ticks::new(cooldown_left),
+            }),
+            recharge_left: Ticks::ZERO,
+            mute_left: Ticks::new(mute_left),
+            mana_cost,
+            range: Some(def.cast_range),
+            selling,
+            locked,
+            disassembly,
+            sell_price,
+            rune_left,
+        }),
     })
 }
 
@@ -992,11 +1014,9 @@ fn held_off_the_bar(held: &[AbilityView], shown: &[AbilityView]) -> Vec<AbilityV
             .all(|told| told.id != ability.id)
             && hidden.len() < MAX_HIDDEN_ABILITIES
         {
-            hidden.push(AbilityView {
-                visible: false,
-                learnable: Some(false),
-                ..*ability
-            });
+            let mut off_bar = *ability;
+            off_bar.set_learnable(Some(false));
+            hidden.push(off_bar);
         }
     }
     hidden
@@ -1153,7 +1173,7 @@ pub(crate) fn read_hero_kit(
     let mut replicated_entities: Vec<u32> = Vec::new();
     let mut stolen_entities: Vec<u32> = Vec::new();
     let mut active_cast: Option<CastInProgress> = None;
-    let mut active_channel: Option<ChannelView> = None;
+    let mut active_channel: Option<ChannelInProgress> = None;
     let mut active_item: Option<ItemSlot> = None;
     let mut active_item_channel_elapsed: Option<u32> = None;
     let mut ability_autocast: FxHashMap<AbilityId, bool> = FxHashMap::default();
@@ -1282,27 +1302,25 @@ pub(crate) fn read_hero_kit(
             || read_bool(ab_ent, ab_paths.altcast_state.as_ref()).unwrap_or(false)
             || runs_by_its_modifier(ab_id, mod_flags);
         let s2_activated = read_bool(ab_ent, ab_paths.activated.as_ref()).unwrap_or(true);
-        let enabled = Some(
-            level > 0
-                && !passive
-                && (!mod_flags.is_illusion || mod_flags.is_vengeance_illusion)
-                && s2_activated
-                && ability_bar::is_offered(as_dota_holds),
-        );
+        let enabled = level > 0
+            && !passive
+            && (!mod_flags.is_illusion || mod_flags.is_vengeance_illusion)
+            && s2_activated
+            && ability_bar::is_offered(as_dota_holds);
         let charges = read_u32(ab_ent, ab_paths.charges.as_ref())
             .unwrap_or(0)
             .min(u32::from(u8::MAX)) as u8;
         let restore = ab_paths.charge_restore.as_ref();
         let charge_restore_left =
             history.ticks_left(ab_ent, Counted::ChargeRestore, restore, now_secs);
-        let learnable = Some(compute_ability_learnable(
+        let learnable = compute_ability_learnable(
             ab_id,
             level,
             max_level,
             hero_level,
             ability_points,
             can_learn_directly,
-        ));
+        );
 
         // Check active cast point and channel strictly within ClientSession bounds.
         if !off_the_bar {
@@ -1313,20 +1331,27 @@ pub(crate) fn read_hero_kit(
         }
 
         let view = AbilityView {
-            enabled,
-            visible: dotaoss_core::ability_visible(ab_id, mod_flags.scepter_active, |_| false),
             id: ab_id,
             level: Some(level),
             max_level,
-            cooldown_left: Ticks::new(cooldown_left),
-            mana_cost: Some(mana_cost),
-            range: Some(range),
             aim,
             passive,
             on,
-            learnable,
-            charges,
-            charge_restore_left: Ticks::new(charge_restore_left),
+            own: Some(OwnAbilityView {
+                cooldown: (cooldown_left > 0).then_some(CooldownView {
+                    left: Ticks::new(cooldown_left),
+                    total: Ticks::new(cooldown_left),
+                }),
+                mana_cost,
+                range: Some(range),
+                learnable,
+                enabled,
+                charges,
+                charge_restore: (charge_restore_left > 0).then_some(CooldownView {
+                    left: Ticks::new(charge_restore_left),
+                    total: Ticks::new(charge_restore_left),
+                }),
+            }),
         };
         held.push(view);
         if let Some(parent) = sub_parent {
@@ -1667,23 +1692,24 @@ pub(crate) fn read_hero_kit(
 }
 
 /// An ability that the server gives a unit for good, whatever Dota's holds.
-pub(crate) fn held_for_good(id: AbilityId, visible: bool) -> AbilityView {
+pub(crate) fn held_for_good(id: AbilityId, _visible: bool) -> AbilityView {
     let def = dotaoss_core::ability_def(id);
     AbilityView {
-        enabled: Some(true),
-        visible,
         id,
         level: Some(1),
         max_level: def.map_or(1, |def| def.max_level),
-        cooldown_left: Ticks::ZERO,
-        mana_cost: Some(0),
-        range: Some(def.map_or(0, |def| def.range)),
         aim: def.map_or(dotaoss_proto::Aim::Own, |def| def.aim),
         passive: false,
         on: false,
-        learnable: Some(false),
-        charges: 0,
-        charge_restore_left: Ticks::ZERO,
+        own: Some(OwnAbilityView {
+            cooldown: None,
+            mana_cost: 0,
+            range: Some(def.map_or(0, |def| def.range)),
+            learnable: false,
+            enabled: true,
+            charges: 0,
+            charge_restore: None,
+        }),
     }
 }
 
@@ -1822,20 +1848,24 @@ pub(crate) fn read_courier_kit(
             (
                 ab_ent.index(),
                 AbilityView {
-                    enabled: Some(level > 0 && !passive && s2_activated),
-                    visible: true,
                     id: ab_id,
                     level: Some(level),
                     max_level,
-                    cooldown_left: Ticks::new(cooldown_left),
-                    mana_cost: Some(mana_cost),
-                    range: Some(range),
                     aim,
                     passive,
                     on,
-                    learnable: Some(false),
-                    charges: 0,
-                    charge_restore_left: Ticks::ZERO,
+                    own: Some(OwnAbilityView {
+                        cooldown: (cooldown_left > 0).then_some(CooldownView {
+                            left: Ticks::new(cooldown_left),
+                            total: Ticks::new(cooldown_left),
+                        }),
+                        mana_cost,
+                        range: Some(range),
+                        learnable: false,
+                        enabled: level > 0 && !passive && s2_activated,
+                        charges: 0,
+                        charge_restore: None,
+                    }),
                 },
             ),
         );
@@ -2000,20 +2030,27 @@ pub(crate) fn read_controllable_unit_kit(
 
         let s2_activated = read_bool(ab_ent, ab_paths.activated.as_ref()).unwrap_or(true);
         let view = AbilityView {
-            enabled: Some(level > 0 && !passive && s2_activated),
-            visible: true,
             id: ab_id,
             level: Some(level),
             max_level,
-            cooldown_left: Ticks::new(cooldown_left),
-            mana_cost: Some(mana_cost),
-            range: Some(range),
             aim,
             passive,
             on,
-            learnable: Some(false),
-            charges,
-            charge_restore_left: Ticks::new(charge_restore_left),
+            own: Some(OwnAbilityView {
+                cooldown: (cooldown_left > 0).then_some(CooldownView {
+                    left: Ticks::new(cooldown_left),
+                    total: Ticks::new(cooldown_left),
+                }),
+                mana_cost,
+                range: Some(range),
+                learnable: false,
+                enabled: level > 0 && !passive && s2_activated,
+                charges,
+                charge_restore: (charge_restore_left > 0).then_some(CooldownView {
+                    left: Ticks::new(charge_restore_left),
+                    total: Ticks::new(charge_restore_left),
+                }),
+            }),
         };
         held.push(view);
         active_cast = active_cast.or_else(|| cast_in_progress(ab_ent, ab_paths, ab_id, now_secs));
@@ -2192,23 +2229,23 @@ fn project_cast_ranges(
 #[derive(Clone, Copy)]
 pub(crate) struct CastInProgress {
     pub ability: Option<AbilityId>,
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by cast-timing unit tests"))]
     pub point_ms: u32,
     /// Ticks since it began, if the replay tells.
     pub elapsed: Option<u32>,
     /// The longest windup a view may tell of, in ticks.
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by cast-timing unit tests"))]
     pub longest: u32,
 }
 
+#[cfg(test)]
 impl CastInProgress {
-    pub fn view(&self, speed: CastSpeed) -> CastView {
+    pub fn goes_off_in(&self, speed: CastSpeed) -> Ticks {
         let point = ticks_ceil_ms(speed.hasten(self.point_ms));
         let left = self
             .elapsed
             .map_or(1, |elapsed| point.saturating_sub(elapsed));
-        CastView {
-            ability: self.ability,
-            goes_off_in: Ticks::new(left.clamp(1, self.longest.max(1))),
-        }
+        Ticks::new(left.clamp(1, self.longest.max(1)))
     }
 }
 
@@ -2256,7 +2293,7 @@ fn channel_in_progress(
     paths: &AbilityPaths,
     ability: AbilityId,
     now_secs: f32,
-) -> Option<ChannelView> {
+) -> Option<ChannelInProgress> {
     let start = read_f32(entity, paths.channel_start.as_ref())?;
     if start <= 0.0 || now_secs < start {
         return None;
@@ -2267,7 +2304,7 @@ fn channel_in_progress(
     )]
     let elapsed = secs_to_ticks(now_secs - start);
     let longest = dotaoss_core::max_channel_ticks(ability);
-    (longest > 0 && elapsed <= longest).then_some(ChannelView {
+    (longest > 0 && elapsed <= longest).then_some(ChannelInProgress {
         ability,
         elapsed: Ticks::new(elapsed),
     })
@@ -2429,11 +2466,12 @@ fn layout_hero_abilities_with_context(
             };
             if active_swap {
                 let parent_learnable = out_abilities[parent_slot].learnable();
-                out_abilities[parent_slot] = AbilityView {
-                    learnable: parent_learnable,
+                let mut swapped = AbilityView {
                     level: Some(sub_view.level.unwrap_or(0).max(1)),
                     ..sub_view
                 };
+                swapped.set_learnable(parent_learnable);
+                out_abilities[parent_slot] = swapped;
             }
         }
     }
@@ -2510,10 +2548,9 @@ fn layout_shift_hud(
             continue;
         }
         let learnable = bar.buttons[ultimate].and_then(|morph| morph.learnable());
-        bar.put(
-            ultimate,
-            (entity, hidden, AbilityView { learnable, ..view }),
-        );
+        let mut swapped = view;
+        swapped.set_learnable(learnable);
+        bar.put(ultimate, (entity, hidden, swapped));
     }
     bar.finish(ultimate)
 }
@@ -2723,11 +2760,12 @@ fn layout_rubick_hud(
             };
             if active_swap {
                 let parent_learnable = abilities[parent_slot].learnable();
-                abilities[parent_slot] = AbilityView {
-                    learnable: parent_learnable,
+                let mut swapped = AbilityView {
                     level: Some(sub_view.level.unwrap_or(0).max(1)),
                     ..sub_view
                 };
+                swapped.set_learnable(parent_learnable);
+                abilities[parent_slot] = swapped;
             }
         } else if !sub_s2_hidden
             && !matches!(
@@ -2757,20 +2795,21 @@ fn layout_rubick_hud(
 
 const fn empty_ability_view() -> AbilityView {
     AbilityView {
-        enabled: Some(false),
-        visible: false,
         id: AbilityId::EMPTY,
         level: Some(0),
         max_level: 0,
-        cooldown_left: Ticks::ZERO,
-        mana_cost: Some(0),
-        range: Some(0),
         aim: dotaoss_proto::Aim::Own,
         passive: true,
         on: false,
-        learnable: Some(false),
-        charges: 0,
-        charge_restore_left: Ticks::ZERO,
+        own: Some(OwnAbilityView {
+            cooldown: None,
+            mana_cost: 0,
+            range: Some(0),
+            learnable: false,
+            enabled: false,
+            charges: 0,
+            charge_restore: None,
+        }),
     }
 }
 
@@ -3005,9 +3044,9 @@ pub(crate) mod tests {
         assert_eq!(
             hidden
                 .iter()
-                .map(|ability| (ability.id, ability.visible(), ability.learnable()))
+                .map(|ability| (ability.id, ability.learnable()))
                 .collect::<Vec<_>>(),
-            [(AbilityId::FALCON_RUSH, false, Some(false))]
+            [(AbilityId::FALCON_RUSH, Some(false))]
         );
         let many: Vec<_> = (1..=MAX_HIDDEN_ABILITIES as u16 + 9)
             .map(|id| stub_ability(AbilityId(id)))
@@ -3052,20 +3091,21 @@ pub(crate) mod tests {
 
     pub(crate) fn stub_ability(id: AbilityId) -> AbilityView {
         AbilityView {
-            enabled: None,
-            visible: true,
             id,
             level: Some(1),
             max_level: 4,
-            cooldown_left: Ticks::ZERO,
-            mana_cost: Some(0),
-            range: Some(0),
             aim: dotaoss_proto::Aim::Own,
             passive: false,
             on: false,
-            learnable: Some(false),
-            charges: 0,
-            charge_restore_left: Ticks::ZERO,
+            own: Some(OwnAbilityView {
+                cooldown: None,
+                mana_cost: 0,
+                range: Some(0),
+                learnable: false,
+                enabled: false,
+                charges: 0,
+                charge_restore: None,
+            }),
         }
     }
 
@@ -3367,7 +3407,7 @@ pub(crate) mod tests {
 
     #[test]
     fn every_courier_button_does_what_the_source_ability_did() {
-        use dotaoss_proto::CourierAbilityRole as Role;
+        use dotaoss_core::CourierAbilityRole as Role;
         for (key, role) in [
             ("courier_return_to_base", Role::ReturnToBase),
             ("courier_go_to_secretshop", Role::GoToSecretShop),
@@ -3400,11 +3440,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_courier_keeps_each_button_in_its_place_without_the_one_dota_lost() {
-        let burst = AbilityView {
-            level: Some(0),
-            enabled: Some(false),
-            ..held_for_good(AbilityId::BURST, true)
-        };
+        let mut burst = held_for_good(AbilityId::BURST, true);
+        burst.level = Some(0);
+        burst.set_enabled(Some(false));
         let deliver = held_for_good(AbilityId::DELIVER, true);
         let read = FxHashMap::from_iter([
             (AbilityId::BURST, (303, burst)),
@@ -3430,7 +3468,7 @@ pub(crate) mod tests {
                 elapsed,
                 longest: dotaoss_core::ability_cast_view_ticks(AbilityId::FISSURE),
             };
-            cast.view(speed).goes_off_in.count()
+            cast.goes_off_in(speed).count()
         };
         // 0.69 seconds.
         let usual = CastSpeed::default();
@@ -3513,21 +3551,15 @@ pub(crate) mod tests {
         ItemView {
             id,
             charges: None,
-            cooldown_left: Ticks::ZERO,
-            mute_left: Ticks::ZERO,
             mode: None,
-            mana_cost: 0,
-            range: 0,
+            on: None,
             aim: None,
             owner: SlotId::of::<0>(),
-            selling: None,
             dispenser: None,
-            locked: None,
-            disassembly: None,
             rune: None,
             expires_in: None,
             level: 1,
-            sell_price: None,
+            own: Some(OwnItemView::default()),
         }
     }
 
@@ -3749,21 +3781,15 @@ pub(crate) mod tests {
         let item = |id: ItemId| ItemView {
             id,
             charges: Some(1),
-            cooldown_left: Ticks::ZERO,
-            mute_left: Ticks::ZERO,
             mode: None,
-            mana_cost: 0,
-            range: 0,
+            on: None,
             aim: None,
             owner: SlotId::of::<0>(),
-            selling: None,
             dispenser: None,
-            locked: None,
-            disassembly: None,
             rune: None,
             expires_in: None,
             level: 1,
-            sell_price: None,
+            own: Some(OwnItemView::default()),
         };
         let mut raw_slots = vec![None; HERO_ITEM_SLOTS];
         raw_slots[0] = Some((100, item(ItemId::MAGIC_STICK)));

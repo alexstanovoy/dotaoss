@@ -69,7 +69,7 @@ fn death_cost_death_time_privacy_and_replay_parity() {
     assert_eq!(
         (
             dotaoss_core::player_death_cost(&foe_row),
-            foe_row.as_view().death_time()
+            foe_row.death_time()
         ),
         (None, None)
     );

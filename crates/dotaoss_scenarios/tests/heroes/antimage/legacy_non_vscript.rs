@@ -23,7 +23,8 @@ fn antimage_legacy_bat_mr_formula_shard_cap_reset_and_lotus_hit_count() {
     .passive()
     .build();
     let v = s.view(a);
-    let bat = ((i64::from(v.attack_time.millis()) * i64::from(v.attack_speed) + 50) / 100) as i32;
+    let bat = ((i64::from(v.attack_time.millis()) * i64::from(v.attack_speed.to_int()) + 50) / 100)
+        as i32;
     assert_eq!(bat, 1400);
     assert_eq!(v.magic_resist_bp(), 2650);
 

@@ -4,7 +4,7 @@
 
 mod support;
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::{DOTA_ID, item_by_key, map_of};
 use dotaoss_lua::{Limits, ModuleBank, ScriptKind};
 use dotaoss_proto::{Cheat, Order, RuneKind, SlotId, Team, Vec2};

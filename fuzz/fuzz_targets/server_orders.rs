@@ -6,10 +6,10 @@
 //! bit 4 turns neutral items on, so the craft and neutral slot use orders are reached.
 #![no_main]
 
-use dotaoss_world::MatchKits as _;
 use dotaoss_proto::{
     HeroId, Pick, ReplayRecord, RulePreset, ServerMsg, SlotId, Team, TickMode, decode_payload,
 };
+use dotaoss_world::MatchKits as _;
 use dotaoss_world::{Match, MatchCommand, MatchConfig, OrderDelay, Side};
 use std::sync::{Mutex, OnceLock};
 

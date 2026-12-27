@@ -100,12 +100,12 @@ fn assault_cuirass_aura_buffs_allied_and_debuffs_enemy_heroes_and_towers() {
     s.hero(c).item("item_assault");
     s.advance(100.ms());
     assert_eq!(s.view(ally).armor - a_arm0, Fixed::from_int(5));
-    assert_eq!(s.view(ally).attack_speed - a_as0, 30);
+    assert_eq!(s.view(ally).attack_speed - a_as0, Fixed::from_int(30));
     assert_eq!(s.view(foe).armor - f_arm0, Fixed::from_int(-5));
     let at_now = s.view_of(c).unit(at_id).unwrap();
     assert_eq!(
         (at_now.armor - at_arm0, at_now.attack_speed - at_as0),
-        (Fixed::from_int(5), 30)
+        (Fixed::from_int(5), Fixed::from_int(30))
     );
 
     s.hero(c).at(offset(et_pos, -200, 0));
@@ -382,7 +382,7 @@ fn drums_and_boots_of_bearing_buffs_slow_immunity_and_shared_cooldown() {
     s.hero(c).item("item_ancient_janggo");
     let (ms0, as0) = (s.view(ally).move_speed, s.view(ally).attack_speed);
     s.hero(c).use_item("item_ancient_janggo").until_cast();
-    assert_eq!(s.view(ally).attack_speed - as0, 35);
+    assert_eq!(s.view(ally).attack_speed - as0, Fixed::from_int(35));
     assert_eq!(s.view(ally).move_speed, ms0.scale_pct(113));
     s.advance(6.2.s());
     assert_eq!(s.view(ally).attack_speed, as0);
@@ -397,7 +397,7 @@ fn drums_and_boots_of_bearing_buffs_slow_immunity_and_shared_cooldown() {
     let (slowed, as_pre) = (s.view(ally).move_speed, s.view(ally).attack_speed);
     s.hero(c).use_item("item_boots_of_bearing").until_cast();
     assert!(s.view(ally).move_speed > slowed);
-    assert_eq!(s.view(ally).attack_speed - as_pre, 50);
+    assert_eq!(s.view(ally).attack_speed - as_pre, Fixed::from_int(50));
     assert!(s.view(c).item_cooldown("item_ancient_janggo") >= 29.s());
     s.hero(c)
         .refresh()
@@ -448,12 +448,6 @@ fn radiance_toggle_non_stacking_fog_tp_safe_and_illusion_yield() {
         .item_uses()
         .item("item_radiance")
         .assert_none();
-    assert!(
-        s.events_for(c)
-            .since(m_inv)
-            .all()
-            .all(|e| !matches!(e.kind, EventKind::RetiredItemState { .. }))
-    );
 
     // Toggling Radiance during TP channel preserves channel.
     let home = s.fountain_pos(Team::Radiant);
@@ -547,7 +541,7 @@ fn shivas_guard_wave_sr_halving_and_bkb_piercing_aura_and_damage() {
     sb.hero(fb).spell_immune(10.s());
     sb.hero(cb).item("item_shivas_guard");
     sb.advance(100.ms());
-    assert_eq!(sb.view(fb).attack_speed, f_as0 - 40);
+    assert_eq!(sb.view(fb).attack_speed, f_as0 - Fixed::from_int(40));
     sb.measure(cb, |s| {
         s.hero(cb).use_item("item_shivas_guard").until_cast();
         s.advance(2.5.s());
@@ -1032,9 +1026,7 @@ fn boots_of_bearing_endurance_slow_immunity_is_removed_by_basic_dispel() {
         .effects
         .iter()
         .filter(|e| {
-            e.inflictor == Some(Inflictor::Item(bob))
-                && e.id != EffectId(119)
-                && e.ticks_left.is_some()
+            e.inflictor == Some(Inflictor::Item(bob)) && e.id != EffectId(119) && e.time.is_some()
         })
         .map(|e| e.id)
         .collect();

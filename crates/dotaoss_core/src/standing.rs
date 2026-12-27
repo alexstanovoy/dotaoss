@@ -1,9 +1,9 @@
 //! What an order does to the move or attack its unit stands on, so a client's order ledger and
 //! the server keep one rule.
 
-use dotaoss_proto::{AbilityId, Aim, CourierAbilityRole, ItemId, Order};
+use dotaoss_proto::{AbilityId, Aim, ItemId, Order};
 
-use crate::{UseSpec, ability_def, item_def};
+use crate::{CourierAbilityRole, UseSpec, ability_def, item_def};
 
 /// Whether `order` ends the standing move or attack of the unit it is for, given the ability or
 /// item in the slot it names. A move or an attack replaces the standing order itself and is not

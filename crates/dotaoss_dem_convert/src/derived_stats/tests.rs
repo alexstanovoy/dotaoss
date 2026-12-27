@@ -38,11 +38,10 @@ pub(crate) fn compute_hero_derived_stats(
                 stacks: effect.stacks.unwrap_or(0),
                 // An effect without a time has been on for a while.
                 elapsed: effect
-                    .ticks_total
-                    .zip(effect.ticks_left)
-                    .map_or(3_000, |(total, left)| total.count() - left.count()),
-                ticks_left: effect.ticks_left.map(Ticks::count),
-                ticks_total: effect.ticks_total.map(Ticks::count),
+                    .time
+                    .map_or(3_000, |time| time.total.count() - time.left.count()),
+                ticks_left: effect.time.map(|time| time.left.count()),
+                ticks_total: effect.time.map(|time| time.total.count()),
                 ..StatModifier::default()
             })
         })
@@ -88,21 +87,29 @@ fn gem_passive_works_while_active_reveal_is_on_cooldown() {
     let item = ItemView {
         id: ItemId::GEM_OF_TRUE_SIGHT,
         charges: None,
-        cooldown_left: Ticks::new(35),
-        mute_left: Ticks::ZERO,
         mode: None,
-        mana_cost: 0,
-        range: 0,
+        on: None,
         aim: None,
         owner: SlotId::of::<0>(),
-        selling: None,
         dispenser: None,
-        locked: None,
-        disassembly: None,
         rune: None,
         expires_in: None,
         level: 1,
-        sell_price: None,
+        own: Some(dotaoss_proto::OwnItemView {
+            cooldown: Some(dotaoss_proto::CooldownView {
+                left: Ticks::new(35),
+                total: Ticks::new(35),
+            }),
+            recharge_left: Ticks::ZERO,
+            mute_left: Ticks::ZERO,
+            mana_cost: 0,
+            range: Some(0),
+            selling: false,
+            locked: false,
+            disassembly: None,
+            sell_price: None,
+            rune_left: None,
+        }),
     };
     assert!(carried_stats(&[Some(item)], None, false, false, 0).1);
     assert!(!carried_stats(&[Some(item)], None, false, true, 0).1);
@@ -113,14 +120,15 @@ fn a_bauble_strengthens_all_that_the_enchantment_gives() {
     let worn = |artifact: &str, enchantment: &str| {
         let item = |key| dotaoss_core::item_by_key(key).expect("a known item");
         let neutral = NeutralEquipmentView {
-            artifact: item(artifact),
+            artifact: Some(item(artifact)),
             enchantment: Some(dotaoss_proto::NeutralEnchantmentView {
                 item: item(enchantment),
                 level: 3,
             }),
-            cooldown_left: Ticks::ZERO,
-            mana_cost: None,
-            active: true,
+            own: Some(dotaoss_proto::OwnNeutralView {
+                on: Some(true),
+                ..dotaoss_proto::OwnNeutralView::default()
+            }),
         };
         carried_stats(&[], Some(neutral), true, false, 1).0
     };
@@ -134,14 +142,15 @@ fn a_bauble_strengthens_all_that_the_enchantment_gives() {
 #[test]
 fn upgraded_bauble_preserves_fractional_fleetfooted_movement_speed() {
     let enchanted = NeutralEquipmentView {
-        artifact: dotaoss_core::ENCHANTERS_BAUBLE,
+        artifact: Some(dotaoss_core::ENCHANTERS_BAUBLE),
         enchantment: Some(dotaoss_proto::NeutralEnchantmentView {
             item: ItemId(224),
             level: 1,
         }),
-        cooldown_left: Ticks::ZERO,
-        mana_cost: Some(0),
-        active: true,
+        own: Some(dotaoss_proto::OwnNeutralView {
+            on: Some(true),
+            ..dotaoss_proto::OwnNeutralView::default()
+        }),
     };
     let (_, _, speed) = carried_stats(&[], Some(enchanted), false, false, 2);
     assert_eq!(speed, Fixed::from_ratio(667, 4));
@@ -150,11 +159,12 @@ fn upgraded_bauble_preserves_fractional_fleetfooted_movement_speed() {
 #[test]
 fn broken_regalia_does_not_contribute_carried_damage() {
     let mut neutral = NeutralEquipmentView {
-        artifact: ItemId(214),
+        artifact: Some(ItemId(214)),
         enchantment: None,
-        cooldown_left: Ticks::ZERO,
-        mana_cost: Some(0),
-        active: false,
+        own: Some(dotaoss_proto::OwnNeutralView {
+            on: Some(false),
+            ..dotaoss_proto::OwnNeutralView::default()
+        }),
     };
     assert_eq!(
         carried_stats(&[], Some(neutral), false, false, 0)
@@ -1450,11 +1460,12 @@ fn stonefeather_satchel_gives_speed_as_feathers_and_armor_as_stones() {
     let worn = |feathers| {
         let mut inputs = stat_inputs(HeroId::KEZ.into());
         inputs.neutral = Some(NeutralEquipmentView {
-            artifact: dotaoss_core::STONEFEATHER_SATCHEL,
+            artifact: Some(dotaoss_core::STONEFEATHER_SATCHEL),
             enchantment: None,
-            cooldown_left: Ticks::ZERO,
-            mana_cost: None,
-            active: feathers,
+            own: Some(dotaoss_proto::OwnNeutralView {
+                on: Some(feathers),
+                ..dotaoss_proto::OwnNeutralView::default()
+            }),
         });
         let stats = compute_derived_stats(inputs, &[]);
         (stats.move_speed, stats.armor)
@@ -1977,11 +1988,12 @@ fn crude_shortens_the_time_between_attacks() {
     let time = |enchantment| {
         let mut inputs = stat_inputs(HeroId::SVEN.into());
         inputs.neutral = Some(NeutralEquipmentView {
-            artifact: dotaoss_core::STONEFEATHER_SATCHEL,
+            artifact: Some(dotaoss_core::STONEFEATHER_SATCHEL),
             enchantment,
-            cooldown_left: Ticks::ZERO,
-            mana_cost: None,
-            active: false,
+            own: Some(dotaoss_proto::OwnNeutralView {
+                on: Some(false),
+                ..dotaoss_proto::OwnNeutralView::default()
+            }),
         });
         compute_derived_stats(inputs, &[]).attack_time
     };
@@ -2603,11 +2615,14 @@ fn vision_radius_applies_carried_reduction_and_blind_effects() {
     let blind_effect = EffectView {
         effective_controls: 0,
         id: EffectId::RAVENS_VEIL_BLIND,
-        ticks_left: Some(Ticks::new(90)),
+        key: 0,
+        time: Some(dotaoss_proto::CooldownView {
+            left: Ticks::new(90),
+            total: Ticks::new(90),
+        }),
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: Some(Ticks::new(90)),
     };
     let blinded = compute_hero_derived_stats(
         HeroId::PUDGE,
@@ -2649,14 +2664,15 @@ fn vision_radius_applies_carried_reduction_and_blind_effects() {
         None,
         &[],
         Some(NeutralEquipmentView {
-            artifact: manic_id,
+            artifact: Some(manic_id),
             enchantment: Some(NeutralEnchantmentView {
                 item: manic_id,
                 level: 1,
             }),
-            cooldown_left: Ticks::ZERO,
-            mana_cost: Some(0),
-            active: false,
+            own: Some(dotaoss_proto::OwnNeutralView {
+                on: Some(false),
+                ..dotaoss_proto::OwnNeutralView::default()
+            }),
         }),
         None,
         HeroUpgrades::default(),
@@ -2676,11 +2692,14 @@ fn phase_boots_not_double_counted_and_slows_and_uncapped_haste_apply() {
     let phase_eff = EffectView {
         effective_controls: 0,
         id: EffectId::PHASE_BOOTS_ACTIVE,
-        ticks_left: Some(Ticks::new(90)),
+        key: 0,
+        time: Some(dotaoss_proto::CooldownView {
+            left: Ticks::new(90),
+            total: Ticks::new(90),
+        }),
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: Some(Ticks::new(90)),
     };
     let flags = UnitModifierFlags {
         phase_active: true,
@@ -2714,11 +2733,14 @@ fn phase_boots_not_double_counted_and_slows_and_uncapped_haste_apply() {
     let gale_eff = EffectView {
         effective_controls: 0,
         id: EffectId::VENOMANCER_VENOMOUS_GALE,
-        ticks_left: Some(Ticks::new(225)),
+        key: 0,
+        time: Some(dotaoss_proto::CooldownView {
+            left: Ticks::new(225),
+            total: Ticks::new(450),
+        }),
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: Some(Ticks::new(450)),
     };
     let slowed = compute_hero_derived_stats(
         HeroId::AXE,
@@ -2747,11 +2769,11 @@ fn phase_boots_not_double_counted_and_slows_and_uncapped_haste_apply() {
     let charge_eff = EffectView {
         effective_controls: 0,
         id: EffectId::CHARGE_OF_DARKNESS,
-        ticks_left: None,
+        key: 0,
+        time: None,
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: None,
     };
     let charging = compute_hero_derived_stats(
         HeroId::SPIRIT_BREAKER,
@@ -2799,11 +2821,12 @@ fn a10_unenchanted_neutral_artifact_does_not_add_boots_move_speed() {
         &[],
     );
     let unenchanted = NeutralEquipmentView {
-        artifact: ItemId(214), // item_divine_regalia (+25% damage, +0 MS)
+        artifact: Some(ItemId(214)), // item_divine_regalia (+25% damage, +0 MS)
         enchantment: None,
-        cooldown_left: Ticks::ZERO,
-        mana_cost: Some(0),
-        active: false,
+        own: Some(dotaoss_proto::OwnNeutralView {
+            on: Some(false),
+            ..dotaoss_proto::OwnNeutralView::default()
+        }),
     };
     let with_neutral = compute_hero_derived_stats(
         HeroId::LEGION_COMMANDER,
@@ -2852,8 +2875,11 @@ fn a11_largo_slowres_not_penalized_as_slow() {
     let slowres = EffectView {
         effective_controls: 0,
         id: EffectId::LARGO_DOUBLE_TIME_SLOWRES,
-        ticks_left: Some(Ticks::new(60)),
-        ticks_total: Some(Ticks::new(60)),
+        key: 0,
+        time: Some(dotaoss_proto::CooldownView {
+            left: Ticks::new(60),
+            total: Ticks::new(60),
+        }),
         stacks: None,
         caster: None,
         inflictor: None,
@@ -2888,8 +2914,11 @@ fn a11_largo_slowres_not_penalized_as_slow() {
     let frost = EffectView {
         effective_controls: 0,
         id: EffectId::FROST,
-        ticks_left: Some(Ticks::new(60)),
-        ticks_total: Some(Ticks::new(60)),
+        key: 0,
+        time: Some(dotaoss_proto::CooldownView {
+            left: Ticks::new(60),
+            total: Ticks::new(60),
+        }),
         stacks: None,
         caster: None,
         inflictor: None,

@@ -1,7 +1,7 @@
 use crate::support;
 
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{GcStress, LuaTeam, ScriptKind};
 use dotaoss_proto::{Cheat, HeroId, ItemId, ItemSlot, Kit, Order, ServerMsg, SlotId, Team};
 use dotaoss_world::local::LocalMatch;
@@ -230,14 +230,12 @@ fn equipped_neutral_is_found_in_slot_sixteen() {
         .find(|unit| unit.id == player_id)
         .unwrap()
         .neutral = Some(dotaoss_proto::NeutralEquipmentView {
-        artifact,
+        artifact: Some(artifact),
         enchantment: Some(dotaoss_proto::NeutralEnchantmentView {
             item: enchantment,
             level: 1,
         }),
-        cooldown_left: dotaoss_proto::Ticks::ZERO,
-        mana_cost: (slot != SlotId::of::<2>()).then_some(0),
-        active: false,
+        own: (slot != SlotId::of::<2>()).then_some(dotaoss_proto::OwnNeutralView::default()),
     });
     support::ingest_tick(session, view, Vec::new());
     assert_eq!(session.neutral_item_view(slot).unwrap().id, artifact);
@@ -299,14 +297,12 @@ fn neutral_slot_exposes_received_allied_equipment_and_withholds_the_enemy_item()
             .find(|unit| unit.id == player_id)
             .unwrap()
             .neutral = Some(dotaoss_proto::NeutralEquipmentView {
-            artifact,
+            artifact: Some(artifact),
             enchantment: Some(dotaoss_proto::NeutralEnchantmentView {
                 item: enchantment,
                 level: 1,
             }),
-            cooldown_left: dotaoss_proto::Ticks::ZERO,
-            mana_cost: (slot != SlotId::of::<2>()).then_some(0),
-            active: false,
+            own: (slot != SlotId::of::<2>()).then_some(dotaoss_proto::OwnNeutralView::default()),
         });
         support::ingest_tick(session, view, Vec::new());
         assert_eq!(session.neutral_item_view(slot).unwrap().id, artifact);

@@ -5,8 +5,8 @@ use dotadem::kinds::combat_log;
 use dotadem::message::dota::{ChatEvent, ChatEventType};
 use dotaoss_proto::limits::MAX_EVENTS_PER_BATCH;
 use dotaoss_proto::{
-    DamageKind, EntityId, EventKind, GoldAward, GoldAwardKind, Inflictor, ItemId, ObjectiveKind,
-    RuneKind, SlotId, Team, UnitKind, Vec2,
+    DamageKind, EntityId, EventKind, GoldWhy, Inflictor, ItemId, ObjectiveKind, Payment, RuneKind,
+    SlotId, Team, UnitKind, Vec2,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -16,7 +16,7 @@ use crate::fields::{believed, source2_to_vec2, team_from_dota, told_amount};
 use crate::kit::rune_from_dota;
 use crate::map_data::classify_structure;
 
-/// Matches `dotaoss_client::limits::MAX_RESTORATION_REPORT`.
+/// Matches `dotaoss_client_sdk::limits::MAX_RESTORATION_REPORT`.
 const MAX_RESTORATION_REPORT: i32 = 100_000;
 
 pub(crate) struct RunePickup {
@@ -345,7 +345,7 @@ pub(crate) struct EventContext<'a> {
 
 /// Projects a single tick's combat log batch into `dotaoss_proto::EventKind`s, pairing
 /// `combat_log::DEATH` hero kills with same-batch `combat_log::GOLD` (`gold_reason == 12`)
-/// kill bounties and assist gold so `EventKind::Died::{bounty, awards}` populate accurately,
+/// kill bounties and assist gold as [`EventKind::Paid`] records,
 /// and tagging `Damaged::critical` from same-batch `combat_log::CRITICAL_DAMAGE`.
 /// Returns the event indices of attack damage, which can be corroborated by impact cues.
 pub(crate) fn project_combat_log_batch(
@@ -380,6 +380,7 @@ pub(crate) fn project_combat_log_batch(
         }
         if let [
             EventKind::Died {
+                unit,
                 credited_hero,
                 denied,
                 assists,
@@ -390,7 +391,7 @@ pub(crate) fn project_combat_log_batch(
                 names.get(entry.target_name).and_then(ctx.hero_slot_by_key)
         {
             deaths.push(HeroDeath {
-                event: len,
+                victim: *unit,
                 team: victim_team.enemy(),
                 killer: if *denied {
                     None
@@ -421,7 +422,7 @@ fn award_unit_kill_gold(
     names: &CombatLogNames<'_>,
     ctx: &EventContext<'_>,
     falls: &[(usize, usize)],
-    out: &mut [EventKind],
+    out: &mut Vec<EventKind>,
 ) {
     let mut paid = vec![false; entries.len()];
     for &(event, line) in falls {
@@ -434,8 +435,8 @@ fn award_unit_kill_gold(
                     .get(death.damage_source_name)
                     .and_then(ctx.hero_slot_by_key)
             })
-            .map(|(slot, _, _)| slot);
-        let Some(recipient) = recipient else {
+            .map(|(slot, _, team)| (slot, team));
+        let Some((recipient, team)) = recipient else {
             continue;
         };
         let gold = entries.iter().enumerate().position(|(index, entry)| {
@@ -452,24 +453,27 @@ fn award_unit_kill_gold(
                     .and_then(ctx.hero_slot_by_key)
                     .is_some_and(|(slot, _, _)| slot == recipient)
         });
-        let (
-            Some(index),
-            EventKind::Died {
-                bounty,
-                bounty_gross,
-                ..
-            },
-        ) = (gold, &mut out[event])
-        else {
+        let (Some(index), EventKind::Died { unit, .. }) = (gold, &out[event]) else {
             continue;
         };
+        let victim = *unit;
         paid[index] = true;
         let amount = entries[index]
             .value
             .and_then(|value| i32::try_from(value).ok())
             .unwrap_or(0);
-        *bounty = Some(amount);
-        *bounty_gross = Some(u16::try_from(amount).unwrap_or(u16::MAX));
+        if amount > 0 && out.len() < MAX_EVENTS_PER_BATCH {
+            out.push(EventKind::Paid {
+                to: recipient,
+                team,
+                payment: Payment::Gold {
+                    amount,
+                    gross: amount,
+                    why: GoldWhy::KillBounty,
+                },
+                from: Some(victim),
+            });
+        }
     }
 }
 
@@ -558,7 +562,7 @@ fn critical_attacks(entries: &[CombatLogEntry<'_>]) -> FxHashSet<usize> {
 }
 
 struct HeroDeath {
-    event: usize,
+    victim: EntityId,
     team: Team,
     killer: Option<EntityId>,
     assists: u16,
@@ -570,7 +574,7 @@ fn award_kill_gold(
     names: &CombatLogNames<'_>,
     ctx: &EventContext<'_>,
     deaths: &[HeroDeath],
-    out: &mut [EventKind],
+    out: &mut Vec<EventKind>,
 ) {
     let mut tempest_double_deaths = std::collections::BTreeSet::new();
     let mut gold = std::collections::BTreeMap::new();
@@ -632,7 +636,8 @@ fn award_kill_gold(
             let amount = total / count + i32::from(index < (total % count) as usize);
             if amount > 0 {
                 add_kill_gold(
-                    &mut out[death.event],
+                    out,
+                    death.victim,
                     recipient,
                     team,
                     death.killer == Some(hero),
@@ -644,43 +649,49 @@ fn award_kill_gold(
 }
 
 fn add_kill_gold(
-    event: &mut EventKind,
+    out: &mut Vec<EventKind>,
+    victim: EntityId,
     recipient: SlotId,
     team: Team,
     last_hit: bool,
     amount: i32,
 ) {
-    let EventKind::Died {
-        bounty,
-        bounty_gross,
-        awards,
+    let why = if last_hit {
+        GoldWhy::KillBounty
+    } else {
+        GoldWhy::Assist
+    };
+    if let Some(EventKind::Paid {
+        payment:
+            Payment::Gold {
+                amount: existing,
+                gross,
+                ..
+            },
         ..
-    } = event
-    else {
-        unreachable!()
-    };
-    // The combat log tells what was earned and not what a full purse left of it: both are
-    // the logged amount.
-    let kind = if last_hit {
-        let total = bounty.get_or_insert(0);
-        *total = total.saturating_add(amount);
-        let gross = bounty_gross.get_or_insert(0);
-        *gross = gross.saturating_add(u16::try_from(amount).unwrap_or(u16::MAX));
-        GoldAwardKind::KillBounty
-    } else {
-        GoldAwardKind::AssistGold
-    };
-    let awards = awards.get_or_insert_with(|| Box::new(Vec::new()));
-    if let Some(award) = awards.iter_mut().find(|award| award.recipient == recipient) {
-        award.amount = award.amount.saturating_add(amount);
-        award.gross = award.gross.saturating_add(amount);
-    } else {
-        awards.push(GoldAward {
-            recipient,
+    }) = out.iter_mut().find(|event| {
+        matches!(
+            event,
+            EventKind::Paid {
+                to,
+                from: Some(from),
+                payment: Payment::Gold { .. },
+                ..
+            } if *to == recipient && *from == victim
+        )
+    }) {
+        *existing = existing.saturating_add(amount);
+        *gross = gross.saturating_add(amount);
+    } else if out.len() < MAX_EVENTS_PER_BATCH {
+        out.push(EventKind::Paid {
+            to: recipient,
             team,
-            kind,
-            amount,
-            gross: amount,
+            payment: Payment::Gold {
+                amount,
+                gross: amount,
+                why,
+            },
+            from: Some(victim),
         });
     }
 }
@@ -1073,12 +1084,10 @@ fn project_combat_log_entry_inner(
                     unit: victim_eid,
                     killer: physical_attacker(),
                     denied,
-                    gold: 0,
-                    bounty: None,
                     assists,
-                    awards: None,
                     credited_hero,
-                    bounty_gross: None,
+                    pose: None,
+                    audience: None,
                 });
                 return;
             }
@@ -1091,12 +1100,10 @@ fn project_combat_log_entry_inner(
                 unit,
                 killer: physical_attacker(),
                 denied,
-                gold: 0,
-                bounty: Some(0),
                 assists: 0,
-                awards: None,
                 credited_hero: None,
-                bounty_gross: Some(0),
+                pose: None,
+                audience: None,
             };
 
             // Structure death -> `EventKind::StructureDestroyed` (triggers `MetaRecord::Structure`).
@@ -1159,6 +1166,7 @@ fn project_combat_log_entry_inner(
                     caster,
                     ability,
                     point,
+                    aim_end: None,
                     target,
                     facing: None,
                     level,
@@ -1456,18 +1464,21 @@ mod tests {
 
         let mut out = Vec::new();
         project_combat_log_batch(&[death, gold_bounty, gold_assist], &names, &ctx, &mut out);
-        assert_eq!(out.len(), 1);
+        assert!(matches!(out[0], EventKind::Died { .. }));
         assert!(
             matches!(
-                out[0],
-                EventKind::Died {
-                    gold: 0,
-                    bounty: Some(250),
+                out.get(1),
+                Some(EventKind::Paid {
+                    payment: Payment::Gold {
+                        amount: 250,
+                        why: GoldWhy::KillBounty,
+                        ..
+                    },
                     ..
-                }
+                })
             ),
-            "expected EventKind::Died with gold: 0 and bounty: Some(250), got {:?}",
-            out[0]
+            "expected EventKind::Paid with 250 KillBounty gold, got {:?}",
+            out
         );
     }
 
@@ -1594,16 +1605,25 @@ mod tests {
             out[0]
         );
         assert!(
-            matches!(
-                &out[1],
-                EventKind::Died {
-                    bounty: Some(260),
-                    awards: Some(aw),
-                    ..
-                } if aw.len() == 2
-            ),
-            "hero death must populate Died::awards with killer + assist gold, got {:?}",
+            matches!(out[1], EventKind::Died { .. }),
+            "hero death must emit Died, got {:?}",
             out[1]
+        );
+        let paid: Vec<_> = out
+            .iter()
+            .filter_map(|ev| match *ev {
+                EventKind::Paid {
+                    to,
+                    payment: Payment::Gold { amount, why, .. },
+                    ..
+                } => Some((to.index(), amount, why)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            paid,
+            vec![(0, 260, GoldWhy::KillBounty), (1, 95, GoldWhy::Assist),],
+            "hero death must emit Paid with killer + assist gold, got {out:?}"
         );
     }
 
@@ -1760,17 +1780,21 @@ mod tests {
         row
     }
 
-    fn awards_by_seat(event: &EventKind) -> Vec<(u8, i32)> {
-        let EventKind::Died {
-            awards: Some(awards),
-            ..
-        } = event
-        else {
+    fn awards_by_seat(events: &[EventKind], death_event: &EventKind) -> Vec<(u8, i32)> {
+        let EventKind::Died { unit, .. } = *death_event else {
             return Vec::new();
         };
-        let mut amounts: Vec<_> = awards
+        let mut amounts: Vec<_> = events
             .iter()
-            .map(|award| (award.recipient.index(), award.amount))
+            .filter_map(|ev| match *ev {
+                EventKind::Paid {
+                    to,
+                    payment: Payment::Gold { amount, .. },
+                    from: Some(from),
+                    ..
+                } if from == unit => Some((to.index(), amount)),
+                _ => None,
+            })
             .collect();
         amounts.sort_unstable();
         amounts
@@ -1780,15 +1804,8 @@ mod tests {
     fn wave4_b21_denied_hero_death_preserves_enemy_gold_without_awarding_the_denier() {
         let death = hero_death(5, 4, 0);
         let out = contract_batch(&[death, kill_gold(1, 80), kill_gold(5, 40)]);
-        assert!(matches!(
-            out[0],
-            EventKind::Died {
-                denied: true,
-                bounty: None,
-                ..
-            }
-        ));
-        assert_eq!(awards_by_seat(&out[0]), [(0, 80)]);
+        assert!(matches!(out[0], EventKind::Died { denied: true, .. }));
+        assert_eq!(awards_by_seat(&out, &out[0]), [(0, 80)]);
     }
 
     #[test]
@@ -1796,21 +1813,14 @@ mod tests {
         let death = hero_death(1, 4, 1);
         assert_eq!(death.assist_players().next().unwrap().unwrap(), 1);
         let out = contract_batch(&[death, kill_gold(1, 302), kill_gold(2, 47), kill_gold(3, 47)]);
-        assert_eq!(awards_by_seat(&out[0]), [(0, 302), (1, 47), (2, 47)]);
+        assert_eq!(awards_by_seat(&out, &out[0]), [(0, 302), (1, 47), (2, 47)]);
     }
 
     #[test]
     fn a_tower_kill_can_give_aoe_gold_to_heroes() {
         let out = contract_batch(&[hero_death(6, 4, 1), kill_gold(1, 140), kill_gold(2, 140)]);
-        assert_eq!(awards_by_seat(&out[0]), [(0, 140), (1, 140)]);
-        assert!(matches!(
-            out[0],
-            EventKind::Died {
-                killer: None,
-                bounty: None,
-                ..
-            }
-        ));
+        assert_eq!(awards_by_seat(&out, &out[0]), [(0, 140), (1, 140)]);
+        assert!(matches!(out[0], EventKind::Died { killer: None, .. }));
     }
 
     #[test]
@@ -1822,8 +1832,8 @@ mod tests {
             kill_gold(2, 47),
             kill_gold(3, 45),
         ]);
-        assert_eq!(awards_by_seat(&out[0]), [(0, 226), (1, 47)]);
-        assert_eq!(awards_by_seat(&out[1]), [(0, 225), (2, 45)]);
+        assert_eq!(awards_by_seat(&out, &out[0]), [(0, 226), (1, 47)]);
+        assert_eq!(awards_by_seat(&out, &out[1]), [(0, 225), (2, 45)]);
     }
 
     #[test]
@@ -1892,7 +1902,7 @@ mod tests {
             &mut out,
         );
         // Dire sven's 220 Tempest Double bounty from t=1176.867 must NOT inflate luna's death at t=1176.900.
-        assert_eq!(awards_by_seat(&out[0]), [(5, 70), (6, 250)]);
+        assert_eq!(awards_by_seat(&out, &out[0]), [(5, 70), (6, 250)]);
     }
 
     #[test]

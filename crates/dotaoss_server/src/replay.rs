@@ -45,18 +45,12 @@ mod tests {
         dotaoss_proto::MatchInfo {
             match_id: 1,
             map: dotaoss_core::DOTA_ID,
+            map_edition: dotaoss_proto::MapEdition::From7023,
             tick_rate: 30,
-            trees: Vec::new(),
-            terrain_cells: 0,
-            terrain_rle: Vec::new(),
-            opaque_cells: Vec::new(),
             mode: dotaoss_proto::TickMode::Realtime,
             picks: Vec::new(),
-            shop: Vec::new(),
-            fountains: [dotaoss_proto::Vec2::ZERO; 2],
             cheats: false,
             catalogue: dotaoss_core::Catalogue::FULL.items(),
-            secret_shops: Vec::new(),
             neutral_items: false,
             rules,
         }
@@ -186,11 +180,14 @@ mod tests {
                     .map(|_| dotaoss_proto::EffectView {
                         effective_controls: 0,
                         id: dotaoss_proto::EffectId::SHADOWRAZE,
-                        ticks_left: Some(Ticks::new(draw())),
+                        key: draw(),
+                        time: Some(dotaoss_proto::CooldownView {
+                            left: Ticks::new(draw()),
+                            total: Ticks::new(draw()),
+                        }),
                         stacks: Some(draw()),
                         caster: Some(dotaoss_proto::EntityId::new(draw(), draw())),
                         inflictor: None,
-                        ticks_total: Some(Ticks::new(draw())),
                     })
                     .collect();
                 unit

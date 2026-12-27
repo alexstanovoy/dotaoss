@@ -20,7 +20,10 @@ fn enhancement_hulking_cuts_attack_speed_by_30_percent_and_is_str_only_at_t4() {
         Some(item("item_enhancement_hulking")),
         false,
     );
-    assert_eq!(s.view(es).attack_speed, as_plain * 70 / 100);
+    assert_eq!(
+        s.view(es).attack_speed.to_int(),
+        as_plain.to_int() * 70 / 100
+    );
 
     // Tier 4 crafting pool (50:00 = 3000s, craft_cost 14): STR hero gets Hulking, INT Lion does NOT!
     let offer_t4 = |hero: HeroId| {

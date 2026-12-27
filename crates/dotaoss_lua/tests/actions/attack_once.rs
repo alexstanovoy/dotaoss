@@ -1,7 +1,7 @@
 use crate::support;
 
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{EntityId, EventKind, HeroId, Order, SlotId, Team};
 use dotaoss_world::local::LocalMatch;
@@ -244,7 +244,7 @@ fn attack_once_think_gap(evict: bool) {
                 EventKind::TreeGrew {
                     at: dotaoss_proto::Vec2::from_ints(9216, 9216)
                 };
-                dotaoss_client::MAX_RECENT_EVENTS
+                dotaoss_client_sdk::MAX_RECENT_EVENTS
             ],
         );
         assert!(

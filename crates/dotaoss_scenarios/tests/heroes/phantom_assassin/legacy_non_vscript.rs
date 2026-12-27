@@ -60,7 +60,10 @@ fn phantom_assassin_attack_time_ad_pool_and_dead_charge_recharge() {
     ]);
     let base_as = s3.view(pa3).attack_speed;
     s3.hero(pa3).cast_on(Ab::PHANTOM_STRIKE, foe3).until_cast();
-    assert_eq!(s3.view(pa3).attack_speed, base_as + 210);
+    assert_eq!(
+        s3.view(pa3).attack_speed,
+        base_as + dotaoss_proto::Fixed::from_int(210)
+    );
 
     // Charges continue recharging while dead.
     s.hero(pa).cast_on(Ab::PHANTOM_STRIKE, foe).until_cast();

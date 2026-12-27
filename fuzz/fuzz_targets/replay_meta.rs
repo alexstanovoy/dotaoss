@@ -7,7 +7,7 @@
 
 use std::io::Cursor;
 
-use dotaoss_proto::{REPLAY_PREAMBLE_MAGIC, encode_preamble};
+use dotaoss_proto::{ReplayHeader, encode_replay_header};
 use dotaoss_replay::limits::{END_RESERVE_BYTES, MAX_META_BYTES};
 use dotaoss_replay::meta::{MetaRecord, decode, with_profiles};
 use dotaoss_replay::reader::{meta_in_replay, meta_of_replay};
@@ -32,7 +32,7 @@ fuzz_target!(|data: &[u8]| {
         }
         _ => {
             let mut replay =
-                encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
+                encode_replay_header(ReplayHeader::current(dotaoss_core::BUILD_ID)).to_vec();
             replay.extend_from_slice(data);
             if let Ok(meta) = meta_of_replay(Cursor::new(replay)) {
                 let meta = meta.into_bytes();

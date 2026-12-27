@@ -1,6 +1,6 @@
 //! Dota 7.42a (build 6997) conformance tests from the Round-6 Workshop bots audit.
 use crate::{dota_conformance::workshop_team, support};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Cheat, HeroId, ItemId, Order, SlotId, Target, Team, Vec2,
 };

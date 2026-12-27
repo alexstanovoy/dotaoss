@@ -714,6 +714,21 @@ impl LocalMatch {
     fn give_orders(&mut self, streams: &mut [Vec<LocalMessage>], orders: &[&[OutgoingOrder]]) {
         for ((stream, &slot), given) in streams.iter_mut().zip(&self.seats).zip(orders) {
             for order in given.iter() {
+                if let dotaoss_proto::RecordedOrder::Unit {
+                    unit,
+                    order: unit_order,
+                    ..
+                } = &order.order
+                    && let Err(reason) =
+                        self.machine
+                            .check_ability_layout(slot, *unit, unit_order, order.layout)
+                {
+                    stream.push(LocalMessage::wire(ServerMsg::OrderRejected {
+                        seq: order.seq,
+                        reason,
+                    }));
+                    continue;
+                }
                 if let Err(SubmitError::Order(reason)) = self.machine.submit(
                     slot,
                     order.seq,

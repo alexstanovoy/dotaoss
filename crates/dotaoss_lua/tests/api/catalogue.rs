@@ -17,7 +17,7 @@ static STOCKED: LazyLock<BotSession> = LazyLock::new(|| {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let buy = crate::support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Buy {
+        dotaoss_client_sdk::IssuedOrder::hero(dotaoss_proto::Order::Buy {
             item: dotaoss_proto::ItemId::HEALING_SALVE,
         }),
     );
@@ -401,10 +401,10 @@ fn a_grab_estimate_rejects_creep_targets() {
 fn growing_spells_use_the_received_game_clock_instead_of_the_transport_tick() {
     let ability = dotaoss_core::NeutralAbility::RoshanSlam;
     let session = changed_view(ability_session(ability.id(), 1), |view, _| {
-        view.clock = Some(dotaoss_proto::ClockShift {
-            game: dotaoss_proto::Ticks::new(10 * 60 * dotaoss_core::rules::TICKS_PER_SECOND),
-            day: dotaoss_proto::Ticks::ZERO,
-        });
+        view.clock.game = view
+            .clock
+            .game
+            .saturating_add((10 * 60 * dotaoss_core::rules::TICKS_PER_SECOND) as i32);
     });
     let view = session.current().expect("view");
     let target = view
@@ -425,11 +425,12 @@ fn growing_spells_use_the_received_game_clock_instead_of_the_transport_tick() {
     else {
         panic!("growing stomp")
     };
+    let horn = session.statics().metadata().rules.pregame_ticks;
     let amount = growth.amount(
         dotaoss_core::at_level(damage, 1),
         1,
-        view.game_tick().index(),
-        dotaoss_core::rules::Schedule::of(session.statics().metadata().rules.pregame_ticks.count()),
+        view.game_tick(horn).index(),
+        dotaoss_core::rules::Schedule::of(horn.count()),
     );
     let ratio = dotaoss_core::mitigate(
         1_000_000,

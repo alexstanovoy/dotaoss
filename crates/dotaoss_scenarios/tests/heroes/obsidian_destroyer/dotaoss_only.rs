@@ -27,7 +27,7 @@ fn astral_imprisonment_counts_the_mana_it_moved() {
         .assert_true();
     let held = |s: &TestServer, seat, effect| {
         let row = s.view(seat).effect(effect).unwrap();
-        (row.ticks_total.map(|t| t.count()), row.stacks)
+        (row.time.map(|t| t.total.count()), row.stacks)
     };
     assert_eq!(
         held(&s, od, Ef::ASTRAL_MANA_STEAL_BUFF),
@@ -132,7 +132,7 @@ fn objurgation_barrier_row_has_no_stack_count() {
         .effect(Ef::OBJURGATION_BARRIER)
         .expect("Objurgation barrier active");
     // Control: duration is 10 s (300 ticks).
-    assert_eq!(row.ticks_total.map(|t| t.count()), Some(300));
+    assert_eq!(row.time.map(|t| t.total.count()), Some(300));
     assert_eq!(row.stacks, None);
 }
 

@@ -1,11 +1,11 @@
 //! The Lotus Pools: what they grow and when, the row of plucks a hero makes
 //! standing in one, and a lotus eaten.
 
-use dotaoss_core::disclosure::{advance_lotuses, lotus_next_growth};
+use dotaoss_core::disclosure::advance_lotuses;
 use dotaoss_core::{PLUCK_TICKS, POOL_GROWTH, POOL_MAX_LOTUSES, grown_at, lotus_item};
 use dotaoss_proto::{EventKind, Inflictor, LotusTier, Target, Team, UnitKind};
 
-use crate::game::{Entity, Event, EventVisibility, ItemStack, Purpose, World, wire_id};
+use crate::game::{Entity, Event, ItemStack, Purpose, World, wire_id};
 
 impl World {
     /// Grows each pool's lotus on the minute marks of the game clock, rounds
@@ -44,21 +44,6 @@ impl World {
             pool.tier = tier;
             if grows && pool.lotuses < POOL_MAX_LOTUSES {
                 pool.lotuses += 1;
-                let visible_to = self.pos(entity).map_or(EventVisibility::Nobody, |at| {
-                    EventVisibility::of(
-                        self.can_see_point(Team::Radiant, at),
-                        self.can_see_point(Team::Dire, at),
-                    )
-                });
-                self.events.push(Event::Fact {
-                    kind: EventKind::LotusGrown {
-                        pool: wire_id(entity),
-                        tier: pool.tier,
-                    },
-                    visible_to,
-                    gold_hidden_from: None,
-                    source_told_to: visible_to,
-                });
             }
             self.pool.insert(entity, pool);
             self.pluck_in(entity);
@@ -288,7 +273,6 @@ impl World {
 
     /// What every pool holds, for `viewer`.
     pub fn project_pools(&self, viewer: Option<Team>, pools: &mut Vec<dotaoss_proto::PoolView>) {
-        let clock = self.clock();
         pools.clear();
         pools.extend(self.entities.iter().filter_map(|entity| {
             let pool = self.pool.get(entity)?;
@@ -306,10 +290,7 @@ impl World {
             };
             Some(dotaoss_proto::PoolView {
                 id: wire_id(entity),
-                tier: pool.tier,
                 lotuses,
-                next_in: lotus_next_growth(lotuses, clock, self.schedule())
-                    .map(dotaoss_proto::Ticks::new),
             })
         }));
         pools.sort_unstable_by_key(|pool: &dotaoss_proto::PoolView| pool.id);

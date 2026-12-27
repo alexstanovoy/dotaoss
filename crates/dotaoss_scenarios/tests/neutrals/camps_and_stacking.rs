@@ -962,7 +962,16 @@ fn stacked_neutral_camp_splits_bounty_and_xp_with_stacker() {
         .since(mark)
         .all()
         .find_map(|ev| match ev.kind {
-            EventKind::Died { unit, bounty, .. } if unit == target_id => bounty,
+            EventKind::Paid {
+                payment:
+                    dotaoss_proto::Payment::Gold {
+                        amount,
+                        why: dotaoss_proto::GoldWhy::KillBounty,
+                        ..
+                    },
+                from: Some(u),
+                ..
+            } if u == target_id => Some(amount),
             _ => None,
         })
         .expect("stacked creep paid Axe");
@@ -1324,7 +1333,16 @@ fn a_camp_stacker_earns_at_least_thirty_percent_gold_when_an_ally_kills_a_stacke
         .since(mark)
         .all()
         .find_map(|e| match e.kind {
-            EventKind::Died { unit, bounty, .. } if unit == stacked_id => bounty,
+            EventKind::Paid {
+                payment:
+                    dotaoss_proto::Payment::Gold {
+                        amount,
+                        why: dotaoss_proto::GoldWhy::KillBounty,
+                        ..
+                    },
+                from: Some(u),
+                ..
+            } if u == stacked_id => Some(amount),
             _ => None,
         })
         .expect("Lina earned bounty");

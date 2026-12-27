@@ -232,6 +232,8 @@ pub use wave::*;
 
 pub use dotaoss_data::{assert_distinct_bits, assert_distinct_bits_u64};
 
+const _: () = assert!(dotaoss_proto::Beat::PER_TICK == crate::BEATS_PER_TICK as u64);
+
 const _: () = assert_distinct_bits(&[
     dotaoss_proto::StatusFlags::STUNNED,
     dotaoss_proto::StatusFlags::SLOWED,
@@ -242,7 +244,6 @@ const _: () = assert_distinct_bits(&[
     dotaoss_proto::StatusFlags::INVULNERABLE,
     dotaoss_proto::StatusFlags::CHANNELLING,
     dotaoss_proto::StatusFlags::FEARED,
-    dotaoss_proto::StatusFlags::CASTING,
     dotaoss_proto::StatusFlags::SILENCED,
     dotaoss_proto::StatusFlags::ROOTED,
     dotaoss_proto::StatusFlags::DISARMED,
@@ -260,7 +261,7 @@ const _: () = assert_distinct_bits(&[
     dotaoss_proto::StatusFlags::OUT_OF_GAME,
     dotaoss_proto::StatusFlags::TRUESIGHT_IMMUNE,
     dotaoss_proto::StatusFlags::HIDDEN_BODY,
-    dotaoss_proto::StatusFlags::OPPOSITE_CREEP_MODEL,
+    dotaoss_proto::StatusFlags::NO_HEALTH_BAR,
 ]);
 
 /// Whether a button's toggle state is public to the opposing team.
@@ -272,7 +273,42 @@ pub fn is_public_ability_toggle(id: dotaoss_proto::AbilityId) -> bool {
 
 /// Keep the visible equipment identity while withholding the artifact's runtime.
 pub fn redact_neutral_runtime(neutral: &mut dotaoss_proto::NeutralEquipmentView) {
-    neutral.clear_own();
+    neutral.own = None;
+}
+
+/// Whether an opposing unit's `UnitActionView` carries a private `inflictor`.
+#[must_use]
+pub fn enemy_action_leaks(
+    unit_team: dotaoss_proto::Team,
+    action: Option<dotaoss_proto::UnitActionView>,
+) -> bool {
+    action.is_some_and(|action| {
+        action.inflictor.is_some()
+            && match action.phase {
+                dotaoss_proto::ActionPhase::CastPoint
+                | dotaoss_proto::ActionPhase::CastBackswing => {
+                    unit_team != dotaoss_proto::Team::Neutral
+                }
+                dotaoss_proto::ActionPhase::Channel => {
+                    matches!(action.inflictor, Some(dotaoss_proto::Inflictor::Item(_)))
+                }
+                dotaoss_proto::ActionPhase::AttackWindup
+                | dotaoss_proto::ActionPhase::AttackBackswing => true,
+            }
+    })
+}
+
+/// Withhold private spell/item identity on an opposing body's active action while keeping the
+/// public animation stage (`phase`, `began`, `phase_zero`) and public enemy ability channels.
+pub fn redact_enemy_action(
+    unit_team: dotaoss_proto::Team,
+    action: &mut Option<dotaoss_proto::UnitActionView>,
+) {
+    if enemy_action_leaks(unit_team, *action)
+        && let Some(action) = action
+    {
+        action.inflictor = None;
+    }
 }
 
 #[cfg(test)]

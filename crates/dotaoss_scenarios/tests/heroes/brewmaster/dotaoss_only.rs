@@ -103,15 +103,10 @@ fn primal_split_cancel_is_hidden_on_brewlings_without_scepter() {
     s.advance(100.ms());
     let u = s.unit_view(earth);
     // Control: Hurl Boulder is visible on Earth Brewling.
+    assert!(u.visible_abilities().any(|a| a.id == Ab::HURL_BOULDER));
     assert!(
-        u.abilities
-            .iter()
-            .any(|a| a.id == Ab::HURL_BOULDER && a.visible())
-    );
-    assert!(
-        !u.abilities
-            .iter()
-            .any(|a| a.id == Ab::PRIMAL_SPLIT_CANCEL && a.visible()),
+        !u.visible_abilities()
+            .any(|a| a.id == Ab::PRIMAL_SPLIT_CANCEL),
         "PRIMAL_SPLIT_CANCEL should be hidden without Scepter"
     );
 }

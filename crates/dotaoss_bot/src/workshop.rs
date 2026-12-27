@@ -1,6 +1,6 @@
 //! Full-map native mode execution for Workshop packs that delegate modes to the default bot.
 use super::{Budget, Lane, LaneDesires, Seat};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::rules::{LANE_BOT, LANE_MID, LANE_TOP, TICKS_PER_SECOND};
 use dotaoss_proto::{EntityId, Fixed, Order, StatusFlags, Team, UnitKind, UnitView, Vec2};
 

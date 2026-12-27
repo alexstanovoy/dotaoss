@@ -1,5 +1,5 @@
 //! Boss state inferred from public deaths, team evidence and the declared respawn window.
-use dotaoss_client::ClientSession;
+use dotaoss_client_sdk::ClientSession;
 use dotaoss_proto::{ObjectiveKind, Team, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,13 +21,18 @@ pub struct LairStatus {
 /// Time advances only with authoritative snapshots, including through pauses.
 pub fn lair_status(session: &ClientSession, index: u8, viewer: Option<Team>) -> Option<LairStatus> {
     let view = session.current()?;
-    let known = view.lairs.iter().find(|l| l.lair == index)?;
     let def = session.map().lairs.get(usize::from(index))?;
+    let known = view
+        .lairs
+        .iter()
+        .find(|l| l.objective == def.objective && l.lair == index)?;
     let proof = match viewer {
         Some(team) => known.alive_known_by.by(team),
         None => known.alive_known_by.radiant || known.alive_known_by.dire,
     };
-    let now = view.game_tick().index();
+    let now = view
+        .game_tick(session.statics().metadata().pregame_ticks)
+        .index();
     let state = match known.fell_at {
         _ if proof => LairState::Alive,
         None => LairState::Alive,

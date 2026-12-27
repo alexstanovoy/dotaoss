@@ -105,7 +105,7 @@ class Standard(unittest.TestCase):
                 self.assertTrue(any(features <= each for each in alone), f"together {sorted(features)}, alone {list(map(sorted, alone))}")
 
     def test_the_crates_with_features_of_their_own_are_linted_as_their_tests_are_built(self):
-        self.assertEqual(set(gate_steps.CLIPPY_FEATURES), {"dotaoss_wire", "dotaoss_replay", "dotaoss_client", "dotaoss_server", "dotaoss_testkit"})
+        self.assertEqual(set(gate_steps.CLIPPY_FEATURES), {"dotaoss_wire", "dotaoss_replay", "dotaoss_client_sdk", "dotaoss_server", "dotaoss_testkit"})
         for crate, features in gate_steps.CLIPPY_FEATURES.items():
             with self.subTest(crate=crate):
                 self.assertEqual(set(features), set(CRATES[crate].features))
@@ -116,7 +116,7 @@ class Standard(unittest.TestCase):
         """Every crate that some build for the browser compiles is checked by one that does."""
         builds = {name: compiled_for_the_browser(called(step)) for name, step in steps("full").items() if name.startswith("wasm")}
         browser = set().union(*builds.values())
-        self.assertLessEqual({"dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_replay", "dotaoss_derive", "dotaoss_client", "dotaoss_sim", "dotaoss_world",
+        self.assertLessEqual({"dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_replay", "dotaoss_derive", "dotaoss_client_sdk", "dotaoss_sim", "dotaoss_world",
                               "dotaoss_bot_sdk", "dotaoss_bot", "dotaoss_lua", "dotaoss_radovid"}, browser)
         for crate in sorted(browser):
             for options, kinds in (({"wasm": True}, {"wasm"}), ({"arch": "all"}, {"wasm", "wasm-release"})):
@@ -137,7 +137,7 @@ class Standard(unittest.TestCase):
         self.assertTrue(any("lua_host" in command for command in commands))
 
     def test_the_browser_is_left_to_the_other_tiers(self):
-        for path in (CORE, LUA, "crates/dotaoss_client/src/lib.rs", "Cargo.toml"):
+        for path in (CORE, LUA, "crates/dotaoss_client_sdk/src/lib.rs", "Cargo.toml"):
             with self.subTest(path=path):
                 self.assertFalse([name for name in steps("standard", path) if name.startswith("wasm")])
 
@@ -177,9 +177,9 @@ class Standard(unittest.TestCase):
 
     def test_a_step_that_is_left_out_does_not_claim_that_what_it_builds_on_is_unchanged(self):
         self.assertEqual(steps("standard", CORE)["clippy-lua"].reason, "dotaoss_lua itself is unchanged")
-        self.assertEqual(steps("extended", LUA)["clippy-client-default"].reason, "dotaoss_client and what it builds on are unchanged")
-        self.assertEqual(steps("standard", LUA, wasm=True)["wasm-web"].reason, "dotaoss_client, dotaoss_wire themselves are unchanged")
-        self.assertEqual(steps("extended", LUA, wasm=True)["wasm-web"].reason, "dotaoss_client and what it builds on are unchanged")
+        self.assertEqual(steps("extended", LUA)["clippy-client-default"].reason, "dotaoss_client_sdk and what it builds on are unchanged")
+        self.assertEqual(steps("standard", LUA, wasm=True)["wasm-web"].reason, "dotaoss_client_sdk, dotaoss_wire themselves are unchanged")
+        self.assertEqual(steps("extended", LUA, wasm=True)["wasm-web"].reason, "dotaoss_client_sdk and what it builds on are unchanged")
 
 
 class Extended(unittest.TestCase):

@@ -32,12 +32,12 @@ fn server_messages_survive() {
 }
 
 #[test]
-fn attack_launch_appends_event_tag_twenty_six_and_maps_only_disclosed_handles() {
+fn attack_launch_maps_only_disclosed_handles() {
     let mut event = EventKind::AttackLaunched {
         attacker: entity(7),
         target: Some(entity(9)),
     };
-    assert_eq!(postcard::to_allocvec(&event).expect("encode")[0], 26);
+    assert_eq!(postcard::to_allocvec(&event).expect("encode")[0], 24);
     event.visit_ids(&mut |id| *id = EntityId::new(id.index() + 100, id.generation()));
     assert_eq!(
         event,
@@ -90,9 +90,8 @@ fn extreme_scalars_survive() {
 #[test]
 fn absent_optionals_stay_absent() {
     let mut view = player_view(0);
-    view.set_gold(None);
+    view.own = None;
     view.unit = None;
-    view.set_courier_respawn_left(None);
     let decoded = roundtrip(&view);
     assert_eq!(decoded.gold(), None, "enemy gold must not appear");
     assert_eq!(
@@ -113,34 +112,54 @@ fn empty_collections_survive() {
 }
 
 #[test]
-fn replay_seat_names_are_bounded_in_utf8_bytes() {
-    for name in [
-        String::new(),
-        "x".repeat(MAX_SHOWN_NAME_BYTES),
-        "🙂".repeat(MAX_SHOWN_NAME_BYTES / 4),
-    ] {
-        let record = ReplayRecord::SeatName {
-            slot: SlotId::of::<0>(),
-            name,
-            bot: false,
-        };
-        assert_eq!(roundtrip(&record), record);
-    }
-    for name in [
-        "x".repeat(MAX_SHOWN_NAME_BYTES + 1),
-        "🙂".repeat(MAX_SHOWN_NAME_BYTES / 4 + 1),
-    ] {
-        let record = ReplayRecord::SeatName {
-            slot: SlotId::of::<0>(),
-            name,
-            bot: true,
-        };
-        let bytes = encode_frame_to_vec(&record).expect("encode hostile record");
-        assert_eq!(
-            decode_payload::<ReplayRecord>(&bytes[LEN_PREFIX..]),
-            Err(CodecError::Malformed)
-        );
-    }
+fn replay_header_and_wire_revision_rules() {
+    let build_id = [0x5a; 32];
+    let header = ReplayHeader::current(build_id);
+    let encoded = encode_replay_header(header);
+    assert_eq!(&encoded[..8], b"DOTAOSSR");
+    assert_eq!(decode_replay_header(&encoded), Ok(header));
+    assert_eq!(
+        check_replay_header(&encoded, WireRevision::CURRENT, ReplayIdCounts::CURRENT),
+        Ok(header)
+    );
+
+    // Same epoch, older minor is readable; newer minor or different epoch is refused.
+    let v2_0 = WireRevision { epoch: 2, minor: 0 };
+    let v2_1 = WireRevision { epoch: 2, minor: 1 };
+    let v3_0 = WireRevision { epoch: 3, minor: 0 };
+    assert!(v2_1.reads(v2_0));
+    assert!(!v2_0.reads(v2_1));
+    assert!(!v3_0.reads(v2_0));
+    assert!(!v2_0.reads(v3_0));
+
+    let future_header = ReplayHeader {
+        revision: v2_1,
+        ..header
+    };
+    let future_bytes = encode_replay_header(future_header);
+    assert_eq!(
+        check_replay_header(&future_bytes, v2_0, ReplayIdCounts::CURRENT),
+        Err(ReplayHeaderError::IncompatibleRevision {
+            reader: v2_0,
+            file: v2_1,
+        })
+    );
+
+    let newer_ids = ReplayHeader {
+        ids: ReplayIdCounts {
+            heroes: ReplayIdCounts::CURRENT.heroes + 1,
+            ..ReplayIdCounts::CURRENT
+        },
+        ..header
+    };
+    let newer_id_bytes = encode_replay_header(newer_ids);
+    assert_eq!(
+        check_replay_header(&newer_id_bytes, v2_0, ReplayIdCounts::CURRENT),
+        Err(ReplayHeaderError::UnknownIds {
+            reader: ReplayIdCounts::CURRENT,
+            file: newer_ids.ids,
+        })
+    );
 }
 
 /// A frame of side facts, whatever their size, as a hostile server could write it.
@@ -219,208 +238,38 @@ fn match_departures_cannot_allocate_more_entries_than_seats() {
 }
 
 #[test]
-fn secret_shop_sequences_are_bounded_before_decoding() {
-    for (shops, corners) in [(MAX_SECRET_SHOPS + 1, 3), (1, MAX_SHOP_ZONE_CORNERS + 1)] {
-        let mut info = match_info();
-        info.secret_shops = vec![
-            ShopZoneView {
-                pos: Vec2::ZERO,
-                corners: vec![Vec2::ZERO; corners]
-            };
-            shops
-        ];
-        let bytes = encode_frame_to_vec(&ServerMsg::MatchStart {
-            info: Box::new(info),
-        })
-        .expect("encode invalid server data");
-        let mut reader = FrameReader::new();
-        reader.push(&bytes).expect("push");
-        assert!(
-            matches!(
-                reader.next_message::<ServerMsg>(),
-                Err(CodecError::Malformed)
-            ),
-            "shops={shops} corners={corners}"
-        );
-    }
-}
-
-#[test]
-fn death_gold_awards_are_bounded_before_decoding() {
-    let award = GoldAward {
-        recipient: SlotId::of::<0>(),
-        team: Team::Radiant,
-        kind: GoldAwardKind::FlagbearerBonus,
-        amount: 49,
-        gross: 49,
-    };
-    let death = |count| EventKind::Died {
-        credited_hero: None,
+fn died_and_paid_events_roundtrip_and_visit_ids() {
+    let mut death = EventKind::Died {
         unit: entity(100),
         killer: Some(entity(7)),
         denied: false,
-        gold: 0,
-        bounty: Some(86),
-        assists: 0,
-        awards: Some(Box::new(vec![award; count])),
-        bounty_gross: None,
-    };
-    let maximum = death(MAX_DEATH_GOLD_AWARDS);
-    assert_eq!(roundtrip(&maximum), maximum);
-    let bytes =
-        encode_frame_to_vec(&death(MAX_DEATH_GOLD_AWARDS + 1)).expect("encode invalid award list");
-    let mut reader = FrameReader::new();
-    reader.push(&bytes).expect("push");
-    assert!(matches!(
-        reader.next_message::<EventKind>(),
-        Err(CodecError::Malformed)
-    ));
-}
-
-#[test]
-fn assist_gold_appends_tag_two_without_changing_existing_award_tags() {
-    assert_eq!(
-        postcard::to_allocvec(&GoldAwardKind::KillBounty).expect("kill tag"),
-        [0]
-    );
-    assert_eq!(
-        postcard::to_allocvec(&GoldAwardKind::FlagbearerBonus).expect("flag tag"),
-        [1]
-    );
-    let kind: GoldAwardKind = postcard::from_bytes(&[2]).expect("append-only assist gold tag");
-    let award = GoldAward {
-        recipient: SlotId::of::<2>(),
-        team: Team::Radiant,
-        kind,
-        amount: 77,
-        gross: 77,
-    };
-    assert_eq!(roundtrip(&award), award);
-}
-
-#[test]
-fn death_gold_awards_hold_each_component_for_every_seat() {
-    let mut awards = Vec::new();
-    for seat in 0..MAX_SEATS {
-        for kind in [
-            GoldAwardKind::KillBounty,
-            GoldAwardKind::AssistGold,
-            GoldAwardKind::FlagbearerBonus,
-        ] {
-            awards.push(GoldAward {
-                recipient: SlotId::new(seat as u8).expect("fixture seat"),
-                team: Team::Radiant,
-                kind,
-                amount: 66,
-                gross: 66,
-            });
-        }
-    }
-    let death = EventKind::Died {
-        credited_hero: None,
-        unit: entity(100),
-        killer: None,
-        denied: false,
-        gold: 0,
-        bounty: Some(133),
-        assists: 0,
-        awards: Some(Box::new(awards)),
-        bounty_gross: None,
+        assists: 0b10,
+        credited_hero: Some(Box::new(entity(8))),
+        pose: Some(DeathPose {
+            at: Vec2::from_ints(1200, 1400),
+            facing: Angle { brads: 1024 },
+        }),
+        audience: None,
     };
     assert_eq!(roundtrip(&death), death);
-    let mut oversized = death;
-    if let EventKind::Died {
-        awards: Some(awards),
-        ..
-    } = &mut oversized
-    {
-        awards.push(awards[0]);
-    }
-    let bytes = encode_frame_to_vec(&oversized).expect("encode excess awards");
-    let mut reader = FrameReader::new();
-    reader.push(&bytes).expect("push");
-    assert!(
-        matches!(
-            reader.next_message::<EventKind>(),
-            Err(CodecError::Malformed)
-        ),
-        "the expanded list remains bounded"
-    );
-}
-
-#[test]
-fn gross_bounty_is_appended_after_the_credited_hero() {
-    let original = (
-        3u32,
-        entity(100),
-        Some(entity(7)),
-        false,
-        0i32,
-        Some(0i32),
-        0u16,
-        None::<Box<Vec<GoldAward>>>,
-        None::<Box<EntityId>>,
-    );
-    let mut payload = postcard::to_allocvec(&original).expect("the death before the gross bounty");
-    payload.extend(postcard::to_allocvec(&Some(40u16)).expect("the gross bounty"));
-    let (death, rest) =
-        postcard::take_from_bytes::<EventKind>(&payload).expect("decode the extended death");
-    assert!(rest.is_empty(), "the gross bounty is field 8, the last");
-    assert!(matches!(
-        death,
-        EventKind::Died {
-            bounty: Some(0),
-            bounty_gross: Some(40),
-            ..
-        }
-    ));
-    assert_eq!(postcard::to_allocvec(&death).unwrap(), payload);
-}
-
-#[test]
-fn gold_award_gross_is_appended_after_the_amount() {
-    let original = (
-        SlotId::of::<2>(),
-        Team::Dire,
-        GoldAwardKind::KillBounty,
-        0i32,
-    );
-    let mut payload = postcard::to_allocvec(&original).expect("the award before the gross");
-    payload.extend(postcard::to_allocvec(&123i32).expect("the gross"));
-    let (award, rest) =
-        postcard::take_from_bytes::<GoldAward>(&payload).expect("decode the extended award");
-    assert!(rest.is_empty(), "the gross is field 4, the last");
-    assert_eq!((award.amount, award.gross), (0, 123));
-    assert_eq!(postcard::to_allocvec(&award).unwrap(), payload);
-}
-
-#[test]
-fn credited_hero_is_appended_after_legacy_death_fields_and_remapped() {
-    // Died remains variant 3; its original fields 0..6 retain their byte order.
-    let original = (
-        3u32,
-        entity(100),
-        Some(entity(7)),
-        false,
-        0i32,
-        Some(133i32),
-        0u16,
-        None::<Box<Vec<GoldAward>>>,
-    );
-    let mut payload = postcard::to_allocvec(&original).expect("legacy death prefix");
-    payload.extend(postcard::to_allocvec(&Some(entity(8))).expect("new optional hero"));
-    payload.extend(postcard::to_allocvec(&None::<u16>).expect("the gross bounty after it"));
-    let (mut death, rest) =
-        postcard::take_from_bytes::<EventKind>(&payload).expect("decode extended death");
-    assert!(
-        rest.is_empty(),
-        "the new hero is field 7, immediately after the old fields"
-    );
-    assert!(matches!(death, EventKind::Died { killer: Some(killer), .. } if killer == entity(7)));
     let mut visited = Vec::new();
     death.visit_ids(&mut |id| visited.push(*id));
     assert_eq!(visited, [entity(100), entity(7), entity(8)]);
-    assert_eq!(postcard::to_allocvec(&death).unwrap(), payload);
+
+    let mut paid = EventKind::Paid {
+        to: SlotId::of::<0>(),
+        team: Team::Radiant,
+        payment: Payment::Gold {
+            amount: 120,
+            gross: 150,
+            why: GoldWhy::Ability(AbilityId::MEAT_HOOK),
+        },
+        from: Some(entity(100)),
+    };
+    assert_eq!(roundtrip(&paid), paid);
+    let mut paid_ids = Vec::new();
+    paid.visit_ids(&mut |id| paid_ids.push(*id));
+    assert_eq!(paid_ids, [entity(100)]);
 }
 
 #[test]
@@ -453,6 +302,7 @@ fn death_credit_event_batches_keep_the_decoded_memory_limit() {
 fn a_snapshot_lair_list_is_bounded_before_it_is_folded() {
     let mut view = empty_world_view();
     let lair = LairView {
+        objective: ObjectiveKind::Roshan,
         predicted_respawn_at: None,
         lair: 0,
         fell_at: None,
@@ -475,45 +325,41 @@ fn a_snapshot_lair_list_is_bounded_before_it_is_folded() {
 }
 
 #[test]
-fn mega_creeps_use_claimed_event_tag_twenty_eight() {
+fn mega_creeps_roundtrips() {
     for team in [Team::Radiant, Team::Dire] {
         let event = EventKind::MegaCreeps { team };
         assert_eq!(
             postcard::to_allocvec(&event).expect("encode mega creeps")[0],
-            28
+            26
         );
         assert_eq!(roundtrip(&event), event);
     }
 }
 
 #[test]
-fn action_phases_keep_their_wire_tags_and_counters_without_entity_handles() {
+fn unit_action_phases_roundtrip_without_entity_handles() {
     for (tag, phase) in [
-        UnitActionPhase::IdleMove,
-        UnitActionPhase::AttackWindup,
-        UnitActionPhase::AttackBackswing,
-        UnitActionPhase::CastPoint,
-        UnitActionPhase::Channel,
-        UnitActionPhase::CastBackswing,
+        ActionPhase::AttackWindup,
+        ActionPhase::AttackBackswing,
+        ActionPhase::CastPoint,
+        ActionPhase::Channel,
+        ActionPhase::CastBackswing,
     ]
     .into_iter()
     .enumerate()
     {
-        let value = ActionPhaseView {
+        let value = UnitActionView {
+            began: Tick::new(7),
             phase,
-            elapsed: Ticks::new(7),
+            phase_zero: Beat::at(Tick::new(7)),
+            inflictor: Some(Inflictor::Ability(AbilityId::MEAT_HOOK)),
         };
         assert_eq!(
-            postcard::to_allocvec(&value).expect("encode"),
-            vec![tag as u8, 7]
+            postcard::to_allocvec(&phase).expect("encode"),
+            vec![tag as u8]
         );
         assert_eq!(roundtrip(&value), value);
     }
-    let maximum = ActionPhaseView {
-        phase: UnitActionPhase::Channel,
-        elapsed: Ticks::new(u32::MAX - 1),
-    };
-    assert_eq!(roundtrip(&maximum), maximum);
 }
 
 #[test]
@@ -549,6 +395,7 @@ fn neutral_offer_view_roundtrips_and_enforces_offer_bounds() {
     assert_eq!(postcard::to_allocvec(&order).expect("encode order")[0], 16);
     assert_eq!(roundtrip(&order), order);
     let view = |artifacts: usize, enchantments: usize| NeutralOfferView {
+        tier: 2,
         madstone: 10,
         madstone_cap: Some(16),
         crafted_tier: 1,
@@ -563,6 +410,8 @@ fn neutral_offer_view_roundtrips_and_enforces_offer_bounds() {
             };
             enchantments
         ],
+        selected_artifact: None,
+        selected_enchantment: None,
     };
     let ok = view(MAX_NEUTRAL_ARTIFACTS, MAX_NEUTRAL_ENCHANTMENTS);
     assert_eq!(roundtrip(&ok), ok);
@@ -600,26 +449,34 @@ fn zero_copy_tick_and_spectate_encoders_match_owned_server_msg_bytes() {
 }
 
 #[test]
-fn neutral_equipment_roundtrips_with_optional_enchantment_and_private_cost() {
+fn neutral_equipment_roundtrips_with_independent_artifact_enchantment_and_own_block() {
     let equipment = NeutralEquipmentView {
-        artifact: ItemId(164),
+        artifact: Some(ItemId(164)),
         enchantment: Some(NeutralEnchantmentView {
             item: ItemId(176),
             level: 1,
         }),
-        cooldown_left: Ticks::new(900),
-        mana_cost: Some(40),
-        active: true,
+        own: Some(OwnNeutralView {
+            cooldown: Some(CooldownView {
+                left: Ticks::new(900),
+                total: Ticks::new(1200),
+            }),
+            mana_cost: 40,
+            range: Some(600),
+            on: Some(true),
+            crafted_tier: Some(2),
+        }),
     };
     assert_eq!(roundtrip(&equipment), equipment);
-    let unenchanted = NeutralEquipmentView {
-        enchantment: None,
-        cooldown_left: Ticks::ZERO,
-        mana_cost: None,
-        active: false,
-        ..equipment
+    let enchantment_only = NeutralEquipmentView {
+        artifact: None,
+        enchantment: Some(NeutralEnchantmentView {
+            item: ItemId(176),
+            level: 1,
+        }),
+        own: None,
     };
-    assert_eq!(roundtrip(&unenchanted), unenchanted);
+    assert_eq!(roundtrip(&enchantment_only), enchantment_only);
 }
 
 #[test]

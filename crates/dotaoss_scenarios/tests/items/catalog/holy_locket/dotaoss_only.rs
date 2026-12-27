@@ -4,8 +4,6 @@
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]
-#[ignore = "pv3 RED: nothing tells when the next charge comes: live runs a 10 s clock around the \
-            charges, Rust tells the same item 5 s apart"]
 fn holy_locket_tells_how_long_its_next_charge_takes() {
     let (mut s, [sven, _]) = duel(
         Seat::rad(Hero::SVEN).item("item_holy_locket"),
@@ -43,7 +41,6 @@ fn holy_locket_amplification_is_told_under_its_own_name() {
 }
 
 #[test]
-#[ignore = "pv3 RED: item_def(ItemId::HOLY_LOCKET).charge_restore_ticks is zeroed to 0 instead of stock 300 ticks (10 s); controls Midas=2700 and Consecrated Wraps=120"]
 fn holy_locket_item_def_exposes_ten_second_charge_restore_ticks() {
     use dotaoss_core::item_def;
     use dotaoss_proto::ItemId;

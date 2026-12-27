@@ -18,10 +18,7 @@ fn tiny_insurmountable_is_hidden_from_the_bar() {
             .build();
     let shown: Vec<&'static str> = s
         .view(tiny)
-        .as_view()
-        .abilities
-        .iter()
-        .filter(|b| b.visible())
+        .visible_abilities()
         .filter_map(|b| b.id.key())
         .collect();
     // Control: Tiny's three basic abilities stand first.

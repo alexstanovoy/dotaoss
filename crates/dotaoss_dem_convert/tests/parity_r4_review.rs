@@ -108,15 +108,18 @@ fn a_last_hits_gold_is_the_creep_deaths_bounty() {
     });
     let replay = convert_and_validate(demo.build());
 
-    let deaths: Vec<_> = events(&replay)
-        .filter(|event| matches!(event, EventKind::Died { .. }))
+    let paid: Vec<_> = events(&replay)
+        .filter(|event| matches!(event, EventKind::Paid { .. }))
         .collect();
     assert!(
-        deaths.iter().any(|event| matches!(event,
-            EventKind::Died { unit, bounty: Some(39), .. } if unit.index() == 25
+        paid.iter().any(|event| matches!(event,
+            EventKind::Paid {
+                payment: dotaoss_proto::Payment::Gold { amount: 39, .. },
+                from: Some(unit),
+                ..
+            } if unit.index() == 25
         )),
-        "the 39 gold the last hit paid is the fall's bounty, as the live server reports it; got \
-         {deaths:?}"
+        "the 39 gold the last hit paid is reported on EventKind::Paid; got {paid:?}"
     );
 }
 
@@ -240,7 +243,7 @@ fn curse_of_avernus_attack_speed_counts_in_an_allied_attackers_attack_speed() {
 
     assert_eq!(
         cursed - plain,
-        bonus,
+        dotaoss_proto::Fixed::from_int(bonus),
         "an ally attacking a cursed target gains Curse of Avernus's level-1 attack speed, as the \
          live server's buff grants it (plain {plain}, cursed {cursed})"
     );

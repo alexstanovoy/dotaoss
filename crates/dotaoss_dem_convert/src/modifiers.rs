@@ -13,8 +13,8 @@ use dotadem::{Handle, StringTables};
 use dotaoss_proto::game_limits::MAX_RELOCATE_WARNINGS;
 use dotaoss_proto::limits::{MAX_BARRIERS_PER_UNIT, MAX_EFFECTS_PER_UNIT};
 use dotaoss_proto::{
-    AbilityId, BarrierView, EffectId, EffectView, EntityId, Fixed, GroundZoneView, HeroUpgrades,
-    Inflictor, RelocateWarning, StatusFlags, Team,
+    AbilityId, BarrierView, CooldownView, EffectId, EffectView, EntityId, Fixed, GroundZoneView,
+    HeroUpgrades, Inflictor, RelocateWarning, StatusFlags, Team, Ticks, ZoneShape,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -946,9 +946,14 @@ impl ModifierTracker {
             if ability == AbilityId::CHRONOSPHERE
                 && tactical
                 && out.iter().any(|existing: &GroundZoneView| {
-                    existing.ability == AbilityId::CHRONOSPHERE
+                    let existing_radius = match existing.shape {
+                        ZoneShape::Circle { radius } => radius,
+                        ZoneShape::Ring { outer, .. } => outer,
+                        ZoneShape::Wall { half_width, .. } => half_width,
+                    };
+                    existing.inflictor == Inflictor::Ability(AbilityId::CHRONOSPHERE)
                         && existing.team == team
-                        && center.within(existing.center, Fixed::from_int(existing.radius.max(500)))
+                        && center.within(existing.at, Fixed::from_int(existing_radius.max(500)))
                 })
             {
                 continue;
@@ -956,13 +961,14 @@ impl ModifierTracker {
             let formation_ticks =
                 ground_zone_formation_ticks(ability, m.creation_time, now_secs, remaining_ticks);
             out.push(GroundZoneView {
-                id: 0,
-                ability,
+                id: u32::try_from(m.serial_num).unwrap_or(0).max(1),
+                inflictor: Inflictor::Ability(ability),
                 team,
-                center,
-                radius,
-                remaining_ticks: dotaoss_proto::Ticks::new(remaining_ticks),
-                formation_ticks: dotaoss_proto::Ticks::new(formation_ticks),
+                at: center,
+                shape: ZoneShape::Circle { radius },
+                host: None,
+                remaining: Ticks::new(remaining_ticks),
+                formation: Ticks::new(formation_ticks),
             });
         }
         dotaoss_core::visibility::finalize_ground_zones(None, &mut out);
@@ -1202,15 +1208,18 @@ impl ModifierTracker {
                 _ => class.effect,
             };
             if class.is_a_lifetime {
-                let (ticks_left, ticks_total) = m.timing(now_secs).unzip();
+                let time = m.timing(now_secs).map(|(left, total)| CooldownView {
+                    left: Ticks::new(left),
+                    total: Ticks::new(total),
+                });
                 let life = EffectView {
                     effective_controls: 0,
                     id: EffectId::TIMED_LIFE,
-                    ticks_left: ticks_left.map(dotaoss_proto::Ticks::new),
+                    key: m.serial_num.unsigned_abs(),
+                    time,
                     stacks: None,
                     caster: m.caster_handle.and_then(&resolve_caster),
                     inflictor: m.ability_handle.and_then(&resolve_inflictor),
-                    ticks_total: ticks_total.map(dotaoss_proto::Ticks::new),
                 };
                 ordered.insert(
                     (life.id.0, m.mod_index, m.serial_num),
@@ -1259,17 +1268,20 @@ impl ModifierTracker {
                 }
             });
             mapped += 1;
-            let (ticks_left, ticks_total) = m.timing(now_secs).unzip();
+            let time = m.timing(now_secs).map(|(left, total)| CooldownView {
+                left: Ticks::new(left),
+                total: Ticks::new(total),
+            });
             let stacks = m.projected_stacks(effect_id, now_secs);
             let caster = m.caster_handle.and_then(&resolve_caster);
             let effect = EffectView {
                 effective_controls: 0,
                 id: effect_id,
-                ticks_left: ticks_left.map(dotaoss_proto::Ticks::new),
+                key: m.serial_num.unsigned_abs(),
+                time,
                 stacks,
                 caster,
                 inflictor,
-                ticks_total: ticks_total.map(dotaoss_proto::Ticks::new),
             };
             let name = self.modifier_name(m, tables).unwrap_or_default();
             let effect = effect_terms::told_as_the_server_does(effect, name);
@@ -1295,11 +1307,11 @@ impl ModifierTracker {
             out.push(EffectView {
                 effective_controls: 0,
                 id: EffectId::ILLUSION,
-                ticks_left: None,
+                key: 0,
+                time: None,
                 stacks: None,
                 caster: None,
                 inflictor: None,
-                ticks_total: None,
             });
         }
 
@@ -2115,9 +2127,8 @@ fn one_of_each_held_in_parts(effects: NamedEffects) -> Vec<EffectView> {
         };
         whole.stacks = whole.stacks.max(effect.stacks);
         let forever = dotaoss_proto::Ticks::new(u32::MAX);
-        if effect.ticks_left.unwrap_or(forever) > whole.ticks_left.unwrap_or(forever) {
-            whole.ticks_left = effect.ticks_left;
-            whole.ticks_total = effect.ticks_total;
+        if effect.time.map_or(forever, |t| t.left) > whole.time.map_or(forever, |t| t.left) {
+            whole.time = effect.time;
         }
     }
     kept
@@ -2436,11 +2447,14 @@ mod tests {
         let mut effects = [EffectView {
             effective_controls: 0,
             id: EffectId::ILLUSION,
-            ticks_left: Some(dotaoss_proto::Ticks::new(30)),
+            key: 0,
+            time: Some(CooldownView {
+                left: Ticks::new(30),
+                total: Ticks::new(30),
+            }),
             stacks: None,
             caster: None,
             inflictor: Some(Inflictor::Ability(AbilityId::CONJURE_IMAGE)),
-            ticks_total: Some(dotaoss_proto::Ticks::new(30)),
         }];
         attribute_terrorblade_illusion(&mut effects, None, |_| None);
         assert_eq!(effects[0].inflictor, None);
@@ -2781,20 +2795,21 @@ mod tests {
             Vec::new(),
         );
         assert_eq!(zones.len(), dotaoss_proto::limits::MAX_GROUND_ZONES_VIEW);
-        let split = zones
+        let split_pos = zones
             .iter()
-            .find(|z| z.ability == AbilityId::SPLIT_EARTH)
+            .position(|z| z.inflictor == Inflictor::Ability(AbilityId::SPLIT_EARTH))
             .expect("public Split Earth zone must survive MAX_GROUND_ZONES_VIEW cap");
-        let arena = zones
+        let arena_pos = zones
             .iter()
-            .find(|z| z.ability == AbilityId::ARENA_OF_BLOOD)
+            .position(|z| z.inflictor == Inflictor::Ability(AbilityId::ARENA_OF_BLOOD))
             .expect("Arena of Blood must be emitted");
         assert!(
-            split.id < arena.id,
+            split_pos < arena_pos,
             "public Split Earth must sort before non-public Arena of Blood"
         );
+        let arena = &zones[arena_pos];
         assert!(
-            !arena.formation_ticks.is_zero(),
+            !arena.formation.is_zero(),
             "Arena of Blood must report remaining formation ticks during wind-up"
         );
     }
@@ -2848,8 +2863,11 @@ mod tests {
         let [bottle] = zones[..] else {
             panic!("one bottle, not {zones:?}");
         };
-        assert_eq!(bottle.ability, AbilityId::ITEM_ESSENCE_DISTILLER);
-        assert_eq!(bottle.remaining_ticks.count(), 447);
+        assert_eq!(
+            bottle.inflictor,
+            Inflictor::Ability(AbilityId::ITEM_ESSENCE_DISTILLER)
+        );
+        assert_eq!(bottle.remaining.count(), 447);
     }
 
     #[test]
@@ -2863,7 +2881,7 @@ mod tests {
         ])[..] else {
             panic!("one field");
         };
-        assert_eq!(field.remaining_ticks.count(), 117);
+        assert_eq!(field.remaining.count(), 117);
         assert_eq!(
             zones_of(&[(
                 "modifier_arc_warden_magnetic_field_thinker_rune_magnet",
@@ -2915,7 +2933,7 @@ mod tests {
                 (
                     effect.id,
                     effect.stacks,
-                    effect.ticks_left.map(|t| t.count()),
+                    effect.time.map(|t| t.left.count()),
                 )
             })
             .collect()
@@ -3076,16 +3094,19 @@ mod tests {
     #[test]
     fn blood_rite_is_forming_until_it_lands() {
         let rite = zone_of("modifier_bloodseeker_bloodbath_thinker", 2.6);
-        assert_eq!(rite.ability, AbilityId::BLOOD_RITE);
-        assert_eq!(rite.remaining_ticks.count(), 75);
-        assert_eq!(rite.formation_ticks, rite.remaining_ticks);
+        assert_eq!(rite.inflictor, Inflictor::Ability(AbilityId::BLOOD_RITE));
+        assert_eq!(rite.remaining.count(), 75);
+        assert_eq!(rite.formation, rite.remaining);
     }
 
     #[test]
     fn chaotic_offering_lasts_until_the_golem_lands() {
         let offering = zone_of("modifier_warlock_rain_of_chaos_thinker", -1.0);
-        assert_eq!(offering.ability, AbilityId::CHAOTIC_OFFERING);
-        assert_eq!(offering.remaining_ticks.count(), 12);
+        assert_eq!(
+            offering.inflictor,
+            Inflictor::Ability(AbilityId::CHAOTIC_OFFERING)
+        );
+        assert_eq!(offering.remaining.count(), 12);
     }
 
     #[test]
@@ -3240,15 +3261,16 @@ mod tests {
             .iter()
             .find(|e| e.id == EffectId::FOUNTAIN)
             .expect("fountain aura effect must persist past 0.5s linger");
-        let linger = Some(dotaoss_proto::Ticks::new(15));
-        assert_eq!(fountain.ticks_left, linger);
-        assert_eq!(fountain.ticks_total, linger);
+        let linger = Some(CooldownView {
+            left: Ticks::new(15),
+            total: Ticks::new(15),
+        });
+        assert_eq!(fountain.time, linger);
         let shroud = effects
             .iter()
             .find(|e| e.id == EffectId::SHADOW_DANCE)
             .expect("depth shroud aura effect must persist past 0.5s linger");
-        assert_eq!(shroud.ticks_left, linger);
-        assert_eq!(shroud.ticks_total, linger);
+        assert_eq!(shroud.time, linger);
     }
 
     #[test]

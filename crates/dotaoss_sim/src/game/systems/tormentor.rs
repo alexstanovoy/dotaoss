@@ -252,6 +252,7 @@ impl World {
         self.tormentor.shining_left = 0;
         self.tormentor.shining_linger = 0;
         self.tormentor.shining_pulse_in = 0;
+        self.tormentor_known_alive = [false, false];
         self.ensure_stats(unit);
     }
 
@@ -597,9 +598,11 @@ impl World {
         }
         self.clear_live_tormentor();
         self.tormentor.falls = falls;
+        self.tormentor_fell_at = Some(self.clock());
+        self.tormentor_known_alive = [false, false];
         self.tormentor.respawn_at = self.clock().saturating_add(TORMENTOR_RESPAWN_TICKS);
         if let Some(team) = killer_team {
-            self.reward_tormentor_kill(team, falls);
+            self.reward_tormentor_kill(team, falls, unit);
         }
     }
 
@@ -617,11 +620,37 @@ impl World {
         self.apply_alleviation_at(at);
     }
 
-    fn reward_tormentor_kill(&mut self, team: Team, falls: u32) {
+    fn reward_tormentor_kill(&mut self, team: Team, falls: u32, tormentor: Entity) {
+        let from = Some(crate::game::wire_id(tormentor));
+        let source_told_to = self.who_may_know(tormentor, Some(team));
+        let mut paid_events = Vec::new();
         if falls == 1 {
             let gold = tormentor_kill_gold(1);
             for seat in self.seats.iter_mut().filter(|s| s.team == team) {
-                seat.earn_gold(gold, GoldPool::Unreliable);
+                let before_gross = seat.gold_gross();
+                let amount = seat.earn_gold(gold, GoldPool::Unreliable);
+                let gross = i32::try_from(seat.gold_gross().saturating_sub(before_gross))
+                    .unwrap_or(i32::MAX);
+                if gross > 0 {
+                    paid_events.push((seat.slot, seat.team, amount, gross));
+                }
+            }
+            for (to, team, amount, gross) in paid_events {
+                self.events.push(Event::Fact {
+                    kind: EventKind::Paid {
+                        to,
+                        team,
+                        payment: dotaoss_proto::Payment::Gold {
+                            amount,
+                            gross,
+                            why: dotaoss_proto::GoldWhy::Boss,
+                        },
+                        from,
+                    },
+                    visible_to: EventVisibility::OneTeam(team),
+                    gold_hidden_from: None,
+                    source_told_to,
+                });
             }
             return;
         }
@@ -634,7 +663,30 @@ impl World {
             .collect();
         if eligible.is_empty() {
             for seat in self.seats.iter_mut().filter(|s| s.team == team) {
-                seat.earn_gold(TORMENTOR_ALL_SHARDED_GOLD, GoldPool::Unreliable);
+                let before_gross = seat.gold_gross();
+                let amount = seat.earn_gold(TORMENTOR_ALL_SHARDED_GOLD, GoldPool::Unreliable);
+                let gross = i32::try_from(seat.gold_gross().saturating_sub(before_gross))
+                    .unwrap_or(i32::MAX);
+                if gross > 0 {
+                    paid_events.push((seat.slot, seat.team, amount, gross));
+                }
+            }
+            for (to, team, amount, gross) in paid_events {
+                self.events.push(Event::Fact {
+                    kind: EventKind::Paid {
+                        to,
+                        team,
+                        payment: dotaoss_proto::Payment::Gold {
+                            amount,
+                            gross,
+                            why: dotaoss_proto::GoldWhy::Boss,
+                        },
+                        from,
+                    },
+                    visible_to: EventVisibility::OneTeam(team),
+                    gold_hidden_from: None,
+                    source_told_to,
+                });
             }
             return;
         }
@@ -651,8 +703,31 @@ impl World {
         let gold = tormentor_kill_gold(falls);
         for (idx, seat) in self.seats.iter_mut().enumerate() {
             if seat.team == team && idx != chosen {
-                seat.earn_gold(gold, GoldPool::Unreliable);
+                let before_gross = seat.gold_gross();
+                let amount = seat.earn_gold(gold, GoldPool::Unreliable);
+                let gross = i32::try_from(seat.gold_gross().saturating_sub(before_gross))
+                    .unwrap_or(i32::MAX);
+                if gross > 0 {
+                    paid_events.push((seat.slot, seat.team, amount, gross));
+                }
             }
+        }
+        for (to, team, amount, gross) in paid_events {
+            self.events.push(Event::Fact {
+                kind: EventKind::Paid {
+                    to,
+                    team,
+                    payment: dotaoss_proto::Payment::Gold {
+                        amount,
+                        gross,
+                        why: dotaoss_proto::GoldWhy::Boss,
+                    },
+                    from,
+                },
+                visible_to: EventVisibility::OneTeam(team),
+                gold_hidden_from: None,
+                source_told_to,
+            });
         }
         self.sync_shard_abilities();
         if let Some(hero) = self.seats[chosen].unit

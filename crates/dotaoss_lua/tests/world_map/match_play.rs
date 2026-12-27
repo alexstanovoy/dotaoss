@@ -1,6 +1,6 @@
 use crate::support;
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{Order, SlotId, Team};
 

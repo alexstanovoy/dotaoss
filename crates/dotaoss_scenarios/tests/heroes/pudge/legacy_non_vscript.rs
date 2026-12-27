@@ -234,8 +234,19 @@ fn meat_hook_executes_lane_creep_via_hp_removal_with_bounty() {
     let log = s.measure(p, |s| hook_cycle(s, p, creep_pos));
     assert!(log.raw().iter().any(|e| matches!(
         &e.kind,
-        EventKind::Died { unit, killer: Some(k), bounty: Some(_), .. }
+        EventKind::Died { unit, killer: Some(k), .. }
             if *unit == lane_creep && *k == p_id
+    )));
+    assert!(log.raw().iter().any(|e| matches!(
+        &e.kind,
+        EventKind::Paid {
+            payment: dotaoss_proto::Payment::Gold {
+                why: dotaoss_proto::GoldWhy::KillBounty,
+                ..
+            },
+            from: Some(u),
+            ..
+        } if *u == lane_creep
     )));
     log.damaged_unit(lane_creep).by(Ab::MEAT_HOOK).assert_none();
     assert!(s.view_of(p).unit(lane_creep).is_none());
@@ -1135,12 +1146,12 @@ fn scepter_bag_backpack_blessing_and_buying_shard_while_dead() {
     let (mut s, [p, foe]) = shop_world(Seat::rad(HeroId::PUDGE).gold(9000));
     s.set_game_time(901);
     s.advance(100.ms());
-    assert_eq!(s.player(p).scepter_active(), Some(false));
+    assert!(!s.view(p).upgrades.scepter);
     s.hero(p).item(scepter);
-    assert_eq!(s.player(p).scepter_active(), Some(true));
+    assert!(s.view(p).upgrades.scepter);
     s.hero(p).move_item_to(scepter, ItemSlot::of::<6>());
     s.advance(100.ms());
-    assert_eq!(s.player(p).scepter_active(), Some(false));
+    assert!(!s.view(p).upgrades.scepter);
     s.hero(p).move_item_to(scepter, ItemSlot::of::<0>());
     s.advance(100.ms());
 
@@ -1157,11 +1168,8 @@ fn scepter_bag_backpack_blessing_and_buying_shard_while_dead() {
         ),
         (g0 - 1600, Some(nw0))
     );
-    assert!(s.player(p).has_scepter_blessing() && s.player(p).scepter_active() == Some(true));
-    assert_eq!(
-        s.view_of(foe).seat_player(p).unwrap().scepter_active(),
-        None
-    );
+    assert!(s.player(p).has_scepter_blessing() && s.view(p).upgrades.scepter);
+    assert_eq!(s.view_of(foe).seat_player(p).unwrap().upgrades(), None);
     assert!(s.view(p).items.iter().all(Option::is_none));
 
     s.hero(p).suicide();

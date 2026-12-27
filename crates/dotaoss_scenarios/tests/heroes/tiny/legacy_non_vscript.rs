@@ -57,7 +57,7 @@ fn tiny_tree_grab_damages_enemy_buildings_and_consumes_charges() {
 fn tiny_grow_scales_total_attack_speed_with_fractional_precision() {
     let (mut s, [hero, _foe]) = duel(me().level(19).items(["item_moon_shard"; 2]), pudge_at(1200));
     let before = 85 + 2 * 140;
-    assert_eq!(s.view(hero).attack_speed, before);
+    assert_eq!(s.view(hero).attack_speed, Fixed::from_int(before));
     assert_eq!(
         exact_attack_speed(s.view(hero).as_view()),
         Fixed::from_int(before)
@@ -69,7 +69,7 @@ fn tiny_grow_scales_total_attack_speed_with_fractional_precision() {
         exact_attack_speed(s.view(hero).as_view()),
         Fixed::from_int(before).mul_ratio(65, 100)
     );
-    assert_eq!(s.view(hero).attack_speed, before * 65 / 100);
+    assert_eq!(s.view(hero).attack_speed.to_int(), before * 65 / 100);
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn tiny_tree_throw_applies_witch_blade_poison_beyond_melee_range() {
         .cast_on(Ab::HOODWINK_ACORN_SHOT, tree)
         .until_cast();
     s.wait_until(1.2.s(), "Acorn tree planted", |s| {
-        s.view_of(tiny).planted_trees.contains(&tree)
+        s.view_of(tiny).planted_trees.iter().any(|t| t.pos == tree)
     });
     s.hero(tiny)
         .cast_on(Ab::TINY_TREE_GRAB, tree)
@@ -180,7 +180,7 @@ fn tiny_insurmountable_slow_resistance_reduces_enemy_attack_speed_slows() {
     s.hero(phoenix)
         .cast_on(Ab::LAUNCH_FIRE_SPIRIT, pos)
         .until_effect(tiny, Ef::FIRE_SPIRIT_BURN);
-    let as_lost = as0 - s.view(tiny).attack_speed;
+    let as_lost = as0.to_int() - s.view(tiny).attack_speed.to_int();
     assert_eq!(as_lost, expected_lost);
 }
 

@@ -25,15 +25,8 @@ fn ice_spire_is_hidden_before_shard() {
             .passive()
             .build();
     s.advance(200.ms());
-    let bar = |s: &TestServer| -> Vec<Ab> {
-        s.view(lich)
-            .as_view()
-            .abilities
-            .iter()
-            .filter(|a| a.visible())
-            .map(|a| a.id)
-            .collect()
-    };
+    let bar =
+        |s: &TestServer| -> Vec<Ab> { s.view(lich).visible_abilities().map(|a| a.id).collect() };
     assert_eq!(
         bar(&s),
         [
@@ -46,5 +39,9 @@ fn ice_spire_is_hidden_before_shard() {
     );
     s.hero(lich).shard();
     s.advance(200.ms());
-    assert!(s.view(lich).ability(Ab::ICE_SPIRE).visible());
+    assert!(
+        s.view(lich)
+            .visible_abilities()
+            .any(|a| a.id == Ab::ICE_SPIRE)
+    );
 }

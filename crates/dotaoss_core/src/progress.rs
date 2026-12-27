@@ -1,7 +1,10 @@
 //! Progress inside an action, counted in beats.
 
-use crate::rules;
-use dotaoss_proto::{Fixed, GameSpan, TickRate, Ticks};
+use crate::{Behavior, CarriedItem, ability_def, carried_bonus, item_def, rules};
+use dotaoss_proto::{
+    AbilityId, ActionPhase, ActivityView, Beat, Fixed, GameSpan, Inflictor, Tick, TickRate, Ticks,
+    UnitView,
+};
 
 /// Beats in one tick of animation at [`rules::BASE_ATTACK_SPEED`].
 pub const BEATS_PER_TICK: u32 = 1000;
@@ -58,12 +61,10 @@ const fn clamped_raw(attack_speed: Fixed, cap: i32) -> i64 {
     raw as i64
 }
 
-/// The attack speed the server times a viewed unit's attacks with: the whole number its view
-/// shows and the fraction it carries beside it.
+/// The exact attack speed the server times a viewed unit's attacks with.
+#[inline]
 pub const fn exact_attack_speed(unit: &dotaoss_proto::UnitView) -> Fixed {
-    Fixed {
-        raw: (unit.attack_speed << Fixed::FRAC_BITS) | unit.attack_speed_fraction as i32,
-    }
+    unit.attack_speed
 }
 
 /// The overshoot past a mark, which the next phase starts at. Absent while
@@ -108,4 +109,274 @@ pub fn attack_duration(ms: u32, attack_speed: Fixed) -> u32 {
     let base = (rules::BASE_ATTACK_SPEED as i64) << Fixed::FRAC_BITS;
     (i64::from(ms) * base / clamped_raw(attack_speed, Fixed::from_int(rules::MAX_ATTACK_SPEED).raw))
         as u32
+}
+
+/// Milliseconds of a cast point or backswing after cast-time reduction: linear sources
+/// (`linear_red_pct`, e.g. Manic `20%` and Shadow Fiend L25 Feast `30%`) compose additively
+/// with rate-based `cast_speed_pct` (Yasha and Kaya `+25%` -> `20%` reduction = `0.80x`).
+///
+/// Shared by `dotaoss_sim` and clients so cast-point timers agree on reduced cast points.
+#[must_use]
+pub fn cast_point_ms_with_reduction(ms: u32, cast_speed_pct: i32, linear_red_pct: i32) -> u32 {
+    if ms == 0 {
+        return 0;
+    }
+    let rate_red = if cast_speed_pct > 0 {
+        cast_speed_pct * 100 / (100 + cast_speed_pct)
+    } else {
+        0
+    };
+    let total_red = linear_red_pct + rate_red;
+    let clamped = total_red.clamp(0, 99);
+    if clamped == 0 {
+        return ms;
+    }
+    (ms * (100 - clamped as u32)).div_ceil(100)
+}
+
+/// Effective cast-point duration in milliseconds for `inflictor` as cast by `unit`, accounting
+/// for Aghanim's Scepter cast-point overrides, carried cast-speed / cast-time-reduction items and
+/// enchantments (e.g. Yasha and Kaya, Manic), and `unit.activity.rate_bp` for buff/talent speed.
+#[must_use]
+pub fn unit_cast_point_ms(unit: &UnitView, inflictor: Inflictor) -> Option<u32> {
+    let nominal = match inflictor {
+        Inflictor::Ability(AbilityId::ASSASSINATE) if unit.upgrades.scepter => {
+            rules::ASSASSINATE_SCEPTER_CAST_POINT_MS
+        }
+        Inflictor::Ability(id) => ability_def(id)?.point,
+        Inflictor::Item(id) => item_def(id)?.point,
+        Inflictor::MapRule(_) => return None,
+    };
+    if nominal == 0 {
+        return Some(0);
+    }
+    let ranged = unit
+        .hero
+        .and_then(crate::hero_def)
+        .is_some_and(|def| def.unit.projectile_speed.is_some());
+    let bag = unit
+        .items
+        .iter()
+        .take(rules::INVENTORY_SLOTS)
+        .flatten()
+        .filter(|item| item.mute_left().is_zero())
+        .map(|item| CarriedItem {
+            id: item.id,
+            level: item.level,
+            charges: item.charges.unwrap_or(0),
+            passive: true,
+            mode: item.mode,
+        });
+    let neutral_art = unit.neutral.and_then(|n| n.artifact).map(|id| CarriedItem {
+        id,
+        level: 1,
+        charges: 0,
+        passive: true,
+        mode: None,
+    });
+    let neutral_ench = unit
+        .neutral
+        .and_then(|n| n.enchantment)
+        .map(|ench| CarriedItem {
+            id: ench.item,
+            level: ench.level,
+            charges: 0,
+            passive: true,
+            mode: None,
+        });
+    let carried = carried_bonus(bag.chain(neutral_art).chain(neutral_ench), ranged);
+    if carried.cast_speed_pct > 0 || carried.cast_time_reduction_pct > 0 {
+        return Some(cast_point_ms_with_reduction(
+            nominal,
+            carried.cast_speed_pct,
+            carried.cast_time_reduction_pct,
+        ));
+    }
+    if unit.activity.rate_bp > ActivityView::NOMINAL_RATE_BP {
+        let scaled = (u64::from(nominal) * u64::from(ActivityView::NOMINAL_RATE_BP))
+            .div_ceil(u64::from(unit.activity.rate_bp));
+        return Some(scaled.clamp(1, u64::from(u32::MAX)) as u32);
+    }
+    Some(nominal)
+}
+
+/// Canonical remaining ticks in `unit`'s active [`ActionPhase::CastPoint`] at tick `now`,
+/// accounting for attack-orb scaling (`Behavior::ATTACK`) and cast-point reductions (e.g.
+/// Yasha and Kaya, Manic, talent/buff cast speed).
+///
+/// Returns `None` when `unit` is not in `ActionPhase::CastPoint` or its cast `inflictor` is
+/// withheld (such as an opposing hero's unrevealed spell).
+#[must_use]
+pub fn cast_ticks_left_at(unit: &UnitView, now: Tick, rate: TickRate) -> Option<Ticks> {
+    let action = unit.action.filter(|a| a.phase == ActionPhase::CastPoint)?;
+    let inflictor = action.inflictor?;
+    let elapsed_beats = action.phase_zero.until(now);
+    let is_attack_orb = matches!(inflictor, Inflictor::Ability(id)
+        if ability_def(id).is_some_and(|def| def.behavior.has(Behavior::ATTACK)));
+    if is_attack_orb {
+        let gain = u64::from(attack_gain(unit.attack_speed).max(1));
+        let progress = elapsed_beats
+            .saturating_mul(gain)
+            .div_ceil(Beat::PER_TICK)
+            .min(u64::from(u32::MAX)) as u32;
+        return phase_ticks_left_at(unit.attack_point, progress, unit.attack_speed, rate);
+    }
+    let point_ms = unit_cast_point_ms(unit, inflictor)?;
+    let progress = elapsed_beats.min(u64::from(u32::MAX)) as u32;
+    phase_ticks_left_at(
+        GameSpan::from_millis(point_ms),
+        progress,
+        Fixed::from_int(rules::BASE_ATTACK_SPEED),
+        rate,
+    )
+}
+
+#[cfg(test)]
+mod cast_point_tests {
+    use super::*;
+    use dotaoss_proto::{
+        Angle, Attributes, Beat, EntityId, HeroId, ItemId, ItemView, NeutralEnchantmentView,
+        NeutralEquipmentView, SlotId, StatusFlags, Team, UnitActionView, UnitKind, UnitUpgrades,
+        Vec2,
+    };
+
+    fn sample_lion() -> UnitView {
+        UnitView {
+            id: EntityId::new(1, 1),
+            kind: UnitKind::Hero,
+            team: Team::Radiant,
+            pos: Vec2::ZERO,
+            facing: Angle::default(),
+            hp: 600,
+            max_hp: 600,
+            mana: 300,
+            max_mana: 300,
+            move_speed: Fixed::from_int(290),
+            attack_damage: 50,
+            attack_range: Fixed::from_int(600),
+            attack_time: GameSpan::from_millis(1700),
+            attack_point: GameSpan::from_millis(430),
+            attack_speed: Fixed::from_int(115),
+            armor: Fixed::ZERO,
+            magic_resist: Fixed::from_ratio(25, 100),
+            collision: Fixed::from_int(27),
+            bound: Fixed::from_int(24),
+            statuses: StatusFlags::default(),
+            attributes: Attributes::ZERO,
+            primary: None,
+            hero: Some(HeroId::LION),
+            owner: Some(SlotId::of::<0>()),
+            level: 1,
+            abilities: Vec::new(),
+            items: vec![None; rules::INVENTORY_SLOTS],
+            effects: Vec::new(),
+            attack_damage_min: 50,
+            attack_damage_max: 50,
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            town_portal: None,
+            neutral_creep: None,
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            seen_by: None,
+            hit_health: None,
+            vision_grant: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            creep_tier: None,
+            neutral: None,
+            is_illusion: false,
+            barriers: Vec::new(),
+            activity: ActivityView::default(),
+            summoned_by: None,
+            template: None,
+            objective_ready: None,
+            action: None,
+            host: None,
+            look: 0,
+            upgrades: UnitUpgrades::default(),
+            own: None,
+        }
+    }
+
+    #[test]
+    fn cast_point_reduction_composes_linear_and_rate_sources() {
+        // Yasha and Kaya: +25% cast speed -> 20% reduction -> 0.80x
+        assert_eq!(cast_point_ms_with_reduction(500, 25, 0), 400);
+        // Manic enchantment: 20% linear cast-time reduction -> 0.80x
+        assert_eq!(cast_point_ms_with_reduction(500, 0, 20), 400);
+        // Combined Yasha and Kaya (+25% -> 20% red) + Manic (20% red) -> 40% red -> 0.60x
+        assert_eq!(cast_point_ms_with_reduction(500, 25, 20), 300);
+        // Zero cast point stays zero.
+        assert_eq!(cast_point_ms_with_reduction(0, 25, 20), 0);
+    }
+
+    #[test]
+    fn cast_ticks_left_at_accounts_for_yasha_and_kaya_and_manic_and_withheld_inflictor() {
+        let rate = TickRate::DOTA;
+        let mut unit = sample_lion();
+        unit.action = Some(UnitActionView {
+            phase: ActionPhase::CastPoint,
+            inflictor: Some(Inflictor::Ability(AbilityId::EARTH_SPIKE)),
+            began: Tick::new(10),
+            phase_zero: Beat::at(Tick::new(10)),
+        });
+        let nominal_ms = ability_def(AbilityId::EARTH_SPIKE).expect("def").point;
+        assert_eq!(
+            unit_cast_point_ms(&unit, Inflictor::Ability(AbilityId::EARTH_SPIKE)),
+            Some(nominal_ms)
+        );
+        let nominal_ticks = cast_ticks_left_at(&unit, Tick::new(10), rate).expect("nominal ticks");
+
+        // Equip Yasha and Kaya -> 0.80x cast point.
+        unit.items[0] = Some(ItemView {
+            id: ItemId::YASHA_AND_KAYA,
+            level: 1,
+            charges: None,
+            mode: None,
+            aim: None,
+            owner: SlotId::of::<0>(),
+            dispenser: None,
+            rune: None,
+            expires_in: None,
+            on: None,
+            own: None,
+        });
+        let ynk_ms =
+            unit_cast_point_ms(&unit, Inflictor::Ability(AbilityId::EARTH_SPIKE)).expect("ynk");
+        assert_eq!(ynk_ms, cast_point_ms_with_reduction(nominal_ms, 25, 0));
+        let ynk_ticks = cast_ticks_left_at(&unit, Tick::new(10), rate).expect("ynk ticks");
+        assert!(
+            ynk_ticks < nominal_ticks,
+            "Yasha and Kaya must shorten cast ticks left"
+        );
+
+        // Add Manic neutral enchantment (item_enhancement_manic = ItemId(229)) -> 0.60x cast point.
+        unit.neutral = Some(NeutralEquipmentView {
+            artifact: None,
+            enchantment: Some(NeutralEnchantmentView {
+                item: ItemId(229),
+                level: 1,
+            }),
+            own: None,
+        });
+        let both_ms =
+            unit_cast_point_ms(&unit, Inflictor::Ability(AbilityId::EARTH_SPIKE)).expect("both");
+        assert_eq!(both_ms, cast_point_ms_with_reduction(nominal_ms, 25, 20));
+        let both_ticks = cast_ticks_left_at(&unit, Tick::new(10), rate).expect("both ticks");
+        assert!(
+            both_ticks < ynk_ticks,
+            "Manic + Yasha and Kaya must shorten further"
+        );
+
+        // Withheld enemy inflictor returns None (client must not fabricate remaining ticks).
+        unit.action = Some(UnitActionView {
+            phase: ActionPhase::CastPoint,
+            inflictor: None,
+            began: Tick::new(10),
+            phase_zero: Beat::at(Tick::new(10)),
+        });
+        assert_eq!(cast_ticks_left_at(&unit, Tick::new(12), rate), None);
+    }
 }

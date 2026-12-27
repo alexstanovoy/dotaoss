@@ -111,6 +111,9 @@ pub struct StaticStormZone {
     pub damage_max: i32,
     pub remaining_ticks: u32,
     pub scepter: bool,
+    /// Creation-time zone identity for stable `GroundZoneView::id` (projection-only).
+    #[state_hash(skip = "projection-only zone identity")]
+    pub zone_id: u32,
 }
 
 /// Damage accumulator for Disruptor's Electromagnetic Repulsion innate.

@@ -6,10 +6,10 @@ use dotaoss_core::{
     NeutralKind, Pierces, PowerCycle, Rhythm, Stat, StatDelta, Striker,
 };
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, Attribute, ClockShift, CreepTier, DamageKind, EffectId, EntityId,
-    GameSpan, GameTick, HeroId, Inflictor, ItemId, ItemSlot, LaneSet, MatchRules, ModifierSpec,
-    NeutralId, ObjectiveSet, Order, Period, ProjectileModel, RejectReason, RulePreset, SlotId,
-    Talents, Target, Tick, Ticks,
+    AbilityId, AbilitySlot, Attribute, CreepTier, DamageKind, EffectId, EntityId, GameSpan,
+    GameTick, HeroId, Inflictor, ItemId, ItemSlot, LaneSet, MatchRules, ModifierSpec, NeutralId,
+    ObjectiveSet, Order, Period, ProjectileModel, RejectReason, RulePreset, SlotId, Talents,
+    Target, Tick, Ticks,
 };
 use dotaoss_proto::{PlantedTreeView, RuneSet, TreeKind};
 
@@ -212,7 +212,6 @@ state_hash!(MatchRules {
     easy_buy
 });
 state_hash!(PowerCycle { spawned, last });
-state_hash!(ClockShift { game, day });
 state_hash!(GoldRange { min, max });
 state_hash!(ModifierSpec {
     magic_resist,

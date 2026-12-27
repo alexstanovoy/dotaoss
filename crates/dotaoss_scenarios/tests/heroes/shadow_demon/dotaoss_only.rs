@@ -80,10 +80,8 @@ fn demonic_cleanse_is_hidden_until_shadow_demon_holds_a_shard() {
     s.advance(100.ms());
     let cleanse_visible = |s: &TestServer| {
         s.view(sd)
-            .as_view()
-            .abilities
-            .iter()
-            .any(|a| a.id == Ab::DEMONIC_CLEANSE && a.visible())
+            .visible_abilities()
+            .any(|a| a.id == Ab::DEMONIC_CLEANSE)
     };
     assert!(
         !cleanse_visible(&s),

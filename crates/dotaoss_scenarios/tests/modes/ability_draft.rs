@@ -6,7 +6,7 @@
 use dotaoss_scenarios::Build as _;
 use std::collections::BTreeMap;
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::{
     AD_TALENT_GOLD, HEROES, ability_def, draftable_kit, hero_def, hero_talent_keys,
     scepter_granted_ability, shard_granted_ability, stat_talent, talent_slot_applies_to_abilities,

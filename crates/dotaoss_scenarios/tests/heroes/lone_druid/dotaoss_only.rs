@@ -126,9 +126,7 @@ fn spirit_bear_ability_bar_matches_dota_slot_order() {
     s.advance(400.ms());
     let shown: Vec<Ab> = s
         .unit_view(bear)
-        .abilities
-        .iter()
-        .filter(|a| a.visible())
+        .visible_abilities()
         .map(|a| a.id)
         .collect();
     assert_eq!(

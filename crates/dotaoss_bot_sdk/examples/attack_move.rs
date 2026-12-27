@@ -6,7 +6,7 @@
 //! ```
 
 use dotaoss_bot_sdk::{PlayError, play_link};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{AttackTarget, HeroId, Order};
 

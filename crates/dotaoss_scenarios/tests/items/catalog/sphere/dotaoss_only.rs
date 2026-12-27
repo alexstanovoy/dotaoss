@@ -10,7 +10,7 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 fn sphere_reach_includes_an_aether_lens() {
     // Live Dota 7029 (`GetEffectiveCastRange`): 700 base, 900 with Aether Lens.
     let (mut s, [lion]) = TestServer::arena([Seat::rad(HeroId::LION).item("item_sphere")]).build();
-    let reach = |s: &TestServer| s.view(lion).item("item_sphere").range();
+    let reach = |s: &TestServer| s.view(lion).item("item_sphere").range().unwrap();
     assert_eq!(reach(&s), 700);
     s.hero(lion).item("item_aether_lens");
     s.advance(100.ms());

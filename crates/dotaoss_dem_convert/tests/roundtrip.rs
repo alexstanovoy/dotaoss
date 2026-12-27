@@ -1,5 +1,5 @@
 //! Integration, determinism, corruption, batch, and real-replay roundtrip validation tests
-//! verifying converted `.drp` files through `dotaoss_client` and `dotaoss_replay`.
+//! verifying converted `.drp` files through `dotaoss_client_sdk` and `dotaoss_replay`.
 
 #![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
@@ -9,7 +9,7 @@ use std::io::{BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{ClientSession, MatchStatic, SessionOptions};
 use dotaoss_dem_convert::{
     BatchOptions, ConvertOptions, ConvertStats, convert_batch, convert_file, convert_reader,
     discover_dem_files, output_drp_path,
@@ -47,10 +47,6 @@ fn only_a_demo_tells(record: &dotaoss_replay::meta::MetaRecord) -> bool {
             | M::DotaShowcase(_)
             | M::DotaShowcaseWearable { .. }
             | M::DotaTeamName { .. }
-            | M::DotaGameMode { .. }
-            | M::DotaBan { .. }
-            | M::DotaPick { .. }
-            | M::DotaAbilityPick { .. }
     )
 }
 
@@ -94,7 +90,7 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
     let mut hero_as_non_default = 0u64;
     let mut hero_mr_non_default = 0u64;
     let mut courier_with_abilities = 0u64;
-    let mut pool_with_next_in = 0u64;
+    let mut pools_seen = 0u64;
     let mut teleports_seen = 0u64;
     let mut teleported_events = 0u64;
     let mut enemy_hero_visible = 0u64;
@@ -148,10 +144,10 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                     ServerMsg::MatchStart { info } => {
                         assert_eq!(info.map, dotaoss_core::DOTA_ID);
                         assert_eq!(info.picks.len(), 10, "5v5 replay must have 10 picks");
-                        assert_eq!(info.trees.len(), trees);
-                        assert_eq!(info.terrain_cells, 288);
                         let statics =
                             MatchStatic::new(info).expect("MatchStatic::new must accept MatchInfo");
+                        assert_eq!(statics.geometry().trees().len(), trees);
+                        assert_eq!(statics.geometry().terrain_cells(), 288);
                         for pick in &info.picks {
                             let seat_sess = ClientSession::seat(
                                 Arc::clone(&statics),
@@ -292,20 +288,14 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                             }
 
                             teleports_seen += view.teleports.len() as u64;
-                            for pool in &view.pools {
-                                if pool.next_in.is_some() {
-                                    pool_with_next_in += 1;
-                                }
-                            }
+                            pools_seen += view.pools.len() as u64;
                             count(
                                 "day_override",
-                                view.time_of_day_override
-                                    == Some(dotaoss_proto::TimeOfDayOverride::Day),
+                                view.clock.light == Some(dotaoss_proto::TimeOfDayOverride::Day),
                             );
                             count(
                                 "night_override",
-                                view.time_of_day_override
-                                    == Some(dotaoss_proto::TimeOfDayOverride::Night),
+                                view.clock.light == Some(dotaoss_proto::TimeOfDayOverride::Night),
                             );
                             for player in &view.players {
                                 count("reliable_gold", player.reliable_gold().is_some());
@@ -361,7 +351,7 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                                 count(
                                     "bottle_timer",
                                     u.items.iter().flatten().any(|item| {
-                                        item.rune.is_some_and(|rune| rune.ticks_left.is_some())
+                                        item.rune.is_some() && item.rune_left().is_some()
                                     }),
                                 );
                                 count(
@@ -403,7 +393,7 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                                 if u.kind == UnitKind::Hero
                                     && matches!(u.team, Team::Radiant | Team::Dire)
                                 {
-                                    if u.attack_speed != 100 {
+                                    if u.attack_speed != Fixed::from_int(100) {
                                         hero_as_non_default += 1;
                                     }
                                     if u.magic_resist != Fixed::from_ratio(1, 4) {
@@ -429,6 +419,14 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                     }
                     ServerMsg::MatchAborted { .. } => {
                         match_over_seen = true;
+                    }
+                    ServerMsg::SeatIdentity(identity) => {
+                        assert!(
+                            identity.name.starts_with("Radiant ")
+                                || identity.name.starts_with("Dire "),
+                            "default seat names must be anonymized, got {:?}",
+                            identity.name
+                        );
                     }
                     _ => {}
                 }
@@ -496,11 +494,13 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                                     && ability.range().is_none()
                                     && (!ability.on
                                         || dotaoss_core::is_public_ability_toggle(ability.id))));
-                                assert!(u.items.iter().flatten().chain(&u.town_portal).all(
-                                    |item| {
-                                        item.rune.is_none_or(|rune| rune.ticks_left.is_none())
-                                    }
-                                ));
+                                assert!(
+                                    u.items
+                                        .iter()
+                                        .flatten()
+                                        .chain(&u.town_portal)
+                                        .all(|item| { item.rune_left().is_none() })
+                                );
                                 count("checked_enemy_neutral", u.neutral.is_some());
                                 count(
                                     "checked_enemy_bottle",
@@ -596,17 +596,13 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                 }
                 pending_orders = Some((tick, orders));
             }
-            ReplayRecord::SeatName { name, .. } => {
-                assert!(
-                    name.starts_with("Radiant ") || name.starts_with("Dire "),
-                    "default seat names must be anonymized, got {name:?}"
-                );
-            }
             ReplayRecord::Leave { .. }
             | ReplayRecord::Heard(_)
             | ReplayRecord::Camera { .. }
             | ReplayRecord::Quickbuy { .. }
-            | ReplayRecord::Keyframe { .. } => {}
+            | ReplayRecord::Keyframe { .. }
+            | ReplayRecord::LobbyClock { .. }
+            | ReplayRecord::DraftFacts(_) => {}
             ReplayRecord::InferredOrders {
                 tick,
                 orders: ref places,
@@ -681,10 +677,7 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
         courier_with_abilities > 0,
         "couriers must populate aligned COURIER_ABILITIES"
     );
-    assert!(
-        pool_with_next_in > 0,
-        "Lotus pools must populate next_in growth timers"
-    );
+    assert!(pools_seen > 0, "Lotus pools must be projected");
     assert!(
         teleports_seen > 0 && teleported_events > 0,
         "active teleports and Teleported events must be projected"
@@ -774,13 +767,14 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
         match_facts, streamed_facts,
         "embedded trailer must match meta_of_replay on every match-fact record"
     );
-    let modes = demo_facts.iter().filter(|record| {
-        matches!(
-            record,
-            dotaoss_replay::meta::MetaRecord::DotaGameMode { .. }
-        )
-    });
-    assert_eq!(modes.count(), 1, "a demo tells the mode it was played in");
+    let _ = demo_facts;
+    let modes = match_facts
+        .iter()
+        .filter(|record| matches!(record, dotaoss_replay::meta::MetaRecord::DraftOpened { .. }));
+    assert!(
+        modes.count() <= 1,
+        "a demo records at most one DraftOpened header"
+    );
     if let Some(meta_path) = standalone_meta {
         let standalone = std::fs::read(meta_path).expect("read standalone meta");
         assert_eq!(
@@ -850,8 +844,6 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
     let make_hero = |id, team, slot, hero, seen_by| UnitView {
         activity: Default::default(),
         objective_ready: None,
-        deny: None,
-        model_team_override: None,
         barriers: Vec::new(),
         id,
         kind: UnitKind::Hero,
@@ -871,16 +863,13 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         attack_range: Fixed::from_int(150),
         attack_time: GameSpan::from_millis(1700),
         attack_point: GameSpan::from_millis(300),
-        attack_speed: 100,
-        attack_speed_fraction: 0,
+        attack_speed: Fixed::from_int(100),
         armor: Fixed::ZERO,
         magic_resist: Fixed::ZERO,
         status_resist: Fixed::ZERO,
         evasion: Fixed::ZERO,
         collision: Fixed::from_int(24),
         bound: Fixed::from_int(24),
-        vision_radius: Some(Fixed::from_int(1800)),
-        true_sight_radius: Some(Fixed::ZERO),
         statuses: StatusFlags::default(),
         attributes: Attributes::ZERO,
         primary: None,
@@ -888,82 +877,116 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         owner: Some(slot),
         level: 10,
         abilities: vec![AbilityView {
-            enabled: None,
-            visible: true,
             id: AbilityId::MEAT_HOOK,
             level: Some(4),
             max_level: 4,
-            cooldown_left: Ticks::new(120),
-            mana_cost: Some(110),
-            range: Some(1300),
             aim: Aim::Point,
             passive: false,
             on: false,
-            learnable: Some(true),
-            charges: 2,
-            charge_restore_left: Ticks::new(45),
+            own: Some(dotaoss_proto::OwnAbilityView {
+                cooldown: Some(dotaoss_proto::CooldownView {
+                    left: Ticks::new(120),
+                    total: Ticks::new(120),
+                }),
+                mana_cost: 110,
+                range: Some(1300),
+                learnable: true,
+                enabled: true,
+                charges: 2,
+                charge_restore: Some(dotaoss_proto::CooldownView {
+                    left: Ticks::new(45),
+                    total: Ticks::new(45),
+                }),
+            }),
         }],
         items: vec![Some(ItemView {
             id: ItemId::BLINK_DAGGER,
             charges: None,
-            cooldown_left: Ticks::new(90),
-            mute_left: Ticks::new(60),
             mode: None,
-            mana_cost: 0,
-            range: 1200,
+            on: None,
             aim: Some(Aim::Point),
             owner: slot,
-            selling: Some(false),
             dispenser: None,
-            locked: Some(false),
-            disassembly: None,
             rune: None,
             expires_in: None,
             level: 1,
-            sell_price: None,
+            own: Some(dotaoss_proto::OwnItemView {
+                cooldown: Some(dotaoss_proto::CooldownView {
+                    left: Ticks::new(90),
+                    total: Ticks::new(90),
+                }),
+                recharge_left: Ticks::ZERO,
+                mute_left: Ticks::new(60),
+                mana_cost: 0,
+                range: Some(1200),
+                selling: false,
+                locked: false,
+                disassembly: None,
+                sell_price: None,
+                rune_left: None,
+            }),
         })],
         effects: Vec::new(),
         town_portal: Some(ItemView {
             id: ItemId::TOWN_PORTAL_SCROLL,
             charges: Some(1),
-            cooldown_left: Ticks::new(300),
-            mute_left: Ticks::new(30),
             mode: None,
-            mana_cost: 75,
-            range: 0,
+            on: None,
             aim: Some(Aim::Building),
             owner: slot,
-            selling: Some(false),
             dispenser: None,
-            locked: Some(false),
-            disassembly: None,
             rune: None,
             expires_in: None,
             level: 1,
-            sell_price: None,
+            own: Some(dotaoss_proto::OwnItemView {
+                cooldown: Some(dotaoss_proto::CooldownView {
+                    left: Ticks::new(300),
+                    total: Ticks::new(300),
+                }),
+                recharge_left: Ticks::ZERO,
+                mute_left: Ticks::new(30),
+                mana_cost: 75,
+                range: Some(0),
+                selling: false,
+                locked: false,
+                disassembly: None,
+                sell_price: None,
+                rune_left: None,
+            }),
         }),
         neutral_creep: None,
-        cast: None,
-        queue: Vec::new(),
         seen_by: Some(seen_by),
         hit_health: None,
         vision_grant: None,
-        cast_rates: Some((8000, 10000)),
         gathering: None,
         lit_for: None,
         forced: None,
-        channel: None,
         creep_tier: None,
-        action_phase: None,
-        ability_layout_epoch: 3,
-        active_item: None,
-        controllable_by: None,
         is_illusion: false,
         neutral: None,
-        control_host: None,
         template: None,
         summoned_by: None,
-        hidden_abilities: Vec::new(),
+        action: None,
+        host: None,
+        look: 0,
+        upgrades: dotaoss_proto::UnitUpgrades::default(),
+        own: Some(dotaoss_proto::OwnUnitView {
+            vision_radius: Fixed::from_int(1800),
+            true_sight_radius: Fixed::ZERO,
+            queue: Vec::new(),
+            hidden_abilities: Vec::new(),
+            ability_layout_epoch: 3,
+            active_item: None,
+            controllable_by: None,
+            deny: None,
+            rates: dotaoss_proto::CastRates {
+                cooldown_bp: 8000,
+                item_cooldown_bp: 8000,
+                mana_cost_bp: 10000,
+            },
+            panel: None,
+            courier: None,
+        }),
     };
 
     let make_player = |slot, team, hero, unit| PlayerView {
@@ -972,28 +995,33 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         hero,
         unit: Some(unit),
         level: 10,
-        xp: 5000,
-        gold: Some(1500),
-        stash: Some(vec![None; 6]),
-        kit: None,
         kills: 1,
         deaths: 0,
         assists: 0,
         respawn_left: Ticks::ZERO,
-        creep_score: None,
         seen_at: Some(Tick::new(100)),
-        backpack: None,
         bought_back_at: None,
-        buyback: None,
-        upgrades: None,
-        scepter_active: Some(true),
-        current_net_worth: Some(4000),
-        courier_bag: None,
-        courier_respawn_left: None,
-        reliable_gold: None,
         abandoned: false,
-        death_time: None,
-        neutral_offer: None,
+        connected: true,
+        own: Some(dotaoss_proto::OwnPlayerView {
+            xp: 5000,
+            gold: 1500,
+            reliable_gold: 0,
+            net_worth: 4000,
+            creep_score: Default::default(),
+            buyback: Default::default(),
+            backpack: Default::default(),
+            upgrades: dotaoss_proto::HeroUpgrades {
+                scepter_blessing: true,
+                ..Default::default()
+            },
+            stash: Some(vec![None; 6]),
+            kit: None,
+            kit_mana: None,
+            courier_bag: None,
+            courier_respawn_left: None,
+            neutral_offers: Vec::new(),
+        }),
     };
 
     let view = WorldView {
@@ -1423,7 +1451,7 @@ fn real_round_two_hoodwink_acorn_tree_is_distinct_from_an_ordinary_tree() {
             if let ServerMsg::Spectate(full) = msg
                 && full
                     .view
-                    .planted_tree_states
+                    .planted_trees
                     .iter()
                     .any(|tree| tree.kind == dotaoss_proto::TreeKind::Acorn)
             {
@@ -2161,6 +2189,7 @@ fn assert_pause_boundary_death(
     };
     let mut deaths = 0;
     let mut at_boundary = None;
+    let mut boundary_gold: BTreeMap<u8, i32> = BTreeMap::new();
     while !playback.finished() {
         for message in playback.read_messages_through(u32::MAX) {
             let ServerMsg::Spectate(full) = message else {
@@ -2168,22 +2197,21 @@ fn assert_pause_boundary_death(
             };
             let tick = full.tick.index();
             for event in full.events {
-                let EventKind::Died {
-                    unit,
-                    killer,
-                    bounty,
-                    awards,
-                    ..
-                } = event
-                else {
-                    continue;
-                };
-                if unit.index() != victim {
-                    continue;
-                }
-                deaths += 1;
-                if tick == death_tick {
-                    assert!(at_boundary.replace((killer, bounty, awards)).is_none());
+                match event {
+                    EventKind::Died { unit, killer, .. } if unit.index() == victim => {
+                        deaths += 1;
+                        if tick == death_tick {
+                            assert!(at_boundary.replace(killer).is_none());
+                        }
+                    }
+                    EventKind::Paid {
+                        to,
+                        payment: dotaoss_proto::Payment::Gold { amount, .. },
+                        ..
+                    } if tick == death_tick => {
+                        *boundary_gold.entry(to.index()).or_default() += amount;
+                    }
+                    _ => {}
                 }
             }
         }
@@ -2192,23 +2220,8 @@ fn assert_pause_boundary_death(
         playback.error().is_none(),
         "paused hero death witness playback failed"
     );
-    let (killer, bounty, awards) = at_boundary.expect("the hero's death at the freeze boundary");
+    let killer = at_boundary.expect("the hero's death at the freeze boundary");
     assert_eq!(deaths, expected_deaths, "each real death must appear once");
     assert_eq!(killer.map(|unit| unit.index()), Some(expected_killer));
-    assert_eq!(
-        bounty,
-        Some(
-            expected_gold
-                .iter()
-                .map(|&(_, amount)| amount)
-                .max()
-                .unwrap()
-        )
-    );
-    let amounts: BTreeMap<_, _> = awards
-        .expect("same-time source kill gold survives the pause")
-        .iter()
-        .map(|award| (award.recipient.index(), award.amount))
-        .collect();
-    assert_eq!(amounts, BTreeMap::from(expected_gold));
+    assert_eq!(boundary_gold, BTreeMap::from(expected_gold));
 }

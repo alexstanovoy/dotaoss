@@ -9,7 +9,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_client::{IssuedOrder, Link, Transport};
+use dotaoss_client_sdk::{IssuedOrder, Link, Transport};
 use dotaoss_proto::{
     Cheat, ClientMsg, EventKind, HeroId, ReplayRecord, ServerMsg, Target, Team, UnitKind,
 };

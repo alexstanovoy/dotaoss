@@ -5,7 +5,7 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_client::{Link, Seated};
+use dotaoss_client_sdk::{Link, Seated};
 use dotaoss_core::{Catalogue, map_of, rules_for};
 use dotaoss_proto::{
     FrameReader, HeroId, MapId, Pick, ReplayRecord, RulePreset, SeatKey, SlotId, Team, TickMode,

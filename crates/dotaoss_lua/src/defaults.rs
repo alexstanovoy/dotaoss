@@ -99,7 +99,7 @@ mod tests {
             support::local(&[dotaoss_proto::Team::Radiant, dotaoss_proto::Team::Dire]);
         let buy = crate::test_support::issue(
             &mut sessions[0],
-            dotaoss_client::IssuedOrder::hero(Order::Buy {
+            dotaoss_client_sdk::IssuedOrder::hero(Order::Buy {
                 item: ItemId::IRON_BRANCH,
             }),
         );
@@ -152,7 +152,7 @@ mod tests {
             support::local(&[dotaoss_proto::Team::Radiant, dotaoss_proto::Team::Dire]);
         let buy = crate::test_support::issue(
             &mut sessions[0],
-            dotaoss_client::IssuedOrder::hero(Order::Buy {
+            dotaoss_client_sdk::IssuedOrder::hero(Order::Buy {
                 item: ItemId::IRON_BRANCH,
             }),
         );

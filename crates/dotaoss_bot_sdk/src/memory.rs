@@ -167,10 +167,10 @@ pub struct PendingOnce {
 }
 
 pub struct Snapshot {
-    pub ended: Option<dotaoss_client::SessionEnd>,
-    pub statics: std::sync::Arc<dotaoss_client::MatchStatic>,
+    pub ended: Option<dotaoss_client_sdk::SessionEnd>,
+    pub statics: std::sync::Arc<dotaoss_client_sdk::MatchStatic>,
     pub felled_trees: Vec<u32>,
-    pub planted_trees: Vec<dotaoss_proto::Vec2>,
+    pub planted_trees: Vec<dotaoss_proto::PlantedTreeView>,
     pub team: Team,
     pub tick: u32,
     pub game_tick: u32,
@@ -277,17 +277,15 @@ impl Snapshot {
                     equipment.mana_cost()?;
                 }
                 if slot == ItemSlot::NEUTRAL.index() {
-                    return dotaoss_client::neutral_as_item(equipment, owner);
+                    return dotaoss_client_sdk::neutral_as_item(equipment, owner);
                 }
                 let enchantment = equipment.enchantment?;
                 let passive = dotaoss_proto::NeutralEquipmentView {
-                    artifact: enchantment.item,
+                    artifact: Some(enchantment.item),
                     enchantment: None,
-                    cooldown_left: dotaoss_proto::Ticks::ZERO,
-                    mana_cost: Some(0),
-                    active: false,
+                    own: Some(dotaoss_proto::OwnNeutralView::default()),
                 };
-                let item = dotaoss_client::neutral_as_item(passive, owner)?;
+                let item = dotaoss_client_sdk::neutral_as_item(passive, owner)?;
                 Some(ItemView {
                     level: enchantment.level,
                     ..item
@@ -358,9 +356,11 @@ impl Snapshot {
             planted_trees: refill(retired, |held| &mut held.planted_trees, &view.planted_trees),
             team: session.team(),
             tick: view.tick.index(),
-            game_tick: view.game_tick().index(),
+            game_tick: view
+                .game_tick(session.statics().metadata().pregame_ticks)
+                .index(),
             day_tick: view.day_tick().index(),
-            time_of_day_override: view.time_of_day_override,
+            time_of_day_override: view.clock.light,
             horn: session.statics().schedule().pregame().count(),
             map: session.map(),
             players: capture_players(session, view, room(retired, |held| &mut held.players)),
@@ -635,7 +635,13 @@ fn capture_player(
         stash: copy_stash(stash, player.stash().filter(|_| own)),
         respawn_left: player.respawn_left.count(),
         buyback: own.then_some(player.buyback()).flatten(),
-        scepter_active: own.then_some(player.scepter_active()).flatten(),
+        scepter_active: own
+            .then(|| {
+                known
+                    .map(|(unit, _)| unit.upgrades.scepter)
+                    .or_else(|| player.upgrades().map(|u| u.scepter_blessing))
+            })
+            .flatten(),
         upgrades: own.then_some(player.upgrades()).flatten(),
     }
 }
@@ -776,7 +782,9 @@ fn snapshot_bytes(session: &BotSession, view: &dotaoss_proto::WorldView) -> Opti
         .checked_add(rows::<dotaoss_proto::TeleportView>(view.teleports.len())?)?
         .checked_add(rows::<HeardPing>(session.recent_team_lines().count())?)?
         .checked_add(rows::<u32>(view.felled_trees.len())?)?
-        .checked_add(rows::<dotaoss_proto::Vec2>(view.planted_trees.len())?)?;
+        .checked_add(rows::<dotaoss_proto::PlantedTreeView>(
+            view.planted_trees.len(),
+        )?)?;
     let bytes = view.players.iter().try_fold(bytes, |bytes, player| {
         bytes
             .checked_add(std::mem::size_of::<Player>())?

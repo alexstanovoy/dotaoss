@@ -1,4 +1,4 @@
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{AbilityView, EntityId, HeroId, ItemView, SlotId, Team, UnitView};
 use luagee::{LuaError, TableId, Value, Vm};
 
@@ -74,7 +74,7 @@ pub(crate) struct State {
     pub team_desires: TeamDesires,
     pub current_slot: Option<SlotId>,
     pub snapshot: Option<Snapshot>,
-    pub sight: Option<dotaoss_client::SightGround>,
+    pub sight: Option<dotaoss_client_sdk::SightGround>,
     pub sight_prepared: bool,
     pub sight_cells: std::cell::RefCell<crate::cell_sight::CellSight>,
     /// What the team sees through on this tick, gathered at the first question about a cell.
@@ -178,7 +178,7 @@ impl State {
     }
 
     pub(crate) fn prepare_sight(&mut self, snapshot: &Snapshot) {
-        dotaoss_client::SightGround::refresh_forest(
+        dotaoss_client_sdk::SightGround::refresh_forest(
             &mut self.sight,
             &snapshot.statics,
             &snapshot.felled_trees,

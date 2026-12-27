@@ -1,4 +1,4 @@
-//! A bot written against `dotaoss_client`, playing a lockstep match
+//! A bot written against `dotaoss_client_sdk`, playing a lockstep match
 //! inside this process: two Shadow Fiends, each walking to the middle of the
 //! map and fighting there, until the match ends.
 //!
@@ -13,7 +13,7 @@
 //! LIST` (`all`, or kinds by name, as the server takes them) the match
 //! spawns those runes; the map's own default is none.
 
-use dotaoss_client::{
+use dotaoss_client_sdk::{
     AckPolicy, ClientSession, Ingested, IssuedOrder, MatchStatic, SessionOptions,
 };
 use dotaoss_core::{DOTA_ID, map_of, rules_for};

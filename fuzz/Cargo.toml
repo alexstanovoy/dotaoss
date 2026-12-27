@@ -14,7 +14,7 @@ cargo-fuzz = true
 
 [dependencies]
 dotaoss_bot_sdk = { path = "../crates/dotaoss_bot_sdk" }
-dotaoss_client = { path = "../crates/dotaoss_client" }
+dotaoss_client_sdk = { path = "../crates/dotaoss_client_sdk" }
 dotaoss_core = { path = "../crates/dotaoss_core" }
 dotaoss_proto = { path = "../crates/dotaoss_proto" }
 dotaoss_replay = { path = "../crates/dotaoss_replay", features = ["reader"] }

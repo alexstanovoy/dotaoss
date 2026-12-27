@@ -54,5 +54,5 @@ fn kobold_cup_tier1_reject_reasons_and_recraft_removal() {
     let pick = arts.iter().position(|&id| id != cup_id).unwrap();
     s.hero(rad).craft_neutral(pick as u8, 0);
     s.advance(100.ms());
-    assert_ne!(s.view(rad).neutral.unwrap().artifact, cup_id);
+    assert_ne!(s.view(rad).neutral.unwrap().artifact, Some(cup_id));
 }

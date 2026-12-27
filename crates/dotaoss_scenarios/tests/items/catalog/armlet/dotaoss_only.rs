@@ -9,15 +9,12 @@ use dotaoss_testkit::item;
 
 /// The item as it is told, less its price at the shop, which falls once the refund window is over.
 fn told(s: &TestServer, hero: SeatHandle) -> ItemView {
-    ItemView {
-        sell_price: None,
-        ..*s.view(hero).item("item_armlet")
-    }
+    let mut item = *s.view(hero).item("item_armlet");
+    item.set_sell_price(None);
+    item
 }
 
 #[test]
-#[ignore = "pv3 RED: nothing tells whether Armlet is on, so its icon never changes: live toggle \
-            state false, then true, Rust the same item twice"]
 fn armlet_tells_whether_it_is_switched_on() {
     let (mut s, [sven, _]) = duel(
         Seat::rad(Hero::SVEN).level(10).item("item_armlet"),

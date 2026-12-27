@@ -495,11 +495,10 @@ fn expired_non_hero_unit_without_death_does_not_emit_unit_death_pose() {
         "sanity: naturally expired ward must not emit EventKind::Died"
     );
 
-    let spurious_pose = decoded
-        .events
-        .iter()
-        .flat_map(|(_, evs)| evs.iter())
-        .any(|ev| matches!(ev, EventKind::UnitDeathPose { unit, .. } if *unit == ward_id));
+    let spurious_pose =
+        decoded.events.iter().flat_map(|(_, evs)| evs.iter()).any(
+            |ev| matches!(ev, EventKind::Died { unit, pose: Some(_), .. } if *unit == ward_id),
+        );
     assert!(
         !spurious_pose,
         "naturally expired Observer Ward deleted without death must NOT emit EventKind::UnitDeathPose"

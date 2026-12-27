@@ -6,7 +6,7 @@
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_client::{Link, Lobby, Transport, greet};
+use dotaoss_client_sdk::{Link, Lobby, Transport, greet};
 use dotaoss_proto::{ClientMsg, HeroId, MapId, Role, ServerMsg};
 use dotaoss_server::OrderDelay;
 use dotaoss_server::game_loop::ServerOpts;

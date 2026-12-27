@@ -152,21 +152,6 @@ where
     Option::<Capped<T, MAX>>::deserialize(deserializer).map(|capped| capped.map(|capped| capped.0))
 }
 
-/// An optional bounded sequence kept out of a large enum's common inline footprint.
-#[expect(
-    clippy::box_collection,
-    reason = "the Vec header must stay outside EventKind to preserve the decoded batch budget"
-)]
-pub(crate) fn option_boxed_seq<'de, D, T, const MAX: usize>(
-    deserializer: D,
-) -> Result<Option<Box<Vec<T>>>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    option_seq::<'de, D, T, MAX>(deserializer).map(|items| items.map(Box::new))
-}
-
 /// A `Vec` of at most `OUTER` keys, each with a vector of at most `INNER` elements.
 pub(crate) fn pairs_of_seq<'de, D, K, T, const OUTER: usize, const INNER: usize>(
     deserializer: D,
@@ -185,38 +170,30 @@ where
     })
 }
 
-/// A `Vec` of at most `OUTER` vectors of at most `INNER` elements each.
-pub(crate) fn seq_of_seq<'de, D, T, const OUTER: usize, const INNER: usize>(
-    deserializer: D,
-) -> Result<Vec<Vec<T>>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Capped::<Capped<T, INNER>, OUTER>::deserialize(deserializer)
-        .map(|outer| outer.0.into_iter().map(|inner| inner.0).collect())
-}
-
 /// Additional heap bytes owned by a decoded [`EventKind`](crate::EventKind) beyond its inline size.
 fn event_heap_bytes(event: &crate::EventKind) -> usize {
-    use crate::{EntityId, EventKind, GoldAward};
+    use crate::{EntityId, EventKind, SceneAudience, Vec2};
     match event {
         EventKind::Died {
-            awards,
             credited_hero,
+            audience,
             ..
-        } => {
-            let awards_bytes = awards.as_ref().map_or(0, |vec| {
-                size_of::<Vec<GoldAward>>()
-                    .saturating_add(vec.capacity().saturating_mul(size_of::<GoldAward>()))
-            });
-            let hero_bytes =
-                usize::from(credited_hero.is_some()).saturating_mul(size_of::<EntityId>());
-            awards_bytes.saturating_add(hero_bytes)
-        }
-        EventKind::AbilityCast { target, .. } => {
-            usize::from(target.is_some()).saturating_mul(size_of::<EntityId>())
-        }
+        } => usize::from(credited_hero.is_some())
+            .saturating_mul(size_of::<EntityId>())
+            .saturating_add(
+                usize::from(audience.is_some()).saturating_mul(size_of::<SceneAudience>()),
+            ),
+        EventKind::AbilityCast {
+            target,
+            aim_end,
+            audience,
+            ..
+        } => usize::from(target.is_some())
+            .saturating_mul(size_of::<EntityId>())
+            .saturating_add(usize::from(aim_end.is_some()).saturating_mul(size_of::<Vec2>()))
+            .saturating_add(
+                usize::from(audience.is_some()).saturating_mul(size_of::<SceneAudience>()),
+            ),
         EventKind::ProjectileLaunched { source, target, .. } => usize::from(source.is_some())
             .saturating_add(usize::from(target.is_some()))
             .saturating_mul(size_of::<EntityId>()),
@@ -236,11 +213,9 @@ fn event_heap_bytes(event: &crate::EventKind) -> usize {
         | EventKind::TreeFelled { .. }
         | EventKind::TreeGrew { .. }
         | EventKind::ItemUsed { .. }
-        | EventKind::RuneSpawned { .. }
         | EventKind::RuneActivated { .. }
         | EventKind::RuneBottled { .. }
         | EventKind::RuneDenied { .. }
-        | EventKind::LotusGrown { .. }
         | EventKind::LotusPlucked { .. }
         | EventKind::BossFell { .. }
         | EventKind::ItemDestroyed { .. }
@@ -251,12 +226,11 @@ fn event_heap_bytes(event: &crate::EventKind) -> usize {
         | EventKind::GateWarped { .. }
         | EventKind::MegaCreeps { .. }
         | EventKind::BoughtBack { .. }
-        | EventKind::RetiredItemState { .. }
         | EventKind::PositionDiscontinuity { .. }
         | EventKind::ProjectileEnded { .. }
         | EventKind::UnitRespawned { .. }
-        | EventKind::UnitDeathPose { .. }
-        | EventKind::ItemProc { .. } => 0,
+        | EventKind::Paid { .. }
+        | EventKind::Proc { .. } => 0,
     }
 }
 
@@ -621,10 +595,9 @@ where
 mod tests {
     use super::event_heap_bytes;
     use crate::{
-        CodecError, EffectId, EntityId, EventKind, FullRecord, GoldAward, GoldAwardKind,
-        MAX_DEATH_GOLD_AWARDS, MAX_DECODED_BYTES, MAX_EVENTS_PER_BATCH, MAX_PAYLOAD_LEN,
-        MAX_SKIPPED_TICKS, ServerMsg, SkippedTick, SlotId, Team, Tick, WorldView, decode_payload,
-        encode_frame_to_vec,
+        AbilityId, CodecError, EffectId, EntityId, EventKind, FullRecord, MAX_DECODED_BYTES,
+        MAX_EVENTS_PER_BATCH, MAX_PAYLOAD_LEN, MAX_SKIPPED_TICKS, SceneAudience, ServerMsg,
+        SkippedTick, SlotId, Team, Tick, Vec2, WorldView, decode_payload, encode_frame_to_vec,
     };
 
     #[test]
@@ -751,48 +724,19 @@ mod tests {
             Err(CodecError::Malformed)
         );
 
-        // Under MAX_EVENTS_PER_BATCH events, nested heap allocations past MAX_DECODED_BYTES are
-        // still rejected by the aggregate byte budget.
-        let award = GoldAward {
-            recipient: SlotId::of::<0>(),
-            team: Team::Radiant,
-            kind: GoldAwardKind::FlagbearerBonus,
-            amount: 49,
-            gross: 49,
-        };
-        let heavy = EventKind::Died {
-            unit: EntityId::new(1, 1),
-            killer: None,
-            denied: false,
-            gold: 0,
-            bounty: Some(86),
-            assists: 0,
-            awards: Some(Box::new(vec![award; MAX_DEATH_GOLD_AWARDS])),
-            credited_hero: Some(Box::new(EntityId::new(2, 1))),
-            bounty_gross: None,
+        // Every valid event batch under MAX_EVENTS_PER_BATCH stays well inside MAX_DECODED_BYTES.
+        let heavy = EventKind::AbilityCast {
+            caster: EntityId::new(1, 1),
+            ability: AbilityId::MEAT_HOOK,
+            point: Some(Vec2::ZERO),
+            aim_end: Some(Box::new(Vec2::ZERO)),
+            target: Some(Box::new(EntityId::new(2, 1))),
+            facing: None,
+            level: Some(4),
+            audience: Some(Box::new(SceneAudience::default())),
         };
         let per_event = size_of::<EventKind>() + event_heap_bytes(&heavy);
-        let over_bytes_count = MAX_DECODED_BYTES / per_event + 1;
-        assert!(over_bytes_count <= MAX_EVENTS_PER_BATCH);
-        let mut heavy_view = WorldView {
-            tick: Tick::new(3),
-            ..WorldView::default()
-        };
-        heavy_view.skipped_ticks = vec![
-            SkippedTick {
-                tick: Tick::new(1),
-                events: vec![heavy.clone(); over_bytes_count / 2],
-            },
-            SkippedTick {
-                tick: Tick::new(2),
-                events: vec![heavy; over_bytes_count - over_bytes_count / 2],
-            },
-        ];
-        let raw = postcard::to_allocvec(&heavy_view).expect("serialize heavy skipped_ticks");
-        assert!(
-            postcard::from_bytes::<WorldView>(&raw).is_err(),
-            "aggregate skipped_ticks heap bytes past MAX_DECODED_BYTES must be rejected"
-        );
+        assert!(MAX_EVENTS_PER_BATCH * per_event <= MAX_DECODED_BYTES);
     }
 
     #[test]

@@ -19,7 +19,7 @@ fn spiderling_shows_its_two_passives() {
     let spiderling = spawn_single_spiderling(&mut s, brood, ARENA_WEST, 1, 0);
     s.advance(100.ms());
     let hatched = s.unit_view(spiderling);
-    let shown = hatched.abilities.iter().filter(|a| a.visible());
+    let shown = hatched.visible_abilities();
     let keys: Vec<_> = shown.map(|a| a.id.key().unwrap_or_default()).collect();
     assert_eq!(
         keys,

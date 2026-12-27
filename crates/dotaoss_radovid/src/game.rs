@@ -72,7 +72,7 @@ pub(crate) enum GameLink<'a> {
     Tcp(SocketAddr),
 }
 
-/// The game link of `handoff`, read as [`dotaoss_client::Endpoint::parse`] reads one: anything
+/// The game link of `handoff`, read as [`dotaoss_client_sdk::Endpoint::parse`] reads one: anything
 /// but `ws://` and `wss://` is plain TCP, with or without `tcp://`.
 pub(crate) fn game_link(handoff: &Handoff) -> std::io::Result<GameLink<'_>> {
     let url = handoff.game_url.as_str();

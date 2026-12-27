@@ -187,7 +187,21 @@ impl World {
                 return;
             }
             self.seats[victim_seat].net_worth -= stolen;
-            self.seats[thief_seat].earn_gold(stolen, GoldPool::Unreliable);
+            let before_gross = self.seats[thief_seat].gold_gross();
+            let amount = self.seats[thief_seat].earn_gold(stolen, GoldPool::Unreliable);
+            let gross = i32::try_from(
+                self.seats[thief_seat]
+                    .gold_gross()
+                    .saturating_sub(before_gross),
+            )
+            .unwrap_or(i32::MAX);
+            self.emit_gold_paid(
+                thief_seat,
+                amount,
+                gross,
+                dotaoss_proto::GoldWhy::Ability(Ab::JINADA),
+                Some(on),
+            );
         }
     }
 
@@ -406,7 +420,18 @@ impl World {
                     .max(0);
                 let bonus = (i64::from(earned) * i64::from(pct) / 100) as i32;
                 if bonus > 0 {
-                    self.seats[idx].earn_gold(bonus, GoldPool::Unreliable);
+                    let before_gross = self.seats[idx].gold_gross();
+                    let amount = self.seats[idx].earn_gold(bonus, GoldPool::Unreliable);
+                    let gross =
+                        i32::try_from(self.seats[idx].gold_gross().saturating_sub(before_gross))
+                            .unwrap_or(i32::MAX);
+                    self.emit_gold_paid(
+                        idx,
+                        amount,
+                        gross,
+                        dotaoss_proto::GoldWhy::Ability(Ab::BIG_GAME_HUNTER),
+                        Some(fallen),
+                    );
                 }
             }
         }
@@ -443,7 +468,17 @@ impl World {
         if let Some(ts) = tracker_seat
             && gold_self > 0
         {
-            self.seats[ts].earn_gold(gold_self, GoldPool::Unreliable);
+            let before_gross = self.seats[ts].gold_gross();
+            let amount = self.seats[ts].earn_gold(gold_self, GoldPool::Unreliable);
+            let gross = i32::try_from(self.seats[ts].gold_gross().saturating_sub(before_gross))
+                .unwrap_or(i32::MAX);
+            self.emit_gold_paid(
+                ts,
+                amount,
+                gross,
+                dotaoss_proto::GoldWhy::Ability(Ab::TRACK),
+                Some(fallen),
+            );
         }
         if gold_ally > 0 {
             for idx in 0..self.seats.len() {
@@ -454,7 +489,18 @@ impl World {
                     self.alive(u) && self.pos(u).is_some_and(|p| p.within(at, radius))
                 });
                 if near {
-                    self.seats[idx].earn_gold(gold_ally, GoldPool::Unreliable);
+                    let before_gross = self.seats[idx].gold_gross();
+                    let amount = self.seats[idx].earn_gold(gold_ally, GoldPool::Unreliable);
+                    let gross =
+                        i32::try_from(self.seats[idx].gold_gross().saturating_sub(before_gross))
+                            .unwrap_or(i32::MAX);
+                    self.emit_gold_paid(
+                        idx,
+                        amount,
+                        gross,
+                        dotaoss_proto::GoldWhy::Ability(Ab::TRACK),
+                        Some(fallen),
+                    );
                 }
             }
         }

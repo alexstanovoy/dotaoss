@@ -1,6 +1,6 @@
 //! Shared vocabulary and wire format for the DotaOSS game protocol.
 //!
-//! Everything `dotaoss_server` and `dotaoss_client` exchange is defined
+//! Everything `dotaoss_server` and `dotaoss_client_sdk` exchange is defined
 //! here. A type belongs in this crate when it crosses the wire, or when it is
 //! needed to read what crosses the wire. What the server promises about the
 //! exchange beyond the types is the [`contract`].
@@ -102,7 +102,7 @@ pub use match_rule::*;
 pub use math::*;
 pub use msg::*;
 pub use order::*;
-pub use own::recyclable_buffer;
+pub use own::{LaterFactAudience, recyclable_buffer};
 pub use peer::*;
 pub use preamble::*;
 pub use registry::*;

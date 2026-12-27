@@ -1,0 +1,128 @@
+# The layout of the match metadata file (schema 2), one line a position postcard encodes.
+# Append only: a released position never changes or moves. A frozen first line is the header.
+field MetaHeader 0 magic: [u8; 8]
+field MetaHeader 1 schema: u16
+field MetaHeader 2 wire_fingerprint: u64
+field MetaHeader 3 rules_version: u32
+field MetaHeader 4 match_id: u64
+field MetaHeader 5 map: u16
+field MetaHeader 6 tick_rate: u16
+field MetaHeader 7 pregame_ticks: u32
+field MetaHeader 8 catalogue_items: u16
+field MetaHeader 9 catalogue_digest: u64
+variant MetaRecord 0 Header(MetaHeader)
+variant MetaRecord 1 Seat {}
+field MetaRecord::Seat 0 slot: u8
+field MetaRecord::Seat 1 team: u8
+field MetaRecord::Seat 2 hero: u16
+variant MetaRecord 2 Sample {}
+field MetaRecord::Sample 0 tick: u32
+field MetaRecord::Sample 1 slot: u8
+field MetaRecord::Sample 2 stats: Vec<(u16, i64)>
+variant MetaRecord 3 Kill {}
+field MetaRecord::Kill 0 tick: u32
+field MetaRecord::Kill 1 victim: Who
+field MetaRecord::Kill 2 killer: Option<Who>
+field MetaRecord::Kill 3 gold: i32
+variant MetaRecord 4 Purchase {}
+field MetaRecord::Purchase 0 tick: u32
+field MetaRecord::Purchase 1 slot: u8
+field MetaRecord::Purchase 2 item: u16
+variant MetaRecord 5 LevelUp {}
+field MetaRecord::LevelUp 0 tick: u32
+field MetaRecord::LevelUp 1 slot: u8
+field MetaRecord::LevelUp 2 level: u8
+variant MetaRecord 6 Structure {}
+field MetaRecord::Structure 0 tick: u32
+field MetaRecord::Structure 1 kind: u8
+field MetaRecord::Structure 2 team: u8
+field MetaRecord::Structure 3 lane: Option<u8>
+field MetaRecord::Structure 4 tier: Option<u8>
+field MetaRecord::Structure 5 ranged: Option<bool>
+variant MetaRecord 7 Inventory {}
+field MetaRecord::Inventory 0 tick: u32
+field MetaRecord::Inventory 1 slot: u8
+field MetaRecord::Inventory 2 items: Vec<Option<u16>>
+variant MetaRecord 8 End {}
+field MetaRecord::End 0 tick: u32
+field MetaRecord::End 1 winner: Option<u8>
+variant Who 0 Hero(u8)
+variant Who 1 Other
+variant MetaRecord 9 RulesIdentity {}
+field MetaRecord::RulesIdentity 0 identity: u64
+variant MetaRecord 10 Leave {}
+field MetaRecord::Leave 0 tick: u32
+field MetaRecord::Leave 1 slot: u8
+variant MetaRecord 11 Profiles {}
+field MetaRecord::Profiles 0 matchmaker: Option<String>
+field MetaRecord::Profiles 1 seats: Vec<(u8, Option<u64>)>
+variant MetaRecord 12 SeatIdentity(SeatIdentity)
+field SeatIdentity 0 slot: SlotId
+field SeatIdentity 1 name: String
+field SeatIdentity 2 bot: bool
+field SeatIdentity 3 version: Option<String>
+newtype SlotId u8
+variant MetaRecord 13 MatchRules(MatchRulesMeta)
+field MatchRulesMeta 0 preset: u8
+field MatchRulesMeta 1 wave_lanes: u16
+field MatchRulesMeta 2 objectives: u16
+field MatchRulesMeta 3 runes: u16
+field MatchRulesMeta 4 opening_runes: bool
+field MatchRulesMeta 5 universal_shop: bool
+field MatchRulesMeta 6 shop_range: i32
+field MatchRulesMeta 7 free_purchases: bool
+field MatchRulesMeta 8 death_limit: u16
+field MatchRulesMeta 9 tower_ends_it: bool
+field MatchRulesMeta 10 side_towers_invulnerable: bool
+field MatchRulesMeta 11 base_blockers: bool
+field MatchRulesMeta 12 simultaneous_end: bool
+field MatchRulesMeta 13 default_hero: Option<u16>
+field MatchRulesMeta 14 fixed_respawn_ticks: Option<u32>
+field MatchRulesMeta 15 respawn_where_fell: bool
+field MatchRulesMeta 16 use_hero_starts: bool
+field MatchRulesMeta 17 needs_cheats: bool
+variant MetaRecord 14 Origin(Origin)
+variant Origin 0 LiveServer
+variant Origin 1 DotaDem
+variant MetaRecord 15 DotaHighlight {}
+field MetaRecord::DotaHighlight 0 tick: u32
+field MetaRecord::DotaHighlight 1 demo_tick: u32
+variant MetaRecord 16 DotaShowcase(DotaShowcase)
+field DotaShowcase 0 start_demo_tick: u32
+field DotaShowcase 1 end_demo_tick: u32
+field DotaShowcase 2 scenes: [Option<DotaShowcaseScene>; 2]
+field DotaShowcase 3 players: Vec<DotaShowcasePlayer>
+field DotaShowcasePlayer 0 slot: u8
+field DotaShowcasePlayer 1 hero: u16
+field DotaShowcasePlayer 2 hero_badge_xp: Option<u32>
+field DotaShowcasePlayer 3 accolades: [Option<(i32, u64)>; 3]
+field DotaShowcaseScene 0 item_def: u32
+field DotaShowcaseScene 1 duration_ticks: u32
+variant MetaRecord 17 DotaShowcaseWearable {}
+field MetaRecord::DotaShowcaseWearable 0 slot: u8
+field MetaRecord::DotaShowcaseWearable 1 equip_slot: u32
+field MetaRecord::DotaShowcaseWearable 2 item_def: u32
+field MetaRecord::DotaShowcaseWearable 3 style: Option<u32>
+variant MetaRecord 18 Keyframe {}
+field MetaRecord::Keyframe 0 tick: u32
+field MetaRecord::Keyframe 1 offset: u64
+variant MetaRecord 19 DotaTeamName {}
+field MetaRecord::DotaTeamName 0 team: u8
+field MetaRecord::DotaTeamName 1 name: String
+variant MetaRecord 20 DraftOpened {}
+field MetaRecord::DraftOpened 0 mode: u32
+field MetaRecord::DraftOpened 1 first_pick: Option<u8>
+variant MetaRecord 21 DraftStep {}
+field MetaRecord::DraftStep 0 at_ms: u32
+field MetaRecord::DraftStep 1 kind: DraftStepKind
+field MetaRecord::DraftStep 2 team: Option<u8>
+field MetaRecord::DraftStep 3 slot: Option<u8>
+field MetaRecord::DraftStep 4 hero: Option<u16>
+field MetaRecord::DraftStep 5 ability: Option<u16>
+variant DraftStepKind 0 Ban
+variant DraftStepKind 1 Pick
+variant DraftStepKind 2 AbilityPick
+variant DraftStepKind 3 Captain
+variant MetaRecord 22 DraftPhase {}
+field MetaRecord::DraftPhase 0 at_ms: u32
+field MetaRecord::DraftPhase 1 phase: u8

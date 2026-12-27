@@ -64,6 +64,7 @@ fn unseen_enemy_ability_cast_is_withheld_from_opposing_side() {
             caster,
             ability: dotaoss_proto::AbilityId::MEAT_HOOK,
             point: None,
+            aim_end: None,
             target: None,
             facing: None,
             level: None,
@@ -103,11 +104,9 @@ fn event_batch_clamping_keeps_higher_priority_facts_in_chronological_order() {
         unit,
         killer: None,
         denied: false,
-        gold: 0,
-        bounty: Some(250),
         assists: 0,
-        awards: None,
-        bounty_gross: None,
+        pose: None,
+        audience: None,
     };
     let bought = EventKind::ItemBought {
         slot: dotaoss_proto::SlotId::of::<0>(),
@@ -146,7 +145,7 @@ fn own_unit_wearing_enemy_vision_grant_withholds_grant_from_own_view() {
     world.stats.get_mut(rad).unwrap().vision_grant =
         Some((Team::Dire, dotaoss_proto::Fixed::from_int(400)));
     let view = world.view(Team::Radiant);
-    assert_eq!(dotaoss_client::validate_snapshot(&view), Ok(()));
+    assert_eq!(dotaoss_client_sdk::validate_snapshot(&view), Ok(()));
     assert!(
         view.units.iter().all(|u| u.vision_grant.is_none()),
         "enemy vision_grant on allied unit must be withheld from Radiant's view"

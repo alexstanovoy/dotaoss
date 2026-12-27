@@ -13,7 +13,7 @@ use crate::unpack::inflate::{
 
 const SHORTEST_MATCH: usize = 3;
 /// Earlier places that may begin a match tried at each byte. A match's snapshots pack as small as
-/// with zlib's level six, in some twenty microseconds a tick.
+/// with zlib's level six, in 95-134 microseconds a tick.
 const PROBES: usize = 128;
 const HASH_BITS: u32 = 15;
 

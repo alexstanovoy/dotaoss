@@ -51,16 +51,16 @@ fn modes_arbitrate_every_nine_ticks_and_run_transition_hooks() {
         assert_eq!(
             turn.bots[0].orders,
             vec![
-                dotaoss_client::IssuedOrder::hero(Order::Move {
+                dotaoss_client_sdk::IssuedOrder::hero(Order::Move {
                     target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(
                         9216 + if tick < 9 { 2 } else { 1 },
                         9216
                     ))
                 }),
-                dotaoss_client::IssuedOrder::hero(Order::Learn {
+                dotaoss_client_sdk::IssuedOrder::hero(Order::Learn {
                     slot: dotaoss_proto::AbilitySlot::of::<0>()
                 }),
-                dotaoss_client::IssuedOrder::hero(Order::Buy {
+                dotaoss_client_sdk::IssuedOrder::hero(Order::Buy {
                     item: dotaoss_proto::ItemId::IRON_BRANCH
                 }),
             ],

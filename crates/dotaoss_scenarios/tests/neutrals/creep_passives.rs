@@ -423,7 +423,7 @@ fn a_hellbears_death_enrages_its_partner_unless_it_was_broken() {
         s.wait_gone(bear);
         assert_eq!(
             s.unit_view(partner).attack_speed - before_as,
-            if broken { 0 } else { 120 }
+            Fixed::from_int(if broken { 0 } else { 120 })
         );
         s.expect_no_effect(outsider, spell_fx(NeutralAbility::DeathThroeRush));
     }

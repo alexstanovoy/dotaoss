@@ -219,7 +219,7 @@ fn warlock_legacy_bonds_groups_fog_blink_golems_bounty_imps_trees_and_reset() {
                 && u.pos.within(tree, rules::units(100))
         })
     });
-    assert!(!s.view_of(wl).planted_trees.contains(&tree));
+    assert!(!s.view_of(wl).planted_trees.iter().any(|t| t.pos == tree));
 
     // 6. Hero kill defuses Minor Imp (Laguna Blade); creep kill detonates Minor Imp; 15s TimedLife expiry detonates
     let (mut s, [wl, lina]) = arena_of([

@@ -214,12 +214,14 @@ fn map0_and_map2_initial_worlds_have_identical_buildings_heroes_and_shops() {
             if side_tier_ones.contains(&unit.id) {
                 unit.statuses.bits &= !dotaoss_proto::StatusFlags::INVULNERABLE;
             }
-            if let Some(scroll) = unit.town_portal.as_mut() {
-                scroll.set_cooldown_left(dotaoss_proto::Ticks::new(
-                    scroll.cooldown_left().count() + longer,
-                ));
+            if let Some(scroll) = unit.town_portal.as_mut()
+                && let Some(cd) = scroll.own.as_mut().and_then(|own| own.cooldown.as_mut())
+            {
+                cd.left = dotaoss_proto::Ticks::new(cd.left.count() + longer);
+                cd.total = cd.left;
             }
         }
+        view.clock.game -= longer as i32;
         for glyph in &mut view.glyphs {
             if let Some(after) = glyph.ready_after.as_mut() {
                 *after = dotaoss_proto::Ticks::new(after.count() + longer);
@@ -243,10 +245,13 @@ fn map0_and_map2_initial_worlds_have_identical_buildings_heroes_and_shops() {
     }
     let full_info = config_default(MapId(0)).info();
     let mid_info = config(MID_MAP).info();
-    assert_eq!(mid_info.trees, full_info.trees);
-    assert_eq!(mid_info.terrain_rle, full_info.terrain_rle);
-    assert_eq!(mid_info.opaque_cells, full_info.opaque_cells);
-    assert_eq!(mid_info.shop, full_info.shop);
+    let full_geom = dotaoss_core::match_info::MatchGeometry::new(&full_info).expect("full");
+    let mid_geom = dotaoss_core::match_info::MatchGeometry::new(&mid_info).expect("mid");
+    assert_eq!(mid_info.map_edition, full_info.map_edition);
+    assert_eq!(mid_geom.trees(), full_geom.trees());
+    assert_eq!(mid_geom.terrain_rle(), full_geom.terrain_rle());
+    assert_eq!(mid_geom.opaque_cells(), full_geom.opaque_cells());
+    assert_eq!(mid_geom.shop(), full_geom.shop());
 }
 
 #[test]

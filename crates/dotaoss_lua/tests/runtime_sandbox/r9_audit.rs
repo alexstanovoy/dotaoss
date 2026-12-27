@@ -3,7 +3,7 @@ use crate::{
     dota_conformance::{assert_body_completes_as, workshop_team},
     support,
 };
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::DOTA_ID;
 use dotaoss_lua::{ModuleBank, SCRIPT_LIMITS};
 use dotaoss_proto::{AbilitySlot, Cheat, HeroId, ModifierSpec, Order, SlotId, Target, Team, Vec2};

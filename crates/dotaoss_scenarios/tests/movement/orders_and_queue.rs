@@ -1,6 +1,6 @@
 //! Orders, fog refusal, patrol, follow, attack-move, hold/stop, shift-queue, and same-tick queue caps.
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::rules;
 use dotaoss_proto::AbilityId;
 use dotaoss_proto::AbilitySlot;

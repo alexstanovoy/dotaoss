@@ -1,0 +1,1059 @@
+//! Contracts for the snapshot a seat accepts and shares.
+use super::tests::{side_record, test_match_info, unit_row, view_at};
+use crate::{IngestError, Seat, SessionError, SessionOptions};
+use dotaoss_proto::{
+    AbilityId, EntityId, Fixed, FullRecord, GameSpan, ServerMsg, SlotId, StatusFlags, Team, Ticks,
+    UnitKind, UnitView, Vec2, WorldView,
+};
+
+fn view(units: Vec<UnitView>) -> WorldView {
+    let mut view = view_at(1, units);
+    view.viewer = None;
+    view.players[0].unit = view
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Hero)
+        .map(|u| u.id);
+    view
+}
+
+fn accept(view: WorldView) -> Result<(), SessionError> {
+    let mut seat = Seat::watching(SessionOptions::default());
+    seat.ingest(
+        ServerMsg::MatchStart {
+            info: Box::new(test_match_info()),
+        },
+        &mut (),
+    )
+    .unwrap();
+    match seat.ingest(
+        ServerMsg::Spectate(Box::new(FullRecord::new(view.tick, view, Vec::new()))),
+        &mut (),
+    ) {
+        Ok(_) => Ok(()),
+        Err(err) => {
+            assert!(seat.session().unwrap().current().is_none());
+            assert_eq!(
+                seat.ingest(ServerMsg::Ping, &mut ()),
+                Err(IngestError::Session(SessionError::Stream(
+                    "server stream already broke the match rules"
+                )))
+            );
+            Err(err.into())
+        }
+    }
+}
+
+#[test]
+fn an_unrostered_owner_breaks_the_stream() {
+    let mut stray = unit_row(1, UnitKind::Hero, 600);
+    stray.owner = Some(SlotId::of::<7>());
+    let unit = stray.id;
+    assert_eq!(
+        accept(view(vec![stray])),
+        Err(SessionError::UnknownUnitOwner { unit, slot: 7 })
+    );
+}
+
+#[test]
+fn duplicate_teleports_break_the_stream() {
+    let teleport = dotaoss_proto::TeleportView {
+        slot: SlotId::of::<0>(),
+        team: Team::Radiant,
+        building: EntityId::new(9, 1),
+        destination: Vec2::ZERO,
+        ticks_left: Ticks::new(30),
+        ticks_total: Ticks::new(90),
+    };
+    let mut view = view(Vec::new());
+    view.teleports = vec![teleport; 2];
+    assert_eq!(accept(view), Err(SessionError::InvalidTeleports));
+}
+
+#[test]
+fn extreme_swing_duration_is_refused_without_overflow() {
+    let mut striker = unit_row(1, UnitKind::CreepMelee, 600);
+    striker.owner = None;
+    striker.attack_point = GameSpan::from_millis(u32::MAX);
+    striker.attack_damage_min = i32::MAX;
+    striker.attack_damage = i32::MAX;
+    striker.attack_damage_max = i32::MAX;
+    let mut target = unit_row(2, UnitKind::CreepMelee, 600);
+    target.owner = None;
+    let mut view = view(vec![striker.clone(), target.clone()]);
+    view.aggro = vec![dotaoss_proto::AggroView {
+        unit: striker.id,
+        target: Some(target.id),
+        swing: Some(dotaoss_proto::SwingView {
+            target: target.id,
+            strike_in: Ticks::new(u32::MAX),
+        }),
+        returning: false,
+        held_for: Some(Ticks::ZERO),
+        draw_wait: Some(Ticks::ZERO),
+        engaged: false,
+        aggressive: false,
+        chasing: false,
+    }];
+    assert_eq!(accept(view), Err(SessionError::AggroOutOfRange(striker.id)));
+}
+
+/// A unit told to see farther than any unit of the game can lights no more than the farthest
+/// sight there is: a view of thousands of such units cannot make the fog take for ever. The
+/// base blockers light their own cells whatever the view holds, so only the cells the unit adds
+/// to those are measured.
+#[cfg(feature = "replay")]
+#[test]
+fn a_unit_told_to_see_past_the_farthest_sight_there_is_lights_no_farther() {
+    use dotaoss_core::{CellGrid, rules};
+    let cells = rules::GRID_CELLS * rules::GRID_CELLS;
+    let info = test_match_info();
+    let statics = crate::MatchStatic::new(&info).expect("an open map");
+    let ground = crate::SightGround::lay(&statics, None).expect("the sight rule's grid");
+    let centre = (rules::GRID_CELLS / 2, rules::GRID_CELLS / 2);
+    let mut unit = unit_row(1, UnitKind::Hero, 600);
+    unit.pos = CellGrid::cell_center(centre);
+    unit.set_vision_radius(Some(Fixed::MAX));
+    let mut lit = vec![false; cells];
+    let mut lit_without_the_unit = vec![false; cells];
+    ground.lit(&view(vec![unit]), Team::Radiant, &mut lit);
+    ground.lit(&view(Vec::new()), Team::Radiant, &mut lit_without_the_unit);
+    let reach = (dotaoss_core::MAX_VISION / rules::GRID_CELL_SIZE + 1) as usize;
+    let farthest = lit
+        .iter()
+        .enumerate()
+        .filter(|(at, lit)| **lit && !lit_without_the_unit[*at])
+        .map(|(at, _)| {
+            let (x, y) = (at % rules::GRID_CELLS, at / rules::GRID_CELLS);
+            x.abs_diff(centre.0).max(y.abs_diff(centre.1))
+        })
+        .max();
+    assert!(farthest.is_some(), "the unit sees");
+    assert!(
+        farthest <= Some(reach),
+        "a cell {farthest:?} cells away is lit, past the farthest sight's {reach}"
+    );
+}
+
+#[test]
+fn forced_motion_and_action_snapshots_reject_unknown_abilities_heights_and_incompatible_status() {
+    use dotaoss_proto::{ActionPhase, Beat, ForcedPhase, ForcedView, Tick, UnitActionView};
+    let throw = dotaoss_core::NeutralAbility::GrabAndThrow.id();
+    let body = unit_row(1, UnitKind::Hero, 600);
+    for (phase, height, ability, stunned, accepted) in [
+        (ForcedPhase::Held, 0, throw, true, true),
+        (ForcedPhase::Held, 1, throw, true, false),
+        (ForcedPhase::Airborne, 100, throw, true, true),
+        (ForcedPhase::Airborne, 101, throw, true, false),
+        (ForcedPhase::Airborne, -1, throw, true, false),
+        (ForcedPhase::Airborne, 50, AbilityId::MEAT_HOOK, true, false),
+        (ForcedPhase::Airborne, 50, throw, false, false),
+    ] {
+        let mut body = body.clone();
+        body.forced = Some(ForcedView {
+            phase,
+            height: Fixed::from_int(height),
+            inflictor: Some(dotaoss_proto::Inflictor::Ability(ability)),
+        });
+        body.statuses.bits = if stunned { StatusFlags::STUNNED } else { 0 };
+        let expected = if accepted {
+            Ok(())
+        } else {
+            Err(SessionError::ForcedOutOfRange(body.id))
+        };
+        assert_eq!(accept(view(vec![body])), expected);
+    }
+    for (began, phase, channeling, expected) in [
+        (Tick::new(1), ActionPhase::Channel, true, Ok(())),
+        (
+            Tick::new(1),
+            ActionPhase::Channel,
+            false,
+            Err(SessionError::ChannelOutOfRange(body.id)),
+        ),
+        (
+            Tick::new(2),
+            ActionPhase::CastPoint,
+            false,
+            Err(SessionError::ActionPhaseOutOfRange(body.id)),
+        ),
+    ] {
+        let mut body = body.clone();
+        body.action = Some(UnitActionView {
+            began,
+            phase,
+            phase_zero: Beat::at(began),
+            inflictor: Some(dotaoss_proto::Inflictor::Ability(throw)),
+        });
+        body.statuses.bits = if channeling {
+            StatusFlags::CHANNELLING
+        } else {
+            0
+        };
+        assert_eq!(accept(view(vec![body])), expected);
+    }
+}
+
+fn spectator() -> crate::ClientSession {
+    crate::ClientSession::spectator(
+        crate::MatchStatic::new(&test_match_info()).unwrap(),
+        SessionOptions::default(),
+    )
+}
+
+#[test]
+fn only_a_seat_with_a_snapshot_in_an_open_match_can_submit() {
+    use crate::{ClientSession, IssueError, MatchStatic};
+    use dotaoss_proto::MatchStats;
+    let mut watcher = spectator();
+    assert!(matches!(watcher.seated(), Err(IssueError::NotSeated)));
+    let statics = MatchStatic::new(&test_match_info()).unwrap();
+    let mut player =
+        ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
+    assert!(matches!(player.seated(), Err(IssueError::NoBaseline)));
+    player
+        .ingest_tick(
+            side_record(view_at(1, vec![unit_row(1, UnitKind::Hero, 600)])),
+            &mut (),
+        )
+        .unwrap();
+    assert!(player.seated().is_ok());
+    player
+        .ingest(
+            ServerMsg::MatchOver {
+                winner: Team::Radiant,
+                stats: MatchStats {
+                    duration: Ticks::new(1),
+                    slots: vec![],
+                    leaves: vec![],
+                },
+            },
+            &mut (),
+        )
+        .unwrap();
+    assert!(matches!(player.seated(), Err(IssueError::Ended)));
+}
+
+#[test]
+fn refusal_and_failed_enqueue_leave_the_next_order_number_available() {
+    use crate::{ClientSession, IssueError, IssuedOrder, MatchStatic, SubmitError};
+    use dotaoss_core::admission::{UnknownReason, Verdict};
+    use dotaoss_proto::{Order, RejectReason, Target, Tick};
+    let statics = MatchStatic::new(&test_match_info()).unwrap();
+    let mut player =
+        ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
+    player
+        .ingest_tick(
+            side_record(view_at(1, vec![unit_row(1, UnitKind::Hero, 600)])),
+            &mut (),
+        )
+        .unwrap();
+    let seen = Tick::new(1);
+    let unowned = IssuedOrder::hero(Order::Use {
+        slot: dotaoss_proto::ItemSlot::of::<0>(),
+        target: Target::None,
+    });
+    assert_eq!(
+        player
+            .seated()
+            .unwrap()
+            .issue(unowned, seen, |_| -> Result<(), ()> {
+                panic!("a refused order reached the sender")
+            }),
+        Err(SubmitError::Issue(IssueError::Refused(
+            RejectReason::EmptySlot
+        )))
+    );
+    let walk = IssuedOrder::hero(Order::Move {
+        target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(900, 900)),
+    });
+    let mut attempted = None;
+    assert_eq!(
+        player.seated().unwrap().issue(walk.clone(), seen, |order| {
+            attempted = Some(order.clone());
+            Err("full")
+        }),
+        Err(SubmitError::Enqueue("full"))
+    );
+    assert_eq!(player.ledger().last_seq(), None);
+    assert_eq!(player.ledger().standing(None), None);
+    let mut sent = None;
+    assert_eq!(
+        player.seated().unwrap().issue(walk.clone(), seen, |order| {
+            sent = Some(order.clone());
+            Ok::<_, ()>(())
+        }),
+        Ok(1)
+    );
+    assert_eq!(sent, attempted);
+    assert_eq!(sent.unwrap().seen, Tick::new(1));
+    assert_eq!(player.ledger().standing(None), Some((1, walk)));
+    let glyph = IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph);
+    let mut seat = player.seated().unwrap();
+    assert_eq!(
+        seat.check(&glyph),
+        Ok(Verdict::Unknown(UnknownReason::HiddenState))
+    );
+    assert_eq!(seat.issue(glyph, seen, |_| Ok::<_, ()>(())), Ok(2));
+}
+
+#[test]
+fn a_settlement_releases_capacity_for_another_order() {
+    use crate::{ClientSession, IssueError, IssuedOrder, MatchStatic, SubmitError};
+    use dotaoss_proto::{
+        MAX_ORDER_DELAY_TICKS, MAX_ORDERS_PER_TICK, Order, OrderDelayView, OrderSettlement, Tick,
+    };
+    let statics = MatchStatic::new(&test_match_info()).unwrap();
+    let mut player =
+        ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
+    let hero = unit_row(1, UnitKind::Hero, 600);
+    let order = IssuedOrder::hero(Order::Move {
+        target: dotaoss_proto::NavTarget::None,
+    });
+    let mut last = None;
+    for tick in 0..=MAX_ORDER_DELAY_TICKS {
+        player
+            .ingest_tick(side_record(view_at(tick, vec![hero.clone()])), &mut ())
+            .unwrap();
+        let mut seat = player.seated().unwrap();
+        let seen = seat.latest();
+        for _ in 0..MAX_ORDERS_PER_TICK {
+            seat.issue(order.clone(), seen, |sent| {
+                last = Some(sent.clone());
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+        }
+    }
+    let latest = Tick::new(MAX_ORDER_DELAY_TICKS);
+    assert_eq!(
+        player
+            .seated()
+            .unwrap()
+            .issue(order.clone(), latest, |_| -> Result<(), ()> {
+                panic!("cannot commit when full")
+            }),
+        Err(SubmitError::Issue(IssueError::TooManyPending))
+    );
+    let last = last.unwrap();
+    let mut snapshot = view_at(last.seen.index() + 1, vec![hero]);
+    snapshot.order_delays.push(OrderDelayView {
+        slot: SlotId::of::<0>(),
+        ticks: Ticks::ZERO,
+        settled: Some(OrderSettlement {
+            connection: None,
+            sequence: last.seq,
+            seen: Some(last.seen),
+            tick: snapshot.tick,
+        }),
+    });
+    let next_seen = snapshot.tick;
+    player.ingest_tick(side_record(snapshot), &mut ()).unwrap();
+    assert_eq!(
+        player
+            .seated()
+            .unwrap()
+            .issue(order, next_seen, |_| Ok::<_, ()>(())),
+        Ok(last.seq + 1)
+    );
+}
+
+#[test]
+fn issue_refuses_future_or_stale_seen() {
+    use crate::{ClientSession, IssueError, IssuedOrder, MAX_SEEN_LAG, MatchStatic, SubmitError};
+    use dotaoss_proto::{Order, Tick};
+    let statics = MatchStatic::new(&test_match_info()).unwrap();
+    let mut player =
+        ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
+    let latest_tick = MAX_SEEN_LAG + 10;
+    player
+        .ingest_tick(
+            side_record(view_at(latest_tick, vec![unit_row(1, UnitKind::Hero, 600)])),
+            &mut (),
+        )
+        .unwrap();
+    let latest = Tick::new(latest_tick);
+    let order = IssuedOrder::hero(Order::Move {
+        target: dotaoss_proto::NavTarget::None,
+    });
+
+    let future = Tick::new(latest_tick + 1);
+    assert_eq!(
+        player
+            .seated()
+            .unwrap()
+            .issue(order.clone(), future, |_| -> Result<(), ()> {
+                panic!("future seen must not enqueue")
+            }),
+        Err(SubmitError::Issue(IssueError::FutureSeen {
+            seen: future,
+            latest,
+        }))
+    );
+
+    let stale = Tick::new(latest_tick - MAX_SEEN_LAG - 1);
+    assert_eq!(
+        player
+            .seated()
+            .unwrap()
+            .issue(order.clone(), stale, |_| -> Result<(), ()> {
+                panic!("stale seen must not enqueue")
+            }),
+        Err(SubmitError::Issue(IssueError::StaleSeen {
+            seen: stale,
+            latest,
+        }))
+    );
+
+    assert_eq!(player.ledger().last_seq(), None);
+
+    // Boundary tick `latest - MAX_SEEN_LAG` is still admitted.
+    let oldest_valid = Tick::new(latest_tick - MAX_SEEN_LAG);
+    let mut sent = None;
+    assert_eq!(
+        player
+            .seated()
+            .unwrap()
+            .issue(order, oldest_valid, |outgoing| {
+                sent = Some(outgoing.clone());
+                Ok::<_, ()>(())
+            }),
+        Ok(1)
+    );
+    assert_eq!(sent.unwrap().seen, oldest_valid);
+}
+
+#[test]
+fn issue_sends_and_records_exact_seen() {
+    use crate::{ClientSession, IssuedOrder, MatchStatic};
+    use dotaoss_proto::{
+        ItemId, ItemSlot, ItemView, Order, OrderDelayView, OrderSettlement, Target, Tick,
+    };
+    let statics = MatchStatic::new(&test_match_info()).unwrap();
+    let mut player =
+        ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
+    let mut hero = unit_row(1, UnitKind::Hero, 600);
+    hero.items = vec![Some(ItemView {
+        id: ItemId::PHASE_BOOTS,
+        level: 1,
+        charges: None,
+        mode: None,
+        aim: Some(dotaoss_proto::Aim::Own),
+        owner: SlotId::of::<0>(),
+        dispenser: None,
+        rune: None,
+        expires_in: None,
+        on: None,
+        own: Some(dotaoss_proto::OwnItemView::default()),
+    })];
+    player
+        .ingest_tick(side_record(view_at(50, vec![hero.clone()])), &mut ())
+        .unwrap();
+
+    let seen = Tick::new(45);
+    let use_phase = IssuedOrder::hero(Order::Use {
+        slot: ItemSlot::of::<0>(),
+        target: Target::None,
+    });
+    let mut sent = None;
+    let seq = player
+        .seated()
+        .unwrap()
+        .issue(use_phase, seen, |outgoing| {
+            sent = Some(outgoing.clone());
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    let sent = sent.unwrap();
+    assert_eq!(sent.seq, seq);
+    assert_eq!(sent.seen, Tick::new(45));
+
+    // Confirmations must match the recorded `seen` (45), not the latest tick (50).
+    let mut wrong_seen = view_at(51, vec![hero.clone()]);
+    wrong_seen.order_delays.push(OrderDelayView {
+        slot: SlotId::of::<0>(),
+        ticks: Ticks::ZERO,
+        settled: Some(OrderSettlement {
+            connection: None,
+            sequence: seq,
+            seen: Some(Tick::new(50)),
+            tick: Tick::new(51),
+        }),
+    });
+    player
+        .ingest_tick(side_record(wrong_seen), &mut ())
+        .unwrap();
+    assert_eq!(player.confirmed_sequence(), 0);
+
+    let mut exact_seen = view_at(52, vec![hero]);
+    exact_seen.order_delays.push(OrderDelayView {
+        slot: SlotId::of::<0>(),
+        ticks: Ticks::ZERO,
+        settled: Some(OrderSettlement {
+            connection: None,
+            sequence: seq,
+            seen: Some(Tick::new(45)),
+            tick: Tick::new(52),
+        }),
+    });
+    player
+        .ingest_tick(side_record(exact_seen), &mut ())
+        .unwrap();
+    assert_eq!(player.confirmed_sequence(), seq);
+}
+
+#[test]
+fn session_tracks_seat_identity() {
+    use dotaoss_proto::{LobbySlot, PickPhase, PlayerId, Role, SeatIdentity, SeatKey, TickMode};
+
+    let lobby_msg = |slots| ServerMsg::LobbyState {
+        slots,
+        same_heroes: false,
+        pick: Box::new(PickPhase::Waiting),
+        heroes: Vec::new(),
+    };
+
+    // 1. Watching (spectator) seat: pre-start LobbyState, SeatIdentity, vacated slot, post-start updates & departures.
+    let mut seat = Seat::watching(SessionOptions::default());
+    seat.ingest(
+        lobby_msg(vec![
+            LobbySlot {
+                slot: SlotId::of::<0>(),
+                team: Team::Radiant,
+                name: "Alice".into(),
+                role: Some(Role::Player),
+                hero: None,
+                ready: true,
+            },
+            LobbySlot {
+                slot: SlotId::of::<1>(),
+                team: Team::Dire,
+                name: "BotOne".into(),
+                role: Some(Role::Bot),
+                hero: None,
+                ready: true,
+            },
+            LobbySlot {
+                slot: SlotId::of::<2>(),
+                team: Team::Radiant,
+                name: "Transient".into(),
+                role: Some(Role::Player),
+                hero: None,
+                ready: false,
+            },
+        ]),
+        &mut (),
+    )
+    .unwrap();
+    assert_eq!(
+        seat.seat_identity(SlotId::of::<2>())
+            .map(|id| id.name.as_str()),
+        Some("Transient")
+    );
+    // An empty-name LobbySlot clears a vacated pre-start seat while preserving occupied seats.
+    seat.ingest(
+        lobby_msg(vec![
+            LobbySlot {
+                slot: SlotId::of::<0>(),
+                team: Team::Radiant,
+                name: "Alice".into(),
+                role: Some(Role::Player),
+                hero: None,
+                ready: true,
+            },
+            LobbySlot {
+                slot: SlotId::of::<1>(),
+                team: Team::Dire,
+                name: "BotOne".into(),
+                role: Some(Role::Bot),
+                hero: None,
+                ready: true,
+            },
+            LobbySlot {
+                slot: SlotId::of::<2>(),
+                team: Team::Radiant,
+                name: String::new(),
+                role: None,
+                hero: None,
+                ready: false,
+            },
+        ]),
+        &mut (),
+    )
+    .unwrap();
+    assert_eq!(seat.seat_identity(SlotId::of::<2>()), None);
+
+    let bot_id = SeatIdentity {
+        slot: SlotId::of::<1>(),
+        name: "BotOne".into(),
+        bot: true,
+        version: Some("v2.1".into()),
+    };
+    seat.ingest(ServerMsg::SeatIdentity(bot_id.clone()), &mut ())
+        .unwrap();
+    assert_eq!(seat.seat_identity(SlotId::of::<1>()), Some(&bot_id));
+
+    let mut info = test_match_info();
+    info.picks.push(dotaoss_proto::Pick {
+        slot: SlotId::of::<1>(),
+        team: Team::Dire,
+        hero: dotaoss_proto::HeroId::SHADOW_FIEND,
+    });
+    seat.ingest(
+        ServerMsg::MatchStart {
+            info: Box::new(info.clone()),
+        },
+        &mut (),
+    )
+    .unwrap();
+    let session = seat.session_mut().unwrap();
+    assert_eq!(
+        session.seat_identity(SlotId::of::<0>()),
+        Some(&SeatIdentity {
+            slot: SlotId::of::<0>(),
+            name: "Alice".into(),
+            bot: false,
+            version: None,
+        })
+    );
+    assert_eq!(session.seat_identity(SlotId::of::<1>()), Some(&bot_id));
+    assert_eq!(session.seat_identity(SlotId::of::<9>()), None);
+
+    // An explicit post-start SeatIdentity updates the session's tracked record.
+    let updated_alice = SeatIdentity {
+        slot: SlotId::of::<0>(),
+        name: "Alice".into(),
+        bot: false,
+        version: Some("v3.0".into()),
+    };
+    session
+        .ingest(ServerMsg::SeatIdentity(updated_alice.clone()), &mut ())
+        .unwrap();
+    assert_eq!(
+        session.seat_identity(SlotId::of::<0>()),
+        Some(&updated_alice)
+    );
+
+    // A matching post-start LobbyState preserves the already-announced version.
+    session
+        .ingest(
+            lobby_msg(vec![LobbySlot {
+                slot: SlotId::of::<0>(),
+                team: Team::Radiant,
+                name: "Alice".into(),
+                role: Some(Role::Player),
+                hero: None,
+                ready: true,
+            }]),
+            &mut (),
+        )
+        .unwrap();
+    assert_eq!(
+        session.seat_identity(SlotId::of::<0>()),
+        Some(&updated_alice)
+    );
+
+    // ParticipantLeft and empty-name post-start LobbySlot clear vacated identities.
+    session
+        .ingest(
+            ServerMsg::ParticipantLeft {
+                player_id: PlayerId(2),
+                slot: Some(SlotId::of::<1>()),
+            },
+            &mut (),
+        )
+        .unwrap();
+    assert_eq!(session.seat_identity(SlotId::of::<1>()), None);
+    session
+        .ingest(
+            lobby_msg(vec![LobbySlot {
+                slot: SlotId::of::<0>(),
+                team: Team::Radiant,
+                name: String::new(),
+                role: None,
+                hero: None,
+                ready: false,
+            }]),
+            &mut (),
+        )
+        .unwrap();
+    assert_eq!(session.seat_identity(SlotId::of::<0>()), None);
+
+    // 2. Seated client: identity survives reconnect (Welcome + MatchStart -> Resumed)
+    // and refreshes on re-announced SeatIdentity after ParticipantLeft.
+    let seated = crate::Seated {
+        player: PlayerId(1),
+        slot: SlotId::of::<0>(),
+        tick_rate: 30,
+        mode: TickMode::Lockstep,
+        hero: Some(info.picks[0].hero),
+        rejoin: None,
+    };
+    let mut seated_stream = Seat::new(seated, SessionOptions::default());
+    seated_stream
+        .ingest(
+            lobby_msg(vec![
+                LobbySlot {
+                    slot: SlotId::of::<0>(),
+                    team: Team::Radiant,
+                    name: "Alice".into(),
+                    role: Some(Role::Player),
+                    hero: None,
+                    ready: true,
+                },
+                LobbySlot {
+                    slot: SlotId::of::<1>(),
+                    team: Team::Dire,
+                    name: "BotOne".into(),
+                    role: Some(Role::Bot),
+                    hero: None,
+                    ready: true,
+                },
+            ]),
+            &mut (),
+        )
+        .unwrap();
+    seated_stream
+        .ingest(ServerMsg::SeatIdentity(updated_alice.clone()), &mut ())
+        .unwrap();
+    seated_stream
+        .ingest(
+            ServerMsg::MatchStart {
+                info: Box::new(info.clone()),
+            },
+            &mut (),
+        )
+        .unwrap();
+    assert_eq!(
+        seated_stream.seat_identity(SlotId::of::<0>()),
+        Some(&updated_alice)
+    );
+
+    // Peer departs, then client reconnects on a fresh Welcome + MatchStart.
+    seated_stream
+        .ingest(
+            ServerMsg::ParticipantLeft {
+                player_id: PlayerId(2),
+                slot: Some(SlotId::of::<1>()),
+            },
+            &mut (),
+        )
+        .unwrap();
+    assert_eq!(seated_stream.seat_identity(SlotId::of::<1>()), None);
+    seated_stream
+        .ingest(
+            ServerMsg::Welcome {
+                player_id: PlayerId(3),
+                slot: Some(SlotId::of::<0>()),
+                tick_rate: 30,
+                mode: TickMode::Lockstep,
+                rejoin: SeatKey([0; 32]),
+            },
+            &mut (),
+        )
+        .unwrap();
+    assert!(matches!(
+        seated_stream
+            .ingest(
+                ServerMsg::MatchStart {
+                    info: Box::new(info),
+                },
+                &mut ()
+            )
+            .unwrap(),
+        crate::Ingested::Passed(_)
+    ));
+    let mut baseline = view_at(1, vec![unit_row(1, UnitKind::Hero, 600)]);
+    baseline.players.push(dotaoss_proto::PlayerView {
+        slot: SlotId::of::<1>(),
+        team: Team::Dire,
+        hero: dotaoss_proto::HeroId::SHADOW_FIEND,
+        unit: None,
+        level: 1,
+        kills: 0,
+        deaths: 0,
+        assists: 0,
+        respawn_left: Ticks::new(1),
+        seen_at: None,
+        bought_back_at: None,
+        abandoned: false,
+        connected: false,
+        own: None,
+    });
+    assert!(matches!(
+        seated_stream
+            .ingest(
+                ServerMsg::Resumed {
+                    committed: 0,
+                    fates: Vec::new(),
+                    baseline: Box::new(side_record(baseline)),
+                },
+                &mut ()
+            )
+            .unwrap(),
+        crate::Ingested::Resumed { .. }
+    ));
+    assert_eq!(
+        seated_stream.seat_identity(SlotId::of::<0>()),
+        Some(&updated_alice)
+    );
+    assert_eq!(seated_stream.seat_identity(SlotId::of::<1>()), None);
+    seated_stream
+        .ingest(ServerMsg::SeatIdentity(bot_id.clone()), &mut ())
+        .unwrap();
+    assert_eq!(
+        seated_stream.seat_identity(SlotId::of::<1>()),
+        Some(&bot_id)
+    );
+}
+
+#[test]
+fn fuzz_session_ingest_seeds_decode_and_ingest_cleanly() {
+    use dotaoss_proto::{PlayerId, ServerMsg, TickMode, decode_payload};
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/seeds/session_ingest");
+    for name in ["seed-seat", "seed-spectator"] {
+        let data = std::fs::read(root.join(name)).expect("session_ingest seed file exists");
+        let (&mode, mut rest) = data.split_first().expect("non-empty seed");
+        let mut seat = if mode & 1 == 0 {
+            Seat::watching(SessionOptions::default())
+        } else {
+            Seat::new(
+                crate::Seated {
+                    player: PlayerId(1),
+                    slot: SlotId::new((mode >> 4) & 0x0f).unwrap_or(SlotId::UNOWNED),
+                    tick_rate: 30,
+                    mode: if mode & 2 != 0 {
+                        TickMode::Realtime
+                    } else {
+                        TickMode::Lockstep
+                    },
+                    hero: None,
+                    rejoin: None,
+                },
+                SessionOptions::default(),
+            )
+        };
+        let mut frames = 0usize;
+        while let Some((prefix, after)) = rest.split_first_chunk::<2>() {
+            let len = usize::from(u16::from_le_bytes(*prefix));
+            assert!(len <= after.len(), "{name}: truncated frame {frames}");
+            let (frame, tail) = after.split_at(len);
+            rest = tail;
+            let msg: ServerMsg = decode_payload(frame)
+                .unwrap_or_else(|e| panic!("{name} frame {frames} failed to decode: {e}"));
+            seat.ingest(msg, &mut ())
+                .unwrap_or_else(|e| panic!("{name} frame {frames} failed to ingest: {e}"));
+            frames += 1;
+        }
+        assert!(frames >= 2, "{name}: expected non-trivial seed frames");
+        assert!(
+            seat.session().is_some(),
+            "{name}: seed must establish a live session"
+        );
+    }
+}
+
+#[test]
+fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect() {
+    use crate::{ClientSession, IssuedOrder, MatchStatic};
+    use dotaoss_core::admission::{UnknownReason, Verdict};
+    use dotaoss_proto::{
+        GlyphView, Order, OrderDelayView, OrderSettlement, PlayerId, RejectReason, Target, Team,
+        Tick,
+    };
+
+    let statics = MatchStatic::new(&test_match_info()).expect("statics");
+    let mut session =
+        ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default())
+            .expect("seat");
+    assert!(session.bind_connection(PlayerId(7)));
+
+    let fountain = session.map().fountains[0];
+    let make_view = |tick: u32, ready_after: u32, settled: Option<OrderSettlement>| {
+        let mut hero = unit_row(1, UnitKind::Hero, 600);
+        hero.pos = fountain;
+        let mut view = view_at(tick, vec![hero]);
+        view.players[0].set_gold(Some(1_000));
+        view.glyphs.push(GlyphView {
+            team: Team::Radiant,
+            active_for: Ticks::ZERO,
+            ready_after: Some(Ticks::new(ready_after)),
+            charges: Some(1),
+        });
+        if settled.is_some() {
+            view.order_delays.push(OrderDelayView {
+                slot: SlotId::of::<0>(),
+                ticks: Ticks::ZERO,
+                settled,
+            });
+        }
+        view
+    };
+
+    session
+        .ingest_tick(side_record(make_view(1, 0, None)), &mut ())
+        .expect("tick 1");
+    assert!(session.pending_orders().is_empty());
+
+    // Ready Glyph is Legal before issuance.
+    let facts = session.admission_facts().expect("facts");
+    assert_eq!(
+        dotaoss_core::admission::admit_seat(&facts, dotaoss_proto::SeatOrder::Glyph),
+        Verdict::Legal
+    );
+
+    // Issue Glyph: pending_orders records seq 1; conflicting Glyph becomes Unknown(QueueState)
+    // in ReadySeat::check, yet ReadySeat::issue does not refuse Unknown so the host can arbitrate.
+    let mut sent = Vec::new();
+    let seq1 = session
+        .seated()
+        .expect("seated")
+        .issue(
+            IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph),
+            Tick::new(1),
+            |o| {
+                sent.push(o.clone());
+                Ok::<_, ()>(())
+            },
+        )
+        .expect("issue glyph");
+    assert_eq!(seq1, 1);
+    assert_eq!(session.pending_orders().len(), 1);
+    assert_eq!(
+        session
+            .seated()
+            .expect("seated")
+            .check(&IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph)),
+        Ok(Verdict::Unknown(UnknownReason::QueueState))
+    );
+
+    // Issue a conflicting same-body Buy while Glyph is pending, then prove a snapshot-Illegal
+    // same-body Use (empty slot) is NEVER downgraded to QueueState even by a conflicting pending
+    // order on the same body.
+    let seq_buy = session
+        .seated()
+        .expect("seated")
+        .issue(
+            IssuedOrder::hero(Order::Buy {
+                item: dotaoss_proto::ItemId::CIRCLET,
+            }),
+            Tick::new(1),
+            |o| {
+                sent.push(o.clone());
+                Ok::<_, ()>(())
+            },
+        )
+        .expect("issue buy");
+    let empty_use = IssuedOrder::hero(Order::Use {
+        slot: dotaoss_proto::ItemSlot::of::<0>(),
+        target: Target::None,
+    });
+    assert_eq!(
+        session.seated().expect("seated").check(&empty_use),
+        Ok(Verdict::Illegal(RejectReason::EmptySlot))
+    );
+    session.ingest_rejection(seq_buy, RejectReason::InventoryFull);
+
+    // Server rejection removes seq 1 immediately and restores Legal.
+    session.ingest_rejection(seq1, RejectReason::OnCooldown);
+    assert!(session.pending_orders().is_empty());
+    assert_eq!(
+        session
+            .seated()
+            .expect("seated")
+            .check(&IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph)),
+        Ok(Verdict::Legal)
+    );
+
+    // Proven refusal on the EXACT same conflicting order (Glyph on cooldown while Glyph is
+    // pending) must still return Illegal(OnCooldown), never QueueState.
+    let seq2 = session
+        .seated()
+        .expect("seated")
+        .issue(
+            IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph),
+            Tick::new(1),
+            |o| {
+                sent.push(o.clone());
+                Ok::<_, ()>(())
+            },
+        )
+        .expect("issue glyph 2");
+    assert_eq!(session.pending_orders().len(), 1);
+    session
+        .ingest_tick(side_record(make_view(2, 120, None)), &mut ())
+        .expect("tick 2 cooldown");
+    assert_eq!(
+        session
+            .seated()
+            .expect("seated")
+            .check(&IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph)),
+        Ok(Verdict::Illegal(RejectReason::OnCooldown)),
+        "conflicting pending Glyph must never mask snapshot OnCooldown refusal"
+    );
+
+    // Settle seq 2 via OrderSettlement on tick 3 -> pending clears.
+    session
+        .ingest_tick(
+            side_record(make_view(
+                3,
+                0,
+                Some(OrderSettlement {
+                    connection: Some(PlayerId(7)),
+                    sequence: seq2,
+                    seen: Some(Tick::new(1)),
+                    tick: Tick::new(3),
+                }),
+            )),
+            &mut (),
+        )
+        .expect("tick 3");
+    assert!(
+        session.pending_orders().is_empty(),
+        "settled order must be cleared from pending_orders"
+    );
+
+    // Reconnect (new PlayerId) clears unconfirmed pending orders.
+    let _seq3 = session
+        .seated()
+        .expect("seated")
+        .issue(
+            IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph),
+            Tick::new(3),
+            |o| {
+                sent.push(o.clone());
+                Ok::<_, ()>(())
+            },
+        )
+        .expect("issue glyph 3");
+    assert_eq!(session.pending_orders().len(), 1);
+    assert!(session.bind_connection(PlayerId(8)));
+    assert!(
+        session.pending_orders().is_empty(),
+        "reconnect must clear stale pending_orders"
+    );
+
+    // ServerMsg::Resumed resends only uncommitted orders (excluding <= committed and fates).
+    let hero = unit_row(1, UnitKind::Hero, 600);
+    let mut view4 = make_view(4, 0, None);
+    view4.units[0] = hero;
+    let res = session
+        .ingest(
+            ServerMsg::Resumed {
+                committed: 2,
+                fates: Vec::new(),
+                baseline: Box::new(side_record(view4)),
+            },
+            &mut (),
+        )
+        .expect("resumed");
+    let crate::Ingested::Resumed { resend } = res else {
+        panic!("expected Resumed, got {res:?}");
+    };
+    assert_eq!(resend.len(), 1);
+    assert_eq!(
+        resend[0].order,
+        dotaoss_proto::RecordedOrder::Seat(dotaoss_proto::SeatOrder::Glyph)
+    );
+}

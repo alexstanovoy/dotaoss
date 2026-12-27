@@ -3,8 +3,8 @@
 
 use dotaoss_core::DOTA_ID;
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, Order,
-    StatusFlags, TalentSlot, Team, UnitActionPhase, UnitKind, Vec2,
+    AbilityId, ActionPhase, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId,
+    Order, StatusFlags, TalentSlot, Team, UnitKind, Vec2,
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
@@ -216,7 +216,7 @@ fn visible_illusion_masks_fogged_hero_actions_levels_talents_and_keeps_own_phase
         seen_talents_before,
         "fogged hero talent must not leak"
     );
-    assert!(ill_seen.cast().is_none(), "fogged hero cast must not leak");
+    assert!(!ill_seen.is_casting(), "fogged hero cast must not leak");
 
     // Visible illusion projects its own AttackWindup phase.
     s.unit(ill).attack(dire);
@@ -224,8 +224,8 @@ fn visible_illusion_masks_fogged_hero_actions_levels_talents_and_keeps_own_phase
         s.view_of(dire)
             .units_of_hero(HeroId::SHADOW_FIEND)
             .any(|u| {
-                u.action_phase()
-                    .is_some_and(|p| p.phase == UnitActionPhase::AttackWindup)
+                u.action
+                    .is_some_and(|p| p.phase == ActionPhase::AttackWindup)
             })
     });
 
@@ -333,8 +333,8 @@ fn creep_aggro_draw_is_projected_and_expires_on_wire() {
     s.wait_until(4.s(), "Pudge begins melee attack windup", |s| {
         s.view_of(dire)
             .unit(rad_id_for_dire)
-            .and_then(|u| u.action_phase())
-            .is_some_and(|p| p.phase == UnitActionPhase::AttackWindup)
+            .and_then(|u| u.action)
+            .is_some_and(|p| p.phase == ActionPhase::AttackWindup)
     });
     let windup_time = s.game_time();
     s.wait_for_damage_on(dire, dire, 2.s());

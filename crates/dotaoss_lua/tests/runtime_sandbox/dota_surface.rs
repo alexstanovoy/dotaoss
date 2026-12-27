@@ -468,7 +468,7 @@ fn combine_lock_of_nil_item_is_ignored() {
 #[test]
 fn workshop_combine_lock_works_on_any_item_and_still_merges_same_item_charges() {
     use crate::support;
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{Cheat, HeroId, ItemId, Order, SlotId, Team};
 
     let (mut local, mut sessions) = support::local_with_modifiers(
@@ -562,7 +562,7 @@ fn workshop_combine_lock_works_on_any_item_and_still_merges_same_item_charges() 
 #[test]
 fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
     use crate::support;
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{Cheat, HeroId, ItemId, Order, SlotId, Team};
 
     let (mut local, mut sessions) = support::local_with_modifiers(

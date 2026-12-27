@@ -13,7 +13,7 @@ fn concoction_throw_takes_the_brews_slot_on_the_bar() {
     .build();
     let bar = |s: &TestServer| -> Vec<Ab> {
         let hero = s.view(alch);
-        let shown = hero.abilities.iter().filter(|a| a.visible());
+        let shown = hero.visible_abilities();
         shown.map(|a| a.id).collect()
     };
     let [spray, weaponry, rage] = [Ab::ACID_SPRAY, Ab::CORROSIVE_WEAPONRY, Ab::CHEMICAL_RAGE];
@@ -39,7 +39,7 @@ fn goblins_greed_is_a_count_without_a_clock() {
     s.advance(100.ms());
     let greed = s.view(alch).effect(Ef::GOBLINS_GREED).expect("one kill");
     assert_ne!(greed.stacks, before, "a kill is counted");
-    assert_eq!(greed.ticks_total, None);
+    assert_eq!(greed.time.map(|t| t.total), None);
 }
 
 #[test]

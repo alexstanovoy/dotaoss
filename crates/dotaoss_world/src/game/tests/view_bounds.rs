@@ -141,12 +141,12 @@ fn assert_ground_target(
     } else {
         assert_eq!(aggro.swing.as_ref().map(|swing| swing.target), Some(target));
     }
-    let statics = dotaoss_client::MatchStatic::new(&config().info()).expect("match metadata");
-    let mut client = dotaoss_client::ClientSession::spectator(
+    let statics = dotaoss_client_sdk::MatchStatic::new(&config().info()).expect("match metadata");
+    let mut client = dotaoss_client_sdk::ClientSession::spectator(
         statics,
-        dotaoss_client::SessionOptions {
-            ack: dotaoss_client::AckPolicy::Never,
-            ..dotaoss_client::SessionOptions::default()
+        dotaoss_client_sdk::SessionOptions {
+            ack: dotaoss_client_sdk::AckPolicy::Never,
+            ..dotaoss_client_sdk::SessionOptions::default()
         },
     );
     let tick = view.tick;

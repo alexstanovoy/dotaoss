@@ -1,6 +1,6 @@
 //! Async `tokio` TCP client transport (`dotaoss_wire/tokio`).
 //!
-//! Keeps `dotaoss_wire/native` and `dotaoss_client/transport` strictly `tokio`-free while
+//! Keeps `dotaoss_wire/native` and `dotaoss_client_sdk/transport` strictly `tokio`-free while
 //! providing async callers with a preamble-verified, compressed-stream-unpacking,
 //! ping-answering `tokio::net::TcpStream` connection built on [`crate::client::Stream`].
 
@@ -230,6 +230,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncLink<S> {
         let timeout = self.timeout;
         tokio::time::timeout(timeout, async {
             self.send(&hello).await.map_err(HandshakeError::from)?;
+            self.send(&ClientMsg::Compress(dotaoss_proto::Codec::Deflate))
+                .await
+                .map_err(HandshakeError::from)?;
             for _ in 0..crate::handshake::MAX_MESSAGES_BEFORE_WELCOME {
                 match self.recv().await {
                     Ok(Some(ServerMsg::Welcome {

@@ -8,7 +8,7 @@ use std::thread::{self, JoinHandle};
 
 use common::*;
 use dotaoss_bot_sdk::{Outcome as Played, play_seat as drive_seat};
-use dotaoss_client::{ClientSession, IssuedOrder, Transport};
+use dotaoss_client_sdk::{ClientSession, IssuedOrder, Transport};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{AttackTarget, ClientMsg, HeroId, Order, ServerMsg};
 use dotaoss_radovid::proto::*;
@@ -431,7 +431,7 @@ fn play_seat(handoff: Handoff, hero: HeroId, tls: Tls) -> JoinHandle<Played> {
             .any(|seat| seat.slot == handoff.slot && seat.kind == AccountKind::Human);
         let (mut link, seated) = if human {
             let mut link = dotaoss_radovid::connect(&handoff, &tls).expect("human connection");
-            let lobby = dotaoss_client::greet(
+            let lobby = dotaoss_client_sdk::greet(
                 &mut link,
                 dotaoss_proto::Role::Player,
                 &dotaoss_radovid::seat_name(&handoff).expect("name"),
@@ -939,17 +939,16 @@ fn a_finished_matchs_replay_is_served_only_by_a_service_that_keeps_replays() {
         if keeping {
             assert_eq!(fetched, Ok(()));
             assert_eq!(
-                bytes[..dotaoss_proto::PREAMBLE_LEN],
-                dotaoss_proto::encode_preamble(
-                    dotaoss_proto::REPLAY_PREAMBLE_MAGIC,
-                    dotaoss_core::BUILD_ID,
-                ),
-                "40-byte replay build preamble"
+                bytes[..dotaoss_proto::REPLAY_HEADER_LEN],
+                dotaoss_proto::encode_replay_header(dotaoss_proto::ReplayHeader::current(
+                    dotaoss_core::BUILD_ID
+                )),
+                "56-byte replay header"
             );
             assert_eq!(
-                bytes[dotaoss_proto::PREAMBLE_LEN..dotaoss_proto::PREAMBLE_LEN + 4],
+                bytes[dotaoss_proto::REPLAY_HEADER_LEN..dotaoss_proto::REPLAY_HEADER_LEN + 4],
                 [0x28, 0xb5, 0x2f, 0xfd],
-                "a Zstandard stream after the build preamble"
+                "a Zstandard stream after the replay header"
             );
             // The whole stream unpacks: the server finished the file before the service kept it.
             let mut frames = Vec::new();
@@ -1188,7 +1187,7 @@ fn seat_identities_after_claims(
     let (mut bot_link, _) = take_seat(&bot_handoff, HeroId::SHADOW_FIEND, &env.tls).unwrap();
     // A human client states no version of its own: a hostile one sends a claim anyway.
     let mut human_link = dotaoss_radovid::connect(&human_handoff, &env.tls).unwrap();
-    dotaoss_client::greet_with_agent(
+    dotaoss_client_sdk::greet_with_agent(
         &mut human_link,
         dotaoss_proto::Role::Player,
         &dotaoss_radovid::seat_name(&human_handoff).unwrap(),

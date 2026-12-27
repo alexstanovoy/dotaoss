@@ -13,7 +13,7 @@ use std::thread;
 use std::time::Duration;
 
 use dotaoss_bot_sdk::{Outcome, play_seat};
-use dotaoss_client::{ClientSession, IssuedOrder, Link, Transport};
+use dotaoss_client_sdk::{ClientSession, IssuedOrder, Link, Transport};
 use dotaoss_core::{creep_spawn_pos, map_of, rules};
 use dotaoss_proto::{
     Cheat, ClientMsg, CreepTier, EntityId, EventKind, HeroId, MapId, Order, ReplayRecord, SeatKey,

@@ -22,7 +22,6 @@ const MAX_LEAVES: usize = 64;
 /// The state records whose latest one tells a viewer everything of their kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Latest {
-    SeatName(u8),
     SeatIdentity(u8),
     TimeLimit,
     Camera(u8),
@@ -32,9 +31,14 @@ enum Latest {
 /// The join set, as encoded record frames.
 #[derive(Default)]
 pub(super) struct Join {
-    /// Every record before the first snapshot but the header: the match's opening.
+    /// Every non-draft opening record before the first snapshot (`MatchStart`, identities, etc.).
     prologue: Vec<Vec<u8>>,
     prologue_bytes: usize,
+    /// Latest pre-match draft state (`LobbyClock`, `LobbyState`, `DraftFacts`) so keyframes
+    /// repeat only the latest draft state instead of duplicating historical draft updates.
+    draft_clock: Option<Vec<u8>>,
+    draft_lobby: Option<Vec<u8>>,
+    draft_facts: Option<Vec<u8>>,
     /// Whether the first snapshot was recorded: the prologue is complete.
     started: bool,
     /// Whether the opening outgrew [`MAX_PROLOGUE_BYTES`]: the stream gets no keyframes.
@@ -53,6 +57,21 @@ impl Join {
     /// Takes in a record written to the stream, `frame` being its encoded bytes.
     pub(super) fn observe(&mut self, record: &ReplayRecord, frame: &[u8]) {
         if !self.started {
+            match record {
+                ReplayRecord::LobbyClock { .. } => {
+                    self.draft_clock = Some(frame.to_vec());
+                    return;
+                }
+                ReplayRecord::Msg(ServerMsg::LobbyState { .. }) => {
+                    self.draft_lobby = Some(frame.to_vec());
+                    return;
+                }
+                ReplayRecord::DraftFacts(_) => {
+                    self.draft_facts = Some(frame.to_vec());
+                    return;
+                }
+                _ => {}
+            }
             self.prologue_bytes += frame.len();
             self.overflow |= self.prologue_bytes > MAX_PROLOGUE_BYTES;
             if !self.overflow {
@@ -61,7 +80,6 @@ impl Join {
             return;
         }
         let key = match record {
-            ReplayRecord::SeatName { slot, .. } => Latest::SeatName(slot.index()),
             ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)) => {
                 Latest::SeatIdentity(identity.slot.index())
             }
@@ -113,9 +131,19 @@ impl Join {
             return None;
         }
         let snapshot = self.snapshot.as_ref()?;
-        // The opening, then the snapshot (its side facts on the record before it), then the
-        // state told since: a viewer holds a world before it is told what changed in it.
-        let mut records: Vec<Vec<u8>> = self.prologue.clone();
+        // Latest pre-match draft state first (at most one of each), then the non-draft opening,
+        // then the snapshot (its side facts on the record before it), then the state told since.
+        let mut records: Vec<Vec<u8>> = Vec::with_capacity(self.prologue.len() + 4);
+        if let Some(clock) = &self.draft_clock {
+            records.push(clock.clone());
+        }
+        if let Some(lobby) = &self.draft_lobby {
+            records.push(lobby.clone());
+        }
+        if let Some(facts) = &self.draft_facts {
+            records.push(facts.clone());
+        }
+        records.extend(self.prologue.iter().cloned());
         if let Some((_, facts)) = self.side_facts.as_ref().filter(|(at, _)| *at == tick) {
             records.push(facts.clone());
         }

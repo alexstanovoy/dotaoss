@@ -17,13 +17,12 @@ pub const BACKPACK_SLOTS: usize = 3;
 pub const STASH_SLOTS: usize = 6;
 pub const TOWN_PORTAL_SLOT: usize = 15;
 pub const NEUTRAL_SLOT: usize = 16;
+pub const MAX_NEUTRAL_TIERS: usize = 4;
 pub const MAX_NEUTRAL_ARTIFACTS: usize = 8;
 pub const MAX_NEUTRAL_ENCHANTMENTS: usize = 8;
 pub const MAX_SEATS: usize = 10;
-/// At most one bounty, assist share and flagbearer bonus per seat.
-pub const MAX_DEATH_GOLD_AWARDS: usize = 3 * MAX_SEATS;
 pub const MAX_ABILITY_SLOTS: usize = 8;
-/// Most hidden abilities carried in [`crate::UnitView::hidden_abilities`].
+/// Most hidden abilities carried in [`crate::OwnUnitView::hidden_abilities`].
 pub const MAX_HIDDEN_ABILITIES: usize = 32;
 /// Physical modifier storage is independent of the projected movement-controller rows.
 pub const MAX_MODIFIERS_PER_UNIT: usize = 128;
@@ -33,6 +32,11 @@ pub const MAX_BARRIERS_PER_UNIT: usize = MAX_MODIFIERS_PER_UNIT;
 pub const MAX_VIEW_UNITS: usize = 4_096;
 pub const MAX_PROJECTILES: usize = 4_096;
 pub const MAX_GROUND_ZONES_VIEW: usize = 64;
+pub const MAX_PORTALS: usize = 16;
+pub const MAX_SIGHTS: usize = 256;
+pub const MAX_LATER_FACTS: usize = 256;
+pub const MAX_RESUMED_FATES: usize = 256;
+pub const MAX_DRAFT_HEROES: usize = 32;
 pub const MAX_TETHERS: usize = 128;
 pub const MAX_TETHER_SPANS: usize = 128;
 pub const MAX_SNAPSHOT_LOOT: usize = 4_096;

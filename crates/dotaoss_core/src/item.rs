@@ -1921,14 +1921,34 @@ pub fn unholy_borrowed_hp(item: ItemId, ramp_ticks: u8) -> Fixed {
     )))
 }
 
-/// The shop of a match on `catalogue` as the wire states it, in item id order: what
-/// [`Catalogue::sold_items`](crate::Catalogue::sold_items) lists. The wire states it for a
-/// client that reads the match; one that has this table reads [`sold`](crate::sold) instead.
-pub fn shop_entries(catalogue: crate::Catalogue) -> Vec<dotaoss_proto::ShopEntry> {
+/// One item sold by the match shop, derived locally from the static item catalogue.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShopEntry {
+    pub id: ItemId,
+    /// What it costs whole, in gold.
+    pub cost: i32,
+    /// What it is built from. Empty for one bought whole.
+    pub components: Vec<ItemId>,
+    /// Other sets of parts it is built from as well. Empty for one with a single recipe.
+    pub alternatives: Vec<Vec<ItemId>>,
+    /// Sold only at a secret shop unless the match uses universal shops.
+    pub secret_shop: bool,
+}
+
+/// Maximum stock on a limited-stock shop shelf, or `None` for unlimited items.
+#[inline]
+#[must_use]
+pub fn stock_max(id: ItemId) -> Option<u8> {
+    item_def(id)?.stock.map(|stock| stock.max)
+}
+
+/// The shop of a match on `catalogue`, in item id order: what
+/// [`Catalogue::sold_items`](crate::Catalogue::sold_items) lists.
+pub fn shop_entries(catalogue: crate::Catalogue) -> Vec<ShopEntry> {
     catalogue
         .sold_items()
         .filter_map(|id| crate::sold(id).map(|def| (id, def)))
-        .map(|(id, def)| dotaoss_proto::ShopEntry {
+        .map(|(id, def)| ShopEntry {
             id,
             cost: def.cost,
             secret_shop: def.secret_shop,

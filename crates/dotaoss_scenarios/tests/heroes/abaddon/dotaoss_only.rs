@@ -51,6 +51,6 @@ fn curse_of_avernus_debuff_and_buff_last_three_seconds() {
         .stop();
     let debuff = s.view(sven).effect(Ef::CURSE_OF_AVERNUS_DEBUFF).unwrap();
     let buff = s.view(abaddon).effect(Ef::CURSE_OF_AVERNUS_BUFF).unwrap();
-    assert_eq!(debuff.ticks_total, Some(Ticks::new(90)));
-    assert_eq!(buff.ticks_total, Some(Ticks::new(90)));
+    assert_eq!(debuff.time.map(|t| t.total), Some(Ticks::new(90)));
+    assert_eq!(buff.time.map(|t| t.total), Some(Ticks::new(90)));
 }

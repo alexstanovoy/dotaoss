@@ -109,7 +109,7 @@ fn map_editions_resolve_known_replay_builds() {
     );
     assert_eq!(
         MapEdition::from_replay_build(10_996),
-        Some(MapEdition::Current)
+        Some(MapEdition::From7023)
     );
     assert_eq!(MapEdition::from_replay_build(0), None);
     assert_eq!(dotaoss_data::map::TRM_TO_MAP_TREE.len(), 2405);

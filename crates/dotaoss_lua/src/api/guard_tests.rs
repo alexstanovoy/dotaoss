@@ -120,21 +120,15 @@ pub(super) fn treads_item(mode: Option<dotaoss_proto::Attribute>) -> dotaoss_pro
     dotaoss_proto::ItemView {
         id: dotaoss_proto::ItemId::POWER_TREADS,
         charges: None,
-        cooldown_left: dotaoss_proto::Ticks::ZERO,
-        mute_left: dotaoss_proto::Ticks::ZERO,
         mode,
-        mana_cost: 0,
-        range: 0,
+        on: None,
         aim: None,
         owner: SlotId::of::<1>(),
-        selling: None,
         dispenser: None,
-        locked: None,
-        disassembly: None,
         rune: None,
         expires_in: None,
         level: 0,
-        sell_price: None,
+        own: Some(dotaoss_proto::OwnItemView::default()),
     }
 }
 
@@ -465,7 +459,7 @@ fn every_cell_asked_about_agrees_with_the_grid_of_the_whole_map() {
     });
     let cells: Vec<usize> = (0..GRID_CELLS * GRID_CELLS).collect();
     for _ in 0..2 {
-        let mut grid = vec![0; dotaoss_client::SightGround::LIT_WORDS];
+        let mut grid = vec![0; dotaoss_client_sdk::SightGround::LIT_WORDS];
         {
             let state = rig.state.borrow();
             let snapshot = state.snapshot.as_ref().expect("snapshot");
@@ -481,7 +475,7 @@ fn every_cell_asked_about_agrees_with_the_grid_of_the_whole_map() {
                 let snapshot = state.snapshot.as_ref().expect("snapshot");
                 for &cell in asked {
                     let at = CellGrid::cell_center((cell % GRID_CELLS, cell / GRID_CELLS));
-                    let lit = dotaoss_client::SightGround::bit_at(&grid, at);
+                    let lit = dotaoss_client_sdk::SightGround::bit_at(&grid, at);
                     let answer = state.sees_cell(snapshot, at);
                     assert_eq!(answer, Some(lit), "cell {cell}, {cells_a_tick} a tick");
                 }
@@ -787,7 +781,7 @@ fn random_vector_is_bounded_and_follows_the_seeded_stream() {
     assert_eq!(first, second);
 }
 
-fn courier_command(rig: &mut Rig, action: u8) -> Option<dotaoss_client::IssuedOrder> {
+fn courier_command(rig: &mut Rig, action: u8) -> Option<dotaoss_client_sdk::IssuedOrder> {
     let accepted = rig
         .run(&format!(
             "return bot:ActionImmediate_Courier(courier, {action}, nil, nil)"
@@ -813,7 +807,7 @@ fn courier_commands_use_the_observed_slots_and_decline_unsupported_actions() {
     let view = state.snapshot.as_ref().unwrap();
     assert_eq!(
         movement,
-        dotaoss_client::IssuedOrder::courier(
+        dotaoss_client_sdk::IssuedOrder::courier(
             courier,
             Order::Move {
                 target: dotaoss_proto::NavTarget::Pos(dotaoss_core::fountain_pos(
@@ -834,7 +828,7 @@ fn courier_commands_use_the_observed_slots_and_decline_unsupported_actions() {
             .unwrap() as u8;
         assert_eq!(
             courier_command(&mut rig, action),
-            Some(dotaoss_client::IssuedOrder::courier(
+            Some(dotaoss_client_sdk::IssuedOrder::courier(
                 courier,
                 Order::Cast {
                     slot: AbilitySlot::new(slot).expect("slot"),
@@ -881,7 +875,7 @@ fn courier_burst_requires_a_learned_ready_ability() {
             .unwrap();
         burst.level = Some(level);
         burst.set_cooldown_left(dotaoss_proto::Ticks::new(cooldown));
-        let order = dotaoss_client::IssuedOrder::courier(
+        let order = dotaoss_client_sdk::IssuedOrder::courier(
             unit.id,
             Order::Cast {
                 slot: AbilitySlot::new(slot as u8).expect("slot"),

@@ -19,12 +19,7 @@ fn elder_titan_bar_hides_spirit_subabilities_and_orders_momentum_before_earth_sp
         .with_spectator()
         .build();
     let hero = s.view(et);
-    let shown: Vec<_> = hero
-        .abilities
-        .iter()
-        .filter(|a| a.visible())
-        .map(|a| a.id)
-        .collect();
+    let shown: Vec<_> = hero.visible_abilities().map(|a| a.id).collect();
     assert_eq!(
         shown,
         [

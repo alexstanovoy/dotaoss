@@ -27,7 +27,7 @@ fn spellslinger_tells_of_the_mana_on_its_way() {
     let told = s
         .view(lina)
         .effect_from(Inflictor::Item(item("item_spellslinger")));
-    let told = told.map(|e| (e.stacks, e.ticks_total.map(|t| t.count())));
+    let told = told.map(|e| (e.stacks, e.time.map(|t| t.total.count())));
     s.advance(2.s());
     // Control: the first of the four parts has come.
     assert!(s.view(lina).mana > after_cast + 4);

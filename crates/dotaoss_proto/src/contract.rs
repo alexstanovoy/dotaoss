@@ -73,11 +73,11 @@
 //! to a side that sees the dealer as it happens, and is `None` to the
 //! others.
 //!
-//! A death's gold is told twice, and by the same rules: what the purse took ([`Died`]'s `bounty`, and `amount` of
-//! each [`GoldAward`]) and what it was worth before the purse's cap ([`Died`]'s `bounty_gross`, and `gross` of each
-//! [`GoldAward`]), as Dota's client shows the earned gold, with the floater, the coins and the sound, to a hero
-//! whose purse is full and takes none of it. The two are told to the same sides and are equal when the purse
-//! had room.
+//! Gold payouts are told via [`EventKind::Paid`](crate::EventKind::Paid) with
+//! [`Payment::Gold`](crate::Payment::Gold), carrying both what the purse took (`amount`) and what
+//! it was worth before the purse's cap (`gross`), as Dota's client shows the earned gold, with the
+//! floater, the coins and the sound, to a hero whose purse is full and takes none of it. Payments
+//! are told to the recipient's own side and full views alone, never to the opposing side.
 //!
 //! A missile is told as Dota draws it, to every side whose view holds it: an
 //! attack's missile with its look ([`ProjectileView::model`]: the
@@ -128,16 +128,15 @@
 //! called it and with which ability or item. The cause also stays on the
 //! unit's view of every side that sees it
 //! ([`UnitView::summoned_by`](crate::UnitView::summoned_by)). A hero that
-//! stands up again is [`UnitRespawned`], and a body that falls leaves
-//! [`UnitDeathPose`] (where and facing which way) beside [`Died`], to the
-//! sides that saw it fall; the kill announcement itself stays public, as
-//! above.
+//! stands up again is [`UnitRespawned`], and a body that falls leaves its
+//! [`DeathPose`] (where and facing which way) on [`Died`], to the sides
+//! that saw it fall; the kill announcement itself stays public, as above.
 //!
 //! [`Damaged`]: crate::EventKind::Damaged
 //! [`Missed`]: crate::EventKind::Missed
 //! [`Healed`]: crate::EventKind::Healed
 //! [`Died`]: crate::EventKind::Died
-//! [`GoldAward`]: crate::GoldAward
+//! [`DeathPose`]: crate::DeathPose
 //! [`AbilityCast`]: crate::EventKind::AbilityCast
 //! [`GateWarped`]: crate::EventKind::GateWarped
 //! [`LevelUp`]: crate::EventKind::LevelUp
@@ -149,7 +148,6 @@
 //! [`ProjectileView`]: crate::ProjectileView
 //! [`UnitSpawned`]: crate::EventKind::UnitSpawned
 //! [`UnitRespawned`]: crate::EventKind::UnitRespawned
-//! [`UnitDeathPose`]: crate::EventKind::UnitDeathPose
 //!
 //! # Effects on a unit
 //!
@@ -169,8 +167,8 @@
 //! A unit's public activity modifiers and effective animation playback rate
 //! ([`UnitView::activity`]) are told to every viewer that sees it, distinguishing visual flight
 //! from ground unobstructed movement and expressing movement/attack/cast rates in basis points.
-//! On each ability slot, known bar visibility ([`AbilityView::visible`]) is public, while private
-//! legality ([`AbilityView::enabled`]) is told to its own side and full views alone. Derived UI
+//! On each ability slot, private legality ([`AbilityView::enabled`]) is told to its own side
+//! and full views alone, while bar visibility (`dotaoss_core::ability_visible`) and derived UI
 //! actions (ability/item alternate actions and courier slot roles) are computed client-side via
 //! pure `dotaoss_core` helpers rather than carried on the wire.
 //! Workshop bot seats can also receive [`ServerMsg::WorkshopCastability`] immediately before
@@ -183,7 +181,6 @@
 //! [`EffectView::effective_controls`]: crate::EffectView::effective_controls
 //! [`UnitView::barriers`]: crate::UnitView::barriers
 //! [`UnitView::activity`]: crate::UnitView::activity
-//! [`AbilityView::visible`]: crate::AbilityView::visible
 //! [`AbilityView::enabled`]: crate::AbilityView::enabled
 //!
 //! # What a side is told of the other side's seats
@@ -233,9 +230,9 @@
 //! toggles and bottled rune kinds remain visible. Bottle timers, neutral artifact runtime,
 //! view radii, control permissions and the flying vision and true-sight immunity flags are
 //! private. A side sees only its own talent trees, reliable gold, fallen kits, the
-//! [`ItemView::sell_price`](crate::ItemView::sell_price) of the items its heroes carry, the
-//! [`PlayerView::death_time`](crate::PlayerView::death_time) of its seats (death gold loss is
-//! derived client-side from net worth and unreliable gold via `dotaoss_core::player_death_cost`),
+//! [`ItemView::sell_price`](crate::ItemView::sell_price) of the items its heroes carry (death
+//! time and death gold loss are derived client-side via `dotaoss_core::death_time` and
+//! `dotaoss_core::player_death_cost`),
 //! and each seat's active [`PlayerView::neutral_offer`](crate::PlayerView::neutral_offer)
 //! (withheld from opponents and live open spectators, preserved in `.drp` replay recordings).
 //! An enemy hero's [`AggroView::draw_wait`] is also private, and so is its [`AggroView::target`] until it has
@@ -474,7 +471,7 @@
 //!   map-rule buffs (fountain aura, tower guard, backdoor protection, Glyph fortification, and
 //!   outpost capture guard) and [`Inflictor::Item`] for item actives and procs.
 //!   [`ForcedView::inflictor`](crate::ForcedView::inflictor) carries the driving ability or item.
-//! - [`EventKind::ItemProc`](crate::EventKind::ItemProc) reports passive and reactive item
+//! - [`EventKind::Proc`](crate::EventKind::Proc) reports passive and reactive ability or item
 //!   triggers to sides seeing the carrier or target, withholding any unseen unit handle.
 //! - A [`LevelUp`](crate::EventKind::LevelUp) of a hero with illusions is told
 //!   to the other side once for the hero and once for every illusion of it,
@@ -615,13 +612,11 @@
 //!
 //! # Before the match
 //!
-//! Every connection admitted before the match starts, in whatever role (a seat, a spectator, a
-//! referee), is sent [`ServerMsg::Scenery`] right after `Welcome`: the map and its trees, the
-//! list `MatchStart` states again, so that a client builds the scenery before the heroes are
-//! picked. It names the map before the start, which the lobby does not; the map is public to
-//! whoever may join. A `MatchStart` that states another map or other trees is the server's
-//! breach of the contract, and a client refuses it; a `Scenery` after the start is a stream
-//! error.
+//! Static map geometry (trees, terrain, fountains, shops) is bundled per
+//! [`MapEdition`](crate::MapEdition) and identified by
+//! [`MatchInfo::map_edition`](crate::MatchInfo::map_edition) when
+//! [`ServerMsg::MatchStart`](crate::ServerMsg::MatchStart) begins the match, avoiding large
+//! pre-match scenery payloads on the wire.
 //!
 //! Once every seat is held the draft clock runs on 30 Hz host ticks, and seats submit draft
 //! actions via [`ClientMsg::Draft`] ([`DraftAction`](crate::DraftAction)).
@@ -869,7 +864,6 @@
 //! [`ServerMsg::MatchOver`]: crate::ServerMsg::MatchOver
 //! [`ServerMsg::MatchAborted`]: crate::ServerMsg::MatchAborted
 //! [`ServerMsg::TimeLimitNear`]: crate::ServerMsg::TimeLimitNear
-//! [`ServerMsg::Scenery`]: crate::ServerMsg::Scenery
 
 //! [`PlayerView::backpack`](crate::PlayerView::backpack) tells only its own
 //! side which current item stacks have visited this hero's backpack and

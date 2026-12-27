@@ -15,7 +15,7 @@ fn nightmare_end_takes_nightmares_slot_while_it_holds() {
     .build();
     let bar = |s: &TestServer| -> Vec<Ab> {
         let hero = s.view(bane);
-        let shown = hero.abilities.iter().filter(|a| a.visible());
+        let shown = hero.visible_abilities();
         shown.map(|a| a.id).collect()
     };
     let [enfeeble, sap, grip] = [Ab::ENFEEBLE, Ab::BRAIN_SAP, Ab::FIENDS_GRIP];

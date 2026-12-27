@@ -534,8 +534,8 @@ fn lotus_orb_echo_shell_reflection_emits_item_proc() {
         .any(|ev| {
             matches!(
                 *ev,
-                EventKind::ItemProc {
-                    item: ItemId::LOTUS_ORB,
+                EventKind::Proc {
+                    inflictor: dotaoss_proto::Inflictor::Item(ItemId::LOTUS_ORB),
                     carrier,
                     target,
                 } if carrier == Some(lina.id) && target == Some(lion.id)

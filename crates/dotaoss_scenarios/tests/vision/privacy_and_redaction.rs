@@ -185,7 +185,9 @@ fn privacy_scoreboard_blink_discontinuity_and_visible_enemy_ui_hiding() {
             call.cooldown_left(),
             call.mana_cost(),
             call.learnable(),
-            seen.cast()
+            seen.action
+                .filter(|a| a.phase == dotaoss_proto::ActionPhase::CastPoint)
+                .and_then(|a| a.inflictor)
         ),
         (
             dotaoss_proto::Ticks::ZERO,
@@ -271,7 +273,12 @@ fn trees_muerta_dead_shot_admission_anti_leak_and_flying_neutral() {
     ])
     .build();
     plant_ward(&mut s, rad, ItemId::IRON_BRANCH, p_spot);
-    let planted = *s.view_of(rad).planted_trees.first().expect("planted tree");
+    let planted = s
+        .view_of(rad)
+        .planted_trees
+        .first()
+        .expect("planted tree")
+        .pos;
     assert!(s.view_of(muerta).planted_trees.is_empty());
     let shot = Order::Cast {
         slot: AbilitySlot::of::<0>(),
@@ -279,7 +286,12 @@ fn trees_muerta_dead_shot_admission_anti_leak_and_flying_neutral() {
     };
     s.hero(muerta).try_order(shot).expect_any_rejected();
     s.hero(muerta).at(offset(planted, 120, 0));
-    assert!(s.view_of(muerta).planted_trees.contains(&planted));
+    assert!(
+        s.view_of(muerta)
+            .planted_trees
+            .iter()
+            .any(|t| t.pos == planted)
+    );
     s.hero(muerta).cast_on(Ab::DEAD_SHOT, planted).until_cast();
 
     let (mut sf, [rf, _]) = fog_arena([

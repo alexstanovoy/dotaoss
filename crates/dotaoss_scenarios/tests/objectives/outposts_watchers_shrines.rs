@@ -1049,18 +1049,20 @@ fn spirit_bear_and_summons_channel_map_objectives() {
     let op_pos = s.unit_view(dire_op).pos;
     s.unit(bear).at(op_pos + pt(-120, 0)).attack(dire_op);
     s.wait_until(1.5.s(), "Spirit Bear channels Outpost", |s| {
-        s.unit_view(bear)
-            .channel()
-            .is_some_and(|c| c.ability == AbilityId::CAPTURE)
+        s.unit_view(bear).action.is_some_and(|c| {
+            c.phase == dotaoss_proto::ActionPhase::Channel
+                && c.inflictor == Some(dotaoss_proto::Inflictor::Ability(AbilityId::CAPTURE))
+        })
     });
 
     let watcher = s.find_unit(ld, |u| u.kind == UnitKind::Watcher).unwrap();
     let w_pos = s.unit_view(watcher).pos;
     s.unit(bear).at(w_pos + pt(-90, 0)).attack(watcher);
     s.wait_until(1.5.s(), "Spirit Bear channels Watcher", |s| {
-        s.unit_view(bear)
-            .channel()
-            .is_some_and(|c| c.ability == AbilityId::LAMP_USE)
+        s.unit_view(bear).action.is_some_and(|c| {
+            c.phase == dotaoss_proto::ActionPhase::Channel
+                && c.inflictor == Some(dotaoss_proto::Inflictor::Ability(AbilityId::LAMP_USE))
+        })
     });
 
     let gate_ld = s.find_unit(ld, |u| u.kind == UnitKind::TwinGate).unwrap();
@@ -1071,12 +1073,13 @@ fn spirit_bear_and_summons_channel_map_objectives() {
     s.unit(bear).at(g_pos + pt(0, -140)).attack(gate_ld);
     s.unit(wolf).at(g_pos + pt(140, 0)).attack(gate_ly);
     s.wait_until(1.5.s(), "Bear & Wolf channel Twin Gate", |s| {
-        s.unit_view(bear)
-            .channel()
-            .is_some_and(|c| c.ability == AbilityId::TWIN_GATE_WARP)
-            && s.unit_view(wolf)
-                .channel()
-                .is_some_and(|c| c.ability == AbilityId::TWIN_GATE_WARP)
+        s.unit_view(bear).action.is_some_and(|c| {
+            c.phase == dotaoss_proto::ActionPhase::Channel
+                && c.inflictor == Some(dotaoss_proto::Inflictor::Ability(AbilityId::TWIN_GATE_WARP))
+        }) && s.unit_view(wolf).action.is_some_and(|c| {
+            c.phase == dotaoss_proto::ActionPhase::Channel
+                && c.inflictor == Some(dotaoss_proto::Inflictor::Ability(AbilityId::TWIN_GATE_WARP))
+        })
     });
 }
 

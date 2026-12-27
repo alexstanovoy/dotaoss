@@ -5,7 +5,7 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::admission::Verdict;
 use dotaoss_core::{CampKind, DOTA_ID, NEUTRAL_CRAFTING, map_of, neutral_craft_cost, rules};
 use dotaoss_proto::{
@@ -243,7 +243,7 @@ fn craft_equips_neutral_slot_applies_and_replaces_stats_and_enforces_slot_restri
         false,
     );
     let eq = s.view(rad).neutral.expect("neutral slot equipped");
-    assert_eq!(eq.artifact, item("item_chipped_vest"));
+    assert_eq!(eq.artifact, Some(item("item_chipped_vest")));
     assert_eq!(
         eq.enchantment.unwrap().item,
         item("item_enhancement_brawny")
@@ -653,10 +653,10 @@ fn recrafting_replaces_broken_regalia_but_an_enchantment_swap_does_not() {
         .position(|&id| id == regalia_id)
         .expect("keep-current Divine Regalia offered");
     s.hero(rad).craft_neutral(keep_idx as u8, 0);
-    assert_eq!(s.view(rad).neutral.unwrap().artifact, regalia_id);
+    assert_eq!(s.view(rad).neutral.unwrap().artifact, Some(regalia_id));
 
     let other_art = craft_other_neutral(&mut s, rad, 3900, 100, "item_divine_regalia");
-    assert_eq!(s.view(rad).neutral.unwrap().artifact, other_art);
+    assert_eq!(s.view(rad).neutral.unwrap().artifact, Some(other_art));
 }
 
 #[test]
@@ -733,7 +733,7 @@ fn enemy_neutral_slot_state_hides_cooldown_and_fog_craft() {
     s.hero(dire).at(arena_east(200)).stop();
     let seen = s.seen_hero(dire, rad);
     let eq = seen.neutral.expect("artifact visible once sighted");
-    assert_eq!(eq.artifact, item("item_kobold_cup"));
+    assert_eq!(eq.artifact, Some(item("item_kobold_cup")));
     assert_eq!(seen.neutral_cooldown_remaining(), Duration::ZERO);
     assert_eq!(eq.mana_cost(), None);
 }
@@ -854,7 +854,7 @@ fn audacious_enchantment_grants_attack_speed_and_bonus_magical_damage() {
         false,
         300,
     );
-    assert!(s.view(rad).attack_speed >= s.view(dire).attack_speed + 95);
+    assert!(s.view(rad).attack_speed >= s.view(dire).attack_speed + Fixed::from_int(95));
     let hit = s.hero(rad).attack(dire).until_hit_on(dire);
     hit.damaged(dire).kind(DamageKind::Magical).assert_any();
 }
@@ -1528,9 +1528,7 @@ fn titanic_reduces_hyperstone_attack_speed_by_nine_percent() {
             h.neutral.and_then(|n| n.enchantment).map(|e| e.item),
             Some(ench)
         );
-        Fixed {
-            raw: h.attack_speed * Fixed::ONE.raw + i32::from(h.attack_speed_fraction),
-        }
+        h.attack_speed
     };
     let normal = attack_speed_with("item_enhancement_mystical");
     let titanic = attack_speed_with("item_enhancement_titanic");
@@ -1601,14 +1599,17 @@ fn item_enhancement_hulking_reduces_attack_speed_by_percentage() {
     .immortal_heroes(true)
     .build();
     let as_plain = s.view(sven).attack_speed;
-    assert!(as_plain >= 400);
+    assert!(as_plain >= Fixed::from_int(400));
     s.hero(sven).equip_neutral(
         4,
         "item_safety_bubble",
         Some(item("item_enhancement_hulking")),
         false,
     );
-    assert_eq!(s.view(sven).attack_speed, as_plain * 70 / 100);
+    assert_eq!(
+        s.view(sven).attack_speed.to_int(),
+        as_plain.to_int() * 70 / 100
+    );
 }
 
 #[test]
@@ -1629,9 +1630,13 @@ fn item_enhancement_manic_uses_linear_cast_time_reduction() {
     .build();
     s.hero(furion)
         .cast_on(AbilityId::TELEPORTATION, arena_east(500));
-    s.wait_status(furion, StatusFlags::CASTING);
+    s.wait_until(2.s(), "Furion casting Teleportation", |s| {
+        s.view(furion).is_casting()
+    });
     let t0 = s.game_time();
-    s.wait_status_end(furion, StatusFlags::CASTING);
+    s.wait_until(5.s(), "Furion finished Teleportation cast", |s| {
+        !s.view(furion).is_casting()
+    });
     // 3.0s * (1.0 - 0.20) = 2.4s linear (hyperbolic would be 2.5s).
     assert_eq!(s.game_time() - t0, 2.4.s());
 }
@@ -1783,7 +1788,7 @@ fn recrafting_tier_4_keeping_disgraced_regalia_keeps_new_enchantment_active() {
     let chosen_ench = enchs[0];
     s.hero(rad).craft_neutral(keep_idx as u8, 0);
     let slot = s.view(rad).neutral.expect("recrafted neutral slot");
-    assert_eq!(slot.artifact, regalia_id);
+    assert_eq!(slot.artifact, Some(regalia_id));
     assert!(
         !slot.active(),
         "Disgraced Regalia artifact stays broken after recraft"

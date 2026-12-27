@@ -6,7 +6,7 @@ use super::{
 };
 use crate::state::Snapshot;
 use dotaoss_bot_sdk::bot_actions::{BotAction, BotActionMode, BotActionType};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{Order, RuneKind, Vec2};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {

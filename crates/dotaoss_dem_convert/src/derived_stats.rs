@@ -52,21 +52,20 @@ pub(crate) fn carried_stats(
             passive: item.cooldown_left().is_zero() && !is_illusion,
             mode: item.mode,
         })
-        .chain(
-            neutral
-                .filter(|n| n.active() || n.artifact != DIVINE_REGALIA)
-                .map(|n| CarriedItem {
-                    id: n.artifact,
-                    level: 1,
-                    charges: 0,
-                    passive: true,
-                    mode: None,
-                }),
-        )
+        .chain(neutral.and_then(|n| {
+            let artifact = n.artifact?;
+            (n.active() || artifact != DIVINE_REGALIA).then_some(CarriedItem {
+                id: artifact,
+                level: 1,
+                charges: 0,
+                passive: true,
+                mode: None,
+            })
+        }))
         .chain(neutral.and_then(|n| {
             let ench = n
                 .enchantment
-                .filter(|ench| ench.level > 0 && ench.item != n.artifact)?;
+                .filter(|ench| ench.level > 0 && Some(ench.item) != n.artifact)?;
             Some(CarriedItem {
                 id: ench.item,
                 level: ench.level,
@@ -76,7 +75,9 @@ pub(crate) fn carried_stats(
             })
         }));
     let bauble = neutral
-        .filter(|equipment| equipment.artifact == dotaoss_core::ENCHANTERS_BAUBLE && !is_illusion)
+        .filter(|equipment| {
+            equipment.artifact == Some(dotaoss_core::ENCHANTERS_BAUBLE) && !is_illusion
+        })
         .and_then(|equipment| equipment.enchantment)
         .filter(|enchantment| enchantment.level > 0);
     let multiplier = bauble.map_or(100, |_| {
@@ -132,6 +133,13 @@ pub(crate) struct DerivedStats {
 
 /// What shortens the casts of a unit.
 #[derive(Clone, Copy, Default)]
+#[cfg_attr(
+    not(any(test, feature = "viewer")),
+    allow(
+        dead_code,
+        reason = "read by viewer activity and cast-timing unit tests"
+    )
+)]
 pub(crate) struct CastSpeed {
     pub speed_pct: i32,
     pub time_cut_pct: i32,
@@ -139,6 +147,7 @@ pub(crate) struct CastSpeed {
 
 impl CastSpeed {
     /// What a cast point comes to, worked out as the live server does.
+    #[cfg(test)]
     pub(crate) fn hasten(self, point_ms: u32) -> u32 {
         let by_speed = self.speed_pct.max(0) * 100 / (100 + self.speed_pct.max(0));
         let cut = (self.time_cut_pct + by_speed).clamp(0, 99) as u32;
@@ -809,7 +818,9 @@ pub(crate) fn compute_derived_stats(
         is_illusion,
         mod_flags.bauble_rank,
     );
-    if let Some(neutral) = neutral.filter(|n| n.artifact == dotaoss_core::STONEFEATHER_SATCHEL) {
+    if let Some(neutral) =
+        neutral.filter(|n| n.artifact == Some(dotaoss_core::STONEFEATHER_SATCHEL))
+    {
         let satchel = dotaoss_core::stonefeather_bonus(neutral.active(), 100);
         carried.armor += satchel.armor;
         carried.flat_move_speed += satchel.flat_move_speed;

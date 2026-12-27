@@ -456,7 +456,7 @@ fn last_seen_info_reports_received_candidates_without_identifying_a_hidden_real_
 
 #[test]
 fn player_id_rejects_an_expired_creep_handle() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     let (mut local, mut sessions, target) = support::durable_creep_encounter(HeroId::SHADOW_FIEND);
     let mut lua = team(Team::Radiant, SlotId::of::<0>());
     lua.add_script(

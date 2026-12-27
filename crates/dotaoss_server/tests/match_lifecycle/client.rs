@@ -6,7 +6,7 @@ use std::net::TcpListener;
 use std::thread;
 
 use dotaoss_bot_sdk::play_seat as play;
-use dotaoss_client::{IssuedOrder, Transport};
+use dotaoss_client_sdk::{IssuedOrder, Transport};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{ClientMsg, Codec, HeroId, ItemId, Order, ServerMsg, SlotId, Team, TickMode};
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run};
@@ -21,25 +21,25 @@ fn opts() -> ServerOpts {
     }
 }
 
-fn spectator_scenery(link: &mut dotaoss_client::Link, seat: &mut dotaoss_client::Seat) {
+fn spectator_lobby(link: &mut dotaoss_client_sdk::Link, seat: &mut dotaoss_client_sdk::Seat) {
     for _ in 0..4096 {
         let message = link
             .recv()
             .expect("spectator link holds")
-            .expect("spectator receives scenery");
-        let scenery = matches!(message, ServerMsg::Scenery { .. });
+            .expect("spectator receives lobby state");
+        let lobby = matches!(message, ServerMsg::LobbyState { .. });
         seat.ingest(message, &mut ())
             .expect("valid reconnect messages are accepted");
-        if scenery {
+        if lobby {
             return;
         }
     }
-    panic!("the spectator did not receive scenery");
+    panic!("the spectator did not receive lobby state");
 }
 
 #[test]
-fn a_spectator_reconnects_during_picks_and_plays_after_the_scenery_is_repeated() {
-    use dotaoss_client::{Endpoint, Link, Redial, Seat, SessionOptions};
+fn a_spectator_reconnects_during_picks_and_plays_after_the_lobby_is_repeated() {
+    use dotaoss_client_sdk::{Endpoint, Link, Redial, Seat, SessionOptions};
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("bound").to_string();
     let mut options = opts();
@@ -60,20 +60,10 @@ fn a_spectator_reconnects_during_picks_and_plays_after_the_scenery_is_repeated()
     let mut link = connect();
     let hello = ClientMsg::hello(dotaoss_proto::Role::Spectator, "watching", None);
     link.send(&hello).expect("send first hello");
-    spectator_scenery(&mut link, &mut seat);
-    let trees = seat
-        .scenery()
-        .expect("real scenery was received")
-        .1
-        .to_vec();
-    assert!(!trees.is_empty(), "real scenery was received");
+    spectator_lobby(&mut link, &mut seat);
     link = connect();
     link.send(&hello).expect("send reconnect hello");
-    spectator_scenery(&mut link, &mut seat);
-    assert_eq!(
-        seat.scenery().expect("repeated scenery").1,
-        trees.as_slice()
-    );
+    spectator_lobby(&mut link, &mut seat);
     let (mut driver, _) =
         crate::common::join_seat(&address, "driver", HeroId::SHADOW_FIEND, None).expect("a seat");
     for _ in 0..4096 {
@@ -97,37 +87,26 @@ fn a_spectator_reconnects_during_picks_and_plays_after_the_scenery_is_repeated()
     server.join().expect("server thread").expect("match ended");
 }
 
-/// A participant joining before the match starts is told the map and its trees right after the
-/// welcome, ahead of the lobby and the match start, and the match start states the same list: a
-/// client builds the scenery before the hero is picked.
+/// A participant joining before the match starts receives lobby state before `MatchStart`, and
+/// derives the static tree positions locally from `MatchInfo`'s map identity and edition.
 #[test]
-fn a_participant_joining_before_the_start_is_told_the_trees_the_match_will_state() {
+fn a_participant_joining_before_the_start_derives_static_trees_from_match_info() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("bound").to_string();
     thread::spawn(move || run(listener, opts()));
     let (mut link, _) =
         crate::common::join_seat(&address, "scenery", HeroId::SHADOW_FIEND, None).expect("a seat");
-    let (mut told, mut order) = (None, Vec::new());
+    let mut saw_lobby = false;
     let info = loop {
         match link.recv().expect("the server speaks") {
-            Some(ServerMsg::Scenery { map, trees }) => {
-                order.push("Scenery");
-                told = Some((map, trees));
-            }
-            Some(ServerMsg::LobbyState { .. }) => order.push("LobbyState"),
+            Some(ServerMsg::LobbyState { .. }) => saw_lobby = true,
             Some(ServerMsg::MatchStart { info }) => break info,
             _ => {}
         }
     };
-    let (map, trees) = told.expect("the trees were told before the start");
-    assert_eq!(
-        order.first(),
-        Some(&"Scenery"),
-        "told ahead of the lobby: {order:?}"
-    );
-    assert_eq!(map, info.map, "the map");
-    assert!(!trees.is_empty(), "the map has trees");
-    assert_eq!(trees, info.trees, "the match states the trees it was told");
+    assert!(saw_lobby, "lobby state precedes MatchStart");
+    let statics = dotaoss_client_sdk::MatchStatic::new(&info).expect("valid match info");
+    assert!(!statics.trees().is_empty(), "the map has trees");
 }
 
 #[test]

@@ -27,7 +27,7 @@ class CrateGraph(unittest.TestCase):
         self.assertEqual(graph.declarations(pinned), [])
 
     def test_library_crates_must_keep_empty_default_features(self):
-        for root in ("proto", "data", "bridge", "core", "sim", *graph.KITS, "world", "wire", "replay", "client", "bot_sdk", "bot", "lua", "testkit"):
+        for root in ("proto", "data", "bridge", "core", "sim", *graph.KITS, "world", "wire", "replay", "client_sdk", "bot_sdk", "bot", "lua", "testkit"):
             package = dict(name=graph.PREFIX + root, features={"default": ["extra"]}, dependencies=[])
             self.assertIn(f"{graph.PREFIX}{root} must keep default = []", graph.declarations(package))
 
@@ -84,10 +84,10 @@ class CrateGraph(unittest.TestCase):
         )
 
     def test_product_feature_cannot_enable_dev_only_dependency(self):
-        package = self.package("server", "dotaoss_client", kind="dev")
-        package["features"]["websocket"] = ["dotaoss_client/websocket"]
+        package = self.package("server", "dotaoss_client_sdk", kind="dev")
+        package["features"]["websocket"] = ["dotaoss_client_sdk/websocket"]
         self.assertIn(
-            "dotaoss_server feature websocket enables dev-only dependency dotaoss_client",
+            "dotaoss_server feature websocket enables dev-only dependency dotaoss_client_sdk",
             graph.declarations(package),
         )
         both = self.package("server", "dotaoss_wire", optional=True)
@@ -123,7 +123,7 @@ class CrateGraph(unittest.TestCase):
                 {
                     "dotaoss_wire",
                     "dotaoss_server",
-                    "dotaoss_client",
+                    "dotaoss_client_sdk",
                     "dotaoss_bot",
                     "dotaoss_bot_sdk",
                     "dotaoss_replay",
@@ -136,7 +136,7 @@ class CrateGraph(unittest.TestCase):
             {
                 "dotaoss_wire",
                 "dotaoss_server",
-                "dotaoss_client",
+                "dotaoss_client_sdk",
                 "dotaoss_bot",
                 "dotaoss_bot_sdk",
                 "dotaoss_replay",
@@ -152,7 +152,7 @@ class CrateGraph(unittest.TestCase):
                 set(),
                 {
                     "dotaoss_core",
-                    "dotaoss_client",
+                    "dotaoss_client_sdk",
                     "dotaoss_replay",
                     "dotaoss_server",
                     "socket2",
@@ -165,7 +165,7 @@ class CrateGraph(unittest.TestCase):
             ),
             {
                 "dotaoss_core",
-                "dotaoss_client",
+                "dotaoss_client_sdk",
                 "dotaoss_replay",
                 "dotaoss_server",
                 "socket2",
@@ -182,7 +182,7 @@ class CrateGraph(unittest.TestCase):
         self.assertEqual(graph.violations("wire", {"websocket"}, {"getrandom", "tungstenite", "tokio", "mio"}), {"tokio", "mio"})
         self.assertEqual(
             graph.violations(
-                "client",
+                "client_sdk",
                 set(),
                 {
                     "dotaoss_wire",
@@ -210,37 +210,37 @@ class CrateGraph(unittest.TestCase):
                 "ruzstd",
             },
         )
-        self.assertEqual(graph.violations("client", {"web"}, {"dotaoss_wire", "web-sys", "miniz_oxide"}), set())
-        self.assertEqual(graph.violations("client", {"web"}, {"dotaoss_replay", "ruzstd", "socket2", "getrandom"}), {"dotaoss_replay", "ruzstd", "socket2", "getrandom"})
-        self.assertEqual(graph.violations("client", {"websocket"}, {"dotaoss_wire"}), {"websocket requires transport", "dotaoss_wire"})
-        self.assertEqual(graph.violations("client", {"transport"}, {"dotaoss_wire", "miniz_oxide"}), set())
+        self.assertEqual(graph.violations("client_sdk", {"web"}, {"dotaoss_wire", "web-sys", "miniz_oxide"}), set())
+        self.assertEqual(graph.violations("client_sdk", {"web"}, {"dotaoss_replay", "ruzstd", "socket2", "getrandom"}), {"dotaoss_replay", "ruzstd", "socket2", "getrandom"})
+        self.assertEqual(graph.violations("client_sdk", {"websocket"}, {"dotaoss_wire"}), {"websocket requires transport", "dotaoss_wire"})
+        self.assertEqual(graph.violations("client_sdk", {"transport"}, {"dotaoss_wire", "miniz_oxide"}), set())
         self.assertEqual(
-            graph.violations("client", {"transport"}, {"dotaoss_replay", "ruzstd", "socket2", "tokio", "mio", "getrandom", "web-sys"}),
+            graph.violations("client_sdk", {"transport"}, {"dotaoss_replay", "ruzstd", "socket2", "tokio", "mio", "getrandom", "web-sys"}),
             {"dotaoss_replay", "ruzstd", "socket2", "tokio", "mio", "getrandom", "web-sys"},
         )
-        self.assertEqual(graph.violations("client", {"transport", "tokio"}, {"dotaoss_wire", "socket2", "tokio", "mio", "getrandom"}), {"getrandom"})
-        self.assertEqual(graph.violations("client", {"tokio"}, {"dotaoss_wire"}), {"tokio requires transport", "dotaoss_wire"})
-        self.assertEqual(graph.violations("client", {"transport", "websocket"}, {"dotaoss_wire", "getrandom", "tokio", "mio"}), {"tokio", "mio"})
+        self.assertEqual(graph.violations("client_sdk", {"transport", "tokio"}, {"dotaoss_wire", "socket2", "tokio", "mio", "getrandom"}), {"getrandom"})
+        self.assertEqual(graph.violations("client_sdk", {"tokio"}, {"dotaoss_wire"}), {"tokio requires transport", "dotaoss_wire"})
+        self.assertEqual(graph.violations("client_sdk", {"transport", "websocket"}, {"dotaoss_wire", "getrandom", "tokio", "mio"}), {"tokio", "mio"})
         self.assertEqual(graph.violations("core", set(), {"tracing-subscriber"}), {"tracing-subscriber"})
         self.assertEqual(graph.violations("wire", {"server"}, {"tracing-subscriber"}), {"tracing-subscriber"})
-        self.assertEqual(graph.violations("client", {"transport", "tokio"}, {"tracing-subscriber"}), {"tracing-subscriber"})
+        self.assertEqual(graph.violations("client_sdk", {"transport", "tokio"}, {"tracing-subscriber"}), {"tracing-subscriber"})
         self.assertEqual(graph.violations("lua", set(), {"tracing-subscriber"}), {"tracing-subscriber"})
         self.assertEqual(graph.violations("lua", {"native"}, {"tracing-subscriber"}), set())
         self.assertEqual(graph.violations("dem_convert", {"viewer"}, {"tracing-subscriber"}), {"tracing-subscriber"})
         self.assertEqual(graph.violations("dem_convert", {"viewer", "cli"}, {"tracing-subscriber"}), set())
-        self.assertEqual(graph.violations("client", {"replay"}, {"dotaoss_replay", "ruzstd"}), set())
-        self.assertEqual(graph.violations("client", {"replay"}, {"dotaoss_wire", "miniz_oxide"}), {"dotaoss_wire", "miniz_oxide"})
-        self.assertIn("dotaoss_client normal -> dotaoss_wire must be optional", graph.declarations(self.package("client", "dotaoss_wire", optional=False)))
-        self.assertEqual(graph.declarations(self.package("client", "dotaoss_wire", optional=True)), [])
-        self.assertIn("dotaoss_client normal -> dotaoss_replay must be optional", graph.declarations(self.package("client", "dotaoss_replay", optional=False)))
-        self.assertEqual(graph.declarations(self.package("client", "dotaoss_replay", optional=True)), [])
+        self.assertEqual(graph.violations("client_sdk", {"replay"}, {"dotaoss_replay", "ruzstd"}), set())
+        self.assertEqual(graph.violations("client_sdk", {"replay"}, {"dotaoss_wire", "miniz_oxide"}), {"dotaoss_wire", "miniz_oxide"})
+        self.assertIn("dotaoss_client_sdk normal -> dotaoss_wire must be optional", graph.declarations(self.package("client_sdk", "dotaoss_wire", optional=False)))
+        self.assertEqual(graph.declarations(self.package("client_sdk", "dotaoss_wire", optional=True)), [])
+        self.assertIn("dotaoss_client_sdk normal -> dotaoss_replay must be optional", graph.declarations(self.package("client_sdk", "dotaoss_replay", optional=False)))
+        self.assertEqual(graph.declarations(self.package("client_sdk", "dotaoss_replay", optional=True)), [])
         self.assertEqual(
             graph.violations(
                 "gym",
                 set(),
                 {
                     "dotaoss_world",
-                    "dotaoss_client",
+                    "dotaoss_client_sdk",
                     "dotaoss_bot_sdk",
                     "dotaoss_core",
                     "dotaoss_replay",
@@ -253,7 +253,7 @@ class CrateGraph(unittest.TestCase):
             ),
             {
                 "dotaoss_world",
-                "dotaoss_client",
+                "dotaoss_client_sdk",
                 "dotaoss_bot_sdk",
                 "dotaoss_core",
                 "dotaoss_replay",
@@ -265,26 +265,26 @@ class CrateGraph(unittest.TestCase):
             },
         )
         self.assertEqual(
-            graph.violations("gym", {"world"}, {"dotaoss_world", "dotaoss_client", "dotaoss_server", "dotaoss_wire", "zstd", "ruzstd"}),
+            graph.violations("gym", {"world"}, {"dotaoss_world", "dotaoss_client_sdk", "dotaoss_server", "dotaoss_wire", "zstd", "ruzstd"}),
             {"dotaoss_server", "dotaoss_wire", "zstd", "ruzstd"},
         )
         self.assertEqual(
             graph.violations(
                 "testkit",
                 set(),
-                {"dotaoss_sim", "dotaoss_world", "dotaoss_kit01", "dotaoss_server", "dotaoss_wire", "dotaoss_client", "dotaoss_replay", "ruzstd", "tokio", "socket2", "getrandom"},
+                {"dotaoss_sim", "dotaoss_world", "dotaoss_kit01", "dotaoss_server", "dotaoss_wire", "dotaoss_client_sdk", "dotaoss_replay", "ruzstd", "tokio", "socket2", "getrandom"},
             ),
-            {"dotaoss_world", "dotaoss_kit01", "dotaoss_server", "dotaoss_wire", "dotaoss_client", "dotaoss_replay", "ruzstd", "tokio", "socket2", "getrandom"},
+            {"dotaoss_world", "dotaoss_kit01", "dotaoss_server", "dotaoss_wire", "dotaoss_client_sdk", "dotaoss_replay", "ruzstd", "tokio", "socket2", "getrandom"},
         )
         self.assertEqual(
-            graph.violations("testkit", {"parity"}, {"dotaoss_client", "dotaoss_replay", "dotaoss_server", "dotaoss_wire"}),
+            graph.violations("testkit", {"parity"}, {"dotaoss_client_sdk", "dotaoss_replay", "dotaoss_server", "dotaoss_wire"}),
             {"dotaoss_server", "dotaoss_wire"},
         )
         self.assertEqual(
-            graph.violations("testkit", {"host"}, {"dotaoss_server", "dotaoss_wire", "dotaoss_replay", "dotaoss_client"}),
-            {"dotaoss_client"},
+            graph.violations("testkit", {"host"}, {"dotaoss_server", "dotaoss_wire", "dotaoss_replay", "dotaoss_client_sdk"}),
+            {"dotaoss_client_sdk"},
         )
-        for dep in ("dotaoss_client", "dotaoss_replay", "dotaoss_server", "dotaoss_wire"):
+        for dep in ("dotaoss_client_sdk", "dotaoss_replay", "dotaoss_server", "dotaoss_wire"):
             self.assertIn(f"dotaoss_testkit normal -> {dep} must be optional", graph.declarations(self.package("testkit", dep, optional=False)))
             self.assertEqual(graph.declarations(self.package("testkit", dep, optional=True)), [])
         self.assertEqual(
@@ -304,9 +304,9 @@ class CrateGraph(unittest.TestCase):
         self.assertEqual(graph.violations("bot", {"cli"}, {"dotaoss_lua", "dotaoss_world", "dotaoss_server", "dotaoss_gym"}), {"dotaoss_lua", "dotaoss_world", "dotaoss_server", "dotaoss_gym"})
         self.assertIn("dotaoss_bot normal -> dotaoss_replay", graph.declarations(self.package("bot", "dotaoss_replay", optional=True)))
         self.assertIn("dotaoss_gym normal -> dotaoss_bot", graph.declarations(self.package("gym", "dotaoss_bot")))
-        self.assertIn("dotaoss_radovid normal -> dotaoss_client must be optional", graph.declarations(self.package("radovid", "dotaoss_client", optional=False)))
-        self.assertEqual(graph.declarations(self.package("radovid", "dotaoss_client", optional=True)), [])
-        self.assertEqual(graph.violations("radovid", set(), {"dotaoss_client", "dotaoss_wire"}), {"dotaoss_client", "dotaoss_wire"})
+        self.assertIn("dotaoss_radovid normal -> dotaoss_client_sdk must be optional", graph.declarations(self.package("radovid", "dotaoss_client_sdk", optional=False)))
+        self.assertEqual(graph.declarations(self.package("radovid", "dotaoss_client_sdk", optional=True)), [])
+        self.assertEqual(graph.violations("radovid", set(), {"dotaoss_client_sdk", "dotaoss_wire"}), {"dotaoss_client_sdk", "dotaoss_wire"})
         self.assertEqual(
             graph.violations("lua", set(), {"dotaoss_wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd"}),
             {"dotaoss_wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd"},

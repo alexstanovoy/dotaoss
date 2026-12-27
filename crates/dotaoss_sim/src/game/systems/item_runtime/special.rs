@@ -454,7 +454,30 @@ impl World {
         if let Some(seat) = self.combat_seat_of(user) {
             let gold =
                 item_def(ItemId::HAND_OF_MIDAS).map_or(160, |def| def.value_int("bonus_gold"));
-            self.award_gold(seat, gold, GoldPool::Unreliable);
+            let before_gross = self.seats[seat].gold_gross();
+            let amount = self.award_gold(seat, gold, GoldPool::Unreliable);
+            let gross = i32::try_from(self.seats[seat].gold_gross().saturating_sub(before_gross))
+                .unwrap_or(i32::MAX);
+            if gross > 0 {
+                let to = self.seats[seat].slot;
+                let team = self.seats[seat].team;
+                let source_told_to = self.who_may_know(victim, Some(team));
+                self.events.push(crate::game::Event::Fact {
+                    kind: dotaoss_proto::EventKind::Paid {
+                        to,
+                        team,
+                        payment: dotaoss_proto::Payment::Gold {
+                            amount,
+                            gross,
+                            why: dotaoss_proto::GoldWhy::Item(ItemId::HAND_OF_MIDAS),
+                        },
+                        from: Some(wire_id(victim)),
+                    },
+                    visible_to: crate::game::EventVisibility::OneTeam(team),
+                    gold_hidden_from: None,
+                    source_told_to,
+                });
+            }
             if creep_xp > 0 {
                 let mut events = Vec::new();
                 self.grant_xp(seat, creep_xp, &mut events);

@@ -6,13 +6,13 @@ use std::mem::{size_of, size_of_val};
 use dotaoss_proto::{
     AbilityDraftSnapshot, AbilityId, AbilityView, AggroView, BarrierView, Body, CaptainsModeState,
     DeathRecap, DenyEligibility, DraftAbilitySlot, DraftHeroSlot, EffectView, EntityId, EventKind,
-    FullRecord, GlyphView, GoldAward, GroundZoneView, Heard, HeroId, ItemId, ItemView, Kit,
-    LairView, LobbySlot, LootView, MatchInfo, MatchLeave, MatchStats, NeutralEnchantmentView,
-    Order, OrderDelayView, Pick, PickPhase, PlantedTreeView, PlayerView, PoolView, ProjectileView,
-    RadarView, RecapEntry, RecapRow, RecordedOrder, RelocateWarning, RuneView, ScanView,
-    SeatDraftState, ServerMsg, ShopEntry, ShopZoneView, SideRecord, SkippedTick, SlotOrder,
-    SlotStats, Speaker, StockView, TalentView, TeleportView, TetherSpan, TetherView, UnitView,
-    Vec2, WorkshopCastability, WorldView, payload_len,
+    FullRecord, GlyphView, GroundZoneView, Heard, HeroId, ItemId, ItemView, Kit, LairView,
+    LaterFact, LobbySlot, LootView, MatchInfo, MatchLeave, MatchStats, NeutralEnchantmentView,
+    NeutralOfferView, Order, OrderDelayView, OrderFate, Pick, PickPhase, PlantedTreeView,
+    PlayerView, PoolView, PortalView, ProjectileView, RadarView, RecapEntry, RecapRow,
+    RecordedOrder, RelocateWarning, RuneView, ScanView, SeatDraftState, ServerMsg, SideRecord,
+    SightView, SkippedTick, SlotOrder, SlotStats, Speaker, StockView, TalentView, TeleportView,
+    TetherSpan, TetherView, UnitView, WorkshopCastability, WorldView, payload_len,
 };
 
 /// What a skipped tick is counted as besides its events.
@@ -34,22 +34,23 @@ pub(crate) fn skipped_cost(skipped: &SkippedTick) -> usize {
     SKIPPED_TICK_COST.saturating_add(sum_sat(skipped.events.iter().map(event_cost)))
 }
 
-/// What one event takes: itself and the heap data of the few variants that own some (a death's gold
-/// awards, and the handles kept out of line; the rest are plain values).
+/// What one event takes: itself and the heap data of the few variants that keep optional fields
+/// out of line.
 pub(crate) fn event_cost(event: &EventKind) -> usize {
     let heap = match event {
         EventKind::Died {
-            awards,
             credited_hero,
+            audience,
             ..
-        } => {
-            let awards_bytes = awards.as_ref().map_or(0, |awards| {
-                size_of::<Vec<GoldAward>>()
-                    .saturating_add(awards.len().saturating_mul(size_of::<GoldAward>()))
-            });
-            awards_bytes.saturating_add(boxed(credited_hero.as_deref()))
-        }
-        EventKind::AbilityCast { target, .. } => boxed(target.as_deref()),
+        } => boxed(credited_hero.as_deref()).saturating_add(boxed_val(audience.as_deref())),
+        EventKind::AbilityCast {
+            target,
+            aim_end,
+            audience,
+            ..
+        } => boxed(target.as_deref())
+            .saturating_add(boxed_val(aim_end.as_deref()))
+            .saturating_add(boxed_val(audience.as_deref())),
         EventKind::ProjectileLaunched { source, target, .. } => {
             boxed(source.as_deref()).saturating_add(boxed(target.as_deref()))
         }
@@ -61,7 +62,11 @@ pub(crate) fn event_cost(event: &EventKind) -> usize {
 
 /// What a handle in a box of its own takes there.
 fn boxed(handle: Option<&EntityId>) -> usize {
-    handle.map_or(0, size_of_val)
+    boxed_val(handle)
+}
+
+fn boxed_val<T>(value: Option<&T>) -> usize {
+    value.map_or(0, size_of_val)
 }
 
 fn orders_weight(orders: &[SlotOrder]) -> usize {
@@ -84,7 +89,15 @@ fn decoded_weight(message: &ServerMsg) -> usize {
             .saturating_add(snapshot_weight(&record.view))
             .saturating_add(sum_sat(record.events.iter().map(event_cost))),
         ServerMsg::Orders { orders, .. } => orders_weight(orders),
-        ServerMsg::Scenery { trees, .. } => trees.len().saturating_mul(size_of::<Vec2>()),
+        ServerMsg::Resumed {
+            fates, baseline, ..
+        } => fates
+            .len()
+            .saturating_mul(size_of::<OrderFate>())
+            .saturating_add(size_of::<SideRecord>())
+            .saturating_add(snapshot_weight(&baseline.view))
+            .saturating_add(sum_sat(baseline.events.iter().map(event_cost)))
+            .saturating_add(orders_weight(&baseline.orders)),
         ServerMsg::LobbyState {
             slots,
             heroes,
@@ -157,36 +170,7 @@ fn heard_weight(heard: &Heard) -> usize {
 }
 
 fn match_info_weight(info: &MatchInfo) -> usize {
-    let shop = sum_sat(info.shop.iter().map(shop_entry_weight));
-    let secret_shops = sum_sat(info.secret_shops.iter().map(shop_zone_weight));
-    size_of::<MatchInfo>()
-        .saturating_add(info.trees.len().saturating_mul(size_of::<Vec2>()))
-        .saturating_add(
-            info.terrain_rle
-                .len()
-                .saturating_mul(size_of::<(u16, u8)>()),
-        )
-        .saturating_add(
-            info.opaque_cells
-                .len()
-                .saturating_mul(size_of::<(u16, u16)>()),
-        )
-        .saturating_add(info.picks.len().saturating_mul(size_of::<Pick>()))
-        .saturating_add(shop)
-        .saturating_add(secret_shops)
-}
-
-fn shop_entry_weight(entry: &ShopEntry) -> usize {
-    let alternatives = sum_sat(entry.alternatives.iter().map(|recipe| {
-        size_of::<Vec<ItemId>>().saturating_add(recipe.len().saturating_mul(size_of::<ItemId>()))
-    }));
-    size_of::<ShopEntry>()
-        .saturating_add(entry.components.len().saturating_mul(size_of::<ItemId>()))
-        .saturating_add(alternatives)
-}
-
-fn shop_zone_weight(zone: &ShopZoneView) -> usize {
-    size_of::<ShopZoneView>().saturating_add(zone.corners.len().saturating_mul(size_of::<Vec2>()))
+    size_of::<MatchInfo>().saturating_add(info.picks.len().saturating_mul(size_of::<Pick>()))
 }
 
 fn match_stats_weight(stats: &MatchStats) -> usize {
@@ -220,9 +204,8 @@ fn snapshot_weight(view: &WorldView) -> usize {
                 .saturating_mul(size_of::<ProjectileView>()),
         )
         .saturating_add(view.felled_trees.len().saturating_mul(size_of::<u32>()))
-        .saturating_add(view.planted_trees.len().saturating_mul(size_of::<Vec2>()))
         .saturating_add(
-            view.planted_tree_states
+            view.planted_trees
                 .len()
                 .saturating_mul(size_of::<PlantedTreeView>()),
         )
@@ -254,6 +237,9 @@ fn snapshot_weight(view: &WorldView) -> usize {
                 .len()
                 .saturating_mul(size_of::<GroundZoneView>()),
         )
+        .saturating_add(view.portals.len().saturating_mul(size_of::<PortalView>()))
+        .saturating_add(view.sights.len().saturating_mul(size_of::<SightView>()))
+        .saturating_add(view.later.len().saturating_mul(size_of::<LaterFact>()))
 }
 
 fn unit_weight(unit: &UnitView) -> usize {
@@ -284,6 +270,16 @@ fn unit_weight(unit: &UnitView) -> usize {
 }
 
 fn player_weight(player: &PlayerView) -> usize {
+    let offers = sum_sat(player.neutral_offers().iter().map(|offer| {
+        size_of::<NeutralOfferView>()
+            .saturating_add(offer.artifacts.len().saturating_mul(size_of::<ItemId>()))
+            .saturating_add(
+                offer
+                    .enchantments
+                    .len()
+                    .saturating_mul(size_of::<NeutralEnchantmentView>()),
+            )
+    }));
     size_of::<PlayerView>()
         .saturating_add(player.stash().map_or(0, |stash| {
             stash.len().saturating_mul(size_of::<Option<ItemView>>())
@@ -292,18 +288,7 @@ fn player_weight(player: &PlayerView) -> usize {
             bag.len().saturating_mul(size_of::<Option<ItemView>>())
         }))
         .saturating_add(player.kit().map_or(0, kit_weight))
-        .saturating_add(player.neutral_offer().map_or(0, |offer| {
-            offer
-                .artifacts
-                .len()
-                .saturating_mul(size_of::<ItemId>())
-                .saturating_add(
-                    offer
-                        .enchantments
-                        .len()
-                        .saturating_mul(size_of::<NeutralEnchantmentView>()),
-                )
-        }))
+        .saturating_add(offers)
 }
 
 /// What a kit owns besides itself, which is counted with its player.
@@ -437,18 +422,12 @@ mod tests {
             info: Box::new(MatchInfo {
                 match_id: 1,
                 map: MapId::DOTA,
+                map_edition: dotaoss_proto::MapEdition::From7023,
                 tick_rate: 30,
-                trees: Vec::new(),
-                terrain_cells: 0,
-                terrain_rle: Vec::new(),
-                opaque_cells: Vec::new(),
                 mode: TickMode::Realtime,
                 picks: Vec::new(),
-                shop: Vec::new(),
-                fountains: [Vec2::ZERO; 2],
                 cheats: false,
                 catalogue: 0,
-                secret_shops: Vec::new(),
                 neutral_items: false,
                 rules: MatchRules {
                     preset: RulePreset::Default,

@@ -53,6 +53,9 @@ fn clinkz_abilities_work_on_non_clinkz_body_in_ability_draft() {
         .until_cast()
         .hold();
     s.expect_effect(sven, Ef::CLINKZ_STRAFE);
-    assert_eq!(s.view(sven).attack_speed - as0, 240);
+    assert_eq!(
+        s.view(sven).attack_speed - as0,
+        dotaoss_proto::Fixed::from_int(240)
+    );
     s.wait_until(1.s(), "drafted SW invis", |s| s.view(sven).is_invisible());
 }

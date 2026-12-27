@@ -21,7 +21,7 @@ use dotaoss_bot_sdk::play::seats::{BotCredential, SEATS_ENV_VAR, select_bot_cred
 use dotaoss_bot_sdk::play::{
     AtomicOutput, Played, ReplayOutput, escape_diagnostic, init_tracing, write_stdout_line,
 };
-use dotaoss_client::{LobbyLink, LobbyTiming, Net, Seated, join_seat, monotonic_clock};
+use dotaoss_client_sdk::{LobbyLink, LobbyTiming, Net, Seated, join_seat, monotonic_clock};
 use dotaoss_core::rules;
 use dotaoss_proto::{HeroId, MapId, MatchInfo, Role, RulePreset, SeatKey, SlotId, Team};
 use serde::Serialize;

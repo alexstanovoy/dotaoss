@@ -177,6 +177,7 @@ fn build_client_frame(kind: u8, extra: &[u8]) -> Vec<u8> {
             },
             seen: Some(Tick::new(1)),
             queue: QueueMode::Now,
+            layout: None,
         })
         .unwrap_or_default(),
         6 => encode_frame_to_vec(&ClientMsg::Draft(DraftAction::PickHero(

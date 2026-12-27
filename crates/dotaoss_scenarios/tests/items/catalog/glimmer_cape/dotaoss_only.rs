@@ -34,7 +34,13 @@ fn glimmer_cape_reach_includes_an_aether_lens() {
     let (mut s, [lion]) = TestServer::arena([Seat::rad(HeroId::LION).item("item_glimmer_cape")])
         .passive()
         .build();
-    let reach = |s: &TestServer| s.view(lion).try_item("item_glimmer_cape").unwrap().range();
+    let reach = |s: &TestServer| {
+        s.view(lion)
+            .try_item("item_glimmer_cape")
+            .unwrap()
+            .range()
+            .unwrap()
+    };
     assert_eq!(reach(&s), 600);
     s.hero(lion).item("item_aether_lens");
     s.advance(100.ms());

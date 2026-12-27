@@ -2,7 +2,7 @@ use crate::support;
 
 use std::time::Duration;
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::native::{NativeConfig, NativeError, NativeTeam};
 use dotaoss_lua::{BotSeat, Limits, ModuleBank};
 use dotaoss_proto::{HeroId, Order, SlotId, Team};
@@ -150,13 +150,13 @@ fn a_pack_without_a_takeover_loads_its_generic_mode_override() {
     assert_eq!(
         turn.bots[0].orders,
         vec![
-            dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Move {
+            dotaoss_client_sdk::IssuedOrder::hero(dotaoss_proto::Order::Move {
                 target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9216, 9216))
             }),
-            dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Learn {
+            dotaoss_client_sdk::IssuedOrder::hero(dotaoss_proto::Order::Learn {
                 slot: dotaoss_proto::AbilitySlot::of::<0>()
             }),
-            dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Buy {
+            dotaoss_client_sdk::IssuedOrder::hero(dotaoss_proto::Order::Buy {
                 item: dotaoss_proto::ItemId::IRON_BRANCH
             }),
         ],

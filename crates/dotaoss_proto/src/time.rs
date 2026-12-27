@@ -104,6 +104,38 @@ impl Ticks {
 )]
 pub struct GameSpan(u32);
 
+/// A place on the animation clock, one thousandth of a simulation tick.
+///
+/// No arithmetic with [`Ticks`] exists: conversions between beats and ticks are explicit so
+/// animation progress can never be divided or added as whole ticks by accident.
+#[derive(
+    Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
+pub struct Beat(u64);
+
+impl Beat {
+    pub const ZERO: Self = Self(0);
+    pub const PER_TICK: u64 = 1_000;
+
+    /// The beat at the start of `tick`.
+    pub const fn at(tick: Tick) -> Self {
+        Self((tick.index() as u64).saturating_mul(Self::PER_TICK))
+    }
+
+    pub const fn new(beats: u64) -> Self {
+        Self(beats)
+    }
+
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+
+    /// Beats elapsed at the start of `now` since this beat.
+    pub const fn until(self, now: Tick) -> u64 {
+        Self::at(now).0.saturating_sub(self.0)
+    }
+}
+
 impl GameSpan {
     pub const ZERO: Self = Self(0);
 
@@ -370,16 +402,9 @@ impl crate::MatchInfo {
 }
 
 impl crate::WorldView {
-    /// Read the shifted game clock without wrapping either clock or losing the pregame sign.
-    pub fn game_time(&self, pregame: Ticks) -> Result<GameTick, NumberError> {
-        let shift = self.clock.map_or(Ticks::ZERO, |clock| clock.game);
-        let instant = self.tick.after(shift).ok_or(NumberError::Overflow)?;
-        let diff = i64::from(instant.index())
-            .checked_sub(i64::from(pregame.count()))
-            .ok_or(NumberError::Overflow)?;
-        i32::try_from(diff)
-            .map(GameTick)
-            .map_err(|_| NumberError::Overflow)
+    /// Signed reading of the game clock relative to the horn.
+    pub const fn game_time(&self) -> GameTick {
+        GameTick::from_since_horn(self.clock.game)
     }
 }
 
@@ -399,6 +424,7 @@ impl crate::ServerMsg {
         match self {
             Self::Tick(record) => Some(record.tick),
             Self::Spectate(record) => Some(record.tick),
+            Self::Resumed { baseline, .. } => Some(baseline.tick),
             Self::Orders { tick, .. } => Some(*tick),
             Self::WorkshopCastability(view) => Some(view.tick),
             _ => None,

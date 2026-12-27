@@ -52,7 +52,9 @@ fn arcane_and_swift_blink_upgrade_effects() {
         .until_cast();
     sw.expect_status(sven, StatusFlags::PHASED);
     sw.expect_effect(sven, EffectId::SWIFT_BLINK);
-    assert!(sw.view(sven).move_speed > ms0 && sw.view(sven).attack_speed - as0 == 35);
+    assert!(
+        sw.view(sven).move_speed > ms0 && sw.view(sven).attack_speed - as0 == Fixed::from_int(35)
+    );
 }
 
 #[test]
@@ -114,7 +116,7 @@ fn force_staff_enemy_cast_range_and_self_push_tree_felling() {
         s.view_of(lion)
             .planted_trees
             .iter()
-            .all(|&p| !p.within(tree, Fixed::from_int(40)))
+            .all(|p| !p.pos.within(tree, Fixed::from_int(40)))
     );
 }
 

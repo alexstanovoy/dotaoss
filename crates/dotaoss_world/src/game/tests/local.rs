@@ -54,27 +54,36 @@ fn a_non_hero_kills_gold_is_hidden_from_the_other_side() {
         .push_hit(Some(killer), creep, 99_999, DamageKind::Pure, None);
     let streams = local.step(&[&[], &[]]).expect("a step");
     for (seat, (&(killer, creep), stream)) in named.iter().zip(&streams).enumerate() {
-        let bounty = stream
+        let events: Vec<&EventKind> = stream
             .iter()
             .filter_map(|msg| match msg {
                 ServerMsg::Tick(record) => Some(&record.events),
                 _ => None,
             })
             .flatten()
-            .find_map(|event| match event {
+            .collect();
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
                 EventKind::Died {
                     unit,
                     killer: Some(by),
-                    bounty,
                     ..
-                } if *unit == creep && *by == killer => Some(*bounty),
-                _ => None,
-            })
-            .expect("both sides see the hero kill the creep");
+                } if *unit == creep && *by == killer
+            )),
+            "both sides see the hero kill the creep"
+        );
+        let paid = events.iter().find_map(|event| match event {
+            EventKind::Paid {
+                payment: dotaoss_proto::Payment::Gold { amount, .. },
+                ..
+            } => Some(*amount),
+            _ => None,
+        });
         if seat == 0 {
-            assert!(bounty.is_some_and(|gold| gold > 0));
+            assert!(paid.is_some_and(|gold| gold > 0));
         } else {
-            assert_eq!(bounty, None, "Dire must not see Radiant's creep gold");
+            assert_eq!(paid, None, "Dire must not see Radiant's creep gold");
         }
     }
 }
@@ -438,4 +447,116 @@ fn apply_setup_cheats_is_atomic_respects_bounds_and_records_contiguous_ticks() {
         Err(SetupCheatError::TickLimit { tick: 4, limit: 4 })
     );
     assert_eq!(limited.tick(), 4);
+}
+
+#[test]
+fn ability_layout_check_does_not_leak_fogged_enemy_epoch_and_enforces_local_match() {
+    use dotaoss_proto::{AbilitySlot, QueueMode, RecordedOrder, RejectReason, Target, Tick};
+
+    let cfg = mid_config();
+    let (mut game, _) =
+        LocalMatch::new_with(&crate::KITS, &cfg, &[OrderDelay::NONE, OrderDelay::NONE])
+            .expect("local match");
+    let slot0 = game.seat_slot(0).expect("slot 0");
+    let rad_e = game.hero_of(0).expect("rad hero");
+    let dire_e = game.hero_of(1).expect("dire hero");
+
+    // Place both heroes next to each other so seat 0 sees seat 1 once and receives its handle.
+    let meet = Vec2::from_ints(7500, 7500);
+    let far_fog = Vec2::from_ints(2000, 14000);
+    game.world_mut().transform.get_mut(rad_e).unwrap().pos = meet;
+    game.world_mut().transform.get_mut(dire_e).unwrap().pos = Vec2::from_ints(7700, 7500);
+    game.world_mut().settle();
+    game.restate();
+    let enemy_id = game.handle_of(0, dire_e).expect("seat 0 sees enemy once");
+
+    // Move enemy hero deep into fog and confirm seat 0 no longer sees it.
+    game.world_mut().transform.get_mut(dire_e).unwrap().pos = far_fog;
+    for _ in 0..10 {
+        let _ = game.step(&[&[], &[]]).expect("step into fog");
+    }
+    let cast0 = Order::Cast {
+        slot: AbilitySlot::of::<0>(),
+        target: Target::None,
+    };
+
+    // Probe all guesses 0..64 via Match::check_ability_layout before the enemy's layout changes.
+    let probe_machine = |game: &LocalMatch| -> Vec<Result<(), RejectReason>> {
+        (0u32..64)
+            .map(|g| {
+                game.test_machine()
+                    .check_ability_layout(slot0, Some(enemy_id), &cast0, Some(g))
+            })
+            .collect()
+    };
+    let before = probe_machine(&game);
+    assert!(
+        before.iter().all(|r| *r == Err(RejectReason::NotYourUnit)),
+        "every foreign layout guess must return NotYourUnit uniformly"
+    );
+
+    // Advance enemy's private ability layout epoch while in fog.
+    game.world_mut()
+        .abilities
+        .get_mut(dire_e)
+        .unwrap()
+        .advance_layout_epoch();
+    let after = probe_machine(&game);
+    assert_eq!(
+        before, after,
+        "foreign layout probes must be invariant to fogged enemy layout epoch changes"
+    );
+
+    // LocalMatch::step must reject foreign unit with NotYourUnit regardless of layout guess,
+    // and reject stale layout on own hero with EmptySlot.
+    let seen = Tick::new(game.tick());
+    let probe_orders = [
+        OutgoingOrder {
+            seq: 1,
+            seen,
+            layout: Some(0),
+            order: RecordedOrder::Unit {
+                unit: Some(enemy_id),
+                order: cast0,
+                queue: QueueMode::Now,
+            },
+        },
+        OutgoingOrder {
+            seq: 2,
+            seen,
+            layout: Some(99),
+            order: RecordedOrder::Unit {
+                unit: Some(enemy_id),
+                order: cast0,
+                queue: QueueMode::Now,
+            },
+        },
+        OutgoingOrder {
+            seq: 3,
+            seen,
+            layout: Some(99),
+            order: RecordedOrder::Unit {
+                unit: None,
+                order: cast0,
+                queue: QueueMode::Now,
+            },
+        },
+    ];
+    let streams = game.step(&[&probe_orders, &[]]).expect("probe step");
+    let rejections: Vec<(u32, RejectReason)> = streams[0]
+        .iter()
+        .filter_map(|m| match m {
+            ServerMsg::OrderRejected { seq, reason } => Some((*seq, *reason)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        rejections,
+        vec![
+            (1, RejectReason::NotYourUnit),
+            (2, RejectReason::NotYourUnit),
+            (3, RejectReason::EmptySlot),
+        ],
+        "LocalMatch must check ownership before layout and enforce stale layout on own unit"
+    );
 }

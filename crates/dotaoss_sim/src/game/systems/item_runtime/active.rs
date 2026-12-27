@@ -82,8 +82,8 @@ impl World {
             carrier_told_to.tells(Team::Radiant) || target_told_to.tells(Team::Radiant),
             carrier_told_to.tells(Team::Dire) || target_told_to.tells(Team::Dire),
         );
-        self.events.push(Event::ItemProc {
-            item,
+        self.events.push(Event::Proc {
+            inflictor: Inflictor::Item(item),
             carrier: wire_id(carrier),
             target: target.map(wire_id),
             visible_to,

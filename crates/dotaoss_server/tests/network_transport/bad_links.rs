@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_client::{Link, Redial, Transport, join};
+use dotaoss_client_sdk::{Link, Redial, Transport, join};
 use dotaoss_proto::{
     ClientMsg, FrameReader, HeroId, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, Role, ServerMsg, SlotId,
     WIRE_PREAMBLE_MAGIC, check_preamble, encode_frame_to_vec, encode_preamble,
@@ -293,7 +293,7 @@ fn half_open_idle_releases_seat(wire: Wire) {
         .expect("connect healthy")
         .with_redial(Redial::OFF);
     let healthy_lobby =
-        dotaoss_client::greet(&mut healthy, Role::Bot, "healthy", None).expect("greet healthy");
+        dotaoss_client_sdk::greet(&mut healthy, Role::Bot, "healthy", None).expect("greet healthy");
     assert_eq!(healthy_lobby.slot, Some(SlotId::of::<0>()));
     // Pump `healthy.recv()` on a background thread so Link automatically answers TCP/WS pings, until
     // the lobby shows it who took the seat of the silent peer.
@@ -316,7 +316,7 @@ fn half_open_idle_releases_seat(wire: Wire) {
     let mut silent = Link::open(endpoint(wire, &silent_line.address.to_string()), WAIT)
         .expect("connect silent")
         .with_redial(Redial::OFF);
-    let lobby = dotaoss_client::greet(&mut silent, Role::Bot, "silent", None).expect("greet");
+    let lobby = dotaoss_client_sdk::greet(&mut silent, Role::Bot, "silent", None).expect("greet");
     assert_eq!(lobby.slot, Some(SlotId::of::<1>()));
     silent_line.dead.store(true, Ordering::Release);
 
@@ -332,7 +332,8 @@ fn half_open_idle_releases_seat(wire: Wire) {
     let mut fresh = Link::open(endpoint(wire, &addr.to_string()), WAIT)
         .expect("connect fresh")
         .with_redial(Redial::OFF);
-    let fresh_lobby = dotaoss_client::greet(&mut fresh, Role::Bot, "fresh", None).expect("reclaim");
+    let fresh_lobby =
+        dotaoss_client_sdk::greet(&mut fresh, Role::Bot, "fresh", None).expect("reclaim");
     assert_eq!(
         fresh_lobby.slot,
         Some(SlotId::of::<1>()),
@@ -524,7 +525,7 @@ fn tcp_idle_timeout_abort_lets_redial_client_reclaim_seat() {
 /// 3. Slow-but-steady TCP spectator surviving past `idle_timeout` via progress reset,
 /// 4. Backlogged WebSocket spectator keeping its seat via control `Ping` heartbeats,
 /// 5. Refused-hello 4-byte-frame flooder cut off cleanly after 64 KiB drain cap,
-/// 6. `dotaoss_client::AsyncLink` spectator enabling `ClientMsg::Compress(Codec::Deflate)`.
+/// 6. `dotaoss_client_sdk::AsyncLink` spectator enabling `ClientMsg::Compress(Codec::Deflate)`.
 #[cfg(feature = "websocket")]
 #[test]
 fn multi_client_tcp_ws_bad_network_stress() {
@@ -603,7 +604,7 @@ fn multi_client_tcp_ws_bad_network_stress() {
     assert!(server.join().expect("server thread").is_ok());
 }
 
-/// Spectates over a [`dotaoss_client::AsyncLink`] with `ClientMsg::Compress(Codec::Deflate)` for ten ticks.
+/// Spectates over a [`dotaoss_client_sdk::AsyncLink`] with `ClientMsg::Compress(Codec::Deflate)` for ten ticks.
 #[cfg(feature = "websocket")]
 fn spectate_compressed(address: SocketAddr) {
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -612,7 +613,7 @@ fn spectate_compressed(address: SocketAddr) {
         .build()
         .expect("async client rt");
     rt.block_on(async move {
-        let mut link = dotaoss_client::AsyncLink::connect(&address.to_string(), WAIT)
+        let mut link = dotaoss_client_sdk::AsyncLink::connect(&address.to_string(), WAIT)
             .await
             .expect("AsyncLink connect");
         let lobby = link

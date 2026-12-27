@@ -100,9 +100,8 @@ fn a_destroyed_mid_tower_leaves_the_pregame_slice() {
         advance(&mut local, &mut sessions, 1, &[]);
     }
     let view = sessions[0].current().expect("final view");
-    assert!(
-        view.game_tick().index() < sessions[0].statics().metadata().rules.pregame_ticks.count()
-    );
+    let horn = sessions[0].statics().metadata().rules.pregame_ticks;
+    assert!(view.game_tick(horn).index() < horn.count());
     assert!(
         !view.units.iter().any(|unit| unit.kind == UnitKind::Tower
             && unit.team == Team::Radiant
@@ -238,14 +237,19 @@ fn a_stunned_hero_receives_no_laning_body_order() {
     let own = sessions[0].own_hero().expect("living victim");
     assert_ne!(own.statuses.bits & StatusFlags::STUNNED, 0);
     assert_eq!(
-        own.statuses.bits & (StatusFlags::FEARED | StatusFlags::CASTING | StatusFlags::CHANNELLING),
+        own.statuses.bits & (StatusFlags::FEARED | StatusFlags::CHANNELLING),
         0,
         "isolate stun from other dispatcher guards"
     );
     assert!(
-        sessions[0].current().expect("view").game_tick().index()
-            < sessions[0].statics().metadata().rules.pregame_ticks.count()
+        !matches!(
+            own.action.map(|a| a.phase),
+            Some(dotaoss_proto::ActionPhase::CastPoint)
+        ),
+        "isolate stun from cast-point guard"
     );
+    let horn = sessions[0].statics().metadata().rules.pregame_ticks;
+    assert!(sessions[0].current().expect("view").game_tick(horn).index() < horn.count());
     assert!(
         orders(
             &mut laning(Team::Radiant, SlotId::of::<0>(), ""),
@@ -371,10 +375,16 @@ fn a_feared_hero_receives_no_laning_body_order() {
     let own = sessions[0].own_hero().expect("living victim");
     assert_ne!(own.statuses.bits & StatusFlags::FEARED, 0);
     assert_eq!(
-        own.statuses.bits
-            & (StatusFlags::STUNNED | StatusFlags::CASTING | StatusFlags::CHANNELLING),
+        own.statuses.bits & (StatusFlags::STUNNED | StatusFlags::CHANNELLING),
         0,
         "isolate fear from other dispatcher guards"
+    );
+    assert!(
+        !matches!(
+            own.action.map(|a| a.phase),
+            Some(dotaoss_proto::ActionPhase::CastPoint)
+        ),
+        "isolate fear from cast-point guard"
     );
     assert!(
         orders(

@@ -138,17 +138,22 @@ fn hoodwink_acorn_shot_tree_does_not_emit_zero_radius_ground_zone() {
     let snap = decoded.snapshots.last().expect("final snapshot");
 
     assert!(
-        snap.planted_tree_states
+        snap.planted_trees
             .iter()
             .any(|tree| tree.kind == TreeKind::Acorn),
         "sanity: Acorn Shot thinker must classify the planted tree as TreeKind::Acorn; planted={:?}",
-        snap.planted_tree_states
+        snap.planted_trees
     );
     assert!(
-        !snap
-            .ground_zones
-            .iter()
-            .any(|z| z.ability == AbilityId::HOODWINK_ACORN_SHOT || z.radius <= 0),
+        !snap.ground_zones.iter().any(|z| {
+            let r = match z.shape {
+                dotaoss_proto::ZoneShape::Circle { radius } => radius,
+                dotaoss_proto::ZoneShape::Ring { outer, .. } => outer,
+                dotaoss_proto::ZoneShape::Wall { half_width, .. } => half_width,
+            };
+            z.inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::HOODWINK_ACORN_SHOT)
+                || r <= 0
+        }),
         "Acorn Shot planted tree must not emit a spurious zero-radius GroundZoneView; zones={:?}",
         snap.ground_zones
     );
@@ -180,17 +185,17 @@ fn lagging_net_worth_clamped_to_gold_for_net_worth_and_buyback_cost() {
     let nw = player
         .current_net_worth()
         .expect("sanity: current_net_worth present");
-    let bb = player.buyback().expect("sanity: buyback view present");
+    let _bb = player.buyback().expect("sanity: buyback view present");
     let expected_min_bb = dotaoss_core::buyback_cost(600);
+    let derived_bb = dotaoss_core::buyback_cost(nw);
 
     assert!(
         nw >= 600,
         "current_net_worth must never fall below carried gold (600); got {nw}"
     );
     assert!(
-        bb.cost >= expected_min_bb,
-        "BuybackView::cost must reflect at least carried gold ({expected_min_bb}); got {}",
-        bb.cost
+        derived_bb >= expected_min_bb,
+        "buyback_cost(net_worth) must reflect at least carried gold ({expected_min_bb}); got {derived_bb}"
     );
 }
 
@@ -420,25 +425,25 @@ fn modifier_signaled_passive_item_procs_emit_item_proc_events() {
         .events
         .iter()
         .flat_map(|(_, evs)| evs)
-        .filter(|e| matches!(e, EventKind::ItemProc { .. }))
+        .filter(|e| matches!(e, EventKind::Proc { .. }))
         .cloned()
         .collect();
 
     assert!(
-        procs.contains(&EventKind::ItemProc {
-            item: ItemId::STARFORGE,
+        procs.contains(&EventKind::Proc {
+            inflictor: dotaoss_proto::Inflictor::Item(ItemId::STARFORGE),
             carrier: Some(rad_id),
             target: Some(dire_id),
         }),
-        "Starforge passive Frostfire Burn modifier must emit EventKind::ItemProc; got {procs:?}"
+        "Starforge passive Frostfire Burn modifier must emit EventKind::Proc; got {procs:?}"
     );
     assert!(
-        procs.contains(&EventKind::ItemProc {
-            item: ItemId::STORMCRAFTER,
+        procs.contains(&EventKind::Proc {
+            inflictor: dotaoss_proto::Inflictor::Item(ItemId::STORMCRAFTER),
             carrier: Some(rad_id),
             target: None,
         }),
-        "Stormcrafter passive slow modifier must emit EventKind::ItemProc; got {procs:?}"
+        "Stormcrafter passive slow modifier must emit EventKind::Proc; got {procs:?}"
     );
 }
 

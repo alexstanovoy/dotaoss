@@ -24,21 +24,23 @@ fn a_public_split_earth_echo_matches_live_and_replay_through_fog() {
     let marker = |v: &WorldView| {
         v.ground_zones
             .iter()
-            .find(|z| z.ability == Ab::SPLIT_EARTH && z.center == center)
+            .find(|z| {
+                z.inflictor == dotaoss_proto::Inflictor::Ability(Ab::SPLIT_EARTH) && z.at == center
+            })
             .copied()
     };
     s.wait_until(2.s(), "Dire sees public Split Earth echo", |srv| {
         marker(&srv.view_of(riki)).is_some()
     });
     assert_eq!(
-        marker(&s.view_of(riki)).unwrap().remaining_ticks,
+        marker(&s.view_of(riki)).unwrap().remaining,
         dotaoss_proto::Ticks::ZERO
     );
     assert!(
         s.view_of(riki)
             .ground_zones
             .iter()
-            .any(|z| z.ability == Ab::SMOKE_SCREEN)
+            .any(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(Ab::SMOKE_SCREEN))
     );
     assert!(
         s.view_of(riki)
@@ -49,7 +51,7 @@ fn a_public_split_earth_echo_matches_live_and_replay_through_fog() {
         s.view_of(lesh)
             .ground_zones
             .iter()
-            .all(|z| z.ability != Ab::SMOKE_SCREEN)
+            .all(|z| z.inflictor != dotaoss_proto::Inflictor::Ability(Ab::SMOKE_SCREEN))
     );
 
     s.advance(11.s());

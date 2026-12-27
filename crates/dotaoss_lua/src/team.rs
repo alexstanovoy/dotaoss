@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{HeroId, MapId, SlotId, Team};
 use luagee::{Error, Keys, Limit, Limits, Lua, LuaError, TableId, Value, Vm};
 
@@ -330,7 +330,7 @@ impl LuaTeam {
         &mut self,
         map: MapId,
         rules: dotaoss_proto::RulePreset,
-        lobby: &dotaoss_client::Lobby,
+        lobby: &dotaoss_client_sdk::Lobby,
         reset_picks: bool,
     ) -> Result<(), BindingError> {
         let mut state = self.state.borrow_mut();
@@ -349,7 +349,7 @@ impl LuaTeam {
         &mut self,
         map: MapId,
         rules: dotaoss_proto::RulePreset,
-        lobby: &dotaoss_client::Lobby,
+        lobby: &dotaoss_client_sdk::Lobby,
     ) -> Result<(), BindingError> {
         if self.last_tick.is_some() || self.last_selection_tick.is_some() {
             return Err(BindingError::Configuration(
@@ -364,7 +364,7 @@ impl LuaTeam {
         &mut self,
         map: MapId,
         rules: dotaoss_proto::RulePreset,
-        lobby: &dotaoss_client::Lobby,
+        lobby: &dotaoss_client_sdk::Lobby,
     ) -> Result<(), BindingError> {
         if self.last_tick.is_some() {
             return Err(BindingError::Configuration(
@@ -396,7 +396,7 @@ impl LuaTeam {
         &mut self,
         map: MapId,
         rules: dotaoss_proto::RulePreset,
-        lobby: &dotaoss_client::Lobby,
+        lobby: &dotaoss_client_sdk::Lobby,
     ) -> Result<(), BindingError> {
         self.set_lobby(map, rules, lobby, true)
     }

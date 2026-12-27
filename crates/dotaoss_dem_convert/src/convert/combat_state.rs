@@ -23,8 +23,9 @@ use dotaoss_proto::{
 };
 #[cfg(feature = "viewer")]
 use dotaoss_proto::{
-    DeathRecap, HeroId, MAX_RECAP_ENTRIES, MAX_RECAP_ROWS, RECAP_WINDOW_TICKS, RecapAttacker,
-    RecapEntry, RecapKiller, RecapRow, RelocationCause, SceneAudience, SlotId, UnitKind,
+    DeathPose, DeathRecap, HeroId, MAX_RECAP_ENTRIES, MAX_RECAP_ROWS, RECAP_WINDOW_TICKS,
+    RecapAttacker, RecapEntry, RecapKiller, RecapRow, RelocationCause, SceneAudience, SlotId,
+    UnitKind,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -213,8 +214,8 @@ mod viewer_trackers {
         present: bool,
     }
 
-    /// Emits `PositionDiscontinuity`, `UnitSpawned`, `UnitRespawned`, and `UnitDeathPose`
-    /// events from consecutive snapshots and combat events.
+    /// Emits `PositionDiscontinuity`, `UnitSpawned`, `UnitRespawned`, and `Died.pose`
+    /// fields from consecutive snapshots and combat events.
     #[derive(Default)]
     pub(crate) struct LifecycleAndJumpTracker {
         initialized: bool,
@@ -357,7 +358,7 @@ mod viewer_trackers {
                 }
             }
 
-            // 2. Deaths (UnitDeathPose) for units that disappeared from `view.units`.
+            // 2. Death poses for units that disappeared from `view.units`.
             let died_ids: BTreeSet<EntityId> = events
                 .iter()
                 .filter_map(|ev| match *ev {
@@ -391,15 +392,34 @@ mod viewer_trackers {
             }
             death_poses.sort_unstable_by_key(|&(unit, _)| unit);
             for (unit, prev) in death_poses {
-                emitted.push(EventKind::UnitDeathPose {
-                    unit,
+                let pose = Some(DeathPose {
                     at: prev.pos,
                     facing: prev.facing,
-                    audience: Some(SceneAudience {
-                        event: prev.seen_by,
-                        ..SceneAudience::default()
-                    }),
                 });
+                let audience = Some(Box::new(SceneAudience {
+                    event: prev.seen_by,
+                    ..SceneAudience::default()
+                }));
+                if let Some(EventKind::Died {
+                    pose: existing_pose,
+                    audience: existing_audience,
+                    ..
+                }) = events.iter_mut().find(
+                    |ev| matches!(ev, EventKind::Died { unit: died_unit, .. } if *died_unit == unit),
+                ) {
+                    *existing_pose = pose;
+                    *existing_audience = audience;
+                } else {
+                    emitted.push(EventKind::Died {
+                        unit,
+                        killer: None,
+                        denied: false,
+                        assists: 0,
+                        credited_hero: None,
+                        pose,
+                        audience,
+                    });
+                }
             }
 
             self.dead_heroes.extend(currently_dead_heroes);
@@ -846,7 +866,7 @@ fn ability_button(unit: &UnitView, slot: AbilitySlot) -> Option<Inflictor> {
 fn item_button(unit: &UnitView, slot: ItemSlot) -> Option<Inflictor> {
     let item = match slot {
         ItemSlot::TOWN_PORTAL => unit.town_portal.as_ref().map(|item| item.id),
-        ItemSlot::NEUTRAL => unit.neutral.map(|neutral| neutral.artifact),
+        ItemSlot::NEUTRAL => unit.neutral.and_then(|neutral| neutral.artifact),
         _ => {
             let item = unit.items.get(usize::from(slot.index()))?;
             item.as_ref().map(|item| item.id)
@@ -932,8 +952,7 @@ impl RecentAimTracker {
 /// Priority tier matching `dotaoss_server::game::perspective::event_priority`.
 const fn event_priority(event: &EventKind) -> u8 {
     match event {
-        EventKind::RetiredItemState { .. }
-        | EventKind::StructureDestroyed { .. }
+        EventKind::StructureDestroyed { .. }
         | EventKind::BossFell { .. }
         | EventKind::MegaCreeps { .. }
         | EventKind::BoughtBack { .. }
@@ -943,13 +962,12 @@ const fn event_priority(event: &EventKind) -> u8 {
         | EventKind::Captured { .. }
         | EventKind::ShrineActivated { .. }
         | EventKind::Teleported { .. }
-        | EventKind::RuneSpawned { .. }
         | EventKind::RuneActivated { .. }
         | EventKind::RuneBottled { .. }
         | EventKind::RuneDenied { .. }
-        | EventKind::LotusGrown { .. }
         | EventKind::LotusPlucked { .. }
-        | EventKind::BossRoared { .. } => 1,
+        | EventKind::BossRoared { .. }
+        | EventKind::Paid { .. } => 1,
         EventKind::AbilityCast { .. }
         | EventKind::ItemUsed { .. }
         | EventKind::ItemDestroyed { .. }
@@ -959,7 +977,7 @@ const fn event_priority(event: &EventKind) -> u8 {
         | EventKind::TreeFelled { .. }
         | EventKind::TreeGrew { .. }
         | EventKind::PositionDiscontinuity { .. }
-        | EventKind::ItemProc { .. }
+        | EventKind::Proc { .. }
         | EventKind::GateWarped { .. } => 2,
         EventKind::Damaged { .. }
         | EventKind::Healed { .. }
@@ -968,8 +986,7 @@ const fn event_priority(event: &EventKind) -> u8 {
         EventKind::ProjectileLaunched { .. }
         | EventKind::ProjectileEnded { .. }
         | EventKind::UnitSpawned { .. }
-        | EventKind::UnitRespawned { .. }
-        | EventKind::UnitDeathPose { .. } => 4,
+        | EventKind::UnitRespawned { .. } => 4,
     }
 }
 
@@ -1346,7 +1363,6 @@ pub(super) mod tests {
         UnitView {
             activity: Default::default(),
             objective_ready: None,
-            deny: None,
             barriers: Vec::new(),
             id,
             kind: UnitKind::CreepMelee,
@@ -1366,16 +1382,13 @@ pub(super) mod tests {
             attack_range: Fixed::from_int(150),
             attack_time: dotaoss_proto::GameSpan::from_millis(1700),
             attack_point: dotaoss_proto::GameSpan::from_millis(300),
-            attack_speed: 100,
-            attack_speed_fraction: 0,
+            attack_speed: Fixed::from_int(100),
             armor: Fixed::ZERO,
             magic_resist: Fixed::ZERO,
             status_resist: Fixed::ZERO,
             evasion: Fixed::ZERO,
             collision: Fixed::from_int(24),
             bound: Fixed::from_int(24),
-            vision_radius: Some(Fixed::from_int(800)),
-            true_sight_radius: Some(Fixed::ZERO),
             statuses: dotaoss_proto::StatusFlags::default(),
             attributes: dotaoss_proto::Attributes::ZERO,
             primary: None,
@@ -1387,31 +1400,29 @@ pub(super) mod tests {
             effects: Vec::new(),
             town_portal: None,
             neutral_creep: None,
-            cast: None,
-            queue: Vec::new(),
             seen_by: Some(SeenBy {
                 radiant: true,
                 dire: true,
             }),
             hit_health: None,
             vision_grant: None,
-            cast_rates: None,
             gathering: None,
             lit_for: None,
             forced: None,
-            channel: None,
             creep_tier: None,
-            action_phase: None,
-            ability_layout_epoch: 0,
-            active_item: None,
-            controllable_by: None,
+            action: None,
+            host: None,
+            look: 0,
+            upgrades: dotaoss_proto::UnitUpgrades::default(),
             is_illusion: false,
-            model_team_override: None,
             neutral: None,
-            control_host: None,
             template: None,
             summoned_by: None,
-            hidden_abilities: Vec::new(),
+            own: Some(dotaoss_proto::OwnUnitView {
+                vision_radius: Fixed::from_int(800),
+                true_sight_radius: Fixed::ZERO,
+                ..Default::default()
+            }),
         }
     }
 
@@ -1591,7 +1602,11 @@ pub(super) mod tests {
         let died: Vec<EntityId> = events
             .iter()
             .filter_map(|ev| match *ev {
-                EventKind::UnitDeathPose { unit, .. } => Some(unit),
+                EventKind::Died {
+                    unit,
+                    pose: Some(_),
+                    ..
+                } => Some(unit),
                 _ => None,
             })
             .collect();

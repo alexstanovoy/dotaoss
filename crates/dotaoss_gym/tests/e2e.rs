@@ -493,11 +493,11 @@ fn a_lane_creep_killing_the_first_mid_tower_finishes_the_match_for_both_seats() 
                     unit: None,
                     cheat: Box::new(Cheat::SetVitals {
                         target: Target::Unit(tower_handle),
-                        hp: Some(dotaoss_proto::CheatHp::of::<1>()),
-                        mana: None,
+                        vitals: dotaoss_proto::CheatVitals::Hp(dotaoss_proto::CheatHp::of::<1>()),
                     }),
                 },
                 seen,
+                layout: None,
             },
             OutgoingOrder {
                 seq: 2,
@@ -509,6 +509,7 @@ fn a_lane_creep_killing_the_first_mid_tower_finishes_the_match_for_both_seats() 
                     }),
                 },
                 seen,
+                layout: None,
             },
         ];
         let before_creeps: Vec<_> = full
@@ -763,6 +764,7 @@ fn match_rule_overrides_apply_end_to_end() {
                 cheat: Box::new(Cheat::Suicide),
             },
             seen: Tick::new(game.tick()),
+            layout: None,
         };
         seq += 1;
         game.step(&[Some(suicide), None]).expect("death tick");
@@ -953,6 +955,7 @@ fn a_spec_that_takes_cheats_accepts_one_mid_game_and_one_that_does_not_refuses_i
                 }),
             },
             seen: Tick::new(game.tick()),
+            layout: None,
         };
         let told = game.step(&[Some(gift), None]).expect("a step");
         let refused = told[0].iter().find_map(|message| match message {
@@ -1140,7 +1143,7 @@ fn seat_episode_folds_only_each_seats_delivered_tactical_lines() {
     impl SeatActions for Action {
         const PER_SEAT: usize = 1;
 
-        fn seat(&self, _: usize) -> &[Option<dotaoss_client::IssuedOrder>] {
+        fn seat(&self, _: usize) -> &[Option<dotaoss_client_sdk::IssuedOrder>] {
             &[]
         }
 
@@ -1180,7 +1183,7 @@ fn seat_episode_folds_only_each_seats_delivered_tactical_lines() {
 fn begin_with_applies_setup_cheats_and_leaves_match_cheat_free() {
     use std::sync::Arc;
 
-    use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+    use dotaoss_client_sdk::{ClientSession, MatchStatic, SessionOptions};
     use dotaoss_proto::{CheatGameTime, CheatGold, OutgoingOrder, RecordedOrder, SlotId};
 
     let spec = duel(5, 10);
@@ -1249,6 +1252,7 @@ fn begin_with_applies_setup_cheats_and_leaves_match_cheat_free() {
             }),
         },
         seen: Tick::new(game.tick()),
+        layout: None,
     };
     let told = game.step(&[Some(later_cheat), None]).expect("step");
     let refused = told[0].iter().find_map(|message| match message {
@@ -1380,6 +1384,7 @@ fn truth_queries_cover_net_worth_borrowed_health_companion_vision_reach_and_snap
             queue: QueueMode::Now,
         },
         seen: Tick::new(game.tick()),
+        layout: None,
     };
     game.advance::<GymError>(&[Some(give_circlet), None, None], 20, |_| Ok(()))
         .expect("walk and give");
@@ -1398,6 +1403,7 @@ fn truth_queries_cover_net_worth_borrowed_health_companion_vision_reach_and_snap
             queue: QueueMode::Now,
         },
         seen: Tick::new(game.tick()),
+        layout: None,
     };
     game.advance::<GymError>(&[Some(toggle_on), None, None], 20, |_| Ok(()))
         .expect("armlet ramp");
@@ -1418,6 +1424,7 @@ fn truth_queries_cover_net_worth_borrowed_health_companion_vision_reach_and_snap
             queue: QueueMode::Now,
         },
         seen: Tick::new(game.tick()),
+        layout: None,
     };
     game.step(&[Some(toggle_off), None, None])
         .expect("armlet off");
@@ -1444,6 +1451,7 @@ fn truth_queries_cover_net_worth_borrowed_health_companion_vision_reach_and_snap
             queue: QueueMode::Now,
         },
         seen: Tick::new(game.tick()),
+        layout: None,
     };
     game.advance::<GymError>(&[Some(cast_bear), None, None], 60, |_| Ok(()))
         .expect("summon bear");
@@ -1480,6 +1488,7 @@ fn truth_queries_cover_net_worth_borrowed_health_companion_vision_reach_and_snap
             queue: QueueMode::Now,
         },
         seen: Tick::new(game.tick()),
+        layout: None,
     };
     game.step(&[Some(move_far), None, None]).expect("move");
     assert!(game.truth().walk_state(0).unfinished);
@@ -1648,6 +1657,7 @@ fn truth_owned_net_worth_matches_alchemist_gifted_scepter_and_clockwerk_eaten_ch
             queue: QueueMode::Now,
         },
         seen: Tick::new(game.tick()),
+        layout: None,
     };
     game.advance::<GymError>(&[Some(gift_scepter), None, None], 20, |_| Ok(()))
         .expect("gift scepter");
@@ -1694,6 +1704,7 @@ fn truth_owned_net_worth_matches_alchemist_gifted_scepter_and_clockwerk_eaten_ch
             queue: QueueMode::Now,
         },
         seen: Tick::new(game.tick()),
+        layout: None,
     };
     game.advance::<GymError>(&[Some(eat_chainmail), None], 5, |_| Ok(()))
         .expect("eat chainmail");

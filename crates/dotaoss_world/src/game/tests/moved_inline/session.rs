@@ -671,9 +671,10 @@ mod tests {
     }
 
     fn sight_parity_grid(info: &MatchInfo, focus: &[Vec2]) -> Vec<Vec2> {
+        let geom = dotaoss_core::match_info::MatchGeometry::new(info).expect("geometry");
         let mut pts = Vec::with_capacity(16 * 16 + focus.len() + 2);
-        pts.push(info.fountains[0]);
-        pts.push(info.fountains[1]);
+        pts.push(geom.fountains()[0]);
+        pts.push(geom.fountains()[1]);
         pts.extend_from_slice(focus);
         // 16x16 dense grid spanning the playable DOTA_ID terrain (lanes, river, cliffs, trees, pits).
         for gx in 0..16i32 {

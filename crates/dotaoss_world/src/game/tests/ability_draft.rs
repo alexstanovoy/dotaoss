@@ -758,8 +758,7 @@ fn spectre_bane_draft(basics: [AbilityId; 3], ultimate: AbilityId) -> (World, Ma
         &mut world,
         0,
         Cheat::RefreshHero {
-            spells: true,
-            health: true,
+            what: dotaoss_proto::RefreshWhat::Both,
         },
     );
     (world, cfg)

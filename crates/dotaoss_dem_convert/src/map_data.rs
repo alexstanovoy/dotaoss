@@ -3,17 +3,22 @@
 
 use std::sync::OnceLock;
 
-use dotaoss_core::map::{MapEdition, TERRAIN_CELLS, TRM_TO_MAP_TREE, Terrain, earlier_map};
+use dotaoss_core::map::{MapEdition, TRM_TO_MAP_TREE, Terrain, earlier_map};
 use dotaoss_core::vision::SightMap;
 use dotaoss_core::{MapDef, rules};
-use dotaoss_proto::{MatchInfo, Pick, RulePreset, ShopZoneView, Team, TickMode, UnitKind, Vec2};
+use dotaoss_proto::{MatchInfo, Pick, RulePreset, Team, TickMode, UnitKind, Vec2};
 
 /// Decoded static terrain, forest, and opaque fog-blocker cells of the Dota map, as one span of
 /// its builds had them.
 pub(crate) struct DotaMapData {
+    pub edition: MapEdition,
     pub terrain: Terrain,
     pub sight_map: SightMap,
     pub trees: Vec<Vec2>,
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "verified by map_data unit tests")
+    )]
     pub opaque_cells: Vec<(u16, u16)>,
     /// The index in `trees` of each tree by the number Dota gives it: its bit in
     /// `m_bWorldTreeState` and the target of a `CAST_TARGET_TREE` order.
@@ -26,14 +31,20 @@ impl DotaMapData {
         static EARLIER: OnceLock<DotaMapData> = OnceLock::new();
         match MapEdition::from_replay_build(header_build)? {
             MapEdition::Until6999 => Some(EARLIER.get_or_init(Self::earlier)),
-            MapEdition::Current => Some(Self::latest()),
+            MapEdition::From7023 => Some(Self::latest()),
         }
     }
 
     /// The map `dotaoss_core` has too.
     pub(crate) fn latest() -> &'static Self {
         static LATEST: OnceLock<DotaMapData> = OnceLock::new();
-        LATEST.get_or_init(|| Self::new(latest_terrain().clone(), TRM_TO_MAP_TREE.to_vec()))
+        LATEST.get_or_init(|| {
+            Self::new(
+                MapEdition::From7023,
+                latest_terrain().clone(),
+                TRM_TO_MAP_TREE.to_vec(),
+            )
+        })
     }
 
     fn earlier() -> Self {
@@ -54,16 +65,17 @@ impl DotaMapData {
         terrain.fow_blockers[earlier_map::WALL_INDEX] = earlier_map::WALL.into();
         let numbers = (0u16..).take(trees.len()).collect();
         terrain.trees = trees.into_boxed_slice();
-        Self::new(terrain, numbers)
+        Self::new(MapEdition::Until6999, terrain, numbers)
     }
 
-    fn new(terrain: Terrain, tree_numbers: Vec<u16>) -> Self {
+    fn new(edition: MapEdition, terrain: Terrain, tree_numbers: Vec<u16>) -> Self {
         let sight_map =
             SightMap::from_terrain(dotaoss_core::DOTA_ID, RulePreset::Default, &terrain)
                 .expect("the dota map has a sight map over any ground");
         let trees = terrain.tree_positions();
         assert_eq!(trees.len(), tree_numbers.len());
         Self {
+            edition,
             sight_map,
             trees,
             opaque_cells: terrain.fow_wall_cells(),
@@ -112,24 +124,15 @@ fn run_lengths(cells: &[u8]) -> Box<[(u16, u8)]> {
 pub(crate) fn build_match_info(match_id: u64, picks: Vec<Pick>, data: &DotaMapData) -> MatchInfo {
     let map: &MapDef = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
     let rules = dotaoss_core::default_rules(map);
-    let catalogue = dotaoss_core::Catalogue::FULL.items();
-    let shop = dotaoss_core::shop_entries(dotaoss_core::Catalogue::FULL);
-    let secret_shops: Vec<ShopZoneView> = map.secret_shops.iter().map(|s| s.view()).collect();
     MatchInfo {
         match_id,
         map: dotaoss_core::DOTA_ID,
+        map_edition: data.edition,
         tick_rate: rules::TICKS_PER_SECOND as u16,
-        trees: data.trees.clone(),
-        terrain_cells: TERRAIN_CELLS as u32,
-        terrain_rle: data.terrain.terrain_rle.to_vec(),
-        opaque_cells: data.opaque_cells.clone(),
         mode: TickMode::Realtime,
         picks,
-        shop,
-        fountains: map.fountains,
         cheats: false,
-        catalogue,
-        secret_shops,
+        catalogue: dotaoss_core::Catalogue::FULL.items(),
         neutral_items: true,
         rules,
     }

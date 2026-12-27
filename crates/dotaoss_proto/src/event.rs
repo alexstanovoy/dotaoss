@@ -21,27 +21,37 @@ pub enum DamageKind {
     Pure,
 }
 
-/// Why a death credited one component of gold. Variants are append-only.
+/// Why a gold payment was credited. Variants are append-only.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum GoldAwardKind {
+pub enum GoldWhy {
     KillBounty,
     FlagbearerBonus,
-    AssistGold,
+    Assist,
+    Team,
+    Boss,
+    Ability(AbilityId),
+    Item(ItemId),
+    Rune,
 }
 
-/// One actual credit associated with a death, before presentation or aggregation.
+/// Currency credited to a seat. Variants are append-only.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct GoldAward {
-    pub recipient: SlotId,
-    /// The recipient's side, for independent income privacy when a death rewards both sides.
-    pub team: Team,
-    pub kind: GoldAwardKind,
-    /// Gold the recipient's purse took.
-    pub amount: i32,
-    /// Gold the credit was worth before the purse's cap, after the recipient's income: the
-    /// amount Dota's client shows as earned (its floater, coins and sound) when a full purse
-    /// takes none of it.
-    pub gross: i32,
+pub enum Payment {
+    /// Gold credited to a seat (`amount` entered the purse; `gross` is the pre-cap value).
+    Gold {
+        amount: i32,
+        gross: i32,
+        why: GoldWhy,
+    },
+    /// Madstone credited to a seat.
+    Madstone { amount: u16 },
+}
+
+/// Where and how a dying body was last seen.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct DeathPose {
+    pub at: Vec2,
+    pub facing: Angle,
 }
 
 /// How a projectile left the simulation.
@@ -124,38 +134,21 @@ pub enum EventKind {
         killer: Option<EntityId>,
         /// Whether the killer was on the same team, making this a deny.
         denied: bool,
-        /// Retired: always zero. `bounty` tells it.
-        gold: i32,
-        /// Gold paid to the credited hero's seat: its bounty and assist-gold
-        /// share, a flagbearer's bonus and a tower's team bounty on top.
-        /// On a deny only a tower's half team bounty. A shared nonhero finish
-        /// reports the total paid to its recipients. Absent to the side that did not earn a
-        /// non-hero kill: another's income is its own. A hero kill's gold
-        /// is public, as Dota's kill feed tells it.
-        bounty: Option<i32>,
         /// The seats of the enemy heroes besides the killer that dealt damage
         /// to, or put a debuff on, the fallen hero in the twenty seconds
         /// before it fell (Dota's assists), one bit for each: bit `n` is the
         /// seat numbered `n`. Zero for any other unit, and withheld with the
         /// killer from a side that is not told it.
         assists: u16,
-        /// Disclosed credit components, when a breakdown is provided. Each side learns only
-        /// its own recipients' awards; a full spectator learns all of them. An income recipient
-        /// can receive this fact without seeing the fallen unit or its killer.
-        #[serde(
-            deserialize_with = "crate::bounded::option_boxed_seq::<_, _, { crate::limits::MAX_DEATH_GOLD_AWARDS }>"
-        )]
-        awards: Option<Box<Vec<GoldAward>>>,
         /// The publicly announced hero awarded credit for a real hero death.
         /// May differ from the physical killer. None for other unit deaths or
         /// when no individual hero receives the kill.
         // Keep the optional handle out of the common event footprint.
         credited_hero: Option<Box<EntityId>>,
-        /// What `bounty` was worth before the purse's cap: gold the credited hero's seat was
-        /// due, counted as `bounty` counts it, whether or not a full purse took it. Told as
-        /// `bounty` is. Saturates at `u16::MAX`, far above what one fall pays, which keeps the
-        /// event no larger than the limits of a batch allow.
-        bounty_gross: Option<u16>,
+        /// Where and which way the dying body stood, told only to sides that saw it fall.
+        pose: Option<DeathPose>,
+        /// Exact event-time disclosure for the death pose, retained only in a full recording.
+        audience: Option<Box<SceneAudience>>,
     },
     /// A unit's ability took effect.
     ///
@@ -166,6 +159,8 @@ pub enum EventKind {
         ability: AbilityId,
         /// The ground aim, when this perspective is entitled to the order's point.
         point: Option<Vec2>,
+        /// Secondary ground point for vector-targeted casts (`end`), under the same disclosure as `point`.
+        aim_end: Option<Box<Vec2>>,
         /// The aimed unit, independent of the ground aim of a vector cast.
         target: Option<Box<EntityId>>,
         /// The caster's facing when the cast was committed.
@@ -173,7 +168,7 @@ pub enum EventKind {
         /// The ability's carried rank, to the side that can see the ability bar.
         level: Option<u8>,
         /// Exact event-time disclosure, retained only in a full recording.
-        audience: Option<SceneAudience>,
+        audience: Option<Box<SceneAudience>>,
     },
     /// A hero gained a level. Not sent for a level gained while it is dead,
     /// and told to the other side only when it sees the hero.
@@ -254,8 +249,8 @@ pub enum EventKind {
     /// see its spot, as the forest a side is shown changes only where it
     /// looks ([`WorldView::felled_trees`](crate::WorldView::felled_trees)).
     TreeFelled {
-        /// Where it stood: a spot of
-        /// [`MatchInfo::trees`](crate::MatchInfo::trees) or of
+        /// Where it stood: a static map tree
+        /// ([`MatchInfo::map_edition`](crate::MatchInfo::map_edition)) or one of
         /// [`WorldView::planted_trees`](crate::WorldView::planted_trees).
         at: Vec2,
         /// Who brought it down, told as a blow's dealer is; `None` for one
@@ -265,8 +260,8 @@ pub enum EventKind {
     /// One of the map's own trees grew back. Told to the sides that see its
     /// spot.
     TreeGrew {
-        /// Where it stands: a spot of
-        /// [`MatchInfo::trees`](crate::MatchInfo::trees).
+        /// Where it stands: a static map tree
+        /// ([`MatchInfo::map_edition`](crate::MatchInfo::map_edition)).
         at: Vec2,
     },
     /// A unit used an item and it took effect, as an
@@ -284,14 +279,6 @@ pub enum EventKind {
         /// The aimed unit, when any. Another side that cannot see it receives neither its id nor
         /// its position; full streams retain it so replay POVs can apply unit sight.
         target: Option<EntityId>,
-    },
-    /// A rune appeared at a spot of the map. Told only to sides whose
-    /// completed-tick snapshot shows it.
-    RuneSpawned {
-        /// Which rune.
-        kind: RuneKind,
-        /// Where it lies.
-        at: Vec2,
     },
     /// A hero took a rune and it took effect, at once or out of a Bottle.
     /// Told to the sides that see the hero, and to its own.
@@ -325,13 +312,6 @@ pub enum EventKind {
         at: Vec2,
         /// The hero's side.
         team: Team,
-    },
-    /// A Lotus Pool grew a lotus. Told to both sides.
-    LotusGrown {
-        /// The pool.
-        pool: EntityId,
-        /// Which lotus.
-        tier: LotusTier,
     },
     /// A hero plucked a lotus from a pool and has it in its bag. Told to
     /// both sides.
@@ -396,13 +376,6 @@ pub enum EventKind {
         /// The seat that bought back.
         slot: SlotId,
     },
-    /// Retired item-state event. Never emitted; its tag and payload remain reserved.
-    RetiredItemState {
-        unit: EntityId,
-        slot: crate::ItemSlot,
-        item: ItemId,
-        active: bool,
-    },
     /// A unit's position jumped: it was put somewhere in an instant, so that a client must not
     /// draw it moving through the places between. Told, by the rule that sets the unit down, for
     /// every such placement the simulation makes (a Blink, a teleport's arrival, a swap, a pull
@@ -464,26 +437,25 @@ pub enum EventKind {
         facing: Angle,
         audience: Option<SceneAudience>,
     },
-    /// Where a dying body was seen, separate from a public kill announcement.
-    UnitDeathPose {
-        unit: EntityId,
-        at: Vec2,
-        facing: Angle,
-        audience: Option<SceneAudience>,
-    },
-    /// A passive or reactive item trigger fired on a unit (chain lightning, bash, critical
-    /// strike, pierce, cleave, split shot, echo strike, mana break, spell proc, spell block,
-    /// spell reflection, combo breaker, static charge, or cooldown on-hit proc).
+    /// Gold or Madstone credited to a seat.
     ///
-    /// Told to the sides that see the carrier or the target (and to the carrier's own side);
-    /// each unit handle is withheld (`None`) from a side that does not see that unit.
-    ItemProc {
-        /// Which item triggered.
-        item: ItemId,
-        /// The unit carrying or wearing the triggered item; `None` to a side that does not see it.
+    /// Told to the recipient's side and full views; `from` is disclosed only while the viewer
+    /// sees that body.
+    Paid {
+        to: SlotId,
+        team: Team,
+        payment: Payment,
+        from: Option<EntityId>,
+    },
+    /// An ability or item passive/reactive trigger fired on a unit (cleave sweep, chain
+    /// lightning, bash, critical strike, pierce, split shot, echo strike, mana break, spell
+    /// proc, spell block, spell reflection, combo breaker, static charge, or on-hit proc).
+    ///
+    /// Told to sides that see the carrier or the target (and to the carrier's own side); each
+    /// unit handle is withheld (`None`) from a side that does not see that unit.
+    Proc {
+        inflictor: Inflictor,
         carrier: Option<EntityId>,
-        /// The unit the trigger acted on, when targeted or distinct; `None` for self-only procs
-        /// or when unseen by this side.
         target: Option<EntityId>,
     },
 }

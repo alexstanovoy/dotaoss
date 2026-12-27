@@ -3,12 +3,12 @@
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use dotaoss_proto::{
-    EventKind, LEN_PREFIX, MAX_PAYLOAD_LEN, REPLAY_PREAMBLE_MAGIC, ReplayRecord, ServerMsg, Tick,
-    TickRate, WorldView, encode_frame, encode_preamble,
+    EventKind, LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, ServerMsg, Tick, TickRate,
+    WorldView, encode_frame, encode_replay_header,
 };
 use zstd::stream::write::Encoder;
 
@@ -31,23 +31,31 @@ const WINDOW_LOG: u32 = 21;
 /// The room left for the stream's end on the normal close path.
 const CLOSE_MARGIN: u64 = 256 << 10;
 
-/// Zstandard empty last raw block (RFC 8878 §3.1.1.2.1): terminates a flushed frame cleanly when
-/// content checksums are disabled (`include_checksum(false)`).
+/// Zstandard empty last raw block (RFC 8878 §3.1.1.2.1): terminates an already-opened flushed
+/// frame cleanly when content checksums are disabled (`include_checksum(false)`).
 const ZSTD_EMPTY_LAST_BLOCK: [u8; 3] = [0x01, 0x00, 0x00];
+
+/// Complete minimal valid empty Zstandard frame (RFC 8878 §3.1.1.1: magic + single-segment FCS=0
+/// descriptor + 1-byte FCS 0 + empty last raw block), used when a cap triggers before any Zstd
+/// frame header bytes have been written to disk.
+const ZSTD_EMPTY_FRAME: [u8; 9] = [0x28, 0xB5, 0x2F, 0xFD, 0x20, 0x00, 0x01, 0x00, 0x00];
 
 /// Sink under the Zstandard encoder. Near the size cap it stages the encoder's exact compressed
 /// bytes for one candidate record before committing them to the output.
 struct GateSink {
     output: Output,
     written: Arc<AtomicU64>,
+    /// True once at least one byte of the current Zstandard frame has been written to `output`.
+    frame_open: Arc<AtomicBool>,
     staged: Option<Vec<u8>>,
 }
 
 impl GateSink {
-    fn new(output: Output, written: Arc<AtomicU64>) -> Self {
+    fn new(output: Output, written: Arc<AtomicU64>, frame_open: Arc<AtomicBool>) -> Self {
         Self {
             output,
             written,
+            frame_open,
             staged: None,
         }
     }
@@ -60,10 +68,22 @@ impl GateSink {
         self.staged.take().unwrap_or_default()
     }
 
+    /// Writes non-Zstd bytes (header or trailer) without marking a Zstd frame open.
+    fn commit_raw(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.output.write_all(bytes)?;
+        self.written
+            .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Writes compressed Zstd frame bytes and marks the active Zstd frame open.
     fn commit(&mut self, bytes: &[u8]) -> std::io::Result<()> {
         self.output.write_all(bytes)?;
         self.written
             .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        if !bytes.is_empty() {
+            self.frame_open.store(true, Ordering::Relaxed);
+        }
         Ok(())
     }
 
@@ -80,6 +100,9 @@ impl Write for GateSink {
         }
         let n = self.output.write(buf)?;
         self.written.fetch_add(n as u64, Ordering::Relaxed);
+        if n > 0 {
+            self.frame_open.store(true, Ordering::Relaxed);
+        }
         Ok(n)
     }
 
@@ -180,6 +203,7 @@ pub struct ReplayBuffers {
 pub struct ReplayWriter {
     out: Option<Encoder<'static, GateSink>>,
     written: Arc<AtomicU64>,
+    frame_open: Arc<AtomicBool>,
     /// Unpacked frame bytes written into the stream so far.
     unpacked: u64,
     /// Unpacked bytes fed into the encoder since the last flush.
@@ -329,16 +353,17 @@ impl ReplayWriter {
         let has_replay = replay.is_some();
         if let Some(output) = replay {
             let written = Arc::new(AtomicU64::new(0));
-            let mut sink = GateSink::new(output, Arc::clone(&written));
-            sink.commit(&encode_preamble(
-                REPLAY_PREAMBLE_MAGIC,
+            let frame_open = Arc::new(AtomicBool::new(false));
+            let mut sink = GateSink::new(output, Arc::clone(&written), Arc::clone(&frame_open));
+            sink.commit_raw(&encode_replay_header(ReplayHeader::current(
                 dotaoss_core::BUILD_ID,
-            ))?;
+            )))?;
             let mut encoder = Encoder::new(sink, LEVEL)?;
             encoder.window_log(WINDOW_LOG)?;
             encoder.include_checksum(false)?;
             writer.out = Some(encoder);
             writer.written = written;
+            writer.frame_open = frame_open;
             // The trailer is written after the stream, inside the cap.
             let max = max_bytes.unwrap_or(DEFAULT_REPLAY_MAX_BYTES);
             writer.file_max_bytes = max;
@@ -364,6 +389,7 @@ impl ReplayWriter {
         ReplayWriter {
             out: None,
             written: Arc::new(AtomicU64::new(0)),
+            frame_open: Arc::new(AtomicBool::new(false)),
             unpacked: 0,
             buffered_unpacked: 0,
             max_bytes: DEFAULT_REPLAY_MAX_BYTES,
@@ -416,29 +442,12 @@ impl ReplayWriter {
         }
     }
 
-    /// Records the mode a Dota demo's match was played in, by its `DOTA_GameMode` number.
-    pub fn record_dota_game_mode(&mut self, mode: u32) {
-        self.record_dota_draft(crate::meta::MetaRecord::DotaGameMode { mode });
-    }
-
-    /// Records a hero banned in a Dota demo's draft, by one side or by none.
-    pub fn record_dota_ban(&mut self, team: Option<u8>, hero: u16) {
-        self.record_dota_draft(crate::meta::MetaRecord::DotaBan { team, hero });
-    }
-
-    /// Records a hero one side picked in a Dota demo's draft.
-    pub fn record_dota_pick(&mut self, team: u8, hero: u16) {
-        self.record_dota_draft(crate::meta::MetaRecord::DotaPick { team, hero });
-    }
-
-    /// Records an ability a seat took in a Dota demo's Ability Draft.
-    pub fn record_dota_ability_pick(&mut self, slot: u8, ability: u16) {
-        self.record_dota_draft(crate::meta::MetaRecord::DotaAbilityPick { slot, ability });
-    }
-
-    fn record_dota_draft(&mut self, record: crate::meta::MetaRecord) {
+    /// Records a unified draft metadata entry (`DraftOpened`, `DraftStep`, or `DraftPhase`) into
+    /// the companion metadata stream. Shared by live servers and replay converters via
+    /// [`crate::draft`].
+    pub fn record_draft_meta(&mut self, record: crate::meta::MetaRecord) {
         if let Some(meta) = self.meta.as_mut() {
-            meta.recorder.dota_draft(record);
+            meta.recorder.draft_meta(record);
         }
     }
 
@@ -648,6 +657,7 @@ impl ReplayWriter {
             ));
         };
         let sink = encoder.finish()?;
+        self.frame_open.store(false, Ordering::Relaxed);
         let offset = self.written.load(Ordering::Relaxed);
         let mut encoder = Encoder::new(sink, LEVEL)?;
         encoder.window_log(WINDOW_LOG)?;
@@ -830,8 +840,16 @@ impl ReplayWriter {
         };
         let sink = out.get_mut();
         let done = (|| -> std::io::Result<()> {
-            if self.written.load(Ordering::Relaxed) > 0 {
-                sink.commit(&ZSTD_EMPTY_LAST_BLOCK)?;
+            if self.frame_open.load(Ordering::Relaxed) {
+                sink.commit_raw(&ZSTD_EMPTY_LAST_BLOCK)?;
+                self.frame_open.store(false, Ordering::Relaxed);
+            } else if self
+                .written
+                .load(Ordering::Relaxed)
+                .saturating_add(ZSTD_EMPTY_FRAME.len() as u64)
+                <= self.file_max_bytes
+            {
+                sink.commit_raw(&ZSTD_EMPTY_FRAME)?;
             }
             self.append_trailer(sink, prefix.as_deref())?;
             sink.flush_output()
@@ -959,7 +977,7 @@ impl ReplayWriter {
             .load(Ordering::Relaxed)
             .saturating_add(trailer.len() as u64);
         if size <= self.file_max_bytes {
-            sink.commit(&trailer)?;
+            sink.commit_raw(&trailer)?;
         } else {
             tracing::warn!(
                 file_max_bytes = self.file_max_bytes,
@@ -1025,18 +1043,12 @@ mod tests {
         dotaoss_proto::MatchInfo {
             match_id: 1,
             map: dotaoss_core::DOTA_ID,
+            map_edition: dotaoss_proto::MapEdition::From7023,
             tick_rate: 30,
-            trees: Vec::new(),
-            terrain_cells: 0,
-            terrain_rle: Vec::new(),
-            opaque_cells: Vec::new(),
             mode: dotaoss_proto::TickMode::Realtime,
             picks: Vec::new(),
-            shop: Vec::new(),
-            fountains: [dotaoss_proto::Vec2::ZERO; 2],
             cheats: false,
             catalogue: dotaoss_core::Catalogue::FULL.items(),
-            secret_shops: Vec::new(),
             neutral_items: false,
             rules,
         }
@@ -1044,11 +1056,11 @@ mod tests {
 
     fn unpack_zstd_prefix(path: &Path) -> Vec<u8> {
         let mut file = File::open(path).expect("file");
-        let mut preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
-        std::io::Read::read_exact(&mut file, &mut preamble).expect("preamble");
+        let mut header = [0u8; dotaoss_proto::REPLAY_HEADER_LEN];
+        std::io::Read::read_exact(&mut file, &mut header).expect("header");
         assert_eq!(
-            preamble,
-            encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID)
+            header,
+            encode_replay_header(ReplayHeader::current(dotaoss_core::BUILD_ID))
         );
         let mut decoder = zstd::stream::read::Decoder::new(file).expect("decoder");
         let mut out = Vec::new();
@@ -1324,11 +1336,11 @@ mod tests {
 
         let decode_all = |bytes: &[u8]| -> Vec<ReplayRecord> {
             let mut cursor = Cursor::new(bytes);
-            let mut preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
-            cursor.read_exact(&mut preamble).expect("preamble");
+            let mut header = [0u8; dotaoss_proto::REPLAY_HEADER_LEN];
+            cursor.read_exact(&mut header).expect("header");
             assert_eq!(
-                preamble,
-                encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID)
+                header,
+                encode_replay_header(ReplayHeader::current(dotaoss_core::BUILD_ID))
             );
             let mut decoder = zstd::stream::read::Decoder::new(cursor).expect("zstd decoder");
             let mut raw = Vec::new();
@@ -1534,5 +1546,138 @@ mod tests {
             err.contains("failed to write meta:"),
             "unexpected finish_checked error: {err}"
         );
+    }
+
+    #[cfg(feature = "reader")]
+    #[test]
+    fn small_cap_truncating_match_start_produces_valid_empty_zstd_stream() {
+        use std::io::{Cursor, Read};
+
+        let mut writer = ReplayWriter::buffered(Some(80), false).expect("buffered");
+        // MatchStart exceeds 80 bytes after the 56-byte replay header, triggering
+        // `close_at_cap_flushed` before any Zstd frame header bytes were committed to disk.
+        writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+            info: Box::new(match_info()),
+        }));
+        let (stats, buffers) = writer.finish_buffered();
+        assert!(
+            stats.truncated,
+            "must truncate MatchStart under 80-byte cap"
+        );
+        let drp = buffers.expect("buffers").replay;
+        assert!(drp.len() <= 80, "drp len {} exceeds cap 80", drp.len());
+        let mut unpacked = crate::reader::UnpackedReplay::new(Cursor::new(drp));
+        let mut out = Vec::new();
+        unpacked
+            .read_to_end(&mut out)
+            .expect("truncated stream without prior frame header must still open cleanly");
+        assert!(out.is_empty());
+    }
+
+    #[cfg(feature = "reader")]
+    #[test]
+    fn keyframe_repeats_only_latest_draft_state_and_redacts_enemy_intentions() {
+        use dotaoss_proto::{
+            DraftFacts, GameSpan, HeroId, LaneId, LobbySlot, PickPhase, SlotId, Team,
+        };
+        use std::io::Cursor;
+
+        let roster = [
+            (SlotId::of::<0>(), Team::Radiant),
+            (SlotId::of::<5>(), Team::Dire),
+        ];
+        let mut writer = ReplayWriter::buffered(None, true).expect("buffered");
+        crate::draft::record_draft_opened(&mut writer, 2, Some(Team::Radiant));
+        for step in 0..20u32 {
+            let facts = DraftFacts {
+                bans: vec![(Some(Team::Radiant), HeroId::PUDGE)],
+                hidden: vec![(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)],
+                considered: vec![
+                    (SlotId::of::<0>(), HeroId::LINA),
+                    (SlotId::of::<5>(), HeroId::AXE),
+                ],
+                inspected: vec![
+                    (SlotId::of::<0>(), HeroId::SVEN),
+                    (SlotId::of::<5>(), HeroId::TINY),
+                ],
+                lanes: vec![
+                    (SlotId::of::<0>(), LaneId::Mid),
+                    (SlotId::of::<5>(), LaneId::Top),
+                ],
+            };
+            crate::draft::record_draft_update(
+                &mut writer,
+                crate::draft::DraftUpdate {
+                    since_open: GameSpan::from_millis(step * 1000),
+                    lobby: Some(crate::draft::LobbySnapshot {
+                        slots: vec![LobbySlot {
+                            slot: SlotId::of::<0>(),
+                            team: Team::Radiant,
+                            name: "rad".into(),
+                            role: None,
+                            hero: Some(HeroId::LINA),
+                            ready: true,
+                        }],
+                        same_heroes: false,
+                        pick: PickPhase::Waiting,
+                        heroes: vec![HeroId::LINA],
+                    }),
+                    facts: Some(facts),
+                },
+                Some((Team::Radiant, &roster)),
+            );
+        }
+        writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+            info: Box::new(match_info()),
+        }));
+        for t in [0u32, 900, 930] {
+            let tick = Tick::new(t);
+            writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
+                dotaoss_proto::FullRecord {
+                    tick,
+                    view: WorldView {
+                        tick,
+                        ..WorldView::default()
+                    },
+                    events: Vec::new(),
+                },
+            ))));
+        }
+        let (_stats, buffers) = writer.finish_buffered();
+        let bytes = buffers.expect("buffers").replay;
+        let keyframes =
+            crate::reader::scan_keyframes(&mut Cursor::new(&bytes)).expect("scan keyframes");
+        let &(_, offset) = keyframes
+            .iter()
+            .find(|&&(t, _)| t == 900)
+            .expect("keyframe at tick 900");
+        let mut player = crate::reader::ReplayPlayer::from_keyframe(Cursor::new(bytes), offset)
+            .expect("from_keyframe");
+        let records = player.read_through(900);
+        let clocks: Vec<_> = records
+            .iter()
+            .filter_map(|r| match r {
+                ReplayRecord::LobbyClock { since_open } => Some(*since_open),
+                _ => None,
+            })
+            .collect();
+        let lobbies = records
+            .iter()
+            .filter(|r| matches!(r, ReplayRecord::Msg(ServerMsg::LobbyState { .. })))
+            .count();
+        let facts: Vec<_> = records
+            .iter()
+            .filter_map(|r| match r {
+                ReplayRecord::DraftFacts(f) => Some(f.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(clocks, vec![GameSpan::from_millis(19_000)]);
+        assert_eq!(lobbies, 1);
+        assert_eq!(facts.len(), 1);
+        assert_eq!(facts[0].hidden, vec![(Team::Radiant, HeroId::LINA)]);
+        assert_eq!(facts[0].considered, vec![(SlotId::of::<0>(), HeroId::LINA)]);
+        assert_eq!(facts[0].inspected, vec![(SlotId::of::<0>(), HeroId::SVEN)]);
+        assert_eq!(facts[0].lanes, vec![(SlotId::of::<0>(), LaneId::Mid)]);
     }
 }

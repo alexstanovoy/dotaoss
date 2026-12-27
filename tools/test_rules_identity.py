@@ -205,7 +205,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
             isolated_crates = (
                 "dotaoss_data",
                 "dotaoss_core",
-                "dotaoss_client",
+                "dotaoss_client_sdk",
                 "dotaoss_replay",
                 "dotaoss_sim",
                 *(f"dotaoss_kit{i:02d}" for i in range(2, 11)),
@@ -232,7 +232,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
             self.assertEqual(comment_vals, initial, "hero comment must not change BUILD_ID or SIM_ID")
 
             # Editing a real hero rule in kit01 must change SIM_ID, keep core::BUILD_ID identical,
-            # and must NOT recompile dotaoss_data, dotaoss_core, dotaoss_client, dotaoss_replay,
+            # and must NOT recompile dotaoss_data, dotaoss_core, dotaoss_client_sdk, dotaoss_replay,
             # dotaoss_sim, or any of dotaoss_kit02..10.
             hero.write_text(original_hero + "\n#[allow(dead_code, reason = \"probe\")] fn sim_id_hero_probe() -> u32 { 7 }\n")
             built2 = self.command(
@@ -295,7 +295,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
                 "--message-format=json-render-diagnostics",
             )
             probe_bin, freshness_derive = self.parse_build_artifacts(built4)
-            for crate in ("dotaoss_data", "dotaoss_core", "dotaoss_client", "dotaoss_replay"):
+            for crate in ("dotaoss_data", "dotaoss_core", "dotaoss_client_sdk", "dotaoss_replay"):
                 self.assertTrue(
                     freshness_derive.get(crate),
                     f"dotaoss_derive edit must NOT recompile {crate}; freshness={freshness_derive}",
@@ -312,7 +312,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
             "dotaoss_core",
             "dotaoss_derive",
             "dotaoss_replay",
-            "dotaoss_client",
+            "dotaoss_client_sdk",
             "dotaoss_bot_sdk",
             "dotaoss_sim",
             "dotaoss_world",
@@ -330,7 +330,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
             '    "crates/dotaoss_core",\n'
             '    "crates/dotaoss_derive",\n'
             '    "crates/dotaoss_replay",\n'
-            '    "crates/dotaoss_client",\n'
+            '    "crates/dotaoss_client_sdk",\n'
             '    "crates/dotaoss_bot_sdk",\n'
             '    "crates/dotaoss_sim",\n'
             '    "crates/kits/*",\n'
@@ -345,7 +345,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
             '[package]\nname = "sim_identity_probe"\nversion = "0.1.0"\nedition = "2024"\n'
             '[dependencies]\n'
             'dotaoss_core = { workspace = true }\n'
-            'dotaoss_client = { workspace = true }\n'
+            'dotaoss_client_sdk = { workspace = true }\n'
             'dotaoss_replay = { workspace = true }\n'
             'dotaoss_world = { workspace = true }\n'
         )
@@ -359,7 +359,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
             '    out\n'
             '}\n'
             'fn main() {\n'
-            '    let _ = std::hint::black_box(std::any::type_name::<dotaoss_client::ClientSession>());\n'
+            '    let _ = std::hint::black_box(std::any::type_name::<dotaoss_client_sdk::ClientSession>());\n'
             '    let _ = std::hint::black_box(std::any::type_name::<dotaoss_replay::meta::Recorder>());\n'
             '    println!("{} {} {:016x}", hex32(dotaoss_core::BUILD_ID), hex32(dotaoss_world::SIM_ID), dotaoss_world::SIM_FINGERPRINT);\n'
             '}\n'

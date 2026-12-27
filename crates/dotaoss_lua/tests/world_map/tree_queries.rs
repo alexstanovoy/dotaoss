@@ -1,5 +1,5 @@
 use crate::support;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{Keys, Limits, ScriptKind};
 use dotaoss_proto::{Cheat, HeroId, SlotId, Team};
 #[test]
@@ -125,7 +125,15 @@ fn an_expired_planted_tree_id_stays_retired_when_its_location_is_replanted() {
     .unwrap();
     for planted in [true, false, true] {
         view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
-        view.planted_trees = if planted { vec![at] } else { Vec::new() };
+        view.planted_trees = if planted {
+            vec![dotaoss_proto::PlantedTreeView {
+                id: 1,
+                pos: at,
+                kind: dotaoss_proto::TreeKind::Ordinary,
+            }]
+        } else {
+            Vec::new()
+        };
         support::ingest_tick(session, view.clone(), Vec::new());
         let turn = lua.think(session).unwrap();
         support::assert_ran_clean(&turn);

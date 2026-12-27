@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use dotaoss_core::BUILD_ID;
 use dotaoss_proto::limits::{MAX_SIDE_BARS, MAX_SIDE_IMAGES};
 use dotaoss_proto::{
-    AbilityId, EntityId, MAX_ABILITY_SLOTS, MAX_PAYLOAD_LEN, PREAMBLE_LEN, REPLAY_PREAMBLE_MAGIC,
-    ReplayRecord, ServerMsg, SideFacts, build_id_short_hex, encode_preamble,
+    AbilityId, EntityId, MAX_ABILITY_SLOTS, MAX_PAYLOAD_LEN, REPLAY_HEADER_LEN, ReplayHeader,
+    ReplayIdCounts, ReplayRecord, ServerMsg, SideFacts, WireRevision, encode_replay_header,
 };
 
 use super::fixtures::{counted, frames, header, snapshot, wire};
@@ -18,7 +18,7 @@ fn assert_rejected(bytes: Vec<u8>, kind: io::ErrorKind, detail: &str) {
     assert_refused_at(
         full,
         kind,
-        &format!("replay record 1 at byte {PREAMBLE_LEN}: {detail}"),
+        &format!("replay record 1 at byte {REPLAY_HEADER_LEN}: {detail}"),
     );
 }
 
@@ -44,7 +44,12 @@ fn assert_failed(bytes: Vec<u8>, check: impl FnOnce(&io::Error)) {
     let (reader, read, calls) = counted(bytes, 1);
     let mut player = ReplayPlayer::from_reader(reader);
 
-    assert!(player.read_messages_through(0).is_empty());
+    for _ in 0..8 {
+        assert!(player.read_messages_through(0).is_empty());
+        if player.error().is_some() || player.finished() {
+            break;
+        }
+    }
     check(player.error().expect("invalid input must be reported"));
     assert!(!player.finished());
     assert_eq!(player.status(), crate::reader::ReplayStatus::Error);
@@ -87,16 +92,34 @@ fn every_invalid_framing_is_rejected_with_its_reason() {
     }
 }
 
-/// A replay is played only behind this build's raw 40-byte preamble: one of
-/// another build is refused up front with both 12-hex build IDs named, before
-/// any record or Zstandard stream is decoded.
+/// A replay is played behind its raw 56-byte header: an incompatible wire revision or larger ID
+/// tables are refused up front, while a different `build_id` with a compatible revision still plays.
 #[test]
-fn a_replay_without_this_builds_header_is_refused_before_any_message() {
-    let mut other_id = BUILD_ID;
-    other_id[0] ^= 0xff;
-    let mut other_build = encode_preamble(REPLAY_PREAMBLE_MAGIC, other_id).to_vec();
-    other_build.extend(frames(&[snapshot(0)]));
-    let mut not_a_replay = encode_preamble(*b"nope.drp", BUILD_ID).to_vec();
+fn a_replay_without_a_compatible_header_is_refused_before_any_message() {
+    let newer_rev = WireRevision {
+        epoch: WireRevision::CURRENT.epoch,
+        minor: WireRevision::CURRENT.minor + 1,
+    };
+    let mut newer_file = encode_replay_header(ReplayHeader {
+        revision: newer_rev,
+        ..ReplayHeader::current(BUILD_ID)
+    })
+    .to_vec();
+    newer_file.extend(frames(&[snapshot(0)]));
+
+    let bigger_ids = ReplayIdCounts {
+        items: ReplayIdCounts::CURRENT.items + 1,
+        ..ReplayIdCounts::CURRENT
+    };
+    let mut bigger_ids_file = encode_replay_header(ReplayHeader {
+        ids: bigger_ids,
+        ..ReplayHeader::current(BUILD_ID)
+    })
+    .to_vec();
+    bigger_ids_file.extend(frames(&[snapshot(0)]));
+
+    let mut not_a_replay = vec![0u8; REPLAY_HEADER_LEN];
+    not_a_replay[..8].copy_from_slice(b"nope.drp");
     not_a_replay.extend(frames(&[snapshot(0)]));
     let cases = [
         (
@@ -114,15 +137,29 @@ fn a_replay_without_this_builds_header_is_refused_before_any_message() {
                 .to_string(),
         ),
         (
-            other_build.clone(),
-            ReplayRefusal::OtherVersion {
-                recorded: other_id,
-                plays: BUILD_ID,
+            newer_file.clone(),
+            ReplayRefusal::IncompatibleRevision {
+                reader: WireRevision::CURRENT,
+                file: newer_rev,
             },
             format!(
-                "recorded with build {}; this build plays {}",
-                build_id_short_hex(&other_id),
-                build_id_short_hex(&BUILD_ID)
+                "incompatible replay wire revision: file is {}.{}, reader supports {}.0..={}.{}",
+                newer_rev.epoch,
+                newer_rev.minor,
+                WireRevision::CURRENT.epoch,
+                WireRevision::CURRENT.epoch,
+                WireRevision::CURRENT.minor
+            ),
+        ),
+        (
+            bigger_ids_file,
+            ReplayRefusal::UnknownIds {
+                reader: ReplayIdCounts::CURRENT,
+                file: bigger_ids,
+            },
+            format!(
+                "replay references newer ID tables ({bigger_ids:?}) than this build supports ({:?})",
+                ReplayIdCounts::CURRENT
             ),
         ),
         (
@@ -135,29 +172,30 @@ fn a_replay_without_this_builds_header_is_refused_before_any_message() {
         assert_refusal(bytes, refusal, &message);
     }
 
-    // Wrong-build replays are also refused by `from_keyframe` and `meta_of_replay` without
-    // decoding any frames or Zstd data.
-    let keyframe_err = ReplayPlayer::from_keyframe(Cursor::new(other_build.clone()), 40)
-        .err()
-        .expect("from_keyframe must refuse wrong build");
+    // Incompatible-revision replays are also refused by `from_keyframe` and `meta_of_replay`
+    // without decoding any frames or Zstd data.
+    let keyframe_err =
+        ReplayPlayer::from_keyframe(Cursor::new(newer_file.clone()), REPLAY_HEADER_LEN as u64)
+            .err()
+            .expect("from_keyframe must refuse newer revision");
     assert_eq!(
         keyframe_err
             .get_ref()
             .and_then(|e| e.downcast_ref::<ReplayRefusal>()),
-        Some(&ReplayRefusal::OtherVersion {
-            recorded: other_id,
-            plays: BUILD_ID,
+        Some(&ReplayRefusal::IncompatibleRevision {
+            reader: WireRevision::CURRENT,
+            file: newer_rev,
         })
     );
-    let meta_err = crate::reader::meta_of_replay(Cursor::new(other_build))
-        .expect_err("meta_of_replay must refuse wrong build");
+    let meta_err = crate::reader::meta_of_replay(Cursor::new(newer_file))
+        .expect_err("meta_of_replay must refuse newer revision");
     assert_eq!(
         meta_err
             .get_ref()
             .and_then(|e| e.downcast_ref::<ReplayRefusal>()),
-        Some(&ReplayRefusal::OtherVersion {
-            recorded: other_id,
-            plays: BUILD_ID,
+        Some(&ReplayRefusal::IncompatibleRevision {
+            reader: WireRevision::CURRENT,
+            file: newer_rev,
         })
     );
 }
@@ -196,7 +234,14 @@ fn deferred_failure_preserves_prior_messages_and_reports_record_and_offset() {
 fn clean_eof_is_terminal_and_is_not_an_error() {
     let (reader, bytes, calls) = counted(wire(&[snapshot(0)]), 1);
     let mut player = ReplayPlayer::from_reader(reader);
-    assert_eq!(player.read_messages_through(0).len(), 1);
+    let mut got = Vec::new();
+    for _ in 0..8 {
+        got.extend(player.read_messages_through(0));
+        if player.finished() || player.error().is_some() {
+            break;
+        }
+    }
+    assert_eq!(got.len(), 1);
     assert!(player.finished());
     assert!(player.error().is_none());
     assert_eq!(player.status(), crate::reader::ReplayStatus::Finished);

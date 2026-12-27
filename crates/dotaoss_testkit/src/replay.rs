@@ -13,6 +13,7 @@ use dotaoss_core::projection::SideProjector;
 use dotaoss_proto::{EntityId, WorldView};
 #[cfg(feature = "parity")]
 use dotaoss_proto::{FrameReader, ReplayRecord, ServerMsg, Team, Tick, encode_frame_to_vec};
+#[cfg(feature = "parity")]
 use dotaoss_replay::{reader::UnpackedReplay, writer::ReplayWriter};
 
 #[cfg(feature = "parity")]
@@ -40,8 +41,13 @@ pub fn without_handles(view: &WorldView) -> WorldView {
     let mut norm = view.clone();
     zero_and_sort(&mut norm.units, |u| {
         u.id = NAMELESS;
-        if let Some(host) = u.control_host_mut() {
+        if let Some(host) = &mut u.host {
             *host = NAMELESS;
+        }
+        if let Some(dotaoss_proto::DenyEligibility::Only(issuers)) = u.deny_mut() {
+            for issuer in issuers.iter_mut() {
+                *issuer = NAMELESS;
+            }
         }
         for e in &mut u.effects {
             e.caster = e.caster.map(|_| NAMELESS);
@@ -82,6 +88,14 @@ pub fn without_handles(view: &WorldView) -> WorldView {
             h.caught = h.caught.map(|_| NAMELESS);
         }
     });
+    for portal in &mut norm.portals {
+        for endpoint in &mut portal.endpoints {
+            *endpoint = endpoint.map(|_| NAMELESS);
+        }
+    }
+    for zone in &mut norm.ground_zones {
+        zone.host = zone.host.map(|_| NAMELESS);
+    }
     norm
 }
 

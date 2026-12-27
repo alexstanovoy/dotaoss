@@ -1442,6 +1442,78 @@ impl Match {
             .map_err(SubmitError::Order)
     }
 
+    /// Checks an explicit client-supplied `ability_layout_epoch` against the addressed unit's
+    /// current ability bar epoch, rejecting stale presses on shifted contextual bars with
+    /// [`RejectReason::EmptySlot`].
+    ///
+    /// Ownership is always checked before consulting the target unit's layout epoch so foreign
+    /// units (including fogged enemies) return the exact same [`RejectReason::NotYourUnit`]
+    /// regardless of the `layout` guess.
+    pub fn check_ability_layout(
+        &self,
+        seat: SlotId,
+        unit: Option<EntityId>,
+        order: &Order,
+        layout: Option<u32>,
+    ) -> Result<(), RejectReason> {
+        let Some(expected) = layout else {
+            return Ok(());
+        };
+        if !matches!(
+            order,
+            Order::Cast { .. }
+                | Order::Learn { .. }
+                | Order::ToggleAuto { .. }
+                | Order::ConsumeEdda { .. }
+        ) {
+            return Ok(());
+        }
+        let (Some(world), Some(handles)) = (self.world.as_deref(), self.handles.as_ref()) else {
+            return Err(RejectReason::NotReady);
+        };
+        let abandoned = self
+            .seats
+            .iter()
+            .find(|s| s.slot == seat)
+            .is_some_and(|s| s.abandoned);
+        if abandoned || self.pause.is_active() || world.pause.is_some() {
+            return Err(RejectReason::NotReady);
+        }
+        let Some(team) = self.seat_team(seat) else {
+            return Err(RejectReason::NotYourUnit);
+        };
+        let Some(side) = Side::from_team(team) else {
+            return Err(RejectReason::NotYourUnit);
+        };
+        let heard = handles.heard(side, unit, *order);
+        let entity = match heard.unit() {
+            Some(id) => {
+                if let Some(entity) = world.driven_by(seat, Some(id)) {
+                    entity
+                } else if world.for_dead_hero(seat, Some(id)) {
+                    return Ok(());
+                } else {
+                    return Err(RejectReason::NotYourUnit);
+                }
+            }
+            None => {
+                let Some(entity) = world.seat(seat).and_then(|s| s.unit) else {
+                    return Ok(());
+                };
+                entity
+            }
+        };
+        let current = world
+            .abilities
+            .get(entity)
+            .map_or(0, crate::game::AbilityBook::layout_epoch);
+        if current == expected {
+            Ok(())
+        } else {
+            Err(RejectReason::EmptySlot)
+        }
+    }
+
     fn submit_say(
         &mut self,
         seat: SlotId,
@@ -1769,6 +1841,7 @@ impl Match {
                 self.spectator.view = WorldView::default();
             }
             world.project_into(None, &mut self.spectator.view, &mut self.projection, None);
+            sync_player_connected(&self.seats, &mut self.spectator.view.players);
             self.spectator
                 .view
                 .order_delays
@@ -1844,6 +1917,7 @@ impl Match {
                 &mut self.projection,
                 observe_castability.then_some(&mut self.raw_castability[idx]),
             );
+            sync_player_connected(&self.seats, &mut record.view.players);
             if observe_castability {
                 self.castability[idx].tick = self.raw_castability[idx].tick;
                 self.castability[idx].team = self.raw_castability[idx].team;
@@ -1941,6 +2015,7 @@ impl Match {
             &mut self.projection,
             Some(&mut self.raw_castability[idx]),
         );
+        sync_player_connected(&self.seats, &mut view.players);
         let workshop = (!self.raw_castability[idx].units.is_empty()).then(|| {
             let mut local = self.raw_castability[idx].clone();
             local.remap(|id| handles.name_of(team.team(), id));
@@ -2251,5 +2326,13 @@ impl Match {
         self.world
             .as_deref()
             .map_or_else(Vec::new, World::extra_ordinary_sights_for_test)
+    }
+}
+
+fn sync_player_connected(seats: &[SeatState], players: &mut [dotaoss_proto::PlayerView]) {
+    for player in players {
+        if let Some(seat) = seats.iter().find(|s| s.slot == player.slot) {
+            player.connected = !seat.abandoned && !seat.disconnected;
+        }
     }
 }

@@ -61,9 +61,7 @@ fn warlock_golem_shows_flaming_fists_and_permanent_immolation_on_its_bar() {
     // Control: R3 Golem is alive with 3000 max HP.
     assert_eq!(view.max_hp, 3000);
     let keys: Vec<_> = view
-        .abilities
-        .iter()
-        .filter(|a| a.visible())
+        .visible_abilities()
         .filter_map(|a| dotaoss_core::ability_def(a.id).map(|d| d.key))
         .collect();
     assert_eq!(

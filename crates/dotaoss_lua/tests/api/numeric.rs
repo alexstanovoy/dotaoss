@@ -31,7 +31,7 @@ fn attack_estimates_reject_out_of_range_observations_and_recover() {
     let rejected = lua.think(session).expect("bounded projection failure");
     assert_eq!(
         rejected.bots[0].orders,
-        vec![dotaoss_client::IssuedOrder::hero(
+        vec![dotaoss_client_sdk::IssuedOrder::hero(
             dotaoss_proto::Order::Move {
                 target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9226, 9236)),
             }

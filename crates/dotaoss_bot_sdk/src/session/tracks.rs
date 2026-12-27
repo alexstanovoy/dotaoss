@@ -2,11 +2,11 @@
 //! tell of them.
 
 use dotaoss_proto::{
-    AbilityId, AggroView, DamageKind, EffectId, EntityId, EventKind, ItemId, StatusFlags, Talents,
-    Team, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, AggroView, DamageKind, EffectId, EntityId, EventKind, ItemId, Talents, Team,
+    UnitKind, UnitView, Vec2, WorldView,
 };
 
-use dotaoss_client::{MAX_TRACKED_ENTITIES, Owner};
+use dotaoss_client_sdk::{MAX_TRACKED_ENTITIES, Owner};
 
 /// Exact displacement observed between two visible snapshots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -441,7 +441,6 @@ impl Tracks {
                 unit,
                 killer,
                 denied,
-                bounty,
                 ..
             } => {
                 if let Some(entity) = self.get_mut(unit) {
@@ -449,9 +448,26 @@ impl Tracks {
                         tick,
                         killer,
                         denied,
-                        gold: bounty,
+                        gold: None,
                     });
                     entity.visible = false;
+                }
+            }
+            EventKind::Paid {
+                payment:
+                    dotaoss_proto::Payment::Gold {
+                        amount,
+                        why: dotaoss_proto::GoldWhy::KillBounty,
+                        ..
+                    },
+                from: Some(victim),
+                ..
+            } => {
+                if let Some(entity) = self.get_mut(victim)
+                    && let Some(death) = &mut entity.last_death
+                    && death.tick == tick
+                {
+                    death.gold = Some(death.gold.unwrap_or(0).saturating_add(amount));
                 }
             }
             // A miss is not damage and carries no health, mana or death facts; casts are
@@ -469,11 +485,9 @@ impl Tracks {
             | EventKind::TreeFelled { .. }
             | EventKind::TreeGrew { .. }
             | EventKind::ItemUsed { caster: None, .. }
-            | EventKind::RuneSpawned { .. }
             | EventKind::RuneActivated { .. }
             | EventKind::RuneBottled { .. }
             | EventKind::RuneDenied { .. }
-            | EventKind::LotusGrown { .. }
             | EventKind::LotusPlucked { .. }
             | EventKind::BossRoared { .. }
             | EventKind::BossFell { .. }
@@ -484,13 +498,12 @@ impl Tracks {
             | EventKind::ItemTaken { .. }
             | EventKind::GateWarped { .. }
             | EventKind::PositionDiscontinuity { .. }
-            | EventKind::ItemProc { .. }
-            | EventKind::RetiredItemState { .. }
+            | EventKind::Paid { .. }
+            | EventKind::Proc { .. }
             | EventKind::ProjectileLaunched { .. }
             | EventKind::ProjectileEnded { .. }
             | EventKind::UnitSpawned { .. }
-            | EventKind::UnitRespawned { .. }
-            | EventKind::UnitDeathPose { .. } => {}
+            | EventKind::UnitRespawned { .. } => {}
         }
     }
 
@@ -588,7 +601,8 @@ pub(crate) fn pair_tracked<T: std::ops::Deref<Target = EntityTrack>>(
 }
 
 fn casting(unit: &UnitView) -> bool {
-    unit.statuses.bits & StatusFlags::CASTING != 0
+    unit.action
+        .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::CastPoint)
 }
 
 fn new_entity(tick: u32, unit: &UnitView) -> EntityTrack {
@@ -655,20 +669,20 @@ fn update_entity(entity: &mut EntityTrack, tick: u32, unit: &UnitView) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_proto::{
-        Angle, Attributes, EffectId, EffectView, Fixed, GameSpan, HeroId, PlayerView, SlotId, Tick,
-        Ticks, Vec2,
-    };
+    use dotaoss_proto::{EffectId, EffectView, HeroId, PlayerView, SlotId, Tick, Ticks, Vec2};
 
     fn illusion_effect() -> EffectView {
         EffectView {
             effective_controls: 0,
             id: EffectId::ILLUSION,
-            ticks_left: Some(Ticks::new(300)),
+            key: 0,
+            time: Some(dotaoss_proto::CooldownView {
+                left: Ticks::new(300),
+                total: Ticks::new(300),
+            }),
             stacks: None,
             caster: None,
             inflictor: None,
-            ticks_total: Some(Ticks::new(300)),
         }
     }
 
@@ -680,73 +694,16 @@ mod tests {
         hp: i32,
         illusion: bool,
     ) -> UnitView {
-        UnitView {
-            activity: Default::default(),
-            objective_ready: None,
-            deny: None,
-            barriers: Vec::new(),
-            id: EntityId::new(id, 1),
-            kind: UnitKind::Hero,
-            team,
-            pos,
-            facing: Angle::default(),
-            hp,
-            max_hp: 600,
-            mana: 300,
-            max_mana: 300,
-            move_speed: Fixed::from_int(300),
-            attack_damage: 50,
-            attack_damage_min: 50,
-            attack_damage_max: 50,
-            hp_regen: Fixed::ZERO,
-            mana_regen: Fixed::ZERO,
-            attack_range: Fixed::from_int(150),
-            attack_time: GameSpan::from_millis(1700),
-            attack_point: GameSpan::from_millis(300),
-            attack_speed: 100,
-            attack_speed_fraction: 0,
-            armor: Fixed::ZERO,
-            magic_resist: Fixed::ZERO,
-            status_resist: Fixed::ZERO,
-            evasion: Fixed::ZERO,
-            collision: Fixed::from_int(24),
-            bound: Fixed::from_int(24),
-            vision_radius: Some(Fixed::from_int(1800)),
-            true_sight_radius: Some(Fixed::ZERO),
-            statuses: StatusFlags::default(),
-            attributes: Attributes::ZERO,
-            primary: None,
-            hero: Some(HeroId::PUDGE),
-            owner: Some(slot),
-            level: 1,
-            abilities: Vec::new(),
-            items: Vec::new(),
-            effects: illusion.then(illusion_effect).into_iter().collect(),
-            town_portal: None,
-            neutral_creep: None,
-            cast: None,
-            queue: Vec::new(),
-            seen_by: None,
-            hit_health: None,
-            vision_grant: None,
-            cast_rates: None,
-            gathering: None,
-            lit_for: None,
-            forced: None,
-            channel: None,
-            creep_tier: None,
-            action_phase: None,
-            ability_layout_epoch: 0,
-            active_item: None,
-            controllable_by: None,
-            is_illusion: false,
-            model_team_override: None,
-            neutral: None,
-            control_host: None,
-            template: None,
-            summoned_by: None,
-            hidden_abilities: Vec::new(),
-        }
+        let mut unit = crate::session::tests::unit_row(id, UnitKind::Hero, hp);
+        unit.team = team;
+        unit.pos = pos;
+        unit.max_hp = 600;
+        unit.mana = 300;
+        unit.max_mana = 300;
+        unit.hero = Some(HeroId::PUDGE);
+        unit.owner = Some(slot);
+        unit.effects = illusion.then(illusion_effect).into_iter().collect();
+        unit
     }
 
     fn player_row(slot: SlotId, team: Team, unit: Option<EntityId>) -> PlayerView {
@@ -756,28 +713,19 @@ mod tests {
             hero: HeroId::PUDGE,
             unit,
             level: 1,
-            xp: 0,
-            gold: Some(600),
-            stash: Some(vec![None; 6]),
-            kit: None,
             kills: 0,
             deaths: 0,
             assists: 0,
             respawn_left: Ticks::ZERO,
-            creep_score: None,
             seen_at: Some(Tick::new(1)),
-            backpack: None,
             bought_back_at: None,
-            buyback: None,
-            upgrades: None,
-            scepter_active: None,
-            current_net_worth: None,
-            courier_bag: None,
-            courier_respawn_left: None,
-            reliable_gold: None,
             abandoned: false,
-            death_time: None,
-            neutral_offer: None,
+            connected: true,
+            own: Some(dotaoss_proto::OwnPlayerView {
+                gold: 600,
+                stash: Some(vec![None; 6]),
+                ..Default::default()
+            }),
         }
     }
 

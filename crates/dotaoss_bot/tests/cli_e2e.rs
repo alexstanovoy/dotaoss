@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use dotaoss_bot::StockBot;
 use dotaoss_bot_sdk::BotRng;
-use dotaoss_client::{Net, Transport, join};
+use dotaoss_client_sdk::{Net, Transport, join};
 use dotaoss_core::DOTA_ID;
 use dotaoss_proto::{
     ClientMsg, HeroId, MatchAction, Role, RulePreset, SeatKey, ServerMsg, Team, TickMode,

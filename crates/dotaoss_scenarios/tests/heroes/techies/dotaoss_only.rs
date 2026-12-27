@@ -9,7 +9,7 @@ fn detonate_takes_the_tazers_slot_while_it_runs() {
     let (mut s, [tech]) = arena_of([me().level(12).learn(Ab::REACTIVE_TAZER, 4)]);
     let bar = |s: &TestServer| -> Vec<Ab> {
         let hero = s.view(tech);
-        let shown = hero.abilities.iter().filter(|a| a.visible());
+        let shown = hero.visible_abilities();
         shown.map(|a| a.id).collect()
     };
     let around = |second| [Ab::STICKY_BOMB, second, Ab::BLAST_OFF, Ab::PROXIMITY_MINES];
@@ -68,14 +68,8 @@ fn techies_shard_ability_bar_order_and_focused_detonate_swap() {
         ]),
         Seat::dire(Hero::AXE).east(900),
     ]);
-    let bar = |s: &TestServer| -> Vec<Ab> {
-        s.view(tech)
-            .abilities
-            .iter()
-            .filter(|a| a.visible())
-            .map(|a| a.id)
-            .collect()
-    };
+    let bar =
+        |s: &TestServer| -> Vec<Ab> { s.view(tech).visible_abilities().map(|a| a.id).collect() };
     assert_eq!(
         bar(&s),
         [

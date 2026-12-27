@@ -173,6 +173,8 @@ impl World {
                 item_potency: spec.item_potency,
                 strong,
                 full_vision: false,
+                snapshot_scepter: self.has_scepter(spec.template_unit),
+                snapshot_shard: self.has_shard(spec.template_unit),
             },
         );
         let (gold, xp) = spec.bounty_override.unwrap_or_else(|| {

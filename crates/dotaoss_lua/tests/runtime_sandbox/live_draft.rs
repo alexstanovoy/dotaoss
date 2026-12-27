@@ -6,7 +6,7 @@ use std::sync::{
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_client::{Ingested, Net, Seat, Transport, greet};
+use dotaoss_client_sdk::{Ingested, Net, Seat, Transport, greet};
 use dotaoss_lua::{
     BotSeat, ModuleBank, SCRIPT_LIMITS,
     native::{NativeConfig, prepare_team_lobby},

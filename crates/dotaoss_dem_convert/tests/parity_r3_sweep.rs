@@ -597,7 +597,10 @@ fn additional_forced_movement_modifiers_emit_bounded_forced_view() {
         .find(|u| u.hero == Some(HeroId::MONKEY_KING))
         .expect("MK");
     let mk_f = mk.forced.expect("MK Tree Dance leap must emit ForcedView");
-    assert_eq!(mk_f.ability, AbilityId::TREE_DANCE);
+    assert_eq!(
+        mk_f.inflictor,
+        Some(dotaoss_proto::Inflictor::Ability(AbilityId::TREE_DANCE))
+    );
     assert_eq!(mk_f.phase, ForcedPhase::Airborne);
 
     let sven = snap
@@ -608,7 +611,10 @@ fn additional_forced_movement_modifiers_emit_bounded_forced_view() {
     let sven_f = sven
         .forced
         .expect("Marci Dispose motion must emit ForcedView");
-    assert_eq!(sven_f.ability, AbilityId::MARCI_DISPOSE);
+    assert_eq!(
+        sven_f.inflictor,
+        Some(dotaoss_proto::Inflictor::Ability(AbilityId::MARCI_DISPOSE))
+    );
     assert_eq!(sven_f.phase, ForcedPhase::Airborne);
 }
 

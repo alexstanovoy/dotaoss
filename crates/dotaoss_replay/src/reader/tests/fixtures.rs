@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dotaoss_proto::{
-    FullRecord, HeroId, MapId, MatchInfo, Pick, PlayerView, REPLAY_PREAMBLE_MAGIC, ReplayRecord,
-    ServerMsg, SlotId, Team, Tick, TickMode, Ticks, Vec2, WorldView, encode_frame_to_vec,
-    encode_preamble,
+    FullRecord, HeroId, MapEdition, MapId, MatchInfo, OwnPlayerView, Pick, PlayerView,
+    ReplayHeader, ReplayRecord, ServerMsg, SlotId, Team, Tick, TickMode, Ticks, WorldView,
+    encode_frame_to_vec, encode_replay_header,
 };
 
 pub fn match_start(tick_rate: u16) -> ReplayRecord {
@@ -13,20 +13,14 @@ pub fn match_start(tick_rate: u16) -> ReplayRecord {
         info: Box::new(MatchInfo {
             match_id: 1,
             map: MapId(0),
+            map_edition: MapEdition::From7023,
             tick_rate,
-            trees: Vec::new(),
-            terrain_cells: 1,
-            terrain_rle: vec![(1, 0x80)],
-            opaque_cells: Vec::new(),
             mode: TickMode::Lockstep,
             picks: vec![Pick {
                 slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::PUDGE,
             }],
-            shop: Vec::new(),
-            fountains: [Vec2::ZERO, Vec2::ZERO],
-            secret_shops: Vec::new(),
             neutral_items: false,
             cheats: false,
             catalogue: dotaoss_core::Catalogue::FULL.items(),
@@ -54,31 +48,15 @@ pub fn snapshot(tick: u32) -> ReplayRecord {
                 hero: HeroId::PUDGE,
                 unit: None,
                 level: 1,
-                xp: 0,
-                gold: None,
-                stash: None,
-                kit: None,
                 kills: 0,
                 deaths: 0,
                 assists: 0,
                 respawn_left: Ticks::ZERO,
-                creep_score: Some(dotaoss_proto::CreepScore {
-                    last_hits: 0,
-                    denies: 0,
-                }),
                 seen_at: Some(tick),
-                backpack: None,
                 bought_back_at: None,
-                buyback: None,
-                upgrades: None,
-                scepter_active: None,
-                current_net_worth: None,
-                courier_bag: None,
-                courier_respawn_left: None,
-                reliable_gold: None,
                 abandoned: false,
-                death_time: None,
-                neutral_offer: None,
+                connected: true,
+                own: Some(OwnPlayerView::default()),
             }],
             ..Default::default()
         },
@@ -94,9 +72,9 @@ pub fn frames(records: &[ReplayRecord]) -> Vec<u8> {
         .collect()
 }
 
-/// This build's raw 40-byte preamble: what a replay file starts with.
+/// This build's raw 56-byte replay header: what a replay file starts with.
 pub fn header() -> Vec<u8> {
-    encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec()
+    encode_replay_header(ReplayHeader::current(dotaoss_core::BUILD_ID)).to_vec()
 }
 
 /// A replay file of the records: this build's header, then the records.
@@ -152,12 +130,13 @@ pub fn message(record: ReplayRecord) -> ServerMsg {
         ReplayRecord::Orders { tick, orders } => ServerMsg::Orders { tick, orders },
         ReplayRecord::Heard(heard) => ServerMsg::Heard(heard),
         ReplayRecord::Leave { .. }
-        | ReplayRecord::SeatName { .. }
         | ReplayRecord::Camera { .. }
         | ReplayRecord::Keyframe { .. }
         | ReplayRecord::SideFacts(_)
         | ReplayRecord::InferredOrders { .. }
-        | ReplayRecord::Quickbuy { .. } => {
+        | ReplayRecord::Quickbuy { .. }
+        | ReplayRecord::LobbyClock { .. }
+        | ReplayRecord::DraftFacts(_) => {
             panic!("a recording fact is no live message")
         }
     }

@@ -69,7 +69,7 @@ fn all_trees(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaErr
             u32::try_from(index).is_ok_and(|index| felled.binary_search(&index).is_err())
         })
         .map(|(_, at)| at)
-        .chain(snapshot.planted_trees.iter().copied());
+        .chain(snapshot.planted_trees.iter().map(|tree| tree.pos));
     for (index, at) in standing.enumerate() {
         let location = context.vectors.location(vm, at)?;
         vm.raw_set(table, Value::Number((index + 1) as f64), location)?;

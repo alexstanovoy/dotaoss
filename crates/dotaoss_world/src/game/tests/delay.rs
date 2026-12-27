@@ -245,7 +245,7 @@ fn an_order_given_on_a_view_of_a_tick_still_to_come_is_refused_as_not_ready() {
 
 #[test]
 fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_ledger() {
-    use dotaoss_client::{ClientSession, IssuedOrder, MatchStatic, SessionOptions};
+    use dotaoss_client_sdk::{ClientSession, IssuedOrder, MatchStatic, SessionOptions};
     use dotaoss_proto::{AbilitySlot, ItemSlot};
 
     let cfg = config();

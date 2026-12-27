@@ -1204,13 +1204,21 @@ fn hero_value(
 
 /// Whether a named spell is the observed cast point. O(1); an item cast is known not to be it.
 pub fn spell_in_cast_point(unit: &UnitView, id: AbilityId) -> bool {
-    unit.cast().is_some_and(|cast| cast.ability == Some(id))
+    unit.action.is_some_and(|action| {
+        action.phase == dotaoss_proto::ActionPhase::CastPoint
+            && action.inflictor == Some(dotaoss_proto::Inflictor::Ability(id))
+    })
 }
 /// No cast point is false. An observed item cast does not identify which item was used.
 pub fn item_in_cast_point(unit: &UnitView) -> Option<bool> {
-    match unit.cast() {
+    match unit
+        .action
+        .filter(|action| action.phase == dotaoss_proto::ActionPhase::CastPoint)
+    {
         None => Some(false),
-        Some(cast) if cast.ability.is_some() => Some(false),
+        Some(action) if matches!(action.inflictor, Some(dotaoss_proto::Inflictor::Ability(_))) => {
+            Some(false)
+        }
         Some(_) => None,
     }
 }
@@ -1218,82 +1226,33 @@ pub fn item_in_cast_point(unit: &UnitView) -> Option<bool> {
 #[cfg(test)]
 mod courier_handoff_tests {
     use super::*;
-    use dotaoss_proto::{
-        Angle, Attributes, EntityId, Fixed, GameSpan, HeroId, StatusFlags, Team, Vec2,
-    };
+    use dotaoss_proto::{Attributes, Fixed, GameSpan, HeroId};
 
     fn dummy_hero(hero: HeroId, level: u8) -> UnitView {
-        UnitView {
-            activity: Default::default(),
-            objective_ready: None,
-            deny: None,
-            barriers: Vec::new(),
-            id: EntityId::new(1, 1),
-            kind: UnitKind::Hero,
-            team: Team::Radiant,
-            pos: Vec2::ZERO,
-            facing: Angle { brads: 0 },
-            hp: 1000,
-            max_hp: 1000,
-            mana: 500,
-            max_mana: 500,
-            move_speed: Fixed::from_int(300),
-            attack_damage: 60,
-            attack_damage_min: 58,
-            attack_damage_max: 62,
-            attack_range: Fixed::from_int(150),
-            attack_time: GameSpan::from_millis(1700),
-            attack_point: GameSpan::from_millis(400),
-            attack_speed: 100,
-            attack_speed_fraction: 0,
-            ability_layout_epoch: 0,
-            active_item: None,
-            armor: Fixed::from_int(3),
-            magic_resist: Fixed::from_ratio(25, 100),
-            collision: Fixed::from_int(24),
-            bound: Fixed::from_int(24),
-            vision_radius: Some(Fixed::from_int(1800)),
-            true_sight_radius: Some(Fixed::ZERO),
-            statuses: StatusFlags::default(),
-            attributes: Attributes {
-                strength: Fixed::from_int(20),
-                agility: Fixed::from_int(20),
-                intelligence: Fixed::from_int(20),
-            },
-            primary: None,
-            hero: Some(hero),
-            owner: None,
-            level,
-            abilities: Vec::new(),
-            items: Vec::new(),
-            effects: Vec::new(),
-            hp_regen: Fixed::ZERO,
-            mana_regen: Fixed::ZERO,
-            town_portal: None,
-            neutral_creep: None,
-            cast: None,
-            queue: Vec::new(),
-            status_resist: Fixed::ZERO,
-            evasion: Fixed::ZERO,
-            seen_by: None,
-            hit_health: None,
-            vision_grant: None,
-            cast_rates: None,
-            gathering: None,
-            lit_for: None,
-            forced: None,
-            channel: None,
-            creep_tier: None,
-            action_phase: None,
-            controllable_by: None,
-            is_illusion: false,
-            model_team_override: None,
-            neutral: None,
-            control_host: None,
-            template: None,
-            summoned_by: None,
-            hidden_abilities: Vec::new(),
-        }
+        let mut unit = crate::session::tests::unit_row(1, UnitKind::Hero, 1000);
+        unit.max_hp = 1000;
+        unit.mana = 500;
+        unit.max_mana = 500;
+        unit.move_speed = Fixed::from_int(300);
+        unit.attack_damage = 60;
+        unit.attack_damage_min = 58;
+        unit.attack_damage_max = 62;
+        unit.attack_range = Fixed::from_int(150);
+        unit.attack_time = GameSpan::from_millis(1700);
+        unit.attack_point = GameSpan::from_millis(400);
+        unit.armor = Fixed::from_int(3);
+        unit.magic_resist = Fixed::from_ratio(25, 100);
+        unit.collision = Fixed::from_int(24);
+        unit.bound = Fixed::from_int(24);
+        unit.attributes = Attributes {
+            strength: Fixed::from_int(20),
+            agility: Fixed::from_int(20),
+            intelligence: Fixed::from_int(20),
+        };
+        unit.hero = Some(hero);
+        unit.owner = None;
+        unit.level = level;
+        unit
     }
 
     fn obs<'a>(actor: &'a UnitView, target: &'a UnitView) -> AbilityObservation<'a> {

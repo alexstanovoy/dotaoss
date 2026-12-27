@@ -3,7 +3,7 @@ use crate::{
     dota_conformance::{assert_body_completes_as, workshop_team},
     support,
 };
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{Limits, ModuleBank};
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Cheat, HeroId, ItemId, MapId, ModifierSpec, Order, SlotId, TalentSlot,
@@ -56,8 +56,15 @@ fn r7_roshan_kill_time_after_kill_uses_game_time_not_dota_time() {
     support::advance_sessions(&mut local, &mut sessions, 5);
 
     let mut post_session = sessions[0].clone();
+    let horn = post_session
+        .statics()
+        .metadata()
+        .rules
+        .pregame_ticks
+        .count();
     support::advance(&mut post_session, |view| {
         view.tick = dotaoss_proto::Tick::new(3000);
+        view.clock.game = 3000 - horn as i32;
         if let Some(lair) = view.lairs.first_mut() {
             lair.falls = 1;
             lair.fell_at = Some(dotaoss_proto::Tick::new(3000));

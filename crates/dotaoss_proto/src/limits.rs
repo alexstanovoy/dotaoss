@@ -125,20 +125,30 @@ limits! {
     MAX_SECRET_SHOPS: usize = crate::game_limits::MAX_SECRET_SHOPS;
     /// Corners of one convex shop trigger footprint.
     MAX_SHOP_ZONE_CORNERS: usize = crate::game_limits::MAX_SHOP_ZONE_CORNERS;
-    /// At most one bounty, assist share and flagbearer bonus per seat.
-    MAX_DEATH_GOLD_AWARDS: usize = crate::game_limits::MAX_DEATH_GOLD_AWARDS;
     /// Most enabled boss lairs in one snapshot.
     MAX_LAIRS: usize = crate::game_limits::MAX_LAIRS;
     /// Opaque bot version bytes, independent of the displayed seat name.
     MAX_VERSION_LEN: usize = 32;
     /// Most scans of one side a view lists as looking.
     MAX_SCAN_RADARS: usize = crate::game_limits::MAX_SCAN_RADARS;
+    /// Most neutral crafting tiers carried on one player view.
+    MAX_NEUTRAL_TIERS: usize = crate::game_limits::MAX_NEUTRAL_TIERS;
     /// Most neutral artifact options in one offer.
     MAX_NEUTRAL_ARTIFACTS: usize = crate::game_limits::MAX_NEUTRAL_ARTIFACTS;
     /// Most neutral enchantment options in one offer.
     MAX_NEUTRAL_ENCHANTMENTS: usize = crate::game_limits::MAX_NEUTRAL_ENCHANTMENTS;
     /// Most ground zones one view lists.
     MAX_GROUND_ZONES_VIEW: usize = crate::MAX_GROUND_ZONES_VIEW;
+    /// Most portal pairs one view lists.
+    MAX_PORTALS: usize = crate::game_limits::MAX_PORTALS;
+    /// Most temporary FOW viewers one view lists.
+    MAX_SIGHTS: usize = crate::game_limits::MAX_SIGHTS;
+    /// Most post-freeze extension facts one view lists.
+    MAX_LATER_FACTS: usize = crate::game_limits::MAX_LATER_FACTS;
+    /// Most recent order fates reported in [`crate::ServerMsg::Resumed`].
+    MAX_RESUMED_FATES: usize = crate::game_limits::MAX_RESUMED_FATES;
+    /// Most hero bans or hidden picks carried in [`crate::DraftFacts`].
+    MAX_DRAFT_HEROES: usize = crate::game_limits::MAX_DRAFT_HEROES;
     #[expect(
         clippy::cast_possible_truncation,
         reason = "T (const assert): compile-time asserted <= u16::MAX below"
@@ -180,16 +190,15 @@ const _: () = {
         + HERO_ITEM_SLOTS * size_of::<Option<crate::ItemView>>()
         + MAX_ABILITY_SLOTS * size_of::<crate::AbilityView>()
         + MAX_HIDDEN_ABILITIES * size_of::<crate::AbilityView>();
+    // Compact wire view footprint invariants.
+    assert!(crate::Beat::PER_TICK == 1_000);
+    assert!(size_of::<crate::UnitActionView>() <= 32);
+    assert!(size_of::<crate::EffectView>() <= 48);
+    assert!(size_of::<crate::GroundZoneView>() <= 64);
+    assert!(size_of::<crate::EventKind>() <= 56);
     // A hero's fall names its assists as one bit for each seat.
     assert!(MAX_SEATS <= u16::BITS as usize);
     assert!(MAX_VIEW_UNITS * unit <= MAX_DECODED_BYTES);
-    // An award uses at least four wire bytes; a death with a disclosed list has at
-    // least nine bytes of header. Each nested allocation therefore weighs at most
-    // three times its wire bytes, including the boxed Vec header. A credited
-    // hero box costs eight bytes and its Some handle uses at least three. The outer Vec
-    // never reserves more than MAX_EVENTS_PER_BATCH entries (bounded::Capped).
-    assert!(size_of::<crate::GoldAward>() <= 3 * 4);
-    assert!(size_of::<Vec<crate::GoldAward>>() <= 3 * 9);
     // An atomic Tick frame can carry both its own event batch and skipped-tick event batches.
     assert!(
         2 * MAX_EVENTS_PER_BATCH * size_of::<crate::EventKind>()
@@ -207,21 +216,19 @@ const _: () = {
             <= MAX_DECODED_BYTES
     );
     assert!(MAX_LAIRS * size_of::<crate::LairView>() <= MAX_DECODED_BYTES);
+    assert!(MAX_PORTALS * size_of::<crate::PortalView>() <= MAX_DECODED_BYTES);
+    assert!(MAX_SIGHTS * size_of::<crate::SightView>() <= MAX_DECODED_BYTES);
+    assert!(MAX_RESUMED_FATES * size_of::<crate::OrderFate>() <= MAX_DECODED_BYTES);
     assert!(
         2 * (size_of::<crate::ScanView>() + MAX_SCAN_RADARS * size_of::<crate::RadarView>())
             <= MAX_DECODED_BYTES
     );
     assert!(
         MAX_SEATS
+            * MAX_NEUTRAL_TIERS
             * (size_of::<crate::NeutralOfferView>()
                 + MAX_NEUTRAL_ARTIFACTS * size_of::<crate::ItemId>()
                 + MAX_NEUTRAL_ENCHANTMENTS * size_of::<crate::NeutralEnchantmentView>())
-            <= MAX_DECODED_BYTES
-    );
-    assert!(MAX_SHOP_ENTRIES * size_of::<crate::ShopEntry>() <= MAX_DECODED_BYTES);
-    assert!(
-        MAX_SECRET_SHOPS
-            * (size_of::<crate::ShopZoneView>() + MAX_SHOP_ZONE_CORNERS * size_of::<crate::Vec2>())
             <= MAX_DECODED_BYTES
     );
     assert!(MAX_ORDERS_TOLD * size_of::<crate::SlotOrder>() <= MAX_DECODED_BYTES);

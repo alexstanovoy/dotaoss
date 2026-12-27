@@ -1,5 +1,5 @@
 use crate::support;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{BotSeat, LuaTeam, ScriptKind};
 use dotaoss_proto::{HeroId, Order, SlotId, Team, Vec2};
 fn host() -> LuaTeam {
@@ -51,7 +51,8 @@ fn sustained_script_intents_survive_caught_and_uncaught_callback_errors() {
     lua.add_script(SlotId::of::<0>(),ScriptKind::AbilityItemUsage,"auxiliary_fixture",b"local frame=0 function AbilityUsageThink() frame=frame+1;GetBot():Action_MoveToLocation(Vector(-7000+frame*3,-6702,0));error('auxiliary fixture interruption') end function ItemUsageThink() GetBot():Action_MoveToLocation(Vector(-7000+frame*3,-6703,0)) end").unwrap();
     lua.add_script(SlotId::of::<0>(),ScriptKind::ItemPurchase,"purchase_fixture",b"function ItemPurchaseThink() GetBot():ActionImmediate_PurchaseItem('item_branches');error('purchase fixture interruption') end").unwrap();
     let start = sessions[0].own_hero().unwrap().pos;
-    let started_at = sessions[0].current().unwrap().game_tick();
+    let pregame = sessions[0].statics().metadata().rules.pregame_ticks;
+    let started_at = sessions[0].current().unwrap().game_tick(pregame);
     for frame in 1..=300 {
         let turn = lua.think(&sessions[0]).unwrap();
         assert_eq!(
@@ -105,7 +106,7 @@ fn sustained_script_intents_survive_caught_and_uncaught_callback_errors() {
         "the real match applied the sustained movement orders"
     );
     assert_eq!(
-        sessions[0].current().unwrap().game_tick(),
+        sessions[0].current().unwrap().game_tick(pregame),
         started_at.saturating_add(dotaoss_proto::Ticks::new(300)),
         "the stretch is actual game play"
     );

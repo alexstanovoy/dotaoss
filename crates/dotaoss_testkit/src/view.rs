@@ -132,13 +132,19 @@ impl<'a> UnitSnap<'a> {
         is_ethereal => ETHEREAL,
         is_debuff_immune => DEBUFF_IMMUNE,
         is_channeling => CHANNELLING,
-        is_casting => CASTING,
         is_feared => FEARED,
         is_leashed => LEASHED,
         is_phased => PHASED,
         is_out_of_game => OUT_OF_GAME,
         is_untargetable => UNTARGETABLE,
     );
+
+    #[must_use]
+    pub fn is_casting(&self) -> bool {
+        self.raw
+            .action
+            .is_some_and(|a| a.phase == dotaoss_proto::ActionPhase::CastPoint)
+    }
 
     fn dur(&self, ticks: Ticks) -> Duration {
         ticks_to_duration(ticks, self.tick_rate)
@@ -173,18 +179,18 @@ impl<'a> UnitSnap<'a> {
     }
     #[must_use]
     pub fn effect_duration(&self, effect: EffectId) -> Option<Duration> {
-        self.effect(effect)?.ticks_total.map(|t| self.dur(t))
+        self.effect(effect)?.time.map(|t| self.dur(t.total))
     }
     #[must_use]
     pub fn effect_remaining(&self, effect: EffectId) -> Option<Duration> {
-        self.effect(effect)?.ticks_left.map(|t| self.dur(t))
+        self.effect(effect)?.time.map(|t| self.dur(t.left))
     }
     #[must_use]
     pub fn effect_remaining_at_least(&self, min: Duration) -> Option<Duration> {
         self.raw
             .effects
             .iter()
-            .filter_map(|e| e.ticks_left.map(|t| self.dur(t)))
+            .filter_map(|e| e.time.map(|t| self.dur(t.left)))
             .find(|&d| d >= min)
     }
     #[must_use]
@@ -194,20 +200,12 @@ impl<'a> UnitSnap<'a> {
     #[must_use]
     pub fn effect_remainings(&self, effect: EffectId) -> Vec<Duration> {
         self.effects_of(effect)
-            .filter_map(|e| e.ticks_left.map(|t| self.dur(t)))
+            .filter_map(|e| e.time.map(|t| self.dur(t.left)))
             .collect()
     }
     #[must_use]
     pub fn effect_stack_count(&self, effect: EffectId) -> u32 {
         self.effects_of(effect).map(|e| e.stacks.unwrap_or(1)).sum()
-    }
-    #[must_use]
-    pub fn cast_remaining(&self) -> Option<Duration> {
-        self.raw.cast().map(|c| self.dur(c.goes_off_in))
-    }
-    #[must_use]
-    pub fn channel_elapsed(&self) -> Option<Duration> {
-        self.raw.channel().map(|c| self.dur(c.elapsed))
     }
 
     try_and_expect!(
@@ -287,11 +285,23 @@ impl<'a> UnitSnap<'a> {
     pub fn ability_on(&self, ability: AbilityId) -> bool {
         self.try_ability(ability).is_some_and(|a| a.on)
     }
+    #[must_use]
+    pub fn ability_visible(&self, ability: &AbilityView) -> bool {
+        dotaoss_core::ability_visible(ability.id, self.raw.upgrades.scepter, |ef| {
+            self.has_effect(ef)
+        })
+    }
+    pub fn visible_abilities(self) -> impl Iterator<Item = &'a AbilityView> {
+        self.raw
+            .abilities
+            .iter()
+            .filter(move |ab| self.ability_visible(ab))
+    }
 
     fn neutral_cd(&self, id: ItemId) -> Option<Ticks> {
         self.raw
             .neutral
-            .filter(|n| n.artifact == id)
+            .filter(|n| n.artifact == Some(id))
             .map(|n| n.cooldown_left())
     }
     #[must_use]
@@ -541,14 +551,21 @@ pub struct PlayerSnap<'a> {
     raw: &'a PlayerView,
     current_tick: Tick,
     tick_rate: TickRate,
+    fixed_respawn: Option<Ticks>,
 }
 
 impl<'a> PlayerSnap<'a> {
-    pub(crate) const fn new(raw: &'a PlayerView, current_tick: Tick, tick_rate: TickRate) -> Self {
+    pub(crate) const fn new(
+        raw: &'a PlayerView,
+        current_tick: Tick,
+        tick_rate: TickRate,
+        fixed_respawn: Option<Ticks>,
+    ) -> Self {
         Self {
             raw,
             current_tick,
             tick_rate,
+            fixed_respawn,
         }
     }
     #[must_use]
@@ -581,7 +598,8 @@ impl<'a> PlayerSnap<'a> {
     }
     #[must_use]
     pub fn buyback_cost(&self) -> Option<i32> {
-        self.raw.buyback().map(|b| b.cost)
+        self.raw.buyback()?;
+        self.raw.current_net_worth().map(dotaoss_core::buyback_cost)
     }
     #[must_use]
     pub fn is_buyback_ready(&self) -> bool {
@@ -604,9 +622,10 @@ impl<'a> PlayerSnap<'a> {
     }
     #[must_use]
     pub fn death_time(&self) -> Option<Duration> {
-        self.raw
-            .death_time()
-            .map(|t| ticks_to_duration(t, self.tick_rate))
+        let penalty = self.raw.buyback()?.respawn_penalty;
+        let ticks =
+            dotaoss_core::death_time(self.raw.level, penalty, self.fixed_respawn, self.tick_rate);
+        Some(ticks_to_duration(ticks, self.tick_rate))
     }
     #[must_use]
     pub fn stash_item_ids(&self) -> Vec<ItemId> {
@@ -667,12 +686,29 @@ impl Deref for PlayerSnap<'_> {
 pub struct TeamView<'a> {
     raw: &'a WorldView,
     tick_rate: TickRate,
+    fixed_respawn: Option<Ticks>,
 }
 
 impl<'a> TeamView<'a> {
     #[must_use]
     pub const fn new(raw: &'a WorldView, tick_rate: TickRate) -> Self {
-        Self { raw, tick_rate }
+        Self {
+            raw,
+            tick_rate,
+            fixed_respawn: None,
+        }
+    }
+    #[must_use]
+    pub const fn with_fixed_respawn(
+        raw: &'a WorldView,
+        tick_rate: TickRate,
+        fixed_respawn: Option<Ticks>,
+    ) -> Self {
+        Self {
+            raw,
+            tick_rate,
+            fixed_respawn,
+        }
     }
     #[must_use]
     pub const fn as_view(self) -> &'a WorldView {
@@ -699,7 +735,7 @@ impl<'a> TeamView<'a> {
     pub fn player(&self, slot: SlotId) -> Option<PlayerSnap<'a>> {
         self.raw
             .player(slot)
-            .map(|p| PlayerSnap::new(p, self.raw.tick, self.tick_rate))
+            .map(|p| PlayerSnap::new(p, self.raw.tick, self.tick_rate, self.fixed_respawn))
     }
     #[must_use]
     pub fn seat_player(&self, seat: SeatHandle) -> Option<PlayerSnap<'a>> {
@@ -758,8 +794,8 @@ impl<'a> TeamView<'a> {
         self.raw
             .ground_zones
             .iter()
-            .find(|z| z.ability == ability)
-            .map(|z| ticks_to_duration(z.remaining_ticks, self.tick_rate))
+            .find(|z| z.inflictor == Inflictor::Ability(ability))
+            .map(|z| ticks_to_duration(z.remaining, self.tick_rate))
     }
 }
 
@@ -1428,8 +1464,8 @@ define_event_query!(
     seat: []; actor: [by => attacker, on => target]; one: []; opt: [];
 );
 define_event_query!(
-    ItemProcQuery / ItemProcFilter("ItemProc") { item: Option<ItemId>, carrier: EntityFilter<'a>, target: EntityFilter<'a> }
-    matches(self, ev) => EventKind::ItemProc { item, carrier, target } if self.item.is_none_or(|w| w == item) && self.carrier.matches_opt(carrier) && self.target.matches_opt(target);
+    ItemProcQuery / ItemProcFilter("Proc") { item: Option<ItemId>, carrier: EntityFilter<'a>, target: EntityFilter<'a> }
+    matches(self, ev) => EventKind::Proc { inflictor: Inflictor::Item(item), carrier, target } if self.item.is_none_or(|w| w == item) && self.carrier.matches_opt(carrier) && self.target.matches_opt(target);
     seat: []; actor: [carrier => carrier, target => target]; one: []; opt: [];
 );
 impl<'a> ItemProcQuery<'a> {
@@ -1452,12 +1488,13 @@ mod tests {
         let raw = WorldView {
             ground_zones: vec![GroundZoneView {
                 id: 0,
-                ability,
+                inflictor: Inflictor::Ability(ability),
                 team: Team::Radiant,
-                center: Vec2::ZERO,
-                radius: 100,
-                remaining_ticks: Ticks::new(5),
-                formation_ticks: Ticks::ZERO,
+                at: Vec2::ZERO,
+                shape: dotaoss_proto::ZoneShape::Circle { radius: 100 },
+                host: None,
+                remaining: Ticks::new(5),
+                formation: Ticks::ZERO,
             }],
             ..WorldView::default()
         };

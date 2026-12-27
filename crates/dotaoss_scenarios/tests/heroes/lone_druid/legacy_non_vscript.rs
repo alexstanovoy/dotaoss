@@ -1126,7 +1126,7 @@ fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while
     let druid_ench1 = s.view(druid).neutral.unwrap().enchantment;
     let bear = summon_bear(&mut s, druid);
     let bn = s.unit_view(bear).neutral.unwrap();
-    assert_eq!((bn.artifact, bn.enchantment), (cup, druid_ench1));
+    assert_eq!((bn.artifact, bn.enchantment), (Some(cup), druid_ench1));
     assert_eq!(s.unit_view(bear).hp, s.unit_view(bear).max_hp);
 
     s.unit(bear).use_neutral().until_completed();
@@ -1143,7 +1143,7 @@ fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while
     let bn2 = s.unit_view(bear).neutral.unwrap();
     assert_eq!(
         (bn2.artifact, bn2.enchantment.map(|e| e.item)),
-        (cup, Some(ench_b))
+        (Some(cup), Some(ench_b))
     );
     let cd_at_death = s.unit_view(bear).neutral_cooldown_remaining();
     assert!(cd_at_death > 35.s());

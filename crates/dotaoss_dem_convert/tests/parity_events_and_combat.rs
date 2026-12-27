@@ -1,5 +1,5 @@
 //! Deterministic synthetic `.dem` -> `.drp` combat, lifecycle, forced-movement,
-//! aggro, projectile, and death-recap parity tests verified through `dotaoss_client`
+//! aggro, projectile, and death-recap parity tests verified through `dotaoss_client_sdk`
 //! and `dotaoss_replay`.
 
 #![forbid(unsafe_code)]
@@ -315,13 +315,14 @@ fn unit_lifecycle_emits_spawned_death_pose_and_respawned_events() {
     assert!(
         all.iter().any(|ev| matches!(
             ev,
-            EventKind::UnitDeathPose {
+            EventKind::Died {
                 unit,
+                pose: Some(_),
                 audience: Some(_),
                 ..
             } if unit.index() == 11
         )),
-        "dying hero must emit UnitDeathPose"
+        "dying hero must emit Died with pose and audience"
     );
     assert!(
         all.iter().any(|ev| matches!(
@@ -592,9 +593,9 @@ fn ability_cast_point_from_order_infest_control_host_and_summon_template() {
         .find(|u| u.id.index() == 10)
         .expect("Naix");
     assert_eq!(
-        naix.control_host().map(|id| id.index()),
+        naix.host.map(|id| id.index()),
         Some(20),
-        "Infest must populate Lifestealer's UnitView::control_host"
+        "Infest must populate Lifestealer's UnitView::host"
     );
     let ward_u = snap0
         .units

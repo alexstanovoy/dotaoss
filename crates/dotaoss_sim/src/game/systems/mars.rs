@@ -37,21 +37,30 @@ impl World {
         views: &mut Vec<dotaoss_proto::GroundZoneView>,
     ) {
         for arena in &self.mars.arenas {
-            let mut zone = dotaoss_proto::GroundZoneView {
-                id: views.len() as u32,
-                ability: Ab::ARENA_OF_BLOOD,
+            let zone = dotaoss_proto::GroundZoneView {
+                id: arena.zone_id,
+                inflictor: dotaoss_proto::Inflictor::Ability(Ab::ARENA_OF_BLOOD),
                 team: arena.team,
-                center: arena.center,
-                radius: arena.radius.to_int(),
-                remaining_ticks: dotaoss_proto::Ticks::new(arena.remaining_ticks),
-                formation_ticks: dotaoss_proto::Ticks::new(u32::from(arena.formation_left)),
+                at: arena.center,
+                shape: dotaoss_proto::ZoneShape::Circle {
+                    radius: arena.radius.to_int(),
+                },
+                host: None,
+                remaining: dotaoss_proto::Ticks::new(arena.remaining_ticks),
+                formation: dotaoss_proto::Ticks::new(u32::from(arena.formation_left)),
             };
-            if viewer.is_none_or(|team| {
-                dotaoss_core::visibility::project_ground_zone(&mut zone, team, |center, radius| {
-                    self.can_see_circle(team, center, radius)
-                })
-            }) {
-                views.push(zone);
+            match viewer {
+                None => views.push(zone),
+                Some(team) => dotaoss_core::visibility::project_ground_zones_into(
+                    zone,
+                    team,
+                    |center, radius| self.can_see_circle(team, center, radius),
+                    |host| {
+                        self.of_wire(host)
+                            .is_some_and(|e| self.carried(Some(team), e))
+                    },
+                    views,
+                ),
             }
         }
     }

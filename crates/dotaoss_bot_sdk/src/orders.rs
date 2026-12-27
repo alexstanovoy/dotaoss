@@ -2,7 +2,7 @@
 use crate::bot_actions::BotActions;
 use crate::memory::{KnownUnit, Snapshot};
 use crate::session::BotSession;
-use dotaoss_client::{ClientSession, IssuedOrder, OrderLedger, body_alive};
+use dotaoss_client_sdk::{ClientSession, IssuedOrder, OrderLedger, body_alive};
 use dotaoss_proto::{EntityId, Order, SlotId, UnitKind, UnitView, limits::MAX_ORDERS_PER_TICK};
 
 /// Action controllers of a bot: its hero, its courier, and the other units it owns and
@@ -285,7 +285,7 @@ fn unit_alive(unit: &UnitView) -> bool {
 #[cfg(test)]
 mod reconcile_tests {
     use super::*;
-    use dotaoss_client::{MatchStatic, SessionOptions, test_fixtures};
+    use dotaoss_client_sdk::{MatchStatic, SessionOptions, test_fixtures};
     use dotaoss_proto::{EventKind, Team, Ticks, Vec2};
 
     #[test]
@@ -297,8 +297,7 @@ mod reconcile_tests {
         let mut enemy = test_fixtures::unit_row(2, UnitKind::CreepMelee, 400);
         enemy.team = Team::Dire;
         enemy.owner = None;
-        enemy.set_vision_radius(None);
-        enemy.set_true_sight_radius(None);
+        enemy.own = None;
         enemy.pos = Vec2::from_ints(900, 700);
         let enemy_id = enemy.id;
         let order = IssuedOrder::hero(Order::Attack {
@@ -342,12 +341,10 @@ mod reconcile_tests {
                         unit: enemy_id,
                         killer: Some(hero.id),
                         denied: false,
-                        gold: 0,
-                        bounty: None,
                         assists: 0,
-                        awards: None,
                         credited_hero: None,
-                        bounty_gross: None,
+                        pose: None,
+                        audience: None,
                     }],
                 ),
                 &mut (),

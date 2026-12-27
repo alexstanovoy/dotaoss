@@ -1,6 +1,6 @@
 //! The browser's way into a game.
 
-use dotaoss_client::WebSocketLink;
+use dotaoss_client_sdk::WebSocketLink;
 use radovid_client::proto::Handoff;
 
 use crate::game::check_handoff;

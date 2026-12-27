@@ -6,7 +6,8 @@ mod parity_support;
 
 use dotadem::Handle;
 use dotaoss_proto::{
-    EventKind, Fixed, FlightEnd, HeroId, Inflictor, ItemId, ProjectileModel, Team, UnitActionPhase,
+    ActionPhase, Beat, EventKind, Fixed, FlightEnd, HeroId, Inflictor, ItemId, ProjectileModel,
+    Team,
 };
 use parity_support::*;
 
@@ -65,14 +66,14 @@ fn attack_windup_uses_animation_beats_at_the_units_attack_speed() {
         .iter()
         .find(|unit| unit.id.index() == 10)
         .unwrap();
-    let phase = unit
-        .action_phase()
-        .expect("second sample of the attack windup");
-    assert_eq!(phase.phase, UnitActionPhase::AttackWindup);
-    assert_eq!(
-        phase.elapsed.count(),
-        2 * dotaoss_core::attack_gain(dotaoss_core::exact_attack_speed(unit))
-    );
+    let phase = unit.action.expect("second sample of the attack windup");
+    assert_eq!(phase.phase, ActionPhase::AttackWindup);
+    let clock_beats = Beat::at(view.tick)
+        .get()
+        .saturating_sub(phase.phase_zero.get());
+    assert_eq!(clock_beats, 2 * Beat::PER_TICK);
+    let gain = u64::from(dotaoss_core::attack_gain(unit.attack_speed));
+    assert_eq!(clock_beats * gain / Beat::PER_TICK, 2 * gain);
 }
 
 #[test]
@@ -104,7 +105,10 @@ fn recycled_units_start_a_fresh_attack_windup() {
         .find(|u| u.id.index() == 15)
         .unwrap();
     assert_ne!(before.id, after.id);
-    assert_eq!(after.action_phase().unwrap().elapsed.count(), 0);
+    assert_eq!(
+        after.action.unwrap().phase_zero,
+        Beat::at(replay.snapshots[2].tick)
+    );
 }
 
 #[test]
@@ -125,12 +129,18 @@ fn an_ability_cannot_channel_before_its_source_start_time() {
             .find(|u| u.id.index() == 10)
             .unwrap()
     };
-    assert!(caster(0).channel().is_none());
-    let channel = caster(1).channel().expect("channel after its start time");
-    assert_eq!(
-        caster(1).action_phase().unwrap().elapsed.count(),
-        channel.elapsed.count() * dotaoss_core::BEATS_PER_TICK
+    assert!(
+        !caster(0)
+            .action
+            .is_some_and(|a| a.phase == ActionPhase::Channel)
     );
+    let action = caster(1).action.expect("channel after its start time");
+    assert_eq!(action.phase, ActionPhase::Channel);
+    assert_eq!(
+        action.inflictor,
+        Some(Inflictor::Ability(dotaoss_proto::AbilityId::DISMEMBER))
+    );
+    assert!(Beat::at(replay.snapshots[1].tick).get() >= action.phase_zero.get());
 }
 
 #[test]

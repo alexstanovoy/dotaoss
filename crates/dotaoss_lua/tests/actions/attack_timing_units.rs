@@ -1,7 +1,7 @@
 use crate::support;
 
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{Limits, ScriptKind};
 use dotaoss_proto::{HeroId, Order, SlotId, Team, Vec2};
 
@@ -57,9 +57,13 @@ fn attack_timing_uses_base_point_seconds_and_a_speed_multiplier_after_a_real_pur
             end
         "#).expect("script");
         let before = sessions[index].own_hero().expect("hero").clone();
-        assert_eq!(before.attack_speed, 125, "SF's base100 plus25agility");
+        assert_eq!(
+            before.attack_speed,
+            dotaoss_proto::Fixed::from_int(125),
+            "SF's base100 plus25agility"
+        );
         let first = lua.think(&sessions[index]).expect("before purchase");
-        assert_query_move(&first, before.attack_speed);
+        assert_query_move(&first, before.attack_speed.to_int());
         let mut orders: Vec<_> = first.bots[0]
             .orders
             .iter()
@@ -82,7 +86,7 @@ fn attack_timing_uses_base_point_seconds_and_a_speed_multiplier_after_a_real_pur
         assert!(after.attack_time < before.attack_time);
         let speed = after.attack_speed;
         let next = lua.think(&sessions[index]).expect("after purchase");
-        assert_query_move(&next, speed);
+        assert_query_move(&next, speed.to_int());
         let outgoing: Vec<_> = next.bots[0]
             .orders
             .iter()

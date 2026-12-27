@@ -201,6 +201,7 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
             },
             seen: None,
             queue: dotaoss_proto::QueueMode::Now,
+            layout: None,
         },
     );
     // Give Dire enough Madstone to hold a private neutral offer while open spectator joins.

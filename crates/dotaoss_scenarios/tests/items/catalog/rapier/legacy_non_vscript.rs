@@ -136,10 +136,7 @@ fn stateful_items_project_rapier_level_treads_mode_dispenser_bottle_and_satchel_
     let rune = s.spawn_rune_at(hero, RuneKind::Haste, rune_pos);
     s.hero(hero).take(rune);
     s.wait_until(2.s(), "Bottle stores Haste rune", |s| {
-        s.view(hero)
-            .item("item_bottle")
-            .rune
-            .is_some_and(|r| r.kind == RuneKind::Haste)
+        s.view(hero).item("item_bottle").rune == Some(RuneKind::Haste)
     });
 
     // 5. Stonefeather Satchel projects Feathers (true) -> Rocks (false) via NeutralEquipmentView.active.

@@ -2,7 +2,7 @@
 
 use std::io::Result;
 
-use dotaoss_client::{
+use dotaoss_client_sdk::{
     DEFAULT_IO_TIMEOUT, Endpoint, Link, Net, Redial, Seated, greet, join_with_agent,
 };
 use dotaoss_proto::{HeroId, Role};

@@ -1,9 +1,9 @@
 use crate::support;
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{GcStress, Limits, LuaTeam, ModuleBank, ScriptKind};
 use dotaoss_proto::{
-    Cheat, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, UnitActionPhase, UnitKind, Vec2,
+    ActionPhase, Beat, Cheat, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_world::local::LocalMatch;
 
@@ -183,8 +183,8 @@ fn hidden_attack(observer: usize) -> (LocalMatch, Vec<BotSession>) {
             .iter()
             .find(|unit| unit.hero.is_some() && unit.team == team(actor))
             && matches!(
-                seen.action_phase().map(|p| p.phase),
-                Some(UnitActionPhase::AttackWindup)
+                seen.action.map(|p| p.phase),
+                Some(ActionPhase::AttackWindup)
             )
         {
             assert!(
@@ -272,37 +272,31 @@ fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_af
             .expect("visible attacker")
             .id;
         let mut reader = reader(observer);
-        let first = sessions[observer]
-            .current()
-            .expect("view")
+        let first_view = sessions[observer].current().expect("view");
+        let first_tick = first_view.tick;
+        let first = first_view
             .unit(attacker)
             .expect("seen")
-            .action_phase()
-            .expect("phase");
+            .action
+            .expect("action");
+        let first_elapsed = first.phase_zero.until(first_tick);
         think(&mut reader, &sessions[observer]);
         let mut advanced = false;
-        for ticks in 1..=12 {
+        for ticks in 1..=12u64 {
             step(&mut local, &mut sessions, &[&[], &[]]);
-            let phase = sessions[observer]
-                .current()
-                .expect("view")
+            let cur_view = sessions[observer].current().expect("view");
+            let phase = cur_view
                 .unit(attacker)
                 .expect("seen")
-                .action_phase()
-                .expect("phase");
-            if phase.phase == UnitActionPhase::AttackWindup && phase.elapsed > first.elapsed {
-                let speed = sessions[observer]
-                    .current()
-                    .expect("view")
-                    .unit(attacker)
-                    .expect("actor")
-                    .attack_speed;
-                // Shadow Fiend: 100 base attack speed + 25 agility; every 100 of it adds 1000
-                // beats of progress to the animation per tick.
-                assert_eq!(speed, 125);
+                .action
+                .expect("action");
+            let elapsed = phase.phase_zero.until(cur_view.tick);
+            if phase.phase == ActionPhase::AttackWindup && elapsed > first_elapsed {
+                let speed = cur_view.unit(attacker).expect("actor").attack_speed;
+                assert_eq!(speed, dotaoss_proto::Fixed::from_int(125));
                 assert_eq!(
-                    phase.elapsed.count(),
-                    first.elapsed.count() + ticks * 1250,
+                    elapsed,
+                    first_elapsed + ticks * Beat::PER_TICK,
                     "exact visible wind-up progress per tick"
                 );
                 advanced = true;
@@ -374,7 +368,7 @@ fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_af
                     if let dotaoss_proto::ServerMsg::Tick(rec) = message {
                         for unit in &mut rec.view.units {
                             if unit.hero.is_some() && unit.team == team(actor) {
-                                unit.set_action_phase(None);
+                                unit.action = None;
                                 omitted = true;
                             }
                         }

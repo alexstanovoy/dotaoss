@@ -1,6 +1,16 @@
 //! Entity references mapped to the names visible to each side.
 
-use crate::{EntityId, EventKind, SlotOrder, WorkshopCastabilityView, WorldView};
+use crate::{EntityId, EventKind, LaterFact, SlotOrder, WorkshopCastabilityView, WorldView};
+
+impl LaterFact {
+    /// Calls `visit` on every entity handle carried by a post-freeze fact.
+    /// Matched without `_` so any new variant declares its handle translation at compile time.
+    pub fn visit_ids(&mut self, _visit: &mut dyn FnMut(&mut EntityId)) {
+        match *self {
+            LaterFact::Reserved => {}
+        }
+    }
+}
 
 impl EventKind {
     /// Calls `visit` on every entity handle the event carries.
@@ -57,9 +67,7 @@ impl EventKind {
                 visit(unit);
                 source.as_deref_mut().into_iter().for_each(visit);
             }
-            EventKind::UnitRespawned { unit, .. } | EventKind::UnitDeathPose { unit, .. } => {
-                visit(unit)
-            }
+            EventKind::UnitRespawned { unit, .. } => visit(unit),
             EventKind::Captured { unit, by, .. } | EventKind::ShrineActivated { unit, by, .. } => {
                 visit(unit);
                 by.iter_mut().for_each(visit);
@@ -72,9 +80,7 @@ impl EventKind {
             | EventKind::StructureDestroyed { unit, .. }
             | EventKind::RuneActivated { unit, .. }
             | EventKind::RuneBottled { unit, .. }
-            | EventKind::RuneDenied { unit, .. }
-            | EventKind::RetiredItemState { unit, .. } => visit(unit),
-            EventKind::LotusGrown { pool, .. } => visit(pool),
+            | EventKind::RuneDenied { unit, .. } => visit(unit),
             EventKind::LotusPlucked { pool, unit, .. } => {
                 visit(pool);
                 unit.iter_mut().for_each(visit);
@@ -85,7 +91,8 @@ impl EventKind {
                 unit.iter_mut().for_each(visit);
             }
             EventKind::PositionDiscontinuity { entity, .. } => visit(entity),
-            EventKind::ItemProc {
+            EventKind::Paid { from, .. } => from.iter_mut().for_each(visit),
+            EventKind::Proc {
                 carrier, target, ..
             } => {
                 carrier.iter_mut().for_each(&mut *visit);
@@ -99,7 +106,6 @@ impl EventKind {
             | EventKind::ItemBought { .. }
             | EventKind::Teleported { .. }
             | EventKind::TreeGrew { .. }
-            | EventKind::RuneSpawned { .. }
             | EventKind::MegaCreeps { .. }
             | EventKind::BoughtBack { .. } => {}
         }
@@ -133,19 +139,25 @@ impl WorldView {
     pub fn visit_ids(&mut self, visit: &mut dyn FnMut(&mut EntityId)) {
         for unit in &mut self.units {
             visit(&mut unit.id);
-            if let Some(host) = unit.control_host_mut() {
-                visit(host);
-            }
-            if let Some(queue) = unit.queue_mut() {
-                for order in queue {
+            unit.host.iter_mut().for_each(&mut *visit);
+            if let Some(own) = &mut unit.own {
+                for order in &mut own.queue {
                     order.visit_ids(visit);
+                }
+                if let Some(crate::DenyEligibility::Only(issuers)) = &mut own.deny {
+                    issuers.iter_mut().for_each(&mut *visit);
                 }
             }
             for effect in &mut unit.effects {
                 effect.caster.iter_mut().for_each(&mut *visit);
             }
-            if let Some(crate::DenyEligibility::Only(issuers)) = unit.deny_mut() {
-                issuers.iter_mut().for_each(&mut *visit);
+        }
+        for zone in &mut self.ground_zones {
+            zone.host.iter_mut().for_each(&mut *visit);
+        }
+        for portal in &mut self.portals {
+            for endpoint in &mut portal.endpoints {
+                endpoint.iter_mut().for_each(&mut *visit);
             }
         }
         for shot in &mut self.projectiles {
@@ -187,6 +199,9 @@ impl WorldView {
                 event.visit_ids(visit);
             }
         }
+        for fact in &mut self.later {
+            fact.visit_ids(visit);
+        }
     }
 
     /// Restores canonical wire order for every entity-handle-bearing collection
@@ -212,6 +227,7 @@ impl WorldView {
             teleports: _,
             glyphs: _,
             clock: _,
+            scores: _,
             runes,
             pools,
             lairs: _,
@@ -220,10 +236,11 @@ impl WorldView {
             predicted_power_rune: _,
             relocate_warnings: _,
             ground_zones: _,
+            portals: _,
+            sights: _,
             pause: _,
-            planted_tree_states: _,
-            time_of_day_override: _,
             scans: _,
+            later: _,
         } = self;
         units.sort_unstable_by_key(|unit| unit.id);
         for unit in units.iter_mut() {

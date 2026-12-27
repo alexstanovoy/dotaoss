@@ -1,4 +1,4 @@
-//! Bot-oriented tracking session wrapping [`dotaoss_client::ClientSession`].
+//! Bot-oriented tracking session wrapping [`dotaoss_client_sdk::ClientSession`].
 //!
 //! Keeps bounded entity tracks, velocity/direction history, activity clocks,
 //! remembered hero/courier bodies, missile/loot tracks, and correlated item-use
@@ -21,7 +21,7 @@ use dotaoss_proto::{
     ServerMsg, SideRecord, SlotId, Talents, Team, Tick, UnitKind, UnitView, WorldView,
 };
 
-use dotaoss_client::{
+use dotaoss_client_sdk::{
     ClientSession, IngestError, Ingested, IssueError, IssuedOrder, MatchStatic, Observer, Owner,
     ReadySeat, Seated, SessionDriver, SessionError, SessionOptions, SharedTeamView, SubmitError,
     validate_position_deltas,
@@ -29,7 +29,7 @@ use dotaoss_client::{
 
 pub use activity::{Activity, ActivityClock, ActivityPhase, ActivityProfile, CurrentActivity};
 pub use damage::{DamageSource, RecentDamage};
-pub use dotaoss_client::{DEFAULT_FORGET_AFTER_TICKS, INSTANT_MOVE_DISTANCE, ObservedEvent};
+pub use dotaoss_client_sdk::{DEFAULT_FORGET_AFTER_TICKS, INSTANT_MOVE_DISTANCE, ObservedEvent};
 pub use item_uses::ItemUseRefusal;
 pub use missiles::{LootTrack, MissileTrack};
 pub use tracks::{
@@ -233,7 +233,7 @@ impl BotSession {
         }
     }
 
-    /// Under [`dotaoss_client::AckPolicy::AfterTurn`], the tick to acknowledge now.
+    /// Under [`dotaoss_client_sdk::AckPolicy::AfterTurn`], the tick to acknowledge now.
     pub fn end_turn(&mut self) -> Option<Tick> {
         self.session.end_turn()
     }
@@ -505,11 +505,12 @@ pub(crate) mod tests {
     use super::*;
     use crate::lasthit::{HitRange, next_hit_raised};
     use crate::pseudo_queue::PseudoQueue;
-    pub(crate) use dotaoss_client::test_fixtures::{
+    pub(crate) use dotaoss_client_sdk::test_fixtures::{
         side_record, side_record_with_events, test_match_info, unit_row, view_at,
     };
     use dotaoss_proto::{
-        CastView, EventKind, Fixed, ItemId, ItemSlot, ItemView, StatusFlags, Target, Ticks, Vec2,
+        ActionPhase, Beat, EventKind, Fixed, Inflictor, ItemId, ItemSlot, ItemView, OwnItemView,
+        Target, Ticks, UnitActionView, Vec2,
     };
 
     #[test]
@@ -529,12 +530,10 @@ pub(crate) mod tests {
                         unit: hero_id,
                         killer: None,
                         denied: false,
-                        gold: 0,
-                        bounty: None,
                         assists: 0,
-                        awards: None,
                         credited_hero: None,
-                        bounty_gross: None,
+                        pose: None,
+                        audience: None,
                     }],
                 ),
                 &mut (),
@@ -631,19 +630,13 @@ pub(crate) mod tests {
             level: 1,
             id: ItemId::PHASE_BOOTS,
             charges: None,
-            cooldown_left: Ticks::ZERO,
-            mute_left: Ticks::ZERO,
             mode: None,
-            mana_cost: 0,
-            range: 0,
             aim: Some(dotaoss_proto::Aim::Own),
             owner: SlotId::of::<0>(),
-            selling: Some(false),
             dispenser: None,
-            locked: Some(false),
-            disassembly: None,
             rune: None,
-            sell_price: None,
+            on: None,
+            own: Some(OwnItemView::default()),
         })];
         player
             .ingest_tick(side_record(view_at(50, vec![hero.clone()])), &mut ())
@@ -715,11 +708,12 @@ pub(crate) mod tests {
     #[test]
     fn pseudo_queue_normalizes_explicit_hero_id_to_primary_hero() {
         let mut hero = unit_row(1, UnitKind::Hero, 600);
-        hero.statuses.bits |= StatusFlags::CASTING;
-        hero.set_cast(Some(CastView {
-            ability: Some(dotaoss_proto::AbilityId::MEAT_HOOK),
-            goes_off_in: Ticks::new(10),
-        }));
+        hero.action = Some(UnitActionView {
+            began: Tick::new(0),
+            phase: ActionPhase::CastPoint,
+            phase_zero: Beat::ZERO,
+            inflictor: Some(Inflictor::Ability(dotaoss_proto::AbilityId::MEAT_HOOK)),
+        });
         let first = IssuedOrder::hero(Order::Move {
             target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(600, 600)),
         });
@@ -744,24 +738,21 @@ pub(crate) mod tests {
             level: 1,
             id: ItemId::BOOTS,
             charges: None,
-            cooldown_left: Ticks::ZERO,
-            mute_left: Ticks::ZERO,
             mode: None,
-            mana_cost: 0,
-            range: 0,
             aim: None,
             owner: SlotId::of::<0>(),
-            selling: Some(false),
             dispenser: None,
-            locked: Some(false),
-            disassembly: None,
             rune: None,
-            sell_price: None,
+            on: None,
+            own: Some(OwnItemView::default()),
         };
-        let blade = |mute_left| ItemView {
-            id: ItemId::QUELLING_BLADE,
-            mute_left: Ticks::new(mute_left),
-            ..boots()
+        let blade = |mute_left| {
+            let mut item = ItemView {
+                id: ItemId::QUELLING_BLADE,
+                ..boots()
+            };
+            item.set_mute_left(Ticks::new(mute_left));
+            item
         };
         let next_hit = |attacker: &UnitView, target: &UnitView| {
             next_hit_raised(attacker, target, target.armor, 0)

@@ -23,8 +23,15 @@ fn eclipse_tells_its_area_around_luna() {
         let zones = &s.view_of(luna).ground_zones;
         zones
             .iter()
-            .filter(|zone| zone.ability == Ab::ECLIPSE)
-            .map(|zone| (zone.center, zone.radius))
+            .filter(|zone| zone.inflictor == dotaoss_proto::Inflictor::Ability(Ab::ECLIPSE))
+            .map(|zone| {
+                let radius = match zone.shape {
+                    dotaoss_proto::ZoneShape::Circle { radius } => radius,
+                    dotaoss_proto::ZoneShape::Ring { outer, .. } => outer,
+                    dotaoss_proto::ZoneShape::Wall { half_width, .. } => half_width,
+                };
+                (zone.at, radius)
+            })
             .collect::<Vec<_>>()
     };
     let start = s.checkpoint();

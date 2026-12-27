@@ -72,13 +72,18 @@ fn draft_observation_survives_pre_selection_map_load_and_player_draft_states() {
     let (_decoded, _stats, meta) = convert_and_validate_full(demo.build());
     assert!(
         meta.iter()
-            .any(|r| matches!(r, MetaRecord::DotaGameMode { mode: 2 })),
+            .any(|r| matches!(r, MetaRecord::DraftOpened { mode: 2, .. })),
         "sanity: Captains Mode game mode must be recorded in replay metadata; meta={meta:?}"
     );
     let bans: Vec<_> = meta
         .iter()
         .filter_map(|r| match *r {
-            MetaRecord::DotaBan { team, hero } => Some((team, hero)),
+            MetaRecord::DraftStep {
+                kind: dotaoss_replay::meta::DraftStepKind::Ban,
+                team,
+                hero: Some(hero),
+                ..
+            } => Some((team, hero)),
             _ => None,
         })
         .collect();
@@ -532,7 +537,7 @@ fn spirit_bear_and_summon_activity_rate_scales_with_move_speed() {
         "sanity: Spirit Bear with Boots of Speed must have 370 move speed (325 s2 base + 45 boots)"
     );
     assert!(
-        bear_view.action_phase().is_none(),
+        bear_view.action.is_none(),
         "sanity: idle Spirit Bear must use idle/move activity rate"
     );
     let expected_rate = (i64::from(bear_view.move_speed.raw) * 10_000

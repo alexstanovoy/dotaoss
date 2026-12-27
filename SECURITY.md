@@ -4,7 +4,7 @@
 
 `DotaOSS` is designed to handle untrusted network peers, untrusted replay files, and untrusted Lua bot scripts safely:
 
-- **Untrusted network traffic (`dotaoss_server`, `dotaoss_client`, `dotaoss_proto`):**
+- **Untrusted network traffic (`dotaoss_server`, `dotaoss_client_sdk`, `dotaoss_proto`):**
   - All wire frames are length-bounded and decoded defensively without panicking.
   - Non-loopback `--bind` listeners require TLS 1.3 (`--tls-cert`, `--tls-key`) unless `--insecure-plaintext` is explicitly enabled.
   - Seat and referee keys are passed only through environment variables (`DOTAOSS_SEATS`, `DOTAOSS_REFEREE_KEY`), never CLI arguments, stdout, or stderr.

@@ -130,8 +130,8 @@ mod tests {
 
     fn poisoned_snapshot(game: &LocalMatch, viewer: Team) -> WorldView {
         use dotaoss_proto::{
-            CheatSwitches, ClockShift, EffectId, EffectView, OrderDelayView, PauseView,
-            SkippedTick, Vec2,
+            CheatSwitches, CooldownView, EffectId, EffectView, MatchClock, OrderDelayView,
+            PauseView, SkippedTick, Vec2,
         };
 
         let mut view = game.world().view_full();
@@ -153,11 +153,14 @@ mod tests {
             unit.effects = vec![EffectView {
                 effective_controls: 0,
                 id: EffectId::DARK_ASCENSION,
-                ticks_left: Some(dotaoss_proto::Ticks::new(7)),
+                key: 0,
+                time: Some(CooldownView {
+                    left: dotaoss_proto::Ticks::new(7),
+                    total: dotaoss_proto::Ticks::new(7),
+                }),
                 stacks: Some(9),
                 caster: Some(unit.id),
                 inflictor: None,
-                ticks_total: Some(dotaoss_proto::Ticks::new(7)),
             }];
             unit.items = vec![Some(item)];
         }
@@ -165,15 +168,19 @@ mod tests {
             player.set_stash(Some(vec![Some(item)]));
         }
         view.players.extend_from_within(..);
-        view.clock = Some(ClockShift {
-            game: dotaoss_proto::Ticks::new(7),
+        view.clock = MatchClock {
+            game: 7,
+            paused: false,
             day: dotaoss_proto::Ticks::new(19),
-        });
+            light: None,
+        };
         view.cheats = Some(CheatSwitches {
             all_vision: true,
             creeps: true,
             free_spells: true,
             towers: true,
+            regen: true,
+            xp: true,
         });
         view.pause = Some(PauseView {
             paused_by: Some(SlotId::of::<0>()),
@@ -670,7 +677,9 @@ mod tests {
     #[test]
     fn a_visible_attack_phase_does_not_identify_which_hidden_neutral_is_attacked() {
         use crate::game::{ActionPhase, ActionState, wire_id};
-        use dotaoss_proto::{Cheat, HeroId, Pick, RulePreset, TickMode, UnitActionPhase, Vec2};
+        use dotaoss_proto::{
+            ActionPhase as WireActionPhase, Beat, Cheat, HeroId, Pick, RulePreset, TickMode, Vec2,
+        };
 
         let side_of = |i: usize| if i == 0 { Team::Radiant } else { Team::Dire };
         let at = |observer: usize, x: i32, y: i32| {
@@ -842,10 +851,10 @@ mod tests {
             let phase = view
                 .unit(attacker)
                 .expect("attacker")
-                .action_phase()
+                .action
                 .expect("visible phase");
-            assert_eq!(phase.phase, UnitActionPhase::AttackWindup);
-            assert_eq!(phase.elapsed, dotaoss_proto::Ticks::ZERO);
+            assert_eq!(phase.phase, WireActionPhase::AttackWindup);
+            assert_eq!(phase.phase_zero, Beat::at(view.tick));
 
             let before = local.world().hash();
             let full_before = local.world().view_full();

@@ -138,8 +138,20 @@ impl Watch {
         });
         self.swings = swings.collect();
         let casts = view.units.iter().filter_map(|unit| {
-            let cast = unit.cast()?;
-            Some((unit.id, (cast.ability?, tick + cast.goes_off_in.count())))
+            let action = unit
+                .action
+                .filter(|a| a.phase == dotaoss_proto::ActionPhase::CastPoint)?;
+            let dotaoss_proto::Inflictor::Ability(ab) = action.inflictor? else {
+                return None;
+            };
+            let cast_ms = dotaoss_core::ability_def(ab)
+                .and_then(|d| dotaoss_core::ability_data(d.key))
+                .and_then(|d| d.cast_point.first())
+                .map_or(0, |ms| ms.0);
+            let total_ticks = cast_ms
+                .saturating_mul(dotaoss_core::rules::TICKS_PER_SECOND)
+                .div_ceil(1000);
+            Some((unit.id, (ab, action.began.index() + total_ticks)))
         });
         self.casts = casts.collect();
     }

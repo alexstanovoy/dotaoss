@@ -2,7 +2,7 @@ use dotaoss_world::LocalLobbyKits as _;
 use std::collections::BTreeSet;
 
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::{Lobby, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{Lobby, MatchStatic, SessionOptions};
 use dotaoss_core::{CM_DRAFT_ORDER, CaptainsModeConfig, DOTA_ID, DraftAction};
 use dotaoss_lua::{BotSeat, CmAction, Keys, LuaTeam, ModuleBank, SCRIPT_LIMITS};
 use dotaoss_proto::{CaptainsModePhase, HeroId, RulePreset, ServerMsg, SlotId, Team};
@@ -657,7 +657,7 @@ fn live_tcp_prepare_team_lobby_completes_captains_mode_draft_and_plays_match() {
     use std::thread;
     use std::time::Duration;
 
-    use dotaoss_client::{Net, Seated, Transport, greet};
+    use dotaoss_client_sdk::{Net, Seated, Transport, greet};
     use dotaoss_lua::native::{HeroSelection, NativeConfig, prepare_team_lobby};
     use dotaoss_proto::{ClientMsg, Role, TickMode};
     use dotaoss_server::{

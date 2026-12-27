@@ -141,9 +141,17 @@ fn slardar_corrosive_haze_puddle_projects_corrosive_haze_and_haze_radius() {
         snap.ground_zones
     );
     let zone = &snap.ground_zones[0];
+    let radius = match zone.shape {
+        dotaoss_proto::ZoneShape::Circle { radius } => radius,
+        dotaoss_proto::ZoneShape::Ring { outer, .. } => outer,
+        dotaoss_proto::ZoneShape::Wall { half_width, .. } => half_width,
+    };
     assert_eq!(
-        (zone.ability, zone.radius),
-        (AbilityId::CORROSIVE_HAZE, 100),
+        (zone.inflictor, radius),
+        (
+            dotaoss_proto::Inflictor::Ability(AbilityId::CORROSIVE_HAZE),
+            100
+        ),
         "Corrosive Haze puddle thinker must emit (CORROSIVE_HAZE, 100) rather than (SLITHEREEN_CRUSH, 325)"
     );
 }
@@ -484,8 +492,11 @@ fn clone_casting_linear_projectile_preserves_inflictor_from_cast_phase() {
         "setup sanity: Tempest Double is classified as a clone, not an illusion"
     );
     assert_eq!(
-        double0.cast().map(|c| c.ability),
-        Some(Some(AbilityId::DRAGON_SLAVE)),
+        double0
+            .action
+            .filter(|a| a.phase == dotaoss_proto::ActionPhase::CastPoint)
+            .and_then(|a| a.inflictor),
+        Some(Inflictor::Ability(AbilityId::DRAGON_SLAVE)),
         "setup sanity: Tempest Double is in DRAGON_SLAVE cast phase on snapshot 0"
     );
 

@@ -1444,6 +1444,31 @@ impl PartialEq for ModStateCache {
 
 impl Eq for ModStateCache {}
 
+/// Projection-only parallel creation-time instance IDs for [`Modifiers`], kept in lockstep
+/// with `Modifiers.0` and ignored by equality, hashing, and specimens.
+#[derive(Clone, Debug, Default)]
+pub struct ModifierIds(pub Vec<u32>);
+
+impl PartialEq for ModifierIds {
+    #[inline]
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ModifierIds {}
+
+#[cfg(any(test, feature = "testing"))]
+impl Specimen for ModifierIds {
+    fn low() -> Self {
+        Self::default()
+    }
+
+    fn high() -> Self {
+        Self::default()
+    }
+}
+
 /// Everything on an entity right now. Present on every unit; empty when
 /// nothing is on.
 ///
@@ -1454,6 +1479,7 @@ impl Eq for ModStateCache {}
 pub struct Modifiers(
     pub Vec<Modifier>,
     #[state_hash(skip = "derived modifier state cache")] pub ModStateCache,
+    #[state_hash(skip = "projection-only modifier instance ids")] pub ModifierIds,
 );
 
 impl std::ops::Deref for Modifiers {
@@ -1492,7 +1518,8 @@ pub fn depleted_kit_barrier(held: &Modifier) -> bool {
 impl Modifiers {
     /// Wraps a modifier list with an initially dirty derived state cache.
     pub fn from_vec(list: Vec<Modifier>) -> Self {
-        Self(list, ModStateCache::dirty())
+        let ids = ModifierIds(vec![0; list.len()]);
+        Self(list, ModStateCache::dirty(), ids)
     }
 
     /// Marks the per-entity modifier state cache dirty.
@@ -1590,6 +1617,43 @@ impl Modifiers {
         self.0.iter().filter(|held| held.ticks_left != Some(0))
     }
 
+    /// Every active modifier paired with its creation-time instance id (`0` if unallocated).
+    pub fn active_with_ids(&self) -> impl Iterator<Item = (&Modifier, u32)> {
+        self.0
+            .iter()
+            .enumerate()
+            .filter(|(_, held)| held.ticks_left != Some(0))
+            .map(|(at, held)| (held, self.2.0.get(at).copied().unwrap_or(0)))
+    }
+
+    fn sync_ids_len(&mut self) {
+        if self.2.0.len() != self.0.len() {
+            self.2.0.resize(self.0.len(), 0);
+        }
+    }
+
+    fn remove_index(&mut self, index: usize) -> Modifier {
+        self.sync_ids_len();
+        self.2.0.remove(index);
+        self.0.remove(index)
+    }
+
+    fn retain_in_lockstep(&mut self, mut keep: impl FnMut(&Modifier) -> bool) {
+        self.sync_ids_len();
+        let mut write = 0usize;
+        for read in 0..self.0.len() {
+            if keep(&self.0[read]) {
+                if write != read {
+                    self.0[write] = self.0[read];
+                    self.2.0[write] = self.2.0[read];
+                }
+                write += 1;
+            }
+        }
+        self.0.truncate(write);
+        self.2.0.truncate(write);
+    }
+
     /// Whether an active instance already owns this effect's shared lockout.
     pub fn in_lockout_family(&self, effect: dotaoss_proto::EffectId) -> bool {
         let Some(StackPolicy::LockoutFamily(family)) =
@@ -1626,7 +1690,7 @@ impl Modifiers {
     ) -> usize {
         self.invalidate_cache();
         let mut count = 0;
-        self.0.retain(|held| {
+        self.retain_in_lockstep(|held| {
             if remove(held) {
                 removed.push(*held);
                 count += 1;
@@ -1748,7 +1812,7 @@ impl Modifiers {
     /// those [`per_source`](dotaoss_core::NeutralAbility::per_source) keeps
     /// apart). Its time left is its full length from here.
     pub fn put(&mut self, modifier: Modifier) -> Option<Modifier> {
-        self.put_with(modifier, None, |_| None, |_| {}).1
+        self.put_with(modifier, None, |_| None, |_| {}, || 0).1
     }
 
     pub fn put_with(
@@ -1757,6 +1821,7 @@ impl Modifiers {
         fresh_runtime: Option<ModifierRuntime>,
         runtime: impl Fn(&Modifier) -> Option<ModifierRuntime>,
         mut retire: impl FnMut(Modifier),
+        alloc_id: impl FnOnce() -> u32,
     ) -> (bool, Option<Modifier>) {
         self.invalidate_cache();
         if matches!(modifier.kind, ModifierKind::ItemBuff { .. })
@@ -1764,9 +1829,11 @@ impl Modifiers {
         {
             return (false, None);
         }
-        let previous = self
-            .active()
-            .find(|held| replaces_instance(&modifier, held, fresh_runtime, &runtime));
+        let previous_entry = self
+            .active_with_ids()
+            .find(|(held, _)| replaces_instance(&modifier, held, fresh_runtime, &runtime));
+        let previous = previous_entry.map(|(held, _)| held);
+        let prev_instance_id = previous_entry.map(|(_, id)| id).filter(|&id| id != 0);
         let prev_kind = previous.map(|held| held.kind);
         let prev_tango_timer = if modifier.effect_id() == dotaoss_proto::EffectId::TANGO_HEAL {
             previous.and_then(|held| held.ticks_left.map(|left| (left, held.ticks_total)))
@@ -1821,12 +1888,13 @@ impl Modifiers {
                 (packed, packed)
             }
         };
+        let instance_id = prev_instance_id.unwrap_or_else(alloc_id);
         let modifier = Modifier {
             ticks_left,
             ticks_total,
             ..modifier
         };
-        self.0.retain(|held| {
+        self.retain_in_lockstep(|held| {
             let replaced = replaces_instance(&modifier, held, fresh_runtime, &runtime);
             if replaced {
                 retire(*held);
@@ -1852,12 +1920,17 @@ impl Modifiers {
                     .min_by_key(|(_, held)| held.ticks_left.unwrap_or(u32::MAX))
                     .map(|(at, _)| at)
                     .expect("a full Shadowraze source set has an expiry");
-                retire(self.0.remove(at));
+                let evicted = self.remove_index(at);
+                retire(evicted);
             }
         }
-        self.admit(modifier, |held| {
+        let (admitted, displaced) = self.admit(modifier, |held| {
             matches!(runtime(held), Some(ModifierRuntime::FalsePromise(_)))
-        })
+        });
+        if admitted && let Some(slot) = self.2.0.last_mut() {
+            *slot = instance_id;
+        }
+        (admitted, displaced)
     }
 
     /// Adds a modifier to a unit that may be full
@@ -1870,6 +1943,7 @@ impl Modifiers {
         protected: impl Fn(&Modifier) -> bool,
     ) -> (bool, Option<Modifier>) {
         self.invalidate_cache();
+        self.sync_ids_len();
         let displaced = if self.0.len() >= rules::MAX_MODIFIERS_PER_UNIT {
             let soonest = self
                 .0
@@ -1881,11 +1955,12 @@ impl Modifiers {
             let Some((_, at)) = soonest else {
                 return (false, None);
             };
-            Some(self.0.remove(at))
+            Some(self.remove_index(at))
         } else {
             None
         };
         self.0.push(modifier);
+        self.2.0.push(0);
         (true, displaced)
     }
 
@@ -2093,6 +2168,8 @@ pub struct ModifierTable {
     pub extras: PayloadSlab<ModifierExtra>,
     pub buffs: PayloadSlab<Buff>,
     pub deltas: PayloadSlab<StatDelta>,
+    /// Monotonic creation-time instance counter for [`Modifier::instance_id`] (projection-only).
+    next_instance_id: u32,
 }
 
 impl std::ops::Deref for ModifierTable {
@@ -2110,6 +2187,7 @@ impl ModifierTable {
             extras: PayloadSlab::default(),
             buffs: PayloadSlab::default(),
             deltas: PayloadSlab::default(),
+            next_instance_id: 0,
         }
     }
 
@@ -2161,8 +2239,22 @@ impl ModifierTable {
         Some(row)
     }
 
+    fn alloc_instance_id(&mut self) -> u32 {
+        self.next_instance_id = self.next_instance_id.wrapping_add(1);
+        if self.next_instance_id == 0 || self.next_instance_id >= 0x8000_0000 {
+            self.next_instance_id = 1;
+        }
+        self.next_instance_id
+    }
+
     pub fn insert(&mut self, target: Entity, mut row: Modifiers) -> Option<Modifiers> {
         row.invalidate_cache();
+        row.sync_ids_len();
+        for id in &mut row.2.0 {
+            if *id == 0 {
+                *id = self.alloc_instance_id();
+            }
+        }
         for held in &mut row.0 {
             if let Some(index) = held.extra {
                 let mut extra = *self.extras.get(index);
@@ -2304,7 +2396,7 @@ impl ModifierTable {
             return None;
         }
         row.invalidate_cache();
-        let mut removed = row.0.remove(index);
+        let mut removed = row.remove_index(index);
         self.release(&mut removed);
         Some(removed)
     }
@@ -2329,7 +2421,7 @@ impl ModifierTable {
         };
         row.invalidate_cache();
         let before = row.0.len();
-        row.0.retain(|held| {
+        row.retain_in_lockstep(|held| {
             let Some(index) = held.extra else {
                 return retain(held, &mut ModifierExtra::default());
             };
@@ -2506,11 +2598,19 @@ impl ModifierTable {
             input.modifier.extra = Some(self.extras.insert(input.extra));
         }
 
+        let next_id = &mut self.next_instance_id;
         let (admitted, displaced) = row.put_with(
             input.modifier,
             input.extra.runtime,
             |held| held.extra.and_then(|index| self.extras.get(index).runtime),
             |held| replaced.push(held),
+            || {
+                *next_id = next_id.wrapping_add(1);
+                if *next_id == 0 || *next_id >= 0x8000_0000 {
+                    *next_id = 1;
+                }
+                *next_id
+            },
         );
         if !admitted {
             self.release(&mut input.modifier);
@@ -2530,7 +2630,7 @@ impl ModifierTable {
         row.invalidate_cache();
         match (row.count_position(of(0)), count) {
             (Some(at), 0) => {
-                let mut held = row.0.remove(at);
+                let mut held = row.remove_index(at);
                 self.release(&mut held);
             }
             (Some(at), _) => {

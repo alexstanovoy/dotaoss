@@ -173,6 +173,9 @@ impl CombatUnits {
             self.booked.get_mut().clear();
         }
         self.latest = self.latest.max(tick);
+        if at.is_none_or(|(_, health)| health > 0) {
+            self.fallen.get_mut().remove(&unit.id);
+        }
         let (map, name) = (&mut self.sides[side], kind_of(name));
         let seen = match map.get_mut(name) {
             Some(seen) => seen,

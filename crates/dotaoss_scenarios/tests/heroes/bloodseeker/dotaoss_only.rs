@@ -50,7 +50,10 @@ fn thirst_is_told_without_a_clock() {
         .view(bloodseeker)
         .effect_from(Inflictor::Ability(Ab::THIRST))
         .expect("Thirst is told while an enemy bleeds");
-    assert_eq!((thirst.ticks_left, thirst.ticks_total), (None, None));
+    assert_eq!(
+        (thirst.time.map(|t| t.left), thirst.time.map(|t| t.total)),
+        (None, None)
+    );
 }
 
 #[test]
@@ -115,7 +118,10 @@ fn thirst_vision_debuff_is_told_without_a_clock() {
         .view(axe)
         .effect(dotaoss_proto::EffectId::BLOODSEEKER_THIRST_VISION)
         .expect("Thirst vision debuff is told on <= 25% HP enemy");
-    assert_eq!((vis.ticks_left, vis.ticks_total), (None, None));
+    assert_eq!(
+        (vis.time.map(|t| t.left), vis.time.map(|t| t.total)),
+        (None, None)
+    );
 }
 
 #[test]

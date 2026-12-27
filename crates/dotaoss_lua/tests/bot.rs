@@ -6,7 +6,7 @@ mod support;
 
 use dotaoss_bot::StockBot;
 use dotaoss_bot_sdk::{Bot, BotRng, BotSession, Commands, Turn};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::{BotSeat, LuaTeam, SCRIPT_LIMITS};
 use dotaoss_proto::{HeroId, SlotId, Team};
 

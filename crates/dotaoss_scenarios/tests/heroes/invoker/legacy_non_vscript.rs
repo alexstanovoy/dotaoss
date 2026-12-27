@@ -108,7 +108,10 @@ fn invoker_legacy_alacrity_on_forged_spirit_order_parity() {
     assert_eq!(s.assert_order_parity(inv, None, alac_order), Verdict::Legal);
     s.hero(inv).order(alac_order);
     s.advance(150.ms());
-    assert_eq!(s.unit_view(spirit).attack_speed - spirit_as0, 82);
+    assert_eq!(
+        s.unit_view(spirit).attack_speed - spirit_as0,
+        Fixed::from_int(82)
+    );
 }
 
 #[test]
@@ -158,7 +161,7 @@ fn invoker_legacy_scepter_and_shard_purchase_choice_validation_and_non_invoker_r
         .expect_rejected(RejectReason::NoUpgradeToChoose);
 
     s.hero(inv).item(SCEPTER_ITEM);
-    assert_eq!(s.player(inv).scepter_active(), Some(false));
+    assert!(!s.view(inv).upgrades.scepter);
     assert_eq!(orb_rows(&s, inv), [(Some(7), 8); 3]);
     // Option 0 fails wire decode; option 4 is out of range for Invoker's 3 options.
     let bad_zero =
@@ -178,7 +181,7 @@ fn invoker_legacy_scepter_and_shard_purchase_choice_validation_and_non_invoker_r
         .choose_upgrade(UpgradeKind::Scepter, 3)
         .choose_upgrade(UpgradeKind::Shard, 3);
     let upg = s.player(inv).upgrades().unwrap();
-    assert_eq!(s.player(inv).scepter_active(), Some(true));
+    assert!(s.view(inv).upgrades.scepter);
     assert!(upg.shard && !s.view(inv).has_item(SHARD_ITEM));
     assert_eq!((upg.scepter_option, upg.shard_option), (3, 3));
     assert_eq!(
@@ -225,7 +228,7 @@ fn invoker_legacy_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs
 
     s.hero(inv).drop_item(SCEPTER_ITEM, ARENA_WEST);
     s.advance(100.ms());
-    assert_eq!(s.player(inv).scepter_active(), Some(false));
+    assert!(!s.view(inv).upgrades.scepter);
     assert!(s.player(inv).upgrades().unwrap().shard);
     assert_eq!(orb_rows(&s, inv), [(Some(7), 8); 3]);
 
@@ -242,7 +245,7 @@ fn invoker_legacy_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs
     s.wait_until(2.s(), "Invoker picks up Scepter", |s| {
         s.view(inv).has_item(SCEPTER_ITEM)
     });
-    assert_eq!(s.player(inv).scepter_active(), Some(true));
+    assert!(s.view(inv).upgrades.scepter);
     assert_eq!(
         orb_rows(&s, inv),
         [(Some(7), 8), (Some(7), 8), (Some(8), 9)]
@@ -256,7 +259,7 @@ fn invoker_legacy_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs
     assert_eq!(orb_rows(&s, inv), [(Some(7), 8); 3]);
     s.hero(inv).item(SCEPTER_ITEM);
     s.advance(100.ms());
-    assert_eq!(s.player(inv).scepter_active(), Some(true));
+    assert!(s.view(inv).upgrades.scepter);
     assert_eq!(
         orb_rows(&s, inv),
         [(Some(7), 8), (Some(7), 8), (Some(8), 9)]
@@ -276,7 +279,7 @@ fn invoker_legacy_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs
     s.wait_respawn(inv);
     s.hero(inv).at(ARENA_WEST);
     s.advance(3.2.s());
-    assert_eq!(s.player(inv).scepter_active(), Some(true));
+    assert!(s.view(inv).upgrades.scepter);
     assert_eq!(
         orb_rows(&s, inv),
         [(Some(7), 8), (Some(7), 8), (Some(8), 9)]

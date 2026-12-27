@@ -2,7 +2,7 @@
 //!
 //! Every test feeds a crafted / hostile synthetic Source 2 `.dem` recording into
 //! `dotaoss_dem_convert::convert_reader` and asserts that the converter either fails cleanly or
-//! emits a bounded, Fog-of-War-safe `.drp` accepted by `dotaoss_client::ClientSession`.
+//! emits a bounded, Fog-of-War-safe `.drp` accepted by `dotaoss_client_sdk::ClientSession`.
 
 use crate::support::{
     CLS_COURIER, CLS_CREEP_LANE, DOTA_UM_COMBAT_LOG_BULK_DATA, DOTA_UM_PARTICLE_MANAGER, DeltaEnt,
@@ -66,7 +66,7 @@ fn pause_toggles_respect_max_ticks_budget() {
 fn death_recap_overflow_preserves_client_session_validity() {
     // 250 physical + 250 magical hits of 10,000,000 (MOST) in the recap window followed by death:
     // recap.physical + recap.magical overflows i32 while recap.total saturates to i32::MAX,
-    // which dotaoss_client::session::validate::death_recap rejects.
+    // which dotaoss_client_sdk::session::validate::death_recap rejects.
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.base_server_tick = 3000; // 100.0s
     demo.game_start_time = 90.0;

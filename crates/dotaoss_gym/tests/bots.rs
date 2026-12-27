@@ -113,7 +113,7 @@ fn a_match_cap_has_no_fictitious_draw() {
 
 #[test]
 fn sparse_slots_send_orders_to_their_own_session() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{ItemId, Order};
     let mut spec = match_spec();
     spec.picks[0].slot = SlotId::of::<2>();

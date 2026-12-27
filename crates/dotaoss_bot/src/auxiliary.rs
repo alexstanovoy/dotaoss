@@ -1,7 +1,7 @@
 use super::{Budget, Seat};
 use super::{distance, enemy, hero_context, is_blocked, mode_is, pending_cast_or_use};
 use dotaoss_bot_sdk::memory::{KnownUnit, Snapshot};
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{
     AbilityId, AbilitySlot, EffectId, Fixed, Order, StatusFlags, TalentSlot, Target, Team,
     UnitKind, UnitView, Vec2,

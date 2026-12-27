@@ -51,9 +51,7 @@ fn demonicon_warrior_and_archer_ability_bars_show_all_three_abilities() {
     let archer = s.summoned_by_template(lion, "npc_dota_necronomicon_archer_3", 0);
     let bar = |unit| -> Vec<&'static str> {
         s.unit_view(unit)
-            .abilities
-            .iter()
-            .filter(|a| a.visible())
+            .visible_abilities()
             .map(|a| a.id.key().unwrap_or_default())
             .collect()
     };

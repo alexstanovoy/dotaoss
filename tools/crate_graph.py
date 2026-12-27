@@ -16,8 +16,8 @@ PREFIX = "dotaoss_"
 WEB = "wasm32-unknown-unknown"
 KITS = tuple(f"kit{i:02d}" for i in range(1, 11))
 KIT_SET = frozenset(KITS)
-BROWSER = {"proto", "data", "bridge", "core", "sim", *KITS, "world", "client", "wire", "replay", "bot_sdk", "bot", "lua", "radovid"}
-EMPTY_DEFAULT = {"proto", "data", "bridge", "core", "sim", *KITS, "world", "wire", "replay", "client", "bot_sdk", "bot", "lua", "testkit"}
+BROWSER = {"proto", "data", "bridge", "core", "sim", *KITS, "world", "client_sdk", "wire", "replay", "bot_sdk", "bot", "lua", "radovid"}
+EMPTY_DEFAULT = {"proto", "data", "bridge", "core", "sim", *KITS, "world", "wire", "replay", "client_sdk", "bot_sdk", "bot", "lua", "testkit"}
 NORMAL = {
     "proto": set(),
     "data": {"proto"},
@@ -30,50 +30,50 @@ NORMAL = {
     "world": {"core", "proto", "sim", *KITS},
     "replay": {"proto", "core"},
     "server": {"proto", "core", "wire", "world", "replay"},
-    "client": {"core", "proto", "wire", "replay"},
-    "bot_sdk": {"client", "core", "proto", "replay"},
-    "bot": {"bot_sdk", "client", "core", "proto"},
-    "lua": {"bot", "bot_sdk", "client", "core", "proto"},
+    "client_sdk": {"core", "proto", "wire", "replay"},
+    "bot_sdk": {"client_sdk", "core", "proto", "replay"},
+    "bot": {"bot_sdk", "client_sdk", "core", "proto"},
+    "lua": {"bot", "bot_sdk", "client_sdk", "core", "proto"},
     # `gym` depends optionally on `replay` solely for in-memory `replay::meta` recording
     # (no file/stream I/O; `zstd` and `ruzstd` remain unconditionally banned below).
-    "gym": {"bot_sdk", "client", "core", "world", "proto", "replay"},
+    "gym": {"bot_sdk", "client_sdk", "core", "world", "proto", "replay"},
     "dem_convert": {"bridge", "core", "proto", "replay"},
-    "radovid": {"client", "core", "proto"},
-    "testkit": {"bridge", "sim", "core", "proto", "client", "replay", "server", "wire"},
+    "radovid": {"client_sdk", "core", "proto"},
+    "testkit": {"bridge", "sim", "core", "proto", "client_sdk", "replay", "server", "wire"},
     "scenarios": {"core", "proto", "testkit", "world"},
     "dev_features": set(),
 }
 OPTIONAL_NORMAL = {
     "bot_sdk": {"replay"},
-    "client": {"replay", "wire"},
-    "gym": {"bot_sdk", "client", "core", "replay", "world"},
-    "radovid": {"client", "core", "proto"},
+    "client_sdk": {"replay", "wire"},
+    "gym": {"bot_sdk", "client_sdk", "core", "replay", "world"},
+    "radovid": {"client_sdk", "core", "proto"},
     "server": {"replay", "wire"},
-    "testkit": {"client", "replay", "server", "wire"},
+    "testkit": {"client_sdk", "replay", "server", "wire"},
 }
 DEV = {
-    "bot_sdk": {"client", "replay", "world"},
-    "bot": {"bot_sdk", "client", "replay", "server", "world"},
-    "dem_convert": {"client", "replay"},
-    "gym": {"bot", "client", "lua"},
-    "lua": {"client", "server", "testkit", "world"},
+    "bot_sdk": {"client_sdk", "replay", "world"},
+    "bot": {"bot_sdk", "client_sdk", "replay", "server", "world"},
+    "dem_convert": {"client_sdk", "replay"},
+    "gym": {"bot", "client_sdk", "lua"},
+    "lua": {"client_sdk", "server", "testkit", "world"},
     "radovid": {"bot_sdk", "replay"},
-    "scenarios": {"bot_sdk", "client", "replay"},
-    "server": {"bot_sdk", "client", "replay", "wire"},
+    "scenarios": {"bot_sdk", "client_sdk", "replay"},
+    "server": {"bot_sdk", "client_sdk", "replay", "wire"},
     "testkit": {"world"},
-    "world": {"bot_sdk", "client"},
+    "world": {"bot_sdk", "client_sdk"},
 }
 CLIENT_DRIVERS = {"socket2", "mio", "getrandom", "rustls", "tungstenite", "webpki-roots", "js-sys", "wasm-bindgen", "web-sys"}
 FORBIDDEN = {
-    "data": {"bridge", "core", "sim", *KITS, "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert", "radovid"},
-    "bridge": {"core", "sim", *KITS, "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert", "radovid"},
-    "wire": {"data", "bridge", "core", "sim", *KITS, "world", "client", "replay", "server"},
-    "replay": {"bridge", "sim", *KITS, "world", "wire", "client", "server"},
-    "core": {"bridge", "sim", *KITS, "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit"},
-    "sim": {"bridge", "world", *KITS, "wire", "server", "client", "bot", "bot_sdk", "replay", "testkit"},
-    **{kit: {"bridge", "world", *(KIT_SET - {kit}), "wire", "server", "client", "bot", "bot_sdk", "replay", "testkit"} for kit in KITS},
-    "world": {"bridge", "wire", "server", "client", "bot", "bot_sdk", "replay", "testkit"},
-    "client": {"sim", *KITS, "world", "server"},
+    "data": {"bridge", "core", "sim", *KITS, "world", "wire", "server", "client_sdk", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert", "radovid"},
+    "bridge": {"core", "sim", *KITS, "world", "wire", "server", "client_sdk", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert", "radovid"},
+    "wire": {"data", "bridge", "core", "sim", *KITS, "world", "client_sdk", "replay", "server"},
+    "replay": {"bridge", "sim", *KITS, "world", "wire", "client_sdk", "server"},
+    "core": {"bridge", "sim", *KITS, "world", "wire", "server", "client_sdk", "bot", "bot_sdk", "gym", "lua", "replay", "testkit"},
+    "sim": {"bridge", "world", *KITS, "wire", "server", "client_sdk", "bot", "bot_sdk", "replay", "testkit"},
+    **{kit: {"bridge", "world", *(KIT_SET - {kit}), "wire", "server", "client_sdk", "bot", "bot_sdk", "replay", "testkit"} for kit in KITS},
+    "world": {"bridge", "wire", "server", "client_sdk", "bot", "bot_sdk", "replay", "testkit"},
+    "client_sdk": {"sim", *KITS, "world", "server"},
     "bot_sdk": {"bot", "lua", "gym", "sim", *KITS, "world", "server"},
     "bot": {"lua", "gym", "sim", *KITS, "world", "server"},
     "gym": {"wire", "server", "lua", "bot"},
@@ -156,7 +156,7 @@ def declarations(package: dict) -> list[str]:
                 problems.append(f"{name} normal -> {dep} must be optional")
         elif kind == "normal":
             if (root == "proto" and dep not in {"serde", "postcard"}
-                    or root == "client" and dep in CLIENT_DRIVERS):
+                    or root == "client_sdk" and dep in CLIENT_DRIVERS):
                 problems.append(f"{name} normal -> {dep}")
     return problems
 
@@ -181,7 +181,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
         banned.update({"tokio", "socket2", "getrandom"})
     if root in {"sim", *KITS, "world"}:
         banned.update({"tokio", "socket2", "getrandom"})
-    if root == "client":
+    if root == "client_sdk":
         if "transport" not in features and "web" not in features:
             banned.update({PREFIX + "wire", "socket2", "getrandom", "mio", "tokio", "web-sys", "miniz_oxide"})
         elif "transport" not in features:
@@ -208,15 +208,15 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
         # `gym` uses `dotaoss_replay::meta` only; never pull replay stream codecs or networking.
         banned.update({"socket2", "getrandom", "tokio", "ruzstd", "zstd"})
         if "world" not in features:
-            banned.update({PREFIX + "sim", *(PREFIX + k for k in KITS), PREFIX + "world", PREFIX + "client", PREFIX + "bot_sdk", PREFIX + "core", PREFIX + "replay"})
+            banned.update({PREFIX + "sim", *(PREFIX + k for k in KITS), PREFIX + "world", PREFIX + "client_sdk", PREFIX + "bot_sdk", PREFIX + "core", PREFIX + "replay"})
     if root == "radovid":
         if "radovid" not in features:
-            banned.update({PREFIX + "core", PREFIX + "proto", PREFIX + "client", PREFIX + "wire", "socket2", "tokio", "web-sys"})
+            banned.update({PREFIX + "core", PREFIX + "proto", PREFIX + "client_sdk", PREFIX + "wire", "socket2", "tokio", "web-sys"})
         elif not features.intersection({"native", "web"}):
-            banned.update({PREFIX + "client", PREFIX + "wire", "socket2", "tokio", "web-sys"})
+            banned.update({PREFIX + "client_sdk", PREFIX + "wire", "socket2", "tokio", "web-sys"})
     if root == "testkit":
         if "parity" not in features:
-            banned.add(PREFIX + "client")
+            banned.add(PREFIX + "client_sdk")
             if "host" not in features:
                 banned.update({PREFIX + "replay", "ruzstd"})
         if "host" not in features:
@@ -227,7 +227,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
         if "viewer" not in features:
             banned.update({"serde_json", "sha2", "clap", "tracing-subscriber"})
     bad = packages & banned
-    if root == "client" and "transport" not in features:
+    if root == "client_sdk" and "transport" not in features:
         bad.update(f"{f} requires transport" for f in features & {"tokio", "websocket"})
     return bad
 

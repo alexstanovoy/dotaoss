@@ -143,7 +143,7 @@ class NoSystemsGameplayConstsTest(unittest.TestCase):
                 ("crates/dotaoss_world/src/game/world_helper.rs", "const WORLD_MAGIC: i32 = 300;\nfn z() { let _ = dotaoss_data::Dec::from_legacy_milli(777); }\n"),
                 ("crates/dotaoss_sim/src/step.rs", "const SIM_MAGIC: u32 = 15;\n"),
                 ("crates/kits/dotaoss_kit01/src/axe.rs", "const KIT_MAGIC: i32 = 250;\nfn k() { let _ = Lv::new(&X); }\n"),
-                ("crates/dotaoss_client/src/fake.rs", "fn c() { let _ = Dec(777); }\n"),
+                ("crates/dotaoss_client_sdk/src/fake.rs", "fn c() { let _ = Dec(777); }\n"),
                 ("crates/dotaoss_server/src/fake.rs", "fn s() { let _ = Dec(777); }\n"),
                 ("crates/dotaoss_bot/src/fake.rs", "fn b() { let _ = Dec(777); }\n"),
             ]:
@@ -174,7 +174,7 @@ class NoSystemsGameplayConstsTest(unittest.TestCase):
             self.assertTrue(any("alias_escape.rs" in m and "Dec as Dd" in m for m in issues), issues)
             self.assertTrue(any("world_helper.rs" in m and "from_legacy_milli" in m for m in issues), issues)
             self.assertTrue(any("axe.rs" in m and "Lv::new(" in m for m in issues), issues)
-            self.assertTrue(any("dotaoss_client/src/fake.rs" in m for m in issues), issues)
+            self.assertTrue(any("dotaoss_client_sdk/src/fake.rs" in m for m in issues), issues)
             self.assertTrue(any("dotaoss_server/src/fake.rs" in m for m in issues), issues)
             self.assertTrue(any("dotaoss_bot/src/fake.rs" in m for m in issues), issues)
             self.assertTrue(any("GONE_CONST" in m and "shrink" in m for m in issues), issues)

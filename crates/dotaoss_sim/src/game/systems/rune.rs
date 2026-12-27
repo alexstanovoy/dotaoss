@@ -235,13 +235,6 @@ impl World {
                 away: false,
             },
         );
-        self.events.push(Event::Fact {
-            kind: EventKind::RuneSpawned { kind, at },
-            // Finalized with the snapshot's sight after movement and actions.
-            visible_to: EventVisibility::Nobody,
-            gold_hidden_from: None,
-            source_told_to: EventVisibility::Everyone,
-        });
     }
 
     /// Where a new rune appears for a spawner at `origin`: on the origin itself unless a rune
@@ -289,22 +282,6 @@ impl World {
             }
         }
         last
-    }
-
-    /// A spawn discloses exactly the rune that the completed tick's snapshot shows.
-    pub fn note_rune_spawns(&self, events: &mut [Event]) {
-        for event in events {
-            let EventKind::RuneSpawned { kind, at } = event.kind() else {
-                continue;
-            };
-            let rune = self.entities.iter().find(|&entity| {
-                self.rune.get(entity).is_some_and(|rune| rune.kind == kind)
-                    && self.pos(entity) == Some(at)
-            });
-            let shown = |team| rune.is_some_and(|entity| self.shows(team, entity));
-            let told = EventVisibility::of(shown(Team::Radiant), shown(Team::Dire));
-            event.tell_to(told);
-        }
     }
 
     /// Whether a hook is dragging a rune: what a hook drags is nobody's
@@ -443,14 +420,22 @@ impl World {
     }
 
     /// A Bounty Rune pays every seat of the hero's side, living or fallen,
-    /// through its hero's gold income.
+    /// through its hero's gold income and emits `EventKind::Paid { why: GoldWhy::Rune }`.
     fn pay_bounty_rune(&mut self, hero: Entity, gold: i32) {
         let Some(side) = self.team.get(hero).copied() else {
             return;
         };
         for index in 0..self.seats.len() {
             if self.seats[index].team == side {
+                let before_gold = self.seats[index].gold;
+                let before_gross = self.seats[index].gold_gross();
                 self.award_gold(index, gold, crate::game::GoldPool::Reliable);
+                let credited = self.seats[index].gold_gross().saturating_sub(before_gross);
+                if credited > 0 {
+                    let amount = self.seats[index].gold - before_gold;
+                    let gross = i32::try_from(credited).unwrap_or(i32::MAX);
+                    self.emit_gold_paid(index, amount, gross, dotaoss_proto::GoldWhy::Rune, None);
+                }
             }
         }
         self.pay_goblins_greed_bounty_rune(side, gold);

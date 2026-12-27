@@ -172,6 +172,10 @@ impl Transport for Link {
         Some(std::mem::take(&mut self.receive_wait))
     }
 
+    fn wants_compression(&self) -> bool {
+        true
+    }
+
     fn send(&mut self, message: &ClientMsg) -> std::io::Result<()> {
         let message = outgoing(self.redial, &mut self.rejoin, message);
         match self.write(&message) {
@@ -878,6 +882,10 @@ impl<B: Build> Transport for Net<B> {
         self.shared.lock().send(msg).inspect_err(|_| {
             self.shared.state.store(CLOSED, Ordering::Relaxed);
         })
+    }
+
+    fn wants_compression(&self) -> bool {
+        true
     }
 }
 

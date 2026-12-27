@@ -727,7 +727,7 @@ fn monkey_king_tree_dance_limits_daytime_vision_while_perched() {
         ])
         .build();
     s.plant_tree(mk, east(120));
-    let tree = *s.view_of(mk).planted_trees.first().unwrap();
+    let tree = s.view_of(mk).planted_trees.first().unwrap().pos;
     s.hero(mk)
         .cast_on(AbilityId::TREE_DANCE, tree)
         .until_effect(mk, EffectId::TREE_DANCE_PERCH);

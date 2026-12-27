@@ -55,7 +55,7 @@ pub(super) fn active_modifiers<'a>(
             Modifier {
                 name,
                 prior_name: key.filter(|&key| Some(key) != name),
-                ticks_left: effect.ticks_left.map(dotaoss_proto::Ticks::count),
+                ticks_left: effect.time.map(|time| time.left.count()),
                 stacks: effect.stacks.unwrap_or(0),
             }
         })
@@ -195,7 +195,7 @@ fn read(
                     .and_then(|index| active_modifiers(&state, unit).nth(index))
                     .map_or(-1, |modifier| i64::from(modifier.stacks))
             } else {
-                dotaoss_client::unit_state::modifier_stack_count(unit, index)
+                dotaoss_client_sdk::unit_state::modifier_stack_count(unit, index)
             }
         });
         return vm.results(&[Value::Number(count as f64)]);
@@ -217,7 +217,10 @@ fn read(
         ),
         "IsStunned" => Value::Boolean(unit.statuses.bits & StatusFlags::STUNNED != 0),
         "IsInvisible" => Value::Boolean(unit.statuses.bits & StatusFlags::INVISIBLE != 0),
-        "IsCastingAbility" => Value::Boolean(unit.statuses.bits & StatusFlags::CASTING != 0),
+        "IsCastingAbility" => Value::Boolean(
+            unit.action
+                .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::CastPoint),
+        ),
         "IsCreep" => Value::Boolean(dotaoss_core::kind_def(unit.kind).creep),
         "IsTower" => Value::Boolean(unit.kind == UnitKind::Tower),
         "GetModifierName" | "GetModifierRemainingDuration" => {

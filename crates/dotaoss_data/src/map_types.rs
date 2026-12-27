@@ -1,7 +1,8 @@
 //! Pure geometric and landmark data types imported from Dota map packages (`dota.vpk` and
 //! `hero_demo_main.vpk`).
 
-use dotaoss_proto::{Angle, Fixed, ShopZoneView, Team, Vec2};
+pub use dotaoss_proto::MapEdition;
+use dotaoss_proto::{Angle, Fixed, Team, Vec2};
 
 /// Mid lane index.
 pub const LANE_MID: u8 = 0;
@@ -12,32 +13,6 @@ pub const LANE_BOT: u8 = 2;
 
 /// Distance south of a Twin Gate where a warped unit exits before clear-space resolution.
 pub const WARP_EXIT_SOUTH: i32 = 140;
-
-/// Which Dota 7.42a map revision a replay or forest table belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum MapEdition {
-    /// Current 7.42a map revision (builds 7023+, `CDemoFileHeader::build_num == 10_996`).
-    Current,
-    /// Earlier 7.42a map revision up to build 6999 (`CDemoFileHeader::build_num == 10_982`).
-    Until6999,
-}
-
-impl MapEdition {
-    /// Replay header build number (`CDemoFileHeader::build_num`) for builds up to 6999.
-    pub const BUILD_UNTIL_6999: i32 = 10_982;
-    /// Replay header build number (`CDemoFileHeader::build_num`) for builds from 7023 on.
-    pub const BUILD_CURRENT: i32 = 10_996;
-
-    /// Resolves a replay header build number to its known map edition.
-    #[must_use]
-    pub const fn from_replay_build(header_build: i32) -> Option<Self> {
-        match header_build {
-            Self::BUILD_UNTIL_6999 => Some(Self::Until6999),
-            Self::BUILD_CURRENT => Some(Self::Current),
-            _ => None,
-        }
-    }
-}
 
 /// Authored facing yaw and world elevation (`z`, rounded to whole units) of a map building.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,19 +178,10 @@ pub struct RawBaseBlocker {
 }
 
 /// A shopkeeper and the counter-clockwise footprint of its trigger volume.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShopZone {
     pub pos: Vec2,
     pub corners: &'static [Vec2],
-}
-
-impl ShopZone {
-    pub fn view(&self) -> ShopZoneView {
-        ShopZoneView {
-            pos: self.pos,
-            corners: self.corners.to_vec(),
-        }
-    }
 }
 
 /// One node along a `dota_movespeed_modifier_path` stream or lane corridor.

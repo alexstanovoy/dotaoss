@@ -1,11 +1,128 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dotaoss_proto::{
-    AbilityId, ActionPhaseView, ActivityView, EffectId, EffectView, EntityId, Fixed, Inflictor,
-    LotusTier, StatusFlags, Team, UnitActionPhase, UnitKind, UnitView, Vec2,
+    AbilityId, ActionPhase, ActivityFlags, ActivityView, Beat, EffectId, EffectView, EntityId,
+    Fixed, GroundZoneView, Inflictor, LotusTier, ObjectiveReadiness, PlantedTreeView, StatusFlags,
+    Team, Tick, UnitActionView, UnitKind, UnitView, Vec2,
 };
 
 use crate::{GrowthClock, POOL_MAX_LOTUSES, pool_growth, rules, rules::MatchSchedule};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct EffectKeyEntry {
+    raw: (EntityId, u32),
+    local: u32,
+    stamp: u32,
+}
+
+/// Viewer-local monotonic instance key mapper for [`EffectView::key`].
+///
+/// Shared by live team projection and replay [`SideProjector`](crate::projection::SideProjector)
+/// so hidden enemy effects never bump a viewer's counter and both paths emit identical keys.
+/// Uses a retained sorted `Vec` with generation stamps so steady-state ticks allocate zero memory.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EffectKeyMap {
+    entries: Vec<EffectKeyEntry>,
+    next: u32,
+    stamp: u32,
+}
+
+impl EffectKeyMap {
+    /// Remap every effect's `key` across `units` into viewer-local monotonic keys, pruning any
+    /// previously mapped keys that are no longer visible in `units`.
+    pub fn remap_units(&mut self, units: &mut [UnitView]) {
+        self.stamp = self.stamp.wrapping_add(1);
+        if self.stamp == 0 {
+            for entry in &mut self.entries {
+                entry.stamp = 0;
+            }
+            self.stamp = 1;
+        }
+        let stamp = self.stamp;
+        for unit in units.iter_mut() {
+            for effect in &mut unit.effects {
+                let raw = (unit.id, effect.key);
+                match self.entries.binary_search_by_key(&raw, |entry| entry.raw) {
+                    Ok(idx) => {
+                        let entry = &mut self.entries[idx];
+                        entry.stamp = stamp;
+                        effect.key = entry.local;
+                    }
+                    Err(idx) => {
+                        self.next = self.next.saturating_add(1);
+                        let local = self.next;
+                        self.entries.insert(idx, EffectKeyEntry { raw, local, stamp });
+                        effect.key = local;
+                    }
+                }
+            }
+        }
+        self.entries.retain(|entry| entry.stamp == stamp);
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.next = 0;
+        self.stamp = 0;
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ZoneKeyEntry {
+    raw: u32,
+    local: u32,
+    stamp: u32,
+}
+
+/// Viewer-local monotonic identity mapper for [`GroundZoneView::id`].
+///
+/// Shared by live team projection and replay [`SideProjector`](crate::projection::SideProjector)
+/// so hidden enemy zones never advance a viewer's counter and adding or retiring other zones
+/// never renumbers standing zones.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ZoneKeyMap {
+    entries: Vec<ZoneKeyEntry>,
+    next: u32,
+    stamp: u32,
+}
+
+impl ZoneKeyMap {
+    /// Remap every ground zone's `id` into a stable viewer-local monotonic id, pruning any
+    /// previously mapped ids that are no longer present in `zones`.
+    pub fn remap_zones(&mut self, zones: &mut [GroundZoneView]) {
+        self.stamp = self.stamp.wrapping_add(1);
+        if self.stamp == 0 {
+            for entry in &mut self.entries {
+                entry.stamp = 0;
+            }
+            self.stamp = 1;
+        }
+        let stamp = self.stamp;
+        for zone in zones.iter_mut() {
+            let raw = zone.id;
+            match self.entries.binary_search_by_key(&raw, |entry| entry.raw) {
+                Ok(idx) => {
+                    let entry = &mut self.entries[idx];
+                    entry.stamp = stamp;
+                    zone.id = entry.local;
+                }
+                Err(idx) => {
+                    self.next = self.next.saturating_add(1);
+                    let local = self.next;
+                    self.entries.insert(idx, ZoneKeyEntry { raw, local, stamp });
+                    zone.id = local;
+                }
+            }
+        }
+        self.entries.retain(|entry| entry.stamp == stamp);
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.next = 0;
+        self.stamp = 0;
+    }
+}
 
 /// The actor named by a public objective event belongs to the acting side.
 pub fn objective_actor(
@@ -107,8 +224,7 @@ pub fn redact_illusion_timer(effects: &mut Vec<EffectView>) {
         .iter_mut()
         .filter(|effect| effect.id == EffectId::ILLUSION)
     {
-        effect.ticks_left = None;
-        effect.ticks_total = None;
+        effect.time = None;
     }
 }
 
@@ -190,7 +306,11 @@ pub fn has_sighted_state(unit: &UnitView) -> bool {
 }
 
 /// Strips fog-hidden objective state and `sighted_only` effects from an unsighted unit.
-pub fn redact_fogged_objective(unit: &mut UnitView, viewer: Team) {
+///
+/// Watchers wake at the horn publicly (`watchers_awake`): outside sight they report awake
+/// readiness for both sides once woken, while hiding `lit_for`, team ownership, and lamp-off
+/// captures in the fog.
+pub fn redact_fogged_objective(unit: &mut UnitView, viewer: Team, watchers_awake: bool) {
     unit.effects
         .retain(|effect| crate::effect_def(effect.id).is_none_or(|def| !def.sighted_only));
     match unit.kind {
@@ -200,8 +320,11 @@ pub fn redact_fogged_objective(unit: &mut UnitView, viewer: Team) {
         }
         UnitKind::Watcher => {
             unit.lit_for = None;
-            unit.objective_ready = None;
             unit.team = Team::Neutral;
+            unit.objective_ready = watchers_awake.then_some(ObjectiveReadiness {
+                radiant: true,
+                dire: true,
+            });
         }
         UnitKind::LotusPool if unit.gathering.is_some_and(|g| g.side != viewer) => {
             unit.gathering = None;
@@ -212,7 +335,7 @@ pub fn redact_fogged_objective(unit: &mut UnitView, viewer: Team) {
 
 /// Puts a hero's sheet on the view of an illusion of it: everything that says what the visible
 /// hero is and holds, leaving the illusion's own position, facing, health, statuses, effects,
-/// cast, forced movement, channel, action phase, and queue.
+/// forced movement, active action, barriers, activity, and own state.
 pub fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
     let body = UnitView {
         id: illusion.id,
@@ -223,20 +346,15 @@ pub fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         max_hp: illusion.max_hp,
         statuses: illusion.statuses,
         effects: core::mem::take(&mut illusion.effects),
-        cast: illusion.cast(),
         forced: illusion.forced,
-        channel: illusion.channel(),
-        action_phase: illusion.action_phase(),
-        queue: illusion.queue_mut().map_or_else(Vec::new, core::mem::take),
+        action: illusion.action,
         barriers: core::mem::take(&mut illusion.barriers),
         activity: illusion.activity,
         objective_ready: illusion.objective_ready,
-        deny: illusion.take_deny(),
-        ability_layout_epoch: illusion.ability_layout_epoch(),
-        active_item: illusion.active_item(),
         is_illusion: illusion.is_illusion,
-        control_host: None,
+        host: None,
         summoned_by: None,
+        own: illusion.own.take(),
         ..hero
     };
     *illusion = body;
@@ -260,54 +378,64 @@ pub fn unit_attack_animation_ms(unit: &UnitView) -> Option<(u32, u32)> {
 /// Scales a disguising illusion's displayed attack progress to match its worn hero's attack speed
 /// and animation timings, without copying anything about the real hero's current action.
 pub fn worn_attack_phase(
-    phase: Option<ActionPhaseView>,
+    action: Option<UnitActionView>,
+    now: Tick,
     actual_speed: Fixed,
     actual_point_ms: u32,
     shown_speed: Fixed,
     shown_point_ms: u32,
     shown_backswing_ms: u32,
-) -> Option<ActionPhaseView> {
-    let observed = phase?;
+) -> Option<UnitActionView> {
+    let observed = action?;
+    let actual_gain = u64::from(crate::attack_gain(actual_speed));
+    let shown_gain = u64::from(crate::attack_gain(shown_speed));
+    if actual_gain == 0 || shown_gain == 0 {
+        return Some(observed);
+    }
+    let now_beats = Beat::at(now).get();
+    let elapsed_clock = now_beats.saturating_sub(observed.phase_zero.get());
+    let phase_progress = elapsed_clock.saturating_mul(actual_gain) / Beat::PER_TICK;
     let progress = match observed.phase {
-        UnitActionPhase::AttackWindup => u64::from(observed.elapsed.count()),
-        UnitActionPhase::AttackBackswing => {
-            u64::from(observed.elapsed.count()) + u64::from(crate::beats(actual_point_ms))
+        ActionPhase::AttackWindup => phase_progress,
+        ActionPhase::AttackBackswing => {
+            phase_progress.saturating_add(u64::from(crate::beats(actual_point_ms)))
         }
         _ => return Some(observed),
     };
-    let actual_gain = u64::from(crate::attack_gain(actual_speed));
-    if actual_gain == 0 {
-        return Some(observed);
-    }
-    let displayed = progress * u64::from(crate::attack_gain(shown_speed)) / actual_gain;
+    let displayed = progress.saturating_mul(shown_gain) / actual_gain;
     let point = u64::from(crate::beats(shown_point_ms));
-    let (kind, elapsed) = if displayed < point {
-        (UnitActionPhase::AttackWindup, displayed)
-    } else if displayed < point + u64::from(crate::beats(shown_backswing_ms)) {
-        (UnitActionPhase::AttackBackswing, displayed - point)
+    let (phase, shown_progress) = if displayed < point {
+        (ActionPhase::AttackWindup, displayed)
+    } else if displayed < point.saturating_add(u64::from(crate::beats(shown_backswing_ms))) {
+        (ActionPhase::AttackBackswing, displayed - point)
     } else {
         return None;
     };
-    Some(ActionPhaseView {
-        phase: kind,
-        elapsed: dotaoss_proto::Ticks::new(u32::try_from(elapsed).unwrap_or(u32::MAX)),
+    let shown_clock = shown_progress.saturating_mul(Beat::PER_TICK) / shown_gain;
+    Some(UnitActionView {
+        began: observed.began,
+        phase,
+        phase_zero: Beat::new(now_beats.saturating_sub(shown_clock)),
+        inflictor: observed.inflictor,
     })
 }
 
 /// Derives a disguising illusion's displayed `ActivityView` from its worn hero sheet and its own
-/// (already worn-scaled) `action_phase`, preventing move-speed or attack-speed activity unmasking.
+/// (already worn-scaled) `action` phase and `MOVING` flag, preventing move-speed or attack-speed
+/// activity unmasking.
 pub fn wear_disguise_activity(
     hero_activity: ActivityView,
+    illusion_moving: bool,
     hero_move_speed: Fixed,
     hero_base_move_speed: i32,
     hero_attack_speed: Fixed,
-    illusion_phase: Option<UnitActionPhase>,
+    illusion_phase: Option<ActionPhase>,
 ) -> ActivityView {
     let nominal = i64::from(ActivityView::NOMINAL_RATE_BP);
     let min_as = Fixed::from_int(rules::MIN_ATTACK_SPEED);
     let max_as = Fixed::from_int(rules::MAX_ATTACK_SPEED);
     let rate_bp = match illusion_phase {
-        None | Some(UnitActionPhase::IdleMove) => {
+        None => {
             if hero_base_move_speed > 0 {
                 let base_raw = i64::from(Fixed::from_int(hero_base_move_speed).raw);
                 let speed_raw = i64::from(hero_move_speed.raw.max(0));
@@ -316,40 +444,49 @@ pub fn wear_disguise_activity(
                 ActivityView::NOMINAL_RATE_BP
             }
         }
-        Some(UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing) => {
+        Some(ActionPhase::AttackWindup | ActionPhase::AttackBackswing) => {
             let base_as_raw = i64::from(Fixed::from_int(rules::BASE_ATTACK_SPEED).raw);
             let as_raw = i64::from(hero_attack_speed.clamp(min_as, max_as).raw.max(0));
             ((as_raw * nominal) / base_as_raw).clamp(1, i64::from(u32::MAX)) as u32
         }
-        Some(UnitActionPhase::Channel) => ActivityView::NOMINAL_RATE_BP,
-        Some(UnitActionPhase::CastPoint | UnitActionPhase::CastBackswing) => hero_activity.rate_bp,
+        Some(ActionPhase::Channel) => ActivityView::NOMINAL_RATE_BP,
+        Some(ActionPhase::CastPoint | ActionPhase::CastBackswing) => hero_activity.rate_bp,
     };
+    let mut bits = hero_activity.modifiers.bits & !ActivityFlags::MOVING;
+    if illusion_moving {
+        bits |= ActivityFlags::MOVING;
+    }
     ActivityView {
-        modifiers: hero_activity.modifiers,
+        modifiers: ActivityFlags { bits },
         rate_bp,
     }
 }
 
-/// Updates a viewer's known planted trees in first-sighting order, retaining fogged trees until
+/// Updates a viewer's known planted trees with viewer-local ids, retaining fogged trees until
 /// their spot is seen empty again.
 pub fn project_planted_trees(
-    known: &mut Vec<Vec2>,
-    known_set: &mut BTreeSet<(i32, i32)>,
-    raw: &[Vec2],
+    known: &mut BTreeMap<u32, PlantedTreeView>,
+    raw_to_local: &mut BTreeMap<u32, u32>,
+    next_id: &mut u32,
+    raw: &[PlantedTreeView],
     sees_point: impl Fn(Vec2) -> bool,
-) {
-    let raw_set: BTreeSet<(i32, i32)> = raw.iter().map(|p| (p.x.raw, p.y.raw)).collect();
-    for &p in raw {
-        if sees_point(p) && known_set.insert((p.x.raw, p.y.raw)) {
-            known.push(p);
+) -> Vec<PlantedTreeView> {
+    let raw_ids: BTreeSet<u32> = raw.iter().map(|tree| tree.id).collect();
+    for tree in raw {
+        if sees_point(tree.pos) {
+            let local_id = *raw_to_local.entry(tree.id).or_insert_with(|| {
+                let id = *next_id;
+                *next_id = id.saturating_add(1);
+                id
+            });
+            let mut local = *tree;
+            local.id = local_id;
+            known.insert(tree.id, local);
         }
     }
-    known.retain(|&p| {
-        let key = (p.x.raw, p.y.raw);
-        let keep = raw_set.contains(&key) || !sees_point(p);
-        if !keep {
-            known_set.remove(&key);
-        }
-        keep
-    });
+    known.retain(|id, tree| raw_ids.contains(id) || !sees_point(tree.pos));
+    raw_to_local.retain(|id, _| known.contains_key(id));
+    let mut out: Vec<PlantedTreeView> = known.values().copied().collect();
+    out.sort_unstable_by_key(|tree| tree.id);
+    out
 }

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use dotadem::{FieldOp, Handle};
-use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{ClientSession, MatchStatic, SessionOptions};
 use dotaoss_core::Catalogue;
 use dotaoss_core::admission::{Facts, UnknownReason, Verdict};
 use dotaoss_core::projection::SideProjector;
@@ -1829,7 +1829,7 @@ fn red_chronosphere_thinker_and_selfbuff_must_not_emit_duplicate_ground_zones() 
     let chronos: Vec<_> = view
         .ground_zones
         .iter()
-        .filter(|gz| gz.ability == AbilityId::CHRONOSPHERE)
+        .filter(|gz| gz.inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::CHRONOSPHERE))
         .collect();
     assert_eq!(
         chronos.len(),
@@ -1865,16 +1865,20 @@ fn red_split_earth_ground_zone_radius_must_scale_with_ability_level() {
     let se = view
         .ground_zones
         .iter()
-        .find(|gz| gz.ability == AbilityId::SPLIT_EARTH)
+        .find(|gz| gz.inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH))
         .expect("Split Earth ground zone must be emitted");
     let expected_l4 = dotaoss_core::heroes::leshrac::data::LESHRAC_SPLIT_EARTH_V
         .radius
         .at(3)
         .int();
+    let se_radius = match se.shape {
+        dotaoss_proto::ZoneShape::Circle { radius } => radius,
+        dotaoss_proto::ZoneShape::Ring { outer, .. } => outer,
+        dotaoss_proto::ZoneShape::Wall { half_width, .. } => half_width,
+    };
     assert_eq!(
-        se.radius, expected_l4,
-        "level-4 Split Earth ground zone must have radius {expected_l4}, not hardcoded level-1 radius {}",
-        se.radius
+        se_radius, expected_l4,
+        "level-4 Split Earth ground zone must have radius {expected_l4}, not hardcoded level-1 radius {se_radius}"
     );
 }
 
@@ -3208,5 +3212,8 @@ fn a_spell_of_a_double_goes_by_the_scepter_of_its_hero() {
         let double = units.iter().find(|unit| unit.id.index() == 15);
         double.expect("the double").attack_speed
     };
-    assert_eq!(attack_speed(true) - attack_speed(false), 120);
+    assert_eq!(
+        attack_speed(true) - attack_speed(false),
+        dotaoss_proto::Fixed::from_int(120)
+    );
 }

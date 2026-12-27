@@ -158,7 +158,7 @@ fn broodmother_insatiable_hunger_level_25_talent_reduces_base_attack_time() {
         "expected Broodmother's level-25 talent to be parsed before asserting BAT"
     );
     // Broodmother base BAT is 1700 ms; talent `special_bonus_unique_broodmother_1` cuts 150 ms -> 1550 ms.
-    let expected_ms = dotaoss_core::attack_duration(1550, Fixed::from_int(unit.attack_speed));
+    let expected_ms = dotaoss_core::attack_duration(1550, unit.attack_speed);
     assert_eq!(
         unit.attack_time.millis(),
         expected_ms,
@@ -258,7 +258,7 @@ fn winter_wyvern_arctic_burn_flight_sets_attack_point_to_100ms() {
 
     let replay = convert_and_validate(demo.build());
     let unit = unit_by_index(&replay, 0, 10);
-    let expected_ms = dotaoss_core::attack_duration(100, Fixed::from_int(unit.attack_speed));
+    let expected_ms = dotaoss_core::attack_duration(100, unit.attack_speed);
     assert_eq!(
         unit.attack_point.millis(),
         expected_ms,
@@ -289,7 +289,7 @@ fn nyx_assassin_vendetta_reduces_attack_point_by_animation_bonus() {
         .unit
         .attack_point;
     let reduced_pt = base_pt * 30 / 100; // Vendetta `attack_animation_bonus = 70%`
-    let expected_ms = dotaoss_core::attack_duration(reduced_pt, Fixed::from_int(unit.attack_speed));
+    let expected_ms = dotaoss_core::attack_duration(reduced_pt, unit.attack_speed);
     assert_eq!(
         unit.attack_point.millis(),
         expected_ms,
@@ -387,7 +387,7 @@ fn tiny_insurmountable_slow_resistance_scales_enemy_attack_speed_slows() {
         .abs();
     let observed_slow = baseline - slowed;
     assert!(
-        observed_slow < full_shiva_slow,
+        observed_slow < Fixed::from_int(full_shiva_slow),
         "Tiny with 100 STR and Insurmountable must resist part of enemy Shiva's Guard \
          -{full_shiva_slow} AS slow; observed full slow -{observed_slow} (baseline={baseline}, \
          slowed={slowed})"

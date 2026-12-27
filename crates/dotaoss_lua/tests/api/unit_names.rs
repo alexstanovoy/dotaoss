@@ -36,7 +36,7 @@ fn the_first_solo_mid_wave_reports_canonical_creep_names() {
     for _ in 0..=sessions[0].statics().metadata().rules.pregame_ticks.count() + 1 {
         let order = crate::support::issue(
             &mut sessions[0],
-            dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Move {
+            dotaoss_client_sdk::IssuedOrder::hero(dotaoss_proto::Order::Move {
                 target: dotaoss_proto::NavTarget::Pos(position),
             }),
         );
@@ -68,7 +68,7 @@ fn the_first_solo_mid_wave_reports_canonical_creep_names() {
 
 #[test]
 fn demo_creeps_keep_their_npc_faction_and_upgrade_names_on_the_custom_team() {
-    use dotaoss_client::IssuedOrder;
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{Cheat, CreepTier, DemoUnit};
     let (mut local, mut sessions) = support::local_hero_demo_with_cheats(&[Team::Radiant]);
     for tier in [CreepTier::Normal, CreepTier::Super, CreepTier::Mega] {

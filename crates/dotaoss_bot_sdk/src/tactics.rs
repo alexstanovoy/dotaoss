@@ -209,7 +209,7 @@ pub fn effective_hp(unit: &UnitView, kind: DamageKind) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_client::test_fixtures::unit_row;
+    use dotaoss_client_sdk::test_fixtures::unit_row;
     use dotaoss_proto::{
         AbilityId, Angle, BarrierKind, BarrierView, EntityId, Fixed, Inflictor, ItemId, Team,
         UnitKind,

@@ -518,6 +518,15 @@ fn ability_view(
     let definition = dotaoss_core::ability_def(id)?;
     let book = state.ability_book(owner)?;
     let observed = cooldown_observed(state, owner, unit);
+    let ability_is_visible = |ab_id: AbilityId| {
+        let has_scepter = unit.is_some_and(|u| u.upgrades.scepter)
+            || state
+                .player(owner)
+                .is_some_and(|player| player.scepter_active == Some(true));
+        dotaoss_core::ability_visible(ab_id, has_scepter, |effect| {
+            unit.is_some_and(|u| u.effects.iter().any(|ef| ef.id == effect))
+        })
+    };
     if let Some(ability) = identity.active_position(book).and_then(|at| book.get(at)) {
         let level = ability.level.unwrap_or(0);
         let learnable = if state.workshop_layout {
@@ -547,7 +556,7 @@ fn ability_view(
             cooldown_left: observed.then_some(ability.cooldown_left().count()),
             charges: ability.charges(),
             charge_restore_left: ability.charge_restore_left().count(),
-            hidden: !ability.visible(),
+            hidden: !ability_is_visible(ability.id),
         });
     }
     if !hero_owns_ability(state, owner, id) {
@@ -567,7 +576,7 @@ fn ability_view(
     });
     let swapped_out = book.iter().any(|entry| {
         entry.id != id
-            && entry.visible()
+            && ability_is_visible(entry.id)
             && (dotaoss_core::learn_group(entry.id) == id
                 || dotaoss_core::replacement_action(id) == Some(entry.id))
     });
@@ -603,10 +612,11 @@ fn item_view(
     let item = state.item(owner, slot).filter(|item| item.id == id)?;
     // Cooldowns are withheld by carrier side, not by the item's original buyer.
     let observed = cooldown_observed(state, owner, unit);
+    let def = dotaoss_core::item_def(id)?;
     Some(View {
-        key: dotaoss_core::item_def(id)?.key,
+        key: def.key,
         level: item.level,
-        range: item.range(),
+        range: item.range().unwrap_or(def.cast_range),
         castable: observed.then(|| {
             alive
                 && ItemSlot::new(slot).is_some_and(|slot| {
@@ -1269,15 +1279,20 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
             }),
         );
     }
-    let ability = if let Some(cast) = unit.cast() {
-        let Some(ability) = cast.ability else {
-            return unresolved(vm);
-        };
-        ability
-    } else if let Some(channel) = unit.channel() {
-        channel.ability
-    } else {
-        return Ok(Value::Nil);
+    let ability = match unit.action {
+        Some(action)
+            if matches!(
+                action.phase,
+                dotaoss_proto::ActionPhase::CastPoint | dotaoss_proto::ActionPhase::Channel
+            ) =>
+        {
+            match action.inflictor {
+                Some(dotaoss_proto::Inflictor::Ability(id)) => id,
+                None if unit.own.is_none() => return Ok(Value::Nil),
+                _ => return unresolved(vm),
+            }
+        }
+        _ => return Ok(Value::Nil),
     };
     let book = state.ability_book(id).unwrap_or_default();
     vm.charge_fuel(book.len() as u64 + 1)?;
@@ -1482,7 +1497,7 @@ fn level_ability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
         _ => None,
     };
     if let Some(order) = order {
-        state.order(vm, dotaoss_client::IssuedOrder::hero(order))?;
+        state.order(vm, dotaoss_client_sdk::IssuedOrder::hero(order))?;
     }
     Ok(0)
 }

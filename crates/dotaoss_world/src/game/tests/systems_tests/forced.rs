@@ -24,6 +24,7 @@ fn arena(owner: Entity, center: Vec2, radius: i32) -> ArenaOfBlood {
         kill_buff_heal_pct: 0,
         trapped: Vec::new(),
         spear_cooldowns: Vec::new(),
+        zone_id: 1,
     }
 }
 

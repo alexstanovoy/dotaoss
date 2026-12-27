@@ -100,7 +100,7 @@ fn dawnbreaker_legacy_clock_decay_ground_zones_self_stun_and_wire_views() {
             s.view_of(d)
                 .ground_zones
                 .iter()
-                .any(|z| z.ability == Ab::CONVERGE)
+                .any(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(Ab::CONVERGE))
         });
     }
     {

@@ -139,7 +139,7 @@ fn metamorphosis_self_buff_transform_delay_and_demon_zeal_lock_non_vscript() {
         .cast(Ab::DEMON_ZEAL)
         .until_effect(hero, Ef::DEMON_ZEAL);
     assert_eq!(s.view(hero).move_speed, ms0 + Fixed::from_int(60));
-    assert_eq!(s.view(hero).attack_speed, as0 + 90);
+    assert_eq!(s.view(hero).attack_speed, as0 + Fixed::from_int(90));
 
     s.hero(hero)
         .cast(Ab::METAMORPHOSIS)

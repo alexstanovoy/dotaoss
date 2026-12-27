@@ -19,6 +19,6 @@ fn dagon_2_tells_its_reach_with_its_own_bonus() {
     .build();
     s.advance(300.ms());
     // Control: an item that is used on nobody reaches nowhere, whatever the bonus.
-    assert_eq!(s.view(sven).item("item_black_king_bar").range(), 0);
-    assert_eq!(s.view(sven).item("item_dagon_2").range(), 730);
+    assert_eq!(s.view(sven).item("item_black_king_bar").range().unwrap(), 0);
+    assert_eq!(s.view(sven).item("item_dagon_2").range().unwrap(), 730);
 }

@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use dotaoss_bot_sdk::{PlayError, play_seat as play};
-use dotaoss_client::{Link, Transport, join};
+use dotaoss_client_sdk::{Link, Transport, join};
 use dotaoss_proto::{ClientMsg, HeroId, SeatKey, ServerMsg, Team};
 use dotaoss_replay::meta::{MetaRecord, decode};
 use dotaoss_server::OrderDelay;
@@ -216,19 +216,22 @@ fn a_seat_whose_holder_left_for_good_is_not_taken_back_with_its_key() {
     );
 }
 
-/// A cap large enough for Map 2's compressed `MatchStart` (~16.4 KiB) plus opening ticks when
-/// unreserved, yet reached well before tick 900 (the whole 900-tick replay compresses to ~50 KiB).
+/// A cap large enough for compact `MatchStart` plus opening ticks when unreserved, yet reached
+/// well before tick 900 (the whole 900-tick replay compresses to ~50 KiB).
 const CAP: u64 = 20 << 10;
+/// A cap smaller than the 56-byte header plus compressed `MatchStart`, so the prefix closes
+/// before `MatchStart` and carries no trailer.
+const PRE_START_CAP: u64 = 160;
 
 #[test]
 fn a_departure_after_the_replay_cap_is_in_the_metadata_the_result_reports() {
     for (cap, has_trailer, reason) in [
         (
-            CAP,
+            PRE_START_CAP,
             false,
             "a prefix capped before MatchStart has no trailer",
         ),
-        (CAP * 2, true, "a trailer fits inside its whole-file cap"),
+        (CAP, true, "a trailer fits inside its whole-file cap"),
     ] {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("permanent_leave_{}", std::process::id()));

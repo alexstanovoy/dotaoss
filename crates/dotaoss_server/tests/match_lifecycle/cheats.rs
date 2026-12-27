@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use std::thread;
 
-use dotaoss_client::{Ingested, IssuedOrder, Link, Seat, SessionOptions, Transport};
+use dotaoss_client_sdk::{Ingested, IssuedOrder, Link, Seat, SessionOptions, Transport};
 use dotaoss_proto::{Cheat, HeroId, MapId, Order, RejectReason, ServerMsg, SlotId};
 use dotaoss_server::game_loop::{ServerOpts, check_opts};
 use dotaoss_server::lobby::ReservedSeat;
@@ -152,7 +152,11 @@ fn multi_reserved_seat_hero_demo_startup_enforces_cheats_and_lobby_cheats() {
     );
 }
 
-fn send_order(link: &mut Link, session: &mut dotaoss_client::ClientSession, issued: IssuedOrder) {
+fn send_order(
+    link: &mut Link,
+    session: &mut dotaoss_client_sdk::ClientSession,
+    issued: IssuedOrder,
+) {
     let mut ready = session.seated().expect("seated");
     let seen = ready.latest();
     ready

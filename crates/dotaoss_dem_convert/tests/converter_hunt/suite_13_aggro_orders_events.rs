@@ -773,7 +773,7 @@ fn planted_temp_tree_disappearance_emits_tree_felled() {
         .events
         .iter()
         .flat_map(|(_, evs)| evs.iter())
-        .any(|ev| matches!(ev, EventKind::TreeFelled { at, .. } if *at == planted_pos));
+        .any(|ev| matches!(ev, EventKind::TreeFelled { at, .. } if *at == planted_pos.pos));
     assert!(
         saw_felled,
         "disappearing CDOTA_TempTree at {planted_pos:?} must emit EventKind::TreeFelled"

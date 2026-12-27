@@ -1,11 +1,11 @@
 use crate::support;
 
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::IssuedOrder;
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_lua::ScriptKind;
 use dotaoss_proto::{
     AbilitySlot, Aim, Cheat, EffectId, EffectView, Fixed, HeroId, ItemId, Order, RuneKind, SlotId,
-    StoredRune, Team,
+    Team,
 };
 
 fn castable(item: ItemId, charges: u8, rune: bool, mana: i32, expected: bool) {
@@ -29,10 +29,9 @@ fn castable_with_cost(
         slot.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
         slot.set_mute_left(dotaoss_proto::Ticks::ZERO);
         slot.set_mana_cost(mana_cost.unwrap_or(0));
-        slot.rune = rune.then_some(StoredRune {
-            kind: RuneKind::Haste,
-            ticks_left: Some(dotaoss_proto::Ticks::new(100)),
-        });
+        slot.rune = rune.then_some(RuneKind::Haste);
+        slot.own.as_mut().expect("own item").rune_left =
+            rune.then_some(dotaoss_proto::Ticks::new(100));
         unit.items[0] = Some(slot);
     });
     if let Some(cost) = mana_cost {
@@ -141,8 +140,11 @@ fn fully_castable_rejects_illusion_abilities_and_copied_inventory() {
         unit.effects.push(EffectView {
             effective_controls: 0,
             id: EffectId::ILLUSION,
-            ticks_left: Some(dotaoss_proto::Ticks::new(1000)),
-            ticks_total: Some(dotaoss_proto::Ticks::new(1000)),
+            key: 0,
+            time: Some(dotaoss_proto::CooldownView {
+                left: dotaoss_proto::Ticks::new(1000),
+                total: dotaoss_proto::Ticks::new(1000),
+            }),
             stacks: None,
             caster: None,
             inflictor: None,
@@ -249,8 +251,11 @@ fn available_damage_refuses_unproven_resources_and_disabled_casters() {
                     unit.effects.push(dotaoss_proto::EffectView {
                         effective_controls: 0,
                         id: dotaoss_proto::EffectId::ILLUSION,
-                        ticks_left: Some(dotaoss_proto::Ticks::new(100)),
-                        ticks_total: Some(dotaoss_proto::Ticks::new(100)),
+                        key: 0,
+                        time: Some(dotaoss_proto::CooldownView {
+                            left: dotaoss_proto::Ticks::new(100),
+                            total: dotaoss_proto::Ticks::new(100),
+                        }),
                         stacks: None,
                         caster: None,
                         inflictor: None,

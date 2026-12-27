@@ -25,8 +25,14 @@ fn shadow_amulet_told_reach_includes_aether_lens() {
     ])
     .passive()
     .build();
-    assert_eq!(s.view(lion).item("item_shadow_amulet").range(), 600);
+    assert_eq!(
+        s.view(lion).item("item_shadow_amulet").range().unwrap(),
+        600
+    );
     s.hero(lion).item("item_aether_lens");
     s.advance(100.ms());
-    assert_eq!(s.view(lion).item("item_shadow_amulet").range(), 800);
+    assert_eq!(
+        s.view(lion).item("item_shadow_amulet").range().unwrap(),
+        800
+    );
 }

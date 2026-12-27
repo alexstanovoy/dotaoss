@@ -105,11 +105,11 @@ fn naga_siren_legacy_ensnare_fog_counterspell_manta_cyclone_channel_and_aegis() 
         }
         s.hero(cm).cast(Ab::FREEZING_FIELD);
         s.wait_until(0.5.s(), "CM channels Freezing Field", |s| {
-            s.view(cm).channel().is_some()
+            s.view(cm).is_channeling()
         });
         s.hero(naga).cast_on(Ab::ENSNARE, cm).until_cast();
         s.wait_status(cm, Sf::ROOTED);
-        assert!(s.view(cm).channel().is_some());
+        assert!(s.view(cm).is_channeling());
     }
 
     // 5. Aegis Reincarnation clears source Eelskin & in-flight Ensnare
@@ -144,7 +144,7 @@ fn naga_siren_legacy_reel_in_foreign_net_tree_banish_and_song_roshan_dual_and_di
     s.wait_status(foe, Sf::ROOTED);
     s.hero(naga).try_cast(Ab::REEL_IN).allow_rejected();
     s.advance(0.2.s());
-    assert!(s.view(naga).channel().is_none());
+    assert!(!s.view(naga).is_channeling());
     let from = s.view(foe).pos;
     s.plant_tree(ally, from - Vec2::from_ints(70, 0));
     s.hero(naga).cast_on(Ab::ENSNARE, foe).until_cast();
@@ -153,7 +153,7 @@ fn naga_siren_legacy_reel_in_foreign_net_tree_banish_and_song_roshan_dual_and_di
     });
     s.hero(naga).cast(Ab::REEL_IN).until_cast();
     s.wait_until(1.2.s(), "Reel In stops at tree", |s| {
-        s.view(naga).channel().is_none()
+        !s.view(naga).is_channeling()
     });
     assert!(s.view(foe).pos.x > from.x - Fixed::from_int(70));
 
@@ -175,7 +175,7 @@ fn naga_siren_legacy_reel_in_foreign_net_tree_banish_and_song_roshan_dual_and_di
         .cast_on(Ab::ASTRAL_IMPRISONMENT, foe)
         .until_cast();
     s.wait_until(0.3.s(), "Reel In ends on banish", |s| {
-        s.view(naga).channel().is_none()
+        !s.view(naga).is_channeling()
     });
 
     // 2. Dual-Naga Song sources + order parity on sleeping foe

@@ -2,16 +2,13 @@
 //! has fallen.
 
 use dotaoss_core::{kind_def, respawn_wait, rules};
-use dotaoss_proto::{
-    DamageKind, EventKind, Fixed, GoldAward, Inflictor, SceneAudience, Team, UnitKind, Vec2,
-};
+use dotaoss_proto::{DamageKind, EventKind, Fixed, Inflictor, SceneAudience, Team, UnitKind, Vec2};
 
 use crate::game::{
     Entity, Event, EventVisibility, HeroBodyRole, ItemStack, Landed, Missed, RespawnSpot,
     UnitOrder, World, wire_id,
 };
 
-use super::econ::Payout;
 use super::neutral_crafting::CampKillCredit;
 use super::reincarnation::UnitDied;
 
@@ -547,18 +544,23 @@ impl World {
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
         let denied = credit.killer_team.is_some_and(|team| Some(team) == side);
-        let (paid, awards, assists) = self.pay_for_fall(fallen, &credit, denied, events);
+        let assists = self.pay_for_fall(fallen, &credit, denied, events);
+        let death_pose = pose.map(|(at, facing)| dotaoss_proto::DeathPose { at, facing });
+        let pose_audience = death_pose.map(|_| {
+            Box::new(SceneAudience {
+                event: pose_visible_to.seen_by(),
+                ..SceneAudience::default()
+            })
+        });
         events.push(Event::Fact {
             kind: EventKind::Died {
                 unit: wire_id(entity),
                 killer: credit.killer.map(wire_id),
                 denied,
-                gold: 0,
-                bounty: Some(paid.paid),
                 assists,
-                awards: awards.map(Box::new),
                 credited_hero: credit.credited_hero.map(|hero| Box::new(wire_id(hero))),
-                bounty_gross: Some(u16::try_from(paid.gross).unwrap_or(u16::MAX)),
+                pose: death_pose,
+                audience: pose_audience,
             },
             visible_to: told.fall,
             gold_hidden_from: if self.seat_of(entity).is_some() {
@@ -574,22 +576,6 @@ impl World {
             },
             source_told_to: told.killer,
         });
-        if let Some((at, facing)) = pose {
-            events.push(Event::Fact {
-                kind: EventKind::UnitDeathPose {
-                    unit: wire_id(fallen.body),
-                    at,
-                    facing,
-                    audience: Some(SceneAudience {
-                        event: pose_visible_to.seen_by(),
-                        ..SceneAudience::default()
-                    }),
-                },
-                visible_to: pose_visible_to,
-                gold_hidden_from: None,
-                source_told_to: pose_visible_to,
-            });
-        }
         let structure = kind.zip(side).filter(|(kind, _)| kind_def(*kind).structure);
         if let Some((kind, side)) = structure {
             self.announce_structure_fall(entity, kind, side, events);
@@ -752,9 +738,9 @@ impl World {
         credit: &FallCredit,
         denied: bool,
         events: &mut Vec<Event>,
-    ) -> (Payout, Option<Vec<GoldAward>>, u16) {
+    ) -> u16 {
         let (credited_hero, killer) = (credit.credited_hero, credit.killer);
-        let (paid, awards) = self.pay_for_report(fallen, credit.attribution, events);
+        self.pay_for_report(fallen, credit.attribution, events);
         let assists = self.credit_assists(fallen.root, credited_hero.or(killer), denied);
         self.on_hero_death_lion(fallen, credited_hero, assists);
         self.on_death_soul_stealer(fallen, credited_hero, killer, assists);
@@ -765,7 +751,7 @@ impl World {
         }
         self.on_hero_death_storm_spirit(fallen, credited_hero.or(killer), assists);
         self.on_hero_death_neutral(fallen, credited_hero, assists);
-        (paid, awards, assists)
+        assists
     }
 
     fn announce_structure_fall(

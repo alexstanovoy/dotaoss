@@ -5,7 +5,7 @@
 mod support;
 
 use dotaoss_bot_sdk::BotSession;
-use dotaoss_client::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions};
+use dotaoss_client_sdk::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_gym::{
     Episode, EpisodeConfig, Game, GameId, GymError, MAX_ORDERS_PER_TICK, MAX_SEATS, Privileged,
     SeatBatches, SeatEpisode,
@@ -674,7 +674,10 @@ fn seat_episode_shared_step_matches_legacy_rejections_and_match_over() {
         for message in stream {
             session.ingest(message, &mut ()).expect("legacy fold");
         }
-        assert_eq!(session.ended(), Some(dotaoss_client::SessionEnd::Completed));
+        assert_eq!(
+            session.ended(),
+            Some(dotaoss_client_sdk::SessionEnd::Completed)
+        );
     }
     let legacy_refusal = sessions[1].item_use_refusals();
     assert_eq!(
