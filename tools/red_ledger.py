@@ -57,6 +57,405 @@ VALID_VERDICTS = {
     "TEST_ARTIFACT_OR_FP",
 }
 
+SHARED_LANES = frozenset({"EFFECT", "MOTION", "HIT", "ORDER", "VIEW", "ITEMS", "MAP", "FOLD"})
+CONV_LANES = frozenset({"CONV1", "CONV2", "CONV3", "CONV4"})
+KIT_LANES = frozenset({f"K{i:02d}" for i in range(1, 11)})
+OTHER_LANES = frozenset({"WIRE", "POINTS", "DRAFT", "BOT"})
+# Temporary Stage-0 transition: `LEDGER` is removed in Commit 2 once all Stage-0 closures land.
+VALID_OPEN_LANES = SHARED_LANES | CONV_LANES | KIT_LANES | OTHER_LANES | frozenset({"LEDGER"})
+
+KIT_HERO_RANGES: tuple[tuple[str, str, str], ...] = (
+    ("K01", "abaddon", "bounty_hunter"),
+    ("K02", "brewmaster", "dazzle"),
+    ("K03", "death_prophet", "furion"),
+    ("K04", "grimstroke", "kunkka"),
+    ("K05", "largo", "mars"),
+    ("K06", "medusa", "oracle"),
+    ("K07", "pangolier", "ringmaster"),
+    ("K08", "rubick", "spirit_breaker"),
+    ("K09", "storm_spirit", "ursa"),
+    ("K10", "vengefulspirit", "zeus"),
+)
+
+HERO_COMPANION_FILES: dict[str, str] = {
+    "brewlings": "brewmaster",
+    "feast": "life_stealer",
+    "fiend": "shadow_fiend",
+    "hook": "pudge",
+    "invoker_spells": "invoker",
+    "invoker_ticks": "invoker",
+    "kez_ticks": "kez",
+    "morphling_ticks": "morphling",
+    "rubick_curiosity": "rubick",
+    "rubick_steal": "rubick",
+}
+
+CONV_LANE_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("CONV1", re.compile(r"(?:derived_stats|mana_costs|attack_damage)")),
+    (
+        "CONV2",
+        re.compile(
+            r"/(?:kit|modifiers|barriers|effect_terms|catalogue|upgrade_choice|ground_effects|combat_units)\.rs$"
+        ),
+    ),
+    ("CONV4", re.compile(r"/(?:orders|events|projectiles|draft|highlights)\.rs$")),
+    ("CONV3", re.compile(r"^crates/dotaoss_dem_convert/src/")),
+)
+
+SHARED_LANE_FILES: dict[str, frozenset[str]] = {
+    "VIEW": frozenset({
+        "crates/dotaoss_core/src/disclosure.rs",
+        "crates/dotaoss_core/src/hero_activity.rs",
+        "crates/dotaoss_core/src/place.rs",
+        "crates/dotaoss_core/src/projection/engine.rs",
+        "crates/dotaoss_core/src/projection/handles.rs",
+        "crates/dotaoss_core/src/projection/mod.rs",
+        "crates/dotaoss_core/src/projection/tests.rs",
+        "crates/dotaoss_core/src/sight.rs",
+        "crates/dotaoss_core/src/state.rs",
+        "crates/dotaoss_core/src/unit_template.rs",
+        "crates/dotaoss_core/src/upgrades.rs",
+        "crates/dotaoss_core/src/visibility.rs",
+        "crates/dotaoss_core/src/vision.rs",
+        "crates/dotaoss_world/src/game/components/vision.rs",
+        "crates/dotaoss_world/src/game/death_recap.rs",
+        "crates/dotaoss_world/src/game/handles.rs",
+        "crates/dotaoss_world/src/game/hero_bodies.rs",
+        "crates/dotaoss_world/src/game/perspective.rs",
+        "crates/dotaoss_world/src/game/project.rs",
+        "crates/dotaoss_world/src/game/seat.rs",
+        "crates/dotaoss_world/src/game/sighting.rs",
+        "crates/dotaoss_world/src/game/spots.rs",
+        "crates/dotaoss_world/src/game/systems/visibility.rs",
+        "crates/dotaoss_world/src/game/systems/visibility/audit.rs",
+        "crates/dotaoss_world/src/game/systems/visibility/sources.rs",
+        "crates/dotaoss_world/src/game/vision.rs",
+        "crates/dotaoss_world/src/game/project/unit.rs",
+        "crates/dotaoss_world/src/game/project/ability.rs",
+        "crates/dotaoss_world/src/game/project/player.rs",
+        "crates/dotaoss_world/src/game/project/event.rs",
+    }),
+    "EFFECT": frozenset({
+        "crates/dotaoss_core/src/aoe.rs",
+        "crates/dotaoss_core/src/aura.rs",
+        "crates/dotaoss_core/src/contextual_swap.rs",
+        "crates/dotaoss_core/src/control.rs",
+        "crates/dotaoss_core/src/effect.rs",
+        "crates/dotaoss_core/src/effect/resist.rs",
+        "crates/dotaoss_core/src/effect_stat.rs",
+        "crates/dotaoss_core/src/modifier.rs",
+        "crates/dotaoss_core/src/passive_policy.rs",
+        "crates/dotaoss_core/src/talent.rs",
+        "crates/dotaoss_core/src/typed_value.rs",
+        "crates/dotaoss_world/src/game/area.rs",
+        "crates/dotaoss_world/src/game/area_scratch.rs",
+        "crates/dotaoss_world/src/game/carriers.rs",
+        "crates/dotaoss_world/src/game/components/applied.rs",
+        "crates/dotaoss_world/src/game/components/modifiers.rs",
+        "crates/dotaoss_world/src/game/owned_effect.rs",
+        "crates/dotaoss_world/src/game/owned_effect_records.rs",
+        "crates/dotaoss_world/src/game/systems/applied.rs",
+        "crates/dotaoss_world/src/game/systems/aura.rs",
+        "crates/dotaoss_world/src/game/systems/bubble.rs",
+        "crates/dotaoss_world/src/game/systems/guard.rs",
+        "crates/dotaoss_world/src/game/systems/modifiers/duration.rs",
+        "crates/dotaoss_world/src/game/systems/modifiers/flags.rs",
+        "crates/dotaoss_world/src/game/systems/modifiers/mod.rs",
+        "crates/dotaoss_world/src/game/systems/modifiers/targeting.rs",
+        "crates/dotaoss_world/src/game/systems/reach.rs",
+        "crates/dotaoss_world/src/game/systems/support.rs",
+        "crates/dotaoss_world/src/game/project/effect.rs",
+        "crates/dotaoss_proto/registry/ids.txt",
+        "crates/dotaoss_proto/registry/rust-names.txt",
+    }),
+    "ITEMS": frozenset({
+        "crates/dotaoss_core/src/banner.rs",
+        "crates/dotaoss_core/src/chance.rs",
+        "crates/dotaoss_core/src/data/item_mechanics.rs",
+        "crates/dotaoss_core/src/data/items.rs",
+        "crates/dotaoss_core/src/disassembly.rs",
+        "crates/dotaoss_core/src/economy.rs",
+        "crates/dotaoss_core/src/item.rs",
+        "crates/dotaoss_core/src/item_data.rs",
+        "crates/dotaoss_core/src/item_stats.rs",
+        "crates/dotaoss_core/src/item_support.rs",
+        "crates/dotaoss_core/src/item_table.rs",
+        "crates/dotaoss_core/src/neutral_crafting.rs",
+        "crates/dotaoss_core/src/neutral_item_data.rs",
+        "crates/dotaoss_core/src/purchase.rs",
+        "crates/dotaoss_core/src/shop.rs",
+        "crates/dotaoss_core/src/storage.rs",
+        "crates/dotaoss_core/src/ward.rs",
+        "crates/dotaoss_world/src/game/components/courier.rs",
+        "crates/dotaoss_world/src/game/components/grenade.rs",
+        "crates/dotaoss_world/src/game/components/handling.rs",
+        "crates/dotaoss_world/src/game/components/item_wave_e.rs",
+        "crates/dotaoss_world/src/game/components/items.rs",
+        "crates/dotaoss_world/src/game/components/loot.rs",
+        "crates/dotaoss_world/src/game/components/neutral_crafting.rs",
+        "crates/dotaoss_world/src/game/config/item.rs",
+        "crates/dotaoss_world/src/game/systems/courier.rs",
+        "crates/dotaoss_world/src/game/systems/disassemble.rs",
+        "crates/dotaoss_world/src/game/systems/econ.rs",
+        "crates/dotaoss_world/src/game/systems/gear.rs",
+        "crates/dotaoss_world/src/game/systems/gear_clock.rs",
+        "crates/dotaoss_world/src/game/systems/grenade.rs",
+        "crates/dotaoss_world/src/game/systems/handling.rs",
+        "crates/dotaoss_world/src/game/systems/item_runtime.rs",
+        "crates/dotaoss_world/src/game/systems/item_runtime/active.rs",
+        "crates/dotaoss_world/src/game/systems/item_runtime/attacks.rs",
+        "crates/dotaoss_world/src/game/systems/item_runtime/charges.rs",
+        "crates/dotaoss_world/src/game/systems/item_runtime/movement.rs",
+        "crates/dotaoss_world/src/game/systems/item_runtime/neutral.rs",
+        "crates/dotaoss_world/src/game/systems/item_runtime/special.rs",
+        "crates/dotaoss_world/src/game/systems/item_runtime/spell_shields.rs",
+        "crates/dotaoss_world/src/game/systems/item_runtime/state.rs",
+        "crates/dotaoss_world/src/game/systems/item_runtime/vision.rs",
+        "crates/dotaoss_world/src/game/systems/ward.rs",
+        "crates/dotaoss_world/src/game/project/item.rs",
+        "tools/import_items/src/neutral.rs",
+    }),
+    "HIT": frozenset({
+        "crates/dotaoss_core/src/aggro.rs",
+        "crates/dotaoss_core/src/attack_class.rs",
+        "crates/dotaoss_core/src/attack_wait.rs",
+        "crates/dotaoss_core/src/damage.rs",
+        "crates/dotaoss_core/src/hero.rs",
+        "crates/dotaoss_core/src/hit_count.rs",
+        "crates/dotaoss_core/src/protect.rs",
+        "crates/dotaoss_core/src/rates.rs",
+        "crates/dotaoss_core/src/regen.rs",
+        "crates/dotaoss_core/src/shield.rs",
+        "crates/dotaoss_core/src/unit.rs",
+        "crates/dotaoss_core/src/unit_kind.rs",
+        "crates/dotaoss_world/src/game/components/chain.rs",
+        "crates/dotaoss_world/src/game/components/growth.rs",
+        "crates/dotaoss_world/src/game/components/hit.rs",
+        "crates/dotaoss_world/src/game/components/illusion.rs",
+        "crates/dotaoss_world/src/game/components/mark.rs",
+        "crates/dotaoss_world/src/game/components/vitals.rs",
+        "crates/dotaoss_world/src/game/systems/fight.rs",
+        "crates/dotaoss_world/src/game/systems/hitting.rs",
+        "crates/dotaoss_world/src/game/systems/regen.rs",
+        "crates/dotaoss_world/src/game/systems/reincarnation.rs",
+        "crates/dotaoss_world/src/game/systems/restoration.rs",
+        "crates/dotaoss_world/src/game/systems/rouse.rs",
+        "crates/dotaoss_world/src/game/systems/spell_strike.rs",
+        "crates/dotaoss_world/src/game/systems/strike.rs",
+    }),
+    "FOLD": frozenset({
+        "crates/dotaoss_core/src/creep_stats.rs",
+        "crates/dotaoss_world/src/game/components/stats.rs",
+        "crates/dotaoss_world/src/game/dirty_stats.rs",
+        "crates/dotaoss_world/src/game/stat_overlays.rs",
+        "crates/dotaoss_world/src/game/systems/stats/flags.rs",
+        "crates/dotaoss_world/src/game/systems/stats/fold.rs",
+        "crates/dotaoss_world/src/game/systems/stats/mod.rs",
+        "crates/dotaoss_world/src/game/systems/stats/speed.rs",
+        "crates/dotaoss_world/src/game/systems/stats/tests.rs",
+    }),
+    "ORDER": frozenset({
+        "crates/dotaoss_core/src/ability.rs",
+        "crates/dotaoss_core/src/ability_charges.rs",
+        "crates/dotaoss_core/src/ability_draft.rs",
+        "crates/dotaoss_core/src/ability_draft_data.rs",
+        "crates/dotaoss_core/src/ability_queries.rs",
+        "crates/dotaoss_core/src/admission.rs",
+        "crates/dotaoss_core/src/admission/batch.rs",
+        "crates/dotaoss_core/src/admission/inventory.rs",
+        "crates/dotaoss_core/src/admission/objective.rs",
+        "crates/dotaoss_core/src/admission/pending.rs",
+        "crates/dotaoss_core/src/admission/purchase.rs",
+        "crates/dotaoss_core/src/admission/readiness.rs",
+        "crates/dotaoss_core/src/admission/rules.rs",
+        "crates/dotaoss_core/src/admission/targeting.rs",
+        "crates/dotaoss_core/src/admission/tests.rs",
+        "crates/dotaoss_core/src/buyback.rs",
+        "crates/dotaoss_core/src/captains_mode.rs",
+        "crates/dotaoss_core/src/cast_plan.rs",
+        "crates/dotaoss_core/src/cast_rule.rs",
+        "crates/dotaoss_core/src/charges.rs",
+        "crates/dotaoss_core/src/descriptors.rs",
+        "crates/dotaoss_core/src/descriptors/tests.rs",
+        "crates/dotaoss_core/src/facing_policy.rs",
+        "crates/dotaoss_core/src/facing_policy_data.rs",
+        "crates/dotaoss_core/src/order_controls.rs",
+        "crates/dotaoss_core/src/order_rules.rs",
+        "crates/dotaoss_core/src/rank.rs",
+        "crates/dotaoss_core/src/standing.rs",
+        "crates/dotaoss_world/src/game/ability_draft.rs",
+        "crates/dotaoss_world/src/game/admission/apply.rs",
+        "crates/dotaoss_world/src/game/admission/checks.rs",
+        "crates/dotaoss_world/src/game/admission/mod.rs",
+        "crates/dotaoss_world/src/game/admission/proofs.rs",
+        "crates/dotaoss_world/src/game/admission/resolve.rs",
+        "crates/dotaoss_world/src/game/admission/token.rs",
+        "crates/dotaoss_world/src/game/admission/trusted.rs",
+        "crates/dotaoss_world/src/game/book_order.rs",
+        "crates/dotaoss_world/src/game/components/abilities.rs",
+        "crates/dotaoss_world/src/game/components/action.rs",
+        "crates/dotaoss_world/src/game/components/buyback.rs",
+        "crates/dotaoss_world/src/game/components/casting.rs",
+        "crates/dotaoss_world/src/game/components/def.rs",
+        "crates/dotaoss_world/src/game/components/orders.rs",
+        "crates/dotaoss_world/src/game/components/target.rs",
+        "crates/dotaoss_world/src/game/config/ability.rs",
+        "crates/dotaoss_world/src/game/delay.rs",
+        "crates/dotaoss_world/src/game/match_world.rs",
+        "crates/dotaoss_world/src/game/specialist.rs",
+        "crates/dotaoss_world/src/game/systems/ability_charges.rs",
+        "crates/dotaoss_world/src/game/systems/actions.rs",
+        "crates/dotaoss_world/src/game/systems/buyback.rs",
+        "crates/dotaoss_world/src/game/systems/cast.rs",
+        "crates/dotaoss_world/src/game/systems/cast_admission.rs",
+        "crates/dotaoss_world/src/game/systems/cast_helpers.rs",
+        "crates/dotaoss_world/src/game/systems/cast_resolve.rs",
+        "crates/dotaoss_world/src/game/systems/cast_rule.rs",
+        "crates/dotaoss_world/src/game/systems/cast_settle.rs",
+        "crates/dotaoss_world/src/game/systems/control.rs",
+        "crates/dotaoss_world/src/game/systems/illusion.rs",
+        "crates/dotaoss_world/src/game/systems/queue.rs",
+        "crates/dotaoss_world/src/game/systems/spell.rs",
+        "crates/dotaoss_world/src/game/systems/spell_block.rs",
+        "crates/dotaoss_world/src/game/systems/spell_call.rs",
+        "crates/dotaoss_world/src/game/systems/spell_ricochet.rs",
+        "crates/dotaoss_world/src/game/systems/spell_tick.rs",
+        "crates/dotaoss_world/src/game/systems/spell_zone.rs",
+        "crates/dotaoss_world/src/game/systems/target.rs",
+    }),
+    "MOTION": frozenset({
+        "crates/dotaoss_core/src/base_blocker.rs",
+        "crates/dotaoss_core/src/clear_space.rs",
+        "crates/dotaoss_core/src/forced_movement.rs",
+        "crates/dotaoss_core/src/hero_hulls.rs",
+        "crates/dotaoss_core/src/motion.rs",
+        "crates/dotaoss_core/src/move_speed.rs",
+        "crates/dotaoss_core/src/movement.rs",
+        "crates/dotaoss_core/src/progress.rs",
+        "crates/dotaoss_core/src/tactics.rs",
+        "crates/dotaoss_core/src/terrain.rs",
+        "crates/dotaoss_core/src/tree_index.rs",
+        "crates/dotaoss_world/src/game/bodies.rs",
+        "crates/dotaoss_world/src/game/clearance.rs",
+        "crates/dotaoss_world/src/game/components/area_wave.rs",
+        "crates/dotaoss_world/src/game/components/bouncer.rs",
+        "crates/dotaoss_world/src/game/components/contacts.rs",
+        "crates/dotaoss_world/src/game/components/ground_wave.rs",
+        "crates/dotaoss_world/src/game/components/movement.rs",
+        "crates/dotaoss_world/src/game/components/projectile.rs",
+        "crates/dotaoss_world/src/game/components/pulser.rs",
+        "crates/dotaoss_world/src/game/components/push.rs",
+        "crates/dotaoss_world/src/game/components/requiem_line.rs",
+        "crates/dotaoss_world/src/game/components/searing_swoop.rs",
+        "crates/dotaoss_world/src/game/components/spell_zone.rs",
+        "crates/dotaoss_world/src/game/components/tracking.rs",
+        "crates/dotaoss_world/src/game/components/transform.rs",
+        "crates/dotaoss_world/src/game/drift.rs",
+        "crates/dotaoss_world/src/game/forest.rs",
+        "crates/dotaoss_world/src/game/ground.rs",
+        "crates/dotaoss_world/src/game/path.rs",
+        "crates/dotaoss_world/src/game/stretch.rs",
+        "crates/dotaoss_world/src/game/systems/area_wave.rs",
+        "crates/dotaoss_world/src/game/systems/cadence.rs",
+        "crates/dotaoss_world/src/game/systems/forced.rs",
+        "crates/dotaoss_world/src/game/systems/ground.rs",
+        "crates/dotaoss_world/src/game/systems/ground_wave.rs",
+        "crates/dotaoss_world/src/game/systems/jumps.rs",
+        "crates/dotaoss_world/src/game/systems/missile.rs",
+        "crates/dotaoss_world/src/game/systems/searing_swoop.rs",
+        "crates/dotaoss_world/src/game/systems/teleport.rs",
+        "crates/dotaoss_world/src/game/systems/throe.rs",
+        "crates/dotaoss_world/src/game/systems/tracking.rs",
+        "crates/dotaoss_world/src/game/systems/trees.rs",
+        "crates/dotaoss_world/src/game/systems/twin_gate.rs",
+        "crates/dotaoss_world/src/game/systems/walk.rs",
+        "crates/dotaoss_world/src/game/project/zone.rs",
+        "crates/dotaoss_world/src/game/project/missile.rs",
+        "crates/dotaoss_world/src/game/project/motion.rs",
+    }),
+    "MAP": frozenset({
+        "crates/dotaoss_core/src/ability_neutral.rs",
+        "crates/dotaoss_core/src/camp.rs",
+        "crates/dotaoss_core/src/camp_roster_data.rs",
+        "crates/dotaoss_core/src/catalogue.rs",
+        "crates/dotaoss_core/src/creep_data.rs",
+        "crates/dotaoss_core/src/growth_clock.rs",
+        "crates/dotaoss_core/src/lair.rs",
+        "crates/dotaoss_core/src/lotus.rs",
+        "crates/dotaoss_core/src/map.rs",
+        "crates/dotaoss_core/src/map/demo_map.rs",
+        "crates/dotaoss_core/src/map/dota_map.rs",
+        "crates/dotaoss_core/src/map/terrain.rs",
+        "crates/dotaoss_core/src/map_data.rs",
+        "crates/dotaoss_core/src/match_info.rs",
+        "crates/dotaoss_core/src/neutral_data.rs",
+        "crates/dotaoss_core/src/neutral_stats.rs",
+        "crates/dotaoss_core/src/objective.rs",
+        "crates/dotaoss_core/src/raised_units.rs",
+        "crates/dotaoss_core/src/roshan.rs",
+        "crates/dotaoss_core/src/roshan_data.rs",
+        "crates/dotaoss_core/src/roster.rs",
+        "crates/dotaoss_core/src/rules.rs",
+        "crates/dotaoss_core/src/rune.rs",
+        "crates/dotaoss_core/src/scan.rs",
+        "crates/dotaoss_core/src/text.rs",
+        "crates/dotaoss_core/src/time_of_day.rs",
+        "crates/dotaoss_core/src/unit_data.rs",
+        "crates/dotaoss_core/src/unit_definition.rs",
+        "crates/dotaoss_core/src/unit_neutral.rs",
+        "crates/dotaoss_core/src/wave.rs",
+        "crates/dotaoss_world/src/chat.rs",
+        "crates/dotaoss_world/src/draft.rs",
+        "crates/dotaoss_world/src/game/components/ai.rs",
+        "crates/dotaoss_world/src/game/components/expiry.rs",
+        "crates/dotaoss_world/src/game/components/glyph.rs",
+        "crates/dotaoss_world/src/game/components/lair.rs",
+        "crates/dotaoss_world/src/game/components/objective.rs",
+        "crates/dotaoss_world/src/game/components/rune.rs",
+        "crates/dotaoss_world/src/game/components/scan.rs",
+        "crates/dotaoss_world/src/game/components/wave5a.rs",
+        "crates/dotaoss_world/src/game/config/economy_event.rs",
+        "crates/dotaoss_world/src/game/config/match_config.rs",
+        "crates/dotaoss_world/src/game/config/mod.rs",
+        "crates/dotaoss_world/src/game/config/place.rs",
+        "crates/dotaoss_world/src/game/config/secrets.rs",
+        "crates/dotaoss_world/src/game/config/spawn_modifier.rs",
+        "crates/dotaoss_world/src/game/systems/backdoor.rs",
+        "crates/dotaoss_world/src/game/systems/cheats.rs",
+        "crates/dotaoss_world/src/game/systems/demo.rs",
+        "crates/dotaoss_world/src/game/systems/glyph.rs",
+        "crates/dotaoss_world/src/game/systems/jungle.rs",
+        "crates/dotaoss_world/src/game/systems/lair.rs",
+        "crates/dotaoss_world/src/game/systems/lane_ai.rs",
+        "crates/dotaoss_world/src/game/systems/lotus.rs",
+        "crates/dotaoss_world/src/game/systems/migration.rs",
+        "crates/dotaoss_world/src/game/systems/neutral_cast.rs",
+        "crates/dotaoss_world/src/game/systems/neutral_crafting.rs",
+        "crates/dotaoss_world/src/game/systems/objective.rs",
+        "crates/dotaoss_world/src/game/systems/rune.rs",
+        "crates/dotaoss_world/src/game/systems/scan.rs",
+        "crates/dotaoss_world/src/game/systems/shrine.rs",
+        "crates/dotaoss_world/src/game/systems/spawn.rs",
+        "crates/dotaoss_world/src/game/systems/tormentor.rs",
+        "crates/dotaoss_world/src/game/systems/wave.rs",
+        "crates/dotaoss_world/src/game/world.rs",
+        "crates/dotaoss_world/src/lobby.rs",
+        "crates/dotaoss_world/src/local.rs",
+        "crates/dotaoss_world/src/local/lobby.rs",
+        "crates/dotaoss_world/src/pause.rs",
+        "crates/dotaoss_world/src/session.rs",
+    }),
+}
+
+_FILE_TO_SHARED_LANE: dict[str, str] = {
+    path: lane for lane, files in SHARED_LANE_FILES.items() for path in files
+}
+_ENGINE_SITE_PATH_RE = re.compile(r"(?:crates|tools)/[A-Za-z0-9_./-]+\.[A-Za-z0-9_]+")
+_HERO_PATH_RE = re.compile(
+    r"(?:^|/)heroes/([a-z_]+)/|(?:^|/)(?:systems|components|kit_calls)/([a-z_]+)\.rs$"
+)
+_KIT_CRATE_RE = re.compile(r"^crates/dotaoss_kits_(k\d{2})/")
+
 APPEND_ONLY_REGISTRIES = (
     "crates/dotaoss_proto/registry/ids.txt",
     "crates/dotaoss_proto/registry/rust-names.txt",
@@ -329,49 +728,315 @@ def scan_ignored_pv3_tests(root: Path) -> dict[tuple[str, str], int]:
     return found
 
 
-def check_quirks_registry(root: Path, quirks_path: Path) -> list[str]:
+def hero_kit_lane(hero_or_stem: str) -> str | None:
+    """Maps a hero name or hero companion file stem to its owning kit lane `K01`..`K10`."""
+    hero = HERO_COMPANION_FILES.get(hero_or_stem, hero_or_stem)
+    for kit, lo, hi in KIT_HERO_RANGES:
+        if lo <= hero <= hi:
+            return kit
+    return None
+
+
+def _normalize_site_path(raw: str) -> str:
+    if raw.startswith("crates/dotaoss_sim/src/"):
+        return "crates/dotaoss_world/src/" + raw[len("crates/dotaoss_sim/src/") :]
+    if raw.startswith("crates/dotaoss_data/src/"):
+        return "crates/dotaoss_core/src/" + raw[len("crates/dotaoss_data/src/") :]
+    return raw
+
+
+def check_row_lane_ownership(row: dict[str, str]) -> str | None:
+    """Verifies an OPEN ledger row's `wave_id` is valid and matches its fix-site/test ownership."""
+    rid = row["id"].strip()
+    wave = row["wave_id"].strip()
+    if not wave:
+        return f"ledger {rid}: OPEN row has empty wave_id"
+    if wave not in VALID_OPEN_LANES:
+        return f"ledger {rid}: OPEN row has invalid wave_id {wave!r}"
+
+    file_part = row["file:line"].split(":", 1)[0].strip()
+    if wave == "LEDGER":
+        return None
+
+    m_site = _ENGINE_SITE_PATH_RE.search(row["engine_site"])
+    if m_site is None:
+        return f"ledger {rid}: OPEN row for {wave} has no parseable engine_site path: {row['engine_site']!r}"
+    raw_site = m_site.group(0)
+    norm_site = _normalize_site_path(raw_site)
+
+    if wave in CONV_LANES:
+        if not file_part.startswith("crates/dotaoss_dem_convert/"):
+            return f"ledger {rid}: {wave} test file must live under crates/dotaoss_dem_convert/, got {file_part}"
+        matched_conv = next((lane for lane, pat in CONV_LANE_RULES if pat.search(raw_site)), None)
+        if matched_conv != wave:
+            return f"ledger {rid}: engine_site {raw_site} belongs to {matched_conv or 'other'}, not {wave}"
+        return None
+
+    if wave in KIT_LANES:
+        allowed_test_prefixes = (
+            "crates/dotaoss_scenarios/tests/",
+            "crates/dotaoss_world/",
+            "crates/dotaoss_sim/",
+            "crates/dotaoss_core/",
+        )
+        if not file_part.startswith(allowed_test_prefixes):
+            return f"ledger {rid}: {wave} test file outside allowed test trees: {file_part}"
+        mk = _KIT_CRATE_RE.match(raw_site)
+        if mk:
+            actual_kit = mk.group(1).upper()
+            if actual_kit != wave:
+                return f"ledger {rid}: engine_site {raw_site} belongs to {actual_kit}, not {wave}"
+            return None
+        mh = _HERO_PATH_RE.search(norm_site)
+        if not mh:
+            return f"ledger {rid}: {wave} engine_site {raw_site} is not a hero file"
+        stem = mh.group(1) or mh.group(2)
+        actual_kit = hero_kit_lane(stem)
+        if actual_kit != wave:
+            return f"ledger {rid}: engine_site {raw_site} belongs to {actual_kit or 'non-hero'}, not {wave}"
+        return None
+
+    if wave in SHARED_LANES:
+        if wave == "MAP" and norm_site.startswith("crates/dotaoss_client/src/"):
+            return None
+        if norm_site == "crates/dotaoss_world/src/game/project.rs" and wave in (
+            "VIEW",
+            "EFFECT",
+            "MOTION",
+            "ITEMS",
+        ):
+            return None
+        actual_owner = _FILE_TO_SHARED_LANE.get(norm_site)
+        if actual_owner != wave:
+            return f"ledger {rid}: engine_site {raw_site} belongs to {actual_owner or 'other'}, not {wave}"
+        return None
+
+    if wave == "WIRE":
+        if not norm_site.startswith(
+            (
+                "crates/dotaoss_proto/",
+                "crates/dotaoss_replay/",
+                "crates/dotaoss_wire/",
+                "crates/dotaoss_client/",
+                "crates/dotaoss_world/",
+                "crates/dotaoss_core/",
+            )
+        ):
+            return f"ledger {rid}: WIRE engine_site {raw_site} outside wire-adjacent crates"
+        return None
+
+    if wave == "DRAFT":
+        if not norm_site.startswith(
+            ("crates/dotaoss_server/", "crates/dotaoss_replay/", "crates/dotaoss_world/", "crates/dotaoss_core/")
+        ):
+            return f"ledger {rid}: DRAFT engine_site {raw_site} outside server/replay/world crates"
+        if not file_part.startswith(
+            ("crates/dotaoss_testkit/", "crates/dotaoss_server/", "crates/dotaoss_scenarios/")
+        ):
+            return f"ledger {rid}: DRAFT test file {file_part} outside draft test trees"
+        return None
+
+    if wave == "POINTS":
+        if not norm_site.startswith(("crates/dotaoss_world/", "crates/dotaoss_core/")):
+            return f"ledger {rid}: POINTS engine_site {raw_site} outside world/core crates"
+        if not file_part.startswith("crates/dotaoss_scenarios/tests/"):
+            return f"ledger {rid}: POINTS test file {file_part} must live under crates/dotaoss_scenarios/tests/"
+        return None
+
+    if wave == "BOT":
+        if not norm_site.startswith(("crates/dotaoss_bot/", "crates/dotaoss_bot_sdk/")):
+            return f"ledger {rid}: BOT engine_site {raw_site} outside bot/bot_sdk crates"
+        if not file_part.startswith(("crates/dotaoss_bot/", "crates/dotaoss_bot_sdk/")):
+            return f"ledger {rid}: BOT test file {file_part} outside bot/bot_sdk crates"
+        return None
+
+    return None
+
+
+def _scan_expect_dota_bug_in_text(text: str) -> list[tuple[str, int]]:
+    """Extracts `(bug_id, line_no)` for every real `expect_dota_bug("<id>", ...)` call in Rust source.
+
+    Skips `//` and nested `/* ... */` comments, raw strings, normal string literals, and `fn expect_dota_bug`
+    method definitions so comments and format-string emitters never trigger false positives.
+    """
+    calls: list[tuple[str, int]] = []
+    i = 0
+    n = len(text)
+    line_no = 1
+    prev_ident = ""
+
+    while i < n:
+        ch = text[i]
+        if ch == "\n":
+            line_no += 1
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            nl = text.find("\n", i)
+            if nl < 0:
+                break
+            line_no += 1
+            i = nl + 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            depth = 1
+            i += 2
+            while i < n and depth > 0:
+                if text[i] == "\n":
+                    line_no += 1
+                    i += 1
+                elif text[i] == "/" and i + 1 < n and text[i + 1] == "*":
+                    depth += 1
+                    i += 2
+                elif text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            continue
+        if ch in ("r", "b") and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            j = i + 1 if ch == "r" else (i + 2 if i + 1 < n and text[i + 1] == "r" else -1)
+            if j > 0:
+                hashes = 0
+                while j < n and text[j] == "#":
+                    hashes += 1
+                    j += 1
+                if j < n and text[j] == '"':
+                    end_delim = '"' + ("#" * hashes)
+                    end = text.find(end_delim, j + 1)
+                    if end < 0:
+                        break
+                    line_no += text[i : end + len(end_delim)].count("\n")
+                    i = end + len(end_delim)
+                    prev_ident = ""
+                    continue
+        if ch == '"':
+            i += 1
+            while i < n:
+                if text[i] == "\\" and i + 1 < n:
+                    if text[i + 1] == "\n":
+                        line_no += 1
+                    i += 2
+                elif text[i] == '"':
+                    i += 1
+                    break
+                else:
+                    if text[i] == "\n":
+                        line_no += 1
+                    i += 1
+            prev_ident = ""
+            continue
+        if ch.isalpha() or ch == "_":
+            start = i
+            while i < n and (text[i].isalnum() or text[i] == "_"):
+                i += 1
+            ident = text[start:i]
+            if ident == "expect_dota_bug" and prev_ident != "fn":
+                call_line = line_no
+                k = i
+                while k < n and text[k].isspace():
+                    k += 1
+                if k < n and text[k] == "(":
+                    k += 1
+                    while k < n and text[k].isspace():
+                        k += 1
+                    if k < n and text[k] == '"':
+                        s_start = k + 1
+                        k += 1
+                        buf: list[str] = []
+                        while k < n and text[k] != '"':
+                            if text[k] == "\\" and k + 1 < n:
+                                buf.append(text[k + 1])
+                                k += 2
+                            else:
+                                buf.append(text[k])
+                                k += 1
+                        if k < n and text[k] == '"':
+                            calls.append(("".join(buf), call_line))
+            prev_ident = ident
+            continue
+        if not ch.isspace():
+            prev_ident = ""
+        i += 1
+    return calls
+
+
+def scan_expect_dota_bug_calls(root: Path) -> list[tuple[str, str, int]]:
+    """Scans all of `crates/**/*.rs` (excluding testkit's own implementation) for `expect_dota_bug(...)` calls."""
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return []
+    found: list[tuple[str, str, int]] = []
+    for rs_path in sorted(crates_dir.rglob("*.rs")):
+        rel = rs_path.relative_to(root).as_posix()
+        if rel.startswith("crates/dotaoss_testkit/src/"):
+            continue
+        text = rs_path.read_text(encoding="utf-8")
+        if "expect_dota_bug" not in text:
+            continue
+        for bug_id, call_line in _scan_expect_dota_bug_in_text(text):
+            found.append((bug_id, rel, call_line))
+    return found
+
+
+def check_quirks_registry(
+    root: Path, quirks_path: Path, *, enforce_unregistered: bool = True
+) -> list[str]:
     problems: list[str] = []
-    if not quirks_path.exists():
-        return problems
-    with quirks_path.open("r", encoding="utf-8", newline="") as fh:
-        reader = csv.DictReader(fh, delimiter="\t")
-        seen_ids: set[str] = set()
-        for idx, row in enumerate(reader, start=2):
-            bug_id = (row.get("bug_id") or "").strip()
-            rel = (row.get("scenario_file") or "").strip()
-            fn_name = (row.get("test_fn") or "").strip()
-            if not bug_id or not rel or not fn_name:
-                problems.append(f"{quirks_path.name}:{idx}: missing bug_id/scenario_file/test_fn")
-                continue
-            if bug_id in seen_ids:
-                problems.append(f"{quirks_path.name}:{idx}: duplicate bug_id {bug_id!r}")
-            seen_ids.add(bug_id)
-            target = root / rel
-            if not target.is_file():
-                problems.append(f"{quirks_path.name}:{idx}: missing scenario file {rel}")
-                continue
-            text = target.read_text(encoding="utf-8")
-            info = extract_test_fn_info(text, fn_name)
-            if info is None:
-                problems.append(f"{quirks_path.name}:{idx}: test fn {fn_name!r} not found in {rel}")
-                continue
-            if info.has_ignore:
-                problems.append(f"{quirks_path.name}:{idx}: quirk test {fn_name} in {rel} is still #[ignore]d")
-            if info.has_should_panic:
+    seen_ids: set[str] = set()
+    if quirks_path.exists():
+        with quirks_path.open("r", encoding="utf-8", newline="") as fh:
+            reader = csv.DictReader(fh, delimiter="\t")
+            for idx, row in enumerate(reader, start=2):
+                bug_id = (row.get("bug_id") or "").strip()
+                rel = (row.get("scenario_file") or "").strip()
+                fn_name = (row.get("test_fn") or "").strip()
+                if not bug_id or not rel or not fn_name:
+                    problems.append(f"{quirks_path.name}:{idx}: missing bug_id/scenario_file/test_fn")
+                    continue
+                if bug_id in seen_ids:
+                    problems.append(f"{quirks_path.name}:{idx}: duplicate bug_id {bug_id!r}")
+                seen_ids.add(bug_id)
+                target = root / rel
+                if not target.is_file():
+                    problems.append(f"{quirks_path.name}:{idx}: missing scenario file {rel}")
+                    continue
+                text = target.read_text(encoding="utf-8")
+                info = extract_test_fn_info(text, fn_name)
+                if info is None:
+                    problems.append(f"{quirks_path.name}:{idx}: test fn {fn_name!r} not found in {rel}")
+                    continue
+                if info.has_ignore:
+                    problems.append(f"{quirks_path.name}:{idx}: quirk test {fn_name} in {rel} is still #[ignore]d")
+                if info.has_should_panic:
+                    problems.append(
+                        f"{quirks_path.name}:{idx}: quirk test {fn_name} in {rel} must not use #[should_panic]"
+                    )
+                body_code = _strip_rust_comments_keep_strings(info.body)
+                bug_call_re = re.compile(rf'\bexpect_dota_bug\s*\(\s*"{re.escape(bug_id)}"', re.S)
+                if not bug_call_re.search(body_code):
+                    problems.append(
+                        f"{quirks_path.name}:{idx}: quirk test {fn_name} in {rel} must call "
+                        f'expect_dota_bug("{bug_id}", ...) inside its body'
+                    )
+
+    if enforce_unregistered:
+        for bug_id, rel, call_line in scan_expect_dota_bug_calls(root):
+            if bug_id not in seen_ids:
                 problems.append(
-                    f"{quirks_path.name}:{idx}: quirk test {fn_name} in {rel} must not use #[should_panic]"
-                )
-            body_code = _strip_rust_comments_keep_strings(info.body)
-            bug_call_re = re.compile(rf'\bexpect_dota_bug\s*\(\s*"{re.escape(bug_id)}"', re.S)
-            if not bug_call_re.search(body_code):
-                problems.append(
-                    f"{quirks_path.name}:{idx}: quirk test {fn_name} in {rel} must call "
-                    f'expect_dota_bug("{bug_id}", ...) inside its body'
+                    f"unregistered expect_dota_bug({bug_id!r}) at {rel}:{call_line} "
+                    f"not present in {quirks_path.name}"
                 )
     return problems
 
 
-def cmd_check(root: Path, ledger_path: Path, quirks_path: Path) -> int:
+def cmd_check(
+    root: Path,
+    ledger_path: Path,
+    quirks_path: Path,
+    *,
+    enforce_unregistered_quirks: bool = False,
+) -> int:
     rows = load_ledger(ledger_path)
     problems: list[str] = []
     seen_ids: set[str] = set()
@@ -403,6 +1068,9 @@ def cmd_check(root: Path, ledger_path: Path, quirks_path: Path) -> int:
             continue
 
         if status == "OPEN":
+            owner_err = check_row_lane_ownership(row)
+            if owner_err is not None:
+                problems.append(owner_err)
             key = (file_part, fn_name)
             if key in open_keys:
                 problems.append(f"ledger {rid}: duplicate OPEN entry for {file_part}::{fn_name}")
@@ -437,7 +1105,9 @@ def cmd_check(root: Path, ledger_path: Path, quirks_path: Path) -> int:
         rid = open_keys[(file_part, fn_name)]["id"]
         problems.append(f"ledger {rid} is OPEN but not #[ignore = \"pv3 RED:\"] in tree: {file_part}::{fn_name}")
 
-    problems.extend(check_quirks_registry(root, quirks_path))
+    problems.extend(
+        check_quirks_registry(root, quirks_path, enforce_unregistered=enforce_unregistered_quirks)
+    )
 
     if problems:
         for p in problems[:50]:
@@ -695,6 +1365,13 @@ def cmd_unignore(
     profile: str = "test-release",
     pending_finder: Callable[[Path, list[dict[str, str]]], set[tuple[str, str]]] | None = None,
 ) -> int:
+    if wave not in VALID_OPEN_LANES:
+        print(
+            f"red_ledger unignore: invalid lane/wave {wave!r} "
+            f"(expected one of {sorted(VALID_OPEN_LANES)})",
+            file=sys.stderr,
+        )
+        return 2
     rows = load_ledger(ledger_path)
     extra_ids = {s.strip() for s in include_ids if s.strip()}
 
@@ -1080,7 +1757,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("check", help="Check 1-to-1 bijection between OPEN ledger rows and #[ignore]d tests.")
 
     p_un = sub.add_parser("unignore", help="Un-ignore OPEN rows for a wave and mark them CLOSED.")
-    p_un.add_argument("--wave", required=True, help="Lane / wave id (e.g. W1-ORD, T0-KIT).")
+    p_un.add_argument("--wave", required=True, help="Lane / wave id (e.g. ORDER, EFFECT, K07, CONV1).")
     p_un.add_argument("--include-ids", default="", help="Comma-separated extra ledger IDs to un-ignore.")
     p_un.add_argument(
         "--run-pending",

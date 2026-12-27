@@ -44,8 +44,8 @@ class RedLedgerTests(unittest.TestCase):
                 "synthesis_verdict": "REAL_LOCAL",
                 "final_verdict": "REAL_LOCAL",
                 "arch_or_dec_id": "LOCAL",
-                "wave_id": "W1-ORD",
-                "engine_site": "crates/dotaoss_world/src/demo.rs:1",
+                "wave_id": "ORDER",
+                "engine_site": "crates/dotaoss_world/src/game/systems/cast.rs:1",
                 "evidence_kind": "pv3",
                 "status": "OPEN",
                 "closed_by": "-",
@@ -121,8 +121,8 @@ class RedLedgerTests(unittest.TestCase):
                     "synthesis_verdict": "REAL_LOCAL",
                     "final_verdict": "REAL_LOCAL",
                     "arch_or_dec_id": "LOCAL",
-                    "wave_id": "W2-ITEM",
-                    "engine_site": "crates/dotaoss_world/src/demo.rs:2",
+                    "wave_id": "ITEMS",
+                    "engine_site": "crates/dotaoss_world/src/game/systems/item_runtime.rs:2",
                     "evidence_kind": "pv3",
                     "status": "OPEN",
                     "closed_by": "-",
@@ -133,11 +133,11 @@ class RedLedgerTests(unittest.TestCase):
 
             # Dry run leaves file and ledger untouched.
             self.assertEqual(
-                ledger.cmd_unignore(root, ledger_path, "W1-ORD", include_ids=[], dry_run=True), 0
+                ledger.cmd_unignore(root, ledger_path, "ORDER", include_ids=[], dry_run=True), 0
             )
             self.assertIn('#[ignore = "pv3 RED: broken on engine"]', test_file.read_text(encoding="utf-8"))
 
-            # Real run with --run-pending closes W1-ORD's own row AND bonus_red, leaving still_failing_red OPEN.
+            # Real run with --run-pending closes ORDER's own row AND bonus_red, leaving still_failing_red OPEN.
             def fake_pending(_root: Path, remaining: list[dict[str, str]]) -> set[tuple[str, str]]:
                 rem_fns = {r["test_fn"] for r in remaining}
                 self.assertIn("bonus_red", rem_fns)
@@ -148,7 +148,7 @@ class RedLedgerTests(unittest.TestCase):
                 ledger.cmd_unignore(
                     root,
                     ledger_path,
-                    "W1-ORD",
+                    "ORDER",
                     include_ids=[],
                     dry_run=False,
                     run_pending=True,
@@ -158,9 +158,9 @@ class RedLedgerTests(unittest.TestCase):
             )
             updated = {r["id"]: r for r in ledger.load_ledger(ledger_path)}
             self.assertEqual(updated["S1-001"]["status"], "CLOSED")
-            self.assertEqual(updated["S1-001"]["closed_by"], "W1-ORD")
+            self.assertEqual(updated["S1-001"]["closed_by"], "ORDER")
             self.assertEqual(updated["S3-001"]["status"], "CLOSED")
-            self.assertEqual(updated["S3-001"]["closed_by"], "W1-ORD")
+            self.assertEqual(updated["S3-001"]["closed_by"], "ORDER")
             self.assertEqual(updated["S3-002"]["status"], "OPEN")
             self.assertEqual(ledger.cmd_check(root, ledger_path, quirks_path), 0)
 
@@ -440,8 +440,8 @@ class RedLedgerTests(unittest.TestCase):
                     "synthesis_verdict": "REAL_LOCAL",
                     "final_verdict": "REAL_LOCAL",
                     "arch_or_dec_id": "LOCAL",
-                    "wave_id": "W1-ORD",
-                    "engine_site": "crates/dotaoss_world/src/cast.rs:1",
+                    "wave_id": "ORDER",
+                    "engine_site": "crates/dotaoss_world/src/game/systems/cast.rs:1",
                     "evidence_kind": "pv3",
                     "status": "OPEN",
                     "closed_by": "-",
@@ -456,8 +456,8 @@ class RedLedgerTests(unittest.TestCase):
                     "synthesis_verdict": "REAL_LOCAL",
                     "final_verdict": "REAL_LOCAL",
                     "arch_or_dec_id": "LOCAL",
-                    "wave_id": "W1-ATK",
-                    "engine_site": "crates/dotaoss_world/src/hit.rs:1",
+                    "wave_id": "HIT",
+                    "engine_site": "crates/dotaoss_world/src/game/systems/hitting.rs:1",
                     "evidence_kind": "pv3",
                     "status": "OPEN",
                     "closed_by": "-",
@@ -482,7 +482,7 @@ class RedLedgerTests(unittest.TestCase):
                 rc = ledger.cmd_unignore(
                     root,
                     ledger_path,
-                    "W1-CAST",
+                    "VIEW",
                     include_ids=[],
                     dry_run=False,
                     run_pending=True,
@@ -503,11 +503,176 @@ class RedLedgerTests(unittest.TestCase):
 
             updated = {r["id"]: r for r in ledger.load_ledger(ledger_path)}
             self.assertEqual(updated["S1-001"]["status"], "CLOSED")
-            self.assertEqual(updated["S1-001"]["closed_by"], "W1-CAST")
+            self.assertEqual(updated["S1-001"]["closed_by"], "VIEW")
             # Same-named fn in `combat/attacks.rs` must NOT be falsely closed!
             self.assertEqual(updated["S1-999"]["status"], "OPEN")
             self.assertNotIn("pv3 RED", casting_rs.read_text(encoding="utf-8"))
             self.assertIn("pv3 RED", attacks_rs.read_text(encoding="utf-8"))
+
+    def test_check_enforces_valid_wave_id_and_lane_file_ownership(self) -> None:
+        base_row = {
+            "id": "T-001",
+            "unit": "hero:invoker",
+            "file:line": "crates/dotaoss_scenarios/tests/heroes/invoker/orbs.rs:1",
+            "test_fn": "case_a",
+            "initial_verdict": "REAL_LOCAL",
+            "synthesis_verdict": "REAL_LOCAL",
+            "final_verdict": "REAL_LOCAL",
+            "arch_or_dec_id": "LOCAL",
+            "wave_id": "K04",
+            "engine_site": "crates/dotaoss_world/src/game/systems/invoker_spells.rs:10",
+            "evidence_kind": "pv3",
+            "status": "OPEN",
+            "closed_by": "-",
+            "diagnosis": "demo",
+        }
+        # Valid companion file in K04 (invoker_spells -> invoker -> K04)
+        self.assertIsNone(ledger.check_row_lane_ownership(base_row))
+        # Post-cut crate path in K04
+        self.assertIsNone(
+            ledger.check_row_lane_ownership(
+                {**base_row, "engine_site": "crates/dotaoss_kits_k04/src/invoker.rs:10"}
+            )
+        )
+        # Wrong kit for hero
+        self.assertIsNotNone(ledger.check_row_lane_ownership({**base_row, "wave_id": "K05"}))
+        # Empty / invalid wave_id
+        self.assertIsNotNone(ledger.check_row_lane_ownership({**base_row, "wave_id": ""}))
+        self.assertIsNotNone(ledger.check_row_lane_ownership({**base_row, "wave_id": "T2-VIEW"}))
+        # Shared lane exact ownership + post-cut sim/data normalization
+        eff_row = {
+            **base_row,
+            "wave_id": "EFFECT",
+            "engine_site": "crates/dotaoss_sim/src/game/systems/aura.rs:42",
+        }
+        self.assertIsNone(ledger.check_row_lane_ownership(eff_row))
+        self.assertIsNotNone(ledger.check_row_lane_ownership({**eff_row, "wave_id": "MOTION"}))
+        # Converter lane ownership + test crate check
+        conv_row = {
+            **base_row,
+            "file:line": "crates/dotaoss_dem_convert/tests/suite.rs:1",
+            "wave_id": "CONV1",
+            "engine_site": "crates/dotaoss_dem_convert/src/derived_stats/mod.rs:10",
+        }
+        self.assertIsNone(ledger.check_row_lane_ownership(conv_row))
+        self.assertIsNotNone(ledger.check_row_lane_ownership({**conv_row, "wave_id": "CONV2"}))
+        self.assertIsNotNone(
+            ledger.check_row_lane_ownership(
+                {**conv_row, "file:line": "crates/dotaoss_scenarios/tests/foo.rs:1"}
+            )
+        )
+
+    def test_check_enforces_1_to_1_expect_dota_bug_registry_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tf, lp, qp = self._write_fixture(root)
+            # Clean 1:1 passes with enforce_unregistered_quirks=True
+            self.assertEqual(ledger.cmd_check(root, lp, qp, enforce_unregistered_quirks=True), 0)
+
+            # Comments and string literals mentioning expect_dota_bug do NOT trigger false positives.
+            tf.write_text(
+                tf.read_text(encoding="utf-8")
+                + '\n// s.observe(x).hp.expect_dota_bug("comment-only", "ignored");\n'
+                + '/* nested /* expect_dota_bug("block-only", "ignored") */ */\n'
+                + 'fn helper() -> &\'static str { "expect_dota_bug(\\"str-only\\", \\"x\\")" }\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(ledger.cmd_check(root, lp, qp, enforce_unregistered_quirks=True), 0)
+
+            # Real unregistered expect_dota_bug call FAILS the 1:1 gate.
+            tf.write_text(
+                tf.read_text(encoding="utf-8")
+                + '\n#[test]\nfn rogue_quirk() {\n'
+                + '    s.observe(x).hp.expect_dota_bug("dota-742a-unregistered", "reason").assert_eq(1);\n'
+                + '}\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(ledger.cmd_check(root, lp, qp, enforce_unregistered_quirks=True), 1)
+
+    def test_unignore_wave_handles_shared_multi_lane_file_and_rejects_unknown_wave(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            shared = root / "crates" / "dotaoss_scenarios" / "tests" / "interactions" / "shared.rs"
+            shared.parent.mkdir(parents=True)
+            shared.write_text(
+                '#[test]\n'
+                '#[ignore = "pv3 RED: effect bug"]\n'
+                'fn red_effect() {}\n'
+                '\n'
+                '#[test]\n'
+                '#[ignore = "pv3 RED: k04 bug"]\n'
+                'fn red_k04() {}\n'
+                '\n'
+                '#[test]\n'
+                '#[ignore = "pv3 RED: motion bug"]\n'
+                'fn red_motion() {}\n',
+                encoding="utf-8",
+            )
+            lp = root / "tools" / "red_ledger.tsv"
+            lp.parent.mkdir(parents=True)
+            qp = root / "tools" / "valve_quirks.tsv"
+            qp.write_text("bug_id\tred_id\tdota_build\tscenario_file\ttest_fn\tdotaoss_rule\tlive_dota_bug\n", encoding="utf-8")
+            rows = [
+                {
+                    "id": "R-001",
+                    "unit": "interactions:shared",
+                    "file:line": "crates/dotaoss_scenarios/tests/interactions/shared.rs:2",
+                    "test_fn": "red_effect",
+                    "initial_verdict": "REAL_ARCH",
+                    "synthesis_verdict": "REAL_ARCH",
+                    "final_verdict": "REAL_ARCH",
+                    "arch_or_dec_id": "ARCH2-03",
+                    "wave_id": "EFFECT",
+                    "engine_site": "crates/dotaoss_world/src/game/systems/aura.rs:10",
+                    "evidence_kind": "pv3",
+                    "status": "OPEN",
+                    "closed_by": "-",
+                    "diagnosis": "effect red",
+                },
+                {
+                    "id": "R-002",
+                    "unit": "interactions:shared",
+                    "file:line": "crates/dotaoss_scenarios/tests/interactions/shared.rs:6",
+                    "test_fn": "red_k04",
+                    "initial_verdict": "REAL_LOCAL",
+                    "synthesis_verdict": "REAL_LOCAL",
+                    "final_verdict": "REAL_LOCAL",
+                    "arch_or_dec_id": "LOCAL",
+                    "wave_id": "K04",
+                    "engine_site": "crates/dotaoss_world/src/game/systems/invoker.rs:10",
+                    "evidence_kind": "pv3",
+                    "status": "OPEN",
+                    "closed_by": "-",
+                    "diagnosis": "k04 red",
+                },
+                {
+                    "id": "R-003",
+                    "unit": "interactions:shared",
+                    "file:line": "crates/dotaoss_scenarios/tests/interactions/shared.rs:10",
+                    "test_fn": "red_motion",
+                    "initial_verdict": "REAL_ARCH",
+                    "synthesis_verdict": "REAL_ARCH",
+                    "final_verdict": "REAL_ARCH",
+                    "arch_or_dec_id": "ARCH2-07",
+                    "wave_id": "MOTION",
+                    "engine_site": "crates/dotaoss_world/src/game/systems/forced.rs:10",
+                    "evidence_kind": "pv3",
+                    "status": "OPEN",
+                    "closed_by": "-",
+                    "diagnosis": "motion red",
+                },
+            ]
+            ledger.save_ledger(lp, rows)
+            self.assertEqual(ledger.cmd_check(root, lp, qp, enforce_unregistered_quirks=True), 0)
+            # Unknown wave fails cleanly with exit 2.
+            self.assertEqual(ledger.cmd_unignore(root, lp, "NOT-A-LANE", include_ids=[], dry_run=False), 2)
+            # Unignoring K04 touches ONLY red_k04, preserving EFFECT and MOTION ignores in the same file.
+            self.assertEqual(ledger.cmd_unignore(root, lp, "K04", include_ids=[], dry_run=False), 0)
+            content = shared.read_text(encoding="utf-8")
+            self.assertIn("effect bug", content)
+            self.assertNotIn("k04 bug", content)
+            self.assertIn("motion bug", content)
+            self.assertEqual(ledger.cmd_check(root, lp, qp, enforce_unregistered_quirks=True), 0)
 
 
 if __name__ == "__main__":
