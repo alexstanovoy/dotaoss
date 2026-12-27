@@ -278,7 +278,12 @@ impl DelayLine {
     /// replaces the body's orders due on the same tick. After Map2 completes,
     /// MatchOver cancels admitted orders without application or a separate
     /// refusal; advancing a completed world releases no commands.
-    #[cfg(any(test, feature = "testing", feature = "unstable", feature = "test-support"))]
+    #[cfg(any(
+        test,
+        feature = "testing",
+        feature = "unstable",
+        feature = "test-support"
+    ))]
     pub fn give(
         &mut self,
         world: &World,
@@ -358,7 +363,12 @@ impl DelayLine {
     /// include admitted attempts refused at application, for the order tape;
     /// every refusal is appended to `refused`. A completed Map2 releases no
     /// commands and advances no tick; callers must not record a tick then.
-    #[cfg(any(test, feature = "testing", feature = "unstable", feature = "test-support"))]
+    #[cfg(any(
+        test,
+        feature = "testing",
+        feature = "unstable",
+        feature = "test-support"
+    ))]
     #[must_use]
     pub fn advance(
         &mut self,
@@ -473,7 +483,12 @@ impl DelayLine {
     /// that side, or of every side when absent, in slot order. A seat appears
     /// after its first applied order with a stamped view; its latest released
     /// command's settlement is carried alongside that measurement thereafter.
-    #[cfg(any(test, feature = "testing", feature = "unstable", feature = "test-support"))]
+    #[cfg(any(
+        test,
+        feature = "testing",
+        feature = "unstable",
+        feature = "test-support"
+    ))]
     pub fn views(&self, viewer: Option<Team>) -> Vec<OrderDelayView> {
         self.delay_views(viewer).collect()
     }

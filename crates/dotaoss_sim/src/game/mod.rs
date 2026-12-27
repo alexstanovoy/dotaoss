@@ -40,7 +40,12 @@ pub mod world_tables;
 pub use crate::engine::{Entity, EntityAllocator, Fnv, Index, Table};
 
 pub use ability_draft::*;
-#[cfg(any(test, feature = "testing", feature = "unstable", feature = "test-support"))]
+#[cfg(any(
+    test,
+    feature = "testing",
+    feature = "unstable",
+    feature = "test-support"
+))]
 pub use admission::TrustedCommand;
 pub use area::*;
 pub use bodies::*;

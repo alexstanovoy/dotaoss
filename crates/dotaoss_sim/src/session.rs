@@ -2123,7 +2123,12 @@ impl Match {
     }
 
     /// Authoritative [`crate::game::Entity`] named by `team`'s projected `handle`, while it stands.
-    #[cfg(any(test, feature = "testing", feature = "unstable", feature = "test-support"))]
+    #[cfg(any(
+        test,
+        feature = "testing",
+        feature = "unstable",
+        feature = "test-support"
+    ))]
     pub fn entity_named(&self, team: Team, handle: EntityId) -> Option<crate::game::Entity> {
         let order = Order::Move {
             target: dotaoss_proto::NavTarget::None,

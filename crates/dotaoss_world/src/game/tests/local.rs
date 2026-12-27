@@ -287,12 +287,13 @@ fn local_lobby_state_steps_underlying_match_into_late_phase() {
     );
 }
 
-
 #[test]
 fn apply_setup_cheats_is_atomic_respects_bounds_and_records_contiguous_ticks() {
     use crate::LocalMatchKits as _;
     use crate::local::{LocalMatch, SetupCheatError};
-    use dotaoss_proto::{Cheat, CheatGold, EntityId, RejectReason, ReplayRecord, ServerMsg, UnitKind};
+    use dotaoss_proto::{
+        Cheat, CheatGold, EntityId, RejectReason, ReplayRecord, ServerMsg, UnitKind,
+    };
     let mut cfg = crate::game::tests::support::config();
     cfg.cheats = false;
     let (mut game, _) = LocalMatch::new_recorded(&cfg, &[]).expect("recorded local match");
